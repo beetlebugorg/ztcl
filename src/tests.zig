@@ -2031,7 +2031,8 @@ test "exec has an allowlist and a time limit, and leaves no process" {
     try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {open |echo}")));
     try std.testing.expectEqualStrings("{}", try it.str(try it.eval("interp create c; list [c eval {info commands exec}]")));
     try it.allow(@backingInt(cap.exec));
-    it.exec_host = .{ .allow = &.{ "echo", if (@import("builtin").os.tag == .macos) "/bin/cat" else "/usr/bin/cat", "sleep", "sh" }, .timeout_ms = 300, .env = &.{"PATH=/usr/bin:/bin"} };
+    // Android has /bin as a link to /system/bin, and no /usr/bin.
+    it.exec_host = .{ .allow = &.{ "echo", if (@import("builtin").os.tag == .macos or @import("builtin").abi.isAndroid()) "/bin/cat" else "/usr/bin/cat", "sleep", "sh" }, .timeout_ms = 300, .env = &.{"PATH=/usr/bin:/bin"} };
     try std.testing.expectEqualStrings("a b", try it.str(try it.eval("exec echo a b")));
     try std.testing.expectEqualStrings("A", try it.str(try it.eval("exec echo A | cat")));
     try std.testing.expectEqualStrings("in", try it.str(try it.eval("exec cat << in")));
@@ -2041,8 +2042,10 @@ test "exec has an allowlist and a time limit, and leaves no process" {
     try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {exec /bin/ls}")));
     // The words go to the program as they are. No shell reads them.
     try std.testing.expectEqualStrings("$HOME; ls `id`", try it.str(try it.eval("exec echo {$HOME; ls `id`}")));
-    // The program gets only the environment of the embedder.
-    try std.testing.expectEqualStrings("PATH=/usr/bin:/bin", try it.str(try it.eval("exec sh -c {export -p | cut -d' ' -f2- | tr -d \\\"\\' | grep -v -e PWD -e OLDPWD -e SHLVL -e '^_=' ; true}")));
+    // The program gets only the environment of the embedder. The sh of
+    // Android (mksh) marks HOME and SHELL for export with no value, so
+    // only the lines with a value count.
+    try std.testing.expectEqualStrings("PATH=/usr/bin:/bin", try it.str(try it.eval("exec sh -c {export -p | cut -d' ' -f2- | tr -d \\\"\\' | grep -v -e PWD -e OLDPWD -e SHLVL -e '^_=' | grep = ; true}")));
     // The time limit ends the program and each process that it made.
     const before = linux.getpid();
     _ = before;
@@ -4600,7 +4603,8 @@ test "file link, readlink, attributes, and a new mtime and atime in host mode an
     try std.testing.expectEqualStrings("00600 00640 00744", try it.str(try it.eval("file attributes $d/n.txt -permissions 0600; set r [file attributes $d/n.txt -perm]; file attributes $d/n.txt -permissions rw-r-----; lappend r [file attributes $d/n.txt -permissions]; file attributes $d/n.txt -permissions u+wx,o+r; lappend r [file attributes $d/n.txt -permissions]")));
     try std.testing.expectEqualStrings("-group -owner -permissions", try it.str(try it.eval("dict keys [file attributes $d/n.txt]")));
     try std.testing.expectEqualStrings("n.txt n.txt n.txt", try it.str(try it.eval("cd $d; list [file link -symbolic lnk n.txt] [file readlink lnk] [file link lnk]")));
-    try std.testing.expectEqualStrings("n.txt 2", try it.str(try it.eval("list [file link -hard h n.txt] [file stat n.txt s; set s(nlink)]")));
+    // The SELinux policy of Android refuses a hard link to the shell and to an app.
+    if (comptime !@import("builtin").abi.isAndroid()) try std.testing.expectEqualStrings("n.txt 2", try it.str(try it.eval("list [file link -hard h n.txt] [file stat n.txt s; set s(nlink)]")));
     const errs = [_][3][]const u8{
         .{ "file link -symbolic lnk n.txt", "could not create new link \"lnk\": that path already exists", "POSIX EEXIST {file already exists}" },
         .{ "file link -symbolic l2 nope.txt", "could not create new link \"l2\": target \"nope.txt\" doesn't exist", "POSIX ENOENT {no such file or directory}" },
