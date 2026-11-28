@@ -72,7 +72,9 @@ fn wordOp(op: WordOp, t: []const u21, start_in: i64) i64 {
     }.at;
     switch (op) {
         .after => {
-            var i = @max(start_in, 0);
+            // The start stays inside the text, so `i + 1` has no overflow
+            // for a start at the largest integer.
+            var i = std.math.clamp(start_in, 0, n);
             while (i + 1 < n) : (i += 1) {
                 if (w(t, i) != w(t, i + 1)) return i + 1;
             }
@@ -99,7 +101,8 @@ fn wordOp(op: WordOp, t: []const u21, start_in: i64) i64 {
             return if (i < n) i else -1;
         },
         .prev => {
-            var i = @min(start_in, n) - 1;
+            // A start at the smallest integer stays there, below 0.
+            var i = @min(start_in, n) -| 1;
             while (i >= 0 and !w(t, i)) i -= 1;
             if (i < 0) return -1;
             while (i > 0 and w(t, i - 1)) i -= 1;
