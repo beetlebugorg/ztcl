@@ -134,6 +134,8 @@ The tools of `ztcl::code` for a coding agent. See [ztcl::code](modules/code.md).
 usage: ztcl code 'SCRIPT'         run the script and print each result
        ztcl code COMMAND ARG ...  run one command with the words as they are
        ztcl code                  run the script of stdin
+       ztcl code claude ?OPT ...? ?-- ARG ...?
+                                  run Claude Code in a harness, with each ARG for it
 The commands:
 grep PAT ?PATH..? ?-re -w -i -glob G -c N -n MAX -files?  search; literal unless -re
 def NAME ?PATH..?  ?-show?    definitions of NAME (a.b = b inside a)

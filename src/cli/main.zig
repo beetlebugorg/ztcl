@@ -993,9 +993,11 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     if (code) {
         words[0] = args[0];
         words[1] = "--allow";
-        words[2] = codecmd.allow;
+        words[2] = codecmd.allowFor(args[2..]);
         words[3] = "--net";
         words[4] = try codecmd.netPolicy(arena, init.environ_map.get("ZTCL_CODE_LLM"));
+        if (codecmd.allowFor(args[2..]).ptr == codecmd.allow_claude.ptr)
+            words[4] = try std.fmt.allocPrint(arena, "{s},{s}", .{ words[4], codecmd.claude_hosts });
         words[5] = "--code";
         for (args[2..], words[6..]) |w, *d| d.* = w;
         // `ztcl code --help`: the forms, then the commands of `help`.

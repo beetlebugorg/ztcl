@@ -4,6 +4,10 @@
 //!   ztcl code 'SCRIPT'       runs the script and prints each result
 //!   ztcl code CMD ARG ...    runs one command with the words as they are
 //!   ztcl code                runs the script of stdin
+//!   ztcl code claude ?OPT ...? ?-- ARG ...?
+//!                            runs Claude Code in the harness of
+//!                            `ztcl::code::claude` (src/codeclaude.tcl),
+//!                            with each ARG after `--` for Claude Code
 //!
 //! `main.zig` turns on `file`, channels, `exec`, `clock`, `socket`, and `env`
 //! with the files of the host, and gives each program of `exec` the
@@ -23,6 +27,21 @@ const tcl = @import("ztcl");
 
 /// The capabilities of code mode.
 pub const allow = "file,channels,exec,clock,socket,env";
+
+/// The capabilities of `ztcl code claude`: also the thread of the
+/// harness and the event loop of its UI.
+pub const allow_claude = allow ++ ",thread,event,vm";
+
+/// The hosts of Claude Code, for the NAT of a guest of `-isolation vm`.
+/// The policy of `socket` limits only the interpreter and the NAT: a
+/// program on a host PTY reaches the network as the user.
+pub const claude_hosts = "api.anthropic.com:443,*.anthropic.com:443,claude.ai:443,*.claude.ai:443,claude.com:443,*.claude.com:443";
+
+/// The capabilities for the words after `code`.
+pub fn allowFor(words: []const []const u8) []const u8 {
+    if (words.len > 0 and std.mem.eql(u8, words[0], "claude")) return allow_claude;
+    return allow;
+}
 
 /// The value of `--net`: the loopback addresses, and the host and the
 /// port of the URL of the model server when the URL is http.
@@ -56,6 +75,29 @@ pub fn run(it: *tcl.Interp, out: *Io.Writer, in: *Io.Reader, words: []const []co
         try in.allocRemaining(a, .limited(64 << 20))
     else if (words.len == 1) words[0] else "";
     try it.setVar("ztcl_code_text", .{ .str = text });
+    if (words.len > 0 and std.mem.eql(u8, words[0], "claude")) {
+        // The harness reads HOME and PATH, and gives Claude Code each
+        // variable: `::env` gets the environment of `exec`.
+        var pairs: std.ArrayList(tcl.Value) = .empty;
+        for (it.exec_host.env) |e| {
+            const eq = std.mem.indexOfScalar(u8, e, '=') orelse continue;
+            try pairs.append(a, .{ .str = e[0..eq] });
+            try pairs.append(a, .{ .str = e[eq + 1 ..] });
+        }
+        try it.setVar("ztcl_code_env", try tcl.value.wrapList(a, pairs.items));
+        // The MCP server of the harness is this runner: `ztcl debug --mcp`.
+        try it.setVar("ztcl_code_exe", .{ .str = it.iso_runner orelse "" });
+        const r = it.eval(
+            \\array set ::env $ztcl_code_env
+            \\package require ztcl::code::claude
+            \\::ztcl::code::claude::tui {*}[lrange $argv 1 end]
+        ) catch |e| {
+            const msg = if (e == error.TclError) it.str(it.result) catch "out of memory" else @errorName(e);
+            try out.print("error: {s}\n", .{msg});
+            return 1;
+        };
+        return @intCast(std.math.clamp(r.asInt() orelse 1, 0, 255));
+    }
     const body = if (words.len > 1)
         \\set ztcl_code_r [{*}$argv]
         \\if {$ztcl_code_r ne ""} {puts $ztcl_code_r}

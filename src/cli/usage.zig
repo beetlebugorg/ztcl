@@ -79,6 +79,8 @@ pub const code =
     \\usage: ztcl code 'SCRIPT'         run the script and print each result
     \\       ztcl code COMMAND ARG ...  run one command with the words as they are
     \\       ztcl code                  run the script of stdin
+    \\       ztcl code claude ?OPT ...? ?-- ARG ...?
+    \\                                  run Claude Code in a harness, with each ARG for it
     \\The commands:
     \\
 ;
