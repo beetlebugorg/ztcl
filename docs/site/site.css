@@ -204,11 +204,10 @@ img, svg { max-width: 100%; }
 
 .callout { border: 1px solid var(--line); border-left: 4px solid var(--warn); background: var(--warn-soft); border-radius: 0 12px 12px 0; padding: 16px 20px; margin: 24px 0 0; }
 .callout p { margin: 0; }
-/* The statement under the first section: a band with no space around it. */
-.manifest { background: var(--warn-soft); border-bottom: 1px solid var(--line); padding: 14px 0; }
-.manifest-text { border-left: 4px solid var(--warn); padding-left: 16px; }
-.manifest p { margin: 0; }
-.manifest p + p { margin-top: 6px; }
+/* The statement of the project, in the first column of the top section. */
+.hero .manifest { margin-top: 18px; padding: 10px 14px; border: 1px solid var(--line); border-left: 4px solid var(--warn); background: var(--warn-soft); border-radius: 0 10px 10px 0; font-size: 14px; line-height: 1.5; max-width: 40em; }
+.hero .manifest p { margin: 0; }
+.hero .manifest p + p { margin-top: 6px; }
 .checks { list-style: none; padding: 0; margin: 0; }
 .checks li { position: relative; padding-left: 28px; margin: 0 0 10px; color: var(--text-2); }
 .checks li::before { content: ""; position: absolute; left: 2px; top: .5em; width: 12px; height: 7px; border-left: 2px solid var(--accent); border-bottom: 2px solid var(--accent); transform: rotate(-45deg); }
