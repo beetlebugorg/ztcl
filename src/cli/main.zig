@@ -445,11 +445,38 @@ fn leave(it: *tcl.Interp, code: u8) noreturn {
 fn tclshSetup(it: *tcl.Interp) !void {
     if (comptime exec_ok) it.exec_host.env = code_env;
     it.exe_name = tclsh_exe;
+    var user: []const u8 = "";
     for (code_env) |pair| {
         const eq = std.mem.indexOfScalar(u8, pair, '=') orelse continue;
         if (eq == 0) continue;
         const name = try std.fmt.allocPrint(it.alloc(), "::env({s})", .{pair[0..eq]});
         try it.setVar(name, .{ .str = pair[eq + 1 ..] });
+        if (std.mem.eql(u8, pair[0..eq], "USER") or (user.len == 0 and std.mem.eql(u8, pair[0..eq], "USERNAME"))) user = pair[eq + 1 ..];
+    }
+    // The platform of the host, as tclsh gives it. Each other interpreter
+    // has the fixed values of `startVars`.
+    const tag = @import("builtin").os.tag;
+    const arch = @import("builtin").cpu.arch;
+    try it.setVar("::tcl_platform(platform)", .{ .str = if (tag == .windows) "windows" else "unix" });
+    try it.setVar("::tcl_platform(os)", .{ .str = switch (tag) {
+        .linux => "Linux",
+        .macos => "Darwin",
+        .windows => "Windows NT",
+        .freebsd => "FreeBSD",
+        .openbsd => "OpenBSD",
+        .netbsd => "NetBSD",
+        else => @tagName(tag),
+    } });
+    try it.setVar("::tcl_platform(machine)", .{ .str = switch (arch) {
+        .x86_64 => if (tag == .windows) "amd64" else "x86_64",
+        .aarch64 => if (tag == .linux) "aarch64" else "arm64",
+        else => @tagName(arch),
+    } });
+    try it.setVar("::tcl_platform(user)", .{ .str = user });
+    try it.setVar("::tcl_platform(pathSeparator)", .{ .str = if (tag == .windows) ";" else ":" });
+    if (comptime tag != .windows and tag != .wasi) {
+        const u = std.posix.uname();
+        try it.setVar("::tcl_platform(osVersion)", .{ .str = try it.alloc().dupe(u8, std.mem.sliceTo(&u.release, 0)) });
     }
 }
 
