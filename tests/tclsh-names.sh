@@ -26,6 +26,11 @@ check "tclsh runs 9.1" "$(./tclsh t.tcl a 'b c')" "9.1 {a {b c}} hello 1 tclsh"
 check "tclsh9.1 runs 9.1" "$(./tclsh9.1 t.tcl)" "9.1 {} hello 1 tclsh9.1"
 check "tclsh8.6 runs 8.6" "$(./tclsh8.6 t.tcl x)" "8.6 x hello 1 tclsh8.6"
 check "the commands of stdin" "$(printf 'proc p {} {\n return 7\n}\nputs [p]\n' | ./tclsh8.6)" "7"
+# A script file with CR LF line ends, and the platform of the host.
+printf 'set x [list a \\\r\n b]\r\nputs [llength $x]\r\n' > crlf.tcl
+check "a script with CR LF line ends" "$(./tclsh crlf.tcl)" "2"
+echo 'puts [expr {$tcl_platform(os) ne "ztcl"}]' > os.tcl
+check "the platform of the host" "$(./tclsh os.tcl)" "1"
 printf 'proc f {} {error deep}\nf\n' > e.tcl
 set +e
 out=$(./tclsh e.tcl 2>&1); code=$?

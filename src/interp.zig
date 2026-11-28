@@ -2453,10 +2453,29 @@ pub const Interp = struct {
     /// body of `for`, `while`, or `if` there has the context lines of
     /// that command in its trace.
     pub fn evalFile(it: *Interp, text: []const u8) Error!Value {
-        const s = try it.compile(try it.alloc().dupe(u8, text));
+        const s = try it.compile(try it.alloc().dupe(u8, try scriptLines(it.alloc(), text)));
         markFile(s);
         it.file_line = 0;
         return it.evalTop(s);
+    }
+
+    /// The text of a script file with the line ends of Tcl: Tcl reads a
+    /// script with the translation `auto`, so CR LF and a CR alone are a
+    /// newline. A text with no CR comes back as it is.
+    pub fn scriptLines(a: Allocator, text: []const u8) Allocator.Error![]const u8 {
+        if (std.mem.indexOfScalar(u8, text, '\r') == null) return text;
+        const out = try a.alloc(u8, text.len);
+        var n: usize = 0;
+        var i: usize = 0;
+        while (i < text.len) : (i += 1) {
+            const c = text[i];
+            if (c == '\r') {
+                if (i + 1 < text.len and text[i + 1] == '\n') i += 1;
+                out[n] = '\n';
+            } else out[n] = c;
+            n += 1;
+        }
+        return out[0..n];
     }
 
     /// Marks the commands of `s` as the top level of a file.

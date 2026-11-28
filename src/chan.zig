@@ -1638,6 +1638,11 @@ pub fn cmdSource(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 /// The text of the bytes of a script file in the encoding `name`.
 fn sourceDecode(it: *Interp, name: []const u8, raw: []const u8) Error![]const u8 {
+    return Interp.scriptLines(it.alloc(), try sourceBytes(it, name, raw));
+}
+
+/// The text of the bytes before the change of the line ends.
+fn sourceBytes(it: *Interp, name: []const u8, raw: []const u8) Error![]const u8 {
     if (eql(name, "utf-8") or eql(name, "identity")) return raw;
     const a = it.alloc();
     var out: std.ArrayList(u8) = .empty;
