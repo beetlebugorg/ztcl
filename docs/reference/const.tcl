@@ -34,4 +34,5 @@ command const {
         const a 2
         list $a [info constant a] [info consts a]
     } {1 1 a}
+    error {const} {wrong # args: should be "const varName value"} {TCL WRONGARGS}
 }
