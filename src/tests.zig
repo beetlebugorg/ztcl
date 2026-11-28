@@ -739,6 +739,14 @@ test "regexp, regsub, and the -regexp options" {
         .{ "regexp -start 2 ^ a", "0" },
         .{ "regsub -start 2 {a*} a <&>", "a" },
         .{ "regexp -start 1 {\\mb} ab", "1" },
+        // A group in a lookahead has no capture and no number.
+        .{ "regexp -inline {(a)(?=(b))} ab", "a a" },
+        .{ "regexp -inline {(a)(?=(b)(c))(.)} abc", "ab a b" },
+        .{ "regexp -inline {(a)(?!(x))(b)} ab", "ab a b" },
+        .{ "regexp -inline {(?=(a(b)))(a)} ab", "a a" },
+        .{ "lindex [regexp -about {(a)(?=(b))}] 0", "1" },
+        .{ "regsub {(a)(?=(b))} ab {[\\1|\\2]}", "[a|]b" },
+        .{ "catch {regexp {(a)(?=(b))\\2} ab} m; string match {*invalid backreference number} $m", "1" },
         // A lookahead adds no text to the match.
         .{ "regexp -inline {x(?=a)} xa", "x" },
         .{ "regexp -inline -indices {(?=a)} a", "{0 -1}" },

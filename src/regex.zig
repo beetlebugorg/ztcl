@@ -384,6 +384,9 @@ const Parser = struct {
     pos: usize = 0,
     opts: Options,
     ncap: u16 = 1,
+    /// The count of the lookaheads that the parse is in. A group in a
+    /// lookahead has no capture and no number, as in Tcl.
+    look_depth: u16 = 0,
     /// A capture group is closed when its bit is set.
     closed: std.StaticBitSet(1024) = .empty,
     nodes: u32 = 0,
@@ -646,17 +649,16 @@ const Parser = struct {
                     if (k == '=' or k == '!') {
                         p.pos += 2;
                         p.info |= Info.lookahead | Info.nonposix;
-                        const saved = p.ncap;
+                        p.look_depth += 1;
                         const sub = try p.parseAlt(true);
+                        p.look_depth -= 1;
                         if (!p.more() or p.peek() != ')') return p.fail(Fault.paren);
                         p.pos += 1;
-                        // A group in a lookahead has no capture.
-                        _ = saved;
                         return p.node(.{ .kind = .{ .look = .{ .negate = k == '!', .sub = sub } } });
                     }
                     return p.fail(Fault.badrpt);
                 }
-                const cap = if (p.opts.nosub) null else blk: {
+                const cap = if (p.opts.nosub or p.look_depth > 0) null else blk: {
                     const k = p.ncap;
                     p.ncap += 1;
                     break :blk @as(?u16, k);
@@ -714,7 +716,7 @@ const Parser = struct {
                 p.pos += 1;
                 switch (e) {
                     '(' => {
-                        const cap = if (p.opts.nosub) null else blk: {
+                        const cap = if (p.opts.nosub or p.look_depth > 0) null else blk: {
                             const k = p.ncap;
                             p.ncap += 1;
                             break :blk @as(?u16, k);
