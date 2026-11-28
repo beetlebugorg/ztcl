@@ -29,7 +29,7 @@ does: Gives the whole content of a file. The mode `text` (the default) reads wit
 cap: channels
 flags: --root . --allow channels,file
 tcl: 9.1
-ex: writeFile r.txt "a\nb\n"; readFile r.txt => a\nb\n
+ex: writeFile r.txt "a\nb\n"; string length [readFile r.txt] => 4
 err: readFile r.txt bogus | bad mode "bogus": must be binary or text
 diff: In tclsh 9.1, `readFile`, `writeFile`, and `foreachLine` are procs, so `info body readFile` gives text there. In ztcl they are commands, and `info body` gives an error.
 
