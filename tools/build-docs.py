@@ -538,7 +538,7 @@ class Build:
 <link rel="icon" href="{root}assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="{root}assets/site.css">{f'<link rel="stylesheet" href="{root}assets/reference.css">' if meta.get("head") else ""}{script}{meta.get("head", "")}</head>
 <body{' class="course"' if course else ''}><a class="skip" href="#content">Skip to the content</a>
-<header class="top"><div class="wrap"><a class="back" href="https://beetlebug.org/" title="Back to beetlebug.org">beetlebug</a><a class="logo" href="{root}"><span class="glyph" aria-hidden="true">tcl</span>ztcl</a>
+<header class="top"><div class="wrap"><a class="back" href="https://beetlebug.org/" title="Back to beetlebug.org"><svg width="18" height="18" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 6.5 8.5 3.5M21 6.5l2.5-3"/><circle cx="16" cy="9" r="4"/><path d="M16 13c-5.5 0-8.5 4-8.5 8.5S11 29 16 29s8.5-3 8.5-7.5S21.5 13 16 13Z"/><path d="M16 13v16"/><path d="M7.5 18 4 16.5M7.6 23.5 4 25M24.5 18l3.5-1.5M24.4 23.5 28 25"/></svg><span>beetlebug</span></a><a class="logo" href="{root}"><span class="glyph" aria-hidden="true">tcl</span>ztcl</a>
 <nav class="toplinks" aria-label="Site"><a href="{root}overview/" aria-current="page">Docs</a><a href="{root}playground/">Playground</a><a href="{root}try/">Shell</a><a class="sib" href="https://beetlebug.org/ztk/">ztk</a><a href="{REPO}">GitHub</a></nav></div></header>
 <div class="docs"><input class="toc-toggle" type="checkbox" id="toc"><label class="toc-button" for="toc">Contents</label>
 <aside class="sidebar"><nav aria-label="Documentation">{self.nav(page)}</nav></aside>
