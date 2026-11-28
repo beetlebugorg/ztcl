@@ -1239,6 +1239,22 @@ test "recursion through subst, an ensemble, and unknown stays bounded" {
     });
 }
 
+test "upvar and namespace upvar in namespace eval make a variable of the namespace" {
+    try check(&.{
+        .{ "namespace eval a {variable ids {x 1}}; namespace eval b {upvar #0 ::a::ids ids}; set b::ids", "x 1" },
+        .{ "namespace eval a {variable ids {x 1}}; namespace eval c {namespace upvar ::a ids ids}; set c::ids", "x 1" },
+        .{ "namespace eval a {variable ids 1}; namespace eval b {upvar #0 ::a::ids ids}; namespace eval b {set ids}", "1" },
+        .{ "namespace eval a {variable ids 1}; namespace eval b {upvar #0 ::a::ids ids}; info vars b::*", "::b::ids" },
+        // A write through the link changes the target.
+        .{ "namespace eval a {variable ids 1}; namespace eval b {upvar #0 ::a::ids ids}; set b::ids 2; set a::ids", "2" },
+        .{ "namespace eval a {variable ids 1}; namespace eval c {namespace upvar ::a ids ids}; proc p {} {return $c::ids}; p", "1" },
+        // A variable of the namespace with a value is no link.
+        .{ "namespace eval a {variable ids 1}; namespace eval d {variable v 5}; namespace eval d {upvar #0 ::a::ids v}", "!variable \"v\" already exists" },
+        // A link of a proc stays a local variable.
+        .{ "namespace eval a {variable ids 1}; proc q {} {upvar #0 ::a::ids loc; return $loc}; list [q] [info vars ::loc]", "1 {}" },
+    });
+}
+
 test "traces, upvar to an element, and tcl_precision" {
     try check(&.{
         .{ "proc w {n i o} {set ::log [list $n $i $o]}; trace add variable x write w; set x 1; set log", "x {} write" },

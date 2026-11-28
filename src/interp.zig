@@ -3799,18 +3799,34 @@ pub const Interp = struct {
 
     /// Makes `name` in the current frame a link to `target`.
     pub fn linkVar(it: *Interp, name: []const u8, target: *Var) Error!void {
-        if (it.frame.find(it.alloc(), name)) |i| {
-            const e = it.frame.vars.items[i];
+        // In a frame of `namespace eval`, the link is a variable of the
+        // namespace, as in Tcl: it stays after the frame, and a qualified
+        // name finds it. The frame gets a link too, since it keeps a
+        // link for each name that it read (findVarIn).
+        if (it.frame.ns) |space| {
+            if (it.frame != &it.global and space.len > 0 and std.mem.indexOf(u8, name, "::") == null) {
+                const full = try std.fmt.allocPrint(it.alloc(), "{s}::{s}", .{ space, name });
+                try it.linkIn(&it.global, full, name, target);
+            }
+        }
+        return it.linkIn(it.frame, name, name, target);
+    }
+
+    /// Makes the variable `name` of a frame a link to `target`. `shown` is
+    /// the name of the error message.
+    fn linkIn(it: *Interp, frame: *Frame, name: []const u8, shown: []const u8, target: *Var) Error!void {
+        if (frame.find(it.alloc(), name)) |i| {
+            const e = frame.vars.items[i];
             if (e.cell == target) return;
             if (e.cell.v == .link or e.cell.v == .undef) {
                 e.cell.v = .{ .link = target };
                 return;
             }
-            return it.fail("variable \"{s}\" already exists", .{name});
+            return it.fail("variable \"{s}\" already exists", .{shown});
         }
         const cell = try it.newCell();
         cell.v = .{ .link = target };
-        try it.frame.vars.append(it.alloc(), .{ .name = try it.alloc().dupe(u8, name), .cell = cell });
+        try frame.vars.append(it.alloc(), .{ .name = try it.alloc().dupe(u8, name), .cell = cell });
     }
 
     /// Splits "a(i)" into the array name and the index.
