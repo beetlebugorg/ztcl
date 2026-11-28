@@ -144,6 +144,10 @@ pub const max_pages = 256;
 pub const max_write = max_pages * 4096;
 /// The most open handles of a session.
 pub const max_handles = 4096;
+/// The most nodes of a session. A guest that sends no FORGET keeps each
+/// node that it got, so the table has a bound: a reply that needs one
+/// more node gets ENOMEM.
+pub const max_nodes = 1 << 20;
 /// The `fh` of FUSE_SETUPMAPPING for a mapping with no open handle.
 const no_fh = std.math.maxInt(u64);
 
@@ -243,6 +247,7 @@ pub const Server = struct {
             s.nodes.getPtr(id).?.lookups += 1;
             return id;
         }
+        if (s.nodes.count() >= max_nodes) return error.OutOfMemory;
         const p = try s.alloc.dupe(u8, path);
         errdefer s.alloc.free(p);
         const id = s.next_node;
@@ -316,7 +321,24 @@ pub const Server = struct {
     /// A name that left the folder: its node keeps its path until FORGET,
     /// and a new file of the name gets a new node.
     fn gone(s: *Server, path: []const u8) void {
-        _ = s.by_path.remove(path);
+        const kv = s.by_path.fetchRemove(path) orelse return;
+        s.reap(kv.value);
+    }
+
+    /// Frees `node` when it has no name in the folder and no open
+    /// handle: no request can read its file again, and a guest that
+    /// sends no FORGET kept one node for each file that it made and
+    /// removed. A later request with the ID gets ENOENT, and a later
+    /// FORGET does no work.
+    fn reap(s: *Server, node: u64) void {
+        if (node == 1) return;
+        const n = s.nodes.getPtr(node) orelse return;
+        if (s.by_path.get(n.path)) |id| if (id == node) return;
+        var it = s.opens.valueIterator();
+        while (it.next()) |o| if (o.node == node) return;
+        s.dropNode(node);
+        s.alloc.free(n.path);
+        _ = s.nodes.remove(node);
     }
 
     /// Runs each chain of the queue `q`. True when a chain was used.
@@ -597,6 +619,8 @@ pub const Server = struct {
                 const kv = s.opens.fetchRemove(rd64(body, 0)) orelse return E.BADF;
                 if (kv.value.file) s.released(kv.value.node);
                 vt.close(ctx, kv.value.h);
+                // The last handle of a file with no name: the node goes.
+                s.reap(kv.value.node);
                 return 0;
             },
             op.flush => return 0,
@@ -1661,4 +1685,63 @@ test "fuse: a rename keeps each key of the path table in the node of its entry" 
         try std.testing.expectEqual(@as(u32, 0), s.by_path.count());
         try std.testing.expectEqual(@as(u32, 0), s.nodes.count());
     }
+}
+
+test "fuse: a node with no name and no open handle goes, and the table has a bound" {
+    var fs: MemFs = .{};
+    var s = testServer(&fs, false);
+    defer s.deinit();
+    // A name that leaves the folder with no handle: the node goes with
+    // no FORGET of the guest.
+    var round: usize = 0;
+    while (round < 1000) : (round += 1) {
+        _ = try s.nodeOf("f");
+        s.gone("f");
+    }
+    try std.testing.expectEqual(@as(u32, 0), s.nodes.count());
+    try std.testing.expectEqual(@as(u32, 0), s.by_path.count());
+
+    // With an open handle the node stays until the handle goes.
+    const a = try s.nodeOf("f");
+    const fh = s.addOpen(4, a, true).?;
+    s.gone("f");
+    try std.testing.expectEqualStrings("f", s.pathOf(a).?);
+    _ = s.opens.remove(fh);
+    s.reap(a);
+    try std.testing.expect(s.pathOf(a) == null);
+    // A FORGET of a node that went does no work.
+    s.forgetNode(a, 1);
+
+    // A node with its name stays with no handle.
+    const b = try s.nodeOf("g");
+    s.reap(b);
+    try std.testing.expectEqualStrings("g", s.pathOf(b).?);
+    try std.testing.expectEqual(@as(?u64, b), s.by_path.get("g"));
+}
+
+test "fuse: RELEASE of the last handle of a removed file frees its node" {
+    var fs: MemFs = .{};
+    var s = testServer(&fs, false);
+    defer s.deinit();
+    var out: [512]u8 = undefined;
+    try startSession(&s, &out);
+    var r = Req.init(op.lookup, 1);
+    _ = s.handle(r.name("d").done(), &out);
+    const d = rd64(&out, 16);
+    const before = s.nodes.count();
+    r = Req.init(op.create, d);
+    var n = s.handle(r.u32_(ninep.O.RDWR).u32_(0o644).u32_(0o022).u32_(0).name("n").done(), &out);
+    try std.testing.expectEqual(@as(i32, 0), try replyStatus(&out, n));
+    const node = rd64(&out, 16);
+    const fh = rd64(&out, out_header_len + entry_out_len);
+    // The name leaves the folder, as after UNLINK: the file system of
+    // the tests has no unlink.
+    s.gone("d/n");
+    // The handle is open: the node stays.
+    try std.testing.expect(s.pathOf(node) != null);
+    r = Req.init(op.release, node);
+    n = s.handle(r.u64_(fh).u32_(0).u32_(0).u64_(0).done(), &out);
+    try std.testing.expectEqual(@as(i32, 0), try replyStatus(&out, n));
+    try std.testing.expect(s.pathOf(node) == null);
+    try std.testing.expectEqual(before, s.nodes.count());
 }
