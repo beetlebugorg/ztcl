@@ -4919,3 +4919,22 @@ test "the number forms of Tcl 9.1 stay the same with the early end for a text th
         };
     }
 }
+
+test "the string form of a list of 200,000 nested lists" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // A call for each level ran off the native stack at about 40,000
+    // levels. A list of one element with no space has the text of its
+    // element, so the text of each level is `a`.
+    _ = try it.eval("set l a; for {set i 0} {$i < 200000} {incr i} {set l [list $l]}");
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("string length $l")));
+    // The hash of a dict key needs the string form too.
+    try std.testing.expectEqualStrings("1 1", try it.str(try it.eval("set x {}; dict set x $l 1; list [dict size $x] [dict get $x a]")));
+    // The text of nested lists with braces, numbers, and empty elements.
+    try std.testing.expectEqualStrings("a {b {{c d} 1.5 2}} {} {e f}", try it.str(try it.eval("list a [list b [list {c d} 1.5 2]] {} \"e f\"")));
+    try std.testing.expectEqualStrings("{{{a b} x} x} x", try it.str(try it.eval("set m {a b}; for {set i 0} {$i < 3} {incr i} {set m [list $m x]}; set m")));
+    // 2,000 levels with two elements each: 2 braces and ` x` for a level.
+    try std.testing.expectEqualStrings("8003", try it.str(try it.eval("set m {a b}; for {set i 0} {$i < 2000} {incr i} {set m [list $m x]}; string length $m")));
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("expr {[lindex $m 0 0 0 0] eq [lindex [lindex [lindex [lindex $m 0] 0] 0] 0]}")));
+}

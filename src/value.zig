@@ -29,7 +29,10 @@ pub const Value = union(enum) {
         return v.toStrSlow(a);
     }
 
-    fn toStrSlow(v: Value, a: Allocator) Allocator.Error![]const u8 {
+    /// Not inline: with no recursion between this function and
+    /// `listToString`, the compiler put it in each caller, and the
+    /// concat of a string and an integer in the VM was 25% slower.
+    noinline fn toStrSlow(v: Value, a: Allocator) Allocator.Error![]const u8 {
         return switch (v) {
             .str => |s| s,
             .int => |i| blk: {
@@ -786,17 +789,63 @@ fn junk(s: []const u8) []const u8 {
 
 /// The string form of a list: each element quoted so that `parseList`
 /// gives the same elements back.
+///
+/// An element that is a list needs its own string form first. A script
+/// can nest lists to any depth, so the walk is a loop with one record on
+/// the heap for each level: a call for each level ran off the native
+/// stack at about 40,000 levels. A record has the elements of its list,
+/// the index of the next element, and the text so far. When a list is
+/// done, its text goes into the list above as one element.
 pub fn listToString(a: Allocator, items: []const Value) Allocator.Error![]const u8 {
+    // A list with a list in it goes to the loop with its own records,
+    // as a call, so a list with no list in it has the short loop below.
+    for (items) |it| if (it == .list) return @call(.never_inline, nestedToString, .{ a, items });
     var out: std.ArrayList(u8) = .empty;
     for (items, 0..) |it, n| {
         if (n > 0) try out.append(a, ' ');
         switch (it) {
             .int => |i| try out.print(a, "{d}", .{i}),
             .double => |d| try out.appendSlice(a, try formatDouble(a, d)),
-            else => try appendElement(a, &out, try it.toStr(a), n == 0),
+            .str => |s| try appendElement(a, &out, s, n == 0),
+            .list => unreachable,
         }
     }
     return out.items;
+}
+
+/// `listToString` for a list with a list in it, with a loop and no
+/// recursion: a list of 200,000 nested lists used the native stack up.
+fn nestedToString(a: Allocator, items: []const Value) Allocator.Error![]const u8 {
+    const Level = struct { items: []const Value, n: usize = 0, out: std.ArrayList(u8) = .empty };
+    var first: Level = .{ .items = items };
+    // The levels below the first, which is on the stack: a list with no
+    // list in it allocates no record.
+    var stack: std.ArrayList(Level) = .empty;
+    var cur: *Level = &first;
+    while (true) {
+        if (cur.n == cur.items.len) {
+            const text = cur.out.items;
+            if (stack.items.len == 0) return text;
+            _ = stack.pop();
+            cur = if (stack.items.len == 0) &first else &stack.items[stack.items.len - 1];
+            try appendElement(a, &cur.out, text, cur.n == 0);
+            cur.n += 1;
+            continue;
+        }
+        if (cur.n > 0) try cur.out.append(a, ' ');
+        switch (cur.items[cur.n]) {
+            .int => |i| try cur.out.print(a, "{d}", .{i}),
+            .double => |d| try cur.out.appendSlice(a, try formatDouble(a, d)),
+            .str => |s| try appendElement(a, &cur.out, s, cur.n == 0),
+            .list => |l| {
+                // The append can move the records, so `cur` is read again.
+                try stack.append(a, .{ .items = l.items() });
+                cur = &stack.items[stack.items.len - 1];
+                continue;
+            },
+        }
+        cur.n += 1;
+    }
 }
 
 /// Appends one list element with the quotes that it needs.
