@@ -1265,7 +1265,7 @@ test "the optional commands are absent by default" {
     defer it.deinit();
     // A build with modules has the small `package` by default.
     try std.testing.expect((it.findCommand("package") == null) == (modules.table.len == 0));
-    for ([_][]const u8{ "interp", "clock", "file", "open", "socket", "exec", "pid", "time", "timerate", "chan", "encoding", "source", "load", "cd", "pwd", "glob", "after", "vwait", "update", "fileevent", "fblocked", "tcl::Bgerror", "ztcl::open", "ztcl::notify", "ztcl::mac::keychain", "ztcl::mac::defaults", "ztcl::win::registry", "ztcl::win::credential", "ztcl::win::folder" }) |name| {
+    for ([_][]const u8{ "interp", "clock", "file", "open", "socket", "exec", "pid", "auto_execok", "time", "timerate", "chan", "encoding", "source", "load", "cd", "pwd", "glob", "after", "vwait", "update", "fileevent", "fblocked", "tcl::Bgerror", "ztcl::open", "ztcl::notify", "ztcl::mac::keychain", "ztcl::mac::defaults", "ztcl::win::registry", "ztcl::win::credential", "ztcl::win::folder" }) |name| {
         try std.testing.expect(it.findCommand(name) == null);
     }
 }
@@ -1975,6 +1975,28 @@ test "a redirection of an isolated exec needs the file capability, also with a r
     try tcl.fsroot.setRoot(&it, ".");
     try std.testing.expectEqualStrings("ZTCL EXEC POLICY", try it.str(try it.eval("catch {exec -isolation vm cat < build.zig} m o; dict get $o -errorcode")));
     try std.testing.expectEqualStrings("ZTCL EXEC POLICY", try it.str(try it.eval("catch {exec -isolation vm echo a > x.txt} m o; dict get $o -errorcode")));
+}
+
+test "auto_execok gives the path that exec runs, or an empty string" {
+    if (!tcl.proc.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.exec));
+    it.exec_host = .{ .allow = &.{"sh"}, .timeout_ms = 5000, .env = &.{"PATH=/usr/bin:/bin"} };
+    try std.testing.expectEqualStrings("1 1", try it.str(try it.eval("set p [auto_execok sh]; list [llength $p] [string match /* [lindex $p 0]]")));
+    // No program, a program outside the allowlist, and a relative path.
+    try std.testing.expectEqualStrings("{} {} {} {}", try it.str(try it.eval("list [auto_execok nosuchprogram] [auto_execok cat] [auto_execok bin/sh] [auto_execok {}]")));
+    // A lookup with no result leaves the error state of the script.
+    try std.testing.expectEqualStrings("A B", try it.str(try it.eval("catch {error x {} {A B}}; auto_execok nosuchprogram; set ::errorCode")));
+    try std.testing.expectEqualStrings("0", try it.str(try it.eval("info exists ::auto_execs")));
+    // With no allowlist, `exec` runs the path.
+    it.exec_host.allow = null;
+    try std.testing.expectEqualStrings("ok", try it.str(try it.eval("exec {*}[auto_execok sh] -c {echo ok}")));
+    // The library of `package` keeps the command of `exec`.
+    try it.allow(@backingInt(cap.package));
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("llength [auto_execok sh]")));
 }
 
 test "exec has an allowlist and a time limit, and leaves no process" {

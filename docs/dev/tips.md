@@ -18,7 +18,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 |---|---|---|---|---|---|
 | [765](https://core.tcl-lang.org/tips/doc/trunk/tip/765.md) | Support for off-screen rendering in macOS | 9.1 | Final | n/a: Tk |  |
 | [755](https://core.tcl-lang.org/tips/doc/trunk/tip/755.md) | Add a callback for post-initialization of an interpreter | 9.1 | Final | n/a: C API |  |
-| [753](https://core.tcl-lang.org/tips/doc/trunk/tip/753.md) | Windows exec and auto_execok reform | 9.1 | Final | partial: no auto_execok | #362 |
+| [753](https://core.tcl-lang.org/tips/doc/trunk/tip/753.md) | Windows exec and auto_execok reform | 9.1 | Final | partial: `auto_execok` gives the path that `exec` runs and has no `auto_execs`; by design `exec` has no App Paths, no current folder, and no batch files | #362 |
 | [752](https://core.tcl-lang.org/tips/doc/trunk/tip/752.md) | New timer API without Tcl_Time | 9.1 | Final | n/a: C API |  |
 | [751](https://core.tcl-lang.org/tips/doc/trunk/tip/751.md) | Rotated text for label widgets | 9.1 | Final | n/a: Tk |  |
 | [750](https://core.tcl-lang.org/tips/doc/trunk/tip/750.md) | Consistent dark mode for Windows and macOS | 9.1 | Final | n/a: Tk |  |

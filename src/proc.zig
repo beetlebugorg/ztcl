@@ -1592,7 +1592,30 @@ fn cmdPid(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return value.wrapList(it.alloc(), out.items);
 }
 
+/// `auto_execok name`: a list with the one full path that `exec` runs
+/// for the program word, or an empty string when `exec` gives an error
+/// for it. The lookup is `resolve`, so the `PATH` and the allowlist of
+/// the embedder apply, and no result is kept for a later call.
+fn cmdAutoExecok(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2) return it.wrongArgs("auto_execok name");
+    const word = try it.str(argv[1]);
+    if (word.len == 0) return .{ .str = "" };
+    const result = it.result;
+    const code = it.error_code;
+    const path = resolve(it, word) catch |e| switch (e) {
+        error.TclError => {
+            it.result = result;
+            it.error_code = code;
+            return .{ .str = "" };
+        },
+        else => return e,
+    };
+    var out = [1]Value{.{ .str = path }};
+    return value.wrapList(it.alloc(), try it.alloc().dupe(Value, &out));
+}
+
 pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("exec", @import("tape.zig").command(cmdExec));
     try it.register("pid", @import("tape.zig").command(cmdPid));
+    try it.register("auto_execok", @import("tape.zig").command(cmdAutoExecok));
 }
