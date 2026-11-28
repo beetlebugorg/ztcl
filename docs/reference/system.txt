@@ -102,6 +102,12 @@ syn: pid ?fileId?
 does: The process id of the program, or of the processes of a pipeline.
 cap: exec
 
+== auto_execok
+syn: auto_execok name
+does: Gives a list with the one full path of the program that `exec` runs for a program word, or an empty string when `exec` gives an error for the word. The lookup is the lookup of `exec`: the `PATH` and the allowlist of the embedder, and on Windows the extensions of `PATHEXT`. Each call does the lookup again, and no `auto_execs` array exists. With the capability `package` and no `exec`, the command of the library looks in the folders of `env(PATH)` with `file executable`.
+cap: exec
+diff: Tcl 8.6 keeps each result in the array `auto_execs` until `auto_reset`. On Windows, Tcl also gives the command line of `cmd.exe` for a command of the shell, and looks in the current folder.
+
 == exit
 syn: exit ?returnCode?
 does: Ends the program with the code (0 by default). In an embedded interpreter, the host gets the code.

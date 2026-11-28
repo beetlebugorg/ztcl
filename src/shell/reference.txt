@@ -502,7 +502,7 @@ syn: tcl::tm::roots paths
 syn: pkg_mkIndex ?-direct? ?-lazy? ?-load PATTERN? ?-verbose? ?--? dir ?pattern ...?
 == auto_mkindex auto_mkindex_parser::command auto_mkindex_parser::fullname auto_mkindex_parser::slavehook
 syn: auto_mkindex dir ?pattern ...?
-== auto_load auto_load auto_load_index auto_reset auto_qualify auto_import auto_execok
+== auto_load auto_load auto_load_index auto_reset auto_qualify auto_import
 syn: auto_load command ?namespace?
 == history
 syn: history ?option? ?arg ...?
@@ -636,6 +636,8 @@ opt: -isolation LEVEL | none (the default) runs host programs.
 opt: -- | Ends the options.
 == pid
 syn: pid ?fileId?
+== auto_execok
+syn: auto_execok name
 == exit
 syn: exit ?returnCode?
 == ztcl::agent

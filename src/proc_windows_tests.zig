@@ -123,3 +123,25 @@ test "exec on Windows: a pipeline channel reads the output and gives the status 
     ));
     try t.expectEqualStrings("1 CHILDSTATUS", try ev(&it, "set f [open {|cmd.exe /c exit 2} r]; read $f; list [catch {close $f}] [lindex $::errorCode 0]"));
 }
+
+test "exec on Windows: auto_execok gives the path that exec runs, or an empty string" {
+    if (!on) return error.SkipZigTest;
+    const allow = [_][]const u8{"whoami"};
+    var it: tcl.Interp = undefined;
+    try setup(&it, &allow);
+    defer it.deinit();
+    // The extension comes from the lookup, and the result is a list of one path.
+    try t.expectEqualStrings("1 1", try ev(&it, "set p [auto_execok whoami]; list [llength $p] [string match -nocase {C:*System32*whoami.exe} [lindex $p 0]]"));
+    // No program, a program outside the allowlist, and a relative path.
+    try t.expectEqualStrings("{} {} {} {}", try ev(&it, "list [auto_execok nosuchprogram] [auto_execok findstr] [auto_execok relative/cmd.exe] [auto_execok {}]"));
+    // A lookup with no result leaves the error state of the script.
+    try t.expectEqualStrings("A B", try ev(&it, "catch {error x {} {A B}}; auto_execok nosuchprogram; set ::errorCode"));
+    try t.expectEqualStrings("0", try ev(&it, "info exists ::auto_execs"));
+    try t.expectEqualStrings("wrong # args: should be \"auto_execok name\"", try ev(&it, "catch {auto_execok} m; set m"));
+    // With no allowlist, `exec` runs the path.
+    it.exec_host.allow = null;
+    try t.expect((try ev(&it, "exec {*}[auto_execok whoami]")).len > 0);
+    // The library of `package` keeps the command of `exec`.
+    try it.allow(@backingInt(tcl.interp.Capability.package));
+    try t.expectEqualStrings("1", try ev(&it, "llength [auto_execok whoami]"));
+}

@@ -289,6 +289,9 @@ proc ::auto_qualify {cmd namespace} {
 proc ::auto_import {pattern} {}
 
 # The full path of a program in the folders of PATH, or an empty string.
+# With the capability exec, the command of exec is there already, and it
+# gives the path that exec runs.
+if {[info commands ::auto_execok] eq ""} {
 proc ::auto_execok {name} {
     if {[info commands ::file] eq ""} return
     if {[file pathtype $name] ne "relative" || [string first / $name] >= 0} {
@@ -303,6 +306,7 @@ proc ::auto_execok {name} {
         if {[file executable $f] && ![file isdirectory $f]} {return [list $f]}
     }
     return
+}
 }
 
 # ---- pkg_mkIndex and pkg::create ----

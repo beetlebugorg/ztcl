@@ -93,7 +93,7 @@ syn: auto_load command ?namespace?
 does: Defines a command from `auto_index`, which the `tclIndex` files of `auto_path` and `tclPkgSetup` (the lazy `pkgIndex.tcl` form) fill. Gives 1 when the command exists after it. The `unknown` command calls it for a missing command.
 cap: package
 flags: --allow package
-names: auto_load auto_load_index auto_reset auto_qualify auto_import auto_execok
+names: auto_load auto_load_index auto_reset auto_qualify auto_import
 ex: auto_qualify foo ::bar => ::bar::foo foo
 
 == history
