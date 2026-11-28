@@ -671,8 +671,11 @@ fn checked(it: *Interp, word: []const u8, path: [:0]const u8) Error![:0]const u8
             continue;
         }
         if (ok[0] != '/') continue;
+        // A multi-call binary (toybox on Android, busybox) is one file
+        // for many commands, and it picks the command from the base name
+        // of argv[0], the word. So the base names match too.
         switch (try canonical(it.alloc(), ok)) {
-            .ok => |p| if (eql(p, path)) return path,
+            .ok => |p| if (eql(p, path) and eql(std.fs.path.basename(ok), std.fs.path.basename(word))) return path,
             .err => {},
         }
     }

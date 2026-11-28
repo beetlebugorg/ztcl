@@ -2118,6 +2118,32 @@ test "the exec allowlist checks the file that runs" {
     try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {exec /bin/sh -c {printf x}}")));
 }
 
+test "an allowlist entry of a multi-call binary allows only its own command (#931)" {
+    if (!tcl.proc.supported or !tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const dir = try tmpFolder(&name, "multicall");
+    defer removeFolder(dir);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file) | @backingInt(cap.exec));
+    try tcl.fsroot.setHost(&it);
+    // Two names of one program, as the commands of toybox and busybox:
+    // links a and b to /bin/sh.
+    const setup = try std.fmt.allocPrint(it.alloc(), "set d {{{s}}}; file link -symbolic $d/a /bin/sh; file link -symbolic $d/b /bin/sh", .{dir});
+    _ = try it.eval(setup);
+    const allow = try std.fmt.allocPrint(it.alloc(), "{s}/a", .{dir});
+    const path = try std.fmt.allocPrintSentinel(it.alloc(), "PATH={s}:/usr/bin:/bin", .{dir}, 0);
+    it.exec_host = .{ .allow = &.{allow}, .timeout_ms = 5000, .env = &.{path} };
+    try std.testing.expectEqualStrings("ok ok", try it.str(try it.eval("list [exec $d/a -c {echo ok}] [exec a -c {echo ok}]")));
+    try std.testing.expectEqualStrings("1 {couldn't execute \"b\": the embedder does not allow this program}", try it.str(try it.eval("list [catch {exec b -c {echo ok}} m] $m")));
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {exec $d/b -c {echo ok}}")));
+    // sh is the same file as the entry, with another base name.
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {exec sh -c {echo ok}}")));
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {exec /bin/sh -c {echo ok}}")));
+}
+
 test "exec refuses a relative PATH entry" {
     if (!tcl.proc.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
