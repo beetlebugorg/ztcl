@@ -40,7 +40,7 @@ The work counts toward the compute limit: one unit for each 4,096 bytes of a fon
 
 ### ztcl::pdf create ?-compress bool?
 
-Makes a new document and gives its handle, such as `pdf0`. `-compress 0` writes the streams with no compression, to read the file in a text editor.
+Makes a new document and gives its handle, such as `pdf0`. `-compress 0` writes the streams with no compression, to read the file in a text editor. The value is a boolean of Tcl, so `no`, `false`, and `off` are false too, and a value that is no boolean is an error.
 
 ### ztcl::pdf font doc bytes
 
@@ -64,7 +64,7 @@ Fills a rectangle. The default color is black.
 
 ### ztcl::pdf line doc page x0 y0 x1 y1 ?-width w? ?-color rgb?
 
-Strokes a line. The default width is 1 point.
+Strokes a line. The default width is 1 point. A width below 0 is an error.
 
 ### ztcl::pdf image doc bytes
 
@@ -111,7 +111,12 @@ Frees the document.
 | `ZTCL PDF INDEX` | No page, font, or image has that number. |
 | `ZTCL PDF FONT` | The bytes are not a valid TrueType font. |
 | `ZTCL PDF IMAGE` | The bytes are not a valid PNG or JPEG file. |
-| `ZTCL PDF UNSUPPORTED` | The file has a form that the module does not read. |
+| `ZTCL PDF UNSUPPORTED` | The font or the image has a form that the module does not read. The message names the forms of a font or of an image. |
+| `ZTCL PDF COLOR` | A color is not a list of 3 numbers from 0 to 1. |
 | `ZTCL PDF DEST` | A link names a place with no `dest`. |
-| `ZTCL PDF NUMBER` | A number is outside the range of a PDF. |
+| `ZTCL PDF NUMBER` | A number is outside the range of a PDF, or a line width is below 0. |
+| `TCL LOOKUP SUBCOMMAND X` | An unknown subcommand `X`. The name is checked before the count of arguments and the handle, and a subcommand has no short form. |
+| `TCL LOOKUP INDEX option X` | An unknown option `X`. |
+| `TCL LOOKUP INDEX key X` | A key `X` of `info` that is not `Title`, `Author`, `Subject`, or `Keywords`. |
+| `TCL VALUE NUMBER` | A value of `-compress` or `-ligatures` that is no boolean. |
 | `ZTCL PDF SIZE` | The data has more than 64 MiB, or the document more than 100,000 pages. |
