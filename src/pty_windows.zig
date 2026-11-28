@@ -25,6 +25,16 @@
 //! pseudo console, which sends the close event to the program, and after
 //! 500 ms the job ends with each process in it.
 //!
+//! The console keeps its side of the output pipe open after the end of
+//! the program, so a read of the channel found no end of the data. Before
+//! each read, `beforeRead` checks the pipe and the Job Object. When the
+//! pipe is empty and the job has no process, a thread closes the pseudo
+//! console. The console then writes the rest of its output and closes
+//! the pipe, and the read gives the end of the data, as the end of the
+//! program does on Linux and macOS. The close runs in a thread because
+//! `ClosePseudoConsole` of a Windows before 11 24H2 returns only after
+//! the console wrote its last output, which the channel reads.
+//!
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");
@@ -243,6 +253,33 @@ fn cmdPty(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return .{ .str = "" };
     }
     return it.fail("bad option \"{s}\": must be kill, resize, size, spawn, or status", .{sub});
+}
+
+fn closeConsole(pc: HANDLE) void {
+    ClosePseudoConsole(pc);
+}
+
+/// Runs before each read of a PTY channel. Returns when the pipe has
+/// data or its end. A channel that blocks waits here in slices of 10 ms
+/// while the tree of the program runs, and the time limit of `exec` ends
+/// a tree that runs too long. After the end of the tree, the close of
+/// the pseudo console starts, and the read that follows waits for the
+/// last output or the end of the pipe.
+pub fn beforeRead(it: *Interp, c: *chan.Channel) void {
+    while (c.tree.pty) |pc| {
+        const avail = sys.win.pipeAvail(c.fd) orelse return;
+        if (avail > 0) return;
+        poll(it, c);
+        if (!pw.treeLive(&c.tree)) {
+            // With no thread, the console stays open, and the read
+            // waits as before.
+            c.tree.closer = std.Thread.spawn(.{}, closeConsole, .{pc}) catch return;
+            c.tree.pty = null;
+            return;
+        }
+        if (!c.blocking) return;
+        pw.sleepMs(10);
+    }
 }
 
 /// Ends the program of a PTY channel that closed. The close of the
