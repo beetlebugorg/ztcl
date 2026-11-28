@@ -26,7 +26,7 @@ sub: info library | The folder of the Tcl library: empty in ztcl.
 sub: info loaded | The loaded binary packages.
 sub: info nameofexecutable | The path of the program.
 sub: info sharedlibextension | The extension of a shared library.
-sub: info hostname | The name of the host.
+sub: info hostname | The name of the host. An interpreter with the capability `socket` or `env` gets the node name of the machine on Linux, macOS, and FreeBSD. Each other interpreter, and each interpreter on Windows, gets `localhost`, so a script with no capability reads no fact of the host.
 sub: info errorstack ?INTERP? | The `-errorstack` of the last error: INNER and the failed command, then CALL and the words of each proc that the error left, and UP and a count of levels for a catch in the frame of `uplevel`.
 sub: info coroutine | The full name of the running coroutine, or an empty string.
 sub: info class SUBCOMMAND CLASS ?arg ...? | Facts about a TclOO class, as `info class` of Tcl 8.6.
