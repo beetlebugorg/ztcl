@@ -333,6 +333,12 @@ sub: chan read CHAN COUNT | Reads the rest of a channel, or a count of character
 sub: chan eof CHAN | Tests whether the last read reached the end of a channel.
 sub: chan seek CHAN OFFSET ?ORIGIN? | Moves the place of the next read or write of a channel.
 sub: chan tell CHAN | Gives the place of the next read or write of a channel.
+sub: chan create MODE CMDPREFIX | Makes a channel whose driver is a Tcl command.
+sub: chan push CHAN CMDPREFIX | Puts a transform on top of a channel.
+sub: chan pop CHAN | Takes the top transform off a channel.
+sub: chan postevent CHAN EVENTS | Posts events of a reflected channel to the event loop.
+sub: chan truncate CHAN ?LENGTH? | Sets the size of a file of a channel.
+sub: chan isbinary CHAN | Tests whether a channel passes its bytes with no change.
 sub: chan flush CHAN | Writes the buffered output of a channel.
 sub: chan close CHAN ?DIRECTION? | Closes a channel, or one direction of it.
 sub: chan names ?PATTERN? | Gives the names of the open channels.
@@ -366,18 +372,21 @@ sub: file executable NAME | Tests whether a file has a permission to run.
 sub: file owned NAME | Tests whether a file exists and is of the user.
 sub: file size NAME | Gives the size of a file in bytes.
 sub: file type NAME | Gives the kind of an entry of the file system: file, directory, link, and others.
-sub: file mtime NAME | Gives the time of the last change of a file, in seconds.
-sub: file atime NAME | Gives the time of the last read of a file, in seconds.
+sub: file mtime NAME ?TIME? | Gives the time of the last change of a file, in seconds.
+sub: file atime NAME ?TIME? | Gives the time of the last read of a file, in seconds.
 sub: file stat NAME VAR | Puts the facts of a file in an array.
 sub: file lstat NAME VAR | Puts the facts of a file in an array, for a link itself.
-sub: file attributes NAME ?OPTION ?VALUE ...?? | Gives or sets the attributes of the platform of a file; not available in ztcl.
+sub: file attributes NAME ?OPTION ?VALUE ...?? | Gives or sets the owner, the group, and the permissions of a file.
 sub: file copy ?-force? ?--? SOURCE TARGET | Copies files and folders.
 sub: file copy ?-force? ?--? SOURCE ?SOURCE ...? DIR | Copies files and folders.
 sub: file rename ?-force? ?--? SOURCE TARGET | Moves or renames files and folders.
 sub: file rename ?-force? ?--? SOURCE ?SOURCE ...? DIR | Moves or renames files and folders.
 sub: file delete ?-force? ?--? ?NAME ...? | Removes files and folders.
-sub: file link ?-symbolic|-hard? LINK ?TARGET? | Makes a link, or gives the target of a link; not available in ztcl.
-sub: file readlink NAME | Gives the target of a symbolic link; not available in ztcl.
+sub: file link ?-symbolic|-hard? LINK ?TARGET? | Makes a link, or gives the target of a link.
+sub: file readlink NAME | Gives the target of a symbolic link.
+sub: file home ?USER? | Gives the home folder of the current user or of USER.
+sub: file tildeexpand NAME | Replaces a leading ~ of a path with a home folder.
+sub: file tempdir ?TEMPLATE? | Makes a new temporary folder and gives its path.
 sub: file tempfile ?VAR? ?TEMPLATE? | Opens a new temporary file and gives its channel.
 sub: file channels ?PATTERN? | Gives the names of the open channels.
 sub: file system NAME | Gives the file system of a path.
