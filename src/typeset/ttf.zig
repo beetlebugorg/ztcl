@@ -336,6 +336,9 @@ pub const Face = struct {
             .gpos = &.{},
         };
         if (f.units_per_em < 16 or f.units_per_em > 16384) return error.BadFont;
+        // Glyph 0 is the glyph of a character that the font does not
+        // have, and each user of a face reads it: a font has it.
+        if (f.glyph_count == 0) return error.BadFont;
         if (f.num_hmetrics == 0 or @as(usize, f.num_hmetrics) * 4 > hmtx.len) return error.BadFont;
         const loca_entries = @as(usize, f.glyph_count) + 1;
         if (loca_entries * (if (f.loca_long) @as(usize, 4) else 2) > loca.len) return error.BadFont;
