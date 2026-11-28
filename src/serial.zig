@@ -20,8 +20,11 @@
 //! as Tcl does: no echo, no line editing, and no change of the bytes.
 //!
 //! Linux sets the baud with `termios2` and `BOTHER`, so a rate such as
-//! 250000 works. macOS sets a rate out of the table of `termios` with the
-//! ioctl `IOSSIOSPEED`. Windows sets the `DCB` of the port.
+//! 250000 works. Android uses `TCGETS` and `TCSETS` with `struct termios`
+//! and the rates of its table: the SELinux policy of Android allows a
+//! list of ioctls on a terminal, and `TCGETS2` is not in it. macOS sets
+//! a rate out of the table of `termios` with the ioctl `IOSSIOSPEED`.
+//! Windows sets the `DCB` of the port.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -34,6 +37,7 @@ const Error = ztcl.interp.Error;
 
 const on_linux = builtin.os.tag == .linux;
 const on_mac = builtin.os.tag == .macos;
+const on_android = builtin.abi.isAndroid();
 const on_win = builtin.os.tag == .windows and builtin.cpu.arch == .x86_64;
 
 /// True on the targets with serial ports.
@@ -56,6 +60,8 @@ const posix = struct {
     const linux = std.os.linux;
     /// The ioctl numbers of Linux, or zeros on another system.
     const L = if (on_linux) linux.T else struct {
+        const CGETS = 0;
+        const CSETS = 0;
         const CGETS2 = 0;
         const CSETS2 = 0;
         const IOCMGET = 0;
@@ -150,12 +156,37 @@ const posix = struct {
 
     fn getAttr(fd: i32) ?Termios {
         var t: Termios = undefined;
+        if (on_android) {
+            // `struct termios` is the first 36 bytes of `struct termios2`.
+            if (ioctl(fd, L.CGETS, 0, @intFromPtr(&t)) != 0) return null;
+            const code = t.cflag & CBAUD;
+            const i = std.mem.indexOfScalar(u32, &android_codes, code) orelse 0;
+            t.ispeed = android_rates[i];
+            t.ospeed = android_rates[i];
+            return t;
+        }
         if (ioctl(fd, L.CGETS2, mac_req.getattr, @intFromPtr(&t)) != 0) return null;
         return t;
     }
 
     fn setAttr(fd: i32, t: *const Termios) u16 {
+        if (on_android) {
+            var c = t.*;
+            const i = std.mem.indexOfScalar(u32, &android_rates, c.ospeed) orelse return @backingInt(linux.E.INVAL);
+            c.cflag = (c.cflag & ~@as(u32, CBAUD | CIBAUD)) | android_codes[i];
+            return ioctl(fd, L.CSETS, 0, @intFromPtr(&c));
+        }
         return ioctl(fd, L.CSETS2, mac_req.setattr, @intFromPtr(t));
+    }
+
+    /// The rates of the table of Linux `termios`, and their codes in the
+    /// bits `CBAUD` of `c_cflag`, for Android.
+    const android_rates = [_]u32{ 0, 50, 75, 110, 134, 150, 200, 300, 600, 1200, 1800, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 500000, 576000, 921600, 1000000, 1152000, 1500000, 2000000, 2500000, 3000000, 3500000, 4000000 };
+    const android_codes = [_]u32{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0o10001, 0o10002, 0o10003, 0o10004, 0o10005, 0o10006, 0o10007, 0o10010, 0o10011, 0o10012, 0o10013, 0o10014, 0o10015, 0o10016, 0o10017 };
+
+    /// True when Android can set the rate `baud`.
+    fn androidRate(baud: u32) bool {
+        return std.mem.indexOfScalar(u32, &android_rates, baud) != null;
     }
 
     /// The rates of the table of macOS `termios`.
@@ -404,6 +435,7 @@ fn setModeOf(it: *Interp, fd: i32, m: Mode) Error!void {
     }
     if (comptime on_linux or on_mac) {
         var t = posix.getAttr(fd) orelse return it.fail("can't set the mode: not a serial port", .{});
+        if (on_android and !posix.androidRate(m.baud)) return it.fail("can't set the baud: Android sets only the rates of the table of termios", .{});
         if (!posix.setMode(&t, m)) return it.fail("bad value for -mode parity: this system has no mark or space parity", .{});
         const e = posix.setAttr(fd, &t);
         if (e != 0) return errorOf(it, "can't set the mode: ", e);

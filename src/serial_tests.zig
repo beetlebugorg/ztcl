@@ -60,10 +60,13 @@ test "a PTY as a serial port: -mode, -handshake, -xchar, and the bytes" {
 
     // The PTY of Linux keeps 8 data bits and no parity for each set, so
     // the test reads back the baud and the stop bits. A rate out of the
-    // table of termios goes in with BOTHER on Linux.
-    const mode = if (on_mac) "115200,n,8,2" else "250000,n,8,2";
+    // table of termios goes in with BOTHER on Linux. Android sets only
+    // the rates of the table.
+    const android = builtin.abi.isAndroid();
+    const mode = if (on_mac or android) "115200,n,8,2" else "250000,n,8,2";
     _ = try ev(&it, try std.fmt.bufPrint(&buf, "fconfigure $f -mode {s}", .{mode}));
     try std.testing.expectEqualStrings(mode, try ev(&it, "fconfigure $f -mode"));
+    if (android) try std.testing.expectEqualStrings("can't set the baud: Android sets only the rates of the table of termios", try ev(&it, "catch {fconfigure $f -mode 250000,n,8,2} m; set m"));
     _ = try ev(&it, "fconfigure $f -mode 9600,n,8,1 -handshake rtscts -xchar {a b}");
     try std.testing.expectEqualStrings("9600,n,8,1", try ev(&it, "fconfigure $f -mode"));
     try std.testing.expectEqualStrings("a b", try ev(&it, "fconfigure $f -xchar"));
