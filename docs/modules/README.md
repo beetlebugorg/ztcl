@@ -28,6 +28,7 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [web::usb](web-usb.md) | The USB devices of WebUSB: the endpoints as a channel, and control transfers. | `web:usb` in `allow` | `ztcl-host.wasm` in a browser |
 | [web::hid](web-hid.md) | The HID devices of WebHID: input, output, and feature reports. | `web:hid` in `allow` | `ztcl-host.wasm` in a browser |
 | [ztcl::agent](agent.md) | Runs an LLM agent loop in an isolated thread with only the data and the tools of the host. | `thread`, and `socket` and `channels` for the endpoint | each target with threads |
+| [ztcl::code](code.md) | Reads, searches, edits, and tests a source tree with short output for a coding agent, and asks a cheap model about long output. `ztcl code` runs the tools. | `file` and `channels`; `exec` for `run` and `digest` | native targets |
 | [ztcl::mac](mac.md) | The keychain and the defaults of macOS. | `keychain`, `defaults` | macOS |
 
 [Targets](../targets.md) lists the features of each target.

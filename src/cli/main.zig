@@ -4,6 +4,9 @@
 //! a report, and `ztcl debug --mcp` serves its tools. See
 //! `src/debug.zig` and `src/debugmcp.zig`.
 //!
+//! `ztcl code SCRIPT` runs the tools of `ztcl::code`. See
+//! `src/cli/codecmd.zig`.
+//!
 //! `ztcl build --wasm ... -o OUT.wasm file.tcl ...` writes a copy of
 //! ztcl.wasm with the scripts in it. See `src/cli/buildcmd.zig`.
 //!
@@ -136,6 +139,9 @@ pub const Host = struct {
 };
 
 var host: *const Host = undefined;
+const codecmd = @import("codecmd.zig");
+/// The environment of the programs of `exec` in `ztcl code`.
+var code_env: []const [:0]const u8 = &.{};
 var host_io: Io = undefined;
 const chan_ok = tcl.sys.supported;
 const exec_ok = tcl.proc.supported;
@@ -593,8 +599,24 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
 
     var in_buf: [1 << 16]u8 = undefined;
     var in_r: Io.File.Reader = .init(tcl.sys.stdFile(.stdin()), io, &in_buf);
-    const words = try arena.alloc([]const u8, args.len);
-    for (args, words) |w, *d| d.* = w;
+    // `ztcl code ...` is `ztcl --allow CAPS --code ...`: the options of
+    // the runner, then the words of src/cli/codecmd.zig.
+    const code = setup == null and args.len > 1 and std.mem.eql(u8, args[1], "code");
+    const words = try arena.alloc([]const u8, if (code) args.len + 4 else args.len);
+    if (code) {
+        words[0] = args[0];
+        words[1] = "--allow";
+        words[2] = codecmd.allow;
+        words[3] = "--net";
+        words[4] = try codecmd.netPolicy(arena, init.environ_map.get("ZTCL_CODE_LLM"));
+        words[5] = "--code";
+        for (args[2..], words[6..]) |w, *d| d.* = w;
+        // Each program of `exec` gets the environment of the runner.
+        var env: std.ArrayList([:0]const u8) = .empty;
+        var iter = init.environ_map.iterator();
+        while (iter.next()) |e| try env.append(arena, try std.fmt.allocPrintSentinel(arena, "{s}={s}", .{ e.key_ptr.*, e.value_ptr.* }, 0));
+        code_env = env.items;
+    } else for (args, words) |w, *d| d.* = w;
     const h = nativeHost(init, words, out, &in_r.interface);
     return runHost(&h, setup);
 }
@@ -935,6 +957,12 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             if (std.mem.eql(u8, arg, "--threads-mem")) lim.total_mem = std.math.cast(usize, n) orelse return error.Overflow;
             tcl.thread.setLimits(&it, lim);
             continue;
+        }
+        if (std.mem.eql(u8, arg, "--code")) {
+            if (comptime exec_ok) it.exec_host.env = code_env;
+            const rc = try codecmd.run(&it, out, h.in, args[i + 1 ..]);
+            out.flush() catch {};
+            host.exit(rc);
         }
         if (std.mem.eql(u8, arg, "--repeat") and i + 1 < args.len) {
             i += 1;

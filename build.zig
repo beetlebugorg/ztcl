@@ -972,6 +972,7 @@ const all_modules = [_]Mod{
     .{ .name = "disasm", .std = true },
     .{ .name = "tls", .std = true },
     .{ .name = "agent", .std = true },
+    .{ .name = "code", .std = true },
     .{ .name = "wasmrt", .std = true },
     .{ .name = "text", .std = true },
     .{ .name = "typeset", .std = true },

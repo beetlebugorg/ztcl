@@ -95,6 +95,7 @@ src/tcl9.zig cmds
 src/hello.zig cmds
 src/disasm.zig cmds
 src/agent.zig cmds
+src/codetools.zig cmds
 src/child.zig cmds
 
 # meter: meters of compute units, time, memory, and I/O.

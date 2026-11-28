@@ -55,6 +55,7 @@ pub const table: []const Module = blk: {
     // its `package require ztcl::json` fails, and the size rows of the
     // two stay apart.
     if (options.mod_agent) list = list ++ @import("agent.zig").modules;
+    if (options.mod_code) list = list ++ @import("codetools.zig").modules;
     // The typesetter is in the native builds and in ztcl-shell.wasm, the
     // build of the site: build.zig keeps it out of the other wasm builds.
     if (options.mod_typeset) list = list ++ @import("typeset/cmd.zig").modules;
