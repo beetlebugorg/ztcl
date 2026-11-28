@@ -826,6 +826,32 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         try out.print("{s}: a program of ztcl build\n{s}", .{ path, text });
         return;
     }
+    // `ztcl doc NAME` prints the reference of a command from the table in
+    // the program, and `ztcl doc -all` lists each command.
+    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "doc")) {
+        var out_buf: [8192]u8 = undefined;
+        var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
+        const out = &out_w.interface;
+        const reference = "https://beetlebug.org/ztcl/reference/";
+        if (args.len != 3 or (args[2].len > 0 and args[2][0] == '-' and !std.mem.eql(u8, args[2], "-all"))) {
+            try out.print("usage: ztcl doc NAME | -all\n", .{});
+            out.flush() catch {};
+            std.process.exit(64);
+        }
+        if (std.mem.eql(u8, args[2], "-all")) {
+            for (try tcl.reftable.allNames(arena)) |n| try out.print("{s}\n", .{n});
+            out.flush() catch {};
+            return;
+        }
+        const text = try tcl.reftable.page(arena, args[2]) orelse {
+            try out.print("ztcl doc: no entry for {s}. ztcl doc -all lists each command.\n", .{args[2]});
+            out.flush() catch {};
+            std.process.exit(1);
+        };
+        try out.print("{s}\nThe full page with the description and the examples: {s}\n", .{ text, reference });
+        out.flush() catch {};
+        return;
+    }
     if (args.len > 1 and std.mem.eql(u8, args[1], "compile") and isPointCompile(args[2..])) {
         var out_buf: [4096]u8 = undefined;
         var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
