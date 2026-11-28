@@ -144,3 +144,26 @@ test "ztcl::watch gives host paths in host mode" {
     try std.testing.expectEqualStrings("1", try ev(&it, "expr {$::acc eq [list [list created $d/src/new/c.tcl]]}"));
     _ = try ev(&it, "ztcl::watch remove $w");
 }
+
+test "ztcl::watch gives the one pair of an overflow" {
+    // FSEvents delivers the changes in parts, so a read on macOS can
+    // have fewer than 4,096 pairs.
+    if (!tcl.watch.supported or @import("builtin").os.tag == .macos) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    var buf: [400]u8 = undefined;
+    const root = try jail(&it, &buf);
+    defer {
+        _ = it.eval("file delete -force /q") catch {};
+        it.deinit();
+        remove(root);
+    }
+    // 4,200 new files are more than 4,096 pairs on Linux, and more than
+    // the buffer of a read on Windows, where the changes of the reads
+    // before the lost buffer stayed in the list (#725).
+    _ = try ev(&it, "file mkdir /q; set w [ztcl::watch add /q]");
+    _ = try ev(&it, "for {set i 0} {$i < 4200} {incr i} {set f [open /q/[format %04d $i] w]; puts -nonewline $f x; close $f}");
+    try std.testing.expectEqualStrings("{overflow /}", try ev(&it, "ztcl::watch changes $w"));
+    // The next read starts a new list.
+    _ = try ev(&it, "ztcl::watch changes $w; set f [open /q/after w]; close $f");
+    try std.testing.expectEqualStrings("{created /q/after}", try settled(&it));
+}

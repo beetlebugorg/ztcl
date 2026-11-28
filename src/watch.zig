@@ -10,7 +10,8 @@
 //!
 //! `changes` reads the events with no block, merges the events of one
 //! path into one pair, and keeps the order of the first event of each
-//! path. More than 4,096 pairs give one pair `{overflow /}`.
+//! path. More than 4,096 pairs, or a lost buffer of the system, give the
+//! one pair `{overflow /}` in the place of each change that waits.
 //!
 //! Windows uses `ReadDirectoryChangesW` on a completion port
 //! (`watch_windows.zig`), with the same kinds, merges, and overflow.
@@ -163,13 +164,17 @@ fn note(it: *Interp, w: *Watcher, kind: Kind, path: []const u8) Error!void {
         if (kind == .deleted or kind == .moved or c.kind == .deleted) c.kind = kind;
         return;
     };
-    if (w.changes.items.len >= max_changes) {
-        w.overflow = true;
-        w.changes.clearRetainingCapacity();
-        try w.changes.append(it.alloc(), .{ .kind = .overflow, .path = "/" });
-        return;
-    }
+    if (w.changes.items.len >= max_changes) return lost(it, w);
     try w.changes.append(it.alloc(), .{ .kind = kind, .path = path });
+}
+
+/// Too many changes, or a lost buffer of the system: the one pair
+/// `{overflow /}` replaces each change that waits, and `note` adds no
+/// change until `changes` reads the pair.
+fn lost(it: *Interp, w: *Watcher) Error!void {
+    w.overflow = true;
+    w.changes.clearRetainingCapacity();
+    try w.changes.append(it.alloc(), .{ .kind = .overflow, .path = "/" });
 }
 
 /// Reads the events that wait on the descriptor.
@@ -186,9 +191,7 @@ fn drain(it: *Interp, w: *Watcher) Error!void {
             const ev: *const linux.inotify_event = @ptrCast(@alignCast(&buf[off]));
             off += @sizeOf(linux.inotify_event) + ev.len;
             if (ev.mask & linux.IN.Q_OVERFLOW != 0) {
-                w.overflow = false;
-                try note(it, w, .overflow, "/");
-                w.overflow = true;
+                try lost(it, w);
                 continue;
             }
             const dir = w.dirs.get(ev.wd) orelse continue;
@@ -219,9 +222,7 @@ fn drainWin(it: *Interp, w: *Watcher) Error!void {
     try ww.drain(it, &w.win, &got);
     for (got.items) |e| {
         if (e.kind == .overflow) {
-            w.overflow = false;
-            try note(it, w, .overflow, "/");
-            w.overflow = true;
+            try lost(it, w);
             continue;
         }
         const rel = try child(it.alloc(), w.base, e.name);
@@ -246,9 +247,7 @@ fn drainMac(it: *Interp, w: *Watcher) Error!void {
     try wm.drain(it, w.mac, &got);
     for (got.items) |e| {
         if (e.kind == .overflow) {
-            w.overflow = false;
-            try note(it, w, .overflow, "/");
-            w.overflow = true;
+            try lost(it, w);
             continue;
         }
         const kind: Kind = switch (e.kind) {
