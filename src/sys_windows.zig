@@ -366,6 +366,14 @@ fn socketError(s: SOCKET) u32 {
     return code;
 }
 
+/// The count of the bytes that wait in a pipe, or null for a pipe whose
+/// other side closed.
+pub fn pipeAvail(fd: Fd) ?u32 {
+    var avail: DWORD = 0;
+    if (PeekNamedPipe(handleOf(fd), null, 0, null, &avail, null) == 0) return null;
+    return avail;
+}
+
 /// Checks a handle that is not a socket. Gives true when it is ready.
 fn otherReady(w: *sys.Want, waits: *bool) bool {
     w.can_write = w.write;

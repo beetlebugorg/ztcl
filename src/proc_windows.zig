@@ -212,6 +212,9 @@ pub const Tree = struct {
     pty: ?HANDLE = null,
     cols: u16 = 0,
     rows: u16 = 0,
+    /// The thread that closes the pseudo console after the end of the
+    /// tree, while the channel reads the last output.
+    closer: ?std.Thread = null,
     /// True after a kill, so the code 137 is a kill.
     killed: bool = false,
 };
@@ -794,7 +797,8 @@ pub fn treeKill(t: *Tree, _: []const i32) void {
     if (t.job) |j| _ = TerminateJobObject(j, kill_code);
 }
 
-fn treeLive(t: *const Tree) bool {
+/// True while the Job Object has a process.
+pub fn treeLive(t: *const Tree) bool {
     const j = t.job orelse return false;
     var acc: ACCOUNTING = .{};
     // JobObjectBasicAccountingInformation
@@ -805,6 +809,8 @@ fn treeLive(t: *const Tree) bool {
 pub fn treeClose(t: *Tree) void {
     if (t.pty) |pc| ClosePseudoConsole(pc);
     t.pty = null;
+    if (t.closer) |th| th.join();
+    t.closer = null;
     for (t.procs) |h| _ = CloseHandle(h);
     t.procs = &.{};
     if (t.job) |j| _ = CloseHandle(j);

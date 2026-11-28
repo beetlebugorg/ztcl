@@ -12,6 +12,7 @@ const enc = @import("enc.zig");
 /// The process code of the target: `proc_windows.zig` on Windows.
 const proc_mod = if (@import("builtin").os.tag == .windows) @import("proc_windows.zig") else @import("proc.zig");
 const pty_mod = if (@import("builtin").os.tag == .windows) @import("pty_windows.zig") else @import("pty.zig");
+const pty_windows = @import("builtin").os.tag == .windows and pty_mod.supported;
 const interp = @import("interp.zig");
 const value = @import("value.zig");
 const fsroot = @import("fsroot.zig");
@@ -221,6 +222,7 @@ pub fn writeFd(c: *const Channel) i32 {
 /// channel that does not block waits here for data.
 pub fn rawRead(it: *Interp, c: *Channel, buf: []u8) Error!usize {
     while (true) {
+        if (comptime pty_windows) if (c.pty) pty_mod.beforeRead(it, c);
         switch (try @import("tape.zig").read(it, c.fd, buf)) {
             .n => |n| {
                 meterIo(it, c, true, n);
@@ -371,6 +373,7 @@ fn fillMore(it: *Interp, c: *Channel) Error!Fill {
     if (c.fail != null) return sysError(it, .{ .name = "ENOTCONN", .text = "socket is not connected" }, try std.fmt.allocPrint(it.alloc(), "error reading \"{s}\": ", .{c.name}));
     try c.rbuf.ensureUnusedCapacity(it.alloc(), 16384);
     const room = c.rbuf.unusedCapacitySlice();
+    if (comptime pty_windows) if (c.pty) pty_mod.beforeRead(it, c);
     const got: sys.IoResult = if (c.filter) |f| .{ .n = try f.read(f, it, c.fd, room) } else try @import("tape.zig").read(it, c.fd, room);
     switch (got) {
         .n => |n| {

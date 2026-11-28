@@ -79,3 +79,27 @@ test "pty on Windows: kill ends the job, and close ends a program that runs" {
     try t.expectEqualStrings("bad signal \"BOOM\": must be HUP, INT, QUIT, KILL, TERM, CONT, STOP, WINCH, or a number", try ev(&it, "set ::t [ztcl::pty spawn cmd.exe]; catch {ztcl::pty kill $::t BOOM} m; close $::t; set m"));
     try t.expectEqualStrings("ZTCL EXEC DENIED", try ev(&it, "catch {ztcl::pty spawn relative/cmd.exe}; set ::errorCode"));
 }
+
+test "pty on Windows: a read finds the end of the data after the end of the program" {
+    if (!on) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try setup(&it);
+    defer it.deinit();
+    // A read that blocks returns the output and then the end.
+    _ = try ev(&it, "set ::t [ztcl::pty spawn cmd.exe /c echo pty-last]; set ::out [read $::t]");
+    try t.expect(std.mem.indexOf(u8, try ev(&it, "set ::out"), "pty-last") != null);
+    try t.expectEqualStrings("1 {exit 0}", try ev(&it, "list [eof $::t] [ztcl::pty status $::t]"));
+    try t.expectEqualStrings("channel \"pty-none\" has no pseudo console", try ev(&it, "catch {ztcl::pty resize $::t 90 20} m; string map [list $::t pty-none] $m"));
+    _ = try ev(&it, "close $::t");
+    // The same after a kill, with no output to read first.
+    _ = try ev(&it, "set ::t [ztcl::pty spawn cmd.exe /c ping -n 30 127.0.0.1]; ztcl::pty kill $::t KILL; read $::t");
+    try t.expectEqualStrings("1 {signal KILL}", try ev(&it, "list [eof $::t] [ztcl::pty status $::t]"));
+    _ = try ev(&it, "close $::t");
+    // A channel that does not block finds the end in a loop of reads.
+    _ = try ev(&it, "set ::t [ztcl::pty spawn cmd.exe /c echo pty-loop]; fconfigure $::t -blocking 0; set ::out {}");
+    const t0 = pw.nowMs();
+    while (pw.nowMs() - t0 < 5000 and !std.mem.eql(u8, try ev(&it, "append ::out [read $::t]; eof $::t"), "1")) pw.sleepMs(10);
+    try t.expectEqualStrings("1", try ev(&it, "eof $::t"));
+    try t.expect(std.mem.indexOf(u8, try ev(&it, "set ::out"), "pty-loop") != null);
+    _ = try ev(&it, "close $::t");
+}

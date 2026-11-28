@@ -82,7 +82,7 @@ Sends a signal to the program. `SIGNAL` is `HUP` (the default), `INT`, `QUIT`, `
 | `close` | the kernel sends SIGHUP to the session | the kernel sends SIGHUP to the session | `ClosePseudoConsole` sends the close event to the program |
 | The output | the bytes of the program | the bytes of the program | the console renders the program and sends VT escape sequences |
 
-On Windows a program writes to a console, and ConPTY turns that console into the escape sequences of a VT terminal, so the output of a program has cursor moves and colors even when the program writes plain text. On Linux and macOS, the end of the program gives the end of the file on the channel (Linux reports EIO on the master side, and the channel reads it as the end).
+On Windows a program writes to a console, and ConPTY turns that console into the escape sequences of a VT terminal, so the output of a program has cursor moves and colors even when the program writes plain text. The end of the program gives the end of the file on the channel. Linux reports EIO on the master side, and the channel reads it as the end. On Windows the channel closes the pseudo console when the last process of the program ended, and then reads the rest of the output and the end.
 
 On macOS, `spawn` sets the size of `-size` on the other side of the terminal: the parent opens it with `O_NOCTTY`, sets the size there, and closes it after the start, because macOS gives EIO to a size on the master side before the other side has an open.
 
