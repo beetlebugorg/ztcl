@@ -205,6 +205,13 @@ pub const Heap = struct {
     /// an entry stays true until a sweep or a reset frees blocks.
     counts: [4]Count = @splat(.{}),
     next_count: u8 = 0,
+    /// The last place that a character index found in each of the last
+    /// long strings with a multi-byte character: a character index and
+    /// its byte offset (src/cmds.zig `byteAt`). The next index of the
+    /// same string walks from this place and not from the start. An
+    /// entry stays true until a sweep or a reset, as for `counts`.
+    hints: [4]Hint = @splat(.{}),
+    next_hint: u8 = 0,
     /// The bytes of the last long strings that `binary` read or made: the
     /// byte form beside the string (src/more.zig `toBytes`). An entry
     /// stays true until a sweep or a reset, as for `counts`, and a sweep
@@ -358,8 +365,35 @@ pub const Heap = struct {
         h.threshold = min_threshold;
         h.alloc_base = 0;
         h.counts = @splat(.{});
+        h.hints = @splat(.{});
         h.bytes_of = @splat(.{});
         h.graphemes = @splat(.{});
+    }
+
+    /// A character index of a string and its byte offset.
+    pub const Hint = struct { ptr: usize = 0, len: usize = 0, char: usize = 0, byte: usize = 0 };
+
+    /// The stored place of `s`, or null.
+    pub inline fn hintOf(h: *const Heap, s: []const u8) ?Hint {
+        for (&h.hints) |*e| {
+            if (e.ptr == @intFromPtr(s.ptr) and e.len == s.len) return e.*;
+        }
+        return null;
+    }
+
+    /// Stores a place of `s` when its bytes are in a block of this heap.
+    /// A string with an entry keeps its slot.
+    pub fn putHint(h: *Heap, s: []const u8, char: usize, byte: usize) void {
+        for (&h.hints) |*e| {
+            if (e.ptr == @intFromPtr(s.ptr) and e.len == s.len) {
+                e.char = char;
+                e.byte = byte;
+                return;
+            }
+        }
+        if (h.find(@intFromPtr(s.ptr)) == null) return;
+        h.hints[h.next_hint] = .{ .ptr = @intFromPtr(s.ptr), .len = s.len, .char = char, .byte = byte };
+        h.next_hint = @intCast((h.next_hint + 1) % h.hints.len);
     }
 
     /// The stored character count of `s`, or null.
@@ -1219,6 +1253,7 @@ fn sweep(h: *Heap) void {
     h.partial = @splat(null);
     h.last = null;
     h.counts = @splat(.{});
+    h.hints = @splat(.{});
     h.bytes_of = @splat(.{});
     h.graphemes = @splat(.{});
     // The stress mode poisons in each build, so a suite run in
