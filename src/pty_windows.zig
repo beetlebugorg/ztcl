@@ -21,7 +21,9 @@
 //! the process with no wait: `{exit code}`, or `{signal KILL}` after a
 //! kill. `kill` with `INT` writes Ctrl-C (byte 3) to the input, as a
 //! key press of a terminal, and each other signal ends the Job Object,
-//! because Windows has no signals. `close` closes the pipes and the
+//! because Windows has no signals. `CONT`, `STOP`, and `WINCH` do no
+//! action. A signal is also a number from 1 to 64: 2 is `INT`, and 18,
+//! 19, and 28 (`CONT`, `STOP`, and `WINCH` on Linux) do no action. `close` closes the pipes and the
 //! pseudo console, which sends the close event to the program, and after
 //! 500 ms the job ends with each process in it.
 //!
@@ -239,15 +241,24 @@ fn cmdPty(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const c = try ptyChan(it, argv[2]);
         const sig = if (argv.len == 4) try it.str(argv[3]) else "HUP";
         const name = if (std.mem.startsWith(u8, sig, "SIG")) sig[3..] else sig;
-        const names = [_][]const u8{ "HUP", "INT", "QUIT", "KILL", "TERM", "CONT", "STOP", "WINCH", "1", "2", "3", "9", "15" };
-        for (names) |n| {
-            if (std.mem.eql(u8, n, name)) break;
-        } else return it.fail("bad signal \"{s}\": must be HUP, INT, QUIT, KILL, TERM, CONT, STOP, WINCH, or a number", .{sig});
+        // A number is a signal number from 1 to 64, as on Linux and
+        // macOS. A name is one of the list.
+        const number: ?u32 = std.fmt.parseInt(u32, name, 10) catch null;
+        if (number) |k| {
+            if (k == 0 or k > 64) return it.fail("bad signal \"{s}\"", .{sig});
+        } else {
+            const names = [_][]const u8{ "HUP", "INT", "QUIT", "KILL", "TERM", "CONT", "STOP", "WINCH" };
+            for (names) |n| {
+                if (std.mem.eql(u8, n, name)) break;
+            } else return it.fail("bad signal \"{s}\": must be HUP, INT, QUIT, KILL, TERM, CONT, STOP, WINCH, or a number", .{sig});
+        }
         poll(it, c);
         if (c.pty_status != null) return .{ .str = "" };
-        if (std.mem.eql(u8, name, "INT") or std.mem.eql(u8, name, "2")) {
+        // 18, 19, and 28 are CONT, STOP, and WINCH on Linux.
+        const no_action = std.mem.eql(u8, name, "CONT") or std.mem.eql(u8, name, "STOP") or std.mem.eql(u8, name, "WINCH") or number == 18 or number == 19 or number == 28;
+        if (std.mem.eql(u8, name, "INT") or number == 2) {
             _ = sys.write(c.wfd, "\x03");
-        } else if (!std.mem.eql(u8, name, "CONT") and !std.mem.eql(u8, name, "STOP") and !std.mem.eql(u8, name, "WINCH")) {
+        } else if (!no_action) {
             pw.treeKill(&c.tree, c.pids);
         }
         return .{ .str = "" };

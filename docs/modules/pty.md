@@ -78,7 +78,7 @@ Sends a signal to the program. `SIGNAL` is `HUP` (the default), `INT`, `QUIT`, `
 | The process tree | the cgroup of `exec`, which the child joins before `execve`, so a descendant after `setsid` or a double fork stays in it; or the process group | the process group of `exec` | the Job Object of `exec` |
 | `-size` and `resize` | 1 to 10,000 for each side | 1 to 10,000 for each side | 1 to 32,767 for each side |
 | `size` | the size of the terminal from the kernel | the size of the terminal from the kernel, as on Linux | the last size of `spawn` or `resize` |
-| `kill` | the signal to the process group | the signal to the process group | `INT` writes Ctrl-C (byte 3) to the input; `CONT`, `STOP`, and `WINCH` have no effect; each other signal ends the Job Object; the numbers are 1, 2, 3, 9, and 15 |
+| `kill` | the signal to the process group | the signal to the process group | `INT` writes Ctrl-C (byte 3) to the input; `CONT`, `STOP`, and `WINCH` have no effect; each other signal ends the Job Object; a number is from 1 to 64, where 2 is `INT`, and 18, 19, and 28 (`CONT`, `STOP`, and `WINCH` on Linux) have no effect |
 | `close` | the kernel sends SIGHUP to the session | the kernel sends SIGHUP to the session | `ClosePseudoConsole` sends the close event to the program |
 | The output | the bytes of the program | the bytes of the program | the console renders the program and sends VT escape sequences |
 
