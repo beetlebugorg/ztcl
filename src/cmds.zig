@@ -852,7 +852,9 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         } else if (eql(opt, "-level")) {
             const n = v.asInt() orelse -1;
             if (n < 0) return it.fail("bad -level value: expected non-negative integer but got \"{s}\"", .{try it.str(v)});
-            level = @intCast(n);
+            // A level above 32 bits is above each depth of the stack, as the
+            // largest 32-bit number is.
+            level = @intCast(@min(n, std.math.maxInt(u32)));
         } else if (eql(opt, "-errorcode")) {
             ecode = v;
         } else if (eql(opt, "-errorinfo")) {
