@@ -312,6 +312,12 @@ fn setattr(ctx: *anyopaque, path: []const u8, sa: ninep.SetAttr) u32 {
     var e = statFd(f, &a);
     if (e != 0) return e;
     const is_link = a.mode & 0o170000 == 0o120000;
+    // The guest gives the times: a value that the system cannot take is
+    // an error before the first change.
+    for ([_]ninep.TimeSet{ sa.atime, sa.mtime }) |t| switch (t) {
+        .at => |at| if (at.sec > std.math.maxInt(i64) or at.nsec >= std.time.ns_per_s) return ninep.E.INVAL,
+        else => {},
+    };
     var pb: [32]u8 = undefined;
     const proc = procName(&pb, f);
     if (sa.mode) |m| if (!is_link) {
@@ -325,8 +331,10 @@ fn setattr(ctx: *anyopaque, path: []const u8, sa: ninep.SetAttr) u32 {
         if (e != 0) return e;
     }
     if (sa.size) |size| {
-        if (is_link) return ninep.E.INVAL;
-        const w = openBeneath(s, path, .{ .ACCMODE = .WRONLY }, 0);
+        // Only a regular file has a size to set. The open of a FIFO for
+        // writing waits for a reader, and that wait stops the vCPU thread.
+        if (a.mode & 0o170000 != 0o100000) return ninep.E.INVAL;
+        const w = openBeneath(s, path, .{ .ACCMODE = .WRONLY, .NONBLOCK = true }, 0);
         if (w < 0) return @intCast(-w);
         defer _ = linux.close(w);
         e = err(linux.ftruncate(w, @bitCast(size)));

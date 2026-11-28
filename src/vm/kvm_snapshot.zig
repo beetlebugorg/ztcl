@@ -512,6 +512,14 @@ pub fn restore(m: *Machine, fd: i32) Fail!void {
     m.snap_ready = false;
     const t1 = kvm.nowNs();
 
+    // The file must have each byte that a chunk maps: a mapping after
+    // the end of the file gives SIGBUS at the first read of the guest.
+    const end_raw = linux.lseek(fd, 0, linux.SEEK.END);
+    if (linux.errno(end_raw) != .SUCCESS or h.mem_off > end_raw) {
+        kvm.why = "the snapshot file is too short for its memory";
+        return error.Setup;
+    }
+    const file_size: u64 = end_raw;
     // Each chunk with data maps its part of the file; the others stay
     // in the empty mapping of `prepare`.
     const chunks: usize = @intCast(std.math.divCeil(u64, h.mem_size, kvm.huge_page) catch 0);
@@ -525,6 +533,10 @@ pub fn restore(m: *Machine, fd: i32) Fail!void {
         while (e < chunks and h.chunks[e / 8] & (@as(u8, 1) << @intCast(e % 8)) != 0) e += 1;
         const off = ci * kvm.huge_page;
         const len = @min(e * kvm.huge_page, @as(usize, @intCast(h.mem_size))) - off;
+        if (h.mem_off + off + len > file_size) {
+            kvm.why = "the snapshot file is too short for its memory";
+            return error.Setup;
+        }
         const raw = linux.mmap(m.mem.base + off, len, .{ .READ = true, .WRITE = true }, .{ .TYPE = .PRIVATE, .FIXED = true, .NORESERVE = true }, fd, @intCast(h.mem_off + off));
         if (ok(raw) == null) {
             kvm.why = "the mapping of the snapshot memory";
@@ -655,6 +667,8 @@ pub fn waitReset(m: *Machine, timeout_us: u64) bool {
 /// interrupt.
 fn transportReset(m: *Machine, d: *virtio.Device) void {
     const q = &d.queues[2];
+    // A queue that the guest did not set up has no ring to read.
+    if (!q.ready) return;
     const mem = m.mem;
     if (mem.ptr(u16, q.avail + 2)) |p| m.vs_event_idx = p.*;
     const head = q.next(mem) orelse return;
