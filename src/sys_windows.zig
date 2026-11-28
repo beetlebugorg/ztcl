@@ -179,6 +179,103 @@ test "sys_windows: a pipe carries bytes from its write side to its read side" {
     try std.testing.expectEqualStrings("hello", buf[0..got]);
 }
 
+extern "ntdll" fn NtQueryInformationFile(h: HANDLE, iosb: *[2]usize, info: *anyopaque, len: u32, class: u32) callconv(.winapi) i32;
+
+/// True for a handle that is open for asynchronous (overlapped) I/O: the
+/// mode of the handle has neither flag of synchronous I/O. Git Bash gives
+/// a child pipes of this kind. A write with no wait to such a handle
+/// returns `STATUS_PENDING` when the pipe is full. A handle with no mode
+/// gives false.
+pub fn overlapped(h: HANDLE) bool {
+    const mode_class = 16; // FileModeInformation
+    const synchronous = 0x10 | 0x20; // FILE_SYNCHRONOUS_IO_ALERT, FILE_SYNCHRONOUS_IO_NONALERT
+    var iosb: [2]usize = undefined;
+    var mode: u32 = 0;
+    if (NtQueryInformationFile(h, &iosb, &mode, @sizeOf(u32), mode_class) != 0) return false;
+    return mode & synchronous == 0;
+}
+
+/// A standard file of the process for a writer or a reader of `std.Io`.
+/// The file of `std.Io.File.stdout` has `nonblocking` false always, and
+/// the streaming write of `std.Io.Threaded` has no case for
+/// `STATUS_PENDING` then. With `nonblocking` true, it waits for the end
+/// of each write and each read.
+pub fn stdFile(f: std.Io.File) std.Io.File {
+    var file = f;
+    file.flags.nonblocking = overlapped(f.handle);
+    return file;
+}
+
+const OverlappedPipe = struct {
+    const Overlapped = extern struct { internal: usize = 0, internal_high: usize = 0, offset: u32 = 0, offset_high: u32 = 0, event: HANDLE = null };
+    extern "kernel32" fn CreateNamedPipeW(name: [*:0]const u16, open: DWORD, mode: DWORD, max: DWORD, out: DWORD, in: DWORD, timeout: DWORD, sa: ?*anyopaque) callconv(.winapi) HANDLE;
+    extern "kernel32" fn CreateEventW(sa: ?*anyopaque, manual: BOOL, initial: BOOL, name: ?[*:0]const u16) callconv(.winapi) HANDLE;
+    extern "kernel32" fn GetOverlappedResult(h: HANDLE, ov: *Overlapped, got: *DWORD, wait: BOOL) callconv(.winapi) BOOL;
+    extern "kernel32" fn GetCurrentProcessId() callconv(.winapi) DWORD;
+
+    total: usize = 0,
+    sum: u64 = 0,
+
+    /// Reads the server side to its end. The sleep lets the writer fill
+    /// the pipe first, so a write is pending.
+    fn drain(self: *OverlappedPipe, server: HANDLE) void {
+        Sleep(100);
+        const event = CreateEventW(null, 1, 0, null);
+        defer _ = CloseHandle(event);
+        var buf: [4096]u8 = undefined;
+        while (true) {
+            var ov: Overlapped = .{ .event = event };
+            var got: DWORD = 0;
+            if (ReadFile(server, &buf, buf.len, &got, &ov) == 0 and GetLastError() != 997) return; // ERROR_IO_PENDING
+            if (GetOverlappedResult(server, &ov, &got, 1) == 0) return;
+            for (buf[0..got]) |b| self.sum += b;
+            self.total += got;
+        }
+    }
+};
+
+test "sys_windows: a writer of std.Io sends 1 MiB through an overlapped pipe" {
+    const P = OverlappedPipe;
+    var name_buf: [64]u8 = undefined;
+    const name = try std.fmt.bufPrint(&name_buf, "\\\\.\\pipe\\ztcl-test-overlapped-{d}", .{P.GetCurrentProcessId()});
+    var wide: [64:0]u16 = undefined;
+    wide[try std.unicode.utf8ToUtf16Le(&wide, name)] = 0;
+    // PIPE_ACCESS_INBOUND and FILE_FLAG_OVERLAPPED, with buffers of 4,096 bytes.
+    const server = P.CreateNamedPipeW(&wide, 0x1 | 0x4000_0000, 0, 1, 4096, 4096, 0, null);
+    try std.testing.expect(server != invalid_handle);
+    defer _ = CloseHandle(server);
+    // GENERIC_WRITE, OPEN_EXISTING, and FILE_FLAG_OVERLAPPED.
+    const client = CreateFileW(&wide, 0x4000_0000, 0, null, 3, 0x4000_0000, null);
+    try std.testing.expect(client != invalid_handle);
+    try std.testing.expect(overlapped(client));
+
+    const plain = pipe() orelse return error.NoPipe;
+    defer _ = CloseHandle(handleOf(plain[0]));
+    defer _ = CloseHandle(handleOf(plain[1]));
+    try std.testing.expect(!overlapped(handleOf(plain[1])));
+
+    var state: P = .{};
+    const reader = try std.Thread.spawn(.{}, P.drain, .{ &state, server });
+    const size = 1 << 20;
+    var sum: u64 = 0;
+    {
+        var buf: [1 << 16]u8 = undefined;
+        var w: std.Io.File.Writer = .initStreaming(stdFile(.{ .handle = client.?, .flags = .{ .nonblocking = false } }), std.testing.io, &buf);
+        var line: [16]u8 = undefined;
+        var i: usize = 0;
+        while (i < size / line.len) : (i += 1) {
+            const text = try std.fmt.bufPrint(&line, "line {d:0>10}\n", .{i});
+            for (text) |b| sum += b;
+            try w.interface.writeAll(text);
+        }
+        try w.interface.flush();
+    }
+    _ = CloseHandle(client);
+    reader.join();
+    try std.testing.expectEqual(@as(usize, size), state.total);
+    try std.testing.expectEqual(sum, state.sum);
+}
+
 fn wsaError() u32 {
     return @intCast(WSAGetLastError());
 }
