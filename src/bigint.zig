@@ -530,5 +530,25 @@ pub fn digits(it: *Interp, v: Value, base: u8, case: std.fmt.Case) Error![]const
     defer a.deinit();
     try charge(it, a.len());
     if (base == 10) return decimal(it.alloc(), &a) catch |e| return mem(e);
+    if (base == 8) {
+        // The digits of base 8 do not fit the limbs: three bits of the
+        // base 2 text make one digit.
+        const bits = a.toString(it.alloc(), 2, case) catch |e| return mem(e);
+        const neg = bits[0] == '-';
+        const mag = if (neg) bits[1..] else bits;
+        const n = (mag.len + 2) / 3;
+        const out = try it.alloc().alloc(u8, n + @intFromBool(neg));
+        if (neg) out[0] = '-';
+        var end = mag.len;
+        var k = n;
+        while (k > 0) : (k -= 1) {
+            const start = end -| 3;
+            var d: u8 = 0;
+            for (mag[start..end]) |c| d = d * 2 + (c - '0');
+            out[k - 1 + @intFromBool(neg)] = '0' + d;
+            end = start;
+        }
+        return out;
+    }
     return a.toString(it.alloc(), base, case) catch |e| return mem(e);
 }

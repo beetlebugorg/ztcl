@@ -817,9 +817,7 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         };
         if (which == null) {
             // Tcl 9 puts the word in the error code.
-            it.fail("bad option \"{s}\": must be add, info, or remove", .{sub}) catch {};
-            it.error_code = try value.newList(it.alloc(), &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "INDEX" }, .{ .str = "option" }, argv[1] });
-            return error.TclError;
+            return it.failWord("TCL LOOKUP INDEX option", sub, "bad option \"{s}\": must be add, info, or remove", .{sub});
         }
     }
     const op = which orelse return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be add, info, remove, variable, vdelete, or vinfo", .{sub});

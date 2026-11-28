@@ -4077,7 +4077,7 @@ test "format and scan keep 32 bits with no size in Tcl 9.1 only (TIP 697)" {
         \\join $r |
     ;
     const want = [_][]const u8{
-        "ffffffffffffffff 7810179016327718216 18446744073709551615 1777777777777777777777|ffffffffffffffff 7810179016327718216 -1 7766279631452241920 ffff|aaaaaaaaab 0xffffffffffffffff 4294967297|bad field specifier \"z\"|-1 4294967280 4294967280 18446744073709551615|9223372036854775807 9223372036854775807 20000000000000000000 9223372036854775807|-5 -5000000000 8589934592 12|bad scan conversion character \"j\"|unsigned bignum scans are invalid|unsigned bignum scans are invalid",
+        "ffffffffffffffff 7810179016327718216 18446744073709551615 1777777777777777777777|bad field specifier \"L\"|aaaaaaaaab 0xffffffffffffffff 4294967297|bad field specifier \"z\"|-1 4294967280 4294967280 18446744073709551615|9223372036854775807 9223372036854775807 20000000000000000000 9223372036854775807|-5 -5000000000 8589934592 12|bad scan conversion character \"j\"|unsigned bignum scans are invalid|unsigned bignum scans are invalid",
         "ffffffff 1819043144 4294967295 37777777777|ffffffffffffffff 7810179016327718216 -1 100000000000000000000 ffff|aaaaaaab 0xffffffff     1|8589934592 8589934592 8589934592 8589934592|2147483647 -16 4294967280 4294967295|2147483647 9223372036854775807 20000000000000000000 20000000000000000000|-5 -2147483648 8589934592 12|42 43 44 8589934592|207698809136909011942886895|unsigned bignum scans are invalid",
     };
     for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, want) |v, w| {
@@ -4166,6 +4166,20 @@ test "Tcl 9.1: the error codes of const and trace, and an index outside 64 bits"
         try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(script)));
     }
     try std.testing.expectEqualStrings("{} {} {a b c} {}", try it.str(try it.eval("list [lindex {a b c} 18446744073709551616] [string index abc 99999999999999999999] [lrange {a b c} 0 18446744073709551616] [lindex {a b c} end-18446744073709551616]")));
+}
+
+test "format: an integer above 64 bits in base 8, and the prefix of the alternate form" {
+    const script = "list [format %llo 18446744073709551616] [format %llo 123456789012345678901234567890] [format %#llx -18446744073709551617] [format %#llo -5] [format %#o 8] [format %#X 255] [format %#x 0] [catch {format %Ld 5}]";
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "2000000000000000000000 143564417755415637016711617605322 -0x10000000000000001 -05 010 0XFF 0x0 1",
+        "2000000000000000000000 143564417755415637016711617605322 -0x10000000000000001 -0o5 0o10 0xFF 0 0",
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
 }
 
 test "int() keeps the low 64 bits in Tcl 8.6 and each digit in Tcl 9.1 (TIP 514)" {
