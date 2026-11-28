@@ -26,7 +26,7 @@ fi
 # The areas, as extended regular expressions. The order is important:
 # the first match wins.
 re_all='^(\.github/|build\.zig$|build\.zig\.zon$|tools/ci-changes\.sh$)'
-re_docs='^(docs/|[^/]+\.md$|licenses/|specs/|tools/build-docs\.py$|tools/docs-requirements\.txt$|tools/(doc-coverage|doc-examples|ref-coverage|reference|suite-md|suite-table)\.py$|tools/(reference|ref-coverage)\.tcl$|tests/site\.sh$|tools/site-)'
+re_docs='^(docs/|[^/]+\.md$|licenses/|specs/|tools/build-docs\.py$|tools/docs-requirements\.txt$|tools/(doc-coverage|doc-examples|ref-coverage|reference|suite-md|suite-table)\.py$|tools/(reference|ref-coverage|doc-coverage)\.tcl$|tests/site\.sh$|tools/site-)'
 re_jit='^(src/jit/|src/(jit|disasm)\.zig$|tests/jit/|tools/jit-)'
 re_vm='^(src/vm/|src/(kvm|microvm|vmagent|vmimage|vmstore|vmrelay|vz|whp|isovm|unikernel)\.zig$|src/vmimage_fixtures/|src/uk/|tools/vm-guest/|tools/vm-image-verify/)'
 re_wasm_engine='^(src/wasmrt/|src/wasm_(spec|fuzz)\.zig$|tests/wasm/)'
