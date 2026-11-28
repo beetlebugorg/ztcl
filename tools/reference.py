@@ -3,7 +3,7 @@
 
 tools/build-docs.py makes a page of each entry, the index, and api.json
 from it. tools/doc-examples.py runs the examples of each entry, and
-tools/ref-coverage.py checks that each registered command has an entry.
+tools/ref-coverage.tcl checks that each registered command has an entry.
 docs/dev/reference.md gives the format.
 
 A command can instead have its own file in the Tcl format of
@@ -14,8 +14,7 @@ of the text file of its area. Build the runner with `zig build` first.
 
 tools/reference.tcl is the Tcl form of this file (issue 848). It writes
 the command table of the shell, src/shell/reference.txt. This file stays
-while tools/build-docs.py, tools/doc-examples.py, and
-tools/ref-coverage.py import it.
+while tools/build-docs.py and tools/doc-examples.py import it.
 """
 import json
 import os
