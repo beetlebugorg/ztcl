@@ -297,12 +297,19 @@ pub const Server = struct {
                 (p.len > old.len and std.mem.startsWith(u8, p, old) and p[old.len] == '/');
             if (!under) continue;
             const np = std.mem.concat(s.alloc, u8, &.{ new, p[old.len..] }) catch continue;
-            if (s.by_path.get(p)) |id| if (id == e.key_ptr.*) {
-                _ = s.by_path.remove(p);
-            };
+            // Only the node that has the name in `by_path` gets the new
+            // name there. A node of a name that left the folder keeps no
+            // entry. The key of an entry is always the path of its own
+            // node: `put` on an entry that exists keeps the old key, and
+            // that key was the path of another node, freed at its FORGET.
+            const named = if (s.by_path.get(p)) |id| id == e.key_ptr.* else false;
+            if (named) _ = s.by_path.remove(p);
             s.alloc.free(p);
             e.value_ptr.path = np;
-            s.by_path.put(s.alloc, np, e.key_ptr.*) catch {};
+            if (named) {
+                _ = s.by_path.remove(np);
+                s.by_path.put(s.alloc, np, e.key_ptr.*) catch {};
+            }
         }
     }
 
@@ -1616,4 +1623,42 @@ test "fuse: the views of a file go idle at its last release, and go before a siz
     try std.testing.expectEqual(@as(u32, 2), t.drops);
     r = Req.init(op.release, a);
     _ = s.handle(r.u64_(rd64(&out, 16)).u32_(0).u32_(0).u64_(0).done(), &out);
+}
+
+/// Each key of `by_path` is the path of the node of its entry, the same
+/// memory.
+fn expectKeysOwned(s: *Server) !void {
+    var it = s.by_path.iterator();
+    while (it.next()) |e| {
+        const n = s.nodes.getPtr(e.value_ptr.*) orelse return error.TestUnexpectedResult;
+        try std.testing.expectEqual(n.path.ptr, e.key_ptr.*.ptr);
+        try std.testing.expectEqual(n.path.len, e.key_ptr.*.len);
+    }
+}
+
+test "fuse: a rename keeps each key of the path table in the node of its entry" {
+    var fs: MemFs = .{};
+    // In both orders of the two FORGETs.
+    for ([_]bool{ true, false }) |old_first| {
+        var s = testServer(&fs, false);
+        defer s.deinit();
+        // A file, its unlink, and a new file of the same name: two nodes
+        // with the path `f`, and the second has the name.
+        const a = try s.nodeOf("f");
+        s.gone("f");
+        const b = try s.nodeOf("f");
+        try std.testing.expect(a != b);
+        // The rename of `f` to `g`, as the RENAME request does it.
+        s.gone("g");
+        s.moved("f", "g");
+        try expectKeysOwned(&s);
+        try std.testing.expectEqual(@as(?u64, b), s.by_path.get("g"));
+        try std.testing.expectEqual(@as(?u64, null), s.by_path.get("f"));
+        s.forgetNode(if (old_first) a else b, 1);
+        try expectKeysOwned(&s);
+        try std.testing.expectEqual(if (old_first) @as(?u64, b) else null, s.by_path.get("g"));
+        s.forgetNode(if (old_first) b else a, 1);
+        try std.testing.expectEqual(@as(u32, 0), s.by_path.count());
+        try std.testing.expectEqual(@as(u32, 0), s.nodes.count());
+    }
 }
