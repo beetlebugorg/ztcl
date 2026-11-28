@@ -1,9 +1,9 @@
 # The ztcl manifest. packaging/winget/manifests.sh in the ztcl repository writes this file for each release.
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
-PackageIdentifier: Beetlebug.ztcl
+PackageIdentifier: beetlebugorg.ztcl
 PackageVersion: @VERSION@
 PackageLocale: en-US
-Publisher: Beetlebug
+Publisher: beetlebugorg
 PublisherUrl: https://beetlebug.org/
 PackageName: ztcl
 PackageUrl: https://github.com/beetlebugorg/ztcl
