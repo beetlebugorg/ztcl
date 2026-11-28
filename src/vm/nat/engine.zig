@@ -299,17 +299,27 @@ pub const Nat = struct {
     pub fn fromGuest(n: *Nat, h: Hdr, parts: []const []const u8) void {
         n.stats_.from_guest += 1;
         if (n.tcpFrame(h, parts)) return;
-        if (parts.len == 1) return n.stack.fromGuest(parts[0]);
+        const frame = gather(&n.scratch, parts) orelse {
+            n.stats_.dropped += 1;
+            return;
+        };
+        n.stack.fromGuest(frame);
+    }
+
+    /// The frame of `parts` as one copy in `scratch`, or null when it
+    /// does not fit. A frame of one part gets a copy too: the parts are
+    /// memory of the guest, which another vCPU can change. The stack
+    /// checks a datagram and then sends it (a DNS query: the name
+    /// against the policy, then the bytes to the name server), and both
+    /// must read the same bytes.
+    fn gather(scratch: []u8, parts: []const []const u8) ?[]const u8 {
         var len: usize = 0;
         for (parts) |p| {
-            if (len + p.len > n.scratch.len) {
-                n.stats_.dropped += 1;
-                return;
-            }
-            @memcpy(n.scratch[len..][0..p.len], p);
+            if (p.len > scratch.len - len) return null;
+            @memcpy(scratch[len..][0..p.len], p);
             len += p.len;
         }
-        n.stack.fromGuest(n.scratch[0..len]);
+        return scratch[0..len];
     }
 
     /// The `Sink` of `vnet.Net.tx` for this engine.
@@ -1778,4 +1788,20 @@ test "nat engine: a connection of -forward from the host to the guest" {
     var got: [8]u8 = undefined;
     try std.testing.expectEqual(@as(usize, 2), linux.read(cl, &got, got.len));
     try std.testing.expectEqualStrings("yo", got[0..2]);
+}
+
+test "nat engine: a frame of the guest is a copy, also with one part" {
+    var scratch: [64]u8 = undefined;
+    var guest = "one part of guest memory".*;
+    const one = Nat.gather(&scratch, &.{&guest}).?;
+    try std.testing.expectEqualStrings("one part of guest memory", one);
+    try std.testing.expectEqual(@as([*]const u8, &scratch), one.ptr);
+    // The guest changes its memory after the copy.
+    guest[0] = 'X';
+    try std.testing.expectEqualStrings("one part of guest memory", one);
+    // Several parts, and a frame that does not fit.
+    try std.testing.expectEqualStrings("abcdef", Nat.gather(&scratch, &.{ "ab", "cd", "ef" }).?);
+    const long: [40]u8 = @splat('x');
+    try std.testing.expect(Nat.gather(&scratch, &.{ &long, &long }) == null);
+    try std.testing.expectEqual(@as(usize, 64), Nat.gather(&scratch, &.{ long[0..32], long[0..32] }).?.len);
 }
