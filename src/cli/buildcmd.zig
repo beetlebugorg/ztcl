@@ -30,7 +30,7 @@ const Io = std.Io;
 const tcl = @import("ztcl");
 const wb = tcl.wasmbundle;
 
-const usage =
+pub const usage =
     \\usage: ztcl build [--target T] [--runtime FILE] [--allow LIST] [--root PATH] [--no-jit]
     \\                  [--tcl 8.6] [--compress] [--embed PATH]... -o OUT script.tcl...
     \\       ztcl build --strip [--keep LIST] [--drop-module LIST] [--trust-scan] [--check] [--profile]

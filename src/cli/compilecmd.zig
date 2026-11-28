@@ -13,7 +13,7 @@ const Io = std.Io;
 const tcl = @import("ztcl");
 const point = tcl.point;
 
-const usage = "usage: ztcl compile FILE -proc NAME -o OUT.wasm ?-simd on|off? ?-max-mem BYTES? ?-features a,b,...? ?-manifest FILE?\n";
+pub const usage = "usage: ztcl compile FILE -proc NAME -o OUT.wasm ?-simd on|off? ?-max-mem BYTES? ?-features a,b,...? ?-manifest FILE?\n";
 
 pub fn run(io: Io, gpa: std.mem.Allocator, a: std.mem.Allocator, args: []const [:0]const u8, out: *Io.Writer) !u8 {
     var file: ?[]const u8 = null;
