@@ -3,7 +3,7 @@
 
 command const {
     area variables
-    since 1.0.0-beta.1
+    since 1.0.0-beta.2
     tcl 9.1
     synopsis {const VAR VALUE}
     summary {Sets a variable and makes it a constant.}
