@@ -602,11 +602,15 @@ fn binaryScan(it: *Interp, argv: []const Value) Error!Value {
         const name = try it.str(argv[arg]);
         arg += 1;
         const rest = data.len - at;
-        if (f.type == 'a' or f.type == 'A') {
+        // `C` is in Tcl 9.1 only: the bytes of the field before its
+        // first zero byte (TIP 586).
+        const c_string = f.type == 'C' and it.tcl9();
+        if (f.type == 'a' or f.type == 'A' or c_string) {
             const n = if (f.star) rest else f.count orelse 1;
             if (n > rest) break;
             var bytes = data[at .. at + n];
             if (f.type == 'A') bytes = std.mem.trimEnd(u8, bytes, " \x00");
+            if (c_string) bytes = bytes[0 .. std.mem.indexOfScalar(u8, bytes, 0) orelse bytes.len];
             try it.setVar(name, .{ .str = try fromBytes(it, bytes) });
             at += n;
             done += 1;
@@ -1080,20 +1084,31 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (saw_xpg) return it.fail("cannot mix \"%\" and \"%n$\" conversion specifiers", .{});
             saw_seq = true;
         }
-        // `ll` makes an integer of any size. `h`, `l`, and `L` change
-        // nothing.
+        // `ll` makes an integer of any size. In Tcl 8.6, `h`, `l`, and
+        // `L` change nothing. In Tcl 9.1 an integer with no `l` has 32
+        // bits, `L` is `ll`, and `j`, `q`, `z`, and `t` are `l`
+        // (TIP 697). A pointer of ztcl has 64 bits in `tcl_platform`.
+        const nine = it.tcl9();
         var longs: usize = 0;
-        while (fi < f.len and (f[fi] == 'h' or f[fi] == 'l' or f[fi] == 'L')) : (fi += 1) {
-            if (f[fi] == 'l') longs += 1;
-        }
+        while (fi < f.len) : (fi += 1) switch (f[fi]) {
+            'h' => {},
+            'l' => longs += 1,
+            'L' => longs += if (nine) 2 else 0,
+            'j', 'q', 'z', 't' => {
+                if (!nine) break;
+                longs += 1;
+            },
+            else => break,
+        };
         const big = longs >= 2;
+        const narrow = nine and longs == 0;
         if (fi >= f.len) return it.fail("format string ended in middle of field specifier", .{});
         var conv = f[fi];
         fi += 1;
         if (conv == 'E' or conv == 'G') conv = 'e';
         if (conv == 'X') conv = 'x';
         if (conv == 'c' and width != 0) return it.fail("field width may not be specified in %c conversion", .{});
-        if (conv == 'u' and big) return it.fail("unsigned bignum scans are invalid", .{});
+        if (conv == 'u' and big and !nine) return it.fail("unsigned bignum scans are invalid", .{});
         // The set of `%[...]`.
         var set: [32]u8 = @splat(0);
         if (conv == '[') {
@@ -1240,7 +1255,19 @@ pub fn cmdScan(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     stopped = true;
                     continue;
                 }
-                if (big and (over or n > std.math.maxInt(i64))) {
+                if (big and conv == 'u' and neg) {
+                    // Tcl 9.1 reads `%llu` at any size, and a negative
+                    // integer has no unsigned form of that size.
+                    return it.fail("unsigned bignum scans are invalid", .{});
+                } else if (narrow) {
+                    // An integer that 32 bits hold, with or without a
+                    // sign, keeps its low 32 bits. A larger integer
+                    // becomes the largest or the smallest one.
+                    const fits = !over and n <= std.math.maxInt(u32);
+                    const low: u32 = @truncate(if (neg) 0 -% n else n);
+                    const x: i32 = if (fits) @bitCast(low) else if (neg) std.math.minInt(i32) else std.math.maxInt(i32);
+                    v = .{ .int = if (conv == 'u') @as(i64, @as(u32, @bitCast(x))) else @as(i64, x) };
+                } else if (big and (over or n > std.math.maxInt(i64))) {
                     // The text with its sign and base, as bigint reads it.
                     const pre: []const u8 = switch (base) {
                         16 => "0x",

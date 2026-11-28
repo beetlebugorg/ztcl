@@ -1,8 +1,10 @@
 //! The `format` command: the conversions of C `printf` that Tcl has.
 //!
 //! Conversions: d i u x X o b c s f e E g G and %%, with the flags
-//! `- + space 0 #`, a width, a precision, and `*` for both. Without an
-//! `l` size, an integer conversion keeps 32 bits, as Tcl 8.6 does.
+//! `- + space 0 #`, a width, a precision, and `*` for both. An integer
+//! conversion keeps the low 64 bits, and `ll` keeps each digit. In Tcl
+//! 9.1 an integer conversion with no size keeps the low 32 bits, `L` is
+//! `ll`, and `j`, `q`, `z`, and `t` are `l` (TIP 697).
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -51,6 +53,10 @@ const Args = struct {
     pub fn low64(s: Args, v: Value) Error!i64 {
         return bigint.low64(s.it, v);
     }
+    /// True when an integer conversion with no size keeps 32 bits.
+    pub fn narrow(s: Args) bool {
+        return s.it.tcl9();
+    }
     pub fn digits(s: Args, v: Value, base: u8, case: std.fmt.Case) Error![]const u8 {
         return bigint.digits(s.it, v, base, case);
     }
@@ -65,7 +71,8 @@ const Args = struct {
 /// The text of the format string `f` with `n` arguments from `src`. The
 /// source has the functions of `Args`: the text, the int, the integer
 /// value, and the number of argument `k`, the low 64 bits and the digits
-/// of an integer value, and `fail` for an error message. The C packages
+/// of an integer value, `narrow` for the sizes of Tcl 9.1, and `fail`
+/// for an error message. The C packages
 /// of `src/cext` have their own source.
 pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]const u8 {
     // The text of the format string and about 16 bytes for each argument:
@@ -160,12 +167,26 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
             }
             sp.prec = p;
         }
-        while (i < f.len and (f[i] == 'l' or f[i] == 'h' or f[i] == 'L')) : (i += 1) {
-            if (f[i] != 'h') {
-                if (sp.long and f[i] == 'l') sp.full = true;
+        const nine = src.narrow();
+        while (i < f.len) : (i += 1) switch (f[i]) {
+            'l' => {
+                if (sp.long) sp.full = true;
                 sp.long = true;
-            } else short = true;
-        }
+            },
+            'L' => {
+                if (nine) sp.full = true;
+                sp.long = true;
+            },
+            'h' => short = true,
+            // A pointer of ztcl has 64 bits in `tcl_platform`, so `z`
+            // and `t` are `l`.
+            'j', 'q', 'z', 't' => {
+                if (!nine) break;
+                sp.long = true;
+            },
+            else => break,
+        };
+        const narrow = nine and !sp.long;
         if (i >= f.len) return src.fail("format string ended in middle of field specifier", .{});
         const conv = f[i];
         i += 1;
@@ -216,7 +237,7 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                     break :sw;
                 }
                 var v = try src.low64(iv);
-                if (short) v = @as(i16, @truncate(v));
+                if (short) v = @as(i16, @truncate(v)) else if (narrow) v = @as(i32, @truncate(v));
                 sign = if (v < 0) "-" else if (sp.plus) "+" else if (sp.space) " " else "";
                 body = std.fmt.bufPrint(&digit_buf, "{d}", .{@abs(v)}) catch unreachable;
             },
@@ -238,7 +259,7 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                 }
                 const v = try src.low64(uv);
                 var u: u64 = @bitCast(v);
-                if (short) u &= 0xffff;
+                if (short) u &= 0xffff else if (narrow) u &= 0xffffffff;
                 body = switch (conv) {
                     'u' => std.fmt.bufPrint(&digit_buf, "{d}", .{u}),
                     'x' => std.fmt.bufPrint(&digit_buf, "{x}", .{u}),
