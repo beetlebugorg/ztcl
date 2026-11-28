@@ -4670,3 +4670,18 @@ test "dict set and dict unset take a key path of 100,000 keys" {
     try std.testing.expectEqualStrings("key \"nope\" not known in dictionary", try it.str(try it.eval("catch {dict unset e a nope c} m; set m")));
     try std.testing.expectEqualStrings("missing value to go with key", try it.str(try it.eval("catch {dict set e x y z 1} m; set m")));
 }
+
+test "a variable reference has a limit of 200 nested array indexes" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // A call for each level ran off the native stack with 100,000 levels.
+    try std.testing.expectEqualStrings("too many nested array indexes", try it.str(try it.eval("catch {subst [string repeat {$a(} 100000]} r; set r")));
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {eval \"set q \\\"[string repeat {$a(} 100000]\\\"\"} r")));
+    // 200 levels parse, and 201 do not.
+    _ = try it.eval("set a(x) x; set deep x; for {set i 0} {$i < 199} {incr i} {set deep \"\\$a($deep)\"}");
+    try std.testing.expectEqualStrings("x", try it.str(try it.eval("subst \"\\$a($deep)\"")));
+    try std.testing.expectEqualStrings("too many nested array indexes", try it.str(try it.eval("catch {subst \"\\$a(\\$a($deep))\"} r; set r")));
+    // The count goes back after each index: 300 indexes side by side.
+    try std.testing.expectEqualStrings("300", try it.str(try it.eval("string length [subst [string repeat {$a(x)} 300]]")));
+}
