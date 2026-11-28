@@ -339,7 +339,12 @@ pub const Net = struct {
         var want = @min(max, total - pre);
         for (heads[0..taken]) |hd| {
             if (want == 0) break;
-            const c = Chain.read(q, m, hd).?;
+            // The guest can change a descriptor after the read above: the
+            // table is its memory. A chain that is malformed now gives no
+            // buffer. The counts stay those of the first read, and each
+            // slice here is checked again, so the frame can be wrong for
+            // the guest and stays inside its memory.
+            const c = Chain.read(q, m, hd) orelse continue;
             for (c.bufs[0..c.n], c.writable[0..c.n]) |b, w| {
                 if (!w or want == 0) continue;
                 if (skip >= b.len) {
@@ -378,7 +383,7 @@ pub const Net = struct {
         var put: usize = 0;
         for (heads[0..used]) |hd| {
             if (put == pre) break;
-            const c = Chain.read(q, m, hd).?;
+            const c = Chain.read(q, m, hd) orelse continue;
             for (c.bufs[0..c.n], c.writable[0..c.n]) |b, w| {
                 if (!w or put == pre) continue;
                 put += src.copy(b[0..@min(b.len, pre - put)]);
@@ -600,4 +605,37 @@ test "net: with no mergeable buffers, a frame needs one chain" {
     try std.testing.expect(n.deliver(&d, &h, .{}, &.{&big}));
     try std.testing.expectEqual(@as(u64, 1), n.dropped);
     try std.testing.expectEqual(@as(u16, 1), f.usedIdx(0));
+}
+
+const RaceFill = struct {
+    /// Writes 100 bytes, then changes the first descriptor of the
+    /// receive queue to an address outside the guest memory, as another
+    /// vCPU of the guest can during the fill.
+    fn fill(ctx: *anyopaque, iov: []const std.posix.iovec) isize {
+        const f: *Fake = @ptrCast(@alignCast(ctx));
+        @memset(iov[0].base[0..100], 0x55);
+        f.m().put(u64, 0x1000, 0xffff_ffff_0000);
+        return 100;
+    }
+    fn fix(_: *anyopaque, _: []u8, _: usize) Hdr {
+        return .{};
+    }
+};
+
+test "net: a descriptor that changes during the fill of a frame" {
+    var f: Fake = .{};
+    const h = f.host();
+    var n: Net = .{ .mac = @splat(0), .ctx = &f, .kick = Fake.kick };
+    var d = testDevice(&n);
+    Fake.setup(&d, &h, mmio.f_version_1 | f_mrg_rxbuf | f_guest_csum);
+    f.offer(0, 0, &.{.{ 0x10000, 600, true }});
+    var head: [14]u8 = @splat(0);
+    // The second read of the chain finds it malformed: no header goes to
+    // the guest, and the device does not stop.
+    const r = n.deliverFill(&d, &h, &head, 500, 1, .{ .ctx = &f, .fill = RaceFill.fill, .fix = RaceFill.fix });
+    try std.testing.expectEqual(@as(usize, 100), r.sent);
+    try std.testing.expectEqual(@as(u16, 1), f.usedIdx(0));
+    try std.testing.expectEqual(@as(u32, hdr_len + 14 + 100), f.usedLen(0, 0));
+    // The payload is where the first read put it.
+    try std.testing.expectEqual(@as(u8, 0x55), f.mem[0x10000 + hdr_len + 14]);
 }
