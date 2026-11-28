@@ -264,7 +264,7 @@ jobs:
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl lint
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl selftest
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/reference.tcl shell-table | diff - src/shell/reference.txt
-          python3 -I tools/doc-coverage.py
+          zig-out/bin/ztcl --allow file,channels --tclsh tools/doc-coverage.tcl
       - name: Check the PDF output of ztcl::pdf and the book
         if: runner.os == 'Linux'
         run: |
@@ -1038,7 +1038,7 @@ jobs:
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl lint
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl selftest
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/reference.tcl shell-table | diff - src/shell/reference.txt
-          python3 -I tools/doc-coverage.py
+          zig-out/bin/ztcl --allow file,channels --tclsh tools/doc-coverage.tcl
       - name: Check the format
         run: zig fmt --check build.zig src
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
