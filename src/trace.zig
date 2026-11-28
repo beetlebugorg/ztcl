@@ -296,7 +296,7 @@ pub fn readOpt(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Erro
 pub fn write(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, v: Value) Error!void {
     it.dropElem();
     const t = cell.v.traced;
-    if (t.constant and idx == null) return it.fail("can't set \"{s}\": variable is a constant", .{name});
+    if (t.constant and idx == null) return it.failCode("TCL WRITE VARNAME", "can't set \"{s}\": variable is a constant", .{name});
     if (idx) |i| {
         switch (t.inner) {
             .undef => {
@@ -815,7 +815,12 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (which) |w| if (w == .variable or w == .vdelete or w == .vinfo) {
             which = null;
         };
-        if (which == null) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be add, info, or remove", .{sub});
+        if (which == null) {
+            // Tcl 9 puts the word in the error code.
+            it.fail("bad option \"{s}\": must be add, info, or remove", .{sub}) catch {};
+            it.error_code = try value.newList(it.alloc(), &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "INDEX" }, .{ .str = "option" }, argv[1] });
+            return error.TclError;
+        }
     }
     const op = which orelse return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be add, info, remove, variable, vdelete, or vinfo", .{sub});
     switch (op) {

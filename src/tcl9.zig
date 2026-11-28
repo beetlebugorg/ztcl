@@ -137,15 +137,15 @@ fn cmdConst(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const full = try it.str(argv[1]);
     const name, const idx = Interp.splitName(full);
     const elem = "can't make constant \"{s}\": name refers to an element in an array";
-    if (idx != null) return it.fail(elem, .{full});
+    if (idx != null) return it.failCode("TCL LOOKUP CONST", elem, .{full});
     if (try it.findVar(it.frame, name, false)) |first| {
         var cell = first;
         while (cell.v == .link) cell = cell.v.link;
         switch (cell.v) {
-            .elem => return it.fail(elem, .{full}),
-            .arr => return it.fail("can't make constant \"{s}\": variable is array", .{full}),
+            .elem => return it.failCode("TCL LOOKUP CONST", elem, .{full}),
+            .arr => return it.failCode("TCL LOOKUP CONST", "can't make constant \"{s}\": variable is array", .{full}),
             .traced => |t| {
-                if (t.inner == .arr) return it.fail("can't make constant \"{s}\": variable is array", .{full});
+                if (t.inner == .arr) return it.failCode("TCL LOOKUP CONST", "can't make constant \"{s}\": variable is array", .{full});
                 if (t.constant and t.inner == .val) return Value.empty;
             },
             else => {},

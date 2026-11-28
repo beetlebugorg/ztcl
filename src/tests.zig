@@ -4147,6 +4147,27 @@ test "regsub -command runs a command prefix for each match in Tcl 9.1 only (TIP 
     }
 }
 
+test "Tcl 9.1: the error codes of const and trace, and an index outside 64 bits" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    const cases = [_][2][]const u8{
+        .{ "const X 1; set X 5", "TCL WRITE VARNAME" },
+        .{ "incr X", "TCL WRITE CONST" },
+        .{ "unset X", "TCL UNSET CONST" },
+        .{ "const A(a) 1", "TCL LOOKUP CONST" },
+        .{ "trace variable x w foo", "TCL LOOKUP INDEX option variable" },
+        .{ "trace bogus", "TCL LOOKUP INDEX option bogus" },
+    };
+    for (cases) |c| {
+        const script = try std.fmt.allocPrint(std.testing.allocator, "catch {{{s}}} m o; dict get $o -errorcode", .{c[0]});
+        defer std.testing.allocator.free(script);
+        try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(script)));
+    }
+    try std.testing.expectEqualStrings("{} {} {a b c} {}", try it.str(try it.eval("list [lindex {a b c} 18446744073709551616] [string index abc 99999999999999999999] [lrange {a b c} 0 18446744073709551616] [lindex {a b c} end-18446744073709551616]")));
+}
+
 test "int() keeps the low 64 bits in Tcl 8.6 and each digit in Tcl 9.1 (TIP 514)" {
     for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{ "0 5076964154930102272 3 0", "1180591620717411303424 1000000000000000019884624838656 3 0" }) |v, want| {
         var it: tcl.Interp = undefined;
