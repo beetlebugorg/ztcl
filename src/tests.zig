@@ -4938,3 +4938,22 @@ test "the string form of a list of 200,000 nested lists" {
     try std.testing.expectEqualStrings("8003", try it.str(try it.eval("set m {a b}; for {set i 0} {$i < 2000} {incr i} {set m [list $m x]}; string length $m")));
     try std.testing.expectEqualStrings("1", try it.str(try it.eval("expr {[lindex $m 0 0 0 0] eq [lindex [lindex [lindex [lindex $m 0] 0] 0] 0]}")));
 }
+
+test "the sweep of the script cache leaves no tombstone" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // Each pass evaluates a new text, and each collection removes the
+    // dead texts from the cache. A remove left a tombstone, the table
+    // never grew, and a lookup read a long run of slots: 200,000 passes
+    // were 21 times slower than in tclsh.
+    _ = try it.eval("proc main {} {set n 0; for {set i 0} {$i < 30000} {incr i} {eval \"incr n $i\"; expr \"$i + 1\"}; return $n}");
+    try std.testing.expectEqualStrings("449985000", try it.str(try it.eval("main")));
+    inline for (.{ &it.script_cache, &it.expr_cache }) |map| {
+        var tombstones: usize = 0;
+        if (map.metadata) |m| for (m[0..map.capacity()]) |slot| {
+            if (slot.isTombstone()) tombstones += 1;
+        };
+        try std.testing.expectEqual(@as(usize, 0), tombstones);
+    }
+}

@@ -245,11 +245,20 @@ fn markCache(it: *Interp, h: *Heap) bool {
 /// Removes each cache entry whose text is dead.
 fn sweepCaches(it: *Interp, h: *Heap) void {
     inline for (.{ &it.script_cache, &it.expr_cache, &it.lambda_cache }) |map| {
+        var removed = false;
         var e = map.iterator();
         while (e.next()) |x| {
             const key = x.key_ptr.*;
-            if (key.len == 0 or !heap_mod.isMarked(h, key.ptr)) map.removeByPtr(x.key_ptr);
+            if (key.len == 0 or !heap_mod.isMarked(h, key.ptr)) {
+                map.removeByPtr(x.key_ptr);
+                removed = true;
+            }
         }
+        // A remove leaves a tombstone in its slot, and the table counts
+        // the slot as free, so it never grows. After many collections
+        // each slot had an entry or a tombstone, and a lookup of a new
+        // text read a long run of slots. The rehash clears them.
+        if (removed) map.rehash(std.hash_map.AutoContext(Interp.SliceKey){});
     }
 }
 
