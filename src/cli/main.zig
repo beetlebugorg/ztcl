@@ -611,6 +611,41 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         out.flush() catch {};
         return;
     }
+    // `ztcl bug` opens a new issue with the settings of `ztcl env`.
+    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "bug")) {
+        var out_buf: [8192]u8 = undefined;
+        var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
+        const out = &out_w.interface;
+        defer out.flush() catch {};
+        const print_only = args.len == 3 and std.mem.eql(u8, args[2], "--print");
+        if (args.len != 2 and !print_only) {
+            try out.print("usage: ztcl bug ?--print?\n", .{});
+            out.flush() catch {};
+            std.process.exit(64);
+        }
+        var facts: tcl.envcmd.Facts = .{};
+        if (init.environ_map.get("ZTCL_TCL")) |v| facts.tcl = tcl.interp.TclVersion.parse(v) orelse facts.tcl;
+        {
+            var it: tcl.Interp = undefined;
+            try it.init(init.gpa);
+            defer it.deinit();
+            const off = if (init.environ_map.get("ZTCL_JIT")) |v| std.mem.eql(u8, v, "off") else false;
+            facts.jit = it.jit != null and !off;
+        }
+        const text = try tcl.bugcmd.body(arena, try tcl.envcmd.settings(arena, facts));
+        const address = try tcl.bugcmd.url(arena, text);
+        const opened = !print_only and opened: {
+            const r = std.process.run(arena, io, .{ .argv = try tcl.bugcmd.opener(arena, address) }) catch break :opened false;
+            break :opened r.term.success();
+        };
+        if (opened) {
+            try out.print("ztcl bug: the browser has the new issue of {s}\n", .{tcl.bugcmd.new_issue});
+        } else {
+            // No browser: the text to copy, and the page for it.
+            try out.print("{s}\nOpen {s} and give it this text, or open this address:\n{s}\n", .{ text, tcl.bugcmd.new_issue, address });
+        }
+        return;
+    }
     if (args.len > 1 and std.mem.eql(u8, args[1], "compile") and isPointCompile(args[2..])) {
         var out_buf: [4096]u8 = undefined;
         var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);

@@ -86,11 +86,12 @@ The first word after `ztcl` is a file or a subcommand. These forms work today:
 - `ztcl build` makes one native binary from a Tcl program. The binary has the scripts and the files of the program in it, and it runs on a machine with no ztcl install. Chapter 17 covers it.
 - `ztcl compile --wasm` compiles the procs of a script into a WebAssembly module.
 - `ztcl debug` runs a script with probes and writes a report of the error, the stack, and the locals of each frame. With `--dap` it is a debugger for an editor, and with `--mcp` it gives the same tools to an agent.
+- `ztcl bug` opens the page of a new issue in the browser, with the output of `ztcl env` in its text. `ztcl bug --print` prints the text and the address and opens no page. The text has no file and no variable of the environment.
 
 The Go toolchain made a set of subcommands familiar: `test`, `fmt`, `vet`, `doc`, `bench`, `version`, `env`, `upgrade`, and `bug`. ztcl does not have these yet.{^subcommands} The rest of this part of the book describes each one at the place where it fits, with a note like this one:
 
 > [!MISSING]
-> `ztcl test` (issue #565), `ztcl fmt` (#566), `ztcl vet` (#567), `ztcl doc` (#568), `ztcl bench` (#569), `ztcl upgrade` (#570), and `ztcl bug` (#571). Each issue has the design of the command. The chapter and the command go in together.
+> `ztcl test` (issue #565), `ztcl fmt` (#566), `ztcl vet` (#567), `ztcl doc` (#568), `ztcl bench` (#569), and `ztcl upgrade` (#570). Each issue has the design of the command. The chapter and the command go in together.
 
 ## Set limits on the command line {#sec:limits}
 
