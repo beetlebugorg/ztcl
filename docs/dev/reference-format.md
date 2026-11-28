@@ -171,5 +171,5 @@ Then a person fills the rest by hand to the coverage rules, from the behavior of
 The tools of the reference are in Tcl now. These parts are still in Python, in this order of the port:
 
 1. `tools/reference.py`: the parser of the text table, the index of the reference, `api.json`, and the table of the shell. It goes into `refdoc.tcl` when the text entries are all converted, and then the text table and `reference.py` go away.
-2. `tools/ref-coverage.py` and the reference part of `tools/doc-examples.py`: `refdoc.tcl` gets a `coverage` subcommand with the probe script of `ref-coverage.py`.
+2. `tools/ref-coverage.tcl` (it was `ref-coverage.py`) and the reference part of `tools/doc-examples.py`: `refdoc.tcl` gets a `coverage` subcommand with the probe script of `ref-coverage.tcl`.
 3. `tools/build-docs.py`: the frame of each page, the Markdown pages with markdown-it-py, the course shell, the sitemap, and the checks of the links. The Markdown renderer is the largest part. A port needs a Markdown renderer in Tcl for the subset of the docs, so it comes last.
