@@ -73,10 +73,15 @@ pub fn load(mem: Mem, img: Image) error{Kernel}!u64 {
         const phoff = le(u64, k, 0x20);
         const phentsize = le(u16, k, 0x36);
         const phnum = le(u16, k, 0x38);
+        // The offset is a field of the file: with one above the length,
+        // the adds below had no bound in 64 bits.
+        if (phoff > k.len) return fail("the ELF kernel is cut short");
         var i: usize = 0;
         while (i < phnum) : (i += 1) {
-            const off = phoff + i * phentsize;
-            if (off + 56 > k.len) return fail("the ELF kernel is cut short");
+            // At most the length of the file and 65,535 entries of
+            // 65,535 bytes: no overflow.
+            const off: usize = @intCast(phoff + @as(u64, i) * phentsize);
+            if (off > k.len or k.len - off < 56) return fail("the ELF kernel is cut short");
             if (le(u32, k, off) != 1) continue;
             const p_offset = le(u64, k, off + 0x08);
             const p_vaddr = le(u64, k, off + 0x10);
@@ -88,7 +93,9 @@ pub fn load(mem: Mem, img: Image) error{Kernel}!u64 {
             const dst = mem.slice(p_paddr, p_memsz) orelse return fail("the kernel is larger than the guest memory");
             @memcpy(dst[0..@intCast(p_filesz)], k[@intCast(p_offset)..@intCast(p_offset + p_filesz)]);
             kernel_end = @max(kernel_end, p_paddr + p_memsz);
-            if (e_entry >= p_vaddr and e_entry < p_vaddr + p_memsz) entry = e_entry - p_vaddr + p_paddr;
+            // `mem.slice` checked the physical range. The virtual address
+            // is any number, so the test has no add of it.
+            if (e_entry >= p_vaddr and e_entry - p_vaddr < p_memsz) entry = e_entry - p_vaddr + p_paddr;
         }
         if (entry == 0) entry = e_entry;
         // The fields of the setup header that the kernel reads.
@@ -272,4 +279,52 @@ test "boot: a kernel that is no bzImage and no ELF" {
     var buf: [1 << 20]u8 align(4096) = @splat(0);
     const mem: Mem = .{ .base = &buf, .size = buf.len };
     try std.testing.expectError(error.Kernel, load(mem, .{ .kernel = "not a kernel at all, and too short", .cmdline = "" }));
+}
+
+/// An ELF header of an x86-64 kernel with one program header at 64.
+fn testElf(phoff: u64, phnum: u16) [120]u8 {
+    var k: [120]u8 = @splat(0);
+    @memcpy(k[0..4], "\x7fELF");
+    k[4] = 2;
+    std.mem.writeInt(u16, k[0x12..0x14], 0x3e, .little);
+    std.mem.writeInt(u64, k[0x18..0x20], 0x100000, .little);
+    std.mem.writeInt(u64, k[0x20..0x28], phoff, .little);
+    std.mem.writeInt(u16, k[0x36..0x38], 56, .little);
+    std.mem.writeInt(u16, k[0x38..0x3a], phnum, .little);
+    return k;
+}
+
+test "boot: an ELF kernel with a program header offset outside the file" {
+    const buf = try std.testing.allocator.alignedAlloc(u8, .fromByteUnits(4096), 4 << 20);
+    defer std.testing.allocator.free(buf);
+    const mem: Mem = .{ .base = buf.ptr, .size = buf.len };
+    for ([_]u64{ std.math.maxInt(u64), std.math.maxInt(u64) - 55, 1 << 63, 121, 65 }) |phoff| {
+        const k = testElf(phoff, 1);
+        try std.testing.expectError(error.Kernel, load(mem, .{ .kernel = &k, .cmdline = "" }));
+        try std.testing.expectEqualStrings("the ELF kernel is cut short", why);
+    }
+    // The count of the headers goes past the end of the file.
+    const many = testElf(64, 2);
+    try std.testing.expectError(error.Kernel, load(mem, .{ .kernel = &many, .cmdline = "" }));
+    try std.testing.expectEqualStrings("the ELF kernel is cut short", why);
+}
+
+test "boot: an ELF segment with a virtual address at the end of 64 bits" {
+    const buf = try std.testing.allocator.alignedAlloc(u8, .fromByteUnits(4096), 4 << 20);
+    defer std.testing.allocator.free(buf);
+    @memset(buf, 0);
+    const mem: Mem = .{ .base = buf.ptr, .size = buf.len };
+    // One PT_LOAD of 8 bytes at the physical address 0x100000. The add
+    // of its virtual address and its size does not fit in 64 bits.
+    var k = testElf(64, 1);
+    std.mem.writeInt(u32, k[64..68], 1, .little);
+    std.mem.writeInt(u64, k[64 + 0x08 ..][0..8], 0, .little);
+    std.mem.writeInt(u64, k[64 + 0x10 ..][0..8], std.math.maxInt(u64) - 3, .little);
+    std.mem.writeInt(u64, k[64 + 0x18 ..][0..8], 0x100000, .little);
+    std.mem.writeInt(u64, k[64 + 0x20 ..][0..8], 8, .little);
+    std.mem.writeInt(u64, k[64 + 0x28 ..][0..8], 8, .little);
+    // The entry point is not in the segment, so it is the entry of the
+    // header.
+    try std.testing.expectEqual(@as(u64, 0x100000), try load(mem, .{ .kernel = &k, .cmdline = "" }));
+    try std.testing.expectEqualStrings("\x7fELF", buf[0x100000..0x100004]);
 }
