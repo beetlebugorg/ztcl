@@ -1,0 +1,15 @@
+{
+    "##": "The ztcl manifest. packaging/scoop/bucket.sh in the ztcl repository writes this file for each release.",
+    "version": "@VERSION@",
+    "description": "Experimental sandboxed Tcl interpreter written in Zig",
+    "homepage": "https://github.com/beetlebugorg/ztcl",
+    "license": "BSD-2-Clause",
+    "architecture": {
+        "64bit": {
+            "url": "@RELEASES@/ztcl-@VERSION@-x86_64-windows.zip",
+            "hash": "@SHA_X86_64_WINDOWS@",
+            "extract_dir": "ztcl-@VERSION@-x86_64-windows"
+        }
+    },
+    "bin": "ztcl.exe"
+}

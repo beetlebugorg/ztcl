@@ -1,0 +1,18 @@
+# The ztcl manifest. packaging/winget/manifests.sh in the ztcl repository writes this file for each release.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: Beetlebug.ztcl
+PackageVersion: @VERSION@
+PackageLocale: en-US
+Publisher: Beetlebug
+PublisherUrl: https://beetlebug.org/
+PackageName: ztcl
+PackageUrl: https://github.com/beetlebugorg/ztcl
+License: BSD-2-Clause
+LicenseUrl: https://github.com/beetlebugorg/ztcl/blob/main/LICENSE
+ShortDescription: "Experimental sandboxed Tcl interpreter written in Zig"
+Tags:
+- interpreter
+- tcl
+- sandbox
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0
