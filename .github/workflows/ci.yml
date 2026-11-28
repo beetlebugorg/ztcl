@@ -259,7 +259,7 @@ jobs:
       - name: Run the examples of the module pages
         if: runner.os == 'Linux'
         run: |
-          python3 -I tools/doc-examples.py zig-out/bin/ztcl --reference docs/modules/vt.md docs/modules/watch.md docs/learn/*.md
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl zig-out/bin/ztcl --reference docs/modules/vt.md docs/modules/watch.md docs/learn/*.md
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/ref-coverage.tcl zig-out/bin/ztcl
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl lint
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl selftest
@@ -268,7 +268,7 @@ jobs:
       - name: Check the PDF output of ztcl::pdf and the book
         if: runner.os == 'Linux'
         run: |
-          python3 -I tools/doc-examples.py zig-out/bin/ztcl docs/modules/typeset.md
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl zig-out/bin/ztcl docs/modules/typeset.md
           tests/typeset.sh zig-out/bin/ztcl
       - name: Check the format
         if: runner.os == 'Linux'
@@ -1035,7 +1035,7 @@ jobs:
       # request that changes the docs only.
       - name: Run the examples of the module pages
         run: |
-          python3 -I tools/doc-examples.py zig-out/bin/ztcl --reference docs/modules/vt.md docs/modules/watch.md docs/learn/*.md
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl zig-out/bin/ztcl --reference docs/modules/vt.md docs/modules/watch.md docs/learn/*.md
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/ref-coverage.tcl zig-out/bin/ztcl
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl lint
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl selftest

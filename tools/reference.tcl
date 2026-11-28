@@ -40,6 +40,11 @@ namespace eval reference {
     }
     variable MULTI {syn sub opt ex err names diff}
     variable SINGLE {does cap cost page flags tcl}
+    # Variables for the programs that tools/refdoc.tcl starts, each as
+    # NAME=value. A program of exec gets only the variables of
+    # --exec-env, and on Windows a program with no SystemRoot cannot open
+    # a socket, so the examples of ztcl::tls need it there.
+    variable exec_env {}
 }
 
 # Ends the program with a message, as a tool does for bad input.
@@ -203,6 +208,119 @@ proc reference::first_sentence {text} {
     set text [string map {` {}} $text]
     if {[regexp {^(.*?[.!?])(?: |$)} $text -> first]} { return $first }
     return $text
+}
+
+# The title of a Markdown link: the text in double quotes, with a
+# backslash before each backslash and each double quote.
+proc reference::md_title {text} {
+    return "\"[string map [list \\ \\\\ \" \\\"] $text]\""
+}
+
+# One example as a list item of a page. A command with a backtick goes
+# in two backticks. With `runnable`, the item is a Run link whose title
+# is the result, and a pair of one element gives a link with no title.
+proc reference::md_item {runnable pair} {
+    set cmd [lindex $pair 0]
+    set code [expr {[string first ` $cmd] >= 0 ? "``$cmd``" : "`$cmd`"}]
+    if {!$runnable} {
+        set want [lindex $pair 1]
+        if {[llength $pair] > 1 && $want ne "" && [string range $want 0 6] ne "error: "} { return "- $code gives `$want`" }
+        return "- $code"
+    }
+    if {[llength $pair] > 1} { return "- \[$code\](run: [md_title [lindex $pair 1]])" }
+    return "- \[$code\](run:)"
+}
+
+# The Markdown of the page of an entry. With `check`, each example is a
+# Run link, for tools/doc-examples.tcl.
+proc reference::markdown {e {check 0}} {
+    set out [list "# [dict get $e name]" "" "```tcl" {*}[values $e syn] "```" "" [dict get $e does] ""]
+    if {[llength [values $e names]]} {
+        set parts {}
+        foreach n [regexp -all -inline {\S+} [join [values $e names] " "]] { lappend parts "`$n`" }
+        lappend out "This page also has [join $parts ", "]." ""
+    }
+    if {[llength [values $e opt]]} {
+        lappend out "## Options" "" "| Option | What it does |" "|---|---|"
+        foreach o [values $e opt] {
+            lassign [split_sub $o] flag text
+            lappend out "| `$flag` | $text |"
+        }
+        lappend out ""
+    }
+    if {[llength [values $e sub]]} {
+        lappend out "## Subcommands" "" "| Synopsis | What it does |" "|---|---|"
+        foreach s [values $e sub] {
+            lassign [split_sub $s] syn text
+            lappend out "| `$syn` | $text |"
+        }
+        lappend out ""
+    }
+    set ex {}
+    set errs {}
+    foreach pair [examples $e] {
+        if {[llength $pair] > 1 && [string range [lindex $pair 1] 0 6] eq "error: "} { lappend errs $pair } else { lappend ex $pair }
+    }
+    set runnable [expr {$check || (![dict exists $e cap] && ![dict exists $e tcl])}]
+    if {[llength $ex]} {
+        lappend out "## Examples" ""
+        if {$runnable} { lappend out "A click on an example runs it in the shell of the page." "" }
+        foreach pair $ex {
+            set line [md_item $runnable $pair]
+            if {$runnable && [llength $pair] > 1 && [lindex $pair 1] ne ""} { append line ": `[lindex $pair 1]`" }
+            lappend out $line
+        }
+        lappend out ""
+    }
+    if {[llength $errs]} {
+        lappend out "## Errors" ""
+        foreach pair $errs {
+            lappend out "[md_item $runnable $pair] gives the error `[string range [lindex $pair 1] 7 end]`"
+        }
+        lappend out ""
+    }
+    set facts {}
+    if {[dict exists $e cap]} {
+        lappend facts "- Capability: `[dict get $e cap]`. A new interpreter does not have this command. See \[Limits and capabilities\](../../limits.md)."
+    } else {
+        lappend facts "- Capability: none."
+    }
+    set cost [expr {[dict exists $e cost] ? [dict get $e cost] : "one compute unit for the call, and more for the commands that it runs."}]
+    lappend facts "- Compute cost: $cost"
+    if {[dict exists $e tcl]} {
+        set v [dict get $e tcl]
+        lappend facts "- Release: Tcl $v only. A script has the command when ztcl follows Tcl $v, with `--tcl $v`. See \[Tcl 9.1\](../../tcl91.md)."
+    }
+    if {[dict exists $e page]} {
+        lappend facts "- The full page: \[[dict get $e name]\](../../[dict get $e page])."
+    }
+    lappend out "## Facts" "" {*}$facts ""
+    if {[llength [values $e diff]]} {
+        lappend out "## Differences from Tcl 8.6" ""
+        foreach d [values $e diff] { lappend out "- $d" }
+        lappend out ""
+    }
+    return [join $out \n]
+}
+
+# Runs tools/refdoc.tcl with the runner of zig-out/bin, in the root
+# folder. Gives a list of its exit code and its output.
+proc reference::refdoc {args} {
+    variable root
+    variable exec_env
+    set env_flags {}
+    foreach pair $exec_env { lappend env_flags --exec-env $pair }
+    set here [pwd]
+    cd $root
+    set failed [catch {exec [runner] --allow interp,file,channels,exec {*}$env_flags --tclsh [file join $root tools refdoc.tcl] {*}$args 2>@1} out opts]
+    cd $here
+    set code 0
+    if {$failed} {
+        set code [lindex [dict get $opts -errorcode] 2]
+        if {$code eq ""} { set code 1 }
+        regsub {\n?child process exited abnormally$} $out {} out
+    }
+    return [list $code $out]
 }
 
 # src/shell/reference.txt: the synopsis, the subcommands, and the options

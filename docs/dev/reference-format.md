@@ -54,7 +54,7 @@ An example is plain Tcl in braces with no escapes: the code of `example {string 
 | `... refdoc.tcl convert zig-out/bin/ztcl NAME -remove` | Converts the text entry NAME to `docs/reference/SLUG.tcl` and removes it from its text file. |
 | `... refdoc.tcl pages FILE` | Writes the pages of the entries as JSON for `tools/build-docs.py`. |
 | `... refdoc.tcl legacy FILE` | Writes each entry as JSON in the shape of a text entry, for `tools/reference.py`. |
-| `python3 -I tools/doc-examples.py zig-out/bin/ztcl --reference` | Runs the examples of the text entries, and `refdoc.tcl check` for each Tcl entry. |
+| `zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl zig-out/bin/ztcl --reference` | Runs the examples of the text entries, and `refdoc.tcl check` for each Tcl entry. |
 
 `--tclsh` must be the last flag: the words after it are the script and its arguments. ztk runs the same script with `zig-out/bin/ztk --headless --allow interp,exec tools/refdoc.tcl ...`.
 
@@ -171,5 +171,5 @@ Then a person fills the rest by hand to the coverage rules, from the behavior of
 The tools of the reference are in Tcl now. These parts are still in Python, in this order of the port:
 
 1. `tools/reference.py`: the parser of the text table, the index of the reference, `api.json`, and the table of the shell. It goes into `refdoc.tcl` when the text entries are all converted, and then the text table and `reference.py` go away.
-2. `tools/ref-coverage.tcl` (it was `ref-coverage.py`) and the reference part of `tools/doc-examples.py`: `refdoc.tcl` gets a `coverage` subcommand with the probe script of `ref-coverage.tcl`.
+2. `tools/ref-coverage.tcl` (it was `ref-coverage.py`) and the reference part of `tools/doc-examples.tcl`: `refdoc.tcl` gets a `coverage` subcommand with the probe script of `ref-coverage.tcl`.
 3. `tools/build-docs.py`: the frame of each page, the Markdown pages with markdown-it-py, the course shell, the sitemap, and the checks of the links. The Markdown renderer is the largest part. A port needs a Markdown renderer in Tcl for the subset of the docs, so it comes last.

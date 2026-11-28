@@ -2,7 +2,7 @@
 """The table of the command reference (docs/reference/*.txt).
 
 tools/build-docs.py makes a page of each entry, the index, and api.json
-from it. tools/doc-examples.py runs the examples of each entry, and
+from it. tools/doc-examples.tcl runs the examples of each entry, and
 tools/ref-coverage.tcl checks that each registered command has an entry.
 docs/dev/reference.md gives the format.
 
@@ -14,7 +14,7 @@ of the text file of its area. Build the runner with `zig build` first.
 
 tools/reference.tcl is the Tcl form of this file (issue 848). It writes
 the command table of the shell, src/shell/reference.txt. This file stays
-while tools/build-docs.py and tools/doc-examples.py import it.
+while tools/build-docs.py imports it.
 """
 import json
 import os
@@ -152,7 +152,7 @@ def md_title(text):
 def markdown(e, link, check=False):
     """The Markdown of the page of an entry. link(name) gives the
     relative link to the page of another command. With check, each
-    example is a Run link, for tools/doc-examples.py."""
+    example is a Run link, for tools/doc-examples.tcl."""
     out = [f"# {e['name']}", "", "```tcl", *e.get("syn", []), "```", "", e["does"], ""]
     if e.get("names"):
         out += ["This page also has " + ", ".join(f"`{n}`" for n in " ".join(e["names"]).split()) + ".", ""]
