@@ -4652,3 +4652,21 @@ test "info hostname gives localhost with no capability" {
     try it.allow(@backingInt(cap.env));
     try std.testing.expect((try it.str(try it.eval("info hostname"))).len > 0);
 }
+
+test "dict set and dict unset take a key path of 100,000 keys" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // A call for each key ran off the native stack with such a path.
+    _ = try it.eval("set d a; for {set i 0} {$i < 100000} {incr i} {set d [dict create k $d]}; set keys [lrepeat 100000 k]");
+    try std.testing.expectEqualStrings("z", try it.str(try it.eval("dict set d {*}$keys z; dict get $d {*}$keys")));
+    try std.testing.expectEqualStrings("0", try it.str(try it.eval("dict unset d {*}$keys; dict exists $d {*}$keys")));
+    // The rules of a short path stay: a new path gets its dicts, a
+    // missing last key is no error, and a missing key before it is one.
+    try std.testing.expectEqualStrings("x 2 a {b {c 1}}", try it.str(try it.eval("set e {x 2}; dict set e a b c 1; set e")));
+    try std.testing.expectEqualStrings("x 2 a {b {c 1 d 3}}", try it.str(try it.eval("dict set e a b d 3; set e")));
+    try std.testing.expectEqualStrings("x 2 a {b {d 3}}", try it.str(try it.eval("dict unset e a b c; set e")));
+    try std.testing.expectEqualStrings("x 2 a {b {d 3}}", try it.str(try it.eval("dict unset e a b nope; set e")));
+    try std.testing.expectEqualStrings("key \"nope\" not known in dictionary", try it.str(try it.eval("catch {dict unset e a nope c} m; set m")));
+    try std.testing.expectEqualStrings("missing value to go with key", try it.str(try it.eval("catch {dict set e x y z 1} m; set m")));
+}

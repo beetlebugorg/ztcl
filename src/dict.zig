@@ -322,19 +322,35 @@ fn appendPair(it: *Interp, d: Value, items: []const Value, key: Value, v: Value)
     return .{ .list = .{ .obj = obj, .len = n + 2 } };
 }
 
-/// The dict with a value at a path of keys.
+/// The dict with a value at a path of keys. The path has no length
+/// limit, so the walk is a loop with one record on the heap for each
+/// key: a call for each key ran off the native stack with a long path.
+/// The first loop goes down the path and reads the dict of each key. The
+/// second loop goes back up and makes the new dict of each level.
 fn setIn(it: *Interp, d: Value, keys: []const Value, v: Value) Error!Value {
-    const items = try readPairs(it, d);
-    const at = try lookup(it, d, items, keys[0]);
-    const inner = if (keys.len == 1) v else try setIn(it, if (at) |i| items[i + 1] else Value.empty, keys[1..], v);
-    if (at) |i| {
-        const out = try it.alloc().dupe(Value, items);
-        out[i + 1] = inner;
-        const r = try wrapDict(it, out);
-        try copyIndex(it, d, r.list.obj);
-        return r;
+    const Level = struct { d: Value, items: []const Value, at: ?usize };
+    const levels = try it.alloc().alloc(Level, keys.len);
+    var cur = d;
+    for (keys, levels) |k, *l| {
+        const items = try readPairs(it, cur);
+        const at = try lookup(it, cur, items, k);
+        l.* = .{ .d = cur, .items = items, .at = at };
+        cur = if (at) |i| items[i + 1] else Value.empty;
     }
-    return appendPair(it, d, items, keys[0], inner);
+    var inner = v;
+    var n = keys.len;
+    while (n > 0) {
+        n -= 1;
+        const l = levels[n];
+        if (l.at) |i| {
+            const out = try it.alloc().dupe(Value, l.items);
+            out[i + 1] = inner;
+            const r = try wrapDict(it, out);
+            try copyIndex(it, l.d, r.list.obj);
+            inner = r;
+        } else inner = try appendPair(it, l.d, l.items, keys[n], inner);
+    }
+    return inner;
 }
 
 /// Writes `v` at the path `keys` (two or more keys) of the dict that the
@@ -475,20 +491,41 @@ fn applyEdits(it: *Interp, items: []const Value, edits: []const Edit) Error!Valu
     return wrapDict(it, buf[0..w]);
 }
 
-/// The dict with no value at a path of keys.
+/// The dict with no value at a path of keys. As in `setIn`, the walk is
+/// a loop with one record on the heap for each key. Each key before the
+/// last must be in its dict. The last key can be missing: the dict stays
+/// as it is.
 fn unsetIn(it: *Interp, d: Value, keys: []const Value) Error!Value {
-    const items = try pairs(it, d);
-    const at = try lookup(it, d, items, keys[0]) orelse {
-        if (keys.len == 1) return wrapDict(it, items);
-        const k = try it.str(keys[0]);
-        return it.failWord("TCL LOOKUP DICT", k, "key \"{s}\" not known in dictionary", .{k});
-    };
-    if (keys.len > 1) {
-        items[at + 1] = try unsetIn(it, items[at + 1], keys[1..]);
-        return wrapDict(it, items);
+    const Level = struct { items: []Value, at: usize };
+    const levels = try it.alloc().alloc(Level, keys.len);
+    var cur = d;
+    var inner: Value = undefined;
+    for (keys, levels, 0..) |key, *l, n| {
+        const items = try pairs(it, cur);
+        const last = n + 1 == keys.len;
+        const at = try lookup(it, cur, items, key) orelse {
+            if (!last) {
+                const k = try it.str(key);
+                return it.failWord("TCL LOOKUP DICT", k, "key \"{s}\" not known in dictionary", .{k});
+            }
+            l.* = .{ .items = items, .at = 0 };
+            inner = try wrapDict(it, items);
+            break;
+        };
+        l.* = .{ .items = items, .at = at };
+        if (last) {
+            std.mem.copyForwards(Value, items[at..], items[at + 2 ..]);
+            inner = try wrapDict(it, items[0 .. items.len - 2]);
+        } else cur = items[at + 1];
     }
-    std.mem.copyForwards(Value, items[at..], items[at + 2 ..]);
-    return wrapDict(it, items[0 .. items.len - 2]);
+    var n = keys.len - 1;
+    while (n > 0) {
+        n -= 1;
+        const l = levels[n];
+        l.items[l.at + 1] = inner;
+        inner = try wrapDict(it, l.items);
+    }
+    return inner;
 }
 
 fn getIn(it: *Interp, d: Value, keys: []const Value) Error!Value {
