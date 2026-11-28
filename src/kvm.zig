@@ -886,7 +886,7 @@ fn netFlush(ctx: *anyopaque) void {
 }
 
 pub fn host(m: *Machine) virtio.Host {
-    return .{ .ctx = m, .mem = m.mem, .interrupt = irqEdge };
+    return .{ .ctx = m, .mem = m.mem, .interrupt = irqEdge, .stopping = stopping };
 }
 
 /// An edge on an ISA interrupt line of the guest.
@@ -940,7 +940,7 @@ fn vhostStop(ctx: *anyopaque, _: *Device) void {
 
 fn consoleWrite(ctx: *anyopaque, bytes: []const u8) void {
     const m: *Machine = @ptrCast(@alignCast(ctx));
-    writeAll(m.cfg.console, bytes);
+    writeAll(m, m.cfg.console, bytes);
 }
 
 /// The driver added receive buffers: the console thread pushes its
@@ -951,16 +951,36 @@ fn consoleReady(ctx: *anyopaque) void {
     _ = linux.write(m.con_wake, std.mem.asBytes(&one), 8);
 }
 
-fn writeAll(fd: i32, b: []const u8) void {
+/// Writes the console output of the guest. A reader that does not read
+/// must not hold the vCPU thread: the write waits for room in short
+/// steps and ends when the machine must stop. Each write is at most one
+/// pipe buffer, which a pipe with room takes with no wait.
+fn writeAll(m: *Machine, fd: i32, b: []const u8) void {
     var off: usize = 0;
     while (off < b.len) {
-        const rc = linux.write(fd, b[off..].ptr, b.len - off);
-        switch (linux.errno(rc)) {
-            .SUCCESS => off += rc,
+        if (m.want.load(.seq_cst) == want_stop) return;
+        var fds = [1]linux.pollfd{.{ .fd = fd, .events = linux.POLL.OUT, .revents = 0 }};
+        const pr = linux.poll(&fds, 1, 50);
+        switch (linux.errno(pr)) {
+            .SUCCESS => {},
             .INTR => continue,
             else => return,
         }
+        if (pr == 0) continue;
+        if (fds[0].revents & linux.POLL.OUT == 0) return;
+        const rc = linux.write(fd, b[off..].ptr, @min(b.len - off, 4096));
+        switch (linux.errno(rc)) {
+            .SUCCESS => off += rc,
+            .INTR, .AGAIN => continue,
+            else => return,
+        }
     }
+}
+
+/// True when the machine must stop: a device ends a long piece of work.
+fn stopping(ctx: *anyopaque) bool {
+    const m: *Machine = @ptrCast(@alignCast(ctx));
+    return m.want.load(.seq_cst) == want_stop;
 }
 
 /// Puts the pending input of the console in the receive queue.
@@ -1204,7 +1224,7 @@ fn portIo(m: *Machine, v: *Vcpu) void {
 fn uartIo(m: *Machine, r: usize, out: bool, b: *u8) void {
     const dlab = m.uart[3] & 0x80 != 0;
     if (out) {
-        if (r == 0 and !dlab) return writeAll(m.cfg.console, b[0..1]);
+        if (r == 0 and !dlab) return writeAll(m, m.cfg.console, b[0..1]);
         m.uart[r] = b.*;
         return;
     }
