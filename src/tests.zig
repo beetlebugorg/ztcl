@@ -4706,3 +4706,30 @@ test "oo::define mixin refuses a class that has the class as an ancestor" {
     _ = try it.eval("oo::class create Hello {method hi {} {return hi}}; oo::class create User {mixin Hello}");
     try std.testing.expectEqualStrings("hi", try it.str(try it.eval("[User new] hi")));
 }
+
+test "the pages of a ztcl::vt terminal count toward the memory limit" {
+    if (modules.find("ztcl::vt") == null) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("package require ztcl::vt");
+    // A terminal has pages from its start, and `delete` gives them back.
+    const before = it.memUsed();
+    _ = try it.eval("set t [ztcl::vt new -size {200 50} -scrollback 1000000]");
+    const with_term = it.memUsed();
+    try std.testing.expect(with_term > before + 100_000);
+    // 2,000 lines of 199 characters make scrollback pages, and the count
+    // goes up with them.
+    _ = try it.eval("set s [string repeat \"[string repeat x 199]\n\" 2000]; ztcl::vt feed $t $s; ztcl::vt feed $t $s");
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("expr {[ztcl::vt scrollback $t] > 3000}")));
+    const with_pages = it.memUsed();
+    try std.testing.expect(with_pages > with_term + 1_000_000);
+    _ = try it.eval("ztcl::vt delete $t");
+    try std.testing.expect(it.memUsed() + 1_000_000 < with_pages);
+    // With a limit, the pages stop the script: before, the terminal went
+    // on to gigabytes with a limit of 10 MB.
+    it.mem_limit = it.memUsed() + (10 << 20);
+    try std.testing.expectError(error.TclError, it.eval("set t [ztcl::vt new -size {200 50} -scrollback 1000000]; set s [string repeat \"[string repeat x 199]\n\" 2000]; for {set i 0} {$i < 300} {incr i} {ztcl::vt feed $t $s}"));
+    try std.testing.expectEqualStrings("the script used too much memory", try it.str(it.result));
+    try std.testing.expect(it.memUsed() < (64 << 20));
+}

@@ -89,6 +89,9 @@ pub const Term = struct {
     bells: u32 = 0,
     /// True after a failed allocation of a reply.
     reply_failed: bool = false,
+    /// The bytes of the pages that the memory count of the interpreter
+    /// has for this terminal (`settle`).
+    charged: usize = 0,
 
     /// A new terminal of `cols` by `rows` cells, with at most
     /// `scrollback` lines of scrollback.
@@ -155,6 +158,24 @@ pub const Term = struct {
 
     pub fn write(self: *Term, bytes: []const u8) void {
         self.stream.nextSlice(bytes);
+    }
+
+    /// The bytes of the pages of each screen of the terminal. libghostty-vt
+    /// maps the pages from the system and not from the allocator of
+    /// `create`, so the counting allocator does not see them.
+    pub fn pageBytes(self: *const Term) usize {
+        var total: usize = 0;
+        var screens = self.t.screens.all;
+        var each = screens.iterator();
+        while (each.next()) |e| total += e.value.*.pages.page_size;
+        return total;
+    }
+
+    /// The most bytes of one `write` between two counts of the pages. A
+    /// newline makes a row, and a row has about 16 bytes for each column,
+    /// so a chunk of this length adds about 1 MiB of pages at most.
+    pub fn chunkLen(self: *const Term) usize {
+        return std.math.clamp((1 << 20) / (@as(usize, self.t.cols) * 16), 16, 1 << 16);
     }
 
     pub fn resize(self: *Term, cols: u16, rows: u16) !void {
@@ -329,11 +350,45 @@ fn install(it: *Interp) interp.Error!void {
     try it.register("ztcl::vt", cmd);
 }
 
+/// The memory count of the root interpreter of `it`, which the heap of
+/// each of its children uses.
+fn counterOf(it: *Interp) *interp.Counting {
+    var root = it;
+    while (root.parent) |p| root = p;
+    return &root.counter;
+}
+
+/// Counts the pages of the terminal toward the memory limit: the change
+/// since the last count goes to the memory count of the interpreter, as
+/// an allocation of the same bytes does. Pages above the limit give the
+/// error of the memory limit, and the terminal keeps its pages until
+/// `delete` or the end of the interpreter.
+fn settle(it: *Interp, t: *Term) interp.Error!void {
+    const now = t.pageBytes();
+    const c = counterOf(it);
+    if (now > t.charged) {
+        if (!interp.Counting.chargeSpan(c, now - t.charged, true)) return error.OutOfMemory;
+    } else if (now < t.charged) {
+        _ = interp.Counting.chargeSpan(c, t.charged - now, false);
+    }
+    t.charged = now;
+}
+
+/// Takes the pages of the terminal out of the memory count, before its
+/// end.
+fn release(it: *Interp, t: *Term) void {
+    if (t.charged > 0) _ = interp.Counting.chargeSpan(counterOf(it), t.charged, false);
+    t.charged = 0;
+}
+
 /// Frees each terminal of `it`. `Interp.deinit` calls it.
 pub fn closeAll(it: *Interp) void {
     const s: *State = @ptrCast(@alignCast(it.vt_state orelse return));
     const gpa = it.heap.backing;
-    for (s.terms.items) |t| if (t) |p| p.destroy();
+    for (s.terms.items) |t| if (t) |p| {
+        release(it, p);
+        p.destroy();
+    };
     s.terms.deinit(gpa);
     gpa.destroy(s);
     it.vt_state = null;
@@ -406,7 +461,16 @@ fn cmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
     }
     const t = try lookup(it, argv[2]);
     if (std.mem.eql(u8, sub, "feed")) {
-        t.write(try it.str(argv[3]));
+        // In chunks, with a count of the pages after each one: the pages
+        // of one long text went far above the memory limit before the
+        // end of the write.
+        var rest = try it.str(argv[3]);
+        while (rest.len > 0) {
+            const n = @min(rest.len, t.chunkLen());
+            t.write(rest[0..n]);
+            rest = rest[n..];
+            try settle(it, t);
+        }
         const r = try a.dupe(u8, t.reply.items);
         t.reply.clearRetainingCapacity();
         if (t.reply_failed) {
@@ -417,6 +481,7 @@ fn cmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
     }
     if (std.mem.eql(u8, sub, "resize")) {
         t.resize(try size16(it, argv[3]), try size16(it, argv[4])) catch return error.OutOfMemory;
+        try settle(it, t);
         return Value.empty;
     }
     if (std.mem.eql(u8, sub, "size")) {
@@ -463,6 +528,7 @@ fn cmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
         for (s.terms.items) |*p| if (p.* == t) {
             p.* = null;
         };
+        release(it, t);
         t.destroy();
         return Value.empty;
     }
@@ -490,7 +556,11 @@ fn cmdNew(it: *Interp, argv: []const Value) interp.Error!Value {
     }
     const s = try state(it);
     const t = Term.create(it.heap.backing, cols, rows, sb) catch return error.OutOfMemory;
-    errdefer t.destroy();
+    errdefer {
+        release(it, t);
+        t.destroy();
+    }
+    try settle(it, t);
     try s.terms.append(it.heap.backing, t);
     return .{ .str = try std.fmt.allocPrint(it.alloc(), "vt{d}", .{s.terms.items.len - 1}) };
 }
