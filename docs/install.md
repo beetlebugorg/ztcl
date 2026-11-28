@@ -36,6 +36,25 @@ tar xzf ztcl-1.0.0-beta.3-x86_64-linux-musl.tar.gz
 
 `ztcl version` (or `ztcl --version`) prints one line: the version, the Tcl release that a script gets by default, the target, the build mode, and the commit of a release build, such as `ztcl 1.0.0-beta.3 (9.1.0) x86_64-linux-musl fast abc1234`. `ztcl version -m FILE` prints the manifest of a program of `ztcl build`: its Tcl release, its capabilities, the JIT state, and its scripts.
 
+## Run as tclsh
+
+The program acts as tclsh when its name is `tclsh`, `tclsh9.1`, or `tclsh8.6`. Make a link with that name:
+
+```sh
+ln -s "$(command -v ztcl)" ~/bin/tclsh8.6
+tclsh8.6 script.tcl arg1 arg2
+```
+
+| Name | Tcl level |
+|---|---|
+| `tclsh`, `tclsh9.1` | 9.1 |
+| `tclsh8.6` | 8.6.16 |
+
+A name of tclsh takes the arguments of tclsh: a script file and its arguments, the commands of stdin, or the shell on a terminal. It turns on the capabilities `file`, channels, `exec`, `socket` to each address, `clock`, `env`, `package`, `interp`, and the event loop, with the files of the host. The array `env` has the environment, and each program of `exec` gets it. A write to `env` does not change the environment of a later `exec`.
+
+> [!WARNING]
+> A name of tclsh is no sandbox. A script has the full power of the user, as with the tclsh of Tcl. The name `ztcl` keeps each capability off until `--allow` turns it on.
+
 ## npm
 
 The package [`@beetlebug/ztcl`](https://www.npmjs.com/package/@beetlebug/ztcl) has the WebAssembly build, the JS module, the worker, and the TypeScript types. It works with a bundler, in Node.js 22.3 or later, and from a CDN with no build step.

@@ -142,6 +142,35 @@ var host: *const Host = undefined;
 const codecmd = @import("codecmd.zig");
 /// The environment of the programs of `exec` in `ztcl code`.
 var code_env: []const [:0]const u8 = &.{};
+
+/// True when the name of the program is a name of tclsh.
+var tclsh_name = false;
+/// The program name of a name of tclsh, as the system gave it.
+var tclsh_exe: []const u8 = "";
+
+/// The capabilities of a program with a name of tclsh: those of tclsh.
+/// The name is no sandbox: it has `exec`, the files of the host, and
+/// each network address.
+const tclsh_allow = "file,channels,exec,clock,socket,env,package,interp,event";
+
+/// The Tcl level of a program name: 9.1 for `tclsh` and `tclsh9.1`, 8.6
+/// for `tclsh8.6`, and null for each other name. The name can have a
+/// folder before it and `.exe` after it.
+fn tclshLevel(arg0: []const u8) ?[]const u8 {
+    var name = std.fs.path.basename(arg0);
+    if (std.ascii.endsWithIgnoreCase(name, ".exe")) name = name[0 .. name.len - 4];
+    if (std.mem.eql(u8, name, "tclsh") or std.mem.eql(u8, name, "tclsh9.1")) return "9.1";
+    if (std.mem.eql(u8, name, "tclsh8.6")) return "8.6";
+    return null;
+}
+
+test tclshLevel {
+    try std.testing.expectEqualStrings("9.1", tclshLevel("tclsh").?);
+    try std.testing.expectEqualStrings("9.1", tclshLevel("/usr/local/bin/tclsh9.1").?);
+    try std.testing.expectEqualStrings("8.6", tclshLevel("C:\\bin\\tclsh8.6.EXE").?);
+    try std.testing.expect(tclshLevel("ztcl") == null);
+    try std.testing.expect(tclshLevel("tclsh8.5") == null);
+}
 var host_io: Io = undefined;
 const chan_ok = tcl.sys.supported;
 const exec_ok = tcl.proc.supported;
@@ -409,6 +438,21 @@ fn leave(it: *tcl.Interp, code: u8) noreturn {
     host.exit(code);
 }
 
+/// The state of a program with a name of tclsh: the array `env` with the
+/// environment of the runner, which each program of `exec` gets also,
+/// and the name of the program for `info nameofexecutable`. The array is
+/// a copy: a write to it does not change the environment of a child.
+fn tclshSetup(it: *tcl.Interp) !void {
+    if (comptime exec_ok) it.exec_host.env = code_env;
+    it.exe_name = tclsh_exe;
+    for (code_env) |pair| {
+        const eq = std.mem.indexOfScalar(u8, pair, '=') orelse continue;
+        if (eq == 0) continue;
+        const name = try std.fmt.allocPrint(it.alloc(), "::env({s})", .{pair[0..eq]});
+        try it.setVar(name, .{ .str = pair[eq + 1 ..] });
+    }
+}
+
 /// The part of `tclsh` that the Tcl tests use for a child process.
 fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?[]const u8, cwd: ?[]const u8) !void {
     exit_out = out;
@@ -421,6 +465,7 @@ fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?
         }
     }
     try it.register("exit", cmdExit);
+    if (tclsh_name) try tclshSetup(it);
     const a = it.alloc();
     var list: std.ArrayList(tcl.Value) = .empty;
     if (words.len > 1) for (words[1..]) |w| try list.append(a, .{ .str = w });
@@ -444,10 +489,23 @@ fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?
         \\    if {$cmd ne {}} { catch {uplevel #0 $cmd} }
         \\}}
     ;
-    if (words.len > 0 and !channels) {
+    if (words.len > 0 and (!channels or tclsh_name)) {
         const text = try host.read(words[0], a);
         it.script_name = words[0];
-        _ = it.evalFile(text) catch |e| return tclshError(it, e);
+        _ = it.evalFile(text) catch |e| {
+            // A name of tclsh prints the trace of the error and the line
+            // of the file, as tclsh does.
+            if (tclsh_name and e == error.TclError) {
+                const msg = it.str(it.result) catch "error";
+                if (comptime chan_ok) {
+                    _ = tcl.sys.write(2, msg);
+                    _ = tcl.sys.write(2, "\n");
+                }
+                traceOut(it, words[0], msg);
+                leave(it, 1);
+            }
+            return tclshError(it, e);
+        };
         leave(it, 0);
     }
     _ = it.eval(script) catch |e| return tclshError(it, e);
@@ -813,6 +871,33 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     // `ztcl code ...` is `ztcl --allow CAPS --code ...`: the options of
     // the runner, then the words of src/cli/codecmd.zig.
     const code = setup == null and args.len > 1 and std.mem.eql(u8, args[1], "code");
+    // A program with the name `tclsh`, `tclsh9.1`, or `tclsh8.6` is
+    // `ztcl --tcl LEVEL --allow CAPS --net any --tclsh FILE ARG...`: the
+    // Tcl level of the name, and each capability of tclsh. With no file,
+    // it is the shell on a terminal, and the commands of stdin otherwise.
+    const level: ?[]const u8 = if (setup == null and !code) tclshLevel(args[0]) else null;
+    if (level) |v| {
+        const file = args.len > 1;
+        const list = try arena.alloc([]const u8, args.len + 6 + @intFromBool(file));
+        list[0] = args[0];
+        list[1] = "--tcl";
+        list[2] = v;
+        list[3] = "--allow";
+        list[4] = tclsh_allow;
+        list[5] = "--net";
+        list[6] = "any";
+        if (file) list[7] = "--tclsh";
+        for (args[1..], list[7 + @as(usize, @intFromBool(file)) ..]) |w, *d| d.* = w;
+        // Each program of `exec` gets the environment of the runner.
+        var env: std.ArrayList([:0]const u8) = .empty;
+        var iter = init.environ_map.iterator();
+        while (iter.next()) |e| try env.append(arena, try std.fmt.allocPrintSentinel(arena, "{s}={s}", .{ e.key_ptr.*, e.value_ptr.* }, 0));
+        code_env = env.items;
+        tclsh_name = true;
+        tclsh_exe = args[0];
+        const h = nativeHost(init, list, out, &in_r.interface);
+        return runHost(&h, setup);
+    }
     const words = try arena.alloc([]const u8, if (code) args.len + 4 else args.len);
     if (code) {
         words[0] = args[0];
@@ -1261,6 +1346,9 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
     };
     if (tclsh) return runTclsh(&it, out, &.{}, root, cwd);
 
+    // A name of tclsh with no file: the state of tclsh for the shell.
+    if (tclsh_name) try tclshSetup(&it);
+
     // The interactive shell, when stdin and stdout are a terminal.
     const env = h.env;
     if (shell_ok and shell.term.interactive(h.io.?, env("TERM"))) {
@@ -1276,6 +1364,10 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         defer sh.deinit();
         if (sh.loop()) |_| return else |e| if (e != error.NoTerminal) return e;
     }
+
+    // A name of tclsh with no file and no terminal reads the commands of
+    // stdin, as tclsh does.
+    if (tclsh_name) return runTclsh(&it, out, &.{}, root, cwd);
 
     // The command line: one command for each line of stdin.
     const in = h.in;

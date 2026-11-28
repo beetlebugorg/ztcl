@@ -252,6 +252,10 @@ jobs:
           printf 'puts hello\n' > "$RUNNER_TEMP/h.tcl"
           { echo first; zig-out/bin/ztcl "$RUNNER_TEMP/h.tcl"; echo last; } > "$RUNNER_TEMP/h.out"
           test "$(tr -d '\r' < "$RUNNER_TEMP/h.out" | tr '\n' ' ')" = "first hello last "
+      # The runner with the name tclsh, tclsh9.1, or tclsh8.6 acts as tclsh.
+      - name: Check the names of tclsh
+        if: runner.os != 'Windows'
+        run: sh tests/tclsh-names.sh
       - name: Run the examples of the module pages
         if: runner.os == 'Linux'
         run: |
