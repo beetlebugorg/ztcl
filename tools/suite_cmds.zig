@@ -11,6 +11,8 @@
 const std = @import("std");
 const tcl = @import("ztcl");
 const runner = @import("runner");
+
+pub const std_options: std.Options = .{ .page_size_max = tcl.sys.page_size_max };
 const regex = tcl.regex;
 const Interp = tcl.Interp;
 const Value = tcl.Value;

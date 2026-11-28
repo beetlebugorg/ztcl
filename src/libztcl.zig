@@ -18,7 +18,7 @@ const stubs = @import("cext/stubs.zig");
 const table = @import("cext/table.zig");
 const app = @import("cext/app.zig");
 
-pub const std_options: std.Options = .{ .logFn = @import("vt.zig").noLog };
+pub const std_options: std.Options = .{ .logFn = @import("vt.zig").noLog, .page_size_max = @import("sys.zig").page_size_max };
 
 fn missingFn(comptime k: table.Kind, comptime i: usize) *const fn () callconv(.c) noreturn {
     const S = struct {

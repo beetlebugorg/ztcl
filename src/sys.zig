@@ -22,6 +22,12 @@ const std = @import("std");
 const builtin = @import("builtin");
 pub const os = if (builtin.os.tag == .macos) darwin else std.os.linux;
 
+/// The largest page of the system, for `std_options.page_size_max` of
+/// each root: null keeps the value of std. std has 4 KiB for x86-64, and
+/// x86-64 Android can run with pages of 16 KiB, as in the 16 KiB images
+/// of the emulator.
+pub const page_size_max: ?usize = if (builtin.abi.isAndroid() and builtin.cpu.arch == .x86_64) 16 << 10 else null;
+
 /// The calls of this file on macOS, in the shape of `std.os.linux`: a
 /// result is a `usize`, and `errno` reads an error from it. macOS has no
 /// SOCK_CLOEXEC, accept4, or MSG_NOSIGNAL, so `socket` and `accept4` set

@@ -8,6 +8,8 @@
 const std = @import("std");
 const tcl = @import("ztcl");
 
+pub const std_options: std.Options = .{ .page_size_max = tcl.sys.page_size_max };
+
 pub fn main() void {
     const mem = tcl.jit.parts.mem;
     const ok = mem.selfTest();

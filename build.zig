@@ -128,8 +128,12 @@ pub fn build(b: *std.Build) void {
     addVt(b, ztcl, target, optimize);
 
     const tests = b.addTest(.{ .root_module = ztcl });
+    if (target.result.abi.isAndroid()) androidPages(tests);
     const test_step = b.step("test", "Run the tests of the interpreter and the shell");
     test_step.dependOn(&b.addRunArtifact(tests).step);
+    // The unit tests as a program, for a run on another system, such as
+    // an Android emulator through adb (docs/android.md).
+    b.step("test-bin", "Install the unit tests of the interpreter as zig-out/bin/ztcl-unit").dependOn(&b.addInstallArtifact(tests, .{ .dest_sub_path = "ztcl-unit" }).step);
     // The TLS record layer and key schedule against RFC 8448, RFC 5869,
     // and RFC 8439. `zig build test` runs them too.
     const tls_run = b.addRunArtifact(b.addTest(.{ .root_module = withCrypto(b, b.createModule(.{
@@ -345,6 +349,10 @@ pub fn build(b: *std.Build) void {
         .root_module = lib_mod,
     });
     if (t.os.tag == .macos) libztcl.install_name = "@rpath/libtcl8.6.dylib";
+    if (t.abi.isAndroid()) {
+        androidPages(libztcl);
+        androidLibc(b, libztcl);
+    }
     const lib_step = b.step("libztcl", "Build libztcl, the drop-in library for libtcl8.6");
     // The loader of C packages has no Windows port yet, and Zig 0.17 has
     // no std.builtin.VaList with LLVM on x86-64 Windows for the variadic
@@ -546,6 +554,7 @@ pub fn build(b: *std.Build) void {
     // in the WebAssembly library.
     if (t.os.tag == .wasi) exe.stack_size = 8 << 20;
     if (t.os.tag == .macos) exe.headerpad_size = 0x1000;
+    if (t.abi.isAndroid()) androidPages(exe);
     if (t.os.tag == .macos) {
         // The macOS ztcl gets a new ad hoc signature with the entitlement
         // of `ztcl::vm`, from the signer of `ztcl build` (src/cli/macho.zig).
@@ -673,6 +682,7 @@ pub fn build(b: *std.Build) void {
         .optimize = runner_optimize,
         .imports = &.{ .{ .name = "ztcl", .module = fast }, .{ .name = "runner", .module = runner_mod } },
     }) });
+    if (t.abi.isAndroid()) androidPages(suite_exe);
     b.step("suite-runner", "Build the runner with the test commands").dependOn(&b.addInstallArtifact(suite_exe, .{}).step);
 
     // The census of loops for tier 2.
@@ -751,6 +761,7 @@ pub fn build(b: *std.Build) void {
     }) });
     b.step("jit-probe", "Print the state of the executable memory of the JIT").dependOn(&b.addRunArtifact(probe_exe).step);
     // The probe has no meaning on WASI, which has no executable memory.
+    if (t.abi.isAndroid()) androidPages(probe_exe);
     if (t.os.tag != .wasi) b.installArtifact(probe_exe);
 
     addPointRuntime(b, &(.{ ztcl, fast } ++ rt_mods), fast);
@@ -1010,6 +1021,62 @@ fn addCextStubs(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
 /// lib/pkgconfig/tcl.pc and ztcl.pc. tclConfig.sh finds the prefix from
 /// TCL_BIN_DIR, else uses `-Dkit-prefix`. The .pc files find the prefix
 /// from their own folder.
+/// Links an Android binary with LLVM and LLD, with its segments aligned
+/// to 16 KiB. Android 15 and later can run with pages of 16 KiB, and a
+/// segment with a smaller alignment does not load there. The ELF linker
+/// of Zig 0.17 keeps 4 KiB and writes no PT_PHDR: on a kernel with pages
+/// of 16 KiB its binary crashes at start or reads a wrong thread-local
+/// value, and the loader of bionic refuses its PIE.
+fn androidPages(c: *std.Build.Step.Compile) void {
+    c.use_llvm = true;
+    c.use_lld = true;
+    c.link_z_max_page_size = 16384;
+}
+
+/// Gives an Android binary that links the C library the bionic of the
+/// NDK: the headers and the libraries of the sysroot for the target and
+/// its API level. Zig has no bionic of its own. The NDK comes from
+/// ANDROID_NDK_HOME, the variable that the build of libghostty-vt also
+/// reads. With no NDK, the step of the binary fails with the reason.
+fn androidLibc(b: *std.Build, c: *std.Build.Step.Compile) void {
+    const t = c.rootModuleTarget();
+    const ndk = b.graph.environ_map.get("ANDROID_NDK_HOME") orelse {
+        c.step.dependOn(&b.addFail("an Android build of libztcl needs the NDK: set ANDROID_NDK_HOME to its folder (NDK r28c or later)").step);
+        return;
+    };
+    const host = switch (b.graph.host.result.os.tag) {
+        .linux => "linux-x86_64",
+        .macos => "darwin-x86_64",
+        .windows => "windows-x86_64",
+        else => {
+            c.step.dependOn(&b.addFail("the NDK has no toolchain for this host").step);
+            return;
+        },
+    };
+    const triple = switch (t.cpu.arch) {
+        .aarch64 => "aarch64-linux-android",
+        .x86_64 => "x86_64-linux-android",
+        else => {
+            c.step.dependOn(&b.addFail("ztcl builds Android only for aarch64 and x86_64").step);
+            return;
+        },
+    };
+    const sysroot = b.pathJoin(&.{ ndk, "toolchains", "llvm", "prebuilt", host, "sysroot" });
+    const crt = b.pathJoin(&.{ sysroot, "usr", "lib", triple, b.fmt("{d}", .{t.os.version_range.linux.android}) });
+    // Zig 0.17 wants each key in the file, and a cc_dir for Linux.
+    const text = b.fmt(
+        \\include_dir={s}
+        \\sys_include_dir={s}
+        \\cc_dir={s}
+        \\crt_dir={s}
+        \\msvc_lib_dir=
+        \\kernel32_lib_dir=
+        \\darwin_sdk_dir=
+        \\
+    , .{ b.pathJoin(&.{ sysroot, "usr", "include" }), b.pathJoin(&.{ sysroot, "usr", "include", triple }), crt, crt });
+    c.setLibCFile(b.addWriteFiles().add("android-libc.txt", text));
+}
+
 fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget) void {
     const os = target.result.os.tag;
     const stub = b.addLibrary(.{ .name = "tclstub8.6", .linkage = .static, .root_module = b.createModule(.{
