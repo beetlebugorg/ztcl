@@ -5131,3 +5131,51 @@ test "ztcl::vt feed and resize pay compute units for the cells of the screen" {
     try std.testing.expectError(error.TclError, it.eval("ztcl::vt resize $u 2000 2000"));
     try std.testing.expectEqualStrings("compute limit reached", try it.str(it.result));
 }
+
+test "an ensemble with no map finds an exact subcommand with one lookup" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const script =
+        \\namespace eval ::e {
+        \\    namespace export a* b
+        \\    namespace ensemble create
+        \\    proc alpha {x} {return alpha:$x}
+        \\    proc alps {x} {return alps:$x}
+        \\    proc b {} {return b}
+        \\    proc hidden {} {return hidden}
+        \\    namespace eval sub { proc deep {} {return deep} }
+        \\}
+        \\set r {}
+        \\foreach s {{e alpha 1} {e alps 2} {e b} {e alph 3} {e al 4} {e hidden} {e sub::deep} {e {}} {e nope}} {
+        \\    lappend r [catch $s m] $m
+        \\}
+        \\rename ::e::b {}
+        \\lappend r [catch {e b} m] $m
+        \\proc ::e::b {} {return newb}
+        \\lappend r [catch {e b} m] $m
+        \\namespace eval ::e { namespace export hidden }
+        \\lappend r [catch {e hidden} m] $m
+        \\namespace ensemble configure e -subcommands {alpha hidden}
+        \\lappend r [catch {e b} m] $m [catch {e hidden} m] $m
+        \\namespace ensemble configure e -subcommands {} -map {b ::e::alps}
+        \\lappend r [catch {e b 9} m] $m [catch {e alpha 1} m] $m
+        \\join $r |
+    ;
+    const want = "0|alpha:1|0|alps:2|0|b|0|alpha:3" ++
+        "|1|unknown or ambiguous subcommand \"al\": must be alpha, alps, or b" ++
+        "|1|unknown or ambiguous subcommand \"hidden\": must be alpha, alps, or b" ++
+        "|1|unknown or ambiguous subcommand \"sub::deep\": must be alpha, alps, or b" ++
+        "|1|unknown or ambiguous subcommand \"\": must be alpha, alps, or b" ++
+        "|1|unknown or ambiguous subcommand \"nope\": must be alpha, alps, or b" ++
+        "|1|unknown or ambiguous subcommand \"b\": must be alpha, or alps" ++
+        "|0|newb|0|hidden" ++
+        "|1|unknown or ambiguous subcommand \"b\": must be alpha, or hidden|0|hidden" ++
+        "|0|alps:9|1|unknown or ambiguous subcommand \"alpha\": must be b";
+    try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    // A call with an exact name does not pay for a walk of the command
+    // table: with 5,000 other commands, 100 calls use few compute units.
+    _ = try it.eval("for {set j 0} {$j < 5000} {incr j} {proc p$j {} {}}; namespace ensemble configure e -map {}");
+    it.compute_limit = 3000;
+    try std.testing.expectEqualStrings("alpha:99", try it.str(try it.eval("for {set i 0} {$i < 100} {incr i} {set v [e alpha $i]}; set v")));
+}
