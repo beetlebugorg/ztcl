@@ -38,7 +38,7 @@ command ztcl::code {
     }
     returns {The result of the subcommand.}
     page modules/code/
-    see {grep regexp file}
+    see {{ztcl::code grep} regexp file}
     example {ztcl::code show b.txt 2-3} "2\ttwo\n3\ttwo"
     error {ztcl::code bogus} {unknown or ambiguous subcommand "bogus": must be def, digest, edit, files, grep, help, insert, lines, outline, replace, run, script, show, sub, tree, or write} {TCL LOOKUP SUBCOMMAND bogus}
     error {ztcl::code} {wrong # args: should be "ztcl::code subcommand ?arg ...?"} {TCL WRONGARGS}
