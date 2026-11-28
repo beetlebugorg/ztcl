@@ -325,8 +325,9 @@ test "isolate on Windows: -files host gives an isolated thread the files of the 
     // The folder next to the root is under the folder of the user, which
     // an AppContainer cannot read.
     try t.expectEqualStrings("secret", try ev(&it, "thread::send $t [list apply {f {set fh [open $f]; set d [read $fh]; close $fh; set d}} $base/outside/secret.txt]"));
-    // The job still allows one process only, so exec fails in the child.
-    try t.expectEqualStrings("couldn't execute \"cmd\": I/O error", try ev(&it, "thread::send $t {catch {exec cmd /c echo hi} m; set m}"));
+    // The creator has `exec`, so the thread has it too, and its job
+    // allows programs (docs/isolation.md).
+    try t.expectEqualStrings("hi", try ev(&it, "thread::send $t {catch {exec cmd /c echo hi} m; set m}"));
     _ = try ev(&it, "thread::release $t");
     try t.expectEqualStrings("0", try ev(&it, "thread::join $t"));
 }
