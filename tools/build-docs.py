@@ -542,6 +542,22 @@ class Build:
 <nav class="toplinks" aria-label="Site"><a href="{root}overview/" aria-current="page">Docs</a><a href="{root}playground/">Playground</a><a href="{root}try/">Shell</a><a class="sib" href="https://beetlebug.org/ztk/">ztk</a><a href="{REPO}">GitHub</a></nav></div></header>
 <div class="docs"><input class="toc-toggle" type="checkbox" id="toc"><label class="toc-button" for="toc">Contents</label>
 <aside class="sidebar"><nav aria-label="Documentation">{self.nav(page)}</nav></aside>
+<script>
+// The menu keeps its scroll place from page to page, before the first
+// paint. It moves only when the current entry is outside its visible part.
+(function () {{
+  var s = document.currentScript.previousElementSibling, k = "nav-scroll";
+  if (!s || s.offsetParent === null) return;
+  try {{ var v = sessionStorage.getItem(k); if (v !== null) s.scrollTop = +v; }} catch (e) {{}}
+  var c = s.querySelector("a[aria-current]");
+  if (c) {{
+    var cr = c.getBoundingClientRect(), sr = s.getBoundingClientRect(), pad = 48;
+    if (cr.top < sr.top + pad) s.scrollTop -= sr.top + pad - cr.top;
+    else if (cr.bottom > sr.bottom - pad) s.scrollTop += cr.bottom - (sr.bottom - pad);
+  }}
+  addEventListener("pagehide", function () {{ try {{ sessionStorage.setItem(k, s.scrollTop); }} catch (e) {{}} }});
+}})();
+</script>
 <main class="prose" id="content">{body}{self.pager(page) if any(p == page for _, p, _, _ in PAGES) else ""}</main></div>{dock}
 <footer class="foot docs-foot"><div class="wrap"><span>ztcl · BSD-2-Clause</span><span class="right"><a href="{root}">Home</a><a href="https://beetlebug.org/ztk/">ztk</a><a href="{REPO}">Source on GitHub</a></span></div></footer>
 </body></html>
