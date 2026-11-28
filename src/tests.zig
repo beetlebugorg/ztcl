@@ -5058,3 +5058,76 @@ test "byteAt and charAt give the offsets of byteOf and charCount from each last 
     it.setGcStress(1);
     try std.testing.expectEqualStrings(first, try it.str(try it.eval(script)));
 }
+
+test "ztcl::vt counts the work of a control sequence by the cells that it changes" {
+    if (modules.find("ztcl::vt") == null) return error.SkipZigTest;
+    const Scan = tcl.vt.Scan;
+    const full: usize = 100 * 50 * 4;
+    // Text: its bytes, and a part of a line feed for the wrap.
+    var s: Scan = .{};
+    try std.testing.expectEqual(@as(usize, 100 + 100 * (50 * 8 / 100)), s.cost(&@as([100]u8, @splat('x')), 100, 50));
+    // A scroll, an insert of lines, an erase, a fill, and a reset: each
+    // cell of the screen.
+    for ([_][]const u8{ "\x1b[65535S", "\x1b[3T", "\x1b[L", "\x1b[2M", "\x1b[2J", "\x1b#8", "\x1bc", "\x1bM", "\x1bD", "\x1b[?1049h", "\x1b[?3l" }) |seq| {
+        s = .{};
+        std.testing.expectEqual(seq.len + full, s.cost(seq, 100, 50)) catch |e| {
+            std.debug.print("in: {x}\n", .{seq});
+            return e;
+        };
+    }
+    // CSI as a C1 control in UTF-8. Its first byte counts as a character.
+    s = .{};
+    try std.testing.expectEqual(@as(usize, 4 + 4 + full), s.cost("\xc2\x9b5S", 100, 50));
+    // The same sequence in two chunks.
+    s = .{};
+    try std.testing.expectEqual(@as(usize, 8 + full), s.cost("\x1b[65", 100, 50) + s.cost("535S", 100, 50));
+    // A sequence that changes one line or no cell: one line.
+    for ([_][]const u8{ "\x1b[31m", "\x1b[5;5H", "\x1b[K", "\x1b[4h" }) |seq| {
+        s = .{};
+        try std.testing.expectEqual(seq.len + 100 * 4, s.cost(seq, 100, 50));
+    }
+    // REP: the count of its parameter, at most 65,535.
+    s = .{};
+    try std.testing.expectEqual(@as(usize, 6 + 300 * 8), s.cost("\x1b[300b", 100, 50));
+    s = .{};
+    try std.testing.expectEqual(@as(usize, 13 + 65535 * 8), s.cost("\x1b[9999999999b", 100, 50));
+    // A line feed: the rows, and more after a sequence set the margins.
+    s = .{};
+    try std.testing.expectEqual(@as(usize, 1 + 50 * 8), s.cost("\n", 100, 50));
+    _ = s.cost("\x1b[2;40r", 100, 50);
+    try std.testing.expectEqual(@as(usize, 1 + 50 * 256), s.cost("\n", 100, 50));
+    // A line feed in a sequence runs too.
+    s = .{};
+    try std.testing.expectEqual(@as(usize, 5 + 50 * 8 + 100 * 4), s.cost("\x1b[\n1m", 100, 50));
+}
+
+test "ztcl::vt feed and resize pay compute units for the cells of the screen" {
+    if (modules.find("ztcl::vt") == null) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // 20 scrolls of a screen of 512 by 512 cells: 256 units for each
+    // one. One compute unit paid for the full feed before.
+    _ = try it.eval(
+        \\package require ztcl::vt
+        \\set t [ztcl::vt new -size {512 512} -scrollback 0]
+        \\set s [string repeat "\x1b\[65535S" 20]
+    );
+    it.compute_limit = 2000;
+    try std.testing.expectError(error.TclError, it.eval("ztcl::vt feed $t $s"));
+    try std.testing.expectEqualStrings("compute limit reached", try it.str(it.result));
+    it.compute_limit = 100_000;
+    _ = try it.eval("set t2 [ztcl::vt new -size {512 512} -scrollback 0]");
+    it.compute_limit = 100_000;
+    _ = try it.eval("ztcl::vt feed $t2 $s");
+    try std.testing.expect(it.compute_limit < 100_000 - 20 * 256);
+    try std.testing.expect(it.compute_limit > 100_000 - 21 * 256 - 100);
+    // Text on a small screen: far less than one unit for a line.
+    it.compute_limit = 100_000;
+    _ = try it.eval("set u [ztcl::vt new -size {80 24}]; ztcl::vt feed $u [string repeat \"hello world\\r\\n\" 1000]");
+    try std.testing.expect(it.compute_limit > 100_000 - 200);
+    // A resize pays for the cells of both sizes.
+    it.compute_limit = 100;
+    try std.testing.expectError(error.TclError, it.eval("ztcl::vt resize $u 2000 2000"));
+    try std.testing.expectEqualStrings("compute limit reached", try it.str(it.result));
+}

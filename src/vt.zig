@@ -23,6 +23,7 @@
 
 const std = @import("std");
 const gvt = @import("ghostty-vt");
+const cmds = @import("cmds.zig");
 const interp = @import("interp.zig");
 const mods = @import("modules.zig");
 const value = @import("value.zig");
@@ -79,6 +80,134 @@ pub const Modes = struct {
     alt_screen: bool,
 };
 
+/// The work of the bytes of a `feed`, in bytes of work (`cmds.chargeWork`).
+/// The time of the terminal does not grow with the bytes alone: a scroll,
+/// an insert of lines, or a fill of the screen changes each cell, so 8
+/// bytes of input on a screen of 4,096 by 4,096 cells ran for 17 ms, and
+/// one `feed` ran for minutes with one compute unit. The scan reads the
+/// control sequences well enough to know their kind. It keeps its state
+/// between two chunks. A sequence that it does not know has the work of
+/// one line, and bytes that the terminal reads as the text of a string
+/// (OSC, DCS) can count as sequences here: the count is then too high,
+/// never too low.
+pub const Scan = struct {
+    state: enum { ground, esc, hash, csi } = .ground,
+    /// The first parameter of the CSI sequence.
+    param: usize = 0,
+    first_done: bool = false,
+    any_param: bool = false,
+    private: bool = false,
+    /// True after a sequence set the margins. A line feed then moves
+    /// the rows of the region.
+    margins: bool = false,
+    /// The last byte was 0xC2, the first byte of a C1 control in UTF-8.
+    c2: bool = false,
+
+    fn start(s: *Scan) void {
+        s.state = .csi;
+        s.param = 0;
+        s.first_done = false;
+        s.any_param = false;
+        s.private = false;
+    }
+
+    /// The work of a line feed: the rows of the screen, or of the region
+    /// between the margins, move.
+    fn feedWork(s: *const Scan, rows: usize) usize {
+        return rows *| @as(usize, if (s.margins) 256 else 8);
+    }
+
+    /// The work of `bytes` on a screen of `cols` by `rows` cells.
+    pub fn cost(s: *Scan, bytes: []const u8, cols_in: usize, rows_in: usize) usize {
+        const cols = @max(cols_in, 1);
+        const rows = @max(rows_in, 1);
+        // Each cell of the screen: 4 bytes of work for a cell.
+        const full = rows *| cols *| 4;
+        var w: usize = bytes.len;
+        for (bytes) |b| {
+            const c2 = s.c2;
+            s.c2 = b == 0xC2;
+            // A line feed, a vertical tab, and a form feed run in each
+            // state.
+            if (b >= 0x0a and b <= 0x0c) {
+                w +|= s.feedWork(rows);
+                continue;
+            }
+            switch (s.state) {
+                .ground => switch (b) {
+                    0x1b => s.state = .esc,
+                    0x9b => if (c2) s.start(),
+                    // IND, NEL, and RI as C1 controls.
+                    0x84, 0x85, 0x8d => {
+                        if (c2) w +|= full;
+                    },
+                    // A character at the end of a line wraps, and a wrap
+                    // at the last line is a line feed: one for each
+                    // `cols` characters.
+                    else => {
+                        if (b >= 0x20) w +|= s.feedWork(rows) / cols;
+                    },
+                },
+                .esc => switch (b) {
+                    '[' => s.start(),
+                    '#' => s.state = .hash,
+                    0x1b => {},
+                    else => {
+                        // RIS, and IND, NEL, and RI: a scroll.
+                        if (b == 'c') s.margins = false;
+                        if (b == 'c' or b == 'D' or b == 'E' or b == 'M') w +|= full;
+                        s.state = .ground;
+                    },
+                },
+                .hash => {
+                    // DECALN fills the screen.
+                    if (b == '8') w +|= full;
+                    s.state = if (b == 0x1b) .esc else .ground;
+                },
+                .csi => switch (b) {
+                    '0'...'9' => {
+                        s.any_param = true;
+                        if (!s.first_done) s.param = s.param *| 10 +| (b - '0');
+                    },
+                    ';', ':' => {
+                        s.any_param = true;
+                        s.first_done = true;
+                    },
+                    '<', '=', '>', '?' => s.private = true,
+                    0x1b => s.state = .esc,
+                    0x18, 0x1a => s.state = .ground,
+                    0x40...0x7e => {
+                        w +|= s.final(b, cols, full);
+                        s.state = .ground;
+                    },
+                    else => {},
+                },
+            }
+        }
+        return w;
+    }
+
+    /// The work of the CSI sequence that ends with `b`.
+    fn final(s: *Scan, b: u8, cols: usize, full: usize) usize {
+        switch (b) {
+            // Scroll up and down, insert and delete lines, and erase in
+            // the display.
+            'S', 'T', 'L', 'M', 'J' => return full,
+            // A private mode can change the screen: the alternate
+            // screen, and 80 or 132 columns.
+            'h', 'l' => return if (s.private) full else cols *| 4,
+            // The margins: top and bottom, and left and right.
+            'r', 's' => {
+                s.margins = s.any_param;
+                return cols *| 4;
+            },
+            // REP writes the last character again.
+            'b' => return std.math.clamp(s.param, 1, 65535) *| 8,
+            else => return cols *| 4,
+        }
+    }
+};
+
 pub const Term = struct {
     gpa: Allocator,
     t: gvt.Terminal,
@@ -92,6 +221,10 @@ pub const Term = struct {
     /// The bytes of the pages that the memory count of the interpreter
     /// has for this terminal (`settle`).
     charged: usize = 0,
+    /// The state of the count of the work of `feed`, and the work that
+    /// has no compute unit yet.
+    scan: Scan = .{},
+    work: cmds.Meter = .{},
 
     /// A new terminal of `cols` by `rows` cells, with at most
     /// `scrollback` lines of scrollback.
@@ -467,6 +600,8 @@ fn cmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
         var rest = try it.str(argv[3]);
         while (rest.len > 0) {
             const n = @min(rest.len, t.chunkLen());
+            // The compute units of the chunk, before its work.
+            try t.work.add(it, t.scan.cost(rest[0..n], t.t.cols, t.t.rows));
             t.write(rest[0..n]);
             rest = rest[n..];
             try settle(it, t);
@@ -480,7 +615,11 @@ fn cmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
         return .{ .str = r };
     }
     if (std.mem.eql(u8, sub, "resize")) {
-        t.resize(try size16(it, argv[3]), try size16(it, argv[4])) catch return error.OutOfMemory;
+        const cols = try size16(it, argv[3]);
+        const rows = try size16(it, argv[4]);
+        // A resize moves each cell of the old size to the new one.
+        try t.work.add(it, (@as(usize, t.t.cols) *| t.t.rows +| @as(usize, cols) *| rows) *| 4);
+        t.resize(cols, rows) catch return error.OutOfMemory;
         try settle(it, t);
         return Value.empty;
     }
