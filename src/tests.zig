@@ -13,7 +13,9 @@ test {
     _ = @import("json/tests.zig");
     if (@import("build_options").mod_wasmrt and @import("fsroot.zig").supported) _ = @import("wasmrt/tests.zig");
     _ = @import("text/tests.zig");
+    _ = @import("tensor/tests.zig");
     _ = @import("tensor/value.zig");
+    _ = @import("tensor/kernels.zig");
     if (@import("build_options").mod_typeset and !@import("builtin").cpu.arch.isWasm()) _ = @import("typeset/root.zig");
 }
 
