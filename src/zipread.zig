@@ -201,7 +201,8 @@ pub const Archive = struct {
             if (dir) name = name[0 .. name.len - 1];
             if (!goodName(name)) return error.BadName;
             // The data range from the local header.
-            const lh = base + lho;
+            // The offset comes from the file: the sum must not wrap.
+            const lh = std.math.add(u64, base, lho) catch return error.BadArchive;
             if (lh > bytes.len or bytes.len - lh < 30) return error.BadArchive;
             const l: usize = @intCast(lh);
             if (rd32(bytes, l) != 0x04034b50) return error.BadArchive;

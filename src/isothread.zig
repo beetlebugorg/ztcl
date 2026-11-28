@@ -1135,6 +1135,12 @@ fn readerMain(b: *Bridge) void {
             .send => {
                 const s = readSend(f.payload) catch break;
                 const seq: u64 = if (s.flags & flag_reply != 0) f.stream else 0;
+                // A child with no `thread` capability has no `thread::send`.
+                // The parent checks it too: the child is not trusted.
+                if (b.caps & @backingInt(interp.Capability.thread) == 0) {
+                    if (seq != 0) replyError(b, f.stream, s.to, error.NoThread);
+                    continue;
+                }
                 thread.sendScript(w, s.to, s.script, seq, s.var_name, s.flags & flag_head != 0) catch |e| {
                     if (seq != 0) replyError(b, f.stream, s.to, e);
                 };
