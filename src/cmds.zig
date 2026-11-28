@@ -1672,7 +1672,7 @@ fn cmdLinsert(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 3) return it.wrongArgs("linsert list index ?element ...?");
     const items = try it.list(argv[1]);
     var i = try index(it, argv[2], items.len);
-    if (std.mem.startsWith(u8, try it.str(argv[2]), "end")) i += 1;
+    if (std.mem.startsWith(u8, try it.str(argv[2]), "end")) i +|= 1;
     const at: usize = @intCast(std.math.clamp(i, 0, @as(i64, @intCast(items.len))));
     const out = try std.mem.concat(it.alloc(), Value, &.{ items[0..at], argv[3..], items[at..] });
     return value.wrapList(it.alloc(), out);
@@ -1684,7 +1684,7 @@ pub fn cmdLreplace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const n: i64 = @intCast(items.len);
     const first: usize = @intCast(std.math.clamp(try index(it, argv[2], items.len), 0, n));
     const last = try index(it, argv[3], items.len);
-    const after: usize = @intCast(std.math.clamp(last + 1, @as(i64, @intCast(first)), n));
+    const after: usize = @intCast(std.math.clamp(last +| 1, @as(i64, @intCast(first)), n));
     const out = try std.mem.concat(it.alloc(), Value, &.{ items[0..first], argv[4..], items[after..] });
     return value.wrapList(it.alloc(), out);
 }
@@ -2271,7 +2271,7 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             const s = try it.str(args[0]);
             const n = charCountOf(it, s);
             var i = try index(it, args[1], n);
-            if (std.mem.startsWith(u8, value.trimSpace(try it.str(args[1])), "end")) i += 1;
+            if (std.mem.startsWith(u8, value.trimSpace(try it.str(args[1])), "end")) i +|= 1;
             const at: usize = @intCast(std.math.clamp(i, 0, @as(i64, @intCast(n))));
             const b = byteOf(s, n, at);
             return .{ .str = try std.mem.concat(a, u8, &.{ s[0..b], try it.str(args[2]), s[b..] }) };
@@ -2368,7 +2368,7 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             if (args.len == 3) {
                 const at = try index(it, args[2], n);
                 if (at < 0) return .{ .int = -1 };
-                end = byteOf(hay, n, @intCast(@min(at + 1, count)));
+                end = byteOf(hay, n, @intCast(@min(at +| 1, count)));
             }
             const pos = try findLast(it, hay[0..end], needle) orelse return .{ .int = -1 };
             return .{ .int = @intCast(charCount(hay[0..pos])) };
