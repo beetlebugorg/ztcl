@@ -280,6 +280,8 @@ Frees the terminal. The handle is then invalid. The interpreter frees each termi
 
 A terminal that needs more memory than the memory limit stops the script with the memory error of the interpreter.
 
+`feed` and `resize` use compute units for their work. `feed` pays for the bytes of its input and for the cells that a control sequence changes: a scroll, an insert or a delete of lines, an erase of the display, and a reset pay for each cell of the screen. Text and the other sequences pay for a small part of one line. So the compute limit bounds the time of a `feed` on a large screen.
+
 <!-- run -->
 ```tcl
 package require ztcl::vt
