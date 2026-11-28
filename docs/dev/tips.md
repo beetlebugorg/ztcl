@@ -70,7 +70,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [675](https://core.tcl-lang.org/tips/doc/trunk/tip/675.md) | Control cursor blinking cycle in Ttk widgets. | 8.7 | Final | n/a: Tk |  |
 | [673](https://core.tcl-lang.org/tips/doc/trunk/tip/673.md) | Remove deprecated [trace] subcommands | 9.0 | Final | 9.1 |  |
 | [672](https://core.tcl-lang.org/tips/doc/trunk/tip/672.md) | Extend $ substitution to include expressions as $((expression)) | 9.1 | Voting | neither |  |
-| [670](https://core.tcl-lang.org/tips/doc/trunk/tip/670.md) | Simple Extra Procedures for File Access | 8.7 | Final | neither | #352 |
+| [670](https://core.tcl-lang.org/tips/doc/trunk/tip/670.md) | Simple Extra Procedures for File Access | 8.7 | Final | 9.1 | #352 |
 | [666](https://core.tcl-lang.org/tips/doc/trunk/tip/666.md) | Change ptrdiff_t → Tcl_Size in Tcl 8.7 (and 9.0) | 8.7 | Final | n/a: C API |  |
 | [665](https://core.tcl-lang.org/tips/doc/trunk/tip/665.md) | Remove support for internal utf-16 for Tcl 8.7 (and 9.0) | 8.7 | Final | n/a: C API |  |
 | [663](https://core.tcl-lang.org/tips/doc/trunk/tip/663.md) | Cease distribution of the ChangeLog files | 8.7 | Final | n/a: build or process |  |

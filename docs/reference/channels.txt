@@ -23,6 +23,33 @@ cap: channels
 flags: --root . --allow channels,file
 ex: set f [open t.txt w]; puts $f "a\nb"; close $f; set f [open t.txt]; set n 0; while {[gets $f line] >= 0} {incr n}; close $f; set n => 2
 
+== readFile
+syn: readFile filename ?text|binary?
+does: Gives the whole content of a file. The mode `text` (the default) reads with the encoding and the newline translation of `open`, and `binary` reads the bytes. A prefix of a mode name works too. The command opens the file, reads it, and closes it, also after an error.
+cap: channels
+flags: --root . --allow channels,file
+tcl: 9.1
+ex: writeFile r.txt "a\nb\n"; readFile r.txt => a\nb\n
+err: readFile r.txt bogus | bad mode "bogus": must be binary or text
+diff: In tclsh 9.1, `readFile`, `writeFile`, and `foreachLine` are procs, so `info body readFile` gives text there. In ztcl they are commands, and `info body` gives an error.
+
+== writeFile
+syn: writeFile filename ?text|binary? data
+does: Writes data as the whole content of a file, and gives an empty string. A file that exists loses its old content. The mode is `text` (the default) or `binary`, as for `readFile`. No newline goes after the data.
+cap: channels
+flags: --root . --allow channels,file
+tcl: 9.1
+ex: writeFile w.txt hello; readFile w.txt => hello
+err: writeFile w.txt | wrong # args: should be "writeFile filename ?mode? data"
+
+== foreachLine
+syn: foreachLine varName filename body
+does: Runs the body one time for each line of a text file, with the line and no newline in the variable of the caller. `break` ends the loop and `continue` goes to the next line. The file closes at the end, also after an error of the body. The result is an empty string.
+cap: channels
+flags: --root . --allow channels,file
+tcl: 9.1
+ex: writeFile l.txt "a\nb\n"; set n 0; foreachLine line l.txt {incr n}; set n => 2
+
 == read
 syn: read ?-nonewline? channelId ?numChars?
 does: Reads numChars characters, or all of the input to its end. `-nonewline` removes the last newline.

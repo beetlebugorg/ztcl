@@ -402,6 +402,12 @@ syn: open fileName ?access? ?permissions?
 syn: close channelId ?direction?
 == gets
 syn: gets channelId ?varName?
+== readFile
+syn: readFile filename ?text|binary?
+== writeFile
+syn: writeFile filename ?text|binary? data
+== foreachLine
+syn: foreachLine varName filename body
 == read
 syn: read ?-nonewline? channelId ?numChars?
 == puts
