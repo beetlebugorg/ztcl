@@ -78,6 +78,14 @@ test "pty on Windows: kill ends the job, and close ends a program that runs" {
     // The errors of the arguments.
     try t.expectEqualStrings("bad signal \"BOOM\": must be HUP, INT, QUIT, KILL, TERM, CONT, STOP, WINCH, or a number", try ev(&it, "set ::t [ztcl::pty spawn cmd.exe]; catch {ztcl::pty kill $::t BOOM} m; close $::t; set m"));
     try t.expectEqualStrings("ZTCL EXEC DENIED", try ev(&it, "catch {ztcl::pty spawn relative/cmd.exe}; set ::errorCode"));
+    // A number is a signal from 1 to 64, with the messages of Linux.
+    try t.expectEqualStrings("{bad signal \"99\"} {bad signal \"0\"}", try ev(&it, "set ::t [ztcl::pty spawn cmd.exe]; catch {ztcl::pty kill $::t 99} a; catch {ztcl::pty kill $::t 0} b; list $a $b"));
+    // 28 (WINCH on Linux) does no action, and 15 ends the job.
+    _ = try ev(&it, "fconfigure $::t -blocking 0; ztcl::pty kill $::t 28");
+    try t.expectEqualStrings("running", try ev(&it, "ztcl::pty status $::t"));
+    _ = try ev(&it, "ztcl::pty kill $::t 15");
+    try t.expectEqualStrings("signal KILL", try waitEnd(&it));
+    _ = try ev(&it, "close $::t");
 }
 
 test "pty on Windows: a read finds the end of the data after the end of the program" {
