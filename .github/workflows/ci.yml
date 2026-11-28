@@ -571,6 +571,10 @@ jobs:
         if: needs.changes.outputs.jit == 'true'
         run: |
           ulimit -v 6000000
+          # The comparison needs an optimized runner: the frames of a
+          # Debug runner fill the native stack before the nesting limit
+          # of tests/jit/depth.tcl.
+          zig build -Doptimize=ReleaseSafe
           zig build -Doptimize=ReleaseSafe suite-runner
           tools/jit-diff.sh
           tools/jit-diff.sh -t
