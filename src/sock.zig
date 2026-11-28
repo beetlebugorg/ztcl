@@ -73,6 +73,17 @@ fn inRange(addr: sys.Addr, net: sys.Addr, bits: u8) bool {
     return addr.bytes[whole] & mask == net.bytes[whole] & mask;
 }
 
+/// A host of a rule matches a name: the same name, or a pattern
+/// `*.SUFFIX` and a name below SUFFIX, as in the NAT of `ztcl::vm`.
+/// Case does not matter.
+fn hostMatch(pattern: []const u8, name: []const u8) bool {
+    if (std.mem.startsWith(u8, pattern, "*.")) {
+        const suf = pattern[1..];
+        return name.len > suf.len and std.ascii.endsWithIgnoreCase(name, suf);
+    }
+    return std.ascii.eqlIgnoreCase(pattern, name);
+}
+
 /// True when the policy allows a connection with this address and
 /// port. `host` is the name that the script gave, or null for a peer.
 pub fn permits(policy: Policy, addr: sys.Addr, port: u16, host: ?[]const u8) bool {
@@ -86,7 +97,7 @@ pub fn permits(policy: Policy, addr: sys.Addr, port: u16, host: ?[]const u8) boo
                     if (inRange(addr, net, r.bits)) return true;
                 }
                 if (r.host) |name| {
-                    if (host) |h| if (std.ascii.eqlIgnoreCase(name, h)) return true;
+                    if (host) |h| if (hostMatch(name, h)) return true;
                 }
             }
             return false;
@@ -95,8 +106,9 @@ pub fn permits(policy: Policy, addr: sys.Addr, port: u16, host: ?[]const u8) boo
 }
 
 /// Reads a policy: `loopback`, `any`, or `allow=` and a list of rules
-/// with commas between them. A rule is `host`, `address`, or
-/// `address/bits`, with an optional `:port` or `:port-port`. An IPv6
+/// with commas between them. A rule is `host`, `*.SUFFIX` (each host
+/// below SUFFIX), `address`, or `address/bits`, with an optional
+/// `:port` or `:port-port`. An IPv6
 /// address is in brackets. Gives null for a bad text.
 pub fn parsePolicy(a: std.mem.Allocator, text: []const u8) std.mem.Allocator.Error!?Policy {
     if (eql(text, "loopback")) return .loopback;

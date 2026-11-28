@@ -133,7 +133,7 @@ ztcl.sys.ignorePipeSignal(); // a write to a closed peer is an error, with no si
 | `clock` | `Interp.clock_host`: the time and the zone data. |
 | `channels`, `file` | `ztcl.fsroot.setRoot`: the one root folder. Or `ztcl.fsroot.setHost`: the real paths of the host, as in tclsh. |
 | `event` | `Interp.event_host`: a clock that does not go back, and a sleep. |
-| `socket` | `Interp.net`: the network policy. The default is `loopback`. |
+| `socket` | `Interp.net`: the network policy. The default is `loopback`. A rule is an address, a range, a host, or `*.SUFFIX` for each host below SUFFIX, each with an optional port. |
 | `exec` | `Interp.exec_host`: the program list, the list of files below the root, the time limit, and the environment. |
 | `launch` | `Interp.launch_host`: an opener for `ztcl::open` in place of the system. It gets the URL or the full host path of the file. |
 | `registry` | `Interp.registry_allow`: the registry keys that a script reaches, with the keys below them. |
