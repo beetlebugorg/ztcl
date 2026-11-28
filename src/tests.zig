@@ -4762,3 +4762,28 @@ test "lseq gives an error for a range or a count above the limit of a list" {
     // A count below 1 gives no element.
     try std.testing.expectEqualStrings("{} {} {1.0 2.0}", try it.str(try it.eval("list [lseq 1 count -inf] [lseq 1 count 0.5] [lseq 1 count 2.9]")));
 }
+
+test "an index at the edge of 64 bits does not overflow in the list and string commands" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    // The index is the largest 64-bit integer, and each command added 1
+    // before its clamp: a panic with safety checks, and a wrong result
+    // with none.
+    const cases = [_][2][]const u8{
+        .{ "linsert {a b c} end+9223372036854775807 x", "a b c x" },
+        .{ "lreplace {a b c d} 0 9223372036854775807 x", "x" },
+        .{ "set L {a b c}; ledit L 0 9223372036854775807 x; set L", "x" },
+        .{ "string insert abc end+9223372036854775807 x", "abcx" },
+        .{ "string last b abcb 9223372036854775807", "3" },
+        // The same commands inside the range.
+        .{ "linsert {a b c} end x", "a b c x" },
+        .{ "linsert {a b c} end-1 x", "a b x c" },
+        .{ "lreplace {a b c d} 1 2 x", "a x d" },
+        .{ "string insert abc end x", "abcx" },
+        .{ "string insert abc end-1 x", "abxc" },
+        .{ "string last b abcb 2", "1" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
+}
