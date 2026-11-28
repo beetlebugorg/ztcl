@@ -139,6 +139,11 @@ pub const Parser = struct {
     /// The commands before a syntax error in the outermost script.
     partial: []Cmd = &.{},
 
+    /// The count of the array indexes that the parse is in: `$a($b($c(`
+    /// is 3 deep. The limit is `max_depth`, because `parseVar` and
+    /// `parseParts` call each other one time for each level.
+    index_depth: u32 = 0,
+
     pub const max_depth = 200;
 
     const PError = error{ OutOfMemory, TclError };
@@ -429,6 +434,9 @@ pub const Parser = struct {
             } else break;
         }
         if (i < p.src.len and p.src[i] == '(') {
+            if (p.index_depth >= max_depth) return p.fail("too many nested array indexes");
+            p.index_depth += 1;
+            defer p.index_depth -= 1;
             p.pos = i + 1;
             var parts: Parts = .{ .a = p.a };
             try p.parseParts(&parts, .index);
