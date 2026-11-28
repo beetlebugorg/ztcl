@@ -408,7 +408,7 @@ fn runApp(init: std.process.Init, args: []const [:0]const u8, off: u64, len: u64
     var out_buf: [1 << 16]u8 = undefined;
     // Streaming, as in the runner: stdout can be a file that the shell opened
     // to append (`app >> log`), and a write at offset 0 replaced its start.
-    var out_w: Io.File.Writer = .initStreaming(.stdout(), io, &out_buf);
+    var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
     const out = &out_w.interface;
     exit_out = out;
     const exe = try std.process.executablePathAlloc(io, arena);
@@ -422,7 +422,7 @@ fn runApp(init: std.process.Init, args: []const [:0]const u8, off: u64, len: u64
         std.process.exit(70);
     };
     var in_buf: [4096]u8 = undefined;
-    var in_r: Io.File.Reader = .init(.stdin(), io, &in_buf);
+    var in_r: Io.File.Reader = .init(tcl.sys.stdFile(.stdin()), io, &in_buf);
     const words = try arena.alloc([]const u8, args.len);
     for (args, words) |w, *d| d.* = w;
     const h = nativeHost(init, words, out, &in_r.interface);
@@ -565,14 +565,14 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     // `ztcl version` and `ztcl --version` give the version of build.zig.zon.
     if (setup == null and args.len == 2 and (std.mem.eql(u8, args[1], "version") or std.mem.eql(u8, args[1], "--version"))) {
         var out_buf: [256]u8 = undefined;
-        var out_w: Io.File.Writer = .initStreaming(.stdout(), io, &out_buf);
+        var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
         out_w.interface.print("ztcl {s}\n", .{tcl.version}) catch {};
         out_w.interface.flush() catch {};
         return;
     }
     if (args.len > 1 and std.mem.eql(u8, args[1], "compile") and isPointCompile(args[2..])) {
         var out_buf: [4096]u8 = undefined;
-        var out_w: Io.File.Writer = .initStreaming(.stdout(), io, &out_buf);
+        var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
         const code = try @import("compilecmd.zig").run(io, init.gpa, arena, args[2..], &out_w.interface);
         out_w.interface.flush() catch {};
         std.process.exit(code);
@@ -580,7 +580,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     if (args.len > 1 and std.mem.eql(u8, args[1], "compile")) std.process.exit(try @import("compile.zig").run(init, args[2..]));
 
     var out_buf: [1 << 16]u8 = undefined;
-    var out_w: Io.File.Writer = .initStreaming(.stdout(), io, &out_buf);
+    var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
     const out = &out_w.interface;
     defer out.flush() catch {};
 
@@ -592,7 +592,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     }
 
     var in_buf: [1 << 16]u8 = undefined;
-    var in_r: Io.File.Reader = .init(.stdin(), io, &in_buf);
+    var in_r: Io.File.Reader = .init(tcl.sys.stdFile(.stdin()), io, &in_buf);
     const words = try arena.alloc([]const u8, args.len);
     for (args, words) |w, *d| d.* = w;
     const h = nativeHost(init, words, out, &in_r.interface);

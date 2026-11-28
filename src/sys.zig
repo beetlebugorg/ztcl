@@ -297,6 +297,14 @@ const wasi = if (wasi_p3) @import("sys_wasi3.zig") else @import("sys_wasi.zig");
 pub const wasi3 = if (wasi_p3) wasi else struct {};
 pub const supported = builtin.os.tag == .linux or (is_win and builtin.cpu.arch == .x86_64) or on_mac or is_wasi;
 
+/// A standard file of the process for a writer or a reader of `std.Io`.
+/// On Windows, a file with an overlapped handle has `nonblocking` true, so
+/// `std.Io` waits for the end of each write and each read.
+pub fn stdFile(f: std.Io.File) std.Io.File {
+    if (comptime is_win) return win.stdFile(f);
+    return f;
+}
+
 pub const Fd = i32;
 
 /// A host error number. Each port sets its own type.
