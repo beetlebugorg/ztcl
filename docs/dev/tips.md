@@ -46,7 +46,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [719](https://core.tcl-lang.org/tips/doc/trunk/tip/719.md) | Add new states to make images of ttk::treeview and ttk::notebook customable | 9.1 | Final | n/a: Tk |  |
 | [717](https://core.tcl-lang.org/tips/doc/trunk/tip/717.md) | New function: Tcl_AttemptCreateHashEntry() | 9.1 | Final | n/a: C API |  |
 | [716](https://core.tcl-lang.org/tips/doc/trunk/tip/716.md) | New command "encoding user", remove UTF-8 manifest setting on Windows | 9.0.2 | Final | 9.1 |  |
-| [712](https://core.tcl-lang.org/tips/doc/trunk/tip/712.md) | Add "positive" options to the subst command | 9.1 | Final | neither | #349 |
+| [712](https://core.tcl-lang.org/tips/doc/trunk/tip/712.md) | Add "positive" options to the subst command | 9.1 | Final | 9.1 |  |
 | [711](https://core.tcl-lang.org/tips/doc/trunk/tip/711.md) | New function: Tcl_IsEmpty() | 9.1 | Final | n/a: C API |  |
 | [707](https://core.tcl-lang.org/tips/doc/trunk/tip/707.md) | Add new Tcl_Obj internal representation to hold pointer + length | 8.7 | Final | n/a: C API |  |
 | [706](https://core.tcl-lang.org/tips/doc/trunk/tip/706.md) | Expose three Tk "In Context" functions via stubs table | 9.0.1 | Final | n/a: Tk |  |
@@ -213,7 +213,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [470](https://core.tcl-lang.org/tips/doc/trunk/tip/470.md) | Reliable Access to OO Definition Context Object | 8.7 | Final | 8.6 and 9.1 |  |
 | [468](https://core.tcl-lang.org/tips/doc/trunk/tip/468.md) | Support Passing TCP listen Backlog Size Option to TCP Socket Creation | 8.7 | Final | neither | #354 |
 | [465](https://core.tcl-lang.org/tips/doc/trunk/tip/465.md) | Change Rule 8 of the Dodekalogue to Cut Some Corner Cases | 9.0 | Final | not checked |  |
-| [463](https://core.tcl-lang.org/tips/doc/trunk/tip/463.md) | Command-Driven Substitutions for regsub | 8.7 | Final | neither | #349 |
+| [463](https://core.tcl-lang.org/tips/doc/trunk/tip/463.md) | Command-Driven Substitutions for regsub | 8.7 | Final | 9.1 |  |
 | [462](https://core.tcl-lang.org/tips/doc/trunk/tip/462.md) | Add New [::tcl::process] Ensemble for Subprocess Management | 8.7 | Final | neither | #345 |
 | [461](https://core.tcl-lang.org/tips/doc/trunk/tip/461.md) | Separate Numeric and String Comparison Operators | 8.7 | Final | 9.1 | #341 |
 | [459](https://core.tcl-lang.org/tips/doc/trunk/tip/459.md) | Tcl Package Introspection Improvements | 8.7 | Final | neither | #351 |
@@ -266,7 +266,6 @@ The issue column links the issue of the missing part. One issue can cover more t
 | #346 | array default (TIP 508) |
 | #347 | lsearch -stride (TIP 351) |
 | #348 | switch -integer (TIP 730) |
-| #349 | subst -backslashes, -commands, -variables, and regsub -command (TIP 463, 712) |
 | #350 | zipfs canonical, find, mkzip, mountdata, and the other subcommands of 9.1 (TIP 430) |
 | #351 | info cmdtype, package files, tcl::build-info, and interp set (TIP 426, 459, 599, 728) |
 | #352 | file tempdir, file home, file tildeexpand, readFile, file stat, and chan -stat (TIP 431, 594, 602, 603, 670) |

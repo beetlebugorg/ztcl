@@ -2008,7 +2008,7 @@ pub fn aboutValue(it: *Interp, re: *const Regex) Error!Value {
 }
 
 const regexp_options = [_][]const u8{ "-all", "-about", "-indices", "-inline", "-expanded", "-line", "-linestop", "-lineanchor", "-nocase", "-start" };
-const regsub_options = [_][]const u8{ "-all", "-nocase", "-expanded", "-line", "-linestop", "-lineanchor", "-start" };
+const regsub_options = [_][]const u8{ "-all", "-nocase", "-expanded", "-line", "-linestop", "-lineanchor", "-start", "-command" };
 
 /// The option that a word names: an exact name or a unique prefix.
 fn optionName(word: []const u8, table: []const []const u8) ?[]const u8 {
@@ -2126,6 +2126,8 @@ pub fn cmdRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 pub fn cmdRegsub(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var opts: Options = .{};
     var all = false;
+    var command = false;
+    const nine = it.tcl9();
     var start_word: ?Value = null;
     var i: usize = 1;
     while (i < argv.len) : (i += 1) {
@@ -2135,12 +2137,16 @@ pub fn cmdRegsub(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             i += 1;
             break;
         }
-        const o = optionName(w, &regsub_options) orelse
-            return it.failCode("TCL LOOKUP INDEX switch", "bad option \"{s}\": must be -all, -nocase, -expanded, -line, -linestop, -lineanchor, -start, or --", .{w});
+        // Tcl 9.1 has `-command` (TIP 463). It is the last name of the table.
+        const table: []const []const u8 = if (nine) &regsub_options else regsub_options[0 .. regsub_options.len - 1];
+        const o = optionName(w, table) orelse
+            return it.failCode("TCL LOOKUP INDEX switch", "bad option \"{s}\": must be {s}, or --", .{ w, if (nine) "-all, -command, -expanded, -line, -linestop, -lineanchor, -nocase, -start" else "-all, -nocase, -expanded, -line, -linestop, -lineanchor, -start" });
         if (applyOption(o, &opts)) {
             continue;
         } else if (eql(o, "-all")) {
             all = true;
+        } else if (eql(o, "-command")) {
+            command = true;
         } else {
             i += 1;
             if (i >= argv.len) break;
@@ -2150,8 +2156,22 @@ pub fn cmdRegsub(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != i + 3 and argv.len != i + 4) return it.wrongArgs("regsub ?-option ...? exp string subSpec ?varName?");
     const a = it.alloc();
     const re = try compile(it, try it.str(argv[i]), opts);
-    const s = try it.str(argv[i + 1]);
+    var s = try it.str(argv[i + 1]);
     const spec = try it.str(argv[i + 2]);
+    // With `-command`, subSpec is a command prefix. Each match runs it
+    // with the match and each group as added words, and the result
+    // replaces the match. The command can change the values of the
+    // string and of the prefix, so the loop uses copies of both.
+    var words: []Value = &.{};
+    var prefix_len: usize = 0;
+    if (command) {
+        const prefix = try it.list(argv[i + 2]);
+        if (prefix.len == 0) return it.failCode("TCL OPERATION REGSUB CMDPREFIX", "command prefix must be a list of at least one element", .{});
+        prefix_len = prefix.len;
+        words = try a.alloc(Value, prefix.len + re.ncap);
+        @memcpy(words[0..prefix.len], prefix);
+        s = try a.dupe(u8, s);
+    }
     var m = try Matcher.init(it, re, s);
     var out: std.ArrayList(u8) = .empty;
     var count: i64 = 0;
@@ -2164,7 +2184,11 @@ pub fn cmdRegsub(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const lo = m.caps[0].?;
         const hi = m.caps[1].?;
         try out.appendSlice(a, s[copied..lo]);
-        var k: usize = 0;
+        if (command) {
+            for (0..re.ncap) |g| words[prefix_len + g] = try capValue(it, &m, g, false);
+            try out.appendSlice(a, try it.str(try it.callWords(words)));
+        }
+        var k: usize = if (command) spec.len else 0;
         while (k < spec.len) : (k += 1) {
             const c = spec[k];
             var group: ?usize = null;
