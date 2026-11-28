@@ -136,6 +136,25 @@ test "each entry point checks its shapes, indices, and dtypes" {
     });
 }
 
+test "a kernel gives the same bits on the reference path and the compiled path" {
+    if (!on) return;
+    try evalAll(&.{
+        .{ "set x [randn {3000} -seed 9 -dtype f32]; set y [rand {3000} -seed 3 -dtype f32]; set e {$x / (1 + exp(-$x)) + 0.5 * $y * $y}", "$x / (1 + exp(-$x)) + 0.5 * $y * $y" },
+        .{ "equal [map -interp {x y} $e $x $y] [map -compiled {x y} $e $x $y]", "1" },
+        .{ "equal [map -interp -dtype f64 {x y} $e $x $y] [map -compiled -dtype f64 {x y} $e $x $y]", "1" },
+        .{ "set m [of {{1 2 3} {4 5 6}}]; map {a b} {$a > 2 ? $a * $b : -$a} $m [of {10 20 30}]", "tensor f32 {2 3} {-1.0 -2.0 90.0 40.0 100.0 180.0}" },
+        .{ "map -interp {a b} {$a > 2 ? $a * $b : -$a} $m [of {10 20 30}]", "tensor f32 {2 3} {-1.0 -2.0 90.0 40.0 100.0 180.0}" },
+        .{ "map {a} {clamp($a, 2, 5)} $m", "tensor f32 {2 3} {2.0 2.0 3.0 4.0 5.0 5.0}" },
+        .{ "kernel swish {x} {$x / (1 + exp(-$x))}; equal [swish $x] [map -interp {x} {$x / (1 + exp(-$x))} $x]", "1" },
+        .{ "kernel axpy {a x y} {$a * $x + $y} -dtype f64; axpy 2 [of {1 2}] [of {3 4}]", "tensor f64 2 {5.0 8.0}" },
+        .{ "map -compiled {x} {[string length $x]} $m", "!tensor kernel map, line 1: \"string\" is not allowed in a point proc" },
+        .{ "map {x} {[string length $x]} [of {1.5 20}]", "tensor f32 2 {3.0 4.0}" },
+        .{ "map {x y} {$x} $m", "!tensor map: 2 parameters and 1 arguments" },
+        .{ "map {x} {$x} 1", "!tensor map: one argument must be a tensor" },
+        .{ "map {x y} {$x + $y} $m [of {1 2}]", "!tensor: the shapes {2 3} and {2} do not broadcast" },
+    });
+}
+
 test "a kernel charges compute units by the shape" {
     if (!on) return;
     var it: tcl.Interp = undefined;

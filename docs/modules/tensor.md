@@ -59,6 +59,8 @@ ztcl::tensor onehot INDEX CLASSES ?DTYPE?
 ztcl::tensor sumto TENSOR SHAPE
 ztcl::tensor expand TENSOR SHAPE
 ztcl::tensor axpby A X B Y
+ztcl::tensor map ?-interp|-compiled? ?-dtype DTYPE? PARAMS EXPR ?ARG ...?
+ztcl::tensor kernel NAME PARAMS EXPR ?OPTION ...?
 ```
 
 The [command reference](../reference/ztcl-tensor/) has each subcommand with its examples and errors.
@@ -68,6 +70,17 @@ The [command reference](../reference/ztcl-tensor/) has each subcommand with its 
 The binary commands broadcast their operands: the shapes align at the right, and a dimension of size 1 repeats. A plain number for one operand is a scalar of the dtype of the other operand. The two operands need one dtype. `gt`, `lt`, `ge`, `le`, and `eq` give 1 or 0 in the dtype of the operands. An i32 division by zero gives 0, and an i32 operation wraps.
 
 The functions `exp`, `log`, `sqrt`, `tanh`, `sigmoid`, `sin`, `cos`, and `recip` need a float dtype. They are the software functions of the Zig standard library and compiler-rt, so the bits do not depend on a libm of the host.
+
+## Kernels
+
+`map` runs one `expr` expression for each element of the broadcast of its arguments, and `kernel` makes a command of such an expression:
+
+```tcl
+ztcl::tensor kernel swish {x} {$x / (1 + exp(-$x))}
+set y [swish [ztcl::tensor randn 1000 -seed 1]]
+```
+
+Each parameter is the element of its argument as a double, and the result rounds once to the dtype of the first tensor argument, or to `-dtype`. The interpreter is the reference: `-interp` calls `apply {PARAMS {expr {EXPR}}}` for each element, so the expression can use each command. The compiled path runs the expression as the vector program of a point proc over blocks of 1,024 elements, with the same bits. It accepts the operators, the math functions, and at most 10 parameters. With no option, `map` uses the compiled path when its check accepts the expression. On the compiled path, an integer division by zero and a math function out of its domain give Inf or NaN, where the reference path gives an error.
 
 ## Reproducible bits
 

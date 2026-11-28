@@ -14,7 +14,7 @@ area meter core stdlib
 area os core cmds meter sys stdlib
 area thread core cmds os meter sys stdlib
 area isolate core cmds os thread meter sys stdlib
-area stdcmd core cmds os thread sys stdlib
+area stdcmd core cmds point os thread sys stdlib
 area vm core cmds os stdcmd thread isolate meter sys stdlib
 area wasm core cmds os stdcmd point thread meter sys stdlib
 area cext core cmds os thread sys stdlib
