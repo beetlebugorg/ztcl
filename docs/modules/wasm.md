@@ -97,6 +97,10 @@ ztcl::wasm call $w run
 log 7
 ```
 
+### A GUI app in another language
+
+A host function is enough for a program in Rust, Go, or JavaScript to drive a native window of [ztk](https://beetlebug.org/ztk/). The module calls one import with a Tk command as text, and the host calls one export for each event. The repository [ztk-wasm-demos](https://github.com/beetlebugorg/ztk-wasm-demos) has a spreadsheet and a vector drawing app in each of the three languages, with one host script of 96 lines. [Apps in Rust, Go, or JavaScript](https://beetlebug.org/ztk/wasm-apps/) in the ztk docs tells how it works.
+
 ## The JIT
 
 On x86-64 Linux and macOS, the engine compiles a module to machine code at its first call, and the calls run in that code. Elsewhere the interpreter runs. The JIT gives the same results, traps, compute units, and NaN bits as the interpreter: the CI runs the spec tests in both, and a fuzzer compares the two on random modules. `ztcl::wasm jit 0` turns the JIT off for the interpreter, and `ztcl::wasm jit` gives 1 when it is on.
