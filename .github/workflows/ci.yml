@@ -921,7 +921,7 @@ jobs:
           "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   # The scheduled run: all 152 files with the suite runner, without and
-  # with the JIT. tools/suite-check.py fails the job when the pass count
+  # with the JIT. tools/suite-check.tcl fails the job when the pass count
   # of a file drops below docs/dev/suite-counts.tsv.
   suite-full:
     name: Tcl 8.6.16 suite, all files
@@ -940,7 +940,9 @@ jobs:
           tools/suite.sh -a -r "$r" -o files.tsv | tail -1 &
           tools/suite.sh -a -j -r "$r" -o files-jit.tsv | tail -1 &
           wait
-          python3 -I tools/suite-check.py files.tsv files-jit.tsv | tee -a "$GITHUB_STEP_SUMMARY"
+          # The check is a Tcl script: it needs the runner.
+          zig build
+          zig-out/bin/ztcl --allow file,channels --tclsh tools/suite-check.tcl files.tsv files-jit.tsv | tee -a "$GITHUB_STEP_SUMMARY"
           exit "${PIPESTATUS[0]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -960,7 +962,7 @@ jobs:
           "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   # The scheduled run of the 37 core files of Tcl 9.1.0 with --tcl 9.1,
-  # without and with the JIT. tools/suite-check.py fails the job when the
+  # without and with the JIT. tools/suite-check.tcl fails the job when the
   # pass count of a file drops below docs/dev/suite-counts-9.tsv.
   suite-9:
     name: Tcl 9.1.0 suite
@@ -979,7 +981,7 @@ jobs:
           tools/suite.sh -t core-9-1-0 -o files-9.tsv | tail -1 &
           tools/suite.sh -j -t core-9-1-0 -o files-9-jit.tsv | tail -1 &
           wait
-          python3 -I tools/suite-check.py files-9.tsv files-9-jit.tsv docs/dev/suite-counts-9.tsv | tee -a "$GITHUB_STEP_SUMMARY"
+          zig-out/bin/ztcl --allow file,channels --tclsh tools/suite-check.tcl files-9.tsv files-9-jit.tsv docs/dev/suite-counts-9.tsv | tee -a "$GITHUB_STEP_SUMMARY"
           exit "${PIPESTATUS[0]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

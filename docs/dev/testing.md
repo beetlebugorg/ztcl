@@ -54,7 +54,7 @@ python3 -I tools/suite-table.py full.tsv plain.tsv > docs/dev/compatibility.md
 
 - [docs/dev/suite.md](suite.md): the totals, the buckets, the counts of each file, and each test that does not pass.
 - `docs/dev/suite-tests.tsv`: one line for each test.
-- `docs/dev/suite-counts.tsv`: the pass counts of each file. The scheduled CI job `suite-full` fails when a count drops below this file (`tools/suite-check.py`).
+- `docs/dev/suite-counts.tsv`: the pass counts of each file. The scheduled CI job `suite-full` fails when a count drops below this file (`tools/suite-check.tcl`).
 
 `tools/suite-buckets.tsv` puts each test that does not pass in one bucket: a bug in ztcl, a missing feature, a different message or -errorcode, Tcl internals, absent by design, another platform, or skipped by tclsh too. Regenerate the files in each PR that changes a count:
 
