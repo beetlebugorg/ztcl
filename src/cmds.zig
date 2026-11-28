@@ -345,7 +345,10 @@ fn cmdIf(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     }
     if (chosen) |k| return it.evalScript(try it.scriptOf(argv, k, cmd)) catch |e| {
         // A body that is not a literal is an evaluation with no line.
-        if (e == error.TclError and !literalWord(cmd, k)) it.endEvaluation();
+        if (e == error.TclError and !inBytecode(cmd, k)) {
+            noteFileLine(it, cmd, k);
+            it.endEvaluation();
+        }
         return e;
     };
     return Value.empty;
@@ -364,13 +367,29 @@ pub fn literalWord(cmd: ?*Cmd, i: usize) bool {
     return !c.has_expand and i < c.words.len and c.words[0].kind == .lit and c.words[i].kind == .lit;
 }
 
+/// `literalWord` for a command that Tcl compiles: a command of the top
+/// level of a file runs with no bytecode, so its body is an evaluation
+/// of its own.
+fn inBytecode(cmd: ?*Cmd, i: usize) bool {
+    return literalWord(cmd, i) and !cmd.?.direct;
+}
+
+/// Keeps the line of the file of an error that leaves word `i` of a
+/// command of the top level of a file. The innermost body sets it.
+fn noteFileLine(it: *Interp, cmd: ?*Cmd, i: usize) void {
+    const c = cmd orelse return;
+    if (!c.direct or it.file_line != 0 or i >= c.words.len) return;
+    it.file_line = c.words[i].line + it.proc_line -| 1;
+}
+
 /// Adds the context line of a body that Tcl does not compile into the
 /// bytecode of the caller: a word that is not a literal, or a body of a
 /// command that needs a proc (`need_proc`) outside one. `line` is a
 /// format with one `{d}` for the line of the body.
 pub fn bodyContext(it: *Interp, e: Error, cmd: ?*Cmd, i: usize, need_proc: bool, comptime line: []const u8) Error {
     if (e != error.TclError) return e;
-    if (!literalWord(cmd, i) or (need_proc and !inProc(it))) {
+    if (!inBytecode(cmd, i) or (need_proc and !inProc(it))) {
+        noteFileLine(it, cmd, i);
         if (comptime std.mem.indexOf(u8, line, "{d}") != null) {
             it.addContext("\n    " ++ line, .{it.proc_line});
         } else it.addContext("\n    " ++ line, .{});

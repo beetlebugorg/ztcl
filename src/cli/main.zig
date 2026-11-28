@@ -301,10 +301,12 @@ fn report(it: *const tcl.Interp) void {
     if (std.debug.runtime_safety) std.debug.print("gc collections={d}\n", .{it.gcCount()});
 }
 
-/// The line in the file of the command that failed. The unwind keeps
-/// the line of each command of a literal body, such as the body of a
-/// `for`, as a line of the file, as `source` gives it in its trace.
+/// The line in the file of the command that failed. An error in a body
+/// of a command of the top level has the line of its innermost command
+/// in `file_line`. Any other error has the line that `source` gives in
+/// its trace.
 fn fileLine(it: *const tcl.Interp, e: tcl.Error) u32 {
+    if (e == error.TclError and it.file_line > 0) return it.file_line;
     if (e == error.TclError and it.proc_line > 0) return it.proc_line;
     return it.error_line;
 }
@@ -377,7 +379,7 @@ fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?
     if (words.len > 0 and !channels) {
         const text = try host.read(words[0], a);
         it.script_name = words[0];
-        _ = it.eval(text) catch |e| return tclshError(it, e);
+        _ = it.evalFile(text) catch |e| return tclshError(it, e);
         leave(it, 0);
     }
     _ = it.eval(script) catch |e| return tclshError(it, e);
@@ -983,7 +985,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         var best: i96 = std.math.maxInt(i96);
         for (0..@max(repeat, 1)) |_| {
             const start = h.nanos();
-            _ = it.eval(text) catch |e| {
+            _ = it.evalFile(text) catch |e| {
                 const msg = if (e == error.TclError) it.str(it.result) catch "out of memory" else @errorName(e);
                 try out.print("{s}:{d}: {s}\n", .{ arg, fileLine(&it, e), msg });
                 out.flush() catch {};

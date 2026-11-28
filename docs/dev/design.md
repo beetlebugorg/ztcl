@@ -168,7 +168,7 @@ The semantics of Tcl stay:
 - `upvar` and `global` make a cell that links to another cell.
 - The return codes are Zig errors: `TclError`, `TclReturn`, `TclBreak`, and `TclContinue`. The result of the interpreter holds the message or the value. `return -code` and `return -level` set the code and the level of a pending return.
 - A return code above 4 (`return -code 5`) is the error `TclCustom`, with the number in `custom_code`.
-- An error builds the trace in `errorInfo`, in the form of Tcl: the message, `while executing`, the command, the procedure and line, and `invoked from within`.
+- An error builds the trace in `errorInfo`, in the form of Tcl: the message, `while executing`, the command, the procedure and line, and `invoked from within`. The commands of the top level of a file (`source`, the program file) have the flag `Cmd.direct`: Tcl runs them with no bytecode, so an error in a literal body of `for`, `while`, or `if` there adds the context line of the body and the command to the trace.
 - An error has a code (`errorCode`). `error msg info code`, `throw`, and `return -code error -errorcode` set it. Arithmetic errors, wrong argument counts, list syntax errors, and lookups have the codes of Tcl, such as `ARITH DIVZERO`. Other errors of core commands have the code `NONE`.
 - `catch` and `try` use one function (`runCaught`). It gives the code, the result, and the options dict (`-code`, `-level`, `-errorcode`, `-errorinfo`, `-errorline`). `try` selects a handler (`on`, `trap`), runs `finally`, and gives the end of the script again when no handler matches.
 
