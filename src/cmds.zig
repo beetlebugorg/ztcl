@@ -132,7 +132,7 @@ fn cmdUnset(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         } else if (i <= 2 and eql(s, "--")) {
             continue;
         } else if (try trace.isConstant(it, s)) {
-            if (complain) return it.fail("can't unset \"{s}\": variable is a constant", .{s});
+            if (complain) return it.failCode("TCL UNSET CONST", "can't unset \"{s}\": variable is a constant", .{s});
         } else if (!try it.unsetVar(s) and complain) {
             return it.fail("can't unset \"{s}\": no such variable", .{s});
         }
@@ -149,7 +149,7 @@ pub fn cmdIncr(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     } else .{ .int = 1 };
     const cur: Value = if (try it.getVarOpt(name)) |v| try expr.incrArg(it, v) else .{ .int = 0 };
     const out = try expr.addInts(it, cur, by);
-    if (try trace.isConstant(it, name)) return it.fail("can't incr \"{s}\": variable is a constant", .{name});
+    if (try trace.isConstant(it, name)) return it.failCode("TCL WRITE CONST", "can't incr \"{s}\": variable is a constant", .{name});
     try it.setVar(name, out);
     return out;
 }
@@ -1541,6 +1541,7 @@ pub fn index(it: *Interp, v: Value, len: usize) Error!i64 {
         if (rest.len == 0) return base;
     }
     const off = indexInt(rest[1..], wide) orelse return badIndex(it, s, rest[1..]);
+    if (wide) return if (rest[0] == '+') base +| off else base -| off;
     return if (rest[0] == '+') base +% off else base -% off;
 }
 
@@ -1563,7 +1564,15 @@ pub fn checkSelect(it: *Interp, ixs: []const Value) Error!void {
 /// and Tcl 9 (`wide`) keeps 64 bits.
 fn indexInt(t: []const u8, wide: bool) ?i64 {
     if (t.len == 0) return null;
-    const n = value.parseInt(t) orelse return null;
+    const n = value.parseInt(t) orelse {
+        // An integer outside 64 bits is an index before the start or
+        // after the end in Tcl 9.
+        if (!wide) return null;
+        const digits = if (t[0] == '-' or t[0] == '+') t[1..] else t;
+        if (digits.len == 0) return null;
+        for (digits) |c| if (!std.ascii.isDigit(c)) return null;
+        return if (t[0] == '-') std.math.minInt(i64) else std.math.maxInt(i64);
+    };
     if (wide) return n;
     return @as(i32, @truncate(n));
 }
