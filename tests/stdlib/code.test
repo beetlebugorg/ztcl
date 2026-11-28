@@ -1,6 +1,6 @@
 # The tests of the module ztcl::code, in a temporary folder.
 #
-#   zig-out/bin/ztcl --allow file,channels,exec tests/stdlib/code.test
+#   zig-out/bin/ztcl --allow file,channels,exec,socket tests/stdlib/code.test
 #
 # The file needs a build with the module (`-Dmod-code`, on in the
 # presets std and full). The tests of `run` need `exec` and a `sh` on the
