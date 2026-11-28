@@ -226,7 +226,7 @@ class Build:
         """Reads the comment lines before a code block and drops them.
 
         `<!-- live -->` and `<!-- run -->` make a `tcl` block a live example.
-        tools/doc-examples.py runs each `<!-- run -->` block, and a `text`
+        tools/doc-examples.tcl runs each `<!-- run -->` block, and a `text`
         block after it is its output: the page shows that output until the
         example runs in the page. `<!-- run: FLAGS -->` needs capabilities
         of the runner, so the page shows its blocks as plain code.

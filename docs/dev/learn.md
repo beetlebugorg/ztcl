@@ -76,7 +76,7 @@ The advanced track comes after lesson 15. Its lessons are longer, and each one i
 - An example is a "Run" link in the text: a button with a short command in code type. A click puts the command in the shell and runs it. The result shows in the shell, and the page does not move.
 - A lesson has at most one code box: the proc or the class of the lesson, with a Run button that defines it in the shell.
 - Each lesson ends with two or three "Try this" lines: a change to make in the shell. No quizzes.
-- Each Run link and each code box runs in CI with the checkpoint of its lesson. The source gives the expected result after the command, and CI checks it (`tools/doc-examples.py`).
+- Each Run link and each code box runs in CI with the checkpoint of its lesson. The source gives the expected result after the command, and CI checks it (`tools/doc-examples.tcl`).
 
 ## Helpers and toys
 
