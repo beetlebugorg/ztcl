@@ -139,15 +139,24 @@ fn color(it: *Interp, v: Value) Error!pdf.Rgb {
     const items = try it.list(v);
     if (items.len != 3) return it.failCode("ZTCL PDF COLOR", "a color is a list of 3 numbers from 0 to 1", .{});
     var c: pdf.Rgb = undefined;
-    for (items, 0..) |x, i| c[i] = std.math.clamp(try num(it, x), 0, 1);
+    for (items, 0..) |x, i| {
+        c[i] = try num(it, x);
+        if (!(c[i] >= 0 and c[i] <= 1)) return it.failCode("ZTCL PDF COLOR", "a color is a list of 3 numbers from 0 to 1", .{});
+    }
     return c;
+}
+
+/// A boolean of Tcl: a number, or a word such as `no` or `true`.
+fn boolean(it: *Interp, v: Value) Error!bool {
+    return @import("../expr.zig").truthy(it, v);
 }
 
 fn docError(it: *Interp, e: anyerror) Error {
     return switch (e) {
         error.OutOfMemory => error.OutOfMemory,
         error.BadFont => it.failCode("ZTCL PDF FONT", "the font is not a valid TrueType font", .{}),
-        error.Unsupported => it.failCode("ZTCL PDF UNSUPPORTED", "the file has a form that ztcl::pdf does not read (CFF outlines, a font collection, a variable font, or an interlaced or 16-bit PNG)", .{}),
+        // A font: `image` gives the message of an image before this.
+        error.Unsupported => it.failCode("ZTCL PDF UNSUPPORTED", "the font has a form that ztcl::pdf does not read (CFF outlines, a font collection, or a variable font)", .{}),
         error.BadImage => it.failCode("ZTCL PDF IMAGE", "the image is not a valid PNG or JPEG file", .{}),
         error.BadDest => it.failCode("ZTCL PDF DEST", "a link names a target that the document does not have", .{}),
         error.BadPage => it.failCode("ZTCL PDF INDEX", "there is no such page", .{}),
@@ -188,16 +197,30 @@ fn options(it: *Interp, argv: []const Value, comptime names: []const []const u8,
 
 const pdf_usage = "ztcl::pdf create|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|delete ?arg ...?";
 
+/// The subcommands of `ztcl::pdf`, in the order of the message of an
+/// unknown one.
+const pdf_subs = [_][]const u8{ "bytes", "create", "delete", "dest", "font", "image", "info", "line", "link", "measure", "outline", "page", "pages", "place", "rect", "text" };
+
 fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs(pdf_usage);
     const sub = try it.str(argv[1]);
+    // The name of the subcommand is checked before the count of
+    // arguments and the handle.
+    for (pdf_subs) |name| {
+        if (std.mem.eql(u8, sub, name)) break;
+    } else return it.failWord("TCL LOOKUP SUBCOMMAND", sub, "unknown subcommand \"{s}\": must be {s}", .{ sub, comptime blk: {
+        var list: []const u8 = "";
+        for (pdf_subs, 0..) |name, i| list = list ++ (if (i == 0) "" else if (i + 1 == pdf_subs.len) ", or " else ", ") ++ name;
+        break :blk list;
+    } });
     const s = try state(it);
     const gpa = it.heap.backing;
     if (std.mem.eql(u8, sub, "create")) {
         const o = try options(it, argv[2..], &.{"-compress"}, "ztcl::pdf create ?-compress bool?");
+        const compress = if (o[0]) |v| try boolean(it, v) else true;
         const d = try gpa.create(pdf.Doc);
         d.* = pdf.Doc.init(gpa);
-        if (o[0]) |v| d.compress = (v.asInt() orelse 1) != 0;
+        d.compress = compress;
         try s.docs.append(gpa, d);
         return .{ .str = try std.fmt.allocPrint(it.alloc(), "pdf{d}", .{s.docs.items.len - 1}) };
     }
@@ -224,8 +247,8 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         const f = try index(it, argv[4], d.fonts.items.len, "font");
         const text = try it.str(argv[8]);
         try charge(it, 1 + text.len / 256);
-        const w = d.text(pg, f, try num(it, argv[5]), try num(it, argv[6]), try num(it, argv[7]), text, if (o[0]) |c| try color(it, c) else .{ 0, 0, 0 }, if (o[1]) |l| (l.asInt() orelse 1) != 0 else true) catch |e| return docError(it, e);
-        return .{ .double = w };
+        const w = d.text(pg, f, try num(it, argv[5]), try num(it, argv[6]), try num(it, argv[7]), text, if (o[0]) |c| try color(it, c) else .{ 0, 0, 0 }, if (o[1]) |l| try boolean(it, l) else true) catch |e| return docError(it, e);
+        return short(w);
     }
     if (std.mem.eql(u8, sub, "measure")) {
         if (argv.len != 6) return it.wrongArgs("ztcl::pdf measure doc font size string");
@@ -252,12 +275,17 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         if (argv.len < 8) return it.wrongArgs(usage);
         const o = try options(it, argv[8..], &.{ "-width", "-color" }, usage);
         const pg = try index(it, argv[3], d.pages.items.len, "page");
-        d.line(pg, try num(it, argv[4]), try num(it, argv[5]), try num(it, argv[6]), try num(it, argv[7]), if (o[0]) |v| try num(it, v) else 1, if (o[1]) |c| try color(it, c) else .{ 0, 0, 0 }) catch |e| return docError(it, e);
+        const width: f32 = if (o[0]) |v| try num(it, v) else 1;
+        if (!(width >= 0)) return it.failCode("ZTCL PDF NUMBER", "a line width is 0 or more", .{});
+        d.line(pg, try num(it, argv[4]), try num(it, argv[5]), try num(it, argv[6]), try num(it, argv[7]), width, if (o[1]) |c| try color(it, c) else .{ 0, 0, 0 }) catch |e| return docError(it, e);
         return Value.empty;
     }
     if (std.mem.eql(u8, sub, "image")) {
         if (argv.len != 4) return it.wrongArgs("ztcl::pdf image doc bytes");
-        const id = d.addImage(try bytesArg(it, argv[3])) catch |e| return docError(it, e);
+        const id = d.addImage(try bytesArg(it, argv[3])) catch |e| return switch (e) {
+            error.Unsupported => it.failCode("ZTCL PDF UNSUPPORTED", "the image has a form that ztcl::pdf does not read (an interlaced PNG, or a PNG with a bit depth other than 8)", .{}),
+            else => docError(it, e),
+        };
         const sz = d.imageSize(id);
         return value.wrapList(it.alloc(), try it.alloc().dupe(Value, &.{ .{ .int = id }, .{ .int = sz[0] }, .{ .int = sz[1] } }));
     }
@@ -305,7 +333,7 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
                 return Value.empty;
             }
         }
-        return it.fail("unknown key \"{s}\": the keys are Title, Author, Subject, and Keywords", .{k});
+        return it.failWord("TCL LOOKUP INDEX key", k, "unknown key \"{s}\": the keys are Title, Author, Subject, and Keywords", .{k});
     }
     if (std.mem.eql(u8, sub, "bytes")) {
         if (argv.len != 3) return it.wrongArgs("ztcl::pdf bytes doc");
@@ -327,7 +355,83 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         s.docs.items[i] = null;
         return Value.empty;
     }
-    return it.fail("unknown subcommand \"{s}\": must be {s}", .{ sub, pdf_usage[10..] });
+    unreachable;
+}
+
+/// The result of `script`, or the message and the `-errorcode` of its
+/// error as `message | code`.
+fn pdfOutcome(it: *Interp, script: []const u8) ![]const u8 {
+    try it.setVar("script", .{ .str = script });
+    return it.str(try it.eval("if {[catch $script m o]} {set m \"$m | [dict get $o -errorcode]\"}; set m"));
+}
+
+/// An interpreter with `ztcl::pdf`, the files of the host for a font of
+/// the book, a document `$d` with the page `$p`, and the font `$f`.
+fn pdfTestInterp(it: *Interp) !void {
+    try it.init(std.testing.allocator);
+    errdefer it.deinit();
+    try it.allow(@backingInt(interp.Capability.channels) | @backingInt(interp.Capability.file));
+    try @import("../fsroot.zig").setHost(it);
+    _ = try it.eval(
+        \\package require ztcl::pdf
+        \\set fh [open book/fonts/SourceSerif4-Regular.ttf rb]; set bytes [read $fh]; close $fh
+        \\set d [ztcl::pdf create]
+        \\set p [ztcl::pdf page $d]
+        \\set f [ztcl::pdf font $d $bytes]
+    );
+}
+
+test "ztcl::pdf: -compress and -ligatures read the booleans of Tcl (#760)" {
+    var it: Interp = undefined;
+    try pdfTestInterp(&it);
+    defer it.deinit();
+    _ = try it.eval("proc size {v} {set x [ztcl::pdf create -compress $v]; ztcl::pdf page $x; set n [string length [ztcl::pdf bytes $x]]; ztcl::pdf delete $x; set n}");
+    // Each false word gives the size of 0, and each true word the size of 1.
+    try std.testing.expectEqualStrings("1 1 1 1 1 1 1", try pdfOutcome(&it, "list [expr {[size 0] < [size 1]}] [expr {[size no] == [size 0]}] [expr {[size false] == [size 0]}] [expr {[size off] == [size 0]}] [expr {[size yes] == [size 1]}] [expr {[size 2] == [size 1]}] [expr {[size on] == [size 1]}]"));
+    try std.testing.expectEqualStrings("expected boolean value but got \"x\" | TCL VALUE NUMBER", try pdfOutcome(&it, "ztcl::pdf create -compress x"));
+    try std.testing.expectEqualStrings("expected boolean value but got \"x\" | TCL VALUE NUMBER", try pdfOutcome(&it, "ztcl::pdf text $d $p $f 10 72 700 fi -ligatures x"));
+    // A refused -compress makes no document: the handles before and
+    // after it have numbers that follow.
+    try std.testing.expectEqualStrings("1", try pdfOutcome(&it, "set a [ztcl::pdf create]; catch {ztcl::pdf create -compress x}; set b [ztcl::pdf create]; expr {[string range $b 3 end] - [string range $a 3 end]}"));
+}
+
+test "ztcl::pdf: a color and a line width outside their range are errors (#760)" {
+    var it: Interp = undefined;
+    try pdfTestInterp(&it);
+    defer it.deinit();
+    const color_msg = "a color is a list of 3 numbers from 0 to 1 | ZTCL PDF COLOR";
+    try std.testing.expectEqualStrings(color_msg, try pdfOutcome(&it, "ztcl::pdf text $d $p $f 10 72 700 x -color {2 0 0}"));
+    try std.testing.expectEqualStrings(color_msg, try pdfOutcome(&it, "ztcl::pdf rect $d $p 0 0 10 10 -fill {0 -0.5 0}"));
+    try std.testing.expectEqualStrings(color_msg, try pdfOutcome(&it, "ztcl::pdf text $d $p $f 10 72 700 x -color red"));
+    try std.testing.expectEqualStrings("", try pdfOutcome(&it, "ztcl::pdf line $d $p 0 0 100 100 -width 0 -color {0 0.5 1}"));
+    try std.testing.expectEqualStrings("a line width is 0 or more | ZTCL PDF NUMBER", try pdfOutcome(&it, "ztcl::pdf line $d $p 0 0 100 100 -width -1"));
+}
+
+test "ztcl::pdf: the subcommand is checked before the handle, and each lookup has a code (#760)" {
+    var it: Interp = undefined;
+    try pdfTestInterp(&it);
+    defer it.deinit();
+    const sub = "unknown subcommand \"{s}\": must be bytes, create, delete, dest, font, image, info, line, link, measure, outline, page, pages, place, rect, or text | TCL LOOKUP SUBCOMMAND {s}";
+    try std.testing.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try pdfOutcome(&it, "ztcl::pdf bogus"));
+    try std.testing.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try pdfOutcome(&it, "ztcl::pdf bogus x"));
+    try std.testing.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try pdfOutcome(&it, "ztcl::pdf bogus $d"));
+    try std.testing.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "pa", "pa" }), try pdfOutcome(&it, "ztcl::pdf pa $d"));
+    // A known subcommand keeps the checks of the count and the handle.
+    try std.testing.expectEqualStrings("wrong # args: should be \"" ++ pdf_usage ++ "\" | TCL WRONGARGS", try pdfOutcome(&it, "ztcl::pdf page"));
+    try std.testing.expectEqualStrings("can not find document \"x\" | ZTCL PDF HANDLE", try pdfOutcome(&it, "ztcl::pdf page x"));
+    try std.testing.expectEqualStrings("unknown option \"-bogus\": the options are -color, -ligatures | TCL LOOKUP INDEX option -bogus", try pdfOutcome(&it, "ztcl::pdf text $d $p $f 10 72 700 x -bogus 1"));
+    try std.testing.expectEqualStrings("unknown key \"Bogus\": the keys are Title, Author, Subject, and Keywords | TCL LOOKUP INDEX key Bogus", try pdfOutcome(&it, "ztcl::pdf info $d Bogus x"));
+}
+
+test "ztcl::pdf: text gives the width of measure, and a 16-bit PNG has the message of an image (#760)" {
+    var it: Interp = undefined;
+    try pdfTestInterp(&it);
+    defer it.deinit();
+    try std.testing.expectEqualStrings("1", try pdfOutcome(&it, "set w [ztcl::pdf text $d $p $f 24 72 700 {Hello, PDF}]; expr {$w eq [ztcl::pdf measure $d $f 24 {Hello, PDF}] && [string length $w] < 10}"));
+    // A PNG of 1 by 1 with 16 bits for each sample: the signature, IHDR,
+    // and IEND.
+    try std.testing.expectEqualStrings("the image has a form that ztcl::pdf does not read (an interlaced PNG, or a PNG with a bit depth other than 8) | ZTCL PDF UNSUPPORTED", try pdfOutcome(&it, "ztcl::pdf image $d [binary format H* 89504e470d0a1a0a0000000d494844520000000100000001100000000000000000000000000049454e44ae426082]"));
+    try std.testing.expectEqualStrings("the font has a form that ztcl::pdf does not read (CFF outlines, a font collection, or a variable font) | ZTCL PDF UNSUPPORTED", try pdfOutcome(&it, "ztcl::pdf font $d [binary format H* 4f54544f000000000000000000000000]"));
 }
 
 const ts_usage = "ztcl::typeset hyphenate|break|justify|svg|pages|font|book|markdown ?arg ...?";
