@@ -147,6 +147,48 @@ pub const Manifest = struct {
 
 pub const manifest_name = ".ztcl/manifest";
 
+/// The line of `ztcl version` with no newline: the version of the
+/// program, the Tcl release that a script gets by default, the target,
+/// the build mode, and the commit when the build has it (`-Dcommit`).
+pub fn versionLine(a: Allocator) Allocator.Error![]u8 {
+    const builtin = @import("builtin");
+    const options = @import("build_options");
+    const version: []const u8 = if (@hasDecl(options, "version")) options.version else "unknown";
+    const commit: []const u8 = if (@hasDecl(options, "commit")) options.commit else "";
+    var out: std.ArrayList(u8) = .empty;
+    try out.print(a, "ztcl {s} ({s}) {s}-{s}-{s} {s}", .{ version, TclVersion.host_default.patchLevel(), @tagName(builtin.cpu.arch), @tagName(builtin.os.tag), @tagName(builtin.abi), @tagName(builtin.mode) });
+    if (commit.len > 0) try out.print(a, " {s}", .{commit});
+    return out.items;
+}
+
+pub const DescribeError = error{ NotProgram, BadPayload } || Allocator.Error;
+
+/// The text of `ztcl version -m` for the bytes of a program of `ztcl
+/// build`: the Tcl release, the capabilities, the JIT, the root folder,
+/// and the scripts of its manifest, one on each line. `a` is an arena.
+pub fn describeProgram(a: Allocator, bin: []const u8) DescribeError![]u8 {
+    const at = findSlot(bin) catch return error.NotProgram;
+    const off = std.mem.readInt(u64, bin[at + 16 ..][0..8], .little);
+    const len = std.mem.readInt(u64, bin[at + 24 ..][0..8], .little);
+    if (len == 0) return error.NotProgram;
+    if (off > bin.len or bin.len - off < len) return error.BadPayload;
+    var z = @import("../zipread.zig").Archive.parse(a, bin[@intCast(off)..][0..@intCast(len)]) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.BadPayload,
+    };
+    const entry = z.find(manifest_name) orelse return error.BadPayload;
+    const text = z.extract(a, entry) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.BadPayload,
+    };
+    const m = try Manifest.parse(a, text);
+    var out: std.ArrayList(u8) = .empty;
+    try out.print(a, "tcl {s}\nallow {s}\njit {s}\n", .{ m.tcl.version(), if (m.allow.len > 0) m.allow else "(none)", if (m.jit) "on" else "off" });
+    if (m.root) |r| try out.print(a, "root {s}\n", .{r});
+    for (m.scripts) |s| try out.print(a, "script {s}\n", .{s});
+    return out.items;
+}
+
 test "buildnative: bundle writes the slot of an ELF copy" {
     const a = std.testing.allocator;
     var bin: [200]u8 = @splat(0);
@@ -184,4 +226,38 @@ test "buildnative: the manifest" {
     const old_text = try old.write(arena.allocator());
     try std.testing.expectEqualStrings("script main.tcl\ntcl 8.6\n", old_text);
     try std.testing.expectEqual(TclVersion.v8_6, (try Manifest.parse(arena.allocator(), old_text)).tcl);
+}
+
+test "buildnative: the version line and the manifest of a program for ztcl version" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const builtin = @import("builtin");
+    // `ztcl VERSION (TCL) ARCH-OS-ABI MODE`, and the commit of -Dcommit.
+    const line = try versionLine(a);
+    var words = std.mem.tokenizeScalar(u8, line, ' ');
+    try std.testing.expectEqualStrings("ztcl", words.next().?);
+    try std.testing.expect(words.next().?.len > 0);
+    try std.testing.expectEqualStrings(try std.fmt.allocPrint(a, "({s})", .{TclVersion.host_default.patchLevel()}), words.next().?);
+    try std.testing.expectEqualStrings(try std.fmt.allocPrint(a, "{s}-{s}-{s}", .{ @tagName(builtin.cpu.arch), @tagName(builtin.os.tag), @tagName(builtin.abi) }), words.next().?);
+    try std.testing.expectEqualStrings(@tagName(builtin.mode), words.next().?);
+    try std.testing.expect(std.mem.indexOfScalar(u8, line, '\n') == null);
+
+    // A program: a file with the slot, and a zip with the manifest.
+    const manifest: Manifest = .{ .scripts = &.{ "main.tcl", "lib/util.tcl" }, .allow = "file,channels", .jit = false, .tcl = .v8_6 };
+    const payload = try @import("../zipwrite.zig").write(a, &.{
+        .{ .name = "main.tcl", .data = "puts hi\n" },
+        .{ .name = manifest_name, .data = try manifest.write(a) },
+    }, false);
+    var bin: [200]u8 = @splat(0);
+    @memcpy(bin[0..4], "\x7fELF");
+    const m = marker();
+    @memcpy(bin[100..116], &m);
+    try std.testing.expectError(error.NotProgram, describeProgram(a, &bin));
+    try std.testing.expectError(error.NotProgram, describeProgram(a, "a script"));
+    const program = try bundle(a, &bin, payload, "t", &.{});
+    try std.testing.expectEqualStrings("tcl 8.6\nallow file,channels\njit off\nscript main.tcl\nscript lib/util.tcl\n", try describeProgram(a, program));
+    // A payload that is not a zip.
+    const bad = try bundle(a, &bin, "PAYLOAD", "t", &.{});
+    try std.testing.expectError(error.BadPayload, describeProgram(a, bad));
 }

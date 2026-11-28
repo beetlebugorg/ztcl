@@ -34,7 +34,7 @@ tar xzf ztcl-1.0.0-beta.3-x86_64-linux-musl.tar.gz
 ./ztcl-1.0.0-beta.3-x86_64-linux-musl/ztcl script.tcl
 ```
 
-`ztcl --version` (or `ztcl version`) prints the version, such as `ztcl 1.0.0-beta.3`.
+`ztcl version` (or `ztcl --version`) prints one line: the version, the Tcl release that a script gets by default, the target, the build mode, and the commit of a release build, such as `ztcl 1.0.0-beta.3 (9.1.0) x86_64-linux-musl fast abc1234`. `ztcl version -m FILE` prints the manifest of a program of `ztcl build`: its Tcl release, its capabilities, the JIT state, and its scripts.
 
 ## npm
 

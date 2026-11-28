@@ -115,16 +115,25 @@ Part III explains the capabilities in full. The rest of this chapter uses them o
 
 ## View the version {#sec:version}
 
-Today, the version of the Tcl language is the only version that a script can read. The version of the ztcl program itself, its commit, and the target of the build are in the name of the release archive, and nowhere else.{^version}
-
-> [!MISSING]
-> `ztcl version` (issue #563) prints the version, the Tcl level, the target, the build mode, and the commit on one line. `ztcl version -m PROGRAM` lists the modules and the capabilities of a binary that `ztcl build` made.
-
-When the command is in, this section shows its output in the same form as the other examples:
+The version of the Tcl language is the only version that a script can read. `ztcl version` prints the facts of the program itself on one line: its version, the Tcl release that a script gets by default, the target, the build mode, and the commit of a release build.{^version}
 
 ```sh
-$ ztcl version                 # the version of this binary
-$ ztcl version -m ./myapp      # the modules of a program
+$ ztcl version
+ztcl 1.0.0-beta.3 (9.1.0) x86_64-linux-musl fast abc1234
+```
+
+`ztcl --version` prints the same line. A build with no `-Dcommit` has no commit at the end of the line.
+
+`ztcl version -m PROGRAM` reads a binary that `ztcl build` made and prints its manifest: the Tcl release, the capabilities, the state of the JIT, and the scripts. It does not run the program.
+
+```sh
+$ ztcl build -o myapp --allow file,channels main.tcl
+$ ztcl version -m ./myapp
+./myapp: a program of ztcl build
+tcl 9.1
+allow file,channels
+jit on
+script main.tcl
 ```
 
 ## View environment information {#sec:env}

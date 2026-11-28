@@ -31,6 +31,13 @@ pub fn build(b: *std.Build) void {
     // The version of build.zig.zon, for `ztcl version` and `ztcl --version`.
     gc_options.addOption([]const u8, "version", ztcl_version);
     lib_options.addOption([]const u8, "version", ztcl_version);
+    // The commit of the source tree, for the line of `ztcl version`. The
+    // default is empty: a value from git here changes the options of
+    // each build after each commit, and then no build comes from the
+    // cache. A release build gives it with `-Dcommit`.
+    const commit = b.option([]const u8, "commit", "The commit that `ztcl version` prints (default: none)") orelse "";
+    gc_options.addOption([]const u8, "commit", commit);
+    lib_options.addOption([]const u8, "commit", commit);
     cext_on = b.option(bool, "cext-wasm", "Add the exports of C packages in WebAssembly to the wasm libraries") orelse false;
     // The runtime of `ztcl compile --wasm` is only a WebAssembly build.
     gc_options.addOption(bool, "aot", false);
