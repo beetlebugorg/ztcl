@@ -85,12 +85,18 @@ fn cmdTestNativeDepth(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return .{ .int = @intCast(it.native_base -| @frameAddress()) };
 }
 
-/// `testjitmaps`: the count of the lines of /proc/self/maps with a
-/// mapping that is writable and executable. `tools/jit-scan.sh` runs it
-/// after a test file with the JIT. It is -1 when the file cannot be read.
+/// `testjitmaps`: the count of the mappings of the process that are
+/// writable and executable. `tools/jit-scan.sh` runs it after a test
+/// file with the JIT. It is -1 when the mappings cannot be read.
+///
+/// Linux reads the rights of each line of /proc/self/maps. macOS reads
+/// the rights of each region with `mach_vm_region`. `machWx` has the
+/// rule for a `MAP_JIT` region.
 fn cmdTestJitMaps(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 1) return it.wrongArgs("testjitmaps");
-    if (comptime @import("builtin").os.tag != .linux) return .{ .int = -1 };
+    const os = comptime @import("builtin").os.tag;
+    if (comptime os == .macos) return .{ .int = machWx() };
+    if (comptime os != .linux) return .{ .int = -1 };
     const linux = std.os.linux;
     const rc = linux.open("/proc/self/maps", .{ .ACCMODE = .RDONLY }, 0);
     if (linux.errno(rc) != .SUCCESS) return .{ .int = -1 };
@@ -122,6 +128,83 @@ fn wx(line: []const u8) bool {
     const sp = std.mem.indexOfScalar(u8, line, ' ') orelse return false;
     const perms = line[sp + 1 ..];
     return perms.len >= 3 and perms[1] == 'w' and perms[2] == 'x';
+}
+
+extern "c" var mach_task_self_: u32;
+extern "c" fn mach_vm_region(task: u32, address: *u64, size: *u64, flavor: i32, info: *[16]i32, count: *u32, object: *u32) c_int;
+
+/// The count of the regions of the task that this thread can write and
+/// run, or -1 when the task has no region to read.
+///
+/// The walk reads the current rights of each region with
+/// `mach_vm_region` (VM_REGION_BASIC_INFO_64). The page form of the JIT
+/// has no region with write and execute, so its count is 0 from the
+/// rights alone. The packed form has `MAP_JIT` regions with read,
+/// write, and execute by design, and the write protection of each
+/// thread decides whether a write faults. The system has no call that
+/// reads this state, so on arm64 `writeLands` writes one byte to the
+/// region, and the region counts when the write does not fault. The
+/// check covers the calling thread only.
+fn machWx() i64 {
+    const vm_write = 2;
+    const vm_exec = 4;
+    var addr: u64 = 0;
+    var seen: usize = 0;
+    var count: i64 = 0;
+    while (true) {
+        var size: u64 = 0;
+        var info: [16]i32 = undefined;
+        var n: u32 = 9;
+        var object: u32 = 0;
+        if (mach_vm_region(mach_task_self_, &addr, &size, 9, &info, &n, &object) != 0) break;
+        seen += 1;
+        if (info[0] & (vm_write | vm_exec) == (vm_write | vm_exec)) {
+            count += @intFromBool(writeLands(@ptrFromInt(@as(usize, @intCast(addr)))));
+        }
+        addr += size;
+    }
+    return if (seen == 0) -1 else count;
+}
+
+/// Set by `onFault`.
+var faulted: bool = false;
+
+/// The handler of `writeLands`. It records the fault and moves the
+/// program counter past the 4 bytes of the store, so the thread goes on.
+/// `uc_mcontext` is at byte 48 of the `ucontext_t` of arm64 macOS, and
+/// `__ss.__pc` is at byte 272 of the machine context: 16 bytes of
+/// exception state, then x0 to x28, fp, lr, and sp.
+fn onFault(_: std.posix.SIG, _: *const std.posix.siginfo_t, ctx: ?*anyopaque) callconv(.c) void {
+    @as(*volatile bool, &faulted).* = true;
+    const uc: [*]const usize = @ptrCast(@alignCast(ctx.?));
+    const mc: [*]u64 = @ptrFromInt(uc[6]);
+    mc[34] += 4;
+}
+
+/// True when a write of one byte at `p` does not fault on this thread.
+/// It writes the byte that `p` has, so a write that does not fault
+/// changes no memory. A fault runs `onFault`. Only arm64 has the write
+/// protection of a thread, so each other machine gives true.
+///
+/// A child process of `fork` cannot do this write: each write of the
+/// child to a `MAP_JIT` page faults, with the write window open or
+/// closed.
+fn writeLands(p: *u8) bool {
+    if (comptime @import("builtin").cpu.arch != .aarch64) return true;
+    const posix = std.posix;
+    const act: posix.Sigaction = .{ .handler = .{ .sigaction = onFault }, .mask = posix.sigemptyset(), .flags = std.c.SA.SIGINFO };
+    var old: [2]posix.Sigaction = undefined;
+    const sigs = [_]posix.SIG{ .BUS, .SEGV };
+    for (sigs, &old) |sg, *o| posix.sigaction(sg, &act, o);
+    defer for (sigs, &old) |sg, *o| posix.sigaction(sg, o, null);
+    @as(*volatile bool, &faulted).* = false;
+    const byte: u32 = p.*;
+    asm volatile ("strb w1, [x0]"
+        :
+        : [_] "{x0}" (p),
+          [_] "{w1}" (byte),
+        : .{ .memory = true });
+    return !@as(*volatile bool, &faulted).*;
 }
 
 /// `testlsetdrop name index value`: the dropped form of `lset`. It writes

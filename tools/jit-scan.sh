@@ -18,7 +18,9 @@
 #    output equals the output with no JIT.
 # 4. The maps. The suite runner runs `expr.test` of the Tcl source with
 #    the JIT at threshold 0, then `testjitmaps`: no mapping of the
-#    process is writable and executable.
+#    process is writable and executable. On macOS, the `MAP_JIT` region
+#    of arm64 has both rights by design, and the check is that a write
+#    of the calling thread to it faults.
 #
 # Run the tool under the memory cap of AGENTS.md. The exit code is 1
 # when a check fails.
