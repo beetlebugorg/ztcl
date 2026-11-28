@@ -7,6 +7,9 @@
 //! `== NAME ALIAS...`. The lines after it are `syn: TEXT`,
 //! `sub: SYNTAX | TEXT`, and `opt: OPTION ARGS | TEXT`.
 //!
+//! `ztcl doc` prints an entry with `page`, and lists the entries with
+//! `allNames`.
+//!
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
@@ -87,6 +90,84 @@ pub fn findOpt(body: []const u8, opt: []const u8) ?[]const u8 {
         if (optName(line)) |o| if (std.mem.eql(u8, o, opt)) return line;
     }
     return null;
+}
+
+/// The first name of each entry, in the order of the table, in memory of
+/// `a`: the list of `ztcl doc -all`.
+pub fn allNames(a: std.mem.Allocator) std.mem.Allocator.Error![]const []const u8 {
+    var out: std.ArrayList([]const u8) = .empty;
+    var at = std.mem.indexOf(u8, table, "\n== ") orelse return out.items;
+    while (at < table.len) {
+        const h = at + 4;
+        const eol = std.mem.indexOfScalarPos(u8, table, h, '\n') orelse table.len;
+        var words = std.mem.tokenizeAny(u8, table[h..eol], " \r");
+        if (words.next()) |n| try out.append(a, n);
+        at = std.mem.indexOfPos(u8, table, eol, "\n== ") orelse table.len;
+    }
+    return out.items;
+}
+
+/// The text of `ztcl doc NAME` for a command of the table, or null: each
+/// synopsis, then the subcommands and the options with the first
+/// sentence of each one, in two columns.
+pub fn page(a: std.mem.Allocator, name: []const u8) std.mem.Allocator.Error!?[]u8 {
+    const body = entry(name) orelse return null;
+    var out: std.ArrayList(u8) = .empty;
+    var syn = lines(body, "syn");
+    while (syn.next()) |s| try out.print(a, "{s}\n", .{s});
+    inline for (.{ .{ "sub", "Subcommands" }, .{ "opt", "Options" } }) |part| {
+        // The width of the first column: the longest syntax, 40 at most.
+        var width: usize = 0;
+        var l = lines(body, part[0]);
+        var count: usize = 0;
+        while (l.next()) |line| : (count += 1) {
+            const n = syntax(line).len;
+            if (n <= 40) width = @max(width, n);
+        }
+        if (count > 0) {
+            try out.print(a, "\n{s}:\n", .{part[1]});
+            l = lines(body, part[0]);
+            while (l.next()) |line| {
+                const s = syntax(line);
+                const text = if (s.len + 3 <= line.len) line[s.len + 3 ..] else "";
+                if (text.len == 0) {
+                    try out.print(a, "  {s}\n", .{s});
+                } else if (s.len > width) {
+                    // A long syntax has its text on the next line.
+                    try out.print(a, "  {s}\n  ", .{s});
+                    try out.appendNTimes(a, ' ', width + 2);
+                    try out.print(a, "{s}\n", .{text});
+                } else {
+                    try out.print(a, "  {s}", .{s});
+                    try out.appendNTimes(a, ' ', width - s.len + 2);
+                    try out.print(a, "{s}\n", .{text});
+                }
+            }
+        }
+    }
+    return out.items;
+}
+
+test "the page of ztcl doc has the synopsis, the subcommands, and the options" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const lsort = (try page(a, "lsort")).?;
+    try std.testing.expect(std.mem.startsWith(u8, lsort, "lsort ?OPTION ...? LIST\n\nOptions:\n  -ascii"));
+    try std.testing.expect(std.mem.indexOf(u8, lsort, "\n  -integer") != null);
+    try std.testing.expect(std.mem.indexOf(u8, lsort, "Subcommands:") == null);
+    // The text of each option starts in the same column.
+    const col = std.mem.indexOf(u8, lsort, "Compares the elements as text").? - std.mem.indexOf(u8, lsort, "  -ascii").?;
+    try std.testing.expectEqual(col, std.mem.indexOf(u8, lsort, "Compares the elements as integers").? - std.mem.indexOf(u8, lsort, "  -integer").?);
+    const string = (try page(a, "::string")).?;
+    try std.testing.expect(std.mem.indexOf(u8, string, "\nSubcommands:\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, string, "  string range STRING FIRST LAST") != null);
+    try std.testing.expect(try page(a, "no-such-command") == null);
+    // Another name of an entry gives the same page.
+    const all = try allNames(a);
+    try std.testing.expect(all.len > 100);
+    try std.testing.expectEqualStrings("string", all[0]);
+    for (all) |n| try std.testing.expect(try page(a, n) != null);
 }
 
 test "the table has lsort with its options" {

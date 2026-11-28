@@ -96,6 +96,8 @@ pub const jit_tier2 = @import("jit/tier2.zig");
 pub const wasmbundle = @import("wasmbundle.zig");
 /// The interactive shell of the runner and its terminal, for the runner
 /// and for the WebAssembly builds with a shell.
+/// The command table of the reference, for `ztcl doc`.
+pub const reftable = @import("shell/reftable.zig");
 pub const shell = @import("shell/shell.zig");
 pub const shell_term = if (@import("builtin").os.tag == .freestanding) @import("shell/term_web.zig") else @import("shell/term.zig");
 /// The JSON parser, for the tools of the JSON module.
