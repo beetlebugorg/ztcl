@@ -2,9 +2,9 @@
 # Writes the three winget manifests of a version into a folder with the
 # layout of microsoft/winget-pkgs:
 #
-#   <out>/manifests/b/Beetlebug/ztcl/<version>/Beetlebug.ztcl.yaml
-#   <out>/manifests/b/Beetlebug/ztcl/<version>/Beetlebug.ztcl.installer.yaml
-#   <out>/manifests/b/Beetlebug/ztcl/<version>/Beetlebug.ztcl.locale.en-US.yaml
+#   <out>/manifests/b/beetlebugorg/ztcl/<version>/beetlebugorg.ztcl.yaml
+#   <out>/manifests/b/beetlebugorg/ztcl/<version>/beetlebugorg.ztcl.installer.yaml
+#   <out>/manifests/b/beetlebugorg/ztcl/<version>/beetlebugorg.ztcl.locale.en-US.yaml
 #
 #   packaging/winget/manifests.sh <version> <dist folder> <out folder>
 #
@@ -21,7 +21,7 @@ here=$(dirname "$0")
 releases="https://github.com/$repo/releases/download/v$version"
 
 sha=$(sha256sum "$dist/ztcl-$version-x86_64-windows.zip" | cut -d' ' -f1 | tr 'a-f' 'A-F')
-dir="$out/manifests/b/Beetlebug/ztcl/$version"
+dir="$out/manifests/b/beetlebugorg/ztcl/$version"
 
 mkdir -p "$dir"
 render() {
@@ -30,7 +30,7 @@ render() {
         -e "s|@SHA_X86_64_WINDOWS@|$sha|" \
         "$here/$1" > "$dir/$2"
 }
-render version.yaml.in Beetlebug.ztcl.yaml
-render installer.yaml.in Beetlebug.ztcl.installer.yaml
-render locale.en-US.yaml.in Beetlebug.ztcl.locale.en-US.yaml
+render version.yaml.in beetlebugorg.ztcl.yaml
+render installer.yaml.in beetlebugorg.ztcl.installer.yaml
+render locale.en-US.yaml.in beetlebugorg.ztcl.locale.en-US.yaml
 echo "$dir"
