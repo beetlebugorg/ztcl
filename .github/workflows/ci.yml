@@ -1005,9 +1005,13 @@ jobs:
   # in the next batch of work.
   report:
     name: Report a failure of the full run
-    # A cancel of the run after the first failure counts too.
-    if: (failure() || cancelled()) && github.event_name == 'schedule'
-    needs: [test, build-native, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasi]
+    # A cancel of the run after the first failure counts too: one job
+    # has the result failure then. A run that a person cancels, with no
+    # failed job, opens no issue.
+    if: always() && contains(needs.*.result, 'failure') && github.event_name == 'schedule'
+    # Each job of the run: the failed job can be any of them, and the
+    # others then have the result cancelled.
+    needs: [changes, modmap, quick, check-targets, test, cext, cext-wasm, build-native, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasi, wasm-engine, docs]
     runs-on: ubuntu-latest
     permissions:
       issues: write
