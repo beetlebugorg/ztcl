@@ -98,7 +98,7 @@ The flags before the file name configure the interpreter. A script from a user o
 
 ```sh run
 $ ztcl --compute 1000 sum.tcl  # stop after 1,000 units
-sum.tcl:3: compute limit reached
+sum.tcl:8: compute limit reached
 ```
 
 The script stops at the command that used the last unit, and `catch` and `try` cannot catch the limit. The default memory limit of the runner is 2 GiB, and `--mem` changes it.
