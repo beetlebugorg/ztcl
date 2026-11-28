@@ -4190,6 +4190,13 @@ test "a script file with CR LF line ends: a backslash at the end of a line joins
     try std.testing.expectEqualStrings("a\nb", try tcl.Interp.scriptLines(std.testing.allocator, "a\nb"));
 }
 
+test "ztcl::probe add -line refuses a line above 32 bits" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try std.testing.expectEqualStrings("1 1", try it.str(try it.eval("proc p {} {}; list [catch {ztcl::probe add -proc p -line 9223372036854775807}] [catch {ztcl::probe add -proc p -line 4294967297}]")));
+}
+
 test "int() keeps the low 64 bits in Tcl 8.6 and each digit in Tcl 9.1 (TIP 514)" {
     for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{ "0 5076964154930102272 3 0", "1180591620717411303424 1000000000000000019884624838656 3 0" }) |v, want| {
         var it: tcl.Interp = undefined;

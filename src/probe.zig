@@ -1176,7 +1176,9 @@ fn cmdAdd(it: *Interp, args: []const Value) Error!Value {
             spec.target = try it.str(v);
             have = true;
         } else if (std.mem.eql(u8, opt, "-line")) {
-            spec.line = @intCast(try countFrom(it, v, "-line", 1));
+            const line = try countFrom(it, v, "-line", 1);
+            if (line > std.math.maxInt(u32)) return badValue(it, "-line must be {d} or less", .{std.math.maxInt(u32)});
+            spec.line = @intCast(line);
             have_line = true;
             if (spec.kind == .proc) spec.kind = .line;
         } else if (std.mem.eql(u8, opt, "-command")) {
