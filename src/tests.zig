@@ -5000,3 +5000,61 @@ test "the end of an object removes its two commands, also after a rename" {
     ;
     try std.testing.expectEqualStrings("hi 1 1 0 0 0 0 hi 0 0 0 0 0 0 0 0 0 0 2 1 hi 7 proc 0 0 10", try it.str(try it.eval(script)));
 }
+
+test "byteAt and charAt give the offsets of byteOf and charCount from each last place" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cmds = @import("cmds.zig");
+    // A long string with characters of 1 to 4 bytes, in the heap of the
+    // interpreter, so the last place of an index is kept.
+    const units = [_][]const u8{ "a", "b", " ", "\n", "\u{e9}", "\u{f6}", "\u{65e5}", "\u{20ac}", "\u{1F600}", "z" };
+    var text: std.ArrayList(u8) = .empty;
+    defer text.deinit(std.testing.allocator);
+    var seed: u32 = 12345;
+    for (0..6000) |_| {
+        seed = seed *% 1103515245 +% 12345;
+        try text.appendSlice(std.testing.allocator, units[(seed >> 8) % units.len]);
+    }
+    const s = try it.alloc().dupe(u8, text.items);
+    const n = cmds.charCountOf(&it, s);
+    try std.testing.expect(n < s.len);
+    // Random indexes, then a walk up and a walk down: each result is the
+    // result of the scan from the start.
+    for (0..4000) |i| {
+        seed = seed *% 1103515245 +% 12345;
+        const k: usize = switch (i % 4) {
+            0 => (seed >> 4) % (n + 3),
+            1 => i,
+            2 => n -| i,
+            else => (seed >> 4) % 64,
+        };
+        const want = cmds.byteOf(s, n, k);
+        try std.testing.expectEqual(want, cmds.byteAt(&it, s, n, k));
+        if (want < s.len) try std.testing.expectEqual(k, cmds.charAt(&it, s, n, want));
+    }
+    try std.testing.expectEqual(n, cmds.charAt(&it, s, n, s.len));
+    // The place of a string stays its own: a second string between the calls.
+    const other = try it.alloc().dupe(u8, text.items[0 .. text.items.len / 2]);
+    const on = cmds.charCountOf(&it, other);
+    try std.testing.expectEqual(cmds.byteOf(other, on, 700), cmds.byteAt(&it, other, on, 700));
+    try std.testing.expectEqual(cmds.byteOf(s, n, 701), cmds.byteAt(&it, s, n, 701));
+    // A string that starts inside a character has the offsets of byteOf.
+    const cut = try it.alloc().dupe(u8, text.items[1..]);
+    var odd = try it.alloc().alloc(u8, 400);
+    @memset(odd, 0xA9);
+    @memcpy(odd[10..300], cut[0..290]);
+    const cn = cmds.charCount(odd);
+    for ([_]usize{ 0, 1, 5, 100, 250 }) |k| try std.testing.expectEqual(cmds.byteOf(odd, cn, k), cmds.byteAt(&it, odd, cn, k));
+    // The script level: the same results before and after a collection.
+    const script =
+        \\set s [string repeat "ab\u00e9d \u65e5\u672c\n" 500]
+        \\set r {}
+        \\foreach k {0 1 7 8 2000 3999 4000 1234 12 3998} {lappend r [string index $s $k] [string range $s $k [expr {$k + 2}]] [string first \u65e5 $s $k]}
+        \\set r
+    ;
+    const first = try std.testing.allocator.dupe(u8, try it.str(try it.eval(script)));
+    defer std.testing.allocator.free(first);
+    it.setGcStress(1);
+    try std.testing.expectEqualStrings(first, try it.str(try it.eval(script)));
+}

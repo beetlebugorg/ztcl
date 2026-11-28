@@ -2045,12 +2045,12 @@ fn applyOption(o: []const u8, opts: *Options) bool {
 /// The byte offset of the index of `-start`, or null past the text.
 /// `end` is the position after the last character.
 fn startOffset(it: *Interp, v: Value, s: []const u8) Error!?usize {
-    const n = cmds.charCount(s);
+    const n = cmds.charCountOf(it, s);
     const k = try cmds.index(it, v, n + 1);
     if (k <= 0) return 0;
     if (k > n) return null;
     if (k == n) return s.len;
-    return cmds.byteOf(s, n, @intCast(k));
+    return cmds.byteAt(it, s, n, @intCast(k));
 }
 
 pub fn cmdRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {

@@ -2224,6 +2224,76 @@ pub fn byteOf(s: []const u8, n: usize, k: usize) usize {
     return s.len;
 }
 
+/// The byte offset after `count` characters from the character start
+/// `from`, by the rule of `byteOf`: each byte that is no continuation
+/// byte starts a character.
+fn walkForward(s: []const u8, from: usize, count: usize) usize {
+    var i = from;
+    var left = count;
+    while (left > 0 and i < s.len) : (left -= 1) {
+        i += 1;
+        while (i < s.len and s[i] & 0xC0 == 0x80) i += 1;
+    }
+    return i;
+}
+
+/// The byte offset `count` characters before the character start or the
+/// end `from`.
+fn walkBack(s: []const u8, from: usize, count: usize) usize {
+    var i = from;
+    var left = count;
+    while (left > 0 and i > 0) : (left -= 1) {
+        i -= 1;
+        while (i > 0 and s[i] & 0xC0 == 0x80) i -= 1;
+    }
+    return i;
+}
+
+/// As `byteOf`, for a string of a value: the walk starts at the nearest
+/// of the start, the end, and the last place that an index found in
+/// this string (`Heap.hints`), and the result is the new last place. A
+/// loop that reads a long text with `string range` or `string index`
+/// then walks only between its indexes. With `byteOf`, each call walked
+/// from the start, and the loop took time in the square of the length.
+pub fn byteAt(it: *Interp, s: []const u8, n: usize, k: usize) usize {
+    if (n == s.len) return @min(k, s.len);
+    if (k >= n) return s.len;
+    // A short string, and a string that starts inside a character.
+    if (s.len < 256 or s[0] & 0xC0 == 0x80) return byteOf(s, n, k);
+    var c: usize = 0;
+    var b: usize = 0;
+    if (it.heap.hintOf(s)) |h| {
+        c = h.char;
+        b = h.byte;
+    }
+    const at = if (k >= c)
+        (if (n - k < k - c) walkBack(s, s.len, n - k) else walkForward(s, b, k - c))
+    else
+        (if (k < c - k) walkForward(s, 0, k) else walkBack(s, b, c - k));
+    it.heap.putHint(s, k, at);
+    return at;
+}
+
+/// The character index of the byte offset `pos` of `s`, a character
+/// start or the end, with the last place of the string as for `byteAt`.
+pub fn charAt(it: *Interp, s: []const u8, n: usize, pos: usize) usize {
+    if (n == s.len) return pos;
+    if (pos >= s.len) return n;
+    if (s.len < 256 or s[0] & 0xC0 == 0x80) return charCount(s[0..pos]);
+    var c: usize = 0;
+    var b: usize = 0;
+    if (it.heap.hintOf(s)) |h| {
+        c = h.char;
+        b = h.byte;
+    }
+    const k = if (pos >= b)
+        (if (s.len - pos < pos - b) n - charCount(s[pos..]) else c + charCount(s[b..pos]))
+    else
+        (if (pos < b - pos) charCount(s[0..pos]) else c - charCount(s[pos..b]));
+    it.heap.putHint(s, k, pos);
+    return k;
+}
+
 /// The subcommand that the site `cmd` keeps for the command function
 /// `self`, or null. A site whose second word is a literal keeps the enum
 /// value of its subcommand in `Cmd.sub`, with the address of `self` in
@@ -2275,7 +2345,7 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             var i = try index(it, args[1], n);
             if (std.mem.startsWith(u8, value.trimSpace(try it.str(args[1])), "end")) i +|= 1;
             const at: usize = @intCast(std.math.clamp(i, 0, @as(i64, @intCast(n))));
-            const b = byteOf(s, n, at);
+            const b = byteAt(it, s, n, at);
             return .{ .str = try std.mem.concat(a, u8, &.{ s[0..b], try it.str(args[2]), s[b..] }) };
         },
         .bytelength => {
@@ -2294,7 +2364,8 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             const n = charCountOf(it, s);
             const i = try index(it, args[1], n);
             if (i < 0 or i >= n) return Value.empty;
-            return .{ .str = s[byteOf(s, n, @intCast(i))..byteOf(s, n, @intCast(i + 1))] };
+            const at = byteAt(it, s, n, @intCast(i));
+            return .{ .str = s[at..byteAt(it, s, n, @intCast(i + 1))] };
         },
         .range => {
             if (args.len == 4 and try isGrapheme(it, args[0])) return text_cmd.range(it, try it.str(args[1]), args[2], args[3]);
@@ -2302,7 +2373,8 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             const s = try it.str(args[0]);
             const n = charCountOf(it, s);
             const r = clampRange(try index(it, args[1], n), try index(it, args[2], n), n) orelse return Value.empty;
-            return .{ .str = s[byteOf(s, n, r[0])..byteOf(s, n, r[1] + 1)] };
+            const from = byteAt(it, s, n, r[0]);
+            return .{ .str = s[from..byteAt(it, s, n, r[1] + 1)] };
         },
         .replace => {
             if (args.len != 3 and args.len != 4) return it.wrongArgs("string replace string first last ?string?");
@@ -2316,8 +2388,8 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             first = @max(first, 0);
             last = @min(last, count - 1);
             const mid = if (args.len == 4) try it.str(args[3]) else "";
-            const head = byteOf(s, n, @intCast(first));
-            const tail_at = if (last < first) head else byteOf(s, n, @intCast(last + 1));
+            const head = byteAt(it, s, n, @intCast(first));
+            const tail_at = if (last < first) head else byteAt(it, s, n, @intCast(last + 1));
             return .{ .str = try std.mem.concat(a, u8, &.{ s[0..head], mid, s[tail_at..] }) };
         },
         .equal, .compare => {
@@ -2361,19 +2433,19 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                 if (args.len == 3) {
                     const at = try index(it, args[2], n);
                     if (at >= count) return .{ .int = -1 };
-                    start = byteOf(hay, n, @intCast(@max(at, 0)));
+                    start = byteAt(it, hay, n, @intCast(@max(at, 0)));
                 }
                 const pos = try findFirst(it, hay, start, needle) orelse return .{ .int = -1 };
-                return .{ .int = @intCast(charCount(hay[0..pos])) };
+                return .{ .int = @intCast(charAt(it, hay, n, pos)) };
             }
             var end: usize = hay.len;
             if (args.len == 3) {
                 const at = try index(it, args[2], n);
                 if (at < 0) return .{ .int = -1 };
-                end = byteOf(hay, n, @intCast(@min(at +| 1, count)));
+                end = byteAt(it, hay, n, @intCast(@min(at +| 1, count)));
             }
             const pos = try findLast(it, hay[0..end], needle) orelse return .{ .int = -1 };
-            return .{ .int = @intCast(charCount(hay[0..pos])) };
+            return .{ .int = @intCast(charAt(it, hay, n, pos)) };
         },
         .map => {
             var nocase = false;
