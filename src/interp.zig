@@ -77,6 +77,8 @@ pub const Cmd = struct {
     cache: []Cache,
     line: u32,
     has_expand: bool,
+    /// True for a command of the top level of a file (`Interp.markFile`).
+    direct: bool = false,
     /// The source text of the command, for the error trace.
     text: []const u8 = "",
     resolved: ?*Command = null,
@@ -1354,6 +1356,10 @@ pub const Interp = struct {
     custom_code: u32 = 5,
     /// The line of the command that failed last.
     error_line: u32 = 0,
+    /// The line of the file of the innermost command of an error that
+    /// left a body of a command of the top level of a file, or 0. The
+    /// ztcl program prints it.
+    file_line: u32 = 0,
     /// The trace of the current error: the value of `errorInfo`.
     error_info: std.ArrayList(u8) = .empty,
     in_error: bool = false,
@@ -2440,6 +2446,22 @@ pub const Interp = struct {
     pub fn eval(it: *Interp, text: []const u8) Error!Value {
         const s = try it.compile(try it.alloc().dupe(u8, text));
         return it.evalTop(s);
+    }
+
+    /// `eval` for the text of a file. Tcl runs the commands of the top
+    /// level of a file one by one, with no bytecode, so an error in a
+    /// body of `for`, `while`, or `if` there has the context lines of
+    /// that command in its trace.
+    pub fn evalFile(it: *Interp, text: []const u8) Error!Value {
+        const s = try it.compile(try it.alloc().dupe(u8, text));
+        markFile(s);
+        it.file_line = 0;
+        return it.evalTop(s);
+    }
+
+    /// Marks the commands of `s` as the top level of a file.
+    pub fn markFile(s: *Script) void {
+        for (s.cmds) |*c| c.direct = true;
     }
 
     /// Runs a script at the top level: a `return` ends it with a value.

@@ -1663,12 +1663,15 @@ fn sourceText(it: *Interp, argv: []const Value, path: []const u8, text: []const 
     it.script_name = try a.dupe(u8, path);
     defer it.script_name = saved;
     const script = try it.compile(body);
+    Interp.markFile(script);
     const keep = [_]usize{ @intFromPtr(script), @intFromPtr(text.ptr), @intFromPtr(saved.ptr) };
     return it.evalBody(script, argv, &keep) catch |e| {
         if (e == error.TclReturn and it.ret_level <= 1 and it.ret_code == .ok) return it.result;
         if (e == error.TclError and it.in_error) {
             it.error_info.print(a, "\n    (file \"{s}\" line {d})", .{ path, it.proc_line }) catch {};
         }
+        // A line of this file is not a line of the file around it.
+        it.file_line = 0;
         return e;
     };
 }

@@ -4183,6 +4183,34 @@ test "an error in a literal body of for or try has its line in the script, for t
     }
 }
 
+test "an error in a body of for, while, if, or foreach of the top level of a file has the context lines of tclsh (#627)" {
+    const cases = [_]struct { script: []const u8, file_line: u32, line: u32, trace: []const u8 }{
+        .{ .script = "set a 1\nfor {set i 0} {$i < 3} {incr i} {\n    set x 1\n    set y $nope\n}\n", .file_line = 4, .line = 2, .trace = "can't read \"nope\": no such variable\n    while executing\n\"set y $nope\"\n    (\"for\" body line 3)\n    invoked from within\n\"for {set i 0} {$i < 3} {incr i} {\n    set x 1\n    set y $nope\n}\"" },
+        .{ .script = "set a 1\nwhile {1} {\n    set x 1\n    set y $nope\n}\n", .file_line = 4, .line = 2, .trace = "can't read \"nope\": no such variable\n    while executing\n\"set y $nope\"\n    (\"while\" body line 3)\n    invoked from within\n\"while {1} {\n    set x 1\n    set y $nope\n}\"" },
+        .{ .script = "set a 1\nif {1} {\n    set x 1\n    set y $nope\n}\n", .file_line = 4, .line = 2, .trace = "can't read \"nope\": no such variable\n    while executing\n\"set y $nope\"\n    invoked from within\n\"if {1} {\n    set x 1\n    set y $nope\n}\"" },
+        .{ .script = "set a 1\nforeach i {1 2} {\n    set x 1\n    set y $nope\n}\n", .file_line = 4, .line = 2, .trace = "can't read \"nope\": no such variable\n    while executing\n\"set y $nope\"\n    (\"foreach\" body line 3)\n    invoked from within\n\"foreach i {1 2} {\n    set x 1\n    set y $nope\n}\"" },
+        // A proc compiles its body, as in Tcl: no line of the loop.
+        .{ .script = "proc p {} {\n    for {set i 0} {$i < 2} {incr i} {\n        set y $nope\n    }\n}\np\n", .file_line = 0, .line = 6, .trace = "can't read \"nope\": no such variable\n    while executing\n\"set y $nope\"\n    (procedure \"p\" line 3)\n    invoked from within\n\"p\"" },
+    };
+    for (cases) |c| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try std.testing.expectError(error.TclError, it.evalFile(c.script));
+        try std.testing.expectEqual(c.file_line, it.file_line);
+        try std.testing.expectEqual(c.line, it.proc_line);
+        try std.testing.expectEqualStrings(c.trace, try it.str(it.last_info));
+        // `eval` runs the same text as one script. Tcl compiles its `for`,
+        // `while`, and `if`, so the trace has no line of them.
+        var plain: tcl.Interp = undefined;
+        try plain.init(std.testing.allocator);
+        defer plain.deinit();
+        try std.testing.expectError(error.TclError, plain.eval(c.script));
+        try std.testing.expectEqual(@as(u32, 0), plain.file_line);
+        if (c.file_line != 0 and std.mem.indexOf(u8, c.script, "foreach") == null) try std.testing.expect(std.mem.indexOf(u8, try plain.str(plain.last_info), "invoked from within") == null);
+    }
+}
+
 test "file home, file tildeexpand, and file tempdir of Tcl 9.1 in the root folder" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

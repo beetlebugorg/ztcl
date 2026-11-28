@@ -359,12 +359,14 @@ pub fn Commands(comptime stateOf: fn (*Interp) *State, comptime gpa: std.mem.All
             // (`Interp.evalBody`): the frame keeps the text, the compiled
             // script, and the old script name across the run.
             const script = try it.compile(body);
+            Interp.markFile(script);
             const keep = [_]usize{ @intFromPtr(script), @intFromPtr(body.ptr), @intFromPtr(saved.ptr) };
             return it.evalBody(script, argv, &keep) catch |e| {
                 if (e == error.TclReturn and it.ret_level <= 1 and it.ret_code == .ok) return it.result;
                 if (e == error.TclError and it.in_error) {
                     it.error_info.print(a, "\n    (file \"{s}\" line {d})", .{ path, it.proc_line }) catch {};
                 }
+                it.file_line = 0;
                 return e;
             };
         }
