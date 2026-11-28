@@ -169,7 +169,9 @@ fn listOrFail(it: *Interp, rel: []const u8, what: []const u8) Error![]const []co
 fn deleteTree(it: *Interp, rel: []const u8, force: bool, shown: []const u8) Error!void {
     const a = it.alloc();
     const what = try std.fmt.allocPrint(a, "error deleting \"{s}\": ", .{shown});
-    const st = switch (try fsroot.stat(it, rel)) {
+    // The walk reads each name with `lstat`: a symbolic link to a folder
+    // is a name to remove, and the walk does not go into its target.
+    const st = switch (try fsroot.lstat(it, rel)) {
         .ok => |x| x,
         .err => |e| {
             if (e == .NOENT) return;
@@ -196,7 +198,7 @@ fn deleteTree(it: *Interp, rel: []const u8, force: bool, shown: []const u8) Erro
         const child = try std.fmt.allocPrint(a, "{s}/{s}", .{ top.rel, top.names[top.next] });
         top.next += 1;
         try chargeEntry(it, &meter, child.len);
-        const cst = switch (try fsroot.stat(it, child)) {
+        const cst = switch (try fsroot.lstat(it, child)) {
             .ok => |x| x,
             .err => |e| {
                 if (e == .NOENT) continue;

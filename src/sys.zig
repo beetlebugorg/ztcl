@@ -150,6 +150,12 @@ const darwin = struct {
         return ret(c.fstatat(dir, path, st, @intCast(AT.SYMLINK_NOFOLLOW)));
     }
 
+    /// The data of a name in a folder, or of the target of a symlink
+    /// with that name, as `stat` gives it.
+    pub fn statAtFollow(dir: i32, path: [*:0]const u8, st: *c.Stat) usize {
+        return ret(c.fstatat(dir, path, st, 0));
+    }
+
     pub fn statFd(fd: i32, st: *c.Stat) usize {
         return ret(c.fstat(fd, st));
     }

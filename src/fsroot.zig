@@ -466,7 +466,7 @@ fn lstatHost(it: *Interp, rel: []const u8) Error!StatResult {
 }
 
 /// The data of `rel`. With `follow`, a symbolic link gives the data of
-/// its target on Linux.
+/// its target on Linux and macOS.
 fn statOf(it: *Interp, rel: []const u8, follow: bool) Error!StatResult {
     if (it.fs.host and comptime on_win) return win.hostStat(it, rel);
     if (comptime on_win) return win.stat(it, rel);
@@ -482,7 +482,9 @@ fn statOf(it: *Interp, rel: []const u8, follow: bool) Error!StatResult {
                 .err => |e| return .{ .err = e },
             };
             defer _ = linux.close(p.fd);
-            src = linux.statAt(p.fd, p.base, &st);
+            // The jail follows no symlink, and host mode follows them, as
+            // the stat of tclsh does, except for an lstat.
+            src = if (follow) linux.statAtFollow(p.fd, p.base, &st) else linux.statAt(p.fd, p.base, &st);
         }
         const se = linux.errno(src);
         if (se != .SUCCESS) return .{ .err = se };

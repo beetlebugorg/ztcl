@@ -4478,6 +4478,33 @@ test "file type and file lstat of a symbolic link in host mode give the link, as
     try std.testing.expectEqualStrings("link file link file", try it.str(try it.eval("file lstat $d/lnk l; file stat $d/lnk s; list [file type $d/lnk] [file type $d/n.txt] $l(type) $s(type)")));
 }
 
+test "host mode follows a symbolic link to a folder in stat and mkdir, and the root folder does not" {
+    if (!tcl.fileattr.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    try tcl.fsroot.setHost(&it);
+    _ = try it.eval("set d [file join [pwd] .zig-cache ztcl-follow-test]; file delete -force $d; file mkdir $d/real; cd $d; file link -symbolic lnk real; close [open real/nope-yet w]; file link -symbolic gone real/nope-yet; file delete real/nope-yet");
+    defer _ = it.eval("file delete -force $d") catch {};
+    const top = try std.testing.allocator.dupe(u8, try it.str(try it.eval("file dirname [file dirname $d]")));
+    defer std.testing.allocator.free(top);
+    // As tclsh: stat follows the link, and lstat and `file type` do not.
+    try std.testing.expectEqualStrings("1 link directory link", try it.str(try it.eval("file stat lnk s; file lstat lnk l; list [file isdirectory lnk] [file type lnk] $s(type) $l(type)")));
+    // A link with no target does not exist for stat.
+    try std.testing.expectEqualStrings("0 link", try it.str(try it.eval("list [file exists gone] [file type gone]")));
+    // `file mkdir` goes through the link. macOS has /tmp as such a link.
+    try std.testing.expectEqualStrings("1 1", try it.str(try it.eval("file mkdir lnk/a/b; file mkdir lnk; list [file isdirectory real/a/b] [file isdirectory lnk/a]")));
+    // `file delete -force` removes a link and keeps its target: the
+    // folder `out` and its file stay.
+    try std.testing.expectEqualStrings("0 1 0", try it.str(try it.eval("file mkdir out tree; close [open out/keep.txt w]; file link -symbolic tree/to-out [file join $d out]; file link -symbolic tree/dangling [file join $d out keep.txt]; file delete -force tree; set r [list [file exists tree] [file exists out/keep.txt]]; file link -symbolic one out; file delete one; lappend r [file exists one]")));
+    // The root folder follows no link.
+    _ = try it.eval("cd $d/../..");
+    try std.testing.expectEqualStrings(top, try it.str(try it.eval("pwd")));
+    try tcl.fsroot.setRoot(&it, ".zig-cache/ztcl-follow-test");
+    try std.testing.expectEqualStrings("0 link", try it.str(try it.eval("file lstat lnk l; list [file isdirectory lnk] $l(type)")));
+}
+
 test "file link, readlink, attributes, and a new mtime and atime in host mode and the root folder" {
     if (!tcl.fileattr.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
