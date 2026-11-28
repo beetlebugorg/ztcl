@@ -78,6 +78,10 @@ const darwin = struct {
         return ret(c.recvfrom(fd, buf, @min(n, max_io), flags, addr, alen));
     }
 
+    pub fn sendto(fd: i32, buf: [*]const u8, n: usize, flags: u32, addr: ?*const c.sockaddr, alen: c.socklen_t) usize {
+        return ret(c.sendto(fd, buf, @min(n, max_io), flags, addr, alen));
+    }
+
     pub fn writev(fd: i32, iov: [*]const iovec_const, count: usize) usize {
         return ret(c.writev(fd, iov, @intCast(count)));
     }
