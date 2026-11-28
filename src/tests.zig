@@ -5179,3 +5179,39 @@ test "an ensemble with no map finds an exact subcommand with one lookup" {
     it.compute_limit = 3000;
     try std.testing.expectEqualStrings("alpha:99", try it.str(try it.eval("for {set i 0} {$i < 100} {incr i} {set v [e alpha $i]}; set v")));
 }
+
+test "upvar, namespace upvar, and global in a namespace eval make a variable of the namespace" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cases = [_][2][]const u8{
+        // The three results of the issue: `x 1`, `x 1`, and 1 in tclsh.
+        .{ "namespace eval a {variable ids {x 1}}; namespace eval b {upvar #0 ::a::ids ids}; set b::ids", "x 1" },
+        .{ "namespace eval c {namespace upvar ::a ids ids}; set c::ids", "x 1" },
+        .{ "proc p {} {return [dict exists $c::ids x]}; p", "1" },
+        // The link stays for a later `namespace eval`, and the namespace
+        // lists it.
+        .{ "namespace eval b {set ids}", "x 1" },
+        .{ "list [info exists b::ids] [info exists ::b::ids] [info vars b::*]", "1 1 ::b::ids" },
+        // A write through the link changes the variable that it names.
+        .{ "set b::ids {y 2}; set a::ids", "y 2" },
+        .{ "namespace eval b {lappend ids z}; set a::ids", "y 2 z" },
+        // `upvar 0`, `global`, and a link on a variable of `variable`.
+        .{ "namespace eval d {upvar 0 ::a::ids other}; set d::other", "y 2 z" },
+        .{ "namespace eval e {global gx; set gx 5}; list [set e::gx] [set ::gx]", "5 5" },
+        .{ "namespace eval f {variable v; upvar #0 ::a::ids v}; set f::v", "y 2 z" },
+        // A variable with a value is no link.
+        .{ "namespace eval g {variable w 1}; catch {namespace eval g {upvar #0 ::a::ids w}} m; set m", "variable \"w\" already exists" },
+        // The end of the namespace of the link keeps the other variable.
+        .{ "namespace delete b; list [info exists b::ids] [set a::ids]", "0 {y 2 z}" },
+        // In a proc, a link is a local variable, as before.
+        .{ "proc q {} {upvar #0 ::a::ids ids; return $ids}; list [q] [info exists ::ids]", "{y 2 z} 0" },
+        .{ "namespace eval h {proc r {} {upvar #0 ::a::ids ids; return $ids}}; list [h::r] [info exists h::ids]", "{y 2 z} 0" },
+    };
+    for (cases) |c| {
+        std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0]))) catch |e| {
+            std.debug.print("in: {s}\n", .{c[0]});
+            return e;
+        };
+    }
+}

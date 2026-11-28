@@ -3799,6 +3799,20 @@ pub const Interp = struct {
 
     /// Makes `name` in the current frame a link to `target`.
     pub fn linkVar(it: *Interp, name: []const u8, target: *Var) Error!void {
+        // A `namespace eval` has no variables of its own: its names are
+        // the variables of the namespace. So a link that `upvar`,
+        // `namespace upvar`, or `global` makes there is a variable of the
+        // namespace, as in Tcl: the name with the namespace finds it, and
+        // it stays after the end of the `namespace eval`.
+        if (it.frame.ns != null) {
+            const cell = try it.globalEntry(try it.qualify(name));
+            if (cell == target) return;
+            if (cell.v == .link or cell.v == .undef) {
+                cell.v = .{ .link = target };
+                return;
+            }
+            return it.fail("variable \"{s}\" already exists", .{name});
+        }
         if (it.frame.find(it.alloc(), name)) |i| {
             const e = it.frame.vars.items[i];
             if (e.cell == target) return;
