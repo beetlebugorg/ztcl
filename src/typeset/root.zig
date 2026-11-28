@@ -18,4 +18,5 @@ test {
     _ = knuth;
     _ = md;
     _ = para;
+    _ = @import("cmd.zig");
 }
