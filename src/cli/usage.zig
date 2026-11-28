@@ -21,6 +21,7 @@ pub const main =
     \\       ztcl build [options] -o OUT script.tcl ...    make one program file from scripts
     \\       ztcl compile [options] -o OUT ...             compile to WebAssembly
     \\       ztcl bench [options] [FILE ...]               run benchmarks
+    \\       ztcl doc NAME | -all                          the synopsis and the options of a command
     \\       ztcl bug [--print]                            start a bug report
     \\A subcommand prints its own usage: ztcl SUBCOMMAND --help
     \\

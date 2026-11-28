@@ -1,0 +1,56 @@
+# Writes docs/cli.md, the page of the ztcl program, from the help texts
+# that the program prints. The page and the program then give the same
+# flags.
+#
+#   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/cli-doc.tcl zig-out/bin/ztcl > docs/cli.md
+#
+# CI runs the tool and compares its output with docs/cli.md.
+# SPDX-License-Identifier: BSD-2-Clause
+
+set runner [lindex $argv 0]
+if {$runner eq ""} { puts stderr "usage: cli-doc.tcl RUNNER"; exit 2 }
+# exec takes a full path or a bare name.
+set runner [file normalize $runner]
+
+# The text that `RUNNER WORD... --help` prints. A subcommand that gives
+# its usage with an error code is fine too.
+proc help {args} {
+    catch {exec {*}$args --help 2>@1} text
+    regsub {\nchild process exited abnormally$} $text {} text
+    if {![string match -nocase "us*" $text]} { puts stderr "cli-doc: no usage text from $args: [string range $text 0 80]"; exit 1 }
+    return [string trimright $text]
+}
+
+puts "# The ztcl program"
+puts ""
+puts "This page has each form of the command line of `ztcl`: the subcommands, and each flag of the runner. It comes from the help texts of the program (`ztcl --help` and `ztcl SUBCOMMAND --help`), through `tools/cli-doc.tcl`."
+puts ""
+puts "A script gets no host access by default. `--allow` turns on capabilities, and \[Limits\](limits.md) and \[Quick start\](quickstart.md) tell how. A program with the name `tclsh`, `tclsh9.1`, or `tclsh8.6` acts as tclsh: see \[Run as tclsh\](install.md#run-as-tclsh)."
+puts ""
+puts "## The runner and its flags"
+puts ""
+puts "```text"
+puts [help $runner]
+puts "```"
+
+set subs {
+    debug   {Run a script with probes, a debugger, or the MCP tools of an agent. See [Debugging](debugging.md).}
+    build   {Make one program file from scripts. See [Build a program](build.md).}
+    compile {Compile the procs of a script to WebAssembly. See [WebAssembly](webassembly.md).}
+    code    {The tools of `ztcl::code` for a coding agent. See [ztcl::code](modules/code.md).}
+    bench   {Run the bench procs of `*_bench.tcl` files.}
+    doc     {Print the synopsis, the subcommands, and the options of a command.}
+    env     {Print the settings of the host and of the build.}
+    bug     {Start a bug report with the output of `ztcl env`.}
+    version {Print the version, the Tcl release, the target, and the build mode.}
+}
+foreach {name what} $subs {
+    puts ""
+    puts "## ztcl $name"
+    puts ""
+    puts $what
+    puts ""
+    puts "```text"
+    puts [help $runner $name]
+    puts "```"
+}
