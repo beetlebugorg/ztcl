@@ -16,7 +16,7 @@ const std = @import("std");
 const tcl = @import("ztcl");
 const Io = std.Io;
 
-const usage = "usage: ztcl compile --wasm [--no-inline] [--runtime FILE] [--record FILE]... -o OUT [SCRIPT]...\n";
+pub const usage = "usage: ztcl compile --wasm [--no-inline] [--runtime FILE] [--record FILE]... -o OUT [SCRIPT]...\n";
 
 pub fn run(init: std.process.Init, args: []const []const u8) !u8 {
     const arena = init.arena.allocator();

@@ -674,6 +674,25 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
 
 /// True for `ztcl compile FILE -proc NAME ...`, the compile of a point
 /// proc (`src/cli/compilecmd.zig`). Other forms go to `src/cli/compile.zig`.
+/// The usage text for `ztcl --help`, `ztcl -h`, and a subcommand with
+/// `--help` or `-h` as its first word, or null for each other command
+/// line.
+fn helpText(args: []const [:0]const u8) ?[]const u8 {
+    if (tcl.usage.isHelp(args[1])) return tcl.usage.main;
+    if (args.len < 3 or !tcl.usage.isHelp(args[2])) return null;
+    const subs = [_]struct { []const u8, []const u8 }{
+        .{ "version", "usage: ztcl version\n" },
+        .{ "env", "usage: ztcl env ?-json | NAME ...?\n" },
+        .{ "bug", "usage: ztcl bug ?--print?\n" },
+        .{ "build", @import("buildcmd.zig").usage },
+        .{ "compile", @import("compile.zig").usage ++ @import("compilecmd.zig").usage },
+        .{ "bench", tcl.benchcmd.usage },
+        .{ "debug", tcl.debug.help },
+    };
+    for (subs) |s| if (std.mem.eql(u8, args[1], s[0])) return s[1];
+    return null;
+}
+
 fn isPointCompile(args: []const [:0]const u8) bool {
     for (args) |a| if (std.mem.eql(u8, a, "-proc")) return true;
     return false;
@@ -727,6 +746,16 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         out_w.interface.flush() catch {};
         return;
     }
+    // `ztcl --help`, `ztcl -h`, and `ztcl SUBCOMMAND --help` print the
+    // usage with the exit code 0. `ztcl code --help` is below: it also
+    // prints the commands of `ztcl::code`.
+    if (setup == null and args.len > 1) if (helpText(args)) |text| {
+        var out_buf: [256]u8 = undefined;
+        var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
+        out_w.interface.writeAll(text) catch {};
+        out_w.interface.flush() catch {};
+        return;
+    };
     // `ztcl env` prints the settings of the host and of the build.
     if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "env")) {
         var out_buf: [4096]u8 = undefined;
@@ -960,6 +989,12 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         words[4] = try codecmd.netPolicy(arena, init.environ_map.get("ZTCL_CODE_LLM"));
         words[5] = "--code";
         for (args[2..], words[6..]) |w, *d| d.* = w;
+        // `ztcl code --help`: the forms, then the commands of `help`.
+        if (args.len == 3 and tcl.usage.isHelp(args[2])) {
+            try out.writeAll(tcl.usage.code);
+            try out.flush();
+            words[6] = "help";
+        }
         // Each program of `exec` gets the environment of the runner.
         var env: std.ArrayList([:0]const u8) = .empty;
         var iter = init.environ_map.iterator();
@@ -1323,6 +1358,21 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             i += 1;
             it.mem_limit = try std.fmt.parseInt(usize, args[i], 10);
             continue;
+        }
+        // A word that starts with `--` here is no flag of the runner. It
+        // is no script: the runner does not open a file of that name.
+        if (tcl.usage.isHelp(arg)) {
+            try out.writeAll(tcl.usage.main);
+            return;
+        }
+        if (std.mem.startsWith(u8, arg, "--")) {
+            if (tcl.usage.takesValue(arg)) {
+                try out.print("ztcl: {s} needs a value\n", .{arg});
+            } else {
+                try out.print("ztcl: unknown flag {s}\n{s}", .{ arg, tcl.usage.main });
+            }
+            out.flush() catch {};
+            host.exit(2);
         }
         ran = true;
         const text = h.read(arg, arena) catch |e| {

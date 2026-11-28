@@ -1,0 +1,118 @@
+//! The usage text of the `ztcl` runner, for `--help`, `-h`, and an
+//! unknown flag.
+//!
+//! `main` holds the forms of the command line and one line for each
+//! flag of the runner loop of `main.zig`. `value_flags` are the flags
+//! that read the next word, so the runner can say that a value is
+//! missing. `isHelp` is the test of a help word. A subcommand prints
+//! its own text for `ztcl SUBCOMMAND --help`.
+//!
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+
+pub const main =
+    \\usage: ztcl [flags] script.tcl [flags] [script.tcl ...]
+    \\       ztcl --tclsh [flags] script.tcl [arguments]   the words after the script are its arguments
+    \\       ztcl version                                  the version (also --version)
+    \\       ztcl env [-json | NAME ...]                   the settings of the host and of the build
+    \\       ztcl code [SCRIPT | COMMAND ARG ...]          the tools of ztcl::code with short output
+    \\       ztcl debug [options] script.tcl               run with probes and write a report
+    \\       ztcl build [options] -o OUT script.tcl ...    make one program file from scripts
+    \\       ztcl compile [options] -o OUT ...             compile to WebAssembly
+    \\       ztcl bench [options] [FILE ...]               run benchmarks
+    \\       ztcl bug [--print]                            start a bug report
+    \\A subcommand prints its own usage: ztcl SUBCOMMAND --help
+    \\
+    \\Capabilities and limits:
+    \\  --allow LIST          turn on capabilities, such as file,channels,clock (default: none)
+    \\  --root DIR            keep file and channels inside DIR (default: the paths of the host)
+    \\  --net POLICY          the network policy of socket (default: loopback)
+    \\  --compute N           the compute limit, in compute units
+    \\  --mem BYTES           the memory limit
+    \\  --exec-allow A,B      the programs that exec can run
+    \\  --exec-allow-root A,B the files below the root folder that exec can run
+    \\  --exec-env NAME=VALUE one variable of the environment of each program (give it again for more)
+    \\  --exec-timeout MS     the longest run time of a pipeline (0: no limit)
+    \\  --threads N           the most threads
+    \\  --thread-compute N    the compute limit of one thread
+    \\  --thread-mem BYTES    the memory limit of one thread
+    \\  --threads-compute N   the compute limit of all threads
+    \\  --threads-mem BYTES   the memory limit of all threads
+    \\  --registry-allow K,K  the registry keys of ztcl::win::registry (Windows)
+    \\  --credential-allow S,S the services of ztcl::win::credential (Windows)
+    \\  --keychain-allow S,S  the services of ztcl::mac::keychain (macOS)
+    \\  --defaults-allow D,D  the domains of ztcl::mac::defaults (macOS)
+    \\
+    \\The run:
+    \\  --tcl 8.6|9.1         the Tcl release that the script follows (default 9.1, or ZTCL_TCL)
+    \\  --tclsh               the next word is the script, and the words after it are its arguments
+    \\  --cwd DIR             with --tclsh and --root: the current folder, a folder below the root
+    \\  --library DIR         the value of tcl_library
+    \\  --keep-going          run each command of the file: an error does not stop the file
+    \\  --verbose             with --keep-going, print each error
+    \\  --time                print the run time of each script: the best run of --repeat
+    \\  --repeat N            run each script N times
+    \\  --report              print the compute units and the memory at the end
+    \\
+    \\The collector and the JIT:
+    \\  --gc on|off           turn the collector on or off
+    \\  --gc-stress N         start a collection at each Nth allocation
+    \\  --no-jit              turn the JIT off
+    \\  --jit-threshold N     the calls of a proc before it compiles
+    \\  --no-jit-tier2        turn tier 2 off
+    \\  --jit-tier2-count N   the passes of a loop before tier 2 compiles it
+    \\  --jit-stats           print what compiled
+    \\  --jit-dump DIR        write the code of each compiled function to DIR
+    \\  --jit-stress N        the stress modes of the JIT, for its tests
+    \\  --jit-stress-alloc N  the number of the allocation of the compiler that fails first, for its tests
+    \\
+    \\  --help, -h            print this text
+    \\  --version             print the version
+    \\
+    \\Docs: https://beetlebug.org/ztcl/
+    \\
+;
+
+pub const code =
+    \\usage: ztcl code 'SCRIPT'         run the script and print each result
+    \\       ztcl code COMMAND ARG ...  run one command with the words as they are
+    \\       ztcl code                  run the script of stdin
+    \\The commands:
+    \\
+;
+
+/// The flags of the runner that read the next word.
+pub const value_flags = [_][]const u8{
+    "--allow",          "--root",             "--net",            "--compute",       "--mem",
+    "--exec-allow",     "--exec-allow-root",  "--exec-env",       "--exec-timeout",  "--threads",
+    "--thread-compute", "--thread-mem",       "--threads-compute", "--threads-mem",  "--registry-allow",
+    "--credential-allow", "--keychain-allow", "--defaults-allow", "--tcl",           "--cwd",
+    "--library",        "--repeat",           "--gc",             "--gc-stress",     "--jit-threshold",
+    "--jit-tier2-count", "--jit-dump",        "--jit-stress",     "--jit-stress-alloc", "--iso-handle",
+    "--exe-name",
+};
+
+/// True for `--help` and `-h`.
+pub fn isHelp(word: []const u8) bool {
+    return std.mem.eql(u8, word, "--help") or std.mem.eql(u8, word, "-h");
+}
+
+/// True for a flag of `value_flags`.
+pub fn takesValue(word: []const u8) bool {
+    for (value_flags) |f| if (std.mem.eql(u8, f, word)) return true;
+    return false;
+}
+
+test "each flag with a value has a line in the usage, and the help words" {
+    for (value_flags) |f| {
+        // Two flags are for the tests of the runner and have no line.
+        if (std.mem.eql(u8, f, "--iso-handle") or std.mem.eql(u8, f, "--exe-name")) continue;
+        errdefer std.debug.print("flag: {s}\n", .{f});
+        const needle = try std.fmt.allocPrint(std.testing.allocator, "\n  {s} ", .{f});
+        defer std.testing.allocator.free(needle);
+        try std.testing.expect(std.mem.indexOf(u8, main, needle) != null);
+    }
+    try std.testing.expect(isHelp("--help") and isHelp("-h") and !isHelp("--helpx") and !isHelp("help"));
+    try std.testing.expect(takesValue("--mem") and !takesValue("--no-jit") and !takesValue("--nosuch"));
+}
