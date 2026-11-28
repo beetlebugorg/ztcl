@@ -517,7 +517,16 @@ fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?
         \\}}
     ;
     if (words.len > 0 and (!channels or tclsh_name)) {
-        const text = try host.read(words[0], a);
+        // A script that cannot be read gives the message of tclsh and the
+        // exit code 1.
+        const text = host.read(words[0], a) catch |e| {
+            const why = if (e == error.FileNotFound) "no such file or directory" else @errorName(e);
+            const msg = try std.fmt.allocPrint(a, "couldn't read file \"{s}\": {s}\n", .{ words[0], why });
+            if (comptime chan_ok) {
+                _ = tcl.sys.write(2, msg);
+            } else out.writeAll(msg) catch {};
+            leave(it, 1);
+        };
         it.script_name = words[0];
         _ = it.evalFile(text) catch |e| {
             // A name of tclsh prints the trace of the error and the line
