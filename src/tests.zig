@@ -4957,3 +4957,46 @@ test "the sweep of the script cache leaves no tombstone" {
         try std.testing.expectEqual(@as(usize, 0), tombstones);
     }
 }
+
+test "the end of an object removes its two commands, also after a rename" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The end of an object finds its command and its `my` by name, and
+    // walks the command table only when one of them has a new name or is
+    // gone.
+    const script =
+        \\oo::class create C {method hi {} {return hi}; destructor {lappend ::log x}}
+        \\set log {}; set r {}
+        \\set o [C new]; set ns [info object namespace $o]
+        \\lappend r [$o hi] [llength [info commands $o]] [llength [info commands ${ns}::my]]
+        \\$o destroy
+        \\lappend r [llength [info commands $o]] [llength [info commands ${ns}::my]] [namespace exists $ns] [info object isa object $o]
+        \\set o [C new]; set ns [info object namespace $o]
+        \\rename $o ::foo
+        \\lappend r [foo hi]
+        \\foo destroy
+        \\lappend r [llength [info commands ::foo]] [llength [info commands ${ns}::my]] [namespace exists $ns]
+        \\set o [C new]; set ns [info object namespace $o]
+        \\rename ${ns}::my ${ns}::mine
+        \\$o destroy
+        \\lappend r [llength [info commands $o]] [llength [info commands ${ns}::mine]] [namespace exists $ns]
+        \\set o [C new]; set ns [info object namespace $o]
+        \\rename ${ns}::my {}
+        \\$o destroy
+        \\lappend r [llength [info commands $o]] [namespace exists $ns]
+        \\set o [C new]
+        \\rename $o {}
+        \\lappend r [llength [info commands $o]] [info object isa object $o]
+        \\C create named; set a [C new]; set b [C new]; set c [C new]
+        \\$b destroy; $a destroy
+        \\lappend r [llength [info class instances C]] [expr {$c in [info class instances C]}] [named hi] [llength $log]
+        \\proc $o {} {return proc}
+        \\set p [C new]; $p destroy
+        \\lappend r [$o]
+        \\C destroy
+        \\lappend r [llength [info commands named]] [llength [info commands $c]] [llength $log]
+        \\set r
+    ;
+    try std.testing.expectEqualStrings("hi 1 1 0 0 0 0 hi 0 0 0 0 0 0 0 0 0 0 2 1 hi 7 proc 0 0 10", try it.str(try it.eval(script)));
+}

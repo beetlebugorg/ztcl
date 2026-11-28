@@ -169,8 +169,13 @@ fn has(list: []const *Object, o: *const Object) bool {
 }
 
 fn drop(list: *std.ArrayList(*Object), o: *const Object) void {
-    for (list.items, 0..) |x, i| {
-        if (x == o) {
+    // From the end: an object that ends soon after its start is near
+    // the end of the list of all objects and of the instances of its
+    // class, and a search from the start read each older object.
+    var i = list.items.len;
+    while (i > 0) {
+        i -= 1;
+        if (list.items[i] == o) {
             _ = list.orderedRemove(i);
             return;
         }
@@ -408,8 +413,24 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
     try cmds.chargeEntries(it, st.all.items.len);
     if (o.class.cls) |cc| drop(&cc.instances, o);
     drop(&st.all, o);
+    // The two commands of the object at the names of their start: the
+    // object and its `my`. With both there, no walk of the command table
+    // runs. The walk read each command of the interpreter three times
+    // for each object that ended.
+    var at_start: usize = 0;
+    var my_buf: [512]u8 = undefined;
+    const my_name: ?[]const u8 = std.fmt.bufPrint(&my_buf, "{s}::my", .{o.ns}) catch null;
+    for ([_]?[]const u8{ o.name, my_name }) |name| {
+        const k = name orelse continue;
+        const c = it.commands.get(k) orelse continue;
+        if (c.impl == .native and (c.impl.native == objCmd or c.impl.native == myCmd) and c.ctx == @as(?*anyopaque, o)) {
+            _ = it.commands.remove(k);
+            at_start += 1;
+        }
+    }
+    if (at_start == 2) try cmds.chargeEntries(it, 2);
     // The commands can have new names after a `rename`.
-    while (true) {
+    while (at_start < 2) {
         try cmds.chargeEntries(it, it.commands.count());
         var hit: ?[]const u8 = null;
         var iter = it.commands.iterator();
