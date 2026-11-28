@@ -2809,9 +2809,28 @@ fn foldPrefix(s: []const u8, key: []const u8) ?usize {
 }
 
 fn compareStrings(x: []const u8, y: []const u8, nocase: bool, limit: ?usize) std.math.Order {
-    var i: usize = 0;
-    var j: usize = 0;
-    var n: usize = 0;
+    // The start that the two strings have in common, byte for byte, has
+    // no difference, so the loop of code points starts after it. Two
+    // long strings with a long common start paid one decode of each
+    // string for each character of it.
+    var k = std.mem.indexOfDiff(u8, x, y) orelse return .eq;
+    if (limit) |m| {
+        // The limit counts characters. Only an ASCII start has one
+        // character for each byte.
+        k = @min(k, m);
+        for (x[0..k], 0..) |b, at| if (b >= 0x80) {
+            k = at;
+            break;
+        };
+    } else {
+        // Back to the first byte of the character with the difference:
+        // a byte that is no continuation byte starts a character.
+        while (k > 0 and k < x.len and x[k] & 0xC0 == 0x80) k -= 1;
+        while (k > 0 and k < y.len and y[k] & 0xC0 == 0x80) k -= 1;
+    }
+    var i: usize = k;
+    var j: usize = k;
+    var n: usize = k;
     while (limit == null or n < limit.?) : (n += 1) {
         if (i >= x.len or j >= y.len) {
             if (i >= x.len and j >= y.len) return .eq;

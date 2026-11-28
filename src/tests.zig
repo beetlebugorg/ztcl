@@ -4850,3 +4850,41 @@ test "return -level takes a level above 32 bits" {
         };
     }
 }
+
+test "string compare skips a common start and keeps the order of code points" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cases = [_][2][]const u8{
+        .{ "string compare [string repeat a 1000]x [string repeat a 1000]y", "-1" },
+        .{ "string compare [string repeat a 1000]y [string repeat a 1000]x", "1" },
+        .{ "string compare [string repeat a 1000] [string repeat a 1000]", "0" },
+        .{ "string compare [string repeat a 1000] [string repeat a 1000]b", "-1" },
+        .{ "string compare [string repeat a 1000]b [string repeat a 1000]", "1" },
+        // The difference is in the second or third byte of a character.
+        .{ "string compare ab\\u00e9 ab\\u00e8", "1" },
+        .{ "string compare ab\\u00e8 ab\\u00e9", "-1" },
+        .{ "string compare \\u20ac\\u20ac \\u20ac\\u20ad", "-1" },
+        .{ "string compare \\u20ac\\u2100 \\u20ac\\u20ff", "1" },
+        .{ "string compare \\u00e9 \\u00e9x", "-1" },
+        .{ "string compare \\u00e9z \\u20ac", "-1" },
+        // -length counts characters, also after characters of 2 bytes.
+        .{ "string compare -length 1000 [string repeat a 1000]x [string repeat a 1000]y", "0" },
+        .{ "string compare -length 1001 [string repeat a 1000]x [string repeat a 1000]y", "-1" },
+        .{ "string compare -length 3 \\u00e9\\u00e9\\u00e9a \\u00e9\\u00e9\\u00e9b", "0" },
+        .{ "string compare -length 4 \\u00e9\\u00e9\\u00e9a \\u00e9\\u00e9\\u00e9b", "-1" },
+        .{ "string compare -length 2 a\\u00e9x a\\u00e9y", "0" },
+        .{ "string compare -length 0 a b", "0" },
+        // -nocase with a common start, and with a difference of case in it.
+        .{ "string compare -nocase [string repeat a 100]X [string repeat a 100]x", "0" },
+        .{ "string compare -nocase [string repeat A 100]x [string repeat a 100]Y", "-1" },
+        .{ "string compare -nocase -length 3 \\u00c9\\u00e9ab \\u00e9\\u00c9Ac", "0" },
+        .{ "string compare -nocase ab\\u00c9z ab\\u00e9Y", "1" },
+    };
+    for (cases) |c| {
+        std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0]))) catch |e| {
+            std.debug.print("in: {s}\n", .{c[0]});
+            return e;
+        };
+    }
+}
