@@ -455,7 +455,7 @@ pub const Server = struct {
                 if (ro) return E.ROFS;
                 const valid = rd32(body, 0);
                 var sa: ninep.SetAttr = .{};
-                if (valid & fattr.mode != 0) sa.mode = rd32(body, 68);
+                if (valid & fattr.mode != 0) sa.mode = rd32(body, 68) & ninep.mode_mask;
                 if (valid & fattr.uid != 0) sa.uid = rd32(body, 76);
                 if (valid & fattr.gid != 0) sa.gid = rd32(body, 80);
                 if (valid & fattr.size != 0) sa.size = rd64(body, 16);
@@ -496,7 +496,7 @@ pub const Server = struct {
                 const name = cstr(body[16..]) orelse return E.INVAL;
                 const p = child(&buf, path, name) orelse return E.INVAL;
                 var h: u64 = 0;
-                const e = vt.create(ctx, path, name, ninep.O.WRONLY | ninep.O.EXCL, mode & 0o7777, &h);
+                const e = vt.create(ctx, path, name, ninep.O.WRONLY | ninep.O.EXCL, mode & ninep.mode_mask, &h);
                 if (e != 0) return e;
                 vt.close(ctx, h);
                 return s.entry(p, w);
@@ -506,7 +506,7 @@ pub const Server = struct {
                 if (ro) return E.ROFS;
                 const name = cstr(body[8..]) orelse return E.INVAL;
                 const p = child(&buf, path, name) orelse return E.INVAL;
-                const e = vt.mkdir(ctx, path, name, rd32(body, 0) & 0o7777);
+                const e = vt.mkdir(ctx, path, name, rd32(body, 0) & ninep.mode_mask);
                 if (e != 0) return e;
                 return s.entry(p, w);
             },
@@ -571,7 +571,7 @@ pub const Server = struct {
                 const name = cstr(body[16..]) orelse return E.INVAL;
                 const p = child(&buf, path, name) orelse return E.INVAL;
                 var h: u64 = 0;
-                var e = vt.create(ctx, path, name, flags, rd32(body, 4) & 0o7777, &h);
+                var e = vt.create(ctx, path, name, flags, rd32(body, 4) & ninep.mode_mask, &h);
                 if (e != 0) return e;
                 e = s.entry(p, w);
                 if (e != 0) {
@@ -960,6 +960,9 @@ const MemFs = struct {
     made: bool = false,
     moved: bool = false,
     opens: u32 = 0,
+    /// The last mode that the server gave to `create`, `mkdir`, or
+    /// `setattr`.
+    mode: u32 = 0,
 
     fn attr(kind: u32, ino: u64, size: u64) Attr {
         return .{ .mode = kind | 0o755, .ino = ino, .size = size, .nlink = 1 };
@@ -987,8 +990,9 @@ const MemFs = struct {
         out.* = a.ino;
         return 0;
     }
-    fn create(ctx: *anyopaque, dir: []const u8, name: []const u8, _: u32, _: u32, out: *u64) u32 {
+    fn create(ctx: *anyopaque, dir: []const u8, name: []const u8, _: u32, mode: u32, out: *u64) u32 {
         const m: *MemFs = @ptrCast(@alignCast(ctx));
+        m.mode = mode;
         if (!std.mem.eql(u8, dir, "d") or !std.mem.eql(u8, name, "n")) return E.PERM;
         m.made = true;
         m.opens += 1;
@@ -1024,7 +1028,9 @@ const MemFs = struct {
     fn fsync(_: *anyopaque, _: u64, _: bool) u32 {
         return 0;
     }
-    fn mkdir(_: *anyopaque, _: []const u8, _: []const u8, _: u32) u32 {
+    fn mkdir(ctx: *anyopaque, _: []const u8, _: []const u8, mode: u32) u32 {
+        const m: *MemFs = @ptrCast(@alignCast(ctx));
+        m.mode = mode;
         return E.PERM;
     }
     fn symlink(_: *anyopaque, _: []const u8, _: []const u8, _: []const u8) u32 {
@@ -1042,7 +1048,9 @@ const MemFs = struct {
         m.moved = true;
         return 0;
     }
-    fn setattr(_: *anyopaque, _: []const u8, _: ninep.SetAttr) u32 {
+    fn setattr(ctx: *anyopaque, _: []const u8, sa: ninep.SetAttr) u32 {
+        const m: *MemFs = @ptrCast(@alignCast(ctx));
+        if (sa.mode) |mode| m.mode = mode;
         return 0;
     }
     fn statfs(_: *anyopaque, out: *ninep.StatFs) u32 {
@@ -1744,4 +1752,44 @@ test "fuse: RELEASE of the last handle of a removed file frees its node" {
     try std.testing.expectEqual(@as(i32, 0), try replyStatus(&out, n));
     try std.testing.expect(s.pathOf(node) == null);
     try std.testing.expectEqual(before, s.nodes.count());
+}
+
+test "fuse: a mode of the guest keeps only the permissions and the sticky bit" {
+    var fs: MemFs = .{};
+    var s = testServer(&fs, false);
+    defer s.deinit();
+    var out: [512]u8 = undefined;
+    try startSession(&s, &out);
+    var r = Req.init(op.lookup, 1);
+    _ = s.handle(r.name("d").done(), &out);
+    const d = rd64(&out, 16);
+
+    // CREATE with the set-user-ID, set-group-ID, and sticky bits.
+    r = Req.init(op.create, d);
+    var n = s.handle(r.u32_(ninep.O.RDWR).u32_(0o7755).u32_(0).u32_(0).name("n").done(), &out);
+    try std.testing.expectEqual(@as(i32, 0), try replyStatus(&out, n));
+    try std.testing.expectEqual(@as(u32, 0o1755), fs.mode);
+    const node = rd64(&out, 16);
+
+    // SETATTR of the mode: the mode is at offset 68 of 88 bytes.
+    r = Req.init(op.setattr, node);
+    _ = r.u32_(1).u32_(0).u64_(0).u64_(0);
+    r.n += 68 - 24;
+    _ = r.u32_(0o106711);
+    r.n += 88 - 72;
+    n = s.handle(r.done(), &out);
+    try std.testing.expectEqual(@as(i32, 0), try replyStatus(&out, n));
+    try std.testing.expectEqual(@as(u32, 0o711), fs.mode);
+
+    // MKNOD of a regular file: mode, rdev, umask, padding, name.
+    fs.mode = 0;
+    r = Req.init(op.mknod, d);
+    _ = s.handle(r.u32_(0o104755).u32_(0).u32_(0).u32_(0).name("n").done(), &out);
+    try std.testing.expectEqual(@as(u32, 0o755), fs.mode);
+
+    // MKDIR: mode, umask, name. The file system of the tests refuses it
+    // after it has the mode.
+    r = Req.init(op.mkdir, d);
+    _ = s.handle(r.u32_(0o2775).u32_(0).name("m").done(), &out);
+    try std.testing.expectEqual(@as(u32, 0o775), fs.mode);
 }

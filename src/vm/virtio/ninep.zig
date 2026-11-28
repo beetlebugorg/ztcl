@@ -111,6 +111,12 @@ pub const Time = struct { sec: u64 = 0, nsec: u64 = 0 };
 
 /// A change of the attributes of a file. A null field stays as it is.
 /// `now` sets the time to the time of the host.
+/// The bits of a file mode that a guest can set on a file of the host:
+/// the permissions and the sticky bit. The set-user-ID and set-group-ID
+/// bits stay off: a file of the share with one of them gives each user
+/// of the host who runs it the rights of the owner of the share.
+pub const mode_mask: u32 = 0o1777;
+
 pub const SetAttr = struct {
     mode: ?u32 = null,
     uid: ?u32 = null,
@@ -488,7 +494,7 @@ pub const Server = struct {
                 const mt: Time = .{ .sec = r.u64_() orelse return E.PROTO, .nsec = r.u64_() orelse return E.PROTO };
                 if (ro) return E.ROFS;
                 var sa: SetAttr = .{};
-                if (valid & 1 != 0) sa.mode = mode & 0o7777;
+                if (valid & 1 != 0) sa.mode = mode & mode_mask;
                 if (valid & 2 != 0) sa.uid = uid;
                 if (valid & 4 != 0) sa.gid = gid;
                 if (valid & 8 != 0) sa.size = size;
@@ -536,7 +542,7 @@ pub const Server = struct {
                 var buf: [max_path]u8 = undefined;
                 const np = child(&buf, f.path, name) orelse return E.INVAL;
                 var h: u64 = 0;
-                var e = vt.create(ctx, f.path, name, flags & (O.ACCMODE | O.TRUNC | O.APPEND | O.EXCL | O.SYNC | O.DSYNC), mode & 0o7777, &h);
+                var e = vt.create(ctx, f.path, name, flags & (O.ACCMODE | O.TRUNC | O.APPEND | O.EXCL | O.SYNC | O.DSYNC), mode & mode_mask, &h);
                 if (e != 0) return e;
                 var a: Attr = .{};
                 e = s.stat(np, &a);
@@ -602,7 +608,7 @@ pub const Server = struct {
                 if (ro) return E.ROFS;
                 var buf: [max_path]u8 = undefined;
                 const np = child(&buf, f.path, name) orelse return E.INVAL;
-                var e = vt.mkdir(ctx, f.path, name, mode & 0o7777);
+                var e = vt.mkdir(ctx, f.path, name, mode & mode_mask);
                 if (e != 0) return e;
                 var a: Attr = .{};
                 e = s.stat(np, &a);
@@ -876,6 +882,8 @@ const MemFs = struct {
     len: usize = 5,
     made: bool = false,
     opens: u32 = 0,
+    /// The last mode that the server gave to `create` or `setattr`.
+    mode: u32 = 0,
 
     fn attr(kind: u32, ino: u64, size: u64) Attr {
         return .{ .mode = kind | 0o755, .ino = ino, .size = size, .nlink = 1 };
@@ -894,8 +902,9 @@ const MemFs = struct {
         out.* = a.ino;
         return 0;
     }
-    fn create(ctx: *anyopaque, dir: []const u8, name: []const u8, _: u32, _: u32, out: *u64) u32 {
+    fn create(ctx: *anyopaque, dir: []const u8, name: []const u8, _: u32, mode: u32, out: *u64) u32 {
         const m: *MemFs = @ptrCast(@alignCast(ctx));
+        m.mode = mode;
         if (!std.mem.eql(u8, dir, "d") or !std.mem.eql(u8, name, "n")) return E.PERM;
         m.made = true;
         m.opens += 1;
@@ -946,7 +955,9 @@ const MemFs = struct {
     fn rename(_: *anyopaque, _: []const u8, _: []const u8, _: []const u8, _: []const u8) u32 {
         return E.PERM;
     }
-    fn setattr(_: *anyopaque, _: []const u8, _: SetAttr) u32 {
+    fn setattr(ctx: *anyopaque, _: []const u8, sa: SetAttr) u32 {
+        const m: *MemFs = @ptrCast(@alignCast(ctx));
+        if (sa.mode) |mode| m.mode = mode;
         return 0;
     }
     fn statfs(_: *anyopaque, out: *StatFs) u32 {
@@ -1156,4 +1167,25 @@ test "ninep: create, write, and a read-only share" {
     r = call(&ro, m.u32_(0).u32_(O.RDWR).done(), &out);
     try std.testing.expectEqual(@as(u8, r_lerror), r[4]);
     try std.testing.expectEqual(@as(u32, E.ROFS), std.mem.readInt(u32, r[7..11], .little));
+}
+
+test "ninep: a mode of the guest keeps only the permissions and the sticky bit" {
+    var fs: MemFs = .{};
+    var s = testServer(&fs, false);
+    defer s.deinit();
+    var out: [512]u8 = undefined;
+    var m = Msg.init(t_attach);
+    _ = call(&s, m.u32_(0).u32_(~@as(u32, 0)).str("").str("").u32_(0).done(), &out);
+    m = Msg.init(t_walk);
+    _ = call(&s, m.u32_(0).u32_(1).u16_(1).str("d").done(), &out);
+    // A create with the set-user-ID, set-group-ID, and sticky bits.
+    m = Msg.init(t_lcreate);
+    var r = call(&s, m.u32_(1).str("n").u32_(O.RDWR).u32_(0o7755).u32_(0).done(), &out);
+    try std.testing.expectEqual(@as(u8, t_lcreate + 1), r[4]);
+    try std.testing.expectEqual(@as(u32, 0o1755), fs.mode);
+    // A setattr of the mode: fid, valid, mode, uid, gid, size, 2 times.
+    m = Msg.init(t_setattr);
+    r = call(&s, m.u32_(1).u32_(1).u32_(0o106711).u32_(0).u32_(0).u64_(0).u64_(0).u64_(0).u64_(0).u64_(0).done(), &out);
+    try std.testing.expectEqual(@as(u8, t_setattr + 1), r[4]);
+    try std.testing.expectEqual(@as(u32, 0o711), fs.mode);
 }
