@@ -1018,6 +1018,10 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
                 try out.print("{s}:{d}: {s}\n", .{ arg, fileLine(&it, e), msg });
                 out.flush() catch {};
                 if (e == error.TclError) traceOut(&it, arg, msg);
+                if (e == error.TclError) if (tcl.pkg.hintTk(msg)) |hint| {
+                    try out.print("hint: {s}\n", .{hint});
+                    out.flush() catch {};
+                };
                 if (e == error.TclError and !it.tcl9()) {
                     if (tcl.tcl9.hint86(arena, msg) catch null) |hint| {
                         try out.print("hint: {s}\n", .{hint});

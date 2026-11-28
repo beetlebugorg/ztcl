@@ -530,3 +530,20 @@ fn cmdPackageSmall(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     words[1] = .{ .str = sub.? };
     return cmdPackage(it, words, cmd);
 }
+
+/// The hint of the `ztcl` program for the error `msg` of a script that
+/// needs the package Tk, or null. ztcl has no Tk. The `ztk` program has
+/// it.
+pub fn hintTk(msg: []const u8) ?[]const u8 {
+    const lead = "can't find package Tk";
+    if (!std.mem.startsWith(u8, msg, lead)) return null;
+    if (msg.len > lead.len and msg[lead.len] != ' ') return null;
+    return "ztcl has no Tk: run the script with ztk";
+}
+
+test "hintTk names ztk for a missing package Tk" {
+    try std.testing.expectEqualStrings("ztcl has no Tk: run the script with ztk", hintTk("can't find package Tk").?);
+    try std.testing.expect(hintTk("can't find package Tk 8.6") != null);
+    try std.testing.expect(hintTk("can't find package Tktable") == null);
+    try std.testing.expect(hintTk("can't find package http") == null);
+}

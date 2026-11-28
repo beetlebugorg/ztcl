@@ -37,6 +37,7 @@ pub const heap = @import("heap.zig");
 pub const gc = @import("gc.zig");
 pub const coro = @import("coro.zig");
 pub const tcl9 = @import("tcl9.zig");
+pub const pkg = @import("pkg.zig");
 pub const more = @import("more.zig");
 pub const regex = @import("regex.zig");
 pub const fsroot = @import("fsroot.zig");
