@@ -160,3 +160,62 @@ jobs:
           git add Formula/ztcl.rb
           git diff --cached --quiet || git commit -m "ztcl $v"
           git push
+
+  # Without the token, the release stays and the bucket keeps its version.
+  scoop:
+    name: Scoop bucket
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Update the bucket
+        env:
+          BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -eu
+          if [ -z "$BUCKET_TOKEN" ]; then
+            echo "::warning::SCOOP_BUCKET_TOKEN is not set: the bucket is not updated"
+            exit 0
+          fi
+          v="${TAG#v}"
+          git clone --depth 1 "https://x-access-token:$BUCKET_TOKEN@github.com/$OWNER/scoop-bucket" "$RUNNER_TEMP/bucket"
+          sh packaging/scoop/bucket.sh "$v" dist "$RUNNER_TEMP/bucket"
+          cd "$RUNNER_TEMP/bucket"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bucket/ztcl.json
+          git diff --cached --quiet || git commit -m "ztcl $v"
+          git push
+
+  # The manifests are an artifact of the run. A person sends them to
+  # microsoft/winget-pkgs: docs/dev/release.md has the steps.
+  winget:
+    name: winget manifests
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Write the manifests
+        run: |
+          set -eu
+          sh packaging/winget/manifests.sh "${TAG#v}" dist winget
+          echo "::warning::The winget manifests are in the artifact winget-manifests: send them to microsoft/winget-pkgs by hand"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: winget-manifests
+          path: winget

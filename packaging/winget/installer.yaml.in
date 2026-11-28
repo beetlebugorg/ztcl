@@ -1,0 +1,15 @@
+# The ztcl manifest. packaging/winget/manifests.sh in the ztcl repository writes this file for each release.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: Beetlebug.ztcl
+PackageVersion: @VERSION@
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+- RelativeFilePath: ztcl-@VERSION@-x86_64-windows\ztcl.exe
+  PortableCommandAlias: ztcl
+Installers:
+- Architecture: x64
+  InstallerUrl: @RELEASES@/ztcl-@VERSION@-x86_64-windows.zip
+  InstallerSha256: @SHA_X86_64_WINDOWS@
+ManifestType: installer
+ManifestVersion: 1.6.0
