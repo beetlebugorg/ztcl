@@ -1,6 +1,7 @@
 //! Values of the Tcl interpreter.
 //!
-//! A value is an integer, a double, a string, or a list. Each kind has
+//! A value is an integer, a double, a string, a list, or a tensor
+//! (`tensor/value.zig`). Each kind has
 //! one exact string form, and `toStr` makes that string only on demand.
 //! A script cannot see the kind: `toStr` of a value, parsed again, gives
 //! an equal value.
@@ -14,12 +15,17 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
+pub const tensor = @import("tensor/value.zig");
+pub const Tensor = tensor.Tensor;
 
 pub const Value = union(enum) {
     int: i64,
     double: f64,
     str: []const u8,
     list: List,
+    /// A typed buffer of numbers. The tag comes last, so the tags of the
+    /// other kinds keep their numbers (`jit/layout.zig`).
+    tensor: *Tensor,
 
     pub const empty: Value = .{ .str = "" };
 
@@ -41,6 +47,7 @@ pub const Value = union(enum) {
             },
             .double => |d| formatDouble(a, d),
             .list => |l| listToString(a, l.items()),
+            .tensor => |t| t.text(a),
         };
     }
 
@@ -51,6 +58,7 @@ pub const Value = union(enum) {
             .double => null,
             .str => |s| parseInt(s),
             .list => |l| if (l.len == 1) l.items()[0].asInt() else null,
+            .tensor => null,
         };
     }
 
@@ -64,6 +72,7 @@ pub const Value = union(enum) {
                 return null;
             },
             .list => |l| return if (l.len == 1) l.items()[0].asNumber() else null,
+            .tensor => return null,
         }
     }
 
@@ -77,6 +86,7 @@ pub const Value = union(enum) {
                 return one;
             },
             .str => |s| return parseList(a, s),
+            .tensor => |t| return tensorItems(a, t),
         }
     }
 
@@ -97,6 +107,19 @@ pub const Value = union(enum) {
         };
     }
 };
+
+/// The four elements of the string form of a tensor: `tensor`, the
+/// dtype, the shape, and the values. The last two are views of the kept
+/// string form.
+fn tensorItems(a: Allocator, t: *Tensor) Allocator.Error![]const Value {
+    const p = try t.parts(a);
+    const out = try a.alloc(Value, 4);
+    out[0] = .{ .str = "tensor" };
+    out[1] = .{ .str = t.dtype.name() };
+    out[2] = .{ .str = p[0] };
+    out[3] = .{ .str = p[1] };
+    return out;
+}
 
 /// The decimal text of an integer. It writes two digits at each step.
 pub fn writeInt(buf: *[24]u8, i: i64) []const u8 {
@@ -807,6 +830,7 @@ pub fn listToString(a: Allocator, items: []const Value) Allocator.Error![]const 
             .int => |i| try out.print(a, "{d}", .{i}),
             .double => |d| try out.appendSlice(a, try formatDouble(a, d)),
             .str => |s| try appendElement(a, &out, s, n == 0),
+            .tensor => |t| try appendElement(a, &out, try t.text(a), n == 0),
             .list => unreachable,
         }
     }
@@ -837,6 +861,7 @@ fn nestedToString(a: Allocator, items: []const Value) Allocator.Error![]const u8
             .int => |i| try cur.out.print(a, "{d}", .{i}),
             .double => |d| try cur.out.appendSlice(a, try formatDouble(a, d)),
             .str => |s| try appendElement(a, &cur.out, s, cur.n == 0),
+            .tensor => |t| try appendElement(a, &cur.out, try t.text(a), cur.n == 0),
             .list => |l| {
                 // The append can move the records, so `cur` is read again.
                 try stack.append(a, .{ .items = l.items() });

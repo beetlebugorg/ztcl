@@ -770,6 +770,7 @@ pub fn encodeValue(a: Allocator, out: *std.ArrayList(u8), v: Value, depth: u32, 
             try out.appendSlice(a, &std.mem.toBytes(std.mem.nativeToLittle(u64, @bitCast(d))));
         },
         .str => |s| try encodeStr(a, out, s),
+        .tensor => |t| try encodeTensor(a, out, t.dtype, t.dims(), t.bytes()),
         .list => |l| {
             if (depth >= max_depth) return encodeStr(a, out, try strOf(ctx, v));
             const items = l.items();
@@ -778,6 +779,41 @@ pub fn encodeValue(a: Allocator, out: *std.ArrayList(u8), v: Value, depth: u32, 
             for (items) |x| try encodeValue(a, out, x, depth + 1, ctx, strOf);
         },
     }
+}
+
+/// A tensor in a payload: `t`, the dtype, the rank, each dimension as a
+/// u32, the byte count as a u64, and the bytes of the elements.
+pub fn encodeTensor(a: Allocator, out: *std.ArrayList(u8), dtype: value.tensor.DType, dims: []const u32, bytes: []const u8) Allocator.Error!void {
+    try out.append(a, 't');
+    try out.append(a, @backingInt(dtype));
+    try out.append(a, @intCast(dims.len));
+    for (dims) |d| try out.appendSlice(a, &std.mem.toBytes(std.mem.nativeToLittle(u32, d)));
+    try out.appendSlice(a, &std.mem.toBytes(std.mem.nativeToLittle(u64, bytes.len)));
+    try out.appendSlice(a, bytes);
+}
+
+pub const TensorHead = struct {
+    dtype: value.tensor.DType,
+    rank: u8,
+    shape: [value.tensor.max_rank]u32,
+    bytes: []const u8,
+};
+
+/// Reads a tensor after its tag `t`. Gives `error.Protocol` for a bad
+/// dtype, a rank above the limit, or a byte count that is not the count
+/// of the shape.
+pub fn decodeTensor(r: *Reader) Error!TensorHead {
+    const dt = (try r.take(1))[0];
+    if (dt > @backingInt(value.tensor.DType.i32)) return error.Protocol;
+    const rank = (try r.take(1))[0];
+    if (rank > value.tensor.max_rank) return error.Protocol;
+    var h: TensorHead = .{ .dtype = @fromBackingInt(@intCast(dt)), .rank = rank, .shape = @splat(0), .bytes = &.{} };
+    for (h.shape[0..rank]) |*d| d.* = try r.int(u32);
+    const n = try r.int(u64);
+    const want = std.math.mul(usize, value.tensor.countOf(h.shape[0..rank]) orelse return error.Protocol, h.dtype.size()) catch return error.Protocol;
+    if (n != want) return error.Protocol;
+    h.bytes = try r.take(want);
+    return h;
 }
 
 fn encodeStr(a: Allocator, out: *std.ArrayList(u8), s: []const u8) Allocator.Error!void {
@@ -805,6 +841,15 @@ pub fn decodeValue(a: Allocator, r: *Reader, depth: u32) Error!Value {
             const buf = try a.alloc(Value, n);
             for (buf) |*x| x.* = try decodeValue(a, r, depth + 1);
             return value.wrapList(a, buf);
+        },
+        't' => {
+            const h = try decodeTensor(r);
+            const t = value.tensor.create(a, h.dtype, h.shape[0..h.rank]) catch |e| switch (e) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.TooLarge => return error.Protocol,
+            };
+            @memcpy(t.bytes(), h.bytes);
+            return .{ .tensor = t };
         },
         else => return error.Protocol,
     }

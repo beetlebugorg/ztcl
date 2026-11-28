@@ -66,7 +66,7 @@ ztcl uses the Zig standard library and libghostty-vt (the module `ztcl::vt`, [re
 
 ## Values
 
-A value is a tagged union: an integer (64 bits), a double, a string, or a list.
+A value is a tagged union: an integer (64 bits), a double, a string, a list, or a tensor.
 
 - A script cannot see the tag. Each kind has one exact string form, and `toStr` makes the string only on demand.
 - A literal keeps its text. `0x10` stays the string `0x10` until a command reads it as a number. A literal that is a canonical decimal integer becomes an int at parse time, because its string form is the same text.
@@ -77,6 +77,7 @@ A value is a tagged union: an integer (64 bits), a double, a string, or a list.
 - A big integer is a string with canonical decimal text. An integer that fits in 64 bits is always an `int`. The integer operators check for overflow and call `bigint.zig` only on an overflow. The decimal text comes from repeated division of the limbs by 10^19, with a multiply by the reciprocal in place of a hardware divide. The parse of decimal text multiplies the limbs by 10^19 and adds 19 digits at each step.
 - `llength` and `lindex` keep the parse of a string in a table with 16 places. A string of at least 32 bytes goes in the table at its second read at the same address. An entry has a private copy of the text. The first hit after a collection compares the string with that copy. Between two collections no block is freed, so a hit with the same address and length needs no compare. A collection also clears the table.
 - A new list is one block: the list object, then its buffer.
+- A tensor (`tensor/value.zig`) has a dtype (f32, f64, or i32), a shape of at most 8 dimensions, and its elements in a heap block with an alignment of 4, so a scan of the collector does not read them. A tensor never changes after the command that makes it, so a copy is a copy of the pointer. Its string form is the list `tensor DTYPE SHAPE VALUES`, made at the first `toStr` and kept, and it reads back to the same bits. `asList` gives the four elements as views of that text. A thread copy, the protocol of an isolated thread, and `compact` copy the dtype, the shape, and the bytes. The commands are in `ztcl::tensor` (`tensor/cmd.zig`).
 - `append` writes after the string when the string ends at the used part of its buffer. Other views of the buffer stay correct, because their bytes do not change.
 
 ## The parser and the compiled form

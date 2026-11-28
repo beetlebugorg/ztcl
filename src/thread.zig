@@ -226,12 +226,15 @@ pub const Shared = union(enum) {
     double: f64,
     str: []u8,
     list: std.ArrayList(Shared),
+    /// A tensor: its dtype, its shape, and a copy of its elements.
+    tensor: SharedTensor,
 
     pub const empty: Shared = .{ .str = &.{} };
 
     pub fn deinit(s: *Shared, a: Allocator) void {
         switch (s.*) {
             .str => |t| a.free(t),
+            .tensor => |t| a.free(t.bytes),
             .list => |*l| {
                 for (l.items) |*x| x.deinit(a);
                 l.deinit(a);
@@ -245,6 +248,7 @@ pub const Shared = union(enum) {
         return switch (s) {
             .int, .double => s,
             .str => |t| .{ .str = try a.dupe(u8, t) },
+            .tensor => |t| .{ .tensor = .{ .dtype = t.dtype, .rank = t.rank, .shape = t.shape, .bytes = try a.dupe(u8, t.bytes) } },
             .list => |l| blk: {
                 var out: std.ArrayList(Shared) = try .initCapacity(a, l.items.len);
                 errdefer {
@@ -262,6 +266,13 @@ pub const Shared = union(enum) {
 const max_share_depth = 200;
 
 /// The error of a group allocation that passed the total limit.
+pub const SharedTensor = struct {
+    dtype: value.tensor.DType,
+    rank: u8,
+    shape: [value.tensor.max_rank]u32,
+    bytes: []u8,
+};
+
 pub const ShareError = error{ OutOfMemory, GroupFull };
 
 /// Copies `v` to memory of the group allocator `a`. `it` makes the
@@ -275,6 +286,7 @@ fn shareDepth(a: Allocator, it: *Interp, v: Value, depth: u32) ShareError!Shared
         .int => |i| return .{ .int = i },
         .double => |d| return .{ .double = d },
         .str => |s| return .{ .str = a.dupe(u8, s) catch return error.GroupFull },
+        .tensor => |t| return .{ .tensor = .{ .dtype = t.dtype, .rank = t.rank, .shape = t.shape, .bytes = a.dupe(u8, t.bytes()) catch return error.GroupFull } },
         .list => |l| {
             if (depth >= max_share_depth) {
                 const s = try it.str(v);
@@ -298,6 +310,11 @@ pub fn unshare(it: *Interp, s: Shared) Allocator.Error!Value {
         .int => |i| .{ .int = i },
         .double => |d| .{ .double = d },
         .str => |t| .{ .str = try it.alloc().dupe(u8, t) },
+        .tensor => |t| blk: {
+            const n = value.tensor.create(it.alloc(), t.dtype, t.shape[0..t.rank]) catch return error.OutOfMemory;
+            @memcpy(n.bytes(), t.bytes);
+            break :blk .{ .tensor = n };
+        },
         .list => |l| blk: {
             const buf = try it.alloc().alloc(Value, l.items.len);
             for (l.items, buf) |x, *b| b.* = try unshare(it, x);

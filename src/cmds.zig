@@ -269,7 +269,7 @@ fn joinWords(it: *Interp, args: []const Value) Error!?[]const Value {
     for (args) |v| n += switch (v) {
         .list => |l| l.len,
         .int, .double => 1,
-        .str => return null,
+        .str, .tensor => return null,
     };
     if (n == 0) return null;
     const words = try it.alloc().alloc(Value, n);
@@ -773,6 +773,7 @@ fn sameValue(a: Value, b: Value) bool {
         .double => |x| b == .double and @as(u64, @bitCast(b.double)) == @as(u64, @bitCast(x)),
         .str => |x| b == .str and b.str.ptr == x.ptr and b.str.len == x.len,
         .list => |x| b == .list and b.list.obj == x.obj and b.list.len == x.len,
+        .tensor => |x| b == .tensor and b.tensor == x,
     };
 }
 
