@@ -557,6 +557,8 @@ pub const Bridge = struct {
     root: []const u8 = "",
     cwd: []const u8 = "",
     host_files: bool = false,
+    /// `-write`: the paths that the child can change, in `gpa`.
+    write: [][]const u8 = &.{},
     /// True when the creator has the JIT on, so the child turns it on.
     jit: bool = false,
     /// The memory limit of the thread, for the watch of the parent.
@@ -625,7 +627,7 @@ fn rootOf(it: *Interp) *Interp {
 /// reaches the host (`vm_masked`), since the guest has no files, sockets,
 /// or processes of the host. With `guest` unikernel, the child is the
 /// ztcl unikernel (`isouk.zig`).
-pub fn prepare(it: *Interp, w: *Worker, st: anytype, host_files: bool, vm: bool, guest: thread.Guest) Error!*Bridge {
+pub fn prepare(it: *Interp, w: *Worker, st: anytype, host_files: bool, write: []const []const u8, vm: bool, guest: thread.Guest) Error!*Bridge {
     if (comptime !supported) return it.failCode("ZTCL ISOLATION LEVEL", "the level process is not available on this platform yet", .{});
     const root = rootOf(it);
     var vm_spawner: ?Spawner = null;
@@ -648,7 +650,34 @@ pub fn prepare(it: *Interp, w: *Worker, st: anytype, host_files: bool, vm: bool,
         return it.failCode("ZTCL ISOLATION HOSTFILES", "host file mode is not available in an isolated thread: give the thread a root folder, or pass -files host", .{});
     if (host_files and !root.fs.host)
         return it.failCode("ZTCL ISOLATION HOSTFILES", "-files host needs a creator in host mode", .{});
+    // A program needs the files of the system, which the new root of
+    // the root mode does not have.
+    const exec_bit = @backingInt(interp.Capability.exec);
+    if (!vm and st.caps & exec_bit != 0 and !host_files)
+        return it.failCode("ZTCL ISOLATION HOSTFILES", "exec in an isolated thread needs -files host", .{});
+    if (write.len > 0 and (vm or st.caps & exec_bit == 0))
+        return it.fail("-write needs the exec capability in the thread and -isolation process", .{});
+    if (comptime on_win) if (write.len > 0)
+        return it.failCode("ZTCL ISOLATION LEVEL", "-write is not available on Windows yet", .{});
+    if (write.len > max_write) return it.fail("-write has more than {d} paths", .{max_write});
+    // With no host files the child of Linux has no Landlock rules, and
+    // -write must not have a meaning on one system only.
+    if (write.len > 0 and !(host_files and st.caps & file_bits != 0))
+        return it.fail("-write needs -files host and the file capability in the thread", .{});
     const g = w.group;
+    var wl: [][]const u8 = &.{};
+    var n_wl: usize = 0;
+    errdefer {
+        for (wl[0..n_wl]) |p| g.gpa.free(p);
+        if (wl.len > 0) g.gpa.free(wl);
+    }
+    if (write.len > 0) {
+        wl = try g.gpa.alloc([]const u8, write.len);
+        for (write, wl) |p, *d| {
+            d.* = try g.gpa.dupe(u8, p);
+            n_wl += 1;
+        }
+    }
     const b = try g.gpa.create(Bridge);
     b.* = .{
         .gpa = g.gpa,
@@ -662,6 +691,7 @@ pub fn prepare(it: *Interp, w: *Worker, st: anytype, host_files: bool, vm: bool,
         .host_files = host_files and st.caps & file_bits != 0,
         .jit = st.jit != null,
         .mem_limit = st.mem_limit,
+        .write = wl,
     };
     return b;
 }
@@ -695,7 +725,13 @@ fn prepareVm(it: *Interp, w: *Worker, st: anytype) Error!*Bridge {
 pub fn unprepare(b: *Bridge) void {
     if (b.unikernel) |p| b.gpa.free(p);
     if (b.real_root) |r| b.gpa.free(r);
+    freeWrite(b);
     b.gpa.destroy(b);
+}
+
+fn freeWrite(b: *Bridge) void {
+    for (b.write) |w| b.gpa.free(w);
+    if (b.write.len > 0) b.gpa.free(b.write);
 }
 
 /// The error of a failed start. It frees the bridge.
@@ -763,12 +799,21 @@ fn spawnSandbox(b: *Bridge, runner: []const u8) ?Fd {
         .args = &.{},
         .root = if (files) b.root else null,
         .host_files = b.host_files,
+        .exec = b.caps & @backingInt(interp.Capability.exec) != 0,
         .net = net,
         .limits = .{ .mem_bytes = sandboxMem(b.mem) },
     }) catch return null;
     const h = c.takePipe();
     b.win = c;
     return h;
+}
+
+/// The cgroup limits of a child. A child with `exec` runs programs, so
+/// it gets more processes and no CPU limit.
+fn limitsLinux(b: *const Bridge) isol.Limits {
+    if (b.caps & @backingInt(interp.Capability.exec) != 0)
+        return .{ .mem_bytes = sandboxMem(b.mem), .pids = 4096, .cpu_pct = 0 };
+    return .{ .mem_bytes = sandboxMem(b.mem) };
 }
 
 /// Starts `runner --iso-fd 3` in the namespaces, the cgroup, and the
@@ -783,7 +828,7 @@ fn spawnLinux(b: *Bridge, runner: []const u8) ?Fd {
         .host_files = files and b.host_files,
         .net = b.caps & @backingInt(interp.Capability.socket) != 0,
         .zones = b.caps & @backingInt(interp.Capability.clock) != 0,
-        .limits = .{ .mem_bytes = sandboxMem(b.mem) },
+        .limits = limitsLinux(b),
     }) catch |e| {
         b.err = isol.message(e);
         if (e != error.OutOfMemory and e != error.SpawnFailed) b.err_code = "ZTCL ISOLATION LEVEL";
@@ -1013,17 +1058,19 @@ fn sendStart(b: *Bridge, st: anytype) bool {
     o.int(u64, st.mem_limit) catch return false;
     o.list.append(a, b.hosts) catch return false;
     o.str(b.w.script) catch return false;
-    startTail(&o, b.root, b.cwd, b.host_files, b.jit) catch return false;
+    startTail(&o, b.root, b.cwd, b.host_files, b.jit, b.write) catch return false;
     return b.link.write(a, .start, 0, o.list.items);
 }
 
 /// The fields of `START` after the script: the root folder, the current
 /// folder, `files`, and `jit`.
-fn startTail(o: *Out, root: []const u8, cwd: []const u8, host_files: bool, jit_on: bool) !void {
+fn startTail(o: *Out, root: []const u8, cwd: []const u8, host_files: bool, jit_on: bool, write: []const []const u8) !void {
     try o.str(root);
     try o.str(cwd);
     try o.list.append(o.a, if (host_files) 1 else 0);
     try o.list.append(o.a, if (jit_on) 1 else 0);
+    try o.int(u32, @intCast(write.len));
+    for (write) |p| try o.str(p);
 }
 
 /// Forwards the queue of the worker to the child until the child ends.
@@ -1265,6 +1312,7 @@ fn endBridge(w: *Worker, b: *Bridge, reader: ?std.Thread) void {
     while (it.next()) |e| thread.replyFailed(g, e.value_ptr.from, e.value_ptr.seq);
     b.pending.deinit(a);
     if (b.real_root) |r| a.free(r);
+    freeWrite(b);
     if (b.unikernel) |p| a.free(p);
     if (b.meter) |m| {
         var c = b.child_counts;
@@ -1423,7 +1471,23 @@ fn childEnd(c: *Child) void {
     g.lock.unlock();
 }
 
-const StartIn = struct { id: u64, caps: u32, compute: u64, mem: u64, hosts: u8, script: []const u8, root: []const u8, cwd: []const u8, files: u8, jit: u8 };
+const StartIn = struct {
+    id: u64,
+    caps: u32,
+    compute: u64,
+    mem: u64,
+    hosts: u8,
+    script: []const u8,
+    root: []const u8,
+    cwd: []const u8,
+    files: u8,
+    jit: u8,
+    write: [max_write][]const u8 = undefined,
+    n_write: usize = 0,
+};
+
+/// The most paths of `-write`.
+pub const max_write = 32;
 
 fn readStart(payload: []const u8) iso.Error!StartIn {
     var r: iso.Reader = .{ .b = payload };
@@ -1439,8 +1503,13 @@ fn readStart(payload: []const u8) iso.Error!StartIn {
         .files = (try r.take(1))[0],
         .jit = (try r.take(1))[0],
     };
+    var s2 = s;
+    const n = try r.int(u32);
+    if (n > max_write) return error.Protocol;
+    for (0..n) |k| s2.write[k] = try readStr(&r);
+    s2.n_write = n;
     try r.done();
-    return s;
+    return s2;
 }
 
 /// Sets the jail of the child as the creator had it, then enters the
@@ -1466,6 +1535,8 @@ fn jail(a: Allocator, x: *Interp, st: StartIn, hosts: Hosts) bool {
         @import("isolate_mac.zig").enter(a, .{
             .root = real,
             .host_files = files and st.files == 1,
+            .exec = st.caps & @backingInt(interp.Capability.exec) != 0,
+            .write = st.write[0..st.n_write],
             .net = st.caps & @backingInt(interp.Capability.socket) != 0,
             .zones = st.caps & @backingInt(interp.Capability.clock) != 0,
         }) catch return false;
@@ -1477,6 +1548,8 @@ fn jail(a: Allocator, x: *Interp, st: StartIn, hosts: Hosts) bool {
         isol.enter(.{
             .root = if (files and st.files != 1 and st.root.len > 0) st.root else null,
             .host_files = files and st.files == 1,
+            .exec = st.caps & @backingInt(interp.Capability.exec) != 0,
+            .write = st.write[0..st.n_write],
             .net = st.caps & @backingInt(interp.Capability.socket) != 0,
             .zones = st.caps & @backingInt(interp.Capability.clock) != 0,
         }) catch return false;
@@ -1661,12 +1734,14 @@ test "START gives the jit byte after files" {
         try o.int(u64, 1 << 20);
         try o.list.append(a, 0);
         try o.str("thread::wait");
-        try startTail(&o, "/root", "src", true, on);
+        try startTail(&o, "/root", "src", true, on, &.{ "/a", "/tmp/b" });
         const st = try readStart(o.list.items);
         try std.testing.expectEqual(@as(u64, 7), st.id);
         try std.testing.expectEqualStrings("/root", st.root);
         try std.testing.expectEqualStrings("src", st.cwd);
         try std.testing.expectEqual(@as(u8, 1), st.files);
         try std.testing.expectEqual(@as(u8, @intFromBool(on)), st.jit);
+        try std.testing.expectEqual(@as(usize, 2), st.n_write);
+        try std.testing.expectEqualStrings("/tmp/b", st.write[1]);
     }
 }

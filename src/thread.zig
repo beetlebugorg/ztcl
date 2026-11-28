@@ -456,6 +456,9 @@ const Start = struct {
     fs_fd: i32,
     fs_cwd: []const u8,
     fs_path: []const u8,
+    /// Host mode of the creator: a thread of the level interp gets the
+    /// files of the host too, with the current folder of the creator.
+    fs_host: bool = false,
     /// The meter of `-meter`, and the units of its budget that the
     /// thread holds. The creator holds a reference until the start ends.
     meter: ?*meter_mod.Meter = null,
@@ -795,6 +798,9 @@ pub const Opts = struct {
     /// `-files host`: an isolated thread of a creator in host mode gets
     /// the files of the host (`isothread.prepare`).
     host_files: bool = false,
+    /// `-write`: with `-files host`, the only paths that the thread and
+    /// its programs can change (`isothread.prepare`).
+    write: []const []const u8 = &.{},
     /// `-caps`: the capabilities of the thread, a subset of the bits of
     /// its creator, or null for all of them.
     caps: ?u32 = null,
@@ -873,7 +879,7 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
         }
         return it.failCode("ZTCL ISOLATION LEVEL", "the level {s} is not available on this platform yet", .{@tagName(o.isolation)});
     }
-    const iso = if (comptime iso_ok) (if (o.isolation != .interp) @import("isothread.zig").prepare(it, w, st, o.host_files, o.isolation == .vm, o.guest) catch |e| {
+    const iso = if (comptime iso_ok) (if (o.isolation != .interp) @import("isothread.zig").prepare(it, w, st, o.host_files, o.write, o.isolation == .vm, o.guest) catch |e| {
         if (g.limits.total_compute != std.math.maxInt(u64)) g.compute_left += steps;
         g.lock.unlock();
         g.alloc().free(text);
@@ -948,6 +954,10 @@ fn startOf(it: *Interp) Error!Start {
         .fs_cwd = "",
         .fs_path = "",
     };
+    if (root.fs.host) {
+        st.fs_host = true;
+        st.fs_cwd = root.fs.cwd;
+    }
     if (comptime fd_os) {
         if (root.fs.fd >= 0) {
             st.fs_cwd = root.fs.cwd;
@@ -1002,6 +1012,10 @@ fn setup(w: *Worker, x: *Interp, st: Start) Allocator.Error!void {
             x.fs.cwd = try x.alloc().dupe(u8, st.fs_cwd);
             x.fs.path = try x.alloc().dupe(u8, st.fs_path);
         }
+    }
+    if (st.fs_host and !x.fs.host) {
+        x.fs.host = true;
+        x.fs.cwd = try x.alloc().dupe(u8, st.fs_cwd);
     }
     x.worker = w;
     if (comptime chan_names_ok) x.chans.shared = &w.group.chan_names;

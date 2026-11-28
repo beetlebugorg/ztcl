@@ -82,6 +82,9 @@ pub const Spawn = struct {
     /// network address of the user. It keeps the job and gets a token
     /// with no privilege. `root` and `net` do not apply.
     host_files: bool = false,
+    /// The `exec` capability: the job has no limit of one process, so
+    /// the programs of the thread start in it.
+    exec: bool = false,
     /// For a test: a handle that the child gets as its standard output
     /// and error. Null gives the child no standard handle.
     stdout: ?HANDLE = null,
@@ -489,8 +492,11 @@ fn setupJob(job: HANDLE, port: HANDLE, s: Spawn) SpawnError!void {
     var assoc: ASSOCIATE_PORT = .{ .CompletionKey = null, .CompletionPort = port };
     if (SetInformationJobObject(job, job_associate_port, &assoc, @sizeOf(ASSOCIATE_PORT)) == 0) return failed();
     var ext: EXTENDED_LIMIT = .{};
-    ext.basic.LimitFlags = limit_kill_on_job_close | limit_die_on_unhandled_exception | limit_active_process;
-    ext.basic.ActiveProcessLimit = 1;
+    ext.basic.LimitFlags = limit_kill_on_job_close | limit_die_on_unhandled_exception;
+    if (!s.exec) {
+        ext.basic.LimitFlags |= limit_active_process;
+        ext.basic.ActiveProcessLimit = 1;
+    }
     if (s.limits.mem_bytes > 0) {
         ext.basic.LimitFlags |= limit_process_memory;
         ext.ProcessMemoryLimit = @intCast(s.limits.mem_bytes);

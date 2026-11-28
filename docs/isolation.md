@@ -27,7 +27,7 @@ The child gets the capabilities, the compute limit, and the memory limit of the 
 | The sandbox | User, PID, mount, IPC, UTS, cgroup, and network namespaces, Landlock, and a seccomp filter | `sandbox_init` | An AppContainer and a Job Object |
 | Files | The root folder of the creator, in a new root with a new `/proc` | The root folder of the creator | The root folder of the creator |
 | Network | Only with `socket`. Without it, the child is in a new network namespace. | Only with `socket` | Only with `socket` |
-| Programs | No program can start | No program can start, and no Mach service | One process in the job, so `exec` fails |
+| Programs | No program can start, unless the thread has `exec` | No program can start, and no Mach service, unless the thread has `exec` | One process in the job, so `exec` fails, unless the thread has `exec` |
 | Memory | `memory.max` at the memory limit plus 64 MiB | The parent ends a child past its memory limit plus 128 MiB | The job ends a child past its memory limit plus 64 MiB |
 | Other | `pids.max` 32, `cpu.max` one CPU | | |
 
@@ -46,6 +46,36 @@ A creator in host mode, such as the `ztcl` program with no `--root`, has the fil
 
 > [!WARNING]
 > On Windows, `-files host` runs the child with no AppContainer, because an AppContainer reaches no folder of the user. The child keeps the Job Object and gets a token with no privilege, with the administrators group for deny only. It has no network limit of the system: with `socket`, the child reaches each address that the user can reach. Without `socket`, the interpreter has no socket command.
+
+## Programs in an isolated thread
+
+A `process` thread with the capability `exec` in its `-caps` can start programs, such as a shell, a build, or Claude Code (`ztcl code claude`, see [ztcl::code](modules/code.md#claude-code-in-a-harness)). A program needs the files of the system, so the thread needs `-files host`. A `process` thread with `exec` and no `-files host` gets `ZTCL ISOLATION HOSTFILES`.
+
+```tcl
+set t [thread::create -isolation process -files host -caps {exec channels file} \
+    -write [list [pwd] /tmp]]
+thread::send $t {exec sh -c {echo ok > /tmp/a.txt}}   ;# works
+thread::send $t {exec sh -c {echo no > ~/b.txt}}      ;# Permission denied
+```
+
+`-write PATHS` lists the only paths that the thread and its programs can change. Each other file stays readable, and each file can run. Each path is absolute, and a path can be a file. The thread also gets `/dev/null`, `/dev/tty`, and the terminals of `ztcl::pty`. With no `-write`, the thread and its programs change each file that the user can change.
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| The sandbox of the programs | The namespaces and the cgroup of the thread. The seccomp filter is off, as programs need system calls that it refuses. | A profile that allows by default, as programs need Mach services such as the keychain | The Job Object of the thread, with no limit of one process |
+| `-write` | Landlock: read and execute each file, each right below the paths | The profile denies each write outside the paths | Not available yet: `-write is not available on Windows yet` |
+| Network | TCP only with `socket` (Landlock ABI 4 or later) | IP only with `socket` | Each address of the user |
+| Limits | `pids.max` 4,096 and no `cpu.max` | | |
+
+Each program of the thread stays in the sandbox, as does each program that it starts. A program in the thread has the network, the processes, and the files that the sandbox gives it, and the limits of the interpreter do not apply to it. On Linux the thread has its own PID namespace, so `ps` in it lists only the processes of the thread.
+
+> [!WARNING]
+> A program can still ask a service outside the sandbox to do work for it, and the service does the work with the full power of the user. `-write` does not stop this. Examples:
+>
+> - On Linux, Landlock does not control a connection to a UNIX socket with a path. A program can connect to the session bus in `$XDG_RUNTIME_DIR`, to `/var/run/docker.sock`, or to an ssh or a gpg agent, and these can start processes outside the sandbox.
+> - On macOS, the profile allows Mach services by default, so `launchctl` and `open` start programs outside the sandbox.
+>
+> Use `-isolation vm` when a program must not reach the services of the host.
 
 ## Sends back to the parent
 
