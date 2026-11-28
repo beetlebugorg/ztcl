@@ -60,7 +60,53 @@ extern "kernel32" fn CreatePseudoConsole(size: COORD, in: HANDLE, out: HANDLE, f
 extern "kernel32" fn ResizePseudoConsole(pc: HANDLE, size: COORD) callconv(.winapi) i32;
 pub extern "kernel32" fn ClosePseudoConsole(pc: HANDLE) callconv(.winapi) void;
 
-const usage = "ztcl::pty spawn|resize|size|status|kill ?arg ...?";
+const usage = "ztcl::pty spawn|resize|size|status|kill|pid|tty ?arg ...?";
+
+const ConsoleInfo = extern struct { size: [2]i16, cursor: [2]i16, attr: u16, window: [4]i16, max: [2]i16 };
+extern "kernel32" fn GetConsoleMode(h: HANDLE, mode: *u32) callconv(.winapi) i32;
+extern "kernel32" fn SetConsoleMode(h: HANDLE, mode: u32) callconv(.winapi) i32;
+extern "kernel32" fn GetConsoleScreenBufferInfo(h: HANDLE, info: *ConsoleInfo) callconv(.winapi) i32;
+
+/// The modes of the console of the runner before `tty raw`: input, output.
+var tty_saved: ?[2]u32 = null;
+
+/// `ztcl::pty tty raw|restore|size`: the console of the runner. Raw mode
+/// turns off line input, echo, and the keys of signals, and turns on the
+/// virtual terminal input and output, so the keys come as the sequences
+/// of a terminal of Unix.
+fn tty(it: *Interp, argv: []const Value) Error!Value {
+    if (argv.len != 3) return it.wrongArgs("ztcl::pty tty raw|restore|size");
+    const sub = try it.str(argv[2]);
+    const params = std.os.windows.peb().ProcessParameters;
+    const in = params.hStdInput;
+    const out = params.hStdOutput;
+    if (std.mem.eql(u8, sub, "size")) {
+        var info: ConsoleInfo = undefined;
+        if (GetConsoleScreenBufferInfo(out, &info) == 0) return it.failCode("ZTCL PTY TTY", "the standard output is not a console", .{});
+        var v = [2]Value{ .{ .int = @max(1, info.window[2] - info.window[0] + 1) }, .{ .int = @max(1, info.window[3] - info.window[1] + 1) } };
+        return value.wrapList(it.alloc(), try it.alloc().dupe(Value, &v));
+    }
+    if (std.mem.eql(u8, sub, "raw")) {
+        var in_mode: u32 = 0;
+        var out_mode: u32 = 0;
+        if (GetConsoleMode(in, &in_mode) == 0 or GetConsoleMode(out, &out_mode) == 0) return it.failCode("ZTCL PTY TTY", "the standard input is not a console", .{});
+        if (tty_saved == null) tty_saved = .{ in_mode, out_mode };
+        // No line input, echo, or processed input; virtual terminal input.
+        if (SetConsoleMode(in, (in_mode & ~@as(u32, 0x0001 | 0x0002 | 0x0004)) | 0x0200) == 0) return it.failCode("ZTCL PTY TTY", "couldn't set raw mode", .{});
+        // Virtual terminal processing and processed output.
+        _ = SetConsoleMode(out, out_mode | 0x0004 | 0x0001);
+        return .{ .str = "" };
+    }
+    if (std.mem.eql(u8, sub, "restore")) {
+        if (tty_saved) |s| {
+            _ = SetConsoleMode(in, s[0]);
+            _ = SetConsoleMode(out, s[1]);
+        }
+        tty_saved = null;
+        return .{ .str = "" };
+    }
+    return it.fail("bad option \"{s}\": must be raw, restore, or size", .{sub});
+}
 
 fn ptyChan(it: *Interp, v: Value) Error!*chan.Channel {
     const name = try it.str(v);
@@ -97,7 +143,11 @@ fn spawn(it: *Interp, argv: []const Value) Error!Value {
             break;
         }
         if (i + 1 >= argv.len) return it.fail("value for \"{s}\" missing", .{w});
-        if (std.mem.eql(u8, w, "-size")) {
+        if (std.mem.eql(u8, w, "-isolation")) {
+            const level = try it.str(argv[i + 1]);
+            if (std.mem.eql(u8, level, "vm")) return it.failCode("ZTCL PTY UNAVAILABLE", "ztcl::pty spawn -isolation vm is not available on Windows yet", .{});
+            if (!std.mem.eql(u8, level, "none")) return it.failCode("TCL LOOKUP INDEX isolation", "bad isolation \"{s}\": must be none or vm", .{level});
+        } else if (std.mem.eql(u8, w, "-size")) {
             const l = try it.list(argv[i + 1]);
             if (l.len != 2) return it.fail("bad size \"{s}\": must be {{cols rows}}", .{try it.str(argv[i + 1])});
             cols = try dim(it, l[0], "column count");
@@ -114,7 +164,7 @@ fn spawn(it: *Interp, argv: []const Value) Error!Value {
                 if (name.len == 0 or std.mem.indexOfScalar(u8, name, '=') != null) return it.fail("bad environment name \"{s}\"", .{name});
                 try extra.append(a, try std.fmt.allocPrint(a, "{s}={s}", .{ name, try it.str(l[k + 1]) }));
             }
-        } else return it.fail("bad option \"{s}\": must be -cwd, -env, or -size", .{w});
+        } else return it.fail("bad option \"{s}\": must be -cwd, -env, -isolation, or -size", .{w});
         i += 2;
     }
     if (i >= argv.len) return it.wrongArgs("ztcl::pty spawn ?-size {{cols rows}}? ?-cwd dir? ?-env list? program ?arg ...?");
@@ -230,6 +280,12 @@ fn cmdPty(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         var out = [2]Value{ .{ .int = c.tree.cols }, .{ .int = c.tree.rows } };
         return value.wrapList(it.alloc(), try it.alloc().dupe(Value, &out));
     }
+    if (std.mem.eql(u8, sub, "pid")) {
+        if (argv.len != 3) return it.wrongArgs("ztcl::pty pid channel");
+        const c = try ptyChan(it, argv[2]);
+        return .{ .int = if (c.pids.len > 0) c.pids[0] else 0 };
+    }
+    if (std.mem.eql(u8, sub, "tty")) return tty(it, argv);
     if (std.mem.eql(u8, sub, "status")) {
         if (argv.len != 3) return it.wrongArgs("ztcl::pty status channel");
         const c = try ptyChan(it, argv[2]);
@@ -263,7 +319,7 @@ fn cmdPty(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
         return .{ .str = "" };
     }
-    return it.fail("bad option \"{s}\": must be kill, resize, size, spawn, or status", .{sub});
+    return it.fail("bad option \"{s}\": must be kill, pid, resize, size, spawn, status, or tty", .{sub});
 }
 
 fn closeConsole(pc: HANDLE) void {

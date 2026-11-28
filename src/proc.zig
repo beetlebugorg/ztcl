@@ -91,6 +91,9 @@ pub const State = struct {
     /// The start of a pipeline in a new guest (`-isolation vm`): the
     /// options of `ztcl::vm create`, then the pipeline.
     fresh: ?FreshFn = null,
+    /// The start of a program on a PTY in a new guest (`ztcl::pty spawn
+    /// -isolation vm`): the options of `ztcl::vm create`, then the program.
+    pty_fresh: ?PtyFreshFn = null,
     /// The pipelines of `-vm` in the background that can still run.
     jobs: std.ArrayList(Job) = .empty,
 };
@@ -132,6 +135,20 @@ pub const Job = struct {
     ctx: *anyopaque,
     pids: []const i32,
     vt: *const VTable,
+    /// The operations of a program on a PTY outside the host, or null.
+    pty: ?*const PtyOps = null,
+
+    pub const PtyOps = struct {
+        /// Sets the window size, and the program gets SIGWINCH.
+        resize: *const fn (*anyopaque, cols: u16, rows: u16) void,
+        /// The window size: columns and rows.
+        size: *const fn (*anyopaque) [2]u16,
+        /// Sends the signal to the process group of the program.
+        signal: *const fn (*anyopaque, sig: u8) void,
+        /// The exit code, or minus the number of the signal that ended
+        /// the program. Null while it runs.
+        status: *const fn (*anyopaque) ?i32,
+    };
 
     pub const VTable = struct {
         /// Runs the job on a thread of its own. False when no thread
@@ -150,8 +167,24 @@ pub const Job = struct {
 pub const RemoteFn = *const fn (it: *Interp, vm: []const u8, r: *const Remote) Error!Job;
 pub const FreshFn = *const fn (it: *Interp, create: []const Value, r: *const Remote) Error!Job;
 
+/// A program on a PTY outside the host.
+pub const PtySpec = struct {
+    argv: []const []const u8,
+    env: []const []const u8 = &.{},
+    cwd: []const u8 = "",
+    cols: u16 = 80,
+    rows: u16 = 24,
+    timeout_ms: u32 = 0,
+};
+
+/// The job of a program on a PTY, and the host end of the stream of its
+/// terminal: a socket for the channel.
+pub const PtyStart = struct { job: Job, fd: i32 };
+
+pub const PtyFreshFn = *const fn (it: *Interp, create: []const Value, p: *const PtySpec) Error!PtyStart;
+
 /// The options of `exec` that go to `ztcl::vm create` for `-isolation vm`.
-const vm_options = [_][]const u8{ "-image", "-snapshot", "-memory", "-cpus", "-net", "-share", "-kernel", "-initrd", "-cmdline" };
+pub const vm_options = [_][]const u8{ "-image", "-snapshot", "-memory", "-cpus", "-net", "-allow", "-deny", "-dns", "-share", "-kernel", "-initrd", "-cmdline" };
 
 /// Where a pipeline runs: `-vm VM`, or `-isolation none|vm`.
 const Where = struct {

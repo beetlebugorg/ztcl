@@ -46,7 +46,7 @@ const mac = @import("pty_mac.zig");
 /// Linux and arm64 macOS. x86-64 macOS has no `exec`, so it has no PTY.
 pub const supported = proc.supported and (builtin.os.tag == .linux or on_mac);
 
-const usage = "ztcl::pty spawn|resize|size|status|kill ?arg ...?";
+const usage = "ztcl::pty spawn|resize|size|status|kill|pid|tty ?arg ...?";
 
 fn unavailable(it: *Interp) Error {
     const name = switch (builtin.os.tag) {
@@ -107,6 +107,8 @@ fn hasName(env: []const []const u8, name: []const u8) bool {
     return false;
 }
 
+const spawn_usage = "ztcl::pty spawn ?-size {{cols rows}}? ?-cwd dir? ?-env list? program ?arg ...?";
+
 fn spawn(it: *Interp, argv: []const Value) Error!Value {
     if (comptime !supported) return unavailable(it);
     const a = it.alloc();
@@ -114,6 +116,9 @@ fn spawn(it: *Interp, argv: []const Value) Error!Value {
     var rows: u16 = 24;
     var cwd: ?[]const u8 = null;
     var extra: std.ArrayList([]const u8) = .empty;
+    var in_vm = false;
+    // The options for `ztcl::vm create` of `-isolation vm`.
+    var create: std.ArrayList(Value) = .empty;
     var i: usize = 2;
     while (i < argv.len) {
         const w = try it.str(argv[i]);
@@ -123,13 +128,27 @@ fn spawn(it: *Interp, argv: []const Value) Error!Value {
             break;
         }
         if (i + 1 >= argv.len) return it.fail("value for \"{s}\" missing", .{w});
-        if (std.mem.eql(u8, w, "-size")) {
+        var is_vm_opt = false;
+        for (proc.vm_options) |o| {
+            if (std.mem.eql(u8, w, o)) is_vm_opt = true;
+        }
+        if (std.mem.eql(u8, w, "-isolation")) {
+            const level = try it.str(argv[i + 1]);
+            if (std.mem.eql(u8, level, "vm")) {
+                in_vm = true;
+            } else if (std.mem.eql(u8, level, "none")) {
+                in_vm = false;
+            } else return it.failCode("TCL LOOKUP INDEX isolation", "bad isolation \"{s}\": must be none or vm", .{level});
+        } else if (is_vm_opt) {
+            try create.appendSlice(a, argv[i .. i + 2]);
+        } else if (std.mem.eql(u8, w, "-size")) {
             const l = try it.list(argv[i + 1]);
             if (l.len != 2) return it.fail("bad size \"{s}\": must be {{cols rows}}", .{try it.str(argv[i + 1])});
             cols = try dim(it, l[0], "column count");
             rows = try dim(it, l[1], "row count");
         } else if (std.mem.eql(u8, w, "-cwd")) {
-            if (it.capabilities & @backingInt(interp.Capability.file) == 0 or !it.fs_ok()) return it.fail("-cwd needs the file capability", .{});
+            // A folder of the guest needs no file capability.
+            if (!in_vm and (it.capabilities & @backingInt(interp.Capability.file) == 0 or !it.fs_ok())) return it.fail("-cwd needs the file capability", .{});
             cwd = try it.str(argv[i + 1]);
         } else if (std.mem.eql(u8, w, "-env")) {
             const l = try it.list(argv[i + 1]);
@@ -140,10 +159,12 @@ fn spawn(it: *Interp, argv: []const Value) Error!Value {
                 if (name.len == 0 or std.mem.indexOfScalar(u8, name, '=') != null) return it.fail("bad environment name \"{s}\"", .{name});
                 try extra.append(a, try std.fmt.allocPrint(a, "{s}={s}", .{ name, try it.str(l[k + 1]) }));
             }
-        } else return it.fail("bad option \"{s}\": must be -cwd, -env, or -size", .{w});
+        } else return it.fail("bad option \"{s}\": must be -cwd, -env, -isolation, or -size", .{w});
         i += 2;
     }
-    if (i >= argv.len) return it.wrongArgs("ztcl::pty spawn ?-size {{cols rows}}? ?-cwd dir? ?-env list? program ?arg ...?");
+    if (i >= argv.len) return it.wrongArgs(spawn_usage);
+    if (create.items.len > 0 and !in_vm) return it.fail("option \"{s}\" needs -isolation vm", .{try it.str(create.items[0])});
+    if (in_vm) return spawnVm(it, create.items, argv[i..], extra.items, cwd orelse "", cols, rows);
     const word = try it.str(argv[i]);
     try proc.noTilde(it, word);
     const prog = try proc.resolve(it, word);
@@ -228,6 +249,89 @@ fn spawn(it: *Interp, argv: []const Value) Error!Value {
     return .{ .str = c.name };
 }
 
+/// The mode of the terminal of the runner before `tty raw`.
+var tty_saved: ?std.posix.termios = null;
+
+/// `ztcl::pty tty raw|restore|size`: the terminal on the standard
+/// input and output of the runner.
+fn tty(it: *Interp, argv: []const Value) Error!Value {
+    if (argv.len != 3) return it.wrongArgs("ztcl::pty tty raw|restore|size");
+    const sub = try it.str(argv[2]);
+    const posix = std.posix;
+    if (std.mem.eql(u8, sub, "size")) {
+        var ws: posix.winsize = undefined;
+        const rc = posix.system.ioctl(1, posix.T.IOCGWINSZ, @intFromPtr(&ws));
+        if (posix.errno(rc) != .SUCCESS or ws.col == 0) return it.failCode("ZTCL PTY TTY", "the standard output is not a terminal", .{});
+        var out = [2]Value{ .{ .int = ws.col }, .{ .int = ws.row } };
+        return value.wrapList(it.alloc(), try it.alloc().dupe(Value, &out));
+    }
+    if (std.mem.eql(u8, sub, "raw")) {
+        const old = posix.tcgetattr(0) catch return it.failCode("ZTCL PTY TTY", "the standard input is not a terminal", .{});
+        if (tty_saved == null) tty_saved = old;
+        var raw = old;
+        raw.lflag.ECHO = false;
+        raw.lflag.ICANON = false;
+        raw.lflag.ISIG = false;
+        raw.lflag.IEXTEN = false;
+        raw.iflag.IXON = false;
+        raw.iflag.ICRNL = false;
+        raw.iflag.BRKINT = false;
+        raw.iflag.INPCK = false;
+        raw.iflag.ISTRIP = false;
+        raw.cc[@backingInt(posix.V.MIN)] = 1;
+        raw.cc[@backingInt(posix.V.TIME)] = 0;
+        posix.tcsetattr(0, .FLUSH, raw) catch return it.failCode("ZTCL PTY TTY", "couldn't set raw mode", .{});
+        return .{ .str = "" };
+    }
+    if (std.mem.eql(u8, sub, "restore")) {
+        if (tty_saved) |s| posix.tcsetattr(0, .FLUSH, s) catch {};
+        tty_saved = null;
+        return .{ .str = "" };
+    }
+    return it.fail("bad option \"{s}\": must be raw, restore, or size", .{sub});
+}
+
+/// `spawn -isolation vm`: the program on a PTY of a new guest. The
+/// environment of the program is the `-env` list, with no variable of the
+/// host.
+fn spawnVm(it: *Interp, create: []const Value, words: []const Value, env: []const []const u8, cwd: []const u8, cols: u16, rows: u16) Error!Value {
+    const a = it.alloc();
+    const fresh = it.execs.pty_fresh orelse return it.failCode("ZTCL EXEC NOVM", "ztcl::pty spawn -isolation vm needs the vm capability", .{});
+    const av = try a.alloc([]const u8, words.len);
+    for (words, av) |v, *s| s.* = try it.str(v);
+    const spec: proc.PtySpec = .{ .argv = av, .env = env, .cwd = cwd, .cols = cols, .rows = rows, .timeout_ms = it.exec_host.timeout_ms };
+    const st = try fresh(it, create, &spec);
+    errdefer {
+        st.job.vt.free(st.job.ctx);
+        sys.close(st.fd);
+    }
+    const c = try chan.adopt(it, "pty", st.fd, true, true);
+    c.kind = .pipe;
+    c.pty = true;
+    c.input = .binary;
+    c.output = .binary;
+    c.binary = true;
+    c.buffering = "none";
+    c.pids = st.job.pids;
+    c.job = st.job;
+    c.started = proc.nowMs();
+    return .{ .str = c.name };
+}
+
+/// The wait status of the exit code of a job: the code, or minus the
+/// number of a signal.
+fn jobStatus(code: i32) u32 {
+    if (code >= 0) return (@as(u32, @intCast(code)) & 0xff) << 8;
+    // A guest gives the code, so any i32 is possible: no negation overflow.
+    return @as(u32, @truncate(@abs(code))) & 0x7f;
+}
+
+test "jobStatus takes each code of a guest" {
+    try std.testing.expectEqual(@as(u32, 3 << 8), jobStatus(3));
+    try std.testing.expectEqual(@as(u32, 9), jobStatus(-9));
+    try std.testing.expectEqual(@as(u32, 0), jobStatus(std.math.minInt(i32)));
+}
+
 /// The channel of the master side of a PTY with its program.
 fn adopt(it: *Interp, m: i32, pid: i32, tree: proc.Tree) Error!*chan.Channel {
     const a = it.alloc();
@@ -284,6 +388,11 @@ fn spawnMac(it: *Interp, word: []const u8, prog: [:0]const u8, av: [*:null]?[*:0
 /// Collects the exit status of the program of `c` when it ended.
 fn poll(it: *Interp, c: *chan.Channel) void {
     if (c.pty_status != null or c.pids.len == 0) return;
+    if (c.job) |j| {
+        // The thread of the job keeps the time limit.
+        if (j.pty.?.status(j.ctx)) |code| c.pty_status = jobStatus(code);
+        return;
+    }
     if (it.exec_host.timeout_ms != 0 and proc.nowMs() >= c.started + it.exec_host.timeout_ms) {
         proc.treeKill(&c.tree, c.pids);
         c.pty_status = proc.waitPid(c.pids[0], true);
@@ -320,21 +429,38 @@ fn cmdPty(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const sub = try it.str(argv[1]);
     if (std.mem.eql(u8, sub, "spawn")) return spawn(it, argv);
     if (comptime !supported) return unavailable(it);
+    if (std.mem.eql(u8, sub, "tty")) return tty(it, argv);
     if (std.mem.eql(u8, sub, "resize")) {
         if (argv.len != 5) return it.wrongArgs("ztcl::pty resize channel cols rows");
         const c = try ptyChan(it, argv[2]);
-        const e = setSize(c.fd, try dim(it, argv[3], "column count"), try dim(it, argv[4], "row count"));
+        const cols = try dim(it, argv[3], "column count");
+        const rows = try dim(it, argv[4], "row count");
+        if (c.job) |j| {
+            j.pty.?.resize(j.ctx, cols, rows);
+            return .{ .str = "" };
+        }
+        const e = setSize(c.fd, cols, rows);
         if (e != .SUCCESS) return proc.posix(it, e, "couldn't set the pty size: ");
         return .{ .str = "" };
     }
     if (std.mem.eql(u8, sub, "size")) {
         if (argv.len != 3) return it.wrongArgs("ztcl::pty size channel");
         const c = try ptyChan(it, argv[2]);
+        if (c.job) |j| {
+            const sz = j.pty.?.size(j.ctx);
+            var out = [2]Value{ .{ .int = sz[0] }, .{ .int = sz[1] } };
+            return value.wrapList(it.alloc(), try it.alloc().dupe(Value, &out));
+        }
         var ws: std.posix.winsize = undefined;
         const e = if (comptime on_mac) mac.getSize(c.fd, &ws) else linux.errno(linux.ioctl(c.fd, linux.T.IOCGWINSZ, @intFromPtr(&ws)));
         if (e != .SUCCESS) return proc.posix(it, e, "couldn't read the pty size: ");
         var out = [2]Value{ .{ .int = ws.col }, .{ .int = ws.row } };
         return value.wrapList(it.alloc(), try it.alloc().dupe(Value, &out));
+    }
+    if (std.mem.eql(u8, sub, "pid")) {
+        if (argv.len != 3) return it.wrongArgs("ztcl::pty pid channel");
+        const c = try ptyChan(it, argv[2]);
+        return .{ .int = if (c.pids.len > 0) c.pids[0] else 0 };
     }
     if (std.mem.eql(u8, sub, "status")) {
         if (argv.len != 3) return it.wrongArgs("ztcl::pty status channel");
@@ -347,10 +473,14 @@ fn cmdPty(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const c = try ptyChan(it, argv[2]);
         const sig: u32 = if (argv.len == 4) try signalOf(it, argv[3]) else 1;
         poll(it, c);
+        if (c.job) |j| {
+            if (c.pty_status == null) j.pty.?.signal(j.ctx, @intCast(sig));
+            return .{ .str = "" };
+        }
         if (c.pty_status == null and c.tree.pgid > 0) _ = linux.kill(-c.tree.pgid, @fromBackingInt(@intCast(sig)));
         return .{ .str = "" };
     }
-    return it.fail("bad option \"{s}\": must be kill, resize, size, spawn, or status", .{sub});
+    return it.fail("bad option \"{s}\": must be kill, pid, resize, size, spawn, status, or tty", .{sub});
 }
 
 /// Ends the program of a PTY channel that closed. The kernel sent
@@ -359,6 +489,19 @@ fn cmdPty(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 pub fn hangup(it: *Interp, c: *chan.Channel) void {
     if (comptime !supported) return;
     var waited: i32 = 0;
+    if (c.job) |j| {
+        // A PTY of a guest: the close of the channel sent SIGHUP. The
+        // free of the job kills the program and deletes the guest.
+        while (c.pty_status == null and waited < 500) : (waited += 10) {
+            poll(it, c);
+            if (c.pty_status != null) break;
+            proc.sleepMs(10);
+        }
+        j.vt.free(j.ctx);
+        c.job = null;
+        c.pids = &.{};
+        return;
+    }
     while (c.pty_status == null and waited < 500) : (waited += 10) {
         poll(it, c);
         if (c.pty_status != null) break;

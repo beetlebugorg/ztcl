@@ -24,7 +24,10 @@ pub const t_started = 0x20;
 pub const t_stdout = 0x21;
 pub const t_stderr = 0x22;
 pub const t_stdin = 0x23;
+pub const t_signal = 0x24;
 pub const t_exit = 0x25;
+/// The window size of a program on a PTY: `cols u16`, `rows u16`.
+pub const t_resize = 0x26;
 pub const t_ok = 0x30;
 pub const t_error = 0x3f;
 /// The feature bit of the request `RESUME`.
@@ -35,6 +38,8 @@ pub const Error = error{ Io, Closed, Timeout, Protocol, Version, Agent } || Allo
 /// Bit 5 of the features of HELLO: the agent serves more requests on one
 /// connection.
 pub const feature_keepalive: u32 = 1 << 5;
+/// Bit 6: the PTY form of `EXEC` (bit 1 of its flags) and `RESIZE`.
+pub const feature_pty: u32 = 1 << 6;
 
 pub const Hello = struct { version: u16, features: u32, boot_main: u64, boot_listen: u64 };
 
@@ -64,6 +69,8 @@ pub const Conn = struct {
     /// The agent takes more requests on this connection (bit 5 of its
     /// features), so the host can keep it for the next one.
     keepalive: bool = false,
+    /// The features of the `HELLO` of the agent.
+    features: u32 = 0,
 
     /// Whether the connection can take the next request: the agent keeps
     /// connections, and the answer was read to its end.
@@ -268,6 +275,7 @@ pub const Conn = struct {
         };
         if (h.version != version) return error.Version;
         c.keepalive = h.features & feature_keepalive != 0;
+        c.features = h.features;
         return h;
     }
 };

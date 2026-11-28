@@ -27,7 +27,7 @@ The program runs outside the root folder and outside each limit of the interpret
 ### spawn
 
 ```tcl
-ztcl::pty spawn ?-size {COLS ROWS}? ?-cwd DIR? ?-env {NAME VALUE ...}? ?--? PROGRAM ?ARG ...?
+ztcl::pty spawn ?-isolation none|vm? ?-size {COLS ROWS}? ?-cwd DIR? ?-env {NAME VALUE ...}? ?VM OPTION ...? ?--? PROGRAM ?ARG ...?
 ```
 
 Starts `PROGRAM` with its arguments on a new PTY and gives a channel. The channel is readable and writable, binary, and has no buffering. `fileevent` and `fconfigure -blocking 0` work on it as on a pipe.
@@ -37,6 +37,7 @@ Starts `PROGRAM` with its arguments on a new PTY and gives a channel. The channe
 | `-size {COLS ROWS}` | `{80 24}` | The size of the terminal. |
 | `-cwd DIR` | the current folder of `file` | The working folder: a folder of `file`, so it needs the capability `file`. |
 | `-env {NAME VALUE ...}` | none | Pairs added to the environment of `exec_host.env`. |
+| `-isolation none\|vm` | `none` | `vm` runs the program in a new guest of `ztcl::vm`: see [A program in a guest](#a-program-in-a-guest). |
 
 The program runs directly from its argument list, with no shell. Its environment is `exec_host.env`, then the pairs of `-env`, then `TERM=xterm-256color` when no entry sets `TERM`.
 
@@ -65,9 +66,47 @@ ztcl::pty kill CHANNEL ?SIGNAL?
 
 Sends a signal to the program. `SIGNAL` is `HUP` (the default), `INT`, `QUIT`, `KILL`, `TERM`, `CONT`, `STOP`, `WINCH`, the same names with `SIG` in front, or a number from 1 to 64. The [platforms](#platforms) differ in what a signal does.
 
+### pid
+
+```tcl
+ztcl::pty pid CHANNEL
+```
+
+Gives the process id of the program. In a `process` thread on Linux, the id is the id in the PID namespace of the thread, as the program sees it.
+
+### tty
+
+```tcl
+ztcl::pty tty raw|restore|size
+```
+
+Acts on the terminal of the program that runs the interpreter, such as the `ztcl` runner, for a full-screen program in Tcl. `raw` turns off the echo, the line input, and the keys of signals, so each key comes as its bytes. `restore` puts back the mode from before the first `raw`. `size` gives `{COLS ROWS}`. On Windows, `raw` also turns on the virtual terminal input and output of the console. `ztcl code claude` uses it.
+
 ### close
 
 `close $t` closes the PTY and ends the program: the program gets the hangup of its terminal, and after 500 ms each process of its tree that still runs ends. `close` does not report the exit code as an error, because a terminal program often ends with a code other than 0.
+
+## A program in a guest
+
+`-isolation vm` runs the program on a PTY of a new guest of [`ztcl::vm`](vm.md), as `exec -isolation vm` runs a pipeline. It needs the capability `vm`, and it works on x86-64 Linux with KVM. The options `-image`, `-snapshot`, `-memory`, `-cpus`, `-net`, `-allow`, `-deny`, `-dns`, `-share`, `-kernel`, `-initrd`, and `-cmdline` go to `ztcl::vm create`, and the default is `-image ztcl-guest`. Each `-share {HOST GUEST ?rw?}` goes at its folder `GUEST` of the guest before the program starts.
+
+```tcl
+set t [ztcl::pty spawn -isolation vm -memory 256 -size {100 30} /bin/busybox sh]
+ztcl::pty resize $t 120 40    ;# the shell of the guest gets SIGWINCH
+close $t                      ;# ends the program and deletes the guest
+```
+
+In a guest:
+
+- The agent of the guest makes the PTY (`docs/dev/vm-agent.md`), with the same raw mode, window size, and SIGWINCH as a PTY of the host. The image needs an agent with the feature `pty`; an older agent gives `ZTCL VM AGENT`.
+- `PROGRAM` is a program of the guest: a bare name goes through the `PATH` of `-env`, or `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`. The allowlist of `exec` does not apply.
+- The environment is the pairs of `-env`, then `TERM=xterm-256color` when no pair sets `TERM`. No variable of the host goes to the guest.
+- `-cwd` is a folder of the guest, and it needs no capability `file`.
+- The channel is one end of a socket pair. A thread of the host copies its bytes to the guest and back.
+- `resize`, `size`, `status`, and `kill` work as on the host. `size` gives the last size of `spawn` or `resize`. `kill` sends the signal to the process group of the program.
+- `close` sends SIGHUP. After 500 ms the program gets SIGKILL, and the guest goes away. `exec_host.timeout_ms` ends the program as on the host.
+
+The program runs as root of the guest. It reaches only the shares, the network of `-net nat` under `-allow` and `-deny`, and the guest itself. [Claude Code in a guest](../dev/vm-claude.md) has the setup of a program of the host, such as Claude Code, from a read-only share of `/usr`.
 
 ## Platforms
 
@@ -124,7 +163,7 @@ close $t
 
 | Error text | `-errorcode` |
 |---|---|
-| `bad option "X": must be -cwd, -env, or -size` | `NONE` |
+| `bad option "X": must be -cwd, -env, -isolation, or -size` | `NONE` |
 | `value for "X" missing` | `NONE` |
 | `bad size "X": must be {cols rows}` | `NONE` |
 | `bad column count "N": must be from 1 to 10000` (32767 on Windows; also `row count`) | `NONE` |
@@ -133,8 +172,14 @@ close $t
 | `bad environment name "X"` | `NONE` |
 | `channel "X" is not a pty` | `NONE` |
 | `can not find channel named "X"` | `TCL LOOKUP CHANNEL X` |
+| `bad isolation "X": must be none or vm` | `TCL LOOKUP INDEX isolation` |
+| `option "X" needs -isolation vm` | `NONE` |
+| `ztcl::pty spawn -isolation vm needs the vm capability` | `ZTCL EXEC NOVM` |
+| `the agent of the guest X has no PTY: the image needs a newer agent` | `ZTCL VM AGENT` |
+| `ztcl::pty spawn -isolation vm is not available on Windows yet` | `ZTCL PTY UNAVAILABLE` |
 | `bad signal "X": must be HUP, INT, QUIT, KILL, TERM, CONT, STOP, WINCH, or a number` | `NONE` |
-| `bad option "X": must be kill, resize, size, spawn, or status` | `NONE` |
+| `bad option "X": must be kill, pid, resize, size, spawn, status, or tty` | `NONE` |
+| `the standard input is not a terminal` (and the other errors of `tty`) | `ZTCL PTY TTY` |
 | `couldn't execute "X": the embedder does not allow this program` (and the other errors of `exec`) | `ZTCL EXEC DENIED` |
 | `couldn't create a pseudo console: error 0xN` (Windows) | `ZTCL PTY UNAVAILABLE` |
 | `couldn't set the pty size: error 0xN` (Windows) | `NONE` |

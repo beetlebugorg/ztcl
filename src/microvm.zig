@@ -145,6 +145,7 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     if (comptime remote_exec) {
         it.execs.remote = remoteStart;
         it.execs.fresh = freshStart;
+        it.execs.pty_fresh = ptyFresh;
     }
 }
 
@@ -176,9 +177,9 @@ fn dropGuest(it: *Interp, name: []const u8) void {
     it.error_code = saved_code;
 }
 
-/// `exec -isolation vm`: a new guest from the options of `create`, from
-/// the pool when the options allow it, for one pipeline.
-fn freshStart(it: *Interp, create: []const Value, r: *const @import("proc.zig").Remote) Error!@import("proc.zig").Job {
+/// A new guest from the options of `create`, started: from the pool
+/// when the options allow it. Gives its name in the page allocator.
+fn newGuest(it: *Interp, create: []const Value) Error![]u8 {
     const a = it.alloc();
     var own_boot = false;
     for (create, 0..) |v, k| {
@@ -192,16 +193,50 @@ fn freshStart(it: *Interp, create: []const Value, r: *const @import("proc.zig").
     try args.appendSlice(a, create);
     const name_v = try cmdVm(it, args.items, null);
     const name = try std.heap.page_allocator.dupe(u8, try it.str(name_v));
-    var owned = true;
-    errdefer if (owned) {
+    errdefer {
         dropGuest(it, name);
         std.heap.page_allocator.free(name);
-    };
+    }
     var start_args = [3]Value{ .{ .str = "ztcl::vm" }, .{ .str = "start" }, .{ .str = name } };
     _ = try cmdVm(it, &start_args, null);
-    const job = try @import("vmexec.zig").startFresh(it, agentConnect, name, r, .{ .it = it, .name = name, .drop = dropGuest });
-    owned = false;
-    return job;
+    // Each share goes at its folder `GUEST` of the guest. The agent
+    // mounted share0 at /mnt/share already.
+    var k: usize = 0;
+    var n: usize = 0;
+    while (k + 1 < create.len) : (k += 2) {
+        if (!std.mem.eql(u8, try it.str(create[k]), "-share")) continue;
+        const l = try it.list(create[k + 1]);
+        defer n += 1;
+        if (l.len < 2) continue;
+        const guest = try it.str(l[1]);
+        if (n == 0 and std.mem.eql(u8, guest, "/mnt/share")) continue;
+        const tag = try std.fmt.allocPrint(a, "share{d}", .{n});
+        var margs = [6]Value{ .{ .str = "ztcl::vm" }, .{ .str = "mount" }, .{ .str = name }, .{ .str = tag }, l[1], .{ .str = "-readonly" } };
+        const rw = l.len == 3 and std.mem.eql(u8, try it.str(l[2]), "rw");
+        _ = try cmdVm(it, margs[0..if (rw) 5 else 6], null);
+    }
+    return name;
+}
+
+/// `exec -isolation vm`: a new guest for one pipeline.
+fn freshStart(it: *Interp, create: []const Value, r: *const @import("proc.zig").Remote) Error!@import("proc.zig").Job {
+    const name = try newGuest(it, create);
+    errdefer {
+        dropGuest(it, name);
+        std.heap.page_allocator.free(name);
+    }
+    return @import("vmexec.zig").startFresh(it, agentConnect, name, r, .{ .it = it, .name = name, .drop = dropGuest });
+}
+
+/// `ztcl::pty spawn -isolation vm`: a new guest for one program on a PTY.
+fn ptyFresh(it: *Interp, create: []const Value, p: *const @import("proc.zig").PtySpec) Error!@import("proc.zig").PtyStart {
+    if (comptime !on_kvm) return unavailable(it);
+    const name = try newGuest(it, create);
+    errdefer {
+        dropGuest(it, name);
+        std.heap.page_allocator.free(name);
+    }
+    return @import("vmpty.zig").start(it, agentConnect, name, p, .{ .it = it, .name = name, .drop = dropGuest });
 }
 
 fn unavailable(it: *Interp) Error {
