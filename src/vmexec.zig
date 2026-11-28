@@ -462,7 +462,13 @@ fn startOne(it: *Interp, connect: Connect, vm: []const u8, r: *const proc.Remote
             return it.failCode("ZTCL VM TIMEOUT", "the guest {s} gave no answer in time", .{vm});
         };
         if (f.kind == vmagent.t_started and f.payload.len >= 4) {
-            l.pid = @intCast(std.mem.readInt(u32, f.payload[0..4], .little));
+            // The guest gives the number: one that is no process id ends
+            // the call, as a lost connection does.
+            l.pid = std.math.cast(i32, std.mem.readInt(u32, f.payload[0..4], .little)) orelse {
+                l.drop();
+                l.rbuf.deinit(pa);
+                return it.failCode("ZTCL VM AGENT", "the connection to the agent of the guest {s} failed", .{vm});
+            };
             const size = f.size;
             const rest = l.rbuf.items.len - size;
             std.mem.copyForwards(u8, l.rbuf.items[0..rest], l.rbuf.items[size..]);

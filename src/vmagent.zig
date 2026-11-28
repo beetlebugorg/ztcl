@@ -190,9 +190,29 @@ pub const Conn = struct {
                 }
                 continue;
             }
-            const n = posix.write(c.fd, bytes[off..].ptr, bytes.len - off);
+            off += try c.writeSome(bytes[off..]);
+        }
+    }
+
+    /// Writes a part of `bytes` and gives its length. It waits for room
+    /// at most the time limit of the connection: a guest that does not
+    /// read must not stop the caller with no end. A socket gets a send
+    /// that does not wait, and each other descriptor a write of at most
+    /// one pipe buffer after `poll` gave room.
+    fn writeSome(c: *Conn, bytes: []const u8) Error!usize {
+        while (true) {
+            var fds = [1]posix.pollfd{.{ .fd = c.fd, .events = posix.POLL.OUT, .revents = 0 }};
+            const rc = posix.poll(&fds, 1, c.timeout_ms);
+            switch (posix.errno(rc)) {
+                .SUCCESS => {},
+                .INTR => continue,
+                else => return error.Io,
+            }
+            if (rc == 0) return error.Timeout;
+            var n = posix.sendto(c.fd, bytes.ptr, bytes.len, posix.MSG.DONTWAIT | posix.MSG.NOSIGNAL, null, 0);
+            if (posix.errno(n) == .NOTSOCK) n = posix.write(c.fd, bytes.ptr, @min(bytes.len, 4096));
             switch (posix.errno(n)) {
-                .SUCCESS => off += n,
+                .SUCCESS => return n,
                 .INTR, .AGAIN => {},
                 else => return error.Closed,
             }
@@ -208,20 +228,8 @@ pub const Conn = struct {
             try c.writeAll(&head);
             return c.writeAll(payload);
         }
-        // The header and the payload in one writev.
-        var iov = [2]std.posix.iovec_const{ .{ .base = &head, .len = 5 }, .{ .base = payload.ptr, .len = payload.len } };
-        while (true) {
-            const n = posix.writev(c.fd, &iov, 2);
-            switch (posix.errno(n)) {
-                .SUCCESS => {
-                    if (n >= 5) return c.writeAll(payload[n - 5 ..]);
-                    try c.writeAll(head[n..]);
-                    return c.writeAll(payload);
-                },
-                .INTR, .AGAIN => {},
-                else => return error.Closed,
-            }
-        }
+        try c.writeAll(&head);
+        return c.writeAll(payload);
     }
 
     fn read(c: *Conn, a: Allocator) Error!Frame {

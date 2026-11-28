@@ -741,6 +741,8 @@ fn execArgs(it: *Interp, args: []const Value) Error!ExecReq {
 const MountReq = struct { tag: []const u8, path: []const u8, read_only: bool };
 
 /// The network of the NAT for the agent: address/prefix, gateway, DNS.
+/// The most connections of a guest that wait for an accept of the script.
+const max_pending = 1024;
 const nat_cmdline = "ztcl.net=10.0.2.15/24,10.0.2.2,10.0.2.3";
 
 /// The network policy of the interpreter for each host address of the
@@ -2889,6 +2891,10 @@ const lin = if (on_kvm) struct {
             const kept = if (to) |l| blk: {
                 l.lock.lock();
                 defer l.lock.unlock();
+                // A guest that connects with no end while the script does
+                // not accept gets no more than this count of open
+                // connections.
+                if (l.pending.items.len >= max_pending) break :blk false;
                 l.pending.append(lpa, fd) catch break :blk false;
                 const n: i32 = fd;
                 _ = linux.write(l.pipe_w, std.mem.asBytes(&n), 4);
