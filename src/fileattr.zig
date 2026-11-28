@@ -77,7 +77,19 @@ pub var test_no_fchmodat2 = false;
 /// change is an error: no call there refuses a link.
 fn chmodAt(it: *Interp, p: fsroot.Parent, name: []const u8, mode: u32) Error!?sys.Errno {
     const flags = noFollow(it);
-    if (builtin.os.tag == .macos) return errnoOf(os.fchmodat2(p.fd, p.base, @intCast(mode), flags));
+    if (builtin.os.tag == .macos) {
+        // With AT_SYMLINK_NOFOLLOW, macOS changes the permissions of a
+        // symbolic link itself and gives no error. The root jail
+        // refuses the link first, as Linux does. A link that replaces the
+        // file after this check gets the change itself,
+        // and its target does not.
+        if (flags != 0) {
+            var st: std.c.Stat = undefined;
+            if (errnoOf(os.statAt(p.fd, p.base, &st))) |e| return e;
+            if (st.mode & 0o170000 == 0o120000) return .ACCES;
+        }
+        return errnoOf(os.fchmodat2(p.fd, p.base, @intCast(mode), flags));
+    }
     if (flags == 0) return errnoOf(os.fchmodat(p.fd, p.base, mode));
     if (!test_no_fchmodat2) {
         const e = errnoOf(os.fchmodat2(p.fd, p.base, mode, flags)) orelse return null;
