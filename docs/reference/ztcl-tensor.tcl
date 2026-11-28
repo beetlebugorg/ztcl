@@ -17,10 +17,10 @@ command ztcl::tensor {
     returns {The result of the subcommand.}
     cost {8 units of work for each element operation, and n * m * k multiply-adds for a matmul: one compute unit for each 512 element operations.}
     page modules/tensor/
-    names {ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::is ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::matmul ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod}
+    names {ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::is ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::matmul ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::map ztcl::tensor::kernel ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod}
     example {ztcl::tensor of {{1 2} {3 4}}} {tensor f32 {2 2} {1.0 2.0 3.0 4.0}}
     example {ztcl::tensor add [ztcl::tensor of {1 2}] 0.5} {tensor f32 2 {1.5 2.5}}
-    error {ztcl::tensor bogus} {unknown or ambiguous subcommand "bogus": must be abs, add, arange, argmax, axpby, bytes, cast, check, concat, cos, div, dtype, eq, equal, exp, expand, flat, frombytes, fromrows, full, gather, ge, gt, is, item, le, log, logsoftmax, lt, matmul, max, maximum, mean, min, minimum, mul, neg, of, onehot, ones, perm, pick, pow, prod, rand, randn, rank, raw, recip, relu, reshape, rowbytes, rows, scalar, shape, sigmoid, sign, sin, size, slice, softmax, sqrt, square, step, sub, sum, sumto, tanh, tolist, transpose, unpick, or zeros} {TCL LOOKUP SUBCOMMAND bogus}
+    error {ztcl::tensor bogus} {unknown or ambiguous subcommand "bogus": must be abs, add, arange, argmax, axpby, bytes, cast, check, concat, cos, div, dtype, eq, equal, exp, expand, flat, frombytes, fromrows, full, gather, ge, gt, is, item, kernel, le, log, logsoftmax, lt, map, matmul, max, maximum, mean, min, minimum, mul, neg, of, onehot, ones, perm, pick, pow, prod, rand, randn, rank, raw, recip, relu, reshape, rowbytes, rows, scalar, shape, sigmoid, sign, sin, size, slice, softmax, sqrt, square, step, sub, sum, sumto, tanh, tolist, transpose, unpick, or zeros} {TCL LOOKUP SUBCOMMAND bogus}
 
     subcommand of {
         synopsis {ztcl::tensor of LIST ?-dtype DTYPE? ?-shape SHAPE?}
@@ -398,6 +398,30 @@ command ztcl::tensor {
         returns {A tensor.}
         example {ztcl::tensor axpby 2 [ztcl::tensor of {1 2}] 0.5 [ztcl::tensor of {4 8}]} {tensor f32 2 {4.0 8.0}}
         error {ztcl::tensor axpby 2 [ztcl::tensor of {1 2}] 1 [ztcl::tensor of {1 2 3}]} {tensor axpby: the tensors differ in dtype or shape} {ZTCL TENSOR}
+    }
+
+    subcommand map {
+        synopsis {ztcl::tensor map ?-interp|-compiled? ?-dtype DTYPE? PARAMS EXPR ?ARG ...?}
+        summary {Runs one expression for each element of the broadcast of its arguments.}
+        description {Runs the `expr` expression EXPR once for each element of the broadcast of the arguments, with each name of PARAMS set to the element of its argument as a double. A plain number is a scalar. The result rounds once to DTYPE, by default the dtype of the first tensor argument.
+
+The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each element, so EXPR can use each command of Tcl. The compiled path (`-compiled`) runs EXPR as the vector program of a point proc over blocks of 1,024 elements: it accepts the operators, the math functions, and at most 10 parameters, and gives the same bits as the reference path. With no option, the compiled path runs when it accepts EXPR, and the reference path runs for each other EXPR. An integer division by zero and a math function out of its domain give an error on the reference path and NaN or Inf on the compiled path.}
+        returns {A tensor.}
+        example {ztcl::tensor map {x y} {$x * $y + 1} [ztcl::tensor of {1 2 3}] 2} {tensor f32 3 {3.0 5.0 7.0}}
+        example {set x [ztcl::tensor randn 1000 -seed 1]; ztcl::tensor equal [ztcl::tensor map -interp {x} {$x / (1 + exp(-$x))} $x] [ztcl::tensor map -compiled {x} {$x / (1 + exp(-$x))} $x]} {1}
+        example {ztcl::tensor map {x} {[string length $x]} [ztcl::tensor of {1.5 20}]} {tensor f32 2 {3.0 4.0}}
+        error {ztcl::tensor map -compiled {x} {[string length $x]} [ztcl::tensor of 1]} {point proc map, line 1: "string" is not allowed in a point proc} {NONE}
+        error {ztcl::tensor map {x y} {$x} [ztcl::tensor of 1]} {tensor map: 2 parameters and 1 arguments} {ZTCL TENSOR}
+    }
+
+    subcommand kernel {
+        synopsis {ztcl::tensor kernel NAME PARAMS EXPR ?OPTION ...?}
+        summary {Makes a command that runs one expression for each element of its tensor arguments.}
+        description {Makes the command NAME, which calls `map` with the OPTIONs, PARAMS, and EXPR and its own arguments. The options are the options of `map`. NAME is a proc, so a script can rename it, and `info body` shows the call.}
+        returns {The name.}
+        example {ztcl::tensor kernel axpy {a x y} {$a * $x + $y}; axpy 2 [ztcl::tensor of {1 2}] [ztcl::tensor of {3 4}]} {tensor f32 2 {5.0 8.0}}
+        example {ztcl::tensor kernel half {x} {$x / 2} -dtype f64; half [ztcl::tensor of {1 3}]} {tensor f64 2 {0.5 1.5}}
+        error {ztcl::tensor kernel k {x}} {wrong # args: should be "::ztcl::tensor::kernel name params body ?arg ...?"} {TCL WRONGARGS}
     }
 
     subcommand add {

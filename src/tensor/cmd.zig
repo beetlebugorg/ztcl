@@ -35,6 +35,7 @@ const more = @import("../more.zig");
 const value = @import("../value.zig");
 const tv = value.tensor;
 const k = @import("kernels.zig");
+const point = @import("../point.zig");
 const Interp = interp.Interp;
 const Error = interp.Error;
 const Cmd = interp.Cmd;
@@ -120,6 +121,7 @@ const subs = [_]Sub{
     .{ .name = "sumto", .f = cmdSumto },
     .{ .name = "expand", .f = cmdExpand },
     .{ .name = "axpby", .f = cmdAxpby },
+    .{ .name = "map", .f = cmdMap },
 };
 
 const modules_list = [_]mods.Module{.{
@@ -130,6 +132,13 @@ const modules_list = [_]mods.Module{.{
     \\namespace eval ::ztcl::tensor {
     \\    namespace export *
     \\    namespace ensemble create
+    \\}
+    \\# kernel NAME PARAMS EXPR ?OPTION ...?: a command NAME that runs
+    \\# `map` with the options, the parameters, and the expression.
+    \\proc ::ztcl::tensor::kernel {name params body args} {
+    \\    set call [list ::ztcl::tensor::map {*}$args $params $body]
+    \\    uplevel 1 [list proc $name args "tailcall $call {*}\$args"]
+    \\    return $name
     \\}
     ,
 }};
@@ -1143,6 +1152,129 @@ fn cmdOnehot(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try charge(it, o.count);
     switch (dt) {
         inline else => |d| _ = k.onehot(d.Elem(), idx.ptr, P(d.Elem(), o), idx.len, cl),
+    }
+    return ret(o);
+}
+
+// ---- Kernels ----
+
+/// The tensor `t` as f64 elements in the shape `dims`, by the broadcast
+/// rule. A tensor of that shape and dtype comes back as it is.
+fn columnOf(it: *Interp, t: *Tensor, dims: []const u32) Error!*Tensor {
+    var src = t;
+    if (src.dtype != .f64) {
+        const o = try newT(it, .f64, src.dims());
+        try charge(it, src.count);
+        switch (src.dtype) {
+            inline else => |d| k.cast(d.Elem(), f64, P(d.Elem(), src), P(f64, o), src.count),
+        }
+        src = o;
+    }
+    if (std.mem.eql(u32, src.dims(), dims)) return src;
+    var pa: Dims = .{};
+    var pb: Dims = .{};
+    var po: Dims = .{};
+    if (!broadcast(src.dims(), dims, &pa, &pb, &po)) unreachable;
+    const o = try newT(it, .f64, dims);
+    try charge(it, o.count);
+    if (o.count > 0) k.binop(f64, .first, P(f64, src), P(f64, src), P(f64, o), po.n, &pa.d, &pa.d, &po.d);
+    return o;
+}
+
+/// tensor map ?-interp|-compiled? ?-dtype DTYPE? PARAMS EXPR ARG ...
+///
+/// Runs the expression EXPR for each element of the broadcast of the
+/// arguments. Each parameter is the element of its argument as an f64,
+/// and the result rounds once to the output dtype. The reference path
+/// runs `apply {PARAMS {expr {EXPR}}}` for each element. The compiled
+/// path runs the vector program of a point proc (`point.compileKernel`)
+/// over blocks of 1,024 elements. With no option, the compiled path runs
+/// when the check of the point program accepts the expression.
+fn cmdMap(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    const usage = "ztcl::tensor map ?-interp|-compiled? ?-dtype dtype? params expr ?arg ...?";
+    const Mode = enum { auto, interp, compiled };
+    var mode: Mode = .auto;
+    var odt: ?DType = null;
+    var i: usize = 1;
+    while (i < argv.len) {
+        const o = try it.str(argv[i]);
+        if (eql(o, "-interp")) {
+            mode = .interp;
+        } else if (eql(o, "-compiled")) {
+            mode = .compiled;
+        } else if (eql(o, "-dtype") and i + 1 < argv.len) {
+            i += 1;
+            odt = try dtypeOf(it, argv[i]);
+        } else break;
+        i += 1;
+    }
+    if (argv.len < i + 2) return it.wrongArgs(usage);
+    const pvals = try it.list(argv[i]);
+    const body = try it.str(argv[i + 1]);
+    const rest = argv[i + 2 ..];
+    if (rest.len != pvals.len) return fail(it, "tensor map: {d} parameters and {d} arguments", .{ pvals.len, rest.len });
+    const names = try it.alloc().alloc([]const u8, pvals.len);
+    for (pvals, names) |v, *n| n.* = try it.str(v);
+    // The tensors of the arguments and the shape of their broadcast. A
+    // number is a scalar.
+    const ts = try it.alloc().alloc(*Tensor, rest.len);
+    var shape: Dims = .{};
+    var dt: ?DType = odt;
+    var any = false;
+    for (rest, ts) |v, *t| {
+        if (isNumber(v)) {
+            t.* = try scalarOf(it, .f64, v);
+            continue;
+        }
+        t.* = try tensorOf(it, v);
+        if (dt == null) dt = t.*.dtype;
+        var pa: Dims = .{};
+        var pb: Dims = .{};
+        var po: Dims = .{};
+        if (any and !broadcast(shape.slice(), t.*.dims(), &pa, &pb, &po)) {
+            return fail(it, "tensor: the shapes {{{s}}} and {{{s}}} do not broadcast", .{ try dimsText(it, shape.slice()), try dimsText(it, t.*.dims()) });
+        }
+        if (any) shape = po else {
+            shape.n = t.*.rank;
+            @memcpy(shape.d[0..shape.n], t.*.dims());
+        }
+        any = true;
+    }
+    if (!any) return fail(it, "tensor map: one argument must be a tensor", .{});
+    const cols = try it.alloc().alloc(*Tensor, rest.len);
+    for (ts, cols) |t, *c| c.* = try columnOf(it, t, shape.slice());
+    const res = try newT(it, .f64, shape.slice());
+    const n = res.count;
+    const prog: ?*point.Program = if (mode == .interp) null else point.compileKernel(it, "map", names, body) catch |e| switch (e) {
+        error.TclError => if (mode == .compiled) return e else null,
+        else => return e,
+    };
+    if (prog) |p| {
+        try charge(it, n *| p.ops.len);
+        var pts: point.Points = .{ .len = n };
+        for (cols, 0..) |c, j| pts.in[@backingInt(point.kernel_fields[j])] = c.items(f64);
+        @memset(res.items(f64), 0);
+        pts.out[@backingInt(point.Out.offset)] = res.items(f64);
+        const scratch = try it.alloc().alloc(f64, p.scratchLen());
+        p.run(&pts, scratch);
+    } else {
+        // The reference: one call of the lambda for each element.
+        const lambda = try value.newList(it.alloc(), &.{ argv[i], try value.newList(it.alloc(), &.{ .{ .str = "expr" }, .{ .str = body } }) });
+        const words = try it.alloc().alloc(Value, 2 + cols.len);
+        words[0] = .{ .str = "apply" };
+        words[1] = lambda;
+        for (res.items(f64), 0..) |*o, e| {
+            for (cols, 0..) |c, j| words[2 + j] = .{ .double = c.items(f64)[e] };
+            const v = try it.callWords(words);
+            o.* = try number(it, v);
+        }
+    }
+    const out_dt = dt.?;
+    if (out_dt == .f64) return ret(res);
+    const o = try newT(it, out_dt, res.dims());
+    try charge(it, n);
+    switch (out_dt) {
+        inline else => |d| k.cast(f64, d.Elem(), P(f64, res), P(d.Elem(), o), n),
     }
     return ret(o);
 }

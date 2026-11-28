@@ -180,6 +180,9 @@ pub const Program = struct {
     ops: []const Op,
     regs: usize,
     params: []const Field,
+    /// False for the program of a tensor kernel (`compileKernel`): its
+    /// output is the result of the expression, with no limit.
+    bounded: bool = true,
 
     /// The count of f64 that `run` needs as scratch memory: a block for
     /// each register, and one slot for each register in the table of
@@ -212,7 +215,7 @@ pub const Program = struct {
             const n = @min(block, pts.len - start);
             for (p.ops) |op| exec(op, pts, table, direct, start, n);
         }
-        bound(pts);
+        if (p.bounded) bound(pts);
     }
 };
 
@@ -462,9 +465,11 @@ const Compiler = struct {
     /// The mask of the points that have returned, or `none` for no point.
     returned: u16 = none,
     outs: [out_count]u16 = @splat(none),
+    /// The words before the name in a message.
+    kind: []const u8 = "point proc",
 
     fn fail(c: *Compiler, comptime fmt: []const u8, args: anytype) Error {
-        return c.it.fail("point proc {s}, line {d}: " ++ fmt, .{ c.name, c.line } ++ args);
+        return c.it.fail("{s} {s}, line {d}: " ++ fmt, .{ c.kind, c.name, c.line } ++ args);
     }
 
     fn newReg(c: *Compiler) Error!u16 {
@@ -869,6 +874,52 @@ pub fn compile(it: *Interp, name: []const u8, params: Value, body_text: []const 
     }
     const prog = try a.create(Program);
     prog.* = .{ .name = name, .setup = c.setup.items, .ops = c.ops.items, .regs = c.regs, .params = fields.items };
+    return prog;
+}
+
+/// The input columns of the parameters of a tensor kernel, in order.
+pub const kernel_fields = [_]Field{ .x, .y, .z, .width, .height, .speed, .flow, .layer, .path, .dist };
+
+/// The program of a tensor kernel (`ztcl::tensor map`): the expression
+/// `expr_text` of the parameters `params`. Parameter i reads the column
+/// `kernel_fields[i]`, and the result goes to the output column `offset`
+/// with no limit. The check of a point proc applies to the expression,
+/// so a function or a command that a point proc does not have gives an
+/// error.
+pub fn compileKernel(it: *Interp, name: []const u8, params: []const []const u8, expr_text: []const u8) Error!*Program {
+    const a = it.alloc();
+    var c: Compiler = .{ .it = it, .a = a, .name = name, .features = &.{}, .kind = "tensor kernel" };
+    if (params.len > kernel_fields.len) return c.fail("a kernel has at most {d} parameters", .{kernel_fields.len});
+    // The expression goes in braces in the body below, so its braces
+    // must balance.
+    var depth: isize = 0;
+    for (expr_text) |ch| {
+        if (ch == '\\') return c.fail("the expression has a backslash", .{});
+        if (ch == '{') depth += 1;
+        if (ch == '}') depth -= 1;
+        if (depth < 0) return c.fail("the braces of the expression do not balance", .{});
+    }
+    if (depth != 0) return c.fail("the braces of the expression do not balance", .{});
+    var fields: std.ArrayList(Field) = .empty;
+    for (params, 0..) |pname, i| {
+        const f = kernel_fields[i];
+        try fields.append(a, f);
+        const r = try c.emit(.{ .code = .field, .col = @backingInt(f) });
+        try c.locals.append(a, .{ .name = pname, .v = .{ .reg = r, .kind = .double }, .depth = 0 });
+    }
+    const text = try std.fmt.allocPrint(a, "offset [expr {{{s}}}]", .{expr_text});
+    var p: interp.Parser = .{ .a = a, .src = text };
+    const script = p.parseScript(false) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.TclError => return c.fail("{s}", .{p.message}),
+    };
+    if (script.cmds.len != 1) return c.fail("the body is not one expression", .{});
+    try c.body(script, 1);
+    for (c.outs, 0..) |r, k| {
+        if (r != none) try c.ops.append(a, .{ .code = .store, .a = r, .col = @intCast(k) });
+    }
+    const prog = try a.create(Program);
+    prog.* = .{ .name = name, .setup = c.setup.items, .ops = c.ops.items, .regs = c.regs, .params = fields.items, .bounded = false };
     return prog;
 }
 
