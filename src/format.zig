@@ -332,13 +332,22 @@ pub fn formatFloat(a: std.mem.Allocator, x: f64, conv: u8, prec_in: ?usize, alt:
     const upper = conv == 'E' or conv == 'G';
     if (std.math.isNan(x)) return if (upper) "NAN" else "nan";
     if (std.math.isInf(x)) return if (upper) "INF" else "inf";
-    var prec = @min(prec_in orelse 6, 300);
+    var prec: usize = @min(prec_in orelse 6, 300);
     const buf = try a.alloc(u8, 400 + prec);
     switch (conv) {
         'f' => return fixed(a, buf, x, prec),
         'e', 'E' => return sci(a, buf, x, prec, upper),
         else => {
             if (prec == 0) prec = 1;
+            if (x != 0 and prec > short_digits) {
+                const exp = value.exactDigits(x, prec, buf);
+                const body = if (exp < -4 or exp >= prec)
+                    try sciExact(a, x, prec - 1, upper)
+                else
+                    try fixedExact(a, x, @intCast(@as(i64, @intCast(prec)) - 1 - exp));
+                if (alt) return body;
+                return trimFraction(a, body);
+            }
             // The exponent after the value is rounded to `prec` digits.
             const s = std.fmt.float.render(buf, x, .{ .mode = .scientific, .precision = prec - 1 }) catch return error.OutOfMemory;
             const epos = std.mem.indexOfScalar(u8, s, 'e').?;
@@ -351,16 +360,81 @@ pub fn formatFloat(a: std.mem.Allocator, x: f64, conv: u8, prec_in: ?usize, alt:
                 body = std.fmt.float.render(buf, x, .{ .mode = .decimal, .precision = decimals }) catch return error.OutOfMemory;
             }
             if (alt) return body;
-            // %g drops the zeros at the end of the fraction.
-            const e2 = std.mem.indexOfAny(u8, body, "eE") orelse body.len;
-            var m = body[0..e2];
-            if (std.mem.indexOfScalar(u8, m, '.') != null) {
-                m = std.mem.trimEnd(u8, m, "0");
-                m = std.mem.trimEnd(u8, m, ".");
-            }
-            return std.mem.concat(a, u8, &.{ m, body[e2..] });
+            return trimFraction(a, body);
         },
     }
+}
+
+/// %g drops the zeros at the end of the fraction.
+fn trimFraction(a: std.mem.Allocator, body: []const u8) std.mem.Allocator.Error![]const u8 {
+    const e2 = std.mem.indexOfAny(u8, body, "eE") orelse body.len;
+    var m = body[0..e2];
+    if (std.mem.indexOfScalar(u8, m, '.') != null) {
+        m = std.mem.trimEnd(u8, m, "0");
+        m = std.mem.trimEnd(u8, m, ".");
+    }
+    return std.mem.concat(a, u8, &.{ m, body[e2..] });
+}
+
+/// A conversion with more significant digits than this uses the exact
+/// decimal value of the double (`value.exactDigits`), as Tcl does. The
+/// other conversions round the shortest digits that read back.
+const short_digits = 15;
+
+/// True when %f of the positive double `x` with `prec` decimals has more
+/// than `short_digits` significant digits. The estimate of the exponent
+/// can be one too high, so a few shorter conversions use the exact path.
+fn fixedIsLong(x: f64, prec: usize) bool {
+    const exp: i64 = @intFromFloat(@floor(@log10(x)));
+    return exp + 2 + @as(i64, @intCast(prec)) > short_digits;
+}
+
+/// Scientific form of the positive double `x` with `prec` decimals,
+/// from the exact decimal value of `x`.
+fn sciExact(a: std.mem.Allocator, x: f64, prec: usize, upper: bool) std.mem.Allocator.Error![]const u8 {
+    const digs = try a.alloc(u8, prec + 1);
+    const exp = value.exactDigits(x, prec + 1, digs);
+    return std.fmt.allocPrint(a, "{s}{s}{s}{c}{c}{d:0>2}", .{
+        digs[0..1],
+        if (prec > 0) "." else "",
+        digs[1..],
+        @as(u8, if (upper) 'E' else 'e'),
+        @as(u8, if (exp < 0) '-' else '+'),
+        @abs(exp),
+    });
+}
+
+/// Fixed form of the positive double `x` with `prec` decimals, from the
+/// exact decimal value of `x`, rounded half to even.
+fn fixedExact(a: std.mem.Allocator, x: f64, prec: usize) std.mem.Allocator.Error![]const u8 {
+    // All the digits of `x`: a double has at most 767.
+    var all: [800]u8 = undefined;
+    const first = value.exactDigits(x, all.len, &all);
+    // The count of the digits from the first one to the last decimal.
+    const count: i64 = @as(i64, first) + 1 + @as(i64, @intCast(prec));
+    var digs: []const u8 = "";
+    var exp: i64 = first;
+    if (count >= 1) {
+        const d = try a.alloc(u8, @intCast(count));
+        exp = value.exactDigits(x, d.len, d);
+        digs = d;
+    } else if (count == 0) {
+        // The first digit is one place after the last decimal.
+        const rest = std.mem.trimEnd(u8, all[1..], "0");
+        if (all[0] > '5' or (all[0] == '5' and rest.len > 0)) {
+            digs = "1";
+            exp = first + 1;
+        }
+    }
+    var out: std.ArrayList(u8) = .empty;
+    var w: i64 = @max(exp, 0);
+    const last: i64 = -@as(i64, @intCast(prec));
+    while (w >= last) : (w -= 1) {
+        const k = exp - w;
+        try out.append(a, if (k >= 0 and k < digs.len) digs[@intCast(k)] else '0');
+        if (w == 0 and prec > 0) try out.append(a, '.');
+    }
+    return out.items;
 }
 
 /// The order of the exact value of the positive double `x` and the
@@ -401,6 +475,7 @@ fn orderExact(x: f64, dec: []const u8) std.math.Order {
 /// Fixed form with `prec` decimals, rounded as C does: by the exact
 /// value of the double, and to the even digit at an exact half.
 fn fixed(a: std.mem.Allocator, buf: []u8, x: f64, prec: usize) std.mem.Allocator.Error![]const u8 {
+    if (x != 0 and fixedIsLong(x, prec)) return fixedExact(a, x, prec);
     // The shortest digits that read back to `x`.
     const short = std.fmt.float.render(buf, x, .{ .mode = .decimal }) catch return error.OutOfMemory;
     const dot = std.mem.indexOfScalar(u8, short, '.');
@@ -437,6 +512,7 @@ fn fixed(a: std.mem.Allocator, buf: []u8, x: f64, prec: usize) std.mem.Allocator
 
 /// Scientific form with a sign and two digits in the exponent.
 fn sci(a: std.mem.Allocator, buf: []u8, x: f64, prec: usize, upper: bool) std.mem.Allocator.Error![]const u8 {
+    if (x != 0 and prec >= short_digits) return sciExact(a, x, prec, upper);
     const s = std.fmt.float.render(buf, x, .{ .mode = .scientific, .precision = prec }) catch return error.OutOfMemory;
     const epos = std.mem.indexOfScalar(u8, s, 'e').?;
     const exp = std.fmt.parseInt(i32, s[epos + 1 ..], 10) catch 0;
