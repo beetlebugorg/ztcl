@@ -1,8 +1,9 @@
 //! The commands and subcommands that exist in one Tcl release only.
 //!
 //! An interpreter follows Tcl 8.6 or Tcl 9.1 (`Interp.tcl`). A command
-//! of 9.1 only (`lseq`, `lpop`, `lremove`, `ledit`, `lfilter`, and the
-//! math functions and commands of `math9.zig`) is in the command table
+//! of 9.1 only (`lseq`, `lpop`, `lremove`, `ledit`, `lfilter`, the math
+//! functions and commands of `math9.zig`, and the file commands
+//! `readFile`, `writeFile`, and `foreachLine`) is in the command table
 //! only while the interpreter follows 9.1: `apply` adds or removes it at
 //! each change of the release. An ensemble command with a
 //! subcommand of one release only calls `pick`, which matches a name or
@@ -106,6 +107,9 @@ const commands = [_]Entry{
     .{ .name = "ledit", .f = cmdLedit },
     .{ .name = "lfilter", .f = cmds.cmdLfilter },
     .{ .name = "const", .f = cmdConst },
+    .{ .name = "readFile", .f = fileProc(read_file) },
+    .{ .name = "writeFile", .f = fileProc(write_file) },
+    .{ .name = "foreachLine", .f = fileProc(foreach_line) },
 } ++ @import("math9.zig").commands ++ (if (@import("features.zig").on("coroutine")) [_]Entry{
     .{ .name = "coroinject", .f = @import("coro.zig").cmdCoroInject },
     .{ .name = "coroprobe", .f = @import("coro.zig").cmdCoroProbe },
@@ -126,6 +130,83 @@ pub fn apply(it: *Interp) std.mem.Allocator.Error!void {
             }
         }
     }
+}
+
+/// The file commands of Tcl 9.1 (TIP 670): `readFile`, `writeFile`, and
+/// `foreachLine`. In tclsh they are procs of Tcl. Here each one is a
+/// command that checks the count of its arguments and then runs its body,
+/// which is Tcl text, with `apply`: a new interpreter makes no proc and
+/// uses no compute unit for them, and `apply` keeps the bytecode of the
+/// body after the first call. `upvar 1` and `uplevel 1` of a body reach
+/// the caller of the command. The bodies call `open`, which exists only
+/// with the capabilities `channels` and `file`: with no such capability a
+/// call gives `invalid command name "open"`. The mode is `text` or
+/// `binary`, or a prefix of one of them.
+const FileProc = struct { usage: []const u8, min: usize, max: usize, lambda: []const u8 };
+const mode_check =
+    \\    if {$mode eq ""} {
+    \\        return -code error -errorcode [list TCL LOOKUP MODE $mode] "ambiguous mode \"\": must be binary or text"
+    \\    } elseif {[string first $mode text] == 0} {
+    \\        set binary 0
+    \\    } elseif {[string first $mode binary] == 0} {
+    \\        set binary 1
+    \\    } else {
+    \\        return -code error -errorcode [list TCL LOOKUP MODE $mode] "bad mode \"$mode\": must be binary or text"
+    \\    }
+    \\
+;
+const read_file: FileProc = .{ .usage = "readFile filename ?mode?", .min = 1, .max = 2, .lambda = "{filename {mode text}} {\n" ++ mode_check ++
+    \\    set f [open $filename [expr {$binary ? "rb" : "r"}]]
+    \\    try {
+    \\        return [read $f]
+    \\    } finally {
+    \\        close $f
+    \\    }
+    \\} ::
+};
+const write_file: FileProc = .{ .usage = "writeFile filename ?mode? data", .min = 2, .max = 3, .lambda = "{args} {\n" ++
+    \\    if {[llength $args] == 2} {
+    \\        lassign $args filename data
+    \\        set mode text
+    \\    } else {
+    \\        lassign $args filename mode data
+    \\    }
+    \\
+++ mode_check ++
+    \\    set f [open $filename [expr {$binary ? "wb" : "w"}]]
+    \\    try {
+    \\        puts -nonewline $f $data
+    \\    } finally {
+    \\        close $f
+    \\    }
+    \\    return
+    \\} ::
+};
+const foreach_line: FileProc = .{ .usage = "foreachLine varName filename body", .min = 3, .max = 3, .lambda = "{varName filename body} {\n" ++
+    \\    upvar 1 $varName line
+    \\    set f [open $filename r]
+    \\    try {
+    \\        while {[gets $f line] >= 0} {
+    \\            uplevel 1 $body
+    \\        }
+    \\    } finally {
+    \\        close $f
+    \\    }
+    \\    return
+    \\} ::
+};
+
+fn fileProc(comptime p: FileProc) interp.NativeFn {
+    return struct {
+        fn f(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+            if (argv.len - 1 < p.min or argv.len - 1 > p.max) return it.wrongArgs(p.usage);
+            const words = try it.alloc().alloc(Value, argv.len + 1);
+            words[0] = .{ .str = "::apply" };
+            words[1] = .{ .str = p.lambda };
+            @memcpy(words[2..], argv[1..]);
+            return it.evalWords(words);
+        }
+    }.f;
 }
 
 /// `const varName value` (TIP 677): sets the variable and makes it a

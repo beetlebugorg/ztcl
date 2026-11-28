@@ -4565,3 +4565,64 @@ test "file link, readlink, attributes, and a new mtime and atime in host mode an
     try std.testing.expectEqualStrings("00644", try it.str(try it.eval("file attributes out.txt -permissions")));
     try std.testing.expect(!std.mem.eql(u8, "5", try it.str(try it.eval("file mtime out.txt"))));
 }
+
+test "readFile, writeFile, and foreachLine exist in 9.1 only, and read and write a file" {
+    if (!tcl.fsroot.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    try tcl.fsroot.setRoot(&it, ".zig-cache");
+    try it.setTclVersion(.v9_1);
+    const cases = [_][2][]const u8{
+        .{ "lsort [info commands *File*]", "readFile writeFile" },
+        // A new name of the command works too.
+        .{ "rename readFile slurp; writeFile tip670.txt x; set r [slurp tip670.txt]; rename slurp readFile; set r", "x" },
+        .{ "writeFile tip670.txt \"one\\ntwo\\n\"", "" },
+        .{ "readFile tip670.txt", "one\ntwo\n" },
+        .{ "readFile tip670.txt t", "one\ntwo\n" },
+        .{ "set out {}; foreachLine line tip670.txt {lappend out <$line>}; set out", "<one> <two>" },
+        // break ends the loop, continue goes to the next line, and the
+        // variable is a variable of the caller.
+        .{ "set out {}; foreachLine l tip670.txt {if {$l eq \"one\"} continue; lappend out $l; break}; list $out $l", "two two" },
+        .{ "proc p {} {foreachLine x tip670.txt {append r $x}; set r}; p", "onetwo" },
+        // The binary mode writes and reads the bytes with no translation.
+        .{ "writeFile tip670.bin binary \\x00\\xff\\r\\n; binary scan [readFile tip670.bin b] H* h; set h", "00ff0d0a" },
+        .{ "writeFile tip670.txt text x; readFile tip670.txt", "x" },
+        .{ "catch {readFile tip670.txt bogus} m o; list $m [dict get $o -errorcode]", "{bad mode \"bogus\": must be binary or text} {TCL LOOKUP MODE bogus}" },
+        .{ "catch {writeFile tip670.txt x y} m; set m", "bad mode \"x\": must be binary or text" },
+        .{ "catch {readFile tip670.txt {}} m; set m", "ambiguous mode \"\": must be binary or text" },
+        .{ "catch {readFile} m; set m", "wrong # args: should be \"readFile filename ?mode?\"" },
+        .{ "catch {writeFile a} m o; list $m [dict get $o -errorcode]", "{wrong # args: should be \"writeFile filename ?mode? data\"} {TCL WRONGARGS}" },
+        .{ "catch {foreachLine a b} m; set m", "wrong # args: should be \"foreachLine varName filename body\"" },
+        .{ "catch {readFile tip670-none.txt} m; string match {couldn't open \"tip670-none.txt\": *} $m", "1" },
+        // An error of the body closes the file: each channel is gone.
+        .{ "set before [chan names]; catch {foreachLine l tip670.txt {error boom}} m; list $m [expr {[chan names] eq $before}]", "boom 1" },
+        .{ "file delete tip670.txt tip670.bin", "" },
+    };
+    for (cases) |c| {
+        const got = it.str(it.eval(c[0]) catch |e| {
+            std.debug.print("{s}: {s}: {s}\n", .{ c[0], @errorName(e), it.str(it.result) catch "" });
+            return e;
+        }) catch "";
+        try std.testing.expectEqualStrings(c[1], got);
+    }
+    // 8.6 has no such command, and a proc of the script stays.
+    _ = try it.eval("proc writeFile {args} {return mine}");
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings("writeFile", try it.str(try it.eval("lsort [info commands *File*]")));
+    try std.testing.expectEqualStrings("", try it.str(try it.eval("info commands foreachLine")));
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("mine readFile", try it.str(try it.eval("list [writeFile] [info commands readFile]")));
+}
+
+test "the file procs of 9.1 give an error of open with no capability" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("invalid command name \"open\"", try it.str(try it.eval("catch {readFile x} m; set m")));
+    try std.testing.expectEqualStrings("invalid command name \"open\"", try it.str(try it.eval("catch {writeFile x y} m; set m")));
+    try std.testing.expectEqualStrings("invalid command name \"open\"", try it.str(try it.eval("catch {foreachLine l x {}} m; set m")));
+}
