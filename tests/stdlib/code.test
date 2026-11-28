@@ -1,0 +1,229 @@
+# The tests of the module ztcl::code, in a temporary folder.
+#
+#   zig-out/bin/ztcl --allow file,channels,exec tests/stdlib/code.test
+#
+# The file needs a build with the module (`-Dmod-code`, on in the
+# presets std and full). The tests of `run` need `exec` and a `sh` on the
+# PATH. No test reaches a model: the `digest` test uses the backend
+# http on a port with no server.
+# SPDX-License-Identifier: BSD-2-Clause
+
+package require ztcl::code
+
+set passed 0
+set failed 0
+proc test {name script want} {
+    set got [uplevel #0 [list catch $script ::res]]
+    set got [list $got $::res]
+    if {$got eq $want} {
+        incr ::passed
+    } else {
+        incr ::failed
+        puts "FAIL $name\n  got:  $got\n  want: $want"
+    }
+}
+proc put {path text} {
+    set ch [open $path w]
+    puts -nonewline $ch $text
+    close $ch
+}
+proc get {path} {
+    set ch [open $path]
+    fconfigure $ch -translation lf
+    set d [read $ch]
+    close $ch
+    return $d
+}
+
+set dir /tmp/ztcl-code-test-[pid]
+file delete -force $dir
+file mkdir $dir
+set here [pwd]
+cd $dir
+
+# ------------------------------------------------------------------ edits
+
+put a.zig "const a = 1;\nfn foo() void {\n    bar();\n    bar();\n}\n"
+
+test replace-unique {ztcl::code replace a.zig "bar();" x} {1 {the text is at 2 places of a.zig: lines 3, 4. Give more text, or use -all.}}
+test replace-space {ztcl::code replace a.zig "  bar();\n  bar();" x} {1 {the text is not in a.zig. Lines 3-4 have the text with other white space:
+3	    bar();
+4	    bar();}}
+# The message has a brace, so the test maps the braces to parentheses.
+test replace-differs {catch {ztcl::code replace a.zig "fn foo() void \{\n    bar();\n    baz();" x} m; string map {\{ ( \} )} $m} {0 {the text is not in a.zig. Its first 2 lines match at line 2, and its line 3 differs from line 4:
+  text:     baz();
+4	    bar();
+5	)}}
+test replace-one {ztcl::code replace a.zig "const a = 1;" "const a = 2;\nconst b = 3;"} {0 {a.zig:1-2 +2 -1}}
+test replace-all {ztcl::code replace a.zig "bar();" "baz();" -all} {0 {a.zig:4 +1 -1
+a.zig:5 +1 -1}}
+test replace-file {get a.zig} {0 {const a = 2;
+const b = 3;
+fn foo() void {
+    baz();
+    baz();
+}
+}}
+test edit-atomic {list [catch {ztcl::code edit a.zig {"const b = 3;\n" "" "nope" "x"}}] [get a.zig]} {0 {1 {const a = 2;
+const b = 3;
+fn foo() void {
+    baz();
+    baz();
+}
+}}}
+test edit-two {ztcl::code edit a.zig {"const b = 3;\n" "" "    baz();\n    baz();\n" "    one();\n"}} {0 {a.zig:2 -1
+a.zig:3 +1 -2}}
+test edit-overlap {ztcl::code edit a.zig {"fn foo" "x" "foo()" "y"}} {1 {two old texts overlap at line 2 of a.zig}}
+test lines-1 {ztcl::code lines a.zig 3 3 "    two();\n    three();"} {0 {a.zig:3-4 +2 -1}}
+test lines-expect {ztcl::code lines a.zig 1 1 x -expect "nope"} {1 {lines 1-1 of a.zig do not have the text of -expect:
+1	const a = 2;}}
+test lines-range {ztcl::code lines a.zig 9 9 x} {1 {bad range 9-9: a.zig has 5 lines}}
+test insert-end {ztcl::code insert a.zig end "// end"} {0 {a.zig:6 +1 -0}}
+test insert-1 {ztcl::code insert a.zig 1 "// top"} {0 {a.zig:1 +1 -0}}
+test lines-file {get a.zig} {0 {// top
+const a = 2;
+fn foo() void {
+    two();
+    three();
+}
+// end
+}}
+put b.txt "one\ntwo"
+test insert-noeol {list [ztcl::code insert b.txt end three] [get b.txt]} {0 {{b.txt:3 +1 -0} {one
+two
+three
+}}}
+test write-new {ztcl::code write sub/c.txt "x\ny\n"} {0 {sub/c.txt: new, 2 lines}}
+test write-old {ztcl::code write sub/c.txt "x"} {0 {sub/c.txt: 1 line, was 2}}
+put crlf.txt "a\r\nb\r\n"
+test crlf {ztcl::code replace crlf.txt a z; string map {\r <CR>} [get crlf.txt]} {0 {z<CR>
+b<CR>
+}}
+put bin.dat "a\0b"
+test binary {ztcl::code replace bin.dat a b} {1 {bin.dat is a binary file}}
+test nofile {ztcl::code show nope.txt} {1 {no file nope.txt}}
+
+# ---------------------------------------------------------- outline, show
+
+# A string with a brace: the outline skips the brace of a string.
+put m.zig [string map {<RB> \}} {const std = @import("std");
+
+pub const Point = struct {
+    x: i32,
+
+    pub fn len(p: Point) i32 {
+        return p.x;
+    }
+};
+
+fn helper(
+    a: u8,
+) void {
+    _ = "<RB>";
+}
+
+test "point len" {
+    try std.testing.expect(true);
+}
+}]
+test outline-zig {ztcl::code outline m.zig} {0 {m.zig 19 lines
+3-9 pub const Point = struct
+  6-8 pub fn len(p: Point) i32
+11-15 fn helper(
+17-19 test "point len"}}
+test show-name {ztcl::code show m.zig Point.len} {0 {6	    pub fn len(p: Point) i32 {
+7	        return p.x;
+8	    }}}
+test show-range {ztcl::code show m.zig 17+2 -1} {0 {17	test "point len" {
+18	    try std.testing.expect(true);
+19	}}}
+test show-near {ztcl::code show m.zig Poin} {1 {no entry Poin in the outline of m.zig. Near names:
+3 pub const Point = struct
+17 test "point len"}}
+test show-max {ztcl::code show m.zig 1-19 -n 2} {0 {1	const std = @import("std");
+2	
+... 17 more lines: show m.zig 3-19}}
+
+put t.tcl "namespace eval ns {\n    proc a {x} {\n        return \"\\{\"\n    }\n}\nproc b {} {}\n"
+test outline-tcl {ztcl::code outline t.tcl} {0 {t.tcl 6 lines
+1-5 namespace eval ns
+  2-4 proc a {x}
+6 proc b {} {}}}
+put p.py "class A:\n    def f(self):\n        return 1\n\n\ndef g():\n    pass\n"
+test outline-py {ztcl::code outline p.py} {0 {p.py 7 lines
+1-3 class A:
+  2-3 def f(self):
+6-7 def g():}}
+put d.md "# T\n\ntext\n\n## A\n\n```\n# not a heading\n```\n\n## B\nend\n"
+test outline-md {ztcl::code outline d.md} {0 {d.md 12 lines
+1-12 # T
+  5-10 ## A
+  11-12 ## B}}
+test outline-lang {ztcl::code outline b.txt} {1 {no outline rules for b.txt: the languages are zig, tcl, py, js, c, go, rs, sh, and md}}
+
+# ---------------------------------------------------------------- search
+
+test grep-lit {ztcl::code grep "p.x" m.zig} {0 {m.zig
+  7: return p.x;
+1 hit in 1 file}}
+test grep-word {ztcl::code grep len -w -files .} {0 {m.zig 2
+2 hits in 1 file}}
+test grep-ctx {ztcl::code grep return m.zig -c 1} {0 {m.zig
+  6- pub fn len(p: Point) i32 {
+  7: return p.x;
+  8- }
+1 hit in 1 file}}
+test grep-max {ztcl::code grep const m.zig -n 1} {0 {m.zig
+  1: const std = @import("std");
+2 hits in 1 file, 1 shown: -n for more, -files for the counts}}
+test grep-none {ztcl::code grep zzz .} {0 {no match}}
+test grep-re {ztcl::code grep {fn \w+\(} m.zig -re -files} {0 {m.zig 2
+2 hits in 1 file}}
+test grep-bad {ztcl::code grep ( . -re} {1 {bad pattern: cannot compile regular expression pattern: parentheses () not balanced}}
+test def-1 {ztcl::code def helper .} {0 {m.zig:11-15 fn helper(}}
+test def-none {ztcl::code def nothere .} {0 {no definition of nothere}}
+test files-glob {ztcl::code files . -glob *.zig} {0 {a.zig
+m.zig}}
+test sub-dry {ztcl::code sub two TWO . -glob *.txt -dry} {0 {b.txt 1
+  2: TWO
+1 change in 1 file, no file written: -dry}}
+test sub-write {list [ztcl::code sub two TWO . -glob *.txt] [get b.txt]} {0 {{b.txt 1: lines 2
+1 change in 1 file} {one
+TWO
+three
+}}}
+test sub-amp {ztcl::code sub TWO {a&b\1} b.txt; get b.txt} {0 {one
+a&b\1
+three
+}}
+
+# ------------------------------------------------------------------- run
+
+if {[llength [info commands exec]]} {
+    test run-ok {regsub {, [0-9.]+s} [ztcl::code run {echo hi}] ""} {0 {exit 0, 1 line
+hi}}
+    test run-fail {regsub {, [0-9.]+s} [ztcl::code run -tail 1 {echo a; echo "x: error: bad"; echo b; echo c; exit 3}] ""} {0 {exit 3, 4 lines
+a
+x: error: bad
+b
+c}}
+    test run-squeeze {regsub {, [0-9.]+s} [ztcl::code run -all {printf 'a\na\na\n\033[1mb\033[0m\n1\r2\n'}] ""} {0 {exit 0, 5 lines
+a (x3)
+b
+2}}
+}
+
+# ----------------------------------------------------------------- other
+
+set ::ztcl::code::backend {http ""}
+set ::ztcl::code::llm_url http://127.0.0.1:9/v1/chat/completions
+test digest-noserver {string match "no model server at 127.0.0.1:9*" [lindex [list [catch {ztcl::code digest x} m] $m] 1]} {0 1}
+test opt-bad {ztcl::code grep x -zz} {1 {unknown option "-zz": grep PATTERN ?PATH ...? ?-re? ?-w? ?-i? ?-glob G? ?-c N? ?-n MAX? ?-files?}}
+test script-1 {
+    ztcl::code script "set x 1\n# a comment\nlines a.zig 1 1 {// TOP}\nset x"
+} {0 {}}
+
+cd $here
+file delete -force $dir
+puts "code.test: $passed passed, $failed failed"
+if {$failed} {error "$failed tests failed"}
