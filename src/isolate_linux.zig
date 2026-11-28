@@ -740,6 +740,13 @@ pub const Options = struct {
     net: bool = false,
     /// The `clock` capability: the zone data.
     zones: bool = false,
+    /// The `exec` capability: the programs of the thread start, so the
+    /// child gets no seccomp filter. It needs `host_files`.
+    exec: bool = false,
+    /// With `host_files`: the paths that the thread can change. Each
+    /// other file is read-only, and each file can run. Empty: each file
+    /// of the user.
+    write: []const []const u8 = &.{},
 };
 
 /// Enters the Landlock domain and the seccomp filter of `o`. They
@@ -749,13 +756,14 @@ pub fn enter(o: Options) !void {
     const abi = landlockAbi();
     if (abi == 0) return error.Landlock;
     const fs = fsRights(abi);
-    var attr = [3]u64{ if (o.host_files) 0 else fs, 0, 0 };
+    const write_list = o.host_files and o.write.len > 0;
+    var attr = [3]u64{ if (o.host_files and !write_list) 0 else fs, 0, 0 };
     if (abi >= 4 and !o.net) attr[1] = net_bind_tcp | net_connect_tcp;
     if (abi >= 6) attr[2] = scope_abstract_unix | scope_signal;
     const size: usize = if (abi >= 6) 24 else if (abi >= 4) 16 else 8;
     // A ruleset needs one handled right: host files with no other limit
     // of this ABI have no Landlock domain, and seccomp still applies.
-    if (attr[0] == 0 and attr[1] == 0 and attr[2] == 0) return filterOnly(o);
+    if (attr[0] == 0 and attr[1] == 0 and attr[2] == 0) return if (o.exec) noCore() else filterOnly(o);
     const rr = linux.syscall3(.landlock_create_ruleset, @intFromPtr(&attr), size, 0);
     if (!ok(rr)) return error.Landlock;
     const ruleset: i32 = @intCast(rr);
@@ -765,6 +773,22 @@ pub fn enter(o: Options) !void {
         const z = std.fmt.bufPrintSentinel(&buf, "{s}", .{root}, 0) catch return error.Landlock;
         try addPath(ruleset, z.ptr, fs & ~(fs_execute | fs_make_char | fs_make_block), true);
     }
+    if (write_list) {
+        // Read and run each file; change only the paths of the list.
+        try addPath(ruleset, "/", fs & (fs_execute | fs_read_file | fs_read_dir | fs_ioctl_dev), true);
+        // The terminals and the devices of each program.
+        for ([_][*:0]const u8{ "/dev/null", "/dev/zero", "/dev/full", "/dev/tty", "/dev/ptmx" }) |d| try addPath(ruleset, d, fs & file_rights, false);
+        try addPath(ruleset, "/dev/pts", fs & (file_rights | fs_read_dir), true);
+        for (o.write) |w| {
+            var buf: [4096]u8 = undefined;
+            const z = std.fmt.bufPrintSentinel(&buf, "{s}", .{w}, 0) catch return error.Landlock;
+            const rights = fs & ~(fs_make_char | fs_make_block);
+            if (openZ(z.ptr, o_path | o_cloexec | o_directory)) |fd| {
+                _ = linux.close(fd);
+                try addPath(ruleset, z.ptr, rights, true);
+            } else try addPath(ruleset, z.ptr, rights & file_rights, false);
+        }
+    }
     if (o.zones) try addPath(ruleset, "/usr/share/zoneinfo", fs_read_file | fs_read_dir, true);
     if (o.net) {
         try addPath(ruleset, "/etc/hosts", fs_read_file, false);
@@ -772,7 +796,19 @@ pub fn enter(o: Options) !void {
     }
     if (!ok(linux.prctl(@backingInt(linux.PR.SET_NO_NEW_PRIVS), 1, 0, 0, 0))) return error.Landlock;
     if (!ok(linux.syscall2(.landlock_restrict_self, @intCast(ruleset), 0))) return error.Landlock;
-    return filterOnly(o);
+    return if (o.exec) noCore() else filterOnly(o);
+}
+
+/// The rights of Landlock on a path that is not a folder.
+const file_rights: u64 = fs_execute | fs_write_file | fs_read_file | fs_truncate | fs_ioctl_dev;
+
+/// The end of `enter` for a thread with `exec`: its programs need the
+/// system calls that the filter refuses, so the child keeps the
+/// namespaces, the cgroup, and Landlock, with no filter.
+fn noCore() !void {
+    if (!ok(linux.prctl(@backingInt(linux.PR.SET_NO_NEW_PRIVS), 1, 0, 0, 0))) return error.Landlock;
+    const zero = [2]u64{ 0, 0 };
+    _ = linux.syscall4(.prlimit64, 0, 4, @intFromPtr(&zero), 0); // RLIMIT_CORE
 }
 
 /// Enters the seccomp filter of `o`.

@@ -37,6 +37,14 @@ pub const Options = struct {
     net: bool = false,
     /// The `clock` capability: the zone data.
     zones: bool = false,
+    /// The `exec` capability: the programs of the thread start. The
+    /// profile then allows by default, as programs need Mach services
+    /// such as the keychain, and it denies the writes and the network
+    /// that the thread does not get. It needs `host_files`.
+    exec: bool = false,
+    /// With `exec`: the paths that the thread can change. Empty: each
+    /// file of the user.
+    write: []const []const u8 = &.{},
 };
 
 /// Writes the profile of `o` in SBPL, the profile language of the
@@ -45,6 +53,22 @@ pub const Options = struct {
 pub fn profile(a: std.mem.Allocator, o: Options) ![:0]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(a);
+    if (o.exec) {
+        // The last rule that matches wins, so each allow of a write path
+        // comes after the deny of each write.
+        try out.appendSlice(a, "(version 1)\n(allow default)\n");
+        if (o.write.len > 0) {
+            try out.appendSlice(a, "(deny file-write*)\n(allow file-write* (literal \"/dev/null\") (literal \"/dev/tty\") (regex #\"^/dev/tty\") (regex #\"^/dev/pty\") (regex #\"^/dev/fd/\")");
+            for (o.write) |w| {
+                try out.appendSlice(a, " (subpath ");
+                try quoted(a, &out, w);
+                try out.append(a, ')');
+            }
+            try out.appendSlice(a, ")\n");
+        }
+        if (!o.net) try out.appendSlice(a, "(deny network-outbound (remote ip))\n(deny network-inbound (local ip))\n");
+        return out.toOwnedSliceSentinel(a, 0);
+    }
     try out.appendSlice(a,
         \\(version 1)
         \\(deny default)

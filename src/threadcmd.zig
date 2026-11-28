@@ -44,6 +44,9 @@ fn cmdCreate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var level: thread.Isolation = .interp;
     var guest: ?thread.Guest = null;
     var host_files = false;
+    var write: []const []const u8 = &.{};
+    // prepare() copies the paths, so the list lives only for this call.
+    defer if (write.len > 0) it.alloc().free(write);
     var caps: ?u32 = null;
     var meter_name: ?[]const u8 = null;
     var compute: ?u64 = null;
@@ -77,6 +80,17 @@ fn cmdCreate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             } else if (eql(m, "root")) {
                 host_files = false;
             } else return it.fail("bad files mode \"{s}\": must be host or root", .{m});
+        } else if (eql(o, "-write") and i + 1 < argv.len) {
+            i += 1;
+            const l = try it.list(argv[i]);
+            if (write.len > 0) it.alloc().free(write);
+            write = &.{};
+            const ws = try it.alloc().alloc([]const u8, l.len);
+            write = ws;
+            for (l, ws) |v, *d| {
+                d.* = try it.str(v);
+                if (d.len == 0 or !std.fs.path.isAbsolute(d.*)) return it.fail("bad write path \"{s}\": must be an absolute path", .{d.*});
+            }
         } else if (eql(o, "-caps") and i + 1 < argv.len) {
             i += 1;
             caps = try capsOf(it, argv[i]);
@@ -98,11 +112,12 @@ fn cmdCreate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // The files of the host are a part of the isolation of a child: a
     // thread of the level interp has the files of its creator already.
     if (host_files and level != .process) return it.fail("-files host needs -isolation process", .{});
+    if (write.len > 0 and !host_files) return it.fail("-write needs -files host", .{});
     if (guest != null and level != .vm) return it.fail("-guest needs -isolation vm", .{});
     const mt = @import("meter.zig");
     const m: ?*mt.Meter = if (meter_name) |n| try (try mt.registry(it)).obtain(n) else null;
     defer if (m) |x| x.release();
-    const id = try thread.createOpts(it, script, .{ .joinable = joinable, .preserved = preserved, .isolation = level, .guest = guest orelse .linux, .host_files = host_files, .meter = m, .compute = compute, .caps = caps });
+    const id = try thread.createOpts(it, script, .{ .joinable = joinable, .preserved = preserved, .isolation = level, .guest = guest orelse .linux, .host_files = host_files, .write = write, .meter = m, .compute = compute, .caps = caps });
     return thread.idValue(it, id);
 }
 
