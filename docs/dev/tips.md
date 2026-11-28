@@ -68,7 +68,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [678](https://core.tcl-lang.org/tips/doc/trunk/tip/678.md) | Better API for Detached Treeview Items | 9.0 | Final | n/a: Tk |  |
 | [677](https://core.tcl-lang.org/tips/doc/trunk/tip/677.md) | Constant Variables | 9.0 | Final | neither | #342 |
 | [675](https://core.tcl-lang.org/tips/doc/trunk/tip/675.md) | Control cursor blinking cycle in Ttk widgets. | 8.7 | Final | n/a: Tk |  |
-| [673](https://core.tcl-lang.org/tips/doc/trunk/tip/673.md) | Remove deprecated [trace] subcommands | 9.0 | Final | neither | #359 |
+| [673](https://core.tcl-lang.org/tips/doc/trunk/tip/673.md) | Remove deprecated [trace] subcommands | 9.0 | Final | 9.1 |  |
 | [672](https://core.tcl-lang.org/tips/doc/trunk/tip/672.md) | Extend $ substitution to include expressions as $((expression)) | 9.1 | Voting | neither |  |
 | [670](https://core.tcl-lang.org/tips/doc/trunk/tip/670.md) | Simple Extra Procedures for File Access | 8.7 | Final | neither | #352 |
 | [666](https://core.tcl-lang.org/tips/doc/trunk/tip/666.md) | Change ptrdiff_t → Tcl_Size in Tcl 8.7 (and 9.0) | 8.7 | Final | n/a: C API |  |
@@ -276,7 +276,6 @@ The issue column links the issue of the missing part. One issue can cover more t
 | #356 | The TclOO additions of 8.7 and 9.0 (TIP 478, 500, 516, 519, 524, 558, 567) |
 | #357 | The msgcat additions of 8.7 (TIP 490, 499) |
 | #358 | format and binary scan changes of 9.0 (TIP 586, 697) |
-| #359 | The old forms of trace in 9.1 mode (TIP 673) |
 | #360 | List indexes above 2^31 (TIP 616, 626) |
 | #362 | auto_execok and the Windows exec changes of 9.1 (TIP 753) |
 
