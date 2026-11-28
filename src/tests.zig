@@ -4020,6 +4020,64 @@ test "trace variable, vdelete, and vinfo: present in Tcl 8.6, absent in Tcl 9.1 
     }
 }
 
+test "subst has the options that turn a substitution on in Tcl 9.1 only (TIP 712)" {
+    const script =
+        \\set x 123
+        \\set r {}
+        \\foreach o {-backslashes -commands -variables {-commands -variables} {-ba -co -va} {-backslashes -novariables} -no -bogus -nocommands} {
+        \\    catch {subst {*}$o {$x [expr {1 + 2}] \x41}} m
+        \\    lappend r $m
+        \\}
+        \\catch {subst} m
+        \\lappend r $m
+        \\join $r |
+    ;
+    const want = [_][]const u8{
+        "bad option \"-backslashes\": must be -nobackslashes, -nocommands, or -novariables|bad option \"-commands\": must be -nobackslashes, -nocommands, or -novariables|bad option \"-variables\": must be -nobackslashes, -nocommands, or -novariables|bad option \"-commands\": must be -nobackslashes, -nocommands, or -novariables|bad option \"-ba\": must be -nobackslashes, -nocommands, or -novariables|bad option \"-backslashes\": must be -nobackslashes, -nocommands, or -novariables|ambiguous option \"-no\": must be -nobackslashes, -nocommands, or -novariables|bad option \"-bogus\": must be -nobackslashes, -nocommands, or -novariables|123 [expr {1 + 2}] A|wrong # args: should be \"subst ?-nobackslashes? ?-nocommands? ?-novariables? string\"",
+        "$x [expr {1 + 2}] A|$x 3 \\x41|123 [expr {1 + 2}] \\x41|123 3 \\x41|123 3 A|cannot combine positive and negative options|ambiguous option \"-no\": must be -backslashes, -commands, -variables, -nobackslashes, -nocommands, or -novariables|bad option \"-bogus\": must be -backslashes, -commands, -variables, -nobackslashes, -nocommands, or -novariables|123 [expr {1 + 2}] A|wrong # args: should be \"subst ?-backslashes? ?-commands? ?-variables? ?-nobackslashes? ?-nocommands? ?-novariables? string\"",
+    };
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, want) |v, w| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(w, try it.str(try it.eval(script)));
+    }
+}
+
+test "regsub -command runs a command prefix for each match in Tcl 9.1 only (TIP 463)" {
+    const script =
+        \\set r {}
+        \\foreach s {
+        \\    {regsub -command {.x.} abcxdefxghi {string length}}
+        \\    {regsub -command -all {(.)(.)} abcdef {list ,}}
+        \\    {set n 0; regsub -all -command {(?=.)} abcde {apply {args {incr ::n}}}}
+        \\    {regsub -all -command {\d+} {1 22 333} {apply {d {expr {$d * 2}}}} v; list $v}
+        \\    {regsub -command {(b)|(c)} xcx list}
+        \\    {regsub -command {.x.} abcxdef error}
+        \\    {regsub -command . abc {}}
+        \\    {regsub -command . abc "def \{ghi"}
+        \\    {set s {list (.+)}; regsub -command $s {list list} $s}
+        \\    {regsub -gorp a b c}
+        \\} {
+        \\    catch $s m
+        \\    lappend r $m
+        \\}
+        \\join $r |
+    ;
+    const bad = "bad option \"-command\": must be -all, -nocase, -expanded, -line, -linestop, -lineanchor, -start, or --";
+    const b3 = bad ++ "|" ++ bad ++ "|" ++ bad ++ "|";
+    const old = b3 ++ b3 ++ b3 ++ "bad option \"-gorp\": must be -all, -nocase, -expanded, -line, -linestop, -lineanchor, -start, or --";
+    const new = "ab3efxghi|, ab a b, cd c d, ef e f|1a2b3c4d5e|{2 44 666}|xc {} cx|cxd|command prefix must be a list of at least one element|unmatched open brace in list|(.+) {list list} list|bad option \"-gorp\": must be -all, -command, -expanded, -line, -linestop, -lineanchor, -nocase, -start, or --";
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{ old, new }) |v, w| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(w, try it.str(try it.eval(script)));
+    }
+}
+
 test "int() keeps the low 64 bits in Tcl 8.6 and each digit in Tcl 9.1 (TIP 514)" {
     for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{ "0 5076964154930102272 3 0", "1180591620717411303424 1000000000000000019884624838656 3 0" }) |v, want| {
         var it: tcl.Interp = undefined;

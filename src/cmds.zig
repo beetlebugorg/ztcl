@@ -1295,19 +1295,25 @@ fn evalRun(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
 }
 
 fn cmdSubst(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    if (argv.len < 2) return it.wrongArgs("subst ?-nobackslashes? ?-nocommands? ?-novariables? string");
+    // Tcl 9.1 has the options that turn one substitution on (TIP 712).
+    const nine = it.tcl9();
+    if (argv.len < 2) {
+        if (nine) return it.wrongArgs("subst ?-backslashes? ?-commands? ?-variables? ?-nobackslashes? ?-nocommands? ?-novariables? string");
+        return it.wrongArgs("subst ?-nobackslashes? ?-nocommands? ?-novariables? string");
+    }
     // A substituted command can call `subst`, so each call is one level.
     try it.checkNative();
     if (it.nest >= it.max_nest) return it.fail("too many nested evaluations (infinite loop?)", .{});
     it.nest += 1;
     defer it.nest -= 1;
     const a = it.alloc();
-    var do_bs = true;
-    var do_cmd = true;
-    var do_var = true;
+    // Bit 0 is backslashes, bit 1 is commands, and bit 2 is variables.
+    var on: u3 = 0;
+    var off: u3 = 0;
     for (argv[1 .. argv.len - 1]) |v| {
         const o = try it.str(v);
-        const names = [_][]const u8{ "-nobackslashes", "-nocommands", "-novariables" };
+        const all_names = [_][]const u8{ "-nobackslashes", "-nocommands", "-novariables", "-backslashes", "-commands", "-variables" };
+        const names: []const []const u8 = if (nine) &all_names else all_names[0..3];
         var hit: ?usize = null;
         var count: usize = 0;
         for (names, 0..) |n, k| {
@@ -1316,13 +1322,15 @@ fn cmdSubst(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 count += 1;
             }
         }
-        if (count != 1) return it.failCode("TCL LOOKUP INDEX option", "{s} option \"{s}\": must be -nobackslashes, -nocommands, or -novariables", .{ if (count > 1) "ambiguous" else "bad", o });
-        switch (hit.?) {
-            0 => do_bs = false,
-            1 => do_cmd = false,
-            else => do_var = false,
-        }
+        if (count != 1) return it.failCode("TCL LOOKUP INDEX option", "{s} option \"{s}\": must be {s}-nobackslashes, -nocommands, or -novariables", .{ if (count > 1) "ambiguous" else "bad", o, if (nine) "-backslashes, -commands, -variables, " else "" });
+        const bit = @as(u3, 1) << @intCast(hit.? % 3);
+        if (hit.? < 3) off |= bit else on |= bit;
     }
+    if (on != 0 and off != 0) return it.fail("cannot combine positive and negative options", .{});
+    const kinds: u3 = if (on != 0) on else ~off;
+    const do_bs = kinds & 1 != 0;
+    const do_cmd = kinds & 2 != 0;
+    const do_var = kinds & 4 != 0;
     const s = try it.str(argv[argv.len - 1]);
     var out: std.ArrayList(u8) = .empty;
     const flags: u64 = @as(u64, @intFromBool(do_bs)) | @as(u64, @intFromBool(do_cmd)) << 1 | @as(u64, @intFromBool(do_var)) << 2;

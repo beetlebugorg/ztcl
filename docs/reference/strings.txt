@@ -69,12 +69,15 @@ does: Replaces the matches of exp in string with subSpec, and gives the new stri
 opt: -all | Replaces each match. Without it, only the first.
 opt: -nocase | Matches letters with no case.
 opt: -start INDEX | Starts the search at INDEX.
+opt: -command | Makes subSpec a command prefix. Each match runs the prefix with the match and each group as added words, and the result replaces the match. Tcl 9.1 only.
 ex: regsub -all {\s+} "a   b  c" " " => a b c
 ex: regsub -all {#(\w+)} "x #a #b" {<\1>} => x <a> <b>
 
 == subst
 syn: subst ?-nobackslashes? ?-nocommands? ?-novariables? string
 does: Does the substitutions of Tcl on a string: `$name`, `[script]`, and backslashes. A flag turns one of them off. Use it only on text that you trust: `subst` runs each command in brackets.
+opt: -nobackslashes, -nocommands, -novariables | Turns one substitution off.
+opt: -backslashes, -commands, -variables | Does only the substitutions that the options name. An option of this group with an option of the other group is an error. Tcl 9.1 only.
 ex: set n 3; subst {n is $n} => n is 3
 ex: subst -nocommands {[x] $tcl_platform(engine)} => [x] ztcl
 
