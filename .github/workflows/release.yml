@@ -60,7 +60,7 @@ jobs:
           v="${TAG#v}"
           mkdir -p dist pkg
           for t in x86_64-linux-musl aarch64-linux-musl x86_64-macos aarch64-macos x86_64-windows; do
-            zig build -Dtarget="$t" -Doptimize=ReleaseFast --prefix "out/$t"
+            zig build -Dtarget="$t" -Doptimize=ReleaseFast -Dcommit="${GITHUB_SHA::7}" --prefix "out/$t"
             name="ztcl-$v-$t"
             mkdir -p "pkg/$name"
             cp LICENSE README.md "pkg/$name/"

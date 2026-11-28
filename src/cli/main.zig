@@ -632,11 +632,13 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     }
     // A binary of `ztcl build` runs its payload and reads no option.
     if (builtin.os.tag != .wasi and setup == null) if (tcl.buildnative.payloadRange()) |r| return runApp(init, args, r.off, r.len);
-    // `ztcl version` and `ztcl --version` give the version of build.zig.zon.
+    // `ztcl version` and `ztcl --version` give one line: the version of
+    // build.zig.zon, the default Tcl release, the target, the build mode,
+    // and the commit of `-Dcommit`.
     if (setup == null and args.len == 2 and (std.mem.eql(u8, args[1], "version") or std.mem.eql(u8, args[1], "--version"))) {
         var out_buf: [256]u8 = undefined;
         var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
-        out_w.interface.print("ztcl {s}\n", .{tcl.version}) catch {};
+        out_w.interface.print("{s}\n", .{try tcl.buildnative.versionLine(arena)}) catch {};
         out_w.interface.flush() catch {};
         return;
     }
@@ -706,6 +708,37 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
             // No browser: the text to copy, and the page for it.
             try out.print("{s}\nOpen {s} and give it this text, or open this address:\n{s}\n", .{ text, tcl.bugcmd.new_issue, address });
         }
+        return;
+    }
+    // `ztcl version -m FILE` gives the manifest of a program of `ztcl
+    // build`: its Tcl release, its capabilities, and its scripts.
+    if (setup == null and args.len >= 2 and std.mem.eql(u8, args[1], "version")) {
+        var out_buf: [4096]u8 = undefined;
+        var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
+        const out = &out_w.interface;
+        defer out.flush() catch {};
+        if (args.len != 4 or !std.mem.eql(u8, args[2], "-m")) {
+            try out.print("usage: ztcl version ?-m FILE?\n", .{});
+            out.flush() catch {};
+            std.process.exit(64);
+        }
+        const path: []const u8 = args[3];
+        const bin = Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(4 << 30)) catch |e| {
+            try out.print("{s}: cannot read the file: {s}\n", .{ path, @errorName(e) });
+            out.flush() catch {};
+            std.process.exit(1);
+        };
+        const text = tcl.buildnative.describeProgram(arena, bin) catch |e| {
+            const why = switch (e) {
+                error.NotProgram => "the file is not a program of ztcl build",
+                error.BadPayload => "the payload of the program has no manifest that ztcl reads",
+                error.OutOfMemory => "out of memory",
+            };
+            try out.print("{s}: {s}\n", .{ path, why });
+            out.flush() catch {};
+            std.process.exit(1);
+        };
+        try out.print("{s}: a program of ztcl build\n{s}", .{ path, text });
         return;
     }
     if (args.len > 1 and std.mem.eql(u8, args[1], "compile") and isPointCompile(args[2..])) {
