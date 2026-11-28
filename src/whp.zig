@@ -644,7 +644,13 @@ fn makeDevices(m: *Machine) Fail!void {
 }
 
 fn host(m: *Machine) virtio.Host {
-    return .{ .ctx = m, .mem = m.mem, .interrupt = irqEdge };
+    return .{ .ctx = m, .mem = m.mem, .interrupt = irqEdge, .stopping = stopWanted };
+}
+
+/// `virtio.Host.stopping`: true after `stop` asked the vCPUs to end.
+fn stopWanted(ctx: *anyopaque) bool {
+    const m: *Machine = @ptrCast(@alignCast(ctx));
+    return m.want.load(.seq_cst) == want_stop;
 }
 
 /// An edge on an ISA interrupt line of the guest.
