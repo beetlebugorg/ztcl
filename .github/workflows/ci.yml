@@ -494,6 +494,53 @@ jobs:
           -H "Accept: application/vnd.github+json"
           "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
+  # The Android targets (docs/android.md): the runner, libztcl, the suite
+  # runner, and the unit tests as a program, for aarch64 and x86_64, with
+  # the NDK of the runner image. The job checks the alignment of 16 KiB
+  # and the loader of bionic, which the ELF linker of Zig gets wrong.
+  android:
+    name: Android cross-build (Linux)
+    needs: changes
+    if: needs.changes.outputs.test == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - name: Build for aarch64 and x86_64 Android
+        shell: bash
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          echo "NDK: $ANDROID_NDK_HOME"
+          for a in aarch64 x86_64; do
+            zig build install libztcl test-bin -Dtarget=$a-linux-android --prefix "out/$a" --summary line
+            zig build suite-runner -Doptimize=ReleaseSafe -Dtarget=$a-linux-android --prefix "out/$a" --summary line
+          done
+      - name: Check the binaries
+        shell: bash
+        run: |
+          for a in aarch64 x86_64; do
+            for f in out/$a/bin/ztcl out/$a/bin/ztcl-suite out/$a/bin/ztcl-unit out/$a/lib/libtcl8.6.so; do
+              echo "$f: $(file -b "$f" | cut -d, -f1-2)"
+              # Each loadable segment has an alignment of 16 KiB or more.
+              for al in $(readelf -lW "$f" | awk '$1 == "LOAD" { print $NF }'); do
+                [ $((al)) -ge 16384 ] || { echo "$f: a LOAD segment has the alignment $al"; exit 1; }
+              done
+            done
+            readelf -dW out/$a/lib/libtcl8.6.so | grep -q 'NEEDED.*libc.so' || { echo "libtcl8.6.so does not link the libc of bionic"; exit 1; }
+            readelf -lW out/$a/lib/libtcl8.6.so | grep -q PHDR || { echo "libtcl8.6.so has no PT_PHDR"; exit 1; }
+          done
+      - name: Stop the run
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
+          -H "Accept: application/vnd.github+json"
+          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
+
   # The JIT on arm64 macOS: the suite with the JIT at threshold 0 and with
   # tier 2 must give the counts of each file without the JIT, and
   # tools/jit-diff.sh -t must find no difference. socket.test is left out
@@ -1011,7 +1058,7 @@ jobs:
     if: always() && contains(needs.*.result, 'failure') && github.event_name == 'schedule'
     # Each job of the run: the failed job can be any of them, and the
     # others then have the result cancelled.
-    needs: [changes, modmap, quick, check-targets, test, cext, cext-wasm, build-native, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasi, wasm-engine, docs]
+    needs: [changes, modmap, quick, check-targets, test, cext, cext-wasm, build-native, android, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasi, wasm-engine, docs]
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -1107,7 +1154,7 @@ jobs:
   linux-ok:
     name: Linux ok
     if: always()
-    needs: [changes, quick, check-targets, test, cext, cext-wasm, build-native, jit-arm64-linux, suite, wasm, wasm-aot, wasm-point, wasi, wasm-engine, docs]
+    needs: [changes, quick, check-targets, test, cext, cext-wasm, build-native, android, jit-arm64-linux, suite, wasm, wasm-aot, wasm-point, wasi, wasm-engine, docs]
     runs-on: ubuntu-latest
     steps:
       - name: Check the results of the jobs
