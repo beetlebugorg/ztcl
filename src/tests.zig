@@ -4030,6 +4030,17 @@ test "int() keeps the low 64 bits in Tcl 8.6 and each digit in Tcl 9.1 (TIP 514)
     }
 }
 
+test "an index keeps 32 bits in Tcl 8.6 and 64 bits in Tcl 9.1 (TIP 616)" {
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{ "a a b {a b c}", "{} {} {} {}" }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval("list [string index abc 4294967296] [lindex {a b c} 4294967296] [lindex {a b c} 4294967295+2] [lrange {a b c} 4294967296 end]")));
+        try std.testing.expectEqualStrings("c b", try it.str(try it.eval("list [lindex {a b c} end] [string index abc 1]")));
+    }
+}
+
 test "a file writes the line end of the platform, and binary reads back as lf" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
