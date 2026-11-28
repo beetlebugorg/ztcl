@@ -66,7 +66,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [683](https://core.tcl-lang.org/tips/doc/trunk/tip/683.md) | Remove legacy "pack" and "scrollbar" syntax | 9.0 | Final | n/a: Tk |  |
 | [681](https://core.tcl-lang.org/tips/doc/trunk/tip/681.md) | Ttk "size"-related options | 9.0 | Final | n/a: Tk |  |
 | [678](https://core.tcl-lang.org/tips/doc/trunk/tip/678.md) | Better API for Detached Treeview Items | 9.0 | Final | n/a: Tk |  |
-| [677](https://core.tcl-lang.org/tips/doc/trunk/tip/677.md) | Constant Variables | 9.0 | Final | neither | #342 |
+| [677](https://core.tcl-lang.org/tips/doc/trunk/tip/677.md) | Constant Variables | 9.0 | Final | 9.1 |  |
 | [675](https://core.tcl-lang.org/tips/doc/trunk/tip/675.md) | Control cursor blinking cycle in Ttk widgets. | 8.7 | Final | n/a: Tk |  |
 | [673](https://core.tcl-lang.org/tips/doc/trunk/tip/673.md) | Remove deprecated [trace] subcommands | 9.0 | Final | 9.1 |  |
 | [672](https://core.tcl-lang.org/tips/doc/trunk/tip/672.md) | Extend $ substitution to include expressions as $((expression)) | 9.1 | Voting | neither |  |

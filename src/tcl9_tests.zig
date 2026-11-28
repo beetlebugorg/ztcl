@@ -395,3 +395,35 @@ test "the -errorcode of variable reads, lrepeat, lsearch, lsort, foreach, lmap, 
         .{ "catch {array nope a} m o; dict get $o -errorcode", "TCL LOOKUP SUBCOMMAND nope", "TCL LOOKUP SUBCOMMAND nope" },
     });
 }
+
+test "const makes a constant in 9.1 mode, and 8.6 mode has no const" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    const rows = [_][2][]const u8{
+        .{ "const X 1; list [const X 2] $X", "{} 1" },
+        .{ "list [catch {set X 5} m] $m", "1 {can't set \"X\": variable is a constant}" },
+        .{ "list [catch {incr X} m] $m", "1 {can't incr \"X\": variable is a constant}" },
+        .{ "list [catch {append X a} m] $m", "1 {can't set \"X\": variable is a constant}" },
+        .{ "list [catch {unset X} m] $m", "1 {can't unset \"X\": variable is a constant}" },
+        .{ "unset -nocomplain X; set X", "1" },
+        .{ "proc p {} { upvar 0 ::X y; set y 2 }; list [catch p m] $m", "1 {can't set \"y\": variable is a constant}" },
+        .{ "proc q {} { const L 3; catch {set L 4}; set L }; list [q] [q]", "3 3" },
+        .{ "array set A {a 1}; list [catch {const A 1} m] $m", "1 {can't make constant \"A\": variable is array}" },
+        .{ "list [catch {const A(a) 1} m] $m", "1 {can't make constant \"A(a)\": name refers to an element in an array}" },
+        .{ "list [catch {const ::nons::x 1} m] $m", "1 {can't const \"::nons::x\": parent namespace doesn't exist}" },
+        .{ "list [catch {const} m] $m", "1 {wrong # args: should be \"const varName value\"}" },
+        .{ "set V 1; list [info constant X] [info constant V] [info constant nope] [info consts]", "1 0 0 X" },
+        .{ "namespace eval n { const K 5 }; list [info consts n::*] [namespace delete n] [info exists n::K]", "::n::K {} 0" },
+        // A write trace that fails leaves no constant.
+        .{ "trace add variable T write {apply {args {error no}}}; catch {const T 1}; info constant T", "0" },
+    };
+    for (rows) |r| try std.testing.expectEqualStrings(r[1], try run(&it, r[0]));
+    // A compact keeps the constant.
+    try it.compact(&.{}, .{});
+    try std.testing.expectEqualStrings("1 1 {can't set \"X\": variable is a constant}", try run(&it, "list $X [catch {set X 5} m] $m"));
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings("1 {invalid command name \"const\"}", try run(&it, "list [catch {const Y 1} m] $m"));
+    try std.testing.expectEqualStrings("1", try run(&it, "catch {info consts}"));
+}

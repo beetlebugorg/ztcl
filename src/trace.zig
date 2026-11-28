@@ -62,6 +62,10 @@ pub const Traced = struct {
     counted: bool = true,
     /// The count of probe entries in `list`.
     probes: u32 = 0,
+    /// A constant of `const` (TIP 677). A write is an error. The cell
+    /// keeps the form `.traced` with an empty `list`, so each store
+    /// uses the general path and finds this flag.
+    constant: bool = false,
 };
 
 /// Makes the variable `tcl_precision`.
@@ -292,6 +296,7 @@ pub fn readOpt(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Erro
 pub fn write(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, v: Value) Error!void {
     it.dropElem();
     const t = cell.v.traced;
+    if (t.constant and idx == null) return it.fail("can't set \"{s}\": variable is a constant", .{name});
     if (idx) |i| {
         switch (t.inner) {
             .undef => {
@@ -364,6 +369,15 @@ fn drop(it: *Interp, cell: *Var) void {
     if (cell.v != .traced) return;
     const t = cell.v.traced;
     if (t.precision) return;
+    if (t.constant and t.inner != .undef) {
+        // A constant with no trace left stays `.traced`.
+        if (t.counted) {
+            t.counted = false;
+            it.var_traces -= 1;
+            it.epoch += 1;
+        }
+        return;
+    }
     switch (t.inner) {
         .undef => cell.v = .undef,
         .val => |v| cell.v = .{ .val = v },
@@ -439,6 +453,28 @@ fn targetOf(it: *Interp, name: []const u8, make: bool) Error!?Target {
     const cell = try it.findVar(it.frame, base, make) orelse return null;
     if (idx == null and cell.v == .elem) return .{ .cell = cell.v.elem.array, .idx = cell.v.elem.index };
     return .{ .cell = cell, .idx = idx };
+}
+
+/// The cell at the end of the links of the variable `full`, or null.
+fn cellNamed(it: *Interp, full: []const u8) Error!?*Var {
+    const name, const idx = Interp.splitName(full);
+    if (idx != null) return null;
+    var cell = try it.findVar(it.frame, name, false) orelse return null;
+    while (cell.v == .link) cell = cell.v.link;
+    return cell;
+}
+
+/// True when the variable `full` is a constant of `const`.
+pub fn isConstant(it: *Interp, full: []const u8) Error!bool {
+    const cell = try cellNamed(it, full) orelse return false;
+    return cell.v == .traced and cell.v.traced.constant and cell.v.traced.inner == .val;
+}
+
+/// Makes the variable `full`, which has a value, a constant.
+pub fn makeConstant(it: *Interp, full: []const u8) Error!void {
+    const cell = try cellNamed(it, full) orelse return;
+    const t = if (cell.v == .traced) cell.v.traced else try tracedNew(it, cell, false);
+    t.constant = true;
 }
 
 fn tracedOf(it: *Interp, cell: *Var) Error!*Traced {
