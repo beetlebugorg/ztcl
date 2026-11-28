@@ -54,6 +54,7 @@ fib.tcl:2: compute limit reached
 
 ## Documentation
 
+- [The ztcl program](docs/cli.md): each subcommand and each flag of the command line
 - [Quick start](docs/quickstart.md) and [the language](docs/language.md)
 - [Limits and capabilities](docs/limits.md), [threads](docs/threads.md), and [the JIT](docs/jit.md)
 - [Isolated threads](docs/isolation.md), [Linux guests](docs/vm.md) with `ztcl::vm`, and [sandboxed agents](docs/agents.md)

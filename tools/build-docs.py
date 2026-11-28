@@ -69,6 +69,7 @@ PAGES = [
     ("README.md", "overview/", "Start", "Overview"),
     ("docs/install.md", "install/", "Start", "Install"),
     ("docs/quickstart.md", "quickstart/", "Start", "Quick start"),
+    ("docs/cli.md", "cli/", "Start", "The ztcl program"),
     *LESSONS,
     ("docs/language.md", "language/", "Learn", "Coming from tclsh"),
     ("docs/tcl91.md", "tcl91/", "Learn", "Tcl 9.1"),
