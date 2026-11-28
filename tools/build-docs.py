@@ -89,6 +89,7 @@ PAGES = [
     ("docs/strip.md", "strip/", "Guide", "Strip a program"),
     ("docs/debugging.md", "debugging/", "Guide", "Debugging"),
     ("docs/targets.md", "targets/", "Guide", "Targets"),
+    ("docs/android.md", "android/", "Guide", "Android"),
     ("docs/reference/README.md", "reference/", "Reference", "Commands"),
     ("docs/modules/README.md", "modules/", "Modules", "All modules"),
     ("docs/modules/json.md", "modules/json/", "Modules", "ztcl::json"),

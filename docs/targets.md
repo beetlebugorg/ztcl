@@ -54,6 +54,15 @@ The output, the errors, and the count of compute units of compiled code are the 
 - `ztcl-threads.wasm` has no `ztcl::vt`.
 - `ztcl build` has no WebAssembly target. A program for the web uses `ztcl.wasm` and its scripts.
 
+## Android
+
+| Target | What `zig build` makes | JIT | `coroutine` |
+|---|---|---|---|
+| `aarch64-linux-android` | the runner, `libtcl8.6.so`, and the unit tests as a program | tier 1 and tier 2 | yes |
+| `x86_64-linux-android` | the same | tier 1 and tier 2 | yes |
+
+A build needs the NDK in `ANDROID_NDK_HOME`. `ztcl build` has no Android target yet (issue #542). [Android](android.md) has the commands, the JIT, and the runs in the emulator.
+
 ## How CI checks each target
 
 | Target | Each pull request | The full run, every 6 hours on main |
@@ -66,6 +75,7 @@ The output, the errors, and the count of compute units of compiled code are the 
 | `aarch64-windows` | `ztcl build` from Linux, with no run | not checked |
 | WebAssembly | the tests of `ztcl.wasm`, `ztcl-shell.wasm`, and `ztcl-host.wasm` in Node.js | the same |
 | `wasm32-wasi` | the build, and a smoke test in wasmtime | the same |
+| `aarch64-linux-android`, `x86_64-linux-android` | the build of each binary with the NDK, and a check of the alignment of 16 KiB and of the link to bionic, with no run | the same |
 
 ## Later targets
 
