@@ -311,6 +311,10 @@ pub fn tcl9Form(text: []const u8) ?[]const u8 {
         n = 1;
         s = s[1..];
     }
+    // Each form starts with a digit or a point after the sign. A long
+    // text that is no number, such as an operand of `<` in `expr`, ends
+    // here with no read of its characters.
+    if (s.len == 0 or (s[0] != '.' and !std.ascii.isDigit(s[0]))) return null;
     var hex = false;
     var changed = false;
     if (s.len >= 2 and s[0] == '0') switch (s[1]) {

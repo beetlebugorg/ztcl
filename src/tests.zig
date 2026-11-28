@@ -4888,3 +4888,34 @@ test "string compare skips a common start and keeps the order of code points" {
         };
     }
 }
+
+test "the number forms of Tcl 9.1 stay the same with the early end for a text that is no number" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    const cases = [_][2][]const u8{
+        .{ "expr {1_000 + 1}", "1001" },
+        .{ "expr {0d10 + 1}", "11" },
+        .{ "expr {-1_0 + 1}", "-9" },
+        .{ "expr {+0x1_f + 1}", "32" },
+        .{ "expr {.5_0 + 1}", "1.5" },
+        .{ "expr {\" 1_0 \" + 1}", "11" },
+        .{ "expr {-.2_5 * 4}", "-1.0" },
+        .{ "expr {0b1_1 + 0o1_7}", "18" },
+        .{ "expr {\"-0D1_2\" + 0}", "-12" },
+        .{ "expr {\"1_0\" == \"10\"}", "1" },
+        // A text that is no number: the compare of strings.
+        .{ "expr {\"x1_0\" == \"x10\"}", "0" },
+        .{ "expr {\"a_1\" < \"b\"}", "1" },
+        .{ "expr {\"_1\" < \"a\"}", "1" },
+        .{ "expr {\"abc\" >= \"abd\"}", "0" },
+        .{ "set a [string repeat a 1000]x; set b [string repeat a 1000]y; list [expr {$a < $b}] [expr {$a > $b}] [expr {$a <= $a}] [expr {$b >= $a}]", "1 0 1 1" },
+    };
+    for (cases) |c| {
+        std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0]))) catch |e| {
+            std.debug.print("in: {s}\n", .{c[0]});
+            return e;
+        };
+    }
+}
