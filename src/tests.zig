@@ -4733,3 +4733,32 @@ test "the pages of a ztcl::vt terminal count toward the memory limit" {
     try std.testing.expectEqualStrings("the script used too much memory", try it.str(it.result));
     try std.testing.expect(it.memUsed() < (64 << 20));
 }
+
+test "lseq gives an error for a range or a count above the limit of a list" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    const too_long = "max length of a Tcl list exceeded";
+    // The length of each range does not fit in 64 bits, or the division
+    // by -1 overflowed: a release build ended with SIGFPE for the first.
+    for ([_][]const u8{
+        "lseq 0 to -9223372036854775808 by -1",
+        "lseq 0 9223372036854775807",
+        "lseq 0 to 9223372036854775807 by 1",
+        "lseq -9223372036854775808 9223372036854775807",
+        "lseq 9223372036854775807 to -9223372036854775808 by -1",
+        "lseq 1 count 1e308",
+        "lseq 1 count inf",
+        "lseq 0 count 16777217",
+    }) |script| {
+        const text = try std.fmt.allocPrint(std.testing.allocator, "catch {{{s}}} r; set r", .{script});
+        defer std.testing.allocator.free(text);
+        try std.testing.expectEqualStrings(too_long, try it.str(try it.eval(text)));
+    }
+    // The ends of the range of 64 bits with a short list.
+    try std.testing.expectEqualStrings("9223372036854775805 9223372036854775806 9223372036854775807", try it.str(try it.eval("lseq 9223372036854775805 9223372036854775807")));
+    try std.testing.expectEqualStrings("-9223372036854775807 -9223372036854775808", try it.str(try it.eval("lseq -9223372036854775807 to -9223372036854775808 by -1")));
+    // A count below 1 gives no element.
+    try std.testing.expectEqualStrings("{} {} {1.0 2.0}", try it.str(try it.eval("list [lseq 1 count -inf] [lseq 1 count 0.5] [lseq 1 count 2.9]")));
+}
