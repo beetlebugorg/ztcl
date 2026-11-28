@@ -269,7 +269,7 @@ command ztcl::wasm {
         summary {Loads a Tcl C package built for wasm32-wasi and runs its init function.}
         description {Loads a Tcl package in C that was built for `wasm32-wasi` with the stub library `libztclstubs.a` and the exports `ztcl_cext_*`, and runs its init function `Prefix_Init`. The commands of the package are commands of the interpreter, and the package runs in the limits of the interpreter. It needs the capability `file`. The package of SQLite (`tclsqlite3.c`) loads this way.}
         returns {The result of the init function.}
-        see {load {ztcl::wasm run}}
+        see {{ztcl::wasm run}}
         argument FILENAME {
             type path
             summary {The path of the `.wasm` file of the package.}
