@@ -185,7 +185,10 @@ $ ztcl env -json
 
 ```tcl
 # math_bench.tcl
-proc fib {n} {expr {$n < 2 ? $n : [fib [expr {$n - 1}]] + [fib [expr {$n - 2}]]}}
+proc fib {n} {
+    if {$n < 2} {return $n}
+    expr {[fib [expr {$n - 1}]] + [fib [expr {$n - 2}]]}
+}
 proc benchFib15 {} {fib 15}
 ```
 
@@ -193,7 +196,7 @@ With no file, the command runs each `*_bench.tcl` file of the working folder. It
 
 ```sh
 $ ztcl bench
-benchFib15                     7250     165201.4 ns/op       5921.0 units/op
+benchFib15               7250    165201.4 ns/op    5921.0 units/op
 ```
 
 The time depends on the machine and on the build. The compute units depend only on the script, so they are the same on each host.
@@ -205,8 +208,8 @@ The time depends on the machine and on the build. The compute units depend only 
 ```sh
 $ ztcl bench -count 5 -json > old.json
 $ ztcl bench -count 5 -compare old.json
-name                          old ns/op      new ns/op     change
-benchFib15                     165201.4       158730.2      -3.9% ±1.2%
+name                        old ns/op    new ns/op     change
+benchFib15                   165201.4     158730.2      -3.9% ±1.2%
 ```
 
 The interval comes from the normal quantile 1.96, so it is too narrow for a small count of runs.
