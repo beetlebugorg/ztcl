@@ -58,7 +58,7 @@ pub fn subset(gpa: std.mem.Allocator, face: *const ttf.Face, used_in: []const bo
     for (used_in, 0..) |u, i| if (u and i < used.len) {
         used[i] = true;
     };
-    used[0] = true;
+    if (used.len > 0) used[0] = true;
     closure(face, used);
     var last: usize = 0;
     for (used, 0..) |u, i| if (u) {

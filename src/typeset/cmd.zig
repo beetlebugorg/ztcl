@@ -423,6 +423,26 @@ test "ztcl::pdf: the subcommand is checked before the handle, and each lookup ha
     try std.testing.expectEqualStrings("unknown key \"Bogus\": the keys are Title, Author, Subject, and Keywords | TCL LOOKUP INDEX key Bogus", try pdfOutcome(&it, "ztcl::pdf info $d Bogus x"));
 }
 
+test "ztcl::pdf: a font with no glyph is a bad font (#873)" {
+    var it: Interp = undefined;
+    try pdfTestInterp(&it);
+    defer it.deinit();
+    // The font of the test with `numGlyphs` of its `maxp` table at 0.
+    // `ztcl::pdf bytes` wrote outside a slice of no element for it.
+    _ = try it.eval(
+        \\binary scan $bytes @4Su n
+        \\set bad $bytes
+        \\for {set i 0} {$i < $n} {incr i} {
+        \\    binary scan $bytes @[expr {12 + 16 * $i}]a4IuIu tag sum off
+        \\    if {$tag eq "maxp"} {set bad [string replace $bytes [expr {$off + 4}] [expr {$off + 5}] \0\0]}
+        \\}
+    );
+    try std.testing.expectEqualStrings("0", try it.str(try it.eval("expr {$bad eq $bytes}")));
+    try std.testing.expectEqualStrings("1 {ZTCL PDF FONT}", try it.str(try it.eval("list [catch {ztcl::pdf font $d $bad} m o] [dict get $o -errorcode]")));
+    // The document still writes with its good font.
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("ztcl::pdf text $d $p $f 12 10 10 A; expr {[string length [ztcl::pdf bytes $d]] > 1000}")));
+}
+
 test "ztcl::pdf: text gives the width of measure, and a 16-bit PNG has the message of an image (#760)" {
     var it: Interp = undefined;
     try pdfTestInterp(&it);
