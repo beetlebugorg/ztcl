@@ -215,6 +215,42 @@ test "isolate on Windows: thread::create -isolation process runs the runner in t
     try t.expectEqualStrings("3", try ev(&it, "thread::join [thread::create -isolation process -joinable {thread::exit 3}]"));
 }
 
+extern "kernel32" fn GetEnvironmentVariableW(name: [*:0]const u16, buf: [*]u16, len: u32) callconv(.winapi) u32;
+extern "kernel32" fn SetEnvironmentVariableW(name: [*:0]const u16, value: ?[*:0]const u16) callconv(.winapi) i32;
+
+test "isolate on Windows: a parent with no folder of the user in its environment starts a child" {
+    if (!on or comptime !tcl.isothread.supported) return error.SkipZigTest;
+    var h: tcl.Interp = undefined;
+    try hostInterp(&h);
+    defer h.deinit();
+    const exe = (try runner(&h)) orelse return error.SkipZigTest;
+    // The environment of a program of `exec` with no `--exec-env`
+    // (ztcl#750): this process loses each variable that a child gets,
+    // and gets them back at the end of the test.
+    const L = std.unicode.utf8ToUtf16LeStringLiteral;
+    const names = [_][:0]const u16{ L("APPDATA"), L("LOCALAPPDATA"), L("SystemDrive"), L("SystemRoot"), L("TEMP"), L("TMP"), L("USERPROFILE") };
+    var saved: [names.len]?[:0]u16 = @splat(null);
+    defer for (names, saved) |n, s| if (s) |v| {
+        _ = SetEnvironmentVariableW(n.ptr, v.ptr);
+        t.allocator.free(v);
+    };
+    for (names, &saved) |n, *s| {
+        var buf: [1024]u16 = undefined;
+        const len = GetEnvironmentVariableW(n.ptr, &buf, buf.len);
+        if (len == 0 or len >= buf.len) continue;
+        s.* = try t.allocator.dupeSentinel(u16, buf[0..len], 0);
+        try t.expect(SetEnvironmentVariableW(n.ptr, null) != 0);
+    }
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    it.iso_runner = exe;
+    try it.allow(@backingInt(tcl.interp.Capability.thread));
+    try t.expectEqualStrings("42", try ev(&it, "set t [thread::create -isolation process -joinable {thread::wait}]; thread::send $t {expr {6*7}}"));
+    _ = try ev(&it, "thread::release $t");
+    try t.expectEqualStrings("0", try ev(&it, "thread::join $t"));
+}
+
 test "isolate on Windows: the job of a child gets the memory limit of the thread plus the runtime" {
     const it = tcl.isothread;
     try t.expectEqual(@as(u64, 0), it.sandboxMem(std.math.maxInt(usize)));

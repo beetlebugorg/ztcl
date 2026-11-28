@@ -37,7 +37,10 @@
 //!   the user (`SystemRoot`, `TEMP`, and the others of `env_names`):
 //!   `CreateProcessW` gives `ERROR_ENVVAR_NOT_FOUND` for an AppContainer
 //!   with no folder of the user, and gives the child the folders of its
-//!   container in their place.
+//!   container in their place. A parent with no such variable, such as
+//!   a program of `exec`, gets the value from the environment block of
+//!   its user (`CreateEnvironmentBlock`), and the folder of the copy of
+//!   the runner has the same source (ztcl#750).
 //! - The job ends the child when the parent closes it, limits the memory
 //!   of the process, the user CPU time, and the count of processes (1,
 //!   so the child cannot start one), ends the child at an unhandled
@@ -207,7 +210,9 @@ var counter = std.atomic.Value(u32).init(0);
 /// Starts `self_exe` (the ztcl runner) in a new sandbox with `s`.
 pub fn spawn(a: std.mem.Allocator, self_exe: []const u8, s: Spawn) SpawnError!Child {
     if (comptime !supported) return error.Unsupported;
-    const runner = try runnerCopy(a, self_exe);
+    var user: UserEnv = .{};
+    defer user.deinit();
+    const runner = try runnerCopy(a, self_exe, &user);
     defer a.free(runner);
 
     // The AppContainer of this child, with no AppContainer for the files
@@ -286,7 +291,8 @@ pub fn spawn(a: std.mem.Allocator, self_exe: []const u8, s: Spawn) SpawnError!Ch
     // The environment: the folders of the system and of the user, in the
     // order of their names. Windows needs the folders of the user to
     // start an AppContainer, and gives the child the folders of its
-    // container in their place.
+    // container in their place. A variable that the parent does not have
+    // comes from the environment block of the user.
     var env: std.ArrayList(u16) = .empty;
     defer env.deinit(a);
     for (env_names) |n| {
@@ -297,11 +303,10 @@ pub fn spawn(a: std.mem.Allocator, self_exe: []const u8, s: Spawn) SpawnError!Ch
             continue;
         }
         var buf: [1024]u16 = undefined;
-        const len = GetEnvironmentVariableW(n.ptr, &buf, buf.len);
-        if (len == 0 or len >= buf.len) continue;
+        const val = user.get(n, &buf) orelse continue;
         try env.appendSlice(a, n);
         try env.append(a, '=');
-        try env.appendSlice(a, buf[0..len]);
+        try env.appendSlice(a, val);
         try env.append(a, 0);
     }
     try env.append(a, 0);
@@ -424,6 +429,62 @@ const env_names = [_][:0]const u16{
     std.unicode.utf8ToUtf16LeStringLiteral("USERPROFILE"),
 };
 
+/// The values of the variables of a child: the environment of this
+/// process first, and then the environment block that Windows makes for
+/// the user of this process from the registry and the profile.
+const UserEnv = struct {
+    block: ?[*]const u16 = null,
+    /// True after the one call of `CreateEnvironmentBlock`.
+    asked: bool = false,
+
+    fn deinit(u: *UserEnv) void {
+        if (u.block) |b| _ = DestroyEnvironmentBlock(b);
+    }
+
+    /// The value of `name`, in `buf` or in the block, or null when
+    /// neither source has it.
+    fn get(u: *UserEnv, name: [:0]const u16, buf: []u16) ?[]const u16 {
+        const len = GetEnvironmentVariableW(name.ptr, buf.ptr, @intCast(buf.len));
+        if (len >= buf.len) return null;
+        if (len > 0) return buf[0..len];
+        return u.fromBlock(name);
+    }
+
+    fn fromBlock(u: *UserEnv, name: []const u16) ?[]const u16 {
+        if (!u.asked) {
+            u.asked = true;
+            const token_duplicate = 0x2;
+            const token_impersonate = 0x4;
+            var token: HANDLE = undefined;
+            if (OpenProcessToken(GetCurrentProcess(), token_query | token_duplicate | token_impersonate, &token) == 0) return null;
+            defer _ = CloseHandle(token);
+            var b: ?[*]const u16 = null;
+            if (CreateEnvironmentBlock(&b, token, 0) != 0) u.block = b;
+        }
+        // The block is a run of `name=value` strings, each with a zero at
+        // its end, and one more zero after the last.
+        var p = u.block orelse return null;
+        while (p[0] != 0) {
+            const entry = std.mem.span(@as([*:0]const u16, @ptrCast(p)));
+            p += entry.len + 1;
+            if (entry.len <= name.len + 1 or entry[name.len] != '=') continue;
+            if (!sameName(entry[0..name.len], name)) continue;
+            return entry[name.len + 1 ..];
+        }
+        return null;
+    }
+
+    /// The names of the environment of Windows compare with no case.
+    fn sameName(x: []const u16, y: []const u16) bool {
+        for (x, y) |c, d| {
+            if (c == d) continue;
+            if (c > 127 or d > 127) return false;
+            if (std.ascii.toLower(@intCast(c)) != std.ascii.toLower(@intCast(d))) return false;
+        }
+        return true;
+    }
+};
+
 fn setupJob(job: HANDLE, port: HANDLE, s: Spawn) SpawnError!void {
     var assoc: ASSOCIATE_PORT = .{ .CompletionKey = null, .CompletionPort = port };
     if (SetInformationJobObject(job, job_associate_port, &assoc, @sizeOf(ASSOCIATE_PORT)) == 0) return failed();
@@ -497,18 +558,34 @@ fn userSddl(a: std.mem.Allocator) SpawnError![:0]u16 {
 
 /// The copy of the runner in `%TEMP%\ztcl-iso`, which each AppContainer
 /// can read and run. Makes the folder and the copy when they are not
-/// there.
-fn runnerCopy(a: std.mem.Allocator, self_exe: []const u8) SpawnError![]u8 {
+/// there. `GetTempPathW` gives the folder of Windows to a process with
+/// no `TMP`, `TEMP`, and `USERPROFILE`, and a user cannot make a folder
+/// there, so such a process gets the `TEMP` of the block of `user`.
+fn runnerCopy(a: std.mem.Allocator, self_exe: []const u8, user: *UserEnv) SpawnError![]u8 {
     const src_w = try wide(a, self_exe);
     defer a.free(src_w);
     var attr: FILE_ATTRIBUTE_DATA = undefined;
     if (GetFileAttributesExW(src_w.ptr, 0, &attr) == 0) return failed();
     var tmp: [261]u16 = undefined;
-    const tn = GetTempPathW(tmp.len, &tmp);
-    if (tn == 0 or tn >= tmp.len) return failed();
-    const tmp8 = std.unicode.wtf16LeToWtf8Alloc(a, tmp[0..tn]) catch return error.OutOfMemory;
+    var probe: [2]u16 = undefined;
+    const has_temp = for ([_][:0]const u16{
+        std.unicode.utf8ToUtf16LeStringLiteral("TMP"),
+        std.unicode.utf8ToUtf16LeStringLiteral("TEMP"),
+        std.unicode.utf8ToUtf16LeStringLiteral("USERPROFILE"),
+    }) |n| {
+        if (GetEnvironmentVariableW(n.ptr, &probe, probe.len) != 0) break true;
+    } else false;
+    const from_block = if (has_temp) null else user.fromBlock(std.unicode.utf8ToUtf16LeStringLiteral("TEMP"));
+    const tmp_w: []const u16 = from_block orelse got: {
+        const tn = GetTempPathW(tmp.len, &tmp);
+        if (tn == 0 or tn >= tmp.len) return failed();
+        break :got tmp[0..tn];
+    };
+    const tmp8 = std.unicode.wtf16LeToWtf8Alloc(a, tmp_w) catch return error.OutOfMemory;
     defer a.free(tmp8);
-    const dir = std.fmt.allocPrint(a, "{s}ztcl-iso", .{tmp8}) catch return error.OutOfMemory;
+    // `GetTempPathW` ends its path with a backslash, and `TEMP` has none.
+    const sep: []const u8 = if (std.mem.endsWith(u8, tmp8, "\\")) "" else "\\";
+    const dir = std.fmt.allocPrint(a, "{s}{s}ztcl-iso", .{ tmp8, sep }) catch return error.OutOfMemory;
     defer a.free(dir);
     const dir_w = try wide(a, dir);
     defer a.free(dir_w);
@@ -735,5 +812,7 @@ extern "advapi32" fn SetNamedSecurityInfoW(name: [*:0]const u16, kind: c_int, in
 extern "advapi32" fn SetEntriesInAclW(count: u32, list: [*]EXPLICIT_ACCESS_W, old: ?*anyopaque, new: *?*anyopaque) callconv(.winapi) DWORD;
 extern "advapi32" fn FreeSid(sid: PSID) callconv(.winapi) ?*anyopaque;
 extern "userenv" fn CreateAppContainerProfile(name: [*:0]const u16, display: [*:0]const u16, desc: [*:0]const u16, caps: ?[*]SID_AND_ATTRIBUTES, count: DWORD, sid: *PSID) callconv(.winapi) HRESULT;
+extern "userenv" fn CreateEnvironmentBlock(env: *?[*]const u16, token: ?HANDLE, inherit: BOOL) callconv(.winapi) BOOL;
+extern "userenv" fn DestroyEnvironmentBlock(env: [*]const u16) callconv(.winapi) BOOL;
 extern "userenv" fn DeleteAppContainerProfile(name: [*:0]const u16) callconv(.winapi) HRESULT;
 extern "bcrypt" fn BCryptGenRandom(alg: ?*anyopaque, buf: [*]u8, len: u32, flags: u32) callconv(.winapi) i32;
