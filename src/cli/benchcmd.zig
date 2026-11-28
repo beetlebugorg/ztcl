@@ -130,7 +130,7 @@ pub const Run = struct {
 
 /// The line of a run: `NAME  N  TIME ns/op  UNITS units/op`.
 pub fn line(a: Allocator, r: Run) Allocator.Error![]u8 {
-    return std.fmt.allocPrint(a, "{s: <24} {d: >10} {d: >12.1} ns/op {d: >12.1} units/op\n", .{ r.name, r.n, r.ns, r.units });
+    return std.fmt.allocPrint(a, "{s: <20} {d: >8} {d: >11.1} ns/op {d: >9.1} units/op\n", .{ r.name, r.n, r.ns, r.units });
 }
 
 /// The runs as one JSON array.
@@ -193,7 +193,7 @@ fn stat(runs: []const Run, name: []const u8) Stat {
 /// 95 % interval of the change.
 pub fn compare(a: Allocator, old: []const Run, new: []const Run) Allocator.Error![]u8 {
     var out: std.ArrayList(u8) = .empty;
-    try out.print(a, "{s: <24} {s: >14} {s: >14} {s: >10}\n", .{ "name", "old ns/op", "new ns/op", "change" });
+    try out.print(a, "{s: <24} {s: >12} {s: >12} {s: >10}\n", .{ "name", "old ns/op", "new ns/op", "change" });
     for (new, 0..) |r, i| {
         // Each name one time, at its first run.
         const seen = for (new[0..i]) |p| {
@@ -205,7 +205,7 @@ pub fn compare(a: Allocator, old: []const Run, new: []const Run) Allocator.Error
         const n = stat(new, r.name);
         const change = (n.mean - o.mean) / o.mean * 100;
         const percent = try std.fmt.allocPrint(a, "{s}{d:.1}%", .{ if (change >= 0) "+" else "-", @abs(change) });
-        try out.print(a, "{s: <24} {d: >14.1} {d: >14.1} {s: >10}", .{ r.name, o.mean, n.mean, percent });
+        try out.print(a, "{s: <24} {d: >12.1} {d: >12.1} {s: >10}", .{ r.name, o.mean, n.mean, percent });
         if (o.count >= 2 and n.count >= 2) {
             const se = @sqrt(o.variance / @as(f64, @floatFromInt(o.count)) + n.variance / @as(f64, @floatFromInt(n.count)));
             try out.print(a, " ±{d:.1}%", .{1.96 * se / o.mean * 100});
@@ -257,7 +257,7 @@ test "benchcmd: the line, the JSON form, and the comparison" {
         .{ .name = "benchAdd", .n = 1000, .ns = 130, .units = 12 },
         .{ .name = "bench\"x", .n = 5, .ns = 2.5, .units = 3 },
     };
-    try std.testing.expectEqualStrings("benchAdd                       1000        110.0 ns/op         12.0 units/op\n", try line(a, runs[0]));
+    try std.testing.expectEqualStrings("benchAdd                 1000       110.0 ns/op      12.0 units/op\n", try line(a, runs[0]));
     const text = try json(a, &runs);
     const back = try fromJson(a, text);
     try std.testing.expectEqual(@as(usize, 3), back.len);
