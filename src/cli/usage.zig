@@ -84,12 +84,12 @@ pub const code =
 
 /// The flags of the runner that read the next word.
 pub const value_flags = [_][]const u8{
-    "--allow",          "--root",             "--net",            "--compute",       "--mem",
-    "--exec-allow",     "--exec-allow-root",  "--exec-env",       "--exec-timeout",  "--threads",
-    "--thread-compute", "--thread-mem",       "--threads-compute", "--threads-mem",  "--registry-allow",
-    "--credential-allow", "--keychain-allow", "--defaults-allow", "--tcl",           "--cwd",
-    "--library",        "--repeat",           "--gc",             "--gc-stress",     "--jit-threshold",
-    "--jit-tier2-count", "--jit-dump",        "--jit-stress",     "--jit-stress-alloc", "--iso-handle",
+    "--allow",            "--root",            "--net",             "--compute",          "--mem",
+    "--exec-allow",       "--exec-allow-root", "--exec-env",        "--exec-timeout",     "--threads",
+    "--thread-compute",   "--thread-mem",      "--threads-compute", "--threads-mem",      "--registry-allow",
+    "--credential-allow", "--keychain-allow",  "--defaults-allow",  "--tcl",              "--cwd",
+    "--library",          "--repeat",          "--gc",              "--gc-stress",        "--jit-threshold",
+    "--jit-tier2-count",  "--jit-dump",        "--jit-stress",      "--jit-stress-alloc", "--iso-handle",
     "--exe-name",
 };
 
