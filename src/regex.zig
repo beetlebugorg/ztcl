@@ -2168,7 +2168,7 @@ pub fn cmdRegsub(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var prefix_len: usize = 0;
     if (command) {
         const prefix = try it.list(argv[i + 2]);
-        if (prefix.len == 0) return it.failCode("TCL OPERATION REGSUB CMDPREFIX", "command prefix must be a list of at least one element", .{});
+        if (prefix.len == 0) return it.failCode("TCL OPERATION REGSUB CMDEMPTY", "command prefix must be a list of at least one element", .{});
         prefix_len = prefix.len;
         words = try a.alloc(Value, prefix.len + re.ncap);
         @memcpy(words[0..prefix.len], prefix);

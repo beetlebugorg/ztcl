@@ -573,7 +573,7 @@ fn cmdSwitch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         }
         if (hits != 1) {
             const head = if (hits > 1) "ambiguous" else "bad";
-            if (t9) return it.failCode("TCL LOOKUP INDEX option", "{s} option \"{s}\": must be -exact, -glob, -indexvar, -integer, -matchvar, -nocase, -regexp, or --", .{ head, s });
+            if (t9) return it.failWord("TCL LOOKUP INDEX option", s, "{s} option \"{s}\": must be -exact, -glob, -indexvar, -integer, -matchvar, -nocase, -regexp, or --", .{ head, s });
             return it.failCode("TCL LOOKUP INDEX option", "{s} option \"{s}\": must be -exact, -glob, -indexvar, -matchvar, -nocase, -regexp, or --", .{ head, s });
         }
         if (eql(opt, "-glob") or eql(opt, "-exact") or eql(opt, "-regexp") or eql(opt, "-integer")) {
@@ -1325,7 +1325,12 @@ fn cmdSubst(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 count += 1;
             }
         }
-        if (count != 1) return it.failCode("TCL LOOKUP INDEX option", "{s} option \"{s}\": must be {s}-nobackslashes, -nocommands, or -novariables", .{ if (count > 1) "ambiguous" else "bad", o, if (nine) "-backslashes, -commands, -variables, " else "" });
+        if (count != 1) {
+            const args = .{ if (count > 1) "ambiguous" else "bad", o, if (nine) "-backslashes, -commands, -variables, " else "" };
+            // Tcl 9 puts the word in the error code.
+            if (nine) return it.failWord("TCL LOOKUP INDEX option", o, "{s} option \"{s}\": must be {s}-nobackslashes, -nocommands, or -novariables", args);
+            return it.failCode("TCL LOOKUP INDEX option", "{s} option \"{s}\": must be {s}-nobackslashes, -nocommands, or -novariables", args);
+        }
         const bit = @as(u3, 1) << @intCast(hit.? % 3);
         if (hit.? < 3) off |= bit else on |= bit;
     }

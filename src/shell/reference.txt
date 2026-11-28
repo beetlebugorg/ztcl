@@ -62,8 +62,11 @@ syn: regsub ?-option ...? exp string subSpec ?varName?
 opt: -all | Replaces each match.
 opt: -nocase | Matches letters with no case.
 opt: -start INDEX | Starts the search at INDEX.
+opt: -command | Makes subSpec a command prefix.
 == subst
 syn: subst ?-nobackslashes? ?-nocommands? ?-novariables? string
+opt: -nobackslashes, -nocommands, -novariables | Turns one substitution off.
+opt: -backslashes, -commands, -variables | Does only the substitutions that the options name.
 == encoding
 syn: encoding option ?arg ...?
 sub: encoding convertto ?-profile PROFILE? ?-failindex VAR? ENCODING STRING | The bytes of STRING in ENCODING, as a byte string.

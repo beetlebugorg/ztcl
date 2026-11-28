@@ -274,7 +274,6 @@ The issue column links the issue of the missing part. One issue can cover more t
 | #355 | vwait options, coroinject, and coroprobe (TIP 383, 455) |
 | #356 | The TclOO additions of 8.7 and 9.0 (TIP 478, 500, 516, 519, 524, 558, 567) |
 | #357 | The msgcat additions of 8.7 (TIP 490, 499) |
-| #362 | auto_execok and the Windows exec changes of 9.1 (TIP 753) |
 
 ## Ideas
 

@@ -173,8 +173,10 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                 if (sp.long) sp.full = true;
                 sp.long = true;
             },
+            // Tcl 8.6 has no size L.
             'L' => {
-                if (nine) sp.full = true;
+                if (!nine) break;
+                sp.full = true;
                 sp.long = true;
             },
             'h' => short = true,
@@ -253,7 +255,25 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                     };
                     const t = try src.digits(uv, base, if (conv == 'X') .upper else .lower);
                     const neg = t[0] == '-';
-                    sign = if (neg) "-" else "";
+                    // The alternate form has its prefix after the sign.
+                    // Tcl 9 gives 0o for octal and 0x for %X.
+                    const pre: []const u8 = if (!sp.alt) "" else switch (conv) {
+                        'x' => "0x",
+                        'X' => if (nine) "0x" else "0X",
+                        'o' => if (nine) "0o" else "0",
+                        'b' => "0b",
+                        else => "",
+                    };
+                    sign = if (neg) switch (pre.len) {
+                        0 => "-",
+                        1 => "-0",
+                        else => switch (pre[1]) {
+                            'x' => "-0x",
+                            'X' => "-0X",
+                            'o' => "-0o",
+                            else => "-0b",
+                        },
+                    } else pre;
                     body = if (neg) t[1..] else t;
                     break :sw;
                 }
@@ -267,11 +287,13 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                     'o' => std.fmt.bufPrint(&digit_buf, "{o}", .{u}),
                     else => std.fmt.bufPrint(&digit_buf, "{b}", .{u}),
                 } catch unreachable;
+                // Tcl 9 gives the prefix 0o for octal and 0x for %X, and
+                // no prefix for the value 0.
                 if (sp.alt) sign = switch (conv) {
-                    'x' => "0x",
-                    'X' => "0X",
-                    'o' => if (u != 0) "0" else "",
-                    'b' => "0b",
+                    'x' => if (nine and u == 0) "" else "0x",
+                    'X' => if (nine) (if (u == 0) "" else "0x") else "0X",
+                    'o' => if (u == 0) "" else if (nine) "0o" else "0",
+                    'b' => if (nine and u == 0) "" else "0b",
                     else => "",
                 };
             },
