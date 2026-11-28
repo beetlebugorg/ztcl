@@ -4634,3 +4634,21 @@ test "the file procs of 9.1 give an error of open with no capability" {
     try std.testing.expectEqualStrings("invalid command name \"open\"", try it.str(try it.eval("catch {writeFile x y} m; set m")));
     try std.testing.expectEqualStrings("invalid command name \"open\"", try it.str(try it.eval("catch {foreachLine l x {}} m; set m")));
 }
+
+test "info hostname gives localhost with no capability" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // A script with no capability reads no name of the host.
+    try std.testing.expectEqualStrings("localhost", try it.str(try it.eval("info hostname")));
+    try std.testing.expectEqualStrings("wrong # args: should be \"info hostname\"", try it.str(try it.eval("catch {info hostname x} m; set m")));
+    // A capability that reads no fact of the network or the environment
+    // changes no value.
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.clock) | @backingInt(cap.package));
+    try std.testing.expectEqualStrings("localhost", try it.str(try it.eval("info hostname")));
+    // With `env`, a system with uname gives its node name, which is no
+    // empty text.
+    try it.allow(@backingInt(cap.env));
+    try std.testing.expect((try it.str(try it.eval("info hostname"))).len > 0);
+}

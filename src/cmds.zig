@@ -2996,15 +2996,23 @@ fn infoSub(word: []const u8) ?InfoSub {
     return found;
 }
 
-/// The name of the host, as `info hostname` gives it.
+/// The name of the host, as `info hostname` gives it. The name of the
+/// machine is a fact of the host, so only an interpreter with the
+/// capability `socket` or `env` gets it: such a script reaches the
+/// network or the environment already. Each other interpreter gets
+/// `localhost`, so its output is the same on each machine, as with
+/// `tcl_platform`. Windows has no read of the name here and gives
+/// `localhost` too.
 fn hostName(it: *Interp) Error!Value {
     const builtin = @import("builtin");
-    if (comptime builtin.os.tag == .linux or builtin.os.tag.isDarwin() or builtin.os.tag == .freebsd) {
+    const cap = interp.Capability;
+    const open = it.capabilities & (@backingInt(cap.socket) | @backingInt(cap.env)) != 0;
+    if (open and comptime (builtin.os.tag == .linux or builtin.os.tag.isDarwin() or builtin.os.tag == .freebsd)) {
         const u = std.posix.uname();
         const name = std.mem.sliceTo(&u.nodename, 0);
         return .{ .str = try it.alloc().dupe(u8, name) };
     }
-    return it.fail("info hostname: not supported by ztcl on this system", .{});
+    return .{ .str = "localhost" };
 }
 
 /// `info constant varName` and `info consts ?pattern?` of Tcl 9.1
