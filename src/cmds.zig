@@ -1505,7 +1505,9 @@ fn cmdList(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// An index word: "3", "end", "end-1", "2+1". The result may lie
 /// outside the list.
 pub fn index(it: *Interp, v: Value, len: usize) Error!i64 {
-    if (v == .int) return @as(i32, @truncate(v.int));
+    // Tcl 9 has indexes of 64 bits (TIP 616). Tcl 8.6 keeps the low 32.
+    const wide = it.tcl9();
+    if (v == .int) return if (wide) v.int else @as(i32, @truncate(v.int));
     const s = try it.str(v);
     const bad = "bad index \"{s}\": must be integer?[+-]integer? or end?[+-]integer?";
     const t = value.trimSpace(s);
@@ -1523,11 +1525,11 @@ pub fn index(it: *Interp, v: Value, len: usize) Error!i64 {
         var i: usize = 1;
         while (i < t.len and t[i] != '+' and t[i] != '-') i += 1;
         if (t.len == 0) return it.failCode("TCL VALUE INDEX", bad, .{s});
-        base = indexInt(t[0..@min(i, t.len)]) orelse return badIndex(it, s, t[0..@min(i, t.len)]);
+        base = indexInt(t[0..@min(i, t.len)], wide) orelse return badIndex(it, s, t[0..@min(i, t.len)]);
         rest = t[@min(i, t.len)..];
         if (rest.len == 0) return base;
     }
-    const off = indexInt(rest[1..]) orelse return badIndex(it, s, rest[1..]);
+    const off = indexInt(rest[1..], wide) orelse return badIndex(it, s, rest[1..]);
     return if (rest[0] == '+') base +% off else base -% off;
 }
 
@@ -1546,10 +1548,12 @@ pub fn checkSelect(it: *Interp, ixs: []const Value) Error!void {
     }
 }
 
-/// An integer of an index. Tcl 8.6 keeps the low 32 bits of an index.
-fn indexInt(t: []const u8) ?i64 {
+/// An integer of an index. Tcl 8.6 keeps the low 32 bits of an index,
+/// and Tcl 9 (`wide`) keeps 64 bits.
+fn indexInt(t: []const u8, wide: bool) ?i64 {
     if (t.len == 0) return null;
     const n = value.parseInt(t) orelse return null;
+    if (wide) return n;
     return @as(i32, @truncate(n));
 }
 

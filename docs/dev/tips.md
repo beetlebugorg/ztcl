@@ -106,7 +106,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [629](https://core.tcl-lang.org/tips/doc/trunk/tip/629.md) | Add a lseq (formally "range") command to the core of list commands | 8.7 | Final | 9.1 |  |
 | [628](https://core.tcl-lang.org/tips/doc/trunk/tip/628.md) | Shared 8.7/9.0 build environment | 9.0 | Final | n/a: build or process |  |
 | [627](https://core.tcl-lang.org/tips/doc/trunk/tip/627.md) | New functions for handling commands > 2^31 elements (for 8.7) | 8.7 | Final | n/a: C API |  |
-| [626](https://core.tcl-lang.org/tips/doc/trunk/tip/626.md) | Command arguments > 2^31 elements | 9.1 | Final | partial: 32-bit list index | #360 |
+| [626](https://core.tcl-lang.org/tips/doc/trunk/tip/626.md) | Command arguments > 2^31 elements | 9.1 | Final | 9.1 |  |
 | [625](https://core.tcl-lang.org/tips/doc/trunk/tip/625.md) | Re-implementation of lists | 8.7 | Final | n/a: internal |  |
 | [624](https://core.tcl-lang.org/tips/doc/trunk/tip/624.md) | Deprecate Tcl_MakeSafe | 8.7 | Final | n/a: C API |  |
 | [622](https://core.tcl-lang.org/tips/doc/trunk/tip/622.md) | Full Unicode for Tcl 8.7 | 8.7 | Final | 8.6 and 9.1 |  |
@@ -115,7 +115,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [619](https://core.tcl-lang.org/tips/doc/trunk/tip/619.md) | New TCL_COMBINE flag for Tcl_UniCharToUtf() | 9.0 | Final | n/a: C API |  |
 | [618](https://core.tcl-lang.org/tips/doc/trunk/tip/618.md) | New Tcl_GetBool* functions with TCL_NULL_OK flag | 8.7 | Final | n/a: C API |  |
 | [617](https://core.tcl-lang.org/tips/doc/trunk/tip/617.md) | Tcl_WCharLen/Tcl_Char16Len | 8.7 | Final | n/a: C API |  |
-| [616](https://core.tcl-lang.org/tips/doc/trunk/tip/616.md) | Tcl lists > 2^31 elements | 9.0 | Final | partial: 32-bit list index | #360 |
+| [616](https://core.tcl-lang.org/tips/doc/trunk/tip/616.md) | Tcl lists > 2^31 elements | 9.0 | Final | 9.1 |  |
 | [613](https://core.tcl-lang.org/tips/doc/trunk/tip/613.md) | New INDEX_NULL_OK flag for Tcl_GetIndexFromObj*() | 8.7 | Final | n/a: C API |  |
 | [610](https://core.tcl-lang.org/tips/doc/trunk/tip/610.md) | Icon Badges | 8.7 | Final | n/a: Tk |  |
 | [609](https://core.tcl-lang.org/tips/doc/trunk/tip/609.md) | Enhance Tcl_ThreadQueueEvent() | 8.7 | Final | n/a: C API |  |
@@ -276,7 +276,6 @@ The issue column links the issue of the missing part. One issue can cover more t
 | #356 | The TclOO additions of 8.7 and 9.0 (TIP 478, 500, 516, 519, 524, 558, 567) |
 | #357 | The msgcat additions of 8.7 (TIP 490, 499) |
 | #358 | format and binary scan changes of 9.0 (TIP 586, 697) |
-| #360 | List indexes above 2^31 (TIP 616, 626) |
 | #362 | auto_execok and the Windows exec changes of 9.1 (TIP 753) |
 
 ## Ideas
