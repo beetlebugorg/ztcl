@@ -54,7 +54,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [701](https://core.tcl-lang.org/tips/doc/trunk/tip/701.md) | C API for tilde substitution in paths | 8.7 | Final | n/a: C API |  |
 | [699](https://core.tcl-lang.org/tips/doc/trunk/tip/699.md) | Eliminate encoding alias "binary"; provide introspection for binary channels. | 9.0 | Final | partial: no chan isbinary, binary is still listed | #353 |
 | [698](https://core.tcl-lang.org/tips/doc/trunk/tip/698.md) | Handle negative screen distances | 9.1 | Final | n/a: Tk |  |
-| [697](https://core.tcl-lang.org/tips/doc/trunk/tip/697.md) | 32-bit truncation in format and scan | 9.0 | Final | neither | #358 |
+| [697](https://core.tcl-lang.org/tips/doc/trunk/tip/697.md) | 32-bit truncation in format and scan | 9.0 | Final | 9.1 |  |
 | [696](https://core.tcl-lang.org/tips/doc/trunk/tip/696.md) | Reserve range of return codes for Tcl's own use | 9.0 | Final | n/a: a reservation |  |
 | [693](https://core.tcl-lang.org/tips/doc/trunk/tip/693.md) | Restart the changes files | 8.7 | Final | n/a: build or process |  |
 | [692](https://core.tcl-lang.org/tips/doc/trunk/tip/692.md) | Revise Tcl_GetAliasObj, remove Tcl_GetAlias() | 9.0 | Final | n/a: C API |  |
@@ -136,7 +136,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [590](https://core.tcl-lang.org/tips/doc/trunk/tip/590.md) | Recommend lowercase Package Names | 8.7 | Final | n/a: build or process |  |
 | [588](https://core.tcl-lang.org/tips/doc/trunk/tip/588.md) | Unicode for (X11) keysyms | 8.7 | Final | n/a: Tk |  |
 | [587](https://core.tcl-lang.org/tips/doc/trunk/tip/587.md) | Default utf-8 for source command | 9.0 | Final | 8.6 and 9.1 |  |
-| [586](https://core.tcl-lang.org/tips/doc/trunk/tip/586.md) | C String Parsing Support for binary scan | 8.7 | Final | neither | #358 |
+| [586](https://core.tcl-lang.org/tips/doc/trunk/tip/586.md) | C String Parsing Support for binary scan | 8.7 | Final | 9.1 |  |
 | [585](https://core.tcl-lang.org/tips/doc/trunk/tip/585.md) | Promote the INDEX_TEMP_TABLE flag of Tcl_GetIndexFromObj*() to the public interface | 8.7 | Final | n/a: C API |  |
 | [584](https://core.tcl-lang.org/tips/doc/trunk/tip/584.md) | Better introspection for ttk | 8.7 | Final | n/a: Tk |  |
 | [582](https://core.tcl-lang.org/tips/doc/trunk/tip/582.md) | Comments in Expressions | 8.7 | Final | 9.1 | #341 |
@@ -274,7 +274,6 @@ The issue column links the issue of the missing part. One issue can cover more t
 | #355 | vwait options, coroinject, and coroprobe (TIP 383, 455) |
 | #356 | The TclOO additions of 8.7 and 9.0 (TIP 478, 500, 516, 519, 524, 558, 567) |
 | #357 | The msgcat additions of 8.7 (TIP 490, 499) |
-| #358 | format and binary scan changes of 9.0 (TIP 586, 697) |
 | #362 | auto_execok and the Windows exec changes of 9.1 (TIP 753) |
 
 ## Ideas

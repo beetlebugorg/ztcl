@@ -577,6 +577,10 @@ const ObjArgs = struct {
     pub fn low64(_: ObjArgs, v: Value) error{ Format, OutOfMemory }!i64 {
         return v.int;
     }
+    /// `Tcl_ObjPrintf` keeps the sizes of C in each version (TIP 697).
+    pub fn narrow(_: ObjArgs) bool {
+        return false;
+    }
     pub fn digits(s: ObjArgs, v: Value, base: u8, case: std.fmt.Case) error{ Format, OutOfMemory }![]const u8 {
         var buf: [72]u8 = undefined;
         const neg = v.int < 0;

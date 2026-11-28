@@ -4020,6 +4020,67 @@ test "trace variable, vdelete, and vinfo: present in Tcl 8.6, absent in Tcl 9.1 
     }
 }
 
+test "binary scan has the field C in Tcl 9.1 only (TIP 586)" {
+    const script =
+        \\set r {}
+        \\foreach s {
+        \\    {list [binary scan "abc def \x00  " C* v] $v}
+        \\    {list [binary scan "abc\x00ghiXY" C7a2 v w] $v $w}
+        \\    {list [binary scan "abc" C v] $v}
+        \\    {list [binary scan "\x00bc" C3 v] $v}
+        \\    {list [binary scan "ab" C3 v]}
+        \\    {binary format C abc}
+        \\} {
+        \\    catch $s m
+        \\    lappend r $m
+        \\}
+        \\join $r |
+    ;
+    const bad = "bad field specifier \"C\"";
+    const old = bad ++ "|" ++ bad ++ "|" ++ bad ++ "|" ++ bad ++ "|" ++ bad ++ "|" ++ bad;
+    const new = "1 {abc def }|2 abc XY|1 a|1 {}|0|" ++ bad;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{ old, new }) |v, w| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(w, try it.str(try it.eval(script)));
+    }
+}
+
+test "format and scan keep 32 bits with no size in Tcl 9.1 only (TIP 697)" {
+    const script =
+        \\set r {}
+        \\foreach s {
+        \\    {format {%x %d %u %o} -1 7810179016327718216 -1 -1}
+        \\    {format {%lx %ld %llx %Ld %hx} -1 7810179016327718216 -1 100000000000000000000 -1}
+        \\    {format {%08x %#x %5d} 0xaaaaaaaaab -1 4294967297}
+        \\    {format {%zd %td %jd %qd} 8589934592 8589934592 8589934592 8589934592}
+        \\    {scan {ffffffffffffffff 4294967280 4294967280 -1} {%x %d %u %u}}
+        \\    {scan {20000000000000000000 20000000000000000000 20000000000000000000 20000000000000000000} {%d %ld %lld %Ld}}
+        \\    {scan {-5 -5000000000 8589934592 12} {%d %d %ld %hd}}
+        \\    {scan {42 43 44 8589934592} {%jd %qd %zd %td}}
+        \\    {scan 207698809136909011942886895 %llu}
+        \\    {scan -207698809136909011942886895 %llu}
+        \\} {
+        \\    catch $s m
+        \\    lappend r $m
+        \\}
+        \\join $r |
+    ;
+    const want = [_][]const u8{
+        "ffffffffffffffff 7810179016327718216 18446744073709551615 1777777777777777777777|ffffffffffffffff 7810179016327718216 -1 7766279631452241920 ffff|aaaaaaaaab 0xffffffffffffffff 4294967297|bad field specifier \"z\"|-1 4294967280 4294967280 18446744073709551615|9223372036854775807 9223372036854775807 20000000000000000000 9223372036854775807|-5 -5000000000 8589934592 12|bad scan conversion character \"j\"|unsigned bignum scans are invalid|unsigned bignum scans are invalid",
+        "ffffffff 1819043144 4294967295 37777777777|ffffffffffffffff 7810179016327718216 -1 100000000000000000000 ffff|aaaaaaab 0xffffffff     1|8589934592 8589934592 8589934592 8589934592|2147483647 -16 4294967280 4294967295|2147483647 9223372036854775807 20000000000000000000 20000000000000000000|-5 -2147483648 8589934592 12|42 43 44 8589934592|207698809136909011942886895|unsigned bignum scans are invalid",
+    };
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, want) |v, w| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(w, try it.str(try it.eval(script)));
+    }
+}
+
 test "subst has the options that turn a substitution on in Tcl 9.1 only (TIP 712)" {
     const script =
         \\set x 123
