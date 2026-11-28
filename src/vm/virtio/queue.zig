@@ -204,17 +204,27 @@ pub const Chain = struct {
     /// the device answered with no bytes, and the request of the guest
     /// waited forever.
     pub const max = max_queue;
+    /// The most bytes of one chain. The descriptors of a chain can name
+    /// the same memory, so 256 of them with the size of the guest memory
+    /// each gave one request far more bytes than the guest has. The
+    /// largest request of a device here is a FUSE write of 1 MiB with
+    /// its headers.
+    pub const max_bytes = 16 << 20;
     bufs: [max][]u8 = undefined,
     writable: [max]bool = undefined,
     n: usize = 0,
 
     /// The chain at `head`, or null when it is malformed: a descriptor
-    /// outside the guest memory or the queue, or a loop.
+    /// outside the guest memory or the queue, a loop, or more than
+    /// `max_bytes` bytes.
     pub fn read(q: *Queue, m: Mem, head: u16) ?Chain {
         var c: Chain = .{};
         var i = head;
+        var bytes: u64 = 0;
         while (c.n < max) {
             const d = q.descAt(m, i) orelse return null;
+            bytes += d.len;
+            if (bytes > max_bytes) return null;
             c.bufs[c.n] = m.slice(d.addr, d.len) orelse return null;
             c.writable[c.n] = d.flags & desc_f_write != 0;
             c.n += 1;
@@ -274,4 +284,32 @@ test "virtio: a queue with rings out of alignment or a bad size is not valid" {
     try std.testing.expect(!q.valid(mem));
     q.num = 0;
     try std.testing.expect(!q.valid(mem));
+}
+
+test "virtio: a chain of more than 16 MiB is malformed" {
+    const buf = try std.testing.allocator.alignedAlloc(u8, .fromByteUnits(4096), 1 << 20);
+    defer std.testing.allocator.free(buf);
+    @memset(buf, 0);
+    const mem: Mem = .{ .base = buf.ptr, .size = buf.len };
+    var q: Queue = .{ .num = 256, .desc = 0x1000, .avail = 0x4000, .used = 0x8000, .ready = true };
+    // 256 descriptors, and each one names the same 512 KiB.
+    const link = struct {
+        fn chain(m: Mem, count: u16) void {
+            var i: u16 = 0;
+            while (i < count) : (i += 1) {
+                const at = 0x1000 + 16 * @as(u64, i);
+                m.put(u64, at, 0x10000);
+                m.put(u32, at + 8, 0x80000);
+                m.put(u16, at + 12, if (i + 1 < count) desc_f_next | desc_f_write else desc_f_write);
+                m.put(u16, at + 14, i + 1);
+            }
+        }
+    };
+    link.chain(mem, 256);
+    try std.testing.expect(Chain.read(&q, mem, 0) == null);
+    // 32 of them are 16 MiB: the limit.
+    link.chain(mem, 32);
+    try std.testing.expectEqual(@as(usize, 32), Chain.read(&q, mem, 0).?.n);
+    link.chain(mem, 33);
+    try std.testing.expect(Chain.read(&q, mem, 0) == null);
 }

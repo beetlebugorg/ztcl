@@ -35,7 +35,20 @@ pub const Host = struct {
     ctx: *anyopaque,
     mem: Mem,
     interrupt: *const fn (ctx: *anyopaque, irq: u32) void,
+    /// True when the machine has a request to stop. A device asks it
+    /// between two chains of one notify, so a guest that makes each
+    /// chain of a queue available cannot keep the vCPU thread from the
+    /// stop. Null for a host with no such request.
+    stopping: ?*const fn (ctx: *anyopaque) bool = null,
+
+    pub fn stopWanted(h: *const Host) bool {
+        return if (h.stopping) |f| f(h.ctx) else false;
+    }
 };
+
+/// The most bytes of entropy for one notify. The chains that remain stay
+/// available for the next notify.
+pub const rng_budget = 1 << 20;
 
 /// A device that the hypervisor runs. `driverOk` gets the device when
 /// the driver sets DRIVER_OK, and gives false when the device cannot
@@ -351,7 +364,8 @@ pub const Device = struct {
     fn consoleTx(d: *Device, host: *const Host, c: Console) void {
         const q = &d.queues[1];
         var any = false;
-        while (q.next(host.mem)) |head| {
+        while (!host.stopWanted()) {
+            const head = q.next(host.mem) orelse break;
             any = true;
             if (Chain.read(q, host.mem, head)) |ch| {
                 for (ch.bufs[0..ch.n], ch.writable[0..ch.n]) |b, w| if (!w) c.write(c.ctx, b);
@@ -364,13 +378,19 @@ pub const Device = struct {
     fn rngFill(d: *Device, host: *const Host, fill: *const fn (buf: []u8) usize) void {
         const q = &d.queues[0];
         var any = false;
-        while (q.next(host.mem)) |head| {
+        var left: usize = rng_budget;
+        while (left > 0 and !host.stopWanted()) {
+            const head = q.next(host.mem) orelse break;
             any = true;
             var put: u32 = 0;
             if (Chain.read(q, host.mem, head)) |c| {
                 for (c.bufs[0..c.n], c.writable[0..c.n]) |b, w| {
-                    // 256 large buffers add up to more than a u32.
-                    if (w) put +|= @intCast(fill(b));
+                    if (!w) continue;
+                    // A chain can get fewer bytes than it has room for.
+                    const part = b[0..@min(b.len, left)];
+                    if (part.len == 0) break;
+                    left -= part.len;
+                    put +|= @intCast(fill(part));
                 }
             }
             q.putUsed(host.mem, head, put);
@@ -381,7 +401,8 @@ pub const Device = struct {
     fn blkRequests(d: *Device, host: *const Host, disk: Disk) void {
         const q = &d.queues[0];
         var any = false;
-        while (q.next(host.mem)) |head| {
+        while (!host.stopWanted()) {
+            const head = q.next(host.mem) orelse break;
             any = true;
             q.putUsed(host.mem, head, blkOne(disk, q, host.mem, head));
         }
@@ -612,4 +633,52 @@ test "virtio: a block read, and a write to a read-only disk" {
     f.offer(&.{ .{ 0x4000, 16, false }, .{ 0x5000, 512, true }, .{ 0x6000, 1, true } });
     Fake.reg(&d, &h, 0x050, 0);
     try std.testing.expectEqual(@as(u8, blk_ioerr), f.mem[0x6000]);
+}
+
+const BudgetTest = struct {
+    var filled: usize = 0;
+    fn fill(buf: []u8) usize {
+        filled += buf.len;
+        return buf.len;
+    }
+    fn always(_: *anyopaque) bool {
+        return true;
+    }
+};
+
+test "virtio: one notify of the entropy device fills 1 MiB at most" {
+    var f: Fake = .{};
+    const h = f.host();
+    var d = Device.rng(5, BudgetTest.fill);
+    Fake.ready(&d, &h, 0);
+    BudgetTest.filled = 0;
+    // 8 chains of 8 descriptors, and each descriptor names the same
+    // 32 KiB: 2 MiB for one notify.
+    const one: struct { u64, u32, bool } = .{ 0x4000, 0x8000, true };
+    var k: usize = 0;
+    while (k < 8) : (k += 1) f.offer(&.{ one, one, one, one, one, one, one, one });
+    Fake.reg(&d, &h, 0x050, 0);
+    try std.testing.expectEqual(@as(usize, rng_budget), BudgetTest.filled);
+    try std.testing.expectEqual(@as(u16, 4), std.mem.readInt(u16, f.mem[0x3002..0x3004], .little));
+    // The next notify runs the chains that remain.
+    Fake.reg(&d, &h, 0x050, 0);
+    try std.testing.expectEqual(@as(usize, 2 * rng_budget), BudgetTest.filled);
+    try std.testing.expectEqual(@as(u16, 8), std.mem.readInt(u16, f.mem[0x3002..0x3004], .little));
+}
+
+test "virtio: a device runs no chain after a request to stop" {
+    var f: Fake = .{};
+    var h = f.host();
+    h.stopping = BudgetTest.always;
+    var d = Device.console(5, .{ .ctx = &f, .write = Fake.write, .rx_ready = Fake.noop });
+    Fake.ready(&d, &h, 1);
+    @memcpy(f.mem[0x4000..0x4005], "hello");
+    f.offer(&.{.{ 0x4000, 5, false }});
+    Fake.reg(&d, &h, 0x050, 1);
+    try std.testing.expectEqual(@as(usize, 0), f.out_len);
+    try std.testing.expectEqual(@as(u16, 0), std.mem.readInt(u16, f.mem[0x3002..0x3004], .little));
+    // With no request, the same notify runs the chain.
+    h.stopping = null;
+    Fake.reg(&d, &h, 0x050, 1);
+    try std.testing.expectEqualStrings("hello", f.out[0..f.out_len]);
 }
