@@ -12,9 +12,15 @@
 const mods = @import("modules.zig");
 const interp = @import("interp.zig");
 
-pub const modules: []const mods.Module = &.{.{
+pub const modules: []const mods.Module = &.{ .{
     .name = "ztcl::code",
     .version = "0.1",
     .needs = @backingInt(interp.Capability.file) | @backingInt(interp.Capability.channels),
     .script = @embedFile("codetools.tcl"),
-}};
+}, .{
+    .name = "ztcl::code::claude",
+    .version = "0.1",
+    .needs = @backingInt(interp.Capability.file) | @backingInt(interp.Capability.channels) |
+        @backingInt(interp.Capability.exec) | @backingInt(interp.Capability.thread),
+    .script = @embedFile("codeclaude.tcl"),
+} };

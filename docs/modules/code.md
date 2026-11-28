@@ -16,9 +16,10 @@ ztcl code 'run -ask "Which tests failed?" {zig build test}'
 ztcl code 'SCRIPT'       # runs the script and prints the result of each command
 ztcl code CMD ARG ...    # runs one command with the words as the shell gives them
 ztcl code < script.tcl   # runs the script of stdin
+ztcl code claude ?OPT ...? ?-- ARG ...?   # runs Claude Code in a harness (see below)
 ```
 
-`ztcl code` turns on `file`, channels, `exec`, `clock`, `socket`, and `env`, with the files of the host. Each program of `exec` gets the environment of the runner. The network policy of `socket` allows the loopback addresses and the host and the port of `ZTCL_CODE_LLM`.
+`ztcl code` turns on `file`, channels, `exec`, `clock`, `socket`, and `env`, with the files of the host. Each program of `exec` gets the environment of the runner. The network policy of `socket` allows the loopback addresses and the host and the port of `ZTCL_CODE_LLM`. `ztcl code claude` also turns on `thread`, `event`, and `vm`, and its network policy also allows the hosts of Anthropic and Claude on port 443, for the guest of `-isolation vm`.
 
 > [!WARNING]
 > `ztcl code` has `exec`, so a script has the full power of the user. It is a tool for a trusted script on your own tree. It is not a sandbox.
@@ -103,6 +104,80 @@ The backend is the CLI of the agent that runs the tool, with a cheaper model tha
 A CLI runs in `/tmp`, so it reads no `CLAUDE.md` or `AGENTS.md` of the tree. The backend `http` turns the thinking of a Qwen model off, and the module removes `<think>` blocks from each answer.
 
 The system text tells the model to answer with facts of the text only, to copy paths, line numbers, and messages exactly, and to answer "not in the text" when the text has no answer. A model can still make an error, so check a fact in the log before you act on it. A text of more than 240,000 characters goes as its start and its end, with a mark between them. `-words N` sets the length of the answer (60 words).
+
+## Claude Code in a harness
+
+`ztcl code claude` runs Claude Code in an isolated thread and shows what it does. The screen of Claude Code is on the left, and a panel on the right shows the model, the tokens, the tasks, the files that it changed, and each tool call with its result.
+
+```sh
+ztcl code claude                          # a new session
+ztcl code claude -- --continue            # each word after -- goes to Claude Code
+ztcl code claude -isolation interp -- -r  # no sandbox, and the picker of sessions
+ztcl code claude -write ~/notes --        # one more path that Claude Code can change
+ztcl code claude -isolation vm --         # Claude Code in a guest of ztcl::vm
+```
+
+| Option | Value | Default |
+|---|---|---|
+| `-isolation process\|interp\|vm` | `process` runs the thread in a child process in the sandbox of the system ([Isolated threads](../isolation.md#programs-in-an-isolated-thread)). `vm` runs Claude Code in a guest of [ztcl::vm](vm.md) with its own Linux kernel (see [The guest](#the-guest)). `interp` runs it in this process, with no sandbox. | `process` |
+| `-write LIST` | More paths that Claude Code and its programs can change. | none |
+| `-program PATH` | The program, in place of `claude` on the PATH. | `claude` |
+| `-mcp 0\|1` | The MCP server `ztcl` (`ztcl debug --mcp` of this runner) for Claude Code. | 1 |
+| `-skills 0\|1` | The skills `ztcl-dev` and `ztcl-apps`, and a short text about the harness at the end of the system prompt. | 1 |
+| `-kernel F`, `-initrd F` | The guest of `vm`. The defaults are `ZTCL_CODE_VM_KERNEL` and `ZTCL_CODE_VM_INITRD`, or the image `ztcl-guest`. | |
+| `-memory MB` | The memory of the guest of `vm`. | 2048 |
+| `-share LIST` | More folders of the host in the guest of `vm`, at the same paths: `PATH` or `{PATH rw}`. | none |
+
+Ctrl-] shows or hides the panel. Each other key goes to Claude Code. A window narrower than 100 columns has no panel. At the end, the program prints the exit status, the id of the session, and a command that resumes it.
+
+### The sandbox
+
+At the level `process`, Claude Code and each program that it starts can read each file of the user, and can change only these paths:
+
+- the project: the top of the git work tree, or the current folder;
+- the state of Claude Code: `~/.claude` (or `CLAUDE_CONFIG_DIR`), `~/.claude.json`, and `~/.local/share/claude`;
+- `~/.cache`, `~/.local/state`, `/tmp`, `/var/tmp`, `TMPDIR`, and `XDG_RUNTIME_DIR`;
+- each path of `-write`.
+
+A write to another path gets "Permission denied", and Claude Code sees the error as the result of its tool. On Linux the thread also has its own PID namespace and a cgroup. On Windows the thread has a Job Object, and no write list yet. The harness sets `DISABLE_AUTOUPDATER`, because the folder of the program is read-only.
+
+> [!WARNING]
+> The sandbox limits the files. The network, the credentials of Claude Code, and the programs on the PATH stay in reach, so a tool call can still send data out. A program can also ask a service of the host, such as the session bus or an ssh agent, to change files outside the list ([Isolated threads](../isolation.md#programs-in-an-isolated-thread)). Use `-isolation vm` to keep the services of the host out of reach. Use `-isolation interp` only for a project that you trust.
+
+### The kit
+
+Claude Code in the harness gets these parts, unless `-mcp 0` or `-skills 0`:
+
+- the plugin `ztcl` in `~/.cache/ztcl/claude-plugin` (`--plugin-dir`), with the skills `ztcl-dev` (work on ztcl and ztk: the commands, the memory cap, and `ztcl code`) and `ztcl-apps` (scripts on ztcl and apps on ztk, and how to check them);
+- the MCP server `ztcl`, which is `ztcl debug --mcp` of the same runner (`--mcp-config`), with the tools `ztcl_run`, `ztcl_explain`, `ztcl_records`, `ztcl_eval`, and `ztcl_disasm`;
+- a short text at the end of the system prompt (`--append-system-prompt`) that names the harness, the sandbox, the skills, and the MCP server.
+
+The harness writes the kit again at each start.
+
+### The guest
+
+`-isolation vm` runs Claude Code on a PTY of a new guest of `ztcl::vm`, with `ztcl::pty spawn -isolation vm`, on x86-64 Linux with KVM. The guest has its own kernel, and it gets only these folders of the host, each at its path of the host:
+
+| Folder | Mode |
+|---|---|
+| `/usr` | read-only |
+| the project | read-write |
+| `~/.claude` (or `CLAUDE_CONFIG_DIR`) | read-write |
+| the folder of the `claude` program | read-only |
+| each folder of `-share {PATH ...}`: `PATH` is read-only, and `{PATH rw}` is read-write | as given |
+| the folder of this runner, for the MCP server, when no other share has it | read-only |
+
+`HOME` and the state folder keep their paths, so a hook or an MCP server of your settings that names a shared path works, and the transcripts go into the same folder as a session on the host. A folder inside another shared folder needs no share of its own. A guest with the network has room for 5 shares (4 with the image `ztcl-guest`, whose root is a disk). When no share is free for the runner, the guest has no MCP server, and the panel says so.
+
+The network of the guest is the NAT of `ztcl::vm`, and it reaches only the hosts of Anthropic and Claude on port 443. Claude Code in the guest keeps its own copy of `~/.claude.json` as `~/.claude/.claude.json`, which the harness copies from the host file the first time. A hook or an MCP server of your settings that names a path outside these folders fails in the guest: give its folder with `-share`. The signed image `ztcl-guest` has no PTY in its agent yet, so the level needs `-kernel` and `-initrd` of `tools/vm-guest/pack.sh` until the next image release. [Claude Code in a guest](https://github.com/beetlebugorg/ztcl/blob/main/docs/dev/vm-claude.md) has the design and the measurements.
+
+### How it works
+
+- The thread starts `claude` on a [`ztcl::pty`](pty.md) and keeps its output bytes. It has no `thread` capability, so it cannot send a script to the UI.
+- It reads the transcript of the session, `~/.claude/projects/FOLDER/SESSION.jsonl`, and turns each line into an event: a prompt, a tool call, the result of a call, a text, the tasks, or the usage of a reply. The id of the session comes from `~/.claude/sessions/PID.json` of its own child, so `--continue`, `--resume`, and `/clear` follow the right file.
+- The UI calls `take` on the thread with `thread::send -async` and gets the bytes and the events as data. It keeps the screen in a [`ztcl::vt`](vt.md) and draws the rows that changed.
+
+The module `ztcl::code::claude` has the parts for another UI: `start ?OPTION ...? ?-- ARG ...?` gives a handle, `take H CMD` calls `CMD DICT` with the dict `out`, `events`, and `status`, `input H BYTES` and `resize H COLS ROWS` go to Claude Code, and `stop H` ends it. `panelNew`, `note`, and `panelLines` keep the state of the panel. ztk uses them with a `ztk::terminal` widget.
 
 ## Errors
 
