@@ -1011,7 +1011,7 @@ const all_modules = [_]Mod{
     .{ .name = "wasmrt", .std = true },
     .{ .name = "text", .std = true },
     .{ .name = "typeset", .std = true },
-    .{ .name = "aik", .std = true },
+    .{ .name = "tensor", .std = true },
 };
 
 /// The flag of each module after the preset, the flags, and the rule

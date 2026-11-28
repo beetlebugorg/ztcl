@@ -1,8 +1,9 @@
-//! The numeric kernels of the tensor package.
+//! The numeric kernels of the tensor value (`ztcl::tensor`).
 //!
 //! Each kernel is a generic function over the element type (f32, f64, or
-//! i32) and works on raw pointers. `wasm.zig` exports them for
-//! `wasm32-freestanding`, and `bench/matmul_native.zig` calls them natively.
+//! i32) and works on raw pointers. The caller checks each size and each
+//! index before the call. The kernels of the wasm module of the AI
+//! prototype have the same code, so the two give the same bits.
 //!
 //! Algorithms:
 //! - `binop` broadcasts two operands of one rank. A dimension of size 1 gets
@@ -14,13 +15,20 @@
 //!   loop. The result bits do not depend on the tile size or on the vector
 //!   width.
 //! - `reduce` works on the view (outer, n, inner): it reduces the middle
-//!   axis. A sum of f32 values uses an f64 accumulator.
+//!   axis. A sum of f32 values uses an f64 accumulator, from the first
+//!   element to the last.
+//! - `sumFast` is the opt-in sum of `tensor sum -fast`: 16 accumulators in
+//!   f64 (two vectors of 8 lanes), lane i adds the elements i, i + 16,
+//!   i + 32, and so on, then the lanes add in a fixed tree. The order is
+//!   fixed, so the bits do not depend on the build or the CPU, but they
+//!   differ from the sum from the first element to the last.
 //! - The random generator is splitmix64 (Steele, Lea, Flood 2014, public
 //!   domain reference code by Vigna). Normal values use Box-Muller.
-//! - All math functions (exp, log, pow, tanh, sin, cos) are the software
-//!   functions of the Zig standard library. They compile into the module,
-//!   so the bits do not depend on a host libm.
-// SPDX-License-Identifier: BSD-2-Clause
+//! - The math functions (exp, log, pow, tanh, sin, cos) are the software
+//!   functions of the Zig standard library and compiler-rt, so the bits do
+//!   not depend on a host libm.
+//!
+//! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
 const math = std.math;
@@ -290,17 +298,6 @@ pub fn matmul(comptime T: type, noalias a: [*]const T, noalias b: [*]const T, no
     }
 }
 
-/// The plain i-j-k loop, for the benchmark.
-pub fn matmulNaive(comptime T: type, a: [*]const T, b: [*]const T, out: [*]T, n: usize, m: usize, k: usize) void {
-    for (0..n) |i| {
-        for (0..k) |c| {
-            var s: T = 0;
-            for (0..m) |j| s += a[i * m + j] * b[j * k + c];
-            out[i * k + c] = s;
-        }
-    }
-}
-
 pub fn transpose(comptime T: type, a: [*]const T, out: [*]T, rows: usize, cols: usize) void {
     for (0..rows) |r| {
         for (0..cols) |c| out[c * rows + r] = a[r * cols + c];
@@ -545,4 +542,43 @@ pub fn axpby(comptime T: type, x: [*]const T, y: [*]const T, out: [*]T, n: usize
     const ta = fromF64(T, a);
     const tb = fromF64(T, b);
     for (0..n) |j| out[j] = bin(T, .add, bin(T, .mul, ta, x[j]), bin(T, .mul, tb, y[j]));
+}
+
+/// The sum of `a` with 16 accumulators in a fixed order (see the top of
+/// the file). An integer sum wraps, as in `reduce`, and has the same
+/// result as the sum in order.
+pub fn sumFast(comptime T: type, a: [*]const T, n: usize) T {
+    if (comptime isInt(T)) {
+        var s: i32 = 0;
+        for (0..n) |j| s +%= a[j];
+        return s;
+    }
+    const V = @Vector(8, f64);
+    var s0: V = @splat(0);
+    var s1: V = @splat(0);
+    var j: usize = 0;
+    while (j + 16 <= n) : (j += 16) {
+        var x0: V = undefined;
+        var x1: V = undefined;
+        inline for (0..8) |l| {
+            x0[l] = a[j + l];
+            x1[l] = a[j + 8 + l];
+        }
+        s0 += x0;
+        s1 += x1;
+    }
+    var tail: f64 = 0;
+    while (j < n) : (j += 1) tail += a[j];
+    const s = s0 + s1;
+    const q = @as(@Vector(4, f64), @shuffle(f64, s, undefined, [4]i32{ 0, 1, 2, 3 })) + @as(@Vector(4, f64), @shuffle(f64, s, undefined, [4]i32{ 4, 5, 6, 7 }));
+    const r = (q[0] + q[2]) + (q[1] + q[3]);
+    return @floatCast(r + tail);
+}
+
+test "the fast sum is exact on integers in f64" {
+    var x: [1000]f64 = undefined;
+    for (&x, 0..) |*v, i| v.* = @floatFromInt(i % 7);
+    var seq: f64 = 0;
+    for (x) |v| seq += v;
+    try std.testing.expectEqual(seq, sumFast(f64, &x, x.len));
 }

@@ -1,0 +1,213 @@
+//! Tests of the tensor value and of `ztcl::tensor`: the string form, the
+//! value semantics, the checks of each entry point, the compute limit,
+//! the memory limit, the copy to another thread, and `compact`.
+//!
+//! Each test runs Tcl scripts in a new interpreter and compares the
+//! result text.
+//!
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const tcl = @import("../ztcl.zig");
+const value = @import("../value.zig");
+const thread = @import("../thread.zig");
+
+const on = @import("build_options").mod_tensor;
+
+fn run(it: *tcl.Interp, script: []const u8) ![]const u8 {
+    if (it.eval(script)) |v| return it.str(v) else |e| {
+        if (e != error.TclError) return e;
+        return std.fmt.allocPrint(it.alloc(), "!{s}", .{try it.str(it.result)});
+    }
+}
+
+fn evalAll(cases: []const [2][]const u8) !void {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.compute_limit = 50_000_000;
+    _ = try it.eval("package require ztcl::tensor");
+    for (cases) |c| {
+        // The script runs in the namespace of the commands, so `add` is
+        // `ztcl::tensor::add`.
+        var text: std.ArrayList(u8) = .empty;
+        try text.appendSlice(it.alloc(), "namespace eval ::ztcl::tensor ");
+        try value.appendElement(it.alloc(), &text, c[0], false);
+        const got = try run(&it, text.items);
+        std.testing.expectEqualStrings(c[1], got) catch |e| {
+            std.debug.print("script: {s}\n", .{c[0]});
+            return e;
+        };
+    }
+}
+
+test "the string form of a tensor reads back to the same bits" {
+    if (!on) return;
+    try evalAll(&.{
+        .{ "set a [of {{1 2 3} {4 5 6}}]", "tensor f32 {2 3} {1.0 2.0 3.0 4.0 5.0 6.0}" },
+        .{ "list [llength $a] [lindex $a 1] [lindex $a 2]", "4 f32 {2 3}" },
+        .{ "equal $a [string trim \" $a \"]", "1" },
+        .{ "of 0.1", "tensor f32 {} 0.1" },
+        .{ "flat [of 0.1]", "0.10000000149011612" },
+        .{ "div [of {1 -1 0}] [of {0 0 0}]", "tensor f32 3 {Inf -Inf NaN(0xffc00000)}" },
+        .{ "set n [div [of {0} -dtype f64] [of {0} -dtype f64]]; equal $n [string range $n 0 end]", "1" },
+        .{ "set r [rand {50 7} -seed 4 -dtype f64 -lo -1e300 -hi 1e300]; equal $r \"$r\"", "1" },
+        .{ "set r [randn {300} -seed 5]; equal $r [lrange $r 0 end]", "1" },
+        .{ "of {7 -8} -dtype i32", "tensor i32 2 {7 -8}" },
+        .{ "shape [of {}]", "0" },
+        .{ "check {tensor f32 {2 2} {1 2 3}}", "!tensor: the shape {2 2} of f32 needs 4 values (16 bytes), and the value has 3" },
+        .{ "check {tensor q8 {} 1}", "!tensor: unknown dtype \"q8\": use f32, f64, or i32" },
+        .{ "check {tensor f32 {1 1 1 1 1 1 1 1 1} 1}", "!tensor: the rank limit is 8" },
+        .{ "check {tensor f32 {-1} {}}", "!tensor: bad shape \"-1\"" },
+        .{ "check {a b c}", "!not a tensor" },
+        .{ "check \"{\"", "!not a tensor" },
+        .{ "check {tensor i32 1 2.5}", "!tensor: expected an integer but got \"2.5\"" },
+        .{ "check {tensor i32 1 9999999999}", "!tensor: the integer 9999999999 is out of the range of i32" },
+        .{ "is $a", "1" },
+        .{ "is [string range $a 0 end]", "0" },
+    });
+}
+
+test "a command gives a new tensor and does not change its operands" {
+    if (!on) return;
+    try evalAll(&.{
+        .{ "set a [of {{1 2 3} {4 5 6}}]; set b $a; set c [add $a 1]; list [equal $a $b] [flat $a] [flat $c]", "1 {1.0 2.0 3.0 4.0 5.0 6.0} {2.0 3.0 4.0 5.0 6.0 7.0}" },
+        .{ "set r [reshape $a {3 -1}]; set s [neg $r]; list [shape $a] [flat $a] [shape $r]", "{2 3} {1.0 2.0 3.0 4.0 5.0 6.0} {3 2}" },
+        .{ "flat [matmul $a [transpose $a]]", "14.0 32.0 32.0 77.0" },
+        .{ "tolist [mul $a [of {1 10 100}]]", "{1.0 20.0 300.0} {4.0 50.0 600.0}" },
+        .{ "tolist [sub $a [of {1 4} -shape {2 1}]]", "{0.0 1.0 2.0} {0.0 1.0 2.0}" },
+        .{ "flat [div [of {7 -7 5} -dtype i32] [of {2 2 0} -dtype i32]]", "3 -3 0" },
+        .{ "flat [sum $a -axis 0]", "5.0 7.0 9.0" },
+        .{ "list [flat [max $a -axis 1]] [flat [argmax $a -axis -1]] [dtype [argmax $a]]", "{3.0 6.0} {2 2} i32" },
+        .{ "tolist [sumto $a {1 3}]", "{5.0 7.0 9.0}" },
+        .{ "tolist [expand [of {1 2 3}] {2 3}]", "{1.0 2.0 3.0} {1.0 2.0 3.0}" },
+        .{ "flat [pick $a [of {2 0} -dtype i32]]", "3.0 4.0" },
+        .{ "tolist [unpick [of {7 8}] {2 0} {2 3}]", "{0.0 0.0 7.0} {8.0 0.0 0.0}" },
+        .{ "tolist [onehot {1 0} 3 i32]", "{0 1 0} {1 0 0}" },
+        .{ "tolist [slice $a * {1 2}]", "{2.0 3.0} {5.0 6.0}" },
+        .{ "tolist [slice $a end end-1]", "5.0" },
+        .{ "tolist [rows $a 1 1]", "{4.0 5.0 6.0}" },
+        .{ "tolist [gather $a [of {1 0 1} -dtype i32]]", "{4.0 5.0 6.0} {1.0 2.0 3.0} {4.0 5.0 6.0}" },
+        .{ "shape [concat $a $a]", "4 3" },
+        .{ "flat [cast [of {1.7 -1.7 1e30}] i32]", "1 -1 2147483647" },
+        .{ "equal [axpby 2 $a -0.5 $a] [sub [mul $a 2] [mul $a 0.5]]", "1" },
+        .{ "equal [fromrows f32 3 [rowbytes $a]] $a", "1" },
+        .{ "equal [raw f32 {2 3} [bytes $a]] $a", "1" },
+        .{ "flat [frombytes [binary format c3 {0 -1 2}] 3 0.5]", "0.0 127.5 1.0" },
+        .{ "item [rand 1 -seed 0 -dtype f64]", "0.8833108082136426" },
+        .{ "lsort -integer [flat [perm 10 1]]", "0 1 2 3 4 5 6 7 8 9" },
+        .{ "item [sum [of {1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17} -dtype f64] -fast]", "153.0" },
+    });
+}
+
+test "each entry point checks its shapes, indices, and dtypes" {
+    if (!on) return;
+    try evalAll(&.{
+        .{ "set a [of {{1 2 3} {4 5 6}}]; add $a [of {1 2}]", "!tensor: the shapes {2 3} and {2} do not broadcast" },
+        .{ "add $a [ones {2 3} f64]", "!tensor add: the dtypes f32 and f64 differ" },
+        .{ "add 1 2", "!tensor add: one operand must be a tensor" },
+        .{ "matmul $a $a", "!tensor matmul: the shapes {2 3} and {2 3} do not match" },
+        .{ "exp [ones 2 i32]", "!tensor exp: the operation needs a float dtype" },
+        .{ "pick $a {3 0}", "!tensor pick: index out of range" },
+        .{ "pick $a {-1 0}", "!tensor pick: index out of range" },
+        .{ "pick $a {0}", "!tensor pick: the command needs a matrix and one i32 index for each row" },
+        .{ "unpick [of {7 8}] {2 3} {2 3}", "!tensor unpick: index out of range" },
+        .{ "onehot {5} 3", "!tensor onehot: index out of range" },
+        .{ "gather $a {2}", "!tensor gather: row 2 is outside 0..1" },
+        .{ "slice $a 2", "!tensor slice: range \"2\" is outside axis 0 of size 2" },
+        .{ "slice $a 0 0 0", "!tensor slice: 3 ranges for rank 2" },
+        .{ "rows $a 1 2", "!tensor rows: 1..2 is outside 0..1" },
+        .{ "reshape $a {4 2}", "!tensor reshape: {2 3} has 6 elements, and {4 2} has 8" },
+        .{ "reshape $a {4 -1}", "!tensor reshape: {2 3} does not fit {4 -1}" },
+        .{ "max [of {}]", "!tensor max: the axis is empty" },
+        .{ "sum $a -axis 2", "!tensor sum: axis is outside the rank 2" },
+        .{ "sum $a -axis 0 -fast", "!tensor sum: -fast needs the sum of all elements" },
+        .{ "zeros {65536 65536 65536 65536 65536}", "!tensor: the shape {65536 65536 65536 65536 65536} is too large" },
+        .{ "raw f32 2 abc", "!tensor raw: the shape {2} of f32 needs 8 bytes, and the value has 3" },
+        .{ "frombytes abc 4", "!tensor frombytes: the shape {4} needs 4 bytes" },
+        .{ "fromrows f32 3 {abc}", "!tensor fromrows: row 0 has 3 bytes, and a row needs 12" },
+        .{ "softmax [ones 3]", "!tensor softmax: the command needs rank 2" },
+        .{ "softmax [ones {2 0}]", "!tensor softmax: the rows are empty" },
+        .{ "item $a", "!tensor item: the tensor has 6 elements" },
+        .{ "perm -1 0", "!tensor perm: the count -1 is out of range" },
+        .{ "concat $a [ones {2 2}]", "!tensor concat: the tensors differ in dtype or row shape" },
+        .{ "shape [matmul [zeros {0 3}] [zeros {3 0}]]", "0 0" },
+        .{ "flat [add [zeros 0] 1]", "" },
+    });
+}
+
+test "a kernel charges compute units by the shape" {
+    if (!on) return;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("package require ztcl::tensor; set a [ztcl::tensor zeros {64 64}]");
+    it.compute_limit = 1_000_000;
+    _ = try it.eval("ztcl::tensor shape $a");
+    const base = 1_000_000 - it.compute_limit;
+    it.compute_limit = 1_000_000;
+    _ = try it.eval("ztcl::tensor matmul $a $a");
+    const used = 1_000_000 - it.compute_limit - base;
+    // 64 * 64 * 64 + 64 * 64 operations of 8 bytes each, in units of
+    // 4,096 bytes, more than a command with no kernel.
+    try std.testing.expectEqual(@as(u64, (64 * 64 * 64 + 64 * 64) * 8 / 4096), used);
+    it.compute_limit = 100;
+    try std.testing.expectError(error.TclError, it.eval("ztcl::tensor matmul $a $a"));
+    try std.testing.expectEqualStrings("compute limit reached", try it.str(it.result));
+}
+
+test "the memory limit counts the elements of a tensor" {
+    if (!on) return;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("package require ztcl::tensor");
+    const before = it.memUsed();
+    _ = try it.eval("set big [ztcl::tensor zeros {1024 1024} f64]");
+    try std.testing.expect(it.memUsed() >= before + 8 * 1024 * 1024);
+    it.mem_limit = it.memUsed() + (1 << 20);
+    try std.testing.expectError(error.TclError, it.eval("set l {}; while 1 {lappend l [ztcl::tensor zeros {1024 1024} f64]}"));
+    try std.testing.expectEqualStrings("the script used too much memory", try it.str(it.result));
+}
+
+test "a tensor goes to another thread as data and compact keeps it" {
+    if (!on) return;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const v = try it.eval("package require ztcl::tensor; ztcl::tensor randn {3 5} -seed 2 -dtype f64");
+    const text = try std.testing.allocator.dupe(u8, try it.str(v));
+    defer std.testing.allocator.free(text);
+    var s = try thread.share(std.testing.allocator, &it, v);
+    defer s.deinit(std.testing.allocator);
+    try std.testing.expect(s == .tensor);
+    var other: tcl.Interp = undefined;
+    try other.init(std.testing.allocator);
+    defer other.deinit();
+    const back = try thread.unshare(&other, s);
+    try std.testing.expect(back == .tensor);
+    try std.testing.expectEqualStrings(text, try other.str(back));
+    // The bytes of the isolation protocol read back to the same tensor.
+    const iso = @import("../isoproto.zig");
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(std.testing.allocator);
+    try iso.encodeValue(std.testing.allocator, &out, v, 0, &it, struct {
+        fn f(i: *tcl.Interp, x: value.Value) std.mem.Allocator.Error![]const u8 {
+            return i.str(x);
+        }
+    }.f);
+    var r: iso.Reader = .{ .b = out.items };
+    const dec = try iso.decodeValue(other.alloc(), &r, 0);
+    try std.testing.expectEqualStrings(text, try other.str(dec));
+    // A byte count that is not the count of the shape is an error.
+    out.items[11] ^= 1;
+    var r2: iso.Reader = .{ .b = out.items };
+    try std.testing.expectError(error.Protocol, iso.decodeValue(other.alloc(), &r2, 0));
+    // `compact` copies a tensor in a variable and a tensor in a root.
+    _ = try it.eval("set keep [ztcl::tensor of {1 2 3} -dtype i32]");
+    var roots = [_]value.Value{v};
+    try it.compact(&roots, .{});
+    try std.testing.expect(roots[0] == .tensor);
+    try std.testing.expectEqualStrings(text, try it.str(roots[0]));
+    try std.testing.expectEqualStrings("tensor i32 3 {1 2 3}", try it.str(try it.eval("set keep")));
+}

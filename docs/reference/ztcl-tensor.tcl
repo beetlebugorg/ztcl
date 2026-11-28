@@ -1,0 +1,710 @@
+# The command reference: ztcl::tensor. The format is in
+# docs/dev/reference-format.md.
+
+command ztcl::tensor {
+    area ztcl
+    since 1.0.0-beta.2
+    setup {package require ztcl::tensor}
+    synopsis {ztcl::tensor SUBCOMMAND ?ARG ...?}
+    summary {Makes and computes typed tensors of f32, f64, or i32 with bit-exact kernels.}
+    description {
+        A tensor is a kind of value of ztcl: a typed buffer of numbers with a shape of at most 8 dimensions, in row-major order. Each command gets the buffer of a tensor argument with no conversion and gives a new tensor. No command changes a tensor that it gets.
+
+        The string form is the list `tensor DTYPE SHAPE VALUES`, with each element as the shortest decimal text that reads back to the same bits. A string in that form is a tensor for each command.
+
+        Load the module with `package require ztcl::tensor`. It needs no capability. Each subcommand is also the command `ztcl::tensor::NAME`, such as `ztcl::tensor::add`.
+    }
+    returns {The result of the subcommand.}
+    cost {8 units of work for each element operation, and n * m * k multiply-adds for a matmul: one compute unit for each 512 element operations.}
+    page modules/tensor/
+    names {ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::is ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::matmul ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod}
+    example {ztcl::tensor of {{1 2} {3 4}}} {tensor f32 {2 2} {1.0 2.0 3.0 4.0}}
+    example {ztcl::tensor add [ztcl::tensor of {1 2}] 0.5} {tensor f32 2 {1.5 2.5}}
+    error {ztcl::tensor bogus} {unknown or ambiguous subcommand "bogus": must be abs, add, arange, argmax, axpby, bytes, cast, check, concat, cos, div, dtype, eq, equal, exp, expand, flat, frombytes, fromrows, full, gather, ge, gt, is, item, le, log, logsoftmax, lt, matmul, max, maximum, mean, min, minimum, mul, neg, of, onehot, ones, perm, pick, pow, prod, rand, randn, rank, raw, recip, relu, reshape, rowbytes, rows, scalar, shape, sigmoid, sign, sin, size, slice, softmax, sqrt, square, step, sub, sum, sumto, tanh, tolist, transpose, unpick, or zeros} {TCL LOOKUP SUBCOMMAND bogus}
+
+    subcommand of {
+        synopsis {ztcl::tensor of LIST ?-dtype DTYPE? ?-shape SHAPE?}
+        summary {Makes a tensor of a list of numbers.}
+        description {Makes a tensor of the numbers of LIST. With no `-shape`, the shape is the nesting of the list: the length of the list, then the length of its first element, down to a number. With `-shape`, a flat list or a nested list with that count of numbers is read in row-major order. The default dtype is `f32`. A float rounds once to the dtype, and an `i32` element must be an integer in its range.}
+        returns {A tensor.}
+        example {ztcl::tensor of {{1 2} {3 4}}} {tensor f32 {2 2} {1.0 2.0 3.0 4.0}}
+        example {ztcl::tensor of {1 2 3 4} -shape {2 2} -dtype i32} {tensor i32 {2 2} {1 2 3 4}}
+        example {ztcl::tensor of 2.5} {tensor f32 {} 2.5}
+        error {ztcl::tensor of {1 2 3} -shape {2 2}} {tensor of: the shape {2 2} needs 4 values, and the list has 3} {ZTCL TENSOR}
+        error {ztcl::tensor of {1 x}} {tensor: expected a number but got "x"} {ZTCL TENSOR}
+    }
+
+    subcommand full {
+        synopsis {ztcl::tensor full SHAPE VALUE ?DTYPE?}
+        summary {Makes a tensor with one value in each element.}
+        description {Makes a tensor of SHAPE with VALUE in each element. The default dtype is `f32`. For `i32`, VALUE goes toward zero to an integer, and a value out of the range of i32 becomes its nearest end.}
+        returns {A tensor.}
+        example {ztcl::tensor full {2 2} 7} {tensor f32 {2 2} {7.0 7.0 7.0 7.0}}
+        example {ztcl::tensor full 3 2.9 i32} {tensor i32 3 {2 2 2}}
+        error {ztcl::tensor full {2 2} x} {tensor: expected a number but got "x"} {ZTCL TENSOR}
+    }
+
+    subcommand zeros {
+        synopsis {ztcl::tensor zeros SHAPE ?DTYPE?}
+        summary {Makes a tensor of zeros.}
+        description {Makes a tensor of SHAPE with 0 in each element. The default dtype is `f32`.}
+        returns {A tensor.}
+        example {ztcl::tensor zeros {2 3} i32} {tensor i32 {2 3} {0 0 0 0 0 0}}
+        error {ztcl::tensor zeros {-1}} {tensor: bad shape "-1"} {ZTCL TENSOR}
+    }
+
+    subcommand ones {
+        synopsis {ztcl::tensor ones SHAPE ?DTYPE?}
+        summary {Makes a tensor of ones.}
+        description {Makes a tensor of SHAPE with 1 in each element. The default dtype is `f32`.}
+        returns {A tensor.}
+        example {ztcl::tensor ones 3 f64} {tensor f64 3 {1.0 1.0 1.0}}
+        error {ztcl::tensor ones {2 2} q8} {tensor: unknown dtype "q8": use f32, f64, or i32} {ZTCL TENSOR}
+    }
+
+    subcommand scalar {
+        synopsis {ztcl::tensor scalar VALUE ?DTYPE?}
+        summary {Makes a tensor of rank 0.}
+        description {Makes a tensor with the shape `{}` and the one element VALUE. The default dtype is `f32`.}
+        returns {A tensor.}
+        example {ztcl::tensor scalar 0.1} {tensor f32 {} 0.1}
+        example {ztcl::tensor scalar -3 i32} {tensor i32 {} -3}
+        error {ztcl::tensor scalar 1.5 i32} {tensor: expected an integer but got "1.5"} {ZTCL TENSOR}
+    }
+
+    subcommand arange {
+        synopsis {ztcl::tensor arange N ?DTYPE?}
+        summary {Makes the tensor 0, 1, and up to N - 1.}
+        description {Makes a tensor of rank 1 with the elements 0 to N - 1. The default dtype is `i32`.}
+        returns {A tensor.}
+        example {ztcl::tensor arange 4} {tensor i32 4 {0 1 2 3}}
+        example {ztcl::tensor arange 3 f32} {tensor f32 3 {0.0 1.0 2.0}}
+        error {ztcl::tensor arange -1} {tensor arange: the count -1 is out of range} {ZTCL TENSOR}
+    }
+
+    subcommand rand {
+        synopsis {ztcl::tensor rand SHAPE ?-seed N? ?-dtype DTYPE? ?-lo A? ?-hi B?}
+        summary {Makes a tensor of uniform random numbers from a seed.}
+        description {Makes a tensor of SHAPE with numbers from A (default 0) to below B (default 1). The generator is splitmix64 with the seed N (default 0), so one seed gives the same bits in each run and each build. For `i32`, each number goes down to an integer. `-mean` is a second name of `-lo`, and `-std` of `-hi`.}
+        returns {A tensor.}
+        example {ztcl::tensor rand 3 -seed 1} {tensor f32 3 {0.5665616 0.7457818 0.97100276}}
+        example {ztcl::tensor equal [ztcl::tensor rand {4 4} -seed 7] [ztcl::tensor rand {4 4} -seed 7]} {1}
+        example {ztcl::tensor rand 5 -seed 2 -dtype i32 -lo 0 -hi 10} {tensor i32 5 {5 7 5 7 3}}
+        error {ztcl::tensor rand 3 -bogus 1} {tensor rand: unknown option "-bogus"} {ZTCL TENSOR}
+    }
+
+    subcommand randn {
+        synopsis {ztcl::tensor randn SHAPE ?-seed N? ?-dtype DTYPE? ?-mean M? ?-std S?}
+        summary {Makes a tensor of normal random numbers from a seed.}
+        description {Makes a tensor of SHAPE with normal numbers of the mean M (default 0) and the standard deviation S (default 1), from splitmix64 with the seed N (default 0) and the Box-Muller transform.}
+        returns {A tensor.}
+        example {ztcl::tensor randn 2 -seed 3 -dtype f64} {tensor f64 2 {-0.15078931135351334 -0.46701055898018695}}
+        error {ztcl::tensor randn 3 -seed x} {expected integer but got "x"} {TCL VALUE NUMBER}
+    }
+
+    subcommand perm {
+        synopsis {ztcl::tensor perm N SEED}
+        summary {Makes a random order of the numbers 0 to N - 1.}
+        description {Makes an `i32` tensor of rank 1 with each number from 0 to N - 1 once, in a random order from SEED (a Fisher-Yates shuffle on splitmix64).}
+        returns {An i32 tensor.}
+        example {ztcl::tensor perm 5 1} {tensor i32 5 {1 0 3 4 2}}
+        example {lsort -integer [ztcl::tensor flat [ztcl::tensor perm 5 1]]} {0 1 2 3 4}
+        error {ztcl::tensor perm -1 0} {tensor perm: the count -1 is out of range} {ZTCL TENSOR}
+    }
+
+    subcommand frombytes {
+        synopsis {ztcl::tensor frombytes BYTES SHAPE ?SCALE? ?DTYPE?}
+        summary {Makes a tensor of unsigned bytes times a scale.}
+        description {Makes a tensor of SHAPE where each element is one byte of BYTES, from 0 to 255, times SCALE (default 1.0). BYTES needs one byte for each element. The default dtype is `f32`. The MNIST files of the IDX format have this form.}
+        returns {A tensor.}
+        example {ztcl::tensor frombytes [binary format c3 {0 -1 2}] 3 0.5} {tensor f32 3 {0.0 127.5 1.0}}
+        error {ztcl::tensor frombytes abc 4} {tensor frombytes: the shape {4} needs 4 bytes} {ZTCL TENSOR}
+    }
+
+    subcommand raw {
+        synopsis {ztcl::tensor raw DTYPE SHAPE BYTES}
+        summary {Makes a tensor of the little-endian bytes of its elements.}
+        description {Makes a tensor of SHAPE from BYTES: the elements of DTYPE in row-major order, little-endian. It is the form of a safetensors file. BYTES needs the exact count of bytes.}
+        returns {A tensor.}
+        example {ztcl::tensor raw i32 2 [binary format i2 {7 8}]} {tensor i32 2 {7 8}}
+        error {ztcl::tensor raw f32 2 abc} {tensor raw: the shape {2} of f32 needs 8 bytes, and the value has 3} {ZTCL TENSOR}
+    }
+
+    subcommand bytes {
+        synopsis {ztcl::tensor bytes TENSOR}
+        summary {Gives the little-endian bytes of the elements.}
+        description {Gives a byte string with the elements in row-major order, little-endian. `raw` reads it back.}
+        returns {A byte string.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; string length [ztcl::tensor bytes $a]} {24}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor equal [ztcl::tensor raw f32 {2 3} [ztcl::tensor bytes $a]] $a} {1}
+        error {ztcl::tensor bytes {a b}} {not a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand shape {
+        synopsis {ztcl::tensor shape TENSOR}
+        summary {Gives the shape of a tensor.}
+        description {Gives the list of the sizes of the dimensions. A tensor of rank 0 gives the empty list.}
+        returns {A list of integers.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor shape $a} {2 3}
+        example {ztcl::tensor shape [ztcl::tensor scalar 1]} {}
+        error {ztcl::tensor shape x} {not a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand dtype {
+        synopsis {ztcl::tensor dtype TENSOR}
+        summary {Gives the dtype of a tensor.}
+        description {Gives `f32`, `f64`, or `i32`.}
+        returns {A dtype.}
+        example {ztcl::tensor dtype [ztcl::tensor ones 2 i32]} {i32}
+        error {ztcl::tensor dtype {tensor q8 {} 1}} {tensor: unknown dtype "q8": use f32, f64, or i32} {ZTCL TENSOR}
+    }
+
+    subcommand rank {
+        synopsis {ztcl::tensor rank TENSOR}
+        summary {Gives the count of dimensions of a tensor.}
+        description {Gives the length of the shape, from 0 to 8.}
+        returns {An integer.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor rank $a} {2}
+        error {ztcl::tensor rank x} {not a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand size {
+        synopsis {ztcl::tensor size TENSOR}
+        summary {Gives the count of elements of a tensor.}
+        description {Gives the product of the shape. A tensor of rank 0 has one element.}
+        returns {An integer.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor size $a} {6}
+        error {ztcl::tensor size x} {not a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand item {
+        synopsis {ztcl::tensor item TENSOR}
+        summary {Gives the number of a tensor with one element.}
+        description {Gives the one element as a Tcl number: a double for a float dtype, and an integer for `i32`. An f32 element becomes the double with the same value.}
+        returns {A number.}
+        example {ztcl::tensor item [ztcl::tensor scalar 2.5]} {2.5}
+        example {ztcl::tensor item [ztcl::tensor scalar 0.1]} {0.10000000149011612}
+        error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor item $a} {tensor item: the tensor has 6 elements} {ZTCL TENSOR}
+    }
+
+    subcommand flat {
+        synopsis {ztcl::tensor flat TENSOR}
+        summary {Gives the elements as a flat list of numbers.}
+        description {Gives the elements in row-major order as Tcl numbers: doubles for a float dtype, and integers for `i32`.}
+        returns {A list of numbers.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor flat $a} {1.0 2.0 3.0 4.0 5.0 6.0}
+        error {ztcl::tensor flat x} {not a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand tolist {
+        synopsis {ztcl::tensor tolist TENSOR}
+        summary {Gives the elements as a nested list.}
+        description {Gives a list for each dimension, with Tcl numbers at the last level. A tensor of rank 0 gives its number.}
+        returns {A list, or a number.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor tolist $a} {{1.0 2.0 3.0} {4.0 5.0 6.0}}
+        error {ztcl::tensor tolist x} {not a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand equal {
+        synopsis {ztcl::tensor equal A B}
+        summary {Tests that two tensors have the same dtype, shape, and bits.}
+        description {Gives 1 when A and B have one dtype, one shape, and the same bits in each element, and 0 when they differ. A NaN equals a NaN with the same bits, and 0.0 differs from -0.0.}
+        returns {1 or 0.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor equal $a [ztcl::tensor of {1 2 3 4 5 6} -shape {2 3}]} {1}
+        example {ztcl::tensor equal [ztcl::tensor of 0.0] [ztcl::tensor of -0.0]} {0}
+        error {ztcl::tensor equal x y} {not a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand check {
+        synopsis {ztcl::tensor check TENSOR}
+        summary {Checks a tensor and gives it as a tensor value.}
+        description {Gives the tensor value of TENSOR. A string reads as a tensor: its dtype, its shape, and the count and the form of its values are checked.}
+        returns {A tensor.}
+        example {ztcl::tensor check {tensor f32 2 {1 2}}} {tensor f32 2 {1.0 2.0}}
+        error {ztcl::tensor check {tensor f32 {2 2} {1 2 3}}} {tensor: the shape {2 2} of f32 needs 4 values (16 bytes), and the value has 3} {ZTCL TENSOR}
+        error {ztcl::tensor check {a b c}} {not a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand is {
+        synopsis {ztcl::tensor is VALUE}
+        summary {Tests that a value is a tensor value now.}
+        description {Gives 1 when VALUE is a tensor value of the interpreter, and 0 for each other value, also for a string that reads as a tensor. It makes no string form and reads no list.}
+        returns {1 or 0.}
+        example {ztcl::tensor is [ztcl::tensor zeros 2]} {1}
+        example {ztcl::tensor is {tensor f32 {} 1}} {0}
+        error {ztcl::tensor is} {wrong # args: should be "ztcl::tensor is value"} {TCL WRONGARGS}
+    }
+
+    subcommand reshape {
+        synopsis {ztcl::tensor reshape TENSOR SHAPE}
+        summary {Gives the elements of a tensor with another shape.}
+        description {Gives a tensor with the elements of TENSOR in the same order and the shape SHAPE. One size of SHAPE can be -1: it is the size that keeps the count of elements. The new tensor shares the elements with TENSOR, because no command changes them.}
+        returns {A tensor.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor reshape $a {3 -1}} {tensor f32 {3 2} {1.0 2.0 3.0 4.0 5.0 6.0}}
+        error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor reshape $a {4 2}} {tensor reshape: {2 3} has 6 elements, and {4 2} has 8} {ZTCL TENSOR}
+    }
+
+    subcommand slice {
+        synopsis {ztcl::tensor slice TENSOR ?SPEC ...?}
+        summary {Copies a box of a tensor.}
+        description {Gives a copy of a box of TENSOR. Each SPEC is for one leading axis: `*` is the whole axis, a list `{FIRST LAST}` is a range with both ends in it, and one index removes the axis. An index can be `end`, `end-N`, or `end+N`. An axis with no SPEC is whole.}
+        returns {A tensor.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor slice $a * {1 2}} {tensor f32 {2 2} {2.0 3.0 5.0 6.0}}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor slice $a 1} {tensor f32 3 {4.0 5.0 6.0}}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor slice $a end end-1} {tensor f32 {} 5.0}
+        error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor slice $a 2} {tensor slice: range "2" is outside axis 0 of size 2} {ZTCL TENSOR}
+    }
+
+    subcommand rows {
+        synopsis {ztcl::tensor rows TENSOR FIRST LAST}
+        summary {Copies a range of rows of the first axis.}
+        description {Gives a copy of the rows FIRST to LAST of the first axis, with both ends in the range.}
+        returns {A tensor.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor rows $a 1 1} {tensor f32 {1 3} {4.0 5.0 6.0}}
+        error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor rows $a 1 2} {tensor rows: 1..2 is outside 0..1} {ZTCL TENSOR}
+    }
+
+    subcommand gather {
+        synopsis {ztcl::tensor gather TENSOR INDEX}
+        summary {Copies the rows of a list of row numbers.}
+        description {Gives a tensor with the rows of the first axis of TENSOR that INDEX names, in the order of INDEX. INDEX is an `i32` tensor or a list of integers, and a row can come more than once.}
+        returns {A tensor.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor gather $a {1 0 1}} {tensor f32 {3 3} {4.0 5.0 6.0 1.0 2.0 3.0 4.0 5.0 6.0}}
+        error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor gather $a {2}} {tensor gather: row 2 is outside 0..1} {ZTCL TENSOR}
+    }
+
+    subcommand concat {
+        synopsis {ztcl::tensor concat TENSOR ?TENSOR ...?}
+        summary {Joins tensors along the first axis.}
+        description {Gives a tensor with the rows of each TENSOR in order. The tensors need one dtype and one shape after the first axis.}
+        returns {A tensor.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor shape [ztcl::tensor concat $a $a]} {4 3}
+        error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor concat $a [ztcl::tensor ones {2 2}]} {tensor concat: the tensors differ in dtype or row shape} {ZTCL TENSOR}
+    }
+
+    subcommand cast {
+        synopsis {ztcl::tensor cast TENSOR DTYPE}
+        summary {Converts the elements to another dtype.}
+        description {Gives a tensor of DTYPE. A float to `i32` goes toward zero, a value out of the range of i32 becomes its nearest end, and NaN becomes 0. A float to a float rounds once.}
+        returns {A tensor.}
+        example {ztcl::tensor cast [ztcl::tensor of {1.7 -1.7 1e30}] i32} {tensor i32 3 {1 -1 2147483647}}
+        error {ztcl::tensor cast [ztcl::tensor ones 2] q8} {tensor: unknown dtype "q8": use f32, f64, or i32} {ZTCL TENSOR}
+    }
+
+    subcommand transpose {
+        synopsis {ztcl::tensor transpose TENSOR}
+        summary {Gives the transpose of a matrix.}
+        description {Gives the tensor of rank 2 with the rows and the columns of TENSOR exchanged.}
+        returns {A tensor.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor transpose $a} {tensor f32 {3 2} {1.0 4.0 2.0 5.0 3.0 6.0}}
+        error {ztcl::tensor transpose [ztcl::tensor ones 3]} {tensor transpose: the tensor has rank 1, and the command needs rank 2} {ZTCL TENSOR}
+    }
+
+    subcommand rowbytes {
+        synopsis {ztcl::tensor rowbytes TENSOR}
+        summary {Gives the rows of the first axis as a list of tensors.}
+        description {Gives a list with one tensor for each row of the first axis. `fromrows` joins such rows again.}
+        returns {A list of tensors.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor rowbytes $a} {{tensor f32 3 {1.0 2.0 3.0}} {tensor f32 3 {4.0 5.0 6.0}}}
+        error {ztcl::tensor rowbytes [ztcl::tensor scalar 1]} {tensor rowbytes: the tensor has rank 0} {ZTCL TENSOR}
+    }
+
+    subcommand fromrows {
+        synopsis {ztcl::tensor fromrows DTYPE TAIL ROWS}
+        summary {Joins a list of rows into one tensor.}
+        description {Gives the tensor of DTYPE with the shape of the count of ROWS and then TAIL. Each row is a tensor of the shape TAIL, or its little-endian bytes.}
+        returns {A tensor.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor fromrows f32 3 [ztcl::tensor rowbytes $a]} {tensor f32 {2 3} {1.0 2.0 3.0 4.0 5.0 6.0}}
+        error {ztcl::tensor fromrows f32 3 {abc}} {tensor fromrows: row 0 has 3 bytes, and a row needs 12} {ZTCL TENSOR}
+    }
+
+    subcommand matmul {
+        synopsis {ztcl::tensor matmul A B}
+        summary {Gives the matrix product of two matrices.}
+        description {Gives the product of A (n by m) and B (m by k), of one dtype. Each output element adds its m products in rising order, with a multiply and then an add, so the bits are the same in each build. The cost is n * m * k operations.}
+        returns {A tensor of n by k.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor matmul $a [ztcl::tensor transpose $a]} {tensor f32 {2 2} {14.0 32.0 32.0 77.0}}
+        error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor matmul $a $a} {tensor matmul: the shapes {2 3} and {2 3} do not match} {ZTCL TENSOR}
+    }
+
+    subcommand softmax {
+        synopsis {ztcl::tensor softmax TENSOR}
+        summary {Gives the softmax of each row of a matrix.}
+        description {Gives exp(x - max) divided by the sum of the row, for each row of a float matrix.}
+        returns {A tensor.}
+        example {ztcl::tensor softmax [ztcl::tensor of {{1 2 3}} -dtype f64]} {tensor f64 {1 3} {0.09003057317038046 0.24472847105479764 0.6652409557748218}}
+        error {ztcl::tensor softmax [ztcl::tensor ones 3]} {tensor softmax: the command needs rank 2} {ZTCL TENSOR}
+    }
+
+    subcommand logsoftmax {
+        synopsis {ztcl::tensor logsoftmax TENSOR}
+        summary {Gives the log of the softmax of each row of a matrix.}
+        description {Gives x - max - log(sum(exp(x - max))) for each row of a float matrix. The shift by the maximum keeps it finite for large values.}
+        returns {A tensor.}
+        example {ztcl::tensor logsoftmax [ztcl::tensor of {{1 2}} -dtype f64]} {tensor f64 {1 2} {-1.3132616875182228 -0.31326168751822286}}
+        error {ztcl::tensor logsoftmax [ztcl::tensor ones {2 2} i32]} {tensor logsoftmax: the operation needs a float dtype} {ZTCL TENSOR}
+    }
+
+    subcommand pick {
+        synopsis {ztcl::tensor pick TENSOR INDEX}
+        summary {Gives one element of each row of a matrix.}
+        description {Gives the vector of TENSOR[r, INDEX[r]] for each row r. INDEX has one integer for each row, each inside the columns.}
+        returns {A tensor of rank 1.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor pick $a {2 0}} {tensor f32 2 {3.0 4.0}}
+        error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor pick $a {3 0}} {tensor pick: index out of range} {ZTCL TENSOR}
+    }
+
+    subcommand unpick {
+        synopsis {ztcl::tensor unpick G INDEX SHAPE}
+        summary {Makes a zero matrix with one value of G in each row.}
+        description {Gives a zero matrix of SHAPE with G[r] at the column INDEX[r] of each row r. It is the adjoint of `pick`.}
+        returns {A tensor.}
+        example {ztcl::tensor unpick [ztcl::tensor of {7 8}] {2 0} {2 3}} {tensor f32 {2 3} {0.0 0.0 7.0 8.0 0.0 0.0}}
+        error {ztcl::tensor unpick [ztcl::tensor of {7 8}] {2 3} {2 3}} {tensor unpick: index out of range} {ZTCL TENSOR}
+    }
+
+    subcommand onehot {
+        synopsis {ztcl::tensor onehot INDEX CLASSES ?DTYPE?}
+        summary {Makes the one-hot rows of a list of classes.}
+        description {Gives a matrix with a row for each element of INDEX and CLASSES columns, with 1 at the column of the class and 0 in the others. The default dtype is `f32`.}
+        returns {A tensor.}
+        example {ztcl::tensor onehot {1 0} 3 i32} {tensor i32 {2 3} {0 1 0 1 0 0}}
+        error {ztcl::tensor onehot {5} 3} {tensor onehot: index out of range} {ZTCL TENSOR}
+    }
+
+    subcommand sumto {
+        synopsis {ztcl::tensor sumto TENSOR SHAPE}
+        summary {Sums a tensor down to a shape that broadcasts to it.}
+        description {Gives the sum of TENSOR over the dimensions that SHAPE has as 1 or does not have. It is the adjoint of a broadcast to the shape of TENSOR.}
+        returns {A tensor.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor sumto $a {1 3}} {tensor f32 {1 3} {5.0 7.0 9.0}}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor sumto $a 3} {tensor f32 3 {5.0 7.0 9.0}}
+        error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor sumto $a {2 2}} {tensor sumto: {2 3} does not reduce to {2 2}} {ZTCL TENSOR}
+    }
+
+    subcommand expand {
+        synopsis {ztcl::tensor expand TENSOR SHAPE}
+        summary {Repeats a tensor to a shape by the broadcast rule.}
+        description {Gives a tensor of SHAPE with the elements of TENSOR repeated along each dimension of size 1.}
+        returns {A tensor.}
+        example {ztcl::tensor expand [ztcl::tensor of {1 2 3}] {2 3}} {tensor f32 {2 3} {1.0 2.0 3.0 1.0 2.0 3.0}}
+        error {ztcl::tensor expand [ztcl::tensor of {1 2 3}] {2 2}} {tensor expand: {3} does not broadcast to {2 2}} {ZTCL TENSOR}
+    }
+
+    subcommand axpby {
+        synopsis {ztcl::tensor axpby A X B Y}
+        summary {Gives A * X + B * Y for two numbers and two tensors.}
+        description {Gives A times X plus B times Y in one pass, for two tensors of one dtype and one shape. A and B round to the dtype first. Each element has the bits of the two multiplies and the add as separate operations.}
+        returns {A tensor.}
+        example {ztcl::tensor axpby 2 [ztcl::tensor of {1 2}] 0.5 [ztcl::tensor of {4 8}]} {tensor f32 2 {4.0 8.0}}
+        error {ztcl::tensor axpby 2 [ztcl::tensor of {1 2}] 1 [ztcl::tensor of {1 2 3}]} {tensor axpby: the tensors differ in dtype or shape} {ZTCL TENSOR}
+    }
+
+    subcommand add {
+        synopsis {ztcl::tensor add A B}
+        summary {Adds two tensors, element by element.}
+        description {Adds the elements of A and B. The shapes broadcast: they align at the right, and a dimension of size 1 repeats. A plain number for one operand is a scalar of the dtype of the other operand, and the operands need one dtype. An i32 result wraps.}
+        returns {A tensor.}
+        example {ztcl::tensor add [ztcl::tensor of {{1 2} {3 4}}] [ztcl::tensor of {10 20}]} {tensor f32 {2 2} {11.0 22.0 13.0 24.0}}
+        error {ztcl::tensor add [ztcl::tensor of {1 2 3}] [ztcl::tensor of {1 2}]} {tensor: the shapes {3} and {2} do not broadcast} {ZTCL TENSOR}
+        error {ztcl::tensor add 1 2} {tensor add: one operand must be a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand sub {
+        synopsis {ztcl::tensor sub A B}
+        summary {Subtracts two tensors, element by element.}
+        description {Subtracts the elements of A and B. The shapes broadcast: they align at the right, and a dimension of size 1 repeats. A plain number for one operand is a scalar of the dtype of the other operand, and the operands need one dtype. An i32 result wraps.}
+        returns {A tensor.}
+        example {ztcl::tensor sub [ztcl::tensor of {5 6}] 1} {tensor f32 2 {4.0 5.0}}
+        error {ztcl::tensor sub [ztcl::tensor of {1 2 3}] [ztcl::tensor of {1 2}]} {tensor: the shapes {3} and {2} do not broadcast} {ZTCL TENSOR}
+        error {ztcl::tensor sub 1 2} {tensor sub: one operand must be a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand mul {
+        synopsis {ztcl::tensor mul A B}
+        summary {Multiplies two tensors, element by element.}
+        description {Multiplies the elements of A and B. The shapes broadcast: they align at the right, and a dimension of size 1 repeats. A plain number for one operand is a scalar of the dtype of the other operand, and the operands need one dtype. An i32 result wraps.}
+        returns {A tensor.}
+        example {ztcl::tensor mul [ztcl::tensor of {1 2 3}] 2} {tensor f32 3 {2.0 4.0 6.0}}
+        error {ztcl::tensor mul [ztcl::tensor of {1 2 3}] [ztcl::tensor of {1 2}]} {tensor: the shapes {3} and {2} do not broadcast} {ZTCL TENSOR}
+        error {ztcl::tensor mul 1 2} {tensor mul: one operand must be a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand div {
+        synopsis {ztcl::tensor div A B}
+        summary {Divides two tensors, element by element.}
+        description {Divides the elements of A and B. The shapes broadcast: they align at the right, and a dimension of size 1 repeats. A plain number for one operand is a scalar of the dtype of the other operand, and the operands need one dtype. An i32 division goes toward zero, and a division by zero gives 0.}
+        returns {A tensor.}
+        example {ztcl::tensor div [ztcl::tensor of {7 -7 5} -dtype i32] [ztcl::tensor of {2 2 0} -dtype i32]} {tensor i32 3 {3 -3 0}}
+        error {ztcl::tensor div [ztcl::tensor of {1 2 3}] [ztcl::tensor of {1 2}]} {tensor: the shapes {3} and {2} do not broadcast} {ZTCL TENSOR}
+        error {ztcl::tensor div 1 2} {tensor div: one operand must be a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand pow {
+        synopsis {ztcl::tensor pow A B}
+        summary {Raises to a power two tensors, element by element.}
+        description {Raises to a power the elements of A and B. The shapes broadcast: they align at the right, and a dimension of size 1 repeats. A plain number for one operand is a scalar of the dtype of the other operand, and the operands need one dtype.}
+        returns {A tensor.}
+        example {ztcl::tensor pow [ztcl::tensor of {2 3} -dtype f64] 2} {tensor f64 2 {4.0 9.0}}
+        error {ztcl::tensor pow [ztcl::tensor of {1 2 3}] [ztcl::tensor of {1 2}]} {tensor: the shapes {3} and {2} do not broadcast} {ZTCL TENSOR}
+        error {ztcl::tensor pow 1 2} {tensor pow: one operand must be a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand maximum {
+        synopsis {ztcl::tensor maximum A B}
+        summary {Gives the larger of two tensors, element by element.}
+        description {Gives the larger of the elements of A and B. The shapes broadcast: they align at the right, and a dimension of size 1 repeats. A plain number for one operand is a scalar of the dtype of the other operand, and the operands need one dtype.}
+        returns {A tensor.}
+        example {ztcl::tensor maximum [ztcl::tensor of {1 5}] [ztcl::tensor of {4 2}]} {tensor f32 2 {4.0 5.0}}
+        error {ztcl::tensor maximum [ztcl::tensor of {1 2 3}] [ztcl::tensor of {1 2}]} {tensor: the shapes {3} and {2} do not broadcast} {ZTCL TENSOR}
+        error {ztcl::tensor maximum 1 2} {tensor maximum: one operand must be a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand minimum {
+        synopsis {ztcl::tensor minimum A B}
+        summary {Gives the smaller of two tensors, element by element.}
+        description {Gives the smaller of the elements of A and B. The shapes broadcast: they align at the right, and a dimension of size 1 repeats. A plain number for one operand is a scalar of the dtype of the other operand, and the operands need one dtype.}
+        returns {A tensor.}
+        example {ztcl::tensor minimum [ztcl::tensor of {1 5}] 3} {tensor f32 2 {1.0 3.0}}
+        error {ztcl::tensor minimum [ztcl::tensor of {1 2 3}] [ztcl::tensor of {1 2}]} {tensor: the shapes {3} and {2} do not broadcast} {ZTCL TENSOR}
+        error {ztcl::tensor minimum 1 2} {tensor minimum: one operand must be a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand gt {
+        synopsis {ztcl::tensor gt A B}
+        summary {Tests greater than for two tensors, element by element.}
+        description {Tests greater than for the elements of A and B. The shapes broadcast: they align at the right, and a dimension of size 1 repeats. A plain number for one operand is a scalar of the dtype of the other operand, and the operands need one dtype. The result is 1 or 0 in the dtype of the operands.}
+        returns {A tensor.}
+        example {ztcl::tensor gt [ztcl::tensor of {1 5}] 3} {tensor f32 2 {0.0 1.0}}
+        error {ztcl::tensor gt [ztcl::tensor of {1 2 3}] [ztcl::tensor of {1 2}]} {tensor: the shapes {3} and {2} do not broadcast} {ZTCL TENSOR}
+        error {ztcl::tensor gt 1 2} {tensor gt: one operand must be a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand lt {
+        synopsis {ztcl::tensor lt A B}
+        summary {Tests less than for two tensors, element by element.}
+        description {Tests less than for the elements of A and B. The shapes broadcast: they align at the right, and a dimension of size 1 repeats. A plain number for one operand is a scalar of the dtype of the other operand, and the operands need one dtype. The result is 1 or 0 in the dtype of the operands.}
+        returns {A tensor.}
+        example {ztcl::tensor lt [ztcl::tensor of {1 5}] 3} {tensor f32 2 {1.0 0.0}}
+        error {ztcl::tensor lt [ztcl::tensor of {1 2 3}] [ztcl::tensor of {1 2}]} {tensor: the shapes {3} and {2} do not broadcast} {ZTCL TENSOR}
+        error {ztcl::tensor lt 1 2} {tensor lt: one operand must be a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand ge {
+        synopsis {ztcl::tensor ge A B}
+        summary {Tests greater than or equal for two tensors, element by element.}
+        description {Tests greater than or equal for the elements of A and B. The shapes broadcast: they align at the right, and a dimension of size 1 repeats. A plain number for one operand is a scalar of the dtype of the other operand, and the operands need one dtype. The result is 1 or 0 in the dtype of the operands.}
+        returns {A tensor.}
+        example {ztcl::tensor ge [ztcl::tensor of {3 5}] 3} {tensor f32 2 {1.0 1.0}}
+        error {ztcl::tensor ge [ztcl::tensor of {1 2 3}] [ztcl::tensor of {1 2}]} {tensor: the shapes {3} and {2} do not broadcast} {ZTCL TENSOR}
+        error {ztcl::tensor ge 1 2} {tensor ge: one operand must be a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand le {
+        synopsis {ztcl::tensor le A B}
+        summary {Tests less than or equal for two tensors, element by element.}
+        description {Tests less than or equal for the elements of A and B. The shapes broadcast: they align at the right, and a dimension of size 1 repeats. A plain number for one operand is a scalar of the dtype of the other operand, and the operands need one dtype. The result is 1 or 0 in the dtype of the operands.}
+        returns {A tensor.}
+        example {ztcl::tensor le [ztcl::tensor of {3 5}] 3} {tensor f32 2 {1.0 0.0}}
+        error {ztcl::tensor le [ztcl::tensor of {1 2 3}] [ztcl::tensor of {1 2}]} {tensor: the shapes {3} and {2} do not broadcast} {ZTCL TENSOR}
+        error {ztcl::tensor le 1 2} {tensor le: one operand must be a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand eq {
+        synopsis {ztcl::tensor eq A B}
+        summary {Tests equality for two tensors, element by element.}
+        description {Tests equality for the elements of A and B. The shapes broadcast: they align at the right, and a dimension of size 1 repeats. A plain number for one operand is a scalar of the dtype of the other operand, and the operands need one dtype. The result is 1 or 0 in the dtype of the operands.}
+        returns {A tensor.}
+        example {ztcl::tensor eq [ztcl::tensor of {3 5}] 3} {tensor f32 2 {1.0 0.0}}
+        error {ztcl::tensor eq [ztcl::tensor of {1 2 3}] [ztcl::tensor of {1 2}]} {tensor: the shapes {3} and {2} do not broadcast} {ZTCL TENSOR}
+        error {ztcl::tensor eq 1 2} {tensor eq: one operand must be a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand neg {
+        synopsis {ztcl::tensor neg TENSOR}
+        summary {Gives the negative of each element.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with the negative of each element.}
+        returns {A tensor.}
+        example {ztcl::tensor neg [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {1.0 -0.0 -2.0}}
+        error {ztcl::tensor neg x} {not a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand abs {
+        synopsis {ztcl::tensor abs TENSOR}
+        summary {Gives the absolute value of each element.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with the absolute value of each element.}
+        returns {A tensor.}
+        example {ztcl::tensor abs [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {1.0 0.0 2.0}}
+        error {ztcl::tensor abs x} {not a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand exp {
+        synopsis {ztcl::tensor exp TENSOR}
+        summary {Gives e to the power of each element.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with e to the power of each element. It needs a float dtype. The function is the software function of the Zig standard library and compiler-rt, so its bits do not depend on the host.}
+        returns {A tensor.}
+        example {ztcl::tensor exp [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {0.36787944117144233 1.0 7.38905609893065}}
+        error {ztcl::tensor exp [ztcl::tensor ones 2 i32]} {tensor exp: the operation needs a float dtype} {ZTCL TENSOR}
+    }
+
+    subcommand log {
+        synopsis {ztcl::tensor log TENSOR}
+        summary {Gives the natural logarithm of each element.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with the natural logarithm of each element. It needs a float dtype. The function is the software function of the Zig standard library and compiler-rt, so its bits do not depend on the host.}
+        returns {A tensor.}
+        example {ztcl::tensor log [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {NaN(0xfff8000000000000) -Inf 0.6931471805599453}}
+        error {ztcl::tensor log [ztcl::tensor ones 2 i32]} {tensor log: the operation needs a float dtype} {ZTCL TENSOR}
+    }
+
+    subcommand sqrt {
+        synopsis {ztcl::tensor sqrt TENSOR}
+        summary {Gives the square root of each element.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with the square root of each element. It needs a float dtype. The function is the software function of the Zig standard library and compiler-rt, so its bits do not depend on the host.}
+        returns {A tensor.}
+        example {ztcl::tensor sqrt [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {NaN(0xfff8000000000000) 0.0 1.4142135623730951}}
+        error {ztcl::tensor sqrt [ztcl::tensor ones 2 i32]} {tensor sqrt: the operation needs a float dtype} {ZTCL TENSOR}
+    }
+
+    subcommand tanh {
+        synopsis {ztcl::tensor tanh TENSOR}
+        summary {Gives the hyperbolic tangent of each element.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with the hyperbolic tangent of each element. It needs a float dtype. The function is the software function of the Zig standard library and compiler-rt, so its bits do not depend on the host.}
+        returns {A tensor.}
+        example {ztcl::tensor tanh [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {-0.7615941559557649 0.0 0.9640275800758169}}
+        error {ztcl::tensor tanh [ztcl::tensor ones 2 i32]} {tensor tanh: the operation needs a float dtype} {ZTCL TENSOR}
+    }
+
+    subcommand sigmoid {
+        synopsis {ztcl::tensor sigmoid TENSOR}
+        summary {Gives 1 / (1 + exp(-x)) for each element.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with 1 / (1 + exp(-x)) of each element. It needs a float dtype. The function is the software function of the Zig standard library and compiler-rt, so its bits do not depend on the host.}
+        returns {A tensor.}
+        example {ztcl::tensor sigmoid [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {0.2689414213699951 0.5 0.8807970779778823}}
+        error {ztcl::tensor sigmoid [ztcl::tensor ones 2 i32]} {tensor sigmoid: the operation needs a float dtype} {ZTCL TENSOR}
+    }
+
+    subcommand relu {
+        synopsis {ztcl::tensor relu TENSOR}
+        summary {Gives the element, or 0 for an element below 0 for each element.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with the element, or 0 for an element below 0 of each element.}
+        returns {A tensor.}
+        example {ztcl::tensor relu [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {0.0 0.0 2.0}}
+        error {ztcl::tensor relu x} {not a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand step {
+        synopsis {ztcl::tensor step TENSOR}
+        summary {Gives 1 for an element above 0, else 0 for each element.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with 1 for an element above 0, else 0 of each element.}
+        returns {A tensor.}
+        example {ztcl::tensor step [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {0.0 0.0 1.0}}
+        error {ztcl::tensor step x} {not a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand square {
+        synopsis {ztcl::tensor square TENSOR}
+        summary {Gives the square of each element.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with the square of each element.}
+        returns {A tensor.}
+        example {ztcl::tensor square [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {1.0 0.0 4.0}}
+        error {ztcl::tensor square x} {not a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand sign {
+        synopsis {ztcl::tensor sign TENSOR}
+        summary {Gives 1, -1, or 0 by the sign for each element.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with 1, -1, or 0 by the sign of each element.}
+        returns {A tensor.}
+        example {ztcl::tensor sign [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {-1.0 0.0 1.0}}
+        error {ztcl::tensor sign x} {not a tensor} {ZTCL TENSOR}
+    }
+
+    subcommand sin {
+        synopsis {ztcl::tensor sin TENSOR}
+        summary {Gives the sine of each element.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with the sine of each element. It needs a float dtype. The function is the software function of the Zig standard library and compiler-rt, so its bits do not depend on the host.}
+        returns {A tensor.}
+        example {ztcl::tensor sin [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {-0.8414709848078965 0.0 0.9092974268256817}}
+        error {ztcl::tensor sin [ztcl::tensor ones 2 i32]} {tensor sin: the operation needs a float dtype} {ZTCL TENSOR}
+    }
+
+    subcommand cos {
+        synopsis {ztcl::tensor cos TENSOR}
+        summary {Gives the cosine of each element.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with the cosine of each element. It needs a float dtype. The function is the software function of the Zig standard library and compiler-rt, so its bits do not depend on the host.}
+        returns {A tensor.}
+        example {ztcl::tensor cos [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {0.5403023058681398 1.0 -0.4161468365471424}}
+        error {ztcl::tensor cos [ztcl::tensor ones 2 i32]} {tensor cos: the operation needs a float dtype} {ZTCL TENSOR}
+    }
+
+    subcommand recip {
+        synopsis {ztcl::tensor recip TENSOR}
+        summary {Gives 1 / x for each element.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with 1 / x of each element. It needs a float dtype. The function is the software function of the Zig standard library and compiler-rt, so its bits do not depend on the host.}
+        returns {A tensor.}
+        example {ztcl::tensor recip [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {-1.0 Inf 0.5}}
+        error {ztcl::tensor recip [ztcl::tensor ones 2 i32]} {tensor recip: the operation needs a float dtype} {ZTCL TENSOR}
+    }
+
+    subcommand sum {
+        synopsis {ztcl::tensor sum TENSOR ?-axis N? ?-keepdims? ?-fast?}
+        summary {Gives the sum of a tensor or of one axis.}
+        description {Gives the sum of all elements, or along the axis N with `-axis`. A negative N counts from the end. With `-keepdims`, the reduced axis stays with the size 1. A float sum goes from the first element to the last in an f64 accumulator. An i32 sum wraps, and an i32 mean goes toward zero. `-fast` adds all elements in 16 lanes and then a fixed tree: the order is fixed, so the bits are the same in each build, but they can differ from the plain sum in the last place.}
+        returns {A tensor.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor sum $a} {tensor f32 {} 21.0}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor sum $a -axis 1} {tensor f32 2 {6.0 15.0}}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor sum $a -axis 0 -keepdims} {tensor f32 {1 3} {5.0 7.0 9.0}}
+        example {ztcl::tensor sum [ztcl::tensor of {1 2 3} -dtype f64] -fast} {tensor f64 {} 6.0}
+        error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor sum $a -axis 2} {tensor sum: axis is outside the rank 2} {ZTCL TENSOR}
+    }
+
+    subcommand mean {
+        synopsis {ztcl::tensor mean TENSOR ?-axis N? ?-keepdims?}
+        summary {Gives the mean of a tensor or of one axis.}
+        description {Gives the mean of all elements, or along the axis N with `-axis`. A negative N counts from the end. With `-keepdims`, the reduced axis stays with the size 1. A float sum goes from the first element to the last in an f64 accumulator. An i32 sum wraps, and an i32 mean goes toward zero.}
+        returns {A tensor.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor mean $a} {tensor f32 {} 3.5}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor mean $a -axis 1} {tensor f32 2 {2.0 5.0}}
+        error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor mean $a -axis 2} {tensor mean: axis is outside the rank 2} {ZTCL TENSOR}
+    }
+
+    subcommand max {
+        synopsis {ztcl::tensor max TENSOR ?-axis N? ?-keepdims?}
+        summary {Gives the largest element of a tensor or of one axis.}
+        description {Gives the largest element of all elements, or along the axis N with `-axis`. A negative N counts from the end. With `-keepdims`, the reduced axis stays with the size 1. The first of equal elements wins, and an empty axis is an error.}
+        returns {A tensor.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor max $a} {tensor f32 {} 6.0}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor max $a -axis 1} {tensor f32 2 {3.0 6.0}}
+        error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor max $a -axis 2} {tensor max: axis is outside the rank 2} {ZTCL TENSOR}
+    }
+
+    subcommand min {
+        synopsis {ztcl::tensor min TENSOR ?-axis N? ?-keepdims?}
+        summary {Gives the smallest element of a tensor or of one axis.}
+        description {Gives the smallest element of all elements, or along the axis N with `-axis`. A negative N counts from the end. With `-keepdims`, the reduced axis stays with the size 1. The first of equal elements wins, and an empty axis is an error.}
+        returns {A tensor.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor min $a} {tensor f32 {} 1.0}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor min $a -axis 1} {tensor f32 2 {1.0 4.0}}
+        error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor min $a -axis 2} {tensor min: axis is outside the rank 2} {ZTCL TENSOR}
+    }
+
+    subcommand argmax {
+        synopsis {ztcl::tensor argmax TENSOR ?-axis N? ?-keepdims?}
+        summary {Gives the index of the largest element of a tensor or of one axis.}
+        description {Gives the index of the largest element of all elements, or along the axis N with `-axis`. A negative N counts from the end. With `-keepdims`, the reduced axis stays with the size 1. The result is i32, and the first of equal elements wins.}
+        returns {A tensor.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor argmax $a} {tensor i32 {} 5}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor argmax $a -axis 1} {tensor i32 2 {2 2}}
+        error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor argmax $a -axis 2} {tensor argmax: axis is outside the rank 2} {ZTCL TENSOR}
+    }
+
+    subcommand prod {
+        synopsis {ztcl::tensor prod TENSOR ?-axis N? ?-keepdims?}
+        summary {Gives the product of a tensor or of one axis.}
+        description {Gives the product of all elements, or along the axis N with `-axis`. A negative N counts from the end. With `-keepdims`, the reduced axis stays with the size 1.}
+        returns {A tensor.}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor prod $a} {tensor f32 {} 720.0}
+        example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor prod $a -axis 1} {tensor f32 2 {6.0 120.0}}
+        error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor prod $a -axis 2} {tensor prod: axis is outside the rank 2} {ZTCL TENSOR}
+    }
+}

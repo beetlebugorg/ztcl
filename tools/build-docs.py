@@ -99,6 +99,7 @@ PAGES = [
     ("docs/modules/wasm.md", "modules/wasm/", "Modules", "ztcl::wasm"),
     ("docs/modules/wasm-host.md", "modules/wasm-host/", "Modules", "ztcl::wasm::host"),
     ("docs/modules/text.md", "modules/text/", "Modules", "ztcl::text"),
+    ("docs/modules/tensor.md", "modules/tensor/", "Modules", "ztcl::tensor"),
     ("docs/modules/probe.md", "modules/probe/", "Modules", "ztcl::probe"),
     ("docs/modules/disasm.md", "modules/disasm/", "Modules", "ztcl::disasm"),
     ("docs/modules/pty.md", "modules/pty/", "Modules", "ztcl::pty"),
