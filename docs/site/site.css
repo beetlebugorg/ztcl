@@ -89,7 +89,12 @@ img, svg { max-width: 100%; }
 .top .wrap { display: flex; align-items: center; gap: 24px; height: 60px; }
 .logo { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font: 700 19px/1 var(--mono); letter-spacing: -.01em; }
 .logo:hover { color: var(--text); }
-.logo .glyph { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-size: 14px; }
+/* The way back to beetlebug.org: a quiet word before the logo. */
+.back { color: var(--text-3); text-decoration: none; font-size: 13px; margin-right: -12px; }
+.back::after { content: "/"; margin-left: 10px; opacity: .6; }
+.back:hover { color: var(--text); }
+@media (max-width: 640px) { .back { display: none; } }
+.logo .glyph { width: 34px; height: 26px; border-radius: 7px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-size: 13px; }
 .toplinks { margin-left: auto; display: flex; gap: 4px; align-items: center; }
 .toplinks a { color: var(--text-2); text-decoration: none; font-size: 15px; padding: 6px 10px; border-radius: 8px; }
 .toplinks a:hover, .toplinks a[aria-current] { color: var(--text); background: var(--bg-soft); }
