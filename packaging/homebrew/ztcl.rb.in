@@ -30,10 +30,15 @@ class Ztcl < Formula
 
   def install
     bin.install "ztcl"
+    # The runtime of ztcl compile --wasm: the runner reads ../lib.
+    lib.install "ztcl-aot.wasm"
   end
 
   test do
     (testpath/"t.tcl").write "puts [expr {6 * 7}]\n"
     assert_equal "42", shell_output("#{bin}/ztcl #{testpath}/t.tcl").strip
+    (testpath/"add.tcl").write "proc add {a b} { expr {$a + $b} }\n"
+    system bin/"ztcl", "compile", "--wasm", "-o", testpath/"add.wasm", testpath/"add.tcl"
+    assert_path_exists testpath/"add.wasm"
   end
 end
