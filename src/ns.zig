@@ -258,10 +258,22 @@ fn ensembleCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const rest = argv[2 + np ..];
     var tried_unknown = false;
     while (true) {
-        const names = try ensembleNames(it, e);
-        // An exact name, or the one name that starts with the word.
         var chosen: ?[]const u8 = null;
         var count: usize = 0;
+        // An ensemble with no map and no list of subcommands has the
+        // exported commands of its namespace. The word is first tried
+        // as the exact name of one, with one lookup. The list of the
+        // names needs a walk of each command of the interpreter, and a
+        // call with an exact name paid for that walk each time.
+        if (e.subs == null and e.map.len == 0 and sub.len > 0 and std.mem.indexOf(u8, sub, "::") == null) {
+            const key = if (e.ns.len == 0) sub else try std.fmt.allocPrint(a, "{s}::{s}", .{ e.ns, sub });
+            if (it.commands.contains(key) and try exported(it, e.ns, sub)) {
+                chosen = sub;
+                count = 1;
+            }
+        }
+        const names: []const []const u8 = if (count == 1) &.{} else try ensembleNames(it, e);
+        // An exact name, or the one name that starts with the word.
         for (names) |n| {
             if (eql(n, sub)) {
                 chosen = n;
