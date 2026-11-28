@@ -1,0 +1,192 @@
+//! The C API of ztcl for a native app: `include/ztcl.h`, in the static
+//! library `libztcl-embed.a` of `zig build embed` and `zig build ios`.
+//!
+//! A handle owns one `Interp` and the text of the last result. The
+//! interpreter has the defaults of the library: no capability, so no
+//! command reaches the files, the network, the processes, the clock, or
+//! the environment of the host, and `puts` goes to the callback of the
+//! embedder. The memory comes from the C allocator. A handle is for one
+//! thread at a time.
+//!
+//! The JIT is in a build only on a target with a backend (`build.zig`).
+//! An iOS build has none, so each proc runs in the interpreter, as App
+//! Store rules want: no page of the app is both written and run.
+//!
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const ztcl = @import("ztcl");
+
+pub const std_options: std.Options = .{ .logFn = noLog };
+
+fn noLog(comptime _: std.log.Level, comptime _: @EnumLiteral(), comptime _: []const u8, _: anytype) void {}
+
+/// On iOS, the panic handler writes the message to the standard error
+/// and aborts. The default handler of Zig 0.17 reaches `std.Io.Threaded`,
+/// whose process code does not compile for iOS.
+pub const panic = std.debug.FullPanic(if (@import("builtin").os.tag == .ios) panicAbort else std.debug.defaultPanic);
+
+fn panicAbort(msg: []const u8, _: ?usize) noreturn {
+    _ = std.c.write(2, "ztcl panic: ", 12);
+    _ = std.c.write(2, msg.ptr, msg.len);
+    _ = std.c.write(2, "\n", 1);
+    std.c.abort();
+}
+
+const gpa = std.heap.c_allocator;
+
+/// The callback of `ztcl_set_output`: the bytes of one write of `puts`.
+pub const OutputFn = *const fn (ctx: ?*anyopaque, bytes: [*]const u8, len: usize) callconv(.c) void;
+
+pub const Handle = struct {
+    it: ztcl.Interp,
+    /// The text of the last result, owned by the handle, with a zero
+    /// byte after it.
+    result: std.ArrayList(u8) = .empty,
+    out_fn: ?OutputFn = null,
+    out_ctx: ?*anyopaque = null,
+};
+
+fn write(ctx: ?*anyopaque, bytes: []const u8) void {
+    const h: *Handle = @ptrCast(@alignCast(ctx.?));
+    if (h.out_fn) |f| f(h.out_ctx, bytes.ptr, bytes.len);
+}
+
+fn setResult(h: *Handle, text: []const u8) void {
+    h.result.clearRetainingCapacity();
+    h.result.ensureTotalCapacity(gpa, text.len + 1) catch {
+        h.result.clearRetainingCapacity();
+        return;
+    };
+    h.result.appendSliceAssumeCapacity(text);
+    h.result.appendAssumeCapacity(0);
+}
+
+/// Makes an interpreter that follows Tcl 9.1, with no capability, no
+/// compute limit, and a memory limit of 2 GiB. Gives null when the
+/// memory is full.
+export fn ztcl_new() ?*Handle {
+    const h = gpa.create(Handle) catch return null;
+    h.* = .{ .it = undefined };
+    h.it.init(gpa) catch {
+        gpa.destroy(h);
+        return null;
+    };
+    h.it.output = .{ .ctx = h, .write = write };
+    h.it.mem_limit = 2 << 30;
+    return h;
+}
+
+export fn ztcl_delete(h: *Handle) void {
+    h.result.deinit(gpa);
+    h.it.deinit();
+    gpa.destroy(h);
+}
+
+/// Sets the function that gets the output of `puts`. With no function,
+/// the output is lost.
+export fn ztcl_set_output(h: *Handle, f: ?OutputFn, ctx: ?*anyopaque) void {
+    h.out_fn = f;
+    h.out_ctx = ctx;
+}
+
+/// Sets the Tcl release of the commands: "8.6" or "9.1". Gives 0, 1 for
+/// other text, or 2 when the memory is full. Call it before the first
+/// script.
+export fn ztcl_set_tcl_version(h: *Handle, ptr: [*]const u8, len: usize) c_int {
+    const v = ztcl.interp.TclVersion.parse(ptr[0..len]) orelse return 1;
+    h.it.setTclVersion(v) catch return 2;
+    return 0;
+}
+
+export fn ztcl_set_compute_limit(h: *Handle, units: u64) void {
+    h.it.compute_limit = units;
+}
+
+export fn ztcl_compute_left(h: *Handle) u64 {
+    return h.it.compute_limit;
+}
+
+export fn ztcl_set_mem_limit(h: *Handle, bytes: usize) void {
+    h.it.mem_limit = bytes;
+}
+
+/// Runs a script. Gives 0, or 1 with the error message in the result.
+export fn ztcl_eval(h: *Handle, ptr: [*]const u8, len: usize) c_int {
+    if (h.it.eval(ptr[0..len])) |v| {
+        setResult(h, h.it.str(v) catch "out of memory");
+        return 0;
+    } else |e| {
+        setResult(h, if (e == error.TclError) h.it.str(h.it.result) catch "out of memory" else @errorName(e));
+        return 1;
+    }
+}
+
+/// The result of the last `ztcl_eval`, with a zero byte after it. It
+/// stays valid until the next call with the handle. `len` gets the
+/// length when it is not null.
+export fn ztcl_result(h: *Handle, len: ?*usize) [*:0]const u8 {
+    if (h.result.items.len == 0) {
+        if (len) |l| l.* = 0;
+        return "";
+    }
+    if (len) |l| l.* = h.result.items.len - 1;
+    return @ptrCast(h.result.items.ptr);
+}
+
+/// 1 when the build has the JIT, else 0. An iOS build gives 0.
+export fn ztcl_has_jit() c_int {
+    return @intFromBool(ztcl.has_jit);
+}
+
+/// The version of ztcl, as text with a zero byte after it.
+export fn ztcl_version() [*:0]const u8 {
+    return version_z;
+}
+
+const version_z: [:0]const u8 = (ztcl.version ++ "\x00")[0..ztcl.version.len :0];
+
+fn evalText(h: *Handle, s: []const u8) c_int {
+    return ztcl_eval(h, s.ptr, s.len);
+}
+
+fn collect(ctx: ?*anyopaque, bytes: [*]const u8, len: usize) callconv(.c) void {
+    const out: *std.ArrayList(u8) = @ptrCast(@alignCast(ctx.?));
+    out.appendSlice(std.testing.allocator, bytes[0..len]) catch {};
+}
+
+test "capi: eval, result, output, and errors" {
+    const h = ztcl_new().?;
+    defer ztcl_delete(h);
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(std.testing.allocator);
+    ztcl_set_output(h, collect, &out);
+    try std.testing.expectEqual(@as(c_int, 0), evalText(h, "puts hi; expr {6*7}"));
+    var n: usize = 0;
+    try std.testing.expectEqualStrings("42", std.mem.span(ztcl_result(h, &n)));
+    try std.testing.expectEqual(@as(usize, 2), n);
+    try std.testing.expectEqualStrings("hi\n", out.items);
+    try std.testing.expectEqual(@as(c_int, 1), evalText(h, "error boom"));
+    try std.testing.expectEqualStrings("boom", std.mem.span(ztcl_result(h, null)));
+    try std.testing.expectEqual(@as(c_int, 1), ztcl_set_tcl_version(h, "7.0", 3));
+    try std.testing.expectEqual(@as(c_int, 0), ztcl_set_tcl_version(h, "8.6", 3));
+}
+
+test "capi: no command reaches the host" {
+    const h = ztcl_new().?;
+    defer ztcl_delete(h);
+    for ([_][]const u8{
+        "clock seconds",    "open /etc/hosts", "file exists /", "socket localhost 80",
+        "exec true",        "set ::env(HOME)", "after 1",       "vwait x",
+        "package require x", "interp create",   "load x",
+    }) |s| {
+        try std.testing.expectEqual(@as(c_int, 1), evalText(h, s));
+    }
+}
+
+test "capi: the compute limit stops a loop" {
+    const h = ztcl_new().?;
+    defer ztcl_delete(h);
+    ztcl_set_compute_limit(h, 10_000);
+    try std.testing.expectEqual(@as(c_int, 1), evalText(h, "while 1 {}"));
+}

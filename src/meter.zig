@@ -56,7 +56,7 @@ const has_clock = switch (builtin.os.tag) {
 };
 
 fn io() std.Io {
-    return std.Io.Threaded.global_single_threaded.io();
+    return @import("procio.zig").io();
 }
 
 /// Nanoseconds of a clock that does not go back, or 0 with no clock.

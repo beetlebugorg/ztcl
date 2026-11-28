@@ -88,7 +88,7 @@ pub const Limits = struct {
 // ---- Locks and waits ----
 
 fn io() std.Io {
-    return std.Io.Threaded.global_single_threaded.io();
+    return @import("procio.zig").io();
 }
 
 pub const Lock = if (web) webthread.Lock else if (!supported or uk) NoLock else struct {

@@ -619,6 +619,23 @@ pub fn build(b: *std.Build) void {
         runtimes.dependOn(&inst.step);
     }
 
+    // `zig build embed`: libztcl-embed.a and include/ztcl.h, the C API of
+    // src/capi.zig for this target. `zig build ios`: the library for iOS
+    // devices and for the arm64 and x86-64 simulators, in
+    // lib/ios/TARGET/. An iOS build has no JIT.
+    const embed_step = b.step("embed", "Build zig-out/lib/libztcl-embed.a, the C API of include/ztcl.h");
+    embed_step.dependOn(&b.addInstallArtifact(addEmbed(b, target, runner_optimize, on, ztcl_version), .{}).step);
+    embed_step.dependOn(&b.addInstallHeaderFile(b.path("include/ztcl.h"), "ztcl.h").step);
+    const ios_step = b.step("ios", "Build libztcl-embed.a for iOS devices and simulators into lib/ios/TARGET");
+    for (ios_targets) |name| {
+        const it = b.resolveTargetQuery(std.Target.Query.parse(.{ .arch_os_abi = name }) catch unreachable);
+        const lib = addEmbed(b, it, optimize, on, ztcl_version);
+        ios_step.dependOn(&b.addInstallArtifact(lib, .{ .dest_dir = .{ .override = .{ .custom = b.fmt("lib/ios/{s}", .{name}) } } }).step);
+    }
+    ios_step.dependOn(&b.addInstallHeaderFile(b.path("include/ztcl.h"), "ztcl.h").step);
+    const capi_mod = b.createModule(.{ .root_source_file = b.path("src/capi.zig"), .target = target, .optimize = optimize, .link_libc = true, .imports = &.{.{ .name = "ztcl", .module = ztcl }} });
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = capi_mod })).step);
+
     // `zig build app-runtime -Dapp-target=T -Ddrop=...`: the runtime of
     // `ztcl build --strip`, in bin/. It runs only a payload, so it has no
     // shell and no tools. ReleaseSmall and stripped, as `runtimes`.
@@ -1196,6 +1213,35 @@ const ztcl_version = @import("build.zig.zon").version;
 /// Gives a module of the interpreter the VT module and the modules of
 /// src/crypto (addCrypto), so each module that can reach src/tls has
 /// them.
+/// The targets of `zig build ios`: devices, and the simulators of Apple
+/// silicon and of Intel Macs.
+const ios_targets = [_][]const u8{ "aarch64-ios", "aarch64-ios-simulator", "x86_64-ios-simulator" };
+
+/// libztcl-embed.a: the static library of src/capi.zig for `target`, with
+/// the JIT on a target with a backend.
+fn addEmbed(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, on: [all_modules.len]bool, version: []const u8) *std.Build.Step.Compile {
+    const r = target.result;
+    const opts = b.addOptions();
+    opts.addOption([]const u8, "version", version);
+    opts.addOption(bool, "gc_precise", false);
+    opts.addOption(bool, "aot", false);
+    opts.addOption(bool, "jit", (r.cpu.arch == .x86_64 and (r.os.tag == .linux or r.os.tag == .windows)) or (r.cpu.arch == .aarch64 and (r.os.tag == .linux or r.os.tag == .macos)));
+    opts.addOption(bool, "jit_bug", false);
+    // libghostty-vt needs the iOS SDK when the build is configured, also
+    // for a step with no iOS target, so an iOS library has no `ztcl::vt`.
+    var mods_on = on;
+    const ios = r.os.tag == .ios;
+    if (ios) mods_on[moduleIndex("vt")] = false;
+    addModuleOptions(b, opts, mods_on);
+    opts.addOption(usize, "size_plant", 0);
+    opts.addOption(bool, "tsan_plant", false);
+    const lib = b.createModule(.{ .root_source_file = b.path("src/ztcl.zig"), .target = target, .optimize = optimize, .link_libc = true, .pic = true });
+    lib.addOptions("build_options", opts);
+    if (ios) addCrypto(b, lib) else addVt(b, lib, target, optimize);
+    const m = b.createModule(.{ .root_source_file = b.path("src/capi.zig"), .target = target, .optimize = optimize, .link_libc = true, .pic = true, .imports = &.{.{ .name = "ztcl", .module = lib }} });
+    return b.addLibrary(.{ .name = "ztcl-embed", .linkage = .static, .root_module = m });
+}
+
 fn addVt(b: *std.Build, m: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) void {
     addCrypto(b, m);
     const dep = b.dependency("ghostty", .{ .target = target, .optimize = optimize, .simd = false, .@"emit-lib-vt" = true, .@"vt-features" = @as([]const u8, "-kitty_graphics") });
