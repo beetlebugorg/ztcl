@@ -328,8 +328,22 @@ fn appendPair(it: *Interp, d: Value, items: []const Value, key: Value, v: Value)
 /// The first loop goes down the path and reads the dict of each key. The
 /// second loop goes back up and makes the new dict of each level.
 fn setIn(it: *Interp, d: Value, keys: []const Value, v: Value) Error!Value {
+    // One key, the usual case, needs no record.
+    if (keys.len == 1) {
+        const items = try readPairs(it, d);
+        if (try lookup(it, d, items, keys[0])) |i| {
+            const out = try it.alloc().dupe(Value, items);
+            out[i + 1] = v;
+            const r = try wrapDict(it, out);
+            try copyIndex(it, d, r.list.obj);
+            return r;
+        }
+        return appendPair(it, d, items, keys[0], v);
+    }
     const Level = struct { d: Value, items: []const Value, at: ?usize };
-    const levels = try it.alloc().alloc(Level, keys.len);
+    // A short path keeps its records on the stack.
+    var few: [8]Level = undefined;
+    const levels = if (keys.len <= few.len) few[0..keys.len] else try it.alloc().alloc(Level, keys.len);
     var cur = d;
     for (keys, levels) |k, *l| {
         const items = try readPairs(it, cur);
