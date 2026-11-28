@@ -452,7 +452,7 @@ The outside programs of `tools/kostya.sh`, one wall time each, against a tclsh 8
 | `zig build jit-fuzz -Doptimize=ReleaseSafe -- --tier2 --stress 32 --seconds 1800` | 442 000 programs, 3 093 982 runs, no difference. 301 206 loops compiled to tier 2. |
 | `zig build jit-fuzz -- --count 200000` (Debug) | Stopped after 33 000 programs with no difference: about 4 programs a second. |
 | `zig build jit-fuzz -Doptimize=ReleaseSafe -- --verify --seconds 600` | 6 090 242 codes, 1 612 791 accepted, no crash, until the memory cap of 4 GB stopped the run at 288 s. |
-| `tools/jit-scan.sh` | Checks 1 to 3 pass. Check 4 reads `testjitmaps`, which reads `/proc/self/maps`, so it does not run on macOS. A unit test reads the rights of the region with `mach_vm_region`. |
+| `tools/jit-scan.sh` | Each check passes. On macOS, `testjitmaps` of check 4 reads the rights of each region with `mach_vm_region`, and writes one byte to each region with write and execute: the write must fault on the calling thread. |
 | Reversed fixes | Without the `b.vs` check of `+` in tier 1, three tests fail. Without the NaN check of the entry of tier 2, its test fails. |
 
 ## The tier 2 model and census (task 32)
