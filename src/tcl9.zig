@@ -324,7 +324,15 @@ fn cmdLseq(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const step = if (step_v) |s| try number(it, s) else null;
     const all_int = start == .int and end == .int and (step == null or step.? == .int);
     if (op == .count) {
-        const n = if (end == .int) end.int else @as(i64, @intFromFloat(@trunc(end.double)));
+        // A count that is no number of an i64 (a large double, or
+        // infinity) is above the limit of a list, and `series` gives the
+        // error. NaN and a count below 1 give no element.
+        const n: i64 = if (end == .int) end.int else blk: {
+            const d = @trunc(end.double);
+            if (std.math.isNan(d) or d < 1) break :blk 0;
+            if (d > max_items) break :blk max_items + 1;
+            break :blk @intFromFloat(d);
+        };
         const st = step orelse Value{ .int = 1 };
         return series(it, start, st, if (n < 0) 0 else n, all_int, try precision(it, start_v, start, step_v, st, null, null));
     }
@@ -336,7 +344,12 @@ fn cmdLseq(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (st == 0) {
             len = 1;
         } else if (!((st < 0 and s1 > s0) or (st > 0 and s1 < s0))) {
-            len = @divTrunc(s1 -% s0, st) + 1;
+            // In 128 bits: the distance of two 64-bit integers does not
+            // fit in 64 bits, and the smallest integer divided by -1
+            // does not either. A length above the limit of a list is the
+            // limit plus 1, and `series` gives the error.
+            const count = @divTrunc(@as(i128, s1) - s0, st) + 1;
+            len = if (count > max_items) max_items + 1 else @intCast(count);
         }
         return series(it, start, .{ .int = st }, len, true, 0);
     }
