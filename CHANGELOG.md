@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.0.0-beta.2 (2026-11-28)
+
+The second beta of ztcl 1.0: more of Tcl 9.1 in the 9.1 mode, the tools of `ztcl code`, and fixes of differences from tclsh. A tclsh 8.6.16 and a tclsh 9.1.0 gave the expected results of the fixes.
+
+- Adds the module `ztcl::code` and the program `ztcl code`: tools to search, read, edit, and run a source tree with short output, for a coding agent. See [ztcl::code](docs/modules/code.md).
+- Adds to the 9.1 mode: `const`, `info constant`, and `info consts` (TIP 677); `subst -backslashes`, `-commands`, and `-variables`, and `regsub -command` (TIP 463, 712); the sizes of `format` and `scan` and the field `C` of `binary scan` (TIP 586, 697); `int()` with each digit (TIP 514); indexes of 64 bits (TIP 616, 626); the `auto_execok` and `exec` changes for Windows (TIP 753). `trace variable`, `trace vdelete`, and `trace vinfo` are absent in the 9.1 mode, as in Tcl 9 (TIP 673).
+- Fixes `regexp` and `regsub`: a lookahead added its text to the match, a group inside a lookahead added a capture, and an empty match at the end of the text or a `-start` index at or after the end differed from tclsh.
+- Fixes `binary decode base64` and `binary decode hex` for text with characters outside the alphabet, padding in the middle, and a last hex digit with no pair.
+- Fixes `format`: a precision above 17 digits for a double gives the exact digits, `%llo` gives the correct digits for an integer above 64 bits, and the alternate form of such an integer has its prefix.
+- Fixes `try`: a `catch` in the `finally` script no longer drops the error code of a `return -code error` in a handler.
+- Fixes `thread::create -isolation process`: the unused compute units of the thread go back to the group. On Windows, the thread starts when the environment has no user folders.
+- Fixes on Windows: a large output to a pipe of MSYS2, a blocking read of a `ztcl::pty` channel, and three cases of `ztcl::watch`.
+- Fixes on macOS: with a root folder, `file attributes -permissions` on a symbolic link is an error, as on Linux.
+- `ztcl::typeset` and `ztcl::pdf` check more of their arguments and give error codes for them.
+- An error at the top of a file shows the lines of `for`, `while`, and `if` in its trace.
+
 ## v1.0.0-beta.1 (2026-11-28)
 
 The first beta of ztcl 1.0. ztcl follows Tcl 9.1 by default (the breaking change below), and adds `ztcl::vm` (Linux guests on Virtualization.framework, KVM, and the Windows Hypervisor Platform), isolated threads, `ztcl::meter`, `ztcl::agent`, `ztcl::tls`, `ztcl::pdf` and `ztcl::typeset`, libztcl with the C API of Tcl 8.6, `ztcl debug` with a DAP server, the JIT on by default, and native Windows builds with `exec`, pipelines, ConPTY, and the sandbox of isolated threads.
