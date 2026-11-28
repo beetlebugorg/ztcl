@@ -65,6 +65,7 @@ pub const zipwrite = @import("zipwrite.zig");
 pub const buildnative = @import("cli/buildnative.zig");
 pub const envcmd = @import("cli/envcmd.zig");
 pub const bugcmd = @import("cli/bugcmd.zig");
+pub const benchcmd = @import("cli/benchcmd.zig");
 pub const stripscan = @import("cli/stripscan.zig");
 pub const stripbuild = @import("cli/stripbuild.zig");
 pub const dbus = @import("dbus.zig");

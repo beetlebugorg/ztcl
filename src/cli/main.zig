@@ -279,6 +279,68 @@ var report_on = false;
 /// The value of `--compute`, to find the compute units used.
 var max_compute: u64 = std.math.maxInt(u64);
 
+/// The options and the runs of `ztcl bench`, or null for another run.
+var bench: ?*Bench = null;
+const Bench = struct {
+    opts: tcl.benchcmd.Options = .{},
+    runs: std.ArrayList(tcl.benchcmd.Run) = .empty,
+};
+
+/// `ztcl bench`: runs each `bench` proc of the global namespace that the
+/// file before defined, and adds its runs to `b`. A proc of `done`, which
+/// an earlier file defined, does not run again.
+fn benchFile(it: *tcl.Interp, h: *const Host, out: *Io.Writer, a: std.mem.Allocator, b: *Bench, done: *std.StringHashMapUnmanaged(void)) !void {
+    // The loop is a proc, so the JIT compiles it as each other proc.
+    _ = try it.eval("namespace eval ::ztcl::bench {proc Loop {cmd n} {for {set i 0} {$i < $n} {incr i} {$cmd}}; proc Match {pattern names} {lsearch -all -inline -regexp $names $pattern}}");
+    var names = try it.eval("lsort [info procs bench*]");
+    if (b.opts.run) |p| names = try it.evalWords(&.{ .{ .str = "::ztcl::bench::Match" }, .{ .str = p }, names });
+    for (try it.list(names)) |v| {
+        const name = try a.dupe(u8, try it.str(v));
+        if (done.contains(name)) continue;
+        try done.put(a, name, {});
+        // The search of N, and then the runs of the output.
+        var n: u64 = 1;
+        var left: u32 = b.opts.count;
+        while (left > 0) {
+            const units = it.compute_limit;
+            const start = h.nanos();
+            _ = try it.evalWords(&.{ .{ .str = "::ztcl::bench::Loop" }, .{ .str = name }, .{ .int = @intCast(n) } });
+            const took: u64 = @intCast(@max(h.nanos() - start, 1));
+            const used = units - it.compute_limit;
+            if (left == b.opts.count and took < b.opts.time_ns and n < 1_000_000_000) {
+                n = tcl.benchcmd.nextCount(n, took, b.opts.time_ns);
+                continue;
+            }
+            left -= 1;
+            const count: f64 = @floatFromInt(n);
+            const r: tcl.benchcmd.Run = .{ .name = name, .n = n, .ns = @as(f64, @floatFromInt(took)) / count, .units = @as(f64, @floatFromInt(used)) / count };
+            try b.runs.append(a, r);
+            if (!b.opts.json and b.opts.compare == null) {
+                try out.writeAll(try tcl.benchcmd.line(a, r));
+                out.flush() catch {};
+            }
+        }
+    }
+}
+
+/// The end of `ztcl bench`: the JSON form, or the table of `-compare`.
+fn benchEnd(h: *const Host, out: *Io.Writer, a: std.mem.Allocator, b: *Bench) !void {
+    if (b.opts.compare) |path| {
+        const text = h.read(path, a) catch |e| {
+            try out.print("ztcl bench: {s}: {s}\n", .{ path, @errorName(e) });
+            out.flush() catch {};
+            host.exit(2);
+        };
+        const old = tcl.benchcmd.fromJson(a, text) catch |e| {
+            try out.print("ztcl bench: {s}: {s}\n", .{ path, if (e == error.BadJson) "the file is not the output of ztcl bench -json" else "out of memory" });
+            out.flush() catch {};
+            host.exit(2);
+        };
+        try out.writeAll(try tcl.benchcmd.compare(a, old, b.runs.items));
+    }
+    if (b.opts.json) try out.writeAll(try tcl.benchcmd.json(a, b.runs.items));
+}
+
 /// The folder of `--jit-dump` and the count of the files in it.
 var dump_dir: []const u8 = "";
 var dump_count: usize = 0;
@@ -669,6 +731,52 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
 
     var in_buf: [1 << 16]u8 = undefined;
     var in_r: Io.File.Reader = .init(tcl.sys.stdFile(.stdin()), io, &in_buf);
+    // `ztcl bench ...`: the flags of `benchcmd.zig` go out of the words,
+    // and the rest are the flags of the runner and the files. With no
+    // file, the files are the `*_bench.tcl` files of the working folder.
+    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "bench")) {
+        const b = try arena.create(Bench);
+        b.* = .{};
+        const given = try arena.alloc([]const u8, args.len - 2);
+        for (args[2..], given) |w, *d| d.* = w;
+        const rest = tcl.benchcmd.parse(arena, given, &b.opts) catch |e| switch (e) {
+            error.Usage => {
+                try out.writeAll(tcl.benchcmd.usage);
+                out.flush() catch {};
+                std.process.exit(64);
+            },
+            error.OutOfMemory => return e,
+        };
+        var list: std.ArrayList([]const u8) = .empty;
+        try list.append(arena, args[0]);
+        try list.appendSlice(arena, rest);
+        const has_file = for (rest) |w| {
+            if (std.mem.endsWith(u8, w, ".tcl")) break true;
+        } else false;
+        if (!has_file) {
+            var found: std.ArrayList([]const u8) = .empty;
+            var dir = try Io.Dir.cwd().openDir(io, ".", .{ .iterate = true });
+            defer dir.close(io);
+            var iter = dir.iterate();
+            while (try iter.next(io)) |e| {
+                if (e.kind == .file and std.mem.endsWith(u8, e.name, "_bench.tcl")) try found.append(arena, try arena.dupe(u8, e.name));
+            }
+            std.mem.sort([]const u8, found.items, {}, struct {
+                fn less(_: void, x: []const u8, y: []const u8) bool {
+                    return std.mem.order(u8, x, y) == .lt;
+                }
+            }.less);
+            if (found.items.len == 0) {
+                try out.print("ztcl bench: the folder has no file *_bench.tcl\n", .{});
+                out.flush() catch {};
+                std.process.exit(1);
+            }
+            try list.appendSlice(arena, found.items);
+        }
+        bench = b;
+        const h = nativeHost(init, list.items, out, &in_r.interface);
+        return runHost(&h, setup);
+    }
     // `ztcl code ...` is `ztcl --allow CAPS --code ...`: the options of
     // the runner, then the words of src/cli/codecmd.zig.
     const code = setup == null and args.len > 1 and std.mem.eql(u8, args[1], "code");
@@ -787,6 +895,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
     var keep_going = false;
     var verbose = false;
     var ran = false;
+    var bench_done: std.StringHashMapUnmanaged(void) = .empty;
     var repeat: usize = 1;
     var jit_opts: tcl.jit.Options = .{};
     var i: usize = 1;
@@ -1102,7 +1211,14 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             best = @min(best, h.nanos() - start);
         }
         if (timed) try out.print("{s}: {d:.1} ms\n", .{ arg, @as(f64, @floatFromInt(best)) / 1e6 });
+        if (bench) |b| benchFile(&it, h, out, arena, b, &bench_done) catch |e| {
+            const msg = if (e == error.TclError) it.str(it.result) catch "out of memory" else @errorName(e);
+            try out.print("ztcl bench: {s}: {s}\n", .{ arg, msg });
+            out.flush() catch {};
+            host.exit(1);
+        };
     }
+    if (bench) |b| try benchEnd(h, out, arena, b);
     if (ran) return;
     if (debug_opts) |d| if (d.dap) return serveDap(&it, h, out, null, "");
     if (debug_opts) |d| if (d.mcp) {

@@ -91,7 +91,7 @@ The first word after `ztcl` is a file or a subcommand. These forms work today:
 The Go toolchain made a set of subcommands familiar: `test`, `fmt`, `vet`, `doc`, `bench`, `version`, `env`, `upgrade`, and `bug`. ztcl does not have these yet.{^subcommands} The rest of this part of the book describes each one at the place where it fits, with a note like this one:
 
 > [!MISSING]
-> `ztcl test` (issue #565), `ztcl fmt` (#566), `ztcl vet` (#567), `ztcl doc` (#568), `ztcl bench` (#569), and `ztcl upgrade` (#570). Each issue has the design of the command. The chapter and the command go in together.
+> `ztcl test` (issue #565), `ztcl fmt` (#566), `ztcl vet` (#567), `ztcl doc` (#568), and `ztcl upgrade` (#570). Each issue has the design of the command. The chapter and the command go in together.
 
 ## Set limits on the command line {#sec:limits}
 
@@ -178,3 +178,35 @@ $ ztcl env -json
 
 > [!HINT]
 > Give the output of `ztcl env` in a bug report.
+
+## Run benchmarks {#sec:bench}
+
+`ztcl bench` runs the benchmarks of a program, as `go test -bench` does.{^benchmarks} A benchmark is a proc with no arguments whose name starts with `bench`, in a file whose name ends with `_bench.tcl`:
+
+```tcl
+# math_bench.tcl
+proc fib {n} {expr {$n < 2 ? $n : [fib [expr {$n - 1}]] + [fib [expr {$n - 2}]]}}
+proc benchFib15 {} {fib 15}
+```
+
+With no file, the command runs each `*_bench.tcl` file of the working folder. It calls each proc in a loop, finds a count of calls that fills 1 second, and prints the count, the time of one call, and the compute units of one call:
+
+```sh
+$ ztcl bench
+benchFib15                     7250     165201.4 ns/op       5921.0 units/op
+```
+
+The time depends on the machine and on the build. The compute units depend only on the script, so they are the same on each host.
+
+`-run PATTERN` keeps the procs whose names match a regular expression, `-time 200ms` sets the time of one run, and `-count N` gives N runs of each proc. The flags of `ztcl FILE`, such as `--allow` and `--mem`, come before the files.
+
+`-json` writes the runs as one JSON array. `-compare OLD.json` reads such a file and prints the change of the mean time of each proc. With 2 or more runs on each side, the line has a 95 % interval of the change:
+
+```sh
+$ ztcl bench -count 5 -json > old.json
+$ ztcl bench -count 5 -compare old.json
+name                          old ns/op      new ns/op     change
+benchFib15                     165201.4       158730.2      -3.9% ±1.2%
+```
+
+The interval comes from the normal quantile 1.96, so it is too narrow for a small count of runs.
