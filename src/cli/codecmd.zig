@@ -61,7 +61,7 @@ pub fn run(it: *tcl.Interp, out: *Io.Writer, in: *Io.Reader, words: []const []co
         \\if {$ztcl_code_r ne ""} {puts $ztcl_code_r}
     else
         \\ztcl::code::script $ztcl_code_text
-        ;
+    ;
     try it.setVar("ztcl_code_body", .{ .str = body });
     // The error goes to stdout after the output of the commands before it.
     const script =
