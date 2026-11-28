@@ -4,7 +4,7 @@ The agent is the first process of the guest of `ztcl::vm` (ztcl#203): `/sbin/age
 
 ## The start
 
-As process 1, the agent mounts `proc` at `/proc`, `sysfs` at `/sys`, `devtmpfs` at `/dev`, and `tmpfs` at `/tmp`. The share with the tag `share0` goes to `/mnt/share` when the guest has it: virtio-fs, or else 9p. Then the agent listens on two vsock ports, with the CID of any host:
+As process 1, the agent mounts `proc` at `/proc`, `sysfs` at `/sys`, `devtmpfs` at `/dev`, `devpts` at `/dev/pts` (for the PTY form of `EXEC`), and `tmpfs` at `/tmp`. The share with the tag `share0` goes to `/mnt/share` when the guest has it: virtio-fs, or else 9p. Then the agent listens on two vsock ports, with the CID of any host:
 
 | Port | Service |
 |---|---|
@@ -36,16 +36,16 @@ Numbers are little endian. `len` counts the type byte and the payload, and is at
 
 ## A connection
 
-1. The agent sends `HELLO`: `version u16` (1), `features u32` (bit 0 `exec`, bit 1 `mount`, bit 2 `log`, bit 3 `resume`, bit 4 the framed relay, bit 5 `keepalive`), `boot_main u64`, `boot_listen u64`.
+1. The agent sends `HELLO`: `version u16` (1), `features u32` (bit 0 `exec`, bit 1 `mount`, bit 2 `log`, bit 3 `resume`, bit 4 the framed relay, bit 5 `keepalive`, bit 6 `pty`: the PTY form of `EXEC` and `RESIZE`), `boot_main u64`, `boot_listen u64`.
 2. The host sends one request: `EXEC`, `MOUNT`, `LOG`, `PING`, or `RESUME`.
 
-With `keepalive` (bit 5), the connection takes another request after the answer of one ends, until the host closes it: the agent reads the next request where the last one ended, and drops an `STDIN` or `SIGNAL` frame that comes before it (input for a program that ended). The host keeps the connection of a request that ended well for the next request of the guest, and checks first that the idle connection has no byte to read (an ended one is readable); a guest that stops or goes closes it. On Virtualization.framework this saves the connect of vsock and the HELLO, about 110 us of each `exec`. A host that closes after one request works with the agent as before.
+With `keepalive` (bit 5), the connection takes another request after the answer of one ends, until the host closes it: the agent reads the next request where the last one ended, and drops an `STDIN`, `SIGNAL`, or `RESIZE` frame that comes before it (input for a program that ended). The host keeps the connection of a request that ended well for the next request of the guest, and checks first that the idle connection has no byte to read (an ended one is readable); a guest that stops or goes closes it. On Virtualization.framework this saves the connect of vsock and the HELLO, about 110 us of each `exec`. A host that closes after one request works with the agent as before.
 3. The agent answers as below, then waits for the next request on the same connection until the host closes it (`keepalive`). A host without it closes after the answer, and a new request takes a new connection.
 
 | Type | Value | From | Payload |
 |---|---|---|---|
 | `HELLO` | 0x01 | agent | as above |
-| `EXEC` | 0x10 | host | `argv` list, `env` list (`NAME=value`), `cwd` string (empty: `/`), `flags u8` (bit 0: stdin is open) |
+| `EXEC` | 0x10 | host | `argv` list, `env` list (`NAME=value`), `cwd` string (empty: `/`), `flags u8` (bit 0: stdin is open, bit 1: a PTY), then with bit 1 `cols u16` and `rows u16` |
 | `MOUNT` | 0x11 | host | `tag` string, `path` string, `flags u8` (bit 0: read only, bit 1: a 9p share in the place of virtio-fs) |
 | `LOG` | 0x12 | host | none |
 | `PING` | 0x13 | host | none |
@@ -55,6 +55,7 @@ With `keepalive` (bit 5), the connection takes another request after the answer 
 | `STDERR` | 0x22 | agent | bytes |
 | `STDIN` | 0x23 | host | bytes; an empty payload closes stdin |
 | `SIGNAL` | 0x24 | host | `signal u8` for the program |
+| `RESIZE` | 0x26 | host | `cols u16`, `rows u16`: the window size of the PTY of the program |
 | `EXIT` | 0x25 | agent | `code i32`: the exit code, or minus the number of the signal that ended the program |
 | `OK` | 0x30 | agent | none (`MOUNT`, `PING`, `RESUME`) |
 | `DATA` | 0x31 | agent | bytes of the kernel log (`LOG`), then `OK` |
@@ -62,7 +63,9 @@ With `keepalive` (bit 5), the connection takes another request after the answer 
 
 `EXEC` runs `argv[0]` by its path, with no search of `PATH` and no shell: a shell is `argv` `{/bin/sh -c ...}` when the image has one. The agent answers `STARTED`, then `STDOUT` and `STDERR` frames as the program writes, then `EXIT` once the program ended and both pipes are at their end. The host may send `STDIN` and `SIGNAL` frames until `EXIT`. A host that closes the connection before `EXIT` ends the program with `SIGKILL`. A failed start gives `ERROR` with the `errno` of `execve` and no `STARTED`.
 
-`MOUNT` makes the folder `path` and its parents, and mounts the share `tag` there: virtio-fs (Virtualization.framework), or with bit 1 a 9p share of virtio (`trans=virtio,version=9p2000.L`, the KVM monitor). A failure gives `ERROR`.
+`EXEC` with bit 1 of `flags` (feature bit 6) runs the program on a new PTY of the size `cols` x `rows`. The agent opens `/dev/ptmx`, gets the other side with `TIOCGPTPEER`, and the child calls `setsid`, makes the PTY its controlling terminal with `TIOCSCTTY`, and puts it on descriptors 0, 1, and 2. The output of the master side goes to the host as `STDOUT` frames, and there are no `STDERR` frames. `STDIN` bytes go to the master side through a queue of 1 MiB, so a program that does not read does not stop the output; bit 0 has no effect, and an empty `STDIN` frame does nothing. `RESIZE` sets the window size with `TIOCSWINSZ`, and the kernel sends SIGWINCH to the foreground process group. `SIGNAL` goes to the process group of the program. `EXIT` comes when the program ended (its pidfd is readable) and a read of the master side gives no more bytes, so a process in the background that keeps the PTY open does not hold the `EXIT`.
+
+`MOUNT` makes the folder `path` and its parents, and mounts the share `tag` there: virtio-fs (Virtualization.framework), or with bit 1 a 9p share of virtio (`trans=virtio,version=9p2000.L`, the KVM monitor). A 9p channel takes one mount, and the agent mounted `share0` at `/mnt/share` at the start: a `MOUNT` of `share0` that gets EBUSY makes a bind mount of `/mnt/share` at `path`, read-only with bit 0. A failure gives `ERROR`.
 
 The protocol has no authentication: vsock reaches the agent only from the host of the guest. A host that gives the guest to a script lets the script run each program of the image as root in the guest, with no more reach than the guest has.
 

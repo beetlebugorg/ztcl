@@ -37,12 +37,12 @@ command ztcl::pty {
         close $t
         set s
     } {exit 4}
-    error {ztcl::pty bogus} {bad option "bogus": must be kill, resize, size, spawn, or status} NONE
-    error {ztcl::pty s} {bad option "s": must be kill, resize, size, spawn, or status} NONE
-    error {ztcl::pty} {wrong # args: should be "ztcl::pty spawn|resize|size|status|kill ?arg ...?"} {TCL WRONGARGS}
+    error {ztcl::pty bogus} {bad option "bogus": must be kill, pid, resize, size, spawn, status, or tty} NONE
+    error {ztcl::pty s} {bad option "s": must be kill, pid, resize, size, spawn, status, or tty} NONE
+    error {ztcl::pty} {wrong # args: should be "ztcl::pty spawn|resize|size|status|kill|pid|tty ?arg ...?"} {TCL WRONGARGS}
 
     subcommand spawn {
-        synopsis {ztcl::pty spawn ?-size {COLS ROWS}? ?-cwd DIR? ?-env {NAME VALUE ...}? ?--? PROGRAM ?ARG ...?}
+        synopsis {ztcl::pty spawn ?-isolation none|vm? ?-size {COLS ROWS}? ?-cwd DIR? ?-env {NAME VALUE ...}? ?VM OPTION ...? ?--? PROGRAM ?ARG ...?}
         summary {Starts a program on a new pseudo terminal and gives a channel.}
         description {Starts PROGRAM with its arguments on a new PTY and gives a channel such as `pty3`. The channel is readable and writable, binary, and has no buffering, and `fileevent` and `fconfigure -blocking 0` work on it as on a pipe. The program runs directly from its argument list, with no shell. Its environment is `exec_host.env`, then the pairs of `-env`, then `TERM=xterm-256color` when no entry sets `TERM`.}
         returns {The name of the channel.}
@@ -70,7 +70,7 @@ command ztcl::pty {
             set r
         } running
         error {ztcl::pty spawn nosuchprogram_zz} {couldn't execute "nosuchprogram_zz": no such file or directory} {POSIX ENOENT {no such file or directory}}
-        error {ztcl::pty spawn -bogus 1 x} {bad option "-bogus": must be -cwd, -env, or -size} NONE
+        error {ztcl::pty spawn -bogus 1 x} {bad option "-bogus": must be -cwd, -env, -isolation, or -size} NONE
         error {ztcl::pty spawn} {wrong # args: should be "ztcl::pty spawn ?-size {cols rows}? ?-cwd dir? ?-env list? program ?arg ...?"} {TCL WRONGARGS}
         option -size {
             value {{COLS ROWS}}
@@ -117,6 +117,20 @@ command ztcl::pty {
             } {exit 5}
             error {ztcl::pty spawn -env x x} {-env needs a list of names and values} NONE
             error {ztcl::pty spawn -env {= 1} x} {bad environment name "="} NONE
+        }
+        option -isolation {
+            value LEVEL
+            type {none or vm}
+            default none
+            summary {Runs the program on the host, or on a PTY of a new guest of ztcl::vm.}
+            description {With `vm`, the program runs on a PTY of a new guest of `ztcl::vm`, which goes away at `close`. It needs the capability `vm` and x86-64 Linux with KVM. The options `-image`, `-snapshot`, `-memory`, `-cpus`, `-net`, `-allow`, `-deny`, `-dns`, `-share`, `-kernel`, `-initrd`, and `-cmdline` go to `ztcl::vm create`, and the default is `-image ztcl-guest`. Each `-share {HOST GUEST ?rw?}` goes at its folder `GUEST` of the guest. PROGRAM is a program of the guest, `-cwd` is a folder of the guest, and the environment is only the pairs of `-env` and `TERM`. `resize`, `size`, `status`, `kill`, and `close` work as for a PTY of the host. One of the vm options with no `-isolation vm` gives `option "X" needs -isolation vm`, and with no capability `vm` the error is `ztcl::pty spawn -isolation vm needs the vm capability` (`ZTCL EXEC NOVM`). The example runs on the host.}
+            example {
+                set t [ztcl::pty spawn -isolation none $sh]
+                set r [ztcl::pty status $t]
+                close $t
+                set r
+            } running
+            error {ztcl::pty spawn -isolation box $sh} {bad isolation "box": must be none or vm} {TCL LOOKUP INDEX isolation}
         }
         option -- {
             type flag
@@ -207,6 +221,40 @@ command ztcl::pty {
         } {running {exit 3}}
         error {ztcl::pty status stdout} {channel "stdout" is not a pty} NONE
         error {ztcl::pty status} {wrong # args: should be "ztcl::pty status channel"} {TCL WRONGARGS}
+    }
+
+    subcommand pid {
+        synopsis {ztcl::pty pid CHANNEL}
+        summary {Gives the process id of the program.}
+        description {Gives the process id of the program of `spawn`, as the system of the interpreter numbers it. In a thread of the level `process` on Linux, the thread has a PID namespace of its own, so the id is the id in that namespace, as the program sees it. The id stays after the end of the program, until `close`.}
+        returns {An integer above 0.}
+        see {{ztcl::pty status}}
+        argument CHANNEL {
+            type channel
+            summary {A channel of `spawn`.}
+        }
+        example {
+            set t [ztcl::pty spawn $sh]
+            set p [ztcl::pty pid $t]
+            close $t
+            expr {$p > 0}
+        } 1
+        error {ztcl::pty pid stdout} {channel "stdout" is not a pty} NONE
+        error {ztcl::pty pid} {wrong # args: should be "ztcl::pty pid channel"} {TCL WRONGARGS}
+    }
+
+    subcommand tty {
+        synopsis {ztcl::pty tty raw|restore|size}
+        summary {Sets raw mode on the terminal of the program of the interpreter, or gives its size.}
+        description {Acts on the terminal of the standard input and output of the program that runs the interpreter, such as the `ztcl` runner, for a full-screen program in Tcl. `raw` turns off the echo, the line input, and the keys of signals, so each key comes as its bytes. `restore` puts back the mode from before the first `raw`. `size` gives `{COLS ROWS}` of the window. On Windows, `raw` also turns on the virtual terminal input and output of the console. Poll `size` to see a change of the window.}
+        returns {An empty string, or a list of the columns and the rows for `size`.}
+        see {{ztcl::pty resize}}
+        argument MODE {
+            type word
+            summary {`raw`, `restore`, or `size`.}
+        }
+        error {ztcl::pty tty bogus} {bad option "bogus": must be raw, restore, or size} NONE
+        error {ztcl::pty tty} {wrong # args: should be "ztcl::pty tty raw|restore|size"} {TCL WRONGARGS}
     }
 
     subcommand kill {

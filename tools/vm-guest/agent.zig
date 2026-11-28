@@ -25,9 +25,9 @@ const port_resume: u32 = 1027;
 const version: u16 = 1;
 /// Bit 0 exec, bit 1 mount, bit 2 log, bit 3 resume, bit 4 the framed
 /// relay of `agent connect -framed`, bit 5 keepalive: a connection takes
-/// more requests after the answer of one, until the host closes it
-/// (docs/dev/vm-agent.md).
-const features: u32 = 0b111111;
+/// more requests after the answer of one, until the host closes it, bit 6
+/// the PTY form of `EXEC` with `RESIZE` (docs/dev/vm-agent.md).
+const features: u32 = 0b1111111;
 const max_frame = (1 << 20) + 1;
 
 const t_hello = 0x01;
@@ -45,6 +45,7 @@ const t_stderr = 0x22;
 const t_stdin = 0x23;
 const t_signal = 0x24;
 const t_exit = 0x25;
+const t_resize = 0x26;
 const t_ok = 0x30;
 const t_data = 0x31;
 const t_error = 0x3f;
@@ -105,6 +106,10 @@ fn mounts() void {
     _ = linux.mount("proc", "/proc", "proc", 0, 0);
     _ = linux.mount("sys", "/sys", "sysfs", 0, 0);
     _ = linux.mount("dev", "/dev", "devtmpfs", 0, 0);
+    // The PTYs of `EXEC` with bit 1: /dev/ptmx of devtmpfs opens the
+    // instance of devpts at /dev/pts.
+    mkdirs("/dev/pts");
+    _ = linux.mount("devpts", "/dev/pts", "devpts", 0, @intFromPtr(@as([*:0]const u8, "mode=0620,ptmxmode=0666")));
     _ = linux.mount("tmp", "/tmp", "tmpfs", 0, 0);
     // On the read-only root disk of a signed image, /mnt is a tmpfs, so
     // a mount point can be made there.
@@ -318,7 +323,7 @@ fn serve(c: i32) void {
         const f = in.next() orelse return;
         // Input or a signal for a program that ended already: the host sent
         // it before it read the exit.
-        if (f.kind == t_stdin or f.kind == t_signal) {
+        if (f.kind == t_stdin or f.kind == t_signal or f.kind == t_resize) {
             in.drop(f.size);
             continue;
         }
@@ -435,7 +440,13 @@ fn mount(c: i32, r: *Reader) void {
         linux.mount(tag, path, "9p", ro, @intFromPtr(nine_p_options))
     else
         linux.mount(tag, path, "virtiofs", ro, 0);
-    if (linux.errno(rc) != .SUCCESS) return sendError(c, errnoOf(rc), "mount failed");
+    if (linux.errno(rc) == .BUSY and std.mem.eql(u8, std.mem.span(tag), "share0")) {
+        // A 9p channel takes one mount, and the agent mounted share0 at
+        // /mnt/share at the start: a bind mount of that folder.
+        const b = linux.mount("/mnt/share", path, null, linux.MS.BIND, 0);
+        if (linux.errno(b) != .SUCCESS) return sendError(c, errnoOf(b), "mount failed");
+        if (ro != 0) _ = linux.mount("none", path, null, linux.MS.BIND | linux.MS.REMOUNT | linux.MS.RDONLY, 0);
+    } else if (linux.errno(rc) != .SUCCESS) return sendError(c, errnoOf(rc), "mount failed");
     send(c, t_ok, "");
 }
 
@@ -501,6 +512,11 @@ fn exec(c: i32, in: *In, payload: []const u8) !void {
     const cwd = putZ(&strings, &at, if (cwd_s.len == 0) "/" else cwd_s) orelse return error.Bad;
     const flags = r.int(u8) orelse 0;
     const prog = argv_buf[0] orelse return error.Bad;
+    if (flags & 2 != 0) {
+        const cols = r.int(u16) orelse return error.Bad;
+        const rows = r.int(u16) orelse return error.Bad;
+        return execPty(c, in, prog, cwd, cols, rows);
+    }
     const pin = pipe() orelse return sendError(c, 24, "no pipe");
     const pout = bigPipe() orelse return sendError(c, 24, "no pipe");
     const perr = pipe() orelse return sendError(c, 24, "no pipe");
@@ -585,6 +601,175 @@ fn exec(c: i32, in: *In, payload: []const u8) !void {
     std.mem.writeInt(i32, &ex, code, .little);
     if (conn_open) send(c, t_exit, &ex);
 }
+
+// ---- EXEC with bit 1: the program on a PTY ----
+
+/// The input for the PTY that its program did not read yet.
+var pty_in: [1 << 20]u8 = undefined;
+
+const Winsize = extern struct { row: u16, col: u16, xpixel: u16 = 0, ypixel: u16 = 0 };
+
+/// Handles the whole frames of the host for a program on a PTY: `STDIN`
+/// goes in the queue for the master side, `RESIZE` sets the window size
+/// (the kernel sends SIGWINCH to the foreground group), and `SIGNAL` goes
+/// to the process group of the program.
+fn takePtyFrames(in: *In, m: i32, child: i32, queued: *usize) void {
+    while (in.frame()) |f| {
+        switch (f.kind) {
+            t_stdin => {
+                const n = @min(f.payload.len, pty_in.len - queued.*);
+                @memcpy(pty_in[queued.*..][0..n], f.payload[0..n]);
+                queued.* += n;
+            },
+            t_resize => if (f.payload.len >= 4) {
+                var ws: Winsize = .{ .col = std.mem.readInt(u16, f.payload[0..2], .little), .row = std.mem.readInt(u16, f.payload[2..4], .little) };
+                _ = linux.ioctl(m, linux.T.IOCSWINSZ, @intFromPtr(&ws));
+            },
+            t_signal => if (f.payload.len >= 1) {
+                // The program leads its own session and group.
+                if (ok(linux.syscall2(.kill, @as(usize, @bitCast(@as(isize, -child))), f.payload[0])) == null)
+                    _ = linux.syscall2(.kill, @as(usize, @bitCast(@as(isize, child))), f.payload[0]);
+            },
+            else => {},
+        }
+        in.drop(f.size);
+    }
+}
+
+/// Runs `prog` on a new PTY of the size `cols` x `rows`. The program
+/// leads a new session with the PTY as its controlling terminal on 0, 1,
+/// and 2. The output of the master side goes to the host as `STDOUT`.
+/// `EXIT` follows when the program ended (its pidfd) and the master side
+/// has no more output, so a process in the background that keeps the PTY
+/// open does not hold the exit.
+fn execPty(c: i32, in: *In, prog: [*:0]const u8, cwd: [*:0]const u8, cols: u16, rows: u16) void {
+    const O_NOCTTY: u32 = 0o400;
+    const m_rc = linux.open("/dev/ptmx", .{ .ACCMODE = .RDWR, .NOCTTY = true, .CLOEXEC = true }, 0);
+    const m: i32 = @intCast(ok(m_rc) orelse return sendError(c, errnoOf(m_rc), "no pty"));
+    defer _ = linux.close(m);
+    var unlock: i32 = 0;
+    _ = linux.ioctl(m, linux.T.IOCSPTLCK, @intFromPtr(&unlock));
+    const s_rc = linux.ioctl(m, linux.T.IOCGPTPEER, 2 | O_NOCTTY | 0o2000000);
+    const s: i32 = @intCast(ok(s_rc) orelse return sendError(c, errnoOf(s_rc), "no pty"));
+    var ws: Winsize = .{ .col = cols, .row = rows };
+    _ = linux.ioctl(m, linux.T.IOCSWINSZ, @intFromPtr(&ws));
+    const pstat = pipe() orelse {
+        _ = linux.close(s);
+        return sendError(c, 24, "no pipe");
+    };
+    const pid = linux.fork();
+    if (pid == 0) {
+        var dfl: linux.Sigaction = .{ .handler = .{ .handler = linux.SIG.DFL }, .mask = linux.sigemptyset(), .flags = 0 };
+        _ = linux.sigaction(linux.SIG.PIPE, &dfl, null);
+        _ = linux.setsid();
+        _ = linux.ioctl(s, linux.T.IOCSCTTY, 0);
+        _ = linux.dup3(s, 0, 0);
+        _ = linux.dup3(s, 1, 0);
+        _ = linux.dup3(s, 2, 0);
+        var e: u32 = 0;
+        const cd = linux.chdir(cwd);
+        if (linux.errno(cd) != .SUCCESS) {
+            e = errnoOf(cd);
+        } else {
+            e = errnoOf(linux.execve(prog, &argv_buf, &env_buf));
+        }
+        _ = linux.write(pstat[1], std.mem.asBytes(&e), 4);
+        linux.exit_group(127);
+    }
+    _ = linux.close(s);
+    _ = linux.close(pstat[1]);
+    if (linux.errno(pid) != .SUCCESS) {
+        _ = linux.close(pstat[0]);
+        return sendError(c, errnoOf(pid), "fork failed");
+    }
+    const child: i32 = @intCast(pid);
+    var e: u32 = 0;
+    const got = ok(linux.read(pstat[0], std.mem.asBytes(&e), 4)) orelse 0;
+    _ = linux.close(pstat[0]);
+    if (got == 4) {
+        var st: i32 = 0;
+        _ = linux.wait4(child, &st, 0, null);
+        return sendError(c, e, "exec failed");
+    }
+    var started: [4]u8 = undefined;
+    std.mem.writeInt(u32, &started, @intCast(child), .little);
+    send(c, t_started, &started);
+
+    const pidfd: i32 = if (ok(linux.pidfd_open(child, 0))) |x| @intCast(x) else -1;
+    defer if (pidfd >= 0) {
+        _ = linux.close(pidfd);
+    };
+    const fl = linux.fcntl(m, linux.F.GETFL, 0);
+    _ = linux.fcntl(m, linux.F.SETFL, fl | @as(usize, @as(u32, @bitCast(linux.O{ .NONBLOCK = true }))));
+    var conn_open = true;
+    var m_open = true;
+    var ended = false;
+    var queued: usize = 0;
+    const buf = &out_buf;
+    takePtyFrames(in, m, child, &queued);
+    while (true) {
+        // The end: the program ended, and the master side has no more
+        // output now (a read gave EAGAIN or EIO).
+        if (ended and !m_open) break;
+        // The input waits while its queue is full.
+        const want_conn = conn_open and queued < pty_in.len;
+        var mev: i16 = linux.POLL.IN;
+        if (queued > 0) mev |= linux.POLL.OUT;
+        var fds = [3]linux.pollfd{
+            .{ .fd = if (want_conn) c else -1, .events = linux.POLL.IN, .revents = 0 },
+            .{ .fd = if (m_open) m else -1, .events = mev, .revents = 0 },
+            .{ .fd = if (ended) -1 else pidfd, .events = linux.POLL.IN, .revents = 0 },
+        };
+        // Without a pidfd, a poll of 100 ms checks for the exit.
+        const n_ready = ok(linux.poll(&fds, 3, if (pidfd < 0 and !ended) 100 else -1)) orelse continue;
+        if (fds[0].revents != 0) {
+            if (!in.fill()) {
+                _ = linux.kill(-child, linux.SIG.KILL);
+                _ = linux.kill(child, linux.SIG.KILL);
+                conn_open = false;
+            }
+            takePtyFrames(in, m, child, &queued);
+        }
+        if (m_open and fds[1].revents & linux.POLL.OUT != 0 and queued > 0) {
+            if (ok(linux.write(m, &pty_in, queued))) |w| {
+                std.mem.copyForwards(u8, pty_in[0 .. queued - w], pty_in[w..queued]);
+                queued -= w;
+            }
+        }
+        if (m_open and fds[1].revents & (linux.POLL.IN | linux.POLL.HUP | linux.POLL.ERR) != 0) {
+            const rc = linux.read(m, buf, buf.len);
+            if (ok(rc)) |nr| {
+                if (nr == 0) m_open = false else if (conn_open) send(c, t_stdout, buf[0..nr]);
+            } else if (linux.errno(rc) != .AGAIN and linux.errno(rc) != .INTR) m_open = false;
+        }
+        if (!ended and (fds[2].revents != 0 or (pidfd < 0 and n_ready == 0))) {
+            var st: i32 = 0;
+            const w = linux.wait4(child, &st, if (pidfd < 0) 1 else 0, null);
+            if ((ok(w) orelse 0) == @as(usize, @intCast(child))) {
+                ended = true;
+                exit_status = @bitCast(st);
+            }
+        }
+        if (ended and m_open) {
+            // The last output of the program: read until the master side
+            // is empty.
+            while (true) {
+                const rc = linux.read(m, buf, buf.len);
+                const nr = ok(rc) orelse break;
+                if (nr == 0) break;
+                if (conn_open) send(c, t_stdout, buf[0..nr]);
+            }
+            m_open = false;
+        }
+    }
+    const status = exit_status;
+    const code: i32 = if (linux.W.IFEXITED(status)) @intCast(linux.W.EXITSTATUS(status)) else -@as(i32, @intCast(status & 0x7f));
+    var ex: [4]u8 = undefined;
+    std.mem.writeInt(i32, &ex, code, .little);
+    if (conn_open) send(c, t_exit, &ex);
+}
+
+var exit_status: u32 = 0;
 
 fn fail(text: []const u8) noreturn {
     say(text);

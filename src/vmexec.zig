@@ -53,7 +53,7 @@ const pa = std.heap.page_allocator;
 /// The `PATH` of the guest when the script gives no `PATH=` in `-env`.
 pub const default_path = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
-const t_signal = 0x24;
+const t_signal = vmagent.t_signal;
 /// The most bytes that a buffer target keeps before the kill.
 const max_capture = 64 << 20;
 /// The queue of one connection above which its source waits.
@@ -62,7 +62,7 @@ const high_water = 256 << 10;
 const chunk = 65536;
 
 /// The connection of one program.
-const Link = struct {
+pub const Link = struct {
     fd: i32,
     pid: i32 = 0,
     /// The bytes read and not yet parsed.
@@ -79,11 +79,11 @@ const Link = struct {
     /// True when the error output goes to the next program (`|&`).
     err_too: bool = false,
 
-    fn queued(l: *const Link) usize {
+    pub fn queued(l: *const Link) usize {
         return l.wbuf.items.len - l.wpos;
     }
 
-    fn put(l: *Link, kind: u8, payload: []const u8) void {
+    pub fn put(l: *Link, kind: u8, payload: []const u8) void {
         if (l.gone or l.exited) return;
         var head: [5]u8 = undefined;
         std.mem.writeInt(u32, head[0..4], @intCast(payload.len + 1), .little);
@@ -93,7 +93,7 @@ const Link = struct {
     }
 
     /// Sends `STDIN` bytes, in frames of at most 64 KiB.
-    fn stdin(l: *Link, bytes: []const u8) void {
+    pub fn stdin(l: *Link, bytes: []const u8) void {
         var off: usize = 0;
         while (off < bytes.len) {
             const n = @min(chunk, bytes.len - off);
@@ -108,7 +108,7 @@ const Link = struct {
         l.put(vmagent.t_stdin, "");
     }
 
-    fn drop(l: *Link) void {
+    pub fn drop(l: *Link) void {
         if (l.fd >= 0) _ = linux.close(l.fd);
         l.fd = -1;
         l.gone = true;
@@ -206,7 +206,7 @@ pub const Job = struct {
     }
 };
 
-fn setNonblock(fd: i32) void {
+pub fn setNonblock(fd: i32) void {
     const fl = linux.fcntl(fd, linux.F.GETFL, 0);
     const nb: u32 = @bitCast(linux.O{ .NONBLOCK = true });
     _ = linux.fcntl(fd, linux.F.SETFL, fl | nb);
@@ -413,7 +413,9 @@ fn putList(l: *std.ArrayList(u8), items: []const []const u8) !void {
 pub const Connect = *const fn (it: *Interp, vm: []const u8, timeout_ms: u32) Error!vmagent.Conn;
 
 /// Starts one program: tries each folder of `PATH` for a bare name.
-fn startOne(it: *Interp, connect: Connect, vm: []const u8, r: *const proc.Remote, s: proc.Stage, stdin_open: bool, timeout_ms: u32) Error!Link {
+/// With `pty` (columns and rows), the program runs on a PTY of the guest
+/// (bit 1 of the flags of `EXEC`).
+pub fn startOne(it: *Interp, connect: Connect, vm: []const u8, r: *const proc.Remote, s: proc.Stage, stdin_open: bool, timeout_ms: u32, pty: ?[2]u16) Error!Link {
     const a = it.alloc();
     const word = s.argv[0];
     var path_v: []const u8 = default_path;
@@ -441,6 +443,10 @@ fn startOne(it: *Interp, connect: Connect, vm: []const u8, r: *const proc.Remote
     var last_errno: u32 = 2;
     for (tries.items) |prog| {
         var c = try connect(it, vm, timeout_ms);
+        if (pty != null and c.features & vmagent.feature_pty == 0) {
+            _ = linux.close(c.fd);
+            return it.failCode("ZTCL VM AGENT", "the agent of the guest {s} has no PTY: the image needs a newer agent", .{vm});
+        }
         var l: Link = .{ .fd = c.fd, .stdin_open = stdin_open, .err_too = s.err_too };
         // The bytes that the read of `HELLO` took ahead.
         l.rbuf.appendSlice(pa, c.rbuf[c.rpos..c.rend]) catch {};
@@ -451,7 +457,8 @@ fn startOne(it: *Interp, connect: Connect, vm: []const u8, r: *const proc.Remote
         putList(&req, argv) catch return error.OutOfMemory;
         putList(&req, env) catch return error.OutOfMemory;
         putStr(&req, r.cwd) catch return error.OutOfMemory;
-        req.append(pa, if (stdin_open) 1 else 0) catch return error.OutOfMemory;
+        req.append(pa, (if (stdin_open) @as(u8, 1) else 0) | (if (pty != null) @as(u8, 2) else 0)) catch return error.OutOfMemory;
+        if (pty) |p| for (p) |d| req.appendSlice(pa, &std.mem.toBytes(std.mem.nativeToLittle(u16, d))) catch return error.OutOfMemory;
         c.send(vmagent.t_exec, req.items) catch {
             l.drop();
             return it.failCode("ZTCL VM AGENT", "the connection to the agent of the guest {s} failed", .{vm});
@@ -523,7 +530,7 @@ pub fn startFresh(it: *Interp, connect: Connect, vm: []const u8, r: *const proc.
     for (r.stages, 0..) |s, k| {
         const prev_err = k > 0 and r.stages[k - 1].err_too;
         const stdin_open = k > 0 or r.in_fd >= 0 or prev_err;
-        j.links[k] = try startOne(it, connect, vm, r, s, stdin_open, t);
+        j.links[k] = try startOne(it, connect, vm, r, s, stdin_open, t, null);
         j.pids[k] = j.links[k].pid;
         made = k + 1;
     }
