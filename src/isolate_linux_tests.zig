@@ -275,6 +275,35 @@ test "isolate on Linux: an isolated thread of a jailed creator reaches only the 
     try t.expectEqualStrings("0", try ev(&it, "thread::join $t"));
 }
 
+test "isolate on Linux: a process thread gives its unused compute units back to the group" {
+    if (!on or comptime !tcl.isothread.supported) return error.SkipZigTest;
+    var h: tcl.Interp = undefined;
+    try hostInterp(&h);
+    defer h.deinit();
+    const exe = (try runner(&h)) orelse return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    it.iso_runner = exe;
+    try it.allow(@backingInt(tcl.interp.Capability.thread));
+    var lim = it.thread_limits;
+    lim.compute_limit = 400000;
+    lim.total_compute = 1000000;
+    tcl.thread.setLimits(&it, lim);
+    const loop = "set n 0; for {set i 0} {$i < 10000} {incr i} {incr n}; set n";
+    // Two threads get 400,000 units each. The third gets the 200,000
+    // that are left and uses them all.
+    try skipLevel(&it, "set a [thread::create -isolation process]");
+    _ = try ev(&it, "set b [thread::create -isolation process]");
+    try t.expectEqualStrings("1", try ev(&it, "thread::join [thread::create -isolation process -joinable {while 1 {}}]"));
+    try t.expectEqualStrings("10000", try ev(&it, "thread::send $a {" ++ loop ++ "}"));
+    // The first thread ends: its unused units are enough for a new thread.
+    _ = try ev(&it, "thread::release -wait $a");
+    _ = try ev(&it, "set d [thread::create -isolation process]");
+    try t.expectEqualStrings("10000", try ev(&it, "thread::send $d {" ++ loop ++ "}"));
+    _ = try ev(&it, "thread::release -wait $b; thread::release -wait $d");
+}
+
 test "isolate on Linux: thread::transfer moves a channel to an isolated thread and back" {
     if (!on or comptime !tcl.isothread.supported) return error.SkipZigTest;
     var h: tcl.Interp = undefined;

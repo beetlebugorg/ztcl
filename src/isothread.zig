@@ -589,6 +589,9 @@ pub const Bridge = struct {
     meter: ?*meter_mod.Meter = null,
     meter_resv: u64 = 0,
     child_counts: meter_mod.Counts = .{},
+    /// The child sent its counts. A child that the system stopped
+    /// sends no counts, and its compute units count as used.
+    got_usage: bool = false,
     os_cpu_ns: u64 = 0,
     os_peak: u64 = 0,
     t0: u64 = 0,
@@ -1170,6 +1173,7 @@ fn readerMain(b: *Bridge) void {
             .fd => if (comptime on_win) winh.take(g, f.payload, winh.childOf(b)) else takeChannel(g, &b.link, f.payload, true),
             .usage => if (meter_mod.Counts.decode(f.payload)) |c| {
                 b.child_counts = c;
+                b.got_usage = true;
             },
             .debug => if (comptime probe.enabled) if (b.dbg) |d| if (probe.threads) |h| h.child(h.ctx, d, f.payload),
             .exit => {
@@ -1272,8 +1276,10 @@ fn endBridge(w: *Worker, b: *Bridge, reader: ?std.Thread) void {
         m.unreserve(b.meter_resv -| c.units);
         m.release();
     }
+    // The compute units that the child did not use go back to the group.
+    const left = if (b.got_usage) w.steps -| b.child_counts.units else 0;
     a.destroy(b);
-    thread.retire(w, 0);
+    thread.retire(w, left);
 }
 
 // ---- The child ----
