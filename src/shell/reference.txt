@@ -1,4 +1,4 @@
-# Made by `python3 -I tools/reference.py shell-table` from docs/reference/*.txt. Do not edit.
+# Made by `tools/reference.tcl shell-table` from docs/reference/*.txt. Do not edit.
 == string
 syn: string SUBCOMMAND ?ARG ...?
 sub: string length STRING | Gives the count of characters of a string.

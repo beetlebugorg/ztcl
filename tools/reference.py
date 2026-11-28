@@ -11,6 +11,11 @@ tools/refdoc.tcl (docs/reference/NAME.tcl, docs/dev/reference-format.md).
 parse() runs `refdoc.tcl legacy` with the runner of zig-out/bin, and gives
 each such entry in the same shape, with "format": 2, before the entries
 of the text file of its area. Build the runner with `zig build` first.
+
+tools/reference.tcl is the Tcl form of this file (issue 848). It writes
+the command table of the shell, src/shell/reference.txt. This file stays
+while tools/build-docs.py, tools/doc-examples.py, and
+tools/ref-coverage.py import it.
 """
 import json
 import os
@@ -221,24 +226,3 @@ def first_sentence(text):
     text = text.replace("`", "")
     m = re.match(r"^(.*?[.!?])(?: |$)", text)
     return m.group(1) if m else text
-
-
-def shell_table(entries):
-    """src/shell/reference.txt: the synopsis, the subcommands, and the
-    options of each entry, for Tab and the hint row of the shell."""
-    out = ["# Made by `python3 -I tools/reference.py shell-table` from docs/reference/*.txt. Do not edit."]
-    for e in entries:
-        out.append("== " + " ".join(names(e)))
-        out += [f"syn: {s}" for s in e.get("syn", [])]
-        for key in ("sub", "opt"):
-            for line in e.get(key, []):
-                syn, text = split_sub(line)
-                out.append(f"{key}: {syn} | {first_sentence(text)}" if text else f"{key}: {syn}")
-    return "\n".join(out) + "\n"
-
-
-if __name__ == "__main__":
-    import sys
-    if sys.argv[1:] != ["shell-table"]:
-        raise SystemExit("usage: python3 -I tools/reference.py shell-table")
-    sys.stdout.write(shell_table(parse()))
