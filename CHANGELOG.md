@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.0-beta.3 (2026-11-28)
+
+A fix of a fault of v1.0.0-beta.2 that deletes files, and the first tools of the `ztcl` command.
+
+- **Fixes a loss of files:** in host mode, `file delete -force DIR` went into a folder behind a symbolic link in DIR and deleted the files of the target. It now removes only the link, as tclsh does. The root folder mode (`--root DIR`) did not have the fault.
+- Fixes on macOS: the `stat` of host mode follows a symbolic link, so `file mkdir` under `/tmp` works.
+- Adds `ztcl env` (the settings of the host and the build, also as JSON), `ztcl bug` (a new issue with the output of `ztcl env`), and `ztcl bench` (a runner for the procs of `*_bench.tcl` files, with the time and the compute units of one call, and a comparison with an older run).
+- Adds `readFile`, `writeFile`, and `foreachLine` to the 9.1 mode (TIP 670).
+- A script that needs the package Tk gets a hint that names ztk.
+- The tree has `.mcp.json`, which starts `ztcl debug --mcp` for an agent.
+
 ## v1.0.0-beta.2 (2026-11-28)
 
 The second beta of ztcl 1.0: more of Tcl 9.1 in the 9.1 mode, the tools of `ztcl code`, and fixes of differences from tclsh. A tclsh 8.6.16 and a tclsh 9.1.0 gave the expected results of the fixes.

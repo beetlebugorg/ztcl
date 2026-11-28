@@ -19,9 +19,9 @@ Each release also has an archive for Linux on x86-64 and arm64, macOS on x86-64 
 
 ```sh
 $ R=https://github.com/beetlebugorg/ztcl/releases/download
-$ A=ztcl-1.0.0-beta.2-x86_64-linux-musl.tar.gz
-$ curl -LO $R/v1.0.0-beta.2/$A             # the archive
-$ curl -LO $R/v1.0.0-beta.2/SHA256SUMS     # the checksums
+$ A=ztcl-1.0.0-beta.3-x86_64-linux-musl.tar.gz
+$ curl -LO $R/v1.0.0-beta.3/$A             # the archive
+$ curl -LO $R/v1.0.0-beta.3/SHA256SUMS     # the checksums
 $ sha256sum -c SHA256SUMS --ignore-missing
 $ tar xzf $A
 ```
@@ -153,7 +153,7 @@ You still need the facts of the host and of the build when you report a bug or c
 
 ```sh
 $ ztcl env
-ZTCL_VERSION=1.0.0-beta.2
+ZTCL_VERSION=1.0.0-beta.3
 ZTCL_COMMIT=abc1234
 ZTCL_TARGET=x86_64-linux-musl
 ZTCL_MODE=fast
@@ -173,7 +173,7 @@ $ ztcl env ZTCL_TARGET ZTCL_JIT
 x86_64-linux-musl
 on
 $ ztcl env -json
-{"ZTCL_VERSION":"1.0.0-beta.2","ZTCL_COMMIT":"abc1234", ...}
+{"ZTCL_VERSION":"1.0.0-beta.3","ZTCL_COMMIT":"abc1234", ...}
 ```
 
 > [!HINT]
