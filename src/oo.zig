@@ -1380,7 +1380,10 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
                 return it.failCode("TCL OO REPETITIOUS", "class should only be a direct superclass once", .{});
             }
             if (!is_mixin and inherits(c, o)) return it.failCode("TCL OO CIRCULARITY", "attempt to form circular dependency graph", .{});
-            if (is_mixin and !def.on_object and c == o) return it.failCode("TCL OO SELF_MIXIN", "may not mix a class into itself", .{});
+            // A class that has `o` as an ancestor, through a superclass or a
+            // mixin, is a mixin of `o` already in part: the pair is a cycle,
+            // and the walk of `inherits` has no end on a cycle.
+            if (is_mixin and !def.on_object and inherits(c, o)) return it.failCode("TCL OO SELF_MIXIN", "may not mix a class into itself", .{});
             try found.append(a, c);
         }
         if (is_mixin) {

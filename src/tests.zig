@@ -4685,3 +4685,24 @@ test "a variable reference has a limit of 200 nested array indexes" {
     // The count goes back after each index: 300 indexes side by side.
     try std.testing.expectEqualStrings("300", try it.str(try it.eval("string length [subst [string repeat {$a(x)} 300]]")));
 }
+
+test "oo::define mixin refuses a class that has the class as an ancestor" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // Two classes that are mixins of each other made the walk of the
+    // ancestors run with no end.
+    _ = try it.eval("oo::class create M1; oo::class create M2 {mixin M1}");
+    try std.testing.expectEqualStrings("{may not mix a class into itself} {TCL OO SELF_MIXIN}", try it.str(try it.eval("catch {oo::define M1 mixin M2} m o; list $m [dict get $o -errorcode]")));
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {[M1 new] foo}")));
+    // A subclass as a mixin of its superclass is a cycle too, and a
+    // cycle of three classes.
+    _ = try it.eval("oo::class create A; oo::class create B {superclass A}");
+    try std.testing.expectEqualStrings("may not mix a class into itself", try it.str(try it.eval("catch {oo::define A mixin B} m; set m")));
+    _ = try it.eval("oo::class create C1; oo::class create C2 {mixin C1}; oo::class create C3 {mixin C2}");
+    try std.testing.expectEqualStrings("may not mix a class into itself", try it.str(try it.eval("catch {oo::define C1 mixin C3} m; set m")));
+    try std.testing.expectEqualStrings("may not mix a class into itself", try it.str(try it.eval("catch {oo::define C1 mixin C1} m; set m")));
+    // A mixin with no cycle works, and a call of it runs.
+    _ = try it.eval("oo::class create Hello {method hi {} {return hi}}; oo::class create User {mixin Hello}");
+    try std.testing.expectEqualStrings("hi", try it.str(try it.eval("[User new] hi")));
+}
