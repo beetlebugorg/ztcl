@@ -3998,6 +3998,17 @@ test "file stat with no variable: an error in Tcl 8.6, a dictionary in Tcl 9.1" 
     }
 }
 
+test "trace variable, vdelete, and vinfo: present in Tcl 8.6, absent in Tcl 9.1 (TIP 673)" {
+    const bad = "1 {bad option \"variable\": must be add, info, or remove} 1 {bad option \"vdelete\": must be add, info, or remove} 1 {bad option \"v\": must be add, info, or remove} 0";
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{ "0 {} 0 {} 1 {bad option \"v\": must be add, info, remove, variable, vdelete, or vinfo} 0", bad }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval("proc t args {}; list [catch {trace variable x w t} m] $m [catch {trace vdelete x w t} m] $m [catch {trace v x} m] $m [catch {trace add variable x write t; trace info variable x; trace remove variable x write t}]")));
+    }
+}
+
 test "int() keeps the low 64 bits in Tcl 8.6 and each digit in Tcl 9.1 (TIP 514)" {
     for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{ "0 5076964154930102272 3 0", "1180591620717411303424 1000000000000000019884624838656 3 0" }) |v, want| {
         var it: tcl.Interp = undefined;

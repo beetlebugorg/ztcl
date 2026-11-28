@@ -774,6 +774,13 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
         if (hits != 1) which = null;
     }
+    // Tcl 9 has no `variable`, `vdelete`, and `vinfo` (TIP 673).
+    if (it.tcl9()) {
+        if (which) |w| if (w == .variable or w == .vdelete or w == .vinfo) {
+            which = null;
+        };
+        if (which == null) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be add, info, or remove", .{sub});
+    }
     const op = which orelse return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be add, info, remove, variable, vdelete, or vinfo", .{sub});
     switch (op) {
         .variable => {
