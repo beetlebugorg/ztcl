@@ -3,11 +3,16 @@
 //! On each target but iOS it is `std.Io.Threaded.global_single_threaded`.
 //! The `Threaded` of Zig 0.17 does not compile for iOS: its process
 //! code reads a field that the iOS form of `NullFile` does not have. So on
-//! iOS the `Io` is `std.Io.failing` with four functions of its own:
-//! the futex wait, the futex wait with no cancel, and the wake, on
-//! `os_sync_wait_on_address` and `os_sync_wake_by_address_*` (public
-//! from iOS 17.4), and the clock, on `clock_gettime`. Each other
-//! function fails, as in `failing`.
+//! iOS the `Io` is `std.Io.failing` with functions of its own on libc:
+//! the futex wait and wake on `os_sync_wait_on_address` and
+//! `os_sync_wake_by_address_*` (public from iOS 17.4), the clock on
+//! `clock_gettime`, the sleep on `nanosleep`, the random bytes on
+//! `arc4random_buf`, and the open, read, write, stat, and close of a
+//! file on `openat`, `read`, `write`, `pread`, `pwrite`, `fstat`, and
+//! `close`. Each call blocks the thread. Each other function fails, as in
+//! `failing`. The `main` of an iOS program, such as the `ztk` app, uses
+//! this `Io` for its files. In ztcl, only `ztcl::tls` reads files through
+//! it (the certificates of the system), and only with `socket` on.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -18,9 +23,13 @@ const Io = std.Io;
 pub const ios = builtin.os.tag == .ios;
 
 pub fn io() Io {
-    if (comptime ios) return .{ .userdata = null, .vtable = &ios_vtable };
+    if (comptime ios) return libc_io;
     return Io.Threaded.global_single_threaded.io();
 }
+
+/// The `Io` of iOS. It links on each Apple system, so the tests of macOS
+/// run it.
+pub const libc_io: Io = .{ .userdata = null, .vtable = &ios_vtable };
 
 const ios_vtable: Io.VTable = v: {
     var t = Io.failing.vtable.*;
@@ -28,6 +37,16 @@ const ios_vtable: Io.VTable = v: {
     t.futexWaitUncancelable = futexWaitUncancelable;
     t.futexWake = futexWake;
     t.now = now;
+    t.sleep = sleep;
+    t.random = random;
+    t.randomSecure = randomSecure;
+    t.operate = operate;
+    t.dirOpenFile = dirOpenFile;
+    t.fileClose = fileClose;
+    t.fileStat = fileStat;
+    t.fileLength = fileLength;
+    t.fileReadPositional = fileReadPositional;
+    t.fileWritePositional = fileWritePositional;
     break :v t;
 };
 
@@ -68,8 +87,207 @@ fn now(_: ?*anyopaque, clock: Io.Clock) Io.Timestamp {
     return .{ .nanoseconds = @as(i96, ts.sec) * std.time.ns_per_s + ts.nsec };
 }
 
+fn sleep(_: ?*anyopaque, timeout: Io.Timeout) Io.Cancelable!void {
+    const d = timeout.toDurationFromNow(io()) orelse return;
+    var ns = d.raw.nanoseconds;
+    if (ns <= 0) return;
+    ns = @min(ns, std.math.maxInt(i64));
+    var ts: std.c.timespec = .{ .sec = @intCast(@divTrunc(ns, std.time.ns_per_s)), .nsec = @intCast(@rem(ns, std.time.ns_per_s)) };
+    while (std.c.nanosleep(&ts, &ts) != 0 and std.c._errno().* == @intFromEnum(std.c.E.INTR)) {}
+}
+
+extern "c" fn arc4random_buf(buf: [*]u8, len: usize) void;
+
+fn random(_: ?*anyopaque, buffer: []u8) void {
+    arc4random_buf(buffer.ptr, buffer.len);
+}
+
+fn randomSecure(_: ?*anyopaque, buffer: []u8) Io.RandomSecureError!void {
+    arc4random_buf(buffer.ptr, buffer.len);
+}
+
+fn errno() std.c.E {
+    return @enumFromInt(std.c._errno().*);
+}
+
+/// The first buffer that is not empty, or an empty one.
+fn firstOf(comptime T: type, data: []const T) T {
+    for (data) |d| if (d.len > 0) return d;
+    return if (T == []u8) &.{} else "";
+}
+
+fn operate(_: ?*anyopaque, op: Io.Operation) Io.Cancelable!Io.Operation.Result {
+    switch (op) {
+        .file_read_streaming => |r| {
+            const buf = firstOf([]u8, r.data);
+            if (buf.len == 0) return .{ .file_read_streaming = 0 };
+            while (true) {
+                const n = std.c.read(r.file.handle, buf.ptr, buf.len);
+                if (n > 0) return .{ .file_read_streaming = @intCast(n) };
+                if (n == 0) return .{ .file_read_streaming = error.EndOfStream };
+                switch (errno()) {
+                    .INTR => continue,
+                    .AGAIN => return .{ .file_read_streaming = error.WouldBlock },
+                    .ISDIR => return .{ .file_read_streaming = error.IsDir },
+                    .BADF => return .{ .file_read_streaming = error.NotOpenForReading },
+                    else => return .{ .file_read_streaming = error.InputOutput },
+                }
+            }
+        },
+        .file_write_streaming => |w| {
+            // One piece per call: the header, or the first data that is
+            // not empty, or the last data when the splat repeats it.
+            var piece: []const u8 = w.header;
+            if (piece.len == 0 and w.data.len > 0) {
+                for (w.data[0 .. w.data.len - 1]) |d| if (d.len > 0) {
+                    piece = d;
+                    break;
+                };
+                if (piece.len == 0 and w.splat > 0) piece = w.data[w.data.len - 1];
+            }
+            if (piece.len == 0) return .{ .file_write_streaming = 0 };
+            while (true) {
+                const n = std.c.write(w.file.handle, piece.ptr, piece.len);
+                if (n >= 0) return .{ .file_write_streaming = @intCast(n) };
+                switch (errno()) {
+                    .INTR => continue,
+                    .AGAIN => return .{ .file_write_streaming = error.WouldBlock },
+                    .PIPE => return .{ .file_write_streaming = error.BrokenPipe },
+                    .NOSPC => return .{ .file_write_streaming = error.NoSpaceLeft },
+                    .BADF => return .{ .file_write_streaming = error.NotOpenForWriting },
+                    else => return .{ .file_write_streaming = error.InputOutput },
+                }
+            }
+        },
+        else => return Io.failingOperate(null, op),
+    }
+}
+
+fn dirOpenFile(_: ?*anyopaque, dir: Io.Dir, sub_path: []const u8, options: Io.Dir.OpenFileOptions) Io.File.OpenError!Io.File {
+    var buf: [std.posix.PATH_MAX]u8 = undefined;
+    if (sub_path.len >= buf.len) return error.NameTooLong;
+    @memcpy(buf[0..sub_path.len], sub_path);
+    buf[sub_path.len] = 0;
+    var flags: std.c.O = .{ .ACCMODE = switch (options.mode) {
+        .read_only => .RDONLY,
+        .write_only => .WRONLY,
+        .read_write => .RDWR,
+    } };
+    flags.CLOEXEC = true;
+    while (true) {
+        const fd = std.c.openat(dir.handle, @ptrCast(&buf), flags, @as(std.c.mode_t, 0));
+        if (fd >= 0) {
+            if (!options.allow_directory) {
+                var st: std.c.Stat = undefined;
+                if (std.c.fstat(fd, &st) == 0 and std.c.S.ISDIR(st.mode)) {
+                    _ = std.c.close(fd);
+                    return error.IsDir;
+                }
+            }
+            return .{ .handle = fd, .flags = .{ .nonblocking = false } };
+        }
+        return switch (errno()) {
+            .INTR => continue,
+            .NOENT => error.FileNotFound,
+            .ACCES => error.AccessDenied,
+            .PERM => error.PermissionDenied,
+            .ISDIR => error.IsDir,
+            .NOTDIR => error.NotDir,
+            .LOOP => error.SymLinkLoop,
+            .NAMETOOLONG => error.NameTooLong,
+            .MFILE => error.ProcessFdQuotaExceeded,
+            .NFILE => error.SystemFdQuotaExceeded,
+            else => error.Unexpected,
+        };
+    }
+}
+
+fn fileClose(_: ?*anyopaque, files: []const Io.File) void {
+    for (files) |f| _ = std.c.close(f.handle);
+}
+
+fn fileStat(_: ?*anyopaque, file: Io.File) Io.File.StatError!Io.File.Stat {
+    var st: std.c.Stat = undefined;
+    if (std.c.fstat(file.handle, &st) != 0) return error.Unexpected;
+    return Io.Threaded.statFromPosix(&st);
+}
+
+fn fileLength(_: ?*anyopaque, file: Io.File) Io.File.LengthError!u64 {
+    var st: std.c.Stat = undefined;
+    if (std.c.fstat(file.handle, &st) != 0) return error.Unexpected;
+    return @intCast(st.size);
+}
+
+fn fileReadPositional(_: ?*anyopaque, file: Io.File, data: []const []u8, offset: u64) Io.File.ReadPositionalError!usize {
+    const buf = firstOf([]u8, data);
+    if (buf.len == 0) return 0;
+    while (true) {
+        const n = std.c.pread(file.handle, buf.ptr, buf.len, @intCast(offset));
+        if (n >= 0) return @intCast(n);
+        switch (errno()) {
+            .INTR => continue,
+            .AGAIN => return error.WouldBlock,
+            .ISDIR => return error.IsDir,
+            .SPIPE => return error.Unseekable,
+            .BADF => return error.NotOpenForReading,
+            else => return error.InputOutput,
+        }
+    }
+}
+
+fn fileWritePositional(_: ?*anyopaque, file: Io.File, header: []const u8, data: []const []const u8, splat: usize, offset: u64) Io.File.WritePositionalError!usize {
+    var piece: []const u8 = header;
+    if (piece.len == 0 and data.len > 0) {
+        for (data[0 .. data.len - 1]) |d| if (d.len > 0) {
+            piece = d;
+            break;
+        };
+        if (piece.len == 0 and splat > 0) piece = data[data.len - 1];
+    }
+    if (piece.len == 0) return 0;
+    while (true) {
+        const n = std.c.pwrite(file.handle, piece.ptr, piece.len, @intCast(offset));
+        if (n >= 0) return @intCast(n);
+        switch (errno()) {
+            .INTR => continue,
+            .AGAIN => return error.WouldBlock,
+            .SPIPE => return error.Unseekable,
+            .NOSPC => return error.NoSpaceLeft,
+            .BADF => return error.NotOpenForWriting,
+            else => return error.InputOutput,
+        }
+    }
+}
+
 test "procio: the clock moves forward" {
     const a = Io.Clock.awake.now(io());
     const b = Io.Clock.awake.now(io());
     try std.testing.expect(b.nanoseconds >= a.nanoseconds);
+}
+
+test "procio: the libc Io reads and writes a file" {
+    if (comptime !builtin.os.tag.isDarwin()) return error.SkipZigTest;
+    const lio = libc_io;
+    var name_buf: [64]u8 = undefined;
+    const name = try std.fmt.bufPrint(&name_buf, "/tmp/procio-test-{d}.txt", .{std.c.getpid()});
+    var z: [64:0]u8 = @splat(0);
+    @memcpy(z[0..name.len], name);
+    const fd = std.c.open(&z, .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true }, @as(std.c.mode_t, 0o600));
+    try std.testing.expect(fd >= 0);
+    defer _ = std.c.unlink(&z);
+    var wbuf: [8]u8 = undefined;
+    var w: Io.File.Writer = .initStreaming(.{ .handle = fd, .flags = .{ .nonblocking = false } }, lio, &wbuf);
+    try w.interface.writeAll("hello, ");
+    try w.interface.splatByteAll('x', 20);
+    try w.interface.flush();
+    _ = std.c.close(fd);
+    const data = try Io.Dir.cwd().readFileAlloc(lio, name, std.testing.allocator, .limited(1 << 16));
+    defer std.testing.allocator.free(data);
+    try std.testing.expectEqualStrings("hello, xxxxxxxxxxxxxxxxxxxx", data);
+    try std.testing.expectError(error.FileNotFound, Io.Dir.cwd().openFile(lio, "/tmp/procio-no-such-file", .{}));
+    var r: [16]u8 = undefined;
+    lio.random(&r);
+    const t0 = Io.Clock.awake.now(lio);
+    try (Io.Timeout{ .duration = .{ .raw = .fromMilliseconds(2), .clock = .awake } }).sleep(lio);
+    try std.testing.expect(Io.Clock.awake.now(lio).nanoseconds - t0.nanoseconds >= 2 * std.time.ns_per_ms);
 }
