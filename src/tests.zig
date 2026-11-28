@@ -4818,3 +4818,28 @@ test "the word break commands take a start at the edge of 64 bits" {
         };
     }
 }
+
+test "return -level takes a level above 32 bits" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The cast of the level to 32 bits gave a panic with safety checks,
+    // and the level 0 with none: `catch` then gave the code 0.
+    const cases = [_][2][]const u8{
+        .{ "catch {return -level 4294967296 x} r; list $r", "x" },
+        .{ "catch {return -level 4294967296 x}", "2" },
+        .{ "catch {return -level 9223372036854775807 x}", "2" },
+        .{ "catch {return -level 2147483648 x}", "2" },
+        .{ "catch {return -level 4294967295 x}", "2" },
+        .{ "catch {return -level 1 x}", "2" },
+        .{ "catch {return -level 0 x}", "0" },
+        .{ "proc p {} {return -level 4294967296 x}; catch {p}", "2" },
+        .{ "catch {return -level -1 x} r; set r", "bad -level value: expected non-negative integer but got \"-1\"" },
+    };
+    for (cases) |c| {
+        std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0]))) catch |e| {
+            std.debug.print("in: {s}\n", .{c[0]});
+            return e;
+        };
+    }
+}
