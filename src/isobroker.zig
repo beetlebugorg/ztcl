@@ -94,6 +94,7 @@ fn putShared(a: Allocator, l: *std.ArrayList(u8), s: Shared) !void {
             try l.append(a, 's');
             try putStr(a, l, t);
         },
+        .tensor => |t| try iso.encodeTensor(a, l, t.dtype, t.shape[0..t.rank], t.bytes),
         .list => |x| {
             try l.append(a, 'l');
             try putInt(a, l, u32, @intCast(x.items.len));
@@ -122,6 +123,10 @@ fn readShared(a: Allocator, r: *iso.Reader, depth: u32) iso.Error!Shared {
             }
             for (0..n) |_| l.appendAssumeCapacity(try readShared(a, r, depth + 1));
             return .{ .list = l };
+        },
+        't' => {
+            const h = try iso.decodeTensor(r);
+            return .{ .tensor = .{ .dtype = h.dtype, .rank = h.rank, .shape = h.shape, .bytes = try a.dupe(u8, h.bytes) } };
         },
         else => return error.Protocol,
     }

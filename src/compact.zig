@@ -65,6 +65,11 @@ pub const Copier = struct {
         switch (p.*) {
             .str => try c.text(&p.str),
             .list => |l| p.* = .{ .list = .{ .obj = try c.listObj(l.obj), .len = l.len } },
+            .tensor => |t| {
+                const n = value.tensor.create(c.a, t.dtype, t.dims()) catch return error.OutOfMemory;
+                @memcpy(n.bytes(), t.bytes());
+                p.* = .{ .tensor = n };
+            },
             .int, .double => {},
         }
     }

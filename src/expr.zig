@@ -531,6 +531,7 @@ pub fn numberOf(it: *Interp, v: Value) Error!?Value {
             }
             return cur.asNumber();
         },
+        .tensor => return null,
         .list => unreachable,
     }
 }

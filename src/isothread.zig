@@ -124,6 +124,7 @@ const Out = struct {
                 try o.list.append(o.a, 's');
                 try o.str(t);
             },
+            .tensor => |t| try iso.encodeTensor(o.a, &o.list, t.dtype, t.shape[0..t.rank], t.bytes),
             .list => |l| {
                 // `share` already made a deep list its string form.
                 try o.list.append(o.a, 'l');
@@ -158,6 +159,10 @@ fn readShared(a: Allocator, r: *iso.Reader, depth: u32) iso.Error!Shared {
             }
             for (0..n) |_| l.appendAssumeCapacity(try readShared(a, r, depth + 1));
             return .{ .list = l };
+        },
+        't' => {
+            const h = try iso.decodeTensor(r);
+            return .{ .tensor = .{ .dtype = h.dtype, .rank = h.rank, .shape = h.shape, .bytes = try a.dupe(u8, h.bytes) } };
         },
         else => return error.Protocol,
     }
