@@ -4,7 +4,8 @@
 //!     ztcl compile --wasm [--no-inline] [--runtime FILE] [--record FILE]... -o OUT [SCRIPT]...
 //!
 //! The runtime is `ztcl-aot.wasm` from `zig build wasm-aot`. The default
-//! is `../lib/ztcl-aot.wasm` next to the folder of the runner. Each
+//! is `../lib/ztcl-aot.wasm` next to the folder of the runner, or
+//! `ztcl-aot.wasm` in that folder. Each
 //! script adds the procs that `scan` finds in it. Each `--record` file
 //! adds the procs of a run in the record mode of the runtime.
 //! `--no-inline` gives each instruction a helper call, with no inline
@@ -58,13 +59,23 @@ pub fn run(init: std.process.Init, args: []const []const u8) !u8 {
         try err.writeAll(usage);
         return 2;
     }
-    const rt_path = runtime orelse blk: {
+    // With no --runtime, the runtime is in ../lib of the folder of the
+    // runner (a build tree and a package), or next to the runner (a
+    // release archive).
+    const rt_bytes = if (runtime) |rt_path|
+        Io.Dir.cwd().readFileAlloc(io, rt_path, arena, .limited(64 << 20)) catch |e| {
+            try err.print("{s}: {s}\n", .{ rt_path, @errorName(e) });
+            return 2;
+        }
+    else blk: {
         const dir = try std.process.executableDirPathAlloc(io, arena);
-        break :blk try std.fs.path.join(arena, &.{ dir, "..", "lib", "ztcl-aot.wasm" });
-    };
-    const rt_bytes = Io.Dir.cwd().readFileAlloc(io, rt_path, arena, .limited(64 << 20)) catch |e| {
-        try err.print("{s}: {s}. Build the runtime with zig build wasm-aot.\n", .{ rt_path, @errorName(e) });
-        return 2;
+        const in_lib = try std.fs.path.join(arena, &.{ dir, "..", "lib", "ztcl-aot.wasm" });
+        const beside = try std.fs.path.join(arena, &.{ dir, "ztcl-aot.wasm" });
+        if (Io.Dir.cwd().readFileAlloc(io, in_lib, arena, .limited(64 << 20))) |bytes| break :blk bytes else |_| {}
+        break :blk Io.Dir.cwd().readFileAlloc(io, beside, arena, .limited(64 << 20)) catch |e| {
+            try err.print("{s}: {s}. The runtime ztcl-aot.wasm comes with a release, and zig build wasm-aot makes it. Give its path with --runtime.\n", .{ in_lib, @errorName(e) });
+            return 2;
+        };
     };
 
     var it: tcl.Interp = undefined;
