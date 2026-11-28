@@ -149,6 +149,12 @@ pub const Copier = struct {
                     .arr => copy.inner = .{ .val = .{ .int = 0 } },
                 }
                 job.new.v = .{ .traced = copy };
+            } else if (t.constant and t.inner == .val) {
+                // A constant of `const` stays a constant.
+                const copy = try c.a.create(@import("trace.zig").Traced);
+                copy.* = .{ .inner = t.inner, .constant = true, .counted = false };
+                try c.val(&copy.inner.val);
+                job.new.v = .{ .traced = copy };
             } else switch (t.inner) {
                 .undef => {},
                 .val => |v| {

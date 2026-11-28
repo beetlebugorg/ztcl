@@ -105,6 +105,7 @@ const commands = [_]Entry{
     .{ .name = "lremove", .f = cmdLremove },
     .{ .name = "ledit", .f = cmdLedit },
     .{ .name = "lfilter", .f = cmds.cmdLfilter },
+    .{ .name = "const", .f = cmdConst },
 } ++ @import("math9.zig").commands ++ (if (@import("features.zig").on("coroutine")) [_]Entry{
     .{ .name = "coroinject", .f = @import("coro.zig").cmdCoroInject },
     .{ .name = "coroprobe", .f = @import("coro.zig").cmdCoroProbe },
@@ -125,6 +126,36 @@ pub fn apply(it: *Interp) std.mem.Allocator.Error!void {
             }
         }
     }
+}
+
+/// `const varName value` (TIP 677): sets the variable and makes it a
+/// constant. A later write or `unset` is an error. A `const` of a
+/// constant changes no value and gives no error. The write runs the
+/// write traces, and a trace that fails leaves the variable as it was.
+fn cmdConst(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 3) return it.wrongArgs("const varName value");
+    const full = try it.str(argv[1]);
+    const name, const idx = Interp.splitName(full);
+    const elem = "can't make constant \"{s}\": name refers to an element in an array";
+    if (idx != null) return it.fail(elem, .{full});
+    if (try it.findVar(it.frame, name, false)) |first| {
+        var cell = first;
+        while (cell.v == .link) cell = cell.v.link;
+        switch (cell.v) {
+            .elem => return it.fail(elem, .{full}),
+            .arr => return it.fail("can't make constant \"{s}\": variable is array", .{full}),
+            .traced => |t| {
+                if (t.inner == .arr) return it.fail("can't make constant \"{s}\": variable is array", .{full});
+                if (t.constant and t.inner == .val) return Value.empty;
+            },
+            else => {},
+        }
+    } else if (std.mem.indexOf(u8, name, "::") != null and !it.parentNsExists(name)) {
+        return it.fail("can't const \"{s}\": parent namespace doesn't exist", .{full});
+    }
+    try it.setVar(full, argv[2]);
+    try @import("trace.zig").makeConstant(it, full);
+    return Value.empty;
 }
 
 fn outOfRange(it: *Interp, v: Value) Error {

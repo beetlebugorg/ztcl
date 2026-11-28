@@ -8,6 +8,8 @@ sub: info commands ?PATTERN? | The names of the commands.
 sub: info procs ?PATTERN? | The names of the procs.
 sub: info exists VAR | 1 when the variable has a value.
 sub: info vars ?PATTERN? | The visible variables.
+sub: info constant VAR | 1 when the variable is a constant of `const`. Tcl 9.1 only.
+sub: info consts ?PATTERN? | The visible variables that are constants of `const`. Tcl 9.1 only.
 sub: info globals ?PATTERN? | The variables of the top level.
 sub: info locals ?PATTERN? | The local variables of the proc.
 sub: info args PROC | The argument names of a proc.

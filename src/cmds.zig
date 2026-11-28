@@ -131,6 +131,8 @@ fn cmdUnset(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             complain = false;
         } else if (i <= 2 and eql(s, "--")) {
             continue;
+        } else if (try trace.isConstant(it, s)) {
+            if (complain) return it.fail("can't unset \"{s}\": variable is a constant", .{s});
         } else if (!try it.unsetVar(s) and complain) {
             return it.fail("can't unset \"{s}\": no such variable", .{s});
         }
@@ -147,6 +149,7 @@ pub fn cmdIncr(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     } else .{ .int = 1 };
     const cur: Value = if (try it.getVarOpt(name)) |v| try expr.incrArg(it, v) else .{ .int = 0 };
     const out = try expr.addInts(it, cur, by);
+    if (try trace.isConstant(it, name)) return it.fail("can't incr \"{s}\": variable is a constant", .{name});
     try it.setVar(name, out);
     return out;
 }
@@ -2982,12 +2985,31 @@ fn hostName(it: *Interp) Error!Value {
     return it.fail("info hostname: not supported by ztcl on this system", .{});
 }
 
+/// `info constant varName` and `info consts ?pattern?` of Tcl 9.1
+/// (TIP 677), or null for another subcommand. `consts` gives the names
+/// of `info vars` that are constants.
+fn infoConst(it: *Interp, argv: []const Value, word: []const u8) Error!?Value {
+    if (word.len > 5 and std.mem.startsWith(u8, "constant", word)) {
+        if (argv.len != 3) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"info constant varName\"", .{});
+        return .{ .int = @intFromBool(try trace.isConstant(it, try it.str(argv[2]))) };
+    }
+    if (!eql(word, "consts")) return null;
+    if (argv.len > 3) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"info consts ?pattern?\"", .{});
+    const all = try it.list(try infoVars(it, if (argv.len > 2) try it.str(argv[2]) else null));
+    var out: std.ArrayList(Value) = .empty;
+    for (all) |name| {
+        if (try trace.isConstant(it, try it.str(name))) try out.append(it.alloc(), name);
+    }
+    return try value.wrapList(it.alloc(), out.items);
+}
+
 const InfoSub = enum { args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, vars };
 
 fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("info subcommand ?arg ...?");
     const a = it.alloc();
     const word = try it.str(argv[1]);
+    if (it.tcl9()) if (try infoConst(it, argv, word)) |v| return v;
     const which: ?InfoSub = siteSub(InfoSub, &cmdInfo, argv, cmd) orelse infoSub(word);
     if (which) |w| noteSub(InfoSub, &cmdInfo, argv, cmd, w);
     const sub: []const u8 = if (which) |w| @tagName(w) else word;
