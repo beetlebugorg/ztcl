@@ -72,7 +72,7 @@ const std = @import("std");
 /// libghostty-vt logs to stderr. The runner drops the log, but the
 /// report of the leak check of a Debug build (scope SafeAllocator) goes
 /// to stderr: a test of the sandbox reads it from the log of the child.
-pub const std_options: std.Options = .{ .logFn = runnerLog };
+pub const std_options: std.Options = .{ .logFn = runnerLog, .page_size_max = @import("ztcl").sys.page_size_max };
 
 fn runnerLog(comptime level: std.log.Level, comptime scope: @EnumLiteral(), comptime format: []const u8, args: anytype) void {
     if (comptime scope == .SafeAllocator) return std.log.defaultLog(level, scope, format, args);
