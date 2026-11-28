@@ -120,6 +120,15 @@ fn num(it: *Interp, v: Value) Error!f32 {
     return @floatCast(d);
 }
 
+/// `x` as a double with the digits of the 32-bit number: the shortest
+/// decimal text that reads back as `x`. A plain widening shows 10.24 as
+/// 10.239999771118164.
+fn short(x: f32) Value {
+    var buf: [64]u8 = undefined;
+    const text = std.fmt.bufPrint(&buf, "{e}", .{x}) catch return .{ .double = x };
+    return .{ .double = std.fmt.parseFloat(f64, text) catch x };
+}
+
 fn index(it: *Interp, v: Value, count: usize, what: []const u8) Error!u32 {
     const i = try it.int(v);
     if (i < 0 or i >= count) return it.failCode("ZTCL PDF INDEX", "there is no {s} {d}", .{ what, i });
@@ -168,7 +177,7 @@ fn options(it: *Interp, argv: []const Value, comptime names: []const []const u8,
                 continue :outer;
             }
         }
-        return it.fail("unknown option \"{s}\": the options are {s}", .{ k, comptime blk: {
+        return it.failWord("TCL LOOKUP INDEX option", k, "unknown option \"{s}\": the options are {s}", .{ k, comptime blk: {
             var s: []const u8 = "";
             for (names, 0..) |n, j| s = s ++ (if (j == 0) "" else ", ") ++ n;
             break :blk s;
@@ -332,10 +341,11 @@ fn typesetCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (std.mem.eql(u8, sub, "svg")) return cmdSvg(it, argv);
     if (std.mem.eql(u8, sub, "pages")) return cmdPages(it, argv);
     if (std.mem.eql(u8, sub, "font")) return cmdFont(it, argv);
-    if (std.mem.eql(u8, sub, "book")) return cmdBook(it, argv);
+    if (std.mem.eql(u8, sub, "book")) return cmdBook(it, argv, "ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix?");
     if (std.mem.eql(u8, sub, "markdown")) {
         // One unnumbered chapter: `markdown doc text ?options?`.
-        if (argv.len < 4) return it.wrongArgs("ztcl::typeset markdown doc text -fonts dict ?-style dict? ?-run prefix?");
+        const usage = "ztcl::typeset markdown doc text -fonts dict ?-style dict? ?-run prefix?";
+        if (argv.len < 4) return it.wrongArgs(usage);
         const chapter = try value.wrapList(it.alloc(), try it.alloc().dupe(Value, &.{ .{ .str = "markdown" }, .{ .int = 0 }, argv[3] }));
         const words = try it.alloc().alloc(Value, argv.len);
         words[0] = argv[0];
@@ -343,9 +353,15 @@ fn typesetCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         words[2] = argv[2];
         words[3] = try value.wrapList(it.alloc(), try it.alloc().dupe(Value, &.{chapter}));
         @memcpy(words[4..], argv[4..]);
-        return cmdBook(it, words);
+        return cmdBook(it, words, usage);
     }
-    return it.fail("unknown subcommand \"{s}\": must be book, break, font, hyphenate, justify, markdown, pages, or svg", .{sub});
+    return it.failWord("TCL LOOKUP SUBCOMMAND", sub, "unknown subcommand \"{s}\": must be book, break, font, hyphenate, justify, markdown, pages, or svg", .{sub});
+}
+
+/// The error of a value or an option of `ztcl::typeset` that is outside
+/// its range or has the wrong form.
+fn badValue(it: *Interp, comptime fmt: []const u8, args: anytype) Error {
+    return it.failCode("ZTCL TYPESET VALUE", fmt, args);
 }
 
 fn cmdHyphenate(it: *Interp, argv: []const Value) Error!Value {
@@ -396,7 +412,7 @@ fn cmdFont(it: *Interp, argv: []const Value) Error!Value {
         const k = (try num(it, argv[4])) / f.unitsPerEm();
         const sc = struct {
             fn v(x: anytype, kk: f32) Value {
-                return .{ .double = @as(f64, @as(f32, @floatFromInt(x)) * kk) };
+                return short(@as(f32, @floatFromInt(x)) * kk);
             }
         };
         return value.wrapList(it.alloc(), try it.alloc().dupe(Value, &.{
@@ -429,22 +445,22 @@ const break_opts = [_][]const u8{ "-width", "-font", "-size", "-method", "-hyphe
 
 fn paraOptions(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!para.Options {
     const o = try options(it, argv, &break_opts, usage);
-    var po: para.Options = .{ .width = if (o[0]) |v| try num(it, v) else return it.fail("-width is needed", .{}) };
-    if (po.width <= 0) return it.fail("-width must be more than 0", .{});
+    var po: para.Options = .{ .width = if (o[0]) |v| try num(it, v) else return badValue(it, "-width is needed", .{}) };
+    if (po.width <= 0) return badValue(it, "-width must be more than 0", .{});
     if (o[1]) |v| po.font = try fontLookup(it, v);
     if (o[2]) |v| po.size = try num(it, v) else if (po.font != null) {
         po.size = 10;
     }
     if (o[3]) |v| {
         const m = try it.str(v);
-        po.method = std.meta.stringToEnum(para.Method, m) orelse return it.fail("unknown method \"{s}\": must be total or greedy", .{m});
+        po.method = std.meta.stringToEnum(para.Method, m) orelse return it.failWord("TCL LOOKUP INDEX method", m, "unknown method \"{s}\": must be total or greedy", .{m});
     }
     if (o[4]) |v| po.hyphenate = (v.asInt() orelse 1) != 0;
     if (o[5]) |v| po.indent = try num(it, v);
     if (o[6]) |v| po.tolerance = try num(it, v);
     if (o[7]) |v| {
         const al = try it.str(v);
-        po.@"align" = std.meta.stringToEnum(para.Align, al) orelse return it.fail("unknown alignment \"{s}\": must be justify, left, right, or center", .{al});
+        po.@"align" = std.meta.stringToEnum(para.Align, al) orelse return it.failWord("TCL LOOKUP INDEX alignment", al, "unknown alignment \"{s}\": must be justify, left, right, or center", .{al});
     }
     if (o[8]) |v| try checkLang(it, v);
     po.hy = try hyphenator(it);
@@ -481,13 +497,13 @@ fn cmdBreak(it: *Interp, argv: []const Value) Error!Value {
         for (l.words, 0..) |w, i| {
             if (i > 0) try text.append(A, ' ');
             try text.appendSlice(A, w.text);
-            try words.append(A, .{ .double = w.x });
+            try words.append(A, short(w.x));
             try words.append(A, .{ .str = try A.dupe(u8, w.text) });
         }
         try lines.append(A, try value.wrapList(A, try A.dupe(Value, &.{
             .{ .str = "text" },   .{ .str = text.items },
-            .{ .str = "ratio" },  .{ .double = l.ratio },
-            .{ .str = "width" },  .{ .double = l.width },
+            .{ .str = "ratio" },  short(l.ratio),
+            .{ .str = "width" },  short(l.width),
             .{ .str = "hyphen" }, .{ .int = @intFromBool(l.hyphen) },
             .{ .str = "words" },  try value.wrapList(A, words.items),
         })));
@@ -501,7 +517,7 @@ fn cmdJustify(it: *Interp, argv: []const Value) Error!Value {
     const usage = "ztcl::typeset justify text -width columns ?-method total|greedy? ?-hyphenate bool? ?-indent n? ?-align justify|left|right|center?";
     if (argv.len < 5) return it.wrongArgs(usage);
     var po = try paraOptions(it, argv[3..], usage);
-    if (po.font != null) return it.fail("justify works on a grid of characters: give no -font", .{});
+    if (po.font != null) return badValue(it, "justify works on a grid of characters: give no -font", .{});
     po.width = @floor(po.width);
     var arena = std.heap.ArenaAllocator.init(it.heap.backing);
     defer arena.deinit();
@@ -553,7 +569,7 @@ fn cmdSvg(it: *Interp, argv: []const Value) Error!Value {
         }
     }
     const po = try paraOptions(it, rest.items, usage);
-    const f = po.font orelse return it.fail("svg needs -font", .{});
+    const f = po.font orelse return badValue(it, "svg needs -font", .{});
     if (family.len == 0) family = f.face.family();
     const lead = leading orelse po.size * 1.35;
     var arena = std.heap.ArenaAllocator.init(it.heap.backing);
@@ -608,7 +624,7 @@ fn cmdPages(it: *Interp, argv: []const Value) Error!Value {
     const per = try it.int(o[0] orelse return it.wrongArgs(usage));
     const cols = if (o[1]) |v| try it.int(v) else 1;
     const gap = if (o[2]) |v| try it.int(v) else 0;
-    if (per < 1 or per > 10000 or cols < 1 or cols > 100 or gap < 0 or gap > 100) return it.fail("-lines is 1 to 10000, -columns 1 to 100, -gap 0 to 100", .{});
+    if (per < 1 or per > 10000 or cols < 1 or cols > 100 or gap < 0 or gap > 100) return badValue(it, "-lines is 1 to 10000, -columns 1 to 100, -gap 0 to 100", .{});
     const items = try it.list(argv[2]);
     var arena = std.heap.ArenaAllocator.init(it.heap.backing);
     defer arena.deinit();
@@ -617,7 +633,7 @@ fn cmdPages(it: *Interp, argv: []const Value) Error!Value {
     var total: u64 = 0;
     for (items, 0..) |v, i| {
         const n = try it.int(v);
-        if (n < 0 or n > 1_000_000) return it.fail("a line count is 0 to 1,000,000", .{});
+        if (n < 0 or n > 1_000_000) return badValue(it, "a line count is 0 to 1,000,000", .{});
         counts[i] = @intCast(n);
         total += counts[i];
     }
@@ -656,14 +672,13 @@ fn runBlock(ctx: *anyopaque, a: std.mem.Allocator, lang: []const u8, code: []con
 const style_fields = [_][]const u8{ "page_w", "page_h", "inner", "outer", "top", "leading", "size", "indent", "code_size", "code_leading", "code_pad", "mono_scale", "h1_size", "h2_size", "h3_size", "head_size", "tolerance", "hyphen_penalty" };
 
 /// `ztcl::typeset book doc -fonts dict ?-style dict? ?-run prefix? chapters`
-fn cmdBook(it: *Interp, argv: []const Value) Error!Value {
-    const usage = "ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix?";
+fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!Value {
     if (argv.len < 6) return it.wrongArgs(usage);
     const o = try options(it, argv[4..], &.{ "-fonts", "-style", "-run" }, usage);
     const d = try lookup(it, argv[2]);
     const fd = o[0] orelse return it.wrongArgs(usage);
     const fitems = try it.list(fd);
-    if (fitems.len % 2 != 0) return it.fail("the -fonts value is not a dict", .{});
+    if (fitems.len % 2 != 0) return badValue(it, "the -fonts value is not a dict", .{});
     var fonts: layout.Fonts = undefined;
     var have: u8 = 0;
     const font_keys = [_][]const u8{ "serif", "italic", "bold", "bolditalic", "sans", "sansbold", "mono", "monobold" };
@@ -690,7 +705,7 @@ fn cmdBook(it: *Interp, argv: []const Value) Error!Value {
     var st: layout.Style = .{};
     if (o[1]) |sv| {
         const sitems = try it.list(sv);
-        if (sitems.len % 2 != 0) return it.fail("the -style value is not a dict", .{});
+        if (sitems.len % 2 != 0) return badValue(it, "the -style value is not a dict", .{});
         var k: usize = 0;
         sk: while (k < sitems.len) : (k += 2) {
             const key = try it.str(sitems[k]);
@@ -702,17 +717,17 @@ fn cmdBook(it: *Interp, argv: []const Value) Error!Value {
             }
             if (std.mem.eql(u8, key, "lines")) {
                 const n = try it.int(sitems[k + 1]);
-                if (n < 4 or n > 200) return it.fail("lines is from 4 to 200", .{});
+                if (n < 4 or n > 200) return badValue(it, "lines is from 4 to 200", .{});
                 st.lines = @intCast(n);
             } else if (std.mem.eql(u8, key, "first_folio")) {
                 const n = try it.int(sitems[k + 1]);
-                if (n < 1 or n > 1_000_000) return it.fail("first_folio is from 1 to 1,000,000", .{});
+                if (n < 1 or n > 1_000_000) return badValue(it, "first_folio is from 1 to 1,000,000", .{});
                 st.first_folio = @intCast(n);
             } else if (std.mem.eql(u8, key, "chapter_word")) {
                 st.chapter_word = try it.str(sitems[k + 1]);
-            } else return it.fail("unknown style key \"{s}\"", .{key});
+            } else return it.failWord("TCL LOOKUP INDEX {style key}", key, "unknown style key \"{s}\"", .{key});
         }
-        if (st.leading <= 0 or st.size <= 0 or st.code_leading <= 0 or st.page_w - st.inner - st.outer < 36) return it.fail("the style gives no room for text", .{});
+        if (st.leading <= 0 or st.size <= 0 or st.code_leading <= 0 or st.page_w - st.inner - st.outer < 36) return badValue(it, "the style gives no room for text", .{});
     }
     // The chapters: a list of {name number text}.
     const citems = try it.list(argv[3]);
@@ -723,9 +738,9 @@ fn cmdBook(it: *Interp, argv: []const Value) Error!Value {
     var chapters: std.ArrayList(layout.Chapter) = .empty;
     for (citems) |cv| {
         const c = try it.list(cv);
-        if (c.len != 3) return it.fail("a chapter is a list of {{name number text}}", .{});
+        if (c.len != 3) return badValue(it, "a chapter is a list of {{name number text}}", .{});
         const n = try it.int(c[1]);
-        if (n < 0 or n > 10000) return it.fail("a chapter number is from 0 to 10000", .{});
+        if (n < 0 or n > 10000) return badValue(it, "a chapter number is from 0 to 10000", .{});
         const text = try it.str(c[2]);
         try charge(it, text.len / 1024);
         try chapters.append(a, .{ .name = try a.dupe(u8, try it.str(c[0])), .source = try a.dupe(u8, text), .number = @intCast(n) });
@@ -748,4 +763,78 @@ fn cmdBook(it: *Interp, argv: []const Value) Error!Value {
     try out.append(it.alloc(), .{ .str = "messages" });
     try out.append(it.alloc(), try value.wrapList(it.alloc(), ml.items));
     return value.wrapList(it.alloc(), out.items);
+}
+
+const t = std.testing;
+
+/// The result of `script`, or the message and the `-errorcode` of its
+/// error as `message | code`.
+fn outcome(it: *Interp, script: []const u8) ![]const u8 {
+    try it.setVar("script", .{ .str = script });
+    return it.str(try it.eval("if {[catch $script m o]} {set m \"$m | [dict get $o -errorcode]\"}; set m"));
+}
+
+/// An interpreter with both modules, the files of the host for a font of
+/// the book, a document `$d`, and the font as `$font` and as `$f` of the
+/// document.
+fn testInterp(it: *Interp) !void {
+    try it.init(t.allocator);
+    errdefer it.deinit();
+    try it.allow(@backingInt(interp.Capability.channels) | @backingInt(interp.Capability.file));
+    try @import("../fsroot.zig").setHost(it);
+    _ = try it.eval(
+        \\package require ztcl::pdf
+        \\package require ztcl::typeset
+        \\set fh [open book/fonts/SourceSerif4-Regular.ttf rb]; set bytes [read $fh]; close $fh
+        \\set font [ztcl::typeset font load $bytes]
+        \\set d [ztcl::pdf create]
+        \\set f [ztcl::pdf font $d $bytes]
+    );
+}
+
+test "ztcl::typeset: markdown names itself in its usage (#762)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    const usage = "wrong # args: should be \"ztcl::typeset markdown doc text -fonts dict ?-style dict? ?-run prefix?\" | TCL WRONGARGS";
+    try t.expectEqualStrings(usage, try outcome(&it, "ztcl::typeset markdown"));
+    try t.expectEqualStrings(usage, try outcome(&it, "ztcl::typeset markdown $d x"));
+    try t.expectEqualStrings(usage, try outcome(&it, "ztcl::typeset markdown $d x -style {}"));
+    try t.expectEqualStrings("wrong # args: should be \"ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix?\" | TCL WRONGARGS", try outcome(&it, "ztcl::typeset book $d {}"));
+}
+
+test "ztcl::typeset: an unknown subcommand, option, and value have error codes (#762)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    const sub = "unknown subcommand \"{s}\": must be book, break, font, hyphenate, justify, markdown, pages, or svg | TCL LOOKUP SUBCOMMAND {s}";
+    try t.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try outcome(&it, "ztcl::typeset bogus"));
+    try t.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "h", "h" }), try outcome(&it, "ztcl::typeset h x"));
+    try t.expectEqualStrings("unknown option \"-bogus\": the options are -width, -font, -size, -method, -hyphenate, -indent, -tolerance, -align, -lang | TCL LOOKUP INDEX option -bogus", try outcome(&it, "ztcl::typeset justify x -width 5 -bogus 1"));
+    try t.expectEqualStrings("unknown method \"bogus\": must be total or greedy | TCL LOOKUP INDEX method bogus", try outcome(&it, "ztcl::typeset break x -width 7 -method bogus"));
+    try t.expectEqualStrings("unknown alignment \"up\": must be justify, left, right, or center | TCL LOOKUP INDEX alignment up", try outcome(&it, "ztcl::typeset break x -width 7 -align up"));
+    try t.expectEqualStrings("-lines is 1 to 10000, -columns 1 to 100, -gap 0 to 100 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset pages {3} -lines 0"));
+    try t.expectEqualStrings("-width must be more than 0 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset break x -width 0"));
+    try t.expectEqualStrings("a chapter is a list of {name number text} | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {x} -fonts [list serif $f]"));
+    try t.expectEqualStrings("unknown style key \"bogus\" | TCL LOOKUP INDEX {style key} bogus", try outcome(&it, "ztcl::typeset markdown $d x -fonts [list serif $f] -style {bogus 1}"));
+    // The codes of before stay.
+    try t.expectEqualStrings("can not find font \"font9\" | ZTCL TYPESET HANDLE", try outcome(&it, "ztcl::typeset font metrics font9 10"));
+    try t.expectEqualStrings("-fonts needs at least the key serif | ZTCL TYPESET FONTS", try outcome(&it, "ztcl::typeset markdown $d x -fonts {}"));
+}
+
+test "ztcl::typeset: font metrics and break -font give the digits of a 32-bit number (#762)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    try t.expectEqualStrings("10.36 6.7 4.75", try outcome(&it, "set m [ztcl::typeset font metrics $font 10]; list [dict get $m ascent] [dict get $m capheight] [dict get $m xheight]"));
+    // No number of a line has more than the 9 digits of a 32-bit number.
+    try t.expectEqualStrings("0", try outcome(&it,
+        \\set long 0
+        \\foreach line [ztcl::typeset break "The quick brown fox jumps over the lazy dog and runs away" -width 120 -font $font -size 12] {
+        \\    foreach n [list [dict get $line ratio] [dict get $line width] {*}[dict keys [dict get $line words]]] {
+        \\        if {[string length [string map {- {} . {}} $n]] > 9} {incr long}
+        \\    }
+        \\}
+        \\set long
+    ));
 }

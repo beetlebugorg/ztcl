@@ -100,5 +100,11 @@ The same as `markdown` for a list of chapters. Each chapter is a list `{name num
 | `ZTCL TYPESET HANDLE` | No font has that handle. |
 | `ZTCL TYPESET LANG` | No patterns for that language. |
 | `ZTCL TYPESET FONTS` | `-fonts` has no `serif` key. |
+| `ZTCL TYPESET VALUE` | A value is outside its range or has the wrong form: `-width 0`, `-lines 0`, a chapter that is not a list `{name number text}`, a `-fonts` or `-style` value that is not a dict, `justify` with `-font`, or `svg` with no `-font`. |
+| `TCL LOOKUP SUBCOMMAND X` | An unknown subcommand `X`. A subcommand has no short form. |
+| `TCL LOOKUP INDEX option X` | An unknown option `X`. |
+| `TCL LOOKUP INDEX method X` | A `-method` that is not `total` or `greedy`. |
+| `TCL LOOKUP INDEX alignment X` | An `-align` that is not `justify`, `left`, `right`, or `center`. |
+| `TCL LOOKUP INDEX {style key} X` | An unknown key `X` of `-style`. |
 | `ZTCL PDF FONT` | The bytes are not a valid TrueType font. |
 | `ZTCL PDF UNSUPPORTED` | The font has a form that the module does not read. |
