@@ -163,6 +163,10 @@ pub const Queue = struct {
     /// driver notifies when it makes chain `have` + 1 available, and the
     /// call gives true when it is available now.
     pub fn armAt(q: *Queue, m: Mem, have: u16) bool {
+        // Only `valid` checks the alignment of the rings, and it runs when
+        // the driver sets the queue ready. A queue that is not ready can
+        // have an avail ring at an odd address.
+        if (!q.ready) return false;
         if (q.event_idx) {
             const at = q.used + 4 + 8 * @as(u64, q.num);
             const p = m.ptr(u16, at) orelse return false;
@@ -227,6 +231,29 @@ test "virtio: a guest address outside the memory" {
     try std.testing.expect(mem.slice(4000, 96) != null);
     try std.testing.expect(mem.slice(4000, 97) == null);
     try std.testing.expect(mem.slice(std.math.maxInt(u64), 2) == null);
+}
+
+test "virtio: a queue that is not ready gives no chain and no arm, also with rings at odd addresses" {
+    var buf: [65536]u8 align(4096) = @splat(0);
+    const mem: Mem = .{ .base = &buf, .size = buf.len };
+    // The driver wrote the addresses and did not set the queue ready, so
+    // no check of the alignment ran. The avail index says 3 chains.
+    var q: Queue = .{ .num = 8, .desc = 0x1000, .avail = 0x2001, .used = 0x3001, .event_idx = true };
+    mem.put(u16, q.avail + 2, 3);
+    try std.testing.expect(!q.ready);
+    try std.testing.expect(q.next(mem) == null);
+    try std.testing.expect(!q.arm(mem));
+    try std.testing.expect(!q.armAt(mem, 0));
+    try std.testing.expect(!q.armAt(mem, 2));
+    q.putUsed(mem, 0, 4);
+    // The used ring did not change: no event index and no element.
+    for (buf[0x3000..0x3100]) |b| try std.testing.expectEqual(@as(u8, 0), b);
+    // The same queue at even addresses and ready has the 3 chains.
+    q = .{ .num = 8, .desc = 0x1000, .avail = 0x2000, .used = 0x3000, .event_idx = true, .ready = true };
+    mem.put(u16, q.avail + 2, 3);
+    try std.testing.expect(q.arm(mem));
+    try std.testing.expect(q.armAt(mem, 2));
+    try std.testing.expect(!q.armAt(mem, 3));
 }
 
 test "virtio: a queue with rings out of alignment or a bad size is not valid" {
