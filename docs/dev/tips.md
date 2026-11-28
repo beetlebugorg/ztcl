@@ -178,7 +178,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [517](https://core.tcl-lang.org/tips/doc/trunk/tip/517.md) | Add -activerelief Configuration Option to the menu widget | 8.7 | Final | n/a: Tk |  |
 | [516](https://core.tcl-lang.org/tips/doc/trunk/tip/516.md) | More OO Slot Operations | 8.7 | Final | neither | #356 |
 | [515](https://core.tcl-lang.org/tips/doc/trunk/tip/515.md) | Level Value Reform | 8.7 | Final | not checked |  |
-| [514](https://core.tcl-lang.org/tips/doc/trunk/tip/514.md) | Platform differences in handling int/wide | 8.7 | Final | neither: int() keeps the low 64 bits, as in 8.6 | #361 |
+| [514](https://core.tcl-lang.org/tips/doc/trunk/tip/514.md) | Platform differences in handling int/wide | 8.7 | Final | 9.1 |  |
 | [512](https://core.tcl-lang.org/tips/doc/trunk/tip/512.md) | No stub for Tcl_SetExitProc() | 8.7 | Final | n/a: C API |  |
 | [511](https://core.tcl-lang.org/tips/doc/trunk/tip/511.md) | Implement Tcl_AsyncMarkFromSignal() | 8.7 | Final | n/a: C API |  |
 | [509](https://core.tcl-lang.org/tips/doc/trunk/tip/509.md) | Implement reentrant mutexes on all platforms | 8.7 | Final | n/a: C API |  |
@@ -278,7 +278,6 @@ The issue column links the issue of the missing part. One issue can cover more t
 | #358 | format and binary scan changes of 9.0 (TIP 586, 697) |
 | #359 | The old forms of trace in 9.1 mode (TIP 673) |
 | #360 | List indexes above 2^31 (TIP 616, 626) |
-| #361 | int() keeps the low 64 bits in 9.1 mode (TIP 514) |
 | #362 | auto_execok and the Windows exec changes of 9.1 (TIP 753) |
 
 ## Ideas

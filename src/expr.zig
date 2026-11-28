@@ -1043,7 +1043,13 @@ pub fn applyFunc(it: *Interp, f: Func, vals: []const Value) Error!Value {
             .double => .{ .double = @abs(fx) },
             else => bigint.abs(it, x),
         },
-        .int, .wide => return .{ .int = try bigint.low64(it, try toEntier(it, x)) },
+        // In Tcl 9, int() keeps each digit, as entier() does (TIP 514).
+        // wide() keeps the low 64 bits in each version.
+        .int, .wide => {
+            const whole = try toEntier(it, x);
+            if (f == .int and it.tcl9()) return whole;
+            return .{ .int = try bigint.low64(it, whole) };
+        },
         .entier => return toEntier(it, x),
         .round => {
             if (x != .double) return x;
