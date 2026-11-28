@@ -307,10 +307,15 @@ pub const Heap = struct {
     /// Gets the pages of the spans from the system, with their bytes
     /// charged to `c`, where the target has a page pool. Call it before the
     /// first allocation.
-    pub fn usePool(h: *Heap, c: Charge) void {
+    ///
+    /// `records` holds the arena records of the pool. It must not be the
+    /// counted allocator of the interpreter: the count of arenas depends
+    /// on the addresses that the system gives, so their records in the
+    /// count made `memUsed` differ between two runs of one script.
+    pub fn usePool(h: *Heap, c: Charge, records: Allocator) void {
         if (comptime !pagepool.supported) return;
         std.debug.assert(h.spans.items.len == 0);
-        h.pool = pagepool.Pool.init(h.backing);
+        h.pool = pagepool.Pool.init(records);
         h.charge = c;
     }
 
@@ -1416,7 +1421,7 @@ test "the page pool charges each span, and a sweep gives the free pages back" {
     var h = Heap.init(std.testing.allocator);
     defer h.deinit();
     var charge: TestCharge = .{};
-    h.usePool(.{ .ctx = &charge, .func = TestCharge.func });
+    h.usePool(.{ .ctx = &charge, .func = TestCharge.func }, std.testing.allocator);
     const a = h.allocator();
     // 64 MiB of blocks of 1,000 bytes, and one large block.
     for (0..64 * 1024) |_| {
@@ -1509,4 +1514,35 @@ test "a parallel mark keeps what a mark on one thread keeps" {
         test_root = 0;
     }
     try std.testing.expectEqual(results[0], results[1]);
+}
+
+test "the memory count of a heap with a page pool does not depend on the arenas" {
+    if (!pagepool.supported) return error.SkipZigTest;
+    // Two heaps make the same blocks. The pool of the second one has a
+    // full arena first, as when the system gives addresses in another
+    // order, so it needs one more arena. The bytes that each heap gets
+    // from its backing allocator and charges are the same.
+    var counts: [2]usize = undefined;
+    var charged: [2]usize = undefined;
+    var arenas: [2]usize = undefined;
+    for (0..2) |k| {
+        var backing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+        var h = Heap.init(backing.allocator());
+        defer h.deinit();
+        var charge: TestCharge = .{};
+        h.usePool(.{ .ctx = &charge, .func = TestCharge.func }, std.testing.allocator);
+        var held: [4][*]u8 = undefined;
+        if (k == 1) for (&held) |*r| {
+            r.* = h.pool.?.alloc(pagepool.max_run * pagepool.page).?;
+        };
+        const a = h.allocator();
+        for (0..6 * 1024) |_| _ = try a.alloc(u8, 1000);
+        counts[k] = backing.allocated_bytes - backing.freed_bytes;
+        charged[k] = charge.used;
+        arenas[k] = h.pool.?.arenas.items.len;
+        if (k == 1) for (held) |r| h.pool.?.free(r, pagepool.max_run * pagepool.page);
+    }
+    try std.testing.expectEqual(arenas[0] + 1, arenas[1]);
+    try std.testing.expectEqual(counts[0], counts[1]);
+    try std.testing.expectEqual(charged[0], charged[1]);
 }

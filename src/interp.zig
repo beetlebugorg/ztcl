@@ -1693,7 +1693,7 @@ pub const Interp = struct {
     pub fn init(it: *Interp, gpa: Allocator) Allocator.Error!void {
         it.* = .{ .counter = .{ .child = gpa }, .own_heap = undefined, .heap = undefined };
         it.own_heap = Heap.init(it.counter.allocator());
-        it.own_heap.usePool(.{ .ctx = &it.counter, .func = Counting.chargeSpan });
+        it.own_heap.usePool(.{ .ctx = &it.counter, .func = Counting.chargeSpan }, gpa);
         it.heap = &it.own_heap;
         it.setRoots();
         try it.start();

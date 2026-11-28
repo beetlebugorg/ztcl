@@ -24,7 +24,10 @@
 //!
 //! The pool counts no bytes: the heap charges the bytes of each span to
 //! the counter of the interpreter, so the memory limit sees the same
-//! bytes as with the allocator of the embedder. WebAssembly has no
+//! bytes as with the allocator of the embedder. The records of the
+//! arenas come from an allocator that the counter does not see (272
+//! bytes for each 4 MiB): the count of arenas depends on the addresses
+//! of the system. WebAssembly has no
 //! mapping of pages, so there the heap keeps that allocator.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
