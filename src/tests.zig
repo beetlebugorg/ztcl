@@ -4787,3 +4787,34 @@ test "an index at the edge of 64 bits does not overflow in the list and string c
     };
     for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
 }
+
+test "the word break commands take a start at the edge of 64 bits" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The runner follows Tcl 9.1, where the start is a 64-bit integer.
+    try it.setTclVersion(.v9_1);
+    const cases = [_][2][]const u8{
+        // The two commands of the issue: an overflow with safety checks.
+        .{ "tcl_wordBreakAfter {ab cd} 9223372036854775807", "-1" },
+        .{ "tcl_startOfPreviousWord {ab cd} -9223372036854775808", "-1" },
+        // Each command at both edges.
+        .{ "tcl_wordBreakAfter {ab cd} -9223372036854775808", "2" },
+        .{ "tcl_wordBreakBefore {ab cd} 9223372036854775807", "3" },
+        .{ "tcl_wordBreakBefore {ab cd} -9223372036854775808", "-1" },
+        .{ "tcl_endOfWord {ab cd} 9223372036854775807", "-1" },
+        .{ "tcl_endOfWord {ab cd} -9223372036854775808", "2" },
+        .{ "tcl_startOfNextWord {ab cd} 9223372036854775807", "-1" },
+        .{ "tcl_startOfNextWord {ab cd} -9223372036854775808", "3" },
+        .{ "tcl_startOfPreviousWord {ab cd} 9223372036854775807", "3" },
+        // A start inside the text.
+        .{ "tcl_wordBreakAfter {ab cd} 0", "2" },
+        .{ "tcl_startOfPreviousWord {ab cd} 4", "3" },
+    };
+    for (cases) |c| {
+        std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0]))) catch |e| {
+            std.debug.print("in: {s}\n", .{c[0]});
+            return e;
+        };
+    }
+}
