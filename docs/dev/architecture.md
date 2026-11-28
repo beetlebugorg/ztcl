@@ -79,7 +79,7 @@ Each area is one folder. The file names below are the target names. Phase 2 of #
 | `src/wasm/` | wasm | `wasm_shell.zig`, `wasmbundle.zig`, `wasmdom.zig`, `wasmfiles.zig`, `wasmweb.zig`, `webasync.zig`, `webthread.zig`, `wasm_aot/`, `wasmrt/` |
 | `src/cext/` | cext | `cext/`, `cext_stubs.zig`, `wasm_cext.zig`, `libtcl.zig`, `libztcl.zig`, `tclstub.zig` |
 | `src/debug/` | debug | `debug.zig`, `debugmcp.zig`, `dap.zig`, `probe.zig`, `tape.zig` |
-| `src/cli/` | cli | `main.zig`, `buildcmd.zig`, `buildnative.zig`, `stripbuild.zig`, `stripscan.zig`, `macho.zig`, `compile.zig`, `compilecmd.zig`, `envcmd.zig`, `bugcmd.zig`, `wasi/run.zig`, `shell/` |
+| `src/cli/` | cli | `main.zig`, `buildcmd.zig`, `buildnative.zig`, `stripbuild.zig`, `stripscan.zig`, `macho.zig`, `compile.zig`, `compilecmd.zig`, `envcmd.zig`, `bugcmd.zig`, `benchcmd.zig`, `wasi/run.zig`, `shell/` |
 
 The tests of a module move with the module: `debug_tests.zig` goes to `src/debug/`, and `isolate_linux_tests.zig` goes to `src/isolate/`.
 
