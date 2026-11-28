@@ -279,7 +279,7 @@ const releaser = struct {
     var seq: std.atomic.Value(u32) = .init(0);
 
     fn io() std.Io {
-        return std.Io.Threaded.global_single_threaded.io();
+        return @import("procio.zig").io();
     }
 
     fn grab() void {

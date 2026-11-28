@@ -548,6 +548,24 @@ jobs:
   # timing of its sockets. The counts of io.test and chanio.test move by
   # one or two in the same way (issue 73), so their pass counts must stay
   # within 2 of the run without the JIT.
+  # The C API for iOS: the libraries of `zig build ios`, and their check
+  # in an iOS Simulator (tests/ios-sim.sh).
+  ios:
+    name: iOS library (macos-latest)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - name: Build and run in the simulator
+        run: |
+          export DEVELOPER_DIR=$(xcode-select -p)
+          zig build ios -Doptimize=ReleaseSafe
+          tests/ios-sim.sh
+
   jit-macos:
     name: JIT (macos-latest)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -1058,7 +1076,7 @@ jobs:
     if: always() && contains(needs.*.result, 'failure') && github.event_name == 'schedule'
     # Each job of the run: the failed job can be any of them, and the
     # others then have the result cancelled.
-    needs: [changes, modmap, quick, check-targets, test, cext, cext-wasm, build-native, android, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasi, wasm-engine, docs]
+    needs: [changes, modmap, quick, check-targets, test, cext, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasi, wasm-engine, docs]
     runs-on: ubuntu-latest
     permissions:
       issues: write

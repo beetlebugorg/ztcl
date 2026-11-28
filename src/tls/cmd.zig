@@ -56,7 +56,7 @@ fn eql(a: []const u8, b: []const u8) bool {
 }
 
 fn io() std.Io {
-    return std.Io.Threaded.global_single_threaded.io();
+    return @import("../procio.zig").io();
 }
 
 /// The store of the system, loaded at the first use.

@@ -231,6 +231,28 @@ _ = try it.eval("source //zipfs:/app/main.tcl");
 
 `mountBytes` reads the central directory and keeps a slice of `zip_bytes`, so the bytes must stay alive until the interpreter ends. A mount of your program has an empty file name, and `zipfs unmount` of it is an error. A child interp starts with no mounts. [Build a program](build.md) has the commands.
 
+## C and iOS
+
+`include/ztcl.h` is a C API for a native app. `zig build embed` writes `zig-out/lib/libztcl-embed.a` for this computer, and `zig build ios` writes it for iOS devices and for the arm64 and x86-64 simulators, in `zig-out/lib/ios/TARGET/`. Both write `zig-out/include/ztcl.h`. The iOS build needs Xcode: set `DEVELOPER_DIR` when `xcode-select` points to the command line tools.
+
+```c
+#include "ztcl.h"
+
+static void out(void *ctx, const char *bytes, size_t len) { fwrite(bytes, 1, len, stdout); }
+
+ztcl *h = ztcl_new();
+ztcl_set_output(h, out, NULL);
+ztcl_set_compute_limit(h, 10000000);
+if (ztcl_eval(h, "puts [expr {6*7}]", 17) != 0) fprintf(stderr, "%s\n", ztcl_result(h, NULL));
+ztcl_delete(h);
+```
+
+The interpreter has no capability, so no command reaches the files, the network, the processes, the clock, or the environment of the device, and `puts` goes to the function of `ztcl_set_output`. A handle is for one thread at a time.
+
+An iOS build has no JIT, so `ztcl_has_jit()` gives 0 and each proc runs in the interpreter. An App Store app cannot map memory that is both written and run. The iOS build also has no `ztcl::vt`: libghostty-vt needs the iOS SDK when the build is configured.
+
+`tests/ios-sim.sh` builds `tests/ios/smoke.c` against the simulator library and runs it in an iOS Simulator.
+
 ## WebAssembly
 
 `zig build wasm` makes `zig-out/lib/ztcl.wasm`. It exports a small C ABI:

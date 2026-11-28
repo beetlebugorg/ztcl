@@ -950,7 +950,7 @@ fn reapChild(b: *Bridge, ms: u32) bool {
 }
 
 fn threadIo() std.Io {
-    return std.Io.Threaded.global_single_threaded.io();
+    return @import("procio.zig").io();
 }
 
 fn failBridge(w: *Worker, b: *Bridge, st: anytype, text: []const u8) void {
