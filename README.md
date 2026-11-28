@@ -13,13 +13,17 @@ Modern Tcl for the AI era. ztcl is an alternative implementation of Tcl in Zig, 
 
 - **Designed with AI in mind.** `ztcl::agent` runs an LLM agent loop in an isolated thread with tools that are Tcl commands. A thread can run in its own microVM. `ztcl debug` serves MCP tools to an agent.
 - **Measured on real tasks.** On 9 real-world tasks, ztcl is 1.8 times as fast as `tclsh` 8.6.16 at the median, and slower on one (base64 end to end). It is faster than Python 3.14 on 6 of 11 tasks, and slower on base64, CSV, a regex over a web log, and word frequency. Go is faster on 7 of 11, and Zig on all 11. [bench/compare](bench/compare/README.md) has the programs, and [Performance](docs/performance.md) has the charts. A 50 times speedup over `tclsh` holds only for a narrow micro benchmark: an integer loop in one proc.
+- **A microVM for each thread.** `thread::create -isolation vm` runs a Tcl thread in its own Linux guest with no QEMU, on KVM, on Virtualization.framework, or on the Windows Hypervisor Platform. On KVM a guest thread starts in 9.6 ms. `-isolation process` runs a thread in the sandbox of the system. Put code that you do not trust in a VM.
+- **WebAssembly in two directions.** `ztcl compile --wasm` makes a module with a WebAssembly function for each proc of a script. `ztcl::wasm` is a wasm engine with its own JIT: it passes the full core spec suite and runs WASI programs of C, Rust, Zig, and TinyGo.
+- **A JIT.** Bytecode compiles to machine code for x86-64 and arm64 on Linux, macOS, and Windows.
+- **Batteries with no C library.** TLS 1.3, an HTTP/2 server engine, JSON, a typesetter with PDF output, and a terminal emulator.
 - **Safe by default.** A script has no file, socket, or process access until your program turns on a capability. The compute limit and the memory cap are exact.
 - **Small.** One static binary. Its one dependency outside the Zig standard library is libghostty-vt, which the build compiles from source into the binary for `ztcl::vt`.
 - **Portable.** Linux, macOS, Windows, WebAssembly in the browser, and Node.js.
 - **One binary for your program.** `ztcl build` puts the runtime and your scripts in one static binary for Linux, macOS, or Windows.
 - **Made for code from an agent.** The [Learn course](docs/learn/01-read-a-command.md) teaches Tcl to review agent code, and the [command reference](docs/reference/README.md) and its `api.json` give an agent each synopsis, error, and capability.
 
-Coming, each in an open issue: the isolation levels `wasm` and `vm-confidential` for threads ([#209](https://github.com/beetlebugorg/ztcl/issues/209)), ztcl as a host of wasm modules ([#202](https://github.com/beetlebugorg/ztcl/issues/202)), and https and an HTTP/2 server ([#27](https://github.com/beetlebugorg/ztcl/issues/27)).
+Coming, each in an open issue: the isolation levels `wasm` and `vm-confidential` for threads ([#209](https://github.com/beetlebugorg/ztcl/issues/209)), the rest of the WASI host ([#202](https://github.com/beetlebugorg/ztcl/issues/202)), and https with the HTTP/2 server ([#27](https://github.com/beetlebugorg/ztcl/issues/27)).
 
 ## Install
 
