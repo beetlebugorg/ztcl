@@ -482,7 +482,7 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     var it: tcl.Interp = undefined;
     try it.init(h.gpa);
     it.output = .{ .ctx = out, .write = write };
-    it.mem_limit = 2 << 30;
+    it.mem_limit = tcl.envcmd.default_mem;
     tcl.vfs.mountBytes(&it, "app", "", payload) catch |e| {
         try out.print("{s}: the payload is not a valid zip archive: {s}\n", .{ exe, @errorName(e) });
         out.flush() catch {};
@@ -576,6 +576,39 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
         out_w.interface.print("ztcl {s}\n", .{tcl.version}) catch {};
         out_w.interface.flush() catch {};
+        return;
+    }
+    // `ztcl env` prints the settings of the host and of the build.
+    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "env")) {
+        var out_buf: [4096]u8 = undefined;
+        var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
+        const out = &out_w.interface;
+        const envcmd = tcl.envcmd;
+        // The facts of the runner: the Tcl release and the JIT state of
+        // an interpreter after ZTCL_TCL and ZTCL_JIT.
+        var facts: envcmd.Facts = .{};
+        if (init.environ_map.get("ZTCL_TCL")) |v| facts.tcl = tcl.interp.TclVersion.parse(v) orelse facts.tcl;
+        {
+            var it: tcl.Interp = undefined;
+            try it.init(init.gpa);
+            defer it.deinit();
+            const off = if (init.environ_map.get("ZTCL_JIT")) |v| std.mem.eql(u8, v, "off") else false;
+            facts.jit = it.jit != null and !off;
+        }
+        const words = try arena.alloc([]const u8, args.len - 2);
+        for (args[2..], words) |w, *d| d.* = w;
+        var bad: []const u8 = "";
+        const text = envcmd.render(arena, try envcmd.settings(arena, facts), words, &bad) catch |e| {
+            switch (e) {
+                error.UnknownSetting => try out.print("ztcl env: no setting has the name {s}\n", .{bad}),
+                error.Usage => try out.print("usage: ztcl env ?-json | NAME ...?\n", .{}),
+                error.OutOfMemory => return e,
+            }
+            out.flush() catch {};
+            std.process.exit(if (e == error.Usage) 64 else 1);
+        };
+        out.writeAll(text) catch {};
+        out.flush() catch {};
         return;
     }
     if (args.len > 1 and std.mem.eql(u8, args[1], "compile") and isPointCompile(args[2..])) {
@@ -675,7 +708,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
     defer it.deinit();
     defer report(&it);
     it.output = .{ .ctx = out, .write = write };
-    it.mem_limit = 2 << 30;
+    it.mem_limit = tcl.envcmd.default_mem;
     // The path lives as long as the process, so it is in the arena: in
     // `h.gpa` the leak check at exit found it, and in a sandbox child of
     // Windows with no console the report of the leak raised

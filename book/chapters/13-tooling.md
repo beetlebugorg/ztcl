@@ -148,14 +148,32 @@ This is on purpose. With no capability on, the output of a script depends only o
 
 You still need the facts of the host and of the build when you report a bug or compare a benchmark: the target, the state of the JIT, the default limits, and the modules in the binary. The command for this is `ztcl env`.{^environment}
 
-> [!MISSING]
-> `ztcl env` (issue #564) prints these settings as `NAME=value` lines, `ztcl env NAME` prints one value, and `ztcl env -json` prints a JSON object for tools and agents.
+`ztcl env` prints each setting as a line `NAME=value`:
 
 ```sh
-$ ztcl env                      # each setting
-$ ztcl env ZTCL_TARGET ZTCL_JIT # only these values
-$ ztcl env -json                # one JSON object
+$ ztcl env
+ZTCL_VERSION=1.0.0-beta.2
+ZTCL_COMMIT=abc1234
+ZTCL_TARGET=x86_64-linux-musl
+ZTCL_MODE=fast
+ZTCL_TCL=9.1.0
+ZTCL_JIT=on
+ZTCL_JIT_THRESHOLD=2
+ZTCL_COMPUTE=unlimited
+ZTCL_MEM=2147483648
+ZTCL_ALLOW=
+ZTCL_MODULES=ztcl::json ztcl::vt ztcl::text
+```
+
+`ZTCL_TCL` and `ZTCL_JIT` follow the variables of the same names in the environment, and the other values come from the build. The list of `ZTCL_MODULES` depends on the build. With names, the command prints only their values, one on each line, and `-json` prints one JSON object for tools and agents:
+
+```sh
+$ ztcl env ZTCL_TARGET ZTCL_JIT
+x86_64-linux-musl
+on
+$ ztcl env -json
+{"ZTCL_VERSION":"1.0.0-beta.2","ZTCL_COMMIT":"abc1234", ...}
 ```
 
 > [!HINT]
-> Until `ztcl env` is in, give the output of `ztcl` with `info patchlevel`, the name of the release archive, and the `zig build` flags in a bug report.
+> Give the output of `ztcl env` in a bug report.
