@@ -2371,6 +2371,13 @@ test "the network policy of socket: allowlist, ranges, ports, and peers" {
     // for a connection that the script made with the name.
     try std.testing.expect(sock.permits(p, sys.parseAddr("203.0.113.5").?, 8080, "Example.Test"));
     try std.testing.expect(!sock.permits(p, sys.parseAddr("203.0.113.5").?, 8080, "other.test"));
+    // A pattern `*.SUFFIX` allows each name below SUFFIX, not SUFFIX.
+    const w = (try sock.parsePolicy(a, "allow=*.example.test:443")).?;
+    try std.testing.expect(sock.permits(w, sys.parseAddr("203.0.113.5").?, 443, "api.Example.test"));
+    try std.testing.expect(sock.permits(w, sys.parseAddr("203.0.113.5").?, 443, "a.b.example.test"));
+    try std.testing.expect(!sock.permits(w, sys.parseAddr("203.0.113.5").?, 443, "example.test"));
+    try std.testing.expect(!sock.permits(w, sys.parseAddr("203.0.113.5").?, 443, "badexample.test"));
+    try std.testing.expect(!sock.permits(w, sys.parseAddr("203.0.113.5").?, 80, "api.example.test"));
     try std.testing.expect(!sock.permits(p, sys.parseAddr("203.0.113.5").?, 8080, null));
     try std.testing.expect(!sock.permits(p, lo4, 80, null));
     try std.testing.expect((try sock.parsePolicy(a, "allow=1.2.3.4/40")) == null);
