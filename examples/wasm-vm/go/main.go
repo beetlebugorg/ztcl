@@ -1,5 +1,5 @@
 // A WebAssembly module in Go (TinyGo) that starts a Linux guest through
-// the import family `vm` of ztcl::wasm::host (wit/vm.wit), runs a command
+// the import family `vm` of ztcl::wasm::host (wit/host/vm.wit), runs a command
 // in it, prints the output, and deletes the guest.
 //
 // Build: tinygo build -target=wasm-unknown -opt=z -no-debug -o vm-go.wasm .

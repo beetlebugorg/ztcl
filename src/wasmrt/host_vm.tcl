@@ -1,5 +1,5 @@
 # The import family `vm` of ztcl::wasm::host: Linux guests of ztcl::vm
-# for a WebAssembly module. wit/vm.wit has the interface.
+# for a WebAssembly module. wit/host/vm.wit has the interface.
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Each import is a call of `ztcl::vm` in the interpreter of the host, so

@@ -56,6 +56,11 @@ interface vm {
         state,
     }
 
+    // A range of the memory of the module that the host fills: a
+    // pointer and a capacity, as the core types above say. The host
+    // writes at most the capacity.
+    type buffer = list<u8>;
+
     // The value of `status`, from 0.
     enum state { created, starting, running, pausing, paused, stopping, stopped, error }
 

@@ -1,5 +1,5 @@
 //! A WebAssembly module in Rust that starts a Linux guest through the
-//! import family `vm` of ztcl::wasm::host (wit/vm.wit), runs a command in
+//! import family `vm` of ztcl::wasm::host (wit/host/vm.wit), runs a command in
 //! it, prints the output, and deletes the guest.
 //!
 //! Build: cargo build --release --target wasm32-unknown-unknown
