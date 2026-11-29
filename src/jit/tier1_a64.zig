@@ -725,7 +725,7 @@ pub const Emitter = struct {
     }
 
     fn lsetDrop(e: *Emitter, pc: u32) Error!void {
-        if (e.code.named) return e.plain(.lset_drop, pc);
+        if (e.code.named or e.code.ins[pc].x != 0) return e.plain(.lset_drop, pc);
         const s = e.s;
         const l = e.l;
         const i = e.code.ins[pc];

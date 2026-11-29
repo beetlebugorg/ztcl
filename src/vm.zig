@@ -112,8 +112,8 @@ pub const Op = enum(u8) {
     lassign,
     /// `lassign` with no result: the list leaves the stack.
     lassign_drop,
-    /// `lset` on slot `a` with the index and the value on the stack, for
-    /// command site `b`. The result is the new list.
+    /// `lset` on slot `a` with `x + 1` index words and the value on the
+    /// stack, for command site `b`. The result is the new list.
     lset,
     /// `lset` with no result. The cell then owns the list.
     lset_drop,
@@ -282,6 +282,8 @@ const max_append = 8;
 pub const max_lists = 64;
 /// The most indexes of a compiled `lindex` (`lindex_multi`).
 pub const max_indexes = 16;
+/// The most index words of a compiled `lset`.
+pub const max_lset = 8;
 
 const Loop = struct {
     body_depth: u32,
@@ -1008,15 +1010,15 @@ const Compiler = struct {
             return c.compileLassign(cmd);
         } else if (eql(u8, name, "lset")) {
             // Slots of a proc only: a named cell has no owned form.
-            if (c.named or n != 4 or nameWord(cmd, 1) == null) return false;
+            // One index word, or up to `max_lset` index words.
+            if (c.named or n < 4 or n - 3 > max_lset or nameWord(cmd, 1) == null) return false;
             const drop = c.arm_drop;
             const base = c.depth;
             const g = try c.emit(.{ .op = .guard });
             const start = c.here();
             const s = try c.slot(nameWord(cmd, 1).?);
-            try c.compileWord(&cmd.words[2]);
-            try c.compileWord(&cmd.words[3]);
-            _ = try c.emit(.{ .op = if (drop) .lset_drop else .lset, .a = s, .b = try c.site(cmd) });
+            for (cmd.words[2..]) |*w| try c.compileWord(w);
+            _ = try c.emit(.{ .op = if (drop) .lset_drop else .lset, .x = @intCast(n - 4), .a = s, .b = try c.site(cmd) });
             try c.closeGuard(cmd, base, g, start);
             if (drop) try c.armDropped();
             return true;
@@ -2243,6 +2245,7 @@ pub inline fn opLassignDrop(comptime named: bool, it: *Interp, f: *Frame, code: 
 }
 
 inline fn lsetOp(comptime drop: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+    if (i.x != 0) return lsetPath(drop, it, f, code, stack, sp, i);
     const cell = f.vars.items[i.a].cell.target();
     if (try more.lsetOwned(it, cell, stack[sp - 2], stack[sp - 1])) {
         if (!drop) {
@@ -2255,6 +2258,30 @@ inline fn lsetOp(comptime drop: bool, it: *Interp, f: *Frame, code: *const Code,
         const argv = [4]Value{ site.words[0].kind.lit, site.words[1].kind.lit, stack[sp - 2], stack[sp - 1] };
         const r = try more.cmdLset(it, &argv, site);
         if (!drop) stack[sp - 2] = r;
+    }
+}
+
+/// `lset` with `i.x + 1` index words: `more.lsetOwnedPath` writes in
+/// place, with the copy rules of the general command, and each other
+/// case runs the general command.
+noinline fn lsetPath(comptime drop: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+    const n: u32 = @as(u32, i.x) + 1;
+    const vals = stack[sp - n - 1 .. sp];
+    const cell = f.vars.items[i.a].cell.target();
+    if (try more.lsetOwnedPath(it, cell, vals[0..n], vals[n])) {
+        if (!drop) {
+            const out = cell.v.owned;
+            cell.v = .{ .val = out };
+            vals[0] = out;
+        }
+    } else {
+        const site = code.sites[i.b];
+        var argv: [max_lset + 3]Value = undefined;
+        argv[0] = site.words[0].kind.lit;
+        argv[1] = site.words[1].kind.lit;
+        @memcpy(argv[2..][0 .. n + 1], vals);
+        const r = try more.cmdLset(it, argv[0 .. n + 3], site);
+        if (!drop) vals[0] = r;
     }
 }
 
@@ -2838,7 +2865,7 @@ fn exec(comptime named: bool, it: *Interp, code: *const Code, stack: [*]Value, p
             },
             .lset => {
                 try opLset(named, it, f, code, stack, sp, i);
-                sp -= 1;
+                sp -= 1 + @as(u32, i.x);
                 pc += 1;
                 i = &ins[pc];
                 continue :sw i.op;
@@ -2859,7 +2886,7 @@ fn exec(comptime named: bool, it: *Interp, code: *const Code, stack: [*]Value, p
             },
             .lset_drop => {
                 try opLsetDrop(named, it, f, code, stack, sp, i);
-                sp -= 2;
+                sp -= 2 + @as(u32, i.x);
                 pc += 1;
                 i = &ins[pc];
                 continue :sw i.op;
