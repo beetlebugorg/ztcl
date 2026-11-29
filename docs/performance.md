@@ -12,22 +12,22 @@ python3 -I bench/compare/run.py
 python3 -I bench/compare/chart.py
 ```
 
-| Task | ztcl | ztcl `--no-jit` | tclsh 8.6.16 | Python 3.14 | Go 1.26 | Zig 0.17 |
-|---|---:|---:|---:|---:|---:|---:|
-| base64, 16 MiB | 136 | 136 | 186 | 81.0 | 40.1 | 25.3 |
-| JSON, 25 MB | 268 | 266 | n/a | 543 | 412 | 152 |
-| CSV, 1,000,000 rows | 1,915 | 1,955 | 20,090 | 1,424 | 306 | 104 |
-| Web log regex, 200,000 lines | 994 | 999 | 1,830 | 231 | 271 | 19.8 |
-| Word frequency, 20 MB | 1,099 | 1,074 | 1,998 | 698 | 312 | 74.5 |
-| Format 1,000,000 lines | 288 | 290 | 1,463 | 961 | 366 | 85.9 |
-| HTML template, 100,000 rows | 86.3 | 89.5 | 218 | 344 | 281 | 15.5 |
-| Sort 1,000,000 integers | 376 | 379 | 525 | 540 | 131 | 76.6 |
-| Sort 1,000,000 strings | 479 | 479 | 622 | 528 | 288 | 309 |
-| HTTP server, requests/s | 52,425 | 52,074 | 38,781 | 12,975 | 36,239 | 64,710 |
-| 20 TLS 1.3 connections | 59.2 | 56.5 | n/a | 68.4 | 37.6 | 53.3 |
-| Hello world | 2.13 | 1.98 | 2.96 | 11.9 | 1.91 | 1.28 |
-| Micro: fib(30) | 88.9 | 160 | 566 | 118 | 5.53 | 3.81 |
-| Micro: n-body, 50,000 steps | 490 | 551 | 907 | 318 | 5.93 | 2.95 |
+| Task | ztcl | tclsh 8.6.16 | Python 3.14 | Go 1.26 | Zig 0.17 |
+|---|---:|---:|---:|---:|---:|
+| base64, 16 MiB | 136 | 186 | 81.0 | 40.1 | 25.3 |
+| JSON, 25 MB | 268 | n/a | 543 | 412 | 152 |
+| CSV, 1,000,000 rows | 1,915 | 20,090 | 1,424 | 306 | 104 |
+| Web log regex, 200,000 lines | 994 | 1,830 | 231 | 271 | 19.8 |
+| Word frequency, 20 MB | 1,099 | 1,998 | 698 | 312 | 74.5 |
+| Format 1,000,000 lines | 288 | 1,463 | 961 | 366 | 85.9 |
+| HTML template, 100,000 rows | 86.3 | 218 | 344 | 281 | 15.5 |
+| Sort 1,000,000 integers | 376 | 525 | 540 | 131 | 76.6 |
+| Sort 1,000,000 strings | 479 | 622 | 528 | 288 | 309 |
+| HTTP server, requests/s | 52,425 | 38,781 | 12,975 | 36,239 | 64,710 |
+| 20 TLS 1.3 connections | 59.2 | n/a | 68.4 | 37.6 | 53.3 |
+| Hello world | 2.13 | 2.96 | 11.9 | 1.91 | 1.28 |
+| Micro: fib(30) | 88.9 | 566 | 118 | 5.53 | 3.81 |
+| Micro: n-body, 50,000 steps | 490 | 907 | 318 | 5.93 | 2.95 |
 
 n/a: the core of Tcl 8.6 has no JSON parser and no TLS. tclsh with tcllib and tcltls can do both, and the host had neither.
 
