@@ -118,7 +118,7 @@ What compiles:
 
 - A proc body compiles at the first call. Each plain local name has a slot: its index in `Frame.vars`. The parameters come first. The call makes the other cells with no value.
 - A script outside a proc compiles at its second run. Its variables use names, each with a hint, because the frame is not known.
-- Each command with a literal name and a known form runs inline: `set`, `incr`, `append`, `lappend`, `expr`, `if`, `while`, `for`, `foreach` and `lmap` with literal variable lists and a literal body (one list, or up to 64 lists), `return`, `break`, `continue`, `dict incr`, `dict set`, `llength`, `lindex` with up to 16 indexes, `string length`, `string index`, `lassign` with 1 to 8 literal plain names, `lset` with one index in a proc body, and `switch` with literal patterns and bodies (see below).
+- Each command with a literal name and a known form runs inline: `set`, `incr`, `append`, `lappend`, `expr`, `if`, `while`, `for`, `foreach` and `lmap` with literal variable lists and a literal body (one list, or up to 64 lists), `return`, `break`, `continue`, `dict incr`, `dict set`, `llength`, `lindex` with up to 16 indexes, `string length`, `string index`, `lassign` with 1 to 8 literal plain names, `lset` with 1 to 8 index words in a proc body, and `switch` with literal patterns and bodies (see below).
 - A braced expression becomes stack instructions with an integer fast path. The functions and the array elements use the tree of `expr.zig`.
 - All other commands push their words and use `invoke`. A word with `{*}` uses the general path.
 
@@ -141,7 +141,7 @@ A cell that holds the canonical text of an integer gets the integer when a compa
 
 `lindex` with two or more indexes is `lindex_slots` when the list is a plain variable and each index is a plain variable or a literal: the instruction reads the cells in the order of the words, and a list in an owned cell stays owned. Each other form pushes its words for `lindex_multi`. Both walk the items with no copy while each index is an integer inside its list, and run `cmds.cmdLindex` from the start for each other case.
 
-`lassign` writes each item to a slot with the store rules of `foreach_next` and pushes the list of the items that are left. `lassign_drop` pushes nothing. `lset` and `lset_drop` call `more.lsetOwned`: the first call on a cell copies the list and the cell owns the copy, and each later call writes in place. An index outside the list, a cell that is not plain, or an error goes to the general command. A result that the script uses ends the ownership.
+`lassign` writes each item to a slot with the store rules of `foreach_next` and pushes the list of the items that are left. `lassign_drop` pushes nothing. `lset` and `lset_drop` with one index word call `more.lsetOwned`, and with more index words `more.lsetOwnedPath`, as the general command does: the first call on a cell copies the list and the cell owns the copy, and each later call writes in place. An index outside the list, a cell that is not plain, or an error goes to the general command. A result that the script uses ends the ownership.
 
 `store_elem` is `set name(index) value` for a literal plain name. It writes the element in the map of the array with no full name. A cell with a trace, a link to an element, or a scalar value goes to `setVar` with the full name.
 

@@ -1474,6 +1474,28 @@ test "tier 2: the kind of a lindex_slots item, and an item of another kind" {
     , 1);
 }
 
+test "the verifier fails an lset with a bad count of indexes" {
+    const it = try newInterp();
+    defer freeInterp(it);
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try defineProcs(it, "proc g {m i} { lset m $i 0 x; set r [lset m 0 $i y]; list $m $r }");
+    const code = try procCode(it, "g");
+    try testing.expect(try verifies(code));
+    for ([_]vm.Op{ .lset, .lset_drop }) |op| {
+        for ([_]u8{ 0, 2, vm.max_lset }) |x| {
+            var m = try Mutable.init(a, code);
+            m.ins[m.find(op)].x = x;
+            try testing.expect(!try verifies(&m.code));
+        }
+    }
+    try same(
+        \\proc g {m i} { lset m $i 0 x; set r [lset m 0 $i y]; list $m $r [catch {lset m 9 0 z} e] $e }
+        \\list [g {{1 2} {3 4}} 1] [g {{1 2} {3 4}} 0]
+    , 1);
+}
+
 test "the verifier fails a bad lindex_multi" {
     const it = try newInterp();
     defer freeInterp(it);

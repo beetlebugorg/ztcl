@@ -1067,6 +1067,19 @@ test "the bytecode: lindex with several indexes" {
     });
 }
 
+test "the bytecode: lset with several indexes" {
+    try check(&.{
+        .{ "proc t {} {set m {{1 2} {3 4}}; set c $m; lset m 1 0 x; lset m 0 1 y; list $m $c}; t; t", "{{1 y} {x 4}} {{1 2} {3 4}}" },
+        .{ "proc t {} {set m {{1 2} {3 {4 5}}}; set r [lset m 1 1 0 z]; list $r $m}; t", "{{1 2} {3 {z 5}}} {{1 2} {3 {z 5}}}" },
+        .{ "proc t {} {set m {{1 2} {3 4}}; list [catch {lset m 5 0 x} e] $e [catch {lset m 0 bad x} e] $e [catch {lset m 0 2 x} e] $e $m}; t", "1 {list index out of range} 1 {bad index \"bad\": must be integer?[+-]integer? or end?[+-]integer?} 0 {{1 2 x} {3 4}} {{1 2 x} {3 4}}" },
+        .{ "proc t {} {set a(1) x; list [catch {lset a 0 0 x} e] $e}; t", "1 {can't read \"a\": variable is array}" },
+        .{ "set gm {{a b} {c d}}; proc t {} {upvar #0 gm m; lset m 1 1 q; set m}; list [t] $gm", "{{a b} {c q}} {{a b} {c q}}" },
+        .{ "proc t {} {set m {{1 2} {3 4}}; set row [lindex $m 1]; lset m 1 0 x; list $m $row}; t; t", "{{1 2} {x 4}} {3 4}" },
+        .{ "proc t {} {set m [lrepeat 3 [lrepeat 3 0]]; for {set i 0} {$i < 3} {incr i} {for {set j 0} {$j < 3} {incr j} {lset m $j $i [expr {$i*3+$j}]}}; set m}; t", "{0 3 6} {1 4 7} {2 5 8}" },
+        .{ "proc t {} {set m {{1 2} {3 4}}; lset m 1 end y; lset m end 0 z; lset m {0 0} w; set m}; t", "{w 2} {z y}" },
+    });
+}
+
 test "a literal word with the text of a double keeps its string" {
     try check(&.{
         .{ "proc t {} {set l [lrepeat 2 0.0]; list $l [string length [lindex $l 0]] [string is double [lindex $l 0]] [catch {lindex {a b} 0.0} e] $e}; t; t", "{0.0 0.0} 3 1 1 {bad index \"0.0\": must be integer?[+-]integer? or end?[+-]integer?}" },
