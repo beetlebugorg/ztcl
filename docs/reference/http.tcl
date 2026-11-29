@@ -114,7 +114,7 @@ command http {
             summary {Sends a POST request with QUERY as its body.}
             description {The body of the request is QUERY, with the type of `-type`, so the method is POST. Make the text of a form with `http::formatQuery`.}
             example {http::data [http::geturl $url/form -query [http::formatQuery a 1 b 2]]} {POST /form a=1&b=2}
-            error {http::geturl $url -query a -querychannel stdin} {Unable to determine size of querychannel data} NONE -note {A request has one body: -query or -querychannel.}
+            error {http::geturl $url -query} {Missing value for option -query} NONE
         }
         option -querychannel {
             value CHANNEL

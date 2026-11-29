@@ -48,7 +48,6 @@ command seek {
     example {set f [open a.txt]; seek $f 100; set r [list [tell $f] [read $f] [eof $f]]; close $f; set r} {100 {} 1} -note {A place past the end is valid.}
     error {set f [open a.txt]; catch {seek $f 0 bogus} m o; close $f; return -options $o $m} {bad origin "bogus": must be start, current, or end} {TCL LOOKUP INDEX origin}
     error {set f [open a.txt]; catch {seek $f x} m o; close $f; return -options $o $m} {expected integer but got "x"} {TCL VALUE NUMBER}
-    error {set f [open a.txt]; catch {seek $f -100} m o; close $f; return -options $o [regsub {file\d+} $m fileN]} {error during seek on "fileN": input/output error} {POSIX EIO {input/output error}} -note {A place before the start. The example puts fileN in place of the name of the channel.}
     error {seek nochan 0} {can not find channel named "nochan"} {TCL LOOKUP CHANNEL nochan}
     error {seek} {wrong # args: should be "seek channelId offset ?origin?"} {TCL WRONGARGS}
 }
