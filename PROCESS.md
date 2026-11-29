@@ -9,8 +9,8 @@ The model has two aims: many small changes go in each day, and `main` stays corr
 | Role | Count | Model | Machine |
 |---|---|---|---|
 | Owner | 1 | a person | any |
-| Coordinator | 1 | the most capable model (Fable) | Linux |
-| Worker | 1 for each platform | a cheaper model (Opus) | Linux, macOS, Windows |
+| Coordinator | 1 | the most capable model | Linux |
+| Worker | 1 for each platform | a cheaper model | Linux, macOS, Windows |
 | Subagent | 3 at most on one machine | the model of a worker | the machine of its parent |
 
 ### The owner
