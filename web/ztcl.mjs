@@ -115,7 +115,7 @@ export class Interp {
     return self;
   }
 
-  constructor(instance, { computeLimit = null, memLimit = null, onOutput = null, allow = [], point = false, domRoot = null, now = null, zone = null, packages = null, tcl = null, files = null, onEvents = null, domComputeLimit = 1000000, webComputeLimit = 1000000, webRoot = globalThis, web = null } = {}) {
+  constructor(instance, { computeLimit = null, memLimit = null, onOutput = null, allow = [], point = false, domRoot = null, now = null, zone = null, localZone = null, packages = null, tcl = null, files = null, onEvents = null, domComputeLimit = 1000000, webComputeLimit = 1000000, webRoot = globalThis, web = null } = {}) {
     this.x = instance.exports;
     this.h = this.x.ztcl_new();
     if (!this.h) throw new Error("ztcl_new: out of memory");
@@ -138,9 +138,12 @@ export class Interp {
     if (memLimit != null) this.memLimit = memLimit;
     // `clock` reads the time of the host (`now`, milliseconds since 1970,
     // Date.now by default) and the TZif bytes of a zone (`zone(name)`,
-    // a Uint8Array or null).
+    // a Uint8Array or null). The local zone is the zone of the person at
+    // the page (`localZone`, the zone of Intl by default), with the bytes
+    // of `zone`.
     this._now = now ?? (() => Date.now());
     this._zoneOf = zone;
+    this._localZone = localZone;
     if (allow.includes("clock")) {
       if (!this.x.ztcl_clock_allow) throw new Error("clock: this module has no clock (use ztcl-host.wasm)");
       if (this.x.ztcl_clock_allow(this.h) !== 0) throw new Error("ztcl_clock_allow: out of memory");
@@ -419,9 +422,13 @@ export class Interp {
     if (this.onOutput) this.onOutput(text);
   }
 
-  // The import `ztcl_host.zone`: the TZif bytes of a zone name.
+  // The import `ztcl_host.zone`: the TZif bytes of a zone name. The empty
+  // name is the local zone.
   _zone(ptr, len) {
-    const bytes = this._zoneOf?.(this._text(ptr, len));
+    let name = this._text(ptr, len);
+    if (name === "") name = this._localZone ?? globalThis.Intl?.DateTimeFormat().resolvedOptions().timeZone ?? "";
+    if (name === "") return 1;
+    const bytes = this._zoneOf?.(name);
     if (!bytes || !bytes.length) return 1;
     const p = this.x.ztcl_alloc(bytes.length);
     if (!p) return 1;

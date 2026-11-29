@@ -82,6 +82,9 @@ tcl.close();
 | `options.webRoot` | The global object of the paths of `web::root`, `globalThis` by default. |
 | `interp.runEvents(now)` | With `ztcl-host.wasm` and `allow: ["event"]`: runs the events (`after`, `after idle`) that are due at `now`, as `update` runs them. `now` is in milliseconds on the clock of `options.now` (`Date.now` by default), and it can be left out. Returns `{ ok, result, output }`. After each `eval` and each run, a timer of `setTimeout` calls it at the time of the next event. `vwait` and `after ms` with no script give an error, because a call into wasm cannot wait for the page. |
 | `options.onEvents(r)` | Gets the `{ ok, result, output }` of each run of the events from the timer. |
+| `options.now()` | With `ztcl-host.wasm` and `allow: ["clock"]`: the time of `clock` in milliseconds since 1970. The default is `Date.now`. |
+| `options.zone(name)` | With `allow: ["clock"]`: the TZif bytes of a zone name, such as `America/New_York`, as a `Uint8Array`, or `null`. With no `zone`, each zone but UTC and the fixed offsets is an error, and the local zone is UTC. |
+| `options.localZone` | The name of the local zone of `clock`. The default is the zone of the browser of the person at the page, from `Intl.DateTimeFormat().resolvedOptions().timeZone`; `zone` gives its bytes. |
 | `interp.run()` | Runs the scripts of a bundle. Returns `{ ok, result, output }`. |
 | `interp.bundleSize` | The bytes of the scripts and files of a bundle, or 0. |
 | `run(source, options)` | Makes an interpreter for the bundle `source`, runs its scripts, and frees it. Returns a promise of `{ ok, result, output }`. |
