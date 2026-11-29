@@ -2,8 +2,8 @@
 //!
 //! Each kernel is a generic function over the element type (f32, f64, or
 //! i32) and works on raw pointers. The caller checks each size and each
-//! index before the call. The kernels of the wasm module of the AI
-//! prototype have the same code, so the two give the same bits.
+//! index before the call. The kernels have no state and no host call, so
+//! a build of this file for wasm32-freestanding gives the same bits.
 //!
 //! Algorithms:
 //! - `binop` broadcasts two operands of one rank. A dimension of size 1 gets
@@ -24,9 +24,13 @@
 //!   differ from the sum from the first element to the last.
 //! - The random generator is splitmix64 (Steele, Lea, Flood 2014, public
 //!   domain reference code by Vigna). Normal values use Box-Muller.
-//! - The math functions (exp, log, pow, tanh, sin, cos) are the software
-//!   functions of the Zig standard library and compiler-rt, so the bits do
-//!   not depend on a host libm.
+//! - The math functions: `pow` and `tanh` are the Zig code of
+//!   `std.math`. `exp`, `log`, `sin`, and `cos` are the builtins of Zig,
+//!   which call the code of compiler-rt in a build with no libc, and the
+//!   libm of the host in a build that links libc (libztcl, `-Dcext`), as
+//!   the same functions of `expr` do. In such a build their bits can
+//!   differ between two hosts. Each build on one host gives the same bits
+//!   on each run, so rule 4 holds for a host and a build.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -304,6 +308,12 @@ pub fn transpose(comptime T: type, a: [*]const T, out: [*]T, rows: usize, cols: 
     }
 }
 
+/// The mean of an i32 sum of `n` elements, toward zero. The count can be
+/// above 2**31, so the division is in i64, and the quotient fits in i32.
+pub fn meanInt(s: i32, n: usize) i32 {
+    return @intCast(@divTrunc(@as(i64, s), @as(i64, @intCast(n))));
+}
+
 pub fn reduce(comptime T: type, op: RedOp, a: [*]const T, out: [*]T, outer: usize, n: usize, inner: usize) void {
     const int = comptime isInt(T);
     const Acc = if (int) i32 else f64;
@@ -319,7 +329,7 @@ pub fn reduce(comptime T: type, op: RedOp, a: [*]const T, out: [*]T, outer: usiz
                         if (int) s +%= v else s += v;
                     }
                     if (op == .mean and n != 0) {
-                        if (int) s = @divTrunc(s, @as(i32, @intCast(n))) else s /= @floatFromInt(n);
+                        if (int) s = meanInt(s, n) else s /= @floatFromInt(n);
                     }
                     out[dst] = if (int) s else @floatCast(s);
                 },
@@ -340,7 +350,9 @@ pub fn reduce(comptime T: type, op: RedOp, a: [*]const T, out: [*]T, outer: usiz
                     }
                     if (op == .argmax) {
                         const oi: [*]i32 = @ptrCast(@alignCast(out));
-                        oi[dst] = @intCast(at);
+                        // The caller checks that the axis has at most
+                        // 2**31 elements.
+                        oi[dst] = std.math.cast(i32, at) orelse std.math.maxInt(i32);
                     } else out[dst] = best;
                 },
             }

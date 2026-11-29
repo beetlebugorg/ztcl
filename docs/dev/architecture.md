@@ -43,7 +43,7 @@ Measured with `zig run tools/modmap.zig` on main at `ad53887` (2026-11-27).
 | thread | 6 | 4,779 | The capability `thread`: groups, messages, pools, shared variables, mutexes, and channels between threads. |
 | isolate | 7 | 5,017 | Isolated threads: the broker, the protocol, and the sandbox of each OS. |
 | stdlib | 45 | 14,324 | Libraries with no Tcl in them: `aio`, crypto kernels, HTTP/2, TLS, inflate, zip, and the WebAssembly writer. |
-| stdcmd | 9 | 3,334 | The commands of the batteries on those libraries: `ztcl::json`, `ztcl::tls`, and `ztcl::vt`. |
+| stdcmd | 9 | 3,334 | The commands of the batteries on those libraries: `ztcl::json`, `ztcl::tls`, and `ztcl::vt`. `ztcl::tensor` (`src/tensor/cmd.zig`) came after the count. |
 | vm | 21 | 16,554 | `ztcl::vm`: the monitors on KVM, the Windows Hypervisor Platform, and Virtualization.framework, virtio, the NAT, and the signed guest images. |
 | wasm | 16 | 9,698 | The WebAssembly library, its files and channels, its threads, the host commands `dom` and `web::`, the AOT compiler, and the WebAssembly runtime `ztcl::wasm`. |
 | cext | 28 | 15,365 | C packages: the stubs table, the C API of Tcl 8.6, libztcl, and the bridge in WebAssembly. |
@@ -74,12 +74,15 @@ Each area is one folder. The file names below are the target names. Phase 2 of #
 | `src/thread/` | thread | `thread.zig`, `threadcmd.zig`, `tpool.zig`, `tsv.zig`, `tsync.zig`, `tchan.zig` |
 | `src/isolate/` | isolate | `isobroker.zig`, `isoproto.zig`, `isothread.zig`, `isovm.zig`, `isolate_linux.zig`, `isolate_mac.zig`, `isolate_windows.zig` |
 | `src/stdlib/` | stdlib, stdcmd | `aio/`, `crypto/`, `h2/`, `tls/`, `json/`, `vt.zig`, `procio.zig`, and `zip/` with `zipread.zig`, `zipwrite.zig`, `inflate.zig` |
+| `src/tensor/` | core, stdlib, stdcmd | `value.zig` (core: the tensor kind of `Value`), `kernels.zig` (stdlib: the numeric kernels), `cmd.zig` (stdcmd: `ztcl::tensor`), `tests.zig` |
 | `src/stdlib/wasmbin/` | stdlib | `wasm_out.zig`, `wasm_link.zig` |
 | `src/vm/` | vm | `microvm.zig`, `kvm.zig`, `whp.zig`, `vz.zig`, `vmagent.zig`, `vmimage.zig`, `vmstore.zig`, and the folder `vm/` of today |
 | `src/wasm/` | wasm | `wasm_shell.zig`, `wasmbundle.zig`, `wasmdom.zig`, `wasmfiles.zig`, `wasmweb.zig`, `webasync.zig`, `webthread.zig`, `wasm_aot/`, `wasmrt/` |
 | `src/cext/` | cext | `cext/`, `cext_stubs.zig`, `wasm_cext.zig`, `libtcl.zig`, `libztcl.zig`, `tclstub.zig` |
 | `src/debug/` | debug | `debug.zig`, `debugmcp.zig`, `dap.zig`, `probe.zig`, `tape.zig` |
 | `src/cli/` | cli | `main.zig`, `buildcmd.zig`, `buildnative.zig`, `stripbuild.zig`, `stripscan.zig`, `macho.zig`, `compile.zig`, `compilecmd.zig`, `envcmd.zig`, `bugcmd.zig`, `benchcmd.zig`, `wasi/run.zig`, `shell/` |
+
+`src/tensor/` has three areas in one folder. The value file is core, because `value.zig` imports it for the tensor kind of `Value`, and it imports nothing of the interpreter. It stays beside the kernels and the commands of the same value, so one folder has the whole tensor. The command file imports `point.zig` for the compiled path of `map`, so the area stdcmd may import point.
 
 The tests of a module move with the module: `debug_tests.zig` goes to `src/debug/`, and `isolate_linux_tests.zig` goes to `src/isolate/`.
 

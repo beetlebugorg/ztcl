@@ -3,24 +3,24 @@
 
 command ztcl::tensor {
     area ztcl
-    since 1.0.0-beta.2
+    since 1.0.0-beta.4
     setup {package require ztcl::tensor}
     synopsis {ztcl::tensor SUBCOMMAND ?ARG ...?}
     summary {Makes and computes typed tensors of f32, f64, or i32 with bit-exact kernels.}
     description {
         A tensor is a kind of value of ztcl: a typed buffer of numbers with a shape of at most 8 dimensions, in row-major order. Each command gets the buffer of a tensor argument with no conversion and gives a new tensor. No command changes a tensor that it gets.
 
-        The string form is the list `tensor DTYPE SHAPE VALUES`, with each element as the shortest decimal text that reads back to the same bits. A string in that form is a tensor for each command.
+        The string form is the list `tensor DTYPE SHAPE VALUES`, with each element as the shortest decimal text that reads back to the same bits. A NaN that a command computes is the plain NaN, so its bits do not depend on the CPU. A string in that form is a tensor for each command.
 
         Load the module with `package require ztcl::tensor`. It needs no capability. Each subcommand is also the command `ztcl::tensor::NAME`, such as `ztcl::tensor::add`.
     }
     returns {The result of the subcommand.}
-    cost {8 units of work for each element operation, and n * m * k multiply-adds for a matmul: one compute unit for each 512 element operations.}
+    cost {A cost for each element operation by its kind (a copy, an add, a division, a math function, a multiply-add of a matmul), set so that one compute unit takes about the time of one unit of plain Tcl. docs/modules/tensor.md has the table.}
     page modules/tensor/
-    names {ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::is ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::matmul ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::map ztcl::tensor::kernel ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod}
+    names {ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::matmul ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::map ztcl::tensor::kernel ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod}
     example {ztcl::tensor of {{1 2} {3 4}}} {tensor f32 {2 2} {1.0 2.0 3.0 4.0}}
     example {ztcl::tensor add [ztcl::tensor of {1 2}] 0.5} {tensor f32 2 {1.5 2.5}}
-    error {ztcl::tensor bogus} {unknown or ambiguous subcommand "bogus": must be abs, add, arange, argmax, axpby, bytes, cast, check, concat, cos, div, dtype, eq, equal, exp, expand, flat, frombytes, fromrows, full, gather, ge, gt, is, item, kernel, le, log, logsoftmax, lt, map, matmul, max, maximum, mean, min, minimum, mul, neg, of, onehot, ones, perm, pick, pow, prod, rand, randn, rank, raw, recip, relu, reshape, rowbytes, rows, scalar, shape, sigmoid, sign, sin, size, slice, softmax, sqrt, square, step, sub, sum, sumto, tanh, tolist, transpose, unpick, or zeros} {TCL LOOKUP SUBCOMMAND bogus}
+    error {ztcl::tensor bogus} {unknown or ambiguous subcommand "bogus": must be abs, add, arange, argmax, axpby, bytes, cast, check, concat, cos, div, dtype, eq, equal, exp, expand, flat, frombytes, fromrows, full, gather, ge, gt, item, kernel, le, log, logsoftmax, lt, map, matmul, max, maximum, mean, min, minimum, mul, neg, of, onehot, ones, perm, pick, pow, prod, rand, randn, rank, raw, recip, relu, reshape, rowbytes, rows, scalar, shape, sigmoid, sign, sin, size, slice, softmax, sqrt, square, step, sub, sum, sumto, tanh, tolist, transpose, unpick, or zeros} {TCL LOOKUP SUBCOMMAND bogus}
 
     subcommand of {
         synopsis {ztcl::tensor of LIST ?-dtype DTYPE? ?-shape SHAPE?}
@@ -225,16 +225,6 @@ command ztcl::tensor {
         error {ztcl::tensor check {a b c}} {not a tensor} {ZTCL TENSOR}
     }
 
-    subcommand is {
-        synopsis {ztcl::tensor is VALUE}
-        summary {Tests that a value is a tensor value now.}
-        description {Gives 1 when VALUE is a tensor value of the interpreter, and 0 for each other value, also for a string that reads as a tensor. It makes no string form and reads no list.}
-        returns {1 or 0.}
-        example {ztcl::tensor is [ztcl::tensor zeros 2]} {1}
-        example {ztcl::tensor is {tensor f32 {} 1}} {0}
-        error {ztcl::tensor is} {wrong # args: should be "ztcl::tensor is value"} {TCL WRONGARGS}
-    }
-
     subcommand reshape {
         synopsis {ztcl::tensor reshape TENSOR SHAPE}
         summary {Gives the elements of a tensor with another shape.}
@@ -405,7 +395,7 @@ command ztcl::tensor {
         summary {Runs one expression for each element of the broadcast of its arguments.}
         description {Runs the `expr` expression EXPR once for each element of the broadcast of the arguments, with each name of PARAMS set to the element of its argument as a double. A plain number is a scalar. The result rounds once to DTYPE, by default the dtype of the first tensor argument.
 
-The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each element, so EXPR can use each command of Tcl. The compiled path (`-compiled`) runs EXPR as the vector program of a point proc over blocks of 1,024 elements: it accepts the operators, the math functions, and at most 10 parameters, and gives the same bits as the reference path. With no option, the compiled path runs when it accepts EXPR, and the reference path runs for each other EXPR. An integer division by zero and a math function out of its domain give an error on the reference path and NaN or Inf on the compiled path.}
+The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each element, so EXPR can use each command of Tcl. The compiled path (`-compiled`) runs EXPR as the vector program of a point proc over blocks of 1,024 elements: it accepts the operators, the math functions, and at most 10 parameters, and gives the same bits as the reference path. With no option, the compiled path runs when it accepts EXPR, and the reference path runs for each other EXPR. When the compiled program makes a NaN or divides integers by zero, the reference path runs, so a domain error is the error of Tcl on each path. Both paths charge one formula of the count of elements and the operations of EXPR, when the check accepts EXPR.}
         returns {A tensor.}
         example {ztcl::tensor map {x y} {$x * $y + 1} [ztcl::tensor of {1 2 3}] 2} {tensor f32 3 {3.0 5.0 7.0}}
         example {set x [ztcl::tensor randn 1000 -seed 1]; ztcl::tensor equal [ztcl::tensor map -interp {x} {$x / (1 + exp(-$x))} $x] [ztcl::tensor map -compiled {x} {$x / (1 + exp(-$x))} $x]} {1}
@@ -565,7 +555,7 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
     subcommand exp {
         synopsis {ztcl::tensor exp TENSOR}
         summary {Gives e to the power of each element.}
-        description {Gives a tensor of the shape and the dtype of TENSOR with e to the power of each element. It needs a float dtype. The function is the software function of the Zig standard library and compiler-rt, so its bits do not depend on the host.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with e to the power of each element. It needs a float dtype. A NaN result is the plain NaN. In a build that links libc, `exp`, `log`, `sin`, and `cos` are the functions of the libm of the host, as in `expr`.}
         returns {A tensor.}
         example {ztcl::tensor exp [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {0.36787944117144233 1.0 7.38905609893065}}
         error {ztcl::tensor exp [ztcl::tensor ones 2 i32]} {tensor exp: the operation needs a float dtype} {ZTCL TENSOR}
@@ -574,25 +564,25 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
     subcommand log {
         synopsis {ztcl::tensor log TENSOR}
         summary {Gives the natural logarithm of each element.}
-        description {Gives a tensor of the shape and the dtype of TENSOR with the natural logarithm of each element. It needs a float dtype. The function is the software function of the Zig standard library and compiler-rt, so its bits do not depend on the host.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with the natural logarithm of each element. It needs a float dtype. A NaN result is the plain NaN. In a build that links libc, `exp`, `log`, `sin`, and `cos` are the functions of the libm of the host, as in `expr`.}
         returns {A tensor.}
-        example {ztcl::tensor log [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {NaN(0xfff8000000000000) -Inf 0.6931471805599453}}
+        example {ztcl::tensor log [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {NaN -Inf 0.6931471805599453}}
         error {ztcl::tensor log [ztcl::tensor ones 2 i32]} {tensor log: the operation needs a float dtype} {ZTCL TENSOR}
     }
 
     subcommand sqrt {
         synopsis {ztcl::tensor sqrt TENSOR}
         summary {Gives the square root of each element.}
-        description {Gives a tensor of the shape and the dtype of TENSOR with the square root of each element. It needs a float dtype. The function is the software function of the Zig standard library and compiler-rt, so its bits do not depend on the host.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with the square root of each element. It needs a float dtype. A NaN result is the plain NaN. In a build that links libc, `exp`, `log`, `sin`, and `cos` are the functions of the libm of the host, as in `expr`.}
         returns {A tensor.}
-        example {ztcl::tensor sqrt [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {NaN(0xfff8000000000000) 0.0 1.4142135623730951}}
+        example {ztcl::tensor sqrt [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {NaN 0.0 1.4142135623730951}}
         error {ztcl::tensor sqrt [ztcl::tensor ones 2 i32]} {tensor sqrt: the operation needs a float dtype} {ZTCL TENSOR}
     }
 
     subcommand tanh {
         synopsis {ztcl::tensor tanh TENSOR}
         summary {Gives the hyperbolic tangent of each element.}
-        description {Gives a tensor of the shape and the dtype of TENSOR with the hyperbolic tangent of each element. It needs a float dtype. The function is the software function of the Zig standard library and compiler-rt, so its bits do not depend on the host.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with the hyperbolic tangent of each element. It needs a float dtype. A NaN result is the plain NaN. In a build that links libc, `exp`, `log`, `sin`, and `cos` are the functions of the libm of the host, as in `expr`.}
         returns {A tensor.}
         example {ztcl::tensor tanh [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {-0.7615941559557649 0.0 0.9640275800758169}}
         error {ztcl::tensor tanh [ztcl::tensor ones 2 i32]} {tensor tanh: the operation needs a float dtype} {ZTCL TENSOR}
@@ -601,7 +591,7 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
     subcommand sigmoid {
         synopsis {ztcl::tensor sigmoid TENSOR}
         summary {Gives 1 / (1 + exp(-x)) for each element.}
-        description {Gives a tensor of the shape and the dtype of TENSOR with 1 / (1 + exp(-x)) of each element. It needs a float dtype. The function is the software function of the Zig standard library and compiler-rt, so its bits do not depend on the host.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with 1 / (1 + exp(-x)) of each element. It needs a float dtype. A NaN result is the plain NaN. In a build that links libc, `exp`, `log`, `sin`, and `cos` are the functions of the libm of the host, as in `expr`.}
         returns {A tensor.}
         example {ztcl::tensor sigmoid [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {0.2689414213699951 0.5 0.8807970779778823}}
         error {ztcl::tensor sigmoid [ztcl::tensor ones 2 i32]} {tensor sigmoid: the operation needs a float dtype} {ZTCL TENSOR}
@@ -646,7 +636,7 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
     subcommand sin {
         synopsis {ztcl::tensor sin TENSOR}
         summary {Gives the sine of each element.}
-        description {Gives a tensor of the shape and the dtype of TENSOR with the sine of each element. It needs a float dtype. The function is the software function of the Zig standard library and compiler-rt, so its bits do not depend on the host.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with the sine of each element. It needs a float dtype. A NaN result is the plain NaN. In a build that links libc, `exp`, `log`, `sin`, and `cos` are the functions of the libm of the host, as in `expr`.}
         returns {A tensor.}
         example {ztcl::tensor sin [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {-0.8414709848078965 0.0 0.9092974268256817}}
         error {ztcl::tensor sin [ztcl::tensor ones 2 i32]} {tensor sin: the operation needs a float dtype} {ZTCL TENSOR}
@@ -655,7 +645,7 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
     subcommand cos {
         synopsis {ztcl::tensor cos TENSOR}
         summary {Gives the cosine of each element.}
-        description {Gives a tensor of the shape and the dtype of TENSOR with the cosine of each element. It needs a float dtype. The function is the software function of the Zig standard library and compiler-rt, so its bits do not depend on the host.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with the cosine of each element. It needs a float dtype. A NaN result is the plain NaN. In a build that links libc, `exp`, `log`, `sin`, and `cos` are the functions of the libm of the host, as in `expr`.}
         returns {A tensor.}
         example {ztcl::tensor cos [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {0.5403023058681398 1.0 -0.4161468365471424}}
         error {ztcl::tensor cos [ztcl::tensor ones 2 i32]} {tensor cos: the operation needs a float dtype} {ZTCL TENSOR}
@@ -664,7 +654,7 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
     subcommand recip {
         synopsis {ztcl::tensor recip TENSOR}
         summary {Gives 1 / x for each element.}
-        description {Gives a tensor of the shape and the dtype of TENSOR with 1 / x of each element. It needs a float dtype. The function is the software function of the Zig standard library and compiler-rt, so its bits do not depend on the host.}
+        description {Gives a tensor of the shape and the dtype of TENSOR with 1 / x of each element. It needs a float dtype. A NaN result is the plain NaN. In a build that links libc, `exp`, `log`, `sin`, and `cos` are the functions of the libm of the host, as in `expr`.}
         returns {A tensor.}
         example {ztcl::tensor recip [ztcl::tensor of {-1 0 2} -dtype f64]} {tensor f64 3 {-1.0 Inf 0.5}}
         error {ztcl::tensor recip [ztcl::tensor ones 2 i32]} {tensor recip: the operation needs a float dtype} {ZTCL TENSOR}

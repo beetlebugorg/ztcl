@@ -43,8 +43,24 @@ const Value = value.Value;
 const Tensor = tv.Tensor;
 const DType = tv.DType;
 
-/// The bytes of work of one element operation, for `cmds.chargeWork`.
-pub const elem_units = 8;
+/// The bytes of work of each kind of element operation.
+const W = tv.work;
+
+fn binWork(op: k.BinOp) usize {
+    return switch (op) {
+        .div => W.div,
+        .pow => W.pow,
+        else => W.cheap,
+    };
+}
+
+fn unWork(op: k.UnOp) usize {
+    return switch (op) {
+        .sqrt, .recip => W.div,
+        .exp, .log, .tanh, .sigmoid, .sin, .cos => W.math,
+        else => W.cheap,
+    };
+}
 
 const Sub = struct { name: []const u8, f: interp.NativeFn };
 
@@ -70,7 +86,6 @@ const subs = [_]Sub{
     .{ .name = "tolist", .f = cmdTolist },
     .{ .name = "equal", .f = cmdEqual },
     .{ .name = "check", .f = cmdCheck },
-    .{ .name = "is", .f = cmdIs },
     .{ .name = "reshape", .f = cmdReshape },
     .{ .name = "slice", .f = cmdSlice },
     .{ .name = "rows", .f = cmdRows },
@@ -159,8 +174,8 @@ fn fail(it: *Interp, comptime fmt: []const u8, args: anytype) Error {
     return it.failCode("ZTCL TENSOR", fmt, args);
 }
 
-fn charge(it: *Interp, ops: usize) Error!void {
-    return cmds.chargeWork(it, ops *| elem_units);
+fn charge(it: *Interp, ops: usize, per: usize) Error!void {
+    return cmds.chargeWork(it, ops *| per);
 }
 
 fn P(comptime T: type, t: *const Tensor) [*]T {
@@ -223,6 +238,11 @@ fn elem(comptime T: type, it: *Interp, v: Value) Error!T {
     // Tcl 8.6). Each other text of a float reads with one rounding.
     if (!int and v == .str and value.parseInt(v.str) == null) {
         if (tv.parseNumber(T, v.str)) |x| return x;
+        // `value.parseDouble` reads `++1` as 1: a number has one sign.
+        const t = value.trimSpace(v.str);
+        if (t.len >= 2 and (t[0] == '+' or t[0] == '-') and (t[1] == '+' or t[1] == '-')) {
+            return fail(it, "tensor: expected a number but got \"{s}\"", .{v.str});
+        }
     }
     const num = v.asNumber() orelse return fail(it, "tensor: expected a number but got \"{s}\"", .{try it.str(v)});
     switch (num) {
@@ -357,10 +377,11 @@ fn flatten(it: *Interp, v: Value, depth: usize, out: *std.ArrayList(Value)) Erro
 
 fn filled(it: *Interp, dt: DType, dims: []const u32, x: f64) Error!*Tensor {
     const t = try newT(it, dt, dims);
-    try charge(it, t.count);
+    try charge(it, t.count, W.copy);
     switch (dt) {
         inline else => |d| k.fill(d.Elem(), P(d.Elem(), t), t.count, x),
     }
+    t.plainNans();
     return t;
 }
 
@@ -397,7 +418,7 @@ fn cmdArange(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (len > std.math.maxInt(i32)) return fail(it, "tensor arange: the count {d} is out of range", .{n});
     const dt: DType = if (argv.len == 3) try dtypeOf(it, argv[2]) else .i32;
     const t = try newT(it, dt, &.{len});
-    try charge(it, t.count);
+    try charge(it, t.count, W.copy);
     switch (dt) {
         inline else => |d| {
             const T = comptime d.Elem();
@@ -431,7 +452,7 @@ fn Rand(comptime normal: bool, comptime who: []const u8) interp.NativeFn {
                 } else return fail(it, "tensor " ++ who ++ ": unknown option \"{s}\"", .{o});
             }
             const t = try newT(it, dt, dims.slice());
-            try charge(it, t.count);
+            try charge(it, t.count, W.math);
             switch (dt) {
                 inline else => |d| {
                     const T = comptime d.Elem();
@@ -451,7 +472,7 @@ fn cmdPerm(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (n < 0 or n > std.math.maxInt(i32)) return fail(it, "tensor perm: the count {d} is out of range", .{n});
     const seed: u64 = @bitCast(try it.int(argv[2]));
     const t = try newT(it, .i32, &.{@intCast(n)});
-    try charge(it, t.count);
+    try charge(it, t.count, W.copy);
     k.perm(P(i32, t), t.count, seed);
     return ret(t);
 }
@@ -467,7 +488,7 @@ fn cmdFrombytes(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const n = tv.countOf(dims.slice()) orelse return fail(it, "tensor frombytes: the shape is too large", .{});
     if (b.len != n) return fail(it, "tensor frombytes: the shape {{{s}}} needs {d} bytes", .{ try dimsText(it, dims.slice()), n });
     const t = try newT(it, dt, dims.slice());
-    try charge(it, n);
+    try charge(it, n, W.copy);
     switch (dt) {
         inline else => |d| k.fromU8(d.Elem(), b.ptr, P(d.Elem(), t), n, scale),
     }
@@ -564,7 +585,14 @@ fn cmdTolist(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 1, "tolist tensor");
     const t = try tensorOf(it, argv[1]);
     if (t.rank == 0) return elemValue(t, 0);
-    try cmds.chargeEntries(it, t.count);
+    // Each list of each level is an entry, also for a shape with a 0.
+    var nodes: usize = 0;
+    var level: usize = 1;
+    for (t.dims()) |d| {
+        level *|= d;
+        nodes +|= level;
+    }
+    try cmds.chargeEntries(it, nodes);
     var at: usize = 0;
     return nest(it, t, 0, &at);
 }
@@ -573,7 +601,7 @@ fn cmdEqual(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 2, "equal a b");
     const a = try tensorOf(it, argv[1]);
     const b = try tensorOf(it, argv[2]);
-    try cmds.chargeWork(it, a.bytes().len);
+    try charge(it, a.count, W.copy);
     return .{ .int = @intFromBool(a.eql(b)) };
 }
 
@@ -582,22 +610,11 @@ fn cmdCheck(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return ret(try tensorOf(it, argv[1]));
 }
 
-/// tensor is VALUE: 1 for a tensor value, 0 for each other value. It
-/// reads no string form.
-fn cmdIs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    try arity(it, argv, 1, "is value");
-    return .{ .int = @intFromBool(argv[1] == .tensor) };
-}
-
 // ---- Shape commands ----
 
-/// A tensor with the data of `t` and another shape. The data never
-/// changes, so the two tensors can share it.
+/// A tensor with the data of `t` and another shape (`tv.view`).
 fn view(it: *Interp, t: *const Tensor, dims: []const u32) Error!*Tensor {
-    const n = try it.alloc().create(Tensor);
-    n.* = .{ .dtype = t.dtype, .rank = @intCast(dims.len), .shape = @splat(0), .count = t.count, .data = t.data };
-    @memcpy(n.shape[0..dims.len], dims);
-    return n;
+    return tv.view(it.alloc(), t, dims);
 }
 
 fn cmdReshape(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -633,9 +650,8 @@ fn index(it: *Interp, v: Value, d: u32) Error!i64 {
         const last: i64 = @as(i64, d) - 1;
         if (s.len == 3) return last;
         const off = value.parseInt(s[4..]) orelse return fail(it, "tensor slice: bad index \"{s}\"", .{s});
-        if (s[3] == '-') return last - off;
-        if (s[3] == '+') return last + off;
-        return fail(it, "tensor slice: bad index \"{s}\"", .{s});
+        const r = if (s[3] == '-') std.math.sub(i64, last, off) else if (s[3] == '+') std.math.add(i64, last, off) else return fail(it, "tensor slice: bad index \"{s}\"", .{s});
+        return r catch fail(it, "tensor slice: bad index \"{s}\"", .{s});
     }
     return v.asInt() orelse fail(it, "tensor slice: bad index \"{s}\"", .{s});
 }
@@ -671,14 +687,15 @@ fn cmdSlice(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
     }
     const o = try newT(it, t.dtype, out.slice());
-    try charge(it, o.count);
+    try charge(it, o.count, W.copy);
     if (o.count > 0) k.slice(t.data, o.data, t.rank, &t.shape, &start, &count, t.dtype.size());
     return ret(o);
 }
 
 /// The bytes of one row of the first axis.
-fn rowBytes(t: *const Tensor) usize {
-    return (tv.countOf(t.shape[1..t.rank]) orelse unreachable) * t.dtype.size();
+fn rowBytes(it: *Interp, t: *const Tensor) Error!usize {
+    const n = tv.countOf(t.shape[1..t.rank]) orelse return fail(it, "tensor: the shape {{{s}}} is too large", .{try dimsText(it, t.dims())});
+    return n * t.dtype.size();
 }
 
 fn cmdRows(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -693,8 +710,8 @@ fn cmdRows(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     @memcpy(dims.d[0..t.rank], t.dims());
     dims.d[0] = @intCast(last - first + 1);
     const o = try newT(it, t.dtype, dims.slice());
-    const rb = rowBytes(t);
-    try cmds.chargeWork(it, o.bytes().len);
+    const rb = try rowBytes(it, t);
+    try charge(it, o.count, W.copy);
     @memcpy(o.bytes(), t.data[@as(usize, @intCast(first)) * rb ..][0..o.bytes().len]);
     return ret(o);
 }
@@ -738,8 +755,8 @@ fn cmdGather(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     @memcpy(dims.d[0..t.rank], t.dims());
     dims.d[0] = std.math.cast(u32, idx.len) orelse return fail(it, "tensor gather: the index is too long", .{});
     const o = try newT(it, t.dtype, dims.slice());
-    try cmds.chargeWork(it, o.bytes().len);
-    _ = k.gather(t.data, idx.ptr, o.data, idx.len, rowBytes(t), n);
+    try charge(it, o.count, W.copy);
+    _ = k.gather(t.data, idx.ptr, o.data, idx.len, try rowBytes(it, t), n);
     return ret(o);
 }
 
@@ -760,7 +777,7 @@ fn cmdConcat(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     @memcpy(dims.d[0..first.rank], first.dims());
     dims.d[0] = std.math.cast(u32, rows) orelse return fail(it, "tensor concat: the result is too large", .{});
     const o = try newT(it, first.dtype, dims.slice());
-    try cmds.chargeWork(it, o.bytes().len);
+    try charge(it, o.count, W.copy);
     var at: usize = 0;
     for (ts) |t| {
         @memcpy(o.data[at..][0..t.bytes().len], t.bytes());
@@ -775,12 +792,13 @@ fn cmdCast(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const dt = try dtypeOf(it, argv[2]);
     if (dt == t.dtype) return ret(t);
     const o = try newT(it, dt, t.dims());
-    try charge(it, t.count);
+    try charge(it, t.count, W.copy);
     switch (t.dtype) {
         inline else => |f| switch (dt) {
             inline else => |d| k.cast(f.Elem(), d.Elem(), P(f.Elem(), t), P(d.Elem(), o), t.count),
         },
     }
+    o.plainNans();
     return ret(o);
 }
 
@@ -789,10 +807,11 @@ fn cmdTranspose(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const t = try tensorOf(it, argv[1]);
     if (t.rank != 2) return fail(it, "tensor transpose: the tensor has rank {d}, and the command needs rank 2", .{t.rank});
     const o = try newT(it, t.dtype, &.{ t.shape[1], t.shape[0] });
-    try charge(it, t.count);
-    switch (t.dtype) {
+    try charge(it, t.count, W.copy);
+    // A shape such as {4294967295 0} has no element and a long loop.
+    if (t.count > 0) switch (t.dtype) {
         inline else => |d| k.transpose(d.Elem(), P(d.Elem(), t), P(d.Elem(), o), t.shape[0], t.shape[1]),
-    }
+    };
     return ret(o);
 }
 
@@ -801,8 +820,8 @@ fn cmdRowbytes(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 1, "rowbytes tensor");
     const t = try tensorOf(it, argv[1]);
     if (t.rank == 0) return fail(it, "tensor rowbytes: the tensor has rank 0", .{});
-    const rb = rowBytes(t);
-    try cmds.chargeWork(it, t.bytes().len);
+    const rb = try rowBytes(it, t);
+    try charge(it, t.count, W.copy);
     try cmds.chargeEntries(it, t.shape[0]);
     const l = try value.allocList(it.alloc(), t.shape[0]);
     for (l.obj.buf, 0..) |*o, r| {
@@ -826,7 +845,7 @@ fn cmdFromrows(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     @memcpy(dims.d[1 .. tail.n + 1], tail.slice());
     const o = try newT(it, dt, dims.slice());
     const rb = if (rows.len == 0) 0 else o.bytes().len / rows.len;
-    try cmds.chargeWork(it, o.bytes().len);
+    try charge(it, o.count, W.copy);
     for (rows, 0..) |r, i| {
         const b: []const u8 = if (r == .tensor) blk: {
             if (r.tensor.dtype != dt or !std.mem.eql(u32, r.tensor.dims(), tail.slice())) return fail(it, "tensor fromrows: row {d} differs in dtype or shape", .{i});
@@ -890,7 +909,7 @@ fn binop(it: *Interp, op: k.BinOp, a: *const Tensor, b: *const Tensor, comptime 
         return fail(it, "tensor: the shapes {{{s}}} and {{{s}}} do not broadcast", .{ try dimsText(it, a.dims()), try dimsText(it, b.dims()) });
     }
     const o = try newT(it, a.dtype, if (same) a.dims() else po.slice());
-    try charge(it, o.count);
+    try charge(it, o.count, binWork(op));
     if (o.count == 0) return o;
     switch (a.dtype) {
         inline else => |d| {
@@ -898,6 +917,7 @@ fn binop(it: *Interp, op: k.BinOp, a: *const Tensor, b: *const Tensor, comptime 
             k.binop(T, op, P(T, a), P(T, b), P(T, o), po.n, &pa.d, &pb.d, &po.d);
         },
     }
+    o.plainNans();
     return o;
 }
 
@@ -921,10 +941,11 @@ fn Un(comptime op: k.UnOp, comptime who: []const u8) interp.NativeFn {
                 else => return fail(it, "tensor " ++ who ++ ": the operation needs a float dtype", .{}),
             };
             const o = try newT(it, t.dtype, t.dims());
-            try charge(it, t.count);
+            try charge(it, t.count, unWork(op));
             switch (t.dtype) {
                 inline else => |d| _ = k.unop(d.Elem(), op, P(d.Elem(), t), P(d.Elem(), o), t.count),
             }
+            o.plainNans();
             return ret(o);
         }
     }.f;
@@ -938,10 +959,11 @@ fn cmdAxpby(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const y = try tensorOf(it, argv[4]);
     if (x.dtype != y.dtype or !std.mem.eql(u32, x.dims(), y.dims())) return fail(it, "tensor axpby: the tensors differ in dtype or shape", .{});
     const o = try newT(it, x.dtype, x.dims());
-    try charge(it, x.count);
+    try charge(it, x.count, 3 * W.cheap);
     switch (x.dtype) {
         inline else => |d| k.axpby(d.Elem(), P(d.Elem(), x), P(d.Elem(), y), P(d.Elem(), o), x.count, a, b),
     }
+    o.plainNans();
     return ret(o);
 }
 
@@ -958,10 +980,11 @@ fn cmdSumto(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (y != 1 and y != x) return fail(it, "tensor sumto: {{{s}}} does not reduce to {{{s}}}", .{ try dimsText(it, t.dims()), try dimsText(it, want.slice()) });
     }
     const o = try newT(it, t.dtype, want.slice());
-    try charge(it, t.count);
+    try charge(it, t.count, W.cheap);
     switch (t.dtype) {
         inline else => |d| k.sumto(d.Elem(), P(d.Elem(), t), P(d.Elem(), o), rank, &t.shape, &so.d),
     }
+    o.plainNans();
     return ret(o);
 }
 
@@ -977,7 +1000,7 @@ fn cmdExpand(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return fail(it, "tensor expand: {{{s}}} does not broadcast to {{{s}}}", .{ try dimsText(it, t.dims()), try dimsText(it, want.slice()) });
     }
     const o = try newT(it, t.dtype, want.slice());
-    try charge(it, o.count);
+    try charge(it, o.count, W.copy);
     if (o.count == 0) return ret(o);
     switch (t.dtype) {
         inline else => |d| {
@@ -1002,10 +1025,12 @@ fn cmdMatmul(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const m = a.shape[1];
     const kk = b.shape[1];
     const o = try newT(it, a.dtype, &.{ n, kk });
-    try charge(it, @as(usize, n) *| m *| kk +| o.count);
-    switch (a.dtype) {
+    try charge(it, @as(usize, n) *| m *| kk, W.madd);
+    try charge(it, o.count, W.copy);
+    if (o.count > 0) switch (a.dtype) {
         inline else => |d| k.matmul(d.Elem(), P(d.Elem(), a), P(d.Elem(), b), P(d.Elem(), o), n, m, kk),
-    }
+    };
+    o.plainNans();
     return ret(o);
 }
 
@@ -1041,9 +1066,9 @@ fn Red(comptime op: k.RedOp, comptime who: []const u8) interp.NativeFn {
                 if (ax < 0) ax += rank;
                 if (ax < 0 or ax >= rank) return fail(it, "tensor " ++ who ++ ": axis is outside the rank {d}", .{rank});
                 const a: usize = @intCast(ax);
-                outer = tv.countOf(t.shape[0..a]).?;
+                outer = tv.countOf(t.shape[0..a]) orelse return fail(it, "tensor: the shape is too large", .{});
                 n = t.shape[a];
-                inner = tv.countOf(t.shape[a + 1 .. t.rank]).?;
+                inner = tv.countOf(t.shape[a + 1 .. t.rank]) orelse return fail(it, "tensor: the shape is too large", .{});
                 for (t.dims(), 0..) |d, j| {
                     if (j == a) {
                         if (keep) {
@@ -1061,10 +1086,11 @@ fn Red(comptime op: k.RedOp, comptime who: []const u8) interp.NativeFn {
             }
             if (fast and axis != null) return fail(it, "tensor sum: -fast needs the sum of all elements", .{});
             if (n == 0 and (op == .max or op == .min or op == .argmax)) return fail(it, "tensor " ++ who ++ ": the axis is empty", .{});
+            if (op == .argmax and n > @as(usize, std.math.maxInt(i32)) + 1) return fail(it, "tensor argmax: the axis has more than 2**31 elements", .{});
             const odt: DType = if (op == .argmax) .i32 else t.dtype;
             const o = try newT(it, odt, od.slice());
-            try charge(it, t.count +| o.count);
-            switch (t.dtype) {
+            try charge(it, t.count +| o.count, W.cheap);
+            if (o.count > 0) switch (t.dtype) {
                 inline else => |d| {
                     const T = comptime d.Elem();
                     if (fast) {
@@ -1073,7 +1099,8 @@ fn Red(comptime op: k.RedOp, comptime who: []const u8) interp.NativeFn {
                         k.reduce(T, op, P(T, t), P(T, o), outer, n, inner);
                     }
                 },
-            }
+            };
+            o.plainNans();
             return ret(o);
         }
     }.f;
@@ -1088,12 +1115,13 @@ fn Soft(comptime plain: bool, comptime who: []const u8) interp.NativeFn {
             if (t.dtype == .i32) return fail(it, "tensor " ++ who ++ ": the operation needs a float dtype", .{});
             if (t.shape[1] == 0) return fail(it, "tensor " ++ who ++ ": the rows are empty", .{});
             const o = try newT(it, t.dtype, t.dims());
-            try charge(it, t.count *| 3);
+            try charge(it, t.count *| 2, W.math);
             switch (t.dtype) {
                 .f32 => k.logsoftmax(f32, P(f32, t), P(f32, o), t.shape[0], t.shape[1], plain),
                 .f64 => k.logsoftmax(f64, P(f64, t), P(f64, o), t.shape[0], t.shape[1], plain),
                 .i32 => unreachable,
             }
+            o.plainNans();
             return ret(o);
         }
     }.f;
@@ -1118,7 +1146,7 @@ fn cmdPick(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const c = t.shape[1];
     const idx = try rowIndex(it, argv[2], r, c, "pick");
     const o = try newT(it, t.dtype, &.{r});
-    try charge(it, r);
+    try charge(it, r, W.copy);
     switch (t.dtype) {
         inline else => |d| _ = k.pick(d.Elem(), P(d.Elem(), t), idx.ptr, P(d.Elem(), o), r, c),
     }
@@ -1134,7 +1162,7 @@ fn cmdUnpick(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const c = shape.d[1];
     const idx = try rowIndex(it, argv[2], r, c, "unpick");
     const o = try newT(it, g.dtype, shape.slice());
-    try charge(it, o.count);
+    try charge(it, o.count, W.copy);
     switch (g.dtype) {
         inline else => |d| _ = k.unpick(d.Elem(), P(d.Elem(), g), idx.ptr, P(d.Elem(), o), r, c),
     }
@@ -1151,7 +1179,7 @@ fn cmdOnehot(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (x < 0 or x >= cl) return fail(it, "tensor onehot: index out of range", .{});
     }
     const o = try newT(it, dt, &.{ std.math.cast(u32, idx.len) orelse return fail(it, "tensor onehot: the index is too long", .{}), cl });
-    try charge(it, o.count);
+    try charge(it, o.count, W.copy);
     switch (dt) {
         inline else => |d| _ = k.onehot(d.Elem(), idx.ptr, P(d.Elem(), o), idx.len, cl),
     }
@@ -1160,13 +1188,27 @@ fn cmdOnehot(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 // ---- Kernels ----
 
+/// The reference path of `map`: one call of `apply {PARAMS {expr
+/// {EXPR}}}` for each element.
+fn reference(it: *Interp, params: Value, body: []const u8, cols: []const *Tensor, res: *Tensor) Error!void {
+    const lambda = try value.newList(it.alloc(), &.{ params, try value.newList(it.alloc(), &.{ .{ .str = "expr" }, .{ .str = body } }) });
+    const words = try it.alloc().alloc(Value, 2 + cols.len);
+    words[0] = .{ .str = "apply" };
+    words[1] = lambda;
+    for (res.items(f64), 0..) |*o, e| {
+        for (cols, 0..) |c, j| words[2 + j] = .{ .double = c.items(f64)[e] };
+        const v = try it.callWords(words);
+        o.* = try number(it, v);
+    }
+}
+
 /// The tensor `t` as f64 elements in the shape `dims`, by the broadcast
 /// rule. A tensor of that shape and dtype comes back as it is.
 fn columnOf(it: *Interp, t: *Tensor, dims: []const u32) Error!*Tensor {
     var src = t;
     if (src.dtype != .f64) {
         const o = try newT(it, .f64, src.dims());
-        try charge(it, src.count);
+        try charge(it, src.count, W.copy);
         switch (src.dtype) {
             inline else => |d| k.cast(d.Elem(), f64, P(d.Elem(), src), P(f64, o), src.count),
         }
@@ -1178,7 +1220,7 @@ fn columnOf(it: *Interp, t: *Tensor, dims: []const u32) Error!*Tensor {
     var po: Dims = .{};
     if (!broadcast(src.dims(), dims, &pa, &pb, &po)) unreachable;
     const o = try newT(it, .f64, dims);
-    try charge(it, o.count);
+    try charge(it, o.count, W.copy);
     if (o.count > 0) k.binop(f64, .first, P(f64, src), P(f64, src), P(f64, o), po.n, &pa.d, &pa.d, &po.d);
     return o;
 }
@@ -1247,34 +1289,42 @@ fn cmdMap(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     for (ts, cols) |t, *c| c.* = try columnOf(it, t, shape.slice());
     const res = try newT(it, .f64, shape.slice());
     const n = res.count;
-    const prog: ?*point.Program = if (mode == .interp) null else point.compileKernel(it, "map", names, body) catch |e| switch (e) {
+    // The check of the compiled path also gives the charge: one formula
+    // of the count of elements and the operations of the expression, for
+    // both paths. An expression that the check refuses runs on the
+    // reference path, and each command of its calls uses its own units.
+    const prog: ?*point.Program = point.compileKernel(it, "map", names, body) catch |e| switch (e) {
         error.TclError => if (mode == .compiled) return e else null,
         else => return e,
     };
     if (prog) |p| {
-        try charge(it, n *| p.ops.len);
-        var pts: point.Points = .{ .len = n };
-        for (cols, 0..) |c, j| pts.in[@backingInt(point.kernel_fields[j])] = c.items(f64);
-        @memset(res.items(f64), 0);
-        pts.out[@backingInt(point.Out.offset)] = res.items(f64);
-        const scratch = try it.alloc().alloc(f64, p.scratchLen());
-        p.run(&pts, scratch);
-    } else {
-        // The reference: one call of the lambda for each element.
-        const lambda = try value.newList(it.alloc(), &.{ argv[i], try value.newList(it.alloc(), &.{ .{ .str = "expr" }, .{ .str = body } }) });
-        const words = try it.alloc().alloc(Value, 2 + cols.len);
-        words[0] = .{ .str = "apply" };
-        words[1] = lambda;
-        for (res.items(f64), 0..) |*o, e| {
-            for (cols, 0..) |c, j| words[2 + j] = .{ .double = c.items(f64)[e] };
-            const v = try it.callWords(words);
-            o.* = try number(it, v);
+        try charge(it, n, point.kernelWork(p));
+        var flag = false;
+        if (mode != .interp) {
+            var pts: point.Points = .{ .len = n, .flag = &flag };
+            for (cols, 0..) |c, j| pts.in[@backingInt(point.kernel_fields[j])] = c.items(f64);
+            @memset(res.items(f64), 0);
+            pts.out[@backingInt(point.Out.offset)] = res.items(f64);
+            const scratch = try it.alloc().alloc(f64, p.scratchLen());
+            p.run(&pts, scratch);
         }
-    }
+        // A NaN or an integer division by 0 in the program is an error
+        // or another value in Tcl, so the reference path gives the
+        // result. The charge above covers it: the calls of the
+        // reference do not use the compute limit.
+        if (mode == .interp or flag) {
+            const saved = it.compute_limit;
+            it.compute_limit = std.math.maxInt(@TypeOf(it.compute_limit));
+            defer it.compute_limit = saved;
+            try reference(it, argv[i], body, cols, res);
+        }
+    } else try reference(it, argv[i], body, cols, res);
+    res.plainNans();
     const out_dt = dt.?;
     if (out_dt == .f64) return ret(res);
     const o = try newT(it, out_dt, res.dims());
-    try charge(it, n);
+    try charge(it, n, W.copy);
+    defer o.plainNans();
     switch (out_dt) {
         inline else => |d| k.cast(f64, d.Elem(), P(f64, res), P(d.Elem(), o), n),
     }

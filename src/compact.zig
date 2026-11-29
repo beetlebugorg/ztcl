@@ -47,6 +47,10 @@ pub const Copier = struct {
     /// The element links that the copy has.
     elem_links: u32 = 0,
     lists: std.AutoHashMapUnmanaged(*value.ListObj, *value.ListObj) = .empty,
+    /// Each tensor and each block of elements has one copy, so a value
+    /// that is in many places and the views of `reshape` stay shared.
+    tensors: std.AutoHashMapUnmanaged(*value.Tensor, *value.Tensor) = .empty,
+    tensor_data: std.AutoHashMapUnmanaged([*]u8, [*]u8) = .empty,
     cells: std.AutoHashMapUnmanaged(*Var, *Var) = .empty,
     commands: std.AutoHashMapUnmanaged(*interp.Command, *interp.Command) = .empty,
     list_work: std.ArrayList(*value.ListObj) = .empty,
@@ -65,13 +69,26 @@ pub const Copier = struct {
         switch (p.*) {
             .str => try c.text(&p.str),
             .list => |l| p.* = .{ .list = .{ .obj = try c.listObj(l.obj), .len = l.len } },
-            .tensor => |t| {
-                const n = value.tensor.create(c.a, t.dtype, t.dims()) catch return error.OutOfMemory;
-                @memcpy(n.bytes(), t.bytes());
-                p.* = .{ .tensor = n };
-            },
+            .tensor => |t| p.* = .{ .tensor = try c.tensor(t) },
             .int, .double => {},
         }
+    }
+
+    fn tensor(c: *Copier, old: *value.Tensor) Allocator.Error!*value.Tensor {
+        const gop = try c.tensors.getOrPut(c.temp, old);
+        if (gop.found_existing) return gop.value_ptr.*;
+        const dop = try c.tensor_data.getOrPut(c.temp, old.data);
+        var n: *value.Tensor = undefined;
+        if (dop.found_existing) {
+            const shared: value.Tensor = .{ .dtype = old.dtype, .rank = 0, .shape = @splat(0), .count = old.count, .data = dop.value_ptr.* };
+            n = try value.tensor.view(c.a, &shared, old.dims());
+        } else {
+            n = value.tensor.create(c.a, old.dtype, old.dims()) catch return error.OutOfMemory;
+            @memcpy(n.bytes(), old.bytes());
+            dop.value_ptr.* = n.data;
+        }
+        gop.value_ptr.* = n;
+        return n;
     }
 
     /// A copy of a slice of values, with each value copied.
