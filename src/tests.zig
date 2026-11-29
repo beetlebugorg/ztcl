@@ -4438,6 +4438,39 @@ test "dict incr in a loop body at the top level writes the dict in place (#622)"
     try std.testing.expectEqualStrings("2000 x 2", try it.str(try it.eval("list [dict size $c] [dict get $c w5] [set r [foreach w {a a} { dict incr c $w }]; dict get $c a]")));
 }
 
+test "dict update, dict with, and dict unset write an owned dict in place" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("set d {}; for {set i 0} {$i < 2000} {incr i} { dict set d k$i [list a $i] }");
+    const before = it.heap.allocatedBytes();
+    // A copy of the dict at each call allocates about 2,000 pairs each
+    // time: more than 100 MB for the loops.
+    _ = try it.eval(
+        \\for {set i 0} {$i < 2000} {incr i} { dict update d k$i v { lset v 1 [expr {$i + 1}] } }
+        \\for {set i 0} {$i < 2000} {incr i} { dict update d n$i v { set v $i } }
+        \\for {set i 0} {$i < 2000} {incr i} { dict with d k$i { incr a } }
+        \\for {set i 0} {$i < 2000} {incr i} { dict unset d n$i }
+    );
+    try std.testing.expect(it.heap.allocatedBytes() - before < 20 << 20);
+    try std.testing.expectEqualStrings("2000 {a 1001} {a 2}", try it.str(try it.eval("list [dict size $d] [dict get $d k999] [dict get $d k0]")));
+    // A copy of the dict in another variable stays the same value.
+    try std.testing.expectEqualStrings("{a 1001} {a 1002} 2000 1999 {a 9}", try it.str(try it.eval(
+        \\set e $d; dict update d k999 v { lset v 1 1002 }; set r [list [dict get $e k999] [dict get $d k999]]
+        \\set e $d; dict unset d k5; lappend r [dict size $e] [dict size $d]
+        \\set e $d; dict with d k6 { incr a }; lappend r [dict get $d k6]
+    )));
+    // A variable with the name of a key of its own dict: the result of
+    // tclsh 8.6.16 (dict.test, dict-22.11).
+    try std.testing.expectEqualStrings("t {inner 2 t {inner 2 t {inner 2}}}", try it.str(try it.eval(
+        \\set foo {t {t {t {inner 1}}}}
+        \\for {set i 0} {$i < 2} {incr i} { dict set foo n$i 0 }
+        \\dict unset foo n0; dict unset foo n1
+        \\dict with foo { dict with t { dict with t { dict with t { incr inner } } } }
+        \\set foo
+    )));
+}
+
 test "chan truncate, chan isbinary, and the messages of chan (#690, #692)" {
     if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     const linux = tcl.sys.os;

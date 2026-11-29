@@ -160,7 +160,7 @@ The semantics of Tcl stay:
 - When the guard fails, it jumps to a cold block after the end of the code. The cold block runs the command on the general path, so `rename set foo` and a proc named `incr` work.
 - `upvar`, `global`, `variable`, `uplevel`, and `info locals` use the same cells in `Frame.vars`. A slot can hold a link to a cell of another frame.
 - A table of ranges maps an address to its commands and loops. An error adds each enclosing command to `errorInfo`. A `break` or a `continue` from a general command goes to the innermost loop.
-- A cell can own a dict. `dict incr` or `dict set` with a dropped result then writes to the buffer in place. Each general read of the cell ends the ownership first, so a copy of the value never changes.
+- A cell can own a dict. `dict incr`, `dict set`, `dict lappend`, `dict append`, and `dict unset` with a dropped result then write to the buffer in place. `dict unset` moves the later pairs down by one pair and moves the positions of the hash table, so no key is hashed again. `dict update` and `dict with` write the values of their variables back in place after the script. The cell then owns the new dict of a general write too. Each general read of the cell ends the ownership first, so a copy of the value never changes.
 - The guard, each loop pass, and each `invoke` use one step of the compute limit and check the memory limit.
 
 ## The evaluator
