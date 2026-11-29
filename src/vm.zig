@@ -694,6 +694,7 @@ const Compiler = struct {
             return null;
         };
         cmd.cache[i].script = s;
+        s.own(cmd, i);
         return s;
     }
 
@@ -2427,7 +2428,7 @@ pub fn opInvokeCached(it: *Interp, code: *const Code, stack: [*]Value, sp: u32, 
     // host wrapper of `Interp.call`.
     dropHint(it, c.resolved.?, argv, i);
     const called = switch (c.resolved.?.impl) {
-        .proc => |p| it.callProcFast(p, argv),
+        .proc => |p| it.callProcFast(p, argv, c),
         .native => |f| f(it, argv, c),
     };
     it.drop_argv = 0;

@@ -53,6 +53,9 @@ const Saved = struct {
     native_base: usize,
     max_native: usize,
     word_chunk: usize = 1024,
+    /// The levels of `info frame` of the coroutine. While it runs, the
+    /// levels of the resumer.
+    levels: ?*interp.Level = null,
 };
 
 pub const Coro = struct {
@@ -97,6 +100,9 @@ pub const Coro = struct {
     probe_out: Value = Value.empty,
     probe_err: ?Error = null,
     prev: ?*Coro = null,
+    /// The command that made or resumed the coroutine last, for `info
+    /// frame`.
+    site: ?*const Cmd = null,
     it: *Interp,
 };
 
@@ -282,6 +288,7 @@ fn exchange(it: *Interp, s: *Saved) void {
     std.mem.swap(usize, &it.native_base, &s.native_base);
     std.mem.swap(usize, &it.max_native, &s.max_native);
     std.mem.swap(usize, &it.word_chunk, &s.word_chunk);
+    std.mem.swap(?*interp.Level, &it.levels, &s.levels);
 }
 
 /// Runs the coroutine until it yields or ends.
@@ -329,7 +336,7 @@ fn outcome(it: *Interp, c: *Coro) Error!Value {
     return c.transfer;
 }
 
-fn resumeCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+fn resumeCmd(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const self = it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
     const c: *Coro = @ptrCast(@alignCast(self.ctx.?));
     if (c.running) return it.failCode("TCL COROUTINE BUSY", "coroutine \"{s}\" is already running", .{try it.str(argv[0])});
@@ -339,6 +346,7 @@ fn resumeCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (argv.len > 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} ?arg?\"", .{try it.str(argv[0])});
         c.transfer = if (argv.len == 2) argv[1] else Value.empty;
     }
+    c.site = cmd;
     enter(it, c);
     return outcome(it, c);
 }
@@ -365,7 +373,7 @@ pub fn unwinding(it: *const Interp) bool {
     return c.killing;
 }
 
-fn cmdCoroutine(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+fn cmdCoroutine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len < 3) return it.wrongArgs("coroutine name cmd ?arg ...?");
     if (!supported) return it.fail("coroutine is not available on this target", .{});
     const a = it.alloc();
@@ -383,6 +391,7 @@ fn cmdCoroutine(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         .stack = stack,
         .it = it,
         .words = try a.dupe(Value, argv[2..]),
+        .site = cmd,
         .deletes_at_start = it.ns_deletes,
         .saved = .{
             .frame = &it.global,

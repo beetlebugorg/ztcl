@@ -10,6 +10,7 @@ const interp = @import("interp.zig");
 const value = @import("value.zig");
 const bigint = @import("bigint.zig");
 const expr = @import("expr.zig");
+const infoframe = @import("infoframe.zig");
 const format = @import("format.zig");
 const noise = @import("noise.zig");
 const more = @import("more.zig");
@@ -247,16 +248,19 @@ fn cmdUplevel(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     // The frame of the caller is not in the chain of `frame`.
     const keep = [_]usize{ @intFromPtr(saved), @intFromPtr(saved_ns.ptr) };
     const saved_up = it.up_from;
-    if (it.up_from == null) it.up_from = saved;
+    // `uplevel 0` stays in the frame, so the stack gets no UP for it.
+    if (it.up_from == null and frame != saved) it.up_from = saved;
     defer it.up_from = saved_up;
     return evalContext(it, upRun(it, argv, cmd, i, &keep), "uplevel");
 }
 
 fn upRun(it: *Interp, argv: []const Value, cmd: ?*Cmd, i: usize, keep: []const usize) Error!Value {
-    if (i == argv.len - 1 and argv[i] == .list and it.nest != 0) return it.evalWords(argv[i].list.items());
+    if (i == argv.len - 1 and argv[i] == .list and it.nest != 0) return it.evalWordsAt(argv[i].list.items(), cmd);
     if (i == argv.len - 1) return it.evalBody(try it.scriptOf(argv, i, cmd), argv, keep);
-    if (it.nest != 0) if (try joinWords(it, argv[i..])) |words| return it.evalWords(words);
-    return it.evalBody(try it.scriptOfValue(.{ .str = try concat(it, argv[i..]) }, null), argv, keep);
+    if (it.nest != 0) if (try joinWords(it, argv[i..])) |words| return it.evalWordsAt(words, cmd);
+    const s = try it.scriptOfValue(.{ .str = try concat(it, argv[i..]) }, null);
+    it.next_site = cmd;
+    return it.evalBody(s, argv, keep);
 }
 
 /// The words of the `concat` of `args` when each one is a list, an
@@ -651,7 +655,12 @@ fn cmdSwitch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (!hit) continue;
         // A body of "-" means the body of the next arm.
         while (k + 2 < arms.len and eql(try it.str(arms[k + 1]), "-")) k += 2;
-        const r = if (one_list) it.evalScript(try it.scriptOfValue(arms[k + 1], null)) else it.evalScript(try it.scriptOf(argv, i + k + 1, cmd));
+        const r = if (one_list) arm: {
+            const s = try it.scriptOfValue(arms[k + 1], null);
+            it.next_site = cmd;
+            it.next_within = try it.str(arms[k + 1]);
+            break :arm it.evalScript(s);
+        } else it.evalScript(try it.scriptOf(argv, i + k + 1, cmd));
         return r catch |e| {
             // Tcl compiles an exact match of a literal list, or of literal
             // arms after "--". Each other form adds the line of the arm.
@@ -688,10 +697,11 @@ pub fn makeProc(it: *Interp, params_v: Value, body: Value) Error!*interp.Proc {
     return p;
 }
 
-fn cmdProc(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len != 4) return it.wrongArgs("proc name args body");
     const a = it.alloc();
     const p = try makeProc(it, argv[2], argv[3]);
+    if (cmd) |c| try infoframe.procOrigin(it, p, c);
     const name = try it.qualify(try it.str(argv[1]));
     // The proc runs in the namespace of its name.
     p.ns = try it.internNs(ns.qualifiers(name));
@@ -708,12 +718,13 @@ fn stripNs(name: []const u8) []const u8 {
     return if (std.mem.startsWith(u8, name, "::")) name[2..] else name;
 }
 
-fn cmdApply(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+fn cmdApply(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("apply lambdaExpr ?arg ...?");
     const p = try lambdaProc(it, argv[1]);
+    if (cmd) |c| try infoframe.lambdaOrigin(it, p, c);
     const mark = try it.beginProcBody(argv, &.{@intFromPtr(p)});
     defer it.endProcBody(mark);
-    return it.callLambda(p, argv);
+    return it.callLambda(p, argv, cmd);
 }
 
 /// The proc of a lambda, from `lambda_cache` or new. The key of a list
@@ -1299,10 +1310,12 @@ pub fn evalContext(it: *Interp, r: Error!Value, comptime name: []const u8) Error
 
 fn evalRun(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     // A list value has its words already, as in Tcl: no text, no parse.
-    if (argv.len == 2 and argv[1] == .list and it.nest != 0) return it.evalWords(argv[1].list.items());
+    if (argv.len == 2 and argv[1] == .list and it.nest != 0) return it.evalWordsAt(argv[1].list.items(), cmd);
     if (argv.len == 2) return it.evalBody(try it.scriptOf(argv, 1, cmd), argv, &.{});
-    if (it.nest != 0) if (try joinWords(it, argv[1..])) |words| return it.evalWords(words);
-    return it.evalBody(try it.scriptOfValue(.{ .str = try concat(it, argv[1..]) }, null), argv, &.{});
+    if (it.nest != 0) if (try joinWords(it, argv[1..])) |words| return it.evalWordsAt(words, cmd);
+    const s = try it.scriptOfValue(.{ .str = try concat(it, argv[1..]) }, null);
+    it.next_site = cmd;
+    return it.evalBody(s, argv, &.{});
 }
 
 fn cmdSubst(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -3179,7 +3192,7 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (argv.len == 3 and pattern.?.len > 0) return it.failCode("TCL LOOKUP INTERP", "could not find interpreter \"{s}\"", .{pattern.?});
         return it.last_stack;
     }
-    if (which == .frame) return it.fail("info {s}: not supported by ztcl", .{sub});
+    if (which == .frame) return infoframe.infoFrame(it, argv, cmd);
     if (which == .library) {
         return (try it.getVarOpt("::tcl_library")) orelse it.fail("no library has been specified for Tcl", .{});
     }

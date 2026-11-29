@@ -727,12 +727,31 @@ fn run(it: *Interp, st: *State, call: *Call) Error!Value {
             // `st.stack` names this record, and its fields stay in use.
             const mark = try it.beginProcBody(call.argv, &.{ @intFromPtr(call.obj), @intFromPtr(call.chain.ptr), @intFromPtr(call.name.ptr), @intFromPtr(m), @intFromPtr(p) });
             defer it.endProcBody(mark);
-            return it.callMethod(p, call.argv, call.skip) catch |e| {
+            const info: FrameInfo = .{ .call = call, .m = m };
+            return it.callMethod(p, call.argv, call.skip, null, &info) catch |e| {
                 if (e == error.TclError and it.in_error) rewriteTrace(it, call, m) catch {};
                 return e;
             };
         },
     }
+}
+
+/// The method of a method frame, for `info frame`.
+const FrameInfo = struct { call: *const Call, m: *const Method };
+
+/// The words of `info frame` for the method of a method frame `data`:
+/// `method NAME class CLASS` or `method NAME object OBJECT`, as in Tcl.
+pub fn frameInfo(it: *Interp, data: *const anyopaque, out: *std.ArrayList(Value)) Error!void {
+    const info: *const FrameInfo = @ptrCast(@alignCast(data));
+    const call, const m = .{ info.call, info.m };
+    const a = it.alloc();
+    const name: []const u8 = switch (call.kind) {
+        .ctor => "<constructor>",
+        .dtor => "<destructor>",
+        .method => m.name,
+    };
+    const of_class = if (m.owner.cls) |c| (c.methods.get(m.name) == m or c.ctor == m or c.dtor == m) else false;
+    try out.appendSlice(a, &.{ .{ .str = "method" }, .{ .str = name }, .{ .str = if (of_class) "class" else "object" }, try fullV(it, m.owner) });
 }
 
 /// Changes the last `(procedure ...)` line of the error trace to the

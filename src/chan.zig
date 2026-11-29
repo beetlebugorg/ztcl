@@ -1641,8 +1641,9 @@ fn copyChars(it: *Interp, from: *Channel, to: *Channel, limit: ?usize) Error!Val
     return .{ .int = @intCast(total) };
 }
 
-pub fn cmdSource(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+pub fn cmdSource(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len != 2 and argv.len != 4) return it.wrongArgs("source ?-encoding name? fileName");
+    it.next_site = cmd;
     const a = it.alloc();
     var e_name: []const u8 = "utf-8";
     if (argv.len == 4) {

@@ -21,9 +21,9 @@ ztcl follows Tcl 9.1 by default and Tcl 8.6.16 with `--tcl 8.6`. The parts of 9.
 ## Other known gaps
 
 - Name lookup for `socket` through a name server. `sys.resolve` reads address literals, `localhost`, and the hosts file.
-- The `http` package, the table encodings (`koi8-r`, `shiftjis`, and others), `info frame`, and step traces.
+- The `http` package, the table encodings (`koi8-r`, `shiftjis`, and others), and step traces.
 
-- The test files in [Compatibility](compatibility.md): TclOO, `info frame`, step traces, `coroutine`, `tailcall`, and the longest-match rules of regular expressions.
+- The test files in [Compatibility](compatibility.md): TclOO, step traces, `coroutine`, `tailcall`, and the longest-match rules of regular expressions.
 - A decision on the commands that the sandbox omits.
 - A `compact` that keeps the compiled forms of procs.
 - An in-place write to an existing key of a dict at the global level.

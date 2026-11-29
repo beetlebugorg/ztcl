@@ -212,22 +212,48 @@ proc tcltest::test {name desc args} {
     if {$why ne ""} { tt_skip $why $name; return }
     if {![info exists tt_match($match)]} { tt_skip "match:$match" $name; return }
     if {$tt_verbose > 1} { puts "RUN $name" }
+    set t [list setup $setup cleanup $cleanup result $result codes $codes ecode $ecode match $match]
+    if {[info exists want_out]} { lappend t want_out $want_out }
+    if {[info exists want_err]} { lappend t want_err $want_err }
+    # The test runs in the frame of the caller. Four lists and `RunTest`
+    # give the body the levels of `info frame` of tcltest. `tailcall`
+    # ends this frame first, so the body has one proc frame above it.
+    tailcall uplevel 0 [list uplevel 0 [list uplevel 0 [list uplevel 0 [list ::tcltest::RunTest $name $body $t]]]]
+}
+
+proc tcltest::RunTest {name script t} {
+    if {![tt_setup $name $t]} return
+    set code [catch {uplevel 1 $script} actualAnswer opts]
+    tt_finish $name $t $code $actualAnswer $opts
+    return
+}
+
+# Runs the setup of a test in the frame of the test. Gives 0 when the
+# setup fails.
+proc tt_setup {name t} {
+    global tt_verbose tt_capture tt_out tt_err
     set tt_out {}
     set tt_err {}
-    set capture [expr {[info exists want_out] || [info exists want_err]}]
-    set tt_capture $capture
-    set setup_code [catch {uplevel 1 $setup} setup_msg]
+    set tt_capture [expr {[dict exists $t want_out] || [dict exists $t want_err]}]
+    set setup_code [catch {uplevel 2 [dict get $t setup]} setup_msg]
     if {$setup_code == 1} {
         set tt_capture 0
         tt_note fail {} $name "setup: $setup_msg"
         if {$tt_verbose} { puts "FAIL $name: setup: $setup_msg" }
-        catch {uplevel 1 $cleanup}
-        return
+        catch {uplevel 2 [dict get $t cleanup]}
+        return 0
     }
-    set code [catch {uplevel 1 $body} actual opts]
+    return 1
+}
+
+# Runs the cleanup of a test in the frame of the test, and counts the
+# test.
+proc tt_finish {name t code actual opts} {
+    global tt_verbose tt_match tt_capture tt_out tt_err
+    dict with t {}
     set ecode_ok 1
     if {$code == 1 && ![string match $ecode [dict get $opts -errorcode]]} { set ecode_ok 0 }
-    set clean_code [catch {uplevel 1 $cleanup} clean_msg]
+    set clean_code [catch {uplevel 2 $cleanup} clean_msg]
     set tt_capture 0
     set code_ok 0
     foreach c $codes {
@@ -289,6 +315,14 @@ set tcltest::verbose {body error}
 
 }
 eval $tt_script
+# `RunTest` again, with its body in this file, so that `info frame`
+# gives its lines in tcltest.tcl, as in tcltest.
+proc tcltest::RunTest {name script t} {
+    if {![tt_setup $name $t]} return
+    set code [catch {uplevel 1 $script} actualAnswer opts]
+    tt_finish $name $t $code $actualAnswer $opts
+    return
+}
 # The stand-in `interp`, for a runner with no `interp` capability:
 # `interp alias {} name {} target ?arg ...?` makes a proc that calls the
 # target. Other subcommands are errors.

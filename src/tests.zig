@@ -5585,3 +5585,31 @@ test "upvar, namespace upvar, and global in a namespace eval make a variable of 
         };
     }
 }
+
+test "info frame: levels, places, and coroutines" {
+    try check(&.{
+        .{ "info frame", "1" },
+        .{ "proc f {} {info frame}; f", "2" },
+        .{ "eval {info frame}", "2" },
+        .{ "proc f {} {if 1 {info frame}}; f", "2" },
+        .{ "proc f {} {set b {info frame 0}; proc g {} $b; g}; f", "type proc line 1 cmd {info frame 0} proc ::g level 0" },
+        .{ "proc f {} \"\n\n  info frame 0\"; f", "type proc line 3 cmd {info frame 0} proc ::f level 0" },
+        .{ "proc f {} {g}; proc g {} {info frame -1}; dict get [f] cmd", "g" },
+        .{ "proc f {} {uplevel 1 {info frame 0}}; f", "type eval line 1 cmd {info frame 0} proc ::f" },
+        .{ "namespace eval a {info frame 0}", "type eval line 1 cmd {info frame 0} level 0" },
+        .{ "eval [list info frame 0]", "type eval line 1 cmd {info frame 0} level 0" },
+        .{ "apply {{} {info frame 0}}", "type proc line 1 cmd {info frame 0} lambda {{} {info frame 0}} level 0" },
+        .{ "info frame 2", "!bad level \"2\"" },
+        .{ "info frame -1", "!bad level \"-1\"" },
+        .{ "info frame x", "!expected integer but got \"x\"" },
+        .{ "info frame 1 2", "!wrong # args: should be \"info frame ?number?\"" },
+        .{ "oo::class create c {method m {} {info frame 0}}; [c new] m", "type proc line 1 cmd {info frame 0} method m class ::c level 0" },
+    });
+    if (!@import("coro.zig").supported) return;
+    try check(&.{
+        // A resume joins the levels of the coroutine to the levels of the
+        // resumer (Tcl coroutine-3.2).
+        .{ "proc a {} {while 1 {yield [info frame]}}; proc b {} foo; coroutine foo a; set l1 [foo]; set l2 [b]; expr {$l2 - $l1}", "1" },
+        .{ "dict get [coroutine X coroutine Y info frame 0] cmd", "coroutine X coroutine Y info frame 0" },
+    });
+}
