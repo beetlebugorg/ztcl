@@ -18,6 +18,16 @@ const Allocator = std.mem.Allocator;
 pub const tensor = @import("tensor/value.zig");
 pub const Tensor = tensor.Tensor;
 
+/// The count of byte lanes of a vector loop, or null for a target with
+/// no vectors. An arm64 target gets 16 lanes, the size of NEON: for a
+/// CPU with SVE the standard library suggests 32, and a loop with 32
+/// byte lanes gave wrong values in a build for such a CPU (the loop
+/// counter of `string length` went past the end of the string).
+pub fn byteLanes() ?comptime_int {
+    if (builtin.cpu.arch.isAARCH64()) return 16;
+    return std.simd.suggestVectorLength(u8);
+}
+
 pub const Value = union(enum) {
     int: i64,
     double: f64,
