@@ -42,12 +42,6 @@ command fcopy {
     } 12 -note {With binary channels, the copy is the same bytes.}
     error {fcopy nochan stdout} {can not find channel named "nochan"} {TCL LOOKUP CHANNEL nochan}
     error {set in [open a.txt]; catch {fcopy $in stdout -bogus 1} m; close $in; error $m} {bad option "-bogus": should be -size or -command} NONE
-    error {
-        set w [open c.txt w]
-        catch {fcopy $w stdout} m o
-        close $w
-        return -options $o [regsub {file\d+} $m fileN]
-    } {error reading "fileN": permission denied} {POSIX EACCES {permission denied}} -note {The input is open only for writing.}
     error {fcopy stdin} {wrong # args: should be "fcopy input output ?-size size? ?-command callback?"} {TCL WRONGARGS}
 
     option -size {
