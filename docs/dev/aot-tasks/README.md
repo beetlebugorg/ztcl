@@ -32,7 +32,12 @@ A read of `src/jit/` on main of 2026-11-26 gives these facts. Each task starts f
 - `src/jit/aot.zig` makes the tier 1 code of a `Code` into a buffer. `tier1.zig` has one step, `generate`, for the JIT and for the AOT target, so the two give the same bytes.
 - `layout.encode` and `layout.decode` give the layout record: the marker `ZTCLLAY`, a version byte, and each field of `Layout` in little endian.
 - `tools/aot-check.sh` runs each script of `tests/jit/` with `--jit-aot-check`, tier 2 on and off, and compares the AOT code of each function with the code of the JIT. Then two runs of the script, each with the addresses of its own process, must give the same bytes for each function of tier 1 and tier 2. CI runs it on x86-64 Linux, arm64 Linux, and arm64 macOS.
-- On arm64 macOS, 2026-11-29: 84 scripts, 1,154 functions, no difference. Tier 1 with no tier 2 gives 959,640 bytes of code for 14,317 bytecode instructions: 67 bytes for each instruction.
+- On 2026-11-29, 84 scripts and 1,154 functions gave no difference on arm64 macOS and on x86-64 Linux. Tier 1 with no tier 2 gives 14,317 bytecode instructions:
+
+  | CPU | Bytes of code | Bytes for each instruction |
+  |---|---|---|
+  | arm64 | 959,640 | 67 |
+  | x86-64 | 980,477 | 68 |
 - The templates of the CPU of the host make the code. Code for the other CPU needs the templates of both CPUs in one build: task 08.
 
 ## Acceptance of the phase
