@@ -1053,6 +1053,16 @@ test "the bytecode: an error in a compiled foreach, lmap, or dict for of a scrip
     });
 }
 
+test "lindex checks each index after an index out of the list, as tclsh does" {
+    try check(&.{
+        .{ "lindex {a b} 5 bad", "!bad index \"bad\": must be integer?[+-]integer? or end?[+-]integer?" },
+        .{ "lindex {a b} {5 bad}", "!bad index \"bad\": must be integer?[+-]integer? or end?[+-]integer?" },
+        .{ "lindex {a b} -1 end+x", "!bad index \"end+x\": must be integer?[+-]integer? or end?[+-]integer?" },
+        .{ "lindex {a b} 5 end-1 7", "" },
+        .{ "lindex {a {b c}} 1 9 1", "" },
+    });
+}
+
 test "the bytecode: foreach with two lists counts one compute unit for each pass, as with one list" {
     const used = struct {
         fn f(script: []const u8) !u64 {

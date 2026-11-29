@@ -1608,10 +1608,14 @@ pub fn cmdLindex(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var cur = argv[1];
     var idxs = argv[2..];
     if (idxs.len == 1 and idxs[0] != .int) idxs = try it.list(idxs[0]);
-    for (idxs) |iv| {
+    for (idxs, 0..) |iv, k| {
         const items = try it.list(cur);
         const i = try index(it, iv, items.len);
-        if (i < 0 or i >= items.len) return Value.empty;
+        if (i < 0 or i >= items.len) {
+            // As in Tcl, each later index must still be an index.
+            for (idxs[k + 1 ..]) |rest| _ = try index(it, rest, 0);
+            return Value.empty;
+        }
         cur = items[@intCast(i)];
     }
     return cur;
