@@ -50,7 +50,7 @@ pub const Copier = struct {
     /// Each tensor and each block of elements has one copy, so a value
     /// that is in many places and the views of `reshape` stay shared.
     tensors: std.AutoHashMapUnmanaged(*value.Tensor, *value.Tensor) = .empty,
-    tensor_data: std.AutoHashMapUnmanaged([*]u8, [*]u8) = .empty,
+    tensor_data: std.AutoHashMapUnmanaged([*]u8, []u8) = .empty,
     cells: std.AutoHashMapUnmanaged(*Var, *Var) = .empty,
     commands: std.AutoHashMapUnmanaged(*interp.Command, *interp.Command) = .empty,
     list_work: std.ArrayList(*value.ListObj) = .empty,
@@ -79,13 +79,15 @@ pub const Copier = struct {
         if (gop.found_existing) return gop.value_ptr.*;
         const dop = try c.tensor_data.getOrPut(c.temp, old.data);
         var n: *value.Tensor = undefined;
-        if (dop.found_existing) {
-            const shared: value.Tensor = .{ .dtype = old.dtype, .rank = 0, .shape = @splat(0), .count = old.count, .data = dop.value_ptr.* };
+        // Two tensors on one block of `tv.Room` have one data address and
+        // two counts, so only a tensor that fits the copy shares it.
+        if (dop.found_existing and dop.value_ptr.len >= old.bytes().len) {
+            const shared: value.Tensor = .{ .dtype = old.dtype, .rank = 0, .shape = @splat(0), .count = old.count, .data = dop.value_ptr.ptr };
             n = try value.tensor.view(c.a, &shared, old.dims());
         } else {
             n = value.tensor.create(c.a, old.dtype, old.dims()) catch return error.OutOfMemory;
             @memcpy(n.bytes(), old.bytes());
-            dop.value_ptr.* = n.data;
+            dop.value_ptr.* = n.data[0..old.bytes().len];
         }
         gop.value_ptr.* = n;
         return n;

@@ -44,6 +44,7 @@ ztcl::tensor slice TENSOR ?SPEC ...?
 ztcl::tensor rows TENSOR FIRST LAST
 ztcl::tensor gather TENSOR INDEX
 ztcl::tensor concat TENSOR ?TENSOR ...?
+ztcl::tensor reserve TENSOR ROWS
 ztcl::tensor cast TENSOR DTYPE
 ztcl::tensor transpose TENSOR
 ztcl::tensor rowbytes TENSOR
@@ -54,6 +55,12 @@ ztcl::tensor sum TENSOR ?-axis N? ?-keepdims? ?-fast?
 ztcl::tensor mean|max|min|argmax|prod TENSOR ?-axis N? ?-keepdims?
 ztcl::tensor matmul A B
 ztcl::tensor linear X W
+ztcl::tensor attention Q K V SCALE
+ztcl::tensor rmsnorm X W EPS
+ztcl::tensor rope X COS SIN
+ztcl::tensor argsort TENSOR ?-decreasing?
+ztcl::tensor cumsum|where TENSOR
+ztcl::tensor above TENSOR X
 ztcl::tensor softmax|logsoftmax TENSOR
 ztcl::tensor pick TENSOR INDEX
 ztcl::tensor unpick G INDEX SHAPE
@@ -69,7 +76,7 @@ The [command reference](../reference/ztcl-tensor.tcl) has each subcommand with i
 
 ## A model file
 
-`read` puts the bytes of a channel straight into a tensor, so a weight file of 60 MB needs 60 MB of memory, with no string of its bytes. It needs the capability `channels`, and a file also needs `file`. `linear` takes a weight matrix in the layout of the file, one row for each output, so a model needs no transposed copy.
+`read` puts the bytes of a channel straight into a tensor, so a weight file of 60 MB needs 60 MB of memory, with no string of its bytes. It needs the capability `channels`, and a file also needs `file`. `linear` takes a weight matrix in the layout of the file, one row for each output, so a model needs no transposed copy. `reserve` gives a key-value cache room for its rows, and each `concat` of one row then copies only the new row. `rmsnorm` and `rope` are the norm and the rotary embedding of a transformer in one command each. `attention` computes the attention of all heads of one token over that cache in one command, with the bits of the separate commands. `argsort`, `cumsum`, `where`, and `above` do the top-p sampling of a language model on the tensor, with the uniform number of the random generator of the script.
 
 ## Arithmetic
 

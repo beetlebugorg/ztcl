@@ -470,3 +470,137 @@ test "tensor read puts the bytes of a channel into a tensor" {
     try std.testing.expectEqualStrings("!the script used too much memory", try run(&it, "seek $f 0; ztcl::tensor read $f f32 {4096 4096}"));
     try std.testing.expectEqualStrings("0", try run(&it, "tell $f"));
 }
+
+test "reserve and concat append in place and keep each value" {
+    if (!on) return;
+    try evalAll(&.{
+        .{ "set k [reserve [zeros {0 3}] 4]; list [shape $k] [equal $k [zeros {0 3}]]", "{0 3} 1" },
+        .{ "set k1 [concat $k [of {{1 2 3}}]]; set k2 [concat $k1 [of {{4 5 6}}]]; list [flat $k1] [flat $k2]", "{1.0 2.0 3.0} {1.0 2.0 3.0 4.0 5.0 6.0}" },
+        // A second append to k1 copies: k2 already ends past it.
+        .{ "set k2b [concat $k1 [of {{7 8 9}}]]; list [flat $k2] [flat $k2b]", "{1.0 2.0 3.0 4.0 5.0 6.0} {1.0 2.0 3.0 7.0 8.0 9.0}" },
+        // Past the room, the block grows and keeps room.
+        .{ "set c $k2; for {set i 0} {$i < 20} {incr i} {set c [concat $c [of [list [list $i $i $i]]]]}; list [shape $c] [flat [rows $c 21 21]] [flat $k2]", "{22 3} {19.0 19.0 19.0} {1.0 2.0 3.0 4.0 5.0 6.0}" },
+        .{ "flat [concat $k1 [of {{1 2 3}}] [of {{4 5 6}}]]", "1.0 2.0 3.0 1.0 2.0 3.0 4.0 5.0 6.0" },
+        .{ "reserve [zeros {2 3}] 1", "!tensor reserve: the count of rows 1 is outside 2..4294967295" },
+        .{ "reserve [scalar 1] 1", "!tensor reserve: the tensor has rank 0" },
+        .{ "concat $k1 [of {{1 2}}]", "!tensor concat: the tensors differ in dtype or row shape" },
+    });
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("package require ztcl::tensor; namespace path ::ztcl::tensor");
+    // The charge is the charge of a copy of the result.
+    _ = try it.eval("set a [reserve [zeros {100 64}] 200]; set b [zeros {1 64}]; set plain [zeros {100 64}]");
+    var used: [2]u64 = undefined;
+    for ([_][]const u8{ "concat $a $b", "concat $plain $b" }, 0..) |sc, i| {
+        it.compute_limit = 1_000_000;
+        _ = try it.eval(sc);
+        used[i] = 1_000_000 - it.compute_limit;
+    }
+    try std.testing.expectEqual(used[0], used[1]);
+    // compact keeps two tensors on one block with their own counts.
+    const short = try it.eval("set s [concat $a $b]");
+    _ = short;
+    _ = try it.eval("set l [concat $s $b]");
+    var roots = [_]value.Value{ try it.eval("set s"), try it.eval("set l") };
+    try it.compact(&roots, .{});
+    try std.testing.expectEqualStrings("101 64 102 64", try run(&it, "list {*}[shape $s] {*}[shape $l]"));
+    try std.testing.expectEqualStrings("1 1", try run(&it, "list [equal $s [rows $l 0 100]] [equal [rows $l 101 101] $b]"));
+}
+
+test "attention has the bits of the separate commands" {
+    if (!on) return;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.compute_limit = 500_000_000;
+    _ = try it.eval("package require ztcl::tensor; namespace path ::ztcl::tensor");
+    const script =
+        \\proc ref {q K V scale H Hk hs} {
+        \\    set T [lindex [shape $K] 0]
+        \\    set rep [expr {$H / $Hk}]
+        \\    set K3 [reshape [expand [reshape $K [list $T $Hk 1 $hs]] [list $T $Hk $rep $hs]] [list $T $H $hs]]
+        \\    set V3 [reshape [expand [reshape $V [list $T $Hk 1 $hs]] [list $T $Hk $rep $hs]] [list $T $H $hs]]
+        \\    set sc [mul [sum [mul $K3 $q] -axis 2] $scale]
+        \\    set att [transpose [softmax [transpose $sc]]]
+        \\    sum [mul [reshape $att [list $T $H 1]] $V3] -axis 0
+        \\}
+        \\set out {}
+        \\foreach {T H Hk hs} {1 1 1 1  5 4 4 8  17 6 2 12  40 8 1 9  3 2 2 33} {
+        \\    foreach dt {f32 f64} {
+        \\        set q [randn [list $H $hs] -seed $T -dtype $dt -std 2]
+        \\        set K [randn [list $T $Hk $hs] -seed 7 -dtype $dt -std 3]
+        \\        set V [randn [list $T $Hk $hs] -seed 8 -dtype $dt]
+        \\        set s [expr {1.0 / sqrt($hs)}]
+        \\        lappend out [equal [attention $q $K $V $s] [ref $q $K $V $s $H $Hk $hs]]
+        \\    }
+        \\}
+        \\lsort -unique $out
+    ;
+    try std.testing.expectEqualStrings("1", try run(&it, script));
+    try std.testing.expectEqualStrings("!tensor attention: the cache is empty", try run(&it, "attention [zeros {2 3}] [zeros {0 1 3}] [zeros {0 1 3}] 1"));
+    try std.testing.expectEqualStrings("!tensor attention: the shapes {3 2}, {1 2 2}, and {1 2 2} do not match: the command needs q {H hs} and k and v {n Hk hs}, with H a multiple of Hk", try run(&it, "attention [zeros {3 2}] [zeros {1 2 2}] [zeros {1 2 2}] 1"));
+    try std.testing.expectEqualStrings("!tensor attention: the operation needs a float dtype", try run(&it, "attention [zeros {2 2} i32] [zeros {1 2 2} i32] [zeros {1 2 2} i32] 1"));
+}
+
+test "sum over an outer axis and argsort, cumsum, where, above" {
+    if (!on) return;
+    try evalAll(&.{
+        .{ "set a [randn {300 700} -seed 1]; list [equal [sum $a -axis 0] [sum [transpose $a] -axis 1]] [equal [mean $a -axis 0] [mean [transpose $a] -axis 1]]", "1 1" },
+        .{ "set x [of {{1 2} {3 4} {5 6}} -dtype i32]; list [flat [sum $x -axis 0]] [flat [mean $x -axis 0]]", "{9 12} {3 4}" },
+        .{ "argsort [of {3 1 2 1 NaN 0}]", "tensor i32 6 {5 1 3 2 0 4}" },
+        .{ "argsort [of {3 1 2 1 NaN 0}] -decreasing", "tensor i32 6 {0 2 1 3 5 4}" },
+        .{ "argsort [of {} -dtype i32]", "tensor i32 0 {}" },
+        .{ "argsort [of {1 2}] -up", "!tensor argsort: unknown option \"-up\"" },
+        .{ "cumsum [of {1 2 3} -dtype i32]", "tensor i32 3 {1 3 6}" },
+        .{ "cumsum [zeros {2 0}]", "tensor f32 {2 0} {}" },
+        .{ "where [of {0 1 0 NaN -2}]", "tensor i32 3 {1 3 4}" },
+        .{ "list [above [of {1 2 3}] 2] [above [of {1 2 3}] 3] [above [of {} -dtype i32] 0]", "2 3 0" },
+        .{ "above [zeros {1 1}] 0", "!tensor above: the tensor has rank 2, and the command needs rank 1" },
+    });
+}
+
+test "rmsnorm and rope have the bits of the separate commands" {
+    if (!on) return;
+    try evalAll(&.{
+        .{
+            \\proc rref {x w} {
+            \\    set s [item [mean [square $x]]]
+            \\    mul [mul $x [expr {1.0 / sqrt($s + 1e-5)}]] $w
+            \\}
+            \\set out {}
+            \\foreach d {1 2 7 288} {
+            \\    foreach dt {f32 f64} {
+            \\        set x [randn [list 1 $d] -seed $d -dtype $dt -std 3]
+            \\        set w [randn [list $d] -seed 9 -dtype $dt]
+            \\        lappend out [equal [rmsnorm $x $w 1e-5] [rref $x $w]]
+            \\        set x2 [randn [list 3 $d] -seed 4 -dtype $dt]
+            \\        lappend out [equal [rows [rmsnorm $x2 $w 1e-5] 2 2] [rref [rows $x2 2 2] $w]]
+            \\    }
+            \\}
+            \\lsort -unique $out
+            ,
+            "1",
+        },
+        .{
+            \\set out {}
+            \\foreach d {2 8 288} {
+            \\    foreach dt {f32 f64} {
+            \\        set x [randn [list 1 $d] -seed 1 -dtype $dt]
+            \\        set c [randn [list 1 $d] -seed 2 -dtype $dt]
+            \\        set s [randn [list 1 $d] -seed 3 -dtype $dt]
+            \\        set sw {}
+            \\        for {set i 0} {$i < $d} {incr i 2} {lappend sw [expr {$i + 1}] $i}
+            \\        set xs [reshape [gather [reshape $x [list $d 1]] [of $sw -dtype i32]] [list 1 $d]]
+            \\        lappend out [equal [rope $x $c $s] [add [mul $x $c] [mul $xs $s]]]
+            \\    }
+            \\}
+            \\lsort -unique $out
+            ,
+            "1",
+        },
+        .{ "rmsnorm [zeros {1 3}] [zeros 2] 1e-5", "!tensor rmsnorm: the shapes {1 3} and {2} do not match: W is one row of X" },
+        .{ "rope [zeros {1 3}] [zeros {1 3}] [zeros {1 3}]", "!tensor rope: the shapes {1 3}, {1 3}, and {1 3} do not match: the three need one shape with an even last axis" },
+        .{ "rope [zeros 2 i32] [zeros 2 i32] [zeros 2 i32]", "!tensor rope: the operation needs a float dtype" },
+    });
+}
