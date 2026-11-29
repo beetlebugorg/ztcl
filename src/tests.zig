@@ -1719,6 +1719,43 @@ test "clock reads the time only from the host callback" {
     try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {clock format 0 -timezone :../../etc/passwd}")));
 }
 
+/// TZif data of one zone with no transitions: EST, five hours west.
+const est_tzif = "TZif" ++ "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00" ++ "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00" ++
+    "\x00\x00\x00\x01" ++ "\x00\x00\x00\x04" ++ "\xff\xff\xb9\xb0\x00\x00" ++ "EST\x00";
+
+fn estZone(_: ?*anyopaque, _: std.mem.Allocator) ?[]const u8 {
+    return est_tzif;
+}
+
+fn estNamed(_: ?*anyopaque, name: []const u8, _: std.mem.Allocator) ?[]const u8 {
+    return if (std.mem.eql(u8, name, "Test/East")) est_tzif else null;
+}
+
+test "clock gives the local zone as tclsh does" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    const f = "clock format 0 -format {%H %Z}";
+    // No zone of the system: UTC.
+    it.clock_host = .{ .now = fixedClock };
+    try std.testing.expectEqualStrings("00 UTC", try it.str(try it.eval(f)));
+    // The zone of the system names %Z; :localtime gives the offset.
+    it.clock_host = .{ .now = fixedClock, .local = estZone, .zone = estNamed };
+    try std.testing.expectEqualStrings("19 EST", try it.str(try it.eval(f)));
+    try std.testing.expectEqualStrings("19 EST", try it.str(try it.eval(f ++ " -timezone {}")));
+    try std.testing.expectEqualStrings("19 -0500", try it.str(try it.eval(f ++ " -timezone :localtime")));
+    // A zone name with no colon.
+    try std.testing.expectEqualStrings("19 EST", try it.str(try it.eval(f ++ " -timezone Test/East")));
+    // env(TZ), and env(TCL_TZ) before it.
+    try std.testing.expectEqualStrings("09 JST", try it.str(try it.eval("set env(TZ) JST-9; " ++ f)));
+    try std.testing.expectEqualStrings("01 CET", try it.str(try it.eval("set env(TCL_TZ) CET-1; " ++ f)));
+    // A TCL_TZ that names no zone gives :localtime, which follows TZ.
+    try std.testing.expectEqualStrings("09 +0900", try it.str(try it.eval("set env(TCL_TZ) bogus/x; " ++ f)));
+    // An empty value counts as none.
+    try std.testing.expectEqualStrings("19 EST", try it.str(try it.eval("set env(TCL_TZ) {}; set env(TZ) {}; " ++ f)));
+}
+
 test "file and channels cannot leave the root folder" {
     if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     const linux = tcl.sys.os;
