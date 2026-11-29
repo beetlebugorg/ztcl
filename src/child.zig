@@ -154,6 +154,7 @@ fn create(it: *Interp, name: []const u8, safe: bool, ver: interp.TclVersion) Err
     child.is_safe = safe or it.is_safe;
     child.mem_limit = it.mem_limit;
     child.compute_limit = it.compute_limit;
+    child.tensor_threads = it.tensor_threads;
     child.output = it.output;
     child.user = it.user;
     child.noise_seed = it.noise_seed;

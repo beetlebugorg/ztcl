@@ -370,3 +370,103 @@ test "an i32 mean over a long axis does not overflow (review 10)" {
     try std.testing.expectEqual(@as(i32, -1), k.meanInt(-2147483648, 2147483648));
     try std.testing.expectEqual(@as(i32, 3), k.meanInt(7, 2));
 }
+
+test "linear has the bits of matmul with the transpose, on each count of threads" {
+    if (!on) return;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.compute_limit = 500_000_000;
+    _ = try it.eval("package require ztcl::tensor; namespace path ::ztcl::tensor");
+    // Shapes with a tail of columns (k % 16) and of the inner size (m % 8),
+    // and one large enough for more than one thread part.
+    const script =
+        \\set out {}
+        \\foreach {n m k} {1 1 1  1 7 3  2 9 17  3 33 40  1 288 768  1 768 288  4 64 100  1 300 4100  0 5 5  2 0 3} {
+        \\    foreach dt {f32 f64 i32} {
+        \\        if {$dt eq "i32"} {
+        \\            set x [cast [rand [list $n $m] -seed 1 -lo -50 -hi 50 -dtype f64] i32]
+        \\            set w [cast [rand [list $k $m] -seed 2 -lo -50 -hi 50 -dtype f64] i32]
+        \\        } else {
+        \\            set x [randn [list $n $m] -seed 1 -dtype $dt]
+        \\            set w [randn [list $k $m] -seed 2 -dtype $dt]
+        \\        }
+        \\        lappend out [equal [linear $x $w] [matmul $x [transpose $w]]]
+        \\    }
+        \\}
+        \\lsort -unique $out
+    ;
+    for ([_]u32{ 1, 2, 4, 7 }) |t| {
+        it.tensor_threads = t;
+        try std.testing.expectEqualStrings("1", try run(&it, script));
+    }
+    try std.testing.expectEqualStrings("tensor f32 {1 2} {3.0 7.0}", try run(&it, "linear [of {{1 1}}] [of {{1 2} {3 4}}]"));
+    try std.testing.expectEqualStrings("!tensor linear: the shapes {1 2} and {2 3} do not match", try run(&it, "linear [of {{1 1}}] [of {{1 2 3} {4 5 6}}]"));
+    try std.testing.expectEqualStrings("!tensor linear: the dtypes f32 and f64 differ", try run(&it, "linear [of {{1 1}}] [of {{1 2}} -dtype f64]"));
+    // The charge depends on the shapes only.
+    const w = value.tensor.work;
+    _ = try it.eval("set a [zeros {1 512}]; set b [zeros {256 512}]");
+    var used: [2]u64 = undefined;
+    for ([_]u32{ 1, 4 }, 0..) |t, i| {
+        it.tensor_threads = t;
+        it.compute_limit = 1_000_000;
+        _ = try it.eval("linear $a $b");
+        used[i] = 1_000_000 - it.compute_limit;
+    }
+    try std.testing.expectEqual(used[0], used[1]);
+    it.compute_limit = 1_000_000;
+    _ = try it.eval("shape $a");
+    const base = 1_000_000 - it.compute_limit;
+    try std.testing.expectEqual(@as(u64, (512 * 256 * w.madd + 256 * w.copy) / 4096), used[0] - base);
+}
+
+test "tensor read puts the bytes of a channel into a tensor" {
+    if (!on) return;
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const linux = tcl.sys.os;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("package require ztcl::tensor");
+    // With no channels, no name finds a channel.
+    try std.testing.expectEqualStrings("!can not find channel named \"stdin\"", try run(&it, "ztcl::tensor read stdin f32 1"));
+    const rc = if (@import("builtin").os.tag == .macos)
+        linux.openat(tmp.dir.handle, ".", .{ .DIRECTORY = true, .CLOEXEC = true }, 0)
+    else
+        linux.openat(tmp.dir.handle, ".", .{ .DIRECTORY = true, .PATH = true, .CLOEXEC = true }, 0);
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(rc));
+    it.fs.fd = @intCast(rc);
+    try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
+    _ = try it.eval(
+        \\set f [open w.bin wb]
+        \\puts -nonewline $f [binary format f3i2 {1.5 -2 0.1} {7 -9}]
+        \\puts -nonewline $f [string repeat \xff\x00\x80\x7f 5000]
+        \\close $f
+    );
+    const cases = [_][2][]const u8{
+        .{ "set f [open w.bin rb]; ztcl::tensor read $f f32 3", "tensor f32 3 {1.5 -2.0 0.1}" },
+        .{ "ztcl::tensor read $f i32 {2 1}", "tensor i32 {2 1} {7 -9}" },
+        // A read that the buffer of the channel has in part.
+        .{ "read $f 3; set t [ztcl::tensor read $f i32 4999]; list [ztcl::tensor shape $t] [binary encode hex [ztcl::tensor bytes [ztcl::tensor slice $t 0]]] [binary encode hex [read $f]]", "4999 7fff0080 7f" },
+        .{ "seek $f 0; ztcl::tensor read $f f64 3000", "!tensor read: the shape {3000} of f64 needs 24000 bytes, and the channel gave 20020" },
+        .{ "eof $f", "1" },
+        .{ "close $f; set f [open w.bin r]; catch {ztcl::tensor read $f f32 1} m; string map [list $f CH] $m", "channel \"CH\" needs -translation binary" },
+        .{ "fconfigure $f -translation binary; ztcl::tensor read $f f32 2", "tensor f32 2 {1.5 -2.0}" },
+        .{ "close $f; catch {ztcl::tensor read $f f32 1} m; string map [list $f CH] $m", "can not find channel named \"CH\"" },
+        .{ "set f [open w.bin wb]; catch {ztcl::tensor read $f f32 1} m; string map [list $f CH] $m", "channel \"CH\" wasn't opened for reading" },
+        .{ "close $f; set f [open w.bin rb]; ztcl::tensor read $f q8 1", "!tensor: unknown dtype \"q8\": use f32, f64, or i32" },
+    };
+    for (cases) |c| {
+        const got = try run(&it, c[0]);
+        std.testing.expectEqualStrings(c[1], got) catch |e| {
+            std.debug.print("script: {s}\n", .{c[0]});
+            return e;
+        };
+    }
+    // The memory limit counts the tensor before the read.
+    it.mem_limit = it.memUsed() + (1 << 20);
+    try std.testing.expectEqualStrings("!the script used too much memory", try run(&it, "seek $f 0; ztcl::tensor read $f f32 {4096 4096}"));
+    try std.testing.expectEqualStrings("0", try run(&it, "tell $f"));
+}

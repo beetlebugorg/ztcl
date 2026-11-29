@@ -14,6 +14,12 @@
 //!   each output element gets its products in the same order as the plain
 //!   loop. The result bits do not depend on the tile size or on the vector
 //!   width.
+//! - `linear` is x times the transpose of w, with the rows of w in memory
+//!   order. It takes blocks of 8 rows of w (4 for f64), multiplies each by
+//!   a vector of x, and transposes the products in registers, so each lane
+//!   adds the products of one output in rising order. It has the bits of
+//!   `matmul` with the transposed matrix. A part of the output columns can
+//!   run on each thread (`pool.zig`).
 //! - `reduce` works on the view (outer, n, inner): it reduces the middle
 //!   axis. A sum of f32 values uses an f64 accumulator, from the first
 //!   element to the last.
@@ -300,6 +306,113 @@ pub fn matmul(comptime T: type, noalias a: [*]const T, noalias b: [*]const T, no
             }
         }
     }
+}
+
+/// out (n by k) = x (n by m) times the transpose of w (k by m): out[i, c]
+/// is the sum of x[i, j] * w[c, j] for j in rising order, with a
+/// multiply and then an add, from 0. So each element has the bits of
+/// `matmul` of x and the transpose of w. Only the outputs c0..c1 of each
+/// row are written, so threads can split the columns.
+///
+/// The vector path takes 8 rows of `w` (4 for f64) and one vector of x,
+/// multiplies them, and transposes the products in registers. Then lane q
+/// of the sum adds the products of row c + q one by one in rising order
+/// of j. Two such blocks run at once, so two chains of adds overlap.
+pub fn linear(comptime T: type, noalias x: [*]const T, noalias w: [*]const T, noalias out: [*]T, n: usize, m: usize, k: usize, c0: usize, c1: usize) void {
+    const vl = if (@sizeOf(T) == 8) 4 else 8;
+    const V = @Vector(vl, T);
+    const int = comptime isInt(T);
+    for (0..n) |i| {
+        const px = x + i * m;
+        const po = out + i * k;
+        var c = c0;
+        while (c + 2 * vl <= c1) : (c += 2 * vl) {
+            var s0: V = @splat(0);
+            var s1: V = @splat(0);
+            var j: usize = 0;
+            // A prefetch of the next block of rows, one part of it for each
+            // step of j, so the reads of memory run ahead in order. It
+            // gave about 15% more bandwidth on one core of an i7-6700K.
+            const nxt: [*]const u8 = @ptrCast(w + (c + 2 * vl) * m);
+            var pf: usize = 0;
+            while (j + vl <= m) : (j += vl) {
+                if (c + 4 * vl <= c1) {
+                    inline for (0..2 * vl * vl * @sizeOf(T) / 64) |l| @prefetch(nxt + pf + l * 64, .{ .locality = 3 });
+                    pf += 2 * vl * vl * @sizeOf(T);
+                }
+                const xv: V = px[j..][0..vl].*;
+                var p0: [vl]V = undefined;
+                var p1: [vl]V = undefined;
+                inline for (0..vl) |q| {
+                    const r0: V = w[(c + q) * m + j ..][0..vl].*;
+                    const r1: V = w[(c + vl + q) * m + j ..][0..vl].*;
+                    p0[q] = if (int) xv *% r0 else xv * r0;
+                    p1[q] = if (int) xv *% r1 else xv * r1;
+                }
+                const t0 = transposeV(T, vl, p0);
+                const t1 = transposeV(T, vl, p1);
+                inline for (0..vl) |p| {
+                    if (int) {
+                        s0 +%= t0[p];
+                        s1 +%= t1[p];
+                    } else {
+                        s0 += t0[p];
+                        s1 += t1[p];
+                    }
+                }
+            }
+            inline for (0..vl) |q| {
+                po[c + q] = linearTail(T, px, w + (c + q) * m, j, m, s0[q]);
+                po[c + vl + q] = linearTail(T, px, w + (c + vl + q) * m, j, m, s1[q]);
+            }
+        }
+        while (c < c1) : (c += 1) po[c] = linearTail(T, px, w + c * m, 0, m, 0);
+    }
+}
+
+/// The sum s plus x[j] * r[j] for j in j0..m, in order.
+inline fn linearTail(comptime T: type, x: [*]const T, r: [*]const T, j0: usize, m: usize, s0: T) T {
+    var s = s0;
+    for (j0..m) |j| s = bin(T, .add, s, bin(T, .mul, x[j], r[j]));
+    return s;
+}
+
+/// The transpose of a square block of vl vectors of vl lanes: lane q of
+/// result p is lane p of input q.
+inline fn transposeV(comptime T: type, comptime vl: usize, r: [vl]@Vector(vl, T)) [vl]@Vector(vl, T) {
+    const V = @Vector(vl, T);
+    if (vl == 4) {
+        const a = @shuffle(T, r[0], r[1], [4]i32{ 0, -1, 2, -3 });
+        const b = @shuffle(T, r[0], r[1], [4]i32{ 1, -2, 3, -4 });
+        const c = @shuffle(T, r[2], r[3], [4]i32{ 0, -1, 2, -3 });
+        const d = @shuffle(T, r[2], r[3], [4]i32{ 1, -2, 3, -4 });
+        return .{
+            @shuffle(T, a, c, [4]i32{ 0, 1, -1, -2 }),
+            @shuffle(T, b, d, [4]i32{ 0, 1, -1, -2 }),
+            @shuffle(T, a, c, [4]i32{ 2, 3, -3, -4 }),
+            @shuffle(T, b, d, [4]i32{ 2, 3, -3, -4 }),
+        };
+    }
+    var t: [8]V = undefined;
+    inline for (0..4) |h| {
+        t[2 * h] = @shuffle(T, r[2 * h], r[2 * h + 1], [8]i32{ 0, -1, 1, -2, 4, -5, 5, -6 });
+        t[2 * h + 1] = @shuffle(T, r[2 * h], r[2 * h + 1], [8]i32{ 2, -3, 3, -4, 6, -7, 7, -8 });
+    }
+    var u: [8]V = undefined;
+    inline for (0..2) |h| {
+        inline for (0..2) |e| {
+            const a = t[4 * h + e];
+            const b = t[4 * h + 2 + e];
+            u[4 * h + 2 * e] = @shuffle(T, a, b, [8]i32{ 0, 1, -1, -2, 4, 5, -5, -6 });
+            u[4 * h + 2 * e + 1] = @shuffle(T, a, b, [8]i32{ 2, 3, -3, -4, 6, 7, -7, -8 });
+        }
+    }
+    var o: [8]V = undefined;
+    inline for (0..4) |p| {
+        o[p] = @shuffle(T, u[p], u[4 + p], [8]i32{ 0, 1, 2, 3, -1, -2, -3, -4 });
+        o[4 + p] = @shuffle(T, u[p], u[4 + p], [8]i32{ 4, 5, 6, 7, -5, -6, -7, -8 });
+    }
+    return o;
 }
 
 pub fn transpose(comptime T: type, a: [*]const T, out: [*]T, rows: usize, cols: usize) void {

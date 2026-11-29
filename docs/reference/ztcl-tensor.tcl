@@ -17,10 +17,10 @@ command ztcl::tensor {
     returns {The result of the subcommand.}
     cost {A cost for each element operation by its kind (a copy, an add, a division, a math function, a multiply-add of a matmul), set so that one compute unit takes about the time of one unit of plain Tcl. docs/modules/tensor.md has the table.}
     page modules/tensor/
-    names {ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::matmul ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::map ztcl::tensor::kernel ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod}
+    names {ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::read ztcl::tensor::matmul ztcl::tensor::linear ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::map ztcl::tensor::kernel ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod}
     example {ztcl::tensor of {{1 2} {3 4}}} {tensor f32 {2 2} {1.0 2.0 3.0 4.0}}
     example {ztcl::tensor add [ztcl::tensor of {1 2}] 0.5} {tensor f32 2 {1.5 2.5}}
-    error {ztcl::tensor bogus} {unknown or ambiguous subcommand "bogus": must be abs, add, arange, argmax, axpby, bytes, cast, check, concat, cos, div, dtype, eq, equal, exp, expand, flat, frombytes, fromrows, full, gather, ge, gt, item, kernel, le, log, logsoftmax, lt, map, matmul, max, maximum, mean, min, minimum, mul, neg, of, onehot, ones, perm, pick, pow, prod, rand, randn, rank, raw, recip, relu, reshape, rowbytes, rows, scalar, shape, sigmoid, sign, sin, size, slice, softmax, sqrt, square, step, sub, sum, sumto, tanh, tolist, transpose, unpick, or zeros} {TCL LOOKUP SUBCOMMAND bogus}
+    error {ztcl::tensor bogus} {unknown or ambiguous subcommand "bogus": must be abs, add, arange, argmax, axpby, bytes, cast, check, concat, cos, div, dtype, eq, equal, exp, expand, flat, frombytes, fromrows, full, gather, ge, gt, item, kernel, le, linear, log, logsoftmax, lt, map, matmul, max, maximum, mean, min, minimum, mul, neg, of, onehot, ones, perm, pick, pow, prod, rand, randn, rank, raw, read, recip, relu, reshape, rowbytes, rows, scalar, shape, sigmoid, sign, sin, size, slice, softmax, sqrt, square, step, sub, sum, sumto, tanh, tolist, transpose, unpick, or zeros} {TCL LOOKUP SUBCOMMAND bogus}
 
     subcommand of {
         synopsis {ztcl::tensor of LIST ?-dtype DTYPE? ?-shape SHAPE?}
@@ -128,6 +128,31 @@ command ztcl::tensor {
         returns {A tensor.}
         example {ztcl::tensor raw i32 2 [binary format i2 {7 8}]} {tensor i32 2 {7 8}}
         error {ztcl::tensor raw f32 2 abc} {tensor raw: the shape {2} of f32 needs 8 bytes, and the value has 3} {ZTCL TENSOR}
+    }
+
+    subcommand read {
+        synopsis {ztcl::tensor read CHANNEL DTYPE SHAPE}
+        summary {Reads the little-endian bytes of a tensor from a channel.}
+        description {
+            Reads the bytes of a tensor of SHAPE and DTYPE from CHANNEL: the elements in row-major order, little-endian, the layout of `raw`. The bytes go from the channel into the tensor with no string between, so a large weight file needs one copy of its bytes in memory. A file reads straight into the tensor.
+
+            CHANNEL needs `-translation binary`, as a file of `open PATH rb` has. The tensor comes from the heap before the read, so the memory limit counts it. When the channel ends before the count of SHAPE, the command gives an error, and the bytes that it read are gone from the channel.
+        }
+        returns {A tensor.}
+        capability channels
+        flags {--root . --allow channels,file}
+        example {
+            set f [open w.bin wb]; puts -nonewline $f [binary format f2i {1.5 -2} 7]; close $f
+            set f [open w.bin rb]
+            set t [list [ztcl::tensor read $f f32 2] [ztcl::tensor read $f i32 {}]]
+            close $f
+            set t
+        } {{tensor f32 2 {1.5 -2.0}} {tensor i32 {} 7}}
+        error {
+            set f [open w.bin wb]; puts -nonewline $f abc; close $f
+            set f [open w.bin rb]
+            try {ztcl::tensor read $f f32 1} finally {close $f}
+        } {tensor read: the shape {1} of f32 needs 4 bytes, and the channel gave 3} {ZTCL TENSOR}
     }
 
     subcommand bytes {
@@ -315,6 +340,19 @@ command ztcl::tensor {
         returns {A tensor of n by k.}
         example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor matmul $a [ztcl::tensor transpose $a]} {tensor f32 {2 2} {14.0 32.0 32.0 77.0}}
         error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor matmul $a $a} {tensor matmul: the shapes {2 3} and {2 3} do not match} {ZTCL TENSOR}
+    }
+
+    subcommand linear {
+        synopsis {ztcl::tensor linear X W}
+        summary {Gives the product of a matrix and the transpose of another.}
+        description {
+            Gives X (n by m) times the transpose of W (k by m), of one dtype. W has one row for each output, the layout of the weight matrices of most model files, so the product needs no transposed copy of W. Each output element adds its m products in rising order, with a multiply and then an add, so the result has the bits of `matmul X [transpose W]` in each build.
+
+            The command splits the output columns between at most the count of threads that the embedder sets (`--tensor-threads` of the runner). Each element is computed on one thread in the same order, so the bits and the compute units do not depend on the count of threads. The cost is n * m * k operations, as for `matmul`.
+        }
+        returns {A tensor of n by k.}
+        example {ztcl::tensor linear [ztcl::tensor of {{1 1}}] [ztcl::tensor of {{1 2} {3 4} {5 6}}]} {tensor f32 {1 3} {3.0 7.0 11.0}}
+        error {ztcl::tensor linear [ztcl::tensor of {{1 1}}] [ztcl::tensor of {{1 2 3}}]} {tensor linear: the shapes {1 2} and {1 3} do not match} {ZTCL TENSOR}
     }
 
     subcommand softmax {

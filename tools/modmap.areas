@@ -35,6 +35,7 @@ src/inflate.zig stdlib
 src/zipread.zig stdlib
 src/zipwrite.zig stdlib
 src/tensor/kernels.zig stdlib
+src/tensor/pool.zig stdlib
 src/wasm_out.zig stdlib
 src/wasm_link.zig stdlib
 # stdcmd: the commands of the batteries, on stdlib.

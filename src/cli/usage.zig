@@ -31,6 +31,7 @@ pub const main =
     \\  --net POLICY          the network policy of socket (default: loopback)
     \\  --compute N           the compute limit, in compute units
     \\  --mem BYTES           the memory limit
+    \\  --tensor-threads N    the most threads of one ztcl::tensor kernel (default: 1)
     \\  --exec-allow A,B      the programs that exec can run
     \\  --exec-allow-root A,B the files below the root folder that exec can run
     \\  --exec-env NAME=VALUE one variable of the environment of each program (give it again for more)
@@ -93,7 +94,7 @@ pub const value_flags = [_][]const u8{
     "--credential-allow", "--keychain-allow",  "--defaults-allow",  "--tcl",              "--cwd",
     "--library",          "--repeat",          "--gc",              "--gc-stress",        "--jit-threshold",
     "--jit-tier2-count",  "--jit-dump",        "--jit-stress",      "--jit-stress-alloc", "--iso-handle",
-    "--exe-name",
+    "--exe-name",         "--tensor-threads",
 };
 
 /// True for `--help` and `-h`.

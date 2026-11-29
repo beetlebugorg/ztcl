@@ -1378,6 +1378,11 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             it.mem_limit = try std.fmt.parseInt(usize, args[i], 10);
             continue;
         }
+        if (std.mem.eql(u8, arg, "--tensor-threads") and i + 1 < args.len) {
+            i += 1;
+            it.tensor_threads = @max(1, try std.fmt.parseInt(u32, args[i], 10));
+            continue;
+        }
         // A word that starts with `--` here is no flag of the runner. It
         // is no script: the runner does not open a file of that name.
         if (tcl.usage.isHelp(arg)) {

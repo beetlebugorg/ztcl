@@ -1261,6 +1261,9 @@ fn sweep(h: *Heap) void {
     const poison = fill_dead or h.stress != 0;
     const before = h.bytes;
     var live_bytes: usize = 0;
+    // The live bytes of the large blocks that a scan does not read, such
+    // as the elements of a tensor and a long string.
+    var live_flat: usize = 0;
     // The bytes of the blocks in use before the sweep: live and dead.
     var used_before: usize = 0;
     var keep: usize = 0;
@@ -1276,6 +1279,7 @@ fn sweep(h: *Heap) void {
             }
             s.mark[0] = 0;
             live_bytes += s.len;
+            if (s.noscan) live_flat += s.len;
             items[keep] = s;
             keep += 1;
             continue;
@@ -1319,13 +1323,17 @@ fn sweep(h: *Heap) void {
     h.spans.shrinkRetainingCapacity(keep);
     // A collection that frees under half of the heap shows a heap that
     // grows with live data. The next one then waits for four times the
-    // live bytes, so the mark cost of a growing structure stays low.
+    // live bytes, so the mark cost of a growing structure stays low. A
+    // large block that no scan reads costs the mark one bit, so it adds
+    // a quarter of its bytes to the room, not one or three times its bytes:
+    // a model with 60 MB of tensors does not wait for 120 MB of garbage.
     const grew = live_bytes * 2 > before;
+    const scanned = live_bytes - live_flat;
     h.live_bytes = live_bytes;
     h.stats.allocated += used_before -| h.alloc_base;
     h.stats.freed += used_before -| live_bytes;
     h.alloc_base = live_bytes;
-    h.threshold = @max(min_threshold, (if (grew) @as(usize, 4) else 2) *| live_bytes);
+    h.threshold = @max(min_threshold, ((if (grew) @as(usize, 4) else 2) *| scanned) +| live_flat +| live_flat / 4);
     // The free pages above what the heap fills before its next collection
     // go back to the system.
     if (h.pool) |*p| _ = p.trim(h.keepFree());

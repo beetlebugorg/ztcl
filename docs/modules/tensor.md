@@ -36,6 +36,7 @@ ztcl::tensor randn SHAPE ?-seed N? ?-dtype DTYPE? ?-mean M? ?-std S?
 ztcl::tensor perm N SEED
 ztcl::tensor frombytes BYTES SHAPE ?SCALE? ?DTYPE?
 ztcl::tensor raw DTYPE SHAPE BYTES
+ztcl::tensor read CHANNEL DTYPE SHAPE
 ztcl::tensor bytes|shape|dtype|rank|size|item|flat|tolist|check TENSOR
 ztcl::tensor equal A B
 ztcl::tensor reshape TENSOR SHAPE
@@ -52,6 +53,7 @@ ztcl::tensor neg|abs|exp|log|sqrt|tanh|sigmoid|relu|step|square|sign|sin|cos|rec
 ztcl::tensor sum TENSOR ?-axis N? ?-keepdims? ?-fast?
 ztcl::tensor mean|max|min|argmax|prod TENSOR ?-axis N? ?-keepdims?
 ztcl::tensor matmul A B
+ztcl::tensor linear X W
 ztcl::tensor softmax|logsoftmax TENSOR
 ztcl::tensor pick TENSOR INDEX
 ztcl::tensor unpick G INDEX SHAPE
@@ -64,6 +66,10 @@ ztcl::tensor kernel NAME PARAMS EXPR ?OPTION ...?
 ```
 
 The [command reference](../reference/ztcl-tensor.tcl) has each subcommand with its examples and errors.
+
+## A model file
+
+`read` puts the bytes of a channel straight into a tensor, so a weight file of 60 MB needs 60 MB of memory, with no string of its bytes. It needs the capability `channels`, and a file also needs `file`. `linear` takes a weight matrix in the layout of the file, one row for each output, so a model needs no transposed copy.
 
 ## Arithmetic
 
@@ -91,7 +97,7 @@ Each parameter is the element of its argument as a double, and the result rounds
 | div | `div`, `sqrt`, `recip` | 256 bytes | 2.4 to 2.8 ns |
 | math | `exp`, `log`, `tanh`, `sigmoid`, `sin`, `cos`, `rand`, `randn` | 1,536 bytes | 6.4 to 16.8 ns |
 | pow | `pow` | 6,144 bytes | 59 ns |
-| madd | one multiply-add of `matmul` | 16 bytes | 0.16 ns |
+| madd | one multiply-add of `matmul` and `linear` | 16 bytes | 0.16 ns |
 
 One compute unit is 4,096 bytes of work. So one compute unit of a tensor command takes about the time of one compute unit of plain Tcl code, 40 to 50 ns. `map` adds the cost of each operation of its program, and `noise2` and `noise3` cost 1,024 bytes.
 
@@ -99,7 +105,8 @@ One compute unit is 4,096 bytes of work. So one compute unit of a tensor command
 
 Each kernel has one order of operations in each build:
 
-- A matmul adds the products of one output element in rising order, with a multiply and then an add. The vector code and the scalar code give the same bits.
+- A matmul adds the products of one output element in rising order, with a multiply and then an add. The vector code and the scalar code give the same bits. `linear X W` has the bits of `matmul X [transpose W]`.
+- `linear` splits its output columns between at most `--tensor-threads` threads (the field `tensor_threads` of the interpreter for an embedder, 1 by default). Each element is computed on one thread in the order above, so the bits and the compute units do not depend on the count of threads.
 - A sum goes from the first element to the last, in an f64 accumulator for f32 and f64. `sum -fast` adds in 16 lanes and then a fixed tree. Its order is fixed too, so its bits are the same in each build, but they can differ from the bits of the plain sum in the last place.
 - `rand`, `randn`, and `perm` use splitmix64 with the seed of the call, and no global state.
 
