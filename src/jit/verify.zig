@@ -232,7 +232,7 @@ fn effect(code: *const Code, pc: u32) ?Effect {
         // tier 1.
         .lmap_add => return .{ .need = 4, .push = 3 },
         .foreach_next => {
-            if (i.a >= code.tables.len or i.b >= n) return null;
+            if (i.a >= code.tables.len or i.b >= n or i.x > 2) return null;
             const t = code.tables[i.a];
             if (t.len == 0) return null;
             for (t) |s| if (s >= slots) return null;

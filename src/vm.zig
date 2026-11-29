@@ -163,12 +163,10 @@ pub const Range = struct {
     brk: u32 = no_target,
     cont: u32 = no_target,
     depth: u32 = 0,
-    /// The loop of a body that Tcl does not compile outside a proc. An
-    /// error that leaves the body gets the context line of that loop.
-    ctx: enum(u8) { none, foreach, lmap } = .none,
-    /// The command of a `foreach` or `lmap` body with two or more lists.
-    /// An error that leaves the body gets the context line of the general
-    /// command (`cmds.bodyContext`), also in a proc body.
+    /// The loop of a body that Tcl does not compile outside a proc, with
+    /// its command in `loop`. An error that leaves the body gets the
+    /// context line of the general command (`cmds.bodyContext`).
+    ctx: enum(u8) { none, foreach, lmap, dict_for } = .none,
     loop: ?*Cmd = null,
 };
 
@@ -1400,7 +1398,7 @@ const Compiler = struct {
         c.label = c.here();
         const top = try c.emit(.{
             .op = if (lists > 1) .foreach_next_lists else .foreach_next,
-            .x = @intFromBool(collect),
+            .x = if (pairs) 2 else @intFromBool(collect),
             .a = @intCast(c.tables.items.len - 1),
         });
         var loop: Loop = .{ .body_depth = state };
@@ -1425,8 +1423,8 @@ const Compiler = struct {
             .brk = end,
             .cont = top,
             .depth = state,
-            .ctx = if (!c.named and lists == 1) .none else if (collect) .lmap else .foreach,
-            .loop = if (lists > 1) cmd else null,
+            .ctx = if (pairs) .dict_for else if (collect) .lmap else .foreach,
+            .loop = cmd,
         });
         _ = try c.emit(.{ .op = .pop });
         _ = try c.emit(.{ .op = .pop });
@@ -1584,11 +1582,12 @@ noinline fn slowStore(it: *Interp, name: []const u8, v: *const Value) Error!void
     return it.setVar(name, v.*);
 }
 
-/// The stores of one `foreach` pass from the first cell that is not plain.
-noinline fn slowForeach(it: *Interp, code: *const Code, table: []const u32, items: []const Value, at: usize, from: usize) Error!void {
+/// The stores of one `foreach` pass from the first cell that is not
+/// plain. `kind` is the `x` of `foreach_next`.
+noinline fn slowForeach(it: *Interp, code: *const Code, table: []const u32, items: []const Value, at: usize, from: usize, kind: u8) Error!void {
     @branchHint(.cold);
     for (table[from..], from..) |slot, k| {
-        try it.setVar(code.names[slot], if (at + k < items.len) items[at + k] else Value.empty);
+        try slowLoopStore(it, code.names[slot], if (at + k < items.len) items[at + k] else Value.empty, kind);
     }
 }
 
@@ -1878,13 +1877,12 @@ inline fn runLoop(it: *Interp, code: *Code, jf: ?*jit.Fn, af: ?u32, stack: [*]Va
                         } else if (r.loop) |lc| {
                             const last = lc.words.len - 1;
                             // The result is `err`.
-                            if (r.ctx == .lmap) {
-                                cmds.bodyContext(it, err, lc, last, true, "(\"lmap\" body line {d})") catch {};
-                            } else cmds.bodyContext(it, err, lc, last, true, "(\"foreach\" body line {d})") catch {};
-                        } else switch (r.ctx) {
-                            .none => {},
-                            .foreach => it.addContext("\n    (\"foreach\" body line {d})", .{it.proc_line}),
-                            .lmap => it.addContext("\n    (\"lmap\" body line {d})", .{it.proc_line}),
+                            switch (r.ctx) {
+                                .none => {},
+                                .foreach => cmds.bodyContext(it, err, lc, last, true, "(\"foreach\" body line {d})") catch {},
+                                .lmap => cmds.bodyContext(it, err, lc, last, true, "(\"lmap\" body line {d})") catch {},
+                                .dict_for => cmds.bodyContext(it, err, lc, last, true, "(\"dict for\" body line {d})") catch {},
+                            }
                         }
                     }
                     return err;
@@ -2508,7 +2506,7 @@ pub inline fn foreachAdvance(comptime named: bool, it: *Interp, f: *Frame, code:
         // An array, a traced cell, or an element link.
         if (!cell.plainStore()) {
             @branchHint(.cold);
-            try slowForeach(it, code, table, items, at, k);
+            try slowForeach(it, code, table, items, at, k, i.x);
             stack[sp - 1] = .{ .int = @intCast(at + table.len) };
             return false;
         }
@@ -2585,13 +2583,15 @@ noinline fn foreachNextLists(comptime named: bool, it: *Interp, f: *Frame, code:
     return false;
 }
 
-/// A store of `foreach_next_lists` to a cell that is not plain. Outside
-/// a proc, the general command adds the line of the variable.
-noinline fn slowLoopStore(it: *Interp, name: []const u8, v: Value, lmap: u8) Error!void {
+/// A store of `foreach_next` or `foreach_next_lists` to a cell that is
+/// not plain. `kind` is 0 for `foreach`, 1 for `lmap`, and 2 for `dict
+/// for`. Outside a proc, the general `foreach` and `lmap` add the line
+/// of the variable.
+noinline fn slowLoopStore(it: *Interp, name: []const u8, v: Value, kind: u8) Error!void {
     @branchHint(.cold);
     it.setVar(name, v) catch |e| {
-        if (e == error.TclError and !cmds.inProc(it)) {
-            it.startContext("\n    (setting {s} loop variable \"{s}\")", .{ if (lmap != 0) "lmap" else "foreach", name });
+        if (e == error.TclError and kind < 2 and !cmds.inProc(it)) {
+            it.startContext("\n    (setting {s} loop variable \"{s}\")", .{ if (kind == 1) "lmap" else "foreach", name });
         }
         return e;
     };
