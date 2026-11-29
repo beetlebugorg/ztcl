@@ -763,6 +763,11 @@ sub: ztcl::vt scrollback HANDLE | Gives the count of lines in the scrollback.
 sub: ztcl::vt title HANDLE | Gives the title of a terminal.
 sub: ztcl::vt bells HANDLE | Gives the count of bells since the terminal was made.
 sub: ztcl::vt delete HANDLE | Frees a terminal.
+== ztcl::wasm::host
+syn: ztcl::wasm::host SUBCOMMAND ?ARG ...?
+sub: ztcl::wasm::host instantiate MODULE ?-grant DICT? ?OPTION VALUE ...? | Instantiates a module with the import families of a grant, and gives an instance handle.
+sub: ztcl::wasm::host delete ?INSTANCE ...? | Frees what each family made for the instances, and deletes them.
+sub: ztcl::wasm::host families | Gives the names of the import families of the build.
 == ztcl::wasm
 syn: ztcl::wasm SUBCOMMAND ?ARG ...?
 sub: ztcl::wasm load FILENAME | Reads, decodes, and validates a module file, and gives a module handle.

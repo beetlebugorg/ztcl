@@ -1,0 +1,93 @@
+// The import family `vm` of ztcl::wasm::host: Linux guests of ztcl::vm
+// for a WebAssembly module (docs/modules/wasm-host.md).
+//
+// The file has the form of a WIT interface, and the module is a core
+// WebAssembly module: the component model is not in use. Each function
+// is one core import `vm.NAME`, with `-` as `_` in the name. The host
+// gives the imports only to a module of `ztcl::wasm::host instantiate
+// -grant {vm {...}}`, and only when its interpreter has the capability
+// `vm`.
+//
+// The core form of each type:
+//
+//   s32, bool, an enum, a handle   one i32
+//   list<u8> (parameter)           two i32: a pointer and a byte length
+//   string (parameter)             two i32: a pointer and a byte length, UTF-8
+//   list<string> (parameter)       two i32: a pointer and a byte length. For
+//                                  each word: its byte length as a 32-bit
+//                                  little-endian number, then its UTF-8 bytes.
+//   buffer (result)                two i32: a pointer and a capacity. The host
+//                                  writes at most the capacity, and the i32
+//                                  result is the full byte length.
+//
+// Each function gives an i32. A value of 0 or more is a result. A
+// negative value is an `error-code`, and `last-error` gives its text.
+// Each call checks each byte range against the memory of the module at
+// the time of the call. A pointer and a length are unsigned.
+
+package ztcl:host@0.1.0;
+
+interface vm {
+    // A guest, from `create` or `restore`. A handle is for one instance,
+    // and the host never gives the same number again in that instance.
+    type guest = s32;
+
+    enum error-code {
+        // -1: an error of ztcl::vm. `last-error` has its text.
+        failed,
+        // -2: a wrong or deleted handle.
+        handle,
+        // -3: a byte range outside the memory of the module.
+        memory,
+        // -4: a length above the limit of the grant (-max-bytes).
+        too-large,
+        // -5: the guest gave no answer in time.
+        timeout,
+        // -6: this host has no hypervisor for ztcl::vm.
+        unavailable,
+        // -7: a limit of the grant or of the interpreter: the count of
+        // guests, the CPUs, or the memory.
+        limit,
+        // -8: an option or a path that the grant does not permit.
+        denied,
+        // -9: a malformed argument.
+        args,
+        // -10: the guest is in the wrong state, or has no result.
+        state,
+    }
+
+    // The value of `status`, from 0.
+    enum state { created, starting, running, pausing, paused, stopping, stopped, error }
+
+    // The text of the last error of the family, for the instance.
+    last-error: func(buf: buffer) -> s32;
+
+    // `ztcl::vm create` with the options of the grant (-fixed) and
+    // these pairs of an option and a value, such as -memory 64. The grant
+    // lists the options that the module can give (-options).
+    create: func(options: list<string>) -> guest;
+    // Starts or resumes the guest.
+    start: func(g: guest) -> s32;
+    // Runs argv in the guest and waits for its end. The program reads
+    // stdin, then the end of its input. timeout-ms is the most
+    // milliseconds of a wait with no output: 0 for the limit of the
+    // grant, and a value above that limit gives the limit.
+    exec: func(g: guest, argv: list<string>, stdin: list<u8>, timeout-ms: s32) -> s32;
+    // The exit code of the last exec: 0 to 255, or 256 plus the number
+    // of the signal that ended the program.
+    exit-code: func(g: guest) -> s32;
+    // The bytes of the last exec: stream 1 is stdout, 2 is stderr. Each
+    // has at most 64 MiB.
+    output: func(g: guest, %stream: s32, buf: buffer) -> s32;
+    // The state of the guest.
+    status: func(g: guest) -> s32;
+    // Stops the guest: a power off, or at once with force.
+    stop: func(g: guest, force: bool) -> s32;
+    // Stops the guest at once and frees the handle.
+    delete: func(g: guest) -> s32;
+    // Writes the state of the guest to the file `name` of the folder of
+    // the grant (-snapshots). Linux with KVM only.
+    snapshot: func(g: guest, name: string) -> s32;
+    // A new guest from the snapshot `name`, paused until `start`.
+    restore: func(name: string) -> guest;
+}

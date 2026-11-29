@@ -126,3 +126,7 @@ test "ztcl::wasm: capabilities" {
 test {
     _ = @import("cext.zig");
 }
+
+test {
+    _ = @import("host_tests.zig");
+}

@@ -78,6 +78,10 @@ With the capabilities `vm` and `exec`, the `exec` command and `open "|..."` run 
 
 `exec -isolation vm` and `open "|-isolation vm ..."` make a new guest for the call and delete it after the last program ends: `exec -isolation vm -image ztcl-guest -memory 128 /bin/busybox uname -a`. So no state of one call reaches the next call. The options `-image`, `-snapshot`, `-memory`, `-cpus`, `-net`, `-allow`, `-deny`, `-dns`, `-share`, `-kernel`, `-initrd`, and `-cmdline` go to `create`, and the default is `-image ztcl-guest`. A guest of an image comes from the pool when `Interp.vm_host.pool_size` is above 0, and `-snapshot F` restores a clone of a snapshot with copy-on-write memory. A failed start of a program deletes the guest too. Each `-share {HOST GUEST ?rw?}` of these calls goes at its folder `GUEST` of the guest before the program starts: the agent makes the folder, so on the read-only root of an image `GUEST` is below `/mnt`, `/tmp`, or another folder that the guest can write. [`ztcl::pty spawn -isolation vm`](pty.md#a-program-in-a-guest) runs one program on a PTY of a new guest the same way.
 
+### A guest of a WebAssembly module
+
+[`ztcl::wasm::host`](wasm-host.md) gives a WebAssembly module of `ztcl::wasm` the imports of the family `vm`: `create`, `start`, `exec`, `status`, `stop`, `delete`, `snapshot`, and `restore`. The guests of the module count toward the limits below with the guests of the script.
+
 ## Images
 
 A signed guest image comes from the release of the image (ztcl#312): a manifest of its files, signed with a key that ztcl has built in, the kernel, and a read-only root disk with `dm-verity`. `docs/dev/vm-image.md` has the format and the keys.
