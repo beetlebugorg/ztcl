@@ -201,6 +201,8 @@ const Emitter = struct {
     /// instruction to the end of the part.
     left: []u32,
     head_exit: Label,
+    /// The exit of the entry when a memory check is due.
+    head_mem: Label,
     resume_l: Label,
     epilogue: Label,
     /// True when `r12` holds a stack place or a constant.
@@ -480,9 +482,11 @@ const Emitter = struct {
         try s.movRM32(.rax, itAt(l.it_epoch));
         try s.aluRM32(.cmp, .rax, itAt(l.it_safe_epoch));
         try s.jcc(.ne, e.head_exit);
+        // A due memory check is no failed guard: tier 1 runs it, and the
+        // loop enters again.
         try s.movRM(.rax, itAt(l.it_mem_trip));
         try s.aluRM(.cmp, .rax, itAt(l.it_mem_limit));
-        try s.jcc(.ae, e.head_exit);
+        try s.jcc(.ae, e.head_mem);
         try e.loadConsts();
     }
 
@@ -1507,6 +1511,11 @@ const Emitter = struct {
             try s.movRI32(.rcx, @bitCast(x.kind | e.loop));
             try s.jmp(e.resume_l);
         }
+        s.bind(e.head_mem);
+        try s.movRI32(abi.arg1, @intCast(e.p.head));
+        try s.movRI32(abi.arg2, @intCast(e.depth(e.p.head)));
+        try s.movRI32(.rcx, @bitCast(e.loop));
+        try s.jmp(e.resume_l);
         s.bind(e.head_exit);
         try s.movRI32(abi.arg1, @intCast(e.p.head));
         try s.movRI32(abi.arg2, @intCast(e.depth(e.p.head)));
@@ -1630,6 +1639,7 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
         .stubs = stubs,
         .left = left,
         .head_exit = try s.newLabel(),
+        .head_mem = try s.newLabel(),
         .resume_l = try s.newLabel(),
         .epilogue = try s.newLabel(),
         .targets = targets,

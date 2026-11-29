@@ -148,6 +148,8 @@ const Emitter = struct {
     stress: bool,
     left: []u32,
     head_exit: Label,
+    /// The exit of the entry when a memory check is due.
+    head_mem: Label,
     resume_l: Label,
     epilogue: Label,
 
@@ -456,7 +458,9 @@ const Emitter = struct {
         e.s.mark(marks.none);
         try e.loadSlots(true, e.head_exit);
         try e.epochCheck(e.head_exit);
-        try e.memCheck(e.head_exit);
+        // A due memory check is no failed guard: tier 1 runs it, and the
+        // loop enters again.
+        try e.memCheck(e.head_mem);
         try e.loadConsts();
     }
 
@@ -1350,6 +1354,11 @@ const Emitter = struct {
             try s.movImm(.x3, @as(i64, x.kind | e.loop));
             try s.b(e.resume_l);
         }
+        s.bind(e.head_mem);
+        try s.movImm(abi.arg1, @intCast(e.p.head));
+        try s.movImm(abi.arg2, @intCast(e.depth(e.p.head)));
+        try s.movImm(.x3, @as(i64, e.loop));
+        try s.b(e.resume_l);
         s.bind(e.head_exit);
         try s.movImm(abi.arg1, @intCast(e.p.head));
         try s.movImm(abi.arg2, @intCast(e.depth(e.p.head)));
@@ -1466,6 +1475,7 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
         .stubs = stubs,
         .left = left,
         .head_exit = try s.newLabel(),
+        .head_mem = try s.newLabel(),
         .resume_l = try s.newLabel(),
         .epilogue = try s.newLabel(),
         .targets = targets,
