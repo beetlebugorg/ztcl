@@ -79,10 +79,13 @@ pub fn run(it: *tcl.Interp, out: *Io.Writer, in: *Io.Reader, words: []const []co
         // The harness reads HOME and PATH, and gives Claude Code each
         // variable: `::env` gets the environment of `exec`.
         var pairs: std.ArrayList(tcl.Value) = .empty;
-        for (it.exec_host.env) |e| {
-            const eq = std.mem.indexOfScalar(u8, e, '=') orelse continue;
-            try pairs.append(a, .{ .str = e[0..eq] });
-            try pairs.append(a, .{ .str = e[eq + 1 ..] });
+        // A target with no `exec` has no such environment.
+        if (comptime @hasField(@TypeOf(it.exec_host), "env")) {
+            for (it.exec_host.env) |e| {
+                const eq = std.mem.indexOfScalar(u8, e, '=') orelse continue;
+                try pairs.append(a, .{ .str = e[0..eq] });
+                try pairs.append(a, .{ .str = e[eq + 1 ..] });
+            }
         }
         try it.setVar("ztcl_code_env", try tcl.value.wrapList(a, pairs.items));
         // The MCP server of the harness is this runner: `ztcl debug --mcp`.
