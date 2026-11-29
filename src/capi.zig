@@ -176,8 +176,8 @@ test "capi: no command reaches the host" {
     const h = ztcl_new().?;
     defer ztcl_delete(h);
     for ([_][]const u8{
-        "clock seconds",    "open /etc/hosts", "file exists /", "socket localhost 80",
-        "exec true",        "set ::env(HOME)", "after 1",       "vwait x",
+        "clock seconds",     "open /etc/hosts", "file exists /", "socket localhost 80",
+        "exec true",         "set ::env(HOME)", "after 1",       "vwait x",
         "package require x", "interp create",   "load x",
     }) |s| {
         try std.testing.expectEqual(@as(c_int, 1), evalText(h, s));
