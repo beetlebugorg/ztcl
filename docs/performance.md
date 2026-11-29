@@ -4,7 +4,7 @@
 
 [bench/compare](../bench/compare/README.md) runs the same 14 tasks in ztcl, tclsh 8.6.16, Python 3.14, Go 1.26, and Zig 0.17.0. Each program is the code that a fluent user of the language writes with the standard library, and the outputs are equal byte for byte. Each time is the wall clock of the whole process in milliseconds, the median of 15 runs, so it includes the start of the runtime. The HTTP task gives requests for each second on one thread and one keep-alive connection. ztcl runs in its default mode, Tcl 9.1.
 
-The host: an Intel Core i7-6700K (4 cores, 8 threads) with Linux 7.2, on 2026-11-27. Other jobs shared the host, with a load average of 4 to 7, so some values have a wide spread. The charts (`docs/site/bench/`, light and dark) show the interquartile range and mark each value with a spread over 10 % of its median. `results.tsv` has the quartiles and the extremes. A run on an Apple M1 comes next, as a second data set.
+The host: an Intel Core i7-6700K (4 cores, 8 threads) with Linux 7.3, on 2026-11-29. The build is the tag `v1.0.0-beta.4` (commit `74a4cc7`), `ReleaseFast`. Other jobs shared the host. The load average was 1.3 to 5.2, and below 2.5 in most rounds, so some values have a wide spread. The charts (`docs/site/bench/`, light and dark) show the interquartile range and mark each value with a spread over 10 % of its median. `results.tsv` has the quartiles and the extremes. A run on an Apple M1 comes next, as a second data set.
 
 ```sh
 zig build -Doptimize=ReleaseFast
@@ -14,29 +14,29 @@ python3 -I bench/compare/chart.py
 
 | Task | ztcl | ztcl `--no-jit` | tclsh 8.6.16 | Python 3.14 | Go 1.26 | Zig 0.17 |
 |---|---:|---:|---:|---:|---:|---:|
-| base64, 16 MiB | 255 | 235 | 205 | 90.1 | 53.1 | 32.3 |
-| JSON, 25 MB | 292 | 318 | n/a | 585 | 432 | 203 |
-| CSV, 1,000,000 rows | 1,891 | 1,956 | 24,298 | 1,545 | 388 | 106 |
-| Web log regex, 200,000 lines | 1,046 | 1,038 | 1,875 | 252 | 329 | 22.3 |
-| Word frequency, 20 MB | 1,182 | 1,192 | 2,196 | 782 | 409 | 83.3 |
-| Format 1,000,000 lines | 360 | 319 | 1,575 | 1,041 | 440 | 88.3 |
-| HTML template, 100,000 rows | 110 | 101 | 229 | 352 | 335 | 16.3 |
-| Sort 1,000,000 integers | 418 | 507 | 586 | 598 | 167 | 81.1 |
-| Sort 1,000,000 strings | 554 | 596 | 694 | 578 | 337 | 341 |
-| HTTP server, requests/s | 42,501 | 42,816 | 28,440 | 11,342 | 28,580 | 57,234 |
-| 20 TLS 1.3 connections | 85.9 | 85.7 | n/a | 82.9 | 47.4 | 63.2 |
-| Hello world | 2.50 | 2.36 | 3.64 | 13.6 | 2.43 | 1.59 |
-| Micro: fib(30) | 90.4 | 170 | 592 | 125 | 6.77 | 4.06 |
-| Micro: n-body, 50,000 steps | 702 | 766 | 927 | 341 | 6.61 | 3.42 |
+| base64, 16 MiB | 136 | 136 | 186 | 81.0 | 40.1 | 25.3 |
+| JSON, 25 MB | 268 | 266 | n/a | 543 | 412 | 152 |
+| CSV, 1,000,000 rows | 1,915 | 1,955 | 20,090 | 1,424 | 306 | 104 |
+| Web log regex, 200,000 lines | 994 | 999 | 1,830 | 231 | 271 | 19.8 |
+| Word frequency, 20 MB | 1,099 | 1,074 | 1,998 | 698 | 312 | 74.5 |
+| Format 1,000,000 lines | 288 | 290 | 1,463 | 961 | 366 | 85.9 |
+| HTML template, 100,000 rows | 86.3 | 89.5 | 218 | 344 | 281 | 15.5 |
+| Sort 1,000,000 integers | 376 | 379 | 525 | 540 | 131 | 76.6 |
+| Sort 1,000,000 strings | 479 | 479 | 622 | 528 | 288 | 309 |
+| HTTP server, requests/s | 52,425 | 52,074 | 38,781 | 12,975 | 36,239 | 64,710 |
+| 20 TLS 1.3 connections | 59.2 | 56.5 | n/a | 68.4 | 37.6 | 53.3 |
+| Hello world | 2.13 | 1.98 | 2.96 | 11.9 | 1.91 | 1.28 |
+| Micro: fib(30) | 88.9 | 160 | 566 | 118 | 5.53 | 3.81 |
+| Micro: n-body, 50,000 steps | 490 | 551 | 907 | 318 | 5.93 | 2.95 |
 
 n/a: the core of Tcl 8.6 has no JSON parser and no TLS. tclsh with tcllib and tcltls can do both, and the host had neither.
 
 What the numbers show:
 
-- **Against tclsh:** ztcl is faster on 8 of 9 tasks, 1.8 times at the median. It is 12.8 times as fast on CSV with the same Tcl script, where most of the time is in `regexp`. It is slower on base64 end to end (255 against 205 ms). In a later check with `clock microseconds`, the encode and the decode took 96 to 136 ms in ztcl and 172 to 204 ms in tclsh, but the `read` of the 16 MiB file on a binary channel took 127 to 166 ms in ztcl and 10 ms in tclsh ([#696](https://github.com/beetlebugorg/ztcl/issues/696)).
-- **Against Python:** ztcl is faster on JSON, string formatting, templates, the two sorts, and the HTTP server. Python is faster on base64, CSV, the web log regex (4.2 times), and word frequency (1.5 times). TLS is equal within the spread.
+- **Against tclsh:** ztcl is faster on all 9 tasks, 1.8 times at the median. It is 10.5 times as fast on CSV with the same Tcl script, where most of the time is in `regexp`. The smallest ratio is 1.3 times, on the sort of strings. On base64, ztcl takes 136 ms and tclsh 186 ms. The fix of the slow `read` on a binary channel ([#696](https://github.com/beetlebugorg/ztcl/issues/696)) is in this build.
+- **Against Python:** ztcl is faster on JSON (2.0 times), string formatting, templates, the two sorts, and the HTTP server (4.0 times). The sort of strings has a wide spread. Python is faster on base64 (1.7 times), CSV (1.3 times), the web log regex (4.3 times), and word frequency (1.6 times). On TLS, ztcl takes 59.2 ms and Python 68.4 ms at the median, but the two spreads overlap.
 - **Against Go and Zig:** Go is faster on 7 of 11 real tasks, and Zig on all of them. ztcl is faster than Go on JSON, string formatting, templates, and the HTTP server (Go with `GOMAXPROCS=1`). The Zig programs for the web log, CSV, and templates use a hand-written scan, because the Zig standard library has no regular expressions, CSV parser, or template engine.
-- **The JIT:** on the real tasks, the time is in built-in commands, and the JIT changes it by less than the spread. It halves recursive fib. On the n-body float loop, ztcl is behind Python (702 against 341 ms) and far behind Go and Zig.
+- **The JIT:** on the real tasks, the time is in built-in commands, and the JIT changes it by less than the spread. It cuts recursive fib from 160 to 88.9 ms. On the n-body float loop, ztcl is behind Python (490 against 318 ms) and far behind Go and Zig.
 
 ![Charts of base64, JSON, and CSV in each language](site/bench/data-light.svg)
 
@@ -53,7 +53,14 @@ What the numbers show:
 
 ## Micro benchmarks against tclsh
 
-The sections "The interpreter", "A 10-million-pass integer loop", "Threads", "JSON", and "Size" come from a GitHub `ubuntu-latest` runner (4 vCPU, AMD EPYC), the median of 3 runs of the workflow `bench.yml` with `site` set, on 2026-11-27. The three runs had three CPU models: AMD EPYC 9V45, 9V74, and 7763. Each build is `ReleaseFast` for the CPU of the runner, and `tclsh` 8.6.16 with Thread 2.8.11 is a build of the source release. The runner has no hardware counter for `perf`, so the instruction counts and the larger programs come from an Intel Core i7-6700K (4 cores, 8 hardware threads, 4.0 GHz, AVX2) on x86-64 Linux, on the date of each section. The scripts are in [`bench/`](../bench). Run them yourself:
+Each section names its source:
+
+- "The interpreter", "A 10-million-pass integer loop", "Threads", "JSON", and "Size" come from a GitHub `ubuntu-latest` runner (4 vCPU, AMD EPYC). They are the median of 3 runs of the workflow `bench.yml` with `site` set, on 2026-11-27. The three runs had three CPU models: AMD EPYC 9V45, 9V74, and 7763. Each build is `ReleaseFast` for the CPU of the runner, and `tclsh` 8.6.16 with Thread 2.8.11 is a build of the source release.
+- "The JIT" comes from `tools/bench-site.py` on an Intel Core i7-6700K (4 cores, 8 hardware threads, 4.0 GHz, AVX2) with Linux 7.3, on 2026-11-29, with a `ReleaseFast` build of `v1.0.0-beta.4`. The runner has no hardware counter for `perf`.
+- "Larger programs", "Text", and "Point procs" come from the same Intel machine, on the date of each section.
+- "ztcl::tensor" comes from the same Intel machine, with a build of `main`.
+
+The scripts are in [`bench/`](../bench). Run them yourself:
 
 ```sh
 zig build -Doptimize=ReleaseFast
@@ -92,19 +99,19 @@ The table of 2026-11-23 on the Intel Core i7-6700K also had `tclsh` 9.1.0: 57.8,
 
 ## The JIT
 
-User CPU instructions of the whole process, in millions, from `perf stat -e instructions:u`, 2026-11-24. Instruction counts do not change with the load of the machine.
+User CPU instructions of the whole process, in millions, from `perf stat -e instructions:u`, 2026-11-29. Instruction counts do not change with the load of the machine.
 
 | Script | `--no-jit` | `--no-jit-tier2` | default | tclsh 8.6.16 |
 |---|---|---|---|---|
-| `sum.tcl` | 283.8 | 90.9 | 15.0 | 684.3 |
-| `dsum.tcl` | 688.8 | 555.9 | 16.6 | 1212.5 |
-| `nested.tcl` | 333.4 | 123.5 | 55.3 | 934.0 |
-| `foreach.tcl` | 206.9 | 80.4 | 40.6 | 387.1 |
-| `dict.tcl` | 280.7 | 194.9 | 188.6 | 555.3 |
-| `dictgrow.tcl` | 647.7 | 590.3 | 588.3 | 825.5 |
-| `readloop.tcl` | 145.3 | 93.3 | 85.3 | 302.3 |
-| `strbuild.tcl` | 322.9 | 252.5 | 243.1 | 812.4 |
-| `fib.tcl` | 151.0 | 106.0 | 106.0 | 600.9 |
+| `sum.tcl` | 254.5 | 90.6 | 19.7 | 684.2 |
+| `dsum.tcl` | 658.5 | 541.6 | 24.2 | 1212.5 |
+| `nested.tcl` | 307.8 | 125.3 | 67.0 | 933.7 |
+| `foreach.tcl` | 195.2 | 80.1 | 46.3 | 387.1 |
+| `dict.tcl` | 246.6 | 173.8 | 166.0 | 555.3 |
+| `dictgrow.tcl` | 639.9 | 563.6 | 576.6 | 825.6 |
+| `readloop.tcl` | 159.6 | 109.6 | 105.6 | 303.1 |
+| `strbuild.tcl` | 265.6 | 201.8 | 197.3 | 812.4 |
+| `fib.tcl` | 150.4 | 91.6 | 91.6 | 600.9 |
 
 ### Larger programs
 
@@ -184,6 +191,19 @@ A `point proc` compiles one body to a vector program over blocks of 1024 points.
 | Bytecode | about 231 ns |
 
 The two paths give the same results, bit for bit.
+
+## ztcl::tensor
+
+The example `llm` of [AI and numeric work](usecases/ai.md) runs the 15M model of llama2.c (stories15M) on `ztcl::tensor`. The numbers are tokens per second, best of 3 runs, in one window with a load average of 2 to 3. Greedy takes the most likely token, and sampled uses the temperature and the seed. In each row, the text is the same as the text of `run.c` of llama2.c, byte for byte. These numbers come from `main` (PRs [#973](https://github.com/beetlebugorg/ztcl/pull/973) and [#974](https://github.com/beetlebugorg/ztcl/pull/974)), not from `v1.0.0-beta.4`.
+
+| Runner | Greedy, tokens/s | Sampled, tokens/s |
+|---|---:|---:|
+| ztcl, 1 thread | 290 | 273 |
+| ztcl `--tensor-threads 2` | 344 | 318 |
+| `run.c`, `-O3` | 73 | 71 |
+| `run.c`, `-Ofast -march=native` | 247 | 250 |
+
+With 1 thread, ztcl loads the model in 38 ms and has a peak RSS of 113 MB. `run.c` with `-Ofast -march=native` has a peak RSS of 65 MB. `v1.0.0-beta.4` gives 205 greedy and 164 sampled tokens per second, loads the model in 512 ms, and has a peak RSS of 960 MB.
 
 ## Size
 
