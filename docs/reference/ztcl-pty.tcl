@@ -253,6 +253,10 @@ command ztcl::pty {
             type word
             summary {`raw`, `restore`, or `size`.}
         }
+        example {
+            # With no raw mode set, restore changes nothing.
+            ztcl::pty tty restore
+        } {}
         error {ztcl::pty tty bogus} {bad option "bogus": must be raw, restore, or size} NONE
         error {ztcl::pty tty} {wrong # args: should be "ztcl::pty tty raw|restore|size"} {TCL WRONGARGS}
     }
