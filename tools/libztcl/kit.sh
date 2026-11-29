@@ -21,6 +21,17 @@ src=$root/tests/libztcl/kit
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 
+# A host with no cc (the container of the CI runner) gets zig cc under
+# that name: tclConfig.sh names cc as the compiler and as the linker of
+# a shared library.
+if ! command -v cc > /dev/null; then
+  mkdir -p "$out/bin"
+  printf '#!/bin/sh\nexec %s cc "$@"\n' "${ZIG:-zig}" > "$out/bin/cc"
+  chmod +x "$out/bin/cc"
+  PATH=$out/bin:$PATH
+  export PATH
+fi
+
 # TEA sets TCL_BIN_DIR to the folder of tclConfig.sh and sources it.
 TCL_BIN_DIR=$prefix/lib
 . "$TCL_BIN_DIR/tclConfig.sh"
