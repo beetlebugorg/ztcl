@@ -47,6 +47,7 @@ systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -- <command>
 | `tools/suite.sh -j` | Runs the suite with the JIT at threshold 0. |
 | `tools/jit-diff.sh` | Compares the JIT with the interpreter on the test scripts. Build the runner with `-Doptimize=ReleaseSafe` first: a Debug runner fails `depth.tcl` and `direct_call.tcl`. |
 | `tools/aot-check.sh` | Compares the tier 1 code of the AOT target (`src/jit/aot.zig`) with the code of the JIT on `tests/jit/`, and checks that two runs give the same code. |
+| `tools/aot-build.sh [runner]` | Builds each script of `tests/jit/` with `ztcl build --aot` and compares its output with a build with no AOT code, and with a build with a changed layout record. Build the runner with `-Daot-region -Doptimize=ReleaseSafe` first. On macOS it also checks with vmmap that a program has no writable and executable page. |
 | `node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm` | Compares the point procs of the wasm library with the native `Program.run`. Build with `zig build wasm-simd point-rt` first. |
 | `node tools/point-wasm-bench.mjs --check` | Compares the speed of compiled point procs with the native `Program.run`. Build with `zig build point-rt` first. |
 | `tools/jit-perf.sh --check off` | Checks that the interpreter did not slow down. |

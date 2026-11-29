@@ -67,6 +67,11 @@ pub fn build(b: *std.Build) void {
     const jit_bug = b.option(bool, "jit_bug", "Plant a known bug in tier 1 for the fuzzer test") orelse false;
     gc_options.addOption(bool, "jit_bug", jit_bug);
     lib_options.addOption(bool, "jit_bug", jit_bug);
+    // `-Daot-region` gives the runtime of `ztcl build --aot`: the runner
+    // with the code region of 1 MiB (src/jit/aotregion.zig).
+    const aot_region = b.option(bool, "aot-region", "Add the code region of ztcl build --aot to the runner") orelse false;
+    gc_options.addOption(bool, "aot_region", aot_region);
+    lib_options.addOption(bool, "aot_region", aot_region);
     // The built-in modules: `-Dbatteries` gives the preset, and
     // `-Dmod-NAME` puts one module in or leaves it out after the preset.
     const batteries = b.option(Batteries, "batteries", "The modules: core (none), std (the default), or full") orelse .std;
@@ -598,6 +603,7 @@ pub fn build(b: *std.Build) void {
         opts.addOption(bool, "aot", false);
         opts.addOption(bool, "jit", (r.cpu.arch == .x86_64 and (r.os.tag == .linux or r.os.tag == .windows)) or (r.cpu.arch == .aarch64 and (r.os.tag == .linux or r.os.tag == .macos)));
         opts.addOption(bool, "jit_bug", false);
+        opts.addOption(bool, "aot_region", false);
         addModuleOptions(b, opts, on);
         opts.addOption(usize, "size_plant", 0);
         opts.addOption(bool, "tsan_plant", false);
@@ -652,6 +658,7 @@ pub fn build(b: *std.Build) void {
         opts.addOption(bool, "aot", false);
         opts.addOption(bool, "jit", !features_table.listHas(drop, "jit") and ((r.cpu.arch == .x86_64 and (r.os.tag == .linux or r.os.tag == .windows)) or (r.cpu.arch == .aarch64 and (r.os.tag == .linux or r.os.tag == .macos))));
         opts.addOption(bool, "jit_bug", false);
+        opts.addOption(bool, "aot_region", false);
         addModuleOptions(b, opts, on);
         opts.addOption(usize, "size_plant", 0);
         opts.addOption(bool, "tsan_plant", false);
@@ -948,6 +955,7 @@ fn addWasmForm(b: *std.Build, name: []const u8, threads: WebThreads, gc_precise:
     wasm_options.addOption(bool, "aot", aot);
     wasm_options.addOption(bool, "shell", shell);
     wasm_options.addOption(bool, "jit_bug", false);
+    wasm_options.addOption(bool, "aot_region", false);
     wasm_options.addOption(bool, "tsan_plant", false);
     wasm_options.addOption(usize, "size_plant", size_plant);
     wasm_options.addOption(WebThreads, "web_threads", threads);
@@ -1228,6 +1236,7 @@ fn addEmbed(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.built
     opts.addOption(bool, "aot", false);
     opts.addOption(bool, "jit", (r.cpu.arch == .x86_64 and (r.os.tag == .linux or r.os.tag == .windows)) or (r.cpu.arch == .aarch64 and (r.os.tag == .linux or r.os.tag == .macos)));
     opts.addOption(bool, "jit_bug", false);
+    opts.addOption(bool, "aot_region", false);
     // libghostty-vt needs the iOS SDK when the build is configured, also
     // for a step with no iOS target, so an iOS library has no `ztcl::vt`.
     var mods_on = on;
@@ -1429,6 +1438,7 @@ fn addEnclaveCore(b: *std.Build, size_plant: usize) *std.Build.Step.Compile {
     opts.addOption(bool, "aot", false);
     opts.addOption(bool, "shell", false);
     opts.addOption(bool, "jit_bug", false);
+    opts.addOption(bool, "aot_region", false);
     opts.addOption(bool, "tsan_plant", false);
     opts.addOption(usize, "size_plant", size_plant);
     opts.addOption(WebThreads, "web_threads", .none);
@@ -1471,6 +1481,7 @@ fn addUnikernel(b: *std.Build, size_plant: usize, host: std.Build.ResolvedTarget
     opts.addOption(bool, "aot", false);
     opts.addOption(bool, "shell", false);
     opts.addOption(bool, "jit_bug", false);
+    opts.addOption(bool, "aot_region", false);
     opts.addOption(bool, "tsan_plant", false);
     opts.addOption(usize, "size_plant", size_plant);
     opts.addOption(WebThreads, "web_threads", .none);

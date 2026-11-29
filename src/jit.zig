@@ -32,6 +32,18 @@
 //!   then differ.
 //! - 16: the JIT memory limit is 64 KiB.
 //!
+//! The code of `ztcl build --aot` (docs/dev/aot-tasks/, task 06) is in
+//! the code region of the runtime (`jit/aotregion.zig`), and the table of
+//! the payload (`jit/aot.zig`) indexes it. `loadAot` reads the table at
+//! start, and keeps it only when its layout record is the record of the
+//! probe of this process and the hash of the code in the region is the
+//! hash of the table. `useAot` gives an interpreter the table. At the
+//! first call of a `Code` that is no named code, `prepare` looks up the
+//! hash of its bytecode in the table. A match gives a `Fn` whose code is
+//! in the region: no copy, no tier 2, and only its record counts toward
+//! the JIT memory limit. A state with `no_region` uses only the table and
+//! maps no executable memory, so it needs no `mem.selfTest`.
+//!
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
@@ -128,6 +140,8 @@ pub const Stats = struct {
     /// The named Code values that stayed in the interpreter because the
     /// part of named code was full.
     named_stops: u64 = 0,
+    /// The functions of the code of the AOT table.
+    aot: u64 = 0,
 };
 
 pub const State = struct {
@@ -160,6 +174,11 @@ pub const State = struct {
     named_full: bool = false,
     /// True after a system call of the region failed.
     stopped: bool = false,
+    /// True when the state maps no executable memory: it gives only the
+    /// functions of the AOT table.
+    no_region: bool = false,
+    /// True when `prepare` looks up the AOT table.
+    aot: bool = false,
     /// The error of the last entry that failed.
     err: u16 = 0,
     /// Stress mode 1: the allocation of the next compile that fails.
@@ -220,6 +239,7 @@ pub const parts = struct {
     pub const mem = @import("jit/mem.zig");
     pub const tier1 = @import("jit/tier1.zig");
     pub const aot = @import("jit/aot.zig");
+    pub const aotregion = @import("jit/aotregion.zig");
     pub const layout = @import("jit/layout.zig");
 };
 
@@ -278,9 +298,7 @@ pub fn enable(it: *Interp, opts: Options) bool {
     // The counter of a child wraps the counted allocator of its root. So
     // the JIT data of each interpreter comes from the allocator of the
     // embedder under the root, outside the memory count of the scripts.
-    var root: *Interp = it;
-    while (root.parent) |p| root = p;
-    return enableWith(it, opts, root.counter.child);
+    return enableWith(it, opts, rootAlloc(it));
 }
 
 fn enableWith(it: *Interp, opts: Options, a: Allocator) bool {
@@ -290,18 +308,128 @@ fn enableWith(it: *Interp, opts: Options, a: Allocator) bool {
         return true;
     }
     const l = usable() orelse return false;
+    return newState(it, opts, a, l, false);
+}
+
+fn newState(it: *Interp, opts: Options, a: Allocator, l: layout_mod.Layout, no_region: bool) bool {
     const s = a.create(State) catch return false;
-    s.* = .{ .options = opts, .backing = a, .gen = newGen(), .layout = l };
+    s.* = .{ .options = opts, .backing = a, .gen = newGen(), .layout = l, .no_region = no_region };
     it.jit = s;
     return true;
+}
+
+fn rootAlloc(it: *Interp) Allocator {
+    var root: *Interp = it;
+    while (root.parent) |p| root = p;
+    return root.counter.child;
 }
 
 /// Turns the JIT on for a new child when its parent has it.
 pub fn inherit(child: *Interp, parent: *const Interp) void {
     if (!built) return;
     const p = parent.jit orelse return destroy(child);
-    if (!enable(child, p.options)) return;
+    if (p.no_region) {
+        destroy(child);
+        if (!newState(child, p.options, rootAlloc(child), p.layout, true)) return;
+    } else if (!enable(child, p.options)) return;
     child.jit.?.parent = p;
+    child.jit.?.aot = p.aot;
+}
+
+// ---- The code of the AOT table ----
+
+const aot = @import("jit/aot.zig");
+const aotregion = @import("jit/aotregion.zig");
+
+/// The AOT table of the payload and the code that it indexes, for the
+/// whole process. `loadAot` sets them one time at start.
+var aot_table: ?aot.Table = null;
+var aot_code: []const u8 = &.{};
+
+/// The result of `loadAot`.
+pub const AotLoad = enum {
+    loaded,
+    /// The build has no JIT, or the binary has no code region.
+    no_region,
+    /// The bytes are no table.
+    bad_table,
+    /// The layout record of the table is not the record of this process.
+    other_layout,
+    /// The code in the region does not have the hash of the table.
+    other_code,
+};
+
+/// Reads the AOT table `bytes` of the payload. `a` keeps the table for
+/// the process.
+pub fn loadAot(a: Allocator, bytes: []const u8) Allocator.Error!AotLoad {
+    if (!built or gc.precise) return .no_region;
+    const region = aotregion.code() orelse return .no_region;
+    const t = (try aot.readTable(a, bytes)) orelse return .bad_table;
+    const l = layout_mod.probe();
+    if (l == null or !std.mem.eql(u8, &t.record, &layout_mod.encode(l.?))) {
+        t.free(a);
+        return .other_layout;
+    }
+    if (t.code_len > region.len or std.hash.Wyhash.hash(0, region[0..t.code_len]) != t.code_sum) {
+        t.free(a);
+        return .other_code;
+    }
+    aot_table = t;
+    aot_code = region[0..t.code_len];
+    return .loaded;
+}
+
+/// Gives `it` the functions of the AOT table of `loadAot`. With `jit_on`
+/// the JIT compiles each other `Code` when the system has executable
+/// memory. Without it the state maps no executable memory. False when
+/// no table is loaded or the layout probe fails.
+pub fn useAot(it: *Interp, jit_on: bool) bool {
+    if (!built or gc.precise or aot_table == null) return false;
+    if (!jit_on) destroy(it);
+    if (it.jit == null) {
+        const l = layout_mod.probe() orelse return false;
+        if (!newState(it, .{}, rootAlloc(it), l, true)) return false;
+    }
+    it.jit.?.aot = true;
+    return true;
+}
+
+/// The function of the AOT table for `code`, or null.
+fn aotFn(s: *State, code: *vm.Code) ?*Fn {
+    const t = if (aot_table) |*t| t else return null;
+    const e = t.find(aot.codeHash(code)) orelse return null;
+    if (e.entries.len != code.ins.len) return null;
+    const a = s.backing;
+    s.fns.ensureUnusedCapacity(a, 1) catch return null;
+    // The verifier gives the depths of the entry checks of `enter`.
+    const info = (verify.verify(a, code) catch return null) orelse return null;
+    a.free(info.reachable);
+    a.free(info.loop_heads);
+    const entries = a.dupe(u32, e.entries) catch {
+        a.free(info.depth);
+        return null;
+    };
+    const f = a.create(Fn) catch {
+        a.free(info.depth);
+        a.free(entries);
+        return null;
+    };
+    f.* = .{
+        .base = aot_code.ptr + e.off,
+        .len = e.len,
+        .entries = entries,
+        .depth = info.depth,
+        .helpers = helpers.tableFor(code),
+        .min_vars = @intCast(code.names.len),
+    };
+    s.fns.appendAssumeCapacity(f);
+    s.charge(f.bytes(), false);
+    s.stats.aot += 1;
+    s.stats.ins += code.ins.len;
+    code.jit = f;
+    code.jit_gen = s.gen;
+    code.jit_state = .ready;
+    return f;
 }
 
 /// Frees each compiled function of `it` and its executable region. The
@@ -372,6 +500,14 @@ pub fn prepare(it: *Interp, code: *vm.Code) ?*Fn {
         return null;
     }
     code.jit_calls +|= 1;
+    // A proc body of the AOT table runs its code from the first call.
+    if (s.aot and code.jit_calls == 1 and !code.named) {
+        if (aotFn(s, code)) |f| return f;
+    }
+    if (s.no_region) {
+        code.jit_state = .failed;
+        return null;
+    }
     // A body with a loop compiles at its first call, so a later call
     // needs no scan.
     if (code.jit_calls < s.options.threshold and (code.jit_calls > 1 or !hasLoop(code))) return null;
@@ -461,7 +597,7 @@ fn compileDone(s: *State, fa: *const FailAlloc) void {
 
 fn compileCode(s: *State, code: *vm.Code) ?*Fn {
     code.jit_state = .failed;
-    if (s.stopped) return null;
+    if (s.stopped or s.no_region) return null;
     // An event script parses its script again at each event, so the
     // bodies of its loops are new named Code values at each event. They
     // have their own part of the JIT memory.
@@ -831,7 +967,7 @@ fn fallback(it: *Interp) Status {
 /// Writes the counts to stderr in the form of `--jit-stats`.
 pub fn printStats(it: *const Interp) void {
     const st: Stats = if (it.jit) |s| s.stats else .{};
-    std.debug.print("jit compiled={d} failed={d} code_bytes={d} data_bytes={d} fallbacks={d} tier2={d} exits={d} named_bytes={d} named_stops={d} state={t}\n", .{
-        st.compiled, st.failed, st.code_bytes, st.data_bytes, st.fallbacks, st.tier2, st.exits, st.named_bytes, st.named_stops, availability(it),
+    std.debug.print("jit compiled={d} failed={d} code_bytes={d} data_bytes={d} fallbacks={d} tier2={d} exits={d} named_bytes={d} named_stops={d} aot={d} state={t}\n", .{
+        st.compiled, st.failed, st.code_bytes, st.data_bytes, st.fallbacks, st.tier2, st.exits, st.named_bytes, st.named_stops, st.aot, availability(it),
     });
 }
