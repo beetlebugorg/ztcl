@@ -411,7 +411,9 @@ fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
     return Value.empty;
 }
 
-fn statList(it: *Interp, st: fsroot.Info) Error!Value {
+/// The data of a file as a dict, in the order of the keys of Tcl 9.1:
+/// `file stat NAME` and `chan configure CHAN -stat`.
+pub fn statList(it: *Interp, st: fsroot.Info) Error!Value {
     const a = it.alloc();
     var out: std.ArrayList(Value) = .empty;
     const put = struct {
@@ -420,17 +422,17 @@ fn statList(it: *Interp, st: fsroot.Info) Error!Value {
             try o.append(x, v);
         }
     }.f;
-    try put(a, &out, "atime", .{ .int = st.atime });
-    try put(a, &out, "ctime", .{ .int = st.ctime });
     try put(a, &out, "dev", .{ .int = 0 });
-    try put(a, &out, "gid", .{ .int = st.gid });
     try put(a, &out, "ino", .{ .int = @intCast(st.ino) });
-    try put(a, &out, "mode", .{ .int = st.mode });
-    try put(a, &out, "mtime", .{ .int = st.mtime });
     try put(a, &out, "nlink", .{ .int = st.nlink });
-    try put(a, &out, "size", .{ .int = @intCast(st.size) });
-    try put(a, &out, "type", .{ .str = typeName(st.mode) });
     try put(a, &out, "uid", .{ .int = st.uid });
+    try put(a, &out, "gid", .{ .int = st.gid });
+    try put(a, &out, "size", .{ .int = @intCast(st.size) });
+    try put(a, &out, "atime", .{ .int = st.atime });
+    try put(a, &out, "mtime", .{ .int = st.mtime });
+    try put(a, &out, "ctime", .{ .int = st.ctime });
+    try put(a, &out, "mode", .{ .int = st.mode });
+    try put(a, &out, "type", .{ .str = typeName(st.mode) });
     return value.wrapList(a, out.items);
 }
 

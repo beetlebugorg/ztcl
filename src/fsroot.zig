@@ -454,6 +454,42 @@ pub fn stat(it: *Interp, rel: []const u8) Error!StatResult {
     return @import("tape.zig").stat(it, rel, statHost);
 }
 
+/// The data of an open file, for `chan configure -stat` of Tcl 9.
+pub fn statFd(fd: i32) StatResult {
+    if (comptime on_win) return win.statFd(fd);
+    if (comptime on_wasi) return wfs.statFd(fd);
+    if (comptime on_mac) {
+        var st: std.c.Stat = undefined;
+        const se = linux.errno(linux.statFd(fd, &st));
+        if (se != .SUCCESS) return .{ .err = se };
+        return .{ .ok = macInfo(st) };
+    }
+    var st: linux.Statx = undefined;
+    // AT_EMPTY_PATH: the data of `fd` itself.
+    const e = linux.errno(linux.statx(fd, "", 0x1000, statx_mask, &st));
+    if (e != .SUCCESS) return .{ .err = e };
+    return .{ .ok = statxInfo(st) };
+}
+
+fn macInfo(st: std.c.Stat) Info {
+    return .{
+        .mode = st.mode,
+        .size = @intCast(st.size),
+        .mtime = st.mtimespec.sec,
+        .atime = st.atimespec.sec,
+        .ctime = st.ctimespec.sec,
+        .ino = st.ino,
+        .nlink = st.nlink,
+        .uid = st.uid,
+        .gid = st.gid,
+        .dev = @bitCast(@as(i64, st.dev)),
+    };
+}
+
+fn statxInfo(st: linux.Statx) Info {
+    return .{ .mode = st.mode, .size = st.size, .mtime = st.mtime.sec, .atime = st.atime.sec, .ctime = st.ctime.sec, .ino = st.ino, .nlink = st.nlink, .uid = st.uid, .gid = st.gid, .dev = (@as(u64, st.dev_major) << 32) | st.dev_minor };
+}
+
 /// `stat` that follows no symbolic link in host mode too, as `lstat`:
 /// for `file type` and `file lstat`. The root folder follows none in
 /// each call.
@@ -492,18 +528,7 @@ fn statOf(it: *Interp, rel: []const u8, follow: bool) Error!StatResult {
         }
         const se = linux.errno(src);
         if (se != .SUCCESS) return .{ .err = se };
-        return .{ .ok = .{
-            .mode = st.mode,
-            .size = @intCast(st.size),
-            .mtime = st.mtimespec.sec,
-            .atime = st.atimespec.sec,
-            .ctime = st.ctimespec.sec,
-            .ino = st.ino,
-            .nlink = st.nlink,
-            .uid = st.uid,
-            .gid = st.gid,
-            .dev = @bitCast(@as(i64, st.dev)),
-        } };
+        return .{ .ok = macInfo(st) };
     }
     var st: linux.Statx = undefined;
     var rc: usize = undefined;
@@ -521,7 +546,7 @@ fn statOf(it: *Interp, rel: []const u8, follow: bool) Error!StatResult {
     }
     const e = linux.errno(rc);
     if (e != .SUCCESS) return .{ .err = e };
-    return .{ .ok = .{ .mode = st.mode, .size = st.size, .mtime = st.mtime.sec, .atime = st.atime.sec, .ctime = st.ctime.sec, .ino = st.ino, .nlink = st.nlink, .uid = st.uid, .gid = st.gid, .dev = (@as(u64, st.dev_major) << 32) | st.dev_minor } };
+    return .{ .ok = statxInfo(st) };
 }
 
 pub fn isDir(mode: u32) bool {

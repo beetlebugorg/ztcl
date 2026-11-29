@@ -1438,10 +1438,22 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             return hit orelse o;
         }
     }.f;
+    // The option -stat of a file channel of Tcl 9: the data of the open
+    // file. Only a name of it gives it, and the list of each option has
+    // it not.
+    const has_stat = it.tcl9() and c.kind == .file and !c.mem and c.refl == null;
+    if (opts.len == 1 and has_stat) {
+        const o = try it.str(opts[0]);
+        if (o.len > 1 and std.mem.startsWith(u8, "-stat", o)) return switch (fsroot.statFd(c.fd)) {
+            .ok => |st| @import("filecmd.zig").statList(it, st),
+            .err => |e| fsroot.posixError(it, e, "couldn't read file channel status: "),
+        };
+    }
     if (opts.len == 1) {
         const o = try full(it, opts[0], &names);
         if (try get(it, c, o)) |v| return v;
         if (c.refl) |r| if (r.has(.cget)) return r.call(.cget, &.{.{ .str = o }});
+        if (has_stat) return it.fail("bad option \"{s}\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, or -stat", .{o});
         return it.fail("bad option \"{s}\": should be one of {s}", .{ o, known });
     }
     if (opts.len % 2 != 0) return it.wrongArgs("fconfigure channelId ?-option value ...?");

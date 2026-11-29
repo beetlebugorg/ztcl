@@ -168,6 +168,14 @@ fn info(st: wasi.filestat_t) fsroot.Info {
     };
 }
 
+/// The data of an open file, for `chan configure -stat`.
+pub fn statFd(fd: i32) fsroot.StatResult {
+    var st: wasi.filestat_t = undefined;
+    const e = wasi.fd_filestat_get(fd, &st);
+    if (e != .SUCCESS) return .{ .err = jailError(e) };
+    return .{ .ok = info(st) };
+}
+
 pub fn stat(it: *Interp, rel: []const u8) Error!fsroot.StatResult {
     var st: wasi.filestat_t = undefined;
     if (rel.len == 0) {

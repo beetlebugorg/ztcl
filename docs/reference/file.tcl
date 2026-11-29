@@ -443,7 +443,7 @@ command file {
         summary {Puts the facts of a file in an array.}
         description {Sets the elements of the array VAR to the facts of NAME: `atime`, `ctime`, `dev`, `gid`, `ino`, `mode`, `mtime`, `nlink`, `size`, `type`, and `uid`. A missing file is an error.}
         returns {An empty string.}
-        release {In Tcl 9.1 VAR is optional: with no VAR the result is a dictionary of the facts.}
+        release {In Tcl 9.1 VAR is optional: with no VAR the result is a dictionary of the facts, with the keys in the order `dev`, `ino`, `nlink`, `uid`, `gid`, `size`, `atime`, `mtime`, `ctime`, `mode`, and `type`. `chan configure CHAN -stat` gives the same dictionary for an open file.}
         see {{file lstat} {file size} {file type}}
         argument NAME {
             type path

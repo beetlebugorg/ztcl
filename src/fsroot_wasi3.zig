@@ -172,6 +172,16 @@ fn hashAt(dir: T.Descriptor, name: []const u8) [2]u64 {
     return .{ ret.payload.ok.lower, ret.payload.ok.upper };
 }
 
+/// The data of an open file, for `chan configure -stat`. A descriptor has
+/// no metadata hash of its own, so `ino` and `dev` are 0.
+pub fn statFd(fd: i32) fsroot.StatResult {
+    const d = descOf(fd) orelse return .{ .err = .BADF };
+    var ret: T.descriptor_stat.Ret = undefined;
+    if (!abi.call(host.set(), T.descriptor_stat.call(d, @intFromPtr(&ret)))) return .{ .err = .IO };
+    if (ret.tag != 0) return .{ .err = fail(ret.payload.err) };
+    return .{ .ok = info(ret.payload.ok, .{ 0, 0 }) };
+}
+
 pub fn stat(it: *Interp, rel: []const u8) Error!fsroot.StatResult {
     var ret: T.descriptor_stat_at.Ret = undefined;
     if (rel.len == 0) {

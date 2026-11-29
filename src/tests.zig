@@ -4239,6 +4239,33 @@ test "file stat with no variable: an error in Tcl 8.6, a dictionary in Tcl 9.1" 
     }
 }
 
+test "chan configure -stat: the data of an open file in Tcl 9.1, an unknown option in Tcl 8.6" {
+    const script =
+        \\set f [open ztcl-chan-stat.txt w]
+        \\fconfigure $f -buffering none
+        \\puts -nonewline $f abc
+        \\set r [list [catch {fconfigure $f -stat} d]]
+        \\if {![lindex $r 0]} {lappend r [dict keys $d] [dict get $d size] [dict get $d type] [dict get [chan configure $f -st] size] [lsearch [fconfigure $f] -stat]}
+        \\lappend r [catch {fconfigure $f -nope} m] $m [catch {fconfigure $f -stat 1} m] $m
+        \\close $f
+        \\file delete ztcl-chan-stat.txt
+        \\set r
+    ;
+    const tail = " 1 {bad option \"-stat\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, or -translation}";
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{
+        "1 1 {bad option \"-nope\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, or -translation} 1 {bad option \"-stat\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, or -translation}",
+        "0 {dev ino nlink uid gid size atime mtime ctime mode type} 3 file 3 -1 1 {bad option \"-nope\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, or -stat}" ++ tail,
+    }) |v, want| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(v);
+        try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+        try tcl.fsroot.setRoot(&it, ".");
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    }
+}
+
 test "trace variable, vdelete, and vinfo: present in Tcl 8.6, absent in Tcl 9.1 (TIP 673)" {
     const bad = "1 {bad option \"variable\": must be add, info, or remove} 1 {bad option \"vdelete\": must be add, info, or remove} 1 {bad option \"v\": must be add, info, or remove} 0";
     for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{ "0 {} 0 {} 1 {bad option \"v\": must be add, info, remove, variable, vdelete, or vinfo} 0", bad }) |v, want| {
