@@ -1,0 +1,476 @@
+# The command reference: interp. The format is in
+# docs/dev/reference-format.md.
+
+command interp {
+    area interps
+    since 1.0.0-beta.1
+    capability interp
+    flags {--allow interp}
+    synopsis {interp SUBCOMMAND ?ARG ...?}
+    summary {Makes child interpreters, runs scripts in them, and links them to the parent with aliases.}
+    description {
+        Makes and runs child interpreters. A child has its own commands, variables, and procs, and a script in it cannot see the variables of its parent. A child never has more capabilities than its parent. An alias is a command of a child that runs a command of the parent, and it is the way to give a child one exact power.
+
+        The command exists only with the capability `interp`. A child of an interpreter with `interp` also has `interp`, and a safe child has none of the commands of a capability.
+
+        A path names an interpreter from the current one. It is a list of names: `{}` is the current interpreter, `a` is its child `a`, and `{a b}` is the child `b` of `a`. A path never names a parent.
+
+        A child counts in the compute limit and the memory limit of its parent. A child that reaches the compute limit stops the whole run, and a `catch` in the parent does not stop that error. The nesting limit of a child is the one of its parent or lower: see `interp recursionlimit`.
+
+        A unique prefix of a subcommand is the subcommand: `interp cr` is `interp create`.
+    }
+    returns {The result of the subcommand.}
+    see {{interp create} {interp eval} {interp alias} safe::interpCreate thread}
+    difference {`interp limit`, `interp share`, `interp transfer`, and `interp debug` are not in ztcl. Each interpreter has the compute limit and the memory limit of the host in place of `interp limit`: see [Limits](limits/).}
+    example {set c [interp create]; interp eval $c {expr {6 * 7}}} 42
+    example {interp alias $c double {} apply {{x} {expr {$x * 2}}}; interp eval $c {double 4}} 8
+    example {interp eval $c {set secret 1}; info exists secret} 0 -note {The variables of a child are its own.}
+    example {interp children} interp0
+    example {interp cr box} box -note {A unique prefix of a subcommand is the subcommand.}
+    error {interp bogus} {bad option "bogus": must be alias, aliases, cancel, children, create, delete, eval, exists, expose, hide, hidden, invokehidden, issafe, marktrusted, recursionlimit, slaves, or target} {TCL LOOKUP INDEX option}
+    error {interp c} {bad option "c": must be alias, aliases, cancel, children, create, delete, eval, exists, expose, hide, hidden, invokehidden, issafe, marktrusted, recursionlimit, slaves, or target} {TCL LOOKUP INDEX option} -note {The prefix c is the start of more than one subcommand.}
+    error {interp} {wrong # args: should be "interp cmd ?arg ...?"} {TCL WRONGARGS}
+
+    subcommand create {
+        synopsis {interp create ?-safe? ?-meter NAME? ?--? ?PATH?}
+        summary {Makes a new child interpreter and gives its path.}
+        description {
+            Makes a new interpreter at PATH and gives PATH. With no PATH the name is `interpN`, with the first N from 0 that no child of the current interpreter has. A PATH with more than one name makes a child of the interpreter of the path before the last name, and that interpreter must exist.
+
+            A new child has the commands of a new interpreter and the capabilities of its parent. With `-safe` it is a safe interpreter: it has no command of a capability, no `interp`, and no `exit`. A safe child of ztcl has no hidden commands, so `interp hidden` gives an empty list for it. No command with the name of the path is made: the parent reaches the child through `interp eval`.
+
+            An option can come before or after PATH, and `--` ends the options, for a PATH that starts with `-`.
+        }
+        returns {The path of the new interpreter.}
+        flags {--allow meter}
+        see {{interp eval} {interp delete} {interp issafe} safe::interpCreate}
+        argument PATH {
+            type {interpreter path}
+            optional
+            summary {The path of the new interpreter: a list of names from the current interpreter.}
+        }
+        example {interp create} interp0
+        example {interp create box} box
+        example {interp create {box inner}} {box inner}
+        example {interp children box} inner
+        example {interp create -- -dash} -dash
+        error {interp create box} {interpreter named "box" already exists, cannot create} NONE
+        error {interp create a b} {wrong # args: should be "interp create ?-safe? ?--? ?path?"} {TCL WRONGARGS}
+        error {interp create -bogus} {bad option "-bogus": must be -safe or --} {TCL LOOKUP INDEX option}
+        error {interp create {nope inner}} {could not find interpreter "nope inner"} NONE
+        option -safe {
+            type flag
+            summary {Makes a safe interpreter.}
+            description {The child has only the commands that reach no host resource and no other interpreter: no `interp`, no `exit`, and no command of a capability such as `file` or `clock`. `interp issafe` gives 1 for it. A safe child can get one power from its parent through an alias.}
+            example {set s [interp create -safe]; interp issafe $s} 1
+            example {interp eval $s {info commands interp}} {}
+            example {interp create sandbox -safe} sandbox -note {The option can come after PATH.}
+            noerrors {A flag has no value to check.}
+        }
+        option -meter {
+            value NAME
+            type {meter name}
+            summary {Counts the child in a meter of ztcl::meter.}
+            description {The compute units, time, memory, and I/O of the child count in the meter NAME of [ztcl::meter](modules/meter/), which the option makes when it does not exist. It needs the capability `meter`, and with no capability `meter` the option is a bad option. The message of a bad option lists only `-safe` and `--` in each case.}
+            example {interp create -meter billing job} job
+            example {dict get [ztcl::meter get billing] name} billing
+            error {interp create -meter} {bad option "-meter": must be -safe or --} {TCL LOOKUP INDEX option} -note {The option has no value.}
+        }
+        option -- {
+            type flag
+            summary {Ends the options.}
+            description {The word after `--` is PATH, also when it starts with `-`.}
+            example {interp create -safe -- -x} -x
+            noerrors {A flag has no value to check.}
+        }
+    }
+
+    subcommand eval {
+        synopsis {interp eval PATH ARG ?ARG ...?}
+        summary {Runs a script in a child interpreter and gives its result.}
+        description {
+            Joins the ARG words with spaces, as `concat` does, and runs the result as a script in the interpreter of PATH, at its global level. The result of the script is the result of the command.
+
+            An error in the script is an error of `interp eval`, with the message and the `-errorcode` of the child. The variables and the procs of the child stay after the call, so the next `interp eval` sees them.
+        }
+        returns {The result of the script.}
+        see {{interp create} {interp alias} eval}
+        argument PATH {
+            type {interpreter path}
+            summary {The interpreter that runs the script.}
+        }
+        argument ARG {
+            type string
+            repeats
+            summary {A part of the script.}
+        }
+        example {set c [interp create]; interp eval $c {set x 5}} 5
+        example {interp eval $c {incr x}} 6
+        example {interp eval $c set y 2} 2 -note {The words join into the script `set y 2`.}
+        example {interp eval {} {expr {1 + 1}}} 2 -note {The path {} is the current interpreter.}
+        error {interp eval $c {expr 1/0}} {divide by zero} {ARITH DIVZERO {divide by zero}}
+        error {interp eval nope {set x 1}} {could not find interpreter "nope"} {TCL LOOKUP INTERP nope}
+        error {interp eval $c} {wrong # args: should be "interp eval path arg ?arg ...?"} {TCL WRONGARGS}
+    }
+
+    subcommand alias {
+        synopsis {interp alias SRCPATH SRCCMD}
+        synopsis {interp alias SRCPATH SRCCMD {}}
+        synopsis {interp alias SRCPATH SRCCMD TARGETPATH TARGETCMD ?ARG ...?}
+        summary {Makes, reads, or removes a command of one interpreter that runs a command of another.}
+        description {
+            With a target, makes the command SRCCMD in the interpreter of SRCPATH. A call of SRCCMD runs TARGETCMD in the interpreter of TARGETPATH, with the ARG words first and the words of the call after them, and gives its result. TARGETCMD runs at the global level of its interpreter, so a child can run a command of the parent that the child does not have. An alias replaces a command of the same name.
+
+            With only SRCPATH and SRCCMD, gives the target words of the alias: TARGETCMD and the ARG words. A name that is no alias gives an empty string. With an empty word in place of the target, removes the alias.
+
+            An error of the target is an error of the call in the child, with the message and the `-errorcode` of the target. The target command is looked up at each call. Two aliases that call each other stop at the nesting limit.
+        }
+        returns {SRCCMD for a new alias, the target words for a read, or an empty string for a remove.}
+        see {{interp aliases} {interp target} {interp eval}}
+        argument SRCPATH {
+            type {interpreter path}
+            summary {The interpreter of the new command.}
+        }
+        argument SRCCMD {
+            type {command name}
+            summary {The name of the command in that interpreter.}
+        }
+        argument TARGETPATH {
+            type {interpreter path}
+            optional
+            summary {The interpreter that runs the target command, often `{}` for the current one.}
+        }
+        argument TARGETCMD {
+            type {command name}
+            optional
+            summary {The command that runs for a call.}
+        }
+        argument ARG {
+            type string
+            optional
+            repeats
+            summary {A word that goes before the words of each call.}
+        }
+        example {set c [interp create -safe]; interp alias $c up {} string toupper} up
+        example {interp eval $c {up hello}} HELLO
+        example {interp alias $c up} {string toupper}
+        example {interp alias $c up {}; interp aliases $c} {}
+        example {interp alias {} count {} llength; count {a b c}} 3
+        error {interp alias $c y nope llength} {could not find interpreter "nope"} {TCL LOOKUP INTERP nope}
+        error {interp alias $c a b} {wrong # args: should be "interp alias childPath childCmd ?targetPath targetCmd arg ...?"} {TCL WRONGARGS}
+        error {interp alias $c bad {} nosuch; interp eval $c bad} {invalid command name "nosuch"} {TCL LOOKUP COMMAND nosuch} -note {The target is looked up at each call.}
+    }
+
+    subcommand aliases {
+        synopsis {interp aliases ?PATH?}
+        summary {Gives the names of the aliases of an interpreter.}
+        description {Gives the name of each alias in the interpreter of PATH, or of the current interpreter with no PATH. An alias that a script renamed to `{}` is gone from the list.}
+        returns {A list of command names.}
+        see {{interp alias} {interp target}}
+        argument PATH {
+            type {interpreter path}
+            optional
+            default {{}}
+            summary {The interpreter.}
+        }
+        example {set c [interp create]; interp alias $c a {} list; interp alias $c b {} list; lsort [interp aliases $c]} {a b}
+        example {interp eval $c {rename a {}}; interp aliases $c} b
+        example {interp aliases} {}
+        error {interp aliases nope} {could not find interpreter "nope"} {TCL LOOKUP INTERP nope}
+    }
+
+    subcommand delete {
+        synopsis {interp delete ?PATH ...?}
+        summary {Removes child interpreters.}
+        description {Removes the interpreter of each PATH, with its children and their children. The commands, the variables, and the aliases of a removed interpreter are gone. With no PATH, no interpreter is removed. The paths go in order, and the first one that does not exist stops the command with an error.}
+        returns {An empty string.}
+        see {{interp create} {interp exists}}
+        argument PATH {
+            type {interpreter path}
+            optional
+            repeats
+            summary {An interpreter to remove.}
+        }
+        example {interp create a; interp create {a b}; interp delete a; interp exists {a b}} 0
+        example {interp create x; interp create y; interp delete x y; interp children} {}
+        example {interp delete} {}
+        error {interp delete nope} {could not find interpreter "nope"} NONE
+        error {interp delete {}} {cannot delete the current interpreter} NONE
+    }
+
+    subcommand exists {
+        synopsis {interp exists ?PATH?}
+        summary {Tests if an interpreter exists.}
+        description {Gives 1 when PATH names an interpreter, else 0. With no PATH, or with `{}`, the path is the current interpreter, which exists.}
+        returns {1 or 0.}
+        see {{interp children} {interp create}}
+        argument PATH {
+            type {interpreter path}
+            optional
+            default {{}}
+            summary {The path to test.}
+        }
+        example {interp create box; interp exists box} 1
+        example {interp exists nope} 0
+        example {interp exists} 1
+        error {interp exists a b} {wrong # args: should be "interp exists ?path?"} {TCL WRONGARGS}
+    }
+
+    subcommand children {
+        synopsis {interp children ?PATH?}
+        summary {Gives the names of the children of an interpreter.}
+        description {Gives the name of each child of the interpreter of PATH, or of the current interpreter with no PATH. The list has only the direct children: a child of a child is in the list of its own parent. The order of the list is not the order of the creation, so sort it for a fixed order.}
+        returns {A list of names.}
+        see {{interp slaves} {interp exists}}
+        argument PATH {
+            type {interpreter path}
+            optional
+            default {{}}
+            summary {The interpreter.}
+        }
+        example {interp create a; interp create b; lsort [interp children]} {a b}
+        example {interp create {a c}; interp children a} c
+        error {interp children nope} {could not find interpreter "nope"} {TCL LOOKUP INTERP nope}
+        error {interp children a b} {wrong # args: should be "interp children ?path?"} {TCL WRONGARGS}
+    }
+
+    subcommand slaves {
+        synopsis {interp slaves ?PATH?}
+        summary {Gives the names of the children of an interpreter, with the old name of interp children.}
+        description {The same command as `interp children`. ztcl has it in each Tcl release, for old scripts. A new script uses `interp children`.}
+        returns {A list of names.}
+        see {{interp children}}
+        argument PATH {
+            type {interpreter path}
+            optional
+            default {{}}
+            summary {The interpreter.}
+        }
+        example {interp create a; interp slaves} a
+        error {interp slaves nope} {could not find interpreter "nope"} {TCL LOOKUP INTERP nope}
+    }
+
+    subcommand cancel {
+        synopsis {interp cancel ?-unwind? ?--? ?PATH? ?RESULT?}
+        summary {Stops the script that runs in an interpreter with an error.}
+        description {
+            Stops the script that runs in the interpreter of PATH, or in the current interpreter with no PATH, with the error `eval canceled` and the `-errorcode` `TCL CANCEL ICANCEL {eval canceled}`. With RESULT, the message is RESULT and the last word of the `-errorcode` is RESULT.
+
+            The error comes at the next command that the canceled script starts after the cancel, so a cancel through an alias stops the script at the command after the alias. A `catch` in the canceled script stops the error, and the script goes on after it. With `-unwind`, the error goes through each `catch` of the interpreter and is an error of the call that started the script, with the message `eval unwound` and the `-errorcode` `TCL CANCEL IUNWIND {eval unwound}`.
+
+            A script of the parent calls it through an alias of the child, or from another thread. A cancel of an interpreter that runs no script stops the next script of that interpreter. `interp cancel` with no PATH stops the script that calls it.
+        }
+        returns {An empty string.}
+        see {{interp eval} {thread cancel} catch}
+        argument PATH {
+            type {interpreter path}
+            optional
+            default {{}}
+            summary {The interpreter to stop.}
+        }
+        argument RESULT {
+            type string
+            optional
+            summary {The message of the error, in place of `eval canceled`.}
+        }
+        example {set c [interp create]; interp alias $c stop {} interp cancel $c; interp eval $c {catch {stop; set x 1} m; set m}} {eval canceled}
+        example {interp eval $c {set y 2}} 2 -note {The child runs the next script.}
+        example {interp alias $c stop2 {} interp cancel $c bye; interp eval $c {catch {stop2; set x 1} m o; list $m [dict get $o -errorcode]}} {bye {TCL CANCEL ICANCEL bye}}
+        error {interp cancel nope} {could not find interpreter "nope"} {TCL LOOKUP INTERP nope}
+        error {interp cancel -bogus} {bad option "-bogus": must be -unwind or --} {TCL LOOKUP INDEX option -bogus}
+        error {interp cancel a b c} {wrong # args: should be "interp cancel ?-unwind? ?--? ?path? ?result?"} {TCL WRONGARGS}
+        option -unwind {
+            type flag
+            summary {Makes the error go through each catch of the interpreter.}
+            description {The error `eval unwound` goes up through each `catch` and `try` of the canceled interpreter, and the call in the parent gets it.}
+            example {set d [interp create]; interp alias $d stop {} interp cancel -unwind $d; catch {interp eval $d {catch {stop; set x 1} m; set m}} r; set r} {eval unwound}
+            error {set e [interp create]; interp alias $e stop {} interp cancel -unwind $e; interp eval $e {catch {stop; set x 1}}} {eval unwound} {TCL CANCEL IUNWIND {eval unwound}}
+        }
+        option -- {
+            type flag
+            summary {Ends the options.}
+            description {The word after `--` is PATH, also when it starts with `-`.}
+            example {interp create -- -k; interp cancel -- -k} {}
+            noerrors {A flag has no value to check.}
+        }
+    }
+
+    subcommand issafe {
+        synopsis {interp issafe ?PATH?}
+        summary {Tests if an interpreter is safe.}
+        description {Gives 1 when the interpreter of PATH is safe, else 0. With no PATH, the path is the current interpreter. `interp marktrusted` makes a safe interpreter trusted.}
+        returns {1 or 0.}
+        see {{interp create} {interp marktrusted}}
+        argument PATH {
+            type {interpreter path}
+            optional
+            default {{}}
+            summary {The interpreter.}
+        }
+        example {interp create -safe s; interp issafe s} 1
+        example {interp create t; interp issafe t} 0
+        example {interp issafe} 0
+        error {interp issafe nope} {could not find interpreter "nope"} {TCL LOOKUP INTERP nope}
+    }
+
+    subcommand hide {
+        synopsis {interp hide PATH CMD ?NAME?}
+        summary {Makes a command of an interpreter hidden from its scripts.}
+        description {Removes CMD from the commands that the scripts of the interpreter of PATH can call, and keeps it as the hidden command NAME, or CMD with no NAME. Only `interp invokehidden` from an interpreter above it runs a hidden command, and `interp expose` makes it visible again.}
+        returns {An empty string.}
+        see {{interp expose} {interp hidden} {interp invokehidden}}
+        argument PATH {
+            type {interpreter path}
+            summary {The interpreter.}
+        }
+        argument CMD {
+            type {command name}
+            summary {The command to hide.}
+        }
+        argument NAME {
+            type string
+            optional
+            summary {The name of the hidden command, CMD by default.}
+        }
+        example {set c [interp create]; interp hide $c set; interp hidden $c} set
+        example {catch {interp eval $c {set a 1}} m; set m} {invalid command name "set"}
+        example {interp hide $c list hlist; lsort [interp hidden $c]} {hlist set}
+        error {interp hide $c nope} {unknown command "nope"} NONE
+        error {interp hide $c} {wrong # args: should be "interp hide path cmdName ?hiddenCmdName?"} {TCL WRONGARGS}
+    }
+
+    subcommand expose {
+        synopsis {interp expose PATH NAME ?CMD?}
+        summary {Makes a hidden command of an interpreter visible again.}
+        description {Makes the hidden command NAME of the interpreter of PATH a command that its scripts can call, with the name CMD, or NAME with no CMD.}
+        returns {An empty string.}
+        see {{interp hide} {interp hidden}}
+        argument PATH {
+            type {interpreter path}
+            summary {The interpreter.}
+        }
+        argument NAME {
+            type string
+            summary {The name of the hidden command.}
+        }
+        argument CMD {
+            type {command name}
+            optional
+            summary {The new name of the command, NAME by default.}
+        }
+        example {set c [interp create]; interp hide $c set; interp expose $c set; interp eval $c {set a 1}} 1
+        example {interp hide $c set hs; interp expose $c hs put; interp eval $c {put b 2}} 2
+        error {interp expose $c nope} {unknown hidden command "nope"} NONE
+        error {interp expose $c} {wrong # args: should be "interp expose path hiddenCmdName ?cmdName?"} {TCL WRONGARGS}
+    }
+
+    subcommand hidden {
+        synopsis {interp hidden ?PATH?}
+        summary {Gives the names of the hidden commands of an interpreter.}
+        description {Gives the name of each hidden command of the interpreter of PATH, or of the current interpreter with no PATH. A new interpreter, also a safe one, has no hidden commands in ztcl.}
+        returns {A list of names.}
+        see {{interp hide} {interp invokehidden}}
+        argument PATH {
+            type {interpreter path}
+            optional
+            default {{}}
+            summary {The interpreter.}
+        }
+        example {set s [interp create -safe]; interp hidden $s} {}
+        example {interp hide $s list; interp hidden $s} list
+        error {interp hidden nope} {could not find interpreter "nope"} {TCL LOOKUP INTERP nope}
+        difference {Tcl hides the unsafe commands of a safe interpreter, so `interp hidden` lists them. ztcl does not make them in a safe interpreter.}
+    }
+
+    subcommand invokehidden {
+        synopsis {interp invokehidden PATH NAME ?ARG ...?}
+        summary {Runs a hidden command of an interpreter.}
+        description {Runs the hidden command NAME of the interpreter of PATH with the ARG words, and gives its result. The command runs in that interpreter, so a `set` sets a variable of the child.}
+        returns {The result of the hidden command.}
+        see {{interp hide} {interp hidden}}
+        argument PATH {
+            type {interpreter path}
+            summary {The interpreter.}
+        }
+        argument NAME {
+            type string
+            summary {The name of the hidden command.}
+        }
+        argument ARG {
+            type string
+            optional
+            repeats
+            summary {An argument of the command.}
+        }
+        example {set c [interp create]; interp hide $c set; interp invokehidden $c set a 5} 5
+        example {interp expose $c set; interp eval $c {set a}} 5
+        error {interp invokehidden $c nope} {unknown hidden command "nope"} NONE
+        error {interp invokehidden $c -global set b 1} {unknown hidden command "-global"} NONE -note {ztcl reads no option, so -global is the name of the command.}
+        error {interp invokehidden $c} {wrong # args: should be "interp invokehidden path ?-option ...? hiddenCmdName ?arg ...?"} {TCL WRONGARGS}
+        difference {Tcl has the options `-global` and `-namespace NS` before NAME. ztcl reads the word after PATH as NAME.}
+    }
+
+    subcommand marktrusted {
+        synopsis {interp marktrusted PATH}
+        summary {Makes a safe interpreter trusted.}
+        description {Marks the interpreter of PATH as not safe, so `interp issafe` gives 0. It adds no command and no capability: the interpreter has the same commands as before.}
+        returns {An empty string.}
+        see {{interp issafe} {interp create}}
+        argument PATH {
+            type {interpreter path}
+            summary {The interpreter.}
+        }
+        example {interp create -safe s; interp marktrusted s; interp issafe s} 0
+        example {interp eval s {info commands interp}} {} -note {The interpreter has no new command.}
+        error {interp marktrusted nope} {could not find interpreter "nope"} {TCL LOOKUP INTERP nope}
+    }
+
+    subcommand recursionlimit {
+        synopsis {interp recursionlimit PATH ?LIMIT?}
+        summary {Reads or sets the nesting limit of an interpreter.}
+        description {
+            With no LIMIT, gives the nesting limit of the interpreter of PATH: the deepest nesting of calls of procs and of `eval`, `uplevel`, and the other commands that run a script. The default is 600. With LIMIT, sets it and gives it.
+
+            LIMIT is 1 or more, and at most the limit of the current interpreter, so a child never gets a deeper nesting than its parent. A script that goes past the limit stops with the error `too many nested evaluations (infinite loop?)`, and `catch` stops that error.
+        }
+        returns {The nesting limit.}
+        see {{interp create} proc}
+        argument PATH {
+            type {interpreter path}
+            summary {The interpreter, `{}` for the current one.}
+        }
+        argument LIMIT {
+            type {integer, 1 or more}
+            optional
+            summary {The new nesting limit.}
+        }
+        example {set c [interp create]; interp recursionlimit $c} 600
+        example {interp recursionlimit $c 20} 20
+        example {interp eval $c {proc f {n} {f [incr n]}; catch {f 0} m; set m}} {too many nested evaluations (infinite loop?)}
+        error {interp recursionlimit $c 0} {recursion limit must be > 0} NONE
+        error {interp recursionlimit $c x} {expected integer but got "x"} {TCL VALUE NUMBER}
+        error {interp recursionlimit $c 700} {the recursion limit of this interpreter is 600} NONE -note {A child cannot go deeper than its parent.}
+        error {interp recursionlimit $c 5 6} {wrong # args: should be "interp recursionlimit path ?newlimit?"} {TCL WRONGARGS}
+    }
+
+    subcommand target {
+        synopsis {interp target PATH ALIAS}
+        summary {Gives the interpreter of the target of an alias.}
+        description {Gives the path of the interpreter that runs the target of the alias ALIAS in the interpreter of PATH. In ztcl the result is an empty string for a target in the current interpreter or in one of its children, and a target in an interpreter that is not the current one or below it is an error.}
+        returns {An interpreter path.}
+        see {{interp alias} {interp aliases}}
+        argument PATH {
+            type {interpreter path}
+            summary {The interpreter of the alias.}
+        }
+        argument ALIAS {
+            type {command name}
+            summary {The name of the alias.}
+        }
+        example {set c [interp create]; interp alias $c up {} string toupper; interp target $c up} {}
+        error {interp target $c nope} {alias "nope" in path "interp0" not found} NONE
+        error {interp create a; interp create b; interp alias a x b set; interp target a x} {target interpreter for alias "x" in path "a" is not my descendant} NONE
+        error {interp target $c} {wrong # args: should be "interp target path alias"} {TCL WRONGARGS}
+        difference {Tcl gives the path of the target interpreter from the current one, such as `a` for a target in the child `a`. ztcl gives an empty string for each target in the current interpreter or below it.}
+    }
+}

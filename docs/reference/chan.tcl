@@ -11,7 +11,7 @@ command chan {
     description {
         The channel commands as one ensemble. A channel is a stream of bytes with a name, such as `stdout` or the result of `open`. Most subcommands work as the command of the same name: `chan gets` is `gets`, `chan configure` is `fconfigure`, and `chan copy` is `fcopy`.
 
-        A new interpreter has no channels: the host turns on the capability `channels`, and `open` of a file also needs `file`. A file writes the line end of its platform by default, `\r\n` on Windows and `\n` elsewhere, as tclsh does, and its default encoding is UTF-8 on each platform. The examples of this page set `-translation lf` where a count of bytes depends on the line end.
+        A new interpreter has no channels: the host turns on the capability `channels`, and with it `open` reads and writes files. A file writes the line end of its platform by default, `\r\n` on Windows and `\n` elsewhere, as tclsh does, and its default encoding is UTF-8 on each platform. The examples of this page set `-translation lf` where a count of bytes depends on the line end.
 
         A unique prefix of a subcommand is the subcommand. The examples of this page run in an empty root folder, and most of them read the file `a.txt` with the one line `hello`.
     }

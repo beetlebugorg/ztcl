@@ -38,7 +38,6 @@ namespace eval reference {
         time {Time and events} introspection Introspection
         interps {Interpreters and packages} objects Objects threads Threads
         system {The system} ztcl {ztcl modules}
-        channels {Files and channels} events Events
     }
     variable MULTI {syn sub opt ex err names diff}
     variable SINGLE {does cap cost page flags tcl}

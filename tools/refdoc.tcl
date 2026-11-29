@@ -223,7 +223,9 @@ proc refdoc::decl {key args} {
             }
             set item {}
             foreach p $pos v [lrange $args 0 [llength $pos]-1] {
-                dict set item $p [expr {$p eq "code" ? [dedent $v] : $v}]
+                # As text: expr would give a result such as 0xff as 255.
+                if {$p eq "code"} { set v [dedent $v] }
+                dict set item $p $v
             }
             foreach {o v} [lrange $args [llength $pos] end] {
                 if {$o ni $opts} { error "bad option \"$o\" of $key: must be [join $opts {, }]" }
