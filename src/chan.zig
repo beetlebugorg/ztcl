@@ -1247,6 +1247,56 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return .{ .str = text };
 }
 
+/// Reads up to `dst.len` bytes of the channel `v` into `dst`, for
+/// `ztcl::tensor read`, and gives the count. A count below `dst.len`
+/// means the end of the data, or no more data now on a channel that does
+/// not block. The channel needs `-translation binary`, so each byte of
+/// the channel is one byte of `dst`. The bytes in the read buffer go
+/// first. Then a file with no filter and no `-eofchar` reads straight
+/// into `dst`, with no copy in the read buffer. Each other channel fills
+/// the read buffer and copies from it.
+pub fn readBytes(it: *Interp, v: Value, dst: []u8) Error!usize {
+    const c = try find(it, v);
+    if (c.ext != null) return it.fail("channel \"{s}\" is a channel of a C package, and the command needs a channel of ztcl", .{c.name});
+    if (!c.readable) return it.fail("channel \"{s}\" wasn't opened for reading", .{c.name});
+    if (!c.binary or c.enc != null or c.input != .lf or c.eof_in != 0) {
+        return it.fail("channel \"{s}\" needs -translation binary", .{c.name});
+    }
+    try flushOut(it, c);
+    c.blocked = false;
+    clearEof(c);
+    var got: usize = 0;
+    while (true) {
+        const have = c.rbuf.items.len - c.rpos;
+        const take = @min(dst.len - got, have);
+        @memcpy(dst[got..][0..take], c.rbuf.items[c.rpos..][0..take]);
+        c.rpos += take;
+        got += take;
+        if (got == dst.len) return got;
+        if (c.kind == .file and !c.mem and c.filter == null and c.refl == null) break;
+        if (!try fill(it, c)) {
+            c.at_eof = c.hit_eof;
+            return got;
+        }
+    }
+    while (got < dst.len and !c.hit_eof) {
+        switch (try @import("tape.zig").read(it, c.fd, dst[got..])) {
+            .n => |n| {
+                meterIo(it, c, true, n);
+                if (n == 0) c.hit_eof = true;
+                got += n;
+            },
+            .again => {
+                c.blocked = true;
+                return got;
+            },
+            .err => |f| return sysError(it, f, try std.fmt.allocPrint(it.alloc(), "error reading \"{s}\": ", .{c.name})),
+        }
+    }
+    if (got < dst.len) c.at_eof = c.hit_eof;
+    return got;
+}
+
 /// `read` on a channel with a table encoding: `want` counts characters.
 fn readTable(it: *Interp, c: *Channel, e: enc.Encoding, want: ?usize, nonl: bool) Error!Value {
     while (true) {

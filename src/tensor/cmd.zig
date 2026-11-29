@@ -24,6 +24,10 @@
 //!   the same with and without the JIT and in each build mode.
 //! - An index of `pick`, `unpick`, `onehot`, `gather`, and `slice` is
 //!   checked before the kernel reads or writes.
+//! - `read` reads a channel, so it works only when the embedder turns on
+//!   the capability `channels`. With no channel, no name finds one.
+//! - `linear` runs its parts on at most `Interp.tensor_threads` threads.
+//!   The bits and the charge do not depend on the count.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -36,6 +40,8 @@ const value = @import("../value.zig");
 const tv = value.tensor;
 const k = @import("kernels.zig");
 const point = @import("../point.zig");
+const chan = @import("../chan.zig");
+const pool = @import("pool.zig");
 const Interp = interp.Interp;
 const Error = interp.Error;
 const Cmd = interp.Cmd;
@@ -76,6 +82,7 @@ const subs = [_]Sub{
     .{ .name = "perm", .f = cmdPerm },
     .{ .name = "frombytes", .f = cmdFrombytes },
     .{ .name = "raw", .f = cmdRaw },
+    .{ .name = "read", .f = cmdRead },
     .{ .name = "bytes", .f = cmdBytes },
     .{ .name = "shape", .f = cmdShape },
     .{ .name = "dtype", .f = cmdDtype },
@@ -128,6 +135,7 @@ const subs = [_]Sub{
     .{ .name = "argmax", .f = Red(.argmax, "argmax") },
     .{ .name = "prod", .f = Red(.prod, "prod") },
     .{ .name = "matmul", .f = cmdMatmul },
+    .{ .name = "linear", .f = cmdLinear },
     .{ .name = "softmax", .f = Soft(true, "softmax") },
     .{ .name = "logsoftmax", .f = Soft(false, "logsoftmax") },
     .{ .name = "pick", .f = cmdPick },
@@ -507,6 +515,28 @@ fn cmdRaw(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     try cmds.chargeWork(it, b.len);
     @memcpy(t.bytes(), b);
+    return ret(t);
+}
+
+/// tensor read CHANNEL DTYPE SHAPE: the elements as little-endian bytes
+/// of a channel. The bytes go from the channel into the block of the
+/// tensor, with no string between. The tensor comes from the heap before
+/// the read, so the memory limit counts it.
+fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    try arity(it, argv, 3, "read channel dtype shape");
+    const dt = try dtypeOf(it, argv[2]);
+    const dims = try shapeOf(it, argv[3]);
+    const t = try newT(it, dt, dims.slice());
+    const want = t.bytes().len;
+    try cmds.chargeWork(it, want);
+    // A target with no channels (`sys.supported`) has no channel to read.
+    const got = if (comptime @import("../sys.zig").supported)
+        try chan.readBytes(it, argv[1], t.bytes())
+    else
+        return fail(it, "can not find channel named \"{s}\"", .{try it.str(argv[1])});
+    if (got != want) {
+        return fail(it, "tensor read: the shape {{{s}}} of {s} needs {d} bytes, and the channel gave {d}", .{ try dimsText(it, dims.slice()), dt.name(), want, got });
+    }
     return ret(t);
 }
 
@@ -1030,6 +1060,64 @@ fn cmdMatmul(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (o.count > 0) switch (a.dtype) {
         inline else => |d| k.matmul(d.Elem(), P(d.Elem(), a), P(d.Elem(), b), P(d.Elem(), o), n, m, kk),
     };
+    o.plainNans();
+    return ret(o);
+}
+
+/// The work of one thread part of `linear`: the columns c0..c1.
+const LinearJob = struct {
+    x: *const Tensor,
+    w: *const Tensor,
+    o: *Tensor,
+    parts: usize,
+
+    fn part(ctx: *const anyopaque, i: usize) void {
+        const j: *const LinearJob = @ptrCast(@alignCast(ctx));
+        const k_ = j.w.shape[0];
+        // Each part has a multiple of 16 columns, so the vector blocks of
+        // the kernel do not split. The bits do not depend on the split.
+        const per = std.mem.alignForward(usize, (k_ + j.parts - 1) / j.parts, 16);
+        const c0 = @min(k_, i * per);
+        const c1 = @min(k_, c0 + per);
+        if (c0 == c1) return;
+        switch (j.x.dtype) {
+            inline else => |d| k.linear(d.Elem(), P(d.Elem(), j.x), P(d.Elem(), j.w), P(d.Elem(), j.o), j.x.shape[0], j.x.shape[1], k_, c0, c1),
+        }
+    }
+};
+
+/// The least multiply-adds for each thread of a kernel. A part below it
+/// costs more to start than it saves.
+const thread_madds: usize = 64 * 1024;
+
+/// The count of thread parts of a kernel with `madds` multiply-adds.
+fn partsOf(it: *Interp, madds: usize) usize {
+    const most: usize = @max(1, it.tensor_threads);
+    return std.math.clamp(madds / thread_madds, 1, most);
+}
+
+/// tensor linear X W: X (n by m) times the transpose of W (k by m). W has
+/// one row for each output, the layout of the weight matrices of most
+/// model files, so the product needs no transposed copy.
+fn cmdLinear(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    try arity(it, argv, 2, "linear x w");
+    const x = try tensorOf(it, argv[1]);
+    const w = try tensorOf(it, argv[2]);
+    if (x.dtype != w.dtype) return fail(it, "tensor linear: the dtypes {s} and {s} differ", .{ x.dtype.name(), w.dtype.name() });
+    if (x.rank != 2 or w.rank != 2 or x.shape[1] != w.shape[1]) {
+        return fail(it, "tensor linear: the shapes {{{s}}} and {{{s}}} do not match", .{ try dimsText(it, x.dims()), try dimsText(it, w.dims()) });
+    }
+    const n = x.shape[0];
+    const m = x.shape[1];
+    const kk = w.shape[0];
+    const o = try newT(it, x.dtype, &.{ n, kk });
+    const madds = @as(usize, n) *| m *| kk;
+    try charge(it, madds, W.madd);
+    try charge(it, o.count, W.copy);
+    if (o.count > 0) {
+        const job: LinearJob = .{ .x = x, .w = w, .o = o, .parts = partsOf(it, madds) };
+        pool.run(@intCast(job.parts), job.parts, &job, LinearJob.part);
+    }
     o.plainNans();
     return ret(o);
 }

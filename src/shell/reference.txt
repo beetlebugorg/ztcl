@@ -739,7 +739,7 @@ sub: ztcl::pty status CHANNEL | Gives whether the program runs, or how it ended.
 sub: ztcl::pty pid CHANNEL | Gives the process id of the program.
 sub: ztcl::pty tty raw|restore|size | Sets raw mode on the terminal of the program of the interpreter, or gives its size.
 sub: ztcl::pty kill CHANNEL ?SIGNAL? | Sends a signal to the program.
-== ztcl::tensor ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::matmul ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::map ztcl::tensor::kernel ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod
+== ztcl::tensor ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::read ztcl::tensor::matmul ztcl::tensor::linear ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::map ztcl::tensor::kernel ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod
 syn: ztcl::tensor SUBCOMMAND ?ARG ...?
 sub: ztcl::tensor of LIST ?-dtype DTYPE? ?-shape SHAPE? | Makes a tensor of a list of numbers.
 sub: ztcl::tensor full SHAPE VALUE ?DTYPE? | Makes a tensor with one value in each element.
@@ -752,6 +752,7 @@ sub: ztcl::tensor randn SHAPE ?-seed N? ?-dtype DTYPE? ?-mean M? ?-std S? | Make
 sub: ztcl::tensor perm N SEED | Makes a random order of the numbers 0 to N - 1.
 sub: ztcl::tensor frombytes BYTES SHAPE ?SCALE? ?DTYPE? | Makes a tensor of unsigned bytes times a scale.
 sub: ztcl::tensor raw DTYPE SHAPE BYTES | Makes a tensor of the little-endian bytes of its elements.
+sub: ztcl::tensor read CHANNEL DTYPE SHAPE | Reads the little-endian bytes of a tensor from a channel.
 sub: ztcl::tensor bytes TENSOR | Gives the little-endian bytes of the elements.
 sub: ztcl::tensor shape TENSOR | Gives the shape of a tensor.
 sub: ztcl::tensor dtype TENSOR | Gives the dtype of a tensor.
@@ -772,6 +773,7 @@ sub: ztcl::tensor transpose TENSOR | Gives the transpose of a matrix.
 sub: ztcl::tensor rowbytes TENSOR | Gives the rows of the first axis as a list of tensors.
 sub: ztcl::tensor fromrows DTYPE TAIL ROWS | Joins a list of rows into one tensor.
 sub: ztcl::tensor matmul A B | Gives the matrix product of two matrices.
+sub: ztcl::tensor linear X W | Gives the product of a matrix and the transpose of another.
 sub: ztcl::tensor softmax TENSOR | Gives the softmax of each row of a matrix.
 sub: ztcl::tensor logsoftmax TENSOR | Gives the log of the softmax of each row of a matrix.
 sub: ztcl::tensor pick TENSOR INDEX | Gives one element of each row of a matrix.

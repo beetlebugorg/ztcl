@@ -1497,6 +1497,10 @@ pub const Interp = struct {
     /// The compute units left. Each command and each loop pass uses one
     /// compute unit. Work on large data uses one unit for each 4,096 bytes.
     compute_limit: u64 = std.math.maxInt(u64),
+    /// The most threads of one kernel of `ztcl::tensor`, with the thread
+    /// of the interpreter (`tensor/pool.zig`). The embedder sets it. The
+    /// result bits and the compute units do not depend on it.
+    tensor_threads: u32 = 1,
     /// The meter of the interpreter (`meter.zig`), or null. A sync adds
     /// `meter_mark - compute_limit` to it and sets the mark again.
     meter: ?*@import("meter.zig").Meter = null,
