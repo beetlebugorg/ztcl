@@ -118,7 +118,7 @@ What compiles:
 
 - A proc body compiles at the first call. Each plain local name has a slot: its index in `Frame.vars`. The parameters come first. The call makes the other cells with no value.
 - A script outside a proc compiles at its second run. Its variables use names, each with a hint, because the frame is not known.
-- Each command with a literal name and a known form runs inline: `set`, `incr`, `append`, `lappend`, `expr`, `if`, `while`, `for`, `foreach` and `lmap` with literal variable lists and a literal body (one list, or up to 64 lists), `return`, `break`, `continue`, `dict incr`, `dict set`, `llength`, `lindex` with one index, `string length`, `string index`, `lassign` with 1 to 8 literal plain names, `lset` with one index in a proc body, and `switch` with literal patterns and bodies (see below).
+- Each command with a literal name and a known form runs inline: `set`, `incr`, `append`, `lappend`, `expr`, `if`, `while`, `for`, `foreach` and `lmap` with literal variable lists and a literal body (one list, or up to 64 lists), `return`, `break`, `continue`, `dict incr`, `dict set`, `llength`, `lindex` with up to 16 indexes, `string length`, `string index`, `lassign` with 1 to 8 literal plain names, `lset` with one index in a proc body, and `switch` with literal patterns and bodies (see below).
 - A braced expression becomes stack instructions with an integer fast path. The functions and the array elements use the tree of `expr.zig`.
 - All other commands push their words and use `invoke`. A word with `{*}` uses the general path.
 
@@ -127,7 +127,7 @@ The instructions:
 | Group | Instructions |
 |---|---|
 | Stack | `push`, `push_empty`, `pop`, `concat` |
-| Reads | `access`, `lassign`, `lassign_drop` |
+| Reads | `access`, `lindex_multi`, `lindex_slots`, `lassign`, `lassign_drop` |
 | Variables | `load`, `store`, `store_pop`, `incr`, `incr_drop`, `incr_value`, `append`, `lappend`, `dict_update`, `dict_update_drop`, `lset`, `lset_drop`, `store_elem`, `var_exists` |
 | Operators | `binary`, `unary`, `to_bool`, `number_form`, `bin_vv`, `bin_vi` |
 | Control | `guard`, `step`, `jump`, `jump_false`, `jump_true`, `jf_vv`, `jf_vi`, `str_eq_jump`, `foreach_init`, `foreach_next`, `foreach_init_lists`, `foreach_next_lists`, `ret` |
@@ -138,6 +138,8 @@ The instructions:
 A cell that holds the canonical text of an integer gets the integer when a compare or an operator reads it (`shimmer`). The string form does not change. A loop bound that comes from `argv` then needs no parse in each pass.
 
 `foreach` and `lmap` with two or more lists use `foreach_init_lists` and `foreach_next_lists`. The init makes each list value a list and pushes one list of the lists and the pass 0, so the state has the same two places as with one list. The lists share their items with the values of the words. The table of `foreach_next_lists` has the count of lists, then for each list its count of variables and their slots. Each pass with an item left in one of the lists uses one compute unit, as the general command does, and writes the variables in the order of the command. An error of a write or of the body gets the context lines of the general command. The JIT calls the helper of each instruction. In tier 2, the slots of `foreach_next_lists` keep their kinds, and a check of each slot after the call exits to tier 1 on another kind.
+
+`lindex` with two or more indexes is `lindex_slots` when the list is a plain variable and each index is a plain variable or a literal: the instruction reads the cells in the order of the words, and a list in an owned cell stays owned. Each other form pushes its words for `lindex_multi`. Both walk the items with no copy while each index is an integer inside its list, and run `cmds.cmdLindex` from the start for each other case.
 
 `lassign` writes each item to a slot with the store rules of `foreach_next` and pushes the list of the items that are left. `lassign_drop` pushes nothing. `lset` and `lset_drop` call `more.lsetOwned`: the first call on a cell copies the list and the cell owns the copy, and each later call writes in place. An index outside the list, a cell that is not plain, or an error goes to the general command. A result that the script uses ends the ownership.
 

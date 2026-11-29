@@ -98,6 +98,8 @@ pub const Helper = enum(u8) {
     mathfunc,
     foreach_init_lists,
     foreach_next_lists,
+    lindex_multi,
+    lindex_slots,
 };
 
 pub const count = @typeInfo(Helper).@"enum".field_names.len;
@@ -147,6 +149,8 @@ fn opOf(comptime h: Helper) @TypeOf(vm.opLoad) {
         .append => vm.opAppend,
         .foreach_init => vm.opForeachInit,
         .foreach_init_lists => vm.opForeachInitLists,
+        .lindex_multi => vm.opLindexMulti,
+        .lindex_slots => vm.opLindexSlots,
         .lmap_add => vm.opLmapAdd,
         .var_exists => vm.opVarExists,
         else => unreachable,

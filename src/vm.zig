@@ -142,7 +142,17 @@ pub const Op = enum(u8) {
     /// jumps to `b`. The table has the count of lists, then for each list
     /// its count of variables and their slots. `x` is 1 for `lmap`.
     foreach_next_lists,
+    /// `lindex` with `a` indexes (2 to `max_indexes`): pops the list and
+    /// the indexes and pushes the item.
+    lindex_multi,
+    /// `lindex` of a variable with indexes that are variables or
+    /// literals: table `a` has the slot of the list, then for each index
+    /// its slot, or `lit_bit` and the literal. Pushes the item.
+    lindex_slots,
 };
+
+/// The mark of a literal in the table of `lindex_slots`.
+pub const lit_bit: u32 = 1 << 31;
 
 pub const Ins = extern struct {
     op: Op,
@@ -270,6 +280,8 @@ const max_append = 8;
 /// The most lists of a compiled `foreach` or `lmap`
 /// (`foreach_init_lists`). A command with more runs the general command.
 pub const max_lists = 64;
+/// The most indexes of a compiled `lindex` (`lindex_multi`).
+pub const max_indexes = 16;
 
 const Loop = struct {
     body_depth: u32,
@@ -830,6 +842,73 @@ const Compiler = struct {
         return true;
     }
 
+    /// `lindex list i j ...` with two or more indexes. The words run in
+    /// their order, as for the general command. In a proc body, a list
+    /// in a plain variable and indexes with only literal text and plain
+    /// variables give a peek of the cell (`load` with `x` 1), so an owned
+    /// list stays owned.
+    fn compileLindexMulti(c: *Compiler, cmd: *Cmd, name: []const u8) Error!bool {
+        const n = cmd.words.len;
+        if (!std.mem.eql(u8, name, "lindex") or n < 4 or n - 2 > max_indexes) return false;
+        const base = c.depth;
+        const g = try c.emit(.{ .op = .guard });
+        const start = c.here();
+        if (try c.lindexSlots(cmd)) {
+            try c.closeGuard(cmd, base, g, start);
+            return true;
+        }
+        var peek = !c.named and peekable(cmd, 1);
+        if (peek) for (cmd.words[3..]) |w| switch (w.kind) {
+            .lit => {},
+            .single => |*p| if (!loadPart(p)) {
+                peek = false;
+            },
+            .multi => |parts| for (parts) |*p| if (!loadPart(p)) {
+                peek = false;
+            },
+        };
+        if (peek) {
+            const v = cmd.words[1].kind.single.variable;
+            _ = try c.emit(.{ .op = .load, .x = 1, .a = try c.slot(v.name) });
+            c.push(1);
+            for (cmd.words[2..]) |*w| try c.compileWord(w);
+        } else {
+            for (cmd.words[1..]) |*w| try c.compileWord(w);
+        }
+        _ = try c.emit(.{ .op = .lindex_multi, .a = @intCast(n - 2) });
+        c.depth -= @intCast(n - 2);
+        try c.closeGuard(cmd, base, g, start);
+        return true;
+    }
+
+    /// `lindex_slots` for `lindex $m $i $j` with plain variables and
+    /// literals. False for each other form, with no instruction.
+    fn lindexSlots(c: *Compiler, cmd: *Cmd) Error!bool {
+        const w = cmd.words;
+        const plainVar = struct {
+            fn f(word: Word) ?[]const u8 {
+                if (word.kind != .single or word.kind.single != .variable) return null;
+                const v = word.kind.single.variable;
+                if (v.index != null or !plain(v.name)) return null;
+                return v.name;
+            }
+        }.f;
+        const list = plainVar(w[1]) orelse return false;
+        for (w[2..]) |word| if (word.kind != .lit and plainVar(word) == null) return false;
+        const table = try c.a.alloc(u32, w.len - 1);
+        table[0] = try c.slot(list);
+        for (w[2..], table[1..]) |word, *t| {
+            if (word.kind == .lit) {
+                try c.lits.append(c.a, word.kind.lit);
+                t.* = lit_bit | @as(u32, @intCast(c.lits.items.len - 1));
+            } else t.* = try c.slot(plainVar(word).?);
+        }
+        try c.tables.append(c.a, table);
+        _ = try c.emit(.{ .op = .lindex_slots, .a = @intCast(c.tables.items.len - 1) });
+        c.push(1);
+        return true;
+    }
+
     /// `info exists name` with a literal plain name in a proc: a test of
     /// the slot. The guard runs the general command when `info` changed.
     fn compileInfoExists(c: *Compiler, cmd: *Cmd, name: []const u8) Error!bool {
@@ -876,6 +955,7 @@ const Compiler = struct {
 
     fn compileInline(c: *Compiler, cmd: *Cmd, name: []const u8) Error!bool {
         if (try c.compileAccess(cmd, name)) return true;
+        if (try c.compileLindexMulti(cmd, name)) return true;
         if (try c.compileInfoExists(cmd, name)) return true;
         const n = cmd.words.len;
         const eql = std.mem.eql;
@@ -2010,6 +2090,57 @@ pub inline fn opLindex(comptime named: bool, it: *Interp, f: *Frame, code: *cons
     value.dropStamp(stack[sp - 2]);
 }
 
+/// `lindex` with `i.a` indexes. Integer indexes inside lists walk the
+/// items with no copy. Each other case runs the general command from
+/// the start, so the errors and the checks of the later indexes are
+/// those of `cmds.cmdLindex`.
+pub inline fn opLindexMulti(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+    _ = .{ named, f, code };
+    const vals = stack[sp - 1 - i.a .. sp];
+    vals[0] = try lindexMulti(it, vals);
+    // The item now has a second holder.
+    value.dropStamp(vals[0]);
+}
+
+/// `lindex_slots`: the reads in the order of the words, then the rules
+/// of `lindex_multi`. The list of an owned cell stays owned, as with
+/// `load` with `x` 1.
+pub inline fn opLindexSlots(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+    stack[sp] = try lindexSlots(named, it, f, code, code.tables[i.a]);
+    value.dropStamp(stack[sp]);
+}
+
+noinline fn lindexSlots(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, table: []const u32) Error!Value {
+    var vals: [max_indexes + 1]Value = undefined;
+    for (table, 0..) |t, k| {
+        if (t & lit_bit != 0) {
+            vals[k] = code.lits[t & ~lit_bit];
+            continue;
+        }
+        if (k == 0 and !named) {
+            const raw = f.vars.items[t].cell.target();
+            if (raw.v == .owned) {
+                vals[0] = raw.v.owned;
+                continue;
+            }
+        }
+        vals[k] = try readSlot(named, it, f, code, t);
+    }
+    return lindexMulti(it, vals[0..table.len]);
+}
+
+noinline fn lindexMulti(it: *Interp, vals: []const Value) Error!Value {
+    var cur = vals[0];
+    for (vals[1..]) |at| {
+        if (cur != .list or at != .int or at.int < 0 or at.int >= cur.list.len) break;
+        cur = cur.list.items()[@intCast(at.int)];
+    } else return cur;
+    var argv: [max_indexes + 2]Value = undefined;
+    argv[0] = .{ .str = "lindex" };
+    @memcpy(argv[1..][0..vals.len], vals);
+    return cmds.cmdLindex(it, argv[0 .. vals.len + 1], null);
+}
+
 pub inline fn opStringLength(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code, i };
     // A copy first: the new union overlaps the old one.
@@ -2908,6 +3039,20 @@ fn exec(comptime named: bool, it: *Interp, code: *const Code, stack: [*]Value, p
             .foreach_init => {
                 try opForeachInit(named, it, f, code, stack, sp, i);
                 sp += 1;
+                pc += 1;
+                i = &ins[pc];
+                continue :sw i.op;
+            },
+            .lindex_slots => {
+                try opLindexSlots(named, it, f, code, stack, sp, i);
+                sp += 1;
+                pc += 1;
+                i = &ins[pc];
+                continue :sw i.op;
+            },
+            .lindex_multi => {
+                try opLindexMulti(named, it, f, code, stack, sp, i);
+                sp -= i.a;
                 pc += 1;
                 i = &ins[pc];
                 continue :sw i.op;

@@ -1053,6 +1053,20 @@ test "the bytecode: an error in a compiled foreach, lmap, or dict for of a scrip
     });
 }
 
+test "the bytecode: lindex with several indexes" {
+    try check(&.{
+        .{ "proc t {m i j} {list [lindex $m $i $j] [lindex $m $i $j 0] [lindex $m end end-1] [lindex $m 0x1 1] [lindex $m {1} 0]}; set m {{1 2 3} {4 {5 6} 7} {8 9}}; t $m 1 1; t $m 1 1", "{5 6} 5 8 {5 6} 4" },
+        .{ "proc t {m} {list [catch {lindex $m 9 bad} e] $e [catch {lindex $m 0 bad} e] $e [catch {lindex $m {1 0} 0} e] $e}; t {{a b} c}; t {{a b} c}", "1 {bad index \"bad\": must be integer?[+-]integer? or end?[+-]integer?} 1 {bad index \"bad\": must be integer?[+-]integer? or end?[+-]integer?} 1 {bad index \"1 0\": must be integer?[+-]integer? or end?[+-]integer?}" },
+        .{ "proc t {m} {lindex $m 0 0}; catch {t \"\\{\"} e; set e", "unmatched open brace in list" },
+        .{ "proc t {} {set m {{1 2} {3 4}}; set a [lindex $m 1 0]; lset m 1 0 x; list $a $m}; t", "3 {{1 2} {x 4}}" },
+        .{ "set m {{1 2} {3 4}}; set k 0; while {$k < 3} {incr k; set r [lindex $m 1 $k]}; set r", "" },
+        .{ "proc t {} {set m {{1 2} {3 4}}; list [catch {lindex $m $nope $nope2} e] $e}; t", "1 {can't read \"nope\": no such variable}" },
+        .{ "proc t {} {set a(1) 2; list [catch {lindex $a 0 0} e] $e}; t", "1 {can't read \"a\": variable is array}" },
+        .{ "proc t {} {set m {{1 2} {3 4}}; set i 1; lset m 1 0 x; set r [lindex $m $i 0]; lset m 1 1 y; list $r $m [lindex $m 1 end]}; t; t", "x {{1 2} {x y}} y" },
+        .{ "set gm {{a b} {c d}}; proc t {} {upvar #0 gm m; set i 1; lindex $m $i 1}; t", "d" },
+    });
+}
+
 test "lindex checks each index after an index out of the list, as tclsh does" {
     try check(&.{
         .{ "lindex {a b} 5 bad", "!bad index \"bad\": must be integer?[+-]integer? or end?[+-]integer?" },

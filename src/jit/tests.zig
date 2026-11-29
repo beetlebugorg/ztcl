@@ -1421,6 +1421,55 @@ test "jit: foreach and lmap with two or more lists" {
     , 1);
 }
 
+test "jit: lindex with several indexes" {
+    try same(
+        \\proc t {m i j} { list [lindex $m $i $j] [lindex $m $i $j 0] [catch {lindex $m 9 bad} e] $e [catch {lindex $m $i bad} e] $e [lindex $m {1} 0] [lindex $m end end-1] }
+        \\set m {{1 2 3} {4 {5 6} 7} {8 9}}
+        \\list [t $m 1 1] [t $m 0 2] [t $m 5 0] [catch {t "\{" 0 0} e] $e
+    , 1);
+    try sameT2(
+        \\proc mm {A B n} { set s 0.0; for {set i 0} {$i < $n} {incr i} { for {set k 0} {$k < $n} {incr k} { set s [expr {$s + [lindex $A $i $k] * [lindex $B $k $i]}] } }; return $s }
+        \\set A {}; for {set i 0} {$i < 6} {incr i} { set r {}; for {set j 0} {$j < 6} {incr j} { lappend r [expr {$i * 0.5 + $j}] }; lappend A $r }
+        \\mm $A $A 6
+    , 1);
+}
+
+test "the verifier fails a bad lindex_multi" {
+    const it = try newInterp();
+    defer freeInterp(it);
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try defineProcs(it, "proc g {m i} { list [lindex $m [incr i] 1] [lindex $m $i 1] }");
+    const code = try procCode(it, "g");
+    try testing.expect(try verifies(code));
+    for ([_]u32{ 0, 1, 3, vm.max_indexes + 1 }) |count| {
+        var m = try Mutable.init(a, code);
+        m.ins[m.find(.lindex_multi)].a = count;
+        try testing.expect(!try verifies(&m.code));
+    }
+    // The table of lindex_slots: the list slot, a slot of an index, a
+    // literal, and the length.
+    var m0 = try Mutable.init(a, code);
+    const t = m0.ins[m0.find(.lindex_slots)].a;
+    const good = m0.tables[t];
+    try testing.expectEqual(@as(usize, 3), good.len);
+    const names: u32 = @intCast(code.names.len);
+    const lits: u32 = @intCast(code.lits.len);
+    const bad = [_][]const u32{
+        &.{ names, good[1], good[2] },
+        &.{ good[0], names, good[2] },
+        &.{ good[0], good[1], vm.lit_bit | lits },
+        &.{ vm.lit_bit, good[1], good[2] },
+        &.{ good[0], good[1] },
+    };
+    for (bad) |b| {
+        var m = try Mutable.init(a, code);
+        m.tables[t] = b;
+        try testing.expect(!try verifies(&m.code));
+    }
+}
+
 test "jit: a compute limit inside a foreach with two lists leaves the same steps" {
     const script =
         \\proc spin {a b} { set s 0; foreach x $a {y z} $b { incr s $x; set t [expr {$s % 7}] }; return $s }

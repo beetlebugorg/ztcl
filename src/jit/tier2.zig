@@ -137,6 +137,9 @@ fn slotsOf(code: *const vm.Code, i: vm.Ins, out: *std.ArrayList(u32), a: Allocat
         },
         .bin_vi, .jf_vi => try out.append(a, i.a),
         .foreach_next, .lassign, .lassign_drop => for (code.tables[i.a]) |s| try out.append(a, s),
+        .lindex_slots => for (code.tables[i.a]) |s| {
+            if (s & vm.lit_bit == 0) try out.append(a, s);
+        },
         .foreach_next_lists => {
             // The count of lists, then the count and the slots of each.
             const t = code.tables[i.a];
@@ -557,9 +560,10 @@ fn exitsAt(i: vm.Ins, stack: []const Kind, slots: []const Kind, b: *const Builde
 /// helper can allocate, so the memory check after the call stays.
 pub fn runsNoScript(i: vm.Ins) bool {
     return switch (i.op) {
-        // `llength`, `lindex`, `string length`, and `string index` of a
-        // value: a parse of the value, with no command and no variable.
-        .access => true,
+        // `llength`, `lindex` with one or more indexes, `string length`,
+        // and `string index` of a value: a parse of the value, with no
+        // command and no variable.
+        .access, .lindex_multi => true,
         // The string of the joined values.
         .concat => true,
         // A built-in function of `expr`: math on values, no command.
