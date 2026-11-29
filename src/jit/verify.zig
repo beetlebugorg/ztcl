@@ -238,6 +238,21 @@ fn effect(code: *const Code, pc: u32) ?Effect {
             for (t) |s| if (s >= slots) return null;
             return .{ .need = 2, .push = 2, .keeps = true, .target = i.b };
         },
+        .lindex_slots => {
+            if (i.a >= code.tables.len) return null;
+            const t = code.tables[i.a];
+            if (t.len < 3 or t.len > vm.max_indexes + 1 or t[0] >= slots) return null;
+            for (t[1..]) |e| {
+                if (e & vm.lit_bit != 0) {
+                    if (e & ~vm.lit_bit >= code.lits.len) return null;
+                } else if (e >= slots) return null;
+            }
+            return .{ .need = 0, .push = 1 };
+        },
+        .lindex_multi => {
+            if (i.a < 2 or i.a > vm.max_indexes) return null;
+            return .{ .need = i.a + 1, .push = 1 };
+        },
         .foreach_init_lists => {
             if (i.a < 2 or i.a > vm.max_lists) return null;
             return .{ .need = i.a, .push = 2 };
