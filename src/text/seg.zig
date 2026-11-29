@@ -204,7 +204,10 @@ pub fn graphemeBefore(s: []const u8, pos: usize) usize {
     }
 }
 
-const V = std.simd.suggestVectorLength(u8) orelse 16;
+// 16 lanes on arm64, the size of NEON: the 32 lanes that the standard
+// library suggests for a CPU with SVE gave wrong values in another
+// loop (`value.byteLanes`).
+const V = if (@import("builtin").cpu.arch.isAARCH64()) 16 else std.simd.suggestVectorLength(u8) orelse 16;
 const Mask = @Int(.unsigned, V);
 
 /// The result of a skip: the byte offset and the count of clusters.

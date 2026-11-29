@@ -2177,7 +2177,7 @@ pub fn charCount(s: []const u8) usize {
     var i: usize = 0;
     // A target with SIMD counts the bytes of one vector at a time. A
     // block of at most 255 vectors keeps each lane count in a byte.
-    if (comptime std.simd.suggestVectorLength(u8)) |n| {
+    if (comptime value.byteLanes()) |n| {
         const V = @Vector(n, u8);
         while (i + n <= s.len) {
             var acc: V = @splat(0);
