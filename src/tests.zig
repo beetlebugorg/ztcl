@@ -1067,6 +1067,13 @@ test "the bytecode: lindex with several indexes" {
     });
 }
 
+test "a literal word with the text of a double keeps its string" {
+    try check(&.{
+        .{ "proc t {} {set l [lrepeat 2 0.0]; list $l [string length [lindex $l 0]] [string is double [lindex $l 0]] [catch {lindex {a b} 0.0} e] $e}; t; t", "{0.0 0.0} 3 1 1 {bad index \"0.0\": must be integer?[+-]integer? or end?[+-]integer?}" },
+        .{ "proc t {} {list 1.50 1e3 0.1 -0.0 2.5 [string length 2.5] [dict get [dict create 1.5 a] 1.5] [catch {incr x 1.0} e] $e}; t; t", "1.50 1e3 0.1 -0.0 2.5 3 a 1 {expected integer but got \"1.0\"}" },
+    });
+}
+
 test "lindex checks each index after an index out of the list, as tclsh does" {
     try check(&.{
         .{ "lindex {a b} 5 bad", "!bad index \"bad\": must be integer?[+-]integer? or end?[+-]integer?" },

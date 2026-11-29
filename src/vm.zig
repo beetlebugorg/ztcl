@@ -503,7 +503,10 @@ const Compiler = struct {
     fn compileWord(c: *Compiler, w: *const Word) Error!void {
         if (c.nest >= max_nest) return c.fallbackWord(w);
         switch (w.kind) {
-            .lit => |v| try c.lit(v),
+            // In 9.1, a literal word with the text of a double is the
+            // double: the string form is the same text, and a list such as
+            // `lrepeat $n 0.0` then has doubles for the kinds of tier 2.
+            .lit => |v| try c.lit(if (v == .str) if (canonicalDouble(c.it, v.str)) |d| .{ .double = d } else v else v),
             .single => |*p| {
                 if (!simplePart(p)) return c.fallbackWord(w);
                 try c.compilePart(p);
@@ -1710,16 +1713,25 @@ fn shimmer(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, slot
 /// prints as, at any later time, so the cell stays text there. 9.1 has
 /// no `tcl_precision`.
 noinline fn shimmerDouble(it: *Interp, cell: anytype, text: []const u8) void {
-    if (!it.tcl9() or value.precision != 0) return;
+    const d = canonicalDouble(it, text) orelse return;
+    cell.v = .{ .val = .{ .double = d } };
+}
+
+/// The double of a text of 1 to 24 bytes that is what the double prints
+/// as, in 9.1 only, as for `shimmerDouble`. A text that starts with no
+/// digit and no minus sign, such as `Inf`, stays text.
+fn canonicalDouble(it: *Interp, text: []const u8) ?f64 {
+    if (!it.tcl9() or value.precision != 0) return null;
+    if (text.len == 0 or text.len > 24) return null;
     const c = text[0];
-    if (c != '-' and (c < '0' or c > '9')) return;
-    const d = value.parseDouble(text) orelse return;
+    if (c != '-' and (c < '0' or c > '9')) return null;
+    const d = value.parseDouble(text) orelse return null;
     // The text is at most 24 bytes; the list of the formatter grows in steps.
     var buf: [1024]u8 = undefined;
     var fba = std.heap.FixedBufferAllocator.init(&buf);
-    const back = value.formatDouble(fba.allocator(), d) catch return;
-    if (!std.mem.eql(u8, back, text)) return;
-    cell.v = .{ .val = .{ .double = d } };
+    const back = value.formatDouble(fba.allocator(), d) catch return null;
+    if (!std.mem.eql(u8, back, text)) return null;
+    return d;
 }
 
 /// Reads a slot on the slow path. An unset variable is an error.
