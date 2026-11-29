@@ -2,9 +2,6 @@
 
 The commands `web::midi::` give a script in the browser the MIDI ports of the computer through [Web MIDI](https://webaudio.github.io/web-midi-api/) and the bridge of [`web::`](web.md): keyboards, synthesizers, drum pads, and control surfaces. A port is its id, and a message is a list of numbers. [MIDI ports](../web/midi.md) is the guide, with a demo of keys.
 
-> [!NOTE]
-> `web::midi::` is on `main` and comes in the next release. [Build from source](../install.md#build-from-source) to use it now.
-
 ```tcl
 proc ready {status value} {
     if {$status eq "error"} {puts $value; return}

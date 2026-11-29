@@ -9,9 +9,6 @@ wrote invoice.pdf, 1 pages
 
 The flags turn on the files. `ztcl::pdf` itself reads and writes no file, so a script in the sandbox can make a PDF in memory and give its bytes to the embedder. [ztcl::pdf](modules/pdf.md) is the reference of each command, and [Typesetting in Tcl](typesetting.md) explains the paragraphs.
 
-> [!NOTE]
-> `ztcl::pdf` is on `main` and comes in the next release. [Build from source](install.md#build-from-source) to use it now.
-
 ## The model
 
 A document has pages, and each command draws on one page in points (1/72 inch) from the lower-left corner. A text position is the left end of the baseline. The program measures text with `ztcl::pdf measure` to align it right or center it, and breaks paragraphs with `ztcl::typeset break`. `examples/pdf/common.tcl` has the helpers of the examples: `slurp` reads a file, `loadFonts` adds the fonts of the book, `rightText` aligns text right, and `save` writes the file.

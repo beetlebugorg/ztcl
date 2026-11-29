@@ -99,7 +99,6 @@ Each event script has its own compute limit, so a script that does not end stops
 
 ## Coming
 
-- `web::root`, `web::get`, `web::set`, `web::call`, and `web::release`: handles to JavaScript objects that the page gives, in pull request [#400](https://github.com/beetlebugorg/ztcl/pull/400).
 - `fetch` with a list of allowed origins, as a capability of its own.
 
-[WebAssembly](webassembly.md) has the other builds, the JS module, and the bundles of `ztcl build --wasm` and `ztcl build --component`.
+[web::](modules/web.md) gives handles to the JavaScript objects of the page. [WebAssembly](webassembly.md) has the other builds, the JS module, and the bundles of `ztcl build --wasm` and `ztcl build --component`.

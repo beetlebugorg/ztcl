@@ -2,9 +2,6 @@
 
 The commands `web::gamepad::` give a script in the browser the game controllers of the [Gamepad API](https://w3c.github.io/gamepad/) through the bridge of [`web::`](web.md). A pad is its index: the number of its slot in `navigator.getGamepads()`. [Gamepads](../web/gamepad.md) is the guide, with a demo that moves a ball with a stick.
 
-> [!NOTE]
-> `web::gamepad::` is on `main` and comes in the next release. [Build from source](../install.md#build-from-source) to use it now.
-
 ```tcl
 web::gamepad::onconnect {apply {{index id} {puts "pad $index: $id"}}}
 web::gamepad::poll -interval 16 -command {apply {{pads} {

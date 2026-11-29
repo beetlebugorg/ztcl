@@ -70,5 +70,6 @@ The emulator has x86-64 images with pages of 16 KiB (`google_apis_ps16k`) for th
 
 ## Not done yet
 
-- An APK or an AAB from `ztcl build` (issue #542).
-- The commands of the Android APIs (`android::`) and the backend of ztk for an app window.
+- The commands of the Android APIs (`android::`).
+
+`ztcl build` writes no APK or AAB. `ztk bundle` of [ztk](https://github.com/beetlebugorg/ztk) writes an APK with the Android backend of ztk.

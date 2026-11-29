@@ -2,9 +2,6 @@
 
 `ztcl::wasm` runs WebAssembly modules inside ztcl. A program in C, Rust, Zig, Go (TinyGo), AssemblyScript, or another language that compiles to wasm runs in the sandbox and the limits of the interpreter. The engine is part of ztcl: a validating decoder of the binary format and an interpreter, written in Zig from the WebAssembly specification. [Design](../dev/wasm-engine.md) has the plan and its state.
 
-> [!NOTE]
-> `ztcl::wasm` is on `main` and comes in the next release. [Build from source](../install.md#build-from-source) to use it now.
-
 The module needs no capability for a module that has only its own imports. A module reaches only its linear memory and the imports that the script gives it. `ztcl::wasm load` reads a file, so it needs the capability `file`. The WASI imports follow the capabilities of the interpreter: see [WASI](#wasi).
 
 The engine reads core WebAssembly 2.0: multi-value, bulk memory, reference types, sign extension, and the non-trapping float to int conversions. It also reads the extended constant expressions. It does not read SIMD, threads, exceptions, tail calls, multiple memories, or memory64 yet. The engine passes the 27,412 binary tests of the spec test suite of WebAssembly 2.0.

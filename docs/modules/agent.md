@@ -48,7 +48,7 @@ ztcl::agent post URL HEADERS BODY
 | `-setup SCRIPT` | A script that runs in the thread before the loop. It can use `::agent::doc` in place of `ztcl::agent doc`. | none |
 | `-api FORM` | `messages` (the Messages API) or `openai` (chat completions, as llama-server serves it). | `messages` |
 | `-result SCHEMA` | The schema of the result. | `answer string` |
-| `-isolation LEVEL` | `process` or `interp`. | `process` |
+| `-isolation LEVEL` | `process`, `interp`, or `vm`. | `process` |
 | `-compute UNITS` | The compute limit of the thread. | the limit of the thread group |
 | `-meter NAME` | A meter of [ztcl::meter](meter.md), with the capability `meter`. | none |
 | `-turns N` | The most model calls. | 8 |

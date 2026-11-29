@@ -4,9 +4,6 @@
 
 The imports exist only in the engine of ztcl. A browser or another WebAssembly runtime does not have them.
 
-> [!NOTE]
-> `ztcl::wasm::host` is on `main` and comes in the next release. [Build from source](../install.md#build-from-source) to use it now.
-
 ## The grant
 
 A module gets a family only when the host script gives it on purpose, with the option `-grant` of `ztcl::wasm::host instantiate`. With no grant, the imports do not exist, and the instantiation of a module that imports them fails with `missing import "vm" "last_error"`. A grant of a family needs the capability of its feature: the family `vm` needs the capability `vm`. So a module never gets more than its host.

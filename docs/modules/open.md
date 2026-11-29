@@ -2,9 +2,6 @@
 
 `ztcl::open` opens a URL or a file in the default app of the system: a web page in the browser, a `mailto:` link in the mail app, or a document in the app that opens its type.
 
-> [!NOTE]
-> `ztcl::open` is on `main` and comes in the next release. [Build from source](../install.md#build-from-source) to use it now.
-
 ```tcl
 ztcl::open https://www.tcl-lang.org/
 ztcl::open mailto:team@example.com

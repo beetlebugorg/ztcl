@@ -3,7 +3,7 @@
 `ztcl::tls socket` opens a TLS 1.3 connection to a server and gives a channel. The script reads and writes the channel with `gets`, `read`, `puts`, and `close`, as a channel of `socket`. The TLS code is part of ztcl: the record layer, the handshake, the X.509 chain checks, and the trust stores are Zig code in the program. [References](../references/stdlib.md#tls) lists the RFCs and the test sets.
 
 > [!NOTE]
-> `ztcl::tls` is on `main` and comes in the next release. [Build from source](../install.md#build-from-source) to use it now. This version has the client only.
+> `ztcl::tls` has the client only.
 
 ```tcl
 package require ztcl::tls

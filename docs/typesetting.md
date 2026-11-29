@@ -2,9 +2,6 @@
 
 `ztcl::typeset` breaks paragraphs into lines the way a book printer does. It looks at the whole paragraph before it picks a line break, it hyphenates words with the patterns of TeX, and it gives the place of each word. The output is data, so the same paragraph can go into a PDF, a ztk canvas, a terminal, or an SVG image. This guide shows each of these, and explains how the line breaker works. [ztcl::typeset](modules/typeset.md) is the reference of each command.
 
-> [!NOTE]
-> `ztcl::typeset` is on `main` and comes in the next release. [Build from source](install.md#build-from-source) to use it now.
-
 ## Justified text in a terminal
 
 With no font, `ztcl::typeset justify` breaks the text on a grid of characters. Each line but the last of a paragraph fills the width, and the spaces of a line differ by one character at most:

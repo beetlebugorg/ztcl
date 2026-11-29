@@ -2,9 +2,6 @@
 
 The commands `web::usb::` give a script in the browser the USB devices of [WebUSB](https://wicg.github.io/webusb/) through the bridge of [`web::`](web.md). A device is a handle of `web::`, and the bulk or interrupt endpoints of an interface are a channel, so `gets`, `read`, `puts`, and `fileevent` work on them. [USB devices](../web/usb.md) is the guide.
 
-> [!NOTE]
-> `web::usb::` is on `main` and comes in the next release. [Build from source](../install.md#build-from-source) to use it now.
-
 ```tcl
 proc got {status dev} {
     if {$status eq "error"} {puts $dev; return}

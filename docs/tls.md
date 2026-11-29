@@ -28,7 +28,8 @@ ztcl has its own TLS 1.3 code, for the client and for the server, on the primiti
 | The client handshake, checked with RFC 8448 and `openssl s_server` | In `src/tls/client.zig`, pull request [#395](https://github.com/beetlebugorg/ztcl/pull/395) |
 | The server handshake, checked with RFC 8448 and `openssl s_client` | In `src/tls/server.zig`, pull request [#426](https://github.com/beetlebugorg/ztcl/pull/426) |
 | The client channel `ztcl::tls socket` | In the native builds, pull request [#424](https://github.com/beetlebugorg/ztcl/pull/424). The wasm builds have no TCP socket, so they have no `ztcl::tls`. |
-| https in the HTTP client, and a TLS server command | Coming: issue [#27](https://github.com/beetlebugorg/ztcl/issues/27) |
+| https in the HTTP client | In `src/lib/http.tcl`: `http::geturl` opens an `https` URL with `ztcl::tls socket` |
+| A TLS server command | Coming: issue [#27](https://github.com/beetlebugorg/ztcl/issues/27) |
 
 ## The parts that exist
 
