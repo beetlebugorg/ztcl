@@ -21,17 +21,10 @@ pub const std_options: std.Options = .{ .logFn = noLog };
 
 fn noLog(comptime _: std.log.Level, comptime _: @EnumLiteral(), comptime _: []const u8, _: anytype) void {}
 
-/// On iOS, the panic handler writes the message to the standard error
-/// and aborts. The default handler of Zig 0.17 reaches `std.Io.Threaded`,
-/// whose process code does not compile for iOS.
-pub const panic = std.debug.FullPanic(if (@import("builtin").os.tag == .ios) panicAbort else std.debug.defaultPanic);
-
-fn panicAbort(msg: []const u8, _: ?usize) noreturn {
-    _ = std.c.write(2, "ztcl panic: ", 12);
-    _ = std.c.write(2, msg.ptr, msg.len);
-    _ = std.c.write(2, "\n", 1);
-    std.c.abort();
-}
+/// The `Io` of `std.debug`: the libc `Io` of `procio` on iOS, because the
+/// default `Threaded` of Zig 0.17 does not compile for iOS, and the
+/// default elsewhere. A panic and a Debug build reach it.
+pub const std_options_debug_io: std.Io = if (@import("builtin").os.tag == .ios) ztcl.procio.libc_io else std.Options.debug_threaded_io.?.io();
 
 const gpa = std.heap.c_allocator;
 
