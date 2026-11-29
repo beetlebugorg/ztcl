@@ -55,9 +55,31 @@ fi
 
 PKG_CONFIG_PATH=$prefix/lib/pkgconfig
 export PKG_CONFIG_PATH
-[ "$(pkg-config --cflags --libs tcl)" = "$(pkg-config --cflags --libs ztcl)" ] || { echo "tcl.pc and ztcl.pc differ"; exit 1; }
-# shellcheck disable=SC2046
-$CC $CFLAGS "$src/kitembed.c" -o "$out/kitembed" $(pkg-config --cflags --libs tcl) -Wl,-rpath,"$prefix/lib"
+# The flags of a package: from pkg-config, or on a host with no
+# pkg-config (the container of the CI runner) from the variables and
+# the lines Cflags and Libs of its .pc file.
+pkgflags() {
+  if command -v pkg-config > /dev/null; then
+    pkg-config --cflags --libs "$1"
+    return
+  fi
+  pcfiledir=$PKG_CONFIG_PATH
+  pc_cflags=
+  pc_libs=
+  while IFS= read -r line; do
+    case $line in
+      Cflags:*) pc_cflags=$(eval "echo \"${line#Cflags:}\"") ;;
+      Libs:*) pc_libs=$(eval "echo \"${line#Libs:}\"") ;;
+      [a-z]*=*) eval "$line" ;;
+    esac
+  done < "$PKG_CONFIG_PATH/$1.pc"
+  echo $pc_cflags $pc_libs
+}
+flags=$(pkgflags tcl)
+[ -n "$flags" ] || { echo "tcl.pc gives no flags"; exit 1; }
+[ "$flags" = "$(pkgflags ztcl)" ] || { echo "tcl.pc and ztcl.pc differ"; exit 1; }
+# shellcheck disable=SC2086
+$CC $CFLAGS "$src/kitembed.c" -o "$out/kitembed" $flags -Wl,-rpath,"$prefix/lib"
 if command -v ldd > /dev/null; then
   ldd "$out/kitembed" | grep -q "$prefix/lib/libtcl8.6.so" || { echo "kitembed does not load $prefix/lib/libtcl8.6.so"; exit 1; }
 fi
