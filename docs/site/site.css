@@ -315,6 +315,10 @@ figure.chart { margin: 0; }
 .bars .track.budget::after { content: ""; position: absolute; left: 50%; top: -4px; bottom: -4px; border-left: 2px dashed var(--text-3); }
 .bars .fill.over { background: var(--warn); }
 .prose :not(pre) > code { overflow-wrap: anywhere; }
+/* In a table cell, a code word breaks only when it is wider than the
+   cell. `anywhere` lets the column shrink to a few characters, so a
+   short name such as `option` broke in the middle. */
+.prose td > code, .prose th > code { overflow-wrap: break-word; }
 
 /* Live examples (assets/live.js): the code as an editor, and its output. */
 .o { color: var(--accent); }
