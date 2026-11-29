@@ -35,7 +35,7 @@ fn hostInterp(it: *tcl.Interp) !void {
 /// `iso.spawn`, or a skip that names the missing feature.
 fn start(s: iso.Spawn) !iso.Child {
     return iso.spawn(t.allocator, "/proc/self/exe", s) catch |e| {
-        if (e == error.OutOfMemory or e == error.SpawnFailed) return e;
+        if (e == error.OutOfMemory or e == error.SpawnFailed or e == error.Exec) return e;
         std.debug.print("skip: {s} (step {d}, errno {d})\n", .{ iso.message(e), iso.last_step, iso.last_errno });
         return skip();
     };
@@ -159,6 +159,23 @@ test "isolate on Linux: the child reaches its root folder only, opens no socket,
     const s = c.wait(10_000) orelse return error.TestUnexpectedResult;
     try t.expectEqual(@as(u32, 0), s.code);
     try t.expectEqualStrings("made", try ev(&h, "set fh [open $base/root/in.txt]; set d [read $fh]; close $fh; set d"));
+}
+
+test "isolate on Linux: a dynamic runner starts in a root folder" {
+    if (!on) return error.SkipZigTest;
+    // /usr/bin/true ignores the arguments --iso-fd 3 and exits with 0.
+    if (linux.access("/usr/bin/true", 1) != 0) return error.SkipZigTest;
+    var h: tcl.Interp = undefined;
+    try hostInterp(&h);
+    defer h.deinit();
+    try makeRoot(&h, "dynamic");
+    var c = iso.spawn(t.allocator, "/usr/bin/true", .{ .root = rootPath() }) catch |e| {
+        if (e == error.OutOfMemory or e == error.SpawnFailed or e == error.Exec) return e;
+        return skip();
+    };
+    defer c.deinit();
+    const s = c.wait(10_000) orelse return error.TestUnexpectedResult;
+    try t.expectEqual(@as(u32, 0), s.code);
 }
 
 test "isolate on Linux: the child sees no other process" {

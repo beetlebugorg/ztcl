@@ -838,7 +838,7 @@ fn spawnLinux(b: *Bridge, runner: []const u8) ?Fd {
         .limits = limitsLinux(b),
     }) catch |e| {
         b.err = isol.message(e);
-        if (e != error.OutOfMemory and e != error.SpawnFailed) b.err_code = "ZTCL ISOLATION LEVEL";
+        if (e != error.OutOfMemory and e != error.SpawnFailed and e != error.Exec) b.err_code = "ZTCL ISOLATION LEVEL";
         return null;
     };
     b.pid = c.pid;

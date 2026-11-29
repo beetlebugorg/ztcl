@@ -21,7 +21,11 @@
 //! 4. It sets `PR_SET_NO_NEW_PRIVS` and `PR_SET_PDEATHSIG` (a parent
 //!    that ends kills the child), puts the socket of the transport at
 //!    descriptor 3, and runs the runner with `execveat` on a descriptor.
-//!    A runner with no `PT_INTERP` needs no file in the new root.
+//!    A runner with no `PT_INTERP` needs no file in the new root. A
+//!    dynamic runner (`PT_INTERP`) gets read-only binds of its ELF
+//!    interpreter and of its `DT_NEEDED` libraries (`runnerFiles`).
+//!    These are the only binds with exec. The Landlock rules of `enter`
+//!    give the script no access to them.
 //!
 //! A failed step writes its number and its errno on a pipe with
 //! `O_CLOEXEC`, so `spawn` gives an error that names the missing
@@ -115,6 +119,8 @@ pub const SpawnError = error{
     Landlock,
     /// No seccomp filter.
     Seccomp,
+    /// `execveat` of the runner failed in the new root.
+    Exec,
 };
 
 /// The text of an error of `spawn`, with the missing feature.
@@ -130,6 +136,7 @@ pub fn message(e: SpawnError) []const u8 {
         error.Unsupported => "the level process needs Linux on x86_64 or aarch64",
         error.OutOfMemory => "out of memory",
         error.SpawnFailed => "the system could not start the child process",
+        error.Exec => "the runner did not start in the sandbox: execveat failed, for example for an ELF interpreter or a library that is not in the new root",
     };
 }
 
@@ -284,6 +291,180 @@ fn high(fd: i32) ?i32 {
     return @intCast(r);
 }
 
+// ---- The files of a dynamic runner ----
+
+/// The most shared libraries of a dynamic runner in the new root.
+const max_libs = 12;
+
+/// The ELF interpreter and the `DT_NEEDED` names of an ELF file.
+const Dyn = struct {
+    interp: ?[:0]const u8 = null,
+    needed: [max_libs][]const u8 = undefined,
+    n: usize = 0,
+};
+
+fn preadAll(fd: i32, buf: []u8, off: u64) bool {
+    var n: usize = 0;
+    while (n < buf.len) {
+        const r = linux.pread(fd, buf[n..].ptr, buf.len - n, @intCast(off + n));
+        if (linux.errno(r) != .SUCCESS or r == 0) return false;
+        n += r;
+    }
+    return true;
+}
+
+fn le(comptime T: type, b: []const u8, at: usize) T {
+    return std.mem.readInt(T, b[at..][0..@sizeOf(T)], .little);
+}
+
+/// Reads `PT_INTERP` and the `DT_NEEDED` names of the 64-bit ELF file
+/// `path` (little endian, as x86_64 and aarch64). The names go in `ar`.
+/// Gives an empty `Dyn` for a file that is not such an ELF file.
+fn readDyn(ar: std.mem.Allocator, path: [*:0]const u8) SpawnError!Dyn {
+    var d: Dyn = .{};
+    const fd = openZ(path, o_rdonly | o_cloexec) orelse return d;
+    defer _ = linux.close(fd);
+    var eh: [64]u8 = undefined;
+    if (!preadAll(fd, &eh, 0)) return d;
+    if (!std.mem.eql(u8, eh[0..4], "\x7fELF") or eh[4] != 2 or eh[5] != 1) return d;
+    const phoff = le(u64, &eh, 32);
+    const phent = le(u16, &eh, 54);
+    const phnum = le(u16, &eh, 56);
+    if (phent != 56 or phnum == 0 or phnum > 64) return d;
+    const ph = try ar.alloc(u8, @as(usize, phnum) * 56);
+    if (!preadAll(fd, ph, phoff)) return d;
+    var dyn_off: u64 = 0;
+    var dyn_len: u64 = 0;
+    for (0..phnum) |i| {
+        const h = ph[i * 56 ..][0..56];
+        const kind = le(u32, h, 0);
+        const off = le(u64, h, 8);
+        const size = le(u64, h, 32);
+        if (kind == 3 and size > 1 and size <= 4096) {
+            const buf = try ar.alloc(u8, size);
+            if (!preadAll(fd, buf, off)) return d;
+            const end = std.mem.indexOfScalar(u8, buf, 0) orelse return d;
+            buf[end] = 0;
+            d.interp = buf[0..end :0];
+        }
+        if (kind == 2 and size <= 1 << 16) {
+            dyn_off = off;
+            dyn_len = size;
+        }
+    }
+    if (dyn_len == 0) return d;
+    const dyn = try ar.alloc(u8, dyn_len);
+    if (!preadAll(fd, dyn, dyn_off)) return d;
+    var strtab: u64 = 0;
+    var strsz: u64 = 0;
+    var i: usize = 0;
+    while (i + 16 <= dyn.len) : (i += 16) {
+        switch (le(i64, dyn, i)) {
+            0 => break,
+            5 => strtab = le(u64, dyn, i + 8),
+            10 => strsz = le(u64, dyn, i + 8),
+            else => {},
+        }
+    }
+    if (strsz == 0 or strsz > 16 << 20) return d;
+    // The file offset of the string table, from the PT_LOAD with its
+    // address.
+    const str_off = for (0..phnum) |k| {
+        const h = ph[k * 56 ..][0..56];
+        const va = le(u64, h, 16);
+        if (le(u32, h, 0) == 1 and strtab >= va and strtab - va < le(u64, h, 32))
+            break strtab - va + le(u64, h, 8);
+    } else return d;
+    const strs = try ar.alloc(u8, strsz);
+    if (!preadAll(fd, strs, str_off)) return d;
+    i = 0;
+    while (i + 16 <= dyn.len) : (i += 16) {
+        const tag = le(i64, dyn, i);
+        if (tag == 0) break;
+        if (tag != 1) continue;
+        const at = le(u64, dyn, i + 8);
+        if (at >= strs.len or d.n == max_libs) continue;
+        const name = std.mem.sliceTo(strs[at..], 0);
+        d.needed[d.n] = name;
+        d.n += 1;
+    }
+    return d;
+}
+
+/// The path that the dynamic linker of this process loaded the shared
+/// library `name` from, or null.
+fn loadedPath(name: []const u8) ?[*:0]const u8 {
+    const Ctx = struct { name: []const u8, found: *?[*:0]const u8 };
+    var found: ?[*:0]const u8 = null;
+    // error.Found ends the walk at the first match.
+    std.posix.dl_iterate_phdr(Ctx{ .name = name, .found = &found }, error{Found}, struct {
+        fn f(info: *std.posix.dl_phdr_info, _: usize, c: Ctx) error{Found}!void {
+            const n = info.name orelse return;
+            const path = std.mem.span(n);
+            if (path.len == 0 or path[0] != '/' or !std.mem.eql(u8, std.fs.path.basename(path), c.name)) return;
+            c.found.* = n;
+            return error.Found;
+        }
+    }.f) catch {};
+    return found;
+}
+
+/// The folder of the real path of `path`, or null.
+fn realDir(ar: std.mem.Allocator, path: [*:0]const u8) SpawnError!?[]const u8 {
+    const fd = openZ(path, o_path | o_cloexec) orelse return null;
+    defer _ = linux.close(fd);
+    var name: [32]u8 = undefined;
+    const link = std.fmt.bufPrintSentinel(&name, "/proc/self/fd/{d}", .{fd}, 0) catch return null;
+    var buf: [4096]u8 = undefined;
+    const r = linux.readlinkat(linux.AT.FDCWD, link.ptr, &buf, buf.len);
+    if (linux.errno(r) != .SUCCESS or r == 0 or r >= buf.len or buf[0] != '/') return null;
+    return try ar.dupe(u8, std.fs.path.dirname(buf[0..r]) orelse return null);
+}
+
+/// The files that the ELF interpreter of the runner `exe` needs before
+/// the runner starts: the interpreter and the closure of `DT_NEEDED`.
+/// A library has the path that the dynamic linker of this process
+/// loaded it from. Else it has the path in the real folder of the
+/// interpreter, which is a default folder of the dynamic linker on
+/// glibc systems. A library in neither place is left out, and the
+/// dynamic linker of the child then exits with an error.
+fn runnerFiles(ar: std.mem.Allocator, exe: [*:0]const u8, out: *[max_libs + 1][:0]const u8) SpawnError!usize {
+    const top = try readDyn(ar, exe);
+    const interp = top.interp orelse return 0;
+    const interp_dir = try realDir(ar, interp.ptr);
+    out[0] = interp;
+    var n: usize = 1;
+    var queue: [max_libs * 4][]const u8 = undefined;
+    var nq: usize = 0;
+    for (top.needed[0..top.n]) |name| {
+        queue[nq] = name;
+        nq += 1;
+    }
+    var at: usize = 0;
+    while (at < nq and n < out.len) : (at += 1) {
+        const path: [:0]const u8 = if (loadedPath(queue[at])) |l| std.mem.span(l) else blk: {
+            const dir = interp_dir orelse continue;
+            const z = try std.fmt.allocPrintSentinel(ar, "{s}/{s}", .{ dir, queue[at] }, 0);
+            const fd = openZ(z.ptr, o_path | o_cloexec) orelse continue;
+            _ = linux.close(fd);
+            break :blk z;
+        };
+        const seen = for (out[0..n]) |o| {
+            if (std.mem.eql(u8, o, path)) break true;
+        } else false;
+        if (seen) continue;
+        out[n] = path;
+        n += 1;
+        const lib = try readDyn(ar, path.ptr);
+        for (lib.needed[0..lib.n]) |name| {
+            if (nq == queue.len) break;
+            queue[nq] = name;
+            nq += 1;
+        }
+    }
+    return n;
+}
+
 // ---- The cgroup ----
 
 var counter = std.atomic.Value(u32).init(0);
@@ -367,7 +548,7 @@ fn makeGroup(a: std.mem.Allocator, l: Limits) SpawnError![:0]u8 {
 
 // ---- The start ----
 
-const max_binds = 4;
+const max_binds = 4 + max_libs + 1;
 
 const Bind = struct {
     /// The source path. The child opens it in its own mount namespace:
@@ -377,6 +558,8 @@ const Bind = struct {
     dst: [:0]u8,
     file: bool,
     ro: bool,
+    /// The bind allows exec: only the files of a dynamic runner.
+    exec: bool = false,
 };
 
 /// Each string and descriptor of the child, made before `clone3`: the
@@ -503,7 +686,7 @@ fn newRoot(p: *const Plan) void {
         const s = std.fmt.bufPrintSentinel(&src, "/proc/self/fd/{d}", .{bfd}, 0) catch unreachable;
         r = linux.mount(s.ptr, b.dst.ptr, null, ms_bind | ms_rec, 0);
         if (!ok(r)) fail(p, step_mount + 112, r);
-        r = setAttr(b.dst.ptr, attr_nosuid | attr_nodev | attr_noexec | (if (b.ro) attr_rdonly else 0));
+        r = setAttr(b.dst.ptr, attr_nosuid | attr_nodev | (if (b.exec) 0 else attr_noexec) | (if (b.ro) attr_rdonly else 0));
         if (!ok(r)) fail(p, step_mount + 128, r);
     }
     r = linux.mount("proc", "/tmp/proc", "proc", ms_nosuid | ms_nodev | ms_noexec, 0);
@@ -577,11 +760,11 @@ pub fn spawn(a: std.mem.Allocator, self_exe: []const u8, s: Spawn) SpawnError!Ch
         _ = linux.close(fd);
     };
     const addBind = struct {
-        fn f(pl: *Plan, ar2: std.mem.Allocator, list: []i32, n: *usize, src: []const u8, dir: bool, ro: bool) SpawnError!void {
+        fn f(pl: *Plan, ar2: std.mem.Allocator, list: []i32, n: *usize, src: []const u8, dir: bool, ro: bool, exec: bool) SpawnError!void {
             const fd = (try openBind(ar2, src, dir)) orelse return;
             list[n.*] = fd;
             n.* += 1;
-            pl.binds[pl.n_binds] = .{ .src = try ar2.dupeSentinel(u8, src, 0), .dst = try std.fmt.allocPrintSentinel(ar2, "/tmp{s}", .{src}, 0), .file = !dir, .ro = ro };
+            pl.binds[pl.n_binds] = .{ .src = try ar2.dupeSentinel(u8, src, 0), .dst = try std.fmt.allocPrintSentinel(ar2, "/tmp{s}", .{src}, 0), .file = !dir, .ro = ro, .exec = exec };
             pl.n_binds += 1;
         }
     }.f;
@@ -589,16 +772,21 @@ pub fn spawn(a: std.mem.Allocator, self_exe: []const u8, s: Spawn) SpawnError!Ch
     if (s.root) |root| {
         if (root.len == 0 or root[0] != '/') return error.SpawnFailed;
         const before = p.n_binds;
-        try addBind(&p, ar, &fds_to_close, &n_close, root, true, false);
+        try addBind(&p, ar, &fds_to_close, &n_close, root, true, false, false);
         if (p.n_binds == before) return error.SpawnFailed;
     }
-    if (s.zones) try addBind(&p, ar, &fds_to_close, &n_close, "/usr/share/zoneinfo", true, true);
+    if (s.zones) try addBind(&p, ar, &fds_to_close, &n_close, "/usr/share/zoneinfo", true, true, false);
     if (s.net) {
-        try addBind(&p, ar, &fds_to_close, &n_close, "/etc/hosts", false, true);
-        try addBind(&p, ar, &fds_to_close, &n_close, "/etc/resolv.conf", false, true);
+        try addBind(&p, ar, &fds_to_close, &n_close, "/etc/hosts", false, true, false);
+        try addBind(&p, ar, &fds_to_close, &n_close, "/etc/resolv.conf", false, true, false);
     }
 
     const exe_z = try ar.dupeSentinel(u8, self_exe, 0);
+    if (!s.host_files) {
+        var files: [max_libs + 1][:0]const u8 = undefined;
+        const nf = try runnerFiles(ar, exe_z.ptr, &files);
+        for (files[0..nf]) |f| try addBind(&p, ar, &fds_to_close, &n_close, f, false, true, true);
+    }
     p.exe = high(openZ(exe_z.ptr, o_path | o_cloexec) orelse return error.SpawnFailed) orelse return error.SpawnFailed;
     fds_to_close[n_close] = p.exe;
     n_close += 1;
@@ -681,6 +869,7 @@ pub fn spawn(a: std.mem.Allocator, self_exe: []const u8, s: Spawn) SpawnError!Ch
         step_map => error.UserNamespace,
         step_mount => error.Mount,
         step_proc => error.Proc,
+        step_exec => error.Exec,
         else => error.SpawnFailed,
     };
 }
@@ -949,6 +1138,23 @@ fn makeFilter(comptime net: bool) [filterLen(net)]Insn {
 
 const filter_net = if (supported) makeFilter(true) else [0]Insn{};
 const filter_nonet = if (supported) makeFilter(false) else [0]Insn{};
+
+test "isolate_linux: readDyn gives the ELF interpreter and the libraries of a dynamic program" {
+    if (comptime !supported) return error.SkipZigTest;
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const ar = arena.allocator();
+    // The test program links no libc, so it has no interpreter.
+    if (comptime !builtin.link_libc) try std.testing.expect((try readDyn(ar, "/proc/self/exe")).interp == null);
+    const d = try readDyn(ar, "/usr/bin/true");
+    const interp = d.interp orelse return error.SkipZigTest;
+    try std.testing.expect(interp.len > 1 and interp[0] == '/');
+    try std.testing.expect(d.n > 0);
+    var files: [max_libs + 1][:0]const u8 = undefined;
+    const n = try runnerFiles(ar, "/usr/bin/true", &files);
+    try std.testing.expectEqualStrings(interp, files[0]);
+    try std.testing.expect(n >= 2);
+}
 
 test "isolate_linux: the seccomp filter checks the architecture first and ends with EPERM" {
     if (comptime !supported) return error.SkipZigTest;
