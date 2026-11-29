@@ -9,7 +9,8 @@
 //! `clock_gettime`, the sleep on `nanosleep`, the random bytes on
 //! `arc4random_buf`, and the open, read, write, stat, and close of a
 //! file on `openat`, `read`, `write`, `pread`, `pwrite`, `fstat`, and
-//! `close`. Each call blocks the thread. Each other function fails, as in
+//! `close`, and the path of the program on `_NSGetExecutablePath` and
+//! `realpath`. Each call blocks the thread. Each other function fails, as in
 //! `failing`. The `main` of an iOS program, such as the `ztk` app, uses
 //! this `Io` for its files. In ztcl, only `ztcl::tls` reads files through
 //! it (the certificates of the system), and only with `socket` on.
@@ -47,6 +48,8 @@ const ios_vtable: Io.VTable = v: {
     t.fileLength = fileLength;
     t.fileReadPositional = fileReadPositional;
     t.fileWritePositional = fileWritePositional;
+    t.processExecutablePath = processExecutablePath;
+    t.processExecutableOpen = processExecutableOpen;
     break :v t;
 };
 
@@ -259,6 +262,26 @@ fn fileWritePositional(_: ?*anyopaque, file: Io.File, header: []const u8, data: 
     }
 }
 
+extern "c" fn _NSGetExecutablePath(buf: [*]u8, size: *u32) c_int;
+
+fn processExecutablePath(_: ?*anyopaque, buffer: []u8) std.process.ExecutablePathError!usize {
+    var raw: [std.posix.PATH_MAX]u8 = undefined;
+    var size: u32 = raw.len;
+    if (_NSGetExecutablePath(&raw, &size) != 0) return error.NameTooLong;
+    var real: [std.posix.PATH_MAX]u8 = undefined;
+    const p = std.c.realpath(@ptrCast(&raw), &real) orelse return error.FileNotFound;
+    const path = std.mem.span(p);
+    if (path.len > buffer.len) return error.NameTooLong;
+    @memcpy(buffer[0..path.len], path);
+    return path.len;
+}
+
+fn processExecutableOpen(userdata: ?*anyopaque, options: Io.Dir.OpenFileOptions) std.process.OpenExecutableError!Io.File {
+    var buf: [std.posix.PATH_MAX]u8 = undefined;
+    const n = try processExecutablePath(userdata, &buf);
+    return dirOpenFile(userdata, Io.Dir.cwd(), buf[0..n], options);
+}
+
 test "procio: the clock moves forward" {
     const a = Io.Clock.awake.now(io());
     const b = Io.Clock.awake.now(io());
@@ -287,6 +310,11 @@ test "procio: the libc Io reads and writes a file" {
     try std.testing.expectError(error.FileNotFound, Io.Dir.cwd().openFile(lio, "/tmp/procio-no-such-file", .{}));
     var r: [16]u8 = undefined;
     lio.random(&r);
+    const exe = try std.process.executablePathAlloc(lio, std.testing.allocator);
+    defer std.testing.allocator.free(exe);
+    try std.testing.expect(std.fs.path.isAbsolute(exe));
+    const self_file = try std.process.openExecutable(lio, .{});
+    lio.vtable.fileClose(null, &.{self_file});
     const t0 = Io.Clock.awake.now(lio);
     try (Io.Timeout{ .duration = .{ .raw = .fromMilliseconds(2), .clock = .awake } }).sleep(lio);
     try std.testing.expect(Io.Clock.awake.now(lio).nanoseconds - t0.nanoseconds >= 2 * std.time.ns_per_ms);
