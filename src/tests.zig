@@ -4505,6 +4505,53 @@ test "chan truncate, chan isbinary, and the messages of chan (#690, #692)" {
     }
 }
 
+test "gets and read after the end of a file find the lines that a writer appended" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const linux = tcl.sys.os;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const rc = linux.openat(tmp.dir.handle, ".", .{ .DIRECTORY = true, .CLOEXEC = true }, 0);
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(rc));
+    it.fs.fd = @intCast(rc);
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    // The results of tclsh 8.6.16 for the same script.
+    try std.testing.expectEqualStrings("one -1 1 1 4 more 0 -1 1 {x1\n} 1 x2 1 {} 1", try it.str(try it.eval(
+        \\set w [open t.log w]; puts $w one; flush $w
+        \\set r [open t.log r]
+        \\set out [list [gets $r] [gets $r line] [eof $r]]
+        \\puts $w more; flush $w
+        \\lappend out [eof $r] [gets $r line] $line [eof $r] [gets $r line] [eof $r]
+        \\puts $w x1; flush $w
+        \\lappend out [read $r] [eof $r]
+        \\puts -nonewline $w x2; flush $w
+        \\lappend out [read $r] [eof $r] [read $r 3] [eof $r]
+    )));
+    // A channel that does not block: a partial line waits for its end.
+    try std.testing.expectEqualStrings("-1 1 0 3 nb1 0 -1 0 1 7 partial", try it.str(try it.eval(
+        \\fconfigure $r -blocking 0
+        \\set out [list [gets $r line] [eof $r] [fblocked $r]]
+        \\puts $w nb1; flush $w
+        \\lappend out [gets $r line] $line [eof $r]
+        \\puts -nonewline $w part; flush $w
+        \\lappend out [gets $r line] [eof $r] [fblocked $r]
+        \\puts $w ial; flush $w
+        \\lappend out [gets $r line] $line
+    )));
+    // The end at the -eofchar character stays.
+    try std.testing.expectEqualStrings("1 -1 1 -1 1", try it.str(try it.eval(
+        \\close $r; set r [open t.log r]; fconfigure $r -eofchar Z
+        \\puts -nonewline $w "aZb\n"; flush $w
+        \\read $r
+        \\set out [list [eof $r] [gets $r line] [eof $r]]
+        \\puts $w after; flush $w
+        \\lappend out [gets $r line] [eof $r]
+        \\close $r; close $w; set out
+    )));
+}
+
 test "chan create and chan postevent give the results of tclsh 8.6.16 (#690)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

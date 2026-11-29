@@ -5,6 +5,11 @@
 //! the encoding apply at these buffers. `utf-8` and `binary` need no
 //! table; the other encodings are the tables of `enc.zig`.
 //!
+//! The end of the input is a flag of the channel. As in Tcl, each `gets`
+//! and `read` clears it first and reads the descriptor again, so a read
+//! of a file finds the data that a writer appended after the end. The
+//! end at the `-eofchar` character stays until a `seek`.
+//!
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
@@ -409,6 +414,16 @@ fn cutAtEof(c: *Channel, from: usize) void {
     c.eof_drop += c.rbuf.items.len - k;
     c.rbuf.items.len = k;
     c.hit_eof = true;
+}
+
+/// Clears the end of the input at the start of `gets` and `read`, so the
+/// next fill reads the descriptor again. A closed pipe or socket then
+/// reads the end again. The end at the `-eofchar` character, the end of
+/// a channel in memory, and the end of a filter such as TLS stay.
+fn clearEof(c: *Channel) void {
+    if (c.mem or c.filter != null or c.eof_drop != 0) return;
+    c.hit_eof = false;
+    c.at_eof = false;
 }
 
 /// Reads more bytes. Gives false at the end of the file and when a
@@ -1113,11 +1128,13 @@ fn cmdGets(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (!c.readable) return it.fail("channel \"{s}\" wasn't opened for reading", .{c.name});
     try flushOut(it, c);
     c.blocked = false;
+    clearEof(c);
     var scan: usize = c.rpos;
     var end: ?usize = null;
     // In `unicode` (UTF-16), a line end is a unit of two bytes, at an
     // even offset from the read position.
     const unit: usize = if (c.enc != null and c.enc.? == .utf16) 2 else 1;
+    var short = false;
     while (true) {
         var k = scan;
         while (k + unit <= c.rbuf.items.len) : (k += unit) {
@@ -1133,8 +1150,15 @@ fn cmdGets(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             }
         }
         if (end != null) break;
+        // A channel that does not block stops at a short read with no
+        // line end, as Tcl does: the partial line waits for more data.
+        if (short) {
+            c.blocked = true;
+            break;
+        }
         scan = k - c.rpos;
         if (!try fill(it, c)) break;
+        short = !c.blocking and c.rbuf.items.len < c.rbuf.capacity;
     }
     var line: []const u8 = undefined;
     var got_any = true;
@@ -1188,6 +1212,7 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (!c.readable) return it.fail("channel \"{s}\" wasn't opened for reading", .{c.name});
     try flushOut(it, c);
     c.blocked = false;
+    clearEof(c);
     var want: ?usize = null;
     if (args.len == 2) {
         const n = it.int(args[1]) catch return it.fail("expected non-negative integer but got \"{s}\"", .{try it.str(args[1])});
