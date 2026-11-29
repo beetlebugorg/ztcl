@@ -728,6 +728,8 @@ const Opts = struct {
     zone: []const u8 = "",
     locale: []const u8 = "c",
     base: ?i64 = null,
+    /// `-validate` of `clock scan` in Tcl 9.1: on by default.
+    validate: bool = true,
 };
 
 fn seconds(it: *Interp, v: Value) Error!i64 {
@@ -754,8 +756,13 @@ fn parseOpts(it: *Interp, args: []const Value, usage: []const u8, allow_format: 
             zone_given = true;
         } else if (allow_base and w.len > 1 and std.mem.startsWith(u8, "-base", w)) {
             o.base = try seconds(it, v);
+        } else if (allow_base and it.tcl9() and w.len > 1 and std.mem.startsWith(u8, "-validate", w)) {
+            o.validate = try @import("expr.zig").truthy(it, v);
         } else {
-            return it.failCode("CLOCK badOption", "bad option \"{s}\": must be {s}", .{ w, if (allow_base) "-base, -format, -gmt, -locale or -timezone" else if (allow_format) "-format, -gmt, -locale or -timezone" else "-gmt, -locale or -timezone" });
+            const list: []const u8 = if (it.tcl9())
+                (if (allow_base) "-base, -format, -gmt, -locale, -timezone, or -validate" else if (allow_format) "-format, -gmt, -locale, or -timezone" else "-gmt, -locale, or -timezone")
+            else if (allow_base) "-base, -format, -gmt, -locale or -timezone" else if (allow_format) "-format, -gmt, -locale or -timezone" else "-gmt, -locale or -timezone";
+            return it.failCode("CLOCK badOption", "bad option \"{s}\": must be {s}", .{ w, list });
         }
     }
     if (gmt and zone_given) return it.failCode("CLOCK gmtWithTimezone", "cannot use -gmt and -timezone in same call", .{});
@@ -1093,6 +1100,8 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
     } else f = try freeForm(it, text);
     if (f.secs) |s| return .{ .int = s };
     const b = baseFields(it, base, z, o.locale);
+    const check = it.tcl9() and o.validate;
+    if (check) try validFields(it, &f, b.year, change);
     const has_date = f.jd != null or f.year != null or f.yy != null or f.century != null or f.month != null or f.day != null or f.yday != null or f.iso_year != null or f.iso_yy != null or f.iso_week != null or f.dow != null;
     var jd = b.jd;
     if (has_date) {
@@ -1138,7 +1147,43 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
     } else tod = @mod(base + at(z, base).offset, 86400);
     const local = (jd - epoch_jd) * 86400 + tod;
     if (f.offset) |off| return .{ .int = local - off };
-    return .{ .int = localToUtc(z, local) };
+    const utc = localToUtc(z, local);
+    // A local time that a change to daylight time skips.
+    if (check and utc + at(z, utc).offset != local) return invalid(it, "invalid time (does not exist in this time-zone)", "out-of-time");
+    if (check and has_date and f.dow != null and f.pos_wk != @max(f.pos_jd, @max(f.pos_md, @max(f.pos_yd, f.pos_wk)))) {
+        if (@mod(jd + 1, 7) != @mod(f.dow.?, 7)) return invalid(it, "invalid day of week", "day of week");
+    }
+    return .{ .int = utc };
+}
+
+/// The error of `-validate` in Tcl 9.1: the message and the last word
+/// of the error code.
+fn invalid(it: *Interp, what: []const u8, code: []const u8) Error {
+    const c = if (std.mem.indexOfScalar(u8, code, ' ') != null) try std.fmt.allocPrint(it.alloc(), "CLOCK invInpStr {{{s}}}", .{code}) else try std.fmt.allocPrint(it.alloc(), "CLOCK invInpStr {s}", .{code});
+    return it.failCode(c, "unable to convert input string: {s}", .{what});
+}
+
+/// The checks of `-validate` on the fields of a scan, before the fields
+/// make a time: each field in its range.
+fn validFields(it: *Interp, f: *const Fields, base_year: i64, change: i64) Error!void {
+    if (f.month) |m| if (m < 1 or m > 12) return invalid(it, "invalid month", "month");
+    if (f.day) |d| {
+        const y = resolveYear(f, base_year);
+        const m = f.month orelse 1;
+        const days = if (m >= 1 and m <= 12) toJd(if (m == 12) y + 1 else y, if (m == 12) 1 else m + 1, 1, change) - toJd(y, m, 1, change) else 31;
+        if (d < 1 or d > days) return invalid(it, "invalid day", "day");
+    }
+    if (f.hour12) |h| if (h < 1 or h > 12) return invalid(it, "invalid time (hour)", "hour");
+    if (f.hour) |h| {
+        if (h > 24 or (f.pm != null and h > 12)) return invalid(it, "invalid time (hour)", "hour");
+    }
+    if (f.minute) |m| if (m > 59) return invalid(it, "invalid time (minutes)", "minutes");
+    if (f.second) |sec| if (sec > 59) return invalid(it, "invalid time", "seconds");
+    if (f.hour) |h| if (h == 24 and ((f.minute orelse 0) != 0 or (f.second orelse 0) != 0)) return invalid(it, "invalid time", "time");
+    if (f.yday) |d| {
+        const y = resolveYear(f, base_year);
+        if (d < 1 or d > toJd(y + 1, 1, 1, change) - toJd(y, 1, 1, change)) return invalid(it, "invalid day of year", "day of year");
+    }
 }
 
 /// The common forms with no format: an ISO date, a US date, a time.
@@ -1217,11 +1262,12 @@ fn freeForm(it: *Interp, text: []const u8) Error!Fields {
     // dates, a day and a month name ("1 january 2004", "Jan 1, 2004"),
     // each with an optional time, and a time alone.
     const forms = [_][]const u8{
-        "%Y-%m-%d %H:%M:%S",    "%Y-%m-%d %H:%M",    "%Y-%m-%d",           "%Y-%m-%dT%H:%M:%S",
-        "%m/%d/%Y %H:%M:%S",    "%m/%d/%Y %H:%M",    "%m/%d/%Y",           "%d %b %Y %H:%M:%S",
-        "%d %b %Y %H:%M",       "%d %b %Y",          "%b %d, %Y %H:%M:%S", "%b %d, %Y %H:%M",
-        "%b %d, %Y",            "%b %d %Y %H:%M:%S", "%b %d %Y %H:%M",     "%b %d %Y",
-        "%a %b %d %H:%M:%S %Y", "%H:%M:%S",          "%H:%M",
+        "%Y-%m-%d %H:%M:%S",    "%Y-%m-%d %H:%M",        "%Y-%m-%d",           "%Y-%m-%dT%H:%M:%S",
+        "%m/%d/%Y %H:%M:%S",    "%m/%d/%Y %H:%M",        "%m/%d/%Y",           "%d %b %Y %H:%M:%S",
+        "%d %b %Y %H:%M",       "%d %b %Y",              "%b %d, %Y %H:%M:%S", "%b %d, %Y %H:%M",
+        "%b %d, %Y",            "%b %d %Y %H:%M:%S",     "%b %d %Y %H:%M",     "%b %d %Y",
+        "%a %b %d %H:%M:%S %Y", "%H:%M:%S",              "%H:%M",              "%H:%M:%S %p",
+        "%H:%M %p",             "%a, %d %b %Y %H:%M:%S", "%a, %d %b %Y %H:%M", "%a, %d %b %Y",
     };
     for (forms) |fm| {
         p = .{ .it = it, .s = t, .locale = "c" };

@@ -1756,6 +1756,40 @@ test "clock gives the local zone as tclsh does" {
     try std.testing.expectEqualStrings("19 EST", try it.str(try it.eval("set env(TCL_TZ) {}; set env(TZ) {}; " ++ f)));
 }
 
+test "clock scan -validate of Tcl 9.1" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    it.clock_host = .{ .now = fixedClock };
+    const probe =
+        \\proc p {args} {
+        \\    set r [catch {clock scan {*}$args} m o]
+        \\    if {$r} {return [list $m [dict get $o -errorcode]]}
+        \\    return $m
+        \\}
+    ;
+    _ = try it.eval(probe);
+    const cases = [_][2][]const u8{
+        .{ "p 2016-02-30 -format %Y-%m-%d -gmt 1", "{unable to convert input string: invalid day} {CLOCK invInpStr day}" },
+        .{ "p 2016-02-30 -format %Y-%m-%d -gmt 1 -valid 0", "1456790400" },
+        .{ "p 24:00:00 -base 0 -gmt 1 -format %H:%M:%S", "86400" },
+        .{ "p 24:00:01 -base 0 -gmt 1 -format %H:%M:%S", "{unable to convert input string: invalid time} {CLOCK invInpStr time}" },
+        .{ "p {13:00 am} -base 0 -gmt 1", "{unable to convert input string: invalid time (hour)} {CLOCK invInpStr hour}" },
+        .{ "p 23:70 -base 0 -gmt 1", "{unable to convert input string: invalid time (minutes)} {CLOCK invInpStr minutes}" },
+        .{ "p 13/13/2017 -gmt 1", "{unable to convert input string: invalid month} {CLOCK invInpStr month}" },
+        .{ "p {Sat Jan 02 00:00:00 1970} -gmt 1", "{unable to convert input string: invalid day of week} {CLOCK invInpStr {day of week}}" },
+        .{ "p 2017-366 -format %Y-%j -gmt 1", "{unable to convert input string: invalid day of year} {CLOCK invInpStr {day of year}}" },
+        .{ "p {2026-03-08 02:30} -format {%Y-%m-%d %H:%M} -timezone EST5EDT,M3.2.0,M11.1.0", "{unable to convert input string: invalid time (does not exist in this time-zone)} {CLOCK invInpStr out-of-time}" },
+        .{ "p {2026-03-08 03:30} -format {%Y-%m-%d %H:%M} -timezone EST5EDT,M3.2.0,M11.1.0", "1772955000" },
+    };
+    // Tcl 8.6 has no -validate: each scan gives a time.
+    try std.testing.expectEqualStrings("{bad option \"-valid\": must be -base, -format, -gmt, -locale or -timezone} {CLOCK badOption}", try it.str(try it.eval("p 1 -valid 1")));
+    try std.testing.expectEqualStrings("1456790400", try it.str(try it.eval("p 2016-02-30 -format %Y-%m-%d -gmt 1")));
+    it.tcl = .v9_1;
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
+}
+
 test "file and channels cannot leave the root folder" {
     if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     const linux = tcl.sys.os;
