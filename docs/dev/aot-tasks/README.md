@@ -22,10 +22,18 @@ A read of `src/jit/` on main of 2026-11-26 gives these facts. Each task starts f
 
 | Task | Platform | Title | State |
 |---|---|---|---|
-| 05 | shared | The AOT target of the code generators: tier 1 code with no address of the build, the layout record, and a test that compares AOT code with JIT code on `tests/jit/` | open |
+| 05 | shared | The AOT target of the code generators: tier 1 code with no address of the build, the layout record, and a test that compares AOT code with JIT code on `tests/jit/` | done on the CPU of the host; the other CPU is in task 08 |
 | 06 | linux | The code region, the data region, and the table in the runtime, the check of the layout record at start, and `ztcl build --aot` on Linux x86-64, checked with `tools/jit-diff.sh` | open |
 | 07 | shared | Tier 2 at build time from a profile, with the guards and the exits of the JIT | open |
 | 08 | linux, macos, windows | arm64 Linux and macOS, then the Win64 calling convention for Windows x86-64, and the code generators in `ztcl.wasm` | open |
+
+## The state of task 05
+
+- `src/jit/aot.zig` makes the tier 1 code of a `Code` into a buffer. `tier1.zig` has one step, `generate`, for the JIT and for the AOT target, so the two give the same bytes.
+- `layout.encode` and `layout.decode` give the layout record: the marker `ZTCLLAY`, a version byte, and each field of `Layout` in little endian.
+- `tools/aot-check.sh` runs each script of `tests/jit/` with `--jit-aot-check`, tier 2 on and off, and compares the AOT code of each function with the code of the JIT. Then two runs of the script, each with the addresses of its own process, must give the same bytes for each function of tier 1 and tier 2. CI runs it on x86-64 Linux, arm64 Linux, and arm64 macOS.
+- On arm64 macOS, 2026-11-29: 84 scripts, 1,154 functions, no difference. Tier 1 with no tier 2 gives 959,640 bytes of code for 14,317 bytecode instructions: 67 bytes for each instruction.
+- The templates of the CPU of the host make the code. Code for the other CPU needs the templates of both CPUs in one build: task 08.
 
 ## Acceptance of the phase
 

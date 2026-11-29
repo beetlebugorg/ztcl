@@ -61,6 +61,7 @@ The collector and the JIT:
   --jit-tier2-count N   the passes of a loop before tier 2 compiles it
   --jit-stats           print what compiled
   --jit-dump DIR        write the code of each compiled function to DIR
+  --jit-aot-check       compare the code of tier 1 with the code of the AOT target
   --jit-stress N        the stress modes of the JIT, for its tests
   --jit-stress-alloc N  the number of the allocation of the compiler that fails first, for its tests
 
