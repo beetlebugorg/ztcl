@@ -121,6 +121,9 @@ pub const Script = struct {
     origin: Origin = .plain,
     /// The word of `owner` that has the script.
     word: u16 = 0,
+    /// The rule of `infoframe.inlined` for a slot, kept after the first
+    /// level: 0 for none yet.
+    inline_rule: u8 = 0,
     owner: ?*Cmd = null,
     /// The text of the parse.
     text: []const u8 = "",
@@ -156,10 +159,6 @@ pub const Level = struct {
     /// The command of the level below that started this level.
     site: ?*const Cmd = null,
     kind: Kind = .proc,
-    /// A script level of a file, or of a command substitution of one: in
-    /// Tcl the commands of such a script run one by one, with no
-    /// bytecode.
-    direct: bool = false,
     /// The script of a script level.
     script: ?*Script = null,
     /// The proc of a proc level.
@@ -181,10 +180,6 @@ pub const Level = struct {
         lambda,
         method,
         script,
-        /// A command substitution of a direct level. It hides the level
-        /// below it, as the frame of `Tcl_EvalEx` does during the
-        /// substitution of the words.
-        replace,
         /// The words of a list that `eval` or `uplevel` runs.
         words,
     };
@@ -2615,7 +2610,7 @@ pub const Interp = struct {
     pub fn enterFileLevel(it: *Interp, s: *Script) Allocator.Error!*Level {
         const lv = try it.alloc().create(Level);
         s.origin = .file;
-        _ = infoframe.enter(it, lv, s);
+        infoframe.enter(it, lv, s);
         return lv;
     }
 
@@ -2903,10 +2898,8 @@ pub const Interp = struct {
         };
         try it.checkNative();
         var lv: Level = undefined;
-        const level = infoframe.enter(it, &lv, s);
-        defer if (level) {
-            it.levels = lv.next;
-        };
+        infoframe.enter(it, &lv, s);
+        defer it.levels = lv.next;
         if (s.code) |bc| {
             if (!drop) return vm.run(it, bc);
             // The dropped code goes with `s.code`, so a change that

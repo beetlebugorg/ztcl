@@ -13,7 +13,7 @@
 //! the site of the level above it, and the command of the newest level
 //! is the command `info frame` itself.
 //!
-//! `enter` follows the rules of the compiler of Tcl. In Tcl the commands
+//! `classify` follows the rules of the compiler of Tcl. In Tcl the commands
 //! of a file run one by one (`Tcl_EvalEx`): a command substitution there
 //! has its own level, which hides the level of the file while the words
 //! of the command get their values. Other code is bytecode, where the
@@ -21,8 +21,10 @@
 //! and a command substitution into the code of the level. `catch` with
 //! a variable, `foreach`, `lmap`, and the `dict` loops go into the code
 //! only in a proc. Each other script is a level. ztcl runs a script on
-//! its first run with no bytecode, so `enter` gives such a body no level
-//! when Tcl compiles it into its level.
+//! its first run with no bytecode, so `classify` gives such a body no
+//! level when Tcl compiles it into its level. A push writes a few fields
+//! only, and `classify` reads the levels below each level when `info
+//! frame` asks.
 //!
 //! The place of a level is found only when `info frame` asks:
 //!
@@ -69,62 +71,65 @@ const Frame = interp.Frame;
 const Proc = interp.Proc;
 const Error = interp.Error;
 
-/// Fills the level `lv` of the script `s` and makes it the newest
-/// level. Gives false, with no level, for a script that Tcl compiles
-/// into the code of the level that runs it. `lv` can be undefined: it
-/// gets each field only for a new level.
-pub fn enter(it: *Interp, lv: *Level, s: *Script) bool {
-    const top = it.levels;
-    const frame = it.next_frame;
+/// Makes the script level `lv` of `s` the newest level. `lv` can be
+/// undefined. The push writes only the fields that come from the state
+/// of the call. `classify` decides later, from the levels below, whether
+/// Tcl has the level (`Mode`), so a script that a command runs costs a
+/// few stores.
+pub fn enter(it: *Interp, lv: *Level, s: *Script) void {
+    lv.next = it.levels;
+    lv.kind = .script;
+    lv.script = s;
+    lv.frame = it.next_frame;
     it.next_frame = null;
-    var new: Level = .{ .kind = .script, .script = s, .next = top };
-    switch (s.origin) {
-        .plain, .file => {
-            new.site = it.next_site;
-            it.next_site = null;
-            new.within = it.next_within;
-            it.next_within = "";
-            if (new.within.len != 0) if (new.site) |o| if (!directCmd(top, o) and inlined(top, o)) return false;
-            if (s.origin == .file) {
-                new.direct = true;
-                new.file = it.script_name;
-            }
-        },
-        .slot => {
-            const o = s.owner.?;
-            if (!directCmd(top, o) and inlined(top, o)) return false;
-            new.site = o;
-        },
-        .part => {
-            const o = s.owner.?;
-            if (!directCmd(top, o)) return false;
-            new.kind = .replace;
-            new.direct = true;
-            new.site = o;
-        },
-        .expr => if (top == null or !top.?.direct) return false,
+    if (s.origin == .plain or s.origin == .file) {
+        lv.site = it.next_site;
+        it.next_site = null;
+        lv.within = it.next_within;
+        it.next_within = "";
+        lv.file = if (s.origin == .file) it.script_name else "";
     }
-    new.frame = frame orelse codeFrame(it, top);
-    lv.* = new;
     it.levels = lv;
-    return true;
 }
 
 /// Makes the list level `lv` the newest level.
 pub fn enterWords(it: *Interp, lv: *Level) void {
-    lv.frame = codeFrame(it, it.levels);
     lv.next = it.levels;
     it.levels = lv;
 }
 
-/// The frame of the code of a new level: the frame of the level below.
-fn codeFrame(it: *Interp, top: ?*Level) *Frame {
-    return if (top) |t| frameOf(t) else &it.global;
+/// The frame of the code of a level: the frame of a proc level, the
+/// frame of `namespace eval`, or the frame of the level below.
+fn frameOf(it: *Interp, level: *const Level) *Frame {
+    var lv = level;
+    while (true) {
+        switch (lv.kind) {
+            .proc, .lambda, .method => return @constCast(@as(*const Frame, @fieldParentPtr("lv", lv))),
+            .script, .words => {
+                if (lv.frame) |f| return f;
+                lv = lv.next orelse return &it.global;
+            },
+        }
+    }
 }
 
-fn frameOf(lv: *const Level) *Frame {
-    if (lv.frame) |f| return f;
-    return @constCast(@as(*const Frame, @fieldParentPtr("lv", lv)));
+/// The command of the level below that started the level.
+fn siteOf(lv: *const Level) ?*const Cmd {
+    if (lv.kind != .script) return lv.site;
+    const s = lv.script.?;
+    return switch (s.origin) {
+        .slot, .part => s.owner,
+        .plain, .file => lv.site,
+        .expr => null,
+    };
+}
+
+/// The text of a script level that is a part of a literal word of its
+/// command.
+fn withinOf(lv: *const Level) []const u8 {
+    if (lv.kind != .script) return "";
+    const s = lv.script.?;
+    return if (s.origin == .plain or s.origin == .file) lv.within else "";
 }
 
 fn inCmds(s: *const Script, c: *const Cmd) bool {
@@ -134,15 +139,15 @@ fn inCmds(s: *const Script, c: *const Cmd) bool {
 }
 
 /// True when `c` is a command of the direct level `top`.
-fn directCmd(top: ?*Level, c: *const Cmd) bool {
+fn directCmd(top: ?*const Entry, c: *const Cmd) bool {
     const t = top orelse return false;
     if (!t.direct) return false;
-    return inCmds(t.script orelse return false, c);
+    return inCmds(t.lv.script orelse return false, c);
 }
 
-fn isProcLevel(lv: ?*const Level) bool {
-    const l = lv orelse return false;
-    return l.kind == .proc or l.kind == .lambda or l.kind == .method;
+fn isProcLevel(top: ?*const Entry) bool {
+    const t = top orelse return false;
+    return t.lv.kind == .proc or t.lv.kind == .lambda or t.lv.kind == .method;
 }
 
 fn litStr(w: *const interp.Word) ?[]const u8 {
@@ -156,19 +161,30 @@ fn cmdName(c: *const Cmd) ?[]const u8 {
     return if (std.mem.startsWith(u8, name, "::")) name[2..] else name;
 }
 
-/// True when the compiler of Tcl puts the literal body words of `o`
-/// into the code of the level `top`.
-fn inlined(top: ?*Level, o: *const Cmd) bool {
-    const name = cmdName(o) orelse return false;
+/// Where the compiler of Tcl puts the literal body words of a command
+/// into the code of the level that runs the command.
+const Rule = enum(u8) { never = 1, always, in_proc };
+
+fn ruleOf(o: *const Cmd) Rule {
+    const name = cmdName(o) orelse return .never;
     const eql = std.mem.eql;
-    if (eql(u8, name, "if") or eql(u8, name, "while") or eql(u8, name, "for") or eql(u8, name, "switch") or eql(u8, name, "try")) return true;
-    if (eql(u8, name, "catch")) return o.words.len < 3 or isProcLevel(top);
-    if (eql(u8, name, "foreach") or eql(u8, name, "lmap")) return isProcLevel(top);
+    if (eql(u8, name, "if") or eql(u8, name, "while") or eql(u8, name, "for") or eql(u8, name, "switch") or eql(u8, name, "try")) return .always;
+    if (eql(u8, name, "catch")) return if (o.words.len < 3) .always else .in_proc;
+    if (eql(u8, name, "foreach") or eql(u8, name, "lmap")) return .in_proc;
     if (eql(u8, name, "dict") and o.words.len > 1) {
-        const sub = litStr(&o.words[1]) orelse return false;
-        if (eql(u8, sub, "for") or eql(u8, sub, "map") or eql(u8, sub, "update") or eql(u8, sub, "with")) return isProcLevel(top);
+        const sub = litStr(&o.words[1]) orelse return .never;
+        if (eql(u8, sub, "for") or eql(u8, sub, "map") or eql(u8, sub, "update") or eql(u8, sub, "with")) return .in_proc;
     }
-    return false;
+    return .never;
+}
+
+/// True when the rule `r` puts a body into the code of the level `top`.
+fn inlined(r: Rule, top: ?*const Entry) bool {
+    return switch (r) {
+        .never => false,
+        .always => true,
+        .in_proc => isProcLevel(top),
+    };
 }
 
 const Type = enum { source, proc, eval };
@@ -177,45 +193,110 @@ const Type = enum { source, proc, eval };
 /// `base` of the file, or of the proc body, or of the script.
 const Loc = struct { kind: Type, file: []const u8 = "", base: i64 = 1 };
 
+/// What a pushed level is in Tcl.
+const Mode = enum {
+    /// A level.
+    visible,
+    /// A command substitution of a direct level. It hides the level
+    /// below it, as the frame of `Tcl_EvalEx` does during the
+    /// substitution of the words.
+    replace,
+    /// No level: Tcl compiles the script into the code of the level
+    /// below.
+    skip,
+};
+
 const Entry = struct {
     lv: *Level,
     /// The command that runs in the level.
-    cmd: ?*const Cmd,
+    cmd: ?*const Cmd = null,
+    mode: Mode = .visible,
+    /// A level of a file, or of a command substitution of one: in Tcl
+    /// the commands of such a script run one by one, with no bytecode.
+    direct: bool = false,
     /// A level below a command substitution of a direct level.
-    hidden: bool,
+    hidden: bool = false,
+    /// The command that resumed the coroutine of the levels above, at the
+    /// first level of a resumer.
+    resumed_by: ?*const Cmd = null,
     loc: ?Loc = null,
 };
 
 /// The levels from the newest, through the resumers of the coroutines,
-/// in `out`, up to its length. Gives the count of the levels. `c` is the
-/// command of the newest level.
-fn collect(it: *Interp, c: ?*const Cmd, out: []Entry) usize {
+/// in `out`, up to its length. Gives the count of the levels.
+fn gather(it: *Interp, out: []Entry) usize {
     var n: usize = 0;
-    var pending = c;
     var cur = it.levels;
     var co = it.coro;
-    var hide = false;
+    var resumed_by: ?*const Cmd = null;
     while (true) {
         while (cur) |lv| : (cur = lv.next) {
-            if (n < out.len) out[n] = .{ .lv = lv, .cmd = pending, .hidden = hide };
+            if (n < out.len) out[n] = .{ .lv = lv, .resumed_by = resumed_by };
+            resumed_by = null;
             n += 1;
-            hide = lv.kind == .replace;
-            pending = lv.site;
         }
         const k = co orelse break;
-        // The command of the resumer is the one that resumed it.
-        if (k.site) |s| pending = s;
+        if (k.site) |s| resumed_by = s;
         cur = k.saved.levels;
         co = k.prev;
-        hide = false;
     }
     return n;
 }
 
+/// The mode of each level, from the oldest, and the command of each
+/// level, from the newest. `c` is the command of the newest level.
+fn classify(es: []Entry, c: ?*const Cmd) void {
+    var eff: ?usize = null;
+    var i = es.len;
+    while (i > 0) {
+        i -= 1;
+        const e = &es[i];
+        // The oldest level of a list: the levels below it belong to
+        // another coroutine.
+        if (e.lv.next == null) eff = null;
+        const top: ?*Entry = if (eff) |t| &es[t] else null;
+        e.mode = modeOf(e.lv, top);
+        e.direct = e.lv.kind == .script and (e.lv.script.?.origin == .file or e.mode == .replace);
+        if (e.mode == .replace) if (top) |t| {
+            t.hidden = true;
+        };
+        if (e.mode != .skip) eff = i;
+    }
+    var pending = c;
+    for (es) |*e| {
+        if (e.resumed_by) |s| pending = s;
+        if (e.mode == .skip) continue;
+        e.cmd = pending;
+        pending = siteOf(e.lv);
+    }
+}
+
+fn modeOf(lv: *Level, top: ?*const Entry) Mode {
+    if (lv.kind != .script) return .visible;
+    const s = lv.script.?;
+    switch (s.origin) {
+        .plain, .file => {
+            if (lv.within.len != 0) if (lv.site) |o| if (!directCmd(top, o) and inlined(ruleOf(o), top)) return .skip;
+            return .visible;
+        },
+        .slot => {
+            const o = s.owner.?;
+            if (s.inline_rule == 0) s.inline_rule = @backingInt(ruleOf(o));
+            if (!directCmd(top, o) and inlined(@fromBackingInt(@intCast(s.inline_rule)), top)) return .skip;
+            return .visible;
+        },
+        .part => return if (directCmd(top, s.owner.?)) .replace else .skip,
+        .expr => return if (top != null and top.?.direct) .visible else .skip,
+    }
+}
+
 /// The root script of a level, where its commands are.
 fn rootOf(lv: *const Level) ?*const Script {
-    if (lv.script) |s| return s;
-    return (lv.proc orelse return null).script;
+    return switch (lv.kind) {
+        .proc, .lambda, .method => (lv.proc orelse return null).script,
+        .script => lv.script,
+        .words => null,
+    };
 }
 
 /// The line of the command `x` in the root script `s`, or null. A
@@ -297,7 +378,7 @@ fn locateNew(es: []Entry, i: usize) Loc {
             return .{ .kind = .proc };
         },
         .words => return .{ .kind = .eval },
-        .script, .replace => {},
+        .script => {},
     }
     const s = lv.script.?;
     if (s.origin == .file) return .{ .kind = .source, .file = lv.file };
@@ -310,12 +391,13 @@ fn locateNew(es: []Entry, i: usize) Loc {
         }
     };
     // A part of a literal word of the command of the level.
-    if (lv.within.len != 0) if (lv.site) |o| {
-        const at = @intFromPtr(lv.within.ptr);
+    const within = withinOf(lv);
+    if (within.len != 0) if (siteOf(lv)) |o| {
+        const at = @intFromPtr(within.ptr);
         for (o.words, 0..) |*w, k| {
             const t = litStr(w) orelse continue;
             const lo = @intFromPtr(t.ptr);
-            if (at < lo or at + lv.within.len > lo + t.len) continue;
+            if (at < lo or at + within.len > lo + t.len) continue;
             const extra: i64 = @intCast(std.mem.count(u8, t[0 .. at - lo], "\n"));
             if (wordPlace(es, i, o, @intCast(k))) |l| return .{ .kind = l.kind, .file = l.file, .base = l.base + extra };
         }
@@ -323,7 +405,7 @@ fn locateNew(es: []Entry, i: usize) Loc {
     // A literal word of a command of a file level with the same text.
     for (es[i + 1 ..], i + 1..) |e, j| {
         const x = e.cmd orelse continue;
-        if (!e.lv.direct or e.hidden) continue;
+        if (e.mode == .skip or !e.direct or e.hidden) continue;
         const root = e.lv.script orelse continue;
         if (!inCmds(root, x)) continue;
         for (x.words[1..]) |*w| {
@@ -341,6 +423,7 @@ fn locateNew(es: []Entry, i: usize) Loc {
 /// that has `o`.
 fn wordPlace(es: []Entry, i: usize, o: *const Cmd, word: ?u16) ?Loc {
     for (es[i + 1 ..], i + 1..) |e, j| {
+        if (e.mode == .skip) continue;
         const root = rootOf(e.lv) orelse continue;
         const ol = lineOf(root, o) orelse continue;
         const l = locate(es, j);
@@ -388,7 +471,7 @@ fn describe(it: *Interp, es: []Entry, i: usize) Error!Value {
         if (l.kind == .source) try out.appendSlice(a, &.{ .{ .str = "file" }, .{ .str = try shownPath(it, l.file) } });
         try out.appendSlice(a, &.{ .{ .str = "cmd" }, .{ .str = if (cmd) |x| x.text else "" } });
     }
-    const f = frameOf(lv);
+    const f = frameOf(it, lv);
     if (f != &it.global and f.ns == null) {
         if (f.lv.proc) |p| switch (f.lv.kind) {
             .proc => if (procName(it, p)) |name| {
@@ -396,7 +479,7 @@ fn describe(it: *Interp, es: []Entry, i: usize) Error!Value {
             },
             .lambda => if (f.argv.len > 1) try out.appendSlice(a, &.{ .{ .str = "lambda" }, f.argv[1] }),
             .method => if (f.lv.method) |m| try oo.frameInfo(it, m, &out),
-            .script, .replace, .words => {},
+            .script, .words => {},
         };
     }
     // The level of the frame, when the frame is in the chain of the
@@ -424,10 +507,11 @@ fn shownPath(it: *Interp, path: []const u8) Error![]const u8 {
 pub fn infoFrame(it: *Interp, argv: []const Value, c: ?*const Cmd) Error!Value {
     if (argv.len > 3) return it.wrongArgs("info frame ?number?");
     const a = it.alloc();
-    const es = try a.alloc(Entry, collect(it, c, &.{}));
-    _ = collect(it, c, es);
+    const es = try a.alloc(Entry, gather(it, &.{}));
+    _ = gather(it, es);
+    classify(es, c);
     var vis: std.ArrayList(usize) = .empty;
-    for (es, 0..) |e, k| if (!e.hidden) try vis.append(a, k);
+    for (es, 0..) |e, k| if (e.mode != .skip and !e.hidden) try vis.append(a, k);
     const top: i64 = @intCast(vis.items.len);
     if (argv.len == 2) return .{ .int = @max(top, 1) };
     const n = try it.int(argv[2]);
@@ -460,14 +544,21 @@ pub fn lambdaOrigin(it: *Interp, p: *Proc, c: *const Cmd) Error!void {
 }
 
 fn keepOrigin(it: *Interp, p: *Proc, c: *const Cmd, word: usize, extra: i64) Error!void {
-    // The place of the newest level needs only the levels below it that
-    // have its script, so a deep stack is cut.
     var buf: [64]Entry = undefined;
-    const n = @min(collect(it, c, &buf), buf.len);
-    if (n == 0) return;
-    const l = locate(buf[0..n], 0);
+    const n = gather(it, &buf);
+    const es = if (n <= buf.len) buf[0..n] else big: {
+        const more = try it.alloc().alloc(Entry, n);
+        _ = gather(it, more);
+        break :big more;
+    };
+    classify(es, c);
+    // The newest level that Tcl has runs the command.
+    const top = for (es, 0..) |e, k| {
+        if (e.mode != .skip) break k;
+    } else return;
+    const l = locate(es, top);
     if (l.kind != .source) return;
-    const root = rootOf(buf[0].lv) orelse return;
+    const root = rootOf(es[top].lv) orelse return;
     const cl = lineOf(root, c) orelse return;
     const line = l.base - 1 + cl - c.line + c.words[word].line + extra;
     if (line <= 0) return;
