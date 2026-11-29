@@ -4186,7 +4186,7 @@ test "exec -vm needs the vm capability, and open |-vm too" {
     try std.testing.expectEqualStrings("bad isolation \"cloud\": must be none or vm", try it.str(it.result));
     try std.testing.expectEqualStrings("x", try it.str(try it.eval("exec -isolation none /bin/echo x")));
     try std.testing.expectError(error.TclError, it.eval("exec -bogus true"));
-    try std.testing.expectEqualStrings("bad option \"-bogus\": must be -ignorestderr, -isolation, -keepnewline, -vm, or --", try it.str(it.result));
+    try std.testing.expectEqualStrings("bad option \"-bogus\": must be -ignorestderr, -keepnewline, or --", try it.str(it.result));
 }
 
 test "file in host mode on Windows: the separator, the native names, the drives, and the file system of the host" {

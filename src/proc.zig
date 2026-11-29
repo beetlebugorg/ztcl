@@ -1377,7 +1377,13 @@ fn cmdExec(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             break;
         } else {
             const used = try whereOption(it, &where, argv, i);
-            if (used == 0) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -ignorestderr, -isolation, -keepnewline, -vm, or --", .{o});
+            // The text of tclsh for the release: the Tcl suite compares
+            // it (exec-14.3). The options of ztcl, -isolation and -vm,
+            // are in the reference of `exec`.
+            if (used == 0) {
+                const list: []const u8 = if (it.tcl == .v8_6) "-ignorestderr, -keepnewline, or --" else "-ignorestderr, -keepnewline, -encoding, or --";
+                return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be {s}", .{ o, list });
+            }
             i += used - 1;
         }
     }
