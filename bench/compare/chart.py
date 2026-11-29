@@ -21,7 +21,6 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 
 LANGS = [
     ("ztcl", "ztcl"),
-    ("ztcl-nojit", "ztcl no JIT"),
     ("tclsh", "tclsh 8.6"),
     ("python", "Python"),
     ("go", "Go"),

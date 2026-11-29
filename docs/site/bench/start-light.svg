@@ -22,36 +22,33 @@
 <text x="76" y="173.7" font-size="11" text-anchor="end" fill="#59636e">12</text>
 <line x1="82" y1="148.0" x2="568" y2="148.0" stroke="#d1d9e0" stroke-width="1"/>
 <text x="76" y="152.0" font-size="11" text-anchor="end" fill="#59636e">14</text>
-<text x="122.5" y="316" font-size="12" text-anchor="middle" fill="#1f2328">ztcl</text>
-<rect x="97.4" y="276.9" width="50.2" height="23.1" fill="#0969da"/>
-<line x1="122.5" y1="277.4" x2="122.5" y2="275.2" stroke="#1f2328" stroke-width="1.5"/>
-<line x1="117.5" y1="277.4" x2="127.5" y2="277.4" stroke="#1f2328" stroke-width="1.5"/>
-<line x1="117.5" y1="275.2" x2="127.5" y2="275.2" stroke="#1f2328" stroke-width="1.5"/>
-<text x="122.5" y="269.2" font-size="12" font-weight="600" text-anchor="middle" fill="#1f2328">2.13</text>
-<text x="203.5" y="316" font-size="12" text-anchor="middle" fill="#1f2328">ztcl no JIT</text>
-<rect x="178.4" y="278.5" width="50.2" height="21.5" fill="#54aeff"/>
-<text x="203.5" y="271.6" font-size="12" font-weight="600" text-anchor="middle" fill="#1f2328">1.98</text>
-<text x="284.5" y="316" font-size="12" text-anchor="middle" fill="#1f2328">tclsh 8.6</text>
-<rect x="259.4" y="267.9" width="50.2" height="32.1" fill="#6e7781"/>
-<line x1="284.5" y1="268.1" x2="284.5" y2="265.7" stroke="#1f2328" stroke-width="1.5"/>
-<line x1="279.5" y1="268.1" x2="289.5" y2="268.1" stroke="#1f2328" stroke-width="1.5"/>
-<line x1="279.5" y1="265.7" x2="289.5" y2="265.7" stroke="#1f2328" stroke-width="1.5"/>
-<text x="284.5" y="259.7" font-size="12" font-weight="600" text-anchor="middle" fill="#1f2328">2.96</text>
-<text x="365.5" y="316" font-size="12" text-anchor="middle" fill="#1f2328">Python</text>
-<rect x="340.4" y="170.5" width="50.2" height="129.5" fill="#9a6700"/>
-<line x1="365.5" y1="173.0" x2="365.5" y2="168.5" stroke="#1f2328" stroke-width="1.5"/>
-<line x1="360.5" y1="173.0" x2="370.5" y2="173.0" stroke="#1f2328" stroke-width="1.5"/>
-<line x1="360.5" y1="168.5" x2="370.5" y2="168.5" stroke="#1f2328" stroke-width="1.5"/>
-<text x="365.5" y="162.5" font-size="12" font-weight="600" text-anchor="middle" fill="#1f2328">11.9</text>
-<text x="446.5" y="316" font-size="12" text-anchor="middle" fill="#1f2328">Go</text>
-<rect x="421.4" y="279.3" width="50.2" height="20.7" fill="#1a7f37" fill-opacity="0.35" stroke="#1a7f37" stroke-width="2" stroke-dasharray="4 3"/>
-<line x1="446.5" y1="280.5" x2="446.5" y2="276.9" stroke="#1f2328" stroke-width="1.5"/>
-<line x1="441.5" y1="280.5" x2="451.5" y2="280.5" stroke="#1f2328" stroke-width="1.5"/>
-<line x1="441.5" y1="276.9" x2="451.5" y2="276.9" stroke="#1f2328" stroke-width="1.5"/>
-<text x="446.5" y="270.9" font-size="12" font-weight="600" text-anchor="middle" fill="#1f2328">1.91</text>
-<text x="527.5" y="316" font-size="12" text-anchor="middle" fill="#1f2328">Zig</text>
-<rect x="502.4" y="286.1" width="50.2" height="13.9" fill="#bc4c00"/>
-<text x="527.5" y="279.8" font-size="12" font-weight="600" text-anchor="middle" fill="#1f2328">1.28</text>
+<text x="130.6" y="316" font-size="12" text-anchor="middle" fill="#1f2328">ztcl</text>
+<rect x="100.5" y="276.9" width="60.3" height="23.1" fill="#0969da"/>
+<line x1="130.6" y1="277.4" x2="130.6" y2="275.2" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="125.6" y1="277.4" x2="135.6" y2="277.4" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="125.6" y1="275.2" x2="135.6" y2="275.2" stroke="#1f2328" stroke-width="1.5"/>
+<text x="130.6" y="269.2" font-size="12" font-weight="600" text-anchor="middle" fill="#1f2328">2.13</text>
+<text x="227.8" y="316" font-size="12" text-anchor="middle" fill="#1f2328">tclsh 8.6</text>
+<rect x="197.7" y="267.9" width="60.3" height="32.1" fill="#6e7781"/>
+<line x1="227.8" y1="268.1" x2="227.8" y2="265.7" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="222.8" y1="268.1" x2="232.8" y2="268.1" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="222.8" y1="265.7" x2="232.8" y2="265.7" stroke="#1f2328" stroke-width="1.5"/>
+<text x="227.8" y="259.7" font-size="12" font-weight="600" text-anchor="middle" fill="#1f2328">2.96</text>
+<text x="325.0" y="316" font-size="12" text-anchor="middle" fill="#1f2328">Python</text>
+<rect x="294.9" y="170.5" width="60.3" height="129.5" fill="#9a6700"/>
+<line x1="325.0" y1="173.0" x2="325.0" y2="168.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="320.0" y1="173.0" x2="330.0" y2="173.0" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="320.0" y1="168.5" x2="330.0" y2="168.5" stroke="#1f2328" stroke-width="1.5"/>
+<text x="325.0" y="162.5" font-size="12" font-weight="600" text-anchor="middle" fill="#1f2328">11.9</text>
+<text x="422.2" y="316" font-size="12" text-anchor="middle" fill="#1f2328">Go</text>
+<rect x="392.1" y="279.3" width="60.3" height="20.7" fill="#1a7f37" fill-opacity="0.35" stroke="#1a7f37" stroke-width="2" stroke-dasharray="4 3"/>
+<line x1="422.2" y1="280.5" x2="422.2" y2="276.9" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="417.2" y1="280.5" x2="427.2" y2="280.5" stroke="#1f2328" stroke-width="1.5"/>
+<line x1="417.2" y1="276.9" x2="427.2" y2="276.9" stroke="#1f2328" stroke-width="1.5"/>
+<text x="422.2" y="270.9" font-size="12" font-weight="600" text-anchor="middle" fill="#1f2328">1.91</text>
+<text x="519.4" y="316" font-size="12" text-anchor="middle" fill="#1f2328">Zig</text>
+<rect x="489.3" y="286.1" width="60.3" height="13.9" fill="#bc4c00"/>
+<text x="519.4" y="279.8" font-size="12" font-weight="600" text-anchor="middle" fill="#1f2328">1.28</text>
 <rect x="20" y="369" width="14" height="12" fill="#59636e" fill-opacity="0.35" stroke="#59636e" stroke-width="2" stroke-dasharray="4 3"/>
 <text x="40" y="380" font-size="12" fill="#59636e">A pale, dashed bar is noisy: its interquartile range is over 10 % of its median.</text>
 <text x="40" y="397" font-size="12" fill="#59636e">Data: bench/compare/results.tsv.</text>
