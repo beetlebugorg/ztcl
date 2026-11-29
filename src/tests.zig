@@ -5613,3 +5613,17 @@ test "info frame: levels, places, and coroutines" {
         .{ "dict get [coroutine X coroutine Y info frame 0] cmd", "coroutine X coroutine Y info frame 0" },
     });
 }
+
+test "the collector keeps the scripts of the levels of info frame" {
+    try gcSame(
+        \\set r {}
+        \\for {set i 0} {$i < 20} {incr i} {
+        \\    eval [list proc p$i {} {set junk [string repeat x 50]; info frame 0}]
+        \\    set junk [string repeat x 60]
+        \\    lappend r [dict get [p$i] line] [info frame]
+        \\}
+        \\proc q {} {eval {set x [string repeat y 40]; proc g {} {string repeat w 30; info frame 0}; g}}
+        \\lappend r [q] [eval {string repeat z 30; info frame}]
+        \\set r
+    , 1);
+}
