@@ -28,6 +28,8 @@
 //!   the capability `channels`. With no channel, no name finds one.
 //! - `linear` runs its parts on at most `Interp.tensor_threads` threads.
 //!   The bits and the charge do not depend on the count.
+//! - `concat` to a tensor of `reserve` writes the new rows in the spare
+//!   room of its block when no other tensor extends past it (`tv.Room`).
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -98,6 +100,7 @@ const subs = [_]Sub{
     .{ .name = "rows", .f = cmdRows },
     .{ .name = "gather", .f = cmdGather },
     .{ .name = "concat", .f = cmdConcat },
+    .{ .name = "reserve", .f = cmdReserve },
     .{ .name = "cast", .f = cmdCast },
     .{ .name = "transpose", .f = cmdTranspose },
     .{ .name = "rowbytes", .f = cmdRowbytes },
@@ -136,6 +139,13 @@ const subs = [_]Sub{
     .{ .name = "prod", .f = Red(.prod, "prod") },
     .{ .name = "matmul", .f = cmdMatmul },
     .{ .name = "linear", .f = cmdLinear },
+    .{ .name = "attention", .f = cmdAttention },
+    .{ .name = "rmsnorm", .f = cmdRmsnorm },
+    .{ .name = "rope", .f = cmdRope },
+    .{ .name = "argsort", .f = cmdArgsort },
+    .{ .name = "cumsum", .f = cmdCumsum },
+    .{ .name = "where", .f = cmdWhere },
+    .{ .name = "above", .f = cmdAbove },
     .{ .name = "softmax", .f = Soft(true, "softmax") },
     .{ .name = "logsoftmax", .f = Soft(false, "logsoftmax") },
     .{ .name = "pick", .f = cmdPick },
@@ -806,13 +816,50 @@ fn cmdConcat(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var dims: Dims = .{ .n = first.rank };
     @memcpy(dims.d[0..first.rank], first.dims());
     dims.d[0] = std.math.cast(u32, rows) orelse return fail(it, "tensor concat: the result is too large", .{});
-    const o = try newT(it, first.dtype, dims.slice());
-    try charge(it, o.count, W.copy);
+    // The charge is the charge of a copy of each element, also for an
+    // append in place, so it depends on the shapes only.
+    const total = tv.countOf(dims.slice()) orelse return fail(it, "tensor: the shape {{{s}}} is too large", .{try dimsText(it, dims.slice())});
+    try charge(it, total, W.copy);
+    if (ts.len == 2 and first.room != null) {
+        if (try tv.appendInPlace(it.alloc(), first, ts[1].bytes(), dims.slice())) |o| return ret(o);
+    }
+    // A tensor with room gives a result with room: twice its count, so
+    // a run of appends copies each element a bounded count of times.
+    const o = if (first.room != null)
+        tv.createRoom(it.alloc(), first.dtype, dims.slice(), total *| 2) catch |e| switch (e) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.TooLarge => return fail(it, "tensor concat: the result is too large", .{}),
+        }
+    else
+        try newT(it, first.dtype, dims.slice());
     var at: usize = 0;
     for (ts) |t| {
         @memcpy(o.data[at..][0..t.bytes().len], t.bytes());
         at += t.bytes().len;
     }
+    return ret(o);
+}
+
+/// tensor reserve T ROWS: a copy of T in a block with room for ROWS rows
+/// of its first axis. The value is the same as T. A `concat` of the copy
+/// and one more tensor then writes the new rows after the old ones with
+/// no copy of the old rows (`tv.Room`), while no other tensor ends there.
+fn cmdReserve(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    try arity(it, argv, 2, "reserve tensor rows");
+    const t = try tensorOf(it, argv[1]);
+    if (t.rank == 0) return fail(it, "tensor reserve: the tensor has rank 0", .{});
+    const rows = try it.int(argv[2]);
+    if (rows < t.shape[0] or rows > std.math.maxInt(u32)) return fail(it, "tensor reserve: the count of rows {d} is outside {d}..4294967295", .{ rows, t.shape[0] });
+    var full: Dims = .{ .n = t.rank };
+    @memcpy(full.d[0..t.rank], t.dims());
+    full.d[0] = @intCast(rows);
+    const cap = tv.countOf(full.slice()) orelse return fail(it, "tensor: the shape {{{s}}} is too large", .{try dimsText(it, full.slice())});
+    try charge(it, cap, W.copy);
+    const o = tv.createRoom(it.alloc(), t.dtype, t.dims(), cap) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.TooLarge => return fail(it, "tensor: the shape {{{s}}} is too large", .{try dimsText(it, full.slice())}),
+    };
+    @memcpy(o.bytes(), t.bytes());
     return ret(o);
 }
 
@@ -1120,6 +1167,174 @@ fn cmdLinear(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     o.plainNans();
     return ret(o);
+}
+
+/// tensor attention Q K V SCALE: the attention of one query row of each
+/// head over a key-value cache, with the bits of the steps of
+/// `k.attention` as separate tensor commands.
+fn cmdAttention(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    try arity(it, argv, 4, "attention q k v scale");
+    const q = try tensorOf(it, argv[1]);
+    const kc = try tensorOf(it, argv[2]);
+    const vc = try tensorOf(it, argv[3]);
+    const scale = try number(it, argv[4]);
+    if (q.dtype != kc.dtype or q.dtype != vc.dtype) return fail(it, "tensor attention: the tensors differ in dtype", .{});
+    if (q.dtype == .i32) return fail(it, "tensor attention: the operation needs a float dtype", .{});
+    if (q.rank != 2 or kc.rank != 3 or !std.mem.eql(u32, kc.dims(), vc.dims()) or kc.shape[2] != q.shape[1] or kc.shape[1] == 0 or q.shape[0] % kc.shape[1] != 0) {
+        return fail(it, "tensor attention: the shapes {{{s}}}, {{{s}}}, and {{{s}}} do not match: the command needs q {{H hs}} and k and v {{n Hk hs}}, with H a multiple of Hk", .{ try dimsText(it, q.dims()), try dimsText(it, kc.dims()), try dimsText(it, vc.dims()) });
+    }
+    const heads = q.shape[0];
+    const hs = q.shape[1];
+    const n = kc.shape[0];
+    if (n == 0) return fail(it, "tensor attention: the cache is empty", .{});
+    const o = try newT(it, q.dtype, q.dims());
+    const pairs = @as(usize, heads) *| n;
+    try charge(it, pairs *| hs *| 4, W.cheap);
+    try charge(it, pairs *| 2, W.math);
+    const sc = try newT(it, q.dtype, &.{ heads, n });
+    const acc = try it.alloc().alloc(f64, @max(hs, 1));
+    switch (q.dtype) {
+        inline .f32, .f64 => |d| {
+            const T = comptime d.Elem();
+            k.attention(T, P(T, q), P(T, kc), P(T, vc), P(T, o), P(T, sc), acc.ptr, heads, kc.shape[1], n, hs, @floatCast(scale));
+        },
+        .i32 => unreachable,
+    }
+    o.plainNans();
+    return ret(o);
+}
+
+/// tensor rmsnorm X W EPS: each row x of X times r = 1 / sqrt(mean(x * x)
+/// + EPS), then times W, with the bits of `mul [mul X R] W`, where R is
+/// `[expr {1.0 / sqrt([item [mean [square X]]] + EPS)}]` for the row.
+fn cmdRmsnorm(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    try arity(it, argv, 3, "rmsnorm x w eps");
+    const x = try tensorOf(it, argv[1]);
+    const w = try tensorOf(it, argv[2]);
+    const eps = try number(it, argv[3]);
+    if (x.dtype != w.dtype) return fail(it, "tensor rmsnorm: the dtypes {s} and {s} differ", .{ x.dtype.name(), w.dtype.name() });
+    if (x.dtype == .i32) return fail(it, "tensor rmsnorm: the operation needs a float dtype", .{});
+    if (x.rank == 0 or w.rank != 1 or w.shape[0] != x.shape[x.rank - 1] or w.shape[0] == 0) {
+        return fail(it, "tensor rmsnorm: the shapes {{{s}}} and {{{s}}} do not match: W is one row of X", .{ try dimsText(it, x.dims()), try dimsText(it, w.dims()) });
+    }
+    const o = try newT(it, x.dtype, x.dims());
+    try charge(it, x.count, 4 * W.cheap);
+    const d = w.shape[0];
+    switch (x.dtype) {
+        inline .f32, .f64 => |dt| {
+            const T = comptime dt.Elem();
+            k.rmsnorm(T, P(T, x), P(T, w), P(T, o), x.count / d, d, eps);
+        },
+        .i32 => unreachable,
+    }
+    o.plainNans();
+    return ret(o);
+}
+
+/// tensor rope X COS SIN: X * COS + swap(X) * SIN, where swap(X) swaps
+/// each pair of elements 2i and 2i + 1 of the last axis. COS and SIN have
+/// the shape of X. The bits are those of `add [mul X COS] [mul S SIN]`
+/// with S the swapped X.
+fn cmdRope(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    try arity(it, argv, 3, "rope x cos sin");
+    const x = try tensorOf(it, argv[1]);
+    const c = try tensorOf(it, argv[2]);
+    const sn = try tensorOf(it, argv[3]);
+    if (x.dtype != c.dtype or x.dtype != sn.dtype) return fail(it, "tensor rope: the tensors differ in dtype", .{});
+    if (x.dtype == .i32) return fail(it, "tensor rope: the operation needs a float dtype", .{});
+    if (x.rank == 0 or x.shape[x.rank - 1] % 2 != 0 or !std.mem.eql(u32, x.dims(), c.dims()) or !std.mem.eql(u32, x.dims(), sn.dims())) {
+        return fail(it, "tensor rope: the shapes {{{s}}}, {{{s}}}, and {{{s}}} do not match: the three need one shape with an even last axis", .{ try dimsText(it, x.dims()), try dimsText(it, c.dims()), try dimsText(it, sn.dims()) });
+    }
+    const o = try newT(it, x.dtype, x.dims());
+    try charge(it, x.count, 3 * W.cheap);
+    switch (x.dtype) {
+        inline .f32, .f64 => |dt| {
+            const T = comptime dt.Elem();
+            k.rope(T, P(T, x), P(T, c), P(T, sn), P(T, o), x.count);
+        },
+        .i32 => unreachable,
+    }
+    o.plainNans();
+    return ret(o);
+}
+
+// ---- Order and search ----
+
+fn rank1(it: *Interp, t: *const Tensor, comptime who: []const u8) Error!void {
+    if (t.rank != 1) return fail(it, "tensor " ++ who ++ ": the tensor has rank {d}, and the command needs rank 1", .{t.rank});
+    if (t.count > std.math.maxInt(i32)) return fail(it, "tensor " ++ who ++ ": the tensor has more than 2**31 - 1 elements", .{});
+}
+
+/// tensor argsort T ?-decreasing?: the indices of the elements of T in
+/// rising order, or in falling order with -decreasing. The sort is
+/// stable: equal elements keep the order of their indices. A NaN goes
+/// after each number in both orders.
+fn cmdArgsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2 and argv.len != 3) return it.wrongArgs("ztcl::tensor argsort tensor ?-decreasing?");
+    var down = false;
+    if (argv.len == 3) {
+        const o = try it.str(argv[2]);
+        if (!eql(o, "-decreasing")) return fail(it, "tensor argsort: unknown option \"{s}\"", .{o});
+        down = true;
+    }
+    const t = try tensorOf(it, argv[1]);
+    try rank1(it, t, "argsort");
+    const o = try newT(it, .i32, &.{@intCast(t.count)});
+    const lg: usize = if (t.count < 2) 1 else std.math.log2_int_ceil(usize, t.count);
+    try charge(it, t.count *| lg, W.cheap);
+    switch (t.dtype) {
+        inline else => |d| k.argsort(d.Elem(), P(d.Elem(), t), o.items(i32), down),
+    }
+    return ret(o);
+}
+
+/// tensor cumsum T: the running sum along the last axis. A sum of f32
+/// elements adds in an f64 accumulator, as `sum` does, and each output
+/// rounds to f32. An i32 sum wraps.
+fn cmdCumsum(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    try arity(it, argv, 1, "cumsum tensor");
+    const t = try tensorOf(it, argv[1]);
+    if (t.rank == 0) return fail(it, "tensor cumsum: the tensor has rank 0", .{});
+    const o = try newT(it, t.dtype, t.dims());
+    try charge(it, t.count, W.cheap);
+    const n = t.shape[t.rank - 1];
+    if (o.count > 0) switch (t.dtype) {
+        inline else => |d| k.cumsum(d.Elem(), P(d.Elem(), t), P(d.Elem(), o), t.count / n, n),
+    };
+    o.plainNans();
+    return ret(o);
+}
+
+/// tensor where T: the indices of the elements of T that are not 0, in
+/// rising order, as an i32 tensor of rank 1. A NaN is not 0.
+fn cmdWhere(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    try arity(it, argv, 1, "where tensor");
+    const t = try tensorOf(it, argv[1]);
+    try rank1(it, t, "where");
+    try charge(it, t.count, W.cheap);
+    const n = switch (t.dtype) {
+        inline else => |d| k.countNonzero(d.Elem(), P(d.Elem(), t), t.count),
+    };
+    const o = try newT(it, .i32, &.{@intCast(n)});
+    switch (t.dtype) {
+        inline else => |d| k.nonzero(d.Elem(), P(d.Elem(), t), t.count, o.items(i32)),
+    }
+    return ret(o);
+}
+
+/// tensor above T X: the first index i with T[i] > X, or the size of T
+/// when no element is above X. For a T in rising order, such as a
+/// cumulative sum, it is the place of X in T.
+fn cmdAbove(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    try arity(it, argv, 2, "above tensor x");
+    const t = try tensorOf(it, argv[1]);
+    try rank1(it, t, "above");
+    const x = try number(it, argv[2]);
+    try charge(it, t.count, W.cheap);
+    const i = switch (t.dtype) {
+        inline else => |d| k.firstAbove(d.Elem(), P(d.Elem(), t), t.count, x),
+    };
+    return .{ .int = @intCast(i) };
 }
 
 // ---- Reductions ----

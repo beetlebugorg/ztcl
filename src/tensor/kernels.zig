@@ -22,7 +22,17 @@
 //!   run on each thread (`pool.zig`).
 //! - `reduce` works on the view (outer, n, inner): it reduces the middle
 //!   axis. A sum of f32 values uses an f64 accumulator, from the first
-//!   element to the last.
+//!   element to the last. A sum with inner > 1 walks the rows of the
+//!   middle axis in memory order with one accumulator for each inner
+//!   element, in the same order for each element.
+//! - `logsoftmax` of f32 computes 8 exponentials at once with `expF32x8`,
+//!   a vector form of the expf of compiler-rt with the same operations in
+//!   the same order, so each lane has the bits of `@exp`. A lane that
+//!   needs a special path sends its block of 8 to `@exp`.
+//!   `exp` and `sigmoid` of f32 use it too.
+//! - `attention` runs the steps of the attention of one query row over a
+//!   cache with the operations of the separate commands in their order.
+//! - `argsort` is the stable block sort of the standard library.
 //! - `sumFast` is the opt-in sum of `tensor sum -fast`: 16 accumulators in
 //!   f64 (two vectors of 8 lanes), lane i adds the elements i, i + 16,
 //!   i + 32, and so on, then the lanes add in a fixed tree. The order is
@@ -233,7 +243,21 @@ pub fn unop(comptime T: type, op: UnOp, a: [*]const T, out: [*]T, n: usize) bool
     }
     switch (op) {
         inline else => |o| {
-            for (0..n) |j| out[j] = un(T, o, a[j]);
+            var j0: usize = 0;
+            if (T == f32 and vexp and (o == .exp or o == .sigmoid)) {
+                // 8 lanes of `expF32x8`, with the operations of `un`.
+                const V = @Vector(8, f32);
+                const one: V = @splat(1);
+                while (j0 + 8 <= n) : (j0 += 8) {
+                    const x: V = a[j0..][0..8].*;
+                    if (expF32x8(if (o == .exp) x else -x)) |e| {
+                        out[j0..][0..8].* = if (o == .exp) e else one / (one + e);
+                    } else {
+                        inline for (0..8) |l| out[j0 + l] = un(T, o, x[l]);
+                    }
+                }
+            }
+            for (j0..n) |j| out[j] = un(T, o, a[j]);
         },
     }
     return true;
@@ -415,6 +439,66 @@ inline fn transposeV(comptime T: type, comptime vl: usize, r: [vl]@Vector(vl, T)
     return o;
 }
 
+/// The indices 0..n-1 in the order of the elements of `a`: a stable
+/// sort (`std.sort.block`), rising or falling. A NaN goes last.
+pub fn argsort(comptime T: type, a: [*]const T, out: []i32, down: bool) void {
+    for (out, 0..) |*o, i| o.* = @intCast(i);
+    const Ctx = struct {
+        a: [*]const T,
+        down: bool,
+        fn less(c: @This(), x: i32, y: i32) bool {
+            const u = c.a[@intCast(x)];
+            const v = c.a[@intCast(y)];
+            if (comptime !isInt(T)) {
+                if (v != v) return u == u;
+                if (u != u) return false;
+            }
+            return if (c.down) u > v else u < v;
+        }
+    };
+    std.sort.block(i32, out, Ctx{ .a = a, .down = down }, Ctx.less);
+}
+
+/// The running sum of each row of `n` elements. The f32 sum adds in f64.
+pub fn cumsum(comptime T: type, a: [*]const T, out: [*]T, rows: usize, n: usize) void {
+    const int = comptime isInt(T);
+    const Acc = if (int) i32 else f64;
+    for (0..rows) |r| {
+        var s: Acc = 0;
+        for (0..n) |j| {
+            const v = a[r * n + j];
+            if (int) s +%= v else s += v;
+            out[r * n + j] = if (int) s else @floatCast(s);
+        }
+    }
+}
+
+pub fn countNonzero(comptime T: type, a: [*]const T, n: usize) usize {
+    var c: usize = 0;
+    for (0..n) |j| c += @intFromBool(a[j] != 0);
+    return c;
+}
+
+pub fn nonzero(comptime T: type, a: [*]const T, n: usize, out: []i32) void {
+    var c: usize = 0;
+    for (0..n) |j| {
+        if (a[j] != 0) {
+            out[c] = @intCast(j);
+            c += 1;
+        }
+    }
+}
+
+/// The first index with a[i] > x, or n. The compare is in f64, which
+/// holds each element of the three dtypes exactly.
+pub fn firstAbove(comptime T: type, a: [*]const T, n: usize, x: f64) usize {
+    for (0..n) |j| {
+        const v: f64 = if (comptime isInt(T)) @floatFromInt(a[j]) else a[j];
+        if (v > x) return j;
+    }
+    return n;
+}
+
 pub fn transpose(comptime T: type, a: [*]const T, out: [*]T, rows: usize, cols: usize) void {
     for (0..rows) |r| {
         for (0..cols) |c| out[c * rows + r] = a[r * cols + c];
@@ -430,6 +514,7 @@ pub fn meanInt(s: i32, n: usize) i32 {
 pub fn reduce(comptime T: type, op: RedOp, a: [*]const T, out: [*]T, outer: usize, n: usize, inner: usize) void {
     const int = comptime isInt(T);
     const Acc = if (int) i32 else f64;
+    if ((op == .sum or op == .mean) and inner > 1) return sumInner(T, op == .mean, a, out, outer, n, inner);
     for (0..outer) |o| {
         for (0..inner) |i| {
             const base = o * n * inner + i;
@@ -473,6 +558,38 @@ pub fn reduce(comptime T: type, op: RedOp, a: [*]const T, out: [*]T, outer: usiz
     }
 }
 
+/// The sum (or the mean) over the middle axis of (outer, n, inner) for
+/// inner > 1. The loop runs along the rows of the middle axis, so it reads
+/// the memory in order, with one accumulator for each of up to 256
+/// elements of the inner axis. Each output adds its elements from j = 0
+/// up, as in `reduce`, so the bits are the same.
+fn sumInner(comptime T: type, mean: bool, a: [*]const T, out: [*]T, outer: usize, n: usize, inner: usize) void {
+    const int = comptime isInt(T);
+    const Acc = if (int) i32 else f64;
+    const w = 256;
+    var acc: [w]Acc = undefined;
+    for (0..outer) |o| {
+        var c0: usize = 0;
+        while (c0 < inner) : (c0 += w) {
+            const cw = @min(w, inner - c0);
+            @memset(acc[0..cw], 0);
+            for (0..n) |j| {
+                const row = a + o * n * inner + j * inner + c0;
+                for (acc[0..cw], 0..) |*s, l| {
+                    if (int) s.* +%= row[l] else s.* += row[l];
+                }
+            }
+            for (acc[0..cw], 0..) |s0, l| {
+                var s = s0;
+                if (mean and n != 0) {
+                    if (int) s = meanInt(s, n) else s /= @floatFromInt(n);
+                }
+                out[o * inner + c0 + l] = if (int) s else @floatCast(s);
+            }
+        }
+    }
+}
+
 /// The log of the softmax along the rows, or the softmax with `plain`.
 pub fn logsoftmax(comptime T: type, a: [*]const T, out: [*]T, rows: usize, cols: usize, plain: bool) void {
     for (0..rows) |r| {
@@ -483,7 +600,22 @@ pub fn logsoftmax(comptime T: type, a: [*]const T, out: [*]T, rows: usize, cols:
             if (x[c] > m) m = x[c];
         }
         var s: T = 0;
-        for (0..cols) |c| {
+        var c0: usize = 0;
+        if (T == f32 and vexp) {
+            const V = @Vector(8, f32);
+            const mv: V = @splat(m);
+            while (c0 + 8 <= cols) : (c0 += 8) {
+                const d = @as(V, x[c0..][0..8].*) - mv;
+                const e: [8]f32 = if (expF32x8(d)) |v| v else blk: {
+                    var t: [8]f32 = undefined;
+                    inline for (0..8) |l| t[l] = @exp(d[l]);
+                    break :blk t;
+                };
+                y[c0..][0..8].* = e;
+                inline for (0..8) |l| s += e[l];
+            }
+        }
+        for (c0..cols) |c| {
             const e = @exp(x[c] - m);
             y[c] = e;
             s += e;
@@ -494,6 +626,194 @@ pub fn logsoftmax(comptime T: type, a: [*]const T, out: [*]T, rows: usize, cols:
             const ls = @log(s);
             for (0..cols) |c| y[c] = x[c] - m - ls;
         }
+    }
+}
+
+/// True when `@exp` of f32 is the code of compiler-rt (`exp_f32`, a port
+/// of the expf of musl), so `expF32x8` gives its bits. A build that links
+/// libc calls the libm of the host, and then the kernels call `@exp`.
+const vexp = !@import("builtin").link_libc;
+
+/// `exp_f32` of compiler-rt on 8 lanes, with the same operations in f32
+/// in the same order, so each lane has the bits of the scalar function.
+/// The branches of the scalar code are selects of lanes. Gives null when
+/// a lane needs a path that the vector code does not have: |x| at or
+/// above 87.33 (an overflow, an underflow, an infinity, or a NaN), or a
+/// result that can be below the least normal f32.
+fn expF32x8(x: @Vector(8, f32)) ?@Vector(8, f32) {
+    const V = @Vector(8, f32);
+    const U = @Vector(8, u32);
+    const I = @Vector(8, i32);
+    const ln2hi: V = @splat(6.9314575195e-1);
+    const ln2lo: V = @splat(1.4286067653e-6);
+    const invln2: V = @splat(1.4426950216e+0);
+    const P1: V = @splat(1.6666625440e-1);
+    const P2: V = @splat(-2.7667332906e-3);
+    const bits: U = @bitCast(x);
+    const hx = bits & @as(U, @splat(0x7FFFFFFF));
+    if (@reduce(.Or, hx >= @as(U, @splat(0x42AEAC50)))) return null;
+    const neg = (bits >> @splat(31)) == @as(U, @splat(1));
+    const half = @select(f32, neg, @as(V, @splat(-0.5)), @as(V, @splat(0.5)));
+    const kbig: I = @intFromFloat(invln2 * x + half);
+    const kmid = @select(i32, neg, @as(I, @splat(-1)), @as(I, @splat(1)));
+    const big = hx > @as(U, @splat(0x3F851592));
+    const mid = hx > @as(U, @splat(0x3EB17218));
+    const k = @select(i32, big, kbig, @select(i32, mid, kmid, @as(I, @splat(0))));
+    if (@reduce(.Or, k < @as(I, @splat(-125)))) return null;
+    const fk: V = @floatFromInt(k);
+    const hi = x - fk * ln2hi;
+    const lo = fk * ln2lo;
+    const xr = hi - lo;
+    const xx = xr * xr;
+    const one: V = @splat(1);
+    const two: V = @splat(2);
+    const c = xr - xx * (P1 + xx * P2);
+    const y = one + (xr * c / (two - c) - lo + hi);
+    const scale: V = @bitCast((k + @as(I, @splat(127))) << @splat(23));
+    const tiny = hx <= @as(U, @splat(0x39000000));
+    return @select(f32, tiny, one + x, y * scale);
+}
+
+test "the vector exp has the bits of @exp" {
+    if (!vexp) return;
+    var prng = std.Random.DefaultPrng.init(3);
+    const r = prng.random();
+    var i: usize = 0;
+    var n_vec: usize = 0;
+    while (i < 400000) : (i += 1) {
+        var v: @Vector(8, f32) = undefined;
+        inline for (0..8) |l| {
+            v[l] = switch (i % 4) {
+                0 => (r.float(f32) - 0.5) * 200,
+                1 => (r.float(f32) - 0.5) * 4,
+                2 => @bitCast(r.int(u32)),
+                else => -r.float(f32) * 90,
+            };
+        }
+        const got = expF32x8(v) orelse continue;
+        n_vec += 1;
+        inline for (0..8) |l| {
+            try std.testing.expectEqual(@as(u32, @bitCast(@exp(v[l]))), @as(u32, @bitCast(got[l])));
+        }
+    }
+    try std.testing.expect(n_vec > 100000);
+    // Each f32 from -87 to 87 in steps of 2**-10, and the edges of the paths.
+    var x: f32 = -87.0;
+    while (x < 87.0) : (x += 1.0 / 1024.0) {
+        var v: @Vector(8, f32) = undefined;
+        inline for (0..8) |l| v[l] = x + @as(f32, @floatFromInt(l)) * (1.0 / 8192.0);
+        const got = expF32x8(v) orelse continue;
+        inline for (0..8) |l| try std.testing.expectEqual(@as(u32, @bitCast(@exp(v[l]))), @as(u32, @bitCast(got[l])));
+    }
+    for ([_]u32{ 0x3EB17218, 0x3EB17219, 0x3F851592, 0x3F851593, 0x39000000, 0x39000001, 0, 0x80000000, 0x42AEAC4F }) |b| {
+        inline for (.{ 0, 0x80000000 }) |sg| {
+            const v: @Vector(8, f32) = @splat(@bitCast(b | sg));
+            if (expF32x8(v)) |got| try std.testing.expectEqual(@as(u32, @bitCast(@exp(v[0]))), @as(u32, @bitCast(got[0])));
+        }
+    }
+}
+
+/// The attention of one query row of each head over a cache: q (H by
+/// hs), k and v (n by hk by hs), out (H by hs). Head h reads the cache
+/// head h / (H / hk). The steps have the bits of these tensor commands:
+/// - the score s[h, t] = (the sum over d of q[h, d] * k[t, h, d]) * scale,
+///   with each product in T, the sum from d = 0 up in an f64 accumulator
+///   that rounds to T (as `sum`), and the multiply by scale in T;
+/// - the softmax of each row s[h, 0..n] (`logsoftmax` with `plain`);
+/// - out[h, d] = the sum over t of s[h, t] * v[t, h, d], each product in
+///   T, the sum from t = 0 up in an f64 accumulator that rounds to T.
+/// `sc` has room for H * n scores and `acc` for hs sums.
+pub fn attention(comptime T: type, q: [*]const T, kc: [*]const T, vc: [*]const T, out: [*]T, sc: [*]T, acc: [*]f64, heads: usize, hk: usize, n: usize, hs: usize, scale: T) void {
+    const rep = heads / hk;
+    const row = hk * hs;
+    for (0..heads) |h| {
+        const qh = q + h * hs;
+        const off = (h / rep) * hs;
+        const sh = sc + h * n;
+        var t0: usize = 0;
+        if (T == f32) {
+            // 8 positions at once: the products of 8 rows of k and a
+            // vector of q, transposed in registers, so lane l adds the
+            // products of position t0 + l from d = 0 up, in f64.
+            const V = @Vector(8, f32);
+            const D = @Vector(4, f64);
+            while (t0 + 8 <= n) : (t0 += 8) {
+                var lo: D = @splat(0);
+                var hi: D = @splat(0);
+                var d: usize = 0;
+                while (d + 8 <= hs) : (d += 8) {
+                    const qv: V = qh[d..][0..8].*;
+                    var p: [8]V = undefined;
+                    inline for (0..8) |l| p[l] = @as(V, (kc + (t0 + l) * row + off + d)[0..8].*) * qv;
+                    const tp = transposeV(f32, 8, p);
+                    inline for (0..8) |e| {
+                        lo += @as(D, @floatCast(@shuffle(f32, tp[e], undefined, [4]i32{ 0, 1, 2, 3 })));
+                        hi += @as(D, @floatCast(@shuffle(f32, tp[e], undefined, [4]i32{ 4, 5, 6, 7 })));
+                    }
+                }
+                inline for (0..8) |l| {
+                    var s: f64 = if (l < 4) lo[l] else hi[l - 4];
+                    const kt = kc + (t0 + l) * row + off;
+                    for (d..hs) |dd| s += bin(T, .mul, kt[dd], qh[dd]);
+                    sh[t0 + l] = bin(T, .mul, @as(T, @floatCast(s)), scale);
+                }
+            }
+        }
+        for (t0..n) |t| {
+            const kt = kc + t * row + off;
+            var s: f64 = 0;
+            for (0..hs) |d| s += bin(T, .mul, kt[d], qh[d]);
+            sh[t] = bin(T, .mul, @as(T, @floatCast(s)), scale);
+        }
+    }
+    logsoftmax(T, sc, sc, heads, n, true);
+    for (0..heads) |h| {
+        const off = (h / rep) * hs;
+        const sh = sc + h * n;
+        @memset(acc[0..hs], 0);
+        for (0..n) |t| {
+            const vt = vc + t * row + off;
+            const w = sh[t];
+            var d: usize = 0;
+            if (T == f32) {
+                const V = @Vector(8, f32);
+                const D = @Vector(4, f64);
+                const wv: V = @splat(w);
+                while (d + 8 <= hs) : (d += 8) {
+                    const pr = wv * @as(V, vt[d..][0..8].*);
+                    acc[d..][0..4].* = @as(D, acc[d..][0..4].*) + @as(D, @floatCast(@shuffle(f32, pr, undefined, [4]i32{ 0, 1, 2, 3 })));
+                    acc[d + 4 ..][0..4].* = @as(D, acc[d + 4 ..][0..4].*) + @as(D, @floatCast(@shuffle(f32, pr, undefined, [4]i32{ 4, 5, 6, 7 })));
+                }
+            }
+            for (d..hs) |dd| acc[dd] += bin(T, .mul, w, vt[dd]);
+        }
+        for (0..hs) |d| out[h * hs + d] = @floatCast(acc[d]);
+    }
+}
+
+/// Each row of d elements of x times r, then times w. r is 1 / sqrt(m +
+/// eps) in f64, with m the mean of the squares of the row: each square
+/// in T, the sum in f64 from the first element, the mean rounded to T,
+/// and r rounded to T (the steps of `square`, `mean`, `item`, `expr`,
+/// and `mul`).
+pub fn rmsnorm(comptime T: type, x: [*]const T, w: [*]const T, out: [*]T, rows: usize, d: usize, eps: f64) void {
+    for (0..rows) |r| {
+        const xr = x + r * d;
+        var s: f64 = 0;
+        for (0..d) |j| s += bin(T, .mul, xr[j], xr[j]);
+        const m: T = @floatCast(s / @as(f64, @floatFromInt(d)));
+        const f: T = @floatCast(1.0 / @sqrt(@as(f64, m) + eps));
+        for (0..d) |j| out[r * d + j] = bin(T, .mul, bin(T, .mul, xr[j], f), w[j]);
+    }
+}
+
+/// out = x * c + swap(x) * s, with swap(x) the pair swap of each 2i and
+/// 2i + 1.
+pub fn rope(comptime T: type, x: [*]const T, c: [*]const T, s: [*]const T, out: [*]T, n: usize) void {
+    var i: usize = 0;
+    while (i + 1 < n) : (i += 2) {
+        out[i] = bin(T, .add, bin(T, .mul, x[i], c[i]), bin(T, .mul, x[i + 1], s[i]));
+        out[i + 1] = bin(T, .add, bin(T, .mul, x[i + 1], c[i + 1]), bin(T, .mul, x[i], s[i + 1]));
     }
 }
 
@@ -706,4 +1026,19 @@ test "the fast sum is exact on integers in f64" {
     var seq: f64 = 0;
     for (x) |v| seq += v;
     try std.testing.expectEqual(seq, sumFast(f64, &x, x.len));
+}
+
+test "exp and sigmoid of f32 give the bits of the scalar code" {
+    var prng = std.Random.DefaultPrng.init(5);
+    const r = prng.random();
+    var x: [4099]f32 = undefined;
+    for (&x, 0..) |*v, i| v.* = if (i % 97 == 0) @bitCast(r.int(u32)) else (r.float(f32) - 0.5) * 60;
+    var y: [x.len]f32 = undefined;
+    inline for (.{ UnOp.exp, UnOp.sigmoid }) |op| {
+        _ = unop(f32, op, &x, &y, x.len);
+        for (x, y) |a, b| {
+            const want = un(f32, op, a);
+            if (want != want) try std.testing.expect(b != b) else try std.testing.expectEqual(@as(u32, @bitCast(want)), @as(u32, @bitCast(b)));
+        }
+    }
 }

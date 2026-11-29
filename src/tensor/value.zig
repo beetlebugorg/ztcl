@@ -17,6 +17,11 @@
 //! quiet NaN with a positive sign and no payload is `NaN`, and each other
 //! NaN is `NaN(0xBITS)`, with the bits of the element in hexadecimal.
 //!
+//! A block can have spare room after the elements (`Room`, from
+//! `ztcl::tensor reserve`). An append writes new elements in the room
+//! after the last element of each tensor on the block, so no tensor sees
+//! a change.
+//!
 //! The elements are in a block that has an alignment of 4, so a scan of
 //! the collector does not read them (see `heap.zig`). The block has 4
 //! bytes more than the data, and the data starts at the first address
@@ -96,6 +101,9 @@ pub const Tensor = struct {
     /// The `ptr` of the allocator that made the tensor: the heap of its
     /// interpreter. `text` keeps a text only in that allocator.
     owner: ?*anyopaque = null,
+    /// The spare room of the block after the elements, or null for a
+    /// block with no room (see `Room`).
+    room: ?*Room = null,
 
     pub fn dims(t: *const Tensor) []const u32 {
         return t.shape[0..t.rank];
@@ -193,6 +201,22 @@ pub const Tensor = struct {
     }
 };
 
+/// The fill of a block with spare room after its elements, for an
+/// append in place (`ztcl::tensor reserve` and `concat`). Each tensor on
+/// the block has the elements from the start of the block to its own
+/// count. `end` is the byte count of the longest of them. An append to a
+/// tensor that ends at `end` writes its new elements after `end`, where
+/// no tensor has elements, and gives a new tensor with the longer count.
+/// So no tensor sees a change, and the append copies only the new
+/// elements. An append to a tensor that ends before `end` copies.
+pub const Room = struct {
+    /// The address of the first element.
+    base: usize,
+    /// The bytes of the block from `base`.
+    cap: usize,
+    end: usize,
+};
+
 pub const Error = error{ OutOfMemory, TooLarge };
 
 /// The count of elements of a shape, or null when the shape is too
@@ -229,6 +253,40 @@ pub fn create(a: Allocator, dtype: DType, dims: []const u32) Error!*Tensor {
     t.* = .{ .dtype = dtype, .rank = @intCast(dims.len), .shape = @splat(0), .count = n, .data = @ptrFromInt(at), .owner = a.ptr };
     @memcpy(t.shape[0..dims.len], dims);
     return t;
+}
+
+/// A new tensor with the elements not yet written, in a block with room
+/// for `cap` elements (`Room`). `cap` is at least the count of `dims`.
+pub fn createRoom(a: Allocator, dtype: DType, dims: []const u32, cap: usize) Error!*Tensor {
+    if (dims.len > max_rank) return error.TooLarge;
+    const n = countOf(dims) orelse return error.TooLarge;
+    const nb = std.math.mul(usize, @max(n, cap), dtype.size()) catch return error.TooLarge;
+    const room = std.math.add(usize, nb, 4) catch return error.TooLarge;
+    if (room > std.math.maxInt(isize)) return error.TooLarge;
+    const block = try a.alignedAlloc(u8, .@"4", room);
+    const at = std.mem.alignForward(usize, @intFromPtr(block.ptr), 8);
+    const r = try a.create(Room);
+    r.* = .{ .base = at, .cap = nb, .end = n * dtype.size() };
+    const t = try a.create(Tensor);
+    t.* = .{ .dtype = dtype, .rank = @intCast(dims.len), .shape = @splat(0), .count = n, .data = @ptrFromInt(at), .owner = a.ptr, .room = r };
+    @memcpy(t.shape[0..dims.len], dims);
+    return t;
+}
+
+/// Appends `extra` to the elements of `t` in the spare room of its block
+/// and gives the tensor of the shape `dims` on the longer run, or null
+/// when `t` has no room, does not end at the fill of the block, or the
+/// room is too small. See `Room`.
+pub fn appendInPlace(a: Allocator, t: *const Tensor, extra: []const u8, dims: []const u32) Allocator.Error!?*Tensor {
+    const r = t.room orelse return null;
+    const len = t.bytes().len;
+    if (@intFromPtr(t.data) != r.base or len != r.end or r.cap - r.end < extra.len) return null;
+    const o = try a.create(Tensor);
+    o.* = .{ .dtype = t.dtype, .rank = @intCast(dims.len), .shape = @splat(0), .count = (len + extra.len) / t.dtype.size(), .data = t.data, .owner = a.ptr, .room = r };
+    @memcpy(o.shape[0..dims.len], dims);
+    @memcpy(t.data[len..][0..extra.len], extra);
+    r.end += extra.len;
+    return o;
 }
 
 /// A new tensor of the shape `dims` on the elements of `src`, which have
