@@ -77,7 +77,7 @@ pub fn falls(op: vm.Op) bool {
 /// stack place below the depth of the head is `any`, and each place
 /// above it fits in a register. On an edge, a place keeps its kind or
 /// goes to the value stack. A double literal is not a NaN, and
-/// `foreach_next` is only at the head.
+/// `foreach_next` and `foreach_next_lists` are only at the head.
 pub fn eligible(code: *const vm.Code, info: *const verify.Info, p: *const tier2.LoopPlan, b: Budget) bool {
     var nint: usize = 0;
     var ndouble: usize = 0;
@@ -110,8 +110,8 @@ pub fn eligible(code: *const vm.Code, info: *const verify.Info, p: *const tier2.
             .push => if (code.lits[i.a] == .double and std.math.isNan(code.lits[i.a].double)) return false,
             // `foreach_next` reads its list and its index below the
             // places of the loop.
-            .foreach_next => if (pc != p.head) return false,
-            .ret, .foreach_init, .foreach_init_lists, .foreach_next_lists => return false,
+            .foreach_next, .foreach_next_lists => if (pc != p.head) return false,
+            .ret, .foreach_init, .foreach_init_lists => return false,
             else => {},
         }
     }

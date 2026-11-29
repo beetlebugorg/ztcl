@@ -22,9 +22,11 @@
 //! a script check the epoch, so each `guard` of the loop passes.
 //!
 //! A helper call can change each cell, so the plan gives no kind to a
-//! slot that a helper writes: it gets `any`. `foreach_next` is the one
-//! exception. Its slots keep their kind, and tier 2 checks the tag of
-//! each item before the store.
+//! slot that a helper writes: it gets `any`. `foreach_next` and
+//! `foreach_next_lists` are the exceptions. Their slots keep their kind.
+//! Tier 2 checks the tag of each item of `foreach_next` before the
+//! store, and the tag of each slot after the helper call of
+//! `foreach_next_lists`.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -135,6 +137,15 @@ fn slotsOf(code: *const vm.Code, i: vm.Ins, out: *std.ArrayList(u32), a: Allocat
         },
         .bin_vi, .jf_vi => try out.append(a, i.a),
         .foreach_next, .lassign, .lassign_drop => for (code.tables[i.a]) |s| try out.append(a, s),
+        .foreach_next_lists => {
+            // The count of lists, then the count and the slots of each.
+            const t = code.tables[i.a];
+            var at: usize = 1;
+            for (0..t[0]) |_| {
+                for (t[at + 1 ..][0..t[at]]) |s| try out.append(a, s);
+                at += 1 + t[at];
+            }
+        },
         else => {},
     }
 }
@@ -283,7 +294,7 @@ const Builder = struct {
         const a = b.a;
         const top = stack.items.len;
         switch (i.op) {
-            .ret, .foreach_init, .foreach_init_lists, .foreach_next_lists => return false,
+            .ret, .foreach_init, .foreach_init_lists => return false,
             .guard, .step, .jump => {},
             .jump_false, .jump_true => pop(stack, 1),
             .jf_vv, .jf_vi => {},
@@ -405,7 +416,7 @@ pub fn plan(a: Allocator, code: *const vm.Code, info: *const verify.Info, head: 
             const u = &list.items[at];
             u.uses += 1;
             const writes = switch (i.op) {
-                .store, .store_pop, .incr, .incr_drop, .incr_value, .lappend, .append, .lset, .lset_drop, .dict_update, .dict_update_drop, .store_elem, .foreach_next, .lassign, .lassign_drop => k == 0 or i.op == .foreach_next or i.op == .lassign or i.op == .lassign_drop,
+                .store, .store_pop, .incr, .incr_drop, .incr_value, .lappend, .append, .lset, .lset_drop, .dict_update, .dict_update_drop, .store_elem, .foreach_next, .foreach_next_lists, .lassign, .lassign_drop => k == 0 or i.op == .foreach_next or i.op == .foreach_next_lists or i.op == .lassign or i.op == .lassign_drop,
                 else => false,
             };
             if (writes) u.written = true else u.read = true;
