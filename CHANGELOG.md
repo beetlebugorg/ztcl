@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.0.0-beta.4 (2026-11-29)
+
+The first builds for Android and iOS, a tensor value, faster list loops, and a VM interface for WebAssembly modules.
+
+- **Android and iOS, a first step:** the runner and libztcl build for Android (arm64 and x86_64) with the NDK, and `zig build ios` builds a static library with a C API for iOS devices and the Simulator. An iOS build has no JIT. The suite passes in the Android emulator with the same counts as on Linux. No Android device with arm64 ran the tests yet. The page is `docs/android.md`.
+- **Adds `ztcl::tensor` and a tensor value:** typed arrays (f32, f64, i32) with shape, slices, arithmetic with broadcasting, matmul, reductions, and `tensor map` with one expression for each element. A tensor counts against the memory limit, and each operation charges compute units from the shapes.
+- **Faster list loops:** `foreach` and `lmap` over two or more lists are compiled, as are `lindex` and `lset` with several indexes. A loop over two lists of 1,000,000 doubles went from 138 ms to 28 ms on the test machine. In 9.1, a variable or a literal word with the canonical text of a double keeps the double.
+- **Adds `ztcl::wasm::host`:** a WebAssembly module in the engine of ztcl gets the import family `vm` and starts microVMs, when the host has the capability `vm` and grants it. The examples are in Rust and Go.
+- **Fixes `ztcl compile --wasm` in a release:** each archive and the Homebrew formula now have the runtime `ztcl-aot.wasm`.
+- **Security fixes:** an entry of the `exec` allowlist with a full path no longer allows each command of a multi-call program such as busybox. The console and the agent of a microVM no longer hold a stop with no end. Limits for the values of a guest in the file share, the virtio queues, the NAT stack, and the snapshot restore. `ztcl::vt` pays compute units and counts its pages toward the memory limit.
+- **Compatibility:** `gets` and `read` clear the end of input, so a script reads lines that arrive later in a file. A variable link in `namespace eval` makes a variable of the namespace. `lindex` checks each later index. A compiled `foreach`, `lmap`, and `dict for` give the errorInfo lines of tclsh.
+- **Faster:** `dict update`, `dict with`, and `dict unset` write in place (20,000 updates: 880 ms to 14 ms). `string index` on a long string with a character above ASCII, an ensemble with no map, `string compare` of two strings with a common start, and the string form of a nested list.
+- **Fixes:** a thread at the isolation level `process` starts when its creator has `file` and `clock`. On arm64, `string length` is correct in a build for a CPU with SVE. `ztcl build` works with a Debug runtime.
+- **Metering:** the setup of a capability uses no compute units, so the units of a script do not depend on the capability set.
+- **The `ztcl` program:** it acts as tclsh under the names `tclsh`, `tclsh9.1`, and `tclsh8.6`. Adds `ztcl doc`, `ztcl code` with `ztcl code claude`, `--help` for each subcommand, and one page for the program (`docs/cli.md`).
+- **Packaging:** Scoop and winget manifests for each release.
+- **Docs:** a new security page with the trust boundary, a capability table from the code, and the known limits.
+
+Not in this release: the native APIs for a phone (`ztcl::android`, `ztcl::ios`), a GPU path for `ztcl::tensor`, and code compiled ahead of time in `ztcl build`.
+
 ## v1.0.0-beta.3 (2026-11-28)
 
 A fix of a fault of v1.0.0-beta.2 that deletes files, and the first tools of the `ztcl` command.
