@@ -176,8 +176,10 @@ pub const Range = struct {
     /// The loop of a body that Tcl does not compile outside a proc, with
     /// its command in `loop`. An error that leaves the body gets the
     /// context line of the general command (`cmds.bodyContext`).
-    ctx: enum(u8) { none, foreach, lmap, dict_for } = .none,
+    ctx: enum(u8) { none, foreach, lmap, dict_for, while_body, for_body, for_start, for_next, if_body } = .none,
     loop: ?*Cmd = null,
+    /// The word of `loop` with the body, for `if_body`.
+    word: u32 = 0,
 };
 
 pub const Code = struct {
@@ -1296,7 +1298,7 @@ const Compiler = struct {
     fn compileIf(c: *Compiler, cmd: *Cmd) Error!bool {
         if (!allLiteral(cmd)) return false;
         const w = cmd.words;
-        const Clause = struct { cond: *Node, body: *interp.Script };
+        const Clause = struct { cond: *Node, body: *interp.Script, word: u32 };
         var clauses: std.ArrayList(Clause) = .empty;
         var other: ?*interp.Script = null;
         var i: usize = 1;
@@ -1307,7 +1309,7 @@ const Compiler = struct {
             if (i < w.len and isWord(w[i], "then")) i += 1;
             if (i >= w.len) return false;
             const body = try c.bodyScript(cmd, i) orelse return false;
-            try clauses.append(c.a, .{ .cond = cond, .body = body });
+            try clauses.append(c.a, .{ .cond = cond, .body = body, .word = @intCast(i) });
             i += 1;
             if (i >= w.len) break;
             if (isWord(w[i], "elseif")) {
@@ -1330,13 +1332,17 @@ const Compiler = struct {
         for (clauses.items) |cl| {
             const next = try c.jumpFalse(cl.cond);
             c.depth = base;
+            const at = c.here();
             try c.compileScriptAs(cl.body, use);
+            try c.ranges.append(c.a, .{ .start = at, .end = c.here(), .ctx = .if_body, .loop = cmd, .word = cl.word });
             try ends.append(c.a, try c.emit(.{ .op = .jump }));
             c.patch(next);
             c.depth = base;
         }
         if (other) |s| {
+            const at = c.here();
             try c.compileScriptAs(s, use);
+            try c.ranges.append(c.a, .{ .start = at, .end = c.here(), .ctx = .if_body, .loop = cmd, .word = @intCast(w.len - 1) });
         } else {
             _ = try c.emit(.{ .op = .push_empty });
             c.push(1);
@@ -1379,7 +1385,7 @@ const Compiler = struct {
         const end = c.here();
         for (loop.breaks.items) |j| c.ins.items[j].a = end;
         for (loop.conts.items) |j| c.ins.items[j].a = top;
-        try c.ranges.append(c.a, .{ .start = body_start, .end = body_end, .brk = end, .cont = top, .depth = base });
+        try c.ranges.append(c.a, .{ .start = body_start, .end = body_end, .brk = end, .cont = top, .depth = base, .ctx = .while_body, .loop = cmd });
         _ = try c.emit(.{ .op = .push_empty });
         c.push(1);
         try c.closeGuard(cmd, base, g, start);
@@ -1396,6 +1402,7 @@ const Compiler = struct {
         const g = try c.emit(.{ .op = .guard });
         const start = c.here();
         try c.compileScript(first);
+        try c.ranges.append(c.a, .{ .start = start, .end = c.here(), .ctx = .for_start, .loop = cmd });
         try c.emitPop();
         c.depth = base;
         const top = c.here();
@@ -1417,8 +1424,8 @@ const Compiler = struct {
         const end = c.here();
         for (loop.breaks.items) |j| c.ins.items[j].a = end;
         for (loop.conts.items) |j| c.ins.items[j].a = next_at;
-        try c.ranges.append(c.a, .{ .start = body_start, .end = body_end, .brk = end, .cont = next_at, .depth = base });
-        try c.ranges.append(c.a, .{ .start = next_at, .end = next_end, .brk = end, .depth = base });
+        try c.ranges.append(c.a, .{ .start = body_start, .end = body_end, .brk = end, .cont = next_at, .depth = base, .ctx = .for_body, .loop = cmd });
+        try c.ranges.append(c.a, .{ .start = next_at, .end = next_end, .brk = end, .depth = base, .ctx = .for_next, .loop = cmd });
         _ = try c.emit(.{ .op = .push_empty });
         c.push(1);
         try c.closeGuard(cmd, base, g, start);
@@ -1976,6 +1983,11 @@ inline fn runLoop(it: *Interp, code: *Code, jf: ?*jit.Fn, af: ?u32, stack: [*]Va
                                 .foreach => cmds.bodyContext(it, err, lc, last, true, "(\"foreach\" body line {d})") catch {},
                                 .lmap => cmds.bodyContext(it, err, lc, last, true, "(\"lmap\" body line {d})") catch {},
                                 .dict_for => cmds.bodyContext(it, err, lc, last, true, "(\"dict for\" body line {d})") catch {},
+                                .while_body => cmds.bodyContext(it, err, lc, 2, false, "(\"while\" body line {d})") catch {},
+                                .for_body => cmds.bodyContext(it, err, lc, 4, false, "(\"for\" body line {d})") catch {},
+                                .for_start => cmds.bodyContext(it, err, lc, 1, false, "(\"for\" initial command)") catch {},
+                                .for_next => cmds.bodyContext(it, err, lc, 3, false, "(\"for\" loop-end command)") catch {},
+                                .if_body => cmds.ifBodyContext(it, lc, r.word),
                             }
                         }
                     }

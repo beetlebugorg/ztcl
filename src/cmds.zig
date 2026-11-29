@@ -347,14 +347,19 @@ fn cmdIf(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         break;
     }
     if (chosen) |k| return it.evalScript(try it.scriptOf(argv, k, cmd)) catch |e| {
-        // A body that is not a literal is an evaluation with no line.
-        if (e == error.TclError and !inBytecode(cmd, k)) {
-            noteFileLine(it, cmd, k);
-            it.endEvaluation();
-        }
+        if (e == error.TclError) ifBodyContext(it, cmd, k);
         return e;
     };
     return Value.empty;
+}
+
+/// The trace of an error that leaves body word `k` of `if`: a body that
+/// Tcl does not compile into the bytecode of the caller is an evaluation
+/// with no line. The bytecode of `vm.zig` calls it too.
+pub fn ifBodyContext(it: *Interp, cmd: ?*Cmd, k: usize) void {
+    if (inBytecode(cmd, k)) return;
+    noteFileLine(it, cmd, k);
+    it.endEvaluation();
 }
 
 /// True when the frame is the frame of a proc: Tcl compiles a body
