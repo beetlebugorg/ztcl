@@ -110,7 +110,7 @@ error with the stack and the locals, the probes, and the records.
 Make one program file from scripts. See [Build a program](build.md).
 
 ```text
-usage: ztcl build [--target T] [--runtime FILE] [--allow LIST] [--root PATH] [--no-jit]
+usage: ztcl build [--target T] [--runtime FILE] [--allow LIST] [--root PATH] [--no-jit] [--aot]
                   [--tcl 8.6] [--compress] [--embed PATH]... -o OUT script.tcl...
        ztcl build --strip [--keep LIST] [--drop-module LIST] [--trust-scan] [--check] [--profile]
                   [--test FILE]... [--strip-manifest FILE] [--src DIR] [other options] -o OUT script.tcl...

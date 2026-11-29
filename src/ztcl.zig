@@ -67,6 +67,7 @@ pub const vfs = @import("vfs.zig");
 pub const zipread = @import("zipread.zig");
 pub const zipwrite = @import("zipwrite.zig");
 pub const buildnative = @import("cli/buildnative.zig");
+pub const buildaot = @import("cli/buildaot.zig");
 pub const envcmd = @import("cli/envcmd.zig");
 pub const bugcmd = @import("cli/bugcmd.zig");
 pub const benchcmd = @import("cli/benchcmd.zig");
@@ -182,6 +183,7 @@ test {
     _ = @import("vm/nat/policy.zig");
     _ = zipwrite;
     _ = buildnative;
+    _ = buildaot;
     _ = stripscan;
     _ = features;
     _ = dbus;

@@ -96,11 +96,41 @@ Thu Jan 01 00:00:00 GMT 1970
 | `--allow LIST` | The capabilities of the program, with the names of `ztcl --allow` (see [Limits and capabilities](limits.md)). `embedded` is always on. |
 | `--root PATH` | The root folder of `file` and channels at run time, a jail that `..` and symlinks cannot leave. Without it, a program with `file` uses the real paths of the host, as the `ztcl` runner does. |
 | `--no-jit` | Turns the JIT off. The JIT is on by default on a target with a JIT. |
+| `--aot` | Compiles the procs to machine code in the runtime, with the JIT off for the rest (see [Compiled code](#compiled-code)). |
 | `--compress` | Stores each file with deflate when that is smaller. The default stores each file as it is. |
 
 ## A smaller binary
 
 `--strip` builds a runtime with only the parts that the scripts use: the command groups, the capabilities of `--allow`, the modules of `package require`, and the JIT. A hello world is 1,236,273 bytes on x86-64 Linux, and 3,086,881 bytes with the full runtime. The strip mode needs the source of ztcl and Zig. [Strip a program](strip.md) has the rules, the report, `--check`, and `--profile`.
+
+## Compiled code
+
+`--aot` compiles the procs of the program to machine code at build time. The code goes into the code region of the runtime, a part of its text segment, so the program needs no executable memory at run time: it has no page that is writable and executable, and on macOS no `MAP_JIT`. The runtime must be a build of `zig build -Daot-region` for the CPU and the system of the computer that runs `ztcl build`. The `ztcl` of such a build is its own runtime:
+
+`fib.tcl`:
+
+```tcl
+proc fib {n} {
+    if {$n < 2} { return $n }
+    return [expr {[fib [expr {$n - 1}]] + [fib [expr {$n - 2}]]}]
+}
+puts [fib 30]
+```
+
+```sh
+$ zig build -Doptimize=ReleaseSafe -Daot-region
+$ zig-out/bin/ztcl build --aot -o fib fib.tcl
+fib: 9190898 bytes (aarch64-macos runtime: 9190194 bytes, payload: 790 bytes)
+aot: 1 of 1 procs, 2520 of 1048512 bytes of the code region
+$ ./fib
+832040
+```
+
+On an arm64 Mac, this program ran in 79 ms, as with the JIT, and in 117 ms with `--no-jit`.
+
+The build compiles each `proc` command at the top level of a script, or of an embedded file with the extension `.tcl`, when each word of the command is literal. It makes the code of tier 1 of the JIT for the body. Each other part of the program runs in the interpreter, and the JIT is off for it. A proc that the program defines again with another body runs in the interpreter, because the runtime gives a proc its compiled code only when the hash of its bytecode is the hash of the build. When the runtime has another layout of its values than the runtime of the build, it uses no compiled code, and the program gives the same output with the interpreter. A program that needs more code than the region holds is an error of the build. With the environment variable `ZTCL_JIT_STATS=1`, the program writes the counts of the JIT at exit, and `aot=N` is the count of the compiled procs that ran.
+
+`-Daot-region` builds for Linux and macOS on x86-64 and arm64. The output of `--aot` on this page is from arm64 macOS.
 
 ## The files of a program
 

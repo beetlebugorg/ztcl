@@ -62,6 +62,8 @@
 //! (`src/jit/aot.zig`), and writes a line `aot-check: ...` to stderr for
 //! each function with other bytes and one with the counts at the end,
 //! for `tools/aot-check.sh`.
+//! `--jit-layout` writes the layout record of the runner in hex and
+//! exits, for `ztcl build --aot`.
 //! `--threads N` sets the threads that run at one time (capability
 //! `thread`). `--thread-compute N` and `--thread-mem N` set the limits of
 //! one thread, and `--threads-compute N` and `--threads-mem N` set the
@@ -708,6 +710,20 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     try it.setTclVersion(m.tcl);
     try it.allow(bits);
     if (!m.jit) it.disableJit();
+    // ZTCL_JIT_STATS gives the line of `--jit-stats` at exit, for
+    // tools/aot-build.sh. A script cannot read the counts.
+    if (h.env("ZTCL_JIT_STATS") != null) jit_stats = true;
+    // The table of `ztcl build --aot`. A table of another runtime or of
+    // another layout gives no AOT code, and the program runs with the
+    // interpreter and the JIT of the manifest.
+    if (z.find(tcl.jit.parts.aot.table_name)) |e| {
+        const r = try tcl.jit.loadAot(h.gpa, try z.extract(arena, e));
+        if (r == .loaded) _ = tcl.jit.useAot(&it, m.jit);
+        if (jit_stats) {
+            var line: [64]u8 = undefined;
+            _ = tcl.sys.write(2, std.fmt.bufPrint(&line, "aot table={t}\n", .{r}) catch "");
+        }
+    }
     if (comptime chan_ok) {
         if (bits & @backingInt(tcl.interp.Capability.channels) != 0) try tcl.chan.useStdio(&it);
     }
@@ -1261,6 +1277,16 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             jit_opts.on_code_ctx = &it;
             if (it.jit) |s| s.options = jit_opts;
             continue;
+        }
+        if (std.mem.eql(u8, arg, "--jit-layout")) {
+            // The layout record of this runtime in hex, for `ztcl build
+            // --aot` (src/jit/aot.zig).
+            const lay = tcl.jit.parts.layout;
+            const l = lay.probe() orelse host.exit(1);
+            const hex = std.fmt.bytesToHex(lay.encode(l), .lower);
+            try out.print("{s}\n", .{&hex});
+            out.flush() catch {};
+            host.exit(0);
         }
         if (std.mem.eql(u8, arg, "--jit-stats")) {
             jit_stats = true;

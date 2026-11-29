@@ -23,6 +23,15 @@
 //! the file of `--base`, of ZTCL_COMPONENT, or
 //! `../lib/ztcl.component.wasm` next to the folder of the program.
 //!
+//! `--aot` adds the tier 1 machine code of the procs of the scripts, and
+//! of the embedded files with the extension .tcl, to the code region of
+//! the runtime (`src/cli/buildaot.zig`). The runtime is a build of
+//! `zig build -Daot-region` for the CPU and the system of this computer.
+//! The layout record of the runtime comes from a run of `RUNTIME
+//! --jit-layout`, or from the file of `--aot-layout` (the record in
+//! hex). With `--aot` the JIT is off for the other code of the program,
+//! so the program maps no executable memory.
+//!
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
@@ -31,7 +40,7 @@ const tcl = @import("ztcl");
 const wb = tcl.wasmbundle;
 
 pub const usage =
-    \\usage: ztcl build [--target T] [--runtime FILE] [--allow LIST] [--root PATH] [--no-jit]
+    \\usage: ztcl build [--target T] [--runtime FILE] [--allow LIST] [--root PATH] [--no-jit] [--aot]
     \\                  [--tcl 8.6] [--compress] [--embed PATH]... -o OUT script.tcl...
     \\       ztcl build --strip [--keep LIST] [--drop-module LIST] [--trust-scan] [--check] [--profile]
     \\                  [--test FILE]... [--strip-manifest FILE] [--src DIR] [other options] -o OUT script.tcl...
@@ -82,6 +91,11 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
             nat.root = args[i];
         } else if (std.mem.eql(u8, arg, "--no-jit")) {
             nat.jit = false;
+        } else if (std.mem.eql(u8, arg, "--aot")) {
+            nat.aot = true;
+        } else if (std.mem.eql(u8, arg, "--aot-layout") and has_value) {
+            i += 1;
+            nat.aot_layout = args[i];
         } else if (std.mem.eql(u8, arg, "--tcl") and has_value) {
             i += 1;
             nat.tcl = tcl.interp.TclVersion.parse(args[i]) orelse {
@@ -274,6 +288,9 @@ const Native = struct {
     root: ?[]const u8 = null,
     jit: bool = true,
     compress: bool = false,
+    /// `--aot`, and the file of `--aot-layout`.
+    aot: bool = false,
+    aot_layout: ?[]const u8 = null,
     /// The Tcl release of the program.
     tcl: tcl.interp.TclVersion = tcl.interp.TclVersion.host_default,
 };
@@ -291,7 +308,7 @@ fn appPayload(a: std.mem.Allocator, nat: Native, entries: []const wb.Entry, out:
         try zips.append(a, .{ .name = e.name, .data = e.data });
         if (e.kind == .script) try names.append(a, e.name);
     }
-    const manifest: bn.Manifest = .{ .scripts = names.items, .allow = nat.allow, .root = nat.root, .jit = nat.jit, .tcl = nat.tcl };
+    const manifest: bn.Manifest = .{ .scripts = names.items, .allow = nat.allow, .root = nat.root, .jit = nat.jit and !nat.aot, .tcl = nat.tcl };
     try zips.append(a, .{ .name = bn.manifest_name, .data = try manifest.write(a) });
     const payload = tcl.zipwrite.write(a, zips.items, nat.compress) catch |e| {
         try out.print("ztcl build: the payload: {s}\n", .{@errorName(e)});
@@ -356,7 +373,14 @@ fn native(io: Io, a: std.mem.Allocator, env: anytype, nat: Native, entries: []co
         try out.print("ztcl build: the runtime of {s}: {s}: {s}. Make it with `zig build runtimes`, or pass --runtime.\n", .{ target, rt_path, @errorName(e) });
         return 1;
     };
-    const payload = try appPayload(a, nat, entries, out) orelse return 1;
+    var all = entries;
+    var aot_line: []const u8 = "";
+    if (nat.aot) {
+        const r = try aotCode(io, a, nat, target, rt_path, runtime, entries, out) orelse return 1;
+        all = r.entries;
+        aot_line = r.line;
+    }
+    const payload = try appPayload(a, nat, all, out) orelse return 1;
     // The Mach-O signature of an app has the entitlement of the JIT, which
     // a signature with the hardened runtime needs for MAP_JIT, and with
     // `vm` the entitlement of Virtualization.framework. ELF and PE files
@@ -383,6 +407,57 @@ fn native(io: Io, a: std.mem.Allocator, env: anytype, nat: Native, entries: []co
         try out.print("ztcl build: {s}: {s}\n", .{ output, @errorName(e) });
         return 1;
     };
-    try out.print("{s}: {d} bytes ({s} runtime: {d} bytes, payload: {d} bytes)\n", .{ output, bin.len, target, runtime.len, payload.len });
+    try out.print("{s}: {d} bytes ({s} runtime: {d} bytes, payload: {d} bytes)\n{s}", .{ output, bin.len, target, runtime.len, payload.len, aot_line });
     return 0;
+}
+
+/// `--aot`: writes the code of the procs into the region of `runtime`,
+/// and gives the entries with the table and the line of the counts.
+/// Gives null after a message.
+fn aotCode(io: Io, a: std.mem.Allocator, nat: Native, target: []const u8, rt_path: []const u8, runtime: []u8, entries: []const wb.Entry, out: *Io.Writer) !?struct { entries: []const wb.Entry, line: []const u8 } {
+    if (!std.mem.eql(u8, target, bn.hostTarget())) {
+        try out.print("ztcl build: --aot needs the target of this computer ({s})\n", .{bn.hostTarget()});
+        return null;
+    }
+    const lay = tcl.jit.parts.layout;
+    const hex = if (nat.aot_layout) |path| Io.Dir.cwd().readFileAlloc(io, path, a, .limited(4096)) catch |e| {
+        try out.print("ztcl build: {s}: {s}\n", .{ path, @errorName(e) });
+        return null;
+    } else blk: {
+        const abs = try std.fs.path.resolveAlloc(a, &.{rt_path});
+        const r = std.process.run(a, io, .{ .argv = &.{ abs, "--jit-layout" } }) catch |e| {
+            try out.print("ztcl build: {s} --jit-layout: {s}\n", .{ rt_path, @errorName(e) });
+            return null;
+        };
+        break :blk r.stdout;
+    };
+    const text = std.mem.trim(u8, hex, " \t\r\n");
+    var record: [lay.record_len]u8 = undefined;
+    const ok = text.len == 2 * record.len and (std.fmt.hexToBytes(&record, text) catch null) != null and lay.decode(&record) != null;
+    if (!ok) {
+        try out.print("ztcl build: {s}: no layout record of the JIT: use a runtime of this version of ztcl with the JIT\n", .{nat.aot_layout orelse rt_path});
+        return null;
+    }
+    var scripts: std.ArrayList(tcl.buildaot.Script) = .empty;
+    // The scripts, and each embedded file with the extension .tcl, which
+    // a script can `source`.
+    for (entries) |e| if (e.kind == .script or std.mem.endsWith(u8, e.name, ".tcl")) try scripts.append(a, .{ .name = e.name, .text = e.data });
+    const r = tcl.buildaot.compile(a, std.heap.smp_allocator, runtime, &record, nat.tcl, scripts.items) catch |e| {
+        try out.print("ztcl build: {s}: {s}\n", .{ rt_path, switch (e) {
+            error.NoRegion => "no code region: use a runtime of `zig build -Daot-region`",
+            error.TwoRegions => "two code regions",
+            error.BadLayout => "a layout record of another version",
+            error.OutOfMemory => "out of memory",
+        } });
+        return null;
+    };
+    const table = r.table orelse {
+        try out.print("ztcl build: the program needs {d} bytes of code and the runtime has {d}\n", .{ r.code_len, r.region_len });
+        return null;
+    };
+    var list: std.ArrayList(wb.Entry) = .empty;
+    try list.appendSlice(a, entries);
+    try list.append(a, .{ .kind = .file, .name = tcl.jit.parts.aot.table_name, .data = table });
+    const line = try std.fmt.allocPrint(a, "aot: {d} of {d} procs, {d} of {d} bytes of the code region\n", .{ r.funcs, r.procs, r.code_len, r.region_len });
+    return .{ .entries = list.items, .line = line };
 }
