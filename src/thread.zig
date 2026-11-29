@@ -1040,7 +1040,8 @@ fn setup(w: *Worker, x: *Interp, st: Start) Allocator.Error!void {
     try x.setTclVersion(st.tcl);
     if (st.meter) |m| {
         meter_mod.attach(x, m, st.meter_resv);
-        // The units of the setup, such as `package provide`, count too.
+        // The setup of the capabilities uses no units (`Interp.allow`),
+        // so the meter counts the units of the scripts of the thread.
         x.meter_mark = st.compute_limit;
         m.acquire();
         m.counts.threads_interp += 1;
