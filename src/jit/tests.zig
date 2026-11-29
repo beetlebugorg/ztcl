@@ -1046,6 +1046,11 @@ test "the verifier fails a Code that breaks one check" {
                 m.ins[m.find(.jf_vv)].x = @backingInt(tcl.expr.BinOp.add);
             }
         }.f },
+        .{ .name = "foreach kind", .f = struct {
+            fn f(m: *Mutable, _: std.mem.Allocator) !void {
+                m.ins[m.find(.foreach_next)].x = 3;
+            }
+        }.f },
         .{ .name = "dict form", .f = struct {
             fn f(m: *Mutable, _: std.mem.Allocator) !void {
                 m.ins[m.find(.dict_update_drop)].x = 2;

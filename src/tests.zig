@@ -1042,6 +1042,17 @@ test "the bytecode: foreach and lmap with two or more lists" {
     });
 }
 
+test "the bytecode: an error in a compiled foreach, lmap, or dict for of a script outside a proc body has the lines of tclsh" {
+    try check(&.{
+        .{ "proc p {} {catch {foreach x {1 2} {error boom}} m o; dict get $o -errorinfo}; p; p", "boom\n    while executing\n\"error boom\"" },
+        .{ "proc p {} {catch {lmap x {1 2} {error boom}} m o; dict get $o -errorinfo}; p; p", "boom\n    while executing\n\"error boom\"" },
+        .{ "proc p {} {catch {dict for {k v} {a 1} {error boom}} m o; dict get $o -errorinfo}; p; p", "boom\n    while executing\n\"error boom\"" },
+        .{ "set i 0; while {$i < 3} {incr i; catch {dict for {k v} {a 1} {error boom}} m o}; dict get $o -errorinfo", "boom\n    while executing\n\"error boom\"\n    (\"dict for\" body line 1)\n    invoked from within\n\"dict for {k v} {a 1} {error boom}\"" },
+        .{ "set i 0; while {$i < 3} {incr i; if {$i == 3} {unset -nocomplain a; array set a {}}; catch {foreach a {1 2} {}} m o}; dict get $o -errorinfo", "can't set \"a\": variable is array\n    (setting foreach loop variable \"a\")\n    invoked from within\n\"foreach a {1 2} {}\"" },
+        .{ "set i 0; while {$i < 3} {incr i; if {$i == 3} {unset -nocomplain v; array set v {}}; catch {dict for {k v} {a 1} {}} m o}; dict get $o -errorinfo", "can't set \"v\": variable is array\n    while executing\n\"dict for {k v} {a 1} {}\"" },
+    });
+}
+
 test "the bytecode: foreach with two lists counts one compute unit for each pass, as with one list" {
     const used = struct {
         fn f(script: []const u8) !u64 {
