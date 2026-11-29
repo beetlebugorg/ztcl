@@ -130,7 +130,7 @@ ztcl.sys.ignorePipeSignal(); // a write to a closed peer is an error, with no si
 
 | Capability | Data of the embedder |
 |---|---|
-| `clock` | `Interp.clock_host`: the time and the zone data. |
+| `clock` | `Interp.clock_host`: the time, the zone data of a name, and the zone of the system (`local`). With no `local`, the local zone is UTC. |
 | `channels`, `file` | `ztcl.fsroot.setRoot`: the one root folder. Or `ztcl.fsroot.setHost`: the real paths of the host, as in tclsh. |
 | `event` | `Interp.event_host`: a clock that does not go back, and a sleep. |
 | `socket` | `Interp.net`: the network policy. The default is `loopback`. A rule is an address, a range, a host, or `*.SUFFIX` for each host below SUFFIX, each with an optional port. |

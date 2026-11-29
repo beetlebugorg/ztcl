@@ -7,6 +7,13 @@
 //! before the change date of the locale. A zone is a fixed offset, a
 //! POSIX TZ rule, or TZif data from the host.
 //!
+//! The local zone, for no `-timezone` and for `:localtime`, follows
+//! tclsh: `env(TCL_TZ)`, then `env(TZ)`, when the array `env` has one
+//! that names a zone, and else the zone of the system from
+//! `Host.local`. With no `Host.local`, the zone of the system is UTC.
+//! A name with no colon and no POSIX rule, such as `Europe/Paris`, is
+//! the zone of that name, as in tclsh.
+//!
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
@@ -25,6 +32,9 @@ pub const Host = struct {
     /// The TZif bytes of a zone name, or null. The name has only
     /// letters, digits, and `_ + - /`, and no `..`.
     zone: ?*const fn (ctx: ?*anyopaque, name: []const u8, a: std.mem.Allocator) ?[]const u8 = null,
+    /// The TZif bytes of the zone of the system, such as
+    /// `/etc/localtime`, or null for UTC.
+    local: ?*const fn (ctx: ?*anyopaque, a: std.mem.Allocator) ?[]const u8 = null,
 };
 
 pub const State = struct {
@@ -149,12 +159,15 @@ pub const Zone = struct {
     times: []const i64 = &.{},
     kinds: []const u8 = &.{},
     types: []const Kind = &.{},
+    /// `%Z` gives the offset, such as `-0500`, in place of the name: the
+    /// zone `:localtime`, which tclsh reads through the C library.
+    numeric: bool = false,
 };
 
 const Kind = struct { offset: i64, dst: bool, name: []const u8 };
 const Dst = struct { name: []const u8, offset: i64, start: Rule, end: Rule };
 
-const Here = struct { offset: i64, name: []const u8, dst: bool };
+const Here = struct { offset: i64, name: []const u8, dst: bool, numeric: bool = false };
 
 fn ruleTime(r: Rule, year: i64, offset: i64) i64 {
     // The day `dow` of week `week` of the month; week 5 is the last.
@@ -167,6 +180,12 @@ fn ruleTime(r: Rule, year: i64, offset: i64) i64 {
 }
 
 fn at(z: *const Zone, t: i64) Here {
+    var h = atRule(z, t);
+    h.numeric = z.numeric;
+    return h;
+}
+
+fn atRule(z: *const Zone, t: i64) Here {
     if (z.times.len > 0 and t < z.times[z.times.len - 1] or (z.times.len > 0 and z.dst == null)) {
         if (t < z.times[0]) {
             const k = z.types[0];
@@ -357,9 +376,70 @@ fn safeZoneName(s: []const u8) bool {
     return true;
 }
 
+/// The key of the zone of the system in `State.zones`; no zone name has
+/// a NUL.
+const system_key = "\x00system";
+
 fn zoneOf(it: *Interp, spec: []const u8) Error!*const Zone {
+    if (spec.len == 0) return localZone(it);
+    if (eql(spec, ":localtime")) return numericZone(it, try cZone(it));
+    return try findZone(it, spec) orelse it.failCode(try std.fmt.allocPrint(it.alloc(), "CLOCK badTimeZone {s}", .{spec}), "time zone \"{s}\" not found", .{spec});
+}
+
+/// The local zone: the zone of `env(TCL_TZ)` or `env(TZ)`, as tclsh
+/// reads them, or the zone of the system. A value that names no zone
+/// gives `:localtime`, as in tclsh.
+fn localZone(it: *Interp) Error!*const Zone {
+    for ([_][]const u8{ "::env(TCL_TZ)", "::env(TZ)" }) |name| {
+        const v = (it.getVarQuiet(name) catch null) orelse continue;
+        const spec = try it.str(v);
+        if (spec.len == 0) continue;
+        if (eql(spec, ":localtime")) break;
+        if (try findZone(it, spec)) |z| return z;
+        return numericZone(it, try cZone(it));
+    }
+    return systemZone(it);
+}
+
+/// The zone of `:localtime`: tclsh reads it through the C library, which
+/// follows `TZ` of the environment, and UTC for a `TZ` that names no zone.
+fn cZone(it: *Interp) Error!*const Zone {
+    const v = (it.getVarQuiet("::env(TZ)") catch null) orelse return systemZone(it);
+    const spec = try it.str(v);
+    if (spec.len == 0 or eql(spec, ":localtime")) return &utc_zone;
+    return try findZone(it, spec) orelse &utc_zone;
+}
+
+/// The zone of the system from `Host.local`, or UTC.
+fn systemZone(it: *Interp) Error!*const Zone {
+    if (it.clock.zones.get(system_key)) |z| return z;
     const a = it.alloc();
-    if (spec.len == 0 or eql(spec, ":localtime") or eql(spec, ":UTC") or eql(spec, "UTC") or eql(spec, ":GMT") or eql(spec, "GMT") or eql(spec, ":Etc/UTC")) {
+    const h = it.clock_host orelse return &utc_zone;
+    const f = h.local orelse return &utc_zone;
+    const bytes = f(h.ctx, a) orelse return &utc_zone;
+    const made = try parseTzif(a, bytes) orelse return &utc_zone;
+    try it.clock.zones.put(a, system_key, made);
+    return made;
+}
+
+/// The local zone with offsets for `%Z`, as tclsh gives for
+/// `:localtime`, cached by the address of the zone.
+fn numericZone(it: *Interp, base: *const Zone) Error!*const Zone {
+    var buf: [32]u8 = undefined;
+    const key = std.fmt.bufPrint(&buf, "\x00numeric {x}", .{@intFromPtr(base)}) catch unreachable;
+    if (it.clock.zones.get(key)) |z| return z;
+    const a = it.alloc();
+    const z = try a.create(Zone);
+    z.* = base.*;
+    z.numeric = true;
+    try it.clock.zones.put(a, try a.dupe(u8, key), z);
+    return z;
+}
+
+/// The zone of a name other than the local zone, or null.
+fn findZone(it: *Interp, spec: []const u8) Error!?*const Zone {
+    const a = it.alloc();
+    if (eql(spec, ":UTC") or eql(spec, "UTC") or eql(spec, ":GMT") or eql(spec, "GMT") or eql(spec, ":Etc/UTC")) {
         if (eql(spec, ":GMT") or eql(spec, "GMT")) {
             const g = try a.create(Zone);
             g.* = .{ .name = "GMT" };
@@ -387,8 +467,15 @@ fn zoneOf(it: *Interp, spec: []const u8) Error!*const Zone {
         }
     } else {
         made = try parsePosix(a, try a.dupe(u8, spec));
+        // A name with no colon, such as Europe/Paris, is the zone of
+        // that name when it has no POSIX rule.
+        if (made == null and safeZoneName(spec)) {
+            if (it.clock_host) |h| if (h.zone) |f| {
+                if (f(h.ctx, spec, a)) |bytes| made = try parseTzif(a, bytes);
+            };
+        }
     }
-    const z = made orelse return it.failCode(try std.fmt.allocPrint(a, "CLOCK badTimeZone {s}", .{spec}), "time zone \"{s}\" not found", .{spec});
+    const z = made orelse return null;
     try it.clock.zones.put(a, try a.dupe(u8, spec), z);
     return z;
 }
@@ -494,6 +581,15 @@ fn eraOf(it: *Interp, locale: []const u8, local: i64) Error!?Era {
         best = .{ .name = try it.str(f[1]), .offset = f[2].asInt() orelse 0 };
     }
     return best;
+}
+
+/// An offset as `+hhmm`, or `+hhmmss` with seconds.
+fn offsetInto(a: std.mem.Allocator, out: *std.ArrayList(u8), o: i64) !void {
+    try out.append(a, if (o < 0) '-' else '+');
+    const m = @abs(o);
+    try pad(a, out, @intCast(m / 3600), 2, '0');
+    try pad(a, out, @intCast(m % 3600 / 60), 2, '0');
+    if (m % 60 != 0) try pad(a, out, @intCast(m % 60), 2, '0');
 }
 
 const Ctx = struct { d: Date, secs: i64, local: i64, here: Here, locale: []const u8 };
@@ -619,15 +715,8 @@ fn formatInto(it: *Interp, out: *std.ArrayList(u8), f: []const u8, c: *const Ctx
             'X' => try formatInto(it, out, try it.str(msg(it, L, "TIME_FORMAT")), c, depth + 1),
             'y' => try pad(a, out, @mod(yr, 100), 2, '0'),
             'Y' => try pad(a, out, yr, 4, '0'),
-            'z' => {
-                const o = c.here.offset;
-                try out.append(a, if (o < 0) '-' else '+');
-                const m = @abs(o);
-                try pad(a, out, @intCast(m / 3600), 2, '0');
-                try pad(a, out, @intCast(m % 3600 / 60), 2, '0');
-                if (m % 60 != 0) try pad(a, out, @intCast(m % 60), 2, '0');
-            },
-            'Z' => try out.appendSlice(a, c.here.name),
+            'z' => try offsetInto(a, out, c.here.offset),
+            'Z' => if (c.here.numeric) try offsetInto(a, out, c.here.offset) else try out.appendSlice(a, c.here.name),
             '+' => try formatInto(it, out, "%a %b %e %H:%M:%S %Z %Y", c, depth + 1),
             else => try out.appendSlice(a, f[i - 1 .. i + 1]),
         }
@@ -636,7 +725,7 @@ fn formatInto(it: *Interp, out: *std.ArrayList(u8), f: []const u8, c: *const Ctx
 
 const Opts = struct {
     format: ?[]const u8 = null,
-    zone: []const u8 = ":localtime",
+    zone: []const u8 = "",
     locale: []const u8 = "c",
     base: ?i64 = null,
 };

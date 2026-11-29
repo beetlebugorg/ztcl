@@ -65,6 +65,13 @@ fn hostZone(_: ?*anyopaque, name: []const u8, a: std.mem.Allocator) ?[]const u8 
     return std.Io.Dir.cwd().readFileAlloc(io(), path, a, .limited(1 << 20)) catch null;
 }
 
+/// The TZif file of the zone of the system, for the local time of
+/// `clock`. Windows has no such file, so its local zone is UTC.
+fn hostLocal(_: ?*anyopaque, a: std.mem.Allocator) ?[]const u8 {
+    if (builtin.os.tag == .windows) return null;
+    return std.Io.Dir.cwd().readFileAlloc(io(), "/etc/localtime", a, .limited(1 << 20)) catch null;
+}
+
 fn writeOut(_: ?*anyopaque, bytes: []const u8) void {
     _ = @import("../sys.zig").write(1, bytes);
 }
@@ -88,7 +95,7 @@ fn newInterp() !*Interp {
     errdefer it.deinit();
     it.mem_limit = std.math.maxInt(@TypeOf(it.mem_limit));
     it.output = .{ .ctx = null, .write = writeOut };
-    it.clock_host = .{ .now = hostNow, .zone = hostZone };
+    it.clock_host = .{ .now = hostNow, .zone = hostZone, .local = hostLocal };
     it.event_host = .{ .now = hostTicks, .sleep = hostSleep };
     it.net = .any;
     if (comptime @import("../proc.zig").supported) it.exec_host.env = processEnv();
