@@ -48,6 +48,24 @@ set u2 [dict get [ztcl::meter get w] units]
 test meter-12 {expr {$u2 - $u1 > 200}} 1
 thread::release $t
 
+# 5. The units of a thread do not depend on its capabilities: the setup
+# of a capability, such as the script of msgcat, uses no units.
+set i 0
+foreach level {interp process} {
+    set got {}
+    foreach caps {{} clock {clock package} {clock package event interp thread}} {
+        set m c[incr i]
+        if {[catch {thread::create -joinable -isolation $level -caps $caps -meter $m {expr 1}} t opts]} {
+            if {[lindex [dict get $opts -errorcode] 2] ni {LEVEL START}} { lappend got $t }
+            break
+        }
+        thread::join $t
+        lappend got [dict get [ztcl::meter get $m] units]
+        ztcl::meter delete $m
+    }
+    test meter-15-$level {lsort -unique $got} 1
+}
+
 test meter-13 {lsort [ztcl::meter list]} {a b p w}
 ztcl::meter delete a
 test meter-14 {catch {ztcl::meter get a} m; set m} {no meter "a"}

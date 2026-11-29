@@ -78,6 +78,33 @@ test "a thread counts the same units with the JIT on and off" {
     try testing.expectEqual(on, off);
 }
 
+test "the units of a thread do not depend on the capabilities of its creator" {
+    if (!thread.supported) return error.SkipZigTest;
+    const base = @backingInt(Cap.thread) | @backingInt(Cap.meter);
+    const sets = [_]u32{ base, base | @backingInt(Cap.clock), base | @backingInt(Cap.clock) | @backingInt(Cap.package), base | @backingInt(Cap.clock) | @backingInt(Cap.package) | @backingInt(Cap.event) | @backingInt(Cap.interp) | @backingInt(Cap.channels) };
+    var first: ?i64 = null;
+    for (sets) |caps| {
+        for ([_]bool{ true, false }) |jit| {
+            var it: tcl.Interp = undefined;
+            try it.init(testing.allocator);
+            defer it.deinit();
+            if (!jit) it.disableJit();
+            try it.allow(caps);
+            const s = try std.fmt.allocPrint(testing.allocator, "set t [thread::create -joinable -meter job {{{s}}}]; thread::join $t; dict get [ztcl::meter get job] units", .{work});
+            defer testing.allocator.free(s);
+            const n = try evalInt(&it, s);
+            if (first) |f| try testing.expectEqual(f, n) else first = n;
+        }
+    }
+    // The setup of a capability in the interpreter itself uses no units.
+    var it: tcl.Interp = undefined;
+    try it.init(testing.allocator);
+    defer it.deinit();
+    it.compute_limit = 1000;
+    try it.allow(@backingInt(Cap.clock) | @backingInt(Cap.package));
+    try testing.expectEqual(@as(u64, 1000), it.compute_limit);
+}
+
 test "a budget ends a thread with the compute limit" {
     if (!thread.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;

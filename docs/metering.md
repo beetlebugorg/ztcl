@@ -9,6 +9,7 @@ A compute unit is one command, one loop pass, or the work on 4,096 bytes of data
 - The same script uses the same units on a laptop and on a server, under load and idle.
 - The JIT and the interpreter count the same units. The tests run one script with the JIT on and off and compare the counts.
 - A thread in a child process (`-isolation process`) counts the same units as a thread in the same process.
+- The capabilities of a thread do not change its count. The setup of a capability, such as the script of `msgcat` for `clock`, uses no units.
 
 CPU seconds change with the machine, the load, the cache, and the JIT. A bill in compute units is the same each time the customer runs the same job, and a customer can check it: the customer runs the script on their own machine and counts the same units.
 

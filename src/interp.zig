@@ -2189,8 +2189,24 @@ pub const Interp = struct {
     }
 
     /// Turns on capabilities: the bits of `Capability`. A capability
-    /// adds its commands. The default interpreter has none.
+    /// adds its commands. The default interpreter has none. The setup of
+    /// a capability, such as the script of `msgcat`, uses no compute
+    /// units of the interpreter, so the units of a script do not depend
+    /// on its capabilities. The setup runs with no compute limit. After
+    /// it, the count and the mark of the meter are the same as before.
     pub fn allow(it: *Interp, bits: u32) Allocator.Error!void {
+        const left = it.compute_limit;
+        const mark = it.meter_mark;
+        it.compute_limit = std.math.maxInt(u64);
+        it.meter_mark = it.compute_limit;
+        defer {
+            it.compute_limit = left;
+            it.meter_mark = mark;
+        }
+        try it.allowCommands(bits);
+    }
+
+    fn allowCommands(it: *Interp, bits: u32) Allocator.Error!void {
         const new = bits & ~it.capabilities;
         it.capabilities |= bits;
         if (new & @backingInt(Capability.package) != 0) {
