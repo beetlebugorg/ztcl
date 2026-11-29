@@ -65,6 +65,19 @@ test "exec on Windows: programs, a pipeline, redirections, and the status" {
     try t.expectEqualStrings("ENOENT", try ev(&it, "catch {exec nosuchprogram}; lindex $::errorCode 1"));
 }
 
+test "exec -encoding on Windows: the output in an encoding in Tcl 9.1" {
+    if (!on) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try setup(&it, null);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("abc", try ev(&it, "exec -encoding ascii cmd.exe /c echo abc"));
+    try t.expectEqualStrings("1 {unknown encoding \"nosuch\"}", try ev(&it, "list [catch {exec -encoding nosuch cmd.exe /c echo x} m] $m"));
+    try t.expectEqualStrings("bad option \"-bogus\": must be -ignorestderr, -keepnewline, -encoding, or --", try ev(&it, "catch {exec -bogus x} m; set m"));
+    try it.setTclVersion(.v8_6);
+    try t.expectEqualStrings("bad option \"-encoding\": must be -ignorestderr, -keepnewline, or --", try ev(&it, "catch {exec -encoding ascii cmd.exe /c echo x} m; set m"));
+}
+
 test "exec on Windows: the allowlist, batch files, and the PATH" {
     if (!on) return error.SkipZigTest;
     const allow = [_][]const u8{ "whoami", "C:/Windows/System32/cmd.exe" };
