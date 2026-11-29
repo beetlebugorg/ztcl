@@ -240,6 +240,20 @@ if (existsSync("/usr/share/zoneinfo/America/New_York")) {
   const z = await Interp.create(host, { allow: ["clock"], zone: (name) => readFileSync(`/usr/share/zoneinfo/${name}`) });
   const r = z.eval("clock format 0 -format %H -timezone :America/New_York");
   check(r.ok && r.result === "19", `a zone of the host (got ${r.result})`);
+  // The local zone is the zone of the person at the page.
+  const read = (name) => readFileSync(`/usr/share/zoneinfo/${name}`);
+  const l = await Interp.create(host, { allow: ["clock"], zone: read, localZone: "America/New_York" });
+  const lr = l.eval("clock format 0 -format {%H %Z}");
+  check(lr.ok && lr.result === "19 EST", `the local zone of the page (got ${lr.result})`);
+  const i = await Interp.create(host, { allow: ["clock"], zone: read });
+  const want = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const ir = i.eval("clock format 0 -format %z");
+  const off = new Date(0).getTimezoneOffset();
+  const sign = off > 0 ? "-" : "+";
+  const hhmm = sign + String(Math.floor(Math.abs(off) / 60)).padStart(2, "0") + String(Math.abs(off) % 60).padStart(2, "0");
+  check(ir.ok && ir.result === hhmm, `the zone of Intl, ${want} (got ${ir.result}, want ${hhmm})`);
+  const n = await Interp.create(host, { allow: ["clock"] });
+  check(n.eval("clock format 0 -format %Z").result === "UTC", "no zone data: UTC");
   z.close();
 } else console.log("SKIP: no /usr/share/zoneinfo");
 

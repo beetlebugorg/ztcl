@@ -89,7 +89,7 @@ In the default interpreter, `open`, `socket`, `exec`, `file`, `clock`, `source`,
 
 The local zone follows tclsh:
 
-- With no `-timezone`, the zone is the one of `env(TCL_TZ)`, then of `env(TZ)`, and else the zone of the system. The embedder gives the zone of the system; the runner reads `/etc/localtime`. With no zone of the system, the local zone is UTC.
+- With no `-timezone`, the zone is the one of `env(TCL_TZ)`, then of `env(TZ)`, and else the zone of the system. The embedder gives the zone of the system; the runner reads `/etc/localtime`, and `ztcl-host.wasm` asks the page for the zone of its browser ([WebAssembly](webassembly.md)). With no zone of the system, the local zone is UTC.
 - `-timezone :localtime` is the zone of `env(TZ)`, or the zone of the system with no `TZ`. `%Z` gives its offset, such as `-0500`, as tclsh gives through the C library.
 - A value of `TCL_TZ` or `TZ` that names no zone gives `:localtime`.
 - A zone name with no colon, such as `Europe/Paris`, names a zone when it is no POSIX rule.

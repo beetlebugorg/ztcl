@@ -97,10 +97,17 @@ fn hostZone(_: ?*anyopaque, name: []const u8, a: std.mem.Allocator) ?[]const u8 
     return a.dupe(u8, bytes) catch null;
 }
 
+/// The TZif bytes of the local zone: the zone of the person at the page.
+/// The empty name asks `ztcl_host.zone` for it; a zone name of `clock` is
+/// never empty.
+fn hostLocal(ctx: ?*anyopaque, a: std.mem.Allocator) ?[]const u8 {
+    return hostZone(ctx, "", a);
+}
+
 /// Turns on `clock` with the time and the zones of the host, in
 /// `ztcl-host.wasm` only. Gives 0, or 1 when the memory is full.
 fn ztcl_clock_allow(h: *Handle) callconv(.c) i32 {
-    h.it.clock_host = .{ .now = hostNow, .zone = hostZone };
+    h.it.clock_host = .{ .now = hostNow, .zone = hostZone, .local = hostLocal };
     h.it.allow(@backingInt(Capability.clock)) catch return 1;
     return 0;
 }
