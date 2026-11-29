@@ -1,0 +1,17 @@
+date,description,category,amount
+2026-09-02,"Corner Market, Main St",groceries,-54.20
+2026-09-03,Payroll,income,2400.00
+2026-09-05,City Power,utilities,-88.15
+2026-09-11,"Book ""Tcl and the Tk Toolkit""",books,-39.99
+2026-09-19,Corner Market,groceries,-61.05
+2026-10-01,Payroll,income,2400.00
+2026-10-04,City Power,utilities,-91.40
+2026-10-09,Bike shop,transport,-120.00
+2026-10-15,Corner Market,groceries,-47.30
+2026-10-22,"Refund, bike shop",transport,20.00
+2026-11-01,Payroll,income,2400.00
+2026-11-03,Corner Market,groceries,-58.75
+2026-11-06,City Power,utilities,-95.10
+2026-11-12,Train pass,transport,-75.00
+not-a-date,broken row,groceries,-1.00
+2026-11-20,Cafe,,-4.50

@@ -77,6 +77,13 @@ PAGES = [
     ("docs/install.md", "install/", "Start", "Install"),
     ("docs/quickstart.md", "quickstart/", "Start", "Quick start"),
     ("docs/cli.md", "cli/", "Start", "The ztcl program"),
+    ("docs/usecases/README.md", "usecases/", "Use cases", "All use cases"),
+    ("docs/usecases/untrusted-code.md", "usecases/untrusted-code/", "Use cases", "Run untrusted code"),
+    ("docs/usecases/metering.md", "usecases/metering/", "Use cases", "Meter and bill scripts"),
+    ("docs/usecases/personal-tools.md", "usecases/personal-tools/", "Use cases", "Scripts and personal tools"),
+    ("docs/usecases/ai.md", "usecases/ai/", "Use cases", "AI and numeric work"),
+    ("docs/usecases/embed.md", "usecases/embed/", "Use cases", "Embed in another program"),
+    ("docs/usecases/agents.md", "usecases/agents/", "Use cases", "Agents"),
     *LESSONS,
     ("docs/language.md", "language/", "Learn", "Coming from tclsh"),
     ("docs/tcl91.md", "tcl91/", "Learn", "Tcl 9.1"),
@@ -447,8 +454,10 @@ class Build:
                         kids[k + 2].type, kids[k + 2].content = "html_inline", "</span>"
                     elif child.type == "link_open":
                         child.attrSet("href", self.link(src, page, child.attrGet("href")))
-                    elif child.type == "image" and child.attrGet("src").startswith("images/"):
-                        # docs/images/ goes to images/ of the site.
+                    elif child.type == "image" and re.sub(r"^(\.\./)+", "", child.attrGet("src")).startswith("images/"):
+                        # docs/images/ goes to images/ of the site. A page in
+                        # a folder of docs/ names it as ../images/.
+                        child.attrSet("src", re.sub(r"^(\.\./)+", "", child.attrGet("src")))
                         if not (ROOT / "docs" / child.attrGet("src")).exists():
                             raise SystemExit(f"{src}: a missing image: {child.attrGet('src')}")
                         child.attrSet("src", rel(page, "images/") + child.attrGet("src")[len("images/"):])

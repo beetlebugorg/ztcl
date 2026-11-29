@@ -1,0 +1,1 @@
+Notes that a plugin may read: its own folder.

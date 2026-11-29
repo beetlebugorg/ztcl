@@ -271,6 +271,9 @@ jobs:
         run: |
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl zig-out/bin/ztcl docs/modules/typeset.md
           tests/typeset.sh zig-out/bin/ztcl
+      - name: Run the examples of the use-case pages
+        if: runner.os == 'Linux'
+        run: tests/usecases.sh zig-out/bin/ztcl
       - name: Check the format
         if: runner.os == 'Linux'
         run: zig fmt --check build.zig src

@@ -1,0 +1,9 @@
+# TENANT CAP FILE: one job on each line, in the order of arrival.
+acme     1000000 jobs/acme-primes.tcl
+globex    500000 jobs/globex-report.tcl
+initech   200000 jobs/initech-memory.tcl
+acme     1500000 jobs/acme-sort.tcl
+globex    500000 jobs/globex-strings.tcl
+initech   750000 jobs/initech-forever.tcl
+initech   200000 jobs/initech-small.tcl
+acme     1000000 jobs/acme-primes.tcl
