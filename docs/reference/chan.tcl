@@ -735,6 +735,26 @@ command chan {
                 error $m
             } {bad option "-bogus": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, or -translation} NONE
         }
+        option -stat {
+            type dictionary
+            tcl 9.1
+            summary {The facts of the open file of a file channel, as `file stat` gives them.}
+            description {A dictionary with the keys `dev`, `ino`, `nlink`, `uid`, `gid`, `size`, `atime`, `mtime`, `ctime`, `mode`, and `type`, read from the open file, so it follows the writes of the channel that have left its buffer. Only a file channel has it. It can be read but not set, and the list of each option does not have it.}
+            example {
+                set f [open a.txt w]
+                chan configure $f -buffering none
+                chan puts -nonewline $f hello
+                set r [dict get [chan configure $f -stat] size]
+                chan close $f
+                set r
+            } 5
+            error {
+                set f [open a.txt w]
+                catch {chan configure $f -bogus} m
+                chan close $f
+                error $m
+            } {bad option "-bogus": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, or -stat} NONE
+        }
     }
 
     subcommand copy {

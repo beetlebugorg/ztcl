@@ -123,14 +123,14 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [606](https://core.tcl-lang.org/tips/doc/trunk/tip/606.md) | Export more private Tk functions | 8.7 | Final | n/a: Tk |  |
 | [605](https://core.tcl-lang.org/tips/doc/trunk/tip/605.md) | Function to get class name from object | 8.7 | Final | n/a: C API |  |
 | [604](https://core.tcl-lang.org/tips/doc/trunk/tip/604.md) | Printing Support for Text and Canvas Widgets | 8.7 | Final | n/a: Tk |  |
-| [603](https://core.tcl-lang.org/tips/doc/trunk/tip/603.md) | Get 'stat' Information of Open Files | 8.7 | Final | neither | #352 |
-| [602](https://core.tcl-lang.org/tips/doc/trunk/tip/602.md) | Remove tilde expansion in file paths. | 9.0 | Final | partial: no file home, file tildeexpand | #352 |
+| [603](https://core.tcl-lang.org/tips/doc/trunk/tip/603.md) | Get 'stat' Information of Open Files | 8.7 | Final | 9.1 | #352 |
+| [602](https://core.tcl-lang.org/tips/doc/trunk/tip/602.md) | Remove tilde expansion in file paths. | 9.0 | Final | 9.1 | #352 |
 | [599](https://core.tcl-lang.org/tips/doc/trunk/tip/599.md) | Extended build information | 8.7 | Final | neither | #351 |
 | [598](https://core.tcl-lang.org/tips/doc/trunk/tip/598.md) | export TclWinConvertError | 8.7 | Final | n/a: C API |  |
 | [597](https://core.tcl-lang.org/tips/doc/trunk/tip/597.md) | "string is unicode" and better utf-8/utf-16/cesu-8 encodings | 8.7 | Final | partial: no utf-16, ucs-2, cesu-8 | #353 |
 | [596](https://core.tcl-lang.org/tips/doc/trunk/tip/596.md) | Stubs support for Embedding Tcl in other applications | 9.0 | Final | n/a: C API |  |
 | [595](https://core.tcl-lang.org/tips/doc/trunk/tip/595.md) | Unicode-aware/case-sensitive Loadable Library handling | 9.0 | Final | n/a: C API |  |
-| [594](https://core.tcl-lang.org/tips/doc/trunk/tip/594.md) | Modernize "file stat" interface | 8.7 | Final | partial: no dict form of file stat | #352 |
+| [594](https://core.tcl-lang.org/tips/doc/trunk/tip/594.md) | Modernize "file stat" interface | 8.7 | Final | partial: no `blocks` and `blksize` of Unix | #352 |
 | [592](https://core.tcl-lang.org/tips/doc/trunk/tip/592.md) | Stop support for Windows XP, Server 2003, Vista, Server 2008 | 8.7 | Final | n/a: build or process |  |
 | [591](https://core.tcl-lang.org/tips/doc/trunk/tip/591.md) | Rotate ttk::notebook window with mousewheel on tab | 8.7 | Final | n/a: Tk |  |
 | [590](https://core.tcl-lang.org/tips/doc/trunk/tip/590.md) | Recommend lowercase Package Names | 8.7 | Final | n/a: build or process |  |
@@ -225,7 +225,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [445](https://core.tcl-lang.org/tips/doc/trunk/tip/445.md) | Tcl_ObjType Utility Routines | 8.7 | Final | n/a: C API |  |
 | [444](https://core.tcl-lang.org/tips/doc/trunk/tip/444.md) | Add "weekdays" unit in clock add | 8.7 | Final | neither | #343 |
 | [442](https://core.tcl-lang.org/tips/doc/trunk/tip/442.md) | Display text in progressbars | 8.7 | Final | n/a: Tk |  |
-| [431](https://core.tcl-lang.org/tips/doc/trunk/tip/431.md) | Add 'tempdir' Subcommand to 'file' | 8.7 | Final | neither | #352 |
+| [431](https://core.tcl-lang.org/tips/doc/trunk/tip/431.md) | Add 'tempdir' Subcommand to 'file' | 8.7 | Final | 9.1 | #352 |
 | [430](https://core.tcl-lang.org/tips/doc/trunk/tip/430.md) | Add basic ZIP archive support to Tcl | 8.7 | Final | partial: 9.1 adds subcommands | #350 |
 | [426](https://core.tcl-lang.org/tips/doc/trunk/tip/426.md) | Determining the "Type" of Commands | 8.7 | Final | neither | #351 |
 | [425](https://core.tcl-lang.org/tips/doc/trunk/tip/425.md) | Correct use of UTF-8 in Panic Callback (Windows only) | 8.7 | Final | n/a: C API |  |

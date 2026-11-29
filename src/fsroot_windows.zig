@@ -416,6 +416,11 @@ pub fn stat(it: *Interp, rel: []const u8) Error!fsroot.StatResult {
     return statHandle(h);
 }
 
+/// The data of an open file, for `chan configure -stat`.
+pub fn statFd(fd: i32) fsroot.StatResult {
+    return statHandle(@ptrFromInt(@as(usize, @intCast(fd))));
+}
+
 /// The data of an open handle.
 fn statHandle(h: HANDLE) fsroot.StatResult {
     var io: IoStatus = undefined;
