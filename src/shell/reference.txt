@@ -681,6 +681,36 @@ opt: -calibrate | Accepted for Tcl and has no effect in ztcl.
 syn: update ?idletasks?
 == vwait
 syn: vwait VARNAME
+== info
+syn: info SUBCOMMAND ?ARG ...?
+sub: info commands ?PATTERN? | Gives the names of the commands that a script can call from the current namespace.
+sub: info procs ?PATTERN? | Gives the names of the procs of the current namespace.
+sub: info exists VAR | Tells if a variable has a value.
+sub: info vars ?PATTERN? | Gives the names of the variables that the current scope can read.
+sub: info constant VAR | Tells if a variable is a constant of const.
+sub: info consts ?PATTERN? | Gives the names of the visible variables that const made.
+sub: info globals ?PATTERN? | Gives the names of the global variables.
+sub: info locals ?PATTERN? | Gives the names of the local variables of the running proc.
+sub: info args PROC | Gives the names of the arguments of a proc.
+sub: info body PROC | Gives the body of a proc.
+sub: info default PROC ARG VAR | Tells if an argument of a proc has a default value, and gives it.
+sub: info level ?LEVEL? | Gives the depth of the call stack, or the words of the call at a level.
+sub: info frame ?LEVEL? | Gives the count of the levels of the running code, or a dict that describes one level.
+sub: info complete SCRIPT | Tells if a script has no open brace, bracket, or quote.
+sub: info script ?NAME? | Gives the name of the file of the script that runs, or sets it.
+sub: info functions ?PATTERN? | Gives the names of the math functions of expr.
+sub: info cmdcount | Gives the count of compute units that the interpreter used.
+sub: info patchlevel | Gives the full version of Tcl that ztcl follows.
+sub: info tclversion | Gives the major and minor version of Tcl that ztcl follows.
+sub: info library | Gives the value of tcl_library, the folder of the Tcl library.
+sub: info loaded ?INTERP? | Gives an empty list: ztcl loads no binary package.
+sub: info nameofexecutable | Gives an empty string in place of the path of the program.
+sub: info sharedlibextension | Gives the file extension of a shared library.
+sub: info hostname | Gives the name of the host, or localhost.
+sub: info errorstack ?INTERP? | Gives the -errorstack of the last error.
+sub: info coroutine | Gives the full name of the running coroutine.
+sub: info class SUBCOMMAND CLASS ?ARG ...? | Gives facts about a TclOO class.
+sub: info object SUBCOMMAND OBJECT ?ARG ...? | Gives facts about a TclOO object.
 == auto_load auto_load auto_load_index auto_reset auto_qualify auto_import
 syn: auto_load COMMAND ?NAMESPACE?
 syn: auto_load_index
@@ -976,36 +1006,6 @@ sub: tcl::OptParse DESCRIPTION ARGLIST | Parses a list of words with a descripti
 sub: tcl::OptKeyDelete KEY | Removes a kept description.
 sub: tcl::OptKeyError PREFIX KEY | Gives an error with a text and the table of the items of a description.
 sub: tcl::OptProcArgGiven NAME | In a proc of tcl::OptProc, tells whether the call gave a flag or a parameter.
-== info
-syn: info subcommand ?arg ...?
-sub: info commands ?PATTERN? | The names of the commands.
-sub: info procs ?PATTERN? | The names of the procs.
-sub: info exists VAR | 1 when the variable has a value.
-sub: info vars ?PATTERN? | The visible variables.
-sub: info constant VAR | 1 when the variable is a constant of const.
-sub: info consts ?PATTERN? | The visible variables that are constants of const.
-sub: info globals ?PATTERN? | The variables of the top level.
-sub: info locals ?PATTERN? | The local variables of the proc.
-sub: info args PROC | The argument names of a proc.
-sub: info body PROC | The body of a proc.
-sub: info default PROC ARG VAR | 1 when the argument has a default, which goes in VAR.
-sub: info level ?N? | The depth of the call stack, or the command at level N.
-sub: info frame ?N? | The count of the levels of the running code, or a dict of level N.
-sub: info complete SCRIPT | 1 when the script has no open brace, bracket, or quote.
-sub: info script ?NAME? | The file of the script that source runs.
-sub: info functions ?PATTERN? | The names of the math functions.
-sub: info cmdcount | The count of commands that ran.
-sub: info patchlevel | The version of Tcl that ztcl follows: 9.1.0, or 8.6.16 with --tcl 8.6.
-sub: info tclversion | 9.1, or 8.6 with --tcl 8.6.
-sub: info library | The folder of the Tcl library: empty in ztcl.
-sub: info loaded | The loaded binary packages.
-sub: info nameofexecutable | The path of the program.
-sub: info sharedlibextension | The extension of a shared library.
-sub: info hostname | The name of the host.
-sub: info errorstack ?INTERP? | The -errorstack of the last error: INNER and the failed command, then CALL and the words of each proc that the error left, and UP and a count of levels for a catch in the frame of uplevel.
-sub: info coroutine | The full name of the running coroutine, or an empty string.
-sub: info class SUBCOMMAND CLASS ?arg ...? | Facts about a TclOO class, as info class of Tcl 8.6.
-sub: info object SUBCOMMAND OBJECT ?arg ...? | Facts about a TclOO object, as info object of Tcl 8.6.
 == ztcl::agent
 syn: ztcl::agent SUBCOMMAND ?ARG ...?
 sub: ztcl::agent run ?-option value ...? | Runs the loop of the model and gives a dict of the result, the log, and the counts.

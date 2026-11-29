@@ -1,8 +1,8 @@
 # The table of the command reference
 
-The files `docs/reference/AREA.txt` are one table with an entry for each command or ensemble. `tools/reference.py` reads them. `tools/build-docs.py` makes a page of each entry at `reference/NAME/`, the index at `reference/`, `reference/api.json`, and the end of `llms-full.txt`. `tools/doc-examples.tcl --reference` runs the examples, and `tools/ref-coverage.tcl` checks that each registered command and each subcommand of an ensemble has an entry. `zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/reference.tcl shell-table > src/shell/reference.txt` writes the table of the shell: the synopsis, the subcommands, and the options, with the first sentence of each description. Run it after a change of a `syn`, `sub`, or `opt` line. CI checks that the file is current.
+Each command or ensemble of the reference is a file `docs/reference/NAME.tcl` in the Tcl format of [reference-format.md](reference-format.md). The text format below, a file `docs/reference/AREA.txt` for each area, has no entry left; `tools/reference.py` still reads it. `tools/build-docs.py` makes a page of each entry at `reference/NAME/`, the index at `reference/`, `reference/api.json`, and the end of `llms-full.txt`. `tools/doc-examples.tcl --reference` runs the examples, and `tools/ref-coverage.tcl` checks that each registered command and each subcommand of an ensemble has an entry. `zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/reference.tcl shell-table > src/shell/reference.txt` writes the table of the shell: the synopsis, the subcommands, and the options, with the first sentence of each description. Run it after a change of a `syn`, `sub`, or `opt` line. CI checks that the file is current.
 
-A command can instead have its own file in the Tcl format of [reference-format.md](reference-format.md), `docs/reference/NAME.tcl`. It then has no entry in the text files.
+`refdoc.tcl convert` moves an entry of the text format to the Tcl format.
 
 An entry starts with `== NAME`. Each other line is `key: value`. A line that starts with `#` is a comment.
 
