@@ -606,6 +606,7 @@ sub: info args PROC | The argument names of a proc.
 sub: info body PROC | The body of a proc.
 sub: info default PROC ARG VAR | 1 when the argument has a default, which goes in VAR.
 sub: info level ?N? | The depth of the call stack, or the command at level N.
+sub: info frame ?N? | The count of the levels of the running code, or a dict of level N.
 sub: info complete SCRIPT | 1 when the script has no open brace, bracket, or quote.
 sub: info script ?NAME? | The file of the script that source runs.
 sub: info functions ?PATTERN? | The names of the math functions.

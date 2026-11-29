@@ -29,6 +29,7 @@ const thread_mod = @import("thread.zig");
 const trace = @import("trace.zig");
 const ns_mod = @import("ns.zig");
 const coro = @import("coro.zig");
+const infoframe = @import("infoframe.zig");
 const features = @import("features.zig");
 const Heap = @import("heap.zig").Heap;
 const gc = @import("gc.zig");
@@ -115,6 +116,78 @@ pub const Script = struct {
     /// The bytecode of a script that ran more than one time.
     code: ?*vm.Code = null,
     runs: u8 = 0,
+    /// Where the script comes from, for the levels of `info frame`
+    /// (`infoframe.zig`).
+    origin: Origin = .plain,
+    /// The word of `owner` that has the script.
+    word: u16 = 0,
+    owner: ?*Cmd = null,
+    /// The text of the parse.
+    text: []const u8 = "",
+
+    pub const Origin = enum(u8) {
+        /// The script of a value with no known place.
+        plain,
+        /// The script of the literal word `word` of `owner` (`Cmd.cache`).
+        slot,
+        /// A command substitution in the word `word` of `owner`.
+        part,
+        /// A command substitution in an expression.
+        expr,
+        /// The text of a file of `source` or of the runner.
+        file,
+    };
+
+    /// Names the literal word `k` of `c` as the place of the script.
+    pub fn own(s: *Script, c: *Cmd, k: usize) void {
+        if (s.owner != null) return;
+        s.origin = .slot;
+        s.owner = c;
+        s.word = @intCast(@min(k, std.math.maxInt(u16)));
+    }
+};
+
+/// One level of `info frame` (TIP 280): a proc body, or a script that a
+/// command runs. The levels are a list from the newest, `Interp.levels`.
+/// A proc frame has its level in `Frame.lv`. A script level is a local
+/// of `Interp.evalScriptAs`. `infoframe.zig` reads the list.
+pub const Level = struct {
+    next: ?*Level = null,
+    /// The command of the level below that started this level.
+    site: ?*const Cmd = null,
+    kind: Kind = .proc,
+    /// A script level of a file, or of a command substitution of one: in
+    /// Tcl the commands of such a script run one by one, with no
+    /// bytecode.
+    direct: bool = false,
+    /// The script of a script level.
+    script: ?*Script = null,
+    /// The proc of a proc level.
+    proc: ?*Proc = null,
+    /// The frame of the code of a script level.
+    frame: ?*Frame = null,
+    /// The path of a file level, or the data of the method of a method
+    /// level (`oo.frameInfo`).
+    file: []const u8 = "",
+    method: ?*const anyopaque = null,
+    /// The words of a list level.
+    words: []const Value = &.{},
+    /// The text of a script level that is a part of a literal word of
+    /// `site` (`Interp.next_within`).
+    within: []const u8 = "",
+
+    pub const Kind = enum(u8) {
+        proc,
+        lambda,
+        method,
+        script,
+        /// A command substitution of a direct level. It hides the level
+        /// below it, as the frame of `Tcl_EvalEx` does during the
+        /// substitution of the words.
+        replace,
+        /// The words of a list that `eval` or `uplevel` runs.
+        words,
+    };
 };
 
 // ---- The parser ----
@@ -248,8 +321,21 @@ pub const Parser = struct {
             try list.append(p.a, .{ .words = words.items, .cache = cache, .line = line, .has_expand = has_expand, .text = p.src[text_start..text_end] });
         }
         const s = try p.a.create(Script);
-        s.* = .{ .cmds = list.items };
+        s.* = .{ .cmds = list.items, .text = p.src };
+        // A command substitution names its command and word.
+        for (s.cmds) |*c| for (c.words, 0..) |w, k| switch (w.kind) {
+            .lit => {},
+            .single => |part| if (part == .script) ownPart(part.script, c, k),
+            .multi => |parts| for (parts) |part| if (part == .script) ownPart(part.script, c, k),
+        };
         return s;
+    }
+
+    fn ownPart(s: *Script, c: *Cmd, k: usize) void {
+        if (s.origin == .expr) return;
+        s.origin = .part;
+        s.owner = c;
+        s.word = @intCast(@min(k, std.math.maxInt(u16)));
     }
 
     fn wordEnd(p: *Parser, bracket: bool) bool {
@@ -644,6 +730,9 @@ pub const Frame = struct {
     /// fast call of the same Code uses the entries again.
     own: u32 = 0,
     own_code: ?*const vm.Code = null,
+    /// The level of `info frame` of a proc frame. `lv.next` is the list
+    /// of levels at the push of each frame, and the pop sets it back.
+    lv: Level = .{},
 
     /// The frames with at least this many variables use the index.
     const index_from = 32;
@@ -697,6 +786,10 @@ pub const Proc = struct {
     /// The namespace word of a lambda from a string, for a hit of
     /// `lambda_cache`. A lambda from a list reads its third item.
     lambda_ns: ?Value = null,
+    /// The file and the line of the body, when the body is a literal
+    /// word of a file (TIP 280). A line of 0 is no place.
+    file: []const u8 = "",
+    line: u32 = 0,
 };
 
 pub const Command = struct {
@@ -1491,6 +1584,18 @@ pub const Interp = struct {
     /// The `namespace path` of each namespace: full names with no
     /// leading "::".
     ns_paths: std.StringHashMapUnmanaged([]const []const u8) = .empty,
+
+    /// The newest level of `info frame` (`Level`).
+    levels: ?*Level = null,
+    /// The command of the next script level with no place of its own:
+    /// `scriptOf` sets it for a word that is not a literal.
+    next_site: ?*const Cmd = null,
+    /// The frame of the code of the next script level, when the command
+    /// that runs it made a frame: `namespace eval`.
+    next_frame: ?*Frame = null,
+    /// The text of the next script level, when it is a part of a literal
+    /// word of `next_site`: an arm of the list of `switch`.
+    next_within: []const u8 = "",
 
     /// The running coroutine, the count of live ones, and free stacks.
     coro: ?*coro.Coro = null,
@@ -2502,9 +2607,26 @@ pub const Interp = struct {
         return out[0..n];
     }
 
+    /// Makes `s`, the text of the file `script_name`, the newest level
+    /// of `info frame`, for a runner that runs the commands of the file
+    /// one by one. `leaveLevel` ends the level. The level is in the
+    /// heap: the list of levels is then a root of `s`, also where the scan
+    /// of the frame of the runner does not reach the local of `s`.
+    pub fn enterFileLevel(it: *Interp, s: *Script) Allocator.Error!*Level {
+        const lv = try it.alloc().create(Level);
+        s.origin = .file;
+        _ = infoframe.enter(it, lv, s);
+        return lv;
+    }
+
+    pub fn leaveLevel(it: *Interp, lv: *Level) void {
+        it.levels = lv.next;
+    }
+
     /// Marks the commands of `s` as the top level of a file.
     pub fn markFile(s: *Script) void {
         for (s.cmds) |*c| c.direct = true;
+        s.origin = .file;
     }
 
     /// Runs a script at the top level: a `return` ends it with a value.
@@ -2608,7 +2730,52 @@ pub const Interp = struct {
     /// The compiled script of argument `i` of a command. A literal word
     /// keeps its script in the cache slot of the command.
     pub fn scriptOf(it: *Interp, argv: []const Value, i: usize, cmd: ?*Cmd) Error!*Script {
-        return it.scriptOfValue(argv[i], if (cmd) |c| slotOf(c, i) else null);
+        const c = cmd orelse return it.scriptOfValue(argv[i], null);
+        const slot = slotOf(c, i) orelse {
+            // A word from `{*}` of a braced literal word is a part of it.
+            // Its script is a parse of that text with no copy, so the
+            // commands have their place in the word (`infoframe.zig`).
+            if (c.has_expand and argv[i] == .str and inBracedExpand(c, argv[i].str)) {
+                const text = argv[i].str;
+                const key: SliceKey = .{ .ptr = @intFromPtr(text.ptr), .len = text.len };
+                const s = it.script_cache.get(key) orelse put: {
+                    const sc = try it.compile(text);
+                    try it.script_cache.put(it.heap.backing, key, sc);
+                    break :put sc;
+                };
+                it.next_site = c;
+                it.next_within = text;
+                return s;
+            }
+            const s = try it.scriptOfValue(argv[i], null);
+            it.next_site = c;
+            return s;
+        };
+        const s = try it.scriptOfValue(argv[i], slot);
+        s.own(c, i);
+        return s;
+    }
+
+    /// True when `text` is in a literal word of `c` with `{*}` whose text
+    /// is in the text of `c`: a braced word.
+    fn inBracedExpand(c: *const Cmd, text: []const u8) bool {
+        const at = @intFromPtr(text.ptr);
+        const lo = @intFromPtr(c.text.ptr);
+        for (c.words) |w| {
+            if (!w.expand or w.kind != .lit or w.kind.lit != .str) continue;
+            const t = w.kind.lit.str;
+            const tl = @intFromPtr(t.ptr);
+            if (tl < lo or tl + t.len > lo + c.text.len) continue;
+            if (at >= tl and at + text.len <= tl + t.len) return true;
+        }
+        return false;
+    }
+
+    /// The script of the literal word `k` of `c`.
+    fn slotScript(it: *Interp, c: *Cmd, k: usize) Error!*Script {
+        const s = try it.scriptOfValue(c.words[k].kind.lit, &c.cache[k]);
+        s.own(c, k);
+        return s;
     }
 
     fn slotOf(c: *Cmd, i: usize) ?*Cache {
@@ -2735,6 +2902,11 @@ pub const Interp = struct {
             it.cancel_unwinding = false;
         };
         try it.checkNative();
+        var lv: Level = undefined;
+        const level = infoframe.enter(it, &lv, s);
+        defer if (level) {
+            it.levels = lv.next;
+        };
         if (s.code) |bc| {
             if (!drop) return vm.run(it, bc);
             // The dropped code goes with `s.code`, so a change that
@@ -2938,10 +3110,10 @@ pub const Interp = struct {
             .if_then, .if_else => {
                 const n = c.cache[1].expr orelse return null;
                 if (try expr.truthy(it, try expr.eval(it, n))) {
-                    return try it.evalScript(try it.scriptOfValue(c.words[2].kind.lit, &c.cache[2]));
+                    return try it.evalScript(try it.slotScript(c, 2));
                 }
                 if (c.fast == .if_then) return Value.empty;
-                return try it.evalScript(try it.scriptOfValue(c.words[4].kind.lit, &c.cache[4]));
+                return try it.evalScript(try it.slotScript(c, 4));
             },
         }
     }
@@ -3171,7 +3343,7 @@ pub const Interp = struct {
                 if (it.nest == 0) return it.hostNative(f, argv, c);
                 return f(it, argv, c);
             },
-            .proc => |p| return it.callProcFast(p, argv),
+            .proc => |p| return it.callProcFast(p, argv, c),
         }
     }
 
@@ -3272,6 +3444,16 @@ pub const Interp = struct {
     /// The words go to the value stack first, so a command that changes
     /// the list in place does not change its own words. The trace of an
     /// error has the text of the list.
+    /// `evalWords` for the list of `eval` or `uplevel` in the command
+    /// `site`. The list is a level of `info frame`, as in Tcl.
+    pub fn evalWordsAt(it: *Interp, items: []const Value, site: ?*const Cmd) Error!Value {
+        var lv: Level = .{ .kind = .words, .words = items, .site = site orelse it.next_site };
+        it.next_site = null;
+        infoframe.enterWords(it, &lv);
+        defer it.levels = lv.next;
+        return it.evalWords(items);
+    }
+
     pub fn evalWords(it: *Interp, items: []const Value) Error!Value {
         try it.checkNative();
         if (it.nest >= it.max_nest) return it.fail("too many nested evaluations (infinite loop?)", .{});
@@ -3314,7 +3496,17 @@ pub const Interp = struct {
     pub fn pushFrame(it: *Interp, argv: []const Value) Error!*Frame {
         const f = try it.takeFrame(argv);
         it.releaseOwn(f);
+        f.lv.proc = null;
         return f;
+    }
+
+    /// Makes the frame `f` of the proc `p` the newest level of `info
+    /// frame`. `site` is the command of the call.
+    inline fn linkLevel(it: *Interp, f: *Frame, p: *Proc, site: ?*const Cmd, kind: Level.Kind) void {
+        f.lv.site = site;
+        f.lv.proc = p;
+        f.lv.kind = kind;
+        it.levels = &f.lv;
     }
 
     /// A frame from the free list, with its own entries kept.
@@ -3332,6 +3524,7 @@ pub const Interp = struct {
         f.parent = it.frame;
         f.ns = null;
         f.level = it.frame.level + 1;
+        f.lv.next = it.levels;
         it.frame = f;
         return f;
     }
@@ -3363,6 +3556,7 @@ pub const Interp = struct {
             it.free_vars = e.cell;
         }
         it.frame = f.parent.?;
+        it.levels = f.lv.next;
         it.depth -= 1;
         f.next_free = it.free_frames;
         it.free_frames = f;
@@ -3372,22 +3566,23 @@ pub const Interp = struct {
     /// parameter, and no `args`. It makes the cells of the frame in one
     /// pass. Each other call goes through `callProc`. The frame, the
     /// cells, the namespace, and the result are the same on both paths.
-    pub fn callProcFast(it: *Interp, p: *Proc, argv: []const Value) Error!Value {
-        const bc = p.code orelse return it.callProc(p, argv);
-        if (gc.precise or p.has_args or argv.len - 1 != p.params.len) return it.callProc(p, argv);
-        return it.runProcFast(p, bc, argv) catch |e| it.procTail(e);
+    pub fn callProcFast(it: *Interp, p: *Proc, argv: []const Value, site: ?*const Cmd) Error!Value {
+        const bc = p.code orelse return it.callProc(p, argv, site);
+        if (gc.precise or p.has_args or argv.len - 1 != p.params.len) return it.callProc(p, argv, site);
+        return it.runProcFast(p, bc, argv, site) catch |e| it.procTail(e, site);
     }
 
     /// The end of a proc call that failed with `e`: a pending tail call
     /// runs in the frame of the caller.
-    inline fn procTail(it: *Interp, e: Error) Error!Value {
-        if (e == error.TclCustom and it.custom_code == coro.tail_code and it.tail_words != null) return it.runTail();
+    inline fn procTail(it: *Interp, e: Error, site: ?*const Cmd) Error!Value {
+        if (e == error.TclCustom and it.custom_code == coro.tail_code and it.tail_words != null) return it.runTail(site);
         return e;
     }
 
-    inline fn runProcFast(it: *Interp, p: *Proc, bc: *vm.Code, argv: []const Value) Error!Value {
+    inline fn runProcFast(it: *Interp, p: *Proc, bc: *vm.Code, argv: []const Value, site: ?*const Cmd) Error!Value {
         const f = try it.takeFrame(argv);
         defer it.popFrame();
+        it.linkLevel(f, p, site, .proc);
         const saved_ns = it.ns;
         it.ns = p.ns;
         f.space = p.ns;
@@ -3426,9 +3621,10 @@ pub const Interp = struct {
     /// code (`jit/call.zig`): the frame, the namespace, and the cells.
     /// The result is the namespace of the caller. On an error, the frame
     /// and the namespace are as before the call.
-    pub inline fn enterProcDirect(it: *Interp, p: *Proc, bc: *vm.Code, argv: []const Value) Error![]const u8 {
+    pub inline fn enterProcDirect(it: *Interp, p: *Proc, bc: *vm.Code, argv: []const Value, site: ?*const Cmd) Error![]const u8 {
         const f = try it.takeFrame(argv);
         errdefer it.popFrame();
+        it.linkLevel(f, p, site, .proc);
         const saved_ns = it.ns;
         it.ns = p.ns;
         f.space = p.ns;
@@ -3443,19 +3639,22 @@ pub const Interp = struct {
     pub inline fn leaveProcDirect(it: *Interp, saved_ns: []const u8, argv: []const Value, r: Error!Value) Error!Value {
         const v = r catch |e| it.procEnd(e, argv, null);
         it.ns = saved_ns;
+        const site = it.frame.lv.site;
         it.popFrame();
-        return v catch |e| it.procTail(e);
+        return v catch |e| it.procTail(e, site);
     }
 
-    fn callProc(it: *Interp, p: *Proc, argv: []const Value) Error!Value {
-        return it.runProc(p, argv, argv[1..], null) catch |e| {
-            if (e == error.TclCustom and it.custom_code == coro.tail_code and it.tail_words != null) return it.runTail();
+    fn callProc(it: *Interp, p: *Proc, argv: []const Value, site: ?*const Cmd) Error!Value {
+        return it.runProc(p, argv, argv[1..], null, site, null) catch |e| {
+            if (e == error.TclCustom and it.custom_code == coro.tail_code and it.tail_words != null) return it.runTail(site);
             return e;
         };
     }
 
     /// Runs pending tail calls in a loop, in the frame of the caller.
-    noinline fn runTail(it: *Interp) Error!Value {
+    /// `site` is the command of the call of the proc that ran `tailcall`:
+    /// the levels of `info frame` of the new command start there.
+    noinline fn runTail(it: *Interp, site: ?*const Cmd) Error!Value {
         while (true) {
             // A script can forge the tail code with `return -code`.
             const words = it.tail_words orelse return error.TclCustom;
@@ -3465,8 +3664,11 @@ pub const Interp = struct {
             const name = try it.str(words[0]);
             const command = it.findCommand(name) orelse &it.missing;
             const r = if (it.exec_hooks.items.len != 0) trace.callHooked(it, command, words, null) else switch (command.impl) {
-                .proc => |p| it.runProc(p, words, words[1..], null),
-                .native => it.call(command, words, null),
+                .proc => |p| it.runProc(p, words, words[1..], null, site, null),
+                .native => native: {
+                    it.next_site = site;
+                    break :native it.call(command, words, null);
+                },
             };
             if (r) |v| {
                 return v;
@@ -3478,26 +3680,29 @@ pub const Interp = struct {
     }
 
     /// Runs the body of a method. The arguments start at `argv[skip]`.
-    pub fn callMethod(it: *Interp, p: *Proc, argv: []const Value, skip: usize) Error!Value {
-        return it.runProc(p, argv, argv[skip..], null) catch |e| {
-            if (e == error.TclCustom and it.custom_code == coro.tail_code and it.tail_words != null) return it.runTail();
+    /// `method` is the data of the method for `info frame`.
+    pub fn callMethod(it: *Interp, p: *Proc, argv: []const Value, skip: usize, site: ?*const Cmd, method: *const anyopaque) Error!Value {
+        return it.runProc(p, argv, argv[skip..], null, site, method) catch |e| {
+            if (e == error.TclCustom and it.custom_code == coro.tail_code and it.tail_words != null) return it.runTail(site);
             return e;
         };
     }
 
     /// Runs a lambda of `apply`. The frame has all the words of the call.
-    pub fn callLambda(it: *Interp, p: *Proc, argv: []const Value) Error!Value {
-        return it.runProc(p, argv, argv[2..], argv[1]) catch |e| {
-            if (e == error.TclCustom and it.custom_code == coro.tail_code and it.tail_words != null) return it.runTail();
+    pub fn callLambda(it: *Interp, p: *Proc, argv: []const Value, site: ?*const Cmd) Error!Value {
+        return it.runProc(p, argv, argv[2..], argv[1], site, null) catch |e| {
+            if (e == error.TclCustom and it.custom_code == coro.tail_code and it.tail_words != null) return it.runTail(site);
             return e;
         };
     }
 
-    inline fn runProc(it: *Interp, p: *Proc, argv: []const Value, args: []const Value, lambda: ?Value) Error!Value {
+    inline fn runProc(it: *Interp, p: *Proc, argv: []const Value, args: []const Value, lambda: ?Value, site: ?*const Cmd, method: ?*const anyopaque) Error!Value {
         const np = p.params.len;
         if (args.len > np and !p.has_args) return it.usageOf(p, argv, lambda);
-        _ = try it.pushFrame(argv);
+        const f = try it.pushFrame(argv);
         defer it.popFrame();
+        it.linkLevel(f, p, site, if (lambda != null) .lambda else if (method != null) .method else .proc);
+        f.lv.method = method;
         const saved_ns = it.ns;
         it.ns = p.ns;
         it.frame.space = p.ns;

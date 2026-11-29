@@ -352,6 +352,7 @@ const ExprParser = struct {
             '[' => {
                 e.p.pos += 1;
                 const sc = e.p.parseScript(true) catch |err| return e.pfail(err);
+                sc.origin = .expr;
                 return e.node(.{ .script = sc });
             },
             '"' => {

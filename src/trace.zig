@@ -737,6 +737,7 @@ fn execCall(it: *Interp, argv: []const Value, c: ?*Cmd) Error!Value {
     t.busy = true;
     for (snapshot) |tr| {
         if (tr.ops & 1 == 0) continue;
+        it.next_site = c;
         if (try runHook(it, tr.cmd, &.{ text, "enter" })) |msg| {
             t.busy = false;
             return it.fail("{s}", .{msg});
@@ -767,6 +768,7 @@ fn execCall(it: *Interp, argv: []const Value, c: ?*Cmd) Error!Value {
     t.busy = true;
     for (snapshot) |tr| {
         if (tr.ops & 2 == 0) continue;
+        it.next_site = c;
         if (try runHook(it, tr.cmd, &.{ text, code_text, res_text, "leave" })) |msg| {
             t.busy = false;
             return it.fail("{s}", .{msg});
@@ -1021,6 +1023,11 @@ fn runExecHooks(it: *Interp, command: *interp.Command, argv: []const Value, c: ?
         words.?[0] = .{ .str = h.cmd };
         h.busy = true;
         defer h.busy = false;
-        _ = try it.call(hook, &words.?, null);
+        // A proc of the hook gets the traced command as the command of its
+        // call, for `info frame`.
+        _ = try switch (hook.impl) {
+            .proc => |p| it.callProcFast(p, &words.?, c),
+            .native => it.call(hook, &words.?, null),
+        };
     }
 }

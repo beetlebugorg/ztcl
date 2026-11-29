@@ -28,7 +28,7 @@ The counts are pass / fail / skip for the test file of the command.
 | `global` | no own test file |  |
 | `if` | 73 / 0 / 0 |  |
 | `incr` | 62 / 4 / 0 |  |
-| `info` | 97 / 161 / 5 | No `info frame`, `info class`, or `info object`. |
+| `info` | 97 / 161 / 5 | No `info class` or `info object`. |
 | `join` | 10 / 0 / 0 |  |
 | `lappend` | no own test file |  |
 | `lassign` | no own test file |  |
@@ -63,7 +63,7 @@ The counts are pass / fail / skip for the test file of the command.
 | `tcl::prefix` | see `string` | |
 | `trace` | see `trace` in Compatibility | Variable, command, and execution traces. Step traces do not run. |
 | `case` | see `case` in Compatibility | |
-| `oo::class`, `oo::object`, `oo::define`, `oo::objdefine`, `oo::copy` | 214 / 74 / 17 (`oo.test`), 50 / 7 / 5 (`ooNext2.test`) | TclOO: methods, constructors, destructors, `my`, `self`, `next`, `nextto`, mixins, filters, forwards, `info object`, and `info class`. No slot objects (`oo::Slot`) and no `info frame`. |
+| `oo::class`, `oo::object`, `oo::define`, `oo::objdefine`, `oo::copy` | 214 / 74 / 17 (`oo.test`), 50 / 7 / 5 (`ooNext2.test`) | TclOO: methods, constructors, destructors, `my`, `self`, `next`, `nextto`, mixins, filters, forwards, `info object`, and `info class`. No slot objects (`oo::Slot`). |
 | `try` | no own test file |  |
 | `unset` | no own test file |  |
 | `uplevel` | 49 / 8 / 0 |  |
