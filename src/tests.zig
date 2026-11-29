@@ -2620,6 +2620,38 @@ test "a compare keeps the text of each string that looks like a number" {
     }
 }
 
+test "arithmetic keeps the text of each string that looks like a double" {
+    // In 9.1, a cell with the canonical text of a double becomes the
+    // double on its first use as a number. Each other form stays text,
+    // and each form stays text in 8.6, where tcl_precision can change
+    // later what a double prints as.
+    for ([_]tcl.interp.TclVersion{ .v9_1, .v8_6 }) |ver| {
+        for ([_][]const u8{ "2.5", "-0.5", "0.1", "1e+20", "1.0", "100.0", "2.50", "1e3", ".5", "5.", "+2.5", " 2.5", "2.5 ", "1E3", "-0.0", "00.5", "1e20", "0.30000000000000004", "123456789.125" }) |text| {
+            var it: tcl.Interp = undefined;
+            try it.init(std.testing.allocator);
+            defer it.deinit();
+            try it.setTclVersion(ver);
+            const q = try std.fmt.allocPrint(std.testing.allocator, "proc f {{x}} {{ set y 1.5; set r 0.0; for {{set i 0}} {{$i < 3}} {{incr i}} {{ set r [expr {{$x * $y}}] }}; return [list $x [string length $x] [expr {{$r == $x * 1.5}}]] }}; f {{{s}}}", .{text});
+            defer std.testing.allocator.free(q);
+            const got = try it.str(try it.eval(q));
+            var chk: tcl.Interp = undefined;
+            try chk.init(std.testing.allocator);
+            defer chk.deinit();
+            const list = try chk.list(.{ .str = got });
+            try std.testing.expectEqualStrings(text, try chk.str(list[0]));
+            try std.testing.expectEqual(@as(i64, @intCast(text.len)), try std.fmt.parseInt(i64, try chk.str(list[1]), 10));
+            try std.testing.expectEqualStrings("1", try chk.str(list[2]));
+        }
+    }
+    {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(.v8_6);
+        try std.testing.expectEqualStrings("0.1", try it.str(try it.eval("proc f {x} { set y [expr {$x * 2}]; set ::tcl_precision 17; return $x }; f 0.1")));
+    }
+}
+
 test "a child on the shared heap stops at the memory limit of its parent" {
     for ([_]u32{ 0, 16 }) |stress| {
         var it: tcl.Interp = undefined;
