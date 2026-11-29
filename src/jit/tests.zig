@@ -2113,6 +2113,41 @@ test "tier 2: sum, and the compute limit at each step of the loop" {
     while (limit <= full) : (limit += 1) try sameLimit(sum_script, limit, 0);
 }
 
+test "tier 2: foreach with two or more lists" {
+    if (!jit.built) return error.SkipZigTest;
+    // Doubles and integers in the slots, a list that ends first, and a
+    // pass with an item of another kind: an exit to tier 1.
+    try sameT2(
+        \\proc f {xs ys} { set out {}; foreach x $xs y $ys { lappend out [expr {3.0*$x + $y}] }; return $out }
+        \\proc g {xs ys} { set s 0; foreach {x z} $xs y $ys { incr s [expr {$x * $y + $z}] }; return $s }
+        \\set a {}; set b {}; set c {}
+        \\for {set i 0} {$i < 40} {incr i} { lappend a [expr {$i * 0.5}]; lappend b [expr {$i * 0.25}]; lappend c $i }
+        \\list [f $a $b] [g $c [lrange $c 0 19]] [catch {f [linsert $a 30 x] $b} m] $m [lmap x $a y $c { expr {$x + $y} }]
+    , 1);
+    // A trace that the body adds on a pass of tier 2.
+    try sameT2(
+        \\set ::log {}
+        \\proc tr {n i op} { lappend ::log $n }
+        \\proc on {x} { if {$x == 30} { uplevel 1 {trace add variable y write tr} } }
+        \\proc f {xs ys} { set s 0; foreach x $xs y $ys { incr s [expr {$x + $y}]; on $x }; return $s }
+        \\set c {}; for {set i 0} {$i < 40} {incr i} { lappend c $i }
+        \\list [f $c $c] $::log
+    , 1);
+    const script =
+        \\proc f {xs ys} { set s 0; foreach x $xs y $ys { incr s [expr {$x * $y}] }; return $s }
+        \\set c {}; for {set i 0} {$i < 30} {incr i} { lappend c $i }
+        \\f $c $c
+    ;
+    const ref = try runMode(script, false, std.math.maxInt(u64), 0);
+    defer ref.deinit();
+    const at = std.mem.indexOf(u8, ref.text, "steps: ").?;
+    const full = try std.fmt.parseInt(u64, std.mem.sliceTo(ref.text[at + 7 ..], '\n'), 10);
+    test_tier2 = true;
+    defer test_tier2 = false;
+    var limit: u64 = 0;
+    while (limit <= full) : (limit += 1) try sameLimit(script, limit, 0);
+}
+
 /// The resident memory of the process, in KiB, from /proc/self/statm.
 fn residentKib() ?usize {
     if (builtin.os.tag != .linux) return null;
