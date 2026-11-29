@@ -2,9 +2,6 @@
 
 The commands `web::hid::` give a script in the browser the HID devices of [WebHID](https://wicg.github.io/webhid/) through the bridge of [`web::`](web.md): game controllers with extra features, macro pads, sensors, and boards with a custom HID firmware. A device is a handle of `web::`, and a report is a byte array. [HID devices](../web/hid.md) is the guide.
 
-> [!NOTE]
-> `web::hid::` is on `main` and comes in the next release. [Build from source](../install.md#build-from-source) to use it now.
-
 ```tcl
 proc got {status devices} {
     if {$status eq "error" || $devices eq ""} {puts $devices; return}

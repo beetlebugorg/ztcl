@@ -2,9 +2,6 @@
 
 `ztcl::pty` runs a program on a pseudo-terminal (PTY): the program sees a terminal on its input and output, and the script reads and writes the other side as a channel. A terminal widget uses it to run a shell or a full-screen program.
 
-> [!NOTE]
-> `ztcl::pty` is on `main` and comes in the next release. [Build from source](../install.md#build-from-source) to use it now.
-
 ```tcl
 set t [ztcl::pty spawn -size {80 24} /bin/sh]
 puts -nonewline $t "echo hello\r"

@@ -377,4 +377,4 @@ The host picks one of two modes:
 
 ## More
 
-The [issues](https://github.com/beetlebugorg/ztcl/issues) track the planned WebAssembly work, such as WASI components.
+The [issues](https://github.com/beetlebugorg/ztcl/issues) track the planned WebAssembly work, such as the rest of the WASI host ([#202](https://github.com/beetlebugorg/ztcl/issues/202)).

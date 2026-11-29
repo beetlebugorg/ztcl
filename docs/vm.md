@@ -21,7 +21,7 @@ ztcl has no dependency for this: it calls the hypervisor of the system directly.
 |---|---|---|---|
 | macOS 12 and later | Virtualization.framework | The entitlement `com.apple.security.virtualization` in the signature. `zig build` and `ztcl build --allow vm` add it. | |
 | x86-64 Linux | KVM, with a monitor of ztcl | Read and write access to `/dev/kvm` and `/dev/vhost-vsock` (the `kvm` group) | |
-| x86-64 Windows | Windows Hypervisor Platform, with a monitor of ztcl | The optional feature Windows Hypervisor Platform, or Virtualization-based Security. No administrator rights. | More than one CPU, and the store of images |
+| x86-64 Windows | Windows Hypervisor Platform, with a monitor of ztcl | The optional feature Windows Hypervisor Platform, or Virtualization-based Security. No administrator rights. | More than one CPU |
 
 On another system, each command gives `ZTCL VM UNAVAILABLE`.
 
@@ -34,10 +34,10 @@ A guest needs a kernel and a root. A signed image has both, and ztcl checks each
 3. `create -image NAME` checks the kernel and the initramfs again, and gives the root disk to the guest read-only, with the `dm-verity` hash tree of the manifest. The guest kernel checks each block of the disk when it reads it, so a disk that changes after the install fails on read.
 4. Each release has a counter. A release with a counter below the highest that the store has seen is a rollback, and `install` refuses it without `-force`.
 
-`image list`, `image verify NAME`, and `image remove NAME` manage the store. A script names an image, and never a path in the store. The store is on macOS and Linux. On Windows, boot a guest with `-kernel`, `-initrd`, and `-disk`.
+`image list`, `image verify NAME`, and `image remove NAME` manage the store. A script names an image, and never a path in the store. The store is on macOS, Linux, and Windows.
 
 > [!NOTE]
-> No signed release of the guest image is published yet. The workflow `vm-guest.yml` builds the image for each pull request and signs it with the test key, which only a test build trusts. Until the first release, boot a guest of the workflow with `-kernel`, `-initrd`, and `-disk`. `ztcl::vm image fetch` (Coming: [#396](https://github.com/beetlebugorg/ztcl/pull/396)) downloads a release over HTTPS.
+> The first signed release of the guest image is [vm-image-v1](https://github.com/beetlebugorg/ztcl/releases/tag/vm-image-v1). `ztcl::vm image fetch` downloads a release over HTTPS, and `image verify` checks it. The workflow `vm-guest.yml` builds the image for each pull request and signs it with the test key, which only a test build trusts.
 
 ## Start times
 
@@ -60,7 +60,3 @@ A warm guest (`-warm 1`) boots at `create`, and pauses when its agent answers. `
 - **No network by default.** A guest has a network device only with `-net nat`, which needs the capability `socket`. Each host address of the NAT must pass the network policy of the interpreter, and `-allow` and `-deny` narrow it. See [ztcl::vm](modules/vm.md#commands).
 - **Signed images.** ztcl trusts two keys: the current key, which signs in a protected environment of CI, and the next key, which is offline. A test key is in the repository, and only a test build trusts it.
 - **The monitors are ours.** On Linux and Windows, the devices of the guest are the Zig code of ztcl (`src/vm/`), with no QEMU. On Windows, the monitor gives each vsock stream to the script through a pair of loopback sockets, and checks that the accepted socket is the one that ztcl connected.
-
-## Coming
-
-- `ztcl::vm image fetch` and `image update`, and the first signed release of the guest image ([#312](https://github.com/beetlebugorg/ztcl/issues/312)).

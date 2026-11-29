@@ -89,7 +89,7 @@ The first word after `ztcl` is a file or a subcommand. These forms work today:
 - `ztcl bug` opens the page of a new issue in the browser, with the output of `ztcl env` in its text. `ztcl bug --print` prints the text and the address and opens no page. The text has no file and no variable of the environment.
 - `ztcl doc NAME` prints the synopsis, the subcommands, and the options of a command from a table in the program, so it works with no network. `ztcl doc -all` lists each command. The full page of a command, with its description and its examples, is on the site.
 
-The Go toolchain made a set of subcommands familiar: `test`, `fmt`, `vet`, `doc`, `bench`, `version`, `env`, `upgrade`, and `bug`. ztcl does not have these yet.{^subcommands} The rest of this part of the book describes each one at the place where it fits, with a note like this one:
+The Go toolchain made a set of subcommands familiar: `test`, `fmt`, `vet`, `doc`, `bench`, `version`, `env`, `upgrade`, and `bug`. ztcl has `doc`, `bench`, `version`, `env`, and `bug`. It does not have `test`, `fmt`, `vet`, or `upgrade` yet.{^subcommands} The rest of this part of the book describes each one at the place where it fits, with a note like this one:
 
 > [!MISSING]
 > `ztcl test` (issue #565), `ztcl fmt` (#566), `ztcl vet` (#567), and `ztcl upgrade` (#570). Each issue has the design of the command. The chapter and the command go in together.

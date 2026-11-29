@@ -104,10 +104,10 @@ thread::send $t [list gets $f]
 |---|---|---|---|
 | A file or a pipe | Moves | Moves | Moves |
 | A console | Stays | Stays | Moves |
-| A socket | Moves | Moves | Stays (Coming: [#398](https://github.com/beetlebugorg/ztcl/pull/398)) |
+| A socket | Moves | Moves | Moves |
 | A server socket, a command pipeline, a channel in memory, a terminal | Stays | Stays | Stays |
 
-Linux and macOS send the descriptor with `SCM_RIGHTS`. Windows uses `DuplicateHandle`, and the parent pulls a handle out of a child, because a child in an AppContainer cannot open its parent. A socket on Windows gives `ZTCL ISOLATION TRANSFER` in this version.
+Linux and macOS send the descriptor with `SCM_RIGHTS`. Windows uses `DuplicateHandle`, and the parent pulls a handle out of a child, because a child in an AppContainer cannot open its parent. A socket to a child on Windows moves with `WSADuplicateSocketW`.
 
 A channel that stays gives an error, and the channel stays open in the sender. A channel whose `thread::attach` fails in the other process stays detached there, and closes at the end of the group. [Threads](threads.md) has the commands.
 

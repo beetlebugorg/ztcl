@@ -1,6 +1,6 @@
 # Install
 
-The latest release is on the [releases page](https://github.com/beetlebugorg/ztcl/releases). Some features of these docs are on `main` only: the interactive shell, `ztcl::json`, the JIT on x86-64 Windows and arm64 Linux, the JIT on by default, threads in WebAssembly, `ztcl::vm`, isolated threads, `ztcl::tls`, Tcl 9.1, `ztcl debug`, and libztcl. [Build from source](#build-from-source) to get them now. The [changelog](../CHANGELOG.md) lists them under "Unreleased".
+The latest release is on the [releases page](https://github.com/beetlebugorg/ztcl/releases). [Build from source](#build-from-source) to get the features of `main` that are not in a release yet. The [changelog](../CHANGELOG.md) lists the features of each release.
 
 [Targets](targets.md) lists the platforms of ztcl and the features of each.
 

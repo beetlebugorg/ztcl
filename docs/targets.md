@@ -61,7 +61,7 @@ The output, the errors, and the count of compute units of compiled code are the 
 | `aarch64-linux-android` | the runner, `libtcl8.6.so`, and the unit tests as a program | tier 1 and tier 2 | yes |
 | `x86_64-linux-android` | the same | tier 1 and tier 2 | yes |
 
-A build needs the NDK in `ANDROID_NDK_HOME`. `ztcl build` has no Android target yet (issue #542). [Android](android.md) has the commands, the JIT, and the runs in the emulator.
+A build needs the NDK in `ANDROID_NDK_HOME`. `ztcl build` has no Android target. [Android](android.md) has the commands, the JIT, and the runs in the emulator.
 
 ## How CI checks each target
 

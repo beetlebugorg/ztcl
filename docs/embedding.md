@@ -155,7 +155,7 @@ ztcl::watch changes $w   ;# {created /src/a.tcl} {modified /src/b.tcl}
 ztcl::watch remove $w
 ```
 
-The kinds are `created`, `modified`, `deleted`, `moved`, and `overflow` (more than 4,096 changes: read the folder again). `ztcl::watch fd $w` gives the descriptor, for a loop that waits on descriptors. In this version only Linux (inotify) has the watcher. The plan for macOS and Windows is in `docs/dev/watch.md`.
+The kinds are `created`, `modified`, `deleted`, `moved`, and `overflow` (more than 4,096 changes: read the folder again). `ztcl::watch fd $w` gives the descriptor, for a loop that waits on descriptors. Linux (inotify), macOS (FSEvents), and Windows (`ReadDirectoryChangesW`) have the watcher.
 
 ### Programs on a pseudo-terminal
 

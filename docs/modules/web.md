@@ -2,9 +2,6 @@
 
 The commands `web::` give a script in the browser the Web APIs of the page through one bridge. The bridge calls a member of an API only when the table of the Web IDL of the specs lists it, and it converts each value by the type in the table.
 
-> [!NOTE]
-> `web::` is on `main` and comes in the next release. [Build from source](../install.md#build-from-source) to use it now.
-
 ```tcl
 proc ports {status value} {
     if {$status eq "error"} {puts $value; return}

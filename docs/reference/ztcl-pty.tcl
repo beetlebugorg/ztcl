@@ -119,6 +119,7 @@ command ztcl::pty {
             error {ztcl::pty spawn -env {= 1} x} {bad environment name "="} NONE
         }
         option -isolation {
+            since 1.0.0-beta.4
             value LEVEL
             type {none or vm}
             default none
@@ -224,6 +225,7 @@ command ztcl::pty {
     }
 
     subcommand pid {
+        since 1.0.0-beta.4
         synopsis {ztcl::pty pid CHANNEL}
         summary {Gives the process id of the program.}
         description {Gives the process id of the program of `spawn`, as the system of the interpreter numbers it. In a thread of the level `process` on Linux, the thread has a PID namespace of its own, so the id is the id in that namespace, as the program sees it. The id stays after the end of the program, until `close`.}
@@ -244,6 +246,7 @@ command ztcl::pty {
     }
 
     subcommand tty {
+        since 1.0.0-beta.4
         synopsis {ztcl::pty tty raw|restore|size}
         summary {Sets raw mode on the terminal of the program of the interpreter, or gives its size.}
         description {Acts on the terminal of the standard input and output of the program that runs the interpreter, such as the `ztcl` runner, for a full-screen program in Tcl. `raw` turns off the echo, the line input, and the keys of signals, so each key comes as its bytes. `restore` puts back the mode from before the first `raw`. `size` gives `{COLS ROWS}` of the window. On Windows, `raw` also turns on the virtual terminal input and output of the console. Poll `size` to see a change of the window.}

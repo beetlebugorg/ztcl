@@ -2,9 +2,6 @@
 
 The commands `web::bluetooth::` give a script in the browser the Bluetooth Low Energy devices of [Web Bluetooth](https://webbluetoothcg.github.io/web-bluetooth/) through the bridge of [`web::`](web.md). A device, a service, and a characteristic are handles of `web::`. [Bluetooth devices](../web/bluetooth.md) is the guide, with a demo for a heart-rate monitor.
 
-> [!NOTE]
-> `web::bluetooth::` is on `main` and comes in the next release. [Build from source](../install.md#build-from-source) to use it now.
-
 ```tcl
 proc found {status dev} {
     if {$status eq "error"} {puts $dev; return}

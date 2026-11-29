@@ -2,9 +2,6 @@
 
 ztcl has built-in modules under the namespace `ztcl`. A module loads with `package require` and needs no capability unless its page says so. `ztcl::json` is the first module. More modules come with the [Batteries milestone](https://github.com/beetlebugorg/ztcl/milestone/2).
 
-> [!NOTE]
-> `ztcl::json` is on `main` and comes in the next release. [Build from source](../install.md#build-from-source) to use it now.
-
 `ztcl::json` reads and writes JSON (RFC 8259). The parser is a Zig implementation of the simdjson algorithm: a first pass finds the structural bytes 64 bytes at a time with vectors, and a second pass makes Tcl values from their positions. [References](../references/stdlib.md#json) lists the sources.
 
 ```tcl

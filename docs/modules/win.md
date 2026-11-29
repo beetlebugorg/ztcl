@@ -2,9 +2,6 @@
 
 `ztcl::win` has the commands of Windows that need no window. This version has `ztcl::win::registry`, the registry of Windows, `ztcl::win::credential`, the generic credentials of the Credential Manager, and `ztcl::win::folder`, the known folders. The commands exist only on Windows, and each needs a capability that the embedder grants.
 
-> [!NOTE]
-> `ztcl::win::registry` is on `main` and comes in the next release. [Build from source](../install.md#build-from-source) to use it now.
-
 ```tcl
 set k HKEY_CURRENT_USER/Software/MyApp
 ztcl::win::registry set $k width 800 dword

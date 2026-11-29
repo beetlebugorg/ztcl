@@ -88,7 +88,7 @@ error: result.category is not enum spam work personal (ZTCL AGENT RESULT)
 
 ## Limits of this version
 
-- The levels are `process` and `interp`. The `vm` level waits for `thread::create -isolation vm` ([ztcl#209](https://github.com/beetlebugorg/ztcl/issues/209)).
+- The levels are `process`, `interp`, and `vm`. The `vm` level needs the setup of [Isolated threads](isolation.md#the-levels).
 - The host waits for each whole reply: no streaming, and no host loop on the event loop yet.
 - The log is a list of dicts. It is not on the record and replay tape of `ztcl debug` yet.
 - An `https` endpoint needs the module `ztcl::tls`.
