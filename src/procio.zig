@@ -93,7 +93,7 @@ fn sleep(_: ?*anyopaque, timeout: Io.Timeout) Io.Cancelable!void {
     if (ns <= 0) return;
     ns = @min(ns, std.math.maxInt(i64));
     var ts: std.c.timespec = .{ .sec = @intCast(@divTrunc(ns, std.time.ns_per_s)), .nsec = @intCast(@rem(ns, std.time.ns_per_s)) };
-    while (std.c.nanosleep(&ts, &ts) != 0 and std.c._errno().* == @intFromEnum(std.c.E.INTR)) {}
+    while (std.c.nanosleep(&ts, &ts) != 0 and std.c._errno().* == @backingInt(std.c.E.INTR)) {}
 }
 
 extern "c" fn arc4random_buf(buf: [*]u8, len: usize) void;
@@ -107,7 +107,7 @@ fn randomSecure(_: ?*anyopaque, buffer: []u8) Io.RandomSecureError!void {
 }
 
 fn errno() std.c.E {
-    return @enumFromInt(std.c._errno().*);
+    return @fromBackingInt(@intCast(std.c._errno().*));
 }
 
 /// The first buffer that is not empty, or an empty one.
