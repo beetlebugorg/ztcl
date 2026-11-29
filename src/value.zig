@@ -248,8 +248,9 @@ pub const DictSlot = struct {
 };
 
 /// An open-addressing table with linear probing. The size is a power of
-/// two. A dict that loses a key gets a new buffer, so there are no
-/// deleted places.
+/// two. A dict that loses a key gets a new buffer, or, when a cell owns
+/// it, the table moves its later entries back (`dict.indexRemove`), so
+/// there are no deleted places.
 pub const DictIndex = struct {
     slots: []DictSlot,
     count: usize,

@@ -11,8 +11,10 @@
 //! the same value, and a lookup for it ignores positions past its end.
 //! The buffer doubles when it is full, so a new key is amortized O(1).
 //! A write to an existing key of a shared dict copies the buffer.
-//! `remove`, `replace`, `update`, and `with` edit many keys with one
-//! copy of the pairs and one table, so their work is linear.
+//! `remove` and `replace` edit many keys with one copy of the pairs and
+//! one table, so their work is linear. When a cell owns its dict, `set`,
+//! `incr`, `lappend`, `append`, `update`, and `with` write it in place,
+//! and `unset` moves the later pairs down in the same buffer.
 //!
 //! Subcommands: create, get, exists, set, unset, keys, values, size,
 //! for, merge, incr, lappend, and append.
@@ -542,6 +544,61 @@ fn unsetIn(it: *Interp, d: Value, keys: []const Value) Error!Value {
     return inner;
 }
 
+/// Removes one key from the dict that the cell `c` owns, in place. The
+/// pairs after the key move down by one pair, and the table gets the new
+/// positions, so no key is hashed again. Returns false before any write
+/// when the view is not the whole buffer.
+fn unsetOwned(it: *Interp, c: *interp.Var, key: Value) Error!bool {
+    const d = c.v.owned;
+    const obj = d.list.obj;
+    const len = d.list.len;
+    if (len != obj.used or len != obj.dict_len) return false;
+    const items = obj.buf[0..len];
+    const at = try lookup(it, d, items, key) orelse return true;
+    if (obj.index) |idx| {
+        // The last key needs no scan: no position moves.
+        const hole = if (at + 2 == len) try probe(it, idx.slots, items, key, try hashKey(it, key)) else null;
+        indexRemove(idx, at, hole);
+    }
+    std.mem.copyForwards(Value, items[at .. len - 2], items[at + 2 ..]);
+    obj.used -= 2;
+    obj.dict_len -= 2;
+    c.v = .{ .owned = .{ .list = .{ .obj = obj, .len = len - 2 } } };
+    return true;
+}
+
+/// Removes the key at position `at` from a table, and moves each later
+/// position down by one pair. `slot` is the place of the key when the
+/// caller knows it and no later position exists. Else a scan of the
+/// table finds the place and moves the positions. The removal moves
+/// back each later entry of the same run that can go in the hole, so
+/// each probe still finds its key (the backward shift of linear
+/// probing).
+fn indexRemove(idx: *value.DictIndex, at: usize, slot: ?usize) void {
+    const slots = idx.slots;
+    const mask = slots.len - 1;
+    var hole: usize = slot orelse undefined;
+    if (slot == null) for (slots, 0..) |*s, j| {
+        if (s.pos == value.DictSlot.empty_pos) continue;
+        if (s.pos == at) hole = j else if (s.pos > at) s.pos -= 2;
+    };
+    var j = hole;
+    while (true) {
+        j = (j + 1) & mask;
+        if (slots[j].pos == value.DictSlot.empty_pos) break;
+        // The entry can move to the hole when its home slot is not in
+        // the cyclic range after the hole up to the entry.
+        const home = slots[j].hash & mask;
+        const stays = if (hole <= j) hole < home and home <= j else hole < home or home <= j;
+        if (!stays) {
+            slots[hole] = slots[j];
+            hole = j;
+        }
+    }
+    slots[hole] = .{ .hash = 0, .pos = value.DictSlot.empty_pos };
+    idx.count -= 1;
+}
+
 fn getIn(it: *Interp, d: Value, keys: []const Value) Error!Value {
     var cur = d;
     for (keys) |k| {
@@ -626,6 +683,102 @@ fn eql(a: []const u8, b: []const u8) bool {
 fn step(it: *Interp) Error!void {
     if (it.compute_limit == 0) return it.fail("compute limit reached", .{});
     it.compute_limit -= 1;
+}
+
+/// The value of the variable of `dict update` or `dict with` before the
+/// script. A dict that the cell owns stays owned, so the write after the
+/// script can go in place. Its values go to other variables, so the
+/// stamps of its inner buffers end.
+fn readForEdit(it: *Interp, var_name: []const u8) Error!Value {
+    const before = try Before.of(it, var_name);
+    if (before.ownedDict()) |d| {
+        d.list.obj.own_stamp = value.newOwnStamp();
+        return d;
+    }
+    return it.getVar(var_name);
+}
+
+/// The dict `v` with the mark of a valid dict: `v` itself, or a new
+/// marked dict.
+fn markedDict(it: *Interp, v: Value) Error!Value {
+    if (isChecked(v)) return v;
+    return wrapDict(it, try pairs(it, v));
+}
+
+/// Writes the variables of `dict update` or `dict with` back to the dict
+/// of the variable `var_name`, at the dict of the path `path`. When the
+/// cell owns its dict, the values go in place, so the work does not
+/// depend on the size of the dict. The other case makes a new dict, and
+/// the cell then owns it. A variable that is gone after the script
+/// unsets its key. Nothing changes when the variable is gone. The dict
+/// is read before the variables, as in Tcl, so the traces run in the
+/// same order.
+fn writeBack(it: *Interp, var_name: []const u8, path: []const Value, names: Names) Error!void {
+    const before = try Before.of(it, var_name);
+    if (before.ownedDict()) |d| {
+        const edits = try names.edits(it);
+        // A read of the dict variable itself, such as `dict with t` with
+        // a key `t`, ends the ownership. A write in place would then put
+        // the dict in itself.
+        const c = before.cell.?;
+        if (c.v == .owned and c.v.owned.list.obj == d.list.obj) {
+            if (try writeOwned(it, c, d, path, edits)) return;
+        }
+    }
+    const now = try it.getVarOpt(var_name) orelse return;
+    const edits = try names.edits(it);
+    const base = try pairs(it, if (path.len == 0) now else try getIn(it, now, path));
+    const out = try applyEdits(it, base, edits);
+    try it.setVar(var_name, if (path.len == 0) out else try setIn(it, now, path, out));
+    before.own();
+}
+
+/// The keys and the variables of `writeBack`: the key of pair `j` is
+/// `keys[2 * j]`, and its variable is `vars[2 * j]`.
+const Names = struct {
+    keys: []const Value,
+    vars: []const Value,
+    n: usize,
+
+    /// The edits of the values of the variables after the script.
+    fn edits(names: Names, it: *Interp) Error![]Edit {
+        const out = try it.alloc().alloc(Edit, names.n);
+        for (out, 0..) |*e, j| e.* = .{ .key = names.keys[2 * j], .v = try it.getVarOpt(try it.str(names.vars[2 * j])) };
+        return out;
+    }
+};
+
+/// The in-place form of `writeBack` for the dict `d` of the cell `c`.
+/// Returns false before any write for a case that needs the general
+/// path: an unset, or a path that is not in the dict.
+fn writeOwned(it: *Interp, c: *interp.Var, d: Value, path: []const Value, edits: []const Edit) Error!bool {
+    if (path.len > 0) {
+        var cur = d;
+        for (path) |k| {
+            const items = readPairs(it, cur) catch |e| {
+                if (e == error.TclError) return false;
+                return e;
+            };
+            cur = items[(try lookup(it, cur, items, k) orelse return false) + 1];
+        }
+        const base = pairs(it, cur) catch |e| {
+            if (e == error.TclError) return false;
+            return e;
+        };
+        const inner = try applyEdits(it, base, edits);
+        if (path.len > 1) return setOwnedPath(it, c, path, inner);
+        return updateOwned(it, d, path[0], 0, inner);
+    }
+    for (edits) |e| if (e.v == null) return false;
+    var cur = d;
+    for (edits) |e| {
+        if (try updateOwned(it, cur, e.key, 0, e.v)) continue;
+        const out = try appendPair(it, cur, cur.list.items(), e.key, e.v.?);
+        if (out.list.obj != cur.list.obj) out.list.obj.own_stamp = cur.list.obj.own_stamp;
+        cur = out;
+        c.v = .{ .owned = out };
+    }
+    return true;
 }
 
 /// The subcommands remove, replace, map, filter, update, and with.
@@ -730,9 +883,9 @@ fn dictMore(it: *Interp, name: []const u8, argv: []const Value, cmd: ?*interp.Cm
     if (eql(name, "update")) {
         if (args.len < 4 or args.len % 2 != 0) return it.wrongArgs("dict update dictVarName key varName ?key varName ...? script");
         const var_name = try it.str(args[0]);
-        const items = try pairs(it, try it.getVar(var_name));
         // A marked dict has a table for a lookup of each key.
-        const dv = try wrapDict(it, items);
+        const dv = try markedDict(it, try readForEdit(it, var_name));
+        const items = dv.list.items();
         var i: usize = 1;
         while (i + 1 < args.len) : (i += 2) {
             if (try lookup(it, dv, items, args[i])) |at| try it.setVar(try it.str(args[i + 1]), items[at + 1]);
@@ -740,12 +893,7 @@ fn dictMore(it: *Interp, name: []const u8, argv: []const Value, cmd: ?*interp.Cm
         const res = it.evalScript(try it.scriptOf(argv, argv.len - 1, cmd)) catch |e| cmds.bodyContext(it, e, cmd, argv.len - 1, true, "(body of \"dict update\")");
         // Write the variables back, also after an error of the script.
         const saved = it.result;
-        if (try it.getVarOpt(var_name)) |now| {
-            const base = try pairs(it, now);
-            const edits = try a.alloc(Edit, (args.len - 2) / 2);
-            for (edits, 0..) |*e, j| e.* = .{ .key = args[1 + 2 * j], .v = try it.getVarOpt(try it.str(args[2 + 2 * j])) };
-            try it.setVar(var_name, try applyEdits(it, base, edits));
-        }
+        try writeBack(it, var_name, &.{}, .{ .keys = args[1..], .vars = args[2..], .n = (args.len - 2) / 2 });
         it.result = saved;
         return try res;
     }
@@ -753,18 +901,12 @@ fn dictMore(it: *Interp, name: []const u8, argv: []const Value, cmd: ?*interp.Cm
         if (args.len < 2) return it.wrongArgs("dict with dictVarName ?key ...? script");
         const var_name = try it.str(args[0]);
         const path = args[1 .. args.len - 1];
-        const inner = try pairs(it, try getIn(it, try it.getVar(var_name), path));
+        const inner = (try markedDict(it, try getIn(it, try readForEdit(it, var_name), path))).list.items();
         var i: usize = 0;
         while (i < inner.len) : (i += 2) try it.setVar(try it.str(inner[i]), inner[i + 1]);
         const res = it.evalScript(try it.scriptOf(argv, argv.len - 1, cmd)) catch |e| cmds.bodyContext(it, e, cmd, argv.len - 1, true, "(body of \"dict with\")");
         const saved = it.result;
-        if (try it.getVarOpt(var_name)) |now| {
-            const base = try pairs(it, try getIn(it, now, path));
-            const edits = try a.alloc(Edit, inner.len / 2);
-            for (edits, 0..) |*e, j| e.* = .{ .key = inner[2 * j], .v = try it.getVarOpt(try it.str(inner[2 * j])) };
-            const d = try applyEdits(it, base, edits);
-            try it.setVar(var_name, if (path.len == 0) d else try setIn(it, now, path, d));
-        }
+        try writeBack(it, var_name, path, .{ .keys = inner, .vars = inner, .n = inner.len / 2 });
         it.result = saved;
         return try res;
     }
@@ -855,9 +997,18 @@ pub fn cmdDict(it: *Interp, argv: []const Value, cmd: ?*interp.Cmd) Error!Value 
         .unset => {
             if (args.len < 2) return it.wrongArgs("dict unset dictVarName key ?key ...?");
             const var_name = try it.str(args[0]);
+            const dropped = it.takeDropped(argv);
+            const before: Before = if (dropped) try .of(it, var_name) else .{};
+            if (args.len == 2) if (before.cell) |c| if (before.ownedDict() != null) {
+                if (try unsetOwned(it, c, args[1])) return Value.empty;
+            };
             const cur = try it.getVarOpt(var_name) orelse Value.empty;
             const out = try unsetIn(it, cur, args[1..]);
             try it.setVar(var_name, out);
+            if (dropped) {
+                before.own();
+                return Value.empty;
+            }
             return out;
         },
         .keys, .values => {
