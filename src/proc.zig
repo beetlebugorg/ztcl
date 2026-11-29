@@ -51,6 +51,7 @@ const std = @import("std");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
 const chan = @import("chan.zig");
+const enc = @import("enc.zig");
 const fsroot = @import("fsroot.zig");
 const sys = @import("sys.zig");
 const Value = value.Value;
@@ -1364,6 +1365,7 @@ fn cmdExec(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     sweep(it);
     var plan: Plan = .{};
     var where: Where = .{};
+    var encoding: ?[]const u8 = null;
     var i: usize = 1;
     while (i < argv.len) : (i += 1) {
         const o = try it.str(argv[i]);
@@ -1372,6 +1374,12 @@ fn cmdExec(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             plan.ignore_err = true;
         } else if (eql(o, "-keepnewline")) {
             plan.keep_newline = true;
+        } else if (it.tcl9() and eql(o, "-encoding")) {
+            // Tcl 9.1: the encoding of the output (TIP 716).
+            i += 1;
+            if (i >= argv.len) return it.fail("No value given for option -encoding", .{});
+            encoding = try it.str(argv[i]);
+            try enc.need(it, encoding.?);
         } else if (eql(o, "--")) {
             i += 1;
             break;
@@ -1440,7 +1448,8 @@ fn cmdExec(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return e;
     };
     try settle(it, st.tree, st.start);
-    const res = if (plan.keep_newline) text.items else stripNewline(text.items);
+    const out = if (encoding) |e| try enc.decodeBytes(it, e, text.items) else text.items;
+    const res = if (plan.keep_newline) out else stripNewline(out);
     if (failed) {
         it.result = .{ .str = res };
         return error.TclError;

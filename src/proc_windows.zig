@@ -49,6 +49,7 @@ const builtin = @import("builtin");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
 const chan = @import("chan.zig");
+const enc = @import("enc.zig");
 const fsroot = @import("fsroot.zig");
 const sys = @import("sys.zig");
 const Value = value.Value;
@@ -1057,6 +1058,7 @@ fn cmdExec(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const a = it.alloc();
     sweep(it);
     var plan: Plan = .{};
+    var encoding: ?[]const u8 = null;
     var i: usize = 1;
     while (i < argv.len) : (i += 1) {
         const o = try it.str(argv[i]);
@@ -1065,10 +1067,19 @@ fn cmdExec(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             plan.ignore_err = true;
         } else if (eql(o, "-keepnewline")) {
             plan.keep_newline = true;
+        } else if (it.tcl9() and eql(o, "-encoding")) {
+            // Tcl 9.1: the encoding of the output (TIP 716).
+            i += 1;
+            if (i >= argv.len) return it.fail("No value given for option -encoding", .{});
+            encoding = try it.str(argv[i]);
+            try enc.need(it, encoding.?);
         } else if (eql(o, "--")) {
             i += 1;
             break;
-        } else return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -ignorestderr, -keepnewline, or --", .{o});
+        } else {
+            const list: []const u8 = if (it.tcl == .v8_6) "-ignorestderr, -keepnewline, or --" else "-ignorestderr, -keepnewline, -encoding, or --";
+            return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be {s}", .{ o, list });
+        }
     }
     if (i >= argv.len) return it.wrongArgs("exec ?-option ...? arg ?arg ...?");
     const words = try a.alloc([]const u8, argv.len - i);
@@ -1121,7 +1132,8 @@ fn cmdExec(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return e;
     };
     try settle(it, st.tree, st.pids, st.start);
-    const clean = try lines(a, text.items);
+    const decoded = if (encoding) |e| try enc.decodeBytes(it, e, text.items) else text.items;
+    const clean = try lines(a, decoded);
     const res = if (plan.keep_newline) clean else stripNewline(clean);
     if (failed) {
         it.result = .{ .str = res };

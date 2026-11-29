@@ -42,7 +42,8 @@ pub fn known(name: []const u8) bool {
     return false;
 }
 
-fn need(it: *Interp, name: []const u8) Error!void {
+/// An error for a name of no encoding: `unknown encoding "NAME"`.
+pub fn need(it: *Interp, name: []const u8) Error!void {
     if (!known(name) and try lookup(it, name) == null) return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ENCODING {s}", .{name}), "unknown encoding \"{s}\"", .{name});
 }
 
@@ -143,6 +144,17 @@ pub fn encode(it: *Interp, name: []const u8, text: []const u8, profile: Profile)
         } else try put(a, &out, if (cp > limit) '?' else cp);
     }
     return .{ .text = out.items };
+}
+
+/// The text of the raw bytes `raw` in the encoding `name`, with the
+/// profile replace, as `exec -encoding` of Tcl 9.1 reads the output of a
+/// program.
+pub fn decodeBytes(it: *Interp, name: []const u8, raw: []const u8) Error![]const u8 {
+    const a = it.alloc();
+    // The byte string of the bytes: one character for each byte.
+    var s: std.ArrayList(u8) = .empty;
+    for (raw) |b| try put(a, &s, b);
+    return (try decode(it, name, s.items, .replace)).text;
 }
 
 /// The text of a byte string in an encoding.

@@ -4166,6 +4166,20 @@ test "format: the fast %f gives the digits of the exact path" {
     try std.testing.expect(fast > 150_000);
 }
 
+test "exec -encoding: the output in an encoding in Tcl 9.1, a bad option in Tcl 8.6" {
+    if (!tcl.proc.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(tcl.interp.Capability.exec) | @backingInt(tcl.interp.Capability.channels));
+    try std.testing.expectEqualStrings("1 4", try it.str(try it.eval("set r [exec -encoding iso8859-1 /bin/sh -c {printf 'caf\\351'}]; list [expr {$r eq \"caf\\u00e9\"}] [string length $r]")));
+    try std.testing.expectEqualStrings("1 {unknown encoding \"nosuch\"} {No value given for option -encoding}", try it.str(try it.eval("list [catch {exec -encoding nosuch /bin/true} m] $m [lindex [list [catch {exec -encoding} m2] $m2] 1]")));
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectError(error.TclError, it.eval("exec -encoding utf-8 /bin/true"));
+    try std.testing.expectEqualStrings("bad option \"-encoding\": must be -ignorestderr, -keepnewline, or --", try it.str(it.result));
+}
+
 test "exec -vm needs the vm capability, and open |-vm too" {
     if (!tcl.proc.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
