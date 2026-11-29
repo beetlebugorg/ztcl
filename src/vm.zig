@@ -1557,18 +1557,41 @@ inline fn intSlot(comptime named: bool, it: *Interp, f: *Frame, code: *const Cod
     return null;
 }
 
-/// A plain cell that holds the text of an integer in its canonical form
-/// gets the integer. The string form stays the same, and the next read
-/// of the cell needs no parse.
+/// A plain cell that holds the text of an integer or of a double in its
+/// canonical form gets the number. The string form stays the same, and
+/// the next read of the cell needs no parse. An argument such as `2.5`
+/// arrives as text, and a loop that multiplies with it parsed the text
+/// on each pass.
 fn shimmer(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, slot: u32) void {
     const cell = readCell(named, it, f, code, slot) orelse return;
     if (cell.v != .val or cell.v.val != .str) return;
     const text = cell.v.val.str;
-    if (text.len == 0 or text.len > 20) return;
-    const n = value.parseInt(text) orelse return;
-    var buf: [24]u8 = undefined;
-    if (!std.mem.eql(u8, value.writeInt(&buf, n), text)) return;
-    cell.v = .{ .val = .{ .int = n } };
+    if (text.len == 0 or text.len > 24) return;
+    if (value.parseInt(text)) |n| {
+        var buf: [24]u8 = undefined;
+        if (!std.mem.eql(u8, value.writeInt(&buf, n), text)) return;
+        cell.v = .{ .val = .{ .int = n } };
+        return;
+    }
+    shimmerDouble(it, cell, text);
+}
+
+/// The double part of `shimmer`, out of line: most text is no number.
+/// The text must be what the double prints as, so `1e3`, `2.50`, and
+/// ` 2.5` stay text. In 8.6, `tcl_precision` changes what a double
+/// prints as, at any later time, so the cell stays text there. 9.1 has
+/// no `tcl_precision`.
+noinline fn shimmerDouble(it: *Interp, cell: anytype, text: []const u8) void {
+    if (!it.tcl9() or value.precision != 0) return;
+    const c = text[0];
+    if (c != '-' and (c < '0' or c > '9')) return;
+    const d = value.parseDouble(text) orelse return;
+    // The text is at most 24 bytes; the list of the formatter grows in steps.
+    var buf: [1024]u8 = undefined;
+    var fba = std.heap.FixedBufferAllocator.init(&buf);
+    const back = value.formatDouble(fba.allocator(), d) catch return;
+    if (!std.mem.eql(u8, back, text)) return;
+    cell.v = .{ .val = .{ .double = d } };
 }
 
 /// Reads a slot on the slow path. An unset variable is an error.
