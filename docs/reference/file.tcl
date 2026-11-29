@@ -2,7 +2,7 @@
 # docs/dev/reference-format.md.
 
 command file {
-    area channels
+    area files
     since 1.0.0-beta.1
     capability file
     flags {--root . --allow channels,file}

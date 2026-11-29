@@ -2,7 +2,7 @@
 # docs/dev/reference-format.md.
 
 command chan {
-    area channels
+    area io
     since 1.0.0-beta.1
     capability channels
     flags {--root . --allow channels,file,event}
