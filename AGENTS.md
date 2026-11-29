@@ -3,6 +3,7 @@
 ztcl is an experimental, sandboxed Tcl interpreter in Zig. It is built for zslice and has no dependency on it. It uses the Zig standard library and libghostty-vt, which the build compiles from source for `ztcl::vt`.
 
 Read [WRITING.md](WRITING.md) before you write code comments, commits, or PRs. Read [docs/dev/design.md](docs/dev/design.md) before you change the interpreter.
+Read [PROCESS.md](PROCESS.md) for the work model: one coordinator, one worker for each platform, and the loop of test and merge.
 Read [docs/dev/architecture.md](docs/dev/architecture.md) before you add or move a file in `src/`. It has the areas, the rules of the layers, and the folder of each kind of feature.
 
 Put plans, task lists, reviews, and results in `docs/dev/`. The docs site publishes only the user pages that `tools/build-docs.py` lists.
