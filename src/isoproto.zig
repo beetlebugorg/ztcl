@@ -70,7 +70,7 @@ pub const flag_skip: u8 = 2;
 /// Fills `buf` with random bytes of the system.
 pub fn entropy(buf: []u8) void {
     switch (builtin.os.tag) {
-        .macos => std.c.arc4random_buf(buf.ptr, buf.len),
+        .macos, .ios => std.c.arc4random_buf(buf.ptr, buf.len),
         .linux => {
             var off: usize = 0;
             while (off < buf.len) {

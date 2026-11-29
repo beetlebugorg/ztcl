@@ -2,7 +2,8 @@
  *
  * The interpreter has no capability: no command reaches the files, the
  * network, the processes, the clock, or the environment of the host, and
- * puts goes to the function of ztcl_set_output. A handle is for one
+ * puts goes to the function of ztcl_set_output. ztcl_set_root turns on
+ * the files of one folder. A handle is for one
  * thread at a time.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -29,6 +30,10 @@ int ztcl_set_tcl_version(ztcl *h, const char *v, size_t len);
 void ztcl_set_compute_limit(ztcl *h, uint64_t units);
 uint64_t ztcl_compute_left(ztcl *h);
 void ztcl_set_mem_limit(ztcl *h, size_t bytes);
+/* Turns on the file commands and the file channels in the folder dir,
+ * the root folder of the scripts: 0, 1 when the folder cannot be opened
+ * or the build has no file layer, 2 when the memory is full. */
+int ztcl_set_root(ztcl *h, const char *dir, size_t len);
 /* 0, or 1 with the error message in the result. */
 int ztcl_eval(ztcl *h, const char *script, size_t len);
 /* Valid until the next call with h. len may be NULL. */
