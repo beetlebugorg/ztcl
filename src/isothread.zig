@@ -584,6 +584,8 @@ pub const Bridge = struct {
     mem: usize = std.math.maxInt(usize),
     /// The error of a failed start, for `startError`.
     err: []const u8 = "",
+    /// The text of `err` when the child gave the cause of its end.
+    err_buf: [400]u8 = undefined,
     err_code: []const u8 = "ZTCL ISOLATION START",
     plock: thread.Lock = .{},
     pending: std.AutoHashMapUnmanaged(u32, Pending) = .empty,
@@ -1029,10 +1031,15 @@ pub fn bridgeMain(w: *Worker, b: *Bridge, st: anytype) void {
         b.link.t.deinit();
         return failBridge(w, b, st, "the child process ended before its interpreter was ready");
     };
-    a.free(ready.payload);
+    defer a.free(ready.payload);
     if (ready.kind != .ready) {
         b.link.t.deinit();
-        return failBridge(w, b, st, "the child process could not start its interpreter");
+        // An `EXIT` before `READY` has the cause of the end of the child.
+        const why = if (ready.kind == .exit and ready.payload.len > 0)
+            std.fmt.bufPrint(&b.err_buf, "the child process could not start its interpreter: {s}", .{ready.payload[0..@min(ready.payload.len, 300)]}) catch null
+        else
+            null;
+        return failBridge(w, b, st, why orelse "the child process could not start its interpreter");
     }
     if (st.fs_fd >= 0) thread.closeFd(st.fs_fd);
     b.broker = .init(a, w, .{ .ctx = b, .write = bridgeWrite });
@@ -1518,24 +1525,25 @@ fn readStart(payload: []const u8) iso.Error!StartIn {
 }
 
 /// Sets the jail of the child as the creator had it, then enters the
-/// sandbox of the platform when `hosts.sandbox`.
-fn jail(a: Allocator, x: *Interp, st: StartIn, hosts: Hosts) bool {
+/// sandbox of the platform when `hosts.sandbox`. Gives null, or the
+/// cause of the fault.
+fn jail(a: Allocator, x: *Interp, st: StartIn, hosts: Hosts) ?[]const u8 {
     const fsroot = @import("fsroot.zig");
     const file_bits = @backingInt(interp.Capability.file) | @backingInt(interp.Capability.channels);
     const files = st.caps & file_bits != 0;
     var real: ?[]u8 = null;
     defer if (real) |p| a.free(p);
     if (files and st.files == 1) {
-        fsroot.setHost(x) catch return false;
+        fsroot.setHost(x) catch return "the child could not set the host file mode";
     } else if (files and st.root.len > 0) {
-        fsroot.setRoot(x, st.root) catch return false;
-        x.fs.cwd = x.alloc().dupe(u8, st.cwd) catch return false;
+        fsroot.setRoot(x, st.root) catch return "the child could not open its root folder";
+        x.fs.cwd = x.alloc().dupe(u8, st.cwd) catch return "out of memory";
         if (comptime builtin.os.tag == .macos) real = @import("isolate_mac.zig").realPath(a, x.fs.fd);
     }
-    if (!hosts.sandbox) return true;
+    if (!hosts.sandbox) return null;
     // On Windows the parent starts the child in its AppContainer
     // (`isolate_windows.zig`), so the child has no step of its own.
-    if (comptime builtin.os.tag == .windows) return true;
+    if (comptime builtin.os.tag == .windows) return null;
     if (comptime builtin.os.tag == .macos) {
         @import("isolate_mac.zig").enter(a, .{
             .root = real,
@@ -1544,8 +1552,8 @@ fn jail(a: Allocator, x: *Interp, st: StartIn, hosts: Hosts) bool {
             .write = st.write[0..st.n_write],
             .net = st.caps & @backingInt(interp.Capability.socket) != 0,
             .zones = st.caps & @backingInt(interp.Capability.clock) != 0,
-        }) catch return false;
-        return true;
+        }) catch |e| return sandboxFault(e);
+        return null;
     }
     if (comptime on_linux and isol.supported) {
         // The parent started the child in its namespaces and its new
@@ -1557,10 +1565,27 @@ fn jail(a: Allocator, x: *Interp, st: StartIn, hosts: Hosts) bool {
             .write = st.write[0..st.n_write],
             .net = st.caps & @backingInt(interp.Capability.socket) != 0,
             .zones = st.caps & @backingInt(interp.Capability.clock) != 0,
-        }) catch return false;
-        return true;
+        }) catch |e| return sandboxFault(e);
+        return null;
     }
-    return false;
+    return "the child has no sandbox on this system";
+}
+
+/// The cause of a failed entry to the sandbox of the platform.
+fn sandboxFault(e: anyerror) []const u8 {
+    return switch (e) {
+        error.Landlock => "the child could not enter its Landlock domain",
+        error.Seccomp => "the child could not load its seccomp filter",
+        error.OutOfMemory => "out of memory",
+        else => "the child could not enter its sandbox",
+    };
+}
+
+/// Tells the parent why the child ends before `READY`: an `EXIT` frame
+/// with the text of the cause. Gives the exit status of the child.
+fn startFault(link: *Link, a: Allocator, text: []const u8) u8 {
+    _ = link.write(a, .exit, 0, text);
+    return 2;
 }
 
 /// The child of an isolated thread on the transport `t`: runs the
@@ -1579,17 +1604,17 @@ pub fn childMain(a: Allocator, t: iso.Transport, hosts: Hosts) u8 {
     defer if (attach) |d| a.free(d.payload);
     if (st.hosts & hosts_debug != 0) {
         attach = readMessage(&link, a) catch return 2;
-        if (attach.?.kind != .debug) return 2;
+        if (attach.?.kind != .debug) return startFault(&link, a, "no DEBUG frame after START");
     }
 
     var c: Child = .{ .a = a, .link = &link };
     var x: Interp = undefined;
-    x.init(a) catch return 2;
+    x.init(a) catch return startFault(&link, a, "out of memory");
     defer x.deinit();
     // `Interp.init` turns the JIT on. The jit byte of START turns it on
     // again after the sandbox.
     x.disableJit();
-    if (st.hosts & hosts_tcl91 != 0) x.setTclVersion(.v9_1) catch return 2;
+    if (st.hosts & hosts_tcl91 != 0) x.setTclVersion(.v9_1) catch return startFault(&link, a, "out of memory");
     x.compute_limit = st.compute;
     x.mem_limit = @intCast(@min(st.mem, std.math.maxInt(usize)));
     x.output = .{ .ctx = &c, .write = Child.outWrite };
@@ -1601,8 +1626,8 @@ pub fn childMain(a: Allocator, t: iso.Transport, hosts: Hosts) u8 {
     // The unikernel has no files, sockets, or processes: only the
     // capabilities of `uk_caps`.
     const caps = if (comptime thread.uk) st.caps & uk_caps else st.caps;
-    x.allow(caps | thread_bit) catch return 2;
-    const w = x.worker orelse return 2;
+    x.allow(caps | thread_bit) catch |e| return startFault(&link, a, if (e == error.OutOfMemory) "out of memory" else "the child could not turn on its capabilities");
+    const w = x.worker orelse return startFault(&link, a, "the child has no worker");
     w.id = st.id;
     w.is_main = false;
     w.mem_limit = x.mem_limit;
@@ -1617,13 +1642,13 @@ pub fn childMain(a: Allocator, t: iso.Transport, hosts: Hosts) u8 {
     }
     c.w = w;
     c.caller = .{ .a = a, .out = .{ .ctx = &c, .write = Child.write }, .w = w };
-    isobroker.install(&x, &c.caller) catch return 2;
+    isobroker.install(&x, &c.caller) catch return startFault(&link, a, "out of memory");
     // `-caps` with no `thread`: the child has no `thread::send` to the
     // parent and no `tsv`.
-    if (caps & thread_bit == 0) thread.dropThreadCommands(&x) catch return 2;
+    if (caps & thread_bit == 0) thread.dropThreadCommands(&x) catch return startFault(&link, a, "out of memory");
     w.group.remote = c.remote();
     if (comptime !thread.uk) {
-        if (!jail(a, &x, st, hosts)) return 2;
+        if (jail(a, &x, st, hosts)) |why| return startFault(&link, a, why);
     }
     // After the sandbox, so a sandbox that refuses executable memory
     // leaves the interpreter with no JIT.

@@ -110,7 +110,7 @@ A process of the same user can read the memory of the parent and take its handle
 | `CHAN` | both | stream, the operation (`open`, `data`, `credit`, `eof`, `close`, `config`) | A proxy channel (see "Channels"). |
 | `FD` | both | stream, the form (a descriptor, a handle value, or a `WSAPROTOCOL_INFOW`), the configuration of the channel, and a flag for an overlapped handle | A descriptor goes with this frame (`SCM_RIGHTS`), or a handle or a socket crosses as below (Windows). |
 | `USAGE` | child | the compute units and the bytes of the heap | The use of the child, at its end and every 100 ms of compute. |
-| `EXIT` | child | the exit status, or the error that ended the thread | The end of the thread. `thread::join` gets it. |
+| `EXIT` | child | the exit status, or the error that ended the thread | The end of the thread. `thread::join` gets it. Before `READY`, the payload is the text of the cause: the child cannot start its interpreter, and `thread::create` gives that text in its error. |
 | `GOODBYE` | both | none | The connection ends normally. |
 | `DEBUG` | both | DAP JSON (`src/dap.zig`) | The debugger of the parent and the debugger of the child. The frame always has `skip`. With the bit 4 in the hosts byte of `START`, the parent sends one `DEBUG` frame after `START`, before `READY`: the request `ztclAttach` with the thread id, the frame base, the program, and the breakpoints, or an empty payload for no debugger. Then the parent sends the requests for the thread, and the child sends its answers and its events. A request with `seq` 0 gets no answer. |
 

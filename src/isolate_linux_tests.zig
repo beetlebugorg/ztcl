@@ -348,6 +348,44 @@ test "isolate on Linux: a creator in host mode needs -files host" {
     try t.expectEqualStrings("0", try ev(&h, "thread::join $t"));
 }
 
+test "isolate on Linux: a process thread starts with clock, channels, and socket beside the files of the creator" {
+    if (!on or comptime !tcl.isothread.supported) return error.SkipZigTest;
+    var h: tcl.Interp = undefined;
+    try hostInterp(&h);
+    defer h.deinit();
+    const exe = (try runner(&h)) orelse return error.SkipZigTest;
+    const C = tcl.interp.Capability;
+    const thr = @backingInt(C.thread);
+    const file = @backingInt(C.file);
+    const clock = @backingInt(C.clock);
+    const Case = struct { caps: u32, host: bool };
+    // With host files the Landlock ruleset handles no file right, so a
+    // rule for the zone data or the resolver files must not go in.
+    const cases = [_]Case{
+        .{ .caps = thr | file, .host = true },
+        .{ .caps = thr | file | clock, .host = true },
+        .{ .caps = thr | file | @backingInt(C.channels) | clock, .host = true },
+        .{ .caps = thr | file | @backingInt(C.socket), .host = true },
+        .{ .caps = thr | clock, .host = false },
+    };
+    for (cases) |c| {
+        var it: tcl.Interp = undefined;
+        try it.init(t.allocator);
+        defer it.deinit();
+        it.iso_runner = exe;
+        try it.allow(c.caps);
+        if (c.host) try tcl.fsroot.setHost(&it);
+        try skipLevel(&it, if (c.host)
+            "set t [thread::create -isolation process -files host -joinable {thread::wait}]"
+        else
+            "set t [thread::create -isolation process -joinable {thread::wait}]");
+        try t.expectEqualStrings("42", try ev(&it, "thread::send $t {expr {6*7}}"));
+        if (c.caps & clock != 0) try t.expectEqualStrings("1970", try ev(&it, "thread::send $t {clock format 0 -gmt 1 -format %Y}"));
+        _ = try ev(&it, "thread::release $t");
+        try t.expectEqualStrings("0", try ev(&it, "thread::join $t"));
+    }
+}
+
 test "isolate on Linux: -files host needs a creator in host mode" {
     if (comptime !tcl.isothread.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;

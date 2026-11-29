@@ -789,8 +789,11 @@ pub fn enter(o: Options) !void {
             } else try addPath(ruleset, z.ptr, rights & file_rights, false);
         }
     }
-    if (o.zones) try addPath(ruleset, "/usr/share/zoneinfo", fs_read_file | fs_read_dir, true);
-    if (o.net) {
+    // A rule can give only the rights that the ruleset handles. With
+    // host files and no `-write` list, the ruleset handles no file
+    // right, and each file of the user is open to the thread already.
+    if (o.zones and attr[0] != 0) try addPath(ruleset, "/usr/share/zoneinfo", fs_read_file | fs_read_dir, true);
+    if (o.net and attr[0] != 0) {
         try addPath(ruleset, "/etc/hosts", fs_read_file, false);
         try addPath(ruleset, "/etc/resolv.conf", fs_read_file, false);
     }
