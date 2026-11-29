@@ -1080,6 +1080,12 @@ test "the bytecode: lset with several indexes" {
     });
 }
 
+test "the list instructions read a tensor by its string form" {
+    try check(&.{
+        .{ "package require ztcl::tensor; set t [ztcl::tensor of {1 2 3}]; proc p {t} {set r {}; foreach x $t y {a b c d e} {lappend r $x$y}; set m [list $t {p q}]; lappend r [lindex $t 3 0] [lindex $m 0 3 0] [lmap x $t y {1} {set x}]; set u $t; lset u 3 0 9; lappend r $u}; p $t; p $t", "tensora f32b 3c {1.0 2.0 3.0d} e 1.0 1.0 {tensor f32 3 {1.0 2.0 3.0}} {tensor f32 3 {9 2.0 3.0}}" },
+    });
+}
+
 test "a literal word with the text of a double keeps its string" {
     try check(&.{
         .{ "proc t {} {set l [lrepeat 2 0.0]; list $l [string length [lindex $l 0]] [string is double [lindex $l 0]] [catch {lindex {a b} 0.0} e] $e}; t; t", "{0.0 0.0} 3 1 1 {bad index \"0.0\": must be integer?[+-]integer? or end?[+-]integer?}" },
