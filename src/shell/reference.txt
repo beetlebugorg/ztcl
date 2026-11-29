@@ -546,8 +546,8 @@ syn: self ?subcommand?
 == next nextto oo::Helpers::next oo::Helpers::nextto
 syn: next ?arg ...?
 == thread thread::attach thread::broadcast thread::cancel thread::cond thread::configure thread::create thread::detach thread::errorproc thread::eval thread::exists thread::exit thread::id thread::join thread::mutex thread::names thread::preserve thread::release thread::rwmutex thread::send thread::transfer thread::unwind thread::wait
-syn: thread::create ?-joinable? ?-preserved? ?-isolation LEVEL? ?-caps LIST? ?-compute UNITS? ?-meter NAME? ?script?
-sub: thread::create ?-joinable? ?-preserved? ?-isolation LEVEL? ?-caps LIST? ?-compute UNITS? ?-meter NAME? ?SCRIPT? | A new thread that runs SCRIPT, and its id.
+syn: thread::create ?-joinable? ?-preserved? ?-isolation LEVEL? ?-files host|root? ?-write PATHS? ?-caps LIST? ?-compute UNITS? ?-meter NAME? ?script?
+sub: thread::create ?-joinable? ?-preserved? ?-isolation LEVEL? ?-files host|root? ?-write PATHS? ?-caps LIST? ?-compute UNITS? ?-meter NAME? ?SCRIPT? | A new thread that runs SCRIPT, and its id.
 sub: thread::send ?-async? ?-head? ID SCRIPT ?VAR? | Runs SCRIPT in the thread and gives its result.
 sub: thread::broadcast SCRIPT | Sends SCRIPT to each other thread.
 sub: thread::wait | Runs the event loop of the thread until thread::release.
@@ -731,10 +731,12 @@ sub: ztcl::probe clear | Removes each record.
 sub: ztcl::probe configure ?-size N? ?-budget N? ?-maxlen N? | Gives or sets the size of the ring, the budget of a hit, and the length of a value.
 == ztcl::pty
 syn: ztcl::pty SUBCOMMAND ?ARG ...?
-sub: ztcl::pty spawn ?-size {COLS ROWS}? ?-cwd DIR? ?-env {NAME VALUE ...}? ?--? PROGRAM ?ARG ...? | Starts a program on a new pseudo terminal and gives a channel.
+sub: ztcl::pty spawn ?-isolation none|vm? ?-size {COLS ROWS}? ?-cwd DIR? ?-env {NAME VALUE ...}? ?VM OPTION ...? ?--? PROGRAM ?ARG ...? | Starts a program on a new pseudo terminal and gives a channel.
 sub: ztcl::pty resize CHANNEL COLS ROWS | Sets the size of the terminal.
 sub: ztcl::pty size CHANNEL | Gives the size of the terminal.
 sub: ztcl::pty status CHANNEL | Gives whether the program runs, or how it ended.
+sub: ztcl::pty pid CHANNEL | Gives the process id of the program.
+sub: ztcl::pty tty raw|restore|size | Sets raw mode on the terminal of the program of the interpreter, or gives its size.
 sub: ztcl::pty kill CHANNEL ?SIGNAL? | Sends a signal to the program.
 == ztcl::text ztcl::text::graphemes ztcl::text::words ztcl::text::sentences ztcl::text::width ztcl::text::bounds
 syn: ztcl::text SUBCOMMAND ?ARG ...?
