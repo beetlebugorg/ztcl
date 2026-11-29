@@ -95,7 +95,7 @@ Each command can use 10,000,000 compute units.
     <p class="lede">An agent writes a script, and your program runs it with an exact work limit, a memory cap, and only the host access that you name. The shell above runs this way.</p>
     <div class="grid g2">
       <div class="card"><h3>Exact limits</h3><p class="muted">A script stops at the same compute unit on each machine and JIT tier, with an error that <code>catch</code> cannot catch. <a href="limits/">Limits</a>.</p></div>
-      <div class="card"><h3>Host access by capability</h3><p class="muted">A new interpreter has no files, sockets, processes, clock, or environment. You allow each one with a policy. <a href="limits/">Capabilities</a>.</p></div>
+      <div class="card"><h3>Host access by capability</h3><p class="muted">A new interpreter has no files, sockets, processes, clock, or environment. You allow each one with a policy. <a href="limits/">Capabilities</a> and the <a href="security/">security model</a>.</p></div>
       <div class="card"><h3>Agents in the language</h3><p class="muted"><code>ztcl::agent</code> runs an LLM agent loop in an isolated thread, with Tcl commands as tools. <a href="agents/">Sandboxed agents</a>.</p></div>
       <div class="card"><h3>Tools for agents</h3><p class="muted">MCP tools, the <a href="reference/">command reference</a>, <a href="reference/api.json">api.json</a>, and <a href="llms.txt">llms.txt</a>.</p></div>
     </div>
@@ -234,6 +234,7 @@ tcl.eval(<span class="s">"while 1 {}"</span>);
     <a href="playground/">Playground</a>
     <a href="performance/">Performance</a>
     <a href="changelog/">Changelog</a>
+    <a href="security/">Security</a>
     <a href="https://beetlebug.org/ztk/">ztk</a>
     <a href="https://github.com/beetlebugorg/ztcl">GitHub</a>
   </span>

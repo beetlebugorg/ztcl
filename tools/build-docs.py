@@ -19,6 +19,12 @@ sitemap.xml with each page, and then checks each page of the output: a
 title, a meta description, one h1, a canonical link to its own URL, and a
 line in the sitemap. It stops with an error for a page that fails.
 
+Each link to a URL of the site (SITE) must reach a page, an anchor, or a
+file of the output. A README.md outside docs/ links to a page of the site
+by its URL, and a link there to the Markdown file of a page is an error.
+The table of capabilities of SECURITY.md must have each name of
+`Capability` in src/interp.zig.
+
 The playground is docs/site/playground/ with the JS modules of web/ and
 the four modules of zig-out/lib/. The shell of the landing page and of
 docs/site/try/ (docs/site/shell.js) loads ztcl-shell.wasm from there.
@@ -30,6 +36,7 @@ import json
 import posixpath
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -75,6 +82,7 @@ PAGES = [
     ("docs/tcl91.md", "tcl91/", "Learn", "Tcl 9.1"),
     *ADVANCED,
     ("docs/shell.md", "shell/", "Guide", "The shell"),
+    ("SECURITY.md", "security/", "Guide", "Security model"),
     ("docs/limits.md", "limits/", "Guide", "Limits and capabilities"),
     ("docs/threads.md", "threads/", "Guide", "Threads"),
     ("docs/isolation.md", "isolation/", "Guide", "Isolated threads"),
@@ -135,7 +143,6 @@ PAGES = [
     ("docs/faq.md", "faq/", "Project", "FAQ"),
     ("CHANGELOG.md", "changelog/", "Project", "Changelog"),
     ("CONTRIBUTING.md", "contributing/", "Project", "Contributing"),
-    ("SECURITY.md", "security/", "Project", "Security"),
     ("docs/references/tcl.md", "references/tcl/", "Project", "References"),
 ]
 # Old page folders and their new place.
@@ -222,6 +229,8 @@ class Build:
         self.checkpoints = {}
         self.files_of = {}
         self.links = []
+        # The links to a URL of the site: (source, path, anchor).
+        self.site_links = []
         # The head of a page of a TOML entry of the reference: its meta
         # description and its JSON-LD.
         self.meta = {}
@@ -466,6 +475,14 @@ class Build:
         return title or src, self.alerts(body)
 
     def link(self, src, page, href):
+        if href.startswith(SITE):
+            # A link to a URL of the site, as a README has it: a relative
+            # link on the site. check_site_links checks its target.
+            path, _, frag = href[len(SITE):].partition("#")
+            self.site_links.append((src, path, frag))
+            if path in PAGE_OF.values():
+                return rel(page, path) + (f"#{frag}" if frag else "")
+            return href
         if re.match(r"^[a-z][a-z0-9+.-]*:", href) or href.startswith("//"):
             return href
         if href.startswith("#"):
@@ -695,6 +712,68 @@ class Build:
             self.links.append((page, other, frag))
         return rel(page, other) + (f"#{frag}" if frag else "")
 
+    def check_readmes(self):
+        """Checks the links of each README.md outside docs/ that GitHub
+        shows. A link to the Markdown file of a page of the site is an
+        error: the link must be the URL of the page. A link to a URL of
+        the site goes to check_site_links."""
+        names = subprocess.run(["git", "ls-files", "--", "README.md", "*/README.md"], cwd=ROOT,
+                               capture_output=True, text=True, check=True).stdout.split()
+        bad = []
+        for src in names:
+            if src.startswith("docs/"):
+                continue
+            for token in self.md.parse((ROOT / src).read_text(encoding="utf-8")):
+                for child in token.children or []:
+                    if child.type != "link_open":
+                        continue
+                    href = child.attrGet("href")
+                    if href.startswith(SITE):
+                        self.site_links.append((src, *href[len(SITE):].partition("#")[::2]))
+                        continue
+                    if re.match(r"^[a-z][a-z0-9+.-]*:", href) or href.startswith(("#", "//")):
+                        continue
+                    path, _, frag = href.partition("#")
+                    target = posixpath.normpath(posixpath.join(posixpath.dirname(src), path))
+                    if target in PAGE_OF:
+                        bad.append(f"{src}: {href} is a page of the site: link to {SITE}{PAGE_OF[target]}{'#' + frag if frag else ''}")
+        if bad:
+            raise SystemExit("README links to Markdown pages:\n" + "\n".join(bad))
+
+    def check_site_links(self, out):
+        """Checks each link to a URL of the site against the output folder:
+        a page with its anchor, or a file."""
+        bad = []
+        for src, path, frag in self.site_links:
+            path = path.partition("?")[0]
+            target = out / path
+            if path == "" or path.endswith("/"):
+                target = target / "index.html"
+            if not target.is_file():
+                bad.append(f"{src}: link to a missing page: {SITE}{path}")
+            elif 'http-equiv="refresh"' in (text := target.read_text(encoding="utf-8", errors="replace")):
+                bad.append(f"{src}: link to a redirect: {SITE}{path}")
+            elif frag and f'id="{frag}"' not in text:
+                bad.append(f"{src}: link to a missing anchor: {SITE}{path}#{frag}")
+        if bad:
+            raise SystemExit("links to the site:\n" + "\n".join(bad))
+
+    @staticmethod
+    def check_capabilities():
+        """Checks that the table of capabilities in SECURITY.md has each
+        name of `Capability` in src/interp.zig, and no other name."""
+        zig = (ROOT / "src" / "interp.zig").read_text(encoding="utf-8")
+        body = re.search(r"pub const Capability = enum\(u32\) \{(.*?)\n    pub fn", zig, re.S).group(1)
+        names = set(re.findall(r"^    (\w+) = \d+,", body, re.M))
+        text = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+        table = re.search(r"^\| Capability \| What it adds \| Default \|\n((?:\|.*\n)+)", text, re.M)
+        if table is None:
+            raise SystemExit("SECURITY.md: no table with the header | Capability | What it adds | Default |")
+        rows = set(re.findall(r"^\| `(\w+)` \|", table.group(1), re.M))
+        if rows != names:
+            raise SystemExit(f"SECURITY.md: the table of capabilities differs from Capability of src/interp.zig: "
+                             f"missing {sorted(names - rows)}, extra {sorted(rows - names)}")
+
     @staticmethod
     def sitemap(out, pages):
         """sitemap.xml: the URL of each page."""
@@ -733,6 +812,8 @@ class Build:
         return count
 
     def run(self, out):
+        self.check_capabilities()
+        self.check_readmes()
         ref_pages, ref_index = self.reference_pages()
         rendered = [(page, *self.render(src, page)) for src, page, _, _ in PAGES]
         rendered = [(p, t, b + ref_index if p == "reference/" else b) for p, t, b in rendered] + ref_pages
@@ -800,6 +881,7 @@ class Build:
         (out / ".nojekyll").write_text("", encoding="utf-8")
         self.sitemap(out, [p for _, p in HTML_PAGES] + [p for p, _, _ in rendered])
         checked = self.check_pages(out)
+        self.check_site_links(out)
         print(f"wrote {len(rendered) + len(HTML_PAGES)} pages to {out}, and checked {checked} pages and sitemap.xml")
 
 

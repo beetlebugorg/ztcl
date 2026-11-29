@@ -68,7 +68,11 @@ The default interpreter has no command that reaches the host. `puts` writes to a
 | `keychain` | `ztcl::mac::keychain` | The generic passwords of the login keychain of macOS, for the services of a list (`--keychain-allow S,S`) only. An empty list reaches none. A secret goes to the script as a string. |
 | `defaults` | `ztcl::mac::defaults` | The string values of the user defaults of macOS, for the domains of a list (`--defaults-allow D,D`) only. An empty list reaches none. |
 | `notify` | `ztcl::notify` | A notification of the system with a title, a subtitle, and a body: at most 256 bytes for the title and the subtitle and 4,096 for the body, in UTF-8. macOS shows it with `osascript`, and the texts are arguments of the script. Windows shows a toast of the notification center. Linux needs `notify_host` in this version. |
-| `vm` | `ztcl::vm` | A small Linux guest on the hypervisor of the host (macOS in this version). The limits of `Interp.vm_host`: 4 CPUs, 2,048 MB, and 4 guests by default. Its paths also need `file` and stay below the root folder. A share or a disk is read-only unless it says `rw`. A child interp never has it. See [ztcl::vm](modules/vm.md). |
+| `vm` | `ztcl::vm` | A small Linux guest on the hypervisor of the host: Virtualization.framework on macOS, KVM on x86-64 Linux, and the Windows Hypervisor Platform on x86-64 Windows. The limits of `Interp.vm_host`: 4 CPUs, 2,048 MB, and 4 guests by default. Its paths also need `file` and stay below the root folder. A share or a disk is read-only unless it says `rw`. A child interp never has it. See [ztcl::vm](modules/vm.md). |
+| `random` | The WASI import `random_get` of `ztcl::wasm` | Entropy of the system. |
+| `env` | `info hostname`, and `ztcl::win::folder` on Windows | The name of the host and the folders of the user. |
+| `sqlite` | No command in this version | |
+| `cext` | `load` of Tcl C packages, in a build with `-Dcext` | The code of a package runs with the rights of the process, outside the root folder and each limit. It is not sandboxed. |
 | `meter` | `ztcl::meter`, and `-meter` of `thread::create` and `interp create` | The counts of compute units, time, memory, and I/O of [Metering](metering.md). The counts of time depend on the host, so a script with this capability is not deterministic. |
 | `vm_downgrade` | `-allow-downgrade` of `ztcl::vm image install` and `image fetch` | A release of an image with a counter below the highest that the store has seen. Each program that uses the store then boots the older image. |
 
@@ -96,4 +100,4 @@ const cap = ztcl.interp.Capability;
 try it.allow(@intFromEnum(cap.channels) | @intFromEnum(cap.file));
 ```
 
-[Embed in Zig](embedding.md#capabilities) has the data that each capability needs, and [Security](../SECURITY.md) has the threat model.
+[Embed in Zig](embedding.md#capabilities) has the data that each capability needs, and [Security](../SECURITY.md) has the security model, the isolation levels, and the known limits.
