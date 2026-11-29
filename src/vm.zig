@@ -134,6 +134,14 @@ pub const Op = enum(u8) {
     /// made the call a built-in only when no script replaced the
     /// function, as for the `func` node.
     mathfunc,
+    /// `foreach` and `lmap` with `a` lists (2 or more): pops the top `a`
+    /// values, makes each a list, and pushes the list of these lists and
+    /// the pass 0.
+    foreach_init_lists,
+    /// Writes the values of the next pass to the slots of table `a`, or
+    /// jumps to `b`. The table has the count of lists, then for each list
+    /// its count of variables and their slots. `x` is 1 for `lmap`.
+    foreach_next_lists,
 };
 
 pub const Ins = extern struct {
@@ -158,6 +166,10 @@ pub const Range = struct {
     /// The loop of a body that Tcl does not compile outside a proc. An
     /// error that leaves the body gets the context line of that loop.
     ctx: enum(u8) { none, foreach, lmap } = .none,
+    /// The command of a `foreach` or `lmap` body with two or more lists.
+    /// An error that leaves the body gets the context line of the general
+    /// command (`cmds.bodyContext`), also in a proc body.
+    loop: ?*Cmd = null,
 };
 
 pub const Code = struct {
@@ -257,6 +269,9 @@ pub fn isInlineName(s: []const u8) bool {
 const max_nest = 64;
 /// The most parts of a word that `append` joins with no temporary.
 const max_append = 8;
+/// The most lists of a compiled `foreach` or `lmap`
+/// (`foreach_init_lists`). A command with more runs the general command.
+pub const max_lists = 64;
 
 const Loop = struct {
     body_depth: u32,
@@ -1333,22 +1348,38 @@ const Compiler = struct {
     /// `continue`. `dict for {k v} d body` is `foreach {k v}` on the pairs
     /// of the dict (`dict.forPairs`): the same passes, compute units,
     /// break, continue, and empty result.
+    ///
+    /// With two or more lists, `foreach_init_lists` keeps the lists in
+    /// one list, and the index of the state counts the passes. The loop
+    /// has the passes of the longest list, as the general command.
     fn compileForeach(c: *Compiler, cmd: *Cmd, collect: bool, comptime pairs: bool) Error!bool {
         const w0: usize = if (pairs) 2 else 1;
-        if (cmd.words.len != w0 + 3 or cmd.words[w0].kind != .lit or cmd.words[w0 + 2].kind != .lit) return false;
+        const nw = cmd.words.len;
+        if (pairs and nw != w0 + 3) return false;
+        if (nw < w0 + 3 or (nw - w0 - 1) % 2 != 0 or cmd.words[nw - 1].kind != .lit) return false;
+        const lists = (nw - w0 - 1) / 2;
+        if (lists > max_lists) return false;
         const it = c.it;
-        const r, const code = .{ it.result, it.error_code };
-        const names = it.list(cmd.words[w0].kind.lit) catch |e| {
-            if (e == error.OutOfMemory) return e;
-            it.result, it.error_code = .{ r, code };
-            return false;
-        };
-        if (names.len == 0 or (pairs and names.len != 2)) return false;
-        for (names) |v| if (v != .str or !plain(v.str) or std.mem.eql(u8, v.str, "tcl_precision")) return false;
-        const body = try c.bodyScript(cmd, w0 + 2) orelse return false;
-        const table = try c.a.alloc(u32, names.len);
-        for (names, table) |v, *t| t.* = try c.slot(v.str);
-        try c.tables.append(c.a, table);
+        // The table of the general form: the count of lists, then for
+        // each list its count of variables and their slots.
+        var parts: std.ArrayList(u32) = .empty;
+        if (lists > 1) try parts.append(c.a, @intCast(lists));
+        for (0..lists) |k| {
+            const w = cmd.words[w0 + 2 * k];
+            if (w.kind != .lit) return false;
+            const r, const code = .{ it.result, it.error_code };
+            const names = it.list(w.kind.lit) catch |e| {
+                if (e == error.OutOfMemory) return e;
+                it.result, it.error_code = .{ r, code };
+                return false;
+            };
+            if (names.len == 0 or (pairs and names.len != 2)) return false;
+            for (names) |v| if (v != .str or !plain(v.str) or std.mem.eql(u8, v.str, "tcl_precision")) return false;
+            if (lists > 1) try parts.append(c.a, @intCast(names.len));
+            for (names) |v| try parts.append(c.a, try c.slot(v.str));
+        }
+        const body = try c.bodyScript(cmd, nw - 1) orelse return false;
+        try c.tables.append(c.a, parts.items);
         const base = c.depth;
         const g = try c.emit(.{ .op = .guard });
         const start = c.here();
@@ -1357,11 +1388,21 @@ const Compiler = struct {
             _ = try c.emit(.{ .op = .push_empty });
             c.push(1);
         }
-        try c.compileWord(&cmd.words[w0 + 1]);
-        _ = try c.emit(.{ .op = .foreach_init, .b = @intFromBool(pairs) });
-        c.push(1);
+        for (0..lists) |k| try c.compileWord(&cmd.words[w0 + 1 + 2 * k]);
+        if (lists > 1) {
+            _ = try c.emit(.{ .op = .foreach_init_lists, .a = @intCast(lists) });
+            c.depth -= @intCast(lists);
+            c.push(2);
+        } else {
+            _ = try c.emit(.{ .op = .foreach_init, .b = @intFromBool(pairs) });
+            c.push(1);
+        }
         c.label = c.here();
-        const top = try c.emit(.{ .op = .foreach_next, .a = @intCast(c.tables.items.len - 1) });
+        const top = try c.emit(.{
+            .op = if (lists > 1) .foreach_next_lists else .foreach_next,
+            .x = @intFromBool(collect),
+            .a = @intCast(c.tables.items.len - 1),
+        });
         var loop: Loop = .{ .body_depth = state };
         const body_start = c.here();
         if (collect) {
@@ -1378,7 +1419,15 @@ const Compiler = struct {
         c.ins.items[top].b = end;
         for (loop.breaks.items) |j| c.ins.items[j].a = end;
         for (loop.conts.items) |j| c.ins.items[j].a = top;
-        try c.ranges.append(c.a, .{ .start = body_start, .end = body_end, .brk = end, .cont = top, .depth = state, .ctx = if (!c.named) .none else if (collect) .lmap else .foreach });
+        try c.ranges.append(c.a, .{
+            .start = body_start,
+            .end = body_end,
+            .brk = end,
+            .cont = top,
+            .depth = state,
+            .ctx = if (!c.named and lists == 1) .none else if (collect) .lmap else .foreach,
+            .loop = if (lists > 1) cmd else null,
+        });
         _ = try c.emit(.{ .op = .pop });
         _ = try c.emit(.{ .op = .pop });
         c.depth = base;
@@ -1826,6 +1875,12 @@ inline fn runLoop(it: *Interp, code: *Code, jf: ?*jit.Fn, af: ?u32, stack: [*]Va
                         if (pc < r.start or pc >= r.end) continue;
                         if (r.cmd) |cmd| {
                             _ = it.noteLine(cmd, err) catch {};
+                        } else if (r.loop) |lc| {
+                            const last = lc.words.len - 1;
+                            // The result is `err`.
+                            if (r.ctx == .lmap) {
+                                cmds.bodyContext(it, err, lc, last, true, "(\"lmap\" body line {d})") catch {};
+                            } else cmds.bodyContext(it, err, lc, last, true, "(\"foreach\" body line {d})") catch {};
                         } else switch (r.ctx) {
                             .none => {},
                             .foreach => it.addContext("\n    (\"foreach\" body line {d})", .{it.proc_line}),
@@ -2463,6 +2518,85 @@ pub inline fn foreachAdvance(comptime named: bool, it: *Interp, f: *Frame, code:
     return false;
 }
 
+/// `foreach` with `i.a` lists. Each value becomes its list form in its
+/// stack place first, so each list stays on the value stack while the
+/// list of the lists is new. The list of the lists has the list values
+/// and shares their items.
+pub inline fn opForeachInitLists(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+    _ = .{ named, f, code };
+    const vals = stack[sp - i.a .. sp];
+    for (vals) |*v| {
+        const items = try it.list(v.*);
+        if (v.* != .list) v.* = try value.newList(it.alloc(), items);
+    }
+    const all = try value.newList(it.alloc(), vals);
+    vals[0] = all;
+    vals[1] = .{ .int = 0 };
+}
+
+/// True: the loop is done. The state is the list of the lists and the
+/// count of the passes. A pass with an item left in one of the lists
+/// counts one compute unit and writes each variable in the order of the
+/// command: an item, or the empty string after the end of its list. An
+/// error of a write outside a proc gets the context line of the general
+/// command (`cmds.loop`).
+pub inline fn opForeachNextLists(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
+    return foreachNextLists(named, it, f, code, stack, sp, i);
+}
+
+/// The body of `opForeachNextLists`, out of line to keep `exec` small.
+noinline fn foreachNextLists(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
+    const table = code.tables[i.a];
+    if (stack[sp - 2] != .list or stack[sp - 1] != .int or stack[sp - 1].int < 0) return badLoopState(it);
+    const lists = stack[sp - 2].list.items();
+    if (table.len == 0 or lists.len != table[0]) return badLoopState(it);
+    const pass: usize = @intCast(stack[sp - 1].int);
+    var left = false;
+    var t: usize = 1;
+    for (lists) |l| {
+        if (l != .list or t >= table.len) return badLoopState(it);
+        const nv = table[t];
+        if (pass * nv < l.list.len) left = true;
+        t += 1 + nv;
+    }
+    if (!left) return true;
+    try step(it);
+    t = 1;
+    for (lists) |l| {
+        const items = l.list.items();
+        const nv = table[t];
+        for (table[t + 1 ..][0..nv], 0..) |slot, j| {
+            const at = pass * nv + j;
+            const src: *const Value = if (at < items.len) &items[at] else &Value.empty;
+            const cell = try writeCell(named, it, f, code, slot);
+            if (cell.v == .val) {
+                cell.v.val = src.*;
+            } else if (cell.plainStore()) {
+                cell.v = .{ .val = src.* };
+            } else {
+                // An array, a traced cell, or an element link.
+                @branchHint(.cold);
+                try slowLoopStore(it, code.names[slot], src.*, i.x);
+            }
+        }
+        t += 1 + nv;
+    }
+    stack[sp - 1] = .{ .int = @intCast(pass + 1) };
+    return false;
+}
+
+/// A store of `foreach_next_lists` to a cell that is not plain. Outside
+/// a proc, the general command adds the line of the variable.
+noinline fn slowLoopStore(it: *Interp, name: []const u8, v: Value, lmap: u8) Error!void {
+    @branchHint(.cold);
+    it.setVar(name, v) catch |e| {
+        if (e == error.TclError and !cmds.inProc(it)) {
+            it.startContext("\n    (setting {s} loop variable \"{s}\")", .{ if (lmap != 0) "lmap" else "foreach", name });
+        }
+        return e;
+    };
+}
+
 fn exec(comptime named: bool, it: *Interp, code: *const Code, stack: [*]Value, pc_out: *u32, sp_out: *u32) Error!Value {
     var pc = pc_out.*;
     var sp = sp_out.*;
@@ -2774,6 +2908,22 @@ fn exec(comptime named: bool, it: *Interp, code: *const Code, stack: [*]Value, p
             .foreach_init => {
                 try opForeachInit(named, it, f, code, stack, sp, i);
                 sp += 1;
+                pc += 1;
+                i = &ins[pc];
+                continue :sw i.op;
+            },
+            .foreach_init_lists => {
+                try opForeachInitLists(named, it, f, code, stack, sp, i);
+                sp = sp - i.a + 2;
+                pc += 1;
+                i = &ins[pc];
+                continue :sw i.op;
+            },
+            .foreach_next_lists => {
+                if (try opForeachNextLists(named, it, f, code, stack, sp, i)) {
+                    pc = i.b;
+                    continue;
+                }
                 pc += 1;
                 i = &ins[pc];
                 continue :sw i.op;

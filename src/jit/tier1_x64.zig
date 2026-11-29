@@ -217,6 +217,7 @@ pub const Emitter = struct {
             .incr, .incr_drop, .incr_value => try e.incr(pc),
             .str_eq_jump => try e.strEqJump(pc),
             .foreach_next => try e.foreachNext(pc),
+            .foreach_next_lists => try e.branch(.foreach_next_lists, pc, i.b),
             .lappend => try e.lappend(pc),
             .invoke => try e.invoke(pc),
             .lset_drop => try e.lsetDrop(pc),
@@ -262,7 +263,7 @@ pub const Emitter = struct {
         const target: ?u32 = switch (i.op) {
             .jump_false, .jump_true => i.a,
             .jf_vv, .jf_vi => i.c,
-            .foreach_next, .str_eq_jump => i.b,
+            .foreach_next, .foreach_next_lists, .str_eq_jump => i.b,
             else => null,
         };
         try e.addCold(.{ .slow = .{ .at = l, .pc = pc, .h = helperOf(i), .target = target } });

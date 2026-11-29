@@ -231,7 +231,7 @@ pub fn depthOf(info: *const verify.Info, pc: usize) u16 {
 fn targetOf(i: *const vm.Ins) ?u32 {
     return switch (i.op) {
         .jump, .guard, .jump_false, .jump_true => i.a,
-        .str_eq_jump, .foreach_next => i.b,
+        .str_eq_jump, .foreach_next, .foreach_next_lists => i.b,
         .jf_vv, .jf_vi => i.c,
         else => null,
     };
