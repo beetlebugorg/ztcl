@@ -605,21 +605,16 @@ pub const Emitter = struct {
         const slow_l = try e.slow(pc);
         try e.stackTag(d - 2, l.tag_list, slow_l);
         try e.stackTag(d - 1, l.tag_int, slow_l);
-        // An unsigned compare: a negative index is out of range.
+        // An unsigned compare: a negative index is out of range. An index
+        // out of range goes to the helper: Tcl 8.6 keeps 32 bits of it.
         try e.ldr(r9, abi.stack, e.stackOff(d - 1, l.value_payload));
         try e.ldr(rcx, abi.stack, e.stackOff(d - 2, l.value_len));
         try s.cmpR(r9, rcx, .lsl, 0);
-        const empty = try s.newLabel();
-        const have = try s.newLabel();
-        try s.bcond(.hs, empty);
+        try s.bcond(.hs, slow_l);
         try e.scale(rax, r9);
         try e.ldr(rdx, abi.stack, e.stackOff(d - 2, l.value_payload));
         try e.ldr(rdx, rdx, l.obj_buf);
         try s.opR(.add, rax, rax, rdx, .lsl, 0);
-        try s.b(have);
-        s.bind(empty);
-        try e.emptyAddr(rax);
-        s.bind(have);
         try e.copy(abi.stack, (d - 2) * l.value_size, rax, 0);
         // An item that is a list now has a second holder: its stamp goes to
         // 0, as in `vm.opLindex`.

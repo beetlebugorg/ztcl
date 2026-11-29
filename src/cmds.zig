@@ -1529,9 +1529,13 @@ fn cmdList(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// An index word: "3", "end", "end-1", "2+1". The result may lie
 /// outside the list.
 pub fn index(it: *Interp, v: Value, len: usize) Error!i64 {
-    // Tcl 9 has indexes of 64 bits (TIP 616). Tcl 8.6 keeps the low 32.
+    // Tcl 9 has indexes of 64 bits (TIP 616). Tcl 8.6 keeps the low 32
+    // bits of an integer of at most 32 bits with its sign (`narrow`).
     const wide = it.tcl9();
-    if (v == .int) return if (wide) v.int else @as(i32, @truncate(v.int));
+    if (v == .int) {
+        if (wide) return v.int;
+        return narrow(v.int) orelse badIndex(it, try it.str(v), "");
+    }
     const s = try it.str(v);
     const bad = "bad index \"{s}\": must be integer?[+-]integer? or end?[+-]integer?";
     const t = value.trimSpace(s);
@@ -1573,8 +1577,8 @@ pub fn checkSelect(it: *Interp, ixs: []const Value) Error!void {
     }
 }
 
-/// An integer of an index. Tcl 8.6 keeps the low 32 bits of an index,
-/// and Tcl 9 (`wide`) keeps 64 bits.
+/// An integer of an index. Tcl 8.6 keeps the low 32 bits of an index
+/// (`narrow`), and Tcl 9 (`wide`) keeps 64 bits.
 fn indexInt(t: []const u8, wide: bool) ?i64 {
     if (t.len == 0) return null;
     const n = value.parseInt(t) orelse {
@@ -1587,6 +1591,14 @@ fn indexInt(t: []const u8, wide: bool) ?i64 {
         return if (t[0] == '-') std.math.minInt(i64) else std.math.maxInt(i64);
     };
     if (wide) return n;
+    return narrow(n);
+}
+
+/// An integer index of Tcl 8.6: a magnitude of at most 0xFFFFFFFF keeps
+/// its low 32 bits as a signed integer, as `TclGetIntFromObj` does, so
+/// 4294967295 is -1. A larger magnitude is no index (null).
+fn narrow(n: i64) ?i64 {
+    if (n > 0xFFFFFFFF or n < -0xFFFFFFFF) return null;
     return @as(i32, @truncate(n));
 }
 

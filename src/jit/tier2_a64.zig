@@ -1235,21 +1235,15 @@ const Emitter = struct {
                 return false;
             },
         }
-        // An unsigned compare: a negative index is out of range.
-        const empty = try s.newLabel();
-        const have = try s.newLabel();
+        // An unsigned compare: a negative index is out of range. An index
+        // out of range goes to the helper: Tcl 8.6 keeps 32 bits of it.
         try e.ldr(tmp, abi.stack, e.stackOff(list, l.value_len));
         try s.cmpR(rcx, tmp, .lsl, 0);
-        try s.bcond(.hs, empty);
+        try s.bcond(.hs, slow_l);
         try e.scale(rax, rcx);
         try e.ldr(rcx, abi.stack, e.stackOff(list, l.value_payload));
         try e.ldr(rcx, rcx, l.obj_buf);
         try s.opR(.add, rax, rax, rcx, .lsl, 0);
-        try s.b(have);
-        s.bind(empty);
-        try e.ctx(rax);
-        try e.ldr(rax, rax, @offsetOf(jit.EnterCtx, "empty"));
-        s.bind(have);
         try e.copy(abi.stack, @as(i64, list) * l.value_size, rax, 0);
         // An item that is a list now has a second holder: its stamp goes to
         // 0, as in `vm.opLindex`.

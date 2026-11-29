@@ -2105,7 +2105,9 @@ pub inline fn opLindex(comptime named: bool, it: *Interp, f: *Frame, code: *cons
     _ = .{ named, f, code, i };
     const l = stack[sp - 2];
     const at = stack[sp - 1];
-    if (at == .int) {
+    // An index out of the list in 8.6 runs the general command, for the
+    // 32-bit rule of `cmds.index`.
+    if (at == .int and (it.tcl9() or (at.int >= 0 and at.int < (try it.list(l)).len))) {
         const items = try it.list(l);
         stack[sp - 2] = if (at.int >= 0 and at.int < items.len) items[@intCast(at.int)] else Value.empty;
     } else {
