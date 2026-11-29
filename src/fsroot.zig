@@ -30,6 +30,9 @@ const sys = @import("sys.zig");
 const linux = sys.os;
 
 const on_mac = builtin.os.tag.isDarwin();
+// The seccomp filter of an Android app kills the process at openat2, so
+// Android opens a path below the root one name at a time, as macOS does.
+const on_android = builtin.abi.isAndroid();
 const on_win = builtin.os.tag == .windows and builtin.cpu.arch == .x86_64;
 const win = @import("fsroot_windows.zig");
 const on_wasi = builtin.os.tag == .wasi;
@@ -38,8 +41,9 @@ const wfs = if (sys.wasi_p3) @import("fsroot_wasi3.zig") else @import("fsroot_wa
 /// ARM64 Windows stays off until its tests can run.
 pub const supported = builtin.os.tag == .linux or on_mac or on_win or on_wasi;
 
-// The macOS open flag that `std.c.O` does not name.
-const o_exec: u32 = 0x40000000;
+// A descriptor of a folder for lookups only: O_EXEC of macOS, which
+// `std.c.O` does not name, or O_PATH of Linux.
+const o_exec: u32 = if (on_mac) 0x40000000 else @bitCast(linux.O{ .PATH = true });
 
 const resolve_flags: u64 = 2 | 4 | 8; // NO_MAGICLINKS, NO_SYMLINKS, BENEATH
 const statx_mask = linux.STATX.BASIC_STATS;
@@ -368,7 +372,7 @@ pub fn openRel(it: *Interp, rel: []const u8, flags: sys.OpenFlags, mode: u32) Er
     // With no jail for this target, each open is an error.
     if (comptime !supported) return it.fail("the file system is not available on this target", .{});
     if (it.fs.fd < 0) return it.fail("the embedder gave no root folder", .{});
-    if (comptime on_mac) return switch (walk(it.fs.fd, rel, flags, mode)) {
+    if (comptime on_mac or on_android) return switch (walk(it.fs.fd, rel, flags, mode)) {
         .fd => |fd| .{ .fd = fd },
         .err => |e| .{ .err = e },
     };
