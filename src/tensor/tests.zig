@@ -49,7 +49,7 @@ test "the string form of a tensor reads back to the same bits" {
         .{ "equal $a [string trim \" $a \"]", "1" },
         .{ "of 0.1", "tensor f32 {} 0.1" },
         .{ "flat [of 0.1]", "0.10000000149011612" },
-        .{ "div [of {1 -1 0}] [of {0 0 0}]", "tensor f32 3 {Inf -Inf NaN(0xffc00000)}" },
+        .{ "div [of {1 -1 0}] [of {0 0 0}]", "tensor f32 3 {Inf -Inf NaN}" },
         .{ "set n [div [of {0} -dtype f64] [of {0} -dtype f64]]; equal $n [string range $n 0 end]", "1" },
         .{ "set r [rand {50 7} -seed 4 -dtype f64 -lo -1e300 -hi 1e300]; equal $r \"$r\"", "1" },
         .{ "set r [randn {300} -seed 5]; equal $r [lrange $r 0 end]", "1" },
@@ -64,8 +64,6 @@ test "the string form of a tensor reads back to the same bits" {
         .{ "check \"{\"", "!not a tensor" },
         .{ "check {tensor i32 1 2.5}", "!tensor: expected an integer but got \"2.5\"" },
         .{ "check {tensor i32 1 9999999999}", "!tensor: the integer 9999999999 is out of the range of i32" },
-        .{ "is $a", "1" },
-        .{ "is [string range $a 0 end]", "0" },
     });
 }
 
@@ -170,7 +168,8 @@ test "a kernel charges compute units by the shape" {
     const used = 1_000_000 - it.compute_limit - base;
     // 64 * 64 * 64 + 64 * 64 operations of 8 bytes each, in units of
     // 4,096 bytes, more than a command with no kernel.
-    try std.testing.expectEqual(@as(u64, (64 * 64 * 64 + 64 * 64) * 8 / 4096), used);
+    const w = value.tensor.work;
+    try std.testing.expectEqual(@as(u64, (64 * 64 * 64 * w.madd + 64 * 64 * w.copy) / 4096), used);
     it.compute_limit = 100;
     try std.testing.expectError(error.TclError, it.eval("ztcl::tensor matmul $a $a"));
     try std.testing.expectEqualStrings("compute limit reached", try it.str(it.result));
@@ -230,4 +229,144 @@ test "a tensor goes to another thread as data and compact keeps it" {
     try std.testing.expect(roots[0] == .tensor);
     try std.testing.expectEqualStrings(text, try it.str(roots[0]));
     try std.testing.expectEqualStrings("tensor i32 3 {1 2 3}", try it.str(try it.eval("set keep")));
+}
+
+test "a shape with a 0 and large sizes is too large (review 1)" {
+    if (!on) return;
+    try evalAll(&.{
+        .{ "zeros {0 4294967295 4294967295 4294967295}", "!tensor: the shape {0 4294967295 4294967295 4294967295} is too large" },
+        .{ "rowbytes {tensor f32 {0 4294967295 4294967295 4294967295} {}}", "!tensor: the shape {0 4294967295 4294967295 4294967295} is too large" },
+        .{ "gather [zeros {0 4294967295 4294967295}] {}", "!tensor: the shape {0 4294967295 4294967295} is too large" },
+        .{ "shape [zeros {0 4294967295 1000}]", "0 4294967295 1000" },
+        .{ "shape [transpose [zeros {4294967295 0}]]", "0 4294967295" },
+        .{ "shape [sum [zeros {0 4294967295 1000}] -axis 1]", "0 1000" },
+        .{ "llength [rowbytes [zeros {0 4294967295 1000}]]", "0" },
+    });
+    const iso = @import("../isoproto.zig");
+    // dtype f32, rank 4, the sizes, and a byte count of 0.
+    var b: [3 + 16 + 8]u8 = @splat(0);
+    b[0] = 't';
+    b[2] = 4;
+    for (0..3) |i| @memset(b[7 + 4 * i ..][0..4], 0xff);
+    var r: iso.Reader = .{ .b = &b };
+    try std.testing.expectError(error.Protocol, iso.decodeValue(std.testing.allocator, &r, 0));
+}
+
+test "an end index with a large offset is an error (review 2)" {
+    if (!on) return;
+    try evalAll(&.{
+        .{ "slice [zeros 4] {end--9223372036854775808}", "!tensor slice: bad index \"end--9223372036854775808\"" },
+        .{ "slice [zeros 4] {end+9223372036854775807}", "!tensor slice: bad index \"end+9223372036854775807\"" },
+        .{ "flat [slice [of {1 2 3 4}] {end-1}]", "3.0" },
+    });
+}
+
+test "the text of a tensor is kept only in the heap of its interpreter (review 3)" {
+    if (!on) return;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const v = try it.eval("package require ztcl::tensor; ztcl::tensor of {1 2 3}");
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    const s1 = try value.listToString(arena.allocator(), &.{v});
+    try std.testing.expectEqualStrings("{tensor f32 3 {1.0 2.0 3.0}}", s1);
+    try std.testing.expect(v.tensor.str == null);
+    arena.deinit();
+    try std.testing.expectEqualStrings("tensor f32 3 {1.0 2.0 3.0}", try it.str(v));
+    try std.testing.expect(v.tensor.str != null);
+}
+
+test "each operation has its own cost (review 4)" {
+    if (!on) return;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("package require ztcl::tensor; set a [ztcl::tensor rand 100000 -dtype f64]");
+    const w = value.tensor.work;
+    const Case = struct { []const u8, u64 };
+    for ([_]Case{
+        .{ "ztcl::tensor add $a $a", 100000 * w.cheap },
+        .{ "ztcl::tensor pow $a $a", 100000 * w.pow },
+        .{ "ztcl::tensor exp $a", 100000 * w.math },
+        .{ "ztcl::tensor map {x} {sin($x)} $a", 100000 * (3 * w.copy + w.math) },
+        .{ "ztcl::tensor sqrt $a", 100000 * w.div },
+        .{ "ztcl::tensor zeros 100000", 100000 * w.copy },
+    }) |c| {
+        it.compute_limit = 1 << 40;
+        _ = try it.eval("ztcl::tensor shape $a");
+        const base = (1 << 40) - it.compute_limit;
+        it.compute_limit = 1 << 40;
+        _ = try it.eval(c[0]);
+        try std.testing.expectEqual(c[1] / 4096, (1 << 40) - it.compute_limit - base);
+    }
+    try std.testing.expect(w.math > w.cheap);
+}
+
+test "compact keeps one copy of a tensor and of the elements of a view (review 5)" {
+    if (!on) return;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("package require ztcl::tensor; set z [ztcl::tensor zeros 100000]; set l [lrepeat 1000 $z]; set r [ztcl::tensor reshape $z {1000 100}]");
+    try it.compact(&.{}, .{});
+    const used = it.memUsed();
+    // 1,000 copies of 400,000 bytes would need 400 MB.
+    try std.testing.expect(used < 8 << 20);
+    const l = try it.eval("set l");
+    const items = try it.list(l);
+    try std.testing.expect(items[0].tensor == items[999].tensor);
+    const z = try it.eval("set z");
+    const r = try it.eval("set r");
+    try std.testing.expect(z.tensor.data == r.tensor.data);
+}
+
+test "a NaN that a kernel makes is the plain NaN (review 6)" {
+    if (!on) return;
+    try evalAll(&.{
+        .{ "sqrt {tensor f32 1 -1}", "tensor f32 1 NaN" },
+        .{ "sub [of {Inf} -dtype f64] [of {Inf} -dtype f64]", "tensor f64 {} NaN" },
+        .{ "binary encode hex [bytes [log {tensor f32 1 -1}]]", "0000c07f" },
+        .{ "cast [div [of 0 -dtype f64] [of 0 -dtype f64]] f32", "tensor f32 {} NaN" },
+        .{ "check {tensor f32 1 NaN(0xffc00001)}", "tensor f32 1 NaN(0xffc00001)" },
+        .{ "add {tensor f32 1 NaN(0xffc00001)} 0", "tensor f32 1 NaN" },
+    });
+}
+
+test "map gives the domain error of Tcl on each path, with one charge (review 7)" {
+    if (!on) return;
+    try evalAll(&.{
+        .{ "map -compiled {a} {sqrt($a)} [of {-1 4}]", "!domain error: argument not in valid range" },
+        .{ "map -interp {a} {sqrt($a)} [of {-1 4}]", "!domain error: argument not in valid range" },
+        .{ "map {a} {pow(-8, 1.0 / 3) + $a} [of {1}]", "!domain error: argument not in valid range" },
+        .{ "map {a} {$a > 0 ? sqrt($a) : 0} [of {-1 4}]", "tensor f32 2 {0.0 2.0}" },
+        .{ "map {a} {1 / 0 + $a} [of {1}]", "!divide by zero" },
+    });
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("package require ztcl::tensor; set a [ztcl::tensor rand 20000 -dtype f64]");
+    var used: [2]u64 = undefined;
+    for ([_][]const u8{ "ztcl::tensor map -compiled {x} {sin($x) + $x} $a", "ztcl::tensor map -interp {x} {sin($x) + $x} $a" }, 0..) |script, i| {
+        it.compute_limit = 1 << 40;
+        _ = try it.eval(script);
+        used[i] = (1 << 40) - it.compute_limit;
+    }
+    try std.testing.expectEqual(used[0], used[1]);
+}
+
+test "tensor is is gone, and a number has one sign (reviews 8 and 9)" {
+    if (!on) return;
+    try evalAll(&.{
+        .{ "catch {ztcl::tensor is [zeros 1]} m; string match {unknown or ambiguous subcommand ?is?*} $m", "1" },
+        .{ "check {tensor f32 {} ++1}", "!tensor: expected a number but got \"++1\"" },
+        .{ "check {tensor f32 {} +-inf}", "!tensor: expected a number but got \"+-inf\"" },
+        .{ "check {tensor f32 {} -inf}", "tensor f32 {} -Inf" },
+    });
+}
+
+test "an i32 mean over a long axis does not overflow (review 10)" {
+    const k = @import("kernels.zig");
+    try std.testing.expectEqual(@as(i32, 0), k.meanInt(2147483647, 3_000_000_000));
+    try std.testing.expectEqual(@as(i32, -1), k.meanInt(-2147483648, 2147483648));
+    try std.testing.expectEqual(@as(i32, 3), k.meanInt(7, 2));
 }

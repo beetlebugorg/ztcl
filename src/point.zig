@@ -66,6 +66,11 @@ pub const Points = struct {
     seed: u32 = noise.default_seed,
     /// The limits of the outputs. Both paths apply them at the end.
     limits: Limits = .{},
+    /// When set, `run` sets it to true when a register of a point gets a
+    /// NaN, or an integer division or remainder has the divisor 0. A
+    /// tensor kernel then runs its reference path, which gives the error
+    /// of Tcl for such a value.
+    flag: ?*bool = null,
 };
 
 /// The limits of the outputs of a point proc. The unit of `offset` and
@@ -213,11 +218,53 @@ pub const Program = struct {
         var start: usize = 0;
         while (start < pts.len) : (start += block) {
             const n = @min(block, pts.len - start);
-            for (p.ops) |op| exec(op, pts, table, direct, start, n);
+            for (p.ops) |op| {
+                exec(op, pts, table, direct, start, n);
+                if (pts.flag) |f| {
+                    if (!f.* and flagged(op, table, n)) f.* = true;
+                }
+            }
         }
         if (p.bounded) bound(pts);
     }
 };
+
+/// True when the operation gave a NaN to a point, or divided integers by
+/// 0 (see `Points.flag`).
+fn flagged(op: Op, table: [*][*]f64, n: usize) bool {
+    switch (op.code) {
+        .store, .konst => return false,
+        .idiv, .imod => for (reg(table, op.b, n)) |y| {
+            if (y == 0) return true;
+        },
+        else => {},
+    }
+    var nan = false;
+    for (reg(table, op.dst, n)) |x| nan = nan or x != x;
+    return nan;
+}
+
+/// The bytes of work for each point of the program of a tensor kernel,
+/// for the compute limit: the cost of each operation by its kind
+/// (`value.tensor.work`).
+pub fn kernelWork(p: *const Program) usize {
+    const w = value.tensor.work;
+    var sum: usize = 0;
+    for (p.ops) |op| sum += switch (op.code) {
+        .div, .idiv, .imod => w.div,
+        .noise3 => w.noise,
+        .fn1, .fn2 => switch (op.f) {
+            .abs, .ceil, .floor, .round, .int, .wide, .entier, .double, .bool, .max, .min => w.cheap,
+            .sqrt, .isqrt, .hypot, .fmod => w.div,
+            .pow => w.pow,
+            else => w.math,
+        },
+        .clamp, .lerp => 2 * w.cheap,
+        .field, .store, .select, .out_load, .feature => w.copy,
+        else => w.cheap,
+    };
+    return sum;
+}
 
 fn outputsOverlapInputs(pts: *const Points) bool {
     for (pts.out) |maybe_out| {

@@ -29,6 +29,31 @@ const Allocator = std.mem.Allocator;
 
 pub const max_rank = 8;
 
+/// The bytes of work of one operation on one element, for the compute
+/// limit (`cmds.chargeWork` uses one compute unit for each 4,096 bytes).
+/// The numbers come from the time of each kind of operation on one
+/// million f64 elements in a ReleaseFast build on x86-64 (in the comment
+/// of each), so that one compute unit of a tensor command takes about
+/// the time of one compute unit of plain Tcl code (40 to 50 ns).
+pub const work = struct {
+    /// A copy or a fill of one element, and a cast: 1.5 ns.
+    pub const copy = 128;
+    /// add, sub, mul, a compare, min, max, neg, abs, relu, and the like:
+    /// 2.3 to 2.6 ns.
+    pub const cheap = 256;
+    /// A division, sqrt, recip, and fmod: 2.4 to 2.8 ns.
+    pub const div = 256;
+    /// exp, log, tanh, sigmoid, sin, cos, and the other functions: 6.4
+    /// to 16.8 ns.
+    pub const math = 1536;
+    /// pow: 59 ns.
+    pub const pow = 6144;
+    /// One multiply-add of a matmul: 0.16 ns.
+    pub const madd = 16;
+    /// One value of noise2 or noise3: about 11 ns.
+    pub const noise = 1024;
+};
+
 pub const DType = enum(u8) {
     f32,
     f64,
@@ -68,6 +93,9 @@ pub const Tensor = struct {
     /// The places of SHAPE and VALUES in `str`, with no braces.
     shape_at: [2]u32 = .{ 0, 0 },
     values_at: [2]usize = .{ 0, 0 },
+    /// The `ptr` of the allocator that made the tensor: the heap of its
+    /// interpreter. `text` keeps a text only in that allocator.
+    owner: ?*anyopaque = null,
 
     pub fn dims(t: *const Tensor) []const u32 {
         return t.shape[0..t.rank];
@@ -89,9 +117,26 @@ pub const Tensor = struct {
         return x.dtype == y.dtype and std.mem.eql(u32, x.dims(), y.dims()) and std.mem.eql(u8, x.bytes(), y.bytes());
     }
 
-    /// The string form. See the top of the file.
+    /// The string form. See the top of the file. The text is kept only
+    /// when `a` is the allocator that made the tensor: a text in the
+    /// memory of another allocator, such as an arena of one request,
+    /// could be freed while the tensor lives.
     pub fn text(t: *Tensor, a: Allocator) Allocator.Error![]const u8 {
         if (t.str) |s| return s;
+        return (try t.build(a)).s;
+    }
+
+    /// The text of SHAPE and of VALUES, the third and fourth elements of
+    /// the string form.
+    pub fn parts(t: *Tensor, a: Allocator) Allocator.Error![2][]const u8 {
+        if (t.str) |s| return .{ s[t.shape_at[0]..t.shape_at[1]], s[t.values_at[0]..t.values_at[1]] };
+        const b = try t.build(a);
+        return .{ b.s[b.shape_at[0]..b.shape_at[1]], b.s[b.values_at[0]..b.values_at[1]] };
+    }
+
+    const Built = struct { s: []const u8, shape_at: [2]u32, values_at: [2]usize };
+
+    fn build(t: *Tensor, a: Allocator) Allocator.Error!Built {
         var out: std.ArrayList(u8) = .empty;
         try out.appendSlice(a, "tensor ");
         try out.appendSlice(a, t.dtype.name());
@@ -111,7 +156,7 @@ pub const Tensor = struct {
         const v_brace = t.count != 1;
         if (v_brace) try out.append(a, '{');
         const v0 = out.items.len;
-        try out.ensureUnusedCapacity(a, t.count * @as(usize, if (t.dtype == .i32) 7 else 12));
+        try out.ensureUnusedCapacity(a, t.count *| @as(usize, if (t.dtype == .i32) 7 else 12));
         switch (t.dtype) {
             inline else => |dt| {
                 const T = comptime dt.Elem();
@@ -123,27 +168,51 @@ pub const Tensor = struct {
         }
         const v1 = out.items.len;
         if (v_brace) try out.append(a, '}');
-        t.str = out.items;
-        t.shape_at = .{ @intCast(sh0), @intCast(sh1) };
-        t.values_at = .{ v0, v1 };
-        return out.items;
+        const b: Built = .{ .s = out.items, .shape_at = .{ @intCast(sh0), @intCast(sh1) }, .values_at = .{ v0, v1 } };
+        if (t.owner != null and t.owner == a.ptr) {
+            t.str = b.s;
+            t.shape_at = b.shape_at;
+            t.values_at = b.values_at;
+        }
+        return b;
     }
 
-    /// The text of SHAPE and of VALUES, the third and fourth elements of
-    /// the string form.
-    pub fn parts(t: *Tensor, a: Allocator) Allocator.Error![2][]const u8 {
-        const s = try t.text(a);
-        return .{ s[t.shape_at[0]..t.shape_at[1]], s[t.values_at[0]..t.values_at[1]] };
+    /// Makes each NaN element the plain NaN (see `plainNan`). A float
+    /// kernel calls it on its result, so the bits of a NaN do not depend
+    /// on the CPU.
+    pub fn plainNans(t: *Tensor) void {
+        switch (t.dtype) {
+            inline .f32, .f64 => |dt| {
+                const T = comptime dt.Elem();
+                for (t.items(T)) |*x| {
+                    if (x.* != x.*) x.* = std.math.nan(T);
+                }
+            },
+            .i32 => {},
+        }
     }
 };
 
 pub const Error = error{ OutOfMemory, TooLarge };
 
-/// The count of elements of a shape, or null on an overflow.
+/// The count of elements of a shape, or null when the shape is too
+/// large. The product of the sizes other than 0, times 8 bytes, must fit
+/// in an isize, also when a size of 0 makes the count 0. So the count and
+/// the bytes of each part of a valid shape fit too, and a shape such as
+/// {0 4294967295 4294967295 4294967295} is too large.
 pub fn countOf(dims: []const u32) ?usize {
     var n: usize = 1;
-    for (dims) |d| n = std.math.mul(usize, n, d) catch return null;
-    return n;
+    var zero = false;
+    for (dims) |d| {
+        if (d == 0) {
+            zero = true;
+            continue;
+        }
+        n = std.math.mul(usize, n, d) catch return null;
+    }
+    const nb = std.math.mul(usize, n, 8) catch return null;
+    if (nb > std.math.maxInt(isize)) return null;
+    return if (zero) 0 else n;
 }
 
 /// A new tensor with the elements not yet written. The caller writes each
@@ -157,7 +226,16 @@ pub fn create(a: Allocator, dtype: DType, dims: []const u32) Error!*Tensor {
     const block = try a.alignedAlloc(u8, .@"4", room);
     const at = std.mem.alignForward(usize, @intFromPtr(block.ptr), 8);
     const t = try a.create(Tensor);
-    t.* = .{ .dtype = dtype, .rank = @intCast(dims.len), .shape = @splat(0), .count = n, .data = @ptrFromInt(at) };
+    t.* = .{ .dtype = dtype, .rank = @intCast(dims.len), .shape = @splat(0), .count = n, .data = @ptrFromInt(at), .owner = a.ptr };
+    @memcpy(t.shape[0..dims.len], dims);
+    return t;
+}
+
+/// A new tensor of the shape `dims` on the elements of `src`, which have
+/// the same count. The elements never change, so the two share them.
+pub fn view(a: Allocator, src: *const Tensor, dims: []const u32) Allocator.Error!*Tensor {
+    const t = try a.create(Tensor);
+    t.* = .{ .dtype = src.dtype, .rank = @intCast(dims.len), .shape = @splat(0), .count = src.count, .data = src.data, .owner = a.ptr };
     @memcpy(t.shape[0..dims.len], dims);
     return t;
 }
@@ -234,9 +312,11 @@ pub fn parseNumber(comptime T: type, text: []const u8) ?T {
         const f: T = @bitCast(b);
         return if (std.math.isNan(f)) f else null;
     }
-    var t = s;
-    if (t[0] == '+') t = t[1..];
-    const body = if (t.len > 0 and t[0] == '-') t[1..] else t;
+    // One sign at most.
+    const signed = s[0] == '+' or s[0] == '-';
+    if (signed and (s.len == 1 or s[1] == '+' or s[1] == '-')) return null;
+    const t = if (s[0] == '+') s[1..] else s;
+    const body = if (signed) s[1..] else s;
     if (std.ascii.eqlIgnoreCase(body, "nan")) return std.math.nan(T);
     if (std.ascii.eqlIgnoreCase(body, "inf") or std.ascii.eqlIgnoreCase(body, "infinity")) {
         return if (t[0] == '-') -std.math.inf(T) else std.math.inf(T);

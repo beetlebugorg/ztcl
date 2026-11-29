@@ -16,10 +16,11 @@ The module needs no capability. It is in each native build, and not in the WebAs
 ## The value
 
 - **The string form** is the list `tensor DTYPE SHAPE VALUES`, for example `tensor f32 {2 2} {1.0 2.5 -3.0 0.1}`. Each element is the shortest decimal text that reads back to the same number of its dtype, in the format of a Tcl double. An f32 element has the shortest digits of the f32, so `0.1` stays `0.1`. A NaN with a sign bit or a payload is `NaN(0xBITS)`. So the string form reads back to the same bits, and two tensors with the same bits have the same string form.
+- **One NaN.** Each NaN that a computing command or `map` writes is the plain NaN (`NaN`), so the bits of a result do not depend on the CPU. Only `raw`, the read of a string form, and the commands that copy elements (`reshape`, `slice`, `rows`, `gather`, `concat`, `transpose`, `expand`, `pick`, `unpick`) keep another NaN.
 - **Value semantics.** No command changes a tensor that it gets. A command that computes gives a new tensor. `reshape` gives a tensor that shares the elements of its argument, because the elements never change.
 - **A string is a tensor.** Each command reads an argument that is not a tensor value from its string form, so `tensor f32 {2} {1 2}` in a script is a tensor. The read pays one compute unit for each 64 elements, and a variable keeps the string. Keep the result of a command in a variable to keep the tensor value.
 - **Threads and isolation.** `thread::send`, the pools, and the shared variables copy the buffer of a tensor. An isolated thread (`-isolation process`) gets the dtype, the shape, and the bytes in its protocol, with a check of the byte count. A WebAssembly thread gets the string form.
-- **Limits.** The elements are in the heap of the interpreter, so the memory limit counts them. Each command charges the compute limit before the kernel runs: one compute unit for each 512 element operations, and n * m * k multiply-adds for a matmul of n by m and m by k. The count depends only on the shapes, so it is the same with and without the JIT and in each build. A shape whose count of elements or bytes overflows gives an error. Each index of `pick`, `unpick`, `onehot`, `gather`, `slice`, and `rows` is checked before a kernel reads or writes.
+- **Limits.** The elements are in the heap of the interpreter, so the memory limit counts them. Each command charges the compute limit before the kernel runs, by the count of elements and the kind of operation (the table below). The count depends only on the shapes and the expression, so it is the same with and without the JIT and in each build. A shape whose count of elements or bytes overflows gives an error. Each index of `pick`, `unpick`, `onehot`, `gather`, `slice`, and `rows` is checked before a kernel reads or writes.
 
 ## Synopsis
 
@@ -36,7 +37,6 @@ ztcl::tensor perm N SEED
 ztcl::tensor frombytes BYTES SHAPE ?SCALE? ?DTYPE?
 ztcl::tensor raw DTYPE SHAPE BYTES
 ztcl::tensor bytes|shape|dtype|rank|size|item|flat|tolist|check TENSOR
-ztcl::tensor is VALUE
 ztcl::tensor equal A B
 ztcl::tensor reshape TENSOR SHAPE
 ztcl::tensor slice TENSOR ?SPEC ...?
@@ -69,7 +69,7 @@ The [command reference](../reference/ztcl-tensor/) has each subcommand with its 
 
 The binary commands broadcast their operands: the shapes align at the right, and a dimension of size 1 repeats. A plain number for one operand is a scalar of the dtype of the other operand. The two operands need one dtype. `gt`, `lt`, `ge`, `le`, and `eq` give 1 or 0 in the dtype of the operands. An i32 division by zero gives 0, and an i32 operation wraps.
 
-The functions `exp`, `log`, `sqrt`, `tanh`, `sigmoid`, `sin`, `cos`, and `recip` need a float dtype. They are the software functions of the Zig standard library and compiler-rt, so the bits do not depend on a libm of the host.
+The functions `exp`, `log`, `sqrt`, `tanh`, `sigmoid`, `sin`, `cos`, and `recip` need a float dtype. `pow` and `tanh` are the Zig code of the standard library. `exp`, `log`, `sin`, and `cos` are the code of compiler-rt in a build with no libc. A build that links libc (libztcl, `-Dcext`) calls the libm of the host for them, as `expr` does, so in such a build their bits can differ between two hosts.
 
 ## Kernels
 
@@ -80,7 +80,20 @@ ztcl::tensor kernel swish {x} {$x / (1 + exp(-$x))}
 set y [swish [ztcl::tensor randn 1000 -seed 1]]
 ```
 
-Each parameter is the element of its argument as a double, and the result rounds once to the dtype of the first tensor argument, or to `-dtype`. The interpreter is the reference: `-interp` calls `apply {PARAMS {expr {EXPR}}}` for each element, so the expression can use each command. The compiled path runs the expression as the vector program of a point proc over blocks of 1,024 elements, with the same bits. It accepts the operators, the math functions, and at most 10 parameters. With no option, `map` uses the compiled path when its check accepts the expression. On the compiled path, an integer division by zero and a math function out of its domain give Inf or NaN, where the reference path gives an error.
+Each parameter is the element of its argument as a double, and the result rounds once to the dtype of the first tensor argument, or to `-dtype`. The interpreter is the reference: `-interp` calls `apply {PARAMS {expr {EXPR}}}` for each element, so the expression can use each command. The compiled path runs the expression as the vector program of a point proc over blocks of 1,024 elements, with the same bits. It accepts the operators, the math functions, and at most 10 parameters. With no option, `map` uses the compiled path when its check accepts the expression. When the compiled program makes a NaN, or divides integers by zero, the reference path runs, so a domain error gives the error of Tcl on each path. For an expression that the check accepts, both paths charge the same compute units: the count of elements times the cost of the operations of the expression. An expression that the check refuses charges the units of the commands of each call.
+
+## The compute cost
+
+| Kind | Operations | Work for each element | Time on x86-64 (ReleaseFast) |
+|---|---|---|---|
+| copy | `zeros`, `full`, `cast`, `slice`, `rows`, `gather`, `concat`, `transpose`, `expand`, `pick`, `equal` | 128 bytes | 1.5 ns |
+| cheap | `add`, `sub`, `mul`, the compares, `maximum`, `minimum`, `neg`, `abs`, `relu`, a reduction | 256 bytes | 2.3 to 2.6 ns |
+| div | `div`, `sqrt`, `recip` | 256 bytes | 2.4 to 2.8 ns |
+| math | `exp`, `log`, `tanh`, `sigmoid`, `sin`, `cos`, `rand`, `randn` | 1,536 bytes | 6.4 to 16.8 ns |
+| pow | `pow` | 6,144 bytes | 59 ns |
+| madd | one multiply-add of `matmul` | 16 bytes | 0.16 ns |
+
+One compute unit is 4,096 bytes of work. So one compute unit of a tensor command takes about the time of one compute unit of plain Tcl code, 40 to 50 ns. `map` adds the cost of each operation of its program, and `noise2` and `noise3` cost 1,024 bytes.
 
 ## Reproducible bits
 
