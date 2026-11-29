@@ -22,6 +22,8 @@ pub const features = @import("features.zig");
 pub const app_only = @hasDecl(@import("build_options"), "app_only") and @import("build_options").app_only;
 /// The version of ztcl (build.zig.zon), or "unknown" in a build with no
 /// such option, such as the WebAssembly and the enclave builds.
+/// The `std.Io` of the locks and clocks, and on iOS the `Io` of the files.
+pub const procio = @import("procio.zig");
 /// True when the build has the JIT compiler.
 pub const has_jit: bool = @import("build_options").jit;
 pub const version: []const u8 = if (@hasDecl(@import("build_options"), "version")) @import("build_options").version else "unknown";
