@@ -69,7 +69,7 @@ ztcl uses the Zig standard library and libghostty-vt (the module `ztcl::vt`, [re
 A value is a tagged union: an integer (64 bits), a double, a string, a list, or a tensor.
 
 - A script cannot see the tag. Each kind has one exact string form, and `toStr` makes the string only on demand.
-- A literal keeps its text. `0x10` stays the string `0x10` until a command reads it as a number. A literal that is a canonical decimal integer becomes an int at parse time, because its string form is the same text.
+- A literal keeps its text. `0x10` stays the string `0x10` until a command reads it as a number. A literal that is a canonical decimal integer becomes an int at parse time, because its string form is the same text. In 9.1, the bytecode compiler pushes a literal word as a double when its text is what the double prints as, with the rule of `shimmer`. 8.6 keeps the text, because `tcl_precision` can change what a double prints as.
 - A computed number is an int or a double. A double prints with the shortest digits that read back to the same double, as Tcl 8.6 does.
 - A list is a view of the first `len` elements of a shared buffer. `lappend` writes after the view when the view ends at the used part of the buffer, so an append is amortized constant time. Other views of the buffer stay correct.
 - A dict is a list of keys and values in insert order. A list object can have a mark that says its pairs are a valid dict, so a read does not check the keys again. A shorter view of even length of a marked buffer is also a valid dict.
