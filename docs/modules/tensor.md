@@ -63,7 +63,7 @@ ztcl::tensor map ?-interp|-compiled? ?-dtype DTYPE? PARAMS EXPR ?ARG ...?
 ztcl::tensor kernel NAME PARAMS EXPR ?OPTION ...?
 ```
 
-The [command reference](../reference/ztcl-tensor/) has each subcommand with its examples and errors.
+The [command reference](../reference/ztcl-tensor.tcl) has each subcommand with its examples and errors.
 
 ## Arithmetic
 
