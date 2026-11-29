@@ -1434,6 +1434,34 @@ test "jit: lindex with several indexes" {
     , 1);
 }
 
+test "tier 2: a due memory check at the entry of a loop is no failed guard" {
+    if (!jit.built) return error.SkipZigTest;
+    // The inner loop of the list matmul allocates, so the memory check is
+    // due at many of its entries. Before, eight such entries dropped the
+    // loop from tier 2.
+    try sameT2(
+        \\proc mats {n} {
+        \\    set A {}
+        \\    for {set i 0} {$i < $n} {incr i} { set r {}; for {set j 0} {$j < $n} {incr j} { lappend r [expr {(($i * 31 + $j * 17) % 13) * 0.25}] }; lappend A $r }
+        \\    return $A
+        \\}
+        \\proc matmul {A B} {
+        \\    set k [llength [lindex $B 0]]
+        \\    set C {}
+        \\    foreach ra $A {
+        \\        set row [lrepeat $k 0.0]
+        \\        set j 0
+        \\        foreach a $ra { set rb [lindex $B $j]; set new {}; foreach c $row b $rb { lappend new [expr {$c + $a * $b}] }; set row $new; incr j }
+        \\        lappend C $row
+        \\    }
+        \\    return $C
+        \\}
+        \\set A [mats 72]
+        \\lindex [matmul $A $A] 5 7
+    , 1);
+    try testing.expectEqual(@as(u64, 0), last_exits);
+}
+
 test "the verifier fails a bad lindex_multi" {
     const it = try newInterp();
     defer freeInterp(it);
