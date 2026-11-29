@@ -57,7 +57,11 @@
 //! `--jit-stress-alloc K` is the allocation that the first compile
 //! fails in stress mode 1.
 //! `--jit-dump DIR` writes the bytes of each compiled function to a file
-//! of DIR, for `tools/jit-scan.sh`.
+//! of DIR, for `tools/jit-scan.sh`. `--jit-aot-check` makes the code of
+//! each function of tier 1 again with the AOT target
+//! (`src/jit/aot.zig`), and writes a line `aot-check: ...` to stderr for
+//! each function with other bytes and one with the counts at the end,
+//! for `tools/aot-check.sh`.
 //! `--threads N` sets the threads that run at one time (capability
 //! `thread`). `--thread-compute N` and `--thread-mem N` set the limits of
 //! one thread, and `--threads-compute N` and `--threads-mem N` set the
@@ -381,11 +385,42 @@ fn benchEnd(h: *const Host, out: *Io.Writer, a: std.mem.Allocator, b: *Bench) !v
 var dump_dir: []const u8 = "";
 var dump_count: usize = 0;
 
-fn dumpCode(_: ?*anyopaque, bytes: []const u8) void {
+fn dumpCode(_: ?*anyopaque, _: ?*const tcl.jit.parts.vm.Code, bytes: []const u8) void {
     var buf: [4096]u8 = undefined;
     const path = std.fmt.bufPrint(&buf, "{s}/fn-{d}.bin", .{ dump_dir, dump_count }) catch return;
     dump_count += 1;
     Io.Dir.cwd().writeFile(host_io, .{ .sub_path = path, .data = bytes }) catch {};
+}
+
+/// The count of the functions of `--jit-aot-check`, and of the ones
+/// with other bytes.
+var aot_on = false;
+var aot_checked: usize = 0;
+var aot_differ: usize = 0;
+var aot_bytes: usize = 0;
+var aot_ins: usize = 0;
+
+/// `--jit-aot-check`: the AOT code of each function of tier 1 must be
+/// the bytes of the JIT. The JIT compiles with tier 2 for a `Code` that
+/// is not named when tier 2 is on, so the AOT code does too.
+fn aotCheck(ctx: ?*anyopaque, code: ?*const tcl.jit.parts.vm.Code, bytes: []const u8) void {
+    const c = code orelse return;
+    const it: *tcl.Interp = @ptrCast(@alignCast(ctx.?));
+    const s = it.jit orelse return;
+    const tier2 = s.options.tier2 and !c.named;
+    aot_checked += 1;
+    var line: [160]u8 = undefined;
+    const a = std.heap.page_allocator;
+    const out = tcl.jit.parts.aot.tier1Code(a, s.layout, c, tier2) catch null;
+    const msg = if (out) |o| blk: {
+        defer o.free(a);
+        aot_bytes += o.bytes.len;
+        aot_ins += o.entries.len;
+        if (std.mem.eql(u8, o.bytes, bytes)) return;
+        break :blk std.fmt.bufPrint(&line, "aot-check: function {d}: {d} bytes of the JIT, {d} bytes of AOT\n", .{ aot_checked, bytes.len, o.bytes.len }) catch return;
+    } else std.fmt.bufPrint(&line, "aot-check: function {d}: no AOT code\n", .{aot_checked}) catch return;
+    aot_differ += 1;
+    _ = tcl.sys.write(2, msg);
 }
 
 /// True for `--jit-stats`.
@@ -393,6 +428,10 @@ var jit_stats = false;
 
 fn report(it: *const tcl.Interp) void {
     if (jit_stats) tcl.jit.printStats(it);
+    if (aot_on) {
+        var line: [160]u8 = undefined;
+        _ = tcl.sys.write(2, std.fmt.bufPrint(&line, "aot-check: {d} functions, {d} with other bytes, {d} bytes, {d} instructions\n", .{ aot_checked, aot_differ, aot_bytes, aot_ins }) catch "");
+    }
     if (!report_on) return;
     // The debug `Io` of the component gives no output, so the report
     // goes to descriptor 2 there.
@@ -1213,6 +1252,13 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         if (std.mem.eql(u8, arg, "--jit-stress-alloc") and i + 1 < args.len) {
             i += 1;
             jit_opts.fail_from = try std.fmt.parseInt(u32, args[i], 10);
+            if (it.jit) |s| s.options = jit_opts;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--jit-aot-check")) {
+            jit_opts.on_code = aotCheck;
+            aot_on = true;
+            jit_opts.on_code_ctx = &it;
             if (it.jit) |s| s.options = jit_opts;
             continue;
         }

@@ -13,6 +13,14 @@
 //! Machine code writes a tag as the full byte with the tag number, and
 //! reads a tag with the mask.
 //!
+//! The layout record (`encode`, `decode`) is the form of a `Layout` in
+//! a file, for the code of the AOT target (docs/dev/aot-tasks/): the
+//! marker `ZTCLLAY` and a version byte, then each field of `Layout` in
+//! the order of its declaration, a `u32` as 4 bytes in little endian and
+//! a `u8` as one byte. A build makes the code of a target from the
+//! record of the runtime of that target, and the runtime compares the
+//! record with its own probe at start.
+//!
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
@@ -236,4 +244,68 @@ pub fn probe() ?Layout {
         if (@FieldType(Layout, name) == u32 and @field(l, name) > max_offset) return null;
     }
     return l;
+}
+
+/// The marker and the version of a layout record.
+const record_magic = "ZTCLLAY";
+const record_version: u8 = 1;
+
+/// The bytes of a layout record.
+pub const record_len = blk: {
+    var n: usize = record_magic.len + 1;
+    for (std.meta.fieldNames(Layout)) |name| n += @sizeOf(@FieldType(Layout, name));
+    break :blk n;
+};
+
+/// The record of a layout.
+pub fn encode(l: Layout) [record_len]u8 {
+    var out: [record_len]u8 = undefined;
+    @memcpy(out[0..record_magic.len], record_magic);
+    out[record_magic.len] = record_version;
+    var at: usize = record_magic.len + 1;
+    inline for (comptime std.meta.fieldNames(Layout)) |name| {
+        const T = @FieldType(Layout, name);
+        const v = @field(l, name);
+        switch (T) {
+            u32 => std.mem.writeInt(u32, out[at..][0..4], v, .little),
+            u8 => out[at] = v,
+            else => @compileError("a field of Layout is a u32 or a u8"),
+        }
+        at += @sizeOf(T);
+    }
+    return out;
+}
+
+/// The layout of a record, or null for bytes of another form or version.
+pub fn decode(bytes: []const u8) ?Layout {
+    if (bytes.len != record_len) return null;
+    if (!std.mem.eql(u8, bytes[0..record_magic.len], record_magic) or bytes[record_magic.len] != record_version) return null;
+    var l: Layout = undefined;
+    var at: usize = record_magic.len + 1;
+    inline for (comptime std.meta.fieldNames(Layout)) |name| {
+        const T = @FieldType(Layout, name);
+        @field(l, name) = switch (T) {
+            u32 => std.mem.readInt(u32, bytes[at..][0..4], .little),
+            u8 => bytes[at],
+            else => unreachable,
+        };
+        at += @sizeOf(T);
+    }
+    return l;
+}
+
+test "layout: a record gives the layout back" {
+    const l = probe() orelse return error.SkipZigTest;
+    const r = encode(l);
+    const back = decode(&r) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualDeep(l, back);
+    try std.testing.expectEqualSlices(u8, &r, &encode(back));
+    // Another version, another length, or another marker gives null.
+    var other = r;
+    other[record_magic.len] +%= 1;
+    try std.testing.expect(decode(&other) == null);
+    try std.testing.expect(decode(r[0 .. r.len - 1]) == null);
+    other = r;
+    other[0] = 'X';
+    try std.testing.expect(decode(&other) == null);
 }

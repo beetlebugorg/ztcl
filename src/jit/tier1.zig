@@ -117,19 +117,19 @@ pub const Result = union(enum) {
 /// it, or 0 when tier 2 is off.
 pub fn compile(a: Allocator, region: *mem.Region, l: layout.Layout, code: *const vm.Code, budget: usize, tier2_count: u32) Result {
     const tier2 = tier2_count != 0;
-    var info = (verify.verify(a, code) catch return .failed) orelse return .failed;
+    var s = Asm.init(a);
+    defer s.deinit();
+    const g = generate(a, &s, l, code, tier2) orelse return .failed;
+    const info = g.info;
+    const entries = g.entries;
     var keep_depth = false;
     defer {
         a.free(info.reachable);
         a.free(info.loop_heads);
         if (!keep_depth) a.free(info.depth);
     }
-    const entries = a.alloc(u32, code.ins.len) catch return .failed;
     var keep_entries = false;
     defer if (!keep_entries) a.free(entries);
-    var s = Asm.init(a);
-    defer s.deinit();
-    templates.assemble(a, &s, code, &info, l, entries, tier2) catch return .failed;
     const nh = if (tier2) info.loop_heads.len else 0;
     const heads = a.dupe(u32, info.loop_heads[0..nh]) catch return .failed;
     var keep_heads = false;
@@ -167,4 +167,42 @@ pub fn compile(a: Allocator, region: *mem.Region, l: layout.Layout, code: *const
     keep_entries = true;
     keep_depth = true;
     return .{ .ok = f };
+}
+
+/// The verifier facts and the entries of one assembled `Code`.
+const Generated = struct { info: verify.Info, entries: []u32 };
+
+/// Verifies `code` and assembles it into `s`: the one step of the bytes
+/// of tier 1, for the JIT (`compile`) and for the AOT target
+/// (`assembleOnly`). Null when the verifier or the templates refuse the
+/// code, or an allocation fails.
+fn generate(a: Allocator, s: *Asm, l: layout.Layout, code: *const vm.Code, tier2: bool) ?Generated {
+    var info = (verify.verify(a, code) catch return null) orelse return null;
+    const entries = a.alloc(u32, code.ins.len) catch {
+        freeInfo(a, info);
+        return null;
+    };
+    templates.assemble(a, s, code, &info, l, entries, tier2) catch {
+        a.free(entries);
+        freeInfo(a, info);
+        return null;
+    };
+    return .{ .info = info, .entries = entries };
+}
+
+fn freeInfo(a: Allocator, info: verify.Info) void {
+    a.free(info.reachable);
+    a.free(info.loop_heads);
+    a.free(info.depth);
+}
+
+/// The bytes and the entries of the tier 1 code of `code`, with no
+/// region (`aot.zig`). Null when `generate` refuses the code.
+pub fn assembleOnly(a: Allocator, l: layout.Layout, code: *const vm.Code, tier2: bool) Allocator.Error!?@import("aot.zig").Out {
+    var s = Asm.init(a);
+    defer s.deinit();
+    const g = generate(a, &s, l, code, tier2) orelse return null;
+    freeInfo(a, g.info);
+    errdefer a.free(g.entries);
+    return .{ .bytes = try a.dupe(u8, s.bytes()), .entries = g.entries };
 }

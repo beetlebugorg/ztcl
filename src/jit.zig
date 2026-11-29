@@ -99,9 +99,10 @@ pub const Options = struct {
     stress: u32 = 0,
     /// Stress mode 1: the allocation that the first compile fails.
     fail_from: u32 = 1,
-    /// Gets the bytes of each new function, for a test of the code. The
-    /// library does no file I/O: the runner writes the files.
-    on_code: ?*const fn (ctx: ?*anyopaque, bytes: []const u8) void = null,
+    /// Gets the bytes of each new function, for a test of the code, with
+    /// its `Code` for tier 1 and null for tier 2. The library does no file
+    /// I/O: the runner writes the files.
+    on_code: ?*const fn (ctx: ?*anyopaque, code: ?*const vm.Code, bytes: []const u8) void = null,
     on_code_ctx: ?*anyopaque = null,
 };
 
@@ -218,6 +219,8 @@ pub const parts = struct {
     pub const a64 = @import("jit/a64.zig");
     pub const mem = @import("jit/mem.zig");
     pub const tier1 = @import("jit/tier1.zig");
+    pub const aot = @import("jit/aot.zig");
+    pub const layout = @import("jit/layout.zig");
 };
 
 /// The result of the checks of `usable`, for the whole process.
@@ -489,7 +492,7 @@ fn compileCode(s: *State, code: *vm.Code) ?*Fn {
         .ok => |f| {
             if (s.options.stress & stress_sum != 0) f.sum = sumOf(f);
             f.enter_stress = s.options.stress & (stress_sum | stress_entry) != 0;
-            if (s.options.on_code) |cb| cb(s.options.on_code_ctx, f.base[0..f.len]);
+            if (s.options.on_code) |cb| cb(s.options.on_code_ctx, code, f.base[0..f.len]);
             s.fns.appendAssumeCapacity(f);
             const n = f.pages(r.page) + f.bytes();
             s.charge(n, code.named);
@@ -782,7 +785,7 @@ fn compileLoop(s: *State, code: *const vm.Code, frame: *interp.Frame, head: u32,
         if (r.stopped) s.stopped = true;
         return null;
     };
-    if (s.options.on_code) |cb| cb(s.options.on_code_ctx, placed);
+    if (s.options.on_code) |cb| cb(s.options.on_code_ctx, null, placed);
     s.charge(pages, code.named);
     if (code.named) s.stats.named_bytes += pages;
     s.stats.tier2 += 1;
