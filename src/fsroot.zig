@@ -29,7 +29,7 @@ const Error = interp.Error;
 const sys = @import("sys.zig");
 const linux = sys.os;
 
-const on_mac = builtin.os.tag == .macos;
+const on_mac = builtin.os.tag.isDarwin();
 const on_win = builtin.os.tag == .windows and builtin.cpu.arch == .x86_64;
 const win = @import("fsroot_windows.zig");
 const on_wasi = builtin.os.tag == .wasi;

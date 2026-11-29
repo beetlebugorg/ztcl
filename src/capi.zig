@@ -111,6 +111,17 @@ export fn ztcl_set_mem_limit(h: *Handle, bytes: usize) void {
     h.it.mem_limit = bytes;
 }
 
+/// Turns on the file commands and the file channels in the folder
+/// `dir`, which becomes the root folder: no path of a script reaches
+/// outside it. Gives 0, 1 when the folder cannot be opened or the build
+/// has no file layer, or 2 when the memory is full.
+export fn ztcl_set_root(h: *Handle, dir: [*]const u8, len: usize) c_int {
+    ztcl.fsroot.setRoot(&h.it, dir[0..len]) catch |e| return if (e == error.OutOfMemory) 2 else 1;
+    const bits = @backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels);
+    h.it.allow(bits) catch return 2;
+    return 0;
+}
+
 /// Runs a script. Gives 0, or 1 with the error message in the result.
 export fn ztcl_eval(h: *Handle, ptr: [*]const u8, len: usize) c_int {
     if (h.it.eval(ptr[0..len])) |v| {
@@ -182,6 +193,22 @@ test "capi: no command reaches the host" {
     }) |s| {
         try std.testing.expectEqual(@as(c_int, 1), evalText(h, s));
     }
+}
+
+test "capi: the root folder keeps the files of a script in it" {
+    if (comptime !ztcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [128]u8 = undefined;
+    const dir = try std.fmt.bufPrint(&buf, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const h = ztcl_new().?;
+    defer ztcl_delete(h);
+    try std.testing.expectEqual(@as(c_int, 1), evalText(h, "file exists x"));
+    try std.testing.expectEqual(@as(c_int, 0), ztcl_set_root(h, dir.ptr, dir.len));
+    try std.testing.expectEqual(@as(c_int, 0), evalText(h, "set f [open notes.txt w]; puts $f hello; close $f; set f [open notes.txt]; set t [read -nonewline $f]; close $f; set t"));
+    try std.testing.expectEqualStrings("hello", std.mem.span(ztcl_result(h, null)));
+    try std.testing.expectEqual(@as(c_int, 1), evalText(h, "open /etc/hosts"));
+    try std.testing.expectEqual(@as(c_int, 1), evalText(h, "exec true"));
 }
 
 test "capi: the compute limit stops a loop" {

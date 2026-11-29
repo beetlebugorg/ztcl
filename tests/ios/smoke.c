@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "ztcl.h"
 
@@ -45,6 +46,17 @@ int main(void) {
     check(h, "error boom", 1, "boom");
     static const char *host[] = {"clock seconds", "open /etc/hosts", "file exists /", "socket localhost 80", "exec true", "set ::env(HOME)", "after 1", "load x"};
     for (size_t i = 0; i < sizeof host / sizeof host[0]; i++) check(h, host[i], 1, NULL);
+    /* The files of one folder: the temporary folder of the process. */
+    const char *tmp = getenv("TMPDIR");
+    if (tmp == NULL || ztcl_set_root(h, tmp, strlen(tmp)) != 0) {
+        failures++;
+        puts("FAIL ztcl_set_root");
+    } else {
+        check(h, "set f [open notes.txt w]; puts $f hello; close $f; set f [open notes.txt]; set t [read -nonewline $f]; close $f; file delete notes.txt; set t", 0, "hello");
+        check(h, "file exists notes.txt", 0, "0");
+        check(h, "open /etc/hosts", 1, NULL);
+        check(h, "exec true", 1, NULL);
+    }
     ztcl_set_compute_limit(h, 100000);
     check(h, "while 1 {}", 1, NULL);
     if (out_len != 6 || memcmp(out, "hello\n", 6) != 0) {

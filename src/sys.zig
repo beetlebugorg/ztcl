@@ -20,7 +20,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-pub const os = if (builtin.os.tag == .macos) darwin else std.os.linux;
+pub const os = if (builtin.os.tag.isDarwin()) darwin else std.os.linux;
 
 /// The largest page of the system, for `std_options.page_size_max` of
 /// each root: null keeps the value of std. std has 4 KiB for x86-64, and
@@ -300,7 +300,7 @@ const darwin = struct {
 };
 
 const is_win = builtin.os.tag == .windows;
-const on_mac = builtin.os.tag == .macos;
+const on_mac = builtin.os.tag.isDarwin();
 /// The Windows form. ARM64 Windows stays off until its tests can run.
 pub const win = @import("sys_windows.zig");
 /// The WASI form: preview 1 (`sys_wasi.zig`), or WASI 0.3.2
