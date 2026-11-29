@@ -743,7 +743,7 @@ Tier 2 uses at most 5 registers for values on x86-64. Other values stay in their
 
 ### The compute limit and the memory limit
 
-Tier 1 runs the same bytecode instructions as the interpreter, in the same order. Each `guard`, `step`, `invoke`, and `foreach_next` has the same check at the same place: the count of compute units is zero, then the count goes down by one, then the memory count is above the limit. So the count of compute units after a script is equal in both modes, and a script stops at the same instruction. Each helper that the interpreter also calls counts its own steps as today.
+Tier 1 runs the same bytecode instructions as the interpreter, in the same order. Each `guard`, `step`, `invoke`, `foreach_next`, and `foreach_next_lists` has the same check at the same place: the count of compute units is zero, then the count goes down by one, then the memory count is above the limit. So the count of compute units after a script is equal in both modes, and a script stops at the same instruction. Each helper that the interpreter also calls counts its own steps as today.
 
 Tier 2 can join the checks of a part of a loop that has no call and no branch target. The part has `k` steps. The code checks that at least `k` steps are left and subtracts `k`. If fewer are left, it exits at the start of the part with no step used, and the interpreter stops at the exact instruction. An exit in the middle of a part gives back the compute units of the instructions that did not run. No code in such a part allocates, so one memory check at the entry of the loop and one after each call equal the checks of the interpreter.
 
@@ -909,7 +909,7 @@ Other limits on the attacker:
 
 ### Bounds and type guards
 
-- **The verifier.** Before a `Code` compiles, `jit/verify.zig` checks each instruction: the opcode, each jump target, each index (slot, literal, site, word, node, table), the stack depth at each instruction (at least the inputs of the instruction, at most `max_stack`, and equal on each path to one address), the depth at each `break` and `continue` target, that `ret` ends each path, and that each loop passes through an instruction that counts a step (`step`, `guard`, `invoke`, `eval_cmd`, or `foreach_next`). A `Code` that fails stays in the interpreter. The machine code reads memory only at offsets that the verifier proved.
+- **The verifier.** Before a `Code` compiles, `jit/verify.zig` checks each instruction: the opcode, each jump target, each index (slot, literal, site, word, node, table), the stack depth at each instruction (at least the inputs of the instruction, at most `max_stack`, and equal on each path to one address), the depth at each `break` and `continue` target, that `ret` ends each path, and that each loop passes through an instruction that counts a step (`step`, `guard`, `invoke`, `eval_cmd`, `foreach_next`, or `foreach_next_lists`). A `Code` that fails stays in the interpreter. The machine code reads memory only at offsets that the verifier proved.
 - **The frame.** The function checks at its entry that the frame has at least `code.names.len` entries. A smaller frame runs `exec`.
 - **Tags.** Each inline path checks the tag of the cell and the tag of the value before it reads a payload. An unknown tag goes to the helper. No inline path trusts a tag from an earlier instruction in tier 1.
 - **Lists.** An inline index into a list buffer checks the index against the length of the view with an unsigned compare.
