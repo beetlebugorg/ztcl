@@ -1,4 +1,61 @@
 # Made by `tools/reference.tcl shell-table` from docs/reference/*.txt. Do not edit.
+== append
+syn: append VARNAME ?VALUE ...?
+== binary
+syn: binary SUBCOMMAND ?ARG ...?
+sub: binary format FORMATSTRING ?ARG ...? | Packs values into a byte string with a template of fields.
+sub: binary scan STRING FORMATSTRING ?VARNAME ...? | Reads values from a byte string into variables with a template of fields.
+sub: binary encode base64 ?-maxlen LENGTH? ?-wrapchar CHAR? DATA | Gives the bytes of a byte string as text: base64, hexadecimal, or uuencode.
+sub: binary encode hex DATA | Gives the bytes of a byte string as text: base64, hexadecimal, or uuencode.
+sub: binary encode uuencode ?-maxlen LENGTH? ?-wrapchar CHAR? DATA | Gives the bytes of a byte string as text: base64, hexadecimal, or uuencode.
+sub: binary decode base64 ?-strict? DATA | Gives the bytes of a text in base64, hexadecimal, or uuencode.
+sub: binary decode hex ?-strict? DATA | Gives the bytes of a text in base64, hexadecimal, or uuencode.
+sub: binary decode uuencode ?-strict? DATA | Gives the bytes of a text in base64, hexadecimal, or uuencode.
+== concat
+syn: concat ?ARG ...?
+== encoding
+syn: encoding SUBCOMMAND ?ARG ...?
+sub: encoding convertto ?-profile PROFILE? ?-failindex VAR? ENCODING STRING | Gives the bytes of a string in an encoding, as a byte string.
+sub: encoding convertto STRING | Gives the bytes of a string in an encoding, as a byte string.
+sub: encoding convertfrom ?-profile PROFILE? ?-failindex VAR? ENCODING BYTES | Gives the text of the bytes of a byte string in an encoding.
+sub: encoding convertfrom BYTES | Gives the text of the bytes of a byte string in an encoding.
+sub: encoding names | Gives the names of the encodings.
+sub: encoding dirs ?DIRLIST? | Gives or sets the folders of the encoding files.
+sub: encoding system ?ENCODING? | Gives or sets the system encoding.
+sub: encoding profiles | Gives the names of the profiles of the options -profile.
+sub: encoding user | Gives the encoding of the user.
+== format
+syn: format FORMATSTRING ?ARG ...?
+== join
+syn: join LIST ?JOINSTRING?
+== regexp
+syn: regexp ?OPTION ...? EXP STRING ?MATCHVAR? ?SUBMATCHVAR ...?
+opt: -nocase | Matches letters with no regard to case.
+opt: -all | Finds each match in place of the first one.
+opt: -inline | Gives the match and its groups as a list, and sets no variable.
+opt: -indices | Gives the first and last index of each match and group in place of its text.
+opt: -start INDEX | Starts the search at an index of STRING.
+opt: -line | Makes the newlines of STRING the ends of lines: both -linestop and -lineanchor.
+opt: -linestop | Stops .
+opt: -lineanchor | Makes ^ and $ match at the start and at the end of each line.
+opt: -expanded | Ignores the white space and the # comments of EXP.
+opt: -about | Gives facts about EXP in place of a search.
+== regsub
+syn: regsub ?OPTION ...? EXP STRING SUBSPEC ?VARNAME?
+opt: -all | Replaces each match in place of the first one.
+opt: -nocase | Matches letters with no regard to case.
+opt: -start INDEX | Starts the search at an index of STRING.
+opt: -line | Makes the newlines of STRING the ends of lines: both -linestop and -lineanchor.
+opt: -linestop | Stops .
+opt: -lineanchor | Makes ^ and $ match at the start and at the end of each line.
+opt: -expanded | Ignores the white space and the # comments of EXP.
+opt: -command | Makes SUBSPEC a command prefix that gives the text of each replacement.
+== scan
+syn: scan STRING FORMAT ?VARNAME ...?
+== split
+syn: split STRING ?SPLITCHARS?
+syn: split STRING SPLITCHARS -grapheme
+opt: -grapheme | Splits in grapheme clusters in place of characters.
 == string
 syn: string SUBCOMMAND ?ARG ...?
 sub: string length STRING | Gives the count of characters of a string.
@@ -29,61 +86,26 @@ sub: string is CLASS ?-strict? ?-failindex VAR? STRING | Tests whether a string 
 sub: string cat ?STRING ...? | Joins strings with no separator.
 sub: string wordstart STRING INDEX | Gives the index of the first character of the word at an index.
 sub: string wordend STRING INDEX | Gives the index after the last character of the word at an index.
-== tcl::prefix
-syn: tcl::prefix subcommand ?arg ...?
-sub: tcl::prefix match ?-exact? ?-message TEXT? ?-error OPTIONS? TABLE STRING | The entry of TABLE that STRING is a unique prefix of, or an error.
-sub: tcl::prefix all TABLE STRING | Each entry that starts with STRING.
-sub: tcl::prefix longest TABLE STRING | The longest common prefix of those entries.
-== append
-syn: append varName ?value ...?
-== concat
-syn: concat ?arg ...?
-== format
-syn: format formatString ?arg ...?
-== scan
-syn: scan string format ?varName ...?
-== split
-syn: split string ?splitChars?
-syn: split string splitChars -grapheme
-== join
-syn: join list ?joinString?
-== regexp
-syn: regexp ?-option ...? exp string ?matchVar? ?subMatchVar ...?
-opt: -nocase | Matches letters with no case.
-opt: -all | Finds each match.
-opt: -inline | Gives the match and its groups as a list, and sets no variable.
-opt: -indices | Gives the start and end index of each match in place of the text.
-opt: -start INDEX | Starts the search at INDEX.
-opt: -line | ^ and $ match at each line, and .
-opt: -expanded | White space and # comments in exp are ignored.
-opt: -about | Gives the count of groups and the flags of exp.
-== regsub
-syn: regsub ?-option ...? exp string subSpec ?varName?
-opt: -all | Replaces each match.
-opt: -nocase | Matches letters with no case.
-opt: -start INDEX | Starts the search at INDEX.
-opt: -command | Makes subSpec a command prefix.
 == subst
-syn: subst ?-nobackslashes? ?-nocommands? ?-novariables? string
-opt: -nobackslashes, -nocommands, -novariables | Turns one substitution off.
-opt: -backslashes, -commands, -variables | Does only the substitutions that the options name.
-== encoding
-syn: encoding option ?arg ...?
-sub: encoding convertto ?-profile PROFILE? ?-failindex VAR? ENCODING STRING | The bytes of STRING in ENCODING, as a byte string.
-sub: encoding convertfrom ?-profile PROFILE? ?-failindex VAR? ENCODING BYTES | The text of BYTES in ENCODING.
-sub: encoding profiles | The profiles: replace strict tcl8.
-sub: encoding user | The encoding of the user: utf-8.
-sub: encoding names | The names of the encodings: the ones with no table, and the files of the encoding folders.
-sub: encoding system | The encoding of the system: utf-8.
-sub: encoding dirs ?LIST? | The folders of the encoding files of Tcl (koi8-r.enc, iso2022-jp.enc, ...).
-== binary
-syn: binary subcommand ?arg ...?
-sub: binary format TEMPLATE ?VALUE ...? | Gives the bytes.
-sub: binary scan BYTES TEMPLATE ?VAR ...? | Sets the variables and gives the count of values that it read.
-sub: binary encode FORMAT ?-option value ...? DATA | base64, hex, or uuencode text of the bytes.
-sub: binary decode FORMAT ?-option value ...? DATA | The bytes of the text.
+syn: subst ?-nobackslashes? ?-nocommands? ?-novariables? STRING
+syn: subst ?-backslashes? ?-commands? ?-variables? STRING
+opt: -nobackslashes | Leaves each backslash sequence as it is.
+opt: -nocommands | Leaves each command in brackets as it is.
+opt: -novariables | Leaves each variable as it is.
+opt: -backslashes | Does the backslash substitution, and with the other options of its group only the ones that they name.
+opt: -commands | Does the command substitution, and with the other options of its group only the ones that they name.
+opt: -variables | Does the variable substitution, and with the other options of its group only the ones that they name.
+== tcl::prefix
+syn: tcl::prefix SUBCOMMAND ?ARG ...?
+sub: tcl::prefix match ?-exact? ?-message TEXT? ?-error OPTIONS? TABLE STRING | Gives the entry of a table that a string is a unique prefix of.
+sub: tcl::prefix all TABLE STRING | Gives each entry of a table that starts with a string.
+sub: tcl::prefix longest TABLE STRING | Gives the longest common prefix of the entries of a table that start with a string.
 == tcl_endOfWord tcl_startOfNextWord tcl_startOfPreviousWord tcl_wordBreakAfter tcl_wordBreakBefore
-syn: tcl_endOfWord str start
+syn: tcl_endOfWord STR START
+syn: tcl_startOfNextWord STR START
+syn: tcl_startOfPreviousWord STR START
+syn: tcl_wordBreakAfter STR START
+syn: tcl_wordBreakBefore STR START
 == foreach
 syn: foreach VARLIST LIST ?VARLIST LIST ...? BODY
 == lappend
@@ -157,6 +179,24 @@ opt: -unique | Keeps one element of each group of equal elements.
 opt: -indices | Gives the indexes of the elements in sorted order.
 opt: -index INDEX | Compares an element of each element in place of the whole element.
 opt: -stride N | Sorts groups of N elements.
+== array
+syn: array SUBCOMMAND ARRAYNAME ?ARG ...?
+sub: array set ARRAYNAME LIST | Sets elements of an array from a list of names and values.
+sub: array get ARRAYNAME ?PATTERN? | Gives the names and the values of the elements of an array as a list.
+sub: array names ARRAYNAME ?MODE? ?PATTERN? | Gives the names of the elements of an array.
+sub: array exists ARRAYNAME | Tests if a variable is an array.
+sub: array size ARRAYNAME | Gives the count of elements of an array.
+sub: array unset ARRAYNAME ?PATTERN? | Removes the elements of an array that match a pattern, or the whole array.
+sub: array for {KEYVAR VALUEVAR} ARRAYNAME BODY | Runs a script for each element of an array, with its name and value in two variables.
+sub: array default set ARRAYNAME VALUE | Sets, reads, tests, or removes the value that a read of a missing element of an array gives.
+sub: array default get ARRAYNAME | Sets, reads, tests, or removes the value that a read of a missing element of an array gives.
+sub: array default exists ARRAYNAME | Sets, reads, tests, or removes the value that a read of a missing element of an array gives.
+sub: array default unset ARRAYNAME | Sets, reads, tests, or removes the value that a read of a missing element of an array gives.
+sub: array statistics ARRAYNAME | Gives a line of text with the count of elements of an array.
+sub: array startsearch ARRAYNAME | Starts a search through the elements of an array, and gives its id.
+sub: array nextelement ARRAYNAME SEARCHID | Gives the name of the next element of a search.
+sub: array anymore ARRAYNAME SEARCHID | Tests if a search has more elements.
+sub: array donesearch ARRAYNAME SEARCHID | Ends a search and frees its id.
 == dict
 syn: dict SUBCOMMAND ?ARG ...?
 sub: dict create ?KEY VALUE ...? | Makes a dict from keys and values.
@@ -183,152 +223,286 @@ sub: dict lappend VAR KEY ?VALUE ...? | Adds elements to the list value of a key
 sub: dict update VAR KEY VARNAME ?KEY VARNAME ...? BODY | Runs a script with variables linked to keys of the dict of a variable.
 sub: dict with VAR ?KEY ...? BODY | Runs a script with a variable for each key of the dict of a variable.
 sub: dict info DICT | Gives text for people with the count of entries of a dict.
-== array
-syn: array subcommand ?arg ...?
-sub: array set NAME LIST | Sets the elements from a list of names and values.
-sub: array get NAME ?PATTERN? | A list of names and values.
-sub: array names NAME ?MODE? ?PATTERN? | The element names.
-sub: array exists NAME | 1 when the variable is an array.
-sub: array for {KEYVAR VALUEVAR} NAME BODY | Runs BODY once for each element of a copy of the array.
-sub: array default get|set|exists|unset NAME ?VALUE? | The value that a read of a missing element gives.
-sub: array size NAME | The count of elements.
-sub: array unset NAME ?PATTERN? | Removes the elements, or the whole array.
-sub: array statistics NAME | Text about the hash table.
-sub: array startsearch NAME | A search id, for the old way to go through an array one element at a time.
-sub: array nextelement NAME ID | The next element name of the search.
-sub: array anymore NAME ID | 1 when the search has more elements.
-sub: array donesearch NAME ID | Ends the search.
+== divmod
+syn: divmod DIVIDEND DIVISOR
 == expr
 syn: expr ARG ?ARG ...?
-== incr
-syn: incr varName ?increment?
-== tcl::mathfunc tcl::mathfunc::abs tcl::mathfunc::acos tcl::mathfunc::asin tcl::mathfunc::atan tcl::mathfunc::atan2 tcl::mathfunc::bool tcl::mathfunc::ceil tcl::mathfunc::cos tcl::mathfunc::cosh tcl::mathfunc::double tcl::mathfunc::entier tcl::mathfunc::exp tcl::mathfunc::floor tcl::mathfunc::fmod tcl::mathfunc::hypot tcl::mathfunc::int tcl::mathfunc::isqrt tcl::mathfunc::log tcl::mathfunc::log10 tcl::mathfunc::max tcl::mathfunc::min tcl::mathfunc::pow tcl::mathfunc::rand tcl::mathfunc::round tcl::mathfunc::sin tcl::mathfunc::sinh tcl::mathfunc::sqrt tcl::mathfunc::srand tcl::mathfunc::tan tcl::mathfunc::tanh tcl::mathfunc::wide
-syn: tcl::mathfunc::NAME ?arg ...?
-== tcl::mathfunc::trunc tcl::mathfunc::acosh tcl::mathfunc::asinh tcl::mathfunc::atanh tcl::mathfunc::cbrt tcl::mathfunc::copysign tcl::mathfunc::dim tcl::mathfunc::erf tcl::mathfunc::erfc tcl::mathfunc::exp2 tcl::mathfunc::expm1 tcl::mathfunc::fma tcl::mathfunc::gamma tcl::mathfunc::isfinite tcl::mathfunc::isinf tcl::mathfunc::isnan tcl::mathfunc::isnormal tcl::mathfunc::issubnormal tcl::mathfunc::isunordered tcl::mathfunc::ldexp tcl::mathfunc::lgamma tcl::mathfunc::log1p tcl::mathfunc::log2 tcl::mathfunc::logb tcl::mathfunc::nextafter tcl::mathfunc::remainder tcl::mathfunc::signbit
-syn: tcl::mathfunc::NAME arg ?arg ...?
-== tcl::mathop::lt tcl::mathop::gt tcl::mathop::le tcl::mathop::ge
-syn: tcl::mathop::lt ?arg ...?
-== divmod
-syn: divmod dividend divisor
 == fpclassify
-syn: fpclassify floatValue
+syn: fpclassify NUMBER
 == frexp
-syn: frexp floatValue
+syn: frexp NUMBER
+== incr
+syn: incr VARNAME ?INCREMENT?
 == modf
-syn: modf floatValue
-== remquo
-syn: remquo dividend divisor
-== tcl::mathop tcl::mathop::! tcl::mathop::!= tcl::mathop::% tcl::mathop::& tcl::mathop::* tcl::mathop::** tcl::mathop::+ tcl::mathop::- tcl::mathop::/ tcl::mathop::< tcl::mathop::<< tcl::mathop::<= tcl::mathop::== tcl::mathop::> tcl::mathop::>= tcl::mathop::>> tcl::mathop::^ tcl::mathop::eq tcl::mathop::in tcl::mathop::ne tcl::mathop::ni tcl::mathop::| tcl::mathop::~
-syn: tcl::mathop::OP ?arg ...?
+syn: modf NUMBER
 == noise3
-syn: noise3 x y z
+syn: noise3 X Y Z
+syn: expr {noise3(X, Y, Z)}
+syn: expr {noise2(X, Y)}
+== remquo
+syn: remquo DIVIDEND DIVISOR
+== tcl::mathfunc tcl::mathfunc::abs tcl::mathfunc::acos tcl::mathfunc::asin tcl::mathfunc::atan tcl::mathfunc::atan2 tcl::mathfunc::bool tcl::mathfunc::ceil tcl::mathfunc::cos tcl::mathfunc::cosh tcl::mathfunc::double tcl::mathfunc::entier tcl::mathfunc::exp tcl::mathfunc::floor tcl::mathfunc::fmod tcl::mathfunc::hypot tcl::mathfunc::int tcl::mathfunc::isqrt tcl::mathfunc::log tcl::mathfunc::log10 tcl::mathfunc::max tcl::mathfunc::min tcl::mathfunc::pow tcl::mathfunc::rand tcl::mathfunc::round tcl::mathfunc::sin tcl::mathfunc::sinh tcl::mathfunc::sqrt tcl::mathfunc::srand tcl::mathfunc::tan tcl::mathfunc::tanh tcl::mathfunc::wide tcl::mathfunc::trunc tcl::mathfunc::acosh tcl::mathfunc::asinh tcl::mathfunc::atanh tcl::mathfunc::cbrt tcl::mathfunc::copysign tcl::mathfunc::dim tcl::mathfunc::erf tcl::mathfunc::erfc tcl::mathfunc::exp2 tcl::mathfunc::expm1 tcl::mathfunc::fma tcl::mathfunc::gamma tcl::mathfunc::isfinite tcl::mathfunc::isinf tcl::mathfunc::isnan tcl::mathfunc::isnormal tcl::mathfunc::issubnormal tcl::mathfunc::isunordered tcl::mathfunc::ldexp tcl::mathfunc::lgamma tcl::mathfunc::log1p tcl::mathfunc::log2 tcl::mathfunc::logb tcl::mathfunc::nextafter tcl::mathfunc::remainder tcl::mathfunc::signbit
+syn: tcl::mathfunc::NAME ?ARG ...?
+syn: expr {NAME(?ARG, ...?)}
+sub: tcl::mathfunc::abs NUMBER | Gives the absolute value of a number.
+sub: expr {abs(NUMBER)} | Gives the absolute value of a number.
+sub: tcl::mathfunc::acos NUMBER | Gives the arc cosine of a number, in radians.
+sub: expr {acos(NUMBER)} | Gives the arc cosine of a number, in radians.
+sub: tcl::mathfunc::asin NUMBER | Gives the arc sine of a number, in radians.
+sub: expr {asin(NUMBER)} | Gives the arc sine of a number, in radians.
+sub: tcl::mathfunc::atan NUMBER | Gives the arc tangent of a number, in radians.
+sub: expr {atan(NUMBER)} | Gives the arc tangent of a number, in radians.
+sub: tcl::mathfunc::atan2 Y X | Gives the angle of the point at X and Y, in radians.
+sub: expr {atan2(Y, X)} | Gives the angle of the point at X and Y, in radians.
+sub: tcl::mathfunc::bool VALUE | Gives 1 or 0 for a boolean value or a number.
+sub: expr {bool(VALUE)} | Gives 1 or 0 for a boolean value or a number.
+sub: tcl::mathfunc::ceil NUMBER | Gives the smallest whole number at or above a number, as a float.
+sub: expr {ceil(NUMBER)} | Gives the smallest whole number at or above a number, as a float.
+sub: tcl::mathfunc::cos RADIANS | Gives the cosine of an angle in radians.
+sub: expr {cos(RADIANS)} | Gives the cosine of an angle in radians.
+sub: tcl::mathfunc::cosh NUMBER | Gives the hyperbolic cosine of a number.
+sub: expr {cosh(NUMBER)} | Gives the hyperbolic cosine of a number.
+sub: tcl::mathfunc::double NUMBER | Gives a number as a float.
+sub: expr {double(NUMBER)} | Gives a number as a float.
+sub: tcl::mathfunc::entier NUMBER | Gives the integer part of a number, as an integer of any size.
+sub: expr {entier(NUMBER)} | Gives the integer part of a number, as an integer of any size.
+sub: tcl::mathfunc::exp NUMBER | Gives e to the power of a number.
+sub: expr {exp(NUMBER)} | Gives e to the power of a number.
+sub: tcl::mathfunc::floor NUMBER | Gives the largest whole number at or below a number, as a float.
+sub: expr {floor(NUMBER)} | Gives the largest whole number at or below a number, as a float.
+sub: tcl::mathfunc::fmod X Y | Gives the remainder of a division of floats, with the sign of the dividend.
+sub: expr {fmod(X, Y)} | Gives the remainder of a division of floats, with the sign of the dividend.
+sub: tcl::mathfunc::hypot X Y | Gives the length of the hypotenuse of a right triangle.
+sub: expr {hypot(X, Y)} | Gives the length of the hypotenuse of a right triangle.
+sub: tcl::mathfunc::int NUMBER | Gives the integer part of a number.
+sub: expr {int(NUMBER)} | Gives the integer part of a number.
+sub: tcl::mathfunc::isqrt NUMBER | Gives the integer square root of a number.
+sub: expr {isqrt(NUMBER)} | Gives the integer square root of a number.
+sub: tcl::mathfunc::log NUMBER | Gives the natural logarithm of a number.
+sub: expr {log(NUMBER)} | Gives the natural logarithm of a number.
+sub: tcl::mathfunc::log10 NUMBER | Gives the logarithm of a number to the base 10.
+sub: expr {log10(NUMBER)} | Gives the logarithm of a number to the base 10.
+sub: tcl::mathfunc::max NUMBER ?NUMBER ...? | Gives the largest of one or more numbers.
+sub: expr {max(NUMBER, ?NUMBER, ...?)} | Gives the largest of one or more numbers.
+sub: tcl::mathfunc::min NUMBER ?NUMBER ...? | Gives the smallest of one or more numbers.
+sub: expr {min(NUMBER, ?NUMBER, ...?)} | Gives the smallest of one or more numbers.
+sub: tcl::mathfunc::pow X Y | Gives a number to the power of another, as a float.
+sub: expr {pow(X, Y)} | Gives a number to the power of another, as a float.
+sub: tcl::mathfunc::rand | Gives a pseudo-random float from 0 to 1.
+sub: expr {rand()} | Gives a pseudo-random float from 0 to 1.
+sub: tcl::mathfunc::round NUMBER | Gives the nearest integer to a number.
+sub: expr {round(NUMBER)} | Gives the nearest integer to a number.
+sub: tcl::mathfunc::sin RADIANS | Gives the sine of an angle in radians.
+sub: expr {sin(RADIANS)} | Gives the sine of an angle in radians.
+sub: tcl::mathfunc::sinh NUMBER | Gives the hyperbolic sine of a number.
+sub: expr {sinh(NUMBER)} | Gives the hyperbolic sine of a number.
+sub: tcl::mathfunc::sqrt NUMBER | Gives the square root of a number, as a float.
+sub: expr {sqrt(NUMBER)} | Gives the square root of a number, as a float.
+sub: tcl::mathfunc::srand SEED | Sets the seed of the pseudo-random generator and gives its first value.
+sub: expr {srand(SEED)} | Sets the seed of the pseudo-random generator and gives its first value.
+sub: tcl::mathfunc::tan RADIANS | Gives the tangent of an angle in radians.
+sub: expr {tan(RADIANS)} | Gives the tangent of an angle in radians.
+sub: tcl::mathfunc::tanh NUMBER | Gives the hyperbolic tangent of a number.
+sub: expr {tanh(NUMBER)} | Gives the hyperbolic tangent of a number.
+sub: tcl::mathfunc::wide NUMBER | Gives the integer part of a number, cut to 64 bits.
+sub: expr {wide(NUMBER)} | Gives the integer part of a number, cut to 64 bits.
+sub: tcl::mathfunc::acosh NUMBER | Gives the inverse hyperbolic cosine of a number.
+sub: expr {acosh(NUMBER)} | Gives the inverse hyperbolic cosine of a number.
+sub: tcl::mathfunc::asinh NUMBER | Gives the inverse hyperbolic sine of a number.
+sub: expr {asinh(NUMBER)} | Gives the inverse hyperbolic sine of a number.
+sub: tcl::mathfunc::atanh NUMBER | Gives the inverse hyperbolic tangent of a number.
+sub: expr {atanh(NUMBER)} | Gives the inverse hyperbolic tangent of a number.
+sub: tcl::mathfunc::cbrt NUMBER | Gives the cube root of a number.
+sub: expr {cbrt(NUMBER)} | Gives the cube root of a number.
+sub: tcl::mathfunc::copysign X Y | Gives the magnitude of one number with the sign of another.
+sub: expr {copysign(X, Y)} | Gives the magnitude of one number with the sign of another.
+sub: tcl::mathfunc::dim X Y | Gives the positive difference of two numbers.
+sub: expr {dim(X, Y)} | Gives the positive difference of two numbers.
+sub: tcl::mathfunc::erf NUMBER | Gives the error function of a number.
+sub: expr {erf(NUMBER)} | Gives the error function of a number.
+sub: tcl::mathfunc::erfc NUMBER | Gives the complementary error function of a number.
+sub: expr {erfc(NUMBER)} | Gives the complementary error function of a number.
+sub: tcl::mathfunc::exp2 NUMBER | Gives 2 to the power of a number.
+sub: expr {exp2(NUMBER)} | Gives 2 to the power of a number.
+sub: tcl::mathfunc::expm1 NUMBER | Gives e to the power of a number, minus 1.
+sub: expr {expm1(NUMBER)} | Gives e to the power of a number, minus 1.
+sub: tcl::mathfunc::fma X Y Z | Gives X times Y plus Z with one rounding.
+sub: expr {fma(X, Y, Z)} | Gives X times Y plus Z with one rounding.
+sub: tcl::mathfunc::gamma NUMBER | Gives the gamma function of a number.
+sub: expr {gamma(NUMBER)} | Gives the gamma function of a number.
+sub: tcl::mathfunc::isfinite NUMBER | Gives 1 when a number is finite.
+sub: expr {isfinite(NUMBER)} | Gives 1 when a number is finite.
+sub: tcl::mathfunc::isinf NUMBER | Gives 1 when a number is infinite.
+sub: expr {isinf(NUMBER)} | Gives 1 when a number is infinite.
+sub: tcl::mathfunc::isnan NUMBER | Gives 1 when a number is NaN.
+sub: expr {isnan(NUMBER)} | Gives 1 when a number is NaN.
+sub: tcl::mathfunc::isnormal NUMBER | Gives 1 when a number is a normal float.
+sub: expr {isnormal(NUMBER)} | Gives 1 when a number is a normal float.
+sub: tcl::mathfunc::issubnormal NUMBER | Gives 1 when a number is a subnormal float.
+sub: expr {issubnormal(NUMBER)} | Gives 1 when a number is a subnormal float.
+sub: tcl::mathfunc::isunordered X Y | Gives 1 when either of two numbers is NaN.
+sub: expr {isunordered(X, Y)} | Gives 1 when either of two numbers is NaN.
+sub: tcl::mathfunc::ldexp X EXP | Gives a number times 2 to the power of an integer.
+sub: expr {ldexp(X, EXP)} | Gives a number times 2 to the power of an integer.
+sub: tcl::mathfunc::lgamma NUMBER | Gives the natural logarithm of the absolute value of the gamma function.
+sub: expr {lgamma(NUMBER)} | Gives the natural logarithm of the absolute value of the gamma function.
+sub: tcl::mathfunc::log1p NUMBER | Gives the natural logarithm of 1 plus a number.
+sub: expr {log1p(NUMBER)} | Gives the natural logarithm of 1 plus a number.
+sub: tcl::mathfunc::log2 NUMBER | Gives the logarithm of a number to the base 2.
+sub: expr {log2(NUMBER)} | Gives the logarithm of a number to the base 2.
+sub: tcl::mathfunc::logb NUMBER | Gives the binary exponent of a number.
+sub: expr {logb(NUMBER)} | Gives the binary exponent of a number.
+sub: tcl::mathfunc::nextafter X Y | Gives the next double after one number in the direction of another.
+sub: expr {nextafter(X, Y)} | Gives the next double after one number in the direction of another.
+sub: tcl::mathfunc::remainder X Y | Gives the remainder of a division with the quotient rounded to the nearest integer.
+sub: expr {remainder(X, Y)} | Gives the remainder of a division with the quotient rounded to the nearest integer.
+sub: tcl::mathfunc::signbit NUMBER | Gives 1 when the sign bit of a number is set.
+sub: expr {signbit(NUMBER)} | Gives 1 when the sign bit of a number is set.
+sub: tcl::mathfunc::trunc NUMBER | Gives the integer part of a number, as a float.
+sub: expr {trunc(NUMBER)} | Gives the integer part of a number, as a float.
+== tcl::mathop tcl::mathop::! tcl::mathop::!= tcl::mathop::% tcl::mathop::& tcl::mathop::* tcl::mathop::** tcl::mathop::+ tcl::mathop::- tcl::mathop::/ tcl::mathop::< tcl::mathop::<< tcl::mathop::<= tcl::mathop::== tcl::mathop::> tcl::mathop::>= tcl::mathop::>> tcl::mathop::^ tcl::mathop::eq tcl::mathop::in tcl::mathop::ne tcl::mathop::ni tcl::mathop::| tcl::mathop::~ tcl::mathop::lt tcl::mathop::gt tcl::mathop::le tcl::mathop::ge
+syn: tcl::mathop::OP ?ARG ...?
+sub: tcl::mathop::+ ?NUMBER ...? | The commands of the operators of arithmetic: add, subtract, multiply, divide, remainder, and power.
+sub: tcl::mathop::- NUMBER ?NUMBER ...? | The commands of the operators of arithmetic: add, subtract, multiply, divide, remainder, and power.
+sub: tcl::mathop::* ?NUMBER ...? | The commands of the operators of arithmetic: add, subtract, multiply, divide, remainder, and power.
+sub: tcl::mathop::/ NUMBER ?NUMBER ...? | The commands of the operators of arithmetic: add, subtract, multiply, divide, remainder, and power.
+sub: tcl::mathop::% INTEGER INTEGER | The commands of the operators of arithmetic: add, subtract, multiply, divide, remainder, and power.
+sub: tcl::mathop::** ?NUMBER ...? | The commands of the operators of arithmetic: add, subtract, multiply, divide, remainder, and power.
+sub: tcl::mathop::<< INTEGER SHIFT | The commands of the operators of bits: shifts, and, or, exclusive or, and not.
+sub: tcl::mathop::>> INTEGER SHIFT | The commands of the operators of bits: shifts, and, or, exclusive or, and not.
+sub: tcl::mathop::& ?INTEGER ...? | The commands of the operators of bits: shifts, and, or, exclusive or, and not.
+sub: tcl::mathop::| ?INTEGER ...? | The commands of the operators of bits: shifts, and, or, exclusive or, and not.
+sub: tcl::mathop::^ ?INTEGER ...? | The commands of the operators of bits: shifts, and, or, exclusive or, and not.
+sub: tcl::mathop::~ INTEGER | The commands of the operators of bits: shifts, and, or, exclusive or, and not.
+sub: tcl::mathop::! BOOLEAN | The command of the operator not of logic.
+sub: tcl::mathop::== ?VALUE ...? | The commands of the operators that compare values as numbers, or as strings when they are not numbers.
+sub: tcl::mathop::!= VALUE VALUE | The commands of the operators that compare values as numbers, or as strings when they are not numbers.
+sub: tcl::mathop::< ?VALUE ...? | The commands of the operators that compare values as numbers, or as strings when they are not numbers.
+sub: tcl::mathop::<= ?VALUE ...? | The commands of the operators that compare values as numbers, or as strings when they are not numbers.
+sub: tcl::mathop::> ?VALUE ...? | The commands of the operators that compare values as numbers, or as strings when they are not numbers.
+sub: tcl::mathop::>= ?VALUE ...? | The commands of the operators that compare values as numbers, or as strings when they are not numbers.
+sub: tcl::mathop::eq ?STRING ...? | The commands of the operators that compare values as strings.
+sub: tcl::mathop::ne STRING STRING | The commands of the operators that compare values as strings.
+sub: tcl::mathop::lt ?STRING ...? | The commands of the operators that compare values as strings.
+sub: tcl::mathop::gt ?STRING ...? | The commands of the operators that compare values as strings.
+sub: tcl::mathop::le ?STRING ...? | The commands of the operators that compare values as strings.
+sub: tcl::mathop::ge ?STRING ...? | The commands of the operators that compare values as strings.
+sub: tcl::mathop::in VALUE LIST | The commands of the operators that test whether a list has an element.
+sub: tcl::mathop::ni VALUE LIST | The commands of the operators that test whether a list has an element.
 == const
 syn: const VAR VALUE
-== set
-syn: set varName ?newValue?
-== unset
-syn: unset ?-nocomplain? ?--? ?name ...?
 == global
-syn: global ?varName ...?
-== variable
-syn: variable ?name value ...? name ?value?
-== upvar
-syn: upvar ?level? otherVar localVar ?otherVar localVar ...?
+syn: global ?VARNAME ...?
+== set
+syn: set VARNAME ?VALUE?
 == trace
-syn: trace option ?arg ...?
-sub: trace add variable NAME OPS CMD | OPS is a list of read, write, unset, and array.
-sub: trace add command NAME OPS CMD | OPS is a list of rename and delete.
-sub: trace add execution NAME OPS CMD | OPS is a list of enter, leave, enterstep, and leavestep.
-sub: trace remove TYPE NAME OPS CMD | Removes a trace.
-sub: trace info TYPE NAME | The traces of a name.
-sub: trace variable NAME OPS CMD | The old form of trace add variable.
-sub: trace vdelete NAME OPS CMD | The old form of trace remove variable.
-sub: trace vinfo NAME | The old form of trace info variable.
-== if
-syn: if expr1 ?then? body1 elseif expr2 ?then? body2 ... ?else? ?bodyN?
-== while
-syn: while test command
-== for
-syn: for start test next command
+syn: trace SUBCOMMAND ?ARG ...?
+sub: trace add TYPE NAME OPS PREFIX | Puts a trace on a variable or a command.
+sub: trace remove TYPE NAME OPS PREFIX | Removes a trace of a variable or a command.
+sub: trace info TYPE NAME | Lists the traces of a variable or a command.
+sub: trace variable NAME OPS PREFIX | Puts a trace on a variable: the old form of trace add variable.
+sub: trace vdelete NAME OPS PREFIX | Removes a trace of a variable: the old form of trace remove variable.
+sub: trace vinfo NAME | Lists the traces of a variable: the old form of trace info variable.
+== unset
+syn: unset ?-nocomplain? ?--? ?VARNAME ...?
+opt: -nocomplain | Gives no error for a variable that does not exist.
+opt: -- | Ends the options, for a name that starts with -.
+== upvar
+syn: upvar ?LEVEL? OTHERVAR MYVAR ?OTHERVAR MYVAR ...?
+== variable
+syn: variable ?NAME VALUE ...? NAME ?VALUE?
+== apply
+syn: apply LAMBDA ?ARG ...?
 == break
 syn: break
+== case
+syn: case STRING ?in? PATTERNLIST BODY ?PATTERNLIST BODY ...?
+syn: case STRING ?in? {PATTERNLIST BODY ?PATTERNLIST BODY ...?}
 == continue
 syn: continue
-== switch
-syn: switch ?-option ...? string ?pattern body ...? ?default body?
-opt: -exact | The pattern equals the string (the default).
-opt: -glob | A glob pattern.
-opt: -regexp | A regular expression.
-opt: -integer | Tcl 9.1 only: the pattern and the string are the same integer, such as 16 and 0x10.
-opt: -nocase | Matches letters with no case.
-opt: -- | The end of the options, for a string that starts with -.
-== case
-syn: case string ?in? ?pattern body ...? ?default body?
 == eval
-syn: eval arg ?arg ...?
+syn: eval ARG ?ARG ...?
+== for
+syn: for START TEST NEXT BODY
+== if
+syn: if EXPR ?then? BODY ?elseif EXPR ?then? BODY ...? ?else? ?BODY?
+== switch
+syn: switch ?OPTION ...? STRING PATTERN BODY ?PATTERN BODY ...?
+syn: switch ?OPTION ...? STRING {PATTERN BODY ?PATTERN BODY ...?}
+opt: -exact | Matches a pattern that is the same text as STRING; the default.
+opt: -glob | Matches each pattern as a glob pattern.
+opt: -regexp | Matches each pattern as a regular expression.
+opt: -integer | Matches a pattern that is the same integer as STRING.
+opt: -nocase | Matches letters with no regard to case.
+opt: -matchvar VARNAME | With -regexp, sets a variable to the match and its groups.
+opt: -indexvar VARNAME | With -regexp, sets a variable to the indexes of the match and its groups.
+opt: -- | Ends the options, for a STRING that starts with -.
 == uplevel
-syn: uplevel ?level? command ?arg ...?
-== apply
-syn: apply lambdaExpr ?arg ...?
-== time
-syn: time command ?count?
-== timerate
-syn: timerate ?-direct? ?-calibrate? ?-overhead double? command ?time ?max-count??
-== proc
-syn: proc name args body
-== return
-syn: return ?-code code? ?-errorcode list? ?-level n? ?-options dict? ?value?
-== tailcall
-syn: tailcall command ?arg ...?
-== rename
-syn: rename oldName newName
-== namespace
-syn: namespace subcommand ?arg ...?
-sub: namespace eval NS SCRIPT | Runs SCRIPT in NS, and makes NS when it does not exist.
-sub: namespace current | The name of the current namespace.
-sub: namespace children ?NS? ?PATTERN? | The namespaces in NS.
-sub: namespace parent ?NS? | The namespace around NS.
-sub: namespace exists NS | 1 when NS exists.
-sub: namespace delete ?NS ...? | Removes namespaces with their commands and variables.
-sub: namespace export ?-clear? ?PATTERN ...? | The commands that other code can import, and that an ensemble has.
-sub: namespace import ?-force? ?PATTERN ...? | Makes the exported commands of another namespace callable by their short names.
-sub: namespace forget ?PATTERN ...? | Removes imported commands.
-sub: namespace ensemble create ?-option value ...? | Makes the namespace a command with its exported commands as subcommands.
-sub: namespace path ?LIST? | The namespaces where a command name is looked up after the current one.
-sub: namespace which ?-command? ?-variable? NAME | The full name of a command or variable, or an empty string.
-sub: namespace origin CMD | The full name of the command that an imported command points to.
-sub: namespace qualifiers NAME | The part of NAME before its last ::.
-sub: namespace tail NAME | The part of NAME after its last ::.
-sub: namespace code SCRIPT | A script that runs in the current namespace from each place, for a callback.
-sub: namespace inscope NS SCRIPT ?ARG ...? | Runs SCRIPT in NS.
-sub: namespace upvar NS OTHERVAR MYVAR ?OTHERVAR MYVAR ...? | Links local names to variables of NS.
-sub: namespace unknown ?SCRIPT? | The handler of an unknown command in the namespace.
-== unknown
-syn: unknown commandName ?arg ...?
-== coroutine
-syn: coroutine name cmd ?arg ...?
-== yield
-syn: yield ?value?
-== yieldto
-syn: yieldto command ?arg ...?
+syn: uplevel ?LEVEL? ARG ?ARG ...?
+== while
+syn: while TEST BODY
 == coroinject
-syn: coroinject coroName cmd ?arg ...?
+syn: coroinject CORONAME COMMAND ?ARG ...?
 == coroprobe
-syn: coroprobe coroName cmd ?arg ...?
-== tcl::unsupported::inject
-syn: tcl::unsupported::inject coroName cmd ?arg ...?
+syn: coroprobe CORONAME COMMAND ?ARG ...?
+== coroutine
+syn: coroutine NAME COMMAND ?ARG ...?
+== namespace
+syn: namespace SUBCOMMAND ?ARG ...?
+sub: namespace eval NS ARG ?ARG ...? | Runs a script in a namespace, and makes the namespace when it does not exist.
+sub: namespace current | Gives the full name of the current namespace.
+sub: namespace children ?NS? ?PATTERN? | Gives the namespaces in a namespace.
+sub: namespace parent ?NS? | Gives the namespace that has a namespace in it.
+sub: namespace exists NS | Tells if a namespace exists.
+sub: namespace delete ?NS ...? | Removes namespaces with their commands, variables, and namespaces.
+sub: namespace export ?-clear? ?PATTERN ...? | Sets the commands of the current namespace that other code can import.
+sub: namespace import ?-force? ?PATTERN ...? | Makes exported commands of other namespaces callable in the current namespace by their short names.
+sub: namespace forget ?PATTERN ...? | Removes imported commands.
+sub: namespace ensemble create ?OPTION VALUE ...? | Makes and configures an ensemble: a command whose subcommands are commands of a namespace.
+sub: namespace ensemble configure COMMAND ?OPTION? ?VALUE ...? | Makes and configures an ensemble: a command whose subcommands are commands of a namespace.
+sub: namespace ensemble exists COMMAND | Makes and configures an ensemble: a command whose subcommands are commands of a namespace.
+sub: namespace path ?LIST? | Gives or sets the namespaces where a command name is looked up after the current one.
+sub: namespace which ?-command? ?-variable? NAME | Gives the full name of a command or a variable.
+sub: namespace origin COMMAND | Gives the full name of the command that an imported command calls.
+sub: namespace qualifiers STRING | Gives the part of a name before its last ::.
+sub: namespace tail STRING | Gives the part of a name after its last ::.
+sub: namespace code SCRIPT | Gives a script that runs in the current namespace from each place.
+sub: namespace inscope NS SCRIPT ?ARG ...? | Runs a script in a namespace with more words; the form that namespace code makes.
+sub: namespace upvar NS OTHERVAR MYVAR ?OTHERVAR MYVAR ...? | Links local names to variables of a namespace.
+sub: namespace unknown ?PREFIX? | Gives or sets the handler of a command name that is not found in the current namespace.
+== proc
+syn: proc NAME ARGS BODY
+== rename
+syn: rename OLDNAME NEWNAME
+== return
+syn: return ?-code CODE? ?-errorcode LIST? ?-errorinfo TEXT? ?-level N? ?-options DICT? ?VALUE?
+opt: -code CODE | The code that the caller sees.
+opt: -errorcode LIST | The error code of an error, for -code error.
+opt: -errorinfo TEXT | The start of the stack trace of an error, for -code error.
+opt: -level N | The count of levels that the code goes up.
+opt: -options DICT | Gives the options as one dictionary.
+== tailcall
+syn: tailcall COMMAND ?ARG ...?
 == tcl::unsupported::corotype
-syn: tcl::unsupported::corotype coroName
-== walk
-syn: walk
-== error
-syn: error message ?errorInfo? ?errorCode?
-== throw
-syn: throw type message
+syn: tcl::unsupported::corotype CORONAME
+== tcl::unsupported::inject
+syn: tcl::unsupported::inject CORONAME COMMAND ?ARG ...?
+== unknown
+syn: unknown COMMANDNAME ?ARG ...?
+== yield
+syn: yield ?VALUE?
+== yieldto
+syn: yieldto COMMAND ?ARG ...?
 == catch
-syn: catch script ?resultVarName? ?optionVarName?
+syn: catch SCRIPT ?RESULTVAR? ?OPTIONSVAR?
+== error
+syn: error MESSAGE ?INFO? ?CODE?
+== tcl::Bgerror bgerror
+syn: tcl::Bgerror MESSAGE OPTIONS
+== throw
+syn: throw TYPE MESSAGE
 == try
-syn: try body ?handler ...? ?finally script?
+syn: try BODY ?HANDLER ...? ?finally SCRIPT?
 == chan
 syn: chan SUBCOMMAND ?ARG ...?
 sub: chan puts ?-nonewline? ?CHAN? STRING | Writes a string and a newline to a channel.
@@ -355,6 +529,58 @@ sub: chan pipe | Makes a pipe and gives its two channels.
 sub: chan pending MODE CHAN | Gives the count of bytes that wait in a buffer of a channel.
 sub: chan blocked CHAN | Tests whether the last read of a channel stopped for want of data.
 sub: chan event CHAN EVENT ?SCRIPT? | Gives or sets the script that the event loop runs when a channel can be read or written.
+== close
+syn: close CHAN ?DIRECTION?
+== eof
+syn: eof CHAN
+== fblocked
+syn: fblocked CHAN
+== fconfigure
+syn: fconfigure CHAN
+syn: fconfigure CHAN OPTION
+syn: fconfigure CHAN OPTION VALUE ?OPTION VALUE ...?
+opt: -blocking BOOLEAN | Says whether a read or a write waits for the data.
+opt: -buffering MODE | Says when the data of the output buffer goes out.
+opt: -buffersize SIZE | Sets the size of the buffers of the channel, in bytes.
+opt: -encoding NAME | Sets the encoding between the characters of the script and the bytes of the channel.
+opt: -translation MODE | Sets the line ends of the channel.
+opt: -eofchar CHAR | Sets a character that ends the input of a read.
+opt: -profile NAME | Says what a read or a write does with data that the encoding cannot convert.
+opt: -stat | Read only: the facts of the open file of a file channel, as file stat gives them.
+opt: -sockname | Read only: the address, the host name, and the port of the local end of a socket.
+opt: -peername | Read only: the address, the host name, and the port of the other end of a socket.
+== fcopy
+syn: fcopy INPUT OUTPUT ?-size SIZE? ?-command CALLBACK?
+opt: -size SIZE | Copies at most SIZE characters.
+opt: -command CALLBACK | Runs the copy in the event loop, and calls CALLBACK at its end.
+== fileevent
+syn: fileevent CHAN EVENT ?SCRIPT?
+== flush
+syn: flush CHAN
+== gets
+syn: gets CHAN ?VARNAME?
+== open
+syn: open NAME ?ACCESS? ?PERMISSIONS?
+== puts
+syn: puts ?-nonewline? ?CHAN? STRING
+opt: -nonewline | Writes no newline after the string.
+== read
+syn: read ?-nonewline? CHAN
+syn: read CHAN COUNT
+opt: -nonewline | Removes the last newline of the data.
+== seek
+syn: seek CHAN OFFSET ?ORIGIN?
+== socket
+syn: socket ?-myaddr ADDR? ?-myport PORT? ?-async? HOST PORT
+syn: socket -server COMMAND ?-myaddr ADDR? PORT
+opt: -server COMMAND | Makes a server that calls COMMAND for each new connection.
+opt: -myaddr ADDR | The local address of the socket.
+opt: -myport PORT | The local port of a client socket.
+opt: -async | Connects in the background, and returns at once.
+== tell
+syn: tell CHAN
+== cd
+syn: cd ?DIR?
 == file
 syn: file SUBCOMMAND ?ARG ...?
 sub: file join NAME ?NAME ...? | Joins parts into one path.
@@ -396,202 +622,360 @@ sub: file tempfile ?VAR? ?TEMPLATE? | Opens a new temporary file and gives its c
 sub: file channels ?PATTERN? | Gives the names of the open channels.
 sub: file system NAME | Gives the file system of a path.
 sub: file volumes | Gives the volumes of the file system.
-== open
-syn: open fileName ?access? ?permissions?
-== close
-syn: close channelId ?direction?
-== gets
-syn: gets channelId ?varName?
-== readFile
-syn: readFile filename ?text|binary?
-== writeFile
-syn: writeFile filename ?text|binary? data
 == foreachLine
-syn: foreachLine varName filename body
-== read
-syn: read ?-nonewline? channelId ?numChars?
-== puts
-syn: puts ?-nonewline? ?channelId? string
-== flush
-syn: flush channelId
-== eof
-syn: eof channelId
-== seek
-syn: seek channelId offset ?origin?
-== tell
-syn: tell channelId
-== fconfigure
-syn: fconfigure channelId ?-option value ...?
-opt: -mode baud,parity,data,stop | A serial port: the baud, the parity (n, o, e, m, or s), the data bits (5 to 8), and the stop bits (1 or 2), for example 115200,n,8,1.
-opt: -handshake type | A serial port: none, rtscts, xonxoff, or dtrdsr (Windows only).
-opt: -xchar {xon xoff} | A serial port: the two characters of xonxoff.
-opt: -ttycontrol {signal value ...} | A serial port: sets the lines RTS, DTR, and BREAK, for example {DTR 0 RTS 1}.
-opt: -ttystatus | A serial port, read only: a dict of the lines CTS, DSR, RING, and DCD.
-opt: -queue | A serial port, read only: the counts of bytes in the input queue and the output queue of the system.
-== fblocked
-syn: fblocked channelId
-== fcopy
-syn: fcopy input output ?-size size? ?-command callback?
-== source
-syn: source ?-encoding name? fileName
+syn: foreachLine VARNAME NAME BODY
 == glob
-syn: glob ?switches? name ?name ...?
-opt: -nocomplain | No match gives an empty list.
-opt: -directory DIR | Matches in DIR.
-opt: -types TYPES | Only files of the types, such as f and d.
-opt: -tails | Gives the names without the folder of -directory.
-== cd
-syn: cd ?dirName?
+syn: glob ?OPTION ...? PATTERN ?PATTERN ...?
+opt: -nocomplain | Gives an empty list when no pattern matches.
+opt: -directory DIR | Matches the patterns in DIR.
+opt: -path PREFIX | Puts PREFIX before each pattern.
+opt: -tails | Gives the names without the folder of -directory or -path.
+opt: -types TYPES | Matches only the files of some types.
 == pwd
 syn: pwd
+== readFile
+syn: readFile NAME ?MODE?
+== source
+syn: source ?-encoding NAME? FILE
+opt: -encoding NAME | The encoding of the file.
+== writeFile
+syn: writeFile NAME ?MODE? DATA
 == zipfs
-syn: zipfs subcommand ?arg ...?
-sub: zipfs mount ?ZIPFILE? ?MOUNTPOINT? | Mounts a zip file, or gives the mounts.
-sub: zipfs unmount MOUNTPOINT | Removes a mount.
-sub: zipfs list ?(-glob|-regexp)? ?PATTERN? | The names of the files in the mounts.
-sub: zipfs exists NAME | 1 when the file is in a mount.
-sub: zipfs info NAME | The zip file, the size, the packed size, and the offset of a file.
-sub: zipfs root | The root of the mounts: //zipfs:/.
-== socket
-syn: socket ?-myaddr addr? ?-myport myport? ?-async? host port
-syn: socket -server command ?-myaddr addr? port
+syn: zipfs SUBCOMMAND ?ARG ...?
+sub: zipfs mount | Mounts a zip file at a folder under //zipfs:/, or gives the mounts.
+sub: zipfs mount MOUNTPOINT | Mounts a zip file at a folder under //zipfs:/, or gives the mounts.
+sub: zipfs mount ZIPFILE MOUNTPOINT | Mounts a zip file at a folder under //zipfs:/, or gives the mounts.
+sub: zipfs unmount MOUNTPOINT | Removes the mount of a zip file.
+sub: zipfs list ?-glob? ?PATTERN? | Gives the paths of the files in the mounts.
+sub: zipfs exists NAME | Tells whether a path is a file in a mount.
+sub: zipfs info NAME | Gives the zip file, the sizes, and the offset of a file in a mount.
+sub: zipfs root | Gives the root of the zip file systems.
 == after
-syn: after ms ?script ...?
-syn: after cancel id|script
-syn: after idle script ?script ...?
-syn: after info ?id?
-== vwait
-syn: vwait varName
+syn: after MS
+syn: after MS SCRIPT ?SCRIPT ...?
+syn: after cancel ID
+syn: after cancel SCRIPT ?SCRIPT ...?
+syn: after idle SCRIPT ?SCRIPT ...?
+syn: after info ?ID?
+sub: after cancel ID | Removes a script of after from the event loop.
+sub: after cancel SCRIPT ?SCRIPT ...? | Removes a script of after from the event loop.
+sub: after idle SCRIPT ?SCRIPT ...? | Runs a script when the event loop has no other work.
+sub: after info ?ID? | Lists the scripts of after that wait, or gives the script of one ID.
+== clock
+syn: clock SUBCOMMAND ?ARG ...?
+sub: clock seconds | Gives the count of seconds since the epoch.
+sub: clock milliseconds | Gives the count of milliseconds since the epoch.
+sub: clock microseconds | Gives the count of microseconds since the epoch.
+sub: clock clicks ?-milliseconds|-microseconds? | Gives a counter for the measure of a span of time.
+sub: clock format SECONDS ?-format FORMAT? ?-gmt BOOLEAN? ?-timezone ZONE? ?-locale LOCALE? | Gives a time as text.
+sub: clock scan TEXT ?-format FORMAT? ?-gmt BOOLEAN? ?-timezone ZONE? ?-locale LOCALE? ?-base SECONDS? ?-validate BOOLEAN? | Reads a time from text and gives its count of seconds.
+sub: clock add SECONDS ?COUNT UNIT ...? ?-gmt BOOLEAN? ?-timezone ZONE? ?-locale LOCALE? | Adds a count of days, months, or other units to a time.
+== time
+syn: time SCRIPT ?COUNT?
+== timerate
+syn: timerate ?-direct? ?-calibrate? ?-overhead MICROSECONDS? SCRIPT ?TIME ?MAXCOUNT??
+opt: -overhead MICROSECONDS | Subtracts a fixed time from each run.
+opt: -direct | Accepted for Tcl and has no effect in ztcl.
+opt: -calibrate | Accepted for Tcl and has no effect in ztcl.
 == update
 syn: update ?idletasks?
-== fileevent
-syn: fileevent channelId event ?script?
-== tcl::Bgerror bgerror
-syn: tcl::Bgerror message options
-== interp
-syn: interp cmd ?arg ...?
-sub: interp create ?-safe? ?-meter NAME? ?--? ?PATH? | A new child, and its path.
-sub: interp eval PATH ARG ?ARG ...? | Runs a script in the child.
-sub: interp alias SRCPATH SRCCMD TARGETPATH TARGETCMD ?ARG ...? | Makes SRCCMD of the child run TARGETCMD of the parent.
-sub: interp aliases ?PATH? | The aliases of a child.
-sub: interp delete ?PATH ...? | Removes children.
-sub: interp exists PATH | 1 when the child exists.
-sub: interp children ?PATH? | The children.
-sub: interp cancel ?-unwind? ?--? ?PATH? ?RESULT? | Stops the script of the interp with the error "eval canceled", or RESULT.
-sub: interp slaves ?PATH? | The old name of children.
-sub: interp issafe ?PATH? | 1 for a safe interpreter.
-sub: interp hide PATH CMD ?NAME? | Hides a command from the scripts of the child.
-sub: interp expose PATH NAME ?CMD? | Makes a hidden command visible again.
-sub: interp hidden ?PATH? | The hidden commands.
-sub: interp invokehidden PATH ?-global? NAME ?ARG ...? | Runs a hidden command.
-sub: interp marktrusted PATH | Makes a safe child trusted.
-sub: interp recursionlimit PATH ?N? | The nesting limit of the child.
-sub: interp target PATH ALIAS | The target of an alias.
-== package
-syn: package option ?arg ...?
-sub: package require ?-exact? NAME ?VERSION ...? | Loads a package and gives its version.
-sub: package provide NAME ?VERSION? | Says that the package is loaded, or gives its version.
-sub: package ifneeded NAME VERSION ?SCRIPT? | The script that loads a version.
-sub: package present ?-exact? NAME ?VERSION? | The version of a loaded package, or an error.
-sub: package names | The names of the known packages.
-sub: package versions NAME | The versions of a package that ifneeded knows.
-sub: package forget ?NAME ...? | Forgets packages.
-sub: package vcompare V1 V2 | -1, 0, or 1.
-sub: package vsatisfies VERSION REQ ?REQ ...? | 1 when VERSION fits a requirement such as 1.2, 1.2-, or 1.2-2.0.
-sub: package prefer ?latest|stable? | Which versions require picks.
-sub: package unknown ?CMD? | The command that runs for a missing package.
-== safe::interpCreate safe::interpInit safe::interpConfigure safe::interpDelete safe::interpAddToAccessPath safe::interpFindInAccessPath safe::setLogCmd
-syn: safe::interpCreate ?child? ?-accessPath LIST? ?-statics BOOL? ?-noStatics? ?-nested BOOL? ?-nestedLoadOk? ?-deleteHook SCRIPT?
-== tclPkgUnknown tclPkgUnknown tclPkgSetup tclLog
-syn: tclPkgUnknown name ?version ...?
-== tcl::tm::path tcl::tm::roots tcl::tm::UnknownHandler
-syn: tcl::tm::path add ?path ...?
-syn: tcl::tm::path remove ?path ...?
-syn: tcl::tm::path list
-syn: tcl::tm::roots paths
-== pkg_mkIndex pkg::create tcl::Pkg::CompareExtension tcl::Pkg::Index
-syn: pkg_mkIndex ?-direct? ?-lazy? ?-load PATTERN? ?-verbose? ?--? dir ?pattern ...?
-== auto_mkindex auto_mkindex_parser::command auto_mkindex_parser::fullname auto_mkindex_parser::slavehook
-syn: auto_mkindex dir ?pattern ...?
+== vwait
+syn: vwait VARNAME
 == auto_load auto_load auto_load_index auto_reset auto_qualify auto_import
-syn: auto_load command ?namespace?
+syn: auto_load COMMAND ?NAMESPACE?
+syn: auto_load_index
+syn: auto_reset
+syn: auto_qualify COMMAND NAMESPACE
+== auto_mkindex auto_mkindex_parser::command auto_mkindex_parser::fullname auto_mkindex_parser::slavehook
+syn: auto_mkindex DIR ?PATTERN ...?
+syn: auto_mkindex_parser::command NAME ARGS BODY
 == history
-syn: history ?option? ?arg ...?
-== oo::class oo::object
-syn: oo::class create name ?definition?
-syn: oo::class new ?definition?
-== oo::define oo::define::constructor oo::define::deletemethod oo::define::destructor oo::define::export oo::define::filter oo::define::forward oo::define::method oo::define::mixin oo::define::renamemethod oo::define::self oo::define::superclass oo::define::unexport oo::define::variable
-syn: oo::define className arg ?arg ...?
-sub: constructor ARGS BODY | The code that runs when an object is made.
-sub: destructor BODY | The code that runs when an object is removed.
-sub: method NAME ARGS BODY | A method.
-sub: variable ?NAME ...? | Variables that each method sees with no my variable.
-sub: superclass ?CLASS ...? | The parent classes.
-sub: mixin ?CLASS ...? | Classes whose methods come before the methods of the class.
-sub: filter ?METHOD ...? | Methods that run around each call.
-sub: forward NAME CMD ?ARG ...? | A method that runs a command.
-sub: export NAME ?NAME ...? | Makes methods callable from outside.
-sub: unexport NAME ?NAME ...? | Makes methods callable only with my.
-sub: deletemethod NAME ?NAME ...? | Removes methods.
-sub: renamemethod OLD NEW | Gives a method a new name.
-sub: self SCRIPT | Changes the definition of the class object itself.
-== oo::objdefine oo::objdefine::class oo::objdefine::deletemethod oo::objdefine::export oo::objdefine::filter oo::objdefine::forward oo::objdefine::method oo::objdefine::mixin oo::objdefine::renamemethod oo::objdefine::unexport oo::objdefine::variable
-syn: oo::objdefine object arg ?arg ...?
-== oo::copy
-syn: oo::copy sourceObject ?targetObject?
+syn: history ?SUBCOMMAND? ?ARG ...?
+sub: history add COMMAND ?exec? | Adds a command to the history list, and runs it with exec.
+sub: history change NEWVALUE ?EVENT? | Replaces the text of an event.
+sub: history clear | Removes each event from the history list.
+sub: history event ?EVENT? | Gives the text of an event.
+sub: history info ?COUNT? | Gives the events of the history list as text, one line each.
+sub: history | Gives the events of the history list as text, one line each.
+sub: history keep ?COUNT? | Reads or sets the count of events that the history list keeps.
+sub: history nextid | Gives the number of the next event.
+sub: history redo ?EVENT? | Runs an event again and gives its result.
+== interp
+syn: interp SUBCOMMAND ?ARG ...?
+sub: interp create ?-safe? ?-meter NAME? ?--? ?PATH? | Makes a new child interpreter and gives its path.
+sub: interp eval PATH ARG ?ARG ...? | Runs a script in a child interpreter and gives its result.
+sub: interp alias SRCPATH SRCCMD | Makes, reads, or removes a command of one interpreter that runs a command of another.
+sub: interp alias SRCPATH SRCCMD {} | Makes, reads, or removes a command of one interpreter that runs a command of another.
+sub: interp alias SRCPATH SRCCMD TARGETPATH TARGETCMD ?ARG ...? | Makes, reads, or removes a command of one interpreter that runs a command of another.
+sub: interp aliases ?PATH? | Gives the names of the aliases of an interpreter.
+sub: interp delete ?PATH ...? | Removes child interpreters.
+sub: interp exists ?PATH? | Tests if an interpreter exists.
+sub: interp children ?PATH? | Gives the names of the children of an interpreter.
+sub: interp slaves ?PATH? | Gives the names of the children of an interpreter, with the old name of interp children.
+sub: interp cancel ?-unwind? ?--? ?PATH? ?RESULT? | Stops the script that runs in an interpreter with an error.
+sub: interp issafe ?PATH? | Tests if an interpreter is safe.
+sub: interp hide PATH CMD ?NAME? | Makes a command of an interpreter hidden from its scripts.
+sub: interp expose PATH NAME ?CMD? | Makes a hidden command of an interpreter visible again.
+sub: interp hidden ?PATH? | Gives the names of the hidden commands of an interpreter.
+sub: interp invokehidden PATH NAME ?ARG ...? | Runs a hidden command of an interpreter.
+sub: interp marktrusted PATH | Makes a safe interpreter trusted.
+sub: interp recursionlimit PATH ?LIMIT? | Reads or sets the nesting limit of an interpreter.
+sub: interp target PATH ALIAS | Gives the interpreter of the target of an alias.
+== package
+syn: package SUBCOMMAND ?ARG ...?
+sub: package require NAME ?REQUIREMENT ...? | Loads a package that fits the requirements and gives its version.
+sub: package require -exact NAME VERSION | Requires one exact version.
+sub: package provide NAME ?VERSION? | Says that a version of a package is loaded, or gives the loaded version.
+sub: package present NAME ?REQUIREMENT ...? | Gives the version of a loaded package, or an error when it is not loaded.
+sub: package present -exact NAME VERSION | Requires one exact version.
+sub: package names | Gives the names of the packages that are loaded or that have an ifneeded script.
+sub: package versions NAME | Gives the versions of a package that have an ifneeded script.
+sub: package ifneeded NAME VERSION ?SCRIPT? | Sets or gives the script that loads a version of a package.
+sub: package forget ?NAME ...? | Forgets the loaded version and the ifneeded scripts of packages.
+sub: package vcompare VERSION1 VERSION2 | Compares two version numbers.
+sub: package vsatisfies VERSION REQUIREMENT ?REQUIREMENT ...? | Tests whether a version fits one of the requirements.
+sub: package prefer ?latest|stable? | Sets or gives which versions package require picks first.
+sub: package unknown ?COMMAND? | Sets or gives the command that runs for a package with no ifneeded script.
+== pkg_mkIndex pkg::create tcl::Pkg::CompareExtension tcl::Pkg::Index
+syn: pkg_mkIndex ?-direct? ?-lazy? ?-load PATTERN? ?-verbose? ?--? DIR ?PATTERN ...?
+syn: pkg::create -name NAME -version VERSION ?-source FILE ...? ?-load FILE ...?
+opt: -direct | Writes scripts that source or load the files at once; the default.
+opt: -lazy | Writes scripts that load each file at the first call of one of its commands.
+opt: -load PATTERN | Loads the packages of the interpreter that match a pattern in each child first.
+opt: -verbose | Writes a line on stderr for each file.
+opt: -- | Ends the options, so DIR can start with a dash.
+== safe::interpCreate safe::interpInit safe::interpConfigure safe::interpDelete safe::interpAddToAccessPath safe::interpFindInAccessPath safe::setLogCmd
+syn: safe::interpCreate ?CHILD? ?-accessPath LIST? ?-statics BOOL? ?-noStatics? ?-nested BOOL? ?-nestedLoadOk? ?-deleteHook SCRIPT?
+sub: safe::interpInit CHILD ?-accessPath LIST? ?-statics BOOL? ?-noStatics? ?-nested BOOL? ?-nestedLoadOk? ?-deleteHook SCRIPT? | Gives an interpreter that exists the aliases and the access path of a safe child.
+sub: safe::interpConfigure CHILD | Reads or changes the options of a safe child.
+sub: safe::interpConfigure CHILD OPTION | Reads or changes the options of a safe child.
+sub: safe::interpConfigure CHILD OPTION VALUE ?OPTION VALUE ...? | Reads or changes the options of a safe child.
+sub: safe::interpDelete CHILD | Runs the delete hook of a safe child and deletes the child.
+sub: safe::interpAddToAccessPath CHILD FOLDER | Adds a folder to the access path of a safe child and gives its token.
+sub: safe::interpFindInAccessPath CHILD FOLDER | Gives the token of a folder of the access path of a safe child.
+sub: safe::setLogCmd ?CMD ...? | Reads or sets the command that gets the messages of the checks of the safe children.
+opt: -accessPath LIST | Gives the folders that the child can read files from.
+opt: -statics BOOL | Says if the child can load the packages that are linked into the program.
+opt: -noStatics | Sets -statics to 0.
+opt: -nested BOOL | Says if the child can load packages into its own children.
+opt: -nestedLoadOk | Sets -nested to 1.
+opt: -deleteHook SCRIPT | Gives a command that runs before the child is deleted.
+== tcl::tm::path tcl::tm::roots tcl::tm::UnknownHandler
+syn: tcl::tm::path SUBCOMMAND ?PATH ...?
+syn: tcl::tm::roots ROOTS
+sub: tcl::tm::path add ?PATH ...? | Puts folders at the head of the module path.
+sub: tcl::tm::path remove ?PATH ...? | Removes folders from the module path.
+sub: tcl::tm::path list | Gives the folders of the module path.
+== tclPkgUnknown tclPkgUnknown tclPkgSetup tclLog
+syn: tclPkgUnknown NAME ?REQUIREMENT ...?
+syn: tclPkgSetup DIR NAME VERSION FILES
+syn: tclLog MESSAGE
 == my
-syn: my methodName ?arg ...?
-== self oo::Helpers::self
-syn: self ?subcommand?
+syn: my METHOD ?ARG ...?
 == next nextto oo::Helpers::next oo::Helpers::nextto
-syn: next ?arg ...?
+syn: next ?ARG ...?
+syn: nextto CLASS ?ARG ...?
+== oo::class oo::object
+syn: oo::class create NAME ?DEFINITION?
+syn: oo::class new ?DEFINITION?
+sub: oo::class create NAME ?DEFINITION? | Makes a class, or an instance of a class, with a given name.
+sub: CLASS create NAME ?ARG ...? | Makes a class, or an instance of a class, with a given name.
+sub: oo::class new ?DEFINITION? | Makes a class, or an instance of a class, with a new unique name.
+sub: CLASS new ?ARG ...? | Makes a class, or an instance of a class, with a new unique name.
+== oo::copy
+syn: oo::copy SOURCE ?TARGET?
+== oo::define oo::define::constructor oo::define::deletemethod oo::define::destructor oo::define::export oo::define::filter oo::define::forward oo::define::method oo::define::mixin oo::define::renamemethod oo::define::self oo::define::superclass oo::define::unexport oo::define::variable
+syn: oo::define CLASS DEFINITION
+syn: oo::define CLASS WORD ?ARG ...?
+sub: oo::define CLASS constructor ARGS BODY | Sets the code that runs when an instance of the class is made.
+sub: oo::define CLASS destructor BODY | Sets the code that runs when an instance of the class is removed.
+sub: oo::define CLASS method NAME ARGS BODY | Adds a method to the class, or replaces one.
+sub: oo::define CLASS forward NAME COMMAND ?ARG ...? | Adds a method that runs a command with the words of the call after its own.
+sub: oo::define CLASS variable ?-append|-set|-clear? ?NAME ...? | Declares variables that each method of the class sees with no declaration.
+sub: oo::define CLASS superclass ?-append|-set|-clear? ?PARENT ...? | Sets the parent classes of the class.
+sub: oo::define CLASS mixin ?-append|-set|-clear? ?MIXIN ...? | Sets the classes whose methods come before the methods of the class.
+sub: oo::define CLASS filter ?-append|-set|-clear? ?METHOD ...? | Sets the methods that run around each call of a method of the class.
+sub: oo::define CLASS export ?METHOD ...? | Makes methods of the class callable by each script.
+sub: oo::define CLASS unexport ?METHOD ...? | Makes methods of the class callable only with my.
+sub: oo::define CLASS deletemethod METHOD ?METHOD ...? | Removes methods from the class.
+sub: oo::define CLASS renamemethod OLD NEW | Gives a method of the class a new name.
+sub: oo::define CLASS self DEFINITION | Changes the definition of the class object itself, as oo::objdefine does.
+sub: oo::define CLASS self WORD ?ARG ...? | Changes the definition of the class object itself, as oo::objdefine does.
+sub: oo::define CLASS self | Changes the definition of the class object itself, as oo::objdefine does.
+== oo::objdefine oo::objdefine::class oo::objdefine::deletemethod oo::objdefine::export oo::objdefine::filter oo::objdefine::forward oo::objdefine::method oo::objdefine::mixin oo::objdefine::renamemethod oo::objdefine::unexport oo::objdefine::variable
+syn: oo::objdefine OBJECT DEFINITION
+syn: oo::objdefine OBJECT WORD ?ARG ...?
+sub: oo::objdefine OBJECT method NAME ARGS BODY | Adds a method to one object, or replaces one.
+sub: oo::objdefine OBJECT forward NAME COMMAND ?ARG ...? | Adds a method to one object that runs a command with the words of the call after its own.
+sub: oo::objdefine OBJECT variable ?-append|-set|-clear? ?NAME ...? | Declares variables that the methods of one object see with no declaration.
+sub: oo::objdefine OBJECT mixin ?-append|-set|-clear? ?MIXIN ...? | Sets the classes whose methods come first for one object.
+sub: oo::objdefine OBJECT filter ?-append|-set|-clear? ?METHOD ...? | Sets the methods that run around each call of a method of one object.
+sub: oo::objdefine OBJECT export ?METHOD ...? | Makes methods of one object callable by each script.
+sub: oo::objdefine OBJECT unexport ?METHOD ...? | Makes methods of one object callable only with my.
+sub: oo::objdefine OBJECT deletemethod METHOD ?METHOD ...? | Removes methods of one object.
+sub: oo::objdefine OBJECT renamemethod OLD NEW | Gives a method of one object a new name.
+sub: oo::objdefine OBJECT class CLASS | Changes the class of one object.
+== self oo::Helpers::self
+syn: self ?SUBCOMMAND?
+sub: self object | Gives the full name of the object of the running method.
+sub: self | Gives the full name of the object of the running method.
+sub: self class | Gives the class that defines the running method.
+sub: self method | Gives the name of the running method.
+sub: self namespace | Gives the namespace of the object of the running method.
+sub: self next | Gives the method that next calls from here, or an empty string.
+sub: self call | Gives the chain of the running call and the place of the running method in it.
+sub: self caller | Gives the object, the class, and the method that called the running method.
+sub: self filter | In a filter, gives the filter that runs.
+sub: self target | In a filter, gives the method that the filter wraps.
 == thread thread::attach thread::broadcast thread::cancel thread::cond thread::configure thread::create thread::detach thread::errorproc thread::eval thread::exists thread::exit thread::id thread::join thread::mutex thread::names thread::preserve thread::release thread::rwmutex thread::send thread::transfer thread::unwind thread::wait
-syn: thread::create ?-joinable? ?-preserved? ?-isolation LEVEL? ?-files host|root? ?-write PATHS? ?-caps LIST? ?-compute UNITS? ?-meter NAME? ?script?
-sub: thread::create ?-joinable? ?-preserved? ?-isolation LEVEL? ?-files host|root? ?-write PATHS? ?-caps LIST? ?-compute UNITS? ?-meter NAME? ?SCRIPT? | A new thread that runs SCRIPT, and its id.
-sub: thread::send ?-async? ?-head? ID SCRIPT ?VAR? | Runs SCRIPT in the thread and gives its result.
-sub: thread::broadcast SCRIPT | Sends SCRIPT to each other thread.
-sub: thread::wait | Runs the event loop of the thread until thread::release.
-sub: thread::id | The id of this thread.
-sub: thread::names | The ids of the threads.
-sub: thread::exists ID | 1 when the thread exists.
-sub: thread::join ID | Waits for a joinable thread to end.
-sub: thread::preserve ?ID? | Adds a reference.
-sub: thread::release ?-wait? ?ID? | Takes a reference away.
+syn: thread::COMMAND ?ARG ...?
+sub: thread::create ?-joinable? ?-preserved? ?-isolation LEVEL? ?-guest GUEST? ?-files host|root? ?-write PATHS? ?-caps LIST? ?-compute UNITS? ?-meter NAME? ?--? ?SCRIPT? | Starts a new thread that runs a script, and gives its id.
+sub: thread::send ?-async? ?-head? ID SCRIPT ?VARNAME? | Runs a script in another thread and gives its result.
+sub: thread::broadcast SCRIPT | Sends a script to each other thread of the group.
+sub: thread::wait | Serves the messages of the thread until a release ends it.
+sub: thread::id | Gives the id of the calling thread.
+sub: thread::names | Gives the ids of the threads of the group.
+sub: thread::exists ID | Tests if a thread runs.
+sub: thread::join ID | Waits for the end of a joinable thread and gives its exit status.
+sub: thread::preserve ?ID? | Adds one to the reference count of a thread.
+sub: thread::release ?-wait? ?ID? | Subtracts one from the reference count of a thread.
 sub: thread::cancel ?-unwind? ID ?RESULT? | Stops the script that runs in a thread.
-sub: thread::unwind | Ends thread::wait of this thread.
-sub: thread::exit ?STATUS? | Ends this thread.
-sub: thread::configure ID ?OPTION? ?VALUE? | The options of a thread, such as -eventmark.
-sub: thread::errorproc ?PROC? | The proc for errors of scripts of -async sends.
-sub: thread::transfer ID CHANNEL | Moves a channel to a thread.
-sub: thread::mutex create|destroy|lock|unlock ?ID? | Mutexes.
-sub: thread::eval ?-lock MUTEX? SCRIPT | Runs SCRIPT with a mutex locked.
-== tsv tsv::append tsv::array tsv::exists tsv::get tsv::handlers tsv::incr tsv::keyldel tsv::keylget tsv::keylkeys tsv::keylset tsv::lappend tsv::lindex tsv::linsert tsv::llength tsv::lock tsv::lpop tsv::lpush tsv::lrange tsv::lreplace tsv::lsearch tsv::lset tsv::move tsv::names tsv::object tsv::pop tsv::set tsv::unset
-syn: tsv::set array element ?value?
-sub: tsv::set ARRAY ELEMENT ?VALUE? | Sets or gives a value.
-sub: tsv::get ARRAY ELEMENT ?VAR? | The value.
-sub: tsv::exists ARRAY ?ELEMENT? | 1 when it exists.
-sub: tsv::unset ARRAY ?ELEMENT ...? | Removes elements or the array.
-sub: tsv::incr ARRAY ELEMENT ?N? | Adds to an integer.
-sub: tsv::append ARRAY ELEMENT VALUE ... | Adds text.
-sub: tsv::lappend ARRAY ELEMENT VALUE ... | Adds list elements.
-sub: tsv::pop ARRAY ELEMENT | The value, and removes it.
-sub: tsv::move ARRAY OLD NEW | Gives an element a new name.
-sub: tsv::names ?PATTERN? | The names of the arrays.
-sub: tsv::array set|get|names|size|reset ARRAY ... | Commands on a whole array.
-sub: tsv::lock ARRAY ARG ?ARG ...? | Runs a script with the lock of the array.
-sub: tsv::keylset ARRAY ELEMENT KEY VALUE | Keyed lists: keylget, keylkeys, and keyldel go with it.
-sub: tsv::object ARRAY ELEMENT | A command for one element.
-sub: tsv::handlers | The names of the storage handlers.
+sub: thread::unwind | Ends the wait of the calling thread.
+sub: thread::exit ?STATUS? | Ends the calling thread.
+sub: thread::configure ID | Reads or sets the options of a thread.
+sub: thread::configure ID OPTION | Reads or sets the options of a thread.
+sub: thread::configure ID OPTION VALUE ?OPTION VALUE ...? | Reads or sets the options of a thread.
+sub: thread::errorproc ?PROC? | Sets or gives the proc that gets the errors of the threads.
+sub: thread::transfer ID CHANNEL | Moves a channel to another thread.
+sub: thread::detach CHANNEL | Removes a channel from the calling thread for an attach in another thread.
+sub: thread::attach CHANNEL | Puts a detached channel in the calling thread.
+sub: thread::mutex create ?-recursive? | Makes, locks, unlocks, and removes the mutexes of the group.
+sub: thread::mutex lock MUTEX | Makes, locks, unlocks, and removes the mutexes of the group.
+sub: thread::mutex unlock MUTEX | Makes, locks, unlocks, and removes the mutexes of the group.
+sub: thread::mutex destroy MUTEX | Makes, locks, unlocks, and removes the mutexes of the group.
+sub: thread::rwmutex create | Makes and locks the read and write mutexes of the group.
+sub: thread::rwmutex rlock MUTEX | Makes and locks the read and write mutexes of the group.
+sub: thread::rwmutex wlock MUTEX | Makes and locks the read and write mutexes of the group.
+sub: thread::rwmutex unlock MUTEX | Makes and locks the read and write mutexes of the group.
+sub: thread::rwmutex destroy MUTEX | Makes and locks the read and write mutexes of the group.
+sub: thread::cond create | Makes and uses the condition variables of the group.
+sub: thread::cond wait COND MUTEX ?MS? | Makes and uses the condition variables of the group.
+sub: thread::cond notify COND | Makes and uses the condition variables of the group.
+sub: thread::cond destroy COND | Makes and uses the condition variables of the group.
+sub: thread::eval ?-lock MUTEX? ARG ?ARG ...? | Runs a script while the calling thread holds a mutex.
 == tpool tpool::cancel tpool::create tpool::get tpool::names tpool::post tpool::preserve tpool::release tpool::resume tpool::suspend tpool::wait
-syn: tpool::create ?-minworkers N? ?-maxworkers N? ?-idletime S? ?-initcmd SCRIPT? ?-exitcmd SCRIPT?
-sub: tpool::create ?OPTIONS? | A new pool, and its id.
-sub: tpool::post ?-detached? ?-nowait? POOL SCRIPT | Gives a job to the pool, and its job id.
-sub: tpool::wait POOL JOBLIST ?VAR? | Waits for one job of the list to end, and gives the ids of the jobs that ended.
-sub: tpool::get POOL JOB | The result of a job that ended.
-sub: tpool::cancel POOL JOBLIST ?VAR? | Removes jobs that have not started.
-sub: tpool::suspend POOL | Stops the start of new jobs.
-sub: tpool::preserve POOL | Adds a reference.
-sub: tpool::names | The ids of the pools.
+syn: tpool::COMMAND ?ARG ...?
+sub: tpool::create ?-minworkers N? ?-maxworkers N? ?-idletime SECONDS? ?-initcmd SCRIPT? ?-exitcmd SCRIPT? | Makes a new thread pool and gives its id.
+sub: tpool::post ?-detached? ?-nowait? POOL SCRIPT | Gives a job to a pool and gives its job id.
+sub: tpool::wait POOL JOBS ?VARNAME? | Waits until a job of a list ends, and gives the jobs that ended.
+sub: tpool::get POOL JOB ?VARNAME? | Gives the result of a job that ended, and forgets the job.
+sub: tpool::cancel POOL JOBS ?VARNAME? | Removes jobs of a pool that did not start.
+sub: tpool::suspend POOL | Stops the start of new jobs of a pool.
+sub: tpool::resume POOL | Starts the jobs of a suspended pool again.
+sub: tpool::preserve POOL | Adds one to the reference count of a pool.
+sub: tpool::release POOL | Subtracts one from the reference count of a pool, and ends the pool at 0.
+sub: tpool::names | Gives the ids of the pools of the group.
+== tsv tsv::append tsv::array tsv::exists tsv::get tsv::handlers tsv::incr tsv::keyldel tsv::keylget tsv::keylkeys tsv::keylset tsv::lappend tsv::lindex tsv::linsert tsv::llength tsv::lock tsv::lpop tsv::lpush tsv::lrange tsv::lreplace tsv::lsearch tsv::lset tsv::move tsv::names tsv::object tsv::pop tsv::set tsv::unset
+syn: tsv::COMMAND ARRAY ?ARG ...?
+sub: tsv::set ARRAY ELEMENT ?VALUE? | Sets or gives the value of an element of a shared array.
+sub: tsv::get ARRAY ELEMENT ?VARNAME? | Gives the value of an element of a shared array.
+sub: tsv::exists ARRAY ELEMENT | Tests if an element of a shared array exists.
+sub: tsv::unset ARRAY ?ELEMENT ...? | Removes elements of a shared array, or the whole array.
+sub: tsv::incr ARRAY ELEMENT ?N? | Adds an integer to an element of a shared array.
+sub: tsv::append ARRAY ELEMENT VALUE ?VALUE ...? | Adds text to the end of an element of a shared array.
+sub: tsv::lappend ARRAY ELEMENT VALUE ?VALUE ...? | Adds elements to the end of a list in a shared array.
+sub: tsv::lindex ARRAY ELEMENT INDEX | Gives one element of a list in a shared array.
+sub: tsv::llength ARRAY ELEMENT | Gives the count of elements of a list in a shared array.
+sub: tsv::lrange ARRAY ELEMENT FIRST LAST | Gives a range of the elements of a list in a shared array.
+sub: tsv::linsert ARRAY ELEMENT INDEX VALUE ?VALUE ...? | Puts elements into a list in a shared array.
+sub: tsv::lreplace ARRAY ELEMENT FIRST LAST ?VALUE ...? | Replaces a range of a list in a shared array.
+sub: tsv::lsearch ARRAY ELEMENT ?MODE? PATTERN | Finds an element of a list in a shared array.
+sub: tsv::lset ARRAY ELEMENT INDEX ?INDEX ...? VALUE | Sets one element of a list in a shared array.
+sub: tsv::lpush ARRAY ELEMENT VALUE ?INDEX? | Puts one element into a list in a shared array, at the start by default.
+sub: tsv::lpop ARRAY ELEMENT ?INDEX? | Removes one element of a list in a shared array and gives it.
+sub: tsv::pop ARRAY ELEMENT | Gives the value of an element of a shared array and removes the element.
+sub: tsv::move ARRAY ELEMENT NEWNAME | Gives an element of a shared array a new name.
+sub: tsv::names ?PATTERN? | Gives the names of the shared arrays.
+sub: tsv::array set ARRAY LIST | Works on a whole shared array: set, reset, get, names, and size.
+sub: tsv::array reset ARRAY LIST | Works on a whole shared array: set, reset, get, names, and size.
+sub: tsv::array get ARRAY ?PATTERN? | Works on a whole shared array: set, reset, get, names, and size.
+sub: tsv::array names ARRAY ?PATTERN? | Works on a whole shared array: set, reset, get, names, and size.
+sub: tsv::array size ARRAY | Works on a whole shared array: set, reset, get, names, and size.
+sub: tsv::array isbound ARRAY | Works on a whole shared array: set, reset, get, names, and size.
+sub: tsv::lock ARRAY ARG ?ARG ...? | Runs a script while the calling thread holds the lock of a shared array.
+sub: tsv::keylset ARRAY ELEMENT KEY VALUE ?KEY VALUE ...? | Sets keys of a keyed list in a shared array.
+sub: tsv::keylget ARRAY ELEMENT ?KEY? ?VARNAME? | Gives the value of a key of a keyed list in a shared array.
+sub: tsv::keylkeys ARRAY ELEMENT ?KEY? | Gives the keys of a keyed list in a shared array.
+sub: tsv::keyldel ARRAY ELEMENT KEY ?KEY ...? | Removes keys of a keyed list in a shared array.
+sub: tsv::object ARRAY ELEMENT | Gives a command that runs the tsv commands on one element.
+sub: tsv::handlers | Gives the names of the storage handlers, which ztcl does not have.
+== auto_execok
+syn: auto_execok NAME
+== exec
+syn: exec ?-ignorestderr? ?-keepnewline? ?--? ARG ?ARG ...?
+syn: exec ?-vm VM | -isolation LEVEL ?VM OPTION ...?? ?--? ARG ?ARG ...?
+opt: -ignorestderr | Makes text on the error output of a program no error.
+opt: -keepnewline | Keeps the last newline of the output.
+opt: -- | Ends the options, so the next word is the first program.
+== exit
+syn: exit ?CODE?
+== http http::config http::geturl http::formatQuery http::quoteString http::reset http::wait http::status http::size http::code http::ncode http::meta http::data http::error http::cleanup http::register http::registerError http::unregister
+syn: http::SUBCOMMAND ?ARG ...?
+sub: http::geturl URL ?OPTION VALUE ...? | Sends an HTTP request and gives a token for the reply.
+sub: http::config | Reads or sets the defaults of each request.
+sub: http::config OPTION | Reads or sets the defaults of each request.
+sub: http::config OPTION VALUE ?OPTION VALUE ...? | Reads or sets the defaults of each request.
+sub: http::formatQuery ?KEY VALUE ...? | Encodes pairs of keys and values as the text of a form.
+sub: http::quoteString STRING | Encodes a string for a URL or a query.
+sub: http::status TOKEN | Gives the status of a request.
+sub: http::ncode TOKEN | Gives the numeric code of the reply, such as 200 or 404.
+sub: http::code TOKEN | Gives the status line of the reply.
+sub: http::data TOKEN | Gives the body of the reply.
+sub: http::meta TOKEN | Gives the headers of the reply as a dictionary.
+sub: http::size TOKEN | Gives the count of bytes of the body that came.
+sub: http::error TOKEN | Gives the error of a failed request.
+sub: http::wait TOKEN | Waits for the end of a request and gives its status.
+sub: http::reset TOKEN ?WHY? | Stops a request that has not ended.
+sub: http::cleanup TOKEN | Frees the state of a request.
+sub: http::register PROTOCOL PORT COMMAND | Adds a protocol of URLs with its default port and the command that opens its socket.
+sub: http::unregister PROTOCOL | Removes a protocol of URLs.
+sub: http::registerError SOCKET ?MESSAGE? | Keeps or gives an error message for a socket.
+== msgcat msgcat::mc msgcat::mclocale msgcat::mcmset msgcat::mcset msgcat::mcexists msgcat::mcload msgcat::mcmax msgcat::mcpreferences msgcat::mcflset msgcat::mcflmset msgcat::mcunknown msgcat::mcloadedlocales msgcat::mcpackagelocale msgcat::mcpackageconfig msgcat::mcforgetpackage
+syn: msgcat::mc SRC ?ARG ...?
+syn: msgcat::COMMAND ?ARG ...?
+sub: msgcat::mc SRC ?ARG ...? | Gives the translation of a text for the current locale.
+sub: msgcat::mclocale ?LOCALE? | Gives the current locale, or sets it.
+sub: msgcat::mcpreferences | Gives the current locale and its parents, in the order of a lookup.
+sub: msgcat::mcset LOCALE SRC ?TRANSLATION? | Adds a translation of one text for a locale.
+sub: msgcat::mcmset LOCALE PAIRS | Adds the translations of a list of texts for a locale.
+sub: msgcat::mcflset SRC ?TRANSLATION? | Adds a translation for the locale of the file that mcload reads.
+sub: msgcat::mcflmset PAIRS | Adds a list of translations for the locale of the file that mcload reads.
+sub: msgcat::mcload FOLDER | Sources the message file of each loaded locale from a folder.
+sub: msgcat::mcexists ?-exactnamespace? ?-exactlocale? SRC | Tests whether a text has a translation.
+sub: msgcat::mcmax ?SRC ...? | Gives the length of the longest translation of a list of texts.
+sub: msgcat::mcunknown LOCALE SRC ?ARG ...? | Gives the result of mc for a text with no translation.
+sub: msgcat::mcloadedlocales loaded | Lists the loaded locales, or forgets the ones that are not in use.
+sub: msgcat::mcloadedlocales clear | Lists the loaded locales, or forgets the ones that are not in use.
+sub: msgcat::mcpackagelocale set ?LOCALE? | Gives the namespace of the caller a locale of its own.
+sub: msgcat::mcpackagelocale get|preferences|loaded|isset|unset|clear | Gives the namespace of the caller a locale of its own.
+sub: msgcat::mcpackagelocale present LOCALE | Gives the namespace of the caller a locale of its own.
+sub: msgcat::mcpackageconfig get|isset|unset OPTION | Reads or sets an option of the package of the namespace of the caller.
+sub: msgcat::mcpackageconfig set OPTION VALUE | Reads or sets an option of the package of the namespace of the caller.
+sub: msgcat::mcforgetpackage | Removes the translations and the options of the namespace of the caller.
+== pid
+syn: pid ?CHANNEL?
+== platform::generic platform::identify platform::patterns
+syn: platform::generic
+sub: platform::identify | Gives the identifier of the host, the same as platform::generic.
+sub: platform::patterns ID | Gives the identifiers that a package built for an identifier can run on.
+== tcl::OptProc tcl::OptKeyRegister tcl::OptKeyDelete tcl::OptKeyParse tcl::OptKeyError tcl::OptParse tcl::OptProcArgGiven tcl::OptCheckType tcl::Lempty tcl::Lget tcl::Lvarset tcl::Lvarset1 tcl::Lvarincr tcl::Lvarpop tcl::Lassign tcl::SetMax tcl::SetMin
+syn: tcl::OptProc NAME DESCRIPTION BODY
+sub: tcl::OptKeyRegister DESCRIPTION ?KEY? | Keeps a description of arguments under a key, for tcl::OptKeyParse.
+sub: tcl::OptKeyParse KEY ARGLIST | Parses a list of words with a kept description, and sets a variable for each item.
+sub: tcl::OptParse DESCRIPTION ARGLIST | Parses a list of words with a description, and sets a variable for each item.
+sub: tcl::OptKeyDelete KEY | Removes a kept description.
+sub: tcl::OptKeyError PREFIX KEY | Gives an error with a text and the table of the items of a description.
+sub: tcl::OptProcArgGiven NAME | In a proc of tcl::OptProc, tells whether the call gave a flag or a parameter.
 == info
 syn: info subcommand ?arg ...?
 sub: info commands ?PATTERN? | The names of the commands.
@@ -622,38 +1006,6 @@ sub: info errorstack ?INTERP? | The -errorstack of the last error: INNER and the
 sub: info coroutine | The full name of the running coroutine, or an empty string.
 sub: info class SUBCOMMAND CLASS ?arg ...? | Facts about a TclOO class, as info class of Tcl 8.6.
 sub: info object SUBCOMMAND OBJECT ?arg ...? | Facts about a TclOO object, as info object of Tcl 8.6.
-== clock
-syn: clock subcommand ?arg ...?
-sub: clock seconds | The seconds since the epoch.
-sub: clock milliseconds | The milliseconds since the epoch.
-sub: clock microseconds | The microseconds since the epoch.
-sub: clock clicks ?-milliseconds|-microseconds? | A counter for time spans.
-sub: clock format SECONDS ?-format FMT? ?-gmt BOOL? ?-timezone ZONE? ?-locale L? | The time as text.
-sub: clock scan TEXT ?-format FMT? ?-gmt BOOL? ?-timezone ZONE? ?-base SECONDS? | The seconds of a time in text.
-sub: clock add SECONDS ?COUNT UNIT ...? ?-gmt BOOL? ?-timezone ZONE? | The seconds after adding days, months, and other units.
-== http http::config http::geturl http::formatQuery http::quoteString http::reset http::wait http::status http::size http::code http::ncode http::meta http::data http::error http::cleanup http::register http::registerError http::unregister
-syn: http::geturl url ?-option value ...?
-== tcl::OptProc tcl::OptKeyRegister tcl::OptKeyDelete tcl::OptKeyParse tcl::OptKeyError tcl::OptParse tcl::OptProcArgGiven tcl::OptCheckType tcl::Lempty tcl::Lget tcl::Lvarset tcl::Lvarset1 tcl::Lvarincr tcl::Lvarpop tcl::Lassign tcl::SetMax tcl::SetMin
-syn: tcl::OptProc name description body
-== platform::generic platform::identify platform::patterns
-syn: platform::generic
-syn: platform::identify
-syn: platform::patterns identifier
-== msgcat msgcat::mc msgcat::mclocale msgcat::mcmset msgcat::mcset msgcat::mcexists msgcat::mcload msgcat::mcmax msgcat::mcpreferences msgcat::mcflset msgcat::mcflmset msgcat::mcunknown msgcat::mcloadedlocales msgcat::mcpackagelocale msgcat::mcpackageconfig msgcat::mcforgetpackage
-syn: msgcat::mc src ?arg ...?
-== exec
-syn: exec ?-option ...? arg ?arg ...?
-opt: -ignorestderr | Output on the error stream is not an error.
-opt: -keepnewline | Keeps the last newline of the output.
-opt: -vm VM | Runs the pipeline in the running guest VM of ztcl::vm, through its agent, and needs the vm capability.
-opt: -isolation LEVEL | none (the default) runs host programs.
-opt: -- | Ends the options.
-== pid
-syn: pid ?fileId?
-== auto_execok
-syn: auto_execok name
-== exit
-syn: exit ?returnCode?
 == ztcl::agent
 syn: ztcl::agent SUBCOMMAND ?ARG ...?
 sub: ztcl::agent run ?-option value ...? | Runs the loop of the model and gives a dict of the result, the log, and the counts.
@@ -719,6 +1071,25 @@ opt: -subtitle TEXT | Gives the subtitle, 0 to 256 bytes.
 opt: -body TEXT | Gives the body, 0 to 4,096 bytes.
 == ztcl::open
 syn: ztcl::open URL-OR-PATH
+== ztcl::pdf
+syn: ztcl::pdf SUBCOMMAND ?ARG ...?
+sub: ztcl::pdf create ?-compress BOOLEAN? | Makes a new empty document and gives its handle.
+sub: ztcl::pdf font DOC BYTES | Adds a TrueType font to a document and gives its number.
+sub: ztcl::pdf page DOC ?WIDTH HEIGHT? | Adds a page to a document and gives its number.
+sub: ztcl::pdf text DOC PAGE FONT SIZE X Y STRING ?-color RGB? ?-ligatures BOOLEAN? | Shows a line of text on a page and gives its width.
+sub: ztcl::pdf measure DOC FONT SIZE STRING | Gives the width of a string in a font of a document.
+sub: ztcl::pdf rect DOC PAGE X Y WIDTH HEIGHT ?-fill RGB? | Fills a rectangle on a page.
+sub: ztcl::pdf line DOC PAGE X0 Y0 X1 Y1 ?-width W? ?-color RGB? | Strokes a straight line on a page.
+sub: ztcl::pdf image DOC BYTES | Adds a PNG or JPEG image to a document and gives its number and size.
+sub: ztcl::pdf place DOC PAGE IMAGE X Y WIDTH HEIGHT | Shows an image of a document in a rectangle of a page.
+sub: ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -uri URL | Makes a rectangle of a page a link to a URL or to a named place of the document.
+sub: ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -dest NAME | Links the rectangle to a place of the document that dest names.
+sub: ztcl::pdf dest DOC NAME PAGE X Y | Names a place of a document, for a link with -dest.
+sub: ztcl::pdf outline DOC TITLE LEVEL PAGE Y | Adds an entry to the outline of a document: the bookmarks of a reader.
+sub: ztcl::pdf info DOC KEY VALUE | Sets the title, the author, the subject, or the keywords of a document.
+sub: ztcl::pdf bytes DOC | Gives the bytes of the PDF file of a document.
+sub: ztcl::pdf pages DOC | Gives the count of pages of a document.
+sub: ztcl::pdf delete DOC | Frees a document and its handle.
 == ztcl::probe
 syn: ztcl::probe SUBCOMMAND ?ARG ...?
 sub: ztcl::probe add -proc NAME ?-line N? ?OPTION VALUE ...? | Adds a probe and gives its id.
@@ -834,6 +1205,18 @@ sub: ztcl::text bounds ?-unit grapheme|word|sentence? STRING | Gives the charact
 == ztcl::tls ztcl::tls::socket
 syn: ztcl::tls socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? HOST PORT
 sub: ztcl::tls socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? HOST PORT | Opens the connection and gives the name of the channel.
+== ztcl::typeset
+syn: ztcl::typeset SUBCOMMAND ?ARG ...?
+sub: ztcl::typeset break TEXT -width W ?OPTION VALUE ...? | Breaks a paragraph into lines and gives each line with the x position of each word.
+sub: ztcl::typeset justify TEXT -width COLUMNS ?OPTION VALUE ...? | Gives a text as justified lines of characters, for a terminal.
+sub: ztcl::typeset svg TEXT -width W -font FONT ?OPTION VALUE ...? | Gives an SVG image of a paragraph in a font.
+sub: ztcl::typeset hyphenate WORD ?-lang LANG? | Gives a word with a hyphen at each place where it can break.
+sub: ztcl::typeset pages COUNTS -lines N ?-columns C? ?-gap G? | Places paragraphs in columns and pages with no widow and no orphan line.
+sub: ztcl::typeset font load BYTES | Loads a TrueType font from the bytes of its file and gives its handle.
+sub: ztcl::typeset font metrics FONT SIZE | Gives a dict of the metrics of a font at a size.
+sub: ztcl::typeset font measure FONT SIZE STRING | Gives the width of a string in a font, in points.
+sub: ztcl::typeset markdown DOC TEXT -fonts FONTS ?-style STYLE? ?-run PREFIX? | Lays out Markdown text into new pages of a PDF document and gives a dict of counts.
+sub: ztcl::typeset book DOC CHAPTERS -fonts FONTS ?-style STYLE? ?-run PREFIX? | Lays out a list of Markdown chapters into new pages of a PDF document.
 == ztcl::vt
 syn: ztcl::vt SUBCOMMAND ?ARG ...?
 sub: ztcl::vt new ?-size {COLS ROWS}? ?-scrollback LINES? | Makes a terminal and gives its handle.
@@ -879,33 +1262,3 @@ sub: ztcl::watch add ?-recursive? PATH | Starts a watch of a folder and gives it
 sub: ztcl::watch changes WATCHER | Gives the events that wait, as a list of pairs of a kind and a path.
 sub: ztcl::watch fd WATCHER | Gives the descriptor that an embedder can wait on.
 sub: ztcl::watch remove WATCHER | Stops a watch.
-== ztcl::pdf
-syn: ztcl::pdf subcommand ?arg ...?
-sub: create ?-compress bool? | Makes a document and gives its handle.
-sub: font doc bytes | Adds a TrueType font and gives its number.
-sub: page doc ?width height? | Adds a page and gives its number.
-sub: text doc page font size x y string ?-color rgb? ?-ligatures bool? | Shows text and gives its width.
-sub: measure doc font size string | Gives the width of a string in points.
-sub: rect doc page x y width height ?-fill rgb? | Fills a rectangle.
-sub: line doc page x0 y0 x1 y1 ?-width w? ?-color rgb? | Strokes a line.
-sub: image doc bytes | Adds a PNG or JPEG image and gives {number width height}.
-sub: place doc page image x y width height | Shows an image in a rectangle.
-sub: link doc page x0 y0 x1 y1 -uri url|-dest name | Makes a rectangle a link.
-sub: dest doc name page x y | Names a place for a link.
-sub: outline doc title level page y | Adds an entry to the outline.
-sub: info doc key value | Sets the Title, Author, Subject, or Keywords.
-sub: bytes doc | Gives the bytes of the PDF file.
-sub: pages doc | Gives the count of pages.
-sub: delete doc | Frees the document.
-== ztcl::typeset
-syn: ztcl::typeset subcommand ?arg ...?
-sub: break text -width w ?options? | Gives the lines of a paragraph, with the x position of each word.
-sub: justify text -width columns ?options? | Gives justified lines of characters, for a terminal.
-sub: svg text -width w -font font ?options? | Gives an SVG image of a paragraph.
-sub: hyphenate word ?-lang en-us? | Gives the word with a hyphen at each place where it can break.
-sub: pages counts -lines n ?-columns c? ?-gap g? | Places paragraphs in columns and pages with no widow or orphan line.
-sub: font load bytes | Loads a TrueType font and gives its handle.
-sub: font metrics font size | Gives the metrics of a font at a size.
-sub: font measure font size string | Gives the width of a string in points.
-sub: markdown doc text -fonts dict ?-style dict? ?-run prefix? | Lays out Markdown into new pages of a document.
-sub: book doc chapters -fonts dict ?-style dict? ?-run prefix? | Lays out a list of Markdown chapters into new pages of a document.

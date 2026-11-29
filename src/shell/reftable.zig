@@ -167,7 +167,11 @@ test "the page of ztcl doc has the synopsis, the subcommands, and the options" {
     // Another name of an entry gives the same page.
     const all = try allNames(a);
     try std.testing.expect(all.len > 100);
-    try std.testing.expectEqualStrings("string", all[0]);
+    // The table starts with the area of strings.
+    try std.testing.expectEqualStrings("append", all[0]);
+    var has_string = false;
+    for (all) |n| has_string = has_string or std.mem.eql(u8, n, "string");
+    try std.testing.expect(has_string);
     for (all) |n| try std.testing.expect(try page(a, n) != null);
 }
 
