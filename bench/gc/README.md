@@ -1,6 +1,6 @@
 # The benchmarks of the collector
 
-The scripts of this folder measure the collector of ztcl (ztcl#526) with the counts of [`ztcl::gc stats`](../../docs/modules/gc.md). `run.tcl` runs each script in a process of its own with fresh counts, and prints a table with the median of each count:
+The scripts of this folder measure the collector of ztcl (ztcl#526) with the counts of [`ztcl::gc stats`](https://beetlebug.org/ztcl/modules/gc/). `run.tcl` runs each script in a process of its own with fresh counts, and prints a table with the median of each count:
 
 ```sh
 zig build -Doptimize=ReleaseFast

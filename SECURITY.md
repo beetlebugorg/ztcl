@@ -1,18 +1,141 @@
 # Security
 
-ztcl is experimental. Do not use it as the only barrier around hostile scripts.
+ztcl is experimental, and this version is a beta. Do not use it as the only barrier around hostile scripts. To report a vulnerability, see [Report a vulnerability](#report-a-vulnerability).
 
-## The sandbox
+In short:
 
-- By default, a script has no command for files, sockets, processes, timers, or the clock.
-- An embedder can turn on capabilities. `file` and channels stay inside one root folder. `socket` reaches only the addresses that the network policy of the embedder allows. The default policy is loopback only.
-- The capability `exec` is not part of the sandbox. A process that a script starts is outside the root folder and outside each limit. Turn it on only for scripts that you trust as much as the user account. See [the rules of `exec`](#the-rules-of-exec).
-- The compute limit bounds the compute units of a script, and so its CPU time. See [the CPU time of a compute unit](#the-cpu-time-of-a-compute-unit). The embedder must set `compute_limit`. The default has no limit.
-- `mem_limit` limits memory. The heap of an interpreter and its children has a hard cap: twice the `mem_limit` of the root interpreter. The counter of the heap refuses each request that goes above the cap, so a command that builds a large result stops before the allocation. Each command and loop pass checks the limit itself. So one command can go above the limit by at most the limit. Both cases stop the script with the same error, and `catch` cannot catch it. A memory error can leave live data above the limit. The next top-level eval then runs with only the hard cap until a collection brings the count below the limit. With the collector on, the place of the error can differ between two runs. A collection runs only at a safe point. If it cannot run, no block is freed, and the limit still stops the script.
-- Nesting limits protect the native stack.
-- The capability `thread` is off by default, and only the embedder can turn it on. A child interpreter never has it. Each thread has its own compute limit and memory limit, and the group has `max_threads`, `total_compute`, and `total_mem` (see [threads](docs/threads.md#the-capability-and-the-limits)). A thread that passes a limit stops alone. A stop or a cancel from another thread sets a flag and stores zero in the memory limit of the target, so the next safe point of the target sees it. The host stops and joins each thread when it ends. A thread in a loop with no safe point delays that stop, so set a compute limit for untrusted scripts. No value crosses threads by pointer. `tools/tsan.sh` runs the thread tests under ThreadSanitizer.
-- The JIT is off by default, and only the embedder can turn it on. It makes machine code from bytecode that a script shapes, so it adds risk. A verifier checks each bytecode before a compile. No page is writable and executable at once, no value of a script is an immediate operand, and the compute limit and the memory limit hold in machine code. See [the JIT plan](docs/dev/jit.md#security).
-- Tests check each security rule of the JIT. `tools/jit-scan.sh` searches the machine code for the constants of a script, checks the bounds and the JIT memory limit, and checks that no mapping is writable and executable after a test file. Unit tests check the entry checks of `jit.enter`, the size of the JIT frame, code with no absolute address, and the free of the region. `zig build jit-fuzz` compares random programs in the interpreter and in the JIT, and fuzzes the assembler and the verifier. The stress modes of `--jit-stress` force the rare paths of the compiler.
+- A script gets no host access by default. The embedder turns on each capability by name.
+- The compute limit, the memory limit, the nesting limits, and the native stack limit stop a script. A new interpreter of the library has no compute limit and no memory limit, so the embedder must set them.
+- `exec`, `launch`, and `cext` are not sandboxed. A program that `exec` starts has the full power of the user.
+- An isolated thread adds the sandbox of the system (`process`) or a Linux guest (`vm`).
+- The JIT is on by default, so a script shapes machine code.
+
+## The trust boundary
+
+The embedder is the program that creates the interpreter: the `ztcl` runner, a Zig program, a C program on libztcl, or a web page. The embedder is trusted. These are not trusted:
+
+- A script.
+- A WebAssembly module that a script runs with `ztcl::wasm`.
+- A program in a guest of `ztcl::vm`, and the code of an isolated thread.
+
+A program that `exec` starts is outside this model. It runs with the full power of the user.
+
+With no capability on, a script can never do these things:
+
+- Open, read, write, or list a file of the host.
+- Open a socket, or resolve a host name.
+- Start a process, or load a C library.
+- Read the clock, a timer, the environment, or the entropy of the system.
+- Create a thread, a child interpreter, or a guest.
+
+The only output of a script is `puts`, and it goes to a callback of the embedder. With no capability on, the output depends only on the script, its inputs, and the noise seed.
+
+The embedder turns on each capability by name: `--allow NAME,NAME` in the runner, or `Interp.allow` in Zig. The embedder also sets the limits.
+
+## Capabilities
+
+Each capability is off in a new interpreter, in the library, in the WebAssembly build, and in the `ztcl` runner. A child interpreter never has more capabilities than its parent. The names are the names of `--allow` and of `Interp.Capability` (`src/interp.zig`). The docs build checks that this table has each name of that enum.
+
+| Capability | What it adds | Default |
+|---|---|---|
+| `package` | The full `package` command: `package require` of Tcl packages from `auto_path`. | Off. A build with modules has a small `package` that loads only the built-in modules from memory. |
+| `interp` | `interp create` and child interpreters. | Off |
+| `clock` | `clock`, `time`, and `timerate`. The time comes from a callback of the embedder. | Off |
+| `channels` | `open`, `source`, `read`, `gets`, `puts` to a channel, `chan`, and the other channel commands. `open` and `source` reach files. | Off |
+| `file` | `file`, `glob`, `cd`, and `pwd`. | Off |
+| `embedded` | Reads of the zip mounts of a program of `ztcl build` (`//zipfs:/`). A path outside a mount is an error. | Off |
+| `event` | `after`, `vwait`, `update`, and `fileevent`. | Off |
+| `socket` | `socket`, inside the network policy of the embedder. | Off. The policy is `loopback` when it is on. |
+| `exec` | `exec`, `pid`, command pipelines, and `ztcl::pty`. Not sandboxed. | Off |
+| `random` | Entropy of the system for `random_get` of the WASI imports of `ztcl::wasm`. | Off |
+| `env` | The name of the host for `info hostname`, and `ztcl::win::folder` on Windows. | Off |
+| `sqlite` | No command in this version. | Off |
+| `thread` | `thread::*`, `tsv::*`, and `tpool::*`. | Off |
+| `launch` | `ztcl::open`: a URL or a file in the default app of the host. The app is not sandboxed. | Off |
+| `registry` | `ztcl::win::registry`, for the keys of a list only. | Off |
+| `credential` | `ztcl::win::credential`, for the services of a list only. | Off |
+| `keychain` | `ztcl::mac::keychain`, for the services of a list only. | Off |
+| `defaults` | `ztcl::mac::defaults`, for the domains of a list only. | Off |
+| `notify` | `ztcl::notify`: a notification of the system. | Off |
+| `vm` | `ztcl::vm`, `exec -isolation vm`, and `thread::create -isolation vm`. | Off |
+| `vm_downgrade` | `-allow-downgrade` of `ztcl::vm image install` and `image fetch`. | Off |
+| `cext` | `load` of Tcl C packages, in a build with `-Dcext`. The code of a package is not sandboxed. | Off |
+| `meter` | `ztcl::meter`, `ztcl::gc`, and `-meter` of `thread::create` and `interp create`. The counts of time make a script nondeterministic. | Off |
+
+[Limits and capabilities](docs/limits.md#capabilities) has the policy of the host for each capability, and [Embed in Zig](docs/embedding.md#capabilities) has the data that each one needs.
+
+These unit tests prove that the commands are absent by default:
+
+- `the optional commands are absent by default` (`src/tests.zig`): `interp`, `clock`, `file`, `open`, `socket`, `exec`, `after`, `source`, `load`, `ztcl::open`, `ztcl::notify`, and the commands of Windows and macOS.
+- `socket accepts only loopback addresses by default` (`src/tests.zig`).
+- `the default interpreter has no thread commands` (`src/thread_tests.zig`).
+- `the default interpreter has no ztcl::meter` and `the default interpreter has no ztcl::gc` (`src/meter_tests.zig`).
+- `vfs: zipfs is absent by default` (`src/vfs_tests.zig`).
+- `ztcl::pty is absent without exec` (`src/pty_tests.zig`) and `ztcl::watch is absent without file` (`src/watch_tests.zig`).
+- `cext: load needs the capability cext` (`src/cext/cext.zig`).
+- `ztcl::vm: the capability, the jail of its paths, and the limits` (`src/tests.zig`) and `ztcl::wasm::host: the family vm is absent by default` (`src/wasmrt/host_tests.zig`).
+- `info hostname gives localhost with no capability` (`src/tests.zig`).
+
+## Limits
+
+| Limit | What it bounds | Default |
+|---|---|---|
+| The compute limit | The CPU work of a script, in compute units. At the limit, the script stops, and `catch` cannot catch the error. | No limit in the library and in the runner. Runner: `--compute N`. Zig: `Interp.compute_limit`. |
+| The memory limit | The heap of an interpreter and its children. The heap never goes above twice the limit. | No limit in the library. 2 GiB in the runner. Runner: `--mem BYTES`. Zig: `Interp.mem_limit`. |
+| Nesting | 600 levels of calls and 2,000 levels of nested scripts. | Zig: `Interp.max_depth` and `Interp.max_nest`. |
+| The native stack | 5 MiB of native stack for nested scripts, so that a deep script stops with an error before the stack ends. | Zig: `Interp.max_native`. |
+| Threads | 8 threads, 256 MiB for each thread, and 1 GiB for the group. | [Threads](docs/threads.md#the-capability-and-the-limits) |
+
+[Limits and capabilities](docs/limits.md) defines a compute unit. [The CPU time of a compute unit](#the-cpu-time-of-a-compute-unit) gives the bound on the work of one compute unit.
+
+The memory limit has these rules:
+
+- The counter of the heap refuses each request above the hard cap, so a command that builds a large result stops before the allocation.
+- Each command and each loop pass checks the limit itself, so one command can go above the limit by at most the limit.
+- A memory error can leave live data above the limit. The next top-level eval then runs with only the hard cap until a collection brings the count below the limit.
+- With the collector on, the place of the error can differ between two runs. A collection runs only at a safe point. If it cannot run, no block is freed, and the limit still stops the script.
+
+## Isolation levels
+
+`thread::create -isolation LEVEL` runs a thread at one of three levels. [Isolated threads](docs/isolation.md) has the details of each system.
+
+| Threat | `interp` (default) | `process` | `vm` |
+|---|---|---|---|
+| A script uses a capability that it does not have | The command does not exist. | The command does not exist. | The command does not exist. |
+| A script uses too much CPU or memory | The limits of the thread stop it. | The limits of the thread. The system also limits the memory of the child. | The limits of the thread, and the memory of the guest. |
+| A script finds a fault in ztcl, such as a memory error | The fault is in the process of the embedder. | The fault stays in the child process, in the sandbox of the system. | The fault stays in the guest. |
+| A C package (`cext`) | It runs with the rights of the process. | It runs in the child, in the sandbox of the system. | Not checked for this level. |
+| A program of `exec` | It has the full power of the user. | It runs in the sandbox of the system. A service outside the sandbox can still do work for it. | The thread has no `exec`. |
+| A fault in the kernel of the host | No sandbox of the system. | The sandbox depends on the kernel of the host. | The guest has its own kernel. A fault in the hypervisor or in the monitor of ztcl reaches the host. |
+
+At each level, a script that a thread sends to the parent runs in the parent with all of the power of the parent. A thread of `thread::create -caps LIST` with no `thread` in LIST has no `thread::send`. See [Sends back to the parent](docs/isolation.md#sends-back-to-the-parent).
+
+## Known limits
+
+- **`exec` is not sandboxed.** A process from `exec` runs outside the root folder and outside each limit, with the full power of the user. Turn it on only for scripts that you trust as much as the user account. `launch` and `cext` also run code outside the sandbox. See [the rules of `exec`](#the-rules-of-exec).
+- **Host mode reaches the real paths.** The `ztcl` runner uses the real paths of the host for `file` and the channels, as tclsh does, with symlinks followed. `--root DIR` keeps them inside one folder. An embedder gets a root folder unless it turns on host mode with `fsroot.setHost`.
+- **A wait uses no compute units.** The compute limit counts work. A wait for a program of `exec`, for a guest of `ztcl::vm exec`, for a read on a channel or a socket, or in `vwait` uses no compute units, so the compute limit does not end it. Use `--exec-timeout MS`, the `-timeout` of `ztcl::vm exec`, or a cancel from the embedder (`interp cancel`, `Interp.cancelEval`).
+- **The JIT is on by default.** The JIT compiles bytecode that a script shapes into machine code, so it adds attack surface. It is on when the build and the system have it. `--no-jit`, `Interp.disableJit`, or a build with `-Djit=false` turns it off. `ztcl::wasm` also compiles a module to machine code on x86-64 Linux and macOS, and `ztcl::wasm jit 0` turns that off.
+- **A thread with no safe point delays a stop.** A stop or a cancel from another thread sets a flag that the target reads at its next safe point. Set a compute limit for each thread of an untrusted script.
+- **A sandbox of a `process` thread has gaps.** On Linux, Landlock does not control a connection to a UNIX socket with a path. On macOS, the profile of a thread with `exec` allows Mach services. On Windows, `-files host` runs the child with no AppContainer. [Isolated threads](docs/isolation.md#programs-in-an-isolated-thread) has the details.
+- **A guest can reach the host on purpose.** A guest with `-net nat` reaches the host addresses that the network policy permits. A `-share` or a `-disk` with `rw` lets the guest change those files. See [Linux guests](docs/vm.md#the-security-model).
+- **`ztcl debug --mcp` runs the scripts of its client.** The tools run with the capabilities and the limits of the command line. Treat the MCP client as trusted.
+- **The web page is the embedder of the WebAssembly build.** The page grants each group of `web::` with `allow` in `ztcl-host.wasm`. See [Web APIs](docs/web/README.md).
+
+## The JIT
+
+The verifier checks each bytecode before a compile. No page is writable and executable at once, no value of a script is an immediate operand, and the compute limit and the memory limit hold in machine code. See [the JIT plan](docs/dev/jit.md#security).
+
+Tests check each security rule of the JIT:
+
+- `tools/jit-scan.sh` searches the machine code for the constants of a script, checks the bounds and the JIT memory limit, and checks that no mapping is writable and executable after a test file.
+- Unit tests check the entry checks of `jit.enter`, the size of the JIT frame, code with no absolute address, and the free of the region.
+- `zig build jit-fuzz` compares random programs in the interpreter and in the JIT, and fuzzes the assembler and the verifier.
+- The stress modes of `--jit-stress` force the rare paths of the compiler.
+
+## Threads
+
+The capability `thread` is off by default, and only the embedder can turn it on. A child interpreter never has it. Each thread has its own compute limit and memory limit, and the group has `max_threads`, `total_compute`, and `total_mem` (see [threads](docs/threads.md#the-capability-and-the-limits)). A thread that passes a limit stops alone. A stop or a cancel from another thread sets a flag and stores zero in the memory limit of the target, so the next safe point of the target sees it. The host stops and joins each thread when it ends. No value crosses threads by pointer. `tools/tsan.sh` runs the thread tests under ThreadSanitizer.
 
 ## The rules of `exec`
 
@@ -68,8 +191,17 @@ Some commands test each key or character against a set. A table makes each test 
 - `split` tests each byte in a bitmap of the 256 bytes.
 - `string trim`, `string trimleft`, and `string trimright` test each code point in a bitmap of the code points below 256, or in a hash table for the others. A long probe of the hash table uses one compute unit for each 64 slots, as in the table of a dict.
 
-## Report a problem
+## Report a vulnerability
 
-Use a private report through the GitHub **Security** tab of [beetlebugorg/ztcl](https://github.com/beetlebugorg/ztcl/security/advisories/new). Include a script that shows the problem.
+Send a private report through the GitHub **Security** tab of [beetlebugorg/ztcl](https://github.com/beetlebugorg/ztcl/security/advisories/new). Do not file a public issue or start a public Discussion.
 
-You can also write to [opensource@beetlebug.org](mailto:opensource@beetlebug.org). Put "security" in the subject, and do not file a public issue.
+You can also write to [opensource@beetlebug.org](mailto:opensource@beetlebug.org). Put "security" in the subject.
+
+Include these items:
+
+- The smallest script that shows the problem.
+- The output of `ztcl --version`, and the system and the CPU.
+- The command line or the embedder code: the capabilities, the limits, the root folder, and the isolation level.
+- What happened, and what you expected.
+
+The docs site publishes this file, `SECURITY.md` of the repository, as its [Security](https://beetlebug.org/ztcl/security/) page.

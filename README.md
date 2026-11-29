@@ -12,16 +12,16 @@ Modern Tcl for the AI era. ztcl is an alternative implementation of Tcl in Zig, 
 **Docs:** https://beetlebug.org/ztcl/ · **Playground:** https://beetlebug.org/ztcl/playground/
 
 - **Designed with AI in mind.** `ztcl::agent` runs an LLM agent loop in an isolated thread with tools that are Tcl commands. A thread can run in its own microVM. `ztcl debug` serves MCP tools to an agent.
-- **Measured on real tasks.** On 9 real-world tasks, ztcl is 1.8 times as fast as `tclsh` 8.6.16 at the median, and slower on one (base64 end to end). It is faster than Python 3.14 on 6 of 11 tasks, and slower on base64, CSV, a regex over a web log, and word frequency. Go is faster on 7 of 11, and Zig on all 11. [bench/compare](bench/compare/README.md) has the programs, and [Performance](docs/performance.md) has the charts. A 50 times speedup over `tclsh` holds only for a narrow micro benchmark: an integer loop in one proc.
+- **Measured on real tasks.** On 9 real-world tasks, ztcl is 1.8 times as fast as `tclsh` 8.6.16 at the median, and slower on one (base64 end to end). It is faster than Python 3.14 on 6 of 11 tasks, and slower on base64, CSV, a regex over a web log, and word frequency. Go is faster on 7 of 11, and Zig on all 11. [bench/compare](bench/compare/README.md) has the programs, and [Performance](https://beetlebug.org/ztcl/performance/) has the charts. A 50 times speedup over `tclsh` holds only for a narrow micro benchmark: an integer loop in one proc.
 - **A microVM for each thread.** `thread::create -isolation vm` runs a Tcl thread in its own Linux guest with no QEMU, on KVM, on Virtualization.framework, or on the Windows Hypervisor Platform. On KVM a guest thread starts in 9.6 ms. `-isolation process` runs a thread in the sandbox of the system. Put code that you do not trust in a VM.
 - **WebAssembly in two directions.** `ztcl compile --wasm` makes a module with a WebAssembly function for each proc of a script. `ztcl::wasm` is a wasm engine with its own JIT: it passes the full core spec suite and runs WASI programs of C, Rust, Zig, and TinyGo. A module can drive a native [ztk](https://github.com/beetlebugorg/ztk) window: the [demos](https://github.com/beetlebugorg/ztk-wasm-demos) have a spreadsheet and a vector app in Rust, Go, and JavaScript.
 - **A JIT.** Bytecode compiles to machine code for x86-64 and arm64 on Linux, macOS, and Windows.
 - **Batteries included.** TLS 1.3, an HTTP/2 server engine, JSON, a typesetter with PDF output, and a terminal emulator, with no C library.
-- **Safe by default.** A script has no file, socket, or process access until your program turns on a capability. The compute limit and the memory cap are exact.
+- **Safe by default.** A script has no file, socket, or process access until your program turns on a capability. The compute limit and the memory cap are exact. [Security model](https://beetlebug.org/ztcl/security/).
 - **Small.** One static binary. Its one dependency outside the Zig standard library is libghostty-vt, which the build compiles from source into the binary for `ztcl::vt`.
 - **Portable.** Linux, macOS, Windows, WebAssembly in the browser, and Node.js.
 - **One binary for your program.** `ztcl build` puts the runtime and your scripts in one static binary for Linux, macOS, or Windows.
-- **Made for code from an agent.** The [Learn course](docs/learn/01-read-a-command.md) teaches Tcl to review agent code, and the [command reference](docs/reference/README.md) and its `api.json` give an agent each synopsis, error, and capability.
+- **Made for code from an agent.** The [Learn course](https://beetlebug.org/ztcl/learn/01-read-a-command/) teaches Tcl to review agent code, and the [command reference](https://beetlebug.org/ztcl/reference/) and its `api.json` give an agent each synopsis, error, and capability.
 
 Coming, each in an open issue: the isolation levels `wasm` and `vm-confidential` for threads ([#209](https://github.com/beetlebugorg/ztcl/issues/209)), the rest of the WASI host ([#202](https://github.com/beetlebugorg/ztcl/issues/202)), and https with the HTTP/2 server ([#27](https://github.com/beetlebugorg/ztcl/issues/27)).
 
@@ -32,7 +32,7 @@ brew install beetlebugorg/tap/ztcl     # macOS and Linux
 npm install @beetlebug/ztcl            # WebAssembly, for the browser and Node.js
 ```
 
-[Install](docs/install.md) has the release binaries and the build from source.
+[Install](https://beetlebug.org/ztcl/install/) has the release binaries and the build from source.
 
 ## Example
 
@@ -54,16 +54,17 @@ fib.tcl:2: compute limit reached
 
 ## Documentation
 
-- [The ztcl program](docs/cli.md): each subcommand and each flag of the command line
-- [Quick start](docs/quickstart.md) and [the language](docs/language.md)
-- [Limits and capabilities](docs/limits.md), [threads](docs/threads.md), and [the JIT](docs/jit.md)
-- [Isolated threads](docs/isolation.md), [Linux guests](docs/vm.md) with `ztcl::vm`, and [sandboxed agents](docs/agents.md)
-- [Debugging](docs/debugging.md), [Tcl 9.1 and Tcl 8.6](docs/tcl91.md), and [TLS 1.3](docs/tls.md)
-- [Build a program](docs/build.md): one native binary for Linux, macOS, or Windows, from any host, with `ztcl build`
-- [Strip a program](docs/strip.md): a runtime with only the commands, capabilities, and modules that the scripts use, with `ztcl build --strip`
-- [Embed in Zig](docs/embedding.md) and [WebAssembly](docs/webassembly.md)
+- [The ztcl program](https://beetlebug.org/ztcl/cli/): each subcommand and each flag of the command line
+- [Quick start](https://beetlebug.org/ztcl/quickstart/) and [the language](https://beetlebug.org/ztcl/language/)
+- [Security model](https://beetlebug.org/ztcl/security/): what a script can reach, the limits, the isolation levels, and the known limits
+- [Limits and capabilities](https://beetlebug.org/ztcl/limits/), [threads](https://beetlebug.org/ztcl/threads/), and [the JIT](https://beetlebug.org/ztcl/jit/)
+- [Isolated threads](https://beetlebug.org/ztcl/isolation/), [Linux guests](https://beetlebug.org/ztcl/vm/) with `ztcl::vm`, and [sandboxed agents](https://beetlebug.org/ztcl/agents/)
+- [Debugging](https://beetlebug.org/ztcl/debugging/), [Tcl 9.1 and Tcl 8.6](https://beetlebug.org/ztcl/tcl91/), and [TLS 1.3](https://beetlebug.org/ztcl/tls/)
+- [Build a program](https://beetlebug.org/ztcl/build/): one native binary for Linux, macOS, or Windows, from any host, with `ztcl build`
+- [Strip a program](https://beetlebug.org/ztcl/strip/): a runtime with only the commands, capabilities, and modules that the scripts use, with `ztcl build --strip`
+- [Embed in Zig](https://beetlebug.org/ztcl/embedding/) and [WebAssembly](https://beetlebug.org/ztcl/webassembly/)
 - [libztcl](docs/libztcl.md): build C programs and Tcl extensions against ztcl, as libtcl8.6
-- [Performance](docs/performance.md) and the [FAQ](docs/faq.md)
+- [Performance](https://beetlebug.org/ztcl/performance/) and the [FAQ](https://beetlebug.org/ztcl/faq/)
 - For contributors: [docs/dev/](docs/dev/README.md) has the plans, the task lists, and the test results.
 
 ## Status
@@ -72,12 +73,12 @@ ztcl is experimental, and its APIs can change in any release. It passes 38,054 o
 
 ## Contributing
 
-A contribution starts in a [Discussion](https://github.com/beetlebugorg/ztcl/discussions): a bug with the smallest script that shows it, or an idea with the use that you have for it. A maintainer makes an issue from the Discussion, and an AI agent of the project does the work of the issue. Do not open an issue or a pull request yourself. [CONTRIBUTING.md](CONTRIBUTING.md) has the steps.
+A contribution starts in a [Discussion](https://github.com/beetlebugorg/ztcl/discussions): a bug with the smallest script that shows it, or an idea with the use that you have for it. A maintainer makes an issue from the Discussion, and an AI agent of the project does the work of the issue. Do not open an issue or a pull request yourself. [CONTRIBUTING.md](https://beetlebug.org/ztcl/contributing/) has the steps.
 
 ## Contact
 
-Write to [opensource@beetlebug.org](mailto:opensource@beetlebug.org) about ztcl. Start a [Discussion](https://github.com/beetlebugorg/ztcl/discussions) for a bug or a request, and report a security problem as [SECURITY.md](SECURITY.md) says.
+Write to [opensource@beetlebug.org](mailto:opensource@beetlebug.org) about ztcl. Start a [Discussion](https://github.com/beetlebugorg/ztcl/discussions) for a bug or a request, and report a security problem as [SECURITY.md](https://beetlebug.org/ztcl/security/) says.
 
 ## License
 
-BSD-2-Clause. See [LICENSE](LICENSE). [References](docs/references/tcl.md) credits Tcl and the other sources.
+BSD-2-Clause. See [LICENSE](LICENSE). [References](https://beetlebug.org/ztcl/references/tcl/) credits Tcl and the other sources.

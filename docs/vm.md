@@ -20,8 +20,8 @@ ztcl has no dependency for this: it calls the hypervisor of the system directly.
 | System | Hypervisor | What it needs | Not yet |
 |---|---|---|---|
 | macOS 12 and later | Virtualization.framework | The entitlement `com.apple.security.virtualization` in the signature. `zig build` and `ztcl build --allow vm` add it. | |
-| x86-64 Linux | KVM, with a monitor of ztcl | Read and write access to `/dev/kvm` and `/dev/vhost-vsock` (the `kvm` group) | `-share` (Coming: [#385](https://github.com/beetlebugorg/ztcl/pull/385), virtio-9p) |
-| x86-64 Windows | Windows Hypervisor Platform, with a monitor of ztcl | The optional feature Windows Hypervisor Platform, or Virtualization-based Security. No administrator rights. | `-share`, more than one CPU, and the store of images |
+| x86-64 Linux | KVM, with a monitor of ztcl | Read and write access to `/dev/kvm` and `/dev/vhost-vsock` (the `kvm` group) | |
+| x86-64 Windows | Windows Hypervisor Platform, with a monitor of ztcl | The optional feature Windows Hypervisor Platform, or Virtualization-based Security. No administrator rights. | More than one CPU, and the store of images |
 
 On another system, each command gives `ZTCL VM UNAVAILABLE`.
 
@@ -54,15 +54,13 @@ A warm guest (`-warm 1`) boots at `create`, and pauses when its agent answers. `
 
 ## The security model
 
-- **The guest is the boundary.** A program in the guest runs on its own kernel, on the hypervisor of the system. It reaches the host only through the devices that ztcl gives it: the console, vsock, the disks of `-disk` and of the image, and the folders of `-share`.
+- **The guest is the boundary.** A program in the guest runs on its own kernel, on the hypervisor of the system. It reaches the host only through the devices that ztcl gives it: the console, vsock, the disks of `-disk` and of the image, the folders of `-share`, and the NAT of `-net nat`.
 - **Read-only by default.** A disk or a folder is read-only unless its list ends in `rw`. A path of `-disk` and `-share` is below the root folder of `file`, and a link in that folder cannot point the guest outside it.
 - **Limits.** The embedder sets the most CPUs, the most memory, and the most guests of an interpreter (`Interp.vm_host`: 4 CPUs, 2,048 MB, and 4 guests by default). A child interp never has `ztcl::vm`.
-- **No network.** A guest has no network device in this version.
+- **No network by default.** A guest has a network device only with `-net nat`, which needs the capability `socket`. Each host address of the NAT must pass the network policy of the interpreter, and `-allow` and `-deny` narrow it. See [ztcl::vm](modules/vm.md#commands).
 - **Signed images.** ztcl trusts two keys: the current key, which signs in a protected environment of CI, and the next key, which is offline. A test key is in the repository, and only a test build trusts it.
 - **The monitors are ours.** On Linux and Windows, the devices of the guest are the Zig code of ztcl (`src/vm/`), with no QEMU. On Windows, the monitor gives each vsock stream to the script through a pair of loopback sockets, and checks that the accepted socket is the one that ztcl connected.
 
 ## Coming
 
-- Folders of the host in a guest on Linux (virtio-9p, [#385](https://github.com/beetlebugorg/ztcl/pull/385)) and Windows.
 - `ztcl::vm image fetch` and `image update`, and the first signed release of the guest image ([#312](https://github.com/beetlebugorg/ztcl/issues/312)).
-- `thread::create -isolation vm`: a thread of ztcl in a guest ([#209](https://github.com/beetlebugorg/ztcl/issues/209)). [Isolated threads](isolation.md) has the levels of today.
