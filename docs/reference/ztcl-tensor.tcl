@@ -410,7 +410,7 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
         example {ztcl::tensor map {x y} {$x * $y + 1} [ztcl::tensor of {1 2 3}] 2} {tensor f32 3 {3.0 5.0 7.0}}
         example {set x [ztcl::tensor randn 1000 -seed 1]; ztcl::tensor equal [ztcl::tensor map -interp {x} {$x / (1 + exp(-$x))} $x] [ztcl::tensor map -compiled {x} {$x / (1 + exp(-$x))} $x]} {1}
         example {ztcl::tensor map {x} {[string length $x]} [ztcl::tensor of {1.5 20}]} {tensor f32 2 {3.0 4.0}}
-        error {ztcl::tensor map -compiled {x} {[string length $x]} [ztcl::tensor of 1]} {point proc map, line 1: "string" is not allowed in a point proc} {NONE}
+        error {ztcl::tensor map -compiled {x} {[string length $x]} [ztcl::tensor of 1]} {tensor kernel map, line 1: "string" is not allowed in a point proc} {NONE}
         error {ztcl::tensor map {x y} {$x} [ztcl::tensor of 1]} {tensor map: 2 parameters and 1 arguments} {ZTCL TENSOR}
     }
 

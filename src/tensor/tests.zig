@@ -54,6 +54,7 @@ test "the string form of a tensor reads back to the same bits" {
         .{ "set r [rand {50 7} -seed 4 -dtype f64 -lo -1e300 -hi 1e300]; equal $r \"$r\"", "1" },
         .{ "set r [randn {300} -seed 5]; equal $r [lrange $r 0 end]", "1" },
         .{ "of {7 -8} -dtype i32", "tensor i32 2 {7 -8}" },
+        .{ "of {010 0x10 1e2}", "tensor f32 3 {8.0 16.0 100.0}" },
         .{ "shape [of {}]", "0" },
         .{ "check {tensor f32 {2 2} {1 2 3}}", "!tensor: the shape {2 2} of f32 needs 4 values (16 bytes), and the value has 3" },
         .{ "check {tensor q8 {} 1}", "!tensor: unknown dtype \"q8\": use f32, f64, or i32" },

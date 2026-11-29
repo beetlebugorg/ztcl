@@ -219,7 +219,9 @@ fn shapeOf(it: *Interp, v: Value) Error!Dims {
 /// the same bits.
 fn elem(comptime T: type, it: *Interp, v: Value) Error!T {
     const int = @typeInfo(T) == .int;
-    if (v == .str) {
+    // An integer text has the forms of Tcl (`0x10`, and `010` as octal in
+    // Tcl 8.6). Each other text of a float reads with one rounding.
+    if (!int and v == .str and value.parseInt(v.str) == null) {
         if (tv.parseNumber(T, v.str)) |x| return x;
     }
     const num = v.asNumber() orelse return fail(it, "tensor: expected a number but got \"{s}\"", .{try it.str(v)});
