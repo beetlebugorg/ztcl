@@ -29,9 +29,11 @@ FOLDER = ROOT / "docs" / "reference"
 AREAS = [
     ("strings", "Strings"), ("lists", "Lists"), ("dicts", "Dicts and arrays"), ("math", "Math"),
     ("variables", "Variables"), ("control", "Control flow"), ("procs", "Procs and namespaces"),
-    ("errors", "Errors"), ("channels", "Files and channels"), ("events", "Events"),
+    ("errors", "Errors"), ("io", "Channels and I/O"), ("files", "Files and folders"),
+    ("time", "Time and events"), ("introspection", "Introspection"),
     ("interps", "Interpreters and packages"), ("objects", "Objects"), ("threads", "Threads"),
     ("system", "The system"), ("ztcl", "ztcl modules"),
+    ("channels", "Files and channels"), ("events", "Events"),
 ]
 MULTI = {"syn", "sub", "opt", "ex", "err", "names", "diff"}
 # The capabilities of the runner for tools/refdoc.tcl.

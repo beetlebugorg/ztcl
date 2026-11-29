@@ -34,9 +34,11 @@ namespace eval reference {
     variable AREAS {
         strings Strings lists Lists dicts {Dicts and arrays} math Math
         variables Variables control {Control flow} procs {Procs and namespaces}
-        errors Errors channels {Files and channels} events Events
+        errors Errors io {Channels and I/O} files {Files and folders}
+        time {Time and events} introspection Introspection
         interps {Interpreters and packages} objects Objects threads Threads
         system {The system} ztcl {ztcl modules}
+        channels {Files and channels} events Events
     }
     variable MULTI {syn sub opt ex err names diff}
     variable SINGLE {does cap cost page flags tcl}
