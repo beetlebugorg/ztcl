@@ -58,7 +58,7 @@ pub fn profile(a: std.mem.Allocator, o: Options) ![:0]u8 {
         // comes after the deny of each write.
         try out.appendSlice(a, "(version 1)\n(allow default)\n");
         if (o.write.len > 0) {
-            try out.appendSlice(a, "(deny file-write*)\n(allow file-write* (literal \"/dev/null\") (literal \"/dev/tty\") (regex #\"^/dev/tty\") (regex #\"^/dev/pty\") (regex #\"^/dev/fd/\")");
+            try out.appendSlice(a, "(deny file-write*)\n(allow file-write* (literal \"/dev/null\") (literal \"/dev/tty\") (literal \"/dev/ptmx\") (regex #\"^/dev/tty\") (regex #\"^/dev/pty\") (regex #\"^/dev/fd/\")");
             for (o.write) |w| {
                 try out.appendSlice(a, " (subpath ");
                 try quoted(a, &out, w);
@@ -147,6 +147,34 @@ test "isolate_mac: the profile of a root folder, the zones, and the network" {
     defer a.free(q);
     try std.testing.expect(std.mem.indexOf(u8, q, "(allow network*)") != null);
     try std.testing.expect(std.mem.indexOf(u8, q, "subpath") == null);
+}
+
+test "isolate_mac: a write list keeps the PTY devices" {
+    const a = std.testing.allocator;
+    const p = try profile(a, .{ .host_files = true, .exec = true, .write = &.{"/tmp/w"} });
+    defer a.free(p);
+    // posix_openpt opens /dev/ptmx to read and write, and the other side
+    // is a /dev/ttysNNN.
+    try std.testing.expect(std.mem.indexOf(u8, p, "(literal \"/dev/ptmx\")") != null);
+    try std.testing.expect(std.mem.indexOf(u8, p, "(regex #\"^/dev/tty\")") != null);
+    try std.testing.expect(std.mem.indexOf(u8, p, "(subpath \"/tmp/w\")") != null);
+}
+
+test "isolate_mac: a thread with exec and a write list opens a PTY" {
+    if (@import("builtin").os.tag != .macos) return error.SkipZigTest;
+    const pid = c.fork();
+    if (pid == 0) {
+        enter(std.heap.c_allocator, .{ .host_files = true, .exec = true, .write = &.{"/tmp/ztcl-none"} }) catch c._exit(10);
+        var name: [128]u8 = undefined;
+        switch (@import("pty_mac.zig").openMaster(&name)) {
+            .fd => |fd| _ = c.close(fd),
+            .err => c._exit(11),
+        }
+        c._exit(0);
+    }
+    var status: c_int = 0;
+    _ = c.waitpid(pid, &status, 0);
+    try std.testing.expectEqual(@as(c_int, 0), status);
 }
 
 test "isolate_mac: the footprint of this process" {
