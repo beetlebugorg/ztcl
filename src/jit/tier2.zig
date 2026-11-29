@@ -206,6 +206,7 @@ const Builder = struct {
     /// True for each instruction that a path reaches.
     seen: []bool,
     calls: bool = false,
+    results: ?[]const Kind = null,
 
     fn slotIndex(b: *const Builder, slot: u32) usize {
         for (b.slots, 0..) |u, k| if (u.slot == slot) return k;
@@ -381,6 +382,9 @@ const Builder = struct {
                     for (stack.items[top - e.need ..]) |*x| x.* = .any;
                 } else try stack.appendNTimes(a, .any, e.push);
                 if (i.op == .access and i.x == 0) stack.items[stack.items.len - 1] = .int;
+                if (i.op == .lindex_slots) if (b.results) |r| {
+                    stack.items[stack.items.len - 1] = r[pc - b.head];
+                };
             },
         }
         return true;
@@ -390,6 +394,14 @@ const Builder = struct {
 /// Makes the plan of the loop at `head`, or null when the loop is not
 /// eligible. `entry` gives the kind of each slot of the code now.
 pub fn plan(a: Allocator, code: *const vm.Code, info: *const verify.Info, head: u32, entry: []const Kind) Allocator.Error!?LoopPlan {
+    return planWith(a, code, info, head, entry, null);
+}
+
+/// `plan` with a kind for the result of each `lindex_slots` of the loop,
+/// by its offset from `head`: the kind of the item that it reads now.
+/// The code checks the tag of the result after the call, and exits on
+/// another kind.
+pub fn planWith(a: Allocator, code: *const vm.Code, info: *const verify.Info, head: u32, entry: []const Kind, results: ?[]const Kind) Allocator.Error!?LoopPlan {
     const back = backOf(code, head) orelse return null;
     // The code of a loop ends at its jump back, with no fall through. A
     // conditional jump back, as in a changed Code, stays in tier 1.
@@ -437,6 +449,7 @@ pub fn plan(a: Allocator, code: *const vm.Code, info: *const verify.Info, head: 
         .slot_kinds = try ar.alloc([]Kind, n),
         .outs = try ar.alloc([]Kind, n),
         .seen = try ar.alloc(bool, n),
+        .results = results,
     };
     var tries: u32 = 0;
     while (true) : (tries += 1) {

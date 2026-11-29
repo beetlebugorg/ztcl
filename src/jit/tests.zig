@@ -1462,6 +1462,18 @@ test "tier 2: a due memory check at the entry of a loop is no failed guard" {
     try testing.expectEqual(@as(u64, 0), last_exits);
 }
 
+test "tier 2: the kind of a lindex_slots item, and an item of another kind" {
+    if (!jit.built) return error.SkipZigTest;
+    // Doubles, then an integer, a string, and an index past the end: each
+    // other kind is an exit to tier 1.
+    try sameT2(
+        \\proc mm {A n} { set s 0.0; for {set k 0} {$k < $n} {incr k} { set s [expr {$s + [lindex $A 1 $k] * 2}] }; return $s }
+        \\proc mi {A n} { set s 0; for {set k 0} {$k < $n} {incr k} { incr s [lindex $A 0 $k] }; return $s }
+        \\set A [list {1 2 3 4 5 6 7 8 9 10} {0.5 1.5 2.5 3.5 4.5 5.5 6.5 7 x 9.5}]
+        \\list [mm $A 7] [catch {mm $A 10} e] $e [mi $A 10] [mi $A 12] [catch {mi {{1 2 3 4 5 a}} 6} e] $e
+    , 1);
+}
+
 test "the verifier fails a bad lindex_multi" {
     const it = try newInterp();
     defer freeInterp(it);

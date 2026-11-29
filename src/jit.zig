@@ -761,7 +761,11 @@ fn compileLoop(s: *State, code: *const vm.Code, frame: *interp.Frame, head: u32,
             else => .any,
         };
     }
-    var p = (tier2.plan(a, code, &info, head, kinds) catch return null) orelse return null;
+    const back = tier2.backOf(code, head) orelse return null;
+    const results = a.alloc(tier2.Kind, back - head + 1) catch return null;
+    defer a.free(results);
+    for (results, head..) |*r, pc| r.* = if (code.ins[pc].op == .lindex_slots) itemKind(code, frame, code.tables[code.ins[pc].a]) else .any;
+    var p = (tier2.planWith(a, code, &info, head, kinds, results) catch return null) orelse return null;
     defer p.deinit();
     if (!tier2_be.eligible(code, &info, &p)) return null;
     counts.* = p.calls;
@@ -784,6 +788,31 @@ fn compileLoop(s: *State, code: *const vm.Code, frame: *interp.Frame, head: u32,
     s.stats.tier2 += 1;
     s.stats.code_bytes += placed.len;
     return placed;
+}
+
+/// The kind of the item that `lindex_slots` with `table` reads in
+/// `frame` now: a read of plain cells with integer indexes inside their
+/// lists, or `any`. It changes nothing.
+fn itemKind(code: *const vm.Code, frame: *interp.Frame, table: []const u32) tier2.Kind {
+    const plainAt = struct {
+        fn f(c: *const vm.Code, fr: *interp.Frame, t: u32) ?Value {
+            if (t & vm.lit_bit != 0) return c.lits[t & ~vm.lit_bit];
+            if (t >= fr.vars.items.len) return null;
+            const cell = fr.vars.items[t].cell;
+            return if (cell.v == .val) cell.v.val else null;
+        }
+    }.f;
+    var cur = plainAt(code, frame, table[0]) orelse return .any;
+    for (table[1..]) |t| {
+        const at = plainAt(code, frame, t) orelse return .any;
+        if (cur != .list or at != .int or at.int < 0 or at.int >= cur.list.len) return .any;
+        cur = cur.list.items()[@intCast(at.int)];
+    }
+    return switch (cur) {
+        .int => .int,
+        .double => .double,
+        else => .any,
+    };
 }
 
 /// The error of the last `enter` with the result `.failed`.
