@@ -178,6 +178,12 @@ fn markInterp(it: *const Interp, h: *Heap) bool {
     for (it.gc_roots.items) |r| heap_mod.markRange(h, @intFromPtr(r.ptr), r.len);
     heap_mod.markRange(h, @intFromPtr(it.held.items.ptr), it.held.items.len * @sizeOf(interp.Value));
     for (it.pins.items) |w| heap_mod.markWord(h, w);
+    // The levels of `info frame` name their scripts and procs. A script
+    // level is a local of a native frame, which a precise build does not
+    // scan, and a native scan can miss a local that only a level holds.
+    markLevels(h, it.levels);
+    var r = it.coro;
+    while (r) |co| : (r = co.prev) markLevels(h, co.saved.levels);
     if (!native_scan) return true;
     // The stack of the resumer of each running coroutine.
     var c = it.coro;
@@ -188,6 +194,13 @@ fn markInterp(it: *const Interp, h: *Heap) bool {
         heap_mod.markStack(h, lo, hi - lo);
     }
     return true;
+}
+
+/// Marks the words of each level of the list from `first`. A linked
+/// level is live: its push and its pop are in one native frame.
+fn markLevels(h: *Heap, first: ?*interp.Level) void {
+    var lv = first;
+    while (lv) |l| : (lv = l.next) heap_mod.markRange(h, @intFromPtr(l), @sizeOf(interp.Level));
 }
 
 /// Marks the words of the struct `it`, except the bounds `lo` and `hi`
