@@ -13,7 +13,7 @@ command ztcl::wasm::host {
     synopsis {ztcl::wasm::host SUBCOMMAND ?ARG ...?}
     summary {Gives a WebAssembly module the import families of ztcl features, such as the Linux guests of ztcl::vm.}
     description {
-        A family is a set of imports with one wasm module name, for one feature of ztcl. The family `vm` gives a module the guests of `ztcl::vm`: `create`, `start`, `exec`, `exit_code`, `output`, `status`, `stop`, `delete`, `snapshot`, `restore`, and `last_error`. `wit/vm.wit` defines it.
+        A family is a set of imports with one wasm module name, for one feature of ztcl. The family `vm` gives a module the guests of `ztcl::vm`: `create`, `start`, `exec`, `exit_code`, `output`, `status`, `stop`, `delete`, `snapshot`, `restore`, and `last_error`. `wit/host/vm.wit` defines it.
 
         Load the module with `package require ztcl::wasm::host`. A module gets a family only through the option `-grant` of `instantiate`, and a grant needs the capability of the feature, so a module never gets more than its host. Each import gives an `i32`: a result of 0 or more, or a negative error code, with the text in `last_error`. Each call checks each byte range against the memory of the module. Each import is a Tcl proc, so its calls use compute units of the interpreter.
 

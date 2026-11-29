@@ -13,6 +13,8 @@
 //!
 //! The marker bytes are in the file once, in the slot. The code reads
 //! the marker from its own slot, so no other constant has the bytes.
+//! A Debug build for ELF can have old copies of the data outside each
+//! section; `findSlot` then takes the copy in the data section.
 //! The functions here use only byte slices, so the same code can run
 //! in `ztcl.wasm`.
 //!
@@ -51,6 +53,38 @@ fn marker() [16]u8 {
 
 pub const Format = enum { elf, pe, macho };
 
+/// The one marker of a 64-bit little-endian ELF file that is in a
+/// section with data that a program can write, or null. The linker of
+/// a Debug build leaves old copies of the data in parts of the file
+/// that are in no section, so such a file has the marker bytes more
+/// than once, and only the copy in the data section is the slot.
+fn inData(bin: []const u8, m: *const [16]u8) ?usize {
+    if (bin.len < 64 or !std.mem.eql(u8, bin[0..4], "\x7fELF") or bin[4] != 2 or bin[5] != 1) return null;
+    const shoff = std.math.cast(usize, std.mem.readInt(u64, bin[0x28..0x30], .little)) orelse return null;
+    const entsize: usize = std.mem.readInt(u16, bin[0x3a..0x3c], .little);
+    const count: usize = std.mem.readInt(u16, bin[0x3c..0x3e], .little);
+    if (entsize < 64) return null;
+    var found: ?usize = null;
+    var k: usize = 0;
+    while (k < count) : (k += 1) {
+        const o = std.math.add(usize, shoff, std.math.mul(usize, k, entsize) catch return null) catch return null;
+        if (o > bin.len or bin.len - o < 64) return null;
+        const kind = std.mem.readInt(u32, bin[o + 4 ..][0..4], .little);
+        const flags = std.mem.readInt(u64, bin[o + 8 ..][0..8], .little);
+        // SHT_PROGBITS with SHF_WRITE and SHF_ALLOC.
+        if (kind != 1 or flags & 3 != 3) continue;
+        const off = std.math.cast(usize, std.mem.readInt(u64, bin[o + 24 ..][0..8], .little)) orelse return null;
+        const size = std.math.cast(usize, std.mem.readInt(u64, bin[o + 32 ..][0..8], .little)) orelse return null;
+        if (off > bin.len or size > bin.len - off) return null;
+        var from: usize = 0;
+        while (std.mem.indexOfPos(u8, bin[off .. off + size], from, m)) |i| : (from = i + 1) {
+            if (found != null) return null;
+            found = off + i;
+        }
+    }
+    return found;
+}
+
 pub const Error = error{ UnknownFormat, NoSlot, TwoSlots, AlreadyBundle, BadMachO, NoRoom } || Allocator.Error;
 
 pub fn format(bin: []const u8) ?Format {
@@ -66,7 +100,7 @@ pub fn format(bin: []const u8) ?Format {
 pub fn findSlot(bin: []const u8) Error!usize {
     const m = marker();
     const at = std.mem.indexOf(u8, bin, &m) orelse return error.NoSlot;
-    if (std.mem.indexOfPos(u8, bin, at + 1, &m) != null) return error.TwoSlots;
+    if (std.mem.indexOfPos(u8, bin, at + 1, &m) != null) return inData(bin, &m) orelse error.TwoSlots;
     if (bin.len - at < slot_len) return error.NoSlot;
     return at;
 }

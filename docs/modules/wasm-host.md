@@ -53,7 +53,7 @@ The same rules apply to each family, so a binding for one family of a language i
 
 ## The family vm
 
-[`wit/vm.wit`](../../wit/vm.wit) defines the interface. Each function is one core import of the module `vm`.
+[`wit/host/vm.wit`](../../wit/host/vm.wit) defines the interface. Each function is one core import of the module `vm`.
 
 | Import | Core type | What it does |
 |---|---|---|

@@ -898,6 +898,7 @@ jobs:
       - name: WASI 0.3 bindings
         run: |
           wasm-tools component wit wit/ > /dev/null
+          wasm-tools component wit wit/host/ > /dev/null
           zig build witgen
           git diff --exit-code src/wasi/p3.zig
           zig build wasi-bindings
