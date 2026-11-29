@@ -96,6 +96,8 @@ pub const Helper = enum(u8) {
     probe,
     var_exists,
     mathfunc,
+    foreach_init_lists,
+    foreach_next_lists,
 };
 
 pub const count = @typeInfo(Helper).@"enum".field_names.len;
@@ -144,6 +146,7 @@ fn opOf(comptime h: Helper) @TypeOf(vm.opLoad) {
         .dict_update_drop => vm.opDictUpdateDrop,
         .append => vm.opAppend,
         .foreach_init => vm.opForeachInit,
+        .foreach_init_lists => vm.opForeachInitLists,
         .lmap_add => vm.opLmapAdd,
         .var_exists => vm.opVarExists,
         else => unreachable,
@@ -160,13 +163,14 @@ fn branchOf(comptime h: Helper) @TypeOf(vm.opGuard) {
         .jf_vv => vm.opJfVv,
         .jf_vi => vm.opJfVi,
         .foreach_next => vm.opForeachNext,
+        .foreach_next_lists => vm.opForeachNextLists,
         else => unreachable,
     };
 }
 
 pub fn isBranch(h: Helper) bool {
     return switch (h) {
-        .guard, .str_eq_jump, .jump_false, .jump_true, .jf_vv, .jf_vi, .foreach_next => true,
+        .guard, .str_eq_jump, .jump_false, .jump_true, .jf_vv, .jf_vi, .foreach_next, .foreach_next_lists => true,
         else => false,
     };
 }
@@ -257,7 +261,7 @@ pub fn next(i: *const vm.Ins, pc: u32, r: u32) u32 {
     if (r != yes) return pc + 1;
     return switch (i.op) {
         .guard, .jump_false, .jump_true => i.a,
-        .str_eq_jump, .foreach_next => i.b,
+        .str_eq_jump, .foreach_next, .foreach_next_lists => i.b,
         .jf_vv, .jf_vi => i.c,
         else => pc + 1,
     };

@@ -1236,6 +1236,195 @@ test "the verifier fails a loop that counts no step" {
     try testing.expect(try verifies(code));
 }
 
+test "the verifier fails a bad foreach with two or more lists" {
+    const it = try newInterp();
+    defer freeInterp(it);
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try defineProcs(it,
+        \\proc g {a b} {
+        \\    set r {}
+        \\    foreach x $a {y z} $b { lappend r $x$y$z }
+        \\    foreach x $a { lappend r $x }
+        \\    lappend r [lmap x $a y $b { list $x $y }]
+        \\}
+    );
+    const code = try procCode(it, "g");
+    try testing.expect(try verifies(code));
+    var m0 = try Mutable.init(a, code);
+    const first = m0.find(.foreach_next_lists);
+    try testing.expectEqualSlices(u32, &.{ 2, 1, m0.tables[m0.ins[first].a][2], 2 }, m0.tables[m0.ins[first].a][0..4]);
+
+    const Case = struct { name: []const u8, f: *const fn (*Mutable, std.mem.Allocator) anyerror!void };
+    const cases = [_]Case{
+        .{ .name = "one list", .f = struct {
+            fn f(m: *Mutable, _: std.mem.Allocator) !void {
+                m.ins[m.find(.foreach_init_lists)].a = 1;
+            }
+        }.f },
+        .{ .name = "too many lists", .f = struct {
+            fn f(m: *Mutable, _: std.mem.Allocator) !void {
+                m.ins[m.find(.foreach_init_lists)].a = vm.max_lists + 1;
+            }
+        }.f },
+        .{
+            .name = "need of the init",
+            .f = struct {
+                fn f(m: *Mutable, _: std.mem.Allocator) !void {
+                    // Three values with a push before the init: the depths
+                    // agree, and the mark has three lists.
+                    const k = m.find(.foreach_init_lists);
+                    m.ins[k].a = 3;
+                    m.ins[k - 2] = .{ .op = .push_empty };
+                    m.ins[k - 1] = .{ .op = .push_empty };
+                }
+            }.f,
+        },
+        .{ .name = "table index", .f = struct {
+            fn f(m: *Mutable, _: std.mem.Allocator) !void {
+                m.ins[m.find(.foreach_next_lists)].a = @intCast(m.tables.len);
+            }
+        }.f },
+        .{ .name = "target", .f = struct {
+            fn f(m: *Mutable, _: std.mem.Allocator) !void {
+                m.ins[m.find(.foreach_next_lists)].b = @intCast(m.ins.len);
+            }
+        }.f },
+        .{ .name = "lmap flag", .f = struct {
+            fn f(m: *Mutable, _: std.mem.Allocator) !void {
+                m.ins[m.find(.foreach_next_lists)].x = 2;
+            }
+        }.f },
+        .{
+            .name = "count of the table",
+            .f = struct {
+                fn f(m: *Mutable, al: std.mem.Allocator) !void {
+                    // A valid table of three lists on a state of two.
+                    const t = m.ins[m.find(.foreach_next_lists)].a;
+                    const s = m.tables[t][2];
+                    m.tables[t] = try al.dupe(u32, &.{ 3, 1, s, 1, s, 1, s });
+                }
+            }.f,
+        },
+        .{ .name = "empty group", .f = struct {
+            fn f(m: *Mutable, al: std.mem.Allocator) !void {
+                const t = m.ins[m.find(.foreach_next_lists)].a;
+                m.tables[t] = try al.dupe(u32, &.{ 2, 0, 1, m.tables[t][2] });
+            }
+        }.f },
+        .{ .name = "group past the end", .f = struct {
+            fn f(m: *Mutable, al: std.mem.Allocator) !void {
+                const t = m.ins[m.find(.foreach_next_lists)].a;
+                const bad = try al.dupe(u32, m.tables[t]);
+                bad[3] = 9;
+                m.tables[t] = bad;
+            }
+        }.f },
+        .{ .name = "table slot", .f = struct {
+            fn f(m: *Mutable, al: std.mem.Allocator) !void {
+                const t = m.ins[m.find(.foreach_next_lists)].a;
+                const bad = try al.dupe(u32, m.tables[t]);
+                bad[2] = @intCast(m.code.names.len);
+                m.tables[t] = bad;
+            }
+        }.f },
+        .{ .name = "words after the last group", .f = struct {
+            fn f(m: *Mutable, al: std.mem.Allocator) !void {
+                const t = m.ins[m.find(.foreach_next_lists)].a;
+                const old = m.tables[t];
+                const bad = try al.alloc(u32, old.len + 1);
+                @memcpy(bad[0..old.len], old);
+                bad[old.len] = 0;
+                m.tables[t] = bad;
+            }
+        }.f },
+        .{ .name = "foreach_next on the state of two lists", .f = struct {
+            fn f(m: *Mutable, _: std.mem.Allocator) !void {
+                const one = m.ins[m.find(.foreach_next)].a;
+                const k = m.find(.foreach_next_lists);
+                m.ins[k] = .{ .op = .foreach_next, .a = one, .b = m.ins[k].b };
+            }
+        }.f },
+        .{ .name = "foreach_next_lists on the state of one list", .f = struct {
+            fn f(m: *Mutable, _: std.mem.Allocator) !void {
+                const two = m.ins[m.find(.foreach_next_lists)].a;
+                const k = m.find(.foreach_next);
+                m.ins[k] = .{ .op = .foreach_next_lists, .a = two, .b = m.ins[k].b };
+            }
+        }.f },
+        .{
+            .name = "no mark",
+            .f = struct {
+                fn f(m: *Mutable, _: std.mem.Allocator) !void {
+                    // The two places of the state come from two pushes.
+                    const k = m.find(.foreach_init_lists);
+                    m.ins[k - 2] = .{ .op = .push_empty };
+                    m.ins[k - 1] = .{ .op = .push_empty };
+                    m.ins[k] = .{ .op = .step };
+                }
+            }.f,
+        },
+    };
+    for (cases) |c| {
+        var m = try Mutable.init(a, code);
+        try testing.expect(try verifies(&m.code));
+        try c.f(&m, a);
+        if (try verifies(&m.code)) {
+            std.debug.print("check {s}: the verifier passes the bad Code\n", .{c.name});
+            return error.TestUnexpectedResult;
+        }
+    }
+}
+
+test "jit: foreach and lmap with two or more lists" {
+    try same(
+        \\proc f {a b c} {
+        \\    set r {}
+        \\    foreach x $a y $b { lappend r $x$y }
+        \\    foreach {x y} $a z $b w $c { if {$x == 3} continue; if {$x == 7} break; lappend r <$x|$y|$z|$w> }
+        \\    foreach x $a x $b { lappend r $x }
+        \\    lappend r [lmap x $a y $c { if {$x == 2} continue; list $x $y }]
+        \\    foreach x {} y {} { lappend r never }
+        \\    set l $a
+        \\    foreach x $l y $l { lappend l 9; set l {}; lappend r $x }
+        \\    set ar(k) 0
+        \\    upvar 0 ar(k) e
+        \\    foreach x $a e $b { lappend r $ar(k) }
+        \\    lappend r [catch {foreach x $a q "\{" {}} m] $m
+        \\    array set arr {}
+        \\    lappend r [catch {foreach x $a arr $b {}} m] $m
+        \\    foreach x $a y $b { if {$x == 4} { return [list $r $x $y] } }
+        \\}
+        \\f {1 2 3 4 5 6 7 8} {a b c} {p q r s t u v w x}
+    , 1);
+    try same(
+        \\proc f {a b} { foreach x $a y $b { if {$x == 3} { error "at $x $y" } } }
+        \\list [catch {f {1 2 3 4} {a b}} m] $m $::errorInfo $::errorCode
+    , 1);
+    try same(
+        \\set r {}
+        \\for {set i 0} {$i < 4} {incr i} {
+        \\    lappend r [lmap x {1 2 3} y {a b} { list $x $y }]
+        \\    catch {foreach x {1 2} y {3 4} { error boom$i }} m o
+        \\    lappend r [dict get $o -errorinfo]
+        \\    if {$i == 2} { array set q {} }
+        \\    catch {foreach x {1 2} q {3 4} {}} m o
+        \\    lappend r [dict get $o -errorinfo]
+        \\}
+        \\set r
+    , 1);
+}
+
+test "jit: a compute limit inside a foreach with two lists leaves the same steps" {
+    const script =
+        \\proc spin {a b} { set s 0; foreach x $a {y z} $b { incr s $x; set t [expr {$s % 7}] }; return $s }
+        \\spin [lrepeat 300 1] [lrepeat 500 2]
+    ;
+    for ([_]u64{ 1, 2, 3, 5, 17, 100, 333, 1000, 2500 }) |limit| try sameLimit(script, limit, 0);
+    try sameLimit(script, std.math.maxInt(u64), 1);
+}
+
 test "each proc of the unit tests passes the verifier" {
     // The hook in vm.compileProc counts the runs of the other tests.
     const it = try newInterp();

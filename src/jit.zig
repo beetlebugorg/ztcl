@@ -331,10 +331,11 @@ pub fn destroy(it: *Interp) void {
 }
 
 /// True when `code` has a loop. Each loop of the bytecode compiler has a
-/// `step` or a `foreach_next`. A jump back from a cold block is no loop.
+/// `step`, a `foreach_next`, or a `foreach_next_lists`. A jump back
+/// from a cold block is no loop.
 fn hasLoop(code: *const vm.Code) bool {
     for (code.ins) |i| {
-        if (i.op == .step or i.op == .foreach_next) return true;
+        if (i.op == .step or i.op == .foreach_next or i.op == .foreach_next_lists) return true;
     }
     return false;
 }

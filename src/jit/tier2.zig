@@ -96,7 +96,7 @@ pub fn targetOf(i: vm.Ins) ?u32 {
     return switch (i.op) {
         .jump, .jump_false, .jump_true, .guard => i.a,
         .jf_vv, .jf_vi => i.c,
-        .foreach_next, .str_eq_jump => i.b,
+        .foreach_next, .foreach_next_lists, .str_eq_jump => i.b,
         else => null,
     };
 }
@@ -283,7 +283,7 @@ const Builder = struct {
         const a = b.a;
         const top = stack.items.len;
         switch (i.op) {
-            .ret, .foreach_init => return false,
+            .ret, .foreach_init, .foreach_init_lists, .foreach_next_lists => return false,
             .guard, .step, .jump => {},
             .jump_false, .jump_true => pop(stack, 1),
             .jf_vv, .jf_vi => {},

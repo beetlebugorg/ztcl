@@ -111,7 +111,7 @@ pub fn eligible(code: *const vm.Code, info: *const verify.Info, p: *const tier2.
             // `foreach_next` reads its list and its index below the
             // places of the loop.
             .foreach_next => if (pc != p.head) return false,
-            .ret, .foreach_init => return false,
+            .ret, .foreach_init, .foreach_init_lists, .foreach_next_lists => return false,
             else => {},
         }
     }
@@ -186,7 +186,7 @@ pub fn branchTarget(i: vm.Ins) ?u32 {
     return switch (i.op) {
         .jump_false, .jump_true => i.a,
         .jf_vv, .jf_vi => i.c,
-        .foreach_next, .str_eq_jump => i.b,
+        .foreach_next, .foreach_next_lists, .str_eq_jump => i.b,
         else => null,
     };
 }

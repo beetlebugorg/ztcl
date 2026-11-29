@@ -13,15 +13,19 @@
 //! and machine code needs no stack pointer: each stack value has a fixed
 //! offset.
 //!
-//! A mark is the stack place of a list that `foreach_init` made. The
-//! place above it holds the index. `foreach_next` reads both without a
-//! check of their kinds, so it needs a mark on them. An instruction
-//! that pops or replaces a place clears its mark, and two paths to one
-//! address must give the same marks.
+//! A mark is the stack place of a list that `foreach_init` or
+//! `foreach_init_lists` made, with the count of lists of the second (0
+//! for the first). The place above it holds the index. `foreach_next`
+//! reads both without a check of their kinds, so it needs a mark of
+//! `foreach_init` on them. `foreach_next_lists` needs a mark with the
+//! count of lists of its table. An instruction that pops or replaces a
+//! place clears its mark, and two paths to one address must give the
+//! same marks.
 //!
 //! Each cycle of the reachable instructions must pass through an
 //! instruction that counts a step: `step`, `guard`, `invoke`,
-//! `eval_cmd`, or `foreach_next`. So the compute limit stops each loop. A
+//! `eval_cmd`, `foreach_next`, or `foreach_next_lists`. So the compute
+//! limit stops each loop. A
 //! depth-first search over the other instructions finds a cycle.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -234,6 +238,15 @@ fn effect(code: *const Code, pc: u32) ?Effect {
             for (t) |s| if (s >= slots) return null;
             return .{ .need = 2, .push = 2, .keeps = true, .target = i.b };
         },
+        .foreach_init_lists => {
+            if (i.a < 2 or i.a > vm.max_lists) return null;
+            return .{ .need = i.a, .push = 2 };
+        },
+        .foreach_next_lists => {
+            if (i.a >= code.tables.len or i.b >= n or i.x > 1) return null;
+            if (listsOf(code.tables[i.a], slots) == null) return null;
+            return .{ .need = 2, .push = 2, .keeps = true, .target = i.b };
+        },
         .ret => return .{ .need = 1, .push = 1, .keeps = true, .falls = false },
         .str_eq_jump => {
             if (i.a >= code.lits.len or code.lits[i.a] != .str or i.b >= n) return null;
@@ -258,24 +271,46 @@ fn effect(code: *const Code, pc: u32) ?Effect {
     }
 }
 
+/// The count of lists of a table of `foreach_next_lists`, or null when
+/// the table is not 2 to `vm.max_lists` groups, each with at least one
+/// variable and valid slots, and nothing after the last group.
+fn listsOf(t: []const u32, slots: usize) ?u16 {
+    if (t.len == 0 or t[0] < 2 or t[0] > vm.max_lists) return null;
+    var at: usize = 1;
+    for (0..t[0]) |_| {
+        if (at >= t.len) return null;
+        const nv = t[at];
+        if (nv == 0 or nv > t.len - at - 1) return null;
+        for (t[at + 1 ..][0..nv]) |s| if (s >= slots) return null;
+        at += 1 + nv;
+    }
+    if (at != t.len) return null;
+    return @intCast(t[0]);
+}
+
 /// The effect of instruction `pc`, or null when its operands fail a
 /// check. Tier 2 reads the stack effect of each helper call.
 pub fn effectAt(code: *const Code, pc: u32) ?Effect {
     return effect(code, pc);
 }
 
-/// The marks of one address: the stack places of `foreach` lists, in
-/// increasing order.
-const Marks = []const u16;
+/// The stack place of a `foreach` list, and the count of lists of
+/// `foreach_init_lists` or 0 for `foreach_init`.
+const Mark = struct { at: u16, lists: u16 };
+
+/// The marks of one address, in increasing order of place.
+const Marks = []const Mark;
 
 fn sameMarks(a: Marks, b: Marks) bool {
-    return std.mem.eql(u16, a, b);
+    if (a.len != b.len) return false;
+    for (a, b) |x, y| if (x.at != y.at or x.lists != y.lists) return false;
+    return true;
 }
 
 /// The marks below `depth`.
 fn below(m: Marks, depth: u32) Marks {
     var k: usize = 0;
-    while (k < m.len and m[k] + 1 < depth) k += 1;
+    while (k < m.len and m[k].at + 1 < depth) k += 1;
     return m[0..k];
 }
 
@@ -329,17 +364,21 @@ pub fn verify(a: Allocator, code: *const Code) Allocator.Error!?Info {
         var m = marks[pc];
         const op = opcode(i).?;
         if (op == .foreach_next) {
-            if (m.len == 0 or m[m.len - 1] != d - 2) return null;
+            if (m.len == 0 or m[m.len - 1].at != d - 2 or m[m.len - 1].lists != 0) return null;
+        } else if (op == .foreach_next_lists) {
+            const want = listsOf(code.tables[i.a], code.names.len).?;
+            if (m.len == 0 or m[m.len - 1].at != d - 2 or m[m.len - 1].lists != want) return null;
         } else if (op == .lmap_add) {
             // The loop state is under the top, and the written place is
             // no part of an outer loop state.
-            if (m.len == 0 or m[m.len - 1] != d - 3) return null;
-            if (m.len >= 2 and m[m.len - 2] + 1 >= d - 4) return null;
-        } else if (op == .foreach_init) {
-            const kept = below(m, d - 1);
-            const nm = try arena.alloc(u16, kept.len + 1);
+            if (m.len == 0 or m[m.len - 1].at != d - 3) return null;
+            if (m.len >= 2 and m[m.len - 2].at + 1 >= d - 4) return null;
+        } else if (op == .foreach_init or op == .foreach_init_lists) {
+            const at = d - e.need;
+            const kept = below(m, at);
+            const nm = try arena.alloc(Mark, kept.len + 1);
             @memcpy(nm[0..kept.len], kept);
-            nm[kept.len] = @intCast(d - 1);
+            nm[kept.len] = .{ .at = @intCast(at), .lists = if (op == .foreach_init) 0 else @intCast(i.a) };
             m = nm;
         } else if (!e.keeps) {
             m = below(m, d - e.need);
@@ -408,7 +447,7 @@ fn namedOk(code: *const Code, main_end: usize) bool {
 /// The cold path of `guard` goes to an `eval_cmd`, which counts one.
 fn counts(op: Op) bool {
     return switch (op) {
-        .step, .guard, .invoke, .eval_cmd, .foreach_next => true,
+        .step, .guard, .invoke, .eval_cmd, .foreach_next, .foreach_next_lists => true,
         else => false,
     };
 }

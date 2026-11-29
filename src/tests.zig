@@ -1014,6 +1014,59 @@ test "the bytecode: append" {
     });
 }
 
+test "the bytecode: foreach and lmap with two or more lists" {
+    try check(&.{
+        .{ "proc f {} {set r {}; foreach x {1 2 3} y {a b} {lappend r $x$y}; set r}; f", "1a 2b 3" },
+        .{ "proc f {} {set r {}; foreach {a b} {1 2 3 4 5} c {x y z w} {lappend r $a.$b.$c}; set r}; f", "1.2.x 3.4.y 5..z ..w" },
+        .{ "proc f {} {set r {}; foreach a {1 2 3} a {x y} {lappend r $a}; list $r $a}; f", "{x y {}} {}" },
+        .{ "proc f {} {set r {}; foreach x {} y {} {lappend r $x}; list $r [info exists x]}; f", "{} 0" },
+        .{ "proc f {} {set l {1 2 3}; set m {a b c}; set r {}; foreach x $l y $m {lappend l 9; set m {}; lappend r $x$y}; list $r $l}; f", "{1a 2b 3c} {1 2 3 9 9 9}" },
+        .{ "proc f {} {set r {}; foreach x {1 2 3 4} y {a b c d} {if {$x == 2} continue; if {$x == 4} break; lappend r $x$y}; list $r $x $y}; f", "{1a 3c} 4 d" },
+        .{ "proc f {} {list [lmap x {1 2 3} y {a b} {list $x $y}] [lmap x {1 2 3 4} y {a b c d} {if {$x == 2} continue; if {$x == 4} break; set y}]}; f", "{{1 a} {2 b} {3 {}}} {a c}" },
+        .{ "proc f {} {catch {foreach x {1 2} y \"\\{bad\" {}} m o; list $m [dict get $o -errorcode] [info exists x]}; f", "{unmatched open brace in list} {TCL VALUE LIST BRACE} 0" },
+        .{ "proc f {} {catch {foreach x {1 2} {} {3} {}} m o; list $m [dict get $o -errorcode]}; f", "{foreach varlist is empty} {TCL OPERATION FOREACH NEEDVARS}" },
+        .{ "proc f {} {array set arr {k 1}; catch {foreach x {1 2} arr {3 4} {}} m; list $m $x}; f", "{can't set \"arr\": variable is array} 1" },
+        .{ "proc f {} {set ar(x) 0; upvar 0 ar(x) e; set r {}; foreach x {1 2} e {3 4} {lappend r $ar(x)}; set r}; f", "3 4" },
+        .{ "proc f {} {foreach x {1 2} y {3 4} z {5 6 7} {lappend r $x$y$z}; set r}; f", "135 246 7" },
+        .{ "proc f {} {set n 0; foreach x {1 2} y {3 4} {incr n}; list [foreach x {1} y {2} {}] $n}; f", "{} 2" },
+        .{ "proc f {} {foreach x {1 2} y {3 4} {return $x$y}}; f", "13" },
+        .{ "set r {}; set i 0; while {$i < 3} {incr i; set r [lmap x {1 2 3} y {a b} {list $x $y}]}; set r", "{1 a} {2 b} {3 {}}" },
+        .{ "set i 0; while {$i < 3} {incr i; catch {foreach x {1 2} y {3 4} {error boom}} m o}; dict get $o -errorinfo", "boom\n    while executing\n\"error boom\"\n    (\"foreach\" body line 1)\n    invoked from within\n\"foreach x {1 2} y {3 4} {error boom}\"" },
+        .{ "proc f {} {catch {lmap x {1 2} y {3 4} {error boom}} m o; dict get $o -errorinfo}; f; f", "boom\n    while executing\n\"error boom\"" },
+        .{ "set i 0; while {$i < 3} {incr i; if {$i == 3} {unset -nocomplain a; array set a {}}; catch {lmap x {1 2} a {3 4} {}} m o}; dict get $o -errorinfo", "can't set \"a\": variable is array\n    (setting lmap loop variable \"a\")\n    invoked from within\n\"lmap x {1 2} a {3 4} {}\"" },
+        // A trace that the body adds: the next passes write through it.
+        .{ "set ::log {}; proc tr {n i op} {lappend ::log $n}; proc f {} {foreach x {1 2 3} y {4 5 6} {if {$x == 1} {trace add variable y write tr}}; set ::log}; f", "y y" },
+    });
+}
+
+test "the bytecode: foreach with two lists counts one compute unit for each pass, as with one list" {
+    const used = struct {
+        fn f(script: []const u8) !u64 {
+            var it: tcl.Interp = undefined;
+            try it.init(std.testing.allocator);
+            defer it.deinit();
+            _ = try it.eval(script);
+            it.compute_limit = 1000;
+            _ = try it.eval("p");
+            return 1000 - it.compute_limit;
+        }
+    }.f;
+    const one = try used("proc p {} {foreach x {1 2 3} {set q $x}}");
+    try std.testing.expectEqual(one, try used("proc p {} {foreach x {1 2 3} y {4} {set q $x}}"));
+    try std.testing.expectEqual(one, try used("proc p {} {foreach {x z} {1 2 3 4 5} y {4 5 6} {set q $x}}"));
+    // The general command, with a body that is no literal. `list` uses
+    // one more compute unit.
+    try std.testing.expectEqual(one + 1, try used("proc p {} {foreach x {1 2 3} y {4} [list set q 1]}"));
+    // The compute limit stops the loop.
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("proc p {} {set l [lrepeat 1000 1]; foreach x $l y $l {}}");
+    it.compute_limit = 100;
+    try std.testing.expectError(error.TclError, it.eval("p"));
+    try std.testing.expectEqualStrings("compute limit reached", try it.str(it.result));
+}
+
 test "a large dict keeps the order and the value semantics" {
     try check(&.{
         // New keys, then reads in the order of the first insert.
