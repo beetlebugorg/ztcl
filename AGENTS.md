@@ -41,6 +41,7 @@ systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -- <command>
 | `zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/cli-doc.tcl zig-out/bin/ztcl > docs/cli.md` | Makes the page of the `ztcl` program again from its help texts. Run it after a change of a usage text. CI compares the two. |
 | `tests/tclsh-names.sh [runner]` | Checks the names `tclsh`, `tclsh9.1`, and `tclsh8.6` of the runner through links. |
 | `tests/site.sh [site folder]` | Checks that no page of the built site shows a comment line of the Markdown, such as `<!-- run -->`, as text. |
+| `tests/usecases.sh` | Runs the examples of the use-case pages (`examples/usecases/`) and checks their output. |
 | `tools/suite.sh -t core-8-6-16` | Runs the Tcl test suite. |
 | `tools/suite.sh -j` | Runs the suite with the JIT at threshold 0. |
 | `tools/jit-diff.sh` | Compares the JIT with the interpreter on the test scripts. Build the runner with `-Doptimize=ReleaseSafe` first: a Debug runner fails `depth.tcl` and `direct_call.tcl`. |
