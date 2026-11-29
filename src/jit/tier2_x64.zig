@@ -1357,8 +1357,8 @@ const Emitter = struct {
     }
 
     /// `llength` and `lindex` of a list value in the value stack, as in
-    /// tier 1: the length, or the item, or the empty string for an index
-    /// out of range. Each other value goes to the helper.
+    /// tier 1: the length, or the item. An index out of range and each
+    /// other value go to the helper.
     fn listAccess(e: *Emitter, pc: u32) Error!bool {
         const s = e.s;
         const l = e.l;
@@ -1389,19 +1389,13 @@ const Emitter = struct {
                 return false;
             },
         }
-        // An unsigned compare: a negative index is out of range.
-        const empty = try s.newLabel();
-        const have = try s.newLabel();
+        // An unsigned compare: a negative index is out of range. An index
+        // out of range goes to the helper: Tcl 8.6 keeps 32 bits of it.
         try s.aluRM(.cmp, .rcx, try e.stackAt(list, l.value_len));
-        try s.jcc(.ae, empty);
+        try s.jcc(.ae, slow_l);
         try e.scale(.rax, .rcx);
         try s.movRM(.rcx, try e.stackAt(list, l.value_payload));
         try s.aluRM(.add, .rax, try x64.at(.rcx, l.obj_buf));
-        try s.jmp(have);
-        s.bind(empty);
-        try s.movRM(.rax, ctxSlot());
-        try s.movRM(.rax, .{ .base = .rax, .disp = @offsetOf(jit.EnterCtx, "empty") });
-        s.bind(have);
         try e.copy(abi.stack, @as(i64, list) * l.value_size, .rax, 0);
         // An item that is a list now has a second holder: its stamp goes to
         // 0, as in `vm.opLindex`.

@@ -623,8 +623,8 @@ pub const Emitter = struct {
         try e.putInt(d - 1, .rax);
     }
 
-    /// `lindex` of a list value and an integer: the item, or the empty
-    /// string for an index out of range.
+    /// `lindex` of a list value and an integer inside the list: the item.
+    /// Each other case goes to the helper.
     fn lindex(e: *Emitter, pc: u32) Error!void {
         const s = e.s;
         const l = e.l;
@@ -632,19 +632,14 @@ pub const Emitter = struct {
         const slow_l = try e.slow(pc);
         try e.stackTag(d - 2, l.tag_list, slow_l);
         try e.stackTag(d - 1, l.tag_int, slow_l);
-        // An unsigned compare: a negative index is out of range.
+        // An unsigned compare: a negative index is out of range. An index
+        // out of range goes to the helper: Tcl 8.6 keeps 32 bits of it.
         try s.movRM(.r9, try e.stackAt(d - 1, l.value_payload));
         try s.aluRM(.cmp, .r9, try e.stackAt(d - 2, l.value_len));
-        const empty = try s.newLabel();
-        const have = try s.newLabel();
-        try s.jcc(.ae, empty);
+        try s.jcc(.ae, slow_l);
         try e.scale(.rax, .r9);
         try s.movRM(.rdx, try e.stackAt(d - 2, l.value_payload));
         try s.aluRM(.add, .rax, try x64.at(.rdx, l.obj_buf));
-        try s.jmp(have);
-        s.bind(empty);
-        try e.emptyAddr(.rax);
-        s.bind(have);
         try e.copy(abi.stack, (d - 2) * l.value_size, .rax, 0);
         // An item that is a list now has a second holder: its stamp goes to
         // 0, as in `vm.opLindex`.

@@ -4393,12 +4393,18 @@ test "int() keeps the low 64 bits in Tcl 8.6 and each digit in Tcl 9.1 (TIP 514)
 }
 
 test "an index keeps 32 bits in Tcl 8.6 and 64 bits in Tcl 9.1 (TIP 616)" {
-    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{ "a a b {a b c}", "{} {} {} {}" }) |v, want| {
+    // Tcl 8.6 takes an integer of at most 0xFFFFFFFF with its sign and
+    // keeps its low 32 bits, so 4294967295 is -1. A larger integer is a
+    // bad index. The results are those of tclsh 8.6.16, in a proc too.
+    const script = "list [catch {string index abc 4294967296}] [catch {lindex {a b c} 4294967296}] [lindex {a b c} 4294967295+2] [catch {lrange {a b c} 4294967296 end}] [lindex {a b c} -4294967295] [lindex {a b c} 4294967295]";
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{ "1 1 b 1 b {}", "0 0 {} 0 {} {}" }) |v, want| {
         var it: tcl.Interp = undefined;
         try it.init(std.testing.allocator);
         defer it.deinit();
         try it.setTclVersion(v);
-        try std.testing.expectEqualStrings(want, try it.str(try it.eval("list [string index abc 4294967296] [lindex {a b c} 4294967296] [lindex {a b c} 4294967295+2] [lrange {a b c} 4294967296 end]")));
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+        const in_proc = try std.fmt.allocPrint(it.alloc(), "proc p {{}} {{{s}}}; p; p", .{script});
+        try std.testing.expectEqualStrings(want, try it.str(try it.eval(in_proc)));
         try std.testing.expectEqualStrings("c b", try it.str(try it.eval("list [lindex {a b c} end] [string index abc 1]")));
     }
 }
