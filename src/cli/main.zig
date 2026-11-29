@@ -846,7 +846,8 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
             std.process.exit(64);
         }
         const path: []const u8 = args[3];
-        const bin = Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(4 << 30)) catch |e| {
+        // At most 4 GiB, or the largest size of a 32-bit target.
+        const bin = Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(std.math.cast(usize, 4 << 30) orelse std.math.maxInt(usize))) catch |e| {
             try out.print("{s}: cannot read the file: {s}\n", .{ path, @errorName(e) });
             out.flush() catch {};
             std.process.exit(1);
