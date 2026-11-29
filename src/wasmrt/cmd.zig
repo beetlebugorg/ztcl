@@ -33,11 +33,20 @@ const exec = @import("exec.zig");
 const wasi = @import("wasi.zig");
 const cext = @import("cext.zig");
 
-pub const modules_list = [_]mods.Module{.{
-    .name = "ztcl::wasm",
-    .version = "0.1",
-    .install = install,
-}};
+pub const modules_list = [_]mods.Module{
+    .{
+        .name = "ztcl::wasm",
+        .version = "0.1",
+        .install = install,
+    },
+    .{
+        // The import families of ztcl features for a module: Tcl code on
+        // `ztcl::wasm` and the command of each feature (`host.tcl`).
+        .name = "ztcl::wasm::host",
+        .version = "0.1",
+        .script = @embedFile("host.tcl") ++ "\n" ++ @embedFile("host_vm.tcl"),
+    },
+};
 
 pub const modules: []const mods.Module = &modules_list;
 
