@@ -1,6 +1,6 @@
 # file	pass	jit pass
 set.test	61	61
-incr.test	65	65
+incr.test	67	67
 if.test	71	71
 while.test	46	46
 for.test	64	64
@@ -10,7 +10,7 @@ uplevel.test	46	46
 upvar.test	47	47
 expr.test	2122	2122
 list.test	77	77
-lindex.test	81	81
+lindex.test	82	82
 llength.test	6	6
 lrange.test	1760	1760
 linsert.test	28	28
@@ -20,20 +20,20 @@ join.test	10	10
 split.test	18	18
 concat.test	9	9
 append.test	48	48
-string.test	1294	1294
+string.test	1380	1380
 format.test	258	258
 switch.test	141	141
 eval.test	12	12
 parse.test	113	113
 lmap.test	66	66
-apply.test	37	37
+apply.test	38	38
 rename.test	10	10
 error.test	314	314
 lset.test	87	87
-namespace.test	239	239
+namespace.test	256	256
 regexp.test	252	252
-binary.test	609	609
-info.test	201	201
+binary.test	632	632
+info.test	226	226
 dict.test	359	359
 scan.test	184	184
-total	12538	12538
+total	12693	12693
