@@ -24,7 +24,7 @@ after 600000 [list ztcl::audio stop $m]                ;# stop after 10 minutes
 
 A test of the same pattern runs with no device: `ztcl::audio configure -device offline`, then `ztcl::audio render 2000` gives the bytes of 2 seconds of sound, the same on each platform.
 
-The design is the iOS session's, with the Android part for the review of the Windows session (sections 7 and 9). The code comes in the stages of section 10.
+The design is the iOS session's; the Windows session reviewed the Android part and the host table (sections 7 and 9). A study of a metronome app on the market gave the needs of sections 3 and 4. The code comes in the stages of section 10; stage 1 is ztcl#1057.
 
 ## 1. The parts
 
@@ -38,38 +38,40 @@ The design is the iOS session's, with the Android part for the review of the Win
 - The interpreter thread sends commands through a ring with one writer and one reader (SPSC, 1,024 slots, atomic head and tail). A command is a small struct: start a voice, stop a voice, set a gain, swap a pattern, set a tempo, free a sample. The engine reads the ring at the start of each callback, and applies each command at its frame.
 - A large object (a pattern, a sample) is built on the interpreter thread, and the ring passes its pointer. The engine passes the old pointer back on a second ring, and the interpreter thread frees it. So the audio thread never frees memory.
 - Events go back to the interpreter on a third ring: a beat, a bar, the end of a voice, a lost buffer (xrun). Each event has the frame it belongs to. The event loop reads the ring as it reads the sink of `device.zig`.
-- With a full command ring the command gives the error `ZTCL AUDIO BUSY`; with a full event ring the engine drops the oldest event and counts it.
+- With a full command ring the command gives the error `ZTCL AUDIO BUSY`; with a full event ring the engine drops the new event and counts it, since only the reader moves the head of a ring.
 
 ## 3. Time
 
 - The **frame** is the clock: a u64 count of the frames that the engine rendered since the start of the device. Each schedule of the engine is a frame. A voice starts at its exact frame, also in the middle of a buffer.
 - The **host time** of the first frame of each buffer comes from the host (`AudioTimeStamp.mHostTime`, the time of AAudio, the QPC position of WASAPI). The engine keeps the last pair (frame, host time) under a sequence counter, so `audio position` reads it with no lock.
+- The **tempo** counts the note of the denominator of the meter, as musicians count: 7/8 at 210 BPM is 210 eighth notes a minute.
 - The **tempo** works in ticks, 960 for each quarter note. A step is a count of ticks. The engine converts ticks to frames in integer fixed point (32.32) and keeps the rest of each division, so a pattern drifts by no frame in any length of time, and each platform gets the same frames.
-- `cget -latency` gives the output latency from the host, in ms, and `position` gives the frame and the host time, so a script can line up a flash of the screen with the sound it hears.
+- The **render lead** is the time from a frame in `render` to the ear: the output latency of the host and two buffers. `cget -lead` gives it in ms; a Bluetooth route changes it, with a `{route ...}` event.
+- The **heard position**: `position -heard` gives the frame that the ear hears now, from the last pair (frame, host time), the clock of the host, and the lead. A beat on the screen reads it at each display frame (ztk: an animation-frame callback, section 11); an event of a beat comes late and is no clock for the screen.
 
 ## 4. The Tcl surface
 
 ```text
 ztcl::audio configure ?-device default|offline? ?-rate HZ? ?-latency MS? ?-session KIND? ?-command SCRIPT?
-ztcl::audio cget -device|-rate|-latency|-session|-command
+ztcl::audio cget -device|-rate|-latency|-lead|-session|-command
 ztcl::audio load FILE|-data BYTES|-wave sine|square|saw|noise ?OPTION VALUE ...?   -> sound1
 ztcl::audio unload SOUND
 ztcl::audio play SOUND ?-in MS|-at FRAME? ?-gain G? ?-pan P? ?-choke GROUP? ?-command SCRIPT?   -> voice2
-ztcl::audio pattern TRACKS ?-tempo BPM? ?-beats N? ?-subdivision N? ?-swing S? ?-accent G? ?-loop BARS? ?-gap {PLAY MUTE}? ?-in MS|-at FRAME? ?-command SCRIPT?   -> pattern3
+ztcl::audio pattern TRACKS ?-tempo BPM? ?-meter N/D? ?-subdivision N? ?-swing S? ?-accent G? ?-loop BARS? ?-gap {PLAY MUTE}? ?-countin BARS? ?-in MS|-at FRAME? ?-command SCRIPT?   -> pattern3
 ztcl::audio tempo PATTERN BPM ?-bar N|-at FRAME?
 ztcl::audio stop ID ?-in MS|-at FRAME?
 ztcl::audio configure ID ?OPTION? ?VALUE OPTION VALUE ...?
 ztcl::audio cget ID OPTION
-ztcl::audio position ?PATTERN?   -> {frame F ms M time NS}, or {bar B beat N step S}
+ztcl::audio position ?-heard? ?PATTERN?   -> {frame F ms M time NS}, or {bar B beat N step S muted 0|1}
 ztcl::audio render MS ?-format s16|f32?   -> bytes, with -device offline only
 ztcl::audio info ?ID?            -> the ids, as `after info`; or {type sound|voice|pattern ...}
 ```
 
 - **The engine** is configured as a widget: `configure` with no id. `-device offline` renders with no sound card; `-latency` asks for the buffer of the device in ms, and `cget -latency` gives what the device gave. `-session` is `ambient`, `playback`, or `solo` (the `session` subcommand of today stays as a short form).
 - **Ids** behave as the ids of `after`: `sound1`, `voice2`, `pattern3`; `stop ID` cancels a voice or a pattern; `info` lists the live ids; an id that ended is no error for `stop`, and an error for `configure` and `cget`.
-- **Sounds**: `load` decodes a file one time and resamples it to the rate of the device: flat PCM, two channels. WAV decodes in ztcl; MP3, AAC, and Ogg go to the decoder of the host. `-wave` makes a sound with no file, for a click: `-freq HZ`, `-length MS`, `-attack MS`, `-decay MS`, `-sustain G`, `-release MS`. `-gain G` scales the sound. FILE follows the root folder and the capabilities, as `play FILE` of today.
-- **Voices**: `play` starts a sound `-in MS` from now (as `after`), or `-at FRAME` exactly. `-choke GROUP` stops the other voices of the group, as an open and a closed hi-hat. `configure` changes `-gain` and `-pan` of a voice that plays.
-- **Patterns** are Tcl lists: TRACKS is a list of `SOUND STEPS` pairs, as a dict, and STEPS is a list with one element for each step: `X` (an accent, gain 1), `x` (a hit, gain `-accent`, 0.6 by default), `.` (a rest), or a number from 0 to 1 (that gain). `-beats` is the count of beats of a bar (4 by default), and `-subdivision` the count of steps of a beat (1 by default; 2 for eighths, 4 for sixteenths). A track of fewer steps than a bar repeats. `-swing` (0 to 0.5) delays each second step by that part of a step, `-loop` repeats BARS bars (0, the default, until `stop`), and `-gap {4 2}` plays 4 bars and mutes 2. `configure` changes each option at the next bar; `tempo` changes the tempo at an exact bar or frame.
+- **Sounds**: `load` decodes a file one time and resamples it to the rate of the device: flat PCM, two channels. WAV decodes in ztcl; MP3, AAC, and Ogg go to the decoder of the host. `-wave` makes a sound with no file, for a click: `-freq HZ`, `-length MS`, `-attack MS`, `-decay MS`, `-sustain G`, `-release MS`. `-gain G` scales the sound. A drum has velocity layers, each with several recordings of one hit: `-layers {0.5 {soft1.wav soft2.wav} 1.0 {hard1.wav hard2.wav}}` gives each layer its highest gain and its recordings; a hit plays the layer of its gain, and the recordings of a layer in turn (round-robin). FILE follows the root folder and the capabilities, as `play FILE` of today.
+- **Voices**: `play` starts a sound `-in MS` from now (as `after`), or `-at FRAME` exactly. `-choke GROUP` stops the other voices of the group, as an open and a closed hi-hat, with a fade of 8 ms (stage 1 fades over 64 frames; stage 2 makes it 8 ms). `configure` changes `-gain` and `-pan` of a voice that plays.
+- **Patterns** are Tcl lists: TRACKS is a list of `SOUND STEPS` pairs, as a dict, and STEPS is a list with one element for each step: `X` (an accent, gain 1), `x` (a hit, gain `-accent`, 0.6 by default), `.` (a rest), or a number from 0 to 1 (that gain). A step can also be a list `{X 120}`: the hit and its offset in ticks from its place on the grid, for a free rhythm. `-meter` is the count of beats of a bar and the note of a beat (4/4 by default; the tempo counts that note), and `-subdivision` the count of steps of a beat (1 by default; 2 for eighths, 4 for sixteenths). A track of fewer steps than a bar repeats. `-swing` (0 to 0.5) delays each second step by that part of a step, `-loop` repeats BARS bars (0, the default, until `stop`), and `-gap {4 2}` plays 4 bars and mutes 2; `position PATTERN` says `muted 1` in a muted bar. `-countin 1` plays one bar of the accents first. `configure` changes each option at the next bar, and `configure P -tracks NEW` with a pattern of the same length applies at the next step, with no hit played twice. `tempo` with no `-bar` or `-at` changes the tempo at once, and the position stays continuous.
 - **Units** are plain numbers: BPM, beats, bars, ms, and gains from 0 to 1. Frames are there for exact work: `-at FRAME`, and `frame` in `position` and in each event. `ztcl::audio cget -rate` gives the frames of a second.
 - **Callbacks** append one dict to SCRIPT, as `fileevent`, `trace`, and the other device APIs of ztcl do, and run from the event loop. We pick the appended dict over the % substitutions of `bind`: a dict needs no table of letters, it keeps any text safe with no quoting, a new key breaks no script, and `dict get` names what a script reads. A pattern gives `{bar B beat N step S accent 0|1 muted 0|1 frame F}` at each beat; a voice gives `{status done|stopped}` at its end; the engine gives `{interruption began}`, `{route ...}`, and `{xrun COUNT}`. They come late by design: for the screen, never for the time.
 - **Errors** follow Tcl: `sound "sound9" doesn't exist` with the errorCode `TCL LOOKUP AUDIO sound9`, `bad option "-fast": must be ...`, `expected floating-point number but got "x"`, and `ZTCL AUDIO VALUE` for a value out of range (`bad tempo "500": must be 20 to 400`).
@@ -79,22 +81,25 @@ ztcl::audio info ?ID?            -> the ids, as `after info`; or {type sound|voi
 
 - With no capability `audio`, a script cannot reach the engine (rule 3). With `-device offline`, a script renders audio with no device: `render MS` gives the bytes of that time, interleaved stereo, little-endian. The output depends only on the script and its inputs (rule 4), so a test compares a hash of the bytes, on each platform, with no sound card. Floating-point math follows a fixed order with no fused multiply-add (`@setFloatMode(.strict)`).
 - The work of one callback has a bound: 64 voices, 16 patterns of at most 64 tracks and 256 steps, and 256 commands. `configure -device` checks that the worst case fits the buffer on this device with a short test render, and gives the error `ZTCL AUDIO SLOW` otherwise.
-- The device thread is outside the compute limit, as the threads of the OS are. In `render`, each frame of each voice is one compute unit, so the limit of the interpreter stops a long render (rule 5).
+- The device thread is outside the compute limit, as the threads of the OS are. In `render`, each block of 64 frames of each voice is one compute unit (a block with no voice is one), so the limit of the interpreter stops a long render (rule 5).
 - The PCM of each sample counts in the memory of the interpreter: 2 × 4 bytes for each frame. A `load` past the memory limit gives the error of the limit. The engine itself has fixed memory from the start of the device: the voices, the rings, and the mix buffer.
 
 ## 6. iOS and macOS (CoreAudio)
 
 - iOS: one `AudioUnit` of RemoteIO, with a render callback in Zig. `-session` maps to the categories of `AVAudioSession`: `ambient` to `.ambient`, `playback` to `.playback` with `.mixWithOthers`, and `solo` to `.playback` alone. `-latency` sets `preferredIOBufferDuration`. The latency is `outputLatency` + `ioBufferDuration`.
 - Background: iOS stops the sound of an app in the background unless its Info.plist has `UIBackgroundModes` `audio`. `ztk bundle` writes it only when the project asks: `allow audio` with the option `background` (stage 4). App Review rejects the key for an app that plays no audio in the background.
-- Interruptions (a call, Siri, an alarm) and route changes (headphones out) come as events of the `-command` of the engine: `{interruption began}`, `{interruption ended resume 1}`, `{route headphones|speaker|bluetooth reason R}`. The engine stops the stream at the start of an interruption; the script decides to resume. Apple's guideline: a route change of headphones out pauses playback.
+- Interruptions (a call, Siri, an alarm) and route changes (headphones out) come as events of the `-command` of the engine: `{interruption began}`, `{interruption ended resume 1}`, `{route headphones|speaker|bluetooth reason R lead L}`. `-interruption pause|resume` is the policy: the engine stops at the start, and with `resume` it starts again when iOS says it may. Apple's guideline: a route change of headphones out pauses playback. The silent switch: `ambient` follows it, `playback` and `solo` play through it.
 - Now Playing and the lock screen: `audio configure -nowplaying {title T artist A duration S}` fills `MPNowPlayingInfoCenter`, and the commands of `MPRemoteCommandCenter` (play, pause, toggle, next) come as `{remote play}` events.
 - macOS: the default output unit of the HAL, the same render callback; no session.
 
 ## 7. Android (for the review of the Windows session)
 
-- AAudio with `PERFORMANCE_MODE_LOW_LATENCY` and a data callback in Zig; the NDK has it from API 26, and ztk needs API 29. The latency comes from `AAudioStream_getTimestamp`. A disconnect (route change) reopens the stream and gives a `{route ...}` event.
-- Audio focus through JNI (`AudioManager.requestAudioFocus` with an `AudioFocusRequest`): a loss is `{interruption began}`, a gain `{interruption ended resume 1}`. `-session solo` asks for `AUDIOFOCUS_GAIN`, and `ambient` for `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`.
-- Background: a foreground service of the type `mediaPlayback` with its notification, in the manifest only with `allow audio` and the option `background`. A `MediaSession` gives the lock screen and the remote commands of section 6.
+The Windows session reviewed this section; its answers are in the text.
+
+- AAudio with `PERFORMANCE_MODE_LOW_LATENCY` and a data callback in Zig; the NDK has it from API 26, and ztk needs API 29. The latency comes from `AAudioStream_getTimestamp`. On a disconnect (a route change) the error callback only flags it: a thread of its own reopens the stream, then posts `{route ...}`. The emulator has no path of low latency, so the tests of stage 3 there check frames and events, and no latency.
+- Audio focus through JNI (`AudioManager.requestAudioFocus` with an `AudioFocusRequest`): `ambient` asks for no focus, so it mixes; `playback` asks for `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`; `solo` for `AUDIOFOCUS_GAIN`. The changes come to an `OnAudioFocusChangeListener` on the class `org.ztk.Listener` of the dex, as for the location: a loss is `{interruption began}`, a gain `{interruption ended resume 1}`.
+- Decoders: `AMediaExtractor` and `AMediaCodec` from memory through `AMediaDataSource` (API 28), with no Java.
+- Background: a `Service` class of the dex (`org.ztk.Playback`), of the type `mediaPlayback` with its notification, and a `MediaSession.Callback` class for the lock screen and the remote commands of section 6. The manifest gets `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` (API 34), and `POST_NOTIFICATIONS` (a runtime permission from API 33) only with `allow audio` and the option `background`.
 
 ## 8. Desktops and the web
 
@@ -103,12 +108,14 @@ ztcl::audio info ?ID?            -> the ids, as `after info`; or {type sound|voi
 
 ## 9. The host table and WIT
 
-`device.Host` gets, in place of `play` and `volume`:
+`device.Host` gets, beside `play` and `volume`:
 
 - `audio_open(ctx, stream: *const Stream) ?Info`: the host starts its thread and calls `stream.render(stream.engine, out, frames, host_ns)` for each buffer. `Info` has the rate, the buffer size, and the latency.
 - `audio_close(ctx)`, `audio_latency(ctx) ?u32`, `audio_decode(ctx, bytes, gpa) ?Pcm`, `audio_nowplaying(ctx, info) bool`, and the existing `session`.
 
-The WIT package `ztcl:device` (stage 4 of device-apis.md) gets the same functions in its interface `audio`: `configure`, `load`, `play`, `stop`, `pattern`, `tempo`, `position`, and `render`. A guest gets the engine of the host, with the same limits.
+`play` and `volume` go in the PR of stage 3 that gives each host the engine, so the `MediaPlayer` host of Android keeps working until then.
+
+The WIT package goes to `ztcl:device@0.2.0`: its interface `audio` keeps the functions of 0.1.0 (`set-session`, `play`, `stop`, `set-volume`) as short forms, and gets `configure`, `load`, `play-sound`, `pattern`, `tempo`, `position`, and `render`. A guest gets the engine of the host, with the same limits.
 
 ## 10. Stages, each with its tests
 
@@ -117,10 +124,12 @@ The WIT package `ztcl:device` (stage 4 of device-apis.md) gets the same function
 3. The devices of iOS and macOS (the iOS session) and Android (the Windows session), and `play FILE` on the engine. Tests: on the Simulator and the emulator, the position advances, the events have the frames of their schedule, and a minute of load loses no buffer.
 4. The platform parts: interruptions, routes, background and its bundle keys, Now Playing. Tests on the Simulator and the emulator; a device by hand.
 5. Windows, Linux, and the web; the WIT functions and a Rust example.
+6. DSP of the user, with no Zig: a wasm module inside the callback, with the exports `init`, `render`, and `message`, a fixed memory, and no host call in `render`; a watchdog mutes it on an overrun. The wasm engine of ztcl needs these first, each its own issue: SIMD and threads; a JIT on arm64 (today x86-64 only); a store for the audio thread (today one store for each interpreter, on its allocator); and a path from wasm to native code (`ztcl compile --wasm` goes from Tcl to wasm).
 
 ## 11. Separate items of the queue
 
 These are no part of this design; each gets its own issue:
 
 - iOS: system fonts by name (`font create -family "Helvetica Neue"`) through CoreText, with the bundled fonts as the fallback.
-- Fonts: CFF outlines (OpenType `.otf`) and variable fonts (`fvar`, `gvar`, `wght` from the `-weight` of a font).
+- Fonts: CFF outlines (OpenType `.otf`) and a variable TrueType face (`fvar`, `gvar`, `wght` from the `-weight` of a font).
+- ztk: a callback at each display frame (`CADisplayLink`, `Choreographer`, `requestAnimationFrame`), for a beat on the screen that reads `position -heard`.
