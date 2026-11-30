@@ -5,6 +5,14 @@
 //! reads a header in place, and the write functions put a whole frame
 //! into a buffer of the caller.
 //!
+//! `check` has the rules of a frame that need no state of the connection:
+//! the size, the stream id that each type allows, and the length of the
+//! payload that each type has (sections 4.2 and 6). It is a pure function
+//! of the header, the length of the payload, and the limits, so a proof
+//! tool can check it alone. `Conn.onFrame` calls it after the rules of
+//! the order of the frames, and the rules that need the bytes of the
+//! payload or the state of the streams stay in `conn.zig`.
+//!
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
@@ -91,6 +99,55 @@ pub const Header = struct {
     }
 };
 
+/// The limits of `check`: the largest payload that this end accepts.
+pub const Limits = struct { max_frame: u32 = default_max_frame };
+
+/// The result of `check`: no error, or an error of the connection
+/// (GOAWAY) or of the stream (RST_STREAM) with its code.
+pub const Verdict = union(enum) { ok, connection: Code, stream: Code };
+
+/// The rules of a frame with header `h` and a payload of `len` bytes that
+/// need no state of the connection.
+pub fn check(h: Header, len: usize, l: Limits) Verdict {
+    if (len > l.max_frame) return .{ .connection = .frame_size_error };
+    switch (h.type) {
+        .data => if (h.stream == 0) return .{ .connection = .protocol_error },
+        .headers => {
+            if (h.stream == 0 or h.stream % 2 == 0) return .{ .connection = .protocol_error };
+            // The Pad Length byte, and the 5 bytes of the priority.
+            const fixed: usize = @as(usize, @intFromBool(h.flags & Flags.padded != 0)) + @as(usize, if (h.flags & Flags.priority != 0) 5 else 0);
+            if (len < fixed) return .{ .connection = .frame_size_error };
+        },
+        .priority => {
+            if (h.stream == 0) return .{ .connection = .protocol_error };
+            if (len != 5) return .{ .stream = .frame_size_error };
+        },
+        .rst_stream => {
+            if (h.stream == 0) return .{ .connection = .protocol_error };
+            if (len != 4) return .{ .connection = .frame_size_error };
+        },
+        .settings => {
+            if (h.stream != 0) return .{ .connection = .protocol_error };
+            if (h.flags & Flags.ack != 0) {
+                if (len != 0) return .{ .connection = .frame_size_error };
+            } else if (len % 6 != 0) return .{ .connection = .frame_size_error };
+        },
+        .ping => {
+            if (h.stream != 0) return .{ .connection = .protocol_error };
+            if (len != 8) return .{ .connection = .frame_size_error };
+        },
+        .goaway => {
+            if (h.stream != 0) return .{ .connection = .protocol_error };
+            if (len < 8) return .{ .connection = .frame_size_error };
+        },
+        .window_update => if (len != 4) return .{ .connection = .frame_size_error },
+        // This server sends no PUSH_PROMISE and accepts none (8.4).
+        .push_promise => return .{ .connection = .protocol_error },
+        else => {},
+    }
+    return .ok;
+}
+
 /// Writes a frame with `payload` into `out` and gives its length.
 pub fn write(out: []u8, t: Type, flags: u8, stream: u31, payload: []const u8) usize {
     (Header{ .len = @intCast(payload.len), .type = t, .flags = flags, .stream = stream }).write(out[0..header_len]);
@@ -135,4 +192,30 @@ test "a header round trip" {
     // The reserved bit of the stream id is ignored on read.
     b[5] |= 0x80;
     try std.testing.expectEqual(h.stream, Header.parse(&b).stream);
+}
+
+test "check: the rules of each type of frame" {
+    const t = std.testing;
+    const H = struct {
+        fn h(ty: Type, flags: u8, stream: u31) Header {
+            return .{ .len = 0, .type = ty, .flags = flags, .stream = stream };
+        }
+    };
+    const l: Limits = .{};
+    try t.expectEqual(Verdict{ .connection = .frame_size_error }, check(H.h(.data, 0, 1), default_max_frame + 1, l));
+    try t.expectEqual(Verdict.ok, check(H.h(.data, 0, 1), default_max_frame, l));
+    try t.expectEqual(Verdict{ .connection = .protocol_error }, check(H.h(.data, 0, 0), 0, l));
+    try t.expectEqual(Verdict{ .connection = .protocol_error }, check(H.h(.headers, 0, 2), 0, l));
+    try t.expectEqual(Verdict{ .connection = .frame_size_error }, check(H.h(.headers, Flags.padded | Flags.priority, 1), 5, l));
+    try t.expectEqual(Verdict.ok, check(H.h(.headers, Flags.padded | Flags.priority, 1), 6, l));
+    try t.expectEqual(Verdict{ .stream = .frame_size_error }, check(H.h(.priority, 0, 3), 4, l));
+    try t.expectEqual(Verdict{ .connection = .protocol_error }, check(H.h(.rst_stream, 0, 0), 4, l));
+    try t.expectEqual(Verdict{ .connection = .frame_size_error }, check(H.h(.settings, Flags.ack, 0), 6, l));
+    try t.expectEqual(Verdict{ .connection = .frame_size_error }, check(H.h(.settings, 0, 0), 7, l));
+    try t.expectEqual(Verdict{ .connection = .protocol_error }, check(H.h(.settings, 0, 1), 6, l));
+    try t.expectEqual(Verdict{ .connection = .frame_size_error }, check(H.h(.ping, 0, 0), 7, l));
+    try t.expectEqual(Verdict{ .connection = .frame_size_error }, check(H.h(.goaway, 0, 0), 7, l));
+    try t.expectEqual(Verdict{ .connection = .frame_size_error }, check(H.h(.window_update, 0, 5), 3, l));
+    try t.expectEqual(Verdict{ .connection = .protocol_error }, check(H.h(.push_promise, 0, 1), 4, l));
+    try t.expectEqual(Verdict.ok, check(H.h(@fromBackingInt(0xEE), 0, 9), 100, l));
 }

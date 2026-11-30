@@ -341,6 +341,14 @@ pub const Conn = struct {
             c.settings_seen = true;
         }
         if (c.block_frames != 0 and (h.type != .continuation or h.stream != c.block_stream)) return c.goaway(.protocol_error);
+        // DATA and RST_STREAM of a stream past the last one: this rule of
+        // the state comes before the rules of the frame, as before.
+        if ((h.type == .data or h.type == .rst_stream) and h.stream > c.last_stream) return c.goaway(.protocol_error);
+        switch (frame.check(h, p.len, .{})) {
+            .ok => {},
+            .connection => |code| return c.goaway(code),
+            .stream => |code| return c.rst(h.stream, code),
+        }
         switch (h.type) {
             .data => try c.onData(h, p),
             .headers => try c.onHeaders(h, p),
@@ -358,47 +366,33 @@ pub const Conn = struct {
                 }
             },
             .priority => {
-                if (h.stream == 0) return c.goaway(.protocol_error);
-                if (p.len != 5) return c.rst(h.stream, .frame_size_error);
                 // RFC 9113 5.3.1: a stream that depends on itself is a stream error.
                 if (std.mem.readInt(u32, p[0..4], .big) & 0x7fffffff == h.stream) return c.rst(h.stream, .protocol_error);
             },
             .rst_stream => {
-                if (h.stream == 0 or h.stream > c.last_stream) return c.goaway(.protocol_error);
-                if (p.len != 4) return c.goaway(.frame_size_error);
                 if (c.flood(&c.resets, c.limits.max_resets)) return c.goaway(.enhance_your_calm);
                 c.closeStream(h.stream);
             },
             .settings => try c.onSettings(h, p),
             .ping => {
-                if (h.stream != 0) return c.goaway(.protocol_error);
-                if (p.len != 8) return c.goaway(.frame_size_error);
                 if (h.flags & frame.Flags.ack != 0) return;
                 if (c.flood(&c.control, c.limits.max_control)) return c.goaway(.enhance_your_calm);
                 var b: [17]u8 = undefined;
                 try c.out.appendSlice(c.gpa, b[0..frame.write(&b, .ping, frame.Flags.ack, 0, p)]);
             },
             .goaway => {
-                if (h.stream != 0) return c.goaway(.protocol_error);
                 // The peer starts no new streams, but frames of the open
                 // streams and PING still come (RFC 9113 6.8). The
                 // connection ends when the peer closes it.
-                if (p.len < 8) return c.goaway(.frame_size_error);
                 c.peer_goaway = true;
             },
             .window_update => try c.onWindowUpdate(h, p),
-            .push_promise => return c.goaway(.protocol_error),
             else => {},
         }
     }
 
     fn onSettings(c: *Conn, h: frame.Header, p: []const u8) Error!void {
-        if (h.stream != 0) return c.goaway(.protocol_error);
-        if (h.flags & frame.Flags.ack != 0) {
-            if (p.len != 0) return c.goaway(.frame_size_error);
-            return;
-        }
-        if (p.len % 6 != 0) return c.goaway(.frame_size_error);
+        if (h.flags & frame.Flags.ack != 0) return;
         if (c.flood(&c.control, c.limits.max_control)) return c.goaway(.enhance_your_calm);
         var i: usize = 0;
         while (i < p.len) : (i += 6) {
@@ -430,7 +424,6 @@ pub const Conn = struct {
     }
 
     fn onWindowUpdate(c: *Conn, h: frame.Header, p: []const u8) Error!void {
-        if (p.len != 4) return c.goaway(.frame_size_error);
         const inc = std.mem.readInt(u32, p[0..4], .big) & 0x7fffffff;
         if (h.stream == 0) {
             if (inc == 0) return c.goaway(.protocol_error);
@@ -467,7 +460,6 @@ pub const Conn = struct {
     }
 
     fn onData(c: *Conn, h: frame.Header, p: []const u8) Error!void {
-        if (h.stream == 0 or h.stream > c.last_stream) return c.goaway(.protocol_error);
         c.recv_window -= @intCast(p.len);
         if (c.recv_window < 0) return c.goaway(.flow_control_error);
         // Give the window back at once: the body limit bounds the memory.
@@ -506,7 +498,6 @@ pub const Conn = struct {
     }
 
     fn onHeaders(c: *Conn, h: frame.Header, p0: []const u8) Error!void {
-        if (h.stream == 0 or h.stream % 2 == 0) return c.goaway(.protocol_error);
         const prio: usize = if (h.flags & frame.Flags.priority != 0) 5 else 0;
         var p = unpad(h, p0, prio) catch |e| return c.goaway(padCode(e));
         if (prio != 0) {
