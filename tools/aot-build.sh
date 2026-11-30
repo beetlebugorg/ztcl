@@ -25,6 +25,12 @@ runner=${1:-$here/../zig-out/bin/ztcl}
 [ $# -gt 0 ] && shift
 cd "$here/.." || exit 1
 [ $# -gt 0 ] || set -- tests/jit/*.tcl
+# A runner with no code region (a plain build, or a target with no
+# region form yet) has no marker, and the check skips it.
+if ! LC_ALL=C grep -q "ztcl.aot.code.v1" "$runner"; then
+    echo "aot-build.sh: skipped: $runner has no code region (zig build -Daot-region, arm64 macOS only for now)"
+    exit 0
+fi
 exec python3 -I - "$runner" "$@" <<'PY'
 import os, re, subprocess, sys, tempfile, time
 runner = os.path.abspath(sys.argv[1])
