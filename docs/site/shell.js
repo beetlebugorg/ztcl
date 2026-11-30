@@ -106,6 +106,7 @@ class View {
     box.addEventListener("wheel", (e) => this.wheel(e), { passive: false });
     new ResizeObserver(() => this.fit()).observe(box);
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => this.render());
+    document.addEventListener("themechange", () => this.render());
     const vi = el.querySelector("input.zshell-vi");
     if (vi) {
       vi.disabled = false;
