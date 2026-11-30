@@ -197,7 +197,7 @@ Each command can use 10,000,000 compute units.
     <h2>Projects, a debugger, and embedding.</h2>
     <ul class="feat">
       <li><b><a href="projects/">Projects</a>.</b> <code>ztcl init</code> writes a project with its code, its tests, and its project file. <code>ztcl run</code> runs it, and <code>ztcl test</code> runs its tests with no capability.</li>
-      <li><b><a href="debugging/">Debugging</a>.</b> <code>ztcl debug</code> explains an error, records and replays a run, is a DAP debugger for your editor, and serves MCP tools to an agent.</li>
+      <li><b><a href="debugging/">Debugging</a>.</b> <code>ztcl debug</code> explains an error, records and replays a run, is a DAP debugger for your editor, and serves MCP tools to an agent. Probes record values in a running script, also at a stop at the compute limit or the memory limit. <code>ztcl::disasm</code> shows why a proc is slow. The page has a worked example for each tool.</li>
       <li><b><a href="embedding/">Embedding</a>.</b> <code>zig fetch</code> adds ztcl to a Zig program. <a href="libztcl/">libztcl</a> builds C programs and Tcl extensions against ztcl as libtcl8.6.</li>
       <li><b><a href="build/">One binary</a>.</b> <code>ztcl build --strip</code> keeps only the commands that the scripts use: hello world is 1,236,273 bytes.</li>
     </ul>
