@@ -80,6 +80,7 @@ pub fn tokenPath(a: Allocator, address: []const u8, env: *const fn ([]const u8) 
 /// none: `$XDG_RUNTIME_DIR/ztcl/observe-PID.sock`, or a folder of the
 /// user in the temporary folder, or `\\.\pipe\ztcl-observe-PID`.
 pub fn defaultAddress(a: Allocator, pid: u32, env: *const fn ([]const u8) ?[]const u8) Allocator.Error![]u8 {
+    if (comptime !localsock.supported) return a.dupe(u8, "");
     if (builtin.os.tag == .windows) return std.fmt.allocPrint(a, "\\\\.\\pipe\\ztcl-observe-{d}", .{pid});
     if (env("XDG_RUNTIME_DIR")) |d| if (d.len > 0) return std.fmt.allocPrint(a, "{s}/ztcl/observe-{d}.sock", .{ d, pid });
     const tmp = env("TMPDIR") orelse "/tmp";
