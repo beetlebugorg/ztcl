@@ -476,48 +476,11 @@ fn reserveRest(it: *Interp, c: *Channel) Error!void {
 }
 
 /// The UTF-8 text of bytes with one character for each byte (the
-/// `binary` encoding with the translation `lf`). A first pass counts the
-/// bytes of 0x80 or more, 32 at a time, for the exact size of the
-/// output. A block of 32 bytes below 0x80 goes to the output as it is.
-/// The other bytes go through a loop with no branch on the byte.
+/// `binary` encoding with the translation `lf`), in a new block: `raw`
+/// is a view of the read buffer, which changes.
 fn latin1ToUtf8(a: std.mem.Allocator, raw: []const u8) Error![]const u8 {
-    const V = @Vector(32, u8);
-    const top: V = @splat(0x80);
-    var high: usize = 0;
-    var i: usize = 0;
-    while (i + 32 <= raw.len) : (i += 32) {
-        const v: V = raw[i..][0..32].*;
-        high += @popCount(@as(u32, @bitCast(v >= top)));
-    }
-    for (raw[i..]) |b| high += b >> 7;
-    // One byte more: the loop writes the second byte of each input byte.
-    const out = try a.alloc(u8, raw.len + high + 1);
-    if (high == 0) {
-        @memcpy(out[0..raw.len], raw);
-        return out[0..raw.len];
-    }
-    var o: usize = 0;
-    i = 0;
-    while (i < raw.len) {
-        const n = @min(32, raw.len - i);
-        if (n == 32) {
-            const v: V = raw[i..][0..32].*;
-            if (@reduce(.Max, v) < 0x80) {
-                @memcpy(out[o..][0..32], raw[i..][0..32]);
-                o += 32;
-                i += 32;
-                continue;
-            }
-        }
-        for (raw[i .. i + n]) |b| {
-            const h: usize = b >> 7;
-            out[o] = if (h != 0) 0xC0 | (b >> 6) else b;
-            out[o + 1] = 0x80 | (b & 63);
-            o += 1 + h;
-        }
-        i += n;
-    }
-    return out[0..o];
+    const t = try value.bytesToUtf8(a, raw);
+    return if (t.ptr == raw.ptr) a.dupe(u8, raw) else t;
 }
 
 /// The text of input bytes after the translation of line ends. With
@@ -654,6 +617,33 @@ fn writeText(it: *Interp, c: *Channel, text: []const u8) Error!void {
     if (eql(c.buffering, "none") or c.wbuf.items.len >= 65536 or line) try flushOut(it, c);
 }
 
+/// `puts` of a byte array. A channel with `-translation binary` gets the
+/// bytes with no conversion. Another channel gets the string form.
+fn writeData(it: *Interp, c: *Channel, v: Value, newline: bool) Error!void {
+    if (!try rawOut(it, c)) {
+        try writeText(it, c, try it.str(v));
+        if (newline) try writeText(it, c, "\n");
+        return;
+    }
+    try writeRaw(it, c, v.bytes.data, newline);
+}
+
+/// True when the output of `c` is its bytes with no conversion: a channel
+/// with `-translation binary`.
+fn rawOut(it: *Interp, c: *Channel) Error!bool {
+    if (!c.writable) return it.fail("channel \"{s}\" wasn't opened for writing", .{c.name});
+    if (c.lazy_enc) try settleEncoding(it, c);
+    return c.enc == null and c.binary and c.output == .lf;
+}
+
+/// Writes bytes to a channel with `rawOut`.
+fn writeRaw(it: *Interp, c: *Channel, data: []const u8, newline: bool) Error!void {
+    try c.wbuf.appendSlice(it.alloc(), data);
+    if (newline) try c.wbuf.append(it.alloc(), '\n');
+    const line = eql(c.buffering, "line") and (newline or std.mem.indexOfScalar(u8, data, '\n') != null);
+    if (eql(c.buffering, "none") or c.wbuf.items.len >= 65536 or line) try flushOut(it, c);
+}
+
 fn writeBytes(it: *Interp, c: *Channel, text: []const u8) Error!void {
     const a = it.alloc();
     var i: usize = 0;
@@ -672,6 +662,16 @@ fn writeBytes(it: *Interp, c: *Channel, text: []const u8) Error!void {
         };
         try c.wbuf.append(a, ch);
     }
+}
+
+/// `puts` of the value `v` on a channel of this module. Gives false for
+/// an unknown name.
+pub fn putsValue(it: *Interp, name: []const u8, v: Value, newline: bool) Error!bool {
+    if (v != .bytes) return putsTo(it, name, try it.str(v), newline);
+    const c = it.chans.table.get(name) orelse return false;
+    if (c.ext != null) return putsTo(it, name, try it.str(v), newline);
+    try writeData(it, c, v, newline);
+    return true;
 }
 
 /// `puts` on a channel of this module. Gives false for an unknown name.
@@ -1241,10 +1241,30 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             c.blocked = true;
         }
     }
+    if (c.binary and c.input == .lf) return readData(it, c, raw, nonl);
     c.rpos += raw.len;
     var text = try translate(it, c, raw, c.binary);
     if (nonl and text.len > 0 and text[text.len - 1] == '\n') text = text[0 .. text.len - 1];
     return .{ .str = text };
+}
+
+/// The result of `read` on a channel with `-translation binary`: a byte
+/// array of `raw`, the bytes at the read position. When `raw` is all of
+/// the read buffer, the value gets the block of the buffer, and the
+/// channel starts a new buffer. A read to the end of a file thus copies
+/// no byte. Other bytes are copied, because the next fill moves the rest
+/// of the buffer to its start.
+fn readData(it: *Interp, c: *Channel, raw: []const u8, nonl: bool) Error!Value {
+    var data = raw;
+    if (!c.mem and c.rpos == 0 and raw.len == c.rbuf.items.len and raw.len >= 16384) {
+        c.rbuf = .empty;
+    } else {
+        c.rpos += raw.len;
+        data = try it.alloc().dupe(u8, raw);
+    }
+    if (nonl and data.len > 0 and data[data.len - 1] == '\n') data = data[0 .. data.len - 1];
+    if (data.len == 0) return Value.empty;
+    return value.newBytes(it.alloc(), data);
 }
 
 /// Reads up to `dst.len` bytes of the channel `v` into `dst`, for
@@ -1626,7 +1646,10 @@ fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *us
             if (r.used < chunk.len and !from.hit_eof and !try fill(it, from)) break;
             continue;
         }
-        try writeText(it, to, try decode(it, from, chunk));
+        // Binary input to binary output: the bytes, with no conversion.
+        if (from.binary and from.input == .lf and try rawOut(it, to)) {
+            try writeRaw(it, to, chunk, false);
+        } else try writeText(it, to, try decode(it, from, chunk));
         from.rpos += chunk.len;
         total.* += chunk.len;
     }
@@ -1939,16 +1962,16 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
 }
 
 test "latin1ToUtf8 gives the UTF-8 of each byte at each length and offset" {
-    const a = std.testing.allocator;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
     var raw: [300]u8 = undefined;
     var prng = std.Random.DefaultPrng.init(696);
     for (&raw, 0..) |*b, k| b.* = if (k < 100) @intCast(k % 128) else prng.random().int(u8);
     var len: usize = 0;
     while (len <= raw.len) : (len += 7) {
         const got = try latin1ToUtf8(a, raw[0..len]);
-        defer a.free(got.ptr[0 .. got.len + 1]);
         var want: std.ArrayList(u8) = .empty;
-        defer want.deinit(a);
         for (raw[0..len]) |b| {
             var buf: [2]u8 = undefined;
             const n = try std.unicode.utf8Encode(b, &buf);

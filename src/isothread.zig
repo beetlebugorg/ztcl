@@ -44,6 +44,7 @@ const builtin = @import("builtin");
 const interp = @import("interp.zig");
 const thread = @import("thread.zig");
 const iso = @import("isoproto.zig");
+const value = @import("value.zig");
 const isobroker = @import("isobroker.zig");
 const probe = @import("probe.zig");
 const dap = @import("dap.zig");
@@ -123,6 +124,12 @@ const Out = struct {
             .str => |t| {
                 try o.list.append(o.a, 's');
                 try o.str(t);
+            },
+            .bytes => |t| {
+                // The protocol has no byte arrays: the string form crosses.
+                try o.list.append(o.a, 's');
+                try o.int(u32, @intCast(t.len + value.highCount(t)));
+                try value.appendBytesText(o.a, &o.list, t);
             },
             .tensor => |t| try iso.encodeTensor(o.a, &o.list, t.dtype, t.shape[0..t.rank], t.bytes),
             .list => |l| {

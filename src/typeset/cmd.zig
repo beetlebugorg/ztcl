@@ -166,7 +166,7 @@ fn docError(it: *Interp, e: anyerror) Error {
 }
 
 fn bytesArg(it: *Interp, v: Value) Error![]const u8 {
-    const b = try more.toBytes(it, try it.str(v));
+    const b = try more.bytesOf(it, v);
     if (b.len > max_bytes) return it.failCode("ZTCL PDF SIZE", "the data has more than 64 MiB", .{});
     try charge(it, b.len / 4096);
     return b;
@@ -340,7 +340,7 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         const b = d.write() catch |e| return docError(it, e);
         defer gpa.free(b);
         try charge(it, b.len / 4096);
-        return .{ .str = try more.fromBytes(it, try it.alloc().dupe(u8, b)) };
+        return more.bytesValue(it, try it.alloc().dupe(u8, b));
     }
     if (std.mem.eql(u8, sub, "pages")) {
         if (argv.len != 3) return it.wrongArgs("ztcl::pdf pages doc");

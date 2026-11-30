@@ -94,6 +94,12 @@ fn putShared(a: Allocator, l: *std.ArrayList(u8), s: Shared) !void {
             try l.append(a, 's');
             try putStr(a, l, t);
         },
+        .bytes => |t| {
+            // The protocol has no byte arrays: the string form crosses.
+            try l.append(a, 's');
+            try putInt(a, l, u32, @intCast(t.len + value.highCount(t)));
+            try value.appendBytesText(a, l, t);
+        },
         .tensor => |t| try iso.encodeTensor(a, l, t.dtype, t.shape[0..t.rank], t.bytes),
         .list => |x| {
             try l.append(a, 'l');

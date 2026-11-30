@@ -70,6 +70,7 @@ pub const Copier = struct {
             .str => try c.text(&p.str),
             .list => |l| p.* = .{ .list = .{ .obj = try c.listObj(l.obj), .len = l.len } },
             .tensor => |t| p.* = .{ .tensor = try c.tensor(t) },
+            .bytes => |b| p.* = try value.newBytes(c.a, try c.a.dupe(u8, b.data)),
             .int, .double => {},
         }
     }

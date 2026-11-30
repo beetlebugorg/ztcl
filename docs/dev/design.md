@@ -66,7 +66,7 @@ ztcl uses the Zig standard library and libghostty-vt (the module `ztcl::vt`, [re
 
 ## Values
 
-A value is a tagged union: an integer (64 bits), a double, a string, a list, or a tensor.
+A value is a tagged union: an integer (64 bits), a double, a string, a list, a tensor, or a byte array.
 
 - A script cannot see the tag. Each kind has one exact string form, and `toStr` makes the string only on demand.
 - A literal keeps its text. `0x10` stays the string `0x10` until a command reads it as a number. A literal that is a canonical decimal integer becomes an int at parse time, because its string form is the same text. In 9.1, the bytecode compiler pushes a literal word as a double when its text is what the double prints as, with the rule of `shimmer`. 8.6 keeps the text, because `tcl_precision` can change what a double prints as.
@@ -78,6 +78,8 @@ A value is a tagged union: an integer (64 bits), a double, a string, a list, or 
 - `llength` and `lindex` keep the parse of a string in a table with 16 places. A string of at least 32 bytes goes in the table at its second read at the same address. An entry has a private copy of the text. The first hit after a collection compares the string with that copy. Between two collections no block is freed, so a hit with the same address and length needs no compare. A collection also clears the table.
 - A new list is one block: the list object, then its buffer.
 - A tensor (`tensor/value.zig`) has a dtype (f32, f64, or i32), a shape of at most 8 dimensions, and its elements in a heap block with an alignment of 4, so a scan of the collector does not read them. A tensor never changes after the command that makes it, so a copy is a copy of the pointer. Its string form is the list `tensor DTYPE SHAPE VALUES`, and it reads back to the same bits. The first `toStr` with the heap of the interpreter keeps the text in the tensor. A `toStr` with another allocator, such as an arena of one request, makes a text that the tensor does not keep. A computed NaN is the plain NaN. `asList` gives the four elements as views of that text. A thread copy, the protocol of an isolated thread, and `compact` copy the dtype, the shape, and the bytes. `compact` makes one copy of each tensor and of each block of elements, so the views of `reshape` stay shared. The commands are in `ztcl::tensor` (`tensor/cmd.zig`).
+- A byte array (`value.Bytes`) is the form of binary data, as the byte array of Tcl: raw bytes, one character from U+0000 to U+00FF for each byte. `binary format`, `binary decode`, `binary scan` with `a`, `encoding convertto`, `read` of a channel with `-translation binary`, `string range`, `string repeat`, and `string cat` of byte arrays make one, and `append` of byte arrays to a byte array or to an empty variable writes after the bytes, as for a string. `binary encode` gives a byte array that is also its own string form, because its text is ASCII. The bytes do not change after the value is made, so a copy is a copy of the pointer, and a slice can use the same block. The bytes are in a block with an alignment of 1, so a scan of the collector does not read them. The string form is made at the first `toStr` with the heap of the interpreter and is kept, as for a tensor. Bytes with no byte of 0x80 or more are their own string form, with no copy. `binary`, `encoding convertfrom`, and `puts` to a binary channel read the bytes with no conversion. `string length`, `string index`, `string range`, the compares, and `eq` work on the bytes. The compute units of a command do not depend on the form: `string repeat` counts the bytes of the string form.
+- A `read` to the end of a file in binary mode gives the read buffer to the byte array, so the data is read once into its block and not copied.
 - `append` writes after the string when the string ends at the used part of its buffer. Other views of the buffer stay correct, because their bytes do not change.
 
 ## The parser and the compiled form
@@ -208,7 +210,7 @@ A namespace is a prefix of names (`ns.zig`).
 
 A string is UTF-8 bytes. The `string` subcommands and glob patterns work on characters. A string of ASCII uses the byte offsets directly. Other strings need a pass over the bytes for each call, so `string index` in a loop over a long string that is not ASCII is slow. `string map`, the regular expressions, and `format %c` still work on bytes. `ucd.zig` is a small model of Unicode classes and case maps. It covers ASCII, Latin, Greek, Cyrillic, the space characters, and the common punctuation blocks.
 
-`binary format` and `binary scan` see a string as bytes: a character below 256 is one byte.
+`binary format` and `binary scan` see a string as bytes: a character below 256 is one byte. A byte array has its bytes with no conversion.
 
 ## expr
 

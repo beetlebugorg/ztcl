@@ -228,12 +228,14 @@ pub const Shared = union(enum) {
     list: std.ArrayList(Shared),
     /// A tensor: its dtype, its shape, and a copy of its elements.
     tensor: SharedTensor,
+    /// A byte array: a copy of its bytes.
+    bytes: []u8,
 
     pub const empty: Shared = .{ .str = &.{} };
 
     pub fn deinit(s: *Shared, a: Allocator) void {
         switch (s.*) {
-            .str => |t| a.free(t),
+            .str, .bytes => |t| a.free(t),
             .tensor => |t| a.free(t.bytes),
             .list => |*l| {
                 for (l.items) |*x| x.deinit(a);
@@ -248,6 +250,7 @@ pub const Shared = union(enum) {
         return switch (s) {
             .int, .double => s,
             .str => |t| .{ .str = try a.dupe(u8, t) },
+            .bytes => |t| .{ .bytes = try a.dupe(u8, t) },
             .tensor => |t| .{ .tensor = .{ .dtype = t.dtype, .rank = t.rank, .shape = t.shape, .bytes = try a.dupe(u8, t.bytes) } },
             .list => |l| blk: {
                 var out: std.ArrayList(Shared) = try .initCapacity(a, l.items.len);
@@ -286,6 +289,7 @@ fn shareDepth(a: Allocator, it: *Interp, v: Value, depth: u32) ShareError!Shared
         .int => |i| return .{ .int = i },
         .double => |d| return .{ .double = d },
         .str => |s| return .{ .str = a.dupe(u8, s) catch return error.GroupFull },
+        .bytes => |b| return .{ .bytes = a.dupe(u8, b.data) catch return error.GroupFull },
         .tensor => |t| return .{ .tensor = .{ .dtype = t.dtype, .rank = t.rank, .shape = t.shape, .bytes = a.dupe(u8, t.bytes()) catch return error.GroupFull } },
         .list => |l| {
             if (depth >= max_share_depth) {
@@ -310,6 +314,7 @@ pub fn unshare(it: *Interp, s: Shared) Allocator.Error!Value {
         .int => |i| .{ .int = i },
         .double => |d| .{ .double = d },
         .str => |t| .{ .str = try it.alloc().dupe(u8, t) },
+        .bytes => |t| try value.newBytes(it.alloc(), try it.alloc().dupe(u8, t)),
         .tensor => |t| blk: {
             const n = value.tensor.create(it.alloc(), t.dtype, t.shape[0..t.rank]) catch return error.OutOfMemory;
             @memcpy(n.bytes(), t.bytes);

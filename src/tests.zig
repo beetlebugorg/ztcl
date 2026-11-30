@@ -698,6 +698,33 @@ test "lset, lsort options, and binary" {
     });
 }
 
+test "byte arrays: the string form, the compares, and the string commands" {
+    try check(&.{
+        .{ "set b [binary format c* {0 65 200 255}]; string length $b", "4" },
+        .{ "set b [binary format c* {65 200}]; string bytelength $b", "3" },
+        .{ "set b [binary format c* {65 200}]; expr {$b eq \"A\\u00c8\"}", "1" },
+        .{ "set b [binary format c* {65 200}]; string equal $b A\\u00c8", "1" },
+        .{ "set b [binary format c* {65 200}]; string compare $b [binary format c* {65 201}]", "-1" },
+        .{ "set b [binary format c* {200 65}]; string compare -length 1 $b [binary format c* {200 66}]", "0" },
+        .{ "set b [binary format c* {200 65 66}]; scan [string index $b 0] %c", "200" },
+        .{ "set b [binary format c* {200 65 66}]; string range $b 1 end", "AB" },
+        .{ "set b [binary format c* {200 65}]; scan [string range $b 0 0] %c", "200" },
+        .{ "set b [binary format c* {200 65}]; string length [string repeat $b 3]", "6" },
+        .{ "set b [binary format c* {200 65}]; string length [string cat $b $b]", "4" },
+        .{ "set b [binary format c 200]; append b \\u4e00; list [string length $b] [scan [string index $b 1] %c]", "2 19968" },
+        .{ "set b [binary format a* {a b c}]; lindex $b 1", "b" },
+        .{ "set b [binary format a* 42]; expr {$b + 1}", "43" },
+        .{ "set b [binary format c* {200}]; dict set d $b 1; dict get $d \\u00c8", "1" },
+        .{ "binary encode base64 [binary decode base64 AP8=]", "AP8=" },
+        .{ "string length [binary encode base64 [binary format x300]]", "400" },
+        .{ "set e [binary encode base64 -maxlen 4 -wrapchar \\u00e9 abcdef]; string length $e", "9" },
+        .{ "binary scan [binary decode hex 41c8] a* x; scan [string index $x 1] %c", "200" },
+        .{ "set b {}; for {set i 0} {$i < 300} {incr i} {append b [binary format s $i]}; binary scan $b s* l; list [string length $b] [lindex $l end]", "600 299" },
+        .{ "set b [binary format c 200]; append b [binary format c 65] [binary format c 201]; binary encode hex $b", "c841c9" },
+        .{ "set b [binary format c 200]; append b x; binary encode hex $b", "c878" },
+    });
+}
+
 test "regexp, regsub, and the -regexp options" {
     try check(&.{
         .{ "regexp {a+b} xaaab", "1" },
