@@ -366,3 +366,77 @@ test "observe: the stack of procs of a busy thread, and the instances of WebAsse
 
     _ = try it.eval(try std.fmt.allocPrint(a, "tsv::set ctl stop 1; thread::release {s}", .{t}));
 }
+
+/// What a run of a script gives, with the JIT or not, and with the
+/// service on and a thread that asks for the stack with no pause.
+const Run = struct { out: []const u8, units: u64, used: usize, peak: usize, gcs: u64 };
+
+const Hammer = struct {
+    it: *tcl.Interp,
+    done: std.atomic.Value(bool) = .init(false),
+    asks: u64 = 0,
+
+    fn loop(h: *Hammer) void {
+        while (!h.done.load(.acquire)) {
+            tcl.observehook.request(h.it);
+            h.asks += 1;
+        }
+    }
+};
+
+fn measure(a: std.mem.Allocator, script: []const u8, jit: bool, observed: bool) !Run {
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    if (!jit) it.disableJit();
+    var s: ?*observe.Service = null;
+    var h: Hammer = .{ .it = &it };
+    var th: ?std.Thread = null;
+    if (observed) {
+        const p = Paths.init("same");
+        s = try observe.start(testing.allocator, p.opts(), &it);
+        th = try std.Thread.spawn(.{}, Hammer.loop, .{&h});
+    }
+    defer if (s) |x| observe.stop(x);
+    const before = it.compute_limit;
+    const out = if (it.eval(script)) |v| try it.str(v) else |e| blk: {
+        if (e != error.TclError) return e;
+        break :blk try std.fmt.allocPrint(a, "!{s}", .{try it.str(it.result)});
+    };
+    const run: Run = .{ .out = try a.dupe(u8, out), .units = before - it.compute_limit, .used = it.counter.used, .peak = it.counter.mem_peak, .gcs = it.gcCount() };
+    if (th) |t| {
+        h.done.store(true, .release);
+        t.join();
+    }
+    return run;
+}
+
+// Rule 10 of AGENTS.md with the service on: a request for the stack
+// sends the interpreter through `memPoint`, which must change nothing
+// that a script or its counts can see.
+test "observe: the output, units, memory, and collections are the same with the service on, with and without the JIT" {
+    if (!observe.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const scripts = [_][]const u8{
+        "proc fib {n} { if {$n < 2} { return $n }; expr {[fib [expr {$n - 1}]] + [fib [expr {$n - 2}]]} }; fib 18",
+        "proc f {} { set s 0; for {set i 0} {$i < 200000} {incr i} { incr s $i }; return $s }; f",
+        "proc f {} { set out {}; for {set i 0} {$i < 50000} {incr i} { append out [format %05d $i] }; string length $out }; f",
+        "set d {}; for {set i 0} {$i < 20000} {incr i} { dict set d k$i [list $i $i] }; dict size $d",
+        "proc f {} { set l {}; foreach x [lrepeat 30000 abc] { lappend l [string toupper $x] }; llength $l }; f",
+        "proc g {n} { if {$n == 0} { error boom }; g [expr {$n - 1}] }; catch {g 300} m; set m",
+    };
+    for (scripts) |script| {
+        for ([_]bool{ true, false }) |jit| {
+            const off = try measure(a, script, jit, false);
+            const on = try measure(a, script, jit, true);
+            errdefer std.debug.print("script: {s}\njit: {}\n", .{ script, jit });
+            try testing.expectEqualStrings(off.out, on.out);
+            try testing.expectEqual(off.units, on.units);
+            try testing.expectEqual(off.used, on.used);
+            try testing.expectEqual(off.peak, on.peak);
+            try testing.expectEqual(off.gcs, on.gcs);
+        }
+    }
+}
