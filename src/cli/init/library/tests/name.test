@@ -1,0 +1,4 @@
+source [file join [file dirname [info script]] .. {{name}}.tcl]
+test greet-1 {greet gives a greeting} -body {
+    {{name}}::greet you
+} -result {hello, you}
