@@ -51,6 +51,7 @@ const std = @import("std");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
 const chan = @import("chan.zig");
+const common = @import("proc_common.zig");
 const enc = @import("enc.zig");
 const fsroot = @import("fsroot.zig");
 const sys = @import("sys.zig");
@@ -387,13 +388,7 @@ fn memFile(it: *Interp, text: []const u8) Error!i32 {
     return fd;
 }
 
-/// In Tcl 8.6 a path of the form `~user` is an error: no user lookup
-/// exists. Tcl 9.1 has no tilde expansion, so the path is a name.
-pub fn noTilde(it: *Interp, path: []const u8) Error!void {
-    if (it.tcl != .v8_6 or path.len < 2 or path[0] != '~' or path[1] == '/') return;
-    const end = std.mem.indexOfScalar(u8, path, '/') orelse path.len;
-    return it.fail("user \"{s}\" doesn't exist", .{path[1..end]});
-}
+pub const noTilde = common.noTilde;
 
 fn openFile(it: *Interp, path: []const u8, flags: sys.OpenFlags, what: []const u8) Error!i32 {
     const a = it.alloc();
@@ -410,16 +405,7 @@ fn openFile(it: *Interp, path: []const u8, flags: sys.OpenFlags, what: []const u
     return @intCast(rc);
 }
 
-fn chanFd(it: *Interp, name: []const u8, write: bool) Error!i32 {
-    const c = chan.lookup(it, name) orelse return it.fail("can not find channel named \"{s}\"", .{name});
-    if (write) {
-        if (!c.writable) return it.fail("channel \"{s}\" wasn't opened for writing", .{name});
-        try chan.flushChannel(it, c);
-        return if (c.wfd >= 0) c.wfd else c.fd;
-    }
-    if (!c.readable) return it.fail("channel \"{s}\" wasn't opened for reading", .{name});
-    return c.fd;
-}
+const chanFd = common.chanFd;
 
 /// Reads the words of `exec` into a plan. Each redirection opens here.
 fn parse(it: *Interp, words: []const []const u8, plan: *Plan) Error!void {
@@ -611,9 +597,7 @@ fn belowRoot(it: *Interp, path: []const u8) Error!bool {
     return false;
 }
 
-fn denied(it: *Interp, word: []const u8, why: []const u8) Error {
-    return it.failCode("ZTCL EXEC DENIED", "couldn't execute \"{s}\": {s}", .{ word, why });
-}
+const denied = common.denied;
 
 pub fn cannotRun(it: *Interp, word: []const u8, e: linux.E) Error {
     return posix(it, e, try std.fmt.allocPrint(it.alloc(), "couldn't execute \"{s}\": ", .{word}));
@@ -1166,10 +1150,7 @@ pub fn waitPid(pid: i32, block: bool) ?u32 {
     }
 }
 
-fn deadline(it: *Interp, start_ms: i64) ?i64 {
-    if (it.exec_host.timeout_ms == 0) return null;
-    return start_ms + it.exec_host.timeout_ms;
-}
+const deadline = common.deadline;
 
 pub fn signalName(sig: u32) struct { []const u8, []const u8 } {
     return switch (sig) {
@@ -1250,9 +1231,7 @@ fn finish(it: *Interp, st: Started, text: *std.ArrayList(u8), ignore_err: bool) 
     return failed;
 }
 
-fn stripNewline(text: []const u8) []const u8 {
-    return if (text.len > 0 and text[text.len - 1] == '\n') text[0 .. text.len - 1] else text;
-}
+const stripNewline = common.stripNewline;
 
 fn noVm(it: *Interp) Error {
     return it.failCode("ZTCL EXEC NOVM", "exec -vm and -isolation vm need the vm capability", .{});
