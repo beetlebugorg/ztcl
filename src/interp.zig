@@ -486,14 +486,21 @@ pub const Counting = struct {
         c.spare.bytes = 0;
     }
 
-    fn sync(c: *Counting) void {
-        c.mem_peak = @max(c.mem_peak, c.used);
-        c.trip = if (c.used >= c.gc_at or c.refused)
+    /// The value of `trip` for the counts: the largest number when a
+    /// collection is due or a request was refused, 0 after a start over
+    /// the limit, and `used` otherwise.
+    fn tripOf(c: *const Counting) usize {
+        return if (c.used >= c.gc_at or c.refused)
             std.math.maxInt(usize)
         else if (c.over_start)
             0
         else
             c.used;
+    }
+
+    fn sync(c: *Counting) void {
+        c.mem_peak = @max(c.mem_peak, c.used);
+        c.trip = c.tripOf();
         var f = c.followers;
         while (f) |x| : (f = x.next_follower) {
             x.used = c.used;
@@ -1259,12 +1266,23 @@ pub const Interp = struct {
     /// that the collector reads.
     pub noinline fn memPoint(it: *Interp, vm_point: bool) Error!void {
         @branchHint(.cold);
-        // A request of the observe service took this path.
-        @import("observehook.zig").publish(it);
         const heap_mod = @import("heap.zig");
         const h = it.heap;
         var root = it;
         while (root.parent) |p| root = p;
+        // The observe service sends the interpreter here to write its
+        // stack: it stores the largest number in `trip`. `sync` sets `trip`
+        // again from the counts, and with no other reason to be here the
+        // check ends, so the meter, the threshold of the next collection,
+        // and each count stay as with no service.
+        const observe = @import("observehook.zig");
+        if (observe.hooks.load(.acquire) != null) {
+            observe.publish(it);
+            root.counter.sync();
+            // The decision reads the counts: the service can store in
+            // `trip` again at any time.
+            if (root.counter.tripOf() < it.mem_limit and it.cancel_flags.load(.acquire) == 0) return;
+        }
         if (it.meter != null) @import("meter.zig").sync(it);
         if (root != it and root.meter != null) @import("meter.zig").sync(root);
         if (comptime thread_mod.supported) {
