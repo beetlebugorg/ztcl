@@ -12,6 +12,7 @@ usage: ztcl [flags] script.tcl [flags] [script.tcl ...]
        ztcl version                                  the version (also --version)
        ztcl init [--library] NAME|PATH               write a new project
        ztcl run [ARG...]                             run the project of this folder
+       ztcl test [FILE...]                           run the tests of the project of this folder
        ztcl env [-json | NAME ...]                   the settings of the host and of the build
        ztcl code [SCRIPT | COMMAND ARG ...]          the tools of ztcl::code with short output
        ztcl debug [options] script.tcl               run with probes and write a report

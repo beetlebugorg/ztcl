@@ -69,20 +69,7 @@ pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, fil
 /// Reads the project of the folder `dir` and gives what a run needs, or
 /// prints the error to `err` and gives null.
 pub fn prepare(io: Io, a: Allocator, dir: Io.Dir, err: *Io.Writer) !?Prepared {
-    const text = dir.readFileAlloc(io, file_name, a, .limited(max_project)) catch |e| {
-        switch (e) {
-            error.FileNotFound => try err.print("ztcl run: no {s} in this folder: make a project with ztcl init, or run a script with ztcl FILE\n", .{file_name}),
-            else => try err.print("ztcl run: {s}: {s}\n", .{ file_name, @errorName(e) }),
-        }
-        return null;
-    };
-    const proj = switch (try project.read(a, text)) {
-        .ok => |p| p,
-        .err => |e| {
-            try err.print("{s}:{d}: {s}\n", .{ file_name, e.line, e.message });
-            return null;
-        },
-    };
+    const proj = try readProject(io, a, dir, "ztcl run", err) orelse return null;
     const main_data = if (proj.main) |m| dir.readFileAlloc(io, m, a, .limited(max_file)) catch |e| {
         try err.print("ztcl run: {s}: {s}\n", .{ m, @errorName(e) });
         return null;
@@ -100,23 +87,49 @@ pub fn prepare(io: Io, a: Allocator, dir: Io.Dir, err: *Io.Writer) !?Prepared {
     };
 }
 
+/// Reads the project file of the folder `dir`, or prints the error to
+/// `err` and gives null. `cmd` is the name of the command in a message.
+pub fn readProject(io: Io, a: Allocator, dir: Io.Dir, cmd: []const u8, err: *Io.Writer) !?project.Project {
+    const text = dir.readFileAlloc(io, file_name, a, .limited(max_project)) catch |e| {
+        switch (e) {
+            error.FileNotFound => try err.print("{s}: no {s} in this folder: make a project with ztcl init, or run a script with ztcl FILE\n", .{ cmd, file_name }),
+            else => try err.print("{s}: {s}: {s}\n", .{ cmd, file_name, @errorName(e) }),
+        }
+        return null;
+    };
+    return switch (try project.read(a, text)) {
+        .ok => |p| p,
+        .err => |e| {
+            try err.print("{s}:{d}: {s}\n", .{ file_name, e.line, e.message });
+            return null;
+        },
+    };
+}
+
 /// Adds the file `path`, or each file below the folder `path`, to `files`.
 fn addPath(io: Io, a: Allocator, dir: Io.Dir, path: []const u8, files: *std.ArrayList(File), err: *Io.Writer) !bool {
+    return addPathOf(io, a, dir, "ztcl run", path, files, err);
+}
+
+/// Adds the file `path`, or each file below the folder `path`, to
+/// `files`, in sorted order and with no link. `cmd` is the name of the
+/// command in a message.
+pub fn addPathOf(io: Io, a: Allocator, dir: Io.Dir, cmd: []const u8, path: []const u8, files: *std.ArrayList(File), err: *Io.Writer) !bool {
     if (!relative(path)) {
-        try err.print("ztcl run: {s}: a path of the project is relative, with no \"..\"\n", .{path});
+        try err.print("{s}: {s}: a path of the project is relative, with no \"..\"\n", .{ cmd, path });
         return false;
     }
     var sub = dir.openDir(io, path, .{ .iterate = true }) catch |e| switch (e) {
         error.NotDir => {
             const data = dir.readFileAlloc(io, path, a, .limited(max_file)) catch |e2| {
-                try err.print("ztcl run: {s}: {s}\n", .{ path, @errorName(e2) });
+                try err.print("{s}: {s}: {s}\n", .{ cmd, path, @errorName(e2) });
                 return false;
             };
             try files.append(a, .{ .name = path, .data = data });
             return true;
         },
         else => {
-            try err.print("ztcl run: {s}: {s}\n", .{ path, @errorName(e) });
+            try err.print("{s}: {s}: {s}\n", .{ cmd, path, @errorName(e) });
             return false;
         },
     };
@@ -139,7 +152,7 @@ fn addPath(io: Io, a: Allocator, dir: Io.Dir, path: []const u8, files: *std.Arra
 }
 
 /// True for a relative path with no element `..`.
-fn relative(path: []const u8) bool {
+pub fn relative(path: []const u8) bool {
     if (path.len == 0 or path[0] == '/' or path[0] == '\\') return false;
     if (path.len > 1 and path[1] == ':') return false;
     var it = std.mem.tokenizeAny(u8, path, "/\\");
@@ -153,7 +166,7 @@ fn lessThan(_: void, x: []const u8, y: []const u8) bool {
 
 const zipread = @import("../zipread.zig");
 
-fn readProject(a: Allocator, text: []const u8) !project.Project {
+fn parsed(a: Allocator, text: []const u8) !project.Project {
     return switch (try project.read(a, text)) {
         .ok => |p| p,
         .err => error.TestUnexpectedResult,
@@ -164,7 +177,7 @@ test "run: the payload has main first, the files, and the manifest" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const proj = try readProject(a, "format 1\nkind tool\nname foo\nmain main.tcl\nfiles {lib}\nallow {file channels}\ntcl 8.6\n");
+    const proj = try parsed(a, "format 1\nkind tool\nname foo\nmain main.tcl\nfiles {lib}\nallow {file channels}\ntcl 8.6\n");
     const files = [_]File{ .{ .name = "lib/foo.tcl", .data = "proc f {} {}" }, .{ .name = "main.tcl", .data = "again" } };
     const r = try payloadOf(a, proj, "puts hi", &files);
     const z = try zipread.Archive.parse(a, r.ok);
@@ -188,7 +201,7 @@ test "run: a library, requires, net, and limits are errors" {
         .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nlimits {mem 64M}\n", .err = "ztcl run does not yet apply the key limits" },
     };
     for (cases) |c| {
-        const r = try payloadOf(a, try readProject(a, c.text), "", &.{});
+        const r = try payloadOf(a, try parsed(a, c.text), "", &.{});
         try std.testing.expectEqualStrings(c.err, r.err);
     }
 }
