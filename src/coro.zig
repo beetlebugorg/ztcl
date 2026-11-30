@@ -336,7 +336,7 @@ fn outcome(it: *Interp, c: *Coro) Error!Value {
     return c.transfer;
 }
 
-fn resumeCmd(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
+pub fn resumeCmd(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const self = it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
     const c: *Coro = @ptrCast(@alignCast(self.ctx.?));
     if (c.running) return it.failCode("TCL COROUTINE BUSY", "coroutine \"{s}\" is already running", .{try it.str(argv[0])});

@@ -234,7 +234,7 @@ fn ensembleNames(it: *Interp, e: *Ensemble) Error![]const []const u8 {
     return names.items;
 }
 
-fn ensembleCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+pub fn ensembleCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // A map can name the ensemble itself, so each call is one level.
     try it.checkNative();
     if (it.nest >= it.max_nest) return it.fail("too many nested evaluations (infinite loop?)", .{});
