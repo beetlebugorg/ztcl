@@ -3479,6 +3479,7 @@ comptime {
     _ = @import("launch_tests.zig");
     _ = @import("vm_tests.zig");
     _ = @import("isolate_tests.zig");
+    _ = @import("gc_tests.zig");
 }
 
 test "a long source collects, also with the precise roots" {
