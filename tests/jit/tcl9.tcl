@@ -1,4 +1,4 @@
-# jit-diff-flags: --tcl 9.1
+# jit-diff-flags: --tcl 9.1 --allow channels
 # The commands and the number forms of Tcl 9.1 in procs and loops.
 proc sum {n} {
     set t 0
