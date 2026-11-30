@@ -207,7 +207,7 @@ def speedup(task, data, lang):
 
 def log_ticks(lo, hi):
     """Gives the 1-2-5 ticks from just under LO to just over HI."""
-    seq = [m * 10 ** e for e in range(-3, 5) for m in (1, 2, 5)]
+    seq = [m * 10.0 ** e for e in range(math.floor(math.log10(lo)) - 1, math.ceil(math.log10(hi)) + 2) for m in (1, 2, 5)]
     a = max(v for v in seq if v <= lo)
     b = min(v for v in seq if v >= hi)
     return [v for v in seq if a <= v <= b]
