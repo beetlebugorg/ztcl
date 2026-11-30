@@ -67,6 +67,10 @@ pub const Word = struct {
     },
 };
 
+/// A braced word of a command with a backslash-newline: its index and
+/// its text in the script, with each backslash-newline.
+pub const ContWord = struct { word: u32, source: []const u8 };
+
 /// The compiled forms of the literal text of one word.
 pub const Cache = struct {
     script: ?*Script = null,
@@ -104,6 +108,11 @@ pub const Cmd = struct {
     /// the command function that wrote it, or 0, and the value of its
     /// enum. See `cmds.subOf`.
     sub_fn: usize = 0,
+    /// The braced words of the command that had a backslash-newline:
+    /// their value has a space in its place, and `source` is their text
+    /// in the script. `info frame` counts the lines of the backslash-
+    /// newlines from it (`infoframe.contsBefore`).
+    conts: []const ContWord = &.{},
     sub: u16 = 0,
 };
 
@@ -204,6 +213,9 @@ pub const Parser = struct {
     /// A high surrogate and a `\u` escape of a low surrogate after it
     /// are one character: the rule of Tcl 8.6. Tcl 9.1 keeps two.
     join_halves: bool = true,
+    /// The source text of the last braced word with a backslash-newline,
+    /// or null. The loop of the words of a command reads it.
+    cont_source: ?[]const u8 = null,
     /// The commands before a syntax error in the outermost script.
     partial: []Cmd = &.{},
 
@@ -290,6 +302,7 @@ pub const Parser = struct {
             }
             const line = p.line;
             var words: std.ArrayList(Word) = .empty;
+            var conts: std.ArrayList(ContWord) = .empty;
             var has_expand = false;
             const text_start = p.pos;
             var text_end = p.pos;
@@ -304,8 +317,14 @@ pub const Parser = struct {
                 }
                 if (bracket and c == ']') break;
                 const word_line = p.line;
+                p.cont_source = null;
                 var w = try p.parseWord(bracket);
                 w.line = word_line;
+                // A braced word ends with its braces, so the source of the
+                // parser is the source of this word.
+                if (p.cont_source) |src| if (w.kind == .lit and p.pos > 0 and p.src[p.pos - 1] == '}') {
+                    try conts.append(p.a, .{ .word = @intCast(words.items.len), .source = src });
+                };
                 text_end = p.pos;
                 has_expand = has_expand or w.expand;
                 try words.append(p.a, w);
@@ -313,7 +332,7 @@ pub const Parser = struct {
             if (words.items.len == 0) continue;
             const cache = try p.a.alloc(Cache, words.items.len);
             @memset(cache, .{});
-            try list.append(p.a, .{ .words = words.items, .cache = cache, .line = line, .has_expand = has_expand, .text = p.src[text_start..text_end] });
+            try list.append(p.a, .{ .words = words.items, .cache = cache, .line = line, .has_expand = has_expand, .text = p.src[text_start..text_end], .conts = conts.items });
         }
         const s = try p.a.create(Script);
         s.* = .{ .cmds = list.items, .text = p.src };
@@ -428,6 +447,7 @@ pub const Parser = struct {
         const text = p.src[start..p.pos];
         p.pos += 1;
         if (!has_cont) return text;
+        p.cont_source = text;
         // A backslash-newline in braces becomes one space.
         var out: std.ArrayList(u8) = .empty;
         var i: usize = 0;
@@ -785,6 +805,12 @@ pub const Proc = struct {
     /// word of a file (TIP 280). A line of 0 is no place.
     file: []const u8 = "",
     line: u32 = 0,
+    /// The source text with backslash-newlines that the body comes from,
+    /// and its value, which has the text of the body: the braced body
+    /// itself, or a braced word around the command `proc`. `info frame`
+    /// counts the lines of the backslash-newlines from them.
+    body_source: []const u8 = "",
+    body_value: []const u8 = "",
 };
 
 pub const Command = struct {
