@@ -34,6 +34,8 @@
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
+/// Whether this build compiles AOT code (`--aot`): not on WebAssembly.
+const has_aot = !@import("builtin").cpu.arch.isWasm();
 const std = @import("std");
 const Io = std.Io;
 const tcl = @import("ztcl");
@@ -376,6 +378,13 @@ fn native(io: Io, a: std.mem.Allocator, env: anytype, nat: Native, entries: []co
     var all = entries;
     var aot_line: []const u8 = "";
     if (nat.aot) {
+        // A build of ztcl for WebAssembly has no compiler of AOT code: its
+        // compiler needs the page allocator and the code generators of a
+        // native host.
+        if (comptime !has_aot) {
+            try out.writeAll("ztcl build: --aot needs a ztcl for Linux, macOS, or Windows: this build is for WebAssembly\n");
+            return 1;
+        }
         const r = try aotCode(io, a, nat, target, rt_path, runtime, entries, out) orelse return 1;
         all = r.entries;
         aot_line = r.line;
