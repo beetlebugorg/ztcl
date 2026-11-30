@@ -18,30 +18,46 @@ const observe = @import("../observe.zig");
 const localsock = @import("../localsock.zig");
 
 pub const usage =
-    \\usage: ztcl top [--json] PID|ADDRESS
+    \\usage: ztcl top [--once | --json] [--ascii] PID|ADDRESS
     \\The threads of a program that runs with --observe: their state, compute
-    \\units, and memory. PID is the process of the program; ADDRESS is the
-    \\address that --observe=ADDRESS named.
+    \\units, memory, procs, and WebAssembly instances. On a terminal, a panel
+    \\with keys (? lists them); else one table. PID is the process of the
+    \\program; ADDRESS is the address that --observe=ADDRESS named.
+    \\  --once    print one table and end
     \\  --json    print the snapshot of the service as JSON
+    \\  --ascii   draw the panel with ASCII characters only
     \\
 ;
 
 pub const Options = struct {
     json: bool = false,
+    once: bool = false,
+    ascii: bool = false,
     target: []const u8 = "",
+    /// `--shots DIR`: the pictures of docs/observe.md, with no program.
+    shots: ?[]const u8 = null,
 };
 
 /// Reads the words after `top`.
 pub fn parse(words: []const []const u8) error{Usage}!Options {
     var o: Options = .{};
-    for (words) |w| {
+    var i: usize = 0;
+    while (i < words.len) : (i += 1) {
+        const w = words[i];
         if (std.mem.eql(u8, w, "--json")) {
             o.json = true;
+        } else if (std.mem.eql(u8, w, "--once")) {
+            o.once = true;
+        } else if (std.mem.eql(u8, w, "--ascii")) {
+            o.ascii = true;
+        } else if (std.mem.eql(u8, w, "--shots") and i + 1 < words.len) {
+            i += 1;
+            o.shots = words[i];
         } else if (std.mem.startsWith(u8, w, "-") or o.target.len > 0) {
             return error.Usage;
         } else o.target = w;
     }
-    if (o.target.len == 0) return error.Usage;
+    if (o.target.len == 0 and o.shots == null) return error.Usage;
     return o;
 }
 

@@ -1,0 +1,24 @@
+ ztcl top  app.tcl  pid 48211   ● live 10 Hz
+ threads
+  ID  NAME           STATE   CU/S   TREND          MEM / LIMIT MiB  PROC
+   1  main           ● busy  12K    ███▇▇▆▆▆▆▅▆▆▆▆ ▊     40.0/256   ::ui::tick
+      └ wasm0 wasmmod0  calls 9120  to Tcl 9120  traps 0  jit
+   2  tid0x2         ● busy  1.2M   █▇▆▆▆▅▅▅▆▆▇▇██ █▍    18.0/64.0  ::net::poll
+   3  tid0x3         ○ idle  0                     █▍    9.0/32.0
+   4  interp4        ● busy  3000   ██████████████ ████▌ 54.0/60.0  ::sandbox:…
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ↑↓ move  enter detail  m memory  w wasm  / filter  p pause  ? help  q quit

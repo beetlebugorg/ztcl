@@ -1,0 +1,24 @@
+ ztcl top  app.tcl  pid 48211   ● live 10 Hz
+ threads
+  ID  NAME           STATE   CU/S   TREND          MEM / LIMIT MiB  PROC
+   1  main           ● busy  12K    ███▇▇▆▆▆▆▅▆▆▆▆ ▊     40.0/256   ::ui::tick
+      └ wasm0 wasmmod0  calls 9120  to Tcl 9120  traps 0  jit
+   2  tid0x2  ┌─ Keys ───────────────────────────────────────────┐  ::net::poll
+   3  tid0x3  │                                                  │
+   4  interp4 │  ↑ ↓  j k     move the cursor                    │  ::sandbox:…
+              │  PgUp PgDn    move 10 rows                       │
+              │  enter  →     the detail of the thread           │
+              │  esc  ←       back to the threads                │
+              │  m            the memory of each interpreter     │
+              │  w            the WebAssembly instances          │
+              │  /            filter by name, kind, or proc      │
+              │  p  space     pause the view; the data still comes
+              │  ?            this help                          │
+              │  q  ctrl-c    quit                               │
+              │                                                  │
+              └──────────────────────────────────────────────────┘
+
+
+
+
+ ↑↓ move  enter detail  m memory  w wasm  / filter  p pause  ? help  q quit

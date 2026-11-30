@@ -1,0 +1,24 @@
+ ztcl top  app.tcl  pid 48211   ● live 10 Hz
+ threads › main
+
+ main  interp  ● busy   caps channels,event,thread
+
+ COMPUTE  12K cu/s        total 1.5M units
+          ▇▇▇███████████▇▇▆▆▆▅▅▅▅▅▅▅▅▅▅▆▆▆▇▇▇██████████▇▇▇▆▆▅▅▅▅▅▅▅▅▅▅
+
+ MEMORY   40.0 / 256 MiB      peak 44.0 MiB
+          ████▊
+
+ STACK    depth 1
+   ::ui::tick line 12   ← innermost
+
+ WEBASSEMBLY
+   NAME     MODULE     PAGES  CALLS   TO TCL  TRAPS  ENGINE
+   wasm0    wasmmod0      17   9120     9120      0  jit
+
+
+
+
+
+
+ esc back  ↑↓ next thread  p pause  ? help  q quit

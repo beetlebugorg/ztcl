@@ -1,0 +1,24 @@
+ ztcl top  app.tcl  pid 48211   ● live 10 Hz
+ threads › memory
+  NAME            USED MiB  PEAK MiB  LIMIT MiB  USE
+  main                40.0      44.0        256   ██▌               16 %
+  tid0x2              18.0      22.0       64.0   ████▌             28 %
+  tid0x3               9.0       9.0       32.0   ████▌             28 %
+  interp4             54.0      54.0       60.0   ██████████████▍   90 %
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ esc back  m threads  p pause  ? help  q quit

@@ -547,6 +547,12 @@ class Build:
             return (f'<picture><source media="(prefers-color-scheme: dark)" srcset="{src}-dark.svg">'
                     f'<img class="chart-img" src="{src}-light.svg" alt="{m.group(2)}" loading="lazy"></picture>')
         body = re.sub(r'<img src="(?:\.\./)*(?:docs/)?site/bench/([\w-]+)-light\.svg" alt="([^"]*)"\s*/?>', chart, body)
+        # A picture of the panel of `ztcl top` (docs/images/observe/) has a
+        # light and a dark form, as a chart.
+        def term(m):
+            return (f'<picture><source media="(prefers-color-scheme: dark)" srcset="{m.group(1)}-dark.svg">'
+                    f'<img class="term-img" src="{m.group(1)}-light.svg" alt="{m.group(2)}" loading="lazy"></picture>')
+        body = re.sub(r'<img src="((?:\.\./)*images/observe/[\w-]+)-light\.svg" alt="([^"]*)"\s*/?>', term, body)
         return title or src, heading_vars(self.alerts(body))
 
     def link(self, src, page, href):

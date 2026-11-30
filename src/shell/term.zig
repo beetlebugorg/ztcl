@@ -42,6 +42,8 @@ pub const Term = struct {
     in_fd: posix.fd_t,
     out_fd: posix.fd_t,
     saved: if (is_win) [2]u32 else ?posix.termios = if (is_win) .{ 0, 0 } else null,
+    /// The code pages of the console input and output before raw mode.
+    saved_cp: [2]u32 = .{ 0, 0 },
     raw_on: bool = false,
 
     pub fn init() Term {
@@ -61,6 +63,11 @@ pub const Term = struct {
             const out_raw = out_mode | 0x0004 | 0x0001;
             if (SetConsoleMode(t.in_fd, in_raw) == 0) return false;
             _ = SetConsoleMode(t.out_fd, out_raw);
+            // UTF-8 both ways: a character of more than one byte is then one
+            // character, and the column of the next one is right.
+            t.saved_cp = .{ GetConsoleCP(), GetConsoleOutputCP() };
+            _ = SetConsoleCP(65001);
+            _ = SetConsoleOutputCP(65001);
             t.raw_on = true;
             return true;
         }
@@ -89,6 +96,8 @@ pub const Term = struct {
         if (comptime is_win) {
             _ = SetConsoleMode(t.in_fd, t.saved[0]);
             _ = SetConsoleMode(t.out_fd, t.saved[1]);
+            if (t.saved_cp[0] != 0) _ = SetConsoleCP(t.saved_cp[0]);
+            if (t.saved_cp[1] != 0) _ = SetConsoleOutputCP(t.saved_cp[1]);
             return;
         }
         if (t.saved) |s| posix.tcsetattr(t.in_fd, .FLUSH, s) catch {};
@@ -114,6 +123,11 @@ pub const Term = struct {
     pub fn read(t: *Term, buf: []u8, timeout_ms: i32) ?usize {
         if (comptime is_win) {
             if (timeout_ms >= 0 and WaitForSingleObject(t.in_fd, @intCast(timeout_ms)) != 0) return 0;
+            // An event that is no key press, such as a change of focus or
+            // of the size, also wakes the wait, and then ReadFile would
+            // wait for a key. Such events go away here, and the read gives
+            // 0 bytes, as at the end of the time.
+            if (timeout_ms >= 0 and !keyWaits(t.in_fd)) return 0;
             var n: u32 = 0;
             if (ReadFile(t.in_fd, buf.ptr, @intCast(buf.len), &n, null) == 0) return null;
             if (n == 0) return null;
@@ -137,6 +151,13 @@ pub const Term = struct {
         var at: usize = 0;
         while (at < bytes.len) {
             if (comptime is_win) {
+                // A console takes UTF-16, so a character of more than one
+                // byte does not depend on the code page. A pipe or a file
+                // takes the bytes.
+                if (writeConsole(t.out_fd, bytes[at..])) |used| {
+                    at += used;
+                    continue;
+                }
                 var n: u32 = 0;
                 if (WriteFile(t.out_fd, bytes[at..].ptr, @intCast(bytes.len - at), &n, null) == 0) return;
                 at += n;
@@ -191,4 +212,49 @@ extern "kernel32" fn SetConsoleMode(h: HANDLE, mode: u32) callconv(.winapi) i32;
 extern "kernel32" fn GetConsoleScreenBufferInfo(h: HANDLE, info: *ConsoleInfo) callconv(.winapi) i32;
 extern "kernel32" fn WaitForSingleObject(h: HANDLE, ms: u32) callconv(.winapi) u32;
 extern "kernel32" fn ReadFile(h: HANDLE, buf: [*]u8, n: u32, got: *u32, ov: ?*anyopaque) callconv(.winapi) i32;
+extern "kernel32" fn GetConsoleCP() callconv(.winapi) u32;
+extern "kernel32" fn GetConsoleOutputCP() callconv(.winapi) u32;
+extern "kernel32" fn SetConsoleCP(cp: u32) callconv(.winapi) i32;
+extern "kernel32" fn SetConsoleOutputCP(cp: u32) callconv(.winapi) i32;
+extern "kernel32" fn PeekConsoleInputW(h: HANDLE, recs: [*]InputRecord, n: u32, got: *u32) callconv(.winapi) i32;
+extern "kernel32" fn ReadConsoleInputW(h: HANDLE, recs: [*]InputRecord, n: u32, got: *u32) callconv(.winapi) i32;
+
+extern "kernel32" fn WriteConsoleW(h: HANDLE, buf: [*]const u16, n: u32, put: *u32, reserved: ?*anyopaque) callconv(.winapi) i32;
+
+/// Writes a part of `bytes` that ends on a whole character to the console
+/// as UTF-16, and gives the bytes written, or null when `h` is no console.
+fn writeConsole(h: HANDLE, bytes: []const u8) ?usize {
+    var wide: [2048]u16 = undefined;
+    var end = @min(bytes.len, wide.len);
+    // The part ends before a character that it would cut.
+    while (end > 0 and end < bytes.len and bytes[end] & 0xc0 == 0x80) end -= 1;
+    if (end == 0) end = @min(bytes.len, 4);
+    const n = std.unicode.utf8ToUtf16Le(&wide, bytes[0..end]) catch return null;
+    var put: u32 = 0;
+    if (WriteConsoleW(h, &wide, @intCast(n), &put, null) == 0) return null;
+    return end;
+}
+
+/// An INPUT_RECORD of the console: a KEY_EVENT (1) has `key_down` and
+/// the character first in its union.
+const InputRecord = extern struct {
+    kind: u16,
+    _pad: u16 = 0,
+    key_down: i32,
+    rest: [12]u8,
+};
+
+/// True when the console input has a key press. Each other event before
+/// the first key press goes out of the queue.
+fn keyWaits(h: HANDLE) bool {
+    var recs: [32]InputRecord = undefined;
+    var n: u32 = 0;
+    if (PeekConsoleInputW(h, &recs, recs.len, &n) == 0) return true;
+    var lead: u32 = 0;
+    while (lead < n) : (lead += 1) {
+        if (recs[lead].kind == 1 and recs[lead].key_down != 0) return true;
+    }
+    if (n > 0) _ = ReadConsoleInputW(h, &recs, n, &n);
+    return false;
+}
 extern "kernel32" fn WriteFile(h: HANDLE, buf: [*]const u8, n: u32, put: *u32, ov: ?*anyopaque) callconv(.winapi) i32;

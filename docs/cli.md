@@ -175,11 +175,14 @@ usage: ztcl bench ?runner flags? ?-run PATTERN? ?-count N? ?-time DURATION? ?-js
 Show the interpreters and the threads of a program that runs with `--observe`. See [Observe a running program](observe.md).
 
 ```text
-usage: ztcl top [--json] PID|ADDRESS
+usage: ztcl top [--once | --json] [--ascii] PID|ADDRESS
 The threads of a program that runs with --observe: their state, compute
-units, and memory. PID is the process of the program; ADDRESS is the
-address that --observe=ADDRESS named.
+units, memory, procs, and WebAssembly instances. On a terminal, a panel
+with keys (? lists them); else one table. PID is the process of the
+program; ADDRESS is the address that --observe=ADDRESS named.
+  --once    print one table and end
   --json    print the snapshot of the service as JSON
+  --ascii   draw the panel with ASCII characters only
 ```
 
 ## ztcl doc

@@ -1,0 +1,24 @@
+ ztcl top  app.tcl  pid 48211   ● live 10 Hz
+ threads
+  ID  NAME           STATE   CU/S   TREND          MEM / LIMIT MiB  PROC
+
+  No interpreter matches “gpu”.
+  Press / and esc to clear the filter.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ filter “gpu”   ↑↓ move  enter detail  / edit  p pause  ? help  q quit
