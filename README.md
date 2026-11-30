@@ -1,20 +1,20 @@
 # ztcl
 
-Scripts you can trust. Write scripts and command-line tools that ship as one file, run code that other people wrote with a hard limit on what it can touch, and add a scripting language to your own program, all in Tcl. ztcl is in beta: the [releases](https://github.com/beetlebugorg/ztcl/releases) page has the newest version.
+**Tcl, reborn.** The scripting language you know, rebuilt in Zig. It's fast, safe by default, and ships your script as a single file. Your Tcl scripts still run. ztcl is in beta: the [releases](https://github.com/beetlebugorg/ztcl/releases) page has the newest version.
 
 **Docs:** https://beetlebug.org/ztcl/ · **Playground:** https://beetlebug.org/ztcl/playground/
 
-## What do you want to do?
+## What will you make?
 
-- **Write a script or a command-line tool.** `ztcl init hello`, `ztcl run`, then `ztcl build -o hello --embed lib main.tcl` makes one program file that runs with no Tcl installed. [Write your first tool](https://beetlebug.org/ztcl/usecases/personal-tools/)
-- **Run other people's code safely.** `ztcl untrusted.tcl` gives the script no files, network, programs, or clock; `--compute N` and `--mem BYTES` stop it at your limits; `--allow file --root ./data` gives it one folder. [Run untrusted code](https://beetlebug.org/ztcl/usecases/untrusted-code/)
-- **Add a scripting language to your program.** Zig: `zig fetch --save git+https://github.com/beetlebugorg/ztcl`. C and C++: `libztcl`, with the C API of Tcl 8.6. JavaScript: `npm install @beetlebug/ztcl`. [Embed it](https://beetlebug.org/ztcl/usecases/embed/)
-- **Work with numbers and AI models.** `package require ztcl::tensor` gives tensors for matrix math, enough to run a small language model. [Numeric and AI work](https://beetlebug.org/ztcl/usecases/ai/)
-- **Move from tclsh.** `ztcl --tcl 8.6 script.tcl` runs a Tcl 8.6 script: 38,801 of the 47,133 tests of the Tcl 8.6.16 suite pass. [Tcl 9.1 and 8.6](https://beetlebug.org/ztcl/tcl91/)
+- **[Scripts and command-line tools.](https://beetlebug.org/ztcl/usecases/personal-tools/)** Write it, run it, and ship it as one file for Linux, macOS, or Windows, no install needed.
+- **[A safe place for other people's code.](https://beetlebug.org/ztcl/usecases/untrusted-code/)** Scripts get no files, network, or programs unless you say so, and they stop at the limits you set.
+- **[A scripting language for your app.](https://beetlebug.org/ztcl/usecases/embed/)** Give your users plugins and automation, from Zig, C, or JavaScript.
+- **[Numbers and AI.](https://beetlebug.org/ztcl/usecases/ai/)** Tensors are built in: matrix math, all the way to running a small language model.
+- **[Coming from tclsh.](https://beetlebug.org/ztcl/tcl91/)** Most Tcl 8.6 scripts run as they are, and Tcl 9.1 is the default.
 
 ## How it works
 
-ztcl is a Tcl interpreter in Zig. It runs Tcl 9.1 scripts, and Tcl 8.6 scripts with `--tcl 8.6`, with a JIT that is on by default. Each command that reaches the computer exists only when you allow it, and each script stops at its compute and memory limits. The standard library has TLS, HTTP/2, JSON, PDF, and tensors, with no C library.
+It's a fresh Tcl interpreter written in Zig, with a JIT for the hot paths. Nothing touches your files, network, or programs until you allow it, and every script stops at its compute and memory limits. TLS, HTTP/2, JSON, PDF, and tensors come built in, so your whole program fits in one static file.
 
 > [!IMPORTANT]
 > **This project is 100% AI-driven, on purpose.** AI agents write the code, the tests, and the docs. A person sets the direction.

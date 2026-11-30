@@ -768,10 +768,14 @@ table.spec { border-collapse: collapse; width: 100%; }
 .path .steps { margin: 0 0 14px; padding-left: 22px; color: var(--text-2); }
 .path .steps li + li { margin-top: 6px; }
 .path .steps code { font-size: 13.5px; overflow-wrap: break-word; }
-.path .path-link { margin: auto 0 0; font-weight: 600; }
+.path .path-link { margin: auto 0 0; font-weight: 600; color: var(--accent); }
+a.path { color: inherit; text-decoration: none; }
+a.path:hover { border-color: var(--accent); }
+a.path:hover .path-link { text-decoration: underline; }
 .how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
 .how p { margin: 0; color: var(--text-2); }
 @media (max-width: 860px) { .paths, .how { grid-template-columns: minmax(0, 1fr); } }
 #install .install { display: grid; grid-template-columns: max-content minmax(0, 1fr); margin: 0 0 12px; }
 #install .install dd { margin: 0; }
 @media (max-width: 640px) { #install .install { grid-template-columns: minmax(0, 1fr); } }
+#how .ai-note { margin-top: 24px; }
