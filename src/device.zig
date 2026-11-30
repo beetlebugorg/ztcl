@@ -245,6 +245,10 @@ pub const State = struct {
     scripts: std.AutoHashMapUnmanaged(u32, Entry) = .empty,
     later: std.ArrayListUnmanaged(Later) = .empty,
     session: Session = .ambient,
+    /// The audio engine of `ztcl::audio` (`audio/cmd.zig`), and the
+    /// function that frees it when the interpreter ends.
+    audio: ?*anyopaque = null,
+    audio_close: ?*const fn (it: *Interp, audio: *anyopaque) void = null,
 };
 
 pub fn register(it: *Interp) std.mem.Allocator.Error!void {
@@ -379,6 +383,7 @@ pub fn closeAll(it: *Interp) void {
         var keys = s.scripts.keyIterator();
         while (keys.next()) |k| stop(h.ctx, k.*);
     };
+    if (s.audio) |a| if (s.audio_close) |f| f(it, a);
     it.device = null;
 }
 

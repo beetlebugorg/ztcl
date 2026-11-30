@@ -128,6 +128,9 @@ src/event.zig os
 src/clock.zig os
 src/launch.zig os
 src/notify*.zig os
+src/audio/engine.zig stdlib
+src/audio/sound.zig stdlib
+src/audio/cmd.zig os
 src/watch.zig os
 src/watch_macos.zig os
 src/watch_windows.zig os

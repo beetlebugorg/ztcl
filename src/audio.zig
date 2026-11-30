@@ -71,6 +71,9 @@ fn volumeText(it: *Interp, x: f32) Error!Value {
 fn cmdAudio(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("ztcl::audio subcommand ?arg ...?");
     const sub = try it.str(argv[1]);
+    // The audio engine: its subcommands, and `play` of a sound and
+    // `stop` of a voice of it.
+    if (try @import("audio/cmd.zig").dispatch(it, sub, argv[2..], readFile)) |v| return v;
     const host = it.device_host;
     const eql = std.mem.eql;
     if (eql(u8, sub, "session")) {
@@ -141,7 +144,7 @@ fn cmdAudio(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         p.volume = x;
         return volumeText(it, x);
     }
-    return it.failCode("TCL LOOKUP SUBCOMMAND", "unknown or ambiguous subcommand \"{s}\": must be play, session, stop, or volume", .{sub});
+    return it.failCode("TCL LOOKUP SUBCOMMAND", "unknown or ambiguous subcommand \"{s}\": must be cget, configure, info, load, play, position, render, session, stop, unload, or volume", .{sub});
 }
 
 // ---- Tests, with a fake host ----
@@ -236,7 +239,7 @@ test "audio: the errors of the arguments and of a host with no service" {
         .{ "ztcl::audio play -data x -speed 2", "bad option \"-speed\": must be -command, -loop, or -volume" },
         .{ "ztcl::audio stop x1", "bad handle \"x1\"" },
         .{ "ztcl::audio volume audio4", "no sound \"audio4\"" },
-        .{ "ztcl::audio bogus", "unknown or ambiguous subcommand \"bogus\": must be play, session, stop, or volume" },
+        .{ "ztcl::audio bogus", "unknown or ambiguous subcommand \"bogus\": must be cget, configure, info, load, play, position, render, session, stop, unload, or volume" },
     };
     for (cases) |c| {
         const got = it.eval(c[0]) catch it.result;
