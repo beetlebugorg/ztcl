@@ -17,6 +17,7 @@
 const std = @import("std");
 const mod = @import("module.zig");
 const exec = @import("exec.zig");
+const wasm_out = @import("../wasm_out.zig");
 
 const Gen = struct {
     r: std.Random,
@@ -30,23 +31,11 @@ const Gen = struct {
     }
 
     fn uleb(g: *Gen, v: u64) !void {
-        var x = v;
-        while (true) {
-            const byte: u8 = @intCast(x & 0x7f);
-            x >>= 7;
-            if (x == 0) return g.b(byte);
-            try g.b(byte | 0x80);
-        }
+        try wasm_out.uleb(g.out, g.a, v);
     }
 
     fn sleb(g: *Gen, v: i64) !void {
-        var x = v;
-        while (true) {
-            const byte: u8 = @intCast(x & 0x7f);
-            x >>= 7;
-            if ((x == 0 and byte & 0x40 == 0) or (x == -1 and byte & 0x40 != 0)) return g.b(byte);
-            try g.b(byte | 0x80);
-        }
+        try wasm_out.sleb(g.out, g.a, v);
     }
 
     fn interesting(g: *Gen) i64 {
