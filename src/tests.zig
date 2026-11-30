@@ -1733,6 +1733,27 @@ fn fixedClock(_: ?*anyopaque) i64 {
     return 86_400_000_000;
 }
 
+test "msgcat: package require with the small package, and the locale of the environment" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    // A build with modules has the small `package`, which finds msgcat too.
+    if (std.mem.eql(u8, try it.str(try it.eval("llength [info commands package]")), "1")) {
+        try std.testing.expectEqualStrings("1.6.1", try it.str(try it.eval("package require msgcat")));
+    }
+    // No environment: the locale c, as tclsh with no LANG.
+    try std.testing.expectEqualStrings("c", try it.str(try it.eval("msgcat::mclocale")));
+    _ = try it.eval("set ::env(LANG) de_DE.UTF-8; msgcat::InitLocale");
+    try std.testing.expectEqualStrings("de_de", try it.str(try it.eval("msgcat::mclocale")));
+    _ = try it.eval("set ::env(LC_MESSAGES) es_ES@euro; msgcat::InitLocale");
+    try std.testing.expectEqualStrings("es_es_euro", try it.str(try it.eval("msgcat::mclocale")));
+    _ = try it.eval("set ::env(LC_ALL) fr_FR; msgcat::InitLocale");
+    try std.testing.expectEqualStrings("fr_fr fr {}", try it.str(try it.eval("msgcat::mcpreferences")));
+    _ = try it.eval("msgcat::mcset fr Hello Bonjour; msgcat::mcset {} Files {%d files}");
+    try std.testing.expectEqualStrings("Bonjour {3 files}", try it.str(try it.eval("list [msgcat::mc Hello] [msgcat::mc Files 3]")));
+}
+
 test "clock reads the time only from the host callback" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

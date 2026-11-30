@@ -501,6 +501,9 @@ fn tclshSetup(it: *tcl.Interp) !void {
         try it.setVar(name, .{ .str = pair[eq + 1 ..] });
         if (std.mem.eql(u8, pair[0..eq], "USER") or (user.len == 0 and std.mem.eql(u8, pair[0..eq], "USERNAME"))) user = pair[eq + 1 ..];
     }
+    // msgcat took its locale before the array env had the environment:
+    // it takes it again from LC_ALL, LC_MESSAGES, or LANG, as in tclsh.
+    _ = it.eval("if {[llength [info commands ::msgcat::InitLocale]]} ::msgcat::InitLocale") catch {};
     // The platform of the host, as tclsh gives it. Each other interpreter
     // has the fixed values of `startVars`.
     const tag = @import("builtin").os.tag;

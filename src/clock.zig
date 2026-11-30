@@ -1463,7 +1463,8 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("tcl::clock::SetMsg", cmdSetMsg);
     _ = try it.internNs("msgcat");
     _ = it.eval(msgcat_script) catch {};
-    if (it.capabilities & @backingInt(interp.Capability.package) != 0) {
-        _ = it.eval("package provide msgcat 1.6.1") catch {};
-    }
+    // `package require msgcat` works with each `package`: the full one of
+    // the capability, and the small one of a build with modules, which
+    // loads only built-in packages.
+    _ = it.eval("if {[llength [info commands package]]} {package provide msgcat 1.6.1}") catch {};
 }
