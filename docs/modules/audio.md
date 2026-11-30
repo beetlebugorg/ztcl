@@ -2,20 +2,68 @@
 
 `ztcl::audio` plays sounds on a phone, and sets its audio session.
 
+<!-- run: --allow audio,event --fake-device -->
 ```tcl
-ztcl::audio session ambient
-set ding [ztcl::audio play sounds/ding.wav -volume 0.8 -command {apply {{end} {
-    puts "the sound ended: [dict get $end status]"
-}}}]
+# A WAV of 0.2 s: 8-bit PCM at 8,000 Hz, one channel.
+set pcm [string repeat [binary format c4 {0 60 0 -60}] 400]
+set wav [binary format a4ia4a4issiissa4ia* RIFF 1636 WAVE "fmt " 16 1 1 8000 8000 1 8 data 1600 $pcm]
+ztcl::audio play -data $wav -command {apply {{d} {
+    puts "the sound ended: [dict get $d status]"
+    set ::done 1
+}}}
+vwait ::done
 ```
 
-The command is not a package: it exists when the embedder turns on the capability `audio`, and it is absent otherwise. A child interp has it only when its parent has it. The services come from the embedder (`Interp.device_host`, as for [ztcl::device](device.md)): ztk fills them on Android and iOS. With no service, a subcommand gives the error `ZTCL AUDIO UNAVAILABLE`, as on a desktop.
+```text
+the sound ended: done
+```
+
+This example runs with `ztcl --allow audio,event --fake-device`: the fake host of the `ztcl` program ends each sound at once. On a phone, the same script plays the tone, and the end comes when it stops.
+
+## How the end of a sound arrives
+
+`ztcl::audio play FILE -command SCRIPT` or `play -data BYTES -command SCRIPT` starts the sound and gives a handle such as `audio1` at once. The player of the phone plays it on a thread of the OS, and at its end sends one event to the event loop of the interpreter. The event loop then runs SCRIPT one time with one more argument, a dict with the one key `status`, so SCRIPT is a command prefix that takes one argument, such as `apply {{d} {...}}` or the name of a proc.
+
+So the end does not arrive while the event loop does not run: a script needs `vwait`, `update`, or the event loop of Tk. The sound itself plays with no event loop. `ztcl::audio stop HANDLE` ends a sound at once, and its SCRIPT gets `status stopped`. A sound with no `-command` sends nothing.
+
+## The end
+
+| Key | Value | Meaning |
+|---|---|---|
+| `status` | `done` | The sound played to its end, as many times as `-loop` asked. |
+| `status` | `stopped` | `ztcl::audio stop` ended it. |
+| `status` | `error` | The player could not decode or play the bytes. |
+
+## When there is no sound
+
+| Case | What the script gets |
+|---|---|
+| The capability `audio` is off | The command does not exist: `invalid command name "ztcl::audio"`, with the errorCode `TCL LOOKUP COMMAND ztcl::audio`. |
+| The host has no audio (the `ztcl` program on a desktop, iOS and macOS in this version) | `play` gives the error `audio is not available on this platform`, and `session KIND` `the audio session is not available on this platform`, with the errorCode `ZTCL AUDIO UNAVAILABLE`. |
+| The bytes are no sound that the player reads | `play` gives the error `the sound did not play` with the errorCode `ZTCL AUDIO FAILED`, or the sound ends with `status error`. |
+| `play FILE` with no capability `channels` | The error `a sound file needs the capability channels: use -data`, with the errorCode `ZTCL AUDIO FILE`. |
+| The permission of the user | Sounds need none. |
+
+## Sessions, volume, and the battery
+
+`ztcl::audio session KIND` sets how the app shares the speaker. `ambient`, the default, mixes with the audio of other apps. `playback` plays also when the phone is set to silent, on a platform that has a silent switch. `solo` stops the audio of other apps: on Android it holds the audio focus. `-volume` and `ztcl::audio volume HANDLE V` set the volume of one sound, from 0.0 to 1.0, under the volume of the device. A sound of `-loop 0` plays until `stop`, and keeps the speaker on: stop it when the app does not need it.
+
+## Platforms
+
+| Platform | The player |
+|---|---|
+| Android (ztk) | `MediaPlayer`: WAV, MP3, AAC, Ogg, and the other formats of Android |
+| iOS and macOS (ztk) | none in this version: `ZTCL AUDIO UNAVAILABLE` |
+| The `ztcl` program, Linux, Windows | none |
+| The web | none |
+
+The `ztcl` program has no player; `--fake-device` gives it the fake host of the examples (`src/device_fake.zig`). `docs/dev/audio-engine.md` of the repository is the design of an audio engine with exact timing, for each platform.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `ztcl::audio session ?KIND?` | Gives the audio session, or sets it: `ambient` (the default) mixes with the audio of other apps and follows the silent switch, `playback` plays with the switch on, and `solo` stops the audio of other apps (the audio focus of Android). |
+| `ztcl::audio session ?KIND?` | Gives the audio session, or sets it: `ambient`, `playback`, or `solo`. |
 | `ztcl::audio play FILE ?OPTION VALUE ...?` | Plays an audio file, such as WAV, MP3, or AAC, and gives a handle such as `audio1`. |
 | `ztcl::audio play -data BYTES ?OPTION VALUE ...?` | Plays the bytes of an audio file, such as the result of `read` or of `binary`. |
 | `ztcl::audio stop HANDLE` | Stops a sound. A handle that ended is no error. |
@@ -27,11 +75,11 @@ The options of `play`:
 |---|---|
 | `-volume V` | The volume, from 0.0 to 1.0. The default is 1.0. |
 | `-loop COUNT` | Plays the sound COUNT times, 1 to 1,000, or until `stop` with 0. The default is 1. |
-| `-command SCRIPT` | Runs SCRIPT at the end of the sound, from the event loop, with a dict appended: `{status done}`, `{status stopped}` after `stop`, or `{status error}` when the host cannot decode or play it. |
+| `-command SCRIPT` | Runs SCRIPT at the end of the sound, with the dict of the end. |
 
-ztcl reads FILE with the `open` and `read` of the script, so a file follows the root folder of the interpreter and needs the capability `channels`; with no `channels`, `play` gives an error, and `-data` plays the bytes. The host gets only the bytes, at most 64 MiB, and opens no path.
+ztcl reads FILE with the `open` and `read` of the script, so a file follows the root folder of the interpreter and needs the capability `channels`. The host gets only the bytes, at most 64 MiB, and opens no path.
 
-A `-command` needs the event loop: a script with no `vwait` and no Tk never sees the end, as with `after`. While a sound plays, the event loop wakes at least every 20 milliseconds. The interpreter stops each sound when it ends.
+The command is not a package: it exists when the embedder turns on the capability `audio`, and it is absent otherwise. A child interp has it only when its parent has it. While a sound plays, the event loop wakes at least every 20 milliseconds. The interpreter stops each sound when it ends. A WebAssembly module gets the same sounds through the import family `audio` ([the device APIs for WebAssembly](wasm-device.md)).
 
 ## The host
 

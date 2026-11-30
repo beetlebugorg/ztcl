@@ -30,9 +30,22 @@ vwait done
 
 Each family has the option `-handles N`, the most handles that are live at once (16 by default), and `audio` has `-max-bytes N`, the most bytes of one sound (16 MiB by default). The import `tk.log` of these examples is a proc of the host script that prints the text of the module. An app of ztk gives the same import, so the same module runs in a ztk app on iOS and Android, where the line goes to the log of the app.
 
-## Events
+## How a reading arrives
 
-A function that watches, such as `location.watch`, takes a callback: a number that the module chooses. At each reading, the host calls the export `app_event(callback)` of the module from the event loop of the host script. In that call, `event_f64(key)` gives a number of the reading and `event_str(key, buf)` its text, with the keys of the dict of the Tcl command. `event_f64` gives NaN for a key with no number, such as `latitude` in a failure, which has the key `error`. A callback of 0 gets no event.
+A function that watches, such as `location.watch` or `motion.watch`, takes a callback: a number that the module chooses. It gives a handle at once, with no reading. The sensor or the service of the phone then sends each reading, from a thread of the OS, to the event loop of the host script, and for each one the host calls the export `app_event(callback)` of the module. In that call, and only there, `event_f64(key)` gives a number of the reading and `event_str(key, buf)` its text.
+
+So no reading arrives while the event loop of the host does not run: the host script needs `vwait`, or the event loop of Tk in an app of ztk, after `app_init`. A function that gives a state at once, such as `info.battery_level` or `motion.has`, needs no event. A callback of 0 gets no event.
+
+The keys of a reading are those of the dict of the Tcl command, with the same units:
+
+| Family | The keys of a reading | Where they are |
+|---|---|---|
+| `info` | `level`, `state` of the battery; `connected`, `type`, `metered`, `constrained` of the network | [ztcl::device](device.md#the-readings) |
+| `location` | `latitude`, `longitude`, `accuracy`, `altitude`, `vaccuracy`, `speed`, `course`, `time`; `permission` of `request`; `error` of a failure | [ztcl::location](location.md#the-readings) |
+| `motion` | `x`, `y`, `z` (and `w` of `rotation`); `magnetic`, `accuracy`, `true` of `heading`; `time` | [ztcl::motion](motion.md#the-readings) |
+| `audio` | `status`: `done`, `stopped`, or `error` | [ztcl::audio](audio.md#the-end) |
+
+`event_f64` gives NaN for a key with no number, such as `latitude` in a failure, which has the key `error` in its place; `event_str` gives the text of any key, such as `state` or `error`.
 
 A handle of `request`, `get`, or `play` ends at its event, and a handle of a watch ends at a failure or at `cancel`. The module needs an export `app_event` for a callback that is not 0: else the function gives `state`. An embedder that calls the module from its own loop, such as ztk, sets `::ztcl::wasm::host::device::deliver` to a command prefix that gets each event and calls `::ztcl::wasm::host::device::Deliver` when the module can take it.
 
