@@ -1,0 +1,452 @@
+//! The reader of the project file `ztcl.project` (docs/dev/init-and-packages.md,
+//! section 2), for `ztcl init`, `ztcl run`, `ztcl test`, `ztcl build`, and
+//! the same commands of ztk.
+//!
+//! The file is Tcl words: one `key value` pair on each line, with `#`
+//! comments. The script parser of ztcl splits it into commands and words,
+//! and the reader runs no command. Each command has exactly a key and a
+//! value. A word with `$`, a `[` command, `{*}`, or a backslash out of
+//! braces is an error, so the file means the same thing as its text. A
+//! key given two times, a key that format 1 does not know, and a key of
+//! another kind of project are errors too, so a typing error is found at
+//! once. A list value is a Tcl list, and a dict value is a list of an
+//! even count of elements, with no comments inside it.
+//!
+//! `read` gives the project, or the line and the message of the first
+//! error. The memory of the result comes from the allocator of the call,
+//! an arena of the caller.
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const interp = @import("../interp.zig");
+const value = @import("../value.zig");
+
+const Allocator = std.mem.Allocator;
+
+pub const Kind = enum { app, tool, library };
+pub const Platform = enum { macos, windows, linux, web, ios, android };
+
+pub const Pair = struct { key: []const u8, value: []const u8 };
+
+/// The settings of one platform of `targets`.
+pub const Target = struct {
+    platform: Platform,
+    files: []const []const u8 = &.{},
+    allow: []const []const u8 = &.{},
+    desktop: ?bool = null,
+    devices: []const []const u8 = &.{},
+    orientations: []const []const u8 = &.{},
+    usage: []const Pair = &.{},
+    schemes: []const []const u8 = &.{},
+    /// Each document type is a dict of `name`, `ext`, and `mime`.
+    documents: []const []const Pair = &.{},
+    permissions: []const Pair = &.{},
+    version_code: ?u32 = null,
+    display_name: ?[]const u8 = null,
+    menu_bar_only: ?bool = null,
+    console: ?bool = null,
+};
+
+pub const Project = struct {
+    format: u32 = 1,
+    kind: Kind,
+    name: ?[]const u8 = null,
+    path: ?[]const u8 = null,
+    provides: []const []const u8 = &.{},
+    id: ?[]const u8 = null,
+    version: ?[]const u8 = null,
+    tcl: ?interp.TclVersion = null,
+    main: ?[]const u8 = null,
+    files: []const []const u8 = &.{},
+    data: []const []const u8 = &.{},
+    allow: []const []const u8 = &.{},
+    net: ?[]const u8 = null,
+    limits: []const Pair = &.{},
+    tests: []const u8 = "tests",
+    icon: ?[]const u8 = null,
+    targets: []const Target = &.{},
+    /// An import path and its version.
+    requires: []const Pair = &.{},
+    /// An import path and a local folder.
+    replace: []const Pair = &.{},
+    license: []const []const u8 = &.{},
+    made_by: []const []const u8 = &.{},
+};
+
+/// The project, or the first error: its line (1 is the first) and its text.
+pub const Result = union(enum) {
+    ok: Project,
+    err: struct { line: u32, message: []const u8 },
+};
+
+/// The keys of format 1 and the kinds that take each one.
+const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, targets, requires, replace, license, @"made-by" };
+
+fn kindsOf(k: Key) []const Kind {
+    return switch (k) {
+        .format, .kind, .tcl, .files, .data, .allow, .tests, .requires, .replace, .@"made-by" => &.{ .app, .tool, .library },
+        .name, .path, .version, .main, .net, .limits, .targets => if (k == .path) &.{ .app, .tool, .library } else &.{ .app, .tool },
+        .provides, .license => &.{.library},
+        .id, .icon => &.{.app},
+    };
+}
+
+/// The keys of a target and the platforms that take each one.
+const TargetKey = enum { files, allow, desktop, devices, orientations, usage, schemes, documents, permissions, @"version-code", @"display-name", @"menu-bar-only", console };
+
+fn platformsOf(k: TargetKey) []const Platform {
+    return switch (k) {
+        .files, .allow => &.{ .macos, .windows, .linux, .web, .ios, .android },
+        .desktop => &.{.linux},
+        .devices, .usage => &.{.ios},
+        .orientations, .schemes, .documents, .@"display-name" => &.{ .ios, .android },
+        .permissions, .@"version-code" => &.{.android},
+        .@"menu-bar-only" => &.{.macos},
+        .console => &.{.windows},
+    };
+}
+
+const Fail = error{ OutOfMemory, Bad };
+
+const Reader = struct {
+    a: Allocator,
+    line: u32 = 0,
+    message: []const u8 = "",
+
+    fn fail(r: *Reader, comptime fmt: []const u8, args: anytype) Fail {
+        r.message = std.fmt.allocPrint(r.a, fmt, args) catch return error.OutOfMemory;
+        return error.Bad;
+    }
+
+    fn list(r: *Reader, key: []const u8, text: []const u8) Fail![]const []const u8 {
+        const items = value.parseList(r.a, text) catch |e| switch (e) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.BadList => return r.fail("the value of {s} is not a list", .{key}),
+        };
+        const out = try r.a.alloc([]const u8, items.len);
+        for (items, out) |v, *o| o.* = try textOf(r.a, v);
+        return out;
+    }
+
+    fn dict(r: *Reader, key: []const u8, text: []const u8) Fail![]const Pair {
+        const items = try r.list(key, text);
+        if (items.len % 2 != 0) return r.fail("the value of {s} is not a dict: it has an odd count of elements", .{key});
+        const out = try r.a.alloc(Pair, items.len / 2);
+        for (out, 0..) |*p, i| {
+            p.* = .{ .key = items[2 * i], .value = items[2 * i + 1] };
+            for (out[0..i]) |q| if (std.mem.eql(u8, q.key, p.key)) return r.fail("the value of {s} has the key {s} two times", .{ key, p.key });
+        }
+        return out;
+    }
+
+    fn flag(r: *Reader, key: []const u8, text: []const u8) Fail!bool {
+        if (std.mem.eql(u8, text, "1")) return true;
+        if (std.mem.eql(u8, text, "0")) return false;
+        return r.fail("the value of {s} is not 0 or 1: \"{s}\"", .{ key, text });
+    }
+
+    fn target(r: *Reader, platform_name: []const u8, text: []const u8) Fail!Target {
+        const platform = std.meta.stringToEnum(Platform, platform_name) orelse
+            return r.fail("bad platform \"{s}\" of targets: must be android, ios, linux, macos, web, or windows", .{platform_name});
+        var t: Target = .{ .platform = platform };
+        for (try r.dict(platform_name, text)) |p| {
+            const k = std.meta.stringToEnum(TargetKey, p.key) orelse
+                return r.fail("unknown key \"{s}\" of the target {s}", .{ p.key, platform_name });
+            if (std.mem.indexOfScalar(Platform, platformsOf(k), platform) == null)
+                return r.fail("the key {s} is not for the target {s}", .{ p.key, platform_name });
+            switch (k) {
+                .files => t.files = try r.list(p.key, p.value),
+                .allow => t.allow = try r.capabilities(p.value),
+                .desktop => t.desktop = try r.flag(p.key, p.value),
+                .devices => t.devices = try r.list(p.key, p.value),
+                .orientations => t.orientations = try r.list(p.key, p.value),
+                .usage => t.usage = try r.dict(p.key, p.value),
+                .schemes => t.schemes = try r.list(p.key, p.value),
+                .documents => {
+                    const docs = try r.list(p.key, p.value);
+                    const out = try r.a.alloc([]const Pair, docs.len);
+                    for (docs, out) |d, *o| o.* = try r.dict(p.key, d);
+                    t.documents = out;
+                },
+                .permissions => t.permissions = try r.dict(p.key, p.value),
+                .@"version-code" => t.version_code = std.fmt.parseInt(u32, p.value, 10) catch
+                    return r.fail("the value of version-code is not a count: \"{s}\"", .{p.value}),
+                .@"display-name" => t.display_name = p.value,
+                .@"menu-bar-only" => t.menu_bar_only = try r.flag(p.key, p.value),
+                .console => t.console = try r.flag(p.key, p.value),
+            }
+        }
+        return t;
+    }
+
+    /// The names of `allow`: each one a capability of `--allow`.
+    fn capabilities(r: *Reader, text: []const u8) Fail![]const []const u8 {
+        const names = try r.list("allow", text);
+        for (names) |n| if (std.meta.stringToEnum(interp.Capability, n) == null)
+            return r.fail("unknown capability \"{s}\" in allow", .{n});
+        return names;
+    }
+};
+
+/// The text of a literal value of the parser: a word such as `1` is an
+/// int, and its text is its decimal form, as written.
+fn textOf(a: Allocator, v: value.Value) Allocator.Error![]const u8 {
+    return switch (v) {
+        .str => |s| s,
+        .int => |n| try std.fmt.allocPrint(a, "{d}", .{n}),
+        else => "",
+    };
+}
+
+/// True when `text` has a backslash out of braces: a substitution of the
+/// parser, which a project file must not have.
+fn backslashOutOfBraces(text: []const u8) bool {
+    var depth: usize = 0;
+    var i: usize = 0;
+    while (i < text.len) : (i += 1) {
+        switch (text[i]) {
+            '{' => depth += 1,
+            '}' => depth -|= 1,
+            '\\' => if (depth == 0) return true else {
+                i += 1;
+            },
+            else => {},
+        }
+    }
+    return false;
+}
+
+/// The name of an app or a tool, and of a folder of `init`: `a-z`, `0-9`,
+/// `-`, and `_`, with a letter first.
+pub fn validName(name: []const u8) bool {
+    if (name.len == 0 or name[0] < 'a' or name[0] > 'z') return false;
+    for (name) |c| if (!((c >= 'a' and c <= 'z') or (c >= '0' and c <= '9') or c == '-' or c == '_')) return false;
+    return true;
+}
+
+/// True for `MAJOR.MINOR.PATCH` of decimal numbers.
+pub fn validVersion(v: []const u8) bool {
+    var it = std.mem.splitScalar(u8, v, '.');
+    var n: usize = 0;
+    while (it.next()) |part| : (n += 1) {
+        if (part.len == 0 or (part[0] == '0' and part.len > 1)) return false;
+        for (part) |c| if (c < '0' or c > '9') return false;
+    }
+    return n == 3;
+}
+
+/// Reads the text of a project file.
+pub fn read(a: Allocator, text: []const u8) Allocator.Error!Result {
+    var r: Reader = .{ .a = a };
+    const p = readInner(&r, text) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.Bad => return .{ .err = .{ .line = r.line, .message = r.message } },
+    };
+    return .{ .ok = p };
+}
+
+fn readInner(r: *Reader, text: []const u8) Fail!Project {
+    var parser: interp.Parser = .{ .a = r.a, .src = text };
+    const script = parser.parseScript(false) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            r.line = parser.line;
+            return r.fail("the project file is not valid Tcl: {s}", .{parser.message});
+        },
+    };
+    // The value of each key, in the order of the file, and its line.
+    var seen = std.EnumMap(Key, struct { text: []const u8, line: u32 }){};
+    for (script.cmds) |cmd| {
+        r.line = cmd.line;
+        if (cmd.words.len == 0) continue;
+        const key_word = cmd.words[0];
+        if (key_word.kind != .lit or key_word.expand) return r.fail("the project file has a substitution in a key", .{});
+        const key = try textOf(r.a, key_word.kind.lit);
+        if (cmd.words.len != 2) {
+            if (cmd.words.len == 1) return r.fail("the key {s} has no value", .{key});
+            return r.fail("the line of {s} has {d} words: a key and a value", .{ key, cmd.words.len });
+        }
+        const val_word = cmd.words[1];
+        if (val_word.kind != .lit or val_word.expand or cmd.has_expand or backslashOutOfBraces(cmd.text))
+            return r.fail("the project file has a substitution in {s}", .{key});
+        const k = std.meta.stringToEnum(Key, key) orelse return r.fail("unknown key \"{s}\" of format 1", .{key});
+        if (seen.contains(k)) return r.fail("the key {s} is given two times", .{key});
+        seen.put(k, .{ .text = try textOf(r.a, val_word.kind.lit), .line = cmd.line });
+    }
+
+    r.line = 1;
+    const format = seen.get(.format) orelse return r.fail("the project file has no key format", .{});
+    r.line = format.line;
+    const f = std.fmt.parseInt(u32, format.text, 10) catch return r.fail("the value of format is not a count: \"{s}\"", .{format.text});
+    if (f != 1) return r.fail("the project file has format {d}, and this program reads format 1: a newer version of ztcl reads it", .{f});
+    r.line = 1;
+    const kind_v = seen.get(.kind) orelse return r.fail("the project file has no key kind", .{});
+    r.line = kind_v.line;
+    const kind = std.meta.stringToEnum(Kind, kind_v.text) orelse return r.fail("bad kind \"{s}\": must be app, library, or tool", .{kind_v.text});
+
+    var p: Project = .{ .kind = kind };
+    var it = seen.iterator();
+    while (it.next()) |e| {
+        const k = e.key;
+        const v = e.value.text;
+        const key = @tagName(k);
+        r.line = e.value.line;
+        if (std.mem.indexOfScalar(Kind, kindsOf(k), kind) == null) return r.fail("the key {s} is not for a project of the kind {s}", .{ key, @tagName(kind) });
+        switch (k) {
+            .format, .kind => {},
+            .name => {
+                if (!validName(v)) return r.fail("bad name \"{s}\": a name has only a-z, 0-9, - and _, and starts with a letter", .{v});
+                p.name = v;
+            },
+            .path => p.path = v,
+            .provides => p.provides = try r.list(key, v),
+            .id => p.id = v,
+            .version => {
+                if (!validVersion(v)) return r.fail("bad version \"{s}\": must be MAJOR.MINOR.PATCH", .{v});
+                p.version = v;
+            },
+            .tcl => p.tcl = interp.TclVersion.parse(v) orelse return r.fail("bad tcl \"{s}\": must be 8.6 or 9.1", .{v}),
+            .main => p.main = v,
+            .files => p.files = try r.list(key, v),
+            .data => p.data = try r.list(key, v),
+            .allow => p.allow = try r.capabilities(v),
+            .net => p.net = v,
+            .limits => {
+                p.limits = try r.dict(key, v);
+                for (p.limits) |l| if (!std.mem.eql(u8, l.key, "compute") and !std.mem.eql(u8, l.key, "mem") and !std.mem.eql(u8, l.key, "threads"))
+                    return r.fail("unknown key \"{s}\" of limits: must be compute, mem, or threads", .{l.key});
+            },
+            .tests => p.tests = v,
+            .icon => p.icon = v,
+            .targets => {
+                const pairs = try r.dict(key, v);
+                const out = try r.a.alloc(Target, pairs.len);
+                for (pairs, out) |pair, *o| o.* = try r.target(pair.key, pair.value);
+                p.targets = out;
+            },
+            .requires => p.requires = try r.dict(key, v),
+            .replace => p.replace = try r.dict(key, v),
+            .license => p.license = try r.list(key, v),
+            .@"made-by" => p.made_by = try r.list(key, v),
+        }
+    }
+    r.line = 1;
+    switch (kind) {
+        .app, .tool => {
+            if (p.name == null) return r.fail("a project of the kind {s} has no key name", .{@tagName(kind)});
+            if (p.main == null) return r.fail("a project of the kind {s} has no key main", .{@tagName(kind)});
+        },
+        .library => if (p.path == null) return r.fail("a library has no key path", .{}),
+    }
+    return p;
+}
+
+const testing = std.testing;
+
+fn expectErr(text: []const u8, line: u32, message: []const u8) !void {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    switch (try read(arena.allocator(), text)) {
+        .ok => return error.TestExpectedError,
+        .err => |e| {
+            try testing.expectEqualStrings(message, e.message);
+            try testing.expectEqual(line, e.line);
+        },
+    }
+}
+
+test "project: the file of ztcl init foobar" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const text =
+        \\# The project file. ztcl reads it with no command run.
+        \\format   1
+        \\kind     tool
+        \\name     foobar
+        \\version  0.1.0
+        \\tcl      9.1
+        \\main     main.tcl
+        \\files    {lib}
+        \\allow    {}
+        \\tests    tests
+        \\requires {}
+        \\made-by  {ztcl 1.0.0-beta.4 tool 1}
+    ;
+    const p = (try read(arena.allocator(), text)).ok;
+    try testing.expectEqual(Kind.tool, p.kind);
+    try testing.expectEqualStrings("foobar", p.name.?);
+    try testing.expectEqualStrings("0.1.0", p.version.?);
+    try testing.expectEqual(interp.TclVersion.v9_1, p.tcl.?);
+    try testing.expectEqualStrings("main.tcl", p.main.?);
+    try testing.expectEqual(@as(usize, 1), p.files.len);
+    try testing.expectEqualStrings("lib", p.files[0]);
+    try testing.expectEqual(@as(usize, 0), p.allow.len);
+    try testing.expectEqual(@as(usize, 4), p.made_by.len);
+}
+
+test "project: a library and an app with targets" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const lib = (try read(arena.allocator(),
+        \\format 1
+        \\kind library
+        \\path beetlebugorg/ztcl-std/base64
+        \\provides {base64 2.6.1}
+        \\files {base64.tcl}
+        \\license {TCL license.terms}
+        \\requires {beetlebugorg/ztcl-std/sha1 v1.2.0}
+    )).ok;
+    try testing.expectEqualStrings("beetlebugorg/ztcl-std/base64", lib.path.?);
+    try testing.expectEqualStrings("v1.2.0", lib.requires[0].value);
+    const app = (try read(arena.allocator(),
+        \\format 1
+        \\kind app
+        \\name foobar
+        \\id org.example.foobar
+        \\main main.tcl
+        \\allow {file channels}
+        \\limits {compute 1000000 mem 64000000}
+        \\targets {
+        \\    ios {devices {iphone ipad} usage {camera "Foobar scans codes."}}
+        \\    android {version-code 3 permissions {android.permission.CAMERA "Scans codes."}}
+        \\    linux {desktop 1}
+        \\}
+    )).ok;
+    try testing.expectEqual(@as(usize, 3), app.targets.len);
+    try testing.expectEqual(Platform.ios, app.targets[0].platform);
+    try testing.expectEqualStrings("Foobar scans codes.", app.targets[0].usage[0].value);
+    try testing.expectEqual(@as(u32, 3), app.targets[1].version_code.?);
+    try testing.expect(app.targets[2].desktop.?);
+}
+
+test "project: the errors of the reader, with their lines" {
+    try expectErr("format 1\nkind tool\nname $x\nmain m.tcl", 3, "the project file has a substitution in name");
+    try expectErr("format 1\nkind tool\nname [x]\nmain m.tcl", 3, "the project file has a substitution in name");
+    try expectErr("format 1\nkind tool\nname a\\x\nmain m.tcl", 3, "the project file has a substitution in name");
+    try expectErr("format 1\nkind tool\nname {*}{a}\nmain m.tcl", 3, "the project file has a substitution in name");
+    try expectErr("format 1\nkind tool\nname a\nname b\nmain m.tcl", 4, "the key name is given two times");
+    try expectErr("format 1\nkind tool\nnmae a\nmain m.tcl", 3, "unknown key \"nmae\" of format 1");
+    try expectErr("format 1\nkind tool\nname a b\nmain m.tcl", 3, "the line of name has 3 words: a key and a value");
+    try expectErr("format 1\nkind tool\nname\nmain m.tcl", 3, "the key name has no value");
+    try expectErr("kind tool\nname a\nmain m.tcl", 1, "the project file has no key format");
+    try expectErr("format 2\nkind tool", 1, "the project file has format 2, and this program reads format 1: a newer version of ztcl reads it");
+    try expectErr("format 1\nkind game", 2, "bad kind \"game\": must be app, library, or tool");
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nid org.x", 5, "the key id is not for a project of the kind tool");
+    try expectErr("format 1\nkind tool\nname Foo\nmain m.tcl", 3, "bad name \"Foo\": a name has only a-z, 0-9, - and _, and starts with a letter");
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nversion 1.0", 5, "bad version \"1.0\": must be MAJOR.MINOR.PATCH");
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\ntcl 8.5", 5, "bad tcl \"8.5\": must be 8.6 or 9.1");
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nallow {file disk}", 5, "unknown capability \"disk\" in allow");
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nrequires {x}", 5, "the value of requires is not a dict: it has an odd count of elements");
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nlimits {cpu 1}", 5, "unknown key \"cpu\" of limits: must be compute, mem, or threads");
+    try expectErr("format 1\nkind app\nname a\nmain m.tcl\ntargets {ios {console 1}}", 5, "the key console is not for the target ios");
+    try expectErr("format 1\nkind app\nname a\nmain m.tcl\ntargets {tv {}}", 5, "bad platform \"tv\" of targets: must be android, ios, linux, macos, web, or windows");
+    try expectErr("format 1\nkind tool\nname a", 1, "a project of the kind tool has no key main");
+    try expectErr("format 1\nkind library", 1, "a library has no key path");
+    try expectErr("format 1\nkind tool\nname \"a", 3, "the project file is not valid Tcl: missing \"");
+}
+
+test "project: a backslash in braces is text, and out of braces a substitution" {
+    try testing.expect(!backslashOutOfBraces("main {a\\b}"));
+    try testing.expect(backslashOutOfBraces("main a\\b"));
+    try testing.expect(!backslashOutOfBraces("files {{a\\}b} c}"));
+}
