@@ -780,3 +780,29 @@ a.path:hover .path-link { text-decoration: underline; }
 #install .install dd { margin: 0; }
 @media (max-width: 640px) { #install .install { grid-template-columns: minmax(0, 1fr); } }
 #how .ai-note { margin-top: 24px; }
+
+/* The hero of the landing page: the text starts at the top of the shell,
+   the release facts are one quiet line, and the first section follows at
+   the gap of the other sections. */
+.hero { padding-bottom: 0; }
+.hero .wrap { align-items: start; }
+.hero .mast { justify-content: flex-start; }
+.hero .facts { margin: 14px 0 0; font: 12.5px/1.4 var(--mono); color: var(--text-3); }
+.hero .zshell-meter { white-space: normal; }
+.hero .zshell-meter > span { min-width: 0; text-align: right; }
+
+/* The switch between the two sites, next to the logo of each page:
+   ztcl | ztk, with the current site marked. It stays on a phone. */
+.sites { display: inline-flex; flex: none; border: 1px solid var(--line-strong); margin-left: -8px; }
+.sites a { font: 600 13px/1 var(--mono); padding: 5px 8px; color: var(--text-3); text-decoration: none; }
+.sites a + a { border-left: 1px solid var(--line-strong); }
+.sites a[aria-current] { background: var(--text); color: var(--bg); }
+.sites a:not([aria-current]):hover { color: var(--text); background: var(--bg-soft); }
+@media (max-width: 480px) { .sites a { padding: 4px 6px; font-size: 12px; } }
+/* On a phone the switch names the site, so the logo and GitHub go, and
+   the header fits in 390 pixels. */
+@media (max-width: 480px) {
+  .top .logo { display: none; }
+  .sites { margin-left: 0; }
+  .toplinks a[href^="https://github.com"] { display: none; }
+}
