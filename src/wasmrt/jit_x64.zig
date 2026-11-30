@@ -39,7 +39,10 @@ const Reg = x64.Reg;
 const Mem = x64.Mem;
 const Label = x64.Label;
 
-pub const supported = builtin.cpu.arch == .x86_64 and (builtin.os.tag == .linux or builtin.os.tag == .macos or builtin.os.tag == .windows);
+/// x86-64 Linux and Windows: the systems where `src/jit/mem.zig` makes an
+/// executable region for x86-64. On x86-64 macOS it makes none, so the
+/// wasm engine interprets there.
+pub const supported = builtin.cpu.arch == .x86_64 and (builtin.os.tag == .linux or builtin.os.tag == .windows);
 /// The calling convention of the entry and the helpers: System V on each
 /// system, as the code of the compiler is (`jit.cc` of the Tcl JIT). On
 /// Windows Zig saves rsi, rdi, and xmm6 to xmm15 around such a call.
@@ -689,7 +692,9 @@ pub fn compile(gpa: std.mem.Allocator, m: *const mod.Module) !?*Code {
 
 var the_region: ?jmem.Region = null;
 var region_mutex: std.atomic.Mutex = .unlocked;
-var dead_region: jmem.Region = undefined;
+/// The region when the system gives none: stopped, so each `append`
+/// gives null and the module runs in the interpreter.
+var dead_region: jmem.Region = .{ .base = undefined, .limit = 0, .page = 1, .stopped = true };
 
 /// The executable region of the wasm JIT, for the process: 1 GiB of
 /// address space, which the code fills page by page.
