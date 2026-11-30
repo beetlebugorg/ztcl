@@ -195,6 +195,9 @@ test {
     _ = location;
     _ = motion;
     _ = audio;
+    _ = @import("audio/cmd.zig");
+    _ = @import("audio/engine.zig");
+    _ = @import("audio/sound.zig");
     _ = device_fake;
     _ = buildnative;
     _ = project;

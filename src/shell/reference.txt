@@ -1020,8 +1020,21 @@ syn: ztcl::audio SUBCOMMAND ?ARG ...?
 sub: ztcl::audio session ?KIND? | Gives or sets the audio session.
 sub: ztcl::audio play FILE ?OPTION VALUE ...? | Plays a sound.
 sub: ztcl::audio play -data BYTES ?OPTION VALUE ...? | Plays a sound.
+sub: ztcl::audio play SOUND ?-in MS|-at FRAME? ?-gain G? ?-pan P? ?-choke GROUP? ?-command SCRIPT? | Plays a sound.
 sub: ztcl::audio stop HANDLE | Stops a sound.
+sub: ztcl::audio stop VOICE ?-in MS|-at FRAME? | Stops a sound.
 sub: ztcl::audio volume HANDLE ?VALUE? | Gives or sets the volume of a sound.
+sub: ztcl::audio configure ?OPTION? ?VALUE OPTION VALUE ...? | Gives or sets the options of the audio engine or of an id.
+sub: ztcl::audio configure ID ?OPTION? ?VALUE OPTION VALUE ...? | Gives or sets the options of the audio engine or of an id.
+sub: ztcl::audio cget OPTION | Gives an option of the audio engine or of an id.
+sub: ztcl::audio cget ID OPTION | Gives an option of the audio engine or of an id.
+sub: ztcl::audio load FILE ?-gain G? | Makes a sound of the audio engine.
+sub: ztcl::audio load -data BYTES ?-gain G? | Makes a sound of the audio engine.
+sub: ztcl::audio load -wave sine|square|saw|noise ?OPTION VALUE ...? | Makes a sound of the audio engine.
+sub: ztcl::audio unload SOUND | Frees a sound of the audio engine.
+sub: ztcl::audio position | Gives the clock of the audio engine.
+sub: ztcl::audio render MS ?-format s16|f32? | Renders the sound of the device offline.
+sub: ztcl::audio info ?ID? | Gives the ids of the audio engine, or the facts of one.
 == ztcl::code
 syn: ztcl::code SUBCOMMAND ?ARG ...?
 sub: ztcl::code grep PATTERN ?PATH ...? ?-re? ?-w? ?-i? ?-glob G? ?-c N? ?-n MAX? ?-files? | Searches the files of the tree and gives the hits by file.
