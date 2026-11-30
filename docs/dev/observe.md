@@ -16,7 +16,7 @@ The service is off by default. Three ways turn it on, for the runner only:
 - The environment variable `ZTCL_OBSERVE=1` or `ZTCL_OBSERVE=SOCKET`.
 - The key `observe = on` in `ztcl.project` (`src/cli/project.zig`), for a debug build only.
 
-`ztcl top [TARGET]` opens the terminal panel. `ztk observe [TARGET]` opens the window panel. TARGET is a pid, a socket path, or a recording (section 11). With no TARGET, the panel lists the programs of the user that have a service, and a person picks one.
+`ztcl top [TARGET]` opens the terminal panel. The terminal panel is interactive and graphical: keys, the mouse, charts, and images where the terminal supports them. `ztk observe [TARGET]` opens the window panel. TARGET is a pid, a socket path, or a recording (section 11). With no TARGET, the panel lists the programs of the user that have a service, and a person picks one.
 
 ```text
 $ ztk --observe app.tcl &      # pid 48211
@@ -160,6 +160,34 @@ The read level shows the source of a running proc with the current line (`probe.
 - The TUI needs a small terminal kit. ztcl has the shell (`src/shell/`: raw mode, `keys.zig` decodes keys, `render.zig` draws lines) and `ztcl::vt` (`vt.zig`), the state of a terminal on libghostty-vt. The kit adds a screen buffer with diff output, mouse decode, panes, a list with virtual rows, a table, a sparkline, and a palette. It goes in `src/tui/`. A general TUI framework is a separate planned item, and it can grow from this kit.
 - The ztk panel is a normal ztk app, shipped as `ztk observe`. It uses flex (`ztk/src/flex.zig`) and a sparkline and chart widget. ztk has no chart widget today, so stage 3 adds one. In a debug build an app can dock the panel in a side pane.
 - Layout: one focus on each screen. Each action has a key. The mouse and touch reach each action too.
+- The TUI is interactive. Each view reacts to keys and to the mouse, as the ztk panel does.
+
+### Graphics in the terminal
+
+- Character charts: sparklines with block elements (`▁` to `█`), bar meters, line and area charts with braille dots (2x4 dots in each cell), histograms, and a stacked bar of the time of each proc in the style of a flame graph.
+- A map of threads and connections with box-drawing lines.
+- Heat colors, each with a second cue: a glyph or a letter. Colors step down from true color to 256, 16, and mono, with the same data in each tier.
+- Images: the kit asks the terminal for the kitty graphics protocol, the iTerm2 inline images, and sixel, with a timeout. It writes only the escapes of a protocol that the terminal confirms. With an image protocol, the TUI draws full charts and a live thumbnail of the frame of a ztk app.
+- `--ascii` uses ASCII only: `#` and `.` for charts, and `+-|` for lines.
+- A resize reflows each pane. The kit compares each frame with the last one and writes only the changed cells, so the screen does not flicker.
+- Budget: a full redraw at 160x48 uses 4 ms of CPU or less. A test measures it.
+
+Two screens with charts:
+
+```text
+-- overview, with sparklines and bar meters --
+ NAME           CU/S (60 s)          CPU               MEM / LIMIT
+ main     ▁▁▂▁▁▁▂▁▁▂▁▁▂▁▁ 12K   ▏          2%   ███▏       40/256 MiB
+ thread2  ▂▄▆█▆▄▅▆▇█▆▅▆▇█ 1.2M  ███▏      31% ! █████▋     18/64 MiB
+ vm1      ▃▃▄▃▃▄▃▃▃▄▃▃▃▄▃ 300K  █▎        12%   ███▊      120/512 MiB
+ proc time  [::net::poll 62%     |::app::fetchAll 21%|gc 9%|other 8%]
+
+-- the network, with a braille chart of the rate --
+ sock5 10.0.0.4:443   in ⣀⣀⣠⣤⣴⣶⣾⣿⣿⣷⣶⣦⣤⣄⣀⣀⣠⣤⣴⣶  2.1 MiB/s peak 3.4
+                      out ⣀⣀⣀⣀⣀⣀⣠⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀  40 KiB/s
+ main ──┬── thread2 ── sock5 (10.0.0.4:443)
+        └── vm1 ────── sock9 (10.0.0.7:80)
+```
 
 ## 9. Interaction quality
 
@@ -196,7 +224,7 @@ Checks: frame-time tests of the panel, a test with `ztk::inject` for each flow, 
 - Each screen has a section: what it shows, how to reach it, its keys, and its fields with units. A keys sheet lists each key of both front ends.
 - Each screen and each designed state has a real picture in light and dark, made by the test scripts:
   - The ztk panel: headless with the CPU renderer at scale 2, through `ztk/tools/shots.sh`, with the names `observe-SCREEN-STATE-SCHEME.png` in `docs/site/shots/`.
-  - The TUI: rendered through `ztcl::vt` (or `ztk::terminal`) into PNG at 80x24 and 160x48, plus a text capture for copy.
+  - The TUI: rendered through `ztcl::vt` (or `ztk::terminal`) into PNG at 80x24 and 160x48, plus a text capture for copy. The graphical TUI has a picture in each tier: true color, 256, 16, mono, `--ascii`, and an image protocol.
 - CI makes the pictures again. A check fails when a picture differs from the committed one past a tolerance. The flows F1 to F6 have short recordings (GIF or WebM, 1 MiB or less each).
 
 ## 13. Tests
