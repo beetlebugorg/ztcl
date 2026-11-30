@@ -21,14 +21,15 @@ interface location {
     // state -10.
     enum error-code { failed, handle, memory, too-large, timeout, unavailable, limit, denied, args, state }
 
-    enum permission { granted, denied, undetermined }
+    enum permission-state { granted, denied, undetermined }
     // `best` is the GPS, `balanced` about 100 meters, and `low` about 3
     // kilometers.
     enum accuracy { best, balanced, low }
 
     last-error: func(buf: buffer) -> s32;
 
-    // The permission of the user. It shows no dialog.
+    // The permission of the user, a `permission-state`. It shows no
+    // dialog.
     permission: func() -> s32;
     // 1 when the location service of the device is on.
     enabled: func() -> s32;

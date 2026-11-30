@@ -776,6 +776,7 @@ jobs:
         run: |
           wasm-tools component wit wit/ > /dev/null
           wasm-tools component wit wit/host/ > /dev/null
+          wasm-tools component wit wit/device/ > /dev/null
           zig build witgen
           git diff --exit-code src/wasi/p3.zig
           zig build wasi-bindings
@@ -789,6 +790,41 @@ jobs:
           zig build wasi-component
           wasm-tools validate --features component-model,cm-async zig-out/bin/ztcl.component.wasm
           tools/wasi-component.sh
+
+  # The Rust examples of the device APIs for WebAssembly
+  # (docs/modules/wasm-device.md): each crate builds, and its module
+  # gives the output of the guide with the fake host. The modules are an
+  # artifact, for a run on a phone.
+  device-examples:
+    name: Device examples
+    needs: changes
+    if: needs.changes.outputs.wasi == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - run: rustup target add wasm32-unknown-unknown
+      - run: zig build
+      - name: Build and run each example
+        run: |
+          for n in battery position motion sound; do
+            d=examples/wasm/device-rust/$n
+            case $n in
+              battery) c=device ;;
+              position) c=location ;;
+              motion) c=sensors ;;
+              sound) c=audio ;;
+            esac
+            cargo build --release --target wasm32-unknown-unknown --manifest-path "$d/Cargo.toml"
+            zig-out/bin/ztcl --allow "package,file,channels,event,$c" --fake-device "$d/host.tcl" > "out-$n.txt"
+            diff "$d/expected.txt" "out-$n.txt"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: device-examples
+          path: examples/wasm/device-rust/*/target/wasm32-unknown-unknown/release/*.wasm
 
   # The wasm engine of ztcl::wasm (docs/dev/wasm-engine.md): the spec
   # tests of WebAssembly 2.0 and the WASI programs of tests/wasm.
@@ -913,7 +949,7 @@ jobs:
   report:
     name: Report the state of main
     if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
-    needs: [changes, modmap, quick, check-targets, test, cext, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasi, wasm-engine, docs]
+    needs: [changes, modmap, quick, check-targets, test, cext, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasi, device-examples, wasm-engine, docs]
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -1016,7 +1052,7 @@ jobs:
   linux-ok:
     name: Linux ok
     if: always()
-    needs: [changes, quick, check-targets, test, cext, cext-wasm, build-native, android, jit-arm64-linux, suite, wasm, wasm-aot, wasm-point, wasi, wasm-engine, docs]
+    needs: [changes, quick, check-targets, test, cext, cext-wasm, build-native, android, jit-arm64-linux, suite, wasm, wasm-aot, wasm-point, wasi, device-examples, wasm-engine, docs]
     runs-on: ubuntu-latest
     steps:
       - name: Check the results of the jobs
