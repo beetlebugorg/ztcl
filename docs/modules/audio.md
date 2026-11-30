@@ -1,4 +1,4 @@
-# Module ztcl::audio
+# Module `ztcl::audio`
 
 `ztcl::audio` plays sounds on a phone, and sets its audio session.
 
@@ -61,7 +61,7 @@ The `ztcl` program has no player; `--fake-device` gives it the fake host of the 
 
 ## Commands
 
-| Command | What it does |
+| Command | Description |
 |---|---|
 | `ztcl::audio session ?KIND?` | Gives the audio session, or sets it: `ambient`, `playback`, or `solo`. |
 | `ztcl::audio play FILE ?OPTION VALUE ...?` | Plays an audio file, such as WAV, MP3, or AAC, and gives a handle such as `audio1`. |
@@ -71,7 +71,7 @@ The `ztcl` program has no player; `--fake-device` gives it the fake host of the 
 
 The options of `play`:
 
-| Option | What it does |
+| Option | Description |
 |---|---|
 | `-volume V` | The volume, from 0.0 to 1.0. The default is 1.0. |
 | `-loop COUNT` | Plays the sound COUNT times, 1 to 1,000, or until `stop` with 0. The default is 1. |
