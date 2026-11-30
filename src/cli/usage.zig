@@ -24,6 +24,7 @@ pub const main =
     \\       ztcl build [options] -o OUT script.tcl ...    make one program file from scripts
     \\       ztcl compile [options] -o OUT ...             compile to WebAssembly
     \\       ztcl bench [options] [FILE ...]               run benchmarks
+    \\       ztcl top [--json] PID|ADDRESS                 the threads of a program with --observe
     \\       ztcl doc NAME | -all                          the synopsis and the options of a command
     \\       ztcl bug [--print]                            start a bug report
     \\A subcommand prints its own usage: ztcl SUBCOMMAND --help
@@ -60,6 +61,7 @@ pub const main =
     \\  --repeat N            run each script N times
     \\  --report              print the compute units and the memory at the end
     \\  --fake-device         fixed answers for ztcl::device, location, motion, and audio
+    \\  --observe[=ADDRESS]   serve the observe panel (ztcl top) on a local socket
     \\
     \\The collector and the JIT:
     \\  --gc on|off           turn the collector on or off

@@ -1,0 +1,234 @@
+//! Tests of the observe service (`observe.zig`): a program with known
+//! activity gives a known snapshot, a wrong token gets no answer, a
+//! subscription gives the rows that changed, and no script command
+//! reaches the service.
+//!
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const builtin = @import("builtin");
+const tcl = @import("ztcl.zig");
+const observe = tcl.observe;
+const localsock = tcl.localsock;
+const testing = std.testing;
+
+const Paths = struct {
+    address: [128]u8 = undefined,
+    address_len: usize = 0,
+    token: [128]u8 = undefined,
+    token_len: usize = 0,
+
+    fn init(tag: []const u8) Paths {
+        var p: Paths = .{};
+        const pid = localsock.pid();
+        const a = if (builtin.os.tag == .windows)
+            std.fmt.bufPrint(&p.address, "\\\\.\\pipe\\ztcl-observe-test-{s}-{d}", .{ tag, pid }) catch unreachable
+        else
+            std.fmt.bufPrint(&p.address, "/tmp/ztcl-observe-test-{s}-{d}.sock", .{ tag, pid }) catch unreachable;
+        p.address_len = a.len;
+        // The token file is in the folder of the test run.
+        const t = std.fmt.bufPrint(&p.token, "observe-test-{s}-{d}.token", .{ tag, pid }) catch unreachable;
+        p.token_len = t.len;
+        return p;
+    }
+
+    fn opts(p: *const Paths) observe.Options {
+        var token: [32]u8 = undefined;
+        for (&token, 0..) |*b, i| b.* = @intCast(i * 7 + 3);
+        return .{ .address = p.address[0..p.address_len], .token_path = p.token[0..p.token_len], .token = token, .program = "fake.tcl", .hz = 50 };
+    }
+};
+
+/// A client: connects, sends `token_line`, and reads lines.
+const Client = struct {
+    conn: localsock.Conn,
+    buf: [64 << 10]u8 = undefined,
+    len: usize = 0,
+
+    fn open(p: *const Paths, token: ?[]const u8) !Client {
+        var c: Client = .{ .conn = try localsock.connect(p.address[0..p.address_len]) };
+        var tb: [80]u8 = undefined;
+        const hex = token orelse try localsock.readSecret(p.token[0..p.token_len], &tb);
+        var line: [128]u8 = undefined;
+        try localsock.writeAll(&c.conn, try std.fmt.bufPrint(&line, "{{\"token\":\"{s}\"}}\n", .{hex}));
+        return c;
+    }
+
+    /// The next line, or null at the end or after 5 seconds.
+    fn next(c: *Client) !?[]const u8 {
+        while (std.mem.indexOfScalar(u8, c.buf[0..c.len], '\n') == null) {
+            if (!c.conn.wait(5000)) return null;
+            const n = try c.conn.read(c.buf[c.len..]);
+            if (n == 0) return null;
+            c.len += n;
+        }
+        const end = std.mem.indexOfScalar(u8, c.buf[0..c.len], '\n').?;
+        return c.buf[0..end];
+    }
+
+    fn consume(c: *Client, line: []const u8) void {
+        const n = line.len + 1;
+        std.mem.copyForwards(u8, c.buf[0 .. c.len - n], c.buf[n..c.len]);
+        c.len -= n;
+    }
+
+    fn send(c: *Client, text: []const u8) !void {
+        try localsock.writeAll(&c.conn, text);
+    }
+};
+
+fn host(it: *tcl.Interp) !void {
+    try it.init(testing.allocator);
+    errdefer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.thread) | @backingInt(tcl.interp.Capability.interp));
+}
+
+/// The snapshot as one line for each node, with the fields that do not
+/// depend on time: kind, name, parent, memory limit, capabilities. A
+/// thread has the name `tid`, since its id depends on the tests before.
+fn shape(a: std.mem.Allocator, line: []const u8) ![]u8 {
+    const v = try std.json.parseFromSliceLeaky(std.json.Value, a, line, .{});
+    const nodes = v.object.get("snapshot").?.object.get("nodes").?.array.items;
+    var out: std.Io.Writer.Allocating = .init(a);
+    for (nodes) |n| {
+        const o = n.object;
+        const kind = o.get("kind").?.string;
+        const name = if (std.mem.eql(u8, kind, "thread")) "tid" else o.get("name").?.string;
+        try out.writer.print("{s} {s} parent={d} limit=", .{ kind, name, o.get("parent").?.integer });
+        switch (o.get("mem_limit").?) {
+            .integer => |x| try out.writer.print("{d}", .{x}),
+            else => try out.writer.writeAll("none"),
+        }
+        try out.writer.writeAll(" caps=");
+        for (o.get("caps").?.array.items, 0..) |cap, i| try out.writer.print("{s}{s}", .{ if (i > 0) "," else "", cap.string });
+        try out.writer.writeByte('\n');
+    }
+    return out.written();
+}
+
+test "observe: the snapshot of a program with known activity" {
+    if (!observe.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    it.mem_limit = 256 << 20;
+    const p = Paths.init("snap");
+    const s = try observe.start(testing.allocator, p.opts(), &it);
+    defer observe.stop(s);
+
+    // Main runs a loop of known cost; a child interpreter and a thread
+    // run after the start of the service.
+    const before = it.compute_limit;
+    _ = try it.eval("interp create c; for {set i 0} {$i < 500} {incr i} {}");
+    const t = try it.eval("thread::create {thread::wait}");
+    _ = try it.eval(try std.fmt.allocPrint(a, "thread::send {s} {{set y 2}}", .{try it.str(t)}));
+    s.sample();
+    const main_units = before - it.compute_limit;
+
+    var c = try Client.open(&p, null);
+    defer c.conn.close();
+    const hello = (try c.next()).?;
+    try testing.expect(std.mem.startsWith(u8, hello, "{\"hello\":1,\"level\":\"read\","));
+    try testing.expect(std.mem.endsWith(u8, hello, ",\"program\":\"fake.tcl\"}"));
+    c.consume(hello);
+    try c.send("{\"id\":7,\"op\":\"snapshot\"}\n");
+    const line = (try c.next()).?;
+    try testing.expect(std.mem.startsWith(u8, line, "{\"id\":7,\"snapshot\":{\"protocol\":1,\"program\":\"fake.tcl\","));
+    try testing.expectEqualStrings(
+        \\interp main parent=0 limit=268435456 caps=interp,thread
+        \\child interp2 parent=1 limit=268435456 caps=interp
+        \\thread tid parent=0 limit=268435456 caps=interp,thread
+        \\
+    , try shape(a, line));
+    // The units of main are the drop of its compute limit, at least: the
+    // sampler may run between the eval and `main_units`.
+    const v = try std.json.parseFromSliceLeaky(std.json.Value, a, line, .{});
+    const main_node = v.object.get("snapshot").?.object.get("nodes").?.array.items[0].object;
+    try testing.expectEqual(@as(i64, @intCast(main_units)), main_node.get("units").?.integer);
+    try testing.expect(main_node.get("mem").?.integer > 0);
+    c.consume(line);
+
+    _ = try it.eval(try std.fmt.allocPrint(a, "thread::release {s}", .{try it.str(t)}));
+    _ = try it.eval("interp delete c");
+}
+
+test "observe: a wrong token gets no answer, and a bad request an error" {
+    if (!observe.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    const p = Paths.init("token");
+    const s = try observe.start(testing.allocator, p.opts(), &it);
+    defer observe.stop(s);
+
+    const zeros: [64]u8 = @splat('0');
+    var bad = try Client.open(&p, &zeros);
+    defer bad.conn.close();
+    try testing.expect(try bad.next() == null);
+
+    var c = try Client.open(&p, null);
+    defer c.conn.close();
+    c.consume((try c.next()).?);
+    try c.send("not json\n{\"id\":2,\"op\":\"eval\"}\n{\"id\":3,\"op\":\"subscribe\",\"topic\":\"traffic\"}\n");
+    const l1 = (try c.next()).?;
+    try testing.expectEqualStrings("{\"error\":\"bad request\"}", l1);
+    c.consume(l1);
+    const l2 = (try c.next()).?;
+    try testing.expectEqualStrings("{\"id\":2,\"error\":\"unknown op\"}", l2);
+    c.consume(l2);
+    const l3 = (try c.next()).?;
+    try testing.expectEqualStrings("{\"id\":3,\"error\":\"unknown topic\"}", l3);
+    c.consume(l3);
+}
+
+test "observe: a subscription gives the rows that changed and the ids that ended" {
+    if (!observe.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    const p = Paths.init("sub");
+    const s = try observe.start(testing.allocator, p.opts(), &it);
+    defer observe.stop(s);
+
+    var c = try Client.open(&p, null);
+    defer c.conn.close();
+    c.consume((try c.next()).?);
+    try c.send("{\"id\":1,\"op\":\"subscribe\",\"topic\":\"threads\",\"hz\":60}\n");
+    const ack = (try c.next()).?;
+    try testing.expectEqualStrings("{\"id\":1,\"ok\":true,\"hz\":60}", ack);
+    c.consume(ack);
+    // The first update has each node.
+    const first = (try c.next()).?;
+    try testing.expect(std.mem.indexOf(u8, first, "\"name\":\"main\"") != null);
+    c.consume(first);
+    // A child interpreter comes and goes: a row, then its id in `gone`.
+    _ = try it.eval("interp create k");
+    var seen_row = false;
+    var seen_gone = false;
+    var n: usize = 0;
+    while (n < 50 and !(seen_row and seen_gone)) : (n += 1) {
+        const l = (try c.next()) orelse break;
+        if (std.mem.indexOf(u8, l, "\"kind\":\"child\"") != null) {
+            seen_row = true;
+            _ = try it.eval("interp delete k");
+        }
+        if (seen_row and std.mem.indexOf(u8, l, "\"gone\":[2]") != null) seen_gone = true;
+        c.consume(l);
+    }
+    try testing.expect(seen_row and seen_gone);
+}
+
+test "observe: no script command reaches the service" {
+    if (!observe.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    const p = Paths.init("cmd");
+    const s = try observe.start(testing.allocator, p.opts(), &it);
+    defer observe.stop(s);
+    try testing.expectEqualStrings("", try it.str(try it.eval("lsearch -all -inline [info commands *] *observe*")));
+    try testing.expectError(error.Running, observe.start(testing.allocator, p.opts(), &it));
+}

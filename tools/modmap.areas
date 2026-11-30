@@ -56,12 +56,14 @@ src/wasmrt/ wasm
 
 # sys: the platform interface, one file for each OS.
 src/sys*.zig sys
+src/localsock*.zig sys
 src/wasi/p3.zig sys
 src/procio.zig stdlib
 src/wasi/async.zig sys
 
 # core: the parser, the interpreter, values, bytecode, the JIT, memory.
 src/interp.zig core
+src/observehook.zig core
 src/parse.zig core
 src/caps.zig core
 src/infoframe.zig core
@@ -185,6 +187,7 @@ src/tclstub.zig cext
 
 # debug: probes, record and replay, the debugger, DAP, MCP.
 src/debug.zig debug
+src/observe.zig debug
 src/debugmcp.zig debug
 src/dap.zig debug
 src/probe.zig debug

@@ -438,7 +438,50 @@ fn aotCheck(ctx: ?*anyopaque, code: ?*const tcl.jit.parts.vm.Code, bytes: []cons
 /// True for `--jit-stats`.
 var jit_stats = false;
 
+/// The address of `--observe=ADDRESS`, empty for the default address, or
+/// null with no flag.
+var observe_flag: ?[]const u8 = null;
+var observe_svc: ?*tcl.observe.Service = null;
+
+/// Starts the observe service before the first script when `--observe`
+/// or `ZTCL_OBSERVE` (1, or an address) asks for it, and prints its
+/// address on stderr.
+fn startObserve(it: *tcl.Interp, h: *const Host, a: std.mem.Allocator, script: []const u8) !void {
+    if (comptime !tcl.observe.supported) return;
+    if (observe_svc != null) return;
+    const flag = observe_flag orelse blk: {
+        const v = h.env("ZTCL_OBSERVE") orelse return;
+        if (v.len == 0 or std.mem.eql(u8, v, "0")) return;
+        break :blk if (std.mem.eql(u8, v, "1")) "" else v;
+    };
+    const address = if (flag.len > 0) flag else try tcl.observe.defaultAddress(a, tcl.localsock.pid(), h.env);
+    var token: [32]u8 = undefined;
+    tcl.isoproto.entropy(&token);
+    observe_svc = tcl.observe.start(std.heap.page_allocator, .{
+        .address = address,
+        .token_path = try tcl.observe.tokenPath(a, address, h.env),
+        .token = token,
+        .program = std.fs.path.basename(script),
+    }, it) catch |e| {
+        var buf: [512]u8 = undefined;
+        _ = tcl.sys.write(2, std.fmt.bufPrint(&buf, "ztcl: --observe: no service at {s}: {s}\n", .{ address, @errorName(e) }) catch "ztcl: --observe: no service\n");
+        host.exit(2);
+    };
+    var buf: [512]u8 = undefined;
+    _ = tcl.sys.write(2, std.fmt.bufPrint(&buf, "ztcl: observe at {s}\n", .{address}) catch "");
+}
+
+/// Stops the observe service: its socket and its token file go away.
+fn stopObserve() void {
+    if (comptime !tcl.observe.supported) return;
+    const s = observe_svc orelse return;
+    observe_svc = null;
+    tcl.observe.stop(s);
+}
+
 fn report(it: *const tcl.Interp) void {
+    // Each end of the runner calls `report`, so the service stops here.
+    stopObserve();
     if (jit_stats) tcl.jit.printStats(it);
     if (aot_on) {
         var line: [160]u8 = undefined;
@@ -774,6 +817,7 @@ fn helpText(args: []const [:0]const u8) ?[]const u8 {
         .{ "build", @import("buildcmd.zig").usage },
         .{ "compile", @import("compile.zig").usage ++ @import("compilecmd.zig").usage },
         .{ "bench", tcl.benchcmd.usage },
+        .{ "top", tcl.topcmd.usage },
         .{ "debug", tcl.debug.help },
     };
     for (subs) |s| if (std.mem.eql(u8, args[1], s[0])) return s[1];
@@ -1040,6 +1084,31 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
 
     var in_buf: [1 << 16]u8 = undefined;
     var in_r: Io.File.Reader = .init(tcl.sys.stdFile(.stdin()), io, &in_buf);
+    // `ztcl top PID|ADDRESS`: one snapshot of the observe service of a
+    // program (`topcmd.zig`).
+    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "top")) {
+        const words = try arena.alloc([]const u8, args.len - 2);
+        for (args[2..], words) |w, *d| d.* = w;
+        const o = tcl.topcmd.parse(words) catch {
+            try out.writeAll(tcl.topcmd.usage);
+            out.flush() catch {};
+            std.process.exit(64);
+        };
+        native_env = init.environ_map;
+        const addr = try tcl.topcmd.address(arena, o.target, nativeEnv);
+        const line = tcl.topcmd.snapshot(arena, addr, nativeEnv) catch |e| {
+            const why = switch (e) {
+                error.NoService => "no observe service: start the program with --observe",
+                error.BadToken => "the service refused the token",
+                else => "the service gave no snapshot",
+            };
+            try out.print("ztcl top: {s}: {s}\n", .{ addr, why });
+            out.flush() catch {};
+            std.process.exit(1);
+        };
+        if (o.json) try out.print("{s}\n", .{line}) else try tcl.topcmd.table(arena, out, line);
+        return;
+    }
     // `ztcl bench ...`: the flags of `benchcmd.zig` go out of the words,
     // and the rest are the flags of the runner and the files. With no
     // file, the files are the `*_bench.tcl` files of the working folder.
@@ -1365,6 +1434,15 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             report_on = true;
             continue;
         }
+        if (std.mem.eql(u8, arg, "--observe") or std.mem.startsWith(u8, arg, "--observe=")) {
+            if (comptime !tcl.observe.supported) {
+                try out.print("ztcl: --observe is not in this build\n", .{});
+                out.flush() catch {};
+                host.exit(2);
+            }
+            observe_flag = if (arg.len > "--observe=".len) arg["--observe=".len..] else "";
+            continue;
+        }
         if (std.mem.eql(u8, arg, "--tclsh")) {
             tclsh = true;
             continue;
@@ -1547,6 +1625,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         };
         it.error_line = 0;
         it.script_name = arg;
+        try startObserve(&it, h, arena, arg);
         if (debug_opts) |d| if (d.dap) return serveDap(&it, h, out, arg, text);
         if (debug_opts) |d| if (!d.mcp) host.exit(try runDebug(&it, out, arena, text, d));
         if (keep_going) {

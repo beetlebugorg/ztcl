@@ -39,6 +39,7 @@ set subs {
     compile {Compile the procs of a script to WebAssembly. See [WebAssembly](webassembly.md).}
     code    {The tools of `ztcl::code` for a coding agent. See [`ztcl::code`](modules/code.md).}
     bench   {Run the bench procs of `*_bench.tcl` files.}
+    top     {Show the interpreters and the threads of a program that runs with `--observe`. See [Observe a running program](observe.md).}
     doc     {Print the synopsis, the subcommands, and the options of a command.}
     env     {Print the settings of the host and of the build.}
     bug     {Start a bug report with the output of `ztcl env`.}
