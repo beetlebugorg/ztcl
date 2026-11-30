@@ -757,6 +757,7 @@ fn helpText(args: []const [:0]const u8) ?[]const u8 {
         .{ "bug", "usage: ztcl bug ?--print?\n" },
         .{ "init", tcl.initcmd.usage },
         .{ "run", tcl.runcmd.usage },
+        .{ "test", tcl.testcmd.usage },
         .{ "build", @import("buildcmd.zig").usage },
         .{ "compile", @import("compile.zig").usage ++ @import("compilecmd.zig").usage },
         .{ "bench", tcl.benchcmd.usage },
@@ -894,6 +895,21 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         for (args[2..], words[1..]) |w, *d| d.* = w;
         const h = nativeHost(init, words, &out_w.interface, &in_r.interface);
         return runPayload(&h, "ztcl run", p.payload);
+    }
+    // `ztcl test` runs the test files of the project of this folder, each
+    // in a new interpreter with no capability (`testcmd.zig`).
+    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "test")) {
+        var out_buf: [1 << 16]u8 = undefined;
+        var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
+        var err_buf: [1024]u8 = undefined;
+        var err_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stderr()), io, &err_buf);
+        const words = try arena.alloc([]const u8, args.len - 2);
+        for (args[2..], words) |w, *d| d.* = w;
+        const status = try tcl.testcmd.run(io, init.gpa, arena, Io.Dir.cwd(), words, &out_w.interface, &err_w.interface);
+        out_w.interface.flush() catch {};
+        err_w.interface.flush() catch {};
+        if (status != 0) std.process.exit(status);
+        return;
     }
     // `ztcl bug` opens a new issue with the settings of `ztcl env`.
     if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "bug")) {

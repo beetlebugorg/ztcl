@@ -70,6 +70,37 @@ foobar/
 
 Pick the license of the library before you publish it.
 
+## Test a project
+
+`ztcl test` runs each file `tests/*.test` of the project, in sorted order, or the files that you name:
+
+```sh
+ztcl test
+ztcl test tests/foobar.test
+```
+
+```text
+tests/foobar.test:	Total	1	Passed	1	Skipped	0	Failed	0
+```
+
+- Each file runs in a new interpreter with no capability: no file of the host, no channel, no process, no socket, and no clock. The files of the project are at `//zipfs:/app/`, read-only, as in `ztcl run`, so a test file sources the code of the project with `[file dirname [info script]]`.
+- The interpreter has the commands of tcltest that a test file uses: `test`, `testConstraint`, `customMatch`, and `cleanupTests`. `test` has both forms: `test NAME DESC BODY RESULT`, and the options `-constraints`, `-setup`, `-body`, `-cleanup`, `-result`, `-returnCodes`, `-match` (`exact`, `glob`, or `regexp`), `-output`, and `-errorOutput`.
+- A failed test prints the report of tcltest. An error of a test file counts as a failure of the file. The status is 0 when each test passes, and 1 otherwise.
+- With more than one file, a last line `all:` gives the sums.
+
+```tcl
+source [file join [file dirname [info script]] .. lib foobar.tcl]
+
+test greet-1 {greet gives a greeting} -body {
+    foobar::greet you
+} -result {hello, you}
+
+test greet-2 {the output of a proc} -body {
+    puts [foobar::greet me]
+} -output "hello, me
+"
+```
+
 ## The project file
 
 `ztcl.project` is Tcl words: one `key value` pair on each line, with `#` comments. ztcl reads it with the parser of Tcl and runs no command, so a word with `$`, `[`, or a backslash out of braces is an error.
@@ -115,4 +146,4 @@ A key that ztcl does not know, a key given two times, and a key of another kind 
 
 ## Next
 
-`ztcl test` from the project file comes next, then the dependencies of `requires` and [`ztcl build`](build.md) from the project file.
+The dependencies of `requires` come next, then [`ztcl build`](build.md) from the project file.
