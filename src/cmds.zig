@@ -2865,7 +2865,8 @@ fn stringIs(it: *Interp, args: []const Value) Error!Value {
     var ok = true;
     var at: i64 = 0;
     if (s.len == 0) {
-        ok = !strict or eql(cl, "list");
+        // An empty string is a list, and a dict with no keys, also with -strict.
+        ok = !strict or eql(cl, "list") or eql(cl, "dict");
     } else if (eql(cl, "boolean") or eql(cl, "true") or eql(cl, "false")) {
         ok = boolWordOf(s, cl);
     } else if (eql(cl, "integer") or eql(cl, "wideinteger") or eql(cl, "entier")) {
@@ -2874,7 +2875,8 @@ fn stringIs(it: *Interp, args: []const Value) Error!Value {
             break :blk null;
         };
         ok = n != null;
-        if (ok and !eql(cl, "entier")) {
+        // In Tcl 9, `integer` has each size, as `entier`.
+        if (ok and !eql(cl, "entier") and !(eql(cl, "integer") and it.tcl9())) {
             if (n.? != .int) ok = false;
             if (ok and eql(cl, "integer") and (n.?.int > 0xFFFFFFFF or n.?.int < -0x80000000)) ok = false;
         }
@@ -2896,7 +2898,16 @@ fn stringIs(it: *Interp, args: []const Value) Error!Value {
             at = @intCast(listFaultStart(s));
         }
     } else if (eql(cl, "dict")) {
-        ok = value.listFault(s) == null and (try it.list(v)).len % 2 == 0;
+        // As `list`: the index of the first character of the bad element,
+        // and -1 for a list with an odd count of elements.
+        if (value.listFault(s) != null) {
+            ok = false;
+            const b = listFaultStart(s);
+            at = @intCast(std.unicode.utf8CountCodepoints(s[0..b]) catch b);
+        } else if ((try it.list(v)).len % 2 != 0) {
+            ok = false;
+            at = -1;
+        }
     } else {
         var i: usize = 0;
         var k: usize = 0;
