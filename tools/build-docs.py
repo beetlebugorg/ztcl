@@ -33,6 +33,7 @@ Run `zig build wasm wasm-threads wasm-shell wasm-host` before the build.
 
 import html
 import json
+import os
 import posixpath
 import re
 import shutil
@@ -45,6 +46,10 @@ from markdown_it import MarkdownIt
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import reference  # noqa: E402  (tools/reference.py: the table of the command reference)
 
+# The script in the head of each page that applies the saved color theme
+# (docs/site/theme.js) before the first paint.
+THEME_HEAD = ('<script>try{var t=localStorage.getItem("beetlebug-theme");'
+              'if(t=="light"||t=="dark")document.documentElement.dataset.theme=t}catch(e){}</script>')
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "https://github.com/beetlebugorg/ztcl"
 SITE = "https://beetlebug.org/ztcl/"
@@ -775,6 +780,20 @@ class Build:
         if bad:
             raise SystemExit("README links to Markdown pages:\n" + "\n".join(bad))
 
+    @staticmethod
+    def theme(out):
+        """Puts the color theme into each page with a head: a script that
+        sets data-theme on <html> from localStorage before the first paint,
+        and assets/theme.js, which adds the button of the header."""
+        for path in out.rglob("*.html"):
+            text = path.read_text(encoding="utf-8")
+            if "</head>" not in text or "assets/theme.js" in text:
+                continue
+            up = os.path.relpath(out, path.parent).replace(os.sep, "/")
+            root = "" if up == "." else up + "/"
+            head = (THEME_HEAD + f'<script src="{root}assets/theme.js" defer></script>\n')
+            path.write_text(text.replace("</head>", head + "</head>", 1), encoding="utf-8")
+
     def check_site_links(self, out):
         """Checks each link to a URL of the site against the output folder:
         a page with its anchor, or a file."""
@@ -868,7 +887,7 @@ class Build:
             (folder / "index.html").write_text(self.document(page, title, body), encoding="utf-8")
         shutil.copy(SITE_DIR / "index.html", out / "index.html")
         (out / "assets").mkdir()
-        for name in ("site.css", "reference.css", "favicon.svg", "live.js", "shell.js", "helper.js"):
+        for name in ("site.css", "reference.css", "favicon.svg", "theme.js", "live.js", "shell.js", "helper.js"):
             shutil.copy(SITE_DIR / name, out / "assets" / name)
         if (ROOT / "docs" / "images").is_dir():
             shutil.copytree(ROOT / "docs" / "images", out / "images")
@@ -917,6 +936,7 @@ class Build:
                 f.write(f"\n\n<!-- {SITE}{page} -->\n\n{text}")
         (out / ".nojekyll").write_text("", encoding="utf-8")
         self.sitemap(out, [p for _, p in HTML_PAGES] + [p for p, _, _ in rendered])
+        self.theme(out)
         checked = self.check_pages(out)
         self.check_site_links(out)
         print(f"wrote {len(rendered) + len(HTML_PAGES)} pages to {out}, and checked {checked} pages and sitemap.xml")
