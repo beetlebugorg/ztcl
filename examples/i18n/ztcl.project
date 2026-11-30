@@ -1,0 +1,12 @@
+# The example of the guide page Translations (docs/i18n.md): a report in
+# English, Spanish, German, French, and Chinese with msgcat.
+format   1
+kind     tool
+name     i18n-report
+version  0.1.0
+tcl      9.1
+main     main.tcl
+files    {lib msgs}
+# msgcat comes with the capability clock.
+allow    {clock}
+requires {}

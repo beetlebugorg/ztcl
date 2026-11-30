@@ -85,6 +85,7 @@ PAGES = [
     *LESSONS,
     ("docs/language.md", "language/", "Learn", "Coming from tclsh"),
     ("docs/tcl91.md", "tcl91/", "Learn", "Tcl 9.1"),
+    ("docs/i18n.md", "i18n/", "Learn", "Translations"),
     *ADVANCED,
     ("SECURITY.md", "security/", "Sandbox", "Security model"),
     ("docs/limits.md", "limits/", "Sandbox", "Limits and capabilities"),
