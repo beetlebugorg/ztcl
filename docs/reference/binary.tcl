@@ -13,19 +13,18 @@ command binary {
 
         `binary encode` and `binary decode` change bytes to text and back in the forms `base64`, `hex`, and `uuencode`.
 
-        The subcommand needs its full name: a prefix such as `binary f` is an error.
+        A unique prefix of a subcommand is the subcommand: `binary f a2 x` is `binary format a2 x`.
     }
     returns {The result of the subcommand.}
     see {encoding {string length} format scan}
     release {In Tcl 9.1, `binary scan` has the field `C`: the bytes before the first zero byte.}
-    difference {A prefix of a subcommand, such as `binary f`, is an error. tclsh 8.6 accepts a unique prefix.}
     difference {Some errors of `binary` have the error code NONE where tclsh 8.6 has `TCL VALUE NUMBER`, `TCL WRONGARGS`, or `TCL BINARY DECODE INVALID`.}
     example {binary encode hex [binary format S 4660]} 1234
     example {binary scan [binary format c3 {1 2 3}] c* l; set l} {1 2 3}
     example {binary encode base64 hello} aGVsbG8=
     example {binary decode hex 68656c6c6f} hello
     error {binary bogus} {unknown or ambiguous subcommand "bogus": must be decode, encode, format, or scan} NONE
-    error {binary f a* x} {unknown or ambiguous subcommand "f": must be decode, encode, format, or scan} NONE
+    example {binary encode hex [binary f a2 x]} 7800 -note {A unique prefix of a subcommand is the subcommand.}
     error {binary} {wrong # args: should be "binary subcommand ?arg ...?"} {TCL WRONGARGS}
 
     subcommand format {
