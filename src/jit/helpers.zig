@@ -12,6 +12,7 @@
 
 const std = @import("std");
 const vm = @import("../vm.zig");
+const expr = @import("../expr.zig");
 const interp = @import("../interp.zig");
 const jit = @import("../jit.zig");
 const call = @import("call.zig");
@@ -101,6 +102,39 @@ pub const Helper = enum(u8) {
     lindex_multi,
     lindex_slots,
 };
+
+/// The helper of the `access` instruction with the kind `x`.
+pub fn accessHelper(x: u8) Helper {
+    return switch (x) {
+        0 => .llength,
+        1 => .lindex,
+        2 => .string_length,
+        3 => .string_index,
+        4 => .dict_get,
+        5 => .dict_exists,
+        else => .dict_size,
+    };
+}
+
+/// The helper that runs the whole instruction `i`, for a slow path and
+/// for an instruction with no template. Tier 1 and tier 2 of each
+/// architecture use it.
+pub fn helperOf(i: vm.Ins) Helper {
+    return switch (i.op) {
+        .ret => unreachable,
+        .access => accessHelper(i.x),
+        inline else => |o| @field(Helper, @tagName(o)),
+    };
+}
+
+/// True for an operator that tier 1 computes inline on two integers:
+/// the four operations, the remainder, and the six compares.
+pub fn fastOp(op: expr.BinOp) bool {
+    return switch (op) {
+        .add, .sub, .mul, .div, .mod, .lt, .le, .gt, .ge, .eq, .ne => true,
+        else => false,
+    };
+}
 
 pub const count = @typeInfo(Helper).@"enum".field_names.len;
 

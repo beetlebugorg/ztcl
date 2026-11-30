@@ -240,7 +240,7 @@ const Emitter = struct {
         var k = e.base;
         while (k < limit and k - e.base < e.alias.len) : (k += 1) {
             const a = e.alias[k - e.base] orelse continue;
-            if (e.kindAt(pc, k) == .double) try e.s.movapd(e.xplace(k), a);
+            if (e.p.kindAt(pc, k) == .double) try e.s.movapd(e.xplace(k), a);
             e.alias[k - e.base] = null;
         }
     }
@@ -256,7 +256,7 @@ const Emitter = struct {
         var k = e.base;
         while (k < limit) : (k += 1) {
             if (e.alias[k - e.base] != r) continue;
-            if (e.kindAt(pc, k) == .double) try e.s.movapd(e.xplace(k), r);
+            if (e.p.kindAt(pc, k) == .double) try e.s.movapd(e.xplace(k), r);
             e.alias[k - e.base] = null;
         }
     }
@@ -278,20 +278,6 @@ const Emitter = struct {
 
     fn depth(e: *const Emitter, pc: u32) u32 {
         return e.info.depth[pc];
-    }
-
-    fn kinds(e: *const Emitter, pc: u32) []const Kind {
-        return e.p.kinds[pc - e.p.head];
-    }
-
-    /// The kind of stack place `k` before instruction `pc`.
-    fn kindAt(e: *const Emitter, pc: u32, k: u32) Kind {
-        const ks = e.kinds(pc);
-        return if (k < ks.len) ks[k] else .any;
-    }
-
-    fn inLoop(e: *const Emitter, pc: u32) bool {
-        return pc >= e.p.head and pc <= e.p.back;
     }
 
     fn stackAt(e: *const Emitter, k: u32, off: u32) Error!Mem {
@@ -343,7 +329,7 @@ const Emitter = struct {
     /// The label of a jump target of instruction `pc`: an instruction of
     /// the loop, or an exit to the code after it.
     fn target(e: *Emitter, pc: u32, t: u32) Error!Label {
-        if (!e.inLoop(t)) return e.exitFrom(t, pc, e.left[pc - e.p.head], 0);
+        if (!e.p.contains(t)) return e.exitFrom(t, pc, e.left[pc - e.p.head], 0);
         if (!e.needsFix(pc, t)) return e.labels[t - e.p.head];
         const lb = try e.s.newLabel();
         try e.fixes.append(e.a, .{ .at = lb, .pc = pc, .to = t });
@@ -360,7 +346,7 @@ const Emitter = struct {
     /// stack at `t`.
     fn fix(e: *Emitter, pc: u32, t: u32) Error!void {
         const outs = e.p.outs[pc - e.p.head];
-        const into = e.kinds(t);
+        const into = e.p.stackKinds(t);
         for (outs, into, 0..) |x, y, k| if (x != .any and y == .any) try e.writePlace(@intCast(k), x, e.xloc(@intCast(k)));
     }
 
@@ -482,20 +468,12 @@ const Emitter = struct {
         try e.loadConsts();
     }
 
-    /// True when the next instruction after `pc` is a `pop` or a
-    /// `store_pop` that no jump reaches.
-    fn nextIs(e: *const Emitter, pc: u32, op: vm.Op) bool {
-        const nx = pc + 1;
-        if (nx > e.p.back or e.targets[nx - e.p.head]) return false;
-        return e.code.ins[nx].op == op;
-    }
-
     /// Writes the result in `rax` of instruction `pc` to stack place
     /// `k`. When the next instruction stores that place to a slot in a
     /// register and pops it, and no jump reaches the next instruction,
     /// the result goes to the slot, and the next instruction has no code.
     fn result(e: *Emitter, pc: u32, k: u32) Error!void {
-        if (e.nextIs(pc, .store_pop)) {
+        if (e.p.nextIs(e.code, e.targets, pc, .store_pop)) {
             if (e.slotReg(e.code.ins[pc + 1].a)) |r| {
                 try e.s.movRR(r, .rax);
                 e.skip = true;
@@ -579,12 +557,6 @@ const Emitter = struct {
         try e.s.movsxdRM(dst, try x64.at(dst, @as(i64, pc) * e.l.ins_size + 8));
     }
 
-    /// True when the instruction at `pc` runs inline with no call.
-    fn noCall(e: *const Emitter, pc: u32) bool {
-        const k = pc - e.p.head;
-        return tier2.noCall(e.code.ins[pc], e.p.kinds[k], e.p.slot_kinds[k], e.p);
-    }
-
     /// Emits the code of `pc`. True when the code falls through to the
     /// next instruction with the places of `pc` in their registers.
     fn instruction(e: *Emitter, pc: u32) Error!bool {
@@ -592,21 +564,21 @@ const Emitter = struct {
         const i = e.code.ins[pc];
         const d = e.depth(pc);
         const l = e.l;
-        if (!e.noCall(pc)) {
+        if (!e.p.noCallAt(e.code, pc)) {
             try e.settle(pc);
         }
-        if (!e.noCall(pc)) switch (i.op) {
+        if (!e.p.noCallAt(e.code, pc)) switch (i.op) {
             .lappend => return e.lappend(pc),
             .foreach_next => return e.foreachNext(pc),
             .load => return e.loadCell(pc),
             .store, .store_pop => return e.storeCell(pc),
             .incr_value, .jump_false, .jump_true, .to_bool => return e.stackIntOp(pc),
             .access => if (i.x <= 1) return e.listAccess(pc) else {
-                try e.callOut(pc, tier1.Emitter.helperOf(i), true);
+                try e.callOut(pc, helpers.helperOf(i), true);
                 return false;
             },
             else => {
-                try e.callOut(pc, tier1.Emitter.helperOf(i), tier2.runsNoScript(i));
+                try e.callOut(pc, helpers.helperOf(i), tier2.runsNoScript(i));
                 return false;
             },
         };
@@ -738,7 +710,7 @@ const Emitter = struct {
 
     /// The operand of stack place `k` before `pc`.
     fn placeOperand(e: *const Emitter, pc: u32, k: u32) Operand {
-        if (e.kindAt(pc, k) == .int) return .{ .loc = .{ .g = e.place(k) }, .finite = true };
+        if (e.p.kindAt(pc, k) == .int) return .{ .loc = .{ .g = e.place(k) }, .finite = true };
         const v = e.known[k - e.base];
         return .{
             .loc = .{ .x = e.xloc(k) },
@@ -806,7 +778,7 @@ const Emitter = struct {
             .mathfunc => {
                 // `sqrt`, `double`, and `abs` with a result in a double
                 // register. The kinds said that the argument is a number.
-                if (i.a != 1 or e.kindAt(pc + 1, d - 1) != .double) return false;
+                if (i.a != 1 or e.p.kindAt(pc + 1, d - 1) != .double) return false;
                 const f: expr.Func = @fromBackingInt(@intCast(i.x));
                 const k = d - 1;
                 const a = e.placeOperand(pc, k);
@@ -899,7 +871,7 @@ const Emitter = struct {
         const safe = lower.nanFree(op, .{ .finite = a.finite, .nonzero = a.nonzero }, .{ .finite = b.finite, .nonzero = b.nonzero });
         var dest = e.xplace(k);
         var fused = false;
-        if (e.nextIs(pc, .store_pop)) {
+        if (e.p.nextIs(e.code, e.targets, pc, .store_pop)) {
             if (e.slotX(e.code.ins[pc + 1].a)) |x| {
                 dest = x;
                 fused = true;
@@ -968,7 +940,7 @@ const Emitter = struct {
         try e.writeSlots();
         var k = e.base;
         while (k < e.depth(pc)) : (k += 1) {
-            const kind = e.kindAt(pc, k);
+            const kind = e.p.kindAt(pc, k);
             if (kind == .any) continue;
             try e.writePlace(k, kind, e.xloc(k));
         }
@@ -1069,7 +1041,7 @@ const Emitter = struct {
         try e.writeSlotsOf(false, true);
         var k = e.base;
         while (k < e.depth(pc)) : (k += 1) {
-            const kind = e.kindAt(pc, k);
+            const kind = e.p.kindAt(pc, k);
             if (kind == .any) continue;
             try e.writePlace(k, kind, e.xloc(k));
         }
@@ -1094,7 +1066,7 @@ const Emitter = struct {
     fn after(e: *Emitter, pc: u32, next: u32, pure: bool, fall: bool) Error!void {
         const s = e.s;
         const l = e.l;
-        if (!e.inLoop(next)) {
+        if (!e.p.contains(next)) {
             try s.jmp(try e.syncedKept(next, 0, pure));
             return;
         }
@@ -1116,7 +1088,7 @@ const Emitter = struct {
         const first = e.depth(pc) - ef.need;
         var k = e.base;
         while (k < e.depth(next)) : (k += 1) {
-            const kind = e.kindAt(next, k);
+            const kind = e.p.kindAt(next, k);
             if (kind == .any) continue;
             if (k >= first) {
                 try s.cmpMI8(try e.stackAt(k, l.value_tag), @intCast(if (kind == .int) l.tag_int else l.tag_double));
@@ -1214,11 +1186,11 @@ const Emitter = struct {
         try s.incM(.{ .base = .rax, .disp = @intCast(l.var_payload + l.value_len) });
         try e.scale(.rax, t);
         try s.aluRM(.add, .rax, try x64.at(.rcx, l.obj_buf));
-        if (e.kindAt(pc, d - 1) == .int) {
+        if (e.p.kindAt(pc, d - 1) == .int) {
             try s.movMR(try x64.at(.rax, l.value_payload), e.place(d - 1));
             try s.movMI(try x64.at(.rax, l.value_len), 0);
             try s.movMI8(try x64.at(.rax, l.value_tag), @intCast(l.tag_int));
-        } else if (e.kindAt(pc, d - 1) == .double) {
+        } else if (e.p.kindAt(pc, d - 1) == .double) {
             try s.movsdMX(try x64.at(.rax, l.value_payload), e.xplace(d - 1));
             try s.movMI(try x64.at(.rax, l.value_len), 0);
             try s.movMI8(try x64.at(.rax, l.value_tag), @intCast(l.tag_double));
@@ -1227,7 +1199,7 @@ const Emitter = struct {
         }
         if (saved) try s.pop(t);
         // The result is the list. The next `pop` drops it.
-        if (e.nextIs(pc, .pop)) return true;
+        if (e.p.nextIs(e.code, e.targets, pc, .pop)) return true;
         try e.cellPtr(i.a, .rax);
         try e.copy(abi.stack, @as(i64, d - 1) * l.value_size, .rax, l.var_payload);
         return true;
@@ -1308,8 +1280,8 @@ const Emitter = struct {
         const i = e.code.ins[pc];
         const d = e.depth(pc);
         const reg = if (i.op == .incr_value) e.slotReg(i.a) else null;
-        if (e.kindAt(pc, d - 1) != .any or (i.op == .incr_value and reg == null)) {
-            try e.callOut(pc, tier1.Emitter.helperOf(i), tier2.runsNoScript(i));
+        if (e.p.kindAt(pc, d - 1) != .any or (i.op == .incr_value and reg == null)) {
+            try e.callOut(pc, helpers.helperOf(i), tier2.runsNoScript(i));
             return false;
         }
         const slow_l = try e.slow(pc, null);
@@ -1348,8 +1320,8 @@ const Emitter = struct {
         const i = e.code.ins[pc];
         const d = e.depth(pc);
         const list = if (i.x == 0) d - 1 else d - 2;
-        if (e.kindAt(pc, list) != .any or (i.x == 0 and e.kindAt(pc + 1, d - 1) != .int)) {
-            try e.callOut(pc, tier1.Emitter.helperOf(i), true);
+        if (e.p.kindAt(pc, list) != .any or (i.x == 0 and e.p.kindAt(pc + 1, d - 1) != .int)) {
+            try e.callOut(pc, helpers.helperOf(i), true);
             return false;
         }
         const slow_l = try e.slow(pc, null);
@@ -1360,7 +1332,7 @@ const Emitter = struct {
             try s.movRM(e.place(d - 1), try e.stackAt(list, l.value_len));
             return true;
         }
-        switch (e.kindAt(pc, d - 1)) {
+        switch (e.p.kindAt(pc, d - 1)) {
             .int => try s.movRR(.rcx, e.place(d - 1)),
             .any => {
                 try s.cmpMI8(try e.stackAt(d - 1, l.value_tag), @intCast(l.tag_int));
@@ -1412,8 +1384,8 @@ const Emitter = struct {
         const l = e.l;
         const i = e.code.ins[pc];
         const d = e.depth(pc);
-        if (e.slotReg(i.a) != null or e.kindAt(pc, d - 1) != .any) {
-            try e.callOut(pc, tier1.Emitter.helperOf(i), false);
+        if (e.slotReg(i.a) != null or e.p.kindAt(pc, d - 1) != .any) {
+            try e.callOut(pc, helpers.helperOf(i), false);
             return false;
         }
         const slow_l = try e.slow(pc, null);
@@ -1432,7 +1404,7 @@ const Emitter = struct {
             e.s.mark(x.pc);
             if (x.saved) |r| try e.s.pop(r);
             const i = e.code.ins[x.pc];
-            try e.call(x.pc, tier1.Emitter.helperOf(i), tier2.runsNoScript(i), false);
+            try e.call(x.pc, helpers.helperOf(i), tier2.runsNoScript(i), false);
         }
     }
 
@@ -1476,7 +1448,7 @@ const Emitter = struct {
                 const d = e.depth(x.pc);
                 var k = e.base;
                 while (k < d) : (k += 1) {
-                    const kind = e.kindAt(x.from, k);
+                    const kind = e.p.kindAt(x.from, k);
                     if (kind == .any) continue;
                     try e.writePlace(k, kind, e.xplace(k));
                 }
@@ -1635,7 +1607,7 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
         const pc: u32 = @intCast(p.head + k);
         if (!p.seen[k]) continue;
         const i = code.ins[pc];
-        if (!e.noCall(pc)) continue;
+        if (!e.p.noCallAt(e.code, pc)) continue;
         const w: struct { bool, u32 } = switch (i.op) {
             .incr, .incr_drop => .{ false, pc },
             .bin_vi, .jf_vi => .{ true, i.b },

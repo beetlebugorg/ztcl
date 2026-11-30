@@ -228,8 +228,8 @@ pub const Emitter = struct {
         const i = e.code.ins[pc];
         // A named Code reads each variable by its name: a helper call.
         if (e.code.named) switch (i.op) {
-            .load, .store, .store_pop, .incr, .incr_drop, .incr_value, .bin_vv, .bin_vi => return e.plain(helperOf(i), pc),
-            .jf_vv, .jf_vi => return e.branch(helperOf(i), pc, i.c),
+            .load, .store, .store_pop, .incr, .incr_drop, .incr_value, .bin_vv, .bin_vi => return e.plain(helpers.helperOf(i), pc),
+            .jf_vv, .jf_vi => return e.branch(helpers.helperOf(i), pc, i.c),
             else => {},
         };
         switch (i.op) {
@@ -258,34 +258,13 @@ pub const Emitter = struct {
             .access => switch (i.x) {
                 0 => try e.llength(pc),
                 1 => try e.lindex(pc),
-                else => try e.plain(accessHelper(i.x), pc),
+                else => try e.plain(helpers.accessHelper(i.x), pc),
             },
             inline else => |op| try e.plain(@field(Helper, @tagName(op)), pc),
         }
     }
 
     // ---- The parts of the fast paths ----
-
-    fn accessHelper(x: u8) Helper {
-        return switch (x) {
-            0 => .llength,
-            1 => .lindex,
-            2 => .string_length,
-            3 => .string_index,
-            4 => .dict_get,
-            5 => .dict_exists,
-            else => .dict_size,
-        };
-    }
-
-    /// The helper of the whole instruction `i`.
-    pub fn helperOf(i: vm.Ins) Helper {
-        return switch (i.op) {
-            .ret => unreachable,
-            .access => accessHelper(i.x),
-            inline else => |o| @field(Helper, @tagName(o)),
-        };
-    }
 
     /// The slow path of `pc`: the helper of the whole instruction.
     fn slow(e: *Emitter, pc: u32) Error!Label {
@@ -299,7 +278,7 @@ pub const Emitter = struct {
             .foreach_next, .foreach_next_lists, .str_eq_jump => i.b,
             else => null,
         };
-        try e.addCold(.{ .slow = .{ .at = l, .pc = pc, .h = helperOf(i), .target = target } });
+        try e.addCold(.{ .slow = .{ .at = l, .pc = pc, .h = helpers.helperOf(i), .target = target } });
         return l;
     }
 
@@ -507,15 +486,6 @@ pub const Emitter = struct {
         return @fromBackingInt(@intCast(@backingInt(c) ^ 1));
     }
 
-    /// True for the operators of the fast path: `+`, `-`, `*`, and the
-    /// six compares.
-    fn fastOp(op: expr.BinOp) bool {
-        return switch (op) {
-            .add, .sub, .mul, .div, .mod => true,
-            else => compareCond(op) != null,
-        };
-    }
-
     /// `rax = rax op rcx` with the overflow check, or 0 or 1 for a
     /// compare. The overflow goes to `slow_l`. `/` and `%` send a
     /// divisor of 0 or -1 to `slow_l`, and round the quotient down as
@@ -565,7 +535,7 @@ pub const Emitter = struct {
     fn binSlots(e: *Emitter, pc: u32) Error!void {
         const i = e.code.ins[pc];
         const op: expr.BinOp = @fromBackingInt(@intCast(i.x));
-        if (!fastOp(op)) return e.plain(helperOf(i), pc);
+        if (!helpers.fastOp(op)) return e.plain(helpers.helperOf(i), pc);
         const d: i64 = e.info.depth[pc];
         const slow_l = try e.slow(pc);
         try e.cell(i.a, .r8, slow_l);
@@ -581,7 +551,7 @@ pub const Emitter = struct {
     fn binary(e: *Emitter, pc: u32) Error!void {
         const i = e.code.ins[pc];
         const op: expr.BinOp = @fromBackingInt(@intCast(i.x));
-        if (!fastOp(op)) return e.plain(.binary, pc);
+        if (!helpers.fastOp(op)) return e.plain(.binary, pc);
         const d: i64 = e.info.depth[pc];
         const slow_l = try e.slow(pc);
         try e.stackInt(d - 2, .rax, slow_l);
