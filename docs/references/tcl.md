@@ -154,3 +154,7 @@ The function `ParseExpr` and the function `ParseLexeme` of `generic/tclCompExpr.
 **License:** Tcl/Tk License (BSD style)
 
 **How ztcl uses it:** `src/expr_diag.zig` reads an expression with a syntax error the way this parser of Tcl reads it: the same lexemes, the same precedence levels, and the same checks at each operator. So the message, the `_@_` mark, the part of the expression in the message, and the -errorcode `TCL PARSE EXPR` are the ones of Tcl 8.6.16. The Zig code is new, and no code of Tcl is in it. `parseExpr.test` checks the messages.
+
+## The fonts of the docs site
+
+[The fonts of the site](fonts.md) lists the IBM Plex files of `docs/site/fonts/`, their releases, their SHA-256, and their license, the SIL Open Font License 1.1.

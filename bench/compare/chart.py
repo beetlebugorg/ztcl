@@ -4,15 +4,15 @@
 Run: python3 -I bench/compare/chart.py [OUT_DIR [RESULTS]]
 
 It writes FAMILY-light.svg and FAMILY-dark.svg for each task family to
-OUT_DIR (default: docs/site/bench/). Each chart has one panel for each
-task, with one bar for each language. A bar is the median, and the
-whisker is the interquartile range. A pale bar with a dashed edge is a noisy value: its
-interquartile range is more than 10 % of its median. Each axis is linear
-and starts at 0. When the largest bar is more than 5 times the next one,
-the axis fits the other bars, and the largest bar is cut with a break
-mark and its value. It uses only the standard library of Python.
+OUT_DIR (default: docs/site/bench/). Each chart has one group of
+horizontal bars for each task, with one bar for each language, the
+fastest first. A bar is the median, and its value is at its end. The
+ztcl bar has the accent color, and the other bars are gray. Each scale
+is linear and starts at 0. When the largest bar is more than 5 times
+the next one, the scale fits the other bars, and the largest bar ends
+in a break mark with its value. It uses only the standard library of
+Python.
 """
-import math
 import os
 import sys
 
@@ -54,21 +54,18 @@ TITLES = {
 }
 
 THEMES = {
-    "light": {"bg": "#f8f4ea", "fg": "#1d1b16", "muted": "#5c574d", "grid": "#d8d0bf",
-              "ztcl": "#1f3a6e", "ztcl-nojit": "#7d93bd", "tclsh": "#8a8272",
-              "python": "#9a6b1f", "go": "#4f6b3a", "zig": "#a4532a"},
-    "dark": {"bg": "#1a1915", "fg": "#ece6d8", "muted": "#9d9687", "grid": "#3a362e",
-             "ztcl": "#a9c1ee", "ztcl-nojit": "#5d77a8", "tclsh": "#8a8374",
-             "python": "#dcc08e", "go": "#9cb98a", "zig": "#e39a76"},
+    "light": {"bg": "#f8f4ea", "fg": "#2a2721", "muted": "#5c574d", "ztcl": "#1f3a6e", "bar": "#c3baa6"},
+    "dark": {"bg": "#1a1915", "fg": "#e4ddcd", "muted": "#9d9687", "ztcl": "#a9c1ee", "bar": "#57514a"},
 }
 
-W = 600
-MARGIN = 20
-PAD_L, PAD_R, PAD_T, PAD_B = 62, 12, 58, 40
-PH = 250
-GAP = 22
-NOISY = 0.10
-
+W = 720
+LABEL = 84
+VALUE = 76
+BAR = 15
+ROW = 21
+HEAD = 26
+GAP = 18
+TOP = 58
 
 def load(path):
     rows, env, missing = {}, {}, {}
@@ -100,108 +97,61 @@ def fmt(v):
     return "%.2f" % v
 
 
-def tick(v):
-    if v >= 1000:
-        return "{:,}".format(int(round(v)))
-    return ("%.2f" % v).rstrip("0").rstrip(".") or "0"
-
-
-def nice_axis(v):
-    """The top and the step of a linear axis: at most 7 steps of 1, 2,
-    2.5, or 5 times a power of 10, with the top just above v."""
-    e = math.floor(math.log10(v)) - 1
-    while True:
-        for m in (1, 2, 2.5, 5):
-            step = m * 10 ** e
-            n = math.ceil(v * 1.04 / step)
-            if n <= 7:
-                return n * step, step
-        e += 1
-
-
-def panel(x0, y0, task, data, missing, t):
+def group(y0, task, data, missing, t):
+    """One task: its title, and a bar for each language, the best first."""
     out = []
     unit = next(iter(data.values()))["unit"]
-    left, top = x0 + PAD_L, y0 + PAD_T
-    width, height = W - 2 * MARGIN - PAD_L - PAD_R, PH - PAD_T - PAD_B
-    vals = [d["med"] for d in data.values()]
-    hi_all = max(max(d["q3"] for d in data.values()), max(vals))
-    better = "higher is better" if unit == "req/s" else "lower is better"
-    axis = ("requests per second" if unit == "req/s" else "wall clock ms") + ", " + better
-    # One bar far above the rest gets cut, so the others stay readable.
-    order = sorted(data.items(), key=lambda kv: kv[1]["med"], reverse=True)
-    cut = None
-    if len(order) > 1 and order[0][1]["med"] > 5 * order[1][1]["med"]:
-        cut = order[0][0]
-        hi_all = max(max(d["q3"], d["med"]) for k, d in data.items() if k != cut) * 1.3
-    out.append(f'<text x="{x0}" y="{y0 + 18}" font-size="15" font-weight="600" fill="{t["fg"]}">{esc(TITLES.get(task, task))}</text>')
-    out.append(f'<text x="{x0}" y="{y0 + 36}" font-size="12" fill="{t["muted"]}">{esc(axis)}</text>')
-    hi, step = nice_axis(hi_all)
-    def py(v):
-        return top + height - height * min(v, hi) / hi
-    ticks = [step * k for k in range(int(round(hi / step)) + 1)]
-    for v in ticks:
-        y = py(v)
-        out.append(f'<line x1="{left}" y1="{y:.1f}" x2="{left + width}" y2="{y:.1f}" stroke="{t["grid"]}" stroke-width="1"/>')
-        out.append(f'<text x="{left - 6}" y="{y + 4:.1f}" font-size="11" text-anchor="end" fill="{t["muted"]}">{tick(v)}</text>')
-    n = len(LANGS)
-    slot = width / n
-    bw = slot * 0.62
-    for i, (lang, label) in enumerate(LANGS):
-        cx = left + slot * (i + 0.5)
-        color = t[lang]
-        out.append(f'<text x="{cx:.1f}" y="{top + height + 16}" font-size="12" text-anchor="middle" fill="{t["fg"]}">{esc(label)}</text>')
-        d = data.get(lang)
-        if d is None:
-            if (task, lang) in missing:
-                out.append(f'<text x="{cx:.1f}" y="{top + height - 8}" font-size="12" text-anchor="middle" fill="{t["muted"]}">n/a</text>')
+    rate = unit == "req/s"
+    better = "requests per second, higher is better" if rate else "wall clock ms, lower is better"
+    out.append(f'<text x="0" y="{y0 + 15}" font-size="15" font-weight="600" fill="{t["fg"]}">{esc(TITLES.get(task, task))}</text>')
+    out.append(f'<text x="{W}" y="{y0 + 15}" font-size="12" text-anchor="end" fill="{t["muted"]}">{better}</text>')
+    langs = [k for k, _ in LANGS]
+    have = sorted((k for k in langs if k in data), key=lambda k: data[k]["med"], reverse=rate)
+    rows = have + [k for k in langs if k not in data and (task, k) in missing]
+    vals = sorted((data[k]["med"] for k in have), reverse=True)
+    top = vals[0] if vals else 1
+    cut = len(vals) > 1 and vals[0] > 5 * vals[1]
+    scale = vals[1] * 1.25 if cut else top
+    span = W - LABEL - 8 - VALUE
+    names = dict(LANGS)
+    for i, k in enumerate(rows):
+        y = y0 + HEAD + i * ROW
+        mine = k == "ztcl"
+        out.append(f'<text x="{LABEL}" y="{y + BAR - 3}" font-size="13" text-anchor="end" font-weight="{600 if mine else 400}" fill="{t["fg"] if mine else t["muted"]}">{esc(names[k])}</text>')
+        if k not in data:
+            out.append(f'<text x="{LABEL + 8}" y="{y + BAR - 3}" font-size="12" fill="{t["muted"]}">n/a</text>')
             continue
-        y = py(d["med"])
-        base = top + height
-        h = max(base - y, 1.5)
-        # A dashed edge on a very short bar looks like a dotted line.
-        noisy = (d["q3"] - d["q1"]) / d["med"] > NOISY and h >= 8
-        if noisy:
-            out.append(f'<rect x="{cx - bw / 2:.1f}" y="{base - h:.1f}" width="{bw:.1f}" height="{h:.1f}" fill="{color}" fill-opacity="0.35" stroke="{color}" stroke-width="2" stroke-dasharray="4 3"/>')
-        else:
-            out.append(f'<rect x="{cx - bw / 2:.1f}" y="{base - h:.1f}" width="{bw:.1f}" height="{h:.1f}" fill="{color}"/>')
-        if lang == cut:
-            # The break mark: two slanted lines in the colour of the page.
-            for dy in (14, 22):
-                yy = top + dy
-                out.append(f'<line x1="{cx - bw / 2 - 3:.1f}" y1="{yy + 4:.1f}" x2="{cx + bw / 2 + 3:.1f}" y2="{yy - 4:.1f}" stroke="{t["bg"]}" stroke-width="4"/>')
-            out.append(f'<text x="{cx:.1f}" y="{top - 6:.1f}" font-size="12" font-weight="600" text-anchor="middle" fill="{t["fg"]}">{fmt(d["med"])}</text>')
-            continue
-        y1, y3 = py(d["q1"]), py(d["q3"])
-        if y1 - y3 > 2:
-            out.append(f'<line x1="{cx:.1f}" y1="{y1:.1f}" x2="{cx:.1f}" y2="{y3:.1f}" stroke="{t["fg"]}" stroke-width="1.5"/>')
-            for yy in (y1, y3):
-                out.append(f'<line x1="{cx - 5:.1f}" y1="{yy:.1f}" x2="{cx + 5:.1f}" y2="{yy:.1f}" stroke="{t["fg"]}" stroke-width="1.5"/>')
-        label_y = min(y3, base - h) - 6
-        out.append(f'<text x="{cx:.1f}" y="{label_y:.1f}" font-size="12" font-weight="600" text-anchor="middle" fill="{t["fg"]}">{fmt(d["med"])}</text>')
-    return out
+        v = data[k]["med"]
+        w = max(2.0, min(v / scale, 1.0) * span)
+        color = t["ztcl"] if mine else t["bar"]
+        out.append(f'<rect x="{LABEL + 8}" y="{y}" width="{w:.1f}" height="{BAR}" fill="{color}"/>')
+        if v > scale:
+            bx = LABEL + 8 + w - 14
+            out.append(f'<path d="M{bx:.1f} {y + BAR + 1} l5 {-BAR - 2} M{bx + 5:.1f} {y + BAR + 1} l5 {-BAR - 2}" stroke="{t["bg"]}" stroke-width="2.5"/>')
+        label = ("{:,}".format(int(round(v))) + " req/s") if rate else fmt(v) + " ms"
+        out.append(f'<text x="{LABEL + 14 + w:.1f}" y="{y + BAR - 3}" font-size="12" font-weight="{600 if mine else 400}" fill="{t["fg"] if mine else t["muted"]}">{label}</text>')
+    return out, HEAD + len(rows) * ROW + GAP
 
 
 def svg(theme, fam, title, tasks, env, missing):
     t = THEMES[theme]
     names = [k for k in TITLES if k in tasks]
-    H = MARGIN * 2 + 70 + len(names) * (PH + GAP) + 40
-    font = "IBM Plex Sans, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
+    font = "IBM Plex Sans, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
     runs = sorted({d["n"] for tk in tasks.values() for d in tk.values()})
     rr = "%d" % runs[0] if len(runs) == 1 else "%d to %d" % (runs[0], runs[-1])
+    body, y = [], TOP
+    for task in names:
+        part, h = group(y, task, tasks[task], missing, t)
+        body += part
+        y += h
+    H = y + 8
+    cpu = env.get("cpu", "").split(",")[0].replace("(R)", "").replace("(TM)", "").split(" CPU @")[0]
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" font-family="{font}" role="img">',
            f'<title>{esc(title)}: ztcl against Tcl 8.6, Python, Go, and Zig</title>',
            f'<rect width="{W}" height="{H}" fill="{t["bg"]}"/>',
-           f'<text x="{MARGIN}" y="{MARGIN + 16}" font-size="19" font-weight="700" fill="{t["fg"]}">{esc(title)}</text>',
-           f'<text x="{MARGIN}" y="{MARGIN + 36}" font-size="12" fill="{t["muted"]}">The median of {rr} runs of the whole process. The whisker is the interquartile range.</text>',
-           f'<text x="{MARGIN}" y="{MARGIN + 52}" font-size="12" fill="{t["muted"]}">{esc(env.get("cpu", "").split(",")[0])}, {esc(env.get("date", "")[:10])}, load average {esc(env.get("load_start", "?").split()[0])} to {esc(env.get("load_end", "?").split()[0])}.</text>']
-    for i, task in enumerate(names):
-        out += panel(MARGIN, MARGIN + 70 + i * (PH + GAP), task, tasks[task], missing, t)
-    y = H - MARGIN - 22
-    out.append(f'<rect x="{MARGIN}" y="{y - 11}" width="14" height="12" fill="{t["muted"]}" fill-opacity="0.35" stroke="{t["muted"]}" stroke-width="2" stroke-dasharray="4 3"/>')
-    out.append(f'<text x="{MARGIN + 20}" y="{y}" font-size="12" fill="{t["muted"]}">A pale, dashed bar is noisy: its interquartile range is over 10 % of its median.</text>')
-    na = "n/a: the language has no program for the task. " if any(k[0] in tasks for k in missing) else ""
-    out.append(f'<text x="{MARGIN + 20}" y="{y + 17}" font-size="12" fill="{t["muted"]}">{na}Data: bench/compare/results.tsv.</text>')
+           f'<text x="0" y="20" font-size="19" font-weight="700" fill="{t["fg"]}">{esc(title)}</text>',
+           f'<text x="0" y="40" font-size="12" fill="{t["muted"]}">The median of {rr} runs of the whole process. {esc(cpu)}, {esc(env.get("date", "")[:10])}. n/a: no program for the task.</text>']
+    out += body
     out.append("</svg>")
     return "\n".join(out) + "\n"
 

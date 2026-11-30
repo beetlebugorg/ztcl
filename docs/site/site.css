@@ -4,16 +4,16 @@
 
 /* The style of the ztcl and ztk sites: the look of a printed datasheet.
    Warm paper, ink, and one accent of ink blue. The two sites use the same
-   tokens. The fonts are IBM Plex (SIL OFL 1.1). The faces use local()
-   only, so a page makes no font request. With no Plex on the computer,
-   the system fonts of each stack show. */
-@font-face { font-family: "IBM Plex Sans"; src: local("IBM Plex Sans"), local("IBMPlexSans"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "IBM Plex Sans"; src: local("IBM Plex Sans SemiBold"), local("IBMPlexSans-SemiBold"); font-weight: 600; font-display: swap; }
-@font-face { font-family: "IBM Plex Sans"; src: local("IBM Plex Sans Bold"), local("IBMPlexSans-Bold"); font-weight: 700; font-display: swap; }
-@font-face { font-family: "IBM Plex Sans Condensed"; src: local("IBM Plex Sans Condensed SemiBold"), local("IBMPlexSansCondensed-SemiBold"); font-weight: 600; font-display: swap; }
-@font-face { font-family: "IBM Plex Sans Condensed"; src: local("IBM Plex Sans Condensed Bold"), local("IBMPlexSansCondensed-Bold"); font-weight: 700; font-display: swap; }
-@font-face { font-family: "IBM Plex Mono"; src: local("IBM Plex Mono"), local("IBMPlexMono"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "IBM Plex Mono"; src: local("IBM Plex Mono SemiBold"), local("IBMPlexMono-SemiBold"); font-weight: 600; font-display: swap; }
+   tokens. The fonts are IBM Plex Sans, Serif, and Mono (SIL OFL 1.1,
+   fonts/LICENSE-IBM-Plex.txt): the Latin-1 subsets of the release, served
+   from the site. A font of the same name on the computer comes first. */
+@font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-style: normal; font-display: swap; src: local("IBM Plex Sans"), local("IBMPlexSans"), url("fonts/IBMPlexSans-Regular-Latin1.woff2") format("woff2"); unicode-range: U+0000, U+000D, U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+2074, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-style: italic; font-display: swap; src: local("IBM Plex Sans Italic"), local("IBMPlexSans-Italic"), url("fonts/IBMPlexSans-Italic-Latin1.woff2") format("woff2"); unicode-range: U+0000, U+000D, U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+2074, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 600 700; font-style: normal; font-display: swap; src: local("IBM Plex Sans SemiBold"), local("IBMPlexSans-SemiBold"), url("fonts/IBMPlexSans-SemiBold-Latin1.woff2") format("woff2"); unicode-range: U+0000, U+000D, U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+2074, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: "IBM Plex Serif"; font-weight: 400 500; font-style: normal; font-display: swap; src: local("IBM Plex Serif Medium"), local("IBMPlexSerif-Medium"), url("fonts/IBMPlexSerif-Medium-Latin1.woff2") format("woff2"); unicode-range: U+0000, U+000D, U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+2074, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: "IBM Plex Serif"; font-weight: 600 700; font-style: normal; font-display: swap; src: local("IBM Plex Serif SemiBold"), local("IBMPlexSerif-SemiBold"), url("fonts/IBMPlexSerif-SemiBold-Latin1.woff2") format("woff2"); unicode-range: U+0000, U+000D, U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+2074, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-style: normal; font-display: swap; src: local("IBM Plex Mono"), local("IBMPlexMono"), url("fonts/IBMPlexMono-Regular-Latin1.woff2") format("woff2"); unicode-range: U+0000, U+000D, U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+2074, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 600 700; font-style: normal; font-display: swap; src: local("IBM Plex Mono Bold"), local("IBMPlexMono-Bold"), url("fonts/IBMPlexMono-Bold-Latin1.woff2") format("woff2"); unicode-range: U+0000, U+000D, U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+2074, U+20AC, U+2122, U+2212, U+FB01-FB02; }
 :root {
   color-scheme: light dark;
   --accent: #1f3a6e;
@@ -26,11 +26,11 @@
   --bg-deep: #e5ddc9;
   --surface: #fbf8f1;
   --code-bg: #efe9da;
-  --text: #1d1b16;
+  --text: #2a2721;
   --text-2: #45413a;
   --text-3: #5c574d;
-  --line: #d8d0bf;
-  --line-strong: #b5ab96;
+  --line: #e2dacb;
+  --line-strong: #cbc1ac;
   --ink-bar: #2a2721;
   --ink-bar-text: #f8f4ea;
   --bar-muted: #a39a86;
@@ -42,7 +42,7 @@
   --tok-com: #5c574d;
   --tok-num: #6a4b1c;
   --shadow: none;
-  --cond: "IBM Plex Sans Condensed", "Nimbus Sans Narrow", "Arial Narrow", "Roboto Condensed", "Liberation Sans Narrow", sans-serif;
+  --head: "IBM Plex Serif", "Iowan Old Style", "Palatino Linotype", Palatino, "URW Palladio L", P052, Georgia, serif;
   --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SF Mono", "Cascadia Code", "DejaVu Sans Mono", Menlo, Consolas, monospace;
   --wrap: 1180px;
@@ -59,10 +59,10 @@
     --bg-deep: #2d2a23;
     --surface: #1f1d18;
     --code-bg: #23211b;
-    --text: #ece6d8;
+    --text: #e4ddcd;
     --text-2: #c6bfb0;
     --text-3: #9d9687;
-    --line: #3a362e;
+    --line: #332f28;
     --line-strong: #555046;
     --ink-bar: #2d2a23;
     --ink-bar-text: #ece6d8;
@@ -99,7 +99,7 @@ img, svg { max-width: 100%; }
 .top {
   position: sticky; top: 0; z-index: 10;
   background: var(--bg);
-  border-bottom: 3px solid var(--text);
+  border-bottom: 1px solid var(--line-strong);
 }
 .top .wrap { display: flex; align-items: center; gap: 24px; height: 60px; }
 .logo { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font: 700 19px/1 var(--mono); letter-spacing: -.01em; }
@@ -128,11 +128,11 @@ img, svg { max-width: 100%; }
 .hero .wrap { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 40px; align-items: center; }
 /* The masthead of the landing page: the name of the part, and a box
    with the release, the license, and the language. */
-.mast { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; padding-bottom: 10px; margin-bottom: 18px; border-bottom: 6px solid var(--text); }
-.mast .part { font: 700 76px/.82 var(--cond); letter-spacing: -.02em; color: var(--text); }
-.docbox { display: grid; grid-template-columns: auto auto; margin: 0; border: 1px solid var(--text); font: 12.5px/1.45 var(--mono); }
+.mast { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; padding-bottom: 10px; margin-bottom: 18px; border-bottom: 2px solid var(--text); }
+.mast .part { font: 600 72px/.9 var(--head); letter-spacing: -.01em; color: var(--text); }
+.docbox { display: grid; grid-template-columns: auto auto; margin: 0; border-top: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong); font: 12.5px/1.45 var(--mono); }
 .docbox dt, .docbox dd { margin: 0; padding: 2px 8px; border-bottom: 1px solid var(--line); }
-.docbox dt { color: var(--text-3); border-right: 1px solid var(--line); }
+.docbox dt { color: var(--text-3); padding-left: 0; }
 .docbox dt:nth-last-of-type(1), .docbox dd:nth-last-of-type(1) { border-bottom: 0; }
 .hero h1 { font-size: clamp(32px, 3.8vw, 46px); line-height: 1.08; letter-spacing: -.03em; margin: 0 0 14px; font-weight: 750; }
 .hero h1 em { display: block; font-style: normal; color: var(--text-2); font-size: .62em; line-height: 1.2; letter-spacing: 0; margin-top: 6px; }
@@ -509,17 +509,17 @@ body.course { --dock-w: 520px; --dock-h: 560px; --sheet: 42vh; --tab: 144px; }
    in small capitals, and numbers for the sections, the figures, and the
    tables. */
 body { font: 16px/1.62 var(--sans); }
-h1, h2, h3, h4 { font-family: var(--cond); }
-.logo { font: 700 22px/1 var(--cond); letter-spacing: 0; }
+h1, h2, h3, h4 { font-family: var(--head); }
+.logo { font: 700 22px/1 var(--head); letter-spacing: 0; }
 .logo .glyph { border-radius: 0; font: 600 13px/1 var(--mono); }
-.toplinks a { border-radius: 0; font: 600 17px/1 var(--cond); text-transform: none; font-variant-caps: all-small-caps; letter-spacing: .06em; padding: 8px 9px; color: var(--text-2); }
+.toplinks a { border-radius: 0; font: 600 17px/1 var(--head); text-transform: none; font-variant-caps: all-small-caps; letter-spacing: .06em; padding: 8px 9px; color: var(--text-2); }
 .toplinks a:hover { background: var(--bg-soft); }
 .toplinks a[aria-current] { background: none; color: var(--text); box-shadow: inset 0 -2px var(--text); }
 .toplinks .sib::before { border-radius: 0; width: 7px; height: 7px; background: currentColor; }
-.btn { border-radius: 0; font: 600 14px/1 var(--cond); text-transform: uppercase; letter-spacing: .06em; padding: 11px 16px; }
+.btn { border-radius: 0; font: 600 14px/1 var(--head); text-transform: uppercase; letter-spacing: .06em; padding: 11px 16px; }
 .btn.ghost { border-color: var(--text); background: transparent; }
 .btn.ghost:hover { background: var(--bg-soft); border-color: var(--text); }
-.hero h1 { font: 700 clamp(30px, 3.6vw, 42px)/1.06 var(--cond); letter-spacing: -.01em; }
+.hero h1 { font: 500 clamp(32px, 3.8vw, 46px)/1.1 var(--head); letter-spacing: -.005em; }
 .hero h1 em { color: inherit; }
 .actions { align-items: center; }
 .actions .text-link { font-weight: 600; margin-left: 6px; }
@@ -529,21 +529,21 @@ h1, h2, h3, h4 { font-family: var(--cond); }
 /* Numbered sections: the label of a section is a bar with its number. */
 .section { padding: 72px 0 24px; border-bottom: 0; }
 .section.alt { background: none; }
-.eyebrow, .section .eyebrow { counter-increment: sec; display: flex; align-items: center; gap: 10px; font: 600 17px/1 var(--cond); text-transform: none; font-variant-caps: all-small-caps; letter-spacing: .07em; color: var(--text-3); border-bottom: 1px solid var(--line); margin: 0 0 16px; padding: 0; }
-.eyebrow::before { content: counter(sec); min-width: 30px; padding: 5px 8px; background: var(--text); color: var(--bg); text-align: center; font-variant-caps: normal; letter-spacing: 0; }
-.section h2 { font: 700 clamp(26px, 2.8vw, 32px)/1.15 var(--cond); letter-spacing: 0; margin-bottom: 10px; }
-.section h3 { font-family: var(--cond); font-size: 19px; letter-spacing: 0; }
+.eyebrow, .section .eyebrow { counter-increment: sec; display: flex; align-items: center; gap: 10px; font: 600 17px/1 var(--head); text-transform: none; font-variant-caps: all-small-caps; letter-spacing: .07em; color: var(--text-3); border-bottom: 1px solid var(--line); margin: 0 0 16px; padding: 0; }
+.eyebrow::before { content: counter(sec); color: var(--accent); font: 700 21px/1 var(--head); font-variant-caps: normal; letter-spacing: 0; }
+.section h2 { font: 500 clamp(26px, 2.8vw, 32px)/1.18 var(--head); letter-spacing: 0; margin-bottom: 10px; }
+.section h3 { font-family: var(--head); font-size: 19px; letter-spacing: 0; }
 .lede { margin-bottom: 24px; max-width: 66ch; }
-.section .feat-group, .tc-kicker { font: 600 15px/1 var(--cond); text-transform: none; font-variant-caps: all-small-caps; letter-spacing: .07em; color: var(--text-3); margin-top: 40px; }
+.section .feat-group, .tc-kicker { font: 600 15px/1 var(--head); text-transform: none; font-variant-caps: all-small-caps; letter-spacing: .07em; color: var(--text-3); margin-top: 40px; }
 
 /* After the four numbered sections, the rest of the landing page is
    appendices: letters in place of numbers, and smaller headings. */
 main { counter-reset: sec appx fig tab; }
 .section.appx .eyebrow { counter-increment: appx; }
-.section.appx .eyebrow::before { content: counter(appx, upper-alpha); background: none; color: var(--text-3); border: 1px solid var(--line-strong); padding: 4px 7px; }
+.section.appx .eyebrow::before { content: counter(appx, upper-alpha); color: var(--text-3); }
 .section.appx h2 { font-size: clamp(22px, 2.2vw, 26px); }
-.section:not(.appx) + .section.appx { margin-top: 64px; border-top: 6px solid var(--text); }
-.kicker { font: 600 17px/1 var(--cond); font-variant-caps: all-small-caps; letter-spacing: .07em; color: var(--text-3); margin: 0 0 8px; }
+.section:not(.appx) + .section.appx { margin-top: 64px; border-top: 2px solid var(--text); }
+.kicker { font: 600 17px/1 var(--head); font-variant-caps: all-small-caps; letter-spacing: .07em; color: var(--text-3); margin: 0 0 8px; }
 ul.feat { list-style: none; padding: 0; margin: 0 0 8px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 40px; border-top: 1px solid var(--line); }
 ul.feat li { padding: 10px 0 10px 18px; border-bottom: 1px solid var(--line); position: relative; color: var(--text-2); }
 ul.feat li::before { content: ""; position: absolute; left: 0; top: 1.05em; width: 7px; height: 7px; background: var(--text); }
@@ -557,92 +557,95 @@ ul.feat li b a { color: var(--text); }
 .g2 > .card:nth-child(2n+1), .g3 > .card:nth-child(3n+1), .g4 > .card:nth-child(4n+1) { padding-left: 0; }
 .g2 > .card:not(:nth-child(2n+1)), .g3 > .card:not(:nth-child(3n+1)), .g4 > .card:not(:nth-child(4n+1)) { border-left: 1px solid var(--line); }
 .card { border-radius: 0; }
-.card .tag, .card .tag.plan { background: none; border: 0; border-radius: 0; padding: 0; color: var(--text-3); font: 600 15px/1 var(--cond); font-variant-caps: all-small-caps; letter-spacing: .07em; margin-bottom: 8px; }
+.card .tag, .card .tag.plan { background: none; border: 0; border-radius: 0; padding: 0; color: var(--text-3); font: 600 15px/1 var(--head); font-variant-caps: all-small-caps; letter-spacing: .07em; margin-bottom: 8px; }
 .card .tag::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; background: currentColor; vertical-align: 2px; }
 .card .tag.plan { color: var(--text-3); }
 .install { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; padding: 0; gap: 0; }
 .install dt, .install dd { padding: 7px 0; border-bottom: 1px solid var(--line); }
-.install dt { font: 600 16px var(--cond); font-variant-caps: all-small-caps; letter-spacing: .06em; padding-right: 24px; }
+.install dt { font: 600 16px var(--head); font-variant-caps: all-small-caps; letter-spacing: .06em; padding-right: 24px; }
 .status, .family, .callout, .chart, .codecard, .shot, .live-demo, .pager a, .wgrid .wcard, .toy-card, .stage, details.more, .replay .rp-chat li { border-radius: 0; }
 .status { border-color: var(--text); }
 .family { border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: none; padding: 20px 0; }
-.codecard { box-shadow: none; border-color: var(--line-strong); }
-.codecard .bar { background: var(--bg-deep); }
+.codecard { box-shadow: none; border: 0; border-top: 1px solid var(--line-strong); background: none; }
+.codecard .bar { background: none; border-bottom-color: var(--line); padding-left: 0; }
 .codecard .bar i { display: none; }
 .codecard .bar span { margin-left: 0; }
 .codecard pre { border-left: 3px solid var(--line-strong); }
 .bars .fill { border-radius: 0; }
 .legend i { border-radius: 0; }
 
-/* The specifications: a table with test conditions. */
-.spec { margin: 0 0 8px; }
-table.spec { border-collapse: collapse; width: 100%; font-size: 15px; }
-.spec th { color: var(--text-3); font: 600 16px/1.2 var(--cond); font-variant-caps: all-small-caps; letter-spacing: .07em; text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--text); }
-.spec td { border-bottom: 1px solid var(--line); padding: 8px 12px 8px 0; vertical-align: top; }
-.spec .num { text-align: right; font: 600 15px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.spec th.num { font: 600 16px/1.2 var(--cond); font-variant-caps: all-small-caps; letter-spacing: .07em; }
-.spec .grp td { padding-top: 16px; color: var(--text-3); font: 600 15px var(--cond); font-variant-caps: all-small-caps; letter-spacing: .07em; }
-.spec-wrap { overflow-x: auto; }
+/* The specifications: groups of measures side by side. The value is
+   first and large, with a bar when it is a part of a whole. */
+.specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 56px; }
+.specs h3 { margin: 18px 0 0; padding-bottom: 6px; border-bottom: 1px solid var(--line-strong); font: 600 18px/1.2 var(--head); font-variant-caps: all-small-caps; letter-spacing: .06em; color: var(--text-2); }
+table.spec { border-collapse: collapse; width: 100%; }
+.spec td { padding: 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.spec td.val { width: 9.5rem; padding-right: 16px; white-space: nowrap; }
+.spec .val b { display: block; font: 700 27px/1.05 var(--head); color: var(--accent); font-variant-numeric: lining-nums tabular-nums; }
+.spec .meter { display: block; width: 8rem; height: 4px; margin-top: 7px; background: var(--line); }
+.spec .meter i { display: block; height: 100%; background: var(--accent); }
+.spec td.what { color: var(--text-2); font-size: 15.5px; line-height: 1.45; }
+.spec .what small { display: block; margin-top: 2px; color: var(--text-3); font-size: 13.5px; }
+.spec-note { margin: 14px 0 0; font-size: 14px; color: var(--text-3); }
+@media (max-width: 860px) { .specs { grid-template-columns: minmax(0, 1fr); } }
 
 /* Figures and tables have a number and a label in the accent color. */
 .hero-shot > figcaption, .desk-row figcaption { text-align: left; }
-.hero-shot > figcaption::before, .desk-row figcaption::before, .shot figcaption::before, .prose figure > figcaption:not(.ld-bar)::before, .spec caption::before {
-  font: 600 15px/1 var(--cond); font-variant-caps: all-small-caps; letter-spacing: .07em; color: var(--text); margin-right: 6px; }
+.hero-shot > figcaption::before, .desk-row figcaption::before, .shot figcaption::before, .prose figure > figcaption:not(.ld-bar)::before {
+  font: 600 15px/1 var(--head); font-variant-caps: all-small-caps; letter-spacing: .07em; color: var(--text); margin-right: 6px; }
 .prose figure > figcaption:not(.ld-bar)::before { color: var(--accent); }
 .hero-shot > figcaption::before, .desk-row figcaption::before, .shot figcaption::before, .prose figure > figcaption:not(.ld-bar)::before { counter-increment: fig; content: "Figure " counter(fig) "."; }
-.spec caption { caption-side: top; text-align: left; padding: 0 0 6px; font-size: 14px; color: var(--text-2); }
-.spec caption::before { counter-increment: tab; content: "Table " counter(tab) "."; }
 .shot figcaption::before { display: block; margin-bottom: 4px; }
 .shot .frame { border-bottom-color: var(--line); }
 .shot img, .shot .live-canvas { border-radius: 2px; box-shadow: none; }
 .hl-phone { box-shadow: none; }
-.desk-run, .toy-go { border-radius: 0; font: 600 15px/1 var(--cond); text-transform: uppercase; letter-spacing: .06em; box-shadow: none; }
+.desk-run, .toy-go { border-radius: 0; font: 600 15px/1 var(--head); text-transform: uppercase; letter-spacing: .06em; box-shadow: none; }
 .toy-pick button, .toy-pick button img, .toy-controls button, .toy-card img { border-radius: 0; }
 
 /* The docs pages. */
 .sidebar { font-size: 14px; }
-.sidebar h2, .sidebar summary { font: 700 17px/1 var(--cond); text-transform: none; font-variant-caps: all-small-caps; letter-spacing: .06em; color: var(--text); padding-bottom: 5px; border-bottom: 1px solid var(--line-strong); margin: 18px 0 6px; }
+.sidebar h2, .sidebar summary { font: 700 17px/1 var(--head); text-transform: none; font-variant-caps: all-small-caps; letter-spacing: .06em; color: var(--text); padding-bottom: 5px; border-bottom: 1px solid var(--line-strong); margin: 18px 0 6px; }
 .sidebar h2:first-child, .sidebar details:first-child > summary { margin-top: 0; }
 .sidebar details.sub > summary { border-bottom: 0; font: 400 14px/1.4 var(--sans); font-variant-caps: normal; letter-spacing: 0; color: var(--text-2); margin: 0; padding: 3px 10px; }
 .sidebar a.item { border-radius: 0; padding: 3px 10px; color: var(--text-3); }
 .sidebar a.item:hover { background: var(--bg-soft); }
 .sidebar a.item[aria-current] { color: var(--accent); font-weight: 600; background: none; box-shadow: inset 3px 0 var(--accent); }
-.toc-button { border-radius: 0; font-family: var(--cond); text-transform: uppercase; letter-spacing: .06em; }
+.toc-button { border-radius: 0; font-family: var(--head); text-transform: uppercase; letter-spacing: .06em; }
 .prose { counter-reset: h2 fig tab; }
 .prose > p, .prose > ul, .prose > ol, .prose > blockquote { max-width: 68ch; }
-.prose h1 { font: 700 44px/1.05 var(--cond); letter-spacing: -.01em; }
-.prose h2 { font: 600 27px/1.2 var(--cond); letter-spacing: 0; padding: 0 0 6px; border-bottom: 1px solid var(--line); position: relative; counter-increment: h2; }
+.prose h1 { font: 500 42px/1.1 var(--head); letter-spacing: 0; }
+.prose h2 { font: 600 27px/1.2 var(--head); letter-spacing: 0; padding: 0 0 6px; border-bottom: 1px solid var(--line); position: relative; counter-increment: h2; }
 .prose h2::before { content: counter(h2); position: absolute; right: calc(100% + 16px); color: var(--accent); font-variant-numeric: lining-nums; }
-.prose h3 { font: 600 21px/1.25 var(--cond); }
-.prose h4 { font: 600 18px/1.3 var(--cond); }
+.prose h3 { font: 600 21px/1.25 var(--head); }
+.prose h4 { font: 600 18px/1.3 var(--head); }
 .prose code { border-radius: 2px; }
 .prose pre { border-radius: 0; border-color: var(--line-strong); border-left: 3px solid var(--accent); }
 .prose .table { border: 0; border-radius: 0; counter-increment: tab; }
-.prose .table::before { content: "Table " counter(tab) "."; display: block; margin: 0 0 4px; font: 700 16px/1.2 var(--cond); font-variant-caps: all-small-caps; letter-spacing: .07em; color: var(--accent); }
+.prose .table::before { content: "Table " counter(tab) "."; display: block; margin: 0 0 4px; font: 700 16px/1.2 var(--head); font-variant-caps: all-small-caps; letter-spacing: .07em; color: var(--accent); }
 .prose table { border: 1px solid var(--line-strong); }
-.prose th { background: var(--ink-bar); color: var(--ink-bar-text); font: 600 16px/1.3 var(--cond); font-variant-caps: all-small-caps; letter-spacing: .05em; border-bottom-color: var(--ink-bar); }
+.prose th { background: var(--ink-bar); color: var(--ink-bar-text); font: 600 16px/1.3 var(--head); font-variant-caps: all-small-caps; letter-spacing: .05em; border-bottom-color: var(--ink-bar); }
 .prose td + td { border-left-color: var(--line); }
 .prose th + th { border-left-color: var(--line-strong); }
 .prose .alert, .prose .onpage { border-radius: 0; }
 .prose img, .prose .hero-pic img { border-radius: 0; }
 .prose .ld-shot img { border-radius: 0; }
 .pager a { border: 0; border-top: 1px solid var(--line); }
-.pager a span { font: 600 15px/1.3 var(--cond); font-variant-caps: all-small-caps; letter-spacing: .07em; color: var(--text-3); }
+.pager a span { font: 600 15px/1.3 var(--head); font-variant-caps: all-small-caps; letter-spacing: .07em; color: var(--text-3); }
 .wgrid .wcard:hover { box-shadow: none; }
 .wgrid img { border-radius: 0; }
-.wgrid .wkind { border: 0; border-radius: 0; padding: 0; font: 600 14px var(--cond); font-variant-caps: all-small-caps; letter-spacing: .06em; }
+.wgrid .wkind { border: 0; border-radius: 0; padding: 0; font: 600 14px var(--head); font-variant-caps: all-small-caps; letter-spacing: .06em; }
 
 /* The live snippets and the games: square frames, buttons in small capitals. */
 .live-demo { border-color: var(--line-strong); }
 .live-demo.stack { box-shadow: none; }
 .live-demo .ld-bar button, .live-demo .ld-bar select, .live-demo .ld-bar a, .toy-controls button, .stage .st-bar button, .replay .rp-bar button { border-radius: 0; }
-.live-demo .ld-tag { font: 700 15px/1 var(--cond); font-variant-caps: all-small-caps; letter-spacing: .07em; }
+.live-demo .ld-tag { font: 700 15px/1 var(--head); font-variant-caps: all-small-caps; letter-spacing: .07em; }
 .live-demo .ld-frame { border-radius: 0; box-shadow: none; }
 .ld-win { border-radius: 4px; }
 .ld-grip { border-bottom-right-radius: 3px; }
 .live-demo .ld-inspect, .live-demo .ld-console { border-radius: 0; }
 .stage .st-steps li, .stage .st-code, .stage .st-part, .stage .st-mark, .stage .st-mark span { border-radius: 0; }
-.tabs > label { font-family: var(--cond); font-size: 15px; text-transform: uppercase; letter-spacing: .05em; }
+.tabs > label { font-family: var(--head); font-size: 15px; text-transform: uppercase; letter-spacing: .05em; }
 
 .foot { font: 13px/1.5 var(--mono); border-top: 1px solid var(--text); }
 
@@ -694,12 +697,30 @@ table.spec { border-collapse: collapse; width: 100%; font-size: 15px; }
 .zshell .bar { background: var(--bg-deep); }
 .zshell .bar i { display: none; }
 .zshell .bar span { margin-left: 0; }
-.zhelper-bar .zhelper-tag { border: 0; border-radius: 0; padding: 0; font: 600 14px/1.2 var(--cond); text-transform: none; font-variant-caps: all-small-caps; letter-spacing: .07em; }
-.zhelper-bar .zhelper-title { font-family: var(--cond); }
-.zcourse-open { border-radius: 0; font: 600 15px/1 var(--cond); text-transform: uppercase; letter-spacing: .06em; }
+.zhelper-bar .zhelper-tag { border: 0; border-radius: 0; padding: 0; font: 600 14px/1.2 var(--head); text-transform: none; font-variant-caps: all-small-caps; letter-spacing: .07em; }
+.zhelper-bar .zhelper-title { font-family: var(--head); }
+.zcourse-open { border-radius: 0; font: 600 15px/1 var(--head); text-transform: uppercase; letter-spacing: .06em; }
 .zshell-docked { border-radius: 0; }
 .benchtabs button, .benchfig img, .zcourse, .zdefine pre, .zdefine { border-radius: 0; }
-.benchtabs button { font-family: var(--cond); font-size: 15px; }
+.benchtabs button { font-family: var(--head); font-size: 15px; }
 .hero .ai-note { margin: 18px 0 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--line-strong); font-size: 14px; line-height: 1.5; color: var(--text-2); max-width: 40em; }
 .manifest p { max-width: 66ch; }
 .zhelper-open { padding: 4px 12px; font-size: 13px; }
+
+/* A big feature of the landing page: a numbered section with three lines
+   of text and one picture or live example. */
+.feature .feat-row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px 56px; align-items: start; }
+.feature .feat-text:only-child { grid-column: 1 / -1; }
+.feature .feat-text:only-child p { max-width: 70ch; }
+.feature .feat-text p { color: var(--text-2); max-width: 46ch; margin: 0 0 10px; }
+.feature .feat-text .feat-links { margin-top: 16px; color: var(--text-3); font-size: 15px; }
+.feature .feat-text .xlink { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; color: var(--text-3); }
+.feat-pic { margin: 6px 0 0; min-width: 0; }
+.feat-pic img { display: block; width: 100%; height: auto; }
+.feat-pic img.tall { width: auto; max-height: 460px; }
+.feat-pic figcaption { margin-top: 8px; font-size: 14px; color: var(--text-3); }
+.feat-pic figcaption::before { counter-increment: fig; content: "Figure " counter(fig) "."; font: 600 15px/1 var(--head); font-variant-caps: all-small-caps; letter-spacing: .07em; color: var(--text); margin-right: 6px; }
+.feature .benchtabs { margin-top: 28px; }
+.feature .benchfig img { max-width: 760px; border: 0; }
+@media (max-width: 860px) { .feature .feat-row { grid-template-columns: minmax(0, 1fr); } }
+.feature .chart, .chart { border: 0; padding: 0; background: none; }

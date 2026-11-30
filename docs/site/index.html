@@ -37,7 +37,7 @@ if (location.hash && !document.getElementById(decodeURIComponent(location.hash.s
         <dl class="docbox"><dt>Release</dt><dd>1.0.0-beta.5</dd><dt>License</dt><dd>BSD-2-Clause</dd><dt>Language</dt><dd>Zig 0.17</dd></dl>
       </div>
       <h1>Modern Tcl for the AI era. <em>Sandboxed, compiled, and built for agents.</em></h1>
-      <p class="sub">The fastest, most complete alternative Tcl, written in Zig. It runs Tcl 9.1 and 8.6 scripts with a JIT. Each script gets an exact compute limit, a memory cap, and no host access until you allow it.</p>
+      <p class="sub">A Tcl interpreter in Zig. It runs Tcl 9.1 and Tcl 8.6 scripts with a JIT. Each script gets an exact compute limit, a memory cap, and no host access until you allow it.</p>
       <div class="actions">
         <a class="btn primary" href="playground/">Try it in your browser</a>
         <a class="btn ghost" href="quickstart/">Get started</a>
@@ -61,142 +61,146 @@ Each command can use 10,000,000 compute units.
 
 <section class="section" id="specs" aria-label="Key numbers">
   <div class="wrap">
+    <span id="features"></span>
     <p class="eyebrow">Specifications</p>
-    <div class="spec-wrap"><table class="spec">
-      <caption>Measured on real tasks and on the Tcl test suites. <a href="#speed">Charts and method</a>.</caption>
-      <thead><tr><th>Parameter</th><th>Test conditions</th><th class="num">Value</th></tr></thead>
-      <tbody>
-        <tr><td>Speed against tclsh 8.6.16</td><td>The median of 9 real-world tasks</td><td class="num">1.8×</td></tr>
-        <tr><td>Tasks faster than Python 3.14</td><td>11 real-world tasks</td><td class="num">6 of 11</td></tr>
-        <tr><td>Start of a Tcl thread in its own microVM</td><td>On KVM</td><td class="num">9.6 ms</td></tr>
-        <tr><td>Tests of the Tcl 8.6.16 suite that pass</td><td>And 11,165 of the Tcl 9.1.0 core files</td><td class="num">38,101</td></tr>
-      </tbody>
-    </table></div>
-  </div>
-</section>
-
-<section class="section" id="features">
-  <div class="wrap">
-    <p class="eyebrow">What is in it</p>
-    <h2>One static binary. Each of these is in it.</h2>
-    <ul class="feat">
-      <li><b>A microVM for each thread.</b> <code>thread::create -isolation vm</code> runs a Tcl thread in its own Linux guest, with no QEMU. On KVM a guest thread starts in 9.6 ms, and a snapshot restores in 0.42 ms. <a href="#isolation">Isolation and VMs</a>.</li>
-      <li><b>Three levels of isolation.</b> A thread has its own interpreter, heap, and limits. <code>-isolation process</code> adds the sandbox of the system, and <code>-isolation vm</code> adds a guest. Put code that you do not trust in a VM. <a href="isolation/">Isolated threads</a>.</li>
-      <li><b>A JIT for x86-64 and arm64.</b> Bytecode compiles to machine code on Linux, macOS, and Windows. ztcl is 1.8 times as fast as tclsh 8.6.16 at the median of 9 real-world tasks. <a href="#speed">The numbers</a>.</li>
-      <li><b>Tcl compiles to WebAssembly.</b> <code>ztcl compile --wasm</code> makes a module with a WebAssembly function for each proc of a script. <a href="webassembly/#compile-procs-to-webassembly">Compile procs</a>.</li>
-      <li><b>WebAssembly runs in Tcl.</b> <code>ztcl::wasm</code> is a wasm engine with its own JIT. It passes the full core spec suite and runs WASI programs of C, Rust, Zig, and TinyGo. A module can drive a native ztk window: see the <a href="https://github.com/beetlebugorg/ztk-wasm-demos">demos</a>. <a href="modules/wasm/">ztcl::wasm</a>.</li>
-      <li><b>The same interpreter in the browser.</b> A 508 KB module with the same limits, <code>dom</code> for the page, and <code>web::</code> for Bluetooth, USB, serial, HID, MIDI, and gamepads. <a href="#web">Web and WebAssembly</a>.</li>
-      <li><b>Batteries included.</b> TLS 1.3, an HTTP/2 server engine, JSON, a typesetter with PDF output, and a terminal emulator, each in the one static binary, with no C library. <a href="#batteries">Batteries</a>.</li>
-      <li><b>One binary for your program.</b> <code>ztcl build</code> puts the runtime and your scripts in one static binary for Linux, macOS, or Windows. <a href="build/">ztcl build</a>.</li>
-      <li><b>Tcl 9.1 and Tcl 8.6.</b> Tcl 9.1 by default and 8.6 with <code>--tcl 8.6</code>. libztcl has the C API of Tcl 8.6 for programs and extensions in C. <a href="#compatibility">Compatibility</a>.</li>
-    </ul>
-  </div>
-</section>
-
-<section class="section" id="sandbox">
-  <div class="wrap">
-    <p class="eyebrow">Designed with AI in mind</p>
-    <h2>Run code that you did not write.</h2>
-    <p class="lede">An agent writes a script, and your program runs it with an exact work limit, a memory cap, and only the host access that you name. The shell above runs this way.</p>
-    <div class="grid g2">
-      <div class="card"><h3>Exact limits</h3><p class="muted">A script stops at the same compute unit on each machine and JIT tier, with an error that <code>catch</code> cannot catch. <a href="limits/">Limits</a>.</p></div>
-      <div class="card"><h3>Host access by capability</h3><p class="muted">A new interpreter has no files, sockets, processes, clock, or environment. You allow each one with a policy. <a href="limits/">Capabilities</a> and the <a href="security/">security model</a>.</p></div>
-      <div class="card"><h3>Agents in the language</h3><p class="muted"><code>ztcl::agent</code> runs an LLM agent loop in an isolated thread, with Tcl commands as tools. <a href="agents/">Sandboxed agents</a>.</p></div>
-      <div class="card"><h3>Tools for agents</h3><p class="muted">MCP tools, the <a href="reference/">command reference</a>, <a href="reference/api.json">api.json</a>, and <a href="llms.txt">llms.txt</a>.</p></div>
+    <div class="specs">
+      <section class="spec-group"><h3>Speed</h3>
+        <table class="spec"><tbody>
+          <tr><td class="val"><b>1.8×</b></td><td class="what">Speed against tclsh 8.6.16<small>The median of 9 real tasks. <a href="performance/">Performance</a></small></td></tr>
+          <tr><td class="val"><b>9 of 9</b><span class="meter"><i style="width:100%"></i></span></td><td class="what">Real tasks faster than tclsh 8.6.16<small>Up to 10.5 times, on CSV with the same script</small></td></tr>
+          <tr><td class="val"><b>6 of 11</b><span class="meter"><i style="width:55%"></i></span></td><td class="what">Real tasks faster than Python 3.14<small>JSON 2.0 times, the HTTP server 4.0 times</small></td></tr>
+          <tr><td class="val"><b>88.9 ms</b></td><td class="what">Recursive fib(30) with the JIT<small>160 ms with no JIT. <a href="jit/">The JIT</a></small></td></tr>
+        </tbody></table></section>
+      <section class="spec-group"><h3>Compatibility</h3>
+        <table class="spec"><tbody>
+          <tr><td class="val"><b>38,801</b><span class="meter"><i style="width:82%"></i></span></td><td class="what">Tests of the Tcl 8.6.16 suite that pass<small>Of 47,133 tests in all 152 files</small></td></tr>
+          <tr><td class="val"><b>12,538</b></td><td class="what">Tests of the 37 core files of Tcl 9.1.0 that pass<small>Tcl 9.1 by default, Tcl 8.6 with <code>--tcl 8.6</code>. <a href="tcl91/">Tcl 9.1 and 8.6</a></small></td></tr>
+        </tbody></table></section>
+      <section class="spec-group"><h3>Sandbox</h3>
+        <table class="spec"><tbody>
+          <tr><td class="val"><b>0</b></td><td class="what">Host access of a new interpreter<small>No file, socket, process, clock, or environment. <a href="security/">Security model</a></small></td></tr>
+          <tr><td class="val"><b>4</b></td><td class="what">Limits on each script<small>Compute, memory, nesting, and native stack. <a href="limits/">Limits</a></small></td></tr>
+          <tr><td class="val"><b>9.6 ms</b></td><td class="what">Start of a thread in its own microVM<small>On KVM. A snapshot restores in 0.42 ms. <a href="isolation/">Isolated threads</a></small></td></tr>
+        </tbody></table></section>
+      <section class="spec-group"><h3>Size and start</h3>
+        <table class="spec"><tbody>
+          <tr><td class="val"><b>0.63 ms</b><span class="meter"><i style="width:29%"></i></span></td><td class="what">Start of a script with one <code>puts</code><small>tclsh 8.6.16: 2.17 ms</small></td></tr>
+          <tr><td class="val"><b>5.2 MB</b></td><td class="what">The runner, stripped, with all modules<small>2.1 MB with gzip. It links no library</small></td></tr>
+          <tr><td class="val"><b>508 KB</b></td><td class="what"><code>ztcl.wasm</code> with gzip<small>1.49 MB with no compression</small></td></tr>
+          <tr><td class="val"><b>1.24 MB</b></td><td class="what">Hello world from <code>ztcl build --strip</code><small>One static binary. <a href="build/">Build a program</a></small></td></tr>
+        </tbody></table></section>
+      <section class="spec-group"><h3>Platforms</h3>
+        <table class="spec"><tbody>
+          <tr><td class="val"><b>6</b></td><td class="what">Native targets<small>Linux, macOS, and Windows, on x86-64 and arm64. <a href="targets/">Targets</a></small></td></tr>
+          <tr><td class="val"><b>wasm</b></td><td class="what">The browser and Node.js<small><code>npm install @beetlebug/ztcl</code></small></td></tr>
+        </tbody></table></section>
     </div>
+    <p class="spec-note">Intel Core i7-6700K, Linux, 2026-11-29, the median of 15 runs. Each number is in the page that its row links.</p>
   </div>
 </section>
 
-<section class="section" id="speed">
+<section class="section feature" id="speed">
   <div class="wrap">
     <p class="eyebrow">Speed</p>
-    <h2>Measured on real tasks, against Tcl, Python, Go, and Zig.</h2>
-    <p class="lede">The same 14 tasks in each language, with standard libraries and equal output. Times are wall-clock milliseconds. <a href="https://github.com/beetlebugorg/ztcl/tree/main/bench/compare">bench/compare</a> runs them all.</p>
-    <div class="split">
-      <div>
-        <ul class="checks">
-          <li><b>Against tclsh 8.6.16:</b> faster on all 9 tasks, 1.8 times at the median, and up to 10.5 times (CSV).</li>
-          <li><b>Against Python 3.14:</b> faster on 6 of 11, such as JSON (2 times) and the HTTP server (4 times). Slower on base64, CSV, regex, and word frequency. On TLS, the spreads overlap.</li>
-          <li><b>Against Go and Zig:</b> Go is faster on 7 of 11, and ztcl on JSON, formatting, templates, and HTTP. Zig is faster on all 11.</li>
-          <li><b>The JIT</b> cuts recursive fib from 160 to 89 ms. Real tasks spend their time in built-in commands, so the JIT changes them little.</li>
-          <li><b>Micro benchmark:</b> an integer loop in a proc is about 50 times as fast as in tclsh. That case is narrow.</li>
-        </ul>
-        <p class="muted small" style="margin-top:20px">Intel i7-6700K, Linux, 2026-11-29, v1.0.0-beta.5, 15 rounds, on a shared host: pale bars have a wide spread. <a href="performance/">Performance</a> has all results and the method.</p>
+    <div class="feat-row">
+      <div class="feat-text">
+        <h2>A JIT, and one static binary for your program.</h2>
+        <p>The JIT compiles bytecode to machine code on x86-64 and arm64. ztcl is faster than tclsh 8.6.16 on each of 9 real tasks, 1.8 times at the median.</p>
+        <p>Real tasks spend most of their time in built-in commands. The JIT cuts recursive fib(30) from 160 ms to 88.9 ms.</p>
+        <p><code>ztcl build</code> puts the runtime and your scripts in one static binary for Linux, macOS, or Windows.</p>
+        <p class="feat-links"><a href="performance/">Performance</a> · <a href="jit/">The JIT</a> · <a href="build/">Build a program</a> · <a href="https://github.com/beetlebugorg/ztcl/tree/main/bench/compare">bench/compare</a></p>
       </div>
-      <div>
-        <div class="benchtabs" role="tablist" aria-label="Task family" hidden>
-          <button role="tab" data-fam="data" aria-selected="true">Data formats</button>
-          <button role="tab" data-fam="text">Text</button>
-          <button role="tab" data-fam="sort">Sort</button>
-          <button role="tab" data-fam="net">Network</button>
-          <button role="tab" data-fam="start">Startup</button>
-          <button role="tab" data-fam="micro">Micro</button>
-        </div>
-        <figure class="benchfig" data-fam="data"><a href="assets/bench/data-light.svg" title="Open the chart at full size"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/bench/data-dark.svg"><img src="assets/bench/data-light.svg" alt="Bar charts of wall clock milliseconds for base64, JSON, and CSV in ztcl, ztcl with no JIT, tclsh, Python, Go, and Zig" loading="lazy"></picture></a></figure>
-        <figure class="benchfig" data-fam="text"><a href="assets/bench/text-light.svg" title="Open the chart at full size"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/bench/text-dark.svg"><img src="assets/bench/text-light.svg" alt="Bar charts of wall clock milliseconds for the web log, word frequency, string formatting, and template tasks in each language" loading="lazy"></picture></a></figure>
-        <figure class="benchfig" data-fam="sort"><a href="assets/bench/sort-light.svg" title="Open the chart at full size"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/bench/sort-dark.svg"><img src="assets/bench/sort-light.svg" alt="Bar charts of wall clock milliseconds to read and sort 1,000,000 integers and 1,000,000 strings in each language" loading="lazy"></picture></a></figure>
-        <figure class="benchfig" data-fam="net"><a href="assets/bench/net-light.svg" title="Open the chart at full size"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/bench/net-dark.svg"><img src="assets/bench/net-light.svg" alt="Bar charts of HTTP requests per second and of wall clock milliseconds for 20 TLS 1.3 connections in each language" loading="lazy"></picture></a></figure>
-        <figure class="benchfig" data-fam="start"><a href="assets/bench/start-light.svg" title="Open the chart at full size"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/bench/start-dark.svg"><img src="assets/bench/start-light.svg" alt="A bar chart of the wall clock milliseconds of hello world in each language" loading="lazy"></picture></a></figure>
-        <figure class="benchfig" data-fam="micro"><a href="assets/bench/micro-light.svg" title="Open the chart at full size"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/bench/micro-dark.svg"><img src="assets/bench/micro-light.svg" alt="Bar charts of wall clock milliseconds for the micro benchmarks fib and n-body in each language" loading="lazy"></picture></a></figure>
+
+    </div>
+    <div class="benchtabs" role="tablist" aria-label="Task family" hidden>
+      <button role="tab" data-fam="data" aria-selected="true">Data formats</button>
+      <button role="tab" data-fam="text">Text</button>
+      <button role="tab" data-fam="sort">Sort</button>
+      <button role="tab" data-fam="net">Network</button>
+      <button role="tab" data-fam="start">Startup</button>
+      <button role="tab" data-fam="micro">Micro</button>
+    </div>
+    <figure class="benchfig" data-fam="data"><a href="assets/bench/data-light.svg" title="Open the chart at full size"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/bench/data-dark.svg"><img src="assets/bench/data-light.svg" alt="Bar charts of wall clock milliseconds for base64, JSON, and CSV in ztcl, ztcl with no JIT, tclsh, Python, Go, and Zig" loading="lazy"></picture></a></figure>
+    <figure class="benchfig" data-fam="text"><a href="assets/bench/text-light.svg" title="Open the chart at full size"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/bench/text-dark.svg"><img src="assets/bench/text-light.svg" alt="Bar charts of wall clock milliseconds for the web log, word frequency, string formatting, and template tasks in each language" loading="lazy"></picture></a></figure>
+    <figure class="benchfig" data-fam="sort"><a href="assets/bench/sort-light.svg" title="Open the chart at full size"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/bench/sort-dark.svg"><img src="assets/bench/sort-light.svg" alt="Bar charts of wall clock milliseconds to read and sort 1,000,000 integers and 1,000,000 strings in each language" loading="lazy"></picture></a></figure>
+    <figure class="benchfig" data-fam="net"><a href="assets/bench/net-light.svg" title="Open the chart at full size"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/bench/net-dark.svg"><img src="assets/bench/net-light.svg" alt="Bar charts of HTTP requests per second and of wall clock milliseconds for 20 TLS 1.3 connections in each language" loading="lazy"></picture></a></figure>
+    <figure class="benchfig" data-fam="start"><a href="assets/bench/start-light.svg" title="Open the chart at full size"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/bench/start-dark.svg"><img src="assets/bench/start-light.svg" alt="A bar chart of the wall clock milliseconds of hello world in each language" loading="lazy"></picture></a></figure>
+    <figure class="benchfig" data-fam="micro"><a href="assets/bench/micro-light.svg" title="Open the chart at full size"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/bench/micro-dark.svg"><img src="assets/bench/micro-light.svg" alt="Bar charts of wall clock milliseconds for the micro benchmarks fib and n-body in each language" loading="lazy"></picture></a></figure>
+  </div>
+</section>
+<section class="section feature" id="web">
+  <div class="wrap">
+    <p class="eyebrow">WebAssembly</p>
+    <div class="feat-row">
+      <div class="feat-text">
+        <h2>Tcl in the browser, and WebAssembly in Tcl.</h2>
+        <p><code>npm install @beetlebug/ztcl</code> gives a 508 KB module with the same limits, <code>dom</code> for the page, and <code>web::</code> for Bluetooth, USB, serial, and MIDI.</p>
+        <p><code>ztcl compile --wasm</code> makes a module with a WebAssembly function for each proc of a script.</p>
+        <p><code>ztcl::wasm</code> runs WebAssembly with its own JIT, and passes the full core spec suite.</p>
+        <p class="feat-links"><a href="playground/">Playground</a> · <a href="webassembly/">WebAssembly</a> · <a href="modules/wasm/">ztcl::wasm</a></p>
+        <p class="xlink">On ztk: <a href="https://beetlebug.org/ztk/wasm-apps/">a window from an app in Rust, Go, or JavaScript</a>.</p>
       </div>
+      <figure class="feat-pic"><img src="images/usecases/web.png" width="1100" height="560" alt="The ztcl playground in a browser: a Tcl script in the editor and its output, from the WebAssembly build" loading="lazy"><figcaption>The playground runs the WebAssembly build in the page.</figcaption></figure>
     </div>
   </div>
 </section>
-
-<section class="section appx" id="isolation">
+<section class="section feature" id="sandbox">
   <div class="wrap">
-    <p class="eyebrow">Isolation and VMs</p>
-    <h2>A thread, a process, or a microVM for each job.</h2>
-    <p class="lede">Real threads, each with its own interpreter, heap, and limits. <code>-isolation process</code> puts a thread in an OS sandbox, and <code>-isolation vm</code> in a Linux microVM with no QEMU. On KVM, a guest thread starts in 9.6 ms, and a snapshot restores in 0.42 ms. <a href="isolation/">Isolated threads</a> and <a href="vm/">Linux guests</a>.</p>
+    <p class="eyebrow">Security</p>
+    <div class="feat-row">
+      <div class="feat-text">
+        <h2>Run code that you did not write.</h2>
+        <p>A new interpreter has no files, sockets, processes, clock, or environment. The embedder turns on each capability by name.</p>
+        <p>The compute limit, the memory limit, and the nesting limits stop a script at the same point on each machine.</p>
+        <p>A thread runs in the same process, in the sandbox of the system, or in a Linux microVM that starts in 9.6 ms. A program of <code>exec</code> has the full power of the user.</p>
+        <p class="feat-links"><a href="security/">Security model</a> · <a href="limits/">Limits and capabilities</a> · <a href="isolation/">Isolated threads</a> · <a href="agents/">Sandboxed agents</a></p>
+        <span id="isolation"></span>
+      </div>
+      <figure class="feat-pic"><img src="images/usecases/plugin-host.png" width="921" height="535" alt="The Plugin Host window after a run of six plugins. The table has the status, the compute units, and the time of each run." loading="lazy"><figcaption>Six plugins, each with its own compute limit: <a href="usecases/untrusted-code/">Run untrusted code</a>.</figcaption></figure>
+    </div>
   </div>
 </section>
-
-<section class="section appx" id="batteries">
+<section class="section feature" id="batteries">
   <div class="wrap">
     <p class="eyebrow">Batteries</p>
-    <h2>TLS, HTTP/2, JSON, and an agent loop, with no C library.</h2>
-    <div class="grid g2">
-      <div class="card"><h3>TLS 1.3 of our own</h3><p class="muted"><code>ztcl::tls socket</code> is a TLS 1.3 client in Zig, checked with RFC 8448, the Wycheproof sets, and <code>openssl</code>. AES-GCM runs at 3,485 MB/s, and OpenSSL at 3,538 MB/s on the same machine. <a href="tls/">TLS 1.3</a>.</p></div>
-      <div class="card"><h3>An HTTP/2 server engine</h3><p class="muted">It passes h2spec 2.6.0, 146 of 146. With h2load on one thread, it gives 317,872 requests/s, and nghttpd 1.71.0 gives 140,625. The Tcl command for it is in <a href="https://github.com/beetlebugorg/ztcl/issues/27">#27</a>.</p></div>
-      <div class="card"><h3>JSON from simdjson</h3><p class="muted"><code>ztcl::json</code> parses twitter.json to Tcl dicts at 1,180 MB/s, faster than Python orjson and Node.js. <code>ztcl::json get</code> reads one value with no full parse. <a href="modules/json/">ztcl::json</a>.</p></div>
-      <div class="card"><h3>Sandboxed agents</h3><p class="muted"><code>ztcl::agent</code> runs an LLM agent loop in an isolated thread with only the data and the tools that you give it. <a href="agents/">Sandboxed agents</a>. A model can run in Tcl too: <a href="modules/tensor/">ztcl::tensor</a> runs the 15M model of llama2.c.</p></div>
+    <div class="feat-row">
+      <div class="feat-text">
+        <h2>TLS, HTTP/2, JSON, PDF, and tensors, with no C library.</h2>
+        <p><code>ztcl::tls</code> is a TLS 1.3 client in Zig. The HTTP/2 server engine passes h2spec 2.6.0, 146 of 146.</p>
+        <p><code>ztcl::json</code> parses twitter.json at 1,180 MB/s. <code>ztcl::pdf</code> and <code>ztcl::typeset</code> write documents.</p>
+        <p><code>ztcl::tensor</code> has typed arrays of numbers, and runs the 15M model of llama2.c.</p>
+        <p class="feat-links"><a href="tls/">TLS 1.3</a> · <a href="modules/json/">ztcl::json</a> · <a href="pdf/">PDF</a> · <a href="modules/tensor/">ztcl::tensor</a> · <a href="modules/">Modules</a></p>
+      </div>
+      <figure class="feat-pic"><img class="tall" src="images/pdf/report.png" width="497" height="702" alt="A report page with a paragraph, a table, and a bar chart" loading="lazy"><figcaption>A report that <code>ztcl::pdf</code> writes.</figcaption></figure>
     </div>
   </div>
 </section>
-
-<section class="section appx" id="web">
+<section class="section feature" id="tk">
   <div class="wrap">
-    <div class="split">
-      <div>
-        <p class="eyebrow">Web and WebAssembly</p>
-        <h2>The same interpreter in the browser, and a wasm engine in ztcl.</h2>
-        <p class="lede" style="margin-bottom:16px"><code>npm install @beetlebug/ztcl</code>: a 508 KB module with the same limits, and <code>dom</code> and <code>web::</code> for the page. <code>ztcl::wasm</code> runs WebAssembly with its own JIT and passes the full core spec suite.</p>
-        <div class="actions"><a class="btn primary" href="playground/">Try it in your browser</a><a class="btn ghost" href="webassembly/">WebAssembly</a></div>
+    <p class="eyebrow">Tk and phones</p>
+    <div class="feat-row">
+      <div class="feat-text">
+        <h2>Windows and phone apps on ztk.</h2>
+        <p>ztk is Tk in Zig, on ztcl. It draws with the GPU on each platform, and styles each widget with CSS.</p>
+        <p>The same Tk script runs as a native app on Linux, macOS, Windows, the web, iOS, and Android.</p>
+        <p>An app in any language that compiles to WebAssembly opens ztk windows and native phone screens.</p>
+        <p class="feat-links"><a class="btn primary" href="https://beetlebug.org/ztk/">Visit ztk</a></p>
       </div>
-      <div class="codecard">
-        <div class="bar"><i></i><i></i><i></i><span>app.js</span></div>
-<pre><code><span class="k">import</span> { Interp } <span class="k">from</span> <span class="s">"./ztcl.mjs"</span>;
 
-<span class="k">const</span> tcl = <span class="k">await</span> Interp.create(<span class="s">"./ztcl.wasm"</span>, {
-  computeLimit: <span class="n">10_000</span>,
-  memLimit: <span class="n">8</span> &lt;&lt; <span class="n">20</span>,
-});
-tcl.eval(<span class="s">"while 1 {}"</span>);
-<span class="c">// { ok: false, result: "compute limit reached" }</span></code></pre>
-      </div>
     </div>
   </div>
 </section>
 
 <section class="section appx" id="tools">
   <div class="wrap">
-    <p class="eyebrow">Tools and debugging</p>
-    <h2>Build, strip, embed, and debug.</h2>
-    <div class="grid g3">
-      <div class="card"><h3>One binary for your program</h3><p class="muted"><code>ztcl build</code> puts the runtime and your scripts in one static binary for Linux, macOS, or Windows, from any host. <code>--strip</code> keeps only the commands that the scripts use: hello world is 1,236,273 bytes. <a href="build/">Build a program</a>, and <code>ztcl init</code> starts a project: <a href="projects/">Projects</a>.</p></div>
-      <div class="card"><h3>Debug with no puts</h3><p class="muted"><code>ztcl debug</code> explains an error, records and replays a run, is a DAP debugger for your editor, and serves MCP tools to an agent. Probes record values in a running script, also at a stop at the compute limit or the memory limit. <code>ztcl::disasm</code> shows why a proc is slow. <a href="debugging/">Debugging</a> has a worked example for each tool.</p></div>
-      <div class="card"><h3>Embed in Zig or C</h3><p class="muted"><code>zig fetch</code> adds ztcl to a Zig program with no C toolchain. <a href="libztcl/">libztcl</a> builds C programs and Tcl extensions against ztcl as libtcl8.6. <a href="embedding/">Embedding</a>.</p></div>
-    </div>
+    <p class="eyebrow">Tools</p>
+    <h2>Projects, a debugger, and embedding.</h2>
+    <ul class="feat">
+      <li><b><a href="projects/">Projects</a>.</b> <code>ztcl init</code> writes a project with its code, its tests, and its project file. <code>ztcl run</code> runs it, and <code>ztcl test</code> runs its tests with no capability.</li>
+      <li><b><a href="debugging/">Debugging</a>.</b> <code>ztcl debug</code> explains an error, records and replays a run, is a DAP debugger for your editor, and serves MCP tools to an agent.</li>
+      <li><b><a href="embedding/">Embedding</a>.</b> <code>zig fetch</code> adds ztcl to a Zig program. <a href="libztcl/">libztcl</a> builds C programs and Tcl extensions against ztcl as libtcl8.6.</li>
+      <li><b><a href="build/">One binary</a>.</b> <code>ztcl build --strip</code> keeps only the commands that the scripts use: hello world is 1,236,273 bytes.</li>
+    </ul>
   </div>
 </section>
 
@@ -204,42 +208,28 @@ tcl.eval(<span class="s">"while 1 {}"</span>);
   <div class="wrap">
     <p class="eyebrow">Compatibility</p>
     <h2>Tcl 9.1 by default, Tcl 8.6 on request.</h2>
-    <p class="lede">More than 38,100 Tcl 8.6.16 tests and 11,165 Tcl 9.1 core tests pass. The JIT gives the same output as the interpreter. With libztcl, the unchanged <code>tclsh8.6</code> runs on ztcl. <a href="tcl91/">Tcl 9.1 and Tcl 8.6</a>.</p>
+    <p class="lede">38,801 tests of the Tcl 8.6.16 suite and 12,538 tests of the Tcl 9.1.0 core files pass. The JIT gives the same output as the interpreter. With libztcl, the unchanged <code>tclsh8.6</code> runs on ztcl. <a href="tcl91/">Tcl 9.1 and Tcl 8.6</a>.</p>
   </div>
 </section>
 
 <section class="section appx" id="ai-driven">
   <div class="wrap">
     <p class="eyebrow">100% AI-driven, on purpose</p>
-      <div class="manifest">
-        <p><b>AI agents write the code, the tests, and the docs.</b> A person sets the direction.</p>
-        <p>It is an experiment in how far a project can go when you let go of how software "should" be developed and move as fast as the agents permit. An optimization that was too much work before is a 15-minute change now, so we try each one.</p>
-        <p>The world changed. Tcl looks like a language for people to learn. ztcl is for AI. It is for agents.</p>
-      </div>
+    <div class="manifest">
+      <p><b>AI agents write the code, the tests, and the docs.</b> A person sets the direction.</p>
+      <p>The project tests how far a project can go when its agents move as fast as they can. An optimization that was too much work before is a 15-minute change now, so the project tries each one.</p>
+      <p>Tcl was a language for people to learn. ztcl is a Tcl for agents.</p>
+    </div>
   </div>
 </section>
 
 <section class="section appx" id="status">
   <div class="wrap">
-    <div class="callout">
-      <p class="eyebrow">Status</p>
-      <p><b>Beta: 1.0.0-beta.5.</b> APIs can change before 1.0.0. AI coding agents wrote the code and the docs, under human direction, so review the code before you depend on it. The <a href="https://github.com/beetlebugorg/ztcl/issues">issues</a> and the <a href="https://github.com/beetlebugorg/ztcl/milestones">milestones</a> have the roadmap.</p>
-    </div>
+    <p class="kicker">Status</p>
+    <p><b>Beta: 1.0.0-beta.5.</b> APIs can change before 1.0.0. AI coding agents wrote the code and the docs, under human direction, so review the code before you depend on it. The <a href="https://github.com/beetlebugorg/ztcl/issues">issues</a> and the <a href="https://github.com/beetlebugorg/ztcl/milestones">milestones</a> have the roadmap.</p>
   </div>
 </section>
 
-<section class="section">
-  <div class="wrap">
-    <div class="family">
-      <div>
-        <p class="kicker">Tk on ztcl</p>
-        <h3>ztk: a Tk replacement in Zig</h3>
-        <p>Tk scripts with a modern look from CSS, smooth animation, and live demos in the browser. An agent reads the widget tree and drives the window that it built.</p>
-      </div>
-      <a class="btn sib-btn" href="https://beetlebug.org/ztk/">Visit ztk</a>
-    </div>
-  </div>
-</section>
 </main>
 
 <footer class="foot"><div class="wrap">

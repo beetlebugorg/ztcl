@@ -629,6 +629,11 @@ class Build:
                 if not (SITE_DIR / full[len("assets/"):]).exists():
                     raise SystemExit(f"{name}: link to a missing file: {href}")
                 continue
+            if full.startswith("images/"):
+                # The pictures of docs/images, which the build copies.
+                if not (ROOT / "docs" / full).exists():
+                    raise SystemExit(f"{name}: link to a missing file: {href}")
+                continue
             if full in ("llms.txt", "llms-full.txt", "reference/api.json"):
                 # The files for agents (agents()).
                 continue
@@ -873,6 +878,8 @@ class Build:
         for f in (ROOT / "book" / "fonts").iterdir():
             if f.suffix in (".ttf", ".txt"):
                 shutil.copy(f, out / "book" / "fonts" / f.name)
+        # The IBM Plex fonts of site.css, with their license.
+        shutil.copytree(SITE_DIR / "fonts", out / "assets" / "fonts")
         # The charts of bench/compare/chart.py.
         if (SITE_DIR / "bench").is_dir():
             shutil.copytree(SITE_DIR / "bench", out / "assets" / "bench")
