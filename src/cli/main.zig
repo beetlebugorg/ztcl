@@ -204,9 +204,19 @@ fn hostZone(_: ?*anyopaque, name: []const u8, a: std.mem.Allocator) ?[]const u8 
 }
 
 /// The TZif file of the zone of the system, for the local time of
-/// `clock`. Windows has no such file, so its local zone is UTC.
-fn hostLocal(_: ?*anyopaque, a: std.mem.Allocator) ?[]const u8 {
+/// `clock`. As the C library of tclsh, a `TZ` of the environment that
+/// names a zone (`:America/Detroit` or `America/Detroit`) comes first,
+/// so a run with a fixed `TZ` gives the same times on each machine
+/// (tools/suite.sh). Else the file `/etc/localtime`. Windows has no
+/// such files, so its local zone is UTC.
+fn hostLocal(ctx: ?*anyopaque, a: std.mem.Allocator) ?[]const u8 {
     if (builtin.os.tag == .windows) return null;
+    if (native_env.get("TZ")) |tz| {
+        const name = std.mem.trimStart(u8, tz, ":");
+        if (name.len > 0 and std.mem.indexOf(u8, name, "..") == null and name[0] != '/') {
+            if (hostZone(ctx, name, a)) |bytes| return bytes;
+        }
+    }
     return Io.Dir.cwd().readFileAlloc(host_io, "/etc/localtime", a, .limited(1 << 20)) catch null;
 }
 
