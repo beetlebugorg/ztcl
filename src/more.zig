@@ -469,7 +469,16 @@ pub fn fromBytes(it: *Interp, b: []const u8) Error![]const u8 {
 
 const Field = struct { type: u8, unsigned: bool, count: ?usize, star: bool };
 
-fn nextField(it: *Interp, fmt: []const u8, pos: *usize) Error!?Field {
+/// The largest count of a field of `binary format` and of `binary scan`.
+const format_max: usize = 1 << 24;
+const scan_max: usize = std.math.maxInt(usize);
+
+/// The next field of a format, or null at its end. A count above `max`
+/// is an error: `binary format` makes the bytes of each count, so its
+/// limit keeps the memory small, and `binary scan` reads only the bytes
+/// that the value has, so it takes each count, as Tcl does: a count past
+/// the end of the value gives no variable.
+fn nextField(it: *Interp, fmt: []const u8, pos: *usize, max: usize) Error!?Field {
     while (pos.* < fmt.len and fmt[pos.*] == ' ') pos.* += 1;
     if (pos.* >= fmt.len) return null;
     var f: Field = .{ .type = fmt[pos.*], .unsigned = false, .count = null, .star = false };
@@ -486,7 +495,7 @@ fn nextField(it: *Interp, fmt: []const u8, pos: *usize) Error!?Field {
         while (pos.* < fmt.len and std.ascii.isDigit(fmt[pos.*])) : (pos.* += 1) {
             n = n *| 10 +| (fmt[pos.*] - '0');
         }
-        if (n > 1 << 24) return it.fail("the count of a binary field is too large", .{});
+        if (n > max) return it.fail("the count of a binary field is too large", .{});
         f.count = n;
     }
     return f;
@@ -537,7 +546,7 @@ fn binaryFormat(it: *Interp, argv: []const Value) Error!Value {
     var tmp: std.ArrayList(u8) = .empty;
     var arg: usize = 3;
     var pos: usize = 0;
-    while (try nextField(it, fmt, &pos)) |f| {
+    while (try nextField(it, fmt, &pos, format_max)) |f| {
         tmp.clearRetainingCapacity();
         if (f.type == 'x') {
             try tmp.appendNTimes(a, 0, f.count orelse 1);
@@ -616,7 +625,7 @@ fn binaryScan(it: *Interp, argv: []const Value) Error!Value {
     var pos: usize = 0;
     var at: usize = 0;
     var done: i64 = 0;
-    while (try nextField(it, fmt, &pos)) |f| {
+    while (try nextField(it, fmt, &pos, scan_max)) |f| {
         if (f.type == 'x') {
             at = if (f.star) data.len else @min(data.len, at + (f.count orelse 1));
             continue;
@@ -667,7 +676,7 @@ fn binaryScan(it: *Interp, argv: []const Value) Error!Value {
         }
         const spec = numSpec(f.type) orelse return it.fail("bad field specifier \"{c}\"", .{f.type});
         const n = if (f.star) rest / spec.size else f.count orelse 1;
-        if (n * spec.size > rest) break;
+        if (n > rest / spec.size) break;
         const vals = try a.alloc(Value, n);
         for (vals) |*x| {
             var bits: u64 = 0;
