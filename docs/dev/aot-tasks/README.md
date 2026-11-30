@@ -23,7 +23,7 @@ A read of `src/jit/` on main of 2026-11-26 gives these facts. Each task starts f
 | Task | Platform | Title | State |
 |---|---|---|---|
 | 05 | shared | The AOT target of the code generators: tier 1 code with no address of the build, the layout record, and a test that compares AOT code with JIT code on `tests/jit/` | done on the CPU of the host; the other CPU is in task 08 |
-| 06 | macos, linux | The code region and the table in the runtime, the check of the layout record at start, and `ztcl build --aot`, checked with `tools/aot-build.sh` | done on arm64 macOS; x86-64 Linux builds and needs its run in CI |
+| 06 | macos, linux | The code region and the table in the runtime, the check of the layout record at start, and `ztcl build --aot`, checked with `tools/aot-build.sh` | done on arm64 macOS; on Linux `-Daot-region` is a build error until the ELF form of the region links, and `tools/aot-build.sh` skips a runner with no region |
 | 07 | shared | Tier 2 at build time from a profile, with the guards and the exits of the JIT | open |
 | 08 | linux, macos, windows | arm64 Linux and macOS, then the Win64 calling convention for Windows x86-64, and the code generators in `ztcl.wasm` | open |
 
@@ -49,7 +49,7 @@ A read of `src/jit/` on main of 2026-11-26 gives these facts. Each task starts f
 - On 2026-11-29 on arm64 macOS, `tools/aot-build.sh` built the 84 scripts of `tests/jit/` with a ReleaseSafe runtime. Each program gave the output of the same program with no AOT code, and the programs used 284 AOT functions. A build with a changed layout record gave the same output with no AOT function. vmmap showed no page that is writable and executable in a program of `--aot`.
 - The code of the 84 programs is 740,308 bytes, and the largest program uses 109,528 bytes of the 1,048,512 bytes of the region.
 - The start time of the hello world of `docs/build.md`, the median of 200 runs: 3.63 ms without `--aot` and 3.61 ms with it.
-- The Zig linker of arm64 macOS puts the section `__TEXT,__ztcl_aot` into `__TEXT,__text`. A cross build for x86-64 Linux puts `.text.ztcl_aot` into `.text`, in the load segment with read and execute, with the marker once in the file. That build did not run here.
+- The Zig linker of arm64 macOS puts the section `__TEXT,__ztcl_aot` into `__TEXT,__text`. On x86-64 Linux the link of a runtime with the ELF form of the region failed in QA (the symbol `ztcl_aot_region` stayed undefined), so `-Daot-region` is a build error on each target but arm64 macOS until that form links and its tests run.
 
 ## Acceptance of the phase
 

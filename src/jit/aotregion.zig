@@ -36,8 +36,11 @@ const macho = builtin.os.tag.isDarwin();
 
 comptime {
     if (built) {
-        if (!(builtin.os.tag == .linux or builtin.os.tag == .macos)) @compileError("-Daot-region needs Linux or macOS");
-        if (!(builtin.cpu.arch == .x86_64 or builtin.cpu.arch == .aarch64)) @compileError("-Daot-region needs x86-64 or arm64");
+        // The ELF form of the section does not link yet: on x86-64 Linux
+        // the symbol stays undefined. Until a target has a form that its
+        // tests run, the build says so.
+        if (!(builtin.os.tag == .macos and builtin.cpu.arch == .aarch64))
+            @compileError("-Daot-region has no code region for this target yet: it works on arm64 macOS");
         const arm = builtin.cpu.arch == .aarch64;
         const fill = if (arm)
             std.fmt.comptimePrint(".fill {d}, 4, 0xd4200000\n", .{(size - header) / 4})

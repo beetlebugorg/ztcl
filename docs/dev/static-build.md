@@ -111,7 +111,7 @@ The code generators are Zig that writes bytes into a buffer, with no `mmap` and 
 
 ### Slot linking
 
-The build uses no general linker. An AOT runtime (`zig build -Daot-region`) has one reserved part, the code region: the symbol `ztcl_aot_region` of `src/jit/aotregion.zig`, 1 MiB in the text segment (read and execute), filled with trap instructions after a header of 64 bytes with a marker. Global assembly makes it in the section `__TEXT,__ztcl_aot` on Mach-O and `.text.ztcl_aot` on ELF. The Zig linker of arm64 macOS puts it into `__TEXT,__text`, which has the same protection. The code needs no data region: it reaches the helpers through the context of `enter`.
+The build uses no general linker. An AOT runtime (`zig build -Daot-region`) has one reserved part, the code region: the symbol `ztcl_aot_region` of `src/jit/aotregion.zig`, 1 MiB in the text segment (read and execute), filled with trap instructions after a header of 64 bytes with a marker. Global assembly makes it in the section `__TEXT,__ztcl_aot` on Mach-O; the ELF form (`.text.ztcl_aot`) does not link yet, so `-Daot-region` is a build error on Linux. The Zig linker of arm64 macOS puts it into `__TEXT,__text`, which has the same protection. The code needs no data region: it reaches the helpers through the context of `enter`.
 
 The table of the program is the entry `.ztcl/aot` of the zip payload (`src/jit/aot.zig`): the layout record of the runtime, the length of the code and its Wyhash, and for each compiled proc the hash of its bytecode, the offset and the length of its code, and the offset of the code of each instruction. The bytecode hash covers each field of a `Code` that the verifier and the templates read, and no address.
 
