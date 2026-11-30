@@ -884,9 +884,13 @@ jobs:
         run: |
           ulimit -v 6000000
           zig build
+          # The table docs/dev/suite-counts-9.tsv is from the suite
+          # runner, with the test commands, as the job suite-full.
+          zig build -Doptimize=ReleaseSafe suite-runner
+          r=$PWD/zig-out/bin/ztcl-suite
           tools/fetch-tcl.sh core-9-1-0 > /dev/null
-          tools/suite.sh -t core-9-1-0 -o files-9.tsv | tail -1 &
-          tools/suite.sh -j -t core-9-1-0 -o files-9-jit.tsv | tail -1 &
+          tools/suite.sh -r "$r" -t core-9-1-0 -o files-9.tsv | tail -1 &
+          tools/suite.sh -j -r "$r" -t core-9-1-0 -o files-9-jit.tsv | tail -1 &
           wait
           zig-out/bin/ztcl --allow file,channels --tclsh tools/suite-check.tcl files-9.tsv files-9-jit.tsv docs/dev/suite-counts-9.tsv | tee -a "$GITHUB_STEP_SUMMARY"
           exit "${PIPESTATUS[0]}"
