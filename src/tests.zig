@@ -6,6 +6,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const testkit = @import("testkit.zig");
 const tcl = @import("ztcl.zig");
 const modules = @import("modules.zig");
 
@@ -1601,8 +1602,8 @@ test "the http package of the Tcl library" {
     try std.testing.expectEqual(error.TclError, it.eval("package require http"));
     try it.allow(@backingInt(tcl.interp.Capability.package) | @backingInt(tcl.interp.Capability.socket) |
         @backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.event));
-    fake_ticks = 0;
-    it.event_host = .{ .now = fakeNow, .sleep = fakeSleep };
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
     try std.testing.expectEqualStrings("2.9.8 {1.0 2.9.8}", try it.str(try it.eval(
         \\list [package require http] [lsort [package versions http]]
     )));
@@ -2159,16 +2160,6 @@ test "the Windows jail gives an error for each escape" {
     _ = WinFs.DeleteFileW((try WinFs.w(a, try at(a, base, "secret"))).ptr);
 }
 
-var fake_ticks: i64 = 0;
-
-fn fakeNow(_: ?*anyopaque) i64 {
-    return fake_ticks;
-}
-
-fn fakeSleep(_: ?*anyopaque, micros: i64) void {
-    fake_ticks += micros;
-}
-
 test "the event loop runs timers and idle scripts in order" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
@@ -2177,11 +2168,11 @@ test "the event loop runs timers and idle scripts in order" {
     try it.allow(@backingInt(cap.event) | @backingInt(cap.interp));
     _ = it.eval("after 10 {set x 1}") catch {};
     try std.testing.expectEqualStrings("the embedder gave no event clock", try it.str(it.result));
-    fake_ticks = 0;
-    it.event_host = .{ .now = fakeNow, .sleep = fakeSleep };
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
     try std.testing.expectEqualStrings("c a b", try it.str(try it.eval("after 20 {lappend l b; set done 1}; after 10 {lappend l a}; after idle {lappend l c}; vwait done; set l")));
     // The clock of the test moved only through the sleep callback.
-    try std.testing.expectEqual(@as(i64, 20_000), fake_ticks);
+    try std.testing.expectEqual(@as(i64, 20_000), testkit.clock);
     try std.testing.expectEqualStrings("can't wait for variable \"never\": would wait forever", try it.str(try it.eval("catch {vwait never} m; set m")));
     try std.testing.expectEqualStrings("1 {}", try it.str(try it.eval("set id [after 5 {set y 1}]; set n [llength [after info]]; after cancel $id; list $n [after info]")));
     try std.testing.expectEqualStrings("boom", try it.str(try it.eval("proc bgerror {m} {set ::got $m}; after 0 {error boom}; vwait got; set got")));
@@ -2202,8 +2193,8 @@ test "socket accepts only loopback addresses by default" {
     defer it.deinit();
     const cap = tcl.interp.Capability;
     try it.allow(@backingInt(cap.channels) | @backingInt(cap.event) | @backingInt(cap.socket));
-    fake_ticks = 0;
-    it.event_host = .{ .now = fakeNow, .sleep = fakeSleep };
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
     for ([_][]const u8{
         "socket example.com 80",         "socket 192.0.2.1 80",                   "socket 10.0.0.1 80",
         "socket 0.0.0.0 80",             "socket ::ffff:192.0.2.1 80",            "socket -server x -myaddr 0.0.0.0 0",
@@ -2735,8 +2726,8 @@ test "socket refuses a blocked address and closes a blocked peer" {
     defer it.deinit();
     const cap = tcl.interp.Capability;
     try it.allow(@backingInt(cap.channels) | @backingInt(cap.event) | @backingInt(cap.socket) | @backingInt(cap.interp));
-    fake_ticks = 0;
-    it.event_host = .{ .now = fakeNow, .sleep = fakeSleep };
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
     // macOS has no 127.0.0.2 without an alias on the loopback device.
     if (@import("builtin").os.tag != .linux) {
         it.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=127.0.0.1")).?;
@@ -3002,7 +2993,7 @@ test "a trace on an element link acts on the element, as in tclsh" {
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.event));
-    it.event_host = .{ .now = fakeNow, .sleep = fakeSleep };
+    testkit.fakeEvents(&it);
     _ = try it.eval(
         \\proc t {args} {lappend ::log $args}
         \\array set a {k 1 m 5}
@@ -4761,7 +4752,7 @@ test "chan create and chan postevent give the results of tclsh 8.6.16 (#690)" {
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.event));
-    it.event_host = .{ .now = fakeNow, .sleep = fakeSleep };
+    testkit.fakeEvents(&it);
     // The script and the result come from tclsh 8.6.16.
     const got = try it.str(try it.eval(
         \\proc e {s} {set r [catch {uplevel 1 $s} m o]; set ec [expr {[dict exists $o -errorcode] ? [dict get $o -errorcode] : "-"}]; return [list $r $m $ec]}

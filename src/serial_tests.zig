@@ -13,13 +13,7 @@ const cap = tcl.interp.Capability;
 const on_linux = builtin.os.tag == .linux;
 const on_mac = builtin.os.tag == .macos;
 
-fn ev(it: *tcl.Interp, script: []const u8) ![]const u8 {
-    const v = it.eval(script) catch |e| {
-        std.debug.print("error in {s}: {s}\n", .{ script, it.str(it.result) catch "" });
-        return e;
-    };
-    return it.str(v);
-}
+const ev = @import("testkit.zig").eval;
 
 /// Opens the master side of a new PTY and puts the path of the other
 /// side in `name`.

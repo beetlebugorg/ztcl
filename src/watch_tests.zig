@@ -7,13 +7,7 @@ const std = @import("std");
 const tcl = @import("ztcl.zig");
 const cap = tcl.interp.Capability;
 
-fn ev(it: *tcl.Interp, script: []const u8) ![]const u8 {
-    const v = it.eval(script) catch |e| {
-        std.debug.print("error in {s}: {s}\n", .{ script, it.str(it.result) catch "" });
-        return e;
-    };
-    return it.str(v);
-}
+const ev = @import("testkit.zig").eval;
 
 /// The changes of the watcher `$w` once they settle. FSEvents on macOS
 /// delivers a change some milliseconds after it, so this polls until a

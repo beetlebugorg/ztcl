@@ -498,18 +498,9 @@ const Fake = struct {
     }
 };
 
-/// A clock of the event loop for the tests: a sleep moves it.
-var fake_clock: i64 = 0;
-fn fakeNow(_: ?*anyopaque) i64 {
-    return fake_clock;
-}
-fn fakeSleep(_: ?*anyopaque, micros: i64) void {
-    fake_clock += micros;
-}
-
 fn fakeInterp(it: *Interp, fake: *Fake) !void {
     try it.init(std.testing.allocator);
-    it.event_host = .{ .now = fakeNow, .sleep = fakeSleep };
+    @import("testkit.zig").fakeEvents(it);
     it.device_host = .{ .ctx = fake, .battery = Fake.battery, .network = Fake.network, .vibrate = Fake.vibrate, .haptic = Fake.haptic, .watch = Fake.watch, .stop = Fake.stop };
     try it.allow(@backingInt(interp.Capability.device) | @backingInt(interp.Capability.event));
 }

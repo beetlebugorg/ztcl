@@ -43,13 +43,7 @@ const read_until =
 ;
 
 /// Runs a script and prints the error text of Tcl when it fails.
-fn ev(it: *tcl.Interp, script: []const u8) ![]const u8 {
-    const v = it.eval(script) catch |e| {
-        std.debug.print("error in {s}: {s}\n", .{ script, it.str(it.result) catch "" });
-        return e;
-    };
-    return it.str(v);
-}
+const ev = @import("testkit.zig").eval;
 
 fn has(it: *tcl.Interp, script: []const u8, want: []const u8) !void {
     const got = try ev(it, script);

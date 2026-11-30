@@ -19,9 +19,7 @@ fn setup(it: *tcl.Interp, allow: ?[]const []const u8) !void {
     try it.allow(@backingInt(tcl.interp.Capability.exec) | @backingInt(tcl.interp.Capability.channels));
 }
 
-fn ev(it: *tcl.Interp, s: []const u8) ![]const u8 {
-    return it.str(try it.eval(s));
-}
+const ev = @import("testkit.zig").eval;
 
 extern "shell32" fn CommandLineToArgvW(line: [*:0]const u16, n: *c_int) callconv(.winapi) ?[*][*:0]u16;
 extern "kernel32" fn LocalFree(p: ?*anyopaque) callconv(.winapi) ?*anyopaque;
