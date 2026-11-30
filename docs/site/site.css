@@ -238,6 +238,11 @@ img, svg { max-width: 100%; }
 .benchfig { margin: 0 0 16px; }
 .prose .chart-img { display: block; width: 100%; max-width: 600px; height: auto; margin: 0 0 20px; }
 .benchfig[hidden] { display: none; }
+/* The tabs of the charts (index.html): the charts share one grid cell,
+   and a chart that is off keeps its place with no paint. */
+.benchstack.tabbed { display: grid; }
+.benchstack.tabbed > .benchfig { grid-area: 1 / 1; }
+.benchstack.tabbed > .benchfig.off { visibility: hidden; }
 .benchfig img { display: block; width: 100%; max-width: 600px; height: auto; border: 1px solid var(--line); border-radius: 12px; }
 
 .ktable { overflow-x: auto; }
