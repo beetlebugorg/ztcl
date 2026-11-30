@@ -23,6 +23,7 @@ const interp = @import("../interp.zig");
 const Interp = interp.Interp;
 const Error = interp.Error;
 const value = @import("../value.zig");
+const dict = @import("../dict.zig");
 const Value = value.Value;
 const mods = @import("../modules.zig");
 const more = @import("../more.zig");
@@ -407,12 +408,6 @@ const InstOpts = struct {
     pkg: ?*cext.Pkg = null,
 };
 
-fn dictPairs(it: *Interp, v: Value) Error![]const Value {
-    const items = try it.list(v);
-    if (items.len % 2 != 0) return it.failCode("TCL VALUE DICTIONARY", "missing value to go with key", .{});
-    return items;
-}
-
 fn lookupPair(it: *Interp, pairs: []const Value, key: []const u8) Error!?Value {
     var i: usize = pairs.len;
     while (i >= 2) {
@@ -425,7 +420,7 @@ fn lookupPair(it: *Interp, pairs: []const Value, key: []const u8) Error!?Value {
 /// Reads the WASI options from a dict: args, env, dirs, and stdin.
 fn wasiOptions(it: *Interp, v: Value) Error!wasi.Options {
     const a = it.alloc();
-    const pairs = try dictPairs(it, v);
+    const pairs = try dict.flatPairs(it, v);
     var o: wasi.Options = .{};
     var i: usize = 0;
     while (i < pairs.len) : (i += 2) {
@@ -437,12 +432,12 @@ fn wasiOptions(it: *Interp, v: Value) Error!wasi.Options {
             for (l, out) |e, *o2| o2.* = try it.str(e);
             o.args = out;
         } else if (eql(k, "env")) {
-            const l = try dictPairs(it, x);
+            const l = try dict.flatPairs(it, x);
             const out = try a.alloc([]const u8, l.len / 2);
             for (out, 0..) |*o2, j| o2.* = try std.fmt.allocPrint(a, "{s}={s}", .{ try it.str(l[2 * j]), try it.str(l[2 * j + 1]) });
             o.env = out;
         } else if (eql(k, "dirs")) {
-            const l = try dictPairs(it, x);
+            const l = try dict.flatPairs(it, x);
             if (l.len > 0 and !hasCap(it, .file)) return it.failCode("ZTCL WASM CAPABILITY file", "the WASI option dirs needs the capability file", .{});
             const out = try a.alloc([2][]const u8, l.len / 2);
             for (out, 0..) |*o2, j| {
@@ -520,8 +515,8 @@ fn instantiate(it: *Interp, mr: *ModRec, o: InstOpts) Error!struct { rec: *Rec, 
     errdefer if (!done) retire(st, gpa, rec) catch freeRec(gpa, rec);
     if (o.wasi) |wo| rec.wasi = try wasi.create(it, gpa, wo, &st.pending);
     const imports = try it.alloc().alloc(exec.Extern, m.imports.len);
-    const user = if (o.imports) |v| try dictPairs(it, v) else &.{};
-    const links = if (o.link) |v| try dictPairs(it, v) else &.{};
+    const user = if (o.imports) |v| try dict.flatPairs(it, v) else &.{};
+    const links = if (o.link) |v| try dict.flatPairs(it, v) else &.{};
     for (m.imports, imports) |imp, *out| {
         if (rec.wasi != null and eql(imp.module, wasi.module_name)) {
             if (imp.desc != .func) return it.failCode("ZTCL WASM LINK", "the WASI import \"{s}\" is not a function", .{imp.name});
@@ -541,7 +536,7 @@ fn instantiate(it: *Interp, mr: *ModRec, o: InstOpts) Error!struct { rec: *Rec, 
             continue;
         }
         if (try lookupPair(it, user, imp.module)) |fv| {
-            const fns = try dictPairs(it, fv);
+            const fns = try dict.flatPairs(it, fv);
             if (try lookupPair(it, fns, imp.name)) |prefix| {
                 if (imp.desc != .func) return it.failCode("ZTCL WASM LINK", "the import \"{s}\" \"{s}\" is a {s}: only a function import can be a command", .{ imp.module, imp.name, @tagName(imp.desc) });
                 const h = try gpa.create(TclHost);

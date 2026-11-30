@@ -456,16 +456,6 @@ pub const Body = struct {
         try b.memarg(m);
     }
 
-    /// `memory.fill` of memory 0: dest, value, length.
-    pub fn memoryFill(b: *Body) Error!void {
-        try b.pop(.i32);
-        try b.pop(.i32);
-        try b.pop(.i32);
-        try b.op(0xfc);
-        try uleb(&b.code, b.a, 11);
-        try b.op(0x00);
-    }
-
     pub fn i32Const(b: *Body, v: i32) Error!void {
         try b.op(0x41);
         try sleb(&b.code, b.a, v);
