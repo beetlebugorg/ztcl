@@ -1,123 +1,123 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="600" height="966" viewBox="0 0 600 966" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="966" viewBox="0 0 600 966" font-family="IBM Plex Sans, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" role="img">
 <title>Data formats: ztcl against Tcl 8.6, Python, Go, and Zig</title>
-<rect width="600" height="966" fill="#0d1117"/>
-<text x="20" y="36" font-size="19" font-weight="700" fill="#f0f6fc">Data formats</text>
-<text x="20" y="56" font-size="12" fill="#9198a1">The median of 15 runs of the whole process. The whisker is the interquartile range.</text>
-<text x="20" y="72" font-size="12" fill="#9198a1">Intel(R) Core(TM) i7-6700K CPU @ 4.00GHz, 2026-11-29, load average 1.3 to 5.2.</text>
-<text x="20" y="108" font-size="15" font-weight="600" fill="#f0f6fc">base64 encode and decode, 16 MB</text>
-<text x="20" y="126" font-size="12" fill="#9198a1">wall clock ms, lower is better</text>
-<line x1="82" y1="300.0" x2="568" y2="300.0" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="304.0" font-size="11" text-anchor="end" fill="#9198a1">0</text>
-<line x1="82" y1="269.6" x2="568" y2="269.6" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="273.6" font-size="11" text-anchor="end" fill="#9198a1">50</text>
-<line x1="82" y1="239.2" x2="568" y2="239.2" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="243.2" font-size="11" text-anchor="end" fill="#9198a1">100</text>
-<line x1="82" y1="208.8" x2="568" y2="208.8" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="212.8" font-size="11" text-anchor="end" fill="#9198a1">150</text>
-<line x1="82" y1="178.4" x2="568" y2="178.4" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="182.4" font-size="11" text-anchor="end" fill="#9198a1">200</text>
-<line x1="82" y1="148.0" x2="568" y2="148.0" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="152.0" font-size="11" text-anchor="end" fill="#9198a1">250</text>
-<text x="130.6" y="316" font-size="12" text-anchor="middle" fill="#f0f6fc">ztcl</text>
-<rect x="100.5" y="217.6" width="60.3" height="82.4" fill="#4493f8"/>
-<text x="130.6" y="210.1" font-size="12" font-weight="600" text-anchor="middle" fill="#f0f6fc">136</text>
-<text x="227.8" y="316" font-size="12" text-anchor="middle" fill="#f0f6fc">tclsh 8.6</text>
-<rect x="197.7" y="186.9" width="60.3" height="113.1" fill="#9198a1"/>
-<line x1="227.8" y1="187.6" x2="227.8" y2="181.7" stroke="#f0f6fc" stroke-width="1.5"/>
-<line x1="222.8" y1="187.6" x2="232.8" y2="187.6" stroke="#f0f6fc" stroke-width="1.5"/>
-<line x1="222.8" y1="181.7" x2="232.8" y2="181.7" stroke="#f0f6fc" stroke-width="1.5"/>
-<text x="227.8" y="175.7" font-size="12" font-weight="600" text-anchor="middle" fill="#f0f6fc">186</text>
-<text x="325.0" y="316" font-size="12" text-anchor="middle" fill="#f0f6fc">Python</text>
-<rect x="294.9" y="250.8" width="60.3" height="49.2" fill="#d29922"/>
-<text x="325.0" y="243.5" font-size="12" font-weight="600" text-anchor="middle" fill="#f0f6fc">81.0</text>
-<text x="422.2" y="316" font-size="12" text-anchor="middle" fill="#f0f6fc">Go</text>
-<rect x="392.1" y="275.6" width="60.3" height="24.4" fill="#3fb950"/>
-<text x="422.2" y="268.8" font-size="12" font-weight="600" text-anchor="middle" fill="#f0f6fc">40.1</text>
-<text x="519.4" y="316" font-size="12" text-anchor="middle" fill="#f0f6fc">Zig</text>
-<rect x="489.3" y="284.6" width="60.3" height="15.4" fill="#f0883e"/>
-<text x="519.4" y="277.9" font-size="12" font-weight="600" text-anchor="middle" fill="#f0f6fc">25.3</text>
-<text x="20" y="380" font-size="15" font-weight="600" fill="#f0f6fc">JSON parse and write again, 25 MB</text>
-<text x="20" y="398" font-size="12" fill="#9198a1">wall clock ms, lower is better</text>
-<line x1="82" y1="572.0" x2="568" y2="572.0" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="576.0" font-size="11" text-anchor="end" fill="#9198a1">0</text>
-<line x1="82" y1="546.7" x2="568" y2="546.7" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="550.7" font-size="11" text-anchor="end" fill="#9198a1">100</text>
-<line x1="82" y1="521.3" x2="568" y2="521.3" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="525.3" font-size="11" text-anchor="end" fill="#9198a1">200</text>
-<line x1="82" y1="496.0" x2="568" y2="496.0" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="500.0" font-size="11" text-anchor="end" fill="#9198a1">300</text>
-<line x1="82" y1="470.7" x2="568" y2="470.7" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="474.7" font-size="11" text-anchor="end" fill="#9198a1">400</text>
-<line x1="82" y1="445.3" x2="568" y2="445.3" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="449.3" font-size="11" text-anchor="end" fill="#9198a1">500</text>
-<line x1="82" y1="420.0" x2="568" y2="420.0" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="424.0" font-size="11" text-anchor="end" fill="#9198a1">600</text>
-<text x="130.6" y="588" font-size="12" text-anchor="middle" fill="#f0f6fc">ztcl</text>
-<rect x="100.5" y="504.1" width="60.3" height="67.9" fill="#4493f8" fill-opacity="0.35" stroke="#4493f8" stroke-width="2" stroke-dasharray="4 3"/>
-<line x1="130.6" y1="505.2" x2="130.6" y2="496.0" stroke="#f0f6fc" stroke-width="1.5"/>
-<line x1="125.6" y1="505.2" x2="135.6" y2="505.2" stroke="#f0f6fc" stroke-width="1.5"/>
-<line x1="125.6" y1="496.0" x2="135.6" y2="496.0" stroke="#f0f6fc" stroke-width="1.5"/>
-<text x="130.6" y="490.0" font-size="12" font-weight="600" text-anchor="middle" fill="#f0f6fc">268</text>
-<text x="227.8" y="588" font-size="12" text-anchor="middle" fill="#f0f6fc">tclsh 8.6</text>
-<text x="227.8" y="564" font-size="12" text-anchor="middle" fill="#9198a1">n/a</text>
-<text x="325.0" y="588" font-size="12" text-anchor="middle" fill="#f0f6fc">Python</text>
-<rect x="294.9" y="434.3" width="60.3" height="137.7" fill="#d29922"/>
-<line x1="325.0" y1="435.5" x2="325.0" y2="426.5" stroke="#f0f6fc" stroke-width="1.5"/>
-<line x1="320.0" y1="435.5" x2="330.0" y2="435.5" stroke="#f0f6fc" stroke-width="1.5"/>
-<line x1="320.0" y1="426.5" x2="330.0" y2="426.5" stroke="#f0f6fc" stroke-width="1.5"/>
-<text x="325.0" y="420.5" font-size="12" font-weight="600" text-anchor="middle" fill="#f0f6fc">543</text>
-<text x="422.2" y="588" font-size="12" text-anchor="middle" fill="#f0f6fc">Go</text>
-<rect x="392.1" y="467.6" width="60.3" height="104.4" fill="#3fb950"/>
-<line x1="422.2" y1="468.7" x2="422.2" y2="466.4" stroke="#f0f6fc" stroke-width="1.5"/>
-<line x1="417.2" y1="468.7" x2="427.2" y2="468.7" stroke="#f0f6fc" stroke-width="1.5"/>
-<line x1="417.2" y1="466.4" x2="427.2" y2="466.4" stroke="#f0f6fc" stroke-width="1.5"/>
-<text x="422.2" y="460.4" font-size="12" font-weight="600" text-anchor="middle" fill="#f0f6fc">412</text>
-<text x="519.4" y="588" font-size="12" text-anchor="middle" fill="#f0f6fc">Zig</text>
-<rect x="489.3" y="533.5" width="60.3" height="38.5" fill="#f0883e" fill-opacity="0.35" stroke="#f0883e" stroke-width="2" stroke-dasharray="4 3"/>
-<line x1="519.4" y1="534.1" x2="519.4" y2="527.7" stroke="#f0f6fc" stroke-width="1.5"/>
-<line x1="514.4" y1="534.1" x2="524.4" y2="534.1" stroke="#f0f6fc" stroke-width="1.5"/>
-<line x1="514.4" y1="527.7" x2="524.4" y2="527.7" stroke="#f0f6fc" stroke-width="1.5"/>
-<text x="519.4" y="521.7" font-size="12" font-weight="600" text-anchor="middle" fill="#f0f6fc">152</text>
-<text x="20" y="652" font-size="15" font-weight="600" fill="#f0f6fc">CSV to a report, 1,000,000 rows</text>
-<text x="20" y="670" font-size="12" fill="#9198a1">wall clock ms, lower is better</text>
-<line x1="82" y1="844.0" x2="568" y2="844.0" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="848.0" font-size="11" text-anchor="end" fill="#9198a1">0</text>
-<line x1="82" y1="818.7" x2="568" y2="818.7" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="822.7" font-size="11" text-anchor="end" fill="#9198a1">500</text>
-<line x1="82" y1="793.3" x2="568" y2="793.3" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="797.3" font-size="11" text-anchor="end" fill="#9198a1">1,000</text>
-<line x1="82" y1="768.0" x2="568" y2="768.0" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="772.0" font-size="11" text-anchor="end" fill="#9198a1">1,500</text>
-<line x1="82" y1="742.7" x2="568" y2="742.7" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="746.7" font-size="11" text-anchor="end" fill="#9198a1">2,000</text>
-<line x1="82" y1="717.3" x2="568" y2="717.3" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="721.3" font-size="11" text-anchor="end" fill="#9198a1">2,500</text>
-<line x1="82" y1="692.0" x2="568" y2="692.0" stroke="#3d444d" stroke-width="1"/>
-<text x="76" y="696.0" font-size="11" text-anchor="end" fill="#9198a1">3,000</text>
-<text x="130.6" y="860" font-size="12" text-anchor="middle" fill="#f0f6fc">ztcl</text>
-<rect x="100.5" y="747.0" width="60.3" height="97.0" fill="#4493f8"/>
-<line x1="130.6" y1="749.4" x2="130.6" y2="742.0" stroke="#f0f6fc" stroke-width="1.5"/>
-<line x1="125.6" y1="749.4" x2="135.6" y2="749.4" stroke="#f0f6fc" stroke-width="1.5"/>
-<line x1="125.6" y1="742.0" x2="135.6" y2="742.0" stroke="#f0f6fc" stroke-width="1.5"/>
-<text x="130.6" y="736.0" font-size="12" font-weight="600" text-anchor="middle" fill="#f0f6fc">1,915</text>
-<text x="227.8" y="860" font-size="12" text-anchor="middle" fill="#f0f6fc">tclsh 8.6</text>
-<rect x="197.7" y="692.0" width="60.3" height="152.0" fill="#9198a1" fill-opacity="0.35" stroke="#9198a1" stroke-width="2" stroke-dasharray="4 3"/>
-<line x1="194.7" y1="710.0" x2="260.9" y2="702.0" stroke="#0d1117" stroke-width="4"/>
-<line x1="194.7" y1="718.0" x2="260.9" y2="710.0" stroke="#0d1117" stroke-width="4"/>
-<text x="227.8" y="686.0" font-size="12" font-weight="600" text-anchor="middle" fill="#f0f6fc">20,090</text>
-<text x="325.0" y="860" font-size="12" text-anchor="middle" fill="#f0f6fc">Python</text>
-<rect x="294.9" y="771.9" width="60.3" height="72.1" fill="#d29922" fill-opacity="0.35" stroke="#d29922" stroke-width="2" stroke-dasharray="4 3"/>
-<line x1="325.0" y1="772.5" x2="325.0" y2="756.6" stroke="#f0f6fc" stroke-width="1.5"/>
-<line x1="320.0" y1="772.5" x2="330.0" y2="772.5" stroke="#f0f6fc" stroke-width="1.5"/>
-<line x1="320.0" y1="756.6" x2="330.0" y2="756.6" stroke="#f0f6fc" stroke-width="1.5"/>
-<text x="325.0" y="750.6" font-size="12" font-weight="600" text-anchor="middle" fill="#f0f6fc">1,424</text>
-<text x="422.2" y="860" font-size="12" text-anchor="middle" fill="#f0f6fc">Go</text>
-<rect x="392.1" y="828.5" width="60.3" height="15.5" fill="#3fb950"/>
-<text x="422.2" y="821.2" font-size="12" font-weight="600" text-anchor="middle" fill="#f0f6fc">306</text>
-<text x="519.4" y="860" font-size="12" text-anchor="middle" fill="#f0f6fc">Zig</text>
-<rect x="489.3" y="838.7" width="60.3" height="5.3" fill="#f0883e"/>
-<text x="519.4" y="832.6" font-size="12" font-weight="600" text-anchor="middle" fill="#f0f6fc">104</text>
-<rect x="20" y="913" width="14" height="12" fill="#9198a1" fill-opacity="0.35" stroke="#9198a1" stroke-width="2" stroke-dasharray="4 3"/>
-<text x="40" y="924" font-size="12" fill="#9198a1">A pale, dashed bar is noisy: its interquartile range is over 10 % of its median.</text>
-<text x="40" y="941" font-size="12" fill="#9198a1">n/a: the language has no program for the task. Data: bench/compare/results.tsv.</text>
+<rect width="600" height="966" fill="#1a1915"/>
+<text x="20" y="36" font-size="19" font-weight="700" fill="#ece6d8">Data formats</text>
+<text x="20" y="56" font-size="12" fill="#9d9687">The median of 15 runs of the whole process. The whisker is the interquartile range.</text>
+<text x="20" y="72" font-size="12" fill="#9d9687">Intel(R) Core(TM) i7-6700K CPU @ 4.00GHz, 2026-11-29, load average 1.3 to 5.2.</text>
+<text x="20" y="108" font-size="15" font-weight="600" fill="#ece6d8">base64 encode and decode, 16 MB</text>
+<text x="20" y="126" font-size="12" fill="#9d9687">wall clock ms, lower is better</text>
+<line x1="82" y1="300.0" x2="568" y2="300.0" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="304.0" font-size="11" text-anchor="end" fill="#9d9687">0</text>
+<line x1="82" y1="269.6" x2="568" y2="269.6" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="273.6" font-size="11" text-anchor="end" fill="#9d9687">50</text>
+<line x1="82" y1="239.2" x2="568" y2="239.2" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="243.2" font-size="11" text-anchor="end" fill="#9d9687">100</text>
+<line x1="82" y1="208.8" x2="568" y2="208.8" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="212.8" font-size="11" text-anchor="end" fill="#9d9687">150</text>
+<line x1="82" y1="178.4" x2="568" y2="178.4" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="182.4" font-size="11" text-anchor="end" fill="#9d9687">200</text>
+<line x1="82" y1="148.0" x2="568" y2="148.0" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="152.0" font-size="11" text-anchor="end" fill="#9d9687">250</text>
+<text x="130.6" y="316" font-size="12" text-anchor="middle" fill="#ece6d8">ztcl</text>
+<rect x="100.5" y="217.6" width="60.3" height="82.4" fill="#a9c1ee"/>
+<text x="130.6" y="210.1" font-size="12" font-weight="600" text-anchor="middle" fill="#ece6d8">136</text>
+<text x="227.8" y="316" font-size="12" text-anchor="middle" fill="#ece6d8">tclsh 8.6</text>
+<rect x="197.7" y="186.9" width="60.3" height="113.1" fill="#8a8374"/>
+<line x1="227.8" y1="187.6" x2="227.8" y2="181.7" stroke="#ece6d8" stroke-width="1.5"/>
+<line x1="222.8" y1="187.6" x2="232.8" y2="187.6" stroke="#ece6d8" stroke-width="1.5"/>
+<line x1="222.8" y1="181.7" x2="232.8" y2="181.7" stroke="#ece6d8" stroke-width="1.5"/>
+<text x="227.8" y="175.7" font-size="12" font-weight="600" text-anchor="middle" fill="#ece6d8">186</text>
+<text x="325.0" y="316" font-size="12" text-anchor="middle" fill="#ece6d8">Python</text>
+<rect x="294.9" y="250.8" width="60.3" height="49.2" fill="#dcc08e"/>
+<text x="325.0" y="243.5" font-size="12" font-weight="600" text-anchor="middle" fill="#ece6d8">81.0</text>
+<text x="422.2" y="316" font-size="12" text-anchor="middle" fill="#ece6d8">Go</text>
+<rect x="392.1" y="275.6" width="60.3" height="24.4" fill="#9cb98a"/>
+<text x="422.2" y="268.8" font-size="12" font-weight="600" text-anchor="middle" fill="#ece6d8">40.1</text>
+<text x="519.4" y="316" font-size="12" text-anchor="middle" fill="#ece6d8">Zig</text>
+<rect x="489.3" y="284.6" width="60.3" height="15.4" fill="#e39a76"/>
+<text x="519.4" y="277.9" font-size="12" font-weight="600" text-anchor="middle" fill="#ece6d8">25.3</text>
+<text x="20" y="380" font-size="15" font-weight="600" fill="#ece6d8">JSON parse and write again, 25 MB</text>
+<text x="20" y="398" font-size="12" fill="#9d9687">wall clock ms, lower is better</text>
+<line x1="82" y1="572.0" x2="568" y2="572.0" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="576.0" font-size="11" text-anchor="end" fill="#9d9687">0</text>
+<line x1="82" y1="546.7" x2="568" y2="546.7" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="550.7" font-size="11" text-anchor="end" fill="#9d9687">100</text>
+<line x1="82" y1="521.3" x2="568" y2="521.3" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="525.3" font-size="11" text-anchor="end" fill="#9d9687">200</text>
+<line x1="82" y1="496.0" x2="568" y2="496.0" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="500.0" font-size="11" text-anchor="end" fill="#9d9687">300</text>
+<line x1="82" y1="470.7" x2="568" y2="470.7" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="474.7" font-size="11" text-anchor="end" fill="#9d9687">400</text>
+<line x1="82" y1="445.3" x2="568" y2="445.3" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="449.3" font-size="11" text-anchor="end" fill="#9d9687">500</text>
+<line x1="82" y1="420.0" x2="568" y2="420.0" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="424.0" font-size="11" text-anchor="end" fill="#9d9687">600</text>
+<text x="130.6" y="588" font-size="12" text-anchor="middle" fill="#ece6d8">ztcl</text>
+<rect x="100.5" y="504.1" width="60.3" height="67.9" fill="#a9c1ee" fill-opacity="0.35" stroke="#a9c1ee" stroke-width="2" stroke-dasharray="4 3"/>
+<line x1="130.6" y1="505.2" x2="130.6" y2="496.0" stroke="#ece6d8" stroke-width="1.5"/>
+<line x1="125.6" y1="505.2" x2="135.6" y2="505.2" stroke="#ece6d8" stroke-width="1.5"/>
+<line x1="125.6" y1="496.0" x2="135.6" y2="496.0" stroke="#ece6d8" stroke-width="1.5"/>
+<text x="130.6" y="490.0" font-size="12" font-weight="600" text-anchor="middle" fill="#ece6d8">268</text>
+<text x="227.8" y="588" font-size="12" text-anchor="middle" fill="#ece6d8">tclsh 8.6</text>
+<text x="227.8" y="564" font-size="12" text-anchor="middle" fill="#9d9687">n/a</text>
+<text x="325.0" y="588" font-size="12" text-anchor="middle" fill="#ece6d8">Python</text>
+<rect x="294.9" y="434.3" width="60.3" height="137.7" fill="#dcc08e"/>
+<line x1="325.0" y1="435.5" x2="325.0" y2="426.5" stroke="#ece6d8" stroke-width="1.5"/>
+<line x1="320.0" y1="435.5" x2="330.0" y2="435.5" stroke="#ece6d8" stroke-width="1.5"/>
+<line x1="320.0" y1="426.5" x2="330.0" y2="426.5" stroke="#ece6d8" stroke-width="1.5"/>
+<text x="325.0" y="420.5" font-size="12" font-weight="600" text-anchor="middle" fill="#ece6d8">543</text>
+<text x="422.2" y="588" font-size="12" text-anchor="middle" fill="#ece6d8">Go</text>
+<rect x="392.1" y="467.6" width="60.3" height="104.4" fill="#9cb98a"/>
+<line x1="422.2" y1="468.7" x2="422.2" y2="466.4" stroke="#ece6d8" stroke-width="1.5"/>
+<line x1="417.2" y1="468.7" x2="427.2" y2="468.7" stroke="#ece6d8" stroke-width="1.5"/>
+<line x1="417.2" y1="466.4" x2="427.2" y2="466.4" stroke="#ece6d8" stroke-width="1.5"/>
+<text x="422.2" y="460.4" font-size="12" font-weight="600" text-anchor="middle" fill="#ece6d8">412</text>
+<text x="519.4" y="588" font-size="12" text-anchor="middle" fill="#ece6d8">Zig</text>
+<rect x="489.3" y="533.5" width="60.3" height="38.5" fill="#e39a76" fill-opacity="0.35" stroke="#e39a76" stroke-width="2" stroke-dasharray="4 3"/>
+<line x1="519.4" y1="534.1" x2="519.4" y2="527.7" stroke="#ece6d8" stroke-width="1.5"/>
+<line x1="514.4" y1="534.1" x2="524.4" y2="534.1" stroke="#ece6d8" stroke-width="1.5"/>
+<line x1="514.4" y1="527.7" x2="524.4" y2="527.7" stroke="#ece6d8" stroke-width="1.5"/>
+<text x="519.4" y="521.7" font-size="12" font-weight="600" text-anchor="middle" fill="#ece6d8">152</text>
+<text x="20" y="652" font-size="15" font-weight="600" fill="#ece6d8">CSV to a report, 1,000,000 rows</text>
+<text x="20" y="670" font-size="12" fill="#9d9687">wall clock ms, lower is better</text>
+<line x1="82" y1="844.0" x2="568" y2="844.0" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="848.0" font-size="11" text-anchor="end" fill="#9d9687">0</text>
+<line x1="82" y1="818.7" x2="568" y2="818.7" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="822.7" font-size="11" text-anchor="end" fill="#9d9687">500</text>
+<line x1="82" y1="793.3" x2="568" y2="793.3" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="797.3" font-size="11" text-anchor="end" fill="#9d9687">1,000</text>
+<line x1="82" y1="768.0" x2="568" y2="768.0" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="772.0" font-size="11" text-anchor="end" fill="#9d9687">1,500</text>
+<line x1="82" y1="742.7" x2="568" y2="742.7" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="746.7" font-size="11" text-anchor="end" fill="#9d9687">2,000</text>
+<line x1="82" y1="717.3" x2="568" y2="717.3" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="721.3" font-size="11" text-anchor="end" fill="#9d9687">2,500</text>
+<line x1="82" y1="692.0" x2="568" y2="692.0" stroke="#3a362e" stroke-width="1"/>
+<text x="76" y="696.0" font-size="11" text-anchor="end" fill="#9d9687">3,000</text>
+<text x="130.6" y="860" font-size="12" text-anchor="middle" fill="#ece6d8">ztcl</text>
+<rect x="100.5" y="747.0" width="60.3" height="97.0" fill="#a9c1ee"/>
+<line x1="130.6" y1="749.4" x2="130.6" y2="742.0" stroke="#ece6d8" stroke-width="1.5"/>
+<line x1="125.6" y1="749.4" x2="135.6" y2="749.4" stroke="#ece6d8" stroke-width="1.5"/>
+<line x1="125.6" y1="742.0" x2="135.6" y2="742.0" stroke="#ece6d8" stroke-width="1.5"/>
+<text x="130.6" y="736.0" font-size="12" font-weight="600" text-anchor="middle" fill="#ece6d8">1,915</text>
+<text x="227.8" y="860" font-size="12" text-anchor="middle" fill="#ece6d8">tclsh 8.6</text>
+<rect x="197.7" y="692.0" width="60.3" height="152.0" fill="#8a8374" fill-opacity="0.35" stroke="#8a8374" stroke-width="2" stroke-dasharray="4 3"/>
+<line x1="194.7" y1="710.0" x2="260.9" y2="702.0" stroke="#1a1915" stroke-width="4"/>
+<line x1="194.7" y1="718.0" x2="260.9" y2="710.0" stroke="#1a1915" stroke-width="4"/>
+<text x="227.8" y="686.0" font-size="12" font-weight="600" text-anchor="middle" fill="#ece6d8">20,090</text>
+<text x="325.0" y="860" font-size="12" text-anchor="middle" fill="#ece6d8">Python</text>
+<rect x="294.9" y="771.9" width="60.3" height="72.1" fill="#dcc08e" fill-opacity="0.35" stroke="#dcc08e" stroke-width="2" stroke-dasharray="4 3"/>
+<line x1="325.0" y1="772.5" x2="325.0" y2="756.6" stroke="#ece6d8" stroke-width="1.5"/>
+<line x1="320.0" y1="772.5" x2="330.0" y2="772.5" stroke="#ece6d8" stroke-width="1.5"/>
+<line x1="320.0" y1="756.6" x2="330.0" y2="756.6" stroke="#ece6d8" stroke-width="1.5"/>
+<text x="325.0" y="750.6" font-size="12" font-weight="600" text-anchor="middle" fill="#ece6d8">1,424</text>
+<text x="422.2" y="860" font-size="12" text-anchor="middle" fill="#ece6d8">Go</text>
+<rect x="392.1" y="828.5" width="60.3" height="15.5" fill="#9cb98a"/>
+<text x="422.2" y="821.2" font-size="12" font-weight="600" text-anchor="middle" fill="#ece6d8">306</text>
+<text x="519.4" y="860" font-size="12" text-anchor="middle" fill="#ece6d8">Zig</text>
+<rect x="489.3" y="838.7" width="60.3" height="5.3" fill="#e39a76"/>
+<text x="519.4" y="832.6" font-size="12" font-weight="600" text-anchor="middle" fill="#ece6d8">104</text>
+<rect x="20" y="913" width="14" height="12" fill="#9d9687" fill-opacity="0.35" stroke="#9d9687" stroke-width="2" stroke-dasharray="4 3"/>
+<text x="40" y="924" font-size="12" fill="#9d9687">A pale, dashed bar is noisy: its interquartile range is over 10 % of its median.</text>
+<text x="40" y="941" font-size="12" fill="#9d9687">n/a: the language has no program for the task. Data: bench/compare/results.tsv.</text>
 </svg>

@@ -532,13 +532,20 @@ class Build:
         return re.sub(r"<blockquote>\s*<p>\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*?)</p>\s*</blockquote>", replace, body, flags=re.S)
 
     def nav(self, page):
+        # Each group is closed, except the group of the page.
         out, group = [], None
+        active = next((section for _, other, section, _ in PAGES if other == page), None)
         for _, other, section, label in PAGES:
             if section != group:
-                out.append(f"<h2>{html.escape(section)}</h2>")
+                if group is not None:
+                    out.append("</details>")
+                state = " open" if section == active else ""
+                out.append(f"<details{state}><summary>{html.escape(section)}</summary>")
                 group = section
             current = ' aria-current="page"' if other == page else ""
             out.append(f'<a class="item" href="{rel(page, other)}"{current}>{html.escape(label)}</a>')
+        if group is not None:
+            out.append("</details>")
         out.append("<h2>Source</h2>")
         out.append(f'<a class="item" href="{REPO}">GitHub</a>')
         out.append(f'<a class="item" href="{REPO}/releases">Releases</a>')

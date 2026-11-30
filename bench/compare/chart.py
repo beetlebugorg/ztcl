@@ -54,12 +54,12 @@ TITLES = {
 }
 
 THEMES = {
-    "light": {"bg": "#ffffff", "fg": "#1f2328", "muted": "#59636e", "grid": "#d1d9e0",
-              "ztcl": "#0969da", "ztcl-nojit": "#54aeff", "tclsh": "#6e7781",
-              "python": "#9a6700", "go": "#1a7f37", "zig": "#bc4c00"},
-    "dark": {"bg": "#0d1117", "fg": "#f0f6fc", "muted": "#9198a1", "grid": "#3d444d",
-             "ztcl": "#4493f8", "ztcl-nojit": "#a5d6ff", "tclsh": "#9198a1",
-             "python": "#d29922", "go": "#3fb950", "zig": "#f0883e"},
+    "light": {"bg": "#f8f4ea", "fg": "#1d1b16", "muted": "#5c574d", "grid": "#d8d0bf",
+              "ztcl": "#1f3a6e", "ztcl-nojit": "#7d93bd", "tclsh": "#8a8272",
+              "python": "#9a6b1f", "go": "#4f6b3a", "zig": "#a4532a"},
+    "dark": {"bg": "#1a1915", "fg": "#ece6d8", "muted": "#9d9687", "grid": "#3a362e",
+             "ztcl": "#a9c1ee", "ztcl-nojit": "#5d77a8", "tclsh": "#8a8374",
+             "python": "#dcc08e", "go": "#9cb98a", "zig": "#e39a76"},
 }
 
 W = 600
@@ -186,7 +186,7 @@ def svg(theme, fam, title, tasks, env, missing):
     t = THEMES[theme]
     names = [k for k in TITLES if k in tasks]
     H = MARGIN * 2 + 70 + len(names) * (PH + GAP) + 40
-    font = "-apple-system, Segoe UI, Helvetica, Arial, sans-serif"
+    font = "IBM Plex Sans, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
     runs = sorted({d["n"] for tk in tasks.values() for d in tk.values()})
     rr = "%d" % runs[0] if len(runs) == 1 else "%d to %d" % (runs[0], runs[-1])
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" font-family="{font}" role="img">',
