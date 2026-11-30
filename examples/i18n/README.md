@@ -1,6 +1,6 @@
 # i18n-report
 
-A report in English, Spanish, German, French, and Chinese with msgcat: a greeting, a count of new messages with the plural of the language, and a date. The guide page [Translations](../../docs/i18n.md) explains each part.
+A report in English, Spanish, German, French, and Chinese with msgcat: a greeting, a count of new messages with the plural of the language, and a date. The guide page [Translations](https://beetlebug.org/ztcl/i18n/) explains each part.
 
 ```sh
 ztcl run --lang de Ana 3
