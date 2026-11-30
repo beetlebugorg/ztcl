@@ -191,7 +191,20 @@ const Type = enum { source, proc, eval };
 
 /// The place of the root script of a level: line 1 of the root is line
 /// `base` of the file, or of the proc body, or of the script.
-const Loc = struct { kind: Type, file: []const u8 = "", base: i64 = 1 };
+/// The place of a level. `cont_src` is the source text of the braced
+/// word that its script comes from, when that word had a
+/// backslash-newline, and `cont_val` is the value of that word: the
+/// script of the level is in it (`contsIn`). An inner level keeps the
+/// pair of its outer level, since the value of the outer word has no
+/// backslash-newline in its inner braces.
+const Loc = struct { kind: Type, file: []const u8 = "", base: i64 = 1, cont_src: []const u8 = "", cont_val: []const u8 = "" };
+
+/// The source text of the braced word `k` of `c`, when it had a
+/// backslash-newline, or empty.
+fn contSource(c: *const Cmd, k: usize) []const u8 {
+    for (c.conts) |cw| if (cw.word == k) return cw.source;
+    return "";
+}
 
 /// What a pushed level is in Tcl.
 const Mode = enum {
@@ -317,7 +330,7 @@ fn lineIn(s: *const Script, x: *const Cmd, depth: u32) ?i64 {
     for (s.cmds) |*c| {
         for (c.words, 0..) |*w, k| {
             const slot = c.cache[k];
-            if (slot.script) |inner| if (lineIn(inner, x, depth + 1)) |l| return @as(i64, w.line) - 1 + l;
+            if (slot.script) |inner| if (lineIn(inner, x, depth + 1)) |l| return @as(i64, w.line) - 1 + l + contsBefore(c, k, inner.text, x);
             if (slot.expr) |n| if (lineInNode(n, x, depth + 1)) |l| return @as(i64, w.line) - 1 + l;
             switch (w.kind) {
                 .lit => {},
@@ -327,6 +340,68 @@ fn lineIn(s: *const Script, x: *const Cmd, depth: u32) ?i64 {
         }
     }
     return null;
+}
+
+/// The count of the backslash-newlines of the braced word `k` of `c`
+/// before the command `x`, when the word had one. The script of the word
+/// was parsed from its value, `text`, where each backslash-newline with
+/// the white space after it is one space, so its lines do not count
+/// them. A walk of the source text and of the value side by side counts
+/// them up to the place of `x` in the value.
+fn contsBefore(c: *const Cmd, k: usize, text: []const u8, x: *const Cmd) i64 {
+    const src = for (c.conts) |cw| {
+        if (cw.word == k) break cw.source;
+    } else return 0;
+    return contsIn(src, text, x);
+}
+
+/// The count of the backslash-newlines of the source text `src` before
+/// the command `x`, whose text is in `text`, the value of `src`.
+fn contsIn(src: []const u8, text: []const u8, x: *const Cmd) i64 {
+    if (src.len == 0) return 0;
+    const lo = @intFromPtr(text.ptr);
+    const at = @intFromPtr(x.text.ptr);
+    if (at < lo or at > lo + text.len) return 0;
+    return contsAt(src, at - lo);
+}
+
+/// `contsIn` for a level whose root script has the text `root`: the
+/// command is in the value `val` itself, or in a copy of it, or in a
+/// copy of a part of it.
+fn contsOfLevel(src: []const u8, val: []const u8, root: []const u8, x: *const Cmd) i64 {
+    if (src.len == 0) return 0;
+    const at = @intFromPtr(x.text.ptr);
+    const lo = @intFromPtr(val.ptr);
+    if (at >= lo and at <= lo + val.len) return contsAt(src, at - lo);
+    const rlo = @intFromPtr(root.ptr);
+    if (at < rlo or at > rlo + root.len) return 0;
+    const in_root = at - rlo;
+    const off = if (std.mem.eql(u8, val, root)) 0 else std.mem.indexOf(u8, val, root) orelse return 0;
+    return contsAt(src, off + in_root);
+}
+
+/// The count of the backslash-newlines of `src` before the place `end`
+/// of its value. A backslash-newline and the white space after it are
+/// one space of the value.
+fn contsAt(src: []const u8, end: usize) i64 {
+    var i: usize = 0;
+    var j: usize = 0;
+    var n: i64 = 0;
+    while (j < end and i < src.len) {
+        if (src[i] == '\\' and i + 1 < src.len and src[i + 1] == '\n') {
+            i += 2;
+            while (i < src.len and (src[i] == ' ' or src[i] == '\t')) i += 1;
+            j += 1;
+            n += 1;
+        } else if (src[i] == '\\' and i + 1 < src.len) {
+            i += 2;
+            j += 2;
+        } else {
+            i += 1;
+            j += 1;
+        }
+    }
+    return n;
 }
 
 fn lineInPart(p: interp.Part, x: *const Cmd, depth: u32) ?i64 {
@@ -399,7 +474,7 @@ fn locateNew(es: []Entry, i: usize) Loc {
             const lo = @intFromPtr(t.ptr);
             if (at < lo or at + within.len > lo + t.len) continue;
             const extra: i64 = @intCast(std.mem.count(u8, t[0 .. at - lo], "\n"));
-            if (wordPlace(es, i, o, @intCast(k))) |l| return .{ .kind = l.kind, .file = l.file, .base = l.base + extra };
+            if (wordPlace(es, i, o, @intCast(k))) |l| return .{ .kind = l.kind, .file = l.file, .base = l.base + extra, .cont_src = l.cont_src, .cont_val = l.cont_val };
         }
     };
     // A literal word of a command of a file level with the same text.
@@ -408,11 +483,12 @@ fn locateNew(es: []Entry, i: usize) Loc {
         if (e.mode == .skip or !e.direct or e.hidden) continue;
         const root = e.lv.script orelse continue;
         if (!inCmds(root, x)) continue;
-        for (x.words[1..]) |*w| {
+        for (x.words[1..], 1..) |*w, k| {
             const text = litStr(w) orelse continue;
             if (!std.mem.eql(u8, text, s.text)) continue;
             const l = locate(es, j);
-            return .{ .kind = l.kind, .file = l.file, .base = l.base - 1 + w.line };
+            const own = contSource(x, k);
+            return .{ .kind = l.kind, .file = l.file, .base = l.base - 1 + w.line, .cont_src = if (own.len > 0) own else l.cont_src, .cont_val = if (own.len > 0) text else l.cont_val };
         }
     }
     return .{ .kind = .eval };
@@ -428,7 +504,9 @@ fn wordPlace(es: []Entry, i: usize, o: *const Cmd, word: ?u16) ?Loc {
         const ol = lineOf(root, o) orelse continue;
         const l = locate(es, j);
         const first: i64 = if (word) |k| o.words[k].line else 1;
-        return .{ .kind = l.kind, .file = l.file, .base = l.base - 1 + ol - o.line + first };
+        const own = if (word) |k| contSource(o, k) else "";
+        const val = if (word) |k| litStr(&o.words[k]) orelse "" else "";
+        return .{ .kind = l.kind, .file = l.file, .base = l.base - 1 + ol - o.line + first, .cont_src = if (own.len > 0) own else l.cont_src, .cont_val = if (own.len > 0) val else l.cont_val };
     }
     return null;
 }
@@ -465,6 +543,16 @@ fn describe(it: *Interp, es: []Entry, i: usize) Error!Value {
     } else if (cmd) |x| {
         const at = if (rootOf(lv)) |root| lineOf(root, x) orelse x.line else x.line;
         line = l.base - 1 + at;
+        // The script of a braced word with a backslash-newline: its value
+        // has one line less for each of them before the command.
+        // The lines of the backslash-newlines before the command, which
+        // the parse of a value does not see: from the braced word of the
+        // place of the level, or from the source of the body of a proc.
+        const root_text = if (rootOf(lv)) |root| root.text else "";
+        line += contsOfLevel(l.cont_src, l.cont_val, root_text, x);
+        if (lv.proc) |p| if (lv.kind != .script) {
+            line += contsOfLevel(p.body_source, p.body_value, root_text, x);
+        };
     }
     if (lv.kind != .words) {
         try out.appendSlice(a, &.{ .{ .str = "type" }, .{ .str = @tagName(l.kind) }, .{ .str = "line" }, .{ .int = line } });
@@ -527,6 +615,7 @@ pub fn infoFrame(it: *Interp, argv: []const Value, c: ?*const Cmd) Error!Value {
 /// of `proc`, when the body is a literal word of a file.
 pub fn procOrigin(it: *Interp, p: *Proc, c: *const Cmd) Error!void {
     if (c.words.len != 4 or c.has_expand or c.words[3].kind != .lit) return;
+
     try keepOrigin(it, p, c, 3, 0);
 }
 
@@ -564,4 +653,9 @@ fn keepOrigin(it: *Interp, p: *Proc, c: *const Cmd, word: usize, extra: i64) Err
     if (line <= 0) return;
     p.file = l.file;
     p.line = @intCast(@min(line, std.math.maxInt(u32)));
+    // The source of the body for the lines of its backslash-newlines:
+    // the braced body, or the braced word around this command.
+    const own = contSource(c, word);
+    p.body_source = if (own.len > 0) own else l.cont_src;
+    p.body_value = if (own.len > 0) litStr(&c.words[word]) orelse "" else l.cont_val;
 }

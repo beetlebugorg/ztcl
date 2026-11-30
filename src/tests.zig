@@ -5676,6 +5676,42 @@ test "info frame: levels, places, and coroutines" {
     });
 }
 
+test "info frame: the lines of the backslash-newlines of a braced word" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // A braced word with a backslash-newline has a space in its value, so
+    // the parse of the value has one line less for each of them. The
+    // lines of info frame count them, as in Tcl (info-30.*).
+    const script =
+        \\if {1} {
+        \\    set a \
+        \\        [dict get [info frame 0] line]
+        \\}
+        \\proc p {} {
+        \\    set b \
+        \\        [dict get [info frame 0] line]
+        \\    return $b
+        \\}
+        \\set c \
+        \\    [dict get [info frame 0] line]
+        \\proc q {body} { uplevel 1 $body }
+        \\q {
+        \\    set d \
+        \\        [dict get [info frame 0] line]
+        \\}
+        \\proc r {} {
+        \\    if {1} \
+        \\        {
+        \\            return \
+        \\                [dict get [info frame 0] line]
+        \\        }
+        \\}
+        \\list $a [p] $c $d [r]
+    ;
+    try std.testing.expectEqualStrings("3 7 11 15 21", try it.str(try it.evalFile(script)));
+}
+
 test "the collector keeps the scripts of the levels of info frame" {
     try gcSame(
         \\set r {}
