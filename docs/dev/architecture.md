@@ -162,7 +162,7 @@ Each group moves beside its module, and `tests.zig` keeps only the imports.
 | `cmds/control.zig` | 285 to 561 | `if`, `while`, `for`, `foreach`, `lfilter`, `break`, `continue`, `switch`. |
 | `cmds/proc.zig` | 562 to 1,313 | `proc`, `apply`, `rename`, `return`, `error`, `throw`, `catch`, `try`, `expr`, `eval`, `subst`. |
 | `cmds/list.zig` | 1,314 to 1,756 | `list`, `lindex`, `llength`, `lappend`, `lrange`, `lreverse`, `linsert`, `lreplace`, `lassign`, `lrepeat`, `lsearch`, `join`, `split`, `concat`, with `lset` and `lsort` of `more.zig`. |
-| `cmds/string.zig` | 1,757 to 2,630 | `string` and its subcommands. |
+| `cmds/string.zig` | 1,757 to 2,630 | `string` and its subcommands. Done in `src/stringcmd.zig`; it goes to `cmds/` with the moves of its area. |
 | `cmds/info.zig` | 2,631 to the end | `info`, `puts`, and `noise3`. |
 
 `more.zig` then has only `binary` and `scan`, and becomes `cmds/binary.zig`. `extra.zig` has `array`, `case`, and `tcl::prefix`, and goes to `cmds/array.zig` and `cmds/prefix.zig`.
