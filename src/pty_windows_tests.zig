@@ -17,9 +17,7 @@ fn setup(it: *tcl.Interp) !void {
     try it.allow(@backingInt(tcl.interp.Capability.exec) | @backingInt(tcl.interp.Capability.channels));
 }
 
-fn ev(it: *tcl.Interp, s: []const u8) ![]const u8 {
-    return it.str(try it.eval(s));
-}
+const ev = @import("testkit.zig").eval;
 
 /// Reads the channel `t` into `::out` until it has `want`, or 5 s pass.
 fn readUntil(it: *tcl.Interp, want: []const u8) !bool {

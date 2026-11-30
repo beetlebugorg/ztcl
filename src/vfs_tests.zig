@@ -9,13 +9,7 @@ const cap = tcl.interp.Capability;
 const deflate_zip = @embedFile("testdata/zip/python-deflate.zip");
 const stored_zip = @embedFile("testdata/zip/python-stored.zip");
 
-fn ev(it: *tcl.Interp, script: []const u8) ![]const u8 {
-    const v = it.eval(script) catch |e| {
-        std.debug.print("error in {s}: {s}\n", .{ script, it.str(it.result) catch "" });
-        return e;
-    };
-    return it.str(v);
-}
+const ev = @import("testkit.zig").eval;
 
 fn expectEv(it: *tcl.Interp, script: []const u8, want: []const u8) !void {
     try std.testing.expectEqualStrings(want, try ev(it, script));

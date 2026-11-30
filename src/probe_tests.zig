@@ -9,13 +9,7 @@ const tcl = @import("ztcl.zig");
 const probe = @import("probe.zig");
 const options = @import("build_options");
 
-fn ev(it: *tcl.Interp, script: []const u8) ![]const u8 {
-    const v = it.eval(script) catch |e| {
-        std.debug.print("error in {s}: {s}\n", .{ script, it.str(it.result) catch "" });
-        return e;
-    };
-    return it.str(v);
-}
+const ev = @import("testkit.zig").eval;
 
 const parse_proc =
     \\proc parse {n} {

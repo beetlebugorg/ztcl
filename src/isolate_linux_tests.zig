@@ -17,13 +17,7 @@ const t = std.testing;
 
 const on = builtin.os.tag == .linux and iso.supported;
 
-fn ev(it: *tcl.Interp, s: []const u8) ![]const u8 {
-    const v = it.eval(s) catch |e| {
-        if (e == error.TclError) std.debug.print("tcl error: {s}\n", .{it.str(it.result) catch ""});
-        return e;
-    };
-    return it.str(v);
-}
+const ev = @import("testkit.zig").eval;
 
 /// An interpreter with the files of the host, for the files of a test.
 fn hostInterp(it: *tcl.Interp) !void {
