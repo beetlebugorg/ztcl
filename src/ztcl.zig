@@ -99,6 +99,7 @@ pub const filecmd = @import("filecmd.zig");
 pub const sys = @import("sys.zig");
 pub const thread = @import("thread.zig");
 pub const observe = @import("observe.zig");
+pub const observehook = @import("observehook.zig");
 pub const localsock = @import("localsock.zig");
 pub const chan = @import("chan.zig");
 pub const event = @import("event.zig");

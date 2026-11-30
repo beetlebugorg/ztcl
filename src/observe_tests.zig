@@ -232,3 +232,58 @@ test "observe: no script command reaches the service" {
     try testing.expectEqualStrings("", try it.str(try it.eval("lsearch -all -inline [info commands *] *observe*")));
     try testing.expectError(error.Running, observe.start(testing.allocator, p.opts(), &it));
 }
+
+test "observe: the service is off by default, and a child interpreter has no way to it" {
+    try testing.expect(tcl.observehook.hooks.load(.acquire) == null);
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    try testing.expect(tcl.observehook.hooks.load(.acquire) == null);
+    try testing.expectEqualStrings("", try it.str(try it.eval("interp create c; c eval {lsearch -all -inline [info commands *] *observe*}")));
+    _ = try it.eval("interp delete c");
+    if (builtin.cpu.arch.isWasm()) try testing.expect(!observe.supported);
+}
+
+test "observe: the folder of the default address must be the user's, with mode 0700" {
+    if (!observe.supported or builtin.os.tag == .windows) return error.SkipZigTest;
+    const os = tcl.sys.os;
+    const darwin = builtin.os.tag.isDarwin();
+    const at: i32 = if (darwin) std.c.AT.FDCWD else std.os.linux.AT.FDCWD;
+    const rmdir: u32 = if (darwin) std.c.AT.REMOVEDIR else std.os.linux.AT.REMOVEDIR;
+    var b1: [96]u8 = undefined;
+    var b2: [96]u8 = undefined;
+    const open_dir = try std.fmt.bufPrintSentinel(&b1, "/tmp/ztcl-observe-test-open-{d}", .{localsock.pid()}, 0);
+    const link = try std.fmt.bufPrintSentinel(&b2, "/tmp/ztcl-observe-test-link-{d}", .{localsock.pid()}, 0);
+    _ = os.unlinkat(at, link, 0);
+    _ = os.unlinkat(at, open_dir, rmdir);
+    defer _ = os.unlinkat(at, open_dir, rmdir);
+    defer _ = os.unlinkat(at, link, 0);
+    // A folder that another program made with mode 0755.
+    _ = os.mkdirat(at, open_dir, 0o700);
+    _ = if (darwin) os.fchmodat2(at, open_dir, 0o755, 0) else os.fchmodat(at, open_dir, 0o755);
+    try testing.expectError(error.Unsafe, localsock.privateDir(open_dir));
+    // A symlink to a folder of mode 0700.
+    _ = if (darwin) os.fchmodat2(at, open_dir, 0o700, 0) else os.fchmodat(at, open_dir, 0o700);
+    try localsock.privateDir(open_dir);
+    _ = os.symlinkat(open_dir, at, link);
+    try testing.expectError(error.Unsafe, localsock.privateDir(link));
+}
+
+test "observe: after 32 wrong tokens the service serves no new client" {
+    if (!observe.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    const p = Paths.init("cap");
+    const s = try observe.start(testing.allocator, p.opts(), &it);
+    defer observe.stop(s);
+    const zeros: [64]u8 = @splat('0');
+    for (0..32) |_| {
+        var bad = try Client.open(&p, &zeros);
+        defer bad.conn.close();
+        try testing.expect(try bad.next() == null);
+    }
+    var c = Client.open(&p, null) catch return;
+    defer c.conn.close();
+    try testing.expect(try c.next() == null);
+}
