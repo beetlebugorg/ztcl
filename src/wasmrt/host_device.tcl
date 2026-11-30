@@ -45,9 +45,9 @@ namespace eval ::ztcl::wasm::host::device {
     variable enums {
         battery-state {charging full unplugged unknown}
         network-type {wifi cellular ethernet none}
-        haptic {light medium heavy success warning error}
+        haptic-kind {light medium heavy success warning error}
         watched {battery network}
-        permission {granted denied undetermined}
+        permission-state {granted denied undetermined}
         accuracy {best balanced low}
         kind {accelerometer gyroscope rotation heading}
         session {ambient playback solo}
@@ -258,7 +258,7 @@ proc ::ztcl::wasm::host::info::vibrate {ctx ptr len} {
 }
 
 proc ::ztcl::wasm::host::info::haptic {ctx kind} {
-    ztcl::device haptic [Name haptic $kind]
+    ztcl::device haptic [Name haptic-kind $kind]
     return 0
 }
 
@@ -282,7 +282,7 @@ namespace eval ::ztcl::wasm::host::location {
 }
 
 proc ::ztcl::wasm::host::location::permission {ctx} {
-    return [Number permission [dict get [ztcl::location status] permission]]
+    return [Number permission-state [dict get [ztcl::location status] permission]]
 }
 
 proc ::ztcl::wasm::host::location::enabled {ctx} {

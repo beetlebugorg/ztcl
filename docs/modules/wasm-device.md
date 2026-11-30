@@ -267,7 +267,7 @@ The interface `info` of [wit/device/info.wit](../../wit/device/info.wit): each i
 |---|---|
 | `battery-state` | `charging` 0, `full` 1, `unplugged` 2, `unknown` 3 |
 | `network-type` | `wifi` 0, `cellular` 1, `ethernet` 2, `none` 3 |
-| `haptic` | `light` 0, `medium` 1, `heavy` 2, `success` 3, `warning` 4, `error` 5 |
+| `haptic-kind` | `light` 0, `medium` 1, `heavy` 2, `success` 3, `warning` 4, `error` 5 |
 | `watched` | `battery` 0, `network` 1 |
 
 ### location
@@ -277,7 +277,7 @@ The interface `location` of [wit/device/location.wit](../../wit/device/location.
 | Import | Core type | What it does |
 |---|---|---|
 | `last_error(buf)` | `(i32 i32) -> i32` |  |
-| `permission()` | `() -> i32` | The permission of the user. It shows no dialog. |
+| `permission()` | `() -> i32` | The permission of the user, a `permission-state`. It shows no dialog. |
 | `enabled()` | `() -> i32` | 1 when the location service of the device is on. |
 | `request(cb)` | `(i32) -> i32` | Shows the dialog of the OS when the permission is undetermined. One event: the key `permission` (granted or denied). |
 | `get(acc, timeout_ms, cb)` | `(i32 i32 i32) -> i32` | One position: an event with the keys latitude, longitude (degrees), accuracy (meters), altitude, vaccuracy, speed, course, when the device has them, and time (milliseconds of the epoch). A failure is an event with the key `error`: denied, unavailable, or timeout. timeout-ms 0 waits with no limit. |
@@ -288,7 +288,7 @@ The interface `location` of [wit/device/location.wit](../../wit/device/location.
 
 | Enum | Values |
 |---|---|
-| `permission` | `granted` 0, `denied` 1, `undetermined` 2 |
+| `permission-state` | `granted` 0, `denied` 1, `undetermined` 2 |
 | `accuracy` | `best` 0, `balanced` 1, `low` 2 |
 
 ### motion

@@ -72,7 +72,7 @@ interface info {
 
     enum battery-state { charging, full, unplugged, unknown }
     enum network-type { wifi, cellular, ethernet, none }
-    enum haptic { light, medium, heavy, success, warning, error }
+    enum haptic-kind { light, medium, heavy, success, warning, error }
     // What `watch` follows.
     enum watched { battery, network }
 
@@ -94,7 +94,7 @@ interface info {
     // 64 times of 0 to 10,000.
     vibrate: func(pattern: list<u32>) -> s32;
     // A haptic feedback of the system.
-    haptic: func(kind: haptic) -> s32;
+    haptic: func(kind: haptic-kind) -> s32;
     // Follows the battery or the network. Each change is an event with
     // the keys of `ztcl::device battery` (level, state) or `network`
     // (connected, type, metered, constrained). The first one comes soon
