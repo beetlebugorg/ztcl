@@ -1,0 +1,123 @@
+name: Nightly compat
+
+# Runs the Tcl suites of the newest release of each line, 8.6, 9.0, and
+# 9.1, each night: each .test file of the release, with the suite
+# runner, with the JIT at its default and with `-j` (each proc compiled
+# before its first run). tools/compat-nightly.py writes the counts of
+# each file in one TSV file, an artifact and a file of the branch
+# bench-data as compat/YYYY-MM-DD.tsv, so each count has a trend.
+#
+# The runner has no level 9.0 yet, so tools/suite.sh runs the tests of
+# 9.0 at the level 9.1: the counts of 9.0 are the base for that level.
+#
+# A file that passes fewer tests than on the night before opens or
+# updates one issue, "Nightly compat: fewer tests pass", and the first
+# night with no drop closes it. The counts do not depend on the machine,
+# so one night is enough. The job does not fail on a count.
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat-nightly
+  cancel-in-progress: false
+
+env:
+  ZIG_VERSION: "0.17.0"
+
+jobs:
+  compat:
+    name: Nightly compat
+    if: github.repository == 'beetlebugorg/ztcl'
+    runs-on: [self-hosted, Linux, X64, trusted]
+    timeout-minutes: 300
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - name: Build the suite runner
+        run: zig build -Doptimize=ReleaseSafe suite-runner
+      # The newest tag core-X-Y-Z of each line, with no beta or rc.
+      - name: Find the tags
+        run: |
+          set -eu
+          : > tags.txt
+          for line in 8-6 9-0 9-1; do
+            git ls-remote --tags --refs https://github.com/tcltk/tcl "refs/tags/core-$line-*" |
+              sed -n 's#.*refs/tags/\(core-[0-9]*-[0-9]*-[0-9]*\)$#\1#p' |
+              sort -t- -k4,4n | tail -1 >> tags.txt
+          done
+          cat tags.txt
+      - name: Run the suites
+        run: |
+          set -eu
+          ulimit -v 6000000
+          r=$PWD/zig-out/bin/ztcl-suite
+          specs=""
+          while read -r tag; do
+            tools/suite.sh -a -r "$r" -t "$tag" -o "files-$tag-interp.tsv" | tail -1 &
+            tools/suite.sh -a -j -r "$r" -t "$tag" -o "files-$tag-jit.tsv" | tail -1 &
+            wait
+            specs="$specs $tag:interp:files-$tag-interp.tsv $tag:jit:files-$tag-jit.tsv"
+          done < tags.txt
+          python3 -I tools/compat-nightly.py collect --out compat.tsv $specs | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compat-nightly
+          path: "*.tsv"
+      # The branch bench-data has only the files of the nights; the job of
+      # the benchmarks writes there too, so a push that loses the race
+      # takes the new head and tries again.
+      - name: Add the night to the branch bench-data
+        run: |
+          set -eu
+          day=$(date -u +%F)
+          git worktree remove --force data 2>/dev/null || rm -rf data
+          git worktree prune
+          for try in 1 2 3; do
+            rm -rf data && git worktree prune
+            if git fetch -q origin bench-data; then
+              git worktree add -q data FETCH_HEAD
+            else
+              git worktree add -q --detach data
+              git -C data checkout -q --orphan bench-data
+              git -C data rm -rq --cached . && git -C data clean -fdxq
+            fi
+            mkdir -p data/compat
+            cp compat.tsv "data/compat/$day.tsv"
+            git -C data add compat
+            git -C data -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -qm "Nightly compat of $day"
+            if git -C data push -q origin HEAD:bench-data; then exit 0; fi
+            sleep 10
+          done
+          exit 1
+      - name: Open, update, or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Nightly compat: fewer tests pass"
+          count=$(python3 -I tools/compat-nightly.py compare --dir data/compat --out body.md)
+          issue=$(gh issue list -R "$REPO" --state open --search "in:title \"$title\"" --json number,title \
+            --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          if [ "$count" -gt 0 ]; then
+            printf '\nThe run: %s\n' "$RUN" >> body.md
+            if [ -n "$issue" ]; then
+              gh issue edit "$issue" -R "$REPO" --body-file body.md
+            else
+              gh issue create -R "$REPO" --title "$title" --body-file body.md
+            fi
+          elif [ -n "$issue" ]; then
+            gh issue close "$issue" -R "$REPO" --comment "The run $RUN has no file with fewer passing tests."
+          fi
