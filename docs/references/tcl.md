@@ -157,4 +157,4 @@ The function `ParseExpr` and the function `ParseLexeme` of `generic/tclCompExpr.
 
 ## The fonts of the docs site
 
-[The fonts of the site](fonts.md) lists the IBM Plex files of `docs/site/fonts/`, their releases, their SHA-256, and their license, the SIL Open Font License 1.1.
+[The fonts of the site](fonts.md) lists the Inter and IBM Plex Mono files of `docs/site/fonts/`, their releases, their SHA-256, and their license, the SIL Open Font License 1.1.

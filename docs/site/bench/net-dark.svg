@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="364" viewBox="0 0 720 364" font-family="IBM Plex Sans, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="364" viewBox="0 0 720 364" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" role="img">
 <title>Network: ztcl against Tcl 8.6, Python, Go, and Zig</title>
 <rect width="720" height="364" fill="#1a1915"/>
 <text x="0" y="20" font-size="19" font-weight="700" fill="#e4ddcd">Network</text>
