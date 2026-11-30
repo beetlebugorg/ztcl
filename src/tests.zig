@@ -5676,6 +5676,15 @@ test "ensembles: a wrong # args of the target has the words of the call" {
     });
 }
 
+test "ensembles: the target runs in the namespace of the caller" {
+    // As Tcl (namespace-46.6): the map names the target in the namespace
+    // of the ensemble, and the target runs in the namespace of the caller.
+    try check(&.{
+        .{ "namespace eval ns {namespace ensemble create -map {to ::rename}}; ns to ns foo; foo to foo bar; list [info commands foo] [info commands bar] [info commands ns::*]", "{} bar {}" },
+        .{ "namespace eval m {proc here {} {namespace current}; namespace ensemble create -map {h here w {::namespace current}}}; list [m h] [m w]", "::m ::" },
+    });
+}
+
 test "info frame: levels, places, and coroutines" {
     try check(&.{
         .{ "info frame", "1" },

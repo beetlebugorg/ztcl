@@ -335,10 +335,15 @@ fn ensembleCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (!mapped) try words.append(a, .{ .str = try std.fmt.allocPrint(a, "::{s}::{s}", .{ e.ns, chosen.? }) });
         try words.appendSlice(a, params);
         try words.appendSlice(a, rest);
-        // A relative word of the map is a command of the namespace.
+        // A relative word of the map is a command of the namespace of the
+        // ensemble, but the command runs in the namespace of the caller,
+        // as in Tcl: `-map {to ::rename}` with `ns to ns foo` makes the
+        // command ::foo from the global namespace.
         const saved_ns = it.ns;
         it.ns = try it.internNs(e.ns);
-        defer it.ns = saved_ns;
+        const key = it.commandKey(try it.str(words.items[0]));
+        it.ns = saved_ns;
+        if (key) |full| words.items[0] = .{ .str = try std.fmt.allocPrint(a, "::{s}", .{full}) };
         const inserted = words.items.len - rest.len;
         return it.callWords(words.items) catch |err| {
             if (err == error.TclError) try rewriteWrongArgs(it, words.items[0..inserted], argv[0], params, chosen.?);
