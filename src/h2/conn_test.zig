@@ -235,6 +235,42 @@ test "protocol errors and floods close the connection" {
     }
 }
 
+test "padding: a frame too short for its fields and padding too long" {
+    const F = frame.Flags;
+    const Case = struct { t: frame.Type, flags: u8, payload: []const u8, code: frame.Code };
+    const cases = [_]Case{
+        // HEADERS with no room for the Pad Length.
+        .{ .t = .headers, .flags = F.padded | F.end_headers, .payload = "", .code = .frame_size_error },
+        // HEADERS with no room for the Pad Length and the priority.
+        .{ .t = .headers, .flags = F.padded | F.priority | F.end_headers, .payload = "\x00\x00\x00", .code = .frame_size_error },
+        // 1 byte of padding after the priority, with no byte left for it.
+        .{ .t = .headers, .flags = F.padded | F.priority | F.end_headers, .payload = "\x01\x00\x00\x00\x00\x10", .code = .protocol_error },
+        // Padding of the length of the payload.
+        .{ .t = .headers, .flags = F.padded | F.end_headers, .payload = "\x03\x82\x84", .code = .protocol_error },
+        // DATA with no room for the Pad Length, and with too much padding.
+        .{ .t = .data, .flags = F.padded, .payload = "", .code = .frame_size_error },
+        .{ .t = .data, .flags = F.padded, .payload = "\x05a", .code = .protocol_error },
+    };
+    for (cases, 0..) |cs, i| {
+        var c = try conn.Conn.init(gpa, .{}, echo, null, clock);
+        defer c.deinit();
+        var cl = try Client.init();
+        defer cl.deinit();
+        var seen: Seen = .{};
+        defer seen.deinit();
+        try cl.start();
+        // DATA needs an open stream.
+        if (cs.t == .data) try cl.get(1, "/", false);
+        try cl.raw(cs.t, cs.flags, if (cs.t == .data) 1 else 3, cs.payload);
+        _ = try c.feed(cl.buf.items);
+        try read(&cl, c.pending(), &seen);
+        testing.expectEqual(cs.code, seen.goaway.?) catch |e| {
+            std.debug.print("case {d}\n", .{i});
+            return e;
+        };
+    }
+}
+
 test "a request with an uppercase field or no :path gets RST_STREAM" {
     var c = try conn.Conn.init(gpa, .{}, echo, null, clock);
     defer c.deinit();

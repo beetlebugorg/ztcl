@@ -305,26 +305,33 @@ pub const Server = struct {
         _ = r.int(u16) catch return s.fail(w, .decode_error);
         _ = r.bytes(32) catch return s.fail(w, .decode_error);
         hello.session_id = r.vec(u8, 0, 32) catch return s.fail(w, .decode_error);
-        hello.suites = r.vec(u16, 2, 0xfffe) catch return s.fail(w, .decode_error);
+        hello.suites = r.vec16(u16, 2, 0xfffe) catch return s.fail(w, .decode_error);
         const comp = r.vec(u8, 1, 255) catch return s.fail(w, .decode_error);
         // A TLS 1.2 ClientHello can end here.
         var exts = if (r.done()) msg.Reader.init("") else r.sub(u16, 0, 0xffff) catch return s.fail(w, .decode_error);
         r.end() catch return s.fail(w, .decode_error);
-        var seen: [32]u16 = undefined;
-        var n_seen: usize = 0;
+        // Section 4.2: a type of extension twice is illegal_parameter,
+        // for each of the 65,536 types.
+        var seen: std.StaticBitSet(1 << 16) = .empty;
         while (!exts.done()) {
             const et = exts.int(u16) catch return s.fail(w, .decode_error);
             var eb = exts.sub(u16, 0, 0xffff) catch return s.fail(w, .decode_error);
-            for (seen[0..n_seen]) |x| if (x == et) return s.fail(w, .illegal_parameter);
-            if (n_seen < seen.len) {
-                seen[n_seen] = et;
-                n_seen += 1;
-            }
+            if (seen.isSet(et)) return s.fail(w, .illegal_parameter);
+            seen.set(et);
             switch (et) {
-                Ext.supported_versions => hello.versions = eb.vec(u8, 2, 254) catch return s.fail(w, .decode_error),
-                Ext.supported_groups => hello.groups = eb.vec(u16, 2, 0xfffe) catch return s.fail(w, .decode_error),
-                Ext.signature_algorithms => hello.schemes = eb.vec(u16, 2, 0xfffe) catch return s.fail(w, .decode_error),
-                Ext.key_share => hello.shares = eb.vec(u16, 0, 0xffff) catch return s.fail(w, .decode_error),
+                Ext.supported_versions => hello.versions = eb.vec16(u8, 2, 254) catch return s.fail(w, .decode_error),
+                Ext.supported_groups => hello.groups = eb.vec16(u16, 2, 0xfffe) catch return s.fail(w, .decode_error),
+                Ext.signature_algorithms => hello.schemes = eb.vec16(u16, 2, 0xfffe) catch return s.fail(w, .decode_error),
+                Ext.key_share => {
+                    hello.shares = eb.vec(u16, 0, 0xffff) catch return s.fail(w, .decode_error);
+                    // Section 4.2.8: each entry is a group and a key of 1
+                    // to 2^16 - 1 bytes.
+                    var es = msg.Reader.init(hello.shares.?);
+                    while (!es.done()) {
+                        _ = es.int(u16) catch return s.fail(w, .decode_error);
+                        _ = es.vec(u16, 1, 0xffff) catch return s.fail(w, .decode_error);
+                    }
+                },
                 Ext.alpn => hello.alpn = eb.vec(u16, 2, 0xffff) catch return s.fail(w, .decode_error),
                 Ext.server_name => {
                     var list = eb.sub(u16, 1, 0xffff) catch return s.fail(w, .decode_error);

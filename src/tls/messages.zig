@@ -78,6 +78,14 @@ pub const Reader = struct {
         return r.bytes(n);
     }
 
+    /// A vector of 16-bit items with a length of `T` in front, such as
+    /// a list of cipher suites or groups: an odd length is an error.
+    pub fn vec16(r: *Reader, comptime T: type, min: usize, max: usize) Error![]const u8 {
+        const v = try r.vec(T, min, max);
+        if (v.len % 2 != 0) return error.DecodeError;
+        return v;
+    }
+
     /// A reader of a vector with a length of `T` in front.
     pub fn sub(r: *Reader, comptime T: type, min: usize, max: usize) Error!Reader {
         return .init(try r.vec(T, min, max));

@@ -17,8 +17,10 @@
 //! The AEADs go through `aead.zig`, which picks the code for the CPU.
 //!
 //! The limits of section 5: a plain fragment and the content of a
-//! protected record have at most 2^14 bytes, and a protected fragment
-//! has at most 2^14 + 256 bytes. A larger length gives the alert
+//! protected record have at most 2^14 bytes, the inner plaintext of a
+//! protected record (the content, its type, and the padding) at most
+//! 2^14 + 1 bytes (section 5.4), and a protected fragment at most
+//! 2^14 + 256 bytes. A larger length gives the alert
 //! `record_overflow`. A bad tag gives `bad_record_mac`. A protected
 //! record with no content type, or a handshake or alert record with no
 //! content, gives `unexpected_message`. Section 5.5 limits AES-GCM to
@@ -314,10 +316,11 @@ pub const Protection = struct {
             .chacha20_poly1305_sha256 => p.cc.open(inner, c, &tag, &ad, &n),
         }) catch return error.BadRecordMac;
         p.seq += 1;
+        // Section 5.4: the content, its type, and the padding together.
+        if (inner.len > max_plaintext + 1) return error.RecordOverflow;
         const end = contentEnd(inner);
         if (end == 0) return error.UnexpectedMessage;
         const data = inner[0 .. end - 1];
-        if (data.len > max_plaintext) return error.RecordOverflow;
         const ct: ContentType = @fromBackingInt(@intCast(inner[end - 1]));
         switch (ct) {
             .handshake, .alert => if (data.len == 0) return error.UnexpectedMessage,
@@ -455,6 +458,39 @@ test "a bad tag, a bad type, and bad lengths give their alerts" {
     try std.testing.expectError(error.RecordOverflow, w.seal(&buf, .application_data, big[0..max_plaintext], 1));
     try std.testing.expectError(error.RecordOverflow, writePlain(&buf, .handshake, 0x0303, &big));
     try std.testing.expectError(error.RecordOverflow, checkPlain(.{ .type = .handshake, .version = 0x0303, .len = max_plaintext + 1 }));
+}
+
+/// A record of `inner_len` bytes of inner plaintext: one byte of
+/// content, its type, and zero padding, sealed with no check of the
+/// length.
+fn sealLong(p: *Protection, buf: []u8, inner_len: usize) []u8 {
+    const len = inner_len + tag_len;
+    const hdr = buf[0..header_len];
+    (Header{ .type = .application_data, .version = 0x0303, .len = @intCast(len) }).write(hdr);
+    const inner = buf[header_len..][0..inner_len];
+    @memset(inner, 0);
+    inner[0] = 'x';
+    inner[1] = @backingInt(ContentType.application_data);
+    const tag = buf[header_len + inner_len ..][0..tag_len];
+    const n = p.nonce();
+    p.gcm.seal(inner, tag, inner, hdr, &n);
+    p.seq += 1;
+    return buf[0 .. header_len + len];
+}
+
+test "padding past 2^14 + 1 bytes of inner plaintext gives record_overflow" {
+    var buf: [max_record]u8 = undefined;
+    var out: [max_ciphertext]u8 = undefined;
+    // At the limit: 1 byte of content, its type, and padding.
+    var w = testProtection(.aes_128_gcm_sha256);
+    var r = testProtection(.aes_128_gcm_sha256);
+    const ok = sealLong(&w, &buf, max_plaintext + 1);
+    const got = try r.open(&out, ok);
+    try std.testing.expectEqualSlices(u8, "x", got.data);
+    // One byte more of padding: the tag checks, and the length does not.
+    const long = sealLong(&w, &buf, max_plaintext + 2);
+    try std.testing.expectError(error.RecordOverflow, r.open(&out, long));
+    try std.testing.expectEqual(Alert.record_overflow, alertOf(error.RecordOverflow));
 }
 
 test "a protected record of all zeros and an empty handshake give unexpected_message" {
