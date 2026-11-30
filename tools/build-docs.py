@@ -128,6 +128,7 @@ PAGES = [
     ("docs/modules/tls.md", "modules/tls/", "Modules", "ztcl::tls"),
     ("docs/modules/open.md", "modules/open/", "Modules", "ztcl::open"),
     ("docs/modules/notify.md", "modules/notify/", "Modules", "ztcl::notify"),
+    ("docs/modules/device.md", "modules/device/", "Modules", "ztcl::device"),
     ("docs/modules/meter.md", "modules/meter/", "Modules", "ztcl::meter"),
     ("docs/modules/gc.md", "modules/gc/", "Modules", "ztcl::gc"),
     ("docs/modules/agent.md", "modules/agent/", "Modules", "ztcl::agent"),

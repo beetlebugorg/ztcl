@@ -68,6 +68,10 @@ The default interpreter has no command that reaches the host. `puts` writes to a
 | `keychain` | `ztcl::mac::keychain` | The generic passwords of the login keychain of macOS, for the services of a list (`--keychain-allow S,S`) only. An empty list reaches none. A secret goes to the script as a string. |
 | `defaults` | `ztcl::mac::defaults` | The string values of the user defaults of macOS, for the domains of a list (`--defaults-allow D,D`) only. An empty list reaches none. |
 | `notify` | `ztcl::notify` | A notification of the system with a title, a subtitle, and a body: at most 256 bytes for the title and the subtitle and 4,096 for the body, in UTF-8. macOS shows it with `osascript`, and the texts are arguments of the script. Windows shows a toast of the notification center. Linux needs `notify_host` in this version. |
+| `device` | `ztcl::device` | Vibration, haptics, battery, and network state of a phone, from `device_host` of the embedder. No host gives the error `ZTCL DEVICE UNAVAILABLE`. |
+| `location` | No command in this version | The position of a phone, in a later stage of the device APIs. |
+| `sensors` | No command in this version | The motion sensors of a phone, in a later stage. |
+| `audio` | No command in this version | The audio out of a phone, in a later stage. |
 | `vm` | `ztcl::vm` | A small Linux guest on the hypervisor of the host: Virtualization.framework on macOS, KVM on x86-64 Linux, and the Windows Hypervisor Platform on x86-64 Windows. The limits of `Interp.vm_host`: 4 CPUs, 2,048 MB, and 4 guests by default. Its paths also need `file` and stay below the root folder. A share or a disk is read-only unless it says `rw`. A child interp never has it. See [ztcl::vm](modules/vm.md). |
 | `random` | The WASI import `random_get` of `ztcl::wasm` | Entropy of the system. |
 | `env` | `info hostname`, and `ztcl::win::folder` on Windows | The name of the host and the folders of the user. |
