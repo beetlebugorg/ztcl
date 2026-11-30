@@ -26,7 +26,7 @@ first_of() {
     compile) echo "usage: ztcl compile --wasm [--no-inline] [--runtime FILE] [--record FILE]... -o OUT [SCRIPT]..." ;;
     bench) echo "usage: ztcl bench ?runner flags? ?-run PATTERN? ?-count N? ?-time DURATION? ?-json? ?-compare OLD.json? ?FILE ...?" ;;
     debug) echo "Use: ztcl debug [options] [runner options] script.tcl" ;;
-    top) echo "usage: ztcl top [--json] PID|ADDRESS" ;;
+    top) echo "usage: ztcl top [--once | --json] [--ascii] PID|ADDRESS" ;;
     code) echo "usage: ztcl code 'SCRIPT'         run the script and print each result" ;;
     esac
 }

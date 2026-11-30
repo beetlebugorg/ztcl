@@ -1,0 +1,24 @@
+ ztcl top  app.tcl  pid 48211   ● live 10 Hz
+ threads › tid0x2
+
+ tid0x2  thread  ● busy   caps channels,socket,event
+
+ COMPUTE  1.2M cu/s       total 88.4M units
+          ▆▆▇▇███▇▇▆▆▅▅▄▄▄▅▅▆▆▇▇█████▇▇▆▆▅▅▅▅▅▆▆▇▇██████▇▇▆▆▆▅▅▅▆▆▇▇██
+
+ MEMORY   18.0 / 64.0 MiB     peak 22.0 MiB
+          ████████▌
+
+ STACK    depth 2
+   ::net::poll line 14   ← innermost
+   ::app::fetchAll
+
+
+
+
+
+
+
+
+
+ esc back  ↑↓ next thread  p pause  ? help  q quit

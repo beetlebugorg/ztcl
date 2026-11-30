@@ -1,0 +1,24 @@
+ ztcl top  app.tcl  pid 48211   ● live 10 Hz
+ threads
+  ID  NAME           STATE   CU/S   TREND          MEM / LIMIT MiB  PROC
+   2  tid0x2         ● busy  1.2M   █▇▆▆▆▅▅▅▆▆▇▇██ █▍    18.0/64.0  ::net::poll
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ / net▏  enter keep  esc clear

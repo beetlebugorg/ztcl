@@ -1096,7 +1096,32 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
             std.process.exit(64);
         };
         native_env = init.environ_map;
+        if (o.shots) |dir_path| {
+            const cwd = Io.Dir.cwd();
+            cwd.createDirPath(io, dir_path) catch {};
+            var dir = try cwd.openDir(io, dir_path, .{});
+            defer dir.close(io);
+            try tcl.topui.writeShots(arena, io, dir);
+            return;
+        }
         const addr = try tcl.topcmd.address(arena, o.target, nativeEnv);
+        // The panel needs the terminal code of a target with the service.
+        if (comptime tcl.observe.supported) {
+            if (!o.json and !o.once and tcl.shell_term.interactive(io, nativeEnv("TERM"))) {
+                var tb: [128]u8 = undefined;
+                const token = tcl.localsock.readSecret(try tcl.observe.tokenPath(arena, addr, nativeEnv), &tb) catch {
+                    try out.print("ztcl top: {s}: no observe service: start the program with --observe\n", .{addr});
+                    out.flush() catch {};
+                    std.process.exit(1);
+                };
+                tcl.topui.run(arena, addr, std.mem.trim(u8, token, " \r\n"), .{ .depth = tcl.topui.depthOf(nativeEnv), .ascii = o.ascii }) catch |e| {
+                    try out.print("ztcl top: {s}\n", .{@errorName(e)});
+                    out.flush() catch {};
+                    std.process.exit(1);
+                };
+                return;
+            }
+        }
         const line = tcl.topcmd.snapshot(arena, addr, nativeEnv) catch |e| {
             const why = switch (e) {
                 error.NoService => "no observe service: start the program with --observe",

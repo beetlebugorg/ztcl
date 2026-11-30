@@ -81,6 +81,7 @@ pub const runcmd = @import("cli/runcmd.zig");
 pub const testcmd = @import("cli/testcmd.zig");
 pub const benchcmd = @import("cli/benchcmd.zig");
 pub const topcmd = @import("cli/topcmd.zig");
+pub const topui = @import("cli/topui.zig");
 pub const usage = @import("cli/usage.zig");
 pub const stripscan = @import("cli/stripscan.zig");
 pub const stripbuild = @import("cli/stripbuild.zig");
@@ -209,6 +210,9 @@ test {
     _ = runcmd;
     _ = testcmd;
     _ = topcmd;
+    _ = topui;
+    _ = @import("tui/screen.zig");
+    _ = @import("tui/widgets.zig");
     _ = buildaot;
     _ = stripscan;
     _ = features;

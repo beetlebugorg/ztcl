@@ -237,6 +237,8 @@ img, svg { max-width: 100%; }
 .benchtabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent-strong); border-color: var(--accent); }
 .benchfig { margin: 0 0 16px; }
 .prose .chart-img { display: block; width: 100%; max-width: 600px; height: auto; margin: 0 0 20px; }
+/* The pictures of a terminal (ztcl top): their own size, scaled on a narrow screen. */
+.prose .term-img { display: block; width: 100%; max-width: 740px; height: auto; margin: 0 0 20px; }
 .benchfig[hidden] { display: none; }
 /* The tabs of the charts (index.html): the charts share one grid cell,
    and a chart that is off keeps its place with no paint. */

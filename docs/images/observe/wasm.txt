@@ -1,0 +1,24 @@
+ ztcl top  app.tcl  pid 48211   ● live 10 Hz
+ threads › webassembly
+  INTERP          NAME     MODULE     PAGES  CALLS   TO TCL  TRAPS  ENGINE
+  main            wasm0    wasmmod0      17   9120     9120      0  jit
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ esc back  w threads  p pause  ? help  q quit

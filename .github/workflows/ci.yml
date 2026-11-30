@@ -251,6 +251,10 @@ jobs:
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl selftest
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/reference.tcl shell-table | diff - src/shell/reference.txt
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/cli-doc.tcl zig-out/bin/ztcl | diff - docs/cli.md
+          # The pictures of docs/observe.md come from the panel of ztcl top.
+          rm -rf obs-shots && zig-out/bin/ztcl top --shots obs-shots && diff -r obs-shots docs/images/observe
+          # The panel on a PTY, read through ztcl::vt.
+          zig-out/bin/ztcl --allow file,channels,exec,event,clock --tclsh tools/observe-tui.tcl "$PWD/zig-out/bin/ztcl"
           zig-out/bin/ztcl --allow file,channels --tclsh tools/wit-doc.tcl --check
           zig-out/bin/ztcl --allow file,channels --tclsh tools/doc-coverage.tcl
       - name: Check the PDF output of ztcl::pdf and the book
@@ -1055,6 +1059,10 @@ jobs:
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl selftest
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/reference.tcl shell-table | diff - src/shell/reference.txt
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/cli-doc.tcl zig-out/bin/ztcl | diff - docs/cli.md
+          # The pictures of docs/observe.md come from the panel of ztcl top.
+          rm -rf obs-shots && zig-out/bin/ztcl top --shots obs-shots && diff -r obs-shots docs/images/observe
+          # The panel on a PTY, read through ztcl::vt.
+          zig-out/bin/ztcl --allow file,channels,exec,event,clock --tclsh tools/observe-tui.tcl "$PWD/zig-out/bin/ztcl"
           zig-out/bin/ztcl --allow file,channels --tclsh tools/wit-doc.tcl --check
           zig-out/bin/ztcl --allow file,channels --tclsh tools/doc-coverage.tcl
       - name: Check the format

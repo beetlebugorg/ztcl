@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 476" width="740" height="476" role="img">
+<rect width="740" height="476" rx="6" fill="#1d1c1a"/>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" xml:space="preserve">
+<text x="19" y="24" fill="#e8e4da" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold">ztcl</text>
+<text x="64" y="24" fill="#e8e4da" textLength="27" lengthAdjust="spacingAndGlyphs" font-weight="bold">top</text>
+<text x="109" y="24" fill="#3d72d8" textLength="63" lengthAdjust="spacingAndGlyphs">app.tcl</text>
+<text x="190" y="24" fill="#8f8a80" textLength="27" lengthAdjust="spacingAndGlyphs">pid</text>
+<text x="226" y="24" fill="#8f8a80" textLength="45" lengthAdjust="spacingAndGlyphs">48211</text>
+<text x="298" y="24" fill="#2f9e5b" textLength="9" lengthAdjust="spacingAndGlyphs">●</text>
+<text x="316" y="24" fill="#2f9e5b" textLength="36" lengthAdjust="spacingAndGlyphs">live</text>
+<text x="361" y="24" fill="#2f9e5b" textLength="18" lengthAdjust="spacingAndGlyphs">10</text>
+<text x="388" y="24" fill="#2f9e5b" textLength="18" lengthAdjust="spacingAndGlyphs">Hz</text>
+<text x="19" y="43" fill="#e8e4da" textLength="63" lengthAdjust="spacingAndGlyphs" font-weight="bold">threads</text>
+<text x="28" y="62" fill="#e8e4da" textLength="18" lengthAdjust="spacingAndGlyphs" font-weight="bold">ID</text>
+<text x="64" y="62" fill="#e8e4da" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold">NAME</text>
+<text x="199" y="62" fill="#e8e4da" textLength="45" lengthAdjust="spacingAndGlyphs" font-weight="bold">STATE</text>
+<text x="271" y="62" fill="#e8e4da" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold">CU/S</text>
+<text x="334" y="62" fill="#e8e4da" textLength="45" lengthAdjust="spacingAndGlyphs" font-weight="bold">TREND</text>
+<text x="469" y="62" fill="#e8e4da" textLength="27" lengthAdjust="spacingAndGlyphs" font-weight="bold">MEM</text>
+<text x="505" y="62" fill="#e8e4da" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">/</text>
+<text x="523" y="62" fill="#e8e4da" textLength="45" lengthAdjust="spacingAndGlyphs" font-weight="bold">LIMIT</text>
+<text x="577" y="62" fill="#e8e4da" textLength="27" lengthAdjust="spacingAndGlyphs" font-weight="bold">MiB</text>
+<text x="622" y="62" fill="#e8e4da" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold">PROC</text>
+<text x="28" y="100" fill="#e8e4da" textLength="18" lengthAdjust="spacingAndGlyphs">No</text>
+<text x="55" y="100" fill="#e8e4da" textLength="99" lengthAdjust="spacingAndGlyphs">interpreter</text>
+<text x="163" y="100" fill="#e8e4da" textLength="63" lengthAdjust="spacingAndGlyphs">matches</text>
+<text x="235" y="100" fill="#e8e4da" textLength="54" lengthAdjust="spacingAndGlyphs">“gpu”.</text>
+<text x="28" y="119" fill="#8f8a80" textLength="45" lengthAdjust="spacingAndGlyphs">Press</text>
+<text x="82" y="119" fill="#8f8a80" textLength="9" lengthAdjust="spacingAndGlyphs">/</text>
+<text x="100" y="119" fill="#8f8a80" textLength="27" lengthAdjust="spacingAndGlyphs">and</text>
+<text x="136" y="119" fill="#8f8a80" textLength="27" lengthAdjust="spacingAndGlyphs">esc</text>
+<text x="172" y="119" fill="#8f8a80" textLength="18" lengthAdjust="spacingAndGlyphs">to</text>
+<text x="199" y="119" fill="#8f8a80" textLength="45" lengthAdjust="spacingAndGlyphs">clear</text>
+<text x="253" y="119" fill="#8f8a80" textLength="27" lengthAdjust="spacingAndGlyphs">the</text>
+<text x="289" y="119" fill="#8f8a80" textLength="63" lengthAdjust="spacingAndGlyphs">filter.</text>
+<text x="19" y="461" fill="#8f8a80" textLength="54" lengthAdjust="spacingAndGlyphs">filter</text>
+<text x="82" y="461" fill="#8f8a80" textLength="45" lengthAdjust="spacingAndGlyphs">“gpu”</text>
+<text x="154" y="461" fill="#8f8a80" textLength="18" lengthAdjust="spacingAndGlyphs">↑↓</text>
+<text x="181" y="461" fill="#8f8a80" textLength="36" lengthAdjust="spacingAndGlyphs">move</text>
+<text x="235" y="461" fill="#8f8a80" textLength="45" lengthAdjust="spacingAndGlyphs">enter</text>
+<text x="289" y="461" fill="#8f8a80" textLength="54" lengthAdjust="spacingAndGlyphs">detail</text>
+<text x="361" y="461" fill="#8f8a80" textLength="9" lengthAdjust="spacingAndGlyphs">/</text>
+<text x="379" y="461" fill="#8f8a80" textLength="36" lengthAdjust="spacingAndGlyphs">edit</text>
+<text x="433" y="461" fill="#8f8a80" textLength="9" lengthAdjust="spacingAndGlyphs">p</text>
+<text x="451" y="461" fill="#8f8a80" textLength="45" lengthAdjust="spacingAndGlyphs">pause</text>
+<text x="514" y="461" fill="#8f8a80" textLength="9" lengthAdjust="spacingAndGlyphs">?</text>
+<text x="532" y="461" fill="#8f8a80" textLength="36" lengthAdjust="spacingAndGlyphs">help</text>
+<text x="586" y="461" fill="#8f8a80" textLength="9" lengthAdjust="spacingAndGlyphs">q</text>
+<text x="604" y="461" fill="#8f8a80" textLength="36" lengthAdjust="spacingAndGlyphs">quit</text>
+</g>
+</svg>
