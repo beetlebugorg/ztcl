@@ -13,8 +13,6 @@ on:
 
 permissions:
   contents: read
-  # The last step of each job cancels the run when the job fails.
-  actions: write
 
 # A new push to a pull request cancels the run of its old commit. Runs
 # on main do not cancel each other: each one completes and saves the Zig
@@ -101,17 +99,6 @@ jobs:
           opts="--cpus 4 --memory 8g --cpu-shares 256 --pids-limit 4096 --cap-drop ALL --security-opt no-new-privileges"
           printf 'container={"image":"ghcr.io/beetlebugorg/ztcl-ci:%s","volumes":["%s:/zig-cache"],"options":"%s"}\n' "$tag" "$vol" "$opts" | tee -a "$GITHUB_OUTPUT"
           echo "self=$self" | tee -a "$GITHUB_OUTPUT"
-      # The first failure stops the other jobs of the run. curl is in
-      # each runner and in the container of the self-hosted runner.
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   # The module map of src/ (docs/dev/architecture.md): a report of the
   # imports, the cycles, and the layering breaks. The job is a report:
@@ -137,17 +124,6 @@ jobs:
         with:
           name: modmap
           path: modmap/
-      # The first failure stops the other jobs of the run. curl is in
-      # each runner and in the container of the self-hosted runner.
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   # Each artifact of each target compiles with no output file, so a module
   # that one target lacks shows here (build.zig `addShared`).
@@ -163,15 +139,6 @@ jobs:
           version: ${{ env.ZIG_VERSION }}
       - name: Compile each artifact of each target
         run: zig build check-targets --summary line
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   test:
     name: Test (${{ matrix.os }})
@@ -328,17 +295,6 @@ jobs:
         with:
           path: .zig-cache
           key: zig-test-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ hashFiles('build.zig', 'build.zig.zon') }}-${{ github.sha }}
-      # The first failure stops the other jobs of the run. curl is in
-      # each runner and in the container of the self-hosted runner.
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   # C packages: the build with -Dcext, its unit tests, and the test
   # packages of tests/cext, each one compared with tclsh.
@@ -379,17 +335,6 @@ jobs:
           TCLSH=tclsh8.6 tools/libztcl/tclsh.sh
           zig build libztcl --prefix "$RUNNER_TEMP/kit"
           TCLSH=tclsh8.6 tools/libztcl/kit.sh "$RUNNER_TEMP/kit" zig-out/bin/ztcl
-      # The first failure stops the other jobs of the run. curl is in
-      # each runner and in the container of the self-hosted runner.
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   # C packages in WebAssembly: the test packages of tests/cext built for
   # wasm32-wasi and run on ztcl-host.wasm in Node.js, each one compared
@@ -423,17 +368,6 @@ jobs:
         run: zig build cext-stubs wasm-host -Dcext-wasm=true
       - name: Compare the test packages with tclsh
         run: TCLSH=tclsh8.6 tools/cext/wasm-check.sh
-      # The first failure stops the other jobs of the run. curl is in
-      # each runner and in the container of the self-hosted runner.
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   # ztcl build: each runtime of `zig build runtimes`, and a binary for
   # each target with a payload. Each runner builds and runs the binary
@@ -492,17 +426,6 @@ jobs:
       - name: Show the signature
         if: runner.os == 'macOS'
         run: codesign -dv app/hello 2>&1 | head -8
-      # The first failure stops the other jobs of the run. curl is in
-      # each runner and in the container of the self-hosted runner.
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   # The Android targets (docs/android.md): the runner, libztcl, the suite
   # runner, and the unit tests as a program, for aarch64 and x86_64, with
@@ -541,15 +464,6 @@ jobs:
             readelf -dW out/$a/lib/libtcl8.6.so | grep -q 'NEEDED.*libc.so' || { echo "libtcl8.6.so does not link the libc of bionic"; exit 1; }
             readelf -lW out/$a/lib/libtcl8.6.so | grep -q PHDR || { echo "libtcl8.6.so has no PT_PHDR"; exit 1; }
           done
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   # The JIT on arm64 macOS: the suite with the JIT at threshold 0 and with
   # tier 2 must give the counts of each file without the JIT, and
@@ -617,17 +531,6 @@ jobs:
           for f in tests/jit/replay/*.tcl; do zig build jit-fuzz -- --replay "$f"; done
           zig build jit-fuzz -- --seconds 600 --mem-runs 4
           zig build jit-fuzz -- --seconds 600 --mem-runs 4 --tier2
-      # The first failure stops the other jobs of the run. curl is in
-      # each runner and in the container of the self-hosted runner.
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   # The JIT on arm64 Linux, on each pull request: the unit tests, the
   # differential test, and the fuzzer for a bounded time.
@@ -688,17 +591,6 @@ jobs:
               echo "time $f ${m:-default} $best ms"
             done
           done
-      # The first failure stops the other jobs of the run. curl is in
-      # each runner and in the container of the self-hosted runner.
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   suite:
     name: Tcl 8.6.16 suite
@@ -724,17 +616,6 @@ jobs:
           ulimit -v 6000000
           tools/suite.sh -n -t core-8-6-16 | tee suite-off.txt
           awk '$1 == "total" { found = 1; ok = ($3 >= 19241) } END { exit !(found && ok) }' suite-off.txt
-      # The first failure stops the other jobs of the run. curl is in
-      # each runner and in the container of the self-hosted runner.
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   # The WebAssembly checks are three jobs that run at the same time. Each
   # job builds all of its steps with one `zig build`, so that Zig
@@ -772,17 +653,6 @@ jobs:
       - run: node tools/wasm-threads.mjs browser
         env:
           CHROME: /usr/bin/google-chrome
-      # The first failure stops the other jobs of the run. curl is in
-      # each runner and in the container of the self-hosted runner.
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   wasm-aot:
     name: WebAssembly, compiled procs
@@ -811,17 +681,6 @@ jobs:
           node tools/wasm-aot.mjs --quiet --gc-stress 7 tests/jit/*.tcl tests/mem/*.tcl
           node tools/wasm-aot-suite.mjs
           tools/wasm-aot-fuzz.sh -n 100 -k 2
-      # The first failure stops the other jobs of the run. curl is in
-      # each runner and in the container of the self-hosted runner.
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   wasm-point:
     name: WebAssembly, point procs
@@ -849,17 +708,6 @@ jobs:
           tools/point-wasm-diff.sh
           zig build point-wasm-fuzz -- --count 300
           node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
-      # The first failure stops the other jobs of the run. curl is in
-      # each runner and in the container of the self-hosted runner.
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   wasi:
     name: WASI
@@ -925,17 +773,6 @@ jobs:
           zig build wasi-component
           wasm-tools validate --features component-model,cm-async zig-out/bin/ztcl.component.wasm
           tools/wasi-component.sh
-      # The first failure stops the other jobs of the run. curl is in
-      # each runner and in the container of the self-hosted runner.
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   # The wasm engine of ztcl::wasm (docs/dev/wasm-engine.md): the spec
   # tests of WebAssembly 2.0 and the WASI programs of tests/wasm.
@@ -988,17 +825,6 @@ jobs:
           echo 'puts [info patchlevel]' | tclsh8.6 | grep -x 8.6.16
       - name: C packages in WebAssembly through the engine
         run: zig build cext-stubs && TCLSH=tclsh8.6 tools/cext/engine-check.sh
-      # The first failure stops the other jobs of the run. curl is in
-      # each runner and in the container of the self-hosted runner.
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   # The scheduled run: all 152 files with the suite runner, without and
   # with the JIT. tools/suite-check.tcl fails the job when the pass count
@@ -1029,17 +855,6 @@ jobs:
         with:
           name: suite-counts
           path: "*.tsv"
-      # The first failure stops the other jobs of the run. curl is in
-      # each runner and in the container of the self-hosted runner.
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   # The scheduled run of the 37 core files of Tcl 9.1.0 with --tcl 9.1,
   # without and with the JIT. tools/suite-check.tcl fails the job when the
@@ -1068,40 +883,56 @@ jobs:
         with:
           name: suite-counts-9
           path: "*.tsv"
-      # The first failure stops the other jobs of the run. curl is in
-      # each runner and in the container of the self-hosted runner.
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
-  # A failure of the scheduled full run opens an issue, so it is fixed
-  # in the next batch of work.
+  # A failed push or scheduled run of main opens one issue "CI of main
+  # fails" with the failed jobs, or updates the open one. Each job runs
+  # to its end, so the issue lists each failure of the run. A later run
+  # of main that passes each job of the list closes the issue: a push
+  # runs fewer jobs than the full run, so a push closes it only when it
+  # ran those jobs. A run that a person cancels changes no issue.
   report:
-    name: Report a failure of the full run
-    # A cancel of the run after the first failure counts too: one job
-    # has the result failure then. A run that a person cancels, with no
-    # failed job, opens no issue.
-    if: always() && contains(needs.*.result, 'failure') && github.event_name == 'schedule'
-    # Each job of the run: the failed job can be any of them, and the
-    # others then have the result cancelled.
+    name: Report the state of main
+    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
     needs: [changes, modmap, quick, check-targets, test, cext, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasi, wasm-engine, docs]
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       issues: write
     steps:
-      - name: Open an issue
+      - name: Open, update, or close the issue
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FAILED: ${{ contains(needs.*.result, 'failure') }}
         run: |
-          gh issue create -R "${{ github.repository }}" \
-            --title "The full CI run failed on $(date -u +%Y-%m-%d)" \
-            --body "The scheduled full run failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          set -euo pipefail
+          title="CI of main fails"
+          # The jobs of this run: the name, the result, and the page.
+          gh api --paginate "repos/$REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.name != "Report the state of main") | [.name, (.conclusion // "none"), .html_url] | @tsv' > jobs.tsv
+          issue=$(gh issue list -R "$REPO" --state open --search "in:title \"$title\"" --json number,title \
+            --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          if [ "$FAILED" = true ]; then
+            {
+              echo "The $GITHUB_EVENT_NAME run $RUN of $GITHUB_SHA has failed jobs:"
+              echo
+              awk -F'\t' '$2 == "failure" { printf "- [%s](%s)\n", $1, $3 }' jobs.tsv
+              echo
+              echo "The job report of .github/workflows/ci.yml writes this issue, and closes it when a run of main passes each job of the list."
+            } > body.md
+            if [ -n "$issue" ]; then
+              gh issue edit "$issue" -R "$REPO" --body-file body.md
+            else
+              gh issue create -R "$REPO" --title "$title" --body-file body.md
+            fi
+          elif [ -n "$issue" ]; then
+            gh issue view "$issue" -R "$REPO" --json body --jq .body | sed -n 's/^- \[\(.*\)\](.*$/\1/p' > listed.txt
+            while IFS= read -r name; do
+              awk -F'\t' -v n="$name" '$1 == n && $2 == "success" { ok = 1 } END { exit !ok }' jobs.tsv || exit 0
+            done < listed.txt
+            gh issue close "$issue" -R "$REPO" --comment "The run $RUN passes each job of this issue."
+          fi
 
   # A pull request that changes the docs builds the site, so a broken page
   # shows before the merge. The Docs workflow deploys it from main.
@@ -1137,17 +968,6 @@ jobs:
       # the examples of ztcl::typeset and ztcl::pdf show in the page.
       - run: node tools/docs-live.mjs site /usr/bin/google-chrome
       - run: sh tests/targets.sh
-      # The first failure stops the other jobs of the run. curl is in
-      # each runner and in the container of the self-hosted runner.
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   # The quick check of a pull request: the format and a build of the
   # runner that runs one script.
@@ -1168,17 +988,6 @@ jobs:
           ulimit -v 6000000
           zig build
           test "$(zig-out/bin/ztcl bench/sum.tcl)" = 499999500000
-      # The first failure stops the other jobs of the run. curl is in
-      # each runner and in the container of the self-hosted runner.
-      - name: Stop the run
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   # The one check of a run: it passes when each job of the run passed
   # or was skipped, and fails when a job failed or was cancelled. On a
