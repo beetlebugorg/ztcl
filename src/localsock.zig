@@ -28,7 +28,7 @@ pub const supported = switch (builtin.os.tag) {
 pub const Error = error{ Failed, TooLong, Unsafe, OutOfMemory };
 
 const win = builtin.os.tag == .windows;
-const impl = if (win) @import("localsock_windows.zig") else @import("localsock_posix.zig");
+const impl = if (win) @import("localsock_windows.zig") else if (supported) @import("localsock_posix.zig") else @import("localsock_none.zig");
 
 pub const Listener = impl.Listener;
 pub const Conn = impl.Conn;
