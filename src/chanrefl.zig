@@ -85,7 +85,7 @@ fn fRead(f: *chan.Filter, it: *Interp, _: i32, buf: []u8) Error!usize {
     const r = of(f);
     const want: usize = @min(buf.len, @as(usize, @intCast(@max(r.c.buffersize, 1))));
     const got = try r.call(.read, &.{.{ .int = @intCast(want) }});
-    const bytes = try more.toBytes(it, try it.str(got));
+    const bytes = try more.bytesOf(it, got);
     if (bytes.len > want) return it.fail("read delivered more than requested", .{});
     @memcpy(buf[0..bytes.len], bytes);
     return bytes.len;
@@ -98,9 +98,8 @@ fn fWrite(f: *chan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
         const rest = data[at..];
         // The text is a copy: the write buffer of the channel changes
         // after the call, and the script can keep the value.
-        const text = try more.fromBytes(it, rest);
-        const own = if (text.ptr == rest.ptr) try it.alloc().dupe(u8, text) else text;
-        const n = try it.int(try r.call(.write, &.{.{ .str = own }}));
+        const own = try more.bytesValue(it, try it.alloc().dupe(u8, rest));
+        const n = try it.int(try r.call(.write, &.{own}));
         if (n <= 0) return it.fail("write wrote nothing", .{});
         if (n > rest.len) return it.fail("write wrote more than requested", .{});
         at += @intCast(n);

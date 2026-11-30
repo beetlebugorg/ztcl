@@ -294,7 +294,7 @@ pub fn toObj(it: *Interp, v: Value) Error!*obj.Obj {
             for (l.items()) |e| _ = obj.Tcl_ListObjAppendElement(null, o, try toObj(it, e));
             break :blk o;
         },
-        .tensor => toObj(it, .{ .str = try it.str(v) }),
+        .tensor, .bytes => toObj(it, .{ .str = try it.str(v) }),
         .str => |s| blk: {
             if (std.mem.indexOfScalar(u8, s, 0) == null) break :blk obj.Tcl_NewStringObj(s.ptr, @intCast(s.len));
             var out: std.ArrayList(u8) = .empty;

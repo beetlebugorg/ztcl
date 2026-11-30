@@ -221,7 +221,7 @@ fn cmdLoad(it: *Interp, argv: []const Value) Error!Value {
 
 fn cmdNew(it: *Interp, argv: []const Value) Error!Value {
     if (argv.len != 3) return it.wrongArgs("ztcl::wasm new bytes");
-    return addModule(it, try more.toBytes(it, try it.str(argv[2])));
+    return addModule(it, try more.bytesOf(it, argv[2]));
 }
 
 fn findModule(it: *Interp, v: Value) Error!*ModRec {
@@ -456,7 +456,7 @@ fn wasiOptions(it: *Interp, v: Value) Error!wasi.Options {
             }
             o.dirs = out;
         } else if (eql(k, "stdin")) {
-            o.stdin = try more.toBytes(it, try it.str(x));
+            o.stdin = try more.bytesOf(it, x);
         } else return it.failCode("TCL LOOKUP INDEX option", "bad WASI option \"{s}\": must be args, dirs, env, or stdin", .{k});
     }
     return o;
@@ -747,7 +747,7 @@ fn cmdMemory(it: *Interp, argv: []const Value) Error!Value {
         if (len < 0) return it.failCode("ZTCL WASM MEMORY", "the length must be 0 or more", .{});
         const at = try range(it, m, argv[4], @intCast(len));
         try chargeBytes(it, @intCast(len));
-        return .{ .str = try more.fromBytes(it, try it.alloc().dupe(u8, m.bytes[at .. at + @as(usize, @intCast(len))])) };
+        return more.bytesValue(it, try it.alloc().dupe(u8, m.bytes[at .. at + @as(usize, @intCast(len))]));
     }
     if (eql(sub, "string")) {
         if (argv.len != 5 and argv.len != 6) return it.wrongArgs("ztcl::wasm memory instance string address ?length?");
@@ -772,8 +772,7 @@ fn cmdMemory(it: *Interp, argv: []const Value) Error!Value {
             if (!eql(o, "-text")) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -text", .{o});
             text = true;
         }
-        const s = try it.str(argv[5]);
-        const data = if (text) s else try more.toBytes(it, s);
+        const data = if (text) try it.str(argv[5]) else try more.bytesOf(it, argv[5]);
         const at = try range(it, m, argv[4], data.len);
         try chargeBytes(it, data.len);
         @memcpy(m.bytes[at .. at + data.len], data);

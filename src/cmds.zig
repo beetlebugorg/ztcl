@@ -160,13 +160,33 @@ pub fn cmdAppend(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const name = try it.str(argv[1]);
     if (argv.len == 2) return it.getVar(name);
     // Tcl runs no read trace for `append`.
-    const cur = if (try it.getVarQuiet(name)) |v| try it.str(v) else "";
+    const old = try it.getVarQuiet(name);
+    if (try appendBytes(it, old orelse Value.empty, argv[2..])) |res| {
+        try it.setVar(name, res);
+        return res;
+    }
+    const cur = if (old) |v| try it.str(v) else "";
     var small: [8][]const u8 = undefined;
     const parts = if (argv.len - 2 <= small.len) small[0 .. argv.len - 2] else try it.alloc().alloc([]const u8, argv.len - 2);
     for (argv[2..], parts) |v, *s| s.* = try it.str(v);
     const res: Value = .{ .str = try it.appendStr(cur, parts) };
     try it.setVar(name, res);
     return res;
+}
+
+/// `append` of byte arrays to a byte array or to an empty string: a byte
+/// array, which writes after the bytes as `Interp.appendStr` does. Null
+/// for other values.
+pub fn appendBytes(it: *Interp, cur: Value, parts: []const Value) Error!?Value {
+    if (cur != .bytes and !(cur == .str and cur.str.len == 0)) return null;
+    var small: [8][]const u8 = undefined;
+    if (parts.len == 0 or parts.len > small.len) return null;
+    for (parts, small[0..parts.len]) |v, *d| {
+        if (v != .bytes) return null;
+        d.* = v.bytes.data;
+    }
+    const data = if (cur == .bytes) cur.bytes.data else "";
+    return try value.newBytes(it.alloc(), try it.appendStr(data, small[0..parts.len]));
 }
 
 fn cmdGlobal(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -273,7 +293,7 @@ fn joinWords(it: *Interp, args: []const Value) Error!?[]const Value {
     for (args) |v| n += switch (v) {
         .list => |l| l.len,
         .int, .double => 1,
-        .str, .tensor => return null,
+        .str, .tensor, .bytes => return null,
     };
     if (n == 0) return null;
     const words = try it.alloc().alloc(Value, n);
@@ -790,6 +810,7 @@ fn sameValue(a: Value, b: Value) bool {
         .str => |x| b == .str and b.str.ptr == x.ptr and b.str.len == x.len,
         .list => |x| b == .list and b.list.obj == x.obj and b.list.len == x.len,
         .tensor => |x| b == .tensor and b.tensor == x,
+        .bytes => |x| b == .bytes and b.bytes == x,
     };
 }
 
@@ -2234,6 +2255,12 @@ pub fn charCount(s: []const u8) usize {
 /// The count of characters of a string of a value. The count of a long
 /// string in the heap goes in the cache of the heap, so a loop of
 /// `string index` over one string counts it once.
+/// The character count of the value `v`: the byte count of a byte array.
+pub fn lengthOf(it: *Interp, v: Value) Error!usize {
+    if (v == .bytes) return v.bytes.data.len;
+    return charCountOf(it, try it.str(v));
+}
+
 pub fn charCountOf(it: *Interp, s: []const u8) usize {
     if (s.len < 256) return charCount(s);
     if (it.heap.cachedCount(s)) |n| return n;
@@ -2385,16 +2412,23 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         },
         .bytelength => {
             if (args.len != 1) return it.wrongArgs("string bytelength string");
+            if (args[0] == .bytes) return .{ .int = @intCast(args[0].bytes.textLen()) };
             return .{ .int = @intCast((try it.str(args[0])).len) };
         },
         .length => {
             if (args.len == 2 and try isGrapheme(it, args[0])) return text_cmd.length(it, try it.str(args[1]));
             if (args.len != 1) return it.wrongArgs("string length string");
-            return .{ .int = @intCast(charCountOf(it, try it.str(args[0]))) };
+            return .{ .int = @intCast(try lengthOf(it, args[0])) };
         },
         .index => {
             if (args.len == 3 and try isGrapheme(it, args[0])) return text_cmd.index(it, try it.str(args[1]), args[2]);
             if (args.len != 2) return it.wrongArgs("string index string charIndex");
+            if (args[0] == .bytes) {
+                const d = args[0].bytes.data;
+                const i = try index(it, args[1], d.len);
+                if (i < 0 or i >= d.len) return Value.empty;
+                return .{ .str = value.byteText(d[@intCast(i)]) };
+            }
             const s = try it.str(args[0]);
             const n = charCountOf(it, s);
             const i = try index(it, args[1], n);
@@ -2405,6 +2439,11 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         .range => {
             if (args.len == 4 and try isGrapheme(it, args[0])) return text_cmd.range(it, try it.str(args[1]), args[2], args[3]);
             if (args.len != 3) return it.wrongArgs("string range string first last");
+            if (args[0] == .bytes) {
+                const d = args[0].bytes.data;
+                const r = clampRange(try index(it, args[1], d.len), try index(it, args[2], d.len), d.len) orelse return Value.empty;
+                return value.newBytes(a, d[r[0] .. r[1] + 1]);
+            }
             const s = try it.str(args[0]);
             const n = charCountOf(it, s);
             const r = clampRange(try index(it, args[1], n), try index(it, args[2], n), n) orelse return Value.empty;
@@ -2445,7 +2484,16 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                     if (big.int >= 0) limit = @intCast(big.int);
                 } else return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -nocase or -length", .{o});
             }
-            const o = compareStrings(try it.str(args[args.len - 2]), try it.str(args[args.len - 1]), nocase, limit);
+            const x = args[args.len - 2];
+            const y = args[args.len - 1];
+            // Two byte arrays: one character for each byte, and the order
+            // of the bytes is the order of the characters.
+            const o = if (x == .bytes and y == .bytes and !nocase) blk: {
+                const m = limit orelse std.math.maxInt(usize);
+                const dx = x.bytes.data;
+                const dy = y.bytes.data;
+                break :blk value.orderBytes(dx[0..@min(m, dx.len)], dy[0..@min(m, dy.len)]);
+            } else compareStrings(try it.str(x), try it.str(y), nocase, limit);
             if (which == .equal) return .{ .int = @intFromBool(o == .eq) };
             return .{ .int = switch (o) {
                 .lt => -1,
@@ -2595,12 +2643,18 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         },
         .repeat => {
             if (args.len != 2) return it.wrongArgs("string repeat string count");
-            const s = try it.str(args[0]);
+            const bytes = args[0] == .bytes;
+            // A byte array repeats its bytes. The limit and the compute
+            // units come from the length of the string form, as for a
+            // string.
+            const s = if (bytes) args[0].bytes.data else try it.str(args[0]);
+            const text_len = if (bytes) args[0].bytes.textLen() else s.len;
             const n = try it.int(args[1]);
             if (n <= 0 or s.len == 0) return Value.empty;
-            const total = std.math.mul(usize, s.len, @intCast(n)) catch return it.fail("result exceeds max size for a Tcl value", .{});
-            if (total > 1 << 28) return it.fail("result exceeds max size for a Tcl value", .{});
-            try chargeWork(it, total);
+            const text_total = std.math.mul(usize, text_len, @intCast(n)) catch return it.fail("result exceeds max size for a Tcl value", .{});
+            if (text_total > 1 << 28) return it.fail("result exceeds max size for a Tcl value", .{});
+            try chargeWork(it, text_total);
+            const total = s.len * @as(usize, @intCast(n));
             const out = try a.alloc(u8, total);
             // Each copy doubles the filled part, so the time is linear in
             // the result also for a short string.
@@ -2611,6 +2665,7 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                 @memcpy(out[done..][0..k], out[0..k]);
                 done += k;
             }
+            if (bytes) return value.newBytes(a, out);
             return .{ .str = out };
         },
         .reverse => {
@@ -2630,6 +2685,13 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         },
         .cat => {
             var out: std.ArrayList(u8) = .empty;
+            // Byte arrays give a byte array.
+            for (args) |v| {
+                if (v != .bytes) break;
+            } else if (args.len > 0) {
+                for (args) |v| try out.appendSlice(a, v.bytes.data);
+                return value.newBytes(a, out.items);
+            }
             for (args) |v| try out.appendSlice(a, try it.str(v));
             return .{ .str = out.items };
         },
@@ -3363,7 +3425,7 @@ pub fn cmdPuts(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const chan = try it.str(args[0]);
         if (!eql(chan, "stdout") and !eql(chan, "stderr")) {
             if (comptime @import("sys.zig").supported) {
-                if (try @import("chan.zig").putsTo(it, chan, try it.str(args[1]), newline)) return Value.empty;
+                if (try @import("chan.zig").putsValue(it, chan, args[1], newline)) return Value.empty;
             }
             if (it.soft_chans) |sc| {
                 if (try sc.puts(it, chan, try it.str(args[1]), newline)) return Value.empty;
@@ -3377,7 +3439,7 @@ pub fn cmdPuts(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (comptime @import("sys.zig").supported) {
         // A runner that acts as `tclsh` has real standard channels.
         if (it.chans.table.count() > 0) {
-            if (try @import("chan.zig").putsTo(it, std_name, try it.str(args[0]), newline)) return Value.empty;
+            if (try @import("chan.zig").putsValue(it, std_name, args[0], newline)) return Value.empty;
         }
     }
     if (it.output) |out| {

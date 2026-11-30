@@ -100,26 +100,23 @@ pub fn parseProfile(it: *Interp, v: Value) Error!Profile {
 }
 
 /// The output of a conversion, and the index of the first byte or
-/// character that `strict` stopped at.
+/// character that `strict` stopped at. The output of `encode` is bytes,
+/// and the output of `decode` is text.
 pub const Result = struct { text: []const u8, fail: ?usize = null };
 
-/// The byte string of a text in an encoding.
+/// The bytes of a text in an encoding.
 pub fn encode(it: *Interp, name: []const u8, text: []const u8, profile: Profile) Error!Result {
     const a = it.alloc();
     var out: std.ArrayList(u8) = .empty;
-    if (eql(name, "utf-8") or eql(name, "identity")) {
-        for (text) |b| try put(a, &out, b);
-        return .{ .text = out.items };
-    }
+    // A string is UTF-8, so its bytes are the output.
+    if (eql(name, "utf-8") or eql(name, "identity")) return .{ .text = text };
     if (!known(name)) {
         const e = (try lookup(it, name)) orelse {
             try need(it, name);
             unreachable;
         };
         var st: State = .{};
-        var raw: std.ArrayList(u8) = .empty;
-        try fromUtf(it, e, &st, text, true, &raw);
-        for (raw.items) |b| try put(a, &out, b);
+        try fromUtf(it, e, &st, text, true, &out);
         return .{ .text = out.items };
     }
     var chars: Chars = .{ .text = text };
@@ -131,28 +128,27 @@ pub fn encode(it: *Interp, name: []const u8, text: []const u8, profile: Profile)
                 const v = cp - 0x10000;
                 const hi: u21 = 0xD800 + (v >> 10);
                 const lo: u21 = 0xDC00 + (v & 0x3ff);
-                for ([_]u21{ hi & 0xff, hi >> 8, lo & 0xff, lo >> 8 }) |b| try put(a, &out, b);
+                for ([_]u21{ hi & 0xff, hi >> 8, lo & 0xff, lo >> 8 }) |b| try out.append(a, @intCast(b));
             } else {
-                try put(a, &out, cp & 0xff);
-                try put(a, &out, cp >> 8);
+                try out.append(a, @intCast(cp & 0xff));
+                try out.append(a, @intCast(cp >> 8));
             }
         } else if (eql(name, "binary")) {
-            try put(a, &out, cp & 0xff);
+            try out.append(a, @intCast(cp & 0xff));
         } else if (cp > limit and profile == .strict) {
             return .{ .text = out.items, .fail = at };
-        } else try put(a, &out, if (cp > limit) '?' else cp);
+        } else try out.append(a, if (cp > limit) '?' else @intCast(cp));
     }
     return .{ .text = out.items };
 }
 
-/// The text of a byte string in an encoding.
-pub fn decode(it: *Interp, name: []const u8, bytes_text: []const u8, profile: Profile) Error!Result {
+/// The text of bytes in an encoding.
+pub fn decode(it: *Interp, name: []const u8, input: []const u8, profile: Profile) Error!Result {
     const a = it.alloc();
-    // The bytes of the string: each character is one byte.
-    var raw: std.ArrayList(u8) = .empty;
-    var chars: Chars = .{ .text = bytes_text };
-    while (chars.next()) |cp| try raw.append(a, @truncate(cp));
+    const raw: struct { items: []const u8 } = .{ .items = input };
     var out: std.ArrayList(u8) = .empty;
+    // ASCII bytes are their own text in the encodings with ASCII.
+    if (value.highCount(input) == 0 and (eql(name, "utf-8") or eql(name, "identity") or eql(name, "ascii") or eql(name, "iso8859-1") or eql(name, "binary"))) return .{ .text = input };
     if (eql(name, "utf-8") or eql(name, "identity")) {
         if (profile == .tcl8) {
             // As in Tcl 8.6: a high and a low surrogate half in a row are
@@ -226,6 +222,7 @@ pub fn decode(it: *Interp, name: []const u8, bytes_text: []const u8, profile: Pr
         return .{ .text = out.items };
     }
     const ascii = eql(name, "ascii");
+    if (!ascii) return .{ .text = try value.bytesToUtf8(a, raw.items) };
     for (raw.items, 0..) |b, i| {
         if (ascii and b > 0x7f) {
             if (profile == .strict) return .{ .text = out.items, .fail = i };
@@ -341,11 +338,12 @@ fn convert(it: *Interp, to: bool, args_in: []const Value) Error!Value {
     }
     const name = if (args.len == 2) try it.str(args[0]) else it.sys_encoding;
     try need(it, name);
-    const data = try it.str(args[args.len - 1]);
+    const more = @import("more.zig");
+    const data = if (to) try it.str(args[args.len - 1]) else try more.bytesOf(it, args[args.len - 1]);
     const r = if (to) try encode(it, name, data, profile) else try decode(it, name, data, profile);
     if (fail_var) |fv| {
         try it.setVar(fv, .{ .int = if (r.fail) |f| @intCast(f) else -1 });
-        return .{ .str = r.text };
+        return if (to) more.bytesValue(it, r.text) else .{ .str = r.text };
     }
     if (r.fail) |f| {
         const code = try std.fmt.allocPrint(it.alloc(), "TCL ENCODING ILLEGALSEQUENCE {d}", .{f});
@@ -359,16 +357,9 @@ fn convert(it: *Interp, to: bool, args_in: []const Value) Error!Value {
             };
             return it.failCode(code, "unexpected character at index {d}: 'U+{X:0>6}'", .{ f, cp });
         }
-        var c: Chars = .{ .text = data };
-        var k: usize = 0;
-        var b: u21 = 0;
-        while (c.next()) |x| : (k += 1) if (k == f) {
-            b = x;
-            break;
-        };
-        return it.failCode(code, "unexpected byte sequence starting at index {d}: '\\x{X:0>2}'", .{ f, b & 0xff });
+        return it.failCode(code, "unexpected byte sequence starting at index {d}: '\\x{X:0>2}'", .{ f, data[f] });
     }
-    return .{ .str = r.text };
+    return if (to) more.bytesValue(it, r.text) else .{ .str = r.text };
 }
 
 // The table encodings.

@@ -133,7 +133,7 @@ fn encode(it: *Interp, out: *std.ArrayList(u8), v: Value, depth: u32) Error!void
         .str => |s| try encodeStr(out, s),
         // A tensor goes as its string form, which reads back to the same
         // bits.
-        .tensor => try encodeStr(out, try it.str(v)),
+        .tensor, .bytes => try encodeStr(out, try it.str(v)),
         .list => |l| {
             // A deep list goes as its string form, as in thread.zig.
             if (depth >= 200) return encodeStr(out, try it.str(v));
