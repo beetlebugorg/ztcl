@@ -72,6 +72,7 @@ pub const envcmd = @import("cli/envcmd.zig");
 pub const bugcmd = @import("cli/bugcmd.zig");
 pub const project = @import("cli/project.zig");
 pub const initcmd = @import("cli/initcmd.zig");
+pub const runcmd = @import("cli/runcmd.zig");
 pub const benchcmd = @import("cli/benchcmd.zig");
 pub const usage = @import("cli/usage.zig");
 pub const stripscan = @import("cli/stripscan.zig");
@@ -187,6 +188,7 @@ test {
     _ = buildnative;
     _ = project;
     _ = initcmd;
+    _ = runcmd;
     _ = buildaot;
     _ = stripscan;
     _ = features;
