@@ -92,7 +92,8 @@ fn freeSound(a: std.mem.Allocator, snd: *Sound) void {
 // ---- Values and errors ----
 
 fn real(it: *Interp, v: Value, what: []const u8, lo: f64, hi: f64) Error!f64 {
-    const x = try @import("../cmds.zig").realOf(it, v);
+    const n = v.asNumber() orelse return it.fail("expected floating-point number but got {s}", .{try it.gotText(v)});
+    const x: f64 = if (n == .int) @floatFromInt(n.int) else n.double;
     if (!(x >= lo and x <= hi)) return it.failCode("ZTCL AUDIO VALUE", "bad {s} \"{s}\": must be {d} to {d}", .{ what, try it.str(v), lo, hi });
     return x;
 }
