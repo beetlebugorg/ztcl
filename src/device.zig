@@ -1,7 +1,8 @@
 //! The optional `ztcl::device` command (capability `device`): the
 //! vibration, the haptics, the battery, and the network state of a phone
 //! (docs/dev/device-apis.md, stage 1), and the table, the sink, and the
-//! handles that `ztcl::location` (`location.zig`) shares.
+//! handles that `ztcl::location` (`location.zig`) and `ztcl::motion`
+//! (`motion.zig`) share.
 //!
 //!   ztcl::device vibrate MS | -pattern {ON OFF ON ...}
 //!   ztcl::device haptic light|medium|heavy|success|warning|error
@@ -94,6 +95,24 @@ pub const Locate = struct {
     interval: ?u32 = null,
 };
 
+pub const MotionKind = enum { accelerometer, gyroscope, rotation, heading };
+
+/// A vector in the axes of the device in portrait: m/s² with gravity
+/// for the accelerometer (+9.81 on z with the phone flat and face up),
+/// rad/s for the gyroscope.
+pub const Vector = struct { x: f64, y: f64, z: f64 };
+/// A quaternion of the rotation in the frame east, north, up.
+pub const Quaternion = struct { x: f64, y: f64, z: f64, w: f64 };
+/// Degrees from north. `true` is null while no location is known.
+pub const Heading = struct { magnetic: f64, accuracy: f64, true: ?f64 = null };
+
+/// One reading of a motion sensor, with `time` in milliseconds of the
+/// uptime of the device.
+pub const Motion = struct {
+    time: i64,
+    value: union(MotionKind) { accelerometer: Vector, gyroscope: Vector, rotation: Quaternion, heading: Heading },
+};
+
 /// One reading of a handle, from the host.
 pub const Reading = union(enum) {
     battery: Battery,
@@ -101,6 +120,7 @@ pub const Reading = union(enum) {
     location: Location,
     permission: Permission,
     failure: Failure,
+    motion: Motion,
 };
 
 /// The table of the embedder. Each function gives false, or null, when
@@ -124,6 +144,11 @@ pub const Host = struct {
     /// `failure` for `handle`. The host asks for the permission when it
     /// is undetermined; a denial is the failure `denied`.
     locate: ?*const fn (ctx: ?*anyopaque, sink: *Sink, handle: u32, what: Locate) bool = null,
+    /// True when the device has the sensor `kind`.
+    motion_has: ?*const fn (ctx: ?*anyopaque, kind: MotionKind) bool = null,
+    /// Starts to post a `motion` reading of `kind` for `handle` about
+    /// each `interval` milliseconds.
+    motion: ?*const fn (ctx: ?*anyopaque, sink: *Sink, handle: u32, kind: MotionKind, interval: u32) bool = null,
 };
 
 /// The longest wait of the event loop while a watch is active.
@@ -334,6 +359,21 @@ fn locationDict(it: *Interp, l: Location) Error!Value {
     return value.newList(it.alloc(), items.items);
 }
 
+fn motionDict(it: *Interp, m: Motion) Error!Value {
+    var items: std.ArrayList(Value) = .empty;
+    const a = it.alloc();
+    switch (m.value) {
+        .accelerometer, .gyroscope => |v| try items.appendSlice(a, &.{ .{ .str = "x" }, .{ .double = v.x }, .{ .str = "y" }, .{ .double = v.y }, .{ .str = "z" }, .{ .double = v.z } }),
+        .rotation => |q| try items.appendSlice(a, &.{ .{ .str = "x" }, .{ .double = q.x }, .{ .str = "y" }, .{ .double = q.y }, .{ .str = "z" }, .{ .double = q.z }, .{ .str = "w" }, .{ .double = q.w } }),
+        .heading => |h| {
+            try items.appendSlice(a, &.{ .{ .str = "magnetic" }, .{ .double = h.magnetic }, .{ .str = "accuracy" }, .{ .double = h.accuracy } });
+            if (h.true) |t| try items.appendSlice(a, &.{ .{ .str = "true" }, .{ .double = t } });
+        },
+    }
+    try items.appendSlice(a, &.{ .{ .str = "time" }, .{ .int = m.time } });
+    return value.newList(a, items.items);
+}
+
 pub fn readingDict(it: *Interp, r: Reading) Error!Value {
     return switch (r) {
         .battery => |b| batteryDict(it, b),
@@ -341,6 +381,7 @@ pub fn readingDict(it: *Interp, r: Reading) Error!Value {
         .location => |l| locationDict(it, l),
         .permission => |p| value.newList(it.alloc(), &.{ .{ .str = "permission" }, .{ .str = @tagName(p) } }),
         .failure => |f| value.newList(it.alloc(), &.{ .{ .str = "error" }, .{ .str = @tagName(f) } }),
+        .motion => |m| motionDict(it, m),
     };
 }
 

@@ -1082,6 +1082,11 @@ sub: ztcl::meter run NAME SCRIPT | Runs a script in the current interpreter and 
 sub: ztcl::meter record NAME ?-tenant TEXT? ?-script TEXT? ?-sign? ?-key SEED? | Gives the usage record of a meter: one line of JSON in a hash chain.
 sub: ztcl::meter verify RECORD PUBLICKEY | Checks the signature of a record.
 sub: ztcl::meter pubkey SEED | Gives the hex public key of a seed.
+== ztcl::motion
+syn: ztcl::motion SUBCOMMAND ?ARG ...?
+sub: ztcl::motion has accelerometer|gyroscope|rotation|heading | Tells whether the device has a sensor.
+sub: ztcl::motion watch accelerometer|gyroscope|rotation|heading ?-interval MS? -command SCRIPT | Runs a script at each reading of a sensor.
+sub: ztcl::motion cancel HANDLE | Stops a watch.
 == ztcl::notify
 syn: ztcl::notify TITLE ?-subtitle TEXT? ?-body TEXT?
 opt: -subtitle TEXT | Gives the subtitle, 0 to 256 bytes.

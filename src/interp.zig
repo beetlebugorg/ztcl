@@ -1295,7 +1295,8 @@ pub const Capability = enum(u32) {
     /// `Interp.device_host` (docs/dev/device-apis.md). The user's
     /// permission of the OS comes first.
     location = 8388608,
-    /// The motion sensors of the device: a later stage.
+    /// `ztcl::motion`: the motion sensors and the heading of the device,
+    /// within `Interp.device_host` (docs/dev/device-apis.md).
     sensors = 16777216,
     /// The audio out of the device: a later stage.
     audio = 33554432,
@@ -2374,6 +2375,7 @@ pub const Interp = struct {
         if ((comptime features.on("notify")) and (new & @backingInt(Capability.notify) != 0)) try @import("notify.zig").register(it);
         if ((comptime features.on("device")) and (new & @backingInt(Capability.device) != 0)) try @import("device.zig").register(it);
         if ((comptime features.on("location")) and (new & @backingInt(Capability.location) != 0)) try @import("location.zig").register(it);
+        if ((comptime features.on("motion")) and (new & @backingInt(Capability.sensors) != 0)) try @import("motion.zig").register(it);
         if ((comptime features.on("vm")) and (new & @backingInt(Capability.vm) != 0)) try @import("microvm.zig").register(it);
         if ((comptime features.on("meter")) and (new & @backingInt(Capability.meter) != 0)) try it.register("ztcl::meter", @import("metercmd.zig").cmdMeter);
         if ((comptime features.on("meter")) and (new & @backingInt(Capability.meter) != 0)) try it.register("ztcl::gc", @import("gccmd.zig").cmdGc);
