@@ -146,11 +146,12 @@ def svg(theme, fam, title, tasks, env, missing):
         y += h
     H = y + 8
     cpu = env.get("cpu", "").split(",")[0].replace("(R)", "").replace("(TM)", "").split(" CPU @")[0]
+    na = " n/a: no program for the task." if any((task, k) in missing for task in names for k, _ in LANGS) else ""
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" font-family="{font}" role="img">',
            f'<title>{esc(title)}: ztcl against Tcl 8.6, Python, Go, and Zig</title>',
            f'<rect width="{W}" height="{H}" fill="{t["bg"]}"/>',
            f'<text x="0" y="20" font-size="19" font-weight="700" fill="{t["fg"]}">{esc(title)}</text>',
-           f'<text x="0" y="40" font-size="12" fill="{t["muted"]}">The median of {rr} runs of the whole process. {esc(cpu)}, {esc(env.get("date", "")[:10])}. n/a: no program for the task.</text>']
+           f'<text x="0" y="40" font-size="12" fill="{t["muted"]}">The median of {rr} runs of the whole process. {esc(cpu)}, {esc(env.get("date", "")[:10])}.{na}</text>']
     out += body
     out.append("</svg>")
     return "\n".join(out) + "\n"
