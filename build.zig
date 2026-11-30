@@ -116,6 +116,11 @@ pub fn build(b: *std.Build) void {
     const vm_fetch = b.option(bool, "vm-fetch", "Give the runner the download of ztcl::vm image fetch (std.http)") orelse false;
     gc_options.addOption(bool, "vm_fetch", vm_fetch);
     lib_options.addOption(bool, "vm_fetch", vm_fetch);
+    // The observe service of `ztcl top` (src/observe.zig). With it off,
+    // `--observe` gives an error and the code is out of the binary.
+    const observe_on = b.option(bool, "observe", "Build the observe service of --observe and ztcl top") orelse true;
+    gc_options.addOption(bool, "observe", observe_on);
+    lib_options.addOption(bool, "observe", observe_on);
     const tsan_plant = b.option(bool, "tsan-plant", "Plant a race for the ThreadSanitizer check") orelse false;
     gc_options.addOption(bool, "tsan_plant", tsan_plant);
     lib_options.addOption(bool, "tsan_plant", tsan_plant);

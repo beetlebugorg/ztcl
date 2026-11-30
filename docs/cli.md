@@ -19,6 +19,7 @@ usage: ztcl [flags] script.tcl [flags] [script.tcl ...]
        ztcl build [options] -o OUT script.tcl ...    make one program file from scripts
        ztcl compile [options] -o OUT ...             compile to WebAssembly
        ztcl bench [options] [FILE ...]               run benchmarks
+       ztcl top [--json] PID|ADDRESS                 the threads of a program with --observe
        ztcl doc NAME | -all                          the synopsis and the options of a command
        ztcl bug [--print]                            start a bug report
 A subcommand prints its own usage: ztcl SUBCOMMAND --help
@@ -55,6 +56,7 @@ The run:
   --repeat N            run each script N times
   --report              print the compute units and the memory at the end
   --fake-device         fixed answers for ztcl::device, location, motion, and audio
+  --observe[=ADDRESS]   serve the observe panel (ztcl top) on a local socket
 
 The collector and the JIT:
   --gc on|off           turn the collector on or off
@@ -166,6 +168,18 @@ Run the bench procs of `*_bench.tcl` files.
 
 ```text
 usage: ztcl bench ?runner flags? ?-run PATTERN? ?-count N? ?-time DURATION? ?-json? ?-compare OLD.json? ?FILE ...?
+```
+
+## ztcl top
+
+Show the interpreters and the threads of a program that runs with `--observe`. See [Observe a running program](observe.md).
+
+```text
+usage: ztcl top [--json] PID|ADDRESS
+The threads of a program that runs with --observe: their state, compute
+units, and memory. PID is the process of the program; ADDRESS is the
+address that --observe=ADDRESS named.
+  --json    print the snapshot of the service as JSON
 ```
 
 ## ztcl doc

@@ -1202,6 +1202,7 @@ pub const Interp = struct {
         // The JIT is on by default where the build and the system have it.
         // `disableJit` turns it off.
         _ = jit_mod.enable(it, .{});
+        @import("observehook.zig").added(it);
     }
 
     /// Makes a child interpreter that uses the heap of `parent`.
@@ -1222,6 +1223,7 @@ pub const Interp = struct {
             root.counter.unfollow(&it.counter);
         }
         try it.start();
+        @import("observehook.zig").added(it);
     }
 
     /// Starts a collection at each Nth allocation. Zero turns the mode off.
@@ -1773,6 +1775,7 @@ pub const Interp = struct {
     }
 
     pub fn deinit(it: *Interp) void {
+        @import("observehook.zig").removed(it);
         @import("probe.zig").dropAll(it);
         @import("meter.zig").deinitInterp(it);
         if (comptime thread_mod.supported) thread_mod.endGroup(it);

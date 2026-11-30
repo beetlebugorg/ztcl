@@ -124,6 +124,7 @@ PAGES = [
     ("docs/debug/slow.md", "debugging/slow/", "Tools", "A slow proc"),
     ("docs/debug/mcp.md", "debugging/mcp/", "Tools", "MCP tools"),
     ("docs/debug/editor.md", "debugging/editor/", "Tools", "A debugger in the editor"),
+    ("docs/observe.md", "observe/", "Tools", "Observe a running program"),
     ("docs/jit.md", "jit/", "Tools", "The JIT"),
     ("docs/typesetting.md", "typesetting/", "Tools", "Typesetting in Tcl"),
     ("docs/pdf.md", "pdf/", "Tools", "PDF documents"),

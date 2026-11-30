@@ -1,0 +1,195 @@
+//! The Linux and macOS form of `localsock.zig`: a Unix socket.
+//!
+//! `Listener.open` binds the path, sets its mode to 0600, and listens; a
+//! connect needs the right to write the file, so only the user connects.
+//! `poll` gives the timeouts. A write uses MSG_NOSIGNAL on Linux, and the
+//! socket of macOS has SO_NOSIGPIPE (`sys.zig`), so a closed peer gives
+//! an error and no signal.
+//!
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const builtin = @import("builtin");
+const Error = @import("localsock.zig").Error;
+const sys = @import("sys.zig");
+const os = sys.os;
+const darwin = builtin.os.tag.isDarwin();
+const at_cwd: i32 = if (darwin) std.c.AT.FDCWD else std.os.linux.AT.FDCWD;
+const Un = if (darwin) std.c.sockaddr.un else std.os.linux.sockaddr.un;
+
+fn ok(rc: usize) bool {
+    return os.errno(rc) == .SUCCESS;
+}
+
+fn z(buf: []u8, path: []const u8) Error![*:0]const u8 {
+    if (path.len + 1 > buf.len) return error.TooLong;
+    @memcpy(buf[0..path.len], path);
+    buf[path.len] = 0;
+    return buf[0..path.len :0].ptr;
+}
+
+fn addr(path: []const u8) Error!Un {
+    var sa = std.mem.zeroes(Un);
+    sa.family = os.AF.UNIX;
+    if (comptime @hasField(Un, "len")) sa.len = @sizeOf(Un);
+    if (path.len >= sa.path.len) return error.TooLong;
+    @memcpy(sa.path[0..path.len], path);
+    return sa;
+}
+
+pub const Listener = struct {
+    fd: i32,
+    /// A pipe that `wake` writes, so a wait in `accept` ends at once.
+    wake_fds: [2]i32 = .{ -1, -1 },
+    path: [256]u8 = undefined,
+    path_len: usize = 0,
+
+    /// Binds `path` with mode 0600 and listens. A socket file that a
+    /// past process left at the path goes away first.
+    pub fn open(path: []const u8) Error!Listener {
+        const sa = try addr(path);
+        var buf: [256]u8 = undefined;
+        const p = try z(&buf, path);
+        _ = os.unlinkat(at_cwd, p, 0);
+        const rc = os.socket(os.AF.UNIX, os.SOCK.STREAM | os.SOCK.CLOEXEC, 0);
+        if (!ok(rc)) return error.Failed;
+        const fd: i32 = @intCast(rc);
+        errdefer _ = os.close(fd);
+        if (!ok(os.bind(fd, @ptrCast(&sa), @sizeOf(Un)))) return error.Failed;
+        errdefer _ = os.unlinkat(at_cwd, p, 0);
+        const mode_rc = if (darwin) os.fchmodat2(at_cwd, p, 0o600, 0) else os.fchmodat(at_cwd, p, 0o600);
+        if (!ok(mode_rc)) return error.Failed;
+        if (!ok(os.listen(fd, 8))) return error.Failed;
+        var l: Listener = .{ .fd = fd, .path_len = path.len };
+        if (!ok(os.pipe2(&l.wake_fds, .{ .CLOEXEC = true }))) return error.Failed;
+        @memcpy(l.path[0..path.len], path);
+        return l;
+    }
+
+    /// The next client, or null when none came in `ms` milliseconds.
+    pub fn accept(l: *Listener, ms: i32) Error!?Conn {
+        var pfd = [2]os.pollfd{
+            .{ .fd = l.fd, .events = os.POLL.IN, .revents = 0 },
+            .{ .fd = l.wake_fds[0], .events = os.POLL.IN, .revents = 0 },
+        };
+        const n = os.poll(&pfd, 2, ms);
+        if (!ok(n) or n == 0 or pfd[1].revents != 0 or pfd[0].revents == 0) return null;
+        var sa: os.sockaddr = undefined;
+        var len: os.socklen_t = @sizeOf(os.sockaddr);
+        const rc = os.accept4(l.fd, &sa, &len, os.SOCK.CLOEXEC);
+        if (!ok(rc)) return null;
+        return .{ .fd = @intCast(rc) };
+    }
+
+    /// Ends a wait of `accept` in another thread, and each later one.
+    pub fn wake(l: *Listener) void {
+        const b = [1]u8{1};
+        _ = os.write(l.wake_fds[1], &b, 1);
+    }
+
+    /// Closes the socket and removes its file.
+    pub fn close(l: *Listener) void {
+        _ = os.close(l.fd);
+        _ = os.close(l.wake_fds[0]);
+        _ = os.close(l.wake_fds[1]);
+        var buf: [256]u8 = undefined;
+        if (z(&buf, l.path[0..l.path_len])) |p| {
+            _ = os.unlinkat(at_cwd, p, 0);
+        } else |_| {}
+    }
+};
+
+pub const Conn = struct {
+    fd: i32,
+
+    /// The bytes read, at most `buf.len`; 0 at the end.
+    pub fn read(c: *Conn, buf: []u8) Error!usize {
+        const rc = os.read(c.fd, buf.ptr, buf.len);
+        if (!ok(rc)) return error.Failed;
+        return rc;
+    }
+
+    pub fn write(c: *Conn, bytes: []const u8) Error!usize {
+        const flags: u32 = if (darwin) 0 else std.os.linux.MSG.NOSIGNAL;
+        const rc = os.sendto(c.fd, bytes.ptr, bytes.len, flags, null, 0);
+        if (!ok(rc) or rc == 0) return error.Failed;
+        return rc;
+    }
+
+    /// True when a read does not block: data or the end came in `ms`.
+    pub fn wait(c: *Conn, ms: i32) bool {
+        var pfd = [1]os.pollfd{.{ .fd = c.fd, .events = os.POLL.IN, .revents = 0 }};
+        const n = os.poll(&pfd, 1, ms);
+        return ok(n) and n > 0;
+    }
+
+    pub fn close(c: *Conn) void {
+        _ = os.close(c.fd);
+    }
+};
+
+pub fn connect(path: []const u8) Error!Conn {
+    const sa = try addr(path);
+    const rc = os.socket(os.AF.UNIX, os.SOCK.STREAM | os.SOCK.CLOEXEC, 0);
+    if (!ok(rc)) return error.Failed;
+    const fd: i32 = @intCast(rc);
+    errdefer _ = os.close(fd);
+    if (!ok(os.connect(fd, @ptrCast(&sa), @sizeOf(Un)))) return error.Failed;
+    return .{ .fd = fd };
+}
+
+/// Makes `dir` with mode 0700 when it does not exist.
+fn makeDir(dir: []const u8) void {
+    var buf: [256]u8 = undefined;
+    const p = z(&buf, dir) catch return;
+    _ = os.mkdirat(at_cwd, p, 0o700);
+}
+
+/// Writes `bytes` to a new file `path` of mode 0600, in a folder
+/// that it makes with mode 0700. A file at the path goes away first.
+pub fn writeSecret(path: []const u8, bytes: []const u8) Error!void {
+    if (std.fs.path.dirname(path)) |d| makeDir(d);
+    var buf: [256]u8 = undefined;
+    const p = try z(&buf, path);
+    _ = os.unlinkat(at_cwd, p, 0);
+    const rc = os.openat(at_cwd, p, .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = true, .NOFOLLOW = true, .CLOEXEC = true }, 0o600);
+    if (!ok(rc)) return error.Failed;
+    const fd: i32 = @intCast(rc);
+    defer _ = os.close(fd);
+    var off: usize = 0;
+    while (off < bytes.len) {
+        const w = os.write(fd, bytes[off..].ptr, bytes.len - off);
+        if (!ok(w) or w == 0) return error.Failed;
+        off += w;
+    }
+}
+
+/// Reads at most `buf.len` bytes of the file `path`.
+pub fn readSecret(path: []const u8, buf: []u8) Error![]u8 {
+    var pb: [256]u8 = undefined;
+    const p = try z(&pb, path);
+    const rc = os.openat(at_cwd, p, .{ .ACCMODE = .RDONLY, .NOFOLLOW = true, .CLOEXEC = true }, 0);
+    if (!ok(rc)) return error.Failed;
+    const fd: i32 = @intCast(rc);
+    defer _ = os.close(fd);
+    var n: usize = 0;
+    while (n < buf.len) {
+        const r = os.read(fd, buf[n..].ptr, buf.len - n);
+        if (!ok(r)) return error.Failed;
+        if (r == 0) break;
+        n += r;
+    }
+    return buf[0..n];
+}
+
+/// The id of the process.
+pub fn pid() u32 {
+    return @intCast(os.getpid());
+}
+
+/// Removes the file `path`; a missing file is no error.
+pub fn remove(path: []const u8) void {
+    var buf: [256]u8 = undefined;
+    const p = z(&buf, path) catch return;
+    _ = os.unlinkat(at_cwd, p, 0);
+}
