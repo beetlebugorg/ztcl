@@ -407,7 +407,8 @@ pub fn toBytes(it: *Interp, s: []const u8) Error![]const u8 {
             i += 1;
             continue;
         }
-        const cp = std.unicode.utf8Decode(s[i .. i + n]) catch {
+        // A surrogate half is one character, as in `encoding`.
+        const cp = std.unicode.wtf8Decode(s[i .. i + n]) catch {
             out[o] = c;
             o += 1;
             i += 1;
@@ -425,13 +426,24 @@ pub fn toBytes(it: *Interp, s: []const u8) Error![]const u8 {
 /// the lookup.
 const bytes_form_min = 256;
 
-/// `fromBytes` for a result of `binary`: `b` does not change after the
-/// call, so the string keeps it as its byte form, and a later `toBytes`
-/// of the string has no conversion.
-fn fromBytesKept(it: *Interp, b: []const u8) Error![]const u8 {
-    const s = try fromBytes(it, b);
-    if (s.ptr != b.ptr and s.len >= bytes_form_min) it.heap.putBytes(s, b);
-    return s;
+/// The bytes of a value: the bytes of a byte array with no copy, or the
+/// bytes of the string form (`toBytes`).
+pub fn bytesOf(it: *Interp, v: Value) Error![]const u8 {
+    if (v == .bytes) return v.bytes.data;
+    return toBytes(it, try it.str(v));
+}
+
+/// A byte array value of `b`, a result of `binary`. `b` must not change
+/// after the call.
+pub fn bytesValue(it: *Interp, b: []const u8) Error!Value {
+    if (b.len == 0) return Value.empty;
+    return value.newBytes(it.alloc(), b);
+}
+
+/// A byte array value of `b`, which has no byte of 0x80 or more.
+fn asciiValue(it: *Interp, b: []const u8) Error!Value {
+    if (b.len == 0) return Value.empty;
+    return value.newAsciiBytes(it.alloc(), b);
 }
 
 /// The string of bytes: a byte above 127 becomes the character with
@@ -529,7 +541,7 @@ fn binaryFormat(it: *Interp, argv: []const Value) Error!Value {
         const v = argv[arg];
         arg += 1;
         if (f.type == 'a' or f.type == 'A') {
-            const bytes = try toBytes(it, try it.str(v));
+            const bytes = try bytesOf(it, v);
             const n = if (f.star) bytes.len else f.count orelse 1;
             try out.appendSlice(a, bytes[0..@min(n, bytes.len)]);
             if (n > bytes.len) try out.appendNTimes(a, if (f.type == 'a') 0 else ' ', n - bytes.len);
@@ -573,13 +585,13 @@ fn binaryFormat(it: *Interp, argv: []const Value) Error!Value {
             }
         }
     }
-    return .{ .str = try fromBytesKept(it, out.items) };
+    return bytesValue(it, out.items);
 }
 
 fn binaryScan(it: *Interp, argv: []const Value) Error!Value {
     if (argv.len < 4) return it.wrongArgs("binary scan value formatString ?varName ...?");
     const a = it.alloc();
-    const data = try toBytes(it, try it.str(argv[2]));
+    const data = try bytesOf(it, argv[2]);
     const fmt = try it.str(argv[3]);
     var arg: usize = 4;
     var pos: usize = 0;
@@ -611,7 +623,7 @@ fn binaryScan(it: *Interp, argv: []const Value) Error!Value {
             var bytes = data[at .. at + n];
             if (f.type == 'A') bytes = std.mem.trimEnd(u8, bytes, " \x00");
             if (c_string) bytes = bytes[0 .. std.mem.indexOfScalar(u8, bytes, 0) orelse bytes.len];
-            try it.setVar(name, .{ .str = try fromBytes(it, bytes) });
+            try it.setVar(name, try bytesValue(it, bytes));
             at += n;
             done += 1;
             continue;
@@ -701,7 +713,7 @@ fn uuCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
         } else return it.fail("bad option \"{s}\": must be -strict", .{o});
     }
     // The data is a string of bytes for the two directions, as in Tcl.
-    const data = try toBytes(it, try it.str(argv[argv.len - 1]));
+    const data = try bytesOf(it, argv[argv.len - 1]);
     var out: std.ArrayList(u8) = .empty;
     if (encode) {
         const bytes = data;
@@ -724,7 +736,7 @@ fn uuCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
             try out.appendSlice(a, wrap);
             k += n;
         }
-        return .{ .str = out.items };
+        return if (isAscii(wrap)) asciiValue(it, out.items) else .{ .str = out.items };
     }
     var pos: usize = 0;
     while (pos < data.len) {
@@ -772,7 +784,7 @@ fn uuCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
             if (strict and (data[pos] < ' ' or data[pos] > '`')) return it.fail("invalid uuencode character \"{c}\" at position {d}", .{ data[pos], pos });
         }
     }
-    return .{ .str = try fromBytesKept(it, out.items) };
+    return bytesValue(it, out.items);
 }
 
 const b64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -824,7 +836,7 @@ fn binaryCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
         } else return it.fail("bad option \"{s}\": must be -strict", .{o});
     }
     // The data is a string of bytes for the two directions, as in Tcl.
-    const data = try toBytes(it, try it.str(argv[argv.len - 1]));
+    const data = try bytesOf(it, argv[argv.len - 1]);
     var out: std.ArrayList(u8) = .empty;
     if (encode) {
         const bytes = data;
@@ -832,10 +844,10 @@ fn binaryCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
             const hex = try a.alloc(u8, bytes.len * 2);
             const did = if (simd64()) b64_simd.hexEncode(hex, bytes) else 0;
             for (bytes[did..], did..) |b, k| hex[2 * k ..][0..2].* = .{ hex_digits[b >> 4], hex_digits[b & 15] };
-            return .{ .str = hex };
+            return asciiValue(it, hex);
         }
         const text = try encode64(a, bytes);
-        if (maxlen == 0 or text.len <= maxlen) return .{ .str = text };
+        if (maxlen == 0 or text.len <= maxlen) return asciiValue(it, text);
         // The lines of `maxlen` characters, with `wrap` after each full
         // line but the last.
         const breaks = (text.len - 1) / maxlen;
@@ -851,7 +863,7 @@ fn binaryCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
                 o += wrap.len;
             }
         }
-        return .{ .str = wrapped };
+        return if (isAscii(wrap)) asciiValue(it, wrapped) else .{ .str = wrapped };
     }
     if (is_hex) {
         const hbuf = try a.alloc(u8, data.len / 2);
@@ -872,7 +884,7 @@ fn binaryCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
         }
         // Tcl drops a last digit that has no pair, also with -strict.
         out.items = hbuf[0..made];
-        return .{ .str = try fromBytesKept(it, out.items) };
+        return bytesValue(it, out.items);
     }
     // Each four characters give three bytes at most.
     const buf = try a.alloc(u8, data.len / 4 * 3 + 3);
@@ -945,7 +957,7 @@ fn binaryCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
             break;
         }
     }
-    return .{ .str = try fromBytesKept(it, buf[0..made]) };
+    return bytesValue(it, buf[0..made]);
 }
 
 fn badBase64(it: *Interp, data: []const u8, pos: usize) Error {

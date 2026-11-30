@@ -523,6 +523,13 @@ pub fn numberOf(it: *Interp, v: Value) Error!?Value {
         if (cur.list.len != 1) return null;
         cur = cur.list.items()[0];
     }
+    // A byte of 0x80 or more is not part of a number, in the bytes and
+    // in their UTF-8 text, so the bytes parse as the text.
+    if (cur == .bytes) {
+        // A copy first: the new union overlaps the old one.
+        const d = cur.bytes.data;
+        cur = .{ .str = d };
+    }
     switch (cur) {
         .int, .double => return cur,
         .str => |s| {
@@ -533,7 +540,7 @@ pub fn numberOf(it: *Interp, v: Value) Error!?Value {
             return cur.asNumber();
         },
         .tensor => return null,
-        .list => unreachable,
+        .list, .bytes => unreachable,
     }
 }
 
@@ -888,14 +895,28 @@ pub fn intOp(it: *Interp, op: BinOp, x: i64, y: i64) Error!Value {
     }
 }
 
+/// The order of the string forms of `x` and `y`. Two byte arrays compare
+/// their bytes: the order of the bytes is the order of the UTF-8 texts.
+/// The text of a byte array is not made for the compare.
+pub fn textOrder(it: *Interp, x: Value, y: Value) Error!std.math.Order {
+    // A byte array and a string compare with no string form of the
+    // byte array.
+    if (x == .bytes) {
+        if (y == .bytes) return value.orderBytes(x.bytes.data, y.bytes.data);
+        if (x.bytes.str == null) return value.orderBytesText(x.bytes.data, try it.str(y));
+    } else if (y == .bytes and y.bytes.str == null) {
+        return value.orderBytesText(y.bytes.data, try it.str(x)).invert();
+    }
+    return value.orderBytes(try it.str(x), try it.str(y));
+}
+
 pub fn binaryOp(it: *Interp, op: BinOp, x: Value, y: Value) Error!Value {
     switch (op) {
         .streq, .strne => {
-            const same = std.mem.eql(u8, try it.str(x), try it.str(y));
-            return b2v(same == (op == .streq));
+            return b2v((try textOrder(it, x, y) == .eq) == (op == .streq));
         },
         .strlt, .strgt, .strle, .strge => {
-            const order = std.mem.order(u8, try it.str(x), try it.str(y));
+            const order = try textOrder(it, x, y);
             return b2v(switch (op) {
                 .strlt => order == .lt,
                 .strgt => order == .gt,
@@ -929,7 +950,7 @@ pub fn binaryOp(it: *Interp, op: BinOp, x: Value, y: Value) Error!Value {
                     order = std.math.order(fx, fy);
                 }
             } else {
-                order = std.mem.order(u8, try it.str(x), try it.str(y));
+                order = try textOrder(it, x, y);
             }
             return b2v(switch (op) {
                 .lt => order == .lt,

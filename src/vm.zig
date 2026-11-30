@@ -1818,6 +1818,12 @@ fn slowLappend(it: *Interp, name: []const u8, v: Value) Error!Value {
 /// bench/strbuild.tcl 3.5 % longer.
 inline fn appendValues(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, slot: u32, vals: []const Value) Error!Value {
     const found = readCell(named, it, f, code, slot);
+    if (found != null and found.?.v == .val) {
+        if (try cmds.appendBytes(it, found.?.v.val, vals)) |out| {
+            found.?.v = .{ .val = out };
+            return out;
+        }
+    }
     if (found == null or found.?.v != .val or found.?.v.val != .str) {
         const argv = [_]Value{ .{ .str = "append" }, .{ .str = code.names[slot] }, try concatValues(it, vals) };
         return cmds.cmdAppend(it, &argv, null);
@@ -2174,7 +2180,7 @@ pub inline fn opStringLength(comptime named: bool, it: *Interp, f: *Frame, code:
     _ = .{ named, f, code, i };
     // A copy first: the new union overlaps the old one.
     const v = stack[sp - 1];
-    const n = cmds.charCountOf(it, try it.str(v));
+    const n = try cmds.lengthOf(it, v);
     stack[sp - 1] = .{ .int = @intCast(n) };
 }
 

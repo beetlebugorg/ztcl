@@ -76,11 +76,10 @@ pub const Xform = struct {
         words[x.prefix.len + 1] = .{ .str = x.name };
         if (data) |d| {
             // A copy: the buffers of the channel change after the call.
-            const t = try more.fromBytes(it, d);
-            words[x.prefix.len + 2] = .{ .str = if (t.ptr == d.ptr) try it.alloc().dupe(u8, t) else t };
+            words[x.prefix.len + 2] = try more.bytesValue(it, try it.alloc().dupe(u8, d));
         }
         const got = try it.callWords(words);
-        return more.toBytes(it, try it.str(got));
+        return more.bytesOf(it, got);
     }
 
     fn readBelow(x: *Xform, buf: []u8) Error!usize {

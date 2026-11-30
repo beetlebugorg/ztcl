@@ -499,7 +499,7 @@ fn cmdPerm(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// unsigned byte times SCALE.
 fn cmdFrombytes(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 3 or argv.len > 5) return it.wrongArgs("ztcl::tensor frombytes bytes shape ?scale? ?dtype?");
-    const b = try more.toBytes(it, try it.str(argv[1]));
+    const b = try more.bytesOf(it, argv[1]);
     const dims = try shapeOf(it, argv[2]);
     const scale: f64 = if (argv.len >= 4) try number(it, argv[3]) else 1.0;
     const dt: DType = if (argv.len == 5) try dtypeOf(it, argv[4]) else .f32;
@@ -518,7 +518,7 @@ fn cmdRaw(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 3, "raw dtype shape bytes");
     const dt = try dtypeOf(it, argv[1]);
     const dims = try shapeOf(it, argv[2]);
-    const b = try more.toBytes(it, try it.str(argv[3]));
+    const b = try more.bytesOf(it, argv[3]);
     const t = try newT(it, dt, dims.slice());
     if (b.len != t.bytes().len) {
         return fail(it, "tensor raw: the shape {{{s}}} of {s} needs {d} bytes, and the value has {d}", .{ try dimsText(it, dims.slice()), dt.name(), t.bytes().len, b.len });
@@ -554,7 +554,7 @@ fn cmdBytes(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 1, "bytes tensor");
     const t = try tensorOf(it, argv[1]);
     try cmds.chargeWork(it, t.bytes().len * 2);
-    return .{ .str = try more.fromBytes(it, t.bytes()) };
+    return more.bytesValue(it, t.bytes());
 }
 
 // ---- Facts ----
@@ -927,7 +927,7 @@ fn cmdFromrows(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const b: []const u8 = if (r == .tensor) blk: {
             if (r.tensor.dtype != dt or !std.mem.eql(u32, r.tensor.dims(), tail.slice())) return fail(it, "tensor fromrows: row {d} differs in dtype or shape", .{i});
             break :blk r.tensor.bytes();
-        } else try more.toBytes(it, try it.str(r));
+        } else try more.bytesOf(it, r);
         if (b.len != rb) return fail(it, "tensor fromrows: row {d} has {d} bytes, and a row needs {d}", .{ i, b.len, rb });
         @memcpy(o.data[i * rb ..][0..rb], b);
     }

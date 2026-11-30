@@ -1,7 +1,7 @@
 //! Values of the Tcl interpreter.
 //!
-//! A value is an integer, a double, a string, a list, or a tensor
-//! (`tensor/value.zig`). Each kind has
+//! A value is an integer, a double, a string, a list, a tensor
+//! (`tensor/value.zig`), or a byte array (`Bytes`). Each kind has
 //! one exact string form, and `toStr` makes that string only on demand.
 //! A script cannot see the kind: `toStr` of a value, parsed again, gives
 //! an equal value.
@@ -36,6 +36,9 @@ pub const Value = union(enum) {
     /// A typed buffer of numbers. The tag comes last, so the tags of the
     /// other kinds keep their numbers (`jit/layout.zig`).
     tensor: *Tensor,
+    /// A byte array: one character from U+0000 to U+00FF for each byte.
+    /// It comes after the tensor for the same reason.
+    bytes: *Bytes,
 
     pub const empty: Value = .{ .str = "" };
 
@@ -58,6 +61,7 @@ pub const Value = union(enum) {
             .double => |d| formatDouble(a, d),
             .list => |l| listToString(a, l.items()),
             .tensor => |t| t.text(a),
+            .bytes => |b| b.text(a),
         };
     }
 
@@ -69,6 +73,9 @@ pub const Value = union(enum) {
             .str => |s| parseInt(s),
             .list => |l| if (l.len == 1) l.items()[0].asInt() else null,
             .tensor => null,
+            // A byte of 0x80 or more is not part of a number, in the
+            // bytes and in their UTF-8 text.
+            .bytes => |b| parseInt(b.data),
         };
     }
 
@@ -83,6 +90,7 @@ pub const Value = union(enum) {
             },
             .list => |l| return if (l.len == 1) l.items()[0].asNumber() else null,
             .tensor => return null,
+            .bytes => |b| return (Value{ .str = b.data }).asNumber(),
         }
     }
 
@@ -97,6 +105,7 @@ pub const Value = union(enum) {
             },
             .str => |s| return parseList(a, s),
             .tensor => |t| return tensorItems(a, t),
+            .bytes => |b| return parseList(a, try b.text(a)),
         }
     }
 
@@ -113,10 +122,163 @@ pub const Value = union(enum) {
         return switch (v) {
             .str => |s| s.len == 0,
             .list => |l| l.len == 0,
+            .bytes => |b| b.data.len == 0,
             else => false,
         };
     }
 };
+
+/// A byte array, the form of binary data, as the byte array of Tcl. The
+/// bytes do not change after the value is made, so a copy of the value is
+/// a copy of the pointer, and a slice of the bytes can be a new value
+/// with the same block. The bytes are in a block with an alignment of 1,
+/// so a scan of the collector does not read them.
+///
+/// The string form has the character with the number of each byte. It
+/// is made at the first `text` call with the heap of the interpreter, and
+/// is kept. Bytes with no byte of 0x80 or more are their own text.
+pub const Bytes = struct {
+    data: []const u8,
+    /// The string form, after the first `text` call.
+    str: ?[]const u8 = null,
+    /// The `ptr` of the allocator that made the value: the heap of its
+    /// interpreter. `text` keeps a text only in that allocator.
+    owner: ?*anyopaque = null,
+
+    pub fn text(b: *Bytes, a: Allocator) Allocator.Error![]const u8 {
+        if (b.str) |s| return s;
+        const s = try bytesToUtf8(a, b.data);
+        if (b.owner == a.ptr) b.str = s;
+        return s;
+    }
+
+    /// The byte count of the string form.
+    pub fn textLen(b: *const Bytes) usize {
+        if (b.str) |s| return s.len;
+        return b.data.len + highCount(b.data);
+    }
+};
+
+/// The order of two byte strings. Blocks of 32 bytes compare as vectors
+/// until the first block with a difference.
+pub fn orderBytes(x: []const u8, y: []const u8) std.math.Order {
+    const V = @Vector(32, u8);
+    const n = @min(x.len, y.len);
+    var i: usize = 0;
+    while (i + 32 <= n) : (i += 32) {
+        const vx: V = x[i..][0..32].*;
+        const vy: V = y[i..][0..32].*;
+        if (!@reduce(.And, vx == vy)) break;
+    }
+    return std.mem.order(u8, x[i..], y[i..]);
+}
+
+/// The order of the UTF-8 text of the bytes `d` and the string `s`, as
+/// `std.mem.order` of the two texts, with no text of `d`.
+pub fn orderBytesText(d: []const u8, s: []const u8) std.math.Order {
+    var i: usize = 0;
+    var j: usize = 0;
+    while (i < d.len) : (i += 1) {
+        const t = byteText(d[i]);
+        for (t) |b| {
+            if (j == s.len) return .gt;
+            if (b != s[j]) return std.math.order(b, s[j]);
+            j += 1;
+        }
+    }
+    return if (j == s.len) .eq else .lt;
+}
+
+/// The UTF-8 text of the character with the number `c`, with no
+/// allocation.
+pub fn byteText(c: u8) []const u8 {
+    const t = &byte_texts[c];
+    return t[0 .. @as(usize, 1) + (c >> 7)];
+}
+
+const byte_texts: [256][2]u8 = blk: {
+    var t: [256][2]u8 = undefined;
+    for (0..256) |c| t[c] = if (c < 0x80) .{ c, 0 } else .{ 0xC0 | (c >> 6), 0x80 | (c & 63) };
+    break :blk t;
+};
+
+/// A byte array value of `data`. `data` must not change after the call.
+pub fn newBytes(a: Allocator, data: []const u8) Allocator.Error!Value {
+    const b = try a.create(Bytes);
+    b.* = .{ .data = data, .owner = a.ptr };
+    return .{ .bytes = b };
+}
+
+/// A byte array value of `data`, which has no byte of 0x80 or more: the
+/// bytes are also the string form.
+pub fn newAsciiBytes(a: Allocator, data: []const u8) Allocator.Error!Value {
+    const b = try a.create(Bytes);
+    b.* = .{ .data = data, .str = data, .owner = a.ptr };
+    return .{ .bytes = b };
+}
+
+/// The count of bytes of 0x80 or more, 32 at a time.
+pub fn highCount(raw: []const u8) usize {
+    const V = @Vector(32, u8);
+    const top: V = @splat(0x80);
+    var high: usize = 0;
+    var i: usize = 0;
+    while (i + 32 <= raw.len) : (i += 32) {
+        const v: V = raw[i..][0..32].*;
+        high += @popCount(@as(u32, @bitCast(v >= top)));
+    }
+    for (raw[i..]) |b| high += b >> 7;
+    return high;
+}
+
+/// The UTF-8 text of bytes with one character for each byte. A first
+/// pass counts the bytes of 0x80 or more for the exact size of the
+/// output. Bytes with no such byte are their own text, with no copy. A
+/// block of 32 bytes below 0x80 goes to the output as it is. The other
+/// bytes go through a loop with no branch on the byte.
+pub fn bytesToUtf8(a: Allocator, raw: []const u8) Allocator.Error![]const u8 {
+    const high = highCount(raw);
+    if (high == 0) return raw;
+    // One byte more: the loop writes the second byte of each input byte.
+    const out = try a.alloc(u8, raw.len + high + 1);
+    return out[0..writeUtf8(out, raw)];
+}
+
+/// Appends the UTF-8 text of the bytes `raw` to `list`.
+pub fn appendBytesText(a: Allocator, list: *std.ArrayList(u8), raw: []const u8) Allocator.Error!void {
+    const n = raw.len + highCount(raw);
+    try list.ensureUnusedCapacity(a, n + 1);
+    const at = list.items.len;
+    list.items.len += writeUtf8(list.allocatedSlice()[at..], raw);
+}
+
+/// Writes the UTF-8 text of `raw` to `out`, which has room for the text
+/// and one byte more. Gives the byte count of the text.
+fn writeUtf8(out: []u8, raw: []const u8) usize {
+    const V = @Vector(32, u8);
+    var o: usize = 0;
+    var i: usize = 0;
+    while (i < raw.len) {
+        const n = @min(32, raw.len - i);
+        if (n == 32) {
+            const v: V = raw[i..][0..32].*;
+            if (@reduce(.Max, v) < 0x80) {
+                @memcpy(out[o..][0..32], raw[i..][0..32]);
+                o += 32;
+                i += 32;
+                continue;
+            }
+        }
+        for (raw[i .. i + n]) |c| {
+            const h: usize = c >> 7;
+            out[o] = if (h != 0) 0xC0 | (c >> 6) else c;
+            out[o + 1] = 0x80 | (c & 63);
+            o += 1 + h;
+        }
+        i += n;
+    }
+    return o;
+}
 
 /// The four elements of the string form of a tensor: `tensor`, the
 /// dtype, the shape, and the values. The last two are views of the kept
@@ -842,6 +1004,7 @@ pub fn listToString(a: Allocator, items: []const Value) Allocator.Error![]const 
             .double => |d| try out.appendSlice(a, try formatDouble(a, d)),
             .str => |s| try appendElement(a, &out, s, n == 0),
             .tensor => |t| try appendElement(a, &out, try t.text(a), n == 0),
+            .bytes => |b| try appendElement(a, &out, try b.text(a), n == 0),
             .list => unreachable,
         }
     }
@@ -873,6 +1036,7 @@ fn nestedToString(a: Allocator, items: []const Value) Allocator.Error![]const u8
             .double => |d| try cur.out.appendSlice(a, try formatDouble(a, d)),
             .str => |s| try appendElement(a, &cur.out, s, cur.n == 0),
             .tensor => |t| try appendElement(a, &cur.out, try t.text(a), cur.n == 0),
+            .bytes => |b| try appendElement(a, &cur.out, try b.text(a), cur.n == 0),
             .list => |l| {
                 // The append can move the records, so `cur` is read again.
                 try stack.append(a, .{ .items = l.items() });
@@ -977,4 +1141,29 @@ test "a list round-trips through its string form" {
     for (items, back) |x, y| try std.testing.expectEqualStrings(try x.toStr(a), try y.toStr(a));
     try std.testing.expectError(error.BadList, parseList(a, "{a b"));
     try std.testing.expectError(error.BadList, parseList(a, "{a}b"));
+}
+
+test "the text of bytes and the compares of bytes with text" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var prng = std.Random.DefaultPrng.init(17);
+    const r = prng.random();
+    for (0..300) |k| {
+        var x: [80]u8 = undefined;
+        var y: [80]u8 = undefined;
+        const nx = r.uintAtMost(usize, x.len);
+        const ny = r.uintAtMost(usize, y.len);
+        for (x[0..nx]) |*b| b.* = if (k % 3 == 0) r.uintLessThan(u8, 0x80) else r.int(u8);
+        // A common start, so that the vector loop runs.
+        @memcpy(y[0..@min(nx, ny)], x[0..@min(nx, ny)]);
+        if (ny > 0 and r.boolean()) y[r.uintLessThan(usize, ny)] = r.int(u8);
+        const tx = try bytesToUtf8(a, x[0..nx]);
+        const ty = try bytesToUtf8(a, y[0..ny]);
+        try std.testing.expectEqual(nx + highCount(x[0..nx]), tx.len);
+        try std.testing.expect(std.unicode.utf8ValidateSlice(tx));
+        const want = std.mem.order(u8, tx, ty);
+        try std.testing.expectEqual(want, orderBytes(x[0..nx], y[0..ny]));
+        try std.testing.expectEqual(want, orderBytesText(x[0..nx], ty));
+    }
 }
