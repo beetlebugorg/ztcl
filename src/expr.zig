@@ -168,7 +168,7 @@ pub const Func = enum {
             .rand => .{ 0, 0 },
             .atan2, .fmod, .hypot, .pow, .noise2 => .{ 2, 2 },
             .clamp, .lerp, .noise3 => .{ 3, 3 },
-            .max, .min => .{ 1, 255 },
+            .max, .min => .{ 1, std.math.maxInt(usize) },
             else => .{ 1, 1 },
         };
     }
