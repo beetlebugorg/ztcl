@@ -1,0 +1,11 @@
+# The project file. ztcl reads it with no command run.
+format   1
+kind     library
+path     github.com/me/foobar
+provides {foobar}
+tcl      8.6
+files    {foobar.tcl}
+allow    {}
+tests    tests
+requires {}
+made-by  {ztcl VERSION library 1}

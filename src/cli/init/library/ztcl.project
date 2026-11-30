@@ -1,0 +1,11 @@
+# The project file. ztcl reads it with no command run.
+format   1
+kind     library
+path     {{path}}
+provides {{{name}}}
+tcl      {{tcl}}
+files    {{{name}}.tcl}
+allow    {}
+tests    tests
+requires {}
+made-by  {ztcl {{version}} library 1}

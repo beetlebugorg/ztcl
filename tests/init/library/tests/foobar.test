@@ -1,0 +1,4 @@
+source [file join [file dirname [info script]] .. foobar.tcl]
+test greet-1 {greet gives a greeting} -body {
+    foobar::greet you
+} -result {hello, you}
