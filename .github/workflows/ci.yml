@@ -226,6 +226,18 @@ jobs:
         run: |
           ulimit -v 6000000
           tools/aot-check.sh
+      # `ztcl build --aot` with the ELF form of the code region on x86-64
+      # Linux (docs/dev/aot-tasks/, task 06). The runtime is a Debug build:
+      # the x86 backend of Zig builds it, and that backend needs the
+      # assembly file of the region. A Debug runner fails depth.tcl and
+      # direct_call.tcl in tools/jit-diff.sh too, so the step leaves them
+      # out.
+      - name: Build programs with AOT code
+        if: runner.os == 'Linux'
+        run: |
+          ulimit -v 6000000
+          zig build -Daot-region --prefix zig-out-aot
+          tools/aot-build.sh zig-out-aot/bin/ztcl $(ls tests/jit/*.tcl | grep -v -e /depth.tcl -e /direct_call.tcl)
       # The runner with the name tclsh, tclsh9.1, or tclsh8.6 acts as tclsh.
       - name: Check the names of tclsh
         if: runner.os != 'Windows'

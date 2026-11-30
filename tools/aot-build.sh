@@ -14,8 +14,9 @@
 #    script. A difference here is in the form of a program (such as the
 #    path of `info script`), so it counts apart from the failures.
 #
-# On macOS the first script also runs under vmmap, which must show no
-# page that is writable and executable.
+# Then a program of --aot that loops runs for half a second, and the map
+# of its process must show no page that is writable and executable:
+# vmmap on macOS, /proc/PID/maps on Linux.
 #
 # Usage: tools/aot-build.sh [runner] [script ...]
 # SPDX-License-Identifier: BSD-2-Clause
@@ -28,7 +29,7 @@ cd "$here/.." || exit 1
 # A runner with no code region (a plain build, or a target with no
 # region form yet) has no marker, and the check skips it.
 if ! LC_ALL=C grep -q "ztcl.aot.code.v1" "$runner"; then
-    echo "aot-build.sh: skipped: $runner has no code region (zig build -Daot-region, arm64 macOS only for now)"
+    echo "aot-build.sh: skipped: $runner has no code region (zig build -Daot-region, on arm64 macOS, x86-64 Linux, or arm64 Linux)"
     exit 0
 fi
 exec python3 -I - "$runner" "$@" <<'PY'
@@ -110,7 +111,7 @@ for path in paths:
         print("%s: the program gives other output than ztcl on the script" % path)
         form += 1
 wx = "not checked"
-if sys.platform == "darwin":
+if sys.platform == "darwin" or sys.platform.startswith("linux"):
     spin = os.path.join(tmp, "spin.tcl")
     with open(spin, "w") as f:
         f.write("proc spin {n} { set s 0; for {set i 0} {$i < $n} {incr i} { incr s }; return $s }\nwhile 1 { spin 1000 }\n")
@@ -118,18 +119,35 @@ if sys.platform == "darwin":
     build(spin, prog, ["--aot"])
     p = subprocess.Popen([prog], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(0.5)
-    v = subprocess.run(["vmmap", str(p.pid)], capture_output=True).stdout.decode(errors="replace")
+    if sys.platform == "darwin":
+        tool = "vmmap"
+        v = subprocess.run(["vmmap", str(p.pid)], capture_output=True).stdout.decode(errors="replace")
+        mapped = "__TEXT" in v
+        has_wx = re.search(r"\] (rwx|-wx)/", v) is not None
+    else:
+        # Each line of /proc/PID/maps has the protection of a mapping in
+        # its second field, such as r-xp.
+        tool = "/proc/PID/maps"
+        try:
+            with open("/proc/%d/maps" % p.pid) as f:
+                v = f.read()
+        except OSError:
+            v = ""
+        perms = [line.split()[1] for line in v.splitlines() if len(line.split()) > 1]
+        mapped = any("x" in q for q in perms)
+        has_wx = any("w" in q and "x" in q for q in perms)
     p.kill()
     p.wait()
-    if "__TEXT" not in v:
-        wx = "vmmap gave no map"
-    elif re.search(r"\] (rwx|-wx)/", v):
+    if not mapped:
+        wx = "%s gave no map" % tool
+    elif has_wx:
         print("the program has a page that is writable and executable")
         wx = "a writable and executable page"
         bad += 1
     else:
         wx = "no writable and executable page"
-print("aot-build.sh: vmmap: %s" % wx)
+    wx = "%s: %s" % (tool, wx)
+print("aot-build.sh: %s" % wx)
 print("aot-build.sh: %d scripts, %d AOT functions used, %d bytes of code, at most %d in one program, %d failures, %d scripts where a program differs from ztcl" % (files, used, region, most, bad, form))
 sys.exit(1 if bad else 0)
 PY
