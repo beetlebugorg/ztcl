@@ -5685,6 +5685,15 @@ test "ensembles: the target runs in the namespace of the caller" {
     });
 }
 
+test "ensembles: the unknown handler gets the full name of the ensemble" {
+    // As Tcl (namespace-47.5): the first word after the handler is the
+    // full name of the ensemble, as typed or not.
+    try check(&.{
+        .{ "proc h {args} {set ::got $args; list}; namespace ensemble create -command foo -map {} -unknown h; catch {foo bar}; set got", "::foo bar" },
+        .{ "namespace eval q {proc h {args} {set ::got2 $args; list}; namespace ensemble create -command e -map {} -unknown ::q::h}; catch {q::e x}; set got2", "::q::e x" },
+    });
+}
+
 test "info frame: levels, places, and coroutines" {
     try check(&.{
         .{ "info frame", "1" },
