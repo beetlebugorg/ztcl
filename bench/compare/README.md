@@ -8,21 +8,47 @@ Build ztcl first, then run the suite from the root of the repository:
 
 ```sh
 zig build -Doptimize=ReleaseFast
-python3 -I bench/compare/run.py --check    # small inputs: the outputs must agree
-python3 -I bench/compare/run.py            # the full run, 15 minutes or more
-python3 -I bench/compare/chart.py          # docs/site/bench/*.svg from results.tsv
+python3 -I bench/compare/run.py --check --tcl-deps DIR    # small inputs: the outputs must agree
+python3 -I bench/compare/run.py --tcl-deps DIR            # the full run, 30 minutes or more
+python3 -I bench/compare/chart.py                         # docs/site/bench/*.svg from results.tsv
+python3 -I bench/compare/chart.py --markdown              # the table of docs/performance.md
 ```
 
-The runner needs `tclsh` 8.6, Python 3.11 or later, Go, and Zig 0.17.0 (`--zig PATH`). `--tcllib DIR` gives the modules folder of tcllib for the `json` task of `tclsh`, because the core of Tcl has no JSON parser. With no tcllib, the charts show n/a there. `--only json,csv` runs some tasks, and `--langs ztcl,go` runs some languages.
+For the published numbers, run `quiet-run.sh` on a quiet machine. It builds no ztcl. It runs the output check, the rounds, the charts, and `tools/bench-site.py` in one window, and prints the summary:
+
+```sh
+bench/compare/quiet-run.sh --ztcl zig-out/bin/ztcl --tcl-deps DIR
+```
+
+The runner needs `tclsh` 8.6, Python 3.11 or later, Go, and Zig 0.17.0 (`--zig PATH`). `--only json,csv` runs some tasks, and `--langs ztcl,go` runs some languages.
+
+## The Tcl packages for tclsh
+
+The core of Tcl 8.6 has no JSON parser and no TLS. The `json` and `tls` tasks of `tclsh` use two packages: `json` and `json::write` of tcllib, and `tls` of tcltls. `--tcl-deps DIR` gives a folder with the two packages. The runner puts the folder and each folder in it in `TCLLIBPATH`. With no `--tcl-deps`, the two tasks of `tclsh` are n/a.
+
+1. Download tcllib 2.0 and tcltls 2.0.1 from the unversioned files of their projects on core.tcl-lang.org (`/tcllib/uvlist` and `/tcltls/uvlist`). Compare each hash with the hash on that page. tcllib also publishes `tcllib-2.0.SHA256`.
+2. Copy the folder `modules` of tcllib to `DIR/tcllib2.0`. The `json` package then uses its pure Tcl parser, because the C form `tcllibc` needs critcl.
+3. Build tcltls against the Tcl 8.6 of `tclsh` and the OpenSSL of the system: `configure --with-tcl=FOLDER_OF_tclConfig.sh --prefix=P --exec-prefix=P`, `make binaries`, and `make install-lib-binaries`. Then move `P/lib/tcltls2.0.1` to `DIR`.
+
+The runner stops when `--tcl-deps` is given and `tclsh` cannot load a package. `results.tsv` has the version of each package on the line of `tclsh`.
 
 ## How it measures
 
 - Each time is the wall clock of the whole process in milliseconds, from the start of the process to its exit. It includes the start of the runtime and the read of the input file. The `hello` task shows the start alone.
 - The `http` task gives requests for each second: `load/load.zig` sends GET requests one after the other on one keep-alive connection for 3 seconds. Each server uses one thread (`GOMAXPROCS=1` for Go).
 - The `tls` task opens 20 connections to a Go TLS 1.3 server (`go/tlsserver.go`, X25519, ECDSA P-256). Each client checks the certificate, reads 1 MiB, and closes.
-- A round runs each task once in each language, in a new random order. After 5 rounds, the runner goes on until the interquartile range of each value is at most 5 % of its median, or to 15 rounds. Each run has `nice -n 10`.
-- In the first round, the runner compares the output of each language for each task, byte for byte, and stops on a difference.
-- `results.tsv` has the median, the quartiles, the extremes, and the count of runs of each value, and the CPU, the OS, the versions, and the load average.
+- Before the rounds, a pre-flight check stops the run when the 1-minute load average is over 1.0, or when another process uses more than 10 % of a CPU over 2 seconds. The check waits up to `--wait-quiet` seconds (300) for the load to fall. `--force` runs on a busy machine and writes the problems to `results.tsv`. The check also prints a note when the CPU governor is not `performance`.
+- A warm-up round (`--warmup`, 1 by default) runs each program once and fills the page cache. The runner compares the output of each language for each task, byte for byte, in that round, and stops on a difference. The times of the warm-up round are not kept.
+- A round runs each task once in each language, in a new random order. After 5 rounds, the runner goes on until the interquartile range of each value is at most 5 % of its median, or to 15 rounds. `--rounds N` runs exactly N rounds. Each run has `nice -n 10`.
+- `--taskset CPUS` pins each measured program to those CPUs with `taskset -c`. `--taskset-aux CPUS` pins the load client of `http` and the TLS server of `tls`. Give the two different CPUs, so that the client and the server do not share one.
+- At the end, the runner prints the median, the interquartile range as a share of the median, the extremes, and the count of runs of each value.
+- `results.tsv` has the median, the quartiles, the extremes, and the count of runs of each value. Its comment lines have the CPU, `nproc`, the kernel, the CPU governor, the OS, the version of each tool and Tcl package, the result of the pre-flight check, and the load average at the start, after each round, and at the end.
+
+## The charts
+
+- `summary-light.svg` and `summary-dark.svg` have one row for each task. The axis is the speed against `tclsh` on a log scale. The bar is ztcl, and the gray marks are Python, Go, and Zig. The number at the right is ztcl against `tclsh`.
+- `FAMILY-light.svg` and `FAMILY-dark.svg` have the times of each task of a family, with one bar for each language.
+- `THEMES` in `chart.py` has the colors of the two themes.
 
 ## The tasks
 
@@ -44,7 +70,7 @@ The runner needs `tclsh` 8.6, Python 3.11 or later, Go, and Zig 0.17.0 (`--zig P
 
 ## The programs
 
-- `tcl/`: one script for `tclsh` and ztcl. `ztcl/` has the scripts that use a command of ztcl: `ztcl::json` and `ztcl::tls`. `csv.tcl` splits each line with a regular expression, because the core of Tcl has no CSV parser. The `json` task of `tclsh` uses tcllib `json` and `json::write`. `tclsh` has no `tls` program: Tcl 8.6 has no TLS in its core, and the tcltls package needs OpenSSL.
+- `tcl/`: one script for `tclsh` and ztcl. `ztcl/` has the scripts that use a command of ztcl: `ztcl::json` and `ztcl::tls`. `csv.tcl` splits each line with a regular expression, because the core of Tcl has no CSV parser. The `json` task of `tclsh` uses tcllib `json` and `json::write`, and the `tls` task uses tcltls `tls::socket`.
 - `py/`: Python with its standard library.
 - `go/`: Go with its standard library, built with `go build`.
 - `zig/`: Zig with its standard library, built with `-OReleaseFast`. The Zig standard library has no regular expressions, CSV parser, or template engine, so `weblog`, `csv`, and `template` use a small hand-written scan.

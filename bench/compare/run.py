@@ -7,6 +7,12 @@ Run from the root of the repository, after `zig build -Doptimize=ReleaseFast`:
     python3 -I bench/compare/run.py            # the full run, about 15 minutes
     python3 -I bench/compare/run.py --check    # small inputs, output check only
 
+Before the first round, a pre-flight check stops the run when the load
+average is over 1.0 or another process uses more than 10 % of a CPU. It
+waits up to --wait-quiet seconds for the load to fall, and --force skips
+the stop. A warm-up round (--warmup) runs each program once and checks the
+outputs. Its times are not kept.
+
 The runner makes the inputs (gen.py), builds the Go and Zig programs,
 and runs
 each program in rounds. A round runs each task once in each language, in
@@ -62,9 +68,24 @@ TASKS = {
 }
 
 # Tasks that a language has no program for, with the reason for the notes.
-MISSING = {
-    ("tls", "tclsh"): "Tcl 8.6 has no TLS in its core; the tcltls package needs OpenSSL",
+# main() adds the tasks of tclsh that need a package of --tcl-deps.
+MISSING = {}
+
+# The tasks of tclsh that need a package outside the core of Tcl 8.6.
+TCL_DEPS = {
+    "json": ("json", "the core of Tcl 8.6 has no JSON parser; give tcllib with --tcl-deps"),
+    "tls": ("tls", "the core of Tcl 8.6 has no TLS; give tcltls with --tcl-deps"),
 }
+
+# The pre-flight check: the largest 1-minute load average, and the
+# largest CPU share of one other process over the sample.
+MAX_LOAD = 1.0
+MAX_PROC_CPU = 0.10
+
+# The prefix of each measured program and of each helper process (the
+# load client and the TLS server): nice, and taskset with --taskset.
+PIN = ["nice", "-n", "10"]
+AUX = ["nice", "-n", "10"]
 
 ZTCL_ALLOW = "channels,file,package"
 ZTCL_ALLOW_NET = "channels,file,package,socket,event"
@@ -98,6 +119,116 @@ def loadavg():
         return "%.1f %.1f %.1f" % os.getloadavg()
     except OSError:
         return "unknown"
+
+
+def governors():
+    """Gives the set of cpufreq governors of the CPUs, or "unknown"."""
+    base = "/sys/devices/system/cpu"
+    found = set()
+    try:
+        for name in os.listdir(base):
+            p = os.path.join(base, name, "cpufreq", "scaling_governor")
+            if os.path.exists(p):
+                with open(p) as f:
+                    found.add(f.read().strip())
+    except OSError:
+        pass
+    return ",".join(sorted(found)) or "unknown"
+
+
+def cpu_times():
+    """Gives {pid: (user and system ticks, uid, command)} for each process."""
+    out = {}
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open("/proc/%s/stat" % pid) as f:
+                st = f.read()
+            uid = os.stat("/proc/" + pid).st_uid
+        except OSError:
+            continue
+        comm = st[st.index("(") + 1:st.rindex(")")]
+        rest = st[st.rindex(")") + 2:].split()
+        out[int(pid)] = (int(rest[11]) + int(rest[12]), uid, comm)
+    return out
+
+
+def busy_processes(seconds=2.0):
+    """Gives the processes other than this one that used more than
+    MAX_PROC_CPU of one CPU over a sample of SECONDS."""
+    if not os.path.isdir("/proc"):
+        return []
+    hz = os.sysconf("SC_CLK_TCK")
+    a = cpu_times()
+    time.sleep(seconds)
+    b = cpu_times()
+    me = os.getpid()
+    busy = []
+    for pid, (ticks, uid, comm) in b.items():
+        if pid == me or pid not in a:
+            continue
+        share = (ticks - a[pid][0]) / hz / seconds
+        if share > MAX_PROC_CPU:
+            busy.append((share, pid, uid, comm))
+    return sorted(busy, reverse=True)
+
+
+def preflight(force, wait):
+    """Stops the run when the machine is not quiet, unless FORCE. It
+    checks again each 15 seconds for at most WAIT seconds, so that the
+    load of the input files and of the builds can fall."""
+    end = time.monotonic() + wait
+    while True:
+        problems = quiet_problems()
+        if not problems or force or time.monotonic() >= end:
+            break
+        print("pre-flight: %s; checking again in 15 s" % problems[0])
+        time.sleep(15)
+    gov = governors()
+    if gov not in ("performance", "unknown"):
+        print("note: the CPU governor is %s; 'performance' gives steadier times" % gov)
+    for p in problems:
+        print("pre-flight: " + p)
+    if problems and not force:
+        sys.exit("pre-flight: the machine is not quiet. Stop the processes above, or give --force.")
+    return problems
+
+
+def quiet_problems():
+    """Gives the reasons that the machine is not quiet."""
+    problems = []
+    try:
+        load1 = os.getloadavg()[0]
+        if load1 > MAX_LOAD:
+            problems.append("the 1-minute load average is %.2f, over %.1f" % (load1, MAX_LOAD))
+    except OSError:
+        pass
+    for share, pid, uid, comm in busy_processes():
+        problems.append("process %d (%s, uid %d) uses %.0f %% of a CPU" % (pid, comm, uid, share * 100))
+    return problems
+
+
+def tcl_deps_path(folder):
+    """Gives the TCLLIBPATH for a folder of Tcl packages: the folder and
+    each folder in it, so that a package with no pkgIndex.tcl at its top,
+    such as the modules of tcllib, is found."""
+    folder = os.path.abspath(folder)
+    dirs = [folder] + sorted(os.path.join(folder, n) for n in os.listdir(folder)
+                             if os.path.isdir(os.path.join(folder, n)))
+    return " ".join("{%s}" % d for d in dirs)
+
+
+def tcl_package_versions(tclsh, env):
+    """Gives the versions of the packages of TCL_DEPS that tclsh loads,
+    or the error of each one."""
+    out = []
+    for task, (pkg, _) in sorted(TCL_DEPS.items()):
+        r = subprocess.run([tclsh], input="puts [package require %s]" % pkg,
+                           capture_output=True, text=True, env=env)
+        v = r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
+        out.append((task, pkg, v, (r.stderr.strip().splitlines() or ["no output"])[0]))
+    return out
 
 
 def stale(binary, src):
@@ -154,8 +285,8 @@ def free_port():
         return s.getsockname()[1]
 
 
-def start_server(cmd, env):
-    p = subprocess.Popen(["nice", "-n", "10"] + cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+def start_server(cmd, env, prefix):
+    p = subprocess.Popen(prefix + cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
     line = p.stdout.readline()
     if line.strip() != "ready":
         p.kill()
@@ -171,9 +302,9 @@ def run_once(lang, task, arg, tools, bindir, env, outpath, tls_ctx):
         if cmd is None:
             return None
         senv = dict(env, GOMAXPROCS="1") if lang == "go" else env
-        srv = start_server(cmd, senv)
+        srv = start_server(cmd, senv, PIN)
         try:
-            out = subprocess.run(["nice", "-n", "10", os.path.join(bindir, "zig-load"), port, arg[0]],
+            out = subprocess.run(AUX + [os.path.join(bindir, "zig-load"), port, arg[0]],
                                  capture_output=True, text=True, check=True, timeout=float(arg[0]) + 60)
             with open(outpath, "w") as f:
                 f.write("ok\n")
@@ -188,7 +319,7 @@ def run_once(lang, task, arg, tools, bindir, env, outpath, tls_ctx):
         return None
     with open(outpath, "wb") as out:
         t0 = time.perf_counter_ns()
-        r = subprocess.run(["nice", "-n", "10"] + cmd, stdout=out, stderr=subprocess.PIPE, env=env)
+        r = subprocess.run(PIN + cmd, stdout=out, stderr=subprocess.PIPE, env=env)
         t1 = time.perf_counter_ns()
     if r.returncode != 0:
         raise RuntimeError("%s %s failed: %s" % (lang, task, r.stderr.decode(errors="replace")[:600]))
@@ -221,37 +352,70 @@ def quartiles(xs):
     return q[0], q[2]
 
 
+def spread(xs):
+    """Gives the interquartile range of XS as a share of its median."""
+    q1, q3 = quartiles(xs)
+    m = statistics.median(xs)
+    return (q3 - q1) / m if m else 0.0
+
+
 def main():
+    global PIN, AUX
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true", help="small inputs, one round, output check only")
     ap.add_argument("--only", help="a comma-separated list of tasks")
     ap.add_argument("--langs", default=",".join(LANGS))
     ap.add_argument("--min-rounds", type=int, default=5)
     ap.add_argument("--max-rounds", type=int, default=15)
+    ap.add_argument("--rounds", type=int, help="run exactly this count of rounds (sets --min-rounds and --max-rounds)")
+    ap.add_argument("--warmup", type=int, default=1, help="rounds before the measured rounds, with no kept times (default 1)")
     ap.add_argument("--target", type=float, default=0.05, help="the largest IQR / median to stop at")
+    ap.add_argument("--force", action="store_true", help="run when the pre-flight check finds load")
+    ap.add_argument("--wait-quiet", type=int, default=300, metavar="SECONDS",
+                    help="how long the pre-flight check waits for the load to fall (default 300)")
+    ap.add_argument("--taskset", metavar="CPUS", help="pin each measured program to these CPUs with taskset -c, such as 2")
+    ap.add_argument("--taskset-aux", metavar="CPUS", help="pin the load client and the TLS server to these CPUs, such as 3")
     ap.add_argument("--ztcl", default=os.path.join(ROOT, "zig-out", "bin", "ztcl"))
     ap.add_argument("--tclsh", default=shutil.which("tclsh") or "tclsh")
     ap.add_argument("--python", default=sys.executable)
     ap.add_argument("--go", default=shutil.which("go") or "go")
     ap.add_argument("--zig", default=shutil.which("zig") or "zig")
-    ap.add_argument("--tcllib", help="the modules folder of tcllib, for the json task of tclsh")
+    ap.add_argument("--tcl-deps", metavar="DIR", help="a folder of Tcl packages (tcllib, tcltls) for the json and tls tasks of tclsh")
+    ap.add_argument("--tcllib", help="the old form of --tcl-deps: a folder for TCLLIBPATH")
     ap.add_argument("--out", default=os.path.join(HERE, "results.tsv"))
     a = ap.parse_args()
+    if a.rounds:
+        a.min_rounds = a.max_rounds = a.rounds
     tools = {"ztcl": a.ztcl, "tclsh": a.tclsh, "python": a.python, "go": a.go, "zig": a.zig}
     langs = a.langs.split(",")
     tasks = a.only.split(",") if a.only else list(TASKS)
     scale = 0.01 if a.check else 1.0
+    if a.taskset:
+        PIN = ["taskset", "-c", a.taskset] + PIN
+    if a.taskset_aux:
+        AUX = ["taskset", "-c", a.taskset_aux] + AUX
 
     data = os.path.join(WORK, "data-%g" % scale)
     if not os.path.exists(os.path.join(data, "done")):
         sh(["nice", "-n", "19", sys.executable, "-I", os.path.join(HERE, "gen.py"), data, str(scale)])
         open(os.path.join(data, "done"), "w").close()
     bindir = build(tools)
+    # After the input files and the builds, so that their load is not in the rounds.
+    problems = [] if a.check else preflight(a.force, a.wait_quiet)
     env = dict(os.environ)
-    if a.tcllib:
+    env.pop("TCLLIBPATH", None)
+    if a.tcl_deps:
+        env["TCLLIBPATH"] = tcl_deps_path(a.tcl_deps)
+    elif a.tcllib:
         env["TCLLIBPATH"] = a.tcllib
-    else:
-        MISSING[("json", "tclsh")] = "the core of Tcl 8.6 has no JSON parser; give tcllib with --tcllib"
+    pkgs = []
+    if "tclsh" in langs:
+        pkgs = tcl_package_versions(a.tclsh, env)
+        for task, pkg, v, err in pkgs:
+            if v is None:
+                MISSING[(task, "tclsh")] = TCL_DEPS[task][1]
+                if a.tcl_deps or a.tcllib:
+                    sys.exit("tclsh cannot load the package %s from %s: %s" % (pkg, env["TCLLIBPATH"], err))
     outdir = os.path.join(WORK, "out")
     os.makedirs(outdir, exist_ok=True)
 
@@ -259,27 +423,42 @@ def main():
     tls_srv = None
     if "tls" in tasks:
         tls_ctx = {"port": str(free_port()), "ca": os.path.join(WORK, "ca.pem")}
-        tls_srv = start_server([os.path.join(bindir, "go-tlsserver"), tls_ctx["port"], WORK], env)
+        tls_srv = start_server([os.path.join(bindir, "go-tlsserver"), tls_ctx["port"], WORK], env, AUX)
 
+    tclsh_line = subprocess.run([a.tclsh], input="puts [info patchlevel]", capture_output=True, text=True).stdout.strip()
+    for task, pkg, v, _ in pkgs:
+        if v:
+            tclsh_line += ", %s %s" % (pkg, v)
+    try:
+        affinity = len(os.sched_getaffinity(0))
+    except AttributeError:
+        affinity = os.cpu_count()
     env_lines = [
         "date\t%s" % time.strftime("%Y-%m-%d %H:%M %Z"),
         "cpu\t%s, %d logical CPUs" % (cpu_model(), os.cpu_count()),
+        "nproc\t%d" % affinity,
         "os\t%s %s" % (platform.system(), platform.release()),
+        "kernel\t%s" % " ".join(platform.uname()[2:4]),
+        "governor\t%s" % governors(),
         "load_start\t%s" % loadavg(),
+        "preflight\t%s" % ("; ".join(problems) if problems else "quiet"),
         "ztcl\t" + subprocess.run([a.ztcl, "--allow", "channels", "--tclsh"], input="puts [info patchlevel]", capture_output=True, text=True).stdout.strip()
         + ", commit " + subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip(),
-        "tclsh\t" + subprocess.run([a.tclsh], input="puts [info patchlevel]", capture_output=True, text=True).stdout.strip(),
+        "tclsh\t" + tclsh_line,
         "python\t%s" % version([a.python, "-V"]),
         "go\t%s" % version([a.go, "version"]),
         "zig\t%s" % version([a.zig, "version"]),
         "nice\t10 for each run, 19 for the builds",
+        "taskset\t%s" % ("programs on CPU %s, helpers on CPU %s" % (a.taskset or "any", a.taskset_aux or "any")),
+        "warmup\t%d rounds, not kept" % (0 if a.check else a.warmup),
     ]
 
     samples = {(t, l): [] for t in tasks for l in langs if command(l, t, [], tools, bindir) is not None}
     rng = random.Random(7)
+    warm = 0 if a.check else a.warmup
     rounds = 1 if a.check else a.max_rounds
     try:
-        for rnd in range(rounds):
+        for rnd in range(-warm, rounds):
             order = list(samples)
             rng.shuffle(order)
             outs = {}
@@ -288,17 +467,19 @@ def main():
                 arg = [data] if arg is None and task not in ("hello",) else ([] if arg is None else [arg])
                 outpath = os.path.join(outdir, "%s.%s.out" % (task, lang))
                 v = run_once(lang, task, arg, tools, bindir, env, outpath, tls_ctx)
-                samples[(task, lang)].append(v)
+                if rnd >= 0:
+                    samples[(task, lang)].append(v)
                 outs.setdefault(task, {})[lang] = outpath
-            if rnd == 0:
+            if rnd == -warm:
                 for task, o in outs.items():
                     check_outputs(task, o)
-                print("round 1: the outputs agree for each task")
+                print("round %s: the outputs agree for each task" % ("1" if warm == 0 else "warm-up 1"))
+            if rnd < 0:
+                print("warm-up round %d, load %s" % (rnd + warm + 1, loadavg()))
+                continue
+            env_lines.append("load_round_%d\t%s" % (rnd + 1, loadavg()))
             if rnd + 1 >= a.min_rounds:
-                worst = 0.0
-                for k, xs in samples.items():
-                    q1, q3 = quartiles(xs)
-                    worst = max(worst, (q3 - q1) / statistics.median(xs))
+                worst = max(spread(xs) for xs in samples.values())
                 print("round %d: largest IQR / median %.1f %%, load %s" % (rnd + 1, worst * 100, loadavg()))
                 if worst <= a.target:
                     break
@@ -323,6 +504,10 @@ def main():
             q1, q3 = quartiles(xs)
             f.write("%s\t%s\t%s\t%s\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%d\n" % (
                 task, TASKS[task][0], lang, TASKS[task][1], statistics.median(xs), q1, q3, min(xs), max(xs), len(xs)))
+    print("%-9s %-11s %12s %7s %12s %12s %4s" % ("task", "lang", "median", "IQR %", "min", "max", "runs"))
+    for (task, lang), xs in samples.items():
+        print("%-9s %-11s %12.1f %7.1f %12.1f %12.1f %4d" % (
+            task, lang, statistics.median(xs), spread(xs) * 100, min(xs), max(xs), len(xs)))
     print(a.out)
 
 

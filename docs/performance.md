@@ -8,28 +8,31 @@ The host: an Intel Core i7-6700K (4 cores, 8 threads) with Linux 7.3, on 2026-11
 
 ```sh
 zig build -Doptimize=ReleaseFast
-python3 -I bench/compare/run.py
-python3 -I bench/compare/chart.py
+bench/compare/quiet-run.sh --ztcl zig-out/bin/ztcl --tcl-deps DIR
 ```
 
-| Task | ztcl | tclsh 8.6.16 | Python 3.14 | Go 1.26 | Zig 0.17 |
-|---|---:|---:|---:|---:|---:|
-| base64, 16 MiB | 136 | 186 | 81.0 | 40.1 | 25.3 |
-| JSON, 25 MB | 268 | n/a | 543 | 412 | 152 |
-| CSV, 1,000,000 rows | 1,915 | 20,090 | 1,424 | 306 | 104 |
-| Web log regex, 200,000 lines | 994 | 1,830 | 231 | 271 | 19.8 |
-| Word frequency, 20 MB | 1,099 | 1,998 | 698 | 312 | 74.5 |
-| Format 1,000,000 lines | 288 | 1,463 | 961 | 366 | 85.9 |
-| HTML template, 100,000 rows | 86.3 | 218 | 344 | 281 | 15.5 |
-| Sort 1,000,000 integers | 376 | 525 | 540 | 131 | 76.6 |
-| Sort 1,000,000 strings | 479 | 622 | 528 | 288 | 309 |
-| HTTP server, requests/s | 52,425 | 38,781 | 12,975 | 36,239 | 64,710 |
-| 20 TLS 1.3 connections | 59.2 | n/a | 68.4 | 37.6 | 53.3 |
-| Hello world | 2.13 | 2.96 | 11.9 | 1.91 | 1.28 |
-| Micro: fib(30) | 88.9 | 566 | 118 | 5.53 | 3.81 |
-| Micro: n-body, 50,000 steps | 490 | 907 | 318 | 5.93 | 2.95 |
+Times are in milliseconds, and the HTTP server is in requests per second. "ztcl vs tclsh" is the time of tclsh divided by the time of ztcl, or the requests per second of ztcl divided by those of tclsh.
 
-n/a: the core of Tcl 8.6 has no JSON parser and no TLS. tclsh with tcllib and tcltls can do both, and the host had neither.
+| Task | ztcl | tclsh | ztcl vs tclsh | Python | Go | Zig |
+|---|---:|---:|---:|---:|---:|---:|
+| base64, 16 MiB | 136 | 186 | **1.4×** | 81.0 | 40.1 | 25.3 |
+| JSON, 25 MB | 268 | n/a | n/a | 543 | 412 | 152 |
+| CSV, 1,000,000 rows | 1,915 | 20,090 | **10.5×** | 1,424 | 306 | 104 |
+| Web log regex | 994 | 1,830 | **1.8×** | 231 | 271 | 19.8 |
+| Word frequency | 1,099 | 1,998 | **1.8×** | 698 | 312 | 74.5 |
+| Format 1,000,000 lines | 288 | 1,463 | **5.1×** | 961 | 366 | 85.9 |
+| HTML template | 86.3 | 218 | **2.5×** | 344 | 281 | 15.5 |
+| Sort integers | 376 | 525 | **1.4×** | 540 | 131 | 76.6 |
+| Sort strings | 479 | 622 | **1.3×** | 528 | 288 | 309 |
+| HTTP server, requests/s | 52,425 | 38,781 | **1.4×** | 12,975 | 36,239 | 64,710 |
+| 20 TLS 1.3 connections | 59.2 | n/a | n/a | 68.4 | 37.6 | 53.3 |
+| Hello world | 2.13 | 2.96 | **1.4×** | 11.9 | 1.91 | 1.28 |
+| Micro: fib(30) | 88.9 | 566 | **6.4×** | 118 | 5.53 | 3.81 |
+| Micro: n-body | 490 | 907 | **1.9×** | 318 | 5.93 | 2.95 |
+
+n/a: the core of Tcl 8.6 has no JSON parser and no TLS. tclsh with tcllib and tcltls can do both, and the host had neither. The runner now takes the two packages with `--tcl-deps`.
+
+![The speed of ztcl, Python, Go, and Zig against tclsh on each task, on a log scale](site/bench/summary-light.svg)
 
 What the numbers show:
 
@@ -37,6 +40,8 @@ What the numbers show:
 - **Against Python:** ztcl is faster on JSON (2.0 times), string formatting, templates, the two sorts, and the HTTP server (4.0 times). The sort of strings has a wide spread. Python is faster on base64 (1.7 times), CSV (1.3 times), the web log regex (4.3 times), and word frequency (1.6 times). On TLS, ztcl takes 59.2 ms and Python 68.4 ms at the median, but the two spreads overlap.
 - **Against Go and Zig:** Go is faster on 7 of 11 real tasks, and Zig on all of them. ztcl is faster than Go on JSON, string formatting, templates, and the HTTP server (Go with `GOMAXPROCS=1`). The Zig programs for the web log, CSV, and templates use a hand-written scan, because the Zig standard library has no regular expressions, CSV parser, or template engine.
 - **The JIT:** on the real tasks, the time is in built-in commands, and the JIT changes it by less than the spread. It cuts recursive fib from 160 to 88.9 ms. On the n-body float loop, ztcl is behind Python (490 against 318 ms) and far behind Go and Zig.
+
+### The times of each task
 
 ![Charts of base64, JSON, and CSV in each language](site/bench/data-light.svg)
 
