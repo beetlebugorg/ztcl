@@ -883,6 +883,19 @@ test "eval of a list value runs its words" {
     });
 }
 
+test "binary scan takes a count past the end of the value" {
+    // As Tcl (binary-37.10 to 37.13): the field gets no variable, and
+    // binary format keeps its limit, since it makes the bytes.
+    try check(&.{
+        .{ "binary scan x a2147483647 r", "0" },
+        .{ "binary scan x a4294967296 r", "0" },
+        .{ "binary scan x a18446744073709551616 r", "0" },
+        .{ "binary scan abcdefgh c100000000 r", "0" },
+        .{ "binary scan ab a1a99999999999 p q; set p", "a" },
+        .{ "binary format a99999999999 x", "!the count of a binary field is too large" },
+    });
+}
+
 test "more dict subcommands and binary encode" {
     try check(&.{
         .{ "dict remove {a 1 b 2 c 3} b z", "a 1 c 3" },
