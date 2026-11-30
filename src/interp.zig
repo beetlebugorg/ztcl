@@ -1291,8 +1291,9 @@ pub const Capability = enum(u32) {
     /// release with a counter below the highest of the store. Each program
     /// that uses the store then boots the older image.
     vm_downgrade = 4194304,
-    /// The position of the device (docs/dev/device-apis.md): a later
-    /// stage. The user's permission of the OS comes first.
+    /// `ztcl::location`: the position of the device, within
+    /// `Interp.device_host` (docs/dev/device-apis.md). The user's
+    /// permission of the OS comes first.
     location = 8388608,
     /// The motion sensors of the device: a later stage.
     sensors = 16777216,
@@ -2372,6 +2373,7 @@ pub const Interp = struct {
         if ((comptime features.on("defaults")) and (new & @backingInt(Capability.defaults) != 0)) try @import("mac.zig").registerDefaults(it);
         if ((comptime features.on("notify")) and (new & @backingInt(Capability.notify) != 0)) try @import("notify.zig").register(it);
         if ((comptime features.on("device")) and (new & @backingInt(Capability.device) != 0)) try @import("device.zig").register(it);
+        if ((comptime features.on("location")) and (new & @backingInt(Capability.location) != 0)) try @import("location.zig").register(it);
         if ((comptime features.on("vm")) and (new & @backingInt(Capability.vm) != 0)) try @import("microvm.zig").register(it);
         if ((comptime features.on("meter")) and (new & @backingInt(Capability.meter) != 0)) try it.register("ztcl::meter", @import("metercmd.zig").cmdMeter);
         if ((comptime features.on("meter")) and (new & @backingInt(Capability.meter) != 0)) try it.register("ztcl::gc", @import("gccmd.zig").cmdGc);

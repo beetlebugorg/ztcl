@@ -58,7 +58,7 @@ Each capability is off in a new interpreter, in the library, in the WebAssembly 
 | `defaults` | `ztcl::mac::defaults`, for the domains of a list only. | Off |
 | `notify` | `ztcl::notify`: a notification of the system. | Off |
 | `device` | `ztcl::device`: the vibration, the haptics, the battery, and the network state of a phone, from the host of the embedder. | Off |
-| `location` | No command yet: the position of a phone, in a later stage (`docs/dev/device-apis.md`). The user's permission of the OS comes first. | Off |
+| `location` | `ztcl::location`: the position of a phone, from the host of the embedder. The user's permission of the OS comes first. | Off |
 | `sensors` | No command yet: the motion sensors of a phone, in a later stage. | Off |
 | `audio` | No command yet: the audio out of a phone, in a later stage. | Off |
 | `vm` | `ztcl::vm`, `exec -isolation vm`, and `thread::create -isolation vm`. | Off |
