@@ -694,11 +694,24 @@ fn binaryScan(it: *Interp, argv: []const Value) Error!Value {
 
 pub fn cmdBinary(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("binary subcommand ?arg ...?");
-    const sub = try it.str(argv[1]);
+    const word = try it.str(argv[1]);
+    // A unique prefix is the subcommand, as in Tcl: `binary f` is
+    // `binary format`.
+    const names = [_][]const u8{ "decode", "encode", "format", "scan" };
+    var sub: []const u8 = "";
+    for (names) |name| {
+        if (word.len > 0 and std.mem.startsWith(u8, name, word)) {
+            if (sub.len > 0) {
+                sub = "";
+                break;
+            }
+            sub = name;
+        }
+    }
     if (eql(sub, "format")) return binaryFormat(it, argv);
     if (eql(sub, "scan")) return binaryScan(it, argv);
     if (eql(sub, "encode") or eql(sub, "decode")) return binaryCode(it, argv, eql(sub, "encode"));
-    return it.fail("unknown or ambiguous subcommand \"{s}\": must be decode, encode, format, or scan", .{sub});
+    return it.fail("unknown or ambiguous subcommand \"{s}\": must be decode, encode, format, or scan", .{word});
 }
 
 fn uuChar(v: u32) u8 {

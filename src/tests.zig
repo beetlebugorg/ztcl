@@ -4386,6 +4386,18 @@ test "trace variable, vdelete, and vinfo: present in Tcl 8.6, absent in Tcl 9.1 
     }
 }
 
+test "binary takes a unique prefix of a subcommand" {
+    // As Tcl (binary-1.3, 19.1).
+    try check(&.{
+        .{ "binary f", "!wrong # args: should be \"binary format formatString ?arg ...?\"" },
+        .{ "binary s", "!wrong # args: should be \"binary scan value formatString ?varName ...?\"" },
+        .{ "binary e hex ab", "6162" },
+        .{ "binary fo a2 x", "x\x00" },
+        .{ "binary x", "!unknown or ambiguous subcommand \"x\": must be decode, encode, format, or scan" },
+        .{ "binary {}", "!unknown or ambiguous subcommand \"\": must be decode, encode, format, or scan" },
+    });
+}
+
 test "binary scan has the field C in Tcl 9.1 only (TIP 586)" {
     const script =
         \\set r {}
