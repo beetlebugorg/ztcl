@@ -149,9 +149,9 @@ Each group moves beside its module, and `tests.zig` keeps only the imports.
 | `os/caps_tests.zig` | 1,187 to 2,281 | Traces, modules, the capabilities of a child, the folder jail, `exec`, and `socket`. |
 | `core/gc_tests.zig` | 2,282 to 2,722 | The collector. |
 | `cmds/binary_tests.zig` | 2,874 to 2,990 | `binary encode` and `binary decode` of base64. |
-| `os/launch_tests.zig` | 2,991 to 3,258 | `ztcl::open` and `ztcl::notify`. |
-| `vm/tests.zig` | 3,259 to 3,575 | `ztcl::vm`. |
-| `isolate/tests.zig` | 3,576 to the end | Isolated threads. |
+| `os/launch_tests.zig` | 2,991 to 3,258 | `ztcl::open` and `ztcl::notify`. Done in `src/launch_tests.zig`, with the host paths of host mode and the tests of Windows and macOS. |
+| `vm/tests.zig` | 3,259 to 3,575 | `ztcl::vm`. Done in `src/vm_tests.zig`. |
+| `isolate/tests.zig` | 3,576 to the end | Isolated threads. Done in `src/isolate_tests.zig`. |
 
 ### `cmds.zig` (2,947 lines)
 
