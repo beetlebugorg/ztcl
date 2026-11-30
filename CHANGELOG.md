@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.0.0-beta.5 (2026-11-30)
+
+Binary data with no string copy, projects with `ztcl init` and `ztcl run`, `clock` as in tclsh, and the first steps of code compiled ahead of time.
+
+- **Binary data is much faster:** a value has a byte array form. A binary `read`, `binary encode`, `binary decode`, `binary scan`, and a binary `puts` use the bytes with no conversion to a string. A base64 round trip of 16 MiB went from 137 ms to 17 ms on the test machine, and a binary copy of 64 MiB from 478 ms to 52 ms. The compute units of a script do not change.
+- **Projects:** `ztcl init` writes a tool or a library project from a template, and `ztcl run` runs the project of the folder with only the capabilities of its project file. The parser reads `ztcl.project` and runs no command from it. The design of packages has the sandbox rules of a fetch.
+- **`ztcl::tensor` for language models:** `tensor read` puts the bytes of a channel straight into a tensor, and `linear`, `attention`, `rmsnorm`, `rope`, `argsort`, `cumsum`, and `reserve` cover the decode loop. `--tensor-threads` sets the threads of `linear`, and the result does not depend on the count. A small language model in Tcl now runs faster than its C reference built with fast-math on the test machine, with the same output.
+- **`clock` as in tclsh:** the local time zone comes from `TCL_TZ`, `TZ`, or the system, also in the browser. In Tcl 9.1, `clock scan` checks the date and the time and gives the errors of tclsh.
+- **Compatibility:** `info frame`, `chan configure -stat`, the key order of `file stat`, and `exec -encoding` of Tcl 9.1. The Tcl suite passes 38,743 tests of 8.6.16 in all 152 files, and 12,538 tests in the core files of 9.1.
+- **Ahead of time, first steps:** `ztcl build --aot` puts the compiled code of each proc into the program on arm64 macOS, so the program needs no executable memory at run time. Other targets follow.
+- **Docs:** each command of the reference has its own page, with groups for I/O, files, time, and introspection, and each example runs in the tests. The menu follows the order that a new user needs. New pages: use cases, projects, and performance numbers for v1.0.0-beta.4.
+- **Fixes:** the error of a bad option of `exec` has the text of tclsh. A process thread on macOS with a write list opens a PTY.
+- **Project:** PROCESS.md has the work model, and DISCUSSIONS.md says how to report a bug or propose an idea.
+
+Not in this release: the package fetch, `ztcl test`, AOT on Linux and Windows, and a GPU path for `ztcl::tensor`.
+
 ## v1.0.0-beta.4 (2026-11-29)
 
 The first builds for Android and iOS, a tensor value, faster list loops, and a VM interface for WebAssembly modules.

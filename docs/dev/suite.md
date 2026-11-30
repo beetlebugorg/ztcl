@@ -1,6 +1,6 @@
 # Tcl 8.6.16 suite results
 
-`tools/suite-run.sh` makes this page with `tools/suite-md.py`. Do not edit it by hand. Run on 2026-11-27 at commit `68b97f3`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
+`tools/suite-run.sh` makes this page with `tools/suite-md.py`. Do not edit it by hand. Run on 2026-11-30 at commit `346500c6`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
 
 A test is applicable when it is outside the buckets `design`, `platform`, `internals`, and `tcl`. The goal of issue 244 is a pass for each applicable test.
 
@@ -8,8 +8,8 @@ A test is applicable when it is outside the buckets `design`, `platform`, `inter
 
 | Run | Total | Pass | Fail | Skip | Unreached |
 |---|---|---|---|---|---|
-| Interpreter | 47,133 | 38,097 | 2,657 | 4,255 | 2,124 |
-| JIT (`-j`) | 47,133 | 38,101 | 2,653 | 4,255 | 2,124 |
+| Interpreter | 47,133 | 38,743 | 1,940 | 6,326 | 124 |
+| JIT (`-j`) | 47,133 | 38,743 | 1,940 | 6,326 | 124 |
 
 Unreached is the test count of `tools/suite-scope.tsv` minus the tests that ran: the file stopped before them.
 
@@ -19,8 +19,8 @@ Unreached is the test count of `tools/suite-scope.tsv` minus the tests that ran:
 
 | Run | Pass |
 |---|---|
-| Interpreter | 11,165 |
-| JIT (`-j`) | 11,165 |
+| Interpreter | 11,144 |
+| JIT (`-j`) | 11,145 |
 
 ## Buckets
 
@@ -28,16 +28,16 @@ The tests of the interpreter run that do not pass, by bucket.
 
 | Bucket | Meaning | Tests |
 |---|---|---|
-| `bug` | A bug in ztcl | 1,171 |
-| `feature` | A missing feature or option | 3,081 |
-| `message` | An error message or -errorcode differs | 116 |
-| `internals` | Needs Tcl internals (C test commands, memory debugging) | 3,171 |
-| `design` | Absent by design | 504 |
+| `bug` | A bug in ztcl | 1,091 |
+| `feature` | A missing feature or option | 503 |
+| `message` | An error message or -errorcode differs | 121 |
+| `internals` | Needs Tcl internals (C test commands, memory debugging) | 3,170 |
+| `design` | Absent by design | 516 |
 | `platform` | Platform only | 738 |
-| `tcl` | Skipped by tclsh too (knownBug, emptyTest, and others) | 255 |
+| `tcl` | Skipped by tclsh too (knownBug, emptyTest, and others) | 2,251 |
 | `untriaged` | Not triaged yet | 0 |
 
-Applicable tests: 42,465. Pass rate of the applicable tests: 89.7 %.
+Applicable tests: 40,458. Pass rate of the applicable tests: 95.8 %.
 
 ## Reasons
 
@@ -45,46 +45,39 @@ The tests of the buckets `bug`, `feature`, `message`, and `untriaged`, by the re
 
 | Bucket | Reason | Tests |
 |---|---|---|
-| `bug` | the result differs from tclsh 8.6.16 | 330 |
-| `bug` | channels: the result differs | 143 |
-| `bug` | 'info': the result differs | 127 |
-| `bug` | namespaces: the result differs | 72 |
-| `bug` | file names and 'glob': the result differs | 71 |
-| `bug` | 'trace': the result differs | 66 |
-| `bug` | 'clock': the result differs | 63 |
+| `bug` | the result differs from tclsh 8.6.16 | 296 |
+| `bug` | channels: the result differs | 214 |
+| `bug` | namespaces: the result differs | 70 |
+| `bug` | file names and 'glob': the result differs | 69 |
+| `bug` | 'trace': the result differs | 65 |
+| `bug` | 'clock': the result differs | 58 |
 | `bug` | 'interp': the result differs | 58 |
-| `bug` | TclOO: the result differs | 51 |
-| `bug` | 'expr': the result differs | 38 |
-| `bug` | 'binary': the result differs | 31 |
-| `bug` | encodings: the result differs | 18 |
-| `bug` | the setup or the cleanup of the test fails | 17 |
-| `bug` | regular expressions: the match differs | 16 |
+| `bug` | 'info': the result differs | 51 |
+| `bug` | TclOO: the result differs | 43 |
+| `bug` | 'expr': the result differs | 34 |
+| `bug` | 'binary': the result differs | 29 |
+| `bug` | the setup or the cleanup of the test fails | 24 |
 | `bug` | safe interpreters: hidden commands and their messages | 14 |
-| `bug` | coroutines: the result differs | 13 |
 | `bug` | regular expressions: the error class of a bad pattern | 13 |
+| `bug` | encodings: the result differs | 12 |
 | `bug` | regular expressions: a valid pattern that ztcl does not compile | 11 |
+| `bug` | regular expressions: the match differs | 11 |
 | `bug` | the recursion limit and its message | 11 |
 | `bug` | the standard channels are not in the channel table | 8 |
-| `feature` | the 'http' package | 2,063 |
-| `feature` | a library package of Tcl: safe, msgcat, http, the package index, tcl::tm, or opt | 283 |
-| `feature` | 'chan create', 'chan push', 'chan pop', 'chan pipe', 'chan truncate' | 196 |
 | `feature` | the real 'tcltest' package; the suite runs a stand-in | 157 |
 | `feature` | the 'zlib' command | 71 |
 | `feature` | the 'interp' subcommands bgerror, cancel, debug, limit, share, and transfer | 59 |
-| `feature` | a form of 'clock scan' that ztcl does not parse | 52 |
 | `feature` | the REG_U flags of 'regexp -about' | 50 |
-| `feature` | 'file attributes' | 43 |
-| `feature` | the 'msgcat' package | 21 |
-| `feature` | 'info frame' | 19 |
-| `feature` | the 'safe' package | 15 |
-| `feature` | the 'opt' package | 14 |
+| `feature` | a form of 'clock scan' that ztcl does not parse | 48 |
+| `feature` | the 'http' package | 43 |
+| `feature` | the 'safe' package | 36 |
 | `feature` | the slot classes of TclOO ('oo::Slot') | 12 |
 | `feature` | 'tcl::pkgconfig' | 9 |
-| `feature` | 'file mtime' and 'file atime' with a new time | 6 |
-| `feature` | 'tcl::unsupported::inject' and 'corotype' | 6 |
+| `feature` | the 'msgcat' package | 8 |
+| `feature` | a library package of Tcl: safe, msgcat, http, the package index, tcl::tm, or opt | 6 |
 | `feature` | 'info hostname', and '~' with no 'env(HOME)' | 3 |
-| `feature` | the 'platform' package | 2 |
-| `message` | an error where tclsh also gives one, with another message | 115 |
+| `feature` | 'info frame' | 1 |
+| `message` | an error where tclsh also gives one, with another message | 120 |
 | `message` | the -errorcode differs | 1 |
 
 ## Internals by test command
@@ -119,34 +112,11 @@ The tests of the bucket `internals`, by the command of the Tcl test binary that 
 | other, clock.test | 4 | C package | Tests of the C API in a file of the bucket. |
 | other, result.test | 3 | C package | Tests of the C API in a file of the bucket. |
 | other, utf.test | 1 | C package | Tests of the C API in a file of the bucket. |
-| 57 other commands | 348 | C package | Other functions of the C API, one command for each. |
+| 57 other commands | 347 | C package | Other functions of the C API, one command for each. |
 
 ## JIT differences
 
-Tests with a different result in the JIT run. `socket.test`, `io.test`, and `chanio.test` have timing tests that can change between two runs of one mode. `tools/suite.sh` runs `socket.test`, and `chanio.test` after a failure of `chan-io-36.1`, one more time and keeps the run with more passes. The leak tests of `memory` read the live bytes of the heap, and these change between two runs.
-
-| File | Test | Interpreter | JIT |
-|---|---|---|---|
-| apply.test | apply-9.3 | fail | pass |
-| chanio.test | chan-io-36.1 | pass | fail |
-| dict.test | dict-19.2 | fail | pass |
-| dict.test | dict-19.3 | fail | pass |
-| for.test | for-7.10 | pass | fail |
-| for.test | for-7.13 | fail | pass |
-| for.test | for-7.15 | fail | pass |
-| for.test | for-7.16 | fail | pass |
-| for.test | for-7.20 | pass | fail |
-| for.test | for-7.21 | fail | pass |
-| for.test | for-7.5 | fail | pass |
-| for.test | for-7.7 | pass | fail |
-| for.test | for-7.8 | pass | fail |
-| for.test | for-7.9 | pass | fail |
-| io.test | io-36.1.1 | pass | fail |
-| oo.test | oo-1.18.1 | fail | pass |
-| oo.test | oo-11.6.3 | fail | pass |
-| socket.test | socket_inet-3.2 | pass | fail |
-| socket.test | socket_inet6-13.1 | fail | pass |
-| trace.test | trace-13.4 | fail | pass |
+Each test has the same result in the two runs.
 
 ## Files
 
@@ -155,67 +125,67 @@ Tests with a different result in the JIT run. `socket.test`, `io.test`, and `cha
 | aaa_exit.test | decide | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 |
 | append.test | in | 45 | 44 | 1 | 0 | 0 | 44 | 1 | 0 |
 | appendComp.test | in | 48 | 42 | 1 | 5 | 0 | 42 | 1 | 5 |
-| apply.test | in | 42 | 35 | 6 | 1 | 0 | 36 | 5 | 1 |
-| assemble.test | na | 284 | 0 | 284 | 0 | 0 | 0 | 284 | 0 |
+| apply.test | in | 42 | 35 | 3 | 4 | 0 | 35 | 3 | 4 |
+| assemble.test | na | 284 | 0 | 280 | 4 | 0 | 0 | 280 | 4 |
 | assocd.test | na | 11 | 0 | 0 | 11 | 0 | 0 | 0 | 11 |
 | async.test | na | 12 | 0 | 0 | 12 | 0 | 0 | 0 | 12 |
-| autoMkindex.test | decide | 11 | 1 | 9 | 1 | 0 | 1 | 9 | 1 |
-| basic.test | in | 146 | 100 | 14 | 32 | 0 | 100 | 14 | 32 |
-| binary.test | in | 717 | 604 | 34 | 79 | 0 | 604 | 34 | 79 |
+| autoMkindex.test | decide | 11 | 9 | 1 | 1 | 0 | 9 | 1 | 1 |
+| basic.test | in | 146 | 100 | 12 | 34 | 0 | 100 | 12 | 34 |
+| binary.test | in | 717 | 606 | 32 | 79 | 0 | 606 | 32 | 79 |
 | case.test | in | 15 | 15 | 0 | 0 | 0 | 15 | 0 | 0 |
-| chan.test | decide | 41 | 39 | 2 | 0 | 0 | 39 | 2 | 0 |
-| chanio.test | decide | 777 | 330 | 59 | 388 | 0 | 329 | 60 | 388 |
-| clock.test | decide | 8,532 | 8,402 | 120 | 7 | 3 | 8,402 | 120 | 7 |
-| cmdAH.test | decide | 323 | 101 | 40 | 182 | 0 | 101 | 40 | 182 |
-| cmdIL.test | in | 146 | 137 | 5 | 4 | 0 | 137 | 5 | 4 |
+| chan.test | decide | 41 | 41 | 0 | 0 | 0 | 41 | 0 | 0 |
+| chanio.test | decide | 777 | 331 | 58 | 388 | 0 | 331 | 58 | 388 |
+| clock.test | decide | 8,532 | 8,411 | 111 | 7 | 3 | 8,411 | 111 | 7 |
+| cmdAH.test | decide | 323 | 115 | 26 | 182 | 0 | 115 | 26 | 182 |
+| cmdIL.test | in | 146 | 137 | 3 | 6 | 0 | 137 | 3 | 6 |
 | cmdInfo.test | na | 12 | 0 | 0 | 12 | 0 | 0 | 0 | 12 |
 | cmdMZ.test | in | 92 | 82 | 9 | 1 | 0 | 82 | 9 | 1 |
 | compExpr-old.test | in | 190 | 183 | 0 | 7 | 0 | 183 | 0 | 7 |
-| compExpr.test | in | 80 | 76 | 2 | 2 | 0 | 76 | 2 | 2 |
-| compile.test | in | 171 | 97 | 65 | 9 | 0 | 97 | 65 | 9 |
+| compExpr.test | in | 80 | 76 | 0 | 4 | 0 | 76 | 0 | 4 |
+| compile.test | in | 171 | 96 | 64 | 11 | 0 | 96 | 64 | 11 |
 | concat.test | in | 9 | 9 | 0 | 0 | 0 | 9 | 0 | 0 |
 | config.test | decide | 9 | 0 | 9 | 0 | 0 | 0 | 9 | 0 |
-| coroutine.test | in | 59 | 37 | 20 | 2 | 0 | 37 | 20 | 2 |
+| coroutine.test | in | 59 | 56 | 0 | 3 | 0 | 56 | 0 | 3 |
 | dcall.test | na | 6 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
-| dict.test | in | 342 | 320 | 22 | 0 | 0 | 322 | 20 | 0 |
+| dict.test | in | 342 | 331 | 9 | 2 | 0 | 331 | 9 | 2 |
 | dstring.test | na | 44 | 0 | 0 | 44 | 0 | 0 | 0 | 44 |
 | encoding.test | decide | 101 | 83 | 0 | 18 | 0 | 83 | 0 | 18 |
 | env.test | decide | 26 | 8 | 14 | 4 | 0 | 8 | 14 | 4 |
-| error.test | in | 317 | 305 | 12 | 0 | 0 | 305 | 12 | 0 |
+| error.test | in | 317 | 305 | 4 | 8 | 0 | 305 | 4 | 8 |
 | eval.test | in | 12 | 12 | 0 | 0 | 0 | 12 | 0 | 0 |
 | event.test | decide | 66 | 35 | 2 | 29 | 0 | 35 | 2 | 29 |
 | exec.test | decide | 100 | 87 | 4 | 9 | 0 | 87 | 4 | 9 |
 | execute.test | in | 157 | 72 | 5 | 80 | 0 | 72 | 5 | 80 |
-| expr-old.test | in | 460 | 433 | 11 | 16 | 0 | 433 | 11 | 16 |
-| expr.test | in | 14,185 | 14,124 | 27 | 34 | 0 | 14,124 | 27 | 34 |
-| fCmd.test | decide | 256 | 124 | 83 | 48 | 1 | 124 | 83 | 48 |
+| expr-old.test | in | 460 | 435 | 9 | 16 | 0 | 435 | 9 | 16 |
+| expr.test | in | 14,185 | 14,126 | 25 | 34 | 0 | 14,126 | 25 | 34 |
+| fCmd.test | decide | 256 | 136 | 71 | 48 | 1 | 136 | 71 | 48 |
 | fileName.test | decide | 300 | 58 | 61 | 178 | 3 | 58 | 61 | 178 |
-| fileSystem.test | decide | 137 | 38 | 40 | 59 | 0 | 38 | 40 | 59 |
+| fileSystem.test | decide | 137 | 41 | 37 | 59 | 0 | 41 | 37 | 59 |
 | fileSystemEncoding.test | decide | 1 | 0 | 1 | 0 | 0 | 0 | 1 | 0 |
 | for-old.test | in | 9 | 9 | 0 | 0 | 0 | 9 | 0 | 0 |
-| for.test | in | 88 | 77 | 11 | 0 | 0 | 77 | 11 | 0 |
+| for.test | in | 88 | 64 | 0 | 24 | 0 | 64 | 0 | 24 |
 | foreach.test | in | 43 | 42 | 1 | 0 | 0 | 42 | 1 | 0 |
 | format.test | in | 266 | 255 | 2 | 9 | 0 | 255 | 2 | 9 |
 | get.test | in | 22 | 5 | 1 | 16 | 0 | 5 | 1 | 16 |
 | history.test | decide | 62 | 17 | 45 | 0 | 0 | 17 | 45 | 0 |
-| http.test | decide | 75 | 2 | 62 | 11 | 0 | 2 | 62 | 11 |
+| http.test | decide | 75 | 73 | 0 | 2 | 0 | 73 | 0 | 2 |
 | http11.test | decide | 43 | 0 | 42 | 1 | 0 | 0 | 42 | 1 |
-| httpPipeline.test | decide | 1,996 | 0 | 0 | 0 | 1,996 | 0 | 0 | 0 |
-| httpold.test | decide | 32 | 3 | 28 | 0 | 1 | 3 | 28 | 0 |
+| httpPipeline.test | decide | 1,996 | 0 | 0 | 1,996 | 0 | 0 | 0 | 1,996 |
+| httpold.test | decide | 32 | 31 | 0 | 0 | 1 | 31 | 0 | 0 |
 | if-old.test | in | 33 | 33 | 0 | 0 | 0 | 33 | 0 | 0 |
 | if.test | in | 73 | 73 | 0 | 0 | 0 | 73 | 0 | 0 |
 | incr-old.test | in | 14 | 13 | 1 | 0 | 0 | 13 | 1 | 0 |
 | incr.test | in | 66 | 64 | 2 | 0 | 0 | 64 | 2 | 0 |
 | indexObj.test | na | 45 | 0 | 0 | 45 | 0 | 0 | 0 | 45 |
-| info.test | in | 266 | 115 | 148 | 3 | 0 | 115 | 148 | 3 |
-| init.test | decide | 36 | 17 | 19 | 0 | 0 | 17 | 19 | 0 |
+| info.test | in | 266 | 209 | 54 | 3 | 0 | 209 | 54 | 3 |
+| init.test | decide | 36 | 31 | 5 | 0 | 0 | 31 | 5 | 0 |
 | interp.test | decide | 352 | 198 | 141 | 13 | 0 | 198 | 141 | 13 |
-| io.test | decide | 830 | 364 | 79 | 387 | 0 | 363 | 80 | 387 |
-| ioCmd.test | decide | 348 | 98 | 148 | 102 | 0 | 98 | 148 | 102 |
-| ioTrans.test | decide | 106 | 2 | 67 | 37 | 0 | 2 | 67 | 37 |
+| io.test | decide | 830 | 374 | 69 | 387 | 0 | 374 | 69 | 387 |
+| ioCmd.test | decide | 348 | 178 | 68 | 102 | 0 | 178 | 68 | 102 |
+| ioTrans.test | decide | 106 | 31 | 38 | 37 | 0 | 31 | 38 | 37 |
 | iogt.test | decide | 17 | 0 | 0 | 17 | 0 | 0 | 0 | 17 |
 | join.test | in | 10 | 10 | 0 | 0 | 0 | 10 | 0 | 0 |
-| lindex.test | in | 83 | 80 | 3 | 0 | 0 | 80 | 3 | 0 |
+| lindex.test | in | 83 | 81 | 2 | 0 | 0 | 81 | 2 | 0 |
 | link.test | na | 29 | 0 | 0 | 29 | 0 | 0 | 0 | 29 |
 | linsert.test | in | 28 | 28 | 0 | 0 | 0 | 28 | 0 | 0 |
 | list.test | in | 78 | 77 | 1 | 0 | 0 | 77 | 1 | 0 |
@@ -227,51 +197,51 @@ Tests with a different result in the JIT run. `socket.test`, `io.test`, and `cha
 | lrepeat.test | in | 12 | 12 | 0 | 0 | 0 | 12 | 0 | 0 |
 | lreplace.test | in | 1,787 | 1,787 | 0 | 0 | 0 | 1,787 | 0 | 0 |
 | lsearch.test | in | 118 | 116 | 2 | 0 | 0 | 116 | 2 | 0 |
-| lset.test | in | 89 | 83 | 5 | 1 | 0 | 83 | 5 | 1 |
+| lset.test | in | 89 | 87 | 1 | 1 | 0 | 87 | 1 | 1 |
 | lsetComp.test | in | 19 | 19 | 0 | 0 | 0 | 19 | 0 | 0 |
 | macOSXFCmd.test | na | 14 | 0 | 0 | 14 | 0 | 0 | 0 | 14 |
 | macOSXLoad.test | na | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | main.test | decide | 67 | 13 | 18 | 36 | 0 | 13 | 18 | 36 |
 | mathop.test | in | 349 | 347 | 2 | 0 | 0 | 347 | 2 | 0 |
 | misc.test | in | 301 | 1 | 1 | 299 | 0 | 1 | 1 | 299 |
-| msgcat.test | decide | 109 | 49 | 60 | 0 | 0 | 49 | 60 | 0 |
+| msgcat.test | decide | 109 | 101 | 8 | 0 | 0 | 101 | 8 | 0 |
 | namespace-old.test | in | 126 | 121 | 5 | 0 | 0 | 121 | 5 | 0 |
-| namespace.test | in | 313 | 235 | 76 | 2 | 0 | 235 | 76 | 2 |
+| namespace.test | in | 313 | 237 | 73 | 3 | 0 | 237 | 73 | 3 |
 | notify.test | na | 23 | 0 | 0 | 23 | 0 | 0 | 0 | 23 |
 | nre.test | in | 28 | 4 | 1 | 23 | 0 | 4 | 1 | 23 |
 | obj.test | na | 92 | 3 | 0 | 89 | 0 | 3 | 0 | 89 |
-| oo.test | in | 306 | 218 | 85 | 3 | 0 | 220 | 83 | 3 |
-| ooNext2.test | in | 62 | 50 | 12 | 0 | 0 | 50 | 12 | 0 |
-| opt.test | decide | 31 | 0 | 30 | 0 | 1 | 0 | 30 | 0 |
-| package.test | decide | 402 | 375 | 27 | 0 | 0 | 375 | 27 | 0 |
-| parse.test | in | 271 | 114 | 6 | 151 | 0 | 114 | 6 | 151 |
+| oo.test | in | 306 | 224 | 65 | 17 | 0 | 224 | 65 | 17 |
+| ooNext2.test | in | 62 | 50 | 7 | 5 | 0 | 50 | 7 | 5 |
+| opt.test | decide | 31 | 31 | 0 | 0 | 0 | 31 | 0 | 0 |
+| package.test | decide | 402 | 391 | 11 | 0 | 0 | 391 | 11 | 0 |
+| parse.test | in | 271 | 114 | 5 | 152 | 0 | 114 | 5 | 152 |
 | parseExpr.test | in | 284 | 67 | 0 | 217 | 0 | 67 | 0 | 217 |
 | parseOld.test | in | 158 | 154 | 1 | 3 | 0 | 154 | 1 | 3 |
 | pid.test | decide | 5 | 5 | 0 | 0 | 0 | 5 | 0 | 0 |
-| pkgMkIndex.test | decide | 27 | 0 | 25 | 2 | 0 | 0 | 25 | 2 |
-| platform.test | decide | 6 | 1 | 2 | 1 | 2 | 1 | 2 | 1 |
+| pkgMkIndex.test | decide | 27 | 25 | 0 | 2 | 0 | 25 | 0 | 2 |
+| platform.test | decide | 6 | 3 | 2 | 1 | 0 | 3 | 2 | 1 |
 | proc-old.test | in | 74 | 67 | 7 | 0 | 0 | 67 | 7 | 0 |
 | proc.test | in | 38 | 26 | 3 | 9 | 0 | 26 | 3 | 9 |
 | pwd.test | decide | 3 | 3 | 0 | 0 | 0 | 3 | 0 | 0 |
-| reg.test | in | 1,141 | 925 | 106 | 110 | 0 | 925 | 106 | 110 |
+| reg.test | in | 1,141 | 930 | 101 | 110 | 0 | 930 | 101 | 110 |
 | regexp.test | in | 244 | 240 | 1 | 3 | 0 | 240 | 1 | 3 |
 | regexpComp.test | in | 179 | 177 | 2 | 0 | 0 | 177 | 2 | 0 |
 | registry.test | na | 125 | 0 | 0 | 125 | 0 | 0 | 0 | 125 |
 | rename.test | in | 19 | 10 | 1 | 8 | 0 | 10 | 1 | 8 |
 | resolver.test | na | 10 | 0 | 0 | 10 | 0 | 0 | 0 | 10 |
 | result.test | na | 26 | 1 | 3 | 22 | 0 | 1 | 3 | 22 |
-| safe-stock.test | decide | 4 | 0 | 4 | 0 | 0 | 0 | 4 | 0 |
-| safe.test | decide | 102 | 2 | 91 | 8 | 1 | 2 | 91 | 8 |
+| safe-stock.test | decide | 4 | 1 | 3 | 0 | 0 | 1 | 3 | 0 |
+| safe.test | decide | 102 | 55 | 39 | 8 | 0 | 55 | 39 | 8 |
 | scan.test | in | 181 | 180 | 0 | 1 | 0 | 180 | 0 | 1 |
 | security.test | decide | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 |
 | set-old.test | in | 153 | 142 | 11 | 0 | 0 | 142 | 11 | 0 |
 | set.test | in | 64 | 61 | 2 | 1 | 0 | 61 | 2 | 1 |
 | socket.test | decide | 175 | 157 | 7 | 11 | 0 | 157 | 7 | 11 |
-| source.test | decide | 23 | 18 | 5 | 0 | 0 | 18 | 5 | 0 |
+| source.test | decide | 23 | 19 | 4 | 0 | 0 | 19 | 4 | 0 |
 | split.test | in | 17 | 16 | 1 | 0 | 0 | 16 | 1 | 0 |
 | stack.test | decide | 3 | 1 | 2 | 0 | 0 | 1 | 2 | 0 |
-| string.test | in | 1,266 | 1,246 | 8 | 12 | 0 | 1,246 | 8 | 12 |
-| stringComp.test | in | 279 | 278 | 1 | 0 | 0 | 278 | 1 | 0 |
+| string.test | in | 1,266 | 1,246 | 2 | 18 | 0 | 1,246 | 2 | 18 |
+| stringComp.test | in | 279 | 278 | 0 | 1 | 0 | 278 | 0 | 1 |
 | stringObj.test | na | 75 | 0 | 0 | 75 | 0 | 0 | 0 | 75 |
 | subst.test | in | 63 | 60 | 2 | 1 | 0 | 60 | 2 | 1 |
 | switch.test | in | 113 | 111 | 2 | 0 | 0 | 111 | 2 | 0 |
@@ -279,9 +249,9 @@ Tests with a different result in the JIT run. `socket.test`, `io.test`, and `cha
 | tcltest.test | decide | 159 | 2 | 40 | 1 | 116 | 2 | 40 | 1 |
 | thread.test | decide | 52 | 18 | 0 | 34 | 0 | 18 | 0 | 34 |
 | timer.test | decide | 54 | 53 | 1 | 0 | 0 | 53 | 1 | 0 |
-| tm.test | decide | 21 | 0 | 21 | 0 | 0 | 0 | 21 | 0 |
-| trace.test | in | 295 | 212 | 69 | 14 | 0 | 213 | 68 | 14 |
-| unixFCmd.test | decide | 49 | 2 | 28 | 19 | 0 | 2 | 28 | 19 |
+| tm.test | decide | 21 | 21 | 0 | 0 | 0 | 21 | 0 | 0 |
+| trace.test | in | 295 | 213 | 65 | 17 | 0 | 213 | 65 | 17 |
+| unixFCmd.test | decide | 49 | 15 | 15 | 19 | 0 | 15 | 15 | 19 |
 | unixFile.test | decide | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 7 |
 | unixForkEvent.test | na | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
 | unixInit.test | decide | 8 | 3 | 3 | 2 | 0 | 3 | 3 | 2 |
@@ -289,10 +259,10 @@ Tests with a different result in the JIT run. `socket.test`, `io.test`, and `cha
 | unknown.test | in | 7 | 7 | 0 | 0 | 0 | 7 | 0 | 0 |
 | unload.test | decide | 27 | 0 | 7 | 20 | 0 | 0 | 7 | 20 |
 | uplevel.test | in | 57 | 49 | 8 | 0 | 0 | 49 | 8 | 0 |
-| upvar.test | in | 65 | 43 | 14 | 8 | 0 | 43 | 14 | 8 |
-| utf.test | in | 498 | 126 | 18 | 354 | 0 | 126 | 18 | 354 |
-| util.test | in | 2,291 | 2,124 | 23 | 144 | 0 | 2,124 | 23 | 144 |
-| var.test | in | 110 | 71 | 22 | 17 | 0 | 71 | 22 | 17 |
+| upvar.test | in | 65 | 47 | 10 | 8 | 0 | 47 | 10 | 8 |
+| utf.test | in | 498 | 132 | 12 | 354 | 0 | 132 | 12 | 354 |
+| util.test | in | 2,291 | 2,127 | 20 | 144 | 0 | 2,127 | 20 | 144 |
+| var.test | in | 110 | 73 | 17 | 20 | 0 | 73 | 17 | 20 |
 | while-old.test | in | 15 | 15 | 0 | 0 | 0 | 15 | 0 | 0 |
 | while.test | in | 46 | 46 | 0 | 0 | 0 | 46 | 0 | 0 |
 | winConsole.test | na | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
@@ -332,12 +302,10 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | apply-4.3 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "::apply lambdaExpr x" \| want: wrong # args: should ... |
 | apply-4.4 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "::apply lambdaExpr x" \| want: wrong # args: should ... |
 | apply-4.5 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "::apply lambdaExpr self x" \| want: wrong # args: sh... |
-| apply-9.1 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 32 \| want: 0 |
-| apply-9.2 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: -448 \| want: 0 |
-| apply-9.3 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: -96 \| want: 0 |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
+| memory | 3 | `design`: the leak tests compare the bytes of TCL_MEM_DEBUG; the live bytes of the ztcl... |
 | applylambda | 1 | `internals`: a C test command or package of the Tcl test binary |
 
 ### assemble.test
@@ -541,10 +509,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | assemble-5.3 | `design`: the Tcl bytecode assembler; ztcl has its own bytecode | code 0/0,2: 1 {invalid command name "assemble"} {TCL LOOKUP COMMAND assemble} \| want: ... |
 | assemble-5.4 | `design`: the Tcl bytecode assembler; ztcl has its own bytecode | code 1/0,2: invalid command name "assemble" \| want: hello world |
 | assemble-50.1 | `design`: the Tcl bytecode assembler; ztcl has its own bytecode | code 1/0,2: invalid command name "assemble" \| want: 1 2 16 4 16 16 52 8 52 16 52 16 40... |
-| assemble-51.1 | `design`: the Tcl bytecode assembler; ztcl has its own bytecode | code 1/0,2: invalid command name "assemble" \| want: 0 |
-| assemble-51.2 | `design`: the Tcl bytecode assembler; ztcl has its own bytecode | code 1/0,2: invalid command name "assemble" \| want: 0 |
-| assemble-51.3 | `design`: the Tcl bytecode assembler; ztcl has its own bytecode | code 1/0,2: invalid command name "assemble" \| want: 0 |
-| assemble-51.4 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 544 \| want: 0 |
 | assemble-52.1 | `design`: the Tcl bytecode assembler; ztcl has its own bytecode | code 1/0,2: invalid command name "::tcl::unsupported::assemble" \| want:  |
 | assemble-6.1 | `design`: the Tcl bytecode assembler; ztcl has its own bytecode | code 1/1: invalid command name "assemble" \| want: wrong # args* |
 | assemble-6.2 | `design`: the Tcl bytecode assembler; ztcl has its own bytecode | code 1/1: invalid command name "assemble" \| want: wrong # args* |
@@ -629,6 +593,10 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | assemble-9.6 | `design`: the Tcl bytecode assembler; ztcl has its own bytecode | code 1/0,2: invalid command name "assemble" \| want: hello |
 | assemble-9.7 | `design`: the Tcl bytecode assembler; ztcl has its own bytecode | code 0/0,2: 1 {invalid command name "assemble"} {TCL LOOKUP COMMAND assemble} \| want: ... |
 
+| Skipped by | Tests | Bucket |
+|---|---|---|
+| memory | 4 | `design`: the leak tests compare the bytes of TCL_MEM_DEBUG; the live bytes of the ztcl... |
+
 ### assocd.test
 
 | Skipped by | Tests | Bucket |
@@ -647,15 +615,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| autoMkindex-1.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "auto_mkindex" \| want: 1 |
-| autoMkindex-1.3 | `bug`: the setup or the cleanup of the test fails | cleanup: unknown namespace "tcl_autoMkindex_tmp" in namespace delete command |
-| autoMkindex-2.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "auto_mkindex" \| want: 0 {} pub_one ::buried::pub_one... |
-| autoMkindex-3.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "auto_mkindex_parser::slavehook" \| want: 1 |
-| autoMkindex-3.2 | `bug`: the setup or the cleanup of the test fails | cleanup: unknown namespace "tcl_autoMkindex_tmp" in namespace delete command |
-| autoMkindex-3.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "auto_mkindex" \| want: {set auto_index(::wok::command... |
-| autoMkindex-4.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "auto_mkindex" \| want: {set auto_index(::college::tea... |
-| autoMkindex-5.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "auto_mkindex" \| want: set auto_index(testProc) [list... |
-| autoMkindex-5.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "auto_mkindex" \| want: 0 |
+| autoMkindex-2.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 {unknown namespace in import pattern "buried::*"} \| want: 0 {} pub_one :... |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
@@ -676,14 +636,13 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | basic-46.3 | `message`: an error where tclsh also gives one, with another message | code 1/1: invoked "break" outside of a loop \| want: invoked "break" outside of a loop ... |
 | basic-46.4 | `message`: an error where tclsh also gives one, with another message | code 1/1: invoked "break" outside of a loop \| want: invoked "break" outside of a loop ... |
 | basic-46.5 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: command returned bad code: 2     while executing "return -code retu... |
-| basic-48.16.0 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 32 \| want: 0 |
-| basic-48.16.1 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: -9200 \| want: 0 |
 | basic-50.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 2 {} \| want: 0 {} |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
 | emptyTest | 27 | `tcl`: tclsh skips it too |
 | testcmdtoken | 3 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
+| memory | 2 | `design`: the leak tests compare the bytes of TCL_MEM_DEBUG; the live bytes of the ztcl... |
 | testcreatecommand | 2 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
 
 ### binary.test
@@ -717,8 +676,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | binary-63.3 | `bug`: 'binary': the result differs | code 1/0,2: expected floating-point number but got "NaN(3123456789aBc)" \| want: 0x7ff3... |
 | binary-63.4 | `bug`: 'binary': the result differs | code 1/0,2: expected floating-point number but got "NaN( 3123456789aBc)" \| want: 0x7ff... |
 | binary-64.2 | `bug`: 'binary': the result differs | code 0/0,2: NaN \| want: NaN(*123456789abc) |
-| binary-73.35 | `bug`: 'binary': the result differs | code 0/0,2: 0 0 0 1 0 1 0 1 0 1 0 0 0 0 0 0 0 0 0 0 0 0 \| want: 0 1 0 1 0 1 0 1 0 1 0 ... |
-| binary-73.37 | `bug`: 'binary': the result differs | code 1/0,2: invalid base64 character ":" at position 3 \| want: abc |
 | binary-75.25 | `bug`: 'binary': the result differs | code 0/1: ABC \| want: invalid uuencode character "z" at position 5 |
 | binary-75.7 | `bug`: 'binary': the result differs | code 0/0,2: 0 \| want: 1 |
 | binary-75.8 | `bug`: 'binary': the result differs | code 0/0,2: 1 \| want: 2 |
@@ -730,13 +687,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | bigEndian | 76 | `platform`: a constraint of another platform or word size |
 | testsetbytearraylength | 2 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
 | win | 1 | `platform`: a constraint of another platform or word size |
-
-### chan.test
-
-| Test | Bucket | Result (start) |
-|---|---|---|
-| chan-15.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/1: unknown or ambiguous subcommand "truncate": must be close, configure, copy, e... |
-| chan-15.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "truncate": must be close, configure, copy,... |
 
 ### chanio.test
 
@@ -769,7 +719,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | chan-io-30.21 | `bug`: channels: the result differs | code 0/0,2: 0 0 def 0 \| want: 1 1 {} 1 |
 | chan-io-30.22 | `bug`: channels: the result differs | code 0/0,2: 0 0 def 0 \| want: 1 1 {} 1 |
 | chan-io-31.11 | `bug`: channels: the result differs | code 0/0,2: hello 6 cr 0 0 7 cr 0 \| want: hello 6 cr 0 6 13 cr 0 |
-| chan-io-31.13 | `bug`: channels: the result differs | code 0/0,2: binary \| want: lf |
 | chan-io-31.5 | `bug`: channels: the result differs | code 0/0,2: 5 6 cr 0 there 12 cr 0 \| want: 21 21 cr 1 {} 21 cr 1 |
 | chan-io-31.6 | `bug`: channels: the result differs | code 0/0,2: 5 6 crlf 0 there 12 crlf 0 \| want: 21 21 crlf 1 {} 21 crlf 1 |
 | chan-io-34.12 | `bug`: channels: the result differs | code 1/0,2: bad origin "cur": must be start, current, or end \| want: 14 {xyz 123 xyzzy... |
@@ -864,10 +813,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | clock-34.17 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "19921023 235959": syntax error \| want:... |
 | clock-34.18 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "19921023T000000": syntax error \| want:... |
 | clock-34.19 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "5 am": syntax error \| want: {Dec 31, 1... |
-| clock-34.20 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "5:30 pm": syntax error \| want: Dec 31,... |
 | clock-34.21 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "00:00-0800": syntax error \| want: Dec ... |
-| clock-34.23 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "8:00:00 am": syntax error \| want: Dec ... |
-| clock-34.24 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "8:00:00 pm": syntax error \| want: Dec ... |
 | clock-34.25 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "00:00:30-0800": syntax error \| want: D... |
 | clock-34.28 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "Monday": syntax error \| want: Jan 03, ... |
 | clock-34.29 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "1/1": syntax error \| want: Jan 01, 199... |
@@ -904,16 +850,10 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | clock-36.1 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "next june": syntax error \| want: 06.2001 |
 | clock-36.2 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "next july": syntax error \| want: 07.2000 |
 | clock-36.3 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "next may": syntax error \| want: 05.2001 |
-| clock-38.1 | `bug`: 'clock': the result differs | code 0/0,2: 00:00:00 \| want: 01:00:00 |
-| clock-38.2 | `bug`: 'clock': the result differs | code 0/0,2: 0 \| want: 1 |
-| clock-42.1 | `bug`: 'clock': the result differs | code 0/0,2: +0000 \| want: -0500 |
-| clock-44.1 | `bug`: 'clock': the result differs | code 1/0,2: time zone "US/East-Indiana" not found \| want: 12:34:56-0500 |
-| clock-46.2 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "20040000": syntax error \| want: 107015... |
-| clock-46.4 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "20041301": syntax error \| want: 110453... |
-| clock-46.5 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "12:01 am": syntax error \| want: 60 43260 |
-| clock-46.6 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "13:00 am": syntax error \| want: 3600 4... |
-| clock-47.1 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "0012": syntax error \| want: 1795738320 |
-| clock-47.2 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "0039": syntax error \| want: 1795739940 |
+| clock-46.2 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "20040000": syntax error \| want: 107016... |
+| clock-46.4 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "20041301": syntax error \| want: 110455... |
+| clock-47.1 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "0012": syntax error \| want: 1796015520 |
+| clock-47.2 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "0039": syntax error \| want: 1796017140 |
 | clock-52.2 | `bug`: 'clock': the result differs | code 0/0,2: 02:59:59 01:59:59 03:00:00 02:00:00 02:59:59 01:59:59 03:00:00 02:00:00 \| ... |
 | clock-52.3 | `bug`: 'clock': the result differs | code 0/0,2: 02:59:59 03:00:00 02:59:59 03:00:00 \| want: 01:59:59 03:00:00 02:59:59 02:... |
 | clock-55.5 | `bug`: 'clock': the result differs | code 1/0,2: input string does not match supplied format \| want: -62135769600 |
@@ -925,8 +865,8 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | clock-56.3 | `internals`: a variable inside the clock library of Tcl | setup: can't read "::tcl::clock::ZoneinfoPaths": no such variable |
 | clock-56.4 | `internals`: a variable inside the clock library of Tcl | setup: can't read "::tcl::clock::ZoneinfoPaths": no such variable |
 | clock-58.1 | `bug`: 'clock': the result differs | code 0/0,2:  1872-12-31 converts to 12/31/1872 and should be \u897f\u66a61872\u5e7412\u... |
-| clock-59.1 | `feature`: a form of 'clock scan' that ztcl does not parse | code 0/0,2: pzone Z ps2 is {unable to convert date-time string "20000101 000000 Z": syn... |
-| clock-59.2 | `bug`: 'clock': the result differs | code 1/0,2: time zone "Etc/GMT-2" not found \| want: 1 1 1 1 1 1 1 1 1 1 1 1 |
+| clock-59.1 | `feature`: a form of 'clock scan' that ztcl does not parse | code 0/0,2: pzone Z hour 0 ps1 is 946702800 pzone Z ps2 is {unable to convert date-time... |
+| clock-59.2 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "2023-11-15 00:13:20 +02": syntax error ... |
 | clock-6.0 | `bug`: 'clock': the result differs | code 0/0,2: -9223372036854775807 \| want: -9223372036854775808 |
 | clock-6.10 | `bug`: 'clock': the result differs | code 0/0,2: 0 9223372036854775807 \| want: 1 {integer value too large to represent} |
 | clock-6.9 | `bug`: 'clock': the result differs | code 0/0,2: 0 -9223372036854775807 \| want: 1 {integer value too large to represent} |
@@ -937,8 +877,8 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | clock-66.1 | `bug`: 'clock': the result differs | setup: invalid command name "::tcl::clock::ClearCaches" |
 | clock-67.4 | `bug`: 'clock': the result differs | code 0/0,2: 0 1 \| want: 1 1 |
 | clock-67.5 | `bug`: 'clock': the result differs | code 1/0,2: input string does not match supplied format \| want: 1 |
-| clock-7.6 | `bug`: 'clock': the result differs | code 0/0,2: 0 253402300800 {CLOCK badInputString} \| want: 1 {requested date too large ... |
-| clock-7.7 | `bug`: 'clock': the result differs | code 0/0,2: 0 185331720384000 {CLOCK badInputString} \| want: 1 {requested date too lar... |
+| clock-7.6 | `bug`: 'clock': the result differs | code 0/0,2: 0 253402318800 {CLOCK badInputString} \| want: 1 {requested date too large ... |
+| clock-7.7 | `bug`: 'clock': the result differs | code 0/0,2: 0 185331720398400 {CLOCK badInputString} \| want: 1 {requested date too lar... |
 | clock-9.2 | `bug`: 'clock': the result differs | code 0/0,2: 946684800 \| want: 0 |
 
 | Skipped by | Tests | Bucket |
@@ -951,27 +891,17 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Test | Bucket | Result (start) |
 |---|---|---|
 | cmdAH-19.10 | `bug`: the result differs from tclsh 8.6.16 | code 0/1: ~nOsUcHuSeR \| want: * |
-| cmdAH-19.11 | `feature`: 'file attributes' | cleanup: file attributes is not available |
+| cmdAH-19.11 | `bug`: the setup or the cleanup of the test fails | cleanup: unknown permission string format "0o775" |
 | cmdAH-2.3 | `design`: the suite runs without the 'env' capability, so 'env' is ... | setup: can't read "env(HOME)": no such variable |
 | cmdAH-2.4 | `design`: the suite runs without the 'env' capability, so 'env' is ... | setup: can't read "env(HOME)": no such variable |
 | cmdAH-2.5 | `message`: an error where tclsh also gives one, with another message | code 1/1: couldn't change working directory to "~~": no such file or directory \| want:... |
 | cmdAH-2.6.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: couldn't change working directory to "": no such file or directory |
-| cmdAH-20.1 | `message`: an error where tclsh also gives one, with another message | code 1/1: file atime with a new time is not available \| want: wrong # args: should be ... |
-| cmdAH-20.4 | `message`: an error where tclsh also gives one, with another message | code 1/1: file atime with a new time is not available \| want: expected integer but got... |
-| cmdAH-20.5 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: file atime with a new time is not available \| want: 1 |
-| cmdAH-23.6 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 {can't set "x(atime)": variable isn't array} NONE \| want: 1 {can't set "... |
-| cmdAH-24.1 | `feature`: 'file mtime' and 'file atime' with a new time | code 1/1: file mtime with a new time is not available \| want: wrong # args: should be ... |
+| cmdAH-23.6 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 {can't set "x(dev)": variable isn't array} NONE \| want: 1 {can't set "x(... |
 | cmdAH-24.12 | `feature`: a form of 'clock scan' that ztcl does not parse | code 1/0,2: unable to convert date-time string "21:00:00 October 30 2004 GMT": syntax e... |
-| cmdAH-24.13 | `feature`: 'file mtime' and 'file atime' with a new time | code 1/0,2: file mtime with a new time is not available \| want: 0 1 |
-| cmdAH-24.7 | `feature`: 'file mtime' and 'file atime' with a new time | code 1/1: file mtime with a new time is not available \| want: expected integer but got... |
-| cmdAH-24.8 | `feature`: 'file mtime' and 'file atime' with a new time | code 1/0,2: file mtime with a new time is not available \| want: 1 |
-| cmdAH-24.9 | `feature`: 'file mtime' and 'file atime' with a new time | code 1/0,2: file mtime with a new time is not available \| want: 1 |
 | cmdAH-25.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 \| want: 0 |
-| cmdAH-26.1 | `design`: 'file link' is outside the root folder model of the file ... | code 1/1: could not readlink: links are not available in the root folder \| want: wrong... |
 | cmdAH-28.5 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0o644 \| want: 0o765 |
-| cmdAH-28.7 | `message`: an error where tclsh also gives one, with another message | code 1/1: can't set "x(atime)": variable isn't array \| want: can't set "x(dev)": varia... |
-| cmdAH-29.4 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: link |
-| cmdAH-29.4.1 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: link |
+| cmdAH-29.4 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "/link.file": links are not available in the root... |
+| cmdAH-29.4.1 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "/link.dir": links are not available in the root ... |
 | cmdAH-30.8 | `bug`: the result differs from tclsh 8.6.16 | code 0/1: . \| want: user "woohgy" doesn't exist |
 | cmdAH-31.10 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: can not find channel named "file25" \| want:  |
 | cmdAH-31.11 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "file" \| want: {} file25 |
@@ -981,14 +911,10 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | cmdAH-31.6 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "file" \| want:  |
 | cmdAH-31.8 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "file" \| want: file25 file25 |
 | cmdAH-31.9 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "file" \| want: file25 stdout |
-| cmdAH-32.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/1: file26 \| want: wrong # args: should be "file tempfile ?nameVar? ?template?" |
-| cmdAH-32.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: foo produced /tcl_tmp3 \| want: ok |
-| cmdAH-32.5 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: /dir.file/foo produced /tcl_tmp4 \| want: ok |
+| cmdAH-32.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: foo produced /tcl_tmp2 \| want: ok |
+| cmdAH-32.5 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: /dir.file/foo produced /tcl_tmp3 \| want: ok |
 | cmdAH-4.1 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "encoding option ?arg ...?" \| want: wrong # args: sh... |
-| cmdAH-4.2 | `message`: an error where tclsh also gives one, with another message | code 1/1: bad option "foo": must be convertfrom, convertto, dirs, names, or system \| w... |
 | cmdAH-5.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 \| want: 0 |
-| cmdAH-6.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/1: / \| want: wrong # args: should be "file volumes" |
-| cmdAH-7.1 | `feature`: 'file attributes' | code 1/0,2: file attributes is not available \| want: * |
 | cmdAH-9.52 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: ~foo ~foo ~foo ~foo \| want: ./~foo ./~foo ./~foo ./~foo |
 
 | Skipped by | Tests | Bucket |
@@ -1005,13 +931,12 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 |---|---|---|
 | cmdIL-3.15 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 {comparison error} {comparison error     while executing "error "comparis... |
 | cmdIL-4.36 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 256 32 257 \| want: 257 32 256 |
-| cmdIL-6.12 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: -160 \| want: 0 |
-| cmdIL-6.24 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: -208 \| want: 0 |
 | info-20.6 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0 \| want: 1 |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
 | hasIsoLocale | 2 | `internals`: a C test command or package of the Tcl test binary |
+| memory | 2 | `design`: the leak tests compare the bytes of TCL_MEM_DEBUG; the live bytes of the ztcl... |
 | testWithLimit | 1 | `internals`: a C test command or package of the Tcl test binary |
 | testobj | 1 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
 
@@ -1050,20 +975,15 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 ### compExpr.test
 
-| Test | Bucket | Result (start) |
-|---|---|---|
-| compExpr-7.1 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 399024 \| want: 0 |
-| compExpr-7.2 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 320 \| want: 0 |
-
 | Skipped by | Tests | Bucket |
 |---|---|---|
+| memory | 2 | `design`: the leak tests compare the bytes of TCL_MEM_DEBUG; the live bytes of the ztcl... |
 | testmathfunctions | 2 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
 
 ### compile.test
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| compile-12.1 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 405424 \| want: 0 |
 | compile-13.2 | `bug`: the recursion limit and its message | setup: the recursion limit of this interpreter is 600 |
 | compile-13.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 1 1 1 \| want:  |
 | compile-18.1 | `design`: inspects the bytecode of Tcl; ztcl has its own bytecode | code 1/1: invalid command name "tcl::unsupported::disassemble" \| want: wrong # args: s... |
@@ -1132,6 +1052,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Skipped by | Tests | Bucket |
 |---|---|---|
 | knownBug | 9 | `tcl`: tclsh skips it too |
+| memory | 2 | `design`: the leak tests compare the bytes of TCL_MEM_DEBUG; the live bytes of the ztcl... |
 
 ### config.test
 
@@ -1149,32 +1070,10 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 ### coroutine.test
 
-| Test | Bucket | Result (start) |
-|---|---|---|
-| coroutine-10.1 | `bug`: coroutines: the result differs | code 1/0,2: invalid command name "corotype" \| want: ok ok {abc ::cbody1} {{1 2 3} ::cb... |
-| coroutine-3.2 | `bug`: coroutines: the result differs | code 1/0,2: info frame: not supported by ztcl \| want: 1 |
-| coroutine-3.5 | `bug`: coroutines: the result differs | code 0/0,2: ::foo \| want:  |
-| coroutine-3.6 | `bug`: coroutines: the result differs | code 1/0,2: info frame: not supported by ztcl \| want:  |
-| coroutine-3.7 | `bug`: coroutines: the result differs | code 1/0,2: info frame: not supported by ztcl \| want: coroutine X coroutine Y info fra... |
-| coroutine-4.4 | `bug`: coroutines: the result differs | code 0/0,2: global \| want: local |
-| coroutine-4.5 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 1077360 \| want: 0 |
-| coroutine-7.10 | `bug`: coroutines: the result differs | code 2/1: a OUT b 123 c \| want: yieldto called in deleted namespace |
-| coroutine-7.11 | `bug`: coroutines: the result differs | code 2/1: a OUT b 123 c \| want: yieldto called in deleted namespace |
-| coroutine-7.4 | `bug`: coroutines: the result differs | code 0/0,2:  \| want: b a |
-| coroutine-7.5 | `bug`: coroutines: the result differs | code 0/0,2: 0 1 0 3 4 5 \| want: 0 1 2 3 4 5 |
-| coroutine-7.8 | `bug`: coroutines: the result differs | code 2/1: a OUT b 123 c \| want: yieldto called in deleted namespace |
-| coroutine-7.9 | `bug`: coroutines: the result differs | code 2/1: a OUT b 123 c \| want: yieldto called in deleted namespace |
-| coroutine-8.0.0 | `feature`: 'tcl::unsupported::inject' and 'corotype' | code 1/0,2: invalid command name "tcl::unsupported::inject" \| want: inject-executed |
-| coroutine-8.0.1 | `feature`: 'tcl::unsupported::inject' and 'corotype' | code 1/0,2: invalid command name "tcl::unsupported::inject" \| want: inject-executed 1 ... |
-| coroutine-8.1.1 | `feature`: 'tcl::unsupported::inject' and 'corotype' | code 1/0,2: invalid command name "tcl::unsupported::inject" \| want:  |
-| coroutine-8.1.2 | `bug`: coroutines: the result differs | code 1/0,2: interpreter named "child" already exists, cannot create \| want: inject-exe... |
-| coroutine-9.1 | `feature`: 'tcl::unsupported::inject' and 'corotype' | code 1/0,2: invalid command name "::tcl::unsupported::corotype" \| want: {PHASE 1} yiel... |
-| coroutine-9.2 | `feature`: 'tcl::unsupported::inject' and 'corotype' | code 1/1: invalid command name "::tcl::unsupported::corotype" \| want: can only get cor... |
-| coroutine-9.3 | `feature`: 'tcl::unsupported::inject' and 'corotype' | code 1/1: invalid command name "::tcl::unsupported::corotype" \| want: can only get cor... |
-
 | Skipped by | Tests | Bucket |
 |---|---|---|
 | testnrelevels | 2 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
+| memory | 1 | `design`: the leak tests compare the bytes of TCL_MEM_DEBUG; the live bytes of the ztcl... |
 
 ### dcall.test
 
@@ -1186,28 +1085,19 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| dict-19.2 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 480 \| want: 0 |
-| dict-19.3 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 480 \| want: 0 |
 | dict-20.21 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: a b c d \| want:  a b c d  |
 | dict-20.22 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: a b c d \| want:  a b c d  |
 | dict-22.10 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: key "b" not known in dictionary \| want: 0 {} |
-| dict-23.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 5 |
-| dict-23.10 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 1 |
-| dict-23.11 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 1 |
-| dict-23.12 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 1 |
-| dict-23.13 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 1 |
-| dict-23.14 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 1 |
-| dict-23.2 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 5 |
+| dict-23.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "::tcl::dict::for" \| want: 5 |
+| dict-23.2 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "::tcl::dict::for" \| want: 5 |
 | dict-23.3 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "tcl::dict::lappend" \| want: bar baz |
-| dict-23.4 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 1 |
 | dict-23.5 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "tcl::dict::incr" \| want: bar 1 |
-| dict-23.6 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 1 |
-| dict-23.7 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 2 |
-| dict-23.8 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 1 |
-| dict-23.9 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 1 |
-| dict-24.20.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 5 |
-| dict-24.21 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 5 |
-| dict-4.13a | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: NONE \| want: TCL VALUE DICTIONARY |
+| dict-24.20.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "::tcl::dict::map" \| want: 5 |
+| dict-24.21 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "::tcl::dict::map" \| want: 5 |
+
+| Skipped by | Tests | Bucket |
+|---|---|---|
+| memory | 2 | `design`: the leak tests compare the bytes of TCL_MEM_DEBUG; the live bytes of the ztcl... |
 
 ### dstring.test
 
@@ -1254,16 +1144,12 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 |---|---|---|
 | error-19.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: wrong # args to on clause: must be "... on code variableList script" \| wan... |
 | error-20.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/1: a b c \| want: bad completion code "34985723094872345": must be ok, error, re... |
-| error-21.1 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 976 \| want: 0 |
-| error-21.2 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 784 \| want: 0 |
-| error-21.3 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 656 \| want: 0 |
-| error-21.4 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 960 \| want: 0 |
-| error-21.5 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 640 \| want: 0 |
-| error-21.6 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 960 \| want: 0 |
-| error-21.7 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 640 \| want: 0 |
-| error-21.8 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 672 \| want: 0 |
 | error-4.8 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: INNER foo CALL goo UP 1 \| want: INNER {error bar} CALL goo UP 1 |
 | error-7.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: namespace \| want: *BadProc* |
+
+| Skipped by | Tests | Bucket |
+|---|---|---|
+| memory | 8 | `design`: the leak tests compare the bytes of TCL_MEM_DEBUG; the live bytes of the ztcl... |
 
 ### event.test
 
@@ -1314,12 +1200,10 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | expr-old-32.48 | `bug`: 'expr': the result differs | code 0/1: 0.8653658439782821 \| want: * |
 | expr-old-32.50 | `bug`: 'expr': the result differs | code 0/0,2: 550 771 304 670 611 265 48 660 808 388 456 \| want: 97 834 948 36 12 51 766... |
 | expr-old-34.3 | `bug`: 'expr': the result differs | code 0/0,2: 1 {can't use non-numeric string as operand of "hypot"} \| want: 1 {expected... |
-| expr-old-36.7 | `bug`: 'expr': the result differs | code 0/0,2: 0 NaN \| want: 1 {domain error: argument not in valid range} |
 | expr-old-37.18 | `bug`: 'expr': the result differs | code 1/0,2: empty expression in expression "" \| want: This is a result: 0.0 |
 | expr-old-37.20 | `bug`: 'expr': the result differs | code 1/0,2: expected floating-point number but got "10000000000000000000000000000000000... |
 | expr-old-37.22 | `bug`: 'expr': the result differs | code 1/0,2: expected floating-point number but got "17976931348623157000000000000000000... |
 | expr-old-37.24 | `bug`: 'expr': the result differs | code 1/0,2: expected floating-point number but got "17976931348623165000000000000000000... |
-| expr-old-37.25 | `bug`: 'expr': the result differs | code 0/0,2: 0 {This is a result: NaN} \| want: 1 {domain error: argument not in valid r... |
 | expr-old-37.3 | `bug`: 'expr': the result differs | code 1/0,2: empty expression in expression "" \| want: This is a result: 0 |
 | expr-old-38.2 | `bug`: 'expr': the result differs | code 1/0,2: empty expression in expression "" \| want: 0 |
 
@@ -1333,7 +1217,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| expr-22.5 | `bug`: 'expr': the result differs | code 0/0,2: 0 NaN \| want: 1 {domain error: argument not in valid range} |
 | expr-29.1 | `bug`: 'expr': the result differs | code 0/0,2: 0 0x0000000000000001 0 0x0000000000000000 0 0x0000000000000000 \| want: 0 0... |
 | expr-29.2 | `bug`: 'expr': the result differs | code 0/0,2: 0 0x8000000000000001 0 0x8000000000000000 0 0x8000000000000000 \| want: 0 0... |
 | expr-38.11 | `bug`: 'expr': the result differs | code 0/0,2: 0 \| want:   0x0 |
@@ -1348,7 +1231,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | expr-39.22 | `bug`: 'expr': the result differs | code 1/0,2: expected floating-point number but got "17976931348623157000000000000000000... |
 | expr-39.23 | `bug`: 'expr': the result differs | code 0/0,2: Inf \| want: This is a result: Inf |
 | expr-39.24 | `bug`: 'expr': the result differs | code 1/0,2: expected floating-point number but got "17976931348623165000000000000000000... |
-| expr-39.25 | `bug`: 'expr': the result differs | code 0/0,2: 0 NaN \| want: 1 {domain error: argument not in valid range} |
 | expr-39.4 | `bug`: 'expr': the result differs | code 0/0,2: 3 \| want: This is a result: 3 |
 | expr-39.8 | `bug`: 'expr': the result differs | code 0/0,2: -2147483648 \| want: This is a result: -2147483648 |
 | expr-45.8 | `bug`: 'expr': the result differs | code 0/0,2: 1 {can't use non-numeric floating-point value as operand of "entier"} \| wa... |
@@ -1372,83 +1254,71 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Test | Bucket | Result (start) |
 |---|---|---|
 | fCmd-10.10 | `message`: an error where tclsh also gives one, with another message | code 1/1: error copying "tf1": illegal operation on a directory \| want: can't overwrit... |
-| fCmd-10.11 | `message`: an error where tclsh also gives one, with another message | code 1/1: error copying "tf1" to "": target file exists \| want: error copying "tf1" to... |
-| fCmd-10.12 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "tf1" to "": target file exists \| want: error renaming "tf1" ... |
+| fCmd-10.11 | `message`: an error where tclsh also gives one, with another message | code 1/1: error copying "tf1" to "/tf1": file already exists \| want: error copying "tf... |
+| fCmd-10.12 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "tf1" to "/tf1": file already exists \| want: error renaming "... |
 | fCmd-10.9 | `message`: an error where tclsh also gives one, with another message | code 1/1: can't create directory "td1": file already exists \| want: can't overwrite fi... |
 | fCmd-11.4 | `design`: the suite runs without the 'env' capability, so 'env' is ... | setup: can't read "::env(HOME)": no such variable |
 | fCmd-12.1 | `design`: the suite runs without the 'env' capability, so 'env' is ... | setup: can't read "::env(HOME)": no such variable |
 | fCmd-12.2 | `design`: the suite runs without the 'env' capability, so 'env' is ... | setup: can't read "::env(HOME)": no such variable |
-| fCmd-12.8 | `feature`: 'file attributes' | code 1/0,2: file attributes is not available \| want: 1 |
+| fCmd-12.8 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: unknown permission string format "0o555" \| want: 1 |
 | fCmd-13.5 | `design`: the suite runs without the 'env' capability, so 'env' is ... | setup: can't read "::env(HOME)": no such variable |
 | fCmd-14.1 | `design`: the suite runs without the 'env' capability, so 'env' is ... | setup: can't read "::env(HOME)": no such variable |
 | fCmd-14.2 | `design`: the suite runs without the 'env' capability, so 'env' is ... | setup: can't read "::env(HOME)": no such variable |
-| fCmd-14.8 | `feature`: 'file attributes' | cleanup: file attributes is not available |
+| fCmd-14.8 | `bug`: the setup or the cleanup of the test fails | cleanup: unknown permission string format "0o777" |
 | fCmd-15.1 | `design`: the suite runs without the 'env' capability, so 'env' is ... | setup: can't read "::env(HOME)": no such variable |
-| fCmd-15.4 | `feature`: 'file attributes' | cleanup: file attributes is not available |
+| fCmd-15.4 | `bug`: the setup or the cleanup of the test fails | cleanup: unknown permission string format "0o777" |
 | fCmd-16.6 | `design`: the suite runs without the 'env' capability, so 'env' is ... | setup: can't read "::env(HOME)": no such variable |
-| fCmd-16.9 | `feature`: 'file attributes' | cleanup: file attributes is not available |
-| fCmd-17.1 | `feature`: 'file attributes' | cleanup: file attributes is not available |
-| fCmd-18.12 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: link |
-| fCmd-18.13 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: link |
-| fCmd-18.14 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: 1 0 |
-| fCmd-18.15 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: 1 |
-| fCmd-18.16 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: link |
-| fCmd-19.2 | `feature`: 'file attributes' | cleanup: file attributes is not available |
-| fCmd-20.1 | `feature`: 'file attributes' | cleanup: file attributes is not available |
+| fCmd-16.9 | `bug`: the setup or the cleanup of the test fails | cleanup: unknown permission string format "0o777" |
+| fCmd-17.1 | `bug`: the setup or the cleanup of the test fails | cleanup: unknown permission string format "0o777" |
+| fCmd-18.12 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "tfa2": links are not available in the root folde... |
+| fCmd-18.13 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "tfa2": links are not available in the root folde... |
+| fCmd-18.14 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "/tfa2/b alias": links are not available in the r... |
+| fCmd-18.15 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "tfalink": links are not available in the root fo... |
+| fCmd-18.16 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "tfalink": links are not available in the root fo... |
+| fCmd-19.2 | `bug`: the setup or the cleanup of the test fails | cleanup: unknown permission string format "0o777" |
+| fCmd-20.1 | `bug`: the setup or the cleanup of the test fails | cleanup: unknown permission string format "0o777" |
 | fCmd-21.12 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0 1 1 \| want: 1 1 1 |
-| fCmd-21.7.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: link |
-| fCmd-21.8.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: link li... |
-| fCmd-21.9 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: link |
-| fCmd-26.1 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: 1 0 |
-| fCmd-26.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: 1 0 |
-| fCmd-26.3 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: 0 0 |
-| fCmd-27.3 | `feature`: 'file attributes' | code 1/0,2: file attributes is not available \| want: ?* |
-| fCmd-27.4 | `feature`: 'file attributes' | code 1/0,2: file attributes is not available \| want: * |
-| fCmd-27.5 | `feature`: 'file attributes' | code 1/0,2: file attributes is not available \| want:  |
-| fCmd-27.6 | `feature`: 'file attributes' | code 1/0,2: file attributes is not available \| want:  |
-| fCmd-28.1 | `design`: 'file link' is outside the root folder model of the file ... | code 1/1: could not link: links are not available in the root folder \| want: wrong # a... |
-| fCmd-28.10 | `design`: 'file link' is outside the root folder model of the file ... | code 1/1: could not link: links are not available in the root folder \| want: could not... |
-| fCmd-28.10.1 | `design`: 'file link' is outside the root folder model of the file ... | code 1/1: could not link: links are not available in the root folder \| want: could not... |
-| fCmd-28.11 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: abc.dir |
-| fCmd-28.12 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: ok |
-| fCmd-28.13 | `design`: 'file link' is outside the root folder model of the file ... | setup: could not link: links are not available in the root folder |
-| fCmd-28.15.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: link ab... |
-| fCmd-28.16 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: abc.fil... |
-| fCmd-28.17 | `design`: 'file link' is outside the root folder model of the file ... | setup: could not link: links are not available in the root folder |
-| fCmd-28.18 | `design`: 'file link' is outside the root folder model of the file ... | setup: could not link: links are not available in the root folder |
-| fCmd-28.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/1: could not link: links are not available in the root folder \| want: wrong # a... |
-| fCmd-28.20 | `design`: 'file link' is outside the root folder model of the file ... | code 1/1: could not link: links are not available in the root folder \| want: could not... |
-| fCmd-28.21 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: d2 |
-| fCmd-28.22 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: d2/d3 |
-| fCmd-28.3 | `design`: 'file link' is outside the root folder model of the file ... | code 1/1: could not link: links are not available in the root folder \| want: bad optio... |
-| fCmd-28.4 | `design`: 'file link' is outside the root folder model of the file ... | code 1/1: could not link: links are not available in the root folder \| want: bad optio... |
-| fCmd-28.5 | `design`: 'file link' is outside the root folder model of the file ... | code 1/1: could not link: links are not available in the root folder \| want: could not... |
-| fCmd-28.7 | `design`: 'file link' is outside the root folder model of the file ... | code 1/1: could not link: links are not available in the root folder \| want: could not... |
-| fCmd-28.9 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: abc.file |
+| fCmd-21.7.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "tfalink": links are not available in the root fo... |
+| fCmd-21.8.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "tfalink": links are not available in the root fo... |
+| fCmd-21.9 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "tfad1/tfalink": links are not available in the r... |
+| fCmd-26.1 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "tfalink": links are not available in the root fo... |
+| fCmd-26.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "tfad2/link": links are not available in the root... |
+| fCmd-26.3 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "tfad2": links are not available in the root fold... |
+| fCmd-28.10 | `design`: 'file link' is outside the root folder model of the file ... | code 1/1: could not create new link "abc.link": links are not available in the root fol... |
+| fCmd-28.10.1 | `design`: 'file link' is outside the root folder model of the file ... | code 1/1: could not create new link "doesnt/abc.link": links are not available in the r... |
+| fCmd-28.11 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "abc.link": links are not available in the root f... |
+| fCmd-28.12 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "abc.link": links are not available in the root f... |
+| fCmd-28.13 | `design`: 'file link' is outside the root folder model of the file ... | setup: could not create new link "abc.link": links are not available in the root folder |
+| fCmd-28.15.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "abc.link": links are not available in the root f... |
+| fCmd-28.16 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "abc.link": links are not available in the root f... |
+| fCmd-28.17 | `design`: 'file link' is outside the root folder model of the file ... | setup: could not create new link "abc.link": links are not available in the root folder |
+| fCmd-28.18 | `design`: 'file link' is outside the root folder model of the file ... | setup: could not create new link "abc.link": links are not available in the root folder |
+| fCmd-28.20 | `design`: 'file link' is outside the root folder model of the file ... | code 1/1: could not create new link "d1/l2": links are not available in the root folder... |
+| fCmd-28.21 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "d1/l2": links are not available in the root fold... |
+| fCmd-28.22 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "d1/l2": links are not available in the root fold... |
+| fCmd-28.5 | `design`: 'file link' is outside the root folder model of the file ... | code 1/1: could not create new link "abc.dir": links are not available in the root fold... |
+| fCmd-28.7 | `design`: 'file link' is outside the root folder model of the file ... | code 1/1: could not create new link "abc.file": links are not available in the root fol... |
+| fCmd-28.9 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "abc.link": links are not available in the root f... |
 | fCmd-3.14 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "~_totally_bogus_user": no such file or directory \| want: use... |
 | fCmd-3.15 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "/": permission denied \| want: error renaming "/" to "td1": f... |
-| fCmd-3.16 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "tf3" to "td1": target file exists \| want: error renaming "tf... |
 | fCmd-3.3 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "xyz": no such file or directory \| want: user "_totally_bogus... |
-| fCmd-4.14 | `feature`: 'file attributes' | code 1/1: file attributes is not available \| want: can't create directory "foo/tf1": p... |
+| fCmd-4.14 | `message`: an error where tclsh also gives one, with another message | code 1/1: unknown permission string format "0o40000" \| want: can't create directory "f... |
 | fCmd-4.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: user "_totally_bogus_user" doesn't exist |
 | fCmd-4.5 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: can't create directory "": no such file or directory |
-| fCmd-5.12 | `feature`: 'file attributes' | code 1/0,2: file attributes is not available \| want: 0 0 {} |
 | fCmd-5.6 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: user "_totally_bogus_user" doesn't exist |
 | fCmd-5.7 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: couldn't open "~/tf1": no such file or directory \| want:  |
-| fCmd-6.10 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "tf1" to "tf2": target file exists \| want: error renaming "tf... |
-| fCmd-6.11 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "tf1" to "tf2": target file exists \| want: error renaming "tf... |
 | fCmd-6.13 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "td1" to "td2": not a directory \| want: can't overwrite file ... |
 | fCmd-6.14 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "tf1" to "td1": illegal operation on a directory \| want: can'... |
 | fCmd-6.16 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "td2" to "td1": file already exists \| want: error renaming "t... |
 | fCmd-6.17 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "/": permission denied \| want: error renaming "/" to "tf1": t... |
 | fCmd-6.18 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "td2" to "td1": file already exists \| want: error renaming "t... |
-| fCmd-6.24 | `feature`: 'file attributes' | cleanup: file attributes is not available |
-| fCmd-6.25 | `feature`: 'file attributes' | cleanup: file attributes is not available |
-| fCmd-6.30 | `feature`: 'file attributes' | code 1/1: file attributes is not available \| want: *: permission denied |
+| fCmd-6.24 | `bug`: the setup or the cleanup of the test fails | cleanup: unknown permission string format "0o755" |
+| fCmd-6.25 | `bug`: the setup or the cleanup of the test fails | cleanup: unknown permission string format "0o755" |
+| fCmd-6.30 | `message`: an error where tclsh also gives one, with another message | code 1/1: unknown permission string format "0o40555" \| want: *: permission denied |
 | fCmd-7.5 | `message`: an error where tclsh also gives one, with another message | code 1/1: no files matched glob pattern "--" \| want: no files matched glob patterns "-... |
 | fCmd-8.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 \| want: 0 |
 | fCmd-8.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: error copying "~" to "this/file/doesnt/exist": no such file or dire... |
-| fCmd-9.1 | `feature`: 'file attributes' | code 1/1: file attributes is not available \| want: error renaming "td1" to "td2/td1": ... |
+| fCmd-9.1 | `message`: an error where tclsh also gives one, with another message | code 1/1: unknown permission string format "0o40000" \| want: error renaming "td1" to "... |
 | fCmd-9.13 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "td1" to "td2": file already exists \| want: error renaming "t... |
 | fCmd-9.14 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: td1 {1 {error renaming "td1" to "td1": invalid argument}} \| want: td1 {1 {... |
 | fCmd-9.14.3 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "../td1" to "../td1/foo": invalid argument \| want: error rena... |
@@ -1478,13 +1348,13 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | fileName-20.8 | `bug`: file names and 'glob': the result differs | code 0/0,2: ~test \| want: ./~test |
 | fileName-20.9 | `bug`: file names and 'glob': the result differs | setup: couldn't open "~/test": no such file or directory |
 | filename-11.1 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "glob ?switches? name ?name ...?" \| want: no files m... |
-| filename-11.14 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~/globTest" \| want: /tcl1468248/globTest |
-| filename-11.15 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~\/globTest" \| want: /tcl1468248/globTest |
-| filename-11.17.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: globTes... |
-| filename-11.17.3 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: globTes... |
-| filename-11.17.4 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: globTes... |
-| filename-11.17.7 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: globTes... |
-| filename-11.17.8 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: globTes... |
+| filename-11.14 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~/globTest" \| want: /tcl3112085/globTest |
+| filename-11.15 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~\/globTest" \| want: /tcl3112085/globTest |
+| filename-11.17.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
+| filename-11.17.3 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
+| filename-11.17.4 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
+| filename-11.17.7 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
+| filename-11.17.8 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
 | filename-11.18 | `bug`: file names and 'glob': the result differs | code 0/0,2: globTest/a1 globTest/a2 globTest/a3 globTest/nonexistent {globTest/weird na... |
 | filename-11.19 | `bug`: file names and 'glob': the result differs | code 0/0,2: globTest globTest \| want: globTest/a1 globTest/a2 globTest/a3 {globTest/we... |
 | filename-11.20 | `bug`: file names and 'glob': the result differs | code 0/0,2: globTest/a1 globTest/a2 globTest/a3 globTest/nonexistent \| want: globTest/... |
@@ -1527,7 +1397,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | filename-13.3 | `message`: an error where tclsh also gives one, with another message | code 1/1: no files matched glob pattern "globTest/{\}" \| want: unmatched open-brace in... |
 | filename-13.5 | `message`: an error where tclsh also gives one, with another message | code 1/1: no files matched glob pattern "globTest/}" \| want: unmatched close-brace in ... |
 | filename-14.15 | `bug`: file names and 'glob': the result differs | code 0/0,2: globTest/a1 globTest/a2 globTest/a3 globTest/nonexistent {globTest/weird na... |
-| filename-14.17 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~/z*" \| want: /tcl1468248/globTest/z1.c |
+| filename-14.17 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~/z*" \| want: /tcl3112085/globTest/z1.c |
 | filename-14.22 | `message`: an error where tclsh also gives one, with another message | code 1/1: no files matched glob pattern "goo/*" \| want: no files matched glob patterns... |
 | filename-14.26 | `bug`: file names and 'glob': the result differs | code 0/0,2: globTest/a1 globTest/a2 globTest/a3 globTest/nonexistent {globTest/weird na... |
 | filename-14.30 | `bug`: file names and 'glob': the result differs | code 0/0,2: globTest/a1 \| want: globTest/a1/ |
@@ -1550,9 +1420,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | filesystem-1.30 | `bug`: file names and 'glob': the result differs | code 0/1: /~noonewiththisname \| want: user "noonewiththisname" doesn't exist |
 | filesystem-1.30.2 | `bug`: file names and 'glob': the result differs | code 0/1: /~nonexistentuser@nonexistentdomain \| want: user "nonexistentuser@nonexisten... |
 | filesystem-1.30.3 | `design`: the suite runs without the 'env' capability, so 'env' is ... | setup: can't read "::env(HOME)": no such variable |
-| filesystem-1.34 | `bug`: file names and 'glob': the result differs | code 0/0,2: /foo/bar/anc/.tml \| want: ^(?:(?!/\./).)*$ |
-| filesystem-1.35a | `bug`: file names and 'glob': the result differs | code 0/0,2: /ffo/bar/anc/foo/.tml \| want: ^(?:(?!/\./).)*$ |
-| filesystem-1.36a | `bug`: file names and 'glob': the result differs | code 0/0,2: /foo/bar/anc/asdasd/.tml \| want: ^(?:(?!/\./).)*$ |
 | filesystem-1.45 | `bug`: file names and 'glob': the result differs | code 1/0,2: couldn't access "/xxx/../../bar": permission denied \| want: ok |
 | filesystem-1.47 | `bug`: file names and 'glob': the result differs | code 1/0,2: couldn't access "/..": permission denied \| want: ok |
 | filesystem-1.48 | `bug`: file names and 'glob': the result differs | code 1/0,2: couldn't access "/../": permission denied \| want: ok |
@@ -1561,26 +1428,26 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | filesystem-1.53 | `bug`: file names and 'glob': the result differs | code 0/0,2: 1 \| want: 0 |
 | filesystem-6.1 | `bug`: file names and 'glob': the result differs | code 0/1: file6 \| want: couldn't open "": no such file or directory |
 | filesystem-6.11 | `bug`: file names and 'glob': the result differs | code 0/0,2: 1 \| want: 0 |
-| filesystem-6.14 | `design`: 'file link' is outside the root folder model of the file ... | code 1/1: could not link: links are not available in the root folder \| want: could not... |
+| filesystem-6.14 | `message`: an error where tclsh also gives one, with another message | code 1/1: could not read link "": invalid argument \| want: could not read link "": no ... |
 | filesystem-6.15 | `bug`: file names and 'glob': the result differs | code 0/1:  \| want: could not read "": no such file or directory |
-| filesystem-6.16 | `bug`: file names and 'glob': the result differs | code 0/1: 1795789363 \| want: could not read "": no such file or directory |
-| filesystem-6.17 | `feature`: 'file mtime' and 'file atime' with a new time | code 1/1: file mtime with a new time is not available \| want: could not read "": no su... |
+| filesystem-6.16 | `bug`: file names and 'glob': the result differs | code 0/1: 1796015518 \| want: could not read "": no such file or directory |
+| filesystem-6.17 | `message`: an error where tclsh also gives one, with another message | code 1/1: could not set modification time for file "": permission denied \| want: could... |
 | filesystem-6.18 | `bug`: file names and 'glob': the result differs | code 0/1:  \| want: can't create directory "": no such file or directory |
 | filesystem-6.2 | `bug`: file names and 'glob': the result differs | code 0/1:  \| want: could not read "": no such file or directory |
 | filesystem-6.20 | `bug`: file names and 'glob': the result differs | code 0/0,2: / \| want:  |
 | filesystem-6.21 | `bug`: file names and 'glob': the result differs | code 0/0,2: 1 \| want: 0 |
 | filesystem-6.23 | `bug`: file names and 'glob': the result differs | code 0/0,2: 1 \| want: 0 |
-| filesystem-6.24 | `design`: 'file link' is outside the root folder model of the file ... | code 1/1: could not readlink: links are not available in the root folder \| want: could... |
-| filesystem-6.25 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "" to "": target file exists \| want: error renaming "": no su... |
+| filesystem-6.24 | `message`: an error where tclsh also gives one, with another message | code 1/1: could not read link "": invalid argument \| want: could not read link "": no ... |
+| filesystem-6.25 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "" to "/": file already exists \| want: error renaming "": no ... |
 | filesystem-6.27 | `bug`: file names and 'glob': the result differs | code 0/1: / \| want: unrecognised path |
-| filesystem-6.28 | `bug`: file names and 'glob': the result differs | code 0/1: 260 \| want: could not read "": no such file or directory |
-| filesystem-6.3 | `bug`: file names and 'glob': the result differs | code 0/1: 1795789363 \| want: could not read "": no such file or directory |
+| filesystem-6.28 | `bug`: file names and 'glob': the result differs | code 0/1: 280 \| want: could not read "": no such file or directory |
+| filesystem-6.3 | `bug`: file names and 'glob': the result differs | code 0/1: 1796015518 \| want: could not read "": no such file or directory |
 | filesystem-6.30 | `bug`: file names and 'glob': the result differs | code 0/1: native root \| want: unrecognised path |
 | filesystem-6.32 | `bug`: file names and 'glob': the result differs | code 0/1: directory \| want: could not read "": no such file or directory |
 | filesystem-6.33 | `bug`: file names and 'glob': the result differs | code 0/0,2: 1 \| want: 0 |
 | filesystem-6.34 | `bug`: file names and 'glob': the result differs | code 0/0,2: 1 {couldn't open "foo": permission denied} \| want: 1 {couldn't open "foo":... |
-| filesystem-6.4 | `feature`: 'file attributes' | code 1/1: file attributes is not available \| want: could not read "": no such file or ... |
-| filesystem-6.5 | `message`: an error where tclsh also gives one, with another message | code 1/1: error copying "" to "": target file exists \| want: error copying "": no such... |
+| filesystem-6.4 | `bug`: file names and 'glob': the result differs | code 0/1: -group 1000 -owner 1000 -permissions 00700 \| want: could not read "": no suc... |
+| filesystem-6.5 | `message`: an error where tclsh also gives one, with another message | code 1/1: error copying "" to "/": file already exists \| want: error copying "": no su... |
 | filesystem-6.6 | `bug`: file names and 'glob': the result differs | code 1/0,2: error deleting "": permission denied \| want:  |
 | filesystem-6.8 | `bug`: file names and 'glob': the result differs | code 0/0,2: 1 \| want: 0 |
 | filesystem-6.9 | `bug`: file names and 'glob': the result differs | code 0/0,2: 1 \| want: 0 |
@@ -1604,25 +1471,15 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 ### for.test
 
-| Test | Bucket | Result (start) |
+| Skipped by | Tests | Bucket |
 |---|---|---|
-| for-7.1 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: -384 \| want: 0 |
-| for-7.11 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 160 \| want: 0 |
-| for-7.13 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 6144 \| want: 0 |
-| for-7.15 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 160 \| want: 0 |
-| for-7.16 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 160 \| want: 0 |
-| for-7.17 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 320 \| want: 0 |
-| for-7.18 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: -960 \| want: 0 |
-| for-7.2 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: -384 \| want: 0 |
-| for-7.21 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 6144 \| want: 0 |
-| for-7.3 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: -160 \| want: 0 |
-| for-7.5 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 6144 \| want: 0 |
+| memory | 24 | `design`: the leak tests compare the bytes of TCL_MEM_DEBUG; the live bytes of the ztcl... |
 
 ### foreach.test
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| foreach-9.2 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 1 |
+| foreach-9.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 264 \| want: 1 |
 
 ### format.test
 
@@ -1699,75 +1556,8 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 ### http.test
 
-| Test | Bucket | Result (start) |
-|---|---|---|
-| http-1.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http::config" \| want: -accept */* -pipeline 1 -postf... |
-| http-1.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http::config" \| want: http::ProxyRequired |
-| http-1.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http::config" \| want: -accept */* -pipeline 1 -postf... |
-| http-1.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "http::config" \| want: Unknown option -junk, must be: -... |
-| http-1.6 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "http::config" |
-| http-2.1 | `feature`: the 'http' package | code 0/0,2: 1 \| want: 0 |
-| http-3.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "http::geturl" \| want: Unknown option flag, can be: -bi... |
-| http-3.10 | `feature`: the 'http' package | cleanup: can't read "t": no such variable |
-| http-3.11 | `feature`: the 'http' package | cleanup: can't read "t": no such variable |
-| http-3.14 | `feature`: the 'http' package | cleanup: can't read "token": no such variable |
-| http-3.15 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "http::geturl" \| want: Unsupported URL: {invalid}:url |
-| http-3.16 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "http::geturl" \| want: Unsupported URL: http:relative/url |
-| http-3.17 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "http::geturl" \| want: Missing host part: /absolute/url |
-| http-3.18 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "http::geturl" \| want: Invalid port number: 123456789 |
-| http-3.19 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "http::geturl" \| want: Illegal characters in URL user |
-| http-3.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "http::geturl" \| want: Unsupported URL: http:junk |
-| http-3.20 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "http::geturl" \| want: Illegal encoding character usage... |
-| http-3.21 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "http::geturl" \| want: Illegal characters in URL path |
-| http-3.22 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "http::geturl" \| want: Illegal encoding character usage... |
-| http-3.23 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "http::geturl" \| want: Illegal characters in URL path |
-| http-3.24 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "http::geturl" \| want: Illegal encoding character usage... |
-| http-3.25 | `feature`: the 'http' package | cleanup: can't read "token": no such variable |
-| http-3.26 | `feature`: the 'http' package | cleanup: can't read "token": no such variable |
-| http-3.27 | `feature`: the 'http' package | cleanup: can't read "token": no such variable |
-| http-3.28 | `feature`: the 'http' package | cleanup: can't read "token": no such variable |
-| http-3.29 | `feature`: the 'http' package | code 0/0,2: 1 \| want: 0 |
-| http-3.3 | `feature`: the 'http' package | cleanup: can't read "token": no such variable |
-| http-3.30 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http::geturl" \| want: 200 |
-| http-3.31 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http::geturl" \| want: 200 |
-| http-3.32 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "http::cleanup" |
-| http-3.33 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http::geturl" \| want: test 4660 /test |
-| http-3.4 | `feature`: the 'http' package | cleanup: can't read "token": no such variable |
-| http-3.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "http::config" |
-| http-3.6 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "http::config" |
-| http-3.7 | `feature`: the 'http' package | cleanup: can't read "token": no such variable |
-| http-3.8 | `feature`: the 'http' package | cleanup: can't read "token": no such variable |
-| http-3.9 | `feature`: the 'http' package | cleanup: can't read "token": no such variable |
-| http-4.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "http::cleanup" |
-| http-4.10 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "http::cleanup" |
-| http-4.11 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "http::cleanup" |
-| http-4.12 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "http::cleanup" |
-| http-4.13 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "http::cleanup" |
-| http-4.14 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http::geturl" \| want: connect failed connection refused |
-| http-4.15 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "http::geturl" \| want: couldn't open socket* |
-| http-4.16 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http::geturl" \| want:  |
-| http-4.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "http::cleanup" |
-| http-4.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "http::cleanup" |
-| http-4.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "http::cleanup" |
-| http-4.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "http::cleanup" |
-| http-4.6 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "http::cleanup" |
-| http-4.7 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "http::cleanup" |
-| http-4.8 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "http::cleanup" |
-| http-4.9 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "http::cleanup" |
-| http-5.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http::formatQuery" \| want: name1=value1&name2=value%... |
-| http-5.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http::formatQuery" \| want: lines=line1%0D%0Aline2%0D... |
-| http-5.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http::formatQuery" \| want: name1=~bwelch&name2=%C2%A... |
-| http-5.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http::config" \| want: name1=~bwelch&name2=%A1%A2%A2 |
-| http-6.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "http::config" |
-| http-7.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http::mapReply" \| want: abc%24%5B%5D%22%5C%28%29%7D%7B |
-| http-7.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http::mapReply" \| want: %E2%88%88 |
-| http-7.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "http::config" |
-| http-7.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "http::config" |
-
 | Skipped by | Tests | Bucket |
 |---|---|---|
-| http2.9.7 | 7 | `feature`: the 'http' package |
-| http2.9.8 | 2 | `feature`: the 'http' package |
 | knownBug | 1 | `tcl`: tclsh skips it too |
 | nonPortable | 1 | `tcl`: tclsh skips it too |
 
@@ -1826,40 +1616,9 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
-| (file stopped early, status 0) | 1996 | `feature`: the 'http' package |
+| serverNeeded | 1996 | `tcl`: the test file sets the constraint false, or it is false in tclsh 8.6 on Linux |
 
 ### httpold.test
-
-| Test | Bucket | Result (start) |
-|---|---|---|
-| httpold-1.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_config" \| want: -accept */* -proxyfilter httpPr... |
-| httpold-1.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_config" \| want: httpProxyRequired |
-| httpold-1.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_config" \| want: -accept */* -proxyfilter myFilt... |
-| httpold-2.1 | `feature`: the 'http' package | code 0/0,2: 1 \| want: 0 |
-| httpold-3.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: invalid command name "http_get" \| want: Unsupported URL: http:junk |
-| httpold-3.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_get" \| want: <html><head><title>HTTP/1.0 TEST</... |
-| httpold-3.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_get" \| want: <html><head><title>HTTP/1.0 TEST</... |
-| httpold-3.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_config" \| want: <html><head><title>HTTP/1.0 TES... |
-| httpold-3.6 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_config" \| want: <html><head><title>HTTP/1.0 TES... |
-| httpold-3.7 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_get" \| want: <html><head><title>HTTP/1.0 TEST</... |
-| httpold-3.8 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_get" \| want: <html><head><title>HTTP/1.0 TEST</... |
-| httpold-3.9 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_get" \| want: HTTP/1.0 200 OK |
-| httpold-4.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_get" \| want: 1 |
-| httpold-4.10 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_get" \| want: 111 |
-| httpold-4.11 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_get" \| want: reset |
-| httpold-4.12 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_get" \| want: timeout |
-| httpold-4.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_get" \| want: 0 |
-| httpold-4.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_get" \| want: HTTP/1.0 200 Data follows |
-| httpold-4.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_get" \| want: <html><head><title>HTTP/1.0 TEST</... |
-| httpold-4.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_get" \| want: 1 |
-| httpold-4.6 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_get" \| want: This is binary data  more more mor... |
-| httpold-4.7 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_get" \| want: 111 111 |
-| httpold-4.8 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_get" \| want: ok |
-| httpold-4.9 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_get" \| want: HTTP/1.0 200 Data follows |
-| httpold-5.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_formatQuery" \| want: name1=value1&name2=value+two |
-| httpold-5.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_formatQuery" \| want: name1=%7ebwelch&name2=%a1%... |
-| httpold-5.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_formatQuery" \| want: lines=line1%0d%0aline2%0d%... |
-| httpold-6.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "http_config" \| want: <html><head><title>HTTP/1.0 TES... |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
@@ -1889,154 +1648,60 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| info-22.0 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: 7 |
-| info-22.1 | `bug`: 'info': the result differs | code 0/0,2: info frame: not supported by ztcl \| want: bad level "-8" |
-| info-22.2 | `bug`: 'info': the result differs | code 0/0,2: info frame: not supported by ztcl \| want: bad level "9" |
-| info-22.3 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 750 file */info... |
-| info-22.4 | `feature`: 'info frame' | cleanup: can't unset "res": no such variable |
-| info-22.5 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 756 file info.t... |
-| info-22.6 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 758 file info.t... |
-| info-22.7 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 761 file info.t... |
-| info-22.8 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: * {type source line 730 file inf... |
-| info-23.0 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: 1 2 |
-| info-23.1 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: 2 |
-| info-23.2 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: 2 |
-| info-23.3 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 793 file * cmd ... |
-| info-23.4 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type eval line 1 cmd {info frame... |
-| info-23.5 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type eval line 1 cmd {info frame... |
-| info-23.6 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: * {type source line 730 file inf... |
-| info-24.0 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 825 file info.t... |
-| info-24.1 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 839 file info.t... |
-| info-24.2 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 853 file info.t... |
-| info-24.3 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 867 file info.t... |
-| info-24.4 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 880 file info.t... |
-| info-24.5 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 894 file info.t... |
-| info-24.6.0 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 910 file info.t... |
-| info-24.6.1 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 926 file info.t... |
-| info-24.6.2 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type proc line 1 cmd {info frame... |
-| info-24.7 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 955 file info.t... |
-| info-24.8 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 969 file info.t... |
-| info-24.9 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 983 file info.t... |
-| info-25.0 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 997 file info.t... |
-| info-25.1 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1005 file info.... |
 | info-3.1 | `bug`: 'info': the result differs | code 0/0,2: 3 \| want: 4 |
 | info-3.2 | `bug`: 'info': the result differs | code 0/0,2: 3 \| want: 4 |
 | info-3.3 | `bug`: 'info': the result differs | code 0/0,2: 3 \| want: 4 |
-| info-30.0 | `feature`: 'info frame' | cleanup: can't unset "res": no such variable |
-| info-30.1 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1446 file info.... |
-| info-30.10 | `feature`: 'info frame' | cleanup: can't unset "res": no such variable |
-| info-30.11 | `feature`: 'info frame' | cleanup: can't unset "res": no such variable |
-| info-30.12 | `feature`: 'info frame' | cleanup: can't unset "res": no such variable |
+| info-30.0 | `bug`: 'info': the result differs | code 2/0,2: type source line 1017 file info.test cmd {info frame 0} proc ::tcltest::Run... |
+| info-30.1 | `bug`: 'info': the result differs | code 0/0,2: type source line 1444 file info.test cmd {info frame 0} proc ::abra level 0... |
+| info-30.10 | `bug`: 'info': the result differs | code 0/0,2:  type source line 1520 file info.test cmd {info frame 0} proc ::tcltest::Ru... |
+| info-30.11 | `bug`: 'info': the result differs | code 0/0,2:  type source line 1529 file info.test cmd {info frame 0} proc ::tcltest::Ru... |
+| info-30.12 | `bug`: 'info': the result differs | code 0/0,2:    type source line 1537 file info.test cmd {info frame 0} proc ::tcltest::... |
 | info-30.13 | `feature`: 'info frame' | cleanup: can't unset "res": no such variable |
 | info-30.14 | `bug`: 'info': the result differs | code 1/0,2: interpreter named "sub" already exists, cannot create \| want:  type source... |
-| info-30.15 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1574 file info.... |
-| info-30.16 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want:  type source line 1587 file info... |
-| info-30.17 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1601 file info.... |
-| info-30.18 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want:  type eval line 3 cmd {info fram... |
-| info-30.19 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want:  type source line 1624 file info... |
-| info-30.2 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1457 file info.... |
-| info-30.20 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1643 file info.... |
-| info-30.21 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want:  type source line 1652 file info... |
-| info-30.22 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want:  type source line 1668 file info... |
-| info-30.23 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want:  type source line 1680 file info... |
-| info-30.24 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want:  type source line 1696 file info... |
-| info-30.25 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1712 file info.... |
-| info-30.26 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1716 file info.... |
-| info-30.27 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want:  type source line 1720 file info... |
-| info-30.28 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want:  type source line 1725 file info... |
-| info-30.29 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: foo type source line 1729 file i... |
-| info-30.3 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1464 file info.... |
-| info-30.30 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: foo type source line 1733 file i... |
-| info-30.31 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1737 file info.... |
-| info-30.32 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1741 file info.... |
-| info-30.33 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1745 file info.... |
-| info-30.34 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1749 file info.... |
-| info-30.35 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want:  type source line 1754 file info... |
-| info-30.36 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want:  type source line 1759 file info... |
-| info-30.37 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want:   type source line 1765 file inf... |
-| info-30.38 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want:  type source line 1771 file info... |
-| info-30.39 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want:   type source line 1776 file inf... |
-| info-30.4 | `feature`: 'info frame' | cleanup: can't unset "res": no such variable |
-| info-30.40 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1782 file info.... |
-| info-30.41 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want:  type source line 1791 file info... |
-| info-30.42 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want:  type source line 1800 file info... |
-| info-30.43 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1808 file info.... |
-| info-30.44 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1814 file info.... |
-| info-30.45 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1820 file info.... |
-| info-30.46 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: YES |
-| info-30.47 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: YES |
-| info-30.48 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type eval line 2 cmd {info frame... |
-| info-30.5 | `feature`: 'info frame' | cleanup: can't unset "res": no such variable |
-| info-30.6 | `feature`: 'info frame' | cleanup: can't unset "res": no such variable |
-| info-30.7 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want:  type source line 1495 file info... |
-| info-30.8 | `feature`: 'info frame' | cleanup: can't unset "res": no such variable |
-| info-30.9 | `feature`: 'info frame' | cleanup: can't unset "res": no such variable |
-| info-31.0 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type eval line 3 cmd {info frame... |
-| info-31.1 | `feature`: 'info frame' | cleanup: can't unset "res": no such variable |
-| info-31.1a | `feature`: 'info frame' | cleanup: can't unset "res": no such variable |
-| info-31.2 | `feature`: 'info frame' | cleanup: can't unset "res": no such variable |
-| info-31.4 | `feature`: 'info frame' | cleanup: can't unset "res": no such variable |
-| info-31.5 | `feature`: 'info frame' | cleanup: can't unset "res": no such variable |
-| info-31.6 | `feature`: 'info frame' | cleanup: can't unset "res": no such variable |
-| info-31.7 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type proc line 1 cmd {info frame... |
-| info-32.0 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type proc line 1 cmd {info frame... |
-| info-33.0 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1115 file info.... |
-| info-33.1 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1130 file info.... |
-| info-33.10 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2058 file info.... |
-| info-33.11 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2073 file info.... |
-| info-33.12 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2088 file info.... |
-| info-33.13 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2101 file info.... |
-| info-33.14 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2115 file info.... |
-| info-33.15 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2130 file info.... |
-| info-33.16 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2144 file info.... |
-| info-33.17 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2156 file info.... |
-| info-33.18 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2168 file info.... |
-| info-33.19 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2181 file info.... |
-| info-33.2 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1144 file info.... |
-| info-33.20 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2193 file info.... |
-| info-33.21 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2205 file info.... |
-| info-33.22 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2218 file info.... |
-| info-33.23 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2231 file info.... |
-| info-33.24 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2245 file info.... |
-| info-33.25 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2259 file info.... |
-| info-33.26 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2273 file info.... |
-| info-33.27 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2287 file info.... |
-| info-33.28 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2300 file info.... |
-| info-33.29 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2313 file info.... |
-| info-33.2a | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type proc line 1 cmd {info frame... |
-| info-33.3 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1169 file info.... |
-| info-33.30 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2326 file info.... |
-| info-33.31 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2339 file info.... |
-| info-33.32 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2352 file info.... |
-| info-33.33 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2365 file info.... |
-| info-33.34 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2377 file info.... |
-| info-33.35 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2389 file info.... |
-| info-33.3a | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type eval line 1 cmd {info frame... |
-| info-33.4 | `bug`: 'info': the result differs | code 1/0,2: key "cmd" not known in dictionary \| want: type source line 1968 file info.... |
-| info-33.5 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1983 file info.... |
-| info-33.6 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1998 file info.... |
-| info-33.7 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2013 file info.... |
-| info-33.8 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2027 file info.... |
-| info-33.9 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 2043 file info.... |
-| info-34.0 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type proc line 2 cmd {info frame... |
-| info-34.1 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type eval line 1 cmd {info frame... |
-| info-35.0 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1231 file info.... |
-| info-35.1 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type proc line 1 cmd {info frame... |
-| info-36.0 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1259 file info.... |
-| info-36.1.0 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1275 file info.... |
-| info-36.1.1 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1291 file info.... |
-| info-37.0 | `feature`: 'info frame' | cleanup: can't unset "res": no such variable |
-| info-38.1 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: * {type source line 730 file inf... |
+| info-30.15 | `bug`: 'info': the result differs | code 0/0,2: type source line 1572 file info.test cmd {info frame 0} proc ::b level 0 \|... |
+| info-30.16 | `bug`: 'info': the result differs | code 0/0,2:  type source line 1586 file info.test cmd {info frame 0} proc ::a level 0 t... |
+| info-30.17 | `bug`: 'info': the result differs | code 0/0,2: type source line 1600 file info.test cmd {info frame 0} proc ::tcltest::Run... |
+| info-30.18 | `bug`: 'info': the result differs | code 0/0,2:  type eval line 2 cmd {info frame 0} proc ::abra \| want:  type eval line 3... |
+| info-30.19 | `bug`: 'info': the result differs | code 0/0,2:  type source line 1621 file info.test cmd {info frame 0} proc ::a level 0 t... |
+| info-30.2 | `bug`: 'info': the result differs | code 2/0,2: type source line 1456 file info.test cmd {info frame 0} level 0 \| want: ty... |
+| info-30.20 | `bug`: 'info': the result differs | code 0/0,2: type source line 1639 file info.test cmd {info frame 0} proc ::tcltest::Run... |
+| info-30.21 | `bug`: 'info': the result differs | code 0/0,2:  type source line 1651 file info.test cmd {info frame 0} proc ::a level 0 t... |
+| info-30.22 | `bug`: 'info': the result differs | code 0/0,2:  type source line 1665 file info.test cmd {info frame 0} proc ::a level 0 \... |
+| info-30.23 | `bug`: 'info': the result differs | code 0/0,2:  type source line 1679 file info.test cmd {info frame 0} proc ::a level 0 t... |
+| info-30.24 | `bug`: 'info': the result differs | code 0/0,2:  type source line 1695 file info.test cmd {info frame 0} proc ::a level 0 t... |
+| info-30.26 | `bug`: 'info': the result differs | code 0/0,2: type source line 1714 file info.test cmd {info frame 0} proc ::tcltest::Run... |
+| info-30.28 | `bug`: 'info': the result differs | code 0/0,2:  type source line 1724 file info.test cmd {info frame 0} proc ::tcltest::Ru... |
+| info-30.29 | `bug`: 'info': the result differs | code 0/0,2: foo type source line 1728 file info.test cmd {info frame 0} proc ::tcltest:... |
+| info-30.3 | `bug`: 'info': the result differs | code 2/0,2: type source line 1463 file info.test cmd {info frame 0} proc ::tcltest::Run... |
+| info-30.32 | `bug`: 'info': the result differs | code 0/0,2: type source line 1740 file info.test cmd {info frame 0} proc ::tcltest::Run... |
+| info-30.38 | `bug`: 'info': the result differs | code 0/0,2:  type source line 1770 file info.test cmd {info frame 0} proc ::tcltest::Ru... |
+| info-30.39 | `bug`: 'info': the result differs | code 0/0,2:   type source line 1774 file info.test cmd {info frame 0} proc ::tcltest::R... |
+| info-30.4 | `bug`: 'info': the result differs | code 2/0,2: type source line 1470 file info.test cmd {info frame 0} proc ::tcltest::Run... |
+| info-30.42 | `bug`: 'info': the result differs | code 0/0,2:  type source line 1799 file info.test cmd {info frame 0} proc ::tcltest::Ru... |
+| info-30.46 | `bug`: 'info': the result differs | code 1/0,2: can't read "a(1)": no such element in array \| want: YES |
+| info-30.47 | `bug`: 'info': the result differs | code 1/0,2: can't read "a( 2)": no such element in array \| want: YES |
+| info-30.5 | `bug`: 'info': the result differs | code 2/0,2: type source line 1479 file info.test cmd {info frame 0} proc ::tcltest::Run... |
+| info-30.6 | `bug`: 'info': the result differs | code 0/0,2:  type source line 1488 file info.test cmd {info frame 0} proc ::tcltest::Ru... |
+| info-30.7 | `bug`: 'info': the result differs | code 0/0,2:  type source line 1494 file info.test cmd {info frame 0} proc ::abra level ... |
+| info-30.8 | `bug`: 'info': the result differs | code 0/0,2:  type source line 1504 file info.test cmd {info frame 0} proc ::tcltest::Ru... |
+| info-30.9 | `bug`: 'info': the result differs | code 0/0,2:  type source line 1512 file info.test cmd {info frame 0} proc ::tcltest::Ru... |
+| info-33.10 | `bug`: 'info': the result differs | code 0/0,2: type eval line 1 cmd {info frame 0} proc ::foo::bar level 0 \| want: type s... |
+| info-33.2 | `bug`: 'info': the result differs | code 0/0,2: type proc line 1 cmd {info frame 0} proc ::foo::bar level 0 \| want: type s... |
+| info-33.23 | `bug`: 'info': the result differs | code 0/0,2: type eval line 1 cmd {info frame 0} proc ::foo::bar level 0 \| want: type s... |
+| info-33.24 | `bug`: 'info': the result differs | code 0/0,2: type eval line 1 cmd {info frame 0} proc ::foo::bar level 0 \| want: type s... |
+| info-33.25 | `bug`: 'info': the result differs | code 0/0,2: type eval line 1 cmd {info frame 0} proc ::foo::bar level 0 \| want: type s... |
+| info-33.26 | `bug`: 'info': the result differs | code 0/0,2: type eval line 1 cmd {info frame 0} proc ::foo::bar level 0 \| want: type s... |
+| info-33.28 | `bug`: 'info': the result differs | code 0/0,2: type eval line 1 cmd {info frame 0} proc ::foo::bar level 0 \| want: type s... |
+| info-33.29 | `bug`: 'info': the result differs | code 0/0,2: type eval line 1 cmd {info frame 0} proc ::foo::bar level 0 \| want: type s... |
+| info-33.3 | `bug`: 'info': the result differs | code 0/0,2: type eval line 1 cmd {info frame 0} proc ::foo::bar level 0 \| want: type s... |
+| info-33.30 | `bug`: 'info': the result differs | code 0/0,2: type eval line 1 cmd {info frame 0} proc ::foo::bar level 0 \| want: type s... |
+| info-33.31 | `bug`: 'info': the result differs | code 0/0,2: type eval line 1 cmd {info frame 0} proc ::foo::bar level 0 \| want: type s... |
+| info-33.6 | `bug`: 'info': the result differs | code 0/0,2: type eval line 1 cmd {info frame 0} proc ::foo::bar level 0 \| want: type s... |
+| info-33.7 | `bug`: 'info': the result differs | code 0/0,2: type eval line 1 cmd {info frame 0} proc ::foo::bar level 0 \| want: type s... |
 | info-38.2 | `feature`: the 'interp' subcommands bgerror, cancel, debug, limit, s... | setup: bad option "debug": must be alias, aliases, cancel, children, create, delete, ev... |
-| info-38.3 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: * {type source line 730 file inf... |
 | info-38.4 | `feature`: the 'interp' subcommands bgerror, cancel, debug, limit, s... | setup: bad option "debug": must be alias, aliases, cancel, children, create, delete, ev... |
-| info-38.5 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: * {type source line 730 file inf... |
 | info-38.6 | `bug`: 'info': the result differs | setup: interpreter named "sub" already exists, cannot create |
-| info-38.7 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: * {type source line 730 file inf... |
-| info-39.0 | `feature`: 'info frame' | cleanup: can't unset "res": no such variable |
-| info-39.1 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: type source line 1854 file info.... |
-| info-39.2 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: 3 |
-| info-41.0 | `bug`: 'info': the result differs | code 1/0,2: info frame: not supported by ztcl \| want: 1 {type precompiled} {type preco... |
+| info-38.7 | `bug`: 'info': the result differs | code 0/0,2: 9 {type source line 730 file info.test cmd {info frame $level} proc ::etrac... |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
@@ -2048,20 +1713,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 |---|---|---|
 | init-0.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 {} 1 NONE \| want: 0 {} 0 {} |
 | init-0.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 0 0 \| want: 1 0 1 |
-| init-1.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: foo::bar \| want: ::foo::bar |
-| init-1.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: sub::nocolons nocolons \| want: ::sub::nocolons nocolons |
-| init-1.5 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: foo::bar \| want: ::foo::bar |
-| init-1.6 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: sub::foo::bar foo::bar \| want: ::sub::foo::bar ::foo::bar |
-| init-1.7 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: :foo::::bar \| want: ::foo::bar |
-| init-1.8 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: :foo \| want: foo |
-| init-2.0 | `bug`: the setup or the cleanup of the test fails | cleanup: can't delete "parray": command doesn't exist |
-| init-2.1 | `message`: an error where tclsh also gives one, with another message | code 1/1: invalid command name "parray" \| want: wrong # args: should be "parray a ?pat... |
-| init-2.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::safe::setLogCmd" \| want:  |
-| init-2.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::safe::setLogCmd" \| want:  |
-| init-2.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "safe:::setLogCmd" \| want:  |
-| init-2.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "safe:::setLogCmd" \| want:  |
-| init-2.6 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "setLogCmd" \| want:  |
-| init-2.7 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "setLogCmd" \| want:  |
 | init-2.8 | `bug`: the setup or the cleanup of the test fails | cleanup: can't delete "tcl::HistAdd": command doesn't exist |
 | init-3.0 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "foo:::bar::blah" \| want: 1 |
 | init-5.0 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 xxx {-code 1 -level 0 -errorstack {INNER ::xxx UP 1} -errorcode NONE -err... |
@@ -2076,7 +1727,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | interp-1.9 | `message`: an error where tclsh also gives one, with another message | code 1/1: bad option "-froboz": must be alias, aliases, cancel, children, create, delet... |
 | interp-11.4 | `bug`: 'interp': the result differs | code 1/0,2: target interpreter for alias "xcommand" in path "x1 x2 x3" is not my descen... |
 | interp-13.4 | `bug`: 'interp': the result differs | code 0/0,2: 0 0 \| want: 1 {wrong # args: should be "a issafe"} |
-| interp-14.11 | `bug`: 'interp': the result differs | setup: bad option "-199989160": must be -safe or -- |
+| interp-14.11 | `bug`: 'interp': the result differs | setup: bad option "-199986598": must be -safe or -- |
 | interp-14.4 | `bug`: 'interp': the result differs | code 0/0,2: 0 a a \| want: 1 {cannot define or rename alias "a": interpreter deleted} {} |
 | interp-14.5 | `bug`: 'interp': the result differs | code 0/0,2: wrong # args: should be "setx x"     while executing "a 1 2" \| want: wrong... |
 | interp-14.6 | `bug`: 'interp': the result differs | code 0/0,2: wrong # args: should be "setx x"     invoked from within "a 1 2"     invoke... |
@@ -2222,8 +1873,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Test | Bucket | Result (start) |
 |---|---|---|
 | io-1.6 | `bug`: channels: the result differs | code 0/0,2: a9 \| want: aM |
-| io-12.6 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| io-12.7 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
 | io-13.8.1 | `bug`: channels: the result differs | code 0/0,2: {abcd } { def} \| want: {abcd } def |
 | io-13.8.2 | `bug`: channels: the result differs | code 0/0,2: {abcd } { def} \| want: {abcd } def |
 | io-13.8.3 | `bug`: channels: the result differs | code 0/0,2: {abcd } {  def} \| want: {abcd } { def} |
@@ -2254,14 +1903,10 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | io-30.21 | `bug`: channels: the result differs | code 0/0,2: -1 0 def 0 \| want: 0 1 {} 1 |
 | io-30.22 | `bug`: channels: the result differs | code 0/0,2: -1 0 def 0 \| want: 0 1 {} 1 |
 | io-31.11 | `bug`: channels: the result differs | code 0/0,2: hello 6 cr 0 0 7 cr 0 \| want: hello 6 cr 0 6 13 cr 0 |
-| io-31.13 | `bug`: channels: the result differs | code 0/0,2: binary \| want: lf |
 | io-31.5 | `bug`: channels: the result differs | code 0/0,2: 5 6 cr 0 there 12 cr 0 \| want: 21 21 cr 1 {} 21 cr 1 |
 | io-31.6 | `bug`: channels: the result differs | code 0/0,2: 5 6 crlf 0 there 12 crlf 0 \| want: 21 21 crlf 1 {} 21 crlf 1 |
 | io-32.11.1 | `bug`: channels: the result differs | code 0/0,2: {hello } { hello } \| want: {hello } {hello } |
 | io-32.11.2 | `bug`: channels: the result differs | code 0/0,2: {hello } { hello } \| want: {hello } {hello } |
-| io-33.11 | `bug`: channels: the result differs | cleanup: can not find channel named "80" |
-| io-33.12 | `bug`: channels: the result differs | cleanup: can not find channel named "80" |
-| io-33.13 | `bug`: channels: the result differs | cleanup: can not find channel named "80" |
 | io-34.12 | `bug`: channels: the result differs | code 1/0,2: bad origin "cur": must be start, current, or end \| want: 14 {xyz 123 xyzzy... |
 | io-34.19 | `bug`: channels: the result differs | code 0/0,2: 0 \| want: 54 |
 | io-34.8 | `bug`: channels: the result differs | code 0/0,2: 1 {error during seek on "": input/output error} \| want: 1 {error during se... |
@@ -2282,11 +1927,10 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | io-52.11 | `bug`: channels: the result differs | code 0/0,2: 5 \| want: 3 |
 | io-52.2 | `bug`: channels: the result differs | code 0/0,2: -1 \| want: 0 |
 | io-52.7 | `bug`: channels: the result differs | code 0/0,2: 0 0 \| want: 0 0 ok |
-| io-53.13 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/1: unknown or ambiguous subcommand "create": must be close, configure, copy, eof... |
-| io-53.14 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/1: unknown or ambiguous subcommand "create": must be close, configure, copy, eof... |
-| io-53.15 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | setup: unknown or ambiguous subcommand "create": must be close, configure, copy, eof, f... |
-| io-53.16 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | setup: unknown or ambiguous subcommand "create": must be close, configure, copy, eof, f... |
-| io-53.17 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | setup: unknown or ambiguous subcommand "create": must be close, configure, copy, eof, f... |
+| io-53.13 | `message`: an error where tclsh also gives one, with another message | code 1/1: FAIL \| want: error reading "*": * |
+| io-53.14 | `bug`: channels: the result differs | code 0/1: 4 \| want: error writing "*": * |
+| io-53.15 | `bug`: channels: the result differs | code 1/0,2: EAGAIN \| want: 100 |
+| io-53.16 | `bug`: channels: the result differs | code 1/0,2: EAGAIN \| want: 100 |
 | io-53.4 | `bug`: channels: the result differs | code 1/0,2: bad event name "read": must be readable or writable \| want: done |
 | io-53.7 | `bug`: channels: the result differs | code 1/0,2: illegal use of & in a command pipeline \| want: 3450 |
 | io-6.17 | `bug`: channels: the result differs | code 0/0,2: 0 {} -1 {} \| want: 1 { } -1 {} |
@@ -2296,9 +1940,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | io-6.4 | `bug`: channels: the result differs | code 0/0,2: 4 H´ \| want: 3 4 |
 | io-61.1 | `bug`: channels: the result differs | code 0/0,2: 77 {} 77 \| want: 77 = 23431 |
 | io-7.4 | `bug`: channels: the result differs | code 1/0,2: bad event name "read": must be readable or writable \| want: -1 {} 1 17 123... |
-| io-73.3 | `bug`: channels: the result differs | code 0/0,2: 1 1 {} 1 {} 1 \| want: 1 1 {more data} 0 {} 1 |
-| io-73.4 | `bug`: channels: the result differs | code 0/0,2: 1 1 {} 1 \| want: 1 1 {more data } 1 |
-| io-73.5 | `bug`: channels: the result differs | code 0/0,2: 1 1 {} 1 \| want: 1 1 more data 1 |
 | io-75.2 | `bug`: channels: the result differs | code 0/0,2: A¢ \| want: A? |
 
 | Skipped by | Tests | Bucket |
@@ -2332,141 +1973,61 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | iocmd-15.5 | `bug`: channels: the result differs | code 0/0,2: 1 {can not find channel named "1"} \| want: 1 {wrong # args: should be "fco... |
 | iocmd-15.8 | `bug`: channels: the result differs | code 0/0,2: 1 {error reading "file70": bad file number} \| want: 1 {channel "file70" wa... |
 | iocmd-15.9 | `bug`: channels: the result differs | code 0/0,2: 0 0 \| want: 1 {channel "file69" wasn't opened for writing} |
-| iocmd-21.0 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 0/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-21.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 0/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-21.10 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 0/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-21.11 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 0/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-21.12 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 0/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-21.13 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 0/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-21.14 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 0/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-21.15 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 0/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-21.16 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 0/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-21.17 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 0/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-21.18 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-21.19 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 0/0,2: {} 1 {unknown or ambiguous subcommand "create": must be close, configure, c... |
-| iocmd-21.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-21.20 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | setup: unknown or ambiguous subcommand "create": must be close, configure, copy, eof, f... |
-| iocmd-21.21 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | setup: unknown or ambiguous subcommand "create": must be close, configure, copy, eof, f... |
-| iocmd-21.22 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | setup: unknown or ambiguous subcommand "create": must be close, configure, copy, eof, f... |
-| iocmd-21.23 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | setup: unknown or ambiguous subcommand "create": must be close, configure, copy, eof, f... |
-| iocmd-21.24 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | setup: unknown or ambiguous subcommand "create": must be close, configure, copy, eof, f... |
-| iocmd-21.3 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 0/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-21.4 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 0/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-21.5 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 0/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-21.6 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 0/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-21.7 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 0/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-21.8 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 0/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-21.9 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 0/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-22.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-22.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-22.3 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-22.4 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-22.5 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-22.6 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-22.7 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-22.8 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-22.9 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-23.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-23.10 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | setup: unknown or ambiguous subcommand "create": must be close, configure, copy, eof, f... |
-| iocmd-23.11 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-23.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-23.3 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-23.4 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-23.5 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-23.6 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-23.7 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-23.8 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-23.9 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | setup: unknown or ambiguous subcommand "create": must be close, configure, copy, eof, f... |
-| iocmd-24.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-24.10 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-24.11 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-24.12 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-24.13 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-24.14 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | setup: unknown or ambiguous subcommand "create": must be close, configure, copy, eof, f... |
-| iocmd-24.15 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | setup: unknown or ambiguous subcommand "create": must be close, configure, copy, eof, f... |
-| iocmd-24.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-24.3 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-24.4 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-24.5 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-24.6 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-24.7 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-24.8 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-24.9 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-25.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-25.10 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-25.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-25.3 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-25.4 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-25.5 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-25.6 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-25.7 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-25.8 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-25.9 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-26.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-26.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-26.3 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-26.4 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-26.5 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-26.6 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-26.7 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-27.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-27.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-27.3 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-27.4 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-27.5 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-27.6 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.10 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.11 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.12 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.13 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.14 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.15 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.16 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.17 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.18 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.19.0 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.19.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.19.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.3 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.4 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.5 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.6 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.7 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.8 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-28.9 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-29.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-29.10 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-29.11 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-29.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-29.3 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-29.4 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-29.5 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-29.6 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-29.7 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-29.8 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-29.9 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-30.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-30.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-30.3 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-30.4 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-31.1 | `bug`: channels: the result differs | code 0/0,2: unknown or ambiguous subcommand "postevent": must be close, configure, copy... |
-| iocmd-31.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-31.3 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-31.4 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-31.5 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-31.6 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-31.7 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-31.8 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | setup: unknown or ambiguous subcommand "create": must be close, configure, copy, eof, f... |
-| iocmd-32.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-32.3.0 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
-| iocmd-32.3.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "create": must be close, configure, copy, e... |
+| iocmd-21.12 | `bug`: channels: the result differs | code 0/0,2: chan handler "foo initialize" returned bad method "a": must be blocking, cg... |
+| iocmd-21.22 | `bug`: channels: the result differs | code 0/1: a \| want: *invalid argument* |
+| iocmd-21.8 | `bug`: channels: the result differs | code 0/0,2: unmatched open brace in list     while executing "chan create {r w} foo" \|... |
+| iocmd-21.9 | `bug`: channels: the result differs | code 0/0,2: unmatched open brace in list \| want: chan handler "foo initialize" returne... |
+| iocmd-22.6 | `bug`: channels: the result differs | code 0/0,2: {initialize rc26 {read write}} rc26 {finalize rc26} 0 {} \| want: {initiali... |
+| iocmd-22.7 | `bug`: channels: the result differs | code 0/0,2: {initialize rc27 {read write}} rc27 {finalize rc27} 0 {} \| want: {initiali... |
+| iocmd-22.8 | `bug`: channels: the result differs | code 0/0,2: {initialize rc28 {read write}} rc28 {finalize rc28} 0 {} \| want: {initiali... |
+| iocmd-22.9 | `bug`: channels: the result differs | code 2/0,2: {initialize rc29 {read write}} rc29 {finalize rc29} 0 {} {-code 0 -level 0 ... |
+| iocmd-23.10 | `bug`: channels: the result differs | code 1/0,2: EAGAIN \| want: {read rc* 4096} {} 0 |
+| iocmd-23.5 | `bug`: channels: the result differs | code 0/0,2: {read rc34 4096} 3 BOOM! \| want: {read rc* 4096} 1 *bad code* |
+| iocmd-23.6 | `bug`: channels: the result differs | code 0/0,2: {read rc35 4096} 4 BOOM! \| want: {read rc* 4096} 1 *bad code* |
+| iocmd-23.7 | `bug`: channels: the result differs | code 0/0,2: {read rc36 4096} 777 BOOM! \| want: {read rc* 4096} 1 *bad code* |
+| iocmd-23.8 | `bug`: channels: the result differs | code 0/0,2: {read rc37 4096} 2 BOOM! {-code 777 -level 54 -errorcode !?! -errorline !?!... |
+| iocmd-24.10 | `bug`: channels: the result differs | code 0/0,2: {write rc50 snarfsnarfsnarf} 4 BOOM! \| want: {write rc* snarfsnarfsnarf} 1... |
+| iocmd-24.11 | `bug`: channels: the result differs | code 0/0,2: {write rc51 snarfsnarfsnarf} 777 BOOM! \| want: {write rc* snarfsnarfsnarf}... |
+| iocmd-24.13 | `bug`: channels: the result differs | code 0/0,2: {write rc53 snarfsnarfsnarf} 2 BOOM! {-code 777 -level 54 -errorcode !?! -e... |
+| iocmd-24.15 | `bug`: channels: the result differs | code 1/0,2: EAGAIN \| want: {write rc* ABC} {watch rc* write} {} |
+| iocmd-24.3 | `bug`: channels: the result differs | code 1/0,2: write wrote nothing \| want: {write rc* snarfsnarfsnarf} -1 |
+| iocmd-24.9 | `bug`: channels: the result differs | code 0/0,2: {write rc49 snarfsnarfsnarf} 3 BOOM! \| want: {write rc* snarfsnarfsnarf} 1... |
+| iocmd-25.10 | `bug`: channels: the result differs | code 0/0,2: {cgetall rc65} 2 BANG {-code 777 -level 54 -errorcode !?! -errorline !?! -e... |
+| iocmd-25.4 | `bug`: channels: the result differs | code 0/0,2: {cgetall rc59} 0 {-blocking 1 -buffering full -buffersize 4096 -encoding ut... |
+| iocmd-25.7 | `bug`: channels: the result differs | code 0/0,2: {cgetall rc62} 3 BOOM! \| want: {cgetall rc*} 1 *bad code* |
+| iocmd-25.8 | `bug`: channels: the result differs | code 0/0,2: {cgetall rc63} 4 BOOM! \| want: {cgetall rc*} 1 *bad code* |
+| iocmd-25.9 | `bug`: channels: the result differs | code 0/0,2: {cgetall rc64} 777 BOOM! \| want: {cgetall rc*} 1 *bad code* |
+| iocmd-26.4 | `bug`: channels: the result differs | code 0/0,2: {configure rc69 -rc-foo bar} 3 BOOM! \| want: {configure rc* -rc-foo bar} 1... |
+| iocmd-26.5 | `bug`: channels: the result differs | code 0/0,2: {configure rc70 -rc-foo bar} 4 BOOM! \| want: {configure rc* -rc-foo bar} 1... |
+| iocmd-26.6 | `bug`: channels: the result differs | code 0/0,2: {configure rc71 -rc-foo bar} 444 BOOM! \| want: {configure rc* -rc-foo bar}... |
+| iocmd-26.7 | `bug`: channels: the result differs | code 0/0,2: {configure rc72 -rc-foo bar} 2 BANG {-code 444 -level 54 -errorcode !?! -er... |
+| iocmd-27.4 | `bug`: channels: the result differs | code 0/0,2: {cget rc76 -rc-foo} 4 BOOM! \| want: {cget rc* -rc-foo} 1 *bad code* |
+| iocmd-27.5 | `bug`: channels: the result differs | code 0/0,2: {cget rc77 -rc-foo} 333 BOOM! \| want: {cget rc* -rc-foo} 1 *bad code* |
+| iocmd-27.6 | `bug`: channels: the result differs | code 0/0,2: {cget rc78 -rc-foo} 2 BANG {-code 333 -level 76 -errorcode !?! -errorline !... |
+| iocmd-28.12 | `bug`: channels: the result differs | code 0/0,2: {seek rc90 0 start} 3 BOOM! \| want: {seek rc* 0 start} 1 *bad code* |
+| iocmd-28.13 | `bug`: channels: the result differs | code 0/0,2: {seek rc91 0 start} 4 BOOM! \| want: {seek rc* 0 start} 1 *bad code* |
+| iocmd-28.14 | `bug`: channels: the result differs | code 0/0,2: {seek rc92 0 start} 99 BOOM! \| want: {seek rc* 0 start} 1 *bad code* |
+| iocmd-28.15 | `bug`: channels: the result differs | code 0/0,2: {seek rc93 0 start} 2 BANG {-code 99 -level 32 -errorcode !?! -errorline !?... |
+| iocmd-28.16 | `bug`: channels: the result differs | code 0/0,2: {seek rc94 0 start} 1 {Huh, seek returned negative location} \| want: {seek... |
+| iocmd-28.3 | `bug`: channels: the result differs | code 0/0,2: {seek rc81 0 current} 3 BOOM! \| want: {seek rc* 0 current} 1 *bad code* |
+| iocmd-28.4 | `bug`: channels: the result differs | code 0/0,2: {seek rc82 0 current} 4 BOOM! \| want: {seek rc* 0 current} 1 *bad code* |
+| iocmd-28.5 | `bug`: channels: the result differs | code 0/0,2: {seek rc83 0 current} 222 BOOM! \| want: {seek rc* 0 current} 1 *bad code* |
+| iocmd-28.6 | `bug`: channels: the result differs | code 0/0,2: {seek rc84 0 current} 2 BANG {-code 222 -level 10 -errorcode !?! -errorline... |
+| iocmd-28.8 | `bug`: channels: the result differs | code 0/0,2: {seek rc86 0 current} 1 {Huh, seek returned negative location} \| want: {se... |
+| iocmd-29.10 | `bug`: channels: the result differs | code 2/0,2: {blocking rc109 0} 2 BANG {-code 44 -level 98 -errorcode !?! -errorline !?!... |
+| iocmd-29.7 | `bug`: channels: the result differs | code 0/0,2: {blocking rc106 0} 3 BOOM! \| want: {blocking rc* 0} 1 *bad code* |
+| iocmd-29.8 | `bug`: channels: the result differs | code 0/0,2: {blocking rc107 0} 4 BOOM! \| want: {blocking rc* 0} 1 *bad code* |
+| iocmd-29.9 | `bug`: channels: the result differs | code 0/0,2: {blocking rc108 0} 44 BOOM! \| want: {blocking rc* 0} 1 *bad code* |
+| iocmd-30.1 | `bug`: channels: the result differs | code 0/0,2: {watch rc111 read} {} \| want: {watch rc* read} {} {watch rc* {}} |
+| iocmd-30.2 | `bug`: channels: the result differs | code 1/0,2: BOOM!_IGNORED \| want: {watch rc* write} {} {watch rc* {}} {} |
+| iocmd-30.4 | `bug`: channels: the result differs | code 0/0,2: {watch rc114 write} {} {watch rc114 {read write}} {} {} \| want: {watch rc*... |
+| iocmd-31.2 | `bug`: channels: the result differs | code 0/0,2: {bad event "r": must be read or write} \| want: {tried to post events chann... |
+| iocmd-31.6 | `bug`: channels: the result differs | code 0/0,2: {watch rc119 read} {} TIMEOUT \| want: {watch rc* read} {} TOCK {} {watch r... |
+| iocmd-31.7 | `bug`: channels: the result differs | code 0/0,2: {watch rc120 write} {} TIMEOUT \| want: {watch rc* write} {} TOCK {} {watch... |
 | iocmd-4.12 | `message`: the -errorcode differs | errorcode: NONE |
 | iocmd-4.9 | `bug`: channels: the result differs | code 0/0,2: 1 {expected non-negative integer but got "foo"} NONE \| want: 1 {expected n... |
 | iocmd-8.15.1 | `message`: an error where tclsh also gives one, with another message | code 1/1: bad option "-blah": should be one of -blocking, -buffering, -buffersize, -enc... |
 | iocmd-8.2 | `bug`: channels: the result differs | code 0/0,2: 1 {can not find channel named "a"} \| want: 1 {wrong # args: should be "fco... |
-| iocmd-8.9 | `bug`: channels: the result differs | code 0/0,2: -blocking 1 -buffering none -buffersize 4040 -encoding binary -eofchar {} -... |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
@@ -2477,73 +2038,44 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| iortrans-2.0 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/1: unknown or ambiguous subcommand "push": must be close, configure, copy, eof, ... |
-| iortrans-2.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/1: unknown or ambiguous subcommand "push": must be close, configure, copy, eof, ... |
-| iortrans-2.10 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/1: unknown or ambiguous subcommand "push": must be close, configure, copy, eof, ... |
-| iortrans-2.11 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/1: unknown or ambiguous subcommand "push": must be close, configure, copy, eof, ... |
-| iortrans-2.12 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/1: unknown or ambiguous subcommand "push": must be close, configure, copy, eof, ... |
-| iortrans-2.13 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/1: unknown or ambiguous subcommand "push": must be close, configure, copy, eof, ... |
-| iortrans-2.14 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/1: unknown or ambiguous subcommand "push": must be close, configure, copy, eof, ... |
-| iortrans-2.17 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/1: unknown or ambiguous subcommand "push": must be close, configure, copy, eof, ... |
-| iortrans-2.18 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/1: unknown or ambiguous subcommand "push": must be close, configure, copy, eof, ... |
-| iortrans-2.19 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-2.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/1: unknown or ambiguous subcommand "push": must be close, configure, copy, eof, ... |
-| iortrans-2.20 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 0/0,2: {} 1 {unknown or ambiguous subcommand "push": must be close, configure, cop... |
-| iortrans-2.3 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/1: unknown or ambiguous subcommand "push": must be close, configure, copy, eof, ... |
-| iortrans-2.4 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/1: unknown or ambiguous subcommand "push": must be close, configure, copy, eof, ... |
-| iortrans-2.5 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/1: unknown or ambiguous subcommand "push": must be close, configure, copy, eof, ... |
-| iortrans-2.6 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/1: unknown or ambiguous subcommand "push": must be close, configure, copy, eof, ... |
-| iortrans-2.7 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 2/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-2.8 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/1: unknown or ambiguous subcommand "push": must be close, configure, copy, eof, ... |
-| iortrans-2.9 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/1: unknown or ambiguous subcommand "push": must be close, configure, copy, eof, ... |
-| iortrans-3.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-3.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-3.3 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-3.4 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-3.5 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-3.6 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-3.7 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-3.8 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-3.9 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-4.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-4.10 | `bug`: channels: the result differs | cleanup: can't read "chan": no such variable |
-| iortrans-4.10.1 | `bug`: channels: the result differs | cleanup: can't read "chan": no such variable |
-| iortrans-4.10.2 | `bug`: channels: the result differs | cleanup: can't read "chan": no such variable |
-| iortrans-4.11 | `bug`: channels: the result differs | cleanup: can't read "chan": no such variable |
-| iortrans-4.11.1 | `bug`: channels: the result differs | cleanup: can't read "chan": no such variable |
-| iortrans-4.11.2 | `bug`: channels: the result differs | cleanup: can't read "chan": no such variable |
-| iortrans-4.12 | `bug`: channels: the result differs | cleanup: can't read "chan": no such variable |
-| iortrans-4.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-4.3 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-4.4 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-4.5 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-4.6 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-4.7 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-4.8 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-4.8.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-4.8.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-4.9 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-5.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-5.10 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-5.11 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-5.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-5.3 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-5.4 | `bug`: channels: the result differs | cleanup: can not find channel named "file75" |
-| iortrans-5.5 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-5.6 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-5.7 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-5.8 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-5.9 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-6.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-6.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-7.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-7.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-7.3 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-7.4 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-8.1 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-8.2 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-8.3 | `feature`: 'chan create', 'chan push', 'chan pop', 'chan pipe', 'cha... | code 1/0,2: unknown or ambiguous subcommand "push": must be close, configure, copy, eof... |
-| iortrans-ea69b0258a9833cb | `bug`: channels: the result differs | cleanup: can't read "chan": no such variable |
+| iortrans-2.11 | `message`: an error where tclsh also gives one, with another message | code 1/1: chan handler "foo initialize" returned bad method "a": must be clear, drain, ... |
+| iortrans-2.17 | `bug`: channels: the result differs | code 0/1: file29 \| want: *supports "drain" but not "read" |
+| iortrans-2.18 | `bug`: channels: the result differs | code 0/1: file31 \| want: *supports "flush" but not "write" |
+| iortrans-2.19 | `bug`: channels: the result differs | code 0/0,2: {} {initialize rt13 {read write}} file33 {flush rt13} {finalize rt13} {} {}... |
+| iortrans-2.7 | `bug`: channels: the result differs | code 2/0,2: unmatched open brace in list     while executing "chan push [tempchan] foo"... |
+| iortrans-2.8 | `message`: an error where tclsh also gives one, with another message | code 1/1: unmatched open brace in list \| want: chan handler "foo initialize" returned ... |
+| iortrans-3.1 | `bug`: channels: the result differs | code 0/0,2: {initialize rt15 {read write}} file37 file37 {} 0 {} {} {} \| want: {initia... |
+| iortrans-3.3 | `bug`: channels: the result differs | code 0/0,2: {initialize rt17 {read write}} file41 {finalize rt17} 0 {} {} \| want: {ini... |
+| iortrans-3.4 | `bug`: channels: the result differs | code 0/0,2: {initialize rt18 {read write}} file43 {finalize rt18} 0 {} {can not find ch... |
+| iortrans-3.6 | `bug`: channels: the result differs | code 0/0,2: {initialize rt20 {read write}} file47 {finalize rt20} 0 {} \| want: {initia... |
+| iortrans-3.7 | `bug`: channels: the result differs | code 0/0,2: {initialize rt21 {read write}} file49 {finalize rt21} 0 {} \| want: {initia... |
+| iortrans-3.8 | `bug`: channels: the result differs | code 0/0,2: {initialize rt22 {read write}} file51 {finalize rt22} 0 {} \| want: {initia... |
+| iortrans-3.9 | `bug`: channels: the result differs | code 0/0,2: {initialize rt23 {read write}} file53 {finalize rt23} 0 {} {-code 0 -level ... |
+| iortrans-4.10 | `bug`: channels: the result differs | code 0/0,2: 0 ..... 1 {} 1 {} 1 \| want: 0 ..... 1 {} 0 ..... 1 |
+| iortrans-4.10.1 | `bug`: channels: the result differs | code 0/0,2: 0 ..... 1 {} 1 {} 1 \| want: 0 ..... 1 {} 0 ..... 1 |
+| iortrans-4.10.2 | `bug`: channels: the result differs | code 0/0,2: 0 ..... 1 {} 1 {} 1 \| want: 0 ..... 1 {} 0 ..... 1 |
+| iortrans-4.11 | `bug`: channels: the result differs | code 0/0,2: 0 ..... 1 {} 1 {} 1 \| want: 0 ..... 1 {} 0 ..... 1 |
+| iortrans-4.11.1 | `bug`: channels: the result differs | code 0/0,2: 0 ..... 1 {} 1 {} 1 \| want: 0 ..... 1 {} 0 ..... 1 |
+| iortrans-4.11.2 | `bug`: channels: the result differs | code 0/0,2: 0 ..... 1 {} 1 {} 1 \| want: 0 ..... 1 {} 0 ..... 1 |
+| iortrans-4.12 | `bug`: channels: the result differs | code 0/0,2: 0 ..... 1 {} 1 {} 1 \| want: 0 ..... 1 {} 0 ..... 1 |
+| iortrans-4.4 | `bug`: channels: the result differs | code 0/0,2: {read rt27 {test data }} 3 BOOM! \| want: {read rt* {test data }} 1 *bad code* |
+| iortrans-4.5 | `bug`: channels: the result differs | code 0/0,2: {read rt28 {test data }} 4 BOOM! \| want: {read rt* {test data }} 1 *bad code* |
+| iortrans-4.6 | `bug`: channels: the result differs | code 0/0,2: {read rt29 {test data }} 777 BOOM! \| want: {read rt* {test data }} 1 *bad ... |
+| iortrans-4.7 | `bug`: channels: the result differs | code 0/0,2: {read rt30 {test data }} 2 BOOM! {-code 777 -level 54 -errorcode !?! -error... |
+| iortrans-4.8 | `bug`: channels: the result differs | code 0/0,2: {read rt31 {test data }} file69 \| want: {read rt* {test data }} {} |
+| iortrans-4.8.1 | `bug`: channels: the result differs | code 0/0,2: {read rt33 {test data }} file71 \| want: {read rt* te} {read rt* st} {read ... |
+| iortrans-4.8.2 | `bug`: channels: the result differs | code 0/0,2: {read rt35 {test data }} x \| want: {read rt* t} {read rt* e} {read rt* s} ... |
+| iortrans-4.9 | `bug`: channels: the result differs | code 0/0,2: {read rt37 {test data }} file75 \| want: {read rt* {test data }} {} |
+| iortrans-5.10 | `bug`: channels: the result differs | code 0/0,2: {write rt55 snarfsnarfsnarf} 2 BOOM! {-code 777 -level 54 -errorcode !?! -e... |
+| iortrans-5.7 | `bug`: channels: the result differs | code 0/0,2: {write rt52 snarfsnarfsnarf} 3 BOOM! \| want: {write rt* snarfsnarfsnarf} 1... |
+| iortrans-5.8 | `bug`: channels: the result differs | code 0/0,2: {write rt53 snarfsnarfsnarf} 4 BOOM! \| want: {write rt* snarfsnarfsnarf} 1... |
+| iortrans-5.9 | `bug`: channels: the result differs | code 0/0,2: {write rt54 snarfsnarfsnarf} 777 BOOM! \| want: {write rt* snarfsnarfsnarf}... |
+| iortrans-6.1 | `bug`: channels: the result differs | code 0/0,2: {read rt58 {test data }} @ \| want: {limit? rt*} {read rt* {test d}} {limit... |
+| iortrans-7.1 | `bug`: channels: the result differs | code 2/0,2: {write rt60 snarf} \| want: {clear rt*} {write rt* snarf} |
+| iortrans-7.3 | `bug`: channels: the result differs | code 1/0,2: X \| want: {clear rt*} |
+| iortrans-8.1 | `bug`: channels: the result differs | code 0/0,2: \| {flush rt65} {} \| {teXt data} \| want: {flush rt*} \| {flush rt*} {} \|... |
+| iortrans-8.3 | `bug`: channels: the result differs | code 0/0,2:  \| want: {flush rt*} |
+| iortrans-ea69b0258a9833cb | `bug`: channels: the result differs | code 1/0,2: bad event name "read": must be readable or writable \| want: line one |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
@@ -2560,7 +2092,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Test | Bucket | Result (start) |
 |---|---|---|
 | lindex-10.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 {unmatched open brace in list} \| want: 1 bad\ index\ \"\{\":\ must\ be\ ... |
-| lindex-17.0 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: bad index "foo"* |
 | lindex-2.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 {unmatched open brace in list} \| want: 1 bad\ index\ \"\{\":\ must\ be\ ... |
 
 ### link.test
@@ -2618,10 +2149,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| lset-16.2 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: list index out of range \| want: {{test 1}} |
-| lset-16.3 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: list index out of range \| want: {{{test 1}}} |
-| lset-16.6 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: list index out of range \| want: {{test 1}} |
-| lset-16.7 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: list index out of range \| want: {{{test 1}}} |
 | lset-2.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 {list element in braces followed by "1" instead of space} \| want: 1 {bad... |
 
 | Skipped by | Tests | Bucket |
@@ -2690,58 +2217,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | msgcat-0.5 | `feature`: the 'msgcat' package | setup: invalid command name "i" |
 | msgcat-0.6 | `feature`: the 'msgcat' package | setup: invalid command name "i" |
 | msgcat-0.7 | `feature`: the 'msgcat' package | setup: invalid command name "i" |
-| msgcat-1.12 | `feature`: the 'msgcat' package | code 0/1: /path/to/evil/code \| want: invalid newLocale value * |
-| msgcat-1.13 | `feature`: the 'msgcat' package | code 0/1: looks/ok/../../../../but/is/path/to/evil/code \| want: invalid newLocale value * |
-| msgcat-10.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "mcloadedlocales" \| want: wrong # args: should be "mclo... |
-| msgcat-10.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "mcloadedlocales" \| want: unknown subcommand "junk": mu... |
-| msgcat-10.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "mcforgetpackage" |
-| msgcat-10.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "mcforgetpackage" |
-| msgcat-11.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "mcforgetpackage" \| want: 1 0 |
-| msgcat-11.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "mcpackagelocale" \| want: bar foo |
-| msgcat-11.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "mcpackageconfig" \| want: 1 0 |
-| msgcat-12.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "mcpackagelocale" \| want: wrong # args: should be "mcpa... |
-| msgcat-12.10 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "mcforgetpackage" |
-| msgcat-12.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "mcpackagelocale" \| want: unknown subcommand "junk": mu... |
-| msgcat-12.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "mcforgetpackage" |
-| msgcat-12.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "mcforgetpackage" |
-| msgcat-12.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "mcforgetpackage" |
-| msgcat-12.6 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "mcforgetpackage" |
-| msgcat-12.7 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "mcforgetpackage" |
-| msgcat-12.8 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "mcforgetpackage" |
-| msgcat-12.9 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "mcforgetpackage" |
-| msgcat-13.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "mcpackageconfig" \| want: wrong # args: should be "mcpa... |
-| msgcat-13.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "mcpackageconfig" \| want: unknown subcommand "junk": mu... |
-| msgcat-13.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "mcpackageconfig" \| want: bad option "junk": must be mc... |
-| msgcat-13.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "mcforgetpackage" |
-| msgcat-13.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "mcforgetpackage" |
-| msgcat-14.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "mcforgetpackage" |
-| msgcat-14.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "mcforgetpackage" |
-| msgcat-14.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "mcforgetpackage" |
-| msgcat-14.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "mcforgetpackage" |
-| msgcat-14.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "mcforgetpackage" |
-| msgcat-14.6 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "mcforgetpackage" |
-| msgcat-2.3 | `feature`: the 'msgcat' package | code 0/0,2: con1baz \| want: con1bar |
-| msgcat-2.6 | `feature`: the 'msgcat' package | code 0/0,2: con2baz \| want: con2bar |
-| msgcat-4.4 | `feature`: the 'msgcat' package | setup: can't rename "msgcat::mcunknown": command doesn't exist |
-| msgcat-4.5 | `feature`: the 'msgcat' package | setup: can't rename "msgcat::mcunknown": command doesn't exist |
-| msgcat-4.6 | `feature`: the 'msgcat' package | setup: can't rename "msgcat::mcunknown": command doesn't exist |
-| msgcat-5.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "::msgcat::mcloadedlocales" |
-| msgcat-5.10 | `feature`: the 'msgcat' package | setup: can't rename "msgcat::mcunknown": command doesn't exist |
-| msgcat-5.11 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "mcloadedlocales" |
-| msgcat-5.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "::msgcat::mcloadedlocales" |
-| msgcat-5.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "::msgcat::mcloadedlocales" |
-| msgcat-5.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "mcloadedlocales" |
-| msgcat-5.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "mcloadedlocales" |
-| msgcat-6.2 | `feature`: the 'msgcat' package | code 0/0,2: ov2_foo_bar \| want: ov2_foo |
-| msgcat-6.3 | `feature`: the 'msgcat' package | code 0/0,2: ov3_foo_bar_baz \| want: ov3_foo |
-| msgcat-6.7 | `feature`: the 'msgcat' package | code 0/0,2: ov3_foo_bar_baz \| want: ov3_foo_bar |
-| msgcat-8.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "::msgcat::mcflset" |
-| msgcat-8.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "::msgcat::mcflset" |
-| msgcat-9.1 | `feature`: the 'msgcat' package | code 1/1: wrong # args: should be "::msgcat::mcexists ?-exactnamespace? ?-exactlocale? ... |
-| msgcat-9.2 | `feature`: the 'msgcat' package | code 0/1: 0 \| want: unknown option "-unknown" |
-| msgcat-9.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "mcforgetpackage" |
-| msgcat-9.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "mcforgetpackage" |
-| msgcat-9.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "mcforgetpackage" |
 
 ### namespace-old.test
 
@@ -2780,7 +2255,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | namespace-42.2 | `bug`: namespaces: the result differs | code 0/0,2: foo 1 {} foo \| want: foo 1 {} {} |
 | namespace-42.4 | `bug`: namespaces: the result differs | code 0/0,2: 1 {unknown or ambiguous subcommand "x": must be x1, or x2} \| want: 1 {unkn... |
 | namespace-44.5 | `message`: an error where tclsh also gives one, with another message | code 1/1: invalid command name "::::foobarconfigure" \| want: invalid command name "foo... |
-| namespace-45.2 | `bug`: namespaces: the result differs | code 0/0,2: A x \| want: A ::ns::x |
 | namespace-46.2 | `bug`: namespaces: the result differs | code 0/0,2: {unknown or ambiguous subcommand "?": must be x1, or x2} {unknown or ambigu... |
 | namespace-46.3 | `bug`: namespaces: the result differs | code 0/0,2: 1 {wrong # args: should be "ns subcommand ?arg ...?"} 10 3010 3010 p \| wan... |
 | namespace-46.6 | `bug`: namespaces: the result differs | code 1/0,2: invalid command name "foo" \| want:  |
@@ -2797,15 +2271,14 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | namespace-48.1 | `bug`: namespaces: the result differs | code 0/0,2: {-map {} -namespace ::foo -parameters {} -prefixes 1 -subcommands x -unknow... |
 | namespace-48.2 | `bug`: namespaces: the result differs | code 0/0,2: 1 1 1 1 0 0 1 1 \| want: 1 0 1 1 0 0 1 0 |
 | namespace-48.3 | `bug`: namespaces: the result differs | code 0/0,2: ::foo 1 {"boo" is not an ensemble command} 1 {"spong" is not an ensemble co... |
-| namespace-50.1 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "bb c d ?e? ?arg ...?" \| want: wrong # args: should ... |
+| namespace-50.1 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "::bb c d ?e? ?arg ...?" \| want: wrong # args: shoul... |
 | namespace-50.2 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "string is class ?-strict? ?-failindex var? str" \| w... |
-| namespace-50.3 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "e f" \| want: wrong # args: should be "a b d f" |
-| namespace-50.4 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "e f" \| want: wrong # args: should be "a b" |
-| namespace-50.5 | `bug`: namespaces: the result differs | code 0/0,2: {wrong # args: should be "bar ev"} {wrong # args: should be "bingo xx"} {wr... |
-| namespace-50.6 | `bug`: namespaces: the result differs | code 0/0,2: {wrong # args: should be "target x y"} {wrong # args: should be "target x y... |
-| namespace-50.7 | `bug`: namespaces: the result differs | code 0/0,2: {wrong # args: should be "target x y"} {wrong # args: should be "target x y... |
+| namespace-50.3 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "::e f" \| want: wrong # args: should be "a b d f" |
+| namespace-50.4 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "::e f" \| want: wrong # args: should be "a b" |
+| namespace-50.5 | `bug`: namespaces: the result differs | code 0/0,2: {wrong # args: should be "::bar ev"} {wrong # args: should be "::bingo xx"}... |
+| namespace-50.6 | `bug`: namespaces: the result differs | code 0/0,2: {wrong # args: should be "::target x y"} {wrong # args: should be "::target... |
+| namespace-50.7 | `bug`: namespaces: the result differs | code 0/0,2: {wrong # args: should be "::target x y"} {wrong # args: should be "::target... |
 | namespace-50.8 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "e a b subcommand ?arg ...?" \| want: wrong # args: s... |
-| namespace-51.13 | `bug`: namespaces: the result differs | code 1/0,2: unknown namespace "::test_ns_2" in namespace delete command \| want: 2 {} {... |
 | namespace-51.14 | `bug`: namespaces: the result differs | code 0/0,2: foo0 foo0 {::test_ns_3::foo2 foo0} foo0 foo0 \| want: foo0 {foo1 foo2 foo0}... |
 | namespace-51.3 | `bug`: namespaces: the result differs | code 0/0,2: 1,2,global,::test_ns_1 1,2,global,::test_ns_1 global,2,global,::test_ns_1 \... |
 | namespace-51.4 | `bug`: namespaces: the result differs | code 0/0,2: 1,2,global,::test_ns_1 1,2,global,::test_ns_1 global,2,global, \| want: glo... |
@@ -2822,7 +2295,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | namespace-53.7 | `bug`: namespaces: the result differs | code 0/0,2: 1 {wrong # args: should be "ns p1 subcommand ?arg ...?"} 1 {wrong # args: s... |
 | namespace-53.8 | `bug`: namespaces: the result differs | code 0/0,2: 0 {1 x2} {} 1 {unknown or ambiguous subcommand "x2": must be Magic, or x1} ... |
 | namespace-53.9 | `bug`: namespaces: the result differs | code 0/0,2: 0 {1 x2} {} 1 {unknown or ambiguous subcommand "x2": must be Magic, or x1} ... |
-| namespace-54.1 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 256 \| want: 0 |
 | namespace-55.2 | `design`: inspects the bytecode of Tcl; ztcl has its own bytecode | code 1/0,2: invalid command name "::tcl::unsupported::disassemble" \| want: 1 1 1 * |
 | namespace-56.6 | `bug`: namespaces: the result differs | code 2/0,2: 0 \| want: 2 |
 | namespace-6.2 | `bug`: namespaces: the result differs | code 0/0,2: ::test_ns_1::::foo ::test_ns_2:::::foo \| want: ::test_ns_1::foo ::test_ns_... |
@@ -2837,6 +2309,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Skipped by | Tests | Bucket |
 |---|---|---|
 | knownBug | 1 | `tcl`: tclsh skips it too |
+| memory | 1 | `design`: the leak tests compare the bytes of TCL_MEM_DEBUG; the live bytes of the ztcl... |
 | testevalobjv | 1 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
 
 ### notify.test
@@ -2867,19 +2340,9 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Test | Bucket | Result (start) |
 |---|---|---|
 | oo-0.2 | `bug`: TclOO: the result differs | code 1/0,2: unknown namespace "::" in namespace delete command \| want:  |
-| oo-0.3 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 960 \| want: 0 |
-| oo-0.4 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 1664 \| want: 0 |
-| oo-0.5.1 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: -512 \| want: 0 |
-| oo-0.5.2 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 394928 \| want: 0 |
-| oo-0.8 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 656 \| want: 0 |
 | oo-0.9 | `bug`: TclOO: the result differs | code 0/0,2: TclOO 1.1.0 0 \| want: TclOO 1.1.0 1 |
-| oo-1.18.1 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: -224 \| want: 0 |
-| oo-1.18.2 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 5760 \| want: 0 |
 | oo-1.21 | `feature`: the slot classes of TclOO ('oo::Slot') | code 1/0,2: ::oo::Slot does not refer to an object \| want: {} {::oo::Slot ::oo::class ... |
 | oo-1.25 | `bug`: TclOO: the result differs | code 0/0,2: D D D \| want: D D D D D D |
-| oo-11.6.1 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 320 \| want: 0 |
-| oo-11.6.2 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: -544 \| want: 0 |
-| oo-11.6.3 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 411616 \| want: 0 |
 | oo-14.2 | `bug`: TclOO: the result differs | code 0/0,2: 1 {unknown method "?": must be bar, boo or destroy} 0 {::fooTest in bar} 0 ... |
 | oo-14.3 | `bug`: TclOO: the result differs | cleanup: mixin deletion failed to destroy dependent instance |
 | oo-14.4 | `bug`: TclOO: the result differs | setup: can't create object "c": command already exists with that name |
@@ -2899,26 +2362,16 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | oo-19.4 | `bug`: TclOO: the result differs | code 0/0,2: {} 0 {} \| want: ::testoo19_4::foo 0 ::testoo19_4::foo |
 | oo-2.7 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "::k::s create X j" \| want: wrong # args: should be ... |
 | oo-2.8 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "::k::t create X j" \| want: wrong # args: should be ... |
-| oo-20.16 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 1344 \| want: 0 |
 | oo-20.3 | `bug`: TclOO: the result differs | code 0/1:  \| want: can't define "a(b)": name refers to an element in an array |
 | oo-20.4 | `bug`: TclOO: the result differs | code 0/1:  \| want: can't define "a(b)": name refers to an element in an array |
-| oo-22.1 | `bug`: TclOO: the result differs | code 1/0,2: info frame: not supported by ztcl \| want: 1 {{* cmd {info frame 0} method ... |
-| oo-22.2 | `bug`: TclOO: the result differs | code 1/0,2: info frame: not supported by ztcl \| want: * cmd {info frame 0} method test... |
-| oo-22.3 | `bug`: TclOO: the result differs | code 1/0,2: invalid command name "my" \| want: {* method Work class ::A *} {* method Wo... |
-| oo-22.4 | `bug`: TclOO: the result differs | code 1/0,2: invalid command name "my" \| want: {* method Work class ::B *} {* method Wo... |
-| oo-22.5 | `bug`: TclOO: the result differs | code 1/0,2: invalid command name "my" \| want: {* method Work class ::B *} {* method Wo... |
-| oo-22.6 | `bug`: TclOO: the result differs | code 1/0,2: invalid command name "my" \| want: {* method Work class ::A *} {* method Wo... |
-| oo-23.1 | `bug`: TclOO: the result differs | code 1/0,2: ::oo::Obj493 does not refer to an object \| want: 1 1,2 1,2,3 1,2,3,4 1,x,3,4 |
+| oo-23.1 | `bug`: TclOO: the result differs | code 1/0,2: ::oo::Obj467 does not refer to an object \| want: 1 1,2 1,2,3 1,2,3,4 1,x,3,4 |
 | oo-24.1 | `message`: an error where tclsh also gives one, with another message | code 1/1: unknown method "foo": must be destroy or dummy \| want: unknown method "foo":... |
 | oo-24.2 | `message`: an error where tclsh also gives one, with another message | code 1/1: unknown method "foo": must be destroy, dummy or dummy2 \| want: unknown metho... |
-| oo-27.12 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 992 \| want: 0 |
 | oo-27.18 | `bug`: TclOO: the result differs | code 0/1: 1,1 2,2 \| want: unknown method "-?": must be * |
-| oo-3.4 | `bug`: TclOO: the result differs | code 0/0,2: 0 ok ::oo::Obj91::state ::oo::Obj91::localcmdexists {} \| want: 0 ok *::sta... |
-| oo-3.4a | `bug`: TclOO: the result differs | code 0/0,2: 0 ok ::oo::Obj93::state ::oo::Obj93::localcmdexists {} \| want: 0 ok *::sta... |
-| oo-3.5 | `bug`: TclOO: the result differs | code 0/0,2: 0 ok ::oo::Obj95::state ::oo::Obj95::localcmdexists {} \| want: 0 ok *::sta... |
-| oo-3.5a | `bug`: TclOO: the result differs | code 1/0,2: can't read "result": no such variable \| want: ::obj ok localcmdexists ::ob... |
-| oo-31.1 | `bug`: TclOO: the result differs | code 1/0,2: invalid command name "my" \| want: 0 {} |
-| oo-31.2 | `bug`: TclOO: the result differs | code 1/0,2: invalid command name "my" \| want: 0 {} |
+| oo-3.4 | `bug`: TclOO: the result differs | code 0/0,2: 0 ok ::oo::Obj66::state ::oo::Obj66::localcmdexists {} \| want: 0 ok *::sta... |
+| oo-3.4a | `bug`: TclOO: the result differs | code 0/0,2: 0 ok ::oo::Obj68::state ::oo::Obj68::localcmdexists {} \| want: 0 ok *::sta... |
+| oo-3.5 | `bug`: TclOO: the result differs | code 0/0,2: 0 ok ::oo::Obj70::state ::oo::Obj70::localcmdexists {} \| want: 0 ok *::sta... |
+| oo-3.5a | `bug`: TclOO: the result differs | code 0/0,2: ::obj ok ::oo::Obj72::localcmdexists ::obj2 ok ::oo::Obj73::localcmdexists ... |
 | oo-32.1 | `feature`: the slot classes of TclOO ('oo::Slot') | setup: class "oo::Slot" does not exist |
 | oo-32.2 | `feature`: the slot classes of TclOO ('oo::Slot') | setup: class "oo::Slot" does not exist |
 | oo-32.3 | `feature`: the slot classes of TclOO ('oo::Slot') | setup: class "oo::Slot" does not exist |
@@ -2939,8 +2392,8 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | oo-34.9 | `bug`: TclOO: the result differs | code 1/0,2: oo::objdefine::variable does not refer to an object \| want: {-append -clea... |
 | oo-35.2 | `bug`: TclOO: the result differs | code 1/0,2: unknown method "create": must be destroy or eat \| want: ::appleClass ::ora... |
 | oo-35.5 | `bug`: TclOO: the result differs | code 1/0,2: can't create object "D": command already exists with that name \| want: {c ... |
-| oo-35.7.1 | `bug`: TclOO: the result differs | code 0/0,2: can't delete "o": command doesn't exist can't delete "coro": command doesn'... |
-| oo-35.7.2 | `bug`: TclOO: the result differs | code 0/0,2: Destroyed invalid command name "::oo::Obj608" \| want: Destroyed impossible... |
+| oo-35.7.1 | `bug`: TclOO: the result differs | code 0/0,2: invalid command name "::oo::Obj569" \| want: impossible to invoke method "w... |
+| oo-35.7.2 | `bug`: TclOO: the result differs | code 0/0,2: Destroyed invalid command name "::oo::Obj574" \| want: Destroyed impossible... |
 | oo-6.10 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "my handler a b c" \| want: wrong # args: should be "... |
 | oo-6.11 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "my handler a b c" \| want: wrong # args: should be "... |
 | oo-6.13 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "my handler a b c" \| want: wrong # args: should be "... |
@@ -2954,84 +2407,29 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
+| memory | 14 | `design`: the leak tests compare the bytes of TCL_MEM_DEBUG; the live bytes of the ztcl... |
 | knownBug | 3 | `tcl`: tclsh skips it too |
 
 ### ooNext2.test
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| oo-call-1.18 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 592 \| want: 0 |
-| oo-call-1.19 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 976 \| want: 0 |
 | oo-call-2.10 | `message`: an error where tclsh also gives one, with another message | code 1/1: a does not refer to an object \| want: wrong # args: should be "info class ca... |
-| oo-call-2.13 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 1856 \| want: 0 |
-| oo-call-2.14 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: -1024 \| want: 0 |
 | oo-call-2.8 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "info class subcommand ?arg ...?" \| want: wrong # ar... |
 | oo-call-2.9 | `message`: an error where tclsh also gives one, with another message | code 1/1: a does not refer to an object \| want: wrong # args: should be "info class ca... |
-| oo-call-3.2 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 2496 \| want: 0 |
 | oo-call-3.3 | `bug`: TclOO: the result differs | code 2/0,2: {{{method <constructor> object method} {method <constructor> object method}... |
 | oo-call-3.4 | `bug`: TclOO: the result differs | code 2/0,2: {{{method <destructor> object method} {method <destructor> object method}} ... |
 | oo-nextto-2.5 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "::oo::Obj44 x y" \| want: wrong # args: should be "n... |
 | oo-nextto-2.7 | `message`: an error where tclsh also gives one, with another message | code 1/1: method implementation by "B" not reachable from here \| want: method has no n... |
 
-### opt.test
-
-| Test | Bucket | Result (start) |
-|---|---|---|
-| opt-10.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::tcl::OptProc" \| want: ambigous option "-fL", choos... |
-| opt-10.10 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "optTest"} \| want: 1 {too many arguments (unexpect... |
-| opt-10.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::tcl::OptProc" \| want: 1 |
-| opt-10.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::tcl::OptProc" \| want: 1 |
-| opt-10.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::tcl::OptProc" \| want: ambigous option "-fLag1X", c... |
-| opt-10.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "optTest"} \| want: 1 {no value given for parameter... |
-| opt-10.6 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "optTest"} \| want: 1 {Usage information:     Var/F... |
-| opt-10.7 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "optTest" \| want: save 1 tst 7 0 |
-| opt-10.8 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "optTest" \| want: save 0 8 7 0 |
-| opt-10.9 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "optTest" \| want: save 1 tst 7 1 |
-| opt-11.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::tcl::OptKeyRegister" \| want: 1 {too many arguments... |
-| opt-11.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::tcl::OptKeyRegister" \| want: a b c |
-| opt-2.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::tcl::OptKeyRegister" \| want: testkey 1 {} 0 |
-| opt-3.1 | `feature`: the 'opt' package | code 1/0,2: can't read "::tcl::OptDescN": no such variable \| want: 1 {} {} 0 1 |
-| opt-3.2 | `feature`: the 'opt' package | code 1/0,2: can't read "::tcl::OptDescN": no such variable \| want: 1 0 |
-| opt-4.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::tcl::OptProc" \| want:  |
-| opt-5.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::tcl::OptProc" \| want: 0 1 1 1 |
-| opt-6.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::tcl::OptKeyRegister" \| want: 1 {Usage information:... |
-| opt-7.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::tcl::OptCheckType" \| want: 23 23.0 1 -blah {a b c}... |
-| opt-8.1 | `feature`: the 'opt' package | code 1/0,2: invalid command name "::tcl::Lempty" \| want: 1 |
-| opt-8.10 | `feature`: the 'opt' package | code 1/0,2: invalid command name "::tcl::Lvarpop" \| want: {b c 7 e} f |
-| opt-8.11 | `feature`: the 'opt' package | code 1/0,2: invalid command name "::tcl::Lassign" \| want: 3 a {b c 7 e} f 0 |
-| opt-8.2 | `feature`: the 'opt' package | code 1/0,2: invalid command name "::tcl::Lempty" \| want: 0 |
-| opt-8.3 | `feature`: the 'opt' package | code 1/0,2: invalid command name "::tcl::Lget" \| want: d |
-| opt-8.4 | `feature`: the 'opt' package | code 1/0,2: invalid command name "::tcl::Lvarset" \| want: a {b c D e} f |
-| opt-8.5 | `feature`: the 'opt' package | code 1/0,2: invalid command name "::tcl::Lvarset1" \| want: a b c {} {} {} X |
-| opt-8.6 | `feature`: the 'opt' package | code 1/0,2: invalid command name "::tcl::Lvarincr" \| want: a {b c 8 e} f |
-| opt-8.7 | `feature`: the 'opt' package | code 1/0,2: invalid command name "::tcl::Lvarincr" \| want: a {b c -2 e} f |
-| opt-9.1 | `feature`: the 'opt' package | code 1/0,2: invalid command name "::tcl::SetMax" \| want: 7 |
-| opt-9.2 | `feature`: the 'opt' package | code 1/0,2: invalid command name "::tcl::SetMin" \| want: -7 |
-
 | Skipped by | Tests | Bucket |
 |---|---|---|
-| (file stopped early, status 0) | 1 | `feature`: the 'opt' package |
+| memory | 5 | `design`: the leak tests compare the bytes of TCL_MEM_DEBUG; the live bytes of the ztcl... |
 
 ### package.test
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| package-1.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "::pkg::create" \| want: wrong # args: should be "*" |
-| package-1.10 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::pkg::create" \| want: package ifneeded foo 1.0 [lis... |
-| package-1.11 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::pkg::create" \| want: package ifneeded foo 1.0 [lis... |
-| package-1.12 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::pkg::create" \| want: package ifneeded foo 1.0 [lis... |
-| package-1.13 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::pkg::create" \| want: package ifneeded foo 1.0 [lis... |
-| package-1.14 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::pkg::create" \| want: package ifneeded foo 1.0 [lis... |
-| package-1.15 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::pkg::create" \| want: package ifneeded foo 1.0 [lis... |
-| package-1.16 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::pkg::create" \| want: package ifneeded foo 1.0 [lis... |
-| package-1.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "::pkg::create" \| want: unknown option "bar": * |
-| package-1.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "::pkg::create" \| want: value for "-load" missing: * |
-| package-1.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "::pkg::create" \| want: value for "-name" missing: * |
-| package-1.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "::pkg::create" \| want: value for "-version" missing: * |
-| package-1.6 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "::pkg::create" \| want: at least one of -load and -sour... |
-| package-1.7 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::pkg::create" \| want: package ifneeded foo 1.0 [lis... |
-| package-1.8 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::pkg::create" \| want: package ifneeded foo 1.0 [lis... |
-| package-1.9 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::pkg::create" \| want: package ifneeded foo 1.0 [lis... |
 | package-11.0 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0 \| want: 1 |
 | package-11.132 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 \| want: 0 |
 | package-11.26 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0 \| want: 1 |
@@ -3048,7 +2446,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| parse-13.6 | `internals`: a C test command of the Tcl test binary, with no stand-in... | code 1/0,2: invalid command name "testparsevar" \| want: 0 |
 | parse-18.19 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0 abc, \| want: 1 {extra characters after close-brace} |
 | parse-19.1 | `bug`: the setup or the cleanup of the test fails | setup: invalid command name "load" |
 | parse-19.2 | `bug`: the setup or the cleanup of the test fails | setup: invalid command name "load" |
@@ -3064,6 +2461,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | testbytestring | 3 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
 | emptyTest | 2 | `tcl`: tclsh skips it too |
 | testevent | 2 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
+| memory | 1 | `design`: the leak tests compare the bytes of TCL_MEM_DEBUG; the live bytes of the ztcl... |
 
 ### parseExpr.test
 
@@ -3085,34 +2483,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 ### pkgMkIndex.test
 
-| Test | Bucket | Result (start) |
-|---|---|---|
-| pkgMkIndex-1.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: {1 {invalid command name "pkg_mkIndex"}} / \| want: {1 {no files matched gl... |
-| pkgMkIndex-11.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "pkg_mkIndex"} \| want: 0 {{fubar:1.0 {tclPkgSetup ... |
-| pkgMkIndex-12.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "pkg_mkIndex"} \| want: 0 {{football:1.0 {tclPkgSet... |
-| pkgMkIndex-13.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "pkg_mkIndex"} \| want: 0 {{spacename:1.0 {tclPkgSe... |
-| pkgMkIndex-14.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "tcl::Pkg::CompareExtension" \| want: 1 |
-| pkgMkIndex-14.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "tcl::Pkg::CompareExtension" \| want: 0 |
-| pkgMkIndex-14.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "tcl::Pkg::CompareExtension" \| want: 1 |
-| pkgMkIndex-14.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "tcl::Pkg::CompareExtension" \| want: 1 |
-| pkgMkIndex-14.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "tcl::Pkg::CompareExtension" \| want: 0 |
-| pkgMkIndex-14.6 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "tcl::Pkg::CompareExtension" \| want: 0 |
-| pkgMkIndex-2.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "pkg_mkIndex"} \| want: 0 {{simple:1.0 {tclPkgSetup... |
-| pkgMkIndex-2.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "pkg_mkIndex"} \| want: 0 {{simple:1.0 {source /pkg... |
-| pkgMkIndex-2.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "pkg_mkIndex"} \| want: 0 {{simple:1.0 {source /pkg... |
-| pkgMkIndex-2.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "pkg_mkIndex"} \| want: 0 {{simple:1.0 {source /pkg... |
-| pkgMkIndex-3.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "pkg_mkIndex"} \| want: 0 {{global:1.0 {tclPkgSetup... |
-| pkgMkIndex-4.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "pkg_mkIndex"} \| want: 0 {{pkg2:1.0 {tclPkgSetup {... |
-| pkgMkIndex-4.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "pkg_mkIndex"} \| want: 0 {{pkg2:1.0 {source /pkg/p... |
-| pkgMkIndex-5.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "pkg_mkIndex"} \| want: 0 {{std:1.0 {tclPkgSetup {s... |
-| pkgMkIndex-6.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "pkg_mkIndex"} \| want: 0 {{pkg1:1.0 {tclPkgSetup {... |
-| pkgMkIndex-6.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "pkg_mkIndex"} \| want: 0 {{pkg1:1.0 {source /pkg/p... |
-| pkgMkIndex-7.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "pkg_mkIndex"} \| want: 0 {{pkg3:1.0 {tclPkgSetup {... |
-| pkgMkIndex-7.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "pkg_mkIndex"} \| want: 0 {{pkg3:1.0 {source /pkg/p... |
-| pkgMkIndex-8.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "pkg_mkIndex"} \| want: 0 {{pkg2:1.0 {tclPkgSetup {... |
-| pkgMkIndex-8.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "pkg_mkIndex"} \| want: 0 {{pkg2:1.0 {source /pkg/p... |
-| pkgMkIndex-9.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: 1 {invalid command name "pkg_mkIndex"} \| want: 0 {{circ1:1.0 {tclPkgSetup ... |
-
 | Skipped by | Tests | Bucket |
 |---|---|---|
 | pkga.soRequired | 2 | `internals`: a C test package of the Tcl build |
@@ -3126,7 +2496,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
-| (file stopped early, status 0) | 2 | `feature`: the 'platform' package |
 | testCPUID | 1 | `internals`: a C test command or package of the Tcl test binary |
 
 ### proc-old.test
@@ -3202,9 +2571,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | reg-20.8 BRE.execute | `bug`: regular expressions: a valid pattern that ztcl does not c... | code 1/0,2: couldn't compile regular expression pattern: quantifier operand invalid \| ... |
 | reg-21.35.compile | `feature`: the REG_U flags of 'regexp -about' | code 0/0,2: 3 {} \| want: 3 REG_UUNPORT |
 | reg-21.35.execute | `bug`: regular expressions: the match differs | code 0/0,2: 1 { TO foo} foo foo {} \| want: 1 { TO foo} foo o {} |
-| reg-23.3.execute | `bug`: regular expressions: the match differs | code 0/0,2: 1 ab \| want: 1 abc |
-| reg-23.4.execute | `bug`: regular expressions: the match differs | code 0/0,2: 1 \| want: 0 |
-| reg-23.6.execute | `bug`: regular expressions: the match differs | code 0/0,2: 0 {} \| want: 1 a |
 | reg-29.1.execute | `internals`: a C test command of the Tcl test binary, with no stand-in... | code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 0 {3 2} {} |
 | reg-29.10.execute | `internals`: a C test command of the Tcl test binary, with no stand-in... | code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 1 {2 4} {7 6} |
 | reg-29.11.execute | `internals`: a C test command of the Tcl test binary, with no stand-in... | code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 0 {2 3} {} |
@@ -3224,12 +2590,10 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | reg-30.6 ARE.compile | `feature`: the REG_U flags of 'regexp -about' | code 0/0,2: 0 {} \| want: 0 REG_UUNPORT |
 | reg-30.6 BRE.compile | `feature`: the REG_U flags of 'regexp -about' | code 0/0,2: 0 {} \| want: 0 REG_UUNPORT |
 | reg-30.8.execute | `bug`: regular expressions: the match differs | code 0/0,2: 1 \| want: 0 |
-| reg-30.9.execute | `bug`: regular expressions: the match differs | code 0/0,2: 0 {} \| want: 1 it0 |
 | reg-32.1 | `bug`: regular expressions: the match differs | code 1/0,2: can't read "resvar": no such variable \| want: 0 7 |
 | reg-32.2 | `bug`: regular expressions: the match differs | code 1/0,2: can't read "resvar": no such variable \| want: 0 7 |
 | reg-32.3 | `bug`: regular expressions: the match differs | code 1/0,2: can't read "resvar": no such variable \| want: 0 7 |
 | reg-32.3.1 | `bug`: regular expressions: the match differs | code 1/0,2: can't read "resvar": no such variable \| want: 0 -1 |
-| reg-33.22 | `bug`: regular expressions: the match differs | code 0/0,2: 0 \| want: 1 |
 | reg-6.5.compile | `bug`: regular expressions: a valid pattern that ztcl does not c... | code 1/0,2: couldn't compile regular expression pattern: quantifier operand invalid \| ... |
 | reg-6.5.execute | `bug`: regular expressions: a valid pattern that ztcl does not c... | code 1/0,2: couldn't compile regular expression pattern: quantifier operand invalid \| ... |
 | reg-9.10 ARE.error | `bug`: regular expressions: the error class of a bad pattern | code 0/0,2: 0 REG_ECOLLATE \| want: 1 REG_ERANGE |
@@ -3328,110 +2692,56 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| safe-stock-7.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "safe::interpCreate" \| want: 2.* |
-| safe-stock-7.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "safe::interpCreate" \| want: {$p(:0:)} {$p(:*:)} -- 1... |
-| safe-stock-7.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "safe::interpCreate" \| want: {$p(:0:)} {$p(:*:)} -- 0... |
-| safe-stock-9.8 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
+| safe-stock-7.1 | `feature`: the 'safe' package | code 1/0,2: can't find package http 2 \| want: 2.* |
+| safe-stock-7.2 | `feature`: the 'safe' package | code 0/0,2: {$p(:0:)} {$p(:1:)} -- 1 {can't find package http 1} -- {TCLLIB TESTSDIRdum... |
+| safe-stock-7.4 | `feature`: the 'safe' package | code 0/0,2: {$p(:0:)} {$p(:1:)} -- 1 {can't find package http 1} -- {TCLLIB TCLLIBTESTS... |
 
 ### safe.test
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| safe-1.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "safe::interpConfigure" \| want: no value given for para... |
-| safe-1.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "safe::interpCreate" \| want: Usage information:     Var... |
-| safe-1.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "safe::interpInit" \| want: bad value "-noStatics" for p... |
-| safe-11.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-11.1a | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-11.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-11.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-11.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-11.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-11.6 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-11.7 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-11.7.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-11.8 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-11.8.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-12.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-12.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-12.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-12.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-12.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-12.6 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-12.7 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-13.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-13.10 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-13.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-13.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-13.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-13.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-13.6 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-13.7 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-13.7.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-13.8 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-13.9 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
+| safe-11.1a | `feature`: the 'safe' package | code 1/1: unknown or ambiguous subcommand "foobar": must be convertfrom, convertto, dir... |
+| safe-11.7.1 | `feature`: the 'safe' package | code 0/0: wrong # args: should be "encoding convertfrom ?encoding? data"     invoked fr... |
+| safe-11.8.1 | `feature`: the 'safe' package | code 0/0: wrong # args: should be "encoding convertto ?encoding? data"     invoked from... |
+| safe-14.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::tcl::tm::path" \| want:  |
 | safe-15.1 | `feature`: the 'safe' package | code 1/0,2: invalid command name "tcl::file::split" \| want: 1 {a b c} 1 {a b c} 1 {inv... |
 | safe-15.2 | `feature`: the 'safe' package | code 1/0,2: invalid command name "tcl::file::split" \| want: 1 {a b c} 1 {a b c} 1 {inv... |
 | safe-16.1 | `feature`: the 'safe' package | setup: can't read "env(HOME)": no such variable |
-| safe-16.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
+| safe-16.2 | `feature`: the 'safe' package | code 0/0,2: ./~ \| want: ./~USER |
 | safe-16.3 | `feature`: the 'safe' package | setup: can't read "env(HOME)": no such variable |
-| safe-16.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
 | safe-16.5 | `feature`: the 'safe' package | setup: can't read "env(HOME)": no such variable |
 | safe-16.6 | `feature`: the 'safe' package | setup: can't read "env(HOME)": no such variable |
-| safe-16.7 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-16.8 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-2.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "safe::interpDelete" |
-| safe-2.3 | `feature`: the 'safe' package | code 1/0,2: interpreter named "a" already exists, cannot create \| want: ::tcl::mathfun... |
-| safe-3.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "safe::interpDelete" |
-| safe-3.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "safe::interpDelete" |
-| safe-3.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "safe::interpDelete" |
-| safe-3.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "safe::interpDelete" |
-| safe-4.1 | `feature`: the 'safe' package | code 1/0,2: interpreter named "a" already exists, cannot create \| want:  |
-| safe-4.2 | `feature`: the 'safe' package | code 1/0,2: interpreter named "a" already exists, cannot create \| want:  |
-| safe-4.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "safe::interpDelete" |
-| safe-4.6 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "safe::interpCreate" \| want:  |
+| safe-16.7 | `feature`: the 'safe' package | code 0/0,2: ~ \| want: ~USER |
+| safe-16.8 | `feature`: the 'safe' package | code 0/0,2: ~ \| want: ~USER |
+| safe-2.3 | `feature`: the 'safe' package | code 0/0,2:  \| want: ::tcl::mathfunc::max ::tcl::mathfunc::min clock |
+| safe-3.2 | `feature`: the 'safe' package | code 0/0,2: clock encoding exit glob load source tcl::file::atime tcl::file::attributes... |
+| safe-3.3 | `feature`: the 'safe' package | code 1/0,2: no such file or directory \| want:  |
+| safe-3.4 | `feature`: the 'safe' package | code 1/0,2: no such file or directory \| want:  |
 | safe-5.1 | `feature`: the 'safe' package | code 0/0,2: 1 {invalid command name "report1"} 1 {invalid command name "report2"} \| wa... |
 | safe-5.3 | `feature`: the 'safe' package | code 0/0,2: 1 {can't find package SafeTestPackage1} 1 {can't find package SafeTestPacka... |
 | safe-5.4 | `feature`: the 'safe' package | code 0/0,2: 1 {can't find package SafeTestPackage1} 1 {can't find package SafeTestPacka... |
-| safe-5.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "tcl::tm::path" |
-| safe-5.6 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "tcl::tm::path" |
+| safe-5.5 | `feature`: the 'safe' package | code 1/0,2: invalid command name "test0::try0" \| want: 0 0.5 0 1.0 0 2.0 -- res0 res1 ... |
+| safe-5.6 | `feature`: the 'safe' package | code 1/0,2: invalid command name "test0::try0" \| want: 0 0.5 0 1.0 0 2.0 -- res0 res1 ... |
 | safe-6.1 | `feature`: the 'safe' package | code 0/0,2: errorCode errorInfo tcl_patchLevel tcl_platform tcl_precision tcl_version \... |
 | safe-6.3 | `feature`: the 'safe' package | code 0/0,2: byteOrder engine machine os osVersion platform pointerSize user wordSize \|... |
-| safe-7.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::interpCreate" |
-| safe-7.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "safe::interpCreate" \| want: {$p(:0:)} {$p(:*:)} {$p(... |
-| safe-7.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "safe::interpCreate" \| want: {} {} ok {} 0 {} |
-| safe-7.3.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "safe::interpCreate" \| want: {} {} ok ok {} 0 {} |
-| safe-7.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "safe::interpCreate" \| want: {$p(:0:)} {$p(:*:)} -- 0... |
-| safe-8.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "safe::interpDelete" |
-| safe-8.10 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "safe::interpCreate" \| want: ok |
-| safe-8.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "safe::interpDelete" |
-| safe-8.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::setLogCmd" |
-| safe-8.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::setLogCmd" |
-| safe-8.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::setLogCmd" |
-| safe-8.6 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::setLogCmd" |
-| safe-8.7 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::setLogCmd" |
-| safe-8.9 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "safe::interpCreate" \| want: ok |
-| safe-9.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "safe::interpCreate" \| want: {} {arg1 arg2 a} |
-| safe-9.10 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "safe::interpDelete" |
-| safe-9.11 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "safe::interpDelete" |
-| safe-9.12 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "safe::interpDelete" |
-| safe-9.13 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "safe::interpDelete" |
-| safe-9.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "safe::setLogCmd" |
-| safe-9.20 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "tcl::tm::path" |
-| safe-9.21 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "tcl::tm::path" |
-| safe-9.22 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "tcl::tm::path" |
-| safe-9.23 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "tcl::tm::path" |
-| safe-9.24 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "tcl::tm::path" |
-| safe-9.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "safe::interpCreate" \| want: conflicting values given f... |
-| safe-9.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "safe::interpCreate" \| want:  |
-| safe-9.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "safe::interpCreate" \| want: conflicting values given f... |
-| safe-9.6 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "safe::interpDelete" |
-| safe-9.7 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "safe::interpDelete" |
-| safe-9.8 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "safe::interpDelete" |
-| safe-9.9 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | cleanup: invalid command name "safe::interpDelete" |
+| safe-7.1 | `feature`: the 'safe' package | code 1/0,2: can't find package SafeTestPackage1 \| want: 1.2.3 |
+| safe-7.2 | `feature`: the 'safe' package | code 0/0,2: {$p(:0:)} {$p(:1:)} {$p(:2:)} -- 1 {can't find package SafeTestPackage1} --... |
+| safe-7.4 | `feature`: the 'safe' package | code 0/0,2: {$p(:0:)} {$p(:1:)} -- 1 {can't find package SafeTestPackage1} -- {TCLLIB T... |
+| safe-8.10 | `feature`: the 'safe' package | code 1/0,2: boom \| want: ok |
+| safe-9.10 | `feature`: the 'safe' package | code 0/0,2: {$p(:1:)} {$p(:2:)} -- {$p(:2:)} {$p(:1:)} -- 1 {invalid command name "repo... |
+| safe-9.11 | `feature`: the 'safe' package | code 0/0,2: {$p(:2:)} {$p(:3:)} -- {$p(:3:)} {$p(:2:)} -- 1 {can't find package SafeTes... |
+| safe-9.12 | `feature`: the 'safe' package | code 0/0,2: {$p(:1:)} {$p(:2:)} -- {$p(:2:)} {$p(:1:)} -- 1 {can't find package SafeTes... |
+| safe-9.13 | `feature`: the 'safe' package | code 0/0,2: {$p(:1:)} {$p(:2:)} -- 1 {/auto0/auto1 not found in access path} -- 1 {/aut... |
+| safe-9.20 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "tcl::tm::path" \| want: {{$p(:1:)} {$p(:2:)} {$p(:3:)... |
+| safe-9.21 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "tcl::tm::path" \| want: {{$p(:1:)} {$p(:2:)} {$p(:3:)... |
+| safe-9.22 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "tcl::tm::path" \| want: {{$p(:1:)} {$p(:2:)} {$p(:3:)... |
+| safe-9.23 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "tcl::tm::path" \| want: {{$p(:1:)} {$p(:2:)} {$p(:3:)... |
+| safe-9.24 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "tcl::tm::path" \| want: {{$p(:1:)} {$p(:2:)} {$p(:3:)... |
+| safe-9.8 | `feature`: the 'safe' package | code 0/0,2: {$p(:1:)} {$p(:2:)} -- 1 {invalid command name "report1"} 1 {invalid comman... |
+| safe-9.9 | `feature`: the 'safe' package | code 0/0,2: {$p(:1:)} {$p(:2:)} -- {$p(:2:)} {$p(:1:)} -- 1 {invalid command name "repo... |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
-| (file stopped early, status 0) | 1 | `feature`: the 'safe' package |
 | TcltestPackage | 6 | `internals`: a C test command or package of the Tcl test binary |
 | emptyTest | 2 | `tcl`: tclsh skips it too |
 
@@ -3476,8 +2786,8 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | socket-14.5 | `message`: an error where tclsh also gives one, with another message | code 1/1: couldn't open socket: the network policy does not allow the address "192.0.2.... |
 | socket-14.8.0 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2:  \| want: ok |
 | socket-14.8.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: {} {connection refused} {} \| want: {error reading "sock*": socket is not c... |
-| socket-15.1.6 | `bug`: the result differs from tclsh 8.6.16 | code 0/1: sock2843 \| want: couldn't open socket: connection refused |
-| socket_inet6-13.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: thread "tid0x7" does not exist \| want: hello 1 |
+| socket-15.1.6 | `bug`: the result differs from tclsh 8.6.16 | code 0/1: sock2842 \| want: couldn't open socket: connection refused |
+| socket_inet-3.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: ready timed_out \| want: ready done |
 | socket_inet6-3.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: ready timed_out \| want: ready done |
 
 | Skipped by | Tests | Bucket |
@@ -3494,7 +2804,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | source-3.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 2 {Simulated error} {couldn't read file "/_non_existent_": no such file or ... |
 | source-3.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 2 {} {couldn't read file "/_non_existent_": no such file or directory     w... |
 | source-3.5 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 2 {} {couldn't read file "/_non_existent_": no such file or directory     w... |
-| source-4.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: source: 3 4 5 |
 
 ### split.test
 
@@ -3515,24 +2824,19 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 |---|---|---|
 | string-24.15.0 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "tcl::string::reverse" \| want: 030201 |
 | string-24.15.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "tcl::string::reverse" \| want: 030201 |
-| string-26.11.0 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: -176 -480 5376 \| want: 0 0 0 |
-| string-26.11.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 304 6048 2384 \| want: 0 0 0 |
-| string-26.12.0 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: -16 \| want: 0 |
-| string-26.12.1 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: -10896 \| want: 0 |
-| string-26.13.0 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 1248 \| want: 0 |
-| string-26.13.1 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 7216 \| want: 0 |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
 | testbytestring | 8 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
+| memory | 6 | `design`: the leak tests compare the bytes of TCL_MEM_DEBUG; the live bytes of the ztcl... |
 | testindexobj | 2 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
 | utf16 | 2 | `design`: ztcl strings hold full code points, as in Tcl 9; Tcl 8.6 uses UTF-16 surrogates |
 
 ### stringComp.test
 
-| Test | Bucket | Result (start) |
+| Skipped by | Tests | Bucket |
 |---|---|---|
-| stringComp-14.2 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 960 \| want: 0 |
+| memory | 1 | `design`: the leak tests compare the bytes of TCL_MEM_DEBUG; the live bytes of the ztcl... |
 
 ### stringObj.test
 
@@ -3638,32 +2942,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 |---|---|---|
 | timer-10.1 | `bug`: the setup or the cleanup of the test fails | setup: import pattern "::after" tries to import from namespace "foo" into itself |
 
-### tm.test
-
-| Test | Bucket | Result (start) |
-|---|---|---|
-| tm-1.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2:  \| want: ::tcl::tm::path |
-| tm-1.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "::tcl::tm::path" \| want: unknown or ambiguous subcomma... |
-| tm-1.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::tcl::tm::path" \| want:  |
-| tm-1.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::tcl::tm::path" \| want:  |
-| tm-1.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "::tcl::tm::path" \| want: wrong # args: should be "::tc... |
-| tm-2.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2:  \| want: ::tcl::tm::roots |
-| tm-2.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "::tcl::tm::roots" \| want: wrong # args: should be "::t... |
-| tm-2.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/1: invalid command name "::tcl::tm::roots" \| want: wrong # args: should be "::t... |
-| tm-3.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "::tcl::tm::path" |
-| tm-3.10 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "::tcl::tm::path" |
-| tm-3.11 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "::tcl::tm::path" |
-| tm-3.12 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "::tcl::tm::path" |
-| tm-3.13 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "::tcl::tm::path" |
-| tm-3.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "::tcl::tm::path" |
-| tm-3.3 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "::tcl::tm::path" |
-| tm-3.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "::tcl::tm::path" |
-| tm-3.5 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "::tcl::tm::path" |
-| tm-3.6 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "::tcl::tm::path" |
-| tm-3.7 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "::tcl::tm::path" |
-| tm-3.8 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "::tcl::tm::path" |
-| tm-3.9 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | setup: invalid command name "::tcl::tm::path" |
-
 ### trace.test
 
 | Test | Bucket | Result (start) |
@@ -3676,9 +2954,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | trace-12.1 | `bug`: 'trace': the result differs | code 0/0,2: 0 22 \| want: 1 {can't set "x": variable is array} |
 | trace-12.2 | `bug`: 'trace': the result differs | code 0/0,2: 1 {can't read "x(0)": no such variable} \| want: 1 {can't read "x(0)": no s... |
 | trace-12.8 | `bug`: 'trace': the result differs | code 0/0,2: 0 {} \| want: 1 {can't trace "x(0)": variable isn't array} |
-| trace-13.2 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 1296 \| want: 0 |
-| trace-13.3 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 1232 \| want: 0 |
-| trace-13.4 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: -576 \| want: 0 |
 | trace-16.10 | `bug`: 'trace': the result differs | code 0/0,2: 0 {} 1 {can't read "x": no such variable} 1 {can't read "y(0)": no such var... |
 | trace-16.13 | `bug`: 'trace': the result differs | code 0/0,2: 0 {} 0 xyzzy 0 xyzzy 0 xyzzy \| want: 0 {} 1 {can't set "y": upvar refers t... |
 | trace-16.14 | `bug`: 'trace': the result differs | code 0/0,2: 0 {} 0 xyzzy 0 xyzzy 0 xyzzy \| want: 0 {} 0 xyzzy 0 {} 0 xyzzy |
@@ -3725,8 +3000,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | trace-28.6 | `bug`: 'trace': the result differs | code 0/0,2:  \| want: enter set b x=42/enterstep leave set b x=42/0/x=42/leavestep ente... |
 | trace-34.1 | `bug`: 'trace': the result differs | code 0/0,2: foo \| want: {{lappend ::x foo} enterstep} done foo |
 | trace-34.2 | `bug`: 'trace': the result differs | code 1/0,2: invalid command name "soom" \| want:  |
-| trace-34.4 | `bug`: 'trace': the result differs | code 0/0,2: notrace \| want: ::foo::bar exists: ::foo::bar |
-| trace-34.5 | `bug`: 'trace': the result differs | code 0/0,2: notrace \| want: ::foo::bar exists:  |
+| trace-34.4 | `bug`: 'trace': the result differs | code 0/0,2: ::foo::bar exists:  \| want: ::foo::bar exists: ::foo::bar |
 | trace-35.1 | `bug`: 'trace': the result differs | code 0/0,2: 1 {can't set "y": can't set "x": foo} {can't set "y": can't set "x": foo   ... |
 | trace-37.2 | `bug`: 'trace': the result differs | code 0/0,2: - * \| want: -* * |
 | trace-38.2 | `bug`: 'trace': the result differs | code 0/0,2: - * \| want: -* * |
@@ -3741,6 +3015,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Skipped by | Tests | Bucket |
 |---|---|---|
 | testcmdtrace | 11 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
+| memory | 3 | `design`: the leak tests compare the bytes of TCL_MEM_DEBUG; the live bytes of the ztcl... |
 | testevalobjv | 2 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
 | emptyTest | 1 | `tcl`: tclsh skips it too |
 
@@ -3748,34 +3023,21 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| unixFCmd-1.1 | `feature`: 'file attributes' | cleanup: file attributes is not available |
-| unixFCmd-1.2 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "td2" to "td1": target file exists \| want: error renaming "td... |
+| unixFCmd-1.1 | `bug`: the setup or the cleanup of the test fails | cleanup: unknown permission string format "0o755" |
 | unixFCmd-1.3 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "td1" to "td1": invalid argument \| want: error renaming "td1"... |
-| unixFCmd-1.7 | `feature`: 'file attributes' | code 1/1: file attributes is not available \| want: *: permission denied |
-| unixFCmd-12.1 | `feature`: 'file attributes' | code 1/1: file attributes is not available \| want: could not read "foo.test": no such ... |
-| unixFCmd-12.2 | `feature`: 'file attributes' | code 1/0,2: file attributes is not available \| want: * |
-| unixFCmd-13.1 | `feature`: 'file attributes' | code 1/1: file attributes is not available \| want: could not read "foo.test": no such ... |
-| unixFCmd-13.2 | `feature`: 'file attributes' | code 1/0,2: file attributes is not available \| want: jcollins |
-| unixFCmd-14.1 | `feature`: 'file attributes' | code 1/1: file attributes is not available \| want: could not read "foo.test": no such ... |
-| unixFCmd-14.2 | `feature`: 'file attributes' | code 1/0,2: file attributes is not available \| want: * |
-| unixFCmd-15.1 | `feature`: 'file attributes' | code 1/1: file attributes is not available \| want: could not set group for file "foo.t... |
-| unixFCmd-15.2 | `feature`: 'file attributes' | code 1/1: file attributes is not available \| want: could not set group for file "foo.t... |
-| unixFCmd-16.1 | `feature`: 'file attributes' | code 1/0,2: file attributes is not available \| want: {} jcollins |
-| unixFCmd-16.2 | `feature`: 'file attributes' | code 1/1: file attributes is not available \| want: could not set owner for file "foo.t... |
-| unixFCmd-16.3 | `feature`: 'file attributes' | code 1/1: file attributes is not available \| want: could not set owner for file "foo.t... |
-| unixFCmd-17.1 | `feature`: 'file attributes' | code 1/0,2: file attributes is not available \| want: {} 0o000 |
-| unixFCmd-17.11 | `feature`: 'file attributes' | code 1/0,2: file attributes is not available \| want: 0o111 |
-| unixFCmd-17.12 | `feature`: 'file attributes' | code 1/0,2: file attributes is not available \| want: 0o000 0o777 |
-| unixFCmd-17.2 | `feature`: 'file attributes' | code 1/1: file attributes is not available \| want: could not set permissions for file ... |
-| unixFCmd-17.3 | `feature`: 'file attributes' | code 1/1: file attributes is not available \| want: unknown permission string format "foo" |
-| unixFCmd-17.4 | `feature`: 'file attributes' | code 1/1: file attributes is not available \| want: unknown permission string format "-... |
-| unixFCmd-17.5 | `feature`: 'file attributes' | code 1/0,2: file attributes is not available \| want: 0o777 |
-| unixFCmd-17.6 | `feature`: 'file attributes' | code 1/0,2: file attributes is not available \| want: 0o442 |
-| unixFCmd-17.7 | `feature`: 'file attributes' | code 1/0,2: file attributes is not available \| want: 0o000 0o740 0o540 0o547 |
-| unixFCmd-2.2.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not link: links are not available in the root folder \| want: link |
+| unixFCmd-1.7 | `message`: an error where tclsh also gives one, with another message | code 1/1: unknown permission string format "0o40555" \| want: *: permission denied |
+| unixFCmd-13.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1000 \| want: jcollins |
+| unixFCmd-15.1 | `message`: an error where tclsh also gives one, with another message | code 1/1: could not read "foo.test": no such file or directory \| want: could not set g... |
+| unixFCmd-15.2 | `message`: an error where tclsh also gives one, with another message | code 1/1: could not read "foo.test": no such file or directory \| want: could not set g... |
+| unixFCmd-16.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: could not set owner for file "foo.test": user "jcollins" does not exist \| ... |
+| unixFCmd-16.2 | `message`: an error where tclsh also gives one, with another message | code 1/1: could not read "foo.test": no such file or directory \| want: could not set o... |
+| unixFCmd-16.3 | `message`: an error where tclsh also gives one, with another message | code 1/1: could not read "foo.test": no such file or directory \| want: could not set o... |
+| unixFCmd-17.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: unknown permission string format "0o000" \| want: {} 0o000 |
+| unixFCmd-17.2 | `message`: an error where tclsh also gives one, with another message | code 1/1: could not read "foo.test": no such file or directory \| want: could not set p... |
+| unixFCmd-2.2.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "tf2": links are not available in the root folder... |
 | unixFCmd-2.3 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: could not read "/dev/null": no such file or directory \| want:  |
 | unixFCmd-2.4 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: error copying "tf1": permission denied \| want: fifo fifo |
-| unixFCmd-2.5 | `feature`: 'file attributes' | code 1/0,2: file attributes is not available \| want: 0o472 |
+| unixFCmd-2.5 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: unknown permission string format "0o472" \| want: 0o472 |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
@@ -3800,7 +3062,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| unixInit-1.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: Expected: '127.0.0.1 localhost 38573', Got '' \| want: OK |
+| unixInit-1.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: Expected: '127.0.0.1 localhost 33623', Got '' \| want: OK |
 | unixInit-3.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 \| want: 0 |
 | unixInit-7.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0: couldn't open "/dev/null": no such file or directory \| want:  |
 
@@ -3847,20 +3109,16 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| upvar-10.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 1 |
 | upvar-5.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: {x1 {} unset} {} \| want: {x1 {} unset} x1 |
 | upvar-8.11 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: * |
 | upvar-8.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: can't upvar from variable to itself |
 | upvar-8.5 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: can't upvar from variable to itself |
 | upvar-8.7 | `message`: an error where tclsh also gives one, with another message | code 1/1: variable "a" already exists \| want: variable "a" has traces: can't use for u... |
 | upvar-8.8 | `bug`: the setup or the cleanup of the test fails | cleanup: can't unset "x": no such variable |
-| upvar-8.9 | `message`: an error where tclsh also gives one, with another message | code 1/1: can't unset "::test_ns_1::a": no such variable \| want: bad variable name "a"... |
+| upvar-8.9 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: bad variable name "a": can't create namespace variable that refers ... |
 | upvar-NS-1.3 | `message`: an error where tclsh also gives one, with another message | code 1/1: can't read "w": no such variable \| want: namespace "test_ns_0" not found in ... |
 | upvar-NS-1.4 | `message`: an error where tclsh also gives one, with another message | code 1/1: can't read "w": no such variable \| want: namespace "test_ns_0" not found in ... |
 | upvar-NS-1.9 | `message`: an error where tclsh also gives one, with another message | code 1/1: can't read "w": no such variable \| want: namespace "test_ns_0" not found in ... |
-| upvar-NS-3.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 1 |
-| upvar-NS-3.2 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 1 |
-| upvar-NS-3.3 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 1 |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
@@ -3877,12 +3135,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | utf-10.60 | `bug`: encodings: the result differs | code 0/0,2: 65533 \| want: 1114111 |
 | utf-10.61 | `bug`: encodings: the result differs | code 0/0,2: 65533 \| want: 1114111 |
 | utf-10.62 | `bug`: encodings: the result differs | code 0/0,2: 65533 \| want: 1048575 |
-| utf-11.4 | `bug`: encodings: the result differs | code 0/0,2: ǣGH \| want: ǢGH |
-| utf-11.5 | `bug`: encodings: the result differs | code 0/0,2: აᲐ \| want: ᲐᲐ |
-| utf-12.4 | `bug`: encodings: the result differs | code 0/0,2: Ǣgh \| want: ǣgh |
-| utf-12.5 | `bug`: encodings: the result differs | code 0/0,2: აᲐ \| want: აა |
-| utf-16.2 | `bug`: encodings: the result differs | code 0/0,2: ÿÿꞍǆ \| want: ÿÿɥǆ |
-| utf-18.3 | `bug`: encodings: the result differs | code 0/0,2: ſ \| want: S |
 | utf-21.11 | `bug`: encodings: the result differs | code 0/0,2: 0 \| want: 1 |
 | utf-21.12 | `bug`: encodings: the result differs | code 0/0,2: 0 \| want: 1 |
 | utf-21.2 | `bug`: encodings: the result differs | code 0/0,2: 1 0 \| want: 1 1 |
@@ -3910,7 +3162,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 |---|---|---|
 | util-14.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: NaN \| want: -NaN |
 | util-14.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: NaN \| want: -NaN(3456789abcdef) |
-| util-17.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0x43fffffffffffffc -3c00000000000004 0x43fffffffffffffc -3c00000000000004 0... |
+| util-17.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0x43fffffffffffffc -0x3c00000000000004 0x43fffffffffffffc -0x3c000000000000... |
 | util-3.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: #\ \\\{\ \\ 1 \| want: \#\ \\\{\ \\ 1 |
 | util-3.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: #\{ # a \| want: \#\{ # a |
 | util-3.5.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2:  \| want: # |
@@ -3927,9 +3179,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | util-8.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: target interpreter for alias "fooset" in path "" is not my descendant \| wa... |
 | util-9.2.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/1: d \| want: * |
 | util-9.2.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/1: d \| want: * |
-| util-9.32 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: * |
-| util-9.33 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: * |
-| util-9.44 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: * |
 | util-9.5.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/1: c \| want: * |
 
 | Skipped by | Tests | Bucket |
@@ -3945,17 +3194,13 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Test | Bucket | Result (start) |
 |---|---|---|
 | var-1.15 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0 2 0 3 1 {can't set "foo(3)": variable isn't array} \| want: 0 2 1 {can't ... |
-| var-1.16 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: can't read "result": no such variable \| want: 0 2 1 {can't set "foo": upva... |
+| var-1.16 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: variable "foo" already exists \| want: 0 2 1 {can't set "foo": upvar refers... |
 | var-1.17 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: can't read "result": no such variable \| want: 0 2 1 {can't set "foo": upva... |
 | var-1.18 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: can't read "result": no such variable \| want: 0 2 1 {can't set "foo": upva... |
 | var-10.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: can't set "arr(x)": variable isn't array |
 | var-10.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: can't set "arr(x)": variable isn't array |
 | var-11.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: bad option "-dict": must be -ascii, -command, -decreasing, -dictionary, -in... |
 | var-20.10 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: * |
-| var-21.0 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: info frame: not supported by ztcl \| want: 1 |
-| var-22.0 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: 176 \| want: 0 |
-| var-22.1 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: -160 \| want: 0 |
-| var-3.10 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0 1 \| want: 1 1 |
 | var-3.11 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: bad variable name "foo(bar)": can't create a scalar variable that l... |
 | var-3.9 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: can't create "test_ns_fred::lnk": parent namespace doesn't exist |
 | var-7.14 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: can't define "arrayvar(1)": name refers to an element in an array |
@@ -3965,11 +3210,11 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | var-7.7 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: can't define "sev:::en": parent namespace doesn't exist |
 | var-7.9 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: ::test_ns_var2::x 1 0 0 {1 {can't read "test_ns_var2::y": no such variable}... |
 | var-8.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: {} {} \| want: {} {::test_ns_var::v {} unset} |
-| var-8.3 | `design`: a leak test: the live bytes of the ztcl heap after a coll... | code 0/0,2: -4416 \| want: 0 |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
 | testsetnoerr | 12 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
+| memory | 3 | `design`: the leak tests compare the bytes of TCL_MEM_DEBUG; the live bytes of the ztcl... |
 | testgetvarfullname | 3 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
 | testupvar | 2 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
 
