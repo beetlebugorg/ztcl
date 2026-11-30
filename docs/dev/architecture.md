@@ -116,10 +116,10 @@ The splits for the five largest files follow. Each split is a PR of its own afte
 
 | New file | Lines today | Concern |
 |---|---|---|
-| `core/parse.zig` | 41 to 466 | The compiled form (`Word`, `Cmd`, `Script`) and the parser. |
+| `core/parse.zig` | 41 to 466 | The compiled form (`Word`, `Cmd`, `Script`) and the parser. Done in `src/parse.zig`, with `Level`; it goes to `core/` with the moves of its area. |
 | `core/frame.zig` | 467 to 638 | Variables, element links, and frames. |
 | `core/command.zig` | 639 to 1,018 | `Proc`, `Command`, the command table, `Output`, and `Counting`. |
-| `core/caps.zig` | 1,019 to 1,261 | `TclVersion`, `Capability`, `ReturnCode`, and the text cache. |
+| `core/caps.zig` | 1,019 to 1,261 | `TclVersion`, `Capability`, `ReturnCode`, and the text cache. Done in `src/caps.zig` for the first three; the text cache stays in `interp.zig` for a later step. |
 | `core/interp.zig` | 1,262 to 2,272 | `Interp`: its fields, `init`, `reset`, and the limits. The code that turns on each capability goes to the registry (phase 3). |
 | `core/eval.zig` | 2,273 to 3,280 | `evalTop`, `evalCmd`, the fast paths, `call`, frames, and lambdas. |
 | `core/vars.zig` | 3,281 to the end | The reads and the writes of variables and elements. |

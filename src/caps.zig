@@ -1,0 +1,144 @@
+//! The Tcl release that an interpreter follows (`TclVersion`), the
+//! capabilities that an embedder turns on (`Capability`), and the return
+//! codes of `return -code` (`ReturnCode`), from `interp.zig`. The
+//! capabilities are bits of `Interp.capabilities`; `Interp.allow` turns
+//! them on and registers their commands. `interp.zig` names each public
+//! declaration of this file, so the other files keep their `interp.X`
+//! names.
+//!
+//! SPDX-License-Identifier: BSD-2-Clause
+const std = @import("std");
+
+/// The Tcl release whose behavior an interpreter follows. Each command
+/// whose behavior differs between the releases reads `Interp.tcl`.
+/// `Interp.init` gives 8.6, the release of the C API of libztcl
+/// (`Tcl_CreateInterp`). The hosts of ztcl (the runner, the programs of
+/// `ztcl build`, and the wasm builds) start at `host_default`.
+pub const TclVersion = enum {
+    v8_6,
+    v9_1,
+
+    /// The version of a `--tcl` option or of `interp create -tcl`:
+    /// "8.6" or "9.1". Null for other text.
+    pub fn parse(text: []const u8) ?TclVersion {
+        if (std.mem.eql(u8, text, "8.6")) return .v8_6;
+        if (std.mem.eql(u8, text, "9.1")) return .v9_1;
+        return null;
+    }
+
+    /// The release of an interpreter of a host of ztcl, with no `--tcl`
+    /// option and no `ZTCL_TCL`.
+    pub const host_default: TclVersion = .v9_1;
+
+    /// The value of `info tclversion`.
+    pub fn version(v: TclVersion) []const u8 {
+        return switch (v) {
+            .v8_6 => "8.6",
+            .v9_1 => "9.1",
+        };
+    }
+
+    /// The value of `info patchlevel` and of `package provide Tcl`.
+    pub fn patchLevel(v: TclVersion) []const u8 {
+        return switch (v) {
+            .v8_6 => "8.6.16",
+            .v9_1 => "9.1.0",
+        };
+    }
+};
+
+/// An optional group of commands. The default interpreter has none.
+/// The embedder turns one on with `Interp.allow`.
+pub const Capability = enum(u32) {
+    package = 1,
+    interp = 2,
+    clock = 4,
+    channels = 8,
+    file = 16,
+    /// The event loop: `after`, `vwait`, `update`, and `fileevent`.
+    event = 32,
+    /// `socket`, for loopback addresses only.
+    socket = 64,
+    /// `exec`, `pid`, and command pipelines. A process is outside the
+    /// root folder and outside each limit: this capability gives a
+    /// script the full power of the user. It is not sandboxed.
+    exec = 128,
+    /// Entropy from the system: `ztcl::crypto random`, `uuid`, and keys.
+    random = 256,
+    /// `ztcl::sys env`: a read of the environment.
+    env = 512,
+    /// The `sqlite3` command. A file also needs `file`.
+    sqlite = 1024,
+    /// The commands of the Thread package: `thread::*`, `tsv::*`, and
+    /// `tpool::*`. Each thread has its own interpreter (`thread.zig`).
+    thread = 2048,
+    /// Reads of the zip mounts of `vfs.zig` (`//zipfs:/`): `open` for
+    /// reading, `source`, `glob`, the `file` queries, and `zipfs`. A
+    /// path outside a mount is an error, so it gives no access to the
+    /// host.
+    embedded = 4096,
+    /// `ztcl::open`: a URL or a file in the default app of the host. A
+    /// file also needs `file`. The app is outside the root folder and
+    /// outside each limit, with the power of the user. It is not
+    /// sandboxed.
+    launch = 8192,
+    /// `ztcl::win::registry`: the keys of `Interp.registry_allow` and the
+    /// keys below them, on Windows. A key such as `Run` starts a program
+    /// at the next login, so the list is the only reach.
+    registry = 16384,
+    // 16384 is `registry`, and 32768 is `notify`.
+    /// `ztcl::mac::keychain`: the generic passwords of the login keychain,
+    /// for the services of `Interp.keychain_allow` only, on macOS.
+    keychain = 65536,
+    /// `ztcl::mac::defaults`: the user defaults of the domains of
+    /// `Interp.defaults_allow` only, on macOS.
+    defaults = 131072,
+    /// `ztcl::notify`: a notification of the system with the texts of the
+    /// script. 16384 is `registry` of ztcl#150.
+    notify = 32768,
+    /// `ztcl::vm`: small Linux guests on the hypervisor of the host
+    /// (ztcl#203), within `Interp.vm_host`. A path of a guest also needs
+    /// `file`, and a channel of a guest needs `channels`.
+    vm = 262144,
+    /// `load` of Tcl C packages, in a build with `-Dcext`. The code of a
+    /// package runs with the rights of the process, outside the root
+    /// folder and outside each limit. It is not sandboxed.
+    cext = 524288,
+    /// `ztcl::win::credential`: the generic credentials of the Credential
+    /// Manager, for the services of `Interp.credential_allow` only, on
+    /// Windows.
+    credential = 1048576,
+    /// `ztcl::meter`, and `-meter` of `thread::create` and `interp
+    /// create`: the counts of compute units, time, memory, and I/O of
+    /// ztcl#243. The counts of time depend on the host.
+    meter = 2097152,
+    /// `-allow-downgrade` of `ztcl::vm image install` and `fetch`: a
+    /// release with a counter below the highest of the store. Each program
+    /// that uses the store then boots the older image.
+    vm_downgrade = 4194304,
+    /// `ztcl::location`: the position of the device, within
+    /// `Interp.device_host` (docs/dev/device-apis.md). The user's
+    /// permission of the OS comes first.
+    location = 8388608,
+    /// `ztcl::motion`: the motion sensors and the heading of the device,
+    /// within `Interp.device_host` (docs/dev/device-apis.md).
+    sensors = 16777216,
+    /// The audio out of the device: a later stage.
+    audio = 33554432,
+    /// `ztcl::device`: vibration, haptics, battery, and network state,
+    /// within `Interp.device_host` (docs/dev/device-apis.md).
+    device = 67108864,
+
+    /// The bits of a list of names such as "package,interp".
+    pub fn parse(text: []const u8) ?u32 {
+        var bits: u32 = 0;
+        var iter = std.mem.tokenizeScalar(u8, text, ',');
+        while (iter.next()) |w| {
+            const c = std.meta.stringToEnum(Capability, w) orelse return null;
+            bits |= @backingInt(c);
+        }
+        return bits;
+    }
+};
+
+pub const ReturnCode = enum(u32) { ok = 0, @"error" = 1, @"return" = 2, @"break" = 3, @"continue" = 4, _ };
