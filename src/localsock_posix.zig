@@ -55,7 +55,13 @@ pub const Listener = struct {
         if (!ok(rc)) return error.Failed;
         const fd: i32 = @intCast(rc);
         errdefer _ = os.close(fd);
-        if (!ok(os.bind(fd, @ptrCast(&sa), @sizeOf(Un)))) return error.Failed;
+        // The mask makes the file 0600 at its birth, so no other user can
+        // connect before the chmod. The mask is of the process: the runner
+        // starts the service before the first script, with one thread.
+        const old = umask(0o177);
+        const bound = os.bind(fd, @ptrCast(&sa), @sizeOf(Un));
+        _ = umask(old);
+        if (!ok(bound)) return error.Failed;
         errdefer _ = os.unlinkat(at_cwd, p, 0);
         const mode_rc = if (darwin) os.fchmodat2(at_cwd, p, 0o600, 0) else os.fchmodat(at_cwd, p, 0o600);
         if (!ok(mode_rc)) return error.Failed;
@@ -136,6 +142,36 @@ pub fn connect(path: []const u8) Error!Conn {
     errdefer _ = os.close(fd);
     if (!ok(os.connect(fd, @ptrCast(&sa), @sizeOf(Un)))) return error.Failed;
     return .{ .fd = fd };
+}
+
+fn umask(mode: u32) u32 {
+    if (darwin) return @intCast(std.c.umask(@intCast(mode)));
+    return @intCast(std.os.linux.syscall1(.umask, mode));
+}
+
+/// Makes the folder `dir` with mode 0700, or checks the one that is
+/// there: a folder and no symlink, of the user, with mode 0700. Another
+/// user can make the folder first in a shared temporary folder, so a
+/// folder that fails the check is an error.
+pub fn privateDir(dir: []const u8) Error!void {
+    var buf: [256]u8 = undefined;
+    const p = try z(&buf, dir);
+    _ = os.mkdirat(at_cwd, p, 0o700);
+    var mode: u32 = 0;
+    var uid: u32 = 0;
+    if (darwin) {
+        var st: std.c.Stat = undefined;
+        if (!ok(os.statAt(at_cwd, p, &st))) return error.Failed;
+        mode = @intCast(st.mode);
+        uid = st.uid;
+    } else {
+        const linux = std.os.linux;
+        var sx: linux.Statx = undefined;
+        if (!ok(linux.statx(at_cwd, p, linux.AT.SYMLINK_NOFOLLOW, .{ .TYPE = true, .MODE = true, .UID = true }, &sx))) return error.Failed;
+        mode = sx.mode;
+        uid = sx.uid;
+    }
+    if (mode & 0o170000 != 0o040000 or mode & 0o777 != 0o700 or uid != os.getuid()) return error.Unsafe;
 }
 
 /// Makes `dir` with mode 0700 when it does not exist.

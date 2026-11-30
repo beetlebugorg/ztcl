@@ -285,6 +285,17 @@ pub fn writeSecret(path: []const u8, bytes: []const u8) Error!void {
     }
 }
 
+/// Makes the folder `dir` with the descriptor of the user when it does
+/// not exist. A pipe has no folder; the folder of a token file is in
+/// the profile of the user.
+pub fn privateDir(dir: []const u8) Error!void {
+    const sd = try userDescriptor();
+    defer _ = LocalFree(sd);
+    var sa: SECURITY_ATTRIBUTES = .{ .lpSecurityDescriptor = sd };
+    var buf: Wide = undefined;
+    _ = CreateDirectoryW(try wide(&buf, dir), &sa);
+}
+
 /// Reads at most `out.len` bytes of the file `path`.
 pub fn readSecret(path: []const u8, out: []u8) Error![]u8 {
     var buf: Wide = undefined;

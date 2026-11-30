@@ -25,7 +25,7 @@ pub const supported = switch (builtin.os.tag) {
     else => false,
 };
 
-pub const Error = error{ Failed, TooLong, OutOfMemory };
+pub const Error = error{ Failed, TooLong, Unsafe, OutOfMemory };
 
 const win = builtin.os.tag == .windows;
 const impl = if (win) @import("localsock_windows.zig") else @import("localsock_posix.zig");
@@ -37,6 +37,7 @@ pub const writeSecret = impl.writeSecret;
 pub const readSecret = impl.readSecret;
 pub const remove = impl.remove;
 pub const pid = impl.pid;
+pub const privateDir = impl.privateDir;
 
 /// Writes all of `bytes` to `c`.
 pub fn writeAll(c: *Conn, bytes: []const u8) Error!void {

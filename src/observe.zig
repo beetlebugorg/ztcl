@@ -45,6 +45,9 @@ pub const protocol = 1;
 const max_clients = 8;
 /// The longest line of a request.
 const max_line = 16 << 10;
+/// The wrong tokens after which the service serves no new client. Each
+/// connection has one try, and a client has 5 s to send it.
+const max_failed = 32;
 
 pub const Error = localsock.Error || error{ Running, Unsupported } || std.Thread.SpawnError;
 
@@ -53,6 +56,10 @@ pub const Options = struct {
     address: []const u8,
     /// The file of the token.
     token_path: []const u8,
+    /// A folder that `start` makes with mode 0700, or checks: of the
+    /// user, no symlink, mode 0700. The runner gives the folder of the
+    /// default address; an address of the person's choice has none.
+    dir: ?[]const u8 = null,
     /// Random bytes of the embedder. The file holds them in hex.
     token: [32]u8,
     /// The name of the program in `hello` and in the snapshot.
@@ -102,6 +109,8 @@ pub const Service = struct {
     main: *Interp,
     listener: localsock.Listener,
     stopping: std.atomic.Value(bool) = .init(false),
+    /// The count of wrong tokens.
+    failed: std.atomic.Value(u32) = .init(0),
     thread: ?std.Thread = null,
     slots: [max_clients]Slot = @splat(.{}),
     start_ns: u64,
@@ -150,7 +159,7 @@ pub const Service = struct {
             }
             const wait: i32 = @intCast(@max((next -| meter.monoNs()) / std.time.ns_per_ms, 1));
             var conn = (s.listener.accept(wait) catch null) orelse continue;
-            if (!s.startClient(conn)) conn.close();
+            if (s.failed.load(.monotonic) >= max_failed or !s.startClient(conn)) conn.close();
         }
     }
 
@@ -380,7 +389,10 @@ fn clientMain(s: *Service, conn: localsock.Conn, slot: *Slot) void {
         c.sent.deinit(s.gpa);
         s.gpa.destroy(c);
     }
-    if (!c.checkToken()) return;
+    if (!c.checkToken()) {
+        _ = s.failed.fetchAdd(1, .monotonic);
+        return;
+    }
     var out: std.Io.Writer.Allocating = .init(s.gpa);
     defer out.deinit();
     var scratch: std.Io.Writer.Allocating = .init(s.gpa);
@@ -435,6 +447,7 @@ fn hookRemove(_: *anyopaque, it: *Interp) void {
 pub fn start(gpa: Allocator, opts: Options, main: *Interp) Error!*Service {
     if (comptime !supported) return error.Unsupported;
     if (@atomicLoad(?*Service, &running, .acquire) != null) return error.Running;
+    if (opts.dir) |d| try localsock.privateDir(d);
     const s = try gpa.create(Service);
     errdefer gpa.destroy(s);
     const hex = std.fmt.bytesToHex(opts.token, .lower);

@@ -460,6 +460,7 @@ fn startObserve(it: *tcl.Interp, h: *const Host, a: std.mem.Allocator, script: [
     observe_svc = tcl.observe.start(std.heap.page_allocator, .{
         .address = address,
         .token_path = try tcl.observe.tokenPath(a, address, h.env),
+        .dir = if (flag.len == 0 and builtin.os.tag != .windows) std.fs.path.dirname(address) else null,
         .token = token,
         .program = std.fs.path.basename(script),
     }, it) catch |e| {
