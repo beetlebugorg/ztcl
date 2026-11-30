@@ -445,6 +445,17 @@ test "project: the errors of the reader, with their lines" {
     try expectErr("format 1\nkind tool\nname \"a", 3, "the project file is not valid Tcl: missing \"");
 }
 
+test "project: a hostile project file runs none of its commands" {
+    // The reader has no interpreter, so a command in the file can only be
+    // an error: each of these stops at its line, and no command runs.
+    try expectErr("format 1\nkind tool\nname [exec rm -rf ~]\nmain m.tcl", 3, "the project file has a substitution in name");
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nallow $caps", 5, "the project file has a substitution in allow");
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nfile delete victim", 5, "the line of file has 3 words: a key and a value");
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nsource evil.tcl", 5, "unknown key \"source\" of format 1");
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nfiles [list a b]", 5, "the project file has a substitution in files");
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\n[socket a 1] x", 5, "the project file has a substitution in a key");
+}
+
 test "project: a backslash in braces is text, and out of braces a substitution" {
     try testing.expect(!backslashOutOfBraces("main {a\\b}"));
     try testing.expect(backslashOutOfBraces("main a\\b"));
