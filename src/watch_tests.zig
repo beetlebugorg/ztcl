@@ -48,11 +48,20 @@ fn host(script: []const u8, buf: []u8) ![]const u8 {
     return buf[0..r.len];
 }
 
-/// Makes the empty folder `.zig-cache/<name>` and gives its full path.
+/// Makes the empty folder `.zig-cache/<name>-<pid>` and gives its full
+/// path. The pid keeps two runs of the tests in one tree at once out of
+/// each other's folder: with one name, the start or the end of one
+/// deleted the folder of the other.
 fn fresh(name: []const u8, buf: []u8) ![]const u8 {
     var script: [160]u8 = undefined;
-    return host(try std.fmt.bufPrint(&script, "set d [file normalize .zig-cache/{s}]; file delete -force $d; file mkdir $d; set d", .{name}), buf);
+    return host(try std.fmt.bufPrint(&script, "set d [file normalize .zig-cache/{s}-{d}]; file delete -force $d; file mkdir $d; set d", .{ name, pid() }), buf);
 }
+
+fn pid() u32 {
+    if (@import("builtin").os.tag == .windows) return GetCurrentProcessId();
+    return @intCast(tcl.sys.os.getpid());
+}
+extern "kernel32" fn GetCurrentProcessId() callconv(.winapi) u32;
 
 fn remove(dir: []const u8) void {
     var script: [400]u8 = undefined;
@@ -60,7 +69,7 @@ fn remove(dir: []const u8) void {
     _ = host(std.fmt.bufPrint(&script, "file delete -force {{{s}}}", .{dir}) catch return, &out) catch {};
 }
 
-/// An interpreter with the root folder `.zig-cache/ztcl-watch`.
+/// An interpreter with the root folder `.zig-cache/ztcl-watch-<pid>`.
 fn jail(it: *tcl.Interp, buf: []u8) ![]const u8 {
     const root = try fresh("ztcl-watch", buf);
     try it.init(std.testing.allocator);
