@@ -618,11 +618,15 @@ The main promise of ztcl is the sandbox. A dependency is code of another person 
 
 1. **No network at run time.** `package require` has no fetch code path. The fetch is in `src/cli/` of the programs `ztcl` and `ztk` only. `libztcl`, the Zig library, and each wasm build do not contain it, and a test checks that their binaries have no symbol of the fetch. A script cannot start a fetch, also with each capability on: `exec ztcl get` is the only way, and `exec` is a capability that the user grants. Rule 3 of AGENTS.md holds.
 2. **Hashes are checked before code loads.** `ztcl run`, `test`, `build`, and `bundle` compute the hash of each package folder and compare it with the lock before the first `source`. A built app has the files in its payload, so its check is the check of the build.
-3. **A dependency is untrusted code.** It gets the capabilities of the app and no more. Each package declares its capabilities in `allow`. `package require` refuses a package that needs a capability that the interpreter does not have.
-4. **No install scripts.** A fetch writes files. It runs no code of the package, no hook, no `pkgIndex.tcl`, and no Makefile. The project file of a dependency is parsed and never run. The format has no key for a script that runs at get, build, or load time.
+3. **A dependency is untrusted code.** At run time it gets only the capabilities that the app grants to it, which are never more than the capabilities of the app ([run-time capabilities](#run-time-capabilities-of-a-package)). Each package declares its capabilities in `allow`. `package require` refuses a package that needs a capability that it was not granted.
+4. **A fetch is data only.** A fetch and a resolve write files and read them. They run no code of the package: no hook, no `pkgIndex.tcl`, no Makefile, and no test. The project file of a dependency is read by the parser of `src/cli/project.zig`, and never run: a word with `$`, `[`, `{*}`, or a backslash out of braces is an error, so the file cannot hide a command. The format has no key for a script that runs at get, build, or load time.
 5. **Path safety at unpack** (below).
 6. **Full paths in each record.** The lock, `list`, and each message use the full path with the host and the owner.
 7. **The owner of the app approves each capability.** No command adds a capability to `allow` of the project. The user edits the file.
+8. **The network of a fetch is an allowlist.** The fetch runs with the network policy of an embedder (`--net`): an allowlist of the named hosts of the paths in the graph and their archive hosts (for GitHub, `github.com` and `codeload.github.com`), on port 443 only. Each other host, each address of the local network, and each redirect to another host is refused by the policy check of `sys.resolve` before a connection.
+9. **The hash comes before the unpack.** The lock has the SHA-256 of each archive, as well as the hash of each package folder. A fetch with a lock line compares the SHA-256 of the downloaded bytes with it, and a difference stops the fetch before one entry is read. The first fetch of a version has no line to compare with (trust on first use, [what is not solved](#what-is-not-solved)): it writes the line, and its unpack still runs in the sandbox of rule 10.
+10. **The unpack runs in a sandbox.** The archive is hostile input to the zip reader and the inflate. The unpack runs in an isolated thread (`thread::create -isolation process`, and `-isolation vm` where the host has it), whose only capability is `file` with its root at the new folder in the cache. It applies the rules of [path safety](#path-safety) and writes no file out of that folder: a path with `..`, an absolute path, and a link entry are refused by the rules, and the jail of the root folder refuses them a second time.
+11. **A script of a package runs isolated.** Some scripts of a package must run: the `pkgIndex.tcl` of a classic package with no project file, and the tests of a dependency under `ztcl deps test`. Each one runs in an isolated thread at the level `process` by default, and `vm` where the host has it, with no capability. A capability goes to it only when the project file of the app grants it and the user confirms the grant at the prompt of the command. The script cannot reach the cache, the project, or the network beyond that grant.
 
 ### Capabilities and approval
 
@@ -653,6 +657,31 @@ A real limit for each package is possible with what ztcl has, for some packages:
 - **A thread with `-caps`.** For a package that is a service (a client of a server, a worker), `thread::create -caps LIST` gives it its own interpreter and capabilities, and `-isolation process` gives it its own process. The app sends messages to it.
 
 The design adds the key `isolate` of a requirement in a later stage (stage 7): `requires {github.com/x/json {v1.0.0 isolate child}}`. The app owner picks it, and `get` says when a package declares that it does not work isolated (`isolate no` in its own file).
+
+### Run-time capabilities of a package
+
+Rule 3 asks that the code of a package gets only the capabilities that the app grants to it. One interpreter cannot keep that promise: a proc of a package can call each command of the interpreter, and it can rename the commands of the app ([above](#capabilities-and-approval)). So a package loads in a child interpreter by default:
+
+- The app grants capabilities to a package in its requirement: `requires {github.com/x/http {v1.2.0 allow {socket}}}`. A package with no `allow` in the requirement gets no capability.
+- The loader makes a child interpreter with exactly the granted capabilities (a subset of the capabilities of the app, as `thread::create -caps` gives a thread), sources the package into the child, and makes an alias in the app for each exported command. The child has its own compute and memory counts, inside the limits of the app.
+- A package that does not work across an interpreter boundary (it needs `upvar` into the caller, shared namespaces, or TclOO classes that the app subclasses) declares `isolate no` in its own project file. The app can then load it into its own interpreter with `isolate shared` in the requirement. `get` prints a warning for each such package: in the app interpreter the package has each capability of the app, and the grant of the requirement is not a limit.
+- A package that is a service can run in a thread with `-caps` and `-isolation process` or `vm`, and talk to the app by messages.
+
+This changes stage 7 of the plan: the child interpreter is the default from stage 2, when local dependencies first load, and `isolate shared` is the exception that the app owner writes.
+
+### The tests of a hostile package
+
+Each rule has a test with a hostile package, and the test checks that the package did nothing: no file out of its folder, no command run, no connection.
+
+| Hostile input | The test | Stage |
+|---|---|---|
+| A command in the project file: `name [exec rm -rf ~]`, `allow $caps`, a line of three words | The reader gives an error, and no command runs: it has no interpreter (`src/cli/project.zig`). | 1 |
+| A link entry in the archive, to a file out of the cache | The unpack refuses the archive, and no file is written out of the new folder. | 3 |
+| A path with `..`, an absolute path, a reserved name | The same. | 3 |
+| An archive that is not the bytes of the lock | The fetch stops before the unpack, and the cache is as before. | 3 |
+| A redirect to another host, a host of the local network | The policy check refuses the connection. | 3 |
+| A `pkgIndex.tcl` that calls `exec`, `file delete`, or `socket` | It runs isolated with no capability, and each call is an error. | 3 |
+| A package with `allow {}` that calls `open` in an app with `file` | In the child interpreter `open` does not exist. | 2 |
 
 ### Path safety
 
@@ -688,7 +717,7 @@ The same project file, lock, and source give the same bytes from `ztcl build`, a
 
 - Trust on first use, without a checksum database.
 - A bad release by the real owner. `update` gets it. The capability summary shows a new capability and not new code in an existing capability. Review of the code is the job of the user.
-- A per-package limit inside one interpreter. A dependency has the capabilities of the app.
+- A per-package limit inside one interpreter. A package that the app loads with `isolate shared` has each capability of the app.
 - A compromised GitHub account with the same owner name.
 - `git` in the fallback is a program outside the sandbox, with its own bugs.
 - Revocation: no list of bad versions. A user learns of one from the owner.
@@ -807,12 +836,12 @@ The commit has `ztcl.project` with `requires {github.com/beetlebugorg/ztcl-std/c
 ### The staged plan
 
 1. **The project file, `ztcl init`, `ztcl run`, and `ztcl test`.** The reader of `ztcl.project` (Zig, with the tests of each error), the templates `tool` and `library`, `ztcl test` with `tools/tcltest.tcl` as a built-in `tcltest` module, and `zig build test-init`. This is the smallest useful step: a user gets a project that runs and tests in one command, with no network code.
-2. **Local dependencies.** `requires` with `replace` and `vendor/`, the dependency table in `package require`, the read-only mounts, the capability check, the hash, and `ztcl build` from a project file.
-3. **The fetch.** The refs over HTTPS, the archive download over the own TLS client, the unpack with path safety, the cache, the lock, minimal version selection, and `get`, `tidy`, `download`, `vendor`, `update`, `verify`, `list`, `why`, and `caps`. First GitHub only. The fix of the name lookup of the runner, if stage 3 finds a bug.
+2. **Local dependencies.** `requires` with `replace` and `vendor/`, the dependency table in `package require`, the read-only mounts, the capability check, the hash, the child interpreter of each package with its granted capabilities, and `ztcl build` from a project file.
+3. **The fetch.** The refs over HTTPS with the allowlist of hosts, the archive download over the own TLS client, the SHA-256 check before the unpack, the unpack in an isolated thread with path safety, the isolated run of `pkgIndex.tcl`, the cache, the lock, minimal version selection, and `get`, `tidy`, `download`, `vendor`, `update`, `verify`, `list`, `why`, and `caps`. First GitHub only. The fix of the name lookup of the runner, if stage 3 finds a bug.
 4. **ztk.** `ztk init` with the templates `app` and `ui-library`, `ztk run`, `ztk test`, and `ztk bundle` from `ztcl.project`, in ztk after work item 9. A PR to the native UI design renames `ztk.app` and `ztk new`.
 5. **The standard library repo.** After the user's decision on tcllib: the first 15 packages, with CI on each target.
 6. **More hosts and private repos.** GitLab and Codeberg archives, the `git` fallback, the credentials, and `HTTPS_PROXY`.
-7. **Isolation for each package.** The key `isolate child` of a requirement.
+7. **Isolation for each package.** Moved into stage 2: the child interpreter is the default. Stage 7 is now the thread form of a package that is a service, with `-isolation vm` where the host has it.
 8. **A checksum database**, if the user approves it.
 
 ## 8. Open questions
