@@ -62,6 +62,8 @@ src/wasi/async.zig sys
 
 # core: the parser, the interpreter, values, bytecode, the JIT, memory.
 src/interp.zig core
+src/parse.zig core
+src/caps.zig core
 src/infoframe.zig core
 src/value.zig core
 src/tensor/value.zig core
