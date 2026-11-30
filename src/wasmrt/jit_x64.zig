@@ -514,4 +514,3 @@ pub fn compile(gpa: std.mem.Allocator, m: *const mod.Module) !?*Code {
     code.entry = @ptrFromInt(base);
     return code;
 }
-
