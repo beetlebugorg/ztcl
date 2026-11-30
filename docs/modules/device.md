@@ -13,7 +13,7 @@ ztcl::device watch network -command {apply {{state} {
 
 The command is not a package: it exists when the embedder turns on the capability `device`, and it is absent otherwise. A child interp has it only when its parent has it. The services come from the embedder (`Interp.device_host`): ztk fills them on Android and iOS. With no service, a subcommand gives the error `ZTCL DEVICE UNAVAILABLE`, as on a desktop.
 
-`docs/dev/device-apis.md` of the repository is the design of the device APIs of iOS and Android: this module, [ztcl::location](location.md), [ztcl::motion](motion.md), then `audio` in a later stage.
+`docs/dev/device-apis.md` of the repository is the design of the device APIs of iOS and Android: this module, [ztcl::location](location.md), [ztcl::motion](motion.md), and [ztcl::audio](audio.md).
 
 ## Commands
 

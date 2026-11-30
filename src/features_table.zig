@@ -59,6 +59,7 @@ pub const table = [_]Feature{
     .{ .name = "device", .kind = .capability, .capability = "device", .commands = &.{"ztcl::device"} },
     .{ .name = "location", .kind = .capability, .capability = "location", .commands = &.{"ztcl::location"} },
     .{ .name = "motion", .kind = .capability, .capability = "sensors", .commands = &.{"ztcl::motion"} },
+    .{ .name = "audio", .kind = .capability, .capability = "audio", .commands = &.{"ztcl::audio"} },
     .{ .name = "watch", .kind = .capability, .capability = "file", .commands = &.{"ztcl::watch"} },
     .{ .name = "registry", .kind = .capability, .capability = "registry", .commands = &.{"ztcl::win::registry"} },
     .{ .name = "credential", .kind = .capability, .capability = "credential", .commands = &.{"ztcl::win::credential"} },

@@ -1015,6 +1015,13 @@ sub: ztcl::agent describe NAME | Gives the spec of a command as a tool.
 sub: ztcl::agent check SCHEMA VALUE | Gives a value when it matches a result schema.
 sub: ztcl::agent schema SCHEMA | Gives the JSON schema of a result schema.
 sub: ztcl::agent post URL HEADERS BODY | Sends one HTTP/1.1 POST of a JSON body.
+== ztcl::audio
+syn: ztcl::audio SUBCOMMAND ?ARG ...?
+sub: ztcl::audio session ?KIND? | Gives or sets the audio session.
+sub: ztcl::audio play FILE ?OPTION VALUE ...? | Plays a sound.
+sub: ztcl::audio play -data BYTES ?OPTION VALUE ...? | Plays a sound.
+sub: ztcl::audio stop HANDLE | Stops a sound.
+sub: ztcl::audio volume HANDLE ?VALUE? | Gives or sets the volume of a sound.
 == ztcl::code
 syn: ztcl::code SUBCOMMAND ?ARG ...?
 sub: ztcl::code grep PATTERN ?PATH ...? ?-re? ?-w? ?-i? ?-glob G? ?-c N? ?-n MAX? ?-files? | Searches the files of the tree and gives the hits by file.

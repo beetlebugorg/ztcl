@@ -121,7 +121,22 @@ pub const Reading = union(enum) {
     permission: Permission,
     failure: Failure,
     motion: Motion,
+    /// The end of a sound of `ztcl::audio`.
+    sound: SoundEnd,
 };
+
+/// How a sound of `ztcl::audio` ended.
+pub const SoundEnd = enum { done, stopped, @"error" };
+
+/// The audio session of `ztcl::audio`: `ambient` mixes with other apps
+/// and follows the silent switch, `playback` plays with the switch on,
+/// and `solo` stops the audio of other apps (the audio focus of Android).
+pub const Session = enum { ambient, playback, solo };
+
+/// A sound to play. `bytes` is an audio file, such as WAV, MP3, or AAC,
+/// which the host decodes; it is valid during the call. `plays` is the
+/// count of times, or 0 to repeat until `stop`.
+pub const Sound = struct { bytes: []const u8, volume: f32 = 1, plays: u32 = 1 };
 
 /// The table of the embedder. Each function gives false, or null, when
 /// the host cannot do it now. `watch` starts to send each change of
@@ -149,6 +164,13 @@ pub const Host = struct {
     /// Starts to post a `motion` reading of `kind` for `handle` about
     /// each `interval` milliseconds.
     motion: ?*const fn (ctx: ?*anyopaque, sink: *Sink, handle: u32, kind: MotionKind, interval: u32) bool = null,
+    /// Sets the audio session of the app.
+    session: ?*const fn (ctx: ?*anyopaque, kind: Session) bool = null,
+    /// Starts a sound, and posts its end for `handle` as a `sound`
+    /// reading. `stop` ends a sound too.
+    play: ?*const fn (ctx: ?*anyopaque, sink: *Sink, handle: u32, sound: *const Sound) bool = null,
+    /// The volume of a sound that plays, 0 to 1.
+    volume: ?*const fn (ctx: ?*anyopaque, handle: u32, level: f32) bool = null,
 };
 
 /// The longest wait of the event loop while a watch is active.
@@ -204,13 +226,25 @@ pub const Ends = enum { never, at_location, at_permission };
 
 /// A live handle: its script, when it ends, and its deadline in
 /// microseconds of the clock of the event loop.
-pub const Entry = struct { script: []const u8, ends: Ends = .never, deadline: ?i64 = null };
+pub const Entry = struct {
+    script: []const u8,
+    ends: Ends = .never,
+    deadline: ?i64 = null,
+    /// The volume of a sound of `ztcl::audio`.
+    volume: f32 = 1,
+};
+
+/// A script with its reading, which `serve` runs for a handle that the
+/// script ended: `{status stopped}` of `ztcl::audio stop`.
+const Later = struct { script: []const u8, reading: Reading };
 
 /// The state of an interpreter: the sink and the live handles.
 pub const State = struct {
     sink: Sink = .{},
     next: u32 = 1,
     scripts: std.AutoHashMapUnmanaged(u32, Entry) = .empty,
+    later: std.ArrayListUnmanaged(Later) = .empty,
+    session: Session = .ambient,
 };
 
 pub fn register(it: *Interp) std.mem.Allocator.Error!void {
@@ -234,7 +268,7 @@ pub fn active(it: *Interp) bool {
 /// True when readings wait for the event loop.
 pub fn pending(it: *Interp) bool {
     const s = it.device orelse return false;
-    return s.sink.waiting();
+    return s.later.items.len > 0 or s.sink.waiting();
 }
 
 /// Runs the script of each reading that waits, for the event loop of
@@ -254,12 +288,18 @@ pub fn serve(cur: *Interp, it: *Interp) Error!bool {
                 .location => e.ends == .at_location,
                 // Only `request` gives its answer to the script.
                 .permission => if (e.ends == .at_permission) true else continue,
+                .sound => true,
                 else => false,
             };
             if (ends) finish(it, item.handle);
             try run(cur, it, e.script, item.reading);
             ran = true;
         }
+    }
+    while (s.later.items.len > 0) {
+        const l = s.later.orderedRemove(0);
+        try run(cur, it, l.script, l.reading);
+        ran = true;
     }
     // The handles past their deadline.
     const now = if (it.event_host) |h| h.now(h.ctx) else return ran;
@@ -281,6 +321,8 @@ pub fn serve(cur: *Interp, it: *Interp) Error!bool {
 
 /// Runs `script` with the dict of `r` appended, as one more word.
 fn run(cur: *Interp, it: *Interp, script: []const u8, r: Reading) Error!void {
+    // A sound with no -command has no script.
+    if (script.len == 0) return;
     const d = try readingDict(it, r);
     var text: std.ArrayList(u8) = .empty;
     try text.appendSlice(it.alloc(), script);
@@ -294,6 +336,16 @@ fn finish(it: *Interp, h: u32) void {
     const s = it.device orelse return;
     if (!s.scripts.remove(h)) return;
     if (it.device_host) |host| if (host.stop) |stop| stop(host.ctx, h);
+}
+
+/// Ends the handle `h` now, and runs its script with `r` from the event
+/// loop: `ztcl::audio stop` gives `{status stopped}` this way. A later
+/// reading of the host for `h` runs no script.
+pub fn finishWith(it: *Interp, h: u32, r: Reading) Error!void {
+    const s = it.device orelse return;
+    const e = s.scripts.get(h) orelse return;
+    finish(it, h);
+    if (e.script.len > 0) try s.later.append(it.alloc(), .{ .script = e.script, .reading = r });
 }
 
 /// Makes a handle that runs `script`, for `start` to give to the host.
@@ -382,6 +434,7 @@ pub fn readingDict(it: *Interp, r: Reading) Error!Value {
         .permission => |p| value.newList(it.alloc(), &.{ .{ .str = "permission" }, .{ .str = @tagName(p) } }),
         .failure => |f| value.newList(it.alloc(), &.{ .{ .str = "error" }, .{ .str = @tagName(f) } }),
         .motion => |m| motionDict(it, m),
+        .sound => |e| value.newList(it.alloc(), &.{ .{ .str = "status" }, .{ .str = @tagName(e) } }),
     };
 }
 

@@ -123,7 +123,8 @@ pub const Capability = enum(u32) {
     /// `ztcl::motion`: the motion sensors and the heading of the device,
     /// within `Interp.device_host` (docs/dev/device-apis.md).
     sensors = 16777216,
-    /// The audio out of the device: a later stage.
+    /// `ztcl::audio`: sounds and the audio session, within
+    /// `Interp.device_host`. A sound file also needs `channels`.
     audio = 33554432,
     /// `ztcl::device`: vibration, haptics, battery, and network state,
     /// within `Interp.device_host` (docs/dev/device-apis.md).
