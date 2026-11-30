@@ -61,6 +61,6 @@ The meters, the budgets, the limits, the records, and the signatures are part of
 ## More
 
 - [Metering](../metering.md): what a meter counts, and a hosting example.
-- [ztcl::meter](../modules/meter.md): the commands and the record format.
+- [`ztcl::meter`](../modules/meter.md): the commands and the record format.
 - [Limits and capabilities](../limits.md#the-compute-limit): what a compute unit is.
 - The source: [`examples/usecases/metering`](../../examples/usecases/metering).

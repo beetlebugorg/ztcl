@@ -1,4 +1,4 @@
-# Module ztcl::notify
+# Module `ztcl::notify`
 
 `ztcl::notify` shows a notification of the system: a title, and an optional subtitle and body.
 

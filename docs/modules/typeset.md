@@ -1,4 +1,4 @@
-# Module ztcl::typeset
+# Module `ztcl::typeset`
 
 `ztcl::typeset` breaks text into lines and pages. It has the total-fit line breaker of Knuth and Plass, the hyphenation of Liang with the American English patterns, font loading and metrics for TrueType fonts, and a page builder for columns with widow and orphan control. The output is data: lines, words, and their x positions. A script puts them in a PDF (`ztcl::pdf`), on a ztk canvas, in a terminal, or in an SVG image. `ztcl::typeset book` and `ztcl::typeset markdown` lay out Markdown into the pages of a PDF document.
 
@@ -25,9 +25,9 @@ whole paragraph.
 
 ## Commands
 
-### ztcl::typeset break text -width w ?options?
+### `ztcl::typeset break TEXT -width W ?OPTIONS?`
 
-Breaks `text` into lines of width `w` and gives a list with a dict for each line:
+Breaks TEXT into lines of width W and gives a list with a dict for each line:
 
 | Key | Value |
 |---|---|
@@ -50,46 +50,46 @@ With `-font`, the widths are in points of that font at `-size`. With no font, th
 | `-align justify\|left\|right\|center` | The x positions. `justify` (the default) fills each line but the last. |
 | `-lang en-us` | The language of the patterns. `en-us` is the only one today. |
 
-### ztcl::typeset justify text -width columns ?options?
+### `ztcl::typeset justify TEXT -width COLUMNS ?OPTIONS?`
 
-Gives `text` as justified lines of characters, for a terminal, a README, or a commit message. A blank line in `text` starts a new paragraph. The options are those of `break` with no `-font`.
+Gives TEXT as justified lines of characters, for a terminal, a README, or a commit message. A blank line in TEXT starts a new paragraph. The options are those of `break` with no `-font`.
 
-### ztcl::typeset svg text -width w -font font ?options?
+### `ztcl::typeset svg TEXT -width W -font FONT ?OPTIONS?`
 
 Gives an SVG image of the paragraph. Each line is a `<text>` element, and each word is a `<tspan>` with its own x, so a browser shows the same breaks. `-leading points` sets the distance of two baselines (the default is 1.35 times the size), and `-family name` sets the CSS font family (the default is the family name of the font). The other options are those of `break`.
 
-### ztcl::typeset hyphenate word ?-lang en-us?
+### `ztcl::typeset hyphenate WORD ?-lang en-us?`
 
-Gives `word` with a hyphen at each place where the patterns allow one. A word with fewer than 5 letters, or with a character that is not an ASCII letter, gets no hyphen. Two letters stay before the first hyphen, and three after the last.
+Gives WORD with a hyphen at each place where the patterns allow one. A word with fewer than 5 letters, or with a character that is not an ASCII letter, gets no hyphen. Two letters stay before the first hyphen, and three after the last.
 
-### ztcl::typeset pages counts -lines n ?-columns c? ?-gap g?
+### `ztcl::typeset pages COUNTS -lines N ?-columns C? ?-gap G?`
 
-Places paragraphs on pages. `counts` has the line count of each paragraph, each column has `n` lines, a page has `c` columns (the default is 1), and `g` empty lines go between two paragraphs (the default is 0). The result is a list of pages; a page is a list of columns, and a column is a list of `{paragraph first end}`, where the lines `first` to `end - 1` of that paragraph go in the column. A first line alone at the bottom of a column moves to the next column (no orphan), and a last line alone at the top of a column gets one more line from the column before it (no widow).
+Places paragraphs on pages. COUNTS has the line count of each paragraph, each column has N lines, a page has C columns (the default is 1), and G empty lines go between two paragraphs (the default is 0). The result is a list of pages; a page is a list of columns, and a column is a list of `{paragraph first end}`, where the lines `first` to `end - 1` of that paragraph go in the column. A first line alone at the bottom of a column moves to the next column (no orphan), and a last line alone at the top of a column gets one more line from the column before it (no widow).
 
-### ztcl::typeset font load bytes
+### `ztcl::typeset font load BYTES`
 
 Reads a TrueType font from the bytes of the file and gives a handle, such as `font0`. A font with CFF outlines, a font collection, or a variable font gives the error `ZTCL PDF UNSUPPORTED`.
 
-### ztcl::typeset font metrics font size
+### `ztcl::typeset font metrics FONT SIZE`
 
-Gives a dict of the metrics of `font` at `size` points: `family`, `name` (the PostScript name), `ascent`, `descent` (below the baseline, so less than 0), `linegap`, `capheight`, `xheight`, `unitsperem`, `glyphs`, and `fixed`.
+Gives a dict of the metrics of FONT at SIZE points: `family`, `name` (the PostScript name), `ascent`, `descent` (below the baseline, so less than 0), `linegap`, `capheight`, `xheight`, `unitsperem`, `glyphs`, and `fixed`.
 
-### ztcl::typeset font measure font size string
+### `ztcl::typeset font measure FONT SIZE STRING`
 
-Gives the width of `string` in points, with the kerning and the ligatures of the font.
+Gives the width of STRING in points, with the kerning and the ligatures of the font.
 
-### ztcl::typeset markdown doc text -fonts dict ?-style dict? ?-run prefix?
+### `ztcl::typeset markdown DOC TEXT -fonts DICT ?-style DICT? ?-run PREFIX?`
 
-Lays out the Markdown `text` into new pages of the `ztcl::pdf` document `doc`, and gives a dict of counts: `pages`, `lines`, `hyphens`, `overfull` (lines wider than the text), `loose` (lines with a ratio above 1), `code_wide` (code lines wider than the text), `checked` (examples that ran), `widest_code`, and `messages` (a list of text lines: failed examples, unknown cross references, and wide code). The Markdown has headings, paragraphs, emphasis, code, links, lists, code blocks, block quotes, and these additions:
+Lays out the Markdown TEXT into new pages of the `ztcl::pdf` document DOC, and gives a dict of counts: `pages`, `lines`, `hyphens`, `overfull` (lines wider than the text), `loose` (lines with a ratio above 1), `code_wide` (code lines wider than the text), `checked` (examples that ran), `widest_code`, and `messages` (a list of text lines: failed examples, unknown cross references, and wide code). The Markdown has headings, paragraphs, emphasis, code, links, lists, code blocks, block quotes, and these additions:
 
 - `> [!NOTE]`, `> [!HINT]`, `> [!WARNING]`, and `> [!MISSING]` start an aside with a label.
 - `{#id}` at the end of a heading names it, and `[](#id)` is a cross reference with the number of the target, such as "Section 13.2".
 - `{^term}` is an entry of the index. The index pages come after the text.
 - A code block with the info string `tcl run` or `sh run` runs through the command prefix of `-run`, which gets the language and the code and gives the output. A `tcl run` block compares its output with the `output` block after it, and a `sh run` block compares the output of each `$ ` line with the lines after it. Add `glob` to the info string to make `*` match any text. A difference goes in `messages`.
 
-`-fonts` maps the faces `serif`, `italic`, `bold`, `bolditalic`, `sans`, `sansbold`, `mono`, and `monobold` to fonts of `doc` (from `ztcl::pdf font`). Only `serif` is needed: each other face falls back to a near face. `-style` changes the page: `page_w`, `page_h`, `inner`, `outer`, `top` (to the first baseline), `lines` (on a page), `leading`, `size`, `indent`, `code_size`, `code_leading`, `code_pad`, `mono_scale`, `h1_size`, `h2_size`, `h3_size`, `head_size`, `tolerance`, `hyphen_penalty`, `first_folio`, and `chapter_word`. The sizes are in points.
+`-fonts` maps the faces `serif`, `italic`, `bold`, `bolditalic`, `sans`, `sansbold`, `mono`, and `monobold` to fonts of DOC (from `ztcl::pdf font`). Only `serif` is needed: each other face falls back to a near face. `-style` changes the page: `page_w`, `page_h`, `inner`, `outer`, `top` (to the first baseline), `lines` (on a page), `leading`, `size`, `indent`, `code_size`, `code_leading`, `code_pad`, `mono_scale`, `h1_size`, `h2_size`, `h3_size`, `head_size`, `tolerance`, `hyphen_penalty`, `first_folio`, and `chapter_word`. The sizes are in points.
 
-### ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix?
+### `ztcl::typeset book DOC CHAPTERS -fonts DICT ?-style DICT? ?-run PREFIX?`
 
 The same as `markdown` for a list of chapters. Each chapter is a list `{name number text}`: the name for the messages, the chapter number (0 for none), and the Markdown. Each chapter starts on a new page, and the cross references work across chapters. The book of ztcl (`book/build.tcl`, `zig build book`) uses this command.
 

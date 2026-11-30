@@ -22,7 +22,7 @@ The nearest feature of Tcl is `interp limit PATH commands`. The compute limit al
 
 For example, this script uses 28 compute units:
 
-```sh
+```console
 $ cat sum.tcl
 set s 0
 foreach x {1 2 3 4 5 6 7 8 9 10} {incr s $x}
@@ -72,7 +72,7 @@ The default interpreter has no command that reaches the host. `puts` writes to a
 | `location` | `ztcl::location` | The position of a phone, from `device_host` of the embedder, after the user's permission of the OS. No host gives the error `ZTCL LOCATION UNAVAILABLE`. |
 | `sensors` | `ztcl::motion` | The motion sensors and the heading of a phone, from `device_host` of the embedder. No host gives the error `ZTCL MOTION UNAVAILABLE`. |
 | `audio` | `ztcl::audio` | Sounds and the audio session of a phone, from `device_host` of the embedder: at most 64 MiB for one sound and 1,000 plays of `-loop`. A sound file needs `channels`, and the host gets only its bytes. No host gives the error `ZTCL AUDIO UNAVAILABLE`. |
-| `vm` | `ztcl::vm` | A small Linux guest on the hypervisor of the host: Virtualization.framework on macOS, KVM on x86-64 Linux, and the Windows Hypervisor Platform on x86-64 Windows. The limits of `Interp.vm_host`: 4 CPUs, 2,048 MB, and 4 guests by default. Its paths also need `file` and stay below the root folder. A share or a disk is read-only unless it says `rw`. A child interp never has it. See [ztcl::vm](modules/vm.md). |
+| `vm` | `ztcl::vm` | A small Linux guest on the hypervisor of the host: Virtualization.framework on macOS, KVM on x86-64 Linux, and the Windows Hypervisor Platform on x86-64 Windows. The limits of `Interp.vm_host`: 4 CPUs, 2,048 MB, and 4 guests by default. Its paths also need `file` and stay below the root folder. A share or a disk is read-only unless it says `rw`. A child interp never has it. See [`ztcl::vm`](modules/vm.md). |
 | `random` | The WASI import `random_get` of `ztcl::wasm` | Entropy of the system. |
 | `env` | `info hostname`, and `ztcl::win::folder` on Windows | The name of the host and the folders of the user. |
 | `sqlite` | No command in this version | |
@@ -92,7 +92,7 @@ With no capability on, the output of a script depends only on the script, its in
 ## Example
 
 ```sh
-$ ztcl --compute 1000000 --mem 67108864 --allow channels,file --root ./data script.tcl
+ztcl --compute 1000000 --mem 67108864 --allow channels,file --root ./data script.tcl
 ```
 
 In Zig:

@@ -1,4 +1,4 @@
-# Module ztcl::wasm::host
+# Module `ztcl::wasm::host`
 
 `ztcl::wasm::host` gives a WebAssembly module of [`ztcl::wasm`](wasm.md) a family of imports for a feature of ztcl. A program in Rust, Go, C, or another language that compiles to wasm calls the feature through these imports. A family has one wasm module name, such as `vm`. The first family is `vm`: the module starts Linux guests of [`ztcl::vm`](vm.md), runs programs in them, and reads their output. The families `info`, `location`, `motion`, and `audio` give the APIs of a phone ([the device APIs for WebAssembly](wasm-device.md)).
 
@@ -16,10 +16,10 @@ ztcl::wasm call $w run
 ztcl::wasm::host delete $w
 ```
 
-| Command | What it does |
+| Command | Description |
 |---|---|
-| `ztcl::wasm::host instantiate module ?-grant dict? ?option value ...?` | `ztcl::wasm instantiate` with the imports of each family of `-grant`, a dict of the family names and their options. The other options go to `ztcl::wasm instantiate`. A family name in `-imports` too is an error. Gives the instance handle. |
-| `ztcl::wasm::host delete instance ?instance ...?` | Frees what each family made for the instance (each guest of `vm`), then deletes the instance. |
+| `ztcl::wasm::host instantiate MODULE ?-grant DICT? ?OPTION VALUE ...?` | `ztcl::wasm instantiate` with the imports of each family of `-grant`, a dict of the family names and their options. The other options go to `ztcl::wasm instantiate`. A family name in `-imports` too is an error. Gives the instance handle. |
+| `ztcl::wasm::host delete INSTANCE ?INSTANCE ...?` | Frees what each family made for the instance (each guest of `vm`), then deletes the instance. |
 | `ztcl::wasm::host families` | The names of the families of the build. |
 
 `ztcl::wasm delete` of the instance keeps the guests of the module until the end of the interpreter. Use `ztcl::wasm::host delete`.

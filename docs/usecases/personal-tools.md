@@ -76,6 +76,6 @@ The root folder, the capabilities, `ztcl::watch`, and `ztcl::json` are part of z
 
 - [The ztcl program](../cli.md): `--root`, `--allow`, and the other options.
 - [Limits and capabilities](../limits.md): each capability.
-- [ztcl::watch](../modules/watch.md) and [ztcl::json](../modules/json.md).
+- [`ztcl::watch`](../modules/watch.md) and [`ztcl::json`](../modules/json.md).
 - [Build a program](../build.md): make one file of a tool.
 - The source: [`examples/usecases/personal-tools`](../../examples/usecases/personal-tools).

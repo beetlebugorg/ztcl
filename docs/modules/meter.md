@@ -1,4 +1,4 @@
-# Module ztcl::meter
+# Module `ztcl::meter`
 
 `ztcl::meter` counts the use of threads and child interpreters: compute units, wall time, CPU time, memory, and I/O. A host that runs scripts for its customers reads the counts and bills them. [Metering](../metering.md) is the guide, with a hosting example.
 

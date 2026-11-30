@@ -12,7 +12,7 @@
 | `ztcl_explain` | As `ztcl_run`, with the second run of `--explain`. |
 | `ztcl_records` | Gives the records of the last run as JSON lines, with `where`, `probe`, `since`, and `last`. |
 | `ztcl_eval` | Evaluates Tcl code (`code`) in the interpreter of the last run, for example to read a variable or to add a probe. |
-| `ztcl_disasm` | Gives the bytecode of a proc of the last run (`proc`), or of a script (`script`), under the source line of each command, with the state of the JIT. The format is that of [ztcl::disasm](../modules/disasm.md). |
+| `ztcl_disasm` | Gives the bytecode of a proc of the last run (`proc`), or of a script (`script`), under the source line of each command, with the state of the JIT. The format is that of [`ztcl::disasm`](../modules/disasm.md). |
 
 Each tool has the argument `budget`, the most bytes of its answer (default 4,000). The answer starts with the summary, so an agent reads the status and the error first, and asks for more with `detail`, `last`, or `ztcl_records`.
 

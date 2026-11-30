@@ -1,4 +1,4 @@
-# Module ztcl::watch
+# Module `ztcl::watch`
 
 `ztcl::watch` gives the changes below a folder: the files and the folders that a program makes, changes, deletes, or moves. A script reads the changes when it wants them, for example from an event loop or a timer. It needs the capability `file`, and it watches only folders that the file commands can reach.
 

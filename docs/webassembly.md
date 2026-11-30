@@ -252,7 +252,7 @@ fuzzy: 2000 points, 35 compute units
 offset: 0.000000 -0.007489 -0.017769 -0.031562 ...
 ```
 
-| Option | What it does |
+| Option | Description |
 |---|---|
 | `-simd on\|off` | `on` (the default) uses wasm SIMD, two points in each `v128`. `off` makes a module for a runtime with no SIMD. |
 | `-max-mem BYTES` | The size of the memory. The module cannot grow it, so `cap`, the most points for one call, comes from this size. The default is 16 MiB. |

@@ -2,7 +2,7 @@
 
 `ztcl build --strip` writes the binary of a program with a runtime that has only the parts its scripts use. The build scans the scripts, maps each command, option, and `package require` to a feature, and builds the runtime from source with the other features left out. A call of a command that the build left out is an error that names the command and the flag that keeps it.
 
-```sh
+```console
 $ ztcl build --strip -o hello hello.tcl
 strip: building the runtime (regexp,oo,coroutine,binary,clock,...)
 strip: runtime 3086624 bytes, stripped 1236016 bytes (1850608 bytes less)
@@ -56,7 +56,7 @@ The report lists each site with its file and line. By default, a computed comman
 
 ## Keep and drop
 
-| Option | What it does |
+| Option | Description |
 |---|---|
 | `--strip` | Builds the stripped runtime. |
 | `--keep LIST` | Keeps the features of the list. A name can also be a command, which keeps its feature: `--keep regsub`. |
@@ -82,7 +82,7 @@ trust
 
 ## The error of a stripped command
 
-```sh
+```console
 $ cat dropped.tcl
 catch {regexp a a} e
 puts $e
@@ -103,7 +103,7 @@ The error code is `ZTCL STRIPPED feature command`. A command of a capability tha
 
 `--check` builds a second binary of the stripped runtime with the tests as its scripts and the files and scripts of the program under `//zipfs:/app/`, and runs it. The check fails when the run exits with a code other than 0, or when its output has the error of a stripped command. With no test, the check runs the program itself with no arguments.
 
-```sh
+```console
 $ ztcl build --strip --check --test test.tcl --allow file,channels -o jot --embed jot.tcl main.tcl
 ...
 check: the tests passed on the stripped runtime
@@ -115,7 +115,7 @@ A test can `source` a file of the program: `source [file join [file dirname [inf
 
 `--profile` first builds a binary of the full runtime with the tests, and with an execution trace on each command of each feature. It runs the binary and reads the list of the commands that ran. A feature of the commands kind or the capability kind then stays when the scan sees one of its commands as a literal, or when one of its commands ran. In this mode a dynamic site keeps no feature. Use `--check` with the same tests to confirm the result.
 
-```sh
+```console
 $ cat dyn.tcl
 set c [string cat reg exp]
 puts [$c a+ caab]

@@ -55,7 +55,7 @@ _ = it.enableJit(.{ .threshold = 0 }); // false: no JIT in the build or the syst
 it.disableJit();                       // the interpreter only
 ```
 
-| Option | Use |
+| Option | Description |
 |---|---|
 | `tier2` | Tier 2 for hot loops (default true). |
 | `threshold` | The calls of a proc before it compiles (default 2). 0 compiles before the first run. A body with a loop compiles at its first call. |

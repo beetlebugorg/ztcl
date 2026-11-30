@@ -93,7 +93,7 @@ The model files have the MIT license of llama2.c and of the model card of karpat
 
 ## More
 
-- [ztcl::tensor](../modules/tensor.md): the value, the commands, and the compute cost.
+- [`ztcl::tensor`](../modules/tensor.md): the value, the commands, and the compute cost.
 - [Limits and capabilities](../limits.md): the compute limit and the memory limit.
 - [The JIT](../jit.md).
 - The source: [`examples/usecases/train`](../../examples/usecases/train) and [`examples/usecases/llm`](../../examples/usecases/llm).

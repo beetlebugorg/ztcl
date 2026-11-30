@@ -4,38 +4,38 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 
 | Module | What it does | Capability | Platforms |
 |---|---|---|---|
-| [ztcl::json](json.md) | Parses and writes JSON. | none | each target, and WebAssembly |
-| [ztcl::vt](vt.md) | Keeps the state of a terminal: the cells, the cursor, the modes, and the scrollback. | none | each target, and WebAssembly except `ztcl-threads.wasm` |
-| [ztcl::text](text.md) | Cuts text into grapheme clusters, words, and sentences (Unicode 18), and gives its display width. | none | each target, and WebAssembly |
-| [ztcl::tensor](tensor.md) | Typed tensors of f32, f64, or i32 with broadcast arithmetic, matmul, reductions, and softmax, bit-exact in each build. | none (`read` needs `channels`) | each native target |
-| [ztcl::pdf](pdf.md) | Writes PDF files: pages, text in embedded TrueType fonts, images, links, and the outline. | none | each native target |
-| [ztcl::typeset](typeset.md) | Breaks paragraphs into lines with the algorithm of Knuth and Plass, hyphenates words, and lays out Markdown into PDF pages. | none | each native target |
-| [ztcl::probe](probe.md) | Records the values of a running script at a proc, a line, a command, a variable, or an error, with no change to the script. | none | each target, and the WebAssembly shell (`ztcl-shell.wasm`) |
-| [ztcl::disasm](disasm.md) | Shows the bytecode of a proc, a lambda, or a script under the source line of each command, and gives `::tcl::unsupported::disassemble`. | none | each target, and the WebAssembly shell (`ztcl-shell.wasm`) |
-| [ztcl::wasm](wasm.md) | Runs WebAssembly modules, and WASI programs of C, Zig, Rust, or Go, in the limits of the interpreter. | none; `file`, `clock`, and `random` for WASI | each native target |
-| [ztcl::wasm::host](wasm-host.md) | Gives a WebAssembly module the import families of ztcl features: the Linux guests of `ztcl::vm` in this version. | the capability of each family: `vm` | each native target |
+| [`ztcl::json`](json.md) | Parses and writes JSON. | none | each target, and WebAssembly |
+| [`ztcl::vt`](vt.md) | Keeps the state of a terminal: the cells, the cursor, the modes, and the scrollback. | none | each target, and WebAssembly except `ztcl-threads.wasm` |
+| [`ztcl::text`](text.md) | Cuts text into grapheme clusters, words, and sentences (Unicode 18), and gives its display width. | none | each target, and WebAssembly |
+| [`ztcl::tensor`](tensor.md) | Typed tensors of f32, f64, or i32 with broadcast arithmetic, matmul, reductions, and softmax, bit-exact in each build. | none (`read` needs `channels`) | each native target |
+| [`ztcl::pdf`](pdf.md) | Writes PDF files: pages, text in embedded TrueType fonts, images, links, and the outline. | none | each native target |
+| [`ztcl::typeset`](typeset.md) | Breaks paragraphs into lines with the algorithm of Knuth and Plass, hyphenates words, and lays out Markdown into PDF pages. | none | each native target |
+| [`ztcl::probe`](probe.md) | Records the values of a running script at a proc, a line, a command, a variable, or an error, with no change to the script. | none | each target, and the WebAssembly shell (`ztcl-shell.wasm`) |
+| [`ztcl::disasm`](disasm.md) | Shows the bytecode of a proc, a lambda, or a script under the source line of each command, and gives `::tcl::unsupported::disassemble`. | none | each target, and the WebAssembly shell (`ztcl-shell.wasm`) |
+| [`ztcl::wasm`](wasm.md) | Runs WebAssembly modules, and WASI programs of C, Zig, Rust, or Go, in the limits of the interpreter. | none; `file`, `clock`, and `random` for WASI | each native target |
+| [`ztcl::wasm::host`](wasm-host.md) | Gives a WebAssembly module the import families of ztcl features: the Linux guests of `ztcl::vm` in this version. | the capability of each family: `vm` | each native target |
 | [The device APIs for WebAssembly](wasm-device.md) | The import families `info`, `location`, `motion`, and `audio` of `ztcl::wasm::host`: the APIs of a phone for a module, with the package `ztcl:device` of WIT. | `device`, `location`, `sensors`, `audio` | with a host callback: ztk on Android and iOS |
-| [ztcl::tls](tls.md) | Opens a TLS 1.3 connection to a server, as a channel. | `socket`, `channels` | Linux, macOS, x86-64 Windows |
-| [ztcl::pty](pty.md) | Runs a program on a pseudo-terminal, as a channel. | `exec` | Linux, macOS, x86-64 Windows |
-| [ztcl::watch](watch.md) | Gives the changes of the files below a folder. | `file` | Linux, macOS, x86-64 Windows |
-| [ztcl::open](open.md) | Opens a URL or a file in the default app of the system. | `launch` | macOS, Windows; Linux with a host callback |
-| [ztcl::notify](notify.md) | Shows a notification of the system. | `notify` | macOS; the others with a host callback |
-| [ztcl::location](location.md) | Gives the position of a phone. | `location` | with a host callback: ztk on iOS and macOS |
-| [ztcl::motion](motion.md) | Gives the readings of the accelerometer, the gyroscope, the rotation, and the heading of a phone. | `sensors` | with a host callback: ztk on iOS and Android |
-| [ztcl::audio](audio.md) | Plays sounds on a phone, and sets its audio session. | `audio`; `channels` for a file | with a host callback: ztk on Android and iOS |
-| [ztcl::device](device.md) | Gives the vibration, the haptics, the battery, and the network state of a phone. | `device` | with a host callback: ztk on Android and iOS |
-| [ztcl::vm](vm.md) | Starts a small Linux guest on the hypervisor of the host. | `vm` | macOS |
-| [ztcl::meter](meter.md) | Counts the compute units, the time, the memory, and the I/O of threads, for billing. | `meter` | each target with threads |
-| [ztcl::gc](gc.md) | Gives the counts of the collector: the pauses, the times, the bytes of the heap, and the resident set. | `meter` | each target |
-| [ztcl::win](win.md) | The registry, the credentials, and the known folders of Windows. | `registry`, `credential`, `env` | Windows |
+| [`ztcl::tls`](tls.md) | Opens a TLS 1.3 connection to a server, as a channel. | `socket`, `channels` | Linux, macOS, x86-64 Windows |
+| [`ztcl::pty`](pty.md) | Runs a program on a pseudo-terminal, as a channel. | `exec` | Linux, macOS, x86-64 Windows |
+| [`ztcl::watch`](watch.md) | Gives the changes of the files below a folder. | `file` | Linux, macOS, x86-64 Windows |
+| [`ztcl::open`](open.md) | Opens a URL or a file in the default app of the system. | `launch` | macOS, Windows; Linux with a host callback |
+| [`ztcl::notify`](notify.md) | Shows a notification of the system. | `notify` | macOS; the others with a host callback |
+| [`ztcl::location`](location.md) | Gives the position of a phone. | `location` | with a host callback: ztk on iOS and macOS |
+| [`ztcl::motion`](motion.md) | Gives the readings of the accelerometer, the gyroscope, the rotation, and the heading of a phone. | `sensors` | with a host callback: ztk on iOS and Android |
+| [`ztcl::audio`](audio.md) | Plays sounds on a phone, and sets its audio session. | `audio`; `channels` for a file | with a host callback: ztk on Android and iOS |
+| [`ztcl::device`](device.md) | Gives the vibration, the haptics, the battery, and the network state of a phone. | `device` | with a host callback: ztk on Android and iOS |
+| [`ztcl::vm`](vm.md) | Starts a small Linux guest on the hypervisor of the host. | `vm` | macOS |
+| [`ztcl::meter`](meter.md) | Counts the compute units, the time, the memory, and the I/O of threads, for billing. | `meter` | each target with threads |
+| [`ztcl::gc`](gc.md) | Gives the counts of the collector: the pauses, the times, the bytes of the heap, and the resident set. | `meter` | each target |
+| [`ztcl::win`](win.md) | The registry, the credentials, and the known folders of Windows. | `registry`, `credential`, `env` | Windows |
 | [web](web.md) | The Web APIs of the page, such as Web Serial, through the table of the Web IDL. | a group of `web:` in `allow` | `ztcl-host.wasm` in a browser |
-| [web::bluetooth](web-bluetooth.md) | The Bluetooth Low Energy devices of Web Bluetooth: GATT services, reads, writes, and notifications. | `web:bluetooth` in `allow` | `ztcl-host.wasm` in a browser |
-| [web::gamepad](web-gamepad.md) | The game controllers of the Gamepad API: the state, a poll, the events of a new pad, and rumble. | `web:gamepad` in `allow` | `ztcl-host.wasm` in a browser |
-| [web::midi](web-midi.md) | The MIDI ports of Web MIDI: the inputs and outputs, the messages, and notes. | `web:midi` in `allow` | `ztcl-host.wasm` in a browser |
-| [web::usb](web-usb.md) | The USB devices of WebUSB: the endpoints as a channel, and control transfers. | `web:usb` in `allow` | `ztcl-host.wasm` in a browser |
-| [web::hid](web-hid.md) | The HID devices of WebHID: input, output, and feature reports. | `web:hid` in `allow` | `ztcl-host.wasm` in a browser |
-| [ztcl::agent](agent.md) | Runs an LLM agent loop in an isolated thread with only the data and the tools of the host. | `thread`, and `socket` and `channels` for the endpoint | each target with threads |
-| [ztcl::code](code.md) | Reads, searches, edits, and tests a source tree with short output for a coding agent, and asks a cheap model about long output. `ztcl code` runs the tools, and `ztcl code claude` runs Claude Code in an isolated thread with a panel of its tool calls (`ztcl::code::claude`). | `file` and `channels`; `exec` for `run` and `digest`; `exec` and `thread` for `ztcl::code::claude` | native targets |
-| [ztcl::mac](mac.md) | The keychain and the defaults of macOS. | `keychain`, `defaults` | macOS |
+| [`web::bluetooth`](web-bluetooth.md) | The Bluetooth Low Energy devices of Web Bluetooth: GATT services, reads, writes, and notifications. | `web:bluetooth` in `allow` | `ztcl-host.wasm` in a browser |
+| [`web::gamepad`](web-gamepad.md) | The game controllers of the Gamepad API: the state, a poll, the events of a new pad, and rumble. | `web:gamepad` in `allow` | `ztcl-host.wasm` in a browser |
+| [`web::midi`](web-midi.md) | The MIDI ports of Web MIDI: the inputs and outputs, the messages, and notes. | `web:midi` in `allow` | `ztcl-host.wasm` in a browser |
+| [`web::usb`](web-usb.md) | The USB devices of WebUSB: the endpoints as a channel, and control transfers. | `web:usb` in `allow` | `ztcl-host.wasm` in a browser |
+| [`web::hid`](web-hid.md) | The HID devices of WebHID: input, output, and feature reports. | `web:hid` in `allow` | `ztcl-host.wasm` in a browser |
+| [`ztcl::agent`](agent.md) | Runs an LLM agent loop in an isolated thread with only the data and the tools of the host. | `thread`, and `socket` and `channels` for the endpoint | each target with threads |
+| [`ztcl::code`](code.md) | Reads, searches, edits, and tests a source tree with short output for a coding agent, and asks a cheap model about long output. `ztcl code` runs the tools, and `ztcl code claude` runs Claude Code in an isolated thread with a panel of its tool calls (`ztcl::code::claude`). | `file` and `channels`; `exec` for `run` and `digest`; `exec` and `thread` for `ztcl::code::claude` | native targets |
+| [`ztcl::mac`](mac.md) | The keychain and the defaults of macOS. | `keychain`, `defaults` | macOS |
 
 [Targets](../targets.md) lists the features of each target.

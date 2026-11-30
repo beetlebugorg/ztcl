@@ -1,4 +1,4 @@
-# Module web::gamepad
+# Module `web::gamepad`
 
 The commands `web::gamepad::` give a script in the browser the game controllers of the [Gamepad API](https://w3c.github.io/gamepad/) through the bridge of [`web::`](web.md). A pad is its index: the number of its slot in `navigator.getGamepads()`. [Gamepads](../web/gamepad.md) is the guide, with a demo that moves a ball with a stick.
 
@@ -16,11 +16,11 @@ web::gamepad::poll -interval 16 -command {apply {{pads} {
 
 ```tcl
 web::gamepad::list
-web::gamepad::state ?index?
-web::gamepad::poll ?-interval ms? -command script
-web::gamepad::onconnect script
-web::gamepad::ondisconnect script
-web::gamepad::rumble index ?-duration ms? ?-strong level? ?-weak level? ?-command script?
+web::gamepad::state ?INDEX?
+web::gamepad::poll ?-interval MS? -command SCRIPT
+web::gamepad::onconnect SCRIPT
+web::gamepad::ondisconnect SCRIPT
+web::gamepad::rumble INDEX ?-duration MS? ?-strong LEVEL? ?-weak LEVEL? ?-command SCRIPT?
 ```
 
 ## Commands
@@ -28,11 +28,11 @@ web::gamepad::rumble index ?-duration ms? ?-strong level? ?-weak level? ?-comman
 | Command | Result |
 |---|---|
 | `list` | The indexes of the connected pads, in the order of their slots. |
-| `state ?index?` | The state of the pad `index` as a dict, or with no index a list of the states of each pad. A free slot gives the error `web::gamepad: no pad N`. |
-| `poll ?-interval ms? -command script` | Runs the script every `ms` milliseconds (16 by default) with the list of the states of each pad appended, as from `state`. A second `poll` replaces the first. An empty script ends the poll. |
-| `onconnect script` | Runs the script with the index and the id of the pad appended when the browser shows a new pad (`gamepadconnected`). An empty script ends it. |
-| `ondisconnect script` | Runs the script with the index and the id appended when a pad goes away (`gamepaddisconnected`). An empty script ends it. |
-| `rumble index ?-duration ms? ?-strong level? ?-weak level? ?-command script?` | Plays the effect `dual-rumble` on the pad: 200 ms at the levels 1.0 by default, from 0.0 to 1.0. The script gets `ok` and `complete` or `preempted`, or `error` and the message. With no `-command`, an error goes to the error handler of the page. |
+| `state ?INDEX?` | The state of the pad `index` as a dict, or with no index a list of the states of each pad. A free slot gives the error `web::gamepad: no pad N`. |
+| `poll ?-interval MS? -command SCRIPT` | Runs the script every `ms` milliseconds (16 by default) with the list of the states of each pad appended, as from `state`. A second `poll` replaces the first. An empty script ends the poll. |
+| `onconnect SCRIPT` | Runs the script with the index and the id of the pad appended when the browser shows a new pad (`gamepadconnected`). An empty script ends it. |
+| `ondisconnect SCRIPT` | Runs the script with the index and the id appended when a pad goes away (`gamepaddisconnected`). An empty script ends it. |
+| `rumble INDEX ?-duration MS? ?-strong LEVEL? ?-weak LEVEL? ?-command SCRIPT?` | Plays the effect `dual-rumble` on the pad: 200 ms at the levels 1.0 by default, from 0.0 to 1.0. The script gets `ok` and `complete` or `preempted`, or `error` and the message. With no `-command`, an error goes to the error handler of the page. |
 
 ## The state
 

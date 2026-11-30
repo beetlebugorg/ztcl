@@ -1,4 +1,4 @@
-# Module ztcl::agent
+# Module `ztcl::agent`
 
 `ztcl::agent` runs an LLM agent loop in an isolated thread that has only the data and the tools that the host gives it. [Sandboxed agents](../agents.md) is the guide, with a recorded run.
 
@@ -50,7 +50,7 @@ ztcl::agent post URL HEADERS BODY
 | `-result SCHEMA` | The schema of the result. | `answer string` |
 | `-isolation LEVEL` | `process`, `interp`, or `vm`. | `process` |
 | `-compute UNITS` | The compute limit of the thread. | the limit of the thread group |
-| `-meter NAME` | A meter of [ztcl::meter](meter.md), with the capability `meter`. | none |
+| `-meter NAME` | A meter of [`ztcl::meter`](meter.md), with the capability `meter`. | none |
 | `-turns N` | The most model calls. | 8 |
 | `-calls N` | The most tool calls, of the host and of the thread. | 16 |
 | `-tokens N` | The most tokens: the sum of `usage.input_tokens` and `usage.output_tokens` of the replies. | 100,000 |

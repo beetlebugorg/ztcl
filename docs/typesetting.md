@@ -1,6 +1,6 @@
 # Typesetting in Tcl
 
-`ztcl::typeset` breaks paragraphs into lines the way a book printer does. It looks at the whole paragraph before it picks a line break, it hyphenates words with the patterns of TeX, and it gives the place of each word. The output is data, so the same paragraph can go into a PDF, a ztk canvas, a terminal, or an SVG image. This guide shows each of these, and explains how the line breaker works. [ztcl::typeset](modules/typeset.md) is the reference of each command.
+`ztcl::typeset` breaks paragraphs into lines the way a book printer does. It looks at the whole paragraph before it picks a line break, it hyphenates words with the patterns of TeX, and it gives the place of each word. The output is data, so the same paragraph can go into a PDF, a ztk canvas, a terminal, or an SVG image. This guide shows each of these, and explains how the line breaker works. [`ztcl::typeset`](modules/typeset.md) is the reference of each command.
 
 ## Justified text in a terminal
 

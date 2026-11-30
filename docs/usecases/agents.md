@@ -61,7 +61,7 @@ A prompt injection in the email can make the model call a tool. The model can on
 
 ## More
 
-- [ztcl::code](../modules/code.md): the tools, `run -ask`, and the harness.
+- [`ztcl::code`](../modules/code.md): the tools, `run -ask`, and the harness.
 - [MCP tools](../debug/mcp.md): the tools of `ztcl debug --mcp`, with a session that finds a bug.
 - [Sandboxed agents](../agents.md): runs with a local model and a prompt injection.
-- [ztcl::agent](../modules/agent.md): the options and the log.
+- [`ztcl::agent`](../modules/agent.md): the options and the log.

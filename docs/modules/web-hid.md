@@ -1,4 +1,4 @@
-# Module web::hid
+# Module `web::hid`
 
 The commands `web::hid::` give a script in the browser the HID devices of [WebHID](https://wicg.github.io/webhid/) through the bridge of [`web::`](web.md): game controllers with extra features, macro pads, sensors, and boards with a custom HID firmware. A device is a handle of `web::`, and a report is a byte array. [HID devices](../web/hid.md) is the guide.
 
@@ -18,16 +18,16 @@ dom on [dom query #go] click {web::hid::request -vendor 0x054c -command got}
 ## Synopsis
 
 ```tcl
-web::hid::request ?-filters list? ?-vendor id? ?-product id? ?-page n? ?-usage n? -command script
-web::hid::devices -command script
-web::hid::info device
-web::hid::open device ?-command script?
-web::hid::close device ?-command script?
-web::hid::listen device script
-web::hid::send device report bytes ?-command script?
-web::hid::feature device report ?bytes? ?-command script?
-web::hid::onconnect script
-web::hid::ondisconnect script
+web::hid::request ?-filters LIST? ?-vendor ID? ?-product ID? ?-page N? ?-usage N? -command SCRIPT
+web::hid::devices -command SCRIPT
+web::hid::info DEVICE
+web::hid::open DEVICE ?-command SCRIPT?
+web::hid::close DEVICE ?-command SCRIPT?
+web::hid::listen DEVICE SCRIPT
+web::hid::send DEVICE REPORT BYTES ?-command SCRIPT?
+web::hid::feature DEVICE REPORT ?BYTES? ?-command SCRIPT?
+web::hid::onconnect SCRIPT
+web::hid::ondisconnect SCRIPT
 ```
 
 ## Commands
@@ -35,16 +35,16 @@ web::hid::ondisconnect script
 | Command | Result |
 |---|---|
 | `request ...` | Shows the device chooser of the browser (`requestDevice`). The script gets `ok` and a list of devices: one HID device can have more than one entry. `-vendor`, `-product`, `-page` (the usage page), and `-usage` make one filter, and `-filters` is a list of dicts of `HIDDeviceFilter` (`vendorId productId usagePage usage`). |
-| `devices -command script` | The devices that the user granted to the page before (`getDevices`), as a list. |
-| `info device` | A dict: `vendor product name opened`. |
-| `open device ?-command script?` | Opens the device. The script gets `ok` and an empty string. |
-| `close device ?-command script?` | Closes the device. |
-| `listen device script` | Runs the script with the device, the report id, and the bytes appended for each input report (`inputreport`). An empty script ends it. |
-| `send device report bytes ?-command script?` | Sends an output report (`sendReport`). The report id is 0 for a device with no report ids. |
-| `feature device report bytes ?-command script?` | Sends a feature report (`sendFeatureReport`). |
-| `feature device report -command script` | Reads a feature report (`receiveFeatureReport`). The script gets `ok` and the bytes. |
-| `onconnect script` | Runs the script with the device appended when a granted device connects. An empty script ends it. |
-| `ondisconnect script` | Runs the script with the device appended when a device disconnects. |
+| `devices -command SCRIPT` | The devices that the user granted to the page before (`getDevices`), as a list. |
+| `info DEVICE` | A dict: `vendor product name opened`. |
+| `open DEVICE ?-command SCRIPT?` | Opens the device. The script gets `ok` and an empty string. |
+| `close DEVICE ?-command SCRIPT?` | Closes the device. |
+| `listen DEVICE SCRIPT` | Runs the script with the device, the report id, and the bytes appended for each input report (`inputreport`). An empty script ends it. |
+| `send DEVICE REPORT BYTES ?-command SCRIPT?` | Sends an output report (`sendReport`). The report id is 0 for a device with no report ids. |
+| `feature DEVICE REPORT BYTES ?-command SCRIPT?` | Sends a feature report (`sendFeatureReport`). |
+| `feature DEVICE REPORT -command SCRIPT` | Reads a feature report (`receiveFeatureReport`). The script gets `ok` and the bytes. |
+| `onconnect SCRIPT` | Runs the script with the device appended when a granted device connects. An empty script ends it. |
+| `ondisconnect SCRIPT` | Runs the script with the device appended when a device disconnects. |
 
 A command with no `-command` gives an error of the browser to the error handler of the page (`onEvents` of `Interp.create`).
 

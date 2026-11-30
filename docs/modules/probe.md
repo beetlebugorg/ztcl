@@ -1,4 +1,4 @@
-# Module ztcl::probe
+# Module `ztcl::probe`
 
 `ztcl::probe` records the state of a running script at the places that you choose, with no change to the code of the script. A probe has a target: a proc, a line of a proc body, a command, a variable, or each error. Each time the target runs, the probe can test a condition and capture values. The records go in a ring buffer, and a query gives them back as Tcl dicts or as lines of JSON.
 
@@ -46,7 +46,7 @@ proc parse {n} {
 
 ## Commands
 
-### ztcl::probe add target ?option value ...?
+### `ztcl::probe add TARGET ?OPTION VALUE ...?`
 
 Adds a probe and gives its id, such as `p1`. The target is one of these options, and a probe has one target:
 
@@ -60,7 +60,7 @@ Adds a probe and gives its id, such as `p1`. The target is one of these options,
 
 The other options:
 
-| Option | What it does |
+| Option | Description |
 |---|---|
 | `-if expr` | The probe records only when the expression is true. The expression runs in the frame of the target. |
 | `-capture list` | Each word of the list is a value of the record. A plain name is a variable. Each other word goes through `subst`, so `[llength $toks]` and `$a,$b` work. The key of a value is its word. |
@@ -75,11 +75,11 @@ An error of the module has a code: `TCL LOOKUP INDEX option` for an unknown opti
 
 A probe on a proc or a line waits when no proc has the name. A new `proc` of the name gets the probe. A probe on a variable makes the variable as `trace add variable` does. An `unset` of the variable removes the probe from it, and `ztcl::probe list` then shows the state `waiting`.
 
-### ztcl::probe records ?option value ...?
+### `ztcl::probe records ?OPTION VALUE ...?`
 
 Gives the records in order, the oldest first, as a list of dicts. The options:
 
-| Option | What it does |
+| Option | Description |
 |---|---|
 | `-probe id` | Only the records of one probe. |
 | `-since seq` | Only the records with a sequence number of at least `seq`. Use it to read only the new records. |
@@ -102,19 +102,19 @@ A record has these fields:
 
 A captured value of more than `-maxlen` bytes keeps its first bytes and gets the count of all its bytes, such as `abc... (5000 bytes)`.
 
-### ztcl::probe list
+### `ztcl::probe list`
 
 Gives a dict for each probe: `id`, `kind`, `target`, `line`, `state` (`active` or `waiting`), `hits`, `records`, `dropped` (the hits that a limit did not record), and `errors` (the errors of the condition and the captures).
 
-### ztcl::probe remove id|all
+### `ztcl::probe remove id|all`
 
 Removes a probe, or each probe. The records stay.
 
-### ztcl::probe clear
+### `ztcl::probe clear`
 
 Removes each record.
 
-### ztcl::probe configure ?-size n? ?-budget n? ?-maxlen n?
+### `ztcl::probe configure ?-size N? ?-budget N? ?-maxlen N?`
 
 With no option, gives the settings. `-size` is the count of records that the ring keeps (default 1,000, at most 1,000,000). `-budget` is the count of compute units of one hit, with its condition and its captures (default 100,000). `-maxlen` is the most bytes of a captured value (default 256).
 

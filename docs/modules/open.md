@@ -1,4 +1,4 @@
-# Module ztcl::open
+# Module `ztcl::open`
 
 `ztcl::open` opens a URL or a file in the default app of the system: a web page in the browser, a `mailto:` link in the mail app, or a document in the app that opens its type.
 

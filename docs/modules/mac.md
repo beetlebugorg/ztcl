@@ -1,4 +1,4 @@
-# Module ztcl::mac
+# Module `ztcl::mac`
 
 `ztcl::mac` has the direct APIs of macOS that need no window. Each command has its own capability and its own allow list, so an embedder gives a script only the parts and the names that it needs.
 

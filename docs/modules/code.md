@@ -1,4 +1,4 @@
-# Module ztcl::code
+# Module `ztcl::code`
 
 `ztcl::code` has tools to read, search, edit, and test a source tree. The output of each tool is short, so a coding agent that calls the tools from a shell reads few tokens. `ztcl code` runs the tools from the command line.
 
@@ -37,7 +37,7 @@ In a script of `package require ztcl::code`, call the tools as `ztcl::code grep 
 
 ## Commands
 
-| Command | What it does |
+| Command | Description |
 |---|---|
 | `grep PATTERN ?PATH ...? ?-re? ?-w? ?-i? ?-glob G? ?-c N? ?-n MAX? ?-files?` | Searches the files. PATTERN is literal unless `-re`. `-w` matches whole words, `-i` ignores case, `-c N` shows N lines of context, `-n MAX` shows at most MAX hits (60), and `-files` gives the count of each file. |
 | `def NAME ?PATH ...? ?-glob G? ?-show?` | Gives each definition of NAME in the tree, with its line range. `A.b` is a definition `b` inside `A`. `-show` gives the lines. |
@@ -119,7 +119,7 @@ ztcl code claude -isolation vm --         # Claude Code in a guest of ztcl::vm
 
 | Option | Value | Default |
 |---|---|---|
-| `-isolation process\|interp\|vm` | `process` runs the thread in a child process in the sandbox of the system ([Isolated threads](../isolation.md#programs-in-an-isolated-thread)). `vm` runs Claude Code in a guest of [ztcl::vm](vm.md) with its own Linux kernel (see [The guest](#the-guest)). `interp` runs it in this process, with no sandbox. | `process` |
+| `-isolation process\|interp\|vm` | `process` runs the thread in a child process in the sandbox of the system ([Isolated threads](../isolation.md#programs-in-an-isolated-thread)). `vm` runs Claude Code in a guest of [`ztcl::vm`](vm.md) with its own Linux kernel (see [The guest](#the-guest)). `interp` runs it in this process, with no sandbox. | `process` |
 | `-write LIST` | More paths that Claude Code and its programs can change. | none |
 | `-program PATH` | The program, in place of `claude` on the PATH. | `claude` |
 | `-mcp 0\|1` | The MCP server `ztcl` (`ztcl debug --mcp` of this runner) for Claude Code. | 1 |

@@ -1,6 +1,6 @@
 # Metering
 
-A host that runs scripts for its customers needs to know what each customer used. ztcl counts the use of each thread and child interpreter in a meter: compute units, wall time, CPU time, memory, and I/O. [ztcl::meter](modules/meter.md) has the commands.
+A host that runs scripts for its customers needs to know what each customer used. ztcl counts the use of each thread and child interpreter in a meter: compute units, wall time, CPU time, memory, and I/O. [`ztcl::meter`](modules/meter.md) has the commands.
 
 ## Bill by compute units
 

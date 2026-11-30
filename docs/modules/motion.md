@@ -1,4 +1,4 @@
-# Module ztcl::motion
+# Module `ztcl::motion`
 
 `ztcl::motion` gives the readings of the motion sensors of a phone: the accelerometer, the gyroscope, the rotation, and the heading of the compass.
 
@@ -68,7 +68,7 @@ The `ztcl` program has no sensor; `--fake-device` gives it the fake host of the 
 
 ## Commands
 
-| Command | What it does |
+| Command | Description |
 |---|---|
 | `ztcl::motion has KIND` | 1 when the device has the sensor KIND: `accelerometer`, `gyroscope`, `rotation`, or `heading`. |
 | `ztcl::motion watch KIND ?-interval MS? -command SCRIPT` | Gives a handle such as `motion1`, and runs SCRIPT with a reading about each MS milliseconds. |
@@ -108,4 +108,4 @@ A WebAssembly module gets the same readings through the import family `motion` (
 
 ## The host
 
-An embedder fills `motion_has` and `motion` of `Interp.device_host`, the table of [ztcl::device](device.md). `motion` gets a `Sink`, a handle, the sensor, and the interval, and the host posts each reading with `Sink.post`, from any thread, converted to the units above. `stop` ends the watch.
+An embedder fills `motion_has` and `motion` of `Interp.device_host`, the table of [`ztcl::device`](device.md). `motion` gets a `Sink`, a handle, the sensor, and the interval, and the host posts each reading with `Sink.post`, from any thread, converted to the units above. `stop` ends the watch.

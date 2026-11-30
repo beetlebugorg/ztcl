@@ -58,7 +58,7 @@ Each section names its source:
 - "The interpreter", "A 10-million-pass integer loop", "Threads", "JSON", and "Size" come from a GitHub `ubuntu-latest` runner (4 vCPU, AMD EPYC). They are the median of 3 runs of the workflow `bench.yml` with `site` set, on 2026-11-27. The three runs had three CPU models: AMD EPYC 9V45, 9V74, and 7763. Each build is `ReleaseFast` for the CPU of the runner, and `tclsh` 8.6.16 with Thread 2.8.11 is a build of the source release.
 - "The JIT" comes from `tools/bench-site.py` on an Intel Core i7-6700K (4 cores, 8 hardware threads, 4.0 GHz, AVX2) with Linux 7.3, on 2026-11-29, with a `ReleaseFast` build of `v1.0.0-beta.4`. The runner has no hardware counter for `perf`.
 - "Larger programs", "Text", and "Point procs" come from the same Intel machine, on the date of each section.
-- "ztcl::tensor" comes from the same Intel machine, with a build of `main`.
+- "`ztcl::tensor`" comes from the same Intel machine, with a build of `main`.
 
 The scripts are in [`bench/`](../bench). Run them yourself:
 
@@ -192,7 +192,7 @@ A `point proc` compiles one body to a vector program over blocks of 1024 points.
 
 The two paths give the same results, bit for bit.
 
-## ztcl::tensor
+## `ztcl::tensor`
 
 The example `llm` of [AI and numeric work](usecases/ai.md) runs the 15M model of llama2.c (stories15M) on `ztcl::tensor`. The numbers are tokens per second, best of 3 runs, in one window with a load average of 2 to 3. Greedy takes the most likely token, and sampled uses the temperature and the seed. In each row, the text is the same as the text of `run.c` of llama2.c, byte for byte. These numbers come from `main` (PRs [#973](https://github.com/beetlebugorg/ztcl/pull/973) and [#974](https://github.com/beetlebugorg/ztcl/pull/974)), not from `v1.0.0-beta.4`.
 

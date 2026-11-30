@@ -76,7 +76,7 @@ proc report {} {
 report
 ```
 
-| Option | What it does |
+| Option | Description |
 |---|---|
 | `--probe SPEC`, `-p SPEC` | Adds a probe. SPEC is the words of `ztcl::probe add`, such as `-proc parse -line 4 -capture {i [llength $toks]}`. Give the option again for each probe. |
 | `--explain` | After an error, runs the script again with a probe on each line of the proc of the error. The probes capture the variables of the failed command and the locals of that frame. The report gives the last 5 changes of each one, with the line of the command that made the change. |
