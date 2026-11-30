@@ -680,7 +680,7 @@ pub fn checkArity(it: *Interp, f: Func, n: usize) Error!void {
     if (n > ar[1]) return it.failCode("TCL WRONGARGS", "too many arguments for math function \"{s}\"", .{@tagName(f)});
 }
 
-fn domainError(it: *Interp) Error {
+pub fn domainError(it: *Interp) Error {
     return it.failCode("ARITH DOMAIN {domain error: argument not in valid range}", "domain error: argument not in valid range", .{});
 }
 

@@ -61,9 +61,7 @@ fn notANumber(it: *Interp) Error {
     return it.failCode("TCL VALUE DOUBLE NAN", "floating point value is Not a Number", .{});
 }
 
-fn domainError(it: *Interp) Error {
-    return it.failCode("ARITH DOMAIN {domain error: argument not in valid range}", "domain error: argument not in valid range", .{});
-}
+const domainError = expr.domainError;
 
 fn tooLarge(it: *Interp) Error {
     return it.failCode("ARITH IOVERFLOW {integer value too large to represent}", "integer value too large to represent", .{});
