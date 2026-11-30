@@ -155,30 +155,6 @@ const Emitter = struct {
 
     // ---- Loads and stores ----
 
-    fn ldr(e: *Emitter, t: Reg, base: Reg, off: i64) Error!void {
-        try e.s.load(.x, .{ .r = t }, base, off);
-    }
-
-    fn str(e: *Emitter, t: Reg, base: Reg, off: i64) Error!void {
-        try e.s.store(.x, .{ .r = t }, base, off);
-    }
-
-    fn ldrW(e: *Emitter, t: Reg, base: Reg, off: i64) Error!void {
-        try e.s.load(.w, .{ .r = t }, base, off);
-    }
-
-    fn strW(e: *Emitter, t: Reg, base: Reg, off: i64) Error!void {
-        try e.s.store(.w, .{ .r = t }, base, off);
-    }
-
-    fn ldrD(e: *Emitter, t: DReg, base: Reg, off: i64) Error!void {
-        try e.s.load(.d, .{ .d = t }, base, off);
-    }
-
-    fn strD(e: *Emitter, t: DReg, base: Reg, off: i64) Error!void {
-        try e.s.store(.d, .{ .d = t }, base, off);
-    }
-
     /// Compares the byte at `[base + off]` with `want`, with `x17`.
     fn cmpByte(e: *Emitter, base: Reg, off: i64, want: u8) Error!void {
         try e.s.load(.b, .{ .r = tmp }, base, off);
@@ -192,12 +168,12 @@ const Emitter = struct {
     }
 
     fn ctx(e: *Emitter, r: Reg) Error!void {
-        try e.ldr(r, abi.fp, abi.ctx_slot);
+        try tier1.loadCtx(e.s, r);
     }
 
     /// Compares the word at `[base + off]` with `v`, with `x17`.
     fn cmpWord(e: *Emitter, base: Reg, off: i64, v: i64) Error!void {
-        try e.ldr(tmp, base, off);
+        try e.s.ldr(tmp, base, off);
         if (v >= 0 and v < 4096) return e.s.cmpI(tmp, v);
         try e.s.movImm(t16, v);
         try e.s.cmpR(tmp, t16, .lsl, 0);
@@ -205,9 +181,9 @@ const Emitter = struct {
 
     /// Adds `v` to the word at `[base + off]`, with `x17`.
     fn addWord(e: *Emitter, base: Reg, off: i64, v: i64) Error!void {
-        try e.ldr(tmp, base, off);
+        try e.s.ldr(tmp, base, off);
         try e.s.addImm(tmp, tmp, v);
-        try e.str(tmp, base, off);
+        try e.s.str(tmp, base, off);
     }
 
     // ---- The facts of the plan ----
@@ -256,8 +232,8 @@ const Emitter = struct {
     }
 
     fn litDouble(e: *Emitter, index: u32, dst: DReg) Error!void {
-        try e.ldr(rax, abi.code, e.l.code_lits);
-        try e.ldrD(dst, rax, @as(i64, index) * e.l.value_size + e.l.value_payload);
+        try e.s.ldr(rax, abi.code, e.l.code_lits);
+        try e.s.ldrD(dst, rax, @as(i64, index) * e.l.value_size + e.l.value_payload);
     }
 
     fn place(e: *const Emitter, k: u32) Reg {
@@ -314,11 +290,11 @@ const Emitter = struct {
     /// `x15` stays.
     fn stressCheck(e: *Emitter, forced: Label) Error!void {
         try e.ctx(rax);
-        try e.ldr(rax, rax, @offsetOf(jit.EnterCtx, "counters"));
+        try e.s.ldr(rax, rax, @offsetOf(jit.EnterCtx, "counters"));
         const at = @as(i64, e.heads) * 4;
-        try e.ldrW(tmp, rax, at);
+        try e.s.ldrW(tmp, rax, at);
         try e.s.subI(tmp, tmp, 1, false);
-        try e.strW(tmp, rax, at);
+        try e.s.strW(tmp, rax, at);
         try e.s.cbzW(tmp, forced);
     }
 
@@ -345,10 +321,10 @@ const Emitter = struct {
     fn writePlace(e: *Emitter, k: u32, kind: Kind, d: DReg) Error!void {
         const l = e.l;
         if (kind == .double) {
-            try e.strD(d, abi.stack, e.stackOff(k, l.value_payload));
+            try e.s.strD(d, abi.stack, e.stackOff(k, l.value_payload));
             try e.putByte(abi.stack, e.stackOff(k, l.value_tag), l.tag_double);
         } else {
-            try e.str(e.place(k), abi.stack, e.stackOff(k, l.value_payload));
+            try e.s.str(e.place(k), abi.stack, e.stackOff(k, l.value_payload));
             try e.putByte(abi.stack, e.stackOff(k, l.value_tag), l.tag_int);
         }
     }
@@ -366,8 +342,8 @@ const Emitter = struct {
             if (x != null and !doubles_) continue;
             if (r == null and x == null) continue;
             try e.cellPtr(u.slot, rax);
-            if (r) |reg| try e.str(reg, rax, pay);
-            if (x) |xr| try e.strD(xr, rax, pay);
+            if (r) |reg| try e.s.str(reg, rax, pay);
+            if (x) |xr| try e.s.strD(xr, rax, pay);
         }
     }
 
@@ -391,9 +367,9 @@ const Emitter = struct {
                 try e.cmpByte(rax, l.var_payload + l.value_tag, if (r != null) l.tag_int else l.tag_double);
                 try s.bcond(.ne, fail);
             }
-            if (r) |reg| try e.ldr(reg, rax, pay);
+            if (r) |reg| try e.s.ldr(reg, rax, pay);
             if (x) |xr| {
-                try e.ldrD(xr, rax, pay);
+                try e.s.ldrD(xr, rax, pay);
                 if (check) {
                     try s.fcmp(xr, xr);
                     try s.bcond(.vs, fail);
@@ -403,8 +379,8 @@ const Emitter = struct {
     }
 
     fn cellPtr(e: *Emitter, slot: u32, r: Reg) Error!void {
-        try e.ldr(r, abi.frame, e.l.frame_items);
-        try e.ldr(r, r, @as(i64, slot) * e.l.entry_size + e.l.entry_cell);
+        try e.s.ldr(r, abi.frame, e.l.frame_items);
+        try e.s.ldr(r, r, @as(i64, slot) * e.l.entry_size + e.l.entry_cell);
     }
 
     fn constReg(e: *const Emitter, is_lit: bool, index: u32) ?Reg {
@@ -419,8 +395,7 @@ const Emitter = struct {
     }
 
     fn litInt(e: *Emitter, index: u32, dst: Reg) Error!void {
-        try e.ldr(dst, abi.code, e.l.code_lits);
-        try e.ldr(dst, dst, @as(i64, index) * e.l.value_size + e.l.value_payload);
+        try tier1.loadLitInt(e.s, &e.l, index, dst);
     }
 
     fn loadConsts(e: *Emitter) Error!void {
@@ -432,24 +407,24 @@ const Emitter = struct {
 
     /// Copies a Value with `x15` and `x17`.
     fn copy(e: *Emitter, dst: Reg, dst_off: i64, src: Reg, src_off: i64) Error!void {
-        try e.ldr(rcx, src, src_off);
-        try e.str(rcx, dst, dst_off);
-        try e.ldr(rcx, src, src_off + 8);
-        try e.str(rcx, dst, dst_off + 8);
+        try e.s.ldr(rcx, src, src_off);
+        try e.s.str(rcx, dst, dst_off);
+        try e.s.ldr(rcx, src, src_off + 8);
+        try e.s.str(rcx, dst, dst_off + 8);
         try e.s.load(.b, .{ .r = tmp }, src, src_off + e.l.value_tag);
         try e.s.store(.b, .{ .r = tmp }, dst, dst_off + e.l.value_tag);
     }
 
     fn epochCheck(e: *Emitter, fail: Label) Error!void {
-        try e.ldrW(rax, abi.it, e.l.it_epoch);
-        try e.ldrW(rcx, abi.it, e.l.it_safe_epoch);
+        try e.s.ldrW(rax, abi.it, e.l.it_epoch);
+        try e.s.ldrW(rcx, abi.it, e.l.it_safe_epoch);
         try e.s.cmpWR(rax, rcx);
         try e.s.bcond(.ne, fail);
     }
 
     fn memCheck(e: *Emitter, fail: Label) Error!void {
-        try e.ldr(rax, abi.it, e.l.it_mem_trip);
-        try e.ldr(rcx, abi.it, e.l.it_mem_limit);
+        try e.s.ldr(rax, abi.it, e.l.it_mem_trip);
+        try e.s.ldr(rcx, abi.it, e.l.it_mem_limit);
         try e.s.cmpR(rax, rcx, .lsl, 0);
         try e.s.bcond(.hs, fail);
     }
@@ -546,8 +521,8 @@ const Emitter = struct {
     /// The step of the `incr` at `pc` into `dst`: a 32-bit load and a sign
     /// extension.
     fn incrBy(e: *Emitter, pc: u32, dst: Reg) Error!void {
-        try e.ldr(dst, abi.code, e.l.code_ins);
-        try e.ldrW(dst, dst, @as(i64, pc) * e.l.ins_size + 8);
+        try e.s.ldr(dst, abi.code, e.l.code_ins);
+        try e.s.ldrW(dst, dst, @as(i64, pc) * e.l.ins_size + 8);
         try e.s.lslI(dst, dst, 32);
         try e.s.asrI(dst, dst, 32);
     }
@@ -589,25 +564,25 @@ const Emitter = struct {
             .guard, .step, .pop => {},
             .push_empty => {
                 try e.ctx(rax);
-                try e.ldr(rax, rax, @offsetOf(jit.EnterCtx, "empty"));
+                try e.s.ldr(rax, rax, @offsetOf(jit.EnterCtx, "empty"));
                 try e.copy(abi.stack, @as(i64, d) * l.value_size, rax, 0);
             },
             .jump => {
                 if (pc == e.p.back and e.p.calls) {
                     // A loop with calls counts its passes for `tier_up`.
                     try e.ctx(rax);
-                    try e.ldr(rax, rax, @offsetOf(jit.EnterCtx, "counters"));
+                    try e.s.ldr(rax, rax, @offsetOf(jit.EnterCtx, "counters"));
                     const at = (@as(i64, e.heads) + 1 + e.loop) * 4;
-                    try e.ldrW(rcx, rax, at);
+                    try e.s.ldrW(rcx, rax, at);
                     try s.addI(rcx, rcx, 1, false);
-                    try e.strW(rcx, rax, at);
+                    try e.s.strW(rcx, rax, at);
                 }
                 try s.b(try e.target(pc, i.a));
             },
             .push => if (e.code.lits[i.a] == .int) {
                 try e.litInt(i.a, e.place(d));
             } else {
-                try e.ldr(rax, abi.code, l.code_lits);
+                try e.s.ldr(rax, abi.code, l.code_lits);
                 try e.copy(abi.stack, @as(i64, d) * l.value_size, rax, @as(i64, i.a) * l.value_size);
             },
             .load => try s.movRR(e.place(d), e.slotReg(i.a).?),
@@ -934,16 +909,16 @@ const Emitter = struct {
             const l = e.l;
             const miss = try s.newLabel();
             const called = try s.newLabel();
-            try e.ldr(rax, abi.code, l.code_sites);
-            try e.ldr(rax, rax, @as(i64, i.a) * 8);
-            try e.ldr(rcx, rax, l.cmd_resolved);
+            try e.s.ldr(rax, abi.code, l.code_sites);
+            try e.s.ldr(rax, rax, @as(i64, i.a) * 8);
+            try e.s.ldr(rcx, rax, l.cmd_resolved);
             try s.cbz(rcx, miss);
-            try e.ldrW(rcx, rax, l.cmd_epoch);
-            try e.ldrW(tmp, abi.it, l.it_epoch);
+            try e.s.ldrW(rcx, rax, l.cmd_epoch);
+            try e.s.ldrW(tmp, abi.it, l.it_epoch);
             try s.cmpWR(rcx, tmp);
             try s.bcond(.ne, miss);
-            try e.ldr(rcx, rax, l.cmd_ns);
-            try e.ldr(tmp, abi.it, l.it_ns);
+            try e.s.ldr(rcx, rax, l.cmd_ns);
+            try e.s.ldr(tmp, abi.it, l.it_ns);
             try s.cmpR(rcx, tmp, .lsl, 0);
             try s.bcond(.ne, miss);
             try e.helperCall(pc, .call_direct);
@@ -974,7 +949,7 @@ const Emitter = struct {
         try e.ctx(abi.arg0);
         try s.movImm(abi.arg1, @intCast(pc));
         try s.movImm(abi.arg2, @intCast(e.depth(pc)));
-        try e.ldr(t16, abi.helpers, 8 * @as(i64, @backingInt(h)));
+        try e.s.ldr(t16, abi.helpers, 8 * @as(i64, @backingInt(h)));
         try s.blr(t16);
     }
 
@@ -1021,9 +996,9 @@ const Emitter = struct {
                 try s.bcond(.ne, fail);
             }
             if (kind == .int) {
-                try e.ldr(e.place(k), abi.stack, e.stackOff(k, l.value_payload));
+                try e.s.ldr(e.place(k), abi.stack, e.stackOff(k, l.value_payload));
             } else {
-                try e.ldrD(e.dplace(k), abi.stack, e.stackOff(k, l.value_payload));
+                try e.s.ldrD(e.dplace(k), abi.stack, e.stackOff(k, l.value_payload));
                 if (k >= first) {
                     try s.fcmp(e.dplace(k), e.dplace(k));
                     try s.bcond(.vs, fail);
@@ -1044,10 +1019,8 @@ const Emitter = struct {
         return lb;
     }
 
-    /// `dst = src * value_size`, with `x17`. `dst` and `src` differ.
     fn scale(e: *Emitter, dst: Reg, src: Reg) Error!void {
-        try e.s.movImm(tmp, e.l.value_size);
-        try e.s.mul(dst, src, tmp);
+        try tier1.scaleBy(e.s, &e.l, dst, src);
     }
 
     /// `lappend` of one value to the list of a plain cell with room at its
@@ -1068,28 +1041,28 @@ const Emitter = struct {
         try s.bcond(.ne, slow_l);
         try e.cmpByte(rax, l.var_payload + l.value_tag, l.tag_list);
         try s.bcond(.ne, slow_l);
-        try e.ldr(t16, rax, l.var_payload + l.value_len);
-        try e.ldr(rcx, rax, l.var_payload + l.value_payload);
-        try e.ldr(tmp, rcx, l.obj_used);
+        try e.s.ldr(t16, rax, l.var_payload + l.value_len);
+        try e.s.ldr(rcx, rax, l.var_payload + l.value_payload);
+        try e.s.ldr(tmp, rcx, l.obj_used);
         try s.cmpR(t16, tmp, .lsl, 0);
         try s.bcond(.ne, slow_l);
-        try e.ldr(tmp, rcx, l.obj_buf_len);
+        try e.s.ldr(tmp, rcx, l.obj_buf_len);
         try s.cmpR(t16, tmp, .lsl, 0);
         try s.bcond(.hs, slow_l);
         // Each check passed. The value goes to the buffer, then `used`
         // and the length grow.
         try e.addWord(rcx, l.obj_used, 1);
         try e.addWord(rax, l.var_payload + l.value_len, 1);
-        try e.ldr(rcx, rcx, l.obj_buf);
+        try e.s.ldr(rcx, rcx, l.obj_buf);
         try e.scale(rax, t16);
         try s.opR(.add, rax, rax, rcx, .lsl, 0);
         if (e.kindAt(pc, d - 1) == .int) {
-            try e.str(e.place(d - 1), rax, l.value_payload);
-            try e.str(.zr, rax, l.value_len);
+            try e.s.str(e.place(d - 1), rax, l.value_payload);
+            try e.s.str(.zr, rax, l.value_len);
             try e.putByte(rax, l.value_tag, l.tag_int);
         } else if (e.kindAt(pc, d - 1) == .double) {
-            try e.strD(e.dplace(d - 1), rax, l.value_payload);
-            try e.str(.zr, rax, l.value_len);
+            try e.s.strD(e.dplace(d - 1), rax, l.value_payload);
+            try e.s.str(.zr, rax, l.value_len);
             try e.putByte(rax, l.value_tag, l.tag_double);
         } else {
             try e.copy(rax, 0, abi.stack, @as(i64, d - 1) * l.value_size);
@@ -1104,11 +1077,11 @@ const Emitter = struct {
     /// `x14`, with `x15`.
     fn itemAddr(e: *Emitter, list: u32, idx: u32, k: usize) Error!void {
         const l = e.l;
-        try e.ldr(rcx, abi.stack, e.stackOff(idx, l.value_payload));
+        try e.s.ldr(rcx, abi.stack, e.stackOff(idx, l.value_payload));
         if (k > 0) try e.s.addI(rcx, rcx, @intCast(k), false);
         try e.scale(rax, rcx);
-        try e.ldr(rcx, abi.stack, e.stackOff(list, l.value_payload));
-        try e.ldr(rcx, rcx, l.obj_buf);
+        try e.s.ldr(rcx, abi.stack, e.stackOff(list, l.value_payload));
+        try e.s.ldr(rcx, rcx, l.obj_buf);
         try e.s.opR(.add, rax, rax, rcx, .lsl, 0);
     }
 
@@ -1134,16 +1107,16 @@ const Emitter = struct {
         try s.bcond(.ne, slow_l);
         try e.cmpByte(abi.stack, e.stackOff(idx, l.value_tag), l.tag_int);
         try s.bcond(.ne, slow_l);
-        try e.ldr(rcx, abi.stack, e.stackOff(idx, l.value_payload));
-        try e.ldr(tmp, abi.stack, e.stackOff(list, l.value_len));
+        try e.s.ldr(rcx, abi.stack, e.stackOff(idx, l.value_payload));
+        try e.s.ldr(tmp, abi.stack, e.stackOff(list, l.value_len));
         try s.cmpR(rcx, tmp, .lsl, 0);
         try s.bcond(.hs, try e.target(pc, i.b));
         for (table, 0..) |_, k| {
             if (k > 0) {
-                try e.ldr(rcx, abi.stack, e.stackOff(idx, l.value_payload));
+                try e.s.ldr(rcx, abi.stack, e.stackOff(idx, l.value_payload));
                 try s.addI(rcx, rcx, @intCast(k), false);
                 // An item past the end is the empty string: no integer.
-                try e.ldr(tmp, abi.stack, e.stackOff(list, l.value_len));
+                try e.s.ldr(tmp, abi.stack, e.stackOff(list, l.value_len));
                 try s.cmpR(rcx, tmp, .lsl, 0);
                 try s.bcond(.hs, fail);
             }
@@ -1153,15 +1126,15 @@ const Emitter = struct {
         }
         // The step of `foreach_next`. No code since the last memory check
         // allocates, so the memory check of the step passes.
-        try e.ldr(rcx, abi.it, l.it_compute_limit);
+        try e.s.ldr(rcx, abi.it, l.it_compute_limit);
         try s.cbz(rcx, slow_l);
         try s.subI(rcx, rcx, 1, false);
-        try e.str(rcx, abi.it, l.it_compute_limit);
+        try e.s.str(rcx, abi.it, l.it_compute_limit);
         var k: usize = table.len;
         while (k > 0) {
             k -= 1;
             if (k + 1 < table.len) try e.itemAddr(list, idx, k);
-            try e.ldr(e.slotReg(table[k]).?, rax, l.value_payload);
+            try e.s.ldr(e.slotReg(table[k]).?, rax, l.value_payload);
         }
         try e.addWord(abi.stack, e.stackOff(idx, l.value_payload), @intCast(table.len));
         return true;
@@ -1183,22 +1156,22 @@ const Emitter = struct {
         const at = e.stackOff(d - 1, l.value_payload);
         switch (i.op) {
             .incr_value => {
-                try e.ldr(rcx, abi.stack, at);
+                try e.s.ldr(rcx, abi.stack, at);
                 try s.opR(.adds, rax, reg.?, rcx, .lsl, 0);
                 try s.bcond(.vs, slow_l);
                 try s.movRR(reg.?, rax);
-                try e.str(rax, abi.stack, at);
+                try e.s.str(rax, abi.stack, at);
             },
             .to_bool => {
                 // The result has the kind `int`, so it goes to the
                 // register of the place.
                 const r = e.place(d - 1);
-                try e.ldr(rcx, abi.stack, at);
+                try e.s.ldr(rcx, abi.stack, at);
                 try s.cmpI(rcx, 0);
                 try s.cset(r, .ne);
             },
             else => {
-                try e.ldr(rcx, abi.stack, at);
+                try e.s.ldr(rcx, abi.stack, at);
                 const t = try e.target(pc, i.a);
                 if (i.op == .jump_false) try s.cbz(rcx, t) else try s.cbnz(rcx, t);
             },
@@ -1220,7 +1193,7 @@ const Emitter = struct {
         try e.cmpByte(abi.stack, e.stackOff(list, l.value_tag), l.tag_list);
         try s.bcond(.ne, slow_l);
         if (i.x == 0) {
-            try e.ldr(e.place(d - 1), abi.stack, e.stackOff(list, l.value_len));
+            try e.s.ldr(e.place(d - 1), abi.stack, e.stackOff(list, l.value_len));
             return true;
         }
         switch (e.kindAt(pc, d - 1)) {
@@ -1228,7 +1201,7 @@ const Emitter = struct {
             .any => {
                 try e.cmpByte(abi.stack, e.stackOff(d - 1, l.value_tag), l.tag_int);
                 try s.bcond(.ne, slow_l);
-                try e.ldr(rcx, abi.stack, e.stackOff(d - 1, l.value_payload));
+                try e.s.ldr(rcx, abi.stack, e.stackOff(d - 1, l.value_payload));
             },
             .double => {
                 try e.callOut(pc, .lindex, true);
@@ -1237,12 +1210,12 @@ const Emitter = struct {
         }
         // An unsigned compare: a negative index is out of range. An index
         // out of range goes to the helper: Tcl 8.6 keeps 32 bits of it.
-        try e.ldr(tmp, abi.stack, e.stackOff(list, l.value_len));
+        try e.s.ldr(tmp, abi.stack, e.stackOff(list, l.value_len));
         try s.cmpR(rcx, tmp, .lsl, 0);
         try s.bcond(.hs, slow_l);
         try e.scale(rax, rcx);
-        try e.ldr(rcx, abi.stack, e.stackOff(list, l.value_payload));
-        try e.ldr(rcx, rcx, l.obj_buf);
+        try e.s.ldr(rcx, abi.stack, e.stackOff(list, l.value_payload));
+        try e.s.ldr(rcx, rcx, l.obj_buf);
         try s.opR(.add, rax, rax, rcx, .lsl, 0);
         try e.copy(abi.stack, @as(i64, list) * l.value_size, rax, 0);
         // An item that is a list now has a second holder: its stamp goes to
@@ -1250,8 +1223,8 @@ const Emitter = struct {
         const keep = try s.newLabel();
         try e.cmpByte(abi.stack, e.stackOff(list, l.value_tag), l.tag_list);
         try s.bcond(.ne, keep);
-        try e.ldr(rcx, abi.stack, e.stackOff(list, l.value_payload));
-        try e.str(.zr, rcx, l.obj_own_stamp);
+        try e.s.ldr(rcx, abi.stack, e.stackOff(list, l.value_payload));
+        try e.s.str(.zr, rcx, l.obj_own_stamp);
         s.bind(keep);
         return true;
     }
@@ -1317,9 +1290,9 @@ const Emitter = struct {
             s.bind(lb);
             try e.ctx(rcx);
             try s.movImm(rax, @intCast(pc));
-            try e.strW(rax, rcx, @offsetOf(jit.EnterCtx, "pc"));
+            try e.s.strW(rax, rcx, @offsetOf(jit.EnterCtx, "pc"));
             try s.movImm(rax, @intCast(e.depth(pc)));
-            try e.strW(rax, rcx, @offsetOf(jit.EnterCtx, "sp"));
+            try e.s.strW(rax, rcx, @offsetOf(jit.EnterCtx, "sp"));
             try s.movzW(abi.ret, tier1.status_error);
             try s.b(e.epilogue);
         }
@@ -1361,7 +1334,7 @@ const Emitter = struct {
         // and the code returns status 2 with the frame of tier 1.
         s.bind(e.resume_l);
         try e.ctx(abi.arg0);
-        try e.ldr(t16, abi.helpers, 8 * @as(i64, @backingInt(Helper.resume_at)));
+        try e.s.ldr(t16, abi.helpers, 8 * @as(i64, @backingInt(Helper.resume_at)));
         try s.blr(t16);
         const ret = try s.newLabel();
         try s.cbz(abi.ret, ret);
@@ -1530,8 +1503,8 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
             // a loop with no call sees it only here. `x16` and `x17` are
             // free here, and `x14` can hold a value of the instruction
             // before.
-            try e.ldr(tmp, abi.it, l.it_mem_trip);
-            try e.ldr(t16, abi.it, l.it_mem_limit);
+            try e.s.ldr(tmp, abi.it, l.it_mem_trip);
+            try e.s.ldr(t16, abi.it, l.it_mem_limit);
             try s.cmpR(tmp, t16, .lsl, 0);
             try s.bcond(.hs, try e.exit(pc, 0));
             try e.addWord(abi.it, l.it_compute_limit, -@as(i64, pt.steps));

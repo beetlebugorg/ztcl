@@ -78,6 +78,39 @@ fn ctxField(comptime name: []const u8) Mem {
     return .{ .base = abi.arg0, .disp = @offsetOf(jit.EnterCtx, name) };
 }
 
+// The helpers of tier 1 and tier 2 (`tier2_x64.zig`) that need the
+// layout or the ABI and no state of an emitter.
+
+/// Copies a Value from `src + src_off` to `dst + dst_off`, with `rcx`
+/// as the one scratch register.
+pub fn copyValue(s: *Asm, l: *const layout.Layout, dst: Reg, dst_off: i64, src: Reg, src_off: i64) Error!void {
+    try s.movRM(.rcx, try x64.at(src, src_off));
+    try s.movMR(try x64.at(dst, dst_off), .rcx);
+    try s.movRM(.rcx, try x64.at(src, src_off + 8));
+    try s.movMR(try x64.at(dst, dst_off + 8), .rcx);
+    try s.movzxRM8(.rcx, try x64.at(src, src_off + l.value_tag));
+    try s.movMR8(try x64.at(dst, dst_off + l.value_tag), .rcx);
+}
+
+/// `dst = src * value_size` with additions. `dst` and `src` differ.
+pub fn scaleBy(s: *Asm, l: *const layout.Layout, dst: Reg, src: Reg) Error!void {
+    const n = l.value_size;
+    try s.movRR(dst, src);
+    var bit: u5 = 31 - @as(u5, @intCast(@clz(n)));
+    while (bit > 0) {
+        bit -= 1;
+        try s.aluRR(.add, dst, dst);
+        if ((n >> bit) & 1 != 0) try s.aluRR(.add, dst, src);
+    }
+}
+
+/// The literal integer of `bin_vi` and `jf_vi` into `dst`. The
+/// verifier proved that the literal is an integer.
+pub fn loadLitInt(s: *Asm, l: *const layout.Layout, index: u32, dst: Reg) Error!void {
+    try s.movRM(dst, .{ .base = abi.code, .disp = @intCast(l.code_lits) });
+    try s.movRM(dst, try x64.at(dst, @as(i64, index) * l.value_size + l.value_payload));
+}
+
 pub const Emitter = struct {
     s: *Asm,
     code: *const vm.Code,
@@ -339,28 +372,12 @@ pub const Emitter = struct {
         try s.movMR8(try x64.at(dst, dst_off + e.l.value_tag), .r10);
     }
 
-    /// `copy` with `rcx` as the one scratch register.
     fn copyRcx(e: *Emitter, dst: Reg, dst_off: i64, src: Reg, src_off: i64) Error!void {
-        const s = e.s;
-        try s.movRM(.rcx, try x64.at(src, src_off));
-        try s.movMR(try x64.at(dst, dst_off), .rcx);
-        try s.movRM(.rcx, try x64.at(src, src_off + 8));
-        try s.movMR(try x64.at(dst, dst_off + 8), .rcx);
-        try s.movzxRM8(.rcx, try x64.at(src, src_off + e.l.value_tag));
-        try s.movMR8(try x64.at(dst, dst_off + e.l.value_tag), .rcx);
+        try copyValue(e.s, &e.l, dst, dst_off, src, src_off);
     }
 
-    /// `dst = src * value_size` with additions. `dst` and `src` differ.
     fn scale(e: *Emitter, dst: Reg, src: Reg) Error!void {
-        const s = e.s;
-        const n = e.l.value_size;
-        try s.movRR(dst, src);
-        var bit: u5 = 31 - @as(u5, @intCast(@clz(n)));
-        while (bit > 0) {
-            bit -= 1;
-            try s.aluRR(.add, dst, dst);
-            if ((n >> bit) & 1 != 0) try s.aluRR(.add, dst, src);
-        }
+        try scaleBy(e.s, &e.l, dst, src);
     }
 
     /// Jumps to `l` when the tag of stack place `k` is not `tag`.
@@ -541,11 +558,8 @@ pub const Emitter = struct {
         if (!planted) try s.jcc(.o, slow_l);
     }
 
-    /// The literal integer of `bin_vi` and `jf_vi` into `dst`. The
-    /// verifier proved that the literal is an integer.
     fn litInt(e: *Emitter, index: u32, dst: Reg) Error!void {
-        try e.s.movRM(dst, .{ .base = abi.code, .disp = @intCast(e.l.code_lits) });
-        try e.s.movRM(dst, try x64.at(dst, @as(i64, index) * e.l.value_size + e.l.value_payload));
+        try loadLitInt(e.s, &e.l, index, dst);
     }
 
     fn binSlots(e: *Emitter, pc: u32) Error!void {
