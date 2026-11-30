@@ -755,6 +755,7 @@ fn helpText(args: []const [:0]const u8) ?[]const u8 {
         .{ "version", "usage: ztcl version\n" },
         .{ "env", "usage: ztcl env ?-json | NAME ...?\n" },
         .{ "bug", "usage: ztcl bug ?--print?\n" },
+        .{ "init", tcl.initcmd.usage },
         .{ "build", @import("buildcmd.zig").usage },
         .{ "compile", @import("compile.zig").usage ++ @import("compilecmd.zig").usage },
         .{ "bench", tcl.benchcmd.usage },
@@ -858,6 +859,20 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         };
         out.writeAll(text) catch {};
         out.flush() catch {};
+        return;
+    }
+    // `ztcl init` writes a new project from a template (`initcmd.zig`).
+    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "init")) {
+        var out_buf: [4096]u8 = undefined;
+        var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
+        var err_buf: [1024]u8 = undefined;
+        var err_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stderr()), io, &err_buf);
+        const words = try arena.alloc([]const u8, args.len - 2);
+        for (args[2..], words) |w, *d| d.* = w;
+        const status = try tcl.initcmd.run(io, arena, words, &out_w.interface, &err_w.interface);
+        out_w.interface.flush() catch {};
+        err_w.interface.flush() catch {};
+        if (status != 0) std.process.exit(status);
         return;
     }
     // `ztcl bug` opens a new issue with the settings of `ztcl env`.

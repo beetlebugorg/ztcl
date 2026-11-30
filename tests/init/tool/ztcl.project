@@ -1,0 +1,12 @@
+# The project file. ztcl reads it with no command run.
+format   1
+kind     tool
+name     foobar
+version  0.1.0
+tcl      9.1
+main     main.tcl
+files    {lib}
+allow    {}
+tests    tests
+requires {}
+made-by  {ztcl VERSION tool 1}
