@@ -2,7 +2,7 @@
 <title>Text and strings: ztcl against Tcl 8.6, Python, Go, and Zig</title>
 <rect width="720" height="662" fill="#1a1915"/>
 <text x="0" y="20" font-size="19" font-weight="700" fill="#e4ddcd">Text and strings</text>
-<text x="0" y="40" font-size="12" fill="#9d9687">The median of 15 runs of the whole process. Intel Core i7-6700K, 2026-11-29. n/a: no program for the task.</text>
+<text x="0" y="40" font-size="12" fill="#9d9687">The median of 15 runs of the whole process. Intel Core i7-6700K, 2026-11-29.</text>
 <text x="0" y="73" font-size="15" font-weight="600" fill="#e4ddcd">Web log, 200,000 lines: a regex, counts by status and path</text>
 <text x="720" y="73" font-size="12" text-anchor="end" fill="#9d9687">wall clock ms, lower is better</text>
 <text x="84" y="96" font-size="13" text-anchor="end" font-weight="400" fill="#9d9687">Zig</text>
