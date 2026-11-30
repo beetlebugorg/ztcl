@@ -93,6 +93,7 @@ src/point_fuzz.zig point
 # cmds: the commands of the language, by family.
 src/cmds.zig cmds
 src/stringcmd.zig cmds
+src/listcmd.zig cmds
 src/dict.zig cmds
 src/more.zig cmds
 src/extra.zig cmds
