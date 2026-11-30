@@ -125,11 +125,6 @@ pub const Span = struct {
     /// A set bit: a root reaches the block.
     mark: []u64,
 
-    fn blockIndex(s: *const Span, addr: usize) usize {
-        if (s.large) return 0;
-        return (addr - s.base) / s.size;
-    }
-
     fn isFree(s: *const Span, i: usize) bool {
         return s.free[i >> 6] >> @intCast(i & 63) & 1 != 0;
     }

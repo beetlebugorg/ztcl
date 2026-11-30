@@ -118,11 +118,6 @@ const Pool = struct {
         return null;
     }
 
-    fn hasJob(p: *Pool) bool {
-        for (p.queue.items[p.head..]) |j| if (!j.canceled) return true;
-        return false;
-    }
-
     /// Frees the pool. No worker runs.
     fn free(p: *Pool) void {
         const a = p.alloc();

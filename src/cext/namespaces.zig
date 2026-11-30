@@ -100,15 +100,6 @@ fn run(ip: *Interp, ns: ?*Namespace, list: *std.ArrayList(*Obj), keep_err: bool)
     return r;
 }
 
-/// `run` for a slot that gives a code: the result of `ip` is the result
-/// or the message.
-fn runCode(ip: *Interp, ns: ?*Namespace, list: *std.ArrayList(*Obj)) c_int {
-    const r = run(ip, ns, list, true) orelse return ERROR;
-    obj.Tcl_SetObjResult(ip, r);
-    obj.decr(r);
-    return OK;
-}
-
 fn fail(ip: *Interp, comptime fmt: []const u8, args: anytype) void {
     const msg = std.fmt.allocPrint(gpa, fmt, args) catch oom();
     defer gpa.free(msg);

@@ -104,13 +104,6 @@ fn prec(l: Lex) Prec {
     };
 }
 
-fn isUnary(l: Lex) bool {
-    return switch (l) {
-        .start, .uplus, .uminus, .not, .bitnot, .function, .open_paren => true,
-        else => false,
-    };
-}
-
 pub const Diag = struct {
     msg: []const u8,
     /// The -errorcode words after `TCL PARSE EXPR`. Tcl gives none for
