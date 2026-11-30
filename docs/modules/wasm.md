@@ -104,7 +104,7 @@ A host function is enough for a program in Rust, Go, or JavaScript to drive a na
 
 ## The JIT
 
-On x86-64 Linux and Windows, the engine compiles a module to machine code at its first call, and the calls run in that code. Elsewhere the interpreter runs. The JIT gives the same results, traps, compute units, and NaN bits as the interpreter: the CI runs the spec tests in both, and a fuzzer compares the two on random modules. `ztcl::wasm jit 0` turns the JIT off for the interpreter, and `ztcl::wasm jit` gives 1 when it is on.
+On x86-64 Linux and Windows, and on arm64 macOS and Linux, the engine compiles a module to machine code at its first call, and the calls run in that code. Elsewhere the interpreter runs. iOS forbids code made at run time, so a guest on iOS always runs in the interpreter; a native form of a module made at build time is the later answer there. The JIT gives the same results, traps, compute units, and NaN bits as the interpreter: the CI runs the spec tests in both, and a fuzzer compares the two on random modules. `ztcl::wasm jit 0` turns the JIT off for the interpreter, and `ztcl::wasm jit` gives 1 when it is on.
 
 ## Limits
 

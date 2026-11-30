@@ -122,6 +122,28 @@ pub const Op = enum(u32) {
     eor = 0xCA000000,
 };
 
+/// The shifts and the rotate by a register, in the 64-bit form.
+pub const ShiftOp = enum(u32) { lslv = 0x9AC02000, lsrv = 0x9AC02400, asrv = 0x9AC02800, rorv = 0x9AC02C00 };
+
+/// The loads and the stores with a register offset (`[xn, xm]`): each
+/// width and sign of the memory of WebAssembly. A 32-bit load (`_w`)
+/// zeroes the high half; `_x` loads sign-extend to 64 bits.
+pub const MemOp = enum(u32) {
+    ldrb = 0x38606800,
+    ldrsb_x = 0x38A06800,
+    ldrsb_w = 0x38E06800,
+    ldrh = 0x78606800,
+    ldrsh_x = 0x78A06800,
+    ldrsh_w = 0x78E06800,
+    ldr_w = 0xB8606800,
+    ldrsw = 0xB8A06800,
+    ldr_x = 0xF8606800,
+    strb = 0x38206800,
+    strh = 0x78206800,
+    str_w = 0xB8206800,
+    str_x = 0xF8206800,
+};
+
 /// The operations of the double group: `fadd`, `fsub`, `fmul`, `fdiv`.
 pub const FOp = enum(u32) { fmul = 0x1E600800, fdiv = 0x1E601800, fadd = 0x1E602800, fsub = 0x1E603800 };
 
@@ -134,7 +156,7 @@ pub const Label = struct { id: u32 };
 
 const none = std.math.maxInt(u32);
 
-const Field = enum(u1) { imm26, imm19 };
+const Field = enum(u2) { imm26, imm19, adr21 };
 
 const Fixup = struct {
     /// The offset of the instruction word.
@@ -306,6 +328,14 @@ pub const Asm = struct {
         const p = s.buf.items[at..][0..4];
         var w = std.mem.readInt(u32, p, .little);
         switch (field) {
+            .adr21 => {
+                // `adr`: the offset in bytes, its low 2 bits at 29.
+                const v = sfield(@as(i64, target) - @as(i64, at), 21) catch {
+                    s.bad = true;
+                    return;
+                };
+                w = (w & ~@as(u32, 0x60FFFFE0)) | (v & 3) << 29 | (v >> 2) << 5;
+            },
             .imm26 => {
                 const v = sfield(rel, 26) catch {
                     s.bad = true;
@@ -583,6 +613,12 @@ pub const Asm = struct {
         try s.word(@backingInt(op) | @as(u32, @backingInt(sh)) << 22 | try gr(m) << 16 | try ufield(amount, 6) << 10 | try gr(n) << 5 | try gr(d));
     }
 
+    /// The 32-bit form of `op` with no shift: `wd = wn op wm`; the high
+    /// half of `xd` becomes zero.
+    pub fn opRW(s: *Asm, op: Op, d: Reg, n: Reg, m: Reg) Error!void {
+        try s.word((@backingInt(op) & ~@as(u32, 0x80000000)) | try gr(m) << 16 | try gr(n) << 5 | try gr(d));
+    }
+
     /// `cmp xn, xm` with a shift of `xm`.
     pub fn cmpR(s: *Asm, n: Reg, m: Reg, sh: Shift, amount: i64) Error!void {
         try s.opR(.subs, .zr, n, m, sh, amount);
@@ -600,6 +636,29 @@ pub const Asm = struct {
 
     pub fn mul(s: *Asm, d: Reg, n: Reg, m: Reg) Error!void {
         try s.word(0x9B007C00 | try gr(m) << 16 | try gr(n) << 5 | try gr(d));
+    }
+
+    /// `mul wd, wn, wm`.
+    pub fn mulW(s: *Asm, d: Reg, n: Reg, m: Reg) Error!void {
+        try s.word(0x1B007C00 | try gr(m) << 16 | try gr(n) << 5 | try gr(d));
+    }
+
+    /// A shift or a rotate by a register, `wide` for the 64-bit form. The
+    /// count is taken modulo the width, as in WebAssembly.
+    pub fn shiftR(s: *Asm, op: ShiftOp, wide: bool, d: Reg, n: Reg, m: Reg) Error!void {
+        const w: u32 = @backingInt(op) & if (wide) ~@as(u32, 0) else ~@as(u32, 0x80000000);
+        try s.word(w | try gr(m) << 16 | try gr(n) << 5 | try gr(d));
+    }
+
+    /// `csel d, n, m, c`: `d = c ? n : m`, `wide` for the 64-bit form.
+    pub fn csel(s: *Asm, wide: bool, d: Reg, n: Reg, m: Reg, c: Cond) Error!void {
+        const fixed: u32 = if (wide) 0x9A800000 else 0x1A800000;
+        try s.word(fixed | try gr(m) << 16 | @as(u32, @backingInt(c)) << 12 | try gr(n) << 5 | try gr(d));
+    }
+
+    /// A load or a store of `op` with the address `n + m`.
+    pub fn memR(s: *Asm, op: MemOp, t: Reg, n: Reg, m: Reg) Error!void {
+        try s.word(@backingInt(op) | try gr(m) << 16 | try sr(n) << 5 | try gr(t));
     }
 
     pub fn smulh(s: *Asm, d: Reg, n: Reg, m: Reg) Error!void {
@@ -637,6 +696,16 @@ pub const Asm = struct {
 
     pub fn b(s: *Asm, l: Label) Error!void {
         try s.branchTo(0x14000000, .imm26, l);
+    }
+
+    /// `bl l`: a call of the code at a label.
+    pub fn bl(s: *Asm, l: Label) Error!void {
+        try s.branchTo(0x94000000, .imm26, l);
+    }
+
+    /// `adr xd, l`: the address of a label, within 1 MiB.
+    pub fn adr(s: *Asm, d: Reg, l: Label) Error!void {
+        try s.branchTo(0x10000000 | try gr(d), .adr21, l);
     }
 
     pub fn bcond(s: *Asm, c: Cond, l: Label) Error!void {

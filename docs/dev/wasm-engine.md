@@ -18,7 +18,7 @@ The module is in the native builds only: `src/modules.zig` leaves it out of each
 ## Engine tiers
 
 1. The interpreter. The internal code is an array of instructions of 16 bytes: an opcode, a 32-bit immediate, and a 64-bit immediate. A branch has the index of its target and the height and the arity of its label, so a branch moves its values with no search. `block`, `loop`, and `end` give no instruction. The values of all frames are on one stack of 64-bit slots, and a call of a wasm function puts no frame on the native stack.
-2. The JIT tier (`src/wasmrt/jit_x64.zig`, x86-64 System V). See [The JIT](#the-jit).
+2. The JIT tier: `src/wasmrt/jit.zig` picks the backend of the target, `jit_x64.zig` (x86-64 System V, on Linux and Windows) or `jit_a64.zig` (arm64 AAPCS64, on macOS and Linux), and `jit_rt.zig` has the runtime they share: the context, the trap codes, the helpers, the region, and `run`. See [The JIT](#the-jit).
 3. Later: an optimizing tier for hot functions, when the numbers of the baseline call for it. A function is hot after a count of calls and loop passes. The tier keeps the compute units and the traps of the interpreter exactly, and `docs/dev/jit-review.md` is its review.
 
 ## The JIT
@@ -36,7 +36,19 @@ Numbers on 2026-11-27, x86-64 Linux under a load average of 16 (medians of 3 run
 | fib(35) and a sieve of 2,000,000 (C) | 0.057 s | 0.094 s | 0.186 s | 3.811 s | 0.420 s |
 | SQLite package: 20,000 inserts in one transaction | | | | 2,173 ms | 234 ms |
 
-The JIT is 9 times faster than the interpreter and 2.3 times the time of the Winch baseline, above the goal of 1.5 times. Next: keep the top of the value stack in registers, inline the `f32` and the compare instructions, and reserve 4 GiB plus a guard for each memory, so that loads and stores need no bounds check. Then arm64 (`src/jit/a64.zig`), the Windows ABI, and SIMD.
+The JIT is 9 times faster than the interpreter and 2.3 times the time of the Winch baseline, above the goal of 1.5 times. Next: keep the top of the value stack in registers, inline the `f32` and the compare instructions, and reserve 4 GiB plus a guard for each memory, so that loads and stores need no bounds check. Then SIMD.
+
+### arm64
+
+`jit_a64.zig` has the design of the x86-64 backend with the encoders of `src/jit/a64.zig`: x19 holds the context, x20 the frame, x21 its offset, x22 and x23 the base and the length of memory 0; a wasm call is a `bl` with a frame of 16 bytes. Its first stage writes the integer core inline: the control flow (with `br_table` as a table of branches after an `adr`), the calls, locals, globals, the loads and stores of each width with the bounds check, the constants, the compares, and the integer arithmetic, logic, shifts, and rotates. The floats, the conversions, and the rest go to `exec.simple` through the helper, as on x86-64 before their inline forms. The region of `src/jit/mem.zig` gives `MAP_JIT` with the write switch of each thread and the flush of the instruction cache on macOS, and W^X pages with the flush on Linux. iOS forbids code made at run time, so it interprets.
+
+Checks on macOS arm64 (2026-11-30): the spec suite of 2.0 with and without the JIT, 27,412 commands and 0 failures each; `wasm-fuzz -seed 1 -count 300`, 8,176 calls and 0 differences, and with an `i32.add` changed on purpose the fuzzer fails; the WASI programs. The CI job of arm64 Linux runs the same steps. Times of a ReleaseFast runner, the best of 3 runs of `ztcl::wasm run` (C at `-O2`):
+
+| Program | Interpreter | JIT | Ratio |
+|---|---:|---:|---:|
+| fib(30) | 97.0 ms | 15.1 ms | 6.4 |
+| a sieve of 2,000,000, 5 times | 1,087.8 ms | 150.5 ms | 7.2 |
+| xorshift and FNV-1a hash, 30,000,000 rounds | 2,149.8 ms | 425.1 ms | 5.1 |
 
 ## Memory model
 
@@ -67,7 +79,7 @@ WASI 0.2 and 0.3 (the component model) come after the JIT tier. The canonical AB
 | 3. Tcl API and the module page | Done: `ztcl::wasm`, `docs/modules/wasm.md`. |
 | 4. WASI preview 1 | Done: programs of C (`zig cc`), Zig, and TinyGo run with the same output as wasmtime. Rust: no `wasm32-wasip1` target in the local toolchain. |
 | 5. C packages | Done: `ztcl::wasm package FILE ?prefix?` (`src/wasmrt/cext.zig`). The 12 test packages of `tests/cext` that `tools/cext/wasm-check.sh` runs give the output of tclsh (`tools/cext/engine-check.sh`). The SQLite package of the spike loads and runs: 20,000 inserts in one transaction took 2,397 ms with the interpreter. Next: `load FILE.wasm` in the `package` capability calls the same code. |
-| 6. JIT tier | The baseline JIT on x86-64 Linux and macOS, on by default. Next: register caching, guard pages, arm64, Windows, SIMD. |
+| 6. JIT tier | The baseline JIT on x86-64 Linux and Windows and on arm64 macOS and Linux, on by default. Next: the floats inline on arm64, register caching, guard pages, SIMD. |
 | 7. Component model, WASI 0.3 | Later. |
 
 ## Spec tests

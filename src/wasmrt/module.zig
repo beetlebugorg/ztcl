@@ -166,7 +166,7 @@ pub const Module = struct {
     import_globals: u32 = 0,
     /// The features that the code uses, for `ztcl::wasm info`.
     features: Features = .{},
-    /// The machine code of `jit_x64.zig`, after the first call, or null.
+    /// The machine code of `jit.zig`, after the first call, or null.
     jit: ?*anyopaque = null,
     /// True when the JIT could not compile the module.
     jit_failed: bool = false,
@@ -174,7 +174,7 @@ pub const Module = struct {
     /// Frees the module and its arena.
     pub fn deinit(m: *Module) void {
         const gpa = m.arena.child_allocator;
-        if (m.jit) |c| @import("jit_x64.zig").freeCode(gpa, @ptrCast(@alignCast(c)));
+        if (m.jit) |c| @import("jit.zig").freeCode(gpa, @ptrCast(@alignCast(c)));
         m.arena.deinit();
         gpa.destroy(m);
     }

@@ -591,6 +591,33 @@ jobs:
           for f in tests/jit/replay/*.tcl; do zig build jit-fuzz -- --replay "$f"; done
           zig build jit-fuzz -- --seconds "$FUZZ_SECONDS" --mem-runs 4
           zig build jit-fuzz -- --seconds "$FUZZ_SECONDS" --mem-runs 4 --tier2
+      # The JIT of the wasm engine on arm64 (src/wasmrt/jit_a64.zig): the
+      # spec tests with and without it, the fuzzer against the
+      # interpreter, and the WASI programs. The wasm-engine job runs the
+      # same steps on x86-64.
+      - name: The wasm JIT on arm64
+        if: needs.changes.outputs.jit == 'true' || needs.changes.outputs.wasm_engine == 'true'
+        env:
+          WASM_TOOLS_VERSION: "1.261.0"
+          WASM_TOOLS_SHA256: "6f19389a69e21c7dbd2a4e7ae72f807dc999988b48782c706c4102bad3e44487"
+          SPEC_COMMIT: "fffc6e12fa454e475455a7b58d3b5dc343980c10"
+        run: |
+          ulimit -v 6000000
+          name=wasm-tools-$WASM_TOOLS_VERSION-aarch64-linux
+          curl -sSfLO "https://github.com/bytecodealliance/wasm-tools/releases/download/v$WASM_TOOLS_VERSION/$name.tar.gz"
+          echo "$WASM_TOOLS_SHA256  $name.tar.gz" | sha256sum -c -
+          tar -xzf "$name.tar.gz"
+          export PATH="$PWD/$name:$PATH"
+          git init -q spec && cd spec
+          git remote add origin https://github.com/WebAssembly/spec.git
+          git fetch -q --depth 1 origin "$SPEC_COMMIT"
+          git checkout -q FETCH_HEAD -- test/core
+          for f in test/core/*.wast; do n=$(basename "$f" .wast); mkdir -p "json/$n"
+            wasm-tools json-from-wast "$f" -o "json/$n/$n.json" --wasm-dir "json/$n" > /dev/null; done
+          cd .. && zig build wasm-spec -- spec/json/*/*.json
+          zig build wasm-spec -- -nojit spec/json/*/*.json
+          zig build wasm-fuzz -- -seed "$GITHUB_RUN_NUMBER" -count 300
+          zig build && tests/wasm/run.sh
       # The wall times for docs/jit.md: the best of 5 runs of each script.
       # The step checks nothing, so pull requests skip it.
       - name: Time the JIT

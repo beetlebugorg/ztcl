@@ -31,7 +31,7 @@ const ValType = mod.ValType;
 const FuncType = mod.FuncType;
 const Ins = mod.Ins;
 const op = mod.op;
-const jit = @import("jit_x64.zig");
+const jit = @import("jit.zig");
 
 pub const Trap = error{
     Unreachable,
@@ -179,7 +179,7 @@ pub const Store = struct {
     /// The count of nested runs of the interpreter (host calls inside).
     nest: u32 = 0,
     max_nest: u32 = 100,
-    /// True when calls run in the JIT code of `jit_x64.zig`. The default is
+    /// True when calls run in the JIT code of `jit.zig`. The default is
     /// on where the JIT is supported.
     jit_on: bool = jit.supported,
     /// The lowest native stack address of the JIT frames of the outermost run.

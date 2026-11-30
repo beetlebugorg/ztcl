@@ -974,7 +974,7 @@ fn cmdJit(it: *Interp, argv: []const Value) Error!Value {
     if (argv.len == 3) {
         const s = try it.str(argv[2]);
         const on = if (eql(s, "1") or eql(s, "true") or eql(s, "on") or eql(s, "yes")) true else if (eql(s, "0") or eql(s, "false") or eql(s, "off") or eql(s, "no")) false else return it.fail("expected boolean value but got \"{s}\"", .{s});
-        st.store.jit_on = on and @import("jit_x64.zig").supported;
+        st.store.jit_on = on and @import("jit.zig").supported;
     }
     return .{ .int = @intFromBool(st.store.jit_on) };
 }
