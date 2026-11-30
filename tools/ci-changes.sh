@@ -31,7 +31,7 @@ re_jit='^(src/jit/|src/(jit|disasm)\.zig$|tests/jit/|tools/jit-)'
 re_vm='^(src/vm/|src/(kvm|microvm|vmagent|vmimage|vmstore|vmrelay|vz|whp|isovm|unikernel)\.zig$|src/vmimage_fixtures/|src/uk/|tools/vm-guest/|tools/vm-image-verify/)'
 re_wasm_engine='^(src/wasmrt/|src/wasm_(spec|fuzz)\.zig$|tests/wasm/)'
 re_cext='^(src/cext/|src/(cext_stubs|libztcl|libtcl|tclstub|wasm_cext)\.zig$|tests/(cext|libztcl)/|tools/(cext|cext-spike|libztcl)/)'
-re_web='^(web/|npm/|wit/|enclave/|examples/web/|src/web/|src/wasi/|src/wasm_aot/|src/(wasm|wasmweb|wasmdom|wasm_shell|wasmfiles|wasm_link|wasm_out|wasmbundle|webasync|webthread|point_wasm|point_rt|point_fuzz|sys_wasi|sys_wasi3|fsroot_wasi|fsroot_wasi3|enclave_core)\.zig$|tests/(web|point)/|tools/(wasm|wasi|point|web|witgen|webidl))'
+re_web='^(web/|npm/|wit/|examples/wasm/device-rust/|src/wasmrt/host_device|enclave/|examples/web/|src/web/|src/wasi/|src/wasm_aot/|src/(wasm|wasmweb|wasmdom|wasm_shell|wasmfiles|wasm_link|wasm_out|wasmbundle|webasync|webthread|point_wasm|point_rt|point_fuzz|sys_wasi|sys_wasi3|fsroot_wasi|fsroot_wasi3|enclave_core)\.zig$|tests/(web|point)/|tools/(wasm|wasi|point|web|witgen|webidl))'
 re_stdlib='^(src/(tls|crypto|h2|json|text)/|tools/(tls-|fetch-wycheproof|fetch-x509|rfc8448|hpack|json-))'
 # Code of one host OS, and the unit test files: the native build and
 # its unit tests only.
