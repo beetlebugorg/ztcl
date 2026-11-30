@@ -452,8 +452,7 @@ const Emitter = struct {
     }
 
     fn litInt(e: *Emitter, index: u32, dst: Reg) Error!void {
-        try e.s.movRM(dst, .{ .base = abi.code, .disp = @intCast(e.l.code_lits) });
-        try e.s.movRM(dst, try x64.at(dst, @as(i64, index) * e.l.value_size + e.l.value_payload));
+        try tier1.loadLitInt(e.s, &e.l, index, dst);
     }
 
     fn loadConsts(e: *Emitter) Error!void {
@@ -463,15 +462,8 @@ const Emitter = struct {
         for (e.xconsts.items) |c| try e.litDouble(c.index, c.reg);
     }
 
-    /// Copies a Value from `src + src_off` to `dst + dst_off` with `rcx`.
     fn copy(e: *Emitter, dst: Reg, dst_off: i64, src: Reg, src_off: i64) Error!void {
-        const s = e.s;
-        try s.movRM(.rcx, try x64.at(src, src_off));
-        try s.movMR(try x64.at(dst, dst_off), .rcx);
-        try s.movRM(.rcx, try x64.at(src, src_off + 8));
-        try s.movMR(try x64.at(dst, dst_off + 8), .rcx);
-        try s.movzxRM8(.rcx, try x64.at(src, src_off + e.l.value_tag));
-        try s.movMR8(try x64.at(dst, dst_off + e.l.value_tag), .rcx);
+        try tier1.copyValue(e.s, &e.l, dst, dst_off, src, src_off);
     }
 
     fn entry(e: *Emitter) Error!void {
@@ -1185,17 +1177,8 @@ const Emitter = struct {
         return false;
     }
 
-    /// `dst = src * value_size` with additions. `dst` and `src` differ.
     fn scale(e: *Emitter, dst: Reg, src: Reg) Error!void {
-        const s = e.s;
-        const n = e.l.value_size;
-        try s.movRR(dst, src);
-        var bit: u5 = 31 - @as(u5, @intCast(@clz(n)));
-        while (bit > 0) {
-            bit -= 1;
-            try s.aluRR(.add, dst, dst);
-            if ((n >> bit) & 1 != 0) try s.aluRR(.add, dst, src);
-        }
+        try tier1.scaleBy(e.s, &e.l, dst, src);
     }
 
     /// `lappend` of one value to the list of a plain cell with room at

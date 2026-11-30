@@ -458,6 +458,33 @@ pub const Asm = struct {
     }
 
     /// A store of `t` to `[n + off]` with the shortest form.
+    // The loads and stores of the tiers, by size: 64-bit (`ldr`, `str`),
+    // 32-bit (`W`), byte (`B`), and double (`D`).
+    pub fn ldr(s: *Asm, t: Reg, n: Reg, off: i64) Error!void {
+        try s.load(.x, .{ .r = t }, n, off);
+    }
+    pub fn str(s: *Asm, t: Reg, n: Reg, off: i64) Error!void {
+        try s.store(.x, .{ .r = t }, n, off);
+    }
+    pub fn ldrW(s: *Asm, t: Reg, n: Reg, off: i64) Error!void {
+        try s.load(.w, .{ .r = t }, n, off);
+    }
+    pub fn strW(s: *Asm, t: Reg, n: Reg, off: i64) Error!void {
+        try s.store(.w, .{ .r = t }, n, off);
+    }
+    pub fn ldrB(s: *Asm, t: Reg, n: Reg, off: i64) Error!void {
+        try s.load(.b, .{ .r = t }, n, off);
+    }
+    pub fn strB(s: *Asm, t: Reg, n: Reg, off: i64) Error!void {
+        try s.store(.b, .{ .r = t }, n, off);
+    }
+    pub fn ldrD(s: *Asm, t: DReg, n: Reg, off: i64) Error!void {
+        try s.load(.d, .{ .d = t }, n, off);
+    }
+    pub fn strD(s: *Asm, t: DReg, n: Reg, off: i64) Error!void {
+        try s.store(.d, .{ .d = t }, n, off);
+    }
+
     pub fn store(s: *Asm, z: Size, t: Rt, n: Reg, off: i64) Error!void {
         if (s.strU(z, t, n, off)) |_| return else |e| if (e != error.Range) return e;
         if (s.stur(z, t, n, off)) |_| return else |e| if (e != error.Range) return e;
