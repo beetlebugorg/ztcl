@@ -23,7 +23,7 @@ Each link to a URL of the site (SITE) must reach a page, an anchor, or a
 file of the output. A README.md outside docs/ links to a page of the site
 by its URL, and a link there to the Markdown file of a page is an error.
 The table of capabilities of SECURITY.md must have each name of
-`Capability` in src/interp.zig.
+`Capability` in src/caps.zig.
 
 The playground is docs/site/playground/ with the JS modules of web/ and
 the four modules of zig-out/lib/. The shell of the landing page and of
@@ -776,8 +776,8 @@ class Build:
     @staticmethod
     def check_capabilities():
         """Checks that the table of capabilities in SECURITY.md has each
-        name of `Capability` in src/interp.zig, and no other name."""
-        zig = (ROOT / "src" / "interp.zig").read_text(encoding="utf-8")
+        name of `Capability` in src/caps.zig, and no other name."""
+        zig = (ROOT / "src" / "caps.zig").read_text(encoding="utf-8")
         body = re.search(r"pub const Capability = enum\(u32\) \{(.*?)\n    pub fn", zig, re.S).group(1)
         names = set(re.findall(r"^    (\w+) = \d+,", body, re.M))
         text = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
@@ -786,7 +786,7 @@ class Build:
             raise SystemExit("SECURITY.md: no table with the header | Capability | What it adds | Default |")
         rows = set(re.findall(r"^\| `(\w+)` \|", table.group(1), re.M))
         if rows != names:
-            raise SystemExit(f"SECURITY.md: the table of capabilities differs from Capability of src/interp.zig: "
+            raise SystemExit(f"SECURITY.md: the table of capabilities differs from Capability of src/caps.zig: "
                              f"missing {sorted(names - rows)}, extra {sorted(rows - names)}")
 
     @staticmethod
