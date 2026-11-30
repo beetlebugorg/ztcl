@@ -598,7 +598,7 @@ fn binaryFormat(it: *Interp, argv: []const Value) Error!Value {
         for (vals) |x| {
             var bits: u64 = 0;
             if (spec.float) {
-                const d = try cmds.realOf(it, x);
+                const d = try it.real(x);
                 bits = if (spec.size == 8) @bitCast(d) else @as(u32, @bitCast(@as(f32, @floatCast(d))));
             } else bits = @bitCast(try it.int(x));
             for (0..spec.size) |k| {

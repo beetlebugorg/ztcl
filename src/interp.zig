@@ -1980,6 +1980,13 @@ pub const Interp = struct {
         return v.asInt() orelse it.failInt(v);
     }
 
+    /// The number of `v` as a float: an integer or a floating-point
+    /// number, with the error of Tcl for any other value.
+    pub fn real(it: *Interp, v: Value) Error!f64 {
+        const n = v.asNumber() orelse return it.fail("expected floating-point number but got {s}", .{try it.gotText(v)});
+        return if (n == .int) @floatFromInt(n.int) else n.double;
+    }
+
     // ---- Evaluation ----
 
     /// Runs a script text. Returns the result of the last command.

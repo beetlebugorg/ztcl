@@ -1419,8 +1419,7 @@ fn cmdTimerate(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (eql(o, "-overhead")) {
             i += 1;
             if (i >= argv.len) return it.wrongArgs(usage);
-            const n = argv[i].asNumber() orelse return it.fail("expected floating-point number but got {s}", .{try it.gotText(argv[i])});
-            overhead = if (n == .int) @floatFromInt(n.int) else n.double;
+            overhead = try it.real(argv[i]);
             continue;
         }
         if (eql(o, "--")) i += 1;

@@ -41,7 +41,7 @@ fn unavailable(it: *Interp, what: []const u8) Error {
 }
 
 fn volumeArg(it: *Interp, v: Value) Error!f32 {
-    const x = try @import("cmds.zig").realOf(it, v);
+    const x = try it.real(v);
     if (!(x >= 0 and x <= 1)) return it.failCode("ZTCL AUDIO VALUE", "bad volume \"{s}\": must be 0.0 to 1.0", .{try it.str(v)});
     return @floatCast(x);
 }
