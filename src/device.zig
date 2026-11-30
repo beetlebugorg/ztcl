@@ -19,8 +19,9 @@
 //! ring under a lock, and the event loop (`event.zig`) runs the script
 //! of each one with its dict appended. While a watch is active, the wait
 //! of the loop is at most `poll_us`, since a host thread has no way to
-//! wake it. `cancel` stops a watch; a handle that ended is no error. The
-//! interpreter stops each watch when it ends.
+//! wake it. An embedder with a loop of its own sees an active watch in
+//! `event.hasWatches`. `cancel` stops a watch; a handle that ended is no
+//! error. The interpreter stops each watch when it ends.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
@@ -361,7 +362,10 @@ test "device: a watch runs its script from the event loop, and cancel stops it" 
     var it: Interp = undefined;
     try fakeInterp(&it, &fake);
     defer it.deinit();
+    try std.testing.expect(!@import("event.zig").hasWatches(&it));
     try std.testing.expectEqualStrings("device1", try it.str(try it.eval("set h [ztcl::device watch battery -command {lappend ::got}]")));
+    // An embedder with a loop of its own, such as ztk, then calls doOne.
+    try std.testing.expect(@import("event.zig").hasWatches(&it));
     // No reading runs before the event loop.
     try std.testing.expectEqualStrings("0", try it.str(try it.eval("info exists ::got")));
     try std.testing.expectEqualStrings("{level 79 state unplugged}", try it.str(try it.eval("update; set ::got")));
@@ -370,6 +374,7 @@ test "device: a watch runs its script from the event loop, and cancel stops it" 
     try std.testing.expectEqualStrings("{level 79 state unplugged} {level 78 state unplugged}", try it.str(try it.eval("vwait ::got; set ::got")));
     _ = try it.eval("ztcl::device cancel $h");
     try std.testing.expectEqual(@as(u32, 1), fake.stopped);
+    try std.testing.expect(!@import("event.zig").hasWatches(&it));
     // A reading after the cancel runs no script, and a second cancel is no error.
     fake.sink.?.post(1, .{ .battery = .{} });
     try std.testing.expectEqualStrings("2", try it.str(try it.eval("update; ztcl::device cancel $h; llength $::got")));

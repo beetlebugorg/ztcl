@@ -94,10 +94,12 @@ pub const State = struct {
     thread_it: ?*Interp = null,
 };
 
-/// True when channels have handlers of `fileevent`. An embedder with a
-/// loop of its own calls `doOne(it, false, false)` in each pass then, so
-/// the handlers run.
+/// True when channels have handlers of `fileevent`, or a watch of
+/// `ztcl::device` is active. An embedder with a loop of its own calls
+/// `doOne(it, false, false)` in each pass then, so the handlers and the
+/// scripts of the readings run.
 pub fn hasWatches(it: *Interp) bool {
+    if (@import("device.zig").active(it)) return true;
     const s = it.events orelse blk: {
         var root = it;
         while (root.parent) |p| root = p;
