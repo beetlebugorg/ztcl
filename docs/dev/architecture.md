@@ -161,7 +161,7 @@ Each group moves beside its module, and `tests.zig` keeps only the imports.
 | `cmds/var.zig` | 111 to 284 | `set`, `unset`, `incr`, `append`, `global`, `variable`, `upvar`, `uplevel`. |
 | `cmds/control.zig` | 285 to 561 | `if`, `while`, `for`, `foreach`, `lfilter`, `break`, `continue`, `switch`. |
 | `cmds/proc.zig` | 562 to 1,313 | `proc`, `apply`, `rename`, `return`, `error`, `throw`, `catch`, `try`, `expr`, `eval`, `subst`. |
-| `cmds/list.zig` | 1,314 to 1,756 | `list`, `lindex`, `llength`, `lappend`, `lrange`, `lreverse`, `linsert`, `lreplace`, `lassign`, `lrepeat`, `lsearch`, `join`, `split`, `concat`, with `lset` and `lsort` of `more.zig`. |
+| `cmds/list.zig` | 1,314 to 1,756 | `list`, `lindex`, `llength`, `lappend`, `lrange`, `lreverse`, `linsert`, `lreplace`, `lassign`, `lrepeat`, `lsearch`, `join`, `split`, `concat`, with `lset` and `lsort` of `more.zig`. The commands of `cmds.zig` are done in `src/listcmd.zig`; `lset` and `lsort` stay in `more.zig` for now. |
 | `cmds/string.zig` | 1,757 to 2,630 | `string` and its subcommands. Done in `src/stringcmd.zig`; it goes to `cmds/` with the moves of its area. |
 | `cmds/info.zig` | 2,631 to the end | `info`, `puts`, and `noise3`. |
 
