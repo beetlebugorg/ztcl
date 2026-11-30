@@ -94,7 +94,7 @@ foreach beat {0 1 2 3} {
 set bytes [ztcl::audio render 2000]   ;# 2 s at 120 BPM: 4 clicks, 16-bit stereo
 ```
 
-| Command | What it does |
+| Command | Description |
 |---|---|
 | `ztcl::audio configure ?OPTION VALUE ...?` | The options of the engine, as a widget: `-device` (`none`, `offline`, or `default`), `-rate` (Hz), `-latency` (ms), and `-command`. |
 | `ztcl::audio cget OPTION` | One option of the engine. |

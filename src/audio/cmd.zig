@@ -231,13 +231,7 @@ fn load(it: *Interp, s: *State, args: []const Value, readFile: *const fn (*Inter
             continue;
         }
         const w = if (wave) |*w| w else return it.fail("bad option \"{s}\": must be -gain", .{name});
-        if (eql(u8, name, "-freq")) w.freq = try real(it, v, "frequency", 1, 24000)
-        else if (eql(u8, name, "-length")) w.length = try real(it, v, "length", 0, 600_000)
-        else if (eql(u8, name, "-attack")) w.attack = try real(it, v, "attack", 0, 60_000)
-        else if (eql(u8, name, "-decay")) w.decay = try real(it, v, "decay", 0, 60_000)
-        else if (eql(u8, name, "-sustain")) w.sustain = try real(it, v, "sustain", 0, 1)
-        else if (eql(u8, name, "-release")) w.release = try real(it, v, "release", 0, 60_000)
-        else return it.fail("bad option \"{s}\": must be -attack, -decay, -freq, -gain, -length, -release, or -sustain", .{name});
+        if (eql(u8, name, "-freq")) w.freq = try real(it, v, "frequency", 1, 24000) else if (eql(u8, name, "-length")) w.length = try real(it, v, "length", 0, 600_000) else if (eql(u8, name, "-attack")) w.attack = try real(it, v, "attack", 0, 60_000) else if (eql(u8, name, "-decay")) w.decay = try real(it, v, "decay", 0, 60_000) else if (eql(u8, name, "-sustain")) w.sustain = try real(it, v, "sustain", 0, 1) else if (eql(u8, name, "-release")) w.release = try real(it, v, "release", 0, 60_000) else return it.fail("bad option \"{s}\": must be -attack, -decay, -freq, -gain, -length, -release, or -sustain", .{name});
     }
     const a = gpa(it);
     const pcm = if (wave) |w| sound.fromWave(a, w, e.rate) catch |err| return soundError(it, err) else blk: {
@@ -406,7 +400,8 @@ fn configureId(it: *Interp, s: *State, text: []const u8, args: []const Value) Er
             const name = try it.str(args[i]);
             if (eql(u8, name, "-gain")) g = try real(it, args[i + 1], "gain", 0, 1) else if (eql(u8, name, "-frames") or eql(u8, name, "-length"))
                 return it.fail("option \"{s}\" is read-only", .{name})
-            else _ = try idOption(it, s, text, name);
+            else
+                _ = try idOption(it, s, text, name);
         }
         // The gain of a sound is read by the mixer; one f32 store.
         @atomicStore(f32, &snd.gain, @floatCast(g), .release);
@@ -421,7 +416,8 @@ fn configureId(it: *Interp, s: *State, text: []const u8, args: []const Value) Er
         const name = try it.str(args[i]);
         if (eql(u8, name, "-gain")) g = try real(it, args[i + 1], "gain", 0, 1) else if (eql(u8, name, "-pan")) p = try real(it, args[i + 1], "pan", -1, 1) else if (eql(u8, name, "-sound"))
             return it.fail("option \"-sound\" is read-only", .{})
-        else _ = try idOption(it, s, text, name);
+        else
+            _ = try idOption(it, s, text, name);
     }
     const e = try running(it, s);
     if (!e.cmds.push(.{ .set = .{ .id = id, .gain = @floatCast(g), .pan = @floatCast(p) } })) return it.failCode("ZTCL AUDIO BUSY", "the audio engine is busy", .{});

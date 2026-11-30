@@ -152,6 +152,7 @@ command ztcl::audio {
         returns {A dict with the keys `frame`, `ms`, and `time`.}
         see {{ztcl::audio render}}
         example {ztcl::audio configure -device offline; ztcl::audio render 10; ztcl::audio position} {frame 480 ms 10 time 10000000}
+        error {ztcl::audio position x} {wrong # args: should be "ztcl::audio position"} {TCL WRONGARGS}
     }
 
     subcommand render {
