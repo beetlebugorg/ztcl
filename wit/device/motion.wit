@@ -1,0 +1,39 @@
+// The import family `motion` of ztcl::wasm::host: the motion sensors of
+// a phone (ztcl::motion), for a WebAssembly module.
+// docs/modules/wasm-device.md has the guide.
+//
+// The core form of each type, the results, and the events are those of
+// info.wit. The host gives the imports only to a module of
+// `ztcl::wasm::host instantiate -grant {motion {...}}`, and only when
+// its interpreter has the capability `sensors`. The sensors need no
+// permission of the user.
+
+package ztcl:device@0.1.0;
+
+interface motion {
+    type handle = s32;
+    type callback = s32;
+    type buffer = list<u8>;
+
+    // The table of info.wit.
+    enum error-code { failed, handle, memory, too-large, timeout, unavailable, limit, denied, args, state }
+
+    enum kind { accelerometer, gyroscope, rotation, heading }
+
+    last-error: func(buf: buffer) -> s32;
+
+    // 1 when the device has the sensor, else 0.
+    has: func(k: kind) -> s32;
+    // A reading about each interval-ms milliseconds, 10 to 60,000: an
+    // event with the keys of `ztcl::motion`. accelerometer: x y z in m/s²
+    // with gravity (+9.81 on z with the phone flat and face up).
+    // gyroscope: x y z in rad/s. rotation: x y z w, a quaternion in the
+    // frame east, north, up. heading: magnetic and accuracy in degrees,
+    // and true while a location is known. Each reading has time, in
+    // milliseconds of the uptime of the device.
+    watch: func(k: kind, interval-ms: u32, cb: callback) -> handle;
+    cancel: func(h: handle) -> s32;
+
+    event-f64: func(key: string) -> f64;
+    event-str: func(key: string, buf: buffer) -> s32;
+}

@@ -1,6 +1,6 @@
 # Module ztcl::wasm::host
 
-`ztcl::wasm::host` gives a WebAssembly module of [`ztcl::wasm`](wasm.md) a family of imports for a feature of ztcl. A program in Rust, Go, C, or another language that compiles to wasm calls the feature through these imports. A family has one wasm module name, such as `vm`. The first family is `vm`: the module starts Linux guests of [`ztcl::vm`](vm.md), runs programs in them, and reads their output.
+`ztcl::wasm::host` gives a WebAssembly module of [`ztcl::wasm`](wasm.md) a family of imports for a feature of ztcl. A program in Rust, Go, C, or another language that compiles to wasm calls the feature through these imports. A family has one wasm module name, such as `vm`. The first family is `vm`: the module starts Linux guests of [`ztcl::vm`](vm.md), runs programs in them, and reads their output. The families `info`, `location`, `motion`, and `audio` give the APIs of a phone ([the device APIs for WebAssembly](wasm-device.md)).
 
 The imports exist only in the engine of ztcl. A browser or another WebAssembly runtime does not have them.
 

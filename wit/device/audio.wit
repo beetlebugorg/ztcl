@@ -1,0 +1,44 @@
+// The import family `audio` of ztcl::wasm::host: sounds and the audio
+// session of a phone (ztcl::audio), for a WebAssembly module.
+// docs/modules/wasm-device.md has the guide.
+//
+// The core form of each type, the results, and the events are those of
+// info.wit. The host gives the imports only to a module of
+// `ztcl::wasm::host instantiate -grant {audio {...}}`, and only when its
+// interpreter has the capability `audio`. Sounds need no permission of
+// the user.
+
+package ztcl:device@0.1.0;
+
+interface audio {
+    type handle = s32;
+    type callback = s32;
+    type buffer = list<u8>;
+
+    // The table of info.wit.
+    enum error-code { failed, handle, memory, too-large, timeout, unavailable, limit, denied, args, state }
+
+    // `ambient` mixes with other apps and follows the silent switch,
+    // `playback` plays with the switch on, and `solo` stops the audio of
+    // other apps.
+    enum session { ambient, playback, solo }
+
+    last-error: func(buf: buffer) -> s32;
+
+    // Sets the audio session of the app.
+    set-session: func(s: session) -> s32;
+    // Plays the bytes of an audio file, such as WAV, MP3, or AAC, at
+    // most the -max-bytes of the grant (16 MiB by default). volume is 0
+    // to 1, and plays is the count of plays, 1 to 1,000, or 0 to repeat
+    // until `stop`. The end is one event with the key `status`: done,
+    // stopped, or error.
+    play: func(data: list<u8>, volume: f64, plays: u32, cb: callback) -> handle;
+    // Stops a sound: its event has the status stopped. A sound that
+    // ended is no error.
+    stop: func(h: handle) -> s32;
+    // The volume of a sound that plays, 0 to 1.
+    set-volume: func(h: handle, volume: f64) -> s32;
+
+    event-f64: func(key: string) -> f64;
+    event-str: func(key: string, buf: buffer) -> s32;
+}

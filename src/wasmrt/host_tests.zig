@@ -77,11 +77,11 @@ test "ztcl::wasm::host: the family vm is absent by default" {
     try expectCaps("catch {ztcl::wasm::host instantiate $m -grant {vm {}}} msg o; list $msg [dict get $o -errorcode]", "{the import family vm needs the capability vm} {ZTCL WASM GRANT vm}", 0);
     // Tcl commands of the host script cannot stand in for the family.
     try expectCaps("ztcl::wasm::host instantiate $m -grant {vm {}} -imports {vm {}}", "!the module name \"vm\" is in -imports and in -grant", vm_cap);
-    try expectCaps("ztcl::wasm::host instantiate $m -grant {tk {}}", "!no import family \"tk\": must be vm", vm_cap);
+    try expectCaps("ztcl::wasm::host instantiate $m -grant {tk {}}", "!no import family \"tk\": must be vm, info, location, motion, audio", vm_cap);
     try expectCaps("ztcl::wasm::host instantiate $m -grant {vm {-bogus 1}}", "!bad option \"-bogus\" of the family vm: must be -fixed, -guests, -max-bytes, -options, -snapshots, or -timeout", vm_cap);
     try expectCaps("ztcl::wasm::host instantiate $m -grant {vm {-guests 0}}", "!the value of -guests must be an integer above 0: \"0\"", vm_cap);
     try expectCaps("ztcl::wasm::host instantiate $m -grant {vm {-options {-snapshot}}}", "!the option -snapshot of create is for restore: give -snapshots", vm_cap);
-    try expectCaps("ztcl::wasm::host families", "vm", 0);
+    try expectCaps("ztcl::wasm::host families", "vm info location motion audio", 0);
     try expectCaps("ztcl::wasm::host bogus", "!unknown subcommand \"bogus\": must be delete, families, or instantiate", 0);
 }
 

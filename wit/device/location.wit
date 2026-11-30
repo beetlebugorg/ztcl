@@ -1,0 +1,52 @@
+// The import family `location` of ztcl::wasm::host: the position of a
+// phone (ztcl::location), for a WebAssembly module.
+// docs/modules/wasm-device.md has the guide.
+//
+// The core form of each type, the results, and the events are those of
+// info.wit. The host gives the imports only to a module of
+// `ztcl::wasm::host instantiate -grant {location {...}}`, and only when
+// its interpreter has the capability `location`. The OS asks the user
+// for the permission; with no permission, a handle gets the failure
+// `denied`.
+
+package ztcl:device@0.1.0;
+
+interface location {
+    type handle = s32;
+    type callback = s32;
+    type buffer = list<u8>;
+
+    // The table of info.wit: failed -1, handle -2, memory -3, too-large
+    // -4, timeout -5, unavailable -6, limit -7, denied -8, args -9,
+    // state -10.
+    enum error-code { failed, handle, memory, too-large, timeout, unavailable, limit, denied, args, state }
+
+    enum permission { granted, denied, undetermined }
+    // `best` is the GPS, `balanced` about 100 meters, and `low` about 3
+    // kilometers.
+    enum accuracy { best, balanced, low }
+
+    last-error: func(buf: buffer) -> s32;
+
+    // The permission of the user. It shows no dialog.
+    permission: func() -> s32;
+    // 1 when the location service of the device is on.
+    enabled: func() -> s32;
+    // Shows the dialog of the OS when the permission is undetermined.
+    // One event: the key `permission` (granted or denied).
+    request: func(cb: callback) -> handle;
+    // One position: an event with the keys latitude, longitude (degrees),
+    // accuracy (meters), altitude, vaccuracy, speed, course, when the
+    // device has them, and time (milliseconds of the epoch). A failure
+    // is an event with the key `error`: denied, unavailable, or timeout.
+    // timeout-ms 0 waits with no limit.
+    get: func(acc: accuracy, timeout-ms: u32, cb: callback) -> handle;
+    // A position at each move, as `get` gives one. distance-m and
+    // interval-ms are the least move and the least time between two
+    // positions, or 0 for none. A failure ends the handle.
+    watch: func(acc: accuracy, distance-m: u32, interval-ms: u32, cb: callback) -> handle;
+    cancel: func(h: handle) -> s32;
+
+    event-f64: func(key: string) -> f64;
+    event-str: func(key: string, buf: buffer) -> s32;
+}
