@@ -67,6 +67,7 @@ pub const vfs = @import("vfs.zig");
 pub const zipread = @import("zipread.zig");
 pub const zipwrite = @import("zipwrite.zig");
 pub const device = @import("device.zig");
+pub const location = @import("location.zig");
 pub const buildnative = @import("cli/buildnative.zig");
 pub const buildaot = @import("cli/buildaot.zig");
 pub const envcmd = @import("cli/envcmd.zig");
@@ -188,6 +189,7 @@ test {
     _ = @import("vm/nat/policy.zig");
     _ = zipwrite;
     _ = device;
+    _ = location;
     _ = buildnative;
     _ = project;
     _ = initcmd;

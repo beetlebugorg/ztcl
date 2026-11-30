@@ -1064,6 +1064,13 @@ sub: ztcl::json bool B | Writes a JSON true or false.
 sub: ztcl::json null | Writes a JSON null.
 sub: ztcl::json raw JSON | Checks a JSON text and gives it as it is.
 sub: ztcl::json pretty ?-indent N? TEXT | Lays out a JSON text with one member on each line.
+== ztcl::location
+syn: ztcl::location SUBCOMMAND ?ARG ...?
+sub: ztcl::location status | Gives the permission and whether the location service is on.
+sub: ztcl::location request -command SCRIPT | Asks the user for the permission.
+sub: ztcl::location get ?-accuracy best|balanced|low? ?-timeout MS? -command SCRIPT | Gives one position.
+sub: ztcl::location watch ?-accuracy best|balanced|low? ?-distance M? ?-interval MS? -command SCRIPT | Runs a script at each move.
+sub: ztcl::location cancel HANDLE | Stops a handle.
 == ztcl::meter
 syn: ztcl::meter SUBCOMMAND ?ARG ...?
 sub: ztcl::meter create NAME ?-budget UNITS? ?-tenant TEXT? | Makes a meter, or sets the options of a meter, and gives its name.

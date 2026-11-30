@@ -1,6 +1,7 @@
 //! The optional `ztcl::device` command (capability `device`): the
 //! vibration, the haptics, the battery, and the network state of a phone
-//! (docs/dev/device-apis.md, stage 1).
+//! (docs/dev/device-apis.md, stage 1), and the table, the sink, and the
+//! handles that `ztcl::location` (`location.zig`) shares.
 //!
 //!   ztcl::device vibrate MS | -pattern {ON OFF ON ...}
 //!   ztcl::device haptic light|medium|heavy|success|warning|error
@@ -22,6 +23,11 @@
 //! wake it. An embedder with a loop of its own sees an active watch in
 //! `event.hasWatches`. `cancel` stops a watch; a handle that ended is no
 //! error. The interpreter stops each watch when it ends.
+//!
+//! A handle of `ztcl::location` can end by itself: `get` at its reading,
+//! `request` at its answer, and each one at an error or at its deadline.
+//! `serve` checks the deadlines on the clock of the event loop, runs the
+//! script with `{error timeout}`, and stops the handle at the host.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
@@ -49,8 +55,48 @@ pub const Haptic = enum { light, medium, heavy, success, warning, @"error" };
 /// The things that a watch follows.
 pub const Watched = enum { battery, network };
 
-/// One reading of a watch, from the host.
-pub const Reading = union(Watched) { battery: Battery, network: Network };
+/// The permission of the OS for the location.
+pub const Permission = enum { granted, denied, undetermined };
+
+pub const LocationStatus = struct { permission: Permission, enabled: bool };
+
+/// A position: degrees, meters, m/s, and milliseconds of the epoch. The
+/// optional values are null when the device has none.
+pub const Location = struct {
+    latitude: f64,
+    longitude: f64,
+    accuracy: f64,
+    altitude: ?f64 = null,
+    vaccuracy: ?f64 = null,
+    speed: ?f64 = null,
+    course: ?f64 = null,
+    time: i64,
+};
+
+/// An error that ends a handle of `ztcl::location`.
+pub const Failure = enum { denied, unavailable, timeout };
+
+pub const Accuracy = enum { best, balanced, low };
+
+/// What `locate` starts: the dialog of the permission, one reading, or
+/// a reading at each move.
+pub const Locate = struct {
+    kind: enum { request, get, watch },
+    accuracy: Accuracy = .best,
+    /// The least move in meters between two readings of a watch.
+    distance: ?f64 = null,
+    /// The least time in milliseconds between two readings of a watch.
+    interval: ?u32 = null,
+};
+
+/// One reading of a handle, from the host.
+pub const Reading = union(enum) {
+    battery: Battery,
+    network: Network,
+    location: Location,
+    permission: Permission,
+    failure: Failure,
+};
 
 /// The table of the embedder. Each function gives false, or null, when
 /// the host cannot do it now. `watch` starts to send each change of
@@ -65,7 +111,14 @@ pub const Host = struct {
     vibrate: ?*const fn (ctx: ?*anyopaque, pattern: []const u32) bool = null,
     haptic: ?*const fn (ctx: ?*anyopaque, kind: Haptic) bool = null,
     watch: ?*const fn (ctx: ?*anyopaque, sink: *Sink, handle: u32, what: Watched) bool = null,
+    /// Ends a watch or a handle of `locate`.
     stop: ?*const fn (ctx: ?*anyopaque, handle: u32) void = null,
+    /// The permission and whether the location service of the device is on.
+    location_status: ?*const fn (ctx: ?*anyopaque) ?LocationStatus = null,
+    /// Starts `what`: the host posts a `location`, a `permission`, or a
+    /// `failure` for `handle`. The host asks for the permission when it
+    /// is undetermined; a denial is the failure `denied`.
+    locate: ?*const fn (ctx: ?*anyopaque, sink: *Sink, handle: u32, what: Locate) bool = null,
 };
 
 /// The longest wait of the event loop while a watch is active.
@@ -116,18 +169,25 @@ pub const Sink = struct {
     }
 };
 
-/// The state of an interpreter: the sink and the scripts of the watches.
+/// When a handle ends by itself, after its script runs.
+pub const Ends = enum { never, at_location, at_permission };
+
+/// A live handle: its script, when it ends, and its deadline in
+/// microseconds of the clock of the event loop.
+pub const Entry = struct { script: []const u8, ends: Ends = .never, deadline: ?i64 = null };
+
+/// The state of an interpreter: the sink and the live handles.
 pub const State = struct {
     sink: Sink = .{},
     next: u32 = 1,
-    scripts: std.AutoHashMapUnmanaged(u32, []const u8) = .empty,
+    scripts: std.AutoHashMapUnmanaged(u32, Entry) = .empty,
 };
 
 pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("ztcl::device", cmdDevice);
 }
 
-fn state(it: *Interp) Error!*State {
+pub fn state(it: *Interp) Error!*State {
     if (it.device) |s| return s;
     const s = try it.alloc().create(State);
     s.* = .{};
@@ -157,19 +217,77 @@ pub fn serve(cur: *Interp, it: *Interp) Error!bool {
         const n = s.sink.take(&buf);
         if (n == 0) break;
         for (buf[0..n]) |item| {
-            // A watch that the script ended gets no more readings.
-            const script = s.scripts.get(item.handle) orelse continue;
-            // The dict is one more word of the script.
-            const d = try readingDict(it, item.reading);
-            var text: std.ArrayList(u8) = .empty;
-            try text.appendSlice(it.alloc(), script);
-            try text.append(it.alloc(), ' ');
-            try value.appendElement(it.alloc(), &text, try it.str(d), false);
-            try @import("event.zig").runEvent(cur, it, text.items);
+            // A handle that the script ended gets no more readings.
+            const e = s.scripts.get(item.handle) orelse continue;
+            const ends = switch (item.reading) {
+                .failure => true,
+                .location => e.ends == .at_location,
+                // Only `request` gives its answer to the script.
+                .permission => if (e.ends == .at_permission) true else continue,
+                else => false,
+            };
+            if (ends) finish(it, item.handle);
+            try run(cur, it, e.script, item.reading);
             ran = true;
         }
     }
+    // The handles past their deadline.
+    const now = if (it.event_host) |h| h.now(h.ctx) else return ran;
+    while (true) {
+        var due: ?u32 = null;
+        var iter = s.scripts.iterator();
+        while (iter.next()) |kv| if (kv.value_ptr.deadline) |d| if (now >= d) {
+            due = kv.key_ptr.*;
+            break;
+        };
+        const h = due orelse break;
+        const e = s.scripts.get(h).?;
+        finish(it, h);
+        try run(cur, it, e.script, .{ .failure = .timeout });
+        ran = true;
+    }
     return ran;
+}
+
+/// Runs `script` with the dict of `r` appended, as one more word.
+fn run(cur: *Interp, it: *Interp, script: []const u8, r: Reading) Error!void {
+    const d = try readingDict(it, r);
+    var text: std.ArrayList(u8) = .empty;
+    try text.appendSlice(it.alloc(), script);
+    try text.append(it.alloc(), ' ');
+    try value.appendElement(it.alloc(), &text, try it.str(d), false);
+    try @import("event.zig").runEvent(cur, it, text.items);
+}
+
+/// Ends the handle `h`: no more scripts, and the host stops it.
+fn finish(it: *Interp, h: u32) void {
+    const s = it.device orelse return;
+    if (!s.scripts.remove(h)) return;
+    if (it.device_host) |host| if (host.stop) |stop| stop(host.ctx, h);
+}
+
+/// Makes a handle that runs `script`, for `start` to give to the host.
+/// `start` gives false when the host cannot; then no handle exists.
+pub fn open(it: *Interp, script: Value, entry: Entry, ctx: anytype, comptime start: fn (@TypeOf(ctx), *Sink, u32) bool) Error!?u32 {
+    const s = try state(it);
+    const h = s.next;
+    s.next += 1;
+    var e = entry;
+    e.script = try it.alloc().dupe(u8, try it.str(script));
+    try s.scripts.put(it.alloc(), h, e);
+    if (!start(ctx, &s.sink, h)) {
+        _ = s.scripts.remove(h);
+        return null;
+    }
+    return h;
+}
+
+/// `cancel HANDLE` of a command whose handles start with `prefix`.
+pub fn cancel(it: *Interp, text: []const u8, prefix: []const u8, code: []const u8) Error!Value {
+    if (!std.mem.startsWith(u8, text, prefix)) return it.failCode(code, "bad handle \"{s}\"", .{text});
+    const h = std.fmt.parseInt(u32, text[prefix.len..], 10) catch return it.failCode(code, "bad handle \"{s}\"", .{text});
+    finish(it, h);
+    return .{ .str = "" };
 }
 
 /// Stops each watch of `it`, when the interpreter ends.
@@ -199,10 +317,25 @@ fn networkDict(it: *Interp, n: Network) Error!Value {
     });
 }
 
-fn readingDict(it: *Interp, r: Reading) Error!Value {
+fn locationDict(it: *Interp, l: Location) Error!Value {
+    var items: std.ArrayList(Value) = .empty;
+    try items.appendSlice(it.alloc(), &.{ .{ .str = "latitude" }, .{ .double = l.latitude }, .{ .str = "longitude" }, .{ .double = l.longitude } });
+    if (l.altitude) |x| try items.appendSlice(it.alloc(), &.{ .{ .str = "altitude" }, .{ .double = x } });
+    if (l.vaccuracy) |x| try items.appendSlice(it.alloc(), &.{ .{ .str = "vaccuracy" }, .{ .double = x } });
+    try items.appendSlice(it.alloc(), &.{ .{ .str = "accuracy" }, .{ .double = l.accuracy } });
+    if (l.speed) |x| try items.appendSlice(it.alloc(), &.{ .{ .str = "speed" }, .{ .double = x } });
+    if (l.course) |x| try items.appendSlice(it.alloc(), &.{ .{ .str = "course" }, .{ .double = x } });
+    try items.appendSlice(it.alloc(), &.{ .{ .str = "time" }, .{ .int = l.time } });
+    return value.newList(it.alloc(), items.items);
+}
+
+pub fn readingDict(it: *Interp, r: Reading) Error!Value {
     return switch (r) {
         .battery => |b| batteryDict(it, b),
         .network => |n| networkDict(it, n),
+        .location => |l| locationDict(it, l),
+        .permission => |p| value.newList(it.alloc(), &.{ .{ .str = "permission" }, .{ .str = @tagName(p) } }),
+        .failure => |f| value.newList(it.alloc(), &.{ .{ .str = "error" }, .{ .str = @tagName(f) } }),
     };
 }
 
@@ -212,7 +345,7 @@ fn milliseconds(it: *Interp, v: Value) Error!u32 {
     return @intCast(n);
 }
 
-fn enumArg(comptime E: type, it: *Interp, v: Value, what: []const u8, names: []const u8) Error!E {
+pub fn enumArg(comptime E: type, it: *Interp, v: Value, what: []const u8, names: []const u8) Error!E {
     const s = try it.str(v);
     return std.meta.stringToEnum(E, s) orelse it.fail("bad {s} \"{s}\": must be {s}", .{ what, s, names });
 }
@@ -257,27 +390,20 @@ fn cmdDevice(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         const what = try enumArg(Watched, it, argv[2], "watch", "battery or network");
         const name = if (what == .battery) "the battery" else "the network state";
         const f = (host orelse return unavailable(it, name)).watch orelse return unavailable(it, name);
-        const s = try state(it);
-        const h = s.next;
-        s.next += 1;
-        const script = try it.alloc().dupe(u8, try it.str(argv[4]));
-        try s.scripts.put(it.alloc(), h, script);
-        if (!f(host.?.ctx, &s.sink, h, what)) {
-            _ = s.scripts.remove(h);
-            return unavailable(it, name);
-        }
+        const Start = struct {
+            f: @TypeOf(f),
+            ctx: ?*anyopaque,
+            what: Watched,
+            fn go(x: @This(), sink: *Sink, h: u32) bool {
+                return x.f(x.ctx, sink, h, x.what);
+            }
+        };
+        const h = try open(it, argv[4], .{ .script = "" }, Start{ .f = f, .ctx = host.?.ctx, .what = what }, Start.go) orelse return unavailable(it, name);
         return .{ .str = try std.fmt.allocPrint(it.alloc(), "device{d}", .{h}) };
     }
     if (eql(u8, sub, "cancel")) {
         if (argv.len != 3) return it.wrongArgs("ztcl::device cancel handle");
-        const text = try it.str(argv[2]);
-        if (!std.mem.startsWith(u8, text, "device")) return it.failCode("ZTCL DEVICE HANDLE", "bad handle \"{s}\"", .{text});
-        const h = std.fmt.parseInt(u32, text["device".len..], 10) catch return it.failCode("ZTCL DEVICE HANDLE", "bad handle \"{s}\"", .{text});
-        const s = it.device orelse return .{ .str = "" };
-        if (s.scripts.remove(h)) {
-            if (host) |hh| if (hh.stop) |stop| stop(hh.ctx, h);
-        }
-        return .{ .str = "" };
+        return cancel(it, try it.str(argv[2]), "device", "ZTCL DEVICE HANDLE");
     }
     return it.failCode("TCL LOOKUP SUBCOMMAND", "unknown or ambiguous subcommand \"{s}\": must be battery, cancel, haptic, network, vibrate, or watch", .{sub});
 }
@@ -315,8 +441,8 @@ const Fake = struct {
         f.watching = handle;
         // The first reading comes at once, as on a phone.
         sink.post(handle, switch (what) {
-            .battery => .{ .battery = .{ .level = 79, .state = .unplugged } },
-            .network => .{ .network = .{ .connected = false } },
+            .battery => Reading{ .battery = .{ .level = 79, .state = .unplugged } },
+            .network => Reading{ .network = .{ .connected = false } },
         });
         return true;
     }
