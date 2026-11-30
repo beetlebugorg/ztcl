@@ -236,7 +236,7 @@ command ztcl::code {
         }
         returns {The list.}
         example {llength [split [ztcl::code help] \n]} 15
-        error {ztcl::code help x} {wrong # args: should be "::ztcl::code::help"} {TCL WRONGARGS}
+        error {ztcl::code help x} {wrong # args: should be "ztcl::code help"} {TCL WRONGARGS}
     }
 
     subcommand script {
