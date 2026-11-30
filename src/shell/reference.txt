@@ -687,6 +687,7 @@ sub: info commands ?PATTERN? | Gives the names of the commands that a script can
 sub: info procs ?PATTERN? | Gives the names of the procs of the current namespace.
 sub: info exists VAR | Tells if a variable has a value.
 sub: info vars ?PATTERN? | Gives the names of the variables that the current scope can read.
+sub: info cmdtype COMMAND | Gives the kind of the implementation of a command.
 sub: info constant VAR | Tells if a variable is a constant of const.
 sub: info consts ?PATTERN? | Gives the names of the visible variables that const made.
 sub: info globals ?PATTERN? | Gives the names of the global variables.
