@@ -25,6 +25,7 @@
 const std = @import("std");
 const interp = @import("../interp.zig");
 const value = @import("../value.zig");
+const dict = @import("../dict.zig");
 const Interp = interp.Interp;
 const Value = value.Value;
 const Error = interp.Error;
@@ -177,7 +178,7 @@ pub const Writer = struct {
             if (eql(head, "object")) {
                 try w.enter();
                 defer w.depth -= 1;
-                const items = try dictItems(it, v);
+                const items = try dict.flatPairs(it, v);
                 try w.byte('{');
                 var i: usize = 0;
                 while (i < items.len) : (i += 2) {
@@ -204,8 +205,8 @@ pub const Writer = struct {
             if (eql(head, "object")) {
                 try w.enter();
                 defer w.depth -= 1;
-                const items = try dictItems(it, v);
-                const fields = try dictItems(it, words[1]);
+                const items = try dict.flatPairs(it, v);
+                const fields = try dict.flatPairs(it, words[1]);
                 try w.byte('{');
                 var first = true;
                 var k: usize = 0;
@@ -297,12 +298,6 @@ fn find(it: *Interp, items: []const Value, key: []const u8) Error!?usize {
         if (eql(try it.str(items[i]), key)) hit = i;
     }
     return hit;
-}
-
-fn dictItems(it: *Interp, v: Value) Error![]const Value {
-    const items = try it.list(v);
-    if (items.len % 2 != 0) return it.failCode("TCL VALUE DICTIONARY", "missing value to go with key", .{});
-    return items;
 }
 
 /// The bytes that need an escape: '"', '\', below 0x20, and 0x7F.

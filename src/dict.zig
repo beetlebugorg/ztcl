@@ -153,6 +153,15 @@ fn lookup(it: *Interp, d: Value, items: []const Value, key: Value) Error!?usize 
     return s.pos;
 }
 
+/// The flat list of keys and values of a dict value, as it is: a key
+/// that comes twice stays twice. For a reader that looks up the last of
+/// a key, with no dict of its own.
+pub fn flatPairs(it: *Interp, v: Value) Error![]const Value {
+    const items = try it.list(v);
+    if (items.len % 2 != 0) return it.failCode("TCL VALUE DICTIONARY", "missing value to go with key", .{});
+    return items;
+}
+
 /// The pairs of a dict value, each key one time. A key that comes twice
 /// keeps its first place and its last value.
 fn pairs(it: *Interp, v: Value) Error![]Value {
