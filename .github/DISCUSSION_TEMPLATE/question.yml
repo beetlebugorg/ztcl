@@ -1,0 +1,19 @@
+title: "[Question] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read [DISCUSSIONS.md](https://github.com/beetlebugorg/ztcl/blob/main/DISCUSSIONS.md) first. The answer can become a change of the page that you read.
+  - type: input
+    id: read
+    attributes:
+      label: What you read first
+      description: The page of the docs, the command reference, or the example.
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: The question
+    validations:
+      required: true

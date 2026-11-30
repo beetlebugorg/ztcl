@@ -1,0 +1,44 @@
+title: "[Idea] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A discussion is a request, not a task: the owner decides which ideas the project takes. Read [DISCUSSIONS.md](https://github.com/beetlebugorg/ztcl/blob/main/DISCUSSIONS.md) first, and search for the idea before you post it.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: Who needs it, and what they do today in its place. Start with the problem, not with the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: surface
+    attributes:
+      label: The Tcl surface
+      description: The commands and the options that you propose, with one example script.
+      render: tcl
+    validations:
+      required: true
+  - type: textarea
+    id: rules
+    attributes:
+      label: What it must not break
+      description: How the idea keeps the sandbox (rule 3 of AGENTS.md), output that depends only on the script and its inputs, and no new dependency.
+    validations:
+      required: true
+  - type: dropdown
+    id: size
+    attributes:
+      label: Size
+      description: Your guess.
+      options:
+        - A small change
+        - A new command
+        - A new module
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: What you tried, and why it does not solve the problem.

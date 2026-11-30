@@ -6,6 +6,8 @@ Read [WRITING.md](WRITING.md) before you write code comments, commits, or PRs. R
 Read [PROCESS.md](PROCESS.md) for the work model: one coordinator, one worker for each platform, and the loop of test and merge.
 Read [docs/dev/architecture.md](docs/dev/architecture.md) before you add or move a file in `src/`. It has the areas, the rules of the layers, and the folder of each kind of feature.
 
+An agent that reports a bug or asks for a feature in a GitHub Discussion follows [DISCUSSIONS.md](DISCUSSIONS.md). A discussion is a request: no work starts from it without the approval of the owner.
+
 Put plans, task lists, reviews, and results in `docs/dev/`. The docs site publishes only the user pages that `tools/build-docs.py` lists.
 
 ## Commands
