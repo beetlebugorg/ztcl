@@ -73,7 +73,7 @@ ztcl is experimental, and its APIs can change in any release. It passes 38,054 o
 
 ## Contributing
 
-A contribution starts in a [Discussion](https://github.com/beetlebugorg/ztcl/discussions): a bug with the smallest script that shows it, or an idea with the use that you have for it. A maintainer makes an issue from the Discussion, and an AI agent of the project does the work of the issue. Do not open an issue or a pull request yourself. [CONTRIBUTING.md](https://beetlebug.org/ztcl/contributing/) has the steps.
+A contribution starts in a [Discussion](https://github.com/beetlebugorg/ztcl/discussions): a bug with the smallest script that shows it, or an idea with the use that you have for it. A maintainer makes an issue from the Discussion, and an AI agent of the project does the work of the issue. Do not open an issue or a pull request yourself. [CONTRIBUTING.md](https://beetlebug.org/ztcl/contributing/) has the steps, and [DISCUSSIONS.md](https://github.com/beetlebugorg/ztcl/blob/main/DISCUSSIONS.md) has what a discussion of a bug, an idea, or a question must give.
 
 ## Contact
 

@@ -2,7 +2,7 @@
 
 A contribution to ztcl starts in GitHub Discussions.
 
-1. Start a [Discussion](https://github.com/beetlebugorg/ztcl/discussions). For a bug, give the smallest script that shows it, the result of ztcl, and the result that you expect. For an idea, give the use that you have for it.
+1. Start a [Discussion](https://github.com/beetlebugorg/ztcl/discussions). For a bug, give the smallest script that shows it, the result of ztcl, and the result that you expect. For an idea, give the use that you have for it. [DISCUSSIONS.md](https://github.com/beetlebugorg/ztcl/blob/main/DISCUSSIONS.md) has the facts that each kind of discussion must give.
 2. A maintainer reads the Discussion and asks questions there. When the work is clear, the maintainer makes an issue from it.
 3. An AI agent of the project does the work of the issue: the code, the tests, and the pull request. A maintainer reviews the pull request and merges it.
 
