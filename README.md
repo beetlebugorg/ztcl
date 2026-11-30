@@ -63,7 +63,7 @@ fib.tcl:2: compute limit reached
 - [Build a program](https://beetlebug.org/ztcl/build/): one native binary for Linux, macOS, or Windows, from any host, with `ztcl build`
 - [Strip a program](https://beetlebug.org/ztcl/strip/): a runtime with only the commands, capabilities, and modules that the scripts use, with `ztcl build --strip`
 - [Embed in Zig](https://beetlebug.org/ztcl/embedding/) and [WebAssembly](https://beetlebug.org/ztcl/webassembly/)
-- [libztcl](docs/libztcl.md): build C programs and Tcl extensions against ztcl, as libtcl8.6
+- [libztcl](https://beetlebug.org/ztcl/libztcl/): build C programs and Tcl extensions against ztcl, as libtcl8.6
 - [Performance](https://beetlebug.org/ztcl/performance/) and the [FAQ](https://beetlebug.org/ztcl/faq/)
 - For contributors: [docs/dev/](docs/dev/README.md) has the plans, the task lists, and the test results.
 
