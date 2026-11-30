@@ -278,9 +278,9 @@ fn cmdBgerror(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const pairs = try it.list(argv[2]);
     if (pairs.len % 2 != 0) return it.fail("missing value to go with key", .{});
     const level = (try option(it, pairs, "-level")) orelse return it.fail("missing return option \"-level\"", .{});
-    if (level.asInt() == null) return it.fail("expected integer but got \"{s}\"", .{try it.str(level)});
+    if (level.asInt() == null) return it.fail("expected integer but got {s}", .{try it.gotText(level)});
     const code_v = (try option(it, pairs, "-code")) orelse return it.fail("missing return option \"-code\"", .{});
-    const code = code_v.asInt() orelse return it.fail("expected integer but got \"{s}\"", .{try it.str(code_v)});
+    const code = code_v.asInt() orelse return it.fail("expected integer but got {s}", .{try it.gotText(code_v)});
     var msg = try it.str(argv[1]);
     switch (code) {
         0 => return Value.empty,

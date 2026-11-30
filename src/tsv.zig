@@ -372,7 +372,7 @@ fn opIncr(it: *Interp, x: Args) Error!Value {
             .int => |i| i,
             else => blk: {
                 const v = try thread.unshare(it, slot.*);
-                break :blk v.asInt() orelse return it.failCode("TCL VALUE NUMBER", "expected integer but got \"{s}\"", .{try it.str(v)});
+                break :blk v.asInt() orelse return it.failCode("TCL VALUE NUMBER", "expected integer but got {s}", .{try it.gotText(v)});
             },
         };
         slot.deinit(h.alloc());

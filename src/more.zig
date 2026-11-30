@@ -329,7 +329,7 @@ pub fn cmdLsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         switch (ctx.mode) {
             .ascii, .nocase, .dictionary => k.s = try it.str(kv),
             .integer => k.i = try it.int(kv),
-            .real => k.f = switch (kv.asNumber() orelse return it.failCode("TCL VALUE NUMBER", "expected floating-point number but got \"{s}\"", .{try it.str(kv)})) {
+            .real => k.f = switch (kv.asNumber() orelse return it.failCode("TCL VALUE NUMBER", "expected floating-point number but got {s}", .{try it.gotText(kv)})) {
                 .int => |n| @floatFromInt(n),
                 .double => |d| d,
                 else => unreachable,
@@ -511,7 +511,7 @@ fn numSpec(t: u8) ?struct { size: usize, big: bool, float: bool } {
 }
 
 fn toDouble(it: *Interp, v: Value) Error!f64 {
-    const n = v.asNumber() orelse return it.fail("expected floating-point number but got \"{s}\"", .{try it.str(v)});
+    const n = v.asNumber() orelse return it.fail("expected floating-point number but got {s}", .{try it.gotText(v)});
     return if (n == .int) @floatFromInt(n.int) else n.double;
 }
 

@@ -733,7 +733,7 @@ const Opts = struct {
 };
 
 fn seconds(it: *Interp, v: Value) Error!i64 {
-    return v.asInt() orelse it.failCode("TCL VALUE INTEGER", "expected integer but got \"{s}\"", .{try it.str(v)});
+    return v.asInt() orelse it.failCode("TCL VALUE INTEGER", "expected integer but got {s}", .{try it.gotText(v)});
 }
 
 fn parseOpts(it: *Interp, args: []const Value, usage: []const u8, allow_format: bool, allow_base: bool) Error!Opts {
@@ -1300,7 +1300,7 @@ fn subAdd(it: *Interp, args: []const Value) Error!Value {
     const z = try zoneOf(it, o.zone);
     const change = changeDate(it, o.locale);
     for (steps.items) |st| {
-        const n = st[0].asInt() orelse return it.failCode("CLOCK badInt", "expected integer but got \"{s}\"", .{try it.str(st[0])});
+        const n = st[0].asInt() orelse return it.failCode("CLOCK badInt", "expected integer but got {s}", .{try it.gotText(st[0])});
         const unit = try it.str(st[1]);
         const u = try std.ascii.allocLowerString(it.alloc(), unit);
         const has = struct {
@@ -1419,7 +1419,7 @@ fn cmdTimerate(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (eql(o, "-overhead")) {
             i += 1;
             if (i >= argv.len) return it.wrongArgs(usage);
-            const n = argv[i].asNumber() orelse return it.fail("expected floating-point number but got \"{s}\"", .{try it.str(argv[i])});
+            const n = argv[i].asNumber() orelse return it.fail("expected floating-point number but got {s}", .{try it.gotText(argv[i])});
             overhead = if (n == .int) @floatFromInt(n.int) else n.double;
             continue;
         }

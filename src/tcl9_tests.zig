@@ -427,3 +427,13 @@ test "const makes a constant in 9.1 mode, and 8.6 mode has no const" {
     try std.testing.expectEqualStrings("1 {invalid command name \"const\"}", try run(&it, "list [catch {const Y 1} m] $m"));
     try std.testing.expectEqualStrings("1", try run(&it, "catch {info consts}"));
 }
+
+test "a number error says a list for a list of more than one element in Tcl 9" {
+    try check(0, &.{
+        .{ "incr x [list 1 2]", "!expected integer but got \"1 2\"", "!expected integer but got a list" },
+        .{ "set a {0x50 0x51}; incr x $a", "!expected integer but got \"0x50 0x51\"", "!expected integer but got a list" },
+        .{ "incr x 1a", "!expected integer but got \"1a\"", "!expected integer but got \"1a\"" },
+        .{ "incr x {  -  }", "!expected integer but got \"  -  \"", "!expected integer but got \"  -  \"" },
+        .{ "incr x {}", "!expected integer but got \"\"", "!expected integer but got \"\"" },
+    });
+}

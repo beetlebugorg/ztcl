@@ -570,7 +570,7 @@ pub fn incrArg(it: *Interp, v: Value) Error!Value {
     if (v == .int) return v;
     const n = try numberOf(it, v);
     if (n) |x| if (x != .double) return x;
-    return it.failCode(if (n != null) "TCL VALUE INTEGER" else "TCL VALUE NUMBER", "expected integer but got \"{s}\"", .{try it.str(v)});
+    return it.failCode(if (n != null) "TCL VALUE INTEGER" else "TCL VALUE NUMBER", "expected integer but got {s}", .{try it.gotText(v)});
 }
 
 /// The sum of two integer arguments.

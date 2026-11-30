@@ -51,7 +51,7 @@ const Kind = enum {
 fn number(it: *Interp, v: Value, comptime kind: Kind) Error!Value {
     const n = (try expr.numberOf(it, v)) orelse {
         const what = if (kind == .float) "floating-point number" else "number";
-        return it.failCode("TCL VALUE NUMBER", "expected " ++ what ++ " but got \"{s}\"", .{try it.str(v)});
+        return it.failCode("TCL VALUE NUMBER", "expected " ++ what ++ " but got {s}", .{try it.gotText(v)});
     };
     if (kind == .float and n == .double and std.math.isNan(n.double)) return notANumber(it);
     return n;
@@ -87,13 +87,13 @@ fn float(it: *Interp, v: Value) Error!f64 {
 /// -2**31 to 2**32-1, with the values above 2**31-1 taken modulo 2**32.
 fn int32(it: *Interp, v: Value) Error!i32 {
     const n = (try expr.numberOf(it, v)) orelse
-        return it.failCode("TCL VALUE NUMBER", "expected integer but got \"{s}\"", .{try it.str(v)});
+        return it.failCode("TCL VALUE NUMBER", "expected integer but got {s}", .{try it.gotText(v)});
     switch (n) {
         .int => |i| {
             if (i < std.math.minInt(i32) or i > std.math.maxInt(u32)) return tooLarge(it);
             return @bitCast(@as(u32, @truncate(@as(u64, @bitCast(i)))));
         },
-        .double => return it.failCode("TCL VALUE INTEGER", "expected integer but got \"{s}\"", .{try it.str(v)}),
+        .double => return it.failCode("TCL VALUE INTEGER", "expected integer but got {s}", .{try it.gotText(v)}),
         else => return tooLarge(it),
     }
 }

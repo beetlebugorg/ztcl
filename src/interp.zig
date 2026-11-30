@@ -2497,7 +2497,7 @@ pub const Interp = struct {
     /// VALUE NUMBER` for text, also the text of a double.
     pub fn failInt(it: *Interp, v: Value) Error {
         const code = if (v == .double) "TCL VALUE INTEGER" else "TCL VALUE NUMBER";
-        return it.failCode(code, "expected integer but got \"{s}\"", .{try it.str(v)});
+        return it.failCode(code, "expected integer but got {s}", .{try it.gotText(v)});
     }
 
     /// `failCode` with an `-errorcode` of the words of `code`, as a list,
@@ -2540,6 +2540,23 @@ pub const Interp = struct {
             it.error_code = try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "VARNAME" }, .{ .str = name } });
         }
         return error.TclError;
+    }
+
+    /// The words of a value that is not a number, for a message such as
+    /// "expected integer but got ...": the value in quotes, or in Tcl 9
+    /// "a list" for a list of more than one element, as `{0x50 0x51}`.
+    /// A pure list or dict with no element is "a list" too. Text that is
+    /// one element, no element, or no valid list keeps its quotes.
+    pub fn gotText(it: *Interp, v: Value) Allocator.Error![]const u8 {
+        if (it.tcl9()) {
+            if (v == .list) {
+                if (v.list.items().len != 1) return "a list";
+            } else if (v == .str and value.listFault(v.str) == null) {
+                const items = it.list(v) catch &.{};
+                if (items.len > 1) return "a list";
+            }
+        }
+        return std.fmt.allocPrint(it.alloc(), "\"{s}\"", .{try it.str(v)});
     }
 
     pub fn wrongArgs(it: *Interp, comptime usage: []const u8) Error {
