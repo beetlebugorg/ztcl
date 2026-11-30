@@ -245,7 +245,7 @@ jobs:
       - name: Run the examples of the module pages
         if: runner.os == 'Linux'
         run: |
-          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl zig-out/bin/ztcl --reference docs/modules/vt.md docs/modules/watch.md docs/i18n.md docs/debug/slow.md docs/learn/*.md
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl zig-out/bin/ztcl --reference docs/modules/vt.md docs/modules/watch.md docs/modules/device.md docs/modules/location.md docs/modules/motion.md docs/i18n.md docs/debug/slow.md docs/learn/*.md
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/ref-coverage.tcl zig-out/bin/ztcl
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl lint
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl selftest
@@ -970,7 +970,7 @@ jobs:
       # request that changes the docs only.
       - name: Run the examples of the module pages
         run: |
-          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl zig-out/bin/ztcl --reference docs/modules/vt.md docs/modules/watch.md docs/i18n.md docs/debug/slow.md docs/learn/*.md
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl zig-out/bin/ztcl --reference docs/modules/vt.md docs/modules/watch.md docs/modules/device.md docs/modules/location.md docs/modules/motion.md docs/i18n.md docs/debug/slow.md docs/learn/*.md
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/ref-coverage.tcl zig-out/bin/ztcl
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl lint
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl selftest
