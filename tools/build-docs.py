@@ -98,6 +98,7 @@ PAGES = [
     ("docs/vm.md", "vm/", "Guide", "Linux guests"),
     ("docs/processes.md", "processes/", "Guide", "Run programs"),
     ("docs/jit.md", "jit/", "Guide", "The JIT"),
+    ("docs/projects.md", "projects/", "Guide", "Projects"),
     ("docs/build.md", "build/", "Guide", "Build a program"),
     ("docs/typesetting.md", "typesetting/", "Guide", "Typesetting in Tcl"),
     ("docs/pdf.md", "pdf/", "Guide", "PDF documents"),
