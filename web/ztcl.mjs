@@ -338,6 +338,9 @@ export class Interp {
   }
 
   // Sets the timer for the next event, or clears it when no event exists.
+  // A timer of setTimeout can fire a little before its time on the clock
+  // `now` (Node 22 fires up to 1 ms early): then no event is due, and the
+  // timer is set again, with no run and no call of onEvents.
   _schedule() {
     if (this._timer !== null) clearTimeout(this._timer);
     this._timer = null;
@@ -346,7 +349,10 @@ export class Interp {
     if (left < 0) return;
     this._timer = setTimeout(() => {
       this._timer = null;
-      const r = this.runEvents();
+      if (!this.h) return;
+      const now = this._now();
+      if (this.x.ztcl_next_event(this.h, now) > 0) return this._schedule();
+      const r = this.runEvents(now);
       if (this.onEvents) this.onEvents(r);
     }, left);
   }

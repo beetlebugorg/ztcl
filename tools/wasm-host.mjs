@@ -280,6 +280,18 @@ ev5.eval("after 20 {puts tick; set w 3}");
 const r5 = await ran;
 check(r5.ok && r5.output === "tick\n" && ev5.eval("set w").result === "3", `setTimeout runs the events (got ${JSON.stringify(r5)})`);
 ev5.close();
+// A timer that fires before its time on the clock `now`, as on Node 22:
+// the clock lags 5 ms behind the timers, so the first fire is early. The
+// timer waits again, and onEvents gets only the run with the event.
+let lag = 0;
+const ev6 = await Interp.create(host, { allow: ["event"], onOutput: () => {}, now: () => Date.now() - lag });
+const calls6 = [];
+const ran6 = new Promise((resolve) => { ev6.onEvents = (r) => { calls6.push(r); resolve(r); }; });
+ev6.eval("after 20 {puts tock; set w 4}");
+lag = 5;
+const r6 = await ran6;
+check(r6.ok && r6.output === "tock\n" && ev6.eval("set w").result === "4" && calls6.length === 1, `an early timer waits for the event (got ${JSON.stringify(calls6)})`);
+ev6.close();
 
 // #85 task 03: `dom on` and `dom off`. The script of each event runs
 // from runEvents with its own compute limit.
