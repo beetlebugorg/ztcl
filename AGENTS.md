@@ -40,6 +40,7 @@ systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -- <command>
 | `node tools/site-course.mjs chromium URL` | Tests the shell of a lesson of the Learn course in a headless Chromium: the Run links, the scroll position, the saved commands, and the sheet on a small screen. |
 | `python3 -I tools/ref-coverage.py zig-out/bin/ztcl` | Checks that each registered command and each subcommand of an ensemble has an entry in the command reference (`docs/reference/`, format in `docs/dev/reference.md`). |
 | `python3 -I tools/doc-examples.py zig-out/bin/ztcl --reference` | Runs the examples of the command reference. |
+| `tests/debug-examples.sh [ztcl]` | Runs the examples of the debugging pages (`examples/debug/`, `docs/debug/`) and checks the lines that the pages show. |
 | `tests/help.sh [ztcl]` | Checks `--help`, `-h`, and an unknown flag of the runner and of each subcommand: the exit code and the first line. |
 | `zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/cli-doc.tcl zig-out/bin/ztcl > docs/cli.md` | Makes the page of the `ztcl` program again from its help texts. Run it after a change of a usage text. CI compares the two. |
 | `tests/tclsh-names.sh [runner]` | Checks the names `tclsh`, `tclsh9.1`, and `tclsh8.6` of the runner through links. |
