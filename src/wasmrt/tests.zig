@@ -129,4 +129,5 @@ test {
 
 test {
     _ = @import("host_tests.zig");
+    _ = @import("host_device_tests.zig");
 }

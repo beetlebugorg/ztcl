@@ -1,5 +1,5 @@
 //! A fixed host of the device APIs (`device.zig`): `ztcl::device`,
-//! `ztcl::location`, and `ztcl::motion` give the same answers in each
+//! `ztcl::location`, `ztcl::motion`, and `ztcl::audio` give the same answers in each
 //! run, with no phone. The runner turns it on with `--fake-device`, so
 //! the examples of the docs run in the doc tests, and an embedder can
 //! give it to its own tests.
@@ -16,6 +16,8 @@
 //!   `interval` apart: the phone lies flat and face up, and turns slowly
 //!   about the vertical axis.
 //! - Vibration and haptics do nothing and succeed.
+//! - Each audio session exists. A sound ends at once with `done`, and a
+//!   sound of `-loop 0` plays until `stop`; the volume changes.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
@@ -33,6 +35,9 @@ pub const host: device.Host = .{
     .locate = locate,
     .motion_has = motionHas,
     .motion = motion,
+    .session = session,
+    .play = play,
+    .volume = volume,
 };
 
 /// The time of the first reading: 2026-01-01 00:00:00 UTC, in
@@ -117,6 +122,19 @@ fn motion(_: ?*anyopaque, sink: *device.Sink, handle: u32, kind: device.MotionKi
             },
         } });
     }
+    return true;
+}
+
+fn session(_: ?*anyopaque, _: device.Session) bool {
+    return true;
+}
+
+fn play(_: ?*anyopaque, sink: *device.Sink, handle: u32, sound: *const device.Sound) bool {
+    if (sound.plays != 0) sink.post(handle, .{ .sound = .done });
+    return true;
+}
+
+fn volume(_: ?*anyopaque, _: u32, _: f32) bool {
     return true;
 }
 

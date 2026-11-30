@@ -45,7 +45,7 @@ pub const modules_list = [_]mods.Module{
         // `ztcl::wasm` and the command of each feature (`host.tcl`).
         .name = "ztcl::wasm::host",
         .version = "0.1",
-        .script = @embedFile("host.tcl") ++ "\n" ++ @embedFile("host_vm.tcl"),
+        .script = @embedFile("host.tcl") ++ "\n" ++ @embedFile("host_vm.tcl") ++ "\n" ++ @embedFile("host_device.tcl"),
     },
 };
 

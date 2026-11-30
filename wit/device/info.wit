@@ -1,0 +1,112 @@
+// The import family `info` of ztcl::wasm::host: the battery, the
+// network state, vibration, and haptics of a phone (ztcl::device), for a
+// WebAssembly module. docs/modules/wasm-device.md has the guide.
+//
+// The package has four interfaces: info, location (location.wit),
+// motion (motion.wit), and audio (audio.wit). The file has the form of
+// a WIT interface, and the module is a core WebAssembly module: the
+// component model is not in use. Each function is one core import
+// `info.NAME`, with `-` as `_` in the name. The host gives the imports
+// only to a module of `ztcl::wasm::host instantiate -grant {info {...}}`,
+// and only when its interpreter has the capability `device`.
+//
+// The core form of each type, as in wit/host/vm.wit:
+//
+//   s32, u32, bool, an enum, a handle   one i32
+//   f64                                 one f64
+//   list<u8>, list<u32> (parameter)     two i32: a pointer and a byte
+//                                       length; a u32 is 4 bytes, little
+//                                       endian
+//   string (parameter)                  two i32: a pointer and a byte
+//                                       length, UTF-8
+//   buffer (result)                     two i32: a pointer and a capacity.
+//                                       The host writes at most the
+//                                       capacity, and the i32 result is
+//                                       the full byte length.
+//
+// Each function but the event readers gives an i32. A value of 0 or more
+// is a result. A negative value is an `error-code`, and `last-error`
+// gives its text.
+//
+// Events: a function that watches takes a callback, a number that the
+// module chooses. At each reading, the host calls the export
+// `app_event(callback)` of the module from the event loop, and in that
+// call `event-f64` and `event-str` read the keys of the reading, as the
+// Tcl command gives them in its dict. A callback of 0 gets no event.
+
+package ztcl:device@0.1.0;
+
+interface info {
+    // A watch, from `watch`. A handle is for one instance, and the host
+    // never gives the same number again in that instance.
+    type handle = s32;
+
+    // The number of the module for the events of a handle.
+    type callback = s32;
+
+    // A range of the memory of the module that the host fills.
+    type buffer = list<u8>;
+
+    enum error-code {
+        // -1: an error of the feature. `last-error` has its text.
+        failed,
+        // -2: a wrong or ended handle.
+        handle,
+        // -3: a byte range outside the memory of the module.
+        memory,
+        // -4: a length above the limit of the grant.
+        too-large,
+        // -5: no answer in time.
+        timeout,
+        // -6: the phone, or the host, has no such service.
+        unavailable,
+        // -7: the count of handles of the grant (-handles).
+        limit,
+        // -8: the user or the OS denied it.
+        denied,
+        // -9: a malformed argument.
+        args,
+        // -10: the module has no export `app_event`.
+        state,
+    }
+
+    enum battery-state { charging, full, unplugged, unknown }
+    enum network-type { wifi, cellular, ethernet, none }
+    enum haptic { light, medium, heavy, success, warning, error }
+    // What `watch` follows.
+    enum watched { battery, network }
+
+    // The text of the last error of the family, for the instance.
+    last-error: func(buf: buffer) -> s32;
+
+    // The charge of the battery in percent, 0 to 100. A phone with no
+    // level, such as the iOS Simulator, gives `unavailable`.
+    battery-level: func() -> s32;
+    // The state of the battery.
+    battery-state: func() -> s32;
+    // The type of the network.
+    network-type: func() -> s32;
+    // The state of the network as bits: 1 connected, 2 metered (a
+    // network that costs), 4 constrained (Low Data Mode of iOS, Data
+    // Saver of Android).
+    network-flags: func() -> s32;
+    // Vibrates: the times in milliseconds, on, off, on, and so on, 1 to
+    // 64 times of 0 to 10,000.
+    vibrate: func(pattern: list<u32>) -> s32;
+    // A haptic feedback of the system.
+    haptic: func(kind: haptic) -> s32;
+    // Follows the battery or the network. Each change is an event with
+    // the keys of `ztcl::device battery` (level, state) or `network`
+    // (connected, type, metered, constrained). The first one comes soon
+    // after the call.
+    watch: func(what: watched, cb: callback) -> handle;
+    // Ends a handle. A handle that ended is no error.
+    cancel: func(h: handle) -> s32;
+
+    // In `app_event`: the number of the key of the reading, 1 or 0 for a
+    // flag, or NaN when the reading has no such number.
+    event-f64: func(key: string) -> f64;
+    // In `app_event`: the text of the key of the reading, such as
+    // `state`. Gives the full byte length, or `args` for no such key.
+    event-str: func(key: string, buf: buffer) -> s32;
+}

@@ -59,7 +59,7 @@ pub const main =
     \\  --time                print the run time of each script: the best run of --repeat
     \\  --repeat N            run each script N times
     \\  --report              print the compute units and the memory at the end
-    \\  --fake-device         fixed answers for ztcl::device, location, and motion
+    \\  --fake-device         fixed answers for ztcl::device, location, motion, and audio
     \\
     \\The collector and the JIT:
     \\  --gc on|off           turn the collector on or off

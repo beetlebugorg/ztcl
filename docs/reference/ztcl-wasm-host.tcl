@@ -22,7 +22,7 @@ command ztcl::wasm::host {
     returns {The result of the subcommand.}
     page modules/wasm-host/
     see {ztcl::wasm}
-    example {ztcl::wasm::host families} vm
+    example {ztcl::wasm::host families} {vm info location motion audio}
     error {ztcl::wasm::host bogus} {unknown subcommand "bogus": must be delete, families, or instantiate} {TCL LOOKUP INDEX subcommand}
     error {ztcl::wasm::host} {wrong # args: should be "ztcl::wasm::host delete|families|instantiate ?arg ...?"} {TCL WRONGARGS}
 
@@ -45,7 +45,7 @@ command ztcl::wasm::host {
             ztcl::wasm memory $w string 0 26
         } {no guest with the handle 9}
         error {ztcl::wasm::host instantiate $m} {missing import "vm" "last_error"} {ZTCL WASM LINK}
-        error {ztcl::wasm::host instantiate $m -grant {tk {}}} {no import family "tk": must be vm} {ZTCL WASM GRANT tk}
+        error {ztcl::wasm::host instantiate $m -grant {tk {}}} {no import family "tk": must be vm, info, location, motion, audio} {ZTCL WASM GRANT tk}
         error {ztcl::wasm::host instantiate} {wrong # args: should be "ztcl::wasm::host instantiate module ?-grant dict? ?option value ...?"} {TCL WRONGARGS}
         option -grant {
             value DICT
@@ -86,7 +86,7 @@ command ztcl::wasm::host {
         summary {Gives the names of the import families of the build.}
         description {The names of the families that `-grant` of `instantiate` can give. This version has the family `vm`.}
         returns {A list of names.}
-        example {ztcl::wasm::host families} vm
+        example {ztcl::wasm::host families} {vm info location motion audio}
         error {ztcl::wasm::host families x} {wrong # args: should be "ztcl::wasm::host families"} {TCL WRONGARGS}
     }
 }

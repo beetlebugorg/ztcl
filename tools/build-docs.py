@@ -120,6 +120,7 @@ PAGES = [
     ("docs/modules/typeset.md", "modules/typeset/", "Modules", "ztcl::typeset"),
     ("docs/modules/wasm.md", "modules/wasm/", "Modules", "ztcl::wasm"),
     ("docs/modules/wasm-host.md", "modules/wasm-host/", "Modules", "ztcl::wasm::host"),
+    ("docs/modules/wasm-device.md", "modules/wasm-device/", "Modules", "The device APIs for WebAssembly"),
     ("docs/modules/text.md", "modules/text/", "Modules", "ztcl::text"),
     ("docs/modules/probe.md", "modules/probe/", "Modules", "ztcl::probe"),
     ("docs/modules/disasm.md", "modules/disasm/", "Modules", "ztcl::disasm"),
