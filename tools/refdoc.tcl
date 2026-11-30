@@ -710,6 +710,15 @@ proc refdoc::examples_html {items kind} {
     return "<pre class=\"$cls\"><code>[string trimright [join $parts "\n"] "\n"]</code></pre>"
 }
 
+# The examples and the errors of one option as one box of the shell.
+proc refdoc::session_box {examples errors} {
+    if {![llength $examples] && ![llength $errors]} { return "" }
+    set parts {}
+    foreach x $examples { lappend parts [session $x example] }
+    foreach x $errors { lappend parts [session $x error] }
+    return "<pre class=\"ref-ex\"><code>[string trimright [join $parts "\n"] "\n"]</code></pre>"
+}
+
 proc refdoc::values_html {id} {
     set out {}
     if {[llength [get $id values]]} {
@@ -741,10 +750,15 @@ proc refdoc::arguments_html {t} {
     foreach a $args {
         set text [inline [get $a summary]]
         if {[has $a description]} { append text " " [inline [get $a description]] }
-        set d [default_html $a [expr {[has $a optional] ? "none" : "required"}]]
-        append rows "<tr id=\"arg-[string tolower [slug [get $a name]]]\"><td><var>[esc [get $a name]]</var></td><td>[esc [get $a type]]</td><td>$d</td><td>$text[values_html $a]</td></tr>"
+        set note ""
+        if {[has $a optional] || [has $a default]} {
+            set note [expr {[has $a default] ? "Optional, default [default_html $a {}]." : "Optional."}]
+            set note " <span class=\"ref-note\">$note</span>"
+        }
+        set type [esc [get $a type]]
+        append rows "<tr id=\"arg-[string tolower [slug [get $a name]]]\"><td><var>[esc [get $a name]]</var>[expr {$type eq "" ? "" : "<span class=\"ref-type\">$type</span>"}]</td><td>$text$note[values_html $a]</td></tr>"
     }
-    return "<h2 id=\"arguments\">Arguments</h2><div class=\"table\"><table class=\"ref-args\"><thead><tr><th>Argument</th><th>Type</th><th>Default</th><th>Description</th></tr></thead><tbody>$rows</tbody></table></div>"
+    return "<h2 id=\"arguments\">Arguments</h2><div class=\"table\"><table class=\"ref-args\"><thead><tr><th>Argument</th><th>Description</th></tr></thead><tbody>$rows</tbody></table></div>"
 }
 
 # The table of the options, and a section for each option with its
@@ -754,7 +768,7 @@ proc refdoc::options_html {t widget} {
     if {![llength $opts]} { return "" }
     set db $widget
     foreach o $opts { if {[has $o dbname]} { set db 1 } }
-    set head "<th>Option</th><th>Type</th><th>Default</th>[expr {$db ? "<th>Database name</th>" : ""}]<th>Summary</th>"
+    set head "<th>Option</th>[expr {$db ? "<th>Database name</th>" : ""}]<th>Summary</th>"
     set rows {}
     set parts {}
     foreach o $opts {
@@ -762,11 +776,19 @@ proc refdoc::options_html {t widget} {
         set t [tag [get $o tcl]]
         set t [expr {$t eq "" ? "" : " $t"}]
         set dbcell [expr {$db ? "<td>[esc [get $o dbname]]</td>" : ""}]
-        append rows "<tr><td><a href=\"#[esc $name]\"><code>[esc $name]</code></a></td><td>[esc [get $o type]]</td><td>[default_html $o none]</td>$dbcell<td>[inline [get $o summary]]$t</td></tr>"
+        set type [get $o type]
+        set typecell [expr {$type eq "" || $type eq "flag" ? "" : "<span class=\"ref-type\">[esc $type]</span>"}]
+        set dnote [expr {[has $o default] ? " <span class=\"ref-note\">Default [default_html $o {}].</span>" : ""}]
+        append rows "<tr><td><a href=\"#[esc $name]\"><code>[esc $name]</code></a>$typecell</td>$dbcell<td>[inline [get $o summary]]$dnote$t</td></tr>"
         set value [expr {[has $o value] ? " [esc [get $o value]]" : ""}]
         set body "<h3 id=\"[esc $name]\"><code>[esc $name]$value</code>$t</h3>"
-        append body "<p class=\"ref-lead\">[inline [get $o summary]]</p>" [blocks [get $o description]] [values_html $o]
-        append body [examples_html [get $o examples] example] [examples_html [get $o errors] error]
+        if {[has $o description]} {
+            append body [blocks [get $o description]]
+        } else {
+            append body "<p>[inline [get $o summary]]</p>"
+        }
+        append body [values_html $o]
+        append body [session_box [get $o examples] [get $o errors]]
         if {![llength [get $o errors]] && [has $o noerrors]} { append body [blocks [get $o noerrors]] }
         if {[llength [get $o see]]} {
             set links {}

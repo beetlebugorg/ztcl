@@ -44,3 +44,13 @@
   .prose .ref-opts td:last-child, .prose .ref-args td:last-child { min-width: 15em; }
 }
 .prose .ref-opts td:first-child, .prose .ref-args td:first-child { white-space: nowrap; }
+
+/* Density: the type of an argument or an option under its name, the
+   optional notes in a quiet color, and a tighter section for each
+   option, with its examples and errors in one box. */
+.prose .ref-type { display: block; margin-top: 2px; font: 12.5px/1.35 var(--sans); color: var(--text-3); white-space: normal; }
+.prose .ref-note { color: var(--text-3); }
+.ref-opt { margin-top: 18px; padding-top: 4px; }
+.ref-opt h3 { margin: 12px 0 6px; font-size: 17px; }
+.prose .ref-opt p { margin: 0 0 8px; }
+.prose .ref-opt pre.ref-ex { margin: 8px 0 4px; padding: 10px 14px; font-size: 13px; line-height: 1.5; }
