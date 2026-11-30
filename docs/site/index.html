@@ -171,7 +171,8 @@ Each command can use 10,000,000 compute units.
 
     </div>
     <div class="benchtabs" role="tablist" aria-label="Task family" hidden>
-      <button role="tab" data-fam="data" aria-selected="true">Data formats</button>
+      <button role="tab" data-fam="summary" aria-selected="true">Summary</button>
+      <button role="tab" data-fam="data">Data formats</button>
       <button role="tab" data-fam="text">Text</button>
       <button role="tab" data-fam="sort">Sort</button>
       <button role="tab" data-fam="net">Network</button>
@@ -179,6 +180,7 @@ Each command can use 10,000,000 compute units.
       <button role="tab" data-fam="micro">Micro</button>
     </div>
     <div class="benchstack">
+    <figure class="benchfig" data-fam="summary"><a href="assets/bench/summary-light.svg" title="Open the chart at full size"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/bench/summary-dark.svg"><img src="assets/bench/summary-light.svg" alt="The speed of ztcl, Python, Go, and Zig against tclsh 8.6 on each of the 14 tasks, on a log scale" loading="eager" decoding="sync"></picture></a></figure>
     <figure class="benchfig" data-fam="data"><a href="assets/bench/data-light.svg" title="Open the chart at full size"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/bench/data-dark.svg"><img src="assets/bench/data-light.svg" alt="Bar charts of wall clock milliseconds for base64, JSON, and CSV in ztcl, ztcl with no JIT, tclsh, Python, Go, and Zig" loading="eager" decoding="sync"></picture></a></figure>
     <figure class="benchfig" data-fam="text"><a href="assets/bench/text-light.svg" title="Open the chart at full size"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/bench/text-dark.svg"><img src="assets/bench/text-light.svg" alt="Bar charts of wall clock milliseconds for the web log, word frequency, string formatting, and template tasks in each language" loading="eager" decoding="sync"></picture></a></figure>
     <figure class="benchfig" data-fam="sort"><a href="assets/bench/sort-light.svg" title="Open the chart at full size"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/bench/sort-dark.svg"><img src="assets/bench/sort-light.svg" alt="Bar charts of wall clock milliseconds to read and sort 1,000,000 integers and 1,000,000 strings in each language" loading="eager" decoding="sync"></picture></a></figure>
@@ -322,7 +324,7 @@ Each command can use 10,000,000 compute units.
   stack.classList.add("tabbed");
   tabs.hidden = false;
   tabs.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) show(b.dataset.fam); });
-  show("data");
+  show("summary");
 })();
 </script>
 <script type="module" src="assets/shell.js"></script>

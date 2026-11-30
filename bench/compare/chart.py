@@ -2,9 +2,19 @@
 """Makes the charts of the comparison benchmarks from results.tsv.
 
 Run: python3 -I bench/compare/chart.py [OUT_DIR [RESULTS]]
+     python3 -I bench/compare/chart.py --markdown [RESULTS]
 
-It writes FAMILY-light.svg and FAMILY-dark.svg for each task family to
-OUT_DIR (default: docs/site/bench/). Each chart has one group of
+It writes summary-light.svg and summary-dark.svg, and FAMILY-light.svg
+and FAMILY-dark.svg for each task family, to OUT_DIR (default:
+docs/site/bench/). With --markdown, it prints the table of
+docs/performance.md and the summary lines of the home page.
+
+The summary chart has one row for each task. The scale is the speed
+against tclsh, on a log axis: the time of tclsh divided by the time of
+the language, or the requests per second of the language divided by
+those of tclsh. The bar is ztcl, and a gray mark is Python, Go, or Zig.
+
+Each family chart has one group of
 horizontal bars for each task, with one bar for each language, the
 fastest first. A bar is the median, and its value is at its end. The
 ztcl bar has the accent color, and the other bars are gray. Each scale
@@ -13,7 +23,9 @@ the next one, the scale fits the other bars, and the largest bar ends
 in a break mark with its value. It uses only the standard library of
 Python.
 """
+import math
 import os
+import statistics
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -66,6 +78,32 @@ ROW = 21
 HEAD = 26
 GAP = 18
 TOP = 58
+
+# The short names of the tasks, for the summary chart and the table.
+SHORT = {
+    "base64": "base64, 16 MiB",
+    "json": "JSON, 25 MB",
+    "csv": "CSV, 1,000,000 rows",
+    "weblog": "Web log regex",
+    "wordfreq": "Word frequency",
+    "strfmt": "Format 1,000,000 lines",
+    "template": "HTML template",
+    "sort_int": "Sort integers",
+    "sort_str": "Sort strings",
+    "http": "HTTP server",
+    "tls": "20 TLS 1.3 connections",
+    "hello": "Hello world",
+    "fib": "Micro: fib(30)",
+    "nbody": "Micro: n-body",
+}
+
+# The tasks that the summary lines count as real-world tasks.
+REAL = ["base64", "json", "csv", "weblog", "wordfreq", "strfmt", "template",
+        "sort_int", "sort_str", "http", "tls"]
+
+# The marks of the other languages on the summary chart.
+MARKS = [("python", "Python", "circle"), ("go", "Go", "diamond"), ("zig", "Zig", "square")]
+
 
 def load(path):
     rows, env, missing = {}, {}, {}
@@ -157,10 +195,162 @@ def svg(theme, fam, title, tasks, env, missing):
     return "\n".join(out) + "\n"
 
 
+def speedup(task, data, lang):
+    """Gives the speed of LANG against tclsh, or None."""
+    a, b = data.get(lang), data.get("tclsh")
+    if a is None or b is None:
+        return None
+    if a["unit"] == "req/s":
+        return a["med"] / b["med"]
+    return b["med"] / a["med"]
+
+
+def log_ticks(lo, hi):
+    """Gives the 1-2-5 ticks from just under LO to just over HI."""
+    seq = [m * 10 ** e for e in range(-3, 5) for m in (1, 2, 5)]
+    a = max(v for v in seq if v <= lo)
+    b = min(v for v in seq if v >= hi)
+    return [v for v in seq if a <= v <= b]
+
+
+def ratio(v):
+    if v >= 100:
+        return "%d×" % round(v)
+    return ("%.1f" % v) + "×"
+
+
+def mark(shape, x, y, r):
+    if shape == "circle":
+        return f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}"'
+    if shape == "diamond":
+        return f'<path d="M{x:.1f} {y - r - 1:.1f}L{x + r + 1:.1f} {y:.1f}L{x:.1f} {y + r + 1:.1f}L{x - r - 1:.1f} {y:.1f}Z"'
+    return f'<rect x="{x - r:.1f}" y="{y - r:.1f}" width="{2 * r}" height="{2 * r}"'
+
+
+def summary_svg(theme, rows, env, missing):
+    """The summary chart: one row for each task, the speed against tclsh."""
+    t = THEMES[theme]
+    tasks = {}
+    for fam in rows.values():
+        tasks.update(fam)
+    names = [k for k in TITLES if k in tasks]
+    vals = [speedup(k, tasks[k], l) for k in names for l in ["ztcl"] + [m[0] for m in MARKS]]
+    vals = [v for v in vals if v] + [1.0]
+    ticks = log_ticks(min(vals), max(vals))
+    lx, rx = 170, W - 60
+    def px(v):
+        return lx + (rx - lx) * (math.log10(v) - math.log10(ticks[0])) / (math.log10(ticks[-1]) - math.log10(ticks[0]))
+    top = TOP + 50
+    bottom = top + len(names) * ROW
+    H = bottom + 50
+    font = "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
+    runs = sorted({d["n"] for k in names for d in tasks[k].values()})
+    rr = "%d" % runs[0] if len(runs) == 1 else "%d to %d" % (runs[0], runs[-1])
+    cpu = env.get("cpu", "").split(",")[0].replace("(R)", "").replace("(TM)", "").split(" CPU @")[0]
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" font-family="{font}" role="img">',
+           '<title>The speed of ztcl, Python, Go, and Zig against tclsh 8.6 on each task</title>',
+           f'<rect width="{W}" height="{H}" fill="{t["bg"]}"/>',
+           f'<text x="0" y="20" font-size="19" font-weight="700" fill="{t["fg"]}">Speed against tclsh 8.6</text>',
+           f'<text x="0" y="40" font-size="12" fill="{t["muted"]}">Times as fast as tclsh, on a log scale. To the right is faster. The median of {rr} runs. {esc(cpu)}, {esc(env.get("date", "")[:10])}.</text>']
+    # The legend.
+    ly = TOP + 8
+    out.append(f'<rect x="0" y="{ly - 10}" width="22" height="{BAR - 4}" fill="{t["ztcl"]}"/>')
+    out.append(f'<text x="28" y="{ly}" font-size="13" font-weight="600" fill="{t["fg"]}">ztcl</text>')
+    x = 70
+    for lang, label, shape in MARKS:
+        out.append(mark(shape, x + 4, ly - 4, 4) + f' fill="{t["muted"]}"/>')
+        out.append(f'<text x="{x + 13}" y="{ly}" font-size="13" fill="{t["muted"]}">{label}</text>')
+        x += 26 + 7 * len(label)
+    out.append(f'<line x1="{x + 4}" y1="{ly - 11}" x2="{x + 4}" y2="{ly + 2}" stroke="{t["fg"]}" stroke-width="1.5"/>')
+    out.append(f'<text x="{x + 12}" y="{ly}" font-size="13" fill="{t["muted"]}">tclsh, 1×</text>')
+    for v in ticks:
+        xx = px(v)
+        out.append(f'<line x1="{xx:.1f}" y1="{top - 4}" x2="{xx:.1f}" y2="{bottom}" stroke="{t["bar"]}" stroke-width="1" stroke-opacity="0.6"/>')
+        out.append(f'<text x="{xx:.1f}" y="{top - 9}" font-size="11" text-anchor="middle" fill="{t["muted"]}">{"%g" % v}×</text>')
+    for i, k in enumerate(names):
+        y = top + i * ROW + ROW / 2
+        out.append(f'<text x="{lx - 10}" y="{y + 4:.1f}" font-size="13" text-anchor="end" fill="{t["fg"]}">{esc(SHORT.get(k, k))}</text>')
+        r = speedup(k, tasks[k], "ztcl")
+        if r is None:
+            why = "tclsh n/a" if (k, "tclsh") in missing or "tclsh" not in tasks[k] else "ztcl n/a"
+            out.append(f'<text x="{px(1) + 6:.1f}" y="{y + 4:.1f}" font-size="12" fill="{t["muted"]}">{why}</text>')
+            continue
+        x0, x1 = sorted((px(1), px(r)))
+        out.append(f'<rect x="{x0:.1f}" y="{y - BAR / 2:.1f}" width="{max(x1 - x0, 2):.1f}" height="{BAR}" fill="{t["ztcl"]}"/>')
+        for lang, label, shape in MARKS:
+            v = speedup(k, tasks[k], lang)
+            if v:
+                out.append(mark(shape, px(v), y, 4) + f' fill="{t["muted"]}" stroke="{t["bg"]}" stroke-width="1.5"/>')
+        out.append(f'<text x="{rx + 10}" y="{y + 4:.1f}" font-size="12" font-weight="600" fill="{t["fg"]}">{ratio(r)}</text>')
+    out.append(f'<line x1="{px(1):.1f}" y1="{top - 4}" x2="{px(1):.1f}" y2="{bottom}" stroke="{t["fg"]}" stroke-width="1.5"/>')
+    out.append(f'<text x="0" y="{bottom + 24}" font-size="12" fill="{t["muted"]}">The number at the right is ztcl against tclsh. The family charts have the times. Data: bench/compare/results.tsv.</text>')
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def compare(a, b, unit):
+    """Gives 1 when A is faster than B, -1 when slower, and 0 when their
+    interquartile ranges overlap."""
+    if a["q3"] >= b["q1"] and b["q3"] >= a["q1"]:
+        return 0
+    faster = a["med"] > b["med"] if unit == "req/s" else a["med"] < b["med"]
+    return 1 if faster else -1
+
+
+def markdown(rows, env, missing):
+    """Prints the table of docs/performance.md and the summary lines."""
+    tasks = {}
+    for fam in rows.values():
+        tasks.update(fam)
+    names = [k for k in TITLES if k in tasks]
+    def ver(key, n):
+        v = env.get(key, "").split(",")[0].split()
+        return " ".join(v[:n]) if v else key
+    head = ["Task", "ztcl", "tclsh", "ztcl vs tclsh", "Python", "Go", "Zig"]
+    print("| " + " | ".join(head) + " |")
+    print("|---|" + "---:|" * (len(head) - 1))
+    for k in names:
+        d = tasks[k]
+        unit = next(iter(d.values()))["unit"]
+        cell = lambda l: fmt(d[l]["med"]) if l in d else "n/a"
+        r = speedup(k, d, "ztcl")
+        name = SHORT.get(k, k) + (", requests/s" if unit == "req/s" else "")
+        print("| %s | %s | %s | %s | %s | %s | %s |" % (
+            name, cell("ztcl"), cell("tclsh"), ("**%s**" % ratio(r)) if r else "n/a",
+            cell("python"), cell("go"), cell("zig")))
+    print()
+    real = [k for k in REAL if k in tasks and "ztcl" in tasks[k]]
+    def count(lang):
+        n = [compare(tasks[k]["ztcl"], tasks[k][lang], tasks[k]["ztcl"]["unit"]) for k in real if lang in tasks[k]]
+        return n.count(1), n.count(-1), n.count(0), len(n)
+    rs = [(speedup(k, tasks[k], "ztcl"), k) for k in real if speedup(k, tasks[k], "ztcl")]
+    w, l, e, n = count("tclsh")
+    med = statistics.median(r for r, _ in rs) if rs else 0
+    hi, lo = max(rs), min(rs)
+    print("- **Against tclsh:** faster on %d of %d real-world tasks, %s at the median, from %s (%s) to %s (%s)."
+          % (w, n, ratio(med), ratio(lo[0]), SHORT[lo[1]], ratio(hi[0]), SHORT[hi[1]]))
+    for lang, label, _ in MARKS:
+        w, l, e, n = count(lang)
+        tie = ", with overlap on %d" % e if e else ""
+        print("- **Against %s:** ztcl is faster on %d of %d and slower on %d%s." % (label, w, n, l, tie))
+    runs = sorted({d["n"] for k in names for d in tasks[k].values()})
+    rr = "%d" % runs[0] if len(runs) == 1 else "%d to %d" % (runs[0], runs[-1])
+    print("- %s, %s, the median of %s %s of each program." % (
+        env.get("cpu", "").split(",")[0], env.get("date", "")[:10], rr, "run" if rr == "1" else "runs"))
+
+
 def main():
+    if sys.argv[1:2] == ["--markdown"]:
+        markdown(*load(sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, "results.tsv")))
+        return
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "docs", "site", "bench")
     rows, env, missing = load(sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, "results.tsv"))
     os.makedirs(out, exist_ok=True)
+    for theme in THEMES:
+        path = os.path.join(out, f"summary-{theme}.svg")
+        with open(path, "w") as f:
+            f.write(summary_svg(theme, rows, env, missing))
+        print(path)
     for fam, title in FAMILIES:
         if fam not in rows:
             continue

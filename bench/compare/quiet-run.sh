@@ -1,0 +1,58 @@
+#!/bin/sh
+# Runs the comparison benchmarks and the micro benchmarks of the site in
+# one quiet window, then makes the charts and prints the summary.
+#
+#   bench/compare/quiet-run.sh --ztcl PATH --tcl-deps DIR [RUN.PY FLAGS]
+#
+# It builds no ztcl. Give a ReleaseFast runner with --ztcl. --tcl-deps is
+# the folder of tcllib and tcltls for the json and tls tasks of tclsh.
+# Other flags go to run.py, such as --taskset 2 --taskset-aux 3,
+# --rounds 15, or --force.
+#
+# The steps:
+#   1. run.py --check: small inputs, one round, the outputs must agree.
+#      It also builds the Go and Zig programs and makes the inputs.
+#   2. run.py: the pre-flight check, a warm-up round, and the rounds.
+#   3. chart.py: the SVG charts in docs/site/bench/.
+#   4. chart.py --markdown: the table of docs/performance.md and the
+#      summary lines, in bench/compare/.work/summary.md.
+#   5. tools/bench-site.py: the micro benchmark tables, in
+#      bench/compare/.work/site-tables.md.
+# SPDX-License-Identifier: BSD-2-Clause
+set -eu
+
+ztcl=
+deps=
+tclsh=$(command -v tclsh || echo tclsh)
+while [ $# -gt 0 ]; do
+    case $1 in
+        --ztcl) ztcl=$2; shift 2 ;;
+        --tcl-deps) deps=$2; shift 2 ;;
+        --tclsh) tclsh=$2; shift 2 ;;
+        -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) break ;;
+    esac
+done
+if [ -z "$ztcl" ] || [ -z "$deps" ]; then
+    echo "usage: $0 --ztcl PATH --tcl-deps DIR [RUN.PY FLAGS]" >&2
+    exit 2
+fi
+ztcl=$(realpath "$ztcl")
+deps=$(realpath "$deps")
+cd "$(dirname "$0")/../.."
+work=bench/compare/.work
+mkdir -p "$work"
+
+start=$(date +%s)
+python3 -I bench/compare/run.py --check --ztcl "$ztcl" --tclsh "$tclsh" --tcl-deps "$deps"
+python3 -I bench/compare/run.py --ztcl "$ztcl" --tclsh "$tclsh" --tcl-deps "$deps" "$@"
+python3 -I bench/compare/chart.py
+python3 -I bench/compare/chart.py --markdown > "$work/summary.md"
+python3 -I tools/bench-site.py --ztcl "$ztcl" --tclsh "$tclsh" --out "$work/site-tables.md"
+end=$(date +%s)
+
+cat "$work/summary.md"
+echo
+echo "The micro benchmark tables: $work/site-tables.md"
+echo "The results: bench/compare/results.tsv. The charts: docs/site/bench/."
+echo "Run time: $(( (end - start) / 60 )) minutes."
