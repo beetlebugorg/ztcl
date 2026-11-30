@@ -1,6 +1,6 @@
 # ztcl
 
-**Tcl, reborn.** The scripting language you know, rebuilt in Zig. It's fast, safe by default, and ships your script as a single file. Your Tcl scripts still run. ztcl is in beta: the [releases](https://github.com/beetlebugorg/ztcl/releases) page has the newest version.
+**Modern Tcl for the AI era.** [Nearly twice as fast as tclsh](https://beetlebug.org/ztcl/performance/). Safe by default, and each script ships as one file. ztcl is in beta: the [releases](https://github.com/beetlebugorg/ztcl/releases) page has the newest version.
 
 **Docs:** https://beetlebug.org/ztcl/ · **Playground:** https://beetlebug.org/ztcl/playground/
 
