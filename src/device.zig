@@ -29,6 +29,11 @@
 //! `serve` checks the deadlines on the clock of the event loop, runs the
 //! script with `{error timeout}`, and stops the handle at the host.
 //!
+//! A handle of `ztcl::location` can end by itself: `get` at its reading,
+//! `request` at its answer, and each one at an error or at its deadline.
+//! `serve` checks the deadlines on the clock of the event loop, runs the
+//! script with `{error timeout}`, and stops the handle at the host.
+//!
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const interp = @import("interp.zig");
