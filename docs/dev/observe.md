@@ -109,11 +109,11 @@ Three states of the interaction:
 
 ## 4. Data model (version 1)
 
-The tree is program → interpreters → threads, isolates, and guests → procs. The table gives the source of each field. "New" marks a counter to add.
+The tree is program → interpreters → threads, isolates, guests, and WebAssembly instances → procs. The table gives the source of each field. "New" marks a counter to add.
 
 | Field | Source today |
 |---|---|
-| Thread state, name; command, proc stack | `thread.zig` `Worker` (`name`, `hasFlag`); `infoframe.zig` frames. New: a slot that the interpreter publishes at the check of the compute limit |
+| Thread state, name; command, proc stack | `thread.zig` `Worker` (`name`, `hasFlag`); the frames of `Interp.frame`. Done in stage 1: `observehook.zig` `Slot`, which the interpreter writes in `memPoint` when the service asks |
 | Compute units, CPU and wall time | `Interp.compute_limit` (`interp.zig`), `meter.zig` `Counts.units`, `cpu_ns`, `wall_ns`, `meter.cpuNs` |
 | Memory, peak, limit; capabilities | `Interp.counter.used`, `counter.mem_peak`, `Interp.mem_limit` (as `--report`, `src/cli/main.zig` `report`); `caps.zig` `Capability` |
 | JIT totals | `jit.zig` `Stats` (`compiled`, `tier2`, `exits`, `code_bytes`). New: the tier and the exits of each proc |
@@ -131,8 +131,15 @@ The tree is program → interpreters → threads, isolates, and guests → procs
 | ztk frame stages | `ztk/src/stats.zig` `Stage` ring (events, style, layout, paint, render) |
 | ztk tree, input, dirty widgets, renderer | `ztk/src/snapshot.zig` (`ztk::tree`), `debugtrace.zig` records, `render/renderer.zig` |
 | ztk draw counts, GPU memory | New, in each renderer |
+| WebAssembly instances: handle, module, memory pages and their most, engine (JIT or interpreter) | `wasmrt/cmd.zig` `State.insts` and `exec.Instance.memory`, written into the slot of the interpreter (stage 1) |
+| WebAssembly work: calls of `ztcl::wasm call`, calls of the module to Tcl (imports), traps | Done in stage 1: `calls`, `host_calls`, and `traps` of `wasmrt/cmd.zig` `Rec`. New: the count and the time of each export by name, and of each import by `family.fn` |
+| WebAssembly boundary: each import call with its args as text and its error, the grant of `ztcl::wasm::host` (tk, native, device, vm) | New: a stream of the `log` topic from `hostRun`, and the families of the grant |
+| WebAssembly faults: the function index or name and the offset of a trap, a hit of `-limit` | New: `engineError` keeps the function and the offset |
+| WebAssembly audio: the time of a DSP callback against its budget | New, with the audio engine |
 
 Logs, probe records, and trace records are one stream of events with a time and the id of a node.
+
+A WebAssembly instance is a node under its interpreter. The service has no node inside a WebAssembly build of ztcl itself: that build has no service (section 3). The screen "WebAssembly" of `ztcl top` and of the ztk panel lists the instances, and the detail of one has its exports and imports with their counts, and a chart of its call rate.
 
 ## 5. Protocol
 

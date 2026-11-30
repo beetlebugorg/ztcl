@@ -1181,6 +1181,9 @@ pub const Interp = struct {
     /// The thread of this interpreter when the capability `thread` is
     /// on. Only the top interpreter of a thread has it.
     worker: ?*thread_mod.Worker = null,
+    /// The text that the interpreter publishes for the observe service:
+    /// its stack of procs and its WebAssembly instances (`observehook.zig`).
+    observe_slot: @import("observehook.zig").Slot = .{},
     /// The limits of the threads. The embedder sets them before it turns
     /// the capability `thread` on.
     thread_limits: thread_mod.Limits = .{},
@@ -1256,6 +1259,8 @@ pub const Interp = struct {
     /// that the collector reads.
     pub noinline fn memPoint(it: *Interp, vm_point: bool) Error!void {
         @branchHint(.cold);
+        // A request of the observe service took this path.
+        @import("observehook.zig").publish(it);
         const heap_mod = @import("heap.zig");
         const h = it.heap;
         var root = it;
