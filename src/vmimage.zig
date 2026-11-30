@@ -138,13 +138,6 @@ fn trusted(extra: []const Key, key: [32]u8) ?Key {
     return null;
 }
 
-fn putStr(h: *Sha512, s: []const u8) void {
-    var n: [4]u8 = undefined;
-    std.mem.writeInt(u32, &n, @intCast(s.len), .big);
-    h.update(&n);
-    h.update(s);
-}
-
 /// Checks the SSH signature `sig_text` of `message`, and gives the key
 /// that signed it. `extra` is the keys of the embedder.
 pub fn verifySignature(a: Allocator, extra: []const Key, message: []const u8, sig_text: []const u8) Error!Key {

@@ -196,11 +196,6 @@ pub const Shell = struct {
         return out.toOwnedSlice(s.a);
     }
 
-    fn freeItems(s: *Shell, items: [][]u8) void {
-        for (items) |x| s.a.free(x);
-        s.a.free(items);
-    }
-
     fn isComplete(ctx: ?*anyopaque, t: []const u8) bool {
         const s: *Shell = @ptrCast(@alignCast(ctx.?));
         var arena = std.heap.ArenaAllocator.init(s.a);

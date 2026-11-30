@@ -440,7 +440,11 @@ pub fn main(init: std.process.Init) !void {
         defer walker.deinit();
         while (try walker.next(io)) |e| {
             if (e.kind != .file or !std.mem.endsWith(u8, e.basename, ".zig")) continue;
-            try paths.append(a, try std.mem.concat(a, u8, &.{ src, "/", e.path }));
+            // The walker of Windows gives `\` between the names, and the
+            // areas, the imports, and the report use `/`.
+            const path = try std.mem.concat(a, u8, &.{ src, "/", e.path });
+            std.mem.replaceScalar(u8, path, '\\', '/');
+            try paths.append(a, path);
         }
     }
     std.mem.sort([]const u8, paths.items, {}, lessStr);

@@ -92,12 +92,6 @@ fn expectOf(t: Value) Expect {
     return std.meta.stringToEnum(Expect, str(t, "result")) orelse .invalid;
 }
 
-fn hasFlag(t: Value, flag: []const u8) bool {
-    const f = field(t, "flags") orelse return false;
-    for (f.array.items) |x| if (x == .string and std.mem.eql(u8, x.string, flag)) return true;
-    return false;
-}
-
 fn aeadCase(comptime A: type, a: std.mem.Allocator, t: Value) !bool {
     const key = try hex(a, t, "key");
     const iv = try hex(a, t, "iv");
