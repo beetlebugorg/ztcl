@@ -473,8 +473,11 @@ proc ::msgcat::mcforgetpackage {} {
     return
 }
 
-# The first locale of the environment, else c.
-apply {{} {
+# Sets the locale to the first locale of the environment, else c, as
+# the start of msgcat in Tcl. The runner calls it again after it fills
+# the array env (a program with a name of tclsh), since the capability
+# clock loads this file before.
+proc ::msgcat::InitLocale {} {
     foreach v {LC_ALL LC_MESSAGES LANG} {
         if {[info exists ::env($v)] && $::env($v) ne ""} {
             ::msgcat::mclocale [::msgcat::ConvertLocale $::env($v)]
@@ -482,4 +485,5 @@ apply {{} {
         }
     }
     ::msgcat::mclocale c
-}}
+}
+::msgcat::InitLocale
