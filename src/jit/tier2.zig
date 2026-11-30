@@ -91,6 +91,37 @@ pub const LoopPlan = struct {
     pub fn slotIndex(p: *const LoopPlan, slot: u32) usize {
         return p.index(slot).?;
     }
+
+    /// The kinds of the stack places before instruction `pc`.
+    pub fn stackKinds(p: *const LoopPlan, pc: u32) []const Kind {
+        return p.kinds[pc - p.head];
+    }
+
+    /// The kind of stack place `k` before instruction `pc`: `any` past
+    /// the places that the plan knows.
+    pub fn kindAt(p: *const LoopPlan, pc: u32, k: u32) Kind {
+        const ks = p.stackKinds(pc);
+        return if (k < ks.len) ks[k] else .any;
+    }
+
+    /// True when instruction `pc` is in the loop.
+    pub fn contains(p: *const LoopPlan, pc: u32) bool {
+        return pc >= p.head and pc <= p.back;
+    }
+
+    /// True when the instruction after `pc` is `op`, in the loop, and no
+    /// jump of the loop goes to it (`targets`, from `head`).
+    pub fn nextIs(p: *const LoopPlan, code: *const vm.Code, targets: []const bool, pc: u32, op: vm.Op) bool {
+        const nx = pc + 1;
+        if (nx > p.back or targets[nx - p.head]) return false;
+        return code.ins[nx].op == op;
+    }
+
+    /// True when instruction `pc` calls no helper (`noCall`).
+    pub fn noCallAt(p: *const LoopPlan, code: *const vm.Code, pc: u32) bool {
+        const k = pc - p.head;
+        return noCall(code.ins[pc], p.kinds[k], p.slot_kinds[k], p);
+    }
 };
 
 /// The second successor of an instruction, or null.
