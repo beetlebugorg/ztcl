@@ -136,7 +136,7 @@ def group(y0, task, data, missing, t):
 def svg(theme, fam, title, tasks, env, missing):
     t = THEMES[theme]
     names = [k for k in TITLES if k in tasks]
-    font = "IBM Plex Sans, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
+    font = "Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
     runs = sorted({d["n"] for tk in tasks.values() for d in tk.values()})
     rr = "%d" % runs[0] if len(runs) == 1 else "%d to %d" % (runs[0], runs[-1])
     body, y = [], TOP

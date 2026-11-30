@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="215" viewBox="0 0 720 215" font-family="IBM Plex Sans, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="215" viewBox="0 0 720 215" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" role="img">
 <title>Startup: ztcl against Tcl 8.6, Python, Go, and Zig</title>
 <rect width="720" height="215" fill="#f8f4ea"/>
 <text x="0" y="20" font-size="19" font-weight="700" fill="#2a2721">Startup</text>
