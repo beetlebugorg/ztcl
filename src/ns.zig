@@ -291,7 +291,8 @@ fn ensembleCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 tried_unknown = true;
                 var words: std.ArrayList(Value) = .empty;
                 try words.appendSlice(a, try it.list(e.unknown.?));
-                try words.append(a, argv[0]);
+                // The handler gets the full name of the ensemble, as in Tcl.
+                try words.append(a, .{ .str = try std.fmt.allocPrint(a, "::{s}", .{std.mem.trimStart(u8, self.name, ":")}) });
                 try words.appendSlice(a, params);
                 try words.append(a, argv[1 + np]);
                 try words.appendSlice(a, rest);
