@@ -56,6 +56,7 @@ pub const table = [_]Feature{
     .{ .name = "vm", .kind = .capability, .capability = "vm", .commands = &.{"ztcl::vm"} },
     .{ .name = "meter", .kind = .capability, .capability = "meter", .commands = &.{ "ztcl::meter", "ztcl::gc" } },
     .{ .name = "notify", .kind = .capability, .capability = "notify", .commands = &.{"ztcl::notify"} },
+    .{ .name = "device", .kind = .capability, .capability = "device", .commands = &.{"ztcl::device"} },
     .{ .name = "watch", .kind = .capability, .capability = "file", .commands = &.{"ztcl::watch"} },
     .{ .name = "registry", .kind = .capability, .capability = "registry", .commands = &.{"ztcl::win::registry"} },
     .{ .name = "credential", .kind = .capability, .capability = "credential", .commands = &.{"ztcl::win::credential"} },

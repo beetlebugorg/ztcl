@@ -19,6 +19,7 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [ztcl::watch](watch.md) | Gives the changes of the files below a folder. | `file` | Linux, macOS, x86-64 Windows |
 | [ztcl::open](open.md) | Opens a URL or a file in the default app of the system. | `launch` | macOS, Windows; Linux with a host callback |
 | [ztcl::notify](notify.md) | Shows a notification of the system. | `notify` | macOS; the others with a host callback |
+| [ztcl::device](device.md) | Gives the vibration, the haptics, the battery, and the network state of a phone. | `device` | with a host callback: ztk on Android and iOS |
 | [ztcl::vm](vm.md) | Starts a small Linux guest on the hypervisor of the host. | `vm` | macOS |
 | [ztcl::meter](meter.md) | Counts the compute units, the time, the memory, and the I/O of threads, for billing. | `meter` | each target with threads |
 | [ztcl::gc](gc.md) | Gives the counts of the collector: the pauses, the times, the bytes of the heap, and the resident set. | `meter` | each target |

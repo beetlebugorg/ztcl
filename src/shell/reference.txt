@@ -1032,6 +1032,15 @@ sub: ztcl::code run ?-keep RE? ?-c N? ?-tail N? ?-all? ?-ask QUESTION? ?-cd DIR?
 sub: ztcl::code digest ?-q QUESTION? ?-words N? TEXT | Gives the answer of a cheap model to a question about a text.
 sub: ztcl::code help | Gives a list of the subcommands with their options.
 sub: ztcl::code script TEXT | Runs a script one command at a time and prints the result of each command.
+== ztcl::device
+syn: ztcl::device SUBCOMMAND ?ARG ...?
+sub: ztcl::device battery | Gives the level and the state of the battery.
+sub: ztcl::device network | Gives the state of the network.
+sub: ztcl::device vibrate MS | Vibrates the device.
+sub: ztcl::device vibrate -pattern LIST | Vibrates the device.
+sub: ztcl::device haptic KIND | Gives a haptic feedback.
+sub: ztcl::device watch battery|network -command SCRIPT | Runs a script at each change of the battery or the network.
+sub: ztcl::device cancel HANDLE | Stops a watch.
 == ztcl::gc
 syn: ztcl::gc SUBCOMMAND
 sub: ztcl::gc stats | Gives a dict of the counts of the collector.

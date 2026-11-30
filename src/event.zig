@@ -382,6 +382,12 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
                 if (sc.ready(w.it, w.name)) try soft_ready.append(a, w);
             }
             if (soft_ready.items.len > 0) timeout = 0;
+            // A watch of ztcl::device gets readings from a host thread,
+            // which cannot wake the wait: the loop polls while one is
+            // active.
+            const device = @import("device.zig");
+            if (device.pending(it)) timeout = 0;
+            if (device.active(it) and (timeout < 0 or timeout > device.poll_us)) timeout = device.poll_us;
             // The channels of C packages with buffered input.
             var ext_ready: std.ArrayList(Watch) = .empty;
             if (comptime chan_ok) {
@@ -461,6 +467,7 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
                 if (!live) continue;
                 if (try o.it.soft_chans.?.serve(it, o.it, o.name)) ran = true;
             }
+            if (try @import("device.zig").serve(it, it)) ran = true;
             if (comptime chan_ok) {
                 for (ext_ready.items) |o| {
                     var live = false;

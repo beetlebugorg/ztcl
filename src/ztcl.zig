@@ -66,6 +66,7 @@ pub const tape = @import("tape.zig");
 pub const vfs = @import("vfs.zig");
 pub const zipread = @import("zipread.zig");
 pub const zipwrite = @import("zipwrite.zig");
+pub const device = @import("device.zig");
 pub const buildnative = @import("cli/buildnative.zig");
 pub const buildaot = @import("cli/buildaot.zig");
 pub const envcmd = @import("cli/envcmd.zig");
@@ -186,6 +187,7 @@ test {
     _ = @import("vm/nat/tcp.zig");
     _ = @import("vm/nat/policy.zig");
     _ = zipwrite;
+    _ = device;
     _ = buildnative;
     _ = project;
     _ = initcmd;

@@ -1291,6 +1291,16 @@ pub const Capability = enum(u32) {
     /// release with a counter below the highest of the store. Each program
     /// that uses the store then boots the older image.
     vm_downgrade = 4194304,
+    /// The position of the device (docs/dev/device-apis.md): a later
+    /// stage. The user's permission of the OS comes first.
+    location = 8388608,
+    /// The motion sensors of the device: a later stage.
+    sensors = 16777216,
+    /// The audio out of the device: a later stage.
+    audio = 33554432,
+    /// `ztcl::device`: vibration, haptics, battery, and network state,
+    /// within `Interp.device_host` (docs/dev/device-apis.md).
+    device = 67108864,
 
     /// The bits of a list of names such as "package,interp".
     pub fn parse(text: []const u8) ?u32 {
@@ -1668,6 +1678,10 @@ pub const Interp = struct {
     defaults_allow: []const []const u8 = &.{},
     /// The notifier of `ztcl::notify`, from the embedder. Null: the system.
     notify_host: ?@import("notify.zig").Host = null,
+    /// The device services of the embedder for `ztcl::device`, and the
+    /// state of its watches.
+    device_host: ?@import("device.zig").Host = null,
+    device: ?*@import("device.zig").State = null,
     /// The limits of the guests of `ztcl::vm`.
     vm_host: @import("microvm.zig").Host = .{},
     vm_state: ?*anyopaque = null,
@@ -2079,6 +2093,7 @@ pub const Interp = struct {
         @import("event.zig").forget(it);
         if (comptime chan_supported) @import("chan.zig").closeAll(it);
         @import("watch.zig").closeAll(it);
+        @import("device.zig").closeAll(it);
         if (comptime @import("build_options").mod_vt) @import("vt.zig").closeAll(it);
         if (comptime @import("build_options").mod_typeset and !@import("builtin").cpu.arch.isWasm()) @import("typeset/cmd.zig").closeAll(it);
         if (comptime @import("build_options").mod_wasmrt and @import("fsroot.zig").supported and !@import("builtin").cpu.arch.isWasm()) @import("wasmrt/cmd.zig").closeAll(it);
@@ -2356,6 +2371,7 @@ pub const Interp = struct {
         if ((comptime features.on("keychain")) and (new & @backingInt(Capability.keychain) != 0)) try @import("mac.zig").registerKeychain(it);
         if ((comptime features.on("defaults")) and (new & @backingInt(Capability.defaults) != 0)) try @import("mac.zig").registerDefaults(it);
         if ((comptime features.on("notify")) and (new & @backingInt(Capability.notify) != 0)) try @import("notify.zig").register(it);
+        if ((comptime features.on("device")) and (new & @backingInt(Capability.device) != 0)) try @import("device.zig").register(it);
         if ((comptime features.on("vm")) and (new & @backingInt(Capability.vm) != 0)) try @import("microvm.zig").register(it);
         if ((comptime features.on("meter")) and (new & @backingInt(Capability.meter) != 0)) try it.register("ztcl::meter", @import("metercmd.zig").cmdMeter);
         if ((comptime features.on("meter")) and (new & @backingInt(Capability.meter) != 0)) try it.register("ztcl::gc", @import("gccmd.zig").cmdGc);
@@ -2415,6 +2431,7 @@ pub const Interp = struct {
         @import("child.zig").destroyAll(it);
         if (comptime chan_supported) @import("chan.zig").closeAll(it);
         @import("watch.zig").closeAll(it);
+        @import("device.zig").closeAll(it);
         if (comptime @import("build_options").mod_vt) @import("vt.zig").closeAll(it);
         if (comptime @import("build_options").mod_typeset and !@import("builtin").cpu.arch.isWasm()) @import("typeset/cmd.zig").closeAll(it);
         if (comptime @import("build_options").mod_wasmrt and @import("fsroot.zig").supported and !@import("builtin").cpu.arch.isWasm()) @import("wasmrt/cmd.zig").closeAll(it);
