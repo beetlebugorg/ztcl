@@ -30,6 +30,12 @@
 # The memory limit (2 GiB) stops a test that allocates without end.
 # SPDX-License-Identifier: BSD-2-Clause
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# The local zone of clock is the same on each machine: the zone of the
+# tests of clock.test, with no TCL_TZ. The runner reads TZ (hostLocal of
+# src/cli/main.zig), so the counts do not depend on /etc/localtime.
+TZ=:America/Detroit
+export TZ
+unset TCL_TZ
 tcl="$here/../zig-out/bin/ztcl"; tag=core-8-6-16; tests=; all=; log=; plog=; gc=
 while getopts ajJnr:t:s:o:p:g: o; do
     case $o in
