@@ -1602,7 +1602,14 @@ fn runMsg(w: *Worker, it: *Interp, m: *Msg) Error!void {
     }
 }
 
-fn runText(it: *Interp, text: []const u8) Error!cmds.Caught {
+/// The worker of the thread of `it`, for the commands of the threads,
+/// or the error of an interpreter with no threads.
+pub fn self(it: *Interp) Error!*Worker {
+    return it.worker orelse it.fail("threads are off", .{});
+}
+
+/// Runs `text` and catches its result, for `atGlobal`.
+pub fn runText(it: *Interp, text: []const u8) Error!cmds.Caught {
     return cmds.runCaught(it, it.compile(text));
 }
 

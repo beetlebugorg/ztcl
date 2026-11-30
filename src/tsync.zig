@@ -85,9 +85,7 @@ fn table(it: *Interp, g: *Group) Error!*Table {
     return t;
 }
 
-fn me(it: *Interp) Error!*Worker {
-    return it.worker orelse it.fail("threads are off", .{});
-}
+const me = thread.self;
 
 /// Finds an object of a kind and counts the caller as a user. Call
 /// `done` after the use.
