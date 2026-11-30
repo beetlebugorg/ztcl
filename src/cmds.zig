@@ -1981,7 +1981,7 @@ fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return if (inl) Value.empty else .{ .int = -1 };
 }
 
-fn realOf(it: *Interp, v: Value) Error!f64 {
+pub fn realOf(it: *Interp, v: Value) Error!f64 {
     const n = v.asNumber() orelse return it.fail("expected floating-point number but got {s}", .{try it.gotText(v)});
     return if (n == .int) @floatFromInt(n.int) else n.double;
 }

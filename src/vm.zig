@@ -2366,12 +2366,7 @@ pub inline fn opStrEqJump(comptime named: bool, it: *Interp, f: *Frame, code: *c
 
 /// True when the two strings have the same bytes. A pattern of `switch`
 /// is short, so the bytes compare inline.
-inline fn sameText(a: []const u8, b: []const u8) bool {
-    if (a.len != b.len) return false;
-    if (a.ptr == b.ptr) return true;
-    for (a, b) |x, y| if (x != y) return false;
-    return true;
-}
+const sameText = Interp.sameName;
 
 /// True: the top of the stack is false.
 pub inline fn opJumpFalse(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {

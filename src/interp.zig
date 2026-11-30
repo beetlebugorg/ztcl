@@ -3187,7 +3187,9 @@ pub const Interp = struct {
         return (try it.findVar(it.frame, name, true)).?;
     }
 
-    fn sameName(a: []const u8, b: []const u8) bool {
+    /// True when `a` and `b` have the same bytes. The same slice gives
+    /// true with no loop. The executor of vm.zig uses it too.
+    pub inline fn sameName(a: []const u8, b: []const u8) bool {
         if (a.len != b.len) return false;
         if (a.ptr == b.ptr) return true;
         for (a, b) |x, y| if (x != y) return false;

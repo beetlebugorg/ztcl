@@ -519,11 +519,6 @@ fn numSpec(t: u8) ?struct { size: usize, big: bool, float: bool } {
     };
 }
 
-fn toDouble(it: *Interp, v: Value) Error!f64 {
-    const n = v.asNumber() orelse return it.fail("expected floating-point number but got {s}", .{try it.gotText(v)});
-    return if (n == .int) @floatFromInt(n.int) else n.double;
-}
-
 /// Writes `bytes` at the place `cur.*` of `out`, over the bytes there,
 /// and moves `cur.*` past them. The output grows when it is shorter.
 fn putAt(a: std.mem.Allocator, out: *std.ArrayList(u8), cur: *usize, bytes: []const u8) std.mem.Allocator.Error!void {
@@ -603,7 +598,7 @@ fn binaryFormat(it: *Interp, argv: []const Value) Error!Value {
         for (vals) |x| {
             var bits: u64 = 0;
             if (spec.float) {
-                const d = try toDouble(it, x);
+                const d = try cmds.realOf(it, x);
                 bits = if (spec.size == 8) @bitCast(d) else @as(u32, @bitCast(@as(f32, @floatCast(d))));
             } else bits = @bitCast(try it.int(x));
             for (0..spec.size) |k| {
