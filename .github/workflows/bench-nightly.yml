@@ -1,0 +1,101 @@
+name: Nightly benchmarks
+
+# Runs tools/bench-nightly.py on the self-hosted Linux runner each night:
+# the scripts of bench/, the threads, the large sizes of bench/size/, the
+# start, and the size of the runner. The TSV file of the night is an
+# artifact, and the job adds it to the branch bench-data as
+# nights/YYYY-MM-DD.tsv, the trend of each task.
+#
+# The rule of `bench-nightly.py compare`: a task more than 15 % above the
+# median of the 7 nights before, on two nights in a row. Such a task
+# opens or updates one issue, "Nightly benchmark: regression", and the
+# first night when the rule finds no task closes it. A slow night alone
+# changes nothing, and the job never fails on a number.
+#
+# The runner machine can set BENCH_TCLSH, the path of a tclsh 8.6, in the
+# environment of its runner (for example in the .env file of the runner
+# folder). The rows of tclsh are then in the file, as a reference outside
+# the rule. With no value, the rows are absent.
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-nightly
+  cancel-in-progress: false
+
+env:
+  ZIG_VERSION: "0.17.0"
+
+jobs:
+  nightly:
+    name: Nightly benchmarks
+    if: github.repository == 'beetlebugorg/ztcl'
+    runs-on: [self-hosted, Linux, X64, trusted]
+    timeout-minutes: 120
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      # The numbers compare speed, so the runner is a ReleaseFast build.
+      - name: Build the runner
+        run: zig build -Doptimize=ReleaseFast -Dcommit="${GITHUB_SHA::7}" -p rel
+      - name: Run the benchmarks
+        run: |
+          set -eu
+          tclsh_flag=""
+          if [ -n "${BENCH_TCLSH:-}" ] && [ -x "$BENCH_TCLSH" ]; then tclsh_flag="--tclsh $BENCH_TCLSH"; fi
+          python3 -I tools/bench-nightly.py run --ztcl rel/bin/ztcl $tclsh_flag --out night.tsv
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-nightly
+          path: night.tsv
+      # The branch bench-data has only the files of the nights. The job
+      # makes it on its first night.
+      - name: Add the night to the branch bench-data
+        run: |
+          set -eu
+          git worktree remove --force data 2>/dev/null || rm -rf data
+          git worktree prune
+          if git fetch -q origin bench-data; then
+            git worktree add -q data FETCH_HEAD
+          else
+            git worktree add -q --detach data
+            git -C data checkout -q --orphan bench-data
+            git -C data rm -rq --cached . && git -C data clean -fdxq
+          fi
+          mkdir -p data/nights
+          cp night.tsv "data/nights/$(date -u +%F).tsv"
+          git -C data add nights
+          git -C data -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "Nightly benchmarks of $(date -u +%F)"
+          git -C data push -q origin HEAD:bench-data
+      - name: Open, update, or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Nightly benchmark: regression"
+          count=$(python3 -I tools/bench-nightly.py compare --dir data/nights --repo "$REPO" --out body.md)
+          issue=$(gh issue list -R "$REPO" --state open --search "in:title \"$title\"" --json number,title \
+            --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          if [ "$count" -gt 0 ]; then
+            printf '\nThe run: %s\n' "$RUN" >> body.md
+            if [ -n "$issue" ]; then
+              gh issue edit "$issue" -R "$REPO" --body-file body.md
+            else
+              gh issue create -R "$REPO" --title "$title" --body-file body.md
+            fi
+          elif [ -n "$issue" ]; then
+            gh issue close "$issue" -R "$REPO" --comment "The run $RUN finds no task above the rule."
+          fi
