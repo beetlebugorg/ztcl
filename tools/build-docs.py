@@ -131,6 +131,7 @@ PAGES = [
     ("docs/modules/device.md", "modules/device/", "Modules", "ztcl::device"),
     ("docs/modules/location.md", "modules/location/", "Modules", "ztcl::location"),
     ("docs/modules/motion.md", "modules/motion/", "Modules", "ztcl::motion"),
+    ("docs/modules/audio.md", "modules/audio/", "Modules", "ztcl::audio"),
     ("docs/modules/meter.md", "modules/meter/", "Modules", "ztcl::meter"),
     ("docs/modules/gc.md", "modules/gc/", "Modules", "ztcl::gc"),
     ("docs/modules/agent.md", "modules/agent/", "Modules", "ztcl::agent"),

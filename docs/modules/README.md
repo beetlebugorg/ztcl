@@ -21,6 +21,7 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [ztcl::notify](notify.md) | Shows a notification of the system. | `notify` | macOS; the others with a host callback |
 | [ztcl::location](location.md) | Gives the position of a phone. | `location` | with a host callback: ztk on iOS and macOS |
 | [ztcl::motion](motion.md) | Gives the readings of the accelerometer, the gyroscope, the rotation, and the heading of a phone. | `sensors` | with a host callback: ztk on iOS and Android |
+| [ztcl::audio](audio.md) | Plays sounds on a phone, and sets its audio session. | `audio`; `channels` for a file | with a host callback: ztk on Android and iOS |
 | [ztcl::device](device.md) | Gives the vibration, the haptics, the battery, and the network state of a phone. | `device` | with a host callback: ztk on Android and iOS |
 | [ztcl::vm](vm.md) | Starts a small Linux guest on the hypervisor of the host. | `vm` | macOS |
 | [ztcl::meter](meter.md) | Counts the compute units, the time, the memory, and the I/O of threads, for billing. | `meter` | each target with threads |

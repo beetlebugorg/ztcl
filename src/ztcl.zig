@@ -69,6 +69,7 @@ pub const zipwrite = @import("zipwrite.zig");
 pub const device = @import("device.zig");
 pub const location = @import("location.zig");
 pub const motion = @import("motion.zig");
+pub const audio = @import("audio.zig");
 pub const buildnative = @import("cli/buildnative.zig");
 pub const buildaot = @import("cli/buildaot.zig");
 pub const envcmd = @import("cli/envcmd.zig");
@@ -192,6 +193,7 @@ test {
     _ = device;
     _ = location;
     _ = motion;
+    _ = audio;
     _ = buildnative;
     _ = project;
     _ = initcmd;
