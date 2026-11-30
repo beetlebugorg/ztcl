@@ -189,7 +189,7 @@ tcl.eval(<span class="s">"while 1 {}"</span>);
     <h2>Build, strip, embed, and debug.</h2>
     <div class="grid g3">
       <div class="card"><h3>One binary for your program</h3><p class="muted"><code>ztcl build</code> puts the runtime and your scripts in one static binary for Linux, macOS, or Windows, from any host. <code>--strip</code> keeps only the commands that the scripts use: hello world is 1,236,273 bytes. <a href="build/">Build a program</a>, and <code>ztcl init</code> starts a project: <a href="projects/">Projects</a>.</p></div>
-      <div class="card"><h3>Debug with no puts</h3><p class="muted"><code>ztcl debug</code> explains an error, records and replays a run, is a DAP debugger for your editor, and serves MCP tools to an agent. Probes record values in a running script. <a href="debugging/">Debugging</a>.</p></div>
+      <div class="card"><h3>Debug with no puts</h3><p class="muted"><code>ztcl debug</code> explains an error, records and replays a run, is a DAP debugger for your editor, and serves MCP tools to an agent. Probes record values in a running script, also at a stop at the compute limit or the memory limit. <code>ztcl::disasm</code> shows why a proc is slow. <a href="debugging/">Debugging</a> has a worked example for each tool.</p></div>
       <div class="card"><h3>Embed in Zig or C</h3><p class="muted"><code>zig fetch</code> adds ztcl to a Zig program with no C toolchain. <a href="libztcl/">libztcl</a> builds C programs and Tcl extensions against ztcl as libtcl8.6. <a href="embedding/">Embedding</a>.</p></div>
     </div>
   </div>

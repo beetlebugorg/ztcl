@@ -59,7 +59,8 @@ fib.tcl:2: compute limit reached
 - [Security model](https://beetlebug.org/ztcl/security/): what a script can reach, the limits, the isolation levels, and the known limits
 - [Limits and capabilities](https://beetlebug.org/ztcl/limits/), [threads](https://beetlebug.org/ztcl/threads/), and [the JIT](https://beetlebug.org/ztcl/jit/)
 - [Isolated threads](https://beetlebug.org/ztcl/isolation/), [Linux guests](https://beetlebug.org/ztcl/vm/) with `ztcl::vm`, and [sandboxed agents](https://beetlebug.org/ztcl/agents/)
-- [Debugging](https://beetlebug.org/ztcl/debugging/), [Tcl 9.1 and Tcl 8.6](https://beetlebug.org/ztcl/tcl91/), and [TLS 1.3](https://beetlebug.org/ztcl/tls/)
+- [Debugging](https://beetlebug.org/ztcl/debugging/): probes, record and replay, limit errors, slow procs, and MCP tools
+- [Tcl 9.1 and Tcl 8.6](https://beetlebug.org/ztcl/tcl91/) and [TLS 1.3](https://beetlebug.org/ztcl/tls/)
 - [Build a program](https://beetlebug.org/ztcl/build/): one native binary for Linux, macOS, or Windows, from any host, with `ztcl build`
 - [Strip a program](https://beetlebug.org/ztcl/strip/): a runtime with only the commands, capabilities, and modules that the scripts use, with `ztcl build --strip`
 - [Embed in Zig](https://beetlebug.org/ztcl/embedding/) and [WebAssembly](https://beetlebug.org/ztcl/webassembly/)

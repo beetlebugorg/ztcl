@@ -1,0 +1,5 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"example","version":"1"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ztcl_run","arguments":{"path":"average.tcl"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ztcl_run","arguments":{"path":"average.tcl","probes":["-proc average -line 6 -capture {x n}"]}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"ztcl_records","arguments":{"where":"x < 0"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"ztcl_eval","arguments":{"code":"average {4 -2 8}"}}}
