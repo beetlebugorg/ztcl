@@ -25,6 +25,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const wasm_out = @import("wasm_out.zig");
 const Allocator = std.mem.Allocator;
 
 pub const magic = "ZTB1";
@@ -137,29 +138,9 @@ const Cursor = struct {
     }
 };
 
-fn putUleb(a: Allocator, out: *std.ArrayList(u8), v: u64) !void {
-    var x = v;
-    while (true) {
-        const b: u8 = @intCast(x & 0x7f);
-        x >>= 7;
-        if (x == 0) return out.append(a, b);
-        try out.append(a, b | 0x80);
-    }
-}
-
-fn putSleb(a: Allocator, out: *std.ArrayList(u8), v: i64) !void {
-    var x = v;
-    while (true) {
-        const b: u8 = @intCast(x & 0x7f);
-        x >>= 7;
-        if ((x == 0 and b & 0x40 == 0) or (x == -1 and b & 0x40 != 0)) return out.append(a, b);
-        try out.append(a, b | 0x80);
-    }
-}
-
 fn putSection(a: Allocator, out: *std.ArrayList(u8), id: u8, body: []const u8) !void {
     try out.append(a, id);
-    try putUleb(a, out, body.len);
+    try wasm_out.uleb(out, a, body.len);
     try out.appendSlice(a, body);
 }
 
@@ -241,19 +222,19 @@ pub fn patch(a: Allocator, base: []const u8, payload: []const u8) PatchError![]u
             5 => {
                 try body.append(a, 1);
                 try body.append(a, @intFromBool(mem_max != null));
-                try putUleb(a, &body, new_min);
-                if (mem_max) |m| try putUleb(a, &body, @max(m, new_min));
+                try wasm_out.uleb(&body, a, new_min);
+                if (mem_max) |m| try wasm_out.uleb(&body, a, @max(m, new_min));
                 try putSection(a, &out, 5, body.items);
             },
             12 => {
                 var r: Cursor = .{ .b = base[0..s.end], .pos = s.body };
-                try putUleb(a, &body, try r.uleb() + 1);
+                try wasm_out.uleb(&body, a, try r.uleb() + 1);
                 try putSection(a, &out, 12, body.items);
             },
             11 => {
                 var r: Cursor = .{ .b = base[0..s.end], .pos = s.body };
                 _ = try r.uleb();
-                try putUleb(a, &body, data_count + 1);
+                try wasm_out.uleb(&body, a, data_count + 1);
                 const old = body.items.len;
                 try body.appendSlice(a, base[r.pos..s.end]);
                 // The slot: the address and the length of the payload.
@@ -262,9 +243,9 @@ pub fn patch(a: Allocator, base: []const u8, payload: []const u8) PatchError![]u
                 std.mem.writeInt(u32, body.items[k + 12 ..][0..4], @intCast(payload.len), .little);
                 try body.append(a, 0);
                 try body.append(a, 0x41);
-                try putSleb(a, &body, @as(i32, @bitCast(@as(u32, @intCast(addr)))));
+                try wasm_out.sleb(&body, a, @as(i32, @bitCast(@as(u32, @intCast(addr)))));
                 try body.append(a, 0x0b);
-                try putUleb(a, &body, payload.len);
+                try wasm_out.uleb(&body, a, payload.len);
                 try body.appendSlice(a, payload);
                 try putSection(a, &out, 11, body.items);
             },
