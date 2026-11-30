@@ -3,8 +3,10 @@
 //! A runtime of `zig build -Daot-region` has the symbol
 //! `ztcl_aot_region`: 1 MiB in its own section of the text segment
 //! (`__TEXT,__ztcl_aot` on Mach-O, `.text.ztcl_aot` on ELF), so the
-//! loader maps it read and execute. Global assembly makes the section,
-//! so its flags are those of code. The region starts with a header of
+//! loader maps it read and execute. Global assembly makes the section on
+//! Mach-O, and the assembly file `aotregion_elf.S` on ELF, so its flags
+//! are those of code. The x86 backend of Zig, which builds Debug code
+//! for x86-64, does not emit global assembly, so ELF needs the file. The region starts with a header of
 //! 64 bytes: a 16-byte marker, the size of the region as a u32 in little
 //! endian, and zeros. Trap instructions fill the rest (`brk #0` on
 //! arm64, `int3` on x86-64). `ztcl build --aot` finds the marker in the
@@ -34,38 +36,30 @@ pub const built = options.aot_region;
 
 const macho = builtin.os.tag.isDarwin();
 
+/// The targets with a form of the region: Mach-O on arm64 macOS (the
+/// global assembly below), and ELF on x86-64 and arm64 Linux
+/// (`aotregion_elf.S`, which build.zig adds to the module).
+pub const has_form = (builtin.os.tag == .macos and builtin.cpu.arch == .aarch64) or
+    (builtin.os.tag == .linux and !builtin.abi.isAndroid() and
+        (builtin.cpu.arch == .x86_64 or builtin.cpu.arch == .aarch64));
+
 comptime {
     if (built) {
-        // The ELF form of the section does not link yet: on x86-64 Linux
-        // the symbol stays undefined. Until a target has a form that its
-        // tests run, the build says so.
-        if (!(builtin.os.tag == .macos and builtin.cpu.arch == .aarch64))
-            @compileError("-Daot-region has no code region for this target yet: it works on arm64 macOS");
-        const arm = builtin.cpu.arch == .aarch64;
-        const fill = if (arm)
-            std.fmt.comptimePrint(".fill {d}, 4, 0xd4200000\n", .{(size - header) / 4})
-        else
-            std.fmt.comptimePrint(".fill {d}, 1, 0xcc\n", .{size - header});
-        const head = std.fmt.comptimePrint(
-            \\.ascii "ztcl.aot.code.v1"
-            \\.long {d}
-            \\.fill {d}, 4, 0
-            \\
-        , .{ size, (header - 20) / 4 });
+        if (!has_form)
+            @compileError("-Daot-region has no code region for this target yet: it works on arm64 macOS, and on x86-64 and arm64 Linux");
         if (macho) {
+            const fill = std.fmt.comptimePrint(".fill {d}, 4, 0xd4200000\n", .{(size - header) / 4});
+            const head = std.fmt.comptimePrint(
+                \\.ascii "ztcl.aot.code.v1"
+                \\.long {d}
+                \\.fill {d}, 4, 0
+                \\
+            , .{ size, (header - 20) / 4 });
             asm (".section __TEXT,__ztcl_aot,regular,pure_instructions\n" ++
                     ".p2align 14\n" ++
                     ".globl _ztcl_aot_region\n" ++
                     ".no_dead_strip _ztcl_aot_region\n" ++
                     "_ztcl_aot_region:\n" ++ head ++ fill ++
-                    ".text\n");
-        } else {
-            asm (".section .text.ztcl_aot,\"ax\",@progbits\n" ++
-                    ".p2align 16\n" ++
-                    ".globl ztcl_aot_region\n" ++
-                    ".type ztcl_aot_region,@object\n" ++
-                    "ztcl_aot_region:\n" ++ head ++ fill ++
-                    std.fmt.comptimePrint(".size ztcl_aot_region, {d}\n", .{size}) ++
                     ".text\n");
         }
     }

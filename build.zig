@@ -131,6 +131,7 @@ pub fn build(b: *std.Build) void {
     });
     ztcl.addOptions("build_options", gc_options);
     addVt(b, ztcl, target, optimize);
+    if (aot_region) addAotRegion(b, ztcl, target);
 
     const tests = b.addTest(.{ .root_module = ztcl });
     if (target.result.abi.isAndroid()) androidPages(tests);
@@ -348,6 +349,7 @@ pub fn build(b: *std.Build) void {
     });
     lib_mod.addOptions("build_options", lib_options);
     addVt(b, lib_mod, target, runner_optimize);
+    if (aot_region) addAotRegion(b, lib_mod, target);
     const libztcl = b.addLibrary(.{
         .name = if (t.os.tag == .windows) "tcl86" else "tcl8.6",
         .linkage = .dynamic,
@@ -545,6 +547,7 @@ pub fn build(b: *std.Build) void {
     });
     fast.addOptions("build_options", gc_options);
     addVt(b, fast, target, runner_optimize);
+    if (aot_region) addAotRegion(b, fast, target);
 
     const exe = b.addExecutable(.{ .name = "ztcl", .root_module = b.createModule(.{
         .root_source_file = b.path("src/cli/main.zig"),
@@ -1250,6 +1253,13 @@ fn addEmbed(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.built
     if (ios) addCrypto(b, lib) else addVt(b, lib, target, optimize);
     const m = b.createModule(.{ .root_source_file = b.path("src/capi.zig"), .target = target, .optimize = optimize, .link_libc = true, .pic = true, .imports = &.{.{ .name = "ztcl", .module = lib }} });
     return b.addLibrary(.{ .name = "ztcl-embed", .linkage = .static, .root_module = m });
+}
+
+/// Adds the ELF form of the code region of `-Daot-region`
+/// (src/jit/aotregion_elf.S) to a module for an ELF target. Mach-O has
+/// the region in the global assembly of src/jit/aotregion.zig.
+fn addAotRegion(b: *std.Build, m: *std.Build.Module, target: std.Build.ResolvedTarget) void {
+    if (target.result.ofmt == .elf) m.addAssemblyFile(b.path("src/jit/aotregion_elf.S"));
 }
 
 fn addVt(b: *std.Build, m: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) void {

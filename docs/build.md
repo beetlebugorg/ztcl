@@ -130,7 +130,7 @@ On an arm64 Mac, this program ran in 79 ms, as with the JIT, and in 117 ms with 
 
 The build compiles each `proc` command at the top level of a script, or of an embedded file with the extension `.tcl`, when each word of the command is literal. It makes the code of tier 1 of the JIT for the body. Each other part of the program runs in the interpreter, and the JIT is off for it. A proc that the program defines again with another body runs in the interpreter, because the runtime gives a proc its compiled code only when the hash of its bytecode is the hash of the build. When the runtime has another layout of its values than the runtime of the build, it uses no compiled code, and the program gives the same output with the interpreter. A program that needs more code than the region holds is an error of the build. With the environment variable `ZTCL_JIT_STATS=1`, the program writes the counts of the JIT at exit, and `aot=N` is the count of the compiled procs that ran.
 
-`-Daot-region` builds for Linux and macOS on x86-64 and arm64. The output of `--aot` on this page is from arm64 macOS.
+`-Daot-region` builds for macOS on arm64, and for Linux on x86-64 and arm64. On another target it is an error of the build, and `--aot` needs a runtime with the region. The output of `--aot` on this page is from arm64 macOS.
 
 ## The files of a program
 
