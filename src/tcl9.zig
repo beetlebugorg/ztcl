@@ -247,7 +247,7 @@ fn outOfRange(it: *Interp, v: Value) Error {
 const max_items = 1 << 24;
 
 fn number(it: *Interp, v: Value) Error!Value {
-    return v.asNumber() orelse it.failCode("TCL VALUE NUMBER", "expected number but got \"{s}\"", .{try it.str(v)});
+    return v.asNumber() orelse it.failCode("TCL VALUE NUMBER", "expected number but got {s}", .{try it.gotText(v)});
 }
 
 /// The count of digits after the decimal point of a double argument

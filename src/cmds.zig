@@ -1982,7 +1982,7 @@ fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 }
 
 fn realOf(it: *Interp, v: Value) Error!f64 {
-    const n = v.asNumber() orelse return it.fail("expected floating-point number but got \"{s}\"", .{try it.str(v)});
+    const n = v.asNumber() orelse return it.fail("expected floating-point number but got {s}", .{try it.gotText(v)});
     return if (n == .int) @floatFromInt(n.int) else n.double;
 }
 
@@ -3523,7 +3523,7 @@ fn cmdNoise3(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 4) return it.wrongArgs("noise3 x y z");
     var c: [3]f64 = undefined;
     for (argv[1..], 0..) |v, i| {
-        c[i] = switch (v.asNumber() orelse return it.fail("expected floating-point number but got \"{s}\"", .{try it.str(v)})) {
+        c[i] = switch (v.asNumber() orelse return it.fail("expected floating-point number but got {s}", .{try it.gotText(v)})) {
             .int => |n| @floatFromInt(n),
             .double => |d| d,
             else => unreachable,

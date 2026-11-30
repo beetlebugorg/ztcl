@@ -230,7 +230,7 @@ pub fn options(it: *Interp, c: *chan.Channel, out: *std.ArrayList(Value)) Error!
 }
 
 fn portOf(it: *Interp, v: Value) Error!u16 {
-    const n = v.asInt() orelse return it.fail("expected integer but got \"{s}\"", .{try it.str(v)});
+    const n = v.asInt() orelse return it.fail("expected integer but got {s}", .{try it.gotText(v)});
     if (n < 0 or n > 65535) return it.fail("couldn't open socket: port number too high", .{});
     return @intCast(n);
 }
@@ -289,7 +289,7 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             i += 1;
             if (i >= argv.len) return it.fail("no argument given for -myport option", .{});
             my_port = argv[i];
-            if (argv[i].asInt() == null) return it.fail("expected integer but got \"{s}\"", .{try it.str(argv[i])});
+            if (argv[i].asInt() == null) return it.fail("expected integer but got {s}", .{try it.gotText(argv[i])});
         } else if (eql(o, "-server")) {
             if (is_async) return it.fail("cannot set -async option for server sockets", .{});
             i += 1;
