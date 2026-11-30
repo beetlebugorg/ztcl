@@ -534,7 +534,7 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
         returns {The name.}
         example {ztcl::tensor kernel axpy {a x y} {$a * $x + $y}; axpy 2 [ztcl::tensor of {1 2}] [ztcl::tensor of {3 4}]} {tensor f32 2 {5.0 8.0}}
         example {ztcl::tensor kernel half {x} {$x / 2} -dtype f64; half [ztcl::tensor of {1 3}]} {tensor f64 2 {0.5 1.5}}
-        error {ztcl::tensor kernel k {x}} {wrong # args: should be "::ztcl::tensor::kernel name params body ?arg ...?"} {TCL WRONGARGS}
+        error {ztcl::tensor kernel k {x}} {wrong # args: should be "ztcl::tensor kernel name params body ?arg ...?"} {TCL WRONGARGS}
     }
 
     subcommand add {
