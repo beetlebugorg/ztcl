@@ -11,7 +11,7 @@ command info {
 
         The first argument names the subcommand, and a unique prefix of its name is enough: `info cmdc` is `info cmdcount`. A prefix of two or more subcommands, such as `info c`, is an error.
 
-        Tcl 9.1 adds `info constant` and `info consts`. The message of an unknown subcommand lists the same subcommands in each release.
+        Tcl 9.1 adds `info cmdtype`, `info constant`, and `info consts`, and the message of an unknown subcommand lists them. In Tcl 9.1, `info cmd` is a prefix of two subcommands, `cmdcount` and `cmdtype`.
 
         In an interpreter with no capability, `info hostname` gives `localhost`, `info nameofexecutable` gives an empty string, and `info library` is an error, so these subcommands read no fact of the host.
     }
@@ -24,9 +24,11 @@ command info {
     example {info patchlevel} 8.6.16 -tcl 8.6
     example {string is integer [info cmdc]} 1 -note {A unique prefix of a subcommand is the subcommand.}
     error {info} {wrong # args: should be "info subcommand ?arg ...?"} {TCL WRONGARGS}
-    error {info bogus} {unknown or ambiguous subcommand "bogus": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars} {TCL LOOKUP INDEX subcommand}
-    error {info c} {unknown or ambiguous subcommand "c": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars} {TCL LOOKUP INDEX subcommand}
-    release {Tcl 9.1 adds `info constant` and `info consts`.}
+    error {info bogus} {unknown or ambiguous subcommand "bogus": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars} {TCL LOOKUP INDEX subcommand} -tcl 8.6
+    error {info bogus} {unknown or ambiguous subcommand "bogus": must be args, body, class, cmdcount, cmdtype, commands, complete, constant, consts, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars} {TCL LOOKUP INDEX subcommand} -tcl 9.1
+    error {info c} {unknown or ambiguous subcommand "c": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars} {TCL LOOKUP INDEX subcommand} -tcl 8.6
+    error {info c} {unknown or ambiguous subcommand "c": must be args, body, class, cmdcount, cmdtype, commands, complete, constant, consts, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars} {TCL LOOKUP INDEX subcommand} -tcl 9.1
+    release {Tcl 9.1 adds `info cmdtype`, `info constant`, and `info consts`, and the message of an unknown subcommand lists them.}
     difference {`info frame` has limits that Tcl does not have. The page of [`info frame`](cmd:info frame) lists them.}
     difference {The first word pair of `info errorstack` is INNER and the text of the failed command, where Tcl has the words of its bytecode instruction.}
     difference {In a namespace other than `::`, `info commands` with a pattern with no `::` gives the commands of the current namespace with their full names, such as `::ns::cmd`. Tcl gives the plain names.}
@@ -131,6 +133,31 @@ command info {
         example {set v 1; info vars v} v
         example {namespace eval ns {variable q 1}; info vars ::ns::*} ::ns::q
         error {info vars a b} {wrong # args: should be "info vars ?pattern?"} {TCL WRONGARGS}
+    }
+
+    subcommand cmdtype {
+        tcl 9.1
+        since 1.0.0-beta.6
+        synopsis {info cmdtype COMMAND}
+        summary {Gives the kind of the implementation of a command.}
+        description {
+            Gives one word for the kind of COMMAND: `proc` for a proc of `proc`, `alias` for an alias of `interp alias`, `import` for a command that `namespace import` made, `ensemble` for an ensemble of `namespace ensemble`, `interp` for the command of a child interpreter, `coroutine` for a coroutine, `object` for an object of TclOO, `privateObject` for the command `my` of an object, and `native` for each other command.
+
+            COMMAND is looked up as a command name is: in the current namespace, then in the global namespace.
+        }
+        returns {One of `native`, `proc`, `alias`, `import`, `ensemble`, `interp`, `coroutine`, `object`, or `privateObject`.}
+        see {{info commands} {info procs} {namespace ensemble} {interp alias}}
+        argument COMMAND {
+            type {command name}
+            summary {The command.}
+        }
+        example {info cmdtype set} native
+        example {proc p {} {}; info cmdtype p} proc
+        example {namespace eval a {namespace export f; proc f {} {}}; namespace import a::f; info cmdtype f} import
+        example {namespace eval e {namespace export *; proc x {} {}; namespace ensemble create}; info cmdtype e} ensemble
+        example {oo::object create obj; info cmdtype obj} object
+        error {info cmdtype} {wrong # args: should be "info cmdtype commandName"} {TCL WRONGARGS}
+        error {info cmdtype nope} {unknown command "nope"} {TCL LOOKUP COMMAND}
     }
 
     subcommand constant {
