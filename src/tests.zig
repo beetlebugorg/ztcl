@@ -5661,6 +5661,21 @@ test "upvar, namespace upvar, and global in a namespace eval make a variable of 
     }
 }
 
+test "ensembles: a wrong # args of the target has the words of the call" {
+    // As Tcl (namespace-50.*): the target and the parameters that the
+    // ensemble inserted become the name of the ensemble, its parameters,
+    // and the full name of the subcommand.
+    try check(&.{
+        .{ "namespace ensemble create -command a -map {b {bb foo}}; proc bb {c d {e f} args} {}; a b", "!wrong # args: should be \"a b d ?e? ?arg ...?\"" },
+        .{ "namespace ensemble create -command a2 -map {b {string is}}; a2 b boolean", "!wrong # args: should be \"a2 b class ?-strict? ?-failindex var? str\"" },
+        .{ "proc bar {ev} {}; namespace ensemble create -command launch -map {event bar}; launch ev", "!wrong # args: should be \"launch event ev\"" },
+        .{ "proc target {x y} {}; namespace ensemble create -command e2 -map {s2 target}; namespace ensemble create -command e1 -map {s1 e2} -parameters foo; e1 s s1 a", "!wrong # args: should be \"e1 s2 s1 x y\"" },
+        .{ "proc t2 {} {}; namespace ensemble create -command e3 -map {s t2} -parameters {{a b}}; e3", "!wrong # args: should be \"e3 {a b} subcommand ?arg ...?\"" },
+        // The error of a command that the target runs keeps its message.
+        .{ "proc inner {} {set}; namespace ensemble create -command e4 -map {go inner}; e4 go", "!wrong # args: should be \"set varName ?newValue?\"" },
+    });
+}
+
 test "info frame: levels, places, and coroutines" {
     try check(&.{
         .{ "info frame", "1" },

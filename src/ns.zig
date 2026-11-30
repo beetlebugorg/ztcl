@@ -246,8 +246,9 @@ fn ensembleCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const np = e.params.len;
     if (argv.len < 2 + np) {
         var usage: std.ArrayList(u8) = .empty;
-        try usage.print(a, "wrong # args: should be \"{s}", .{try it.str(argv[0])});
-        for (e.params) |p| try usage.print(a, " {s}", .{try it.str(p)});
+        try usage.appendSlice(a, "wrong # args: should be \"");
+        try addWord(a, &usage, try it.str(argv[0]), true);
+        for (e.params) |p| try addWord(a, &usage, try it.str(p), false);
         try usage.appendSlice(a, " subcommand ?arg ...?\"");
         it.result = .{ .str = usage.items };
         it.error_code = .{ .str = "TCL WRONGARGS" };
@@ -338,8 +339,64 @@ fn ensembleCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const saved_ns = it.ns;
         it.ns = try it.internNs(e.ns);
         defer it.ns = saved_ns;
-        return it.callWords(words.items);
+        const inserted = words.items.len - rest.len;
+        return it.callWords(words.items) catch |err| {
+            if (err == error.TclError) try rewriteWrongArgs(it, words.items[0..inserted], argv[0], params, chosen.?);
+            return err;
+        };
     }
+}
+
+/// The message of a `wrong # args` error of the target of an ensemble,
+/// in the words of the call, as Tcl gives it: the target and the
+/// parameters that the ensemble inserted (`inserted`) become the name of
+/// the ensemble, its parameters, and the full name of the subcommand.
+/// `a b` with the map `b {bb foo}` and `proc bb {c d}` gives
+/// "wrong # args: should be "a b d"". The usage of the error must start
+/// with the name of the target, so the error of a command that the
+/// target runs keeps its message.
+fn rewriteWrongArgs(it: *Interp, inserted: []const Value, name: Value, params: []const Value, chosen: []const u8) Error!void {
+    if (inserted.len == 0) return;
+    const code = it.str(it.error_code) catch return;
+    if (!eql(code, "TCL WRONGARGS")) return;
+    const head = "wrong # args: should be \"";
+    const msg = it.str(it.result) catch return;
+    if (!std.mem.startsWith(u8, msg, head) or msg.len < head.len + 1 or msg[msg.len - 1] != '"') return;
+    const usage = it.list(.{ .str = msg[head.len .. msg.len - 1] }) catch return;
+    if (usage.len < inserted.len) return;
+    if (!sameCommand(try it.str(usage[0]), try it.str(inserted[0]))) return;
+    const a = it.alloc();
+    var out: std.ArrayList(u8) = .empty;
+    try out.appendSlice(a, head);
+    try addWord(a, &out, try it.str(name), true);
+    // When the target is an ensemble too, a parameter can be its
+    // subcommand, which its own rewrite gave in full: the usage has the
+    // words of the parameters. Else they have the names of the target.
+    const prefix = inserted.len - params.len;
+    const target = it.findCommand(try it.str(inserted[0]));
+    const inner = if (target) |c| c.impl == .native and c.impl.native == &ensembleCall else false;
+    const shown = if (inner) usage[prefix..inserted.len] else params;
+    for (shown) |p| try addWord(a, &out, try it.str(p), false);
+    try addWord(a, &out, chosen, false);
+    for (usage[inserted.len..]) |w| try addWord(a, &out, try it.str(w), false);
+    try out.append(a, '"');
+    it.result = .{ .str = out.items };
+}
+
+/// Appends a word of a usage as a list element, after a space when it
+/// is not the first.
+fn addWord(a: std.mem.Allocator, out: *std.ArrayList(u8), s: []const u8, first: bool) std.mem.Allocator.Error!void {
+    if (!first) try out.append(a, ' ');
+    try value.appendElement(a, out, s, first);
+}
+
+/// True when two names of a command are one command: the same name with
+/// no leading "::", or the same last part.
+fn sameCommand(x: []const u8, y: []const u8) bool {
+    const p = std.mem.trimStart(u8, x, ":");
+    const q = std.mem.trimStart(u8, y, ":");
+    if (eql(p, q)) return true;
+    return eql(tail(p), tail(q));
 }
 
 fn codeWord(e: Error) []const u8 {
