@@ -142,6 +142,8 @@ pub const Service = struct {
             n.units +|= d;
             n.rate = @intCast(@min(@as(u128, d) * std.time.ns_per_s / dt, std.math.maxInt(u64)));
             n.left = left;
+            // The stack and the instances for the next sample.
+            hook.request(n.it);
         }
     }
 
@@ -218,7 +220,44 @@ pub const Service = struct {
                 first = false;
             }
         }
-        try w.writeAll("]}");
+        try w.writeByte(']');
+        try stackAndWasm(w, it);
+        try w.writeByte('}');
+    }
+
+    /// The fields of the last text that `it` published: `proc`, `line`,
+    /// `depth`, `stack` (innermost first), and `wasm`, one object for
+    /// each instance.
+    fn stackAndWasm(w: *std.Io.Writer, it: *const Interp) std.Io.Writer.Error!void {
+        var c: hook.Copy = .{};
+        if (!hook.read(it, &c)) c = .{};
+        var names = std.mem.tokenizeScalar(u8, c.stackText(), '\n');
+        const top = names.peek() orelse "";
+        try w.writeAll(",\"proc\":");
+        try jsonStr(w, top);
+        try w.print(",\"line\":{d},\"depth\":{d},\"stack\":[", .{ if (top.len > 0) c.line else 0, c.depth });
+        var k: usize = 0;
+        while (names.next()) |name| : (k += 1) {
+            if (k > 0) try w.writeByte(',');
+            try jsonStr(w, name);
+        }
+        try w.writeAll("],\"wasm\":[");
+        var lines = std.mem.tokenizeScalar(u8, c.wasmText(), '\n');
+        k = 0;
+        while (lines.next()) |line| : (k += 1) {
+            var f = std.mem.splitScalar(u8, line, '\t');
+            const keys = [_][]const u8{ "name", "module", "pages", "max_pages", "calls", "host_calls", "traps", "engine" };
+            if (k > 0) try w.writeByte(',');
+            try w.writeByte('{');
+            for (keys, 0..) |key, j| {
+                const v = f.next() orelse "";
+                try w.print("{s}\"{s}\":", .{ if (j > 0) "," else "", key });
+                const text = j < 2 or j == 7;
+                if (text) try jsonStr(w, v) else try w.writeAll(if (v.len > 0) v else "0");
+            }
+            try w.writeByte('}');
+        }
+        try w.writeByte(']');
     }
 
     fn snapshot(s: *Service, w: *std.Io.Writer, id: i64) std.Io.Writer.Error!void {

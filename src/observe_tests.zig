@@ -287,3 +287,82 @@ test "observe: after 32 wrong tokens the service serves no new client" {
     defer c.conn.close();
     try testing.expect(try c.next() == null);
 }
+
+// A module with the import `env tick` and the export `add`, which calls
+// `tick` and adds its two arguments, and one page of memory.
+const add_mod = "0061736d01000000010a0260027f7f017f600000020c0103656e76047469636b0001030201000503010001071002036164640001066d656d6f72790200" ++
+    "0a0b010900100020002001" ++ "6a0b";
+
+/// The first row of a snapshot of `c` whose JSON has `needle`, or null
+/// after 100 snapshots. Before each one, `it` runs `script` when it is
+/// not null, so it reaches a limit check after a request of the service.
+fn rowWith(a: std.mem.Allocator, c: *Client, needle: []const u8, it: ?*tcl.Interp, script: []const u8) !?std.json.ObjectMap {
+    var id: usize = 1;
+    while (id < 100) : (id += 1) {
+        // No data comes, so this waits 20 ms: a sample of the service.
+        _ = c.conn.wait(20);
+        if (it) |x| _ = try x.eval(script);
+        var buf: [64]u8 = undefined;
+        try c.send(try std.fmt.bufPrint(&buf, "{{\"id\":{d},\"op\":\"snapshot\"}}\n", .{id}));
+        const line = (try c.next()) orelse return null;
+        defer c.consume(line);
+        const v = try std.json.parseFromSliceLeaky(std.json.Value, a, try a.dupe(u8, line), .{});
+        for (v.object.get("snapshot").?.object.get("nodes").?.array.items) |n| {
+            var out: std.Io.Writer.Allocating = .init(a);
+            try std.json.Stringify.value(n, .{}, &out.writer);
+            if (std.mem.indexOf(u8, out.written(), needle) != null) return n.object;
+        }
+    }
+    return null;
+}
+
+test "observe: the stack of procs of a busy thread, and the instances of WebAssembly" {
+    if (!observe.supported or !@import("build_options").mod_wasmrt) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    const p = Paths.init("stack");
+    const s = try observe.start(testing.allocator, p.opts(), &it);
+    defer observe.stop(s);
+
+    // A thread in `spin`, called from `outer`, until main sets a flag.
+    const t = try it.str(try it.eval(
+        \\tsv::set ctl stop 0
+        \\set t [thread::create {
+        \\    proc spin {} { while {![tsv::get ctl stop]} {} }
+        \\    proc outer {} { spin }
+        \\    thread::wait
+        \\}]
+        \\thread::send -async $t outer
+        \\set t
+    ));
+    // An instance with two calls, and one call to Tcl in each.
+    _ = try it.eval("package require ztcl::wasm; set ::ticks 0; set m [ztcl::wasm new [binary decode hex " ++ add_mod ++ "]];" ++
+        " set w [ztcl::wasm instantiate $m -imports {env {tick {incr ::ticks}}}];" ++
+        " ztcl::wasm call $w add 1 2; ztcl::wasm call $w add 3 4");
+    var c = try Client.open(&p, null);
+    defer c.conn.close();
+    c.consume((try c.next()).?);
+
+    const th = (try rowWith(a, &c, "\"proc\":\"spin\"", null, "")) orelse return error.NoStack;
+    try testing.expectEqualStrings("thread", th.get("kind").?.string);
+    const stack = th.get("stack").?.array.items;
+    try testing.expectEqual(@as(usize, 2), stack.len);
+    try testing.expectEqualStrings("spin", stack[0].string);
+    try testing.expectEqualStrings("outer", stack[1].string);
+    try testing.expectEqual(@as(i64, 2), th.get("depth").?.integer);
+
+    // Main publishes at its next limit check: a short loop makes one.
+    const main_row = (try rowWith(a, &c, "\"name\":\"wasm0\"", &it, "for {set i 0} {$i < 2000} {incr i} {}")) orelse return error.NoWasm;
+    const inst = main_row.get("wasm").?.array.items[0].object;
+    try testing.expectEqualStrings("wasmmod0", inst.get("module").?.string);
+    try testing.expectEqual(@as(i64, 1), inst.get("pages").?.integer);
+    try testing.expectEqual(@as(i64, 2), inst.get("calls").?.integer);
+    try testing.expectEqual(@as(i64, 2), inst.get("host_calls").?.integer);
+    try testing.expectEqual(@as(i64, 0), inst.get("traps").?.integer);
+
+    _ = try it.eval(try std.fmt.allocPrint(a, "tsv::set ctl stop 1; thread::release {s}", .{t}));
+}

@@ -53,11 +53,40 @@ pub const modules: []const mods.Module = &modules_list;
 
 fn install(it: *Interp) Error!void {
     try it.register("ztcl::wasm", cmd);
+    @import("../observehook.zig").wasm_lines = observeLines;
+}
+
+/// One line for each live instance of `it`, for the observe service:
+/// the handle, the module, the pages of memory and their most, the
+/// calls, the calls to Tcl, the traps, and the engine. It runs on the
+/// thread of `it` (`observehook.publish`).
+fn observeLines(it: *Interp, out: []u8) usize {
+    const st: *State = @ptrCast(@alignCast(it.wasm_state orelse return 0));
+    var n: usize = 0;
+    for (st.insts.items, 0..) |r, i| {
+        const rec = r orelse continue;
+        if (!rec.inst_set or rec.inst.dead) continue;
+        const mem = rec.inst.memory();
+        const line = std.fmt.bufPrint(out[n..], "wasm{d}\twasmmod{d}\t{d}\t{d}\t{d}\t{d}\t{d}\t{s}\n", .{
+            i,
+            rec.module,
+            if (mem) |m| m.pages() else 0,
+            if (mem) |m| m.max else 0,
+            rec.calls,
+            rec.host_calls,
+            rec.traps,
+            if (st.store.jit_on) "jit" else "interp",
+        }) catch break;
+        n += line.len;
+    }
+    return n;
 }
 
 const TclHost = struct {
     st: *State,
     it: *Interp,
+    /// The record of the instance that imports the function.
+    rec: *Rec,
     /// The text of the command prefix, in the memory of the store, so
     /// a collection of the heap does not free it.
     prefix: []u8,
@@ -67,6 +96,13 @@ const TclHost = struct {
 const Rec = struct {
     inst: *exec.Instance,
     inst_set: bool = false,
+    /// The index of the module in `State.modules`.
+    module: usize = 0,
+    /// The counts of the observe service: the calls of `ztcl::wasm call`,
+    /// the calls of the module to Tcl commands, and the traps.
+    calls: u64 = 0,
+    host_calls: u64 = 0,
+    traps: u64 = 0,
     wasi: ?*wasi.Wasi = null,
     hosts: std.ArrayList(*TclHost) = .empty,
 };
@@ -89,6 +125,9 @@ pub const State = struct {
     zombies: std.ArrayList(*Rec) = .empty,
     /// The C packages of `ztcl::wasm package`.
     pkgs: std.ArrayList(*cext.Pkg) = .empty,
+    /// The record of the call of `ztcl::wasm call` that runs, for the
+    /// count of its traps.
+    cur: ?*Rec = null,
 };
 
 fn fits(ctx: ?*anyopaque, more_bytes: usize) bool {
@@ -348,6 +387,7 @@ fn engineError(it: *Interp, st: *State, e: anyerror, capped: bool) Error {
             return it.failCode("ZTCL WASM LIMIT", "wasm trap: compute limit reached", .{});
         },
         else => {
+            if (st.cur) |r| r.traps += 1;
             const text = exec.trapText(e);
             return it.failCode(try std.fmt.allocPrint(it.alloc(), "ZTCL WASM TRAP {{{s}}}", .{text}), "wasm trap: {s}", .{text});
         },
@@ -373,6 +413,7 @@ fn withLimit(comptime T: type, it: *Interp, st: *State, limit: ?u64, ctx: anytyp
 fn hostCall(ctx: ?*anyopaque, s: *exec.Store, args: []const u64, results: []u64) exec.Error!void {
     _ = s;
     const h: *TclHost = @ptrCast(@alignCast(ctx.?));
+    h.rec.host_calls += 1;
     const it = h.it;
     return hostRun(it, h, h.type, args, results) catch |e| {
         if (e == error.OutOfMemory) return error.OutOfMemory;
@@ -510,6 +551,9 @@ fn instantiate(it: *Interp, mr: *ModRec, o: InstOpts) Error!struct { rec: *Rec, 
     const m = mr.m;
     const rec = try gpa.create(Rec);
     rec.* = .{ .inst = undefined };
+    for (st.modules.items, 0..) |x, k| if (x == mr) {
+        rec.module = k;
+    };
     var done = false;
     // A host function of the record can be in the store from here on.
     errdefer if (!done) retire(st, gpa, rec) catch freeRec(gpa, rec);
@@ -540,7 +584,7 @@ fn instantiate(it: *Interp, mr: *ModRec, o: InstOpts) Error!struct { rec: *Rec, 
             if (try lookupPair(it, fns, imp.name)) |prefix| {
                 if (imp.desc != .func) return it.failCode("ZTCL WASM LINK", "the import \"{s}\" \"{s}\" is a {s}: only a function import can be a command", .{ imp.module, imp.name, @tagName(imp.desc) });
                 const h = try gpa.create(TclHost);
-                h.* = .{ .st = st, .it = it, .type = m.types[imp.desc.func], .prefix = gpa.dupe(u8, try it.str(prefix)) catch |e| {
+                h.* = .{ .st = st, .it = it, .rec = rec, .type = m.types[imp.desc.func], .prefix = gpa.dupe(u8, try it.str(prefix)) catch |e| {
                     gpa.destroy(h);
                     return e;
                 } };
@@ -639,6 +683,10 @@ fn cmdCall(it: *Interp, argv: []const Value) Error!Value {
     for (ft.params, args, xs) |t, v, *x| x.* = try toWasm(it, t, v, raw);
     const rs = try a.alloc(u64, ft.results.len);
     var ctx: CallCtx = .{ .st = st, .addr = addr, .args = xs, .results = rs };
+    rec.calls += 1;
+    const outer = st.cur;
+    st.cur = rec;
+    defer st.cur = outer;
     try withLimit(void, it, st, limit, &ctx, CallCtx.run);
     if (ctx.exited) {
         const code = if (rec.wasi) |w| w.exit_code else 0;

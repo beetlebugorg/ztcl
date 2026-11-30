@@ -8,7 +8,8 @@
 //! `snapshot`. `--json` prints the line of the snapshot as the service
 //! sends it. With no flag, the command prints a table: one row for each
 //! interpreter and thread, with its state, compute units each second,
-//! total units, and memory against its limit.
+//! total units, memory against its limit, and its innermost proc, then
+//! one line for each WebAssembly instance of the interpreter.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -85,6 +86,7 @@ pub fn snapshot(a: std.mem.Allocator, addr: []const u8, env: *const fn ([]const 
 
 fn units(w: *std.Io.Writer, n: i64) std.Io.Writer.Error!void {
     const f: f64 = @floatFromInt(n);
+    if (n >= 1_000_000_000) return w.print("{d:.1}G", .{f / 1e9});
     if (n >= 1_000_000) return w.print("{d:.1}M", .{f / 1e6});
     if (n >= 10_000) return w.print("{d}K", .{@divTrunc(n, 1000)});
     return w.print("{d}", .{n});
@@ -101,7 +103,7 @@ pub fn table(a: std.mem.Allocator, w: *std.Io.Writer, line: []const u8) Error!vo
     const snap = (if (v == .object) v.object.get("snapshot") else null) orelse return error.Protocol;
     const o = snap.object;
     try w.print("{s}  pid {d}  protocol {d}\n", .{ o.get("program").?.string, o.get("pid").?.integer, o.get("protocol").?.integer });
-    try w.writeAll(" ID  NAME            KIND    STATE  CU/S      UNITS     MEM/LIMIT MiB\n");
+    try w.writeAll(" ID  NAME            KIND    STATE  CU/S      UNITS     MEM/LIMIT MiB  PROC\n");
     for (o.get("nodes").?.array.items) |node| {
         const n = node.object;
         var cell: [32]u8 = undefined;
@@ -112,15 +114,37 @@ pub fn table(a: std.mem.Allocator, w: *std.Io.Writer, line: []const u8) Error!vo
         cw = .fixed(&cell);
         try units(&cw, n.get("units").?.integer);
         try w.print("{s: <9} ", .{cw.buffered()});
-        try mib(w, n.get("mem").?.integer);
+        cw = .fixed(&cell);
+        try mib(&cw, n.get("mem").?.integer);
         switch (n.get("mem_limit").?) {
             .integer => |l| {
-                try w.writeByte('/');
-                try mib(w, l);
+                try cw.writeByte('/');
+                try mib(&cw, l);
             },
-            else => try w.writeAll("/none"),
+            else => try cw.writeAll("/none"),
         }
+        // The innermost proc and its line, from the last sample.
+        const proc: []const u8 = if (n.get("proc")) |p| (if (p == .string) p.string else "") else "";
+        const at = n.get("line").?.integer;
+        if (proc.len > 0) {
+            try w.print("{s: <14} {s}", .{ cw.buffered(), proc[0..@min(proc.len, 32)] });
+            // Line 0: no line is known, as in code of the JIT.
+            if (at > 0) try w.print(":{d}", .{at});
+        } else try w.writeAll(std.mem.trimEnd(u8, cw.buffered(), " "));
         try w.writeByte('\n');
+        // One line for each WebAssembly instance of the interpreter.
+        if (n.get("wasm")) |list| if (list == .array) for (list.array.items) |x| {
+            const i = x.object;
+            try w.print("     {s} {s}  pages {d}  calls {d}  to Tcl {d}  traps {d}  {s}\n", .{
+                i.get("name").?.string,
+                i.get("module").?.string,
+                i.get("pages").?.integer,
+                i.get("calls").?.integer,
+                i.get("host_calls").?.integer,
+                i.get("traps").?.integer,
+                i.get("engine").?.string,
+            });
+        };
     }
 }
 
@@ -136,13 +160,14 @@ test "top: the words and the table" {
     defer arena.deinit();
     var out: std.Io.Writer.Allocating = .init(arena.allocator());
     try table(arena.allocator(), &out.writer,
-        \\{"id":1,"snapshot":{"protocol":1,"program":"app.tcl","pid":4821,"t":10,"hz":10,"nodes":[{"id":1,"kind":"interp","name":"main","parent":0,"state":"busy","units":1500000,"units_s":12000,"mem":41943040,"mem_peak":41943040,"mem_limit":268435456,"caps":[]},{"id":2,"kind":"thread","name":"tid0x2","parent":0,"state":"idle","units":40,"units_s":0,"mem":1048576,"mem_peak":1048576,"mem_limit":null,"caps":[]}]}}
+        \\{"id":1,"snapshot":{"protocol":1,"program":"app.tcl","pid":4821,"t":10,"hz":10,"nodes":[{"id":1,"kind":"interp","name":"main","parent":0,"state":"busy","units":1500000,"units_s":12000,"mem":41943040,"mem_peak":41943040,"mem_limit":268435456,"caps":[],"proc":"","line":0,"depth":0,"stack":[],"wasm":[{"name":"wasm0","module":"wasmmod0","pages":1,"max_pages":65536,"calls":2,"host_calls":2,"traps":0,"engine":"jit"}]},{"id":2,"kind":"thread","name":"tid0x2","parent":0,"state":"idle","units":40,"units_s":0,"mem":1048576,"mem_peak":1048576,"mem_limit":null,"caps":[],"proc":"::net::poll","line":14,"depth":2,"stack":["::net::poll","::app::fetchAll"],"wasm":[]}]}}
     );
     try std.testing.expectEqualStrings(
         \\app.tcl  pid 4821  protocol 1
-        \\ ID  NAME            KIND    STATE  CU/S      UNITS     MEM/LIMIT MiB
+        \\ ID  NAME            KIND    STATE  CU/S      UNITS     MEM/LIMIT MiB  PROC
         \\  1  main            interp  busy   12K       1.5M      40.0/256.0
-        \\  2  tid0x2          thread  idle   0         40        1.0/none
+        \\     wasm0 wasmmod0  pages 1  calls 2  to Tcl 2  traps 0  jit
+        \\  2  tid0x2          thread  idle   0         40        1.0/none       ::net::poll:14
         \\
     , out.written());
 }
