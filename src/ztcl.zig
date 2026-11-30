@@ -70,6 +70,7 @@ pub const device = @import("device.zig");
 pub const location = @import("location.zig");
 pub const motion = @import("motion.zig");
 pub const audio = @import("audio.zig");
+pub const device_fake = @import("device_fake.zig");
 pub const buildnative = @import("cli/buildnative.zig");
 pub const buildaot = @import("cli/buildaot.zig");
 pub const envcmd = @import("cli/envcmd.zig");
@@ -194,6 +195,7 @@ test {
     _ = location;
     _ = motion;
     _ = audio;
+    _ = device_fake;
     _ = buildnative;
     _ = project;
     _ = initcmd;

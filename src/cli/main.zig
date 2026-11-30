@@ -1255,6 +1255,11 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             keep_going = true;
             continue;
         }
+        // The fixed host of the device APIs, for the docs and the tests.
+        if (std.mem.eql(u8, arg, "--fake-device")) {
+            it.device_host = tcl.device_fake.host;
+            continue;
+        }
         if (std.mem.eql(u8, arg, "--verbose")) {
             verbose = true;
             flush_each = true;

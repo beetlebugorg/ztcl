@@ -29,6 +29,32 @@ The command is not a package: it exists when the embedder turns on the capabilit
 
 A watch needs the event loop: a script with no `vwait` and no Tk never sees its readings, as with `after`. While a watch is active, the event loop wakes at least every 20 milliseconds, since the host gives the readings from its own thread. The interpreter stops each watch when it ends.
 
+## Try it
+
+The examples of this section run with `--fake-device` of the `ztcl` program, a fixed host that gives the same answers in each run (`src/device_fake.zig`), so the doc tests run them. On a phone, the same script gets the answers of the device.
+
+Read the battery and the network, then watch the battery until it is charged to 82 %:
+
+<!-- run: --allow device,event --fake-device -->
+```tcl
+puts [ztcl::device battery]
+puts [ztcl::device network]
+set h [ztcl::device watch battery -command {apply {{d} {
+    puts "battery: [dict get $d level] %"
+    if {[dict get $d level] >= 82} { set ::done 1 }
+}}}]
+vwait ::done
+ztcl::device cancel $h
+```
+
+```text
+level 80 state charging
+connected 1 type wifi metered 0 constrained 0
+battery: 80 %
+battery: 81 %
+battery: 82 %
+```
+
 ## The host
 
 An embedder gives `Interp.device_host`, a table of functions: `battery`, `network`, `vibrate`, `haptic`, `watch`, and `stop`. Each one can be null, and gives false or null when the device cannot do it now. `watch` gets a `Sink` and a handle; the host calls `Sink.post` with each reading, from any thread.
