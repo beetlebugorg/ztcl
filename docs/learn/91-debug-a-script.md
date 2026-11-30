@@ -38,7 +38,7 @@ A probe records values at a line of a proc, with no change to the proc. The line
 
 The inputs are right, so the bug is in the `expr`. `$part / $whole` is `1 / 2`, and the division of two integers gives an integer: 0. Multiply first: [`proc percent {part whole} {expr {100 * $part / $whole}}`](run: "") puts the fix in the shell, and [`progress $notes`](run: "50") gives 50.
 
-The probe stays on the new proc, because a probe follows the name. [`ztcl::probe remove all`](run: "") removes it. [ztcl::probe](../modules/probe.md) has the other kinds: a probe on a command, on a variable, and on each error, and `-where` to keep only some records.
+The probe stays on the new proc, because a probe follows the name. [`ztcl::probe remove all`](run: "") removes it. [`ztcl::probe`](../modules/probe.md) has the other kinds: a probe on a command, on a variable, and on each error, and `-where` to keep only some records.
 
 ## An error: ask ztcl debug
 

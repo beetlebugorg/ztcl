@@ -16,7 +16,7 @@
 
 It's a fresh Tcl interpreter written in Zig, with a JIT for the hot paths. Nothing touches your files, network, or programs until you allow it, and every script stops at its compute and memory limits. TLS, HTTP/2, JSON, PDF, and tensors come built in, so your whole program fits in one static file.
 
-> [!IMPORTANT]
+> [!WARNING]
 > **This project is 100% AI-driven, on purpose.** AI agents write the code, the tests, and the docs. A person sets the direction.
 >
 > It is an experiment in how far a project can go when you let go of how software "should" be developed and move as fast as the agents permit. An optimization that was too much work before is a 15-minute change now, so we try each one.
@@ -59,7 +59,7 @@ proc fib {n} {
 puts [fib 20]
 ```
 
-```sh
+```console
 $ ztcl fib.tcl
 6765
 $ ztcl --compute 1000 fib.tcl

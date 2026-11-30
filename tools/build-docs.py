@@ -14,7 +14,9 @@ docs/dev/reference-format.md) are static HTML: a page for the command at
 reference/NAME/ and a page for each subcommand at reference/NAME/SUB/,
 with the meta description and JSON-LD of `refdoc.tcl pages`, which runs
 on the runner of zig-out/bin. The build resolves each link of those
-pages (href="refdoc:TARGET") and adds docs/site/reference.css. It writes
+pages (href="refdoc:TARGET"). Each page has docs/site/reference.css, so a
+synopsis, a table of options, and a session of the shell look the same on
+a page of the reference and on a page of Markdown. It writes
 sitemap.xml with each page, and then checks each page of the output: a
 title, a meta description, one h1, a canonical link to its own URL, and a
 line in the sitemap. It stops with an error for a page that fails.
@@ -75,7 +77,10 @@ LEARN_ANCHORS = {
     "mistakes-to-avoid": "04",
 }
 
-# Source file, page folder, sidebar group, sidebar title. Plans, task
+# Source file, page folder, sidebar group, sidebar title. A group
+# "GROUP/PART" is a part of GROUP with a small heading in the sidebar: the
+# modules are in parts by topic. Each title of a group has one form: the
+# name of the command for a module, and a short phrase for a guide. Plans, task
 # lists, and reports are in docs/dev/ and are not part of the site.
 PAGES = [
     ("README.md", "overview/", "Start", "Overview"),
@@ -124,39 +129,39 @@ PAGES = [
     ("docs/pdf.md", "pdf/", "Tools", "PDF documents"),
     ("docs/reference/README.md", "reference/", "Reference", "Commands"),
     ("docs/modules/README.md", "modules/", "Modules", "All modules"),
-    ("docs/modules/tensor.md", "modules/tensor/", "Modules", "ztcl::tensor"),
-    ("docs/modules/json.md", "modules/json/", "Modules", "ztcl::json"),
-    ("docs/modules/vt.md", "modules/vt/", "Modules", "ztcl::vt"),
-    ("docs/modules/pdf.md", "modules/pdf/", "Modules", "ztcl::pdf"),
-    ("docs/modules/typeset.md", "modules/typeset/", "Modules", "ztcl::typeset"),
-    ("docs/modules/wasm.md", "modules/wasm/", "Modules", "ztcl::wasm"),
-    ("docs/modules/wasm-host.md", "modules/wasm-host/", "Modules", "ztcl::wasm::host"),
-    ("docs/modules/wasm-device.md", "modules/wasm-device/", "Modules", "The device APIs for WebAssembly"),
-    ("docs/modules/text.md", "modules/text/", "Modules", "ztcl::text"),
-    ("docs/modules/probe.md", "modules/probe/", "Modules", "ztcl::probe"),
-    ("docs/modules/disasm.md", "modules/disasm/", "Modules", "ztcl::disasm"),
-    ("docs/modules/pty.md", "modules/pty/", "Modules", "ztcl::pty"),
-    ("docs/modules/watch.md", "modules/watch/", "Modules", "ztcl::watch"),
-    ("docs/modules/tls.md", "modules/tls/", "Modules", "ztcl::tls"),
-    ("docs/modules/open.md", "modules/open/", "Modules", "ztcl::open"),
-    ("docs/modules/notify.md", "modules/notify/", "Modules", "ztcl::notify"),
-    ("docs/modules/device.md", "modules/device/", "Modules", "ztcl::device"),
-    ("docs/modules/location.md", "modules/location/", "Modules", "ztcl::location"),
-    ("docs/modules/motion.md", "modules/motion/", "Modules", "ztcl::motion"),
-    ("docs/modules/audio.md", "modules/audio/", "Modules", "ztcl::audio"),
-    ("docs/modules/meter.md", "modules/meter/", "Modules", "ztcl::meter"),
-    ("docs/modules/gc.md", "modules/gc/", "Modules", "ztcl::gc"),
-    ("docs/modules/agent.md", "modules/agent/", "Modules", "ztcl::agent"),
-    ("docs/modules/code.md", "modules/code/", "Modules", "ztcl::code"),
-    ("docs/modules/vm.md", "modules/vm/", "Modules", "ztcl::vm"),
-    ("docs/modules/win.md", "modules/win/", "Modules", "ztcl::win"),
-    ("docs/modules/mac.md", "modules/mac/", "Modules", "ztcl::mac"),
-    ("docs/modules/web.md", "modules/web/", "Modules", "web"),
-    ("docs/modules/web-bluetooth.md", "modules/web-bluetooth/", "Modules", "web::bluetooth"),
-    ("docs/modules/web-gamepad.md", "modules/web-gamepad/", "Modules", "web::gamepad"),
-    ("docs/modules/web-midi.md", "modules/web-midi/", "Modules", "web::midi"),
-    ("docs/modules/web-usb.md", "modules/web-usb/", "Modules", "web::usb"),
-    ("docs/modules/web-hid.md", "modules/web-hid/", "Modules", "web::hid"),
+    ("docs/modules/json.md", "modules/json/", "Modules/Data", "ztcl::json"),
+    ("docs/modules/tensor.md", "modules/tensor/", "Modules/Data", "ztcl::tensor"),
+    ("docs/modules/text.md", "modules/text/", "Modules/Text and PDF", "ztcl::text"),
+    ("docs/modules/typeset.md", "modules/typeset/", "Modules/Text and PDF", "ztcl::typeset"),
+    ("docs/modules/pdf.md", "modules/pdf/", "Modules/Text and PDF", "ztcl::pdf"),
+    ("docs/modules/open.md", "modules/open/", "Modules/System", "ztcl::open"),
+    ("docs/modules/notify.md", "modules/notify/", "Modules/System", "ztcl::notify"),
+    ("docs/modules/watch.md", "modules/watch/", "Modules/System", "ztcl::watch"),
+    ("docs/modules/pty.md", "modules/pty/", "Modules/System", "ztcl::pty"),
+    ("docs/modules/vt.md", "modules/vt/", "Modules/System", "ztcl::vt"),
+    ("docs/modules/tls.md", "modules/tls/", "Modules/System", "ztcl::tls"),
+    ("docs/modules/vm.md", "modules/vm/", "Modules/System", "ztcl::vm"),
+    ("docs/modules/win.md", "modules/win/", "Modules/System", "ztcl::win"),
+    ("docs/modules/mac.md", "modules/mac/", "Modules/System", "ztcl::mac"),
+    ("docs/modules/device.md", "modules/device/", "Modules/Devices", "ztcl::device"),
+    ("docs/modules/location.md", "modules/location/", "Modules/Devices", "ztcl::location"),
+    ("docs/modules/motion.md", "modules/motion/", "Modules/Devices", "ztcl::motion"),
+    ("docs/modules/audio.md", "modules/audio/", "Modules/Devices", "ztcl::audio"),
+    ("docs/modules/wasm-device.md", "modules/wasm-device/", "Modules/Devices", "ztcl::device (WebAssembly)"),
+    ("docs/modules/wasm.md", "modules/wasm/", "Modules/WebAssembly", "ztcl::wasm"),
+    ("docs/modules/wasm-host.md", "modules/wasm-host/", "Modules/WebAssembly", "ztcl::wasm::host"),
+    ("docs/modules/web.md", "modules/web/", "Modules/Web APIs", "web"),
+    ("docs/modules/web-bluetooth.md", "modules/web-bluetooth/", "Modules/Web APIs", "web::bluetooth"),
+    ("docs/modules/web-gamepad.md", "modules/web-gamepad/", "Modules/Web APIs", "web::gamepad"),
+    ("docs/modules/web-midi.md", "modules/web-midi/", "Modules/Web APIs", "web::midi"),
+    ("docs/modules/web-usb.md", "modules/web-usb/", "Modules/Web APIs", "web::usb"),
+    ("docs/modules/web-hid.md", "modules/web-hid/", "Modules/Web APIs", "web::hid"),
+    ("docs/modules/probe.md", "modules/probe/", "Modules/Debugging", "ztcl::probe"),
+    ("docs/modules/disasm.md", "modules/disasm/", "Modules/Debugging", "ztcl::disasm"),
+    ("docs/modules/code.md", "modules/code/", "Modules/Debugging", "ztcl::code"),
+    ("docs/modules/agent.md", "modules/agent/", "Modules/Agents and metering", "ztcl::agent"),
+    ("docs/modules/meter.md", "modules/meter/", "Modules/Agents and metering", "ztcl::meter"),
+    ("docs/modules/gc.md", "modules/gc/", "Modules/Agents and metering", "ztcl::gc"),
     ("docs/usecases/README.md", "usecases/", "Use cases", "All use cases"),
     ("docs/usecases/untrusted-code.md", "usecases/untrusted-code/", "Use cases", "Run untrusted code"),
     ("docs/usecases/metering.md", "usecases/metering/", "Use cases", "Meter and bill scripts"),
@@ -206,6 +211,47 @@ def rel(from_page, to_page):
     return "./" if path == "." else path.rstrip("/") + "/"
 
 
+# The forms of command text (docs/dev/reference.md#commands-in-the-docs).
+# A capital word of a synopsis is a placeholder.
+CAPS = re.compile(r"\b[A-Z][A-Z0-9_]*(?:-[A-Z0-9_]+)*\b")
+
+
+def synopsis_html(text):
+    out, pos = [], 0
+    for m in CAPS.finditer(text):
+        out += [html.escape(text[pos:m.start()]), f"<var>{html.escape(m.group(0))}</var>"]
+        pos = m.end()
+    return "".join(out) + html.escape(text[pos:])
+
+
+def command_block(tokens, idx):
+    """The HTML of a block with a form of its own, or None.
+
+    The `tcl` block after the heading Synopsis is a synopsis, as on a page
+    of the reference. A `console` block is a session of the shell: each
+    line that starts with `$ ` is a command, and the other lines are its
+    output. The prompt is not part of a copy of the text."""
+    t = tokens[idx]
+    lang = t.info.strip().split(" ")[0]
+    if lang == "tcl" and idx >= 2 and tokens[idx - 1].type == "heading_close" and tokens[idx - 2].content == "Synopsis":
+        return f'<pre class="ref-syn"><code>{synopsis_html(t.content.rstrip(chr(10)))}</code></pre>\n'
+    if lang == "console":
+        lines = []
+        for line in t.content.rstrip("\n").split("\n"):
+            if line.startswith("$ "):
+                lines.append(f'<span class="ref-p">$ </span>{html.escape(line[2:])}')
+            else:
+                lines.append(html.escape(line))
+        return f'<pre class="ref-ex session"><code>{chr(10).join(lines)}</code></pre>\n'
+    return None
+
+
+def heading_vars(body):
+    """Marks the placeholders of a heading that is one synopsis in code."""
+    return re.sub(r"(<h3[^>]*><code>)([^<]*)(</code></h3>)",
+                  lambda m: m.group(1) + synopsis_html(html.unescape(m.group(2))) + m.group(3), body)
+
+
 class Build:
     def __init__(self):
         self.md = MarkdownIt("commonmark", {"html": False}).enable("table").enable("strikethrough")
@@ -226,7 +272,7 @@ class Build:
                 name = html.escape(t.meta["file"])
                 return f'<figure class="zfile"><figcaption><code>{name}</code></figcaption>{plain(tokens, idx, options, env)}</figure>\n'
             if not t.meta.get("live"):
-                return plain(tokens, idx, options, env)
+                return command_block(tokens, idx) or plain(tokens, idx, options, env)
             # A live example (docs/site/live.js): an editor and its output.
             # The output of the page shows until the example runs. An
             # example of ztcl::vt also gets a view of the screen.
@@ -500,7 +546,7 @@ class Build:
             return (f'<picture><source media="(prefers-color-scheme: dark)" srcset="{src}-dark.svg">'
                     f'<img class="chart-img" src="{src}-light.svg" alt="{m.group(2)}" loading="lazy"></picture>')
         body = re.sub(r'<img src="(?:\.\./)*(?:docs/)?site/bench/([\w-]+)-light\.svg" alt="([^"]*)"\s*/?>', chart, body)
-        return title or src, self.alerts(body)
+        return title or src, heading_vars(self.alerts(body))
 
     def link(self, src, page, href):
         if href.startswith(SITE):
@@ -538,15 +584,20 @@ class Build:
 
     def nav(self, page):
         # Each group is closed, except the group of the page.
-        out, group = [], None
-        active = next((section for _, other, section, _ in PAGES if other == page), None)
+        # A part of a group starts with a small heading.
+        out, group, part = [], None, None
+        active = next((section.partition("/")[0] for _, other, section, _ in PAGES if other == page), None)
         for _, other, section, label in PAGES:
-            if section != group:
+            head, _, sub = section.partition("/")
+            if head != group:
                 if group is not None:
                     out.append("</details>")
-                state = " open" if section == active else ""
-                out.append(f"<details{state}><summary>{html.escape(section)}</summary>")
-                group = section
+                state = " open" if head == active else ""
+                out.append(f"<details{state}><summary>{html.escape(head)}</summary>")
+                group, part = head, None
+            if sub and sub != part:
+                out.append(f'<p class="navpart">{html.escape(sub)}</p>')
+                part = sub
             current = ' aria-current="page"' if other == page else ""
             out.append(f'<a class="item" href="{rel(page, other)}"{current}>{html.escape(label)}</a>')
         if group is not None:
@@ -592,7 +643,7 @@ class Build:
 <title>{name}</title><meta name="description" content="{desc}">
 <link rel="canonical" href="{SITE}{page}">
 <link rel="icon" href="{root}assets/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="{root}assets/site.css">{f'<link rel="stylesheet" href="{root}assets/reference.css">' if meta.get("head") else ""}{script}{meta.get("head", "")}</head>
+<link rel="stylesheet" href="{root}assets/site.css"><link rel="stylesheet" href="{root}assets/reference.css">{script}{meta.get("head", "")}</head>
 <body{' class="course"' if course else ''}><a class="skip" href="#content">Skip to the content</a>
 <header class="top"><div class="wrap"><a class="back" href="https://beetlebug.org/" title="Back to beetlebug.org"><svg width="18" height="18" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 6.5 8.5 3.5M21 6.5l2.5-3"/><circle cx="16" cy="9" r="4"/><path d="M16 13c-5.5 0-8.5 4-8.5 8.5S11 29 16 29s8.5-3 8.5-7.5S21.5 13 16 13Z"/><path d="M16 13v16"/><path d="M7.5 18 4 16.5M7.6 23.5 4 25M24.5 18l3.5-1.5M24.4 23.5 28 25"/></svg><span>beetlebug</span></a><a class="logo" href="{root}"><span class="glyph" aria-hidden="true">tcl</span>ztcl</a>
 <nav class="toplinks" aria-label="Site"><a href="{root}overview/" aria-current="page">Docs</a><a href="{root}playground/">Playground</a><a href="{root}try/">Shell</a><a class="sib" href="https://beetlebug.org/ztk/">ztk</a><a href="{REPO}">GitHub</a></nav></div></header>
@@ -676,6 +727,7 @@ class Build:
                  "browser as WebAssembly.\n\n")
         lines, full, group = [intro], [intro], None
         for src, page, section, label in PAGES:
+            section = section.partition("/")[0]
             if section != group:
                 lines.append(f"\n## {section}\n\n")
                 group = section

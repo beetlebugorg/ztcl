@@ -1020,6 +1020,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r tools/docs-requirements.txt
+      # The forms of command text: docs/dev/reference.md#commands-in-the-docs.
+      - run: python -I tools/doc-style.py
       - run: python tools/build-docs.py site
       # Each live example of the site runs in Chrome, and the files of
       # the examples of ztcl::typeset and ztcl::pdf show in the page.

@@ -17,7 +17,7 @@ foreach id $ids { thread::join $id }
 puts [tsv::get totals all]
 ```
 
-```sh
+```console
 $ ztcl --allow thread threads.tcl
 6000000
 ```
@@ -73,19 +73,19 @@ ztcl has no frozen, read-only form of a value that two threads share, so a large
 
 | Command | ztcl behavior |
 |---|---|
-| `thread::create ?-joinable? ?-preserved? ?-isolation LEVEL? ?-files host\|root? ?-write PATHS? ?-caps LIST? ?-compute UNITS? ?-meter NAME? ?script?` | Starts a thread and waits until its interpreter exists. With no script, the thread runs `thread::wait`. Without `thread::wait`, the thread ends at the end of its script. `-compute` caps the compute units of the thread below the limit of the group. `-meter` counts the thread in a meter of [ztcl::meter](modules/meter.md), with the capability `meter`. `-caps` gives the thread only the listed capabilities, each one a capability of its creator. A thread with no `thread` in its list has no `thread::*` and `tsv::*` commands, also at the level `process`: it gets messages and answers them, and it cannot send a script to another thread. `-write PATHS` is for a `process` thread with `exec` and `-files host`: the thread and its programs can change only the files below the listed paths, on Linux and macOS. [Isolated threads](isolation.md#programs-in-an-isolated-thread) has the rules. |
-| `thread::send ?-async? ?-head? id script ?varname?` | Queues the script at the target, or at the head with `-head`. Without `-async`, the sender waits for the result. While it waits, it runs the scripts that other threads send to it, so two threads that send to each other do not deadlock. With `varname`, the result goes to the variable, and the command gives the return code. With `-async` and `varname`, the variable gets the result later, in the event loop of the sender. A send to the own thread runs the script at once. | A send to an id with no thread gives `thread "tid0x9" does not exist`. A send that waits gives `target thread died` when its target ends first.
-| `thread::broadcast script` | Sends the script with `-async` to each other thread. |
+| `thread::create ?-joinable? ?-preserved? ?-isolation LEVEL? ?-files host\|root? ?-write PATHS? ?-caps LIST? ?-compute UNITS? ?-meter NAME? ?SCRIPT?` | Starts a thread and waits until its interpreter exists. With no script, the thread runs `thread::wait`. Without `thread::wait`, the thread ends at the end of its script. `-compute` caps the compute units of the thread below the limit of the group. `-meter` counts the thread in a meter of [`ztcl::meter`](modules/meter.md), with the capability `meter`. `-caps` gives the thread only the listed capabilities, each one a capability of its creator. A thread with no `thread` in its list has no `thread::*` and `tsv::*` commands, also at the level `process`: it gets messages and answers them, and it cannot send a script to another thread. `-write PATHS` is for a `process` thread with `exec` and `-files host`: the thread and its programs can change only the files below the listed paths, on Linux and macOS. [Isolated threads](isolation.md#programs-in-an-isolated-thread) has the rules. |
+| `thread::send ?-async? ?-head? ID SCRIPT ?VARNAME?` | Queues the script at the target, or at the head with `-head`. Without `-async`, the sender waits for the result. While it waits, it runs the scripts that other threads send to it, so two threads that send to each other do not deadlock. With `varname`, the result goes to the variable, and the command gives the return code. With `-async` and `varname`, the variable gets the result later, in the event loop of the sender. A send to the own thread runs the script at once. | A send to an id with no thread gives `thread "tid0x9" does not exist`. A send that waits gives `target thread died` when its target ends first.
+| `thread::broadcast SCRIPT` | Sends the script with `-async` to each other thread. |
 | `thread::wait` | Runs the event loop of the thread until a release ends it. |
 | `thread::preserve ?id?`, `thread::release ?-wait? ?id?` | Change the reference count. At zero or below, `thread::wait` returns and the thread ends. `-wait` waits for the end. |
-| `thread::join id` | Waits for the end of a joinable thread and gives its exit status. |
+| `thread::join ID` | Waits for the end of a joinable thread and gives its exit status. |
 | `thread::id`, `thread::names`, `thread::exists id` | The own id, the ids of the running threads, and a test for one id. |
-| `thread::exit ?status?` | Ends the thread. `catch` cannot catch it. The main thread gives an error. |
-| `thread::cancel ?-unwind? id ?result?` | Stops the script of a thread at its next safe point. A cancel of a thread that runs no script has no effect, as in the Thread package. `-unwind` gives an error that `catch` cannot catch. The main thread cannot be the target. |
+| `thread::exit ?STATUS?` | Ends the thread. `catch` cannot catch it. The main thread gives an error. |
+| `thread::cancel ?-unwind? ID ?RESULT?` | Stops the script of a thread at its next safe point. A cancel of a thread that runs no script has no effect, as in the Thread package. `-unwind` gives an error that `catch` cannot catch. The main thread cannot be the target. |
 | `thread::unwind` | The same as `thread::release` for the own thread. |
-| `thread::errorproc ?proc?` | Sets the procedure that gets the errors of all threads: `proc id errorInfo`. It runs in the thread that set it. |
-| `thread::configure id ?option? ?value?` | `-eventmark N` makes `thread::send -async` wait while the queue of the target has N messages. `-unwindonerror bool` ends the thread after a send with an error. |
-| `thread::eval ?-lock mutex? arg ?arg ...?` | Runs the script while it holds the mutex, or a mutex of the group. |
+| `thread::errorproc ?PROC?` | Sets the procedure that gets the errors of all threads: `proc id errorInfo`. It runs in the thread that set it. |
+| `thread::configure ID ?OPTION? ?VALUE?` | `-eventmark N` makes `thread::send -async` wait while the queue of the target has N messages. `-unwindonerror bool` ends the thread after a send with an error. |
+| `thread::eval ?-lock MUTEX? ARG ?ARG ...?` | Runs the script while it holds the mutex, or a mutex of the group. |
 | `thread::transfer id channel`, `thread::detach channel`, `thread::attach channel` | Move a file or socket channel between threads. A server socket and a command pipeline stay with their thread. The move removes the `fileevent` handlers of the channel. The channel commands exist on Linux, macOS, and Windows. |
 
 ## The shared variables

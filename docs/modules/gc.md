@@ -1,4 +1,4 @@
-# Module ztcl::gc
+# Module `ztcl::gc`
 
 `ztcl::gc` gives the counts of the collector of the heap of an interpreter tree: the pauses, the time of the marks and the sweeps, the bytes of the heap, the bytes that the program allocated, and the resident set of the process. It is the dashboard of the work on the collector (ztcl#526), and of a host that reads the memory of its scripts.
 

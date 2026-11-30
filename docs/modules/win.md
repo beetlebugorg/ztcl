@@ -1,4 +1,4 @@
-# Module ztcl::win
+# Module `ztcl::win`
 
 `ztcl::win` has the commands of Windows that need no window. This version has `ztcl::win::registry`, the registry of Windows, `ztcl::win::credential`, the generic credentials of the Credential Manager, and `ztcl::win::folder`, the known folders. The commands exist only on Windows, and each needs a capability that the embedder grants.
 

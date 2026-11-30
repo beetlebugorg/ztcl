@@ -1,4 +1,4 @@
-# Module ztcl::json
+# Module `ztcl::json`
 
 ztcl has built-in modules under the namespace `ztcl`. A module loads with `package require` and needs no capability unless its page says so. `ztcl::json` is the first module. More modules come with the [Batteries milestone](https://github.com/beetlebugorg/ztcl/milestone/2).
 

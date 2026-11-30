@@ -23,25 +23,25 @@ const tcl = await Interp.create("ztcl-host.wasm", { allow: ["web:serial"], web }
 ## Synopsis
 
 ```tcl
-web::root name
-web::get obj attr
-web::set obj attr value
-web::call obj method ?arg ...? ?-command script?
-web::on obj event script
-web::off obj event
-web::release obj
+web::root NAME
+web::get OBJ ATTR
+web::set OBJ ATTR VALUE
+web::call OBJ METHOD ?ARG ...? ?-command SCRIPT?
+web::on OBJ EVENT SCRIPT
+web::off OBJ EVENT
+web::release OBJ
 ```
 
 | Command | Result |
 |---|---|
 | `web::root name` | The handle of a root object, for example `navigator.serial`. |
-| `web::get obj attr` | The value of an attribute. |
-| `web::set obj attr value` | Sets an attribute and gives an empty string. |
-| `web::call obj method ?arg ...?` | Calls a method and gives its value. |
-| `web::call obj method ?arg ...? -command script` | Calls a method that gives a promise, and gives an empty string. The script gets the result later. |
-| `web::on obj event script` | Runs the script for each event of the type `event` of `obj`. A second `web::on` of the same event replaces the script. |
-| `web::off obj event` | Ends the script of `web::on`. |
-| `web::release obj` | Ends the handle and the scripts of `web::on` of the object. |
+| `web::get OBJ ATTR` | The value of an attribute. |
+| `web::set OBJ ATTR VALUE` | Sets an attribute and gives an empty string. |
+| `web::call OBJ METHOD ?ARG ...?` | Calls a method and gives its value. |
+| `web::call OBJ METHOD ?ARG ...? -command SCRIPT` | Calls a method that gives a promise, and gives an empty string. The script gets the result later. |
+| `web::on OBJ EVENT SCRIPT` | Runs the script for each event of the type `event` of `obj`. A second `web::on` of the same event replaces the script. |
+| `web::off OBJ EVENT` | Ends the script of `web::on`. |
+| `web::release OBJ` | Ends the handle and the scripts of `web::on` of the object. |
 
 An object of the page is a handle `webN`. The same object gives the same handle. A handle stays until `web::release` or the end of the interpreter.
 
@@ -96,8 +96,8 @@ web::serial::request -filters {{usbVendorId 9025}} -command {apply {{status port
 
 | Command | Result |
 |---|---|
-| `web::serial::request ?-filters list? -command script` | Shows the port chooser of the browser (`requestPort`). The script gets `ok` and the name of the port, such as `webserial1`, or `error` and the message. A browser shows the chooser only after a gesture of the user, so call it from a script of `dom on` for a click. |
-| `web::serial::ports -command script` | The ports that the user granted before (`getPorts`). The script gets `ok` and a list of names. |
+| `web::serial::request ?-filters LIST? -command SCRIPT` | Shows the port chooser of the browser (`requestPort`). The script gets `ok` and the name of the port, such as `webserial1`, or `error` and the message. A browser shows the chooser only after a gesture of the user, so call it from a script of `dom on` for a click. |
+| `web::serial::ports -command SCRIPT` | The ports that the user granted before (`getPorts`). The script gets `ok` and a list of names. |
 
 `open` of the name with `r` or `r+` gives a channel, and `fconfigure $f -mode baud,parity,data,stop` opens the port at that baud. A second `-mode` closes the port and opens it again. `-handshake rtscts` sets the flow control `hardware` for the next `-mode`, and `-ttycontrol {DTR 1 RTS 0 BREAK 0}` sets the signals. `close` closes the port, and a later `open` of the name opens it again.
 

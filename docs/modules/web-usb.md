@@ -1,4 +1,4 @@
-# Module web::usb
+# Module `web::usb`
 
 The commands `web::usb::` give a script in the browser the USB devices of [WebUSB](https://wicg.github.io/webusb/) through the bridge of [`web::`](web.md). A device is a handle of `web::`, and the bulk or interrupt endpoints of an interface are a channel, so `gets`, `read`, `puts`, and `fileevent` work on them. [USB devices](../web/usb.md) is the guide.
 
@@ -20,16 +20,16 @@ dom on [dom query #go] click {web::usb::request -vendor 0x2e8a -command got}
 ## Synopsis
 
 ```tcl
-web::usb::request ?-filters list? ?-vendor id? ?-product id? ?-class code? -command script
-web::usb::devices -command script
-web::usb::info device
-web::usb::open device ?-configuration n? ?-interface n? ?-in endpoint? ?-out endpoint? ?-packet bytes? -command script
-web::usb::close device ?-command script?
-web::usb::receive device endpoint length -command script
-web::usb::transmit device endpoint bytes ?-command script?
-web::usb::control device -direction in|out ?-type type? ?-recipient recipient? ?-request n? ?-value n? ?-index n? ?-length n? ?-data bytes? ?-command script?
-web::usb::onconnect script
-web::usb::ondisconnect script
+web::usb::request ?-filters LIST? ?-vendor ID? ?-product ID? ?-class CODE? -command SCRIPT
+web::usb::devices -command SCRIPT
+web::usb::info DEVICE
+web::usb::open DEVICE ?-configuration N? ?-interface N? ?-in ENDPOINT? ?-out ENDPOINT? ?-packet BYTES? -command SCRIPT
+web::usb::close DEVICE ?-command SCRIPT?
+web::usb::receive DEVICE ENDPOINT LENGTH -command SCRIPT
+web::usb::transmit DEVICE ENDPOINT BYTES ?-command SCRIPT?
+web::usb::control DEVICE -direction in|out ?-type TYPE? ?-recipient RECIPIENT? ?-request N? ?-value N? ?-index N? ?-length N? ?-data BYTES? ?-command SCRIPT?
+web::usb::onconnect SCRIPT
+web::usb::ondisconnect SCRIPT
 ```
 
 ## Commands
@@ -37,16 +37,16 @@ web::usb::ondisconnect script
 | Command | Result |
 |---|---|
 | `request ...` | Shows the device chooser of the browser (`requestDevice`). The script gets `ok` and the device. `-vendor`, `-product`, and `-class` make one filter, and `-filters` is a list of dicts of `USBDeviceFilter` (`vendorId productId classCode subclassCode protocolCode serialNumber`). |
-| `devices -command script` | The devices that the user granted to the page before (`getDevices`), as a list. |
-| `info device` | A dict: `vendor product manufacturer name serial class opened configuration`. |
-| `open device ... -command script` | Opens the device, selects the configuration (1 by default) when it is not the current one, and claims the interface (0 by default). With `-in` or `-out`, the script gets `ok` and the name of a channel, such as `webusb1`; else `ok` and an empty string. |
-| `close device ?-command script?` | Closes the device. |
-| `receive device endpoint length -command script` | One transfer from the IN endpoint (`transferIn`). The script gets `ok` and the bytes. |
-| `transmit device endpoint bytes ?-command script?` | One transfer to the OUT endpoint (`transferOut`). The script gets `ok` and the count of bytes that the device took. |
-| `control device -direction in ...` | A control transfer (`controlTransferIn`). `-type` is `standard`, `class`, or `vendor` (the default), and `-recipient` is `device` (the default), `interface`, `endpoint`, or `other`. The script gets `ok` and up to `-length` bytes (64 by default). |
-| `control device -direction out ...` | A control transfer with the bytes of `-data` (`controlTransferOut`). The script gets `ok` and the count. |
-| `onconnect script` | Runs the script with the device appended when a granted device connects. An empty script ends it. |
-| `ondisconnect script` | Runs the script with the device appended when a device disconnects. |
+| `devices -command SCRIPT` | The devices that the user granted to the page before (`getDevices`), as a list. |
+| `info DEVICE` | A dict: `vendor product manufacturer name serial class opened configuration`. |
+| `open DEVICE ... -command SCRIPT` | Opens the device, selects the configuration (1 by default) when it is not the current one, and claims the interface (0 by default). With `-in` or `-out`, the script gets `ok` and the name of a channel, such as `webusb1`; else `ok` and an empty string. |
+| `close DEVICE ?-command SCRIPT?` | Closes the device. |
+| `receive DEVICE ENDPOINT LENGTH -command SCRIPT` | One transfer from the IN endpoint (`transferIn`). The script gets `ok` and the bytes. |
+| `transmit DEVICE ENDPOINT BYTES ?-command SCRIPT?` | One transfer to the OUT endpoint (`transferOut`). The script gets `ok` and the count of bytes that the device took. |
+| `control DEVICE -direction in ...` | A control transfer (`controlTransferIn`). `-type` is `standard`, `class`, or `vendor` (the default), and `-recipient` is `device` (the default), `interface`, `endpoint`, or `other`. The script gets `ok` and up to `-length` bytes (64 by default). |
+| `control DEVICE -direction out ...` | A control transfer with the bytes of `-data` (`controlTransferOut`). The script gets `ok` and the count. |
+| `onconnect SCRIPT` | Runs the script with the device appended when a granted device connects. An empty script ends it. |
+| `ondisconnect SCRIPT` | Runs the script with the device appended when a device disconnects. |
 
 A command with no `-command` that sends data gives an error of the browser to the error handler of the page (`onEvents` of `Interp.create`).
 

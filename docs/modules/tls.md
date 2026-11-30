@@ -1,4 +1,4 @@
-# Module ztcl::tls
+# Module `ztcl::tls`
 
 `ztcl::tls socket` opens a TLS 1.3 connection to a server and gives a channel. The script reads and writes the channel with `gets`, `read`, `puts`, and `close`, as a channel of `socket`. The TLS code is part of ztcl: the record layer, the handshake, the X.509 chain checks, and the trust stores are Zig code in the program. [References](../references/stdlib.md#tls) lists the RFCs and the test sets.
 
@@ -24,7 +24,7 @@ ztcl::tls socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOO
 
 The command connects to `HOST` on `PORT` with TCP and runs the handshake before it returns. It gives the name of the channel, such as `sock3`. A failed handshake closes the connection and gives an error.
 
-| Option | Default | What it does |
+| Option | Default | Description |
 |---|---|---|
 | `-servername NAME` | `HOST` | The DNS name for SNI and for the check of the certificate. Use it when `HOST` is an address. |
 | `-alpn PROTOCOLS` | none | A list of up to 8 ALPN protocols, such as `{h2 http/1.1}`. |

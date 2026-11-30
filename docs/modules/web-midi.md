@@ -1,4 +1,4 @@
-# Module web::midi
+# Module `web::midi`
 
 The commands `web::midi::` give a script in the browser the MIDI ports of the computer through [Web MIDI](https://webaudio.github.io/web-midi-api/) and the bridge of [`web::`](web.md): keyboards, synthesizers, drum pads, and control surfaces. A port is its id, and a message is a list of numbers. [MIDI ports](../web/midi.md) is the guide, with a demo of keys.
 
@@ -17,28 +17,28 @@ dom on [dom query #go] click {web::midi::request -command ready}
 ## Synopsis
 
 ```tcl
-web::midi::request ?-sysex bool? ?-software bool? -command script
+web::midi::request ?-sysex BOOL? ?-software BOOL? -command SCRIPT
 web::midi::inputs
 web::midi::outputs
-web::midi::info id
-web::midi::listen input script
-web::midi::send output message ?-at ms?
-web::midi::note output key ?-velocity n? ?-channel n? ?-off bool?
-web::midi::onchange script
+web::midi::info ID
+web::midi::listen INPUT SCRIPT
+web::midi::send OUTPUT MESSAGE ?-at MS?
+web::midi::note OUTPUT KEY ?-velocity N? ?-channel N? ?-off BOOL?
+web::midi::onchange SCRIPT
 ```
 
 ## Commands
 
 | Command | Result |
 |---|---|
-| `request ?-sysex bool? ?-software bool? -command script` | Asks for the MIDI access of the page (`requestMIDIAccess`). The script gets `ok` and an empty string, or `error` and the message. `-sysex 1` asks for the system exclusive messages too, and `-software 1` for the software synthesizers of the system. The other commands need a `request` that gave `ok`. |
+| `request ?-sysex BOOL? ?-software BOOL? -command SCRIPT` | Asks for the MIDI access of the page (`requestMIDIAccess`). The script gets `ok` and an empty string, or `error` and the message. `-sysex 1` asks for the system exclusive messages too, and `-software 1` for the software synthesizers of the system. The other commands need a `request` that gave `ok`. |
 | `inputs` | The ids of the input ports, such as a keyboard. |
 | `outputs` | The ids of the output ports, such as a synthesizer. |
-| `info id` | A dict of the port: `id name manufacturer type state connection version`. `type` is `input` or `output`, `state` is `connected` or `disconnected`, and `connection` is `open`, `closed`, or `pending`. |
-| `listen input script` | Runs the script with the id of the port and the message appended for each message of the input. It opens the port (`open`). An empty script ends it. |
-| `send output message ?-at ms?` | Sends the message, a list of numbers from 0 to 255, such as `{0x90 60 100}`. `-at` sends it at a time of `performance.now()` in milliseconds, and with no `-at` the browser sends it at once. |
-| `note output key ?-velocity n? ?-channel n? ?-off bool?` | Sends a note on of the key (0 to 127, 60 is middle C) at the velocity (100 by default) on the channel (1 to 16, 1 by default). `-off 1` sends the note off. |
-| `onchange script` | Runs the script with the id of the port and its state appended when a port connects or disconnects (`statechange`). An empty script ends it. |
+| `info ID` | A dict of the port: `id name manufacturer type state connection version`. `type` is `input` or `output`, `state` is `connected` or `disconnected`, and `connection` is `open`, `closed`, or `pending`. |
+| `listen INPUT SCRIPT` | Runs the script with the id of the port and the message appended for each message of the input. It opens the port (`open`). An empty script ends it. |
+| `send OUTPUT MESSAGE ?-at MS?` | Sends the message, a list of numbers from 0 to 255, such as `{0x90 60 100}`. `-at` sends it at a time of `performance.now()` in milliseconds, and with no `-at` the browser sends it at once. |
+| `note OUTPUT KEY ?-velocity N? ?-channel N? ?-off BOOL?` | Sends a note on of the key (0 to 127, 60 is middle C) at the velocity (100 by default) on the channel (1 to 16, 1 by default). `-off 1` sends the note off. |
+| `onchange SCRIPT` | Runs the script with the id of the port and its state appended when a port connects or disconnects (`statechange`). An empty script ends it. |
 
 ## Messages
 

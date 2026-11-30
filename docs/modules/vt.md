@@ -1,4 +1,4 @@
-# Module ztcl::vt
+# Module `ztcl::vt`
 
 `ztcl::vt` keeps the state of a terminal: the grid of cells, the cursor, the modes, the title, and the scrollback. A script feeds it the bytes of a program and reads back the rows, the cells, and the rows that changed. The parser and the state are libghostty-vt 1.0.2, the terminal library of Ghostty, which the build compiles into the binary. [References](../references/ghostty.md) lists the sources.
 

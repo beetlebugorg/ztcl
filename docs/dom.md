@@ -44,7 +44,7 @@ const tcl = await Interp.create(new URL("ztcl-host.wasm", import.meta.url), {
 tcl.eval(script);
 ```
 
-| Option | What it does |
+| Option | Description |
 |---|---|
 | `allow: ["dom"]` | Adds the command `dom`. |
 | `domRoot` | The root element. The default is `document.body`. |
@@ -57,22 +57,22 @@ tcl.eval(script);
 
 An element is a handle: the text `dom1`, `dom2`, and so on. A command with no element uses the root.
 
-| Command | What it does |
+| Command | Description |
 |---|---|
-| `dom query ?el? selector` | The first match of a CSS selector below the element, or `""`. |
-| `dom queryAll ?el? selector` | A list of all matches. |
-| `dom text el ?value?` | Gets or sets the text. |
-| `dom attr el name ?value?` | Gets or sets an attribute. An absent attribute gives `""`. |
-| `dom class el add\|remove\|toggle\|has name` | Changes or reads a class. `toggle` and `has` give 0 or 1. |
-| `dom style el property ?value?` | Gets or sets one property of the inline style. |
-| `dom value el ?value?` | Gets or sets the value of a form element: 0 or 1 for a checkbox or a radio button. |
-| `dom focus el` | Moves the focus to the element. |
-| `dom create tag` | Makes a new element, outside the page. A tree of new elements is in scope before `dom append`. |
-| `dom append parent child` | Puts the child at the end of the parent. |
-| `dom remove el` | Takes the element out of the page. The handle ends. |
-| `dom html el ?value?` | Gets the inner HTML, or sets it with the grant `dom-html`. |
-| `dom on el event script` | Runs the script for each event of that name on the element. |
-| `dom off el event` | Removes the script of `dom on`. |
+| `dom query ?EL? SELECTOR` | The first match of a CSS selector below the element, or `""`. |
+| `dom queryAll ?EL? SELECTOR` | A list of all matches. |
+| `dom text EL ?VALUE?` | Gets or sets the text. |
+| `dom attr EL NAME ?VALUE?` | Gets or sets an attribute. An absent attribute gives `""`. |
+| `dom class EL add\|remove\|toggle\|has NAME` | Changes or reads a class. `toggle` and `has` give 0 or 1. |
+| `dom style EL PROPERTY ?VALUE?` | Gets or sets one property of the inline style. |
+| `dom value EL ?VALUE?` | Gets or sets the value of a form element: 0 or 1 for a checkbox or a radio button. |
+| `dom focus EL` | Moves the focus to the element. |
+| `dom create TAG` | Makes a new element, outside the page. A tree of new elements is in scope before `dom append`. |
+| `dom append PARENT CHILD` | Puts the child at the end of the parent. |
+| `dom remove EL` | Takes the element out of the page. The handle ends. |
+| `dom html EL ?VALUE?` | Gets the inner HTML, or sets it with the grant `dom-html`. |
+| `dom on EL EVENT SCRIPT` | Runs the script for each event of that name on the element. |
+| `dom off EL EVENT` | Removes the script of `dom on`. |
 
 Each command uses one compute unit, and the text that it gives counts in the memory limit.
 

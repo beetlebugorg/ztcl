@@ -30,7 +30,7 @@ it.disableJit(); // the interpreter only
 
 When the system refuses executable memory, the interpreter runs each script with no error. Examples are SELinux `deny_execmem`, `PR_SET_MDWE`, a seccomp filter, and a hardened macOS runtime with no entitlement `com.apple.security.cs.allow-jit`. WebAssembly, other targets, and a build with `-Djit=false` have no JIT. `Interp.jitState` and the `state` field of `--jit-stats` give the reason: `on`, `not_built`, `refused`, or `off`. [Embed in Zig](embedding.md#the-jit) has the options.
 
-| Flag | Use |
+| Option | Description |
 |---|---|
 | `--no-jit` | Turns the JIT off. |
 | `--jit-threshold N` | The calls of a proc before it compiles (default 2). A body with a loop compiles at its first call. |

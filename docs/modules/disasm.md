@@ -1,4 +1,4 @@
-# Module ztcl::disasm
+# Module `ztcl::disasm`
 
 `ztcl::disasm` shows the bytecode of a proc, a lambda, or a script: each instruction under the source line of its command. Use it to see what a body compiled to, and why a body is fast or slow. It reads only: it changes no proc and runs no code of the target.
 
@@ -35,7 +35,7 @@ Type `ztcl::disasm proc twice`, or `ztcl::disasm script {foreach i {1 2 3} {incr
 
 ## Commands
 
-### ztcl::disasm proc name
+### `ztcl::disasm proc NAME`
 
 Gives the listing of the body of the proc. A proc that did not run yet compiles now, as at its first call. The listing has these lines:
 
@@ -44,15 +44,15 @@ Gives the listing of the body of the proc. A proc that did not run yet compiles 
 - `# line n: "text"` before the first instruction of each command: the line of the command in its own script, and its text. The line counts from the start of the body. A command in another command, such as the `expr` in `set y [expr ...]`, has its own line.
 - One line for each instruction: its number, its operation, and its three operands. A note after `#` gives the literal of a `push`, the variable of a slot, the command of an `invoke`, or the target of a jump.
 
-### ztcl::disasm lambda lambda
+### `ztcl::disasm lambda LAMBDA`
 
 Gives the listing of a lambda of `apply`: a list of the parameters and the body, and an optional namespace.
 
-### ztcl::disasm script text
+### `ztcl::disasm script TEXT`
 
 Gives the listing of a script that runs outside a proc, as the body of `eval` or `uplevel`. Its variables are names, so it has no slot of a local variable.
 
-### ztcl::disasm machine proc|lambda|script arg
+### `ztcl::disasm machine proc|lambda|script ARG`
 
 Gives the machine code of the JIT for the body, under each instruction of the bytecode. The JIT assembles the body again for the listing, into memory that never runs, so the command works also for a body that did not run yet. The listing is for the target of the host, x86-64 or arm64. The listing has these parts:
 

@@ -1,4 +1,4 @@
-# Module ztcl::wasm
+# Module `ztcl::wasm`
 
 `ztcl::wasm` runs WebAssembly modules inside ztcl. A program in C, Rust, Zig, Go (TinyGo), AssemblyScript, or another language that compiles to wasm runs in the sandbox and the limits of the interpreter. The engine is part of ztcl: a validating decoder of the binary format and an interpreter, written in Zig from the WebAssembly specification. [Design](../dev/wasm-engine.md) has the plan and its state.
 
@@ -29,25 +29,25 @@ add func {{i32 i32} i32}
 
 ## Commands
 
-| Command | What it does |
+| Command | Description |
 |---|---|
 | `ztcl::wasm load fileName` | Reads, decodes, and validates a module file. Gives a module handle `wasmmodN`. Needs `file`. |
-| `ztcl::wasm new bytes` | Decodes and validates the bytes of a module (a byte string, as from `binary decode`). Gives a module handle. |
-| `ztcl::wasm instantiate module ?option value ...?` | Links the imports, runs the start function, and gives an instance handle `wasmN`. |
-| `ztcl::wasm call instance function ?-limit units? ?-raw? ?--? ?arg ...?` | Calls an exported function. Gives the result, a list for more than one result, or an empty string for none. |
-| `ztcl::wasm package fileName ?prefix? ?-wasi dict?` | Loads a Tcl C package built for `wasm32-wasi` with `libztclstubs.a`, and runs its init function `Prefix_Init`. Needs `file`. See [C packages](#c-packages). |
-| `ztcl::wasm run module\|fileName ?option value ...?` | Runs a WASI command: instantiates it with the WASI imports, calls `_start`, and gives the exit code. |
-| `ztcl::wasm memory instance size` | The size of the memory in pages of 65,536 bytes. |
-| `ztcl::wasm memory instance grow pages` | Grows the memory. Gives the old size in pages, or -1. |
-| `ztcl::wasm memory instance read address length` | The bytes at `address`, as a byte string. |
-| `ztcl::wasm memory instance write address bytes ?-text?` | Writes a byte string at `address`. With `-text`, writes the UTF-8 bytes of a string. Gives the count of bytes. |
-| `ztcl::wasm memory instance string address ?length?` | The UTF-8 text at `address`, up to a zero byte or `length` bytes. |
-| `ztcl::wasm global instance name ?value?` | Reads an exported global, or sets a mutable one. |
+| `ztcl::wasm new BYTES` | Decodes and validates the bytes of a module (a byte string, as from `binary decode`). Gives a module handle. |
+| `ztcl::wasm instantiate MODULE ?OPTION VALUE ...?` | Links the imports, runs the start function, and gives an instance handle `wasmN`. |
+| `ztcl::wasm call INSTANCE FUNCTION ?-limit UNITS? ?-raw? ?--? ?ARG ...?` | Calls an exported function. Gives the result, a list for more than one result, or an empty string for none. |
+| `ztcl::wasm package fileName ?PREFIX? ?-wasi DICT?` | Loads a Tcl C package built for `wasm32-wasi` with `libztclstubs.a`, and runs its init function `Prefix_Init`. Needs `file`. See [C packages](#c-packages). |
+| `ztcl::wasm run module\|fileName ?OPTION VALUE ...?` | Runs a WASI command: instantiates it with the WASI imports, calls `_start`, and gives the exit code. |
+| `ztcl::wasm memory INSTANCE size` | The size of the memory in pages of 65,536 bytes. |
+| `ztcl::wasm memory INSTANCE grow PAGES` | Grows the memory. Gives the old size in pages, or -1. |
+| `ztcl::wasm memory INSTANCE read ADDRESS LENGTH` | The bytes at `address`, as a byte string. |
+| `ztcl::wasm memory INSTANCE write ADDRESS BYTES ?-text?` | Writes a byte string at `address`. With `-text`, writes the UTF-8 bytes of a string. Gives the count of bytes. |
+| `ztcl::wasm memory INSTANCE string ADDRESS ?LENGTH?` | The UTF-8 text at `address`, up to a zero byte or `length` bytes. |
+| `ztcl::wasm global INSTANCE NAME ?VALUE?` | Reads an exported global, or sets a mutable one. |
 | `ztcl::wasm exports module\|instance` | A list of name, kind, and type for each export. |
-| `ztcl::wasm imports module` | A list of module, name, kind, and type for each import. |
-| `ztcl::wasm info module` | A dict of counts and the features that the module uses. |
-| `ztcl::wasm delete handle ?handle ...?` | Deletes modules and instances. |
-| `ztcl::wasm jit ?boolean?` | Reads or sets the use of the JIT tier. Gives 1 when it is on. |
+| `ztcl::wasm imports MODULE` | A list of module, name, kind, and type for each import. |
+| `ztcl::wasm info MODULE` | A dict of counts and the features that the module uses. |
+| `ztcl::wasm delete HANDLE ?HANDLE ...?` | Deletes modules and instances. |
+| `ztcl::wasm jit ?BOOLEAN?` | Reads or sets the use of the JIT tier. Gives 1 when it is on. |
 
 The memory commands use the memory that the instance exports as `memory`, or its first memory.
 

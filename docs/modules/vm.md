@@ -1,4 +1,4 @@
-# Module ztcl::vm
+# Module `ztcl::vm`
 
 `ztcl::vm` starts a small Linux guest on the hypervisor of the host and talks to it over vsock. The guest has its own kernel, and it reaches only the folders, the disks, and the vsock ports that the script gives it.
 

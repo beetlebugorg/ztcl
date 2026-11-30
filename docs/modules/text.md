@@ -1,4 +1,4 @@
-# Module ztcl::text
+# Module `ztcl::text`
 
 `ztcl::text` cuts text into the units that a reader sees: grapheme clusters, words, and sentences. It also gives the display width of text in columns. The rules are those of Unicode 18.0.0: UAX #29 for the segments, and UAX #11 with UTS #51 for the width. [References](../references/text.md) lists the sources.
 

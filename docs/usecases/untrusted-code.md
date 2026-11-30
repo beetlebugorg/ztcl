@@ -70,5 +70,5 @@ The isolation levels, the limits, the capabilities, and the meters are part of z
 - [Isolated threads](../isolation.md): the levels and the sandbox of each system.
 - [Limits and capabilities](../limits.md): the compute limit, the memory limit, and each capability.
 - [Security model](../../SECURITY.md): what the sandbox keeps out.
-- [ztcl::meter](../modules/meter.md): the meters.
+- [`ztcl::meter`](../modules/meter.md): the meters.
 - The source: [`examples/usecases/untrusted-code`](../../examples/usecases/untrusted-code). The window is in the [ztk examples](https://github.com/beetlebugorg/ztk/tree/main/examples/usecases/plugin-host).

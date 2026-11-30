@@ -27,7 +27,7 @@ proc greet {who} {
 
 `data/greeting.txt` has the line `Good morning`.
 
-```sh
+```console
 $ ztcl build -o hello --embed greet.tcl --embed data main.tcl
 hello: 1981951 bytes (x86_64-linux runtime: 1981240 bytes, payload: 703 bytes)
 $ ./hello world
@@ -41,7 +41,7 @@ The scripts on the command line run in order, as `ztcl a.tcl b.tcl` runs them. E
 
 `--target` gives the binary of another platform:
 
-```sh
+```console
 $ ztcl build --target aarch64-linux -o hello-arm64 --embed greet.tcl --embed data main.tcl
 hello-arm64: 1559823 bytes (aarch64-linux runtime: 1559112 bytes, payload: 703 bytes)
 $ ztcl build --target aarch64-macos -o hello-mac --embed greet.tcl --embed data main.tcl
@@ -80,7 +80,7 @@ A binary for Windows has no signature. Sign it after the build with `signtool` o
 
 A built program has the sandbox of the interpreter. By default it reads its own files under `//zipfs:/app/` and has no other access to the host:
 
-```sh
+```console
 $ cat when.tcl
 puts [clock format 0 -gmt 1]
 $ ztcl build -o when when.tcl
@@ -91,7 +91,7 @@ $ ./when
 Thu Jan 01 00:00:00 GMT 1970
 ```
 
-| Option | What it does |
+| Option | Description |
 |---|---|
 | `--allow LIST` | The capabilities of the program, with the names of `ztcl --allow` (see [Limits and capabilities](limits.md)). `embedded` is always on. |
 | `--root PATH` | The root folder of `file` and channels at run time, a jail that `..` and symlinks cannot leave. Without it, a program with `file` uses the real paths of the host, as the `ztcl` runner does. |
@@ -117,7 +117,7 @@ proc fib {n} {
 puts [fib 30]
 ```
 
-```sh
+```console
 $ zig build -Doptimize=ReleaseSafe -Daot-region
 $ zig-out/bin/ztcl build --aot -o fib fib.tcl
 fib: 9190898 bytes (aarch64-macos runtime: 9190194 bytes, payload: 790 bytes)
@@ -136,7 +136,7 @@ The build compiles each `proc` command at the top level of a script, or of an em
 
 The mount `//zipfs:/app/` is read-only. `open` for reading, `source`, `glob`, and the queries of `file` (`exists`, `isfile`, `isdirectory`, `size`, `type`, `mtime`, `stat`, `readable`, `normalize`) work on it. A write is an error:
 
-```sh
+```console
 $ cat ls.tcl
 puts [glob -directory //zipfs:/app -tails *]
 puts [file size //zipfs:/app/data/greeting.txt]
@@ -154,7 +154,7 @@ couldn't open "//zipfs:/app/new.txt": read-only file system
 
 The `zipfs` command mounts a zip file under `//zipfs:/`, as in Tcl 9. A mount of a file needs the `file` capability, and the zip file is a file inside the root folder:
 
-```sh
+```console
 $ cat mount.tcl
 zipfs mount lib.zip lib
 source //zipfs:/lib/hi.tcl
@@ -164,13 +164,13 @@ from the zip
 //zipfs:/lib/hi.tcl
 ```
 
-| Command | What it does |
+| Command | Description |
 |---|---|
-| `zipfs mount ?zipfile? ?mountpoint?` | Mounts a zip file. With one word, gives the zip file of a mount point. With none, gives the mounts. |
-| `zipfs unmount mountpoint` | Removes a mount. The mount of a built program stays. |
-| `zipfs list ?-glob? ?pattern?` | Gives the path of each file of each mount. |
-| `zipfs info file` | Gives the zip file, the size, the compressed size, and the offset of a file. |
-| `zipfs exists file` | Gives 1 for a file or a folder of a mount. |
+| `zipfs mount ?ZIPFILE? ?MOUNTPOINT?` | Mounts a zip file. With one word, gives the zip file of a mount point. With none, gives the mounts. |
+| `zipfs unmount MOUNTPOINT` | Removes a mount. The mount of a built program stays. |
+| `zipfs list ?-glob? ?PATTERN?` | Gives the path of each file of each mount. |
+| `zipfs info FILE` | Gives the zip file, the size, the compressed size, and the offset of a file. |
+| `zipfs exists FILE` | Gives 1 for a file or a folder of a mount. |
 | `zipfs root` | Gives `//zipfs:/`. |
 
 The reader reads stored and deflate entries, zip64 sizes, and a zip archive after other bytes. An entry is decompressed into the memory of the interpreter, so the memory limit stops a zip bomb.

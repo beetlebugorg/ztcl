@@ -11,7 +11,7 @@ ztcl init --library github.com/me/foobar
 
 The first line writes a command-line tool in the folder `foobar`. The second writes a library in the folder `foobar`, with the import path `github.com/me/foobar`.
 
-| Option | What it does |
+| Option | Description |
 |---|---|
 | `NAME` or `PATH` | The project. The folder and the name are the last element. A name has only `a-z`, `0-9`, `-`, and `_`, and starts with a letter. A path is for a library. |
 | `--library` | A library in place of a tool. |

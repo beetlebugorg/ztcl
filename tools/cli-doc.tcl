@@ -37,7 +37,7 @@ set subs {
     debug   {Run a script with probes, a debugger, or the MCP tools of an agent. See [Debugging](debugging.md).}
     build   {Make one program file from scripts. See [Build a program](build.md).}
     compile {Compile the procs of a script to WebAssembly. See [WebAssembly](webassembly.md).}
-    code    {The tools of `ztcl::code` for a coding agent. See [ztcl::code](modules/code.md).}
+    code    {The tools of `ztcl::code` for a coding agent. See [`ztcl::code`](modules/code.md).}
     bench   {Run the bench procs of `*_bench.tcl` files.}
     doc     {Print the synopsis, the subcommands, and the options of a command.}
     env     {Print the settings of the host and of the build.}

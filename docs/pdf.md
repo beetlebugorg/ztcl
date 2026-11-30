@@ -2,12 +2,12 @@
 
 `ztcl::pdf` writes PDF files from Tcl with no other program and no library: text in your own fonts, tables, charts, images, links, and bookmarks. This guide has five complete programs in `examples/pdf/`. Run each one from the top folder of ztcl; the script reads the fonts of `book/fonts/` and writes one PDF file:
 
-```sh
+```console
 $ ztcl --allow channels,file --tclsh examples/pdf/invoice.tcl invoice.pdf
 wrote invoice.pdf, 1 pages
 ```
 
-The flags turn on the files. `ztcl::pdf` itself reads and writes no file, so a script in the sandbox can make a PDF in memory and give its bytes to the embedder. [ztcl::pdf](modules/pdf.md) is the reference of each command, and [Typesetting in Tcl](typesetting.md) explains the paragraphs.
+The flags turn on the files. `ztcl::pdf` itself reads and writes no file, so a script in the sandbox can make a PDF in memory and give its bytes to the embedder. [`ztcl::pdf`](modules/pdf.md) is the reference of each command, and [Typesetting in Tcl](typesetting.md) explains the paragraphs.
 
 ## The model
 
@@ -118,5 +118,5 @@ ztcl::pdf outline $doc "Limits" 1 $page 700           ;# a bookmark
 `tools/pdf-check.py` checks the structure of a PDF file from `ztcl::pdf`: the cross-reference table, each stream, the page tree, and each embedded font. It also runs `qpdf --check` when `qpdf` is on the `PATH`. CI runs it on each example and on the book.
 
 ```sh
-$ python3 -I tools/pdf-check.py invoice.pdf
+python3 -I tools/pdf-check.py invoice.pdf
 ```

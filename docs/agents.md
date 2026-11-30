@@ -1,6 +1,6 @@
 # Sandboxed agents
 
-An LLM agent that reads untrusted text, such as an email or a web page, can follow instructions in that text. This is prompt injection. `ztcl::agent` limits what such an agent can do by the structure of the program: the agent loop runs in an isolated thread that has only the data and the tools that the host gives it. [ztcl::agent](modules/agent.md) has the commands and the options.
+An LLM agent that reads untrusted text, such as an email or a web page, can follow instructions in that text. This is prompt injection. `ztcl::agent` limits what such an agent can do by the structure of the program: the agent loop runs in an isolated thread that has only the data and the tools that the host gives it. [`ztcl::agent`](modules/agent.md) has the commands and the options.
 
 ```tcl
 package require ztcl::agent
@@ -19,7 +19,7 @@ dict get $r result
 - A tool is a Tcl command. `-tools {draft_reply}` names a command of the host, and its schema comes from `info args` and `info default` of the proc, with the text and the types of `ztcl::agent doc`. In the thread, `draft_reply` is a command of the same name.
 - A permission is a capability. The thread starts with `thread::create -caps {}`: it has no file, socket, program, clock, event loop, or `thread::send`. A tool of the thread that calls `open` gets the Tcl error `invalid command name "open"`, and the model gets that error as the result of its call.
 - An error is a result. An error of a host tool goes back to the model with its message, its `-errorcode`, and its `errorInfo`.
-- The budget is compute units. `-compute` is the compute limit of the thread, and `-meter` counts the run in a meter of [ztcl::meter](modules/meter.md). `-turns`, `-calls`, and `-tokens` cap the model calls, the tool calls, and the tokens.
+- The budget is compute units. `-compute` is the compute limit of the thread, and `-meter` counts the run in a meter of [`ztcl::meter`](modules/meter.md). `-turns`, `-calls`, and `-tokens` cap the model calls, the tool calls, and the tokens.
 - The sandbox is the isolation level. `-isolation process` (the default) runs the thread in a child process in the sandbox of the system ([Isolated threads](isolation.md)).
 - The loop of the thread is a coroutine. A call of a host tool yields an action to the host, and the host gives back the result. The host never runs a script that the thread sends.
 - The key stays in the host. The host posts each request to `-endpoint` with the headers of `-header`.

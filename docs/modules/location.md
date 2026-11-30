@@ -1,4 +1,4 @@
-# Module ztcl::location
+# Module `ztcl::location`
 
 `ztcl::location` gives the position of a phone: one position with `get`, or a position at each move with `watch`.
 
@@ -70,7 +70,7 @@ The `ztcl` program has no location; `--fake-device` gives it the fake host of th
 
 ## Commands
 
-| Command | What it does |
+| Command | Description |
 |---|---|
 | `ztcl::location status` | `permission` (`granted`, `denied`, or `undetermined`) and `enabled` (1 when the location service of the device is on). It shows no dialog. |
 | `ztcl::location request -command SCRIPT` | Shows the dialog of the OS when the permission is undetermined, and runs SCRIPT one time with `{permission granted}` or `{permission denied}`. |
@@ -135,4 +135,4 @@ A WebAssembly module gets the same positions through the import family `location
 
 ## The host
 
-An embedder fills `location_status` and `locate` of `Interp.device_host`, the table of [ztcl::device](device.md). `locate` gets a `Sink`, a handle, and what to start: `request`, `get`, or `watch`, with the accuracy, the distance, and the interval. The host posts a `location`, a `permission`, or a `failure` with `Sink.post`, from any thread, and `stop` ends the handle. ztcl ends a handle of `get` at its first position, a handle of `request` at its answer, and each handle at a failure or at the deadline of `-timeout`.
+An embedder fills `location_status` and `locate` of `Interp.device_host`, the table of [`ztcl::device`](device.md). `locate` gets a `Sink`, a handle, and what to start: `request`, `get`, or `watch`, with the accuracy, the distance, and the interval. The host posts a `location`, a `permission`, or a `failure` with `Sink.post`, from any thread, and `stop` ends the handle. ztcl ends a handle of `get` at its first position, a handle of `request` at its answer, and each handle at a failure or at the deadline of `-timeout`.

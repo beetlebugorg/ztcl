@@ -1,4 +1,4 @@
-# Module ztcl::pdf
+# Module `ztcl::pdf`
 
 `ztcl::pdf` makes PDF files: pages, text in embedded TrueType fonts with kerning and ligatures, rectangles and lines, PNG and JPEG images, links to URLs and to places in the document, the outline (the bookmarks of a reader), and the document information. Use it for reports, invoices, letters, labels, and printed documentation. With `ztcl::typeset`, the same document gets justified paragraphs, hyphenation, and whole books from Markdown.
 
@@ -25,7 +25,7 @@ ztcl::pdf delete $doc
 ```
 
 ```sh
-$ ztcl --allow channels,file hello.tcl
+ztcl --allow channels,file hello.tcl
 ```
 
 The guide [PDF documents](../pdf.md) has five complete programs: an invoice, a report with a table and a chart, a letter, a manual with an outline and links, and a sheet of labels.
@@ -38,68 +38,68 @@ The work counts toward the compute limit: one unit for each 4,096 bytes of a fon
 
 ## Commands
 
-### ztcl::pdf create ?-compress bool?
+### `ztcl::pdf create ?-compress BOOL?`
 
 Makes a new document and gives its handle, such as `pdf0`. `-compress 0` writes the streams with no compression, to read the file in a text editor. The value is a boolean of Tcl, so `no`, `false`, and `off` are false too, and a value that is no boolean is an error.
 
-### ztcl::pdf font doc bytes
+### `ztcl::pdf font DOC BYTES`
 
 Adds a TrueType font from the bytes of the file and gives its number in the document. A font with CFF outlines, a font collection, or a variable font gives the error `ZTCL PDF UNSUPPORTED`.
 
-### ztcl::pdf page doc ?width height?
+### `ztcl::pdf page DOC ?WIDTH HEIGHT?`
 
 Adds a page and gives its number, from 0. The default size is A4 (595.276 by 841.89 points). US Letter is 612 by 792.
 
-### ztcl::pdf text doc page font size x y string ?-color rgb? ?-ligatures bool?
+### `ztcl::pdf text DOC PAGE FONT SIZE X Y STRING ?-color RGB? ?-ligatures BOOL?`
 
-Shows `string` with its left baseline at (x, y) and gives its width in points. The text has the kerning of the font, and its `fi`, `fl`, and other ligatures unless `-ligatures 0`.
+Shows STRING with its left baseline at (x, y) and gives its width in points. The text has the kerning of the font, and its `fi`, `fl`, and other ligatures unless `-ligatures 0`.
 
-### ztcl::pdf measure doc font size string
+### `ztcl::pdf measure DOC FONT SIZE STRING`
 
-Gives the width of `string` in points, with the same kerning and ligatures as `text`.
+Gives the width of STRING in points, with the same kerning and ligatures as `text`.
 
-### ztcl::pdf rect doc page x y width height ?-fill rgb?
+### `ztcl::pdf rect DOC PAGE X Y WIDTH HEIGHT ?-fill RGB?`
 
 Fills a rectangle. The default color is black.
 
-### ztcl::pdf line doc page x0 y0 x1 y1 ?-width w? ?-color rgb?
+### `ztcl::pdf line DOC PAGE X0 Y0 X1 Y1 ?-width W? ?-color RGB?`
 
 Strokes a line. The default width is 1 point. A width below 0 is an error.
 
-### ztcl::pdf image doc bytes
+### `ztcl::pdf image DOC BYTES`
 
 Adds a PNG or JPEG image and gives the list `{number width height}`, with the size in pixels. A PNG has 8 bits for each sample and no interlace; it can be gray, RGB, a palette, or have an alpha channel. A JPEG goes into the file with no change.
 
-### ztcl::pdf place doc page image x y width height
+### `ztcl::pdf place DOC PAGE IMAGE X Y WIDTH HEIGHT`
 
 Shows an image of the document in the rectangle with its lower-left corner at (x, y).
 
-### ztcl::pdf link doc page x0 y0 x1 y1 -uri url
-### ztcl::pdf link doc page x0 y0 x1 y1 -dest name
+### `ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -uri URL`
+### `ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -dest NAME`
 
 Makes the rectangle a link: to a URL, or to a named place of the document. A name with no `dest` is an error of `bytes`.
 
-### ztcl::pdf dest doc name page x y
+### `ztcl::pdf dest DOC NAME PAGE X Y`
 
 Names a place of the document, for `link -dest`.
 
-### ztcl::pdf outline doc title level page y
+### `ztcl::pdf outline DOC TITLE LEVEL PAGE Y`
 
-Adds an entry to the outline. Level 1 is the top level, and an entry of level 2 after it is its child. The entry goes to the height `y` of the page.
+Adds an entry to the outline. Level 1 is the top level, and an entry of level 2 after it is its child. The entry goes to the height Y of the page.
 
-### ztcl::pdf info doc key value
+### `ztcl::pdf info DOC KEY VALUE`
 
 Sets the `Title`, `Author`, `Subject`, or `Keywords` of the document.
 
-### ztcl::pdf bytes doc
+### `ztcl::pdf bytes DOC`
 
 Gives the bytes of the PDF file. Write them to a channel with the `binary` translation (`open $path wb`).
 
-### ztcl::pdf pages doc
+### `ztcl::pdf pages DOC`
 
 Gives the count of pages.
 
-### ztcl::pdf delete doc
+### `ztcl::pdf delete DOC`
 
 Frees the document.
 

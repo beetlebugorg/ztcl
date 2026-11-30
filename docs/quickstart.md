@@ -18,7 +18,7 @@ proc sum {n} {
 puts [sum 10000000]
 ```
 
-```sh
+```console
 $ ztcl sum.tcl                       # with the JIT
 49999995000000
 $ ztcl --no-jit sum.tcl              # the same result, about 10 times as slow
@@ -31,7 +31,7 @@ Run `ztcl` with no file to start the [interactive shell](shell.md).
 
 A script from a user or from the network can loop forever or fill the memory. Set a compute limit, and a memory limit in bytes. `hog.tcl` is the line `set l {}; while 1 {lappend l [string repeat x 1000]}`.
 
-```sh
+```console
 $ ztcl --compute 1000 sum.tcl
 sum.tcl:3: compute limit reached
 $ ztcl --mem 67108864 hog.tcl
@@ -53,7 +53,7 @@ puts [read -nonewline $f]
 close $f
 ```
 
-```sh
+```console
 $ ztcl files.tcl
 files.tcl:1: invalid command name "open"
 $ ztcl --allow channels,file --root . files.tcl
@@ -72,7 +72,7 @@ puts [dict get $d name]
 puts [ztcl::json encode -schema {object {name string stars int}} {name ztcl stars 43}]
 ```
 
-```sh
+```console
 $ ztcl json.tcl
 ztcl
 {"name":"ztcl","stars":43}

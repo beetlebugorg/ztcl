@@ -723,7 +723,7 @@ proc refdoc::values_html {id} {
             set t [expr {[dict exists $c tcl] ? " [tag [dict get $c tcl]]" : ""}]
             append rows "<tr><td><code>[esc [dict get $c name]]</code></td><td>[inline [dict get $c summary]]$t</td></tr>"
         }
-        append out "<div class=\"table\"><table><thead><tr><th>Value</th><th>Meaning</th></tr></thead><tbody>$rows</tbody></table></div>"
+        append out "<div class=\"table\"><table><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>$rows</tbody></table></div>"
     }
     return $out
 }
@@ -754,7 +754,7 @@ proc refdoc::options_html {t widget} {
     if {![llength $opts]} { return "" }
     set db $widget
     foreach o $opts { if {[has $o dbname]} { set db 1 } }
-    set head "<th>Option</th><th>Type</th><th>Default</th>[expr {$db ? "<th>Database name</th>" : ""}]<th>Summary</th>"
+    set head "<th>Option</th><th>Type</th><th>Default</th>[expr {$db ? "<th>Database name</th>" : ""}]<th>Description</th>"
     set rows {}
     set parts {}
     foreach o $opts {
@@ -854,7 +854,7 @@ proc refdoc::pages {} {
                 }
                 set heading [expr {$kind eq "widget" ? "Widget commands" : "Subcommands"}]
                 set col [expr {$kind eq "widget" ? "Command" : "Subcommand"}]
-                lappend body "<h2 id=\"subcommands\">$heading</h2><div class=\"table\"><table class=\"ref-subs\"><thead><tr><th>$col</th><th>Summary</th></tr></thead><tbody>$rows</tbody></table></div>"
+                lappend body "<h2 id=\"subcommands\">$heading</h2><div class=\"table\"><table class=\"ref-subs\"><thead><tr><th>$col</th><th>Description</th></tr></thead><tbody>$rows</tbody></table></div>"
             }
             lappend body [arguments_html $t] [options_html $t [expr {$kind eq "widget" && !$sub}]]
             if {[has $t returns]} { lappend body "<h2 id=\"returns\">Returns</h2>[blocks [get $t returns]]" }

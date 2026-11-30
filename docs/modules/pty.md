@@ -1,4 +1,4 @@
-# Module ztcl::pty
+# Module `ztcl::pty`
 
 `ztcl::pty` runs a program on a pseudo-terminal (PTY): the program sees a terminal on its input and output, and the script reads and writes the other side as a channel. A terminal widget uses it to run a shell or a full-screen program.
 
@@ -29,7 +29,7 @@ ztcl::pty spawn ?-isolation none|vm? ?-size {COLS ROWS}? ?-cwd DIR? ?-env {NAME 
 
 Starts `PROGRAM` with its arguments on a new PTY and gives a channel. The channel is readable and writable, binary, and has no buffering. `fileevent` and `fconfigure -blocking 0` work on it as on a pipe.
 
-| Option | Default | Meaning |
+| Option | Default | Description |
 |---|---|---|
 | `-size {COLS ROWS}` | `{80 24}` | The size of the terminal. |
 | `-cwd DIR` | the current folder of `file` | The working folder: a folder of `file`, so it needs the capability `file`. |

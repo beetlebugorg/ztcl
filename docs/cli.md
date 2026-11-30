@@ -134,7 +134,7 @@ usage: ztcl compile FILE -proc NAME -o OUT.wasm ?-simd on|off? ?-max-mem BYTES? 
 
 ## ztcl code
 
-The tools of `ztcl::code` for a coding agent. See [ztcl::code](modules/code.md).
+The tools of `ztcl::code` for a coding agent. See [`ztcl::code`](modules/code.md).
 
 ```text
 usage: ztcl code 'SCRIPT'         run the script and print each result
