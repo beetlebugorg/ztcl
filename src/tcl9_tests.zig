@@ -437,3 +437,17 @@ test "a number error says a list for a list of more than one element in Tcl 9" {
         .{ "incr x {}", "!expected integer but got \"\"", "!expected integer but got \"\"" },
     });
 }
+
+test "info cmdtype gives the kind of a command in Tcl 9" {
+    const caps = @backingInt(cap.interp);
+    try check(caps, &.{
+        .{ "info cmdtype ::set", "!unknown or ambiguous subcommand \"cmdtype\": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars", "native" },
+        .{ "proc p {} {}; info cmdtype p", "!unknown or ambiguous subcommand \"cmdtype\": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars", "proc" },
+        .{ "interp alias {} al {} set; info cmdt al", "!unknown or ambiguous subcommand \"cmdt\": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars", "alias" },
+        .{ "namespace eval e {proc x {} {}; namespace export x; namespace ensemble create}; namespace eval i {namespace import ::e::x}; list [info cmdtype e] [info cmdtype i::x]", "!unknown or ambiguous subcommand \"cmdtype\": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars", "ensemble import" },
+        .{ "set c [interp create]; list [info cmdtype $c] [coroutine co eval yield; info cmdtype co]", "!unknown or ambiguous subcommand \"cmdtype\": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars", "interp coroutine" },
+        .{ "oo::object create obj; list [info cmdtype obj] [info cmdtype [info object namespace obj]::my]", "!unknown or ambiguous subcommand \"cmdtype\": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars", "object privateObject" },
+        .{ "info cmdtype nosuch", "!unknown or ambiguous subcommand \"cmdtype\": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars", "!unknown command \"nosuch\"" },
+        .{ "expr {[info cmd] >= 0}", "1", "!unknown or ambiguous subcommand \"cmd\": must be args, body, class, cmdcount, cmdtype, commands, complete, constant, consts, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars" },
+    });
+}

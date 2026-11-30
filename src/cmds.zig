@@ -3273,6 +3273,44 @@ fn hostName(it: *Interp) Error!Value {
     return .{ .str = "localhost" };
 }
 
+/// `info cmdtype commandName` of Tcl 9 (TIP 426), or null for another
+/// subcommand: the kind of the implementation of a command. Each kind
+/// has its own native function, so the function tells it; an imported
+/// command is the command of another name under a second key.
+fn infoCmdtype(it: *Interp, argv: []const Value, word: []const u8) Error!?Value {
+    // `cmd` is ambiguous in Tcl 9 (cmdcount, cmdtype).
+    if (eql(word, "cmd")) return it.failCode("TCL LOOKUP INDEX subcommand", "unknown or ambiguous subcommand \"{s}\": must be " ++ info_subs9, .{word});
+    if (word.len < 4 or !std.mem.startsWith(u8, "cmdtype", word)) return null;
+    if (argv.len != 3) return it.wrongArgs("info cmdtype commandName");
+    const name = try it.str(argv[2]);
+    const key = it.commandKey(name) orelse return it.failCode("TCL LOOKUP COMMAND", "unknown command \"{s}\"", .{name});
+    const c = it.commands.get(key).?;
+    if (!eql(std.mem.trimStart(u8, c.name, ":"), key)) return .{ .str = "import" };
+    const f = switch (c.impl) {
+        .proc => return .{ .str = "proc" },
+        .native => |f| f,
+    };
+    const child = @import("child.zig");
+    const kind: []const u8 = if (f == &child.aliasCall)
+        "alias"
+    else if (f == &child.childCmd)
+        "interp"
+    else if (f == &ns.ensembleCall)
+        "ensemble"
+    else if (f == &coro.resumeCmd)
+        "coroutine"
+    else if ((comptime features.on("oo")) and f == &@import("oo.zig").objCmd)
+        "object"
+    else if ((comptime features.on("oo")) and f == &@import("oo.zig").myCmd)
+        "privateObject"
+    else
+        "native";
+    return .{ .str = kind };
+}
+
+/// The subcommands of `info` in Tcl 9.1, for the message of a bad one.
+const info_subs9 = "args, body, class, cmdcount, cmdtype, commands, complete, constant, consts, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars";
+
 /// `info constant varName` and `info consts ?pattern?` of Tcl 9.1
 /// (TIP 677), or null for another subcommand. `consts` gives the names
 /// of `info vars` that are constants.
@@ -3298,6 +3336,7 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const a = it.alloc();
     const word = try it.str(argv[1]);
     if (it.tcl9()) if (try infoConst(it, argv, word)) |v| return v;
+    if (it.tcl9()) if (try infoCmdtype(it, argv, word)) |v| return v;
     const which: ?InfoSub = siteSub(InfoSub, &cmdInfo, argv, cmd) orelse infoSub(word);
     if (which) |w| noteSub(InfoSub, &cmdInfo, argv, cmd, w);
     const sub: []const u8 = if (which) |w| @tagName(w) else word;
@@ -3478,6 +3517,7 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     } else if (which == .nameofexecutable) {
         return .{ .str = it.exe_name };
     }
+    if (it.tcl9()) return it.failCode("TCL LOOKUP INDEX subcommand", "unknown or ambiguous subcommand \"{s}\": must be " ++ info_subs9, .{word});
     return it.failCode("TCL LOOKUP INDEX subcommand", "unknown or ambiguous subcommand \"{s}\": must be args, body, class, cmdcount, commands, complete, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars", .{word});
 }
 

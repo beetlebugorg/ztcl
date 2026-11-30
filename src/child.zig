@@ -325,7 +325,7 @@ fn passErrorAfter(from: *Interp, to: *Interp, e: Error) Error!Value {
     return passError(from, to, e);
 }
 
-fn aliasCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+pub fn aliasCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const self = it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
     const al: *Alias = @ptrCast(@alignCast(self.ctx.?));
     try it.checkNative();
@@ -489,7 +489,7 @@ fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value) Er
     return null;
 }
 
-fn childCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+pub fn childCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} cmd ?arg ...?\"", .{try it.str(argv[0])});
     const self = it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name", .{});
     const c: *Child = @ptrCast(@alignCast(self.ctx.?));

@@ -833,7 +833,7 @@ pub fn objCmd(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     return invoke(it, st, o, argv, 2, true);
 }
 
-fn myCmd(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
+pub fn myCmd(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     const st = try state(it);
     const self = it.siteCommand(site, argv) orelse it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
     const o: *Object = @ptrCast(@alignCast(self.ctx.?));
