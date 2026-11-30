@@ -1,5 +1,21 @@
 # ztcl
 
+Scripts you can trust. Write scripts and command-line tools that ship as one file, run code that other people wrote with a hard limit on what it can touch, and add a scripting language to your own program, all in Tcl. ztcl is in beta: the [releases](https://github.com/beetlebugorg/ztcl/releases) page has the newest version.
+
+**Docs:** https://beetlebug.org/ztcl/ · **Playground:** https://beetlebug.org/ztcl/playground/
+
+## What do you want to do?
+
+- **Write a script or a command-line tool.** `ztcl init hello`, `ztcl run`, then `ztcl build -o hello --embed lib main.tcl` makes one program file that runs with no Tcl installed. [Write your first tool](https://beetlebug.org/ztcl/usecases/personal-tools/)
+- **Run other people's code safely.** `ztcl untrusted.tcl` gives the script no files, network, programs, or clock; `--compute N` and `--mem BYTES` stop it at your limits; `--allow file --root ./data` gives it one folder. [Run untrusted code](https://beetlebug.org/ztcl/usecases/untrusted-code/)
+- **Add a scripting language to your program.** Zig: `zig fetch --save git+https://github.com/beetlebugorg/ztcl`. C and C++: `libztcl`, with the C API of Tcl 8.6. JavaScript: `npm install @beetlebug/ztcl`. [Embed it](https://beetlebug.org/ztcl/usecases/embed/)
+- **Work with numbers and AI models.** `package require ztcl::tensor` gives tensors for matrix math, enough to run a small language model. [Numeric and AI work](https://beetlebug.org/ztcl/usecases/ai/)
+- **Move from tclsh.** `ztcl --tcl 8.6 script.tcl` runs a Tcl 8.6 script: 38,801 of the 47,133 tests of the Tcl 8.6.16 suite pass. [Tcl 9.1 and 8.6](https://beetlebug.org/ztcl/tcl91/)
+
+## How it works
+
+ztcl is a Tcl interpreter in Zig. It runs Tcl 9.1 scripts, and Tcl 8.6 scripts with `--tcl 8.6`, with a JIT that is on by default. Each command that reaches the computer exists only when you allow it, and each script stops at its compute and memory limits. The standard library has TLS, HTTP/2, JSON, PDF, and tensors, with no C library.
+
 > [!IMPORTANT]
 > **This project is 100% AI-driven, on purpose.** AI agents write the code, the tests, and the docs. A person sets the direction.
 >
@@ -7,9 +23,7 @@
 >
 > The world changed. Tcl looks like a language for people to learn. ztcl is for AI. It is for agents.
 
-Modern Tcl for the AI era. ztcl is an alternative implementation of Tcl in Zig, built to be the fastest and most complete one. It runs Tcl 9.1 scripts, and Tcl 8.6 scripts with `--tcl 8.6`, with exact compute and memory limits, a JIT compiler that is on by default, real threads, microVM isolation, and a WebAssembly build for the browser. ztcl is in beta: the [releases](https://github.com/beetlebugorg/ztcl/releases) page has the newest version.
-
-**Docs:** https://beetlebug.org/ztcl/ · **Playground:** https://beetlebug.org/ztcl/playground/
+## The details
 
 - **Designed with AI in mind.** `ztcl::agent` runs an LLM agent loop in an isolated thread with tools that are Tcl commands. A thread can run in its own microVM. `ztcl debug` serves MCP tools to an agent.
 - **Measured on real tasks.** On 9 real-world tasks, ztcl is faster than `tclsh` 8.6.16 on each task, and 1.8 times as fast at the median. It is faster than Python 3.14 on 6 of 11 tasks, and slower on base64, CSV, a regex over a web log, and word frequency. On TLS, the two spreads overlap. Go is faster on 7 of 11, and Zig on all 11. [bench/compare](bench/compare/README.md) has the programs, and [Performance](https://beetlebug.org/ztcl/performance/) has the charts. A 50 times speedup over `tclsh` holds only for a narrow micro benchmark: an integer loop in one proc.

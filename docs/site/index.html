@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ztcl · Modern Tcl for the AI era</title>
-<meta name="description" content="Modern Tcl for the AI era: a Tcl 9.1 and 8.6 interpreter in Zig with a JIT, exact compute and memory limits, capabilities for host access, microVM isolation, its own TLS 1.3, and a WebAssembly build. Benchmarks against Tcl, Python, Go, and Zig on real tasks.">
+<title>ztcl · Scripts you can trust</title>
+<meta name="description" content="Write scripts and command-line tools that ship as one file, run code that other people wrote with strict limits, add a scripting language to your program, and work with numbers and AI models, in Tcl.">
 <link rel="canonical" href="https://beetlebug.org/ztcl/">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/site.css">
@@ -36,11 +36,11 @@ if (location.hash && !document.getElementById(decodeURIComponent(location.hash.s
         <span class="part">ztcl</span>
         <dl class="docbox"><dt>Release</dt><dd>1.0.0-beta.5</dd><dt>License</dt><dd>BSD-2-Clause</dd><dt>Language</dt><dd>Zig 0.17</dd></dl>
       </div>
-      <h1>Modern Tcl for the AI era. <em>Sandboxed, compiled, and built for agents.</em></h1>
-      <p class="sub">A Tcl interpreter in Zig. It runs Tcl 9.1 and Tcl 8.6 scripts with a JIT. Each script gets an exact compute limit, a memory cap, and no host access until you allow it.</p>
+      <h1>Scripts you can trust.</h1>
+      <p class="sub">Write scripts and command-line tools that ship as one file. Run code that other people wrote, with a hard limit on what it can touch and how long it runs. Add a scripting language to your own program. All in Tcl, with one program to install.</p>
       <div class="actions">
-        <a class="btn primary" href="playground/">Try it in your browser</a>
-        <a class="btn ghost" href="quickstart/">Get started</a>
+        <a class="btn primary" href="#build">Choose what to build</a>
+        <a class="btn ghost" href="playground/">Try it in your browser</a>
       </div>
       <pre class="term" style="margin-top:16px"><code><span class="p">$ </span>brew install beetlebugorg/tap/ztcl</code></pre>
       <p class="ai-note">AI agents write the code, the tests, and the docs of this project, on purpose. A person sets the direction. <a href="#ai-driven">Why</a></p>
@@ -59,10 +59,101 @@ Each command can use 10,000,000 compute units.
   </div>
 </section>
 
+<section class="section" id="build">
+  <div class="wrap">
+    <p class="eyebrow">Start</p>
+    <h2>What do you want to do?</h2>
+    <div class="paths">
+      <article class="path">
+        <h3>Write a script or a command-line tool</h3>
+        <p>Start a project, try it, and ship it as one program file that runs on a computer with no Tcl installed.</p>
+<pre class="term"><code><span class="p">$ </span>ztcl init hello &amp;&amp; cd hello
+<span class="p">$ </span>ztcl run
+hello, world
+<span class="p">$ </span>ztcl build -o hello --embed lib main.tcl
+<span class="p">$ </span>./hello
+hello, world</code></pre>
+        <ol class="steps">
+          <li>Install: <code>brew install beetlebugorg/tap/ztcl</code></li>
+          <li>Start a project with <code>ztcl init</code>, and run it with <code>ztcl run</code></li>
+          <li>Ship one file with <code>ztcl build</code>, also for Linux and Windows with <code>--target</code></li>
+        </ol>
+        <p class="path-link"><a href="usecases/personal-tools/">Write your first tool</a></p>
+      </article>
+      <article class="path">
+        <h3>Run other people's code safely</h3>
+        <p>A script gets no files, network, programs, or clock until you allow each one, and it stops at the limits of time and memory that you set.</p>
+<pre class="term"><code><span class="p">$ </span>cat untrusted.tcl
+catch {open /etc/hosts} e; puts $e
+while 1 {}
+<span class="p">$ </span>ztcl --compute 1000000 untrusted.tcl
+invalid command name "open"
+untrusted.tcl:2: compute limit reached</code></pre>
+        <ol class="steps">
+          <li>Run the script as it is: <code>ztcl untrusted.tcl</code> gives it no host access</li>
+          <li>Set limits: <code>--compute N</code> and <code>--mem BYTES</code></li>
+          <li>Allow only what it needs: <code>--allow file --root ./data</code>, or give it a Linux guest of its own</li>
+        </ol>
+        <p class="path-link"><a href="usecases/untrusted-code/">Run untrusted code</a></p>
+      </article>
+      <article class="path">
+        <h3>Add a scripting language to your program</h3>
+        <p>Let the users of your app write their own rules, plugins, and automations, with the same limits on what a script can do.</p>
+<pre class="term"><code>const v = try it.eval("expr {6 * 7}");</code></pre>
+        <ol class="steps">
+          <li>Zig: <code>zig fetch --save git+https://github.com/beetlebugorg/ztcl</code></li>
+          <li>C and C++: link <code>libztcl</code>, which has the C API of Tcl 8.6</li>
+          <li>JavaScript: <code>npm install @beetlebug/ztcl</code> for the browser and Node.js</li>
+        </ol>
+        <p class="path-link"><a href="usecases/embed/">Embed it in your program</a></p>
+      </article>
+      <article class="path">
+        <h3>Work with numbers and AI models</h3>
+        <p>Multiply matrices, run a small language model, and keep the code short, with tensors built in.</p>
+<pre class="term"><code><span class="p">% </span>package require ztcl::tensor
+<span class="p">% </span>set a [ztcl::tensor of {{1 2} {3 4}}]
+<span class="p">% </span>ztcl::tensor flat [ztcl::tensor matmul $a $a]
+7.0 10.0 15.0 22.0</code></pre>
+        <ol class="steps">
+          <li>Load the module: <code>package require ztcl::tensor</code></li>
+          <li>Make tensors, and multiply, sum, and transform them</li>
+          <li>Use more cores with <code>--tensor-threads N</code></li>
+        </ol>
+        <p class="path-link"><a href="usecases/ai/">Do numeric and AI work</a></p>
+      </article>
+      <article class="path">
+        <h3>Move from tclsh</h3>
+        <p>Your Tcl 8.6 scripts run: 38,801 of the 47,133 tests of the Tcl 8.6.16 suite pass.</p>
+<pre class="term"><code><span class="p">$ </span>ztcl --tcl 8.6 p.tcl
+8.6.16</code></pre>
+        <ol class="steps">
+          <li>Run a Tcl 8.6 script with <code>ztcl --tcl 8.6 script.tcl</code></li>
+          <li>Give it the access that tclsh has with <code>--allow file,channels,exec</code></li>
+          <li>Or call ztcl by the name <code>tclsh8.6</code>, which turns that access on</li>
+        </ol>
+        <p class="path-link"><a href="tcl91/">Tcl 9.1 and 8.6</a></p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="how">
+  <div class="wrap">
+    <p class="eyebrow">How it works</p>
+    <h2>One interpreter, with the limits built in.</h2>
+    <div class="how">
+      <p>ztcl is a Tcl interpreter written in Zig. It runs Tcl 9.1 scripts, and Tcl 8.6 scripts with <code>--tcl 8.6</code>, with a JIT for the hot code.</p>
+      <p>Each command that reaches the computer, such as <code>open</code>, <code>socket</code>, or <code>exec</code>, exists only when you allow it. Each script counts its work and its memory, and stops at its limit.</p>
+      <p>The standard library has TLS, HTTP/2, JSON, PDF, and tensors, with no C library, so one static file holds your program. <a href="overview/">Read the overview</a>.</p>
+    </div>
+  </div>
+</section>
+
 <section class="section" id="specs" aria-label="Key numbers">
   <div class="wrap">
     <span id="features"></span>
-    <p class="eyebrow">Specifications</p>
+    <p class="eyebrow">The numbers</p>
+    <h2>Fast, small, and strict.</h2>
     <div class="specs">
       <section class="spec-group"><h3>Speed</h3>
         <table class="spec"><tbody>
@@ -96,6 +187,19 @@ Each command can use 10,000,000 compute units.
         </tbody></table></section>
     </div>
     <p class="spec-note">Intel Core i7-6700K, Linux, 2026-11-29, the median of 15 runs. Each number is in the page that its row links.</p>
+  </div>
+</section>
+
+<section class="section" id="install">
+  <div class="wrap">
+    <p class="eyebrow">Install</p>
+    <h2>Install ztcl.</h2>
+    <dl class="install">
+      <dt>macOS and Linux</dt><dd><code>brew install beetlebugorg/tap/ztcl</code></dd>
+      <dt>Windows</dt><dd>The <code>.zip</code> of a <a href="https://github.com/beetlebugorg/ztcl/releases">release</a></dd>
+      <dt>Browser and Node.js</dt><dd><code>npm install @beetlebug/ztcl</code></dd>
+    </dl>
+    <p class="muted small"><a href="install/">Install</a> has the release archives and the build from source.</p>
   </div>
 </section>
 
