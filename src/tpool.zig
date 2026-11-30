@@ -169,9 +169,7 @@ fn table(it: *Interp, g: *Group) Error!*Table {
     return t;
 }
 
-fn self(it: *Interp) Error!*Worker {
-    return it.worker orelse it.fail("threads are off", .{});
-}
+const self = thread.self;
 
 fn poolName(it: *Interp, id: u64) Allocator.Error!Value {
     return .{ .str = try std.fmt.allocPrint(it.alloc(), "tpool0x{x}", .{id}) };
@@ -288,9 +286,7 @@ fn serveJobs(w: *Worker, x: *Interp, p: *Pool) void {
     if (text.len > 0) _ = thread.atGlobal(x, runText, .{ x, text }) catch {};
 }
 
-fn runText(it: *Interp, text: []const u8) Error!cmds.Caught {
-    return cmds.runCaught(it, it.compile(text));
-}
+const runText = thread.runText;
 
 fn runScript(x: *Interp, script: []const u8) Error!cmds.Caught {
     const text = try x.alloc().dupe(u8, script);

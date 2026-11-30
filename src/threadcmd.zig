@@ -22,9 +22,7 @@ fn eql(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
 }
 
-fn self(it: *Interp) Error!*Worker {
-    return it.worker orelse it.fail("threads are off", .{});
-}
+const self = thread.self;
 
 /// The id of a thread handle, with the errors of the Thread package.
 fn handle(it: *Interp, v: Value) Error!u64 {

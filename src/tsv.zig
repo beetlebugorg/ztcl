@@ -95,9 +95,7 @@ fn store(it: *Interp, g: *Group) Error!*Store {
     return s;
 }
 
-fn self(it: *Interp) Error!*Worker {
-    return it.worker orelse it.fail("threads are off", .{});
-}
+const self = thread.self;
 
 /// A locked array. `release` ends the use.
 pub const Held = struct {
