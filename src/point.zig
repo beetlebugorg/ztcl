@@ -1028,11 +1028,7 @@ fn cmdPoint(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
 }
 
 fn toF(it: *Interp, v: Value) Error!f64 {
-    return switch (v.asNumber() orelse return it.fail("expected floating-point number but got {s}", .{try it.gotText(v)})) {
-        .int => |i| @floatFromInt(i),
-        .double => |d| d,
-        else => unreachable,
-    };
+    return it.real(v);
 }
 
 fn cmdOutput(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {

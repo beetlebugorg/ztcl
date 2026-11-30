@@ -1900,7 +1900,7 @@ fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const pat = try it.str(pat_v);
     const typed = match == .exact or match == .sorted;
     const want_i: i64 = if (typed and kind == .integer) try it.int(pat_v) else 0;
-    const want_f: f64 = if (typed and kind == .real) try realOf(it, pat_v) else 0;
+    const want_f: f64 = if (typed and kind == .real) try it.real(pat_v) else 0;
     var first: usize = 0;
     if (start_v) |sv| {
         const n = try index(it, sv, items.len);
@@ -1935,7 +1935,7 @@ fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             .exact, .sorted => blk: {
                 order = switch (kind) {
                     .integer => std.math.order(try it.int(key), want_i),
-                    .real => std.math.order(try realOf(it, key), want_f),
+                    .real => std.math.order(try it.real(key), want_f),
                     .dictionary => more.dictOrder(try it.str(key), pat),
                     .ascii => if (nocase) std.ascii.orderIgnoreCase(try it.str(key), pat) else std.mem.order(u8, try it.str(key), pat),
                 };
@@ -1979,11 +1979,6 @@ fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (all) return value.wrapList(it.alloc(), out.items);
     return if (inl) Value.empty else .{ .int = -1 };
-}
-
-pub fn realOf(it: *Interp, v: Value) Error!f64 {
-    const n = v.asNumber() orelse return it.fail("expected floating-point number but got {s}", .{try it.gotText(v)});
-    return if (n == .int) @floatFromInt(n.int) else n.double;
 }
 
 fn cmdJoin(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -2516,11 +2511,7 @@ fn cmdNoise3(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 4) return it.wrongArgs("noise3 x y z");
     var c: [3]f64 = undefined;
     for (argv[1..], 0..) |v, i| {
-        c[i] = switch (v.asNumber() orelse return it.fail("expected floating-point number but got {s}", .{try it.gotText(v)})) {
-            .int => |n| @floatFromInt(n),
-            .double => |d| d,
-            else => unreachable,
-        };
+        c[i] = try it.real(v);
     }
     return .{ .double = noise.noise3Seed(it.noise_seed, c[0], c[1], c[2]) };
 }
