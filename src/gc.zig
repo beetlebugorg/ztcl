@@ -220,11 +220,15 @@ fn markInterpWords(it: *const Interp, h: *Heap) void {
 }
 
 /// Forgets what an address names. Each cache here compares an address.
+/// The ends of the strings that grow in place (`Interp.tails`) stay
+/// until `sweepCaches`, which keeps each one whose block is live: a
+/// live block is not freed, so its free room stays for the next append.
+/// A drop of each end made each collection copy a long string again at
+/// its next append, and the copy made a block large enough to start the
+/// next collection: 200,000 appends to one string of 6 MB took 50 s.
 fn dropAddressCaches(it: *Interp) void {
     it.list_cache = .{};
     it.subst_cache = .{};
-    it.tails = @splat(.{});
-    it.next_tail = 0;
 }
 
 /// Marks the value of each cache entry whose text is live. A compiled
@@ -255,8 +259,12 @@ fn markCache(it: *Interp, h: *Heap) bool {
     return changed;
 }
 
-/// Removes each cache entry whose text is dead.
+/// Removes each cache entry whose text is dead, and the end of each
+/// string in a dead block.
 fn sweepCaches(it: *Interp, h: *Heap) void {
+    for (&it.tails) |*t| {
+        if (t.end != 0 and !heap_mod.isMarked(h, t.end - 1)) t.* = .{};
+    }
     inline for (.{ &it.script_cache, &it.expr_cache, &it.lambda_cache }) |map| {
         var removed = false;
         var e = map.iterator();

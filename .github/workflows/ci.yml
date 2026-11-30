@@ -795,6 +795,22 @@ jobs:
   # (docs/modules/wasm-device.md): each crate builds, and its module
   # gives the output of the guide with the fake host. The modules are an
   # artifact, for a run on a phone.
+  size-cliffs:
+    name: Size cliffs
+    needs: changes
+    if: needs.changes.outputs.test == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      # A string, a list, a dict, and a byte array of many megabytes, each
+      # built by small steps: a cost that grows with the square of the size
+      # fails the 10 s limit of each script by far.
+      - run: zig build -Doptimize=ReleaseFast -p rel
+      - run: sh tools/size-gate.sh -r rel/bin/ztcl
+
   device-examples:
     name: Device examples
     needs: changes
@@ -949,7 +965,7 @@ jobs:
   report:
     name: Report the state of main
     if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
-    needs: [changes, modmap, quick, check-targets, test, cext, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasi, device-examples, wasm-engine, docs]
+    needs: [changes, modmap, quick, check-targets, test, cext, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasi, device-examples, size-cliffs, wasm-engine, docs]
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -1054,7 +1070,7 @@ jobs:
   linux-ok:
     name: Linux ok
     if: always()
-    needs: [changes, quick, check-targets, test, cext, cext-wasm, build-native, android, jit-arm64-linux, suite, wasm, wasm-aot, wasm-point, wasi, device-examples, wasm-engine, docs]
+    needs: [changes, quick, check-targets, test, cext, cext-wasm, build-native, android, jit-arm64-linux, suite, wasm, wasm-aot, wasm-point, wasi, device-examples, size-cliffs, wasm-engine, docs]
     runs-on: ubuntu-latest
     steps:
       - name: Check the results of the jobs
