@@ -40,10 +40,10 @@ The keys of a reading are those of the dict of the Tcl command, with the same un
 
 | Family | The keys of a reading | Where they are |
 |---|---|---|
-| `info` | `level`, `state` of the battery; `connected`, `type`, `metered`, `constrained` of the network | [ztcl::device](device.md#the-readings) |
-| `location` | `latitude`, `longitude`, `accuracy`, `altitude`, `vaccuracy`, `speed`, `course`, `time`; `permission` of `request`; `error` of a failure | [ztcl::location](location.md#the-readings) |
-| `motion` | `x`, `y`, `z` (and `w` of `rotation`); `magnetic`, `accuracy`, `true` of `heading`; `time` | [ztcl::motion](motion.md#the-readings) |
-| `audio` | `status`: `done`, `stopped`, or `error` | [ztcl::audio](audio.md#the-end) |
+| `info` | `level`, `state` of the battery; `connected`, `type`, `metered`, `constrained` of the network | [`ztcl::device`](device.md#the-readings) |
+| `location` | `latitude`, `longitude`, `accuracy`, `altitude`, `vaccuracy`, `speed`, `course`, `time`; `permission` of `request`; `error` of a failure | [`ztcl::location`](location.md#the-readings) |
+| `motion` | `x`, `y`, `z` (and `w` of `rotation`); `magnetic`, `accuracy`, `true` of `heading`; `time` | [`ztcl::motion`](motion.md#the-readings) |
+| `audio` | `status`: `done`, `stopped`, or `error` | [`ztcl::audio`](audio.md#the-end) |
 
 `event_f64` gives NaN for a key with no number, such as `latitude` in a failure, which has the key `error` in its place; `event_str` gives the text of any key, such as `state` or `error`.
 

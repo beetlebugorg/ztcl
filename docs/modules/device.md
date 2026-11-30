@@ -1,4 +1,4 @@
-# Module ztcl::device
+# Module `ztcl::device`
 
 `ztcl::device` gives the battery and the network state of a phone, and makes it vibrate or give a haptic feedback.
 
@@ -70,7 +70,7 @@ The `ztcl` program has no device; `--fake-device` gives it the fake host of the 
 
 ## Commands
 
-| Command | What it does |
+| Command | Description |
 |---|---|
 | `ztcl::device battery` | The battery: the dict of the table above. |
 | `ztcl::device network` | The network: the dict of the table above. |
@@ -82,7 +82,7 @@ The `ztcl` program has no device; `--fake-device` gives it the fake host of the 
 
 The command is not a package: it exists when the embedder turns on the capability `device`, and it is absent otherwise. A child interp has it only when its parent has it. While a watch is active, the event loop wakes at least every 20 milliseconds, since the host gives the readings from its own thread. The interpreter stops each watch when it ends.
 
-`docs/dev/device-apis.md` of the repository is the design of the device APIs of iOS and Android: this module, [ztcl::location](location.md), [ztcl::motion](motion.md), and [ztcl::audio](audio.md). A WebAssembly module gets them through the import families of [the device APIs for WebAssembly](wasm-device.md).
+`docs/dev/device-apis.md` of the repository is the design of the device APIs of iOS and Android: this module, [`ztcl::location`](location.md), [`ztcl::motion`](motion.md), and [`ztcl::audio`](audio.md). A WebAssembly module gets them through the import families of [the device APIs for WebAssembly](wasm-device.md).
 
 ## The host
 
