@@ -515,26 +515,43 @@ fn toDouble(it: *Interp, v: Value) Error!f64 {
     return if (n == .int) @floatFromInt(n.int) else n.double;
 }
 
+/// Writes `bytes` at the place `cur.*` of `out`, over the bytes there,
+/// and moves `cur.*` past them. The output grows when it is shorter.
+fn putAt(a: std.mem.Allocator, out: *std.ArrayList(u8), cur: *usize, bytes: []const u8) std.mem.Allocator.Error!void {
+    const end = cur.* + bytes.len;
+    if (end > out.items.len) try out.appendNTimes(a, 0, end - out.items.len);
+    @memcpy(out.items[cur.*..end], bytes);
+    cur.* = end;
+}
+
+/// `binary format`. Each field writes at a cursor: `X` and `@` move it
+/// back, and a later field writes over the bytes there and keeps the
+/// bytes after it, as Tcl does, so `a*X3a2 foobar x` is "foox\x00r". The
+/// result is each byte up to the furthest place written.
 fn binaryFormat(it: *Interp, argv: []const Value) Error!Value {
     if (argv.len < 3) return it.wrongArgs("binary format formatString ?arg ...?");
     const a = it.alloc();
     const fmt = try it.str(argv[2]);
     var out: std.ArrayList(u8) = .empty;
+    var cur: usize = 0;
+    var tmp: std.ArrayList(u8) = .empty;
     var arg: usize = 3;
     var pos: usize = 0;
     while (try nextField(it, fmt, &pos)) |f| {
+        tmp.clearRetainingCapacity();
         if (f.type == 'x') {
-            try out.appendNTimes(a, 0, f.count orelse 1);
+            try tmp.appendNTimes(a, 0, f.count orelse 1);
+            try putAt(a, &out, &cur, tmp.items);
             continue;
         }
         if (f.type == 'X') {
-            const n = @min(f.count orelse 1, out.items.len);
-            out.items.len = if (f.star) 0 else out.items.len - n;
+            cur = if (f.star) 0 else cur - @min(f.count orelse 1, cur);
             continue;
         }
         if (f.type == '@') {
-            const n = f.count orelse return it.fail("missing count for \"@\" field specifier", .{});
-            if (n > out.items.len) try out.appendNTimes(a, 0, n - out.items.len) else out.items.len = n;
+            const n = if (f.star) out.items.len else f.count orelse return it.fail("missing count for \"@\" field specifier", .{});
+            if (n > out.items.len) try out.appendNTimes(a, 0, n - out.items.len);
+            cur = n;
             continue;
         }
         if (arg >= argv.len) return it.fail("not enough arguments for all format specifiers", .{});
@@ -543,8 +560,9 @@ fn binaryFormat(it: *Interp, argv: []const Value) Error!Value {
         if (f.type == 'a' or f.type == 'A') {
             const bytes = try bytesOf(it, v);
             const n = if (f.star) bytes.len else f.count orelse 1;
-            try out.appendSlice(a, bytes[0..@min(n, bytes.len)]);
-            if (n > bytes.len) try out.appendNTimes(a, if (f.type == 'a') 0 else ' ', n - bytes.len);
+            try tmp.appendSlice(a, bytes[0..@min(n, bytes.len)]);
+            if (n > bytes.len) try tmp.appendNTimes(a, if (f.type == 'a') 0 else ' ', n - bytes.len);
+            try putAt(a, &out, &cur, tmp.items);
             continue;
         }
         if (f.type == 'h' or f.type == 'H' or f.type == 'b' or f.type == 'B') {
@@ -552,16 +570,16 @@ fn binaryFormat(it: *Interp, argv: []const Value) Error!Value {
             const bits: usize = if (f.type == 'h' or f.type == 'H') 4 else 1;
             const n = if (f.star) digits.len else f.count orelse 1;
             const per = 8 / bits;
-            const start = out.items.len;
-            try out.appendNTimes(a, 0, (n + per - 1) / per);
+            try tmp.appendNTimes(a, 0, (n + per - 1) / per);
             for (0..@min(n, digits.len)) |k| {
                 const d = std.fmt.charToDigit(digits[k], if (bits == 4) 16 else 2) catch
                     return it.fail("expected {s} string but got \"{s}\" instead", .{ if (bits == 4) "hexadecimal" else "binary", digits });
                 const in_byte = k % per;
                 const high_first = f.type == 'H' or f.type == 'B';
                 const shift: u3 = @intCast(if (high_first) (per - 1 - in_byte) * bits else in_byte * bits);
-                out.items[start + k / per] |= @as(u8, d) << shift;
+                tmp.items[k / per] |= @as(u8, d) << shift;
             }
+            try putAt(a, &out, &cur, tmp.items);
             continue;
         }
         const spec = numSpec(f.type) orelse return it.fail("bad field specifier \"{c}\"", .{f.type});
@@ -581,9 +599,10 @@ fn binaryFormat(it: *Interp, argv: []const Value) Error!Value {
             } else bits = @bitCast(try it.int(x));
             for (0..spec.size) |k| {
                 const sh: u6 = @intCast(8 * (if (spec.big) spec.size - 1 - k else k));
-                try out.append(a, @truncate(bits >> sh));
+                try tmp.append(a, @truncate(bits >> sh));
             }
         }
+        try putAt(a, &out, &cur, tmp.items);
     }
     return bytesValue(it, out.items);
 }

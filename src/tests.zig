@@ -3395,6 +3395,19 @@ test "lset in a proc" {
     });
 }
 
+test "binary format writes at a cursor that X and @ move back" {
+    // As Tcl (binary-2.8, 16.*, 17.3): a field after X or @ writes over
+    // the bytes there and keeps the bytes after it.
+    try check(&.{
+        .{ "binary encode hex [binary format a*X3a2 foobar x]", "666f6f780072" },
+        .{ "binary format A*X3A2 foobar x", "foox r" },
+        .{ "binary format a*X*a foo z", "zoo" },
+        .{ "binary format a*X3a foobar z", "foozar" },
+        .{ "binary format {a*  @0  a2 @* a*} foobar ab blat", "abobarblat" },
+        .{ "binary encode hex [binary format a3@5a1 abc d]", "6162630000" ++ "64" },
+    });
+}
+
 // ---- base64 ----
 
 test "binary encode and decode base64" {
