@@ -47,6 +47,7 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
         .{ "trace", trace.cmdTrace },    .{ "unknown", ns.cmdUnknown },
     };
     inline for (table) |t| try it.register(t[0], t[1]);
+    inline for (comptime std.meta.fieldNames(StringSub)) |s| try it.register("tcl::string::" ++ s, stringSubCmd(s));
     if (comptime features.on("binary")) try it.register("binary", more.cmdBinary);
     if (comptime features.on("regexp")) {
         try it.register("regexp", regex.cmdRegexp);
@@ -2388,12 +2389,30 @@ fn siteLit(c: *const Cmd, argv: []const Value) bool {
     return lit == .str and argv[1] == .str and lit.str.ptr == argv[1].str.ptr and lit.str.len == argv[1].str.len;
 }
 
+/// The subcommands of `string`.
+const StringSub = enum { bytelength, length, index, insert, range, equal, compare, first, last, map, tolower, toupper, totitle, trim, trimleft, trimright, repeat, is, match, reverse, cat, replace, wordstart, wordend };
+
+/// The command `::tcl::string::SUB`: `string SUB` with the same
+/// arguments. In Tcl, `string` is an ensemble of these commands, and a
+/// script can call one of them by its full name.
+fn stringSubCmd(comptime sub: []const u8) interp.NativeFn {
+    return struct {
+        fn f(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+            const full = try it.alloc().alloc(Value, argv.len + 1);
+            full[0] = .{ .str = "string" };
+            full[1] = .{ .str = sub };
+            @memcpy(full[2..], argv[1..]);
+            return cmdString(it, full, null);
+        }
+    }.f;
+}
+
 pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("string subcommand ?arg ...?");
     const a = it.alloc();
     const sub = try it.str(argv[1]);
     const args = argv[2..];
-    const Sub = enum { bytelength, length, index, insert, range, equal, compare, first, last, map, tolower, toupper, totitle, trim, trimleft, trimright, repeat, is, match, reverse, cat, replace, wordstart, wordend };
+    const Sub = StringSub;
     const which = siteSub(Sub, &cmdString, argv, cmd) orelse blk: {
         const w = try @import("tcl9.zig").pick(it, Sub, sub, .{ .v8_6 = &.{.bytelength}, .v9_1 = &.{.insert}, .code = "TCL LOOKUP SUBCOMMAND" });
         noteSub(Sub, &cmdString, argv, cmd, w);
