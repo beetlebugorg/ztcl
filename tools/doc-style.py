@@ -3,10 +3,10 @@
 """Checks the form of command text on the pages of the docs site.
 
 The rules are in the section "Commands in the docs" of
-docs/dev/reference.md in ztcl and of WRITING.md in ztk. ztcl and ztk have the same copy of this file. The check reads
-each Markdown page of docs/ and the Markdown files at the top of the
-repository. It skips docs/dev/, docs/references/, the task lists, and
-the files for the people and agents that work on the repository.
+docs/dev/reference.md in ztcl and of WRITING.md in ztk. ztcl and ztk
+have the same copy of this file. The check reads each Markdown page of
+docs/ and the pages of the site at the top of the repository (TOP). It
+skips docs/dev/, docs/references/, and the task lists.
 
 The check splits a page into fenced blocks and text. In the text it
 also skips each code span, each link target, and each HTML tag. It
@@ -22,7 +22,9 @@ from pathlib import Path
 
 ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent
 SKIP_DIRS = {"dev", "references", "tasks"}
-SKIP_FILES = {"AGENTS.md", "WRITING.md", "CLAUDE.md", "CHANGELOG.md"}
+# The Markdown files at the top of the repository that are pages of the
+# site. The change log is history, so its old text keeps its old form.
+TOP = ("README.md", "SECURITY.md", "CONTRIBUTING.md")
 # A command name with a namespace of the two projects.
 NS = r"(?:ztcl|ztk|web|tkdnd)::[A-Za-z_][\w:]*[A-Za-z0-9_]"
 FENCE = re.compile(r"^(```+)([^\n]*)\n(.*?)^\1[ \t]*$", re.M | re.S)
@@ -33,10 +35,10 @@ FIRST_COLUMN = {"Option", "Argument", "Name", "Command", "Subcommand", "Flag", "
 
 
 def pages():
-    files = list((ROOT / "docs").rglob("*.md")) + list(ROOT.glob("*.md"))
+    files = list((ROOT / "docs").rglob("*.md")) + [ROOT / n for n in TOP if (ROOT / n).is_file()]
     for f in sorted(files):
         rel = f.relative_to(ROOT)
-        if SKIP_DIRS & set(rel.parts[:-1]) or f.name in SKIP_FILES:
+        if SKIP_DIRS & set(rel.parts[:-1]):
             continue
         yield f, rel
 
