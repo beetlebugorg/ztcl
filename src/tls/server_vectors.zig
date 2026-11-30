@@ -191,13 +191,18 @@ test "RFC 8448 section 7 (compatibility mode) from the server side" {
 /// A ClientHello record with the given extensions block, a random of
 /// zeros, no session ID, and the suite TLS_AES_128_GCM_SHA256.
 fn helloRecord(buf: []u8, exts: []const u8) ![]const u8 {
+    return helloRecordWith(buf, &.{ 0x13, 0x01 }, exts);
+}
+
+/// A ClientHello record with the bytes of the list of cipher suites.
+fn helloRecordWith(buf: []u8, suites: []const u8, exts: []const u8) ![]const u8 {
     var b = msg.Builder.init(buf[record.header_len..]);
     try b.int(u8, 1);
     try b.begin(3);
     try b.int(u16, 0x0303);
     try b.put(&@as([32]u8, @splat(0)));
     try b.vec(1, "");
-    try b.vec(2, &.{ 0x13, 0x01 });
+    try b.vec(2, suites);
     try b.vec(1, &.{0});
     try b.vec(2, exts);
     try b.finish();
@@ -217,6 +222,48 @@ test "a TLS 1.2 ClientHello gets protocol_version" {
     try std.testing.expectError(error.AlertSent, s.handleRecord(&out.writer, rec));
     try std.testing.expectEqual(record.Alert.protocol_version, s.sent_alert.?);
     try std.testing.expectEqualSlices(u8, &.{ 21, 3, 3, 0, 2, 2, 70 }, out.written());
+}
+
+/// Sends `rec` to a new server and checks that it answers with `alert`.
+fn expectAlert(rec: []const u8, alert: record.Alert) !void {
+    var s: server.Server = undefined;
+    s.init(.{ .chain = &.{}, .key = .{ .ed25519 = @splat(0) } }, std.mem.zeroes(server.Entropy));
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try std.testing.expectError(error.AlertSent, s.handleRecord(&out.writer, rec));
+    try std.testing.expectEqual(alert, s.sent_alert.?);
+}
+
+test "an extension twice after 33 other extensions gets illegal_parameter" {
+    var exts: [33 * 4 + 2 * 6]u8 = undefined;
+    for (0..33) |i| exts[i * 4 ..][0..4].* = .{ 0x10, @intCast(i), 0, 0 };
+    // Two key_share extensions, each with an empty list.
+    exts[33 * 4 ..][0..12].* = .{ 0, 51, 0, 2, 0, 0, 0, 51, 0, 2, 0, 0 };
+    var buf: [512]u8 = undefined;
+    try expectAlert(try helloRecord(&buf, &exts), .illegal_parameter);
+    // The same with one key_share passes the check of duplicates and
+    // stops at the missing supported_versions.
+    try expectAlert(try helloRecord(&buf, exts[0 .. 33 * 4 + 6]), .protocol_version);
+}
+
+test "a list of 16-bit items with an odd length gets decode_error" {
+    var buf: [256]u8 = undefined;
+    // supported_versions: 03 04 03.
+    try expectAlert(try helloRecord(&buf, &.{ 0, 43, 0, 4, 3, 3, 4, 3 }), .decode_error);
+    // supported_groups: 00 1d 00.
+    try expectAlert(try helloRecord(&buf, &.{ 0, 10, 0, 5, 0, 3, 0, 29, 0 }), .decode_error);
+    // signature_algorithms: 08 07 00.
+    try expectAlert(try helloRecord(&buf, &.{ 0, 13, 0, 5, 0, 3, 8, 7, 0 }), .decode_error);
+    // cipher_suites: 13 01 13.
+    try expectAlert(try helloRecordWith(&buf, &.{ 0x13, 0x01, 0x13 }, &.{ 0, 10, 0, 4, 0, 2, 0, 29 }), .decode_error);
+}
+
+test "a key share with an empty key gets decode_error" {
+    var buf: [256]u8 = undefined;
+    // key_share: x25519 with a key of 0 bytes.
+    try expectAlert(try helloRecord(&buf, &.{ 0, 51, 0, 6, 0, 4, 0, 29, 0, 0 }), .decode_error);
+    // A key share cut inside its key.
+    try expectAlert(try helloRecord(&buf, &.{ 0, 51, 0, 7, 0, 5, 0, 29, 0, 2, 9 }), .decode_error);
 }
 
 const client = @import("client.zig");

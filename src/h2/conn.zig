@@ -446,11 +446,24 @@ pub const Conn = struct {
         try c.flush(h.stream);
     }
 
-    /// The payload of HEADERS or DATA less its padding.
-    fn unpad(h: frame.Header, p: []const u8) ?[]const u8 {
-        if (h.flags & frame.Flags.padded == 0) return p;
-        if (p.len < 1 or p[0] >= p.len) return null;
+    /// The payload of HEADERS or DATA less its padding, with `fixed`
+    /// bytes of other fields after the Pad Length (the priority of
+    /// HEADERS). A payload too short for its fields is a FRAME_SIZE_ERROR
+    /// (section 4.2 of RFC 9113), and padding longer than the rest of the
+    /// payload is a PROTOCOL_ERROR (sections 6.1 and 6.2).
+    fn unpad(h: frame.Header, p: []const u8, fixed: usize) error{ FrameSize, Protocol }![]const u8 {
+        const padded = h.flags & frame.Flags.padded != 0;
+        if (p.len < @intFromBool(padded) + fixed) return error.FrameSize;
+        if (!padded) return p;
+        if (p[0] > p.len - 1 - fixed) return error.Protocol;
         return p[1 .. p.len - p[0]];
+    }
+
+    fn padCode(e: error{ FrameSize, Protocol }) Code {
+        return switch (e) {
+            error.FrameSize => .frame_size_error,
+            error.Protocol => .protocol_error,
+        };
     }
 
     fn onData(c: *Conn, h: frame.Header, p: []const u8) Error!void {
@@ -472,7 +485,7 @@ pub const Conn = struct {
             try c.out.appendSlice(c.gpa, b[0..n]);
             return c.rst(h.stream, .stream_closed);
         }
-        const data = unpad(h, p) orelse return c.goaway(.protocol_error);
+        const data = unpad(h, p, 0) catch |e| return c.goaway(padCode(e));
         if (s.body.items.len + data.len > c.limits.max_body) {
             try c.out.appendSlice(c.gpa, b[0..n]);
             return c.rst(h.stream, .refused_stream);
@@ -494,9 +507,9 @@ pub const Conn = struct {
 
     fn onHeaders(c: *Conn, h: frame.Header, p0: []const u8) Error!void {
         if (h.stream == 0 or h.stream % 2 == 0) return c.goaway(.protocol_error);
-        var p = unpad(h, p0) orelse return c.goaway(.protocol_error);
-        if (h.flags & frame.Flags.priority != 0) {
-            if (p.len < 5) return c.goaway(.frame_size_error);
+        const prio: usize = if (h.flags & frame.Flags.priority != 0) 5 else 0;
+        var p = unpad(h, p0, prio) catch |e| return c.goaway(padCode(e));
+        if (prio != 0) {
             if (std.mem.readInt(u32, p[0..4], .big) & 0x7fffffff == h.stream) return c.rst(h.stream, .protocol_error);
             p = p[5..];
         }
