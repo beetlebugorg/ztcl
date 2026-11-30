@@ -20,6 +20,7 @@ first_of() {
     env) echo "usage: ztcl env ?-json | NAME ...?" ;;
     bug) echo "usage: ztcl bug ?--print?" ;;
     init) echo "usage: ztcl init ?--library? ?--tcl 8.6|9.1? ?--force? NAME|PATH" ;;
+    run) echo "usage: ztcl run ?ARG ...?" ;;
     build) echo "usage: ztcl build [--target T] [--runtime FILE] [--allow LIST] [--root PATH] [--no-jit] [--aot]" ;;
     compile) echo "usage: ztcl compile --wasm [--no-inline] [--runtime FILE] [--record FILE]... -o OUT [SCRIPT]..." ;;
     bench) echo "usage: ztcl bench ?runner flags? ?-run PATTERN? ?-count N? ?-time DURATION? ?-json? ?-compare OLD.json? ?FILE ...?" ;;
@@ -35,7 +36,7 @@ for flag in --help -h; do
     out="$("$ztcl" --allow clock $flag)"; code=$?
     check "$flag after a flag, status" "$code" "0"
     check "$flag after a flag, first line" "$(printf '%s\n' "$out" | head -1)" "usage: ztcl [flags] script.tcl [flags] [script.tcl ...]"
-    for sub in version env bug init build compile bench debug code; do
+    for sub in version env bug init run build compile bench debug code; do
         out="$("$ztcl" $sub $flag)"; code=$?
         check "$sub $flag status" "$code" "0"
         check "$sub $flag first line" "$(printf '%s\n' "$out" | head -1)" "$(first_of $sub)"

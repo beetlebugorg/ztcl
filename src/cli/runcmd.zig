@@ -1,0 +1,203 @@
+//! `ztcl run [ARG...]`: runs the project of the current folder.
+//!
+//! The command reads `ztcl.project` with the reader of `project.zig`,
+//! which runs no Tcl. It puts `main`, then each file below the paths of
+//! `files` and `data`, into a zip payload with a manifest, the same
+//! payload as `ztcl build` writes (`buildnative.zig`). The runner mounts
+//! the payload at `//zipfs:/app` and sources `main` from it with the
+//! capability `embedded` and the capabilities of `allow`. So a run and a
+//! built program see the same paths: `[info script]` is
+//! `//zipfs:/app/main.tcl`, and `source` of a file of the project needs
+//! no capability `file`. A file that the project file does not list is
+//! not in the payload. The walk of a folder skips each link, and sorts
+//! its files, so the payload has the same bytes on each run.
+//!
+//! The keys `requires`, `net`, and `limits` are errors here until the
+//! dependencies, the network policy, and the limits of a project come.
+//!
+//! SPDX-License-Identifier: BSD-2-Clause
+const std = @import("std");
+const Io = std.Io;
+const Allocator = std.mem.Allocator;
+const project = @import("project.zig");
+const bn = @import("buildnative.zig");
+const zipwrite = @import("../zipwrite.zig");
+const TclVersion = @import("../interp.zig").TclVersion;
+
+pub const usage = "usage: ztcl run ?ARG ...?\n";
+
+/// The name of the project file in the folder of a project.
+pub const file_name = "ztcl.project";
+
+/// The largest project file that the command reads.
+const max_project = 1 << 20;
+/// The largest file of a project that goes into the payload.
+const max_file = 64 << 20;
+
+/// A file of the payload: its name below `//zipfs:/app/` and its bytes.
+pub const File = zipwrite.Entry;
+
+/// What a run needs: the payload and the name of the program (`argv0`).
+pub const Prepared = struct { payload: []u8, name: []const u8 };
+
+/// The payload of `proj` with the files `files`, or the text of an error.
+/// `files` has no entry for `main`: the payload puts it first.
+pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, files: []const File) Allocator.Error!union(enum) { ok: []u8, err: []const u8 } {
+    if (proj.kind == .library) return .{ .err = "a library has no main: run a script of it with ztcl FILE" };
+    const main = proj.main orelse return .{ .err = "ztcl.project has no key main" };
+    if (proj.requires.len > 0) return .{ .err = "ztcl run does not yet load the packages of requires" };
+    if (proj.net != null) return .{ .err = "ztcl run does not yet apply the key net" };
+    if (proj.limits.len > 0) return .{ .err = "ztcl run does not yet apply the key limits" };
+    var entries: std.ArrayList(File) = .empty;
+    try entries.append(a, .{ .name = main, .data = main_data });
+    for (files) |f| {
+        const seen = for (entries.items) |e| {
+            if (std.mem.eql(u8, e.name, f.name)) break true;
+        } else false;
+        if (!seen) try entries.append(a, f);
+    }
+    const allow = try std.mem.join(a, ",", proj.allow);
+    const manifest: bn.Manifest = .{ .scripts = &.{main}, .allow = allow, .tcl = proj.tcl orelse TclVersion.host_default };
+    try entries.append(a, .{ .name = bn.manifest_name, .data = try manifest.write(a) });
+    const payload = zipwrite.write(a, entries.items, false) catch |e| switch (e) {
+        error.TooLarge => return .{ .err = "the files of the project are too large for a payload" },
+        error.OutOfMemory => return error.OutOfMemory,
+    };
+    return .{ .ok = payload };
+}
+
+/// Reads the project of the folder `dir` and gives what a run needs, or
+/// prints the error to `err` and gives null.
+pub fn prepare(io: Io, a: Allocator, dir: Io.Dir, err: *Io.Writer) !?Prepared {
+    const text = dir.readFileAlloc(io, file_name, a, .limited(max_project)) catch |e| {
+        switch (e) {
+            error.FileNotFound => try err.print("ztcl run: no {s} in this folder: make a project with ztcl init, or run a script with ztcl FILE\n", .{file_name}),
+            else => try err.print("ztcl run: {s}: {s}\n", .{ file_name, @errorName(e) }),
+        }
+        return null;
+    };
+    const proj = switch (try project.read(a, text)) {
+        .ok => |p| p,
+        .err => |e| {
+            try err.print("{s}:{d}: {s}\n", .{ file_name, e.line, e.message });
+            return null;
+        },
+    };
+    const main_data = if (proj.main) |m| dir.readFileAlloc(io, m, a, .limited(max_file)) catch |e| {
+        try err.print("ztcl run: {s}: {s}\n", .{ m, @errorName(e) });
+        return null;
+    } else "";
+    var files: std.ArrayList(File) = .empty;
+    for ([_][]const []const u8{ proj.files, proj.data }) |list| for (list) |path| {
+        if (!try addPath(io, a, dir, path, &files, err)) return null;
+    };
+    return switch (try payloadOf(a, proj, main_data, files.items)) {
+        .ok => |p| .{ .payload = p, .name = proj.name orelse "main" },
+        .err => |m| {
+            try err.print("ztcl run: {s}\n", .{m});
+            return null;
+        },
+    };
+}
+
+/// Adds the file `path`, or each file below the folder `path`, to `files`.
+fn addPath(io: Io, a: Allocator, dir: Io.Dir, path: []const u8, files: *std.ArrayList(File), err: *Io.Writer) !bool {
+    if (!relative(path)) {
+        try err.print("ztcl run: {s}: a path of the project is relative, with no \"..\"\n", .{path});
+        return false;
+    }
+    var sub = dir.openDir(io, path, .{ .iterate = true }) catch |e| switch (e) {
+        error.NotDir => {
+            const data = dir.readFileAlloc(io, path, a, .limited(max_file)) catch |e2| {
+                try err.print("ztcl run: {s}: {s}\n", .{ path, @errorName(e2) });
+                return false;
+            };
+            try files.append(a, .{ .name = path, .data = data });
+            return true;
+        },
+        else => {
+            try err.print("ztcl run: {s}: {s}\n", .{ path, @errorName(e) });
+            return false;
+        },
+    };
+    defer sub.close(io);
+    var names: std.ArrayList([]const u8) = .empty;
+    var walk = try sub.walk(a);
+    defer walk.deinit();
+    while (try walk.next(io)) |e| {
+        if (e.kind != .file) continue;
+        try names.append(a, try a.dupe(u8, e.path));
+    }
+    std.mem.sort([]const u8, names.items, {}, lessThan);
+    for (names.items) |rel| {
+        const data = try sub.readFileAlloc(io, rel, a, .limited(max_file));
+        const name = try std.fmt.allocPrint(a, "{s}/{s}", .{ std.mem.trimEnd(u8, path, "/"), rel });
+        std.mem.replaceScalar(u8, name, '\\', '/');
+        try files.append(a, .{ .name = name, .data = data });
+    }
+    return true;
+}
+
+/// True for a relative path with no element `..`.
+fn relative(path: []const u8) bool {
+    if (path.len == 0 or path[0] == '/' or path[0] == '\\') return false;
+    if (path.len > 1 and path[1] == ':') return false;
+    var it = std.mem.tokenizeAny(u8, path, "/\\");
+    while (it.next()) |e| if (std.mem.eql(u8, e, "..")) return false;
+    return true;
+}
+
+fn lessThan(_: void, x: []const u8, y: []const u8) bool {
+    return std.mem.lessThan(u8, x, y);
+}
+
+const zipread = @import("../zipread.zig");
+
+fn readProject(a: Allocator, text: []const u8) !project.Project {
+    return switch (try project.read(a, text)) {
+        .ok => |p| p,
+        .err => error.TestUnexpectedResult,
+    };
+}
+
+test "run: the payload has main first, the files, and the manifest" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const proj = try readProject(a, "format 1\nkind tool\nname foo\nmain main.tcl\nfiles {lib}\nallow {file channels}\ntcl 8.6\n");
+    const files = [_]File{ .{ .name = "lib/foo.tcl", .data = "proc f {} {}" }, .{ .name = "main.tcl", .data = "again" } };
+    const r = try payloadOf(a, proj, "puts hi", &files);
+    const z = try zipread.Archive.parse(a, r.ok);
+    try std.testing.expectEqualStrings("puts hi", try z.extract(a, z.find("main.tcl").?));
+    try std.testing.expectEqualStrings("proc f {} {}", try z.extract(a, z.find("lib/foo.tcl").?));
+    const m = try bn.Manifest.parse(a, try z.extract(a, z.find(bn.manifest_name).?));
+    try std.testing.expectEqual(1, m.scripts.len);
+    try std.testing.expectEqualStrings("main.tcl", m.scripts[0]);
+    try std.testing.expectEqualStrings("file,channels", m.allow);
+    try std.testing.expectEqual(TclVersion.parse("8.6").?, m.tcl);
+}
+
+test "run: a library, requires, net, and limits are errors" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const cases = [_]struct { text: []const u8, err: []const u8 }{
+        .{ .text = "format 1\nkind library\npath x/y\n", .err = "a library has no main: run a script of it with ztcl FILE" },
+        .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nrequires {x/y v1.0.0}\n", .err = "ztcl run does not yet load the packages of requires" },
+        .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nnet loopback\n", .err = "ztcl run does not yet apply the key net" },
+        .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nlimits {mem 64M}\n", .err = "ztcl run does not yet apply the key limits" },
+    };
+    for (cases) |c| {
+        const r = try payloadOf(a, try readProject(a, c.text), "", &.{});
+        try std.testing.expectEqualStrings(c.err, r.err);
+    }
+}
+
+test "run: a path of the project is relative" {
+    try std.testing.expect(relative("lib"));
+    try std.testing.expect(relative("lib/a.tcl"));
+    try std.testing.expect(!relative("/etc"));
+    try std.testing.expect(!relative("C:/x"));
+    try std.testing.expect(!relative("lib/../../x"));
+    try std.testing.expect(!relative(""));
+}

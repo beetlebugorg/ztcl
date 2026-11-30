@@ -32,16 +32,27 @@ foobar/
   .gitignore
 ```
 
-Run it from its folder. The start script finds its files with `[file dirname [info script]]`, which needs the capability `file`, and reads its arguments from `argv`, which `--tclsh` sets:
+Run it from its folder with `ztcl run`. The words after `run` are `argv`:
 
 ```sh
 cd foobar
-ztcl --allow file,channels --tclsh main.tcl you
+ztcl run you
 ```
 
 ```text
 hello, you
 ```
+
+## How ztcl run works
+
+`ztcl run` reads `ztcl.project`, puts `main` and each file below the paths of `files` and `data` into the payload that [`ztcl build`](build.md) writes, and runs it as a built program runs:
+
+- The files are at `//zipfs:/app/`, read-only. `[info script]` is `//zipfs:/app/main.tcl`, so `[file dirname [info script]]` and `source` find the files of the project with no capability.
+- The program has the capabilities of `allow` and no other. With `allow {}`, it cannot open a file of the host, run a program, or open a socket.
+- A file that the project file does not list is not in the payload, so a run fails as the built program does.
+- `ztcl script.tcl` stays as before and reads no project file.
+
+A library has no `main`: run a script of it with `ztcl FILE`. The keys `requires`, `net`, and `limits` are errors of `ztcl run` until the dependencies, the network policy, and the limits of a project come.
 
 ## A library
 
@@ -104,4 +115,4 @@ A key that ztcl does not know, a key given two times, and a key of another kind 
 
 ## Next
 
-`ztcl run` and `ztcl test` from the project file come next, then the dependencies of `requires` and [`ztcl build`](build.md) from the project file.
+`ztcl test` from the project file comes next, then the dependencies of `requires` and [`ztcl build`](build.md) from the project file.

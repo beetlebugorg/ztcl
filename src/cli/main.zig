@@ -756,6 +756,7 @@ fn helpText(args: []const [:0]const u8) ?[]const u8 {
         .{ "env", "usage: ztcl env ?-json | NAME ...?\n" },
         .{ "bug", "usage: ztcl bug ?--print?\n" },
         .{ "init", tcl.initcmd.usage },
+        .{ "run", tcl.runcmd.usage },
         .{ "build", @import("buildcmd.zig").usage },
         .{ "compile", @import("compile.zig").usage ++ @import("compilecmd.zig").usage },
         .{ "bench", tcl.benchcmd.usage },
@@ -874,6 +875,25 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         err_w.interface.flush() catch {};
         if (status != 0) std.process.exit(status);
         return;
+    }
+    // `ztcl run` runs the project of this folder from the payload of its
+    // project file, as a built program runs (`runcmd.zig`).
+    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "run")) {
+        var err_buf: [1024]u8 = undefined;
+        var err_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stderr()), io, &err_buf);
+        const p = try tcl.runcmd.prepare(io, arena, Io.Dir.cwd(), &err_w.interface) orelse {
+            err_w.interface.flush() catch {};
+            std.process.exit(1);
+        };
+        var out_buf: [1 << 16]u8 = undefined;
+        var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
+        var in_buf: [4096]u8 = undefined;
+        var in_r: Io.File.Reader = .init(tcl.sys.stdFile(.stdin()), io, &in_buf);
+        const words = try arena.alloc([]const u8, args.len - 1);
+        words[0] = p.name;
+        for (args[2..], words[1..]) |w, *d| d.* = w;
+        const h = nativeHost(init, words, &out_w.interface, &in_r.interface);
+        return runPayload(&h, "ztcl run", p.payload);
     }
     // `ztcl bug` opens a new issue with the settings of `ztcl env`.
     if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "bug")) {
