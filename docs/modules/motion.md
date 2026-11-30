@@ -34,6 +34,36 @@ The values have the same units and axes on iOS and Android, in the axes of the d
 
 The scripts run from the event loop: a script with no `vwait` and no Tk never sees them. While a watch is active, the event loop wakes at least every 20 milliseconds, since the host gives the readings from its own thread.
 
+## Try it
+
+The examples of this section run with `--fake-device` of the `ztcl` program, a fixed host that gives the same answers in each run (`src/device_fake.zig`), so the doc tests run them. On a phone, the same script gets the answers of the device.
+
+Ask which sensors the device has, then read the heading three times:
+
+<!-- run: --allow sensors,event --fake-device -->
+```tcl
+foreach k {accelerometer gyroscope rotation heading} {
+    puts "$k [ztcl::motion has $k]"
+}
+set n 0
+set h [ztcl::motion watch heading -interval 100 -command {apply {{d} {
+    puts "heading [dict get $d magnetic]° at [dict get $d time] ms"
+    if {[incr ::n] == 3} { set ::done 1 }
+}}}]
+vwait ::done
+ztcl::motion cancel $h
+```
+
+```text
+accelerometer 1
+gyroscope 1
+rotation 1
+heading 1
+heading 0.0° at 1000 ms
+heading 30.0° at 1100 ms
+heading 60.0° at 1200 ms
+```
+
 ## The host
 
 An embedder fills `motion_has` and `motion` of `Interp.device_host`, the table of [ztcl::device](device.md). `motion` gets a `Sink`, a handle, the sensor, and the interval, and the host posts each reading with `Sink.post`, from any thread, converted to the units above. `stop` ends the watch.
