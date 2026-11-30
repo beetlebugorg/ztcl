@@ -5,7 +5,9 @@
 # the escaped form `&lt;!--` in the HTML. The check reads each page
 # except llms-full.txt, which has the Markdown on purpose.
 #
-# Then it checks the color theme in a headless browser (tests/theme.mjs).
+# Then it checks the color theme in a headless browser (tests/theme.mjs),
+# and the fonts of each page (tests/pages.mjs): each page uses Inter as
+# the font of the body, and no request to the site fails.
 #
 # Use: tests/site.sh [site folder]    (default: build the site into a temp folder)
 # Exit status: 0 pass, 1 fail.
@@ -43,3 +45,12 @@ server=$!
 trap 'kill $server 2>/dev/null; rm -rf "$work"; [ -z "${1:-}" ] && rm -rf "$site"' EXIT
 sleep 1
 timeout 90 node "$root/tests/theme.mjs" "$browser" "$work/profile" "http://127.0.0.1:$port/"
+# The fonts: each page uses Inter, and no request to the site fails. A
+# redirect page has no body.
+pages="$(cd "$site" && find . -name '*.html' | sed 's|^\./||' | sort | while read -r p; do grep -q 'http-equiv="refresh"' "$p" || echo "$p"; done)"
+# shellcheck disable=SC2086
+if ! timeout 3000 node "$root/tests/pages.mjs" "$browser" "$work/profile-fonts" "http://127.0.0.1:$port/" fonts $pages > "$work/fonts.txt"; then
+    grep -v '^ok' "$work/fonts.txt"
+    exit 1
+fi
+echo "ok: $(grep -c '^ok' "$work/fonts.txt") pages use Inter and have no failed request"
