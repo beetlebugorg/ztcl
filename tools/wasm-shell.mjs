@@ -59,6 +59,13 @@ const hint = (s) => s.text()[s.cursor.y + 2];
   check("Tab completes a folder with a slash", s.text()[s.cursor.y].includes("source lib/"), screen(s));
   s.feed("\x15glob */*\r");
   check("glob gives the files of a folder", screen(s).includes("lib/fib.tcl"), screen(s));
+  // In the place of a subcommand, Tab gives subcommands only (#1130).
+  s.feed("string he\t");
+  check("Tab after a subcommand prefix lists no file", s.text()[s.cursor.y] === "% string he" && !s.text().slice(s.cursor.y).some((l) => l.includes("hello.tcl")), screen(s));
+  // The folder lib/ and the subcommand library both start with li.
+  s.feed("\x15info li\t");
+  check("Tab gives the subcommand and not the folder", s.text()[s.cursor.y] === "% info library", screen(s));
+  s.feed("\x15");
 }
 
 {

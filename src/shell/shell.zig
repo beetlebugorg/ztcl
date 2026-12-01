@@ -443,6 +443,36 @@ pub const Shell = struct {
         }
     }
 
+    /// The script that lists the subcommands of the command `qc` (a
+    /// quoted name) that match the glob `pat` (quoted): the methods of a
+    /// TclOO object, or the subcommands that an ensemble lists in its
+    /// error.
+    fn subScript(s: *Shell, qc: []const u8, pat: []const u8) ![]u8 {
+        return std.fmt.allocPrint(s.a,
+            \\apply {{{{c p}} {{
+            \\  if {{![catch {{info object isa object $c}} o] && $o}} {{ return [lsort [lsearch -all -inline [info object methods $c -all] $p]] }}
+            \\  catch {{$c ztcl-no-such-subcommand}} m
+            \\  if {{![regexp {{(?:must be|should be) (.*)$}} $m -> l]}} {{ return {{}} }}
+            \\  set l [string map {{", or " " " ", " " " " or " " "}} $l]
+            \\  lsort [lsearch -all -inline [split $l] $p]
+            \\}}}} {s} {s}
+        , .{ qc, pat });
+    }
+
+    /// True when the command `cmd` (`qc` quoted) has subcommands: in the
+    /// command table, as an ensemble, or as the methods of an object.
+    fn hasSubcommands(s: *Shell, cmd: []const u8, qc: []const u8) !bool {
+        if (s.it.findCommand(cmd)) |c| if (c.impl != .proc) if (reftable.entry(cmd)) |body| {
+            var l = reftable.lines(body, "sub");
+            if (l.next() != null) return true;
+        };
+        const script = try s.subScript(qc, "*");
+        defer s.a.free(script);
+        const t = s.probe(script) orelse return false;
+        defer s.a.free(t);
+        return std.mem.trim(u8, t, " \t\r\n").len > 0;
+    }
+
     /// The candidates for the word at the cursor.
     fn candidates(s: *Shell, start: usize) !std.ArrayList([]u8) {
         const a = s.a;
@@ -482,18 +512,16 @@ pub const Shell = struct {
             const qc = try s.quoted(cmd);
             // The subcommands that an ensemble lists in its error, and the
             // methods of a TclOO object.
-            scripts[n] = try std.fmt.allocPrint(a,
-                \\apply {{{{c p}} {{
-                \\  if {{![catch {{info object isa object $c}} o] && $o}} {{ return [lsort [lsearch -all -inline [info object methods $c -all] $p]] }}
-                \\  catch {{$c ztcl-no-such-subcommand}} m
-                \\  if {{![regexp {{(?:must be|should be) (.*)$}} $m -> l]}} {{ return {{}} }}
-                \\  set l [string map {{", or " " " ", " " " " or " " "}} $l]
-                \\  lsort [lsearch -all -inline [split $l] $p]
-                \\}}}} {s} {s}
-            , .{ qc, pat });
+            scripts[n] = try s.subScript(qc, pat);
             n += 1;
+            // The second word of a command with subcommands is the place of
+            // a subcommand, so it gets no file names (#1130).
+            var before: usize = 0;
+            var ws = std.mem.tokenizeAny(u8, buf[cs..start], " \t\n");
+            while (ws.next()) |_| before += 1;
+            const at_sub = before == 1 and !(word.len > 0 and word[0] == '-') and try s.hasSubcommands(cmd, qc);
             // The file names. A folder ends with a slash, so the path goes on.
-            scripts[n] = try std.fmt.allocPrint(a,
+            if (!at_sub) scripts[n] = try std.fmt.allocPrint(a,
                 \\apply {{{{p}} {{
                 \\  set d [glob -nocomplain -types d -- $p]
                 \\  set l {{}}
@@ -501,7 +529,7 @@ pub const Shell = struct {
                 \\  lsort $l
                 \\}}}} {s}
             , .{pat});
-            n += 1;
+            if (!at_sub) n += 1;
         }
         for (scripts[0..n]) |sc| {
             defer a.free(sc);
