@@ -252,6 +252,10 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq dosfstools mtools squashfs-tools cryptsetup-bin > /dev/null
           tests/image-writers.sh
+      # ztinit, the first process of a boot image, with a fake runtime.
+      - name: Check the restart policy of ztinit
+        if: runner.os == 'Linux'
+        run: tests/ztinit.sh
       # The examples themselves run in the job doc-examples.
       - name: Check the reference and the pages of the commands
         if: runner.os == 'Linux'
