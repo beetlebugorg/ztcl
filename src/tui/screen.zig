@@ -223,6 +223,16 @@ pub const Screen = struct {
             while (x < row.len) {
                 const cell = row[x];
                 const fg = colors(cell.style, theme)[0];
+                // A horizontal line is a rect across the cell: 1 px for
+                // `─`, 4 px for `━`, so a meter is a bar on a hairline.
+                if (cell.ch == '─' or cell.ch == '━') {
+                    const thick: u32 = if (cell.ch == '━') 4 else 1;
+                    try out.print("<rect x=\"{d}\" y=\"{d}\" width=\"{d}\" height=\"{d}\" fill=\"#{x:0>6}\"/>\n", .{
+                        pad + x * cw, top + ch / 2 - thick / 2, cw, thick, fg,
+                    });
+                    x += 1;
+                    continue;
+                }
                 if (block(cell.ch)) |b| {
                     const bx = pad + x * cw;
                     try out.print("<rect x=\"{d}\" y=\"{d}\" width=\"{d}\" height=\"{d}\" fill=\"#{x:0>6}\"/>\n", .{
@@ -366,7 +376,9 @@ fn dist(r: u8, g: u8, b: u8, r2: u8, g2: u8, b2: u8) u32 {
 pub fn asciiOf(c: u21) u21 {
     if (c < 0x80) return c;
     return switch (c) {
-        '─', '━', '┄' => '-',
+        '─', '┄' => '-',
+        // A filled part of a thin meter, apart from its empty part.
+        '━' => '=',
         '│', '┃' => '|',
         '┌', '┐', '└', '┘', '├', '┤', '┬', '┴', '┼', '╭', '╮', '╰', '╯' => '+',
         '▁', '▂', '▏', '▎' => '.',
@@ -377,7 +389,11 @@ pub fn asciiOf(c: u21) u21 {
         '‹', '«', '←' => '<',
         '↑', '▲' => '^',
         '↓', '▼' => 'v',
-        '●', '•' => '*',
+        '●', '•', '◆' => '*',
+        '▸' => '>',
+        '▾' => 'v',
+        '‖' => '|',
+        '·' => '.',
         '○' => 'o',
         '…' => '~',
         '±' => '+',

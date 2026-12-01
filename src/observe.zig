@@ -210,6 +210,9 @@ pub const Service = struct {
         try jsonStr(w, name);
         try w.print(",\"parent\":{d},\"state\":\"{s}\",\"units\":{d},\"units_s\":{d},\"mem\":{d},\"mem_peak\":{d},\"mem_limit\":", .{ parent, if (n.rate > 0) "busy" else "idle", n.units, n.rate, used, @max(peak, used) });
         if (limit == std.math.maxInt(usize)) try w.writeAll("null") else try w.print("{d}", .{limit});
+        // The collections of the heap of the interpreter; a child shares
+        // the heap of its root.
+        try w.print(",\"gcs\":{d}", .{@atomicLoad(u64, &it.heap.collections, .monotonic)});
         try w.writeAll(",\"caps\":[");
         const bits = @atomicLoad(u32, &it.capabilities, .monotonic);
         var first = true;

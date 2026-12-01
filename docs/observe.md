@@ -37,85 +37,110 @@ ztcl top ADDRESS
 
 PID is the process of the program, which finds the default address. ADDRESS is the address that `--observe=ADDRESS` named. With no service at the address, `ztcl top` prints `no observe service: start the program with --observe` and exits with 1.
 
-The panel fills the terminal, and it is made for 80 columns and 24 rows or more. Only the cells that change go to the terminal, so it does not flicker. It uses the colors that the terminal has: 24-bit color, 256 colors, 16 colors, or none with `NO_COLOR`. Each state has a mark besides its color, such as `●` for busy and `○` for idle. `--ascii` draws the panel with ASCII characters only.
+The panel fills the terminal, and it is made for 80 columns and 24 rows or more. Only the cells that change go to the terminal, so it does not flicker, and a value eases from one sample to the next. It takes the colors that the terminal has: 24-bit color, 256 colors, 16 colors, or none with `NO_COLOR`. A terminal with a light background (`COLORFGBG` ends in 7 or 15) gets the light colors. Each state has a mark besides its color, such as `●` for busy, `○` for idle, and `!` for a memory use of 90 % and more. `--ascii` draws the panel with ASCII characters only.
 
 ### The threads
 
-The first screen has one row for each interpreter, and a line for each WebAssembly instance under the row of its interpreter. The cursor row is in reverse.
+The top band has the state of the connection, the program, its pid, and its uptime; the totals of the program at the right; and one meter of the memory of all the interpreters against their limits. Below it, each interpreter has a row. A child interpreter and a WebAssembly instance are under their interpreter in a tree, which folds. The cursor row has a bar at the left and a soft background, so its charts keep their colors.
+
+![The threads at 80 columns](images/observe/overview-light.svg)
 
 | Column | Description |
 |---|---|
-| `ID` | The number of the interpreter in the service. It stays the same while the interpreter lives. |
-| `NAME` | `main` for the interpreter of the program, the id of a thread such as `tid0x2`, or `interpN` for a child interpreter. |
-| `KIND` | At 100 columns and more: `interp` for the main interpreter, `thread` for the interpreter of a thread, and `child` for an interpreter of `interp create`. |
+| `NAME` | `main` for the interpreter of the program, the id of a thread such as `tid0x2`, or `interpN` for a child interpreter. `▾` or `▸` marks an interpreter with rows under it, open or folded. |
+| `KIND` | At 110 columns and more: `interp`, `thread`, or `child`. |
 | `STATE` | `● busy` when the interpreter used compute units since the last sample, and `○ idle` otherwise. |
-| `CU/S` | The compute units each second over the last sample. |
-| `TREND` | The compute units each second of the last samples, the newest at the right, scaled to the largest one that it shows. |
-| `MEM / LIMIT MiB` | A meter of the memory against the limit (green, yellow above 50 %, red above 80 %), the memory, and the limit, or `none`. |
+| `CU/S` | The compute units each second. A value that jumps flashes for a moment. |
+| `TREND` | The compute units each second of the last samples, the newest at the right, scaled from their low to their high, with the peak in a bright color. |
+| `MEM` | The memory of the interpreter. |
+| `USE` | A meter of the memory against the limit, green, amber from 70 %, and red from 90 %, and its percent. `none` with no limit. |
 | `PROC` | The innermost proc at the last sample. |
 
-At 120 columns, the panel has the kind and a longer trend:
+A row that is idle and has not changed for 5 seconds dims. `s` sorts the rows by compute units, memory, or name, in turn (`c` and `m` pick compute and memory), and `▼` marks the column of the sort. A click on the head of a column sorts by it too.
 
-![The threads at 120 columns, with the column KIND](images/observe/overview-wide-light.svg)
+![The threads sorted by memory](images/observe/sorted-mem-light.svg)
 
-`--ascii` draws the same screen with ASCII characters, for a terminal or a font with no box and block characters:
+`h` or the left arrow folds the tree of the cursor row, and `l` or the right arrow opens it:
+
+![The tree of main, folded](images/observe/folded-light.svg)
+
+At 30 rows and more, a pane at the bottom has the detail of the cursor row: its stack of procs, its memory, its capabilities, its compute units, and its WebAssembly instances. At 140 columns and more, the pane is at the right.
+
+![The threads at 32 rows, with the pane at the bottom](images/observe/overview-tall-light.svg)
+
+![The threads at 150 columns, with the pane at the right](images/observe/overview-wide-light.svg)
+
+With no color, the marks keep the meaning; `--ascii` draws the same screen with ASCII characters:
+
+![The threads with no color](images/observe/overview-mono-light.svg)
 
 ![The threads in ASCII](images/observe/overview-ascii-light.svg)
 
 ### A thread
 
-Enter, or the right arrow, opens the detail of the thread at the cursor: its state and capabilities, a trend of its compute units over the last 60 samples, its memory against its limit with its peak, and its stack of procs, innermost first, with the line of the innermost proc when the line is known. Code of the JIT has no line. The up and down arrows go to the next thread, and esc goes back.
+Enter opens the detail of the thread at the cursor: its state and capabilities, a trend of its compute units over the last 60 samples, its memory against its limit with its peak, and its stack of procs, innermost first, with the line of the innermost proc when the line is known. Code of the JIT has no line. `j` and `k` go to the next thread, and esc or `h` goes back.
 
-![The detail of a thread: its compute trend, memory, and stack of procs](images/observe/detail-light.svg)
+![The detail of a thread](images/observe/detail-light.svg)
 
 An interpreter with WebAssembly instances has a table of them: the handle, the module, the pages of its memory, the calls of `ztcl::wasm call`, the calls of the module to Tcl commands (its imports of `-imports`), the traps, and the engine, `jit` or `interp`.
 
 ![The detail of the main interpreter, with its WebAssembly instance](images/observe/detail-wasm-light.svg)
 
-### Memory
+### Memory and WebAssembly
 
-`m` shows the memory of each interpreter: what it uses, its peak, its limit, and a meter of the use.
+Tab goes through the views, and `1`, `2`, and `3` pick one. The memory view has the memory of each interpreter, the most first: what it uses, its peak, its limit, and a meter.
 
 ![The memory of each interpreter](images/observe/memory-light.svg)
 
-### WebAssembly
-
-`w` lists the WebAssembly instances of all the interpreters. A count of traps above 0 is red.
+The WebAssembly view has the instances of all the interpreters. A count of traps above 0 is red.
 
 ![The WebAssembly instances](images/observe/wasm-light.svg)
 
-### Pause, filter, and help
+### Search, filter, and pause
 
-`p` or space pauses the view: the numbers stop, and the service still sends them, so the top line has the time of the view and the time of the newest data. `p` again shows the newest data.
+`/` searches: the cursor goes to the first row whose name, kind, or proc has the text, with no case, as the text grows. The matches are in the accent color, and `n` and `N` go to the next and the last match. Esc ends the search.
 
-![The panel paused](images/observe/paused-light.svg)
+![A search for tid](images/observe/search-light.svg)
 
-`/` starts a filter: the threads whose name, kind, or proc has the text, with no case. Enter keeps the filter, and esc clears it.
+`f` filters: only the rows that have the text stay. Enter keeps the filter, and esc clears it.
 
 ![A filter on the text net](images/observe/filter-light.svg)
 
 ![A filter with no match](images/observe/no-match-light.svg)
 
-`?` shows each key, and each other key closes the help.
+`p` or space pauses the view: the numbers stop, and the service still sends them. `p` again shows the newest data.
+
+![The panel paused](images/observe/paused-light.svg)
+
+### Keys
+
+The keys of vim work beside the arrows. `?` shows them, and each other key closes the help.
 
 ![The keys](images/observe/help-light.svg)
 
 | Key | Description |
 |---|---|
 | `↑` `↓` `j` `k` | Move the cursor. |
-| `PgUp` `PgDn` | Move the cursor 10 rows. |
-| `enter` `→` | Open the detail of the thread at the cursor. |
-| `esc` `←` | Go back to the threads. |
-| `m` | Show the memory of each interpreter, or go back. |
-| `w` | Show the WebAssembly instances, or go back. |
-| `/` | Start a filter. |
+| `Ctrl-d` `Ctrl-u` | Move half a page. |
+| `Ctrl-f` `Ctrl-b` `PgDn` `PgUp` | Move a page. |
+| `gg` `G` `Home` `End` | Go to the first or the last row. |
+| `enter` | Open the detail of the thread at the cursor. |
+| `←` `→` `h` `l` | Fold or open the tree of the cursor row; `h` and `←` go back from a view. |
+| `za` `zo` `zc` | Toggle, open, or close the fold of the cursor row. |
+| `zR` `zM` | Open all the folds, or close all of them. |
+| `/` `n` `N` | Search, go to the next match, go to the last match. |
+| `f` | Filter the rows. |
+| `s` `c` `m` | Sort: the next order, compute units, memory. |
+| `tab` `1` `2` `3` | The views: threads, memory, WebAssembly. |
 | `p` `space` | Pause the view, or show the newest data. |
-| `?` | Show the keys. |
-| `q` `ctrl-c` | Quit. |
+| `esc` | Go back, and end a search. |
+| `q` `Ctrl-c` | Quit. |
+
+The mouse works too: a click picks a row, a second click opens its detail, a click on the head of a column sorts by it, and the wheel moves the cursor.
 
 ### The states of the connection
 
-Before the first data, the panel says where it connects. When the program ends, the top line says so and the panel keeps the last data until `q`.
+Before the first data, the panel says where it connects. When the program ends, a line says so, and the panel keeps the last data until `q`.
 
 ![The panel while it connects](images/observe/connecting-light.svg)
 
@@ -172,7 +197,7 @@ A client can be any program that opens the socket or the pipe. Each message is o
 | `{"id":2,"op":"subscribe","topic":"threads","hz":10}` | The answer `{"id":2,"ok":true,"hz":10}`, then at that rate (1 to 60) a message `{"topic":"threads","t":MS,"nodes":[...],"gone":[...]}` with the nodes that changed and the ids of the interpreters that ended. A message with no change is not sent. |
 | `{"id":3,"op":"unsubscribe","topic":"threads"}` | Ends the messages of the topic. |
 
-A node has the fields `id`, `kind`, `name`, `parent` (the id of the parent interpreter of a child, or 0), `state`, `units`, `units_s`, `mem`, `mem_peak`, `mem_limit` (`null` with no limit), `caps`, the capabilities that are on, `proc` and `line` (the innermost proc and its line, or `""` and 0), `depth` (the count of proc frames), `stack` (the names of the procs, innermost first), and `wasm`, one object for each WebAssembly instance with `name`, `module`, `pages`, `max_pages`, `calls`, `host_calls`, `traps`, and `engine`. A request that is no JSON object gets `{"error":"bad request"}`, and an unknown request or topic gets an error with its `id`. New fields can come with no change of the version; a removed or changed field gives a new version.
+A node has the fields `id`, `kind`, `name`, `parent` (the id of the parent interpreter of a child, or 0), `state`, `units`, `units_s`, `mem`, `mem_peak`, `mem_limit` (`null` with no limit), `gcs` (the collections of the heap of the interpreter; a child shares the heap of its root), `caps`, the capabilities that are on, `proc` and `line` (the innermost proc and its line, or `""` and 0), `depth` (the count of proc frames), `stack` (the names of the procs, innermost first), and `wasm`, one object for each WebAssembly instance with `name`, `module`, `pages`, `max_pages`, `calls`, `host_calls`, `traps`, and `engine`. A request that is no JSON object gets `{"error":"bad request"}`, and an unknown request or topic gets an error with its `id`. New fields can come with no change of the version; a removed or changed field gives a new version.
 
 ## See also
 

@@ -1,10 +1,4 @@
- ztcl top  app.tcl  pid 48211   … connecting
-
-
-  connecting to the observe service of
-  /run/user/1000/ztcl/observe-48211.sock
-
-  Start the program with --observe, then give its pid or its address.
+ ○ ztcl top
 
 
 
@@ -14,6 +8,10 @@
 
 
 
+                                   Connecting
+                     /run/user/1000/ztcl/observe-48211.sock
+
+      Start the program with --observe, then give its pid or its address.
 
 
 
@@ -21,4 +19,6 @@
 
 
 
- q quit
+
+
+ WAIT   q  quit

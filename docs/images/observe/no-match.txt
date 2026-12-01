@@ -1,13 +1,11 @@
- ztcl top  app.tcl  pid 48211   ● live 10 Hz
- threads
-  ID  NAME           STATE   CU/S   TREND          MEM / LIMIT MiB  PROC
+ ● app.tcl  pid 48211  up 12:40         5 interps · 1 wasm · 1.3M cu/s · 3 gc/s
+ MEM ━━━━━━────────────── 126M / 416M  30 %                  threads · sort cpu
 
-  No interpreter matches “gpu”.
-  Press / and esc to clear the filter.
+  NAME             STATE  ▼ CU/S  TREND            MEM         USE   PROC
 
 
-
-
+                         No interpreter matches “gpu”.
+                      Press / and esc to clear the filter.
 
 
 
@@ -21,4 +19,6 @@
 
 
 
- filter “gpu”   ↑↓ move  enter detail  / edit  p pause  ? help  q quit
+
+
+ FILTER   ↑↓  move   enter  detail   ?  help   q  quit   p  pause   /  search
