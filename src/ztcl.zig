@@ -66,6 +66,11 @@ pub const tape = @import("tape.zig");
 pub const vfs = @import("vfs.zig");
 pub const zipread = @import("zipread.zig");
 pub const zipwrite = @import("zipwrite.zig");
+/// The writers of a boot image: the MBR and FAT32 (docs/dev/boot-images.md).
+pub const image = struct {
+    pub const mbr = @import("image/mbr.zig");
+    pub const fat = @import("image/fat.zig");
+};
 pub const device = @import("device.zig");
 pub const location = @import("location.zig");
 pub const motion = @import("motion.zig");
@@ -200,6 +205,8 @@ test {
     _ = @import("vm/nat/tcp.zig");
     _ = @import("vm/nat/policy.zig");
     _ = zipwrite;
+    _ = image.mbr;
+    _ = image.fat;
     _ = device;
     _ = location;
     _ = motion;
