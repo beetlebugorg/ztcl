@@ -748,6 +748,30 @@ pub fn build(b: *std.Build) void {
     image_run.addPassthruArgs();
     b.step("image-sample", "Write a sample boot disk of the image writers: zig build image-sample -- OUT").dependOn(&image_run.step);
 
+    // ztinit, the first process of a boot image: a static program with no
+    // libc for x86-64 and arm64 Linux, with the settings file and the
+    // kernel command line of src/image/ (tests/ztinit.sh).
+    const ztinit_step = b.step("ztinit", "Build ztinit, the first process of a boot image, for x86-64 and arm64 Linux");
+    for ([_]std.Target.Cpu.Arch{ .x86_64, .aarch64 }) |arch| {
+        const tgt = b.resolveTargetQuery(.{ .cpu_arch = arch, .os_tag = .linux, .abi = .musl });
+        const part = struct {
+            fn mod(bb: *std.Build, file: []const u8, rt: std.Build.ResolvedTarget) *std.Build.Module {
+                return bb.createModule(.{ .root_source_file = bb.path(file), .target = rt, .optimize = .ReleaseSmall });
+            }
+        };
+        const init_exe = b.addExecutable(.{ .name = b.fmt("ztinit-{s}", .{@tagName(arch)}), .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/boot/ztinit.zig"),
+            .target = tgt,
+            .optimize = .ReleaseSmall,
+            .strip = true,
+            .imports = &.{
+                .{ .name = "bootconf", .module = part.mod(b, "src/image/bootconf.zig", tgt) },
+                .{ .name = "cmdline", .module = part.mod(b, "src/image/cmdline.zig", tgt) },
+            },
+        }) });
+        ztinit_step.dependOn(&b.addInstallArtifact(init_exe, .{}).step);
+    }
+
     // The differential fuzzer of the JIT. It uses the mode of -Doptimize.
     const fuzz_exe = b.addExecutable(.{ .name = "jit-fuzz", .root_module = b.createModule(.{
         .root_source_file = b.path("tools/jit-fuzz.zig"),
