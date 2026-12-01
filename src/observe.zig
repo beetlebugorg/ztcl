@@ -24,6 +24,18 @@
 //! of the nodes that ended. A slow client only gets fewer updates: the
 //! program never waits for a client.
 //!
+//! An embedder can add a section of its own to the snapshot, such as the
+//! frames of ztk: it names the section in `Options.section`, and its
+//! thread calls `publish` with a JSON object of at most `max_section`
+//! bytes. The service copies the text under a lock of its own and writes
+//! it into each snapshot as the field of that name. The service calls
+//! no code of the embedder and runs no script, and no request of a client
+//! reaches the embedder. With no name, `publish` keeps no text.
+//!
+//! `snapshotOf` is the client side: it connects to a service, sends the
+//! token from the file next to the address, and gives the line of one
+//! snapshot. `ztcl top` and the panel of ztk use it.
+//!
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
@@ -49,7 +61,7 @@ const max_line = 16 << 10;
 /// connection has one try, and a client has 5 s to send it.
 const max_failed = 32;
 
-pub const Error = localsock.Error || error{ Running, Unsupported } || std.Thread.SpawnError;
+pub const Error = localsock.Error || error{ Running, Unsupported, BadSection } || std.Thread.SpawnError;
 
 pub const Options = struct {
     /// The path of the socket, or the name of the pipe on Windows.
@@ -66,7 +78,13 @@ pub const Options = struct {
     program: []const u8,
     /// The samples each second, 1 to 60.
     hz: u32 = 10,
+    /// The name of the section of the embedder in the snapshot: 1 to 16
+    /// of a-z, 0-9, and _, and no field of the snapshot. Null: no section.
+    section: ?[]const u8 = null,
 };
+
+/// The longest text of the section of an embedder.
+pub const max_section = 16 << 10;
 
 /// The file of the token of a service at `address`.
 pub fn tokenPath(a: Allocator, address: []const u8, env: *const fn ([]const u8) ?[]const u8) Allocator.Error![]u8 {
@@ -121,6 +139,27 @@ pub const Service = struct {
     token_hex: [64]u8,
     program: []u8,
     token_path: []u8,
+    /// The name of the section of the embedder, or empty.
+    section_name: []u8 = &.{},
+    /// The last text of `publish`. Under `section_lock`.
+    section_buf: [max_section]u8 = undefined,
+    section_len: usize = 0,
+    section_lock: thread_mod.Lock = .{},
+
+    /// Sets the section of the embedder to `json`, a JSON object. A
+    /// service with no section name keeps no text. Any thread can call it.
+    pub fn publish(s: *Service, json: []const u8) error{ TooLong, NotObject }!void {
+        if (s.section_name.len == 0) return;
+        if (json.len > max_section) return error.TooLong;
+        if (json.len < 2 or json[0] != '{' or json[json.len - 1] != '}') return error.NotObject;
+        var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        defer arena.deinit();
+        if (!(std.json.validate(arena.allocator(), json) catch false)) return error.NotObject;
+        s.section_lock.lock();
+        defer s.section_lock.unlock();
+        @memcpy(s.section_buf[0..json.len], json);
+        s.section_len = json.len;
+    }
 
     fn addLocked(s: *Service, it: *Interp) void {
         for (s.nodes.items) |n| if (n.it == it) return;
@@ -273,7 +312,13 @@ pub const Service = struct {
             if (i > 0) try w.writeByte(',');
             try s.row(w, n);
         }
-        try w.writeAll("]}}\n");
+        try w.writeByte(']');
+        if (s.section_name.len > 0) {
+            s.section_lock.lock();
+            defer s.section_lock.unlock();
+            if (s.section_len > 0) try w.print(",\"{s}\":{s}", .{ s.section_name, s.section_buf[0..s.section_len] });
+        }
+        try w.writeAll("}}\n");
     }
 };
 
@@ -489,6 +534,7 @@ fn hookRemove(_: *anyopaque, it: *Interp) void {
 /// service runs in a process.
 pub fn start(gpa: Allocator, opts: Options, main: *Interp) Error!*Service {
     if (comptime !supported) return error.Unsupported;
+    if (opts.section) |name| if (!validSection(name)) return error.BadSection;
     if (@atomicLoad(?*Service, &running, .acquire) != null) return error.Running;
     if (opts.dir) |d| try localsock.privateDir(d);
     const s = try gpa.create(Service);
@@ -514,6 +560,8 @@ pub fn start(gpa: Allocator, opts: Options, main: *Interp) Error!*Service {
     errdefer gpa.free(s.program);
     s.token_path = try gpa.dupe(u8, opts.token_path);
     errdefer gpa.free(s.token_path);
+    if (opts.section) |name| s.section_name = try gpa.dupe(u8, name);
+    errdefer gpa.free(s.section_name);
     {
         reg_lock.lock();
         defer reg_lock.unlock();
@@ -551,5 +599,51 @@ pub fn stop(s: *Service) void {
     localsock.remove(s.token_path);
     s.gpa.free(s.program);
     s.gpa.free(s.token_path);
+    s.gpa.free(s.section_name);
     s.gpa.destroy(s);
+}
+
+/// True for a name of a section: 1 to 16 of a-z, 0-9, and _, and no
+/// field of the snapshot.
+fn validSection(name: []const u8) bool {
+    if (name.len == 0 or name.len > 16) return false;
+    for (name) |c| switch (c) {
+        'a'...'z', '0'...'9', '_' => {},
+        else => return false,
+    };
+    for ([_][]const u8{ "protocol", "program", "pid", "t", "hz", "nodes" }) |f| if (std.mem.eql(u8, f, name)) return false;
+    return true;
+}
+
+pub const ClientError = error{ NoService, BadToken, Protocol, OutOfMemory };
+
+/// Connects to the service at `addr`, sends the token of the file next
+/// to it, and gives the line of one snapshot.
+pub fn snapshotOf(a: Allocator, addr: []const u8, env: *const fn ([]const u8) ?[]const u8) ClientError![]u8 {
+    var tbuf: [128]u8 = undefined;
+    const token = localsock.readSecret(try tokenPath(a, addr, env), &tbuf) catch return error.NoService;
+    var c = localsock.connect(addr) catch return error.NoService;
+    defer c.close();
+    const first = std.fmt.allocPrint(a, "{{\"token\":\"{s}\"}}\n{{\"id\":1,\"op\":\"snapshot\"}}\n", .{std.mem.trim(u8, token, " \r\n")}) catch return error.OutOfMemory;
+    localsock.writeAll(&c, first) catch return error.NoService;
+    var buf: std.ArrayList(u8) = .empty;
+    var lines: usize = 0;
+    var start_at: usize = 0;
+    while (true) {
+        if (!c.wait(5000)) return error.Protocol;
+        try buf.ensureUnusedCapacity(a, 16 << 10);
+        const n = c.read(buf.unusedCapacitySlice()) catch return error.Protocol;
+        if (n == 0) return if (lines == 0) error.BadToken else error.Protocol;
+        buf.items.len += n;
+        while (std.mem.indexOfScalarPos(u8, buf.items, start_at, '\n')) |end| {
+            const line = buf.items[start_at..end];
+            start_at = end + 1;
+            lines += 1;
+            if (lines == 1) {
+                if (!std.mem.startsWith(u8, line, "{\"hello\":")) return error.Protocol;
+                continue;
+            }
+            return a.dupe(u8, line);
+        }
+    }
 }

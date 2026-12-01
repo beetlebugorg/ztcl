@@ -471,3 +471,72 @@ test "observe: a client sees the end when the service closes with bytes unread" 
         try testing.expect(try bad.next() == null);
     }
 }
+
+test "observe: the section of an embedder is data in the snapshot, with a limit" {
+    if (!observe.supported or builtin.os.tag == .windows) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    const p = Paths.init("section");
+    var o = p.opts();
+    // The token next to the address, where `snapshotOf` reads it.
+    o.token_path = try std.fmt.allocPrint(a, "{s}.token", .{p.address[0..p.address_len]});
+
+    // A name must be short, plain, and no field of the snapshot.
+    for ([_][]const u8{ "", "nodes", "Ztk", "a-b", "abcdefghijklmnopq" }) |bad| {
+        o.section = bad;
+        try testing.expectError(error.BadSection, observe.start(testing.allocator, o, &it));
+    }
+    o.section = "ztk";
+    const s = try observe.start(testing.allocator, o, &it);
+    defer observe.stop(s);
+
+    // No text yet: no field.
+    const env = struct {
+        fn f(_: []const u8) ?[]const u8 {
+            return null;
+        }
+    }.f;
+    var line = try observe.snapshotOf(a, p.address[0..p.address_len], env);
+    try testing.expect(std.mem.indexOf(u8, line, "\"ztk\"") == null);
+
+    // Only a JSON object of at most max_section bytes.
+    try s.publish("{\"frames\":3,\"widgets\":12}");
+    try testing.expectError(error.NotObject, s.publish("[1]"));
+    try testing.expectError(error.NotObject, s.publish("{\"a\":1}, \"nodes\":[]}"));
+    try testing.expectError(error.NotObject, s.publish("{\"a\":"));
+    const big = try a.alloc(u8, observe.max_section + 1);
+    @memset(big, ' ');
+    big[0] = '{';
+    big[big.len - 1] = '}';
+    try testing.expectError(error.TooLong, s.publish(big));
+    line = try observe.snapshotOf(a, p.address[0..p.address_len], env);
+    try testing.expect(std.mem.endsWith(u8, line, "],\"ztk\":{\"frames\":3,\"widgets\":12}}}"));
+    const v = try std.json.parseFromSliceLeaky(std.json.Value, a, line, .{});
+    try testing.expectEqual(@as(i64, 12), v.object.get("snapshot").?.object.get("ztk").?.object.get("widgets").?.integer);
+}
+
+test "observe: a service with no section keeps no text of publish" {
+    if (!observe.supported or builtin.os.tag == .windows) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    const p = Paths.init("nosection");
+    var o = p.opts();
+    o.token_path = try std.fmt.allocPrint(arena.allocator(), "{s}.token", .{p.address[0..p.address_len]});
+    const s = try observe.start(testing.allocator, o, &it);
+    defer observe.stop(s);
+    try s.publish("{\"frames\":3}");
+    const env = struct {
+        fn f(_: []const u8) ?[]const u8 {
+            return null;
+        }
+    }.f;
+    const line = try observe.snapshotOf(arena.allocator(), p.address[0..p.address_len], env);
+    try testing.expect(std.mem.endsWith(u8, line, "]}}"));
+}
