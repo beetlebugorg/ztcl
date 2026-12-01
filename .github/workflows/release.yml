@@ -92,9 +92,10 @@ jobs:
           zig build wasm-aot
           # The download of `ztcl::vm image fetch` (still behind the
           # capabilities vm and socket), and the code region of
-          # `ztcl build --aot` on ELF and Mach-O; Windows has no region.
+          # `ztcl build --aot` on the targets that have one
+          # (src/jit/aotregion.zig): x86-64 and arm64 Linux, arm64 macOS.
           flags="-Dvm-fetch"
-          case "$T" in *windows*) ;; *) flags="$flags -Daot-region" ;; esac
+          case "$T" in x86_64-linux-musl|aarch64-linux-musl|aarch64-macos) flags="$flags -Daot-region" ;; esac
           zig build -Dtarget="$T" -Doptimize=ReleaseFast -Dcommit="${GITHUB_SHA::7}" $flags --prefix "out/$T"
           name="ztcl-$v-$T"
           mkdir -p "pkg/$name"
