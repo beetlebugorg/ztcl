@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Installs Zig with mlugg/setup-zig and puts a wrapper of `zig` first on
+# the PATH. On a hosted Linux runner, the wrapper keeps the core file of
+# a crash of the Zig process and prints its stack (issue 1119).
+name: Set up Zig
+description: mlugg/setup-zig, and the stack of a crash of zig in the log
+inputs:
+  version:
+    description: The version of Zig
+    required: true
+  use-cache:
+    description: Keep the Zig cache between runs
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      with:
+        version: ${{ inputs.version }}
+        use-cache: ${{ inputs.use-cache }}
+    - name: Keep the core file of a crash of zig
+      # Only on hosted runners: the setting of core_pattern is global, and
+      # a self-hosted runner is a shared machine.
+      if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+      shell: bash
+      env:
+        WRAP: ${{ github.action_path }}/zig
+      run: |
+        set -eu
+        mkdir -p "$RUNNER_TEMP/zig-cores" "$RUNNER_TEMP/zig-wrap"
+        sudo sysctl -q -w "kernel.core_pattern=$RUNNER_TEMP/zig-cores/core.%p.%E"
+        echo "ZIG_REAL=$(command -v zig)" >> "$GITHUB_ENV"
+        cp "$WRAP" "$RUNNER_TEMP/zig-wrap/zig"
+        echo "$RUNNER_TEMP/zig-wrap" >> "$GITHUB_PATH"

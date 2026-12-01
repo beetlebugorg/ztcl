@@ -1,0 +1,25 @@
+#!/bin/bash
+# SPDX-License-Identifier: BSD-2-Clause
+# The `zig` of the CI jobs on hosted Linux runners (action.yml). It runs
+# the real zig. When zig stops on a signal, as in issue 1119, it prints
+# the stack of each thread from the core file, deletes the core, and
+# exits with the same code. The limit of 1 GB of a core also applies to
+# the programs that zig starts, so a test that crashes on purpose cannot
+# fill the disk of the runner.
+ulimit -c 1048576 2> /dev/null || true
+start=$(date +%s)
+"$ZIG_REAL" "$@"
+rc=$?
+[ "$rc" -gt 128 ] || exit "$rc"
+dir="$RUNNER_TEMP/zig-cores"
+echo "::error title=zig crashed::zig $* stopped on signal $((rc - 128)) after $(( $(date +%s) - start )) s (issue 1119)" >&2
+command -v gdb > /dev/null || { sudo apt-get -qq update && sudo apt-get -qq install -y gdb > /dev/null; } >&2 || true
+for core in "$dir"/core.*; do
+    [ -e "$core" ] || { echo "no core file in $dir" >&2; break; }
+    # core.PID.PATH, with ! for each / of the path of the binary.
+    exe=$(basename "$core" | cut -d. -f3- | tr '!' /)
+    echo "== $core: $exe" >&2
+    gdb -q -batch -ex 'info registers rip pc' -ex 'thread apply all bt 30' "$exe" "$core" 2>&1 | head -400 >&2 || true
+    rm -f "$core"
+done
+exit "$rc"
