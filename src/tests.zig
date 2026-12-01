@@ -3480,6 +3480,7 @@ comptime {
     _ = @import("vm_tests.zig");
     _ = @import("isolate_tests.zig");
     _ = @import("gc_tests.zig");
+    _ = @import("testkit.zig");
     _ = @import("observe_tests.zig");
 }
 
@@ -3492,17 +3493,17 @@ test "a long source collects, also with the precise roots" {
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
     try tcl.fsroot.setRoot(&it, ".");
-    _ = try it.eval(
+    _ = try it.eval(try testkit.own(it.alloc(),
         \\file mkdir .zig-cache/ztcl-source-gc
         \\set f [open .zig-cache/ztcl-source-gc/churn.tcl w]
         \\puts $f {for {set i 0} {$i < 2000} {incr i} { set s [string repeat x 100000] }; set done 1}
         \\close $f
-    );
+    ));
     it.mem_limit = it.memUsed() + (16 << 20);
-    _ = try it.eval("source .zig-cache/ztcl-source-gc/churn.tcl");
+    _ = try it.eval(try testkit.own(it.alloc(), "source .zig-cache/ztcl-source-gc/churn.tcl"));
     try std.testing.expectEqual(@as(?i64, 1), (try it.eval("set done")).asInt());
     it.mem_limit = std.math.maxInt(usize);
-    _ = try it.eval("file delete -force .zig-cache/ztcl-source-gc");
+    _ = try it.eval(try testkit.own(it.alloc(), "file delete -force .zig-cache/ztcl-source-gc"));
 }
 
 test "format: the fast %f gives the digits of the exact path" {
@@ -3912,8 +3913,8 @@ test "a file writes the line end of the platform, and binary reads back as lf" {
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
     try tcl.fsroot.setRoot(&it, ".");
-    _ = try it.eval("file mkdir .zig-cache/ztcl-crlf-test");
-    const r = try it.str(try it.eval(
+    _ = try it.eval(try testkit.own(it.alloc(), "file mkdir .zig-cache/ztcl-crlf-test"));
+    const r = try it.str(try it.eval(try testkit.own(it.alloc(),
         \\set d .zig-cache/ztcl-crlf-test
         \\set f [open $d/a.txt w]; puts $f hello; close $f
         \\set r [list [file size $d/a.txt]]
@@ -3921,11 +3922,11 @@ test "a file writes the line end of the platform, and binary reads back as lf" {
         \\set f [open $d/b.bin wb]; puts $f x; close $f; lappend r [file size $d/b.bin]
         \\set f [open $d/c.txt w+]; lappend r [chan configure $f -translation]; close $f
         \\set r
-    ));
+    )));
     // Tcl on Windows writes crlf by default, and lf elsewhere.
     const want = if (@import("builtin").os.tag == .windows) "7 hello lf 2 {auto crlf}" else "6 hello lf 2 {auto lf}";
     try std.testing.expectEqualStrings(want, r);
-    _ = try it.eval("file delete -force .zig-cache/ztcl-crlf-test");
+    _ = try it.eval(try testkit.own(it.alloc(), "file delete -force .zig-cache/ztcl-crlf-test"));
 }
 
 test "dict incr in a loop body at the top level writes the dict in place (#622)" {
@@ -4253,7 +4254,7 @@ test "file type and file lstat of a symbolic link in host mode give the link, as
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
     try tcl.fsroot.setHost(&it);
-    _ = try it.eval("set d [file join [pwd] .zig-cache ztcl-lstat-test]; file delete -force $d; file mkdir $d; close [open $d/n.txt w]");
+    _ = try it.eval(try testkit.own(it.alloc(), "set d [file join [pwd] .zig-cache ztcl-lstat-test]; file delete -force $d; file mkdir $d; close [open $d/n.txt w]"));
     defer _ = it.eval("file delete -force $d") catch {};
     const lnk = try std.fmt.allocPrintSentinel(std.testing.allocator, "{s}/lnk", .{try it.str(try it.eval("set d"))}, 0);
     defer std.testing.allocator.free(lnk);
@@ -4268,7 +4269,7 @@ test "host mode follows a symbolic link to a folder in stat and mkdir, and the r
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
     try tcl.fsroot.setHost(&it);
-    _ = try it.eval("set d [file join [pwd] .zig-cache ztcl-follow-test]; file delete -force $d; file mkdir $d/real; cd $d; file link -symbolic lnk real; close [open real/nope-yet w]; file link -symbolic gone real/nope-yet; file delete real/nope-yet");
+    _ = try it.eval(try testkit.own(it.alloc(), "set d [file join [pwd] .zig-cache ztcl-follow-test]; file delete -force $d; file mkdir $d/real; cd $d; file link -symbolic lnk real; close [open real/nope-yet w]; file link -symbolic gone real/nope-yet; file delete real/nope-yet"));
     defer _ = it.eval("file delete -force $d") catch {};
     const top = try std.testing.allocator.dupe(u8, try it.str(try it.eval("file dirname [file dirname $d]")));
     defer std.testing.allocator.free(top);
@@ -4284,7 +4285,7 @@ test "host mode follows a symbolic link to a folder in stat and mkdir, and the r
     // The root folder follows no link.
     _ = try it.eval("cd $d/../..");
     try std.testing.expectEqualStrings(top, try it.str(try it.eval("pwd")));
-    try tcl.fsroot.setRoot(&it, ".zig-cache/ztcl-follow-test");
+    try tcl.fsroot.setRoot(&it, try testkit.own(it.alloc(), ".zig-cache/ztcl-follow-test"));
     try std.testing.expectEqualStrings("0 link", try it.str(try it.eval("file lstat lnk l; list [file isdirectory lnk] $l(type)")));
 }
 
@@ -4295,7 +4296,7 @@ test "file link, readlink, attributes, and a new mtime and atime in host mode an
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
     try tcl.fsroot.setHost(&it);
-    _ = try it.eval("set d [file join [pwd] .zig-cache ztcl-attr-test]; file delete -force $d; file mkdir $d; close [open $d/n.txt w]");
+    _ = try it.eval(try testkit.own(it.alloc(), "set d [file join [pwd] .zig-cache ztcl-attr-test]; file delete -force $d; file mkdir $d; close [open $d/n.txt w]"));
     defer _ = it.eval("file delete -force $d") catch {};
     const top = try std.testing.allocator.dupe(u8, try it.str(try it.eval("pwd")));
     defer std.testing.allocator.free(top);
@@ -4324,14 +4325,14 @@ test "file link, readlink, attributes, and a new mtime and atime in host mode an
     _ = try it.eval("close [open out.txt w]; file attributes out.txt -permissions 0644; file mkdir jail; file link -symbolic jail/esc [file join [pwd] out.txt]");
     // The root folder makes no links and shows the text of none.
     _ = try it.eval("cd ../..");
-    try tcl.fsroot.setRoot(&it, ".zig-cache/ztcl-attr-test");
+    try tcl.fsroot.setRoot(&it, try testkit.own(it.alloc(), ".zig-cache/ztcl-attr-test"));
     try std.testing.expectError(error.TclError, it.eval("file link -symbolic l3 n.txt"));
     try std.testing.expectEqualStrings("could not create new link \"l3\": links are not available in the root folder", try it.str(it.result));
     try std.testing.expectError(error.TclError, it.eval("file readlink lnk"));
     try std.testing.expectEqualStrings("could not read link \"lnk\": invalid argument", try it.str(it.result));
     try std.testing.expectEqualStrings("1700000000", try it.str(try it.eval("file mtime n.txt 1700000000")));
     // A change through a symbolic link of the host stays inside the root.
-    try tcl.fsroot.setRoot(&it, ".zig-cache/ztcl-attr-test/jail");
+    try tcl.fsroot.setRoot(&it, try testkit.own(it.alloc(), ".zig-cache/ztcl-attr-test/jail"));
     try std.testing.expectError(error.TclError, it.eval("file attributes esc -permissions 0600"));
     try std.testing.expect(std.mem.endsWith(u8, try it.str(it.result), ": permission denied"));
     // The path of a kernel with no fchmodat2: a descriptor with O_PATH
@@ -4345,7 +4346,7 @@ test "file link, readlink, attributes, and a new mtime and atime in host mode an
     }
     // A new time goes to the link itself.
     try std.testing.expectEqualStrings("5", try it.str(try it.eval("file mtime esc 5")));
-    try tcl.fsroot.setRoot(&it, ".zig-cache/ztcl-attr-test");
+    try tcl.fsroot.setRoot(&it, try testkit.own(it.alloc(), ".zig-cache/ztcl-attr-test"));
     try std.testing.expectEqualStrings("00644", try it.str(try it.eval("file attributes out.txt -permissions")));
     try std.testing.expect(!std.mem.eql(u8, "5", try it.str(try it.eval("file mtime out.txt"))));
 }

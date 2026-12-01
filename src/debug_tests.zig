@@ -8,6 +8,7 @@ const tcl = @import("ztcl.zig");
 const debug = @import("debug.zig");
 const debugmcp = @import("debugmcp.zig");
 const options = @import("build_options");
+const testkit = @import("testkit.zig");
 
 const average =
     \\proc average {items} {
@@ -195,7 +196,7 @@ test "who set a variable, when it got a value, and the first error" {
     try has(rep.first_error, "early (at error early, unit ");
 }
 
-/// Runs `script` with files in `.zig-cache/ztcl-tape-test`, `exec` of
+/// Runs `script` with files in `.zig-cache/ztcl-tape-test-PID`, `exec` of
 /// `echo`, and the tape `t`.
 fn runFiles(t: *tcl.tape.Tape, pre: []const u8, script: []const u8, buf: *std.ArrayList(u8)) !debug.Report {
     var it: tcl.Interp = undefined;
@@ -204,11 +205,11 @@ fn runFiles(t: *tcl.tape.Tape, pre: []const u8, script: []const u8, buf: *std.Ar
     try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.exec));
     it.exec_host = .{ .allow = &.{"echo"}, .timeout_ms = 5000, .env = &.{"PATH=/usr/bin:/bin"} };
     try tcl.fsroot.setRoot(&it, ".");
-    _ = it.eval(pre) catch |e| {
+    _ = it.eval(try testkit.own(it.alloc(), pre)) catch |e| {
         std.debug.print("setup: {s}\n", .{try it.str(it.result)});
         return e;
     };
-    try tcl.fsroot.setRoot(&it, ".zig-cache/ztcl-tape-test");
+    try tcl.fsroot.setRoot(&it, try testkit.own(it.alloc(), ".zig-cache/ztcl-tape-test"));
     it.output = .{ .ctx = buf, .write = outText };
     return debug.run(&it, script, .{ .tape = t });
 }
@@ -216,6 +217,7 @@ fn runFiles(t: *tcl.tape.Tape, pre: []const u8, script: []const u8, buf: *std.Ar
 test "a replay gives the recorded file data and exec results" {
     if (!options.mod_probe) return error.SkipZigTest;
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    defer testkit.removeOwn("ztcl-tape-test");
     const make = "set d .zig-cache/ztcl-tape-test; file delete -force $d; file mkdir $d; set f [open $d/a.txt w]; puts -nonewline $f abc; close $f";
     const script = "puts [file exists a.txt],[file size a.txt],[glob -nocomplain *.txt],[exec echo hi],[catch {exec echo-none}]";
     var rec: tcl.tape.Tape = .{ .gpa = std.testing.allocator, .mode = .record };

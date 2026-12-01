@@ -11,6 +11,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const tcl = @import("ztcl.zig");
+const testkit = @import("testkit.zig");
 const iso = @import("isolate_linux.zig");
 const linux = std.os.linux;
 const t = std.testing;
@@ -131,13 +132,13 @@ fn sleepChild() u8 {
 
 /// Makes a root folder and a folder next to it with a secret file.
 fn makeRoot(it: *tcl.Interp, name: []const u8) !void {
-    const p = try ev(it, try std.fmt.allocPrint(it.alloc(),
+    const p = try ev(it, try testkit.own(it.alloc(), try std.fmt.allocPrint(it.alloc(),
         \\set base [file normalize .zig-cache/ztcl-iso-test/{s}]
         \\file delete -force $base
         \\file mkdir $base/root $base/outside
         \\set fh [open $base/outside/secret.txt w]; puts -nonewline $fh secret; close $fh
         \\string cat $base/root
-    , .{name}));
+    , .{name})));
     @memcpy(root_buf[0..p.len], p);
     root_len = p.len;
 }
@@ -148,6 +149,7 @@ test "isolate on Linux: the child reaches its root folder only, opens no socket,
     try hostInterp(&h);
     defer h.deinit();
     try makeRoot(&h, "jail");
+    defer testkit.removeOwn("ztcl-iso-test");
     var c = try start(.{ .root = rootPath(), .entry = jailedChild });
     defer c.deinit();
     const s = c.wait(10_000) orelse return error.TestUnexpectedResult;
@@ -163,6 +165,7 @@ test "isolate on Linux: a dynamic runner starts in a root folder" {
     try hostInterp(&h);
     defer h.deinit();
     try makeRoot(&h, "dynamic");
+    defer testkit.removeOwn("ztcl-iso-test");
     var c = iso.spawn(t.allocator, "/usr/bin/true", .{ .root = rootPath() }) catch |e| {
         if (e == error.OutOfMemory or e == error.SpawnFailed or e == error.Exec) return e;
         return skip();
@@ -272,6 +275,7 @@ test "isolate on Linux: an isolated thread of a jailed creator reaches only the 
     defer h.deinit();
     const exe = (try runner(&h)) orelse return error.SkipZigTest;
     try makeRoot(&h, "thread");
+    defer testkit.removeOwn("ztcl-iso-test");
     var it: tcl.Interp = undefined;
     try it.init(t.allocator);
     defer it.deinit();
@@ -322,6 +326,7 @@ test "isolate on Linux: thread::transfer moves a channel to an isolated thread a
     defer h.deinit();
     const exe = (try runner(&h)) orelse return error.SkipZigTest;
     try makeRoot(&h, "transfer");
+    defer testkit.removeOwn("ztcl-iso-test");
     var it: tcl.Interp = undefined;
     try it.init(t.allocator);
     defer it.deinit();
