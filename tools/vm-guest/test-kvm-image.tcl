@@ -17,6 +17,17 @@ if {$mode eq "good"} {
     puts "start to the first exec: [expr {([clock microseconds] - $t0) / 1000.0}] ms"
     check "the root is dm-verity on squashfs" [string match "root*squashfs ro*" [string map {\n " "} [dict get $r stdout]]] 1
     check "the root is read-only" [dict get [ztcl::vm exec $vm {*}$sh {echo x > /x 2>/dev/null; echo $?}] stdout] "1\n"
+    # The tools disk: dm-1 on /dev/vdb, through dm-verity, with bash and git
+    # of musl in a chroot.
+    set r [ztcl::vm exec $vm {*}$sh {
+        b=/bin/busybox
+        $b cat /sys/block/dm-1/dm/name
+        $b mkdir -p /mnt/t && $b mount -t squashfs -o ro /dev/dm-1 /mnt/t
+        $b chroot /mnt/t /bin/bash -c 'PATH=/usr/bin:/bin; echo bash ${BASH_VERSINFO[0]}; git --version | cut -d" " -f1-2'
+        $b test -s /mnt/t/usr/share/ztcl-tools/PACKAGES && echo packages
+        $b ls /mnt/t/usr/share/licenses | $b grep -c . | $b awk '$1 > 10 {print "licenses"}'
+    }]
+    check "the tools disk" [dict get $r stdout] "tools\nbash 5\ngit version\npackages\nlicenses\n"
     ztcl::vm delete $vm
     # The pool (1 guest, the default of the runner): the first create
     # started a thread that boots a guest of the image and pauses it. A

@@ -47,11 +47,21 @@ hash=$(sed -n 's/^Root hash:[[:space:]]*//p' "$out/verity.txt")
 # The device of dm-verity is the root, read-only: data and tree on
 # /dev/vda, the tree from block `blocks` (no superblock).
 table="0 $(( blocks * 8 )) verity 1 /dev/vda /dev/vda 4096 4096 $blocks $blocks sha256 $hash $salt"
-cmdline="init=/sbin/agent root=/dev/dm-0 rootfstype=squashfs ro dm-mod.waitfor=/dev/vda dm-mod.create=\"root,,,ro,$table\" quiet"
+# With the tools disk of tools-disk.sh, a second device of dm-verity:
+# /dev/dm-1 on /dev/vdb.
+devices="root,,,ro,$table"
+waitfor=/dev/vda
+tools=""
+if [ -f "$out/tools.img" ]; then
+    devices="$devices;tools,,,ro,$(cat "$out/tools-table.txt")"
+    waitfor=/dev/vda,/dev/vdb
+    tools=",$(cat "$out/tools.json")"
+fi
+cmdline="init=/sbin/agent root=/dev/dm-0 rootfstype=squashfs ro dm-mod.waitfor=$waitfor dm-mod.create=\"$devices\" quiet"
 sum() { sha256sum "$1" | cut -c1-64; }
 esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 cat > "$out/$arch.json" <<JSON
-{"kernel":{"file":"$arch-$kernel","sha256":"$(sum "$out/$kernel")"},"cmdline":"$(esc "$cmdline")","disks":[{"name":"root","file":"$arch-root.img","sha256":"$(sum "$out/root.img")","size":$(stat -c %s "$out/root.img"),"read_only":true,"verity":{"root_hash":"$hash","salt":"$salt","data_block":4096,"hash_block":4096,"hash_offset":$data}}]}
+{"kernel":{"file":"$arch-$kernel","sha256":"$(sum "$out/$kernel")"},"cmdline":"$(esc "$cmdline")","disks":[{"name":"root","file":"$arch-root.img","sha256":"$(sum "$out/root.img")","size":$(stat -c %s "$out/root.img"),"read_only":true,"verity":{"root_hash":"$hash","salt":"$salt","data_block":4096,"hash_block":4096,"hash_offset":$data}}$tools]}
 JSON
 echo "$arch: kernel $(sum "$out/$kernel")"
 echo "$arch: root.img $(sum "$out/root.img")"

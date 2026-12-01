@@ -112,6 +112,18 @@ dm-mod.create="root,,,ro,0 SECTORS verity 1 /dev/vda /dev/vda 4096 4096 BLOCKS B
 
 The disk is the first virtio-blk disk of the guest (`/dev/vda`), read-only. A block that does not match the tree gives an error of read in the guest. The build is reproducible: the kernel and BusyBox get a fixed time, user, and host (`SOURCE_DATE_EPOCH`, `KBUILD_BUILD_*`), and squashfs gets fixed times and owners. The log of `image.sh` prints the SHA-256 of the kernel and of the disk, and the root hash, of each architecture.
 
+### The tools disk
+
+A guest on a host that is not Linux cannot use the programs of the host, so the image has a second read-only disk, `tools`: the C library musl, bash, git, the root certificates, and their libraries, from the packages of Alpine Linux. A program of musl, such as the build `linux-arm64-musl` of Claude Code, runs on it in a `chroot`. `tools-disk.sh` makes it for each architecture:
+
+1. `tools.lock` pins each package: the architecture, the name, the version, the license, the origin and the commit of aports that built it, and the SHA-256 of the package file. `tools-lock.py` makes the lock. It checks the chain of Alpine first: the signature of `APKINDEX.tar.gz` with a key of `alpine-keys/` (each key file pinned by its SHA-256), the SHA-1 of the control part of each package against the index, and the SHA-256 of its data against `datahash`. The build checks only the SHA-256 of the lock.
+2. The disk has the files of the packages, the license files of each origin (from its package `NAME-doc`) in `/usr/share/licenses`, and the list of the packages in `/usr/share/ztcl-tools/PACKAGES`.
+3. The same steps as the root: a squashfs with gzip (the guest kernel has only `CONFIG_SQUASHFS_ZLIB`), whole blocks, and a `dm-verity` tree after the data. The disk is `/dev/vdb`, and the command line gets a second device: `dm-mod.waitfor=/dev/vda,/dev/vdb` and `dm-mod.create="root,,,ro,TABLE;tools,,,ro,TABLE"`. The guest mounts `/dev/dm-1`.
+
+BusyBox of the root comes from the package `busybox-static` of the same lock: a static program of musl. Before, `build.sh` built BusyBox with the C library of the runner, so the root of `vm-image-v1` has a static glibc. The download from busybox.net also failed in CI.
+
+`tools-sources.py OUT` collects the source of each package for the release page: the `APKBUILD` of each origin at its commit of aports, and each file of its block `sha512sums`, from the distfiles mirror of Alpine or from aports, checked by its SHA-512. [vm-image-sources.md](vm-image-sources.md) has the rule of the sources and the licenses of a release.
+
 ## The store
 
 `src/vmstore.zig` keeps the images of a user: `objects/SHA256` for each file, `releases/NAME/COUNTER/` with the manifest and its signature, and `releases/NAME/current` and `highest`. A file comes in under `tmp/`, is checked against the manifest, and moves to `objects/` with a rename; the release folder and then `current` change with a rename too, so an update is atomic and a running guest keeps its files. Each step works through a descriptor: the release through the descriptor of its folder that the file jail opened, and the store through the descriptor of its own folder, each name opened with `O_NOFOLLOW`. On Windows `NtCreateFile` opens each name relative to the handle of its folder with FILE_OPEN_REPARSE_POINT (`fsroot_windows.openAt`), and a symlink, a junction, or a mount point is an error, as is a name with a stream or a separator. A rename is `FileRenameInformationEx` relative to the handle of the new folder. A symlink in the release or in the store is an error, so a path that changes after a check cannot lead outside. `ztcl::vm image install|list|verify|remove` and `ztcl::vm create -image` use it (`docs/modules/vm.md`).

@@ -32,6 +32,7 @@ on:
       - "src/vmimage.zig"
       - "tools/vm-guest/image.sh"
       - "tools/vm-guest/manifest.sh"
+      - "tools/vm-guest/tools*"
       - ".github/workflows/vm-guest.yml"
   pull_request:
     paths:
@@ -48,6 +49,7 @@ on:
       - "src/vmimage.zig"
       - "tools/vm-guest/image.sh"
       - "tools/vm-guest/manifest.sh"
+      - "tools/vm-guest/tools*"
       - ".github/workflows/vm-guest.yml"
   # The release: vm-image-release.yml calls this workflow on a tag
   # vm-image-v* or a run by hand from main.
@@ -70,6 +72,8 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - run: sudo apt-get update && sudo apt-get install -y build-essential flex bison bc libelf-dev libssl-dev cpio squashfs-tools cryptsetup-bin
       - run: tools/vm-guest/build.sh
+      # The tools disk and BusyBox, from the Alpine packages of tools.lock.
+      - run: ARCH=$(uname -m | sed s/aarch64/arm64/) tools/vm-guest/tools-disk.sh
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
         with:
           version: "0.17.0"
@@ -158,8 +162,10 @@ jobs:
           mkdir -p rel
           cp in/vm-guest/Image rel/arm64-Image
           cp in/vm-guest/root.img rel/arm64-root.img
+          cp in/vm-guest/tools.img rel/arm64-tools.img
           cp in/vm-guest-x86_64/bzImage rel/x86_64-bzImage
           cp in/vm-guest-x86_64/root.img rel/x86_64-root.img
+          cp in/vm-guest-x86_64/tools.img rel/x86_64-tools.img
           tools/vm-guest/manifest.sh ztcl-guest-test "0.0.0-${GITHUB_SHA::12}" "${GITHUB_RUN_NUMBER}" 0.1.0 \
             in/vm-guest/arm64.json in/vm-guest-x86_64/x86_64.json > rel/manifest.json
       - name: Sign with the test key
@@ -209,8 +215,10 @@ jobs:
           mkdir -p rel
           cp in/vm-guest/Image rel/arm64-Image
           cp in/vm-guest/root.img rel/arm64-root.img
+          cp in/vm-guest/tools.img rel/arm64-tools.img
           cp in/vm-guest-x86_64/bzImage rel/x86_64-bzImage
           cp in/vm-guest-x86_64/root.img rel/x86_64-root.img
+          cp in/vm-guest-x86_64/tools.img rel/x86_64-tools.img
           version=${GITHUB_REF_NAME#vm-image-v}
           [ "$GITHUB_REF_TYPE" = tag ] || version="0.0.0-${GITHUB_SHA::12}"
           tools/vm-guest/manifest.sh ztcl-guest "$version" "${GITHUB_RUN_NUMBER}" 0.1.0 \
