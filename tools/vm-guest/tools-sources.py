@@ -24,7 +24,10 @@ SPDX-License-Identifier: BSD-2-Clause
 import hashlib, os, re, sys, tarfile, urllib.error, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-APORTS = "https://gitlab.alpinelinux.org/alpine/aports/-/raw"
+# aports: the mirror of Alpine on GitHub first, then its GitLab, which
+# refuses some automated downloads (HTTP 418 on the runners of CI). Each
+# file is checked by its hash, so the mirror needs no trust.
+APORTS = ["https://raw.githubusercontent.com/alpinelinux/aports", "https://gitlab.alpinelinux.org/alpine/aports/-/raw"]
 DISTFILES = "https://distfiles.alpinelinux.org/distfiles"
 LICENSE_NAME = re.compile(r"^(copying|license|licence|copyright|notice|unlicense)([._-].*)?$", re.I)
 ARCHIVE = re.compile(r"\.(tar\.(gz|xz|bz2)|tgz)$")
@@ -63,8 +66,21 @@ def licenses(origin, folder, out):
 
 
 def get(url):
-    with urllib.request.urlopen(url, timeout=300) as r:
+    req = urllib.request.Request(url, headers={"User-Agent": "ztcl-tools-sources"})
+    with urllib.request.urlopen(req, timeout=300) as r:
         return r.read()
+
+
+def aports(commit, path):
+    """A file of aports at a commit, and its URL."""
+    last = None
+    for base in APORTS:
+        url = f"{base}/{commit}/{path}"
+        try:
+            return get(url), url
+        except urllib.error.HTTPError as e:
+            last = e
+    raise last
 
 
 def main(out, lic):
@@ -84,13 +100,12 @@ def main(out, lic):
             sys.exit(f"bad origin or commit: {origin} {commit}")
         folder = os.path.join(out, f"{origin}-{commit[:12]}")
         os.makedirs(folder, exist_ok=True)
-        base = f"{APORTS}/{commit}/main/{origin}"
-        apkbuild = get(f"{base}/APKBUILD")
+        apkbuild, apkbuild_url = aports(commit, f"main/{origin}/APKBUILD")
         open(os.path.join(folder, "APKBUILD"), "wb").write(apkbuild)
         m = re.search(r'^sha512sums="(.*?)"', apkbuild.decode(), re.S | re.M)
         if not m:
             sys.exit(f"{origin}: no sha512sums in APKBUILD")
-        listing.append(f"{origin} {commit} {base}/APKBUILD")
+        listing.append(f"{origin} {commit} {apkbuild_url}")
         for entry in m.group(1).strip().splitlines():
             want, name = entry.split()
             if "/" in name or name.startswith("."):
@@ -99,8 +114,7 @@ def main(out, lic):
                 data = get(f"{DISTFILES}/{branch}/{name}")
                 where = f"{DISTFILES}/{branch}/{name}"
             except urllib.error.HTTPError:
-                data = get(f"{base}/{name}")
-                where = f"{base}/{name}"
+                data, where = aports(commit, f"main/{origin}/{name}")
             if hashlib.sha512(data).hexdigest() != want:
                 sys.exit(f"{origin}: {name} does not match its SHA-512")
             open(os.path.join(folder, name), "wb").write(data)
