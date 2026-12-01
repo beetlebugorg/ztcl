@@ -46,6 +46,7 @@ const chan = @import("chan.zig");
 const fsroot = @import("fsroot.zig");
 const sys = @import("sys.zig");
 const pw = @import("proc_windows.zig");
+const proc = @import("proc.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
 const Cmd = interp.Cmd;
@@ -134,6 +135,9 @@ fn spawn(it: *Interp, argv: []const Value) Error!Value {
     var rows: u16 = 24;
     var cwd: ?[]const u8 = null;
     var extra: std.ArrayList([]const u8) = .empty;
+    var in_vm = false;
+    // The options for `ztcl::vm create` of `-isolation vm`.
+    var create: std.ArrayList(Value) = .empty;
     var i: usize = 2;
     while (i < argv.len) {
         const w = try it.str(argv[i]);
@@ -143,17 +147,27 @@ fn spawn(it: *Interp, argv: []const Value) Error!Value {
             break;
         }
         if (i + 1 >= argv.len) return it.fail("value for \"{s}\" missing", .{w});
+        var is_vm_opt = false;
+        for (proc.vm_options) |o| {
+            if (std.mem.eql(u8, w, o)) is_vm_opt = true;
+        }
         if (std.mem.eql(u8, w, "-isolation")) {
             const level = try it.str(argv[i + 1]);
-            if (std.mem.eql(u8, level, "vm")) return it.failCode("ZTCL PTY UNAVAILABLE", "ztcl::pty spawn -isolation vm is not available on Windows yet", .{});
-            if (!std.mem.eql(u8, level, "none")) return it.failCode("TCL LOOKUP INDEX isolation", "bad isolation \"{s}\": must be none or vm", .{level});
+            if (std.mem.eql(u8, level, "vm")) {
+                in_vm = true;
+            } else if (std.mem.eql(u8, level, "none")) {
+                in_vm = false;
+            } else return it.failCode("TCL LOOKUP INDEX isolation", "bad isolation \"{s}\": must be none or vm", .{level});
+        } else if (is_vm_opt) {
+            try create.appendSlice(a, argv[i .. i + 2]);
         } else if (std.mem.eql(u8, w, "-size")) {
             const l = try it.list(argv[i + 1]);
             if (l.len != 2) return it.fail("bad size \"{s}\": must be {{cols rows}}", .{try it.str(argv[i + 1])});
             cols = try dim(it, l[0], "column count");
             rows = try dim(it, l[1], "row count");
         } else if (std.mem.eql(u8, w, "-cwd")) {
-            if (it.capabilities & @backingInt(interp.Capability.file) == 0 or !it.fs_ok()) return it.fail("-cwd needs the file capability", .{});
+            // A folder of the guest needs no file capability.
+            if (!in_vm and (it.capabilities & @backingInt(interp.Capability.file) == 0 or !it.fs_ok())) return it.fail("-cwd needs the file capability", .{});
             cwd = try it.str(argv[i + 1]);
         } else if (std.mem.eql(u8, w, "-env")) {
             const l = try it.list(argv[i + 1]);
@@ -168,6 +182,8 @@ fn spawn(it: *Interp, argv: []const Value) Error!Value {
         i += 2;
     }
     if (i >= argv.len) return it.wrongArgs("ztcl::pty spawn ?-size {{cols rows}}? ?-cwd dir? ?-env list? program ?arg ...?");
+    if (create.items.len > 0 and !in_vm) return it.fail("option \"{s}\" needs -isolation vm", .{try it.str(create.items[0])});
+    if (in_vm) return spawnVm(it, create.items, argv[i..], extra.items, cwd orelse "", cols, rows);
     const word = try it.str(argv[i]);
     try pw.noTilde(it, word);
     const prog = try pw.resolve(it, word);
@@ -238,8 +254,50 @@ fn spawn(it: *Interp, argv: []const Value) Error!Value {
     return .{ .str = c.name };
 }
 
+/// `spawn -isolation vm`: the program on a PTY of a new guest, through
+/// its agent (`vmpty.zig`). The environment of the program is the `-env`
+/// list, with no variable of the host. The channel reads and writes one
+/// end of a pair of sockets.
+fn spawnVm(it: *Interp, create: []const Value, words: []const Value, env: []const []const u8, cwd: []const u8, cols: u16, rows: u16) Error!Value {
+    const a = it.alloc();
+    const fresh = it.execs.pty_fresh orelse return it.failCode("ZTCL EXEC NOVM", "ztcl::pty spawn -isolation vm needs the vm capability", .{});
+    const av = try a.alloc([]const u8, words.len);
+    for (words, av) |v, *s| s.* = try it.str(v);
+    const spec: proc.PtySpec = .{ .argv = av, .env = env, .cwd = cwd, .cols = cols, .rows = rows, .timeout_ms = it.exec_host.timeout_ms };
+    const st = try fresh(it, create, &spec);
+    errdefer {
+        st.job.vt.free(st.job.ctx);
+        sys.close(st.fd);
+    }
+    const c = try chan.adopt(it, "pty", st.fd, true, true);
+    c.kind = .pipe;
+    c.pty = true;
+    c.input = .binary;
+    c.output = .binary;
+    c.binary = true;
+    c.buffering = "none";
+    c.pids = st.job.pids;
+    c.job = st.job;
+    c.started = pw.nowMs();
+    return .{ .str = c.name };
+}
+
+/// The wait status of the exit code of a job of a guest: the code, or
+/// minus the number of a signal.
+fn jobStatus(code: i32) u32 {
+    if (code >= 0) return (@as(u32, @intCast(code)) & 0xff) << 8;
+    return @as(u32, @truncate(@abs(code))) & 0x7f;
+}
+
 /// The exit code of the program of `c` when it ended.
 fn poll(it: *Interp, c: *chan.Channel) void {
+    if (c.job) |j| {
+        // The thread of the job keeps the time limit.
+        if (c.pty_status == null) if (j.pty.?.status(j.ctx)) |code| {
+            c.pty_status = jobStatus(code);
+        };
+        return;
+    }
     if (c.pty_status != null or c.tree.procs.len == 0) return;
     if (it.exec_host.timeout_ms != 0 and pw.nowMs() >= c.started + it.exec_host.timeout_ms) {
         pw.treeKill(&c.tree, c.pids);
@@ -251,6 +309,18 @@ fn poll(it: *Interp, c: *chan.Channel) void {
 
 fn statusValue(it: *Interp, c: *chan.Channel) Error!Value {
     const s = c.pty_status orelse return .{ .str = "running" };
+    if (c.job != null) {
+        // A wait status of Linux, from the guest.
+        const names = [_][]const u8{ "", "HUP", "INT", "QUIT", "", "", "", "", "", "KILL", "", "", "", "PIPE", "", "TERM" };
+        const sig = s & 0x7f;
+        var out: [2]Value = if (sig == 0)
+            .{ .{ .str = "exit" }, .{ .int = s >> 8 } }
+        else if (sig < names.len and names[sig].len > 0)
+            .{ .{ .str = "signal" }, .{ .str = names[sig] } }
+        else
+            .{ .{ .str = "signal" }, .{ .int = sig } };
+        return value.wrapList(it.alloc(), try it.alloc().dupe(Value, &out));
+    }
     var out: [2]Value = if (c.tree.killed and s == pw.kill_code)
         .{ .{ .str = "signal" }, .{ .str = "KILL" } }
     else
@@ -267,6 +337,10 @@ fn cmdPty(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const c = try ptyChan(it, argv[2]);
         const cols = try dim(it, argv[3], "column count");
         const rows = try dim(it, argv[4], "row count");
+        if (c.job) |j| {
+            j.pty.?.resize(j.ctx, cols, rows);
+            return .{ .str = "" };
+        }
         const pc = c.tree.pty orelse return it.fail("channel \"{s}\" has no pseudo console", .{c.name});
         const hr = ResizePseudoConsole(pc, .{ .x = @intCast(cols), .y = @intCast(rows) });
         if (hr < 0) return it.fail("couldn't set the pty size: error 0x{x}", .{@as(u32, @bitCast(hr))});
@@ -277,6 +351,11 @@ fn cmdPty(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (std.mem.eql(u8, sub, "size")) {
         if (argv.len != 3) return it.wrongArgs("ztcl::pty size channel");
         const c = try ptyChan(it, argv[2]);
+        if (c.job) |j| {
+            const sz = j.pty.?.size(j.ctx);
+            var out = [2]Value{ .{ .int = sz[0] }, .{ .int = sz[1] } };
+            return value.wrapList(it.alloc(), try it.alloc().dupe(Value, &out));
+        }
         var out = [2]Value{ .{ .int = c.tree.cols }, .{ .int = c.tree.rows } };
         return value.wrapList(it.alloc(), try it.alloc().dupe(Value, &out));
     }
@@ -310,6 +389,16 @@ fn cmdPty(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
         poll(it, c);
         if (c.pty_status != null) return .{ .str = "" };
+        if (c.job) |j| {
+            // A signal of Linux in the guest.
+            const linux_numbers = [_]struct { []const u8, u8 }{ .{ "HUP", 1 }, .{ "INT", 2 }, .{ "QUIT", 3 }, .{ "KILL", 9 }, .{ "TERM", 15 }, .{ "CONT", 18 }, .{ "STOP", 19 }, .{ "WINCH", 28 } };
+            var sig_n: u8 = if (number) |k| @intCast(k) else 1;
+            if (number == null) for (linux_numbers) |e| {
+                if (std.mem.eql(u8, e[0], name)) sig_n = e[1];
+            };
+            j.pty.?.signal(j.ctx, sig_n);
+            return .{ .str = "" };
+        }
         // 18, 19, and 28 are CONT, STOP, and WINCH on Linux.
         const no_action = std.mem.eql(u8, name, "CONT") or std.mem.eql(u8, name, "STOP") or std.mem.eql(u8, name, "WINCH") or number == 18 or number == 19 or number == 28;
         if (std.mem.eql(u8, name, "INT") or number == 2) {
@@ -353,6 +442,20 @@ pub fn beforeRead(it: *Interp, c: *chan.Channel) void {
 /// pseudo console sends the close event to the program, and a tree that
 /// still runs after 500 ms ends.
 pub fn hangup(it: *Interp, c: *chan.Channel) void {
+    if (c.job) |j| {
+        // A PTY of a guest: the close of the channel sent SIGHUP. The
+        // free of the job kills the program and deletes the guest.
+        var w: i32 = 0;
+        while (c.pty_status == null and w < 500) : (w += 10) {
+            poll(it, c);
+            if (c.pty_status != null) break;
+            pw.sleepMs(10);
+        }
+        j.vt.free(j.ctx);
+        c.job = null;
+        c.pids = &.{};
+        return;
+    }
     if (c.tree.pty) |pc| ClosePseudoConsole(pc);
     c.tree.pty = null;
     var waited: i32 = 0;

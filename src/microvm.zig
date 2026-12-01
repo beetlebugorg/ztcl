@@ -147,6 +147,8 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
         it.execs.fresh = freshStart;
         it.execs.pty_fresh = ptyFresh;
     }
+    // Windows has the PTY of a guest; `exec -vm` comes later.
+    if (comptime on_whp) it.execs.pty_fresh = ptyFresh;
 }
 
 /// `exec -vm` runs on the hosts of `proc.zig` that have a monitor.
@@ -156,6 +158,7 @@ const remote_exec = on_kvm or on_mac;
 fn agentConnect(it: *Interp, vm: []const u8, timeout: u32) Error!vmagent.Conn {
     if (comptime on_kvm) return lin.agent(it, try lin.find(it, .{ .str = vm }), timeout);
     if (comptime on_mac) return mac.agent(it, try mac.find(it, .{ .str = vm }), timeout);
+    if (comptime on_whp) return win.agent(it, try win.find(it, .{ .str = vm }), timeout);
     return unavailable(it);
 }
 
@@ -230,7 +233,7 @@ fn freshStart(it: *Interp, create: []const Value, r: *const @import("proc.zig").
 
 /// `ztcl::pty spawn -isolation vm`: a new guest for one program on a PTY.
 fn ptyFresh(it: *Interp, create: []const Value, p: *const @import("proc.zig").PtySpec) Error!@import("proc.zig").PtyStart {
-    if (comptime !on_kvm) return unavailable(it);
+    if (comptime !(on_kvm or on_whp)) return unavailable(it);
     const name = try newGuest(it, create);
     errdefer {
         dropGuest(it, name);
@@ -3452,32 +3455,21 @@ const win = if (on_whp) struct {
     /// Two connected loopback sockets. The accepted socket must be the one
     /// that this call connected, so no other program gets in.
     fn pair() ?[2]i32 {
-        var lo: sys.Addr = .{ .port = 0 };
-        lo.bytes[0] = 127;
-        lo.bytes[3] = 1;
-        const l = switch (sys.listenAt(lo, false)) {
-            .fd => |fd| fd,
-            .err => return null,
+        return sys.socketPair();
+    }
+
+    /// A connection to the agent of `g` after its `HELLO`, for the
+    /// programs of `ztcl::pty spawn -isolation vm`.
+    fn agent(it: *Interp, g: *Guest, timeout: u32) Error!vmagent.Conn {
+        if (g.machine.getState() != .running) return it.failCode("ZTCL VM STATE", "the guest {s} is {s}", .{ g.name, status(g) });
+        const fd = connect(g, vmagent.port, timeout) orelse
+            return it.failCode("ZTCL VM AGENT", "the agent of the guest {s} did not answer on port {d}", .{ g.name, vmagent.port });
+        var a: vmagent.Conn = .{ .fd = fd, .timeout_ms = @intCast(@min(timeout, std.math.maxInt(i32))) };
+        _ = a.hello(it.alloc()) catch |e| {
+            sys.close(fd);
+            return agentFail(it, g.name, &a, e);
         };
-        defer sys.close(l);
-        const at = sys.sockName(l) orelse return null;
-        const a = switch (sys.connectTo(at, null, true)) {
-            .fd => |fd| fd,
-            .err => return null,
-        };
-        const mine = sys.sockName(a) orelse {
-            sys.close(a);
-            return null;
-        };
-        var tries: usize = 0;
-        while (tries < 1000) : (tries += 1) {
-            if (sys.accept(l)) |acc| {
-                if (acc.peer.port == mine.port and std.mem.eql(u8, &acc.peer.bytes, &mine.bytes)) return .{ a, acc.fd };
-                sys.close(acc.fd);
-            } else whp.sleepUs(100);
-        }
-        sys.close(a);
-        return null;
+        return a;
     }
 
     fn create(it: *Interp, args: []const Value) Error!Value {

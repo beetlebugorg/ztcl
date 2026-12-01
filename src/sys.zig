@@ -763,6 +763,49 @@ pub fn peerName(fd: Fd) ?Addr {
     return nameOf(&a);
 }
 
+/// Two connected stream sockets, both blocking, or null. Linux gives a
+/// pair of Unix sockets. Windows gives two TCP sockets on the loopback
+/// address, since `poll` of Windows takes only sockets: the listener
+/// takes the one connection whose address is the address of the client,
+/// so another program of the host that connects first gets no end.
+pub fn socketPair() ?[2]Fd {
+    if (comptime is_win) {
+        var lo: Addr = .{};
+        lo.bytes[0] = 127;
+        lo.bytes[3] = 1;
+        const l = switch (listenAt(lo, false)) {
+            .fd => |fd| fd,
+            .err => return null,
+        };
+        defer close(l);
+        const at = sockName(l) orelse return null;
+        const a = switch (connectTo(at, null, true)) {
+            .fd => |fd| fd,
+            .err => return null,
+        };
+        const mine = sockName(a) orelse {
+            close(a);
+            return null;
+        };
+        var tries: usize = 0;
+        while (tries < 1000) : (tries += 1) {
+            if (accept(l)) |acc| {
+                if (acc.peer.port == mine.port and std.mem.eql(u8, &acc.peer.bytes, &mine.bytes)) {
+                    setBlocking(acc.fd, true);
+                    return .{ a, acc.fd };
+                }
+                close(acc.fd);
+            } else win.sleepMs(1);
+        }
+        close(a);
+        return null;
+    }
+    if (comptime builtin.os.tag != .linux) return null;
+    var sp: [2]i32 = undefined;
+    if (os.errno(os.socketpair(os.AF.UNIX, os.SOCK.STREAM | os.SOCK.CLOEXEC, 0, &sp)) != .SUCCESS) return null;
+    return sp;
+}
+
 /// Ends one direction of a socket: 0 for reads, 1 for writes.
 pub fn shutdown(fd: Fd, how: i32) void {
     if (comptime is_win) return win.shutdownOn(fd, how);

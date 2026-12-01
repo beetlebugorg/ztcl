@@ -730,6 +730,10 @@ pub fn peerName(fd: Fd) ?Addr {
     return nameOf(&sa);
 }
 
+pub fn sleepMs(ms: u32) void {
+    Sleep(ms);
+}
+
 pub fn shutdownOn(fd: Fd, how: i32) void {
     if (isSocket(fd)) _ = shutdown(socketOf(fd), how);
 }
