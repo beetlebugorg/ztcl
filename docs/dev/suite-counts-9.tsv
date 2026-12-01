@@ -33,7 +33,7 @@ lset.test	87	87
 namespace.test	256	256
 regexp.test	252	252
 binary.test	632	632
-info.test	226	226
+info.test	245	245
 dict.test	359	359
 scan.test	184	184
-total	12693	12693
+total	12712	12712

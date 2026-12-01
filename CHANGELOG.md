@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.0.0-beta.6 (2026-12-01)
+
+A fix for the Windows programs and for a speed fault of beta.5, the tool `ztcl top`, a faster `lsort`, and the first device APIs.
+
+- **Fixes the start of the Windows programs:** `ztcl.exe` loaded the libraries of the Windows Hypervisor Platform at its start. On a PC without that feature, the program did not start, and Windows searched other folders for the library. The libraries now load at the first use of `ztcl::vm`, and only from the system folder. Each release from beta.1 to beta.5 has this fault. A check in CI reads the libraries that a Windows program loads at its start.
+- **Fixes a speed fault of beta.5 with long strings:** an `append` to a string of some megabytes copied the string after each collection. 200,000 lines of `format` and `append` took 42 s in beta.5 and take 0.06 s now. A test and a CI job grow a string, a list, a dict, and a byte array to many megabytes.
+- **Adds `ztcl top` and the observe service:** `ztcl --observe script.tcl` opens a local socket for the same user, with a token, and `ztcl top` shows the interpreters, the threads, the memory, the call stacks, and the WebAssembly instances of the program in the terminal, with the keys of vim and the mouse. A program with the service on gives the same output, compute units, and memory counts as with it off.
+- **A faster `lsort`:** numbers sort with a radix sort, and strings with runs and merges. A list of 1,000,000 integers sorts about three times faster, and a list that is in order about five times faster. `-command` keeps its order of calls.
+- **Device APIs, a first step:** `ztcl::device`, `ztcl::location`, `ztcl::motion`, and `ztcl::audio` with its audio engine, each behind its own capability, and the WIT package `ztcl:device` for WebAssembly apps. A fake host runs the examples in the tests.
+- **The WebAssembly engine compiles on arm64:** the JIT of the engine runs on arm64 macOS and Linux, for the integer instructions. All 27,412 tests of the specification pass with it and without it.
+- **Projects:** `ztcl test` runs the tests of the project of the folder.
+- **`ztcl::tui`, a first part:** frames, labels, and buttons of Tk in a grid of cells, with `pack`, `bind`, and a test backend, behind the capability `tui`. It is a start, not a complete toolkit.
+- **`ztcl::vm`:** a terminal program runs in a guest on Windows (`ztcl::pty spawn -isolation vm`). An isolated thread of the level vm starts again on Linux: the runner had 256 MB of fixed memory that a guest could not hold. The error of such a thread now says why the guest did not start. The guest image has a tools disk in the build, and the released image has its source code and license texts on its release page.
+- **Compatibility:** `info cmdtype`, `string is integer` and the index arithmetic of Tcl 9 with large integers, the cursor of `binary format`, each count of `binary scan`, unique prefixes of the subcommands of `binary`, `max` and `min` with any count of arguments, `msgcat` with the locale of the environment, and the error texts of an ensemble. The Tcl suite passes 38,801 tests of 8.6.16 in all 152 files, and 12,712 tests of the 37 core files of 9.1.0.
+- **Each night:** a job runs the benchmarks and opens an issue when a task is slower two nights in a row, and a job runs the Tcl suites of 8.6, 9.0, and 9.1 and keeps the counts.
+- **Docs:** a new first screen of the site, a page for each debugging tool, the guide Translations, and one form for command text on each page.
+
+Known limits:
+
+- `ztcl build` with no arguments does not read the project file yet: give it the script and `--embed` for each folder of the project. The README of a new project says otherwise.
+- `ztcl build --aot` needs a runner from `zig build -Daot-region`, and `ztcl::vm image fetch` needs a runner from `zig build -Dvm-fetch`. The released programs have neither.
+- `lsort -indices` with `-stride` gives one index for each group, where Tcl gives each index of the group.
+- The guest network of `ztcl::vm` on Windows and the shell with the new completion menu are not in this release.
+
 ## v1.0.0-beta.5 (2026-11-30)
 
 Binary data with no string copy, projects with `ztcl init` and `ztcl run`, `clock` as in tclsh, and the first steps of code compiled ahead of time.
