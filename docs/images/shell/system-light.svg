@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 848 267" width="848" height="267" role="img">
+<rect width="848" height="267" rx="6" fill="#f7f3ea"/>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" xml:space="preserve">
+<text x="10" y="24" fill="#2f6f9f" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">%</text>
+<text x="28" y="24" fill="#2f6f9f" textLength="27" lengthAdjust="spacingAndGlyphs" font-weight="bold">:ps</text>
+<text x="10" y="43" fill="#a39d8f" textLength="36" lengthAdjust="spacingAndGlyphs">NODE</text>
+<text x="316" y="43" fill="#a39d8f" textLength="45" lengthAdjust="spacingAndGlyphs">STATE</text>
+<text x="424" y="43" fill="#a39d8f" textLength="27" lengthAdjust="spacingAndGlyphs">USE</text>
+<text x="532" y="43" fill="#a39d8f" textLength="27" lengthAdjust="spacingAndGlyphs">MEM</text>
+<text x="568" y="43" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">/</text>
+<text x="586" y="43" fill="#a39d8f" textLength="45" lengthAdjust="spacingAndGlyphs">LIMIT</text>
+<text x="694" y="43" fill="#a39d8f" textLength="36" lengthAdjust="spacingAndGlyphs">CAPS</text>
+<text x="10" y="62" fill="#2f6f9f" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">●</text>
+<text x="28" y="62" fill="#2f6f9f" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold">main</text>
+<text x="316" y="62" fill="#8a857a" textLength="36" lengthAdjust="spacingAndGlyphs">here</text>
+<text x="424" y="62" fill="#8a3fa0" textLength="45" lengthAdjust="spacingAndGlyphs">12.4k</text>
+<text x="478" y="62" fill="#8a3fa0" textLength="18" lengthAdjust="spacingAndGlyphs">cu</text>
+<text x="532" y="62" fill="#2b2a27" textLength="27" lengthAdjust="spacingAndGlyphs">3.1</text>
+<text x="568" y="62" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">/</text>
+<text x="586" y="62" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">64</text>
+<text x="613" y="62" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">MB</text>
+<text x="694" y="62" fill="#8a5a00" textLength="36" lengthAdjust="spacingAndGlyphs">file</text>
+<text x="739" y="62" fill="#8a5a00" textLength="54" lengthAdjust="spacingAndGlyphs">socket</text>
+<text x="10" y="81" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">├─</text>
+<text x="37" y="81" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">◆</text>
+<text x="55" y="81" fill="#2b2a27" textLength="54" lengthAdjust="spacingAndGlyphs">child1</text>
+<text x="127" y="81" fill="#2b2a27" textLength="72" lengthAdjust="spacingAndGlyphs">(interp)</text>
+<text x="316" y="81" fill="#8a857a" textLength="36" lengthAdjust="spacingAndGlyphs">idle</text>
+<text x="424" y="81" fill="#8a3fa0" textLength="27" lengthAdjust="spacingAndGlyphs">102</text>
+<text x="460" y="81" fill="#8a3fa0" textLength="18" lengthAdjust="spacingAndGlyphs">cu</text>
+<text x="532" y="81" fill="#2b2a27" textLength="27" lengthAdjust="spacingAndGlyphs">0.2</text>
+<text x="568" y="81" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">/</text>
+<text x="586" y="81" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">8</text>
+<text x="604" y="81" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">MB</text>
+<text x="694" y="81" fill="#8a5a00" textLength="36" lengthAdjust="spacingAndGlyphs">none</text>
+<text x="10" y="100" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">├─</text>
+<text x="37" y="100" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">◆</text>
+<text x="55" y="100" fill="#2b2a27" textLength="63" lengthAdjust="spacingAndGlyphs">worker3</text>
+<text x="136" y="100" fill="#2b2a27" textLength="72" lengthAdjust="spacingAndGlyphs">(thread)</text>
+<text x="316" y="100" fill="#2e7d4f" textLength="27" lengthAdjust="spacingAndGlyphs">run</text>
+<text x="424" y="100" fill="#8a3fa0" textLength="45" lengthAdjust="spacingAndGlyphs">88.0k</text>
+<text x="478" y="100" fill="#8a3fa0" textLength="36" lengthAdjust="spacingAndGlyphs">cu/s</text>
+<text x="532" y="100" fill="#2b2a27" textLength="27" lengthAdjust="spacingAndGlyphs">6.4</text>
+<text x="568" y="100" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">/</text>
+<text x="586" y="100" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">32</text>
+<text x="613" y="100" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">MB</text>
+<text x="694" y="100" fill="#8a5a00" textLength="54" lengthAdjust="spacingAndGlyphs">socket</text>
+<text x="10" y="119" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="37" y="119" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">└─</text>
+<text x="64" y="119" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">◆</text>
+<text x="82" y="119" fill="#2b2a27" textLength="63" lengthAdjust="spacingAndGlyphs">sandbox</text>
+<text x="163" y="119" fill="#2b2a27" textLength="72" lengthAdjust="spacingAndGlyphs">(interp)</text>
+<text x="316" y="119" fill="#8a857a" textLength="36" lengthAdjust="spacingAndGlyphs">wait</text>
+<text x="424" y="119" fill="#8a3fa0" textLength="36" lengthAdjust="spacingAndGlyphs">1.2k</text>
+<text x="469" y="119" fill="#8a3fa0" textLength="18" lengthAdjust="spacingAndGlyphs">cu</text>
+<text x="532" y="119" fill="#2b2a27" textLength="27" lengthAdjust="spacingAndGlyphs">0.4</text>
+<text x="568" y="119" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">/</text>
+<text x="586" y="119" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">4</text>
+<text x="604" y="119" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">MB</text>
+<text x="694" y="119" fill="#8a5a00" textLength="36" lengthAdjust="spacingAndGlyphs">none</text>
+<text x="10" y="138" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">├─</text>
+<text x="37" y="138" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">◆</text>
+<text x="55" y="138" fill="#2b2a27" textLength="54" lengthAdjust="spacingAndGlyphs">crunch</text>
+<text x="127" y="138" fill="#2b2a27" textLength="90" lengthAdjust="spacingAndGlyphs">(isolated)</text>
+<text x="316" y="138" fill="#2e7d4f" textLength="27" lengthAdjust="spacingAndGlyphs">run</text>
+<text x="424" y="138" fill="#8a3fa0" textLength="36" lengthAdjust="spacingAndGlyphs">410k</text>
+<text x="469" y="138" fill="#8a3fa0" textLength="36" lengthAdjust="spacingAndGlyphs">cu/s</text>
+<text x="532" y="138" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">21</text>
+<text x="559" y="138" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">/</text>
+<text x="577" y="138" fill="#2b2a27" textLength="27" lengthAdjust="spacingAndGlyphs">128</text>
+<text x="613" y="138" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">MB</text>
+<text x="694" y="138" fill="#8a5a00" textLength="36" lengthAdjust="spacingAndGlyphs">none</text>
+<text x="10" y="157" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">├─</text>
+<text x="37" y="157" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">▣</text>
+<text x="55" y="157" fill="#2b2a27" textLength="27" lengthAdjust="spacingAndGlyphs">vm1</text>
+<text x="100" y="157" fill="#2b2a27" textLength="27" lengthAdjust="spacingAndGlyphs">(vm</text>
+<text x="136" y="157" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="154" y="157" fill="#2b2a27" textLength="99" lengthAdjust="spacingAndGlyphs">ztcl-guest)</text>
+<text x="316" y="157" fill="#2e7d4f" textLength="27" lengthAdjust="spacingAndGlyphs">run</text>
+<text x="424" y="157" fill="#8a3fa0" textLength="9" lengthAdjust="spacingAndGlyphs">1</text>
+<text x="442" y="157" fill="#8a3fa0" textLength="27" lengthAdjust="spacingAndGlyphs">cpu</text>
+<text x="532" y="157" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">96</text>
+<text x="559" y="157" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">/</text>
+<text x="577" y="157" fill="#2b2a27" textLength="27" lengthAdjust="spacingAndGlyphs">256</text>
+<text x="613" y="157" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">MB</text>
+<text x="694" y="157" fill="#8a5a00" textLength="27" lengthAdjust="spacingAndGlyphs">net</text>
+<text x="730" y="157" fill="#8a5a00" textLength="27" lengthAdjust="spacingAndGlyphs">nat</text>
+<text x="10" y="176" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">└─</text>
+<text x="37" y="176" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">◇</text>
+<text x="55" y="176" fill="#2b2a27" textLength="90" lengthAdjust="spacingAndGlyphs">image.wasm</text>
+<text x="163" y="176" fill="#2b2a27" textLength="54" lengthAdjust="spacingAndGlyphs">(wasm)</text>
+<text x="316" y="176" fill="#8a857a" textLength="36" lengthAdjust="spacingAndGlyphs">idle</text>
+<text x="424" y="176" fill="#8a3fa0" textLength="36" lengthAdjust="spacingAndGlyphs">3.1M</text>
+<text x="469" y="176" fill="#8a3fa0" textLength="36" lengthAdjust="spacingAndGlyphs">fuel</text>
+<text x="532" y="176" fill="#2b2a27" textLength="27" lengthAdjust="spacingAndGlyphs">2.0</text>
+<text x="568" y="176" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">/</text>
+<text x="586" y="176" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">16</text>
+<text x="613" y="176" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">MB</text>
+<text x="694" y="176" fill="#8a5a00" textLength="36" lengthAdjust="spacingAndGlyphs">wasi</text>
+<rect x="100" y="200" width="9" height="19" fill="#2b2a27"/>
+<text x="10" y="214" fill="#2f6f9f" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">%</text>
+<text x="28" y="214" fill="#2f6f9f" textLength="54" lengthAdjust="spacingAndGlyphs" font-weight="bold">:enter</text>
+<text x="91" y="214" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">w</text>
+<text x="631" y="214" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">◔</text>
+<text x="649" y="214" fill="#a39d8f" textLength="45" lengthAdjust="spacingAndGlyphs">12.4k</text>
+<text x="703" y="214" fill="#a39d8f" textLength="18" lengthAdjust="spacingAndGlyphs">cu</text>
+<text x="730" y="214" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="748" y="214" fill="#a39d8f" textLength="54" lengthAdjust="spacingAndGlyphs">3.1/64</text>
+<text x="811" y="214" fill="#a39d8f" textLength="18" lengthAdjust="spacingAndGlyphs">MB</text>
+<rect x="73" y="219" width="450" height="19" fill="#d3e3ef"/>
+<text x="82" y="233" fill="#2f6f9f" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">:</text>
+<text x="100" y="233" fill="#d06a00" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">w</text>
+<text x="109" y="233" fill="#2b2a27" textLength="54" lengthAdjust="spacingAndGlyphs" font-weight="bold">orker3</text>
+<text x="199" y="233" fill="#2b2a27" textLength="54" lengthAdjust="spacingAndGlyphs">thread</text>
+<text x="262" y="233" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="280" y="233" fill="#2b2a27" textLength="36" lengthAdjust="spacingAndGlyphs">eval</text>
+<text x="325" y="233" fill="#2b2a27" textLength="63" lengthAdjust="spacingAndGlyphs">through</text>
+<text x="397" y="233" fill="#2b2a27" textLength="108" lengthAdjust="spacingAndGlyphs">thread::send</text>
+<rect x="73" y="238" width="450" height="19" fill="#ebe5d6"/>
+<text x="82" y="252" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">a</text>
+<text x="100" y="252" fill="#a39d8f" textLength="63" lengthAdjust="spacingAndGlyphs">context</text>
+<text x="172" y="252" fill="#a39d8f" textLength="45" lengthAdjust="spacingAndGlyphs">never</text>
+<text x="226" y="252" fill="#a39d8f" textLength="45" lengthAdjust="spacingAndGlyphs">gains</text>
+<text x="280" y="252" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">a</text>
+<text x="298" y="252" fill="#a39d8f" textLength="90" lengthAdjust="spacingAndGlyphs">capability</text>
+</g>
+</svg>

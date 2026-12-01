@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 848 305" width="848" height="305" role="img">
+<rect width="848" height="305" rx="6" fill="#1d1c1a"/>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" xml:space="preserve">
+<rect x="10" y="10" width="9" height="19" fill="#2a2926"/>
+<rect x="298" y="10" width="540" height="19" fill="#2a2926"/>
+<text x="19" y="24" fill="#c3a6ff" textLength="9" lengthAdjust="spacingAndGlyphs">✦</text>
+<text x="37" y="24" fill="#c3a6ff" textLength="27" lengthAdjust="spacingAndGlyphs">The</text>
+<text x="73" y="24" fill="#c3a6ff" textLength="45" lengthAdjust="spacingAndGlyphs">first</text>
+<text x="127" y="24" fill="#c3a6ff" textLength="72" lengthAdjust="spacingAndGlyphs">question</text>
+<text x="208" y="24" fill="#c3a6ff" textLength="18" lengthAdjust="spacingAndGlyphs">to</text>
+<text x="235" y="24" fill="#c3a6ff" textLength="9" lengthAdjust="spacingAndGlyphs">a</text>
+<text x="253" y="24" fill="#c3a6ff" textLength="45" lengthAdjust="spacingAndGlyphs">model</text>
+<rect x="10" y="29" width="828" height="19" fill="#2a2926"/>
+<rect x="10" y="48" width="9" height="19" fill="#2a2926"/>
+<rect x="649" y="48" width="189" height="19" fill="#2a2926"/>
+<text x="19" y="62" fill="#e8e4da" textLength="27" lengthAdjust="spacingAndGlyphs">The</text>
+<text x="55" y="62" fill="#e8e4da" textLength="45" lengthAdjust="spacingAndGlyphs">shell</text>
+<text x="109" y="62" fill="#e8e4da" textLength="45" lengthAdjust="spacingAndGlyphs">sends</text>
+<text x="163" y="62" fill="#e8e4da" textLength="36" lengthAdjust="spacingAndGlyphs">this</text>
+<text x="208" y="62" fill="#e8e4da" textLength="18" lengthAdjust="spacingAndGlyphs">to</text>
+<text x="235" y="62" fill="#e8e4da" textLength="27" lengthAdjust="spacingAndGlyphs">the</text>
+<text x="271" y="62" fill="#e8e4da" textLength="63" lengthAdjust="spacingAndGlyphs">program</text>
+<text x="343" y="62" fill="#e8e4da" textLength="18" lengthAdjust="spacingAndGlyphs">of</text>
+<text x="370" y="62" fill="#e8e4da" textLength="36" lengthAdjust="spacingAndGlyphs">your</text>
+<text x="415" y="62" fill="#e8e4da" textLength="72" lengthAdjust="spacingAndGlyphs">setting,</text>
+<text x="496" y="62" fill="#e8e4da" textLength="27" lengthAdjust="spacingAndGlyphs">and</text>
+<text x="532" y="62" fill="#e8e4da" textLength="63" lengthAdjust="spacingAndGlyphs">nothing</text>
+<text x="604" y="62" fill="#e8e4da" textLength="45" lengthAdjust="spacingAndGlyphs">more:</text>
+<rect x="10" y="67" width="828" height="19" fill="#2a2926"/>
+<rect x="10" y="86" width="27" height="19" fill="#2a2926"/>
+<rect x="109" y="86" width="36" height="19" fill="#2a2926"/>
+<rect x="712" y="86" width="126" height="19" fill="#2a2926"/>
+<text x="37" y="100" fill="#7fb4e0" textLength="72" lengthAdjust="spacingAndGlyphs" font-weight="bold">provider</text>
+<text x="145" y="100" fill="#e8e4da" textLength="9" lengthAdjust="spacingAndGlyphs">a</text>
+<text x="163" y="100" fill="#e8e4da" textLength="45" lengthAdjust="spacingAndGlyphs">local</text>
+<text x="217" y="100" fill="#e8e4da" textLength="72" lengthAdjust="spacingAndGlyphs">program:</text>
+<text x="298" y="100" fill="#e8e4da" textLength="54" lengthAdjust="spacingAndGlyphs">ollama</text>
+<text x="361" y="100" fill="#e8e4da" textLength="27" lengthAdjust="spacingAndGlyphs">run</text>
+<text x="397" y="100" fill="#e8e4da" textLength="117" lengthAdjust="spacingAndGlyphs">qwen2.5-coder</text>
+<text x="523" y="100" fill="#e8e4da" textLength="45" lengthAdjust="spacingAndGlyphs">(JSON</text>
+<text x="577" y="100" fill="#e8e4da" textLength="45" lengthAdjust="spacingAndGlyphs">lines</text>
+<text x="631" y="100" fill="#e8e4da" textLength="18" lengthAdjust="spacingAndGlyphs">on</text>
+<text x="658" y="100" fill="#e8e4da" textLength="54" lengthAdjust="spacingAndGlyphs">stdin)</text>
+<rect x="10" y="105" width="27" height="19" fill="#2a2926"/>
+<rect x="73" y="105" width="72" height="19" fill="#2a2926"/>
+<rect x="172" y="105" width="666" height="19" fill="#2a2926"/>
+<text x="37" y="119" fill="#7fb4e0" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold">kind</text>
+<text x="145" y="119" fill="#e8e4da" textLength="27" lengthAdjust="spacingAndGlyphs">ask</text>
+<rect x="10" y="124" width="27" height="19" fill="#2a2926"/>
+<rect x="82" y="124" width="63" height="19" fill="#2a2926"/>
+<rect x="658" y="124" width="180" height="19" fill="#2a2926"/>
+<text x="37" y="138" fill="#7fb4e0" textLength="45" lengthAdjust="spacingAndGlyphs" font-weight="bold">words</text>
+<text x="145" y="138" fill="#e8e4da" textLength="45" lengthAdjust="spacingAndGlyphs">every</text>
+<text x="199" y="138" fill="#e8e4da" textLength="36" lengthAdjust="spacingAndGlyphs">word</text>
+<text x="244" y="138" fill="#e8e4da" textLength="18" lengthAdjust="spacingAndGlyphs">of</text>
+<text x="271" y="138" fill="#e8e4da" textLength="9" lengthAdjust="spacingAndGlyphs">a</text>
+<text x="289" y="138" fill="#e8e4da" textLength="36" lengthAdjust="spacingAndGlyphs">file</text>
+<text x="334" y="138" fill="#e8e4da" textLength="36" lengthAdjust="spacingAndGlyphs">that</text>
+<text x="379" y="138" fill="#e8e4da" textLength="27" lengthAdjust="spacingAndGlyphs">has</text>
+<text x="415" y="138" fill="#e8e4da" textLength="9" lengthAdjust="spacingAndGlyphs">a</text>
+<text x="433" y="138" fill="#e8e4da" textLength="54" lengthAdjust="spacingAndGlyphs">digit,</text>
+<text x="496" y="138" fill="#e8e4da" textLength="63" lengthAdjust="spacingAndGlyphs">sorted,</text>
+<text x="568" y="138" fill="#e8e4da" textLength="18" lengthAdjust="spacingAndGlyphs">no</text>
+<text x="595" y="138" fill="#e8e4da" textLength="63" lengthAdjust="spacingAndGlyphs">repeats</text>
+<rect x="10" y="143" width="27" height="19" fill="#2a2926"/>
+<rect x="82" y="143" width="63" height="19" fill="#2a2926"/>
+<rect x="577" y="143" width="261" height="19" fill="#2a2926"/>
+<text x="37" y="157" fill="#7fb4e0" textLength="45" lengthAdjust="spacingAndGlyphs" font-weight="bold">names</text>
+<text x="145" y="157" fill="#e8e4da" textLength="81" lengthAdjust="spacingAndGlyphs">variables</text>
+<text x="235" y="157" fill="#e8e4da" textLength="18" lengthAdjust="spacingAndGlyphs">f,</text>
+<text x="262" y="157" fill="#e8e4da" textLength="45" lengthAdjust="spacingAndGlyphs">words</text>
+<text x="316" y="157" fill="#e8e4da" textLength="9" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="334" y="157" fill="#e8e4da" textLength="45" lengthAdjust="spacingAndGlyphs">procs</text>
+<text x="388" y="157" fill="#e8e4da" textLength="45" lengthAdjust="spacingAndGlyphs">count</text>
+<text x="442" y="157" fill="#e8e4da" textLength="9" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="460" y="157" fill="#e8e4da" textLength="72" lengthAdjust="spacingAndGlyphs">packages</text>
+<text x="541" y="157" fill="#e8e4da" textLength="36" lengthAdjust="spacingAndGlyphs">none</text>
+<rect x="10" y="162" width="27" height="19" fill="#2a2926"/>
+<rect x="118" y="162" width="27" height="19" fill="#2a2926"/>
+<rect x="388" y="162" width="450" height="19" fill="#2a2926"/>
+<text x="37" y="176" fill="#7fb4e0" textLength="81" lengthAdjust="spacingAndGlyphs" font-weight="bold">reference</text>
+<text x="145" y="176" fill="#e8e4da" textLength="54" lengthAdjust="spacingAndGlyphs">lsort,</text>
+<text x="208" y="176" fill="#e8e4da" textLength="72" lengthAdjust="spacingAndGlyphs">lsearch,</text>
+<text x="289" y="176" fill="#e8e4da" textLength="54" lengthAdjust="spacingAndGlyphs">split,</text>
+<text x="352" y="176" fill="#e8e4da" textLength="36" lengthAdjust="spacingAndGlyphs">read</text>
+<rect x="10" y="181" width="27" height="19" fill="#2a2926"/>
+<rect x="91" y="181" width="54" height="19" fill="#2a2926"/>
+<rect x="550" y="181" width="288" height="19" fill="#2a2926"/>
+<text x="37" y="195" fill="#7fb4e0" textLength="54" lengthAdjust="spacingAndGlyphs" font-weight="bold">values</text>
+<text x="145" y="195" fill="#e8e4da" textLength="45" lengthAdjust="spacingAndGlyphs">none:</text>
+<text x="199" y="195" fill="#e8e4da" textLength="18" lengthAdjust="spacingAndGlyphs">no</text>
+<text x="226" y="195" fill="#e8e4da" textLength="45" lengthAdjust="spacingAndGlyphs">value</text>
+<text x="280" y="195" fill="#e8e4da" textLength="18" lengthAdjust="spacingAndGlyphs">of</text>
+<text x="307" y="195" fill="#e8e4da" textLength="9" lengthAdjust="spacingAndGlyphs">a</text>
+<text x="325" y="195" fill="#e8e4da" textLength="72" lengthAdjust="spacingAndGlyphs">variable</text>
+<text x="406" y="195" fill="#e8e4da" textLength="54" lengthAdjust="spacingAndGlyphs">leaves</text>
+<text x="469" y="195" fill="#e8e4da" textLength="27" lengthAdjust="spacingAndGlyphs">the</text>
+<text x="505" y="195" fill="#e8e4da" textLength="45" lengthAdjust="spacingAndGlyphs">shell</text>
+<rect x="10" y="200" width="828" height="19" fill="#2a2926"/>
+<rect x="10" y="219" width="9" height="19" fill="#2a2926"/>
+<rect x="721" y="219" width="117" height="19" fill="#2a2926"/>
+<text x="19" y="233" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">Each</text>
+<text x="64" y="233" fill="#6f6a61" textLength="54" lengthAdjust="spacingAndGlyphs">answer</text>
+<text x="127" y="233" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">has</text>
+<text x="163" y="233" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">the</text>
+<text x="199" y="233" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">mark</text>
+<text x="244" y="233" fill="#6f6a61" textLength="18" lengthAdjust="spacingAndGlyphs">✦.</text>
+<text x="271" y="233" fill="#6f6a61" textLength="18" lengthAdjust="spacingAndGlyphs">It</text>
+<text x="298" y="233" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">goes</text>
+<text x="343" y="233" fill="#6f6a61" textLength="18" lengthAdjust="spacingAndGlyphs">in</text>
+<text x="370" y="233" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">the</text>
+<text x="406" y="233" fill="#6f6a61" textLength="54" lengthAdjust="spacingAndGlyphs">editor</text>
+<text x="469" y="233" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">and</text>
+<text x="505" y="233" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">runs</text>
+<text x="550" y="233" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">only</text>
+<text x="595" y="233" fill="#6f6a61" textLength="18" lengthAdjust="spacingAndGlyphs">on</text>
+<text x="622" y="233" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">your</text>
+<text x="667" y="233" fill="#6f6a61" textLength="54" lengthAdjust="spacingAndGlyphs">Enter.</text>
+<rect x="10" y="238" width="9" height="19" fill="#2a2926"/>
+<rect x="577" y="238" width="261" height="19" fill="#2a2926"/>
+<text x="19" y="252" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">The</text>
+<text x="55" y="252" fill="#6f6a61" textLength="63" lengthAdjust="spacingAndGlyphs">setting</text>
+<text x="127" y="252" fill="#6f6a61" textLength="45" lengthAdjust="spacingAndGlyphs">stays</text>
+<text x="181" y="252" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">off</text>
+<text x="217" y="252" fill="#6f6a61" textLength="45" lengthAdjust="spacingAndGlyphs">until</text>
+<text x="271" y="252" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">you</text>
+<text x="307" y="252" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">say</text>
+<text x="343" y="252" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">yes;</text>
+<text x="388" y="252" fill="#6f6a61" textLength="63" lengthAdjust="spacingAndGlyphs">scripts</text>
+<text x="460" y="252" fill="#6f6a61" textLength="45" lengthAdjust="spacingAndGlyphs">never</text>
+<text x="514" y="252" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">see</text>
+<text x="550" y="252" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">it.</text>
+<rect x="10" y="257" width="828" height="19" fill="#2a2926"/>
+<text x="19" y="290" fill="#7fb4e0" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">Y</text>
+<text x="37" y="290" fill="#6f6a61" textLength="45" lengthAdjust="spacingAndGlyphs">send,</text>
+<text x="91" y="290" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">and</text>
+<text x="127" y="290" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">ask</text>
+<text x="163" y="290" fill="#6f6a61" textLength="18" lengthAdjust="spacingAndGlyphs">me</text>
+<text x="190" y="290" fill="#6f6a61" textLength="18" lengthAdjust="spacingAndGlyphs">no</text>
+<text x="217" y="290" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">more</text>
+<text x="271" y="290" fill="#7fb4e0" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">O</text>
+<text x="289" y="290" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">send</text>
+<text x="334" y="290" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">this</text>
+<text x="379" y="290" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">one</text>
+<text x="424" y="290" fill="#7fb4e0" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">N</text>
+<text x="442" y="290" fill="#6f6a61" textLength="18" lengthAdjust="spacingAndGlyphs">no</text>
+<text x="478" y="290" fill="#7fb4e0" textLength="18" lengthAdjust="spacingAndGlyphs" font-weight="bold">F1</text>
+<text x="505" y="290" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">how</text>
+<text x="541" y="290" fill="#6f6a61" textLength="18" lengthAdjust="spacingAndGlyphs">it</text>
+<text x="568" y="290" fill="#6f6a61" textLength="45" lengthAdjust="spacingAndGlyphs">works</text>
+</g>
+</svg>

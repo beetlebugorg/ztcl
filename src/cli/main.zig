@@ -1095,6 +1095,16 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
 
     var in_buf: [1 << 16]u8 = undefined;
     var in_r: Io.File.Reader = .init(tcl.sys.stdFile(.stdin()), io, &in_buf);
+    // `ztcl --shell-shots DIR`: the pictures of the design of the shell
+    // (docs/dev/shell-design.md), with no terminal.
+    if (setup == null and args.len == 3 and std.mem.eql(u8, args[1], "--shell-shots")) {
+        const cwd = Io.Dir.cwd();
+        cwd.createDirPath(io, args[2]) catch {};
+        var dir = try cwd.openDir(io, args[2], .{});
+        defer dir.close(io);
+        try tcl.shell_design.writeShots(arena, io, dir);
+        return;
+    }
     // `ztcl top PID|ADDRESS`: one snapshot of the observe service of a
     // program (`topcmd.zig`).
     if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "top")) {
