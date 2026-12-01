@@ -1,13 +1,14 @@
 #!/bin/sh
 # Checks the writers of boot images (src/image/) with the tools of the
 # system: fsck.fat reads the FAT32 partition, sfdisk reads the MBR, mcopy
-# of mtools copies each file out to compare with the input, and
-# unsquashfs reads the squashfs root.
+# of mtools copies each file out to compare with the input, unsquashfs
+# reads the squashfs root, and veritysetup checks the dm-verity tree of
+# the root.
 #
 #   tests/image-writers.sh
 #
-# It needs dosfstools, mtools, squashfs-tools, and util-linux (sfdisk), on
-# Linux.
+# It needs dosfstools, mtools, squashfs-tools, cryptsetup-bin
+# (veritysetup), and util-linux (sfdisk), on Linux.
 # SPDX-License-Identifier: BSD-2-Clause
 set -eu
 dir=$(mktemp -d)
@@ -43,4 +44,21 @@ diff -r "$dir/disk.img.sqfs.files" "$dir/root"
 test "$(stat -c %a "$dir/root/bin/ztk")" = 755
 test "$(stat -c %a "$dir/root/app/boot.conf")" = 600
 test "$(stat -c %a "$dir/root/fonts")" = 700
-echo "image-writers: the partition, the table, the root, and each file are good"
+
+# The tree: veritysetup reads each block of the root and of the tree, up
+# to the root hash. A changed block of the data fails.
+read -r root salt offset blocks < "$dir/disk.img.verity.txt"
+check() {
+    veritysetup verify --no-superblock --hash=sha256 --data-block-size=4096 \
+        --hash-block-size=4096 --data-blocks="$blocks" --hash-offset="$offset" \
+        --salt="$salt" "$1" "$1" "$root"
+}
+check "$dir/disk.img.verity"
+cmp -n "$offset" "$dir/disk.img.sqfs" "$dir/disk.img.verity"
+cp "$dir/disk.img.verity" "$dir/bad.verity"
+printf 'x' | dd of="$dir/bad.verity" bs=1 seek=5000 conv=notrunc 2> /dev/null
+if check "$dir/bad.verity" 2> /dev/null; then
+    echo "image-writers: veritysetup passed a changed block" >&2
+    exit 1
+fi
+echo "image-writers: the partition, the table, the root, its tree, and each file are good"
