@@ -23,6 +23,13 @@
 //! the file of `--base`, of ZTCL_COMPONENT, or
 //! `../lib/ztcl.component.wasm` next to the folder of the program.
 //!
+//! `ztcl build` with no script and no `-o`, in the folder of a project,
+//! builds the project of `ztcl.project` (runcmd.zig reads it): `main` is
+//! the script, each path of `files` and `data` is an `--embed`, `allow`
+//! and `tcl` are the defaults of `--allow` and `--tcl`, and the program
+//! is `build/NAME` (`build/NAME.exe` for Windows). So the program has the
+//! files that `ztcl run` gives the same script.
+//!
 //! `--aot` adds the tier 1 machine code of the procs of the scripts, and
 //! of the embedded files with the extension .tcl, to the code region of
 //! the runtime (`src/cli/buildaot.zig`). The runtime is a build of
@@ -40,10 +47,12 @@ const std = @import("std");
 const Io = std.Io;
 const tcl = @import("ztcl");
 const wb = tcl.wasmbundle;
+const runcmd = tcl.runcmd;
 
 pub const usage =
     \\usage: ztcl build [--target T] [--runtime FILE] [--allow LIST] [--root PATH] [--no-jit] [--aot]
     \\                  [--tcl 8.6] [--compress] [--embed PATH]... -o OUT script.tcl...
+    \\       ztcl build [--target T] [--aot]         in the folder of a project: build/NAME from ztcl.project
     \\       ztcl build --strip [--keep LIST] [--drop-module LIST] [--trust-scan] [--check] [--profile]
     \\                  [--test FILE]... [--strip-manifest FILE] [--src DIR] [other options] -o OUT script.tcl...
     \\       ztcl build --wasm [--base ztcl.wasm] [--tcl 8.6] [--embed PATH]... -o OUT.wasm script.tcl...
@@ -63,6 +72,7 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
     var scripts: std.ArrayList([]const u8) = .empty;
     var nat: Native = .{};
     var strip: stripbuild.Flags = .{};
+    var tcl_given = false;
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
         const arg: []const u8 = args[i];
@@ -100,6 +110,7 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
             nat.aot_layout = args[i];
         } else if (std.mem.eql(u8, arg, "--tcl") and has_value) {
             i += 1;
+            tcl_given = true;
             nat.tcl = tcl.interp.TclVersion.parse(args[i]) orelse {
                 try out.writeAll("ztcl build: --tcl needs 8.6 or 9.1\n");
                 return 2;
@@ -113,6 +124,38 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
             try out.writeAll(usage);
             return 2;
         } else try scripts.append(a, arg);
+    }
+    // The project of this folder, with no script and no -o.
+    if (output == null and scripts.items.len == 0 and !wasm and !component and !strip.on) {
+        const cwd0 = Io.Dir.cwd();
+        if (cwd0.access(io, runcmd.file_name, .{})) |_| {
+            const proj = try runcmd.readProject(io, a, cwd0, "ztcl build", out) orelse return 1;
+            if (proj.kind == .library) {
+                try out.writeAll("ztcl build: a library has no main to build: build a program that uses it\n");
+                return 2;
+            }
+            const main = proj.main orelse {
+                try out.writeAll("ztcl build: ztcl.project has no key main\n");
+                return 2;
+            };
+            if (proj.requires.len > 0 or proj.net != null or proj.limits.len > 0) {
+                try out.writeAll("ztcl build: ztcl build does not yet apply the keys requires, net, and limits\n");
+                return 2;
+            }
+            try scripts.append(a, main);
+            for ([_][]const []const u8{ proj.files, proj.data }) |list| for (list) |path| try embeds.append(a, path);
+            if (nat.allow.len == 0) nat.allow = try std.mem.join(a, ",", proj.allow);
+            if (!tcl_given) if (proj.tcl) |v| {
+                nat.tcl = v;
+            };
+            const target = nat.target orelse bn.hostTarget();
+            const exe = if (std.mem.indexOf(u8, target, "windows") != null) ".exe" else "";
+            cwd0.createDirPath(io, "build") catch |e| {
+                try out.print("ztcl build: build: {s}\n", .{@errorName(e)});
+                return 1;
+            };
+            output = try std.fmt.allocPrint(a, "build/{s}{s}", .{ proj.name orelse "main", exe });
+        } else |_| {}
     }
     if (output == null or scripts.items.len == 0) {
         try out.writeAll(usage);

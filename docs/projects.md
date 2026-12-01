@@ -54,6 +54,18 @@ hello, you
 
 A library has no `main`: run a script of it with `ztcl FILE`. The keys `requires`, `net`, and `limits` are errors of `ztcl run` until the dependencies, the network policy, and the limits of a project come.
 
+## How ztcl build works in a project
+
+`ztcl build` with no script and no `-o`, in the folder of a project, builds the project: `main` is the script, each path of `files` and `data` goes into the program as with `--embed`, and `allow` and `tcl` are the defaults of `--allow` and `--tcl`. The program is `build/NAME`, or `build/NAME.exe` for Windows:
+
+```sh
+ztcl build                  # build/hello for this computer
+ztcl build --target x86_64-linux-musl
+./build/hello               # prints what `ztcl run` prints
+```
+
+`--target`, `--aot`, `--allow`, and `--tcl` work as in the full form; `--allow` and `--tcl` replace the values of the project file. A library has no program to build, and `requires`, `net`, and `limits` are errors here too.
+
 ## A library
 
 ```text
@@ -146,4 +158,4 @@ A key that ztcl does not know, a key given two times, and a key of another kind 
 
 ## Next
 
-The dependencies of `requires` come next, then [`ztcl build`](build.md) from the project file.
+The dependencies of `requires` come next.
