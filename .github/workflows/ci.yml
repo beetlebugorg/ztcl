@@ -213,6 +213,15 @@ jobs:
           printf 'puts hello\n' > "$RUNNER_TEMP/h.tcl"
           { echo first; zig-out/bin/ztcl "$RUNNER_TEMP/h.tcl"; echo last; } > "$RUNNER_TEMP/h.out"
           test "$(tr -d '\r' < "$RUNNER_TEMP/h.out" | tr '\n' ' ')" = "first hello last "
+      # A Debug program keeps the JIT slots in its .bss, so a stack trace
+      # through JIT code stays fast (issue 1117), and the JIT run of an
+      # allocating script takes at most 3 times the run with no JIT.
+      - name: The speed of a Debug program with the JIT
+        if: runner.os == 'Linux'
+        run: |
+          ulimit -v 6000000
+          size -A zig-out/bin/ztcl | awk '$1 == ".bss.ztcl_jit" {s = $2} END {print ".bss.ztcl_jit", s + 0; exit !(s >= 268435456)}'
+          tests/debug-jit-speed.sh zig-out/bin/ztcl
       # The AOT target of tier 1 gives the bytes of the JIT, with no address
       # of the process, on x86-64 (docs/dev/aot-tasks/, task 05).
       - name: Check the AOT code of tier 1

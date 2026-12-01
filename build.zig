@@ -62,6 +62,13 @@ pub fn build(b: *std.Build) void {
     const jit_on = (b.option(bool, "jit", "Build the JIT compiler") orelse jit_backend) and !features_table.listHas(drop, "jit");
     gc_options.addOption(bool, "jit", jit_on);
     lib_options.addOption(bool, "jit", jit_on);
+    // The slots of the JIT in the .bss of a Debug build on Linux
+    // (src/jit/mem.zig): a stack trace through JIT code stays fast. The
+    // runner of a guest image turns them off, since a guest of 256 MB has
+    // no room for 256 MiB of .bss.
+    const jit_space = b.option(bool, "jit-space", "Keep the JIT slots in the .bss of a Debug build on Linux (default true)") orelse true;
+    gc_options.addOption(bool, "jit_space", jit_space);
+    lib_options.addOption(bool, "jit_space", jit_space);
     // `-Djit_bug=true` plants a known bug: the `bin_vv` template of tier 1
     // skips its overflow check. The test of the fuzzer uses it.
     const jit_bug = b.option(bool, "jit_bug", "Plant a known bug in tier 1 for the fuzzer test") orelse false;
