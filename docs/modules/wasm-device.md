@@ -265,8 +265,8 @@ The interface `info` of [wit/device/info.wit](../../wit/device/info.wit): each i
 
 | Enum | Values |
 |---|---|
-| `battery-state` | `charging` 0, `full` 1, `unplugged` 2, `unknown` 3 |
-| `network-type` | `wifi` 0, `cellular` 1, `ethernet` 2, `none` 3 |
+| `battery-status` | `charging` 0, `full` 1, `unplugged` 2, `unknown` 3 |
+| `network-kind` | `wifi` 0, `cellular` 1, `ethernet` 2, `none` 3 |
 | `haptic-kind` | `light` 0, `medium` 1, `heavy` 2, `success` 3, `warning` 4, `error` 5 |
 | `watched` | `battery` 0, `network` 1 |
 

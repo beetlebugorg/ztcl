@@ -43,8 +43,8 @@ namespace eval ::ztcl::wasm::host::device {
     variable deliver ""
     # The names of the enums of the WIT files, in order.
     variable enums {
-        battery-state {charging full unplugged unknown}
-        network-type {wifi cellular ethernet none}
+        battery-status {charging full unplugged unknown}
+        network-kind {wifi cellular ethernet none}
         haptic-kind {light medium heavy success warning error}
         watched {battery network}
         permission-state {granted denied undetermined}
@@ -237,11 +237,11 @@ proc ::ztcl::wasm::host::info::battery_level {ctx} {
 }
 
 proc ::ztcl::wasm::host::info::battery_state {ctx} {
-    return [Number battery-state [dict get [ztcl::device battery] state]]
+    return [Number battery-status [dict get [ztcl::device battery] state]]
 }
 
 proc ::ztcl::wasm::host::info::network_type {ctx} {
-    return [Number network-type [dict get [ztcl::device network] type]]
+    return [Number network-kind [dict get [ztcl::device network] type]]
 }
 
 proc ::ztcl::wasm::host::info::network_flags {ctx} {
