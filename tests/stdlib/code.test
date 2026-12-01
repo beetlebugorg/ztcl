@@ -22,8 +22,11 @@ proc test {name script want} {
         puts "FAIL $name\n  got:  $got\n  want: $want"
     }
 }
+# The files of the tests have LF line ends on each system: open writes CR
+# LF on Windows.
 proc put {path text} {
     set ch [open $path w]
+    fconfigure $ch -translation lf
     puts -nonewline $ch $text
     close $ch
 }
@@ -143,6 +146,11 @@ test show-near {ztcl::code show m.zig Poin} {1 {no entry Poin in the outline of 
 test show-max {ztcl::code show m.zig 1-19 -n 2} {0 {1	const std = @import("std");
 2	
 ... 17 more lines: show m.zig 3-19}}
+# A file with CR LF line ends: show gives no CR, also at the last line.
+put crlf-show.txt "one\r\ntwo\r\nthree\r\n"
+test show-crlf {ztcl::code show crlf-show.txt 2-3} {0 {2	two
+3	three}}
+file delete crlf-show.txt
 
 put t.tcl "namespace eval ns {\n    proc a {x} {\n        return \"\\{\"\n    }\n}\nproc b {} {}\n"
 test outline-tcl {ztcl::code outline t.tcl} {0 {t.tcl 6 lines
