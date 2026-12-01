@@ -5159,3 +5159,56 @@ test "the collector keeps the scripts of the levels of info frame" {
         \\set r
     , 1);
 }
+
+test "file readlink on Windows gives the target of a junction, as tclsh does" {
+    const builtin = @import("builtin");
+    if (builtin.os.tag != .windows or !tcl.fsroot.supported) return error.SkipZigTest;
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    _ = WinFs.CreateDirectoryW((try WinFs.w(a, ".zig-cache")).ptr, null);
+    _ = WinFs.CreateDirectoryW((try WinFs.w(a, ".zig-cache\\tmp")).ptr, null);
+    var full: [1024]u16 = undefined;
+    const name = try std.fmt.allocPrint(a, ".zig-cache\\tmp\\ztcl-readlink-{d}-{d}", .{ WinFs.GetCurrentProcessId(), WinFs.GetTickCount64() });
+    const n = WinFs.GetFullPathNameW((try WinFs.w(a, name)).ptr, full.len, &full, null);
+    try std.testing.expect(n > 0 and n < full.len);
+    const base = try std.unicode.utf16LeToUtf8Alloc(a, full[0..n]);
+    const target = try std.fmt.allocPrint(a, "{s}\\target", .{base});
+    try std.testing.expect(WinFs.CreateDirectoryW((try WinFs.w(a, base)).ptr, null) != 0);
+    try std.testing.expect(WinFs.CreateDirectoryW((try WinFs.w(a, target)).ptr, null) != 0);
+    try WinFs.writeNew(a, try std.fmt.allocPrint(a, "{s}\\f.txt", .{target}), "x");
+    try WinFs.junction(a, try std.fmt.allocPrint(a, "{s}\\junc", .{base}), target);
+    defer {
+        _ = WinFs.RemoveDirectoryW((WinFs.w(a, std.fmt.allocPrint(a, "{s}\\junc", .{base}) catch unreachable) catch unreachable).ptr);
+        _ = WinFs.DeleteFileW((WinFs.w(a, std.fmt.allocPrint(a, "{s}\\f.txt", .{target}) catch unreachable) catch unreachable).ptr);
+        _ = WinFs.RemoveDirectoryW((WinFs.w(a, target) catch unreachable).ptr);
+        _ = WinFs.RemoveDirectoryW((WinFs.w(a, base) catch unreachable).ptr);
+    }
+
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    try tcl.fsroot.setHost(&it);
+    const script = try std.fmt.allocPrint(a,
+        \\set d {{{s}}}
+        \\set out {{}}
+        \\foreach n {{junc target target/f.txt nope}} {{
+        \\    set r [catch {{file readlink $d/$n}} m o]
+        \\    lappend out $r [expr {{$r ? [lindex [dict get $o -errorcode] 1] : $m}}]
+        \\}}
+        \\set out
+    , .{base});
+    const got = try it.str(try it.eval(script));
+    const want = try std.fmt.allocPrint(a, "0 {{{s}}} 1 EINVAL 1 ENOTDIR 1 ENOENT", .{target});
+    try std.testing.expectEqualStrings(want, got);
+
+    // In a root folder, a junction reads as a folder that is no link.
+    var jail: tcl.Interp = undefined;
+    try jail.init(std.testing.allocator);
+    defer jail.deinit();
+    try jail.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    try tcl.fsroot.setRoot(&jail, base);
+    try std.testing.expectEqualStrings("1 {POSIX EINVAL {invalid argument}}", try jail.str(try jail.eval("list [catch {file readlink junc} m o] [dict get $o -errorcode]")));
+}

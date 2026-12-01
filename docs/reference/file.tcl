@@ -725,9 +725,10 @@ command file {
     subcommand readlink {
         synopsis {file readlink NAME}
         summary {Gives the target of a symbolic link.}
-        difference {On Windows `file readlink` is an error in this version (`links are not available on this platform`), where tclsh on Windows gives the target of a symbolic link or a junction ([issue 1104](https://github.com/beetlebugorg/ztcl/issues/1104)).}
         description {
             Gives the path that the symbolic link NAME points at, in host mode. A file that is not a link is an error. In the root folder each name is a file that is not a link, so the text of a link of the host stays hidden.
+
+            On Windows, as in tclsh there, `file readlink` gives the target of a junction, such as `C:\data\target`. A folder that is no junction, also a symbolic link to a folder, is `invalid argument`, and a file, also a symbolic link to a file, is `not a directory` (`POSIX ENOTDIR`).
         }
         returns {The target of the link.}
         see {{file link}}
