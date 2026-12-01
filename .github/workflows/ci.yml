@@ -259,6 +259,9 @@ jobs:
       - name: Run the examples of the use-case pages
         if: runner.os == 'Linux'
         run: tests/usecases.sh zig-out/bin/ztcl
+      - name: The commands of a project
+        if: runner.os == 'Linux'
+        run: tests/project.sh zig-out/bin/ztcl
       - name: Run the examples of the debugging pages
         if: runner.os == 'Linux'
         run: tests/debug-examples.sh zig-out/bin/ztcl
