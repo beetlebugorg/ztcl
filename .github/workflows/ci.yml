@@ -236,10 +236,10 @@ jobs:
       - name: Check the names of tclsh
         if: runner.os != 'Windows'
         run: sh tests/tclsh-names.sh
-      - name: Run the examples of the module pages
+      # The examples themselves run in the job doc-examples.
+      - name: Check the reference and the pages of the commands
         if: runner.os == 'Linux'
         run: |
-          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl zig-out/bin/ztcl --reference docs/modules/vt.md docs/modules/watch.md docs/modules/device.md docs/modules/location.md docs/modules/motion.md docs/i18n.md docs/debug/slow.md docs/learn/*.md
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/ref-coverage.tcl zig-out/bin/ztcl
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl lint
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl selftest
@@ -312,6 +312,54 @@ jobs:
 
   # C packages: the build with -Dcext, its unit tests, and the test
   # packages of tests/cext, each one compared with tclsh.
+  # The examples of the module pages, the Learn course, and the command
+  # reference: about 10,000 runs of the runner, each in its own process.
+  # Two jobs run four parts each at the same time (`--shard I/8` of
+  # tools/doc-examples.tcl), so the 8 parts run each example once.
+  doc-examples:
+    name: Doc examples ${{ matrix.part }}
+    needs: changes
+    if: needs.changes.outputs.test == 'true' || needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+          use-cache: false
+      # The cache of the Test job, read only.
+      - name: Put the Zig cache in the workspace
+        run: |
+          echo "ZIG_GLOBAL_CACHE_DIR=$GITHUB_WORKSPACE/.zig-cache" >> "$GITHUB_ENV"
+          echo "ZIG_LOCAL_CACHE_DIR=$GITHUB_WORKSPACE/.zig-cache" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .zig-cache
+          key: zig-test-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ hashFiles('build.zig', 'build.zig.zon') }}-${{ github.sha }}
+          restore-keys: |
+            zig-test-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ hashFiles('build.zig', 'build.zig.zon') }}-
+            zig-test-${{ runner.os }}-${{ env.ZIG_VERSION }}-
+      - run: zig build
+      - name: Run the examples
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          set -u
+          pids=""
+          for k in 0 1 2 3; do
+            i=$((PART + 2 * k))
+            zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl zig-out/bin/ztcl --shard "$i/8" --reference docs/modules/vt.md docs/modules/watch.md docs/modules/device.md docs/modules/location.md docs/modules/motion.md docs/i18n.md docs/debug/slow.md docs/learn/*.md > "doc-$i.log" 2>&1 &
+            pids="$pids $!"
+          done
+          fail=0
+          for p in $pids; do wait "$p" || fail=1; done
+          for f in doc-*.log; do echo "== $f"; grep -A8 '^FAIL' "$f" || true; tail -n 1 "$f"; done
+          exit $fail
+
   cext:
     name: C packages (Linux)
     needs: changes
@@ -993,7 +1041,7 @@ jobs:
   report:
     name: Report the state of main
     if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
-    needs: [changes, modmap, quick, check-targets, test, cext, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasi, device-examples, size-cliffs, wasm-engine, docs]
+    needs: [changes, modmap, quick, check-targets, test, cext, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasi, device-examples, size-cliffs, wasm-engine, docs, doc-examples]
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -1048,9 +1096,9 @@ jobs:
       - run: zig build install wasm wasm-threads wasm-shell wasm-host
       # The checks of the pages against the runner, also for a pull
       # request that changes the docs only.
-      - name: Run the examples of the module pages
+      # The examples themselves run in the job doc-examples.
+      - name: Check the reference and the pages of the commands
         run: |
-          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl zig-out/bin/ztcl --reference docs/modules/vt.md docs/modules/watch.md docs/modules/device.md docs/modules/location.md docs/modules/motion.md docs/i18n.md docs/debug/slow.md docs/learn/*.md
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/ref-coverage.tcl zig-out/bin/ztcl
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl lint
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl selftest
@@ -1102,7 +1150,7 @@ jobs:
   linux-ok:
     name: Linux ok
     if: always()
-    needs: [changes, quick, check-targets, test, cext, cext-wasm, build-native, android, jit-arm64-linux, suite, wasm, wasm-aot, wasm-point, wasi, device-examples, size-cliffs, wasm-engine, docs]
+    needs: [changes, quick, check-targets, test, cext, cext-wasm, build-native, android, jit-arm64-linux, suite, wasm, wasm-aot, wasm-point, wasi, device-examples, size-cliffs, wasm-engine, docs, doc-examples]
     runs-on: ubuntu-latest
     steps:
       - name: Check the results of the jobs
