@@ -41,6 +41,7 @@ pub const remove = impl.remove;
 pub const pid = impl.pid;
 pub const privateDir = impl.privateDir;
 pub const checkDir = impl.checkDir;
+pub const checkFile = impl.checkFile;
 
 /// Writes all of `bytes` to `c`.
 pub fn writeAll(c: *Conn, bytes: []const u8) Error!void {
