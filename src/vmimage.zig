@@ -21,6 +21,14 @@
 //! manifest has a counter, and `verify` refuses a counter below the
 //! highest that the store has seen.
 //!
+//! From release 2 (counter 2), a release is signed with the runtime key of
+//! ztk (the key of `ztk runtime`, src/bundle/runtime-key.txt of ztk): the
+//! signature file then has the Ed25519 signature of the bytes of the
+//! manifest as 128 hex digits, the form of the runtimes of ztk, and no SSH
+//! envelope. `verifySignature` tells the forms apart by the text. Each key
+//! signs only a range of counters: the two SSH keys of the release only
+//! counter 1 (`vm-image-v1`), and the runtime key from counter 2.
+//!
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");
@@ -33,7 +41,24 @@ pub const namespace = "ztcl-vm-image";
 
 /// A trusted key. `test_only`: the key signs only a manifest whose name
 /// ends in `-test`.
-pub const Key = struct { name: []const u8, key: [32]u8, test_only: bool = false };
+/// `raw`: the key signs the bytes of the manifest with Ed25519 (the hex
+/// form); else an SSH signature. A key signs only the counters from
+/// `min_counter` to `max_counter`.
+pub const Key = struct {
+    name: []const u8,
+    key: [32]u8,
+    test_only: bool = false,
+    raw: bool = false,
+    min_counter: u64 = 0,
+    max_counter: u64 = std.math.maxInt(u64),
+};
+
+/// The 32 bytes of a public key of 64 hex digits.
+pub fn hexKey(comptime hex: []const u8) [32]u8 {
+    var k: [32]u8 = undefined;
+    _ = std.fmt.hexToBytes(&k, hex) catch @compileError("not a key of 64 hex digits");
+    return k;
+}
 
 /// The 32 bytes of an `ssh-ed25519` public key in the base64 form of an
 /// `authorized_keys` line.
@@ -50,9 +75,11 @@ pub fn sshKey(comptime b64: []const u8) [32]u8 {
 /// The keys of the release. The fingerprints are in docs/dev/vm-image.md.
 pub const release_keys = [_]Key{
     // SHA256:UiBcvO9PN2dsGQx6x+Ua0+mvp1Y9EFJ/orEdoQ80OFE
-    .{ .name = "current", .key = sshKey("AAAAC3NzaC1lZDI1NTE5AAAAIOXmjXPwM3MICS/d9Zh3EkyW8hvvXWXkpcudKf4W0lYE") },
+    .{ .name = "current", .key = sshKey("AAAAC3NzaC1lZDI1NTE5AAAAIOXmjXPwM3MICS/d9Zh3EkyW8hvvXWXkpcudKf4W0lYE"), .max_counter = 1 },
     // SHA256:xAXpwepaYOIzgKdeDV37kkLIHXoiq1UcU6Va6MRIHVI
-    .{ .name = "next", .key = sshKey("AAAAC3NzaC1lZDI1NTE5AAAAIPmxn0kk/UDhnUaTacm5Inih0XhaVDkvm2TMi6qgNgTy") },
+    .{ .name = "next", .key = sshKey("AAAAC3NzaC1lZDI1NTE5AAAAIPmxn0kk/UDhnUaTacm5Inih0XhaVDkvm2TMi6qgNgTy"), .max_counter = 1 },
+    // The runtime key of ztk (src/bundle/runtime-key.txt of ztk).
+    .{ .name = "runtime", .key = hexKey("16324a5faddaffa1f7d857d826dbe737f439ccd3ae22ac27688cd0c5a8628f9e"), .raw = true, .min_counter = 2 },
 };
 
 /// The test key (tools/vm-guest/testkey/test_ed25519.pub), trusted only
@@ -132,15 +159,38 @@ fn parse(blob: []const u8) Error!Sig {
 }
 
 fn trusted(extra: []const Key, key: [32]u8) ?Key {
-    for (release_keys) |k| if (std.mem.eql(u8, &k.key, &key)) return k;
+    for (release_keys) |k| if (!k.raw and std.mem.eql(u8, &k.key, &key)) return k;
     if (trusts_test_key and std.mem.eql(u8, &test_key.key, &key)) return test_key;
-    for (extra) |k| if (std.mem.eql(u8, &k.key, &key)) return k;
+    for (extra) |k| if (!k.raw and std.mem.eql(u8, &k.key, &key)) return k;
     return null;
+}
+
+/// The hex form: 128 hex digits, with white space around them only.
+fn rawSignature(sig_text: []const u8) ?[64]u8 {
+    const t = std.mem.trim(u8, sig_text, " \t\r\n");
+    if (t.len != 128) return null;
+    var sig: [64]u8 = undefined;
+    _ = std.fmt.hexToBytes(&sig, t) catch return null;
+    return sig;
+}
+
+/// The key of the hex form that signed `message`.
+fn verifyRaw(extra: []const Key, message: []const u8, sig: [64]u8) Error!Key {
+    const E = std.crypto.sign.Ed25519;
+    const s = E.Signature.fromBytes(sig);
+    for ([_][]const Key{ &release_keys, extra }) |list| for (list) |k| {
+        if (!k.raw) continue;
+        const pk = E.PublicKey.fromBytes(k.key) catch continue;
+        s.verify(message, pk) catch continue;
+        return k;
+    };
+    return error.Untrusted;
 }
 
 /// Checks the SSH signature `sig_text` of `message`, and gives the key
 /// that signed it. `extra` is the keys of the embedder.
 pub fn verifySignature(a: Allocator, extra: []const Key, message: []const u8, sig_text: []const u8) Error!Key {
+    if (rawSignature(sig_text)) |sig| return verifyRaw(extra, message, sig);
     const blob = try unarmor(a, sig_text);
     defer a.free(blob);
     const s = try parse(blob);
@@ -233,6 +283,8 @@ pub fn verifyWith(a: Allocator, extra: []const Key, manifest: []const u8, sig_te
     if (p.value.format != 1) return error.BadManifest;
     // A test key signs only a test image.
     if (key.test_only and !std.mem.endsWith(u8, p.value.name, test_suffix)) return error.Untrusted;
+    // Each key signs only its range of counters.
+    if (p.value.counter < key.min_counter or p.value.counter > key.max_counter) return error.Untrusted;
     if (p.value.counter < seen and !allow_rollback) return error.Rollback;
     for (p.value.archs.map.values()) |arch| try checkArch(arch);
     return .{ .parsed = p, .key = key };
@@ -364,7 +416,7 @@ test "vmimage: a changed disk" {
 test "vmimage: the release keys are the keys of the fingerprints" {
     // The SHA-256 of the key blob, as `ssh-keygen -l` prints it.
     const want = [_][]const u8{ "UiBcvO9PN2dsGQx6x+Ua0+mvp1Y9EFJ/orEdoQ80OFE", "xAXpwepaYOIzgKdeDV37kkLIHXoiq1UcU6Va6MRIHVI" };
-    for (release_keys, want) |k, w| {
+    for (release_keys[0..2], want) |k, w| {
         var blob: [51]u8 = undefined;
         std.mem.writeInt(u32, blob[0..4], 11, .big);
         @memcpy(blob[4..15], "ssh-ed25519");
@@ -375,5 +427,53 @@ test "vmimage: the release keys are the keys of the fingerprints" {
         var out: [44]u8 = undefined;
         const fp = std.base64.standard_no_pad.Encoder.encode(&out, &d);
         try std.testing.expectEqualStrings(w, fp);
+    }
+}
+
+test "vmimage: the hex form of Ed25519 and the counters of each key" {
+    const a = std.testing.allocator;
+    const E = std.crypto.sign.Ed25519;
+    const kp = try E.KeyPair.generateDeterministic(@splat(7));
+    const sig = try kp.sign(fixtures.manifest, null);
+    var hex: [128]u8 = undefined;
+    _ = std.fmt.bufPrint(&hex, "{x}", .{&sig.toBytes()}) catch unreachable;
+    const k: Key = .{ .name = "raw", .key = kp.public_key.toBytes(), .raw = true, .test_only = true };
+    // Untrusted without the key; with it, the hex text and a final newline pass.
+    try std.testing.expectError(error.Untrusted, verify(a, fixtures.manifest, &hex, 0, false));
+    var c = try verifyWith(a, &.{k}, fixtures.manifest, &hex, 0, false);
+    c.deinit();
+    try std.testing.expectEqualStrings("raw", c.key.name);
+    var nl: [129]u8 = undefined;
+    @memcpy(nl[0..128], &hex);
+    nl[128] = '\n';
+    var c1 = try verifyWith(a, &.{k}, fixtures.manifest, &nl, 0, false);
+    c1.deinit();
+    // A changed manifest and a changed signature fail.
+    const changed = try a.dupe(u8, fixtures.manifest);
+    defer a.free(changed);
+    changed[changed.len / 2] ^= 1;
+    try std.testing.expectError(error.Untrusted, verifyWith(a, &.{k}, changed, &hex, 0, false));
+    var bad = hex;
+    bad[0] = if (bad[0] == '0') '1' else '0';
+    try std.testing.expectError(error.Untrusted, verifyWith(a, &.{k}, fixtures.manifest, &bad, 0, false));
+    // The fixture has the counter 3: a key that ends at 2, or starts at 4, fails.
+    var low = k;
+    low.max_counter = 2;
+    try std.testing.expectError(error.Untrusted, verifyWith(a, &.{low}, fixtures.manifest, &hex, 0, false));
+    var high = k;
+    high.min_counter = 4;
+    try std.testing.expectError(error.Untrusted, verifyWith(a, &.{high}, fixtures.manifest, &hex, 0, false));
+    // A raw key does not count for the SSH form, and an SSH key not for the hex form.
+    var ssh = k;
+    ssh.raw = false;
+    try std.testing.expectError(error.Untrusted, verifyWith(a, &.{ssh}, fixtures.manifest, &hex, 0, false));
+}
+
+test "vmimage: the SSH keys of the release sign only release 1, the runtime key from 2" {
+    for (release_keys) |k| {
+        if (k.raw) {
+            try std.testing.expectEqualStrings("runtime", k.name);
+            try std.testing.expectEqual(@as(u64, 2), k.min_counter);
+        } else try std.testing.expectEqual(@as(u64, 1), k.max_counter);
     }
 }
