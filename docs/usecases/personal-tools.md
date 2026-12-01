@@ -68,6 +68,14 @@ ztcl --root sample --allow file,channels csvlib.tcl csv-report.tcl
 ztk csv-window.tcl
 ```
 
+A script can also name what it needs in its first lines, so it runs as a program with no flags: the runner shows the request on the terminal before the script runs, and stores an answer of "always" for that text of the file ([Limits](../limits.md#a-script-names-its-capabilities)).
+
+```tcl
+#!/usr/bin/env ztcl
+#: allow file event
+#: root .
+```
+
 ## What is in ztcl
 
 The root folder, the capabilities, `ztcl::watch`, and `ztcl::json` are part of ztcl. The three tools are examples that you can copy and change. `sample/bank.csv` is made-up data. A real bank export has other column names: change them in `report::build` of `csvlib.tcl`.

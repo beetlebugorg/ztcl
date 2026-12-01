@@ -265,6 +265,8 @@ jobs:
           rm -rf obs-shots && zig-out/bin/ztcl top --shots obs-shots && diff -r obs-shots docs/images/observe
           # The panel on a PTY, read through ztcl::vt.
           zig-out/bin/ztcl --allow file,channels,exec,event,clock --tclsh tools/observe-tui.tcl "$PWD/zig-out/bin/ztcl"
+          # The question of the capability lines of a script, on a PTY.
+          zig-out/bin/ztcl --allow exec,channels,file,clock,env,event --tclsh tools/allow-tui.tcl "$PWD/zig-out/bin/ztcl"
           zig-out/bin/ztcl --allow file,channels --tclsh tools/wit-doc.tcl --check
           zig-out/bin/ztcl --allow file,channels --tclsh tools/doc-coverage.tcl
       - name: Check the PDF output of ztcl::pdf and the book

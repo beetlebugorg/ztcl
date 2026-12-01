@@ -71,6 +71,9 @@ The collector and the JIT:
   --jit-stress N        the stress modes of the JIT, for its tests
   --jit-stress-alloc N  the number of the allocation of the compiler that fails first, for its tests
 
+A script can request capabilities and a root folder in lines "#: allow NAME ..." and
+"#: root DIR" before its first command: the runner then reads the answer of the user.
+
   --help, -h            print this text
   --version             print the version
 

@@ -80,6 +80,24 @@ The default interpreter has no command that reaches the host. `puts` writes to a
 | `meter` | `ztcl::meter`, and `-meter` of `thread::create` and `interp create` | The counts of compute units, time, memory, and I/O of [Metering](metering.md). The counts of time depend on the host, so a script with this capability is not deterministic. |
 | `vm_downgrade` | `-allow-downgrade` of `ztcl::vm image install` and `image fetch` | A release of an image with a counter below the highest that the store has seen. Each program that uses the store then boots the older image. |
 
+### A script names its capabilities
+
+A script of one file can name the capabilities that it needs, and a root folder, in comment lines before its first command:
+
+```tcl
+#!/usr/bin/env ztcl
+#: allow thread meter event
+#: root .
+```
+
+The lines are comments, so tclsh runs the script with no change. They are a request: the runner reads them before any code of the script runs, and gives each capability that `--allow` has not given only after a yes of the user. `#: root` is a folder relative to the folder of the script, and a `--root` of the command line comes first.
+
+- On a terminal, `ztcl` names the script, each capability with a line of what it reaches, and the root folder, and reads the answer: `y` for this time, `a` for always, or `n`. `exec`, `launch`, and `cext`, and `file` and `channels` with no root folder, get a warning: they give the script the full power of the user.
+- "Always" stores the answer with the SHA-256 of the text of the file in `.ztcl_allow` in the home folder of the user (mode 0600). A changed file gets the question again.
+- With no terminal, the runner stops with the flags that give the capabilities, for example `--allow thread,meter,event --root /path/of/the/script`. It never answers yes for the user.
+- A line of `#:` after the first command, an unknown capability, or a second `#: root` is an error with its line.
+- An embedder, the WebAssembly build, `--tclsh`, and a program with the name of tclsh do not read the lines.
+
 > [!WARNING]
 > `exec` is not sandboxed. A process from `exec` runs outside the root folder and outside each limit, with the full power of the user. Turn it on only for scripts that you trust.
 
