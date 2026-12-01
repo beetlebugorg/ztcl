@@ -27,7 +27,7 @@
 //! An embedder can add a section of its own to the snapshot, such as the
 //! frames of ztk: it names the section in `Options.section`, and its
 //! thread calls `publish` with a JSON object of at most `max_section`
-//! bytes. The service copies the text under a lock of its own and writes
+//! bytes and no raw line break. The service copies the text under a lock of its own and writes
 //! it into each snapshot as the field of that name. The service calls
 //! no code of the embedder and runs no script, and no request of a client
 //! reaches the embedder. With no name, `publish` keeps no text.
@@ -152,9 +152,14 @@ pub const Service = struct {
         if (s.section_name.len == 0) return;
         if (json.len > max_section) return error.TooLong;
         if (json.len < 2 or json[0] != '{' or json[json.len - 1] != '}') return error.NotObject;
-        var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
-        defer arena.deinit();
-        if (!(std.json.validate(arena.allocator(), json) catch false)) return error.NotObject;
+        // The protocol is one object on each line: no raw line break,
+        // also where JSON allows one between two tokens.
+        if (std.mem.indexOfAny(u8, json, "\r\n") != null) return error.NotObject;
+        // The check needs memory only for the nesting, one bit for each
+        // level: a fixed buffer, so a publish allocates no memory.
+        var mem: [4096]u8 = undefined;
+        var fba: std.heap.FixedBufferAllocator = .init(&mem);
+        if (!(std.json.validate(fba.allocator(), json) catch false)) return error.NotObject;
         s.section_lock.lock();
         defer s.section_lock.unlock();
         @memcpy(s.section_buf[0..json.len], json);
