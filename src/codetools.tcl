@@ -709,11 +709,12 @@ proc ::ztcl::code::Find {path data name} {
 
 # ------------------------------------------------------------------ show
 
-# The text of lines FIRST to LAST of LINES, with numbers.
+# The text of lines FIRST to LAST of LINES, with numbers. A file with CR
+# LF line ends keeps each CR in LINES for an edit, and the text drops it.
 proc ::ztcl::code::Numbered {lines first last} {
     set out {}
     for {set i $first} {$i <= $last} {incr i} {
-        lappend out "$i\t[lindex $lines [expr {$i - 1}]]"
+        lappend out "$i\t[string trimright [lindex $lines [expr {$i - 1}]] \r]"
     }
     join $out \n
 }
