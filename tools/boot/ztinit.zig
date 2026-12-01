@@ -181,7 +181,10 @@ fn start(c: bootconf.Conf, root: []const u8) ?i32 {
     if (!ok(pid)) return null;
     if (pid == 0) {
         _ = linux.setsid();
-        _ = linux.execve(argv[0].?, &argv, &envp);
+        const rc = linux.execve(argv[0].?, &argv, &envp);
+        // A runtime that does not start is an end with an error: its
+        // cause goes to the console, and the restart policy applies.
+        mark("the runtime {s} does not start: {s}", .{ std.mem.sliceTo(argv[0].?, 0), @tagName(linux.errno(rc)) });
         linux.exit_group(127);
     }
     return @intCast(pid);
