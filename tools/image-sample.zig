@@ -7,6 +7,9 @@
 //! partition alone, and the folder OUT.files has each file of the
 //! partition, to compare with what a reader of FAT gives. OUT.sqfs is a
 //! squashfs root, and OUT.sqfs.files has its files, folders, and links.
+//! OUT.verity is the root with its `dm-verity` tree after it, and
+//! OUT.verity.txt has the words of `veritysetup verify`: the root hash,
+//! the salt, the offset of the tree, and the count of data blocks.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -15,6 +18,7 @@ const ztcl = @import("ztcl");
 const fat = ztcl.image.fat;
 const mbr = ztcl.image.mbr;
 const squashfs = ztcl.image.squashfs;
+const verity = ztcl.image.verity;
 
 pub fn main(init: std.process.Init) !void {
     const a = init.arena.allocator();
@@ -86,6 +90,11 @@ pub fn main(init: std.process.Init) !void {
     });
     const sqfs = try squashfs.write(a, .{ .time = 1700000000 }, root.items);
     try cwd.writeFile(io, .{ .sub_path = try std.fmt.allocPrint(a, "{s}.sqfs", .{out}), .data = sqfs });
+    const salt = "ztcl image-sample";
+    const t = try verity.build(a, sqfs, salt);
+    try cwd.writeFile(io, .{ .sub_path = try std.fmt.allocPrint(a, "{s}.verity", .{out}), .data = t.image });
+    const words = try std.fmt.allocPrint(a, "{s} {x} {d} {d}\n", .{ &std.fmt.bytesToHex(t.root, .lower), salt, t.hash_offset, t.data_blocks });
+    try cwd.writeFile(io, .{ .sub_path = try std.fmt.allocPrint(a, "{s}.verity.txt", .{out}), .data = words });
     const sdir = try std.fmt.allocPrint(a, "{s}.sqfs.files", .{out});
     try cwd.createDirPath(io, sdir);
     for (root.items) |e| {
