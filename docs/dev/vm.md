@@ -280,6 +280,16 @@ whp-spike out/bzImage out/busybox tools/vm-guest/init 256
 
 ## Tests
 
+The manual check on Windows. GitHub's Windows runners have no nested virtualization, so no CI job boots a guest of the Windows Hypervisor Platform. Before a change to `src/whp.zig`, `src/microvm.zig` (the Windows part), `src/vm/`, `src/vmpty.zig`, or `src/vmexec.zig` is done, run these on a Windows host with the hypervisor, in a folder with `bzImage` (a kernel with virtio-net) and `agent.cpio` (the initramfs of `pack.sh` with the agent of the tree):
+
+```sh
+ztcl --allow vm,socket,file,channels,clock,event,exec tools/vm-guest/test-kvm-pty.tcl
+ztcl --allow vm,socket,file,channels,clock,event,thread tools/vm-guest/test-whp-net.tcl
+ztcl --allow vm,socket,file,channels,clock,event,exec --exec-timeout 20000 tools/vm-guest/test-vm-safety.tcl
+```
+
+`test-vm-safety.tcl` checks the boundary of the PTY of a guest: the shares and their modes, no variable or path of the host, no network without `-net nat` and the policy with it, the memory, the time limit, and the delete of the guest at `close`. It runs on KVM too.
+
 - A unit test of `vz.zig` that makes and checks a configuration. It runs on each macOS host and needs no entitlement for the parts before `validateWithError:`.
 - A boot test that runs the spike checks (ready line, vsock echo, a file in a share) on a Mac with the hypervisor. GitHub's macOS runners are VMs themselves, so a guest there needs nested virtualization from the host of the runner. The test asks `VZVirtualMachine.isSupported` and skips when it is false. Step 2 finds out with a run on the runners.
 - On Linux, `tools/vm-guest/test-kvm.sh` runs the boot test (vsock echo, a stop and a new start, 2 CPUs, a disk, the entropy device, the console, a warm start) and the times, with the bzImage and with the `vmlinux`. It skips with the reason when the host has no access to `/dev/kvm` or `/dev/vhost-vsock`. The x86-64 job of `vm-guest.yml` opens `/dev/kvm` to the runner user with a udev rule and loads `vhost_vsock`.
