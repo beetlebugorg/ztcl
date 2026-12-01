@@ -1895,7 +1895,10 @@ fn grantLines(it: *tcl.Interp, h: *const Host, out: *Io.Writer, a: std.mem.Alloc
     // the script, or each file of the user. A root above or beside the
     // folder of the script gets a warning, and the top of a disk or the
     // home folder, or a folder above it, counts as the files of the user.
-    const eff_root = root.* orelse want_root;
+    // A --root of the command line counts by its real path: the same
+    // words from another folder are other files.
+    const cli_root: ?[]const u8 = if (root.*) |r| Io.Dir.cwd().realPathFileAlloc(io, r, a) catch r else null;
+    const eff_root = cli_root orelse want_root;
     var files: tcl.scriptallow.Files = .{ .root = want_root };
     if (eff_root) |r| {
         files.root_outside = !under(r, script_dir);
@@ -1958,7 +1961,9 @@ fn grantLines(it: *tcl.Interp, h: *const Host, out: *Io.Writer, a: std.mem.Alloc
             host.exit(1);
         },
         .yes => {},
-        .always => if (store_path) |p| {
+        .always => if (!sa.storable(confine) or !sa.storable(&key)) {
+            _ = tcl.sys.write(2, "the answer is not stored: the folder name has a control character\n");
+        } else if (store_path) |p| {
             // Only what the question showed, with the confinement of this
             // run, through a new file and a rename.
             const all = try std.mem.concat(a, u8, &.{ store, try sa.storeLine(a, &key, need, confine) });

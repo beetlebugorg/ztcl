@@ -37,12 +37,13 @@ proc has {pat} {
     foreach r [ztcl::vt rows $::vt] { if {[string match $pat $r]} { return 1 } }
     return 0
 }
-# Runs the runner on the script NAME with the flags FLAGS, sends PRE at
-# once and KEYS after the question (or at once with no question), and
-# gives the screen at the end.
-proc run {name keys {pre ""} {flags {}}} {
+# Runs the runner on the script NAME with the flags FLAGS in the folder
+# CWD, sends PRE at once and KEYS after the question (or at once with no
+# question), and gives the screen at the end.
+proc run {name keys {pre ""} {flags {}} {cwd ""}} {
     set ::vt [ztcl::vt new -size {100 24}]
-    set t [ztcl::pty spawn -size {100 24} -env $::env -- $::runner {*}$flags [file join $::dir $name]]
+    set where [expr {$cwd eq "" ? [pwd] : $cwd}]
+    set t [ztcl::pty spawn -size {100 24} -cwd $where -env $::env -- $::runner {*}$flags [file join $::dir $name]]
     fconfigure $t -blocking 0 -encoding utf-8 -translation lf
     if {$pre ne ""} {
         puts -nonewline $t $pre
@@ -131,13 +132,32 @@ write ctl.tcl "#: allow file\n#: root a\x1b\[2Jb\nputs ctl-ran\n"
 run ctl.tcl ""
 check "a control character in #: root is an error" [expr {[has "*:2: the line #: root has a control character*"] && ![has "ctl-ran*"]}]
 
+# A --root of the command line counts by its real path: "--root data"
+# from another folder is other files.
+file mkdir [file join $dir w1 data] [file join $dir w2 data]
+write rel.tcl "#: allow file\nputs rel-ran\n"
+run rel.tcl "a\r" "" {--root data} [file join $dir w1]
+check "an answer with --root data from one folder is stored" [has "rel-ran*"]
+run rel.tcl "n\r" "" {--root data} [file join $dir w2]
+check "the same words of --root from another folder get the question" [has "*rel.tcl requests these capabilities:*"]
+# A root folder with a newline and a tab in its name stores no answer,
+# so it cannot add a line to the store. The file system of Windows has
+# no such names, so the check runs where the folder can be made.
+set odd [file join $dir "x\ny\tz"]
+if {![catch {file mkdir $odd}]} {
+    set before [file size [file join $home .ztcl_allow]]
+    run rel.tcl "a\r" "" [list --root $odd]
+    check "a folder name with a control character stores no answer" [expr {[has "*the answer is not stored: the folder name has a control character*"] && [file size [file join $home .ztcl_allow]] == $before}]
+}
+
 # With no terminal, the runner stops with the flags that give the
 # capabilities, and puts no question.
 set r [catch {exec $runner [file join $dir power.tcl] << ""} m]
 check "with no terminal the runner stops with the flags" [expr {$r && [string match "*give them on the command line: --allow file,exec*" $m]}]
-# The store of the answers is for the user only.
-if {$tcl_platform(platform) ne "windows"} {
-    check "the store has the mode 0600" [expr {[file attributes [file join $home .ztcl_allow] -permissions] eq "00600"}]
+# The store of the answers is for the user only: mode 0600 where files
+# have a mode (no -permissions on Windows).
+if {![catch {file attributes [file join $home .ztcl_allow] -permissions} perm]} {
+    check "the store has the mode 0600" [expr {$perm eq "00600"}]
 }
 
 file delete -force $dir
