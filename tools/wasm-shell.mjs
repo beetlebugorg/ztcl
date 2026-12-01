@@ -27,6 +27,9 @@ async function shell(opts = {}) {
 }
 
 const screen = (s) => s.text().join("\n");
+// The region under the command: a thin rule, then the hint row.
+const rule = (s) => /^─+$/.test(s.text()[s.cursor.y + 1]);
+const hint = (s) => s.text()[s.cursor.y + 2];
 
 {
   const s = await shell();
@@ -76,13 +79,14 @@ const screen = (s) => s.text().join("\n");
   const s = await shell({ cols: 70 });
   s.feed("lsort -dic\t");
   check("Tab completes an option from the command table", s.text()[s.cursor.y] === "% lsort -dictionary", screen(s));
-  check("the hint row shows the option from the command table", s.text()[s.cursor.y + 1].startsWith("-dictionary  Compares"), screen(s));
+  check("a thin rule starts the region under the command", rule(s), screen(s));
+  check("the hint row shows the option from the command table", hint(s).startsWith("-dictionary  Compares"), screen(s));
   s.feed("\x15lsort ");
-  check("the hint row shows the synopsis of a command", /^lsort \?\S+ \.\.\.\? LIST$|^lsort \?-option value \.\.\.\? list$/i.test(s.text()[s.cursor.y + 1]), screen(s));
+  check("the hint row shows the synopsis of a command", /^lsort \?\S+ \.\.\.\? LIST$|^lsort \?-option value \.\.\.\? list$/i.test(hint(s)), screen(s));
   s.feed("\x15string ran\t");
   check("Tab completes a subcommand from the command table", s.text()[s.cursor.y] === "% string range", screen(s));
   s.feed(" ");
-  check("the hint row shows the subcommand", s.text()[s.cursor.y + 1].startsWith("string range STRING FIRST LAST  "), screen(s));
+  check("the hint row shows the subcommand", hint(s).startsWith("string range STRING FIRST LAST  "), screen(s));
   s.feed("\x15dict ");
   check("a long hint ends at the edge of the screen", s.text().every((l) => l.length <= 70), screen(s));
 }
