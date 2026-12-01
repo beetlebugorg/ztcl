@@ -16,9 +16,8 @@ chain of Alpine:
 3. The SHA-256 of its data stream against `datahash` of its .PKGINFO.
 
 The lock then has the SHA-256 of each package file, and tools-disk.sh
-checks only that. A package of the license files (NAME-doc of the origin)
-goes with each origin that has one; the disk keeps only its
-usr/share/licenses.
+checks only that. The packages have no license files: tools-sources.py
+takes them from the source of each package.
 
 SPDX-License-Identifier: BSD-2-Clause
 """
@@ -135,9 +134,8 @@ def fetch(arch, d):
 
 def main():
     print(f"# The packages of the tools disk (tools/vm-guest/tools-lock.py made it).")
-    print(f"# pkg ARCH NAME VERSION LICENSE ORIGIN APORTS-COMMIT SHA256, and doc for")
-    print(f"# the package of the license files of an origin; root for a package of")
-    print(f"# the root disk.")
+    print(f"# pkg ARCH NAME VERSION LICENSE ORIGIN APORTS-COMMIT SHA256, and root for")
+    print(f"# a package of the root disk.")
     print(f"branch {BRANCH}")
     for arch, a in ARCHS.items():
         pkgs, provides = index(a)
@@ -154,11 +152,6 @@ def main():
             print(f"pkg {arch} {n} {d['V']} {d.get('L', '').replace(' ', '_')} {d['o']} {commit} {sha}")
             if d["o"] not in origins:
                 origins.append(d["o"])
-        for o in origins:
-            doc = pkgs.get(o + "-doc")
-            if doc:
-                commit, sha = fetch(a, doc)
-                print(f"doc {arch} {doc['P']} {doc['V']} - {o} {commit} {sha}")
 
 
 main()

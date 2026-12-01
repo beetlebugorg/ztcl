@@ -2,6 +2,7 @@
 page of a guest image (docs/dev/vm-image-sources.md):
 
     python3 -I tools/vm-guest/tools-sources.py OUT
+    python3 -I tools/vm-guest/tools-sources.py --licenses DIR OUT
 
 For each origin and aports commit of tools.lock, it reads the APKBUILD of
 main/ORIGIN at that commit of aports, reads its sha512sums block (the
@@ -12,13 +13,53 @@ must match its SHA-512. OUT gets one folder ORIGIN-COMMIT for each, and
 SOURCES.txt with the list. The script runs no code of an APKBUILD: it
 only reads the block of hashes.
 
+The packages of Alpine have no license files, so with --licenses the
+script also copies the license files of each upstream archive (COPYING,
+LICENSE, COPYRIGHT, NOTICE, and their forms, at most two folders deep)
+into DIR/ORIGIN/, and the pinned text of LICENSE_TEXTS for an origin with
+none. tools-disk.sh puts DIR on the tools disk in /usr/share/licenses.
+
 SPDX-License-Identifier: BSD-2-Clause
 """
-import hashlib, os, re, sys, urllib.error, urllib.request
+import hashlib, os, re, sys, tarfile, urllib.error, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APORTS = "https://gitlab.alpinelinux.org/alpine/aports/-/raw"
 DISTFILES = "https://distfiles.alpinelinux.org/distfiles"
+LICENSE_NAME = re.compile(r"^(copying|license|licence|copyright|notice|unlicense)([._-].*)?$", re.I)
+ARCHIVE = re.compile(r"\.(tar\.(gz|xz|bz2)|tgz)$")
+# The license text of an origin whose source has no license file.
+LICENSE_TEXTS = {
+    "ca-certificates": [("MPL-2.0.txt", "https://www.mozilla.org/media/MPL/2.0/index.txt", "3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04")],
+}
+
+
+def licenses(origin, folder, out):
+    """The license files of the archives of `folder`, into out/origin."""
+    dest = os.path.join(out, origin)
+    n = 0
+    for name in sorted(os.listdir(folder)):
+        if not ARCHIVE.search(name):
+            continue
+        with tarfile.open(os.path.join(folder, name)) as t:
+            for m in t.getmembers():
+                parts = m.name.split("/")
+                if not m.isfile() or len(parts) > 3 or ".." in parts or not LICENSE_NAME.match(parts[-1]):
+                    continue
+                target = os.path.join(dest, *parts[1:])
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with t.extractfile(m) as src, open(target, "wb") as f:
+                    f.write(src.read())
+                n += 1
+    for fname, url, want in LICENSE_TEXTS.get(origin, []):
+        data = get(url)
+        if hashlib.sha256(data).hexdigest() != want:
+            sys.exit(f"{origin}: {fname} does not match its SHA-256")
+        os.makedirs(dest, exist_ok=True)
+        open(os.path.join(dest, fname), "wb").write(data)
+        n += 1
+    if n == 0:
+        sys.exit(f"{origin}: no license file in its source")
 
 
 def get(url):
@@ -26,7 +67,7 @@ def get(url):
         return r.read()
 
 
-def main(out):
+def main(out, lic):
     branch, pairs = None, []
     for line in open(os.path.join(HERE, "tools.lock")):
         f = line.split()
@@ -34,7 +75,7 @@ def main(out):
             continue
         if f[0] == "branch":
             branch = f[1]
-        elif f[0] in ("pkg", "doc", "root") and (f[5], f[6]) not in pairs:
+        elif f[0] in ("pkg", "root") and (f[5], f[6]) not in pairs:
             pairs.append((f[5], f[6]))
     os.makedirs(out, exist_ok=True)
     listing = [f"# The sources of the tools disk: Alpine {branch}, aports at the commit of each package.", ""]
@@ -64,9 +105,15 @@ def main(out):
                 sys.exit(f"{origin}: {name} does not match its SHA-512")
             open(os.path.join(folder, name), "wb").write(data)
             listing.append(f"  {name} sha512:{want} {where}")
+        if lic:
+            licenses(origin, folder, lic)
     open(os.path.join(out, "SOURCES.txt"), "w").write("\n".join(listing) + "\n")
 
 
-if len(sys.argv) != 2:
-    sys.exit("usage: tools-sources.py OUT")
-main(sys.argv[1])
+args = sys.argv[1:]
+lic = None
+if len(args) == 3 and args[0] == "--licenses":
+    lic, args = args[1], args[2:]
+if len(args) != 1:
+    sys.exit("usage: tools-sources.py ?--licenses DIR? OUT")
+main(args[0], lic)
