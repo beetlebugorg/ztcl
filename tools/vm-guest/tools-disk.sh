@@ -9,9 +9,9 @@
 #   out/tools.json     its entry for the disks of the manifest
 #   out/busybox        BusyBox of the package busybox-static (musl, static)
 # The disk has the license files of the packages in /usr/share/licenses
-# (from the package NAME-doc of each origin) and the list of the packages
-# in /usr/share/ztcl-tools/PACKAGES. tools-sources.py collects their
-# source for the release page. The guest mounts the disk read-only through
+# (from the source of each origin: tools-sources.py --licenses, since the
+# packages of Alpine have none) and the list of the packages in
+# /usr/share/ztcl-tools/PACKAGES. The guest mounts the disk read-only through
 # dm-verity at /dev/dm-1; the root hash goes on the command line of the
 # kernel (image.sh). The same lock gives the same bytes.
 # SPDX-License-Identifier: BSD-2-Clause
@@ -28,9 +28,9 @@ branch=$(awk '$1 == "branch" {print $2}' "$here/tools.lock")
 mirror=https://dl-cdn.alpinelinux.org/alpine/$branch/main/$a
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$out" "$work/apk" "$work/root" "$work/doc" "$work/bb"
+mkdir -p "$out" "$work/apk" "$work/root" "$work/bb"
 # Each package of the architecture, checked against its SHA-256.
-awk -v arch="$arch" '($1 == "pkg" || $1 == "doc" || $1 == "root") && $2 == arch {print $1, $3, $4, $8}' "$here/tools.lock" |
+awk -v arch="$arch" '($1 == "pkg" || $1 == "root") && $2 == arch {print $1, $3, $4, $8}' "$here/tools.lock" |
 while read -r kind name ver sum; do
     f="$work/apk/$name-$ver.apk"
     curl -fsSL --retry 3 -o "$f" "$mirror/$name-$ver.apk"
@@ -39,7 +39,6 @@ while read -r kind name ver sum; do
     # (names that start with a dot), and the data.
     case $kind in
         pkg) gzip -dc "$f" | tar -x --ignore-zeros --no-same-owner --exclude='.*' -C "$work/root" 2>/dev/null ;;
-        doc) gzip -dc "$f" | tar -x --ignore-zeros --no-same-owner --wildcards -C "$work/doc" 'usr/share/licenses/*' 2>/dev/null || true ;;
         root) gzip -dc "$f" | tar -x --ignore-zeros --no-same-owner --exclude='.*' -C "$work/bb" 2>/dev/null ;;
     esac
 done
@@ -60,7 +59,8 @@ done
 # mounts over: a share of the program and of the project, /proc, /dev, and
 # tmpfs for /tmp, /root, and /run.
 mkdir -p "$root/usr/share/licenses" "$root/usr/share/ztcl-tools"
-[ -d "$work/doc/usr/share/licenses" ] && cp -R "$work/doc/usr/share/licenses/." "$root/usr/share/licenses/"
+python3 -I "$here/tools-sources.py" --licenses "$root/usr/share/licenses" "$work/sources"
+rm -rf "$work/sources"
 {
     echo "# The packages of this disk: Alpine $branch, $a. The source of each is"
     echo "# aports at its commit (main/ORIGIN) and the files of its APKBUILD; the"
