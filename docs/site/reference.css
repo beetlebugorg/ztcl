@@ -54,3 +54,18 @@
 .ref-opt h3 { margin: 12px 0 6px; font-size: 17px; }
 .prose .ref-opt p { margin: 0 0 8px; }
 .prose .ref-opt pre.ref-ex { margin: 8px 0 4px; padding: 10px 14px; font-size: 13px; line-height: 1.5; }
+
+/* Round 2: smaller section heads, the arguments as a list of terms, and
+   a short result as one line. */
+.prose h2 { font-size: 21px; margin-top: 36px; padding-bottom: 4px; }
+.prose h2::before { font-size: .8em; top: .15em; }
+.prose .ref-args { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 20px; margin: 12px 0 0; }
+.prose .ref-args dt { margin: 0; }
+.prose .ref-args dt .ref-type { display: inline; margin: 0 0 0 6px; }
+.prose .ref-args dd { margin: 0; }
+.prose .ref-returns { margin-top: 28px; padding: 10px 14px; border-left: 3px solid var(--line-strong); background: var(--surface); }
+.prose .ref-returns > span { font: 600 13px/1 var(--head); text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); margin-right: 10px; }
+@media (max-width: 640px) {
+  .prose .ref-args { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .prose .ref-args dd { margin-bottom: 10px; }
+}

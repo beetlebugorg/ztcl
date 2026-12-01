@@ -756,9 +756,9 @@ proc refdoc::arguments_html {t} {
             set note " <span class=\"ref-note\">$note</span>"
         }
         set type [esc [get $a type]]
-        append rows "<tr id=\"arg-[string tolower [slug [get $a name]]]\"><td><var>[esc [get $a name]]</var>[expr {$type eq "" ? "" : "<span class=\"ref-type\">$type</span>"}]</td><td>$text$note[values_html $a]</td></tr>"
+        append rows "<dt id=\"arg-[string tolower [slug [get $a name]]]\"><var>[esc [get $a name]]</var>[expr {$type eq "" ? "" : " <span class=\"ref-type\">$type</span>"}]</dt><dd>$text$note[values_html $a]</dd>"
     }
-    return "<h2 id=\"arguments\">Arguments</h2><div class=\"table\"><table class=\"ref-args\"><thead><tr><th>Argument</th><th>Description</th></tr></thead><tbody>$rows</tbody></table></div>"
+    return "<h2 id=\"arguments\">Arguments</h2><dl class=\"ref-args\">$rows</dl>"
 }
 
 # The table of the options, and a section for each option with its
@@ -879,7 +879,14 @@ proc refdoc::pages {} {
                 lappend body "<h2 id=\"subcommands\">$heading</h2><div class=\"table\"><table class=\"ref-subs\"><thead><tr><th>$col</th><th>Summary</th></tr></thead><tbody>$rows</tbody></table></div>"
             }
             lappend body [arguments_html $t] [options_html $t [expr {$kind eq "widget" && !$sub}]]
-            if {[has $t returns]} { lappend body "<h2 id=\"returns\">Returns</h2>[blocks [get $t returns]]" }
+            if {[has $t returns]} {
+                set r [get $t returns]
+                if {[string length $r] <= 160 && ![string match "*\n*" $r]} {
+                    lappend body "<p id=\"returns\" class=\"ref-returns\"><span>Returns</span> [inline $r]</p>"
+                } else {
+                    lappend body "<h2 id=\"returns\">Returns</h2>[blocks $r]"
+                }
+            }
             set pre [expr {[has $e setup] ? "<p class=\"ref-setup\">Each example of this page runs after <code>[esc [get $e setup]]</code>.</p>" : ""}]
             if {[llength [get $t examples]]} { lappend body "<h2 id=\"examples\">Examples</h2>$pre[examples_html [get $t examples] example]" }
             if {[llength [get $t errors]]} {
