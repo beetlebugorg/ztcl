@@ -199,8 +199,13 @@ pub fn checkClosed() void {
 }
 
 /// The slots of `space`: 8 of 32 MiB, 256 MiB of address space in the
-/// .bss of a Debug build on Linux, with no memory until a page is used.
-const space_on = builtin.mode == .debug and builtin.os.tag == .linux and !on_uk;
+/// .bss of a Debug test build on Linux, with no memory until a page is
+/// used. Only the tests need it: their allocators record a stack trace
+/// for each allocation, and a trace through JIT code at an address of no
+/// module made std.debug load the unwind tables again each time. A
+/// program has no such .bss: as the init of a guest of 256 MB, the
+/// kernel refused a runner with 268 MB of .bss (execve gave ENOMEM).
+const space_on = builtin.is_test and builtin.mode == .debug and builtin.os.tag == .linux and !on_uk;
 const space_slot: usize = 32 << 20;
 const space_slots = 8;
 var space: [if (space_on) space_slots * space_slot else 0]u8 align(1 << 16) linksection(if (space_on) ".bss.ztcl_jit" else null) = undefined;

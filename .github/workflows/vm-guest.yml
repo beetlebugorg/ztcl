@@ -122,6 +122,9 @@ jobs:
       - if: matrix.name == 'vm-guest-x86_64'
         run: |
           zig build -j4
+          # The runner is the init of a guest of 256 MB (vm threads): its
+          # .bss must stay small, or execve in the guest gives ENOMEM.
+          size -A zig-out/bin/ztcl | awk '$1 ~ /^\.bss/ {s += $2} END {print "bss", s; exit !(s < 8388608)}'
           tools/vm-guest/test-kvm.sh tools/vm-guest/out
           KERNEL=vmlinux tools/vm-guest/test-kvm.sh tools/vm-guest/out
       # The boot test with the kernel of beetlebugorg/ztcl-guest-kernel:
