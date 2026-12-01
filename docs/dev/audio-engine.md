@@ -131,7 +131,7 @@ The Windows session reviewed this section; its answers are in the text.
 
 ## 8. Desktops and the web
 
-- Windows: WASAPI in shared mode, driven by an event. Linux: PipeWire (`pw_stream`) through `dlopen`, and ALSA through `dlopen` without PipeWire. Neither is a dependency of the build (rule 7): with no library, `configure -device default` gives `ZTCL AUDIO UNAVAILABLE`, and `-device offline` still works.
+- Windows: WASAPI in shared mode, driven by an event (`src/audio/wasapi.zig`). The stream is stereo f32 at the rate of the engine, and Windows converts it to the format of the device. The runner gives it to the engine through the host table of section 9. Linux: PipeWire (`pw_stream`) through `dlopen`, and ALSA through `dlopen` without PipeWire. Neither is a dependency of the build (rule 7): with no library, `configure -device default` gives `ZTCL AUDIO UNAVAILABLE`, and `-device offline` still works.
 - The web: an `AudioWorklet` runs the engine in a small wasm module of its own. The commands and the events go through rings in a `SharedArrayBuffer`, which needs a page with cross-origin isolation; with no isolation, they go through `postMessage`, with a delay of one block.
 
 ## 9. The host table and WIT

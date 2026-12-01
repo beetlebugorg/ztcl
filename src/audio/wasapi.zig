@@ -1,0 +1,420 @@
+//! The sound device of Windows for the audio engine
+//! (docs/dev/audio-engine.md, section 8): WASAPI in shared mode, driven
+//! by an event.
+//!
+//! `open` starts a thread of its own. The thread opens the default output
+//! of the console role and sets interleaved stereo f32 at the rate of
+//! the engine, with `AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`, so Windows
+//! converts the frames to the format of the device. At each event of the
+//! device, the thread fills the free part of the buffer with
+//! `Stream.render`. The thread runs in the class "Pro Audio" of the
+//! multimedia class scheduler when `avrt.dll` is there.
+//!
+//! The host time of a buffer is the time of the performance counter, in
+//! nanoseconds, at which its first frame plays: the time of the position
+//! of `IAudioClock`, plus the frames that the device has not played yet.
+//!
+//! A device that goes away (a headset unplugged) ends the thread and
+//! sets `lost`. The rest of the engine keeps its state, so a new `open`
+//! starts again on the new default output.
+
+const std = @import("std");
+const builtin = @import("builtin");
+
+pub const supported = builtin.os.tag == .windows;
+
+/// The engine for the thread of the device: `render` fills `out`,
+/// interleaved stereo, and gets the host time of the first frame. It
+/// runs on the thread of the device, so it allocates no memory and waits
+/// on no lock.
+pub const Stream = struct {
+    engine: *anyopaque,
+    render: *const fn (engine: *anyopaque, out: []f32, host_ns: u64) void,
+};
+
+/// The rate in Hz, the size of the buffer of the device in frames, and
+/// the latency in milliseconds: the latency of the stream and one buffer.
+pub const Info = struct { rate: u32, buffer: u32, latency_ms: u32 };
+
+pub const Error = error{ Unavailable, OutOfMemory };
+
+pub const Device = struct {
+    gpa: std.mem.Allocator,
+    stream: Stream,
+    rate: u32,
+    want_ms: u32,
+    info: Info = .{ .rate = 0, .buffer = 0, .latency_ms = 0 },
+    thread: std.Thread = undefined,
+    ready: Handle,
+    quit: Handle,
+    ok: bool = false,
+    /// True after the device went away. The thread has ended then.
+    lost: std.atomic.Value(bool) = .init(false),
+    /// The frames given to the device.
+    written: std.atomic.Value(u64) = .init(0),
+    /// The wakes that found the queue of the device empty: the sound had
+    /// a gap there.
+    late: std.atomic.Value(u32) = .init(0),
+};
+
+/// Opens the default output with a buffer of about `latency_ms`, and
+/// starts the thread of the device. `error.Unavailable` when the system
+/// has no output, or on another system.
+pub fn open(gpa: std.mem.Allocator, stream: Stream, rate: u32, latency_ms: u32) Error!*Device {
+    if (comptime !supported) return error.Unavailable;
+    if (rate < 8_000 or rate > 192_000) return error.Unavailable;
+    const ready = CreateEventW(null, 1, 0, null) orelse return error.Unavailable;
+    const quit = CreateEventW(null, 1, 0, null) orelse {
+        _ = CloseHandle(ready);
+        return error.Unavailable;
+    };
+    const d = gpa.create(Device) catch |e| {
+        _ = CloseHandle(ready);
+        _ = CloseHandle(quit);
+        return e;
+    };
+    d.* = .{ .gpa = gpa, .stream = stream, .rate = rate, .want_ms = @max(latency_ms, 3), .ready = ready, .quit = quit };
+    d.thread = std.Thread.spawn(.{}, run, .{d}) catch {
+        free(d);
+        return error.Unavailable;
+    };
+    _ = WaitForSingleObject(ready, infinite);
+    if (!d.ok) {
+        d.thread.join();
+        free(d);
+        return error.Unavailable;
+    }
+    return d;
+}
+
+/// Stops the device, ends its thread, and frees `d`.
+pub fn close(d: *Device) void {
+    if (comptime !supported) return;
+    _ = SetEvent(d.quit);
+    d.thread.join();
+    free(d);
+}
+
+fn free(d: *Device) void {
+    _ = CloseHandle(d.ready);
+    _ = CloseHandle(d.quit);
+    d.gpa.destroy(d);
+}
+
+// ---- The thread of the device ----
+
+const Session = struct {
+    enumerator: ?*Enumerator = null,
+    device: ?*MMDevice = null,
+    client: ?*AudioClient = null,
+    render: ?*RenderClient = null,
+    clock: ?*AudioClock = null,
+    event: Handle = null,
+    clock_hz: u64 = 0,
+
+    fn release(s: *Session) void {
+        if (s.clock) |p| _ = p.vt.base.release(p);
+        if (s.render) |p| _ = p.vt.base.release(p);
+        if (s.client) |p| _ = p.vt.base.release(p);
+        if (s.device) |p| _ = p.vt.base.release(p);
+        if (s.enumerator) |p| _ = p.vt.base.release(p);
+        if (s.event) |h| _ = CloseHandle(h);
+    }
+};
+
+fn run(d: *Device) void {
+    const co = CoInitializeEx(null, coinit_multithreaded);
+    defer if (co >= 0) CoUninitialize();
+    var s: Session = .{};
+    defer s.release();
+    if (co < 0 or !start(d, &s)) {
+        _ = SetEvent(d.ready);
+        return;
+    }
+    proAudio();
+    d.ok = true;
+    _ = SetEvent(d.ready);
+    const handles = [2]Handle{ s.event, d.quit };
+    while (true) {
+        const r = WaitForMultipleObjects(2, &handles, 0, 2_000);
+        if (r == wait_object_0 + 1) break;
+        // With no event for 2 seconds the device stalled. The next fill
+        // checks whether it went away.
+        if (!fill(d, &s)) {
+            d.lost.store(true, .release);
+            break;
+        }
+    }
+    _ = s.client.?.vt.stop(s.client.?);
+}
+
+fn start(d: *Device, s: *Session) bool {
+    var out: ?*anyopaque = null;
+    if (CoCreateInstance(&clsid_enumerator, null, clsctx_all, &iid_enumerator, &out) < 0) return false;
+    s.enumerator = @ptrCast(@alignCast(out));
+    const en = s.enumerator.?;
+    var dev: ?*MMDevice = null;
+    if (en.vt.default_endpoint(en, e_render, e_console, &dev) < 0) return false;
+    s.device = dev;
+    out = null;
+    if (dev.?.vt.activate(dev.?, &iid_client, clsctx_all, null, &out) < 0) return false;
+    s.client = @ptrCast(@alignCast(out));
+    const c = s.client.?;
+    const fmt: WaveFormat = .{ .tag = wave_format_ieee_float, .channels = 2, .rate = d.rate, .bytes_per_sec = d.rate * 8, .block = 8, .bits = 32, .extra = 0 };
+    const flags = streamflags_eventcallback | streamflags_autoconvertpcm | streamflags_src_default_quality;
+    if (c.vt.initialize(c, sharemode_shared, flags, @as(i64, d.want_ms) * 10_000, 0, &fmt, null) < 0) return false;
+    s.event = CreateEventW(null, 0, 0, null) orelse return false;
+    if (c.vt.set_event_handle(c, s.event) < 0) return false;
+    var size: u32 = 0;
+    if (c.vt.get_buffer_size(c, &size) < 0 or size == 0) return false;
+    var stream_latency: i64 = 0;
+    if (c.vt.get_stream_latency(c, &stream_latency) < 0) stream_latency = 0;
+    out = null;
+    if (c.vt.get_service(c, &iid_render, &out) < 0) return false;
+    s.render = @ptrCast(@alignCast(out));
+    // The clock is optional: without it the host time comes from the
+    // padding of the queue.
+    out = null;
+    if (c.vt.get_service(c, &iid_clock, &out) >= 0) {
+        s.clock = @ptrCast(@alignCast(out));
+        if (s.clock.?.vt.get_frequency(s.clock.?, &s.clock_hz) < 0) s.clock_hz = 0;
+    }
+    const buffer_ms: u32 = @intCast(@as(u64, size) * 1000 / d.rate);
+    d.info = .{ .rate = d.rate, .buffer = size, .latency_ms = @as(u32, @intCast(@max(stream_latency, 0) / 10_000)) + buffer_ms };
+    // The first buffer goes in before the start, so the first period has
+    // the sound of the engine.
+    if (!fill(d, s)) return false;
+    return c.vt.start(c) >= 0;
+}
+
+/// Fills the free part of the buffer of the device. False when the
+/// device went away.
+fn fill(d: *Device, s: *Session) bool {
+    const c = s.client.?;
+    var pad: u32 = 0;
+    if (c.vt.get_current_padding(c, &pad) < 0) return false;
+    const written = d.written.load(.monotonic);
+    if (pad == 0 and written > d.info.buffer) _ = d.late.fetchAdd(1, .monotonic);
+    const room = d.info.buffer -| pad;
+    if (room == 0) return true;
+    var data: ?[*]u8 = null;
+    if (s.render.?.vt.get_buffer(s.render.?, room, &data) < 0) return false;
+    const out: [*]f32 = @ptrCast(@alignCast(data.?));
+    d.stream.render(d.stream.engine, out[0 .. @as(usize, room) * 2], hostNs(d, s, written, pad));
+    if (s.render.?.vt.release_buffer(s.render.?, room, 0) < 0) return false;
+    d.written.store(written + room, .monotonic);
+    return true;
+}
+
+/// The time of the performance counter, in nanoseconds, at which the
+/// frame `written` plays.
+fn hostNs(d: *const Device, s: *const Session, written: u64, pad: u32) u64 {
+    if (s.clock) |k| if (s.clock_hz > 0) {
+        var pos: u64 = 0;
+        var qpc: u64 = 0;
+        if (k.vt.get_position(k, &pos, &qpc) >= 0 and qpc > 0) {
+            // The clock and the frames are in different units: the
+            // device time of each, in nanoseconds.
+            const played: i128 = @divTrunc(@as(i128, pos) * std.time.ns_per_s, s.clock_hz);
+            const given: i128 = @divTrunc(@as(i128, written) * std.time.ns_per_s, d.rate);
+            const at: i128 = @as(i128, qpc) * 100 + given - played;
+            return @intCast(@max(at, 0));
+        }
+    };
+    const ahead: u64 = @as(u64, pad) * std.time.ns_per_s / d.rate;
+    return nowNs() + ahead;
+}
+
+fn nowNs() u64 {
+    var count: i64 = 0;
+    var hz: i64 = 0;
+    _ = QueryPerformanceCounter(&count);
+    _ = QueryPerformanceFrequency(&hz);
+    if (hz <= 0) return 0;
+    return @intCast(@divTrunc(@as(i128, count) * std.time.ns_per_s, hz));
+}
+
+/// Puts the thread in the class "Pro Audio" of the multimedia class
+/// scheduler, when `avrt.dll` is there.
+fn proAudio() void {
+    const lib = LoadLibraryExW(std.unicode.utf8ToUtf16LeStringLiteral("avrt.dll"), null, load_library_search_system32) orelse return;
+    const f = GetProcAddress(lib, "AvSetMmThreadCharacteristicsW") orelse return;
+    const set: *const fn (task: [*:0]const u16, index: *u32) callconv(.winapi) Handle = @ptrCast(f);
+    var index: u32 = 0;
+    _ = set(std.unicode.utf8ToUtf16LeStringLiteral("Pro Audio"), &index);
+}
+
+// ---- WASAPI and COM, from audioclient.h and mmdeviceapi.h ----
+
+const Handle = ?*anyopaque;
+const HResult = i32;
+
+const Guid = extern struct {
+    a: u32,
+    b: u16,
+    c: u16,
+    d: [8]u8,
+
+    fn parse(comptime s: []const u8) Guid {
+        @setEvalBranchQuota(10_000);
+        const hex = struct {
+            fn n(comptime T: type, comptime t: []const u8) T {
+                return std.fmt.parseInt(T, t, 16) catch unreachable;
+            }
+        }.n;
+        var g: Guid = .{ .a = hex(u32, s[0..8]), .b = hex(u16, s[9..13]), .c = hex(u16, s[14..18]), .d = undefined };
+        g.d[0] = hex(u8, s[19..21]);
+        g.d[1] = hex(u8, s[21..23]);
+        for (0..6) |i| g.d[2 + i] = hex(u8, s[24 + 2 * i ..][0..2]);
+        return g;
+    }
+};
+
+const clsid_enumerator = Guid.parse("BCDE0395-E52F-467C-8E3D-C4579291692E");
+const iid_enumerator = Guid.parse("A95664D2-9614-4F35-A746-DE8DB63617E6");
+const iid_client = Guid.parse("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2");
+const iid_render = Guid.parse("F294ACFC-3146-4483-A7BF-ADDCA7C260E2");
+const iid_clock = Guid.parse("CD63314F-3FBA-4A1B-812C-EF96358728E7");
+
+const clsctx_all: u32 = 0x17;
+const coinit_multithreaded: u32 = 0;
+const e_render: u32 = 0;
+const e_console: u32 = 0;
+const sharemode_shared: u32 = 0;
+const streamflags_eventcallback: u32 = 0x0004_0000;
+const streamflags_src_default_quality: u32 = 0x0800_0000;
+const streamflags_autoconvertpcm: u32 = 0x8000_0000;
+const wave_format_ieee_float: u16 = 3;
+const infinite: u32 = 0xFFFF_FFFF;
+const wait_object_0: u32 = 0;
+const load_library_search_system32: u32 = 0x0000_0800;
+
+/// WAVEFORMATEX.
+const WaveFormat = extern struct {
+    tag: u16,
+    channels: u16,
+    rate: u32,
+    bytes_per_sec: u32,
+    block: u16,
+    bits: u16,
+    extra: u16,
+};
+
+fn Object(comptime Vt: type) type {
+    return extern struct { vt: *const Vt };
+}
+
+/// The slots of IUnknown.
+fn Unknown(comptime Self: type) type {
+    return extern struct {
+        query: *const fn (self: *Self, iid: *const Guid, out: *?*anyopaque) callconv(.winapi) HResult,
+        add_ref: *const fn (self: *Self) callconv(.winapi) u32,
+        release: *const fn (self: *Self) callconv(.winapi) u32,
+    };
+}
+
+const Enumerator = Object(EnumeratorVt);
+const EnumeratorVt = extern struct {
+    base: Unknown(Enumerator),
+    enum_endpoints: *const anyopaque,
+    default_endpoint: *const fn (self: *Enumerator, flow: u32, role: u32, out: *?*MMDevice) callconv(.winapi) HResult,
+};
+
+const MMDevice = Object(MMDeviceVt);
+const MMDeviceVt = extern struct {
+    base: Unknown(MMDevice),
+    activate: *const fn (self: *MMDevice, iid: *const Guid, ctx: u32, params: ?*anyopaque, out: *?*anyopaque) callconv(.winapi) HResult,
+};
+
+const AudioClient = Object(AudioClientVt);
+const AudioClientVt = extern struct {
+    base: Unknown(AudioClient),
+    initialize: *const fn (self: *AudioClient, mode: u32, flags: u32, duration: i64, period: i64, format: *const WaveFormat, session: ?*const Guid) callconv(.winapi) HResult,
+    get_buffer_size: *const fn (self: *AudioClient, frames: *u32) callconv(.winapi) HResult,
+    get_stream_latency: *const fn (self: *AudioClient, latency: *i64) callconv(.winapi) HResult,
+    get_current_padding: *const fn (self: *AudioClient, frames: *u32) callconv(.winapi) HResult,
+    is_format_supported: *const anyopaque,
+    get_mix_format: *const anyopaque,
+    get_device_period: *const anyopaque,
+    start: *const fn (self: *AudioClient) callconv(.winapi) HResult,
+    stop: *const fn (self: *AudioClient) callconv(.winapi) HResult,
+    reset: *const fn (self: *AudioClient) callconv(.winapi) HResult,
+    set_event_handle: *const fn (self: *AudioClient, event: Handle) callconv(.winapi) HResult,
+    get_service: *const fn (self: *AudioClient, iid: *const Guid, out: *?*anyopaque) callconv(.winapi) HResult,
+};
+
+const RenderClient = Object(RenderClientVt);
+const RenderClientVt = extern struct {
+    base: Unknown(RenderClient),
+    get_buffer: *const fn (self: *RenderClient, frames: u32, data: *?[*]u8) callconv(.winapi) HResult,
+    release_buffer: *const fn (self: *RenderClient, frames: u32, flags: u32) callconv(.winapi) HResult,
+};
+
+const AudioClock = Object(AudioClockVt);
+const AudioClockVt = extern struct {
+    base: Unknown(AudioClock),
+    get_frequency: *const fn (self: *AudioClock, hz: *u64) callconv(.winapi) HResult,
+    get_position: *const fn (self: *AudioClock, pos: *u64, qpc: ?*u64) callconv(.winapi) HResult,
+};
+
+extern "ole32" fn CoInitializeEx(reserved: ?*anyopaque, flags: u32) callconv(.winapi) HResult;
+extern "ole32" fn CoUninitialize() callconv(.winapi) void;
+extern "ole32" fn CoCreateInstance(clsid: *const Guid, outer: ?*anyopaque, ctx: u32, iid: *const Guid, out: *?*anyopaque) callconv(.winapi) HResult;
+extern "kernel32" fn CreateEventW(attributes: ?*anyopaque, manual: i32, initial: i32, name: ?[*:0]const u16) callconv(.winapi) Handle;
+extern "kernel32" fn SetEvent(h: Handle) callconv(.winapi) i32;
+extern "kernel32" fn CloseHandle(h: Handle) callconv(.winapi) i32;
+extern "kernel32" fn WaitForSingleObject(h: Handle, ms: u32) callconv(.winapi) u32;
+extern "kernel32" fn WaitForMultipleObjects(n: u32, handles: [*]const Handle, all: i32, ms: u32) callconv(.winapi) u32;
+extern "kernel32" fn QueryPerformanceCounter(count: *i64) callconv(.winapi) i32;
+extern "kernel32" fn QueryPerformanceFrequency(hz: *i64) callconv(.winapi) i32;
+extern "kernel32" fn LoadLibraryExW(name: [*:0]const u16, file: Handle, flags: u32) callconv(.winapi) Handle;
+extern "kernel32" fn GetProcAddress(lib: Handle, name: [*:0]const u8) callconv(.winapi) ?*const anyopaque;
+extern "kernel32" fn Sleep(ms: u32) callconv(.winapi) void;
+
+test "the GUIDs of WASAPI parse as in the headers" {
+    try std.testing.expectEqual(@as(u32, 0xBCDE0395), clsid_enumerator.a);
+    try std.testing.expectEqual(@as(u16, 0xE52F), clsid_enumerator.b);
+    try std.testing.expectEqual(@as(u16, 0x467C), clsid_enumerator.c);
+    try std.testing.expectEqualSlices(u8, &.{ 0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E }, &clsid_enumerator.d);
+    try std.testing.expectEqual(18, @offsetOf(WaveFormat, "extra") + 2);
+}
+
+test "the WASAPI device renders silence on the default output" {
+    if (comptime !supported) return error.SkipZigTest;
+    const Count = struct {
+        calls: std.atomic.Value(u32) = .init(0),
+        frames: std.atomic.Value(u64) = .init(0),
+        last_ns: std.atomic.Value(u64) = .init(0),
+        back: std.atomic.Value(u32) = .init(0),
+
+        fn render(p: *anyopaque, out: []f32, host_ns: u64) void {
+            const c: *@This() = @ptrCast(@alignCast(p));
+            @memset(out, 0);
+            _ = c.calls.fetchAdd(1, .monotonic);
+            _ = c.frames.fetchAdd(out.len / 2, .monotonic);
+            if (host_ns < c.last_ns.load(.monotonic)) _ = c.back.fetchAdd(1, .monotonic);
+            c.last_ns.store(host_ns, .monotonic);
+        }
+    };
+    var c: Count = .{};
+    // A machine with no output, such as a server of CI, skips the test.
+    const d = open(std.testing.allocator, .{ .engine = &c, .render = Count.render }, 48_000, 20) catch |e| switch (e) {
+        error.Unavailable => return error.SkipZigTest,
+        else => return e,
+    };
+    const info = d.info;
+    Sleep(300);
+    const lost = d.lost.load(.acquire);
+    close(d);
+    try std.testing.expect(!lost);
+    try std.testing.expectEqual(@as(u32, 48_000), info.rate);
+    try std.testing.expect(info.buffer > 0 and info.latency_ms > 0);
+    // 300 ms of frames, with room for the first buffer and the time of the
+    // start and the stop.
+    const frames = c.frames.load(.monotonic);
+    try std.testing.expect(c.calls.load(.monotonic) >= 5);
+    try std.testing.expect(frames >= 48_000 * 2 / 10);
+    try std.testing.expect(frames <= 48_000 * 5 / 10 + info.buffer);
+    // The host time of each buffer comes after the one before.
+    try std.testing.expectEqual(@as(u32, 0), c.back.load(.monotonic));
+}
