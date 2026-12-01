@@ -46,6 +46,7 @@ The model has two aims: `main` stays correct, and the work goes in at a steady p
 - The limit also keeps the cost of the work steady.
 - A PR that is not ready stays open for the next hour. No merge is done in a hurry.
 - The plan of a day is about 8 hours of work: 24 PRs at most. The milestone of the day holds no more work than that.
+- When the work of the day is done, the work stops until the QA pass at midnight. No session takes work from the next day.
 
 ## The loop
 
