@@ -349,6 +349,25 @@ fn mergeSort(keys: []Key, tmp: []Key, ctx: *SortCtx) void {
     }
 }
 
+const lsort_options = [_][]const u8{ "-ascii", "-command", "-decreasing", "-dictionary", "-increasing", "-index", "-indices", "-integer", "-nocase", "-real", "-stride", "-unique" };
+
+/// The option of `lsort` that `word` names: the option itself, or a
+/// prefix of one option only, as in Tcl. `-in` is a prefix of three, so
+/// it is ambiguous, and `-` too.
+fn lsortOption(it: *Interp, word: []const u8) Error![]const u8 {
+    var hit: []const u8 = "";
+    var count: usize = 0;
+    for (lsort_options) |o| {
+        if (eql(o, word)) return o;
+        if (word.len > 0 and std.mem.startsWith(u8, o, word)) {
+            hit = o;
+            count += 1;
+        }
+    }
+    if (count == 1) return hit;
+    return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", word }, "{s} option \"{s}\": must be -ascii, -command, -decreasing, -dictionary, -increasing, -index, -indices, -integer, -nocase, -real, -stride, or -unique", .{ if (count > 1) "ambiguous" else "bad", word });
+}
+
 pub fn cmdLsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("lsort ?-option value ...? list");
     var ctx: SortCtx = .{ .it = it };
@@ -360,7 +379,7 @@ pub fn cmdLsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var oi: usize = 1;
     const last = argv.len - 1;
     while (oi < last) : (oi += 1) {
-        const s = try it.str(argv[oi]);
+        const s = try lsortOption(it, try it.str(argv[oi]));
         if (eql(s, "-ascii")) {
             ctx.mode = .ascii;
         } else if (eql(s, "-integer")) {
@@ -380,23 +399,23 @@ pub fn cmdLsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         } else if (eql(s, "-indices")) {
             indices = true;
         } else if (eql(s, "-index")) {
-            if (oi + 1 >= last) return it.fail("\"-index\" option must be followed by list index", .{});
+            if (oi + 1 >= last) return it.failCode("TCL ARGUMENT MISSING", "\"-index\" option must be followed by list index", .{});
             oi += 1;
             idx = try it.list(argv[oi]);
             try cmds.checkSelect(it, idx);
         } else if (eql(s, "-command")) {
-            if (oi + 1 >= last) return it.fail("\"-command\" option must be followed by comparison command", .{});
+            if (oi + 1 >= last) return it.failCode("TCL ARGUMENT MISSING", "\"-command\" option must be followed by comparison command", .{});
             oi += 1;
             ctx.mode = .command;
             ctx.command = try it.list(argv[oi]);
         } else if (eql(s, "-stride")) {
-            if (oi + 1 >= last) return it.fail("\"-stride\" option must be followed by stride length", .{});
+            if (oi + 1 >= last) return it.failCode("TCL ARGUMENT MISSING", "\"-stride\" option must be followed by stride length", .{});
             oi += 1;
             const n = try it.int(argv[oi]);
             if (n < 2) return it.failCode("TCL OPERATION LSORT BADSTRIDE", "stride length must be at least 2", .{});
             stride = @intCast(n);
             has_stride = true;
-        } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", s }, "bad option \"{s}\": must be -ascii, -command, -decreasing, -dictionary, -increasing, -index, -indices, -integer, -nocase, -real, -stride, or -unique", .{s});
+        } else unreachable;
     }
     const items = try it.list(argv[last]);
     if (has_stride) {

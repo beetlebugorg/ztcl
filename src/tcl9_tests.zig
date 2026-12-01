@@ -451,3 +451,17 @@ test "info cmdtype gives the kind of a command in Tcl 9" {
         .{ "expr {[info cmd] >= 0}", "1", "!unknown or ambiguous subcommand \"cmd\": must be args, body, class, cmdcount, cmdtype, commands, complete, constant, consts, coroutine, default, errorstack, exists, frame, functions, globals, hostname, level, library, loaded, locals, nameofexecutable, object, patchlevel, procs, script, sharedlibextension, tclversion, or vars" },
     });
 }
+
+test "lsort accepts a unique prefix of an option, as in Tcl" {
+    const all = "-ascii, -command, -decreasing, -dictionary, -increasing, -index, -indices, -integer, -nocase, -real, -stride, or -unique";
+    try check(0, &.{
+        .{ "lsort -dict {b10 a2 b9}", "a2 b9 b10", "a2 b9 b10" },
+        .{ "lsort -dict -decr {a2 a10 a1}", "a10 a2 a1", "a10 a2 a1" },
+        .{ "lsort -u -n {b B a b}", "a b", "a b" },
+        .{ "lsort -st 2 {b 1 a 2}", "a 2 b 1", "a 2 b 1" },
+        .{ "catch {lsort -in {b a}} m o; list $m [dict get $o -errorcode]", "{ambiguous option \"-in\": must be " ++ all ++ "} {TCL LOOKUP INDEX option -in}", "{ambiguous option \"-in\": must be " ++ all ++ "} {TCL LOOKUP INDEX option -in}" },
+        .{ "catch {lsort - {b a}} m; set m", "ambiguous option \"-\": must be " ++ all, "ambiguous option \"-\": must be " ++ all },
+        .{ "catch {lsort -x {b a}} m; set m", "bad option \"-x\": must be " ++ all, "bad option \"-x\": must be " ++ all },
+        .{ "catch {lsort -comm {b a}} m o; list $m [dict get $o -errorcode]", "{\"-command\" option must be followed by comparison command} {TCL ARGUMENT MISSING}", "{\"-command\" option must be followed by comparison command} {TCL ARGUMENT MISSING}" },
+    });
+}
