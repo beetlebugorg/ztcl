@@ -4270,7 +4270,9 @@ test "host mode follows a symbolic link to a folder in stat and mkdir, and the r
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
     try tcl.fsroot.setHost(&it);
     _ = try it.eval(try testkit.own(it.alloc(), "set d [file join [pwd] .zig-cache ztcl-follow-test]; file delete -force $d; file mkdir $d/real; cd $d; file link -symbolic lnk real; close [open real/nope-yet w]; file link -symbolic gone real/nope-yet; file delete real/nope-yet"));
-    defer _ = it.eval("file delete -force $d") catch {};
+    // The test moves its root into the folder, so the delete runs in a
+    // host interpreter of its own.
+    defer testkit.removeOwn("ztcl-follow-test");
     const top = try std.testing.allocator.dupe(u8, try it.str(try it.eval("file dirname [file dirname $d]")));
     defer std.testing.allocator.free(top);
     // As tclsh: stat follows the link, and lstat and `file type` do not.
@@ -4297,7 +4299,9 @@ test "file link, readlink, attributes, and a new mtime and atime in host mode an
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
     try tcl.fsroot.setHost(&it);
     _ = try it.eval(try testkit.own(it.alloc(), "set d [file join [pwd] .zig-cache ztcl-attr-test]; file delete -force $d; file mkdir $d; close [open $d/n.txt w]"));
-    defer _ = it.eval("file delete -force $d") catch {};
+    // The test moves its root into the folder, so the delete runs in a
+    // host interpreter of its own.
+    defer testkit.removeOwn("ztcl-attr-test");
     const top = try std.testing.allocator.dupe(u8, try it.str(try it.eval("pwd")));
     defer std.testing.allocator.free(top);
     try std.testing.expectEqualStrings("1700000000 1600000000 1700000000", try it.str(try it.eval("list [file mtime $d/n.txt 1700000000] [file atime $d/n.txt 1600000000] [file mtime $d/n.txt]")));
