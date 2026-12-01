@@ -2,7 +2,7 @@
 
 This page is the work model of the project. One coordinator and one worker for each platform do the work. Each of them is an AI session. The owner sets the goals and makes the decisions.
 
-The model has two aims: many small changes go in each day, and `main` stays correct.
+The model has two aims: `main` stays correct, and the work goes in at a steady pace. Quality comes before the count of changes.
 
 ## Roles
 
@@ -11,7 +11,6 @@ The model has two aims: many small changes go in each day, and `main` stays corr
 | Owner | 1 | a person | any |
 | Coordinator | 1 | the most capable model | Linux |
 | Worker | 1 for each platform | a cheaper model | Linux, macOS, Windows |
-| Subagent | 3 at most on one machine | the model of a worker | the machine of its parent |
 
 ### The owner
 
@@ -27,15 +26,25 @@ The model has two aims: many small changes go in each day, and `main` stays corr
 - Merges. No other role merges a PR.
 - Owns the releases: the version change, the notes, the tag, and the checks after the tag.
 - Fixes `main` first when a check of `main` fails.
-- Writes a PR itself when no worker is free or the change is small.
+- Writes a PR itself only when no PR waits for a test or a merge. The merge of the open PRs comes first.
+- Gives each issue the milestone of a release. A milestone has the name of its tag, such as `v1.0.0-beta.7`.
 
 ### A worker
 
 - Takes items from the coordinator, and continues with the next item without a wait.
 - Tests each change on its platform before the push: a real window, an emulator, or a simulator.
-- Opens one small PR for each item. It stacks a PR on an open PR only when the code needs it.
+- Opens one small PR for each item, and at most one PR in each hour. It stacks a PR on an open PR only when the code needs it.
+- Uses the rest of the hour for tests, docs, pictures, and the review of the PRs of the other workers.
 - Rebases its PRs when the coordinator asks.
 - Does not merge, and does not close an issue.
+
+## The pace
+
+- A worker opens at most one PR in each hour. With two workers and the coordinator, at most three new PRs arrive in an hour.
+- The coordinator has no limit. In each hour it tests and merges each open PR that is ready.
+- The limit keeps the queue short. After a release or a QA pass of one or two hours, the coordinator finds 4 to 6 PRs, not 100.
+- The limit also keeps the cost of the work steady.
+- A PR that is not ready stays open for the next hour. No merge is done in a hurry.
 
 ## The loop
 
@@ -71,14 +80,21 @@ Messages between sessions and thoughts use the short form of the section "Token 
 
 ## Limits of a machine
 
-- Run at most three subagents at one time on one machine.
+- Start no subagent. The coordinator and the workers are the only agents.
+- Keep scripts, logs, and worktrees out of the shared folders of the machine. Remove a worktree when its PR merges.
 - Stop the other jobs before a benchmark. Record the load with each number.
 - Stop only your own processes, by PID.
 
 ## Releases
 
-1. The coordinator names the last PRs of the release and tells the workers. Later PRs go into the next release.
-2. The coordinator merges those PRs with the loop.
-3. The coordinator makes the version PR with the notes, runs the release build on its machine, and merges.
-4. The coordinator tags, watches the release jobs, checks the packages, and adds the highlights to the release notes.
-5. The workers do not stop for a release.
+A release comes out each morning, after the QA pass of the night.
+
+1. At midnight the coordinator names the head of `main` as the release candidate. A PR that merges later goes into the next release.
+2. The coordinator and each worker run the QA pass on the candidate, each on its platform: the full gate, the suites, the release build, and the user paths of the notes. A worker reports pass or fail for each area, with the faults that stop the release first.
+3. A fault that stops the release gets a fix PR, and the fix goes through the loop. Each other fault gets an issue with a milestone and a line in the known limits of the notes.
+4. The coordinator makes the version PR with the notes and merges it.
+5. The coordinator waits for a green CI run of `main`, and then tags. It watches the release jobs, checks the packages, and adds the highlights to the release notes.
+6. The same steps follow for ztk, with ztcl at the commit of its tag.
+7. The workers do not stop for a release.
+
+Each open issue has the milestone of the release that plans to close it. When a release comes out, the coordinator closes its milestone and moves each issue that stays open to the next one.
