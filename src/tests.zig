@@ -3630,6 +3630,55 @@ test "file copy and file rename to a file that exists give the message of tclsh"
     }
 }
 
+test "read N counts characters, and a CR LF split by a read or a fill is one line end" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    try tcl.fsroot.setRoot(&it, ".zig-cache");
+    // Lines of each length from 1 to 13 with a character of 2 bytes, and
+    // a lone CR at the end. Each count from 1 to 40, and the counts near
+    // 4,096, read the file in pieces, with buffers of several sizes, so a
+    // CR LF falls at each boundary of a read and of a fill. Each piece
+    // before the end has n characters, the last read sets eof, and the
+    // pieces join to the text of one whole read.
+    try std.testing.expectEqualStrings("", try it.str(try it.eval(crlf_read_script)));
+}
+
+const crlf_read_script =
+    \\set text ""
+    \\for {set i 0} {$i < 120} {incr i} { append text "l[string repeat x [expr {$i % 13}]]é\r\n" }
+    \\append text "end\r"
+    \\set f [open crlf-read-test.txt w]
+    \\fconfigure $f -translation lf -encoding utf-8
+    \\puts -nonewline $f $text
+    \\close $f
+    \\set bad {}
+    \\set counts {}
+    \\for {set n 1} {$n <= 40} {incr n} { lappend counts $n }
+    \\lappend counts 1000 1023 1024 1025 4095 4096 4097
+    \\foreach tr {auto crlf} map {{\r\n \n \r \n} {\r\n \n}} {
+    \\    set want [string map $map $text]
+    \\    foreach size {1 2 3 7 16 4096} {
+    \\        foreach n $counts {
+    \\            set f [open crlf-read-test.txt r]
+    \\            fconfigure $f -translation $tr -encoding utf-8 -buffersize $size
+    \\            set got ""
+    \\            while {1} {
+    \\                set d [read $f $n]
+    \\                append got $d
+    \\                if {[eof $f]} break
+    \\                if {[string length $d] != $n} { lappend bad "$tr $size $n: a read of [string length $d]"; break }
+    \\            }
+    \\            close $f
+    \\            if {$got ne $want} { lappend bad "$tr $size $n: [string length $got] characters, [string length $want] in the text" }
+    \\        }
+    \\    }
+    \\}
+    \\file delete crlf-read-test.txt
+    \\set bad
+;
+
 test "file separator, system, volumes, and tempfile check the count of their arguments" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
