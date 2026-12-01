@@ -87,9 +87,17 @@ const hint = (s) => s.text()[s.cursor.y + 2];
   s.feed("lsort -dic\t");
   check("Tab completes an option from the command table", s.text()[s.cursor.y] === "% lsort -dictionary", screen(s));
   check("a thin rule starts the region under the command", rule(s), screen(s));
-  check("the hint row shows the option from the command table", hint(s).startsWith("-dictionary  Compares"), screen(s));
+  // The usage line: the synopsis with the number of the argument, the
+  // option at the cursor, and the options with a mark on each one given.
+  check("the usage line marks an option that is given", s.text()[s.cursor.y + 3].includes("-dictionary ✓"), screen(s));
+  s.feed("\x15lsort -dic");
+  check("the usage line gives the line of the option at the cursor", hint(s).startsWith("lsort ?OPTION ...? LIST   option") && s.text()[s.cursor.y + 3].startsWith("-dictionary  Compares"), screen(s));
   s.feed("\x15lsort ");
-  check("the hint row shows the synopsis of a command", /^lsort \?\S+ \.\.\.\? LIST$|^lsort \?-option value \.\.\.\? list$/i.test(hint(s)), screen(s));
+  check("the usage line gives the synopsis and the number of the argument", hint(s) === "lsort ?OPTION ...? LIST   argument 1 of 1", screen(s));
+  s.feed("\x15regsub -all {[aeiou]} $text ");
+  check("the usage line counts the arguments after the options", hint(s).endsWith("argument 3 of 3–4"), screen(s));
+  s.feed("a b ");
+  check("the usage line marks the end of the arguments", hint(s).endsWith("no more arguments"), screen(s));
   s.feed("\x15string ran\t");
   check("Tab completes a subcommand from the command table", s.text()[s.cursor.y] === "% string range", screen(s));
   s.feed(" ");

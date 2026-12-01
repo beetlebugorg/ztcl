@@ -41,7 +41,7 @@ const hl = @import("highlight.zig");
 
 const Allocator = std.mem.Allocator;
 
-pub const Style = enum(u8) { plain, command, unknown, string, brace, variable, comment, number, match, prompt, hint, select, menu, menu_sel, prompt_normal, option, accent, unclosed, rule, warn, key };
+pub const Style = enum(u8) { plain, command, unknown, string, brace, variable, comment, number, match, prompt, hint, select, menu, menu_sel, prompt_normal, option, accent, unclosed, rule, warn, key, strong };
 
 /// The background of a cell under the color of its style: none, the
 /// panel of the menu, or its selected row.
@@ -84,6 +84,7 @@ const roles = [n_styles]Role{
     .{ .light = 0xc9c2b2, .dark = 0x45423d, .sgr16 = "2" }, // rule
     .{ .light = 0x9a6a00, .dark = 0xe0b464, .sgr16 = "33" }, // warn
     .{ .light = 0x2f6f9f, .dark = 0x7fb4e0, .bold = true, .sgr16 = "1;36" }, // key
+    .{ .bold = true, .sgr16 = "1" }, // strong: the current argument of the usage line
 };
 
 fn index256(c: u24) u8 {

@@ -38,7 +38,9 @@ Emacs keys are the default.
 - Up with text before the cursor searches the history for that prefix. Ctrl-R searches with fuzzy matching: each character of the query must come in order. Escape keeps the match to edit it.
 - A dim hint after the cursor is the newest history entry that starts with the command. Right arrow, Ctrl-F, or End accepts it.
 - The region under the command, after a thin rule, shows the transient parts: the usage line and the notices of the editor. The completion menu goes in its place. The shell keeps room for it under the prompt, so the prompt keeps its row while you write, and Enter or Ctrl-C erases it, so it never goes into the scrollback.
-- The usage line shows the parameters of the proc of the command at the cursor. For a built-in command, the row shows a line of the [command reference](reference/README.md): the last option before the cursor, the subcommand, or the synopsis.
+- The usage line shows the synopsis of the command at the cursor, from the [command reference](reference/README.md) for a built-in command and from `info args` for a proc, with the argument at the cursor in bold and its number ("argument 3 of 3–4"). A row under it gives the line of the reference of the option at the cursor or of the subcommand, and a last row lists the options of the command, with a check mark on each one given.
+
+![The usage line of regsub](images/shell/live/usage-dark.svg)
 - Tab completes command names, namespaces, variables after `$`, the subcommands of an ensemble, the options and the subcommands of a built-in command from the command reference, the methods of a TclOO object, and file names when the interpreter has `file` (the runner flag `--allow file`). A folder completes with a slash. The second word of a command with subcommands completes only the subcommands. With more than one match, Tab puts in the common start of the matches and opens the menu under the word: each row has the mark of the kind of the item (`ƒ` a command, `λ` a proc, `›` a subcommand, `-` an option, `$` a variable, `:` a namespace, `/` a file), the name with the typed part marked, and one line of the command reference. Tab and Shift-Tab put the next item or the item before in the place of the word, Enter keeps it in the line and runs no command, Escape closes the menu, and a letter or Backspace filters it.
 
 ![The menu of the subcommands of string](images/shell/live/menu-dark.svg)
@@ -62,7 +64,7 @@ shell history size 5000
 shell bind ctrl-o edit           ;# ctrl-x or alt-x; accept, complete, clear-screen, edit, or trace
 ```
 
-The styles are `plain`, `command`, `unknown`, `string`, `brace`, `variable`, `comment`, `number`, `match`, `prompt`, `prompt_normal`, `hint`, `select`, `menu`, `menu_sel`, `option`, `accent`, `unclosed`, `rule`, `warn`, and `key`. The colors are 24-bit with `COLORTERM=truecolor` or `24bit`, in Windows Terminal, and on a Windows console; 256 with a `TERM` of 256 colors; else 16. `COLORFGBG` with a light background picks the colors of a light terminal. `NO_COLOR` in the environment turns the colors off.
+The styles are `plain`, `command`, `unknown`, `string`, `brace`, `variable`, `comment`, `number`, `match`, `prompt`, `prompt_normal`, `hint`, `select`, `menu`, `menu_sel`, `option`, `accent`, `unclosed`, `rule`, `warn`, `key`, and `strong`. The colors are 24-bit with `COLORTERM=truecolor` or `24bit`, in Windows Terminal, and on a Windows console; 256 with a `TERM` of 256 colors; else 16. `COLORFGBG` with a light background picks the colors of a light terminal. `NO_COLOR` in the environment turns the colors off.
 
 The history is in `~/.ztcl_history`, at most 1000 commands by default. A command that starts with a space and a command equal to the last one stay out. Each shell adds its new commands to the file after each command, so two shells share it.
 

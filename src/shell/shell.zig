@@ -61,6 +61,7 @@ const keys = @import("keys.zig");
 const text = @import("text.zig");
 const hl = @import("highlight.zig");
 const reftable = @import("reftable.zig");
+const usage = @import("usage.zig");
 pub const render = @import("render.zig");
 const termmod = if (web) @import("term_web.zig") else @import("term.zig");
 const editor = @import("editor.zig");
@@ -116,6 +117,8 @@ const shot_states = [_]struct { name: []const u8, keys: []const u8 }{
     .{ .name = "menu-select", .keys = "string ma\t\t\t" },
     .{ .name = "menu-filter", .keys = "lre\tp" },
     .{ .name = "menu-option", .keys = "lsort -d\t" },
+    .{ .name = "usage", .keys = "regsub -all {[aeiou]} $text " },
+    .{ .name = "usage-option", .keys = "lsort -dic" },
 };
 
 fn discard(_: *anyopaque, _: []const u8) void {}
@@ -321,16 +324,42 @@ pub const Shell = struct {
         return s.a.dupe(u8, "% ") catch "% ";
     }
 
-    /// The span of the command around the cursor: from the last `;`,
-    /// newline, or `[` before it.
+    /// The start of the command around the cursor: after the last `;` or
+    /// newline before it, or after the `[` of a command substitution that
+    /// is still open at the cursor. A `[` that a `]` closes before the
+    /// cursor, as in `regsub {[aeiou]} $t`, starts no command at the
+    /// cursor, and a backslash quotes the next byte.
     fn commandStart(buf: []const u8, cur: usize) usize {
-        var i = cur;
-        while (i > 0) {
-            const c = buf[i - 1];
-            if (c == ';' or c == '\n' or c == '[') break;
-            i -= 1;
+        var stack: [32]usize = undefined;
+        var depth: usize = 0;
+        var start: usize = 0;
+        var i: usize = 0;
+        while (i < cur) : (i += 1) {
+            switch (buf[i]) {
+                '\\' => i += 1,
+                ';', '\n' => start = i + 1,
+                '[' => {
+                    if (depth < stack.len) stack[depth] = start;
+                    depth += 1;
+                    start = i + 1;
+                },
+                ']' => if (depth > 0) {
+                    depth -= 1;
+                    if (depth < stack.len) start = stack[depth];
+                },
+                else => {},
+            }
         }
-        return i;
+        return @min(start, cur);
+    }
+
+    test "the start of the command at the cursor" {
+        try std.testing.expectEqual(@as(usize, 0), commandStart("regsub {[aeiou]} $t ", 20));
+        try std.testing.expectEqual(@as(usize, 6), commandStart("puts [llen", 10));
+        try std.testing.expectEqual(@as(usize, 7), commandStart("set a [lsort ", 13));
+        try std.testing.expectEqual(@as(usize, 5), commandStart("a; b; c", 7));
+        try std.testing.expectEqual(@as(usize, 0), commandStart("puts \\[x ", 9));
+        try std.testing.expectEqual(@as(usize, 0), commandStart("set a [x] ", 10));
     }
 
     fn firstWord(buf: []const u8, cur: usize) []const u8 {
@@ -341,41 +370,126 @@ pub const Shell = struct {
         return buf[i..j];
     }
 
-    /// The parameters of the proc of the command at the cursor, or null.
-    fn argHint(s: *Shell) ?[]u8 {
-        const name = firstWord(s.ed.buf.items, s.ed.cur);
-        if (name.len == 0 or s.ed.cur <= commandStart(s.ed.buf.items, s.ed.cur) + name.len) return null;
-        const cmd = s.it.findCommand(name) orelse return null;
-        if (cmd.impl != .proc) return s.tableHint(name);
-        const q = s.quoted(name) catch return null;
-        const script = std.fmt.allocPrint(s.a, "info args {s}", .{q}) catch return null;
-        defer s.a.free(script);
-        const args = s.probe(script) orelse return null;
-        defer s.a.free(args);
-        return std.fmt.allocPrint(s.a, "{s} {s}", .{ name, args }) catch null;
-    }
-
-    /// The line of the command table for the command `name` at the
-    /// cursor: the last option before the cursor, the subcommand, or the
-    /// synopsis.
-    fn tableHint(s: *Shell, name: []const u8) ?[]u8 {
-        const body = reftable.entry(name) orelse return null;
+    /// The rows of the usage line of the command at the cursor
+    /// (`usage.zig`): the synopsis with the current argument in bold and
+    /// its number, the option or the subcommand at the cursor with its
+    /// line of the reference, and the options of the command with a mark
+    /// on each one given. Each row adds its spans and a mark `{first
+    /// span, count, 0}`.
+    fn usageRows(s: *Shell, spans: *std.ArrayList(render.Span), marks: *std.ArrayList([3]usize), owned: *std.ArrayList([]u8)) !void {
+        const a = s.a;
         const buf = s.ed.buf.items;
-        var words = std.mem.tokenizeAny(u8, buf[commandStart(buf, s.ed.cur)..s.ed.cur], " \t\n");
-        _ = words.next();
-        var line: ?[]const u8 = null;
-        if (words.next()) |second| {
-            line = reftable.findSub(body, second);
-            var w: ?[]const u8 = second;
-            while (w) |x| : (w = words.next()) {
-                if (x.len > 1 and x[0] == '-') {
-                    if (reftable.findOpt(body, x)) |l| line = l;
-                }
+        const cs = commandStart(buf, s.ed.cur);
+        const name = firstWord(buf, s.ed.cur);
+        if (name.len == 0) return;
+        // The words after the command, and the word at the cursor.
+        var words: std.ArrayList([]const u8) = .empty;
+        defer words.deinit(a);
+        var it = std.mem.tokenizeAny(u8, buf[cs..s.ed.cur], " \t\n");
+        _ = it.next() orelse return;
+        while (it.next()) |w| try words.append(a, w);
+        const at_new = s.ed.cur > cs and std.mem.indexOfScalar(u8, " \t\n", buf[s.ed.cur - 1]) != null;
+        if (words.items.len == 0 and !at_new) return;
+        const current: []const u8 = if (at_new or words.items.len == 0) "" else words.pop().?;
+        const cmd = s.it.findCommand(name) orelse return;
+
+        var syntax: []const u8 = "";
+        var head_words: usize = 1;
+        var args: []const []const u8 = words.items;
+        var sub_desc: []const u8 = "";
+        var opts: std.ArrayList(usage.Opt) = .empty;
+        defer opts.deinit(a);
+        var opt_lines: std.ArrayList([]const u8) = .empty;
+        defer opt_lines.deinit(a);
+        if (cmd.impl == .proc) {
+            const script = try std.fmt.allocPrint(a,
+                \\apply {{{{p}} {{
+                \\  set l [list $p]
+                \\  foreach a [info args $p] {{
+                \\    if {{$a eq "args"}} {{ lappend l "?ARG ...?" }} elseif {{[info default $p $a d]}} {{ lappend l "?$a?" }} else {{ lappend l $a }}
+                \\  }}
+                \\  join $l
+                \\}}}} {s}
+            , .{try s.quoted(name)});
+            defer a.free(script);
+            const t = s.probe(script) orelse return;
+            try owned.append(a, t);
+            syntax = t;
+        } else {
+            const body = reftable.entry(name) orelse return;
+            var syn = reftable.lines(body, "syn");
+            syntax = syn.next() orelse return;
+            if (words.items.len > 0) if (reftable.findSub(body, words.items[0])) |line| {
+                syntax = reftable.syntax(line);
+                head_words = 2;
+                args = words.items[1..];
+                if (std.mem.indexOf(u8, line, " | ")) |k| sub_desc = line[k + 3 ..];
+            };
+            var ol = reftable.lines(body, "opt");
+            while (ol.next()) |line| {
+                const o = reftable.optName(line) orelse continue;
+                const syn_words = std.mem.count(u8, std.mem.trim(u8, reftable.syntax(line), " "), " ");
+                try opts.append(a, .{ .name = o, .value = syn_words > 0 });
+                try opt_lines.append(a, line);
             }
         }
-        var syn = reftable.lines(body, "syn");
-        const t = line orelse syn.next() orelse return null;
-        return std.mem.replaceOwned(u8, s.a, t, " | ", "  ") catch null;
+        const syn = usage.parse(syntax, head_words);
+        const p = usage.place(&syn, opts.items, args, current);
+
+        // Row 1: the synopsis, then the number of the argument.
+        var at = spans.items.len;
+        try spans.append(a, .{ .text = syn.head, .style = .command });
+        for (syn.items(), 0..) |slot, k| {
+            try spans.append(a, .{ .text = " ", .style = .hint });
+            try spans.append(a, .{ .text = slot.text, .style = if (p.slot == k) .strong else .hint });
+        }
+        const c = usage.counts(&syn);
+        const where = if (p.arg == 0)
+            try a.dupe(u8, if (p.option != null) "   option" else "")
+        else if (p.slot == null)
+            try a.dupe(u8, "   no more arguments")
+        else if (c.most == null)
+            try std.fmt.allocPrint(a, "   argument {d} of {d} or more", .{ p.arg, c.required })
+        else if (c.most.? == c.required)
+            try std.fmt.allocPrint(a, "   argument {d} of {d}", .{ p.arg, c.required })
+        else
+            try std.fmt.allocPrint(a, "   argument {d} of {d}\u{2013}{d}", .{ p.arg, c.required, c.most.? });
+        try owned.append(a, where);
+        try spans.append(a, .{ .text = where, .style = if (p.slot == null and p.arg > 0) .warn else .hint });
+        try marks.append(a, .{ at, spans.items.len - at, 0 });
+
+        // Row 2: the option at the cursor, or the subcommand.
+        if (p.option) |o| {
+            for (opt_lines.items) |line| {
+                if (!std.mem.eql(u8, reftable.optName(line) orelse "", o)) continue;
+                at = spans.items.len;
+                try spans.append(a, .{ .text = reftable.syntax(line), .style = .option });
+                if (std.mem.indexOf(u8, line, " | ")) |k| {
+                    try spans.append(a, .{ .text = "  " });
+                    try spans.append(a, .{ .text = line[k + 3 ..] });
+                }
+                try marks.append(a, .{ at, spans.items.len - at, 0 });
+                break;
+            }
+        } else if (sub_desc.len > 0) {
+            at = spans.items.len;
+            try spans.append(a, .{ .text = sub_desc });
+            try marks.append(a, .{ at, 1, 0 });
+        }
+
+        // Row 3: the options, with a mark on each one given.
+        if (opts.items.len > 0) {
+            at = spans.items.len;
+            for (opts.items, 0..) |o, k| {
+                const given = for (args) |w| {
+                    if (usage.findOpt(opts.items, w)) |x| if (std.mem.eql(u8, x.name, o.name)) break true;
+                } else false;
+                if (k > 0) try spans.append(a, .{ .text = "  ", .style = .hint });
+                try spans.append(a, .{ .text = o.name, .style = if (given) .option else .hint });
+                if (given) try spans.append(a, .{ .text = " \u{2713}", .style = .accent });
+            }
+            try marks.append(a, .{ at, spans.items.len - at, 0 });
+        }
     }
 
     fn historyHint(s: *Shell) []const u8 {
@@ -433,15 +547,7 @@ pub const Shell = struct {
             // their slices after, since `spans` grows.
             var marks: std.ArrayList([3]usize) = .empty;
             defer marks.deinit(a);
-            if (s.argHint()) |h| {
-                try owned.append(a, h);
-                // The usage line: the name of the command, then the rest.
-                const sp = std.mem.indexOfScalar(u8, h, ' ') orelse h.len;
-                const at = spans.items.len;
-                try spans.append(a, .{ .text = h[0..sp], .style = .command });
-                try spans.append(a, .{ .text = h[sp..], .style = .hint });
-                try marks.append(a, .{ at, 2, 0 });
-            }
+            try s.usageRows(&spans, &marks, &owned);
             if (unclosed) |u| {
                 var line: usize = 1;
                 for (buf[0..u]) |c| line += @intFromBool(c == '\n');
