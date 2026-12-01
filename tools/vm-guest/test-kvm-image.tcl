@@ -23,11 +23,12 @@ if {$mode eq "good"} {
         b=/bin/busybox
         $b cat /sys/block/dm-1/dm/name
         $b mkdir -p /mnt/t && $b mount -t squashfs -o ro /dev/dm-1 /mnt/t
-        $b chroot /mnt/t /bin/bash -c 'PATH=/usr/bin:/bin; echo bash ${BASH_VERSINFO[0]}; git --version | cut -d" " -f1-2'
+        $b mount -o rbind /dev /mnt/t/dev
+        $b chroot /mnt/t /bin/bash -c 'PATH=/usr/bin:/bin; echo bash ${BASH_VERSINFO[0]}; v=$(git --version); echo ${v% *}; echo x | cut -c1 >/dev/null && ls / >/dev/null && echo applets'
         $b test -s /mnt/t/usr/share/ztcl-tools/PACKAGES && echo packages
         $b ls /mnt/t/usr/share/licenses | $b grep -c . | $b awk '$1 > 10 {print "licenses"}'
     }]
-    check "the tools disk" [dict get $r stdout] "tools\nbash 5\ngit version\npackages\nlicenses\n"
+    check "the tools disk" "[dict get $r stdout][dict get $r stderr]" "tools\nbash 5\ngit version\napplets\npackages\nlicenses\n"
     ztcl::vm delete $vm
     # The pool (1 guest, the default of the runner): the first create
     # started a thread that boots a guest of the image and pauses it. A
