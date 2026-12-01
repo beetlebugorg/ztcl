@@ -49,6 +49,10 @@ jobs:
     needs: image
     runs-on: [self-hosted, Linux, X64, trusted]
     container: ${{ fromJSON(needs.image.outputs.container) }}
+    # The default shell of a container is sh; the steps are bash, as in ci.yml.
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 300
     permissions:
       contents: write
@@ -98,6 +102,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Open, update, or close the issue
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

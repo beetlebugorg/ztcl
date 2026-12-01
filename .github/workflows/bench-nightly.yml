@@ -49,6 +49,10 @@ jobs:
     needs: image
     runs-on: [self-hosted, Linux, X64, trusted]
     container: ${{ fromJSON(needs.image.outputs.container) }}
+    # The default shell of a container is sh; the steps are bash, as in ci.yml.
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 120
     permissions:
       contents: write
@@ -57,7 +61,7 @@ jobs:
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       # The numbers compare speed, so the runner is a ReleaseFast build.
       - name: Build the runner
-        run: zig build -Doptimize=ReleaseFast -Dcommit="${GITHUB_SHA::7}" -p rel
+        run: zig build -Doptimize=ReleaseFast -Dcommit="$(printf %.7s "$GITHUB_SHA")" -p rel
       - name: Run the benchmarks
         run: python3 -I tools/bench-nightly.py run --ztcl rel/bin/ztcl --tclsh "$(command -v tclsh8.6)" --out night.tsv
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -79,6 +83,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Open, update, or close the issue
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
