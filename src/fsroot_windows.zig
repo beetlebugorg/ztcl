@@ -115,6 +115,7 @@ extern "kernel32" fn CreateFileW(name: [*:0]const u16, access: DWORD, share: DWO
 extern "kernel32" fn CloseHandle(h: HANDLE) callconv(.winapi) BOOL;
 extern "kernel32" fn DuplicateHandle(from: HANDLE, h: HANDLE, to: HANDLE, out: *HANDLE, access: DWORD, inherit: BOOL, options: DWORD) callconv(.winapi) BOOL;
 extern "kernel32" fn GetCurrentProcess() callconv(.winapi) HANDLE;
+extern "kernel32" fn DeviceIoControl(h: HANDLE, code: DWORD, in: ?*const anyopaque, in_len: DWORD, out: ?*anyopaque, out_len: DWORD, got: *DWORD, ov: ?*anyopaque) callconv(.winapi) BOOL;
 extern "kernel32" fn GetFinalPathNameByHandleW(h: HANDLE, buf: [*]u16, size: DWORD, flags: DWORD) callconv(.winapi) DWORD;
 
 fn ntError(status: i32) E {
@@ -643,6 +644,47 @@ pub fn basicAt(p: fsroot.Parent, new: ?*const Basic) union(enum) { ok: Basic, er
     const rc = NtQueryInformationFile(h, &io, &out, @sizeOf(Basic), class_basic);
     if (rc < 0) return .{ .err = ntError(rc) };
     return .{ .ok = out };
+}
+
+const fsctl_get_reparse_point: DWORD = 0x000900A8;
+const io_reparse_tag_mount_point: u32 = 0xA0000003;
+
+/// The target of the junction at the last name of `p`, in memory of `a`,
+/// as `file readlink` of tclsh on Windows gives it: the substitute name
+/// of the mount point with no `\??\` before it. A name that is no folder
+/// is ENOTDIR, and a folder that is no junction (also a symbolic link to
+/// a folder) is EINVAL.
+pub fn junctionAt(a: std.mem.Allocator, p: fsroot.Parent) std.mem.Allocator.Error!union(enum) { ok: []u8, err: E } {
+    var buf: [name_cap]u16 = undefined;
+    const wide = toWide(p.base, &buf) orelse return .{ .err = .ACCES };
+    var h: HANDLE = null;
+    const st = openChild(parentHandle(p), wide, file_read_attributes | synchronize, 0, file_open, 0, &h);
+    if (st < 0) return .{ .err = ntError(st) };
+    defer _ = CloseHandle(h);
+    var io: IoStatus = undefined;
+    var basic: Basic = undefined;
+    if (NtQueryInformationFile(h, &io, &basic, @sizeOf(Basic), class_basic) < 0) return .{ .err = .ACCES };
+    if (basic.attributes & 0x10 == 0) return .{ .err = .NOTDIR };
+    if (basic.attributes & 0x400 == 0) return .{ .err = .INVAL };
+    // REPARSE_DATA_BUFFER: the tag, the length of the data, 2 reserved
+    // bytes, then for a mount point the offset and the length in bytes of
+    // the substitute name and of the print name, and the names.
+    var data: [16 * 1024]u8 align(4) = undefined;
+    var got: DWORD = 0;
+    if (DeviceIoControl(h, fsctl_get_reparse_point, null, 0, &data, data.len, &got, null) == 0 or got < 16) return .{ .err = .INVAL };
+    if (std.mem.readInt(u32, data[0..4], .little) != io_reparse_tag_mount_point) return .{ .err = .INVAL };
+    const off = std.mem.readInt(u16, data[8..10], .little);
+    const len = std.mem.readInt(u16, data[10..12], .little);
+    if (16 + @as(usize, off) + len > got or len % 2 != 0) return .{ .err = .INVAL };
+    const units = try a.alloc(u16, len / 2);
+    defer a.free(units);
+    for (units, 0..) |*u, i| u.* = std.mem.readInt(u16, data[16 + off + 2 * i ..][0..2], .little);
+    const prefix = std.unicode.utf8ToUtf16LeStringLiteral("\\??\\");
+    const name = if (std.mem.startsWith(u16, units, prefix)) units[prefix.len..] else units;
+    return .{ .ok = std.unicode.utf16LeToUtf8Alloc(a, name) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return .{ .err = .INVAL },
+    } };
 }
 
 /// The 8.3 name of the last name of `p` in memory of `a`, or null when

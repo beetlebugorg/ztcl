@@ -199,6 +199,7 @@ fn exists(it: *Interp, name: []const u8) Error!bool {
 /// `file readlink NAME`: the text of the symbolic link NAME.
 pub fn readLink(it: *Interp, name: []const u8) Error!Value {
     const what = try std.fmt.allocPrint(it.alloc(), "could not read link \"{s}\": ", .{name});
+    if (comptime on_windows) return readLinkWin(it, name, what);
     if (comptime !supported) return it.failCode("POSIX EACCES {permission denied}", "could not read link \"{s}\": links are not available on this platform", .{name});
     // The root folder has no links for a script: a name there reads as a
     // file that is not a link, and the text of a link stays hidden.
@@ -212,6 +213,23 @@ pub fn readLink(it: *Interp, name: []const u8) Error!Value {
     const rc = os.readlinkat(p.fd, p.base, &buf, buf.len);
     if (errnoOf(rc)) |e| return fsroot.posixError(it, e, what);
     return .{ .str = try it.alloc().dupe(u8, buf[0..rc]) };
+}
+
+/// `file readlink NAME` on Windows, as in tclsh there: the target of a
+/// junction of the host (`fsroot_windows.junctionAt`). A file is
+/// ENOTDIR, and a folder that is no junction, also a symbolic link to a
+/// folder, is EINVAL. The root folder has no links, as on Linux.
+fn readLinkWin(it: *Interp, name: []const u8, what: []const u8) Error!Value {
+    if (!it.fs.host) {
+        if (try exists(it, name)) return it.failCode("POSIX EINVAL {invalid argument}", "could not read link \"{s}\": invalid argument", .{name});
+        return it.failCode("POSIX ENOENT {no such file or directory}", "could not read link \"{s}\": no such file or directory", .{name});
+    }
+    const p = try parent(it, name, what);
+    defer sys.close(p.fd);
+    return switch (try win.junctionAt(it.alloc(), p)) {
+        .ok => |t| .{ .str = t },
+        .err => |e| fsroot.posixError(it, e, what),
+    };
 }
 
 // ---- Attributes ----
