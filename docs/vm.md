@@ -21,9 +21,19 @@ ztcl has no dependency for this: it calls the hypervisor of the system directly.
 |---|---|---|---|
 | macOS 12 and later | Virtualization.framework | The entitlement `com.apple.security.virtualization` in the signature. `zig build` and `ztcl build --allow vm` add it. | |
 | x86-64 Linux | KVM, with a monitor of ztcl | Read and write access to `/dev/kvm` and `/dev/vhost-vsock` (the `kvm` group) | |
-| x86-64 Windows | Windows Hypervisor Platform, with a monitor of ztcl | The optional feature Windows Hypervisor Platform, or Virtualization-based Security. No administrator rights. | More than one CPU |
+| x86-64 Windows | Windows Hypervisor Platform, with a monitor of ztcl | The optional feature Windows Hypervisor Platform, or Virtualization-based Security. No administrator rights. | More than one CPU: `-cpus` gives a guest of one CPU |
 
 On another system, each command gives `ZTCL VM UNAVAILABLE`.
+
+### The first run on Windows
+
+ztcl loads the libraries of the Windows Hypervisor Platform (`WinHvPlatform.dll` and `WinHvEmulation.dll`) from the folder of the system at the first `ztcl::vm` call, so `ztcl` starts on each Windows. When the feature is off, the call gives `ZTCL VM UNAVAILABLE` with the fix:
+
+1. Open **Turn Windows features on or off**, check **Windows Hypervisor Platform**, and restart Windows. Or, in a PowerShell as administrator: `Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform`, then restart.
+2. Run `ztcl::vm image update` once (with the capabilities `vm`, `socket`, `file`, and `channels`). It downloads the signed image `ztcl-guest` into `%LOCALAPPDATA%\ztcl\vm-images`.
+3. A guest then starts with no administrator rights, as the user.
+
+ztcl never asks for elevation itself.
 
 ## Images
 
@@ -59,4 +69,5 @@ A warm guest (`-warm 1`) boots at `create`, and pauses when its agent answers. `
 - **Limits.** The embedder sets the most CPUs, the most memory, and the most guests of an interpreter (`Interp.vm_host`: 4 CPUs, 2,048 MB, and 4 guests by default). A child interp never has `ztcl::vm`.
 - **No network by default.** A guest has a network device only with `-net nat`, which needs the capability `socket`. Each host address of the NAT must pass the network policy of the interpreter, and `-allow` and `-deny` narrow it. See [`ztcl::vm`](modules/vm.md#commands).
 - **Signed images.** ztcl trusts two keys: the current key, which signs in a protected environment of CI, and the next key, which is offline. A test key is in the repository, and only a test build trusts it.
+- **What the guest does not cover.** A folder of `-share` with `rw` is the folder of the host: the guest writes the files of the user there, with the rights of the user. With `-net nat` and a wide network policy, the guest reaches each address that the policy permits. The output of a program goes to the script, which shows it in the terminal of the user. The hypervisor, the monitor of ztcl, and the kernel of the guest are code that can have faults. `exec` without `-isolation vm` is no sandbox at all.
 - **The monitors are ours.** On Linux and Windows, the devices of the guest are the Zig code of ztcl (`src/vm/`), with no QEMU. On Windows, the monitor gives each vsock stream to the script through a pair of loopback sockets, and checks that the accepted socket is the one that ztcl connected.
