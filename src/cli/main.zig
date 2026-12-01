@@ -152,6 +152,10 @@ pub const Host = struct {
     nanos: *const fn () i96,
     clock: @typeInfo(@FieldType(tcl.Interp, "clock_host")).optional.child,
     event: tcl.event.Host,
+    /// True when the runner reads the capability lines of a script
+    /// (`scriptallow.zig`): the native runner. The WebAssembly build and
+    /// an embedder do not read them.
+    script_lines: bool = false,
 };
 
 var host: *const Host = undefined;
@@ -736,6 +740,7 @@ fn nativeHost(init: std.process.Init, args: []const []const u8, out: *Io.Writer,
         .nanos = nativeNanos,
         .clock = .{ .now = hostNow, .zone = hostZone, .local = hostLocal },
         .event = .{ .now = hostTicks, .sleep = hostSleep },
+        .script_lines = true,
     };
 }
 
@@ -1571,21 +1576,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
                 out.flush() catch {};
                 host.exit(2);
             };
-            it.clock_host = h.clock;
-            it.event_host = h.event;
-            // A write to a closed pipe or socket is an error of the
-            // script. It must not end the runner.
-            if (comptime chan_ok) tcl.sys.ignorePipeSignal();
-            try it.allow(bits);
-            // The channels capability gives stdin, stdout, and stderr, as
-            // in tclsh.
-            if (comptime chan_ok) {
-                if (bits & @backingInt(tcl.interp.Capability.channels) != 0 and it.chans.table.get("stdin") == null) try tcl.chan.useStdio(&it);
-            }
-            // The files of the host, as in tclsh, unless --root came first.
-            // A --root after this flag turns the jail on.
-            const fs_bits = @backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels);
-            if (root == null and bits & fs_bits != 0 and !it.fs.host) tcl.fsroot.setHost(&it) catch {};
+            try allowCaps(&it, h, bits, root);
             continue;
         }
         if (std.mem.eql(u8, arg, "--registry-allow") and i + 1 < args.len) {
@@ -1699,6 +1690,8 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             out.flush() catch {};
             host.exit(2);
         };
+        // The capability lines of the script, before any code of it runs.
+        try grantLines(&it, h, out, arena, arg, text, &root);
         it.error_line = 0;
         it.script_name = arg;
         try startObserve(&it, h, arena, arg);
@@ -1823,6 +1816,119 @@ fn topWhy(e: anyerror) []const u8 {
         error.Protocol => "the service gave no valid snapshot",
         else => "the service gave no snapshot",
     };
+}
+
+/// Turns on the capabilities of `bits`, as `--allow` does: the hosts of
+/// the clock and the event loop, the channels of stdio with `channels`,
+/// and the files of the host with `file` or `channels` unless a root
+/// folder came first.
+fn allowCaps(it: *tcl.Interp, h: *const Host, bits: u32, root: ?[]const u8) !void {
+    it.clock_host = h.clock;
+    it.event_host = h.event;
+    // A write to a closed pipe or socket is an error of the script. It
+    // must not end the runner.
+    if (comptime chan_ok) tcl.sys.ignorePipeSignal();
+    try it.allow(bits);
+    // The channels capability gives stdin, stdout, and stderr, as in
+    // tclsh.
+    if (comptime chan_ok) {
+        if (bits & @backingInt(tcl.interp.Capability.channels) != 0 and it.chans.table.get("stdin") == null) try tcl.chan.useStdio(it);
+    }
+    // The files of the host, as in tclsh, unless --root came first. A
+    // --root after this turns the jail on.
+    const fs_bits = @backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels);
+    if (root == null and bits & fs_bits != 0 and !it.fs.host) tcl.fsroot.setHost(it) catch {};
+}
+
+/// The file of the answers "always" of the capability lines: in the
+/// home folder of the user, next to the history of the shell.
+fn allowStorePath(a: std.mem.Allocator, h: *const Host) ?[]const u8 {
+    const home = h.env("HOME") orelse h.env("USERPROFILE") orelse return null;
+    return std.fs.path.join(a, &.{ home, ".ztcl_allow" }) catch null;
+}
+
+/// The capability lines of the script `path` (`scriptallow.zig`,
+/// ztcl#1127): the capabilities and the root folder that it requests and
+/// that the command line has not given. A stored answer "always" for this
+/// text of the file gives them. Else the runner puts the question on the
+/// terminal (stdin and stderr), and with no terminal it stops with the
+/// flags that give them. A script cannot give itself a capability: the
+/// question comes before any code of it runs.
+fn grantLines(it: *tcl.Interp, h: *const Host, out: *Io.Writer, a: std.mem.Allocator, path: []const u8, text: []const u8, root: *?[]const u8) !void {
+    if (comptime !chan_ok) return;
+    if (!h.script_lines) return;
+    const io = h.io orelse return;
+    const sa = tcl.scriptallow;
+    const req = switch (try sa.parse(a, text)) {
+        .ok => |r| r,
+        .err => |e| {
+            try out.print("{s}:{d}: {s}\n", .{ path, e.line, e.msg });
+            out.flush() catch {};
+            host.exit(2);
+        },
+    };
+    const need = req.allow & ~it.capabilities;
+    // The root of the script is relative to the folder of the script. A
+    // --root of the command line is the answer in advance.
+    var want_root: ?[]const u8 = null;
+    if (req.root) |r| if (root.* == null) {
+        const joined = if (std.fs.path.isAbsolute(r)) r else try std.fs.path.join(a, &.{ std.fs.path.dirname(path) orelse ".", r });
+        want_root = Io.Dir.cwd().realPathFileAlloc(io, joined, a) catch {
+            try out.print("{s}: the folder \"{s}\" of the line #: root does not exist\n", .{ path, r });
+            out.flush() catch {};
+            host.exit(2);
+        };
+    };
+    if (need == 0 and want_root == null) return;
+    const key = sa.hash(text);
+    const store_path = allowStorePath(a, h);
+    const store: []const u8 = if (store_path) |p| Io.Dir.cwd().readFileAlloc(io, p, a, .limited(1 << 20)) catch "" else "";
+    if (!sa.stored(store, &key, need, want_root)) {
+        const tty = (Io.File.stdin().isTty(io) catch false) and (Io.File.stderr().isTty(io) catch false);
+        const names = try sa.names(a, need, ",");
+        if (!tty) {
+            try out.print("{s} requests", .{path});
+            if (need != 0) try out.print(" the capabilities {s}", .{names});
+            if (need != 0 and want_root != null) try out.writeAll(" and");
+            if (want_root) |r| try out.print(" the root folder {s}", .{r});
+            try out.writeAll(". With no terminal for a question, give them on the command line:");
+            if (need != 0) try out.print(" --allow {s}", .{names});
+            if (want_root) |r| try out.print(" --root {s}", .{r});
+            try out.writeAll("\n");
+            out.flush() catch {};
+            host.exit(2);
+        }
+        out.flush() catch {};
+        var qa: Io.Writer.Allocating = .init(a);
+        const host_files = root.* == null and want_root == null;
+        try sa.question(&qa.writer, path, need, want_root, host_files);
+        _ = tcl.sys.write(2, qa.written());
+        const line = h.in.takeDelimiterExclusive('\n') catch "";
+        _ = h.in.take(1) catch {};
+        switch (sa.answer(line)) {
+            .no => {
+                _ = tcl.sys.write(2, "not run: the capabilities were not given\n");
+                host.exit(1);
+            },
+            .yes => {},
+            .always => if (store_path) |p| {
+                const all = try std.mem.concat(a, u8, &.{ store, try sa.storeLine(a, &key, req.allow, want_root) });
+                const perm: Io.File.Permissions = if (comptime Io.File.Permissions.has_executable_bit) .fromMode(0o600) else .default_file;
+                Io.Dir.cwd().writeFile(io, .{ .sub_path = p, .data = all, .flags = .{ .permissions = perm } }) catch {
+                    _ = tcl.sys.write(2, "the answer is not stored: the file of the answers cannot be written\n");
+                };
+            },
+        }
+    }
+    if (need != 0) try allowCaps(it, h, need, root.* orelse want_root);
+    if (want_root) |r| {
+        tcl.fsroot.setRoot(it, r) catch {
+            try out.print("cannot open the root folder \"{s}\"\n", .{r});
+            out.flush() catch {};
+            host.exit(2);
+        };
+        root.* = r;
+    }
 }
 
 /// The folder of the store of signed guest images (`ztcl::vm image`):
