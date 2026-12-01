@@ -18,8 +18,10 @@ if {$mode eq "good"} {
     check "the root is dm-verity on squashfs" [string match "root*squashfs ro*" [string map {\n " "} [dict get $r stdout]]] 1
     check "the root is read-only" [dict get [ztcl::vm exec $vm {*}$sh {echo x > /x 2>/dev/null; echo $?}] stdout] "1\n"
     # The tools disk: dm-1 on /dev/vdb, through dm-verity, with bash and git
-    # of musl in a chroot.
-    set r [ztcl::vm exec $vm {*}$sh {
+    # of musl in a chroot. The first read of the disk through verity can
+    # take longer than the 30 s with no output of exec on the nested KVM
+    # of a runner, so this exec waits up to 3 minutes.
+    set r [ztcl::vm exec $vm -timeout 180000 {*}$sh {
         b=/bin/busybox
         $b cat /sys/block/dm-1/dm/name
         $b mkdir -p /mnt/t && $b mount -t squashfs -o ro /dev/dm-1 /mnt/t
