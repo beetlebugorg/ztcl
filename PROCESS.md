@@ -45,6 +45,7 @@ The model has two aims: `main` stays correct, and the work goes in at a steady p
 - The limit keeps the queue short. After a release or a QA pass of one or two hours, the coordinator finds 4 to 6 PRs, not 100.
 - The limit also keeps the cost of the work steady.
 - A PR that is not ready stays open for the next hour. No merge is done in a hurry.
+- The plan of a day is about 8 hours of work: 24 PRs at most. The milestone of the day holds no more work than that.
 
 ## The loop
 
