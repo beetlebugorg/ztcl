@@ -83,7 +83,7 @@ The command is not a package: it exists when the embedder turns on the capabilit
 
 ## The audio engine
 
-The engine mixes sounds in ztcl, with its own clock of frames, so a voice starts at an exact frame. It is stage 1 of `docs/dev/audio-engine.md`: the device `offline`, which needs no sound card and gives the bytes of the sound with `render`, the same on each platform. The sound card comes with the hosts of stage 3, and the sequencer of patterns with stage 2.
+The engine mixes sounds in ztcl, with its own clock of frames, so a voice starts at an exact frame. It has stages 1 and 2 of `docs/dev/audio-engine.md`: the device `offline`, which needs no sound card and gives the bytes of the sound with `render`, the same on each platform, and the sequencer of patterns. The sound card comes with the hosts of stage 3.
 
 ```tcl
 ztcl::audio configure -device offline -rate 48000
@@ -101,13 +101,49 @@ set bytes [ztcl::audio render 2000]   ;# 2 s at 120 BPM: 4 clicks, 16-bit stereo
 | `ztcl::audio load FILE\|-data BYTES\|-wave SHAPE ?OPTION VALUE ...?` | Makes a sound: a WAV file decoded and resampled to the rate, or a wave (`sine`, `square`, `saw`, `noise`) with `-freq`, `-length`, and an envelope (`-attack`, `-decay`, `-sustain`, `-release`). Gives an id such as `sound1`. |
 | `ztcl::audio unload SOUND` | Frees a sound, and stops its voices. |
 | `ztcl::audio play SOUND ?OPTION VALUE ...?` | Starts a voice `-in MS` from now or `-at FRAME`, with `-gain`, `-pan`, `-choke GROUP`, and `-command`. Gives an id such as `voice2`. |
-| `ztcl::audio stop VOICE ?-in MS\|-at FRAME?` | Stops a voice with a short fade. A voice that ended is no error, as for `after cancel`. |
-| `ztcl::audio configure ID ?OPTION VALUE ...?`, `cget ID OPTION` | The options of a sound (`-gain`, `-frames`, `-length`) or of a voice (`-gain`, `-pan`, `-sound`). |
-| `ztcl::audio position` | The clock: `frame`, `ms`, and `time` (ns). |
+| `ztcl::audio pattern TRACKS ?OPTION VALUE ...?` | Starts a pattern of steps with `-tempo`, `-meter`, `-subdivision`, `-swing`, `-accent`, `-loop`, `-gap`, `-countin`, `-in` or `-at`, and `-command`. Gives an id such as `pattern3`. |
+| `ztcl::audio tempo PATTERN BPM ?-bar N\|-at FRAME?` | Changes the tempo at once, on the first step of bar N, or at a frame. |
+| `ztcl::audio stop VOICE\|PATTERN ?-in MS\|-at FRAME?` | Stops a voice with a short fade, or a pattern. An id that ended is no error, as for `after cancel`. |
+| `ztcl::audio configure ID ?OPTION VALUE ...?`, `cget ID OPTION` | The options of a sound (`-gain`, `-frames`, `-length`), of a voice (`-gain`, `-pan`, `-sound`), or of a pattern (the options of `pattern`, and `-tracks`). |
+| `ztcl::audio position ?-heard? ?PATTERN?` | The clock: `frame`, `ms`, and `time` (ns). With PATTERN: `bar`, `beat`, `step`, and `muted`. |
 | `ztcl::audio render MS ?-format s16\|f32?` | With the device `offline`: mixes MS milliseconds and gives the bytes. |
 | `ztcl::audio info ?ID?` | The live ids, as `after info`, or the facts of one id. |
 
-The ids behave as the ids of `after`. A `-command` gets one dict appended, as `fileevent` and `trace` do: `{status done}` or `{status stopped}`. The errors are those of Tcl: `sound "sound9" doesn't exist`, with the errorCode `TCL LOOKUP AUDIO sound9`. The PCM of each sound counts in the memory limit of the interpreter, and `render` spends compute units.
+### Patterns
+
+A pattern is a Tcl list of `SOUND STEPS` pairs. A step is `X` (an accent), `x` (a hit at the gain of `-accent`), `.` (a rest), a gain from 0 to 1, or `{X TICKS}` with an offset in ticks (960 for each quarter note). The first element of a pair can have options of the track: `[list $hat -choke 1 -gain 0.7 -pan 0.3]`. A track can hold several whole bars, and a shorter track repeats inside the cycle of the longest one. This example plays two bars of a drum pattern in sixteenths with swing, changes the tempo exactly at bar 2, and reads each beat:
+
+<!-- run: --allow audio,event -->
+```tcl
+ztcl::audio configure -device offline -rate 48000
+set kick  [ztcl::audio load -wave sine -freq 60 -length 120 -decay 110 -sustain 0]
+set snare [ztcl::audio load -wave noise -length 90 -decay 80 -sustain 0]
+set open  [ztcl::audio load -wave noise -length 300 -decay 250 -sustain 0]
+set hat   [ztcl::audio load -wave noise -length 30 -decay 25 -sustain 0]
+set p [ztcl::audio pattern [list \
+    $kick {X . . . . . . . X . x . . . . .} \
+    $snare {. . . . X . . . . . . . X . . {x 60}} \
+    [list $open -choke 1 -gain 0.6] {. . . . . . . X} \
+    [list $hat -choke 1 -gain 0.5 -pan 0.3] {x x x x x x x .}] \
+    -tempo 96 -subdivision 4 -swing 0.333 -loop 2 \
+    -command {apply {{b} {
+        if {[dict get $b beat] == 1} { puts "bar [dict get $b bar] at frame [dict get $b frame]" }
+    }}}]
+ztcl::audio tempo $p 120 -bar 2
+set bytes [ztcl::audio render 5000]
+update
+puts "[string length $bytes] bytes, [ztcl::audio info]"
+```
+
+```text
+bar 1 at frame 0
+bar 2 at frame 120000
+960000 bytes, sound1 sound2 sound3 sound4
+```
+
+At 96 BPM a bar is 120,000 frames at 48 kHz, and bar 2 plays at 120 BPM. The swing of 0.333 delays each second sixteenth by a third of a step, a triplet feel. With `-loop 2` the pattern ends after bar 2, so `info` lists only the sounds. `configure $p -tracks NEW` changes the steps at the next step, and the other options of `configure` change at the next bar.
+
+The ids behave as the ids of `after`. A `-command` gets one dict appended, as `fileevent` and `trace` do: `{status done}` or `{status stopped}` for a voice, and `{bar B beat N step S accent 0|1 muted 0|1 frame F}` at each beat of a pattern. The errors are those of Tcl: `sound "sound9" doesn't exist`, with the errorCode `TCL LOOKUP AUDIO sound9`. The PCM of each sound counts in the memory limit of the interpreter, and `render` spends compute units.
 
 ## The host
 

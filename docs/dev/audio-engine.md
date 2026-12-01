@@ -45,7 +45,7 @@ The design is the iOS session's; the Windows session reviewed the Android part a
 - The **frame** is the clock: a u64 count of the frames that the engine rendered since the start of the device. Each schedule of the engine is a frame. A voice starts at its exact frame, also in the middle of a buffer.
 - The **host time** of the first frame of each buffer comes from the host (`AudioTimeStamp.mHostTime`, the time of AAudio, the QPC position of WASAPI). The engine keeps the last pair (frame, host time) under a sequence counter, so `audio position` reads it with no lock.
 - The **tempo** counts the note of the denominator of the meter, as musicians count: 7/8 at 210 BPM is 210 eighth notes a minute.
-- The **tempo** works in ticks, 960 for each quarter note. A step is a count of ticks. The engine converts ticks to frames in integer fixed point (32.32) and keeps the rest of each division, so a pattern drifts by no frame in any length of time, and each platform gets the same frames.
+- The **tempo** works in ticks, 960 for each quarter note. A step is a count of ticks. The engine keeps a tempo map of segments: each segment has its first tick, the frame of that tick, a tempo, and the ticks of a beat. The frame of a tick is the frame of its segment plus ticks × rate × 60,000 / (tempo in thousandths of a BPM × ticks of a beat), in integer math of 128 bits, rounded down. Each frame comes from the start of its segment, so a pattern drifts by no frame in any length of time, and each platform gets the same frames (`src/audio/tempo.zig`).
 - The **render lead** is the time from a frame in `render` to the ear: the output latency of the host and two buffers. `cget -lead` gives it in ms; a Bluetooth route changes it, with a `{route ...}` event.
 - The **heard position**: `position -heard` gives the frame that the ear hears now, from the last pair (frame, host time), the clock of the host, and the lead. A beat on the screen reads it at each display frame (ztk: an animation-frame callback, section 11); an event of a beat comes late and is no clock for the screen.
 
@@ -90,6 +90,16 @@ ztcl::audio info ?ID?            -> the ids, as `after info`; or {type sound|voi
   | Hard | 0.75 | 0.5 |
 
   With `-subdivision 4` the steps of a beat land at 0, 1/4 + S/4, 1/2, and 3/4 + S/4 of the beat. With `-subdivision 2` they land at 0 and 1/2 + S/2. Open question: how a script asks for a swing of eighths on a grid of sixteenths.
+- **The rules of stage 2**, where the text above leaves a choice:
+  - `-subdivision` is 1 to 16 and divides the ticks of a beat (3840 / D), so each step is a whole count of ticks.
+  - The delay of swing is rounded to a whole tick. So S = 0.333 gives exactly the triplet: 160 of the 480 ticks of an eighth.
+  - The offset of `{X TICKS}` is 0 to 959 ticks, after the place of the step. A hit with a negative offset needs a look-ahead, and has no place in this stage.
+  - A count-in bar plays the sound of the first track on each beat: gain 1 on beat 1, and the gain of `-accent` on the others. Its bars have the numbers 0 and less.
+  - `step` in a beat and in `position` is the step in the bar, from 1. `position PATTERN` gives the last step before the clock, and the first step before the start.
+  - `tempo -bar N` for a bar that started applies at the next step. `tempo -at FRAME` applies at the first tick at or after FRAME, so the position stays continuous. At most 8 changes of a pattern wait, with the error `ZTCL AUDIO LIMIT`.
+  - `cget` gives the value that a script set last. `cget -tempo` gives the tempo that plays now, as in the example at the top.
+  - `stop PATTERN` plays no more steps. The voices of its hits play to their end. The hits take voices of the same pool of 64 as `play`.
+  - The limits give `ZTCL AUDIO LIMIT`: 16 patterns, 64 tracks, 256 steps in a track, and 8 tempo changes that wait.
 - **Units** are plain numbers: BPM, beats, bars, ms, and gains from 0 to 1. Frames are there for exact work: `-at FRAME`, and `frame` in `position` and in each event. `ztcl::audio cget -rate` gives the frames of a second.
 - **Callbacks** append one dict to SCRIPT, as `fileevent`, `trace`, and the other device APIs of ztcl do, and run from the event loop. We pick the appended dict over the % substitutions of `bind`: a dict needs no table of letters, it keeps any text safe with no quoting, a new key breaks no script, and `dict get` names what a script reads. A pattern gives `{bar B beat N step S accent 0|1 muted 0|1 frame F}` at each beat; a voice gives `{status done|stopped}` at its end; the engine gives `{interruption began}`, `{route ...}`, and `{xrun COUNT}`. They come late by design: for the screen, never for the time.
 - **Errors** follow Tcl: `sound "sound9" doesn't exist` with the errorCode `TCL LOOKUP AUDIO sound9`, `bad option "-fast": must be ...`, `expected floating-point number but got "x"`, and `ZTCL AUDIO VALUE` for a value out of range (`bad tempo "500": must be 20 to 400`).
