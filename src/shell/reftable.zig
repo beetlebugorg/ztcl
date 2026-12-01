@@ -5,8 +5,9 @@
 //! `tools/reference.tcl shell-table` writes `reference.txt` (run it with
 //! `ztcl --allow file,channels,exec --tclsh tools/reference.tcl shell-table`),
 //! and CI checks that the file is current. An entry starts with a line
-//! `== NAME ALIAS...`. The lines after it are `syn: TEXT`,
-//! `sub: SYNTAX | TEXT`, and `opt: OPTION ARGS | TEXT`.
+//! `== NAME ALIAS...`. The lines after it are `syn: TEXT`, `does:
+//! SENTENCE`, `ex: CODE => RESULT`, `sub: SYNTAX | TEXT`, and `opt:
+//! OPTION ARGS | TEXT`.
 //!
 //! `ztcl doc` prints an entry with `page`, and lists the entries with
 //! `allNames`.
@@ -15,7 +16,7 @@
 
 const std = @import("std");
 
-const table = @embedFile("reference.txt");
+pub const table = @embedFile("reference.txt");
 
 /// The lines of the entry of the command `name`, or null. A leading
 /// `::` of the name does not count.

@@ -1,8 +1,18 @@
 # Made by `tools/reference.tcl shell-table` from docs/reference/*.txt. Do not edit.
 == append
 syn: append VARNAME ?VALUE ...?
+does: Adds text to the end of the string in a variable.
+ex: set s buy; append s " " milk => buy milk
+ex: append fresh a b c => abc
+ex: set n 1; append n => 1
+ex: append a(x) 1 2; set a(x) => 12
 == binary
 syn: binary SUBCOMMAND ?ARG ...?
+does: Packs values into bytes, reads values from bytes, and encodes bytes as text.
+ex: binary encode hex [binary format S 4660] => 1234
+ex: binary scan [binary format c3 {1 2 3}] c* l; set l => 1 2 3
+ex: binary encode base64 hello => aGVsbG8=
+ex: binary decode hex 68656c6c6f => hello
 sub: binary format FORMATSTRING ?ARG ...? | Packs values into a byte string with a template of fields.
 sub: binary scan STRING FORMATSTRING ?VARNAME ...? | Reads values from a byte string into variables with a template of fields.
 sub: binary encode base64 ?-maxlen LENGTH? ?-wrapchar CHAR? DATA | Gives the bytes of a byte string as text: base64, hexadecimal, or uuencode.
@@ -13,8 +23,18 @@ sub: binary decode hex ?-strict? DATA | Gives the bytes of a text in base64, hex
 sub: binary decode uuencode ?-strict? DATA | Gives the bytes of a text in base64, hexadecimal, or uuencode.
 == concat
 syn: concat ?ARG ...?
+does: Joins its arguments with one space, after it trims the white space at the ends of each one.
+ex: concat {a b} {c d} => a b c d
+ex: concat {a {b c}} d => a {b c} d
+ex: concat " a  b " c => a  b c
+ex: concat a {} b => a b
 == encoding
 syn: encoding SUBCOMMAND ?ARG ...?
+does: Changes text to the bytes of a character encoding and back.
+ex: string length [encoding convertto utf-8 é] => 2
+ex: binary encode hex [encoding convertto utf-8 é] => c3a9
+ex: encoding convertfrom utf-8 [binary decode hex c3a9] => é
+ex: encoding system => utf-8
 sub: encoding convertto ?-profile PROFILE? ?-failindex VAR? ENCODING STRING | Gives the bytes of a string in an encoding, as a byte string.
 sub: encoding convertto STRING | Gives the bytes of a string in an encoding, as a byte string.
 sub: encoding convertfrom ?-profile PROFILE? ?-failindex VAR? ENCODING BYTES | Gives the text of the bytes of a byte string in an encoding.
@@ -26,10 +46,25 @@ sub: encoding profiles | Gives the names of the profiles of the options -profile
 sub: encoding user | Gives the encoding of the user.
 == format
 syn: format FORMATSTRING ?ARG ...?
+does: Makes a string from a template and values, as printf of C does.
+ex: format "%-5s|%05.1f" ab 3.14159 => ab   |003.1
+ex: format "%s has %d items" cart 3 => cart has 3 items
+ex: format "%x %X %#x" 255 255 255 => ff FF 0xff
+ex: format |%5d| 42 => |   42|
 == join
 syn: join LIST ?JOINSTRING?
+does: Makes a string of the elements of a list with a separator between them.
+ex: join {a b c} ", " => a, b, c
+ex: join {a b c} => a b c
+ex: join {a b c} "" => abc
+ex: join [list a {b c}] | => a|b c
 == regexp
 syn: regexp ?OPTION ...? EXP STRING ?MATCHVAR? ?SUBMATCHVAR ...?
+does: Finds a match of a regular expression in a string.
+ex: regexp {^\d+$} 42 => 1
+ex: regexp {^\d+$} 42abc => 0
+ex: regexp {(\d+)-(\d+)} "pages 12-40" all from to; list $all $from $to => 12-40 12 40
+ex: regexp -inline {(\d+)-(\d+)} "pages 12-40" => 12-40 12 40
 opt: -nocase | Matches letters with no regard to case.
 opt: -all | Finds each match in place of the first one.
 opt: -inline | Gives the match and its groups as a list, and sets no variable.
@@ -42,6 +77,11 @@ opt: -expanded | Ignores the white space and the # comments of EXP.
 opt: -about | Gives facts about EXP in place of a search.
 == regsub
 syn: regsub ?OPTION ...? EXP STRING SUBSPEC ?VARNAME?
+does: Replaces the matches of a regular expression in a string.
+ex: regsub {a} banana A => bAnana
+ex: regsub -all {\s+} "a   b  c" " " => a b c
+ex: regsub -all {#(\w+)} "x #a #b" {<\1>} => x <a> <b>
+ex: regsub -all {a} banana {[&]} => b[a]n[a]n[a]
 opt: -all | Replaces each match in place of the first one.
 opt: -nocase | Matches letters with no regard to case.
 opt: -start INDEX | Starts the search at an index of STRING.
@@ -52,12 +92,27 @@ opt: -expanded | Ignores the white space and the # comments of EXP.
 opt: -command | Makes SUBSPEC a command prefix that gives the text of each replacement.
 == scan
 syn: scan STRING FORMAT ?VARNAME ...?
+does: Reads values from a string with a template of conversion specifiers.
+ex: scan "12 apples" "%d %s" => 12 apples
+ex: scan "x=7" "x=%d" n => 1
+ex: scan "x=7" "x=%d" n; set n => 7
+ex: scan "12:30" %d:%d => 12 30
 == split
 syn: split STRING ?SPLITCHARS?
 syn: split STRING SPLITCHARS -grapheme
+does: Makes a list of the parts of a string between separator characters.
+ex: split "a,b,,c" , => a b {} c
+ex: split ",a," , => {} a {}
+ex: split abc "" => a b c
+ex: split "a b\tc" => a b c
 opt: -grapheme | Splits in grapheme clusters in place of characters.
 == string
 syn: string SUBCOMMAND ?ARG ...?
+does: The commands for text: length, search, compare, change, and test.
+ex: string length "buy milk" => 8
+ex: string range "buy milk" 4 end => milk
+ex: string length -grapheme "\U1F1FA\U1F1F8 é" => 3
+ex: string equal [string reverse -grapheme "aé"] "éa" => 1
 sub: string length STRING | Gives the count of characters of a string.
 sub: string length -grapheme STRING | Counts grapheme clusters in place of characters.
 sub: string bytelength STRING | Gives the count of bytes of the UTF-8 form of a string.
@@ -89,6 +144,11 @@ sub: string wordend STRING INDEX | Gives the index after the last character of t
 == subst
 syn: subst ?-nobackslashes? ?-nocommands? ?-novariables? STRING
 syn: subst ?-backslashes? ?-commands? ?-variables? STRING
+does: Does the substitutions of the Tcl parser on a string.
+ex: set n 3; subst {n is $n} => n is 3
+ex: subst {a\tb} => a	b
+ex: subst {1 + 2 = [expr {1 + 2}]} => 1 + 2 = 3
+ex: set n 3; subst {"$n" {$n}} => "3" {3}
 opt: -nobackslashes | Leaves each backslash sequence as it is.
 opt: -nocommands | Leaves each command in brackets as it is.
 opt: -novariables | Leaves each variable as it is.
@@ -97,6 +157,11 @@ opt: -commands | Does the command substitution, and with the other options of it
 opt: -variables | Does the variable substitution, and with the other options of its group only the ones that they name.
 == tcl::prefix
 syn: tcl::prefix SUBCOMMAND ?ARG ...?
+does: Matches a word to the entries of a table by a prefix, as a command does with its options.
+ex: tcl::prefix match {apple banana} ban => banana
+ex: tcl::prefix all {apple apricot banana} ap => apple apricot
+ex: tcl::prefix longest {apple apricot banana} a => ap
+ex: tcl::prefix m {red green} g => green
 sub: tcl::prefix match ?-exact? ?-message TEXT? ?-error OPTIONS? TABLE STRING | Gives the entry of a table that a string is a unique prefix of.
 sub: tcl::prefix all TABLE STRING | Gives each entry of a table that starts with a string.
 sub: tcl::prefix longest TABLE STRING | Gives the longest common prefix of the entries of a table that start with a string.
@@ -106,40 +171,110 @@ syn: tcl_startOfNextWord STR START
 syn: tcl_startOfPreviousWord STR START
 syn: tcl_wordBreakAfter STR START
 syn: tcl_wordBreakBefore STR START
+does: Finds the edges of the words of a string, from an index.
+ex: tcl_endOfWord "buy milk" 0 => 3
+ex: tcl_endOfWord "buy milk" 3 => 8
+ex: tcl_endOfWord "buy milk" 8 => -1
+ex: tcl_endOfWord "a_b1 c" 0 => 4
 == foreach
 syn: foreach VARLIST LIST ?VARLIST LIST ...? BODY
+does: Runs a script for each element of one or more lists.
+ex: foreach x {1 2} {set x} => 
 == lappend
 syn: lappend VAR ?VALUE ...?
+does: Adds values as elements to the end of the list in a variable.
 == lassign
 syn: lassign LIST ?VAR ...?
+does: Puts the elements of a list in variables, and gives the elements that are left.
+ex: lassign {1 2 3} a b => 3
+ex: lassign {1 2} => 1 2
 == ledit
 syn: ledit VAR FIRST LAST ?ELEMENT ...?
+does: Replaces a range of elements of the list in a variable.
 == lfilter
 syn: lfilter VARLIST LIST ?VARLIST LIST ...? SCRIPT
+does: Gives the elements of a list for which a script gives true.
+ex: lfilter x {1 2 3 4} {expr {$x % 2 == 0}} => 2 4
+ex: lfilter {a b} {1 2 3 4} {expr {$b > 2}} => 3
+ex: lfilter x {1 2} y {3 4} {expr {$y > 3}} => 2
+ex: lfilter x {1 2 3} {if {$x == 2} continue; expr 1} => 1 3
 == lindex
 syn: lindex LIST ?INDEX ...?
+does: Gives the element of a list at an index, or at a path of indexes into nested lists.
+ex: lindex {a b c} end => c
+ex: lindex {a b c} end-1 => b
+ex: lindex {{a b} {c d}} 1 0 => c
+ex: lindex {{a b} {c d}} {1 0} => c
 == linsert
 syn: linsert LIST INDEX ?ELEMENT ...?
+does: Gives a list with elements put in before an index.
+ex: linsert {a d} 1 b c => a b c d
+ex: linsert {a b} end x => a b x
+ex: linsert {a b} end+5 x => a b x
+ex: linsert {a b} -3 x => x a b
 == list
 syn: list ?ARG ...?
+does: Makes a list with each argument as one element.
+ex: list a "b c" {} => a {b c} {}
+ex: list => 
+ex: list "a{b" "c}" {$x} "#x" => a\{b c\} {$x} #x
+ex: llength [list "a b" c] => 2
 == llength
 syn: llength LIST
+does: Gives the count of elements of a list.
+ex: llength {a {b c} d} => 3
+ex: llength {} => 0
+ex: llength "  a   b  " => 2
 == lmap
 syn: lmap VARLIST LIST ?VARLIST LIST ...? BODY
+does: Runs a script for each element of one or more lists, and gives a list of the results.
+ex: lmap x {1 2 3} {expr {$x * $x}} => 1 4 9
+ex: lmap x {1 2 3 4} {if {$x % 2} continue; set x} => 2 4
+ex: lmap x {1 2 3 4} {if {$x == 3} break; set x} => 1 2
+ex: lmap {a b} {1 2 3 4 5} {list $a $b} => {1 2} {3 4} {5 {}}
 == lpop
 syn: lpop VAR ?INDEX ...?
+does: Removes an element from the list in a variable and gives it.
 == lrange
 syn: lrange LIST FIRST LAST
+does: Gives the elements of a list from one index to another, as a list.
+ex: lrange {a b c d} 1 end-1 => b c
+ex: lrange {a b c d} -3 1 => a b
+ex: lrange {a b c d} 2 99 => c d
+ex: lrange {a b c d} 2 1 => 
 == lremove
 syn: lremove LIST ?INDEX ...?
+does: Gives a list with the elements at some indexes removed.
+ex: lremove {a b c d} 1 end => a c
+ex: lremove {a b c d} end-1 0 => b d
+ex: lremove {a b c d} 1 1 => a c d
+ex: lremove {a b c d} 5 => a b c d
 == lrepeat
 syn: lrepeat COUNT ?ELEMENT ...?
+does: Makes a list with the same elements repeated a number of times.
+ex: lrepeat 3 a b => a b a b a b
+ex: lrepeat 2 {a b} => {a b} {a b}
+ex: lrepeat 0 a => 
 == lreplace
 syn: lreplace LIST FIRST LAST ?ELEMENT ...?
+does: Gives a list with a range of elements replaced by new elements.
+ex: lreplace {a b c d} 1 2 x => a x d
+ex: lreplace {a b c d} 1 2 => a d
+ex: lreplace {a b c d} 2 1 x => a b x c d
+ex: lreplace {a b c d} 3 10 x => a b c x
 == lreverse
 syn: lreverse LIST
+does: Gives the elements of a list in the reverse order.
+ex: lreverse {a b c} => c b a
+ex: lreverse {a {b c}} => {b c} a
+ex: lreverse {} => 
 == lsearch
 syn: lsearch ?OPTION ...? LIST PATTERN
+does: Finds the elements of a list that match a pattern.
+ex: lsearch {a b c} c => 2
+ex: lsearch {a b c} z => -1
+ex: lsearch {apple box ant} a* => 0
+ex: lsearch -all -inline {apple box ant} a* => apple ant
 opt: -glob | Matches PATTERN as a glob pattern; the default.
 opt: -exact | Matches an element that equals PATTERN.
 opt: -regexp | Matches PATTERN as a regular expression.
@@ -163,10 +298,21 @@ opt: -stride N | Reads the list as groups of N elements.
 syn: lseq COUNT
 syn: lseq START ?to|..? END ??by? STEP?
 syn: lseq START count COUNT ??by? STEP?
+does: Makes a list of numbers in an arithmetic series.
+ex: lseq 5 => 0 1 2 3 4
+ex: lseq 1 5 => 1 2 3 4 5
+ex: lseq 5 1 => 5 4 3 2 1
+ex: lseq 1 to 9 by 3 => 1 4 7
 == lset
 syn: lset VAR ?INDEX ...? VALUE
+does: Sets one element of the list in a variable, also in nested lists.
 == lsort
 syn: lsort ?OPTION ...? LIST
+does: Gives a sorted copy of a list.
+ex: lsort {pear apple fig} => apple fig pear
+ex: lsort {10 9 100} => 10 100 9
+ex: lsort -integer {10 9 100} => 9 10 100
+ex: lsort -dictionary {a10 a2 A1} => A1 a2 a10
 opt: -ascii | Compares the elements as text; the default type.
 opt: -dictionary | Compares the elements in dictionary order: no case, and runs of digits as numbers.
 opt: -integer | Compares the elements as integers.
@@ -181,6 +327,11 @@ opt: -index INDEX | Compares an element of each element in place of the whole el
 opt: -stride N | Sorts groups of N elements.
 == array
 syn: array SUBCOMMAND ARRAYNAME ?ARG ...?
+does: The commands for arrays: set, read, list, test, and remove the elements of an array variable.
+ex: array set price {apple 3 pear 5}; array size price => 2
+ex: set price(apple) => 3
+ex: lsort [array names price] => apple pear
+ex: array get price => apple 3 pear 5
 sub: array set ARRAYNAME LIST | Sets elements of an array from a list of names and values.
 sub: array get ARRAYNAME ?PATTERN? | Gives the names and the values of the elements of an array as a list.
 sub: array names ARRAYNAME ?MODE? ?PATTERN? | Gives the names of the elements of an array.
@@ -199,6 +350,11 @@ sub: array anymore ARRAYNAME SEARCHID | Tests if a search has more elements.
 sub: array donesearch ARRAYNAME SEARCHID | Ends a search and frees its id.
 == dict
 syn: dict SUBCOMMAND ?ARG ...?
+does: The commands for dicts: lists of keys and values with each key once.
+ex: set d [dict create text milk done 0] => text milk done 0
+ex: dict get $d text => milk
+ex: dict set d done 1 => text milk done 1
+ex: dict exists $d tags => 0
 sub: dict create ?KEY VALUE ...? | Makes a dict from keys and values.
 sub: dict get DICT ?KEY ...? | Gives the value at a path of keys.
 sub: dict getdef DICT ?KEY ...? KEY DEFAULT | Gives the value at a path of keys, or a default when a key is missing.
@@ -225,25 +381,70 @@ sub: dict with VAR ?KEY ...? BODY | Runs a script with a variable for each key o
 sub: dict info DICT | Gives text for people with the count of entries of a dict.
 == divmod
 syn: divmod DIVIDEND DIVISOR
+does: Gives the quotient and the remainder of two integers, as a list.
+ex: divmod 7 2 => 3 1
+ex: divmod -7 2 => -4 1
+ex: divmod 7 -2 => -4 -1
+ex: divmod -7 -2 => 3 -1
 == expr
 syn: expr ARG ?ARG ...?
+does: Computes an expression with the operators of C and the math functions.
+ex: expr {2 ** 100} => 1267650600228229401496703205376
+ex: expr {7 / 2} => 3
+ex: expr {-7 / 2} => -4
+ex: expr {7 % -2} => -1
 == fpclassify
 syn: fpclassify NUMBER
+does: Gives the class of a number as a double: zero, subnormal, normal, infinite, or nan.
+ex: fpclassify 1.5 => normal
+ex: fpclassify 0 => zero
+ex: fpclassify -0.0 => zero
+ex: fpclassify 1e-310 => subnormal
 == frexp
 syn: frexp NUMBER
+does: Splits a double into a fraction and a power of 2, as a list.
+ex: frexp 10 => 0.625 4
+ex: frexp -3 => -0.75 2
+ex: frexp 1 => 0.5 1
+ex: frexp 0.1 => 0.8 -3
 == incr
 syn: incr VARNAME ?INCREMENT?
+does: Adds an integer to the integer in a variable, and gives the new value.
+ex: set n 5; incr n => 6
+ex: set n 5; incr n -2 => 3
+ex: incr fresh => 1
+ex: incr total 10; set total => 10
 == modf
 syn: modf NUMBER
+does: Splits a double into its integer part and its fraction part, as a list.
+ex: modf 2.5 => 2.0 0.5
+ex: modf -2.5 => -2.0 -0.5
+ex: modf 3 => 3.0 0.0
+ex: modf -Inf => -Inf -0.0
 == noise3
 syn: noise3 X Y Z
 syn: expr {noise3(X, Y, Z)}
 syn: expr {noise2(X, Y)}
+does: Gives smooth gradient noise at a point of three coordinates, a float from about -1 to 1.
+ex: noise3 0.5 0.5 0.5 => 0.25
+ex: noise3 1.3 2.7 0.1 => 0.018466478307916694
+ex: noise3 1 2 3 => 0.0
+ex: expr {noise3(0.5, 0.5, 0.5)} => 0.25
 == remquo
 syn: remquo DIVIDEND DIVISOR
+does: Gives the remainder of remainder() and the low bits of the rounded quotient, as a list.
+ex: remquo 7 2 => -1.0 4
+ex: remquo 100 3 => 1.0 1
+ex: remquo -7 2 => 1.0 -4
+ex: remquo 29 3 => -1.0 2
 == tcl::mathfunc tcl::mathfunc::abs tcl::mathfunc::acos tcl::mathfunc::asin tcl::mathfunc::atan tcl::mathfunc::atan2 tcl::mathfunc::bool tcl::mathfunc::ceil tcl::mathfunc::cos tcl::mathfunc::cosh tcl::mathfunc::double tcl::mathfunc::entier tcl::mathfunc::exp tcl::mathfunc::floor tcl::mathfunc::fmod tcl::mathfunc::hypot tcl::mathfunc::int tcl::mathfunc::isqrt tcl::mathfunc::log tcl::mathfunc::log10 tcl::mathfunc::max tcl::mathfunc::min tcl::mathfunc::pow tcl::mathfunc::rand tcl::mathfunc::round tcl::mathfunc::sin tcl::mathfunc::sinh tcl::mathfunc::sqrt tcl::mathfunc::srand tcl::mathfunc::tan tcl::mathfunc::tanh tcl::mathfunc::wide tcl::mathfunc::trunc tcl::mathfunc::acosh tcl::mathfunc::asinh tcl::mathfunc::atanh tcl::mathfunc::cbrt tcl::mathfunc::copysign tcl::mathfunc::dim tcl::mathfunc::erf tcl::mathfunc::erfc tcl::mathfunc::exp2 tcl::mathfunc::expm1 tcl::mathfunc::fma tcl::mathfunc::gamma tcl::mathfunc::isfinite tcl::mathfunc::isinf tcl::mathfunc::isnan tcl::mathfunc::isnormal tcl::mathfunc::issubnormal tcl::mathfunc::isunordered tcl::mathfunc::ldexp tcl::mathfunc::lgamma tcl::mathfunc::log1p tcl::mathfunc::log2 tcl::mathfunc::logb tcl::mathfunc::nextafter tcl::mathfunc::remainder tcl::mathfunc::signbit
 syn: tcl::mathfunc::NAME ?ARG ...?
 syn: expr {NAME(?ARG, ...?)}
+does: The functions of expr, each one also a command of the namespace tcl::mathfunc.
+ex: expr {max(3, 9, 4)} => 9
+ex: expr {round(2.5)} => 3
+ex: expr {isqrt(17)} => 4
+ex: tcl::mathfunc::sqrt 16 => 4.0
 sub: tcl::mathfunc::abs NUMBER | Gives the absolute value of a number.
 sub: expr {abs(NUMBER)} | Gives the absolute value of a number.
 sub: tcl::mathfunc::acos NUMBER | Gives the arc cosine of a number, in radians.
@@ -362,6 +563,11 @@ sub: tcl::mathfunc::trunc NUMBER | Gives the integer part of a number, as a floa
 sub: expr {trunc(NUMBER)} | Gives the integer part of a number, as a float.
 == tcl::mathop tcl::mathop::! tcl::mathop::!= tcl::mathop::% tcl::mathop::& tcl::mathop::* tcl::mathop::** tcl::mathop::+ tcl::mathop::- tcl::mathop::/ tcl::mathop::< tcl::mathop::<< tcl::mathop::<= tcl::mathop::== tcl::mathop::> tcl::mathop::>= tcl::mathop::>> tcl::mathop::^ tcl::mathop::eq tcl::mathop::in tcl::mathop::ne tcl::mathop::ni tcl::mathop::| tcl::mathop::~ tcl::mathop::lt tcl::mathop::gt tcl::mathop::le tcl::mathop::ge
 syn: tcl::mathop::OP ?ARG ...?
+does: The operators of expr as commands of the namespace tcl::mathop.
+ex: tcl::mathop::+ 1 2 3 => 6
+ex: tcl::mathop::< 1 2 3 => 1
+ex: namespace path tcl::mathop; * 2 [+ 3 4] => 14
+ex: tcl::mathop::* {*}{2 3 4} => 24
 sub: tcl::mathop::+ ?NUMBER ...? | The commands of the operators of arithmetic: add, subtract, multiply, divide, remainder, and power.
 sub: tcl::mathop::- NUMBER ?NUMBER ...? | The commands of the operators of arithmetic: add, subtract, multiply, divide, remainder, and power.
 sub: tcl::mathop::* ?NUMBER ...? | The commands of the operators of arithmetic: add, subtract, multiply, divide, remainder, and power.
@@ -391,12 +597,25 @@ sub: tcl::mathop::in VALUE LIST | The commands of the operators that test whethe
 sub: tcl::mathop::ni VALUE LIST | The commands of the operators that test whether a list has an element.
 == const
 syn: const VAR VALUE
+does: Sets a variable and makes it a constant.
 == global
 syn: global ?VARNAME ...?
+does: Links local names in a proc to the global variables of the same names.
+ex: global total => 
 == set
 syn: set VARNAME ?VALUE?
+does: Sets a variable, or gives its value.
+ex: set note "buy milk" => buy milk
+ex: set note => buy milk
+ex: set ::g 3 => 3
+ex: set x "" => 
 == trace
 syn: trace SUBCOMMAND ?ARG ...?
+does: Runs a command when a variable is read, written, or unset, or when a command is renamed, deleted, or run.
+ex: trace info variable v => {write {apply {{n e op} {lappend ::log $op}}}}
+ex: trace remove variable v write nothere => 
+ex: trace info variable nosuch => 
+ex: trace vdelete nosuch w x => 
 sub: trace add TYPE NAME OPS PREFIX | Puts a trace on a variable or a command.
 sub: trace remove TYPE NAME OPS PREFIX | Removes a trace of a variable or a command.
 sub: trace info TYPE NAME | Lists the traces of a variable or a command.
@@ -405,30 +624,66 @@ sub: trace vdelete NAME OPS PREFIX | Removes a trace of a variable: the old form
 sub: trace vinfo NAME | Lists the traces of a variable: the old form of trace info variable.
 == unset
 syn: unset ?-nocomplain? ?--? ?VARNAME ...?
+does: Removes variables.
+ex: unset => 
 opt: -nocomplain | Gives no error for a variable that does not exist.
 opt: -- | Ends the options, for a name that starts with -.
 == upvar
 syn: upvar ?LEVEL? OTHERVAR MYVAR ?OTHERVAR MYVAR ...?
+does: Links a local name to a variable of a caller.
 == variable
 syn: variable ?NAME VALUE ...? NAME ?VALUE?
+does: Makes variables of a namespace, and links them into a proc.
 == apply
 syn: apply LAMBDA ?ARG ...?
+does: Runs a lambda: a list of argument names and a body, with no command name.
+ex: apply {{x y} {expr {$x + $y}}} 2 3 => 5
+ex: apply {{x {y 10}} {expr {$x + $y}}} 2 => 12
+ex: apply {{args} {llength $args}} a b c => 3
 == break
 syn: break
+does: Ends the innermost loop that runs it.
+ex: lmap x {1 2 3 4} {if {$x == 3} break; set x} => 1 2
+ex: catch break => 3
 == case
 syn: case STRING ?in? PATTERNLIST BODY ?PATTERNLIST BODY ...?
 syn: case STRING ?in? {PATTERNLIST BODY ?PATTERNLIST BODY ...?}
+does: Runs the body of the first glob pattern that matches a string: the old form of switch -glob.
+ex: case abc in {a* {set r yes}} => yes
+ex: case abc {a* {set r yes}} => yes
+ex: case b in {{a b} {set r ab}} => ab
+ex: case q in {a {set r a} default {set r d}} => d
 == continue
 syn: continue
+does: Ends the current pass of the innermost loop and goes on with the next pass.
+ex: lmap x {1 2 3 4} {if {$x % 2} continue; set x} => 2 4
+ex: catch continue => 4
 == eval
 syn: eval ARG ?ARG ...?
+does: Joins its arguments into a script and runs it.
+ex: eval [list set z "a b"] => a b
+ex: eval {set y 2} => 2
+ex: eval set x 1 => 1
+ex: eval {lappend l} {a b} c => a b c
 == for
 syn: for START TEST NEXT BODY
+does: Runs a loop with a start script, a test, and a step script, as the for loop of C.
+ex: for {set i 0} {$i < 3} {incr i} {set x $i} => 
 == if
 syn: if EXPR ?then? BODY ?elseif EXPR ?then? BODY ...? ?else? ?BODY?
+does: Runs the body of the first condition that is true.
+ex: if 0 {set r yes} => 
+ex: if 1 then {set r ok} => ok
+ex: if no {set r a} {set r b} => b
+ex: if yes {set r on} => on
 == switch
 syn: switch ?OPTION ...? STRING PATTERN BODY ?PATTERN BODY ...?
 syn: switch ?OPTION ...? STRING {PATTERN BODY ?PATTERN BODY ...?}
+does: Runs the body of the first pattern that matches a string.
+ex: switch -glob -- milk {m* {set r m} default {set r other}} => m
+ex: switch abc {a* {set r glob} abc {set r exact}} => exact
+ex: switch x {a {set r 1} default {set r d}} => d
+ex: switch x {a {set r 1}} => 
 opt: -exact | Matches a pattern that is the same text as STRING; the default.
 opt: -glob | Matches each pattern as a glob pattern.
 opt: -regexp | Matches each pattern as a regular expression.
@@ -439,16 +694,32 @@ opt: -indexvar VARNAME | With -regexp, sets a variable to the indexes of the mat
 opt: -- | Ends the options, for a STRING that starts with -.
 == uplevel
 syn: uplevel ?LEVEL? ARG ?ARG ...?
+does: Runs a script in the scope of a caller.
 == while
 syn: while TEST BODY
+does: Runs a script while a condition is true.
+ex: set i 0; while {$i < 2} {incr i} => 
 == coroinject
 syn: coroinject CORONAME COMMAND ?ARG ...?
+does: Puts a command in a waiting coroutine, to run at its next resume.
 == coroprobe
 syn: coroprobe CORONAME COMMAND ?ARG ...?
+does: Runs a command now in a waiting coroutine and gives its result.
+ex: c => 5
 == coroutine
 syn: coroutine NAME COMMAND ?ARG ...?
+does: Makes a command that runs a command step by step, up to each yield.
+ex: coroutine gen apply {{} {yield 1; yield 2; return 3}} => 1
+ex: gen => 2
+ex: gen => 3
+ex: info commands gen => 
 == namespace
 syn: namespace SUBCOMMAND ?ARG ...?
+does: The commands for namespaces: named groups of commands and variables.
+ex: namespace tail ::a::b::c => c
+ex: namespace qualifiers ::a::b::c => ::a::b
+ex: namespace eval ::cnt {variable n 0; proc bump {} {variable n; incr n}}; cnt::bump => 1
+ex: namespace cur => ::
 sub: namespace eval NS ARG ?ARG ...? | Runs a script in a namespace, and makes the namespace when it does not exist.
 sub: namespace current | Gives the full name of the current namespace.
 sub: namespace children ?NS? ?PATTERN? | Gives the namespaces in a namespace.
@@ -472,10 +743,16 @@ sub: namespace upvar NS OTHERVAR MYVAR ?OTHERVAR MYVAR ...? | Links local names 
 sub: namespace unknown ?PREFIX? | Gives or sets the handler of a command name that is not found in the current namespace.
 == proc
 syn: proc NAME ARGS BODY
+does: Makes a command from a script with named arguments.
+ex: greet Ada Hi => Hi, Ada
 == rename
 syn: rename OLDNAME NEWNAME
+does: Gives a command a new name, or removes it.
 == return
 syn: return ?-code CODE? ?-errorcode LIST? ?-errorinfo TEXT? ?-level N? ?-options DICT? ?VALUE?
+does: Ends a proc and gives a value, or another return code, to its caller.
+ex: catch {return x} => 2
+ex: return -level 0 hi => hi
 opt: -code CODE | The code that the caller sees.
 opt: -errorcode LIST | The error code of an error, for -code error.
 opt: -errorinfo TEXT | The start of the stack trace of an error, for -code error.
@@ -483,28 +760,69 @@ opt: -level N | The count of levels that the code goes up.
 opt: -options DICT | Gives the options as one dictionary.
 == tailcall
 syn: tailcall COMMAND ?ARG ...?
+does: Ends the current proc and runs a command in its place.
+ex: apply {{} {tailcall string toupper ab}} => AB
 == tcl::unsupported::corotype
 syn: tcl::unsupported::corotype CORONAME
+does: Tells how a coroutine waits: in yield, in yieldto, or active.
+ex: coroutine c12 apply {{} {yield [tcl::unsupported::corotype [info coroutine]]}} => active
 == tcl::unsupported::inject
 syn: tcl::unsupported::inject CORONAME COMMAND ?ARG ...?
+does: Puts a command in a waiting coroutine, to run with its own words at the next resume.
 == unknown
 syn: unknown COMMANDNAME ?ARG ...?
+does: Runs for a command name that does not exist.
 == yield
 syn: yield ?VALUE?
+does: Stops the coroutine that runs it and gives a value to its caller.
+ex: coroutine c apply {{} {set got [yield first]; return "got $got"}} => first
+ex: c hello => got hello
+ex: list [coroutine ids apply {{} {set i 0; while 1 {yield [incr i]}}}] [ids] [ids] => 1 2 3
+ex: coroutine e apply {{} {yield; return done}} => 
 == yieldto
 syn: yieldto COMMAND ?ARG ...?
+does: Stops the coroutine and runs a command in the place of its caller.
+ex: coroutine c8 apply {{} {set r [yieldto list x]; return $r}} => x
+ex: c8 a b c => a b c
+ex: coroutine c9 apply {{} {set r [yieldto string toupper hi]; return [llength $r]}} => HI
+ex: c9 => 0
 == catch
 syn: catch SCRIPT ?RESULTVAR? ?OPTIONSVAR?
+does: Runs a script and gives its return code in place of an error.
+ex: catch {expr {1 / 0}} msg => 1
+ex: catch {expr {1 / 0}} msg; set msg => divide by zero
+ex: catch {expr {1 / 0}} msg opts; dict get $opts -errorcode => ARITH DIVZERO {divide by zero}
+ex: catch {set x 1} msg => 0
 == error
 syn: error MESSAGE ?INFO? ?CODE?
+does: Stops the script with an error that has a message.
+ex: catch {error "a note needs text"} msg; set msg => a note needs text
+ex: catch {error "no text" "" {JOT EMPTY}} msg opts; dict get $opts -errorcode => JOT EMPTY
+ex: catch {error "no text"} msg opts; dict get $opts -errorcode => NONE
+ex: catch {error "no text" "from the parser"} msg opts; dict get $opts -errorinfo => from the parser
 == tcl::Bgerror bgerror
 syn: tcl::Bgerror MESSAGE OPTIONS
+does: Handles an error of a script that the event loop ran: the default handler of interp bgerror.
+ex: tcl::Bgerror x {-code 0 -level 0} => 
 == throw
 syn: throw TYPE MESSAGE
+does: Stops the script with an error that has an error code and a message.
+ex: try {throw {JOT EMPTY} "no text"} trap {JOT} {msg} {set msg} => no text
+ex: catch {throw {JOT EMPTY} "no text"} msg opts; dict get $opts -errorcode => JOT EMPTY
 == try
 syn: try BODY ?HANDLER ...? ?finally SCRIPT?
+does: Runs a script, then the first handler that matches its result, then a last script.
+ex: try {expr {1 / 0}} trap {ARITH DIVZERO} {} {set r "no zero"} => no zero
+ex: try {set x 1} on ok {v} {set r "got $v"} finally {set f done} => got 1
+ex: try {throw {JOT EMPTY} "no text"} trap JOT {msg} {set msg} => no text
+ex: try {throw {JOT EMPTY} "no text"} trap {} {msg} {set msg} => no text
 == chan
 syn: chan SUBCOMMAND ?ARG ...?
+does: The commands for channels: read, write, move, configure, and copy.
+ex: lsort [chan names std*] => stderr stdin stdout
+ex: chan pop stdin => 
+ex: lsort [chan names std*] => stderr stdin stdout
+ex: chan names nomatch* => 
 sub: chan puts ?-nonewline? ?CHAN? STRING | Writes a string and a newline to a channel.
 sub: chan gets CHAN ?VAR? | Reads one line from a channel.
 sub: chan read ?-nonewline? CHAN | Reads the rest of a channel, or a count of characters.
@@ -531,14 +849,22 @@ sub: chan blocked CHAN | Tests whether the last read of a channel stopped for wa
 sub: chan event CHAN EVENT ?SCRIPT? | Gives or sets the script that the event loop runs when a channel can be read or written.
 == close
 syn: close CHAN ?DIRECTION?
+does: Writes what is left in the buffer of a channel and closes it.
+ex: set f [open a.txt]; close $f; expr {$f in [file channels]} => 0
+ex: set f [open a.txt]; close $f read => 
 == eof
 syn: eof CHAN
+does: Tells whether the last read of a channel reached the end of its input.
 == fblocked
 syn: fblocked CHAN
+does: Tells whether the last read of a channel stopped for lack of data.
 == fconfigure
 syn: fconfigure CHAN
 syn: fconfigure CHAN OPTION
 syn: fconfigure CHAN OPTION VALUE ?OPTION VALUE ...?
+does: Gives or sets the options of a channel: buffering, blocking, encoding, and line ends.
+ex: set f [open a.txt w]; puts $f hi; close $f => 
+ex: set f [open a.txt]; set o [fconfigure $f -encoding]; close $f; set o => utf-8
 opt: -blocking BOOLEAN | Says whether a read or a write waits for the data.
 opt: -buffering MODE | Says when the data of the output buffer goes out.
 opt: -buffersize SIZE | Sets the size of the buffers of the channel, in bytes.
@@ -551,38 +877,70 @@ opt: -sockname | Read only: the address, the host name, and the port of the loca
 opt: -peername | Read only: the address, the host name, and the port of the other end of a socket.
 == fcopy
 syn: fcopy INPUT OUTPUT ?-size SIZE? ?-command CALLBACK?
+does: Copies data from one channel to another.
+ex: set f [open a.txt w]; fconfigure $f -translation lf; puts $f "hello world"; close $f => 
 opt: -size SIZE | Copies at most SIZE characters.
 opt: -command CALLBACK | Runs the copy in the event loop, and calls CALLBACK at its end.
 == fileevent
 syn: fileevent CHAN EVENT ?SCRIPT?
+does: Runs a script from the event loop when a channel is ready to read or to write.
 == flush
 syn: flush CHAN
+does: Writes the data in the buffer of a channel now.
+ex: flush stdout => 
 == gets
 syn: gets CHAN ?VARNAME?
+does: Reads one line from a channel.
 == open
 syn: open NAME ?ACCESS? ?PERMISSIONS?
+does: Opens a file or a command pipeline, and gives the name of its channel.
+ex: set f [open notes.txt w]; puts $f "buy milk"; close $f => 
+ex: set f [open notes.txt]; set t [gets $f]; close $f; set t => buy milk
+ex: set f [open log.txt {WRONLY CREAT}]; close $f; file exists log.txt => 1
+ex: set f [open notes.txt rb]; set c [fconfigure $f -encoding]; close $f; set c => binary
 == puts
 syn: puts ?-nonewline? ?CHAN? STRING
+does: Writes a string and a newline to a channel, by default the standard output.
 opt: -nonewline | Writes no newline after the string.
 == read
 syn: read ?-nonewline? CHAN
 syn: read CHAN COUNT
+does: Reads characters from a channel: a count of them, or all to the end of the input.
+ex: set f [open t.txt w]; puts $f "hello\nworld"; close $f => 
+ex: set f [open t.txt]; set d [read $f 3]; close $f; set d => hel
+ex: set f [open t.txt]; set n [read $f 0]; close $f; set n => 
 opt: -nonewline | Removes the last newline of the data.
 == seek
 syn: seek CHAN OFFSET ?ORIGIN?
+does: Moves the place of the next read or write of a channel.
+ex: set f [open a.txt]; read $f 2; seek $f 1 current; set r [read $f 2]; close $f; set r => lo
 == socket
 syn: socket ?-myaddr ADDR? ?-myport PORT? ?-async? HOST PORT
 syn: socket -server COMMAND ?-myaddr ADDR? PORT
+does: Opens a TCP connection, or makes a TCP server, and gives its channel.
 opt: -server COMMAND | Makes a server that calls COMMAND for each new connection.
 opt: -myaddr ADDR | The local address of the socket.
 opt: -myport PORT | The local port of a client socket.
 opt: -async | Connects in the background, and returns at once.
 == tell
 syn: tell CHAN
+does: Gives the place of the next read or write of a channel, in bytes from the start.
+ex: set f [open a.txt]; read $f 3; set r [tell $f]; close $f; set r => 3
+ex: set f [open a.txt]; seek $f 0 end; set r [tell $f]; close $f; set r => 12
 == cd
 syn: cd ?DIR?
+does: Changes the working folder of the interpreter.
+ex: file mkdir docs/sub; cd docs; pwd => /docs
+ex: cd sub; pwd => /docs/sub
+ex: cd ..; pwd => /docs
+ex: cd /docs/sub; cd; pwd => /
 == file
 syn: file SUBCOMMAND ?ARG ...?
+does: The commands for paths and files: names, tests, facts, and changes.
+ex: file join notes 2026 a.json => notes/2026/a.json
+ex: file extension notes.json => .json
+ex: file normalize a/../b/./c => /b/c
+ex: file join notes 2026 a.json => notes/2026/a.json
 sub: file join NAME ?NAME ...? | Joins parts into one path.
 sub: file split NAME | Gives the parts of a path as a list.
 sub: file dirname NAME | Gives a path with no last part.
@@ -624,8 +982,18 @@ sub: file system NAME | Gives the file system of a path.
 sub: file volumes | Gives the volumes of the file system.
 == foreachLine
 syn: foreachLine VARNAME NAME BODY
+does: Runs a script one time for each line of a text file.
+ex: writeFile l.txt "a\nb\n"; set n 0; foreachLine line l.txt {incr n}; set n => 2
+ex: set r {}; foreachLine line l.txt {if {$line eq ""} continue; lappend r $line}; set r => a b
+ex: set r {}; foreachLine line l.txt {lappend r $line; break}; set r => a
+ex: catch {foreachLine line l.txt {error stop}}; llength [file channels file*] => 0
 == glob
 syn: glob ?OPTION ...? PATTERN ?PATTERN ...?
+does: Gives the names of the files that match glob patterns.
+ex: file mkdir w/src; cd w; foreach n {a.tcl b.tcl c.txt src/x.tcl} {close [open $n w]} => 
+ex: lsort [glob *.tcl] => a.tcl b.tcl
+ex: lsort [glob *] => a.tcl b.tcl c.txt src
+ex: lsort [glob *.{tcl,txt}] => a.tcl b.tcl c.txt
 opt: -nocomplain | Gives an empty list when no pattern matches.
 opt: -directory DIR | Matches the patterns in DIR.
 opt: -path PREFIX | Puts PREFIX before each pattern.
@@ -633,15 +1001,37 @@ opt: -tails | Gives the names without the folder of -directory or -path.
 opt: -types TYPES | Matches only the files of some types.
 == pwd
 syn: pwd
+does: Gives the working folder of the interpreter.
+ex: pwd => /
+ex: file mkdir src; cd src; pwd => /src
 == readFile
 syn: readFile NAME ?MODE?
+does: Gives the whole content of a file.
+ex: writeFile r.txt "a\nb\n"; string length [readFile r.txt] => 4
+ex: writeFile e.txt ""; readFile e.txt => 
+ex: string length [readFile u.txt b] => 2
 == source
 syn: source ?-encoding NAME? FILE
+does: Runs the script of a file, and gives the result of its last command.
+ex: greet bob => hi bob
+ex: set f [open r.tcl w]; puts $f "return 42\nset x 1"; close $f; source r.tcl => 42
+ex: set f [open s.tcl w]; puts $f {info script}; close $f; source s.tcl => s.tcl
+ex: set f [open z.tcl wb]; puts -nonewline $f "set z 1\x1aset z 2"; close $f; source z.tcl => 1
 opt: -encoding NAME | The encoding of the file.
 == writeFile
 syn: writeFile NAME ?MODE? DATA
+does: Writes a string as the whole content of a file.
+ex: writeFile w.txt hello; readFile w.txt => hello
+ex: writeFile w.txt binary "a\nb\n"; file size w.txt => 4
+ex: writeFile w.txt "é"; file size w.txt => 2
+ex: writeFile w.txt binary "é"; file size w.txt => 1
 == zipfs
 syn: zipfs SUBCOMMAND ?ARG ...?
+does: Mounts zip files as read-only folders under //zipfs:/.
+ex: glob -directory //zipfs:/t * => //zipfs:/t/a.txt
+ex: file size //zipfs:/t/a.txt => 3
+ex: zipfs mount => //zipfs:/t t.zip
+ex: zipfs mount /t => t.zip
 sub: zipfs mount | Mounts a zip file at a folder under //zipfs:/, or gives the mounts.
 sub: zipfs mount MOUNTPOINT | Mounts a zip file at a folder under //zipfs:/, or gives the mounts.
 sub: zipfs mount ZIPFILE MOUNTPOINT | Mounts a zip file at a folder under //zipfs:/, or gives the mounts.
@@ -657,12 +1047,22 @@ syn: after cancel ID
 syn: after cancel SCRIPT ?SCRIPT ...?
 syn: after idle SCRIPT ?SCRIPT ...?
 syn: after info ?ID?
+does: Runs a script later from the event loop, or waits a time.
+ex: after 10 {set ::done 1}; vwait done; set done => 1
+ex: string match after#* [after 100 {set x 1}] => 1
+ex: after 10; set waited yes => yes
+ex: after 10 [list set ::msg "hi there"]; vwait msg; set msg => hi there
 sub: after cancel ID | Removes a script of after from the event loop.
 sub: after cancel SCRIPT ?SCRIPT ...? | Removes a script of after from the event loop.
 sub: after idle SCRIPT ?SCRIPT ...? | Runs a script when the event loop has no other work.
 sub: after info ?ID? | Lists the scripts of after that wait, or gives the script of one ID.
 == clock
 syn: clock SUBCOMMAND ?ARG ...?
+does: Gives the time, and converts a time between seconds and text.
+ex: clock format 0 -format %Y-%m-%d -gmt 1 => 1970-01-01
+ex: clock scan 1970-01-02 -format %Y-%m-%d -gmt 1 => 86400
+ex: clock format [clock add 0 1 month -gmt 1] -format %Y-%m-%d -gmt 1 => 1970-02-01
+ex: string is entier [clock seconds] => 1
 sub: clock seconds | Gives the count of seconds since the epoch.
 sub: clock milliseconds | Gives the count of milliseconds since the epoch.
 sub: clock microseconds | Gives the count of microseconds since the epoch.
@@ -672,17 +1072,40 @@ sub: clock scan TEXT ?-format FORMAT? ?-gmt BOOLEAN? ?-timezone ZONE? ?-locale L
 sub: clock add SECONDS ?COUNT UNIT ...? ?-gmt BOOLEAN? ?-timezone ZONE? ?-locale LOCALE? | Adds a count of days, months, or other units to a time.
 == time
 syn: time SCRIPT ?COUNT?
+does: Runs a script a count of times and gives the mean time of one run.
+ex: regexp {^[0-9.]+ microseconds per iteration$} [time {set a 1}] => 1
+ex: time {set a 1} 0 => 0 microseconds per iteration
+ex: time {set a 1} -5 => 0 microseconds per iteration
 == timerate
 syn: timerate ?-direct? ?-calibrate? ?-overhead MICROSECONDS? SCRIPT ?TIME ?MAXCOUNT??
+does: Runs a script for a time and gives the time of one run, the count of runs, and the rate.
+ex: llength [timerate {set a 1} 10] => 8
+ex: lmap {n unit} [timerate {set a 1} 10] {set unit} => µs/# # #/sec net-ms
+ex: lindex [timerate {set a 1} 1000 5] 2 => 5
+ex: timerate {set a 1} 0 0 => 0 µs/# 0 # 0 #/sec 0 net-ms
 opt: -overhead MICROSECONDS | Subtracts a fixed time from each run.
 opt: -direct | Accepted for Tcl and has no effect in ztcl.
 opt: -calibrate | Accepted for Tcl and has no effect in ztcl.
 == update
 syn: update ?idletasks?
+does: Runs each event that is ready, and returns.
+ex: after 0 {set ::t 1}; update; set t => 1
+ex: after 5000 {set ::v 1}; update; info exists v => 0
+ex: after idle {set ::z 3}; update idletasks; set z => 3
+ex: after 0 {set ::w 1}; update idletasks; info exists w => 0
 == vwait
 syn: vwait VARNAME
+does: Runs the event loop until a variable is set.
+ex: after 5 {set ::e 1}; vwait e => 
+ex: after 10 {set ::done 1}; vwait done; set done => 1
+ex: after 5 {set ::a(k) 1}; vwait a(k); set a(k) => 1
 == info
 syn: info SUBCOMMAND ?ARG ...?
+does: The commands that give facts about the interpreter: its commands, procs, variables, and the levels of the running code.
+ex: proc f {a {b 2}} {}; info args f => a b
+ex: proc f {} {dict get [info frame 0] proc}; f => ::f
+ex: info complete "set x \{" => 0
+ex: string is integer [info cmdc] => 1
 sub: info commands ?PATTERN? | Gives the names of the commands that a script can call from the current namespace.
 sub: info procs ?PATTERN? | Gives the names of the procs of the current namespace.
 sub: info exists VAR | Tells if a variable has a value.
@@ -717,11 +1140,22 @@ syn: auto_load COMMAND ?NAMESPACE?
 syn: auto_load_index
 syn: auto_reset
 syn: auto_qualify COMMAND NAMESPACE
+does: Defines a missing command from the scripts of the array auto_index.
+ex: set auto_index(hello) {proc hello {} {return hi}}; auto_load hello => 1
+ex: hello => hi
+ex: auto_load nosuch => 0
+ex: set auto_index(late) {proc late {} {return loaded}}; late => loaded
 == auto_mkindex auto_mkindex_parser::command auto_mkindex_parser::fullname auto_mkindex_parser::slavehook
 syn: auto_mkindex DIR ?PATTERN ...?
 syn: auto_mkindex_parser::command NAME ARGS BODY
+does: Writes the tclIndex file of a folder for auto_load.
 == history
 syn: history ?SUBCOMMAND? ?ARG ...?
+does: Keeps a numbered list of commands, the events, and gives, changes, and runs them again.
+ex: history add {set a 1}; history nextid => 2
+ex: history event -1 => set b 2
+ex: history add {set a 1} => 
+ex: history add {set b 2} exec => 2
 sub: history add COMMAND ?exec? | Adds a command to the history list, and runs it with exec.
 sub: history change NEWVALUE ?EVENT? | Replaces the text of an event.
 sub: history clear | Removes each event from the history list.
@@ -733,6 +1167,11 @@ sub: history nextid | Gives the number of the next event.
 sub: history redo ?EVENT? | Runs an event again and gives its result.
 == interp
 syn: interp SUBCOMMAND ?ARG ...?
+does: Makes child interpreters, runs scripts in them, and links them to the parent with aliases.
+ex: set c [interp create]; interp eval $c {expr {6 * 7}} => 42
+ex: interp alias $c double {} apply {{x} {expr {$x * 2}}}; interp eval $c {double 4} => 8
+ex: interp eval $c {set secret 1}; info exists secret => 0
+ex: interp children => interp0
 sub: interp create ?-safe? ?-meter NAME? ?--? ?PATH? | Makes a new child interpreter and gives its path.
 sub: interp eval PATH ARG ?ARG ...? | Runs a script in a child interpreter and gives its result.
 sub: interp alias SRCPATH SRCCMD | Makes, reads, or removes a command of one interpreter that runs a command of another.
@@ -754,6 +1193,11 @@ sub: interp recursionlimit PATH ?LIMIT? | Reads or sets the nesting limit of an 
 sub: interp target PATH ALIAS | Gives the interpreter of the target of an alias.
 == package
 syn: package SUBCOMMAND ?ARG ...?
+does: Loads packages by name and version, and compares version numbers.
+ex: package require ztcl::json => 1.0
+ex: package provide jot 0.1.0; package present jot => 0.1.0
+ex: package require ztcl::json => 1.0
+ex: package require ztcl::json 1.0 => 1.0
 sub: package require NAME ?REQUIREMENT ...? | Loads a package that fits the requirements and gives its version.
 sub: package require -exact NAME VERSION | Requires one exact version.
 sub: package provide NAME ?VERSION? | Says that a version of a package is loaded, or gives the loaded version.
@@ -770,6 +1214,7 @@ sub: package unknown ?COMMAND? | Sets or gives the command that runs for a packa
 == pkg_mkIndex pkg::create tcl::Pkg::CompareExtension tcl::Pkg::Index
 syn: pkg_mkIndex ?-direct? ?-lazy? ?-load PATTERN? ?-verbose? ?--? DIR ?PATTERN ...?
 syn: pkg::create -name NAME -version VERSION ?-source FILE ...? ?-load FILE ...?
+does: Writes the pkgIndex.tcl file of a folder of packages.
 opt: -direct | Writes scripts that source or load the files at once; the default.
 opt: -lazy | Writes scripts that load each file at the first call of one of its commands.
 opt: -load PATTERN | Loads the packages of the interpreter that match a pattern in each child first.
@@ -777,6 +1222,11 @@ opt: -verbose | Writes a line on stderr for each file.
 opt: -- | Ends the options, so DIR can start with a dash.
 == safe::interpCreate safe::interpInit safe::interpConfigure safe::interpDelete safe::interpAddToAccessPath safe::interpFindInAccessPath safe::setLogCmd
 syn: safe::interpCreate ?CHILD? ?-accessPath LIST? ?-statics BOOL? ?-noStatics? ?-nested BOOL? ?-nestedLoadOk? ?-deleteHook SCRIPT?
+does: Makes a safe child interpreter that can source files only from the folders of an access path.
+ex: set c [safe::interpCreate -accessPath {/a /b}]; safe::interpFindInAccessPath $c /b => $p(:1:)
+ex: interp eval $c {expr {6 * 7}} => 42
+ex: interp issafe $c => 1
+ex: catch {interp eval $s {source /etc/passwd}} m; set m => permission denied
 sub: safe::interpInit CHILD ?-accessPath LIST? ?-statics BOOL? ?-noStatics? ?-nested BOOL? ?-nestedLoadOk? ?-deleteHook SCRIPT? | Gives an interpreter that exists the aliases and the access path of a safe child.
 sub: safe::interpConfigure CHILD | Reads or changes the options of a safe child.
 sub: safe::interpConfigure CHILD OPTION | Reads or changes the options of a safe child.
@@ -794,6 +1244,11 @@ opt: -deleteHook SCRIPT | Gives a command that runs before the child is deleted.
 == tcl::tm::path tcl::tm::roots tcl::tm::UnknownHandler
 syn: tcl::tm::path SUBCOMMAND ?PATH ...?
 syn: tcl::tm::roots ROOTS
+does: Sets the folders where package require looks for Tcl modules.
+ex: tcl::tm::path add /a /b; tcl::tm::path list => /b /a
+ex: tcl::tm::path add /c /a; tcl::tm::path list => /c /b /a
+ex: tcl::tm::path add => 
+ex: tcl::tm::path add /a /b; tcl::tm::path remove /a /zz; tcl::tm::path list => /b
 sub: tcl::tm::path add ?PATH ...? | Puts folders at the head of the module path.
 sub: tcl::tm::path remove ?PATH ...? | Removes folders from the module path.
 sub: tcl::tm::path list | Gives the folders of the module path.
@@ -801,23 +1256,37 @@ sub: tcl::tm::path list | Gives the folders of the module path.
 syn: tclPkgUnknown NAME ?REQUIREMENT ...?
 syn: tclPkgSetup DIR NAME VERSION FILES
 syn: tclLog MESSAGE
+does: Reads the pkgIndex.tcl files of auto_path for package require.
+ex: tclPkgUnknown nosuch 1.0 => 
 == my
 syn: my METHOD ?ARG ...?
+does: In a method, calls a method of the same object, also one that is not exported.
 == next nextto oo::Helpers::next oo::Helpers::nextto
 syn: next ?ARG ...?
 syn: nextto CLASS ?ARG ...?
+does: In a method, calls the next method of the same name in the chain, such as the one of the parent class.
 == oo::class oo::object
 syn: oo::class create NAME ?DEFINITION?
 syn: oo::class new ?DEFINITION?
+does: Makes a class of TclOO, the object system of Tcl.
+ex: info object class milk => ::Note
+ex: string match ::oo::Obj* [oo::class new] => 1
 sub: oo::class create NAME ?DEFINITION? | Makes a class, or an instance of a class, with a given name.
 sub: CLASS create NAME ?ARG ...? | Makes a class, or an instance of a class, with a given name.
 sub: oo::class new ?DEFINITION? | Makes a class, or an instance of a class, with a new unique name.
 sub: CLASS new ?ARG ...? | Makes a class, or an instance of a class, with a new unique name.
 == oo::copy
 syn: oo::copy SOURCE ?TARGET?
+does: Makes a new object with the class, the methods, and the variables of an object.
+ex: string match ::oo::Obj* [oo::copy a] => 1
 == oo::define oo::define::constructor oo::define::deletemethod oo::define::destructor oo::define::export oo::define::filter oo::define::forward oo::define::method oo::define::mixin oo::define::renamemethod oo::define::self oo::define::superclass oo::define::unexport oo::define::variable
 syn: oo::define CLASS DEFINITION
 syn: oo::define CLASS WORD ?ARG ...?
+does: Changes the definition of a class: its methods, variables, and parent classes.
+ex: info class superclasses Dog => ::Animal
+ex: info class mixins Dog => ::Loud
+ex: info class filters Shop => Log
+ex: info class methods Item => Show
 sub: oo::define CLASS constructor ARGS BODY | Sets the code that runs when an instance of the class is made.
 sub: oo::define CLASS destructor BODY | Sets the code that runs when an instance of the class is removed.
 sub: oo::define CLASS method NAME ARGS BODY | Adds a method to the class, or replaces one.
@@ -836,6 +1305,11 @@ sub: oo::define CLASS self | Changes the definition of the class object itself, 
 == oo::objdefine oo::objdefine::class oo::objdefine::deletemethod oo::objdefine::export oo::objdefine::filter oo::objdefine::forward oo::objdefine::method oo::objdefine::mixin oo::objdefine::renamemethod oo::objdefine::unexport oo::objdefine::variable
 syn: oo::objdefine OBJECT DEFINITION
 syn: oo::objdefine OBJECT WORD ?ARG ...?
+does: Changes the definition of one object: its own methods, variables, mixins, and class.
+ex: [Pet new] speak => ...
+ex: info object methods rex => speak
+ex: info object mixins rex => ::Loud
+ex: [Pet new] speak => woof
 sub: oo::objdefine OBJECT method NAME ARGS BODY | Adds a method to one object, or replaces one.
 sub: oo::objdefine OBJECT forward NAME COMMAND ?ARG ...? | Adds a method to one object that runs a command with the words of the call after its own.
 sub: oo::objdefine OBJECT variable ?-append|-set|-clear? ?NAME ...? | Declares variables that the methods of one object see with no declaration.
@@ -848,6 +1322,8 @@ sub: oo::objdefine OBJECT renamemethod OLD NEW | Gives a method of one object a 
 sub: oo::objdefine OBJECT class CLASS | Changes the class of one object.
 == self oo::Helpers::self
 syn: self ?SUBCOMMAND?
+does: In a method, gives facts about the call: the object, the class, the method, and the chain.
+ex: string match ::oo::Obj* [b ns] => 1
 sub: self object | Gives the full name of the object of the running method.
 sub: self | Gives the full name of the object of the running method.
 sub: self class | Gives the class that defines the running method.
@@ -860,6 +1336,11 @@ sub: self filter | In a filter, gives the filter that runs.
 sub: self target | In a filter, gives the method that the filter wraps.
 == thread thread::attach thread::broadcast thread::cancel thread::cond thread::configure thread::create thread::detach thread::errorproc thread::eval thread::exists thread::exit thread::id thread::join thread::mutex thread::names thread::preserve thread::release thread::rwmutex thread::send thread::transfer thread::unwind thread::wait
 syn: thread::COMMAND ?ARG ...?
+does: The commands of the thread package: threads that each run one interpreter and talk with messages.
+ex: thread::id => tid0x1
+ex: thread::create {expr 1} => tid0x2
+ex: thread::send [thread::id] {expr {2 + 2}} => 4
+ex: thread::broadcast {set ::b 1} => 
 sub: thread::create ?-joinable? ?-preserved? ?-isolation LEVEL? ?-guest GUEST? ?-files host|root? ?-write PATHS? ?-caps LIST? ?-compute UNITS? ?-meter NAME? ?--? ?SCRIPT? | Starts a new thread that runs a script, and gives its id.
 sub: thread::send ?-async? ?-head? ID SCRIPT ?VARNAME? | Runs a script in another thread and gives its result.
 sub: thread::broadcast SCRIPT | Sends a script to each other thread of the group.
@@ -896,6 +1377,8 @@ sub: thread::cond destroy COND | Makes and uses the condition variables of the g
 sub: thread::eval ?-lock MUTEX? ARG ?ARG ...? | Runs a script while the calling thread holds a mutex.
 == tpool tpool::cancel tpool::create tpool::get tpool::names tpool::post tpool::preserve tpool::release tpool::resume tpool::suspend tpool::wait
 syn: tpool::COMMAND ?ARG ...?
+does: Thread pools: a group of worker threads that run jobs and keep their results.
+ex: tpool::names => 
 sub: tpool::create ?-minworkers N? ?-maxworkers N? ?-idletime SECONDS? ?-initcmd SCRIPT? ?-exitcmd SCRIPT? | Makes a new thread pool and gives its id.
 sub: tpool::post ?-detached? ?-nowait? POOL SCRIPT | Gives a job to a pool and gives its job id.
 sub: tpool::wait POOL JOBS ?VARNAME? | Waits until a job of a list ends, and gives the jobs that ended.
@@ -908,6 +1391,11 @@ sub: tpool::release POOL | Subtracts one from the reference count of a pool, and
 sub: tpool::names | Gives the ids of the pools of the group.
 == tsv tsv::append tsv::array tsv::exists tsv::get tsv::handlers tsv::incr tsv::keyldel tsv::keylget tsv::keylkeys tsv::keylset tsv::lappend tsv::lindex tsv::linsert tsv::llength tsv::lock tsv::lpop tsv::lpush tsv::lrange tsv::lreplace tsv::lsearch tsv::lset tsv::move tsv::names tsv::object tsv::pop tsv::set tsv::unset
 syn: tsv::COMMAND ARRAY ?ARG ...?
+does: The shared variables of the threads: arrays that each thread of a group can read and change.
+ex: tsv::set cfg mode fast => fast
+ex: tsv::exists nope x => 0
+ex: tsv::incr c n => 1
+ex: tsv::append c t ab => ab
 sub: tsv::set ARRAY ELEMENT ?VALUE? | Sets or gives the value of an element of a shared array.
 sub: tsv::get ARRAY ELEMENT ?VARNAME? | Gives the value of an element of a shared array.
 sub: tsv::exists ARRAY ELEMENT | Tests if an element of a shared array exists.
@@ -942,16 +1430,34 @@ sub: tsv::object ARRAY ELEMENT | Gives a command that runs the tsv commands on o
 sub: tsv::handlers | Gives the names of the storage handlers, which ztcl does not have.
 == auto_execok
 syn: auto_execok NAME
+does: Gives the full path of the program that exec runs for a program word.
+ex: llength [auto_execok $shell] => 1
+ex: file exists [lindex [auto_execok $shell] 0] => 1
+ex: auto_execok nosuchprogram_zz => 
+ex: auto_execok bin/prog => 
 == exec
 syn: exec ?-ignorestderr? ?-keepnewline? ?--? ARG ?ARG ...?
 syn: exec ?-vm VM | -isolation LEVEL ?VM OPTION ...?? ?--? ARG ?ARG ...?
+does: Runs a pipeline of programs of the host and gives the output of the last one.
+ex: exec {*}$sh "echo hi" => hi
+ex: exec {*}$sh "echo hi" | {*}$echo => got hi
+ex: exec << milk {*}$echo => got milk
+ex: exec {*}$sh "echo oops>&2" 2>@1 => oops
 opt: -ignorestderr | Makes text on the error output of a program no error.
 opt: -keepnewline | Keeps the last newline of the output.
 opt: -- | Ends the options, so the next word is the first program.
 == exit
 syn: exit ?CODE?
+does: Ends the program with an exit code.
+ex: info commands exit => exit
+ex: list [catch {exit x} m] $m => 1 {expected integer but got "x"}
 == http http::config http::geturl http::formatQuery http::quoteString http::reset http::wait http::status http::size http::code http::ncode http::meta http::data http::error http::cleanup http::register http::registerError http::unregister
 syn: http::SUBCOMMAND ?ARG ...?
+does: Sends HTTP requests and reads the replies: the http package 2.9.8.
+ex: package require http => 2.9.8
+ex: http::formatQuery name "a b" x & => name=a%20b&x=%26
+ex: http::config -accept => */*
+ex: http::config -accept text/plain => 
 sub: http::geturl URL ?OPTION VALUE ...? | Sends an HTTP request and gives a token for the reply.
 sub: http::config | Reads or sets the defaults of each request.
 sub: http::config OPTION | Reads or sets the defaults of each request.
@@ -974,6 +1480,11 @@ sub: http::registerError SOCKET ?MESSAGE? | Keeps or gives an error message for 
 == msgcat msgcat::mc msgcat::mclocale msgcat::mcmset msgcat::mcset msgcat::mcexists msgcat::mcload msgcat::mcmax msgcat::mcpreferences msgcat::mcflset msgcat::mcflmset msgcat::mcunknown msgcat::mcloadedlocales msgcat::mcpackagelocale msgcat::mcpackageconfig msgcat::mcforgetpackage
 syn: msgcat::mc SRC ?ARG ...?
 syn: msgcat::COMMAND ?ARG ...?
+does: Message catalogs for text in more than one language, as the msgcat package 1.6.1 of Tcl.
+ex: msgcat::mclocale fr; msgcat::mcset fr Hello Bonjour; msgcat::mc Hello => Bonjour
+ex: msgcat::mcset fr "%d files" "%d fichiers"; msgcat::mc "%d files" 3 => 3 fichiers
+ex: namespace eval app { msgcat::mcset fr Bye Salut; msgcat::mc Bye } => Salut
+ex: namespace eval other { msgcat::mc Bye } => Bye
 sub: msgcat::mc SRC ?ARG ...? | Gives the translation of a text for the current locale.
 sub: msgcat::mclocale ?LOCALE? | Gives the current locale, or sets it.
 sub: msgcat::mcpreferences | Gives the current locale and its parents, in the order of a lookup.
@@ -995,12 +1506,24 @@ sub: msgcat::mcpackageconfig set OPTION VALUE | Reads or sets an option of the p
 sub: msgcat::mcforgetpackage | Removes the translations and the options of the namespace of the caller.
 == pid
 syn: pid ?CHANNEL?
+does: Gives the process id of the program, or the ids of the processes of a pipeline.
+ex: string is integer -strict [pid] => 1
+ex: pid stdout => 
 == platform::generic platform::identify platform::patterns
 syn: platform::generic
+does: Gives the system and the CPU of the host as one identifier, such as linux-x86_64.
+ex: platform::generic => ztcl-generic
+ex: platform::identify => ztcl-generic
+ex: expr {[platform::identify] eq [platform::generic]} => 1
+ex: platform::patterns [platform::identify] => ztcl-generic tcl
 sub: platform::identify | Gives the identifier of the host, the same as platform::generic.
 sub: platform::patterns ID | Gives the identifiers that a package built for an identifier can run on.
 == tcl::OptProc tcl::OptKeyRegister tcl::OptKeyDelete tcl::OptKeyParse tcl::OptKeyError tcl::OptParse tcl::OptProcArgGiven tcl::OptCheckType tcl::Lempty tcl::Lget tcl::Lvarset tcl::Lvarset1 tcl::Lvarincr tcl::Lvarpop tcl::Lassign tcl::SetMax tcl::SetMin
 syn: tcl::OptProc NAME DESCRIPTION BODY
+does: Makes a proc whose arguments are checked against a description of flags and parameters.
+ex: package require opt => 0.4.9
+ex: tcl::OptKeyRegister {{x -int 0 "x"} {-y}} k1 => k1
+ex: tcl::OptKeyRegister {{-z}} => 0
 sub: tcl::OptKeyRegister DESCRIPTION ?KEY? | Keeps a description of arguments under a key, for tcl::OptKeyParse.
 sub: tcl::OptKeyParse KEY ARGLIST | Parses a list of words with a kept description, and sets a variable for each item.
 sub: tcl::OptParse DESCRIPTION ARGLIST | Parses a list of words with a description, and sets a variable for each item.
@@ -1009,32 +1532,59 @@ sub: tcl::OptKeyError PREFIX KEY | Gives an error with a text and the table of t
 sub: tcl::OptProcArgGiven NAME | In a proc of tcl::OptProc, tells whether the call gave a flag or a parameter.
 == tui::bind
 syn: tui::bind TAG ?SEQUENCE? ?SCRIPT?
+does: Binds a script to an event of a widget, of a class, of the toplevel, or of all.
+ex: tui::label .k; tui::bind all <Key-q> {set ::q yes}; tui::send q; set ::q => yes
+ex: tui::bind all => <Key-q>
 == tui::button
 syn: tui::button PATH ?-option value ...?
+does: Makes a button that runs -command at Return, space, or a click.
+ex: .b invoke => 1
 == tui::click
 syn: tui::click X Y ?BUTTON?
+does: Gives a press of a mouse button at a cell to the widget there.
 == tui::configure
 syn: tui::configure ?-size {COLS ROWS}?
+does: Gives or sets the size of the grid of cells of the test backend.
+ex: tui::configure -size {40 10}; tui::configure => -size {40 10}
 == tui::destroy
 syn: tui::destroy ?PATH ...?
+does: Destroys widgets, each one with the widgets below it.
+ex: tui::label .x; tui::destroy .x; tui::winfo exists .x => 0
 == tui::focus
 syn: tui::focus ?PATH?
+does: Gives or sets the widget that takes the keys.
+ex: tui::button .a -text A; tui::button .b -text B; tui::pack .a .b; tui::send Tab; tui::focus => .a
 == tui::frame
 syn: tui::frame PATH ?-option value ...?
+does: Makes a frame: a container of other widgets, with a box of lines with -borderwidth 1.
 == tui::label
 syn: tui::label PATH ?-option value ...?
+does: Makes a label: one line of text, from -text or a variable of -textvariable.
+ex: .l cget -text => Hello
 == tui::pack
 syn: tui::pack PATH ?PATH ...? ?-option value ...?
+does: Places widgets in their parent along a side of the free space, as the packer of Tk.
 == tui::send
 syn: tui::send KEYS
+does: Gives a list of keys to the widget with the focus, as a person at the terminal would.
+ex: tui::button .t -text T -command {set ::t 1}; tui::pack .t; tui::send {Tab Return}; set ::t => 1
 == tui::snapshot
 syn: tui::snapshot ?-text|-svg? ?-theme dark|light?
+does: Gives the screen of the widgets as text or as a picture in SVG.
 == tui::update
 syn: tui::update
+does: Lays out the widgets and draws them into the grid of cells.
+ex: tui::update => 
 == tui::winfo
 syn: tui::winfo OPTION PATH
+does: Gives a fact of a widget: its place, its children, or its class.
+ex: tui::configure -size {10 2}; tui::label .w -text Hi; tui::pack .w; tui::winfo geometry .w => 2x1+4+0
 == ztcl::agent
 syn: ztcl::agent SUBCOMMAND ?ARG ...?
+does: Runs an LLM agent loop in an isolated thread that has only the data and the tools that the host gives it.
+ex: ztcl::agent check {n int tags {list string}} {n 3 tags {a b}} => n 3 tags {a b}
+ex: ztcl::agent check {n int tags {list string}} {n 3 tags {a b}} => n 3 tags {a b}
+ex: ztcl::agent check {d {dict {a bool}} x number} {d {a yes} x 1.5} => d {a yes} x 1.5
 sub: ztcl::agent run ?-option value ...? | Runs the loop of the model and gives a dict of the result, the log, and the counts.
 sub: ztcl::agent doc NAME TEXT ?ARG TYPE ...? | Sets the text of a tool and the types of its arguments.
 sub: ztcl::agent describe NAME | Gives the spec of a command as a tool.
@@ -1043,6 +1593,11 @@ sub: ztcl::agent schema SCHEMA | Gives the JSON schema of a result schema.
 sub: ztcl::agent post URL HEADERS BODY | Sends one HTTP/1.1 POST of a JSON body.
 == ztcl::audio
 syn: ztcl::audio SUBCOMMAND ?ARG ...?
+does: Plays sounds on a phone, sets its audio session, and runs the audio engine.
+ex: ztcl::audio session => ambient
+ex: ztcl::audio stop audio7 => 
+ex: ztcl::audio stop voice7 => 
+ex: catch {ztcl::audio volume audio4} msg; set msg => no sound "audio4"
 sub: ztcl::audio session ?KIND? | Gives or sets the audio session.
 sub: ztcl::audio play FILE ?OPTION VALUE ...? | Plays a sound.
 sub: ztcl::audio play -data BYTES ?OPTION VALUE ...? | Plays a sound.
@@ -1066,6 +1621,11 @@ sub: ztcl::audio render MS ?-format s16|f32? | Renders the sound of the device o
 sub: ztcl::audio info ?ID? | Gives the ids of the audio engine, or the facts of one.
 == ztcl::code
 syn: ztcl::code SUBCOMMAND ?ARG ...?
+does: Reads, searches, edits, and tests a source tree with short output for a coding agent.
+ex: ztcl::code grep zzz . => no match
+ex: ztcl::code def Point.len => a.zig:6-8 pub fn len(p: Point) i32
+ex: ztcl::code def nope => no definition of nope
+ex: ztcl::code show b.txt -1 => 3	two
 sub: ztcl::code grep PATTERN ?PATH ...? ?-re? ?-w? ?-i? ?-glob G? ?-c N? ?-n MAX? ?-files? | Searches the files of the tree and gives the hits by file.
 sub: ztcl::code def NAME ?PATH ...? ?-glob G? ?-show? | Gives each definition of a name in the tree, with its line range.
 sub: ztcl::code outline FILE ?FILE ...? ?-full? | Gives the definitions of each file with their line ranges.
@@ -1084,6 +1644,11 @@ sub: ztcl::code help | Gives a list of the subcommands with their options.
 sub: ztcl::code script TEXT | Runs a script one command at a time and prints the result of each command.
 == ztcl::device
 syn: ztcl::device SUBCOMMAND ?ARG ...?
+does: Gives the vibration, the haptics, the battery, and the network state of a phone.
+ex: catch {ztcl::device battery} msg; set msg => the battery is not available on this platform
+ex: catch {ztcl::device network} msg; set msg => the network state is not available on this platform
+ex: catch {ztcl::device vibrate 200} msg; set msg => vibration is not available on this platform
+ex: catch {ztcl::device haptic light} msg; set msg => haptics is not available on this platform
 sub: ztcl::device battery | Gives the level and the state of the battery.
 sub: ztcl::device network | Gives the state of the network.
 sub: ztcl::device vibrate MS | Vibrates the device.
@@ -1093,11 +1658,19 @@ sub: ztcl::device watch battery|network -command SCRIPT | Runs a script at each 
 sub: ztcl::device cancel HANDLE | Stops a watch.
 == ztcl::gc
 syn: ztcl::gc SUBCOMMAND
+does: Gives the counts of the collector of the heap of the interpreter tree.
+ex: dict size [ztcl::gc stats] => 20
+ex: dict exists [ztcl::gc s] collections => 1
 sub: ztcl::gc stats | Gives a dict of the counts of the collector.
 sub: ztcl::gc collect | Runs a collection now.
 sub: ztcl::gc reset | Starts the counts again.
 == ztcl::json ztcl::json::parse ztcl::json::valid ztcl::json::get ztcl::json::exists ztcl::json::encode ztcl::json::object ztcl::json::array ztcl::json::string ztcl::json::number ztcl::json::bool ztcl::json::null ztcl::json::raw ztcl::json::pretty
 syn: ztcl::json SUBCOMMAND ?ARG ...?
+does: Parses, reads, checks, and writes JSON.
+ex: ztcl::json parse {{"a": [1, 2]}} => a {1 2}
+ex: ztcl::json encode -schema {object {n int}} {n 5} => {"n":5}
+ex: ztcl::json::get {{"a": {"b": [10, 20]}}} a b 1 => 20
+ex: ztcl::json parse {{"a": [1, 2]}} => a {1 2}
 sub: ztcl::json parse ?-null VALUE? ?-typed? ?--? TEXT | Gives the Tcl value of a JSON text.
 sub: ztcl::json valid TEXT | Tests whether a text is valid JSON.
 sub: ztcl::json get ?-null VALUE? ?--? TEXT ?STEP ...? | Gives the value at a path of a JSON text, with no full parse.
@@ -1115,6 +1688,9 @@ sub: ztcl::json raw JSON | Checks a JSON text and gives it as it is.
 sub: ztcl::json pretty ?-indent N? TEXT | Lays out a JSON text with one member on each line.
 == ztcl::location
 syn: ztcl::location SUBCOMMAND ?ARG ...?
+does: Gives the position of a phone.
+ex: catch {ztcl::location status} msg; set msg => the location is not available on this platform
+ex: ztcl::location cancel location7 => 
 sub: ztcl::location status | Gives the permission and whether the location service is on.
 sub: ztcl::location request -command SCRIPT | Asks the user for the permission.
 sub: ztcl::location get ?-accuracy best|balanced|low? ?-timeout MS? -command SCRIPT | Gives one position.
@@ -1122,6 +1698,10 @@ sub: ztcl::location watch ?-accuracy best|balanced|low? ?-distance M? ?-interval
 sub: ztcl::location cancel HANDLE | Stops a handle.
 == ztcl::meter
 syn: ztcl::meter SUBCOMMAND ?ARG ...?
+does: Counts the compute units, the time, the memory, and the I/O of threads and child interpreters.
+ex: ztcl::meter create demo -tenant acme => demo
+ex: ztcl::meter create demo => demo
+ex: ztcl::meter list => 
 sub: ztcl::meter create NAME ?-budget UNITS? ?-tenant TEXT? | Makes a meter, or sets the options of a meter, and gives its name.
 sub: ztcl::meter get NAME | Gives the dict of the counts of a meter.
 sub: ztcl::meter list | Gives the names of the meters.
@@ -1133,17 +1713,29 @@ sub: ztcl::meter verify RECORD PUBLICKEY | Checks the signature of a record.
 sub: ztcl::meter pubkey SEED | Gives the hex public key of a seed.
 == ztcl::motion
 syn: ztcl::motion SUBCOMMAND ?ARG ...?
+does: Gives the readings of the motion sensors of a phone.
+ex: ztcl::motion has accelerometer => 0
+ex: ztcl::motion has heading => 0
+ex: ztcl::motion cancel motion7 => 
 sub: ztcl::motion has accelerometer|gyroscope|rotation|heading | Tells whether the device has a sensor.
 sub: ztcl::motion watch accelerometer|gyroscope|rotation|heading ?-interval MS? -command SCRIPT | Runs a script at each reading of a sensor.
 sub: ztcl::motion cancel HANDLE | Stops a watch.
 == ztcl::notify
 syn: ztcl::notify TITLE ?-subtitle TEXT? ?-body TEXT?
+does: Shows a notification of the system.
 opt: -subtitle TEXT | Gives the subtitle, 0 to 256 bytes.
 opt: -body TEXT | Gives the body, 0 to 4,096 bytes.
 == ztcl::open
 syn: ztcl::open URL-OR-PATH
+does: Opens a URL or a file in the default app of the system.
+ex: info commands ztcl::open => ::ztcl::open
 == ztcl::pdf
 syn: ztcl::pdf SUBCOMMAND ?ARG ...?
+does: Makes a PDF document with pages, text in embedded TrueType fonts, rectangles, lines, images, links, an outline, and the document information.
+ex: ztcl::pdf text $doc $page $font 24 72 760 "Hello, PDF" => 124.056
+ex: string range [ztcl::pdf bytes $doc] 0 7 => %PDF-1.7
+ex: ztcl::pdf pages $doc => 1
+ex: set d [ztcl::pdf create]; ztcl::pdf pages $d => 0
 sub: ztcl::pdf create ?-compress BOOLEAN? | Makes a new empty document and gives its handle.
 sub: ztcl::pdf font DOC BYTES | Adds a TrueType font to a document and gives its number.
 sub: ztcl::pdf page DOC ?WIDTH HEIGHT? | Adds a page to a document and gives its number.
@@ -1163,6 +1755,9 @@ sub: ztcl::pdf pages DOC | Gives the count of pages of a document.
 sub: ztcl::pdf delete DOC | Frees a document and its handle.
 == ztcl::probe
 syn: ztcl::probe SUBCOMMAND ?ARG ...?
+does: Records the values of a running script at a proc, a line, a command, a variable, or an error.
+ex: string match p* [ztcl::probe add -proc f] => 1
+ex: ztcl::probe configure => -size 1000 -budget 100000 -maxlen 256
 sub: ztcl::probe add -proc NAME ?-line N? ?OPTION VALUE ...? | Adds a probe and gives its id.
 sub: ztcl::probe add -command NAME ?-leave? ?OPTION VALUE ...? | Records at each call of a command.
 sub: ztcl::probe add -var NAME ?-ops LIST? ?OPTION VALUE ...? | Records at each operation on a variable.
@@ -1174,6 +1769,7 @@ sub: ztcl::probe clear | Removes each record.
 sub: ztcl::probe configure ?-size N? ?-budget N? ?-maxlen N? | Gives or sets the size of the ring, the budget of a hit, and the length of a value.
 == ztcl::pty
 syn: ztcl::pty SUBCOMMAND ?ARG ...?
+does: Runs a program in a pseudo terminal, for ztcl::vt and for tests of terminal apps.
 sub: ztcl::pty spawn ?-isolation none|vm? ?-size {COLS ROWS}? ?-cwd DIR? ?-env {NAME VALUE ...}? ?VM OPTION ...? ?--? PROGRAM ?ARG ...? | Starts a program on a new pseudo terminal and gives a channel.
 sub: ztcl::pty resize CHANNEL COLS ROWS | Sets the size of the terminal.
 sub: ztcl::pty size CHANNEL | Gives the size of the terminal.
@@ -1183,6 +1779,11 @@ sub: ztcl::pty tty raw|restore|size | Sets raw mode on the terminal of the progr
 sub: ztcl::pty kill CHANNEL ?SIGNAL? | Sends a signal to the program.
 == ztcl::tensor ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::read ztcl::tensor::reserve ztcl::tensor::matmul ztcl::tensor::linear ztcl::tensor::attention ztcl::tensor::rmsnorm ztcl::tensor::rope ztcl::tensor::argsort ztcl::tensor::cumsum ztcl::tensor::where ztcl::tensor::above ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::map ztcl::tensor::kernel ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod
 syn: ztcl::tensor SUBCOMMAND ?ARG ...?
+does: Makes and computes typed tensors of f32, f64, or i32 with bit-exact kernels.
+ex: ztcl::tensor of {{1 2} {3 4}} => tensor f32 {2 2} {1.0 2.0 3.0 4.0}
+ex: ztcl::tensor add [ztcl::tensor of {1 2}] 0.5 => tensor f32 2 {1.5 2.5}
+ex: ztcl::tensor of {{1 2} {3 4}} => tensor f32 {2 2} {1.0 2.0 3.0 4.0}
+ex: ztcl::tensor of {1 2 3 4} -shape {2 2} -dtype i32 => tensor i32 {2 2} {1 2 3 4}
 sub: ztcl::tensor of LIST ?-dtype DTYPE? ?-shape SHAPE? | Makes a tensor of a list of numbers.
 sub: ztcl::tensor full SHAPE VALUE ?DTYPE? | Makes a tensor with one value in each element.
 sub: ztcl::tensor zeros SHAPE ?DTYPE? | Makes a tensor of zeros.
@@ -1268,6 +1869,11 @@ sub: ztcl::tensor argmax TENSOR ?-axis N? ?-keepdims? | Gives the index of the l
 sub: ztcl::tensor prod TENSOR ?-axis N? ?-keepdims? | Gives the product of a tensor or of one axis.
 == ztcl::text ztcl::text::graphemes ztcl::text::words ztcl::text::sentences ztcl::text::width ztcl::text::bounds
 syn: ztcl::text SUBCOMMAND ?ARG ...?
+does: Cuts a string into grapheme clusters, words, or sentences, and gives its display width in columns.
+ex: llength [ztcl::text graphemes "é\U1F44D\U1F3FD"] => 2
+ex: ztcl::text words "Hello, world." => Hello world
+ex: ztcl::text width "中文 ok" => 7
+ex: ztcl::text bounds "ab́c" => 0 1 3 4
 sub: ztcl::text graphemes STRING | Gives the list of the grapheme clusters of a string.
 sub: ztcl::text words ?-all? STRING | Gives the list of the words of a string.
 sub: ztcl::text sentences STRING | Gives the list of the sentences of a string.
@@ -1275,9 +1881,15 @@ sub: ztcl::text width ?-ambiguous narrow|wide? STRING | Gives the count of colum
 sub: ztcl::text bounds ?-unit grapheme|word|sentence? STRING | Gives the character index of each boundary of a string.
 == ztcl::tls ztcl::tls::socket
 syn: ztcl::tls socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? HOST PORT
+does: Opens a TLS 1.3 connection to a server and gives a channel.
 sub: ztcl::tls socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? HOST PORT | Opens the connection and gives the name of the channel.
 == ztcl::typeset
 syn: ztcl::typeset SUBCOMMAND ?ARG ...?
+does: Breaks paragraphs into lines, hyphenates words, measures TrueType fonts, places lines on pages, and lays out Markdown into a PDF document.
+ex: ztcl::typeset hyphenate typesetting => type-set-ting
+ex: ztcl::typeset break "" -width 7 => {text {} ratio 0.0 width 0.0 hyphen 0 words {}}
+ex: ztcl::typeset justify "" -width 20 => 
+ex: ztcl::typeset hyphenate typesetting => type-set-ting
 sub: ztcl::typeset break TEXT -width W ?OPTION VALUE ...? | Breaks a paragraph into lines and gives each line with the x position of each word.
 sub: ztcl::typeset justify TEXT -width COLUMNS ?OPTION VALUE ...? | Gives a text as justified lines of characters, for a terminal.
 sub: ztcl::typeset svg TEXT -width W -font FONT ?OPTION VALUE ...? | Gives an SVG image of a paragraph in a font.
@@ -1290,6 +1902,7 @@ sub: ztcl::typeset markdown DOC TEXT -fonts FONTS ?-style STYLE? ?-run PREFIX? |
 sub: ztcl::typeset book DOC CHAPTERS -fonts FONTS ?-style STYLE? ?-run PREFIX? | Lays out a list of Markdown chapters into new pages of a PDF document.
 == ztcl::vt
 syn: ztcl::vt SUBCOMMAND ?ARG ...?
+does: Keeps a terminal screen in memory: feed it the bytes of a program, and read its cells and its text.
 sub: ztcl::vt new ?-size {COLS ROWS}? ?-scrollback LINES? | Makes a terminal and gives its handle.
 sub: ztcl::vt feed HANDLE BYTES | Feeds the bytes of a program to a terminal and gives its reply.
 sub: ztcl::vt resize HANDLE COLS ROWS | Changes the size of a terminal.
@@ -1305,11 +1918,19 @@ sub: ztcl::vt bells HANDLE | Gives the count of bells since the terminal was mad
 sub: ztcl::vt delete HANDLE | Frees a terminal.
 == ztcl::wasm::host
 syn: ztcl::wasm::host SUBCOMMAND ?ARG ...?
+does: Gives a WebAssembly module the import families of ztcl features, such as the Linux guests of ztcl::vm.
+ex: ztcl::wasm::host families => vm info location motion audio
+ex: ztcl::wasm::host families => vm info location motion audio
 sub: ztcl::wasm::host instantiate MODULE ?-grant DICT? ?OPTION VALUE ...? | Instantiates a module with the import families of a grant, and gives an instance handle.
 sub: ztcl::wasm::host delete ?INSTANCE ...? | Frees what each family made for the instances, and deletes them.
 sub: ztcl::wasm::host families | Gives the names of the import families of the build.
 == ztcl::wasm
 syn: ztcl::wasm SUBCOMMAND ?ARG ...?
+does: Runs WebAssembly modules in the sandbox and the limits of the interpreter.
+ex: list [ztcl::wasm call $w add 40 2] [ztcl::wasm exports $m] => 42 {add func {{i32 i32} i32}}
+ex: string match wasmmod* $m => 1
+ex: ztcl::wasm exports [ztcl::wasm new [binary decode hex 0061736d01000000]] => 
+ex: string match wasm* $w => 1
 sub: ztcl::wasm load FILENAME | Reads, decodes, and validates a module file, and gives a module handle.
 sub: ztcl::wasm new BYTES | Decodes and validates the bytes of a module, and gives a module handle.
 sub: ztcl::wasm instantiate MODULE ?-imports DICT? ?-link DICT? ?-wasi DICT? ?-command NAME? ?-limit UNITS? | Links the imports of a module, runs its start function, and gives an instance handle.
@@ -1329,6 +1950,7 @@ sub: ztcl::wasm delete ?HANDLE ...? | Deletes modules and instances.
 sub: ztcl::wasm jit ?BOOLEAN? | Reads or sets the use of the JIT tier.
 == ztcl::watch
 syn: ztcl::watch SUBCOMMAND ?ARG ...?
+does: Gives the changes below a folder: the files and the folders that a program makes, changes, deletes, or moves.
 sub: ztcl::watch add ?-recursive? PATH | Starts a watch of a folder and gives its handle.
 sub: ztcl::watch changes WATCHER | Gives the events that wait, as a list of pairs of a kind and a path.
 sub: ztcl::watch fd WATCHER | Gives the descriptor that an embedder can wait on.
