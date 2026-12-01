@@ -253,8 +253,8 @@ The interface `info` of [wit/device/info.wit](../../wit/device/info.wit): each i
 |---|---|---|
 | `last_error(buf)` | `(i32 i32) -> i32` | The text of the last error of the family, for the instance. |
 | `battery_level()` | `() -> i32` | The charge of the battery in percent, 0 to 100. A phone with no level, such as the iOS Simulator, gives `unavailable`. |
-| `battery_state()` | `() -> i32` | The state of the battery. |
-| `network_type()` | `() -> i32` | The type of the network. |
+| `battery_state()` | `() -> i32` | The state of the battery: a `battery-status`. |
+| `network_type()` | `() -> i32` | The type of the network: a `network-kind`. |
 | `network_flags()` | `() -> i32` | The state of the network as bits: 1 connected, 2 metered (a network that costs), 4 constrained (Low Data Mode of iOS, Data Saver of Android). |
 | `vibrate(pattern)` | `(i32 i32) -> i32` | Vibrates: the times in milliseconds, on, off, on, and so on, 1 to 64 times of 0 to 10,000. |
 | `haptic(kind)` | `(i32) -> i32` | A haptic feedback of the system. |
