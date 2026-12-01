@@ -41,7 +41,7 @@ ztcl::vm delete VM
 | `-kernel F` | The kernel: an uncompressed `Image` on arm64. This version needs it. | none |
 | `-initrd F` | The initramfs. | none |
 | `-cmdline TEXT` | The command line of the kernel. | `console=hvc0 quiet` |
-| `-cpus N` | The CPUs of the guest. | 1 |
+| `-cpus N` | The CPUs of the guest. On Windows a guest has one CPU in this version: `-cpus` takes a count up to the limit and the guest gets one. | 1 |
 | `-memory MB` | The memory of the guest, in MB. | 256 |
 | `-disk {F ?rw?}` | A disk image file, as a virtio block device: `/dev/vda` for the first `-disk`, `/dev/vdb` for the second, and so on. Read-only unless the list ends in `rw`. | none |
 | `-share {HOST GUEST ?rw?}` | A folder of the host, as virtio-fs on macOS and Windows and 9p on Linux: the tag `share0` for the first `-share`, `share1` for the second, and so on. The agent mounts `share0` at `/mnt/share`, and `ztcl::vm mount` mounts the others. `exec -isolation vm`, `open "|-isolation vm ..."`, and `ztcl::pty spawn -isolation vm` mount each share at its folder `GUEST`; for `create` the field `GUEST` has no effect yet. Read-only unless the list ends in `rw`. | none |
