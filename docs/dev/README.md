@@ -29,6 +29,7 @@ These files are the plans, the task lists, the reviews, and the test results of 
 | [web-api-tasks/](web-api-tasks/README.md) | The tasks of the bridge to the Web APIs from their Web IDL, and of Web Serial as a channel (#251). |
 | [static-build.md](static-build.md) | The plan of static binaries with embedded files, the virtual file system, and cross-compiling (`ztcl build`). |
 | [exec-windows.md](exec-windows.md) | The plan of `exec`, `pid`, and pipelines on Windows: the paths of the programs, the command line, the Job Object of each pipeline, and ConPTY. |
+| [zones-windows.md](zones-windows.md) | The plan of time zones on Windows (#1104): the IANA data in the build, `TZDIR`, and the local zone from the zone setting of Windows. |
 | [enclave.md](enclave.md) | The plan of ztcl in enclaves and confidential VMs (ztcl#180): the Windows part with VBS enclaves, the image, the host calls, `ztcl::enclave`, attestation, and signing. |
 | [enclave-spike.md](enclave-spike.md) | The results of the spike of the VBS enclave: the build of `ztcl-enclave.dll` and each step of the host test on the Windows test machine. |
 | [vm.md](vm.md) | The plan of microVMs on the native hypervisor (`ztcl::vm`, ztcl#203): the macOS spike with Virtualization.framework, the commands, the `vm` capability, the guest agent, and the KVM and HCS parts. |
