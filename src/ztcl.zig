@@ -92,6 +92,7 @@ pub const topcmd = @import("cli/topcmd.zig");
 pub const topui = @import("cli/topui.zig");
 pub const usage = @import("cli/usage.zig");
 pub const scriptallow = @import("cli/scriptallow.zig");
+pub const caphint = @import("cli/caphint.zig");
 pub const stripscan = @import("cli/stripscan.zig");
 pub const stripbuild = @import("cli/stripbuild.zig");
 pub const dbus = @import("dbus.zig");
@@ -233,6 +234,7 @@ test {
     _ = topui;
     _ = @import("listsort.zig");
     _ = shell_design;
+    _ = caphint;
     _ = shell;
     _ = scriptallow;
     _ = @import("tui/screen.zig");

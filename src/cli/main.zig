@@ -655,6 +655,10 @@ fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?
                 if (comptime chan_ok) {
                     _ = tcl.sys.write(2, msg);
                     _ = tcl.sys.write(2, "\n");
+                    if (tcl.caphint.hint(a, host.gpa, msg) catch null) |line| {
+                        _ = tcl.sys.write(2, line);
+                        _ = tcl.sys.write(2, "\n");
+                    }
                 }
                 traceOut(it, words[0], msg);
                 leave(it, 1);
@@ -1729,6 +1733,11 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             _ = it.evalFile(text) catch |e| {
                 const msg = if (e == error.TclError) it.str(it.result) catch "out of memory" else @errorName(e);
                 try out.print("{s}:{d}: {s}\n", .{ arg, fileLine(&it, e), msg });
+                // A command of a capability that is off: the flag that
+                // turns it on (caphint.zig).
+                if (e == error.TclError) if (tcl.caphint.hint(arena, h.gpa, msg) catch null) |line| {
+                    try out.print("{s}\n", .{line});
+                };
                 out.flush() catch {};
                 if (e == error.TclError) traceOut(&it, arg, msg);
                 if (e == error.TclError) if (tcl.pkg.hintTk(msg)) |hint| {
