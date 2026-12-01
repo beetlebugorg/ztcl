@@ -57,6 +57,20 @@ The first stages have the widgets that a tool in a terminal needs. Sizes are in 
 
 `pack`, `grid`, and `place` work as in Tk, in whole cells. A distance in pixels (`-padx 8`) becomes cells at 8 pixels for each column and 16 for each row, so a Tk script keeps its proportions. `flex` (the CSS flex layout of ztk) comes in stage 2 with the solver of section 9. A resize of the terminal runs the layout again, and the widgets get `<Configure>`.
 
+## 4b. Outside the common subset
+
+The terminal front end matters where a tool runs in a terminal: over SSH, or as a program of `ztcl`. So the aim is a common subset for scripts written for both front ends, not each Tk app. Most Tk apps use parts that a terminal does not have, and ztk is the way to run them. For a script outside the subset:
+
+| Kind | Examples | In the terminal |
+|---|---|---|
+| Look only | `-font`, `-relief`, `-cursor`, pixel padding, `-highlight*`, a color that the terminal cannot show, the option database, `ttk::style`, `wm geometry` | Accepted and ignored. One table in the code lists these options. |
+| Mapped | `ttk::combobox` (a drop-down), `spinbox`, `scale` (a slider), `ttk::progressbar`, `menu` and `menubutton` (a menu bar with pull-downs), `toplevel` (an overlay, one at a time, modal), `tk_messageBox`, `tk_dialog`, `tk_getOpenFile`, `tk_getSaveFile`, `tk_chooseDirectory` (dialogs of the terminal; the file dialogs need the capability `file`), `wm title` (the title line), the `ttk::` names of the plain widgets | A terminal form, in stages 2 and 3. |
+| No terminal form | canvas items past the lite set, photo and bitmap images, embedded windows, `send`, and libraries built on them, such as Tablelist and BWidget | An error at the call, with the command, the line, and the reason. `tui::configure -missing placeholder` draws a labeled box in place of a missing widget instead, so a larger script still starts. |
+
+`ztcl tui check FILE ...` lists each widget, option, and command of a script as works, ignored, mapped, or not available, from a scan and a dry run on the test backend, with an exit code for CI. `docs/modules/tui.md` has one table, generated from the code, with each widget and command of Tk 9 and its state.
+
+The look-only table, the errors, and the generated table come in stage 1, the check in stage 2, and the mapped widgets in stages 2 and 3.
+
 ## 5. Events, focus, and keys
 
 `bind` takes the event names of Tk that a terminal has: `<Key>`, `<KeyPress-x>`, `<Return>`, `<Escape>`, `<Tab>`, `<Up>` and the other arrows, `<Prior>`, `<Next>`, `<Control-x>`, `<Alt-x>`, `<Button-1>` to `<Button-3>`, `<ButtonRelease-1>`, `<MouseWheel>`, `<Motion>`, `<Configure>`, `<FocusIn>`, `<FocusOut>`, `<Destroy>`, and virtual events (`event add`, `event generate`). `%x` and `%y` are cells. The binding tags, `break`, and `continue` work as in Tk.
