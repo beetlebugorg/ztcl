@@ -11,4 +11,5 @@ test {
     _ = @import("highlight.zig");
     _ = @import("render.zig");
     _ = @import("reftable.zig");
+    _ = @import("usage.zig");
 }

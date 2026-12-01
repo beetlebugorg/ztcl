@@ -69,9 +69,18 @@ check "the proc runs" [expr {[rowOf "42"] >= 0}]
 key "lsort "
 pump 500
 check "the usage line of lsort" [expr {[rowOf "lsort ?OPTION ...? LIST*"] > [rowOf "% lsort*"]}]
+check "the usage line gives the number of the argument" [expr {[rowOf "lsort ?OPTION ...? LIST   argument 1 of 1"] >= 0}]
 key "\x03"
 pump 400
 check "Ctrl-C clears the region" [expr {[rowOf "*?OPTION ...? LIST*"] < 0}]
+# The usage line after options and arguments: the number of the argument,
+# and the options with a mark on each one given.
+key "regsub -all {\[aeiou\]} \$text "
+pump 600
+check "the usage line counts the arguments after the options" [expr {[rowOf "regsub ?OPTION ...? EXP STRING SUBSPEC ?VARNAME?   argument 3 of 3–4"] >= 0}]
+check "the usage line marks the option given" [expr {[rowOf "-all ✓  -nocase*"] >= 0}]
+key "\x03"
+pump 400
 
 # In the place of a subcommand, Tab gives subcommands only (#1130): the
 # folder of the test has build.zig, and `string` has no subcommand
