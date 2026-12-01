@@ -1,0 +1,81 @@
+# The test of the shell of the runner on a pseudo terminal, with the
+# cells of ztcl::vt: the fixed region under the prompt and the editor of
+# commands of many lines (docs/dev/shell-design.md).
+#   ztcl --allow exec,channels,file,clock,env,event --tclsh tools/shell-tui.tcl RUNNER
+# Windows: give the runner LOCALAPPDATA and USERPROFILE with --exec-env,
+# since the pseudo console starts the child with no environment.
+package require ztcl::vt
+set runner [lindex $argv 0]
+set fails 0
+proc check {name ok} {
+    puts "[expr {$ok ? {ok  } : {FAIL}}] $name"
+    if {!$ok} {
+        incr ::fails
+        puts [string map {│ | ─ - ╭ + ╮ + ╰ + ╯ +} [screen]]
+    }
+}
+
+set vt [ztcl::vt new -size {80 24}]
+# A home of the test: no history and no rc file of the user.
+set home [file join [pwd] .zig-cache shell-tui-home]
+file mkdir $home
+set env [list TERM xterm-256color COLORTERM truecolor HOME $home USERPROFILE $home]
+set t [ztcl::pty spawn -size {80 24} -env $env -- $runner]
+fconfigure $t -blocking 0 -encoding utf-8 -translation lf
+proc pump {ms} {
+    set until [expr {[clock milliseconds] + $ms}]
+    while {[clock milliseconds] < $until} {
+        set b [read $::t]
+        if {$b ne ""} { ztcl::vt feed $::vt $b }
+        after 20
+    }
+}
+proc screen {} { join [ztcl::vt rows $::vt] \n }
+proc rows {} { ztcl::vt rows $::vt }
+proc key {k} { puts -nonewline $::t $k; flush $::t }
+proc rowOf {pat} {
+    set i 0
+    foreach r [rows] { if {[string match $pat $r]} { return $i }; incr i }
+    return -1
+}
+
+pump 1500
+set p0 [rowOf "%"]
+check "the prompt" [expr {$p0 >= 0}]
+
+# A command of many lines: Enter after an open brace indents the next
+# line, and the region shows the open brace under a rule.
+key "proc f {} \{\r"
+pump 500
+set rs [rows]
+check "the prompt keeps its row" [expr {[rowOf "% proc f \{\} \{*"] == $p0}]
+# The cursor is after the indent: "  │ " and 4 spaces.
+lassign [ztcl::vt cursor $vt] ccol crow
+check "the continuation row is indented" [expr {[string match "  │*" [lindex $rs [expr {$p0 + 1}]]] && $crow == $p0 + 1 && $ccol == 8}]
+check "a rule opens the region" [string match "─────*" [lindex $rs [expr {$p0 + 2}]]]
+check "the region names the open brace" [string match "*\{ of line 1 has no close yet*" [lindex $rs [expr {$p0 + 3}]]]
+key "return 42\r\}"
+pump 400
+check "a } at the start of a line goes back" [expr {[rowOf "  │ \}*"] >= 0}]
+key "\r"
+pump 600
+check "the region is gone after Enter" [expr {[rowOf "*has no close yet*"] < 0 && [rowOf "─────*"] < 0}]
+
+key "f\r"
+pump 600
+check "the proc runs" [expr {[rowOf "42"] >= 0}]
+
+# The usage line of a command: in the region, under the rule.
+key "lsort "
+pump 500
+check "the usage line of lsort" [expr {[rowOf "lsort ?OPTION ...? LIST*"] > [rowOf "% lsort*"]}]
+key "\x03"
+pump 400
+check "Ctrl-C clears the region" [expr {[rowOf "*?OPTION ...? LIST*"] < 0}]
+
+key "\x04"
+pump 800
+check "Ctrl-D ends the shell" [expr {[ztcl::pty status $t] ne "running"}]
+close $t
+file delete -force $home
+exit [expr {$fails > 0}]

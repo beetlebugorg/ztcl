@@ -32,11 +32,13 @@ Emacs keys are the default.
 
 ## Input
 
-- An open brace, bracket, or quote continues the command on the next line, with `info complete` as the test. The whole command edits as one buffer.
+- An open brace, bracket, or quote continues the command on the next line, with `info complete` as the test. The whole command edits as one buffer. Each new line gets the indent of the line before, and 4 spaces more after a line that opens a brace. A `}` at the start of a line goes back 4 spaces. Alt-Enter adds a line also when the command is complete.
+- In a command of many lines, the outermost brace, bracket, or quote that has no close shows in red, and the region under the command says on which line it is.
 - A paste of many lines comes in as one command, with bracketed paste.
 - Up with text before the cursor searches the history for that prefix. Ctrl-R searches with fuzzy matching: each character of the query must come in order. Escape keeps the match to edit it.
 - A dim hint after the cursor is the newest history entry that starts with the command. Right arrow, Ctrl-F, or End accepts it.
-- The row under the command shows the parameters of the proc of the command at the cursor. For a built-in command, the row shows a line of the [command reference](reference/README.md): the last option before the cursor, the subcommand, or the synopsis.
+- The region under the command, after a thin rule, shows the transient parts: the usage line, the completion menu, and the notices of the editor. The shell keeps room for it under the prompt, so the prompt keeps its row while you write, and Enter or Ctrl-C erases it, so it never goes into the scrollback.
+- The usage line shows the parameters of the proc of the command at the cursor. For a built-in command, the row shows a line of the [command reference](reference/README.md): the last option before the cursor, the subcommand, or the synopsis.
 - Tab completes command names, namespaces, variables after `$`, the subcommands of an ensemble, the options and the subcommands of a built-in command from the command reference, the methods of a TclOO object, and file names when the interpreter has `file` (the runner flag `--allow file`). A folder completes with a slash. With more than one match, a menu shows them, and Tab again puts in each one in turn.
 - Colors show commands, strings, braces, variables, comments, and numbers. A command that does not exist shows in red before Enter. A bracket that matches the bracket at the cursor shows in reverse.
 
@@ -56,7 +58,7 @@ shell history size 5000
 shell bind ctrl-o edit           ;# ctrl-x or alt-x; accept, complete, clear-screen, edit, or trace
 ```
 
-The styles are `plain`, `command`, `unknown`, `string`, `brace`, `variable`, `comment`, `number`, `match`, `prompt`, `prompt_normal`, `hint`, `select`, `menu`, and `menu_sel`. `NO_COLOR` in the environment turns the colors off.
+The styles are `plain`, `command`, `unknown`, `string`, `brace`, `variable`, `comment`, `number`, `match`, `prompt`, `prompt_normal`, `hint`, `select`, `menu`, `menu_sel`, `option`, `accent`, `unclosed`, `rule`, `warn`, and `key`. The colors are 24-bit with `COLORTERM=truecolor` or `24bit`, in Windows Terminal, and on a Windows console; 256 with a `TERM` of 256 colors; else 16. `COLORFGBG` with a light background picks the colors of a light terminal. `NO_COLOR` in the environment turns the colors off.
 
 The history is in `~/.ztcl_history`, at most 1000 commands by default. A command that starts with a space and a command equal to the last one stay out. Each shell adds its new commands to the file after each command, so two shells share it.
 
@@ -66,4 +68,4 @@ The shell runs on Linux and macOS. On Windows it uses the virtual terminal mode 
 
 ## Tests
 
-`zig build test-shell` runs the tests of the editor, the history, the colors, and the screen with no terminal. `python3 -I tools/shell-pty.py` runs the real runner in a pseudo-terminal and checks the screen, the history file, the rc file, the editor of `VISUAL`, the completion of files and TclOO methods, and a resize of the window.
+`zig build test-shell` runs the tests of the editor, the history, the colors, and the screen with no terminal. `tools/shell-tui.tcl` runs the runner on a pseudo terminal with `ztcl::pty` and checks the cells of `ztcl::vt`: the region, the indent, and the erase of the region at Enter and Ctrl-C. `python3 -I tools/shell-pty.py` runs the real runner in a pseudo-terminal and checks the screen, the history file, the rc file, the editor of `VISUAL`, the completion of files and TclOO methods, and a resize of the window.

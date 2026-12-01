@@ -1747,6 +1747,8 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             .io = h.io.?,
             .home = env("HOME") orelse env("USERPROFILE"),
             .no_color = env("NO_COLOR") != null,
+            .depth = shellDepth(env),
+            .light = shellLight(env("COLORFGBG")),
             .editor_cmd = env("VISUAL") orelse env("EDITOR"),
         });
         defer sh.deinit();
@@ -1791,6 +1793,26 @@ fn imageStore(a: std.mem.Allocator, env: anytype) ![]const u8 {
 
 /// The download of `ztcl::vm image fetch`: std.http with its TLS (until
 /// the TLS of src/tls), into the open file `fd`.
+/// The color depth of the terminal of the shell: 24 bits with
+/// COLORTERM truecolor or 24bit, in Windows Terminal, and on a Windows
+/// console (ConPTY has it since Windows 10 1703); 256 with a TERM of
+/// 256 colors; else 16.
+fn shellDepth(env: anytype) tcl.shell.render.Depth {
+    if (env("COLORTERM")) |c| if (std.mem.eql(u8, c, "truecolor") or std.mem.eql(u8, c, "24bit")) return .truecolor;
+    if (env("WT_SESSION") != null or builtin.os.tag == .windows) return .truecolor;
+    if (env("TERM")) |t| if (std.mem.indexOf(u8, t, "256color") != null) return .c256;
+    return .c16;
+}
+
+/// True when COLORFGBG names a light background: its last field is the
+/// color of the background, and 7 or 9 to 15 are light.
+fn shellLight(v: ?[]const u8) bool {
+    const s = v orelse return false;
+    const last = s[(std.mem.lastIndexOfScalar(u8, s, ';') orelse return false) + 1 ..];
+    const n = std.fmt.parseInt(u8, last, 10) catch return false;
+    return n == 7 or (n >= 9 and n <= 15);
+}
+
 fn vmFetch(ctx: ?*anyopaque, url: []const u8, fd: i32, max: u64) tcl.microvm.FetchError!void {
     const h: *const Host = @ptrCast(@alignCast(ctx.?));
     const io = h.io orelse return error.Network;
