@@ -212,6 +212,7 @@ test {
     _ = testcmd;
     _ = topcmd;
     _ = topui;
+    _ = @import("listsort.zig");
     _ = @import("tui/screen.zig");
     _ = @import("tui/app.zig");
     _ = @import("tui/widgets.zig");

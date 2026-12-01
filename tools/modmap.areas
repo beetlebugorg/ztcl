@@ -100,6 +100,7 @@ src/stringcmd.zig cmds
 src/listcmd.zig cmds
 src/dict.zig cmds
 src/more.zig cmds
+src/listsort.zig cmds
 src/extra.zig cmds
 src/format.zig cmds
 src/regex.zig cmds

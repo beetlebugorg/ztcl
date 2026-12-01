@@ -3,6 +3,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const listsort = @import("listsort.zig");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
 const cmds = @import("cmds.zig");
@@ -228,6 +229,104 @@ pub fn dictOrder(a: []const u8, b: []const u8) std.math.Order {
     return tie;
 }
 
+/// A key of the sort of strings: the first 8 bytes of the string, big
+/// endian and with zeros after its end, the string, and the position of
+/// its element. Two keys with another prefix compare by it alone, in the
+/// order of the bytes; the full strings decide a tie. The string is in
+/// the key, so a compare reads no other array.
+const StrKey = struct { pre: u64, s: [*]const u8, len: u32, pos: u32 };
+
+const StrCtx = struct {
+    mode: Mode,
+    desc: bool,
+
+    fn less(c: *const StrCtx, x: StrKey, y: StrKey) bool {
+        const xs = x.s[0..x.len];
+        const ys = y.s[0..y.len];
+        const o: std.math.Order = if (x.pre != y.pre) std.math.order(x.pre, y.pre) else switch (c.mode) {
+            .nocase => std.ascii.orderIgnoreCase(xs, ys),
+            .dictionary => dictOrder(xs, ys),
+            else => std.mem.order(u8, xs, ys),
+        };
+        return o == (if (c.desc) std.math.Order.gt else std.math.Order.lt);
+    }
+};
+
+fn prefixOf(s: []const u8, lower: bool) u64 {
+    var b: [8]u8 = @splat(0);
+    const n = @min(s.len, 8);
+    for (b[0..n], s[0..n]) |*d, c| d.* = if (lower) std.ascii.toLower(c) else c;
+    return std.mem.readInt(u64, &b, .big);
+}
+
+/// The result of `fastSort`.
+const Sorted = union(enum) {
+    /// The keys are in order as they are.
+    same,
+    /// The positions of the keys in order.
+    perm: []const u32,
+    /// The keys are for `mergeSort`.
+    none,
+};
+
+/// Sorts `keys` with the sorts of listsort.zig: a radix sort of
+/// integers and reals, and a sort by compare of strings, in the order of
+/// `mergeSort` for each mode but `-command`. `none` leaves the keys to
+/// `mergeSort`: a real that is NaN (it is equal to each number there), a
+/// string longer than 4 GB, or a list longer than the positions of a key.
+fn fastSort(it: *Interp, keys: []const Key, ctx: *const SortCtx) Error!Sorted {
+    const n = keys.len;
+    if (n < 2) return .same;
+    if (n > std.math.maxInt(u32)) return .none;
+    const a = it.alloc();
+    var perm: []const u32 = undefined;
+    switch (ctx.mode) {
+        .command => return .none,
+        .integer, .real => {
+            const pairs = try a.alloc(listsort.Pair, n);
+            for (keys, pairs, 0..) |k, *p, i| {
+                if (ctx.mode == .real and std.math.isNan(k.f)) return .none;
+                const key = if (ctx.mode == .integer) listsort.intKey(k.i) else listsort.realKey(k.f);
+                // The complement of the key sorts the other way, and a
+                // stable sort keeps equal keys in their order.
+                p.* = .{ .key = if (ctx.desc) ~key else key, .pos = @intCast(i) };
+            }
+            // A list in order costs one pass.
+            var sorted = true;
+            for (pairs[0 .. n - 1], pairs[1..]) |x, y| if (x.key > y.key) {
+                sorted = false;
+                break;
+            };
+            if (sorted) return .same;
+            if (n < 64) {
+                var i: usize = 1;
+                while (i < n) : (i += 1) {
+                    const x = pairs[i];
+                    var j = i;
+                    while (j > 0 and pairs[j - 1].key > x.key) : (j -= 1) pairs[j] = pairs[j - 1];
+                    pairs[j] = x;
+                }
+            } else listsort.radix(pairs, try a.alloc(listsort.Pair, n));
+            const p = try a.alloc(u32, n);
+            for (pairs, p) |x, *d| d.* = x.pos;
+            perm = p;
+        },
+        .ascii, .nocase, .dictionary => {
+            const sk = try a.alloc(StrKey, n);
+            for (keys, sk, 0..) |k, *d, i| {
+                if (k.s.len > std.math.maxInt(u32)) return .none;
+                d.* = .{ .pre = if (ctx.mode == .dictionary) 0 else prefixOf(k.s, ctx.mode == .nocase), .s = k.s.ptr, .len = @intCast(k.s.len), .pos = @intCast(i) };
+            }
+            const sc: StrCtx = .{ .mode = ctx.mode, .desc = ctx.desc };
+            listsort.sort(StrKey, sk, try a.alloc(StrKey, n / 2 + 1), &sc, StrCtx.less);
+            const p = try a.alloc(u32, n);
+            for (sk, p) |x, *d| d.* = x.pos;
+            perm = p;
+        },
+    }
+    return .{ .perm = perm };
+}
+
 fn mergeSort(keys: []Key, tmp: []Key, ctx: *SortCtx) void {
     if (keys.len < 2) return;
     const mid = keys.len / 2;
@@ -344,14 +443,21 @@ pub fn cmdLsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // cannot yield in it, as in Tcl.
     @import("coro.zig").hold(it, 1);
     defer @import("coro.zig").hold(it, -1);
-    mergeSort(keys, try it.alloc().alloc(Key, keys.len), &ctx);
+    // A sort of strings or numbers takes the sorts of listsort.zig, and a
+    // compare command keeps the merge sort and the order of its calls,
+    // which a script sees.
+    const sorted = try fastSort(it, keys, &ctx);
+    if (sorted == .none) mergeSort(keys, try it.alloc().alloc(Key, keys.len), &ctx);
     if (ctx.err) |e| return e;
+    const perm: ?[]const u32 = if (sorted == .perm) sorted.perm else null;
     var out: std.ArrayList(Value) = .empty;
-    for (keys, 0..) |k, i| {
-        if (unique and i + 1 < keys.len and ctx.order(k, keys[i + 1]) == .eq) continue;
+    try out.ensureTotalCapacity(it.alloc(), if (indices) keys.len else items.len);
+    for (0..keys.len) |i| {
+        const k = if (perm) |p| keys[p[i]] else keys[i];
+        if (unique and i + 1 < keys.len and ctx.order(k, if (perm) |p| keys[p[i + 1]] else keys[i + 1]) == .eq) continue;
         if (indices) {
-            try out.append(it.alloc(), .{ .int = @intCast(k.pos * stride) });
-        } else try out.appendSlice(it.alloc(), items[k.pos * stride ..][0..stride]);
+            out.appendAssumeCapacity(.{ .int = @intCast(k.pos * stride) });
+        } else out.appendSliceAssumeCapacity(items[k.pos * stride ..][0..stride]);
     }
     if (ctx.err) |e| return e;
     return value.wrapList(it.alloc(), out.items);
