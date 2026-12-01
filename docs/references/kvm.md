@@ -33,3 +33,11 @@ Intel, "MultiProcessor Specification", version 1.4, May 1997.
 **License:** the text of the specification. ztcl copies no text and no code from it.
 
 **How ztcl uses it:** the floating pointer structure, the configuration table header, and the entries for the processors, the bus, the I/O APIC, the I/O interrupts, and the local interrupts.
+
+## The NAT engine on Windows
+
+Microsoft, the documentation of Winsock 2 (https://learn.microsoft.com/windows/win32/winsock/windows-sockets-start-page-2): `WSAPoll`, `WSASend`, `WSARecv`, `WSAIoctl` with `SIO_UDP_CONNRESET`, `ioctlsocket` with `FIONBIO`, and the socket options `SO_EXCLUSIVEADDRUSE`, `SO_LINGER`, and `SO_ERROR`. Microsoft, the documentation of the IP Helper API (https://learn.microsoft.com/windows/win32/api/iphlpapi/nf-iphlpapi-getnetworkparams): `GetNetworkParams` and the structures `FIXED_INFO` and `IP_ADDR_STRING`.
+
+**License:** the text of the documents. ztcl copies no text and no code from them.
+
+**How ztcl uses it:** `src/vm/nat/os_windows.zig`, the system calls of the NAT engine of `-net nat` on the Windows Hypervisor Platform: the poll set of the engine on `WSAPoll`, the sockets of the UDP flows and of the TCP connections, and the DNS server of the host.
