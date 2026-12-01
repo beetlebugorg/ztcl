@@ -1,0 +1,18 @@
+# The DLLs that a Windows program of ztcl may import: each one loads at
+# the start of the program, so each one is in every supported Windows (10
+# and 11, x86-64 and arm64). tools/pe-imports.py checks the import table
+# against this list. A DLL of an optional feature of Windows does not go
+# here: it loads at its first use from the folder of the system (whp.zig).
+advapi32.dll
+bcrypt.dll
+bcryptprimitives.dll
+crypt32.dll
+kernel32.dll
+ntdll.dll
+ole32.dll
+shell32.dll
+userenv.dll
+ws2_32.dll
+api-ms-win-core-synch-l1-2-0.dll
+api-ms-win-core-winrt-l1-1-0.dll
+api-ms-win-core-winrt-string-l1-1-0.dll

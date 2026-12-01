@@ -69,6 +69,8 @@ jobs:
             cp -r licenses "pkg/$name/"
             case "$t" in
               *windows*)
+                # Each DLL that loads at the start is in each Windows.
+                python3 -I tools/pe-imports.py "out/$t/bin/ztcl.exe"
                 cp "out/$t/bin/ztcl.exe" "pkg/$name/"
                 (cd pkg && zip -qr "../dist/$name.zip" "$name")
                 ;;

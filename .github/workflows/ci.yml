@@ -435,6 +435,9 @@ jobs:
             ../zig-out/bin/ztcl build --target $t -o hello-$t --embed lib.tcl --embed data main.tcl
           done
           file hello-*
+          # Each DLL that a Windows binary loads at its start is in each
+          # Windows (ci/windows-imports.txt).
+          python3 -I ../tools/pe-imports.py hello-x86_64-windows hello-aarch64-windows
           if ! command -v qemu-aarch64 > /dev/null; then sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user > /dev/null; fi
           test "$(qemu-aarch64 ./hello-aarch64-linux x | head -1)" = "hello from main.tcl x"
       - name: Show the signature

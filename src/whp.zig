@@ -108,7 +108,7 @@ pub const Config = struct {
     vsock: vsock.Sink,
 };
 
-pub const Fail = error{ NoHypervisor, Setup, Kernel, Memory, OutOfMemory };
+pub const Fail = error{ NoFeature, NoHypervisor, Setup, Kernel, Memory, OutOfMemory };
 
 /// The text for an error of `init` or `start`.
 pub threadlocal var why: []const u8 = "";
@@ -157,24 +157,66 @@ times: struct { setup: u64 = 0, load: u64 = 0 } = .{},
 // ---------------------------------------------------------------------
 // The calls of Windows
 
-extern "winhvplatform" fn WHvGetCapability(code: u32, buf: *anyopaque, size: u32, written: ?*u32) callconv(.winapi) HRESULT;
-extern "winhvplatform" fn WHvCreatePartition(p: *Partition) callconv(.winapi) HRESULT;
-extern "winhvplatform" fn WHvSetPartitionProperty(p: Partition, code: u32, value: *const anyopaque, size: u32) callconv(.winapi) HRESULT;
-extern "winhvplatform" fn WHvSetupPartition(p: Partition) callconv(.winapi) HRESULT;
-extern "winhvplatform" fn WHvDeletePartition(p: Partition) callconv(.winapi) HRESULT;
-extern "winhvplatform" fn WHvMapGpaRange(p: Partition, host: *anyopaque, gpa: u64, size: u64, flags: u32) callconv(.winapi) HRESULT;
-extern "winhvplatform" fn WHvCreateVirtualProcessor(p: Partition, index: u32, flags: u32) callconv(.winapi) HRESULT;
-extern "winhvplatform" fn WHvDeleteVirtualProcessor(p: Partition, index: u32) callconv(.winapi) HRESULT;
-extern "winhvplatform" fn WHvRunVirtualProcessor(p: Partition, index: u32, exit: *ExitContext, size: u32) callconv(.winapi) HRESULT;
-extern "winhvplatform" fn WHvCancelRunVirtualProcessor(p: Partition, index: u32, flags: u32) callconv(.winapi) HRESULT;
-extern "winhvplatform" fn WHvSetVirtualProcessorRegisters(p: Partition, index: u32, names: [*]const u32, count: u32, values: [*]const RegValue) callconv(.winapi) HRESULT;
-extern "winhvplatform" fn WHvGetVirtualProcessorRegisters(p: Partition, index: u32, names: [*]const u32, count: u32, values: [*]RegValue) callconv(.winapi) HRESULT;
-extern "winhvplatform" fn WHvTranslateGva(p: Partition, index: u32, gva: u64, flags: u32, result: *[2]u32, gpa: *u64) callconv(.winapi) HRESULT;
-extern "winhvplatform" fn WHvRequestInterrupt(p: Partition, ctl: *const InterruptControl, size: u32) callconv(.winapi) HRESULT;
-extern "winhvemulation" fn WHvEmulatorCreateEmulator(callbacks: *const EmulatorCallbacks, emu: *?*anyopaque) callconv(.winapi) HRESULT;
-extern "winhvemulation" fn WHvEmulatorDestroyEmulator(emu: *anyopaque) callconv(.winapi) HRESULT;
-extern "winhvemulation" fn WHvEmulatorTryIoEmulation(emu: *anyopaque, ctx: ?*anyopaque, vp: *const [40]u8, io: *const [176]u8, status: *u32) callconv(.winapi) HRESULT;
-extern "winhvemulation" fn WHvEmulatorTryMmioEmulation(emu: *anyopaque, ctx: ?*anyopaque, vp: *const [40]u8, mmio: *const [176]u8, status: *u32) callconv(.winapi) HRESULT;
+// The functions of WinHvPlatform.dll and WinHvEmulation.dll, which `load`
+// takes from the folder of the system at the first use. The DLLs exist only
+// with the optional feature Windows Hypervisor Platform: an import of the
+// executable would stop the start of the program on a Windows without
+// them, and the loader would search the current folder and PATH for them.
+pub var WHvGetCapability: *const fn (code: u32, buf: *anyopaque, size: u32, written: ?*u32) callconv(.winapi) HRESULT = undefined;
+pub var WHvCreatePartition: *const fn (p: *Partition) callconv(.winapi) HRESULT = undefined;
+pub var WHvSetPartitionProperty: *const fn (p: Partition, code: u32, value: *const anyopaque, size: u32) callconv(.winapi) HRESULT = undefined;
+pub var WHvSetupPartition: *const fn (p: Partition) callconv(.winapi) HRESULT = undefined;
+pub var WHvDeletePartition: *const fn (p: Partition) callconv(.winapi) HRESULT = undefined;
+pub var WHvMapGpaRange: *const fn (p: Partition, host: *anyopaque, gpa: u64, size: u64, flags: u32) callconv(.winapi) HRESULT = undefined;
+pub var WHvCreateVirtualProcessor: *const fn (p: Partition, index: u32, flags: u32) callconv(.winapi) HRESULT = undefined;
+pub var WHvDeleteVirtualProcessor: *const fn (p: Partition, index: u32) callconv(.winapi) HRESULT = undefined;
+pub var WHvRunVirtualProcessor: *const fn (p: Partition, index: u32, exit: *ExitContext, size: u32) callconv(.winapi) HRESULT = undefined;
+pub var WHvCancelRunVirtualProcessor: *const fn (p: Partition, index: u32, flags: u32) callconv(.winapi) HRESULT = undefined;
+pub var WHvSetVirtualProcessorRegisters: *const fn (p: Partition, index: u32, names: [*]const u32, count: u32, values: [*]const RegValue) callconv(.winapi) HRESULT = undefined;
+pub var WHvGetVirtualProcessorRegisters: *const fn (p: Partition, index: u32, names: [*]const u32, count: u32, values: [*]RegValue) callconv(.winapi) HRESULT = undefined;
+pub var WHvTranslateGva: *const fn (p: Partition, index: u32, gva: u64, flags: u32, result: *[2]u32, gpa: *u64) callconv(.winapi) HRESULT = undefined;
+pub var WHvRequestInterrupt: *const fn (p: Partition, ctl: *const InterruptControl, size: u32) callconv(.winapi) HRESULT = undefined;
+pub var WHvEmulatorCreateEmulator: *const fn (callbacks: *const EmulatorCallbacks, emu: *?*anyopaque) callconv(.winapi) HRESULT = undefined;
+pub var WHvEmulatorDestroyEmulator: *const fn (emu: *anyopaque) callconv(.winapi) HRESULT = undefined;
+pub var WHvEmulatorTryIoEmulation: *const fn (emu: *anyopaque, ctx: ?*anyopaque, vp: *const [40]u8, io: *const [176]u8, status: *u32) callconv(.winapi) HRESULT = undefined;
+pub var WHvEmulatorTryMmioEmulation: *const fn (emu: *anyopaque, ctx: ?*anyopaque, vp: *const [40]u8, mmio: *const [176]u8, status: *u32) callconv(.winapi) HRESULT = undefined;
+pub var WHvUnmapGpaRange: *const fn (p: Partition, gpa: u64, size: u64) callconv(.winapi) HRESULT = undefined;
+
+const platform_fns = [_][:0]const u8{ "WHvGetCapability", "WHvCreatePartition", "WHvSetPartitionProperty", "WHvSetupPartition", "WHvDeletePartition", "WHvMapGpaRange", "WHvCreateVirtualProcessor", "WHvDeleteVirtualProcessor", "WHvRunVirtualProcessor", "WHvCancelRunVirtualProcessor", "WHvSetVirtualProcessorRegisters", "WHvGetVirtualProcessorRegisters", "WHvTranslateGva", "WHvRequestInterrupt", "WHvUnmapGpaRange" };
+const emulation_fns = [_][:0]const u8{ "WHvEmulatorCreateEmulator", "WHvEmulatorDestroyEmulator", "WHvEmulatorTryIoEmulation", "WHvEmulatorTryMmioEmulation" };
+
+extern "kernel32" fn LoadLibraryExW(name: [*:0]const u16, file: ?HANDLE, flags: u32) callconv(.winapi) ?HANDLE;
+const load_library_search_system32: u32 = 0x800;
+
+/// 0 before the first `load`, 1 while one runs, 2 when the functions are
+/// there, 3 when a DLL or a function is missing.
+var load_state = std.atomic.Value(u8).init(0);
+
+/// Takes the functions of the two DLLs from the folder of the system, once.
+/// False when the feature Windows Hypervisor Platform is off.
+pub fn load() bool {
+    while (true) {
+        switch (load_state.load(.acquire)) {
+            2 => return true,
+            3 => return false,
+            1 => std.atomic.spinLoopHint(),
+            else => if (load_state.cmpxchgWeak(0, 1, .acquire, .monotonic) == null) {
+                const ok = loadAll();
+                load_state.store(if (ok) 2 else 3, .release);
+                return ok;
+            },
+        }
+    }
+}
+
+fn loadAll() bool {
+    const plat = LoadLibraryExW(std.unicode.utf8ToUtf16LeStringLiteral("winhvplatform.dll"), null, load_library_search_system32) orelse return false;
+    const emu = LoadLibraryExW(std.unicode.utf8ToUtf16LeStringLiteral("winhvemulation.dll"), null, load_library_search_system32) orelse return false;
+    inline for (platform_fns) |n| @field(Machine, n) = @ptrCast(GetProcAddress(@ptrCast(plat), n) orelse return false);
+    inline for (emulation_fns) |n| @field(Machine, n) = @ptrCast(GetProcAddress(@ptrCast(emu), n) orelse return false);
+    return true;
+}
+
 extern "kernel32" fn VirtualAlloc(at: ?*anyopaque, size: usize, kind: u32, protect: u32) callconv(.winapi) ?*anyopaque;
 extern "kernel32" fn VirtualFree(at: *anyopaque, size: usize, kind: u32) callconv(.winapi) i32;
 extern "kernel32" fn QueryPerformanceCounter(t: *i64) callconv(.winapi) i32;
@@ -260,6 +302,7 @@ const callbacks: EmulatorCallbacks = .{ .io = ioCallback, .memory = memoryCallba
 /// Checks that this host can run a guest: the hypervisor runs, and a
 /// partition can be made.
 pub fn probe() Fail!void {
+    if (!load()) return error.NoFeature;
     var present: u32 = 0;
     if (WHvGetCapability(cap_hypervisor_present, &present, 4, null) < 0 or present == 0) return error.NoHypervisor;
 }
