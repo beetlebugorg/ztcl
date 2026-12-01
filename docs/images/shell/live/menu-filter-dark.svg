@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 96" width="830" height="96" role="img">
+<rect width="830" height="96" rx="6" fill="#1d1c1a"/>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" xml:space="preserve">
+<rect x="64" y="10" width="9" height="19" fill="#e8e4da"/>
+<text x="10" y="24" fill="#7fb4e0" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">%</text>
+<text x="28" y="24" fill="#ff7a6b" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold">lrep</text>
+<rect x="28" y="29" width="522" height="19" fill="#2a2926"/>
+<text x="37" y="43" fill="#8cc4f0" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">ƒ</text>
+<text x="55" y="43" fill="#7fb4e0" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold">lrep</text>
+<text x="91" y="43" fill="#e8e4da" textLength="27" lengthAdjust="spacingAndGlyphs">eat</text>
+<text x="145" y="43" fill="#6f6a61" textLength="45" lengthAdjust="spacingAndGlyphs">COUNT</text>
+<text x="199" y="43" fill="#6f6a61" textLength="72" lengthAdjust="spacingAndGlyphs">?ELEMENT</text>
+<text x="280" y="43" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">...?</text>
+<rect x="28" y="48" width="522" height="19" fill="#2a2926"/>
+<text x="37" y="62" fill="#8cc4f0" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">ƒ</text>
+<text x="55" y="62" fill="#7fb4e0" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold">lrep</text>
+<text x="91" y="62" fill="#e8e4da" textLength="36" lengthAdjust="spacingAndGlyphs">lace</text>
+<text x="145" y="62" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">LIST</text>
+<text x="190" y="62" fill="#6f6a61" textLength="45" lengthAdjust="spacingAndGlyphs">FIRST</text>
+<text x="244" y="62" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">LAST</text>
+<text x="289" y="62" fill="#6f6a61" textLength="72" lengthAdjust="spacingAndGlyphs">?ELEMENT</text>
+<text x="370" y="62" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">...?</text>
+<rect x="28" y="67" width="522" height="19" fill="#2a2926"/>
+<text x="37" y="81" fill="#6f6a61" textLength="9" lengthAdjust="spacingAndGlyphs">2</text>
+<text x="55" y="81" fill="#6f6a61" textLength="18" lengthAdjust="spacingAndGlyphs">of</text>
+<text x="82" y="81" fill="#6f6a61" textLength="9" lengthAdjust="spacingAndGlyphs">2</text>
+<text x="100" y="81" fill="#6f6a61" textLength="9" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="118" y="81" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">Tab</text>
+<text x="154" y="81" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">next</text>
+<text x="208" y="81" fill="#6f6a61" textLength="81" lengthAdjust="spacingAndGlyphs">Shift-Tab</text>
+<text x="298" y="81" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">back</text>
+<text x="352" y="81" fill="#6f6a61" textLength="45" lengthAdjust="spacingAndGlyphs">Enter</text>
+<text x="406" y="81" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">take</text>
+<text x="460" y="81" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">Esc</text>
+<text x="496" y="81" fill="#6f6a61" textLength="45" lengthAdjust="spacingAndGlyphs">close</text>
+</g>
+</svg>

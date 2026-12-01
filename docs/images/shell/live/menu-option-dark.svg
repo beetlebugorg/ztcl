@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 96" width="830" height="96" role="img">
+<rect width="830" height="96" rx="6" fill="#1d1c1a"/>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" xml:space="preserve">
+<rect x="100" y="10" width="9" height="19" fill="#e8e4da"/>
+<text x="10" y="24" fill="#7fb4e0" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">%</text>
+<text x="28" y="24" fill="#8cc4f0" textLength="45" lengthAdjust="spacingAndGlyphs" font-weight="bold">lsort</text>
+<text x="82" y="24" fill="#e8e4da" textLength="18" lengthAdjust="spacingAndGlyphs">-d</text>
+<rect x="82" y="29" width="594" height="19" fill="#2a2926"/>
+<text x="91" y="43" fill="#e0b464" textLength="9" lengthAdjust="spacingAndGlyphs">-</text>
+<text x="109" y="43" fill="#7fb4e0" textLength="18" lengthAdjust="spacingAndGlyphs" font-weight="bold">-d</text>
+<text x="127" y="43" fill="#e8e4da" textLength="81" lengthAdjust="spacingAndGlyphs">ecreasing</text>
+<text x="226" y="43" fill="#6f6a61" textLength="45" lengthAdjust="spacingAndGlyphs">Sorts</text>
+<text x="280" y="43" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">from</text>
+<text x="325" y="43" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">the</text>
+<text x="361" y="43" fill="#6f6a61" textLength="63" lengthAdjust="spacingAndGlyphs">largest</text>
+<text x="433" y="43" fill="#6f6a61" textLength="63" lengthAdjust="spacingAndGlyphs">element</text>
+<text x="505" y="43" fill="#6f6a61" textLength="18" lengthAdjust="spacingAndGlyphs">to</text>
+<text x="532" y="43" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">the</text>
+<text x="568" y="43" fill="#6f6a61" textLength="81" lengthAdjust="spacingAndGlyphs">smallest.</text>
+<rect x="82" y="48" width="594" height="19" fill="#2a2926"/>
+<text x="91" y="62" fill="#e0b464" textLength="9" lengthAdjust="spacingAndGlyphs">-</text>
+<text x="109" y="62" fill="#7fb4e0" textLength="18" lengthAdjust="spacingAndGlyphs" font-weight="bold">-d</text>
+<text x="127" y="62" fill="#e8e4da" textLength="81" lengthAdjust="spacingAndGlyphs">ictionary</text>
+<text x="226" y="62" fill="#6f6a61" textLength="72" lengthAdjust="spacingAndGlyphs">Compares</text>
+<text x="307" y="62" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">the</text>
+<text x="343" y="62" fill="#6f6a61" textLength="72" lengthAdjust="spacingAndGlyphs">elements</text>
+<text x="424" y="62" fill="#6f6a61" textLength="18" lengthAdjust="spacingAndGlyphs">in</text>
+<text x="451" y="62" fill="#6f6a61" textLength="90" lengthAdjust="spacingAndGlyphs">dictionary</text>
+<text x="550" y="62" fill="#6f6a61" textLength="54" lengthAdjust="spacingAndGlyphs">order:</text>
+<text x="613" y="62" fill="#6f6a61" textLength="18" lengthAdjust="spacingAndGlyphs">no</text>
+<text x="640" y="62" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">case</text>
+<rect x="82" y="67" width="594" height="19" fill="#2a2926"/>
+<text x="91" y="81" fill="#6f6a61" textLength="9" lengthAdjust="spacingAndGlyphs">2</text>
+<text x="109" y="81" fill="#6f6a61" textLength="18" lengthAdjust="spacingAndGlyphs">of</text>
+<text x="136" y="81" fill="#6f6a61" textLength="9" lengthAdjust="spacingAndGlyphs">2</text>
+<text x="154" y="81" fill="#6f6a61" textLength="9" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="172" y="81" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">Tab</text>
+<text x="208" y="81" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">next</text>
+<text x="262" y="81" fill="#6f6a61" textLength="81" lengthAdjust="spacingAndGlyphs">Shift-Tab</text>
+<text x="352" y="81" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">back</text>
+<text x="406" y="81" fill="#6f6a61" textLength="45" lengthAdjust="spacingAndGlyphs">Enter</text>
+<text x="460" y="81" fill="#6f6a61" textLength="36" lengthAdjust="spacingAndGlyphs">take</text>
+<text x="514" y="81" fill="#6f6a61" textLength="27" lengthAdjust="spacingAndGlyphs">Esc</text>
+<text x="550" y="81" fill="#6f6a61" textLength="45" lengthAdjust="spacingAndGlyphs">close</text>
+</g>
+</svg>

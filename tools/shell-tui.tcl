@@ -85,6 +85,27 @@ check "Tab after a subcommand prefix lists no file" [expr {[rowOf "*build.zig*"]
 key "\x03"
 pump 400
 
+# The completion menu at the word: no rule, a row for each item with the
+# mark of its kind and one line of the reference, a footer, and the keys.
+lassign [ztcl::vt cursor $vt] c0 r0
+key "string ma\t"
+pump 600
+set pr [rowOf "% string ma"]
+set r1 [lindex [rows] [expr {$pr + 1}]]
+check "the prompt keeps its row when the menu opens" [expr {$pr == $r0}]
+check "the menu starts at the column of the word" [expr {[string first "› map" $r1] == 10 && [string trim [string range $r1 0 8]] eq ""}]
+check "a row of the menu has one line of the reference" [string match "*Replaces each key*" $r1]
+check "the menu has no rule over it" [expr {[rowOf "─────*"] < 0}]
+check "the footer of the menu" [expr {[rowOf "*2 of 2 · Tab next*"] == $pr + 3}]
+key "\t\t\x1b\[Z"
+pump 600
+check "Tab, Tab, and Shift-Tab select map" [expr {[rowOf "% string map"] == $pr}]
+key "\r"
+pump 600
+check "Enter keeps the item in the line and runs no command" [expr {[rowOf "% string map"] == $pr && [rowOf "*Tab next*"] < 0}]
+key "\x03"
+pump 400
+
 key "\x04"
 pump 800
 check "Ctrl-D ends the shell" [expr {[ztcl::pty status $t] ne "running"}]

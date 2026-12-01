@@ -42,7 +42,7 @@ const hint = (s) => s.text()[s.cursor.y + 2];
   s.feed("\x15puts $ans\t");
   check("Tab completes a variable", s.text()[s.cursor.y].includes("$answer"), screen(s));
   s.feed("\x15lre\t");
-  check("Tab with many matches shows a menu", screen(s).includes("lrepeat") && screen(s).includes("lreverse"), screen(s));
+  check("Tab with many matches shows a menu", screen(s).includes("lrepeat") && screen(s).includes("of 4 · Tab next"), screen(s));
   s.feed("\x15\x10");
   check("Ctrl-P gives the last command", s.text()[s.cursor.y].includes("set answer 42"), screen(s));
   s.feed("\x15puts hi\r");
@@ -96,6 +96,32 @@ const hint = (s) => s.text()[s.cursor.y + 2];
   check("the hint row shows the subcommand", hint(s).startsWith("string range STRING FIRST LAST  "), screen(s));
   s.feed("\x15dict ");
   check("a long hint ends at the edge of the screen", s.text().every((l) => l.length <= 70), screen(s));
+}
+
+{
+  // The menu at the word: the mark of the kind, the name, one line of the
+  // reference, and a footer; Tab, Shift-Tab, Enter, Esc, and typing.
+  const s = await shell({ cols: 90, rows: 24 });
+  s.feed("string ma\t");
+  const row = s.text()[s.cursor.y + 1];
+  check("the menu starts at the column of the word", row.slice(0, 10).trim() === "" && row.indexOf("› map") === 10, screen(s));
+  check("a row of the menu has one line of the reference", row.includes("Replaces each key of a list"), screen(s));
+  check("the footer of the menu has the count and the keys", s.text()[s.cursor.y + 3].includes("2 of 2 · Tab next  Shift-Tab back"), screen(s));
+  check("the menu has no rule over it", !screen(s).includes("───"), screen(s));
+  s.feed("\t");
+  check("Tab selects the first item", s.text()[s.cursor.y] === "% string map", screen(s));
+  s.feed("\t");
+  check("Tab again selects the next item", s.text()[s.cursor.y] === "% string match", screen(s));
+  s.feed("\x1b[Z");
+  check("Shift-Tab selects the item before", s.text()[s.cursor.y] === "% string map", screen(s));
+  s.feed("\r");
+  check("Enter keeps the item in the line and runs no command", s.text()[s.cursor.y] === "% string map" && !screen(s).includes("Tab next") && s.lastResult === null, screen(s));
+  s.feed("\x15lre\t");
+  s.feed("p");
+  check("a typed letter filters the menu", s.text()[s.cursor.y] === "% lrep" && screen(s).includes("2 of 2") && !screen(s).includes("lremove"), screen(s));
+  s.feed("\x1b");
+  check("Esc closes the menu and keeps the word", s.text()[s.cursor.y] === "% lrep" && !screen(s).includes("Tab next"), screen(s));
+  s.feed("\x15");
 }
 
 {
