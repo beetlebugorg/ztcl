@@ -80,6 +80,7 @@ const class_rename: u32 = 10;
 const class_names: u32 = 12;
 const class_disposition: u32 = 13;
 const class_end_of_file: u32 = 20;
+const class_alternate_name: u32 = 21;
 const class_attribute_tag: u32 = 35;
 const class_disposition_ex: u32 = 64;
 const class_rename_ex: u32 = 65;
@@ -615,6 +616,55 @@ pub fn mkdirAt(p: fsroot.Parent) ?E {
     if (st < 0) return ntError(st);
     _ = CloseHandle(h);
     return null;
+}
+
+/// FILE_BASIC_INFORMATION: the times in units of 100 ns since 1601, and
+/// the attributes. In a change, a time of 0 keeps the time.
+pub const Basic = extern struct { creation: i64, access: i64, write: i64, change: i64, attributes: u32, pad: u32 = 0 };
+
+/// The times and the attributes of the last name of `p`, a file or a
+/// folder, after the change to `new` when it is not null. A reparse
+/// point is an error.
+pub fn basicAt(p: fsroot.Parent, new: ?*const Basic) union(enum) { ok: Basic, err: E } {
+    var buf: [name_cap]u16 = undefined;
+    const wide = toWide(p.base, &buf) orelse return .{ .err = .ACCES };
+    var h: HANDLE = null;
+    const access = file_read_attributes | synchronize | (if (new != null) file_write_attributes else 0);
+    const st = openChild(parentHandle(p), wide, access, 0, file_open, 0, &h);
+    if (st < 0) return .{ .err = ntError(st) };
+    defer _ = CloseHandle(h);
+    if (verified(h, wide)) |e| return .{ .err = e };
+    var io: IoStatus = undefined;
+    if (new) |b| {
+        const rc = NtSetInformationFile(h, &io, b, @sizeOf(Basic), class_basic);
+        if (rc < 0) return .{ .err = ntError(rc) };
+    }
+    var out: Basic = undefined;
+    const rc = NtQueryInformationFile(h, &io, &out, @sizeOf(Basic), class_basic);
+    if (rc < 0) return .{ .err = ntError(rc) };
+    return .{ .ok = out };
+}
+
+/// The 8.3 name of the last name of `p` in memory of `a`, or null when
+/// the volume keeps none for it.
+pub fn shortNameAt(a: std.mem.Allocator, p: fsroot.Parent) std.mem.Allocator.Error!?[]const u8 {
+    var buf: [name_cap]u16 = undefined;
+    const wide = toWide(p.base, &buf) orelse return null;
+    var h: HANDLE = null;
+    const st = openChild(parentHandle(p), wide, file_read_attributes | synchronize, 0, file_open, 0, &h);
+    if (st < 0) return null;
+    defer _ = CloseHandle(h);
+    // FILE_NAME_INFORMATION of FileAlternateNameInformation: the length
+    // in bytes, then the name.
+    var info: extern struct { len: u32, name: [16]u16 } = undefined;
+    var io: IoStatus = undefined;
+    if (NtQueryInformationFile(h, &io, &info, @sizeOf(@TypeOf(info)), class_alternate_name) < 0) return null;
+    const n = info.len / 2;
+    if (n == 0 or n > info.name.len) return null;
+    return std.unicode.utf16LeToUtf8Alloc(a, info.name[0..n]) catch |e| switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => null,
+    };
 }
 
 /// Moves a name between two folders of the jail. It replaces a file at

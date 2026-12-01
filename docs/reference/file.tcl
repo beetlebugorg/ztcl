@@ -494,9 +494,13 @@ command file {
 
     subcommand attributes {
         synopsis {file attributes NAME ?OPTION ?VALUE ...??}
-        summary {Gives or sets the owner, the group, and the permissions of a file.}
+        summary {Gives or sets the attributes of a file: the owner, the group, and the permissions, or the flags of Windows.}
         description {
-            With NAME only, gives a list of `-group`, `-owner`, and `-permissions` and their values. With one OPTION, gives its value. With pairs of OPTION and VALUE, sets each one. A unique prefix of an option is enough.
+            With NAME only, gives a list of the options and their values. With one OPTION, gives its value. With pairs of OPTION and VALUE, sets each one. A unique prefix of an option is enough.
+
+            On Windows the options are those of Tcl on Windows: the flags `-archive`, `-hidden`, `-readonly`, and `-system`, each 0 or 1 and set with a boolean, and the names `-longname` and `-shortname`, which a change gives an error for (`attribute is readonly`, `POSIX EINVAL`). `-longname` gives NAME. `-shortname` gives NAME with the 8.3 name of its last part in host mode, when the volume keeps one. The root folder has no 8.3 names, so there it gives NAME too. A reparse point in the root folder, such as a junction, is an error, as for each other command of `file` there.
+
+            On Linux and macOS:
 
             `-permissions` is the mode in octal with a leading 0, such as `00644`. A new value is an octal number, nine characters such as `rw-r-----`, or changes such as `u+x,go-w`. `-owner` and `-group` are names from `/etc/passwd` and `/etc/group` in host mode, and numbers in the root folder. In the root folder a change of a symbolic link is an error. This version has these attributes on Linux and macOS, and Windows has none.
         }
@@ -721,6 +725,7 @@ command file {
     subcommand readlink {
         synopsis {file readlink NAME}
         summary {Gives the target of a symbolic link.}
+        difference {On Windows `file readlink` is an error in this version (`links are not available on this platform`), where tclsh on Windows gives the target of a symbolic link or a junction ([issue 1104](https://github.com/beetlebugorg/ztcl/issues/1104)).}
         description {
             Gives the path that the symbolic link NAME points at, in host mode. A file that is not a link is an error. In the root folder each name is a file that is not a link, so the text of a link of the host stays hidden.
         }
