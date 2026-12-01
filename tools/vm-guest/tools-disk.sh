@@ -47,6 +47,15 @@ cp "$work/bb/bin/busybox.static" "$out/busybox"
 chmod 755 "$out/busybox"
 root=$work/root
 [ -x "$root/bin/bash" ] && [ -x "$root/usr/bin/git" ] && [ -e "$root/lib/ld-musl-$a.so.1" ] || { echo "the tools disk misses bash, git, or musl" >&2; exit 1; }
+# The links of the applets of BusyBox (ls, cat, grep, sed, cut, ...), which
+# the install trigger of Alpine makes: the shell tools of a program in the
+# guest. Each job runs on its own architecture, so the BusyBox of the disk
+# runs here through the loader of musl. A link never replaces a file.
+"$root/lib/ld-musl-$a.so.1" --library-path "$root/lib:$root/usr/lib" "$root/bin/busybox" --list-full |
+while read -r p; do
+    [ -e "$root/$p" ] || [ -L "$root/$p" ] || { mkdir -p "$(dirname "$root/$p")"; ln -s /bin/busybox "$root/$p"; }
+done
+[ -L "$root/usr/bin/cut" ] || [ -e "$root/usr/bin/cut" ] || { echo "no applet links of BusyBox" >&2; exit 1; }
 # The licenses, the list of the packages, and the folders that the guest
 # mounts over: a share of the program and of the project, /proc, /dev, and
 # tmpfs for /tmp, /root, and /run.
