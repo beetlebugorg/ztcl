@@ -440,3 +440,34 @@ test "observe: the output, units, memory, and collections are the same with the 
         }
     }
 }
+
+// The service closes a connection with a wrong token after the first
+// line, and a connection past the cap at once. Bytes that it did not
+// read make the system send a reset in place of the end of the stream,
+// and a read of the client must see the end there too.
+test "observe: a client sees the end when the service closes with bytes unread" {
+    if (!observe.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    const p = Paths.init("reset");
+    const s = try observe.start(testing.allocator, p.opts(), &it);
+    defer observe.stop(s);
+    const zeros: [64]u8 = @splat('0');
+    const more: [8192]u8 = @splat('x');
+    // A wrong token, then more bytes before the service reads them.
+    for (0..4) |_| {
+        var bad = try Client.open(&p, &zeros);
+        defer bad.conn.close();
+        localsock.writeAll(&bad.conn, &more) catch {};
+        try testing.expect(try bad.next() == null);
+    }
+    // The client waits for the close before it writes.
+    for (0..4) |_| {
+        var bad = try Client.open(&p, &zeros);
+        defer bad.conn.close();
+        try testing.expect(try bad.next() == null);
+        localsock.writeAll(&bad.conn, &more) catch {};
+        try testing.expect(try bad.next() == null);
+    }
+}

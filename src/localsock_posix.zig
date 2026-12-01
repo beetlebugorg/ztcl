@@ -109,9 +109,11 @@ pub const Conn = struct {
     fd: i32,
 
     /// The bytes read, at most `buf.len`; 0 at the end.
+    /// A reset is the end: a peer that closes a socket with bytes that
+    /// it did not read sends a reset in place of the end of the stream.
     pub fn read(c: *Conn, buf: []u8) Error!usize {
         const rc = os.read(c.fd, buf.ptr, buf.len);
-        if (!ok(rc)) return error.Failed;
+        if (!ok(rc)) return if (os.errno(rc) == .CONNRESET) 0 else error.Failed;
         return rc;
     }
 

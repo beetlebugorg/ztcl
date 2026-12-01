@@ -45,6 +45,13 @@ const error_io_pending: DWORD = 997;
 const error_pipe_connected: DWORD = 535;
 const error_pipe_busy: DWORD = 231;
 const error_broken_pipe: DWORD = 109;
+const error_no_data: DWORD = 232;
+const error_pipe_not_connected: DWORD = 233;
+
+/// True for an error of a read that means the other end closed the pipe.
+fn closed(e: DWORD) bool {
+    return e == error_broken_pipe or e == error_no_data or e == error_pipe_not_connected;
+}
 const wait_object_0: DWORD = 0;
 
 extern "kernel32" fn CreateNamedPipeW(name: [*:0]const u16, open: DWORD, mode: DWORD, max: DWORD, out_size: DWORD, in_size: DWORD, timeout: DWORD, sa: ?*SECURITY_ATTRIBUTES) callconv(.winapi) HANDLE;
@@ -205,7 +212,7 @@ pub const Conn = struct {
         var n: DWORD = 0;
         if (!c.server) {
             const okv = if (write_op) WriteFile(c.h, buf.ptr, len, &n, null) else ReadFile(c.h, buf.ptr, len, &n, null);
-            if (okv == 0) return if (!write_op and GetLastError() == error_broken_pipe) 0 else error.Failed;
+            if (okv == 0) return if (!write_op and closed(GetLastError())) 0 else error.Failed;
             return n;
         }
         const ev = CreateEventW(null, 1, 0, null) orelse return error.Failed;
@@ -214,11 +221,11 @@ pub const Conn = struct {
         const okv = if (write_op) WriteFile(c.h, buf.ptr, len, null, &ov) else ReadFile(c.h, buf.ptr, len, null, &ov);
         if (okv == 0) {
             const e = GetLastError();
-            if (e == error_broken_pipe and !write_op) return 0;
+            if (closed(e) and !write_op) return 0;
             if (e != error_io_pending) return error.Failed;
         }
         if (GetOverlappedResult(c.h, &ov, &n, 1) == 0) {
-            return if (!write_op and GetLastError() == error_broken_pipe) 0 else error.Failed;
+            return if (!write_op and closed(GetLastError())) 0 else error.Failed;
         }
         return n;
     }
