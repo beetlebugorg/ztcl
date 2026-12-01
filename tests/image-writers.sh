@@ -1,11 +1,13 @@
 #!/bin/sh
 # Checks the writers of boot images (src/image/) with the tools of the
-# system: fsck.fat reads the FAT32 partition, sfdisk reads the MBR, and
-# mcopy of mtools copies each file out to compare with the input.
+# system: fsck.fat reads the FAT32 partition, sfdisk reads the MBR, mcopy
+# of mtools copies each file out to compare with the input, and
+# unsquashfs reads the squashfs root.
 #
 #   tests/image-writers.sh
 #
-# It needs dosfstools, mtools, and util-linux (sfdisk), on Linux.
+# It needs dosfstools, mtools, squashfs-tools, and util-linux (sfdisk), on
+# Linux.
 # SPDX-License-Identifier: BSD-2-Clause
 set -eu
 dir=$(mktemp -d)
@@ -28,4 +30,17 @@ cmp "$dir/disk.img.fat" "$dir/disk.img" --ignore-initial=0:1048576 --bytes=67108
 mkdir "$dir/out"
 MTOOLS_SKIP_CHECK=1 mcopy -s -n -i "$dir/disk.img.fat" "::*" "$dir/out/"
 diff -r "$dir/disk.img.files" "$dir/out"
-echo "image-writers: the partition, the table, and each file are good"
+
+# The root: unsquashfs reads each inode, listing, and block. A link of the
+# input folder is a file NAME.link with its target.
+unsquashfs -stat "$dir/disk.img.sqfs"
+unsquashfs -no-progress -d "$dir/root" "$dir/disk.img.sqfs" > /dev/null
+(cd "$dir/root" && find . -type l) | while read -r l; do
+    printf '%s' "$(readlink "$dir/root/$l")" > "$dir/root/$l.link"
+    rm "$dir/root/$l"
+done
+diff -r "$dir/disk.img.sqfs.files" "$dir/root"
+test "$(stat -c %a "$dir/root/bin/ztk")" = 755
+test "$(stat -c %a "$dir/root/app/boot.conf")" = 600
+test "$(stat -c %a "$dir/root/fonts")" = 700
+echo "image-writers: the partition, the table, the root, and each file are good"
