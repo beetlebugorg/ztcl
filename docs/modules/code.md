@@ -123,6 +123,7 @@ ztcl code claude -isolation vm --         # Claude Code in a guest of ztcl::vm
 | `-write LIST` | More paths that Claude Code and its programs can change. | none |
 | `-program PATH` | The program, in place of `claude` on the PATH. | `claude` |
 | `-mcp 0\|1` | The MCP server `ztcl` (`ztcl debug --mcp` of this runner) for Claude Code. | 1 |
+| `-mcp-server {NAME COMMAND ?ARG ...?}` | One more MCP server for Claude Code, started over standard input and output. NAME has letters, digits, `_`, and `-`. COMMAND is an absolute path of an executable file. The option can repeat. Not at the level `vm`. | none |
 | `-skills 0\|1` | The skills `ztcl-dev` and `ztcl-apps`, and a short text about the harness at the end of the system prompt. | 1 |
 | `-kernel F`, `-initrd F` | The guest of `vm`. The defaults are `ZTCL_CODE_VM_KERNEL` and `ZTCL_CODE_VM_INITRD`, or the image `ztcl-guest`. | |
 | `-memory MB` | The memory of the guest of `vm`. | 2048 |
@@ -150,6 +151,7 @@ Claude Code in the harness gets these parts, unless `-mcp 0` or `-skills 0`:
 
 - the plugin `ztcl` in `~/.cache/ztcl/claude-plugin` (`--plugin-dir`), with the skills `ztcl-dev` (work on ztcl and ztk: the commands, the memory cap, and `ztcl code`) and `ztcl-apps` (scripts on ztcl and apps on ztk, and how to check them);
 - the MCP server `ztcl`, which is `ztcl debug --mcp` of the same runner (`--mcp-config`), with the tools `ztcl_run`, `ztcl_explain`, `ztcl_records`, `ztcl_eval`, and `ztcl_disasm`;
+- each server of `-mcp-server`, in the same file of MCP servers. That file has mode 0600 and is in the cache folder of the harness. `stop`, or the end of Claude Code, deletes it;
 - a short text at the end of the system prompt (`--append-system-prompt`) that names the harness, the sandbox, the skills, and the MCP server.
 
 The harness writes the kit again at each start.
