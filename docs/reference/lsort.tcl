@@ -25,7 +25,10 @@ command lsort {
     example {lsort -dictionary {a10 a2 A1}} {A1 a2 a10}
     example {lsort -index 1 -decreasing {{a 1} {b 3} {c 2}}} {{b 3} {c 2} {a 1}}
     error {lsort} {wrong # args: should be "lsort ?-option value ...? list"} {TCL WRONGARGS}
+    example {lsort -dict -decr {a2 a10 a1}} {a10 a2 a1} -note {A prefix of one option only is the option.}
     error {lsort -bogus {a}} {bad option "-bogus": must be -ascii, -command, -decreasing, -dictionary, -increasing, -index, -indices, -integer, -nocase, -real, -stride, or -unique} {TCL LOOKUP INDEX option -bogus}
+    error {lsort -in {b a}} {ambiguous option "-in": must be -ascii, -command, -decreasing, -dictionary, -increasing, -index, -indices, -integer, -nocase, -real, -stride, or -unique} {TCL LOOKUP INDEX option -in} -note {-in starts -increasing, -index, -indices, and -integer.}
+    error {lsort -index {b a}} {"-index" option must be followed by list index} {TCL ARGUMENT MISSING}
     error "lsort \"a \{b\"" {unmatched open brace in list} {TCL VALUE LIST BRACE}
 
     option -ascii {

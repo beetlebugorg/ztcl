@@ -36,10 +36,3 @@ proc tcltest::tooManyArgs {name args} {
     return "wrong # args: should be \"$name $args\""
 }
 
-# lsort of ztcl takes no prefix of an option. json.testsuite uses -dict.
-rename lsort ::tt_lsort
-proc lsort {args} {
-    set i [lsearch -exact $args -dict]
-    if {$i >= 0} { lset args $i -dictionary }
-    uplevel 1 [list ::tt_lsort {*}$args]
-}
