@@ -37,13 +37,15 @@ proc has {pat} {
     foreach r [ztcl::vt rows $::vt] { if {[string match $pat $r]} { return 1 } }
     return 0
 }
+# The screen is 400 columns wide, so a line of the question with the
+# long path of a test folder stays on one row.
 # Runs the runner on the script NAME with the flags FLAGS in the folder
 # CWD, sends PRE at once and KEYS after the question (or at once with no
 # question), and gives the screen at the end.
 proc run {name keys {pre ""} {flags {}} {cwd ""}} {
-    set ::vt [ztcl::vt new -size {100 24}]
+    set ::vt [ztcl::vt new -size {400 24}]
     set where [expr {$cwd eq "" ? [pwd] : $cwd}]
-    set t [ztcl::pty spawn -size {100 24} -cwd $where -env $::env -- $::runner {*}$flags [file join $::dir $name]]
+    set t [ztcl::pty spawn -size {400 24} -cwd $where -env $::env -- $::runner {*}$flags [file join $::dir $name]]
     fconfigure $t -blocking 0 -encoding utf-8 -translation lf
     if {$pre ne ""} {
         puts -nonewline $t $pre
