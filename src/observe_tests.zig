@@ -666,7 +666,7 @@ test "observe: a client checks the folder of a default address before it reads t
         const os = tcl.sys.os;
         const darwin = builtin.os.tag.isDarwin();
         const at: i32 = if (darwin) std.c.AT.FDCWD else std.os.linux.AT.FDCWD;
-        const z = try a.dupeZ(u8, ztcl_dir);
+        const z = try a.dupeSentinel(u8, ztcl_dir, 0);
         _ = if (darwin) os.fchmodat2(at, z, 0o755, 0) else os.fchmodat(at, z, 0o755);
         try testing.expectError(error.Unsafe, observe.snapshotOf(a, addr, testEnv));
         _ = if (darwin) os.fchmodat2(at, z, 0o700, 0) else os.fchmodat(at, z, 0o700);
