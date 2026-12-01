@@ -543,3 +543,134 @@ test "observe: a service with no section keeps no text of publish" {
     const line = try observe.snapshotOf(arena.allocator(), p.address[0..p.address_len], env);
     try testing.expect(std.mem.endsWith(u8, line, "]}}"));
 }
+
+/// The folder of the environment of the client tests: LOCALAPPDATA on
+/// Windows and XDG_RUNTIME_DIR elsewhere.
+var test_env_dir: []const u8 = ".";
+
+fn testEnv(name: []const u8) ?[]const u8 {
+    if (std.mem.eql(u8, name, "LOCALAPPDATA") or std.mem.eql(u8, name, "XDG_RUNTIME_DIR")) return test_env_dir;
+    return null;
+}
+
+/// A fake service: it accepts one client, reads its first line, and
+/// sends `reply`.
+const Fake = struct {
+    l: localsock.Listener,
+    reply: []const u8,
+    thread: ?std.Thread = null,
+
+    fn run(f: *Fake) void {
+        var c = (f.l.accept(5000) catch return) orelse return;
+        defer c.close();
+        var buf: [512]u8 = undefined;
+        var n: usize = 0;
+        while (std.mem.indexOfScalar(u8, buf[0..n], '\n') == null) {
+            if (!c.wait(5000) or n == buf.len) return;
+            const k = c.read(buf[n..]) catch return;
+            if (k == 0) return;
+            n += k;
+        }
+        localsock.writeAll(&c, f.reply) catch return;
+        _ = c.wait(5000);
+    }
+};
+
+/// The snapshot of a fake service at the address of `p` that sends
+/// `reply` after the token.
+fn fakeSnapshot(a: std.mem.Allocator, p: *const Paths, reply: []const u8) observe.ClientError![]u8 {
+    const addr = p.address[0..p.address_len];
+    const f = try a.create(Fake);
+    f.* = .{ .l = localsock.Listener.open(addr) catch return error.NoService, .reply = reply };
+    defer f.l.close();
+    const token_path = try observe.tokenPath(a, addr, testEnv);
+    localsock.writeSecret(token_path, "abc") catch return error.NoService;
+    defer localsock.remove(token_path);
+    f.thread = std.Thread.spawn(.{}, Fake.run, .{f}) catch return error.NoService;
+    defer f.thread.?.join();
+    return observe.snapshotOf(a, addr, testEnv);
+}
+
+test "observe: a client cleans the codes of a terminal from a fake service" {
+    if (!observe.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var p = Paths.init("fake-esc");
+    const line = try fakeSnapshot(a, &p, "{\"hello\":1,\"program\":\"x\"}\n" ++
+        "{\"id\":1,\"snapshot\":{\"protocol\":1,\"program\":\"\\u001b]0;owned\\u0007app\",\"pid\":1,\"nodes\":[{\"id\":1,\"kind\":\"interp\",\"name\":\"\\u001b[31mred\",\"state\":\"busy\",\"units\":1,\"units_s\":1,\"mem\":0,\"mem_limit\":null,\"proc\":\"p\xc2\x9b2J\",\"line\":3,\"wasm\":[]}]}}\n");
+    var out: std.Io.Writer.Allocating = .init(a);
+    try tcl.topcmd.table(a, &out.writer, line);
+    for (out.written()) |c| try testing.expect(c == '\n' or (c >= 0x20 and c != 0x7f));
+    try testing.expect(std.mem.indexOf(u8, out.written(), "\xc2\x9b") == null);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "[31mred") != null);
+    const json = try tcl.topcmd.safeJson(a, line);
+    try testing.expect(std.mem.indexOf(u8, json, "\\u009b2J") != null);
+    for (json) |c| try testing.expect(c >= 0x20 and c != 0x7f);
+}
+
+test "observe: a fake service with a bad reply gives a protocol error" {
+    if (!observe.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var p = Paths.init("fake-bad");
+    // No hello.
+    try testing.expectError(error.Protocol, fakeSnapshot(a, &p, "{\"snapshot\":{}}\n{}\n"));
+    // A snapshot that is no object, then the table of a reply with a
+    // field of another type.
+    const line = try fakeSnapshot(a, &p, "{\"hello\":1}\n{\"snapshot\":{\"program\":7,\"pid\":1,\"protocol\":1,\"nodes\":[]}}\n");
+    var out: std.Io.Writer.Allocating = .init(a);
+    try testing.expectError(error.Protocol, tcl.topcmd.table(a, &out.writer, line));
+}
+
+test "observe: a reply with no end of line past the limit is a protocol error" {
+    if (!observe.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var p = Paths.init("fake-long");
+    const long = try a.alloc(u8, observe.max_reply + (1 << 20));
+    @memset(long, 'x');
+    const reply = try std.mem.concat(a, u8, &.{ "{\"hello\":1}\n", long });
+    try testing.expectError(error.Protocol, fakeSnapshot(a, &p, reply));
+}
+
+test "observe: a client checks the folder of a default address before it reads the token" {
+    if (!observe.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // A folder of the environment where the folder `ztcl` of the default
+    // address is a file: on Windows the folder of the token, elsewhere
+    // the folder of the socket.
+    const base = try std.fmt.allocPrint(a, "{s}ztcl-observe-test-env-{d}", .{ if (builtin.os.tag == .windows) "" else "/tmp/", localsock.pid() });
+    test_env_dir = base;
+    defer test_env_dir = ".";
+    const io = testing.io;
+    const cwd = std.Io.Dir.cwd();
+    cwd.deleteTree(io, base) catch {};
+    try cwd.createDirPath(io, base);
+    defer cwd.deleteTree(io, base) catch {};
+    const ztcl_dir = try std.fs.path.join(a, &.{ base, "ztcl" });
+    try cwd.writeFile(io, .{ .sub_path = ztcl_dir, .data = "not a folder" });
+    const addr = try observe.defaultAddress(a, 4242, testEnv);
+    try testing.expectError(error.Unsafe, observe.snapshotOf(a, addr, testEnv));
+    // An address of the person's choice has no check of its folder.
+    try observe.checkAddress(a, "/tmp/elsewhere/observe-4242.sock", testEnv);
+    try observe.checkAddress(a, "\\\\.\\pipe\\my-service", testEnv);
+    // On Linux and macOS, a folder of mode 0755.
+    if (builtin.os.tag != .windows) {
+        try cwd.deleteFile(io, ztcl_dir);
+        try cwd.createDirPath(io, ztcl_dir);
+        const os = tcl.sys.os;
+        const darwin = builtin.os.tag.isDarwin();
+        const at: i32 = if (darwin) std.c.AT.FDCWD else std.os.linux.AT.FDCWD;
+        const z = try a.dupeZ(u8, ztcl_dir);
+        _ = if (darwin) os.fchmodat2(at, z, 0o755, 0) else os.fchmodat(at, z, 0o755);
+        try testing.expectError(error.Unsafe, observe.snapshotOf(a, addr, testEnv));
+        _ = if (darwin) os.fchmodat2(at, z, 0o700, 0) else os.fchmodat(at, z, 0o700);
+        // The folder of the user passes the check, and no service is there.
+        try testing.expectError(error.NoService, observe.snapshotOf(a, addr, testEnv));
+    }
+}

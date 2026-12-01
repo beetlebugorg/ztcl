@@ -1,11 +1,18 @@
 //! The Windows form of `localsock.zig`: a named pipe.
 //!
-//! Each instance of the pipe has a security descriptor with a DACL that
-//! gives the user of the process each right and no one else a right
-//! (`D:P(A;;GA;;;SID)`), and the flag that rejects remote clients. The
-//! server end is overlapped, so `Listener.accept` waits on an event with
-//! a timeout; a client end from `connect` is a plain handle. After each
-//! client, `accept` makes the next instance of the pipe.
+//! Each instance of the pipe has a security descriptor with the user of
+//! the process as its owner and a DACL that gives the user each right and
+//! no one else a right (`O:SID D:P(A;;GA;;;SID)`), and the flag that
+//! rejects remote clients. The server end is overlapped, so
+//! `Listener.accept` waits on an event with a timeout; a client end from
+//! `connect` is a plain handle. After each client, `accept` makes the
+//! next instance of the pipe.
+//!
+//! `accept` closes a client whose process has another user. `connect`
+//! opens the pipe at the identification level of `client_flags`, so the
+//! server can read the user of the client and cannot act as it, and gives
+//! error.Unsafe for a pipe of another owner: another user can make a pipe
+//! of the name before the service starts.
 //!
 //! `writeSecret` makes its folder and its file with the same descriptor.
 //!
@@ -40,6 +47,17 @@ const create_new: DWORD = 1;
 const open_existing: DWORD = 3;
 const file_share_read: DWORD = 1;
 const token_query: DWORD = 0x8;
+const security_sqos_present: DWORD = 0x00100000;
+const security_identification: DWORD = 0x00010000;
+/// The flags of `CreateFileW` for the client end.
+pub const client_flags: DWORD = security_sqos_present | security_identification;
+const process_query_limited: DWORD = 0x1000;
+const se_file_object: c_int = 1;
+const se_kernel_object: c_int = 6;
+const owner_security_information: DWORD = 1;
+const file_attribute_directory: DWORD = 0x10;
+const file_attribute_reparse_point: DWORD = 0x400;
+const invalid_attributes: DWORD = 0xffffffff;
 const token_user: c_int = 1;
 const error_io_pending: DWORD = 997;
 const error_pipe_connected: DWORD = 535;
@@ -75,6 +93,13 @@ extern "kernel32" fn GetCurrentProcessId() callconv(.winapi) DWORD;
 extern "kernel32" fn GetTickCount64() callconv(.winapi) u64;
 extern "kernel32" fn Sleep(ms: DWORD) callconv(.winapi) void;
 extern "kernel32" fn LocalFree(p: ?*anyopaque) callconv(.winapi) ?*anyopaque;
+extern "kernel32" fn GetNamedPipeClientProcessId(h: HANDLE, pid: *DWORD) callconv(.winapi) BOOL;
+extern "kernel32" fn OpenProcess(access: DWORD, inherit: BOOL, pid: DWORD) callconv(.winapi) ?HANDLE;
+extern "kernel32" fn GetFileAttributesW(name: [*:0]const u16) callconv(.winapi) DWORD;
+extern "kernel32" fn RemoveDirectoryW(name: [*:0]const u16) callconv(.winapi) BOOL;
+extern "advapi32" fn GetSecurityInfo(h: HANDLE, kind: c_int, info: DWORD, owner: ?*?*anyopaque, group: ?*?*anyopaque, dacl: ?*?*anyopaque, sacl: ?*?*anyopaque, sd: *?*anyopaque) callconv(.winapi) DWORD;
+extern "advapi32" fn GetNamedSecurityInfoW(name: [*:0]const u16, kind: c_int, info: DWORD, owner: ?*?*anyopaque, group: ?*?*anyopaque, dacl: ?*?*anyopaque, sacl: ?*?*anyopaque, sd: *?*anyopaque) callconv(.winapi) DWORD;
+extern "advapi32" fn EqualSid(a: *anyopaque, b: *anyopaque) callconv(.winapi) BOOL;
 extern "advapi32" fn OpenProcessToken(proc: HANDLE, access: DWORD, token: *HANDLE) callconv(.winapi) BOOL;
 extern "advapi32" fn GetTokenInformation(token: HANDLE, class: c_int, info: *anyopaque, len: DWORD, ret: *DWORD) callconv(.winapi) BOOL;
 extern "advapi32" fn ConvertSidToStringSidW(sid: *anyopaque, out: *?[*:0]u16) callconv(.winapi) BOOL;
@@ -92,27 +117,65 @@ fn valid(h: HANDLE) bool {
     return @intFromPtr(h) != INVALID;
 }
 
-/// A security descriptor whose DACL names only the user of the
-/// process. Free it with `LocalFree`.
-fn userDescriptor() Error!*anyopaque {
+const TokenInfo = [256]u8;
+
+/// The SID of the user of the token of the process `proc`, in `info`, or
+/// null.
+fn tokenUser(proc: HANDLE, info: *align(8) TokenInfo) ?*anyopaque {
     var token: HANDLE = undefined;
-    if (OpenProcessToken(GetCurrentProcess(), token_query, &token) == 0) return error.Failed;
+    if (OpenProcessToken(proc, token_query, &token) == 0) return null;
     defer _ = CloseHandle(token);
-    var info: [256]u8 align(8) = undefined;
     var len: DWORD = 0;
-    if (GetTokenInformation(token, token_user, &info, info.len, &len) == 0) return error.Failed;
-    const user: *const SID_AND_ATTRIBUTES = @ptrCast(&info);
+    if (GetTokenInformation(token, token_user, info, info.len, &len) == 0) return null;
+    const user: *const SID_AND_ATTRIBUTES = @ptrCast(info);
+    return user.Sid;
+}
+
+/// True when `sid` is the user of this process.
+fn isUser(sid: *anyopaque) bool {
+    var info: TokenInfo align(8) = undefined;
+    const me = tokenUser(GetCurrentProcess(), &info) orelse return false;
+    return EqualSid(me, sid) != 0;
+}
+
+/// True when the owner of the kernel object `h` is the user.
+fn ownerIsUser(h: HANDLE) bool {
+    var owner: ?*anyopaque = null;
+    var sd: ?*anyopaque = null;
+    if (GetSecurityInfo(h, se_kernel_object, owner_security_information, &owner, null, null, null, &sd) != 0) return false;
+    defer _ = LocalFree(sd);
+    return isUser(owner orelse return false);
+}
+
+/// True when the process at the client end of the pipe `h` has the user
+/// of this process. A process that this process cannot query fails.
+fn clientIsUser(h: HANDLE) bool {
+    var id: DWORD = 0;
+    if (GetNamedPipeClientProcessId(h, &id) == 0) return false;
+    const proc = OpenProcess(process_query_limited, 0, id) orelse return false;
+    defer _ = CloseHandle(proc);
+    var info: TokenInfo align(8) = undefined;
+    return isUser(tokenUser(proc, &info) orelse return false);
+}
+
+/// A security descriptor with the user of the process as its owner and a
+/// DACL that names only the user. Free it with `LocalFree`.
+fn userDescriptor() Error!*anyopaque {
+    var info: TokenInfo align(8) = undefined;
+    const user = tokenUser(GetCurrentProcess(), &info) orelse return error.Failed;
     var sid: ?[*:0]u16 = null;
-    if (ConvertSidToStringSidW(user.Sid, &sid) == 0) return error.Failed;
+    if (ConvertSidToStringSidW(user, &sid) == 0) return error.Failed;
     defer _ = LocalFree(sid);
     const s = std.mem.span(sid.?);
-    const head = std.unicode.utf8ToUtf16LeStringLiteral("D:P(A;;GA;;;");
-    var sddl: [256:0]u16 = undefined;
-    if (head.len + s.len + 1 >= sddl.len) return error.Failed;
-    @memcpy(sddl[0..head.len], head);
-    @memcpy(sddl[head.len..][0..s.len], s);
-    sddl[head.len + s.len] = ')';
-    sddl[head.len + s.len + 1] = 0;
+    var sddl: [512:0]u16 = undefined;
+    var n: usize = 0;
+    const parts = [_][]const u16{ std.unicode.utf8ToUtf16LeStringLiteral("O:"), s, std.unicode.utf8ToUtf16LeStringLiteral("D:P(A;;GA;;;"), s, std.unicode.utf8ToUtf16LeStringLiteral(")") };
+    for (parts) |part| {
+        if (n + part.len >= sddl.len) return error.Failed;
+        @memcpy(sddl[n..][0..part.len], part);
+        n += part.len;
+    }
+    sddl[n] = 0;
     var sd: ?*anyopaque = null;
     if (ConvertStringSecurityDescriptorToSecurityDescriptorW(&sddl, 1, &sd, null) == 0) return error.Failed;
     return sd.?;
@@ -165,13 +228,13 @@ pub const Listener = struct {
                     error_io_pending => {
                         l.pending = h;
                     },
-                    error_pipe_connected => return .{ .h = h, .server = true },
+                    error_pipe_connected => return checked(h),
                     else => {
                         _ = CloseHandle(h);
                         return error.Failed;
                     },
                 }
-            } else return .{ .h = h, .server = true };
+            } else return checked(h);
         }
         const both = [2]HANDLE{ l.event, l.wake_ev };
         if (WaitForMultipleObjects(2, &both, 0, @intCast(@max(ms, 0))) != wait_object_0) return null;
@@ -179,6 +242,16 @@ pub const Listener = struct {
         l.pending = null;
         var n: DWORD = 0;
         if (GetOverlappedResult(h, &l.ov, &n, 0) == 0) {
+            _ = CloseHandle(h);
+            return null;
+        }
+        return checked(h);
+    }
+
+    /// The connection of the instance `h`, or null for a client of
+    /// another user, whose instance closes.
+    fn checked(h: HANDLE) ?Conn {
+        if (!clientIsUser(h)) {
             _ = CloseHandle(h);
             return null;
         }
@@ -264,8 +337,14 @@ pub fn connect(name: []const u8) Error!Conn {
     const w = try wide(&buf, name);
     var tries: u32 = 0;
     while (true) : (tries += 1) {
-        const h = CreateFileW(w, generic_read | generic_write, 0, null, open_existing, 0, null);
-        if (valid(h)) return .{ .h = h };
+        const h = CreateFileW(w, generic_read | generic_write, 0, null, open_existing, client_flags, null);
+        if (valid(h)) {
+            if (!ownerIsUser(h)) {
+                _ = CloseHandle(h);
+                return error.Unsafe;
+            }
+            return .{ .h = h };
+        }
         if (GetLastError() != error_pipe_busy or tries == 3) return error.Failed;
         _ = WaitNamedPipeW(w, 1000);
     }
@@ -303,6 +382,22 @@ pub fn privateDir(dir: []const u8) Error!void {
     _ = CreateDirectoryW(try wide(&buf, dir), &sa);
 }
 
+/// Checks the folder `dir` and makes none: a folder that is no reparse
+/// point, with the user as its owner. A client checks the folder of the
+/// token of a default address before it reads the token there.
+pub fn checkDir(dir: []const u8) Error!void {
+    var buf: Wide = undefined;
+    const w = try wide(&buf, dir);
+    const attrs = GetFileAttributesW(w);
+    if (attrs == invalid_attributes) return error.Failed;
+    if (attrs & file_attribute_directory == 0 or attrs & file_attribute_reparse_point != 0) return error.Unsafe;
+    var owner: ?*anyopaque = null;
+    var sd: ?*anyopaque = null;
+    if (GetNamedSecurityInfoW(w, se_file_object, owner_security_information, &owner, null, null, null, &sd) != 0) return error.Failed;
+    defer _ = LocalFree(sd);
+    if (!isUser(owner orelse return error.Unsafe)) return error.Unsafe;
+}
+
 /// Reads at most `out.len` bytes of the file `path`.
 pub fn readSecret(path: []const u8, out: []u8) Error![]u8 {
     var buf: Wide = undefined;
@@ -328,4 +423,33 @@ pub fn remove(path: []const u8) void {
 /// The id of the process.
 pub fn pid() u32 {
     return GetCurrentProcessId();
+}
+
+test "localsock: a client end opens at the identification level" {
+    try std.testing.expectEqual(@as(DWORD, 0x00110000), client_flags);
+}
+
+test "localsock: a pipe of the user, its owner, and the folder of a token" {
+    var name: [96]u8 = undefined;
+    const addr = try std.fmt.bufPrint(&name, "\\\\.\\pipe\\ztcl-localsock-test-{d}", .{pid()});
+    var l = try Listener.open(addr);
+    defer l.close();
+    var c = try connect(addr);
+    defer c.close();
+    try std.testing.expect(ownerIsUser(c.h));
+    var s = (try l.accept(2000)) orelse return error.TestNoClient;
+    defer s.close();
+    try std.testing.expect(clientIsUser(s.h));
+    // A folder that `privateDir` makes passes, and a file is no folder.
+    var dir: [96]u8 = undefined;
+    const d = try std.fmt.bufPrint(&dir, "ztcl-localsock-test-dir-{d}", .{pid()});
+    var wb: Wide = undefined;
+    try privateDir(d);
+    defer _ = RemoveDirectoryW(wide(&wb, d) catch unreachable);
+    try checkDir(d);
+    var fb: [128]u8 = undefined;
+    const f = try std.fmt.bufPrint(&fb, "{s}\\x", .{d});
+    try writeSecret(f, "x");
+    defer remove(f);
+    try std.testing.expectError(error.Unsafe, checkDir(f));
 }

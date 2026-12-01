@@ -2,6 +2,10 @@
 //!
 //! `Listener.open` binds the path, sets its mode to 0600, and listens; a
 //! connect needs the right to write the file, so only the user connects.
+//! Each end also reads the user id of its peer (SO_PEERCRED on Linux,
+//! `getpeereid` on macOS): `accept` closes a client of another user, and
+//! `connect` gives error.Unsafe for a socket of another user, before a
+//! byte of the token goes out.
 //! `poll` gives the timeouts. A write uses MSG_NOSIGNAL on Linux, and the
 //! socket of macOS has SO_NOSIGPIPE (`sys.zig`), so a closed peer gives
 //! an error and no signal.
@@ -84,7 +88,13 @@ pub const Listener = struct {
         var len: os.socklen_t = @sizeOf(os.sockaddr);
         const rc = os.accept4(l.fd, &sa, &len, os.SOCK.CLOEXEC);
         if (!ok(rc)) return null;
-        return .{ .fd = @intCast(rc) };
+        const fd: i32 = @intCast(rc);
+        // A client of another user gets no line of the service.
+        if (peerUid(fd) != os.getuid()) {
+            _ = os.close(fd);
+            return null;
+        }
+        return .{ .fd = fd };
     }
 
     /// Ends a wait of `accept` in another thread, and each later one.
@@ -143,7 +153,28 @@ pub fn connect(path: []const u8) Error!Conn {
     const fd: i32 = @intCast(rc);
     errdefer _ = os.close(fd);
     if (!ok(os.connect(fd, @ptrCast(&sa), @sizeOf(Un)))) return error.Failed;
+    // A socket of another user at the path gets no token.
+    if (peerUid(fd) != os.getuid()) return error.Unsafe;
     return .{ .fd = fd };
+}
+
+extern "c" fn getpeereid(fd: c_int, uid: *u32, gid: *u32) c_int;
+
+/// The user id of the peer of the socket `fd`, or null when the system
+/// gives none.
+fn peerUid(fd: i32) ?u32 {
+    if (darwin) {
+        var uid: u32 = 0;
+        var gid: u32 = 0;
+        if (getpeereid(fd, &uid, &gid) != 0) return null;
+        return uid;
+    }
+    const linux = std.os.linux;
+    // struct ucred: pid, uid, gid.
+    var cred: [3]u32 = undefined;
+    var len: linux.socklen_t = @sizeOf(@TypeOf(cred));
+    if (!ok(linux.getsockopt(fd, linux.SOL.SOCKET, linux.SO.PEERCRED, @ptrCast(&cred), &len)) or len != @sizeOf(@TypeOf(cred))) return null;
+    return cred[1];
 }
 
 fn umask(mode: u32) u32 {
@@ -157,8 +188,16 @@ fn umask(mode: u32) u32 {
 /// folder that fails the check is an error.
 pub fn privateDir(dir: []const u8) Error!void {
     var buf: [256]u8 = undefined;
+    _ = os.mkdirat(at_cwd, try z(&buf, dir), 0o700);
+    return checkDir(dir);
+}
+
+/// Checks the folder `dir` and makes none: a folder and no symlink, of
+/// the user, with mode 0700. A client checks the folder of a default
+/// address before it reads the token there.
+pub fn checkDir(dir: []const u8) Error!void {
+    var buf: [256]u8 = undefined;
     const p = try z(&buf, dir);
-    _ = os.mkdirat(at_cwd, p, 0o700);
     var mode: u32 = 0;
     var uid: u32 = 0;
     if (darwin) {

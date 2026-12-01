@@ -1128,6 +1128,11 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         // The panel needs the terminal code of a target with the service.
         if (comptime tcl.observe.supported) {
             if (!o.json and !o.once and tcl.shell_term.interactive(io, nativeEnv("TERM"))) {
+                tcl.observe.checkAddress(arena, addr, nativeEnv) catch |e| {
+                    try out.print("ztcl top: {s}: {s}\n", .{ addr, topWhy(e) });
+                    out.flush() catch {};
+                    std.process.exit(1);
+                };
                 var tb: [128]u8 = undefined;
                 const token = tcl.localsock.readSecret(try tcl.observe.tokenPath(arena, addr, nativeEnv), &tb) catch {
                     try out.print("ztcl top: {s}: no observe service: start the program with --observe\n", .{addr});
@@ -1143,16 +1148,28 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
             }
         }
         const line = tcl.topcmd.snapshot(arena, addr, nativeEnv) catch |e| {
-            const why = switch (e) {
-                error.NoService => "no observe service: start the program with --observe",
-                error.BadToken => "the service refused the token",
-                else => "the service gave no snapshot",
-            };
-            try out.print("ztcl top: {s}: {s}\n", .{ addr, why });
+            try out.print("ztcl top: {s}: {s}\n", .{ addr, topWhy(e) });
             out.flush() catch {};
             std.process.exit(1);
         };
-        if (o.json) try out.print("{s}\n", .{line}) else try tcl.topcmd.table(arena, out, line);
+        // The text of the service goes to the terminal only through
+        // `safeJson` and the table, with no control code.
+        if (o.json) {
+            const json = tcl.topcmd.safeJson(arena, line) catch |e| {
+                try out.print("ztcl top: {s}: {s}\n", .{ addr, topWhy(e) });
+                out.flush() catch {};
+                std.process.exit(1);
+            };
+            try out.print("{s}\n", .{json});
+        } else {
+            var table: std.Io.Writer.Allocating = .init(arena);
+            tcl.topcmd.table(arena, &table.writer, line) catch |e| {
+                try out.print("ztcl top: {s}: {s}\n", .{ addr, topWhy(e) });
+                out.flush() catch {};
+                std.process.exit(1);
+            };
+            try out.writeAll(table.written());
+        }
         return;
     }
     // `ztcl bench ...`: the flags of `benchcmd.zig` go out of the words,
@@ -1785,6 +1802,17 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             try out.print("error: {s}\n", .{msg});
         }
     }
+}
+
+/// The message of `ztcl top` for an error of the client.
+fn topWhy(e: anyerror) []const u8 {
+    return switch (e) {
+        error.NoService => "no observe service: start the program with --observe",
+        error.BadToken => "the service refused the token",
+        error.Unsafe => "the folder of the address or the service belongs to another user",
+        error.Protocol => "the service gave no valid snapshot",
+        else => "the service gave no snapshot",
+    };
 }
 
 /// The folder of the store of signed guest images (`ztcl::vm image`):

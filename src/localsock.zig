@@ -7,7 +7,9 @@
 //! connect (a connect needs the right to write the file). On Windows it
 //! is a named pipe with a DACL that names only the user, and it rejects
 //! remote clients (`localsock_windows.zig`). Neither form listens on a
-//! network.
+//! network. On both, `Listener.accept` drops a client of another user,
+//! and `connect` gives error.Unsafe for a server of another user, before
+//! the caller sends a byte.
 //!
 //! A wait has a timeout in milliseconds, so the thread of a server can
 //! check a stop flag: `Listener.accept` and `Conn.wait` return null or
@@ -38,6 +40,7 @@ pub const readSecret = impl.readSecret;
 pub const remove = impl.remove;
 pub const pid = impl.pid;
 pub const privateDir = impl.privateDir;
+pub const checkDir = impl.checkDir;
 
 /// Writes all of `bytes` to `c`.
 pub fn writeAll(c: *Conn, bytes: []const u8) Error!void {
