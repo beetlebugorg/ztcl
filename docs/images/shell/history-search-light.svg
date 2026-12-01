@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 848 210" width="848" height="210" role="img">
+<rect width="848" height="210" rx="6" fill="#f7f3ea"/>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" xml:space="preserve">
+<rect x="10" y="10" width="828" height="19" fill="#d3e3ef"/>
+<text x="28" y="24" fill="#d06a00" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">l</text>
+<text x="37" y="24" fill="#2b2a27" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold">sort</text>
+<text x="82" y="24" fill="#2b2a27" textLength="72" lengthAdjust="spacingAndGlyphs" font-weight="bold">-integer</text>
+<text x="163" y="24" fill="#d06a00" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">-</text>
+<text x="172" y="24" fill="#2b2a27" textLength="90" lengthAdjust="spacingAndGlyphs" font-weight="bold">decreasing</text>
+<text x="271" y="24" fill="#d06a00" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">[</text>
+<text x="280" y="24" fill="#2b2a27" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold">dict</text>
+<text x="325" y="24" fill="#2b2a27" textLength="54" lengthAdjust="spacingAndGlyphs" font-weight="bold">values</text>
+<text x="388" y="24" fill="#2b2a27" textLength="72" lengthAdjust="spacingAndGlyphs" font-weight="bold">$counts]</text>
+<text x="640" y="24" fill="#a39d8f" textLength="36" lengthAdjust="spacingAndGlyphs">here</text>
+<text x="685" y="24" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="703" y="24" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">2</text>
+<text x="721" y="24" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">h</text>
+<rect x="10" y="29" width="828" height="19" fill="#ebe5d6"/>
+<text x="28" y="43" fill="#d06a00" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">l</text>
+<text x="37" y="43" fill="#2b2a27" textLength="54" lengthAdjust="spacingAndGlyphs">search</text>
+<text x="100" y="43" fill="#2b2a27" textLength="36" lengthAdjust="spacingAndGlyphs">-all</text>
+<text x="145" y="43" fill="#2b2a27" textLength="63" lengthAdjust="spacingAndGlyphs">-inline</text>
+<text x="217" y="43" fill="#2b2a27" textLength="54" lengthAdjust="spacingAndGlyphs">$words</text>
+<text x="280" y="43" fill="#2b2a27" textLength="27" lengthAdjust="spacingAndGlyphs">*a*</text>
+<text x="640" y="43" fill="#a39d8f" textLength="36" lengthAdjust="spacingAndGlyphs">here</text>
+<text x="685" y="43" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="703" y="43" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">2</text>
+<text x="721" y="43" fill="#a39d8f" textLength="27" lengthAdjust="spacingAndGlyphs">min</text>
+<rect x="10" y="48" width="828" height="19" fill="#ebe5d6"/>
+<text x="28" y="62" fill="#d06a00" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">d</text>
+<text x="37" y="62" fill="#2b2a27" textLength="27" lengthAdjust="spacingAndGlyphs">ict</text>
+<text x="73" y="62" fill="#2b2a27" textLength="27" lengthAdjust="spacingAndGlyphs">for</text>
+<text x="109" y="62" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">{k</text>
+<text x="136" y="62" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">v}</text>
+<text x="163" y="62" fill="#2b2a27" textLength="63" lengthAdjust="spacingAndGlyphs">$counts</text>
+<text x="235" y="62" fill="#2b2a27" textLength="45" lengthAdjust="spacingAndGlyphs">{puts</text>
+<text x="289" y="62" fill="#2b2a27" textLength="27" lengthAdjust="spacingAndGlyphs">"$k</text>
+<text x="325" y="62" fill="#2b2a27" textLength="36" lengthAdjust="spacingAndGlyphs">$v"}</text>
+<text x="640" y="62" fill="#a39d8f" textLength="54" lengthAdjust="spacingAndGlyphs">~/proj</text>
+<text x="703" y="62" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="721" y="62" fill="#a39d8f" textLength="81" lengthAdjust="spacingAndGlyphs">yesterday</text>
+<rect x="10" y="67" width="828" height="19" fill="#ebe5d6"/>
+<text x="28" y="81" fill="#d06a00" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">l</text>
+<text x="37" y="81" fill="#2b2a27" textLength="27" lengthAdjust="spacingAndGlyphs">map</text>
+<text x="73" y="81" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">w</text>
+<text x="91" y="81" fill="#2b2a27" textLength="54" lengthAdjust="spacingAndGlyphs">$words</text>
+<text x="154" y="81" fill="#2b2a27" textLength="63" lengthAdjust="spacingAndGlyphs">{string</text>
+<text x="226" y="81" fill="#2b2a27" textLength="54" lengthAdjust="spacingAndGlyphs">length</text>
+<text x="289" y="81" fill="#2b2a27" textLength="27" lengthAdjust="spacingAndGlyphs">$w}</text>
+<text x="640" y="81" fill="#a39d8f" textLength="54" lengthAdjust="spacingAndGlyphs">global</text>
+<text x="703" y="81" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="721" y="81" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">3</text>
+<text x="739" y="81" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">d</text>
+<rect x="10" y="86" width="828" height="19" fill="#ebe5d6"/>
+<text x="28" y="100" fill="#d06a00" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">l</text>
+<text x="37" y="100" fill="#2b2a27" textLength="54" lengthAdjust="spacingAndGlyphs">length</text>
+<text x="100" y="100" fill="#2b2a27" textLength="45" lengthAdjust="spacingAndGlyphs">[glob</text>
+<text x="154" y="100" fill="#2b2a27" textLength="99" lengthAdjust="spacingAndGlyphs">-nocomplain</text>
+<text x="262" y="100" fill="#2b2a27" textLength="54" lengthAdjust="spacingAndGlyphs">*.tcl]</text>
+<text x="640" y="100" fill="#a39d8f" textLength="54" lengthAdjust="spacingAndGlyphs">global</text>
+<text x="703" y="100" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="721" y="100" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">5</text>
+<text x="739" y="100" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">d</text>
+<rect x="10" y="105" width="828" height="19" fill="#ebe5d6"/>
+<rect x="10" y="124" width="828" height="19" fill="#ebe5d6"/>
+<text x="19" y="138" fill="#a39d8f" textLength="63" lengthAdjust="spacingAndGlyphs">history</text>
+<text x="91" y="138" fill="#2b2a27" textLength="27" lengthAdjust="spacingAndGlyphs" font-weight="bold">ldi</text>
+<rect x="118" y="126" width="2" height="17" fill="#2f6f9f"/>
+<text x="163" y="138" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">5</text>
+<text x="181" y="138" fill="#a39d8f" textLength="18" lengthAdjust="spacingAndGlyphs">of</text>
+<text x="208" y="138" fill="#a39d8f" textLength="45" lengthAdjust="spacingAndGlyphs">1,284</text>
+<text x="262" y="138" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="280" y="138" fill="#a39d8f" textLength="36" lengthAdjust="spacingAndGlyphs">this</text>
+<text x="325" y="138" fill="#a39d8f" textLength="54" lengthAdjust="spacingAndGlyphs">folder</text>
+<text x="388" y="138" fill="#a39d8f" textLength="45" lengthAdjust="spacingAndGlyphs">first</text>
+<rect x="10" y="143" width="828" height="19" fill="#ebe5d6"/>
+<text x="19" y="157" fill="#2f6f9f" textLength="18" lengthAdjust="spacingAndGlyphs" font-weight="bold">↑↓</text>
+<text x="46" y="157" fill="#a39d8f" textLength="36" lengthAdjust="spacingAndGlyphs">move</text>
+<text x="100" y="157" fill="#2f6f9f" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">⏎</text>
+<text x="118" y="157" fill="#a39d8f" textLength="27" lengthAdjust="spacingAndGlyphs">put</text>
+<text x="154" y="157" fill="#a39d8f" textLength="18" lengthAdjust="spacingAndGlyphs">in</text>
+<text x="181" y="157" fill="#a39d8f" textLength="27" lengthAdjust="spacingAndGlyphs">the</text>
+<text x="217" y="157" fill="#a39d8f" textLength="54" lengthAdjust="spacingAndGlyphs">editor</text>
+<text x="289" y="157" fill="#2f6f9f" textLength="27" lengthAdjust="spacingAndGlyphs" font-weight="bold">Tab</text>
+<text x="325" y="157" fill="#a39d8f" textLength="36" lengthAdjust="spacingAndGlyphs">this</text>
+<text x="370" y="157" fill="#a39d8f" textLength="54" lengthAdjust="spacingAndGlyphs">folder</text>
+<text x="433" y="157" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">/</text>
+<text x="451" y="157" fill="#a39d8f" textLength="27" lengthAdjust="spacingAndGlyphs">all</text>
+<text x="496" y="157" fill="#2f6f9f" textLength="27" lengthAdjust="spacingAndGlyphs" font-weight="bold">Esc</text>
+<text x="532" y="157" fill="#a39d8f" textLength="36" lengthAdjust="spacingAndGlyphs">back</text>
+<rect x="10" y="162" width="828" height="19" fill="#ebe5d6"/>
+<text x="10" y="195" fill="#2f6f9f" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">%</text>
+<text x="28" y="195" fill="#a39d8f" textLength="45" lengthAdjust="spacingAndGlyphs">lsort</text>
+<text x="82" y="195" fill="#a39d8f" textLength="72" lengthAdjust="spacingAndGlyphs">-integer</text>
+<text x="163" y="195" fill="#a39d8f" textLength="99" lengthAdjust="spacingAndGlyphs">-decreasing</text>
+<text x="271" y="195" fill="#a39d8f" textLength="45" lengthAdjust="spacingAndGlyphs">[dict</text>
+<text x="325" y="195" fill="#a39d8f" textLength="54" lengthAdjust="spacingAndGlyphs">values</text>
+<text x="388" y="195" fill="#a39d8f" textLength="72" lengthAdjust="spacingAndGlyphs">$counts]</text>
+<text x="631" y="195" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">◔</text>
+<text x="649" y="195" fill="#a39d8f" textLength="45" lengthAdjust="spacingAndGlyphs">12.4k</text>
+<text x="703" y="195" fill="#a39d8f" textLength="18" lengthAdjust="spacingAndGlyphs">cu</text>
+<text x="730" y="195" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="748" y="195" fill="#a39d8f" textLength="54" lengthAdjust="spacingAndGlyphs">3.1/64</text>
+<text x="811" y="195" fill="#a39d8f" textLength="18" lengthAdjust="spacingAndGlyphs">MB</text>
+</g>
+</svg>

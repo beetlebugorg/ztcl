@@ -1,0 +1,195 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 848 286" width="848" height="286" role="img">
+<rect width="848" height="286" rx="6" fill="#f7f3ea"/>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" xml:space="preserve">
+<text x="10" y="24" fill="#2f6f9f" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">%</text>
+<text x="28" y="24" fill="#1d5d8a" textLength="27" lengthAdjust="spacingAndGlyphs" font-weight="bold">set</text>
+<text x="64" y="24" fill="#2b2a27" textLength="45" lengthAdjust="spacingAndGlyphs">words</text>
+<text x="118" y="24" fill="#9a4b1c" textLength="54" lengthAdjust="spacingAndGlyphs">{alpha</text>
+<text x="181" y="24" fill="#9a4b1c" textLength="36" lengthAdjust="spacingAndGlyphs">beta</text>
+<text x="226" y="24" fill="#9a4b1c" textLength="54" lengthAdjust="spacingAndGlyphs">gamma}</text>
+<text x="10" y="43" fill="#2b2a27" textLength="45" lengthAdjust="spacingAndGlyphs">alpha</text>
+<text x="64" y="43" fill="#2b2a27" textLength="36" lengthAdjust="spacingAndGlyphs">beta</text>
+<text x="109" y="43" fill="#2b2a27" textLength="45" lengthAdjust="spacingAndGlyphs">gamma</text>
+<text x="676" y="43" fill="#a39d8f" textLength="36" lengthAdjust="spacingAndGlyphs">list</text>
+<text x="721" y="43" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="739" y="43" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">3</text>
+<text x="757" y="43" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="775" y="43" fill="#a39d8f" textLength="27" lengthAdjust="spacingAndGlyphs">0.1</text>
+<text x="811" y="43" fill="#a39d8f" textLength="18" lengthAdjust="spacingAndGlyphs">ms</text>
+<text x="10" y="62" fill="#2f6f9f" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">%</text>
+<text x="28" y="62" fill="#1d5d8a" textLength="63" lengthAdjust="spacingAndGlyphs" font-weight="bold">llength</text>
+<text x="100" y="62" fill="#2e7d4f" textLength="54" lengthAdjust="spacingAndGlyphs">$words</text>
+<text x="10" y="81" fill="#8a3fa0" textLength="9" lengthAdjust="spacingAndGlyphs">3</text>
+<text x="685" y="81" fill="#a39d8f" textLength="27" lengthAdjust="spacingAndGlyphs">int</text>
+<text x="721" y="81" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="739" y="81" fill="#a39d8f" textLength="36" lengthAdjust="spacingAndGlyphs">0.02</text>
+<text x="784" y="81" fill="#a39d8f" textLength="18" lengthAdjust="spacingAndGlyphs">ms</text>
+<rect x="190" y="86" width="9" height="19" fill="#b3261e"/>
+<text x="10" y="100" fill="#2f6f9f" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">%</text>
+<text x="28" y="100" fill="#1d5d8a" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold">proc</text>
+<text x="73" y="100" fill="#2b2a27" textLength="45" lengthAdjust="spacingAndGlyphs">count</text>
+<text x="127" y="100" fill="#6b675e" textLength="54" lengthAdjust="spacingAndGlyphs">{path}</text>
+<text x="190" y="100" fill="#f7f3ea" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">{</text>
+<text x="631" y="100" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">◔</text>
+<text x="649" y="100" fill="#a39d8f" textLength="45" lengthAdjust="spacingAndGlyphs">12.4k</text>
+<text x="703" y="100" fill="#a39d8f" textLength="18" lengthAdjust="spacingAndGlyphs">cu</text>
+<text x="730" y="100" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="748" y="100" fill="#a39d8f" textLength="54" lengthAdjust="spacingAndGlyphs">3.1/64</text>
+<text x="811" y="100" fill="#a39d8f" textLength="18" lengthAdjust="spacingAndGlyphs">MB</text>
+<text x="28" y="119" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="82" y="119" fill="#8a857a" textLength="9" lengthAdjust="spacingAndGlyphs">#</text>
+<text x="100" y="119" fill="#8a857a" textLength="45" lengthAdjust="spacingAndGlyphs">lines</text>
+<text x="154" y="119" fill="#8a857a" textLength="18" lengthAdjust="spacingAndGlyphs">of</text>
+<text x="181" y="119" fill="#8a857a" textLength="9" lengthAdjust="spacingAndGlyphs">a</text>
+<text x="199" y="119" fill="#8a857a" textLength="36" lengthAdjust="spacingAndGlyphs">file</text>
+<text x="28" y="138" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="82" y="138" fill="#1d5d8a" textLength="27" lengthAdjust="spacingAndGlyphs" font-weight="bold">set</text>
+<text x="118" y="138" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">f</text>
+<text x="136" y="138" fill="#6b675e" textLength="9" lengthAdjust="spacingAndGlyphs">[</text>
+<text x="145" y="138" fill="#1d5d8a" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold">open</text>
+<text x="190" y="138" fill="#2e7d4f" textLength="45" lengthAdjust="spacingAndGlyphs">$path</text>
+<text x="235" y="138" fill="#6b675e" textLength="9" lengthAdjust="spacingAndGlyphs">]</text>
+<text x="28" y="157" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="82" y="157" fill="#1d5d8a" textLength="27" lengthAdjust="spacingAndGlyphs" font-weight="bold">set</text>
+<text x="118" y="157" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">n</text>
+<text x="136" y="157" fill="#8a3fa0" textLength="9" lengthAdjust="spacingAndGlyphs">0</text>
+<rect x="334" y="162" width="9" height="19" fill="#d3e3ef"/>
+<text x="28" y="176" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="82" y="176" fill="#1d5d8a" textLength="45" lengthAdjust="spacingAndGlyphs" font-weight="bold">while</text>
+<text x="136" y="176" fill="#6b675e" textLength="18" lengthAdjust="spacingAndGlyphs">{[</text>
+<text x="154" y="176" fill="#1d5d8a" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold">gets</text>
+<text x="199" y="176" fill="#2e7d4f" textLength="18" lengthAdjust="spacingAndGlyphs">$f</text>
+<text x="226" y="176" fill="#2b2a27" textLength="36" lengthAdjust="spacingAndGlyphs">line</text>
+<text x="262" y="176" fill="#6b675e" textLength="9" lengthAdjust="spacingAndGlyphs">]</text>
+<text x="280" y="176" fill="#2b2a27" textLength="18" lengthAdjust="spacingAndGlyphs">&gt;=</text>
+<text x="307" y="176" fill="#8a3fa0" textLength="9" lengthAdjust="spacingAndGlyphs">0</text>
+<text x="316" y="176" fill="#6b675e" textLength="9" lengthAdjust="spacingAndGlyphs">}</text>
+<text x="334" y="176" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">{</text>
+<rect x="172" y="181" width="9" height="19" fill="#2b2a27"/>
+<text x="28" y="195" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="118" y="195" fill="#1d5d8a" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold">incr</text>
+<text x="163" y="195" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">n</text>
+<rect x="82" y="200" width="9" height="19" fill="#d3e3ef"/>
+<text x="28" y="214" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="82" y="214" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">}</text>
+<text x="28" y="233" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="82" y="233" fill="#1d5d8a" textLength="45" lengthAdjust="spacingAndGlyphs" font-weight="bold">close</text>
+<text x="136" y="233" fill="#2e7d4f" textLength="18" lengthAdjust="spacingAndGlyphs">$f</text>
+<text x="154" y="233" fill="#2b2a27" textLength="9" lengthAdjust="spacingAndGlyphs">;</text>
+<text x="172" y="233" fill="#1d5d8a" textLength="54" lengthAdjust="spacingAndGlyphs" font-weight="bold">return</text>
+<text x="235" y="233" fill="#2e7d4f" textLength="18" lengthAdjust="spacingAndGlyphs">$n</text>
+<rect x="10" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="19" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="28" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="37" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="46" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="55" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="64" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="73" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="82" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="91" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="100" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="109" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="118" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="127" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="136" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="145" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="154" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="163" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="172" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="181" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="190" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="199" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="208" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="217" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="226" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="235" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="244" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="253" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="262" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="271" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="280" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="289" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="298" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="307" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="316" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="325" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="334" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="343" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="352" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="361" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="370" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="379" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="388" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="397" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="406" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="415" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="424" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="433" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="442" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="451" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="460" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="469" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="478" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="487" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="496" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="505" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="514" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="523" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="532" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="541" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="550" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="559" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="568" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="577" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="586" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="595" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="604" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="613" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="622" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="631" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="640" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="649" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="658" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="667" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="676" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="685" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="694" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="703" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="712" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="721" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="730" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="739" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="748" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="757" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="766" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="775" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="784" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="793" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="802" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="811" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="820" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="829" y="247" width="9" height="1" fill="#a39d8f"/>
+<rect x="19" y="257" width="9" height="19" fill="#b3261e"/>
+<text x="19" y="271" fill="#f7f3ea" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">{</text>
+<text x="37" y="271" fill="#9a6a00" textLength="18" lengthAdjust="spacingAndGlyphs">of</text>
+<text x="64" y="271" fill="#9a6a00" textLength="36" lengthAdjust="spacingAndGlyphs">line</text>
+<text x="109" y="271" fill="#9a6a00" textLength="9" lengthAdjust="spacingAndGlyphs">1</text>
+<text x="127" y="271" fill="#9a6a00" textLength="27" lengthAdjust="spacingAndGlyphs">has</text>
+<text x="163" y="271" fill="#9a6a00" textLength="18" lengthAdjust="spacingAndGlyphs">no</text>
+<text x="190" y="271" fill="#9a6a00" textLength="45" lengthAdjust="spacingAndGlyphs">close</text>
+<text x="244" y="271" fill="#9a6a00" textLength="27" lengthAdjust="spacingAndGlyphs">yet</text>
+<text x="289" y="271" fill="#2f6f9f" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">⏎</text>
+<text x="307" y="271" fill="#a39d8f" textLength="27" lengthAdjust="spacingAndGlyphs">new</text>
+<text x="343" y="271" fill="#a39d8f" textLength="36" lengthAdjust="spacingAndGlyphs">line</text>
+<text x="388" y="271" fill="#a39d8f" textLength="45" lengthAdjust="spacingAndGlyphs">until</text>
+<text x="442" y="271" fill="#a39d8f" textLength="27" lengthAdjust="spacingAndGlyphs">the</text>
+<text x="478" y="271" fill="#a39d8f" textLength="63" lengthAdjust="spacingAndGlyphs">command</text>
+<text x="550" y="271" fill="#a39d8f" textLength="18" lengthAdjust="spacingAndGlyphs">is</text>
+<text x="577" y="271" fill="#a39d8f" textLength="45" lengthAdjust="spacingAndGlyphs">whole</text>
+<text x="640" y="271" fill="#2f6f9f" textLength="45" lengthAdjust="spacingAndGlyphs" font-weight="bold">Alt-⏎</text>
+<text x="694" y="271" fill="#a39d8f" textLength="54" lengthAdjust="spacingAndGlyphs">always</text>
+<text x="757" y="271" fill="#a39d8f" textLength="9" lengthAdjust="spacingAndGlyphs">a</text>
+<text x="775" y="271" fill="#a39d8f" textLength="36" lengthAdjust="spacingAndGlyphs">line</text>
+</g>
+</svg>

@@ -119,6 +119,8 @@ pub const wasmbundle = @import("wasmbundle.zig");
 /// The command table of the reference, for `ztcl doc`.
 pub const reftable = @import("shell/reftable.zig");
 pub const shell = @import("shell/shell.zig");
+/// The pictures of the design of the shell (`ztcl --shell-shots DIR`).
+pub const shell_design = @import("shell/design.zig");
 pub const shell_term = if (@import("builtin").os.tag == .freestanding) @import("shell/term_web.zig") else @import("shell/term.zig");
 /// The JSON parser, for the tools of the JSON module.
 pub const json = struct {
@@ -213,6 +215,7 @@ test {
     _ = topcmd;
     _ = topui;
     _ = @import("listsort.zig");
+    _ = shell_design;
     _ = @import("tui/screen.zig");
     _ = @import("tui/app.zig");
     _ = @import("tui/widgets.zig");
