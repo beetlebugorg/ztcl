@@ -215,6 +215,7 @@ test {
     _ = motion;
     _ = audio;
     _ = @import("audio/cmd.zig");
+    _ = @import("audio/tempo.zig");
     _ = @import("audio/engine.zig");
     _ = @import("audio/sound.zig");
     _ = device_fake;
