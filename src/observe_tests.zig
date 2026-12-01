@@ -508,6 +508,9 @@ test "observe: the section of an embedder is data in the snapshot, with a limit"
     try testing.expectError(error.NotObject, s.publish("[1]"));
     try testing.expectError(error.NotObject, s.publish("{\"a\":1}, \"nodes\":[]}"));
     try testing.expectError(error.NotObject, s.publish("{\"a\":"));
+    // A raw line break would end the line of the snapshot early.
+    try testing.expectError(error.NotObject, s.publish("{\"a\":1,\n\"b\":2}"));
+    try testing.expectError(error.NotObject, s.publish("{\"a\":1,\r\"b\":2}"));
     const big = try a.alloc(u8, observe.max_section + 1);
     @memset(big, ' ');
     big[0] = '{';
