@@ -54,6 +54,7 @@ systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -- <command>
 | `node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm` | Compares the point procs of the wasm library with the native `Program.run`. Build with `zig build wasm-simd point-rt` first. |
 | `node tools/point-wasm-bench.mjs --check` | Compares the speed of compiled point procs with the native `Program.run`. Build with `zig build point-rt` first. |
 | `tools/jit-perf.sh --check off` | Checks that the interpreter did not slow down. |
+| `ln -sf ztcl zig-out/bin/tclsh; zig-out/bin/tclsh tools/gate.tcl` | Runs the gate of the coordinator: each check that a change must pass before its merge, with one line for each check and the logs in `gate-logs/`. `--list` gives the checks, and `--only A,B` runs a part. |
 | `zig run tools/modmap.zig` | Prints the module map of `src/`: the imports, the importers, and the tests of each file, the cycles, and the layering breaks (`docs/dev/architecture.md`). |
 
 ## Rules

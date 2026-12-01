@@ -20,3 +20,4 @@ __pycache__/
 # The builds of the Rust examples of the device APIs.
 examples/wasm/device-rust/*/target/
 examples/wasm/device-rust/*/Cargo.lock
+gate-logs/
