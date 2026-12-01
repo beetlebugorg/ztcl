@@ -20,7 +20,7 @@ out=${OUT:-$here/out}
 mkdir -p "$work" "$out"
 cd "$work"
 
-curl -fsSLO "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-$KERNEL.tar.xz"
+curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-$KERNEL.tar.xz"
 printf '%s  %s\n' "$KERNEL_SHA" "linux-$KERNEL.tar.xz" | sha256sum -c
 tar xf "linux-$KERNEL.tar.xz"
 

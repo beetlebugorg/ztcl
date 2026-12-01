@@ -51,7 +51,7 @@ jobs:
       - name: Build tclsh 8.6.16
         if: inputs.site
         run: |
-          curl -fsSL -o tcl.tar.gz https://prdownloads.sourceforge.net/tcl/tcl8.6.16-src.tar.gz
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o tcl.tar.gz https://prdownloads.sourceforge.net/tcl/tcl8.6.16-src.tar.gz
           tar xzf tcl.tar.gz
           cd tcl8.6.16/unix && ./configure --prefix="$HOME/tcl" >/dev/null && make -j4 >/dev/null && make install >/dev/null
       - name: Turn on perf
