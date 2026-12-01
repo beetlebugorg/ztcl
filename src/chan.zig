@@ -1199,6 +1199,50 @@ fn partialTail(raw: []const u8) usize {
     return 0;
 }
 
+/// The span of the bytes of `raw` that `read` gives for `n` characters:
+/// a count of characters after the translation of the line ends and the
+/// decoding of UTF-8, as in Tcl. CR LF in `auto` and `crlf` is one
+/// character. `more` is true when the span stops at a CR or at the start
+/// of a character whose next bytes have not come yet, and the data has
+/// no end (`at_eof` false): the next byte decides what the CR is.
+const CharSpan = struct { end: usize, chars: usize, more: bool };
+
+fn charSpan(c: *const Channel, raw: []const u8, n: usize, at_eof: bool) CharSpan {
+    var i: usize = 0;
+    var k: usize = 0;
+    while (i < raw.len and k < n) : (k += 1) {
+        const b = raw[i];
+        if (b == '\r' and (c.input == .auto or c.input == .crlf)) {
+            if (i + 1 == raw.len and !at_eof) return .{ .end = i, .chars = k, .more = true };
+            i += if (i + 1 < raw.len and raw[i + 1] == '\n') 2 else 1;
+            continue;
+        }
+        if (c.binary or b < 0x80) {
+            i += 1;
+            continue;
+        }
+        const len = std.unicode.utf8ByteSequenceLength(b) catch 1;
+        if (i + len > raw.len) {
+            if (!at_eof) return .{ .end = i, .chars = k, .more = true };
+            i = raw.len;
+            continue;
+        }
+        i += len;
+    }
+    return .{ .end = i, .chars = k, .more = false };
+}
+
+/// True when the read buffer of `c` has fewer than `n` characters for
+/// `read`. A channel with an encoding of `readTable` counts bytes here.
+fn readShort(c: *const Channel, n: usize) bool {
+    const raw = c.rbuf.items[c.rpos..];
+    // Each character has at least one byte, so fewer bytes than n are
+    // short with no scan.
+    if (c.enc != null or raw.len < n) return raw.len < n;
+    const r = charSpan(c, raw, n, c.hit_eof);
+    return r.chars < n or r.more;
+}
+
 fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var args = argv[1..];
     var nonl = false;
@@ -1220,7 +1264,7 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         want = @intCast(n);
     }
     if (want == null and c.blocking) try reserveRest(it, c);
-    while (want == null or c.rbuf.items.len - c.rpos < want.?) {
+    while (want == null or readShort(c, want.?)) {
         if (!try fill(it, c)) break;
         // A channel that does not block stops at a short read, as Tcl
         // does: a read that left free space in the buffer. The end of
@@ -1230,7 +1274,12 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (c.enc) |e| return readTable(it, c, e, want, nonl);
     var raw = c.rbuf.items[c.rpos..];
     if (want) |n| {
-        if (raw.len > n) raw = raw[0..n] else c.at_eof = c.hit_eof;
+        const r = charSpan(c, raw, n, c.hit_eof);
+        if (r.end < raw.len) {
+            raw = raw[0..r.end];
+            // A CR or a part of a character waits for its next byte.
+            if (r.more) c.blocked = true;
+        } else c.at_eof = c.hit_eof;
     } else c.at_eof = c.hit_eof;
     if (!c.binary and !c.hit_eof) {
         // The first bytes of a character with no end yet stay in the
