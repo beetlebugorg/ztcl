@@ -736,6 +736,18 @@ pub fn build(b: *std.Build) void {
     census_run.addPassthruArgs();
     b.step("jit-census", "Count the loops that tier 2 can compile").dependOn(&census_run.step);
 
+    // A sample disk of the writers of boot images, for the checks of the
+    // tools of the system (tests/image-writers.sh).
+    const image_exe = b.addExecutable(.{ .name = "image-sample", .root_module = b.createModule(.{
+        .root_source_file = b.path("tools/image-sample.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "ztcl", .module = ztcl }},
+    }) });
+    const image_run = b.addRunArtifact(image_exe);
+    image_run.addPassthruArgs();
+    b.step("image-sample", "Write a sample boot disk of the image writers: zig build image-sample -- OUT").dependOn(&image_run.step);
+
     // The differential fuzzer of the JIT. It uses the mode of -Doptimize.
     const fuzz_exe = b.addExecutable(.{ .name = "jit-fuzz", .root_module = b.createModule(.{
         .root_source_file = b.path("tools/jit-fuzz.zig"),
