@@ -145,9 +145,14 @@ jobs:
           KERNEL=gk-bzImage tools/vm-guest/test-kvm.sh tools/vm-guest/out
           KERNEL=gk-vmlinux tools/vm-guest/test-kvm.sh tools/vm-guest/out
 
-  # The manifest with the test key, for each run.
+  # The manifest with the test key, for each run. It runs when a KVM test
+  # of the guest job fails too: the guest job uploads its artifacts before
+  # those tests, so one failure there does not hide the boot test of the
+  # release (test-kvm-image, with the tools disk). The release job below
+  # still needs each test of the guest job.
   manifest-test:
     needs: guest
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
