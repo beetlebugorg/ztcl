@@ -13,7 +13,7 @@ command ztcl::audio {
 
         The services come from `Interp.device_host` of the embedder, which ztk fills on Android and iOS. A host with no service for a subcommand, as the `ztcl` program on a desktop, gives the error `ZTCL AUDIO UNAVAILABLE`.
 
-        The audio engine (docs/dev/audio-engine.md) mixes sounds in ztcl with its own clock of frames: `configure`, `cget`, `load`, `unload`, `play` of a sound, `stop` of a voice, `position`, `render`, and `info`. Its ids behave as the ids of `after`: `sound1`, `voice2`. Its device `offline` needs no host, and `render` gives the bytes of the sound, the same on each platform.
+        The audio engine (docs/dev/audio-engine.md) mixes sounds in ztcl with its own clock of frames: `configure`, `cget`, `load`, `unload`, `play` of a sound, `pattern`, `tempo`, `stop` of a voice or a pattern, `position`, `render`, and `info`. Its ids behave as the ids of `after`: `sound1`, `voice2`, `pattern3`. Its device `offline` needs no host, and `render` gives the bytes of the sound, the same on each platform.
 
         The examples of this page run with `--allow audio` and no host.
     }
@@ -22,7 +22,7 @@ command ztcl::audio {
     see {ztcl::device}
     example {catch {ztcl::audio play -data RIFF} msg opts; list $msg [dict get $opts -errorcode]} {{audio is not available on this platform} {ZTCL AUDIO UNAVAILABLE}}
     error {ztcl::audio} {wrong # args: should be "ztcl::audio subcommand ?arg ...?"} {TCL WRONGARGS}
-    error {ztcl::audio bogus} {unknown or ambiguous subcommand "bogus": must be cget, configure, info, load, play, position, render, session, stop, unload, or volume} {TCL LOOKUP SUBCOMMAND}
+    error {ztcl::audio bogus} {unknown or ambiguous subcommand "bogus": must be cget, configure, info, load, pattern, play, position, render, session, stop, tempo, unload, or volume} {TCL LOOKUP SUBCOMMAND}
 
     subcommand session {
         synopsis {ztcl::audio session ?KIND?}
@@ -64,15 +64,152 @@ command ztcl::audio {
         error {ztcl::audio play sound9} {sound "sound9" doesn't exist} {TCL LOOKUP AUDIO sound9}
     }
 
+    subcommand pattern {
+        synopsis {ztcl::audio pattern TRACKS ?OPTION VALUE ...?}
+        summary {Starts a pattern of steps in the sequencer of the audio engine.}
+        flags {--allow audio,event}
+        description {
+            Starts a pattern and gives its id, such as `pattern3`. The engine plays each hit at its exact frame. Its clock has 960 ticks for each quarter note, and its math of time uses integers only, so a pattern keeps its time over each length of play, and each platform gives the same frames.
+
+            TRACKS is a list of `SOUND STEPS` pairs, as a dict. SOUND is an id of `ztcl::audio load`, or a list `SOUND ?-choke GROUP? ?-gain G? ?-pan P?`. `-choke` puts the hits of the track in a choke group (1 to 65535), the same groups as `play -choke`, so an open and a closed hi-hat stop each other. `-gain` (0 to 1, 1 by default) scales each hit of the track, and `-pan` (-1 to 1, 0 by default) places it.
+
+            STEPS is a list with one element for each step: `X` (an accent, gain 1), `x` (a hit at the gain of `-accent`), `.` (a rest), a gain from 0 to 1, or a list `{X TICKS}`: the hit and its offset of 0 to 959 ticks after its place on the grid. A track of fewer steps than a bar repeats. A track can also hold the steps of several whole bars. The cycle of the pattern is its longest track, and one bar at least. A shorter track starts again at the start of each cycle.
+
+            `-command` runs SCRIPT from the event loop at the first step of each beat, with a dict appended: `bar` (0 or less in a count-in), `beat`, `step` (the step in the bar, from 1), `accent` (1 when a hit of the step is an accent), `muted` (1 in a muted bar of `-gap`), and `frame`. The script runs late by design. Use it for the screen, and `position` for the time.
+
+            At most 16 patterns play at once, each with at most 64 tracks of at most 256 steps. The tracks count in the memory limit of the interpreter. A pattern ends at `stop`, or after the bars of `-loop`; the voices of its hits play to their end.
+        }
+        returns {The id of the pattern.}
+        see {{ztcl::audio tempo} {ztcl::audio stop} {ztcl::audio configure} {ztcl::audio position}}
+        example {ztcl::audio configure -device offline; set s [ztcl::audio load -wave square -freq 1500 -length 30]; ztcl::audio pattern [list $s {X x x x}] -tempo 96} {pattern2}
+        example {set ::b {}; ztcl::audio pattern [list $s {X x}] -meter 2/4 -command {lappend ::b}; ztcl::audio render 700; update; set ::b} {{bar 1 beat 1 step 1 accent 1 muted 0 frame 0} {bar 1 beat 2 step 2 accent 0 muted 0 frame 24000}} -note {Two beats of 120 BPM in 0.7 seconds at 48 kHz.}
+        error {ztcl::audio pattern [list sound1 {X y}]} {bad step "y": must be X, x, ., a gain from 0 to 1, or {X TICKS}} NONE
+        error {ztcl::audio pattern [list sound1 {X x x x x x}]} {bad track of 6 steps: a track longer than a bar has whole bars of 4 steps} {ZTCL AUDIO VALUE}
+        error {ztcl::audio pattern [list sound9 x]} {sound "sound9" doesn't exist} {TCL LOOKUP AUDIO sound9}
+        error {ztcl::audio pattern [list sound1 [lrepeat 300 x]]} {too many steps in a track: at most 256} {ZTCL AUDIO LIMIT}
+        error {ztcl::audio pattern} {wrong # args: should be "ztcl::audio pattern tracks ?option value ...?"} {TCL WRONGARGS}
+
+        option -tempo {
+            type number
+            value BPM
+            default 120
+            summary {The tempo in beats a minute, 20 to 400.}
+            description {The beat is the note of the denominator of `-meter`, as musicians count: 7/8 at 210 is 210 eighth notes a minute. `ztcl::audio tempo` changes it at once, at a bar, or at a frame.}
+            example {ztcl::audio cget [ztcl::audio pattern [list $s x] -tempo 90] -tempo} {90}
+            error {ztcl::audio pattern [list $s x] -tempo 500} {bad tempo "500": must be 20 to 400} {ZTCL AUDIO VALUE}
+        }
+        option -meter {
+            type text
+            value N/D
+            default 4/4
+            summary {The beats of a bar and the note of a beat.}
+            description {N is 1 to 32, and D is 1, 2, 4, 8, 16, or 32. A beat has 3840 / D ticks.}
+            example {ztcl::audio cget [ztcl::audio pattern [list $s {X x x}] -meter 3/4] -meter} {3/4}
+            error {ztcl::audio pattern [list $s x] -meter 5/3} {bad meter "5/3": must be N/D with N from 1 to 32 and D 1, 2, 4, 8, 16, or 32} {ZTCL AUDIO VALUE}
+        }
+        option -subdivision {
+            type integer
+            value N
+            default 1
+            summary {The steps of a beat: 2 for eighths, 4 for sixteenths.}
+            description {N is 1 to 16, and divides the ticks of a beat, so each step has a whole count of ticks.}
+            example {ztcl::audio cget [ztcl::audio pattern [list $s {X x x x x x x x}] -subdivision 2] -subdivision} {2}
+            error {ztcl::audio pattern [list $s x] -subdivision 7} {bad subdivision "7": must divide the 960 ticks of a beat} {ZTCL AUDIO VALUE}
+        }
+        option -swing {
+            type number
+            value S
+            default 0
+            summary {Delays each second step by S of a step, 0 to 0.5.}
+            description {
+                For an off-step ratio r of a pair of steps, S = 2 × (r − 0.5): 0 is straight (r = 0.5), 0.333 a triplet feel (r = 0.667), and 0.5 a hard swing (r = 0.75). With `-subdivision 4` the steps of a beat land at 0, 1/4 + S/4, 1/2, and 3/4 + S/4 of the beat. The delay is rounded to a whole tick.
+            }
+            example {ztcl::audio cget [ztcl::audio pattern [list $s {X x x x x x x x}] -subdivision 2 -swing 0.333] -swing} {0.333}
+            error {ztcl::audio pattern [list $s x] -swing 0.6} {bad swing "0.6": must be 0 to 0.5} {ZTCL AUDIO VALUE}
+        }
+        option -accent {
+            type number
+            value G
+            default 0.6
+            summary {The gain of a step `x`, 0 to 1.}
+            description {A step `X` has the gain 1, and a step `x` the gain G. A count-in plays its first beat at gain 1 and the others at G.}
+            example {ztcl::audio cget [ztcl::audio pattern [list $s {X x}] -accent 0.4] -accent} {0.4}
+            error {ztcl::audio pattern [list $s x] -accent 2} {bad accent "2": must be 0 to 1} {ZTCL AUDIO VALUE}
+        }
+        option -loop {
+            type integer
+            value BARS
+            default 0
+            summary {The bars to play, or 0 to play until `stop`.}
+            description {The pattern ends at the start of bar BARS + 1. The bars of `-countin` are not in the count.}
+            example {set p [ztcl::audio pattern [list $s x] -loop 1]; ztcl::audio render 2100; expr {$p in [ztcl::audio info]}} {0}
+            error {ztcl::audio pattern [list $s x] -loop -1} {bad loop "-1": must be 0 to 1000000} {ZTCL AUDIO VALUE}
+        }
+        option -gap {
+            type list
+            value {{PLAY MUTE}}
+            default {{}}
+            summary {Plays PLAY bars, then mutes MUTE bars, and again.}
+            description {A muted bar plays no hit, and posts its beats with `muted 1`. `position` gives `muted 1` in it. An empty list plays each bar. PLAY is 1 to 1000, and MUTE 0 to 1000.}
+            example {set p [ztcl::audio pattern [list $s x] -gap {1 1}]; ztcl::audio render 2100; ztcl::audio position $p} {bar 2 beat 1 step 1 muted 1}
+            error {ztcl::audio pattern [list $s x] -gap {1 2 3}} {bad gap "1 2 3": must be {} or {PLAY MUTE}} {ZTCL AUDIO VALUE}
+        }
+        option -countin {
+            type integer
+            value BARS
+            default 0
+            summary {Plays BARS bars of the beat before bar 1, 0 to 16.}
+            description {A count-in bar plays the sound of the first track on each beat. Its bars have the numbers 0 and less.}
+            example {set p [ztcl::audio pattern [list $s x] -countin 1]; ztcl::audio position $p} {bar 0 beat 1 step 1 muted 0}
+            error {ztcl::audio pattern [list $s x] -countin 20} {bad count-in "20": must be 0 to 16} {ZTCL AUDIO VALUE}
+        }
+        option -in {
+            type number
+            value MS
+            summary {Starts the pattern MS milliseconds from now.}
+            description {With neither `-in` nor `-at`, the pattern starts at the frame of now. `-at FRAME` starts it at that frame of the clock of the engine.}
+            example {set p [ztcl::audio pattern [list $s x] -in 1000]; ztcl::audio render 500; ztcl::audio position $p} {bar 1 beat 1 step 1 muted 0}
+            error {ztcl::audio pattern [list $s x] -at -1} {bad frame "-1": must be 0 or more} {ZTCL AUDIO VALUE}
+        }
+        option -command {
+            type script
+            value SCRIPT
+            summary {Runs SCRIPT at each beat, with the dict of the beat appended.}
+            description {The script runs from the event loop, so it needs `vwait`, `update`, or the event loop of Tk.}
+            example {ztcl::audio cget [ztcl::audio pattern [list $s x] -command {lappend ::b}] -command} {lappend ::b}
+            noerrors {Each script is a valid value.}
+        }
+    }
+
+    subcommand tempo {
+        synopsis {ztcl::audio tempo PATTERN BPM ?-bar N|-at FRAME?}
+        summary {Changes the tempo of a pattern at once, at a bar, or at a frame.}
+        description {
+            With no option, the new tempo starts at once. With `-bar N` it starts exactly on the first step of bar N; a bar that started gives the change at the next step. With `-at FRAME` it starts at the first tick at or after that frame. The position of the pattern stays continuous: the beats after the change are exact at the new tempo. BPM is 20 to 400.
+
+            At most 8 changes of a pattern wait at one time. `cget PATTERN -tempo` gives the tempo that plays now.
+        }
+        returns {An empty string.}
+        see {{ztcl::audio pattern} {ztcl::audio cget}}
+        example {ztcl::audio configure -device offline; set s [ztcl::audio load -wave sine -length 10]; set m [ztcl::audio pattern [list $s {X x x x}] -tempo 96]; ztcl::audio tempo $m 104 -bar 2; ztcl::audio render 2600; ztcl::audio cget $m -tempo} {104} -note {Bar 2 starts at 2.5 seconds at 96 BPM.}
+        example {ztcl::audio tempo $m 90; ztcl::audio cget $m -tempo} {90}
+        error {ztcl::audio tempo pattern9 100} {pattern "pattern9" doesn't exist} {TCL LOOKUP AUDIO pattern9}
+        error {ztcl::audio tempo $m 500} {bad tempo "500": must be 20 to 400} {ZTCL AUDIO VALUE}
+        error {ztcl::audio tempo $m 100 -bar 0} {bad bar "0": must be 1 or more} {ZTCL AUDIO VALUE}
+        error {ztcl::audio tempo $m} {wrong # args: should be "ztcl::audio tempo pattern bpm ?-bar n|-at frame?"} {TCL WRONGARGS}
+    }
+
     subcommand stop {
         synopsis {ztcl::audio stop HANDLE}
         synopsis {ztcl::audio stop VOICE ?-in MS|-at FRAME?}
-        summary {Stops a sound.}
-        description {Stops the sound of HANDLE. Its `-command` runs with `{status stopped}` from the event loop, and a later end from the host runs no script. A handle that ended is no error. A VOICE of the engine stops at once, or `-in MS` from now, or `-at FRAME`, with a fade of 64 frames; a voice that ended is no error, as for `after cancel`.}
+        synopsis {ztcl::audio stop PATTERN ?-in MS|-at FRAME?}
+        summary {Stops a sound or a pattern.}
+        description {Stops the sound of HANDLE. Its `-command` runs with `{status stopped}` from the event loop, and a later end from the host runs no script. A handle that ended is no error. A VOICE of the engine stops at once, or `-in MS` from now, or `-at FRAME`, with a fade of 64 frames; a voice that ended is no error, as for `after cancel`. A PATTERN plays no step at or after the frame of the stop; the voices of its hits play to their end. A pattern that ended is no error.}
         returns {An empty string.}
-        see {{ztcl::audio play}}
+        see {{ztcl::audio play} {ztcl::audio pattern}}
         example {ztcl::audio stop audio7} {}
         example {ztcl::audio stop voice7} {}
+        example {ztcl::audio stop pattern7} {}
         error {ztcl::audio stop x1} {bad handle "x1"} {ZTCL AUDIO HANDLE}
     }
 
@@ -97,6 +234,8 @@ command ztcl::audio {
             The options of the engine: `-device` is `none` (the default, no engine), `offline` (an engine with no sound card, for `render`), or `default` (the sound card, from stage 3 of the engine). `-rate` is the rate in Hz, 8000 to 192000, and 48000 by default; it changes only with no sound loaded. `-latency` asks for the buffer of the device in ms. `-command` is the script of the events of the engine. A change of `-device` or `-rate` ends the voices; the sounds stay.
 
             The options of a sound: `-gain`, and the read-only `-frames` and `-length` (ms). The options of a voice: `-gain`, `-pan`, and the read-only `-sound`.
+
+            The options of a pattern are those of `ztcl::audio pattern`, and `-tracks` for its TRACKS. A change applies at the next bar. `-tracks` applies at the next step, with no hit played twice, and its cycle must have the same count of steps. `-countin` is read-only after the start. `cget` gives the value that a script set last, and `-tempo` gives the tempo that plays now.
         }
         returns {The options, a value, or an empty string.}
         see {{ztcl::audio cget}}
@@ -105,17 +244,19 @@ command ztcl::audio {
         error {ztcl::audio configure -device loud} {bad device "loud": must be default, none, or offline} NONE
         error {ztcl::audio configure -fast 1} {bad option "-fast": must be -command, -device, -latency, or -rate} NONE
         error {ztcl::audio configure voice7 -gain 1} {voice "voice7" doesn't exist} {TCL LOOKUP AUDIO voice7}
+        error {ztcl::audio configure pattern7 -tempo 90} {pattern "pattern7" doesn't exist} {TCL LOOKUP AUDIO pattern7}
     }
 
     subcommand cget {
         synopsis {ztcl::audio cget OPTION}
         synopsis {ztcl::audio cget ID OPTION}
         summary {Gives an option of the audio engine or of an id.}
-        description {Gives the value of OPTION of the engine, or of the sound or voice ID, as `configure` with one option does.}
+        description {Gives the value of OPTION of the engine, or of the sound, voice, or pattern ID, as `configure` with one option does.}
         returns {The value.}
         see {{ztcl::audio configure}}
         example {ztcl::audio cget -device} {none}
         example {ztcl::audio configure -device offline; set s [ztcl::audio load -wave sine -length 10]; ztcl::audio cget $s -frames} {480}
+        example {set m [ztcl::audio pattern [list $s {X x x}] -meter 3/4]; ztcl::audio configure $m -gap {4 2}; list [ztcl::audio cget $m -meter] [ztcl::audio cget $m -gap]} {3/4 {4 2}}
         error {ztcl::audio cget sound4 -gain} {sound "sound4" doesn't exist} {TCL LOOKUP AUDIO sound4}
     }
 
@@ -146,13 +287,21 @@ command ztcl::audio {
     }
 
     subcommand position {
-        synopsis {ztcl::audio position}
-        summary {Gives the clock of the audio engine.}
-        description {Gives a dict: `frame`, the count of frames that the engine played since its start; `ms`, the same time in milliseconds; and `time`, the time of that frame on the clock of the host in nanoseconds (for the device `offline`, the time of the frames).}
-        returns {A dict with the keys `frame`, `ms`, and `time`.}
-        see {{ztcl::audio render}}
+        synopsis {ztcl::audio position ?-heard? ?PATTERN?}
+        summary {Gives the clock of the audio engine, or the position of a pattern.}
+        description {
+            With no PATTERN, gives a dict: `frame`, the count of frames that the engine played since its start; `ms`, the same time in milliseconds; and `time`, the time of that frame on the clock of the host in nanoseconds (for the device `offline`, the time of the frames).
+
+            With PATTERN, gives a dict of its last step before the clock: `bar` (0 or less in a count-in), `beat`, `step` (the step in the bar, from 1), and `muted` (1 in a muted bar of `-gap`). Before its start, a pattern gives its first step.
+
+            `-heard` gives the position that the ear hears now: the clock less the output latency of the device. The device `offline` has no latency, so `-heard` gives the same position.
+        }
+        returns {A dict with the keys `frame`, `ms`, and `time`, or `bar`, `beat`, `step`, and `muted`.}
+        see {{ztcl::audio render} {ztcl::audio pattern}}
         example {ztcl::audio configure -device offline; ztcl::audio render 10; ztcl::audio position} {frame 480 ms 10 time 10000000}
-        error {ztcl::audio position x} {wrong # args: should be "ztcl::audio position"} {TCL WRONGARGS}
+        example {set s [ztcl::audio load -wave sine -length 10]; set m [ztcl::audio pattern [list $s {X x x x}]]; ztcl::audio render 1100; ztcl::audio position -heard $m} {bar 1 beat 3 step 3 muted 0}
+        error {ztcl::audio position -heard a b} {wrong # args: should be "ztcl::audio position ?-heard? ?pattern?"} {TCL WRONGARGS}
+        error {ztcl::audio position pattern9} {pattern "pattern9" doesn't exist} {TCL LOOKUP AUDIO pattern9}
     }
 
     subcommand render {
@@ -169,10 +318,11 @@ command ztcl::audio {
     subcommand info {
         synopsis {ztcl::audio info ?ID?}
         summary {Gives the ids of the audio engine, or the facts of one.}
-        description {With no ID, gives the ids of the sounds and of the voices that play, as `after info`. With ID, gives a dict: `type` (`sound` or `voice`) and the options of the id without their dash.}
+        description {With no ID, gives the ids of the sounds, of the voices that play, and of the patterns, as `after info`. With ID, gives a dict: `type` (`sound`, `voice`, or `pattern`) and the options of the id without their dash.}
         returns {A list of ids, or a dict.}
         see {{ztcl::audio configure}}
         example {ztcl::audio configure -device offline; set s [ztcl::audio load -wave sine -length 10]; ztcl::audio info $s} {type sound frames 480 gain 1 length 10}
+        example {set m [ztcl::audio pattern [list $s {X x}] -meter 2/4]; ztcl::audio info $m} {type pattern accent 0.6 command {} countin 0 gap {} loop 0 meter 2/4 subdivision 1 swing 0 tempo 120 tracks {sound1 {X x}}}
         error {ztcl::audio info voice5} {voice "voice5" doesn't exist} {TCL LOOKUP AUDIO voice5}
     }
 }

@@ -123,7 +123,13 @@ pub const Reading = union(enum) {
     motion: Motion,
     /// The end of a sound of `ztcl::audio`.
     sound: SoundEnd,
+    /// A beat of a pattern of `ztcl::audio`.
+    beat: Beat,
 };
+
+/// A beat of a pattern of the audio engine: `bar` is 0 or less in a
+/// count-in, and `step` is the step in the bar, from 1.
+pub const Beat = struct { bar: i32, beat: u16, step: u16, accent: bool, muted: bool, frame: u64 };
 
 /// How a sound of `ztcl::audio` ended.
 pub const SoundEnd = enum { done, stopped, @"error" };
@@ -352,6 +358,13 @@ pub fn finishWith(it: *Interp, h: u32, r: Reading) Error!void {
     if (e.script.len > 0) try s.later.append(it.alloc(), .{ .script = e.script, .reading = r });
 }
 
+/// Queues `script` with `r` for the event loop, with no handle: the
+/// beats of a pattern of `ztcl::audio`.
+pub fn queue(it: *Interp, script: []const u8, r: Reading) Error!void {
+    const s = try state(it);
+    try s.later.append(it.alloc(), .{ .script = try it.alloc().dupe(u8, script), .reading = r });
+}
+
 /// Makes a handle that runs `script`, for `start` to give to the host.
 /// `start` gives false when the host cannot; then no handle exists.
 pub fn open(it: *Interp, script: Value, entry: Entry, ctx: anytype, comptime start: fn (@TypeOf(ctx), *Sink, u32) bool) Error!?u32 {
@@ -440,6 +453,14 @@ pub fn readingDict(it: *Interp, r: Reading) Error!Value {
         .failure => |f| value.newList(it.alloc(), &.{ .{ .str = "error" }, .{ .str = @tagName(f) } }),
         .motion => |m| motionDict(it, m),
         .sound => |e| value.newList(it.alloc(), &.{ .{ .str = "status" }, .{ .str = @tagName(e) } }),
+        .beat => |b| value.newList(it.alloc(), &.{
+            .{ .str = "bar" },    .{ .int = b.bar },
+            .{ .str = "beat" },   .{ .int = b.beat },
+            .{ .str = "step" },   .{ .int = b.step },
+            .{ .str = "accent" }, .{ .int = @intFromBool(b.accent) },
+            .{ .str = "muted" },  .{ .int = @intFromBool(b.muted) },
+            .{ .str = "frame" },  .{ .int = @intCast(b.frame) },
+        }),
     };
 }
 

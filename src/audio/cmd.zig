@@ -8,16 +8,23 @@
 //!   ztcl::audio unload SOUND
 //!   ztcl::audio play SOUND ?-in MS|-at FRAME? ?-gain G? ?-pan P? ?-choke GROUP? ?-command SCRIPT?   -> voice2
 //!   ztcl::audio stop VOICE ?-in MS|-at FRAME?
+//!   ztcl::audio pattern TRACKS ?OPTION VALUE ...?   -> pattern3
+//!   ztcl::audio tempo PATTERN BPM ?-bar N|-at FRAME?
+//!   ztcl::audio stop PATTERN ?-in MS|-at FRAME?
 //!   ztcl::audio configure ID ?OPTION? ?VALUE OPTION VALUE ...?
 //!   ztcl::audio cget ID OPTION
-//!   ztcl::audio position
+//!   ztcl::audio position ?-heard? ?PATTERN?
 //!   ztcl::audio render MS ?-format s16|f32?
 //!   ztcl::audio info ?ID?
 //!
 //! The ids share the counter of the handles of `device.zig`: `sound1`,
 //! `voice2`. A voice is a handle there, so its `-command` runs from the
 //! event loop with `{status done}` or `{status stopped}` appended, as a
-//! sound of the host does.
+//! sound of the host does. A pattern is no handle: the engine posts its
+//! beats on a ring, and `drain` queues the `-command` of each beat for
+//! the event loop with `device.queue`. The interpreter builds the tracks
+//! of a pattern and gives them to the engine, which gives them back on
+//! a ring after a swap or the end, so the audio thread frees no memory.
 //!
 //! With the device `offline` the engine runs on the thread of the
 //! interpreter: `render` mixes the frames and gives their bytes, and the
@@ -40,6 +47,10 @@ const Value = value.Value;
 const Error = interp.Error;
 const Engine = engine_mod.Engine;
 const Sound = engine_mod.Sound;
+const Opts = engine_mod.Opts;
+const Tracks = engine_mod.Tracks;
+const Track = engine_mod.Track;
+const Step = engine_mod.Step;
 
 pub const Device = enum { none, default, offline };
 
@@ -53,6 +64,7 @@ pub const State = struct {
     command: []const u8 = "",
     sounds: std.AutoArrayHashMapUnmanaged(u32, *Sound) = .empty,
     voices: std.AutoArrayHashMapUnmanaged(u32, VoiceInfo) = .empty,
+    patterns: std.AutoArrayHashMapUnmanaged(u32, PatInfo) = .empty,
 };
 
 /// The longest `render`: 10 minutes.
@@ -77,6 +89,8 @@ pub fn state(it: *Interp) Error!*State {
 fn close(it: *Interp, p: *anyopaque) void {
     const s: *State = @ptrCast(@alignCast(p));
     const a = gpa(it);
+    endPatterns(it, s);
+    s.patterns.deinit(a);
     for (s.sounds.values()) |snd| freeSound(a, snd);
     s.sounds.deinit(a);
     s.voices.deinit(a);
@@ -110,6 +124,7 @@ fn lookup(it: *Interp, text: []const u8) Error {
 fn kindOf(text: []const u8) []const u8 {
     if (std.mem.startsWith(u8, text, "sound")) return "sound";
     if (std.mem.startsWith(u8, text, "voice")) return "voice";
+    if (std.mem.startsWith(u8, text, "pattern")) return "pattern";
     return "audio id";
 }
 
@@ -186,6 +201,7 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
         if (s.engine) |e| {
             for (s.voices.keys()) |id| try device.finishWith(it, id, .{ .sound = .stopped });
             s.voices.clearRetainingCapacity();
+            endPatterns(it, s);
             gpa(it).destroy(e);
             s.engine = null;
         }
@@ -427,6 +443,405 @@ fn configureId(it: *Interp, s: *State, text: []const u8, args: []const Value) Er
     return Value.empty;
 }
 
+// ---- Patterns ----
+
+/// A pattern, on the side of the interpreter: what `cget` gives.
+const PatInfo = struct {
+    slot: u8,
+    opts: Opts,
+    accent: f64,
+    tracks: []const u8,
+    /// The steps of each track, to check a new meter.
+    shape: []u32,
+    command: []const u8,
+};
+
+fn freePattern(a: std.mem.Allocator, p: PatInfo) void {
+    a.free(p.tracks);
+    a.free(p.shape);
+    a.free(p.command);
+}
+
+fn freeTracks(a: std.mem.Allocator, t: *Tracks) void {
+    a.free(t.all);
+    a.free(t.tracks);
+    a.destroy(t);
+}
+
+/// Ends each pattern, before the engine goes: frees the tracks that the
+/// engine holds, and those that it gave back.
+fn endPatterns(it: *Interp, s: *State) void {
+    const a = gpa(it);
+    if (s.engine) |e| {
+        for (&e.seqs) |*slot| if (slot.*) |q| {
+            freeTracks(a, q.tracks);
+            if (q.next_tracks) |t| freeTracks(a, t);
+            slot.* = null;
+        };
+        while (e.retired.pop()) |t| freeTracks(a, t);
+    }
+    for (s.patterns.values()) |p| freePattern(a, p);
+    s.patterns.clearRetainingCapacity();
+}
+
+fn patternId(it: *Interp, s: *State, text: []const u8) Error!u32 {
+    const id = idOf(text, "pattern") orelse return lookup(it, text);
+    if (!s.patterns.contains(id)) return lookup(it, text);
+    return id;
+}
+
+fn intIn(it: *Interp, v: Value, what: []const u8, lo: i64, hi: i64) Error!i64 {
+    const n = try it.int(v);
+    if (n < lo or n > hi) return it.failCode("ZTCL AUDIO VALUE", "bad {s} \"{d}\": must be {d} to {d}", .{ what, n, lo, hi });
+    return n;
+}
+
+/// Sets one option of `o`. Gives false for an option that is no option
+/// of the timing of a pattern.
+fn patternOption(it: *Interp, o: *Opts, accent: *f64, name: []const u8, v: Value) Error!bool {
+    const eql = std.mem.eql;
+    if (eql(u8, name, "-tempo")) {
+        o.milli = @intFromFloat(@round(try real(it, v, "tempo", 20, 400) * 1000));
+    } else if (eql(u8, name, "-meter")) {
+        const t = try it.str(v);
+        const bad = "bad meter \"{s}\": must be N/D with N from 1 to 32 and D 1, 2, 4, 8, 16, or 32";
+        const k = std.mem.indexOfScalar(u8, t, '/') orelse return it.failCode("ZTCL AUDIO VALUE", bad, .{t});
+        const n = std.fmt.parseInt(u8, t[0..k], 10) catch return it.failCode("ZTCL AUDIO VALUE", bad, .{t});
+        const d = std.fmt.parseInt(u8, t[k + 1 ..], 10) catch return it.failCode("ZTCL AUDIO VALUE", bad, .{t});
+        if (n < 1 or n > 32 or d == 0 or d > 32 or d & (d - 1) != 0) return it.failCode("ZTCL AUDIO VALUE", bad, .{t});
+        o.beats = n;
+        o.note = d;
+    } else if (eql(u8, name, "-subdivision")) {
+        o.sub = @intCast(try intIn(it, v, "subdivision", 1, 16));
+    } else if (eql(u8, name, "-swing")) {
+        o.swing = @intFromFloat(@round(try real(it, v, "swing", 0, 0.5) * 1_000_000));
+    } else if (eql(u8, name, "-accent")) {
+        accent.* = try real(it, v, "accent", 0, 1);
+        o.accent = @floatCast(accent.*);
+    } else if (eql(u8, name, "-loop")) {
+        o.loop = @intCast(try intIn(it, v, "loop", 0, 1_000_000));
+    } else if (eql(u8, name, "-gap")) {
+        const items = try it.list(v);
+        if (items.len == 0) {
+            o.play = 0;
+            o.mute = 0;
+        } else if (items.len == 2) {
+            o.play = @intCast(try intIn(it, items[0], "gap", 1, 1000));
+            o.mute = @intCast(try intIn(it, items[1], "gap", 0, 1000));
+        } else return it.failCode("ZTCL AUDIO VALUE", "bad gap \"{s}\": must be {{}} or {{PLAY MUTE}}", .{try it.str(v)});
+    } else if (eql(u8, name, "-countin")) {
+        o.countin = @intCast(try intIn(it, v, "count-in", 0, 16));
+    } else return false;
+    return true;
+}
+
+/// Checks the options together, and the steps of each track.
+fn checkPattern(it: *Interp, o: Opts, shape: []const u32) Error!void {
+    if (o.tpb() % o.sub != 0) return it.failCode("ZTCL AUDIO VALUE", "bad subdivision \"{d}\": must divide the {d} ticks of a beat", .{ o.sub, o.tpb() });
+    const bar = o.barSteps();
+    for (shape) |n| if (n > bar and n % bar != 0)
+        return it.failCode("ZTCL AUDIO VALUE", "bad track of {d} steps: a track longer than a bar has whole bars of {d} steps", .{ n, bar });
+}
+
+fn parseStep(it: *Interp, v: Value) Error!Step {
+    const items = try it.list(v);
+    var st: Step = .{};
+    var word = v;
+    if (items.len == 2) {
+        word = items[0];
+        st.offset = @intCast(try intIn(it, items[1], "offset", 0, 959));
+    } else if (items.len != 1) return badStep(it, v);
+    const t = try it.str(word);
+    if (std.mem.eql(u8, t, "X")) {
+        st.kind = .accent;
+    } else if (std.mem.eql(u8, t, "x")) {
+        st.kind = .hit;
+    } else if (std.mem.eql(u8, t, ".")) {
+        st.kind = .rest;
+    } else {
+        if (word.asNumber() == null) return badStep(it, v);
+        st.gain = @floatCast(try real(it, word, "gain", 0, 1));
+        st.kind = if (st.gain > 0) .gain else .rest;
+    }
+    return st;
+}
+
+fn badStep(it: *Interp, v: Value) Error {
+    return it.fail("bad step \"{s}\": must be X, x, ., a gain from 0 to 1, or {{X TICKS}}", .{try it.str(v)});
+}
+
+/// Builds the tracks of TRACKS, in the memory of the interpreter, and
+/// gives the steps of each track in `shape`.
+fn buildTracks(it: *Interp, s: *State, v: Value, shape: *[]u32) Error!*Tracks {
+    const items = try it.list(v);
+    if (items.len % 2 != 0) return it.fail("bad tracks: must be a list of SOUND STEPS pairs", .{});
+    const n = items.len / 2;
+    if (n > engine_mod.max_tracks) return it.failCode("ZTCL AUDIO LIMIT", "too many tracks: at most {d}", .{engine_mod.max_tracks});
+    const ta = it.alloc();
+    const tracks = try ta.alloc(Track, n);
+    const lists = try ta.alloc([]const Value, n);
+    var total: usize = 0;
+    for (0..n) |k| {
+        const spec = try it.list(items[2 * k]);
+        if (spec.len == 0 or spec.len % 2 != 1) return it.fail("bad track \"{s}\": must be SOUND ?-choke GROUP? ?-gain G? ?-pan P?", .{try it.str(items[2 * k])});
+        const text = try it.str(spec[0]);
+        const sid = idOf(text, "sound") orelse return lookup(it, text);
+        var t: Track = .{ .sound = s.sounds.get(sid) orelse return lookup(it, text), .steps = &.{} };
+        var i: usize = 1;
+        while (i < spec.len) : (i += 2) {
+            const name = try it.str(spec[i]);
+            if (std.mem.eql(u8, name, "-choke")) {
+                t.choke = @intCast(try intIn(it, spec[i + 1], "choke group", 0, 65535));
+            } else if (std.mem.eql(u8, name, "-gain")) {
+                t.gain = @floatCast(try real(it, spec[i + 1], "gain", 0, 1));
+            } else if (std.mem.eql(u8, name, "-pan")) {
+                t.pan = @floatCast(try real(it, spec[i + 1], "pan", -1, 1));
+            } else return it.fail("bad option \"{s}\": must be -choke, -gain, or -pan", .{name});
+        }
+        tracks[k] = t;
+        lists[k] = try it.list(items[2 * k + 1]);
+        if (lists[k].len == 0) return it.failCode("ZTCL AUDIO VALUE", "a track has no steps", .{});
+        if (lists[k].len > engine_mod.max_steps) return it.failCode("ZTCL AUDIO LIMIT", "too many steps in a track: at most {d}", .{engine_mod.max_steps});
+        total += lists[k].len;
+    }
+    const a = gpa(it);
+    const all = try a.alloc(Step, total);
+    errdefer a.free(all);
+    var at: usize = 0;
+    var longest: u32 = 0;
+    for (tracks, lists) |*t, l| {
+        for (l, 0..) |x, k| all[at + k] = try parseStep(it, x);
+        t.steps = all[at..][0..l.len];
+        at += l.len;
+        longest = @max(longest, @as(u32, @intCast(l.len)));
+    }
+    const own = try a.dupe(Track, tracks);
+    errdefer a.free(own);
+    const sh = try a.alloc(u32, n);
+    errdefer a.free(sh);
+    for (lists, 0..) |l, k| sh[k] = @intCast(l.len);
+    const t = try a.create(Tracks);
+    t.* = .{ .tracks = own, .longest = longest, .all = all };
+    shape.* = sh;
+    return t;
+}
+
+const pattern_usage = "ztcl::audio pattern tracks ?option value ...?";
+
+fn pattern(it: *Interp, s: *State, args: []const Value) Error!Value {
+    if (args.len == 0) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s}\"", .{pattern_usage});
+    const e = try running(it, s);
+    if ((args.len - 1) % 2 != 0) return it.fail("value for \"{s}\" missing", .{try it.str(args[args.len - 1])});
+    var o: Opts = .{};
+    var accent: f64 = 0.6;
+    var at = e.frame;
+    var script: []const u8 = "";
+    var i: usize = 1;
+    while (i < args.len) : (i += 2) {
+        const name = try it.str(args[i]);
+        const v = args[i + 1];
+        if (std.mem.eql(u8, name, "-in") or std.mem.eql(u8, name, "-at")) {
+            at = try whenOf(it, e, name, v);
+        } else if (std.mem.eql(u8, name, "-command")) {
+            script = try it.str(v);
+        } else if (!try patternOption(it, &o, &accent, name, v))
+            return it.fail("bad option \"{s}\": must be -accent, -at, -command, -countin, -gap, -in, -loop, -meter, -subdivision, -swing, or -tempo", .{name});
+    }
+    if (s.patterns.count() >= engine_mod.max_patterns) return it.failCode("ZTCL AUDIO LIMIT", "too many patterns: at most {d}", .{engine_mod.max_patterns});
+    try checkPattern(it, o, &.{});
+    const a = gpa(it);
+    var shape: []u32 = &.{};
+    const tracks = try buildTracks(it, s, args[0], &shape);
+    var info_: PatInfo = .{ .slot = 0, .opts = o, .accent = accent, .tracks = "", .shape = shape, .command = "" };
+    // The engine owns the tracks after the push.
+    var owned = true;
+    errdefer if (owned) {
+        freeTracks(a, tracks);
+        freePattern(a, info_);
+    };
+    try checkPattern(it, o, shape);
+    info_.tracks = try a.dupe(u8, try it.str(args[0]));
+    info_.command = try a.dupe(u8, script);
+    // The first slot that no pattern holds.
+    var used: [engine_mod.max_patterns]bool = @splat(false);
+    for (s.patterns.values()) |p| used[p.slot] = true;
+    info_.slot = @intCast(std.mem.indexOfScalar(bool, &used, false).?);
+    const d = try device.state(it);
+    const id = d.next;
+    try s.patterns.ensureUnusedCapacity(a, 1);
+    if (!e.cmds.push(.{ .pattern = .{ .slot = info_.slot, .id = id, .tracks = tracks, .opts = o, .at = at } }))
+        return it.failCode("ZTCL AUDIO BUSY", "the audio engine is busy", .{});
+    owned = false;
+    d.next += 1;
+    s.patterns.putAssumeCapacity(id, info_);
+    try pump(it, s);
+    return .{ .str = try std.fmt.allocPrint(it.alloc(), "pattern{d}", .{id}) };
+}
+
+fn seqOf(s: *State, p: PatInfo) ?*engine_mod.Seq {
+    const e = s.engine orelse return null;
+    if (e.seqs[p.slot]) |*q| return q;
+    return null;
+}
+
+fn tempoCmd(it: *Interp, s: *State, args: []const Value) Error!Value {
+    if (args.len != 2 and args.len != 4) return it.wrongArgs("ztcl::audio tempo pattern bpm ?-bar n|-at frame?");
+    const id = try patternId(it, s, try it.str(args[0]));
+    const p = s.patterns.get(id).?;
+    const milli: u32 = @intFromFloat(@round(try real(it, args[1], "tempo", 20, 400) * 1000));
+    const e = try running(it, s);
+    var when: engine_mod.When = .now;
+    if (args.len == 4) {
+        const opt = try it.str(args[2]);
+        if (std.mem.eql(u8, opt, "-bar")) {
+            const n = try it.int(args[3]);
+            if (n < 1) return it.failCode("ZTCL AUDIO VALUE", "bad bar \"{d}\": must be 1 or more", .{n});
+            when = .{ .bar = n };
+        } else if (std.mem.eql(u8, opt, "-at")) {
+            when = .{ .frame = try whenOf(it, e, opt, args[3]) };
+        } else return it.fail("bad option \"{s}\": must be -at or -bar", .{opt});
+    }
+    if (seqOf(s, p)) |q| if (q.waiting.load(.acquire) >= engine_mod.max_waiting)
+        return it.failCode("ZTCL AUDIO LIMIT", "too many tempo changes wait: at most {d}", .{engine_mod.max_waiting});
+    if (!e.cmds.push(.{ .tempo = .{ .slot = p.slot, .id = id, .milli = milli, .when = when } })) return it.failCode("ZTCL AUDIO BUSY", "the audio engine is busy", .{});
+    try pump(it, s);
+    return Value.empty;
+}
+
+fn stopPattern(it: *Interp, s: *State, args: []const Value) Error!Value {
+    const text = try it.str(args[0]);
+    if (args.len != 1 and args.len != 3) return it.wrongArgs("ztcl::audio stop id ?-in ms|-at frame?");
+    const id = idOf(text, "pattern") orelse return lookup(it, text);
+    const p = s.patterns.get(id) orelse return Value.empty;
+    const e = try running(it, s);
+    var at = e.frame;
+    if (args.len == 3) {
+        const opt = try it.str(args[1]);
+        if (!std.mem.eql(u8, opt, "-in") and !std.mem.eql(u8, opt, "-at")) return it.fail("bad option \"{s}\": must be -at or -in", .{opt});
+        at = try whenOf(it, e, opt, args[2]);
+    }
+    if (!e.cmds.push(.{ .pattern_stop = .{ .slot = p.slot, .id = id, .at = at } })) return it.failCode("ZTCL AUDIO BUSY", "the audio engine is busy", .{});
+    try pump(it, s);
+    return Value.empty;
+}
+
+const pattern_options = [_][]const u8{ "-accent", "-command", "-countin", "-gap", "-loop", "-meter", "-subdivision", "-swing", "-tempo", "-tracks" };
+
+fn patternGet(it: *Interp, s: *State, id: u32, name: []const u8) Error!Value {
+    const p = s.patterns.get(id).?;
+    const o = p.opts;
+    const eql = std.mem.eql;
+    if (eql(u8, name, "-tempo")) {
+        const m = if (seqOf(s, p)) |q| q.tempo_now.load(.acquire) else o.milli;
+        return num(it, @as(f64, @floatFromInt(m)) / 1000);
+    }
+    if (eql(u8, name, "-meter")) return .{ .str = try std.fmt.allocPrint(it.alloc(), "{d}/{d}", .{ o.beats, o.note }) };
+    if (eql(u8, name, "-subdivision")) return .{ .int = o.sub };
+    if (eql(u8, name, "-swing")) return num(it, @as(f64, @floatFromInt(o.swing)) / 1_000_000);
+    if (eql(u8, name, "-accent")) return num(it, p.accent);
+    if (eql(u8, name, "-loop")) return .{ .int = o.loop };
+    if (eql(u8, name, "-gap")) {
+        if (o.play == 0) return Value.empty;
+        return value.newList(it.alloc(), &.{ .{ .int = o.play }, .{ .int = o.mute } });
+    }
+    if (eql(u8, name, "-countin")) return .{ .int = o.countin };
+    if (eql(u8, name, "-tracks")) return .{ .str = p.tracks };
+    if (eql(u8, name, "-command")) return .{ .str = p.command };
+    return it.fail("bad option \"{s}\": must be -accent, -command, -countin, -gap, -loop, -meter, -subdivision, -swing, -tempo, or -tracks", .{name});
+}
+
+fn configurePattern(it: *Interp, s: *State, text: []const u8, args: []const Value) Error!Value {
+    const id = try patternId(it, s, text);
+    if (args.len == 0) {
+        var items: std.ArrayList(Value) = .empty;
+        for (pattern_options) |o| try items.appendSlice(it.alloc(), &.{ .{ .str = o }, try patternGet(it, s, id, o) });
+        return value.newList(it.alloc(), items.items);
+    }
+    if (args.len == 1) return patternGet(it, s, id, try it.str(args[0]));
+    if (args.len % 2 != 0) return it.fail("value for \"{s}\" missing", .{try it.str(args[args.len - 1])});
+    const p = s.patterns.getPtr(id).?;
+    var o = p.opts;
+    var accent = p.accent;
+    var tracks_v: ?Value = null;
+    var milli: ?u32 = null;
+    var script: ?[]const u8 = null;
+    var timing = false;
+    var i: usize = 0;
+    while (i < args.len) : (i += 2) {
+        const name = try it.str(args[i]);
+        const v = args[i + 1];
+        if (std.mem.eql(u8, name, "-tracks")) {
+            tracks_v = v;
+        } else if (std.mem.eql(u8, name, "-command")) {
+            script = try it.str(v);
+        } else if (std.mem.eql(u8, name, "-countin")) {
+            return it.fail("option \"-countin\" is read-only", .{});
+        } else if (std.mem.eql(u8, name, "-tempo")) {
+            _ = try patternOption(it, &o, &accent, name, v);
+            milli = o.milli;
+        } else if (try patternOption(it, &o, &accent, name, v)) {
+            timing = true;
+        } else _ = try patternGet(it, s, id, name);
+    }
+    const e = try running(it, s);
+    const a = gpa(it);
+    try checkPattern(it, o, p.shape);
+    var tracks: ?*Tracks = null;
+    var shape: []u32 = &.{};
+    errdefer if (tracks) |t| {
+        freeTracks(a, t);
+        a.free(shape);
+    };
+    var tracks_text: []const u8 = "";
+    if (tracks_v) |v| {
+        tracks = try buildTracks(it, s, v, &shape);
+        try checkPattern(it, o, shape);
+        var old: u32 = 0;
+        for (p.shape) |n| old = @max(old, n);
+        const want = @max(old, o.barSteps());
+        const got = tracks.?.cycle(o.barSteps());
+        if (got != want) return it.failCode("ZTCL AUDIO VALUE", "bad tracks: a cycle of {d} steps must stay {d} steps", .{ got, want });
+        tracks_text = try a.dupe(u8, try it.str(v));
+    }
+    const command = if (script) |t| try a.dupe(u8, t) else null;
+    if (e.cmds.room() < 3) {
+        if (command) |c| a.free(c);
+        if (tracks_v != null) a.free(tracks_text);
+        return it.failCode("ZTCL AUDIO BUSY", "the audio engine is busy", .{});
+    }
+    if (timing) _ = e.cmds.push(.{ .pattern_opts = .{ .slot = p.slot, .id = id, .opts = o } });
+    if (milli) |m| _ = e.cmds.push(.{ .tempo = .{ .slot = p.slot, .id = id, .milli = m, .when = .next_bar } });
+    if (tracks) |t| {
+        _ = e.cmds.push(.{ .pattern_tracks = .{ .slot = p.slot, .id = id, .tracks = t } });
+        a.free(p.tracks);
+        a.free(p.shape);
+        p.tracks = tracks_text;
+        p.shape = shape;
+        tracks = null;
+    }
+    if (command) |c| {
+        a.free(p.command);
+        p.command = c;
+    }
+    p.opts = o;
+    p.accent = accent;
+    try pump(it, s);
+    return Value.empty;
+}
+
+fn patternPosition(it: *Interp, s: *State, text: []const u8) Error!Value {
+    const id = try patternId(it, s, text);
+    const p = s.patterns.get(id).?;
+    const q = seqOf(s, p) orelse return lookup(it, text);
+    const pos = engine_mod.Position.unpack(q.now.load());
+    return value.newList(it.alloc(), &.{
+        .{ .str = "bar" },   .{ .int = pos.bar },
+        .{ .str = "beat" },  .{ .int = pos.beat },
+        .{ .str = "step" },  .{ .int = pos.step },
+        .{ .str = "muted" }, .{ .int = @intFromBool(pos.muted) },
+    });
+}
+
 // ---- The clock, render, and info ----
 
 fn position(it: *Interp, s: *State) Error!Value {
@@ -452,11 +867,21 @@ fn pump(it: *Interp, s: *State) Error!void {
 
 fn drain(it: *Interp, s: *State) Error!void {
     const e = s.engine orelse return;
+    while (e.beats.pop()) |b| {
+        const p = s.patterns.get(b.id) orelse continue;
+        if (p.command.len == 0) continue;
+        try device.queue(it, p.command, .{ .beat = .{ .bar = b.bar, .beat = b.beat, .step = b.step, .accent = b.accent, .muted = b.muted, .frame = b.frame } });
+    }
     while (e.events.pop()) |ev| {
+        if (s.patterns.fetchSwapRemove(ev.id)) |kv| {
+            freePattern(gpa(it), kv.value);
+            continue;
+        }
         if (!s.voices.swapRemove(ev.id)) continue;
         try device.finishWith(it, ev.id, .{ .sound = if (ev.stopped) .stopped else .done });
     }
     while (e.freed.pop()) |snd| freeSound(gpa(it), snd);
+    while (e.retired.pop()) |t| freeTracks(gpa(it), t);
 }
 
 fn render(it: *Interp, s: *State, args: []const Value) Error!Value {
@@ -479,7 +904,7 @@ fn render(it: *Interp, s: *State, args: []const Value) Error!Value {
     var done: u64 = 0;
     while (done < frames) {
         const n: usize = @intCast(@min(block, frames - done));
-        const units: u64 = @max(1, e.live()) * ((n + 63) / 64);
+        const units: u64 = @max(1, e.live() + e.patterns()) * ((n + 63) / 64);
         if (it.compute_limit < units) return it.fail("compute limit reached", .{});
         it.compute_limit -= units;
         e.render(buf[0 .. n * 2]);
@@ -504,9 +929,17 @@ fn info(it: *Interp, s: *State, args: []const Value) Error!Value {
         var items: std.ArrayList(Value) = .empty;
         for (s.sounds.keys()) |id| try items.append(it.alloc(), .{ .str = try std.fmt.allocPrint(it.alloc(), "sound{d}", .{id}) });
         for (s.voices.keys()) |id| try items.append(it.alloc(), .{ .str = try std.fmt.allocPrint(it.alloc(), "voice{d}", .{id}) });
+        for (s.patterns.keys()) |id| try items.append(it.alloc(), .{ .str = try std.fmt.allocPrint(it.alloc(), "pattern{d}", .{id}) });
         return value.newList(it.alloc(), items.items);
     }
     const text = try it.str(args[0]);
+    if (idOf(text, "pattern") != null) {
+        const id = try patternId(it, s, text);
+        var items: std.ArrayList(Value) = .empty;
+        try items.appendSlice(it.alloc(), &.{ .{ .str = "type" }, .{ .str = "pattern" } });
+        for (pattern_options) |o| try items.appendSlice(it.alloc(), &.{ .{ .str = o[1..] }, try patternGet(it, s, id, o) });
+        return value.newList(it.alloc(), items.items);
+    }
     var items: std.ArrayList(Value) = .empty;
     try items.appendSlice(it.alloc(), &.{ .{ .str = "type" }, .{ .str = kindOf(text) } });
     _ = try idOption(it, s, text, "-gain");
@@ -522,6 +955,7 @@ pub fn dispatch(it: *Interp, sub: []const u8, args: []const Value, readFile: *co
         const s = try state(it);
         if (args.len > 0) {
             const first = try it.str(args[0]);
+            if (idOf(first, "pattern") != null) return try configurePattern(it, s, first, args[1..]);
             if (first.len > 0 and first[0] != '-') return try configureId(it, s, first, args[1..]);
         }
         return try configureEngine(it, s, args);
@@ -529,7 +963,11 @@ pub fn dispatch(it: *Interp, sub: []const u8, args: []const Value, readFile: *co
     if (eql(u8, sub, "cget")) {
         const s = try state(it);
         if (args.len == 1) return try engineOption(it, s, try it.str(args[0]));
-        if (args.len == 2) return try idOption(it, s, try it.str(args[0]), try it.str(args[1]));
+        if (args.len == 2) {
+            const text = try it.str(args[0]);
+            if (idOf(text, "pattern") != null) return try patternGet(it, s, try patternId(it, s, text), try it.str(args[1]));
+            return try idOption(it, s, text, try it.str(args[1]));
+        }
         return it.wrongArgs("ztcl::audio cget ?id? option");
     }
     if (eql(u8, sub, "load")) return try load(it, try state(it), args, readFile);
@@ -538,14 +976,23 @@ pub fn dispatch(it: *Interp, sub: []const u8, args: []const Value, readFile: *co
         return try unload(it, try state(it), try it.str(args[0]));
     }
     if (eql(u8, sub, "position")) {
-        if (args.len != 0) return it.wrongArgs("ztcl::audio position");
-        return try position(it, try state(it));
+        // -heard: the device offline has no lead, so the ear hears the
+        // frame of the clock.
+        var rest = args;
+        if (rest.len > 0 and eql(u8, try it.str(rest[0]), "-heard")) rest = rest[1..];
+        if (rest.len > 1) return it.wrongArgs("ztcl::audio position ?-heard? ?pattern?");
+        const s = try state(it);
+        if (rest.len == 1) return try patternPosition(it, s, try it.str(rest[0]));
+        return try position(it, s);
     }
+    if (eql(u8, sub, "pattern")) return try pattern(it, try state(it), args);
+    if (eql(u8, sub, "tempo")) return try tempoCmd(it, try state(it), args);
     if (eql(u8, sub, "render")) return try render(it, try state(it), args);
     if (eql(u8, sub, "info")) return try info(it, try state(it), args);
     // A word of the form soundN is an id of the engine, and FILE a file.
     if (eql(u8, sub, "play") and args.len >= 1 and idOf(try it.str(args[0]), "sound") != null) return try play(it, try state(it), args);
     if (eql(u8, sub, "stop") and args.len >= 1 and idOf(try it.str(args[0]), "voice") != null) return try stop(it, try state(it), args);
+    if (eql(u8, sub, "stop") and args.len >= 1 and idOf(try it.str(args[0]), "pattern") != null) return try stopPattern(it, try state(it), args);
     return null;
 }
 
@@ -711,4 +1158,269 @@ test "audio engine: the bytes of a render are the same on each platform" {
     var digest: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(bytes, &digest, .{});
     try std.testing.expectEqualStrings("5207bb7345c3f6ce2b6f423168bf67062e9d053ee11e2771a9594bc3c4f1edfe", &std.fmt.bytesToHex(digest, .lower));
+}
+
+// ---- Tests of the sequencer ----
+
+/// The procs of the tests of patterns: `onsets BYTES CHANNEL` gives the
+/// frame of each start of sound in s16 stereo, and `last BYTES CHANNEL`
+/// the last frame with sound.
+const seq_procs =
+    \\proc onsets {b ch {base 0}} {
+    \\    binary scan $b s* s
+    \\    set on {}
+    \\    set prev 0
+    \\    for {set i $ch} {$i < [llength $s]} {incr i 2} {
+    \\        set v [expr {[lindex $s $i] != 0}]
+    \\        if {$v && !$prev} { lappend on [expr {$base + $i / 2}] }
+    \\        set prev $v
+    \\    }
+    \\    return $on
+    \\}
+    \\proc last {b ch} {
+    \\    binary scan $b s* s
+    \\    for {set i [expr {[llength $s] - 2 + $ch}]} {$i >= 0} {incr i -2} {
+    \\        if {[lindex $s $i] != 0} { return [expr {$i / 2}] }
+    \\    }
+    \\    return -1
+    \\}
+    \\ztcl::audio configure -device offline -rate 48000
+    \\set k [ztcl::audio load -wave square -freq 1 -length 5 -attack 0 -release 0]
+    \\set long [ztcl::audio load -wave square -freq 1 -length 1500 -attack 0 -release 0]
+;
+
+fn seqInterp(it: *Interp) !void {
+    try testInterp(it);
+    _ = try it.eval(seq_procs);
+}
+
+test "audio pattern: the frame of each onset in straight time, and the beats" {
+    var it: Interp = undefined;
+    try seqInterp(&it);
+    defer it.deinit();
+    // 120 BPM, sixteenths: a step is 6,000 frames. {x 240} is one step late.
+    try expectEval(&it,
+        \\set m [ztcl::audio pattern [list $k {X . x . {x 240} . . . x x x x . . . .}] -subdivision 4 -loop 1 -command {lappend ::beats}]
+        \\onsets [ztcl::audio render 2100] 0
+    , "0 12000 30000 48000 54000 60000 66000");
+    try expectEval(&it, "update; set ::beats",
+        \\{bar 1 beat 1 step 1 accent 1 muted 0 frame 0} {bar 1 beat 2 step 5 accent 0 muted 0 frame 24000} {bar 1 beat 3 step 9 accent 0 muted 0 frame 48000} {bar 1 beat 4 step 13 accent 0 muted 0 frame 72000}
+    );
+    // -loop 1 ended the pattern at bar 2.
+    try expectEval(&it, "list [ztcl::audio info] [ztcl::audio stop $m]", "{sound1 sound2} {}");
+}
+
+test "audio pattern: each beat at 120 BPM is a multiple of 24,000 frames after 10 minutes" {
+    var it: Interp = undefined;
+    try seqInterp(&it);
+    defer it.deinit();
+    try expectEval(&it,
+        \\set ::f {}
+        \\set m [ztcl::audio pattern [list $k {X x x x}] -command {apply {{b} {lappend ::f [dict get $b frame]}}}]
+        \\for {set i 0} {$i < 60} {incr i} { ztcl::audio render 10000; update }
+        \\set bad {}
+        \\foreach x $::f { if {$x % 24000} { lappend bad $x } }
+        \\list [llength $::f] [lindex $::f end] $bad [ztcl::audio position $m]
+    , "1200 28776000 {} {bar 300 beat 4 step 4 muted 0}");
+}
+
+test "audio pattern: a tempo change at a frame keeps the position, and the beats stay exact" {
+    var it: Interp = undefined;
+    try seqInterp(&it);
+    defer it.deinit();
+    // 96 BPM is 30,000 frames a beat, so frame 45,000 is beat 1.5. From
+    // there 120 BPM: beat 2 is half a beat of 24,000 frames later.
+    try expectEval(&it,
+        \\set ::f {}
+        \\set m [ztcl::audio pattern [list $k {X x x x}] -tempo 96 -command {apply {{b} {lappend ::f [dict get $b frame]}}}]
+        \\ztcl::audio tempo $m 120 -at 45000
+        \\for {set i 0} {$i < 60} {incr i} { ztcl::audio render 10000; update }
+        \\set bad {}
+        \\foreach x [lrange $::f 2 end] { if {($x - 57000) % 24000} { lappend bad $x } }
+        \\list [lrange $::f 0 3] $bad [ztcl::audio cget $m -tempo]
+    , "{0 30000 57000 81000} {} 120");
+}
+
+test "audio pattern: a tempo change at a bar and at once" {
+    var it: Interp = undefined;
+    try seqInterp(&it);
+    defer it.deinit();
+    // 96 BPM to 104 BPM at bar 3, frame 240,000: a beat is 27,692.3 frames.
+    try expectEval(&it,
+        \\set m [ztcl::audio pattern [list $k {X x x x}] -tempo 96]
+        \\ztcl::audio tempo $m 104 -bar 3
+        \\set on [onsets [ztcl::audio render 7000] 0]
+        \\list [lrange $on 7 11] [ztcl::audio cget $m -tempo]
+    , "{210000 240000 267692 295384 323076} 104");
+    // At once: the next beat comes at the new tempo from the frame of now.
+    try expectEval(&it,
+        \\ztcl::audio configure -device none
+        \\ztcl::audio configure -device offline
+        \\set m [ztcl::audio pattern [list $k {X x x x}] -tempo 120]
+        \\set b [ztcl::audio render 750]
+        \\ztcl::audio tempo $m 60
+        \\onsets [ztcl::audio render 2000] 0 36000
+    , "60000 108000");
+    // configure -tempo applies at the next bar.
+    try expectEval(&it,
+        \\ztcl::audio configure -device none
+        \\ztcl::audio configure -device offline
+        \\set m [ztcl::audio pattern [list $k {X x x x}] -tempo 120]
+        \\ztcl::audio render 100
+        \\ztcl::audio configure $m -tempo 60
+        \\list [onsets [ztcl::audio render 3000] 0 4800] [ztcl::audio cget $m -tempo]
+    , "{24000 48000 72000 96000 144000} 60");
+}
+
+test "audio pattern: swing of a third and of a half, with subdivision 2 and 4" {
+    var it: Interp = undefined;
+    try seqInterp(&it);
+    defer it.deinit();
+    try expectEval(&it,
+        \\set out {}
+        \\foreach {sub sw} {2 0 2 0.333 2 0.5 4 0.333 4 0.5} {
+        \\    ztcl::audio configure -device none
+        \\    ztcl::audio configure -device offline
+        \\    ztcl::audio pattern [list $k [lrepeat [expr {4 * $sub}] x]] -subdivision $sub -swing $sw -loop 1
+        \\    lappend out [lrange [onsets [ztcl::audio render 1000] 0] 0 3]
+        \\}
+        \\join $out \n
+    ,
+        \\0 12000 24000 36000
+        \\0 16000 24000 40000
+        \\0 18000 24000 42000
+        \\0 8000 12000 20000
+        \\0 9000 12000 21000
+    );
+}
+
+test "audio pattern: a gap of 4 bars and 2, and a count-in" {
+    var it: Interp = undefined;
+    try seqInterp(&it);
+    defer it.deinit();
+    // A bar is 96,000 frames. Bars 5 and 6 are muted, and post their beats.
+    try expectEval(&it,
+        \\set ::m {}
+        \\set p [ztcl::audio pattern [list $k {X . . .}] -gap {4 2} -command {apply {{b} {if {[dict get $b beat] == 1} {lappend ::m [dict get $b muted]}}}}]
+        \\set on [onsets [ztcl::audio render 4100] 0]
+        \\set mid [ztcl::audio position $p]
+        \\lappend on {*}[onsets [ztcl::audio render 4000] 0 196800]
+        \\set muted [ztcl::audio position -heard $p]
+        \\lappend on {*}[onsets [ztcl::audio render 6000] 0 388800]
+        \\update
+        \\list $on $::m $mid $muted
+    , "{0 96000 192000 288000 576000 672000} {0 0 0 0 1 1 0 0} {bar 3 beat 1 step 1 muted 0} {bar 5 beat 1 step 1 muted 1}");
+    // A count-in of one bar: four clicks, then bar 1 at frame 96,000.
+    try expectEval(&it,
+        \\ztcl::audio configure -device none
+        \\ztcl::audio configure -device offline
+        \\set ::b {}
+        \\ztcl::audio pattern [list $k {X . x .}] -countin 1 -command {apply {{b} {lappend ::b [dict get $b bar].[dict get $b beat]}}}
+        \\set on [onsets [ztcl::audio render 4100] 0]
+        \\update
+        \\list $on $::b
+    , "{0 24000 48000 72000 96000 144000 192000} {0.1 0.2 0.3 0.4 1.1 1.2 1.3 1.4 2.1}");
+}
+
+test "audio pattern: a pattern of two bars with a shorter track, and a choke group" {
+    var it: Interp = undefined;
+    try seqInterp(&it);
+    defer it.deinit();
+    // The kick has 8 steps, two bars, on the left; the hi-hat 1 step, on
+    // each beat, on the right. The cycle is the longest track.
+    try expectEval(&it,
+        \\ztcl::audio pattern [list [list $k -pan -1] {X . . . . . X .} [list $k -pan 1 -gain 0.5] {x}] -loop 4
+        \\set b [ztcl::audio render 8100]
+        \\list [onsets $b 0] [llength [onsets $b 1]] [ztcl::audio info]
+    , "{0 144000 192000 336000} 16 {sound1 sound2}");
+    // The open hi-hat (left) and the closed one (right) share choke group
+    // 1: the closed hit at beat 3 stops the open one with a fade of 64
+    // frames.
+    try expectEval(&it,
+        \\ztcl::audio configure -device none
+        \\ztcl::audio configure -device offline
+        \\ztcl::audio pattern [list [list $long -pan -1 -choke 1] {X . . .} [list $k -pan 1 -choke 1] {. . x .}] -loop 1
+        \\set b [ztcl::audio render 2000]
+        \\list [last $b 0] [onsets $b 1]
+    , "48063 48000");
+}
+
+test "audio pattern: configure -tracks applies at the next step, with no hit played twice" {
+    var it: Interp = undefined;
+    try seqInterp(&it);
+    defer it.deinit();
+    try expectEval(&it,
+        \\set m [ztcl::audio pattern [list $k {x x x x}] -loop 1]
+        \\set b [ztcl::audio render 530]
+        \\ztcl::audio configure $m -tracks [list $k {x x . X}]
+        \\set on [concat [onsets $b 0] [onsets [ztcl::audio render 1500] 0 25440]]
+        \\list $on [ztcl::audio info]
+    , "{0 24000 72000} {sound1 sound2}");
+    try expectError(&it, "set m [ztcl::audio pattern [list $k {x x x x}]]; ztcl::audio configure $m -tracks [list $k {x x x x x x x x}]", "bad tracks: a cycle of 8 steps must stay 4 steps", "ZTCL AUDIO VALUE");
+    try expectEval(&it, "ztcl::audio cget $m -tracks", "sound1 {x x x x}");
+    try expectEval(&it, "ztcl::audio configure $m -tracks [list $k {x . . .} $long {. x}]; ztcl::audio cget $m -tracks", "sound1 {x . . .} sound2 {. x}");
+    try expectEval(&it, "ztcl::audio info $m", "type pattern accent 0.6 command {} countin 0 gap {} loop 0 meter 4/4 subdivision 1 swing 0 tempo 120 tracks {sound1 {x . . .} sound2 {. x}}");
+}
+
+test "audio pattern: the limits and the errors" {
+    var it: Interp = undefined;
+    try seqInterp(&it);
+    defer it.deinit();
+    try expectError(&it, "ztcl::audio pattern [list $k {x}] -tempo 500", "bad tempo \"500\": must be 20 to 400", "ZTCL AUDIO VALUE");
+    try expectError(&it, "ztcl::audio pattern [list $k {x}] -tempo fast", "expected floating-point number but got \"fast\"", "NONE");
+    try expectError(&it, "ztcl::audio pattern [list $k {x}] -meter 5/3", "bad meter \"5/3\": must be N/D with N from 1 to 32 and D 1, 2, 4, 8, 16, or 32", "ZTCL AUDIO VALUE");
+    try expectError(&it, "ztcl::audio pattern [list $k {x}] -subdivision 7", "bad subdivision \"7\": must divide the 960 ticks of a beat", "ZTCL AUDIO VALUE");
+    try expectError(&it, "ztcl::audio pattern [list $k {x}] -subdivision 17", "bad subdivision \"17\": must be 1 to 16", "ZTCL AUDIO VALUE");
+    try expectError(&it, "ztcl::audio pattern [list $k {x}] -swing 0.6", "bad swing \"0.6\": must be 0 to 0.5", "ZTCL AUDIO VALUE");
+    try expectError(&it, "ztcl::audio pattern [list $k {x}] -gap {1 2 3}", "bad gap \"1 2 3\": must be {} or {PLAY MUTE}", "ZTCL AUDIO VALUE");
+    try expectError(&it, "ztcl::audio pattern [list $k {x}] -fast 1", "bad option \"-fast\": must be -accent, -at, -command, -countin, -gap, -in, -loop, -meter, -subdivision, -swing, or -tempo", "NONE");
+    try expectError(&it, "ztcl::audio pattern [list $k {x y}]", "bad step \"y\": must be X, x, ., a gain from 0 to 1, or {X TICKS}", "NONE");
+    try expectError(&it, "ztcl::audio pattern [list $k {x 2}]", "bad gain \"2\": must be 0 to 1", "ZTCL AUDIO VALUE");
+    try expectError(&it, "ztcl::audio pattern [list $k {{x 960}}]", "bad offset \"960\": must be 0 to 959", "ZTCL AUDIO VALUE");
+    try expectError(&it, "ztcl::audio pattern [list $k {x x x x x x}]", "bad track of 6 steps: a track longer than a bar has whole bars of 4 steps", "ZTCL AUDIO VALUE");
+    try expectError(&it, "ztcl::audio pattern [list $k {}]", "a track has no steps", "ZTCL AUDIO VALUE");
+    try expectError(&it, "ztcl::audio pattern [list $k]", "bad tracks: must be a list of SOUND STEPS pairs", "NONE");
+    try expectError(&it, "ztcl::audio pattern [list [list $k -loud 1] x]", "bad option \"-loud\": must be -choke, -gain, or -pan", "NONE");
+    try expectError(&it, "ztcl::audio pattern [list sound9 x]", "sound \"sound9\" doesn't exist", "TCL LOOKUP AUDIO sound9");
+    try expectError(&it, "ztcl::audio tempo pattern9 100", "pattern \"pattern9\" doesn't exist", "TCL LOOKUP AUDIO pattern9");
+    try expectError(&it, "ztcl::audio cget pattern9 -tempo", "pattern \"pattern9\" doesn't exist", "TCL LOOKUP AUDIO pattern9");
+    try expectError(&it, "ztcl::audio position pattern9", "pattern \"pattern9\" doesn't exist", "TCL LOOKUP AUDIO pattern9");
+    try expectError(&it, "ztcl::audio pattern", "wrong # args: should be \"ztcl::audio pattern tracks ?option value ...?\"", "TCL WRONGARGS");
+    // The limits: tracks, steps, patterns, and tempo changes that wait.
+    try expectError(&it, "ztcl::audio pattern [concat {*}[lrepeat 65 [list $k x]]]", "too many tracks: at most 64", "ZTCL AUDIO LIMIT");
+    try expectError(&it, "ztcl::audio pattern [list $k [lrepeat 260 x]]", "too many steps in a track: at most 256", "ZTCL AUDIO LIMIT");
+    try expectEval(&it, "set m [ztcl::audio pattern [list $k x]]; for {set i 3} {$i < 11} {incr i} { ztcl::audio tempo $m 100 -bar $i }", "");
+    try expectError(&it, "ztcl::audio tempo $m 100 -bar 20", "too many tempo changes wait: at most 8", "ZTCL AUDIO LIMIT");
+    try expectError(&it, "ztcl::audio tempo $m 100 -bar 0", "bad bar \"0\": must be 1 or more", "ZTCL AUDIO VALUE");
+    try expectError(&it, "ztcl::audio tempo $m 100 -in 5", "bad option \"-in\": must be -at or -bar", "NONE");
+    try expectError(&it, "ztcl::audio configure $m -countin 2", "option \"-countin\" is read-only", "NONE");
+    try expectError(&it, "ztcl::audio configure $m -swing 0.2 -fast 1", "bad option \"-fast\": must be -accent, -command, -countin, -gap, -loop, -meter, -subdivision, -swing, -tempo, or -tracks", "NONE");
+    try expectEval(&it, "ztcl::audio cget $m -swing", "0");
+    try expectEval(&it, "for {set i 0} {$i < 15} {incr i} { ztcl::audio pattern [list $k x] }", "");
+    try expectError(&it, "ztcl::audio pattern [list $k x]", "too many patterns: at most 16", "ZTCL AUDIO LIMIT");
+    // stop ends a pattern at once, and frees its slot.
+    try expectEval(&it, "ztcl::audio stop $m; ztcl::audio pattern [list $k x]", "pattern19");
+}
+
+test "audio pattern: the bytes of a render are the same on each run" {
+    var it: Interp = undefined;
+    try seqInterp(&it);
+    defer it.deinit();
+    const script =
+        \\ztcl::audio configure -device none
+        \\ztcl::audio configure -device offline
+        \\set tone [ztcl::audio load -wave sine -freq 220 -length 120 -decay 100 -sustain 0]
+        \\set hat [ztcl::audio load -wave noise -length 40 -decay 35 -sustain 0]
+        \\set m [ztcl::audio pattern [list $tone {X . x . . . {x 120} . X . x . . . 0.3 .} [list $hat -pan 0.4 -gain 0.7 -choke 2] {x x x 0.5}] -tempo 112 -subdivision 4 -swing 0.333 -gap {2 1} -countin 1]
+        \\ztcl::audio tempo $m 126 -bar 3
+        \\ztcl::audio render 6000 -format f32
+    ;
+    const a = try @import("../more.zig").bytesOf(&it, try it.eval(script));
+    const first = try std.testing.allocator.dupe(u8, a);
+    defer std.testing.allocator.free(first);
+    const b = try @import("../more.zig").bytesOf(&it, try it.eval(script));
+    try std.testing.expectEqualSlices(u8, first, b);
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(b, &digest, .{});
+    try std.testing.expectEqualStrings("8f5a05ea2c80950f50dc2276c7081daf43a1539ce3fc8acb16f88286d8081120", &std.fmt.bytesToHex(digest, .lower));
 }
