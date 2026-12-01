@@ -215,3 +215,73 @@ test "highlight: the styles of a command" {
     try t.expectEqual(@as(?usize, 17), matchAt(s, 6));
     try t.expectEqual(@as(?usize, 6), matchAt(s, 18));
 }
+
+/// The outermost brace, bracket, or quote of `s` that has no close, or
+/// null. The scan follows the rules of `styles`: a backslash keeps the
+/// next byte; in braces only braces count; a quote opens at the start of
+/// a word, and in it brackets count.
+pub fn unclosedAt(s: []const u8) ?usize {
+    var stack: [64]struct { c: u8, at: usize } = undefined;
+    var n: usize = 0;
+    var i: usize = 0;
+    while (i < s.len) : (i += 1) {
+        const c = s[i];
+        if (c == '\\') {
+            i += 1;
+            continue;
+        }
+        const top: u8 = if (n > 0) stack[n - 1].c else 0;
+        const word_start = i == 0 or switch (s[i - 1]) {
+            ' ', '\t', '\n', ';', '[' => true,
+            else => false,
+        };
+        switch (top) {
+            '{' => switch (c) {
+                '{' => {
+                    if (n < stack.len) stack[n] = .{ .c = '{', .at = i };
+                    n += 1;
+                },
+                '}' => n -= 1,
+                else => {},
+            },
+            '"' => switch (c) {
+                '"' => n -= 1,
+                '[' => {
+                    if (n < stack.len) stack[n] = .{ .c = '[', .at = i };
+                    n += 1;
+                },
+                else => {},
+            },
+            else => switch (c) {
+                '{' => if (top == '[' or word_start) {
+                    if (n < stack.len) stack[n] = .{ .c = '{', .at = i };
+                    n += 1;
+                },
+                '[' => {
+                    if (n < stack.len) stack[n] = .{ .c = '[', .at = i };
+                    n += 1;
+                },
+                ']' => if (top == '[') {
+                    n -= 1;
+                },
+                '"' => if (word_start) {
+                    if (n < stack.len) stack[n] = .{ .c = '"', .at = i };
+                    n += 1;
+                },
+                else => {},
+            },
+        }
+        if (n > stack.len) return stack[0].at;
+    }
+    return if (n > 0) stack[0].at else null;
+}
+
+test "unclosedAt: the outermost open brace, bracket, or quote" {
+    const t = std.testing;
+    try t.expectEqual(@as(?usize, null), unclosedAt("set x {a b}"));
+    try t.expectEqual(@as(?usize, 6), unclosedAt("set x {a {b}"));
+    try t.expectEqual(@as(?usize, 10), unclosedAt("proc f {} {\n    set y [list a"));
+    try t.expectEqual(@as(?usize, 5), unclosedAt("puts \"a [b] c"));
+    try t.expectEqual(@as(?usize, null), unclosedAt("puts a\\{b"));
+    try t.expectEqual(@as(?usize, null), unclosedAt("set x {a [b}"));
+}

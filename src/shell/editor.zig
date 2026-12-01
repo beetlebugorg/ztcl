@@ -454,6 +454,8 @@ pub const Editor = struct {
                     },
                     .left => e.cur = text.emacsBackward(s, e.cur),
                     .right => e.cur = text.emacsForward(s, e.cur),
+                    // Alt-Enter: a new line, also in a complete command.
+                    .enter => try e.newline(),
                     else => {},
                 },
                 else => {},
@@ -470,6 +472,7 @@ pub const Editor = struct {
                     e.deleteRange(e.cur, text.nextCluster(s, e.cur));
                     e.in_insert_group = true;
                 }
+                if (c == '}' and e.mode != .replace) e.dedent();
                 try e.insertCp(c);
             },
             .ctrl => |c| switch (c) {
@@ -574,9 +577,46 @@ pub const Editor = struct {
     fn enter(e: *Editor) Error!Action {
         if (e.host.complete(e.host.ctx, e.buf.items)) return .accept;
         e.cur = e.buf.items.len;
-        try e.insertText("\n");
-        e.in_insert_group = false;
+        try e.newline();
         return .none;
+    }
+
+    /// A new line at the cursor, with the indent of the line before, and
+    /// 4 spaces more after a line that opens more braces than it closes.
+    /// Alt-Enter adds one so, also when the command is complete.
+    pub fn newline(e: *Editor) Error!void {
+        const s = e.buf.items;
+        const start = text.lineStart(s, e.cur);
+        var ws = start;
+        while (ws < e.cur and (s[ws] == ' ' or s[ws] == '\t')) ws += 1;
+        var opens: i32 = 0;
+        var i = start;
+        while (i < e.cur) : (i += 1) switch (s[i]) {
+            '\\' => i += 1,
+            '{' => opens += 1,
+            '}' => opens -= 1,
+            else => {},
+        };
+        var pad: [256]u8 = undefined;
+        pad[0] = '\n';
+        var n: usize = @min(ws - start, pad.len - 5);
+        @memcpy(pad[1 .. 1 + n], s[start .. start + n]);
+        if (opens > 0) {
+            @memcpy(pad[1 + n .. 5 + n], "    ");
+            n += 4;
+        }
+        try e.insertText(pad[0 .. 1 + n]);
+        e.in_insert_group = false;
+    }
+
+    /// A `}` that is the first character of its line goes back 4 spaces,
+    /// to the indent of the line that opened its block.
+    fn dedent(e: *Editor) void {
+        const s = e.buf.items;
+        const start = text.lineStart(s, e.cur);
+        if (e.cur < start + 4 or start == 0) return;
+        for (s[start..e.cur]) |c| if (c != ' ') return;
+        e.deleteRange(e.cur - 4, e.cur);
     }
 
     // ---- vim normal mode ----
@@ -1222,16 +1262,33 @@ test "editor: multi-line input and the line keys" {
             return std.mem.count(u8, t, "{") == std.mem.count(u8, t, "}");
         }
     }.f };
+    // Enter after an open brace indents the new line by 4 spaces, and a
+    // `}` at the start of a line goes back 4.
     try typeKeys(&e, "proc f {} {\r");
-    try expectState(&e, "proc f {} {\n|");
-    try typeKeys(&e, "  return 1\r}");
-    try expectState(&e, "proc f {} {\n  return 1\n}|");
+    try expectState(&e, "proc f {} {\n    |");
+    try typeKeys(&e, "return 1\r}");
+    try expectState(&e, "proc f {} {\n    return 1\n}|");
     try typeKeys(&e, "\x1b[A\x1b[A");
-    try expectState(&e, "p|roc f {} {\n  return 1\n}");
+    try expectState(&e, "p|roc f {} {\n    return 1\n}");
     var d = keys.Decoder.init(std.testing.allocator);
     defer d.deinit();
     try d.feed("\r");
     try std.testing.expectEqual(Action.accept, try e.handle((try d.next(true)).?));
+}
+
+test "editor: Alt-Enter adds an indented line to a complete command" {
+    var e = Editor.init(std.testing.allocator);
+    defer e.deinit();
+    e.host = .{ .complete = struct {
+        fn f(_: ?*anyopaque, _: []const u8) bool {
+            return true;
+        }
+    }.f };
+    try typeKeys(&e, "    set x 1");
+    var k = Key.sp(.enter);
+    k.alt = true;
+    try std.testing.expectEqual(Action.none, try e.handle(k));
+    try expectState(&e, "    set x 1\n    |");
 }
 
 test "editor: history with a prefix, and the fuzzy search" {

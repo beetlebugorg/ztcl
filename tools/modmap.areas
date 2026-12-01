@@ -49,6 +49,7 @@ src/vt.zig stdcmd
 # Folders.
 src/jit/ core
 src/shell/ cli
+src/shell_tests.zig cli
 src/tui/ tui
 src/cext/ cext
 src/vm/ vm

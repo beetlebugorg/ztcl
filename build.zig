@@ -384,7 +384,7 @@ pub fn build(b: *std.Build) void {
     }
     // The interactive shell of the runner.
     const shell_tests = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("src/shell/all.zig"),
+        .root_source_file = b.path("src/shell_tests.zig"),
         .target = target,
         .optimize = optimize,
     }) });

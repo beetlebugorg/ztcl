@@ -61,7 +61,7 @@ const keys = @import("keys.zig");
 const text = @import("text.zig");
 const hl = @import("highlight.zig");
 const reftable = @import("reftable.zig");
-const render = @import("render.zig");
+pub const render = @import("render.zig");
 const termmod = if (web) @import("term_web.zig") else @import("term.zig");
 const editor = @import("editor.zig");
 const History = @import("history.zig").History;
@@ -76,6 +76,10 @@ pub const Options = struct {
     /// The home folder, for the rc file and the history file.
     home: ?[]const u8 = null,
     no_color: bool = false,
+    /// The color depth of the terminal, and true on a light background
+    /// (the runner reads COLORTERM, TERM, and COLORFGBG).
+    depth: render.Depth = .c16,
+    light: bool = false,
     editor_cmd: ?[]const u8 = null,
     /// The compute units of each command, or null for the limit of the
     /// interpreter.
@@ -140,6 +144,7 @@ pub const Shell = struct {
             .screen = render.Screen.init(a),
             .decoder = keys.Decoder.init(a),
         };
+        s.screen.theme = render.Theme.forDepth(opts.depth, opts.light);
         s.screen.theme.on = !opts.no_color;
         return s;
     }
@@ -297,11 +302,18 @@ pub const Shell = struct {
         return "";
     }
 
+    /// The rows of the region that `draw` reserves under the prompt.
+    fn regionRows(s: *Shell) usize {
+        return @min(8, s.term.size().rows / 3);
+    }
+
     fn draw(s: *Shell) !void {
         const a = s.a;
         const width = s.term.size().cols;
-        var below: std.ArrayList([]const u8) = .empty;
-        defer below.deinit(a);
+        var region: std.ArrayList(render.Line) = .empty;
+        defer region.deinit(a);
+        var spans: std.ArrayList(render.Span) = .empty;
+        defer spans.deinit(a);
         var owned: std.ArrayList([]u8) = .empty;
         defer {
             for (owned.items) |x| a.free(x);
@@ -322,29 +334,64 @@ pub const Shell = struct {
         const st = try a.alloc(hl.Style, buf.len);
         defer a.free(st);
         hl.styles(buf, st, .{ .ctx = s, .exists = commandExists });
+        // An open brace, bracket, or quote of a command of many lines.
+        const unclosed: ?usize = if (s.final or std.mem.indexOfScalar(u8, buf, '\n') == null) null else hl.unclosedAt(buf);
         if (!s.final) {
+            // The spans of each row go in `spans` first, and the rows take
+            // their slices after, since `spans` grows.
+            var marks: std.ArrayList([3]usize) = .empty;
+            defer marks.deinit(a);
             if (s.argHint()) |h| {
                 try owned.append(a, h);
-                // The hint is one row: a long line ends at the edge.
-                var end = @min(h.len, @max(width, 2) - 1);
-                while (end < h.len and end > 0 and h[end] & 0xC0 == 0x80) end -= 1;
-                try below.append(a, h[0..end]);
+                // The usage line: the name of the command, then the rest.
+                const sp = std.mem.indexOfScalar(u8, h, ' ') orelse h.len;
+                const at = spans.items.len;
+                try spans.append(a, .{ .text = h[0..sp], .style = .command });
+                try spans.append(a, .{ .text = h[sp..], .style = .hint });
+                try marks.append(a, .{ at, 2, 0 });
             }
-            for (s.menu.items) |m| try below.append(a, m);
+            for (s.menu.items, 0..) |m, k| {
+                const at = spans.items.len;
+                try spans.append(a, .{ .text = m, .style = .menu });
+                try marks.append(a, .{ at, 1, if (s.menu_sel == k) 2 else 1 });
+            }
+            if (unclosed) |u| {
+                var line: usize = 1;
+                for (buf[0..u]) |c| line += @intFromBool(c == '\n');
+                const where = try std.fmt.allocPrint(a, " of line {d} has no close yet   ", .{line});
+                try owned.append(a, where);
+                const at = spans.items.len;
+                try spans.append(a, .{ .text = buf[u .. u + 1], .style = .unclosed });
+                try spans.append(a, .{ .text = where, .style = .warn });
+                try spans.append(a, .{ .text = "Enter", .style = .key });
+                try spans.append(a, .{ .text = " a new line until it is whole   ", .style = .hint });
+                try spans.append(a, .{ .text = "Alt-Enter", .style = .key });
+                try spans.append(a, .{ .text = " always a new line", .style = .hint });
+                try marks.append(a, .{ at, 6, 0 });
+            }
+            for (marks.items) |mk| try region.append(a, .{
+                .spans = spans.items[mk[0] .. mk[0] + mk[1]],
+                .fill = switch (mk[2]) {
+                    1 => .menu,
+                    2 => .menu_sel,
+                    else => null,
+                },
+            });
         }
         const normal = s.ed.vi and (s.ed.mode == .normal or s.ed.mode == .visual);
         const frame = try render.build(a, .{
             .prompt = pr,
             // The normal mode of vim has a prompt of its own color.
             .prompt_style = if (normal) .prompt_normal else .prompt,
+            .cont = "  \u{2502} ",
             .buf = buf,
             .cur = cur,
             .styles = st,
             .select = s.ed.selection(),
             .match = hl.matchAt(buf, cur),
             .hint = if (s.final) "" else s.historyHint(),
-            .below = below.items,
-            .below_sel = if (s.menu_sel) |k| k + @intFromBool(below.items.len > s.menu.items.len) else null,
+            .region = region.items,
+            .unclosed = unclosed,
             .width = width,
         });
         var out: std.ArrayList(u8) = .empty;
@@ -765,6 +812,11 @@ pub const Shell = struct {
         s.ed.reset();
         s.clearMenu();
         s.screen.forget();
+        // Room for the region, so the prompt keeps its row.
+        var out: std.ArrayList(u8) = .empty;
+        defer out.deinit(s.a);
+        try s.screen.reserve(&out, s.regionRows());
+        s.term.write(out.items);
         try s.draw();
     }
 
@@ -808,11 +860,11 @@ pub const Shell = struct {
                     return false;
                 },
                 .interrupt => {
-                    s.ed.reset();
-                    var out: std.ArrayList(u8) = .empty;
-                    defer out.deinit(a);
-                    try s.screen.finish(&out);
-                    s.term.write(out.items);
+                    // The line stays as it was, and the region goes, as
+                    // after Enter.
+                    try s.endFrame();
+                    try s.beginLine();
+                    continue;
                 },
                 .clear_screen => {
                     s.term.write("\x1b[H\x1b[2J");

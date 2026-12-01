@@ -1,6 +1,18 @@
-//! The screen of the line editor: the rows of the prompt, the command,
-//! the hint, and the completion menu, and the update of a terminal from
-//! the last frame to the next with the fewest bytes.
+//! The screen of the line editor: the rows of the prompt and the
+//! command, and the fixed region under them (docs/dev/shell-design.md):
+//! a thin rule and the rows of the usage line, the completion menu, and
+//! the notices of the editor. Then the update of a terminal from the last
+//! frame to the next with the fewest bytes.
+//!
+//! The region is part of the frame, so the frame of Enter, which has no
+//! region, erases it, and no row of it goes into the scrollback.
+//! `Screen.reserve` makes room for the region under the prompt at the
+//! start of a command, so a region that opens later does not scroll the
+//! terminal, and the prompt keeps its row while the user writes.
+//!
+//! Each style is a role of the design: a color for a light and for a
+//! dark terminal in 24 bits, stepped down to 256 or 16 colors at compile
+//! time (`Theme.forDepth`). `shell color` sets the SGR text of a role.
 //!
 //! `build` lays out a frame. Each logical line of the command gets the
 //! prompt (the first line) or the continuation prompt (the others), and
@@ -25,36 +37,109 @@ const hl = @import("highlight.zig");
 
 const Allocator = std.mem.Allocator;
 
-pub const Style = enum(u8) { plain, command, unknown, string, brace, variable, comment, number, match, prompt, hint, select, menu, menu_sel, prompt_normal };
+pub const Style = enum(u8) { plain, command, unknown, string, brace, variable, comment, number, match, prompt, hint, select, menu, menu_sel, prompt_normal, option, accent, unclosed, rule, warn, key };
 
 pub fn fromHl(s: hl.Style) Style {
     return @fromBackingInt(@intCast(@backingInt(s)));
 }
 
+const n_styles = @typeInfo(Style).@"enum".field_names.len;
+
+/// The color depth of a terminal.
+pub const Depth = enum { c16, c256, truecolor };
+
+/// A role: its color on a light and on a dark terminal, its background,
+/// and bold. The 16-color form is the SGR text of `sgr16`.
+const Role = struct { light: ?u24 = null, dark: ?u24 = null, bg_light: ?u24 = null, bg_dark: ?u24 = null, bold: bool = false, reverse: bool = false, sgr16: []const u8 };
+
+/// The roles of the design (src/shell/design.zig, `Pal`), in the order
+/// of `Style`.
+const roles = [n_styles]Role{
+    .{ .sgr16 = "" }, // plain
+    .{ .light = 0x1d5d8a, .dark = 0x8cc4f0, .bold = true, .sgr16 = "1;34" }, // command
+    .{ .light = 0xb3261e, .dark = 0xff7a6b, .bold = true, .sgr16 = "1;31" }, // unknown
+    .{ .light = 0x9a4b1c, .dark = 0xe8a37a, .sgr16 = "32" }, // string
+    .{ .light = 0x6b675e, .dark = 0xb5b0a5, .sgr16 = "35" }, // brace
+    .{ .light = 0x2e7d4f, .dark = 0x8fd19e, .sgr16 = "36" }, // variable
+    .{ .light = 0x8a857a, .dark = 0x8f8a80, .sgr16 = "2;37" }, // comment
+    .{ .light = 0x8a3fa0, .dark = 0xd59be6, .sgr16 = "33" }, // number
+    .{ .bg_light = 0xd3e3ef, .bg_dark = 0x2f4357, .bold = true, .sgr16 = "1;7" }, // match: the pair of a bracket
+    .{ .light = 0x2f6f9f, .dark = 0x7fb4e0, .bold = true, .sgr16 = "1;32" }, // prompt
+    .{ .light = 0xa39d8f, .dark = 0x6f6a61, .sgr16 = "2" }, // hint
+    .{ .reverse = true, .sgr16 = "7" }, // select
+    .{ .bg_light = 0xebe5d6, .bg_dark = 0x2a2926, .sgr16 = "2" }, // menu
+    .{ .bg_light = 0xd3e3ef, .bg_dark = 0x2f4357, .bold = true, .sgr16 = "7" }, // menu_sel
+    .{ .light = 0x9a6a00, .dark = 0xe0b464, .bold = true, .sgr16 = "1;33" }, // prompt_normal
+    .{ .light = 0x8a5a00, .dark = 0xe0b464, .sgr16 = "33" }, // option
+    .{ .light = 0x2f6f9f, .dark = 0x7fb4e0, .bold = true, .sgr16 = "1;36" }, // accent
+    .{ .light = 0xf7f3ea, .dark = 0x1d1c1a, .bg_light = 0xb3261e, .bg_dark = 0xff7a6b, .bold = true, .sgr16 = "1;41" }, // unclosed
+    .{ .light = 0xc9c2b2, .dark = 0x45423d, .sgr16 = "2" }, // rule
+    .{ .light = 0x9a6a00, .dark = 0xe0b464, .sgr16 = "33" }, // warn
+    .{ .light = 0x2f6f9f, .dark = 0x7fb4e0, .bold = true, .sgr16 = "1;36" }, // key
+};
+
+fn index256(c: u24) u8 {
+    return @import("../tui/screen.zig").index256(@intCast(c >> 16), @intCast((c >> 8) & 0xff), @intCast(c & 0xff));
+}
+
+fn sgrOf(comptime r: Role, comptime depth: Depth, comptime light: bool) []const u8 {
+    if (depth == .c16) return r.sgr16;
+    comptime var s: []const u8 = "";
+    if (r.bold) s = s ++ ";1";
+    if (r.reverse) s = s ++ ";7";
+    if (if (light) r.light else r.dark) |c| s = s ++ switch (depth) {
+        .truecolor => std.fmt.comptimePrint(";38;2;{d};{d};{d}", .{ c >> 16, (c >> 8) & 0xff, c & 0xff }),
+        else => std.fmt.comptimePrint(";38;5;{d}", .{index256(c)}),
+    };
+    if (if (light) r.bg_light else r.bg_dark) |c| s = s ++ switch (depth) {
+        .truecolor => std.fmt.comptimePrint(";48;2;{d};{d};{d}", .{ c >> 16, (c >> 8) & 0xff, c & 0xff }),
+        else => std.fmt.comptimePrint(";48;5;{d}", .{index256(c)}),
+    };
+    return if (s.len > 0) s[1..] else "";
+}
+
+fn table(comptime depth: Depth, comptime light: bool) [n_styles][]const u8 {
+    @setEvalBranchQuota(100_000);
+    comptime var out: [n_styles][]const u8 = undefined;
+    inline for (roles, 0..) |r, i| out[i] = comptime sgrOf(r, depth, light);
+    return out;
+}
+
+const tables = .{
+    .c16 = table(.c16, false),
+    .c256_dark = table(.c256, false),
+    .c256_light = table(.c256, true),
+    .true_dark = table(.truecolor, false),
+    .true_light = table(.truecolor, true),
+};
+
 /// The SGR text of each style. An empty text is the default color.
 pub const Theme = struct {
-    sgr: [@typeInfo(Style).@"enum".field_names.len][]const u8 = .{
-        "", // plain
-        "1;34", // command
-        "1;31", // unknown
-        "32", // string
-        "35", // brace
-        "36", // variable
-        "2;37", // comment
-        "33", // number
-        "1;7", // match
-        "1;32", // prompt
-        "2", // hint
-        "7", // select
-        "2", // menu
-        "7", // menu_sel
-        "1;33", // prompt_normal: the prompt in the normal mode of vim
-    },
+    sgr: [n_styles][]const u8 = tables.c16,
     on: bool = true,
+
+    /// The roles at a color depth, for a light or a dark terminal.
+    pub fn forDepth(depth: Depth, light: bool) Theme {
+        return .{ .sgr = switch (depth) {
+            .c16 => tables.c16,
+            .c256 => if (light) tables.c256_light else tables.c256_dark,
+            .truecolor => if (light) tables.true_light else tables.true_dark,
+        } };
+    }
 
     pub fn get(t: *const Theme, s: Style) []const u8 {
         return if (t.on) t.sgr[@backingInt(s)] else "";
     }
+};
+
+/// A run of text of one style, in a row of the region.
+pub const Span = struct { text: []const u8, style: Style = .plain };
+
+/// A row of the region.
+pub const Line = struct {
+    spans: []const Span,
+    /// The style of the row to the right edge, for a selected row.
+    fill: ?Style = null,
 };
 
 pub const Cell = struct {
@@ -101,9 +186,10 @@ pub const View = struct {
     match: ?usize = null,
     /// The dim text after the end of the buffer.
     hint: []const u8 = "",
-    /// Rows under the command: the argument hint, the menu, the search.
-    below: []const []const u8 = &.{},
-    below_sel: ?usize = null,
+    /// The rows of the region under the command, after a thin rule.
+    region: []const Line = &.{},
+    /// The byte of an open brace, bracket, or quote with no close.
+    unclosed: ?usize = null,
     width: usize,
 };
 
@@ -130,6 +216,18 @@ const Builder = struct {
         c.len = @intCast(n);
         try b.row().append(b.a, c);
         b.col += w;
+    }
+
+    /// `putText` that stops at column `max` of the row.
+    fn putClipped(b: *Builder, s: []const u8, style: Style, max: usize) Allocator.Error!void {
+        var i: usize = 0;
+        while (i < s.len) {
+            const j = text.nextCluster(s, i);
+            const w = @max(text.clusterWidth(s, i), 1);
+            if (b.col + w > max) return;
+            if (s[i] < 0x20 or s[i] == 0x7F) try b.put(" ", 1, style) else try b.put(s[i..j], w, style);
+            i = j;
+        }
     }
 
     /// Text with its ANSI sequences left out, one cell for each cluster.
@@ -172,7 +270,7 @@ pub fn build(a: Allocator, v: View) Allocator.Error!Frame {
         if (i >= v.buf.len) break;
         if (v.buf[i] == '\n') {
             try b.newRow();
-            try b.putText(v.cont, .prompt);
+            try b.putText(v.cont, .hint);
             i += 1;
             continue;
         }
@@ -184,6 +282,9 @@ pub fn build(a: Allocator, v: View) Allocator.Error!Frame {
         if (v.match) |m| {
             if (m == i) style = .match;
         }
+        if (v.unclosed) |u| {
+            if (u == i) style = .unclosed;
+        }
         try b.putText(v.buf[i..j], style);
         i = j;
     }
@@ -192,9 +293,23 @@ pub fn build(a: Allocator, v: View) Allocator.Error!Frame {
         f.cur_col = b.col;
     }
     if (v.hint.len > 0) try b.putText(v.hint, .hint);
-    for (v.below, 0..) |line, k| {
+    if (v.region.len > 0) {
+        // The rule: one row, cut at the edge so it never wraps.
         try b.newRow();
-        try b.putText(line, if (v.below_sel == k) .menu_sel else .menu);
+        var k: usize = 0;
+        while (k + 1 < b.width) : (k += 1) try b.put("\u{2500}", 1, .rule);
+    }
+    for (v.region) |line| {
+        try b.newRow();
+        for (line.spans) |sp| {
+            // A row of the region is one row: text past the edge is cut.
+            if (b.col >= b.width - 1) break;
+            try b.putClipped(sp.text, sp.style, b.width - 1);
+        }
+        if (line.fill) |st| {
+            for (b.row().items) |*c| c.style = st;
+            while (b.col + 1 < b.width) try b.put(" ", 1, st);
+        }
     }
     return f;
 }
@@ -288,6 +403,16 @@ pub const Screen = struct {
         s.last = f;
     }
 
+    /// Makes `n` empty rows under the cursor, and goes back: a region
+    /// that opens in them does not scroll the terminal, so the prompt
+    /// keeps its row. Call it before the first frame of a command.
+    pub fn reserve(s: *Screen, out: *std.ArrayList(u8), n: usize) Allocator.Error!void {
+        if (n == 0) return;
+        var k: usize = 0;
+        while (k < n) : (k += 1) try out.appendSlice(s.a, "\n");
+        try out.print(s.a, "\r\x1b[{d}A", .{n});
+    }
+
     /// Moves below the last frame, for the output of a command.
     pub fn finish(s: *Screen, out: *std.ArrayList(u8)) Allocator.Error!void {
         const n = s.last.rows.items.len;
@@ -331,4 +456,31 @@ test "render: wrap, continuation, cursor, and the update" {
     const h = try build(a, .{ .prompt = "% ", .buf = buf2, .cur = 10, .styles = &st2, .width = 5 });
     try s.update(h, &out);
     try t.expectEqualStrings("\r\x1b[4Cz\x1b[K\r\n\r\x1b[K\r", out.items);
+}
+
+test "render: the region has a rule and its rows, cut at the edge" {
+    const t = std.testing;
+    const a = t.allocator;
+    const buf = "set x";
+    const st: [buf.len]hl.Style = @splat(.plain);
+    const spans = [_]Span{ .{ .text = "set", .style = .command }, .{ .text = " varName ?newValue? and a long tail", .style = .hint } };
+    var f = try build(a, .{ .prompt = "% ", .buf = buf, .cur = 5, .styles = &st, .width = 20, .region = &.{.{ .spans = &spans }} });
+    defer f.deinit(a);
+    try t.expectEqual(@as(usize, 3), f.rows.items.len);
+    const r1 = try f.rowText(a, 1);
+    defer a.free(r1);
+    try t.expectEqual(@as(usize, 19), std.unicode.utf8CountCodepoints(r1) catch 0);
+    const r2 = try f.rowText(a, 2);
+    defer a.free(r2);
+    try t.expectEqualStrings("set varName ?newVal", r2);
+    // The cursor stays on the row of the command.
+    try t.expectEqual(@as(usize, 0), f.cur_row);
+}
+
+test "render: the roles step down to 256 and 16 colors" {
+    const t = std.testing;
+    try t.expectEqualStrings("1;38;2;140;196;240", Theme.forDepth(.truecolor, false).get(.command));
+    try t.expect(std.mem.startsWith(u8, Theme.forDepth(.c256, true).get(.command), "1;38;5;"));
+    try t.expectEqualStrings("1;34", Theme.forDepth(.c16, false).get(.command));
+    try t.expectEqualStrings("", Theme.forDepth(.truecolor, false).get(.plain));
 }
