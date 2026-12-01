@@ -44,6 +44,11 @@ jobs:
       # before they are public.
       - name: Check with the verifier of ztcl
         run: zig build vm-image-verify -- "$PWD/rel"
+      # The sources and the license texts of the parts, and their section
+      # of the notes (docs/dev/vm-image-sources.md). A source that does not
+      # match its pin stops the release.
+      - name: Collect the sources of the parts
+        run: tools/vm-guest/release-sources.sh src
       - name: Write the notes
         run: |
           set -eu
@@ -53,7 +58,7 @@ jobs:
             echo "The signed guest image of \`ztcl::vm\`, version $(jq -r .version $m), counter $(jq -r .counter $m), for ztcl $(jq -r .min_ztcl $m) and later."
             echo
             echo "- Kernel: Linux $kv of beetlebugorg/ztcl-guest-kernel."
-            echo "- Signed with the current release key \`$(ssh-keygen -lf tools/vm-guest/keys/current.pub | cut -d' ' -f2)\`. The next key is \`$(ssh-keygen -lf tools/vm-guest/keys/next.pub | cut -d' ' -f2)\`."
+            echo "- Signed with the runtime key of ztk (Ed25519, \`16324a5faddaffa1f7d857d826dbe737f439ccd3ae22ac27688cd0c5a8628f9e\`): \`manifest.json.sig\` has the signature of \`manifest.json\` in hex."
             echo
             echo "| arch | file | SHA-256 |"
             echo "|---|---|---|"
@@ -62,10 +67,12 @@ jobs:
             done
             echo
             for a in arm64 x86_64; do
-              echo "- $a dm-verity root hash: \`$(jq -r --arg a "$a" '.archs[$a].disks[0].verity.root_hash' $m)\`"
+              jq -r --arg a "$a" '.archs[$a].disks[] | "- \($a) dm-verity root hash of \(.name): `\(.verity.root_hash)`"' $m
             done
             echo
             echo "Fetch and check: \`ztcl::vm image fetch\`, then \`ztcl::vm image verify\`."
+            echo
+            cat src/sources.md
           } > notes.md
           cat notes.md
       - name: Publish the release
@@ -74,4 +81,5 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease \
             --title "ztcl guest image ${GITHUB_REF_NAME#vm-image-v}" --notes-file notes.md \
-            rel/manifest.json rel/manifest.json.sig rel/arm64-Image rel/arm64-root.img rel/arm64-tools.img rel/x86_64-bzImage rel/x86_64-root.img rel/x86_64-tools.img
+            rel/manifest.json rel/manifest.json.sig rel/arm64-Image rel/arm64-root.img rel/arm64-tools.img rel/x86_64-bzImage rel/x86_64-root.img rel/x86_64-tools.img \
+            src/linux-*.tar.xz src/linux-*-COPYING src/linux-*-GPL-2.0 src/linux-*-Linux-syscall-note src/ztcl-guest-kernel-*.tar.gz src/tools-sources.tar.gz

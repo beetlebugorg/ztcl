@@ -8,7 +8,7 @@
 //! The secret key is the seed of 64 hex digits in the environment variable
 //! ZTK_RUNTIME_SIGNING_KEY (the secret of the same name). With no seed,
 //! or a seed whose public key is not the runtime key of `vmimage.zig`,
-//! the tool writes nothing and fails. It never prints the seed.
+//! the tool writes no file and fails. It never prints the seed.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 

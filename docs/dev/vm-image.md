@@ -49,7 +49,13 @@ JSON, with these fields. Hashes are lowercase hex.
 
 ## The signature
 
-`manifest.json.sig` is the SSHSIG form of OpenSSH (`PROTOCOL.sshsig`), armored between `-----BEGIN SSH SIGNATURE-----` and `-----END SSH SIGNATURE-----`. ztcl takes only an Ed25519 key, the hash `sha512`, and the namespace `ztcl-vm-image`. A signature with another namespace, another key, or a change of one byte of the manifest is refused. Anyone can check a release with OpenSSH alone:
+From release 2 (counter 2 and up), `manifest.json.sig` has the Ed25519 signature of the bytes of `manifest.json` as 128 hex digits and a newline, signed with the runtime key of ztk: the form of the runtimes of `ztk runtime`. ztcl tells the forms apart by the text: 128 hex digits with white space around them only are this form; else the SSH form below. Anyone can check it with the public key `16324a5faddaffa1f7d857d826dbe737f439ccd3ae22ac27688cd0c5a8628f9e` and an Ed25519 library, such as PyNaCl:
+
+```sh
+python3 -c 'import nacl.signing as s; s.VerifyKey(bytes.fromhex("16324a5faddaffa1f7d857d826dbe737f439ccd3ae22ac27688cd0c5a8628f9e")).verify(open("manifest.json","rb").read(), bytes.fromhex(open("manifest.json.sig").read().strip())); print("good")'
+```
+
+The SSH form signs release 1 (`vm-image-v1`) and the test releases: `manifest.json.sig` is the SSHSIG form of OpenSSH (`PROTOCOL.sshsig`), armored between `-----BEGIN SSH SIGNATURE-----` and `-----END SSH SIGNATURE-----`. ztcl accepts only an Ed25519 key, the hash `sha512`, and the namespace `ztcl-vm-image`. A signature with another namespace, another key, or a change of one byte of the manifest is refused. Anyone can check a release with OpenSSH alone:
 
 ```sh
 echo "ztcl-vm-image ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOXmjXPwM3MICS/d9Zh3EkyW8hvvXWXkpcudKf4W0lYE" > allowed
@@ -60,11 +66,12 @@ ssh-keygen -Y verify -f allowed -I ztcl-vm-image -n ztcl-vm-image -s manifest.js
 
 | Key | Fingerprint | Where its private half is |
 |---|---|---|
+| runtime | Ed25519 `16324a5faddaffa1f7d857d826dbe737f439ccd3ae22ac27688cd0c5a8628f9e`, the key of `src/bundle/runtime-key.txt` of ztk | The secret `ZTK_RUNTIME_SIGNING_KEY` of ztk and of ztcl (the seed in hex). It signs counter 2 and up. |
 | current | `SHA256:UiBcvO9PN2dsGQx6x+Ua0+mvp1Y9EFJ/orEdoQ80OFE` | The secret `VM_IMAGE_SIGNING_KEY` (with `VM_IMAGE_SIGNING_PASSPHRASE`) of the GitHub environment `vm-release`. |
 | next | `SHA256:xAXpwepaYOIzgKdeDV37kkLIHXoiq1UcU6Va6MRIHVI` | Offline, with the owner of the repository. It signs nothing until a rotation. |
 | test | `SHA256:0i6ppbGLTgfdCV7fHFHBcnyT2S3mnECDbJ3BMwSUJO4` | `tools/vm-guest/testkey`, in the repository. Only a test build, or a build with `-Dvm-test-key`, trusts it. |
 
-ztcl trusts current and next. A test of the fingerprints in `src/vmimage.zig` checks that the keys in the code are these.
+ztcl trusts each key for a range of counters (`min_counter` and `max_counter` of `vmimage.Key`): current and next sign only counter 1, the counter of `vm-image-v1`, and the runtime key signs counter 2 and up. A manifest with a counter outside the range of its key is untrusted, so a leak of the old SSH key cannot sign a new release. The owner chose one signing key for the runtimes and the images. A test of the fingerprints in `src/vmimage.zig` checks that the SSH keys in the code are these, and a test checks the ranges.
 
 The private half of the test key is in the repository, so anyone can sign with it. The guards:
 
@@ -87,7 +94,7 @@ A key with `test_only` signs only a manifest whose `name` ends in `-test`, as th
 
 ## Signing in CI
 
-The workflow of the image (`.github/workflows/vm-guest.yml`) builds each architecture on a runner of its own (`build.sh`, `pack.sh`, `image.sh`), then signs the manifest of both (`manifest.sh`) with the test key, under the name `ztcl-guest-test`, on each pull request that changes the guest. On a tag `vm-image-vVERSION`, or a run by hand from `main` of the workflow `VM image release` (`vm-image-release.yml`, which calls the workflow of the guest), the job `manifest-release` in the environment `vm-release` signs the manifest under the name `ztcl-guest` with the current key (`tools/vm-guest/keys/current.pub`): it writes the key to a file of mode 0600, adds it to an `ssh-agent` of the job with an askpass script that gives the passphrase from the environment, signs through the agent, then ends the agent and erases the files. It checks the signature with ztcl itself before it uploads `manifest.json.sig`. The first run with the current key waits on the owner. For a tag, the job `publish` of `vm-image-release.yml` then checks the release with ztcl once more and makes the GitHub release `vm-image-vVERSION`, a pre-release, with the manifest, its signature, and the kernel and root disk of each architecture as assets, which `ztcl::vm image fetch -version VERSION` reads. Its notes give the counter, the kernel version, the SHA-256 of each file, the root hashes, and the fingerprints of both keys. Only this job may write to the repository (`contents: write`).
+The workflow of the image (`.github/workflows/vm-guest.yml`) builds each architecture on a runner of its own (`build.sh`, `pack.sh`, `image.sh`), then signs the manifest of both (`manifest.sh`) with the test key, under the name `ztcl-guest-test`, on each pull request that changes the guest. On a tag `vm-image-vVERSION`, or a run by hand from `main` of the workflow `VM image release` (`vm-image-release.yml`, which calls the workflow of the guest), the job `manifest-release` in the environment `vm-release` signs the manifest under the name `ztcl-guest` with the runtime key: `tools/vm-guest/sign.zig` reads the seed from the secret `ZTK_RUNTIME_SIGNING_KEY` in its environment only, checks that its public key is the runtime key of `src/vmimage.zig`, writes the signature in hex, and never prints the seed; with no secret, or another key, it writes no file and the job fails. (Release 1 was signed with the SSH key current, through an `ssh-agent`.) The job checks the signature with ztcl itself before it uploads `manifest.json.sig`. The first run waits on the owner. For a tag, the job `publish` of `vm-image-release.yml` then checks the release with ztcl once more and makes the GitHub release `vm-image-vVERSION`, a pre-release, with the manifest, its signature, and the kernel, the root disk, and the tools disk of each architecture as assets, which `ztcl::vm image fetch -version VERSION` reads. `release-sources.sh` adds the sources and the license texts of the parts ([vm-image-sources.md](vm-image-sources.md)). The notes give the counter, the kernel version, the SHA-256 of each file, the root hash of each disk, the signing key, and the section "Source code and licenses of the parts". The job `sources` of `vm-guest.yml` runs `release-sources.sh` on each pull request that changes the guest, so a broken pin shows before a tag. Only this job may write to the repository (`contents: write`).
 
 The kernel of the image is the kernel of beetlebugorg/ztcl-guest-kernel (Linux 7.3.6, its run 46020516028 of main, with `CONFIG_SQUASHFS_XZ`, `CONFIG_ADVISE_SYSCALLS`, and the syscalls of common workloads; io_uring is off), which the job of each architecture takes in the place of the kernel of `build.sh`, checked by the SHA-256 of the artifact and its `SHA256SUMS`. The boot tests on KVM and the release use it.
 
