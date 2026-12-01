@@ -91,13 +91,7 @@ jobs:
           if [ $self = true ] && ! git diff --quiet "$BASE" HEAD -- ci/runner/ 2>/dev/null; then
             echo "The image changed: the jobs run on GitHub."; self=false
           fi
-          tag=$(sha256sum < ci/runner/Dockerfile | cut -c1-16)
-          vol=ztcl-zig-main
-          # The container has no privileges, a limit of CPUs, memory,
-          # and processes, and a low CPU share, so that it does not
-          # starve the other work of the host.
-          opts="--cpus 4 --memory 8g --cpu-shares 256 --pids-limit 4096 --cap-drop ALL --security-opt no-new-privileges"
-          printf 'container={"image":"ghcr.io/beetlebugorg/ztcl-ci:%s","volumes":["%s:/zig-cache"],"options":"%s"}\n' "$tag" "$vol" "$opts" | tee -a "$GITHUB_OUTPUT"
+          sh ci/runner/container.sh | tee -a "$GITHUB_OUTPUT"
           echo "self=$self" | tee -a "$GITHUB_OUTPUT"
 
   # The module map of src/ (docs/dev/architecture.md): a report of the
