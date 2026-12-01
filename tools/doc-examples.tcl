@@ -2,7 +2,12 @@
 #
 # Runs the examples of the reference pages of the modules.
 #
-#   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl RUNNER ?--exec-env NAME=value ...? ?--reference? docs/modules/NAME.md ...
+#   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl RUNNER ?--exec-env NAME=value ...? ?--shard I/N? ?--reference? docs/modules/NAME.md ...
+#
+# --shard I/N runs part I of N (I from 0): the units are the entries of
+# the command reference, the lessons, and the examples of the pages, in
+# their order, and part I runs each unit whose number modulo N is I. The
+# N parts together run each unit once, so CI runs them at the same time.
 #
 # On Windows, a program of exec gets only the variables of --exec-env,
 # and an example with a socket or a temporary file needs SystemRoot,
@@ -323,10 +328,20 @@ proc docex::lesson {runner page text} {
 # Runs the examples of each entry of the command reference, one script
 # for each entry, with the flags of the entry. tools/refdoc.tcl runs the
 # examples of an entry in the Tcl format.
+# 1 when the next unit belongs to this shard (--shard I/N).
+proc docex::mine {} {
+    variable shard
+    variable unit
+    set m [expr {$unit % [lindex $shard 1] == [lindex $shard 0]}]
+    incr unit
+    return $m
+}
+
 proc docex::reference {runner} {
     set count 0
     set fail 0
     foreach e [reference::parse] {
+        if {![mine]} continue
         if {[dict exists $e format] && [dict get $e format] == 2} {
             lassign [reference::refdoc check $runner [dict get $e name]] code out
             foreach line [split [string map [list \r\n \n] $out] \n] {
@@ -352,7 +367,7 @@ proc docex::reference {runner} {
 proc docex::main {argv} {
     variable root
     if {[llength $argv] < 1} {
-        puts "usage: ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl RUNNER ?--exec-env NAME=value ...? ?--reference? PAGE ..."
+        puts "usage: ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl RUNNER ?--exec-env NAME=value ...? ?--shard I/N? ?--reference? PAGE ..."
         return 2
     }
     set runner [file normalize [lindex $argv 0]]
@@ -365,6 +380,16 @@ proc docex::main {argv} {
         lappend ::reference::exec_env [lindex $pages 1]
         set pages [lrange $pages 2 end]
     }
+    variable shard {0 1}
+    variable unit 0
+    if {[lindex $pages 0] eq "--shard"} {
+        if {![regexp {^(\d+)/(\d+)$} [lindex $pages 1] -> si sn] || $sn < 1 || $si >= $sn} {
+            puts "bad shard \"[lindex $pages 1]\": should be I/N with 0 <= I < N"
+            return 2
+        }
+        set shard [list $si $sn]
+        set pages [lrange $pages 2 end]
+    }
     set fail 0
     set count 0
     set i [lsearch -exact $pages --reference]
@@ -374,7 +399,7 @@ proc docex::main {argv} {
     }
     foreach page $pages {
         set text [string map [list \r\n \n] [reference::readfile $page]]
-        if {[string first "<!-- checkpoint" $text] >= 0 || [string first "/learn/" $page] >= 0} {
+        if {([string first "<!-- checkpoint" $text] >= 0 || [string first "/learn/" $page] >= 0) && [mine]} {
             lassign [lesson $runner $page $text] n bad
             incr count $n
             if {$bad} { set fail 1 }
@@ -402,6 +427,7 @@ proc docex::main {argv} {
                 }
             }
             set pos $next
+            if {![mine]} continue
             incr count
             set line [line_of $text $at]
             set given [expr {[lindex $c 0] ne "-none-"}]
