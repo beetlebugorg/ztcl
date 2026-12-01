@@ -5,7 +5,8 @@
 //!
 //! OUT is the disk: an MBR with one FAT32 partition. OUT.fat is the
 //! partition alone, and the folder OUT.files has each file of the
-//! partition, to compare with what a reader of FAT gives.
+//! partition, to compare with what a reader of FAT gives. OUT.sqfs is a
+//! squashfs root, and OUT.sqfs.files has its files, folders, and links.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -13,6 +14,7 @@ const std = @import("std");
 const ztcl = @import("ztcl");
 const fat = ztcl.image.fat;
 const mbr = ztcl.image.mbr;
+const squashfs = ztcl.image.squashfs;
 
 pub fn main(init: std.process.Init) !void {
     const a = init.arena.allocator();
@@ -57,5 +59,49 @@ pub fn main(init: std.process.Init) !void {
         const path = try std.fs.path.join(a, &.{ dir, f.path });
         try cwd.createDirPath(io, std.fs.path.dirname(path).?);
         try cwd.writeFile(io, .{ .sub_path = path, .data = f.data });
+    }
+
+    // A root: a program with its execute bits, a folder of its own mode,
+    // an empty folder, a link, data that deflates and data that does not,
+    // and a folder with more entries than one metadata block.
+    const noise = try a.alloc(u8, 300_000);
+    var x: u32 = 1;
+    for (noise, 0..) |*b, i| {
+        x = x *% 1103515245 +% 12345;
+        b.* = if (i < 150_000) @truncate(i % 50) else @truncate(x >> 16);
+    }
+    var root: std.ArrayList(squashfs.Entry) = .empty;
+    try root.appendSlice(a, &.{
+        .{ .path = "bin/ztk", .data = noise, .mode = 0o755 },
+        .{ .path = "app/main.tcl", .data = "puts hello\n" },
+        .{ .path = "app/empty", .data = "" },
+        .{ .path = "app/boot.conf", .data = "boot gui\n", .mode = 0o600 },
+        .{ .path = "fonts", .kind = .dir, .mode = 0o700 },
+        .{ .path = "fonts/link", .kind = .symlink, .data = "../app/main.tcl" },
+        .{ .path = "empty-dir", .kind = .dir },
+    });
+    for (0..600) |i| try root.append(a, .{
+        .path = try std.fmt.allocPrint(a, "share/many/entry-with-a-long-name-{d:0>4}.txt", .{i}),
+        .data = try std.fmt.allocPrint(a, "{d}\n", .{i}),
+    });
+    const sqfs = try squashfs.write(a, .{ .time = 1700000000 }, root.items);
+    try cwd.writeFile(io, .{ .sub_path = try std.fmt.allocPrint(a, "{s}.sqfs", .{out}), .data = sqfs });
+    const sdir = try std.fmt.allocPrint(a, "{s}.sqfs.files", .{out});
+    try cwd.createDirPath(io, sdir);
+    for (root.items) |e| {
+        const path = try std.fs.path.join(a, &.{ sdir, e.path });
+        switch (e.kind) {
+            .dir => try cwd.createDirPath(io, path),
+            .file => {
+                try cwd.createDirPath(io, std.fs.path.dirname(path).?);
+                try cwd.writeFile(io, .{ .sub_path = path, .data = e.data });
+            },
+            // A link of the list is a text file `NAME.link` with its
+            // target, so the folder works on a system with no links.
+            .symlink => {
+                try cwd.createDirPath(io, std.fs.path.dirname(path).?);
+                try cwd.writeFile(io, .{ .sub_path = try std.fmt.allocPrint(a, "{s}.link", .{path}), .data = e.data });
+            },
+        }
     }
 }
