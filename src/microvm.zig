@@ -91,6 +91,9 @@ pub const Host = struct {
     iso_initrd: []const u8 = "",
     /// The memory of the guest of each vm thread, in MB.
     iso_memory_mb: u32 = 256,
+    /// Copies the console of each guest of a vm thread to stderr, from its
+    /// boot to its connection (the runner: ZTCL_VM_ISO_DEBUG=1).
+    iso_debug: bool = false,
     /// Downloads `url` (HTTPS) into the open file `fd`, for `ztcl::vm
     /// image fetch` and `update`. The runner gives one on std.http; an
     /// embedder with no network leaves it null, and fetch then gives
@@ -272,6 +275,13 @@ pub fn closeAll(it: *Interp) void {
 
 /// The spawner of `thread::create -isolation vm` for the interpreter
 /// `root`, or null when this host has no level vm.
+/// Why the last `isoSpawner` or spawn of this thread failed: the step,
+/// its error, and on a timeout the end of the console of the guest.
+pub fn isoWhy() []const u8 {
+    if (comptime on_kvm) return lin.iso_why;
+    return "";
+}
+
 pub fn isoSpawner(root: *Interp) ?@import("isothread.zig").Spawner {
     if (comptime !on_kvm) return null;
     return lin.isoSpawner(root);
@@ -3105,6 +3115,47 @@ const lin = if (on_kvm) struct {
     };
     const IsoLive = struct { machine: *kvm, console_vm: i32, console_host: i32 };
     var iso_template: ?*IsoTemplate = null;
+    var iso_debug: bool = false;
+
+    /// The text of the last failure of a spawn on this thread.
+    threadlocal var iso_why_buf: [1200]u8 = undefined;
+    pub threadlocal var iso_why: []const u8 = "";
+
+    /// Keeps why a step failed. With `l`, the text ends with the last
+    /// bytes of the console of its guest, which nothing else reads.
+    fn isoFail(l: ?*const IsoLive, comptime fmt: []const u8, args: anytype) void {
+        var w: std.Io.Writer = .fixed(&iso_why_buf);
+        w.print(fmt, args) catch {};
+        if (l) |x| {
+            var tail: [400]u8 = undefined;
+            const got = consoleTail(x.console_host, &tail);
+            if (got.len > 0) w.print("; the console of the guest ends with: {s}", .{got}) catch {};
+        }
+        iso_why = w.buffered();
+    }
+
+    /// Reads each byte that waits on the console of a guest, and gives
+    /// the last ones in `out`, with each control byte but a newline as a
+    /// space. With `iso_debug`, the bytes go to stderr too.
+    fn consoleTail(fd: i32, out: *[400]u8) []const u8 {
+        var n: usize = 0;
+        var buf: [4096]u8 = undefined;
+        while (true) {
+            const rc = linux.recvfrom(fd, &buf, buf.len, linux.MSG.DONTWAIT, null, null);
+            if (linux.errno(rc) != .SUCCESS or rc == 0) break;
+            const got = buf[0..rc];
+            if (iso_debug) std.debug.print("{s}", .{got});
+            for (got) |c| {
+                if (n == out.len) {
+                    std.mem.copyForwards(u8, out[0 .. out.len - 1], out[1..]);
+                    n -= 1;
+                }
+                out[n] = if (c == '\n' or (c >= 0x20 and c != 0x7f)) c else ' ';
+                n += 1;
+            }
+        }
+        return std.mem.trim(u8, out[0..n], " \n");
+    }
 
     fn readHost(path: []const u8) ?[]u8 {
         const z = pa.dupeSentinel(u8, path, 0) catch return null;
@@ -3130,13 +3181,24 @@ const lin = if (on_kvm) struct {
 
     pub fn isoSpawner(root: *Interp) ?@import("isothread.zig").Spawner {
         const h = root.vm_host;
-        if (h.iso_kernel.len == 0 or h.iso_initrd.len == 0) return null;
-        kvm.probe() catch return null;
+        iso_debug = h.iso_debug;
+        if (h.iso_kernel.len == 0 or h.iso_initrd.len == 0) {
+            isoFail(null, "the embedder gives no guest of the runner (Host.iso_kernel and iso_initrd)", .{});
+            return null;
+        }
+        kvm.probe() catch |e| {
+            isoFail(null, "the probe of KVM failed: {s} ({s})", .{ @errorName(e), kvm.why });
+            return null;
+        };
         pool_lock.lock();
         defer pool_lock.unlock();
         if (iso_template == null) {
-            const kernel = readHost(h.iso_kernel) orelse return null;
+            const kernel = readHost(h.iso_kernel) orelse {
+                isoFail(null, "the kernel of the guest {s} cannot be read", .{h.iso_kernel});
+                return null;
+            };
             const initrd = readHost(h.iso_initrd) orelse {
+                isoFail(null, "the initramfs of the guest {s} cannot be read", .{h.iso_initrd});
                 pa.free(kernel);
                 return null;
             };
@@ -3145,7 +3207,11 @@ const lin = if (on_kvm) struct {
             t.* = .{ .kernel = kernel, .initrd = initrd, .cmdline = cmdline, .memory_mb = h.iso_memory_mb, .pool_size = @max(h.pool_size, 1) };
             iso_template = t;
         }
-        return .{ .ctx = iso_template.?, .spawn = isoSpawn };
+        return .{ .ctx = iso_template.?, .spawn = isoSpawn, .why = isoWhyOf };
+    }
+
+    fn isoWhyOf(_: ?*anyopaque) []const u8 {
+        return iso_why;
     }
 
     /// Frees the machines of the vm threads that ended: the runner exits
@@ -3172,12 +3238,25 @@ const lin = if (on_kvm) struct {
     /// its snapshot to a memfd. The guest stays, paused, for the thread
     /// that asked.
     fn isoBoot(t: *IsoTemplate, l: *IsoLive, made: *bool) bool {
-        l.machine = kvm.init(pa, .{ .cpus = 1, .memory_mb = t.memory_mb, .kernel = t.kernel, .initrd = t.initrd, .cmdline = t.cmdline, .console = l.console_vm }) catch return false;
+        l.machine = kvm.init(pa, .{ .cpus = 1, .memory_mb = t.memory_mb, .kernel = t.kernel, .initrd = t.initrd, .cmdline = t.cmdline, .console = l.console_vm }) catch |e| {
+            isoFail(null, "the machine of the guest ({d} MB) failed: {s} ({s})", .{ t.memory_mb, @errorName(e), kvm.why });
+            return false;
+        };
         made.* = true;
-        l.machine.start() catch return false;
+        l.machine.start() catch |e| {
+            isoFail(l, "the boot of the guest failed: {s} ({s})", .{ @errorName(e), kvm.why });
+            return false;
+        };
         // A probe: a connection with no prelude, which the runner closes.
-        const fd = connect(l.machine, isovm.port, 10_000) orelse return false;
+        const fd = connect(l.machine, isovm.port, 10_000) orelse {
+            isoFail(l, "the runner of the guest did not listen on vsock port {d} in 10 s (the guest is {s})", .{ isovm.port, @tagName(l.machine.getState()) });
+            return false;
+        };
         sys.close(fd);
+        if (iso_debug) {
+            var tail: [400]u8 = undefined;
+            _ = consoleTail(l.console_host, &tail);
+        }
         settle();
         l.machine.pause();
         const rc = linux.memfd_create("ztcl-vm-iso", linux.MFD.CLOEXEC);
@@ -3196,7 +3275,11 @@ const lin = if (on_kvm) struct {
         const t: *IsoTemplate = @ptrCast(@alignCast(ctx.?));
         isoReap(t);
         var pair: [2]i32 = undefined;
-        if (linux.errno(linux.socketpair(linux.AF.UNIX, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0, &pair)) != .SUCCESS) return null;
+        const pair_rc = linux.socketpair(linux.AF.UNIX, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0, &pair);
+        if (linux.errno(pair_rc) != .SUCCESS) {
+            isoFail(null, "no socket pair for the console: {s}", .{@tagName(linux.errno(pair_rc))});
+            return null;
+        }
         var l: IsoLive = .{ .machine = undefined, .console_vm = pair[0], .console_host = pair[1] };
         var made = false;
         var restored = false;
@@ -3217,10 +3300,16 @@ const lin = if (on_kvm) struct {
                     made = true;
                 };
                 if (!made) {
-                    l.machine = kvm.init(pa, .{ .cpus = 1, .memory_mb = t.memory_mb, .kernel = "", .cmdline = "", .console = l.console_vm }) catch break :blk false;
+                    l.machine = kvm.init(pa, .{ .cpus = 1, .memory_mb = t.memory_mb, .kernel = "", .cmdline = "", .console = l.console_vm }) catch |e| {
+                        isoFail(null, "the machine of a clone ({d} MB) failed: {s} ({s})", .{ t.memory_mb, @errorName(e), kvm.why });
+                        break :blk false;
+                    };
                     made = true;
                 }
-                kvm.snapshot.restore(l.machine, snap) catch break :blk false;
+                kvm.snapshot.restore(l.machine, snap) catch |e| {
+                    isoFail(null, "the restore of the snapshot of the guest failed: {s}", .{@errorName(e)});
+                    break :blk false;
+                };
                 restored = true;
             }
             break :blk true;
@@ -3234,6 +3323,7 @@ const lin = if (on_kvm) struct {
         l.machine.@"resume"();
         if (restored) _ = kvm.snapshot.waitReset(l.machine, 100_000);
         const fd = connectTry(l.machine, isovm.port, 5000, 250) orelse {
+            isoFail(&l, "no connection to the runner of the guest on vsock port {d} in 5 s after its {s} (the guest is {s})", .{ isovm.port, if (restored) "restore" else "boot", @tagName(l.machine.getState()) });
             l.machine.deinit();
             sys.close(l.console_vm);
             sys.close(l.console_host);
@@ -3242,7 +3332,9 @@ const lin = if (on_kvm) struct {
         var rnd: [32]u8 = undefined;
         _ = linux.getrandom(&rnd, rnd.len, 0);
         const p = isovm.prelude(realtimeNs(), &rnd);
-        if (linux.write(fd, &p, p.len) != p.len) {
+        const wrote = linux.write(fd, &p, p.len);
+        if (wrote != p.len) {
+            isoFail(&l, "the prelude to the runner of the guest failed: {s}", .{if (linux.errno(wrote) != .SUCCESS) @tagName(linux.errno(wrote)) else "a short write"});
             sys.close(fd);
             l.machine.deinit();
             sys.close(l.console_vm);

@@ -78,6 +78,9 @@ pub const Fd = if (on_win) *anyopaque else i32;
 pub const Spawner = struct {
     ctx: ?*anyopaque = null,
     spawn: *const fn (ctx: ?*anyopaque) ?Fd,
+    /// Why the last `spawn` of this thread gave null, for the error of
+    /// the start.
+    why: ?*const fn (ctx: ?*anyopaque) []const u8 = null,
 };
 
 /// The capabilities that a thread of the level vm does not get.
@@ -591,8 +594,8 @@ pub const Bridge = struct {
     mem: usize = std.math.maxInt(usize),
     /// The error of a failed start, for `startError`.
     err: []const u8 = "",
-    /// The text of `err` when the child gave the cause of its end.
-    err_buf: [400]u8 = undefined,
+    /// The text of `err` when the child or the spawner gave the cause.
+    err_buf: [1200]u8 = undefined,
     err_code: []const u8 = "ZTCL ISOLATION START",
     plock: thread.Lock = .{},
     pending: std.AutoHashMapUnmanaged(u32, Pending) = .empty,
@@ -649,8 +652,10 @@ pub fn prepare(it: *Interp, w: *Worker, st: anytype, host_files: bool, write: []
         if (it.capabilities & @backingInt(interp.Capability.vm) == 0)
             return it.failCode("ZTCL ISOLATION LEVEL", "the level vm needs the vm capability", .{});
         if (guest == .unikernel) return prepareVm(it, w, st);
-        vm_spawner = @import("microvm.zig").isoSpawner(root) orelse
-            return it.failCode("ZTCL ISOLATION LEVEL", "the level vm needs ztcl::vm on Linux with KVM and a guest of the runner (Host.iso_kernel and iso_initrd)", .{});
+        vm_spawner = @import("microvm.zig").isoSpawner(root) orelse {
+            const why = @import("microvm.zig").isoWhy();
+            return it.failCode("ZTCL ISOLATION LEVEL", "the level vm needs ztcl::vm on Linux with KVM and a guest of the runner (Host.iso_kernel and iso_initrd){s}{s}", .{ if (why.len > 0) ": " else "", why });
+        };
     }
     if (!vm and root.iso_spawn == null and !spawns_runner)
         return it.failCode("ZTCL ISOLATION LEVEL", "the level process is not available on this platform yet", .{});
@@ -755,7 +760,16 @@ pub fn startError(it: *Interp, b: *Bridge) Error {
 }
 
 fn spawnChild(b: *Bridge) ?Fd {
-    if (b.spawner) |s| return s.spawn(s.ctx);
+    if (b.spawner) |s| {
+        const fd = s.spawn(s.ctx);
+        if (fd == null) if (s.why) |w| {
+            const t = w(s.ctx);
+            const n = @min(t.len, b.err_buf.len);
+            @memcpy(b.err_buf[0..n], t[0..n]);
+            b.err = b.err_buf[0..n];
+        };
+        return fd;
+    }
     if (comptime isouk.supported) if (b.unikernel) |path| {
         const g = isouk.start(b.gpa, path, b.mem) orelse {
             b.err = isouk.why;
