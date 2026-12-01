@@ -3357,6 +3357,7 @@ const win = if (on_whp) struct {
 
     fn failure(it: *Interp, e: whp.Fail) Error {
         return switch (e) {
+            error.NoFeature => it.failCode("ZTCL VM UNAVAILABLE", "ztcl::vm needs the feature Windows Hypervisor Platform of Windows: turn it on in Turn Windows features on or off, or in a PowerShell as administrator with Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform, and restart Windows", .{}),
             error.NoHypervisor => it.failCode("ZTCL VM UNAVAILABLE", "this Windows has no hypervisor for the Windows Hypervisor Platform: turn on Virtualization-based Security or the feature Windows Hypervisor Platform", .{}),
             error.Kernel => it.failCode("ZTCL VM KERNEL", "{s}", .{whp.why}),
             error.Memory => it.failCode("ZTCL VM MEMORY", "{s}", .{whp.why}),

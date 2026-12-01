@@ -102,7 +102,17 @@ fn write(ctx: ?*anyopaque, bytes: []const u8) void {
 /// a file that stops early is complete.
 var flush_each = false;
 
+/// The folders where a later load of a DLL looks, on Windows: only the
+/// folder of the system. A DLL that ztcl loads at its first use (the
+/// libraries of the hypervisor, `whp.zig`) and each DLL that a library of
+/// the system loads by name then never come from the current folder, the
+/// folder of the program, or PATH. The DLLs of the import table load
+/// before `main`, and each one is in each Windows (tools/pe-imports.py
+/// checks the list in CI).
+extern "kernel32" fn SetDefaultDllDirectories(flags: u32) callconv(.winapi) i32;
+
 pub fn main(init: std.process.Init) !void {
+    if (comptime builtin.os.tag == .windows) _ = SetDefaultDllDirectories(0x800);
     if (comptime tcl.app_only) return appMain(init);
     return runWith(init, null);
 }

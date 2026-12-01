@@ -29,6 +29,7 @@
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
+const whp = @import("../whp.zig");
 const fuse = @import("virtio/fuse.zig");
 const share_windows = @import("share_windows.zig");
 const E = @import("virtio/ninep.zig").E;
@@ -49,8 +50,6 @@ extern "kernel32" fn GetTickCount64() callconv(.winapi) u64;
 extern "kernel32" fn Sleep(ms: u32) callconv(.winapi) void;
 extern "kernel32" fn GetModuleHandleA(name: [*:0]const u8) callconv(.winapi) ?*anyopaque;
 extern "kernel32" fn GetProcAddress(lib: *anyopaque, name: [*:0]const u8) callconv(.winapi) ?*anyopaque;
-extern "winhvplatform" fn WHvMapGpaRange(p: Partition, host: *anyopaque, gpa: u64, size: u64, flags: u32) callconv(.winapi) HRESULT;
-extern "winhvplatform" fn WHvUnmapGpaRange(p: Partition, gpa: u64, size: u64) callconv(.winapi) HRESULT;
 
 const page_readonly: u32 = 0x02;
 const page_readwrite: u32 = 0x04;
@@ -155,7 +154,7 @@ pub const Window = struct {
         };
         const pages = std.mem.alignForward(u64, view_len, 4096);
         const flags = gpa_read | gpa_execute | (if (m.write) gpa_write else 0);
-        if (WHvMapGpaRange(w.part, view, w.gpa + m.moffset, pages, flags) < 0) {
+        if (whp.WHvMapGpaRange(w.part, view, w.gpa + m.moffset, pages, flags) < 0) {
             _ = UnmapViewOfFile(view);
             _ = CloseHandle(section);
             return E.IO;
@@ -169,7 +168,7 @@ pub const Window = struct {
 
     fn unmapView(w: *Window, m: *Map) void {
         const view = m.view orelse return;
-        _ = WHvUnmapGpaRange(w.part, w.gpa + m.moffset, m.size);
+        _ = whp.WHvUnmapGpaRange(w.part, w.gpa + m.moffset, m.size);
         _ = UnmapViewOfFile(view);
         _ = CloseHandle(m.section.?);
         m.section = null;
