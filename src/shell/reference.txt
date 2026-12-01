@@ -607,7 +607,7 @@ sub: file mtime NAME ?TIME? | Gives the time of the last change of a file, in se
 sub: file atime NAME ?TIME? | Gives the time of the last read of a file, in seconds.
 sub: file stat NAME VAR | Puts the facts of a file in an array.
 sub: file lstat NAME VAR | Puts the facts of a file in an array, for a link itself.
-sub: file attributes NAME ?OPTION ?VALUE ...?? | Gives or sets the owner, the group, and the permissions of a file.
+sub: file attributes NAME ?OPTION ?VALUE ...?? | Gives or sets the attributes of a file: the owner, the group, and the permissions, or the flags of Windows.
 sub: file copy ?-force? ?--? SOURCE TARGET | Copies files and folders.
 sub: file copy ?-force? ?--? SOURCE ?SOURCE ...? DIR | Copies files and folders.
 sub: file rename ?-force? ?--? SOURCE TARGET | Moves or renames files and folders.
