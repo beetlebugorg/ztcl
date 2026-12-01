@@ -1313,6 +1313,9 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
     // initramfs with this runner as /sbin/ztcl (tools/vm-guest/pack-iso.sh).
     it.vm_host.iso_kernel = h.env("ZTCL_VM_ISO_KERNEL") orelse "";
     it.vm_host.iso_initrd = h.env("ZTCL_VM_ISO_INITRD") orelse "";
+    // The console of each guest of a vm thread to stderr, to find why one
+    // does not start.
+    it.vm_host.iso_debug = if (h.env("ZTCL_VM_ISO_DEBUG")) |v| std.mem.eql(u8, v, "1") else false;
     if (comptime tcl.microvm.runner_fetch) {
         if (h.io != null) {
             it.vm_host.fetch = vmFetch;
