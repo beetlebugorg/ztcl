@@ -97,7 +97,8 @@ Measured over the 278 CI runs of 2026-11-25 to 2026-11-27: a pull request run to
 | WebAssembly, compiled procs and point procs | core, jit, web |
 | WASI | core, web, stdlib, cext |
 | wasm engine | core, wasm engine, cext |
-| docs (the site, the examples of the pages, the format check) | docs |
+| docs (the site, the format check) | docs |
+| Doc examples 0 and 1 (the examples of the pages, the Learn course, and the command reference, in 8 parts at the same time) | each area |
 
 The JIT job on arm64 also skips the times of the JIT on pull requests: that step checks nothing.
 

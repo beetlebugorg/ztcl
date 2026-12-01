@@ -25,17 +25,138 @@ on:
       tag:
         description: "The tag to release (it must exist)"
         required: true
+      dry_run:
+        description: "Build and check each file, with no publish"
+        type: boolean
+        default: false
 
+# Each job reads the repository. Only publish writes: the release.
 permissions:
-  contents: write
+  contents: read
 
 env:
   ZIG_VERSION: "0.17.0"
   TAG: ${{ inputs.tag || github.ref_name }}
+  DRY_RUN: ${{ inputs.dry_run == true }}
 
+# The jobs run at the same time: the tests, one job for each target of the
+# runner, one for each kit of libztcl, and one for the wasm library. Each
+# uploads its archive as the artifact dist-NAME. The check of the Linux
+# runner reads the archive of x86_64-linux-musl. publish needs each job,
+# so a failure in any of them stops the release.
 jobs:
-  build:
-    name: Build
+  tag:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "$TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)(\.[0-9]+)?)?$'
+
+  test:
+    name: Test
+    needs: tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - run: |
+          ulimit -v 6000000
+          zig build test
+
+  runner:
+    name: Runner ${{ matrix.target }}
+    needs: tag
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        target: [x86_64-linux-musl, aarch64-linux-musl, x86_64-macos, aarch64-macos, x86_64-windows]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - name: Build
+        env:
+          T: ${{ matrix.target }}
+        run: |
+          set -eu
+          v="${TAG#v}"
+          mkdir -p dist pkg
+          # The runtime of ztcl compile --wasm goes in each archive.
+          zig build wasm-aot
+          # The download of `ztcl::vm image fetch` (still behind the
+          # capabilities vm and socket), and the code region of
+          # `ztcl build --aot` on ELF and Mach-O; Windows has no region.
+          flags="-Dvm-fetch"
+          case "$T" in *windows*) ;; *) flags="$flags -Daot-region" ;; esac
+          zig build -Dtarget="$T" -Doptimize=ReleaseFast -Dcommit="${GITHUB_SHA::7}" $flags --prefix "out/$T"
+          name="ztcl-$v-$T"
+          mkdir -p "pkg/$name"
+          cp LICENSE README.md zig-out/lib/ztcl-aot.wasm "pkg/$name/"
+          cp -r licenses "pkg/$name/"
+          case "$T" in
+            *windows*)
+              # Each DLL that loads at the start is in each Windows.
+              python3 -I tools/pe-imports.py "out/$T/bin/ztcl.exe"
+              cp "out/$T/bin/ztcl.exe" "pkg/$name/"
+              (cd pkg && zip -qr "../dist/$name.zip" "$name")
+              ;;
+            *)
+              cp "out/$T/bin/ztcl" "pkg/$name/"
+              tar -C pkg -czf "dist/$name.tar.gz" "$name"
+              ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  # The kit of libztcl (docs/libztcl.md): Linux on glibc and macOS.
+  libztcl:
+    name: libztcl ${{ matrix.target }}
+    needs: tag
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        target: [x86_64-linux-gnu, x86_64-macos, aarch64-macos]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - name: Build
+        env:
+          T: ${{ matrix.target }}
+        run: |
+          set -eu
+          name="libztcl-${TAG#v}-$T"
+          mkdir -p dist pkg
+          zig build libztcl -Dtarget="$T" -Doptimize=ReleaseFast --prefix "pkg/$name"
+          cp LICENSE "pkg/$name/"
+          cp -r licenses "pkg/$name/"
+          tar -C pkg -czf "dist/$name.tar.gz" "$name"
+      - name: Check the kit
+        if: matrix.target == 'x86_64-linux-gnu'
+        run: sh tools/libztcl/kit.sh "pkg/libztcl-${TAG#v}-x86_64-linux-gnu"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-libztcl-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  wasm:
+    name: WebAssembly library
+    needs: tag
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -47,70 +168,28 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - name: Check the tag
-        run: |
-          echo "$TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)(\.[0-9]+)?)?$'
-      - name: Test
-        run: |
-          ulimit -v 6000000
-          zig build test
       - name: Build
         run: |
           set -eu
-          v="${TAG#v}"
-          mkdir -p dist pkg
-          # The runtime of ztcl compile --wasm goes in each archive.
-          zig build wasm-aot
-          for t in x86_64-linux-musl aarch64-linux-musl x86_64-macos aarch64-macos x86_64-windows; do
-            zig build -Dtarget="$t" -Doptimize=ReleaseFast -Dcommit="${GITHUB_SHA::7}" --prefix "out/$t"
-            name="ztcl-$v-$t"
-            mkdir -p "pkg/$name"
-            cp LICENSE README.md zig-out/lib/ztcl-aot.wasm "pkg/$name/"
-            cp -r licenses "pkg/$name/"
-            case "$t" in
-              *windows*)
-                # Each DLL that loads at the start is in each Windows.
-                python3 -I tools/pe-imports.py "out/$t/bin/ztcl.exe"
-                cp "out/$t/bin/ztcl.exe" "pkg/$name/"
-                (cd pkg && zip -qr "../dist/$name.zip" "$name")
-                ;;
-              *)
-                cp "out/$t/bin/ztcl" "pkg/$name/"
-                tar -C pkg -czf "dist/$name.tar.gz" "$name"
-                ;;
-            esac
-          done
-          # The kit of libztcl (docs/libztcl.md): Linux on glibc and macOS.
-          for t in x86_64-linux-gnu x86_64-macos aarch64-macos; do
-            name="libztcl-$v-$t"
-            zig build libztcl -Dtarget="$t" -Doptimize=ReleaseFast --prefix "pkg/$name"
-            cp LICENSE "pkg/$name/"
-            cp -r licenses "pkg/$name/"
-            tar -C pkg -czf "dist/$name.tar.gz" "$name"
-          done
+          name="ztcl-${TAG#v}-wasm"
+          mkdir -p dist "pkg/$name"
           zig build wasm
           node tools/wasm-smoke.mjs zig-out/lib/ztcl.wasm
-          name="ztcl-$v-wasm"
-          mkdir -p "pkg/$name"
           cp zig-out/lib/ztcl.wasm LICENSE "pkg/$name/"
           cp -r licenses "pkg/$name/"
           tar -C pkg -czf "dist/$name.tar.gz" "$name"
-      - name: Check the Linux binary
-        run: |
-          set -eu
-          tar -xzf "dist/ztcl-${TAG#v}-x86_64-linux-musl.tar.gz" -C "$RUNNER_TEMP"
-          test "$("$RUNNER_TEMP/ztcl-${TAG#v}-x86_64-linux-musl/ztcl" bench/sum.tcl)" = 499999500000
-          printf 'proc add {a b} { expr {$a + $b} }\n' > "$RUNNER_TEMP/add.tcl"
-          "$RUNNER_TEMP/ztcl-${TAG#v}-x86_64-linux-musl/ztcl" compile --wasm -o "$RUNNER_TEMP/add.wasm" "$RUNNER_TEMP/add.tcl"
-          sh tools/libztcl/kit.sh "pkg/libztcl-${TAG#v}-x86_64-linux-gnu"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist
+          name: dist-wasm
           path: dist/*
+          if-no-files-found: error
 
-  publish:
-    name: Release
-    needs: build
+  # The runner of the Linux archive, as a user gets it: a script, a
+  # program of ztcl compile --wasm, a program of ztcl build --aot that
+  # runs, and `ztcl::vm image fetch` of the signed image of release 1.
+  check-linux:
+    name: Check the Linux runner
+    needs: runner
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -118,26 +197,67 @@ jobs:
           ref: ${{ env.TAG }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: dist-x86_64-linux-musl
           path: dist
+      - run: |
+          set -eu
+          tar -xzf "dist/ztcl-${TAG#v}-x86_64-linux-musl.tar.gz" -C "$RUNNER_TEMP"
+          z="$RUNNER_TEMP/ztcl-${TAG#v}-x86_64-linux-musl/ztcl"
+          test "$("$z" bench/sum.tcl)" = 499999500000
+          printf 'proc add {a b} { expr {$a + $b} }\n' > "$RUNNER_TEMP/add.tcl"
+          "$z" compile --wasm -o "$RUNNER_TEMP/add.wasm" "$RUNNER_TEMP/add.tcl"
+          cd "$RUNNER_TEMP"
+          echo 'puts "hello aot"' > hello.tcl
+          "$z" build --aot -o hello-aot hello.tcl
+          test "$(./hello-aot)" = "hello aot"
+          printf 'puts [ztcl::vm image fetch -version 1]\nputs [ztcl::vm image verify ztcl-guest]\n' > fetch.tcl
+          HOME=$(mktemp -d) "$z" --allow vm,socket,file,channels fetch.tcl
+
+  publish:
+    name: Release
+    needs: [test, runner, libztcl, wasm, check-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          pattern: dist-*
           merge-multiple: true
+      - name: Count the files
+        run: |
+          set -eu
+          # 5 runners, 3 kits of libztcl, and the wasm library.
+          test "$(ls dist | wc -l)" -eq 9
+          (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS) | tee -a "$GITHUB_STEP_SUMMARY"
+      # A run by hand from a branch never publishes, so a test of this
+      # file on a branch cannot change a release.
       - name: Release
+        if: env.DRY_RUN != 'true' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS) | tee -a "$GITHUB_STEP_SUMMARY"
           case "$TAG" in *-*) pre=--prerelease ;; *) pre= ;; esac
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
           else
             gh release create "$TAG" dist/* --verify-tag --title "ztcl $TAG" --generate-notes $pre
           fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/*
 
   # Without the token, the release stays and the tap keeps its version.
   homebrew:
     name: Homebrew tap
     needs: publish
-    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    if: ${{ !cancelled() && needs.publish.result == 'success' && inputs.dry_run != true && (github.event_name == 'push' || github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -145,8 +265,8 @@ jobs:
           ref: ${{ env.TAG }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: dist
           path: dist
-          merge-multiple: true
       - name: Update the tap
         env:
           TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
@@ -171,7 +291,7 @@ jobs:
   scoop:
     name: Scoop bucket
     needs: publish
-    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    if: ${{ !cancelled() && needs.publish.result == 'success' && inputs.dry_run != true && (github.event_name == 'push' || github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -179,8 +299,8 @@ jobs:
           ref: ${{ env.TAG }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: dist
           path: dist
-          merge-multiple: true
       - name: Update the bucket
         env:
           BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
@@ -206,7 +326,7 @@ jobs:
   winget:
     name: winget manifests
     needs: publish
-    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    if: ${{ !cancelled() && needs.publish.result == 'success' && inputs.dry_run != true && (github.event_name == 'push' || github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -214,8 +334,8 @@ jobs:
           ref: ${{ env.TAG }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: dist
           path: dist
-          merge-multiple: true
       - name: Write the manifests
         run: |
           set -eu
