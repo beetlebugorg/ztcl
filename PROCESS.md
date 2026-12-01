@@ -33,19 +33,19 @@ The model has two aims: `main` stays correct, and the work goes in at a steady p
 
 - Takes items from the coordinator, and continues with the next item without a wait.
 - Tests each change on its platform before the push: a real window, an emulator, or a simulator.
-- Opens one small PR for each item, and at most one PR in each hour. It stacks a PR on an open PR only when the code needs it.
+- Opens one small PR for each item, at a pace of about one PR in each hour. It stacks a PR on an open PR only when the code needs it.
 - Uses the rest of the hour for tests, docs, pictures, and the review of the PRs of the other workers.
 - Rebases its PRs when the coordinator asks.
 - Does not merge, and does not close an issue.
 
 ## The pace
 
-- A worker opens at most one PR in each hour. With two workers and the coordinator, at most three new PRs arrive in an hour.
-- The coordinator has no limit. In each hour it tests and merges each open PR that is ready.
-- The limit keeps the queue short. After a release or a QA pass of one or two hours, the coordinator finds 4 to 6 PRs, not 100.
+- The goal is about three new PRs in an hour: one from each session. It is a goal, not a limit. More is fine when the work is ready, but no session floods the queue.
+- In each hour the coordinator tests and merges each open PR that is ready.
+- The slow pace keeps the queue short. After a release or a QA pass of one or two hours, the coordinator finds 4 to 6 PRs, not 100.
 - The limit also keeps the cost of the work steady.
 - A PR that is not ready stays open for the next hour. No merge is done in a hurry.
-- The plan of a day is about 8 hours of work: 24 PRs at most. The milestone of the day holds no more work than that.
+- The plan of a day is about 8 hours of work. The milestone of the day holds about that much. The count of PRs never stops a day.
 - When the work of the day is done, the work stops until the QA pass at midnight. No session takes work from the next day.
 
 ## The loop
