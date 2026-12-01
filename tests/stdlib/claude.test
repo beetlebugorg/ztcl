@@ -88,14 +88,28 @@ test kit-2 {lsort [glob -tails -directory [lindex $w 1]/skills *]} {0 {ztcl-apps
 test kit-3 {ztcl::json parse [read [set f [open [lindex $w 3]]]][close $f]} {0 {mcpServers {ztcl {command /usr/bin/ztcl args {debug --mcp}}}}}
 test kit-4 {string match {---*name: ztcl-dev*} [read [set f [open [lindex $w 1]/skills/ztcl-dev/SKILL.md]]][close $f]} {0 1}
 test kit-5 {llength [ztcl::code::claude::Kit /usr/bin/ztcl 0 0]} {0 0}
+# -mcp-server: a file of the session, only for the user, with each server
+# as a program on stdio, and the stdio server of ztcl.
+set w [ztcl::code::claude::Kit /usr/bin/ztcl 1 0 "" "" [list window /bin/sh {--mcp-window --root /tmp}]]
+set mf [lindex $w 1]
+test kit-6 {list [string match */mcp-*.json $mf] [file attributes $mf -permissions]} {0 {1 00600}}
+test kit-7 {dict get [ztcl::json parse [read [set f [open $mf]]][close $f]] mcpServers window} {0 {command /bin/sh args {--mcp-window --root /tmp}}}
+test kit-8 {dict exists [ztcl::json parse [read [set f [open $mf]]][close $f]] mcpServers ztcl} {0 1}
+# `stop` removes the file.
+test kit-10 {ztcl::code::claude::stop [dict create thread none mcp_file $mf]; file exists $mf} {0 0}
 
 test within-1 {list [ztcl::code::claude::Within /a/b/c {/x /a/b}] [ztcl::code::claude::Within /a/bc {/a/b}] [ztcl::code::claude::Within /a/b {/a/b}]} {0 {1 0 1}}
 set h {isolation vm write {} project /p session "" vm {shares {/usr /p} mcp 0}}
 test panel-5 {lrange [ztcl::code::claude::panelLines [ztcl::code::claude::panelNew] $h 30] 4 5} {0 {{dim {guest: 2 shares, net nat}} {fail {no MCP: no free share for ztcl}}}}
 
 # 5. The options.
-test start-1 {ztcl::code::claude::start -bad 1} {1 {bad option "-bad": must be -initrd, -isolation, -kernel, -mcp, -memory, -program, -share, -size, -skills, or -write}}
+test start-1 {ztcl::code::claude::start -bad 1} {1 {bad option "-bad": must be -initrd, -isolation, -kernel, -mcp, -mcp-server, -memory, -program, -share, -size, -skills, or -write}}
 test start-2 {ztcl::code::claude::start -isolation box} {1 {bad isolation "box": must be interp, process, or vm}}
+test start-3 {ztcl::code::claude::start -mcp-server {w sh {}}} {1 {the command of the MCP server "w" must be the absolute path of a program}}
+test start-4 {ztcl::code::claude::start -mcp-server {w /no/such/program {}}} {1 {the command of the MCP server "w" must be the absolute path of a program}}
+test start-6 {ztcl::code::claude::start -mcp-server {{a b} /bin/sh {}}} {1 {bad MCP server name "a b"}}
+test start-7 {ztcl::code::claude::start -mcp-server {a b}} {1 {-mcp-server needs a list of NAME COMMAND ARGS}}
+test start-8 {ztcl::code::claude::start -isolation vm -mcp-server {w /bin/sh {}}} {1 {-mcp-server does not work with the level vm yet}}
 
 # 6. A session with /bin/sh at the level interp: the words after -- go
 # to the program, and take gives its output and its exit status.

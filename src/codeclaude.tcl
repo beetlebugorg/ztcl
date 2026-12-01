@@ -317,7 +317,7 @@ description: Write and run a program in Tcl on ztcl, or a GUI app on ztk. Use wh
 # words for Claude Code: the plugin with the skills, the MCP servers,
 # and the text of the prompt. GROOT is the path of ROOT as Claude Code
 # sees it, and EXE is the path of the ztcl runner for the MCP server.
-proc ::ztcl::code::claude::Kit {exe mcp skills {root ""} {groot ""}} {
+proc ::ztcl::code::claude::Kit {exe mcp skills {root ""} {groot ""} {servers {}}} {
     variable prompt
     set words {}
     if {$root eq ""} {set root [file join $::env(HOME) .cache ztcl claude-plugin]}
@@ -333,7 +333,27 @@ proc ::ztcl::code::claude::Kit {exe mcp skills {root ""} {groot ""}} {
         }
         lappend words --plugin-dir $groot
     }
-    if {$mcp && $exe ne ""} {
+    if {[llength $servers]} {
+        # The servers of -mcp-server are of this session, so their file is
+        # too: only for the user (0600), and `stop` removes it.
+        set items {}
+        if {$mcp && $exe ne ""} {lappend items "\"ztcl\": {\"command\": [Quote $exe], \"args\": \[\"debug\", \"--mcp\"\]}"}
+        foreach {name command sargs} $servers {
+            lappend items "[Quote $name]: {\"command\": [Quote $command], \"args\": \[[join [lmap w $sargs {Quote $w}] {, }]\]}"
+        }
+        # The file of a session that ended with no `stop` (a crash or a
+        # kill) goes after a day.
+        foreach old [glob -nocomplain -directory $root mcp-*.json] {
+            catch {if {[file mtime $old] < [clock seconds] - 86400} {file delete $old}}
+        }
+        set f [file join $root mcp-[Uuid].json]
+        set ch [open $f {WRONLY CREAT EXCL} 0o600]
+        fconfigure $ch -encoding utf-8
+        puts -nonewline $ch "{\"mcpServers\": {[join $items {, }]}}"
+        close $ch
+        variable mcp_file $f
+        lappend words --mcp-config $f
+    } elseif {$mcp && $exe ne ""} {
         set json "{\"mcpServers\": {\"ztcl\": {\"command\": [Quote $exe], \"args\": \[\"debug\", \"--mcp\"\]}}}"
         Put [file join $root mcp.json] $json
         lappend words --mcp-config $groot/mcp.json
@@ -472,6 +492,12 @@ set ::ztcl::code::claude::vm_allow {api.anthropic.com:443 *.anthropic.com:443 cl
 #   -memory MB                  the memory of the guest (2048)
 #   -share LIST                 more folders of the host in the guest, at
 #                               the same paths: PATH or {PATH rw}
+#   -mcp-server {NAME COMMAND ARGS ...}
+#                               more MCP servers for Claude Code: programs
+#                               that it starts and talks to on stdin and
+#                               stdout (COMMAND an absolute path, ARGS a
+#                               list), such as the window of
+#                               `ztk code claude` (ztk --mcp-window)
 # The words after the options go to the program.
 proc ::ztcl::code::claude::start {args} {
     set level process
@@ -484,6 +510,7 @@ proc ::ztcl::code::claude::start {args} {
     set initrd [expr {[info exists ::env(ZTCL_CODE_VM_INITRD)] ? $::env(ZTCL_CODE_VM_INITRD) : ""}]
     set memory 2048
     set vmshare {}
+    set servers {}
     while {[llength $args] && [string match -* [lindex $args 0]]} {
         set o [lindex $args 0]
         if {$o eq "--"} {set args [lrange $args 1 end]; break}
@@ -503,10 +530,19 @@ proc ::ztcl::code::claude::start {args} {
             -initrd {set initrd $v}
             -memory {set memory $v}
             -share {set vmshare $v}
-            default {error "bad option \"$o\": must be -initrd, -isolation, -kernel, -mcp, -memory, -program, -share, -size, -skills, or -write"}
+            -mcp-server {
+                if {[llength $v] % 3 != 0} {error "-mcp-server needs a list of NAME COMMAND ARGS"}
+                foreach {name command words} $v {
+                    if {![regexp {^[A-Za-z0-9_-]{1,64}$} $name]} {error "bad MCP server name \"$name\""}
+                    if {[file pathtype $command] ne "absolute" || ![file executable $command]} {error "the command of the MCP server \"$name\" must be the absolute path of a program"}
+                }
+                set servers $v
+            }
+            default {error "bad option \"$o\": must be -initrd, -isolation, -kernel, -mcp, -mcp-server, -memory, -program, -share, -size, -skills, or -write"}
         }
         set args [lrange $args 2 end]
     }
+    if {$level eq "vm" && [llength $servers]} {error "-mcp-server does not work with the level vm yet"}
     set path [Which $prog]
     set project [Project]
     set cwd [pwd]
@@ -527,6 +563,7 @@ proc ::ztcl::code::claude::start {args} {
     set write {}
     set spawn {}
     set vminfo {}
+    variable mcp_file ""
     if {$level eq "vm"} {
         # The guest sees each shared folder at its path of the host, and
         # HOME and the state folder keep their paths, so a hook or an MCP
@@ -589,7 +626,7 @@ proc ::ztcl::code::claude::start {args} {
     } else {
         set argv [list $path]
         if {$sid ne ""} {lappend argv --session-id $sid}
-        if {$is_claude && ($mcp || $skills)} {lappend argv {*}[Kit $exe $mcp $skills]}
+        if {$is_claude && ($mcp || $skills || [llength $servers])} {lappend argv {*}[Kit $exe $mcp $skills "" "" $servers]}
         lappend argv {*}$args
         set env {}
         foreach {k v} [array get ::env] {lappend env $k $v}
@@ -609,7 +646,7 @@ proc ::ztcl::code::claude::start {args} {
     thread::send $t $::ztcl::code::claude::thread_script
     thread::send $t {package require ztcl::json}
     thread::send $t [list H::start $spawn $argv $env $cwd {*}$size $sid $config $config/projects/$slug]
-    return [dict create thread $t session $sid isolation $level write $write project $project argv $argv vm $vminfo]
+    return [dict create thread $t session $sid isolation $level write $write project $project argv $argv vm $vminfo mcp_file $::ztcl::code::claude::mcp_file]
 }
 
 # Asks the thread for its new output. CMD gets the dict of `take` as
@@ -638,6 +675,8 @@ proc ::ztcl::code::claude::resize {h cols rows} {
 proc ::ztcl::code::claude::stop {h} {
     catch {thread::send [dict get $h thread] H::stop}
     catch {thread::release [dict get $h thread]}
+    # The file with the tokens of -mcp-server.
+    if {[dict exists $h mcp_file] && [dict get $h mcp_file] ne ""} {catch {file delete [dict get $h mcp_file]}}
 }
 
 # ------------------------------------------------------------ the panel
