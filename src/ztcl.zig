@@ -67,12 +67,15 @@ pub const vfs = @import("vfs.zig");
 pub const zipread = @import("zipread.zig");
 pub const zipwrite = @import("zipwrite.zig");
 /// The writers of a boot image: the MBR, FAT32, squashfs, and the
-/// `dm-verity` tree (docs/dev/boot-images.md).
+/// `dm-verity` tree, and the parts of its first process: the file
+/// `/app/boot.conf` and the kernel command line (docs/dev/boot-images.md).
 pub const image = struct {
     pub const mbr = @import("image/mbr.zig");
     pub const fat = @import("image/fat.zig");
     pub const squashfs = @import("image/squashfs.zig");
     pub const verity = @import("image/verity.zig");
+    pub const bootconf = @import("image/bootconf.zig");
+    pub const cmdline = @import("image/cmdline.zig");
 };
 pub const device = @import("device.zig");
 pub const location = @import("location.zig");
@@ -216,6 +219,8 @@ test {
     _ = image.fat;
     _ = image.squashfs;
     _ = image.verity;
+    _ = image.bootconf;
+    _ = image.cmdline;
     _ = device;
     _ = location;
     _ = motion;
