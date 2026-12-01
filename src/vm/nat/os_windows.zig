@@ -81,7 +81,8 @@ const ws = struct {
 extern "kernel32" fn Sleep(ms: u32) callconv(.winapi) void;
 extern "kernel32" fn QueryPerformanceCounter(v: *i64) callconv(.winapi) i32;
 extern "kernel32" fn QueryPerformanceFrequency(v: *i64) callconv(.winapi) i32;
-extern "iphlpapi" fn GetNetworkParams(info: ?*anyopaque, len: *u32) callconv(.winapi) u32;
+extern "kernel32" fn LoadLibraryExW(name: [*:0]const u16, file: ?*anyopaque, flags: u32) callconv(.winapi) ?*anyopaque;
+extern "kernel32" fn GetProcAddress(module: *anyopaque, name: [*:0]const u8) callconv(.winapi) ?*const anyopaque;
 
 var started = std.atomic.Value(bool).init(false);
 
@@ -494,6 +495,10 @@ const Fixed = extern struct { host: [132]u8, domain: [132]u8, current: ?*anyopaq
 /// the domain name, 132 bytes each, and a pointer) is a list of
 /// IP_ADDR_STRING with the address as text.
 pub fn firstDns() ?[4]u8 {
+    // IPHLPAPI.DLL loads here, from the folder of the system, so it is no
+    // DLL of the start of the program (ci/windows-imports.txt).
+    const lib = LoadLibraryExW(std.unicode.utf8ToUtf16LeStringLiteral("iphlpapi.dll"), null, 0x800) orelse return null;
+    const GetNetworkParams: *const fn (info: ?*anyopaque, len: *u32) callconv(.winapi) u32 = @ptrCast(GetProcAddress(lib, "GetNetworkParams") orelse return null);
     var len: u32 = 0;
     _ = GetNetworkParams(null, &len);
     if (len == 0 or len > 1 << 20) return null;
