@@ -101,7 +101,7 @@ Three states of the interaction:
 - The service runs in the observed process, on a thread of its own. It has one listener on a local socket: a Unix socket at `$XDG_RUNTIME_DIR/ztcl/observe-PID.sock` (mode 0600), or a named pipe `\\.\pipe\ztcl-observe-PID` with an ACL of the user on Windows. It never listens on TCP.
 - A client sends a token first. The token is in a file of mode 0600 next to the socket. A wrong token closes the connection.
 - The level is `read` by default. `--observe-control` sets the level `control`: pause, step, eval, set and clear probes, and a forced collection. Each control action shows in the log of the program with its client.
-- The service is a feature of the embedder (`src/cli/main.zig` and `ztk/src/main.zig`), outside the interpreter. No script command turns it on, and a script cannot see it (rule 3). The library and the wasm builds have no service. An embedder of libztcl calls `observe.start(&opts)`.
+- The service is a feature of the embedder (`src/cli/main.zig` and `ztk/src/main.zig`), outside the interpreter. No script command turns it on, and a script cannot see it (rule 3). The library and the wasm library of ztcl have no service. An embedder of libztcl calls `observe.start(&opts)`. The browser build of ztk has the service with a transport of its own (section 8, "The browser build").
 - A child interpreter or thread never observes its parent. The service sees the whole tree. A script in the tree sees only what it sees today.
 - Off: the build option `-Dobserve=false` removes the code. With the code in and the service off, each hook is one load of a global pointer and one branch.
 - On: the service samples the counters at 10 Hz by default (1 to 60 Hz). An interpreter publishes its stack at the check of the compute limit, which it does now. Each stream has a ring with a cap (4 MiB in total by default). A full ring drops the oldest entry and counts the drop.
@@ -168,6 +168,40 @@ The read level shows the source of a running proc with the current line (`probe.
 - The ztk panel is a normal ztk app, shipped as `ztk observe`. It uses flex (`ztk/src/flex.zig`) and a sparkline and chart widget. ztk has no chart widget today, so stage 3 adds one. In a debug build an app can dock the panel in a side pane.
 - Layout: one focus on each screen. Each action has a key. The mouse and touch reach each action too.
 - The TUI is interactive. Each view reacts to keys and to the mouse, as the ztk panel does.
+
+### The browser build
+
+The browser build of ztk (`ztk.wasm`, `docs/web.md` of ztk) gets the same panel as a native program, at the level of the mock-up (`ztk/examples/observe-mock/`): the same screens, the same data where the browser has it, and the same smoothness. The panel is the same ztk app, built for the browser.
+
+- Turn on: the page calls `mount` or `start` with the option `observe: true`. The option is off by default, and a script cannot turn it on.
+- Transport: a page has no Unix socket, so the service and the panel talk over a `MessageChannel` with the JSON lines of section 5. The page gives one port to the module and one to the panel. The port is the capability: only code with the port reaches the service, so the transport needs no token. The page never uses a `BroadcastChannel`, which each page of the origin can read.
+- Threads: the module runs on the main thread of the page. The service reads its samples at the end of a frame and in a wait of JSPI, so it runs at the rate of the frames, with a cap of 60 Hz. The panel runs in a Worker with an `OffscreenCanvas`, so its frames never take the time of the frames of the app. With no `OffscreenCanvas` in the Worker, the panel runs on the main thread and says so in its status bar.
+- Docking: the panel can be a pane of the same page, or a second window of the page (`window.open`, which gets its port with `postMessage`).
+
+The browser cannot give some data. A field with no source in the browser shows the state "not in the browser", with the reason in its tooltip and a link to the docs. It never shows 0 or an empty value. A view with no data at all (processes, guests) is gone from the navigation, and the overview names it once. The `hello` message has `"platform":"web"` and the list `absent` of the missing fields, so the panel knows them before the first snapshot.
+
+| Data | In the browser |
+|---|---|
+| CPU time of a thread | Absent. The panel shows the wall time of the frames and of the scripts from `performance.now()`, at the precision of the page: 5 µs with cross-origin isolation, 100 µs or more without it. |
+| Memory of the process | The size of the linear memory of `ztk.wasm` and the count of ztcl (`Interp.counter.used`). The memory of JavaScript and of the page is absent. |
+| GPU memory | The bytes of the buffers and the textures that the WebGPU or WebGL 2 renderer of ztk made. The memory of the browser for the canvas is absent. |
+| Threads of ztcl | The build has no `thread` capability: one interpreter and its children. |
+| Isolated threads, guests of `ztcl::vm`, processes of `exec` | Absent: the build has none. |
+| Sockets, DNS, TLS | Absent: the build has no sockets. |
+| Traffic | The requests of the `web::` commands, with their headers and bodies as the page sees them. The times come from the Resource Timing API, and a host with no `Timing-Allow-Origin` gives only the total time. The TLS version and the cipher are absent. |
+| Files | The mounts of the page (`//zipfs:/`) and the dropped files. |
+| JIT | The build has no native JIT. The panel shows the interpreter and the compiled point procs of the wasm library. |
+| Frame stages of ztk | The same as native, and the time of the draw of the renderer of the page. |
+
+Acceptance of the browser build, with tests in a headless Chromium (as `tools/site-shell.mjs` of ztcl):
+
+1. Each screen of the mock-up and each designed state of section 9 has a picture of the browser build in light and dark. A check compares each one with the native picture of the same state, with a tolerance for the text.
+2. The flows F1 to F6 pass with the same `ztk::inject` scripts as native. F5 uses a request of `web::fetch`.
+3. The frame of the panel: p99 at 16.7 ms or less, at 1100x700 and scale 2, with values at 5 samples a second, with WebGPU and with WebGL 2.
+4. The cost in the app: with the panel attached at 10 Hz, the frame of the observed app grows by 1 ms or less at p50.
+5. The first useful paint 200 ms or less after attach.
+6. A field of the table above shows "not in the browser", and no test finds a 0 or an empty value in its place.
+7. A page with no `observe: true` has no service, and a script cannot reach the port.
 
 ### Graphics in the terminal
 
@@ -249,7 +283,7 @@ Each stage is done when its tests pass and its docs and pictures (section 12) ar
 |---|---|---|---|
 | 1 | Service, token, `snapshot`, `ztcl top` with threads, compute units, memory | Fake program, cost when off, security | TUI: overview, thread, memory, 5 states; F1 |
 | 2 | Event loop, channels, sockets, DNS, `exec`, their new counters | Golden snapshots | TUI: event loop, network |
-| 3 | ztk panel, frames, chart widget, palette, drill-down, timeline | `ztk::inject` flows, screenshots | GUI: all 6 screens, palette, drill-down, paused, 5 states; F2, F3, F4, F6 |
+| 3 | ztk panel, frames, chart widget, palette, drill-down, timeline; the browser build of the panel and its transport | `ztk::inject` flows, screenshots, the acceptance list of the browser build | GUI: all 6 screens, palette, drill-down, paused, 5 states; F2, F3, F4, F6 |
 | 4 | Traffic view, redaction, export | Loopback HTTP/1, HTTP/2, WebSocket with a masked `Authorization` | Both: traffic, a request; F5 |
 | 5 | Control level, recording, isolates and guests, MCP mapping | Pause and step, an offline recording, `ztcl_observe` | Both: control actions, a recording |
 
@@ -257,7 +291,7 @@ Each stage is done when its tests pass and its docs and pictures (section 12) ar
 
 1. Has a program of `ztcl build` the service? Recommended: no, unless the project file asks for a debug build.
 2. Can `eval` at the control level run in a program with no capability? Recommended: yes, under the limits and capabilities of the target interpreter.
-3. Does the wasm build get a service? Recommended: no. The page of a browser has its own tools.
+3. Does the wasm build get a service? Decided by the owner: yes for the browser build of ztk, with the same panel as native (section 8). The wasm library of ztcl has no service.
 4. Can an app dock the panel in a release build? Recommended: no, debug builds only.
 5. Is the default rate 10 Hz? Recommended: yes, with 1 Hz for the network and memory views on battery power.
 6. Has the traffic view a body cap of 64 KiB per message? Recommended: yes, with a flag to raise it.
