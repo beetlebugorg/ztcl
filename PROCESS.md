@@ -43,7 +43,7 @@ The model has two aims: `main` stays correct, and the work goes in at a steady p
 - The goal is about three new PRs in an hour: one from each session. It is a goal, not a limit. More is fine when the work is ready, but no session floods the queue.
 - In each hour the coordinator tests and merges each open PR that is ready.
 - The slow pace keeps the queue short. After a release or a QA pass of one or two hours, the coordinator finds 4 to 6 PRs, not 100.
-- The limit also keeps the cost of the work steady.
+- The slow pace also keeps the cost of the work steady.
 - A PR that is not ready stays open for the next hour. No merge is done in a hurry.
 - The plan of a day is about 8 hours of work. The milestone of the day holds about that much. The count of PRs never stops a day.
 - When the work of the day is done, the work stops until the QA pass at midnight. No session takes work from the next day.
