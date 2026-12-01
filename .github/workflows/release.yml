@@ -9,7 +9,8 @@ name: release
 #   ztcl-VERSION-wasm.tar.gz
 #   SHA256SUMS
 #
-# vX.Y.Z is a release. vX.Y.Z-alpha and vX.Y.Z-beta are prereleases.
+# Each tag, also vX.Y.Z-alpha and vX.Y.Z-beta, is a full release, marked
+# as the latest.
 # All three forms update the Homebrew tap.
 on:
   push:
@@ -243,11 +244,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          case "$TAG" in *-*) pre=--prerelease ;; *) pre= ;; esac
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --prerelease=false --latest
           else
-            gh release create "$TAG" dist/* --verify-tag --title "ztcl $TAG" --generate-notes $pre
+            gh release create "$TAG" dist/* --verify-tag --title "ztcl $TAG" --generate-notes --latest
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
