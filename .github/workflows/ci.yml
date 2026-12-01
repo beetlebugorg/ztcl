@@ -103,7 +103,7 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
           use-cache: false
@@ -128,7 +128,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
       - name: Compile each artifact of each target
@@ -148,7 +148,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
           use-cache: ${{ runner.os != 'Linux' }}
@@ -339,7 +339,7 @@ jobs:
         part: [0, 1]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
           use-cache: false
@@ -380,7 +380,7 @@ jobs:
     container: ${{ needs.changes.outputs.self == 'true' && fromJSON(needs.changes.outputs.container) || '' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         if: needs.changes.outputs.self != 'true'
         with:
           version: ${{ env.ZIG_VERSION }}
@@ -421,7 +421,7 @@ jobs:
     container: ${{ needs.changes.outputs.self == 'true' && fromJSON(needs.changes.outputs.container) || '' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         if: needs.changes.outputs.self != 'true'
         with:
           version: ${{ env.ZIG_VERSION }}
@@ -464,7 +464,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         if: needs.changes.outputs.self != 'true'
         with:
           version: ${{ env.ZIG_VERSION }}
@@ -515,7 +515,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
       - name: Build for aarch64 and x86_64 Android
@@ -558,7 +558,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
       - name: Build and run in the simulator
@@ -573,7 +573,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
       - name: Suite with and without the JIT
@@ -618,7 +618,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
       - name: Build and test
@@ -704,7 +704,7 @@ jobs:
     container: ${{ needs.changes.outputs.self == 'true' && fromJSON(needs.changes.outputs.container) || '' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         if: needs.changes.outputs.self != 'true'
         with:
           version: ${{ env.ZIG_VERSION }}
@@ -731,7 +731,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -766,7 +766,7 @@ jobs:
     container: ${{ needs.changes.outputs.self == 'true' && fromJSON(needs.changes.outputs.container) || '' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         if: needs.changes.outputs.self != 'true'
         with:
           version: ${{ env.ZIG_VERSION }}
@@ -794,7 +794,7 @@ jobs:
     container: ${{ needs.changes.outputs.self == 'true' && fromJSON(needs.changes.outputs.container) || '' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         if: needs.changes.outputs.self != 'true'
         with:
           version: ${{ env.ZIG_VERSION }}
@@ -826,7 +826,7 @@ jobs:
       WASM_TOOLS_SHA256: "ad62b2176037e93e1348cb65d6212d128ca9f097b63d155569f25215818ff7b1"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         if: needs.changes.outputs.self != 'true'
         with:
           version: ${{ env.ZIG_VERSION }}
@@ -890,7 +890,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
       # A string, a list, a dict, and a byte array of many megabytes, each
@@ -906,7 +906,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
       - run: rustup target add wasm32-unknown-unknown
@@ -945,7 +945,7 @@ jobs:
       SPEC_COMMIT: "fffc6e12fa454e475455a7b58d3b5dc343980c10"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         if: needs.changes.outputs.self != 'true'
         with:
           version: ${{ env.ZIG_VERSION }}
@@ -991,7 +991,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
       - name: Run the suite
@@ -1021,7 +1021,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
       - name: Run the suite
@@ -1102,7 +1102,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
       - run: zig build install wasm wasm-threads wasm-shell wasm-host
@@ -1145,7 +1145,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
       - name: Check the format

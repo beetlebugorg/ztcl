@@ -177,3 +177,9 @@ State on 2026-11-28: the package is public, and `CI_SELF_HOSTED` is `main` for z
 ### Set up a runner on a Mac
 
 The runner of GitHub runs job containers only on Linux. On a Mac, the runner runs in a Linux arm64 container of Docker Desktop, and it starts the job containers next to it through the socket of Docker Desktop. The work directory must have the same path in the runner container and in the VM of Docker Desktop. The labels are `self-hosted`, `Linux`, `ARM64`, `docker`, and `trusted`. No job of `ci.yml` uses the label `ARM64` yet: the JIT job on arm64 moves there in a later change.
+
+## A crash of zig (2026-12-01, issue 1119)
+
+On hosted runners, `zig build` itself stopped five times in one day, about two minutes after its start, with `General protection exception` or `Segmentation fault at address 0xaaaaaaaaaaaaaaaa`, and with no stack. Four of the five jobs started with an empty Zig cache. The process that stops is the first child of the shell, so it is the build runner of Zig: `build.zig` has no step of its own code. Ubuntu gives the core file to apport, and apport keeps no core of a program from outside a package.
+
+Each job installs Zig with `.github/actions/setup-zig`. That action runs `mlugg/setup-zig` and, on a hosted Linux runner, puts the wrapper `.github/actions/setup-zig/zig` first on the PATH. The wrapper writes core files to `$RUNNER_TEMP/zig-cores` (limit 1 GB), and when zig stops on a signal, it prints an error line and the stack of each thread of the core with gdb, in the log of the step. A self-hosted runner keeps its own setting of core files, because the setting is global to the machine.
