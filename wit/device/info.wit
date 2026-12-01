@@ -70,8 +70,8 @@ interface info {
         state,
     }
 
-    enum battery-state { charging, full, unplugged, unknown }
-    enum network-type { wifi, cellular, ethernet, none }
+    enum battery-status { charging, full, unplugged, unknown }
+    enum network-kind { wifi, cellular, ethernet, none }
     enum haptic-kind { light, medium, heavy, success, warning, error }
     // What `watch` follows.
     enum watched { battery, network }
@@ -82,9 +82,9 @@ interface info {
     // The charge of the battery in percent, 0 to 100. A phone with no
     // level, such as the iOS Simulator, gives `unavailable`.
     battery-level: func() -> s32;
-    // The state of the battery.
+    // The state of the battery: a `battery-status`.
     battery-state: func() -> s32;
-    // The type of the network.
+    // The type of the network: a `network-kind`.
     network-type: func() -> s32;
     // The state of the network as bits: 1 connected, 2 metered (a
     // network that costs), 4 constrained (Low Data Mode of iOS, Data

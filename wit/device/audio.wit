@@ -1,3 +1,5 @@
+package ztcl:device@0.1.0;
+
 // The import family `audio` of ztcl::wasm::host: sounds and the audio
 // session of a phone (ztcl::audio), for a WebAssembly module.
 // docs/modules/wasm-device.md has the guide.
@@ -7,8 +9,6 @@
 // `ztcl::wasm::host instantiate -grant {audio {...}}`, and only when its
 // interpreter has the capability `audio`. Sounds need no permission of
 // the user.
-
-package ztcl:device@0.1.0;
 
 interface audio {
     type handle = s32;

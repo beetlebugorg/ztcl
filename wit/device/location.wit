@@ -1,3 +1,5 @@
+package ztcl:device@0.1.0;
+
 // The import family `location` of ztcl::wasm::host: the position of a
 // phone (ztcl::location), for a WebAssembly module.
 // docs/modules/wasm-device.md has the guide.
@@ -8,8 +10,6 @@
 // its interpreter has the capability `location`. The OS asks the user
 // for the permission; with no permission, a handle gets the failure
 // `denied`.
-
-package ztcl:device@0.1.0;
 
 interface location {
     type handle = s32;
