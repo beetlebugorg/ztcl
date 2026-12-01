@@ -31,6 +31,7 @@ const os = sys.os;
 
 /// True on the targets of this file.
 pub const supported = builtin.os.tag == .linux or builtin.os.tag == .macos;
+const on_windows = builtin.os.tag == .windows;
 
 fn eql(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
@@ -123,6 +124,7 @@ fn chmodByFd(it: *Interp, p: fsroot.Parent, name: []const u8, mode: u32) Error!?
 /// gives it. The other time stays.
 pub fn setTime(it: *Interp, sub: []const u8, name: []const u8, time: Value) Error!Value {
     const t = try it.int(time);
+    if (comptime on_windows) return setTimeWin(it, sub, name, t);
     if (comptime !supported) return it.fail("file {s} with a new time is not available on this platform", .{sub});
     const st = try info(it, name);
     var times: [2]os.timespec = .{
@@ -220,6 +222,7 @@ const attr_names = [_][]const u8{ "-group", "-owner", "-permissions" };
 pub fn attributes(it: *Interp, args: []const Value) Error!Value {
     if (args.len < 1) return it.wrongArgs("file attributes name ?-option value ...?");
     const name = try it.str(args[0]);
+    if (comptime on_windows) return attributesWin(it, name, args[1..]);
     if (comptime !supported) return it.fail("file attributes is not available on this platform", .{});
     const st = try info(it, name);
     const a = it.alloc();
@@ -394,6 +397,114 @@ fn field(it: *Interp, db: []const u8, at: usize, key: []const u8, want: usize) E
         return try it.alloc().dupe(u8, fields[want]);
     }
     return null;
+}
+
+// ---- Windows ----
+
+const win = if (on_windows) @import("fsroot_windows.zig") else struct {};
+
+/// The seconds from 1601, the start of a time of Windows, to 1970.
+const win_epoch: i64 = 11644473600;
+
+/// `file atime NAME TIME` and `file mtime NAME TIME` on Windows: the
+/// time of FILE_BASIC_INFORMATION, through a handle of the jail. The
+/// other times stay. A read-only file and a folder get a new time too, as
+/// in Tcl.
+fn setTimeWin(it: *Interp, sub: []const u8, name: []const u8, t: i64) Error!Value {
+    _ = try info(it, name);
+    const what = try std.fmt.allocPrint(it.alloc(), "could not set {s} time for file \"{s}\": ", .{ if (eql(sub, "atime")) "access" else "modification", name });
+    const ft = std.math.mul(i64, std.math.add(i64, t, win_epoch) catch return fsroot.posixError(it, .INVAL, what), 10_000_000) catch return fsroot.posixError(it, .INVAL, what);
+    // A time of 0 or less keeps the old time, so it has no meaning here.
+    if (ft <= 0) return fsroot.posixError(it, .INVAL, what);
+    var b: win.Basic = .{ .creation = 0, .access = 0, .write = 0, .change = 0, .attributes = 0 };
+    if (eql(sub, "atime")) b.access = ft else b.write = ft;
+    const p = try parent(it, name, what);
+    defer sys.close(p.fd);
+    switch (win.basicAt(p, &b)) {
+        .ok => {},
+        .err => |e| return fsroot.posixError(it, e, what),
+    }
+    return .{ .int = t };
+}
+
+/// The options of `file attributes` on Windows, as in Tcl, and the bit of
+/// each flag. `-longname` and `-shortname` are names, with no bit.
+const win_attr_names = [_][]const u8{ "-archive", "-hidden", "-longname", "-readonly", "-shortname", "-system" };
+const win_attr_bits = [_]u32{ 0x20, 0x2, 0, 0x1, 0, 0x4 };
+/// The flags that a change keeps: read-only, hidden, system, archive,
+/// temporary, offline, and not content indexed.
+const win_attr_keep: u32 = 0x1 | 0x2 | 0x4 | 0x20 | 0x100 | 0x1000 | 0x2000;
+
+/// `file attributes NAME ?OPTION? ?OPTION VALUE ...?` on Windows.
+/// `-longname` gives NAME. `-shortname` gives NAME with the 8.3 name of
+/// its last part in host mode, when the volume keeps one. The root
+/// folder has no 8.3 names (an open of one is an error), so there it
+/// gives NAME too.
+fn attributesWin(it: *Interp, name: []const u8, opts: []const Value) Error!Value {
+    const a = it.alloc();
+    _ = try info(it, name);
+    const what = try std.fmt.allocPrint(a, "could not read \"{s}\": ", .{name});
+    const p = try parent(it, name, what);
+    defer sys.close(p.fd);
+    const b = switch (win.basicAt(p, null)) {
+        .ok => |x| x,
+        .err => |e| return fsroot.posixError(it, e, what),
+    };
+    if (opts.len == 0) {
+        var out: [12]Value = undefined;
+        for (win_attr_names, 0..) |n, k| {
+            out[2 * k] = .{ .str = n };
+            out[2 * k + 1] = try getWin(it, k, name, p, b);
+        }
+        return value.newList(a, &out);
+    }
+    if (opts.len == 1) return getWin(it, try optionWin(it, opts[0]), name, p, b);
+    var k: usize = 0;
+    while (k < opts.len) : (k += 2) _ = try optionWin(it, opts[k]);
+    if (opts.len % 2 == 1) return it.failCode("TCL OPERATION FATTR NOVALUE", "value for \"{s}\" missing", .{try it.str(opts[opts.len - 1])});
+    var bits = b.attributes & win_attr_keep;
+    k = 0;
+    while (k < opts.len) : (k += 2) {
+        const i = try optionWin(it, opts[k]);
+        if (win_attr_bits[i] == 0) return it.failCode("POSIX EINVAL {invalid argument}", "cannot set attribute \"{s}\" for file \"{s}\": attribute is readonly", .{ win_attr_names[i], name });
+        if (try @import("expr.zig").truthy(it, opts[k + 1])) bits |= win_attr_bits[i] else bits &= ~win_attr_bits[i];
+    }
+    // 0 keeps the attributes, so no flag at all is FILE_ATTRIBUTE_NORMAL.
+    const new: win.Basic = .{ .creation = 0, .access = 0, .write = 0, .change = 0, .attributes = if (bits == 0) 0x80 else bits };
+    const set_what = try std.fmt.allocPrint(a, "could not set attributes for file \"{s}\": ", .{name});
+    switch (win.basicAt(p, &new)) {
+        .ok => {},
+        .err => |e| return fsroot.posixError(it, e, set_what),
+    }
+    return Value.empty;
+}
+
+/// The index of an option of `attributesWin`, or of a prefix of one
+/// option only.
+fn optionWin(it: *Interp, v: Value) Error!usize {
+    const o = try it.str(v);
+    var hit: usize = 0;
+    var count: usize = 0;
+    for (win_attr_names, 0..) |n, k| {
+        if (eql(n, o)) return k;
+        if (o.len > 0 and std.mem.startsWith(u8, n, o)) {
+            hit = k;
+            count += 1;
+        }
+    }
+    if (count == 1) return hit;
+    return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", o }, "{s} option \"{s}\": must be -archive, -hidden, -longname, -readonly, -shortname, or -system", .{ if (count > 1) "ambiguous" else "bad", o });
+}
+
+fn getWin(it: *Interp, k: usize, name: []const u8, p: fsroot.Parent, b: win.Basic) Error!Value {
+    if (win_attr_bits[k] != 0) return .{ .int = @intFromBool(b.attributes & win_attr_bits[k] != 0) };
+    if (k == 4 and it.fs.host) {
+        if (try win.shortNameAt(it.alloc(), p)) |short| {
+            const cut = std.mem.lastIndexOfAny(u8, name, "/\\") orelse return .{ .str = short };
+            return .{ .str = try std.mem.concat(it.alloc(), u8, &.{ name[0 .. cut + 1], short }) };
+        }
+    }
+    return .{ .str = name };
 }
 
 test "permissions reads the three forms of Tcl" {

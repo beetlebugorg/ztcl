@@ -2076,22 +2076,24 @@ test "the Windows jail gives an error for each escape" {
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.interp));
     var scripts: std.ArrayList([]const u8) = .empty;
     try scripts.appendSlice(a, &.{
-        "open ../secret",                   "open /../secret",           "open sub/../../secret",         "open out",
-        "open out/secret",                  "open sub/up/secret",        "open out/secret w",             "open out/new w",
-        "open win/win.ini",                 "open win/system.ini",       "source ../secret",              "source out/secret",
-        "source win/win.ini",               "cd ..",                     "cd out",                        "cd win",
-        "file size ../secret",              "file size out/secret",      "file size win/win.ini",         "file delete ../secret",
-        "file delete out/secret",           "file delete -force out",    "file mkdir ../made",            "file mkdir out/made",
-        "file rename sub ../moved",         "file rename sub out/moved", "file copy ../secret here",      "file copy out/secret here",
-        "file link -symbolic x C:/Windows", "file readlink out",         "glob -directory out *",         "open {plain.txt::$DATA} w",
-        "open {plain.txt:hid} w",           "open {..\\..\\x}",          "open {..\\secret}",             "open C:x",
-        "open {C:\\Windows\\win.ini}",      "open {\\\\?\\C:\\x}",       "open {\\\\.\\C:}",              "open {\\\\localhost\\c$\\x}",
-        "open PROGRA~1",                    "open nul",                  "open NUL.txt",                  "open con w",
-        "open {COM1.log} w",                "open {LPT9} w",             "open {AUX .txt} w",             "open {trailing.} w",
-        "open {trailing } w",               "open {a*b} w",              "open {a?b} w",                  "open OUT/secret",
-        "open Sub/UP/secret",               "open WIN/win.ini",          "cd OUT",                        "glob -directory Win *",
-        "file delete -force OUT",           "file copy -force sub out",  "file mkdir OUT/made",           "open {COM\u{b9}} w",
-        "open {conin$}",                    "open {CONOUT$.txt} w",      "open {out::$INDEX_ALLOCATION}",
+        "open ../secret",                         "open /../secret",                     "open sub/../../secret",         "open out",
+        "open out/secret",                        "open sub/up/secret",                  "open out/secret w",             "open out/new w",
+        "open win/win.ini",                       "open win/system.ini",                 "source ../secret",              "source out/secret",
+        "source win/win.ini",                     "cd ..",                               "cd out",                        "cd win",
+        "file size ../secret",                    "file size out/secret",                "file size win/win.ini",         "file delete ../secret",
+        "file delete out/secret",                 "file delete -force out",              "file mkdir ../made",            "file mkdir out/made",
+        "file rename sub ../moved",               "file rename sub out/moved",           "file copy ../secret here",      "file copy out/secret here",
+        "file link -symbolic x C:/Windows",       "file readlink out",                   "glob -directory out *",         "open {plain.txt::$DATA} w",
+        "open {plain.txt:hid} w",                 "open {..\\..\\x}",                    "open {..\\secret}",             "open C:x",
+        "open {C:\\Windows\\win.ini}",            "open {\\\\?\\C:\\x}",                 "open {\\\\.\\C:}",              "open {\\\\localhost\\c$\\x}",
+        "open PROGRA~1",                          "open nul",                            "open NUL.txt",                  "open con w",
+        "open {COM1.log} w",                      "open {LPT9} w",                       "open {AUX .txt} w",             "open {trailing.} w",
+        "open {trailing } w",                     "open {a*b} w",                        "open {a?b} w",                  "open OUT/secret",
+        "open Sub/UP/secret",                     "open WIN/win.ini",                    "cd OUT",                        "glob -directory Win *",
+        "file delete -force OUT",                 "file copy -force sub out",            "file mkdir OUT/made",           "open {COM\u{b9}} w",
+        "open {conin$}",                          "open {CONOUT$.txt} w",                "open {out::$INDEX_ALLOCATION}", "file mtime out 1700000000",
+        "file mtime out/secret 1700000000",       "file atime ../secret 1700000000",     "file attributes out",           "file attributes out -hidden 1",
+        "file attributes out/secret -readonly 1", "file attributes ../secret -hidden 1", "file attributes win/win.ini",
     });
     for ([_][]const u8{ "$MFT", "$MFTMirr", "$LogFile", "$Volume", "$AttrDef", "$Bitmap", "$Boot", "$BadClus", "$Secure", "$UpCase", "$Extend" }) |meta| {
         const low = try std.ascii.allocLowerString(a, meta);
@@ -2121,6 +2123,8 @@ test "the Windows jail gives an error for each escape" {
     for ([_][]const u8{ "made", "moved", "new" }) |gone| {
         try std.testing.expectEqual(~@as(u32, 0), WinFs.GetFileAttributesW((try WinFs.w(a, try at(a, base, gone))).ptr));
     }
+    // No flag of the file outside changed.
+    try std.testing.expectEqual(@as(u32, 0), WinFs.GetFileAttributesW((try WinFs.w(a, try at(a, base, "secret"))).ptr) & 0x7);
     // The junctions are still there.
     try std.testing.expect(WinFs.GetFileAttributesW((try WinFs.w(a, try at(a, root, "win"))).ptr) & 0x400 != 0);
     try std.testing.expect(WinFs.GetFileAttributesW((try WinFs.w(a, try at(a, root, "out"))).ptr) & 0x400 != 0);
@@ -2138,6 +2142,8 @@ test "the Windows jail gives an error for each escape" {
         .{ "file type out", "link" },
         .{ "file delete -force sub/d sub/b.txt sub/c.txt; file exists sub/d", "0" },
         .{ "set f [open a~1.txt w]; close $f; set x [file exists a~1.txt]; file delete a~1.txt; set x", "1" },
+        .{ "set f [open sub/t.txt w]; close $f; list [file mtime sub/t.txt 1700000000] [file mtime sub/t.txt] [file atime sub/t.txt 1600000000]", "1700000000 1700000000 1600000000" },
+        .{ "file attributes sub/t.txt -hidden 1 -readonly 1; set x [list [file attributes sub/t.txt -hidden] [file attributes sub/t.txt -readonly]]; file attributes sub/t.txt -readonly 0; file delete sub/t.txt; set x", "1 1" },
         .{ "file mkdir sub/k; cd sub/k; set f [open here w]; close $f; cd /; set x [file exists sub/k/here]; file delete -force sub/k; set x", "1" },
     }) |case| {
         try std.testing.expectEqualStrings(case[1], try it.str(try it.eval(case[0])));
