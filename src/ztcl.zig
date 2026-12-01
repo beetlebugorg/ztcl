@@ -182,6 +182,7 @@ test {
     _ = @import("vm/virtio/mmio.zig");
     _ = @import("vm/virtio/vsock.zig");
     _ = @import("vm/boot.zig");
+    _ = @import("vm/pgp.zig");
     if (@import("builtin").os.tag == .windows) _ = @import("whp.zig");
     if (@import("builtin").os.tag == .windows) _ = @import("sys_windows.zig");
     _ = @import("vm/virtio/ninep.zig");
