@@ -1103,6 +1103,16 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         var dir = try cwd.openDir(io, args[2], .{});
         defer dir.close(io);
         try tcl.shell_design.writeShots(arena, io, dir);
+        // The states as the shell draws them, in the folder `live`.
+        if (comptime shell_ok) {
+            cwd.createDirPath(io, try std.fs.path.join(arena, &.{ args[2], "live" })) catch {};
+            var live = try dir.openDir(io, "live", .{});
+            defer live.close(io);
+            var it: tcl.Interp = undefined;
+            try it.init(init.gpa);
+            defer it.deinit();
+            try shell.shell.writeShots(init.gpa, io, live, &it);
+        }
         return;
     }
     // `ztcl top PID|ADDRESS`: one snapshot of the observe service of a

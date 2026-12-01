@@ -104,6 +104,91 @@ const actions = [_]struct { name: []const u8, act: editor.Action }{
 
 const Binding = struct { ctrl: bool, ch: u8, act: editor.Action };
 
+/// The kind of an item of the completion menu.
+pub const Kind = enum { command, proc, namespace, subcommand, option, variable, file };
+
+/// An item of the completion menu: the name owns its bytes.
+const Item = struct { name: []u8, kind: Kind };
+
+/// The states of the pictures of `writeShots`: the keys that make each.
+const shot_states = [_]struct { name: []const u8, keys: []const u8 }{
+    .{ .name = "menu", .keys = "string ma\t" },
+    .{ .name = "menu-select", .keys = "string ma\t\t\t" },
+    .{ .name = "menu-filter", .keys = "lre\tp" },
+    .{ .name = "menu-option", .keys = "lsort -d\t" },
+};
+
+fn discard(_: *anyopaque, _: []const u8) void {}
+
+/// Writes NAME-light.svg and NAME-dark.svg of each state of
+/// `shot_states`, as this code draws it: the keys go to a shell with a
+/// terminal of 90 by 24 cells, and the rows of its last frame go to a
+/// picture with the colors of the theme (`ztcl --shell-shots`).
+pub fn writeShots(a: Allocator, io: Io, dir: Io.Dir, it: *tcl.Interp) !void {
+    const tui = @import("../tui/screen.zig");
+    for (shot_states) |st| for ([_]bool{ true, false }) |light| {
+        var s = Shell.init(a, it, .{ .io = io, .depth = .truecolor, .light = light });
+        defer s.deinit();
+        var sink: u8 = 0;
+        s.term.out = .{ .ctx = &sink, .write = discard };
+        s.term.cols = 90;
+        s.term.rows = 24;
+        _ = try s.feed(st.keys, true);
+        const f = s.screen.last;
+        var scr = try tui.Screen.init(a, 90, @intCast(f.rows.items.len));
+        defer scr.deinit();
+        scr.clear(.{});
+        for (f.rows.items, 0..) |row, y| {
+            var x: u16 = 0;
+            for (row.items) |c| {
+                const cell = scr.at(x, @intCast(y)) orelse break;
+                cell.ch = std.unicode.utf8Decode(c.bytes[0..(std.unicode.utf8ByteSequenceLength(c.bytes[0]) catch 1)]) catch '?';
+                const col = render.colorsOf(c.style, light);
+                cell.style = .{ .fg = col.fg, .bg = render.bgColor(c.bg, light) orelse col.bg, .bold = col.bold, .reverse = col.reverse };
+                x += c.width;
+            }
+        }
+        if (scr.at(@intCast(f.cur_col), @intCast(f.cur_row))) |c| c.style.reverse = true;
+        var out: std.Io.Writer.Allocating = .init(a);
+        defer out.deinit();
+        try scr.svg(&out.writer, if (light) tui.Theme.light else tui.Theme.dark);
+        var name: [64]u8 = undefined;
+        try dir.writeFile(io, .{ .sub_path = try std.fmt.bufPrint(&name, "{s}-{s}.svg", .{ st.name, if (light) "light" else "dark" }), .data = out.written() });
+    };
+}
+
+/// The items of a menu in the order of their names.
+fn sortItems(items: []Item) void {
+    std.mem.sort(Item, items, {}, struct {
+        fn less(_: void, x: Item, y: Item) bool {
+            return std.mem.lessThan(u8, x.name, y.name);
+        }
+    }.less);
+}
+
+/// The mark of a kind in a row of the menu.
+fn glyph(k: Kind) []const u8 {
+    return switch (k) {
+        .command => "\u{0192}",
+        .proc => "\u{03bb}",
+        .namespace => ":",
+        .subcommand => "\u{203a}",
+        .option => "-",
+        .variable => "$",
+        .file => "/",
+    };
+}
+
+fn kindStyle(k: Kind) render.Style {
+    return switch (k) {
+        .command, .proc => .command,
+        .namespace, .subcommand => .accent,
+        .option => .option,
+        .variable => .variable,
+        .file => .string,
+    };
+}
+
 pub const Shell = struct {
     a: Allocator,
     it: *tcl.Interp,
@@ -120,11 +205,14 @@ pub const Shell = struct {
     /// The result of the last command that did not fail, for the
     /// inspector of the docs site.
     last_result: ?[]u8 = null,
-    /// The open completion menu: its items, the selection, and the start
-    /// of the word that it replaces.
-    menu: std.ArrayList([]u8) = .empty,
+    /// The open completion menu: its items, the selection, the start of
+    /// the word that it replaces, the length of the text that the user
+    /// typed of the word, and the first item on the screen.
+    menu: std.ArrayList(Item) = .empty,
     menu_sel: ?usize = null,
     menu_start: usize = 0,
+    menu_typed: usize = 0,
+    menu_top: usize = 0,
     hist_path: ?[]u8 = null,
     /// True for the last draw of a command: no hint, menu, or parameters.
     final: bool = false,
@@ -336,7 +424,11 @@ pub const Shell = struct {
         hl.styles(buf, st, .{ .ctx = s, .exists = commandExists });
         // An open brace, bracket, or quote of a command of many lines.
         const unclosed: ?usize = if (s.final or std.mem.indexOfScalar(u8, buf, '\n') == null) null else hl.unclosedAt(buf);
-        if (!s.final) {
+        var panel: ?render.Panel = null;
+        var panel_lines: std.ArrayList(render.Line) = .empty;
+        defer panel_lines.deinit(a);
+        if (!s.final and s.menu.items.len > 0) panel = try s.menuPanel(&spans, &panel_lines, &owned, width);
+        if (!s.final and panel == null) {
             // The spans of each row go in `spans` first, and the rows take
             // their slices after, since `spans` grows.
             var marks: std.ArrayList([3]usize) = .empty;
@@ -349,11 +441,6 @@ pub const Shell = struct {
                 try spans.append(a, .{ .text = h[0..sp], .style = .command });
                 try spans.append(a, .{ .text = h[sp..], .style = .hint });
                 try marks.append(a, .{ at, 2, 0 });
-            }
-            for (s.menu.items, 0..) |m, k| {
-                const at = spans.items.len;
-                try spans.append(a, .{ .text = m, .style = .menu });
-                try marks.append(a, .{ at, 1, if (s.menu_sel == k) 2 else 1 });
             }
             if (unclosed) |u| {
                 var line: usize = 1;
@@ -391,6 +478,7 @@ pub const Shell = struct {
             .match = hl.matchAt(buf, cur),
             .hint = if (s.final) "" else s.historyHint(),
             .region = region.items,
+            .panel = panel,
             .unclosed = unclosed,
             .width = width,
         });
@@ -402,12 +490,88 @@ pub const Shell = struct {
         s.term.write(out.items);
     }
 
+    /// The panel of the menu: a row for each item on the screen (the mark
+    /// of its kind, its name with the typed part marked, and one line of
+    /// the reference), and a footer with the count and the keys.
+    fn menuPanel(s: *Shell, spans: *std.ArrayList(render.Span), lines: *std.ArrayList(render.Line), owned: *std.ArrayList([]u8), width: usize) !render.Panel {
+        const a = s.a;
+        const rows = @min(s.menuRows(), s.menu.items.len);
+        if (s.menu_top + rows > s.menu.items.len) s.menu_top = s.menu.items.len - rows;
+        const shown = s.menu.items[s.menu_top..][0..rows];
+        var name_w: usize = 0;
+        for (shown) |it| name_w = @max(name_w, text.width(it.name));
+        name_w = @min(name_w, 28);
+        const pad = try a.alloc(u8, 32);
+        @memset(pad, ' ');
+        try owned.append(a, pad);
+        var marks: std.ArrayList([2]usize) = .empty;
+        defer marks.deinit(a);
+        // The descriptions first: the width of the panel comes from the
+        // longest, up to 48 columns, and from the footer.
+        const descs = try a.alloc([]u8, shown.len);
+        defer a.free(descs);
+        var desc_w: usize = 0;
+        for (shown, descs) |it, *d| {
+            d.* = try s.describe(it);
+            try owned.append(a, d.*);
+            desc_w = @max(desc_w, text.width(d.*));
+        }
+        const footer = try std.fmt.allocPrint(a, " {d} of {d} · Tab next  Shift-Tab back  Enter take  Esc close", .{ rows, s.menu.items.len });
+        try owned.append(a, footer);
+        const want = @max(4 + name_w + 2 + @min(desc_w, 48) + 1, text.width(footer) + 1);
+        const panel_w = @min(want, width -| 2);
+        const room = panel_w -| (4 + name_w + 2 + 1);
+        for (shown, descs, 0..) |it, desc, k| {
+            const d = try cutText(a, desc, room);
+            try owned.append(a, d);
+            const at = spans.items.len;
+            const typed = @min(s.menu_typed, it.name.len);
+            try spans.append(a, .{ .text = " " });
+            try spans.append(a, .{ .text = glyph(it.kind), .style = kindStyle(it.kind) });
+            try spans.append(a, .{ .text = " " });
+            try spans.append(a, .{ .text = it.name[0..typed], .style = .accent });
+            try spans.append(a, .{ .text = it.name[typed..], .style = if (s.menu_sel == s.menu_top + k) .command else .plain });
+            try spans.append(a, .{ .text = pad[0..name_w + 2 -| text.width(it.name)] });
+            try spans.append(a, .{ .text = d, .style = .hint });
+            try marks.append(a, .{ at, 7 });
+        }
+        const fat = spans.items.len;
+        try spans.append(a, .{ .text = footer, .style = .hint });
+        for (marks.items, 0..) |m, k| try lines.append(a, .{
+            .spans = spans.items[m[0] .. m[0] + m[1]],
+            .bg = if (s.menu_sel == s.menu_top + k) .sel else .panel,
+        });
+        try lines.append(a, .{ .spans = spans.items[fat .. fat + 1], .bg = .panel });
+        return .{ .anchor = s.menu_start, .width = panel_w, .lines = lines.items };
+    }
+
+    /// `t` in at most `room` columns: a longer text is cut and ends with
+    /// an ellipsis.
+    fn cutText(a: Allocator, t: []const u8, room: usize) ![]u8 {
+        if (text.width(t) <= room) return a.dupe(u8, t);
+        if (room == 0) return a.dupe(u8, "");
+        var i: usize = 0;
+        var w: usize = 0;
+        while (i < t.len) {
+            const cw = @max(text.clusterWidth(t, i), 1);
+            if (w + cw > room - 1) break;
+            w += cw;
+            i = text.nextCluster(t, i);
+        }
+        return std.fmt.allocPrint(a, "{s}\u{2026}", .{t[0..i]});
+    }
+
     // ---- Completion ----
 
     fn clearMenu(s: *Shell) void {
-        for (s.menu.items) |x| s.a.free(x);
-        s.menu.clearRetainingCapacity();
+        freeItems(s.a, &s.menu);
         s.menu_sel = null;
+        s.menu_top = 0;
+    }
+
+    fn freeItems(a: std.mem.Allocator, list: *std.ArrayList(Item)) void {
+        for (list.items) |x| a.free(x.name);
+        list.clearRetainingCapacity();
     }
 
     fn wordStart(buf: []const u8, cur: usize) usize {
@@ -423,7 +587,7 @@ pub const Shell = struct {
     /// The options of a built-in command for a word that starts with
     /// `-`, and its subcommands for the second word, from the command
     /// table. `before` is the text of the command before the word.
-    fn tableCandidates(s: *Shell, out: *std.ArrayList([]u8), cmd: []const u8, before: []const u8, word: []const u8) !void {
+    fn tableCandidates(s: *Shell, out: *std.ArrayList(Item), cmd: []const u8, before: []const u8, word: []const u8) !void {
         const c = s.it.findCommand(cmd) orelse return;
         if (c.impl == .proc) return;
         const body = reftable.entry(cmd) orelse return;
@@ -437,9 +601,9 @@ pub const Shell = struct {
             const name = (if (option) reftable.optName(line) else reftable.subName(line)) orelse continue;
             if (!std.mem.startsWith(u8, name, word)) continue;
             const dup = for (out.items) |y| {
-                if (std.mem.eql(u8, y, name)) break true;
+                if (std.mem.eql(u8, y.name, name)) break true;
             } else false;
-            if (!dup) try out.append(s.a, try s.a.dupe(u8, name));
+            if (!dup) try out.append(s.a, .{ .name = try s.a.dupe(u8, name), .kind = if (option) .option else .subcommand });
         }
     }
 
@@ -473,12 +637,12 @@ pub const Shell = struct {
         return std.mem.trim(u8, t, " \t\r\n").len > 0;
     }
 
-    /// The candidates for the word at the cursor.
-    fn candidates(s: *Shell, start: usize) !std.ArrayList([]u8) {
+    /// The candidates for the word at the cursor, each with its kind.
+    fn candidates(s: *Shell, start: usize) !std.ArrayList(Item) {
         const a = s.a;
         const buf = s.ed.buf.items;
         const word = buf[start..s.ed.cur];
-        var out: std.ArrayList([]u8) = .empty;
+        var out: std.ArrayList(Item) = .empty;
         const cs = commandStart(buf, s.ed.cur);
         var k = cs;
         while (k < start and (buf[k] == ' ' or buf[k] == '\t')) k += 1;
@@ -493,18 +657,21 @@ pub const Shell = struct {
                 defer a.free(items);
                 for (items) |x| {
                     defer a.free(x);
-                    try out.append(a, try std.fmt.allocPrint(a, "${s}", .{x}));
+                    try out.append(a, .{ .name = try std.fmt.allocPrint(a, "${s}", .{x}), .kind = .variable });
                 }
             }
             return out;
         }
         const pat = try s.quoted(try std.fmt.allocPrint(s.it.alloc(), "{s}*", .{word}));
         var scripts: [3][]u8 = undefined;
+        var kinds: [3]Kind = undefined;
         var n: usize = 0;
         if (first) {
             scripts[n] = try std.fmt.allocPrint(a, "lsort [info commands {s}]", .{pat});
+            kinds[n] = .command;
             n += 1;
             scripts[n] = try std.fmt.allocPrint(a, "lsort [namespace children :: {s}]", .{pat});
+            kinds[n] = .namespace;
             n += 1;
         } else {
             const cmd = firstWord(buf, s.ed.cur);
@@ -513,6 +680,7 @@ pub const Shell = struct {
             // The subcommands that an ensemble lists in its error, and the
             // methods of a TclOO object.
             scripts[n] = try s.subScript(qc, pat);
+            kinds[n] = .subcommand;
             n += 1;
             // The second word of a command with subcommands is the place of
             // a subcommand, so it gets no file names (#1130).
@@ -529,9 +697,10 @@ pub const Shell = struct {
                 \\  lsort $l
                 \\}}}} {s}
             , .{pat});
+            kinds[n] = .file;
             if (!at_sub) n += 1;
         }
-        for (scripts[0..n]) |sc| {
+        for (scripts[0..n], kinds[0..n]) |sc, kind| {
             defer a.free(sc);
             const t = s.probe(sc) orelse continue;
             defer a.free(t);
@@ -540,53 +709,120 @@ pub const Shell = struct {
             for (items) |x| {
                 var dup = false;
                 for (out.items) |y| {
-                    if (std.mem.eql(u8, x, y)) dup = true;
+                    if (std.mem.eql(u8, x, y.name)) dup = true;
                 }
-                if (dup or x.len == 0) a.free(x) else try out.append(a, x);
+                if (dup or x.len == 0) {
+                    a.free(x);
+                    continue;
+                }
+                const proc = kind == .command and if (s.it.findCommand(x)) |c| c.impl == .proc else false;
+                try out.append(a, .{ .name = x, .kind = if (proc) .proc else kind });
             }
         }
         return out;
     }
 
+    /// The rows of items of the menu on the screen, under its footer.
+    fn menuRows(s: *Shell) usize {
+        return @max(s.regionRows(), 2) - 1;
+    }
+
+    /// Selects the next item (`step` 1) or the one before (-1), puts it
+    /// in the place of the word, and keeps it on the screen.
+    fn menuStep(s: *Shell, step: i2) !void {
+        const n = s.menu.items.len;
+        const sel: usize = if (s.menu_sel) |k| (if (step > 0) (k + 1) % n else (k + n - 1) % n) else if (step > 0) 0 else n - 1;
+        s.menu_sel = sel;
+        const rows = s.menuRows();
+        if (sel < s.menu_top) s.menu_top = sel;
+        if (sel >= s.menu_top + rows) s.menu_top = sel + 1 - rows;
+        try s.ed.replaceWord(s.menu_start, s.menu.items[sel].name);
+    }
+
+    /// The menu of the word at the cursor after a key that changed it: the
+    /// candidates of the new word, or no menu for one or none.
+    fn refreshMenu(s: *Shell) !void {
+        const start = wordStart(s.ed.buf.items, s.ed.cur);
+        if (start != s.menu_start) return s.clearMenu();
+        var cands = try s.candidates(start);
+        defer cands.deinit(s.a);
+        s.clearMenu();
+        if (cands.items.len < 2) {
+            freeItems(s.a, &cands);
+            return;
+        }
+        s.menu_typed = s.ed.cur - start;
+        sortItems(cands.items);
+        try s.menu.appendSlice(s.a, cands.items);
+    }
+
     fn complete(s: *Shell) !void {
         const a = s.a;
         // Tab again with a menu: the next item replaces the word.
-        if (s.menu.items.len > 0) {
-            const next = if (s.menu_sel) |k| (k + 1) % s.menu.items.len else 0;
-            s.menu_sel = next;
-            try s.ed.replaceWord(s.menu_start, std.mem.trim(u8, s.menu.items[next], " "));
-            return;
-        }
+        if (s.menu.items.len > 0) return s.menuStep(1);
         const start = wordStart(s.ed.buf.items, s.ed.cur);
         var cands = try s.candidates(start);
-        defer {
-            for (cands.items) |x| a.free(x);
-            cands.deinit(a);
-        }
+        defer cands.deinit(a);
         if (cands.items.len == 0) return;
         if (cands.items.len == 1) {
-            const c = cands.items[0];
+            defer freeItems(a, &cands);
+            const c = cands.items[0].name;
             const end_ok = !(std.mem.endsWith(u8, c, "/") or std.mem.endsWith(u8, c, "::"));
             const with = try std.fmt.allocPrint(a, "{s}{s}", .{ c, if (end_ok) " " else "" });
             defer a.free(with);
             try s.ed.replaceWord(start, with);
             return;
         }
-        // The longest common prefix, then a menu.
-        var pre = cands.items[0];
+        // The longest common prefix, then a menu of each candidate.
+        var pre: []const u8 = cands.items[0].name;
         for (cands.items[1..]) |c| {
             var k: usize = 0;
-            while (k < pre.len and k < c.len and pre[k] == c[k]) k += 1;
+            while (k < pre.len and k < c.name.len and pre[k] == c.name[k]) k += 1;
             pre = pre[0..k];
         }
         if (pre.len > s.ed.cur - start) try s.ed.replaceWord(start, pre);
+        s.clearMenu();
         s.menu_start = start;
-        const shown = @min(cands.items.len, 12);
-        for (cands.items[0..shown]) |c| try s.menu.append(a, try std.fmt.allocPrint(a, "  {s}", .{c}));
-        if (cands.items.len > shown) {
-            // Only the shown items cycle. The last row says how many more.
-            try s.menu.append(a, try std.fmt.allocPrint(a, "  ({d} more)", .{cands.items.len - shown}));
+        s.menu_typed = s.ed.cur - start;
+        sortItems(cands.items);
+        try s.menu.appendSlice(a, cands.items);
+    }
+
+    /// One line of the reference for an item of the menu: the synopsis of
+    /// a command, the parameters of a proc, the text of a subcommand or
+    /// an option, or the kind of the item.
+    fn describe(s: *Shell, item: Item) ![]u8 {
+        const a = s.a;
+        switch (item.kind) {
+            .command => if (reftable.entry(item.name)) |body| {
+                var syn = reftable.lines(body, "syn");
+                if (syn.next()) |line| {
+                    const sp = std.mem.indexOfScalar(u8, line, ' ') orelse line.len;
+                    return a.dupe(u8, std.mem.trim(u8, line[sp..], " "));
+                }
+            },
+            .proc => {
+                const script = try std.fmt.allocPrint(a, "info args {s}", .{try s.quoted(item.name)});
+                defer a.free(script);
+                if (s.probe(script)) |t| {
+                    defer a.free(t);
+                    return std.fmt.allocPrint(a, "proc: {s}", .{t});
+                }
+            },
+            .subcommand, .option => if (reftable.entry(firstWord(s.ed.buf.items, s.ed.cur))) |body| {
+                const line = if (item.kind == .option) reftable.findOpt(body, item.name) else reftable.findSub(body, item.name);
+                if (line) |l| if (std.mem.indexOf(u8, l, " | ")) |k| return a.dupe(u8, l[k + 3 ..]);
+            },
+            else => {},
         }
+        return a.dupe(u8, switch (item.kind) {
+            .namespace => "namespace",
+            .variable => "variable",
+            .file => if (std.mem.endsWith(u8, item.name, "/")) "folder" else "file",
+            .subcommand => "subcommand",
+            .option => "option",
+            .command, .proc => "command",
+        });
     }
 
     // ---- The editor of the system ----
@@ -856,8 +1092,33 @@ pub const Shell = struct {
         active = s;
         try s.decoder.feed(bytes);
         while (try s.decoder.next(flush)) |k| {
-            // A key in the menu: Tab cycles, each other key closes.
-            if (s.menu.items.len > 0 and !(k.code == .special and k.code.special == .tab)) s.clearMenu();
+            // A key in the menu: Tab and Shift-Tab move the selection,
+            // Enter keeps the selected item in the line, Esc closes the
+            // menu, and each other key edits the word and filters the
+            // menu.
+            var refresh = false;
+            if (s.menu.items.len > 0 and k.code == .special and !k.alt) {
+                switch (k.code.special) {
+                    .tab => {},
+                    .shift_tab => {
+                        try s.menuStep(-1);
+                        continue;
+                    },
+                    .enter => if (s.menu_sel != null) {
+                        s.clearMenu();
+                        continue;
+                    } else s.clearMenu(),
+                    .escape => {
+                        s.clearMenu();
+                        continue;
+                    },
+                    else => refresh = true,
+                }
+            } else if (s.menu.items.len > 0) refresh = true;
+            if (refresh and !(k.code == .char or (k.code == .special and k.code.special == .backspace))) {
+                s.clearMenu();
+                refresh = false;
+            }
             // The hint of the history.
             const at_end = s.ed.cur == s.ed.buf.items.len and s.ed.mode != .normal;
             const accepts_hint = (k.code == .special and (k.code.special == .right or k.code.special == .end)) or (k.code == .ctrl and k.code.ctrl == 'f');
@@ -915,6 +1176,8 @@ pub const Shell = struct {
                     s.term.write(out.items);
                 },
             }
+            // A character or a backspace in the word filters the menu.
+            if (refresh and s.menu.items.len > 0) try s.refreshMenu();
         }
         try s.draw();
         return true;
@@ -983,3 +1246,48 @@ pub const Shell = struct {
 
 /// The shell that runs now, for the command `shell`.
 var active: ?*Shell = null;
+
+test "shell: the menu of a subcommand opens at its word, and Tab, Shift-Tab, Enter, and a letter work in it" {
+    const a = std.testing.allocator;
+    var it: tcl.Interp = undefined;
+    try it.init(a);
+    defer it.deinit();
+    var s = Shell.init(a, &it, .{ .io = std.testing.io });
+    defer s.deinit();
+    var sink: u8 = 0;
+    s.term.out = .{ .ctx = &sink, .write = discard };
+    s.term.cols = 90;
+    s.term.rows = 24;
+    _ = try s.feed("string ma\t", true);
+    try std.testing.expectEqual(@as(usize, 2), s.menu.items.len);
+    try std.testing.expectEqualStrings("map", s.menu.items[0].name);
+    try std.testing.expectEqual(Kind.subcommand, s.menu.items[1].kind);
+    const row = try s.screen.last.rowText(a, 1);
+    defer a.free(row);
+    try std.testing.expect(std.mem.startsWith(u8, row, "          \u{203a} map    Replaces each key"));
+    try std.testing.expectEqual(render.Bg.panel, s.screen.last.rows.items[1].items[9].bg);
+    // Tab, Tab, and Shift-Tab: map, match, map.
+    _ = try s.feed("\t\t\x1b[Z", true);
+    try std.testing.expectEqualStrings("string map", s.ed.buf.items);
+    try std.testing.expectEqual(render.Bg.sel, s.screen.last.rows.items[1].items[9].bg);
+    // Enter closes the menu, and the line keeps the item.
+    _ = try s.feed("\r", true);
+    try std.testing.expectEqual(@as(usize, 0), s.menu.items.len);
+    try std.testing.expectEqualStrings("string map", s.ed.buf.items);
+    // A letter filters the menu, and a word with one candidate has none.
+    _ = try s.feed("\x15lre\t", true);
+    try std.testing.expect(s.menu.items.len >= 3);
+    _ = try s.feed("pe", true);
+    try std.testing.expectEqual(@as(usize, 0), s.menu.items.len);
+    try std.testing.expectEqualStrings("lrepe", s.ed.buf.items);
+}
+
+test "shell: a long description ends with an ellipsis" {
+    const a = std.testing.allocator;
+    const t = try Shell.cutText(a, "Replaces each key of a list", 10);
+    defer a.free(t);
+    try std.testing.expectEqualStrings("Replaces \u{2026}", t);
+    const u = try Shell.cutText(a, "short", 10);
+    defer a.free(u);
+    try std.testing.expectEqualStrings("short", u);
+}

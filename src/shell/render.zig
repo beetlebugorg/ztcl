@@ -5,7 +5,11 @@
 //! frame to the next with the fewest bytes.
 //!
 //! The region is part of the frame, so the frame of Enter, which has no
-//! region, erases it, and no row of it goes into the scrollback.
+//! region, erases it, and no row of it goes into the scrollback. The
+//! completion menu is a panel in the place of the region: its rows start
+//! at the column of the word that it completes (`View.panel`), with no
+//! rule, and each cell has the background of the panel or of the
+//! selected row (`Cell.bg`) under the color of its text.
 //! `Screen.reserve` makes room for the region under the prompt at the
 //! start of a command, so a region that opens later does not scroll the
 //! terminal, and the prompt keeps its row while the user writes.
@@ -38,6 +42,10 @@ const hl = @import("highlight.zig");
 const Allocator = std.mem.Allocator;
 
 pub const Style = enum(u8) { plain, command, unknown, string, brace, variable, comment, number, match, prompt, hint, select, menu, menu_sel, prompt_normal, option, accent, unclosed, rule, warn, key };
+
+/// The background of a cell under the color of its style: none, the
+/// panel of the menu, or its selected row.
+pub const Bg = enum(u8) { none, panel, sel };
 
 pub fn fromHl(s: hl.Style) Style {
     return @fromBackingInt(@intCast(@backingInt(s)));
@@ -98,6 +106,23 @@ fn sgrOf(comptime r: Role, comptime depth: Depth, comptime light: bool) []const 
     return if (s.len > 0) s[1..] else "";
 }
 
+/// The SGR text of the backgrounds of `Bg`: the background colors of the
+/// roles `menu` and `menu_sel`. With 16 colors the panel has no color
+/// and the selected row is reverse.
+fn bgTable(comptime depth: Depth, comptime light: bool) [3][]const u8 {
+    if (depth == .c16) return .{ "", "", "7" };
+    const menu = roles[@backingInt(Style.menu)];
+    const sel = roles[@backingInt(Style.menu_sel)];
+    return .{ "", comptime bgOf(if (light) menu.bg_light.? else menu.bg_dark.?, depth), comptime bgOf(if (light) sel.bg_light.? else sel.bg_dark.?, depth) };
+}
+
+fn bgOf(comptime c: u24, comptime depth: Depth) []const u8 {
+    return switch (depth) {
+        .truecolor => std.fmt.comptimePrint("48;2;{d};{d};{d}", .{ c >> 16, (c >> 8) & 0xff, c & 0xff }),
+        else => std.fmt.comptimePrint("48;5;{d}", .{index256(c)}),
+    };
+}
+
 fn table(comptime depth: Depth, comptime light: bool) [n_styles][]const u8 {
     @setEvalBranchQuota(100_000);
     comptime var out: [n_styles][]const u8 = undefined;
@@ -113,24 +138,53 @@ const tables = .{
     .true_light = table(.truecolor, true),
 };
 
+const bg_tables = .{
+    .c16 = bgTable(.c16, false),
+    .c256_dark = bgTable(.c256, false),
+    .c256_light = bgTable(.c256, true),
+    .true_dark = bgTable(.truecolor, false),
+    .true_light = bgTable(.truecolor, true),
+};
+
 /// The SGR text of each style. An empty text is the default color.
 pub const Theme = struct {
     sgr: [n_styles][]const u8 = tables.c16,
+    bg: [3][]const u8 = bg_tables.c16,
     on: bool = true,
 
     /// The roles at a color depth, for a light or a dark terminal.
     pub fn forDepth(depth: Depth, light: bool) Theme {
-        return .{ .sgr = switch (depth) {
-            .c16 => tables.c16,
-            .c256 => if (light) tables.c256_light else tables.c256_dark,
-            .truecolor => if (light) tables.true_light else tables.true_dark,
-        } };
+        return switch (depth) {
+            .c16 => .{ .sgr = tables.c16, .bg = bg_tables.c16 },
+            .c256 => if (light) .{ .sgr = tables.c256_light, .bg = bg_tables.c256_light } else .{ .sgr = tables.c256_dark, .bg = bg_tables.c256_dark },
+            .truecolor => if (light) .{ .sgr = tables.true_light, .bg = bg_tables.true_light } else .{ .sgr = tables.true_dark, .bg = bg_tables.true_dark },
+        };
     }
 
     pub fn get(t: *const Theme, s: Style) []const u8 {
         return if (t.on) t.sgr[@backingInt(s)] else "";
     }
+
+    pub fn getBg(t: *const Theme, b: Bg) []const u8 {
+        return if (t.on) t.bg[@backingInt(b)] else "";
+    }
 };
+
+/// The colors of a style on a light or a dark terminal in 24 bits, for
+/// a picture of a frame (`shell.writeShots`).
+pub fn colorsOf(s: Style, light: bool) struct { fg: ?u24, bg: ?u24, bold: bool, reverse: bool } {
+    const r = roles[@backingInt(s)];
+    return .{ .fg = if (light) r.light else r.dark, .bg = if (light) r.bg_light else r.bg_dark, .bold = r.bold, .reverse = r.reverse };
+}
+
+/// The color of a background of `Bg` in 24 bits.
+pub fn bgColor(b: Bg, light: bool) ?u24 {
+    return switch (b) {
+        .none => null,
+        .panel => colorsOf(.menu, light).bg,
+        .sel => colorsOf(.menu_sel, light).bg,
+    };
+}
 
 /// A run of text of one style, in a row of the region.
 pub const Span = struct { text: []const u8, style: Style = .plain };
@@ -140,6 +194,16 @@ pub const Line = struct {
     spans: []const Span,
     /// The style of the row to the right edge, for a selected row.
     fill: ?Style = null,
+    /// The background of a row of a panel.
+    bg: Bg = .none,
+};
+
+/// The completion menu: rows that start at the column of the byte
+/// `anchor` of the buffer, `width` columns wide, under the command.
+pub const Panel = struct {
+    anchor: usize,
+    width: usize,
+    lines: []const Line,
 };
 
 pub const Cell = struct {
@@ -147,9 +211,10 @@ pub const Cell = struct {
     len: u8 = 0,
     width: u8 = 1,
     style: Style = .plain,
+    bg: Bg = .none,
 
     fn eql(a: Cell, b: Cell) bool {
-        return a.len == b.len and a.style == b.style and std.mem.eql(u8, a.bytes[0..a.len], b.bytes[0..b.len]);
+        return a.len == b.len and a.style == b.style and a.bg == b.bg and std.mem.eql(u8, a.bytes[0..a.len], b.bytes[0..b.len]);
     }
 };
 
@@ -188,6 +253,8 @@ pub const View = struct {
     hint: []const u8 = "",
     /// The rows of the region under the command, after a thin rule.
     region: []const Line = &.{},
+    /// The completion menu, in the place of the region.
+    panel: ?Panel = null,
     /// The byte of an open brace, bracket, or quote with no close.
     unclosed: ?usize = null,
     width: usize,
@@ -260,7 +327,11 @@ pub fn build(a: Allocator, v: View) Allocator.Error!Frame {
     try b.putText(v.prompt, v.prompt_style);
     var i: usize = 0;
     var cursor_set = false;
+    var anchor_col: usize = 0;
     while (true) {
+        if (v.panel) |p| {
+            if (i == p.anchor) anchor_col = if (b.col >= b.width) 0 else b.col;
+        }
         if (i == v.cur) {
             if (b.col >= b.width) try b.newRow();
             f.cur_row = f.rows.items.len - 1;
@@ -293,6 +364,24 @@ pub fn build(a: Allocator, v: View) Allocator.Error!Frame {
         f.cur_col = b.col;
     }
     if (v.hint.len > 0) try b.putText(v.hint, .hint);
+    if (v.panel) |p| {
+        // The rows of the menu start under the word, and move left as
+        // far as the right edge needs.
+        const w = @min(p.width, b.width - 1);
+        const x = @min(anchor_col, b.width - 1 - w);
+        for (p.lines) |line| {
+            try b.newRow();
+            while (b.col < x) try b.put(" ", 1, .plain);
+            const first = b.row().items.len;
+            for (line.spans) |sp| {
+                if (b.col >= x + w) break;
+                try b.putClipped(sp.text, sp.style, x + w);
+            }
+            while (b.col < x + w) try b.put(" ", 1, .plain);
+            for (b.row().items[first..]) |*c| c.bg = line.bg;
+        }
+        return f;
+    }
     if (v.region.len > 0) {
         // The rule: one row, cut at the edge so it never wraps.
         try b.newRow();
@@ -350,12 +439,16 @@ pub const Screen = struct {
 
     fn writeCells(s: *Screen, out: *std.ArrayList(u8), cells: []const Cell) Allocator.Error!void {
         var style: ?Style = null;
+        var bg: Bg = .none;
         for (cells) |c| {
-            if (s.theme.on and style != c.style) {
+            if (s.theme.on and (style != c.style or bg != c.bg)) {
                 try out.appendSlice(s.a, "\x1b[0m");
                 const sgr = s.theme.get(c.style);
                 if (sgr.len > 0) try out.print(s.a, "\x1b[{s}m", .{sgr});
+                const back = s.theme.getBg(c.bg);
+                if (back.len > 0) try out.print(s.a, "\x1b[{s}m", .{back});
                 style = c.style;
+                bg = c.bg;
             }
             try out.appendSlice(s.a, c.bytes[0..c.len]);
         }
@@ -483,4 +576,43 @@ test "render: the roles step down to 256 and 16 colors" {
     try t.expect(std.mem.startsWith(u8, Theme.forDepth(.c256, true).get(.command), "1;38;5;"));
     try t.expectEqualStrings("1;34", Theme.forDepth(.c16, false).get(.command));
     try t.expectEqualStrings("", Theme.forDepth(.truecolor, false).get(.plain));
+}
+
+test "render: the menu starts at the column of its word, with the colors of the panel" {
+    const t = std.testing;
+    const a = t.allocator;
+    const buf = "string ma";
+    const st: [buf.len]hl.Style = @splat(.plain);
+    const rows = [_]Line{
+        .{ .spans = &.{.{ .text = "> map", .style = .command }}, .bg = .sel },
+        .{ .spans = &.{.{ .text = "> match" }}, .bg = .panel },
+    };
+    var f = try build(a, .{ .prompt = "% ", .buf = buf, .cur = buf.len, .styles = &st, .width = 30, .panel = .{ .anchor = 7, .width = 10, .lines = &rows } });
+    defer f.deinit(a);
+    try t.expectEqual(@as(usize, 3), f.rows.items.len);
+    const r1 = try f.rowText(a, 1);
+    defer a.free(r1);
+    // "% string " is 9 columns: the panel starts at column 9.
+    try t.expectEqualStrings("         > map     ", r1);
+    try t.expectEqual(Bg.none, f.rows.items[1].items[8].bg);
+    try t.expectEqual(Bg.sel, f.rows.items[1].items[9].bg);
+    try t.expectEqual(Bg.sel, f.rows.items[1].items[18].bg);
+    try t.expectEqual(Bg.panel, f.rows.items[2].items[12].bg);
+    // At the right edge the panel moves left.
+    var g = try build(a, .{ .prompt = "% ", .buf = buf, .cur = buf.len, .styles = &st, .width = 14, .panel = .{ .anchor = 7, .width = 10, .lines = &rows } });
+    defer g.deinit(a);
+    const r2 = try g.rowText(a, 1);
+    defer a.free(r2);
+    try t.expectEqualStrings("   > map     ", r2);
+    // The bytes of the update give the background after the color of the
+    // text.
+    var scr = Screen.init(a);
+    scr.theme = Theme.forDepth(.truecolor, false);
+    defer scr.deinit();
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(a);
+    var h = try build(a, .{ .prompt = "% ", .buf = buf, .cur = buf.len, .styles = &st, .width = 30, .panel = .{ .anchor = 7, .width = 10, .lines = &rows } });
+    try scr.update(h, &out);
+    h = .{};
+    try t.expect(std.mem.indexOf(u8, out.items, "\x1b[48;2;47;67;87m> ") != null or std.mem.indexOf(u8, out.items, "m\x1b[48;2;47;67;87m>") != null);
 }

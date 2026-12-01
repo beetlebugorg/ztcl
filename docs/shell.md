@@ -20,7 +20,7 @@ Emacs keys are the default.
 | Ctrl-_ | Undo |
 | Up, Down, Ctrl-P, Ctrl-N | The line above or below, and the history at the first or the last line |
 | Ctrl-R | Search the history |
-| Tab | Complete |
+| Tab, Shift-Tab | Complete, and in the menu the next or the item before |
 | Ctrl-X Ctrl-E | Edit the command in `$VISUAL` or `$EDITOR` |
 | Alt-T | Show the whole `errorInfo` of the last error |
 | Alt-I | On the docs site: open the inspector on the last result |
@@ -37,9 +37,13 @@ Emacs keys are the default.
 - A paste of many lines comes in as one command, with bracketed paste.
 - Up with text before the cursor searches the history for that prefix. Ctrl-R searches with fuzzy matching: each character of the query must come in order. Escape keeps the match to edit it.
 - A dim hint after the cursor is the newest history entry that starts with the command. Right arrow, Ctrl-F, or End accepts it.
-- The region under the command, after a thin rule, shows the transient parts: the usage line, the completion menu, and the notices of the editor. The shell keeps room for it under the prompt, so the prompt keeps its row while you write, and Enter or Ctrl-C erases it, so it never goes into the scrollback.
+- The region under the command, after a thin rule, shows the transient parts: the usage line and the notices of the editor. The completion menu goes in its place. The shell keeps room for it under the prompt, so the prompt keeps its row while you write, and Enter or Ctrl-C erases it, so it never goes into the scrollback.
 - The usage line shows the parameters of the proc of the command at the cursor. For a built-in command, the row shows a line of the [command reference](reference/README.md): the last option before the cursor, the subcommand, or the synopsis.
-- Tab completes command names, namespaces, variables after `$`, the subcommands of an ensemble, the options and the subcommands of a built-in command from the command reference, the methods of a TclOO object, and file names when the interpreter has `file` (the runner flag `--allow file`). A folder completes with a slash. With more than one match, a menu shows them, and Tab again puts in each one in turn.
+- Tab completes command names, namespaces, variables after `$`, the subcommands of an ensemble, the options and the subcommands of a built-in command from the command reference, the methods of a TclOO object, and file names when the interpreter has `file` (the runner flag `--allow file`). A folder completes with a slash. The second word of a command with subcommands completes only the subcommands. With more than one match, Tab puts in the common start of the matches and opens the menu under the word: each row has the mark of the kind of the item (`ƒ` a command, `λ` a proc, `›` a subcommand, `-` an option, `$` a variable, `:` a namespace, `/` a file), the name with the typed part marked, and one line of the command reference. Tab and Shift-Tab put the next item or the item before in the place of the word, Enter keeps it in the line and runs no command, Escape closes the menu, and a letter or Backspace filters it.
+
+![The menu of the subcommands of string](images/shell/live/menu-dark.svg)
+
+![The menu of the options of lsort that start with -d](images/shell/live/menu-option-light.svg)
 - Colors show commands, strings, braces, variables, comments, and numbers. A command that does not exist shows in red before Enter. A bracket that matches the bracket at the cursor shows in reverse.
 
 ## Output
@@ -64,8 +68,8 @@ The history is in `~/.ztcl_history`, at most 1000 commands by default. A command
 
 ## Platforms
 
-The shell runs on Linux and macOS. On Windows it uses the virtual terminal mode of the console. The Windows part builds, but no test runs it on Windows yet.
+The shell runs on Linux, macOS, and Windows. On Windows it uses the virtual terminal mode of the console, and `tools/shell-tui.tcl` runs it on a pseudo console.
 
 ## Tests
 
-`zig build test-shell` runs the tests of the editor, the history, the colors, and the screen with no terminal. `tools/shell-tui.tcl` runs the runner on a pseudo terminal with `ztcl::pty` and checks the cells of `ztcl::vt`: the region, the indent, and the erase of the region at Enter and Ctrl-C. `python3 -I tools/shell-pty.py` runs the real runner in a pseudo-terminal and checks the screen, the history file, the rc file, the editor of `VISUAL`, the completion of files and TclOO methods, and a resize of the window.
+`zig build test-shell` runs the tests of the editor, the history, the colors, and the screen with no terminal. `tools/shell-tui.tcl` runs the runner on a pseudo terminal with `ztcl::pty` and checks the cells of `ztcl::vt`: the region, the indent, the erase of the region at Enter and Ctrl-C, and the menu at its word with its keys. `ztcl --shell-shots DIR` writes the pictures of `docs/images/shell/live` from the frames of the shell. `python3 -I tools/shell-pty.py` runs the real runner in a pseudo-terminal and checks the screen, the history file, the rc file, the editor of `VISUAL`, the completion of files and TclOO methods, and a resize of the window.
