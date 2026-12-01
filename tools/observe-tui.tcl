@@ -69,19 +69,19 @@ proc key {k} { puts -nonewline $::t $k; flush $::t }
 
 pump 1500
 set s [screen]
-check "the top line has the program and the state" [regexp {ztcl top +observe-tui-app\.tcl +pid \d+ +● live 10 Hz} $s]
-check "a row for main" [regexp {\n +1 +main +[●○] (busy|idle)} $s]
+check "the top line has the state, the program, and the pid" [regexp {● observe-tui-app\.tcl +pid \d+ +up \d+:\d\d} $s]
+check "a row for main" [regexp {\n.{1,4}main +[●○] (busy|idle)} $s]
 check "a busy thread in poll" [regexp {tid0x\w+ +● busy .* poll} $s]
-check "the keys line" [string match "*↑↓ move  enter detail*q quit*" $s]
+check "the keys line" [regexp {THREADS +↑↓ +move +enter +detail +\? +help +q +quit} $s]
 
-key m
+key 2
 pump 600
-check "m shows the memory" [string match "*threads › memory*USED MiB*" [screen]]
+check "2 shows the memory" [regexp {NAME +USED +PEAK +LIMIT +USE} [screen]]
 key ?
 pump 600
 check "? shows the keys" [string match "*Keys*move the cursor*" [screen]]
 key x
-key m
+key 1
 pump 400
 key q
 pump 800

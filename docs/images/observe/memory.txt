@@ -1,10 +1,12 @@
- ztcl top  app.tcl  pid 48211   ● live 10 Hz
- threads › memory
-  NAME            USED MiB  PEAK MiB  LIMIT MiB  USE
-  main                40.0      44.0        256   ██▌               16 %
-  tid0x2              18.0      22.0       64.0   ████▌             28 %
-  tid0x3               9.0       9.0       32.0   ████▌             28 %
-  interp4             54.0      54.0       60.0   ██████████████▍   90 %
+ ● app.tcl  pid 48211  up 12:40         5 interps · 1 wasm · 1.3M cu/s · 3 gc/s
+ MEM ━━━━━━────────────── 126M / 416M  30 %                   memory · sort cpu
+
+  NAME                  USED      PEAK     LIMIT   USE
+  tid0x5                 59M       60M       64M   ━━━━━━━━━━━━━━━━━━──   92 %
+  interp4                54M       54M       60M   ━━━━━━━━━━━━━━━━━━──   90 %
+  main                   40M       44M      256M   ━━━─────────────────   16 %
+  tid0x2                 18M       22M       64M   ━━━━━━──────────────   28 %
+  tid0x3                9.0M      9.0M       32M   ━━━━━━──────────────   28 %
 
 
 
@@ -19,6 +21,4 @@
 
 
 
-
-
- esc back  m threads  p pause  ? help  q quit
+ MEMORY   tab  views   1  threads   p  pause   ?  help   q  quit

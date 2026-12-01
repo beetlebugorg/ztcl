@@ -1,7 +1,8 @@
- ztcl top  app.tcl  pid 48211   ● live 10 Hz
- threads › webassembly
-  INTERP          NAME     MODULE     PAGES  CALLS   TO TCL  TRAPS  ENGINE
-  main            wasm0    wasmmod0      17   9120     9120      0  jit
+ ● app.tcl  pid 48211  up 12:40         5 interps · 1 wasm · 1.3M cu/s · 3 gc/s
+ MEM ━━━━━━────────────── 126M / 416M  30 %              webassembly · sort cpu
+
+  INTERP          INSTANCE  MODULE      PAGES    CALLS   TO TCL  TRAPS  ENGINE
+  main            wasm0     wasmmod0       17     9120     9120      0  jit
 
 
 
@@ -20,5 +21,4 @@
 
 
 
-
- esc back  w threads  p pause  ? help  q quit
+ WASM   tab  views   1  threads   p  pause   ?  help   q  quit

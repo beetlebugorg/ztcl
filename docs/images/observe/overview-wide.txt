@@ -1,11 +1,15 @@
- ztcl top  app.tcl  pid 48211   ● live 10 Hz
- threads
-  ID  NAME            KIND    STATE   CU/S    TREND                     MEM / LIMIT MiB   PROC
-   1  main            interp  ● busy  12K     █████████▇▇▇▆▆▅▅▅▅▅▅▅▅▅▅  ▊     40.0/256    ::ui::tick
-      └ wasm0 wasmmod0  calls 9120  to Tcl 9120  traps 0  jit
-   2  tid0x2          thread  ● busy  1.2M    ▆▆▇▇██████▇▇▆▆▆▅▅▅▆▆▇▇██  █▍    18.0/64.0   ::net::poll
-   3  tid0x3          thread  ○ idle  0                                 █▍    9.0/32.0
-   4  interp4         child   ● busy  3000         ███████████████████  ████▌ 54.0/60.0   ::sandbox::run
+ ● app.tcl  pid 48211  up 12:40                                                                               5 interps · 1 wasm · 1.3M cu/s · 3 gc/s
+ MEM ━━━━━━────────────── 126M / 416M  30 %                                                                                        threads · sort cpu
+
+  NAME                KIND    STATE   ▼ CU/S  TREND                             MEM             USE      ─ tid0x2 · thread ───────────────────────────
+┃ tid0x2              thread  ● busy    1.2M  ▂▃▄▆▇████▇▆▅▃▂▂▁▁▁▂▃▄▆▇█          18M  ━━━─────── 28%       STACK  depth 2
+  tid0x5              thread  ● busy     48K  ▁▁▁▅▂▂▂▃▃▃▄▄▄▄▅▅█▅▅▅▅▅▅▅          59M  ━━━━━━━━━─ 92%!        ::net::poll line 14
+  ▾ main              interp  ● busy     12K  ▇█████▇▇▇▆▅▅▄▃▃▂▂▁▁▁▁▁▂▂          40M  ━━──────── 16%         ::app::fetchAll
+  ├─ interp4          child   ● busy    3000  ▁▁▁▁▁▇▆▆▇██▇▇▆▇███▇▆▇███          54M  ━━━━━━━━━─ 90%!
+  └─ ◆ wasm0                  wasmmod0 · 9120 calls · 9120 to Tcl · 0 traps · jit                         MEMORY  18M of 64M      peak 22M
+  tid0x3              thread  ○ idle       0  ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁         9.0M  ━━━─────── 28%               ━━━━━━━─────────────────
+                                                                                                          CAPS    channels,socket,event
+                                                                                                          UNITS   1.2M each second · 88.4M in all
 
 
 
@@ -23,8 +27,4 @@
 
 
 
-
-
-
-
- ↑↓ move  enter detail  m memory  w wasm  / filter  p pause  ? help  q quit
+ THREADS   ↑↓  move   enter  detail   ?  help   q  quit   p  pause   /  search   f  filter   s  sort   ←→  fold   tab  views

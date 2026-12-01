@@ -1,24 +1,24 @@
- ztcl top  app.tcl  pid 48211   ● live 10 Hz
- threads › tid0x2
+ ● app.tcl  pid 48211  up 12:40         5 interps · 1 wasm · 1.3M cu/s · 3 gc/s
+ MEM ━━━━━━────────────── 126M / 416M  30 %                   thread · sort cpu
 
- tid0x2  thread  ● busy   caps channels,socket,event
+─ tid0x2 · thread ──────────────────────────────────────────────────────────────
 
- COMPUTE  1.2M cu/s       total 88.4M units
-          ▆▆▇▇███▇▇▆▆▅▅▄▄▄▅▅▆▆▇▇█████▇▇▆▆▅▅▅▅▅▆▆▇▇██████▇▇▆▆▆▅▅▅▆▆▇▇██
+  ● busy   caps channels,socket,event
 
- MEMORY   18.0 / 64.0 MiB     peak 22.0 MiB
-          ████████▌
+  COMPUTE  1.2M each second     88.4M in all
+           ▃▄▅▆▆▇▆▆▅▄▃▂▂▁▁▁▂▂▃▄▅▆▇▇▇▇▆▆▅▄▃▂▂▂▂▂▃▄▅▆▇████▇▆▅▄▄▃▃▃▃▃▄▅▆▇█
 
- STACK    depth 2
-   ::net::poll line 14   ← innermost
-   ::app::fetchAll
+  MEMORY   18M of 64M           peak 22M
+           ━━━━━━━━────────────────────── 28 %
 
-
-
-
+  STACK    depth 2, innermost first
+    ::net::poll line 14
+    ::app::fetchAll
 
 
 
 
 
- esc back  ↑↓ next thread  p pause  ? help  q quit
+
+
+ THREAD   esc  back   ↑↓  next   p  pause   ?  help   q  quit

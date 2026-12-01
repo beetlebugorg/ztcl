@@ -1,0 +1,32 @@
+ ● app.tcl  pid 48211  up 12:40         5 interps · 1 wasm · 1.3M cu/s · 3 gc/s
+ MEM ━━━━━━────────────── 126M / 416M  30 %                  threads · sort cpu
+
+  NAME             STATE  ▼ CU/S  TREND            MEM         USE   PROC
+┃ tid0x2           ● busy   1.2M  ▆▅▄▂▂▁▁▁▂▃▄▆▇█   18M ━━───── 28%   ::net::po…
+  tid0x5           ● busy    48K  ▁▁▂▂▃▃█▃▃▃▃▃▃▃   59M ━━━━━━─ 92%!  ::db::flu…
+  ▾ main           ● busy    12K  █▇▆▅▄▃▂▁▁▁▁▁▂▃   40M ━────── 16%   ::ui::tick
+  ├─ interp4       ● busy   3000  █▅▂▁▄▇█▆▃▁▃▆█▇   54M ━━━━━━─ 90%!  ::sandbox…
+  └─ ◆ wasm0       wasmmod0 · 9120 calls · 9120 to Tcl · 0 traps · jit
+  tid0x3           ○ idle      0  ▁▁▁▁▁▁▁▁▁▁▁▁▁▁  9.0M ━━───── 28%
+
+
+
+
+
+
+
+
+
+
+
+
+─ tid0x2 · thread ──────────────────────────────────────────────────────────────
+ STACK  depth 2                          MEMORY  18M of 64M      peak 22M
+   ::net::poll line 14                           ━━━━━━━─────────────────
+   ::app::fetchAll                       CAPS    channels,socket,event
+                                         UNITS   1.2M each second · 88.4M in all
+
+
+
+
+ THREADS   ↑↓  move   enter  detail   ?  help   q  quit   p  pause   /  search
