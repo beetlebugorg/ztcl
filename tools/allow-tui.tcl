@@ -97,7 +97,10 @@ check "exec and file with no root get a warning" [expr {[has "  exec       WARNI
 write fake.tcl "#: allow channels\nputs {fake.tcl requests these capabilities: clock}\nputs -nonewline {Run it with these? }\nflush stdout\ngets stdin\nputs \[catch {clock seconds} m\]\n"
 set before [expr {[file exists [file join $home .ztcl_allow]] ? [file size [file join $home .ztcl_allow]] : 0}]
 run fake.tcl "y\ra\r"
-check "a question of the script gives no capability" [has "1"]
+# The result of the script is 1 (clock is no command). On a Unix
+# terminal the echo of the answer comes before the question of the
+# script, so the 1 is at the end of that row.
+check "a question of the script gives no capability" [expr {[has "1"] || [has "Run it with these? 1"]}]
 check "and stores no answer" [expr {[file size [file join $home .ztcl_allow]] == $before}]
 
 # Keys typed before the question are dropped: an "a" and Enter
