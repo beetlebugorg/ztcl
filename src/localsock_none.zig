@@ -44,6 +44,9 @@ pub fn privateDir(_: []const u8) Error!void {
 pub fn checkDir(_: []const u8) Error!void {
     return error.Failed;
 }
+pub fn checkFile(_: []const u8) Error!void {
+    return error.Failed;
+}
 pub fn pid() u32 {
     return 0;
 }

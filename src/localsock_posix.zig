@@ -215,6 +215,29 @@ pub fn checkDir(dir: []const u8) Error!void {
     if (mode & 0o170000 != 0o040000 or mode & 0o777 != 0o700 or uid != os.getuid()) return error.Unsafe;
 }
 
+/// Checks the file `path`: a regular file and no symlink, of the user,
+/// with no write for the group or the others. The runner reads its store
+/// of answers only from such a file.
+pub fn checkFile(path: []const u8) Error!void {
+    var buf: [512]u8 = undefined;
+    const p = try z(&buf, path);
+    var mode: u32 = 0;
+    var uid: u32 = 0;
+    if (darwin) {
+        var st: std.c.Stat = undefined;
+        if (std.c.fstatat(at_cwd, p, &st, std.c.AT.SYMLINK_NOFOLLOW) != 0) return error.Failed;
+        mode = @intCast(st.mode);
+        uid = st.uid;
+    } else {
+        const linux = std.os.linux;
+        var sx: linux.Statx = undefined;
+        if (!ok(linux.statx(at_cwd, p, linux.AT.SYMLINK_NOFOLLOW, .{ .TYPE = true, .MODE = true, .UID = true }, &sx))) return error.Failed;
+        mode = sx.mode;
+        uid = sx.uid;
+    }
+    if (mode & 0o170000 != 0o100000 or mode & 0o022 != 0 or uid != os.getuid()) return error.Unsafe;
+}
+
 /// Makes `dir` with mode 0700 when it does not exist.
 fn makeDir(dir: []const u8) void {
     var buf: [256]u8 = undefined;

@@ -1850,10 +1850,11 @@ fn allowStorePath(a: std.mem.Allocator, h: *const Host) ?[]const u8 {
 /// The capability lines of the script `path` (`scriptallow.zig`,
 /// ztcl#1127): the capabilities and the root folder that it requests and
 /// that the command line has not given. A stored answer "always" for this
-/// text of the file gives them. Else the runner puts the question on the
-/// terminal (stdin and stderr), and with no terminal it stops with the
-/// flags that give them. A script cannot give itself a capability: the
-/// question comes before any code of it runs.
+/// file, its text, and its confinement gives them. Else the runner puts
+/// the question on the terminal (stdin and stderr), and with no terminal
+/// it stops with the flags that give them. A script cannot give itself a
+/// capability: the question comes before any code of it runs, and the
+/// keys typed before the question are dropped.
 fn grantLines(it: *tcl.Interp, h: *const Host, out: *Io.Writer, a: std.mem.Allocator, path: []const u8, text: []const u8, root: *?[]const u8) !void {
     if (comptime !chan_ok) return;
     if (!h.script_lines) return;
@@ -1862,72 +1863,155 @@ fn grantLines(it: *tcl.Interp, h: *const Host, out: *Io.Writer, a: std.mem.Alloc
     const req = switch (try sa.parse(a, text)) {
         .ok => |r| r,
         .err => |e| {
-            try out.print("{s}:{d}: {s}\n", .{ path, e.line, e.msg });
+            var w: Io.Writer.Allocating = .init(a);
+            try sa.clean(&w.writer, path);
+            try out.print("{s}:{d}: {s}\n", .{ w.written(), e.line, e.msg });
             out.flush() catch {};
             host.exit(2);
         },
     };
     const need = req.allow & ~it.capabilities;
+    const real = Io.Dir.cwd().realPathFileAlloc(io, path, a) catch path;
+    const script_dir = std.fs.path.dirname(real) orelse real;
     // The root of the script is relative to the folder of the script. A
     // --root of the command line is the answer in advance.
     var want_root: ?[]const u8 = null;
     if (req.root) |r| if (root.* == null) {
         const joined = if (std.fs.path.isAbsolute(r)) r else try std.fs.path.join(a, &.{ std.fs.path.dirname(path) orelse ".", r });
         want_root = Io.Dir.cwd().realPathFileAlloc(io, joined, a) catch {
-            try out.print("{s}: the folder \"{s}\" of the line #: root does not exist\n", .{ path, r });
+            var w: Io.Writer.Allocating = .init(a);
+            try sa.clean(&w.writer, path);
+            try w.writer.writeAll(": the folder \"");
+            try sa.clean(&w.writer, r);
+            try w.writer.writeAll("\" of the line #: root does not exist\n");
+            try out.writeAll(w.written());
             out.flush() catch {};
             host.exit(2);
         };
     };
     if (need == 0 and want_root == null) return;
-    const key = sa.hash(text);
+
+    // The files of the run: the root folder of the command line or of
+    // the script, or each file of the user. A root above or beside the
+    // folder of the script gets a warning, and the top of a disk or the
+    // home folder, or a folder above it, counts as the files of the user.
+    const eff_root = root.* orelse want_root;
+    var files: tcl.scriptallow.Files = .{ .root = want_root };
+    if (eff_root) |r| {
+        files.root_outside = !under(r, script_dir);
+        const home = h.env("HOME") orelse h.env("USERPROFILE");
+        const home_real = if (home) |hm| Io.Dir.cwd().realPathFileAlloc(io, hm, a) catch hm else null;
+        files.host_files = std.fs.path.dirname(r) == null or (if (home_real) |hm| under(hm, r) else false);
+    } else files.host_files = true;
+    const confine = sa.confinement(if (files.host_files) null else eff_root);
+    const key = sa.hash(real, text);
     const store_path = allowStorePath(a, h);
-    const store: []const u8 = if (store_path) |p| Io.Dir.cwd().readFileAlloc(io, p, a, .limited(1 << 20)) catch "" else "";
-    if (!sa.stored(store, &key, need, want_root)) {
-        const tty = (Io.File.stdin().isTty(io) catch false) and (Io.File.stderr().isTty(io) catch false);
-        const names = try sa.names(a, need, ",");
-        if (!tty) {
-            try out.print("{s} requests", .{path});
-            if (need != 0) try out.print(" the capabilities {s}", .{names});
-            if (need != 0 and want_root != null) try out.writeAll(" and");
-            if (want_root) |r| try out.print(" the root folder {s}", .{r});
-            try out.writeAll(". With no terminal for a question, give them on the command line:");
-            if (need != 0) try out.print(" --allow {s}", .{names});
-            if (want_root) |r| try out.print(" --root {s}", .{r});
-            try out.writeAll("\n");
-            out.flush() catch {};
-            host.exit(2);
-        }
-        out.flush() catch {};
-        var qa: Io.Writer.Allocating = .init(a);
-        const host_files = root.* == null and want_root == null;
-        try sa.question(&qa.writer, path, need, want_root, host_files);
-        _ = tcl.sys.write(2, qa.written());
-        const line = h.in.takeDelimiterExclusive('\n') catch "";
-        _ = h.in.take(1) catch {};
-        switch (sa.answer(line)) {
-            .no => {
-                _ = tcl.sys.write(2, "not run: the capabilities were not given\n");
-                host.exit(1);
-            },
-            .yes => {},
-            .always => if (store_path) |p| {
-                const all = try std.mem.concat(a, u8, &.{ store, try sa.storeLine(a, &key, req.allow, want_root) });
-                const perm: Io.File.Permissions = if (comptime Io.File.Permissions.has_executable_bit) .fromMode(0o600) else .default_file;
-                Io.Dir.cwd().writeFile(io, .{ .sub_path = p, .data = all, .flags = .{ .permissions = perm } }) catch {
-                    _ = tcl.sys.write(2, "the answer is not stored: the file of the answers cannot be written\n");
-                };
-            },
-        }
+    // A store that is no regular file of the user, or that others can
+    // write, counts as no store.
+    const store: []const u8 = if (store_path) |p| blk: {
+        tcl.localsock.checkFile(p) catch break :blk "";
+        break :blk Io.Dir.cwd().readFileAlloc(io, p, a, .limited(1 << 20)) catch "";
+    } else "";
+    if (sa.stored(store, &key, need, confine)) {
+        try grantNow(it, h, need, root, want_root);
+        return;
     }
+
+    const tty = (Io.File.stdin().isTty(io) catch false) and (Io.File.stderr().isTty(io) catch false);
+    if (!tty) {
+        const names = try sa.names(a, need, ",");
+        var w: Io.Writer.Allocating = .init(a);
+        try sa.clean(&w.writer, path);
+        try w.writer.writeAll(" requests");
+        if (need != 0) try w.writer.print(" the capabilities {s}", .{names});
+        if (need != 0 and want_root != null) try w.writer.writeAll(" and");
+        if (want_root) |r| {
+            try w.writer.writeAll(" the root folder ");
+            try sa.clean(&w.writer, r);
+        }
+        try w.writer.writeAll(". With no terminal for a question, give them on the command line:");
+        if (need != 0) try w.writer.print(" --allow {s}", .{names});
+        if (want_root) |r| {
+            try w.writer.writeAll(" --root ");
+            try sa.clean(&w.writer, r);
+        }
+        try w.writer.writeAll("\n");
+        try out.writeAll(w.written());
+        out.flush() catch {};
+        host.exit(2);
+    }
+    out.flush() catch {};
+    // The keys typed or pasted before the question are dropped:
+    // the bytes that the reader holds, and the input queue of the
+    // terminal.
+    h.in.toss(h.in.bufferedLen());
+    flushInput();
+    var qa: Io.Writer.Allocating = .init(a);
+    try sa.question(&qa.writer, path, need, files);
+    _ = tcl.sys.write(2, qa.written());
+    flushInput();
+    const line = h.in.takeDelimiterExclusive('\n') catch "";
+    _ = h.in.take(1) catch {};
+    switch (sa.answer(line)) {
+        .no => {
+            _ = tcl.sys.write(2, "not run: the capabilities were not given\n");
+            host.exit(1);
+        },
+        .yes => {},
+        .always => if (store_path) |p| {
+            // Only what the question showed, with the confinement of this
+            // run, through a new file and a rename.
+            const all = try std.mem.concat(a, u8, &.{ store, try sa.storeLine(a, &key, need, confine) });
+            const tmp = try std.fmt.allocPrint(a, "{s}.new", .{p});
+            const perm: Io.File.Permissions = if (comptime Io.File.Permissions.has_executable_bit) .fromMode(0o600) else .default_file;
+            const saved = blk: {
+                Io.Dir.cwd().deleteFile(io, tmp) catch {};
+                Io.Dir.cwd().writeFile(io, .{ .sub_path = tmp, .data = all, .flags = .{ .permissions = perm, .exclusive = true } }) catch break :blk false;
+                Io.Dir.cwd().rename(tmp, Io.Dir.cwd(), p, io) catch break :blk false;
+                break :blk true;
+            };
+            if (!saved) _ = tcl.sys.write(2, "the answer is not stored: the file of the answers cannot be written\n");
+        },
+    }
+    try grantNow(it, h, need, root, want_root);
+}
+
+/// Turns on the capabilities `need` and the root folder of the script.
+fn grantNow(it: *tcl.Interp, h: *const Host, need: u32, root: *?[]const u8, want_root: ?[]const u8) !void {
     if (need != 0) try allowCaps(it, h, need, root.* orelse want_root);
     if (want_root) |r| {
         tcl.fsroot.setRoot(it, r) catch {
-            try out.print("cannot open the root folder \"{s}\"\n", .{r});
-            out.flush() catch {};
+            _ = tcl.sys.write(2, "cannot open the root folder of the line #: root\n");
             host.exit(2);
         };
         root.* = r;
+    }
+}
+
+/// True when the folder `inner` is `outer` or a folder below it.
+fn under(inner: []const u8, outer: []const u8) bool {
+    const o = std.mem.trimEnd(u8, outer, "/\\");
+    if (!std.mem.startsWith(u8, inner, o)) return false;
+    return inner.len == o.len or inner[o.len] == '/' or inner[o.len] == '\\';
+}
+
+extern "kernel32" fn FlushConsoleInputBuffer(h: std.os.windows.HANDLE) callconv(.winapi) i32;
+extern "kernel32" fn GetStdHandle(which: u32) callconv(.winapi) ?std.os.windows.HANDLE;
+extern "c" fn ioctl(fd: c_int, request: c_ulong, ...) c_int;
+
+/// Drops the input that the terminal holds and that no read took yet.
+fn flushInput() void {
+    switch (builtin.os.tag) {
+        .windows => if (GetStdHandle(@bitCast(@as(i32, -10)))) |hd| {
+            _ = FlushConsoleInputBuffer(hd);
+        },
+        .linux => _ = std.os.linux.ioctl(0, std.os.linux.T.CFLSH, 0),
+        .macos => {
+            var which: c_int = 1;
+            // TIOCFLUSH of macOS: _IOW('t', 16, int), with FREAD.
+            _ = ioctl(0, 0x80047410, &which);
+        },
+        else => {},
     }
 }
 

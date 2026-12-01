@@ -16,6 +16,13 @@
 //! "always". The runner (`main.zig`) reads the file, the terminal, and
 //! the store. An embedder and the WebAssembly build do not read the lines.
 //!
+//! The question shows each capability that the user gives, and the store
+//! keeps only those, with the confinement of the files of that run: a
+//! root folder, or `host` for each file of the user. A stored answer
+//! counts only for the same file at the same path, the same text, and
+//! the same confinement. A text of the script or of a folder name goes to
+//! the terminal with no control code (`clean`).
+//!
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
@@ -74,6 +81,7 @@ pub fn parse(a: std.mem.Allocator, text: []const u8) !Parsed {
                 }
             } else if (std.mem.eql(u8, d.key, "root")) {
                 if (d.rest.len == 0) return fail(a, n, "the line #: root has no folder", .{});
+                for (d.rest) |ch| if (ch < 0x20 or ch == 0x7f) return fail(a, n, "the line #: root has a control character", .{});
                 if (req.root != null) return fail(a, n, "a second line #: root: the first is line {d}", .{root_line});
                 req.root = d.rest;
                 root_line = n;
@@ -163,27 +171,63 @@ fn about(c: Capability) []const u8 {
     };
 }
 
+/// Writes `text` with no C0 control, DEL, or C1 control, and `?` for
+/// each byte that is not part of UTF-8: a path or a folder name can hold
+/// the codes of a terminal.
+pub fn clean(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {
+    var i: usize = 0;
+    while (i < text.len) {
+        const len = std.unicode.utf8ByteSequenceLength(text[i]) catch 0;
+        const cp: ?u21 = if (len > 0 and i + len <= text.len) std.unicode.utf8Decode(text[i..][0..len]) catch null else null;
+        if (cp) |c| {
+            if (!(c < 0x20 or (c >= 0x7f and c <= 0x9f))) try w.writeAll(text[i..][0..len]);
+            i += len;
+        } else {
+            try w.writeByte('?');
+            i += 1;
+        }
+    }
+}
+
+/// Where the files of the run are: the root folder, `root_outside` when
+/// that folder is not the folder of the script or below it, and
+/// `host_files` when file and channels reach each file of the user (no
+/// root folder, or a root of the top of a disk or of the home folder).
+pub const Files = struct {
+    root: ?[]const u8 = null,
+    root_outside: bool = false,
+    host_files: bool = false,
+};
+
 /// The question for `script`: a line for each capability of `bits`, and
-/// one for the root folder `root`. `host_files` is true when file or
-/// channels reach each file of the user: no root folder of the command
-/// line or of the script.
-pub fn question(w: *std.Io.Writer, script: []const u8, bits: u32, root: ?[]const u8, host_files: bool) !void {
-    try w.print("{s} requests these capabilities:\n", .{script});
+/// one for the root folder.
+pub fn question(w: *std.Io.Writer, script: []const u8, bits: u32, files: Files) !void {
+    try clean(w, script);
+    try w.writeAll(" requests these capabilities:\n");
     inline for (@typeInfo(Capability).@"enum".field_names, @typeInfo(Capability).@"enum".field_values) |f_name, f_value| {
         if (bits & f_value != 0) {
             const c: Capability = @fromBackingInt(@intCast(f_value));
-            const host = (c == .file or c == .channels) and host_files;
+            const host = (c == .file or c == .channels) and files.host_files;
             const warn = fullPower(c) or host;
             try w.print("  {s:<10} {s}{s}{s}\n", .{
                 f_name,
                 if (warn) "WARNING: " else "",
                 about(c),
-                if (host) ", for each file of your user account (no root folder)" else "",
+                if (host) ", for each file of your user account" else "",
             });
         }
     }
-    if (root) |r| try w.print("  {s:<10} file and channels stay inside {s}\n", .{ "root", r });
-    try w.writeAll("Run it with these? y: yes, this time  a: always, for this text of the file  n: no\n> ");
+    if (files.root) |r| {
+        try w.print("  {s:<10} {s}file and channels stay inside ", .{ "root", if (files.root_outside or files.host_files) "WARNING: " else "" });
+        try clean(w, r);
+        if (files.host_files) {
+            try w.writeAll(", which holds each file of your user account");
+        } else if (files.root_outside) {
+            try w.writeAll(", a folder above or beside the folder of the script");
+        }
+        try w.writeByte('\n');
+    }
+    try w.writeAll("Run it with these? y: yes, this time  a: always, for this file with this text  n: no\n> ");
 }
 
 pub const Answer = enum { yes, always, no };
@@ -196,34 +240,48 @@ pub fn answer(line: []const u8) Answer {
     return .no;
 }
 
-/// The SHA-256 of the text of a script, in hex: the key of the store.
-pub fn hash(text: []const u8) [64]u8 {
+/// The SHA-256 of the real path of a script and its text, in hex: the
+/// key of the store. A copy of the text at another path gets the
+/// question again.
+pub fn hash(path: []const u8, text: []const u8) [64]u8 {
     var d: [32]u8 = undefined;
-    std.crypto.hash.sha2.Sha256.hash(text, &d, .{});
+    var h = std.crypto.hash.sha2.Sha256.init(.{});
+    h.update(path);
+    h.update(&.{0});
+    h.update(text);
+    h.final(&d);
     return std.fmt.bytesToHex(d, .lower);
 }
 
-/// True when a line of the store `store` gives `bits` and `root` to the
-/// text of hash `key`. A line is `HASH<TAB>NAMES<TAB>ROOT`: the names of
-/// the capabilities with commas, and the root folder or an empty field.
-pub fn stored(store: []const u8, key: []const u8, bits: u32, root: ?[]const u8) bool {
+/// The confinement of the files of a run for the store: the root folder,
+/// or `host`.
+pub fn confinement(root: ?[]const u8) []const u8 {
+    return root orelse "host";
+}
+
+/// True when a line of the store `store` gives `bits` to the file of
+/// hash `key` with the confinement `confine`. A line is
+/// `HASH<TAB>NAMES<TAB>CONFINEMENT`: the names of the capabilities with
+/// commas, and the root folder or `host`. The confinement must be the
+/// same.
+pub fn stored(store: []const u8, key: []const u8, bits: u32, confine: []const u8) bool {
     var lines = std.mem.splitScalar(u8, store, '\n');
     while (lines.next()) |raw| {
         const line = std.mem.trimEnd(u8, raw, "\r");
         var f = std.mem.splitScalar(u8, line, '\t');
         if (!std.mem.eql(u8, f.next() orelse continue, key)) continue;
         const have = Capability.parse(f.next() orelse continue) orelse continue;
-        const r = f.rest();
         if (have & bits != bits) continue;
-        if (root) |want| if (!std.mem.eql(u8, r, want)) continue;
+        if (!std.mem.eql(u8, f.rest(), confine)) continue;
         return true;
     }
     return false;
 }
 
-/// The line of the store for the text of hash `key`.
-pub fn storeLine(a: std.mem.Allocator, key: []const u8, bits: u32, root: ?[]const u8) ![]const u8 {
-    return std.fmt.allocPrint(a, "{s}\t{s}\t{s}\n", .{ key, try names(a, bits, ","), root orelse "" });
+/// The line of the store for the file of hash `key`: the capabilities
+/// that the question showed, and the confinement.
+pub fn storeLine(a: std.mem.Allocator, key: []const u8, bits: u32, confine: []const u8) ![]const u8 {
+    return std.fmt.allocPrint(a, "{s}\t{s}\t{s}\n", .{ key, try names(a, bits, ","), confine });
 }
 
 test "the lines of #: before the first command" {
@@ -267,25 +325,39 @@ test "the errors of a line of #:" {
     try std.testing.expectEqual(@as(usize, 2), two.line);
     try std.testing.expectEqualStrings("a second line #: root: the first is line 1", two.msg);
     try std.testing.expectEqualStrings("unknown key \"permit\" in a line of #:: the keys are allow and root", (try parse(a, "#: permit exec\n")).err.msg);
+    try std.testing.expectEqualStrings("the line #: root has a control character", (try parse(a, "#: root a\x1bb\n")).err.msg);
 }
 
 test "the question names each capability, and warns for the power of the user" {
     var buf: [1024]u8 = undefined;
     var w: std.Io.Writer = .fixed(&buf);
     const bits = @backingInt(Capability.file) | @backingInt(Capability.exec) | @backingInt(Capability.event);
-    try question(&w, "app.tcl", bits, null, true);
+    try question(&w, "app.tcl", bits, .{ .host_files = true });
     try std.testing.expectEqualStrings(
         \\app.tcl requests these capabilities:
-        \\  file       WARNING: the file command: names, copies, deletes, and attributes, for each file of your user account (no root folder)
+        \\  file       WARNING: the file command: names, copies, deletes, and attributes, for each file of your user account
         \\  event      the event loop: after, vwait, update, and fileevent
         \\  exec       WARNING: run programs, with the full power of your user account
-        \\Run it with these? y: yes, this time  a: always, for this text of the file  n: no
+        \\Run it with these? y: yes, this time  a: always, for this file with this text  n: no
         \\
     ++ "> ", w.buffered());
     w = .fixed(&buf);
-    try question(&w, "app.tcl", @backingInt(Capability.file), "/home/u/app", false);
+    try question(&w, "app.tcl", @backingInt(Capability.file), .{ .root = "/home/u/app" });
     try std.testing.expect(std.mem.indexOf(u8, w.buffered(), "WARNING") == null);
     try std.testing.expect(std.mem.indexOf(u8, w.buffered(), "  root       file and channels stay inside /home/u/app\n") != null);
+    // A root above the script, and the home folder.
+    w = .fixed(&buf);
+    try question(&w, "app.tcl", @backingInt(Capability.file), .{ .root = "/home/u", .root_outside = true });
+    try std.testing.expect(std.mem.indexOf(u8, w.buffered(), "  root       WARNING: file and channels stay inside /home/u, a folder above or beside the folder of the script\n") != null);
+    w = .fixed(&buf);
+    try question(&w, "app.tcl", @backingInt(Capability.file), .{ .root = "/", .root_outside = true, .host_files = true });
+    try std.testing.expect(std.mem.indexOf(u8, w.buffered(), "  file       WARNING: ") != null);
+    try std.testing.expect(std.mem.indexOf(u8, w.buffered(), "stay inside /, which holds each file of your user account\n") != null);
+    // A path and a folder name with codes of a terminal.
+    w = .fixed(&buf);
+    try question(&w, "a\x1b[2Jpp.tcl", 0, .{ .root = "x\ny\x1b]0;t\x07\xc2\x9b" });
+    try std.testing.expect(std.mem.indexOf(u8, w.buffered(), "a[2Jpp.tcl requests") != null);
+    try std.testing.expect(std.mem.indexOf(u8, w.buffered(), "stay inside xy]0;t\n") != null);
 }
 
 test "the answers and the store" {
@@ -298,15 +370,17 @@ test "the answers and the store" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const k = hash("#: allow thread\nputs hi\n");
+    const k = hash("/srv/app/a.tcl", "#: allow thread\nputs hi\n");
     const bits = @backingInt(Capability.thread) | @backingInt(Capability.meter);
     const store = try std.mem.concat(a, u8, &.{ "junk line\n", try storeLine(a, &k, bits, "/srv/app") });
     try std.testing.expect(stored(store, &k, @backingInt(Capability.thread), "/srv/app"));
-    try std.testing.expect(stored(store, &k, bits, null));
-    // A capability that the line does not have, another root, and a
-    // changed file.
+    // A capability that the line does not have, another root, the files
+    // of the host, a changed file, and the same text at another path.
     try std.testing.expect(!stored(store, &k, @backingInt(Capability.exec), "/srv/app"));
     try std.testing.expect(!stored(store, &k, @backingInt(Capability.thread), "/srv/other"));
-    const k2 = hash("#: allow thread\nputs hi!\n");
+    try std.testing.expect(!stored(store, &k, @backingInt(Capability.thread), confinement(null)));
+    const k2 = hash("/srv/app/a.tcl", "#: allow thread\nputs hi!\n");
     try std.testing.expect(!stored(store, &k2, @backingInt(Capability.thread), "/srv/app"));
+    const k3 = hash("/tmp/a.tcl", "#: allow thread\nputs hi\n");
+    try std.testing.expect(!stored(store, &k3, @backingInt(Capability.thread), "/srv/app"));
 }

@@ -37,12 +37,17 @@ proc has {pat} {
     foreach r [ztcl::vt rows $::vt] { if {[string match $pat $r]} { return 1 } }
     return 0
 }
-# Runs the runner on the script NAME, sends KEYS after the question (or
-# at once with no question), and gives the screen at the end.
-proc run {name keys} {
+# Runs the runner on the script NAME with the flags FLAGS, sends PRE at
+# once and KEYS after the question (or at once with no question), and
+# gives the screen at the end.
+proc run {name keys {pre ""} {flags {}}} {
     set ::vt [ztcl::vt new -size {100 24}]
-    set t [ztcl::pty spawn -size {100 24} -env $::env -- $::runner [file join $::dir $name]]
+    set t [ztcl::pty spawn -size {100 24} -env $::env -- $::runner {*}$flags [file join $::dir $name]]
     fconfigure $t -blocking 0 -encoding utf-8 -translation lf
+    if {$pre ne ""} {
+        puts -nonewline $t $pre
+        flush $t
+    }
     set until [expr {[clock milliseconds] + 6000}]
     set sent 0
     while {[clock milliseconds] < $until} {
@@ -91,6 +96,40 @@ set before [expr {[file exists [file join $home .ztcl_allow]] ? [file size [file
 run fake.tcl "y\ra\r"
 check "a question of the script gives no capability" [has "1"]
 check "and stores no answer" [expr {[file size [file join $home .ztcl_allow]] == $before}]
+
+# Keys typed before the question are dropped: an "a" and Enter
+# sent at the start, then "n" after the question.
+write early.tcl "#: allow clock\nputs early-ran\n"
+set before [file size [file join $home .ztcl_allow]]
+run early.tcl "n\r" "a\r"
+check "keys typed before the question are dropped" [expr {[has "*not run: the capabilities were not given*"] && ![has "early-ran*"] && [file size [file join $home .ztcl_allow]] == $before}]
+
+# The store keeps what the question showed: with --allow clock, the
+# question shows event only, and a later run with no flag gets the
+# question for clock.
+write two.tcl "#: allow clock event\nputs two-ran\n"
+run two.tcl "a\r" "" {--allow clock}
+check "the question shows only what the command line did not give" [expr {[has "  event      the event loop*"] && ![has "  clock      the clock*"] && [has "two-ran*"]}]
+run two.tcl "n\r"
+check "a stored answer covers only what the question showed" [has "  clock      the clock*"]
+
+# The store keeps the confinement: an answer given with --root counts
+# for no run with the files of the host.
+write files.tcl "#: allow file\nputs files-ran\n"
+run files.tcl "a\r" "" [list --root [file join $dir data]]
+check "with --root, file has no warning" [expr {[has "  file       the file command*"] && [has "files-ran*"]}]
+run files.tcl "n\r"
+check "the same file with no root gets the question and the warning" [has "  file       WARNING: *"]
+
+# A root above the folder of the script gets a warning.
+file mkdir [file join $dir sub]
+write sub/up.tcl "#: allow file\n#: root ..\nputs up-ran\n"
+run sub/up.tcl "n\r"
+check "a root above the folder of the script gets a warning" [has "  root       WARNING: file and channels stay inside *"]
+# A control character in the folder of #: root is an error.
+write ctl.tcl "#: allow file\n#: root a\x1b\[2Jb\nputs ctl-ran\n"
+run ctl.tcl ""
+check "a control character in #: root is an error" [expr {[has "*:2: the line #: root has a control character*"] && ![has "ctl-ran*"]}]
 
 # With no terminal, the runner stops with the flags that give the
 # capabilities, and puts no question.

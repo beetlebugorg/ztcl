@@ -398,6 +398,22 @@ pub fn checkDir(dir: []const u8) Error!void {
     if (!isUser(owner orelse return error.Unsafe)) return error.Unsafe;
 }
 
+/// Checks the file `path`: a file that is no folder and no reparse point,
+/// with the user as its owner. The runner reads its store of answers only
+/// from such a file.
+pub fn checkFile(path: []const u8) Error!void {
+    var buf: Wide = undefined;
+    const w = try wide(&buf, path);
+    const attrs = GetFileAttributesW(w);
+    if (attrs == invalid_attributes) return error.Failed;
+    if (attrs & file_attribute_directory != 0 or attrs & file_attribute_reparse_point != 0) return error.Unsafe;
+    var owner: ?*anyopaque = null;
+    var sd: ?*anyopaque = null;
+    if (GetNamedSecurityInfoW(w, se_file_object, owner_security_information, &owner, null, null, null, &sd) != 0) return error.Failed;
+    defer _ = LocalFree(sd);
+    if (!isUser(owner orelse return error.Unsafe)) return error.Unsafe;
+}
+
 /// Reads at most `out.len` bytes of the file `path`.
 pub fn readSecret(path: []const u8, out: []u8) Error![]u8 {
     var buf: Wide = undefined;
