@@ -11,6 +11,7 @@ Plain `ztcl` and plain `ztk` (no script, a terminal) start this shell. `ztk` als
 - Each frame goes out as a diff of the cells (`Screen.flush`), so a key that changes one cell writes a few bytes. A resize lays out the region again from the prompt row.
 - The terminal has 24-bit color, 256, 16, or none, and the shell has an ASCII form. The Windows console and ConPTY work as Linux and macOS terminals do.
 - Vim keys stay, and the prompt shows the mode.
+- The prompt row shows the meter of the limits on its right: the compute units and the memory against the limit. The setting `meter` is `always` (the default), `near` (only when a use is near its limit), or `never`.
 
 ## The states
 
@@ -68,7 +69,7 @@ A setting turns on one provider, with one small protocol: a request (`ask`, `exp
 - the code harness of the machine (`ztcl code`, the MCP path);
 - an HTTPS API with the key of the user.
 
-ztcl ships no model and adds no dependency. The provider needs a capability of the embedder (`exec` or `socket`), so the default interpreter has none, and a test proves it (rule 3). Alt-A asks in words. After an error, Alt-F asks for the cause and a fixed command. The answer is a proposal with the mark ✦: Enter puts it in the editor, and it runs only on a second Enter. Esc cancels, and each request has a time limit.
+ztcl ships no model and adds no dependency. The provider needs a capability of the embedder (`exec` or `socket`), so the default interpreter has none, and a test proves it (rule 3). A line that starts with `??` asks in words: with no model, assistant A searches the reference, and with a model on, the model answers. After an error, Alt-F asks for the cause and a fixed command. The answer is a proposal with the mark ✦: Enter puts it in the editor, and it runs only on a second Enter. Esc cancels, and each request has a time limit.
 
 The context of a request is the line, the error text, the names of the variables, procs, and packages (never their values), and the reference entries involved. The first request shows exactly that and asks. The setting changes the shell only, never a script (rule 4).
 
@@ -121,12 +122,12 @@ The shell of the site (`web/ztcl-shell.mjs`) runs the same Zig through `zig buil
 
 The menu and the region open with a short ease, and results ease in, through the frame scheduler of `ztcl::tui` (docs/dev/tui.md, stage 1b). `-motion reduced` and NO_MOTION turn it off.
 
-## Questions for the owner
+## The answers of the owner
 
-1. The key of a question in words: Alt-A, or a line that starts with `??` for the reference and `?:` for a model? A plain `#` is a comment of Tcl, so it is no choice.
-2. The meter of the limits on the prompt row: always, or only when an embedder sets a limit?
-3. The history: one file of the user with the folder of each entry, or a file in each folder?
-4. Attach (`--shell`): build it after this round, or later?
+1. A question in words is a line that starts with `??`. Alt-A and `?:` are gone.
+2. The meter of the limits has the setting `meter`: `always` (the default), `near`, or `never`.
+3. The history: open. The build starts with one file of the user, with the folder of each entry.
+4. Attach (`--shell`): open. The build leaves it for later.
 
 ## Tests
 

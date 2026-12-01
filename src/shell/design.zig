@@ -542,7 +542,7 @@ fn shotAssistSearch(d: D) void {
 
 fn shotAssistAsk(d: D) void {
     var y = scrollback(d, 0);
-    _ = d.prompt(y, "", "ask", &.{.{ "every word of a file that has a digit, sorted, no repeats", .plain }}, true);
+    _ = d.prompt(y, "", "", &.{ .{ "?? ", .hint }, .{ "every word of a file that has a digit, sorted, no repeats", .plain } }, true);
     y += 1;
     d.rule(y, "✦ local model · ollama qwen2.5-coder");
     y += 1;
