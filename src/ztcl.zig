@@ -205,6 +205,7 @@ test {
     if (@import("builtin").os.tag == .windows) _ = @import("vm/nat/os_windows.zig");
     _ = @import("vm/virtio/balloon.zig");
     _ = @import("vm/virtio/gpu.zig");
+    _ = @import("vm/virtio/input.zig");
     _ = @import("vm/kvm_snapshot.zig");
     _ = @import("isovm.zig");
     _ = @import("vm/nat/tcp.zig");
