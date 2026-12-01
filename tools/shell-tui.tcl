@@ -73,6 +73,18 @@ key "\x03"
 pump 400
 check "Ctrl-C clears the region" [expr {[rowOf "*?OPTION ...? LIST*"] < 0}]
 
+# In the place of a subcommand, Tab gives subcommands only (#1130): the
+# folder of the test has build.zig, and `string` has no subcommand
+# that starts with bu.
+key "string tou\t"
+pump 600
+check "Tab completes the subcommand toupper" [expr {[rowOf "% string toupper *"] >= 0 || [rowOf "% string toupper"] >= 0}]
+key "\x03string bu\t"
+pump 600
+check "Tab after a subcommand prefix lists no file" [expr {[rowOf "*build.zig*"] < 0 && [rowOf "% string bu"] >= 0}]
+key "\x03"
+pump 400
+
 key "\x04"
 pump 800
 check "Ctrl-D ends the shell" [expr {[ztcl::pty status $t] ne "running"}]
