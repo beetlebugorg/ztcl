@@ -21,8 +21,13 @@
 //!   are edge triggered.
 //! - Each virtio device in a 4 KB window at 0xd0000000 + 0x1000 * n with
 //!   ISA interrupt `irqs[n]`, on the command line of the guest
-//!   (`virtio_mmio.device=`): the console (`hvc0`), vsock, the disks, and
-//!   entropy with `-entropy 1`.
+//!   (`virtio_mmio.device=`): the console (`hvc0`), vsock, the disks,
+//!   entropy with `-entropy 1`, and virtio-net with `-net nat`.
+//! - The network of `-net nat`: the virtio-net device of `vm/virtio/net.zig`
+//!   on the NAT engine of `vm/nat/engine.zig`. The engine runs the queues
+//!   on its own thread: a notify of the driver sends a byte to a wake
+//!   socket of the engine (`netKick`), since Windows has no ioeventfd,
+//!   and the engine raises the interrupts of the device.
 //! - An 8250 UART at port 0x3f8 (`Uart`), whose output goes to the
 //!   console too (`console=ttyS0`), with the interrupt of its empty
 //!   transmitter on IRQ 4. It exits to the host for each byte.
@@ -49,6 +54,9 @@ const share_windows = @import("vm/share_windows.zig");
 const NinepState = struct { share: share_windows.Share, server: ninep.Server, fs: fuse.Server = undefined, window: ?dax_windows.Window = null };
 const dax_windows = @import("vm/dax_windows.zig");
 const fuse = @import("vm/virtio/fuse.zig");
+const vnet = @import("vm/virtio/net.zig");
+const nat_engine = @import("vm/nat/engine.zig");
+const nat_stack = @import("vm/nat/nat.zig");
 
 pub const supported = builtin.os.tag == .windows and builtin.cpu.arch == .x86_64;
 
@@ -103,6 +111,8 @@ pub const Config = struct {
     dax: bool = false,
     /// A virtio entropy device, after the disks and the shares.
     entropy: bool = false,
+    /// The NAT of `-net nat`: a virtio-net device, last.
+    net: ?nat_engine.Config = null,
     console: ConsoleOut,
     /// The host side of the vsock streams.
     vsock: vsock.Sink,
@@ -153,6 +163,15 @@ con_pending: std.ArrayList(u8) = .empty,
 fail_text: []const u8 = "",
 entry: u64 = 0,
 times: struct { setup: u64 = 0, load: u64 = 0 } = .{},
+/// The virtio-net device and its engine, with `cfg.net`.
+net: vnet.Net = undefined,
+nat: ?*nat_engine.Nat = null,
+/// The wake sockets of the two queues of the device, which the engine
+/// watches.
+net_kick: [2]i32 = .{ -1, -1 },
+/// True while the engine runs the transmit queue, under the lock of the
+/// device.
+net_in_tx: bool = false,
 
 // ---------------------------------------------------------------------
 // The calls of Windows
@@ -352,7 +371,9 @@ extern "kernel32" fn Sleep(ms: u32) callconv(.winapi) void;
 /// `cfg` with no copy, so the caller keeps them until `deinit`.
 pub fn init(alloc: std.mem.Allocator, cfg: Config) Fail!*Machine {
     try probe();
-    if (cfg.disks.len + cfg.shares.len > max_disks) {
+    if (cfg.disks.len + cfg.shares.len > max_disks or
+        cfg.disks.len + cfg.shares.len + @intFromBool(cfg.entropy) + @intFromBool(cfg.net != null) > irqs.len - 2)
+    {
         why = "too many disks and shares";
         return error.Setup;
     }
@@ -451,6 +472,14 @@ fn teardown(m: *Machine) void {
     }
     if (m.vcpus.len != 0) m.alloc.free(m.vcpus);
     m.vcpus = &.{};
+    // The engine writes the memory of the guest and raises its
+    // interrupts: it stops before the devices and the partition go.
+    if (m.nat) |n| n.deinit();
+    m.nat = null;
+    for (&m.net_kick) |*k| if (k.* >= 0) {
+        nat_engine.os.close(k.*);
+        k.* = -1;
+    };
     // The shares go before the devices: the sweep thread of a DAX window
     // takes the lock of its device, so it stops first, and then the FUSE
     // server has no window to clear.
@@ -645,7 +674,7 @@ fn makeVcpus(m: *Machine) Fail!void {
 // The devices
 
 fn deviceCount(m: *const Machine) usize {
-    return 2 + m.cfg.disks.len + m.cfg.shares.len + @intFromBool(m.cfg.entropy);
+    return 2 + m.cfg.disks.len + m.cfg.shares.len + @intFromBool(m.cfg.entropy) + @intFromBool(m.cfg.net != null);
 }
 
 fn makeDevices(m: *Machine) Fail!void {
@@ -683,7 +712,103 @@ fn makeDevices(m: *Machine) Fail!void {
             }
         } else m.devices[k] = Device.ninep(irqs[k], &st.server, tag);
     }
-    if (m.cfg.entropy) m.devices[n - 1] = Device.rng(irqs[n - 1], fillRandom);
+    const last = n - @intFromBool(m.cfg.net != null);
+    if (m.cfg.entropy) m.devices[last - 1] = Device.rng(irqs[last - 1], fillRandom);
+    if (m.cfg.net) |nc| try m.makeNet(n - 1, nc);
+}
+
+/// The virtio-net device at index `k` and its NAT engine. The engine
+/// watches a wake socket for each queue.
+fn makeNet(m: *Machine, k: usize, nc: nat_engine.Config) Fail!void {
+    m.net = .{ .mac = nat_stack.guest_mac, .ctx = m, .kick = netKick, .offloads = vnet.f_csum | vnet.f_guest_csum | vnet.f_host_tso4 | vnet.f_guest_tso4 };
+    m.devices[k] = Device.net(irqs[k], &m.net);
+    m.nat = nat_engine.Nat.init(std.heap.smp_allocator, nc, .{ .ctx = m, .deliver = netDeliver, .flush = netFlush, .features = netFeatures, .deliverFill = netDeliverFill }) catch |e| {
+        why = if (e == error.ForwardPort) "a host port of -forward is in use" else "no NAT engine";
+        return error.Setup;
+    };
+    const calls = [2]*const fn (*anyopaque) void{ netRx, netTx };
+    for (0..2) |q| {
+        m.net_kick[q] = nat_engine.os.eventCreate() orelse {
+            why = "no wake socket for the NAT";
+            return error.Setup;
+        };
+        m.nat.?.watch(m.net_kick[q], m, calls[q]) catch {
+            why = "the NAT engine";
+            return error.Setup;
+        };
+    }
+    m.nat.?.start() catch {
+        why = "no thread for the NAT";
+        return error.Setup;
+    };
+}
+
+fn netDev(m: *Machine) *Device {
+    return &m.devices[m.devices.len - 1];
+}
+
+/// A notify of a queue of virtio-net, on a vCPU thread: a byte to the
+/// wake socket of the queue, for the engine thread.
+fn netKick(ctx: *anyopaque, qi: u32) void {
+    const m: *Machine = @ptrCast(@alignCast(ctx));
+    if (qi < 2 and m.net_kick[qi] >= 0) nat_engine.os.signal(m.net_kick[qi]);
+}
+
+fn netTx(ctx: *anyopaque) void {
+    const m: *Machine = @ptrCast(@alignCast(ctx));
+    const d = m.netDev();
+    const h = m.host();
+    d.lock.lock();
+    defer d.lock.unlock();
+    m.net_in_tx = true;
+    defer m.net_in_tx = false;
+    _ = m.net.tx(d, &h, m.nat.?.sink());
+}
+
+fn netRx(ctx: *anyopaque) void {
+    const m: *Machine = @ptrCast(@alignCast(ctx));
+    m.nat.?.rxSpace();
+}
+
+fn netDeliver(ctx: *anyopaque, hdr: vnet.Hdr, parts: []const []const u8) bool {
+    const m: *Machine = @ptrCast(@alignCast(ctx));
+    const d = m.netDev();
+    const h = m.host();
+    if (!m.net_in_tx) d.lock.lock();
+    defer if (!m.net_in_tx) d.lock.unlock();
+    while (true) {
+        if (m.net.deliver(d, &h, hdr, parts)) return true;
+        // No room: ask the driver for a notify when it adds buffers,
+        // and try again when it added some in the meantime.
+        if (!m.net.rxArm(d, &h)) return false;
+    }
+}
+
+fn netFeatures(ctx: *anyopaque) u64 {
+    const m: *Machine = @ptrCast(@alignCast(ctx));
+    return @atomicLoad(u64, &m.netDev().driver_features, .monotonic);
+}
+
+fn netDeliverFill(ctx: *anyopaque, head: []u8, max: usize, min: usize, f: vnet.Net.Fill) vnet.Net.Filled {
+    const m: *Machine = @ptrCast(@alignCast(ctx));
+    const d = m.netDev();
+    const h = m.host();
+    if (!m.net_in_tx) d.lock.lock();
+    defer if (!m.net_in_tx) d.lock.unlock();
+    while (true) {
+        const got = m.net.deliverFill(d, &h, head, max, min, f);
+        if (got != .no_room) return got;
+        if (!m.net.rxArm(d, &h)) return got;
+    }
+}
+
+fn netFlush(ctx: *anyopaque) void {
+    const m: *Machine = @ptrCast(@alignCast(ctx));
+    const d = m.netDev();
+    const h = m.host();
+    if (!m.net_in_tx) d.lock.lock();
+    defer if (!m.net_in_tx) d.lock.unlock();
+    m.net.rxDone(d, &h);
 }
 
 fn host(m: *Machine) virtio.Host {

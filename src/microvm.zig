@@ -3420,6 +3420,8 @@ const win = if (on_whp) struct {
         /// device took for them, as (stream, port), which wait for the pump.
         /// Both under `lock`.
         listens: std.ArrayList(Listen) = .empty,
+        /// The events of `-net nat`, for `netlog`.
+        netlog: ?*NetLog = null,
         accepted: std.ArrayList([2]u32) = .empty,
     };
 
@@ -3481,6 +3483,11 @@ const win = if (on_whp) struct {
             if (args.len != 3) return it.wrongArgs("ztcl::vm status vm");
             return .{ .str = status(g) };
         }
+        if (std.mem.eql(u8, sub, "netlog")) {
+            if (args.len != 3) return it.wrongArgs("ztcl::vm netlog vm");
+            const l = g.netlog orelse return it.failCode("ZTCL VM NONET", "the guest {s} has no -net nat", .{g.name});
+            return l.take(it);
+        }
         if (std.mem.eql(u8, sub, "vsock")) return vsockCmd(it, g, args[3..]);
         if (std.mem.eql(u8, sub, "exec")) return execCmd(it, g, args[3..]);
         if (std.mem.eql(u8, sub, "mount")) return mountCmd(it, g, args[3..]);
@@ -3504,7 +3511,7 @@ const win = if (on_whp) struct {
             destroy(it, g);
             return .{ .str = "" };
         }
-        return it.fail("bad option \"{s}\": must be console, create, delete, exec, mount, start, status, stop, or vsock", .{sub});
+        return it.fail("bad option \"{s}\": must be console, create, delete, exec, mount, netlog, start, status, stop, or vsock", .{sub});
     }
 
     /// Opens a path of the script below the root folder. Gives its handle
@@ -3587,6 +3594,12 @@ const win = if (on_whp) struct {
         // start (`whp.setPrefault`).
         var prefault_mb: u32 = default_prefault_mb;
         var image: ?[]const u8 = null;
+        // The network of `-net nat`, with its policy.
+        var net: ?nat_engine.Config = null;
+        var dns = true;
+        var allow: []const nat_engine.policy.Rule = &.{};
+        var deny: []const nat_engine.policy.Rule = &.{};
+        var forward: []const [2]u16 = &.{};
         {
             // -image gives the kernel, the initramfs, and the command line.
             var has_image = false;
@@ -3620,6 +3633,16 @@ const win = if (on_whp) struct {
                 entropy = try it.int(v) != 0;
             } else if (std.mem.eql(u8, opt, "-warm")) {
                 warm = try it.int(v) != 0;
+            } else if (std.mem.eql(u8, opt, "-net")) {
+                net = if (try netOption(it, v)) .{ .policy = natPolicy, .dns_allow = natDnsPolicy, .policy_ctx = it } else null;
+            } else if (std.mem.eql(u8, opt, "-dns")) {
+                dns = try it.int(v) != 0;
+            } else if (std.mem.eql(u8, opt, "-allow")) {
+                allow = try natRules(it, v);
+            } else if (std.mem.eql(u8, opt, "-deny")) {
+                deny = try natRules(it, v);
+            } else if (std.mem.eql(u8, opt, "-forward")) {
+                forward = try natForward(it, v);
             } else if (std.mem.eql(u8, opt, "-prefault")) {
                 const mb = try it.int(v);
                 if (mb < 0) return it.fail("bad -prefault \"{d}\": must be 0 or more", .{mb});
@@ -3634,14 +3657,21 @@ const win = if (on_whp) struct {
                 if (l.len < 2 or l.len > 3) return it.fail("a share is {{host guest ?rw?}}", .{});
                 if (disks.items.len + shares.items.len >= whp.max_disks) return it.failCode("ZTCL VM LIMIT", "a guest has at most {d} disks and shares", .{whp.max_disks});
                 try shares.append(a, .{ .path = try it.str(l[0]), .rw = l.len == 3 and try isRw(it, l[2]) });
-            } else return it.fail("bad option \"{s}\": must be -cmdline, -cpus, -disk, -entropy, -image, -initrd, -kernel, -memory, -prefault, -share, or -warm", .{opt});
+            } else return it.fail("bad option \"{s}\": must be -allow, -cmdline, -cpus, -deny, -disk, -dns, -entropy, -forward, -image, -initrd, -kernel, -memory, -net, -prefault, -share, or -warm", .{opt});
         }
+        if (net) |*nc| {
+            nc.dns = dns;
+            nc.allow = allow;
+            nc.deny = deny;
+            nc.forward = forward;
+            if (disks.items.len + shares.items.len >= whp.max_disks) return it.failCode("ZTCL VM LIMIT", "a guest with -net nat has at most {d} disks and shares", .{whp.max_disks - 1});
+        } else if (allow.len + deny.len + forward.len > 0) return it.fail("-allow, -deny, and -forward need -net nat", .{});
         prefault_mb = @min(prefault_mb, memory_mb);
         if (kernel.len == 0 and image == null) return it.failCode("ZTCL VM KERNEL", "a guest needs -kernel or -image", .{});
 
         // A guest of the image from the pool: no disk of its own and no
         // -warm, so it is the guest that the pool boots.
-        if (image) |name| if (host.pool_size > 0 and disks.items.len == 0 and shares.items.len == 0 and !warm) {
+        if (image) |name| if (host.pool_size > 0 and disks.items.len == 0 and shares.items.len == 0 and !warm and net == null) {
             const st = try store(it);
             const counter = st.current(a, name) catch |e| {
                 st.close();
@@ -3691,7 +3721,9 @@ const win = if (on_whp) struct {
             g.kernel = try readPath(it, kernel);
             if (initrd.len != 0) g.initrd = try readPath(it, initrd);
         }
-        g.cmdline = try ga.dupe(u8, cmdline);
+        // The agent sets the network of the NAT from the command line,
+        // with no DHCP.
+        g.cmdline = if (net != null) try std.fmt.allocPrint(ga, "{s} " ++ nat_cmdline, .{cmdline}) else try ga.dupe(u8, cmdline);
         const n_disks = image_disks.len + disks.items.len;
         g.disks = ga.alloc(whp.Disk, n_disks) catch |e| {
             for (image_disks) |fd| sys.close(fd);
@@ -3712,13 +3744,18 @@ const win = if (on_whp) struct {
             out.* = .{ .handle = @ptrFromInt(@as(usize, @intCast(fd.*))), .read_only = !d.rw };
         }
         // The root folder of each share, in the file jail.
-        if (g.disks.len + shares.items.len > whp.max_disks) return it.failCode("ZTCL VM LIMIT", "a guest has at most {d} disks and shares", .{whp.max_disks});
+        if (g.disks.len + shares.items.len > whp.max_disks - @intFromBool(net != null)) return it.failCode("ZTCL VM LIMIT", "a guest has at most {d} disks and shares", .{whp.max_disks - @intFromBool(net != null)});
         g.virtiofs = !envIs("ZTCL_VM_SHARE", "9p");
         g.dax = g.virtiofs and !envIs("ZTCL_VM_DAX", "0");
         g.shares = try ga.alloc(whp.Share, shares.items.len);
         for (g.shares) |*sh| sh.fd = -1;
         for (shares.items, g.shares) |d, *out| out.* = .{ .fd = try jailDir(it, d.path), .read_only = !d.rw };
-        machineOf(g, cpus, memory_mb, entropy, prefault_mb) catch |e| switch (e) {
+        if (net) |*nc| {
+            g.netlog = try NetLog.create(it.heap.backing, it);
+            nc.event = NetLog.event;
+            nc.event_ctx = g.netlog;
+        }
+        machineOf(g, cpus, memory_mb, entropy, prefault_mb, net) catch |e| switch (e) {
             error.Pair => return it.failCode("ZTCL VM WHP", "no socket pair for the console", .{}),
             else => |f| return failure(it, f),
         };
@@ -4125,7 +4162,7 @@ const win = if (on_whp) struct {
 
     /// The console pair and the machine of a guest whose kernel, initramfs,
     /// command line, and disks are in place.
-    fn machineOf(g: *Guest, cpus: u32, memory_mb: u32, entropy: bool, prefault_mb: u32) (whp.Fail || error{Pair})!void {
+    fn machineOf(g: *Guest, cpus: u32, memory_mb: u32, entropy: bool, prefault_mb: u32, net: ?nat_engine.Config) (whp.Fail || error{Pair})!void {
         const con = pair() orelse return error.Pair;
         g.console_vm = con[0];
         g.console_host = con[1];
@@ -4142,6 +4179,7 @@ const win = if (on_whp) struct {
             .virtiofs = g.virtiofs,
             .dax = g.dax,
             .entropy = entropy,
+            .net = net,
             .console = .{ .ctx = g, .write = consoleWrite },
             .vsock = .{ .ctx = g, .data = streamData, .event = streamEvent, .accept = streamAccept },
         });
@@ -4209,7 +4247,7 @@ const win = if (on_whp) struct {
                 fd.* = s.openObject(ga, d.sha256) catch break :blk false;
                 out.* = .{ .handle = @ptrFromInt(@as(usize, @intCast(fd.*))), .read_only = true };
             }
-            machineOf(g, 1, j.memory_mb, j.entropy, 0) catch break :blk false;
+            machineOf(g, 1, j.memory_mb, j.entropy, 0, null) catch break :blk false;
             made = true;
             startRaw(g) catch break :blk false;
             const fd = connect(g, agent_port, 10_000) orelse break :blk false;
@@ -4330,6 +4368,8 @@ const win = if (on_whp) struct {
             st.out.deinit(std.heap.page_allocator);
             st.in.deinit(std.heap.page_allocator);
         }
+        // After the machine: its engine gave the last event.
+        if (g.netlog) |l| l.destroy();
         b.free(g.name);
         b.destroy(g);
     }

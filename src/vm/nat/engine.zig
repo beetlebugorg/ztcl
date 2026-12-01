@@ -2,7 +2,8 @@
 //! engine): one thread that runs the protocol code of `nat.zig` (the
 //! `Stack`) and the host sockets of the guest.
 //!
-//! The thread waits on one epoll set (kqueue on macOS) for its wake
+//! The thread waits on one epoll set (kqueue on macOS, a set of
+//! `WSAPoll` on Windows) for its wake
 //! event, the sockets of the UDP flows, the frame socket, and the
 //! descriptors of `watch` (on KVM, the ioeventfds of the virtio-net
 //! queues). Only this thread touches the stack, the flows, and the
@@ -22,7 +23,8 @@
 //! A UDP flow is a connected socket of the host for each (guest port,
 //! address, port), in a table with open addressing. The gateway
 //! 10.0.2.2 maps to 127.0.0.1. The DNS address 10.0.2.3 maps to the
-//! first IPv4 name server of /etc/resolv.conf when `Config.dns` is on.
+//! first IPv4 name server of /etc/resolv.conf (of `GetNetworkParams` on
+//! Windows) when `Config.dns` is on.
 //! A flow with no traffic for `flow_idle_ns` closes.
 //!
 //! DNS is part of the policy: a lookup through the name server of the
@@ -44,6 +46,7 @@ const vnet = @import("../virtio/net.zig");
 pub const Ip4 = nat.Ip4;
 pub const Hdr = vnet.Hdr;
 const on_mac = builtin.os.tag == .macos;
+const on_win = builtin.os.tag == .windows;
 const linux = std.os.linux;
 
 pub const Proto = enum(u8) { tcp = 6, udp = 17 };
@@ -240,7 +243,7 @@ pub const Nat = struct {
             n.listeners[i] = .{ .fd = fd, .host_port = f[0], .guest_port = f[1] };
             try os.add(n.poll, fd, tag_listen | i);
         }
-        if (cfg.dns) n.dns_server = readResolvConf();
+        if (cfg.dns) n.dns_server = if (comptime on_win) os.firstDns() else readResolvConf();
         n.dns_tokens = @as(u64, cfg.dns_rate) * 2000;
         n.dns_last = now();
         return n;
@@ -934,6 +937,7 @@ pub const Nat = struct {
 };
 
 pub fn now() u64 {
+    if (comptime on_win) return os.nowNs();
     var ts: std.posix.timespec = undefined;
     _ = std.posix.system.clock_gettime(.MONOTONIC, &ts);
     return @as(u64, @intCast(ts.sec)) * std.time.ns_per_s + @as(u64, @intCast(ts.nsec));
@@ -1009,8 +1013,8 @@ pub fn parseIp4(s: []const u8) ?Ip4 {
 }
 
 /// The system calls of the engine: Linux with direct calls, macOS with
-/// libc and kqueue.
-pub const os = if (on_mac) mac_os else linux_os;
+/// libc and kqueue, Windows with Winsock (`os_windows.zig`).
+pub const os = if (on_mac) mac_os else if (on_win) @import("os_windows.zig") else linux_os;
 
 const linux_os = struct {
     const Ev = linux.epoll_event;
