@@ -33,6 +33,8 @@ on:
       - "tools/vm-guest/image.sh"
       - "tools/vm-guest/manifest.sh"
       - "tools/vm-guest/tools*"
+      - "tools/vm-guest/release-sources.sh"
+      - "tools/vm-guest/sign.zig"
       - ".github/workflows/vm-guest.yml"
   pull_request:
     paths:
@@ -50,6 +52,8 @@ on:
       - "tools/vm-guest/image.sh"
       - "tools/vm-guest/manifest.sh"
       - "tools/vm-guest/tools*"
+      - "tools/vm-guest/release-sources.sh"
+      - "tools/vm-guest/sign.zig"
       - ".github/workflows/vm-guest.yml"
   # The release: vm-image-release.yml calls this workflow on a tag
   # vm-image-v* or a run by hand from main.
@@ -149,6 +153,17 @@ jobs:
           KERNEL=gk-bzImage tools/vm-guest/test-kvm.sh tools/vm-guest/out
           KERNEL=gk-vmlinux tools/vm-guest/test-kvm.sh tools/vm-guest/out
 
+  # The sources and the license texts of the release page
+  # (release-sources.sh), on each pull request that changes the guest: a
+  # pin or a URL that broke shows here, before a tag.
+  sources:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: tools/vm-guest/release-sources.sh src
+      - run: ls -l src
+
   # The manifest with the test key, for each run. It runs when a KVM test
   # of the guest job fails too: the guest job uploads its artifacts before
   # those tests, so one failure there does not hide the boot test of the
@@ -232,37 +247,14 @@ jobs:
           [ "$GITHUB_REF_TYPE" = tag ] || version="0.0.0-${GITHUB_SHA::12}"
           tools/vm-guest/manifest.sh ztcl-guest "$version" "${GITHUB_RUN_NUMBER}" 0.1.0 \
             in/vm-guest/arm64.json in/vm-guest-x86_64/x86_64.json > rel/manifest.json
-      # The key keeps its passphrase. ssh-add reads the passphrase from an
-      # askpass script that prints the environment variable, with no
-      # terminal; ssh-keygen then signs through the agent with the public
-      # key. No step prints either secret, and the files go at the end.
-      - name: Sign with the current release key
+      # From release 2 the runtime key of ztk signs (src/vmimage.zig): the
+      # Ed25519 signature of the manifest in hex. sign.zig reads the seed
+      # from the environment only, checks that it is the seed of the
+      # runtime key, never prints it, and fails when the secret is absent.
+      - name: Sign with the runtime key
         env:
-          VM_IMAGE_SIGNING_KEY: ${{ secrets.VM_IMAGE_SIGNING_KEY }}
-          VM_IMAGE_SIGNING_PASSPHRASE: ${{ secrets.VM_IMAGE_SIGNING_PASSPHRASE }}
-        run: |
-          set -eu
-          umask 077
-          work=$(mktemp -d)
-          trap 'ssh-agent -k >/dev/null 2>&1 || true; shred -u "$work"/key 2>/dev/null || true; rm -rf "$work"' EXIT
-          printf '%s\n' "$VM_IMAGE_SIGNING_KEY" > "$work/key"
-          # The askpass script gives the passphrase once. ssh-add asks again
-          # after a wrong passphrase, so a second call fails, and ssh-add
-          # ends with an error in the place of a loop until the timeout.
-          printf '#!/bin/sh\n[ -e "%s/asked" ] && exit 1\n: > "%s/asked"\nprintf "%%s\\n" "$VM_IMAGE_SIGNING_PASSPHRASE"\n' "$work" "$work" > "$work/askpass"
-          chmod 700 "$work/askpass"
-          eval "$(ssh-agent -s)" >/dev/null
-          if ! SSH_ASKPASS="$work/askpass" SSH_ASKPASS_REQUIRE=force DISPLAY=none timeout 60 setsid -w ssh-add -q "$work/key" < /dev/null; then
-            echo "::error::ssh-add did not load the release key: the passphrase in VM_IMAGE_SIGNING_PASSPHRASE does not open VM_IMAGE_SIGNING_KEY, or the key is not an OpenSSH private key"
-            exit 1
-          fi
-          # The agent must hold the key of tools/vm-guest/keys/current.pub.
-          if ! ssh-add -L | grep -qF "$(cut -d' ' -f1-2 tools/vm-guest/keys/current.pub)"; then
-            echo "::error::the key in VM_IMAGE_SIGNING_KEY is not the current release key ($(ssh-keygen -lf tools/vm-guest/keys/current.pub | cut -d' ' -f2))"
-            exit 1
-          fi
-          shred -u "$work/key"
-          ssh-keygen -q -Y sign -f tools/vm-guest/keys/current.pub -n ztcl-vm-image rel/manifest.json
+          ZTK_RUNTIME_SIGNING_KEY: ${{ secrets.ZTK_RUNTIME_SIGNING_KEY }}
+        run: zig run tools/vm-guest/sign.zig -- rel/manifest.json
       - name: Check with the verifier of ztcl
         run: zig build vm-image-verify -- "$PWD/rel"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

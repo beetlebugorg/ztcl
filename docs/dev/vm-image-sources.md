@@ -10,7 +10,7 @@ The release page of each image has, next to the files of the image:
 2. The license texts: the `COPYING` and `LICENSES/` of the kernel, the `LICENSE` of BusyBox, and the license files of the packages, which are also on the tools disk in `/usr/share/licenses`.
 3. A section "Source code and licenses of the parts" with the version, the URL, and the hash of each source, and the commit of ztcl that built the image.
 
-The release workflow does these steps for each image (the next PR of the series). A release without them is not complete.
+`tools/vm-guest/release-sources.sh` does these steps for each image, in the job `publish` of `vm-image-release.yml`; each download must match its pin, or the release stops. A release without them is not complete.
 
 ## vm-image-v1
 
