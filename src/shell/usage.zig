@@ -255,3 +255,68 @@ test "usage: the place of the word at the cursor" {
     p = place(&m, &.{}, &.{}, "");
     try std.testing.expectEqual(@as(?usize, 1), p.slot);
 }
+
+/// The words of the command text `t`, as Tcl splits them: a word in
+/// braces or in quotes ends at its close, and a bracket holds its spaces.
+/// A word with no close runs to the end of `t`. A backslash quotes the
+/// next byte.
+pub fn splitWords(a: std.mem.Allocator, t: []const u8) ![][]const u8 {
+    var out: std.ArrayList([]const u8) = .empty;
+    errdefer out.deinit(a);
+    var i: usize = 0;
+    while (true) {
+        while (i < t.len and (t[i] == ' ' or t[i] == '\t' or t[i] == '\n')) i += 1;
+        if (i >= t.len) break;
+        const start = i;
+        if (t[i] == '{') {
+            var depth: usize = 0;
+            while (i < t.len) : (i += 1) {
+                if (t[i] == '\\') {
+                    i += 1;
+                    continue;
+                }
+                if (t[i] == '{') depth += 1;
+                if (t[i] == '}') {
+                    depth -= 1;
+                    if (depth == 0) {
+                        i += 1;
+                        break;
+                    }
+                }
+            }
+        } else {
+            const quoted = t[i] == '"';
+            if (quoted) i += 1;
+            var brackets: usize = 0;
+            while (i < t.len) : (i += 1) {
+                const c = t[i];
+                if (c == '\\') {
+                    i += 1;
+                    continue;
+                }
+                if (c == '[') brackets += 1;
+                if (c == ']' and brackets > 0) brackets -= 1;
+                if (brackets > 0) continue;
+                if (quoted and c == '"') {
+                    i += 1;
+                    break;
+                }
+                if (!quoted and (c == ' ' or c == '\t' or c == '\n')) break;
+            }
+        }
+        try out.append(a, t[start..@min(i, t.len)]);
+    }
+    return out.toOwnedSlice(a);
+}
+
+test "usage: the words of a command" {
+    const a = std.testing.allocator;
+    const w = try splitWords(a, "lsort {10 9 100} \"a b\" [x y] c\\ d {open");
+    defer a.free(w);
+    try std.testing.expectEqual(@as(usize, 6), w.len);
+    try std.testing.expectEqualStrings("{10 9 100}", w[1]);
+    try std.testing.expectEqualStrings("\"a b\"", w[2]);
+    try std.testing.expectEqualStrings("[x y]", w[3]);
+    try std.testing.expectEqualStrings("c\\ d", w[4]);
+    try std.testing.expectEqualStrings("{open", w[5]);
+}

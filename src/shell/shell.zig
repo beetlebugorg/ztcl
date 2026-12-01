@@ -119,6 +119,8 @@ const shot_states = [_]struct { name: []const u8, keys: []const u8 }{
     .{ .name = "menu-option", .keys = "lsort -d\t" },
     .{ .name = "usage", .keys = "regsub -all {[aeiou]} $text " },
     .{ .name = "usage-option", .keys = "lsort -dic" },
+    .{ .name = "help", .keys = "lsort \x1bOP" },
+    .{ .name = "help-example", .keys = "lsort \x1bOP\t\t" },
 };
 
 fn discard(_: *anyopaque, _: []const u8) void {}
@@ -138,10 +140,33 @@ pub fn writeShots(a: Allocator, io: Io, dir: Io.Dir, it: *tcl.Interp) !void {
         s.term.rows = 24;
         _ = try s.feed(st.keys, true);
         const f = s.screen.last;
-        var scr = try tui.Screen.init(a, 90, @intCast(f.rows.items.len));
+        // The help view is on the alternate screen: its rows, as many as
+        // the terminal has, in place of the frame.
+        const help_h: u16 = 24;
+        var scr = try tui.Screen.init(a, 90, if (s.help != null) help_h else @intCast(f.rows.items.len));
         defer scr.deinit();
         scr.clear(.{});
-        for (f.rows.items, 0..) |row, y| {
+        if (s.help) |*h| {
+            // The rows from the first row on the screen, as the view has
+            // them after the keys of the picture.
+            const shown = h.rows.items[h.top..];
+            for (shown[0..@min(shown.len, help_h - 1)], 0..) |row, y| {
+                var x: u16 = 0;
+                const sel = if (h.sel) |k| h.examples.items[k] == h.top + y else false;
+                for (row.spans[0..row.n]) |sp| {
+                    const col = render.colorsOf(sp.style, light);
+                    x += scr.put(x, @intCast(y), sp.text, .{ .fg = col.fg, .bg = if (sel) render.bgColor(.sel, light) else col.bg, .bold = col.bold });
+                }
+            }
+            const kc = render.colorsOf(.key, light);
+            const hc = render.colorsOf(.hint, light);
+            var x: u16 = 1;
+            for ([_][2][]const u8{ .{ "\u{2191}\u{2193}", "scroll" }, .{ "Tab", "an example" }, .{ "Enter", "put it in the line" }, .{ "Esc", "back to the line" } }) |kr| {
+                x += scr.put(x, help_h - 1, kr[0], .{ .fg = kc.fg, .bold = true }) + 1;
+                x += scr.put(x, help_h - 1, kr[1], .{ .fg = hc.fg }) + 2;
+            }
+        }
+        if (s.help == null) for (f.rows.items, 0..) |row, y| {
             var x: u16 = 0;
             for (row.items) |c| {
                 const cell = scr.at(x, @intCast(y)) orelse break;
@@ -150,14 +175,111 @@ pub fn writeShots(a: Allocator, io: Io, dir: Io.Dir, it: *tcl.Interp) !void {
                 cell.style = .{ .fg = col.fg, .bg = render.bgColor(c.bg, light) orelse col.bg, .bold = col.bold, .reverse = col.reverse };
                 x += c.width;
             }
-        }
-        if (scr.at(@intCast(f.cur_col), @intCast(f.cur_row))) |c| c.style.reverse = true;
+        };
+        if (s.help == null) if (scr.at(@intCast(f.cur_col), @intCast(f.cur_row))) |c| {
+            c.style.reverse = true;
+        };
         var out: std.Io.Writer.Allocating = .init(a);
         defer out.deinit();
         try scr.svg(&out.writer, if (light) tui.Theme.light else tui.Theme.dark);
         var name: [64]u8 = undefined;
         try dir.writeFile(io, .{ .sub_path = try std.fmt.bufPrint(&name, "{s}-{s}.svg", .{ st.name, if (light) "light" else "dark" }), .data = out.written() });
     };
+}
+
+/// A row of the help view: at most 5 spans. The texts are in the command
+/// table, which lives as long as the program, or are literals.
+const HelpRow = struct {
+    spans: [5]render.Span = undefined,
+    n: u8 = 0,
+
+    fn add(r: *HelpRow, t: []const u8, style: render.Style) void {
+        if (r.n == r.spans.len) return;
+        r.spans[r.n] = .{ .text = t, .style = style };
+        r.n += 1;
+    }
+};
+
+/// The help view of the shell (docs/dev/shell-design.md): the entry of
+/// the command table of one command, on the alternate screen of the
+/// terminal, so Escape gives back the rows above the prompt as they were.
+const Help = struct {
+    rows: std.ArrayList(HelpRow) = .empty,
+    /// The first row on the screen.
+    top: usize = 0,
+    /// The rows of the examples, and the selected one.
+    examples: std.ArrayList(usize) = .empty,
+    sel: ?usize = null,
+
+    fn deinit(h: *Help, a: Allocator) void {
+        h.rows.deinit(a);
+        h.examples.deinit(a);
+    }
+};
+
+const help_pad = "                                                ";
+
+/// The rows of the help view of the entry `body` of the command table.
+fn helpRows(a: Allocator, h: *Help, name: []const u8, body: []const u8) !void {
+    var r: HelpRow = .{};
+    r.add(name, .command);
+    r.add("  command reference", .hint);
+    try h.rows.append(a, r);
+    var syn = reftable.lines(body, "syn");
+    while (syn.next()) |line| {
+        r = .{};
+        r.add(line, .strong);
+        try h.rows.append(a, r);
+    }
+    var does = reftable.lines(body, "does");
+    if (does.next()) |line| {
+        r = .{};
+        r.add(line, .plain);
+        try h.rows.append(a, r);
+    }
+    inline for (.{ .{ "sub", "Subcommands", render.Style.accent }, .{ "opt", "Options", render.Style.option } }) |part| {
+        var l = reftable.lines(body, part[0]);
+        // The width of the first column: the longest syntax, 32 at most.
+        var w: usize = 0;
+        while (l.next()) |line| w = @max(w, @min(reftable.syntax(line).len, 32));
+        l = reftable.lines(body, part[0]);
+        var first = true;
+        while (l.next()) |line| {
+            if (first) {
+                try h.rows.append(a, .{});
+                r = .{};
+                r.add(part[1], .strong);
+                try h.rows.append(a, r);
+                first = false;
+            }
+            const syntax = reftable.syntax(line);
+            r = .{};
+            r.add("  ", .plain);
+            r.add(syntax, part[2]);
+            r.add(help_pad[0 .. (w -| syntax.len) + 2], .plain);
+            if (std.mem.indexOf(u8, line, " | ")) |k| r.add(line[k + 3 ..], .plain);
+            try h.rows.append(a, r);
+        }
+    }
+    var ex = reftable.lines(body, "ex");
+    var first = true;
+    while (ex.next()) |line| {
+        const k = std.mem.indexOf(u8, line, " => ") orelse continue;
+        if (first) {
+            try h.rows.append(a, .{});
+            r = .{};
+            r.add("Examples", .strong);
+            try h.rows.append(a, r);
+            first = false;
+        }
+        r = .{};
+        r.add("  ", .plain);
+        r.add(line[0..k], .command);
+        r.add("  \u{2192} ", .hint);
+        r.add(line[k + 4 ..], .accent);
+        try h.examples.append(a, h.rows.items.len);
+        try h.rows.append(a, r);
+    }
 }
 
 /// The items of a menu in the order of their names.
@@ -216,6 +338,8 @@ pub const Shell = struct {
     menu_start: usize = 0,
     menu_typed: usize = 0,
     menu_top: usize = 0,
+    /// The open help view, or null.
+    help: ?Help = null,
     hist_path: ?[]u8 = null,
     /// True for the last draw of a command: no hint, menu, or parameters.
     final: bool = false,
@@ -252,6 +376,7 @@ pub const Shell = struct {
         if (s.last_result) |t| s.a.free(t);
         s.clearMenu();
         s.menu.deinit(s.a);
+        if (s.help) |*h| h.deinit(s.a);
         if (s.hist_path) |p| s.a.free(p);
     }
 
@@ -385,10 +510,14 @@ pub const Shell = struct {
         // The words after the command, and the word at the cursor.
         var words: std.ArrayList([]const u8) = .empty;
         defer words.deinit(a);
-        var it = std.mem.tokenizeAny(u8, buf[cs..s.ed.cur], " \t\n");
-        _ = it.next() orelse return;
-        while (it.next()) |w| try words.append(a, w);
-        const at_new = s.ed.cur > cs and std.mem.indexOfScalar(u8, " \t\n", buf[s.ed.cur - 1]) != null;
+        // The words of Tcl: a word in braces or quotes holds its spaces.
+        const all = try usage.splitWords(a, buf[cs..s.ed.cur]);
+        defer a.free(all);
+        if (all.len == 0) return;
+        try words.appendSlice(a, all[1..]);
+        // The cursor is at a new word when the last word ends before it.
+        const last = all[all.len - 1];
+        const at_new = @intFromPtr(last.ptr) + last.len - @intFromPtr(buf.ptr) < s.ed.cur;
         if (words.items.len == 0 and !at_new) return;
         const current: []const u8 = if (at_new or words.items.len == 0) "" else words.pop().?;
         const cmd = s.it.findCommand(name) orelse return;
@@ -510,6 +639,7 @@ pub const Shell = struct {
     }
 
     fn draw(s: *Shell) !void {
+        if (s.help != null) return s.drawHelp();
         const a = s.a;
         const width = s.term.size().cols;
         var region: std.ArrayList(render.Line) = .empty;
@@ -665,6 +795,144 @@ pub const Shell = struct {
             i = text.nextCluster(t, i);
         }
         return std.fmt.allocPrint(a, "{s}\u{2026}", .{t[0..i]});
+    }
+
+    // ---- The help view ----
+
+    /// Opens the help view of the command `name`, or of the command of
+    /// the line at the cursor for an empty name. A name with no entry in
+    /// the command table opens no view.
+    fn openHelp(s: *Shell, name_in: []const u8) !void {
+        const name = if (name_in.len > 0) name_in else firstWord(s.ed.buf.items, s.ed.cur);
+        const body = reftable.entry(name) orelse return;
+        // The name of the entry in the table: the view keeps no copy.
+        const h0 = std.mem.indexOf(u8, reftable.table, body) orelse return;
+        const head_start = (std.mem.lastIndexOf(u8, reftable.table[0..h0 -| 1], "\n== ") orelse return) + 4;
+        const head_end = std.mem.indexOfScalarPos(u8, reftable.table, head_start, '\n') orelse return;
+        var words = std.mem.tokenizeAny(u8, reftable.table[head_start..head_end], " \r");
+        var h: Help = .{};
+        errdefer h.deinit(s.a);
+        try helpRows(s.a, &h, words.next() orelse return, body);
+        s.clearMenu();
+        s.help = h;
+        // The alternate screen, with no cursor.
+        s.term.write("\x1b[?1049h\x1b[?25l");
+    }
+
+    fn closeHelp(s: *Shell) void {
+        if (s.help) |*h| h.deinit(s.a);
+        s.help = null;
+        // The terminal gives back the main screen as it was, with the
+        // rows of the last frame.
+        s.term.write("\x1b[?25h\x1b[?1049l");
+    }
+
+    /// A key in the help view: Up and Down scroll, Tab and Shift-Tab
+    /// select an example, Enter puts it in the line, and Escape, F1, or q
+    /// closes the view.
+    fn helpKey(s: *Shell, k: keys.Key) !void {
+        const h = &s.help.?;
+        const page = @max(s.term.size().rows, 3) - 2;
+        const last = h.rows.items.len -| 1;
+        switch (k.code) {
+            .special => |sp| switch (sp) {
+                .escape, .f1 => return s.closeHelp(),
+                .up => h.top -|= 1,
+                .down => h.top = @min(h.top + 1, last),
+                .page_up => h.top -|= page,
+                .page_down => h.top = @min(h.top + page, last),
+                .tab, .shift_tab => if (h.examples.items.len > 0) {
+                    const n = h.examples.items.len;
+                    h.sel = if (h.sel) |x| (if (sp == .tab) (x + 1) % n else (x + n - 1) % n) else if (sp == .tab) 0 else n - 1;
+                    const row = h.examples.items[h.sel.?];
+                    if (row < h.top) h.top = row;
+                    if (row >= h.top + page) h.top = row + 1 - page;
+                },
+                .enter => if (h.sel) |x| {
+                    const row = h.rows.items[h.examples.items[x]];
+                    const code = try s.a.dupe(u8, row.spans[1].text);
+                    defer s.a.free(code);
+                    s.closeHelp();
+                    try s.ed.setText(code);
+                },
+                else => {},
+            },
+            .char => |c| switch (c) {
+                'q' => s.closeHelp(),
+                'j' => h.top = @min(h.top + 1, last),
+                'k' => h.top -|= 1,
+                else => {},
+            },
+            else => {},
+        }
+    }
+
+    /// Draws the help view on the whole alternate screen: the rows from
+    /// `top`, and the row of the keys at the bottom.
+    fn drawHelp(s: *Shell) !void {
+        const a = s.a;
+        const h = &s.help.?;
+        const size = s.term.size();
+        const page = @max(size.rows, 3) - 1;
+        var out: std.ArrayList(u8) = .empty;
+        defer out.deinit(a);
+        try out.appendSlice(a, "\x1b[H");
+        const theme = &s.screen.theme;
+        var r: usize = 0;
+        while (r < page) : (r += 1) {
+            const i = h.top + r;
+            const sel = if (h.sel) |x| i < h.rows.items.len and h.examples.items[x] == i else false;
+            if (i < h.rows.items.len) {
+                const row = h.rows.items[i];
+                var col: usize = 0;
+                for (row.spans[0..row.n]) |sp| {
+                    try out.appendSlice(a, "\x1b[0m");
+                    const sgr = theme.get(sp.style);
+                    if (sgr.len > 0) try out.print(a, "\x1b[{s}m", .{sgr});
+                    if (sel) {
+                        const bg = theme.getBg(.sel);
+                        if (bg.len > 0) try out.print(a, "\x1b[{s}m", .{bg});
+                    }
+                    col = try clipped(a, &out, sp.text, col, size.cols -| 1);
+                }
+                try out.appendSlice(a, "\x1b[0m");
+            }
+            try out.appendSlice(a, "\x1b[K\r\n");
+        }
+        // The row of the keys.
+        const keys_row = [_][2][]const u8{ .{ "\u{2191}\u{2193}", "scroll" }, .{ "Tab", "an example" }, .{ "Enter", "put it in the line" }, .{ "Esc", "back to the line" } };
+        var col: usize = 1;
+        try out.appendSlice(a, " ");
+        for (keys_row, 0..) |kr, i| {
+            if (i > 0) col = try clipped(a, &out, "  ", col, size.cols -| 1);
+            const ks = theme.get(.key);
+            if (ks.len > 0) try out.print(a, "\x1b[{s}m", .{ks});
+            col = try clipped(a, &out, kr[0], col, size.cols -| 1);
+            try out.appendSlice(a, "\x1b[0m");
+            const hs = theme.get(.hint);
+            if (hs.len > 0) try out.print(a, "\x1b[{s}m", .{hs});
+            col = try clipped(a, &out, " ", col, size.cols -| 1);
+            col = try clipped(a, &out, kr[1], col, size.cols -| 1);
+            try out.appendSlice(a, "\x1b[0m");
+        }
+        try out.appendSlice(a, "\x1b[K");
+        s.term.write(out.items);
+    }
+
+    /// Writes `t` from column `col`, cut at column `max`, and gives the
+    /// column after it.
+    fn clipped(a: Allocator, out: *std.ArrayList(u8), t: []const u8, col: usize, max: usize) !usize {
+        var c = col;
+        var i: usize = 0;
+        while (i < t.len) {
+            const j = text.nextCluster(t, i);
+            const w = @max(text.clusterWidth(t, i), 1);
+            if (c + w > max) break;
+            if (t[i] < 0x20 or t[i] == 0x7f) try out.append(a, ' ') else try out.appendSlice(a, t[i..j]);
+            c += w;
+            i = j;
+        }
+        return c;
     }
 
     // ---- Completion ----
@@ -901,6 +1169,8 @@ pub const Shell = struct {
         const a = s.a;
         switch (item.kind) {
             .command => if (reftable.entry(item.name)) |body| {
+                var does = reftable.lines(body, "does");
+                if (does.next()) |line| return a.dupe(u8, line);
                 var syn = reftable.lines(body, "syn");
                 if (syn.next()) |line| {
                     const sp = std.mem.indexOfScalar(u8, line, ' ') orelse line.len;
@@ -1198,6 +1468,15 @@ pub const Shell = struct {
         active = s;
         try s.decoder.feed(bytes);
         while (try s.decoder.next(flush)) |k| {
+            // The help view has each key while it is open.
+            if (s.help != null) {
+                try s.helpKey(k);
+                continue;
+            }
+            if ((k.code == .special and k.code.special == .f1) or (k.alt and k.code == .char and k.code.char == 'h')) {
+                try s.openHelp("");
+                continue;
+            }
             // A key in the menu: Tab and Shift-Tab move the selection,
             // Enter keeps the selected item in the line, Esc closes the
             // menu, and each other key edits the word and filters the
@@ -1241,6 +1520,18 @@ pub const Shell = struct {
             switch (act) {
                 .none => {},
                 .accept => {
+                    // `?word` opens the help of the word, and runs no
+                    // command. A line of `??` is for the assistant.
+                    const line = std.mem.trim(u8, s.ed.buf.items, " \t");
+                    if (line.len > 1 and line[0] == '?' and line[1] != '?' and std.mem.indexOfAny(u8, line, " \t\n") == null) {
+                        const word = try a.dupe(u8, line[1..]);
+                        defer a.free(word);
+                        if (reftable.entry(word) != null) {
+                            s.ed.reset();
+                            try s.openHelp(word);
+                            continue;
+                        }
+                    }
                     const c = try a.dupe(u8, s.ed.buf.items);
                     defer a.free(c);
                     try s.endFrame();
@@ -1396,4 +1687,32 @@ test "shell: a long description ends with an ellipsis" {
     const u = try Shell.cutText(a, "short", 10);
     defer a.free(u);
     try std.testing.expectEqualStrings("short", u);
+}
+
+test "shell: F1 opens the help of the command, and Enter puts an example in the line" {
+    const a = std.testing.allocator;
+    var it: tcl.Interp = undefined;
+    try it.init(a);
+    defer it.deinit();
+    var s = Shell.init(a, &it, .{ .io = std.testing.io });
+    defer s.deinit();
+    var sink: u8 = 0;
+    s.term.out = .{ .ctx = &sink, .write = discard };
+    s.term.cols = 80;
+    s.term.rows = 24;
+    _ = try s.feed("lsort \x1bOP", true);
+    const h = s.help orelse return error.TestNoHelp;
+    try std.testing.expectEqualStrings("lsort", h.rows.items[0].spans[0].text);
+    try std.testing.expectEqual(@as(usize, 4), h.examples.items.len);
+    _ = try s.feed("\t\t\t\x1b[Z\r", true);
+    try std.testing.expect(s.help == null);
+    try std.testing.expectEqualStrings("lsort {10 9 100}", s.ed.buf.items);
+    // A word with no entry opens no view, and ?word runs no command.
+    _ = try s.feed("\x15?no-such-command-here\r", true);
+    try std.testing.expect(s.help == null);
+    _ = try s.feed("?dict\r", true);
+    try std.testing.expect(s.help != null);
+    _ = try s.feed("q", true);
+    try std.testing.expect(s.help == null);
+    try std.testing.expectEqualStrings("", s.ed.buf.items);
 }

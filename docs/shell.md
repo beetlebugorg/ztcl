@@ -21,6 +21,7 @@ Emacs keys are the default.
 | Up, Down, Ctrl-P, Ctrl-N | The line above or below, and the history at the first or the last line |
 | Ctrl-R | Search the history |
 | Tab, Shift-Tab | Complete, and in the menu the next or the item before |
+| F1, Alt-H | The help of the command at the cursor |
 | Ctrl-X Ctrl-E | Edit the command in `$VISUAL` or `$EDITOR` |
 | Alt-T | Show the whole `errorInfo` of the last error |
 | Alt-I | On the docs site: open the inspector on the last result |
@@ -41,7 +42,11 @@ Emacs keys are the default.
 - The usage line shows the synopsis of the command at the cursor, from the [command reference](reference/README.md) for a built-in command and from `info args` for a proc, with the argument at the cursor in bold and its number ("argument 3 of 3–4"). A row under it gives the line of the reference of the option at the cursor or of the subcommand, and a last row lists the options of the command, with a check mark on each one given.
 
 ![The usage line of regsub](images/shell/live/usage-dark.svg)
-- Tab completes command names, namespaces, variables after `$`, the subcommands of an ensemble, the options and the subcommands of a built-in command from the command reference, the methods of a TclOO object, and file names when the interpreter has `file` (the runner flag `--allow file`). A folder completes with a slash. The second word of a command with subcommands completes only the subcommands. With more than one match, Tab puts in the common start of the matches and opens the menu under the word: each row has the mark of the kind of the item (`ƒ` a command, `λ` a proc, `›` a subcommand, `-` an option, `$` a variable, `:` a namespace, `/` a file), the name with the typed part marked, and one line of the command reference. Tab and Shift-Tab put the next item or the item before in the place of the word, Enter keeps it in the line and runs no command, Escape closes the menu, and a letter or Backspace filters it.
+
+- F1, Alt-H, or a line `?NAME` and Enter opens the help of a command: its synopsis, its first sentence, its subcommands and options, and its examples with their results, from the command reference. The help covers the screen, on the alternate screen of the terminal, so Escape, F1, or `q` gives back the rows above the prompt as they were. Up, Down, Page Up, and Page Down scroll it, Tab and Shift-Tab select an example, and Enter puts the example in the line. A line that starts with `??` is no help: it is for the assistant.
+
+![The help of lsort, with an example selected](images/shell/live/help-example-dark.svg)
+- Tab completes command names, namespaces, variables after `$`, the subcommands of an ensemble, the options and the subcommands of a built-in command from the command reference, the methods of a TclOO object, and file names when the interpreter has `file` (the runner flag `--allow file`). A folder completes with a slash. The second word of a command with subcommands completes only the subcommands. With more than one match, Tab puts in the common start of the matches and opens the menu under the word: each row has the mark of the kind of the item (`ƒ` a command, `λ` a proc, `›` a subcommand, `-` an option, `$` a variable, `:` a namespace, `/` a file), the name with the typed part marked, and one line of the command reference: the first sentence of a command, the parameters of a proc, or the text of a subcommand or an option. Tab and Shift-Tab put the next item or the item before in the place of the word, Enter keeps it in the line and runs no command, Escape closes the menu, and a letter or Backspace filters it.
 
 ![The menu of the subcommands of string](images/shell/live/menu-dark.svg)
 

@@ -82,6 +82,26 @@ check "the usage line marks the option given" [expr {[rowOf "-all ✓  -nocase*"
 key "\x03"
 pump 400
 
+# The help view: F1 opens the entry of the command on the alternate
+# screen, Tab and Enter put an example in the line, and Escape gives back
+# the rows above the prompt as they were.
+set above [lrange [rows] 0 [expr {[lindex [ztcl::vt cursor $vt] 1] - 1}]]
+key "lsort \x1bOP"
+pump 800
+check "F1 opens the help of the command" [expr {[string match "lsort  command reference*" [lindex [rows] 0]] && [rowOf "Gives a sorted copy of a list."] >= 0}]
+check "the help has the examples" [expr {[rowOf "*lsort -integer {10 9 100}  → 9 10 100*"] >= 0}]
+key "\t\r"
+pump 800
+check "Enter puts the example in the line" [expr {[rowOf "% lsort {pear apple fig}"] >= 0}]
+check "the rows above the prompt are as they were" [expr {[lrange [rows] 0 [expr {[llength $above] - 1}]] eq $above}]
+key "\x1bOP"
+pump 800
+key "\x1b"
+pump 800
+check "Escape closes the help" [expr {[rowOf "lsort  command reference*"] < 0 && [rowOf "% lsort {pear apple fig}"] >= 0}]
+key "\x03"
+pump 400
+
 # In the place of a subcommand, Tab gives subcommands only (#1130): the
 # folder of the test has build.zig, and `string` has no subcommand
 # that starts with bu.

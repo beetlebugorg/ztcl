@@ -37,6 +37,8 @@ pub const Special = enum {
     delete,
     page_up,
     page_down,
+    /// F1: the help view of the shell.
+    f1,
 };
 
 pub const Code = union(enum) {
@@ -201,6 +203,8 @@ pub const Decoder = struct {
             'H' => Key.sp(.home),
             'F' => Key.sp(.end),
             'Z' => Key.sp(.shift_tab),
+            // F1: `ESC O P`, or `ESC [ 1 ; m P` with a modifier.
+            'P' => Key.sp(.f1),
             '~' => switch (p1) {
                 1, 7 => Key.sp(.home),
                 2 => Key.sp(.insert),
@@ -208,6 +212,7 @@ pub const Decoder = struct {
                 4, 8 => Key.sp(.end),
                 5 => Key.sp(.page_up),
                 6 => Key.sp(.page_down),
+                11 => Key.sp(.f1),
                 else => return .{ .key = Key.sp(.escape), .len = j + 1 },
             },
             // An unknown key: no key, so the caller drops it.
@@ -228,6 +233,9 @@ test "the decoder" {
     const t = std.testing;
     var d = Decoder.init(t.allocator);
     defer d.deinit();
+    try d.feed("\x1bOP\x1b[11~");
+    try t.expect((try d.next(false)).?.eql(Key.sp(.f1)));
+    try t.expect((try d.next(false)).?.eql(Key.sp(.f1)));
     try d.feed("a\x01\x1b[A\x1b[1;5C\x1bb\xc3\xa9\x7f\x1b[3~\r");
     try t.expect((try d.next(false)).?.eql(Key.ch('a')));
     try t.expect((try d.next(false)).?.eql(Key.ctl('a')));

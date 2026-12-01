@@ -133,6 +133,31 @@ const hint = (s) => s.text()[s.cursor.y + 2];
 }
 
 {
+  // The help view: F1, Alt-H, and ?word open the entry of the command on
+  // the alternate screen; Tab selects an example, Enter puts it in the
+  // line, and Escape gives back the screen as it was.
+  const s = await shell({ cols: 80, rows: 30 });
+  s.feed("puts before\r");
+  s.feed("lsort ");
+  s.feed("\x1bOP");
+  const help = screen(s);
+  check("F1 opens the help of the command at the cursor", s.text()[0].startsWith("lsort  command reference") && help.includes("Gives a sorted copy of a list.") && help.includes("-dictionary"), help);
+  check("the help has the examples of the reference", help.includes("Examples") && help.includes("lsort -integer {10 9 100}  → 9 10 100"), help);
+  check("the help has the row of its keys", s.text()[29].includes("Esc back to the line"), help);
+  s.feed("\t\t\r");
+  check("Enter puts the selected example in the line", s.text()[s.cursor.y] === "% lsort {10 9 100}" && s.text()[0] === "% puts before", screen(s));
+  s.feed("\x1bh");
+  check("Alt-H opens the help too", s.text()[0].startsWith("lsort  command reference"), screen(s));
+  s.feed("\x1b");
+  check("Escape gives back the screen and the line", s.text()[0] === "% puts before" && s.text()[s.cursor.y] === "% lsort {10 9 100}", screen(s));
+  const before = s.lastResult;
+  s.feed("\x15?string\r");
+  check("?word opens the help of the word, and runs no command", s.text()[0].startsWith("string  command reference") && s.lastResult === before, screen(s));
+  s.feed("q");
+  check("q closes the help with an empty line", s.text()[s.cursor.y] === "%", screen(s));
+}
+
+{
   const s = await shell({ files: { "notes.json": "[1]\n" } });
   const last = (cmd) => (s.feed(cmd + "\r"), s.lastResult);
   check("open w writes a file in memory", last("set f [open notes.json w]; puts $f {[2]}; close $f; set f [open notes.json]; set t [read $f]; close $f; set t") === "[2]\n", screen(s));

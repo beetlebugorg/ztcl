@@ -8,8 +8,9 @@
 #
 #   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/reference.tcl shell-table
 #
-# The output is src/shell/reference.txt: the synopsis, the subcommands,
-# and the options of each entry, for Tab and the hint row of the shell.
+# The output is src/shell/reference.txt: the synopsis, the first
+# sentence, the examples of one line, the subcommands, and the options of
+# each entry, for Tab, the usage line, and the help view of the shell.
 # CI checks that the file is current.
 #
 # docs/dev/reference.md gives the format of a text file: an entry starts
@@ -324,13 +325,25 @@ proc reference::refdoc {args} {
     return [list $code $out]
 }
 
-# src/shell/reference.txt: the synopsis, the subcommands, and the options
-# of each entry.
+# src/shell/reference.txt: the synopsis, the first sentence, the examples
+# of one line, the subcommands, and the options of each entry.
 proc reference::shell_table {entries} {
     set out [list "# Made by `tools/reference.tcl shell-table` from docs/reference/*.txt. Do not edit."]
     foreach e $entries {
         lappend out "== [join [names $e] " "]"
         foreach s [values $e syn] { lappend out "syn: $s" }
+        # The help view of the shell: the first sentence of the entry,
+        # and at most 4 examples of one line each.
+        if {[dict exists $e does] && [set does [first_sentence [dict get $e does]]] ne ""} {
+            lappend out "does: [string map {\n " "} $does]"
+        }
+        set shown 0
+        foreach x [values $e ex] {
+            if {$shown == 4} break
+            if {[string first \n $x] >= 0 || [string length $x] > 100 || [string first " => " $x] < 0} continue
+            lappend out "ex: $x"
+            incr shown
+        }
         foreach key {sub opt} {
             foreach line [values $e $key] {
                 lassign [split_sub $line] syn text
