@@ -121,9 +121,10 @@ jobs:
           ls -l /dev/kvm /dev/vhost-vsock || true
       - if: matrix.name == 'vm-guest-x86_64'
         run: |
-          zig build -j4
           # The runner is the init of a guest of 256 MB (vm threads): its
-          # .bss must stay small, or execve in the guest gives ENOMEM.
+          # .bss must stay small, or execve in the guest gives ENOMEM. A
+          # Debug build keeps the JIT slots in its .bss unless -Djit-space=false.
+          zig build -j4 -Djit-space=false
           size -A zig-out/bin/ztcl | awk '$1 ~ /^\.bss/ {s += $2} END {print "bss", s; exit !(s < 8388608)}'
           tools/vm-guest/test-kvm.sh tools/vm-guest/out
           KERNEL=vmlinux tools/vm-guest/test-kvm.sh tools/vm-guest/out
@@ -194,7 +195,7 @@ jobs:
             sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
             sudo modprobe vhost_vsock && sudo chmod 666 /dev/vhost-vsock
           fi
-          zig build -j4 -Dvm-test-key
+          zig build -j4 -Dvm-test-key -Djit-space=false
           tools/vm-guest/test-kvm-image.sh rel
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
