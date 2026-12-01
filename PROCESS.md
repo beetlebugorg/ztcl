@@ -46,7 +46,7 @@ The model has two aims: `main` stays correct, and the work goes in at a steady p
 - The slow pace also keeps the cost of the work steady.
 - A PR that is not ready stays open for the next hour. No merge is done in a hurry.
 - The plan of a day is about 8 hours of work. The milestone of the day holds about that much. The count of PRs never stops a day.
-- When the work of the day is done, the work stops until the QA pass at midnight. No session takes work from the next day.
+- The work of a day ends at 8 pm, Eastern time. The QA pass follows. The work of the next day starts when the release is out.
 
 ## The loop
 
@@ -89,9 +89,9 @@ Messages between sessions and thoughts use the short form of the section "Token 
 
 ## Releases
 
-A release comes out each morning, after the QA pass of the night.
+A release comes out each night. The QA pass runs from 8 pm to midnight, Eastern time, and the release steps start at midnight.
 
-1. At midnight the coordinator names the head of `main` as the release candidate. A PR that merges later goes into the next release.
+1. At 8 pm the coordinator names the head of `main` as the release candidate. After that, only the fix of a fault of the QA pass merges before the release.
 2. The coordinator and each worker run the QA pass on the candidate, each on its platform: the full gate, the suites, the release build, and the user paths of the notes. A worker reports pass or fail for each area, with the faults that stop the release first.
 3. A fault that stops the release gets a fix PR, and the fix goes through the loop. Each other fault gets an issue with a milestone and a line in the known limits of the notes.
 4. The coordinator makes the version PR with the notes and merges it.
