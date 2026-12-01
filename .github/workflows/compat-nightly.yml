@@ -10,6 +10,10 @@ name: Nightly compat
 # The runner has no level 9.0 yet, so tools/suite.sh runs the tests of
 # 9.0 at the level 9.1: the counts of 9.0 are the base for that level.
 #
+# The job runs in the container of ci.yml (ci/runner/container.sh), as
+# each job on that runner must, and the issue job on a runner of GitHub,
+# which has gh.
+#
 # A file that passes fewer tests than on the night before opens or
 # updates one issue, "Nightly compat: fewer tests pass", and the first
 # night with no drop closes it. The counts do not depend on the machine,
@@ -26,23 +30,31 @@ concurrency:
   group: compat-nightly
   cancel-in-progress: false
 
-env:
-  ZIG_VERSION: "0.17.0"
-
 jobs:
+  image:
+    name: The container
+    if: github.repository == 'beetlebugorg/ztcl'
+    runs-on: ubuntu-latest
+    outputs:
+      container: ${{ steps.r.outputs.container }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          sparse-checkout: ci/runner
+      - id: r
+        run: sh ci/runner/container.sh | tee -a "$GITHUB_OUTPUT"
+
   compat:
     name: Nightly compat
-    if: github.repository == 'beetlebugorg/ztcl'
+    needs: image
     runs-on: [self-hosted, Linux, X64, trusted]
+    container: ${{ fromJSON(needs.image.outputs.container) }}
     timeout-minutes: 300
     permissions:
       contents: write
-      issues: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
-        with:
-          version: ${{ env.ZIG_VERSION }}
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Build the suite runner
         run: zig build -Doptimize=ReleaseSafe suite-runner
       # The newest tag core-X-Y-Z of each line, with no beta or rc.
@@ -73,33 +85,18 @@ jobs:
         with:
           name: compat-nightly
           path: "*.tsv"
-      # The branch bench-data has only the files of the nights; the job of
-      # the benchmarks writes there too, so a push that loses the race
-      # takes the new head and tries again.
       - name: Add the night to the branch bench-data
-        run: |
-          set -eu
-          day=$(date -u +%F)
-          git worktree remove --force data 2>/dev/null || rm -rf data
-          git worktree prune
-          for try in 1 2 3; do
-            rm -rf data && git worktree prune
-            if git fetch -q origin bench-data; then
-              git worktree add -q data FETCH_HEAD
-            else
-              git worktree add -q --detach data
-              git -C data checkout -q --orphan bench-data
-              git -C data rm -rq --cached . && git -C data clean -fdxq
-            fi
-            mkdir -p data/compat
-            cp compat.tsv "data/compat/$day.tsv"
-            git -C data add compat
-            git -C data -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              commit -qm "Nightly compat of $day"
-            if git -C data push -q origin HEAD:bench-data; then exit 0; fi
-            sleep 10
-          done
-          exit 1
+        run: sh tools/data-branch.sh compat compat.tsv "Nightly compat"
+
+  report:
+    name: The issue
+    needs: compat
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Open, update, or close the issue
         env:
           GH_TOKEN: ${{ github.token }}
@@ -107,6 +104,8 @@ jobs:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
+          git fetch -q origin bench-data
+          git worktree add -q data FETCH_HEAD
           title="Nightly compat: fewer tests pass"
           count=$(python3 -I tools/compat-nightly.py compare --dir data/compat --out body.md)
           issue=$(gh issue list -R "$REPO" --state open --search "in:title \"$title\"" --json number,title \
