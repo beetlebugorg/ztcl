@@ -259,21 +259,36 @@ pub fn confinement(root: ?[]const u8) []const u8 {
     return root orelse "host";
 }
 
+/// True when `text` has no control character, so it can be a field of a
+/// line of the store.
+pub fn storable(text: []const u8) bool {
+    for (text) |c| if (c < 0x20 or c == 0x7f) return false;
+    return true;
+}
+
 /// True when a line of the store `store` gives `bits` to the file of
 /// hash `key` with the confinement `confine`. A line is
 /// `HASH<TAB>NAMES<TAB>CONFINEMENT`: the names of the capabilities with
 /// commas, and the root folder or `host`. The confinement must be the
-/// same.
+/// same. A line with another count of fields or a control character in
+/// a field counts for no file.
 pub fn stored(store: []const u8, key: []const u8, bits: u32, confine: []const u8) bool {
+    if (!storable(confine)) return false;
     var lines = std.mem.splitScalar(u8, store, '\n');
-    while (lines.next()) |raw| {
-        const line = std.mem.trimEnd(u8, raw, "\r");
+    while (lines.next()) |line| {
+        var fields: [3][]const u8 = undefined;
+        var n: usize = 0;
         var f = std.mem.splitScalar(u8, line, '\t');
-        if (!std.mem.eql(u8, f.next() orelse continue, key)) continue;
-        const have = Capability.parse(f.next() orelse continue) orelse continue;
-        if (have & bits != bits) continue;
-        if (!std.mem.eql(u8, f.rest(), confine)) continue;
-        return true;
+        while (f.next()) |x| : (n += 1) {
+            if (n == 3 or !storable(x)) break;
+            fields[n] = x;
+        } else if (n == 3) {
+            if (!std.mem.eql(u8, fields[0], key)) continue;
+            const have = Capability.parse(fields[1]) orelse continue;
+            if (have & bits != bits) continue;
+            if (!std.mem.eql(u8, fields[2], confine)) continue;
+            return true;
+        }
     }
     return false;
 }
@@ -383,4 +398,15 @@ test "the answers and the store" {
     try std.testing.expect(!stored(store, &k2, @backingInt(Capability.thread), "/srv/app"));
     const k3 = hash("/tmp/a.tcl", "#: allow thread\nputs hi\n");
     try std.testing.expect(!stored(store, &k3, @backingInt(Capability.thread), "/srv/app"));
+    // A line of 4 fields, a line with a control character, and a
+    // confinement with a newline count for no file.
+    const forged = try std.fmt.allocPrint(a, "{s}\texec\thost\textra\n{s}\texec\tho\x1bst\n", .{ &k, &k });
+    try std.testing.expect(!stored(forged, &k, @backingInt(Capability.exec), "host"));
+    try std.testing.expect(!stored(forged, &k, @backingInt(Capability.exec), "ho\x1bst"));
+    const two = try storeLine(a, &k, @backingInt(Capability.exec), "x\ny");
+    try std.testing.expect(!stored(two, &k, @backingInt(Capability.exec), "x\ny"));
+    try std.testing.expect(!storable("x\ny") and !storable("a\tb") and storable("/srv/app"));
+    // A line with CR LF ends in a field with a control character.
+    const crlf = try std.fmt.allocPrint(a, "{s}\texec\thost\r\n", .{&k});
+    try std.testing.expect(!stored(crlf, &k, @backingInt(Capability.exec), "host"));
 }
