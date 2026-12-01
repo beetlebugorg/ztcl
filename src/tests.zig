@@ -1447,7 +1447,7 @@ test "the optional commands are absent by default" {
     defer it.deinit();
     // A build with modules has the small `package` by default.
     try std.testing.expect((it.findCommand("package") == null) == (modules.table.len == 0));
-    for ([_][]const u8{ "interp", "clock", "file", "open", "socket", "exec", "pid", "auto_execok", "time", "timerate", "chan", "encoding", "source", "load", "cd", "pwd", "glob", "after", "vwait", "update", "fileevent", "fblocked", "tcl::Bgerror", "ztcl::open", "ztcl::notify", "ztcl::device", "ztcl::location", "ztcl::motion", "ztcl::audio", "ztcl::mac::keychain", "ztcl::mac::defaults", "ztcl::win::registry", "ztcl::win::credential", "ztcl::win::folder" }) |name| {
+    for ([_][]const u8{ "tui::frame", "interp", "clock", "file", "open", "socket", "exec", "pid", "auto_execok", "time", "timerate", "chan", "encoding", "source", "load", "cd", "pwd", "glob", "after", "vwait", "update", "fileevent", "fblocked", "tcl::Bgerror", "ztcl::open", "ztcl::notify", "ztcl::device", "ztcl::location", "ztcl::motion", "ztcl::audio", "ztcl::mac::keychain", "ztcl::mac::defaults", "ztcl::win::registry", "ztcl::win::credential", "ztcl::win::folder" }) |name| {
         try std.testing.expect(it.findCommand(name) == null);
     }
 }
@@ -3482,6 +3482,7 @@ comptime {
     _ = @import("gc_tests.zig");
     _ = @import("testkit.zig");
     _ = @import("observe_tests.zig");
+    _ = @import("tui/cmd_tests.zig");
 }
 
 test "a long source collects, also with the precise roots" {
