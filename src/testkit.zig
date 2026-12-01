@@ -1,5 +1,12 @@
 //! Helpers of the unit tests of several files: the result of a script
-//! as text, and a fake clock of the event loop.
+//! as text, a fake clock of the event loop, and the folders of a test.
+//!
+//! A test that makes a folder in `.zig-cache` passes its script or path
+//! through `own`, which adds the pid of the test program to each name
+//! `ztcl-NAME` after `.zig-cache/` or `.zig-cache ` (the form of `file
+//! join`). Two test programs of one tree at the same time then use
+//! their own folders: with one name, the start of a test in one deleted
+//! the folder of the other.
 //!
 //! `eval` prints the script and its error when the script fails, so the
 //! log of a failed test shows which script failed. The fake clock starts
@@ -19,6 +26,53 @@ pub fn eval(it: *Interp, script: []const u8) ![]const u8 {
         return e;
     };
     return it.str(v);
+}
+
+/// The id of the test program.
+pub fn pid() u32 {
+    if (@import("builtin").os.tag == .windows) return GetCurrentProcessId();
+    if (@import("builtin").os.tag == .wasi) return 0;
+    return @intCast(@import("sys.zig").os.getpid());
+}
+extern "kernel32" fn GetCurrentProcessId() callconv(.winapi) u32;
+
+/// `text` with the pid of the test program after each folder name
+/// `ztcl-NAME` of `.zig-cache`, in memory of `a`.
+pub fn own(a: std.mem.Allocator, text: []const u8) std.mem.Allocator.Error![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var i: usize = 0;
+    while (i < text.len) {
+        const at = std.mem.indexOfPos(u8, text, i, ".zig-cache") orelse break;
+        var j = at + ".zig-cache".len;
+        if (j < text.len and (text[j] == '/' or text[j] == ' ') and std.mem.startsWith(u8, text[j + 1 ..], "ztcl-")) {
+            j += 1;
+            while (j < text.len and (std.ascii.isAlphanumeric(text[j]) or text[j] == '-' or text[j] == '_')) j += 1;
+            try out.appendSlice(a, text[i..j]);
+            try out.print(a, "-{d}", .{pid()});
+        } else try out.appendSlice(a, text[i..j]);
+        i = j;
+    }
+    try out.appendSlice(a, text[i..]);
+    return out.toOwnedSlice(a);
+}
+
+/// Deletes the folder `.zig-cache/NAME-PID` of `own`, with its content.
+pub fn removeOwn(comptime name: []const u8) void {
+    var h: Interp = undefined;
+    h.init(std.heap.page_allocator) catch return;
+    defer h.deinit();
+    h.allow(@backingInt(@import("caps.zig").Capability.file)) catch return;
+    @import("fsroot.zig").setHost(&h) catch return;
+    const script = own(h.alloc(), "file delete -force .zig-cache/" ++ name) catch return;
+    _ = h.eval(script) catch {};
+}
+
+test "own adds the pid to each folder of .zig-cache" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const want = try std.fmt.allocPrint(a, "file delete .zig-cache/ztcl-x-{d}/a.txt; file join .zig-cache ztcl-y_2-{d}; .zig-cache/tmp/k", .{ pid(), pid() });
+    try std.testing.expectEqualStrings(want, try own(a, "file delete .zig-cache/ztcl-x/a.txt; file join .zig-cache ztcl-y_2; .zig-cache/tmp/k"));
 }
 
 /// The time of the fake clock, in microseconds.

@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const tcl = @import("ztcl.zig");
+const testkit = @import("testkit.zig");
 
 test "fsroot: the absolute host paths of host mode, for POSIX and Windows" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
@@ -35,7 +36,7 @@ test "fsroot: host mode uses the real paths of the host, and a root ends it" {
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
     try tcl.fsroot.setHost(&it);
-    const v = try it.eval(
+    const v = try it.eval(try testkit.own(it.alloc(),
         \\set d [file join [pwd] .zig-cache ztcl-host-test]
         \\file delete -force $d
         \\file mkdir $d/sub
@@ -49,7 +50,7 @@ test "fsroot: host mode uses the real paths of the host, and a root ends it" {
         \\cd ..
         \\file delete -force $d
         \\lappend r [file exists $d]
-    );
+    ));
     try std.testing.expectEqualStrings("hello sub/a.txt 1 1 1 1 0", try it.str(v));
     // A root after host mode puts the interpreter in the jail again.
     try tcl.fsroot.setRoot(&it, ".");
@@ -85,28 +86,28 @@ test "ztcl::open gives a URL or the host path of a file to the opener" {
     if (comptime !tcl.fsroot.supported or @import("builtin").os.tag == .wasi) return;
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
     try tcl.fsroot.setHost(&it);
-    _ = try it.eval(
+    _ = try it.eval(try testkit.own(it.alloc(),
         \\set d [file join [pwd] .zig-cache ztcl-open-test]
         \\file delete -force $d
         \\file mkdir $d/sub
         \\file mkdir $d/sub/Tool.app
         \\foreach n {a.txt b.EXE c.ps1 d.command} { set f [open $d/sub/$n w]; close $f }
-    );
+    ));
     // In host mode the opener gets the normal host path.
     _ = try it.eval("ztcl::open $d/sub/../sub/a.txt");
-    try std.testing.expect(std.mem.endsWith(u8, launched, "/ztcl-open-test/sub/a.txt"));
+    try std.testing.expect(std.mem.endsWith(u8, launched, try testkit.own(it.alloc(), "/.zig-cache/ztcl-open-test/sub/a.txt")));
     if (@import("builtin").os.tag != .windows and @import("builtin").os.tag != .macos) {
         // Only Windows and macOS have the host path of a file in the jail.
         _ = try it.eval("file delete -force $d");
         return;
     }
-    try tcl.fsroot.setRoot(&it, ".zig-cache/ztcl-open-test");
+    try tcl.fsroot.setRoot(&it, try testkit.own(it.alloc(), ".zig-cache/ztcl-open-test"));
     launched = "";
     _ = try it.eval("ztcl::open sub/../sub/a.txt");
-    try std.testing.expect(std.mem.endsWith(u8, launched, "/ztcl-open-test/sub/a.txt"));
+    try std.testing.expect(std.mem.endsWith(u8, launched, try testkit.own(it.alloc(), "/.zig-cache/ztcl-open-test/sub/a.txt")));
     try std.testing.expect(launched[0] == '/' or launched[1] == ':');
     _ = try it.eval("ztcl::open sub");
-    try std.testing.expect(std.mem.endsWith(u8, launched, "/ztcl-open-test/sub"));
+    try std.testing.expect(std.mem.endsWith(u8, launched, try testkit.own(it.alloc(), "/.zig-cache/ztcl-open-test/sub")));
     if (@import("builtin").os.tag == .windows) {
         try std.testing.expectEqualStrings("{ZTCL OPEN BLOCKED} {ZTCL OPEN BLOCKED} {POSIX ENOENT {no such file or directory}}", try it.str(try it.eval(
             \\set r {}
@@ -124,7 +125,7 @@ test "ztcl::open gives a URL or the host path of a file to the opener" {
     // The jail holds: a path out of the root is an error.
     try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {ztcl::open ../../build.zig}")));
     try tcl.fsroot.setHost(&it);
-    _ = try it.eval("file delete -force [file join [pwd] .zig-cache ztcl-open-test]");
+    _ = try it.eval(try testkit.own(it.alloc(), "file delete -force [file join [pwd] .zig-cache ztcl-open-test]"));
 }
 
 test "ztcl::open: the scheme of a URL, and the blocked file types" {

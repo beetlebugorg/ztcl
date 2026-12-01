@@ -7,6 +7,7 @@
 
 const std = @import("std");
 const tcl = @import("ztcl.zig");
+const testkit = @import("testkit.zig");
 
 test "ztcl::vm on Windows: a guest boots, and vsock and exec reach its agent" {
     const builtin = @import("builtin");
@@ -229,8 +230,9 @@ test "ztcl::vm: the capability, the jail of its paths, and the limits" {
 
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
     try tcl.fsroot.setHost(&it);
-    _ = try it.eval("file mkdir .zig-cache/ztcl-vm-test/share; close [open .zig-cache/ztcl-vm-test/Image w]");
-    try tcl.fsroot.setRoot(&it, ".zig-cache/ztcl-vm-test");
+    _ = try it.eval(try testkit.own(it.alloc(), "file mkdir .zig-cache/ztcl-vm-test/share; close [open .zig-cache/ztcl-vm-test/Image w]"));
+    try tcl.fsroot.setRoot(&it, try testkit.own(it.alloc(), ".zig-cache/ztcl-vm-test"));
+    defer testkit.removeOwn("ztcl-vm-test");
     try std.testing.expectEqualStrings("POSIX EACCES {permission denied}", try it.str(try it.eval("catch {ztcl::vm create -kernel ../../build.zig}; set ::errorCode")));
     if (on_kvm or on_whp) {
         {

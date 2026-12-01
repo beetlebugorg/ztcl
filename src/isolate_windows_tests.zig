@@ -9,6 +9,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const tcl = @import("ztcl.zig");
+const testkit = @import("testkit.zig");
 const iso = @import("isolate_windows.zig");
 const t = std.testing;
 
@@ -34,7 +35,7 @@ fn start(exe: []const u8, s: iso.Spawn) !iso.Child {
 /// The full path of the runner, or null when it is not built.
 fn runner(it: *tcl.Interp) !?[]const u8 {
     const v = try ev(it, "expr {[info exists ::env(ZTCL_RUNNER)] ? $::env(ZTCL_RUNNER) : [file normalize zig-out/bin/ztcl.exe]}");
-    if (!std.mem.eql(u8, try ev(it, try std.fmt.allocPrint(it.alloc(), "file exists {{{s}}}", .{v})), "1")) return null;
+    if (!std.mem.eql(u8, try ev(it, try testkit.own(it.alloc(), try std.fmt.allocPrint(it.alloc(), "file exists {{{s}}}", .{v}))), "1")) return null;
     return try it.alloc().dupe(u8, v);
 }
 

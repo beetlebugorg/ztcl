@@ -7,6 +7,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const tcl = @import("ztcl.zig");
+const testkit = @import("testkit.zig");
 const pw = @import("proc_windows.zig");
 const t = std.testing;
 
@@ -89,9 +90,12 @@ test "exec on Windows: the allowlist, batch files, and the PATH" {
     try t.expectEqualStrings("ZTCL EXEC DENIED", try ev(&it, "catch {exec relative/cmd.exe}; set ::errorCode"));
     it.exec_host.allow = null;
     // A batch file is refused before any process starts.
-    const dir = ".zig-cache/ztcl-exec-test";
+    const dir = try testkit.own(t.allocator, ".zig-cache/ztcl-exec-test");
+    defer t.allocator.free(dir);
+    const bat = try std.fmt.allocPrint(t.allocator, "{s}/x.bat", .{dir});
+    defer t.allocator.free(bat);
     std.Io.Dir.cwd().createDirPath(t.io, dir) catch {};
-    try std.Io.Dir.cwd().writeFile(t.io, .{ .sub_path = dir ++ "/x.bat", .data = "@echo hi\r\n" });
+    try std.Io.Dir.cwd().writeFile(t.io, .{ .sub_path = bat, .data = "@echo hi\r\n" });
     defer std.Io.Dir.cwd().deleteTree(t.io, dir) catch {};
     const full = try std.process.currentPathAlloc(t.io, t.allocator);
     defer t.allocator.free(full);
