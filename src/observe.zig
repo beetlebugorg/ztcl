@@ -327,18 +327,45 @@ pub const Service = struct {
     }
 };
 
+/// A JSON string of `text`: each C0 control, DEL, and C1 control as an
+/// escape, and U+FFFD for a byte that is not UTF-8, so the line is valid
+/// JSON with no raw control code for the terminal of a client.
 fn jsonStr(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {
     try w.writeByte('"');
-    for (text) |c| switch (c) {
-        '"' => try w.writeAll("\\\""),
-        '\\' => try w.writeAll("\\\\"),
-        '\n' => try w.writeAll("\\n"),
-        '\r' => try w.writeAll("\\r"),
-        '\t' => try w.writeAll("\\t"),
-        0...8, 11, 12, 14...0x1f => try w.print("\\u{x:0>4}", .{c}),
-        else => try w.writeByte(c),
-    };
+    var i: usize = 0;
+    while (i < text.len) {
+        const c = text[i];
+        if (c < 0x80) {
+            switch (c) {
+                '"' => try w.writeAll("\\\""),
+                '\\' => try w.writeAll("\\\\"),
+                '\n' => try w.writeAll("\\n"),
+                '\r' => try w.writeAll("\\r"),
+                '\t' => try w.writeAll("\\t"),
+                0...8, 11, 12, 14...0x1f, 0x7f => try w.print("\\u{x:0>4}", .{c}),
+                else => try w.writeByte(c),
+            }
+            i += 1;
+            continue;
+        }
+        const len = std.unicode.utf8ByteSequenceLength(c) catch 0;
+        const cp: ?u21 = if (len > 0 and i + len <= text.len) std.unicode.utf8Decode(text[i..][0..len]) catch null else null;
+        if (cp) |u| {
+            if (u <= 0x9f) try w.print("\\u{x:0>4}", .{u}) else try w.writeAll(text[i..][0..len]);
+            i += len;
+        } else {
+            try w.writeAll("\\ufffd");
+            i += 1;
+        }
+    }
     try w.writeByte('"');
+}
+
+test "observe: a string of the service is JSON with no control code" {
+    var buf: [128]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    try jsonStr(&w, "a\x1b[2J\x7f\xc2\x9b\xe2\x82\xac\xff\"");
+    try std.testing.expectEqualStrings("\"a\\u001b[2J\\u007f\\u009b\xe2\x82\xac\\ufffd\\\"\"", w.buffered());
 }
 
 /// The state of one client: its line buffer and its subscription.
@@ -620,14 +647,47 @@ fn validSection(name: []const u8) bool {
     return true;
 }
 
-pub const ClientError = error{ NoService, BadToken, Protocol, OutOfMemory };
+/// The error of a client. Unsafe: the folder of a default address, or the
+/// socket or pipe, belongs to another user.
+pub const ClientError = error{ NoService, BadToken, Protocol, Unsafe, OutOfMemory };
+
+/// The longest reply line that a client reads. A longer reply, or bytes
+/// with no end of line past it, is error.Protocol.
+pub const max_reply = 4 << 20;
+
+/// The folder to check for `addr` when it is the default address of a
+/// process (`defaultAddress`): the folder of the socket on Linux and
+/// macOS, and the folder of the token on Windows. Null for an address of
+/// the person's choice.
+fn defaultFolder(a: Allocator, addr: []const u8, env: *const fn ([]const u8) ?[]const u8) Allocator.Error!?[]const u8 {
+    const win = builtin.os.tag == .windows;
+    const base = if (win) std.fs.path.basenameWindows(addr) else std.fs.path.basenamePosix(addr);
+    const head = if (win) "ztcl-observe-" else "observe-";
+    const tail = if (win) "" else ".sock";
+    if (!std.mem.startsWith(u8, base, head) or !std.mem.endsWith(u8, base, tail) or base.len <= head.len + tail.len) return null;
+    const pid = std.fmt.parseInt(u32, base[head.len .. base.len - tail.len], 10) catch return null;
+    if (!std.mem.eql(u8, try defaultAddress(a, pid, env), addr)) return null;
+    if (win) return std.fs.path.dirnameWindows(try tokenPath(a, addr, env));
+    return std.fs.path.dirnamePosix(addr);
+}
+
+/// Checks the folder of `addr` when it is a default address: a folder
+/// of the user, as the service makes it, before a client reads the token
+/// there.
+pub fn checkAddress(a: Allocator, addr: []const u8, env: *const fn ([]const u8) ?[]const u8) ClientError!void {
+    const dir = (try defaultFolder(a, addr, env)) orelse return;
+    localsock.checkDir(dir) catch |e| return if (e == error.Unsafe) error.Unsafe else error.NoService;
+}
 
 /// Connects to the service at `addr`, sends the token of the file next
-/// to it, and gives the line of one snapshot.
+/// to it, and gives the line of one snapshot. The folder of a default
+/// address and the user of the socket or pipe are checked before the
+/// token goes out.
 pub fn snapshotOf(a: Allocator, addr: []const u8, env: *const fn ([]const u8) ?[]const u8) ClientError![]u8 {
+    try checkAddress(a, addr, env);
     var tbuf: [128]u8 = undefined;
     const token = localsock.readSecret(try tokenPath(a, addr, env), &tbuf) catch return error.NoService;
-    var c = localsock.connect(addr) catch return error.NoService;
+    var c = localsock.connect(addr) catch |e| return if (e == error.Unsafe) error.Unsafe else error.NoService;
     defer c.close();
     const first = std.fmt.allocPrint(a, "{{\"token\":\"{s}\"}}\n{{\"id\":1,\"op\":\"snapshot\"}}\n", .{std.mem.trim(u8, token, " \r\n")}) catch return error.OutOfMemory;
     localsock.writeAll(&c, first) catch return error.NoService;
@@ -640,7 +700,9 @@ pub fn snapshotOf(a: Allocator, addr: []const u8, env: *const fn ([]const u8) ?[
         const n = c.read(buf.unusedCapacitySlice()) catch return error.Protocol;
         if (n == 0) return if (lines == 0) error.BadToken else error.Protocol;
         buf.items.len += n;
+        if (std.mem.indexOfScalarPos(u8, buf.items, start_at, '\n') == null and buf.items.len - start_at > max_reply) return error.Protocol;
         while (std.mem.indexOfScalarPos(u8, buf.items, start_at, '\n')) |end| {
+            if (end - start_at > max_reply) return error.Protocol;
             const line = buf.items[start_at..end];
             start_at = end + 1;
             lines += 1;

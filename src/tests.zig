@@ -3490,6 +3490,7 @@ comptime {
     _ = @import("gc_tests.zig");
     _ = @import("testkit.zig");
     _ = @import("observe_tests.zig");
+    if (@import("builtin").os.tag == .windows) _ = @import("localsock_windows.zig");
     _ = @import("tui/cmd_tests.zig");
 }
 

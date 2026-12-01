@@ -105,15 +105,29 @@ pub const Screen = struct {
     }
 
     /// Writes `text` from column `x` of row `y`, cut at the right edge.
-    /// Gives the count of columns written.
+    /// Gives the count of columns written. A C0 control, DEL, or C1
+    /// control is a space, and a byte that is not UTF-8 is U+FFFD: the
+    /// text can come from another program, and a cell goes to the
+    /// terminal as it is.
     pub fn put(s: *Screen, x: u16, y: u16, text: []const u8, style: Style) u16 {
         if (y >= s.h) return 0;
         var col = x;
-        var view = std.unicode.Utf8View.initUnchecked(text);
-        var codes = view.iterator();
-        while (codes.nextCodepoint()) |c| {
+        var i: usize = 0;
+        while (i < text.len) {
             if (col >= s.w) break;
-            s.cells[@as(usize, y) * s.w + col] = .{ .ch = if (c < 0x20) ' ' else c, .style = style };
+            var c: u21 = 0xfffd;
+            var len: usize = 1;
+            if (std.unicode.utf8ByteSequenceLength(text[i])) |n| {
+                if (i + n <= text.len) {
+                    if (std.unicode.utf8Decode(text[i..][0..n])) |d| {
+                        c = d;
+                        len = n;
+                    } else |_| {}
+                }
+            } else |_| {}
+            i += len;
+            const control = c < 0x20 or (c >= 0x7f and c <= 0x9f);
+            s.cells[@as(usize, y) * s.w + col] = .{ .ch = if (control) ' ' else c, .style = style };
             col += 1;
         }
         return col - x;
@@ -439,4 +453,14 @@ test "the depths of a color, ASCII, text, and a picture" {
     try s.svg(&out.writer, Theme.dark);
     try std.testing.expect(std.mem.indexOf(u8, out.written(), "fill=\"#3366cc\" textLength=\"27\" lengthAdjust=\"spacingAndGlyphs\">a&lt;b</text>") != null);
     try std.testing.expect(std.mem.indexOf(u8, out.written(), "fill=\"#1d1c1a\"") != null);
+}
+
+test "a control code of the text is a space, and a byte that is not UTF-8 is U+FFFD" {
+    var s = try Screen.init(std.testing.allocator, 16, 1);
+    defer s.deinit();
+    // ESC, DEL, the C1 code CSI (U+009B), a lone byte, and a cut sequence.
+    const n = s.put(0, 0, "a\x1bb\x7fc\xc2\x9bd\xffe\xe2\x82", .{});
+    try std.testing.expectEqual(@as(u16, 11), n);
+    const want = [_]u21{ 'a', ' ', 'b', ' ', 'c', ' ', 'd', 0xfffd, 'e', 0xfffd, 0xfffd };
+    for (want, 0..) |c, i| try std.testing.expectEqual(c, s.at(@intCast(i), 0).?.ch);
 }

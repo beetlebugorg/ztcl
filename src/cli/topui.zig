@@ -46,6 +46,7 @@ const builtin = @import("builtin");
 const tui = @import("../tui/screen.zig");
 const keys = @import("../shell/keys.zig");
 const localsock = @import("../localsock.zig");
+const observe = @import("../observe.zig");
 const Screen = tui.Screen;
 const Style = tui.Style;
 
@@ -1487,7 +1488,17 @@ pub fn run(gpa: std.mem.Allocator, address: []const u8, token: []const u8, o: Op
                 break;
             }
             try line_buf.appendSlice(gpa, rb[0..n]);
+            // A reply longer than the limit of a client ends the link.
+            const first_end = std.mem.indexOfScalar(u8, line_buf.items, '\n') orelse line_buf.items.len;
+            if (first_end > observe.max_reply) {
+                p.link = .ended;
+                c.close();
+                conn = null;
+                dirty = true;
+                break;
+            }
             while (std.mem.indexOfScalar(u8, line_buf.items, '\n')) |end| {
+                if (end > observe.max_reply) break;
                 _ = arena.reset(.retain_capacity);
                 p.feed(arena.allocator(), line_buf.items[0..end], now);
                 std.mem.copyForwards(u8, line_buf.items, line_buf.items[end + 1 ..]);
