@@ -1,5 +1,5 @@
 # The test of `ztcl::vm -net nat` on the Windows Hypervisor Platform: the
-# checks of the network of test-kvm.tcl. Run it in a folder with the
+# checks of the network of test-kvm.tcl, and the count of CPUs. Run it in a folder with the
 # kernel of the guest (bzImage, with virtio-net) and the initramfs of
 # pack.sh (agent.cpio):
 #   ztcl --allow vm,socket,file,channels,clock,event,thread test-whp-net.tcl
@@ -64,6 +64,12 @@ check "netlog: a TCP connection and its bytes" [expr {[lsearch $log "*event clos
 check "netlog: empty after a take" [ztcl::vm netlog $vm] {}
 ztcl::vm delete $vm
 check "net: a bad network" [catch {ztcl::vm create {*}$boot -net tap}] 1
+# The monitor runs one vCPU: -cpus 2 gives a guest of one CPU.
+set vm [ztcl::vm create {*}$boot -cpus 2]
+ztcl::vm start $vm
+check "cpus: -cpus 2 gives one CPU" [run $vm {/bin/busybox nproc}] "1
+"
+ztcl::vm delete $vm
 check "net: -allow needs -net nat" [catch {ztcl::vm create {*}$boot -allow 127.0.0.1}] 1
 check "net: no netlog with no -net nat" [catch {ztcl::vm netlog [ztcl::vm create {*}$boot]} m] 1
 

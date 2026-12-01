@@ -3619,8 +3619,11 @@ const win = if (on_whp) struct {
             if (std.mem.eql(u8, opt, "-image")) {
                 image = try it.str(v);
             } else if (std.mem.eql(u8, opt, "-cpus")) {
-                cpus = try limit(it, v, "CPU count", host.max_cpus);
-                if (cpus != 1) return it.failCode("ZTCL VM LIMIT", "a guest on Windows has one CPU in this version", .{});
+                // The monitor of this version runs one vCPU: a count of more
+                // gives a guest of one CPU, so a script of each host runs
+                // here too (docs/modules/vm.md, -cpus).
+                _ = try limit(it, v, "CPU count", host.max_cpus);
+                cpus = 1;
             } else if (std.mem.eql(u8, opt, "-memory")) {
                 memory_mb = try limit(it, v, "memory in MB", host.max_memory_mb);
             } else if (std.mem.eql(u8, opt, "-kernel")) {
