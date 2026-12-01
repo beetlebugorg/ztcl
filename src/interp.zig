@@ -1136,6 +1136,8 @@ pub const Interp = struct {
     oo: ?*anyopaque = null,
     /// The terminals of the module `ztcl::vt` (`vt.State`).
     vt_state: ?*anyopaque = null,
+    /// The widgets and the bindings of `tui::` (`tui/cmd.zig`), or null.
+    tui_state: ?*anyopaque = null,
     /// The store of `ztcl::wasm` (`wasmrt/cmd.zig`), or null.
     wasm_state: ?*anyopaque = null,
     /// The documents of `ztcl::pdf` (`typeset/cmd.zig`), or null.
@@ -1470,6 +1472,7 @@ pub const Interp = struct {
         @import("watch.zig").closeAll(it);
         @import("device.zig").closeAll(it);
         if (comptime @import("build_options").mod_vt) @import("vt.zig").closeAll(it);
+        if (comptime features.on("tui")) @import("tui/cmd.zig").closeAll(it);
         if (comptime @import("build_options").mod_typeset and !@import("builtin").cpu.arch.isWasm()) @import("typeset/cmd.zig").closeAll(it);
         if (comptime @import("build_options").mod_wasmrt and @import("fsroot.zig").supported and !@import("builtin").cpu.arch.isWasm()) @import("wasmrt/cmd.zig").closeAll(it);
         @import("microvm.zig").closeAll(it);
@@ -1747,6 +1750,7 @@ pub const Interp = struct {
         if ((comptime features.on("defaults")) and (new & @backingInt(Capability.defaults) != 0)) try @import("mac.zig").registerDefaults(it);
         if ((comptime features.on("notify")) and (new & @backingInt(Capability.notify) != 0)) try @import("notify.zig").register(it);
         if ((comptime features.on("device")) and (new & @backingInt(Capability.device) != 0)) try @import("device.zig").register(it);
+        if ((comptime features.on("tui")) and (new & @backingInt(Capability.tui) != 0)) try @import("tui/cmd.zig").register(it);
         if ((comptime features.on("location")) and (new & @backingInt(Capability.location) != 0)) try @import("location.zig").register(it);
         if ((comptime features.on("motion")) and (new & @backingInt(Capability.sensors) != 0)) try @import("motion.zig").register(it);
         if ((comptime features.on("audio")) and (new & @backingInt(Capability.audio) != 0)) try @import("audio.zig").register(it);
@@ -1812,6 +1816,7 @@ pub const Interp = struct {
         @import("watch.zig").closeAll(it);
         @import("device.zig").closeAll(it);
         if (comptime @import("build_options").mod_vt) @import("vt.zig").closeAll(it);
+        if (comptime features.on("tui")) @import("tui/cmd.zig").closeAll(it);
         if (comptime @import("build_options").mod_typeset and !@import("builtin").cpu.arch.isWasm()) @import("typeset/cmd.zig").closeAll(it);
         if (comptime @import("build_options").mod_wasmrt and @import("fsroot.zig").supported and !@import("builtin").cpu.arch.isWasm()) @import("wasmrt/cmd.zig").closeAll(it);
         @import("microvm.zig").closeAll(it);
