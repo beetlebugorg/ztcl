@@ -1595,9 +1595,9 @@ sub: ztcl::agent post URL HEADERS BODY | Sends one HTTP/1.1 POST of a JSON body.
 syn: ztcl::audio SUBCOMMAND ?ARG ...?
 does: Plays sounds on a phone, sets its audio session, and runs the audio engine.
 ex: ztcl::audio session => ambient
+ex: ztcl::audio tempo $m 90; ztcl::audio cget $m -tempo => 90
 ex: ztcl::audio stop audio7 => 
 ex: ztcl::audio stop voice7 => 
-ex: catch {ztcl::audio volume audio4} msg; set msg => no sound "audio4"
 sub: ztcl::audio session ?KIND? | Gives or sets the audio session.
 sub: ztcl::audio play FILE ?OPTION VALUE ...? | Plays a sound.
 sub: ztcl::audio play -data BYTES ?OPTION VALUE ...? | Plays a sound.
