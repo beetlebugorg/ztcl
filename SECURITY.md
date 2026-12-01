@@ -61,6 +61,7 @@ Each capability is off in a new interpreter, in the library, in the WebAssembly 
 | `location` | `ztcl::location`: the position of a phone, from the host of the embedder. The user's permission of the OS comes first. | Off |
 | `sensors` | `ztcl::motion`: the accelerometer, the gyroscope, the rotation, and the heading of a phone, from the host of the embedder. | Off |
 | `audio` | `ztcl::audio`: the sounds and the audio session of a phone, from the host of the embedder, and the audio engine, whose device `offline` reaches no host. A sound file also needs `channels`. | Off |
+| `tui` | `tui::`: widgets of Tk in a grid of cells. The real terminal of a later stage reads the keys and writes the terminal of the process. | Off |
 | `vm` | `ztcl::vm`, `exec -isolation vm`, and `thread::create -isolation vm`. | Off |
 | `vm_downgrade` | `-allow-downgrade` of `ztcl::vm image install` and `image fetch`. | Off |
 | `cext` | `load` of Tcl C packages, in a build with `-Dcext`. The code of a package is not sandboxed. | Off |

@@ -1007,6 +1007,32 @@ sub: tcl::OptParse DESCRIPTION ARGLIST | Parses a list of words with a descripti
 sub: tcl::OptKeyDelete KEY | Removes a kept description.
 sub: tcl::OptKeyError PREFIX KEY | Gives an error with a text and the table of the items of a description.
 sub: tcl::OptProcArgGiven NAME | In a proc of tcl::OptProc, tells whether the call gave a flag or a parameter.
+== tui::bind
+syn: tui::bind TAG ?SEQUENCE? ?SCRIPT?
+== tui::button
+syn: tui::button PATH ?-option value ...?
+== tui::click
+syn: tui::click X Y ?BUTTON?
+== tui::configure
+syn: tui::configure ?-size {COLS ROWS}?
+== tui::destroy
+syn: tui::destroy ?PATH ...?
+== tui::focus
+syn: tui::focus ?PATH?
+== tui::frame
+syn: tui::frame PATH ?-option value ...?
+== tui::label
+syn: tui::label PATH ?-option value ...?
+== tui::pack
+syn: tui::pack PATH ?PATH ...? ?-option value ...?
+== tui::send
+syn: tui::send KEYS
+== tui::snapshot
+syn: tui::snapshot ?-text|-svg? ?-theme dark|light?
+== tui::update
+syn: tui::update
+== tui::winfo
+syn: tui::winfo OPTION PATH
 == ztcl::agent
 syn: ztcl::agent SUBCOMMAND ?ARG ...?
 sub: ztcl::agent run ?-option value ...? | Runs the loop of the model and gives a dict of the result, the log, and the counts.
