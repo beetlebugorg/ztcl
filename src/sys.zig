@@ -122,6 +122,10 @@ const darwin = struct {
         return ret(c.renameat(from, old, to, new));
     }
 
+    pub fn fchmod(fd: i32, mode: c.mode_t) usize {
+        return ret(c.fchmod(fd, mode));
+    }
+
     pub fn symlinkat(target: [*:0]const u8, dir: i32, path: [*:0]const u8) usize {
         return ret(c.symlinkat(target, dir, path));
     }

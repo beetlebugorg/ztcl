@@ -106,6 +106,20 @@ ztcl::vm exec $vm /bin/busybox uname -m
 
 The store is a folder of the user: `ZTCL_VM_IMAGES`, or `~/Library/Application Support/ztcl/vm-images` on macOS, `$XDG_DATA_HOME/ztcl/vm-images` (`~/.local/share/...`) on Linux, and `%LOCALAPPDATA%\ztcl\vm-images` on Windows. `create -image` works on macOS and on Windows. On Windows the monitor reads the kernel and the initramfs through the store into memory, and checks the SHA-256 of those bytes. A script names an image, never a path of the store.
 
+## Programs of a vendor
+
+A guest on a host that is not Linux cannot run the programs of the host, so a harness that needs a program of a vendor, such as Claude Code for the level `vm` of `ztk code claude`, gets the build of musl of the vendor into the store, checked, and gives the guest its folder as a read-only share. The image has the C library musl and bash on its tools disk ([vm-image.md](../dev/vm-image.md)). ztcl ships none of the program.
+
+```tcl
+set p [ztcl::vm program fetch claude-code]   ;# status installed|current version 2.1.333 dir ... file claude
+ztcl::vm create -image ztcl-guest -share [list [dict get $p dir] /opt/claude]
+```
+
+- `program fetch NAME ?-version V? ?-arch arm64|x86_64?` gives the program, and downloads it when the store does not have it: the signed manifest of the version from the vendor, its OpenPGP check with the key of the vendor that ztcl has built in, the entry of the build `linux-ARCH-musl`, whose version must equal `V`, then the program, at most the size of its entry and at most 512 MB, into a folder of the store. The SHA-256 and the size of the file must equal the entry; then the file gets the mode `r-x------` and its folder moves into the store with one rename, so no program runs a file before its check. It gives a dict: `status` (`installed`, or `current` when the store had it, with no download), `version`, `dir` (the folder of the host), and `file`. The version is pinned in each release of ztcl (2.1.333 in this one); `-version` asks for another. It needs the capability `socket` and the download of the runner (`-Dvm-fetch`), as `image fetch`. The URL of the vendor is built in, so it needs no rule of the network policy.
+- `program path NAME ?-version V? ?-arch A?` gives the same dict for a program that the store has, with no download, or the error `ZTCL VM PROGRAM MISSING`.
+
+`NAME` is `claude-code` in this version: `https://downloads.claude.ai/claude-code-releases/`, the key with the fingerprint `31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE` of its setup page. The check has no expiry and no revocation of the key: a new key of the vendor comes with a new release of ztcl. The program keeps the license of its vendor.
+
 ## Snapshots
 
 On Linux with KVM, `snapshot` writes the state of a guest to a file: the registers of each vCPU, the interrupt controllers, the clock, the state of each virtio device and of its queues, and the memory of the guest. A running guest pauses for the snapshot and then runs again. It gives the bytes of guest memory in the file. Only the pages that are not all zero go in the file, so the file is sparse.
@@ -183,6 +197,10 @@ A start of a guest with 1 CPU and 64 MB is about 100 ms on an M1 Mac, and 86 ms 
 | `ZTCL VM IMAGE HASH` | `a file of the image does not have the SHA-256 of its manifest` |
 | `ZTCL VM IMAGE MISSING` | `the image has no files for arm64` |
 | `ZTCL VM FETCH` | `the download of https://.../manifest.json failed: Status` |
+| `ZTCL VM PROGRAM NAME`, `VERSION`, `ARCH` | A bad argument of `program`, or a signed manifest of another version than the one asked for |
+| `ZTCL VM PROGRAM SIGNATURE` | The manifest is not signed by the key of the vendor |
+| `ZTCL VM PROGRAM MANIFEST`, `SIZE`, `HASH` | The signed manifest has no build for the architecture, the program is larger than the limit, or its bytes do not match the manifest |
+| `ZTCL VM PROGRAM MISSING` | `program path` of a program that the store does not have |
 | `ZTCL VM NONET` | `ztcl::vm image fetch needs the socket capability`, `-net nat needs the socket capability`, and `the guest vm1 has no -net nat` for `netlog` |
 | `ZTCL VM IMAGE NAME` | `no image named "x" in the store: install it with ztcl::vm image install` |
 | `ZTCL VM FRAMEWORK` | The text of the framework, such as for a kernel file that it cannot boot |
