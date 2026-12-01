@@ -779,6 +779,8 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = .ReleaseSafe,
     }) });
+    // src/jit/mem.zig reads the option jit_space of build_options.
+    wspec.root_module.addOptions("build_options", gc_options);
     const wspec_run = b.addRunArtifact(wspec);
     wspec_run.addPassthruArgs();
     b.step("wasm-spec", "Run the spec tests of the wasm engine: zig build wasm-spec -- FILE.json...").dependOn(&wspec_run.step);
@@ -788,6 +790,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = .ReleaseSafe,
     }) });
+    wfuzz.root_module.addOptions("build_options", gc_options);
     const wfuzz_run = b.addRunArtifact(wfuzz);
     wfuzz_run.addPassthruArgs();
     b.step("wasm-fuzz", "Compare the wasm JIT with the interpreter on random modules: zig build wasm-fuzz -- ?-seed N? ?-count N?").dependOn(&wfuzz_run.step);
