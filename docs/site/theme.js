@@ -77,3 +77,16 @@ function start() {
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
 else start();
+
+// The project switcher in the header closes on an outside click and on Escape.
+const openMenu = () => document.querySelector("details.bb-switch[open]");
+document.addEventListener("click", (e) => {
+  const d = openMenu();
+  if (d && !d.contains(e.target)) d.removeAttribute("open");
+});
+document.addEventListener("keydown", (e) => {
+  const d = openMenu();
+  if (e.key !== "Escape" || !d) return;
+  d.removeAttribute("open");
+  d.querySelector("summary").focus();
+});
