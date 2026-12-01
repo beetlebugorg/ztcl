@@ -72,32 +72,7 @@ pub fn address(a: std.mem.Allocator, target: []const u8, env: *const fn ([]const
 
 /// Connects, sends the token, and gives the line of the snapshot.
 pub fn snapshot(a: std.mem.Allocator, addr: []const u8, env: *const fn ([]const u8) ?[]const u8) Error![]u8 {
-    var tbuf: [128]u8 = undefined;
-    const token = localsock.readSecret(try observe.tokenPath(a, addr, env), &tbuf) catch return error.NoService;
-    var c = localsock.connect(addr) catch return error.NoService;
-    defer c.close();
-    const first = std.fmt.allocPrint(a, "{{\"token\":\"{s}\"}}\n{{\"id\":1,\"op\":\"snapshot\"}}\n", .{std.mem.trim(u8, token, " \r\n")}) catch return error.OutOfMemory;
-    localsock.writeAll(&c, first) catch return error.NoService;
-    var buf: std.ArrayList(u8) = .empty;
-    var lines: usize = 0;
-    var start: usize = 0;
-    while (true) {
-        if (!c.wait(5000)) return error.Protocol;
-        try buf.ensureUnusedCapacity(a, 16 << 10);
-        const n = c.read(buf.unusedCapacitySlice()) catch return error.Protocol;
-        if (n == 0) return if (lines == 0) error.BadToken else error.Protocol;
-        buf.items.len += n;
-        while (std.mem.indexOfScalarPos(u8, buf.items, start, '\n')) |end| {
-            const line = buf.items[start..end];
-            start = end + 1;
-            lines += 1;
-            if (lines == 1) {
-                if (!std.mem.startsWith(u8, line, "{\"hello\":")) return error.Protocol;
-                continue;
-            }
-            return a.dupe(u8, line);
-        }
-    }
+    return observe.snapshotOf(a, addr, env);
 }
 
 fn units(w: *std.Io.Writer, n: i64) std.Io.Writer.Error!void {
