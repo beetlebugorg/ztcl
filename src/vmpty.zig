@@ -4,17 +4,20 @@
 //!
 //! `start` sends `EXEC` with bit 1 of the flags and the window size, and
 //! waits for `STARTED` (`vmexec.startOne`, with its search of `PATH`).
-//! The channel of the script is one end of a socket pair. A thread of
-//! the job relays with one `poll`:
+//! The channel of the script is one end of a socket pair: Unix sockets
+//! on Linux, and two TCP sockets of the loopback address on Windows,
+//! whose `poll` takes only sockets (`sys.socketPair`). A thread of the
+//! job relays with one `poll`:
 //!
 //! - the bytes that the script writes to the channel go to the guest as
 //!   `STDIN` frames, and the agent writes them to the master side of the
 //!   PTY of the guest;
 //! - each `STDOUT` frame (the output of the master side) goes to the
 //!   channel;
-//! - the commands of the interpreter thread come on a pipe: `r` and the
-//!   size sends `RESIZE`, `s` and a number sends `SIGNAL`, and `k` closes
-//!   the connection, so the agent kills the program (`SIGKILL`).
+//! - the commands of the interpreter thread come on a second socket
+//!   pair: `r` and the size sends `RESIZE`, `s` and a number sends
+//!   `SIGNAL`, and `k` closes the connection, so the agent kills the
+//!   program (`SIGKILL`).
 //!
 //! The queue to the channel stops the reads of the connection above
 //! 256 KiB, and the queue to the guest stops the reads of the channel,
@@ -31,7 +34,6 @@ const proc = @import("proc.zig");
 const vmagent = @import("vmagent.zig");
 const vmexec = @import("vmexec.zig");
 const sys = @import("sys.zig");
-const linux = sys.os;
 const Interp = interp.Interp;
 const Error = interp.Error;
 const pa = std.heap.page_allocator;
@@ -153,21 +155,28 @@ fn loop(j: *Job) void {
         const ended = j.exited.load(.acquire) or l.gone;
         if (ended and j.oqueued() == 0) return;
         if (l.gone) j.exit(-9);
-        var fds: [3]linux.pollfd = undefined;
-        var lev: i16 = 0;
-        if (!l.gone) {
-            if (j.oqueued() <= high_water) lev |= linux.POLL.IN;
-            if (l.queued() > 0) lev |= linux.POLL.OUT;
-        }
-        fds[0] = .{ .fd = if (lev != 0) l.fd else -1, .events = lev, .revents = 0 };
-        var cev: i16 = 0;
-        if (local_in and !ended and l.queued() <= high_water) cev |= linux.POLL.IN;
-        if (j.oqueued() > 0) cev |= linux.POLL.OUT;
-        fds[1] = .{ .fd = if (cev != 0) j.local else -1, .events = cev, .revents = 0 };
-        fds[2] = .{ .fd = j.wake_r, .events = linux.POLL.IN, .revents = 0 };
+        // Only the sockets with a want go to `poll`: a socket with none
+        // still reports its hang-up, and the loop would spin.
+        var fds: [3]sys.Want = undefined;
+        var n: usize = 0;
+        const lw: sys.Want = .{ .fd = l.fd, .read = !l.gone and j.oqueued() <= high_water, .write = !l.gone and l.queued() > 0 };
+        const li: ?usize = if (lw.read or lw.write) blk: {
+            fds[n] = lw;
+            n += 1;
+            break :blk n - 1;
+        } else null;
+        const cw: sys.Want = .{ .fd = j.local, .read = local_in and !ended and l.queued() <= high_water, .write = j.oqueued() > 0 };
+        const ci: ?usize = if (cw.read or cw.write) blk: {
+            fds[n] = cw;
+            n += 1;
+            break :blk n - 1;
+        } else null;
+        fds[n] = .{ .fd = j.wake_r, .read = true };
+        const wi = n;
+        n += 1;
         var wait_ms: i32 = -1;
         if (j.deadline) |d| {
-            const left = d - proc.nowMs();
+            const left = d - vmexec.nowMs();
             if (left <= 0) {
                 j.timed_out = true;
                 j.deadline = null;
@@ -176,12 +185,11 @@ fn loop(j: *Job) void {
             }
             wait_ms = @intCast(@min(left, 1000));
         }
-        const rc = linux.poll(&fds, 3, wait_ms);
-        if (linux.errno(rc) != .SUCCESS) continue;
-        if (fds[2].revents != 0) takeWake(j);
-        const re = fds[0].revents;
-        if (re != 0 and !l.gone) {
-            if (re & linux.POLL.OUT != 0) {
+        vmexec.pollWants(fds[0..n], wait_ms);
+        if (fds[wi].can_read) takeWake(j);
+        const re: sys.Want = if (li) |k| fds[k] else .{ .fd = -1 };
+        if ((re.can_read or re.can_write) and !l.gone) {
+            if (re.can_write) {
                 switch (sys.write(l.fd, l.wbuf.items[l.wpos..])) {
                     .n => |m| {
                         l.wpos += m;
@@ -194,7 +202,7 @@ fn loop(j: *Job) void {
                     .err => j.kill(),
                 }
             }
-            if (!l.gone and re & (linux.POLL.IN | linux.POLL.HUP | linux.POLL.ERR) != 0) {
+            if (!l.gone and re.can_read) {
                 switch (sys.read(l.fd, &buf)) {
                     .n => |m| if (m == 0) {
                         j.kill();
@@ -207,8 +215,8 @@ fn loop(j: *Job) void {
                 }
             }
         }
-        const ce = fds[1].revents;
-        if (ce & linux.POLL.OUT != 0) {
+        const ce: sys.Want = if (ci) |k| fds[k] else .{ .fd = -1 };
+        if (ce.can_write) {
             switch (sys.write(j.local, j.obuf.items[j.opos..])) {
                 .n => |m| {
                     j.opos += m;
@@ -225,7 +233,7 @@ fn loop(j: *Job) void {
                 },
             }
         }
-        if (ce & (linux.POLL.IN | linux.POLL.HUP | linux.POLL.ERR) != 0 and local_in) {
+        if (ce.can_read and local_in) {
             switch (sys.read(j.local, &buf)) {
                 .n => |m| if (m == 0) {
                     // The script closed the channel: SIGHUP, as the close
@@ -250,7 +258,7 @@ fn threadMain(j: *Job) void {
     j.link.rbuf.deinit(pa);
     j.link.wbuf.deinit(pa);
     // The end of the stream for the reader of the channel.
-    _ = linux.shutdown(j.local, linux.SHUT.WR);
+    sys.shutdown(j.local, 1);
     j.codes[0] = j.code.load(.acquire);
     j.end = .{ .codes = &j.codes, .pids = &j.pids, .timed_out = j.timed_out, .timeout_ms = j.timeout_ms };
     j.done.store(true, .release);
@@ -275,14 +283,16 @@ pub fn start(it: *Interp, connect: vmexec.Connect, vm: []const u8, p: *const pro
         link.drop();
         link.rbuf.deinit(pa);
     }
-    var sp: [2]i32 = undefined;
-    if (linux.errno(linux.socketpair(linux.AF.UNIX, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0, &sp)) != .SUCCESS)
-        return it.fail("couldn't create a socket pair", .{});
+    // The channel takes one end of a pair of sockets, and the commands
+    // of the interpreter thread come on another pair: `poll` of Windows
+    // takes only sockets.
+    const sp = sys.socketPair() orelse return it.fail("couldn't create a socket pair", .{});
     errdefer for (sp) |x| sys.close(x);
-    var wp: [2]i32 = undefined;
-    if (linux.errno(linux.pipe2(&wp, .{ .CLOEXEC = true, .NONBLOCK = true })) != .SUCCESS) return it.fail("couldn't create pipe", .{});
+    const wp = sys.socketPair() orelse return it.fail("couldn't create a socket pair", .{});
     errdefer for (wp) |x| sys.close(x);
     vmexec.setNonblock(sp[1]);
+    vmexec.setNonblock(wp[0]);
+    vmexec.setNonblock(wp[1]);
     const j = try pa.create(Job);
     errdefer pa.destroy(j);
     j.* = .{
@@ -295,7 +305,7 @@ pub fn start(it: *Interp, connect: vmexec.Connect, vm: []const u8, p: *const pro
         .fresh = fresh,
     };
     j.pids[0] = link.pid;
-    if (p.timeout_ms > 0) j.deadline = proc.nowMs() + p.timeout_ms;
+    if (p.timeout_ms > 0) j.deadline = vmexec.nowMs() + p.timeout_ms;
     j.thread = std.Thread.spawn(.{ .stack_size = 256 << 10 }, threadMain, .{j}) catch
         return it.fail("couldn't start a thread for the pty", .{});
     return .{ .job = .{ .ctx = j, .pids = &j.pids, .vt = &vtable, .pty = &ops }, .fd = sp[0] };
@@ -309,7 +319,7 @@ fn job(ctx: *anyopaque) *Job {
 }
 
 fn wake(j: *Job, bytes: []const u8) void {
-    _ = linux.write(j.wake_w, bytes.ptr, bytes.len);
+    _ = sys.write(j.wake_w, bytes);
 }
 
 fn detach(ctx: *anyopaque) bool {
@@ -374,8 +384,7 @@ fn status(ctx: *anyopaque) ?i32 {
 }
 
 test "the frames of a PTY job: output, then the exit code" {
-    var sp: [2]i32 = undefined;
-    try std.testing.expect(linux.errno(linux.socketpair(linux.AF.UNIX, linux.SOCK.STREAM, 0, &sp)) == .SUCCESS);
+    const sp = sys.socketPair() orelse return error.NoPair;
     defer for (sp) |x| sys.close(x);
     var j: Job = .{ .link = .{ .fd = sp[0], .stdin_open = true }, .local = -1, .wake_r = -1, .wake_w = -1, .size = .init(0) };
     defer j.obuf.deinit(pa);
@@ -392,9 +401,9 @@ test "the frames of a PTY job: output, then the exit code" {
 }
 
 test "the commands of the interpreter thread become frames" {
-    var wp: [2]i32 = undefined;
-    try std.testing.expect(linux.errno(linux.pipe2(&wp, .{ .NONBLOCK = true })) == .SUCCESS);
+    const wp = sys.socketPair() orelse return error.NoPair;
     defer for (wp) |x| sys.close(x);
+    vmexec.setNonblock(wp[0]);
     var j: Job = .{ .link = .{ .fd = -1, .stdin_open = true }, .local = -1, .wake_r = wp[0], .wake_w = wp[1], .size = .init(0) };
     defer j.link.wbuf.deinit(pa);
     resize(&j, 100, 40);

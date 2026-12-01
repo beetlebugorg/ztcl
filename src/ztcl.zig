@@ -178,7 +178,7 @@ test {
     _ = @import("serial_tests.zig");
     if (@import("builtin").os.tag == .linux) _ = @import("kvm.zig");
     if (@import("builtin").os.tag == .linux) _ = @import("vm/share_linux.zig");
-    if (@import("builtin").os.tag == .linux) _ = @import("vmpty.zig");
+    if (@import("builtin").os.tag == .linux or @import("builtin").os.tag == .windows) _ = @import("vmpty.zig");
     _ = @import("vm/virtio/mmio.zig");
     _ = @import("vm/virtio/vsock.zig");
     _ = @import("vm/boot.zig");

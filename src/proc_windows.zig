@@ -201,7 +201,13 @@ pub const Host = struct {
 pub const State = struct {
     /// The trees of the pipelines that can still have a process.
     groups: std.ArrayList(Group) = .empty,
+    /// The start of a program on a PTY in a new guest (`ztcl::pty spawn
+    /// -isolation vm`), which `microvm.zig` sets with the `vm` capability.
+    pty_fresh: ?@import("proc.zig").PtyFreshFn = null,
 };
+
+/// The job of a program outside the host: a PTY of a guest.
+pub const Job = @import("proc.zig").Job;
 
 const Group = struct { tree: Tree, pids: []const i32, start: i64 };
 
@@ -1172,6 +1178,12 @@ pub fn reap(it: *Interp, c: *chan.Channel) Error!void {
 
 /// Ends the processes of a pipeline channel with no wait for output.
 pub fn abandon(c: *chan.Channel) void {
+    if (c.job) |job| {
+        job.vt.kill(job.ctx);
+        job.vt.free(job.ctx);
+        c.job = null;
+        return;
+    }
     treeKill(&c.tree, c.pids);
     for (c.tree.procs) |h| _ = waitProc(h, 0xffffffff);
     treeClose(&c.tree);

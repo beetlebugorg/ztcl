@@ -1,5 +1,7 @@
-# The test of `ztcl::pty spawn -isolation vm` on KVM (test-kvm.sh runs
-# it in GUESTDIR, with the root folder there): a shell on a PTY of a
+# The test of `ztcl::pty spawn -isolation vm` on KVM and on the Windows
+# Hypervisor Platform (test-kvm.sh runs it in GUESTDIR, with the root
+# folder there; on Windows, run it in a folder with bzImage and
+# agent.cpio, docs/dev/vm-claude.md): a shell on a PTY of a
 # new guest echoes its input, sees its size, gets SIGWINCH from
 # `resize`, and gives its exit status.
 proc check {what got want} {
@@ -85,7 +87,13 @@ fconfigure $p -blocking 0
 set out [readUntil $p "*ro-b*"]
 check "the shares at their folders" [regexp {/mnt/a/agent.cpio.*/mnt/b/agent.cpio.*ro-a.*ro-b} $out] 1
 close $p
-check "exec -isolation vm: a share at its folder" [exec -isolation vm {*}$opts -share {. /work} /bin/busybox ls /work/agent.cpio] /work/agent.cpio
+# Windows has no exec -isolation vm yet.
+if {[catch {exec -isolation vm {*}$opts -share {. /work} /bin/busybox ls /work/agent.cpio} r]} {
+    if {![string match {bad option "-isolation"*} $r]} {error $r}
+    puts "skip: exec -isolation vm"
+} else {
+    check "exec -isolation vm: a share at its folder" $r /work/agent.cpio
+}
 
 # Errors.
 check "a missing program" [catch {ztcl::pty spawn -isolation vm {*}$opts /nope} msg] 1

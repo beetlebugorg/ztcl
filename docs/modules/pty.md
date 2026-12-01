@@ -85,7 +85,7 @@ Acts on the terminal of the program that runs the interpreter, such as the `ztcl
 
 ## A program in a guest
 
-`-isolation vm` runs the program on a PTY of a new guest of [`ztcl::vm`](vm.md), as `exec -isolation vm` runs a pipeline. It needs the capability `vm`, and it works on x86-64 Linux with KVM. The options `-image`, `-snapshot`, `-memory`, `-cpus`, `-net`, `-allow`, `-deny`, `-dns`, `-share`, `-kernel`, `-initrd`, and `-cmdline` go to `ztcl::vm create`, and the default is `-image ztcl-guest`. Each `-share {HOST GUEST ?rw?}` goes at its folder `GUEST` of the guest before the program starts.
+`-isolation vm` runs the program on a PTY of a new guest of [`ztcl::vm`](vm.md), as `exec -isolation vm` runs a pipeline. It needs the capability `vm`, and it works on x86-64 Linux with KVM and on x86-64 Windows with the Windows Hypervisor Platform. On Windows the guest has one CPU and no `-net nat` yet. The options `-image`, `-snapshot`, `-memory`, `-cpus`, `-net`, `-allow`, `-deny`, `-dns`, `-share`, `-kernel`, `-initrd`, and `-cmdline` go to `ztcl::vm create`, and the default is `-image ztcl-guest`. Each `-share {HOST GUEST ?rw?}` goes at its folder `GUEST` of the guest before the program starts.
 
 ```tcl
 set t [ztcl::pty spawn -isolation vm -memory 256 -size {100 30} /bin/busybox sh]
@@ -173,7 +173,6 @@ close $t
 | `option "X" needs -isolation vm` | `NONE` |
 | `ztcl::pty spawn -isolation vm needs the vm capability` | `ZTCL EXEC NOVM` |
 | `the agent of the guest X has no PTY: the image needs a newer agent` | `ZTCL VM AGENT` |
-| `ztcl::pty spawn -isolation vm is not available on Windows yet` | `ZTCL PTY UNAVAILABLE` |
 | `bad signal "X": must be HUP, INT, QUIT, KILL, TERM, CONT, STOP, WINCH, or a number` | `NONE` |
 | `bad option "X": must be kill, pid, resize, size, spawn, status, or tty` | `NONE` |
 | `the standard input is not a terminal` (and the other errors of `tty`) | `ZTCL PTY TTY` |

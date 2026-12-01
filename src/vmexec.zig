@@ -109,7 +109,7 @@ pub const Link = struct {
     }
 
     pub fn drop(l: *Link) void {
-        if (l.fd >= 0) _ = linux.close(l.fd);
+        if (l.fd >= 0) sys.close(l.fd);
         l.fd = -1;
         l.gone = true;
         if (!l.exited) {
@@ -207,13 +207,19 @@ pub const Job = struct {
 };
 
 pub fn setNonblock(fd: i32) void {
-    const fl = linux.fcntl(fd, linux.F.GETFL, 0);
-    const nb: u32 = @bitCast(linux.O{ .NONBLOCK = true });
-    _ = linux.fcntl(fd, linux.F.SETFL, fl | nb);
+    sys.setBlocking(fd, false);
 }
 
-fn nowMs() i64 {
+pub fn nowMs() i64 {
+    if (comptime builtin.os.tag == .windows) return @import("proc_windows.zig").nowMs();
     return proc.nowMs();
+}
+
+/// `sys.poll` with no allocation: the relay threads poll a few sockets.
+pub fn pollWants(wants: []sys.Want, timeout_ms: i32) void {
+    var mem: [4096]u8 = undefined;
+    var fba: std.heap.FixedBufferAllocator = .init(&mem);
+    sys.poll(fba.allocator(), wants, timeout_ms);
 }
 
 /// Parses each whole frame of `links[k].rbuf` and relays it.
@@ -384,9 +390,9 @@ fn readStart(l: *Link, timeout_ms: u32) ?struct { kind: u8, payload: []const u8,
         }
         const left = until - nowMs();
         if (left <= 0) return null;
-        var w = [1]linux.pollfd{.{ .fd = l.fd, .events = linux.POLL.IN, .revents = 0 }};
-        _ = linux.poll(&w, 1, @intCast(@min(left, 1000)));
-        if (w[0].revents == 0) continue;
+        var w = [1]sys.Want{.{ .fd = l.fd, .read = true }};
+        pollWants(&w, @intCast(@min(left, 1000)));
+        if (!w[0].can_read) continue;
         var buf: [4096]u8 = undefined;
         switch (sys.read(l.fd, &buf)) {
             .n => |m| {
@@ -444,7 +450,7 @@ pub fn startOne(it: *Interp, connect: Connect, vm: []const u8, r: *const proc.Re
     for (tries.items) |prog| {
         var c = try connect(it, vm, timeout_ms);
         if (pty != null and c.features & vmagent.feature_pty == 0) {
-            _ = linux.close(c.fd);
+            sys.close(c.fd);
             return it.failCode("ZTCL VM AGENT", "the agent of the guest {s} has no PTY: the image needs a newer agent", .{vm});
         }
         var l: Link = .{ .fd = c.fd, .stdin_open = stdin_open, .err_too = s.err_too };
@@ -489,6 +495,11 @@ pub fn startOne(it: *Interp, connect: Connect, vm: []const u8, r: *const proc.Re
         l.drop();
         l.rbuf.deinit(pa);
         if (last_errno != 2) break;
+    }
+    if (comptime builtin.os.tag == .windows) {
+        // The number is an errno of Linux, from the guest.
+        if (last_errno == 2) return it.failCode("POSIX ENOENT {no such file or directory}", "couldn't execute \"{s}\": no such file or directory", .{word});
+        return it.failCode("POSIX", "couldn't execute \"{s}\": error {d} of the guest", .{ word, last_errno });
     }
     const e: linux.E = @fromBackingInt(@intCast(@as(u16, @intCast(@min(last_errno, 4095)))));
     return proc.cannotRun(it, word, e);
