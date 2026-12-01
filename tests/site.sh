@@ -42,7 +42,10 @@ work="$(mktemp -d)"
 port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$site" >/dev/null 2>&1 &
 server=$!
-trap 'kill $server 2>/dev/null; rm -rf "$work"; [ -z "${1:-}" ] && rm -rf "$site"' EXIT
+# The end must not change the exit status: the browser can still write
+# its profile when the first rm runs, so a second try follows, and a
+# folder that stays is no failure of the test.
+trap 'kill $server 2>/dev/null; rm -rf "$work" 2>/dev/null || { sleep 1; rm -rf "$work" 2>/dev/null; } || true; if [ -z "${1:-}" ]; then rm -rf "$site"; fi' EXIT
 sleep 1
 timeout 90 node "$root/tests/theme.mjs" "$browser" "$work/profile" "http://127.0.0.1:$port/"
 # The fonts: each page uses Inter, and no request to the site fails. A
