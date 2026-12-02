@@ -640,6 +640,22 @@ pub fn removeLinkAt(p: Parent) ?sys.Errno {
     return removeAt(p, false);
 }
 
+/// A new link at the last name of `to` with the target of the link at
+/// the last name of `from`, in host mode: a symbolic link, and on
+/// Windows also a junction.
+pub fn copyLinkAt(it: *Interp, from: Parent, to: Parent) Error!?sys.Errno {
+    if (comptime on_win) return win.copyLinkAt(from, to);
+    if (comptime on_wasi) return .NOSYS;
+    var buf: [4096]u8 = undefined;
+    const n = linux.readlinkat(from.fd, from.base, &buf, buf.len);
+    const re = linux.errno(n);
+    if (re != .SUCCESS) return re;
+    if (n >= buf.len) return .NAMETOOLONG;
+    const target = try it.alloc().dupeSentinel(u8, buf[0..n], 0);
+    const se = linux.errno(linux.symlinkat(target, to.fd, to.base));
+    return if (se == .SUCCESS) null else se;
+}
+
 pub fn isLink(mode: u32) bool {
     return mode & 0o170000 == 0o120000;
 }

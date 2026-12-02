@@ -539,6 +539,8 @@ command file {
         description {
             Copies SOURCE to TARGET. When TARGET is a folder, the copy goes into it with the name of SOURCE, and with more than one SOURCE the last argument must be a folder. A folder copies with all its content.
 
+            In host mode a symbolic link copies as a link to the same target, in a folder and as SOURCE, and the copy does not go into the target of the link, as in tclsh. On Windows a junction copies as a junction, and a symbolic link to a file given as SOURCE copies the file that it names, as tclsh does there. In the root folder each name is a file that is not a link.
+
             A TARGET that exists is an error, unless `-force` is there. `--` ends the options, for a SOURCE that starts with `-`.
         }
         returns {An empty string.}

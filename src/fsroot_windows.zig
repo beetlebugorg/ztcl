@@ -41,6 +41,7 @@ const DWORD = u32;
 const invalid_handle: HANDLE = @ptrFromInt(~@as(usize, 0));
 
 const delete_access: u32 = 0x0001_0000;
+const generic_write: u32 = 0x4000_0000;
 const read_control: u32 = 0x0002_0000;
 const synchronize: u32 = 0x0010_0000;
 const file_read_data: u32 = 0x0001;
@@ -680,6 +681,46 @@ pub fn basicAt(p: fsroot.Parent, new: ?*const Basic) union(enum) { ok: Basic, er
 }
 
 const fsctl_get_reparse_point: DWORD = 0x000900A8;
+const fsctl_set_reparse_point: DWORD = 0x000900A4;
+
+/// A new junction or symbolic link at the last name of `to` with the
+/// reparse data of the link at the last name of `from`: the same target,
+/// relative when the source is relative. A junction needs no privilege,
+/// and a symbolic link needs the privilege to make one, or the
+/// developer mode of Windows. A name that is no link is EINVAL.
+pub fn copyLinkAt(from: fsroot.Parent, to: fsroot.Parent) ?E {
+    var fbuf: [name_cap]u16 = undefined;
+    const fwide = toWide(from.base, &fbuf) orelse return .ACCES;
+    var src: HANDLE = null;
+    const st = openChild(parentHandle(from), fwide, file_read_attributes | synchronize, 0, file_open, 0, &src);
+    if (st < 0) return ntError(st);
+    defer _ = CloseHandle(src);
+    var io: IoStatus = undefined;
+    var info: TagInfo = undefined;
+    const q = NtQueryInformationFile(src, &io, &info, @sizeOf(TagInfo), class_attribute_tag);
+    if (q < 0) return ntError(q);
+    if (!isLinkTag(info)) return .INVAL;
+    var data: [16 * 1024]u8 align(4) = undefined;
+    var got: DWORD = 0;
+    if (DeviceIoControl(src, fsctl_get_reparse_point, null, 0, &data, data.len, &got, null) == 0) return .ACCES;
+    // The new name: a folder for a junction and a link to a folder, and a
+    // file for a link to a file, as the source.
+    var tbuf: [name_cap]u16 = undefined;
+    const twide = toWide(to.base, &tbuf) orelse return .ACCES;
+    const is_dir = info.attributes & attr_directory != 0;
+    var h: HANDLE = null;
+    const cst = openChild(parentHandle(to), twide, generic_write | delete_access | synchronize, attr_normal, file_create, if (is_dir) opt_directory else opt_non_directory, &h);
+    if (cst < 0) return ntError(cst);
+    defer _ = CloseHandle(h);
+    var put: DWORD = 0;
+    if (DeviceIoControl(h, fsctl_set_reparse_point, &data, got, null, 0, &put, null) == 0) {
+        // No link: the empty name goes away again.
+        const on: u8 = 1;
+        _ = NtSetInformationFile(h, &io, &on, 1, class_disposition);
+        return .ACCES;
+    }
+    return null;
+}
 const io_reparse_tag_mount_point: u32 = 0xA0000003;
 
 /// The target of the junction at the last name of `p`, in memory of `a`,

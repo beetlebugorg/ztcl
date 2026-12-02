@@ -313,6 +313,19 @@ fn insideSource(it: *Interp, src: fsroot.Info, to: []const u8) Error!bool {
 fn copyTree(it: *Interp, from: []const u8, to: []const u8, shown: []const u8, target: []const u8) Error!void {
     const a = it.alloc();
     const what = try std.fmt.allocPrint(a, "error copying \"{s}\": ", .{shown});
+    // In host mode a link is copied as a link, as in tclsh: a symbolic
+    // link, and on Windows a junction. On Windows tclsh copies the file
+    // that a symbolic link to a file names, and so does this.
+    if (it.fs.host) {
+        if (try isLinkName(it, from)) {
+            const file_link = comptime @import("builtin").os.tag == .windows;
+            const follow = file_link and switch (try fsroot.stat(it, from)) {
+                .ok => |x| fsroot.isFile(x.mode),
+                .err => false,
+            };
+            if (!follow) return copyLinkOne(it, from, to, shown);
+        }
+    }
     const st = switch (try fsroot.stat(it, from)) {
         .ok => |x| x,
         .err => |e| return fsroot.posixError(it, e, what),
@@ -339,6 +352,12 @@ fn copyTree(it: *Interp, from: []const u8, to: []const u8, shown: []const u8, ta
         const cfrom = try std.fmt.allocPrint(a, "{s}/{s}", .{ top.rel, name });
         const cto = try std.fmt.allocPrint(a, "{s}/{s}", .{ top.to, name });
         try chargeEntry(it, &meter, cfrom.len + cto.len);
+        // A link in the tree is a link in the copy, as in tclsh, and the
+        // walk does not go into its target.
+        if (it.fs.host and try isLinkName(it, cfrom)) {
+            try copyLinkOne(it, cfrom, cto, shown);
+            continue;
+        }
         const cst = switch (try fsroot.stat(it, cfrom)) {
             .ok => |x| x,
             .err => |e| return fsroot.posixError(it, e, what),
@@ -352,6 +371,39 @@ fn copyTree(it: *Interp, from: []const u8, to: []const u8, shown: []const u8, ta
         if (!fsroot.isFile(cst.mode)) return it.failCode("POSIX EACCES {permission denied}", "error copying \"{s}\": permission denied", .{shown});
         try copyFile(it, cfrom, cto, shown);
     }
+}
+
+/// True when `rel` is a link: a symbolic link, and on Windows in host
+/// mode also a junction.
+fn isLinkName(it: *Interp, rel: []const u8) Error!bool {
+    return switch (try fsroot.lstat(it, rel)) {
+        .ok => |x| fsroot.isLink(x.mode),
+        .err => false,
+    };
+}
+
+/// Copies the link `from` as a link to the same target at `to`. A file or
+/// a link at `to` goes away first, and a folder there is an error.
+fn copyLinkOne(it: *Interp, from: []const u8, to: []const u8, shown: []const u8) Error!void {
+    const what = try std.fmt.allocPrint(it.alloc(), "error copying \"{s}\": ", .{shown});
+    switch (try fsroot.lstat(it, to)) {
+        .ok => |x| {
+            if (fsroot.isDir(x.mode)) return it.failCode("POSIX EEXIST {file already exists}", "error copying \"{s}\": file already exists", .{shown});
+            try removeName(it, to, false, fsroot.isLink(x.mode), shown);
+        },
+        .err => {},
+    }
+    const p = switch (try fsroot.parentOf(it, from)) {
+        .ok => |x| x,
+        .err => |e| return fsroot.posixError(it, e, what),
+    };
+    defer sys.close(p.fd);
+    const q = switch (try fsroot.parentOf(it, to)) {
+        .ok => |x| x,
+        .err => |e| return fsroot.posixError(it, e, what),
+    };
+    defer sys.close(q.fd);
+    if (try fsroot.copyLinkAt(it, p, q)) |e| return fsroot.posixError(it, e, what);
 }
 
 fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
