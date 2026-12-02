@@ -3,6 +3,7 @@
 //! with the device `offline`.
 //!
 //!   ztcl::audio configure ?-device none|default|offline? ?-rate HZ? ?-latency MS? ?-command SCRIPT?
+//!                         ?-interruption pause|resume? ?-nowplaying DICT?
 //!   ztcl::audio cget OPTION
 //!   ztcl::audio load FILE|-data BYTES|-wave SHAPE ?OPTION VALUE ...?   -> sound1
 //!   ztcl::audio unload SOUND
@@ -32,7 +33,17 @@
 //! is the sound output of the host (`Host.audio_open`, section 9 of the
 //! design): the host calls `render` of the engine from its audio thread,
 //! and the event loop reads the events of the engine (`poll`). A host
-//! with no `audio_open` gives `ZTCL AUDIO UNAVAILABLE`. The memory of the engine and of each sound comes from the
+//! with no `audio_open` gives `ZTCL AUDIO UNAVAILABLE`.
+//!
+//! The host posts the events of the audio session (section 6 of the
+//! design) to the sink of `device.zig` with the handle 0, and `event`
+//! applies each one before the `-command` of the engine runs with it:
+//! an interruption pauses the output, its end starts it again with
+//! `-interruption resume` when the system allows it, and an output that
+//! goes away (headphones out) pauses it, as Apple's guideline asks.
+//! `configure -device default` on a paused engine starts it again. The
+//! voices and the patterns wait while the output is paused, since no
+//! thread renders. The memory of the engine and of each sound comes from the
 //! counting allocator of the interpreter, so it counts in its memory
 //! limit; `render` spends one compute unit for each block of 64 frames
 //! of each voice, and one for each block with no voice.
@@ -55,6 +66,7 @@ const Track = engine_mod.Track;
 const Step = engine_mod.Step;
 
 pub const Device = enum { none, default, offline };
+pub const Policy = enum { pause, @"resume" };
 
 const VoiceInfo = struct { sound: u32, gain: f32, pan: f32 };
 
@@ -73,6 +85,11 @@ pub const State = struct {
     stream: device.AudioStream = undefined,
     info: device.AudioInfo = .{ .rate = 0, .buffer = 0, .latency_ms = 0 },
     live: bool = false,
+    /// True while an interruption or a lost output holds the output.
+    paused: bool = false,
+    interruption: Policy = .pause,
+    /// The dict of `-nowplaying`, as the script gave it.
+    nowplaying: []const u8 = "",
 };
 
 /// The render of the audio thread of the host.
@@ -86,7 +103,41 @@ fn closeDevice(it: *Interp, s: *State) void {
     if (!s.live) return;
     if (it.device_host) |h| if (h.audio_close) |f| f(h.ctx);
     s.live = false;
+    s.paused = false;
     if (it.device) |d| d.audio_live = false;
+}
+
+/// Holds the output of the host and keeps the stream.
+fn pauseDevice(it: *Interp, s: *State) void {
+    if (!s.live or s.paused) return;
+    if (it.device_host) |h| if (h.audio_pause) |f| f(h.ctx);
+    s.paused = true;
+}
+
+/// Starts the output of `pauseDevice` again. False when the system does
+/// not let it play.
+fn resumeDevice(it: *Interp, s: *State) bool {
+    if (!s.paused) return true;
+    const h = it.device_host orelse return false;
+    const f = h.audio_resume orelse return false;
+    if (!f(h.ctx)) return false;
+    s.paused = false;
+    return true;
+}
+
+/// An event of the audio session, from `device.serve`: applies the
+/// policy, then gives the `-command` of the engine to run with it.
+fn event(it: *Interp, p: *anyopaque, ev: device.AudioEvent) Error![]const u8 {
+    const s: *State = @ptrCast(@alignCast(p));
+    switch (ev) {
+        .interruption_began => pauseDevice(it, s),
+        .interruption_ended => |x| if (x.may_resume and s.interruption == .@"resume") {
+            _ = resumeDevice(it, s);
+        },
+        .route => |r| if (r.reason == .old) pauseDevice(it, s),
+        .remote => {},
+    }
+    return s.command;
 }
 
 /// For the event loop while the engine plays on the device: reads the
@@ -124,6 +175,8 @@ fn close(it: *Interp, p: *anyopaque) void {
     for (s.sounds.values()) |snd| freeSound(a, snd);
     s.sounds.deinit(a);
     s.voices.deinit(a);
+    a.free(s.nowplaying);
+    a.free(s.command);
     if (s.engine) |e| a.destroy(e);
     a.destroy(s);
 }
@@ -191,10 +244,31 @@ fn engineOption(it: *Interp, s: *State, name: []const u8) Error!Value {
     if (eql(u8, name, "-rate")) return .{ .int = s.rate };
     if (eql(u8, name, "-latency")) return num(it, if (s.device == .offline) 0 else if (s.live) @floatFromInt(s.info.latency_ms) else s.latency);
     if (eql(u8, name, "-command")) return .{ .str = s.command };
-    return it.fail("bad option \"{s}\": must be -command, -device, -latency, or -rate", .{name});
+    if (eql(u8, name, "-interruption")) return .{ .str = @tagName(s.interruption) };
+    if (eql(u8, name, "-nowplaying")) return .{ .str = s.nowplaying };
+    return it.fail("bad option \"{s}\": must be -command, -device, -interruption, -latency, -nowplaying, or -rate", .{name});
 }
 
-const engine_options = [_][]const u8{ "-command", "-device", "-latency", "-rate" };
+const engine_options = [_][]const u8{ "-command", "-device", "-interruption", "-latency", "-nowplaying", "-rate" };
+
+/// The dict of `-nowplaying`: the keys `title`, `artist`, `album`, and
+/// `duration` in seconds. The strings stay in the dict of the script.
+fn nowPlaying(it: *Interp, v: Value) Error!device.NowPlaying {
+    const items = try it.list(v);
+    if (items.len % 2 != 0) return it.fail("missing value to go with key", .{});
+    var np: device.NowPlaying = .{};
+    var i: usize = 0;
+    while (i < items.len) : (i += 2) {
+        const k = try it.str(items[i]);
+        const val = items[i + 1];
+        if (std.mem.eql(u8, k, "title")) np.title = try it.str(val)
+        else if (std.mem.eql(u8, k, "artist")) np.artist = try it.str(val)
+        else if (std.mem.eql(u8, k, "album")) np.album = try it.str(val)
+        else if (std.mem.eql(u8, k, "duration")) np.duration = try real(it, val, "duration", 0, 1e9)
+        else return it.fail("bad key \"{s}\": must be album, artist, duration, or title", .{k});
+    }
+    return np;
+}
 
 fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
     if (args.len == 0) {
@@ -209,6 +283,9 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
     var rate = s.rate;
     var latency = s.latency;
     var command = s.command;
+    var policy = s.interruption;
+    var np: ?device.NowPlaying = null;
+    var np_text: []const u8 = s.nowplaying;
     var i: usize = 0;
     while (i < args.len) : (i += 2) {
         const name = try it.str(args[i]);
@@ -222,6 +299,12 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
             latency = try real(it, v, "latency", 1, 1000);
         } else if (std.mem.eql(u8, name, "-command")) {
             command = try gpa(it).dupe(u8, try it.str(v));
+        } else if (std.mem.eql(u8, name, "-interruption")) {
+            const t = try it.str(v);
+            policy = std.meta.stringToEnum(Policy, t) orelse return it.fail("bad interruption \"{s}\": must be pause or resume", .{t});
+        } else if (std.mem.eql(u8, name, "-nowplaying")) {
+            np = try nowPlaying(it, v);
+            np_text = try it.str(v);
         } else _ = try engineOption(it, s, name);
     }
     if (rate != s.rate and s.sounds.count() > 0) return it.failCode("ZTCL AUDIO BUSY", "can't change -rate with sounds loaded: unload them first", .{});
@@ -245,7 +328,7 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
         if (dev == .default) {
             const h = it.device_host.?;
             const d = try device.state(it);
-            s.stream = .{ .engine = s.engine.?, .render = renderOnDevice };
+            s.stream = .{ .engine = s.engine.?, .render = renderOnDevice, .sink = &d.sink };
             const lat: u32 = @intFromFloat(@round(latency));
             s.info = open_fn.?(h.ctx, &s.stream, rate, lat) orelse {
                 gpa(it).destroy(s.engine.?);
@@ -256,11 +339,24 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
             s.live = true;
             d.audio_live = true;
             d.audio_poll = poll;
+            d.audio_event = event;
         }
+    } else if (dev == .default and s.paused and !resumeDevice(it, s)) {
+        return it.failCode("ZTCL AUDIO INTERRUPTED", "the system does not let the sound play now", .{});
     }
+    if (np) |shown| {
+        const text = try gpa(it).dupe(u8, np_text);
+        gpa(it).free(s.nowplaying);
+        s.nowplaying = text;
+        if (it.device_host) |h| if (h.audio_nowplaying) |f| {
+            _ = f(h.ctx, &shown);
+        };
+    }
+    s.interruption = policy;
     s.device = dev;
     s.rate = rate;
     s.latency = latency;
+    if (command.ptr != s.command.ptr) gpa(it).free(s.command);
     s.command = command;
     return Value.empty;
 }
@@ -1156,7 +1252,7 @@ test "audio engine: the errors" {
     try expectError(&it, "ztcl::audio load -wave sine", "no audio device: use ztcl::audio configure -device", "ZTCL AUDIO DEVICE");
     try expectError(&it, "ztcl::audio configure -device default", "the audio device is not available on this platform", "ZTCL AUDIO UNAVAILABLE");
     try expectError(&it, "ztcl::audio configure -device loud", "bad device \"loud\": must be default, none, or offline", "NONE");
-    try expectError(&it, "ztcl::audio configure -fast 1", "bad option \"-fast\": must be -command, -device, -latency, or -rate", "NONE");
+    try expectError(&it, "ztcl::audio configure -fast 1", "bad option \"-fast\": must be -command, -device, -interruption, -latency, -nowplaying, or -rate", "NONE");
     _ = try it.eval("ztcl::audio configure -device offline; set s [ztcl::audio load -wave sine]");
     try expectError(&it, "ztcl::audio play sound9", "sound \"sound9\" doesn't exist", "TCL LOOKUP AUDIO sound9");
     try expectError(&it, "ztcl::audio cget voice7 -gain", "voice \"voice7\" doesn't exist", "TCL LOOKUP AUDIO voice7");
@@ -1488,6 +1584,12 @@ const FakeOutput = struct {
     latency: u32 = 0,
     /// False: the system has no sound output.
     has_output: bool = true,
+    paused: bool = false,
+    /// False: the system does not let the output start again.
+    may_resume: bool = true,
+    title: [32]u8 = undefined,
+    title_len: usize = 0,
+    duration: f64 = 0,
 
     fn open(ctx: ?*anyopaque, stream: *const device.AudioStream, rate: u32, latency_ms: u32) ?device.AudioInfo {
         const f: *FakeOutput = @ptrCast(@alignCast(ctx.?));
@@ -1505,10 +1607,40 @@ const FakeOutput = struct {
         f.stream = null;
     }
 
+    fn pause(ctx: ?*anyopaque) void {
+        const f: *FakeOutput = @ptrCast(@alignCast(ctx.?));
+        f.paused = true;
+    }
+
+    fn @"resume"(ctx: ?*anyopaque) bool {
+        const f: *FakeOutput = @ptrCast(@alignCast(ctx.?));
+        if (!f.may_resume) return false;
+        f.paused = false;
+        return true;
+    }
+
+    fn nowplaying(ctx: ?*anyopaque, np: *const device.NowPlaying) bool {
+        const f: *FakeOutput = @ptrCast(@alignCast(ctx.?));
+        f.title_len = @min(np.title.len, f.title.len);
+        @memcpy(f.title[0..f.title_len], np.title[0..f.title_len]);
+        f.duration = np.duration;
+        return true;
+    }
+
+    fn table(f: *FakeOutput) device.Host {
+        return .{ .ctx = f, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close, .audio_pause = FakeOutput.pause, .audio_resume = FakeOutput.@"resume", .audio_nowplaying = FakeOutput.nowplaying };
+    }
+
+    /// An event of the audio session, posted as the host does.
+    fn post(f: *FakeOutput, ev: device.AudioEvent) void {
+        f.stream.?.event(ev);
+    }
+
     /// One buffer of `frames` frames of the audio thread. Gives the
     /// largest sample.
     fn pull(f: *FakeOutput, frames: usize) f32 {
         const st = f.stream orelse return -1;
+        if (f.paused) return -1;
         var buf: [2 * 4800]f32 = undefined;
         const out = buf[0 .. 2 * frames];
         st.render(st.engine, out, 0);
@@ -1562,4 +1694,83 @@ test "audio engine: a host with no output, and no sound device without the capab
     j.device_host = .{ .ctx = &g, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close };
     try std.testing.expect(j.findCommand("ztcl::audio") == null);
     try std.testing.expectEqual(@as(u32, 0), g.opens);
+}
+
+test "audio engine: an interruption pauses the output, and -interruption resume starts it again" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    var f: FakeOutput = .{};
+    it.device_host = f.table();
+    try expectEval(&it, "ztcl::audio configure -device default -command {lappend ::ev}; ztcl::audio cget -interruption", "pause");
+    // With the policy pause the output stays paused after the end.
+    f.post(.interruption_began);
+    try expectEval(&it, "update; set ::ev", "{interruption began}");
+    try std.testing.expect(f.paused);
+    f.post(.{ .interruption_ended = .{ .may_resume = true } });
+    try expectEval(&it, "update; lindex $::ev end", "interruption ended resume 1");
+    try std.testing.expect(f.paused);
+    // configure -device default starts it again.
+    _ = try it.eval("ztcl::audio configure -device default");
+    try std.testing.expect(!f.paused);
+    try std.testing.expectEqual(@as(u32, 1), f.opens);
+    // With the policy resume the end starts it, when the system allows it.
+    _ = try it.eval("set ::ev {}; ztcl::audio configure -interruption resume");
+    f.post(.interruption_began);
+    f.post(.{ .interruption_ended = .{ .may_resume = false } });
+    try expectEval(&it, "update; set ::ev", "{interruption began} {interruption ended resume 0}");
+    try std.testing.expect(f.paused);
+    f.post(.interruption_began);
+    f.post(.{ .interruption_ended = .{ .may_resume = true } });
+    _ = try it.eval("update");
+    try std.testing.expect(!f.paused);
+    // The system can refuse a start of the script.
+    f.post(.interruption_began);
+    _ = try it.eval("update");
+    f.may_resume = false;
+    try expectError(&it, "ztcl::audio configure -device default", "the system does not let the sound play now", "ZTCL AUDIO INTERRUPTED");
+    f.may_resume = true;
+    _ = try it.eval("ztcl::audio configure -device default");
+    try std.testing.expect(!f.paused);
+}
+
+test "audio engine: headphones out pause the output, and the events of a route and a remote" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    var f: FakeOutput = .{};
+    it.device_host = f.table();
+    _ = try it.eval("ztcl::audio configure -device default -interruption resume -command {lappend ::ev}");
+    f.post(.{ .route = .{ .output = .headphones, .reason = .new, .lead_ms = 9 } });
+    _ = try it.eval("update");
+    try std.testing.expect(!f.paused);
+    f.post(.{ .route = .{ .output = .speaker, .reason = .old, .lead_ms = 12 } });
+    f.post(.{ .remote = .toggle });
+    try expectEval(&it, "update; set ::ev", "{route headphones reason new lead 9} {route speaker reason old lead 12} {remote toggle}");
+    try std.testing.expect(f.paused);
+    // The voices wait while no thread renders.
+    try std.testing.expect(f.pull(480) < 0);
+    // An event after the device changed runs the script and touches no
+    // output.
+    _ = try it.eval("set ::ev {}; ztcl::audio configure -device offline");
+    try std.testing.expect(f.stream == null);
+}
+
+test "audio engine: -nowplaying gives the lock screen a title and a duration" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    var f: FakeOutput = .{};
+    it.device_host = f.table();
+    try expectEval(&it, "ztcl::audio configure -nowplaying {title Rain artist Me duration 61.5}; ztcl::audio cget -nowplaying", "title Rain artist Me duration 61.5");
+    try std.testing.expectEqualStrings("Rain", f.title[0..f.title_len]);
+    try std.testing.expectEqual(@as(f64, 61.5), f.duration);
+    try expectError(&it, "ztcl::audio configure -nowplaying {title}", "missing value to go with key", "NONE");
+    try expectError(&it, "ztcl::audio configure -nowplaying {cover x}", "bad key \"cover\": must be album, artist, duration, or title", "NONE");
+    try expectError(&it, "ztcl::audio configure -interruption later", "bad interruption \"later\": must be pause or resume", "NONE");
+    // An error changes no option.
+    try expectEval(&it, "catch {ztcl::audio configure -interruption resume -nowplaying {cover x}}; list [ztcl::audio cget -interruption] [ztcl::audio cget -nowplaying]", "pause {title Rain artist Me duration 61.5}");
+    // A host with no lock screen keeps the option.
+    it.device_host = .{ .ctx = &f, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close };
+    try expectEval(&it, "ztcl::audio configure -nowplaying {}; ztcl::audio cget -nowplaying", "");
 }
