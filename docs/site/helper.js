@@ -72,6 +72,7 @@ proc helper::row {text w} {
     }
     ttk::label .f.l$rows -text $text -width 8
     grid .f.l$rows $w -sticky ew -pady 2
+    grid configure .f.l$rows -padx {0 8}
     return $w
 }
 proc helper::watch {cmd args} {
@@ -90,7 +91,7 @@ proc helper::footer {{lines 2} {button 1}} {
     grid .foot.cl .foot.cmd -sticky ew -pady 2
     grid .foot.rl .foot.res -sticky ew -pady 2
     if {$button} { grid x .foot.put -sticky e -pady {6 0} }
-    grid configure .foot.cl .foot.rl -sticky nw
+    grid configure .foot.cl .foot.rl -sticky nw -padx {0 8}
     grid columnconfigure .foot 1 -weight 1
     pack .foot -side top -fill x
 }

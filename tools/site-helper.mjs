@@ -72,6 +72,25 @@ const check = (name, ok, detail = "") => {
 
 
 // Each helper of the page starts when it comes into view.
+// Gives the labels of the form .f whose box meets the focus ring of the
+// first entry of the form, after the focus goes to that entry.
+const ringCheck = `apply {{} {
+  if {![winfo exists .f]} return
+  set e ""
+  foreach w [winfo children .f] { if {[winfo class $w] in {TEntry Entry}} { set e $w; break } }
+  if {$e eq ""} return
+  focus -force $e
+  update
+  set x0 [expr {[winfo x $e] - 2}]; set y0 [expr {[winfo y $e] - 2}]
+  set x1 [expr {[winfo x $e] + [winfo width $e] + 2}]; set y1 [expr {[winfo y $e] + [winfo height $e] + 2}]
+  set bad {}
+  foreach l [winfo children .f] {
+    if {[winfo class $l] ne "TLabel"} continue
+    set lx [winfo x $l]; set ly [winfo y $l]
+    if {$lx < $x1 && $lx + [winfo width $l] > $x0 && $ly < $y1 && $ly + [winfo height $l] > $y0} { lappend bad $l }
+  }
+  return $bad
+}}`;
 const count = await evalJS(`document.querySelectorAll(".zhelper").length`);
 for (let k = 0; k < count; k++) {
   await evalJS(`document.querySelectorAll(".zhelper")[${k}].scrollIntoView()`);
@@ -89,6 +108,10 @@ for (let k = 0; k < count; k++) {
       const res = await evalJS(`${fig}.ztkApp.eval(".foot.res tag ranges error").result`);
       check(`${name} shows a result with no error`, res === "", await evalJS(`${fig}.ztkApp.eval(".foot.res get 1.0 end").result`));
     }
+    // The focus ring of the first entry of the form (2 pixels outside the
+    // entry) meets no label of the form (ztk#737).
+    const ring = await evalJS(`${fig}.ztkApp.eval(${JSON.stringify(ringCheck)}).result`);
+    check(`${name} keeps the focus ring of its first entry clear of the labels`, ring === "", ring);
     if (shot) {
       await pause(300);
       const r = await evalJS(`(() => { const b = ${fig}.getBoundingClientRect(); return { x: b.x + scrollX, y: b.y + scrollY, width: b.width, height: Math.min(b.height, 900) }; })()`);
