@@ -56,6 +56,9 @@ pub const vt = @import("vt.zig");
 /// Grapheme clusters, words, sentences, and display width (UAX #29,
 /// UAX #11). `ztk` uses it for the cursor, selection, and wrap.
 pub const text = @import("text/seg.zig");
+/// The Markdown reader (src/markdown/), for tools/markdown-spec.zig and
+/// tools/markdown-fuzz.zig.
+pub const markdown = @import("markdown/markdown.zig");
 pub const notify = @import("notify.zig");
 pub const watch = @import("watch.zig");
 pub const probe = @import("probe.zig");
@@ -191,6 +194,7 @@ test {
     _ = @import("tcl9.zig");
     _ = @import("ucd.zig");
     _ = @import("markdown/markdown.zig");
+    if (@import("build_options").mod_markdown) _ = @import("markdown/cmd_tests.zig");
     _ = @import("math9.zig");
     _ = @import("wasmweb.zig");
     _ = @import("serial.zig");

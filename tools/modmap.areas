@@ -46,7 +46,6 @@ src/json/ stdcmd
 # table of ucd.zig (core), so it is stdcmd, as json is.
 src/markdown/ stdcmd
 src/markdown/tests.zig tests
-src/markdown_spec.zig tests
 src/tensor/cmd.zig stdcmd
 src/tensor/tests.zig tests
 src/tls/cmd.zig stdcmd
