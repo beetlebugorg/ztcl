@@ -10,17 +10,25 @@
 //! - `[` and `![` go on the bracket stack. At `]`, the reader looks for
 //!   an inline link, then a reference link. A match turns the bracket and
 //!   the `]` into the tokens of a link, runs the emphasis algorithm on
-//!   the delimiters inside, and ends the brackets before it (no link in a
-//!   link).
+//!   the delimiters inside, and ends the link brackets before it (no
+//!   link in a link). Each bracket has a number, and a link ends each
+//!   bracket with a lower number in one step, so the time stays linear.
 //! - At the end, the emphasis algorithm of the spec (section 6.2 and
 //!   appendix A) runs on the rest: for each closer, the nearest opener of
 //!   the same character, with the rule of three, and a lower bound for
 //!   each kind of closer, so the time stays linear.
 //!
-//! Each text token is a slice of the text of the block, of the table of
-//! entities, or of the arena. With GFM, `www.`, `http(s)://`, and
-//! `ftp://` start autolinks during the scan, and an email address becomes
-//! an autolink in a pass over the text at the end.
+//! Each token has its range in the text of the block, and the events get
+//! it in the source through the map of the block (`block.Seg`). A match
+//! of emphasis takes the delimiters of an opener from its end and those
+//! of a closer from its start. Each text token is a slice of the text of
+//! the block, of the table of entities, or of the arena. With GFM,
+//! `www.`, `http(s)://`, and `ftp://` start autolinks during the scan,
+//! and an email address becomes an autolink in a pass over the text at
+//! the end.
+//!
+//! Each step of the work of the delimiter list and of the brackets spends
+//! one compute unit of the meter of the read.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -38,11 +46,17 @@ const TKind = enum { text, softbreak, hardbreak, code, html, delim, link_open, l
 
 const Tok = struct {
     kind: TKind,
+    /// The text; for a run of delimiters, the characters that no match
+    /// used.
     text: []const u8 = "",
     url: []const u8 = "",
     title: []const u8 = "",
-    /// The characters of a run of delimiters that no match used.
-    count: usize = 0,
+    /// The range in the text of the block. For a code span and raw HTML,
+    /// `tstart` and `tend` are the range of the text inside.
+    start: u32 = 0,
+    end: u32 = 0,
+    tstart: u32 = 0,
+    tend: u32 = 0,
     prev: i32 = nil,
     next: i32 = nil,
 };
@@ -60,7 +74,7 @@ const Delim = struct {
 const Bracket = struct {
     tok: i32,
     image: bool,
-    active: bool = true,
+    seq: u32,
     bracket_after: bool = false,
     /// The top of the delimiter list when the bracket opened.
     delim_bottom: i32,
@@ -72,7 +86,15 @@ pub const Ctx = struct {
     a: Allocator,
     opts: markdown.Options,
     refs: *const std.StringHashMapUnmanaged(block.Def),
+    meter: *markdown.Meter,
+    /// The map of the block, and the offset of the text in the block.
+    segs: []const block.Seg,
+    base: usize = 0,
+    /// A cell of a table: `\|` is `|` in a code span too.
+    cell: bool = false,
 };
+
+const Piece = struct { boff: usize, start: u32, end: u32, exact: bool };
 
 const Inline = struct {
     c: Ctx,
@@ -83,6 +105,9 @@ const Inline = struct {
     delims: std.ArrayList(Delim) = .empty,
     delim_top: i32 = nil,
     brackets: std.ArrayList(Bracket) = .empty,
+    next_seq: u32 = 0,
+    /// A link ends each link bracket with a lower number.
+    link_floor: u32 = 0,
     /// The last index of a run of backticks of each length, from one scan
     /// of the text, so an opener with no closer costs no second scan.
     backticks: [81]usize = @splat(0),
@@ -103,24 +128,37 @@ const Inline = struct {
         return idx;
     }
 
-    fn insertAfter(self: *Inline, at: i32, kind: TKind) !void {
+    fn insertAfter(self: *Inline, at: i32, t: Tok) !void {
+        var x = t;
         const idx: i32 = @intCast(self.toks.items.len);
         const nx = self.tok(at).next;
-        try self.toks.append(self.c.a, .{ .kind = kind, .prev = at, .next = nx });
+        x.prev = at;
+        x.next = nx;
+        try self.toks.append(self.c.a, x);
         self.tok(at).next = idx;
         if (nx != nil) self.tok(nx).prev = idx else self.tail = idx;
     }
 
-    fn insertBefore(self: *Inline, at: i32, kind: TKind) !void {
+    fn insertBefore(self: *Inline, at: i32, t: Tok) !void {
+        var x = t;
         const idx: i32 = @intCast(self.toks.items.len);
         const pv = self.tok(at).prev;
-        try self.toks.append(self.c.a, .{ .kind = kind, .prev = pv, .next = at });
+        x.prev = pv;
+        x.next = at;
+        try self.toks.append(self.c.a, x);
         self.tok(at).prev = idx;
         if (pv != nil) self.tok(pv).next = idx else self.head = idx;
     }
 
+    /// A text token of the slice `t` of the text, at its own range.
     fn text(self: *Inline, t: []const u8) !void {
-        _ = try self.push(.{ .kind = .text, .text = t });
+        const st: u32 = @intCast(@intFromPtr(t.ptr) - @intFromPtr(self.s.ptr));
+        _ = try self.push(.{ .kind = .text, .text = t, .start = st, .end = st + @as(u32, @intCast(t.len)) });
+    }
+
+    /// A text token whose bytes differ from its range.
+    fn textAt(self: *Inline, t: []const u8, start: usize, end: usize) !void {
+        _ = try self.push(.{ .kind = .text, .text = t, .start = @intCast(start), .end = @intCast(end) });
     }
 
     // ---- The delimiter list ----
@@ -144,6 +182,7 @@ const Inline = struct {
         };
         var closer = if (bottom == nil) self.firstDelim() else self.delim(bottom).next;
         while (closer != nil) {
+            try self.c.meter.spend(1);
             const d = self.delim(closer).*;
             if (!d.can_close) {
                 closer = d.next;
@@ -158,10 +197,11 @@ const Inline = struct {
             var opener = d.prev;
             var found = false;
             while (opener != nil and opener > bottom and opener > ob.*) {
+                try self.c.meter.spend(1);
                 const o = self.delim(opener).*;
                 if (o.ch == d.ch and o.can_open) {
                     if (d.ch == '~') {
-                        found = self.tok(o.tok).count == self.tok(d.tok).count;
+                        found = self.tok(o.tok).text.len == self.tok(d.tok).text.len;
                     } else {
                         const odd = (d.can_open or o.can_close) and (o.orig + d.orig) % 3 == 0 and !(o.orig % 3 == 0 and d.orig % 3 == 0);
                         found = !odd;
@@ -174,17 +214,24 @@ const Inline = struct {
                 const o = self.delim(opener).*;
                 const ot = self.tok(o.tok);
                 const ct = self.tok(d.tok);
-                const use: usize = if (d.ch == '~') ct.count else if (ot.count >= 2 and ct.count >= 2) 2 else 1;
-                ot.count -= use;
-                ct.count -= use;
+                const use: usize = if (d.ch == '~') ct.text.len else if (ot.text.len >= 2 and ct.text.len >= 2) 2 else 1;
+                const u: u32 = @intCast(use);
+                // The opener gives the delimiters at its end, the closer
+                // those at its start.
+                ot.text = ot.text[0 .. ot.text.len - use];
+                ot.end -= u;
+                const open_start = ot.end;
+                const close_end = ct.start + u;
+                ct.text = ct.text[use..];
+                ct.start += u;
                 const kinds: [2]TKind = if (d.ch == '~') .{ .del_open, .del_close } else if (use == 2) .{ .strong_open, .strong_close } else .{ .em_open, .em_close };
-                try self.insertAfter(o.tok, kinds[0]);
-                try self.insertBefore(d.tok, kinds[1]);
+                try self.insertAfter(o.tok, .{ .kind = kinds[0], .start = open_start, .end = close_end });
+                try self.insertBefore(d.tok, .{ .kind = kinds[1], .start = close_end - u, .end = close_end });
                 // The delimiters between the opener and the closer go.
                 self.delim(opener).next = closer;
                 self.delim(closer).prev = opener;
-                if (self.tok(o.tok).count == 0) self.removeDelim(opener);
-                if (self.tok(d.tok).count == 0) {
+                if (self.tok(o.tok).text.len == 0) self.removeDelim(opener);
+                if (self.tok(d.tok).text.len == 0) {
                     const nx = self.delim(closer).next;
                     self.removeDelim(closer);
                     closer = nx;
@@ -214,12 +261,12 @@ const Inline = struct {
         while (i < s.len) {
             const c = s[i];
             switch (c) {
-                '\n' => i = try self.lineBreak(i, false),
+                '\n' => i = try self.lineBreak(i, i, false),
                 '\\' => {
                     if (i + 1 < s.len and s[i + 1] == '\n') {
-                        i = try self.lineBreak(i + 1, true);
+                        i = try self.lineBreak(i, i + 1, true);
                     } else if (i + 1 < s.len and scan.isAsciiPunct(s[i + 1])) {
-                        try self.text(s[i + 1 .. i + 2]);
+                        try self.textAt(s[i + 1 .. i + 2], i, i + 2);
                         i += 2;
                     } else {
                         try self.text(s[i .. i + 1]);
@@ -249,11 +296,11 @@ const Inline = struct {
                 '&' => {
                     if (scan.charRef(s, i)) |r| {
                         if (r.text.len > 0) {
-                            try self.text(r.text);
+                            try self.textAt(r.text, i, i + r.len);
                         } else {
                             var out: std.ArrayList(u8) = .empty;
                             try ucd.appendCp(self.c.a, &out, r.cp);
-                            try self.text(out.items);
+                            try self.textAt(out.items, i, i + r.len);
                         }
                         i += r.len;
                     } else {
@@ -286,7 +333,7 @@ const Inline = struct {
                 if (extAutolink(s, i)) |al| {
                     if (i > start) try self.text(s[start..i]);
                     const url = if (al.www) try std.mem.concat(self.c.a, u8, &.{ "http://", s[i..al.end] }) else s[i..al.end];
-                    _ = try self.push(.{ .kind = .link_open, .url = url });
+                    _ = try self.push(.{ .kind = .link_open, .url = url, .start = @intCast(i), .end = @intCast(al.end) });
                     try self.text(s[i..al.end]);
                     _ = try self.push(.{ .kind = .link_close });
                     return al.end;
@@ -297,19 +344,26 @@ const Inline = struct {
         return i;
     }
 
-    /// A line ending at `s[i]`: a hard break after two spaces or a
-    /// backslash, a soft break otherwise. The spaces at the end of the
-    /// line before it and at the start of the next line go.
-    fn lineBreak(self: *Inline, i: usize, backslash: bool) !usize {
+    /// A line ending at `s[nl]`: a hard break after two spaces or a
+    /// backslash (at `from`), a soft break otherwise. The spaces at the
+    /// end of the line before it and at the start of the next line go.
+    fn lineBreak(self: *Inline, from: usize, nl: usize, backslash: bool) !usize {
         var hard = backslash;
+        var start = from;
         if (!backslash and self.tail != nil and self.tok(self.tail).kind == .text) {
             const t = self.tok(self.tail);
             const trimmed = std.mem.trimEnd(u8, t.text, " ");
-            if (t.text.len - trimmed.len >= 2) hard = true;
+            const cut = t.text.len - trimmed.len;
+            if (cut >= 2) hard = true;
+            // Text from a reference or an escape keeps its range.
+            if (t.end - t.start == t.text.len) {
+                t.end -= @intCast(cut);
+                if (hard) start = t.end;
+            }
             t.text = trimmed;
         }
-        _ = try self.push(.{ .kind = if (hard) .hardbreak else .softbreak });
-        var j = i + 1;
+        _ = try self.push(.{ .kind = if (hard) .hardbreak else .softbreak, .start = @intCast(start), .end = @intCast(nl + 1) });
+        var j = nl + 1;
         while (j < self.s.len and scan.isSpaceOrTab(self.s[j])) j += 1;
         return j;
     }
@@ -340,10 +394,11 @@ const Inline = struct {
                     k += 1;
                     continue;
                 }
+                try self.c.meter.spend(1);
                 const st = k;
                 while (k < s.len and s[k] == '`') k += 1;
                 if (k - st == n) {
-                    _ = try self.push(.{ .kind = .code, .text = try self.codeText(s[j..st]) });
+                    _ = try self.push(.{ .kind = .code, .text = try self.codeText(s[j..st]), .start = @intCast(i), .end = @intCast(k), .tstart = @intCast(j), .tend = @intCast(st) });
                     return k;
                 }
             }
@@ -354,12 +409,15 @@ const Inline = struct {
 
     fn codeText(self: *Inline, raw: []const u8) ![]const u8 {
         var t = raw;
-        if (std.mem.indexOfScalar(u8, t, '\n') != null) {
-            const out = try self.c.a.dupe(u8, t);
-            for (out) |*ch| {
-                if (ch.* == '\n') ch.* = ' ';
+        if (std.mem.indexOfScalar(u8, t, '\n') != null or (self.c.cell and std.mem.indexOf(u8, t, "\\|") != null)) {
+            var out: std.ArrayList(u8) = .empty;
+            var k: usize = 0;
+            while (k < t.len) : (k += 1) {
+                const ch = t[k];
+                if (self.c.cell and ch == '\\' and k + 1 < t.len and t[k + 1] == '|') continue;
+                try out.append(self.c.a, if (ch == '\n') ' ' else ch);
             }
-            t = out;
+            t = out.items;
         }
         if (t.len >= 2 and t[0] == ' ' and t[t.len - 1] == ' ') {
             for (t) |ch| {
@@ -392,7 +450,7 @@ const Inline = struct {
             can_open = false;
             can_close = false;
         }
-        const t = try self.push(.{ .kind = .delim, .text = s[i..j], .count = n });
+        const t = try self.push(.{ .kind = .delim, .text = s[i..j], .start = @intCast(i), .end = @intCast(j) });
         if (can_open or can_close) {
             const idx: i32 = @intCast(self.delims.items.len);
             try self.delims.append(self.c.a, .{ .tok = t, .ch = c, .orig = n, .can_open = can_open, .can_close = can_close, .prev = self.delim_top, .next = nil });
@@ -406,19 +464,21 @@ const Inline = struct {
 
     fn openBracket(self: *Inline, i: usize, image: bool) !void {
         const len: usize = if (image) 2 else 1;
-        const t = try self.push(.{ .kind = .text, .text = self.s[i .. i + len] });
+        const t = try self.push(.{ .kind = .text, .text = self.s[i .. i + len], .start = @intCast(i), .end = @intCast(i + len) });
         if (self.brackets.items.len > 0) self.brackets.items[self.brackets.items.len - 1].bracket_after = true;
-        try self.brackets.append(self.c.a, .{ .tok = t, .image = image, .delim_bottom = self.delim_top, .text_start = i + len });
+        try self.brackets.append(self.c.a, .{ .tok = t, .image = image, .seq = self.next_seq, .delim_bottom = self.delim_top, .text_start = i + len });
+        self.next_seq += 1;
     }
 
     fn closeBracket(self: *Inline, i: usize) !usize {
         const s = self.s;
+        try self.c.meter.spend(1);
         if (self.brackets.items.len == 0) {
             try self.text(s[i .. i + 1]);
             return i + 1;
         }
         const opener = self.brackets.items[self.brackets.items.len - 1];
-        if (!opener.active) {
+        if (!opener.image and opener.seq < self.link_floor) {
             _ = self.brackets.pop();
             try self.text(s[i .. i + 1]);
             return i + 1;
@@ -485,14 +545,11 @@ const Inline = struct {
         ot.url = url;
         ot.title = title;
         ot.text = "";
+        ot.end = @intCast(e);
         _ = try self.push(.{ .kind = if (opener.image) .image_close else .link_close });
         try self.processEmphasis(opener.delim_bottom);
         _ = self.brackets.pop();
-        if (!opener.image) {
-            for (self.brackets.items) |*b| {
-                if (!b.image) b.active = false;
-            }
-        }
+        if (!opener.image) self.link_floor = self.next_seq;
         return e;
     }
 
@@ -500,20 +557,20 @@ const Inline = struct {
         const s = self.s;
         if (scan.autolinkUri(s, i)) |n| {
             const raw = s[i + 1 .. i + n - 1];
-            _ = try self.push(.{ .kind = .link_open, .url = raw });
+            _ = try self.push(.{ .kind = .link_open, .url = raw, .start = @intCast(i), .end = @intCast(i + n) });
             try self.text(raw);
             _ = try self.push(.{ .kind = .link_close });
             return i + n;
         }
         if (scan.autolinkEmail(s, i)) |n| {
             const raw = s[i + 1 .. i + n - 1];
-            _ = try self.push(.{ .kind = .link_open, .url = try std.mem.concat(self.c.a, u8, &.{ "mailto:", raw }) });
+            _ = try self.push(.{ .kind = .link_open, .url = try std.mem.concat(self.c.a, u8, &.{ "mailto:", raw }), .start = @intCast(i), .end = @intCast(i + n) });
             try self.text(raw);
             _ = try self.push(.{ .kind = .link_close });
             return i + n;
         }
         if (scan.rawHtml(s, i)) |n| {
-            _ = try self.push(.{ .kind = .html, .text = s[i .. i + n] });
+            _ = try self.push(.{ .kind = .html, .text = s[i .. i + n], .start = @intCast(i), .end = @intCast(i + n), .tstart = @intCast(i), .tend = @intCast(i + n) });
             return i + n;
         }
         try self.text(s[i .. i + 1]);
@@ -522,57 +579,105 @@ const Inline = struct {
 
     // ---- Output ----
 
+    fn pos(self: *const Inline, i: usize) u32 {
+        return block.srcPos(self.c.segs, self.c.base + i);
+    }
+
+    fn ev(self: *Inline, out: *std.ArrayList(Event), e: Event) !void {
+        try out.append(self.c.a, e);
+    }
+
     fn emit(self: *Inline, out: *std.ArrayList(Event)) !void {
         const a = self.c.a;
         // Join the neighbor text tokens and the runs that no match used,
-        // for the autolinks of email addresses.
+        // for the autolinks of email addresses, and keep the range of
+        // each piece.
         var depth: usize = 0;
+        var links: usize = 0;
         var i = self.head;
         var buf: std.ArrayList(u8) = .empty;
+        var pieces: std.ArrayList(Piece) = .empty;
         while (i != nil) {
             const t = self.tok(i).*;
             i = t.next;
-            const is_text = t.kind == .text or t.kind == .delim;
-            if (is_text) {
-                const piece = if (t.kind == .delim) t.text[0..t.count] else t.text;
-                try buf.appendSlice(a, piece);
+            if (t.kind == .text or t.kind == .delim) {
+                if (t.text.len > 0) {
+                    const exact = t.end - t.start == t.text.len and @intFromPtr(t.text.ptr) == @intFromPtr(self.s.ptr) + t.start;
+                    try pieces.append(a, .{ .boff = buf.items.len, .start = t.start, .end = t.end, .exact = exact });
+                    try buf.appendSlice(a, t.text);
+                }
                 const nk = if (i != nil) self.tok(i).kind else TKind.code;
                 if (nk == .text or nk == .delim) continue;
-                try self.flushText(out, try a.dupe(u8, buf.items), depth == 0);
+                if (pieces.items.len == 0) continue;
+                try self.flushText(out, try a.dupe(u8, buf.items), pieces.items, links == 0);
                 buf.clearRetainingCapacity();
+                pieces.clearRetainingCapacity();
                 continue;
             }
+            const st = self.pos(t.start);
+            const en = self.pos(t.end);
             switch (t.kind) {
-                .softbreak => try out.append(a, .{ .kind = .softbreak }),
-                .hardbreak => try out.append(a, .{ .kind = .hardbreak }),
-                .code => try out.append(a, .{ .kind = .code, .text = t.text }),
-                .html => try out.append(a, .{ .kind = .html, .text = t.text }),
-                .link_open, .image_open => {
+                .softbreak => try self.ev(out, .{ .kind = .softbreak, .start = st, .end = en }),
+                .hardbreak => try self.ev(out, .{ .kind = .hardbreak, .start = st, .end = en }),
+                .code, .html => {
+                    if (depth + 1 > self.c.opts.max_nesting) return error.MarkdownNesting;
+                    const k: markdown.Kind = if (t.kind == .code) .code else .html;
+                    try self.ev(out, .{ .kind = k, .start = st, .end = en });
+                    try self.ev(out, .{ .kind = .text, .text = t.text, .start = self.pos(t.tstart), .end = self.pos(t.tend) });
+                    try self.ev(out, .{ .kind = k, .exit = true });
+                },
+                .link_open, .image_open, .em_open, .strong_open, .del_open => {
                     depth += 1;
-                    try out.append(a, .{ .kind = if (t.kind == .link_open) .link else .image, .url = t.url, .title = t.title });
+                    if (depth > self.c.opts.max_nesting) return error.MarkdownNesting;
+                    const k: markdown.Kind = switch (t.kind) {
+                        .link_open => .link,
+                        .image_open => .image,
+                        .em_open => .emphasis,
+                        .strong_open => .strong,
+                        else => .strike,
+                    };
+                    if (k == .link or k == .image) links += 1;
+                    try self.ev(out, .{ .kind = k, .start = st, .end = en, .url = t.url, .title = t.title });
                 },
-                .link_close, .image_close => {
+                .link_close, .image_close, .em_close, .strong_close, .del_close => {
                     depth -= 1;
-                    try out.append(a, .{ .kind = if (t.kind == .link_close) .link else .image, .exit = true });
+                    const k: markdown.Kind = switch (t.kind) {
+                        .link_close => .link,
+                        .image_close => .image,
+                        .em_close => .emphasis,
+                        .strong_close => .strong,
+                        else => .strike,
+                    };
+                    if (k == .link or k == .image) links -= 1;
+                    try self.ev(out, .{ .kind = k, .exit = true });
                 },
-                .em_open => try out.append(a, .{ .kind = .emphasis }),
-                .em_close => try out.append(a, .{ .kind = .emphasis, .exit = true }),
-                .strong_open => try out.append(a, .{ .kind = .strong }),
-                .strong_close => try out.append(a, .{ .kind = .strong, .exit = true }),
-                .del_open => try out.append(a, .{ .kind = .strike }),
-                .del_close => try out.append(a, .{ .kind = .strike, .exit = true }),
                 .text, .delim => unreachable,
             }
         }
     }
 
+    /// The source offset of the offset `off` of a joined text.
+    fn bufPos(self: *const Inline, pieces: []const Piece, off: usize) u32 {
+        var k: usize = pieces.len;
+        while (k > 0) {
+            k -= 1;
+            const p = pieces[k];
+            if (p.boff <= off) {
+                if (p.exact) return self.pos(p.start + (off - p.boff));
+                return self.pos(if (off == p.boff) p.start else p.end);
+            }
+        }
+        return self.pos(0);
+    }
+
     /// One text event, or with GFM the text and the links of the email
     /// addresses in it.
-    fn flushText(self: *Inline, out: *std.ArrayList(Event), t: []const u8, may_link: bool) !void {
-        const a = self.c.a;
+    fn flushText(self: *Inline, out: *std.ArrayList(Event), t: []const u8, pieces: []const Piece, may_link: bool) !void {
         if (t.len == 0) return;
+        const st = self.pos(pieces[0].start);
+        const en = self.pos(pieces[pieces.len - 1].end);
         if (!(self.c.opts.gfm.autolink and may_link) or std.mem.indexOfScalar(u8, t, '@') == null) {
-            try out.append(a, .{ .kind = .text, .text = t });
+            try self.ev(out, .{ .kind = .text, .text = t, .start = st, .end = en });
             return;
         }
         var start: usize = 0;
@@ -581,20 +686,23 @@ const Inline = struct {
             k = at + 1;
             const em = emailAround(t, at) orelse continue;
             if (em.start < start) continue;
-            if (em.start > start) try out.append(a, .{ .kind = .text, .text = t[start..em.start] });
+            const a0 = self.bufPos(pieces, em.start);
+            const a1 = self.bufPos(pieces, em.end);
+            if (em.start > start) try self.ev(out, .{ .kind = .text, .text = t[start..em.start], .start = self.bufPos(pieces, start), .end = a0 });
             const addr = t[em.start..em.end];
-            try out.append(a, .{ .kind = .link, .url = try std.mem.concat(a, u8, &.{ "mailto:", addr }) });
-            try out.append(a, .{ .kind = .text, .text = addr });
-            try out.append(a, .{ .kind = .link, .exit = true });
+            try self.ev(out, .{ .kind = .link, .url = try std.mem.concat(self.c.a, u8, &.{ "mailto:", addr }), .start = a0, .end = a1 });
+            try self.ev(out, .{ .kind = .text, .text = addr, .start = a0, .end = a1 });
+            try self.ev(out, .{ .kind = .link, .exit = true });
             start = em.end;
             k = em.end;
         }
-        if (start < t.len) try out.append(a, .{ .kind = .text, .text = t[start..] });
+        if (start < t.len) try self.ev(out, .{ .kind = .text, .text = t[start..], .start = self.bufPos(pieces, start), .end = en });
     }
 };
 
 /// The events of the inline text `s` of one block.
 pub fn parse(c: Ctx, s: []const u8, out: *std.ArrayList(Event)) !void {
+    try c.meter.spendBytes(s.len);
     var self: Inline = .{ .c = c, .s = s };
     try self.run();
     try self.emit(out);

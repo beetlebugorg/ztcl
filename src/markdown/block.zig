@@ -58,8 +58,14 @@ pub const Node = struct {
     depth: u32 = 0,
     last_line_blank: bool = false,
     start_line: usize = 0,
+    /// The byte range of the block in the source.
+    start: u32 = 0,
+    end: u32 = 0,
     /// The text of a leaf, one line after the other with its `\n`.
     content: std.ArrayList(u8) = .empty,
+    /// The map from the offsets of `content` to the source: one entry
+    /// at the start of each piece that the source has in one run.
+    segs: std.ArrayList(Seg) = .empty,
     list: ListData = .{},
     level: u8 = 0,
     setext: bool = false,
@@ -72,21 +78,74 @@ pub const Node = struct {
     /// A table: the alignment of each column, and the cells of each row,
     /// the head row first.
     aligns: []Align = &.{},
-    rows: std.ArrayList([]const []const u8) = .empty,
+    rows: std.ArrayList(Row) = .empty,
     /// A task of a list item: 0 none, 1 open, 2 done.
     task: u8 = 0,
 };
 
 pub const Def = struct { url: []const u8, title: []const u8 };
 
+/// An offset `c` of the text of a leaf is at `s` in the source.
+pub const Seg = struct { c: u32, s: u32 };
+
+/// The source offset of the offset `c` of a text with the map `segs`.
+pub fn srcPos(segs: []const Seg, c: usize) u32 {
+    if (segs.len == 0) return 0;
+    var lo: usize = 0;
+    var hi: usize = segs.len;
+    while (hi - lo > 1) {
+        const mid = (lo + hi) / 2;
+        if (segs[mid].c <= c) lo = mid else hi = mid;
+    }
+    const g = segs[lo];
+    if (c < g.c) return g.s;
+    return g.s + @as(u32, @intCast(c - g.c));
+}
+
+/// Removes the first `used` bytes of the text of a leaf and moves its
+/// map and its start with them.
+pub fn dropFront(n: *Node, used: usize) void {
+    if (used == 0) return;
+    const rest = n.content.items[used..];
+    std.mem.copyForwards(u8, n.content.items[0..rest.len], rest);
+    n.content.items.len = rest.len;
+    const start = srcPos(n.segs.items, used);
+    var k: usize = 0;
+    var out: usize = 0;
+    while (k < n.segs.items.len) : (k += 1) {
+        const g = n.segs.items[k];
+        const next_c = if (k + 1 < n.segs.items.len) n.segs.items[k + 1].c else std.math.maxInt(u32);
+        if (next_c <= used) continue;
+        if (g.c < used) {
+            n.segs.items[out] = .{ .c = 0, .s = g.s + @as(u32, @intCast(used - g.c)) };
+        } else {
+            n.segs.items[out] = .{ .c = g.c - @as(u32, @intCast(used)), .s = g.s };
+        }
+        out += 1;
+    }
+    n.segs.items.len = out;
+    n.start = start;
+}
+
+/// A cell of a table: its text and the source offset of the text.
+pub const Cell = struct { text: []const u8, src: u32 };
+
+pub const Row = struct { cells: []Cell, start: u32, end: u32 };
+
 pub const Parser = struct {
     a: Allocator,
     opts: markdown.Options,
+    meter: *markdown.Meter,
     root: *Node,
     current: *Node,
     refs: std.StringHashMapUnmanaged(Def) = .empty,
+    src: []const u8 = "",
     line: []const u8 = "",
     line_number: usize = 0,
+    /// The source range of the line, and the end of the line before it.
+    line_start: usize = 0,
+    line_end: usize = 0,
+    prev_end: usize = 0,
     offset: usize = 0,
     column: usize = 0,
     first_nonspace: usize = 0,
@@ -95,27 +154,35 @@ pub const Parser = struct {
     blank: bool = false,
     partially_consumed_tab: bool = false,
 
-    pub fn init(a: Allocator, opts: markdown.Options) !Parser {
+    pub fn init(a: Allocator, opts: markdown.Options, meter: *markdown.Meter) !Parser {
         const root = try a.create(Node);
         root.* = .{ .kind = .document };
-        return .{ .a = a, .opts = opts, .root = root, .current = root };
+        return .{ .a = a, .opts = opts, .meter = meter, .root = root, .current = root };
     }
 
     /// Reads the whole source and closes each block.
     pub fn run(p: *Parser, src: []const u8) !void {
+        p.src = src;
+        p.root.end = @intCast(src.len);
         var i: usize = 0;
         while (i < src.len) {
             var e = i;
             while (e < src.len and src[e] != '\n' and src[e] != '\r') e += 1;
+            p.prev_end = p.line_end;
+            p.line_start = i;
+            p.line_end = e;
+            try p.meter.spendBytes(e + 1 - i);
             try p.processLine(src[i..e]);
             if (e < src.len and src[e] == '\r' and e + 1 < src.len and src[e + 1] == '\n') e += 1;
             i = e + 1;
         }
         while (true) {
             const parent = p.current.parent;
-            try p.finalize(p.current);
-            p.current = parent orelse break;
+            if (parent == null) break;
+            try p.finalizeAt(p.current, p.line_end);
+            p.current = parent.?;
         }
+        p.root.open = false;
     }
 
     // ---- The state of a line ----
@@ -174,12 +241,18 @@ pub const Parser = struct {
         }
     }
 
+    fn seg(p: *Parser, n: *Node, src_off: usize) !void {
+        try n.segs.append(p.a, .{ .c = @intCast(n.content.items.len), .s = @intCast(src_off) });
+    }
+
     fn addLine(p: *Parser, n: *Node) !void {
         if (p.partially_consumed_tab) {
+            try p.seg(n, p.line_start + p.offset);
             p.offset += 1;
             const chars_to_tab = 4 - p.column % 4;
             try n.content.appendNTimes(p.a, ' ', chars_to_tab);
         }
+        try p.seg(n, p.line_start + @min(p.offset, p.line.len));
         if (p.offset < p.line.len) try n.content.appendSlice(p.a, p.line[p.offset..]);
         try n.content.append(p.a, '\n');
     }
@@ -202,7 +275,7 @@ pub const Parser = struct {
         }
         if (parent.depth + 1 > p.opts.max_nesting) return error.MarkdownNesting;
         const n = try p.a.create(Node);
-        n.* = .{ .kind = kind, .parent = parent, .depth = parent.depth + 1, .start_line = p.line_number };
+        n.* = .{ .kind = kind, .parent = parent, .depth = parent.depth + 1, .start_line = p.line_number, .start = @intCast(p.line_start + @min(p.first_nonspace, p.line.len)) };
         if (parent.last) |l| {
             l.next = n;
             n.prev = l;
@@ -226,17 +299,21 @@ pub const Parser = struct {
         }
     }
 
+    /// Closes `n` at the end of the line before this one.
     fn finalize(p: *Parser, n: *Node) !void {
+        return p.finalizeAt(n, p.prev_end);
+    }
+
+    fn finalizeAt(p: *Parser, n: *Node, end: usize) !void {
         if (!n.open) return;
         n.open = false;
+        n.end = @intCast(@max(end, n.start));
+        // The text of a code block or an HTML block can start before the
+        // first nonspace of its line: the indent, or a part of a tab.
+        if ((n.kind == .code_block or n.kind == .html_block) and n.segs.items.len > 0) n.start = @min(n.start, n.segs.items[0].s);
         switch (n.kind) {
             .paragraph => {
-                const used = try p.resolveRefs(n);
-                if (used > 0) {
-                    const rest = n.content.items[used..];
-                    std.mem.copyForwards(u8, n.content.items[0..rest.len], rest);
-                    n.content.items.len = rest.len;
-                }
+                dropFront(n, try p.resolveRefs(n));
                 if (isBlankText(n.content.items)) unlink(n);
             },
             .code_block => {
@@ -355,6 +432,9 @@ pub const Parser = struct {
         while (container.last) |child| {
             if (!child.open) break;
             container = child;
+            // A line checks each open container: deep containers and many
+            // lazy lines cost their work.
+            try p.meter.spendBytes(4);
             p.findFirstNonspace();
             const matched = switch (container.kind) {
                 .quote => p.quotePrefix(),
@@ -362,7 +442,7 @@ pub const Parser = struct {
                 .code_block => blk: {
                     if (container.fenced) {
                         if (p.closingFence(container)) {
-                            try p.finalize(container);
+                            try p.finalizeAt(container, p.line_end);
                             p.current = container.parent.?;
                             return null;
                         }
@@ -462,12 +542,7 @@ pub const Parser = struct {
                 container.*.html_type = t;
             } else if (setext) |level| {
                 const n = container.*;
-                const used = try p.resolveRefs(n);
-                if (used > 0) {
-                    const rest = n.content.items[used..];
-                    std.mem.copyForwards(u8, n.content.items[0..rest.len], rest);
-                    n.content.items.len = rest.len;
-                }
+                dropFront(n, try p.resolveRefs(n));
                 if (!isBlankText(n.content.items)) {
                     n.kind = .heading;
                     n.level = level;
@@ -550,14 +625,17 @@ pub const Parser = struct {
             .html_block => {
                 try p.addLine(container);
                 if (container.html_type <= 5 and scan.htmlBlockEnd(container.html_type, p.line[@min(p.first_nonspace, p.line.len)..])) {
-                    try p.finalize(container);
+                    try p.finalizeAt(container, p.line_end);
                     container = container.parent.?;
                 }
             },
             .heading => {
                 if (!container.setext) {
                     const text = atxContent(p.line[p.first_nonspace..]);
-                    try container.content.appendSlice(p.a, text);
+                    if (text.len > 0) {
+                        try p.seg(container, p.line_start + (@intFromPtr(text.ptr) - @intFromPtr(p.line.ptr)));
+                        try container.content.appendSlice(p.a, text);
+                    }
                 }
             },
             .table => {
@@ -589,25 +667,33 @@ pub const Parser = struct {
         const nl = std.mem.lastIndexOfScalar(u8, c[0 .. c.len - 1], '\n');
         const head_start = if (nl) |k| k + 1 else 0;
         const head_line = std.mem.trim(u8, c[head_start .. c.len - 1], " \t");
-        const head = try splitCells(p.a, head_line);
+        // The head line is a copy in the paragraph: its source offset
+        // comes from the map of the paragraph.
+        const base = srcPos(para.segs.items, head_start);
+        const line_ptr = @intFromPtr(c.ptr) + head_start;
+        const head = try splitCells(p.a, head_line, base, line_ptr);
         if (head.len != aligns.items.len) return false;
         if (std.mem.indexOfScalar(u8, row, '|') == null and std.mem.indexOfScalar(u8, head_line, '|') == null) return false;
         para.content.items.len = head_start;
         const parent = para.parent.?;
-        try p.finalize(para);
+        const head_src: u32 = base + @as(u32, @intCast(@intFromPtr(head_line.ptr) - line_ptr));
+        try p.finalizeAt(para, if (head_src > 0) head_src - 1 else 0);
         const t = try p.addChild(parent, .table);
+        t.start = head_src;
         t.aligns = aligns.items;
-        try t.rows.append(p.a, head);
+        try t.rows.append(p.a, .{ .cells = head, .start = head_src, .end = head_src + @as(u32, @intCast(head_line.len)) });
         p.advance(p.line.len - p.offset, false);
         container.* = t;
         return true;
     }
 
     fn tableRow(p: *Parser, t: *Node, line: []const u8) !void {
-        const cells = try splitCells(p.a, std.mem.trim(u8, line, " \t"));
-        const row = try p.a.alloc([]const u8, t.aligns.len);
-        for (row, 0..) |*cell, k| cell.* = if (k < cells.len) cells[k] else "";
-        try t.rows.append(p.a, row);
+        const trimmed = std.mem.trim(u8, line, " \t");
+        const cells = try splitCells(p.a, trimmed, 0, @intFromPtr(p.src.ptr));
+        const end: u32 = @intCast(@intFromPtr(trimmed.ptr) + trimmed.len - @intFromPtr(p.src.ptr));
+        const row = try p.a.alloc(Cell, t.aligns.len);
+        for (row, 0..) |*cell, k| cell.* = if (k < cells.len) cells[k] else .{ .text = "", .src = end };
+        try t.rows.append(p.a, .{ .cells = row, .start = @intCast(@intFromPtr(trimmed.ptr) - @intFromPtr(p.src.ptr)), .end = end });
     }
 };
 
@@ -731,38 +817,26 @@ fn delimiterRow(a: Allocator, row0: []const u8, aligns: *std.ArrayList(Align)) !
 }
 
 /// The cells of a row: split at each pipe that no backslash escapes,
-/// without a pipe at the start and at the end. In a cell, `\|` becomes
-/// `|`, also inside a code span.
-fn splitCells(a: Allocator, row0: []const u8) ![]const []const u8 {
+/// without a pipe at the start and at the end. A `\|` stays in the
+/// cell: the inline pass reads it as an escape, also in a code span.
+/// The source offset of a cell is `base` plus the distance of the cell
+/// from the address `from`.
+fn splitCells(a: Allocator, row0: []const u8, base: u32, from: usize) ![]Cell {
     var row = row0;
     if (row.len > 0 and row[0] == '|') row = row[1..];
     if (row.len > 0 and row[row.len - 1] == '|' and !(row.len > 1 and row[row.len - 2] == '\\')) row = row[0 .. row.len - 1];
-    var cells: std.ArrayList([]const u8) = .empty;
+    var cells: std.ArrayList(Cell) = .empty;
     var start: usize = 0;
     var i: usize = 0;
-    var escaped_pipe = false;
     while (i <= row.len) : (i += 1) {
         if (i < row.len and row[i] == '\\' and i + 1 < row.len) {
-            if (row[i + 1] == '|') escaped_pipe = true;
             i += 1;
             continue;
         }
         if (i == row.len or row[i] == '|') {
-            var cell = std.mem.trim(u8, row[start..i], " \t");
-            if (escaped_pipe) {
-                const out = try a.alloc(u8, cell.len);
-                var n: usize = 0;
-                var k: usize = 0;
-                while (k < cell.len) : (k += 1) {
-                    if (cell[k] == '\\' and k + 1 < cell.len and cell[k + 1] == '|') continue;
-                    out[n] = cell[k];
-                    n += 1;
-                }
-                cell = out[0..n];
-            }
-            try cells.append(a, cell);
+            const cell = std.mem.trim(u8, row[start..i], " \t");
+            try cells.append(a, .{ .text = cell, .src = base + @as(u32, @intCast(@intFromPtr(cell.ptr) - from)) });
             start = i + 1;
-            escaped_pipe = false;
         }
     }
     return cells.items;

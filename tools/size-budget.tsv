@@ -28,3 +28,4 @@ http3	250000	QUIC, HTTP/3, QPACK
 vt	720000	ztcl::vt and libghostty-vt with -Dsimd=false; measured 710,528 on 2026-11-26 (x86-64 Linux, full runner with and without the module, stripped)
 wasmrt	310000	ztcl::wasm: the decoder, the interpreter, the x86-64 JIT, WASI preview 1, the bridge of C packages, and the command; measured 300,608 by the Size job on 2026-11-27 (264,144 before the JIT)
 text	60000	ztcl::text: the break and width tables (23,584 bytes) and the segmenters; measured 52,800 on 2026-11-27 (x86-64 Linux, std runner with and without the module, stripped); ztcl.wasm grows by 40,279 bytes
+markdown	220000	ztcl::markdown: the reader, the HTML, the commands, and the table of the 2,125 HTML entities; measured 198,208 on 2026-12-02 (arm64 macOS, ReleaseFast std runner with and without the module, stripped); ztcl.wasm grows by 114,223 bytes

@@ -8,13 +8,14 @@
 //! `markdown-spec FILE commonmark` runs each example with GFM off and raw
 //! HTML kept. `markdown-spec FILE gfm` runs only the examples that name
 //! an extension, with GFM on. It prints each failure and a count, and
-//! exits with 1 when an example fails. The spec files are not in the
+//! exits with 1 when an example fails. The events of each example must
+//! also pass `markdown.checkEvents`. The spec files are not in the
 //! repository: tools/markdown-spec.sh fetches them.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
-const markdown = @import("markdown/markdown.zig");
+const markdown = @import("ztcl").markdown;
 
 const fence = "````````````````````````````````";
 
@@ -61,6 +62,16 @@ pub fn main(init: std.process.Init) !void {
         const input = try tabs(a, md.items);
         const expect = try tabs(a, want.items);
         const got = try markdown.toHtml(a, input, opts);
+        // The events of the example keep their rules, and give the same
+        // HTML.
+        var meter: markdown.Meter = .{};
+        const ev = try markdown.events(a, input, opts, &meter);
+        markdown.checkEvents(input.len + 2 * std.mem.count(u8, input, "\x00"), ev) catch {
+            std.debug.print("BAD EVENTS {d}\n", .{number});
+            if (verbose) for (ev) |x| std.debug.print("  {s} {s} {d} {d}\n", .{ if (x.exit) "exit" else "enter", @tagName(x.kind), x.start, x.end });
+            fail += 1;
+            continue;
+        };
         if (std.mem.eql(u8, got, expect)) {
             pass += 1;
         } else {
