@@ -299,6 +299,91 @@ pub fn storeLine(a: std.mem.Allocator, key: []const u8, bits: u32, confine: []co
     return std.fmt.allocPrint(a, "{s}\t{s}\t{s}\n", .{ key, try names(a, bits, ","), confine });
 }
 
+/// The key of a project in the store: the SHA-256 of the real path of
+/// its folder, in hex. The key of a script hashes a file path and a
+/// text, so the two kinds of key do not meet.
+pub fn projectKey(folder: []const u8) [64]u8 {
+    return hash("ztcl.project", folder);
+}
+
+/// The stored answer "always" of a project: its capabilities, and the
+/// hash of the code that it was given for.
+pub const ProjectAnswer = struct { have: u32, code: []const u8 };
+
+/// The fields of a line of a project in the store:
+/// `KEY<TAB>NAMES<TAB>CONFINEMENT<TAB>CODE`. A line of a script has
+/// three fields, so it is no line of a project, and the check of a
+/// script counts no line of a project.
+fn projectFields(line: []const u8) ?[4][]const u8 {
+    var fields: [4][]const u8 = undefined;
+    var n: usize = 0;
+    var f = std.mem.splitScalar(u8, line, '\t');
+    while (f.next()) |x| : (n += 1) {
+        if (n == 4 or !storable(x)) return null;
+        fields[n] = x;
+    }
+    return if (n == 4) fields else null;
+}
+
+/// The last line of the project of key `key` with the confinement
+/// `confine` in the store `store`, or null.
+pub fn projectStored(store: []const u8, key: []const u8, confine: []const u8) ?ProjectAnswer {
+    var found: ?ProjectAnswer = null;
+    var lines = std.mem.splitScalar(u8, store, '\n');
+    while (lines.next()) |line| {
+        const fields = projectFields(line) orelse continue;
+        if (!std.mem.eql(u8, fields[0], key) or !std.mem.eql(u8, fields[2], confine)) continue;
+        const have = Capability.parse(fields[1]) orelse continue;
+        found = .{ .have = have, .code = fields[3] };
+    }
+    return found;
+}
+
+/// The store `store` with one line for the project of key `key`: the
+/// lines of other files and projects stay, each line of this project
+/// goes, and a line of `bits` for the code `code` comes at the end. With
+/// no bits, the project has no line.
+pub fn projectStore(a: std.mem.Allocator, store: []const u8, key: []const u8, bits: u32, confine: []const u8, code: []const u8) ![]const u8 {
+    var w: std.Io.Writer.Allocating = .init(a);
+    var lines = std.mem.splitScalar(u8, store, '\n');
+    while (lines.next()) |line| {
+        if (line.len == 0) continue;
+        if (projectFields(line)) |fields| if (std.mem.eql(u8, fields[0], key)) continue;
+        try w.writer.print("{s}\n", .{line});
+    }
+    if (bits != 0) try w.writer.print("{s}\t{s}\t{s}\t{s}\n", .{ key, try names(a, bits, ","), confine, code });
+    return w.written();
+}
+
+test "the store keeps one line for a project, with its code" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const clock = @backingInt(Capability.clock);
+    const exec = @backingInt(Capability.exec);
+    const key = projectKey("/home/u/proj");
+    const script = try storeLine(a, &hash("/home/u/t.tcl", "puts hi"), clock, "host");
+    try std.testing.expect(projectStored(script, &key, "host") == null);
+    var s = try projectStore(a, script, &key, clock | exec, "host", "c1");
+    const got = projectStored(s, &key, "host").?;
+    try std.testing.expectEqual(clock | exec, got.have);
+    try std.testing.expectEqualStrings("c1", got.code);
+    // The line of the script stays, and its check counts no line of a
+    // project.
+    try std.testing.expect(std.mem.startsWith(u8, s, script));
+    try std.testing.expect(!stored(s, &key, clock, "host"));
+    // A new answer takes the place of the old line.
+    s = try projectStore(a, s, &key, clock, "host", "c2");
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, s, &key));
+    try std.testing.expectEqual(clock, projectStored(s, &key, "host").?.have);
+    try std.testing.expectEqualStrings("c2", projectStored(s, &key, "host").?.code);
+    // Another confinement, and no bits: no line.
+    try std.testing.expect(projectStored(s, &key, "/srv") == null);
+    s = try projectStore(a, s, &key, 0, "host", "c2");
+    try std.testing.expect(projectStored(s, &key, "host") == null);
+    try std.testing.expectEqualStrings(script, s);
+}
+
 test "the lines of #: before the first command" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

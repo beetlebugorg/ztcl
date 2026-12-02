@@ -1955,38 +1955,89 @@ fn grantLines(it: *tcl.Interp, h: *const Host, out: *Io.Writer, a: std.mem.Alloc
 }
 
 /// The question of `ztcl run` (ztcl#1166): the capabilities of the
-/// project file of this folder that `--allow` has not given, with the
-/// same store and the same question as the capability lines of a
-/// script. "Always" is stored for the real path of the folder and the
-/// text of the project file. The capabilities of a run turn on the
-/// files of the user, as in tclsh.
+/// project file of this folder that `--allow` and the stored answer have
+/// not given, with the same store and the same question as the
+/// capability lines of a script. "Always" is stored for the real path of
+/// the folder, the capabilities, and the hash of the code of the project
+/// (ztcl#1195). A new capability of `allow` gets a question for it
+/// alone, a capability that leaves `allow` leaves the stored answer, and
+/// changed code gets the question for each capability again. The
+/// capabilities of a run turn on the files of the user, as in tclsh.
 fn askProject(h: *const Host, out: *Io.Writer, a: std.mem.Allocator, p: tcl.runcmd.Prepared, given: u32) !void {
     const sa = tcl.scriptallow;
-    const need = (tcl.interp.Capability.parse(p.allow) orelse 0) & ~given;
-    if (need == 0) return;
+    const allow = tcl.interp.Capability.parse(p.allow) orelse 0;
+    const need = allow & ~given;
     // A build with no terminal channels has no question: the project
     // runs only with the capabilities of `--allow`.
     if (comptime !chan_ok) {
+        if (need == 0) return;
         const names = try sa.names(a, need, ",");
         try out.print("ztcl run: {s} requests the capabilities {s}. With no terminal for a question, give them on the command line: --allow {s}\n", .{ tcl.runcmd.file_name, names, names });
         out.flush() catch {};
         h.exit(2);
     }
     // With no way to put the question, the project does not run.
-    const io = h.io orelse h.exit(2);
+    const io = h.io orelse if (need == 0) return else h.exit(2);
     // The key needs the real path: with another path, an answer of one
     // folder counts for each folder with the same project file.
     const folder = Io.Dir.cwd().realPathFileAlloc(io, ".", a) catch {
+        if (need == 0) return;
         _ = tcl.sys.write(2, "ztcl run: the real path of this folder cannot be read\n");
         h.exit(2);
     };
+    const key = sa.projectKey(folder);
+    const confine = sa.confinement(null);
+    const store = readAllowStore(h, io, a);
+    const prev = sa.projectStored(store.text, &key, confine);
+    const changed = if (prev) |pv| !std.mem.eql(u8, pv.code, &p.code) else false;
+    const keep: u32 = if (prev) |pv| (if (changed) 0 else pv.have & allow) else 0;
+    // A capability that left `allow` leaves the stored answer, so it
+    // gets the question again when it comes back.
+    if (prev) |pv| if (!changed and pv.have != keep) if (store.path) |sp| {
+        if (!saveAllowStore(io, a, sp, try sa.projectStore(a, store.text, &key, keep, confine, pv.code)))
+            _ = tcl.sys.write(2, "the answer is not stored: the file of the answers cannot be written\n");
+    };
+    const show = need & ~keep;
+    if (show == 0) return;
     const shown = try std.fs.path.join(a, &.{ folder, tcl.runcmd.file_name });
-    try askFirst(h, out, a, .{ .shown = shown, .key = sa.hash(folder, p.text), .need = need, .want_root = null, .files = .{ .host_files = true }, .confine = sa.confinement(null) });
+    try askFirst(h, out, a, .{
+        .shown = shown,
+        .key = key,
+        .need = show,
+        .want_root = null,
+        .files = .{ .host_files = true },
+        .confine = confine,
+        .project = .{ .code = &p.code, .keep = keep, .changed = changed },
+    });
+}
+
+/// The store of the answers "always": its path, and its text, or no text
+/// when it is no regular file of the user or others can write it.
+fn readAllowStore(h: *const Host, io: Io, a: std.mem.Allocator) struct { path: ?[]const u8, text: []const u8 } {
+    const path = allowStorePath(a, h);
+    const text: []const u8 = if (path) |p| blk: {
+        tcl.localsock.checkFile(p) catch break :blk "";
+        break :blk Io.Dir.cwd().readFileAlloc(io, p, a, .limited(1 << 20)) catch "";
+    } else "";
+    return .{ .path = path, .text = text };
+}
+
+/// Writes `text` as the store of the answers at `path`, through a new
+/// file and a rename: mode 0600, or on Windows a protected DACL of the
+/// user only, so the check of the next run counts the store. False when
+/// it cannot be written.
+fn saveAllowStore(io: Io, a: std.mem.Allocator, path: []const u8, text: []const u8) bool {
+    const tmp = std.fmt.allocPrint(a, "{s}.new", .{path}) catch return false;
+    tcl.localsock.writeSecret(tmp, text) catch return false;
+    Io.Dir.cwd().rename(tmp, Io.Dir.cwd(), path, io) catch return false;
+    return true;
 }
 
 /// A request of capabilities: the file that it comes from, its key in
 /// the store of the answers, the capabilities, the root folder, the
-/// files of the run, and the confinement for the store.
+/// files of the run, and the confinement for the store. A request of a
+/// project has the hash of its code, the stored capabilities that stay,
+/// and whether the code changed since the stored answer.
 const Request = struct {
     shown: []const u8,
     key: [64]u8,
@@ -1994,6 +2045,7 @@ const Request = struct {
     want_root: ?[]const u8,
     files: tcl.scriptallow.Files,
     confine: []const u8,
+    project: ?struct { code: []const u8, keep: u32, changed: bool } = null,
 };
 
 /// Returns when a stored answer "always" or the answer of the user gives
@@ -2008,14 +2060,11 @@ fn askFirst(h: *const Host, out: *Io.Writer, a: std.mem.Allocator, req: Request)
     const want_root = req.want_root;
     const files = req.files;
     const confine = req.confine;
-    const store_path = allowStorePath(a, h);
-    // A store that is no regular file of the user, or that others can
-    // write, counts as no store.
-    const store: []const u8 = if (store_path) |p| blk: {
-        tcl.localsock.checkFile(p) catch break :blk "";
-        break :blk Io.Dir.cwd().readFileAlloc(io, p, a, .limited(1 << 20)) catch "";
-    } else "";
-    if (sa.stored(store, &key, need, confine)) return;
+    const read = readAllowStore(h, io, a);
+    const store_path = read.path;
+    const store = read.text;
+    // The stored answer of a project counts in askProject.
+    if (req.project == null and sa.stored(store, &key, need, confine)) return;
 
     const tty = (Io.File.stdin().isTty(io) catch false) and (Io.File.stderr().isTty(io) catch false);
     if (!tty) {
@@ -2047,6 +2096,7 @@ fn askFirst(h: *const Host, out: *Io.Writer, a: std.mem.Allocator, req: Request)
     h.in.toss(h.in.bufferedLen());
     flushInput();
     var qa: Io.Writer.Allocating = .init(a);
+    if (req.project) |pr| if (pr.changed) try qa.writer.writeAll("The code of the project changed since the answer \"always\" for it.\n");
     try sa.question(&qa.writer, path, need, files);
     _ = tcl.sys.write(2, qa.written());
     flushInput();
@@ -2062,17 +2112,13 @@ fn askFirst(h: *const Host, out: *Io.Writer, a: std.mem.Allocator, req: Request)
             _ = tcl.sys.write(2, "the answer is not stored: the folder name has a control character\n");
         } else if (store_path) |p| {
             // Only what the question showed, with the confinement of this
-            // run, through a new file and a rename.
-            const all = try std.mem.concat(a, u8, &.{ store, try sa.storeLine(a, &key, need, confine) });
-            const tmp = try std.fmt.allocPrint(a, "{s}.new", .{p});
-            const saved = blk: {
-                // Mode 0600, or on Windows a protected DACL of the user
-                // only, so the check of the next run counts the store.
-                tcl.localsock.writeSecret(tmp, all) catch break :blk false;
-                Io.Dir.cwd().rename(tmp, Io.Dir.cwd(), p, io) catch break :blk false;
-                break :blk true;
-            };
-            if (!saved) _ = tcl.sys.write(2, "the answer is not stored: the file of the answers cannot be written\n");
+            // run. A project keeps one line: its stored capabilities that
+            // stay, the new ones, and the hash of its code.
+            const all = if (req.project) |pr|
+                try sa.projectStore(a, store, &key, pr.keep | need, confine, pr.code)
+            else
+                try std.mem.concat(a, u8, &.{ store, try sa.storeLine(a, &key, need, confine) });
+            if (!saveAllowStore(io, a, p, all)) _ = tcl.sys.write(2, "the answer is not stored: the file of the answers cannot be written\n");
         },
     }
 }
