@@ -176,6 +176,20 @@ var tclsh_exe: []const u8 = "";
 /// The capabilities of a program with a name of tclsh: those of tclsh.
 /// The name is no sandbox: it has `exec`, the files of the host, and
 /// each network address.
+/// The sound output of Windows (WASAPI) for `ztcl::audio configure
+/// -device default`, in the host table of the interpreter. The other
+/// systems have no output in the CLI yet, so the device default gives
+/// ZTCL AUDIO UNAVAILABLE there. `--fake-device` replaces the table.
+var audio_out: tcl.wasapi.HostOutput = undefined;
+
+fn soundOutput(it: *tcl.Interp, gpa: std.mem.Allocator) void {
+    if (comptime !tcl.wasapi.supported) return;
+    audio_out = .{ .gpa = gpa };
+    var table: tcl.device.Host = .{};
+    audio_out.fill(&table);
+    it.device_host = table;
+}
+
 const tclsh_allow = "file,channels,exec,clock,socket,env,package,interp,event";
 
 /// The Tcl level of a program name: 9.1 for `tclsh` and `tclsh9.1`, 8.6
@@ -789,6 +803,7 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     var it: tcl.Interp = undefined;
     try it.init(h.gpa);
     it.host_env = h.env_pairs;
+    soundOutput(&it, h.gpa);
     it.output = .{ .ctx = out, .write = write };
     it.mem_limit = tcl.envcmd.default_mem;
     tcl.vfs.mountBytes(&it, "app", "", payload) catch |e| {
@@ -1387,6 +1402,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
     var it: tcl.Interp = undefined;
     try it.init(h.gpa);
     it.host_env = h.env_pairs;
+    soundOutput(&it, h.gpa);
     defer it.deinit();
     defer report(&it);
     it.output = .{ .ctx = out, .write = write };

@@ -83,6 +83,7 @@ pub const device = @import("device.zig");
 pub const location = @import("location.zig");
 pub const motion = @import("motion.zig");
 pub const audio = @import("audio.zig");
+pub const wasapi = @import("audio/wasapi.zig");
 pub const device_fake = @import("device_fake.zig");
 pub const buildnative = @import("cli/buildnative.zig");
 pub const buildaot = @import("cli/buildaot.zig");
