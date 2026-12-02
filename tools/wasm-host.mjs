@@ -132,6 +132,9 @@ class El {
   get nodeType() {
     return 1;
   }
+  get tagName() {
+    return this.tag.toUpperCase();
+  }
   addEventListener(type, fn) {
     (this.on ??= {})[type] = fn;
   }
@@ -353,6 +356,30 @@ ev6.close();
   check(press("?", { shiftKey: true }), "Shift does not count when the key does not name it");
   check(evk("lindex $keys 4").result === "K ctrl" && evk("lindex $keys 0").result === "ArrowDown {}", `%mods gives the modifiers (got ${evk("set keys").result})`);
   check(press("?", { shiftKey: true, metaKey: true }) === false && evk("lindex $keys end").result === "? {meta shift}", "%mods gives each modifier in order");
+  // #1262: a key typed in a field does not stop at a listener above it.
+  {
+    const inner = new El("div");
+    const text = new El("input", { type: "text" });
+    text.type = "text";
+    const area = new El("textarea");
+    const edit = new El("p");
+    edit.isContentEditable = true;
+    const box = new El("input", { type: "checkbox" });
+    box.type = "checkbox";
+    top.add(new El("div", { id: "wrap" }).add(inner, text, area, edit, box));
+    check(evk("dom on [dom query #wrap] keydown {} -prevent {/ j}").ok, "dom on -prevent on an element above the fields");
+    const send = (target, key) => {
+      let stopped = false;
+      target.fire("keydown", { key, preventDefault: () => (stopped = true) });
+      dk.runEvents();
+      return stopped;
+    };
+    check(send(inner, "/") && send(inner, "j"), "a listener above stops a key of the list on an element that is not a field");
+    check(!send(text, "/") && !send(area, "j") && !send(edit, "/"), "a listener above does not stop a key typed in a field");
+    check(send(box, "j"), "a checkbox is not a text field");
+    check(press("Enter"), "the listener of the field still stops its keys");
+    evk("dom off [dom query #wrap] keydown");
+  }
   evk("dom on $f keydown {set plain 1}");
   check(!press("Enter"), "a new dom on with no -prevent ends the list");
   check(!evk("dom on $f keydown {} -stop {Enter}").ok && !evk("dom on $f keydown {} -prevent {a {b}").ok, "dom on checks the option and the list");

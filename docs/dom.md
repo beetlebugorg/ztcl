@@ -105,7 +105,7 @@ set q [dom query #search]
 dom on $q keydown {key %key %mods} -prevent {ArrowUp ArrowDown Enter Ctrl+k}
 ```
 
-A key is the `key` of the event, such as `Enter`, `ArrowDown`, `k`, or `?`, with the modifiers before it: `Alt+`, `Ctrl+`, `Meta+`, and `Shift+`. A letter matches in each case. Alt, Ctrl, and Meta must be down when the key names them, and up when it does not. Shift must be down when the key names it. When the key does not name Shift, Shift does not count, so `?` matches on each keyboard. A new `dom on` of the same event replaces the list.
+A key is the `key` of the event, such as `Enter`, `ArrowDown`, `k`, or `?`, with the modifiers before it: `Alt+`, `Ctrl+`, `Meta+`, and `Shift+`. A letter matches in each case. Alt, Ctrl, and Meta must be down when the key names them, and up when it does not. Shift must be down when the key names it. When the key does not name Shift, Shift does not count, so `?` matches on each keyboard. A new `dom on` of the same event replaces the list. A key that the reader types in a text field stays in the field when the listener is on an element above the field: an `input` of a text kind, a `textarea`, a `select`, or an element with `contenteditable`. A listener on the field itself stops its keys.
 
 ## Safety
 
