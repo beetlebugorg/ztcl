@@ -70,6 +70,16 @@ function mods(ev) {
   return [["alt", ev.altKey], ["ctrl", ev.ctrlKey], ["meta", ev.metaKey], ["shift", ev.shiftKey]].filter((m) => m[1]).map((m) => m[0]);
 }
 
+// Gives true for an element that takes text: a text input, a textarea,
+// a select, or an element with contenteditable.
+function isField(t) {
+  if (!t || t.nodeType !== 1) return false;
+  if (t.isContentEditable) return true;
+  const tag = String(t.tagName ?? "").toUpperCase();
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  return tag === "INPUT" && !/^(button|checkbox|color|file|hidden|image|radio|range|reset|submit)$/i.test(String(t.type ?? "text"));
+}
+
 // A key of `dom on -prevent`, such as `Enter`, `k`, or `Ctrl+k`. The
 // names of the modifiers are Alt, Ctrl, Meta, and Shift, in any case.
 function parseKey(spec) {
@@ -613,8 +623,11 @@ export class Interp {
             if (!inScope(el)) return;
             // The keys of `-prevent`: the script runs later from the
             // queue, so the listener stops the default action now.
+            // A key that the reader types in a text field below the
+            // element stays in the field.
             const l = this._listeners.get(key);
-            if (l?.prevent && l.prevent.some((k) => keyMatch(k, ev))) ev.preventDefault?.();
+            const typed = ev.target !== el && isField(ev.target);
+            if (l?.prevent && !typed && l.prevent.some((k) => keyMatch(k, ev))) ev.preventDefault?.();
             const t = ev.target;
             const value = t && (t.type === "checkbox" || t.type === "radio") ? (t.checked ? "1" : "0") : String(t?.value ?? "");
             const target = t && t.nodeType === 1 && inScope(t) ? `dom${handle(t)}` : "";
