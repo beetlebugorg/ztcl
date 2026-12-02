@@ -61,11 +61,14 @@ pub const Capability = enum(u32) {
     socket = 64,
     /// `exec`, `pid`, and command pipelines. A process is outside the
     /// root folder and outside each limit: this capability gives a
-    /// script the full power of the user. It is not sandboxed.
+    /// script the full power of the user. It is not sandboxed. It
+    /// includes `env`, and each program gets the environment of the host
+    /// (ztcl#1179).
     exec = 128,
     /// Entropy from the system: `ztcl::crypto random`, `uuid`, and keys.
     random = 256,
-    /// `ztcl::sys env`: a read of the environment.
+    /// A read of the environment: the array `env`, `info hostname`, and
+    /// the folders of the user. It starts no program.
     env = 512,
     /// The `sqlite3` command. A file also needs `file`.
     sqlite = 1024,

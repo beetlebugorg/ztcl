@@ -1727,6 +1727,74 @@ test "a child has no more capabilities than its parent" {
     _ = try it.eval("interp delete c");
 }
 
+/// The environment of the host of the tests of `env` and `exec`: a
+/// variable of the test, and the folder of the system programs.
+const env_1179 = if (@import("builtin").os.tag == .windows)
+    [_][:0]const u8{ "ZTCL_T1179=one", "PATH=C:\\Windows\\System32", "SystemRoot=C:\\Windows" }
+else
+    [_][:0]const u8{ "ZTCL_T1179=one", "PATH=/usr/bin:/bin" };
+
+test "env gives the array env and starts no program" {
+    if (!@hasField(@FieldType(tcl.Interp, "exec_host"), "env")) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.host_env = &env_1179;
+    const cap = tcl.interp.Capability;
+    // No capability: no array.
+    try std.testing.expectEqualStrings("0", try it.str(try it.eval("array size env")));
+    try it.allow(@backingInt(cap.env));
+    try std.testing.expectEqualStrings("one", try it.str(try it.eval("set env(ZTCL_T1179)")));
+    try std.testing.expectEqualStrings("", try it.str(try it.eval("info commands exec")));
+    try std.testing.expectEqual(@as(u32, 0), it.capabilities & @backingInt(cap.exec));
+    try std.testing.expectEqual(@as(usize, 0), it.exec_host.env.len);
+}
+
+test "exec includes env, and each program gets the environment of the host" {
+    if (!@hasField(@FieldType(tcl.Interp, "exec_host"), "env")) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.host_env = &env_1179;
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.exec));
+    try std.testing.expect(it.capabilities & @backingInt(cap.env) != 0);
+    try std.testing.expectEqualStrings("one", try it.str(try it.eval("set env(ZTCL_T1179)")));
+    try std.testing.expectEqual(env_1179[0].ptr, it.exec_host.env[0].ptr);
+    // A write to the array changes the environment of no program.
+    _ = try it.eval("set env(ZTCL_T1179) two");
+    if (tcl.proc.supported or @import("builtin").os.tag == .windows) {
+        const script = if (@import("builtin").os.tag == .windows) "exec cmd.exe /c echo %ZTCL_T1179%" else "exec sh -c {printf %s \"$ZTCL_T1179\"}";
+        try std.testing.expectEqualStrings("one", try it.str(try it.eval(script)));
+    }
+
+    // An environment of the embedder for the programs (`--exec-env`)
+    // stays.
+    var it2: tcl.Interp = undefined;
+    try it2.init(std.testing.allocator);
+    defer it2.deinit();
+    it2.host_env = &env_1179;
+    const own = [_][:0]const u8{"ZTCL_T1179=own"};
+    it2.exec_host = .{ .env = &own };
+    try it2.allow(@backingInt(cap.exec));
+    try std.testing.expectEqual(@as(usize, 1), it2.exec_host.env.len);
+    try std.testing.expectEqualStrings("one", try it2.str(try it2.eval("set env(ZTCL_T1179)")));
+}
+
+test "a child has the array env only when its parent has env" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.host_env = &env_1179;
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.interp));
+    try std.testing.expectEqualStrings("0", try it.str(try it.eval("interp create c; c eval {array size env}")));
+    try it.allow(@backingInt(cap.env));
+    try std.testing.expectEqualStrings("one", try it.str(try it.eval("interp create d; d eval {set env(ZTCL_T1179)}")));
+    // A safe child has no array.
+    try std.testing.expectEqualStrings("0", try it.str(try it.eval("interp create -safe s; s eval {array size env}")));
+}
+
 test "a child that deletes itself through an alias stays safe" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

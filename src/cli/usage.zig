@@ -38,7 +38,7 @@ pub const main =
     \\  --tensor-threads N    the most threads of one ztcl::tensor kernel (default: 1)
     \\  --exec-allow A,B      the programs that exec can run
     \\  --exec-allow-root A,B the files below the root folder that exec can run
-    \\  --exec-env NAME=VALUE one variable of the environment of each program (give it again for more)
+    \\  --exec-env NAME=VALUE one variable of the environment of each program, in place of yours (give it again for more)
     \\  --exec-timeout MS     the longest run time of a pipeline (0: no limit)
     \\  --threads N           the most threads
     \\  --thread-compute N    the compute limit of one thread
