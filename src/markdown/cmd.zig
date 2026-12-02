@@ -13,9 +13,14 @@
 //! range), and `break START END soft|hard`. `tree` gives the same data
 //! as nested lists: `KIND ATTRS START END CHILDREN` for a node, and the
 //! form of `events` for a text or a break. The tree comes from the events
-//! in one loop with a stack, with no recursion. With `-positions lines`,
-//! each position is a list of the line and the column, both from 1, and
-//! the column counts characters.
+//! in one loop with a stack, with no recursion. A position is a character
+//! index by default, as `string range` takes it. One scan of the text
+//! finds whether it is ASCII: then the index is the byte offset. Else the
+//! scan keeps a running count of the characters at each 64 bytes, and an
+//! index counts the characters of at most 63 bytes from the mark before
+//! it. `-positions bytes` gives the byte offsets of the UTF-8 text, and
+//! `-positions lines` a list of the line and the column, both from 1,
+//! where the column counts characters.
 //!
 //! The hooks of `html` (`-fence`, `-link`, `-heading`) are command
 //! prefixes. Each call adds its words and runs in the interpreter with
@@ -57,12 +62,17 @@ fn install(it: *Interp) Error!void {
 }
 
 const usage_html = "ztcl::markdown html text ?-gfm value? ?-html escape|keep? ?-ids bool? ?-fence cmd? ?-link cmd? ?-heading cmd?";
-const usage_events = "ztcl::markdown events text ?-gfm value? ?-positions bytes|lines? ?-ids bool?";
-const usage_tree = "ztcl::markdown tree text ?-gfm value? ?-positions bytes|lines? ?-ids bool?";
+const usage_events = "ztcl::markdown events text ?-gfm value? ?-positions chars|bytes|lines? ?-ids bool?";
+const usage_tree = "ztcl::markdown tree text ?-gfm value? ?-positions chars|bytes|lines? ?-ids bool?";
+
+const Positions = enum { chars, bytes, lines };
+
+/// The bytes between two marks of the character count.
+const mark_bytes = 64;
 
 const Args = struct {
     opts: markdown.Options = .{},
-    lines: bool = false,
+    positions: Positions = .chars,
     fence: ?[]const Value = null,
     link: ?[]const Value = null,
     heading: ?[]const Value = null,
@@ -95,7 +105,7 @@ fn parseArgs(it: *Interp, argv: []const Value, comptime usage: []const u8, html:
             r.heading = try prefix(it, v);
         } else if (!html and std.mem.eql(u8, name, "-positions")) {
             const s = try it.str(v);
-            if (std.mem.eql(u8, s, "bytes")) r.lines = false else if (std.mem.eql(u8, s, "lines")) r.lines = true else return it.failCode("TCL LOOKUP INDEX value", "bad value \"{s}\": must be bytes or lines", .{s});
+            r.positions = std.meta.stringToEnum(Positions, s) orelse return it.failCode("TCL LOOKUP INDEX value", "bad value \"{s}\": must be chars, bytes, or lines", .{s});
         } else return badOption(it, name, all);
     }
     r.opts.max_nesting = it.max_nest;
@@ -254,7 +264,10 @@ const Conv = struct {
     it: *Interp,
     a: Allocator,
     src: []const u8,
-    lines: bool,
+    positions: Positions,
+    /// The character count before each 64 bytes of the text, for
+    /// `-positions chars`; empty for an ASCII text.
+    marks: []u32 = &.{},
     /// The last position of `-positions lines`, to count from.
     last_off: usize = 0,
     last_line: usize = 1,
@@ -267,8 +280,39 @@ const Conv = struct {
         return .{ .str = try c.a.dupe(u8, s) };
     }
 
+    fn init(it: *Interp, a: Allocator, tmp: Allocator, src: []const u8, positions: Positions) !Conv {
+        var c: Conv = .{ .it = it, .a = a, .src = src, .positions = positions, .tmp = tmp };
+        if (positions != .chars) return c;
+        // The scan of the ASCII check, and of the marks for other text.
+        try chargeBytes(it, src.len);
+        const ascii = for (src) |b| {
+            if (b >= 0x80) break false;
+        } else true;
+        if (ascii) return c;
+        c.marks = try tmp.alloc(u32, src.len / mark_bytes + 1);
+        var n: u32 = 0;
+        for (src, 0..) |b, i| {
+            if (i % mark_bytes == 0) c.marks[i / mark_bytes] = n;
+            if ((b & 0xC0) != 0x80) n += 1;
+        }
+        if (src.len % mark_bytes == 0) c.marks[src.len / mark_bytes] = n;
+        return c;
+    }
+
     fn pos(c: *Conv, off: usize) !Value {
-        if (!c.lines) return .{ .int = @intCast(off) };
+        switch (c.positions) {
+            .bytes => return .{ .int = @intCast(off) },
+            .chars => {
+                if (c.marks.len == 0) return .{ .int = @intCast(off) };
+                const m = off / mark_bytes;
+                var n: usize = c.marks[m];
+                for (c.src[m * mark_bytes .. off]) |b| {
+                    if ((b & 0xC0) != 0x80) n += 1;
+                }
+                return .{ .int = @intCast(n) };
+            },
+            .lines => {},
+        }
         if (off < c.last_off) {
             c.last_off = 0;
             c.last_line = 1;
@@ -353,7 +397,7 @@ fn cmdEvents(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     defer arena_state.deinit();
     const r = try readArgs(it, argv, usage_events, arena_state.allocator());
     const a = it.alloc();
-    var c: Conv = .{ .it = it, .a = a, .src = r.src, .lines = r.args.lines, .tmp = arena_state.allocator() };
+    var c = try Conv.init(it, a, arena_state.allocator(), r.src, r.args.positions);
     try chargeBytes(it, r.ev.len * 16);
     const out = try a.alloc(Value, r.ev.len);
     for (r.ev, 0..) |e, i| {
@@ -374,7 +418,7 @@ fn cmdTree(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const tmp = arena_state.allocator();
     const r = try readArgs(it, argv, usage_tree, tmp);
     const a = it.alloc();
-    var c: Conv = .{ .it = it, .a = a, .src = r.src, .lines = r.args.lines, .tmp = tmp };
+    var c = try Conv.init(it, a, tmp, r.src, r.args.positions);
     try chargeBytes(it, r.ev.len * 16);
     // A stack of open nodes: the words before the children, and the
     // children so far.

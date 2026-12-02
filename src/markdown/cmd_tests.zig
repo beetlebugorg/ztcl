@@ -53,6 +53,19 @@ test "ztcl::markdown events and tree" {
     try eval("lindex [ztcl::markdown events \"a\\nb\" -positions lines] 3", "break {1 2} {2 1} soft");
     try eval("ztcl::markdown tree \"# Hi\\n\\n`x`\"", "document {} 0 9 {{heading {level 1} 0 4 {{text 2 4}}} {paragraph {} 6 9 {{codespan {} 6 9 {{text 7 8}}}}}}");
     try eval("ztcl::markdown tree {## é *b*} -positions lines -ids 1", "document {} {1 1} {1 9} {{heading {level 2 id é-b} {1 1} {1 9} {{text {1 4} {1 6}} {emphasis {} {1 6} {1 9} {{text {1 7} {1 8}}}}}}}");
+    try eval("ztcl::markdown tree {## é *b*}", "document {} 0 8 {{heading {level 2} 0 8 {{text 3 5} {emphasis {} 5 8 {{text 6 7}}}}}}");
+    try eval("ztcl::markdown tree {## é *b*} -positions bytes", "document {} 0 9 {{heading {level 2} 0 9 {{text 3 6} {emphasis {} 6 9 {{text 7 8}}}}}}");
+    // Past many marks of the count: each text without BYTES is its range.
+    try eval(
+        \\set t [string repeat "é *ü* ñ\n\n" 50]
+        \\set bad 0
+        \\foreach e [ztcl::markdown events $t] {
+        \\    if {[lindex $e 0] eq "text" && [llength $e] == 3} {
+        \\        if {[string range $t [lindex $e 1] [lindex $e 2]-1] ni {é ü ñ "é " " ñ"}} { incr bad }
+        \\    }
+        \\}
+        \\list $bad [lindex [ztcl::markdown events $t] end-1]
+    , "0 {exit paragraph}");
     try eval("ztcl::markdown events {x} -bogus 1", "!bad option \"-bogus\": must be -gfm, -positions, or -ids|TCL LOOKUP INDEX option");
     try eval("ztcl::markdown html {x} -gfm {table nope}", "!bad extension \"nope\": must be table, tasklist, strike, autolink, or tagfilter|TCL LOOKUP INDEX value");
 }
