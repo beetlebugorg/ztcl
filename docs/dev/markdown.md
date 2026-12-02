@@ -172,7 +172,7 @@ flight-manual serve OUT ?-port N?
 format   1
 title    ztcl
 url      https://beetlebug.org/ztcl/
-theme    docs/site
+style    docs/site
 pages    docs/pages.fm
 plugins  {tools/site-live.tcl tools/site-reference.tcl}
 allow    {file channels exec}
@@ -182,7 +182,7 @@ allow    {file channels exec}
 
 ### 5.2 The themes
 
-Each site controls its own look. A theme is a folder of the site with:
+Each site controls its own look. A style gives the look of the site and of its PDF (section 5.5). Its part for the site is the theme: a folder with
 
 - the style sheets, the fonts, the pictures, and the scripts of the page;
 - the templates that it changes: `page.html`, `landing.html`, `nav.html`, `footer.html`. A template that the theme does not have comes from the default theme of Flight Manual.
@@ -265,7 +265,7 @@ Flight Manual has these built-in styles, each selected by its name:
 | `ztk` | the look of the ztk site |
 | `hangar-floor` | the look of the Hangar Floor site |
 
-The faces of each built-in style are fonts with a license that permits their embedding, and their credit goes into the docs. A project selects a style by its name with the key `pdf-style` of the site file, or gives the folder of its own style. The theme of the site and the style of the PDF are two keys, `theme` and `pdf-style`, so a site can keep its look on the web and select `1950s` for its PDF. With no `pdf-style`, the PDF has the built-in style with the name of the site when there is one, such as `ztcl`, and `modern` otherwise.
+The faces of each built-in style are fonts with a license that permits their embedding, and their credit goes into the docs. One key of the site file, `style`, selects the look of the site and the look of the PDF: the name of a built-in style, or the folder of a style of the project. A style folder has the theme of the site (section 5.2) and the file `pdf.fm`. So each built-in style has a theme of the site too, also `1950s` and `modern`. With no `style`, the site has the built-in style with the name of the site when there is one, such as `ztcl`, and `modern` otherwise.
 
 Each style keeps the rules of the tagged PDF, and a style cannot turn them off: the structure tree, the alt text of each image, the language, the order of reading, and a contrast of 4.5 to 1 or more of each text on its background. The check of each PDF in CI (stage 12) runs for each built-in style, so a style that breaks a rule fails the check.
 
@@ -331,7 +331,7 @@ Each stage is one PR or a few, with its tests.
 7. The accessibility rules of #1197 in Flight Manual.
 8. The gaps 1 and 2 of section 5.5: the typesetter reads the events of `ztcl::markdown`, and the flex solver moves to ztcl. The book of ztcl gives the same PDF.
 9. The gaps 3, 4, and 5: tables, the contents with page numbers, and code across pages.
-10. `flight-manual pdf` with the styles `modern` and `1950s`, for the docs of Flight Manual first.
+10. `flight-manual pdf` and the styles `modern` and `1950s`, each with its theme of the site, for the docs of Flight Manual first.
 11. The gaps 6, 7, and 8: fonts, images, and the colors of code, each when a site needs it.
 12. Tagged PDF (PDF/UA) in `ztcl::pdf` and the typesetter, with a check of each PDF in CI.
 13. The styles `ztcl`, `ztk`, and `hangar-floor`, and the PDF of each of those sites.
@@ -349,5 +349,5 @@ The owner decided on 2026-12-02:
 - Past the nesting limit, the reader gives the error `ZTCL MARKDOWN NESTING` (section 2.6).
 - The site file has the key and value lines of `ztcl.project` (section 5.1).
 - A template has slots with no logic. A theme that needs logic adds a plugin (section 5.2).
-- The theme of the site and the style of the PDF are two keys, and each has the name of the site as its default (section 5.5).
+- One key, `style`, selects the look of the site and of the PDF. Each built-in style, also `1950s` and `modern`, has a theme of the site. The default is the style with the name of the site, and `modern` otherwise (section 5.5).
 - Where markdown-it-py and the spec differ, the output of the spec is the rule, and the owner can keep the old output for a case in the PR of the move (section 5.3).
