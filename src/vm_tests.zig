@@ -173,7 +173,9 @@ test "ztcl::vm on Windows: create -image boots the signed test release with its 
     try std.testing.expect(std.mem.indexOf(u8, cmdline, "verity") != null);
     _ = try ev(&it, "ztcl::vm stop $v; ztcl::vm delete $v");
     // The pool: a guest of the pool is paused at its create, booted to the
-    // agent, and the refill of the first create boots it.
+    // agent, and the refill of the first create boots it. A Windows that
+    // runs one guest in a process at a time has no pool.
+    if (!@import("whp.zig").manyGuests()) return;
     it.vm_host.pool_size = 1;
     var from_pool = false;
     var k: usize = 0;
