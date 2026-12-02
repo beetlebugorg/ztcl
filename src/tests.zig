@@ -3504,6 +3504,23 @@ test "lassign in a proc" {
     });
 }
 
+test "lassign, foreach, and lmap keep their names when the list word compiles a loop of its own" {
+    // The list word of each command compiles after the table of names of
+    // the command, and a nested lmap, foreach, or lassign adds its own
+    // table (ztcl#1230).
+    try check(&.{
+        .{ "foreach line {{a b} {c d}} { lassign [lmap v $line { string map {x y} $v }] p q; lappend o [list $p $q] }; set o", "{a b} {c d}" },
+        .{ "proc t {} {foreach line {{a b} {c d}} { lassign [lmap v $line { string map {x y} $v }] p q; lappend o [list $p $q] }; set o}; t", "{a b} {c d}" },
+        .{ "proc t {} {set r [lassign [lmap v {1 2 3} {set v}] p]; list $p $r}; t", "1 {2 3}" },
+        .{ "proc t {} {lassign [lassign {1 2 3} a] b c; list $a $b $c}; t", "1 2 3" },
+        .{ "proc t {} {foreach x [lmap v {a b} {set v}] { lappend o $x }; set o}; t", "a b" },
+        .{ "proc t {} {set o {}; foreach x [lassign {1 2 3} p] { lappend o $x }; list $o $p}; t", "{2 3} 1" },
+        .{ "proc t {} {foreach {a b} [lmap v {1 2 3 4} {set v}] { lappend o $a-$b }; set o}; t", "1-2 3-4" },
+        .{ "proc t {} {lmap x [lmap v {a b} {string toupper $v}] {set x}}; t", "A B" },
+        .{ "proc t {} {foreach x [foreach v {1 2} {}] y [lmap w {a b} {set w}] { lappend o $x/$y }; set o}; t", "/a /b" },
+    });
+}
+
 test "lset in a proc" {
     try check(&.{
         .{ "proc t {} {set l {a b c}; lset l 1 Z; lset l end Q; lset l 0 {x y}; set l}; t", "{x y} Z Q" },
