@@ -20,7 +20,7 @@ ztcl --allow exec,channels --exec-allow git,sort --exec-env PATH=/usr/bin:/bin -
 
 ## Capability, program list, and limits
 
-The commands `exec` and `pid` exist only with the capability `exec`. `open "|cmd"` also needs `channels`. `file` does not turn on `exec`, and a child interp has `exec` only when its parent has it.
+The commands `exec` and `pid` exist only with the capability `exec`. `open "|cmd"` also needs `channels`. `file` does not turn on `exec`, and a child interp has `exec` only when its parent has it. `exec` includes `env`: the script has the array `env`, and each program gets the environment of the user. A program reads that environment already, so the array adds no power. `env` alone gives the array and starts no program.
 
 The embedder sets `Interp.exec_host`. The runner has a flag for each field:
 
@@ -29,7 +29,7 @@ The embedder sets `Interp.exec_host`. The runner has a flag for each field:
 | `allow` | `--exec-allow a,b` | The programs that a script can run. An entry with no path separator is a bare name: the word of the script must be that name, and the program is the first match in the `PATH`. Another entry is a full host path, and it matches each word that resolves to the same file. Null (no flag) allows each host program. |
 | `allow_root` | `--exec-allow-root /a,/b` | The files below the root folder that a script can run, by their path in the root. A script with `file` can write these files, so each entry lets the script run its own code. |
 | `timeout_ms` | `--exec-timeout MS` | The longest run time of a pipeline. At the end of it, each process of the tree of the pipeline ends. 0 is no limit. |
-| `env` | `--exec-env NAME=value` (again for each name) | The whole environment of each program. A program gets no other variable of the embedder. |
+| `env` | `--exec-env NAME=value` (again for each name) | The whole environment of each program, in place of the environment of the user. A program gets no other variable of the embedder. With no flag, the runner gives the environment of the user (`Interp.host_env`). |
 
 The output that `exec` reads counts against the memory limit of the interpreter: at the limit, the pipeline ends. The programs themselves count against no limit of the interpreter.
 

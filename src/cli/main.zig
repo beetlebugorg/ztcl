@@ -23,7 +23,8 @@
 //! `--registry-allow KEY,KEY` lists the registry keys of `registry`.
 //! `--exec-allow-root /a,/b` lists the files below the root that `exec`
 //! can run.
-//! A program of `exec` gets only the environment of `--exec-env`.
+//! A program of `exec` gets the environment of the runner, or only the
+//! environment of `--exec-env` when it is given (ztcl#1179).
 //! `--tclsh` makes the runner act as `tclsh` for the Tcl test suite. The
 //! first file is the script, and the other words are its `argv`. With
 //! the channel capability, `stdin`, `stdout`, and `stderr` are channels
@@ -156,6 +157,10 @@ pub const Host = struct {
     /// (`scriptallow.zig`): the native runner. The WebAssembly build and
     /// an embedder do not read them.
     script_lines: bool = false,
+    /// The environment of the runner as `NAME=VALUE`: the array `env` of
+    /// the capability `env`, and the environment of the programs of
+    /// `exec` (`Interp.host_env`).
+    env_pairs: []const [:0]const u8 = &.{},
 };
 
 var host: *const Host = undefined;
@@ -758,7 +763,16 @@ fn nativeHost(init: std.process.Init, args: []const []const u8, out: *Io.Writer,
         .clock = native_clock,
         .event = .{ .now = hostTicks, .sleep = hostSleep },
         .script_lines = true,
+        .env_pairs = envPairs(init.arena.allocator(), init.environ_map) catch &.{},
     };
+}
+
+/// The variables of `map` as `NAME=VALUE`.
+fn envPairs(a: std.mem.Allocator, map: *std.process.Environ.Map) ![]const [:0]const u8 {
+    var env: std.ArrayList([:0]const u8) = .empty;
+    var iter = map.iterator();
+    while (iter.next()) |e| try env.append(a, try std.fmt.allocPrintSentinel(a, "{s}={s}", .{ e.key_ptr.*, e.value_ptr.* }, 0));
+    return env.items;
 }
 
 /// Runs the zip payload of an app: the native binary of `ztcl build`, or
@@ -774,6 +788,7 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     const bn = tcl.buildnative;
     var it: tcl.Interp = undefined;
     try it.init(h.gpa);
+    it.host_env = h.env_pairs;
     it.output = .{ .ctx = out, .write = write };
     it.mem_limit = tcl.envcmd.default_mem;
     tcl.vfs.mountBytes(&it, "app", "", payload) catch |e| {
@@ -1292,10 +1307,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         if (file) list[7] = "--tclsh";
         for (args[1..], list[7 + @as(usize, @intFromBool(file)) ..]) |w, *d| d.* = w;
         // Each program of `exec` gets the environment of the runner.
-        var env: std.ArrayList([:0]const u8) = .empty;
-        var iter = init.environ_map.iterator();
-        while (iter.next()) |e| try env.append(arena, try std.fmt.allocPrintSentinel(arena, "{s}={s}", .{ e.key_ptr.*, e.value_ptr.* }, 0));
-        code_env = env.items;
+        code_env = try envPairs(arena, init.environ_map);
         tclsh_name = true;
         tclsh_exe = args[0];
         const h = nativeHost(init, list, out, &in_r.interface);
@@ -1319,10 +1331,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
             words[6] = "help";
         }
         // Each program of `exec` gets the environment of the runner.
-        var env: std.ArrayList([:0]const u8) = .empty;
-        var iter = init.environ_map.iterator();
-        while (iter.next()) |e| try env.append(arena, try std.fmt.allocPrintSentinel(arena, "{s}={s}", .{ e.key_ptr.*, e.value_ptr.* }, 0));
-        code_env = env.items;
+        code_env = try envPairs(arena, init.environ_map);
     } else for (args, words) |w, *d| d.* = w;
     const h = nativeHost(init, words, out, &in_r.interface);
     return runHost(&h, setup);
@@ -1377,6 +1386,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
 
     var it: tcl.Interp = undefined;
     try it.init(h.gpa);
+    it.host_env = h.env_pairs;
     defer it.deinit();
     defer report(&it);
     it.output = .{ .ctx = out, .write = write };

@@ -147,9 +147,9 @@ fn about(c: Capability) []const u8 {
         .file => "the file command: names, copies, deletes, and attributes",
         .event => "the event loop: after, vwait, update, and fileevent",
         .socket => "network sockets",
-        .exec => "run programs, with the full power of your user account",
+        .exec => "run programs, with the full power and the environment of your user account",
         .random => "entropy of the system",
-        .env => "the host name and the folders of the user",
+        .env => "read the environment variables, the host name, and the folders of the user",
         .sqlite => "the sqlite3 command",
         .thread => "threads: thread::*, tsv::*, and tpool::*",
         .embedded => "the files of the zip mounts of the program",
@@ -437,7 +437,7 @@ test "the question names each capability, and warns for the power of the user" {
         \\app.tcl requests these capabilities:
         \\  file       WARNING: the file command: names, copies, deletes, and attributes, for each file of your user account
         \\  event      the event loop: after, vwait, update, and fileevent
-        \\  exec       WARNING: run programs, with the full power of your user account
+        \\  exec       WARNING: run programs, with the full power and the environment of your user account
         \\Run it with these? y: yes, this time  a: always, for this file with this text  n: no
         \\
     ++ "> ", w.buffered());

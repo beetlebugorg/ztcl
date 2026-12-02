@@ -1063,6 +1063,11 @@ pub const Interp = struct {
     bg_handler: ?[]const u8 = null,
     /// The program list, the time limit, and the environment of `exec`.
     exec_host: ProcHost = .{},
+    /// The environment of the host as `NAME=VALUE`, from the embedder:
+    /// the capability `env` puts it in the array `env`, and `exec` gives
+    /// it to each program when `exec_host.env` has no environment of its
+    /// own (ztcl#1179). Empty: the embedder gives no environment.
+    host_env: []const [:0]const u8 = &.{},
     /// The shadow `Tcl_Interp` of C packages (`cext/cext.zig`).
     cext: ?*anyopaque = null,
     execs: ProcState = .{},
@@ -1520,6 +1525,7 @@ pub const Interp = struct {
         it.notify_host = keep.notify_host;
         it.vm_host = keep.vm_host;
         it.exec_host = keep.exec_host;
+        it.host_env = keep.host_env;
         it.net = keep.net;
         it.thread_limits = keep.thread_limits;
         // A meter of the embedder counts on across the reset.
@@ -1729,9 +1735,37 @@ pub const Interp = struct {
         try it.allowCommands(bits);
     }
 
-    fn allowCommands(it: *Interp, bits: u32) Allocator.Error!void {
+    /// Puts each variable of `host_env` in the array `env`, as tclsh
+    /// does. The array is a copy: a write to it changes no environment
+    /// of the host and of no program.
+    fn fillEnvArray(it: *Interp) Allocator.Error!void {
+        for (it.host_env) |pair| {
+            const eq = std.mem.indexOfScalar(u8, pair, '=') orelse continue;
+            // A name of Windows such as `=C:` starts with `=`.
+            if (eq == 0) continue;
+            const name = try std.fmt.allocPrint(it.alloc(), "::env({s})", .{pair[0..eq]});
+            const val = try it.alloc().dupe(u8, pair[eq + 1 ..]);
+            it.setVar(name, .{ .str = val }) catch |e| switch (e) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => {},
+            };
+        }
+    }
+
+    fn allowCommands(it: *Interp, req: u32) Allocator.Error!void {
+        // `exec` includes `env` (ztcl#1179): a program of `exec` reads the
+        // environment already, so the array adds no power.
+        const exec_bit = @backingInt(Capability.exec);
+        const env_bit = @backingInt(Capability.env);
+        const bits = if (req & exec_bit != 0) req | env_bit else req;
         const new = bits & ~it.capabilities;
         it.capabilities |= bits;
+        if (new & env_bit != 0) try it.fillEnvArray();
+        // The programs of `exec` get the environment of the host, unless
+        // the embedder gave them one (`--exec-env`).
+        if (comptime @hasField(ProcHost, "env")) {
+            if (new & exec_bit != 0 and it.exec_host.env.len == 0) it.exec_host.env = it.host_env;
+        }
         if (new & @backingInt(Capability.package) != 0) {
             try it.register("package", @import("pkg.zig").cmdPackage);
             // TclOO 1.1.0 of Tcl 8.6.16, and its version variables.
