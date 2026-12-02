@@ -22,6 +22,14 @@ ztcl --allow exec,channels --exec-allow git,sort --exec-env PATH=/usr/bin:/bin -
 
 The commands `exec` and `pid` exist only with the capability `exec`. `open "|cmd"` also needs `channels`. `file` does not turn on `exec`, and a child interp has `exec` only when its parent has it. `exec` includes `env`: the script has the array `env`, and each program gets the environment of the user. A program reads that environment already, so the array adds no power. `env` alone gives the array and starts no program.
 
+As in tclsh, a program gets the array `env` as it is at the time of `exec`, `open "|cmd"`, or `ztcl::pty spawn`: a new element, a changed one, and an unset one reach it, and the search of a bare program name uses `env(PATH)`. The array does not change the environment of the ztcl process, so a write in one interp reaches no other interp and no thread. `--exec-env` of the CLI, or `exec_host.env` of an embedder, gives a fixed environment in place of the array.
+
+```tcl
+set env(LANG) C
+unset env(TMPDIR)
+exec sort data.txt    ;# sort runs with LANG=C and with no TMPDIR
+```
+
 > A script that uses the global name `env` for its own variable, such as `set env [list TERM xterm]`, stops with `can't set "env": variable is array` when it gets `exec` or `env`, as in tclsh. Give the variable another name, or make it local to a proc.
 
 The embedder sets `Interp.exec_host`. The runner has a flag for each field:

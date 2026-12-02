@@ -50,7 +50,7 @@ tclsh8.6 script.tcl arg1 arg2
 | `tclsh`, `tclsh9.1` | 9.1 |
 | `tclsh8.6` | 8.6.16 |
 
-A name of tclsh takes the arguments of tclsh: a script file and its arguments, the commands of stdin, or the shell on a terminal. It turns on the capabilities `file`, channels, `exec`, `socket` to each address, `clock`, `env`, `package`, `interp`, and the event loop, with the files of the host. The array `env` has the environment, and each program of `exec` gets it. `tcl_platform` has the values of the host, such as `Linux` for `os`; with the name `ztcl`, it has the same fixed values on each system. A write to `env` does not change the environment of a later `exec`.
+A name of tclsh gets the arguments of tclsh: a script file and its arguments, the commands of stdin, or the shell on a terminal. It turns on the capabilities `file`, channels, `exec`, `socket` to each address, `clock`, `env`, `package`, `interp`, and the event loop, with the files of the host. The array `env` has the environment, and each program of `exec` gets the array as it is at the time of the `exec`, as in tclsh. `tcl_platform` has the values of the host, such as `Linux` for `os`; with the name `ztcl`, it has the same fixed values on each system.
 
 > [!WARNING]
 > A name of tclsh is no sandbox. A script has the full power of the user, as with the tclsh of Tcl. The name `ztcl` keeps each capability off until `--allow` turns it on.

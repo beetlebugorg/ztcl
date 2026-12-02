@@ -817,6 +817,8 @@ pub fn waitProc(h: HANDLE, ms: DWORD) ?u32 {
 /// pipe to the parent when the plan has no redirection.
 fn start(it: *Interp, plan: *Plan, want_out: bool, want_in: bool) Error!Started {
     const a = it.alloc();
+    const saved_env = try it.useProgramEnv(a);
+    defer it.exec_host.env = saved_env;
     const count = plan.cmds.items.len;
     // The checks and the paths come before the first process.
     const progs = try a.alloc([]const u8, count);

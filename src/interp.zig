@@ -1068,6 +1068,10 @@ pub const Interp = struct {
     /// it to each program when `exec_host.env` has no environment of its
     /// own (ztcl#1179). Empty: the embedder gives no environment.
     host_env: []const [:0]const u8 = &.{},
+    /// True when the environment of `exec` came from `host_env`: the
+    /// programs get the array `env` (`programEnv`) while
+    /// `exec_host.env` is still `host_env`.
+    exec_env_array: bool = false,
     /// The shadow `Tcl_Interp` of C packages (`cext/cext.zig`).
     cext: ?*anyopaque = null,
     execs: ProcState = .{},
@@ -1526,6 +1530,7 @@ pub const Interp = struct {
         it.vm_host = keep.vm_host;
         it.exec_host = keep.exec_host;
         it.host_env = keep.host_env;
+        it.exec_env_array = keep.exec_env_array;
         it.net = keep.net;
         it.thread_limits = keep.thread_limits;
         // A meter of the embedder counts on across the reset.
@@ -1737,7 +1742,7 @@ pub const Interp = struct {
 
     /// Puts each variable of `host_env` in the array `env`, as tclsh
     /// does. The array is a copy: a write to it changes no environment
-    /// of the host and of no program.
+    /// of the host. With `exec`, the next program gets it (`programEnv`).
     fn fillEnvArray(it: *Interp) Allocator.Error!void {
         for (it.host_env) |pair| {
             const eq = std.mem.indexOfScalar(u8, pair, '=') orelse continue;
@@ -1752,6 +1757,48 @@ pub const Interp = struct {
         }
     }
 
+    /// The environment of a program that `exec`, `open |`, or `ztcl::pty
+    /// spawn` starts. When it came from the host (`exec_env_array`), it
+    /// is the array `env` as it is now, as in tclsh (ztcl#1205): a write
+    /// or an unset of an element reaches the next program, and the
+    /// environment of the ztcl process stays the same. An embedder that
+    /// sets `exec_host.env` (`--exec-env`), before or after `exec` is
+    /// allowed, gives that environment. An element whose name
+    /// is empty or has `=` or a NUL, or whose value has a NUL, is left out.
+    pub fn programEnv(it: *Interp, a: Allocator) Allocator.Error![]const [:0]const u8 {
+        if (!it.exec_env_array or it.exec_host.env.ptr != it.host_env.ptr) return it.exec_host.env;
+        const cell = (try it.globalEntry("env")).target();
+        const map: *ArrayMap = switch (cell.v) {
+            .arr => |m| m,
+            .traced => |t| switch (t.inner) {
+                .arr => |m| m,
+                else => return &.{},
+            },
+            else => return &.{},
+        };
+        const out = try a.alloc([:0]const u8, map.count());
+        var n: usize = 0;
+        var iter = map.iterator();
+        while (iter.next()) |kv| {
+            const name = kv.key_ptr.*;
+            if (name.len == 0 or std.mem.indexOfAny(u8, name, "=\x00") != null) continue;
+            const val = try it.str(kv.value_ptr.*);
+            if (std.mem.indexOfScalar(u8, val, 0) != null) continue;
+            out[n] = try std.fmt.allocPrintSentinel(a, "{s}={s}", .{ name, val }, 0);
+            n += 1;
+        }
+        return out[0..n];
+    }
+
+    /// Points `exec_host.env` at `programEnv` until `restore`, so the
+    /// search of `PATH` and the environment of the program read the same
+    /// list.
+    pub fn useProgramEnv(it: *Interp, a: Allocator) Allocator.Error![]const [:0]const u8 {
+        const saved = it.exec_host.env;
+        it.exec_host.env = try it.programEnv(a);
+        return saved;
+    }
+
     fn allowCommands(it: *Interp, req: u32) Allocator.Error!void {
         // `exec` includes `env` (ztcl#1179): a program of `exec` reads the
         // environment already, so the array adds no power.
@@ -1764,7 +1811,10 @@ pub const Interp = struct {
         // The programs of `exec` get the environment of the host, unless
         // the embedder gave them one (`--exec-env`).
         if (comptime @hasField(ProcHost, "env")) {
-            if (new & exec_bit != 0 and it.exec_host.env.len == 0) it.exec_host.env = it.host_env;
+            if (new & exec_bit != 0 and it.exec_host.env.len == 0) {
+                it.exec_host.env = it.host_env;
+                it.exec_env_array = true;
+            }
         }
         if (new & @backingInt(Capability.package) != 0) {
             try it.register("package", @import("pkg.zig").cmdPackage);

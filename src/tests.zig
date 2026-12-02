@@ -1750,7 +1750,7 @@ test "env gives the array env and starts no program" {
     try std.testing.expectEqual(@as(usize, 0), it.exec_host.env.len);
 }
 
-test "exec includes env, and each program gets the environment of the host" {
+test "exec includes env, and each program gets the array env as it is" {
     if (!@hasField(@FieldType(tcl.Interp, "exec_host"), "env")) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
@@ -1760,13 +1760,20 @@ test "exec includes env, and each program gets the environment of the host" {
     try it.allow(@backingInt(cap.exec));
     try std.testing.expect(it.capabilities & @backingInt(cap.env) != 0);
     try std.testing.expectEqualStrings("one", try it.str(try it.eval("set env(ZTCL_T1179)")));
-    try std.testing.expectEqual(env_1179[0].ptr, it.exec_host.env[0].ptr);
-    // A write to the array changes the environment of no program.
-    _ = try it.eval("set env(ZTCL_T1179) two");
-    if (tcl.proc.supported or @import("builtin").os.tag == .windows) {
-        const script = if (@import("builtin").os.tag == .windows) "exec cmd.exe /c echo %ZTCL_T1179%" else "exec sh -c {printf %s \"$ZTCL_T1179\"}";
-        try std.testing.expectEqualStrings("one", try it.str(try it.eval(script)));
+    try std.testing.expect(it.exec_env_array);
+    // The next program gets the array as it is, as in tclsh (ztcl#1205):
+    // a changed element, a new one, and an unset one.
+    const windows = @import("builtin").os.tag == .windows;
+    _ = try it.eval("set env(ZTCL_T1179) two; set env(ZTCL_T1205) new");
+    if (tcl.proc.supported or windows) {
+        const script = if (windows) "exec cmd.exe /c echo %ZTCL_T1179% %ZTCL_T1205%" else "exec sh -c {printf '%s %s' \"$ZTCL_T1179\" \"${ZTCL_T1205-unset}\"}";
+        try std.testing.expectEqualStrings("two new", try it.str(try it.eval(script)));
+        _ = try it.eval("unset env(ZTCL_T1205)");
+        try std.testing.expectEqualStrings(if (windows) "two %ZTCL_T1205%" else "two unset", try it.str(try it.eval(script)));
     }
+    // The environment of the host stays the same.
+    try std.testing.expectEqualStrings("ZTCL_T1179=one", it.host_env[0]);
+    try std.testing.expectEqual(env_1179[0].ptr, it.exec_host.env[0].ptr);
 
     // An environment of the embedder for the programs (`--exec-env`)
     // stays.
@@ -1778,7 +1785,34 @@ test "exec includes env, and each program gets the environment of the host" {
     it2.exec_host = .{ .env = &own };
     try it2.allow(@backingInt(cap.exec));
     try std.testing.expectEqual(@as(usize, 1), it2.exec_host.env.len);
+    try std.testing.expect(!it2.exec_env_array);
     try std.testing.expectEqualStrings("one", try it2.str(try it2.eval("set env(ZTCL_T1179)")));
+    // The array does not reach a program of an environment of the embedder.
+    _ = try it2.eval("set env(ZTCL_T1179) two");
+    try std.testing.expectEqual(@as(usize, 1), (try it2.programEnv(std.testing.allocator)).len);
+    try std.testing.expectEqualStrings("ZTCL_T1179=own", (try it2.programEnv(std.testing.allocator))[0]);
+    // So does an environment that the embedder sets after the capability.
+    it.exec_host.env = &own;
+    try std.testing.expectEqualStrings("ZTCL_T1179=own", (try it.programEnv(std.testing.allocator))[0]);
+}
+
+test "programEnv gives the elements of the array env and leaves out a bad name" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.host_env = &env_1179;
+    if (!@hasField(@FieldType(tcl.Interp, "exec_host"), "env")) return error.SkipZigTest;
+    try it.allow(@backingInt(tcl.interp.Capability.exec));
+    _ = try it.eval("array unset env; set env(A) 1; set env(B) {x y}; set env(=C) 2; set env() 3; set env(D) [binary format c 0]");
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const env = try it.programEnv(arena.allocator());
+    try std.testing.expectEqual(@as(usize, 2), env.len);
+    try std.testing.expectEqualStrings("A=1", env[0]);
+    try std.testing.expectEqualStrings("B=x y", env[1]);
+    // An unset array is an empty environment.
+    _ = try it.eval("unset env");
+    try std.testing.expectEqual(@as(usize, 0), (try it.programEnv(arena.allocator())).len);
 }
 
 test "a child has the array env only when its parent has env" {

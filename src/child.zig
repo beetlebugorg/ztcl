@@ -169,6 +169,7 @@ fn create(it: *Interp, name: []const u8, safe: bool, ver: interp.TclVersion) Err
     child.defaults_allow = it.defaults_allow;
     child.exec_host = it.exec_host;
     child.host_env = it.host_env;
+    child.exec_env_array = it.exec_env_array;
     // A child has the network policy of its parent. No command of a
     // script changes it.
     child.net = it.net;
