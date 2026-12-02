@@ -364,7 +364,7 @@ command file {
     subcommand type {
         synopsis {file type NAME}
         summary {Gives the kind of an entry of the file system: file, directory, link, and others.}
-        description {Gives `file`, `directory`, `link`, `characterSpecial`, `blockSpecial`, `fifo`, or `socket` for NAME. A missing file is an error.}
+        description {Gives `file`, `directory`, `link`, `characterSpecial`, `blockSpecial`, `fifo`, or `socket` for NAME. On Windows in host mode a junction and a symbolic link are `link`, as in tclsh. A missing file is an error.}
         returns {The kind of the entry.}
         see {{file isfile} {file stat}}
         argument NAME {
@@ -658,7 +658,7 @@ command file {
     subcommand delete {
         synopsis {file delete ?-force? ?--? ?NAME ...?}
         summary {Removes files and folders.}
-        description {Removes each NAME. A NAME that does not exist is no error. A folder with content is an error, unless `-force` is there: then the folder goes away with all its content. With no NAME it removes no file.}
+        description {Removes each NAME. A NAME that does not exist is no error. A folder with content is an error, unless `-force` is there: then the folder goes away with all its content. A symbolic link, and on Windows a junction, goes away itself, and its target stays. With no NAME it removes no file.}
         returns {An empty string.}
         see {{file mkdir} {file rename}}
         argument NAME {

@@ -5212,3 +5212,84 @@ test "file readlink on Windows gives the target of a junction, as tclsh does" {
     try tcl.fsroot.setRoot(&jail, base);
     try std.testing.expectEqualStrings("1 {POSIX EINVAL {invalid argument}}", try jail.str(try jail.eval("list [catch {file readlink junc} m o] [dict get $o -errorcode]")));
 }
+
+test "file delete on Windows removes a junction and keeps its target, as tclsh does" {
+    const builtin = @import("builtin");
+    if (builtin.os.tag != .windows or !tcl.fsroot.supported) return error.SkipZigTest;
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    _ = WinFs.CreateDirectoryW((try WinFs.w(a, ".zig-cache")).ptr, null);
+    _ = WinFs.CreateDirectoryW((try WinFs.w(a, ".zig-cache\\tmp")).ptr, null);
+    var full: [1024]u16 = undefined;
+    const name = try std.fmt.allocPrint(a, ".zig-cache\\tmp\\ztcl-deljunc-{d}-{d}", .{ WinFs.GetCurrentProcessId(), WinFs.GetTickCount64() });
+    const n = WinFs.GetFullPathNameW((try WinFs.w(a, name)).ptr, full.len, &full, null);
+    try std.testing.expect(n > 0 and n < full.len);
+    const base = try std.unicode.utf16LeToUtf8Alloc(a, full[0..n]);
+    const at = struct {
+        fn p(x: std.mem.Allocator, dir: []const u8, rest: []const u8) ![]const u8 {
+            return std.fmt.allocPrint(x, "{s}\\{s}", .{ dir, rest });
+        }
+    }.p;
+    const mkdir = struct {
+        fn f(x: std.mem.Allocator, path: []const u8) !void {
+            if (WinFs.CreateDirectoryW((try WinFs.w(x, path)).ptr, null) == 0) return error.TestUnexpectedResult;
+        }
+    }.f;
+    // base\outside\keep.txt, and the trees of each case.
+    const outside = try at(a, base, "outside");
+    try mkdir(a, base);
+    try mkdir(a, outside);
+    try WinFs.writeNew(a, try at(a, outside, "keep.txt"), "keep");
+    // A junction to the outside folder.
+    try mkdir(a, try at(a, base, "one"));
+    try WinFs.junction(a, try at(a, base, "one\\j"), outside);
+    // A junction two folders down.
+    try mkdir(a, try at(a, base, "nested"));
+    try mkdir(a, try at(a, base, "nested\\a"));
+    try mkdir(a, try at(a, base, "nested\\a\\b"));
+    try WinFs.junction(a, try at(a, base, "nested\\a\\b\\j"), outside);
+    // A junction to its own parent: a loop.
+    try mkdir(a, try at(a, base, "loop"));
+    try mkdir(a, try at(a, base, "loop\\sub"));
+    try WinFs.junction(a, try at(a, base, "loop\\sub\\up"), try at(a, base, "loop"));
+    // A junction in a root folder.
+    try mkdir(a, try at(a, base, "root"));
+    try mkdir(a, try at(a, base, "root\\sub"));
+    try WinFs.junction(a, try at(a, base, "root\\sub\\j"), outside);
+    defer {
+        for ([_][]const u8{ "root\\sub\\j", "root\\sub", "root", "outside" }) |rest| {
+            const p = at(a, base, rest) catch unreachable;
+            _ = WinFs.RemoveDirectoryW((WinFs.w(a, p) catch unreachable).ptr);
+        }
+        _ = WinFs.DeleteFileW((WinFs.w(a, at(a, base, "outside\\keep.txt") catch unreachable) catch unreachable).ptr);
+        _ = WinFs.RemoveDirectoryW((WinFs.w(a, at(a, base, "outside") catch unreachable) catch unreachable).ptr);
+        _ = WinFs.RemoveDirectoryW((WinFs.w(a, base) catch unreachable).ptr);
+    }
+
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    try tcl.fsroot.setHost(&it);
+    const script = try std.fmt.allocPrint(a,
+        \\set d {{{s}}}
+        \\set out [list [file type $d/one/j] [file isdirectory $d/one/j]]
+        \\foreach t {{one nested loop}} {{
+        \\    lappend out [catch {{file delete -force $d/$t}} m] [file exists $d/$t] [file exists $d/outside/keep.txt]
+        \\}}
+        \\set out
+    , .{base});
+    // tclsh 8.6.16 on Windows gives the same.
+    try std.testing.expectEqualStrings("link 1 0 0 1 0 0 1 0 0 1", try it.str(try it.eval(script)));
+
+    // In a root folder a junction stays an error, and its target stays.
+    var jail: tcl.Interp = undefined;
+    try jail.init(std.testing.allocator);
+    defer jail.deinit();
+    try jail.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    try tcl.fsroot.setRoot(&jail, try at(a, base, "root"));
+    try std.testing.expectEqualStrings("1 1", try jail.str(try jail.eval("list [catch {file delete -force sub}] [file exists sub]")));
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval(try std.fmt.allocPrint(a, "file exists {{{s}/outside/keep.txt}}", .{base}))));
+}

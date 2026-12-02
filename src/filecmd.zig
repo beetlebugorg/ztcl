@@ -148,12 +148,19 @@ fn chargeEntry(it: *Interp, meter: *cmds.Meter, path_len: usize) Error!void {
 }
 
 fn removeOne(it: *Interp, rel: []const u8, dir: bool, shown: []const u8) Error!void {
+    return removeName(it, rel, dir, false, shown);
+}
+
+/// Removes the name `rel`: a folder with `dir`, a link itself with
+/// `link` (on Windows in host mode also a junction), else a file.
+fn removeName(it: *Interp, rel: []const u8, dir: bool, link: bool, shown: []const u8) Error!void {
     const p = switch (try fsroot.parentOf(it, rel)) {
         .ok => |x| x,
         .err => |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(it.alloc(), "error deleting \"{s}\": ", .{shown})),
     };
     defer sys.close(p.fd);
-    if (fsroot.removeAt(p, dir)) |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(it.alloc(), "error deleting \"{s}\": ", .{shown}));
+    const err = if (link and it.fs.host) fsroot.removeLinkAt(p) else fsroot.removeAt(p, dir);
+    if (err) |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(it.alloc(), "error deleting \"{s}\": ", .{shown}));
 }
 
 fn listOrFail(it: *Interp, rel: []const u8, what: []const u8) Error![]const []const u8 {
@@ -179,7 +186,7 @@ fn deleteTree(it: *Interp, rel: []const u8, force: bool, shown: []const u8) Erro
         },
     };
     if (rel.len == 0) return it.failCode("POSIX EACCES {permission denied}", "error deleting \"{s}\": permission denied", .{shown});
-    if (!fsroot.isDir(st.mode)) return removeOne(it, rel, false, shown);
+    if (!fsroot.isDir(st.mode)) return removeName(it, rel, false, fsroot.isLink(st.mode), shown);
     var meter: cmds.Meter = .{};
     try chargeEntry(it, &meter, rel.len);
     const names = try listOrFail(it, rel, what);
@@ -206,7 +213,7 @@ fn deleteTree(it: *Interp, rel: []const u8, force: bool, shown: []const u8) Erro
             },
         };
         if (!fsroot.isDir(cst.mode)) {
-            try removeOne(it, child, false, shown);
+            try removeName(it, child, false, fsroot.isLink(cst.mode), shown);
             continue;
         }
         if (stack.items.len >= tree_depth_limit) return tooDeep(it, "deleting", shown);
