@@ -478,6 +478,19 @@ fn collect(ctx: ?*anyopaque, bytes: []const u8) void {
     list.appendSlice(std.testing.allocator, bytes) catch {};
 }
 
+test "exec -ignorestderr: the error output of the program goes where puts stderr writes" {
+    if (!tcl.proc.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(std.testing.allocator);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.output = .{ .ctx = &out, .write = collect };
+    try it.allow(@backingInt(tcl.interp.Capability.exec) | @backingInt(tcl.interp.Capability.channels));
+    try std.testing.expectEqualStrings("0 out", try it.str(try it.eval("list [catch {exec -ignorestderr /bin/sh -c {echo oops >&2; echo out}} m] $m")));
+    try std.testing.expectEqualStrings("oops\n", out.items);
+}
+
 test "puts writes to the output of the embedder" {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(std.testing.allocator);

@@ -680,9 +680,10 @@ fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?
         };
         it.script_name = words[0];
         _ = it.evalFile(text) catch |e| {
-            // A name of tclsh prints the trace of the error and the line
-            // of the file, as tclsh does.
-            if (tclsh_name and e == error.TclError) {
+            // The runner as tclsh (a name of tclsh, or --tclsh) prints the
+            // trace of the error and the line of the file, as tclsh does
+            // (ztcl#1221).
+            if (e == error.TclError) {
                 const msg = it.str(it.result) catch "error";
                 if (comptime chan_ok) {
                     _ = tcl.sys.write(2, msg);

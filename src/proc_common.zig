@@ -1,13 +1,23 @@
 //! The parts of `exec` that are the same on each platform: the check of
 //! a `~user` path, the channel of a `<@` or `>@` redirection, the error
 //! of a program that the embedder denies, the deadline of a pipeline,
-//! and the strip of the last newline of the output. `proc.zig` (POSIX)
-//! and `proc_windows.zig` use them.
+//! the strip of the last newline of the output, and the standard error
+//! of `exec -ignorestderr`. `proc.zig` (POSIX) and `proc_windows.zig` use
+//! them.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const interp = @import("interp.zig");
 const chan = @import("chan.zig");
+
+/// The standard error text of a program under `exec -ignorestderr`: it
+/// goes where `puts -nonewline stderr` writes, as in tclsh, where the
+/// program writes to the standard error of the caller (ztcl#1221).
+pub fn passStderr(it: *interp.Interp, bytes: []const u8) interp.Error!void {
+    if (bytes.len == 0) return;
+    const argv = [_]interp.Value{ .{ .str = "puts" }, .{ .str = "-nonewline" }, .{ .str = "stderr" }, .{ .str = try it.alloc().dupe(u8, bytes) } };
+    _ = try @import("cmds.zig").cmdPuts(it, &argv, null);
+}
 const Interp = interp.Interp;
 const Error = interp.Error;
 
