@@ -186,6 +186,8 @@ fn spawn(it: *Interp, argv: []const Value) Error!Value {
     if (in_vm) return spawnVm(it, create.items, argv[i..], extra.items, cwd orelse "", cols, rows);
     const word = try it.str(argv[i]);
     try pw.noTilde(it, word);
+    const saved_env = try it.useProgramEnv(a);
+    defer it.exec_host.env = saved_env;
     const prog = try pw.resolve(it, word);
     const words = try a.alloc([]const u8, argv.len - i);
     for (argv[i..], words) |v, *w| w.* = try it.str(v);
