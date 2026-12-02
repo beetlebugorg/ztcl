@@ -149,6 +149,20 @@ pub const Sound = struct { bytes: []const u8, volume: f32 = 1, plays: u32 = 1 };
 /// `what` to `sink` with `handle`, from any thread, and `stop` ends it:
 /// after `stop` returns, the host posts no more for that handle, since
 /// the interpreter frees the sink when it ends.
+/// The audio engine for the thread of a sound device
+/// (docs/dev/audio-engine.md, section 9): `render` fills `out`,
+/// interleaved stereo f32, and gets the host time in nanoseconds of the
+/// first frame. It runs on the audio thread of the host, so it allocates
+/// no memory and waits on no lock.
+pub const AudioStream = struct {
+    engine: *anyopaque,
+    render: *const fn (engine: *anyopaque, out: []f32, host_ns: u64) void,
+};
+
+/// The rate in Hz, the buffer of the device in frames, and the latency in
+/// milliseconds of a sound device that `audio_open` started.
+pub const AudioInfo = struct { rate: u32, buffer: u32, latency_ms: u32 };
+
 pub const Host = struct {
     ctx: ?*anyopaque = null,
     battery: ?*const fn (ctx: ?*anyopaque) ?Battery = null,
@@ -177,6 +191,14 @@ pub const Host = struct {
     play: ?*const fn (ctx: ?*anyopaque, sink: *Sink, handle: u32, sound: *const Sound) bool = null,
     /// The volume of a sound that plays, 0 to 1.
     volume: ?*const fn (ctx: ?*anyopaque, handle: u32, level: f32) bool = null,
+    /// Opens the default sound output at `rate` with a buffer of about
+    /// `latency_ms`, and calls `stream.render` from its audio thread for
+    /// each buffer until `audio_close`. Null when the system has no
+    /// output. The host keeps `stream` until `audio_close`.
+    audio_open: ?*const fn (ctx: ?*anyopaque, stream: *const AudioStream, rate: u32, latency_ms: u32) ?AudioInfo = null,
+    /// Stops the output of `audio_open`. After it returns, `render` runs
+    /// no more, so the engine can go.
+    audio_close: ?*const fn (ctx: ?*anyopaque) void = null,
 };
 
 /// The longest wait of the event loop while a watch is active.
@@ -255,6 +277,11 @@ pub const State = struct {
     /// function that frees it when the interpreter ends.
     audio: ?*anyopaque = null,
     audio_close: ?*const fn (it: *Interp, audio: *anyopaque) void = null,
+    /// While the engine plays on a sound device of the host: the event
+    /// loop polls and calls `audio_poll`, which reads the events of the
+    /// engine. Gives true when it queued a script.
+    audio_live: bool = false,
+    audio_poll: ?*const fn (it: *Interp, audio: *anyopaque) Error!bool = null,
 };
 
 pub fn register(it: *Interp) std.mem.Allocator.Error!void {
@@ -272,7 +299,7 @@ pub fn state(it: *Interp) Error!*State {
 /// True while a watch is active, so the event loop polls.
 pub fn active(it: *Interp) bool {
     const s = it.device orelse return false;
-    return s.scripts.count() > 0;
+    return s.scripts.count() > 0 or s.audio_live;
 }
 
 /// True when readings wait for the event loop.
@@ -287,6 +314,11 @@ pub fn serve(cur: *Interp, it: *Interp) Error!bool {
     const s = it.device orelse return false;
     var buf: [32]Sink.Item = undefined;
     var ran = false;
+    // The events of an engine on a sound device: they queue their
+    // scripts, which run below.
+    if (s.audio_live) if (s.audio_poll) |poll| if (s.audio) |a| {
+        if (try poll(it, a)) ran = true;
+    };
     while (true) {
         const n = s.sink.take(&buf);
         if (n == 0) break;

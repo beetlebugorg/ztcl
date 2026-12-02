@@ -138,8 +138,11 @@ The Windows session reviewed this section; its answers are in the text.
 
 `device.Host` gets, beside `play` and `volume`:
 
-- `audio_open(ctx, stream: *const Stream) ?Info`: the host starts its thread and calls `stream.render(stream.engine, out, frames, host_ns)` for each buffer. `Info` has the rate, the buffer size, and the latency.
-- `audio_close(ctx)`, `audio_latency(ctx) ?u32`, `audio_decode(ctx, bytes, gpa) ?Pcm`, `audio_nowplaying(ctx, info) bool`, and the existing `session`.
+- `audio_open(ctx, stream: *const AudioStream, rate, latency_ms) ?AudioInfo`: the host starts its output and calls `stream.render(stream.engine, out, host_ns)` from its audio thread for each buffer, until `audio_close`. `AudioInfo` has the rate, the buffer size, and the latency. Null means the system has no output.
+- `audio_close(ctx)`: after it returns, `render` runs no more, so the engine can go.
+- Later: `audio_latency(ctx) ?u32`, `audio_decode(ctx, bytes, gpa) ?Pcm`, `audio_nowplaying(ctx, info) bool`, and the existing `session`.
+
+`audio_open` and `audio_close` are in `device.zig`. `configure -device default` makes the engine and gives it to `audio_open`; while it plays, the event loop polls and reads the events of the engine (`device.State.audio_poll`), so the `-command` of a voice and the beats of a pattern run as with the device `offline`. A host with no `audio_open` gives `ZTCL AUDIO UNAVAILABLE`. The tests use a fake host whose `render` the test calls as the audio thread; each platform fills the two fields: macOS and iOS with `src/audio/coreaudio.zig`, Windows with `src/audio/wasapi.zig`.
 
 `play` and `volume` go in the PR of stage 3 that gives each host the engine, so the `MediaPlayer` host of Android keeps working until then.
 
