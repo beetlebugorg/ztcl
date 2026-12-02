@@ -6,6 +6,7 @@
 # except llms-full.txt, which has the Markdown on purpose.
 #
 # Then it checks the color theme in a headless browser (tests/theme.mjs),
+# the contrast of the text of a table head (tests/contrast.mjs),
 # and the fonts of each page (tests/pages.mjs): each page uses Inter as
 # the font of the body, and no request to the site fails.
 #
@@ -48,6 +49,10 @@ server=$!
 trap 'kill $server 2>/dev/null; rm -rf "$work" 2>/dev/null || { sleep 1; rm -rf "$work" 2>/dev/null; } || true; if [ -z "${1:-}" ]; then rm -rf "$site"; fi' EXIT
 sleep 1
 timeout 90 node "$root/tests/theme.mjs" "$browser" "$work/profile" "http://127.0.0.1:$port/"
+# The contrast of a code word, a link, and bold text in the head of a
+# table (tests/contrast.mjs), in the theme light and the theme dark, on a
+# page with the layout of the docs.
+timeout 90 node "$root/tests/contrast.mjs" "$browser" "$work/profile-contrast" "http://127.0.0.1:$port/quickstart/"
 # The fonts: each page uses Inter, and no request to the site fails. A
 # redirect page has no body.
 pages="$(cd "$site" && find . -name '*.html' | sed 's|^\./||' | sort | while read -r p; do grep -q 'http-equiv="refresh"' "$p" || echo "$p"; done)"
