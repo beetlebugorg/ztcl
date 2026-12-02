@@ -81,7 +81,7 @@ With no channel, gives the id of this process. With the channel of a pipeline, g
 Before any process starts, the first word of each program becomes one full host path, and the checks run on that path:
 
 - A word with a path separator must be a full path. It names a host file. A file below the root folder runs only through `allow_root`.
-- A bare name goes through the `PATH` of `exec_host.env`. Each entry of that `PATH` must be a full path: a relative entry is the error `ZTCL EXEC PATH`.
+- A bare name goes through the `PATH` of `exec_host.env`. The search skips an empty or relative entry of that `PATH`, which would depend on the working folder, and looks only in its full entries.
 - Links, `.`, and `..` of the path are resolved, the allowlist compares the resolved path, and the child runs only that path. The child does no search of its own.
 
 The details for each system follow.
@@ -144,7 +144,6 @@ puts $msg    ;# couldn't execute "C:/tools/build.bat": a .bat or .cmd file runs 
 | `couldn't execute "W": the program is in the root folder` | `ZTCL EXEC DENIED` |
 | `couldn't execute "W": the host path of the root folder changed` (Linux and macOS) | `ZTCL EXEC DENIED` |
 | `couldn't execute "W": a .bat or .cmd file runs through cmd.exe with other rules for its arguments; run cmd.exe /c` (Windows) | `ZTCL EXEC DENIED` |
-| `couldn't execute "W": the PATH entry "E" is not a full path` | `ZTCL EXEC PATH` |
 | `couldn't execute "W": no such file or directory` | `POSIX ENOENT {no such file or directory}` |
 | `couldn't read file "F": permission denied` (and `write`) | `POSIX EACCES {permission denied}` |
 | `illegal use of \| or \|& in command` | `NONE` |

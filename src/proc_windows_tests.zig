@@ -104,10 +104,16 @@ test "exec on Windows: the allowlist, batch files, and the PATH" {
     const got = try ev(&it, script);
     try t.expect(std.mem.startsWith(u8, got, "{ZTCL EXEC DENIED}"));
     try t.expect(std.mem.indexOf(u8, got, "cmd.exe") != null);
-    // A relative entry of PATH is an error.
-    const bad = [_][:0]const u8{"PATH=bin;C:\\Windows\\System32"};
-    it.exec_host.env = &bad;
-    try t.expectEqualStrings("ZTCL EXEC PATH", try ev(&it, "catch {exec whoami}; set ::errorCode"));
+    // The search skips an empty or relative entry of PATH, and finds the
+    // program in a full one.
+    const mixed = [_][:0]const u8{"PATH=bin;;.\\x;C:\\Windows\\System32"};
+    it.exec_host.env = &mixed;
+    try t.expectEqualStrings("0", try ev(&it, "catch {exec whoami}"));
+    // Relative entries only: no program, and no search of the working
+    // folder.
+    const rel = [_][:0]const u8{"PATH=.;bin"};
+    it.exec_host.env = &rel;
+    try t.expectEqualStrings("1 POSIX", try ev(&it, "list [catch {exec whoami}] [lindex $::errorCode 0]"));
 }
 
 test "exec on Windows: the time limit ends the job with each process in it" {
