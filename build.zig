@@ -31,6 +31,12 @@ pub fn build(b: *std.Build) void {
     gc_options.addOption(bool, "tzdata", tzdata_on);
     lib_options.addOption(bool, "tzdata", tzdata_on);
     const gc_precise = b.option(bool, "gc-precise", "Use the precise roots of WebAssembly") orelse false;
+    // `-Dcheck-caches` checks each hit of a cache against a fresh
+    // computation, and stops at a difference (method 2 of
+    // docs/dev/fast-path-proofs.md).
+    const check_caches = b.option(bool, "check-caches", "Check each hit of the call-site caches against a fresh lookup") orelse false;
+    gc_options.addOption(bool, "check_caches", check_caches);
+    lib_options.addOption(bool, "check_caches", check_caches);
     gc_options.addOption(bool, "gc_precise", gc_precise);
     lib_options.addOption(bool, "gc_precise", gc_precise);
     // `-Dno-inline` starts each interpreter with its inline forms off, so

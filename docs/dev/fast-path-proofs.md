@@ -65,6 +65,8 @@ For the compiler, the rule is the one of #1239: an index into a side table is ta
 
 **Does not prove.** That the list is complete. A cache that the list misses has no check.
 
+**First step.** The table of caches is in [design.md](design.md#the-table-of-caches). `zig build -Dcheck-caches=true` checks the command caches of a call site, the direct forms, and the guard of the inline forms at each hit. `tools/check-caches.sh` builds it and runs `tools/diff-tclsh.py` with it (#1232).
+
 **Cost.** A debug build that computes each cached value again is about 2 to 10 times slower. It runs in a nightly job, not in each test run.
 
 **First step.** The list above becomes a table in `docs/dev/design.md`, with the key and the stale condition of each row. Then the check of the call-site cache: look up the command again and compare. It is the one that the most fast paths rely on.
