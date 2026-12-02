@@ -66,6 +66,7 @@ namespace eval gate {
         suite-8.6 7200  suite-8.6-jit 7200  suite-9.1 7200  suite-9.1-jit 7200
         jit-diff 7200  windows 7200
         wasm-host 600  wasm-web 600  wasm-shell 600  help 600  fmt 600
+        diff-tclsh 60  sqlite-fresh 900
     }
     variable seq 0
 }
@@ -105,6 +106,8 @@ proc gate::checks {} {
         jit-diff        {}      {%C tools/jit-diff.sh}
         build-fast      {}      {%C zig build -Doptimize=ReleaseFast}
         jit-perf        perf    {%C tools/jit-perf.sh --check off}
+        diff-tclsh      tclsh8.6 {python3 -I tools/diff-tclsh.py -r "$PWD/zig-out/bin/ztcl" -t tclsh8.6 -n 200 -s 1}
+        sqlite-fresh    {}      {%C sh tools/sqlite-fresh.sh}
         size            {}      {sh tools/size-gate.sh}
         check-targets   {}      {%C zig build check-targets}
         wasm            {}      {%C zig build install wasm wasm-threads wasm-shell wasm-host}
@@ -126,7 +129,7 @@ proc gate::missing {need} {
     variable python
     switch -- $need {
         {} { return "" }
-        node - wasm-tools {
+        node - wasm-tools - tclsh8.6 {
             if {[shell "command -v $need"]} { return "no $need on the PATH" }
         }
         markdown {

@@ -120,7 +120,7 @@ The largest groups of tests that still fail in scope: `info frame`, step traces,
 | `tools/gc-fuzz.py -r <runner>` | Random programs with a collection at each safe point and allocation, compared with `--gc off`. |
 | `zig build suite-runner -Dgc-precise=true -Drunner-optimize=ReleaseSafe` | A runner with the root rules of WebAssembly and safety checks, for the two commands above. |
 | `tools/kostya.sh` | The outside programs against `tclsh`. The table is in [the JIT plan](jit.md#results-of-milestones-0-and-b). |
-| `tools/diff-tclsh.py -r <runner> -t <tclsh>` | Generated scripts of the core commands with a compiled form, with nested commands as arguments, in loops at the top level, in procs, lambdas, coroutines, and namespaces, against `tclsh`, in the interpreter and the JIT (#1232). Each difference is reduced to a smallest case. The faults with an open issue are counted under it. |
+| `tools/diff-tclsh.py -r <runner> -t <tclsh>` | Generated scripts of the core commands with a compiled form, with nested commands as arguments, in loops at the top level, in procs, lambdas, coroutines, and namespaces, against `tclsh`, in the interpreter and the JIT (#1232). Each difference is reduced to a smallest case. The faults with an open issue are counted under it. The gate runs the 200 scripts of the seeds from 1 against `tclsh8.6` (the check `diff-tclsh`, at most 60 s), and skips the check on a machine with no `tclsh8.6`. |
 
 `cmdMZ-6.6` compares wall-clock times of `timerate`. It fails with `-g 64` on a native runner, because the stress mode slows each allocation. It passes without stress and with the precise runner at `-g 64`.
 
