@@ -25,6 +25,23 @@ const ev = @import("testkit.zig").eval;
 extern "shell32" fn CommandLineToArgvW(line: [*:0]const u16, n: *c_int) callconv(.winapi) ?[*][*:0]u16;
 extern "kernel32" fn LocalFree(p: ?*anyopaque) callconv(.winapi) ?*anyopaque;
 
+fn collect(ctx: ?*anyopaque, bytes: []const u8) void {
+    const out: *std.ArrayList(u8) = @ptrCast(@alignCast(ctx.?));
+    out.appendSlice(t.allocator, bytes) catch {};
+}
+
+test "exec on Windows: -ignorestderr gives the error output of the program to puts stderr" {
+    if (!on) return error.SkipZigTest;
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(t.allocator);
+    var it: tcl.Interp = undefined;
+    try setup(&it, null);
+    defer it.deinit();
+    it.output = .{ .ctx = &out, .write = collect };
+    try t.expectEqualStrings("0 out", try ev(&it, "list [catch {exec -ignorestderr cmd.exe /c {echo oops 1>&2& echo out}} m] $m"));
+    try t.expectEqualStrings("oops", std.mem.trim(u8, out.items, " \r\n"));
+}
+
 test "exec on Windows: the command line gives each argument back to CommandLineToArgvW" {
     if (!on) return error.SkipZigTest;
     var arena = std.heap.ArenaAllocator.init(t.allocator);

@@ -1214,7 +1214,7 @@ fn finish(it: *Interp, st: Started, text: *std.ArrayList(u8), ignore_err: bool) 
         while (true) {
             switch (sys.read(st.err, &buf)) {
                 .n => |n| if (n > 0) {
-                    if (!ignore_err) try text.appendSlice(a, buf[0..n]);
+                    if (ignore_err) try common.passStderr(it, buf[0..n]) else try text.appendSlice(a, buf[0..n]);
                     continue;
                 },
                 else => {},
@@ -1290,6 +1290,7 @@ fn remoteFailed(it: *Interp, end: *const End, text: *std.ArrayList(u8), ignore_e
             any_info = true;
         }
     }
+    if (end.err.len > 0 and ignore_err) try common.passStderr(it, end.err);
     if (end.err.len > 0 and !ignore_err) {
         try text.appendSlice(a, end.err);
         any_info = true;

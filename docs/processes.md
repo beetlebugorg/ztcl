@@ -70,6 +70,8 @@ The pipeline fails, and `exec` gives an error with the output as the result, whe
 
 With no other text, the result is `child process exited abnormally`.
 
+With `-ignorestderr`, the text of the error output goes where `puts -nonewline stderr` writes: the standard error of the runner, or the error output of the embedder.
+
 ## open "|cmd"
 
 ```tcl
