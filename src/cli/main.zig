@@ -977,7 +977,12 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         var given: u32 = 0;
         if (args.len > 2 and std.mem.eql(u8, args[2], "--allow")) {
             given = if (args.len > 3) tcl.interp.Capability.parse(args[3]) orelse {
-                err_w.interface.print("ztcl run: --allow: unknown capability in {s}\n", .{args[3]}) catch {};
+                // The word goes through `clean`, with no control
+                // character: a terminal escape in an argument, such as
+                // from a wrapper script, does not reach the terminal.
+                err_w.interface.writeAll("ztcl run: --allow: unknown capability in ") catch {};
+                tcl.scriptallow.clean(&err_w.interface, args[3]) catch {};
+                err_w.interface.writeAll("\n") catch {};
                 err_w.interface.flush() catch {};
                 std.process.exit(64);
             } else {
