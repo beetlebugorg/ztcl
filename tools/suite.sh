@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs test files of the Tcl source on ztcl and prints the counts.
 #
-#   tools/suite.sh [-a] [-j | -J | -n] [-g N] [-o file] [-p file] [-r runner]
+#   tools/suite.sh [-a] [-j | -J | -n] [-i] [-g N] [-o file] [-p file] [-r runner]
 #                  [-t tag | -s tests-dir]
 #                  [file.test ...]
 #
@@ -17,6 +17,8 @@
 #   -J  Compiles each proc before its first run, and each loop after two
 #       passes.
 #   -n  Runs with no JIT.
+#   -i  Runs each command in its plain form (--no-inline), to compare
+#       the counts of each file with a normal run (ztcl#1241).
 #   -o  Writes one line for each file and skip reason to this file:
 #       `file<TAB>pass<TAB>fail<TAB>skip<TAB>status`, then
 #       `file<TAB>skipped<TAB>reason<TAB>count`.
@@ -37,13 +39,14 @@ TZ=:America/Detroit
 export TZ
 unset TCL_TZ
 tcl="$here/../zig-out/bin/ztcl"; tag=core-8-6-16; tests=; all=; log=; plog=; gc=
-while getopts ajJnr:t:s:o:p:g: o; do
+while getopts ajJnir:t:s:o:p:g: o; do
     case $o in
     r) tcl=$OPTARG ;;
     t) tag=$OPTARG ;;
     s) tests=$OPTARG ;;
     a) all=1 ;;
     g) gc="$gc --gc-stress $OPTARG" ;;
+    i) gc="$gc --no-inline" ;;
     j) gc="$gc --jit-threshold 0 --no-jit-tier2" ;;
     J) gc="$gc --jit-threshold 0 --jit-tier2-count 2" ;;
     n) gc="$gc --no-jit" ;;

@@ -62,6 +62,7 @@ The collector and the JIT:
   --gc on|off           turn the collector on or off
   --gc-stress N         start a collection at each Nth allocation
   --no-jit              turn the JIT off
+  --no-inline           run each command in its plain form, with no inline form
   --jit-threshold N     the calls of a proc before it compiles
   --no-jit-tier2        turn tier 2 off
   --jit-tier2-count N   the passes of a loop before tier 2 compiles it

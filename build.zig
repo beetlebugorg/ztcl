@@ -33,6 +33,11 @@ pub fn build(b: *std.Build) void {
     const gc_precise = b.option(bool, "gc-precise", "Use the precise roots of WebAssembly") orelse false;
     gc_options.addOption(bool, "gc_precise", gc_precise);
     lib_options.addOption(bool, "gc_precise", gc_precise);
+    // `-Dno-inline` starts each interpreter with its inline forms off, so
+    // the unit tests run each command in its plain form (ztcl#1241).
+    const no_inline = b.option(bool, "no-inline", "Start each interpreter with the inline forms off, for a comparison") orelse false;
+    gc_options.addOption(bool, "no_inline", no_inline);
+    lib_options.addOption(bool, "no_inline", no_inline);
     // The version of build.zig.zon, for `ztcl version` and `ztcl --version`.
     gc_options.addOption([]const u8, "version", ztcl_version);
     lib_options.addOption([]const u8, "version", ztcl_version);
