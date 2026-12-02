@@ -160,6 +160,13 @@ CMDS = [
     "set r [apply {{n} {upvar 1 $n y; return [llength $y]}} v]",
     "set r [apply {{} {uplevel 1 {llength $v}}}]",
     "set r [namespace eval ::dt {set q {S}}]",
+    # A link in a namespace wins over the global of the same name, even
+    # when its target has no value (oo-20.14): upvar 0, namespace upvar,
+    # variable with no value, and the variable of an object.
+    "namespace eval ::nl {upvar 0 ::nl::q y}; set ::y G; set r [namespace eval ::nl {set y {S}; list $y [set ::nl::q]}]; lappend r $::y",
+    "namespace eval ::nm {}; namespace eval ::nu {namespace upvar ::nm w z}; set ::z G; set r [namespace eval ::nu {set z {S}}]; lappend r $::z [set ::nm::w]",
+    "set ::vv G; set r [namespace eval ::nv {variable vv; set vv {S}}]; lappend r $::vv",
+    "if {![llength [info commands ::lo]]} {oo::object create ::lo; oo::objdefine ::lo export variable}; namespace eval ::no1 {::lo variable x; set x {S}}; set ::x G; set r [namespace eval ::no2 {::lo variable x; set x}]",
     "set r [apply {{a b} {list $b $a}} {S} {L}]",
     # dict
     "set r [dict get {D}]",
