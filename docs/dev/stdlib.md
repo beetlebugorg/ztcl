@@ -124,7 +124,7 @@ The estimates are guesses from the measured std sizes above and from the size of
 | `tmpl` | 30 | estimate |
 | `tooling` (test runner, bench, profiler) | 60 | estimate |
 | `build` (the bundle reader) | 30 | estimate |
-| `sqlite` | 800 | 761 615 bytes measured (text, data, and bss of `sqlite3.o`, see below), and 40 for the binding |
+| `sqlite` | 950 | 942 120 bytes measured for SQLite 3.54.1 with FTS5 in the runner (787 976 without FTS5, see below), and the binding. The owner set the row on 2026-12-02, with FTS5 on by default. |
 | **Full build without `http3`** | **5 174** | sum |
 | `http3` (QUIC, HTTP/3, QPACK) | 250 | estimate |
 | **Full build** | **5 424** | sum, under the budget of 6 000 |
