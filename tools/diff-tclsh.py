@@ -23,6 +23,11 @@
 # dict, string, and expr, upvar and uplevel, a coroutine in the case,
 # and traces of write, read, unset, and of an array.
 #
+# Laws of the manual pages are cases too (method 5 of
+# docs/dev/fast-path-proofs.md): each sets r to 1 when its law holds,
+# with nested commands in its list word. With a runner that has
+# --no-inline (#1249), the plain path of the bytecode is a fourth mode.
+#
 # When tclsh has the package Thread (--thread auto, the default), the
 # script makes a thread ::th, and cases send scripts to it with
 # thread::send (sync, -async with vwait, with a variable, an error, a
@@ -211,6 +216,39 @@ CMDS = [
     "set t {L}; set ::tu {}; trace add variable t unset {apply {{a b c} {set ::tu U}}}; unset t; set r $::tu",
 ]
 
+# The laws of the manual pages (method 5 of
+# docs/dev/fast-path-proofs.md). Each case sets r to 1 when the law
+# holds. The list words take the arguments of the kind L, so the shapes
+# of #1230 (lmap, foreach, and lassign nested in the list word) come
+# into each law. A law that gives 0 in tclsh is a fault of the law, and
+# the tool reports it.
+LAWS = [
+    # lassign sets each name to the item of its place, and gives the rest.
+    "set l {L}; set rest [lassign $l a b]; set r [expr {$a eq [lindex $l 0] && $b eq [lindex $l 1] && $rest eq [lrange $l 2 end]}]",
+    "set l {L}; lassign $l a; set r [expr {$a eq [lindex $l 0]}]",
+    # lmap with a body of set gives the list back.
+    "set l {L}; set r [expr {[lmap e $l {set e}] eq [lrange $l 0 end]}]",
+    # foreach and lmap with the same body visit the same items.
+    "set l {L}; set f {}; foreach e $l {lappend f [string length $e]}; set r [expr {$f eq [lmap e $l {string length $e}]}]",
+    "set l {L}; set f {}; foreach {a b} $l {lappend f $b $a}; set r [expr {$f eq [concat {*}[lmap {a b} $l {list $b $a}]]}]",
+    # lreverse twice, and lsort of a sorted list, give the same list.
+    "set l {L}; set r [expr {[lreverse [lreverse $l]] eq [lrange $l 0 end]}]",
+    "set l {L}; set r [expr {[lsort [lsort $l]] eq [lsort $l]}]",
+    # An item that lset, linsert, or lappend puts in a list is there after.
+    "set l {L}; set s {S}; if {[llength $l]} {lset l 0 $s; set r [expr {[lindex $l 0] eq $s}]} else {set r E}",
+    "set l {L}; set s {S}; set r [expr {[lindex [linsert $l 0 $s] 0] eq $s}]",
+    "set l {L}; set n [llength $l]; lappend l {S}; set r [expr {[llength $l] == $n + 1}]",
+    # llength of a concat is the sum, and lrange 0 end keeps the length.
+    "set l {L}; set r [expr {[llength [concat $l $l]] == 2 * [llength $l]}]",
+    "set l {L}; set r [expr {[llength [lrange $l 0 end]] == [llength $l]}]",
+    # dict set, then dict get, gives the value; dict unset removes the key.
+    "set s {S}; set d {D}; dict set d q $s; set r [expr {[dict get $d q] eq $s}]",
+    "set d {D}; dict unset d k; set r [expr {![dict exists $d k]}]",
+    # A string is its two parts, and string reverse twice gives it back.
+    "set s {S}; set r [expr {[string range $s 0 1][string range $s 2 end] eq $s && [string reverse [string reverse $s]] eq $s}]",
+]
+LAW_SET = set(LAWS)
+
 # The cases of thread::send, with --thread: ::th is a thread of the
 # script.
 THREAD_CMDS = [
@@ -229,9 +267,6 @@ THREAD_CMDS = [
 # The faults that have an issue: a case whose text matches is counted
 # under its issue and not reduced.
 KNOWN = [
-    # A compiled lassign, foreach, or lmap with another of them at any
-    # depth of its list word.
-    ("#1230", re.compile(r"\b(lassign|foreach|lmap) (\{[^{}]*\} |[a-z]+ )?\[[^\n]*?\b(lmap|foreach|lassign)\b")),
     ("#1236", re.compile(r"\bstring replace\b")),
     # With --tcl 8.6, set in namespace eval writes a global that was
     # unset: a case of the namespace context or with namespace eval.
@@ -271,7 +306,7 @@ def kinds(cmd):
 
 
 def gen_case(r):
-    cmd = r.choice(CMDS + THREAD_CMDS if THREAD else CMDS)
+    cmd = r.choice(CMDS + LAWS + (THREAD_CMDS if THREAD else []))
     slots = [r.randrange(len(ARGS[k])) for k in kinds(cmd)]
     vals = [r.choice(VALUES) for _ in range(r.randint(2, 4))]
     contexts = CONTEXTS + ["thread"] if THREAD else CONTEXTS
@@ -349,6 +384,16 @@ class Runner:
     def __init__(self, args, work):
         self.a, self.work = args, work
         self.modes = [("no-jit", ["--no-jit"]), ("jit0", ["--jit-threshold", "0"]), ("jit", [])]
+        # The plain path of method 1 (#1249), when the runner has it.
+        probe_path = os.path.join(work, "probe.tcl")
+        with open(probe_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write("puts ok\n")
+        try:
+            probe = subprocess.run([args.runner, "--no-inline", probe_path], capture_output=True, timeout=30)
+            if probe.returncode == 0 and probe.stdout.strip() == b"ok":
+                self.modes.append(("no-inline", ["--no-inline"]))
+        except (OSError, subprocess.TimeoutExpired):
+            pass
 
     def run(self, cmd):
         try:
@@ -406,7 +451,7 @@ def differences(out, ids):
                     break
         if res[0] != ref[0] and not found:
             found.setdefault("exit", set()).add(mode)
-    reps = {m: report(out[m][2]) for m in out if m not in ("tclsh", "aot")}
+    reps = {m: report(out[m][2]) for m in out if m not in ("tclsh", "aot", "no-inline")}
     if len({r for r in reps.values()}) > 1:
         found.setdefault("report", set()).update(reps)
     return found
@@ -513,6 +558,11 @@ def main():
         total += len(cases)
         out = runner.all(script_text(cases, ids))
         found = differences(out, ids)
+        refl = lines(out["tclsh"][1])
+        for i, c in enumerate(cases):
+            if c.cmd in LAW_SET and "0" in (refl.get(ids[i]) or "").split():
+                bad += 1
+                print("seed %d: the law of %s gives 0 in tclsh: %s" % (seed, ids[i], c.cmd))
         for cid, modes in sorted(found.items()):
             if cid in ("exit", "report"):
                 bad += 1
@@ -525,6 +575,11 @@ def main():
                 continue
             if not still(runner, case, modes):
                 text = reduce_context(runner, cases, int(cid[1:]), modes)
+                # A known fault can come from one of the other cases.
+                issue = known(text)
+                if issue:
+                    known_count[issue] = known_count.get(issue, 0) + 1
+                    continue
                 bad += 1
                 print("== seed %d %s (%s), with other cases" % (seed, cid, " ".join(sorted(modes))))
                 print(text.rstrip())
@@ -553,7 +608,8 @@ def main():
                     f.write(text)
     k = "".join(", %d of %s" % (n, i) for i, n in sorted(known_count.items()))
     th = ", with thread::send" if THREAD else ""
-    print("%d scripts, %d cases%s, %d differences%s" % (len(seeds), total, th, bad, k))
+    modes = " ".join(m for m, _ in runner.modes)
+    print("%d scripts, %d cases%s, modes %s, %d differences%s" % (len(seeds), total, th, modes, bad, k))
     return 1 if bad else 0
 
 
