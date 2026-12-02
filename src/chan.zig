@@ -766,7 +766,9 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // A command pipeline needs the capability `exec`.
         if (it.capabilities & @backingInt(interp.Capability.exec) == 0) return it.fail("couldn't open \"{s}\": command pipelines are not available", .{path});
         if (comptime !proc_ok) return it.fail("couldn't open \"{s}\": exec is not available on this target", .{path});
-        return proc_mod.openPipeline(it, path[1..], m.read, m.write);
+        const v = try proc_mod.openPipeline(it, path[1..], m.read, m.write);
+        if (m.binary) if (it.chans.table.get(try it.str(v))) |c| setBinary(c);
+        return v;
     }
     if (try vfs.gate(it, path, .channels, "couldn't open")) |h| {
         if (m.write) return vfs.readOnly(it, "couldn't open", path);
@@ -774,6 +776,7 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const c = try a.create(Channel);
         const name = try std.fmt.allocPrint(a, "file{d}", .{it.chans.number(false)});
         c.* = .{ .name = name, .fd = -1, .readable = true, .writable = false, .mem = true, .hit_eof = true };
+        if (m.binary) setBinary(c);
         try c.rbuf.appendSlice(a, data);
         try it.chans.table.put(a, name, c);
         return .{ .str = name };
@@ -800,14 +803,18 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // A file writes the line end of the platform, as in Tcl: crlf on
     // Windows.
     c.* = .{ .name = name, .fd = fd, .readable = m.read, .writable = m.write, .append = m.append, .output = platform_eol };
-    if (m.binary) {
-        c.binary = true;
-        // Tcl reports the translation of a binary channel as lf.
-        if (c.readable) c.input = .lf;
-        c.output = .lf;
-    }
+    if (m.binary) setBinary(c);
     try it.chans.table.put(a, name, c);
     return .{ .str = name };
+}
+
+/// The flag `b` or `BINARY` of `open`, for each kind of channel: a file
+/// of the disk, a file of a zip mount, and a command pipeline.
+fn setBinary(c: *Channel) void {
+    c.binary = true;
+    // Tcl reports the translation of a binary channel as lf.
+    if (c.readable) c.input = .lf;
+    c.output = .lf;
 }
 
 fn closeFds(it: *Interp, c: *Channel) void {

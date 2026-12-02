@@ -153,3 +153,39 @@ test "vfs: zipfs mount of a file in the jail" {
     try std.testing.expect(std.mem.indexOf(u8, try evErr(&it, "zipfs mount /none.zip other"), "no such file") != null);
     try expectEv(&it, "zipfs unmount data; file exists //zipfs:/data/lib/util.tcl", "0");
 }
+
+test "vfs: open with the flag b reads each byte of a file of a zip mount" {
+    // A file of each byte value, then CR LF and a lone CR, which a text
+    // channel turns into other characters.
+    var data: [260]u8 = undefined;
+    for (0..256) |i| data[i] = @intCast(i);
+    @memcpy(data[256..260], "\r\n\rx");
+    for ([_]bool{ false, true }) |compress| {
+        const zip = try tcl.zipwrite.write(std.testing.allocator, &.{.{ .name = "d/bytes.bin", .data = &data }}, compress);
+        defer std.testing.allocator.free(zip);
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(cap.embedded));
+        try tcl.vfs.mountBytes(&it, "app", "", zip);
+        const want =
+            \\set want {}
+            \\for {set i 0} {$i < 256} {incr i} {append want [format %c $i]}
+            \\append want "\r\n\rx"
+        ;
+        _ = try ev(&it, want);
+        for ([_][]const u8{ "rb", "{RDONLY BINARY}" }) |mode| {
+            const script = try std.fmt.allocPrint(std.testing.allocator, "set f [open //zipfs:/app/d/bytes.bin {s}]; set got [read $f]; set c [list [fconfigure $f -translation] [fconfigure $f -encoding]]; close $f; list [string length $got] [string equal $got $want] $c", .{mode});
+            defer std.testing.allocator.free(script);
+            try expectEv(&it, script, "260 1 {lf binary}");
+        }
+        // The text form changes the line ends, as before.
+        try expectEv(&it, "set f [open //zipfs:/app/d/bytes.bin]; set got [read $f]; close $f; expr {[string length $got] != 260}", "1");
+        // A zip mount is read-only for each mode that writes.
+        for ([_][]const u8{ "wb", "ab", "r+b" }) |mode| {
+            const script = try std.fmt.allocPrint(std.testing.allocator, "catch {{open //zipfs:/app/d/bytes.bin {s}}} m; set m", .{mode});
+            defer std.testing.allocator.free(script);
+            try std.testing.expect(std.mem.indexOf(u8, try ev(&it, script), "read-only") != null);
+        }
+    }
+}

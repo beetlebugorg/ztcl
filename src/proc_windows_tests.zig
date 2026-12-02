@@ -160,3 +160,17 @@ test "exec on Windows: auto_execok gives the path that exec runs, or an empty st
     try it.allow(@backingInt(tcl.interp.Capability.package));
     try t.expectEqualStrings("1", try ev(&it, "llength [auto_execok whoami]"));
 }
+
+test "exec on Windows: a pipeline opened with the flag b is binary, as in tclsh" {
+    if (!on) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try setup(&it, null);
+    defer it.deinit();
+    try t.expectEqualStrings("{lf binary} 1", try ev(&it,
+        \\set f [open "|cmd.exe /c echo first" rb]
+        \\set c [list [fconfigure $f -translation] [fconfigure $f -encoding]]
+        \\set d [read $f]
+        \\close $f
+        \\list $c [string equal $d "first\r\n"]
+    ));
+}
