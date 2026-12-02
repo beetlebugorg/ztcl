@@ -1168,6 +1168,11 @@ pub const Interp = struct {
     exec_hooks: std.ArrayList(*trace.ExecHook) = .empty,
     /// The count of strict hooks. Above zero, the inline forms are off.
     exec_strict: u32 = 0,
+    /// True turns the inline forms of the bytecode and the direct forms
+    /// off for the life of the interpreter: each command runs its plain
+    /// form. A test runs a script both ways and compares (`--no-inline`,
+    /// ztcl#1241).
+    no_inline: bool = @hasDecl(@import("build_options"), "no_inline") and @import("build_options").no_inline,
     /// Above zero, the hooks do not run: the bridge of the C packages
     /// runs a script for a call of the C API, and Tcl traces no command
     /// of such a call.
@@ -2575,7 +2580,7 @@ pub const Interp = struct {
             c.resolved = command;
             c.epoch = it.epoch;
             c.ns = it.ns.ptr;
-            c.fast = if (it.var_traces != 0) .none else cmds.classify(command, c);
+            c.fast = if (it.var_traces != 0 or it.no_inline) .none else cmds.classify(command, c);
         } else if (argv[0] == .str and !c.has_expand) {
             c.dyn = command;
             c.dyn_name = argv[0].str;

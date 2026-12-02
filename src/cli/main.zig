@@ -48,6 +48,8 @@
 //! The JIT is on when the build and the system have it. `--no-jit`, or
 //! the environment variable `ZTCL_JIT=off`, turns it off.
 //! `--jit-threshold N` sets the calls of a proc before it compiles.
+//! `--no-inline` runs each command in its plain form: no inline form of
+//! the bytecode and no direct form, for a comparison with the normal run.
 //! `--no-jit-tier2` turns tier 2 off, and `--jit-tier2-count N` sets the
 //! passes of a loop before tier 2 compiles it (1000 by default).
 //! `--jit-stats` writes the counts and the state of the JIT to stderr at
@@ -1543,6 +1545,10 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         }
         if (std.mem.eql(u8, arg, "--no-jit")) {
             it.disableJit();
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--no-inline")) {
+            it.no_inline = true;
             continue;
         }
         if (std.mem.eql(u8, arg, "--jit-threshold") and i + 1 < args.len) {
