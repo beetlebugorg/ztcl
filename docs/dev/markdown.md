@@ -343,7 +343,7 @@ Flight Manual needs a release of ztcl with `ztcl::markdown`. Stage 5 starts with
 
 The owner decided on 2026-12-02: the PDF is tagged and fully accessible (PDF/UA), and Flight Manual has the built-in PDF styles of section 5.5. These are open:
 
-1. **The spec files.** The CommonMark spec is under CC BY-SA 4.0, as I remember it; this needs a check of the repository of the spec. Rule 7 forbids code from a project with a copyleft license. The tests need the examples of the spec. The choices: keep the examples in the repository as test data with credit in `docs/references/`, or fetch them in CI only. The tests stay offline with the first choice.
+1. **The spec files.** The LICENSE file of the repository of the CommonMark spec puts `spec.txt` under CC BY-SA 4.0, and its test scripts under a BSD license. The reader follows the rules of the spec in code of its own, so the code copies no text of the spec. The tests need the examples of `spec.txt`. The proposal: keep `spec.txt` with no change as test data in a folder of its own, with its license and its credit in `docs/references/`, and add this exception to rule 7, as for the headers of Tcl. The share-alike term applies to a changed copy, and the file stays unchanged. The other choice is to fetch the file in CI only, and then the spec tests need the network.
 2. **Past the nesting limit**: the error `ZTCL MARKDOWN NESTING`, or the deeper part as text, as some readers do.
 3. **The form of the site file**: the key and value lines of `ztcl.project` (this page), or a Tcl dict.
 4. **The templates**: slots with no logic (this page), or templates in Tcl with `subst` in a child interpreter with no capability.
