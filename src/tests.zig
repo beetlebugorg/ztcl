@@ -5424,3 +5424,39 @@ test "file copy on Windows copies a junction as a junction to the same target, a
     _ = WinFs.RemoveDirectoryW((try WinFs.w(a, try at(a, base, "outside"))).ptr);
     _ = WinFs.RemoveDirectoryW((try WinFs.w(a, base)).ptr);
 }
+
+/// The names of `%Z` for Dubai, Sao Paulo, Kathmandu, a rule of the
+/// script, an offset, and Antarctica/Troll in 1950, with the zone data of
+/// the build and the form `names`.
+fn zoneNames(names: @import("clock.zig").Names) ![]const u8 {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    it.clock_host = .{ .now = fixedClock, .zone = buildZone, .names = names };
+    const got = try it.str(try it.eval(
+        \\set out {}
+        \\foreach spec {:Asia/Dubai :America/Sao_Paulo :Asia/Kathmandu <+04>-4 +04} {
+        \\    lappend out [clock format 1910347200 -timezone $spec -format %Z]
+        \\}
+        \\lappend out [clock format -631152000 -timezone :Antarctica/Troll -format %Z]
+        \\join $out " "
+    ));
+    return std.testing.allocator.dupe(u8, got);
+}
+
+test "clock gives a numeric zone name with its minutes as tclsh on Windows does" {
+    // tclsh 8.6.16 and 9.0.4 on Windows read the zone data of their
+    // library: +0400 for Dubai. -00, a rule of the script, and a name
+    // with minutes stay.
+    const got = try zoneNames(.tcl);
+    defer std.testing.allocator.free(got);
+    try std.testing.expectEqualStrings("+0400 -0300 +0545 +04 +04 -00", got);
+}
+
+test "clock gives a numeric zone name as the data has it as tclsh on Linux does" {
+    // tclsh 8.6.16 on Linux reads the zoneinfo of the system: +04.
+    const got = try zoneNames(.data);
+    defer std.testing.allocator.free(got);
+    try std.testing.expectEqualStrings("+04 -03 +0545 +04 +04 -00", got);
+}

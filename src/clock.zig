@@ -35,6 +35,19 @@ pub const Host = struct {
     /// The TZif bytes of the zone of the system, such as
     /// `/etc/localtime`, or null for UTC.
     local: ?*const fn (ctx: ?*anyopaque, a: std.mem.Allocator) ?[]const u8 = null,
+    /// The form of a numeric name of the zones of `zone` and `local`.
+    names: Names = .data,
+};
+
+/// The form of a numeric zone name of the TZif data of a host, such as
+/// `+04` of tzdata for Dubai.
+pub const Names = enum {
+    /// As the data names it (`+04`): tclsh with the zoneinfo of the
+    /// system, as on Linux.
+    data,
+    /// With the minutes (`+0400`), as the zone data of the library of
+    /// tclsh names it: tclsh on Windows. `-00` stays.
+    tcl,
 };
 
 pub const State = struct {
@@ -270,6 +283,37 @@ fn parseRule(s: []const u8, i: *usize) ?Rule {
     return .{ .month = nums[0], .week = nums[1], .dow = nums[2], .time = time };
 }
 
+/// A name of zone data in the form of `Names.tcl`: a numeric name of
+/// hours only, such as `+04` of tzdata, gets `00` after it (`+0400`).
+/// `-00` and another name stay.
+fn tclName(a: std.mem.Allocator, name: []const u8) ![]const u8 {
+    // `-00` is the name of tzdata for a time with no zone in use, such as
+    // a station of the Antarctic before its start, and tclsh keeps it.
+    if (std.mem.eql(u8, name, "-00")) return name;
+    if (name.len == 3 and (name[0] == '+' or name[0] == '-') and std.ascii.isDigit(name[1]) and std.ascii.isDigit(name[2])) {
+        return std.fmt.allocPrint(a, "{s}00", .{name});
+    }
+    return name;
+}
+
+/// The zone `z` of TZif data with the names of `Names.tcl`: the names of
+/// its types and of the rule of its footer.
+fn tclNames(a: std.mem.Allocator, z: *Zone) !void {
+    z.name = try tclName(a, z.name);
+    if (z.dst) |*d| d.name = try tclName(a, d.name);
+    const types = try a.dupe(Kind, z.types);
+    for (types) |*t| t.name = try tclName(a, t.name);
+    z.types = types;
+}
+
+/// The zone of TZif data `bytes` from the host `h`, with the names of
+/// `h.names`.
+fn hostTzif(a: std.mem.Allocator, h: Host, bytes: []const u8) !?*Zone {
+    const z = try parseTzif(a, bytes) orelse return null;
+    if (h.names == .tcl) try tclNames(a, z);
+    return z;
+}
+
 fn parseName(s: []const u8, i: *usize) ?[]const u8 {
     const start = i.*;
     if (i.* < s.len and s[i.*] == '<') {
@@ -417,7 +461,7 @@ fn systemZone(it: *Interp) Error!*const Zone {
     const h = it.clock_host orelse return &utc_zone;
     const f = h.local orelse return &utc_zone;
     const bytes = f(h.ctx, a) orelse return &utc_zone;
-    const made = try parseTzif(a, bytes) orelse return &utc_zone;
+    const made = try hostTzif(a, h, bytes) orelse return &utc_zone;
     try it.clock.zones.put(a, system_key, made);
     return made;
 }
@@ -462,7 +506,7 @@ fn findZone(it: *Interp, spec: []const u8) Error!?*const Zone {
         const name = spec[1..];
         if (safeZoneName(name)) {
             if (it.clock_host) |h| if (h.zone) |f| {
-                if (f(h.ctx, name, a)) |bytes| made = try parseTzif(a, bytes);
+                if (f(h.ctx, name, a)) |bytes| made = try hostTzif(a, h, bytes);
             };
         }
     } else {
@@ -471,7 +515,7 @@ fn findZone(it: *Interp, spec: []const u8) Error!?*const Zone {
         // that name when it has no POSIX rule.
         if (made == null and safeZoneName(spec)) {
             if (it.clock_host) |h| if (h.zone) |f| {
-                if (f(h.ctx, spec, a)) |bytes| made = try parseTzif(a, bytes);
+                if (f(h.ctx, spec, a)) |bytes| made = try hostTzif(a, h, bytes);
             };
         }
     }
