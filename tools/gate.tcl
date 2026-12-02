@@ -26,7 +26,8 @@
 #
 # The last line is `gate: N ok, N failed, N skipped`, and the exit status
 # is 1 when a check failed. A check that needs a program that the machine
-# does not have (node, python with markdown-it-py, wasm-tools) is a skip,
+# does not have (node, python with markdown-it-py, wasm-tools, perf with a
+# counter of instructions) is a skip,
 # and the last line names it, so a skip is never silent.
 #
 # Run it with the runner under the name `tclsh`, as above. A program of
@@ -84,7 +85,7 @@ proc gate::checks {} {
         build-safe      {}      {%C zig build -Doptimize=ReleaseSafe}
         jit-diff        {}      {%C tools/jit-diff.sh}
         build-fast      {}      {%C zig build -Doptimize=ReleaseFast}
-        jit-perf        {}      {%C tools/jit-perf.sh --check off}
+        jit-perf        perf    {%C tools/jit-perf.sh --check off}
         size            {}      {sh tools/size-gate.sh}
         check-targets   {}      {%C zig build check-targets}
         wasm            {}      {%C zig build install wasm wasm-threads wasm-shell wasm-host}
@@ -111,6 +112,12 @@ proc gate::missing {need} {
         }
         markdown {
             if {[shell "$python -c 'import markdown_it'"]} { return "no markdown_it in $python" }
+        }
+        perf {
+            # jit-perf counts the user instructions with perf of Linux;
+            # macOS and Windows have no such counter.
+            if {[shell "command -v perf"]} { return "no counter of instructions: no perf on the PATH" }
+            if {[shell "perf stat -x, -e instructions:u true 2>&1 | grep -q '^\[0-9\]'"]} { return "no counter of instructions: perf counts no instructions:u here" }
         }
     }
     return ""

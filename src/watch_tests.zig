@@ -170,3 +170,28 @@ test "ztcl::watch gives the one pair of an overflow" {
     _ = try ev(&it, "ztcl::watch changes $w; set f [open /q/after w]; close $f");
     try std.testing.expectEqualStrings("{created /q/after}", try settled(&it));
 }
+
+test "ztcl::watch changes -wait gives the changes of one step in one list" {
+    if (!tcl.watch.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    var buf: [400]u8 = undefined;
+    const root = try jail(&it, &buf);
+    defer {
+        _ = it.eval("file delete -force /w") catch {};
+        it.deinit();
+        remove(root);
+    }
+    _ = try ev(&it, "file mkdir /w; set w [ztcl::watch add /w]");
+    // No change: an empty list after the time.
+    const t0 = @import("meter.zig").monoNs();
+    try std.testing.expectEqualStrings("", try ev(&it, "ztcl::watch changes -wait 60 $w"));
+    try std.testing.expect(@import("meter.zig").monoNs() - t0 >= 50 * std.time.ns_per_ms);
+    // The changes of one step, with no other read: a create and a delete
+    // of one file merge, and the other file stays created.
+    _ = try ev(&it, "set f [open /w/a w]; close $f; set f [open /w/b w]; close $f; file delete /w/a");
+    // FSEvents gives the merged events of /w/a after /w/b, so the order
+    // of the list is that of the system.
+    try std.testing.expectEqualStrings("{created /w/b} {deleted /w/a}", try ev(&it, "lsort -index 1 -decreasing [ztcl::watch changes -wait 3000 $w]"));
+    try std.testing.expectEqualStrings("", try ev(&it, "ztcl::watch changes $w"));
+    try std.testing.expectEqualStrings("expected a time from 0 to 10000 ms but got \"-1\"", try ev(&it, "catch {ztcl::watch changes -wait -1 $w} m; set m"));
+}
