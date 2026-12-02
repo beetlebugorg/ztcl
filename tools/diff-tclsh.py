@@ -16,7 +16,18 @@
 # in a lambda, in a coroutine, or in a namespace eval. A case can share
 # the value of the loop variable, put a write trace on it, or run its
 # command in a catch. Each case prints one line: its id and the results
-# of its passes.
+# of its passes. The contexts also have a proc that reads the values
+# through upvar, and a body of uplevel 1 from a proc. The trace on the
+# loop variable is an empty write trace, one that sets the
+# value again as a string, or a read trace. Other cases are commands of
+# dict, string, and expr, upvar and uplevel, a coroutine in the case,
+# and traces of write, read, unset, and of an array.
+#
+# When tclsh has the package Thread (--thread auto, the default), the
+# script makes a thread ::th, and cases send scripts to it with
+# thread::send (sync, -async with vwait, with a variable, an error, a
+# return, and to the own thread), or run their whole body in it. The
+# runner gets --allow thread,event.
 #
 # The script runs in tclsh (the reference) and in the runner in three
 # modes: --no-jit, --jit-threshold 0, and the default threshold. --aot
@@ -145,6 +156,74 @@ CMDS = [
     "set r [apply {{} {uplevel 1 {llength $v}}}]",
     "set r [namespace eval ::dt {set q {S}}]",
     "set r [apply {{a b} {list $b $a}} {S} {L}]",
+    # dict
+    "set r [dict get {D}]",
+    "set d [dict create]; foreach e {L} {dict incr d $e}; set r $d",
+    "set d {D}; dict for {a b} $d {dict set d $a [string cat $b {S}]}; set r $d",
+    "set r [dict filter {D} script {a b} {string match *1* $b}]",
+    "set r [lsort [dict keys [dict merge {D} {D}]]]",
+    "set d {D}; dict set d k n {S}; set r $d",
+    "set d {D}; set r [dict exists $d k n]; dict unset d k; lappend r $d",
+    "set d {D}; dict update d k x n y {set x [list $y {S}]}; set r $d",
+    "set r [dict map {a b} {L} {list $b}]",
+    # string
+    "set r [string first {S} {S} {I}]",
+    "set r [string is list {S}]",
+    "set r [string is double -strict {S}]",
+    "set r [string trim {S} { -}]",
+    "set r [format {%s:%d} {S} {I}]",
+    "set r [scan {S} %d]",
+    "set r [string wordend {S} {I}]",
+    "set r [string range {S} end-{I} end]",
+    "set r [string is alpha {S}]",
+    "set r [string compare -nocase {S} {S}]",
+    "set r [string map -nocase {A x} {S}]",
+    "set r [string index {S} end-{I}]",
+    # expr
+    "set r [expr {{I} / max(1, [llength {L}])}]",
+    "set r [expr {{I} ** 2 - {I}}]",
+    "set r [expr {{S} eq {S}}]",
+    "set r [expr {[lindex {L} 0] in {L}}]",
+    "set r [expr {{I} & 3 | ({I} << 2)}]",
+    "set r [expr {double({I}) / 4}]",
+    "set r [expr {{S} < {S}}]",
+    "set r [expr {int({I} * 1.5) % 3}]",
+    "set r [expr {!{I} || [string length {S}]}]",
+    "set r [expr {[llength {L}] ? [lindex {L} end] : {S}}]",
+    "set t {I}; set r [expr {$t + $t}]; incr t; lappend r $t",
+    "set r [expr {abs({I} - 5) + min({I}, 2)}]",
+    # upvar and uplevel
+    "set r [apply {{n s} {upvar 1 $n y; lappend y $s; llength $y}} v {S}]",
+    "set w {L}; set r [apply {{} {upvar 1 w y; set y [lreverse $y]; return}}]; lappend r $w",
+    "set r [apply {{} {uplevel 1 {set u {S}}; uplevel 1 {string length $u}}}]",
+    "set r [apply {{s} {upvar #0 ::g y; set y $s}} {S}]; lappend r $::g",
+    "set r [apply {{} {apply {{} {uplevel 2 {llength $v}}}}}]",
+    "set w {D}; set r [apply {{s} {upvar 1 w y; dict set y k $s; dict get $y k}} {S}]",
+    # a coroutine in the case
+    "set r [coroutine cc[incr ::cn] apply {{x} {yield [llength $x]; lindex $x 0}} {L}]; lappend r [cc$::cn]",
+    "set r [list [coroutine cc[incr ::cn] apply {{x} {foreach e $x {yield $e}; return E}} {L}]]; while {[info commands cc$::cn] ne {}} {lappend r [cc$::cn]}",
+    "set r [coroutine cc[incr ::cn] apply {{s} {set a [yield 1]; string cat $a $s}} {S}]; lappend r [cc$::cn {S}]",
+    # traces
+    "set t {L}; trace add variable t write {apply {{a b c} {upvar 1 $a x; set x [string cat $x]}}}; lappend t {S}; set r $t",
+    "set t {S}; trace add variable t read {apply {{a b c} {upvar 1 $a x; append x !}}}; set r [string length $t]",
+    "set t {I}; trace add variable t write {apply {{a b c} {upvar 1 $a x; set x [expr {$x * 2}]}}}; incr t; set r $t",
+    "array set ar {}; set ::tw {}; trace add variable ar write {apply {{a b c} {lappend ::tw $b}}}; set ar(x) {S}; set ar(y) 1; set r [list $::tw [lsort [array names ar]]]; unset ar",
+    "set t {L}; set ::tu {}; trace add variable t unset {apply {{a b c} {set ::tu U}}}; unset t; set r $::tu",
+]
+
+# The cases of thread::send, with --thread: ::th is a thread of the
+# script.
+THREAD_CMDS = [
+    "set r [thread::send $::th [list lrange {L} 0 end]]",
+    "set r [thread::send $::th [list llength {L}]]",
+    "thread::send $::th [list set x {S}]; set r [thread::send $::th {set x}]",
+    "set r [list [catch {thread::send $::th [list lindex {L} {X}]} m] $m]",
+    "set r [list [catch {thread::send $::th {return z}} m] $m]",
+    "set r [list [catch {thread::send $::th {error boom}} m] $m]",
+    "set r [list [thread::send $::th [list string toupper {S}] sv] $sv]",
+    "thread::send -async $::th [list string toupper {S}] ::ar1; vwait ::ar1; set r $::ar1",
+    "set r [thread::send $::th [list dict get [dict create k {S}] k]]",
+    "set r [thread::send [thread::id] [list lsort {L}]]",
 ]
 
 # The faults that have an issue: a case whose text matches is counted
@@ -159,7 +238,19 @@ KNOWN = [
     ("#1237", re.compile(r"\bnamespace eval\b")),
 ]
 
-CONTEXTS = ["top", "proc", "lambda", "coroutine", "namespace"]
+CONTEXTS = ["top", "proc", "lambda", "coroutine", "namespace", "upvar", "uplevel"]
+# --thread adds the thread cases and the context of a body that runs in
+# the thread ::th.
+THREAD = False
+# The traces on the loop variable: none, an empty write trace, a
+# write trace that sets the value again as a string, and a
+# read trace.
+TRACES = [
+    "",
+    "trace add variable v write {apply {{a b c} {}}}; ",
+    "trace add variable v write {apply {{a b c} {upvar 1 $a x; set x [string cat $x]}}}; ",
+    "trace add variable v read {apply {{a b c} {}}}; ",
+]
 LOOPS = ["foreach", "for", "while"]
 
 
@@ -180,10 +271,16 @@ def kinds(cmd):
 
 
 def gen_case(r):
-    cmd = r.choice(CMDS)
+    cmd = r.choice(CMDS + THREAD_CMDS if THREAD else CMDS)
     slots = [r.randrange(len(ARGS[k])) for k in kinds(cmd)]
     vals = [r.choice(VALUES) for _ in range(r.randint(2, 4))]
-    return Case(cmd, slots, r.choice(CONTEXTS), r.choice(LOOPS), r.random() < 0.2, r.random() < 0.3, r.random() < 0.6, vals)
+    contexts = CONTEXTS + ["thread"] if THREAD else CONTEXTS
+    context = r.choice(contexts)
+    # A body in the thread has no ::th of its own.
+    if context == "thread" and "::th" in cmd:
+        context = "top"
+    trace = r.randrange(1, len(TRACES)) if r.random() < 0.3 else 0
+    return Case(cmd, slots, context, r.choice(LOOPS), trace, r.random() < 0.3, r.random() < 0.6, vals)
 
 
 def tcl_list(items):
@@ -207,7 +304,7 @@ def render(c, cid):
         loop = "set j 0; while {$j < [llength $vals]} {set v [lindex $vals $j]; incr j; " + body + "}"
     pre = "set out {}; "
     if c.trace:
-        pre += "set v {}; trace add variable v write {apply {{a b c} {}}}; "
+        pre += "set v {}; " + TRACES[c.trace]
     code = pre + loop
     vals = "{" + tcl_list(c.vals) + "}"
     if c.context == "top":
@@ -220,6 +317,15 @@ def render(c, cid):
     if c.context == "coroutine":
         return ("proc q%s {vals} {yield; %s; return $out}\n" % (cid, code)
                 + "coroutine co%s q%s %s\nputs \"%s [co%s]\"\n" % (cid, cid, vals, cid, cid))
+    if c.context == "upvar":
+        return ("proc p%s {name} {upvar 1 $name vals; %s; return $out}\n" % (cid, code)
+                + "set vals%s %s; puts \"%s [p%s vals%s]\"\n" % (cid, vals, cid, cid, cid))
+    if c.context == "uplevel":
+        return ("proc u%s {} {uplevel 1 {%s}}\n" % (cid, code)
+                + "proc p%s {vals} {u%s; return $out}\n" % (cid, cid)
+                + "puts \"%s [p%s %s] [p%s %s]\"\n" % (cid, cid, vals, cid, vals))
+    if c.context == "thread":
+        return ("puts \"%s [thread::send $::th {set ::cn 0; set vals %s; %s; set out}]\"\n" % (cid, vals, code))
     return ("namespace eval ::n%s {variable vals %s; %s; puts \"%s $out\"}\n" % (cid, vals, code, cid))
 
 
@@ -233,7 +339,10 @@ def gen_script(seed, count):
 
 def script_text(cases, ids=None):
     ids = ids or ["c%d" % i for i in range(len(cases))]
-    return "".join(render(c, i) for c, i in zip(cases, ids))
+    pre = "set ::cn 0\n"
+    if THREAD:
+        pre += "package require Thread\nset ::th [thread::create]\n"
+    return pre + "".join(render(c, i) for c, i in zip(cases, ids))
 
 
 class Runner:
@@ -255,6 +364,8 @@ class Runner:
             f.write(text)
         out = {"tclsh": self.run([self.a.tclsh, path])}
         base = [self.a.runner, "--tcl", self.a.tcl, "--report", "--gc", "off"]
+        if THREAD:
+            base += ["--allow", "thread,event"]
         for name, flags in self.modes:
             out[name] = self.run(base + flags + [path])
         if self.a.aot:
@@ -375,7 +486,18 @@ def main():
     ap.add_argument("--aot", action="store_true")
     ap.add_argument("--only", type=int, help="run only the script of this seed")
     ap.add_argument("--print", action="store_true", help="print the script of --only and stop")
+    ap.add_argument("--thread", choices=["auto", "on", "off"], default="auto",
+                    help="the cases of thread::send: auto when tclsh has the package Thread")
     a = ap.parse_args()
+    global THREAD
+    if a.thread == "auto":
+        try:
+            p = subprocess.run([a.tclsh], input=b"puts [package require Thread]\n", capture_output=True, timeout=30)
+            THREAD = p.returncode == 0 and bool(p.stdout.strip())
+        except (OSError, subprocess.TimeoutExpired):
+            THREAD = False
+    else:
+        THREAD = a.thread == "on"
     seeds = [a.only] if a.only is not None else range(a.seed, a.seed + a.count)
     if a.print:
         sys.stdout.write(script_text(gen_script(seeds[0], a.cases)))
@@ -430,7 +552,8 @@ def main():
                 with open(os.path.join(a.keep, "s%d-%s.tcl" % (seed, cid)), "w", encoding="utf-8", newline="\n") as f:
                     f.write(text)
     k = "".join(", %d of %s" % (n, i) for i, n in sorted(known_count.items()))
-    print("%d scripts, %d cases, %d differences%s" % (len(seeds), total, bad, k))
+    th = ", with thread::send" if THREAD else ""
+    print("%d scripts, %d cases%s, %d differences%s" % (len(seeds), total, th, bad, k))
     return 1 if bad else 0
 
 
