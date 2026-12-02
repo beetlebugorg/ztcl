@@ -17,11 +17,15 @@
 //! the capability lines of a script (`scriptallow.zig`) on the terminal,
 //! with the path of the project file, before any code of the project
 //! runs: yes, always, or no (ztcl#1166). "Always" is stored for the real
-//! path of the folder and the text of the project file, so a changed
-//! `allow` gets the question again. `--allow LIST` first gives those
-//! capabilities in advance, and a run with no terminal stops with that
-//! flag. `ztcl build` gives no question: the developer builds a project
-//! of their own, and the capabilities are in the program.
+//! path of the folder, the capabilities, and the hash of the code of the
+//! project (ztcl#1195): a new capability of `allow` gets a question for
+//! it alone, a capability that leaves `allow` leaves the stored answer,
+//! and changed code gets the question for each capability again. A
+//! change of the project file outside `allow` gets no question.
+//! `--allow LIST` first gives those capabilities in advance, and a run
+//! with no terminal stops with that flag. `ztcl build` gives no
+//! question: the developer builds a project of their own, and the
+//! capabilities are in the program.
 //!
 //! The keys `requires`, `net`, and `limits` are errors here until the
 //! dependencies, the network policy, and the limits of a project come.
@@ -49,9 +53,33 @@ const max_file = 64 << 20;
 pub const File = zipwrite.Entry;
 
 /// What a run needs: the payload, the name of the program (`argv0`),
-/// the capabilities of the payload with commas, and the text of the
-/// project file that gave them.
-pub const Prepared = struct { payload: []u8, name: []const u8, allow: []const u8, text: []const u8 };
+/// the capabilities of the payload with commas, the text of the project
+/// file that gave them, and the hash of the code (`codeHash`).
+pub const Prepared = struct { payload: []u8, name: []const u8, allow: []const u8, text: []const u8, code: [64]u8 };
+
+/// The SHA-256 of the code of a project, in hex: `main` and each file
+/// of the payload, with their names, in the order of the payload. The
+/// manifest is not in it, so a change of `allow` or of another key of
+/// the project file is no change of the code.
+pub fn codeHash(main: []const u8, main_data: []const u8, files: []const File) [64]u8 {
+    var h = std.crypto.hash.sha2.Sha256.init(.{});
+    const add = struct {
+        fn f(s: *std.crypto.hash.sha2.Sha256, name: []const u8, data: []const u8) void {
+            var len: [8]u8 = undefined;
+            std.mem.writeInt(u64, &len, name.len, .little);
+            s.update(&len);
+            s.update(name);
+            std.mem.writeInt(u64, &len, data.len, .little);
+            s.update(&len);
+            s.update(data);
+        }
+    }.f;
+    add(&h, main, main_data);
+    for (files) |f| add(&h, f.name, f.data);
+    var d: [32]u8 = undefined;
+    h.final(&d);
+    return std.fmt.bytesToHex(d, .lower);
+}
 
 /// The payload of `proj` with the files `files`, or the text of an error.
 /// `files` has no entry for `main`: the payload puts it first.
@@ -93,7 +121,13 @@ pub fn prepare(io: Io, a: Allocator, dir: Io.Dir, err: *Io.Writer) !?Prepared {
         if (!try addPath(io, a, dir, path, &files, err)) return null;
     };
     return switch (try payloadOf(a, proj, main_data, files.items)) {
-        .ok => |p| .{ .payload = p, .name = proj.name orelse "main", .allow = try std.mem.join(a, ",", proj.allow), .text = read.text },
+        .ok => |p| .{
+            .payload = p,
+            .name = proj.name orelse "main",
+            .allow = try std.mem.join(a, ",", proj.allow),
+            .text = read.text,
+            .code = codeHash(proj.main orelse "", main_data, files.items),
+        },
         .err => |m| {
             try err.print("ztcl run: {s}\n", .{m});
             return null;

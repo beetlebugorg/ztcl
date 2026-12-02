@@ -165,11 +165,11 @@ if {![catch {file mkdir $odd}]} {
 
 # ztcl run: the first run of a project with capabilities gets the
 # question with the path of its project file, and "always" is stored for
-# the folder and the text of the project file.
+# the folder, the capabilities, and the code of the project (ztcl#1195).
 set proj [file join $dir proj]
 file mkdir $proj
-proc project {allow} {
-    write proj/ztcl.project "format 1\nkind tool\nname demo\nmain main.tcl\nallow {$allow}\n"
+proc project {allow {name demo}} {
+    write proj/ztcl.project "format 1\nkind tool\nname $name\nmain main.tcl\nallow {$allow}\n"
 }
 project {clock exec}
 write proj/main.tcl "puts \"proj-ran \[clock format 0 -gmt 1 -format %Y\] \$argv\"\n"
@@ -189,7 +189,25 @@ drive [list $runner run] $copy "n\r" ""
 check "run: the same project in another folder gets the question" [has "*proj-copy*ztcl.project requests these capabilities:*"]
 project {clock exec env}
 prun "n\r"
-check "run: a changed allow gets the question again" [expr {[has "*ztcl.project requests these capabilities:*"] && ![has "proj-ran*"]}]
+check "run: a new capability of allow gets the question for it alone" [expr {[has "*ztcl.project requests these capabilities:*"] && [has "  env        the host name*"] && ![has "  clock      *"] && ![has "  exec       *"] && ![has "proj-ran*"]}]
+prun "a\r"
+check "run: always for the new capability, the project runs" [expr {[has "  env        the host name*"] && [has "proj-ran 1970*"]}]
+prun ""
+check "run: the stored answer has the old and the new capability" [expr {[has "proj-ran 1970*"] && ![has "*requests these capabilities*"]}]
+project {clock exec env} demo2
+prun ""
+check "run: a change of the project file outside allow gets no question" [expr {[has "proj-ran 1970*"] && ![has "*requests these capabilities*"]}]
+project {clock env}
+prun ""
+check "run: a project with a capability less runs with no question" [expr {[has "proj-ran 1970*"] && ![has "*requests these capabilities*"]}]
+project {clock exec env}
+prun "n\r"
+check "run: a capability that left allow and came back gets the question" [expr {[has "  exec       WARNING: run programs*"] && ![has "  clock      *"] && ![has "  env        *"] && ![has "proj-ran*"]}]
+project {clock env}
+write proj/main.tcl "# changed\nputs \"proj-ran \[clock format 0 -gmt 1 -format %Y\] \$argv\"\n"
+prun "n\r"
+check "run: changed code gets the question for each capability, with a line for it" [expr {[has "The code of the project changed since the answer \"always\" for it.*"] && [has "  clock      the clock*"] && [has "  env        the host name*"] && ![has "proj-ran*"]}]
+project {clock exec env}
 prun "" {--allow clock,exec,env one}
 check "run: --allow gives the capabilities with no question, and the words go to the project" [expr {[has "proj-ran 1970 one"] && ![has "*requests these capabilities*"]}]
 set old [pwd]
