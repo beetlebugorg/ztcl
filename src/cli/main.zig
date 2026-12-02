@@ -1976,7 +1976,8 @@ fn grantLines(it: *tcl.Interp, h: *const Host, out: *Io.Writer, a: std.mem.Alloc
 fn askProject(h: *const Host, out: *Io.Writer, a: std.mem.Allocator, p: tcl.runcmd.Prepared, given: u32) !void {
     const sa = tcl.scriptallow;
     const allow = tcl.interp.Capability.parse(p.allow) orelse 0;
-    const need = allow & ~given;
+    // `exec` includes `env`: a given or stored `exec` covers `env`.
+    const need = allow & ~sa.withIncluded(given);
     // A build with no terminal channels has no question: the project
     // runs only with the capabilities of `--allow`.
     if (comptime !chan_ok) {
@@ -2000,14 +2001,17 @@ fn askProject(h: *const Host, out: *Io.Writer, a: std.mem.Allocator, p: tcl.runc
     const store = readAllowStore(h, io, a);
     const prev = sa.projectStored(store.text, &key, confine);
     const changed = if (prev) |pv| !std.mem.eql(u8, pv.code, &p.code) else false;
-    const keep: u32 = if (prev) |pv| (if (changed) 0 else pv.have & allow) else 0;
+    const keep: u32 = if (prev) |pv| (if (changed) 0 else sa.withIncluded(pv.have) & allow) else 0;
     // A capability that left `allow` leaves the stored answer, so it
     // gets the question again when it comes back.
     if (prev) |pv| if (!changed and pv.have != keep) if (store.path) |sp| {
         if (!saveAllowStore(io, a, sp, try sa.projectStore(a, store.text, &key, keep, confine, pv.code)))
             _ = tcl.sys.write(2, "the answer is not stored: the file of the answers cannot be written\n");
     };
-    const show = need & ~keep;
+    var show = need & ~keep;
+    // The line of `exec` names the environment, so `env` gets no line of
+    // its own next to it.
+    if (show & @backingInt(tcl.interp.Capability.exec) != 0) show &= ~@backingInt(tcl.interp.Capability.env);
     if (show == 0) return;
     const shown = try std.fs.path.join(a, &.{ folder, tcl.runcmd.file_name });
     try askFirst(h, out, a, .{
@@ -2125,7 +2129,7 @@ fn askFirst(h: *const Host, out: *Io.Writer, a: std.mem.Allocator, req: Request)
             // run. A project keeps one line: its stored capabilities that
             // stay, the new ones, and the hash of its code.
             const all = if (req.project) |pr|
-                try sa.projectStore(a, store, &key, pr.keep | need, confine, pr.code)
+                try sa.projectStore(a, store, &key, sa.withIncluded(pr.keep | need), confine, pr.code)
             else
                 try std.mem.concat(a, u8, &.{ store, try sa.storeLine(a, &key, need, confine) });
             if (!saveAllowStore(io, a, p, all)) _ = tcl.sys.write(2, "the answer is not stored: the file of the answers cannot be written\n");

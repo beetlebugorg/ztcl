@@ -187,26 +187,30 @@ set copy [file join $dir proj-copy]
 file copy $proj $copy
 drive [list $runner run] $copy "n\r" ""
 check "run: the same project in another folder gets the question" [has "*proj-copy*ztcl.project requests these capabilities:*"]
+# exec includes env (ztcl#1179), so the answer for exec covers env.
 project {clock exec env}
+prun ""
+check "run: exec includes env, so an added env gets no question" [expr {[has "proj-ran 1970*"] && ![has "*requests these capabilities*"]}]
+project {clock exec env socket}
 prun "n\r"
-check "run: a new capability of allow gets the question for it alone" [expr {[has "*ztcl.project requests these capabilities:*"] && [has "  env        the host name*"] && ![has "  clock      *"] && ![has "  exec       *"] && ![has "proj-ran*"]}]
+check "run: a new capability of allow gets the question for it alone" [expr {[has "*ztcl.project requests these capabilities:*"] && [has "  socket     network sockets*"] && ![has "  clock      *"] && ![has "  exec       *"] && ![has "  env        *"] && ![has "proj-ran*"]}]
 prun "a\r"
-check "run: always for the new capability, the project runs" [expr {[has "  env        the host name*"] && [has "proj-ran 1970*"]}]
+check "run: always for the new capability, the project runs" [expr {[has "  socket     network sockets*"] && [has "proj-ran 1970*"]}]
 prun ""
 check "run: the stored answer has the old and the new capability" [expr {[has "proj-ran 1970*"] && ![has "*requests these capabilities*"]}]
-project {clock exec env} demo2
+project {clock exec env socket} demo2
 prun ""
 check "run: a change of the project file outside allow gets no question" [expr {[has "proj-ran 1970*"] && ![has "*requests these capabilities*"]}]
-project {clock env}
+project {clock env socket}
 prun ""
 check "run: a project with a capability less runs with no question" [expr {[has "proj-ran 1970*"] && ![has "*requests these capabilities*"]}]
-project {clock exec env}
+project {clock exec env socket}
 prun "n\r"
-check "run: a capability that left allow and came back gets the question" [expr {[has "  exec       WARNING: run programs*"] && ![has "  clock      *"] && ![has "  env        *"] && ![has "proj-ran*"]}]
+check "run: a capability that left allow and came back gets the question" [expr {[has "  exec       WARNING: run programs*"] && ![has "  clock      *"] && ![has "  env        *"] && ![has "  socket     *"] && ![has "proj-ran*"]}]
 project {clock env}
 write proj/main.tcl "# changed\nputs \"proj-ran \[clock format 0 -gmt 1 -format %Y\] \$argv\"\n"
 prun "n\r"
-check "run: changed code gets the question for each capability, with a line for it" [expr {[has "The code of the project changed since the answer \"always\" for it.*"] && [has "  clock      the clock*"] && [has "  env        the host name*"] && ![has "proj-ran*"]}]
+check "run: changed code gets the question for each capability, with a line for it" [expr {[has "The code of the project changed since the answer \"always\" for it.*"] && [has "  clock      the clock*"] && [has "  env        read the environment variables*"] && ![has "proj-ran*"]}]
 project {clock exec env}
 prun "" {--allow clock,exec,env one}
 check "run: --allow gives the capabilities with no question, and the words go to the project" [expr {[has "proj-ran 1970 one"] && ![has "*requests these capabilities*"]}]
@@ -214,7 +218,8 @@ set old [pwd]
 cd $proj
 set r [catch {exec $runner run << ""} m]
 cd $old
-check "run: with no terminal the run stops with the flag" [expr {$r && [string match "*give them on the command line: --allow clock,exec,env*" $m]}]
+# exec includes env, so the flag names exec and no env.
+check "run: with no terminal the run stops with the flag" [expr {$r && [regexp {give them on the command line: --allow clock,exec(\n|$)} $m]}]
 project {}
 prun ""
 check "run: a project with no capabilities gets no question" [expr {[has "*invalid command name*clock*"] && ![has "*requests these capabilities*"]}]

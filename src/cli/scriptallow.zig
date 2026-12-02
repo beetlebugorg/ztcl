@@ -137,6 +137,13 @@ fn fullPower(c: Capability) bool {
     return c == .exec or c == .launch or c == .cext;
 }
 
+/// `bits` with the capabilities that they include: `exec` includes `env`
+/// (ztcl#1179), as `Interp.allowCommands` gives it.
+pub fn withIncluded(bits: u32) u32 {
+    if (bits & @backingInt(Capability.exec) == 0) return bits;
+    return bits | @backingInt(Capability.env);
+}
+
 /// One line of the question for each capability.
 fn about(c: Capability) []const u8 {
     return switch (c) {
