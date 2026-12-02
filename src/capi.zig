@@ -38,11 +38,21 @@ pub const Handle = struct {
     result: std.ArrayList(u8) = .empty,
     out_fn: ?OutputFn = null,
     out_ctx: ?*anyopaque = null,
+    err_fn: ?OutputFn = null,
+    err_ctx: ?*anyopaque = null,
 };
 
 fn write(ctx: ?*anyopaque, bytes: []const u8) void {
     const h: *Handle = @ptrCast(@alignCast(ctx.?));
     if (h.out_fn) |f| f(h.out_ctx, bytes.ptr, bytes.len);
+}
+
+/// `puts stderr`: the function of `ztcl_set_error_output`, or the one of
+/// `ztcl_set_output` when there is none.
+fn writeErr(ctx: ?*anyopaque, bytes: []const u8) void {
+    const h: *Handle = @ptrCast(@alignCast(ctx.?));
+    if (h.err_fn) |f| return f(h.err_ctx, bytes.ptr, bytes.len);
+    write(ctx, bytes);
 }
 
 fn setResult(h: *Handle, text: []const u8) void {
@@ -65,7 +75,7 @@ export fn ztcl_new() ?*Handle {
         gpa.destroy(h);
         return null;
     };
-    h.it.output = .{ .ctx = h, .write = write };
+    h.it.output = .{ .ctx = h, .write = write, .err = writeErr, .err_ctx = h };
     h.it.mem_limit = 2 << 30;
     return h;
 }
@@ -81,6 +91,13 @@ export fn ztcl_delete(h: *Handle) void {
 export fn ztcl_set_output(h: *Handle, f: ?OutputFn, ctx: ?*anyopaque) void {
     h.out_fn = f;
     h.out_ctx = ctx;
+}
+
+/// Sets the function that gets the output of `puts stderr`. With no
+/// function, that output goes to the function of `ztcl_set_output`.
+export fn ztcl_set_error_output(h: *Handle, f: ?OutputFn, ctx: ?*anyopaque) void {
+    h.err_fn = f;
+    h.err_ctx = ctx;
 }
 
 /// Sets the Tcl release of the commands: "8.6" or "9.1". Gives 0, 1 for
@@ -170,6 +187,16 @@ test "capi: eval, result, output, and errors" {
     try std.testing.expectEqualStrings("42", std.mem.span(ztcl_result(h, &n)));
     try std.testing.expectEqual(@as(usize, 2), n);
     try std.testing.expectEqualStrings("hi\n", out.items);
+    // puts stderr goes to the function of ztcl_set_output until the
+    // error output has a function of its own.
+    try std.testing.expectEqual(@as(c_int, 0), evalText(h, "puts stderr e1"));
+    try std.testing.expectEqualStrings("hi\ne1\n", out.items);
+    var err_out: std.ArrayList(u8) = .empty;
+    defer err_out.deinit(std.testing.allocator);
+    ztcl_set_error_output(h, collect, &err_out);
+    try std.testing.expectEqual(@as(c_int, 0), evalText(h, "puts stderr e2; puts o2"));
+    try std.testing.expectEqualStrings("e2\n", err_out.items);
+    try std.testing.expectEqualStrings("hi\ne1\no2\n", out.items);
     try std.testing.expectEqual(@as(c_int, 1), evalText(h, "error boom"));
     try std.testing.expectEqualStrings("boom", std.mem.span(ztcl_result(h, null)));
     try std.testing.expectEqual(@as(c_int, 1), ztcl_set_tcl_version(h, "7.0", 3));

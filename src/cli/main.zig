@@ -99,6 +99,27 @@ fn write(ctx: ?*anyopaque, bytes: []const u8) void {
     if (flush_each) w.flush() catch {};
 }
 
+/// The output of `puts stderr`: the text goes to the standard error of
+/// the host at once, after the text of `out` before it, so the two keep
+/// their order on a terminal.
+fn writeErr(ctx: ?*anyopaque, bytes: []const u8) void {
+    const h: *const Host = @ptrCast(@alignCast(ctx.?));
+    h.out.flush() catch {};
+    const e = h.err orelse return;
+    e.writeAll(bytes) catch {};
+    e.flush() catch {};
+}
+
+/// The `Output` of the runner: `puts stdout` to `out`, and `puts stderr`
+/// to the standard error when the host has one.
+fn outputOf(h: *const Host, out: *Io.Writer) tcl.interp.Output {
+    return .{ .ctx = out, .write = write, .err = if (h.err != null) writeErr else null, .err_ctx = @constCast(h) };
+}
+
+/// The standard error of the native runner.
+var native_err_buf: [1024]u8 = undefined;
+var native_err: Io.File.Writer = undefined;
+
 /// True for `--verbose`: each write goes out at once, so the output of
 /// a file that stops early is complete.
 var flush_each = false;
@@ -142,6 +163,9 @@ pub const Host = struct {
     arena: std.mem.Allocator,
     args: []const []const u8,
     out: *Io.Writer,
+    /// The standard error of the process, for `puts stderr`, or null to
+    /// send it to `out`.
+    err: ?*Io.Writer = null,
     in: *Io.Reader,
     /// The value of an environment variable of the runner.
     env: *const fn (name: []const u8) ?[]const u8,
@@ -763,12 +787,14 @@ fn readPayload(io: Io, a: std.mem.Allocator, path: []const u8, off: u64, len: u6
 fn nativeHost(init: std.process.Init, args: []const []const u8, out: *Io.Writer, in: *Io.Reader) Host {
     host_io = init.io;
     native_env = init.environ_map;
+    native_err = .init(tcl.sys.stdFile(.stderr()), init.io, &native_err_buf);
     return .{
         .io = init.io,
         .gpa = init.gpa,
         .arena = init.arena.allocator(),
         .args = args,
         .out = out,
+        .err = &native_err.interface,
         .in = in,
         .env = nativeEnv,
         .read = nativeRead,
@@ -804,7 +830,7 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     try it.init(h.gpa);
     it.host_env = h.env_pairs;
     soundOutput(&it, h.gpa);
-    it.output = .{ .ctx = out, .write = write };
+    it.output = outputOf(h, out);
     it.mem_limit = tcl.envcmd.default_mem;
     tcl.vfs.mountBytes(&it, "app", "", payload) catch |e| {
         try out.print("{s}: the payload is not a valid zip archive: {s}\n", .{ exe, @errorName(e) });
@@ -1405,7 +1431,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
     soundOutput(&it, h.gpa);
     defer it.deinit();
     defer report(&it);
-    it.output = .{ .ctx = out, .write = write };
+    it.output = outputOf(h, out);
     it.mem_limit = tcl.envcmd.default_mem;
     // The path lives as long as the process, so it is in the arena: in
     // `h.gpa` the leak check at exit found it, and in a sandbox child of

@@ -1987,7 +1987,12 @@ pub fn cmdPuts(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // One call for each `puts`, so a host that shows each call sees
         // the line and its newline together.
         const s = try it.str(args[0]);
-        out.write(out.ctx, if (newline) try std.mem.concat(it.alloc(), u8, &.{ s, "\n" }) else s);
+        const text = if (newline) try std.mem.concat(it.alloc(), u8, &.{ s, "\n" }) else s;
+        if (eql(std_name, "stderr")) if (out.err) |f| {
+            f(out.err_ctx, text);
+            return Value.empty;
+        };
+        out.write(out.ctx, text);
     }
     return Value.empty;
 }

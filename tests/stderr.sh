@@ -1,0 +1,29 @@
+#!/bin/sh
+# Checks that puts stderr of the runner goes to file descriptor 2 and puts
+# stdout to file descriptor 1 (ztcl#1224), in the runner and as tclsh,
+# and that the two keep their order on one stream.
+#
+#   tests/stderr.sh [runner]
+#
+# The runner is zig-out/bin/ztcl by default.
+# SPDX-License-Identifier: BSD-2-Clause
+set -eu
+runner=${1:-zig-out/bin/ztcl}
+case $runner in /*) ;; *) runner=$PWD/$runner ;; esac
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+cd "$dir"
+printf 'puts stderr E\nputs O\n' > t.tcl
+printf 'puts -nonewline stdout a\nputs stderr b\nputs c\n' > order.tcl
+bad=0
+check() {
+    if [ "$2" = "$3" ]; then echo "ok $1"; else echo "FAIL $1: got '$2', want '$3'"; bad=1; fi
+}
+check "stdout of the runner" "$("$runner" t.tcl 2>/dev/null)" "O"
+check "stderr of the runner" "$("$runner" t.tcl 2>&1 >/dev/null)" "E"
+check "stdout with stderr closed" "$("$runner" t.tcl 2>&-)" "O"
+check "stdout of --tclsh" "$("$runner" --tclsh t.tcl 2>/dev/null)" "O"
+check "stderr of --tclsh" "$("$runner" --tclsh t.tcl 2>&1 >/dev/null)" "E"
+check "the order on one stream" "$("$runner" order.tcl 2>&1)" "ab
+c"
+exit $bad

@@ -245,6 +245,10 @@ jobs:
       - name: Check the names of tclsh
         if: runner.os != 'Windows'
         run: sh tests/tclsh-names.sh
+      # puts stderr goes to file descriptor 2 (ztcl#1224).
+      - name: Check the standard error of the runner
+        if: runner.os != 'Windows'
+        run: sh tests/stderr.sh
       # The MBR, FAT32, squashfs, and dm-verity tree of a boot image, read
       # by the tools of the system.
       - name: Check the writers of boot images
