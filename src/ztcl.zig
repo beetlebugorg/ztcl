@@ -189,6 +189,7 @@ test {
     _ = @import("fileattr.zig");
     _ = @import("tcl9.zig");
     _ = @import("ucd.zig");
+    _ = @import("markdown/markdown.zig");
     _ = @import("math9.zig");
     _ = @import("wasmweb.zig");
     _ = @import("serial.zig");

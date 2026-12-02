@@ -153,6 +153,15 @@ pub fn build(b: *std.Build) void {
     const tests = b.addTest(.{ .root_module = ztcl });
     if (target.result.abi.isAndroid()) androidPages(tests);
     const test_step = b.step("test", "Run the tests of the interpreter and the shell");
+    // The spec examples of the Markdown reader: tools/markdown-spec.sh
+    // fetches the spec files and passes FILE and MODE after `--`.
+    const md_spec = b.addRunArtifact(b.addExecutable(.{ .name = "markdown-spec", .root_module = b.createModule(.{
+        .root_source_file = b.path("src/markdown_spec.zig"),
+        .target = target,
+        .optimize = optimize,
+    }) }));
+    md_spec.addPassthruArgs();
+    b.step("markdown-spec", "Run the spec examples of the Markdown reader (tools/markdown-spec.sh)").dependOn(&md_spec.step);
     test_step.dependOn(&b.addRunArtifact(tests).step);
     // The unit tests as a program, for a run on another system, such as
     // an Android emulator through adb (docs/android.md).
