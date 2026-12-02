@@ -971,6 +971,11 @@ pub const Interp = struct {
     /// global namespace is "". Each name has one address (`internNs`).
     ns: []const u8 = "",
     namespaces: std.StringArrayHashMapUnmanaged(void) = .empty,
+    /// The full names that `variable` declared with no value. An unset
+    /// variable keeps its cell in the global frame, so these names tell
+    /// a declared variable (which exists in Tcl) from one that `unset`
+    /// removed (which does not) in the lookups of `liveGlobal`.
+    declared: std.StringArrayHashMapUnmanaged(void) = .empty,
     /// The export patterns of each namespace.
     exports: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty,
     /// The `namespace path` of each namespace: full names with no
@@ -3495,8 +3500,8 @@ pub const Interp = struct {
                 f = &it.global;
                 if (it.ns.len > 0) {
                     const full = try it.qualify(name);
-                    if (it.lookupIn(keep, f, full)) |c| return c;
-                    if (!it.tcl9()) if (it.lookupIn(keep, f, name)) |c| return c;
+                    if (it.liveGlobal(keep, full)) |c| return c;
+                    if (!it.tcl9()) if (it.liveGlobal(keep, name)) |c| return c;
                     name = full;
                 }
             }
@@ -3506,12 +3511,14 @@ pub const Interp = struct {
             // A frame of `namespace eval`: the variable of the namespace,
             // then, in Tcl 8.6, the global variable.
             const full = try std.fmt.allocPrint(it.alloc(), "{s}::{s}", .{ space, name });
-            var target = it.lookupIn(keep, &it.global, full);
-            if (target == null and !it.tcl9()) target = it.lookupIn(keep, &it.global, name);
+            var target = it.liveGlobal(keep, full);
+            if (target == null and !it.tcl9()) target = it.liveGlobal(keep, name);
             if (target == null and !create) return null;
             if (target == null) {
-                target = try it.newCell();
-                try it.global.vars.append(it.alloc(), .{ .name = full, .cell = target.? });
+                // The entry of the namespace variable, or a new one. The
+                // entry of an unset variable is used again.
+                const e = try it.globalEntry(full);
+                target = if (keep) e.target() else e.settle();
             }
             const link = try it.newCell();
             link.v = .{ .link = target.? };
@@ -3544,6 +3551,16 @@ pub const Interp = struct {
 
     inline fn lookup(it: *Interp, f: *Frame, name: []const u8) ?*Var {
         return it.lookupIn(false, f, name);
+    }
+
+    /// The global variable `name` when it exists in Tcl: a cell with a
+    /// value, or one that `variable` declared. The cell of an unset
+    /// variable stays in the global frame, and Tcl 8.6 skips it in the
+    /// lookup of a name in a namespace (ztcl#1237).
+    pub fn liveGlobal(it: *Interp, comptime keep: bool, name: []const u8) ?*Var {
+        const c = it.lookupIn(keep, &it.global, name) orelse return null;
+        if (c.v == .undef and !it.declared.contains(name)) return null;
+        return c;
     }
 
     inline fn lookupIn(it: *Interp, comptime keep: bool, f: *Frame, name: []const u8) ?*Var {
@@ -3762,6 +3779,9 @@ pub const Interp = struct {
         }
         if (cell.v == .undef) return false;
         cell.v = .undef;
+        // A declared variable that `unset` removes is no longer declared.
+        _ = it.declared.swapRemove(name);
+        if (it.ns.len > 0) _ = it.declared.swapRemove(try it.qualify(name));
         return true;
     }
 

@@ -335,6 +335,11 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     for (it.namespaces.keys()) |k| namespaces.putAssumeCapacity(k, {});
     for (namespaces.keys()) |*k| try c.text(k);
 
+    var declared: @TypeOf(it.declared) = .empty;
+    try declared.ensureTotalCapacity(a, it.declared.count());
+    for (it.declared.keys()) |k| declared.putAssumeCapacity(k, {});
+    for (declared.keys()) |*k| try c.text(k);
+
     var exports: @TypeOf(it.exports) = .empty;
     try exports.ensureTotalCapacity(a, it.exports.count());
     var eit = it.exports.iterator();
@@ -401,6 +406,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     if (it.points) |s| s.programs = programs;
     it.commands = commands;
     it.namespaces = namespaces;
+    it.declared = declared;
     it.exports = exports;
     it.ns_paths = ns_paths;
     it.script_name = "";

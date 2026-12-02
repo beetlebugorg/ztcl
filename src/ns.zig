@@ -635,11 +635,13 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         const name = try it.str(args[i]);
         if (kind_var) {
             const full = try it.qualify(name);
-            if (it.global.find(it.alloc(), full) != null) return display(it, full);
+            // An unset variable keeps its cell, and Tcl gives no name
+            // for it (ztcl#1237).
+            if (it.liveGlobal(true, full) != null) return display(it, full);
             // In Tcl 8.6 a relative name falls back to the global
             // variable. Tcl 9 has no such fallback, as `Interp.findVarIn`.
             if (it.ns.len > 0 and !it.tcl9() and !std.mem.startsWith(u8, name, "::")) {
-                if (it.global.find(it.alloc(), name) != null) return display(it, name);
+                if (it.liveGlobal(true, name) != null) return display(it, name);
             }
             return Value.empty;
         }

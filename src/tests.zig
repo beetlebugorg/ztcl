@@ -4413,6 +4413,23 @@ test "file home, file tildeexpand, and file tempdir of Tcl 9.1 in the root folde
     try std.testing.expect(std.mem.startsWith(u8, try it.str(it.result), "unknown or ambiguous subcommand \"home\""));
 }
 
+test "Tcl 8.6: a name in namespace eval skips a global that unset removed, and finds a declared one" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    // ztcl#1237: the global entry of an unset variable stays, and set in
+    // namespace eval wrote it.
+    try std.testing.expectEqualStrings("0 1", try it.str(try it.eval("set v 1; unset v; namespace eval ::n {set v 2}; list [info exists ::v] [info exists ::n::v]")));
+    try std.testing.expectEqualStrings("{} {}", try it.str(try it.eval("set w 1; unset w; list [namespace which -variable w] [namespace eval ::n {namespace which -variable w}]")));
+    // A global that variable declared with no value exists in Tcl 8.6.
+    try std.testing.expectEqualStrings("1 0 ::m::d", try it.str(try it.eval("variable g; namespace eval ::k {set g 5}; namespace eval ::m {variable d}; list [info exists ::g] [info exists ::k::g] [namespace which -variable ::m::d]")));
+    // A namespace variable that unset removed: the read finds the global.
+    try std.testing.expectEqualStrings("G 0", try it.str(try it.eval("namespace eval ::p {set x 1; unset x}; set ::x G; list [namespace eval ::p {set x}] [info exists ::p::x]")));
+    // In a proc, with the compiled form.
+    try std.testing.expectEqualStrings("0 1 0 1", try it.str(try it.eval("proc q {} {set ::y 1; unset ::y; namespace eval ::r {set y 2}; list [info exists ::y] [info exists ::r::y]}; concat [q] [q]")));
+}
+
 test "file type and file lstat of a symbolic link in host mode give the link, as in tclsh" {
     if (!tcl.fsroot.supported or @import("builtin").os.tag != .linux) return error.SkipZigTest;
     const linux = tcl.sys.os;
