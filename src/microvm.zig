@@ -3459,7 +3459,8 @@ const win = if (on_whp) struct {
             error.Kernel => it.failCode("ZTCL VM KERNEL", "{s}", .{whp.why}),
             error.Memory => it.failCode("ZTCL VM MEMORY", "{s}", .{whp.why}),
             error.OutOfMemory => error.OutOfMemory,
-            error.Setup => it.failCode("ZTCL VM WHP", "{s} failed", .{whp.why}),
+            error.Setup => it.failCode("ZTCL VM WHP", "{s}", .{whp.why}),
+            error.Limit => it.failCode("ZTCL VM LIMIT", "{s}", .{whp.why}),
         };
     }
 
@@ -3674,7 +3675,9 @@ const win = if (on_whp) struct {
 
         // A guest of the image from the pool: no disk of its own and no
         // -warm, so it is the guest that the pool boots.
-        if (image) |name| if (host.pool_size > 0 and disks.items.len == 0 and shares.items.len == 0 and !warm and net == null) {
+        // A Windows that runs one guest in a process at a time has no pool:
+        // a guest of the pool holds the place of the guest of the script.
+        if (image) |name| if (host.pool_size > 0 and disks.items.len == 0 and shares.items.len == 0 and !warm and net == null and whp.manyGuests()) {
             const st = try store(it);
             const counter = st.current(a, name) catch |e| {
                 st.close();

@@ -118,7 +118,7 @@ pub const Config = struct {
     vsock: vsock.Sink,
 };
 
-pub const Fail = error{ NoFeature, NoHypervisor, Setup, Kernel, Memory, OutOfMemory };
+pub const Fail = error{ NoFeature, NoHypervisor, Setup, Kernel, Memory, Limit, OutOfMemory };
 
 /// The text for an error of `init` or `start`.
 pub threadlocal var why: []const u8 = "";
@@ -141,6 +141,9 @@ alloc: std.mem.Allocator,
 cfg: Config,
 part: ?Partition = null,
 mem: Mem = .{ .base = undefined, .size = 0 },
+/// True while the memory of the guest is in the map of its partition: it
+/// counts in `live`.
+mapped: bool = false,
 vcpus: []Vcpu = &.{},
 devices: []Device = &.{},
 /// The 9p servers of the shares, made with the devices.
@@ -501,6 +504,8 @@ fn teardown(m: *Machine) void {
     m.devices = &.{};
     if (m.part) |p| _ = WHvDeletePartition(p);
     m.part = null;
+    if (m.mapped) _ = live.fetchSub(1, .acq_rel);
+    m.mapped = false;
     if (m.mem.size != 0) _ = VirtualFree(m.mem.base, 0, 0x8000);
     m.mem = .{ .base = undefined, .size = 0 };
     m.con_pending.clearRetainingCapacity();
@@ -508,21 +513,85 @@ fn teardown(m: *Machine) void {
     m.uart = .{};
 }
 
+threadlocal var why_buf: [160]u8 = undefined;
+
+/// The failure of a call of the API: `why` names the call and its
+/// HRESULT, such as `WHvSetupPartition failed with status 0x80070005`.
 fn fail(what: []const u8, hr: HRESULT) Fail {
-    _ = hr;
-    why = what;
+    why = std.fmt.bufPrint(&why_buf, "{s} failed with status 0x{X:0>8}", .{ what, @as(u32, @bitCast(hr)) }) catch what;
     return error.Setup;
+}
+
+/// The partitions of the process with their memory in the map.
+var live = std.atomic.Value(u32).init(0);
+/// Whether this Windows maps the memory of two partitions of one process
+/// at the same time: 0 not known yet, 1 yes, 2 no.
+var many = std.atomic.Value(u8).init(0);
+
+/// True when the process can run a second guest beside one that runs.
+/// Windows 11 build 26300 maps the memory of one partition in a process
+/// at a time: WHvMapGpaRange of a second partition gives
+/// STATUS_VID_PARTITION_ALREADY_EXISTS (0xC0370008) until the first one
+/// ends. The first call, with no guest, checks it with two partitions
+/// of 64 KiB, and the answer stays for the process. With a guest already
+/// there and no answer yet, it gives true, and the map of the next guest
+/// gives the answer.
+pub fn manyGuests() bool {
+    switch (many.load(.acquire)) {
+        1 => return true,
+        2 => return false,
+        else => {},
+    }
+    if (live.load(.acquire) != 0) return true;
+    const yes = probeMany();
+    many.store(if (yes) 1 else 2, .release);
+    return yes;
+}
+
+fn probeMany() bool {
+    const size: u64 = 64 << 10;
+    var parts: [2]?Partition = .{ null, null };
+    var mems: [2]?*anyopaque = .{ null, null };
+    defer for (parts, mems) |p, mem| {
+        if (p) |x| _ = WHvDeletePartition(x);
+        if (mem) |b| _ = VirtualFree(b, 0, 0x8000);
+    };
+    for (&parts, &mems, 0..) |*p, *mem, k| {
+        var x: Partition = undefined;
+        // A host where a first partition fails here fails at its create
+        // too, with its own error, so the probe gives no answer of its own.
+        if (WHvCreatePartition(&x) < 0) return true;
+        p.* = x;
+        const cpus: u32 = 1;
+        if (WHvSetPartitionProperty(x, prop_processor_count, &cpus, 4) < 0) return true;
+        if (WHvSetupPartition(x) < 0) return true;
+        mem.* = VirtualAlloc(null, size, 0x3000, 0x04) orelse return true;
+        if (WHvMapGpaRange(x, mem.*.?, 0, size, map_rwx) < 0) return k == 0;
+    }
+    return true;
 }
 
 fn setup(m: *Machine) Fail!void {
     var p: Partition = undefined;
-    if (WHvCreatePartition(&p) < 0) return fail("WHvCreatePartition", 0);
+    {
+        const hr = WHvCreatePartition(&p);
+        if (hr < 0) return fail("WHvCreatePartition", hr);
+    }
     m.part = p;
     const cpus: u32 = m.cfg.cpus;
-    if (WHvSetPartitionProperty(p, prop_processor_count, &cpus, 4) < 0) return fail("the processor count of the partition", 0);
+    {
+        const hr = WHvSetPartitionProperty(p, prop_processor_count, &cpus, 4);
+        if (hr < 0) return fail("the processor count of the partition", hr);
+    }
     const xapic: u32 = 1;
-    if (WHvSetPartitionProperty(p, prop_local_apic_mode, &xapic, 4) < 0) return fail("the local APIC of the partition", 0);
-    if (WHvSetupPartition(p) < 0) return fail("WHvSetupPartition", 0);
+    {
+        const hr = WHvSetPartitionProperty(p, prop_local_apic_mode, &xapic, 4);
+        if (hr < 0) return fail("the local APIC of the partition", hr);
+    }
+    {
+        const hr = WHvSetupPartition(p);
+        if (hr < 0) return fail("WHvSetupPartition", hr);
+    }
     const size: u64 = @as(u64, m.cfg.memory_mb) << 20;
     // MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE: Windows gives a page on
     // the first touch.
@@ -531,7 +600,17 @@ fn setup(m: *Machine) Fail!void {
         return error.Memory;
     };
     m.mem = .{ .base = @ptrCast(base), .size = size };
-    if (WHvMapGpaRange(p, base, 0, size, map_rwx) < 0) return fail("WHvMapGpaRange", 0);
+    const hr = WHvMapGpaRange(p, base, 0, size, map_rwx);
+    if (hr < 0) {
+        if (@as(u32, @bitCast(hr)) == 0xC0370008 and live.load(.acquire) != 0) {
+            many.store(2, .release);
+            why = "this Windows runs one guest of the Windows Hypervisor Platform in a process at a time: delete the other guest first";
+            return error.Limit;
+        }
+        return fail("WHvMapGpaRange", hr);
+    }
+    m.mapped = true;
+    _ = live.fetchAdd(1, .acq_rel);
     populate(p, size);
 }
 
@@ -646,8 +725,14 @@ fn makeVcpus(m: *Machine) Fail!void {
     m.vcpus = try m.alloc.alloc(Vcpu, m.cfg.cpus);
     for (m.vcpus, 0..) |*v, i| v.* = .{ .machine = m, .index = @intCast(i) };
     for (m.vcpus) |*v| {
-        if (WHvCreateVirtualProcessor(p, v.index, 0) < 0) return fail("WHvCreateVirtualProcessor", 0);
-        if (WHvEmulatorCreateEmulator(&callbacks, &v.emu) < 0) return fail("WHvEmulatorCreateEmulator", 0);
+        {
+            const hr = WHvCreateVirtualProcessor(p, v.index, 0);
+            if (hr < 0) return fail("WHvCreateVirtualProcessor", hr);
+        }
+        {
+            const hr = WHvEmulatorCreateEmulator(&callbacks, &v.emu);
+            if (hr < 0) return fail("WHvEmulatorCreateEmulator", hr);
+        }
     }
     // The boot CPU in long mode at the 64-bit entry point.
     const code: RegValue = .{ .seg = .{ .base = 0, .limit = 0xffffffff, .selector = 0x10, .attributes = 0xa09b } };
@@ -667,7 +752,10 @@ fn makeVcpus(m: *Machine) Fail!void {
         .{ .reg64 = 0x8ff0 },
         .{ .reg64 = 2 },
     };
-    if (WHvSetVirtualProcessorRegisters(p, 0, &names, names.len, &values) < 0) return fail("the registers of the boot CPU", 0);
+    {
+        const hr = WHvSetVirtualProcessorRegisters(p, 0, &names, names.len, &values);
+        if (hr < 0) return fail("the registers of the boot CPU", hr);
+    }
 }
 
 // ---------------------------------------------------------------------

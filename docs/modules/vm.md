@@ -103,6 +103,7 @@ ztcl::vm exec $vm /bin/busybox uname -m
 - `image update ?-url BASE?` is `fetch` of the latest release.
 
 - A pool of booted guests makes `create -image` and `start` fast on macOS, on Windows, and on Linux with KVM: the program keeps guests of each image booted to the agent and paused (`Interp.vm_host.pool_size`), so `create -image` takes one and `start` resumes it, and a thread boots the next. On an M1 Mac, `create -image`, `start`, and the first answer of the agent take a median of 11 ms from the pool against 142 ms without it. On Windows with the Windows Hypervisor Platform, `start` to the first answer of the agent of a guest of the pool is 6 ms in a Debug build of ztcl, against about 200 ms from `create -image` for a guest that boots. On an x86-64 Linux host with KVM, `create -image`, `start`, and the first `exec` take a median of 9 ms from the pool against 85 ms without it. On KVM, a guest of the pool runs `/bin/busybox true` before its pause, so the first `exec` finds the pages of BusyBox in the page cache of the guest. On KVM, the pool of an image has its own key for each counter of the image, each `-cpus`, each `-memory`, and each `-entropy`. The `ztcl` runner keeps 1 guest of each image that a script used (`ZTCL_VM_POOL` sets another count, 0 none); an embedder has no pool unless it sets one. A guest of the pool holds the memory that it touched, and only a `create -image` with no `-share`, no `-disk`, and no `-warm` takes one.
+- Windows 11 build 26300 maps the memory of one guest of the Windows Hypervisor Platform in a process at a time. The first `create` of a process checks this once, and on such a Windows the pool stays empty, and a second guest beside one that runs is the error `ZTCL VM LIMIT`. A second guest at the same time needs a process of its own.
 
 The store is a folder of the user: `ZTCL_VM_IMAGES`, or `~/Library/Application Support/ztcl/vm-images` on macOS, `$XDG_DATA_HOME/ztcl/vm-images` (`~/.local/share/...`) on Linux, and `%LOCALAPPDATA%\ztcl\vm-images` on Windows. `create -image` works on macOS and on Windows. On Windows the monitor reads the kernel and the initramfs through the store into memory, and checks the SHA-256 of those bytes. A script names an image, never a path of the store.
 
@@ -137,7 +138,7 @@ The embedder sets `Interp.vm_host`:
 |---|---|
 | `max_cpus` | 4 |
 | `max_memory_mb` | 2,048 |
-| `max_guests` | 4 guests at once |
+| `max_guests` | 4 guests at once (1 on a Windows that maps the memory of one guest in a process at a time) |
 
 The memory of a guest is outside the memory limit of the interpreter, as the memory of a process of `exec` is.
 
@@ -160,12 +161,12 @@ A start of a guest with 1 CPU and 64 MB is about 100 ms on an M1 Mac, and 86 ms 
 | `-errorcode` | Message |
 |---|---|
 | `ZTCL VM UNAVAILABLE` | `ztcl::vm is not available on this platform yet`, `this macOS has no Virtualization.framework`, the fix for a Linux with no access to `/dev/kvm`, or the fix for a Windows with no hypervisor |
-| `ZTCL VM WHP` | The step of the Windows Hypervisor Platform that failed, such as `WHvSetupPartition failed` |
+| `ZTCL VM WHP` | The step of the Windows Hypervisor Platform that failed and its status, such as `WHvSetupPartition failed with status 0x80070005` |
 | `ZTCL VM ENTITLEMENT` | `ztcl::vm needs the entitlement com.apple.security.virtualization in the signature of this program` |
 | `ZTCL VM KERNEL` | `a guest needs -kernel until the base image of the plan` |
 | `ZTCL VM SNAPSHOT` | `the guest vm1 has a share: a guest with a share has no snapshot`, or `"F" is not a snapshot of this version of ztcl::vm` |
 | `ZTCL VM NOFILE` | `a path of ztcl::vm needs the file capability` |
-| `ZTCL VM LIMIT` | `the memory in MB of a guest is more than the limit of 2048` (and for the CPU count), or `the interpreter has 4 guests, the limit` |
+| `ZTCL VM LIMIT` | `the memory in MB of a guest is more than the limit of 2048` (and for the CPU count), `the interpreter has 4 guests, the limit`, or on Windows `this Windows runs one guest of the Windows Hypervisor Platform in a process at a time: delete the other guest first` |
 | `ZTCL VM NAME` | `no guest named "vm9"` |
 | `ZTCL VM STATE` | `the guest vm1 is stopping` |
 | `ZTCL VM CONNECT` | `no program of the guest vm1 accepted a connection on port 1024` |
