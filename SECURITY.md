@@ -49,7 +49,7 @@ Each capability is off in a new interpreter, in the library, in the WebAssembly 
 | `exec` | `exec`, `pid`, command pipelines, and `ztcl::pty`. Not sandboxed. | Off |
 | `random` | Entropy of the system for `random_get` of the WASI imports of `ztcl::wasm`. | Off |
 | `env` | The name of the host for `info hostname`, and `ztcl::win::folder` on Windows. | Off |
-| `sqlite` | No command in this version. | Off |
+| `sqlite` | The name is kept for SQLite and its module `ztcl::sqlite` ([#1218](https://github.com/beetlebugorg/ztcl/issues/1218)). No release has SQLite yet, so this capability turns on no command. | Off |
 | `thread` | `thread::*`, `tsv::*`, and `tpool::*`. | Off |
 | `launch` | `ztcl::open`: a URL or a file in the default app of the host. The app is not sandboxed. | Off |
 | `registry` | `ztcl::win::registry`, for the keys of a list only. | Off |
