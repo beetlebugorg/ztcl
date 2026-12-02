@@ -125,6 +125,27 @@ test "vfs: a zip bomb stops at the memory limit" {
     try expectEv(&it, "set f [open //zipfs:/bomb/lib/util.tcl]; read $f", "proc hello {} {return \"hello from zip\"}\n");
 }
 
+test "vfs: file copy from a mount to the disk" {
+    var it: tcl.Interp = undefined;
+    try embedded(&it);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.file) | @backingInt(cap.channels));
+    try tcl.fsroot.setHost(&it);
+    // ztcl#1235: a file, a file into a folder, and a folder.
+    try expectEv(&it, "set d .zig-cache/tmp/vfs-copy; file delete -force $d; file mkdir $d", "");
+    try expectEv(&it, "file copy //zipfs:/app/lib/util.tcl $d/u.tcl; file size $d/u.tcl", "40");
+    try expectEv(&it, "file copy //zipfs:/app/data/big.txt $d; file size $d/big.txt", "10390");
+    try expectEv(&it, "file copy //zipfs:/app/lib $d/lib2; glob -tails -directory $d/lib2 *", "util.tcl");
+    try expectEv(&it, "set f [open $d/u.tcl rb]; set x [read $f]; close $f; set f [open //zipfs:/app/lib/util.tcl rb]; set y [read $f]; close $f; string equal $x $y", "1");
+    try std.testing.expect(std.mem.indexOf(u8, try evErr(&it, "file copy //zipfs:/app/lib/util.tcl $d/u.tcl"), "file already exists") != null);
+    try expectEv(&it, "file copy -force //zipfs:/app/empty.txt $d/u.tcl; file size $d/u.tcl", "0");
+    // The target stays read-only, and so does a rename of a file of a mount.
+    try std.testing.expectEqualStrings("can't copy \"//zipfs:/app/x\": read-only file system", try evErr(&it, "file copy $d/u.tcl //zipfs:/app/x"));
+    try std.testing.expect(std.mem.indexOf(u8, try evErr(&it, "file rename //zipfs:/app/empty.txt $d/e.txt"), "read-only file system") != null);
+    try std.testing.expect(std.mem.indexOf(u8, try evErr(&it, "file copy //zipfs:/app/none $d/n"), "no such file") != null);
+    try expectEv(&it, "file delete -force $d", "");
+}
+
 test "vfs: zipfs mount of a file in the jail" {
     if (!tcl.fsroot.supported or @import("builtin").os.tag != .linux) return error.SkipZigTest;
     const linux = tcl.sys.os;

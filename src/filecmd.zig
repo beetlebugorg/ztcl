@@ -246,6 +246,35 @@ fn mkdirAll(it: *Interp, rel: []const u8, shown: []const u8) Error!void {
     }
 }
 
+/// Copies the file or the folder of a mount of `vfs.zig` to the path
+/// `to` of the jail or the host. The depth of a zip archive is the
+/// depth of the recursion.
+fn copyMounted(it: *Interp, h: vfs.Hit, to: []const u8, shown: []const u8) Error!void {
+    const a = it.alloc();
+    if (vfs.kind(it, h) == .dir) {
+        try mkdirAll(it, to, shown);
+        for (try vfs.list(it, h)) |name| {
+            const sub = (try vfs.find(it, try std.fmt.allocPrint(a, "{s}/{s}", .{ std.mem.trimEnd(u8, h.full, "/"), name }))).?;
+            try copyMounted(it, sub, try std.fmt.allocPrint(a, "{s}/{s}", .{ to, name }), shown);
+        }
+        return;
+    }
+    const data = try vfs.read(it, h, "error copying", shown);
+    const what = try std.fmt.allocPrint(a, "error copying \"{s}\": ", .{shown});
+    const dst = switch (try fsroot.openRel(it, to, .{ .access = .write, .create = true, .truncate = true }, 0o666)) {
+        .fd => |x| x,
+        .err => |e| return fsroot.posixError(it, e, what),
+    };
+    defer sys.close(dst);
+    var at: usize = 0;
+    while (at < data.len) {
+        switch (sys.writeFile(dst, data[at..])) {
+            .n => |w| at += w,
+            .err => |e| return fsroot.posixError(it, e, what),
+        }
+    }
+}
+
 fn copyFile(it: *Interp, from: []const u8, to: []const u8, shown: []const u8) Error!void {
     const what = try std.fmt.allocPrint(it.alloc(), "error copying \"{s}\": ", .{shown});
     const src = switch (try fsroot.openRel(it, from, .{}, 0)) {
@@ -434,8 +463,13 @@ fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
     if (rest.len > 2 and !into_dir) return it.failCode("POSIX ENOTDIR {not a directory}", "error {s}: target \"{s}\" is not a directory", .{ verb, target });
     for (rest[0 .. rest.len - 1]) |v| {
         const src = try it.str(v);
-        const srel = try fsroot.need(it, src);
-        switch (try fsroot.stat(it, srel)) {
+        // A source on a mount of `vfs.zig` (only for a copy: `onMount`
+        // gives the error of a rename).
+        const hit = if (vfs.isOurs(src)) try vfs.find(it, src) else null;
+        const srel = if (hit) |h| h.full else try fsroot.need(it, src);
+        if (hit) |h| {
+            if (vfs.kind(it, h) == .none) return it.failCode("POSIX ENOENT {no such file or directory}", "error {s} \"{s}\": no such file or directory", .{ verb, src });
+        } else switch (try fsroot.stat(it, srel)) {
             .ok => {},
             .err => |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(a, "error {s} \"{s}\": ", .{ verb, src })),
         }
@@ -450,6 +484,10 @@ fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
             // or the path in the target folder.
             const shown = if (!into_dir) target else if (std.mem.endsWith(u8, target, "/")) try std.fmt.allocPrint(a, "{s}{s}", .{ target, tailOf(src) }) else try std.fmt.allocPrint(a, "{s}/{s}", .{ target, tailOf(src) });
             return it.failCode("POSIX EEXIST {file already exists}", "error {s} \"{s}\" to \"{s}\": file already exists", .{ verb, src, shown });
+        }
+        if (hit) |h| {
+            try copyMounted(it, h, drel, src);
+            continue;
         }
         if (!is_rename) {
             try copyTree(it, srel, drel, src, target);
@@ -854,7 +892,11 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 fn onMount(it: *Interp, s: []const u8, args: []const Value) Error!?Value {
     const writes = [_][]const u8{ "mkdir", "delete", "rename", "copy", "tempfile", "link" };
     for (writes) |w| if (eql(s, w)) {
-        for (args) |v| {
+        // A copy reads its sources, so only its target must be off the
+        // mounts: `renameOrCopy` copies a file of a mount to the disk
+        // (ztcl#1235).
+        const checked = if (eql(s, "copy") and args.len > 0) args[args.len - 1 ..] else args;
+        for (checked) |v| {
             const p = try it.str(v);
             if (vfs.isOurs(p)) return vfs.readOnly(it, try std.fmt.allocPrint(it.alloc(), "can't {s}", .{s}), p);
         }
