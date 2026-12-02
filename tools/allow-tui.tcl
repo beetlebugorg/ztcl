@@ -155,6 +155,22 @@ if {![catch {file mkdir $odd}]} {
     check "a folder name with a control character stores no answer" [expr {[has "*the answer is not stored: the folder name has a control character*"] && [file size [file join $home .ztcl_allow]] == $before}]
 }
 
+# On Windows a store that another user can write counts as no store,
+# and the answer always writes a new store with a DACL of the user only.
+set icacls [file join [expr {[info exists ::env(SystemRoot)] ? $::env(SystemRoot) : {C:/Windows}}] System32 icacls.exe]
+set store [file join $home .ztcl_allow]
+if {[file exists $icacls]} {
+    write acl.tcl "#: allow clock\nputs acl-ran\n"
+    run acl.tcl "a\r"
+    set acl [exec $icacls [file nativename $store]]
+    check "always writes the store with a DACL of the user only" [expr {![string match *S-1-1-0* $acl] && ![string match {*Everyone*} $acl] && ![string match {*(I)*} $acl]}]
+    run acl.tcl ""
+    set asked [has "*acl.tcl requests these capabilities:*"]
+    exec $icacls [file nativename $store] /grant *S-1-1-0:(W)
+    run acl.tcl "n\r"
+    check "a store that others can write gets the question" [expr {!$asked && [has "*acl.tcl requests these capabilities:*"]}]
+}
+
 # With no terminal, the runner stops with the flags that give the
 # capabilities, and puts no question.
 set r [catch {exec $runner [file join $dir power.tcl] << ""} m]

@@ -55,6 +55,7 @@ const process_query_limited: DWORD = 0x1000;
 const se_file_object: c_int = 1;
 const se_kernel_object: c_int = 6;
 const owner_security_information: DWORD = 1;
+const dacl_security_information: DWORD = 4;
 const file_attribute_directory: DWORD = 0x10;
 const file_attribute_reparse_point: DWORD = 0x400;
 const invalid_attributes: DWORD = 0xffffffff;
@@ -100,6 +101,8 @@ extern "kernel32" fn RemoveDirectoryW(name: [*:0]const u16) callconv(.winapi) BO
 extern "advapi32" fn GetSecurityInfo(h: HANDLE, kind: c_int, info: DWORD, owner: ?*?*anyopaque, group: ?*?*anyopaque, dacl: ?*?*anyopaque, sacl: ?*?*anyopaque, sd: *?*anyopaque) callconv(.winapi) DWORD;
 extern "advapi32" fn GetNamedSecurityInfoW(name: [*:0]const u16, kind: c_int, info: DWORD, owner: ?*?*anyopaque, group: ?*?*anyopaque, dacl: ?*?*anyopaque, sacl: ?*?*anyopaque, sd: *?*anyopaque) callconv(.winapi) DWORD;
 extern "advapi32" fn EqualSid(a: *anyopaque, b: *anyopaque) callconv(.winapi) BOOL;
+extern "advapi32" fn GetAce(acl: *anyopaque, index: DWORD, ace: *?*anyopaque) callconv(.winapi) BOOL;
+extern "advapi32" fn IsWellKnownSid(sid: *anyopaque, kind: c_int) callconv(.winapi) BOOL;
 extern "advapi32" fn OpenProcessToken(proc: HANDLE, access: DWORD, token: *HANDLE) callconv(.winapi) BOOL;
 extern "advapi32" fn GetTokenInformation(token: HANDLE, class: c_int, info: *anyopaque, len: DWORD, ret: *DWORD) callconv(.winapi) BOOL;
 extern "advapi32" fn ConvertSidToStringSidW(sid: *anyopaque, out: *?[*:0]u16) callconv(.winapi) BOOL;
@@ -408,10 +411,50 @@ pub fn checkFile(path: []const u8) Error!void {
     if (attrs == invalid_attributes) return error.Failed;
     if (attrs & file_attribute_directory != 0 or attrs & file_attribute_reparse_point != 0) return error.Unsafe;
     var owner: ?*anyopaque = null;
+    var dacl: ?*anyopaque = null;
     var sd: ?*anyopaque = null;
-    if (GetNamedSecurityInfoW(w, se_file_object, owner_security_information, &owner, null, null, null, &sd) != 0) return error.Failed;
+    if (GetNamedSecurityInfoW(w, se_file_object, owner_security_information | dacl_security_information, &owner, null, &dacl, null, &sd) != 0) return error.Failed;
     defer _ = LocalFree(sd);
     if (!isUser(owner orelse return error.Unsafe)) return error.Unsafe;
+    // A NULL DACL gives each user each right.
+    if (!othersCannotWrite(dacl orelse return error.Unsafe)) return error.Unsafe;
+}
+
+/// The rights that change a file or its DACL: write and append data,
+/// WRITE_DAC, WRITE_OWNER, GENERIC_WRITE, and GENERIC_ALL.
+const write_rights: DWORD = 0x2 | 0x4 | 0x40000 | 0x80000 | 0x4000_0000 | 0x1000_0000;
+
+/// True when no allow ACE of `dacl` that applies to the file gives a
+/// write right to another SID than the user, SYSTEM, the
+/// Administrators, or OWNER RIGHTS (the owner, the user). As with the
+/// mode 0600 of Linux, which root can still write. A deny ACE gives
+/// no right, so the walk skips it.
+fn othersCannotWrite(dacl: *anyopaque) bool {
+    // ACL: a revision, a pad byte, the size, then the count of ACEs.
+    const count = std.mem.readInt(u16, @as(*const [8]u8, @ptrCast(dacl))[4..6], .little);
+    var i: DWORD = 0;
+    while (i < count) : (i += 1) {
+        var ace: ?*anyopaque = null;
+        if (GetAce(dacl, i, &ace) == 0) return false;
+        // ACE_HEADER: the type, the flags, the size. An allow ACE then
+        // has its mask and its SID.
+        const head: [*]const u8 = @ptrCast(ace.?);
+        const kind = head[0];
+        const flags = head[1];
+        if (flags & 0x8 != 0) continue; // INHERIT_ONLY_ACE: not on this file
+        switch (kind) {
+            0x0, 0x9 => {}, // ACCESS_ALLOWED, ACCESS_ALLOWED_CALLBACK
+            0x5, 0xB => return false, // the object forms, which a file never has
+            else => continue, // a deny, an audit, or a label
+        }
+        const mask = std.mem.readInt(u32, head[4..8], .little);
+        if (mask & write_rights == 0) continue;
+        const sid: *anyopaque = @ptrCast(@constCast(head + 8));
+        if (isUser(sid)) continue;
+        if (IsWellKnownSid(sid, 22) != 0 or IsWellKnownSid(sid, 26) != 0 or IsWellKnownSid(sid, 71) != 0) continue;
+        return false;
+    }
+    return true;
 }
 
 /// Reads at most `out.len` bytes of the file `path`.
@@ -468,4 +511,72 @@ test "localsock: a pipe of the user, its owner, and the folder of a token" {
     try writeSecret(f, "x");
     defer remove(f);
     try std.testing.expectError(error.Unsafe, checkDir(f));
+}
+
+test "localsock: a file that another user can write is no file of the answers" {
+    var dir: [96]u8 = undefined;
+    const d = try std.fmt.bufPrint(&dir, "ztcl-localsock-acl-{d}", .{pid()});
+    var wb: Wide = undefined;
+    try privateDir(d);
+    defer _ = RemoveDirectoryW(wide(&wb, d) catch unreachable);
+
+    // The file of `writeSecret`: a protected DACL of the user only.
+    var fb: [128]u8 = undefined;
+    const mine = try std.fmt.bufPrint(&fb, "{s}\\mine", .{d});
+    try writeSecret(mine, "x");
+    defer remove(mine);
+    try checkFile(mine);
+
+    // A file with the DACL of an SDDL string after the user's own ACE.
+    var info: TokenInfo align(8) = undefined;
+    const user = tokenUser(GetCurrentProcess(), &info) orelse return error.TestUnexpectedResult;
+    var sid_text: ?[*:0]u16 = null;
+    if (ConvertSidToStringSidW(user, &sid_text) == 0) return error.TestUnexpectedResult;
+    defer _ = LocalFree(sid_text);
+    const sid = try std.unicode.utf16LeToUtf8Alloc(std.testing.allocator, std.mem.span(sid_text.?));
+    defer std.testing.allocator.free(sid);
+    const Case = struct { dacl: []const u8, safe: bool };
+    const cases = [_]Case{
+        .{ .dacl = "(A;;FR;;;WD)", .safe = true }, // Everyone reads
+        .{ .dacl = "(A;;FA;;;SY)(A;;FA;;;BA)", .safe = true }, // SYSTEM and the Administrators
+        .{ .dacl = "(D;;FW;;;WD)", .safe = true }, // a deny
+        .{ .dacl = "(A;OIIO;FW;;;WD)", .safe = true }, // inherit only: not on this file
+        .{ .dacl = "(A;;FW;;;WD)", .safe = false }, // Everyone writes
+        .{ .dacl = "(A;;0x4;;;WD)", .safe = false }, // Everyone appends
+        .{ .dacl = "(A;;WD;;;WD)", .safe = false }, // Everyone changes the DACL
+        .{ .dacl = "(A;;GA;;;BU)", .safe = false }, // the Users group
+    };
+    for (cases, 0..) |c, k| {
+        const sddl = try std.fmt.allocPrint(std.testing.allocator, "O:{s}D:P(A;;FA;;;{s}){s}", .{ sid, sid, c.dacl });
+        defer std.testing.allocator.free(sddl);
+        const path = try std.fmt.bufPrint(&fb, "{s}\\case{d}", .{ d, k });
+        try makeWithDescriptor(path, sddl);
+        defer remove(path);
+        if (c.safe) {
+            try checkFile(path);
+        } else {
+            try std.testing.expectError(error.Unsafe, checkFile(path));
+        }
+    }
+    // A NULL DACL gives each user each right.
+    const open_path = try std.fmt.bufPrint(&fb, "{s}\\open", .{d});
+    const open_sddl = try std.fmt.allocPrint(std.testing.allocator, "O:{s}D:NO_ACCESS_CONTROL", .{sid});
+    defer std.testing.allocator.free(open_sddl);
+    try makeWithDescriptor(open_path, open_sddl);
+    defer remove(open_path);
+    try std.testing.expectError(error.Unsafe, checkFile(open_path));
+}
+
+/// Makes the new file `path` with the security descriptor of `sddl`.
+fn makeWithDescriptor(path: []const u8, sddl: []const u8) !void {
+    const w = try std.unicode.utf8ToUtf16LeAllocZ(std.testing.allocator, sddl);
+    defer std.testing.allocator.free(w);
+    var sd: ?*anyopaque = null;
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(w.ptr, 1, &sd, null) == 0) return error.TestUnexpectedResult;
+    defer _ = LocalFree(sd);
+    var sa: SECURITY_ATTRIBUTES = .{ .lpSecurityDescriptor = sd };
+    var buf: Wide = undefined;
+    const h = CreateFileW(try wide(&buf, path), generic_write, 0, &sa, create_new, 0x80, null);
+    if (!valid(h)) return error.TestUnexpectedResult;
+    _ = CloseHandle(h);
 }

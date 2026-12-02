@@ -1977,10 +1977,10 @@ fn grantLines(it: *tcl.Interp, h: *const Host, out: *Io.Writer, a: std.mem.Alloc
             // run, through a new file and a rename.
             const all = try std.mem.concat(a, u8, &.{ store, try sa.storeLine(a, &key, need, confine) });
             const tmp = try std.fmt.allocPrint(a, "{s}.new", .{p});
-            const perm: Io.File.Permissions = if (comptime Io.File.Permissions.has_executable_bit) .fromMode(0o600) else .default_file;
             const saved = blk: {
-                Io.Dir.cwd().deleteFile(io, tmp) catch {};
-                Io.Dir.cwd().writeFile(io, .{ .sub_path = tmp, .data = all, .flags = .{ .permissions = perm, .exclusive = true } }) catch break :blk false;
+                // Mode 0600, or on Windows a protected DACL of the user
+                // only, so the check of the next run counts the store.
+                tcl.localsock.writeSecret(tmp, all) catch break :blk false;
                 Io.Dir.cwd().rename(tmp, Io.Dir.cwd(), p, io) catch break :blk false;
                 break :blk true;
             };
