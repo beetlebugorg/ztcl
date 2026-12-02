@@ -96,7 +96,7 @@ set bytes [ztcl::audio render 2000]   ;# 2 s at 120 BPM: 4 clicks, 16-bit stereo
 
 | Command | Description |
 |---|---|
-| `ztcl::audio configure ?OPTION VALUE ...?` | The options of the engine, as a widget: `-device` (`none`, `offline`, or `default`), `-rate` (Hz), `-latency` (ms), and `-command`. |
+| `ztcl::audio configure ?OPTION VALUE ...?` | The options of the engine, as a widget: `-device` (`none`, `offline`, or `default`), `-rate` (Hz), `-latency` (ms), `-command`, `-interruption` (`pause` or `resume`), and `-nowplaying` (a dict of `title`, `artist`, `album`, and `duration` for the lock screen). |
 | `ztcl::audio cget OPTION` | One option of the engine. |
 | `ztcl::audio load FILE\|-data BYTES\|-wave SHAPE ?OPTION VALUE ...?` | Makes a sound: a WAV file decoded and resampled to the rate, or a wave (`sine`, `square`, `saw`, `noise`) with `-freq`, `-length`, and an envelope (`-attack`, `-decay`, `-sustain`, `-release`). Gives an id such as `sound1`. |
 | `ztcl::audio unload SOUND` | Frees a sound, and stops its voices. |
@@ -143,7 +143,7 @@ bar 2 at frame 120000
 
 At 96 BPM a bar is 120,000 frames at 48 kHz, and bar 2 plays at 120 BPM. The swing of 0.333 delays each second sixteenth by a third of a step, a triplet feel. With `-loop 2` the pattern ends after bar 2, so `info` lists only the sounds. `configure $p -tracks NEW` changes the steps at the next step, and the other options of `configure` change at the next bar.
 
-The ids behave as the ids of `after`. A `-command` gets one dict appended, as `fileevent` and `trace` do: `{status done}` or `{status stopped}` for a voice, and `{bar B beat N step S accent 0|1 muted 0|1 frame F}` at each beat of a pattern. The errors are those of Tcl: `sound "sound9" doesn't exist`, with the errorCode `TCL LOOKUP AUDIO sound9`. The PCM of each sound counts in the memory limit of the interpreter, and `render` spends compute units.
+The ids behave as the ids of `after`. A `-command` gets one dict appended, as `fileevent` and `trace` do: `{status done}` or `{status stopped}` for a voice, and `{bar B beat N step S accent 0|1 muted 0|1 frame F}` at each beat of a pattern. The `-command` of the engine gets the events of the audio session of the device `default`: `{interruption began}`, `{interruption ended resume 1}`, `{route headphones reason old lead 12}` when an output goes away, and `{remote toggle}` from the lock screen. An interruption and a lost output pause the output, and `-interruption resume` starts it again at the end of an interruption. The errors are those of Tcl: `sound "sound9" doesn't exist`, with the errorCode `TCL LOOKUP AUDIO sound9`. The PCM of each sound counts in the memory limit of the interpreter, and `render` spends compute units.
 
 ## The host
 
