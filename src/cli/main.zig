@@ -1961,10 +1961,17 @@ fn grantLines(it: *tcl.Interp, h: *const Host, out: *Io.Writer, a: std.mem.Alloc
 /// text of the project file. The capabilities of a run turn on the
 /// files of the user, as in tclsh.
 fn askProject(h: *const Host, out: *Io.Writer, a: std.mem.Allocator, p: tcl.runcmd.Prepared, given: u32) !void {
-    if (comptime !chan_ok) return;
     const sa = tcl.scriptallow;
     const need = (tcl.interp.Capability.parse(p.allow) orelse 0) & ~given;
     if (need == 0) return;
+    // A build with no terminal channels has no question: the project
+    // runs only with the capabilities of `--allow`.
+    if (comptime !chan_ok) {
+        const names = try sa.names(a, need, ",");
+        try out.print("ztcl run: {s} requests the capabilities {s}. With no terminal for a question, give them on the command line: --allow {s}\n", .{ tcl.runcmd.file_name, names, names });
+        out.flush() catch {};
+        h.exit(2);
+    }
     // With no way to put the question, the project does not run.
     const io = h.io orelse h.exit(2);
     // The key needs the real path: with another path, an answer of one
