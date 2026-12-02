@@ -169,7 +169,7 @@ command clock {
             value ZONE
             type {time zone}
             summary {Gives the time in a zone.}
-            description {ZONE is one of the forms of a zone in the description of the command: `:UTC`, an offset, a POSIX rule, a name of the zone data of the host, or `:localtime`. A rule with daylight time gives the offset of the date: EST in January and EDT in July. Windows has no zone data of the host, so a name such as `:Europe/Berlin` is an error there, where tclsh has data of its own ([issue 1104](https://github.com/beetlebugorg/ztcl/issues/1104)).}
+            description {ZONE is one of the forms of a zone in the description of the command: `:UTC`, an offset, a POSIX rule, a name of the zone data of the host, or `:localtime`. A rule with daylight time gives the offset of the date: EST in January and EDT in July. On Windows the runner and libztcl have the IANA zone data in the build, as tclsh has data of its own, and a file of the folder of `TZDIR` comes first.}
             example {clock format 0 -format {%H:%M %Z} -timezone :UTC} {00:00 UTC}
             example {clock format 0 -format %H:%M%z -timezone -05:00} 19:00-0500
             example {clock format 0 -format {%H:%M %Z} -timezone EST5EDT,M3.2.0,M11.1.0} {19:00 EST}
