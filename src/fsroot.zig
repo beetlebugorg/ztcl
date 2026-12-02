@@ -502,6 +502,9 @@ fn statHost(it: *Interp, rel: []const u8) Error!StatResult {
 }
 
 fn lstatHost(it: *Interp, rel: []const u8) Error!StatResult {
+    // On Windows in host mode a junction or a symbolic link is a link, as
+    // the lstat of Linux and macOS gives it.
+    if (it.fs.host and comptime on_win) return win.hostLstat(it, rel);
     return statOf(it, rel, false);
 }
 
@@ -628,6 +631,17 @@ pub fn removeAt(p: Parent, dir: bool) ?sys.Errno {
     if (comptime on_wasi) return wfs.removeAt(p, dir);
     const e = linux.errno(linux.unlinkat(p.fd, p.base, if (dir) linux.AT.REMOVEDIR else 0));
     return if (e == .SUCCESS) null else e;
+}
+
+/// Removes the link at the last name of a parent itself: a symbolic link,
+/// and on Windows also a junction. The target stays.
+pub fn removeLinkAt(p: Parent) ?sys.Errno {
+    if (comptime on_win) return win.removeLinkAt(p);
+    return removeAt(p, false);
+}
+
+pub fn isLink(mode: u32) bool {
+    return mode & 0o170000 == 0o120000;
 }
 
 /// Makes a folder at the last name of a parent.

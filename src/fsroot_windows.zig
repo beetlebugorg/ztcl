@@ -69,6 +69,7 @@ const attr_directory: u32 = 0x0010;
 const attr_normal: u32 = 0x0080;
 const attr_reparse: u32 = 0x0400;
 const flag_backup_semantics: u32 = 0x0200_0000;
+const flag_open_reparse_point: u32 = 0x0020_0000;
 const open_existing: u32 = 3;
 const volume_name_nt: u32 = 2;
 const duplicate_same_access: u32 = 2;
@@ -201,6 +202,13 @@ fn insideRoot(it: *const Interp, h: HANDLE) bool {
     if (root.len == 0 or !std.mem.startsWith(u16, got, root)) return false;
     if (got.len == root.len or root[root.len - 1] == '\\') return true;
     return got[root.len] == '\\';
+}
+
+/// True for a reparse point that names another file: a junction or a
+/// symbolic link (the name surrogate bit of its tag). A placeholder of a
+/// cloud service is a reparse point that is no link.
+fn isLinkTag(info: TagInfo) bool {
+    return info.attributes & attr_reparse != 0 and info.tag & 0x2000_0000 != 0;
 }
 
 fn isReparse(h: HANDLE) bool {
@@ -609,6 +617,31 @@ pub fn removeAt(p: fsroot.Parent, dir: bool) ?E {
     return if (rc < 0) ntError(rc) else null;
 }
 
+/// Removes the junction or the symbolic link at the last name of `p`
+/// itself, in host mode, and no file of its target. Another name is
+/// EINVAL.
+pub fn removeLinkAt(p: fsroot.Parent) ?E {
+    var buf: [name_cap]u16 = undefined;
+    const wide = toWide(p.base, &buf) orelse return .ACCES;
+    var h: HANDLE = null;
+    // openChild opens the reparse point itself, with no follow.
+    const st = openChild(parentHandle(p), wide, delete_access | file_read_attributes | synchronize, 0, file_open, 0, &h);
+    if (st < 0) return ntError(st);
+    defer _ = CloseHandle(h);
+    var io: IoStatus = undefined;
+    var info: TagInfo = undefined;
+    const kind = NtQueryInformationFile(h, &io, &info, @sizeOf(TagInfo), class_attribute_tag);
+    if (kind < 0) return ntError(kind);
+    if (!isLinkTag(info)) return .INVAL;
+    const flags: u32 = 0x1 | 0x2 | 0x10;
+    var rc = NtSetInformationFile(h, &io, &flags, 4, class_disposition_ex);
+    if (rc < 0) {
+        const on: u8 = 1;
+        rc = NtSetInformationFile(h, &io, &on, 1, class_disposition);
+    }
+    return if (rc < 0) ntError(rc) else null;
+}
+
 pub fn mkdirAt(p: fsroot.Parent) ?E {
     var buf: [name_cap]u16 = undefined;
     const wide = toWide(p.base, &buf) orelse return .ACCES;
@@ -855,6 +888,26 @@ pub fn hostParent(it: *Interp, path: []const u8) Error!fsroot.ParentResult {
         return e;
     };
     return .{ .ok = .{ .fd = h, .base = name } };
+}
+
+/// The data of `path` in host mode with no follow of its last name: a
+/// junction or a symbolic link gives the mode of a link, so a walk of a
+/// tree does not go into its target. Another reparse point gives the data
+/// of `hostStat`.
+pub fn hostLstat(it: *Interp, path: []const u8) Error!fsroot.StatResult {
+    const wide = widePath(it.alloc(), path) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return .{ .err = .ACCES },
+    };
+    const h = CreateFileW(wide.ptr, file_read_attributes | synchronize, share_all, null, open_existing, flag_backup_semantics | flag_open_reparse_point, null);
+    if (h == invalid_handle) return .{ .err = lastError() };
+    defer _ = CloseHandle(h);
+    var io: IoStatus = undefined;
+    var info: TagInfo = undefined;
+    const rc = NtQueryInformationFile(h, &io, &info, @sizeOf(TagInfo), class_attribute_tag);
+    if (rc < 0) return .{ .err = ntError(rc) };
+    if (isLinkTag(info)) return statHandle(h);
+    return hostStat(it, path);
 }
 
 pub fn hostStat(it: *Interp, path: []const u8) Error!fsroot.StatResult {
