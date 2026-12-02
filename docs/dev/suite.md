@@ -1,6 +1,6 @@
 # Tcl 8.6.16 suite results
 
-`tools/suite-run.sh` makes this page with `tools/suite-md.py`. Do not edit it by hand. Run on 2026-12-01 at commit `50623bd3`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
+`tools/suite-run.sh` makes this page with `tools/suite-md.py`. Do not edit it by hand. Run on 2026-12-02 at commit `c88f29e7`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
 
 A test is applicable when it is outside the buckets `design`, `platform`, `internals`, and `tcl`. The goal of issue 244 is a pass for each applicable test.
 
@@ -8,8 +8,8 @@ A test is applicable when it is outside the buckets `design`, `platform`, `inter
 
 | Run | Total | Pass | Fail | Skip | Unreached |
 |---|---|---|---|---|---|
-| Interpreter | 47,133 | 38,801 | 1,882 | 6,326 | 124 |
-| JIT (`-j`) | 47,133 | 38,801 | 1,882 | 6,326 | 124 |
+| Interpreter | 47,133 | 38,813 | 1,870 | 6,326 | 124 |
+| JIT (`-j`) | 47,133 | 38,813 | 1,870 | 6,326 | 124 |
 
 Unreached is the test count of `tools/suite-scope.tsv` minus the tests that ran: the file stopped before them.
 
@@ -28,7 +28,7 @@ The tests of the interpreter run that do not pass, by bucket.
 
 | Bucket | Meaning | Tests |
 |---|---|---|
-| `bug` | A bug in ztcl | 1,042 |
+| `bug` | A bug in ztcl | 1,030 |
 | `feature` | A missing feature or option | 503 |
 | `message` | An error message or -errorcode differs | 112 |
 | `internals` | Needs Tcl internals (C test commands, memory debugging) | 3,170 |
@@ -45,8 +45,8 @@ The tests of the buckets `bug`, `feature`, `message`, and `untriaged`, by the re
 
 | Bucket | Reason | Tests |
 |---|---|---|
-| `bug` | the result differs from tclsh 8.6.16 | 294 |
-| `bug` | channels: the result differs | 214 |
+| `bug` | the result differs from tclsh 8.6.16 | 293 |
+| `bug` | channels: the result differs | 203 |
 | `bug` | file names and 'glob': the result differs | 69 |
 | `bug` | 'trace': the result differs | 65 |
 | `bug` | 'clock': the result differs | 58 |
@@ -134,7 +134,7 @@ Each test has the same result in the two runs.
 | binary.test | in | 717 | 618 | 20 | 79 | 0 | 618 | 20 | 79 |
 | case.test | in | 15 | 15 | 0 | 0 | 0 | 15 | 0 | 0 |
 | chan.test | decide | 41 | 41 | 0 | 0 | 0 | 41 | 0 | 0 |
-| chanio.test | decide | 777 | 331 | 58 | 388 | 0 | 331 | 58 | 388 |
+| chanio.test | decide | 777 | 334 | 55 | 388 | 0 | 334 | 55 | 388 |
 | clock.test | decide | 8,532 | 8,411 | 111 | 7 | 3 | 8,411 | 111 | 7 |
 | cmdAH.test | decide | 323 | 115 | 26 | 182 | 0 | 115 | 26 | 182 |
 | cmdIL.test | in | 146 | 137 | 3 | 6 | 0 | 137 | 3 | 6 |
@@ -180,7 +180,7 @@ Each test has the same result in the two runs.
 | info.test | in | 266 | 234 | 29 | 3 | 0 | 234 | 29 | 3 |
 | init.test | decide | 36 | 31 | 5 | 0 | 0 | 31 | 5 | 0 |
 | interp.test | decide | 352 | 198 | 141 | 13 | 0 | 198 | 141 | 13 |
-| io.test | decide | 830 | 374 | 69 | 387 | 0 | 374 | 69 | 387 |
+| io.test | decide | 830 | 382 | 61 | 387 | 0 | 382 | 61 | 387 |
 | ioCmd.test | decide | 348 | 178 | 68 | 102 | 0 | 178 | 68 | 102 |
 | ioTrans.test | decide | 106 | 31 | 38 | 37 | 0 | 31 | 38 | 37 |
 | iogt.test | decide | 17 | 0 | 0 | 17 | 0 | 0 | 0 | 17 |
@@ -262,7 +262,7 @@ Each test has the same result in the two runs.
 | upvar.test | in | 65 | 47 | 10 | 8 | 0 | 47 | 10 | 8 |
 | utf.test | in | 498 | 132 | 12 | 354 | 0 | 132 | 12 | 354 |
 | util.test | in | 2,291 | 2,127 | 20 | 144 | 0 | 2,127 | 20 | 144 |
-| var.test | in | 110 | 73 | 17 | 20 | 0 | 73 | 17 | 20 |
+| var.test | in | 110 | 74 | 16 | 20 | 0 | 74 | 16 | 20 |
 | while-old.test | in | 15 | 15 | 0 | 0 | 0 | 15 | 0 | 0 |
 | while.test | in | 46 | 46 | 0 | 0 | 0 | 46 | 0 | 0 |
 | winConsole.test | na | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
@@ -719,9 +719,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | chan-io-42.2 | `bug`: channels: the result differs | code 1/0,2: bad event name "r": must be readable or writable \| want: {first script} {n... |
 | chan-io-42.3 | `bug`: channels: the result differs | code 1/0,2: bad event name "r": must be readable or writable \| want: 13 11 12 {} |
 | chan-io-43.2 | `bug`: channels: the result differs | code 1/0,2: bad event name "r": must be readable or writable \| want: {} {} {} {chan re... |
-| chan-io-49.1 | `bug`: channels: the result differs | code 0/0,2: 7 a 1 { } 2 b 3 { } 4 c 5 { } 6 0 { } 0 \| want: 7 a 1 { } 2 b 3 { } 4 c 5 ... |
-| chan-io-49.2 | `bug`: channels: the result differs | code 0/0,2: 7 {a } 2 {b } 4 {c } 6 0 { } 7 1 \| want: 7 {a } 2 {b } 4 {c } 7 0 {} 7 1 |
-| chan-io-49.3 | `bug`: channels: the result differs | code 0/0,2: 7 {a b} 3 { c } 6 0 { } 7 1 \| want: 7 {a b} 3 { c } 7 0 {} 7 1 |
 | chan-io-5.2 | `bug`: channels: the result differs | code 0/0,2: {} 12345678901234567890 \| want: 1234567890123456 12345678901234567890 |
 | chan-io-52.1 | `bug`: channels: the result differs | code 0/1: 256275 \| want: channel "*" is busy |
 | chan-io-52.10 | `bug`: channels: the result differs | code 0/0,2: 3 \| want: 5 |
@@ -1335,8 +1332,8 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | fileName-20.8 | `bug`: file names and 'glob': the result differs | code 0/0,2: ~test \| want: ./~test |
 | fileName-20.9 | `bug`: file names and 'glob': the result differs | setup: couldn't open "~/test": no such file or directory |
 | filename-11.1 | `message`: an error where tclsh also gives one, with another message | code 1/1: wrong # args: should be "glob ?switches? name ?name ...?" \| want: no files m... |
-| filename-11.14 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~/globTest" \| want: /tcl524674/globTest |
-| filename-11.15 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~\/globTest" \| want: /tcl524674/globTest |
+| filename-11.14 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~/globTest" \| want: /tcl1870550/globTest |
+| filename-11.15 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~\/globTest" \| want: /tcl1870550/globTest |
 | filename-11.17.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
 | filename-11.17.3 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
 | filename-11.17.4 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
@@ -1384,7 +1381,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | filename-13.3 | `message`: an error where tclsh also gives one, with another message | code 1/1: no files matched glob pattern "globTest/{\}" \| want: unmatched open-brace in... |
 | filename-13.5 | `message`: an error where tclsh also gives one, with another message | code 1/1: no files matched glob pattern "globTest/}" \| want: unmatched close-brace in ... |
 | filename-14.15 | `bug`: file names and 'glob': the result differs | code 0/0,2: globTest/a1 globTest/a2 globTest/a3 globTest/nonexistent {globTest/weird na... |
-| filename-14.17 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~/z*" \| want: /tcl524674/globTest/z1.c |
+| filename-14.17 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~/z*" \| want: /tcl1870550/globTest/z1.c |
 | filename-14.22 | `message`: an error where tclsh also gives one, with another message | code 1/1: no files matched glob pattern "goo/*" \| want: no files matched glob patterns... |
 | filename-14.26 | `bug`: file names and 'glob': the result differs | code 0/0,2: globTest/a1 globTest/a2 globTest/a3 globTest/nonexistent {globTest/weird na... |
 | filename-14.30 | `bug`: file names and 'glob': the result differs | code 0/0,2: globTest/a1 \| want: globTest/a1/ |
@@ -1417,7 +1414,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | filesystem-6.11 | `bug`: file names and 'glob': the result differs | code 0/0,2: 1 \| want: 0 |
 | filesystem-6.14 | `message`: an error where tclsh also gives one, with another message | code 1/1: could not read link "": invalid argument \| want: could not read link "": no ... |
 | filesystem-6.15 | `bug`: file names and 'glob': the result differs | code 0/1:  \| want: could not read "": no such file or directory |
-| filesystem-6.16 | `bug`: file names and 'glob': the result differs | code 0/1: 1796103459 \| want: could not read "": no such file or directory |
+| filesystem-6.16 | `bug`: file names and 'glob': the result differs | code 0/1: 1796175402 \| want: could not read "": no such file or directory |
 | filesystem-6.17 | `message`: an error where tclsh also gives one, with another message | code 1/1: could not set modification time for file "": permission denied \| want: could... |
 | filesystem-6.18 | `bug`: file names and 'glob': the result differs | code 0/1:  \| want: can't create directory "": no such file or directory |
 | filesystem-6.2 | `bug`: file names and 'glob': the result differs | code 0/1:  \| want: could not read "": no such file or directory |
@@ -1428,7 +1425,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | filesystem-6.25 | `message`: an error where tclsh also gives one, with another message | code 1/1: error renaming "" to "/": file already exists \| want: error renaming "": no ... |
 | filesystem-6.27 | `bug`: file names and 'glob': the result differs | code 0/1: / \| want: unrecognised path |
 | filesystem-6.28 | `bug`: file names and 'glob': the result differs | code 0/1: 280 \| want: could not read "": no such file or directory |
-| filesystem-6.3 | `bug`: file names and 'glob': the result differs | code 0/1: 1796103459 \| want: could not read "": no such file or directory |
+| filesystem-6.3 | `bug`: file names and 'glob': the result differs | code 0/1: 1796175402 \| want: could not read "": no such file or directory |
 | filesystem-6.30 | `bug`: file names and 'glob': the result differs | code 0/1: native root \| want: unrecognised path |
 | filesystem-6.32 | `bug`: file names and 'glob': the result differs | code 0/1: directory \| want: could not read "": no such file or directory |
 | filesystem-6.33 | `bug`: file names and 'glob': the result differs | code 0/0,2: 1 \| want: 0 |
@@ -1835,9 +1832,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Test | Bucket | Result (start) |
 |---|---|---|
 | io-1.6 | `bug`: channels: the result differs | code 0/0,2: a9 \| want: aM |
-| io-13.8.1 | `bug`: channels: the result differs | code 0/0,2: {abcd } { def} \| want: {abcd } def |
-| io-13.8.2 | `bug`: channels: the result differs | code 0/0,2: {abcd } { def} \| want: {abcd } def |
-| io-13.8.3 | `bug`: channels: the result differs | code 0/0,2: {abcd } {  def} \| want: {abcd } { def} |
 | io-14.2 | `bug`: channels: the result differs | code 0/0,2: {} {} {} \| want: line line none |
 | io-14.3 | `bug`: channels: the result differs | code 1/0,2: child process exited abnormally \| want: { out } {err } |
 | io-14.4 | `bug`: channels: the result differs | code 1/0,2: child process exited abnormally \| want: { close stdin stdout } {stderr } |
@@ -1867,8 +1861,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | io-31.11 | `bug`: channels: the result differs | code 0/0,2: hello 6 cr 0 0 7 cr 0 \| want: hello 6 cr 0 6 13 cr 0 |
 | io-31.5 | `bug`: channels: the result differs | code 0/0,2: 5 6 cr 0 there 12 cr 0 \| want: 21 21 cr 1 {} 21 cr 1 |
 | io-31.6 | `bug`: channels: the result differs | code 0/0,2: 5 6 crlf 0 there 12 crlf 0 \| want: 21 21 crlf 1 {} 21 crlf 1 |
-| io-32.11.1 | `bug`: channels: the result differs | code 0/0,2: {hello } { hello } \| want: {hello } {hello } |
-| io-32.11.2 | `bug`: channels: the result differs | code 0/0,2: {hello } { hello } \| want: {hello } {hello } |
 | io-34.12 | `bug`: channels: the result differs | code 1/0,2: bad origin "cur": must be start, current, or end \| want: 14 {xyz 123 xyzzy... |
 | io-34.19 | `bug`: channels: the result differs | code 0/0,2: 0 \| want: 54 |
 | io-34.8 | `bug`: channels: the result differs | code 0/0,2: 1 {error during seek on "": input/output error} \| want: 1 {error during se... |
@@ -1880,9 +1872,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | io-42.2 | `bug`: channels: the result differs | code 1/0,2: bad event name "r": must be readable or writable \| want: {first script} {n... |
 | io-42.3 | `bug`: channels: the result differs | code 1/0,2: bad event name "r": must be readable or writable \| want: 13 11 12 {} |
 | io-43.2 | `bug`: channels: the result differs | code 1/0,2: bad event name "r": must be readable or writable \| want: {} {} {} {read f}... |
-| io-49.1 | `bug`: channels: the result differs | code 0/0,2: 7 a 1 { } 2 b 3 { } 4 c 5 { } 6 0 { } 0 \| want: 7 a 1 { } 2 b 3 { } 4 c 5 ... |
-| io-49.2 | `bug`: channels: the result differs | code 0/0,2: 7 {a } 2 {b } 4 {c } 6 0 { } 7 1 \| want: 7 {a } 2 {b } 4 {c } 7 0 {} 7 1 |
-| io-49.3 | `bug`: channels: the result differs | code 0/0,2: 7 {a b} 3 { c } 6 0 { } 7 1 \| want: 7 {a b} 3 { c } 7 0 {} 7 1 |
 | io-5.2 | `bug`: channels: the result differs | code 0/0,2: {} 12345678901234567890 \| want: 1234567890123456 12345678901234567890 |
 | io-52.1 | `bug`: channels: the result differs | code 0/0,2: -1 \| want: 0 |
 | io-52.10 | `bug`: channels: the result differs | code 0/0,2: 3 \| want: 5 |
@@ -3001,7 +2990,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| unixInit-1.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: Expected: '127.0.0.1 localhost 32859', Got '' \| want: OK |
+| unixInit-1.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: Expected: '127.0.0.1 localhost 35169', Got '' \| want: OK |
 | unixInit-3.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 \| want: 0 |
 | unixInit-7.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0: couldn't open "/dev/null": no such file or directory \| want:  |
 
@@ -3138,7 +3127,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | var-1.18 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: can't read "result": no such variable \| want: 0 2 1 {can't set "foo": upva... |
 | var-10.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: can't set "arr(x)": variable isn't array |
 | var-10.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: can't set "arr(x)": variable isn't array |
-| var-11.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: bad option "-dict": must be -ascii, -command, -decreasing, -dictionary, -in... |
 | var-20.10 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: * |
 | var-3.11 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: bad variable name "foo(bar)": can't create a scalar variable that l... |
 | var-3.9 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: can't create "test_ns_fred::lnk": parent namespace doesn't exist |
