@@ -748,6 +748,17 @@ pub fn build(b: *std.Build) void {
     image_run.addPassthruArgs();
     b.step("image-sample", "Write a sample boot disk of the image writers: zig build image-sample -- OUT").dependOn(&image_run.step);
 
+    // The zone data of the build from a folder of zic (tools/tzdata-update.sh).
+    const tzpack_exe = b.addExecutable(.{ .name = "tzpack", .root_module = b.createModule(.{
+        .root_source_file = b.path("tools/tzpack.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "ztcl", .module = ztcl }},
+    }) });
+    const tzpack_run = b.addRunArtifact(tzpack_exe);
+    tzpack_run.addPassthruArgs();
+    b.step("tzpack", "Pack a folder of TZif files into the zone data: zig build tzpack -- DIR VERSION OUT").dependOn(&tzpack_run.step);
+
     // ztinit, the first process of a boot image: a static program with no
     // libc for x86-64 and arm64 Linux, with the settings file and the
     // kernel command line of src/image/ (tests/ztinit.sh).

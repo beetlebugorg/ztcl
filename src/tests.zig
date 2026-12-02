@@ -5293,3 +5293,61 @@ test "file delete on Windows removes a junction and keeps its target, as tclsh d
     try std.testing.expectEqualStrings("1 1", try jail.str(try jail.eval("list [catch {file delete -force sub}] [file exists sub]")));
     try std.testing.expectEqualStrings("1", try it.str(try it.eval(try std.fmt.allocPrint(a, "file exists {{{s}/outside/keep.txt}}", .{base}))));
 }
+
+fn buildZone(_: ?*anyopaque, name: []const u8, a: std.mem.Allocator) ?[]const u8 {
+    return tcl.tzdata.lookup(a, tcl.tzdata.data, name) catch null;
+}
+
+test "clock reads the zones of the build, also after the last change of a slim file" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    it.clock_host = .{ .now = fixedClock, .zone = buildZone };
+    // Each line as tclsh 8.6.16 gives it. A slim file has the transitions
+    // up to the last change of the rules of its zone, and the rule of its
+    // footer gives the later times: 2030 and 2045 come from the footer.
+    const want =
+        \\Europe/Berlin -2422054408 1893-04-01 00:06:32 +0100 CET
+        \\Europe/Berlin 646790400 1990-07-01 02:00:00 +0200 CEST
+        \\Europe/Berlin 662688000 1991-01-01 01:00:00 +0100 CET
+        \\Europe/Berlin 1909008000 2030-06-30 02:00:00 +0200 CEST
+        \\Europe/Berlin 1924905600 2030-12-31 01:00:00 +0100 CET
+        \\Europe/Berlin 2382220800 2045-06-28 02:00:00 +0200 CEST
+        \\Europe/Berlin 2397945600 2045-12-27 01:00:00 +0100 CET
+        \\America/New_York -2422054408 1893-03-31 18:06:32 -0500 EST
+        \\America/New_York 646790400 1990-06-30 20:00:00 -0400 EDT
+        \\America/New_York 662688000 1990-12-31 19:00:00 -0500 EST
+        \\America/New_York 1909008000 2030-06-29 20:00:00 -0400 EDT
+        \\America/New_York 1924905600 2030-12-30 19:00:00 -0500 EST
+        \\America/New_York 2382220800 2045-06-27 20:00:00 -0400 EDT
+        \\America/New_York 2397945600 2045-12-26 19:00:00 -0500 EST
+        \\Australia/Sydney -2422054408 1893-04-01 09:11:24 +100452 LMT
+        \\Australia/Sydney 646790400 1990-07-01 10:00:00 +1000 AEST
+        \\Australia/Sydney 662688000 1991-01-01 11:00:00 +1100 AEDT
+        \\Australia/Sydney 1909008000 2030-06-30 10:00:00 +1000 AEST
+        \\Australia/Sydney 1924905600 2030-12-31 11:00:00 +1100 AEDT
+        \\Australia/Sydney 2382220800 2045-06-28 10:00:00 +1000 AEST
+        \\Australia/Sydney 2397945600 2045-12-27 11:00:00 +1100 AEDT
+        \\Asia/Kolkata -2422054408 1893-04-01 04:27:42 +052110 MMT
+        \\Asia/Kolkata 646790400 1990-07-01 05:30:00 +0530 IST
+        \\Asia/Kolkata 662688000 1991-01-01 05:30:00 +0530 IST
+        \\Asia/Kolkata 1909008000 2030-06-30 05:30:00 +0530 IST
+        \\Asia/Kolkata 1924905600 2030-12-31 05:30:00 +0530 IST
+        \\Asia/Kolkata 2382220800 2045-06-28 05:30:00 +0530 IST
+        \\Asia/Kolkata 2397945600 2045-12-27 05:30:00 +0530 IST
+    ;
+    const got = try it.str(try it.eval(
+        \\set out {}
+        \\foreach z {Europe/Berlin America/New_York Australia/Sydney Asia/Kolkata} {
+        \\    foreach t {-2422054408 646790400 662688000 1909008000 1924905600 2382220800 2397945600} {
+        \\        lappend out "$z $t [clock format $t -timezone :$z -format {%Y-%m-%d %H:%M:%S %z %Z}]"
+        \\    }
+        \\}
+        \\join $out \n
+    ));
+    try std.testing.expectEqualStrings(want, got);
+    // A link and a name that the data does not have.
+    try std.testing.expectEqualStrings("EDT", try it.str(try it.eval("clock format 1909008000 -timezone :US/Eastern -format %Z")));
+    try std.testing.expectEqualStrings("1 {time zone \":Foo/Bar\" not found}", try it.str(try it.eval("list [catch {clock format 0 -timezone :Foo/Bar} m] $m")));
+}

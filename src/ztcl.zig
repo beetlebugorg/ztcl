@@ -66,6 +66,7 @@ pub const tape = @import("tape.zig");
 pub const vfs = @import("vfs.zig");
 pub const zipread = @import("zipread.zig");
 pub const zipwrite = @import("zipwrite.zig");
+pub const tzdata = @import("tzdata.zig");
 /// The writers of a boot image: the MBR, FAT32, squashfs, and the
 /// `dm-verity` tree, and the parts of its first process: the file
 /// `/app/boot.conf` and the kernel command line (docs/dev/boot-images.md).
@@ -215,6 +216,7 @@ test {
     _ = @import("vm/nat/tcp.zig");
     _ = @import("vm/nat/policy.zig");
     _ = zipwrite;
+    _ = tzdata;
     _ = image.mbr;
     _ = image.fat;
     _ = image.squashfs;
