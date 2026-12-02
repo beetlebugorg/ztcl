@@ -15,8 +15,16 @@
 //!   dom append parent child        puts child at the end of parent
 //!   dom remove el                  takes the element out; the handle ends
 //!   dom html el ?value?            the inner HTML; a set needs `dom-html`
-//!   dom on el event script         runs script for each event of el
+//!   dom on el event script ?-prevent keys?
+//!                                  runs script for each event of el;
+//!                                  the page stops the default action of
+//!                                  each key of `keys` at once
 //!   dom off el event               ends the script of `dom on`
+//!   dom go url                     goes to a URL of the same origin
+//!   dom location                   the URL of the page
+//!   dom scroll el                  scrolls el into the view
+//!   dom scroll by dx dy            scrolls the window, in pixels or in %
+//!   dom scroll to top|end          scrolls the window to an end
 //!
 //! An element is a handle `domN`. A tree of new elements is in scope
 //! before `dom append` puts it below the root. The host gives an error
@@ -36,8 +44,12 @@
 //! The host keeps the scripts of `dom on` and puts each event in a
 //! queue. `Interp.runEvents` of `web/ztcl.mjs` gives each event of the
 //! queue to `runEvent`, which puts the values of the event in place of
-//! `%x`, `%y`, `%key`, `%value`, and `%target` (`%%` is one `%`) and
-//! runs the script at the global level.
+//! `%x`, `%y`, `%key`, `%value`, `%target`, and `%mods` (`%%` is one
+//! `%`) and runs the script at the global level. A script of the queue
+//! runs after the event, so it cannot stop the default action of the
+//! browser. For that, `-prevent` gives the host a list of keys such as
+//! `{ArrowUp Enter Ctrl+k}`, and the host calls `preventDefault` in the
+//! listener for each key of the list.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -67,11 +79,17 @@ pub const Op = enum(u32) {
     html_set = 17,
     on = 18,
     off = 19,
+    prevent = 20,
+    go = 21,
+    location = 22,
+    scroll_el = 23,
+    scroll_by = 24,
+    scroll_to = 25,
 };
 
 /// The names of the substitutions of `dom on`, in the order of the
 /// values of `runEvent`.
-pub const subs = [_][]const u8{ "x", "y", "key", "value", "target" };
+pub const subs = [_][]const u8{ "x", "y", "key", "value", "target", "mods" };
 
 /// Gives `script` with each `%name` of `subs` replaced by its value as
 /// one list element, and `%%` replaced by `%`.
@@ -262,16 +280,59 @@ pub fn Commands(comptime gpa: std.mem.Allocator) type {
                 return .{ .str = (try call(it, gpa, .html_get, el, "", "")).text };
             }
             if (std.mem.eql(u8, sub, "on")) {
-                if (args.len != 3) return it.wrongArgs("dom on el event script");
-                _ = try call(it, gpa, .on, try handleOf(it, args[0]), try it.str(args[1]), try it.str(args[2]));
+                if (args.len != 3 and args.len != 5) return it.wrongArgs("dom on el event script ?-prevent keys?");
+                if (args.len == 5) {
+                    const opt = try it.str(args[3]);
+                    if (!std.mem.eql(u8, opt, "-prevent")) return it.fail("bad option \"{s}\": must be -prevent", .{opt});
+                    // Checks the list before the host keeps the script.
+                    _ = try it.list(args[4]);
+                }
+                const el = try handleOf(it, args[0]);
+                const event = try it.str(args[1]);
+                _ = try call(it, gpa, .on, el, event, try it.str(args[2]));
+                if (args.len == 5) _ = try call(it, gpa, .prevent, el, event, try it.str(args[4]));
                 return Value.empty;
+            }
+            if (std.mem.eql(u8, sub, "go")) {
+                if (args.len != 1) return it.wrongArgs("dom go url");
+                _ = try call(it, gpa, .go, 0, try it.str(args[0]), "");
+                return Value.empty;
+            }
+            if (std.mem.eql(u8, sub, "location")) {
+                if (args.len != 0) return it.wrongArgs("dom location");
+                return .{ .str = (try call(it, gpa, .location, 0, "", "")).text };
+            }
+            if (std.mem.eql(u8, sub, "scroll")) {
+                const usage = "dom scroll el | dom scroll by dx dy | dom scroll to top|end";
+                if (args.len == 1) {
+                    _ = try call(it, gpa, .scroll_el, try handleOf(it, args[0]), "", "");
+                    return Value.empty;
+                }
+                const how = if (args.len > 0) try it.str(args[0]) else "";
+                if (args.len == 3 and std.mem.eql(u8, how, "by")) {
+                    const dx = try it.str(args[1]);
+                    const dy = try it.str(args[2]);
+                    for ([_][]const u8{ dx, dy }) |d| {
+                        const n = if (std.mem.endsWith(u8, d, "%")) d[0 .. d.len - 1] else d;
+                        _ = std.fmt.parseFloat(f64, n) catch return it.fail("expected a number or a percent but got \"{s}\"", .{d});
+                    }
+                    _ = try call(it, gpa, .scroll_by, 0, dx, dy);
+                    return Value.empty;
+                }
+                if (args.len == 2 and std.mem.eql(u8, how, "to")) {
+                    const end = try it.str(args[1]);
+                    if (!std.mem.eql(u8, end, "top") and !std.mem.eql(u8, end, "end")) return it.fail("bad place \"{s}\": must be end or top", .{end});
+                    _ = try call(it, gpa, .scroll_to, 0, end, "");
+                    return Value.empty;
+                }
+                return it.wrongArgs(usage);
             }
             if (std.mem.eql(u8, sub, "off")) {
                 if (args.len != 2) return it.wrongArgs("dom off el event");
                 _ = try call(it, gpa, .off, try handleOf(it, args[0]), try it.str(args[1]), "");
                 return Value.empty;
             }
-            return it.fail("bad subcommand \"{s}\": must be append, attr, class, create, focus, html, off, on, query, queryAll, remove, style, text, or value", .{sub});
+            return it.fail("bad subcommand \"{s}\": must be append, attr, class, create, focus, go, html, location, off, on, query, queryAll, remove, scroll, style, text, or value", .{sub});
         }
 
         pub fn register(it: *Interp) std.mem.Allocator.Error!void {

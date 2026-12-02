@@ -71,8 +71,13 @@ An element is a handle: the text `dom1`, `dom2`, and so on. A command with no el
 | `dom append PARENT CHILD` | Puts the child at the end of the parent. |
 | `dom remove EL` | Takes the element out of the page. The handle ends. |
 | `dom html EL ?VALUE?` | Gets the inner HTML, or sets it with the grant `dom-html`. |
-| `dom on EL EVENT SCRIPT` | Runs the script for each event of that name on the element. |
+| `dom on EL EVENT SCRIPT ?-prevent KEYS?` | Runs the script for each event of that name on the element. With `-prevent`, the page stops the default action of each key of the list `KEYS`. |
 | `dom off EL EVENT` | Removes the script of `dom on`. |
+| `dom go URL` | Goes to the URL. The URL can be relative, and it must have the origin of the page. |
+| `dom location` | The URL of the page. |
+| `dom scroll EL` | Scrolls the element into the view, with the smallest move. |
+| `dom scroll by DX DY` | Scrolls the window by a number of pixels, or by a percent of the size of the window, such as `50%`. |
+| `dom scroll to top\|end` | Scrolls the window to the top or to the end of the page. |
 
 Each command uses one compute unit, and the text that it gives counts in the memory limit.
 
@@ -86,15 +91,28 @@ Each command uses one compute unit, and the text that it gives counts in the mem
 | `%key` | The key of a key event, such as `Enter` or `a`. |
 | `%value` | The value of the target: the text of an input, or 0 or 1 for a checkbox or a radio button. |
 | `%target` | The handle of the element of the event. |
+| `%mods` | The modifier keys that are down: a list of `alt`, `ctrl`, `meta`, and `shift`, in that order. |
 | `%%` | One `%`. |
 
 Each event script has its own compute limit, so a script that does not end stops alone with `compute limit reached`, and the page keeps working. `after ms script` and `after idle script` run from the same pump: after each `eval` and each run of the events, a timer of `setTimeout` waits for the next event. `vwait` and `after ms` with no script give an error, because a call into WebAssembly cannot wait for the page.
+
+### Keys
+
+An event script runs after the event, so it cannot stop the default action of the browser. Give the keys to stop to `-prevent`. The page calls `preventDefault` at once for each key of the list:
+
+```tcl
+set q [dom query #search]
+dom on $q keydown {key %key %mods} -prevent {ArrowUp ArrowDown Enter Ctrl+k}
+```
+
+A key is the `key` of the event, such as `Enter`, `ArrowDown`, `k`, or `?`, with the modifiers before it: `Alt+`, `Ctrl+`, `Meta+`, and `Shift+`. A letter matches in each case. Alt, Ctrl, and Meta must be down when the key names them, and up when it does not. Shift must be down when the key names it. When the key does not name Shift, Shift does not count, so `?` matches on each keyboard. A new `dom on` of the same event replaces the list.
 
 ## Safety
 
 - The table of handles is in `web/ztcl.mjs`. Tcl gets a name and never a pointer. Each command checks that the element is the root, below the root, or a new element of `dom create`. A handle of an element outside the root gives `invalid DOM handle "domN"`.
 - `dom create` gives an error for `script`, `iframe`, `frame`, `frameset`, `object`, `embed`, `base`, `link`, `meta`, and `template`.
 - `dom attr` gives an error for each attribute whose name starts with `on`, for `srcdoc` and `is`, and for a value that starts with `javascript:` or `vbscript:`.
+- `dom go` gives an error for a URL of another origin, and for a URL that is not `http` or `https`, such as `javascript:`.
 - `dom html` sets HTML only with the grant `dom-html`. Give it only to a script that you trust as much as the code of your page.
 
 ## Coming
