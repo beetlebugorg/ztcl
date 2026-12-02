@@ -82,4 +82,4 @@ The JSON parser of ztcl implements the simdjson algorithm in Zig. The code in `s
 
 - SQLite, https://sqlite.org: the amalgamation, the manual page of the Tcl interface, the documentation of the VFS, `SQLITE_OS_OTHER`, and `SQLITE_CONFIG_MALLOC`, and the test files. **License:** public domain.
 
-**How ztcl uses it:** the amalgamation compiles into the module after decision 9. The `sqlite3` command follows the manual page of the Tcl interface. ztcl has no code of `tclsqlite.c`.
+**How ztcl uses it:** a build with `-Dmod-sqlite=true` fetches the amalgamation of SQLite 3.54.1 (`sqlite-amalgamation-3540100.zip`, with its hash in `build.zig.zon`) and compiles `sqlite3.c` with no change. The owner approved it as a dependency on 2026-12-02 (ztcl#1218). The notice is in `licenses/sqlite.txt`. The VFS, the allocator, and the C functions of the object are Zig code of ztcl (`src/sqlite/`), written from the documentation of SQLite. The `sqlite3` command follows the manual page of the Tcl interface. ztcl has no code of `tclsqlite.c`.

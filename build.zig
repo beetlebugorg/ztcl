@@ -88,6 +88,8 @@ pub fn build(b: *std.Build) void {
     // `-Dmod-NAME` puts one module in or leaves it out after the preset.
     const batteries = b.option(Batteries, "batteries", "The modules: core (none), std (the default), or full") orelse .std;
     const on = moduleFlags(b, batteries, drop);
+    sqlite_on = on[moduleIndex("sqlite")];
+    sqlite_fts5 = b.option(bool, "sqlite-fts5", "Put the full text search of SQLite (FTS5) in the module sqlite (default true)") orelse true;
     addModuleOptions(b, gc_options, on);
     addModuleOptions(b, lib_options, on);
     // `-Dsize-plant=N` adds N bytes of data to the test module hello. The
@@ -151,6 +153,14 @@ pub fn build(b: *std.Build) void {
     if (aot_region) addAotRegion(b, ztcl, target);
 
     const tests = b.addTest(.{ .root_module = ztcl });
+    // The tests of the SQLite build: SQL in memory, a file below the root
+    // folder, a path above it, and the memory limit.
+    const sqlite_smoke = b.step("sqlite-smoke", "Run the tests of the SQLite build (needs -Dmod-sqlite=true)");
+    if (sqlite_on) {
+        sqlite_smoke.dependOn(&b.addRunArtifact(b.addTest(.{ .name = "sqlite-smoke", .root_module = ztcl, .filters = &.{"sqlite"} })).step);
+    } else {
+        sqlite_smoke.dependOn(&b.addFail("the step sqlite-smoke needs -Dmod-sqlite=true").step);
+    }
     if (target.result.abi.isAndroid()) androidPages(tests);
     const test_step = b.step("test", "Run the tests of the interpreter and the shell");
     test_step.dependOn(&b.addRunArtifact(tests).step);
@@ -1007,6 +1017,12 @@ fn addWasmSimd(b: *std.Build, name: []const u8, threads: WebThreads, gc_precise:
 /// The `-Ddrop` list, for the WebAssembly builds.
 var drop_all: []const u8 = "";
 var cext_on = false;
+/// True with the module sqlite (`-Dmod-sqlite=true`): each native module
+/// of ztcl gets the C source of SQLite (`addSqlite`).
+var sqlite_on = false;
+/// False with `-Dsqlite-fts5=false`: SQLite with no FTS5, about 154 KB
+/// less on x86-64 Linux.
+var sqlite_fts5 = true;
 
 fn addWasmForm(b: *std.Build, name: []const u8, threads: WebThreads, gc_precise: bool, size_plant: usize, on: [all_modules.len]bool, aot: bool, shell: bool, simd: bool, host: bool) *std.Build.Step.Compile {
     var query: std.Target.Query = .{ .cpu_arch = .wasm32, .os_tag = .freestanding };
@@ -1091,6 +1107,9 @@ const all_modules = [_]Mod{
     .{ .name = "markdown", .std = true },
     .{ .name = "typeset", .std = true },
     .{ .name = "tensor", .std = true },
+    // SQLite (ztcl#1218): the amalgamation, compiled with no C library.
+    // Off by default, and never in the WebAssembly builds.
+    .{ .name = "sqlite", .std = false },
 };
 
 /// The flag of each module after the preset, the flags, and the rule
@@ -1331,9 +1350,41 @@ fn addAotRegion(b: *std.Build, m: *std.Build.Module, target: std.Build.ResolvedT
 }
 
 fn addVt(b: *std.Build, m: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) void {
+    addSqlite(b, m, target);
     addCrypto(b, m);
     const dep = b.dependency("ghostty", .{ .target = target, .optimize = optimize, .simd = false, .@"emit-lib-vt" = true, .@"vt-features" = @as([]const u8, "-kitty_graphics") });
     m.addImport("ghostty-vt", dep.module("ghostty-vt"));
+}
+
+/// The flags of SQLite (docs/dev/stdlib.md, "SQLite"): the VFS and the
+/// C functions are Zig code (src/sqlite), each temporary file is in
+/// memory, and no extension loads.
+const sqlite_flags = [_][]const u8{
+    "-DSQLITE_OS_OTHER=1",
+    "-DSQLITE_THREADSAFE=0",
+    "-DSQLITE_TEMP_STORE=3",
+    "-DSQLITE_OMIT_LOAD_EXTENSION",
+    "-DSQLITE_DQS=0",
+    "-DSQLITE_DEFAULT_MEMSTATUS=0",
+    "-DSQLITE_OMIT_DEPRECATED",
+    "-DSQLITE_OMIT_SHARED_CACHE",
+    "-DSQLITE_OMIT_LOCALTIME",
+    "-DNDEBUG",
+    "-Os",
+    "-fno-sanitize=undefined",
+};
+
+/// Adds the C source of SQLite to a native module of ztcl, with the
+/// module sqlite. The amalgamation is a lazy dependency of
+/// build.zig.zon, so a build with no SQLite does not fetch it. A target
+/// with no C library (Linux, Windows) gets the headers of
+/// src/sqlite/include, which declare only the functions of
+/// src/sqlite/libc.zig.
+fn addSqlite(b: *std.Build, m: *std.Build.Module, target: std.Build.ResolvedTarget) void {
+    if (!sqlite_on or target.result.cpu.arch.isWasm()) return;
+    const dep = b.lazyDependency("sqlite", .{}) orelse return;
+    if (!target.result.os.tag.isDarwin() and !(m.link_libc orelse false)) m.addIncludePath(b.path("src/sqlite/include"));
+    m.addCSourceFile(.{ .file = dep.path("sqlite-amalgamation-3540100/sqlite3.c"), .flags = if (sqlite_fts5) &(sqlite_flags ++ .{"-DSQLITE_ENABLE_FTS5"}) else &sqlite_flags });
 }
 
 /// The modules of src/crypto, compiled with more CPU features than the

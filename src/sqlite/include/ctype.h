@@ -1,0 +1,1 @@
+/* SQLite includes ctype.h and uses its own tables. */
