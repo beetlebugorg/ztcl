@@ -19,8 +19,8 @@ set vt [ztcl::vt new -size {80 24}]
 # A home of the test: no history and no rc file of the user.
 set home [file join [pwd] .zig-cache shell-tui-home]
 file mkdir $home
-set env [list TERM xterm-256color COLORTERM truecolor HOME $home USERPROFILE $home]
-set t [ztcl::pty spawn -size {80 24} -env $env -- $runner]
+set penv [list TERM xterm-256color COLORTERM truecolor HOME $home USERPROFILE $home]
+set t [ztcl::pty spawn -size {80 24} -env $penv -- $runner]
 fconfigure $t -blocking 0 -encoding utf-8 -translation lf
 proc pump {ms} {
     set until [expr {[clock milliseconds] + $ms}]
