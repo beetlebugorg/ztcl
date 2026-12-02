@@ -2223,7 +2223,21 @@ pub inline fn opDictSize(comptime named: bool, it: *Interp, f: *Frame, code: *co
 /// True when a core command changed: the guard then jumps to the
 /// general path, and uses no step.
 pub inline fn guardJumps(it: *Interp) bool {
-    return it.epoch != it.safe_epoch and !recheck(it);
+    const jumps = it.epoch != it.safe_epoch and !recheck(it);
+    if (comptime interp.check_caches) {
+        if (!jumps and !freshSafe(it)) std.debug.panic("check-caches: an inline form runs, but a core command changed (safe_epoch {d}, epoch {d})", .{ it.safe_epoch, it.epoch });
+    }
+    return jumps;
+}
+
+/// `-Dcheck-caches`: the condition of `recheck` with no epoch.
+fn freshSafe(it: *Interp) bool {
+    if (it.var_traces != 0 or it.exec_strict != 0 or it.commands.shadowCount() != 0) return false;
+    inline for (inline_names) |name| {
+        const c = it.commands.get(name);
+        if (!(c != null and c.?.impl == .native and c.?.impl.native == comptime cmds.coreFn(name).?)) return false;
+    }
+    return true;
 }
 
 /// True: a core command changed, so the general path runs. `exec` runs
@@ -2435,6 +2449,7 @@ pub fn opInvokeCached(it: *Interp, code: *const Code, stack: [*]Value, sp: u32, 
     try step(it);
     const c = code.sites[i.a];
     const argv = stack[sp - i.b .. sp];
+    if (comptime interp.check_caches) it.checkSite(c.resolved.?, argv[0], "a site of the JIT");
     // Machine code runs at a nest above 0, so a native command needs no
     // host wrapper of `Interp.call`.
     dropHint(it, c.resolved.?, argv, i);

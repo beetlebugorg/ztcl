@@ -102,6 +102,21 @@ A command site also keeps the command that its name gave. The interpreter has an
 - A TclOO object keeps its last four call chains. A number in the OO state changes at each definition, object creation, object end, and copy, and an entry is valid only for that number. A call from a filter of the object does not use the cache. An entry also keeps the export state of the method, so a call of the object command does not reach a private method that `my` called before.
 - `::oo::Link`, at the start of a method with declared variables, keeps the global cell of each name in the object. The cache is used only when the current namespace is the namespace of the object. An entry of the global frame is never removed, so the cell of a name stays the same.
 
+### The table of caches
+
+Each cache, what keeps an entry valid, and the check of a build with `-Dcheck-caches` (method 2 of [fast-path-proofs.md](fast-path-proofs.md)). The check computes the value again at each hit, and a difference stops the run with the name of the cache. A row with no check is the next work of method 2.
+
+| Cache | Valid while | The check of `-Dcheck-caches` |
+| --- | --- | --- |
+| The command of a site with a literal name (`Cmd.resolved`) | the same epoch and namespace | a fresh `findCommand` in `resolve`, `siteCommand`, and `opInvokeCached` of the JIT |
+| The command of a dynamic name (`Cmd.dyn`) | the same epoch and namespace, and a name string at the same address with the same length | a fresh `findCommand` in `resolve` and `siteCommand` |
+| The direct form of a site (`Cmd.fast`) | the same epoch and namespace, and no variable trace when the form was chosen | a fresh `findCommand`, and a fresh `cmds.classify`, in `evalCmd` |
+| The inline forms of the bytecode (`safe_epoch`) | each inlined name is the core command, with no variable trace, no strict `exec`, and no command of the same name in a namespace | `guardJumps` checks the condition of `recheck` again with no epoch |
+| A slot hint | the name of the slot is the name of the reference | — (each use compares the name) |
+| The cache slot of a word, and the text cache of scripts | the text of the word | — |
+| The TclOO call chains, and the cells of `::oo::Link` | the number of the OO state, and the namespace of the object | — |
+| The `lambda_cache`, the internal forms of a value, and the `Code` of a proc | the text of the value | — |
+
 ### The direct forms and the slot hints
 
 The general path uses these steps for a command that is not in bytecode:

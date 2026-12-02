@@ -33,6 +33,11 @@ const infoframe = @import("infoframe.zig");
 const features = @import("features.zig");
 const Heap = @import("heap.zig").Heap;
 const gc = @import("gc.zig");
+
+/// True in a build with `-Dcheck-caches`: each hit of a call-site cache
+/// is checked against a fresh lookup (docs/dev/design.md, the table of
+/// caches).
+pub const check_caches = @hasDecl(@import("build_options"), "check_caches") and @import("build_options").check_caches;
 pub const Value = value.Value;
 
 /// The return codes of Tcl other than "ok". The result of the
@@ -2528,6 +2533,7 @@ pub const Interp = struct {
         it.compute_limit -= 1;
         try it.checkMem();
         if (c.fast != .none and c.epoch == it.epoch and c.ns == it.ns.ptr) {
+            if (comptime check_caches) it.checkFast(c);
             if (it.evalFast(c) catch |e| return it.noteLine(c, e)) |v| return v;
         }
         const mark_chunk = it.chunk;
@@ -2562,11 +2568,17 @@ pub const Interp = struct {
     /// The command of a site. A literal name stays in the site for the
     /// same epoch and namespace.
     pub fn resolve(it: *Interp, c: *Cmd, argv: []const Value) Error!*Command {
-        if (c.resolved != null and c.epoch == it.epoch and c.ns == it.ns.ptr) return c.resolved.?;
+        if (c.resolved != null and c.epoch == it.epoch and c.ns == it.ns.ptr) {
+            if (comptime check_caches) it.checkSite(c.resolved.?, argv[0], "the command of a site");
+            return c.resolved.?;
+        }
         if (argv[0] == .str and c.dyn_epoch == it.epoch and c.dyn_ns == it.ns.ptr and
             argv[0].str.ptr == c.dyn_name.ptr and argv[0].str.len == c.dyn_name.len)
         {
-            if (c.dyn) |d| return d;
+            if (c.dyn) |d| {
+                if (comptime check_caches) it.checkSite(d, argv[0], "the command of a dynamic name");
+                return d;
+            }
         }
         const name = try it.str(argv[0]);
         const command = it.findCommand(name) orelse return &it.missing;
@@ -2596,11 +2608,45 @@ pub const Interp = struct {
             s.words[0].kind == .lit and s.words[0].kind.lit == .str and !s.has_expand)
         {
             const lit = s.words[0].kind.lit.str;
-            if (lit.ptr == name.ptr and lit.len == name.len) return s.resolved.?;
+            if (lit.ptr == name.ptr and lit.len == name.len) {
+                if (comptime check_caches) it.checkSite(s.resolved.?, argv[0], "siteCommand");
+                return s.resolved.?;
+            }
         }
         if (s.dyn != null and s.dyn_epoch == it.epoch and s.dyn_ns == it.ns.ptr and
-            s.dyn_name.ptr == name.ptr and s.dyn_name.len == name.len) return s.dyn.?;
+            s.dyn_name.ptr == name.ptr and s.dyn_name.len == name.len)
+        {
+            if (comptime check_caches) it.checkSite(s.dyn.?, argv[0], "siteCommand of a dynamic name");
+            return s.dyn.?;
+        }
         return null;
+    }
+
+    /// The command that `resolve` finds for `name` with no cache.
+    fn freshCommand(it: *Interp, name: []const u8) *Command {
+        const command = it.findCommand(name) orelse return &it.missing;
+        if (it.exec_hooks.items.len != 0) return &it.hooked;
+        return command;
+    }
+
+    /// `-Dcheck-caches`: stops when a cached command differs from a
+    /// fresh lookup of its name.
+    pub fn checkSite(it: *Interp, cached: *Command, word: Value, what: []const u8) void {
+        if (comptime !check_caches) return;
+        const name = it.str(word) catch return;
+        const fresh = it.freshCommand(name);
+        if (fresh != cached) std.debug.panic("check-caches: {s}: the cache gives the command \"{s}\" for \"{s}\", a fresh lookup gives \"{s}\"", .{ what, cached.name, name, fresh.name });
+    }
+
+    /// `-Dcheck-caches`: the direct form of a site needs the command of a
+    /// fresh lookup, and the form that `cmds.classify` gives for it now.
+    fn checkFast(it: *Interp, c: *Cmd) void {
+        if (comptime !check_caches) return;
+        const cached = c.resolved orelse std.debug.panic("check-caches: a direct form with no command", .{});
+        if (c.words.len == 0 or c.words[0].kind != .lit) return;
+        it.checkSite(cached, c.words[0].kind.lit, "the command of a direct form");
+        const fresh: @TypeOf(c.fast) = if (it.var_traces != 0) .none else cmds.classify(cached, c);
+        if (fresh != c.fast) std.debug.panic("check-caches: the direct form of \"{s}\" is {s}, a fresh classify gives {s}", .{ cached.name, @tagName(c.fast), @tagName(fresh) });
     }
 
     /// Runs a command in its direct form. Returns null when the case
