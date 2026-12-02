@@ -53,6 +53,8 @@ An example is plain Tcl in braces with no escapes: the code of `example {string 
 | `... refdoc.tcl selftest` | Checks that a file that calls `exec`, `open`, `source`, `set`, `puts`, a command of a namespace, or `file` stops. |
 | `... refdoc.tcl convert zig-out/bin/ztcl NAME -remove` | Converts the text entry NAME to `docs/reference/SLUG.tcl` and removes it from its text file. |
 | `... refdoc.tcl pages FILE` | Writes the pages of the entries as JSON for `tools/build-docs.py`. |
+| `... refdoc.tcl looks FILE` | Writes one line for each picture of a widget entry (`look`): the file name, the widget, the option, the value, and the options of `-with`. ztk draws them with `tools/ref-looks.tcl`. |
+| `... refdoc.tcl widgets FILE` | Writes each widget entry with the names of its options. `tools/ref-coverage.tcl` of ztk compares them with the options of the real widget. |
 | `... refdoc.tcl legacy FILE` | Writes each entry as JSON in the shape of a text entry, for `tools/reference.py`. |
 | `zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl zig-out/bin/ztcl --reference` | Runs the examples of the text entries, and `refdoc.tcl check` for each Tcl entry. |
 
@@ -112,6 +114,10 @@ A word with a block runs that block with the node of the block as the place of t
 | `noerrors TEXT` | command, subcommand, option | Why it has no error, for one that accepts each call, such as `string cat`. It stands in for `error`. |
 | `example CODE RESULT ?-output TEXT? ?-tcl RELEASE? ?-note TEXT?` | command, subcommand, option | An example: the code, the result of its last command, what it prints, the one release where it runs, and a note. |
 | `error CODE MESSAGE ERRORCODE ?-tcl RELEASE? ?-note TEXT?` | command, subcommand, option | An error: the code, the message, and the `-errorcode` of `catch`. |
+| `look VALUES ?-with OPTIONS? ?-note TEXT?` | command, option | A row of pictures of a widget: in an option, the widget with each of VALUES for the option; in a command, the widget in each state of VALUES, where an empty item has no state flag. OPTIONS are the other options of each picture. |
+| `binding SEQUENCE SUMMARY` | command | A binding of the class tag of a widget, such as `<ButtonRelease-1>`. |
+| `event NAME SUMMARY` | command | A virtual event of a widget, such as `<<Invoke>>`. |
+| `state FLAG SUMMARY` | command | A state flag of a ttk widget, such as `pressed`. |
 
 A word in a block where it has no place, a second `summary`, or a wrong count of words stops the load with an error that names the file.
 
@@ -145,6 +151,7 @@ For each example the check compares the result and the text that the code printe
 - a page for the command at `reference/NAME/`, and a page for each subcommand at `reference/NAME/SUB/`, such as `reference/string/map/`;
 - an `h1` with the name, the summary as the lead and as the meta description, the synopsis as text, the description, and tables of the subcommands, the arguments, and the options;
 - a section for each option, with its anchor (`reference/string/compare/#-nocase`), its description, its examples, and its errors;
+- for a widget, a row of pictures for each `look` of an option, and the sections Bindings, Virtual events, and States. A picture is `<img src="refdoc-look:WIDGET/NAME-light.png">` with a `<source>` of the dark picture, and the build of the site resolves the link and gives the picture its size;
 - the examples and the errors as sessions of the shell, with the `-errorcode` of each error. With `shell` in the settings, a click on a command runs it in the course shell of the page, which starts closed behind the button Try it;
 - the facts (capability, Tcl release, since, compute cost), the differences between the releases and from Tcl, and the related commands;
 - a breadcrumb, and JSON-LD with a `TechArticle` about the `SoftwareSourceCode` of the product and a `BreadcrumbList`.
