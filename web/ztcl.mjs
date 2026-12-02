@@ -65,6 +65,30 @@ export async function compile(source = wasmURL()) {
 const POINT_FIELDS = ["x", "y", "z", "width", "height", "speed", "flow", "feature", "layer", "path", "dist"];
 const POINT_OUTS = ["offset", "move_x", "move_y", "width", "flow", "speed", "skip"];
 
+// The modifier keys of an event, for `%mods` of `dom on`.
+function mods(ev) {
+  return [["alt", ev.altKey], ["ctrl", ev.ctrlKey], ["meta", ev.metaKey], ["shift", ev.shiftKey]].filter((m) => m[1]).map((m) => m[0]);
+}
+
+// A key of `dom on -prevent`, such as `Enter`, `k`, or `Ctrl+k`. The
+// names of the modifiers are Alt, Ctrl, Meta, and Shift, in any case.
+function parseKey(spec) {
+  const parts = spec.split("+");
+  const key = parts.pop() || "+";
+  const set = new Set(parts.map((p) => p.toLowerCase()));
+  return { key, alt: set.has("alt"), ctrl: set.has("ctrl"), meta: set.has("meta"), shift: set.has("shift") };
+}
+
+// Gives true when the event is the key: the same key (a letter in any
+// case), and the same Alt, Ctrl, and Meta. Shift must be down when the
+// key names it; else Shift does not count, so `?` matches on each
+// keyboard.
+function keyMatch(k, ev) {
+  const name = String(ev.key ?? "");
+  const same = k.key.length === 1 ? name.toLowerCase() === k.key.toLowerCase() : name === k.key;
+  return same && !!ev.altKey === k.alt && !!ev.ctrlKey === k.ctrl && !!ev.metaKey === k.meta && (!k.shift || !!ev.shiftKey);
+}
+
 export class Interp {
   /// Makes an interpreter in a new instance of `module`. `module` is a
   /// source as for compile(), and it can be left out.
@@ -488,6 +512,8 @@ export class Interp {
     };
     const sa = this._text(a, aLen);
     const sb = this._text(b, bLen);
+    // The window of the root, for go, location, and scroll.
+    const win = () => root.ownerDocument?.defaultView ?? globalThis;
     // No command runs JavaScript: no element that loads or runs code,
     // no event attribute, and no `javascript:` URL.
     const badTags = ["script", "iframe", "frame", "frameset", "object", "embed", "base", "link", "meta", "template"];
@@ -585,11 +611,15 @@ export class Interp {
           const fn = (ev) => {
             // An element that left the scope runs no script.
             if (!inScope(el)) return;
+            // The keys of `-prevent`: the script runs later from the
+            // queue, so the listener stops the default action now.
+            const l = this._listeners.get(key);
+            if (l?.prevent && l.prevent.some((k) => keyMatch(k, ev))) ev.preventDefault?.();
             const t = ev.target;
             const value = t && (t.type === "checkbox" || t.type === "radio") ? (t.checked ? "1" : "0") : String(t?.value ?? "");
             const target = t && t.nodeType === 1 && inScope(t) ? `dom${handle(t)}` : "";
             const num = (n) => (typeof n === "number" ? String(n) : "");
-            this._domQueue.push({ script: sb, vals: [num(ev.clientX), num(ev.clientY), String(ev.key ?? ""), value, target] });
+            this._domQueue.push({ script: sb, vals: [num(ev.clientX), num(ev.clientY), String(ev.key ?? ""), value, target, mods(ev).join(" ")] });
             this._kick();
           };
           el.addEventListener(sa, fn);
@@ -601,6 +631,42 @@ export class Interp {
           const old = this._listeners.get(key);
           if (old) el.removeEventListener(sa, old.fn);
           this._listeners.delete(key);
+          return 0;
+        }
+        case 20: {
+          // prevent: `sa` is the event type and `sb` the list of keys,
+          // each as `Ctrl+Shift+k`. Tcl checked that `sb` is a list.
+          const l = this._listeners.get(`${h}:${sa}`);
+          if (!l) return fail(`dom on: no script for "${sa}"`);
+          l.prevent = sb.split(/\s+/).filter(Boolean).map(parseKey);
+          return 0;
+        }
+        case 21: {
+          // go: a URL of the same origin as the page, http or https.
+          const loc = win().location;
+          if (!loc) return fail("dom go: the page has no location");
+          let u;
+          try { u = new URL(sa, loc.href); } catch { return fail(`dom go: bad URL "${sa}"`); }
+          if (u.origin !== new URL(loc.href).origin || !/^https?:$/.test(u.protocol)) return fail(`dom go: the URL "${sa}" is not of the origin of the page`);
+          loc.assign(u.href);
+          return 0;
+        }
+        case 22:
+          reply(String(win().location?.href ?? ""));
+          return 0;
+        case 23:
+          el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+          return 0;
+        case 24: {
+          // scroll by: pixels, or a percent of the size of the window.
+          const w = win();
+          const px = (v, size) => (v.endsWith("%") ? (Number(v.slice(0, -1)) * size) / 100 : Number(v));
+          w.scrollBy?.(px(sa, w.innerWidth ?? 0), px(sb, w.innerHeight ?? 0));
+          return 0;
+        }
+        case 25: {
+          const w = win();
+          w.scrollTo?.(0, sa === "top" ? 0 : (w.document?.documentElement?.scrollHeight ?? 0));
           return 0;
         }
       }

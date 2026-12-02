@@ -331,5 +331,54 @@ ev6.close();
   dq.close();
 }
 
+// #1259: `-prevent`, `%mods`, `dom go`, `dom location`, and `dom scroll`.
+{
+  const field = new El("input", { id: "q" });
+  let into = null;
+  field.scrollIntoView = (o) => (into = o);
+  const top = new El("div").add(field);
+  const dk = await Interp.create(host, { allow: ["dom"], domRoot: top });
+  const evk = (s) => dk.eval(s);
+  const press = (key, mods = {}) => {
+    let stopped = false;
+    field.fire("keydown", { key, ...mods, preventDefault: () => (stopped = true) });
+    dk.runEvents();
+    return stopped;
+  };
+  check(evk("set f [dom query #q]; dom on $f keydown {lappend keys [list %key %mods]} -prevent {ArrowDown Enter Ctrl+k ?}").ok, "dom on with -prevent");
+  check(press("ArrowDown") && press("Enter"), "-prevent stops the default of a key of the list");
+  check(!press("a") && !press("ArrowUp"), "-prevent does not stop another key");
+  check(press("K", { ctrlKey: true }) && !press("k"), "Ctrl+k needs Ctrl, and a letter matches in each case");
+  check(!press("Enter", { altKey: true }), "a modifier that the list does not name is another key");
+  check(press("?", { shiftKey: true }), "Shift does not count when the key does not name it");
+  check(evk("lindex $keys 4").result === "K ctrl" && evk("lindex $keys 0").result === "ArrowDown {}", `%mods gives the modifiers (got ${evk("set keys").result})`);
+  check(press("?", { shiftKey: true, metaKey: true }) === false && evk("lindex $keys end").result === "? {meta shift}", "%mods gives each modifier in order");
+  evk("dom on $f keydown {set plain 1}");
+  check(!press("Enter"), "a new dom on with no -prevent ends the list");
+  check(!evk("dom on $f keydown {} -stop {Enter}").ok && !evk("dom on $f keydown {} -prevent {a {b}").ok, "dom on checks the option and the list");
+  // The window of the page in Node is globalThis.
+  const went = [];
+  const pos = [];
+  Object.assign(globalThis, {
+    location: { href: "https://docs.example.org/guide/", assign: (u) => went.push(u) },
+    innerWidth: 1000,
+    innerHeight: 800,
+    scrollBy: (x, y) => pos.push(["by", x, y]),
+    scrollTo: (x, y) => pos.push(["to", x, y]),
+    document: { documentElement: { scrollHeight: 5000 } },
+  });
+  check(evk("dom location").result === "https://docs.example.org/guide/", "dom location");
+  evk("dom go ../search/?q=list; dom go #top; dom go https://docs.example.org/x/");
+  check(went.join(" ") === "https://docs.example.org/search/?q=list https://docs.example.org/guide/#top https://docs.example.org/x/", `dom go resolves a URL of the same origin (got ${went.join(" ")})`);
+  for (const u of ["https://other.example.org/", "javascript:alert(1)", "//other.example.org/x", "data:text/html,x"]) check(!evk(`dom go {${u}}`).ok, `dom go ${u} is an error`);
+  check(went.length === 3, "a refused URL does not go");
+  evk("dom scroll $f; dom scroll by 0 50%; dom scroll by 10 -20; dom scroll to end; dom scroll to top");
+  check(into?.block === "nearest", "dom scroll el scrolls the element into the view");
+  check(JSON.stringify(pos) === JSON.stringify([["by", 0, 400], ["by", 10, -20], ["to", 0, 5000], ["to", 0, 0]]), `dom scroll by and to (got ${JSON.stringify(pos)})`);
+  for (const bad of ["dom scroll by 1", "dom scroll by x 1", "dom scroll to middle", "dom scroll", "dom location x"]) check(!evk(bad).ok, `${bad} is an error`);
+  for (const k of ["location", "innerWidth", "innerHeight", "scrollBy", "scrollTo", "document"]) delete globalThis[k];
+  dk.close();
+}
+
 if (failed) process.exit(1);
 console.log("wasm host ok");
