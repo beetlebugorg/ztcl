@@ -61,14 +61,16 @@ fn hostSleep(_: ?*anyopaque, micros: i64) void {
 }
 
 fn hostZone(_: ?*anyopaque, name: []const u8, a: std.mem.Allocator) ?[]const u8 {
+    if (builtin.os.tag == .windows) return @import("../winzone.zig").zone(io(), a, name);
     const path = std.fmt.allocPrint(a, "/usr/share/zoneinfo/{s}", .{name}) catch return null;
     return std.Io.Dir.cwd().readFileAlloc(io(), path, a, .limited(1 << 20)) catch null;
 }
 
 /// The TZif file of the zone of the system, for the local time of
-/// `clock`. Windows has no such file, so its local zone is UTC.
+/// `clock`. On Windows, the zone of TZ or of the zone setting of Windows
+/// (`winzone.zig`).
 fn hostLocal(_: ?*anyopaque, a: std.mem.Allocator) ?[]const u8 {
-    if (builtin.os.tag == .windows) return null;
+    if (builtin.os.tag == .windows) return @import("../winzone.zig").local(io(), a);
     return std.Io.Dir.cwd().readFileAlloc(io(), "/etc/localtime", a, .limited(1 << 20)) catch null;
 }
 

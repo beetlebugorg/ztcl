@@ -213,6 +213,8 @@ fn hostSleep(_: ?*anyopaque, micros: i64) void {
 
 /// The TZif file of a zone. The clock module checks the name.
 fn hostZone(_: ?*anyopaque, name: []const u8, a: std.mem.Allocator) ?[]const u8 {
+    // Windows: a file of TZDIR, then the IANA data of the build.
+    if (builtin.os.tag == .windows) return tcl.winzone.zone(host_io, a, name);
     const path = std.fmt.allocPrint(a, "/usr/share/zoneinfo/{s}", .{name}) catch return null;
     return Io.Dir.cwd().readFileAlloc(host_io, path, a, .limited(1 << 20)) catch null;
 }
@@ -222,9 +224,10 @@ fn hostZone(_: ?*anyopaque, name: []const u8, a: std.mem.Allocator) ?[]const u8 
 /// names a zone (`:America/Detroit` or `America/Detroit`) comes first,
 /// so a run with a fixed `TZ` gives the same times on each machine
 /// (tools/suite.sh). Else the file `/etc/localtime`. Windows has no
-/// such files, so its local zone is UTC.
+/// such files: `winzone.zig` gives its zones.
 fn hostLocal(ctx: ?*anyopaque, a: std.mem.Allocator) ?[]const u8 {
-    if (builtin.os.tag == .windows) return null;
+    // Windows: the zone of TZ, else the zone setting of Windows.
+    if (builtin.os.tag == .windows) return tcl.winzone.local(host_io, a);
     if (native_env.get("TZ")) |tz| {
         const name = std.mem.trimStart(u8, tz, ":");
         if (name.len > 0 and std.mem.indexOf(u8, name, "..") == null and name[0] != '/') {

@@ -66,6 +66,8 @@ The child of an isolated thread runs in an AppContainer that can read the files 
 
 ## The order of the work
 
+Steps 1 and 2 are done: the data and `src/tzdata.zig` (#1182), and `src/winzone.zig` with the runner and libztcl.
+
 1. `tools/tzdata-update.sh`, `tools/tzpack.zig`, `src/tzdata/zones.bin`, `src/tzdata.zig`, and its unit test, with the slim test of `clock`.
 2. `zone` and `local` of the runner on Windows, and the POSIX rule with its test.
 3. `tools/zone-compare.tcl` and the docs.
