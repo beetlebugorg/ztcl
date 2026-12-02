@@ -2468,16 +2468,21 @@ test "an allowlist entry of a multi-call binary allows only its own command (#93
     try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {exec /bin/sh -c {echo ok}}")));
 }
 
-test "exec refuses a relative PATH entry" {
+test "exec skips an empty or relative PATH entry" {
     if (!tcl.proc.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.exec));
-    for ([_][:0]const u8{ "PATH=bin:/usr/bin:/bin", "PATH=/usr/bin::/bin", "PATH=/usr/bin:/bin:", "PATH=./bin:/usr/bin" }) |pa| {
+    // The search skips the entry, and finds the program in a full one.
+    for ([_][:0]const u8{ "PATH=bin:/usr/bin:/bin", "PATH=/usr/bin::/bin", "PATH=/usr/bin:/bin:", "PATH=./bin:/usr/bin:/bin" }) |pa| {
         it.exec_host = .{ .allow = &.{"true"}, .timeout_ms = 2000, .env = &.{pa} };
-        try std.testing.expectEqualStrings("1 {ZTCL EXEC PATH}", try it.str(try it.eval("list [catch {exec true}] $::errorCode")));
+        try std.testing.expectEqualStrings("0", try it.str(try it.eval("catch {exec true}")));
     }
+    // A PATH of relative entries only finds no program: the search does
+    // not look in the working folder.
+    it.exec_host = .{ .allow = &.{"true"}, .timeout_ms = 2000, .env = &.{"PATH=.:bin:"} };
+    try std.testing.expectEqualStrings("1 POSIX", try it.str(try it.eval("list [catch {exec true}] [lindex $::errorCode 0]")));
     it.exec_host = .{ .allow = &.{"true"}, .timeout_ms = 2000, .env = &.{"PATH=/usr/bin:/bin"} };
     try std.testing.expectEqualStrings("0", try it.str(try it.eval("catch {exec true}")));
 }

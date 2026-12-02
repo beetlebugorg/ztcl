@@ -686,11 +686,10 @@ pub fn resolve(it: *Interp, word: []const u8) Error![:0]const u8 {
     }
     var iter = std.mem.splitScalar(u8, path, ':');
     while (iter.next()) |dir| {
-        // An empty or relative entry depends on the working folder.
-        if (dir.len == 0 or dir[0] != '/') return it.failCode("ZTCL EXEC PATH", "couldn't execute \"{s}\": the PATH entry \"{s}\" is not a full path", .{ word, dir });
-    }
-    iter.reset();
-    while (iter.next()) |dir| {
+        // An empty or relative entry depends on the working folder: the
+        // search skips it, so a PATH of the user with one still finds
+        // the programs of its full entries.
+        if (dir.len == 0 or dir[0] != '/') continue;
         const p = switch (try canonical(a, try std.fmt.allocPrint(a, "{s}/{s}", .{ dir, word }))) {
             .ok => |x| x,
             .err => continue,

@@ -575,12 +575,9 @@ pub fn resolve(it: *Interp, word: []const u8) Error![]const u8 {
     while (ex.next()) |e| try exts.append(a, e);
     var iter = std.mem.splitScalar(u8, path, ';');
     while (iter.next()) |dir| {
-        // A relative entry depends on the working folder.
-        if (dir.len > 0 and !isFull(dir)) return it.failCode("ZTCL EXEC PATH", "couldn't execute \"{s}\": the PATH entry \"{s}\" is not a full path", .{ word, dir });
-    }
-    iter.reset();
-    while (iter.next()) |dir| {
-        if (dir.len == 0) continue;
+        // An empty or relative entry depends on the working folder: the
+        // search skips it.
+        if (dir.len == 0 or !isFull(dir)) continue;
         const sep: []const u8 = if (dir[dir.len - 1] == '\\' or dir[dir.len - 1] == '/') "" else "\\";
         for (exts.items) |e| {
             const p = (try canonical(a, try std.mem.concat(a, u8, &.{ dir, sep, word, e }))) orelse continue;
