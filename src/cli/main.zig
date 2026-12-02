@@ -237,6 +237,16 @@ fn hostLocal(ctx: ?*anyopaque, a: std.mem.Allocator) ?[]const u8 {
     return Io.Dir.cwd().readFileAlloc(host_io, "/etc/localtime", a, .limited(1 << 20)) catch null;
 }
 
+/// The clock of the runner. tclsh on Windows reads the zone data of its
+/// own library, with `+0400` for Dubai, and tclsh on Linux and macOS
+/// reads the zoneinfo of the system, with `+04`.
+const native_clock: @typeInfo(@FieldType(tcl.Interp, "clock_host")).optional.child = .{
+    .now = hostNow,
+    .zone = hostZone,
+    .local = hostLocal,
+    .names = if (builtin.os.tag == .windows) .tcl else .data,
+};
+
 var host_preopens: std.process.Preopens = .empty;
 
 /// The folder and the path in it of a script file. On WASI, a relative
@@ -745,7 +755,7 @@ fn nativeHost(init: std.process.Init, args: []const []const u8, out: *Io.Writer,
         .read = nativeRead,
         .exit = nativeExit,
         .nanos = nativeNanos,
-        .clock = .{ .now = hostNow, .zone = hostZone, .local = hostLocal },
+        .clock = native_clock,
         .event = .{ .now = hostTicks, .sleep = hostSleep },
         .script_lines = true,
     };
@@ -870,7 +880,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
             else
                 std.fmt.parseInt(i32, args[2], 10) catch std.process.exit(2);
             std.process.exit(tcl.isothread.childProcess(init.gpa, fd, .{
-                .clock = .{ .now = hostNow, .zone = hostZone, .local = hostLocal },
+                .clock = native_clock,
                 .event = .{ .now = hostTicks, .sleep = hostSleep },
                 .sandbox = true,
             }));
@@ -883,7 +893,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         if (setup == null and args.len >= 3 and std.mem.eql(u8, args[args.len - 2], "--iso-vsock")) {
             const port = std.fmt.parseInt(u32, args[args.len - 1], 10) catch std.process.exit(2);
             std.process.exit(tcl.isovm.guestMain(init.gpa, port, .{
-                .clock = .{ .now = hostNow, .zone = hostZone, .local = hostLocal },
+                .clock = native_clock,
                 .event = .{ .now = hostTicks, .sleep = hostSleep },
             }));
         }
