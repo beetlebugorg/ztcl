@@ -1384,7 +1384,7 @@ fn addSqlite(b: *std.Build, m: *std.Build.Module, target: std.Build.ResolvedTarg
     if (!sqlite_on or target.result.cpu.arch.isWasm()) return;
     const dep = b.lazyDependency("sqlite", .{}) orelse return;
     if (!target.result.os.tag.isDarwin() and !(m.link_libc orelse false)) m.addIncludePath(b.path("src/sqlite/include"));
-    m.addCSourceFile(.{ .file = dep.path("sqlite-amalgamation-3540100/sqlite3.c"), .flags = if (sqlite_fts5) &(sqlite_flags ++ .{"-DSQLITE_ENABLE_FTS5"}) else &sqlite_flags });
+    m.addCSourceFile(.{ .file = dep.path("sqlite3.c"), .flags = if (sqlite_fts5) &(sqlite_flags ++ .{"-DSQLITE_ENABLE_FTS5"}) else &sqlite_flags });
 }
 
 /// The modules of src/crypto, compiled with more CPU features than the
