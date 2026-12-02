@@ -70,7 +70,8 @@ pub const Capability = enum(u32) {
     /// A read of the environment: the array `env`, `info hostname`, and
     /// the folders of the user. It starts no program.
     env = 512,
-    /// The `sqlite3` command. A file also needs `file`.
+    /// Kept for SQLite (ztcl#1218): no release has SQLite yet, so it
+    /// turns on no command. A file of a database will also need `file`.
     sqlite = 1024,
     /// The commands of the Thread package: `thread::*`, `tsv::*`, and
     /// `tpool::*`. Each thread has its own interpreter (`thread.zig`).
