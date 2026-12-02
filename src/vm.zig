@@ -417,6 +417,15 @@ const Compiler = struct {
         return @intCast(c.lits.items.len - 1);
     }
 
+    /// Adds a table of slots and gives its index. A command takes the index
+    /// here, before it compiles its words: a nested command in a word adds
+    /// tables of its own, so the last table is not the table of the command
+    /// after that (ztcl#1230).
+    fn addTable(c: *Compiler, table: []const u32) Allocator.Error!u32 {
+        try c.tables.append(c.a, table);
+        return @intCast(c.tables.items.len - 1);
+    }
+
     /// Emits a binary operator on a variable and a variable or an
     /// integer literal. Returns false for other operands.
     fn fusedBinary(c: *Compiler, op: expr.BinOp, x: *const Node, y: *const Node) Allocator.Error!bool {
@@ -911,8 +920,7 @@ const Compiler = struct {
                 t.* = lit_bit | @as(u32, @intCast(c.lits.items.len - 1));
             } else t.* = try c.slot(plainVar(word).?);
         }
-        try c.tables.append(c.a, table);
-        _ = try c.emit(.{ .op = .lindex_slots, .a = @intCast(c.tables.items.len - 1) });
+        _ = try c.emit(.{ .op = .lindex_slots, .a = try c.addTable(table) });
         c.push(1);
         return true;
     }
@@ -1284,13 +1292,14 @@ const Compiler = struct {
         }
         const table = try c.a.alloc(u32, n - 2);
         for (table, 2..) |*t, k| t.* = try c.slot(nameWord(cmd, k).?);
-        try c.tables.append(c.a, table);
+        // Before the list word, which can add tables of its own.
+        const ti = try c.addTable(table);
         const drop = c.arm_drop;
         const base = c.depth;
         const g = try c.emit(.{ .op = .guard });
         const start = c.here();
         try c.compileWord(&cmd.words[1]);
-        _ = try c.emit(.{ .op = if (drop) .lassign_drop else .lassign, .a = @intCast(c.tables.items.len - 1) });
+        _ = try c.emit(.{ .op = if (drop) .lassign_drop else .lassign, .a = ti });
         try c.closeGuard(cmd, base, g, start);
         if (drop) try c.armDropped();
         return true;
@@ -1470,7 +1479,8 @@ const Compiler = struct {
             for (names) |v| try parts.append(c.a, try c.slot(v.str));
         }
         const body = try c.bodyScript(cmd, nw - 1) orelse return false;
-        try c.tables.append(c.a, parts.items);
+        // Before the list words, which can add tables of their own.
+        const ti = try c.addTable(parts.items);
         const base = c.depth;
         const g = try c.emit(.{ .op = .guard });
         const start = c.here();
@@ -1492,7 +1502,7 @@ const Compiler = struct {
         const top = try c.emit(.{
             .op = if (lists > 1) .foreach_next_lists else .foreach_next,
             .x = if (pairs) 2 else @intFromBool(collect),
-            .a = @intCast(c.tables.items.len - 1),
+            .a = ti,
         });
         var loop: Loop = .{ .body_depth = state };
         const body_start = c.here();
