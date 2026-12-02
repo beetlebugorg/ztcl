@@ -14,6 +14,8 @@
 #   --python PATH   the Python of the site build, with markdown-it-py
 #                   (default python3)
 #   --stop          stop at the first failed check
+#   --timeout SECS  the time limit of a check with no limit of its own
+#                   (default 3600)
 #
 # Run it at the top of a tree, with a runner of any build: the gate
 # builds the tree itself. A check is one shell command. It passes when
@@ -23,6 +25,13 @@
 #   ok    unit            212 s
 #   FAIL  shell-table     0 s   src/shell/reference.txt differs
 #   skip  site            no markdown_it in python3
+#   FAIL  wasm-shell      600 s timeout after 600 s
+#
+# Each check has a time limit: its own in `limits`, or the one of
+# --timeout. Past it, the gate stops the process of the check and each
+# process under it, first with TERM and after 5 s with KILL, and the
+# check fails. A hang then costs the limit of one check, and the run
+# goes on.
 #
 # The last line is `gate: N ok, N failed, N skipped`, and the exit status
 # is 1 when a check failed. A check that needs a program that the machine
@@ -49,6 +58,16 @@ namespace eval gate {
     variable stop 0
     variable list 0
     variable results {}
+    variable timeout 3600
+    # The time limits in seconds of the checks that differ from the
+    # default: the suites and the long builds take more, and the checks
+    # of the wasm libraries in Node take about a second each.
+    variable limits {
+        suite-8.6 7200  suite-8.6-jit 7200  suite-9.1 7200  suite-9.1-jit 7200
+        jit-diff 7200  windows 7200
+        wasm-host 600  wasm-web 600  wasm-shell 600  help 600  fmt 600
+    }
+    variable seq 0
 }
 
 # The checks: name, a word for what it needs (or {}), and the command.
@@ -130,6 +149,58 @@ proc gate::shell {command {log ""}} {
     return [catch {exec sh -c $command > $log 2>@1}]
 }
 
+# Runs a check in the background with the time limit `limit` in
+# seconds. Gives ok, fail, or timeout. The shell around the command
+# writes its exit status to a file of the logs when the command ends,
+# and the gate looks for the file each half second.
+proc gate::timed {command log limit} {
+    variable logs
+    variable seq
+    set status [file join $logs .status-[pid]-[incr seq]]
+    file delete $status $status.tmp
+    set script {sh -c "$1" > "$2" 2>&1; echo $? > "$3.tmp"; mv "$3.tmp" "$3"}
+    set top [exec sh -c $script gate $command $log $status &]
+    set end [expr {[clock milliseconds] + 1000 * $limit}]
+    while {![file exists $status]} {
+        if {[clock milliseconds] >= $end} {
+            stopTree $top
+            file delete $status $status.tmp
+            return timeout
+        }
+        after 500
+    }
+    set f [open $status r]
+    set code [string trim [read $f]]
+    close $f
+    file delete $status
+    return [expr {$code eq "0" ? "ok" : "fail"}]
+}
+
+# The process `pid` and each process under it, parents first.
+proc gate::tree {pid} {
+    set all [list $pid]
+    if {![catch {exec pgrep -P $pid} kids]} {
+        foreach k [split $kids \n] {
+            if {$k ne ""} { lappend all {*}[tree $k] }
+        }
+    }
+    return $all
+}
+
+# Stops a check: TERM to each process of its tree, and KILL to each one
+# that is still there after 5 s.
+proc gate::stopTree {pid} {
+    set all [tree $pid]
+    foreach p $all { catch {exec kill -TERM $p} }
+    for {set i 0} {$i < 10} {incr i} {
+        set left {}
+        foreach p $all { if {![catch {exec kill -0 $p}]} { lappend left $p } }
+        if {![llength $left]} return
+        after 500
+    }
+    foreach p $left { catch {exec kill -KILL $p} }
+}
+
 # The prefix of the memory cap: systemd-run when the machine has it and
 # it can make a scope.
 proc gate::capPrefix {} {
@@ -163,6 +234,8 @@ proc gate::run {name need command} {
     variable logs
     variable python
     variable results
+    variable timeout
+    variable limits
     set why [missing $need]
     if {$why ne ""} {
         puts [format "skip  %-16s %s" $name $why]
@@ -172,9 +245,16 @@ proc gate::run {name need command} {
     set command [string map [list %L $logs %P $python %C [capPrefix]] $command]
     set log [file join $logs $name.log]
     set start [clock seconds]
-    set failed [shell $command $log]
+    set limit $timeout
+    if {[dict exists $limits $name]} { set limit [dict get $limits $name] }
+    set state [timed $command $log $limit]
     set secs [expr {[clock seconds] - $start}]
-    if {$failed} {
+    if {$state eq "timeout"} {
+        puts [format "FAIL  %-16s %d s   timeout after %d s" $name $secs $limit]
+        lappend results $name fail
+        return 0
+    }
+    if {$state eq "fail"} {
         puts [format "FAIL  %-16s %d s   %s" $name $secs [lastLine $log]]
         lappend results $name fail
         return 0
@@ -185,7 +265,7 @@ proc gate::run {name need command} {
 }
 
 proc gate::usage {} {
-    puts stderr "usage: gate.tcl ?--logs DIR? ?--list? ?--only A,B? ?--skip A,B? ?--cap SIZE|none? ?--python PATH? ?--stop?"
+    puts stderr "usage: gate.tcl ?--logs DIR? ?--list? ?--only A,B? ?--skip A,B? ?--cap SIZE|none? ?--python PATH? ?--stop? ?--timeout SECS?"
     return 2
 }
 
@@ -198,12 +278,13 @@ proc gate::main {argv} {
     variable stop
     variable list
     variable results
+    variable timeout
     for {set i 0} {$i < [llength $argv]} {incr i} {
         set a [lindex $argv $i]
         switch -- $a {
             --list { set list 1 }
             --stop { set stop 1 }
-            --logs - --only - --skip - --cap - --python {
+            --logs - --only - --skip - --cap - --python - --timeout {
                 if {$i + 1 >= [llength $argv]} { return [usage] }
                 set v [lindex $argv [incr i]]
                 switch -- $a {
@@ -212,6 +293,10 @@ proc gate::main {argv} {
                     --skip { set skip [split $v ,] }
                     --cap { set cap $v }
                     --python { set python $v }
+                    --timeout {
+                        if {![string is integer -strict $v] || $v < 1} { return [usage] }
+                        set timeout $v
+                    }
                 }
             }
             default { return [usage] }

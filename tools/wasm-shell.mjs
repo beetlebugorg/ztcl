@@ -203,4 +203,9 @@ const hint = (s) => s.text()[s.cursor.y + 2];
 }
 
 console.log(`${count - failed}/${count} shell checks pass`);
-process.exit(failed ? 1 : 0);
+// The exit status goes in exitCode, and the process ends when its loop
+// is empty. process.exit can hang (#1186): it joins the worker threads
+// of V8 before the isolate ends, and a background compile of Maglev on
+// one of them can wait for a garbage collection of the main thread,
+// which waits in the join.
+process.exitCode = failed ? 1 : 0;
