@@ -261,11 +261,7 @@ fn nowPlaying(it: *Interp, v: Value) Error!device.NowPlaying {
     while (i < items.len) : (i += 2) {
         const k = try it.str(items[i]);
         const val = items[i + 1];
-        if (std.mem.eql(u8, k, "title")) np.title = try it.str(val)
-        else if (std.mem.eql(u8, k, "artist")) np.artist = try it.str(val)
-        else if (std.mem.eql(u8, k, "album")) np.album = try it.str(val)
-        else if (std.mem.eql(u8, k, "duration")) np.duration = try real(it, val, "duration", 0, 1e9)
-        else return it.fail("bad key \"{s}\": must be album, artist, duration, or title", .{k});
+        if (std.mem.eql(u8, k, "title")) np.title = try it.str(val) else if (std.mem.eql(u8, k, "artist")) np.artist = try it.str(val) else if (std.mem.eql(u8, k, "album")) np.album = try it.str(val) else if (std.mem.eql(u8, k, "duration")) np.duration = try real(it, val, "duration", 0, 1e9) else return it.fail("bad key \"{s}\": must be album, artist, duration, or title", .{k});
     }
     return np;
 }
