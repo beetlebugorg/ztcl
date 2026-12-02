@@ -5351,3 +5351,76 @@ test "clock reads the zones of the build, also after the last change of a slim f
     try std.testing.expectEqualStrings("EDT", try it.str(try it.eval("clock format 1909008000 -timezone :US/Eastern -format %Z")));
     try std.testing.expectEqualStrings("1 {time zone \":Foo/Bar\" not found}", try it.str(try it.eval("list [catch {clock format 0 -timezone :Foo/Bar} m] $m")));
 }
+
+test "file copy copies a symbolic link as a link in host mode, as tclsh does" {
+    const builtin = @import("builtin");
+    if (builtin.os.tag != .linux and builtin.os.tag != .macos) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const dir = try tmpFolder(&name, "copylinks");
+    defer removeFolder(dir);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    try tcl.fsroot.setHost(&it);
+    const script = try std.fmt.allocPrint(it.alloc(),
+        \\set d {{{s}}}
+        \\file mkdir $d/outside $d/tree/sub
+        \\set f [open $d/outside/keep.txt w]; puts $f keep; close $f
+        \\file link -symbolic $d/tree/l $d/outside
+        \\file link -symbolic $d/tree/fl $d/outside/keep.txt
+        \\file link -symbolic $d/tree/sub/up $d/tree
+        \\file copy $d/tree $d/copy
+        \\file copy $d/tree/l $d/copyl
+        \\list [file type $d/copy/l] [expr {{[file readlink $d/copy/l] eq "$d/outside"}}] [file type $d/copy/fl] [file type $d/copy/sub/up] [file type $d/copyl] [llength [glob -directory $d/outside *]]
+    , .{dir});
+    try std.testing.expectEqualStrings("link 1 link link link 1", try it.str(try it.eval(script)));
+}
+
+test "file copy on Windows copies a junction as a junction to the same target, as tclsh does" {
+    const builtin = @import("builtin");
+    if (builtin.os.tag != .windows or !tcl.fsroot.supported) return error.SkipZigTest;
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    _ = WinFs.CreateDirectoryW((try WinFs.w(a, ".zig-cache")).ptr, null);
+    _ = WinFs.CreateDirectoryW((try WinFs.w(a, ".zig-cache\\tmp")).ptr, null);
+    var full: [1024]u16 = undefined;
+    const name = try std.fmt.allocPrint(a, ".zig-cache\\tmp\\ztcl-copyjunc-{d}-{d}", .{ WinFs.GetCurrentProcessId(), WinFs.GetTickCount64() });
+    const n = WinFs.GetFullPathNameW((try WinFs.w(a, name)).ptr, full.len, &full, null);
+    try std.testing.expect(n > 0 and n < full.len);
+    const base = try std.unicode.utf16LeToUtf8Alloc(a, full[0..n]);
+    const at = struct {
+        fn p(x: std.mem.Allocator, d: []const u8, rest: []const u8) ![]const u8 {
+            return std.fmt.allocPrint(x, "{s}\\{s}", .{ d, rest });
+        }
+    }.p;
+    for ([_][]const u8{ "", "outside", "tree", "tree\\sub" }) |rest| {
+        const p = if (rest.len == 0) base else try at(a, base, rest);
+        if (WinFs.CreateDirectoryW((try WinFs.w(a, p)).ptr, null) == 0) return error.TestUnexpectedResult;
+    }
+    try WinFs.writeNew(a, try at(a, base, "outside\\keep.txt"), "keep");
+    try WinFs.junction(a, try at(a, base, "tree\\j"), try at(a, base, "outside"));
+    try WinFs.junction(a, try at(a, base, "tree\\sub\\up"), try at(a, base, "tree"));
+
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    try tcl.fsroot.setHost(&it);
+    const script = try std.fmt.allocPrint(a,
+        \\set d {{{s}}}
+        \\file copy $d/tree $d/copy
+        \\file copy $d/tree/j $d/copyj
+        \\set out [list [file type $d/copy/j] [file readlink $d/copy/j] [file type $d/copy/sub/up] [file type $d/copyj] [llength [glob -directory $d/outside *]]]
+        \\file delete -force $d/copy $d/copyj $d/tree
+        \\lappend out [file exists $d/outside/keep.txt]
+    , .{base});
+    const want = try std.fmt.allocPrint(a, "link {{{s}\\outside}} link link 1 1", .{base});
+    try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
+    _ = WinFs.DeleteFileW((try WinFs.w(a, try at(a, base, "outside\\keep.txt"))).ptr);
+    _ = WinFs.RemoveDirectoryW((try WinFs.w(a, try at(a, base, "outside"))).ptr);
+    _ = WinFs.RemoveDirectoryW((try WinFs.w(a, base)).ptr);
+}
