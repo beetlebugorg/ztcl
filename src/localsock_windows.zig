@@ -521,8 +521,9 @@ test "localsock: a file that another user can write is no file of the answers" {
     defer _ = RemoveDirectoryW(wide(&wb, d) catch unreachable);
 
     // The file of `writeSecret`: a protected DACL of the user only.
-    var fb: [128]u8 = undefined;
-    const mine = try std.fmt.bufPrint(&fb, "{s}\\mine", .{d});
+    // Each path that a defer removes has a buffer of its own.
+    var mine_buf: [128]u8 = undefined;
+    const mine = try std.fmt.bufPrint(&mine_buf, "{s}\\mine", .{d});
     try writeSecret(mine, "x");
     defer remove(mine);
     try checkFile(mine);
@@ -546,6 +547,7 @@ test "localsock: a file that another user can write is no file of the answers" {
         .{ .dacl = "(A;;WD;;;WD)", .safe = false }, // Everyone changes the DACL
         .{ .dacl = "(A;;GA;;;BU)", .safe = false }, // the Users group
     };
+    var fb: [128]u8 = undefined;
     for (cases, 0..) |c, k| {
         const sddl = try std.fmt.allocPrint(std.testing.allocator, "O:{s}D:P(A;;FA;;;{s}){s}", .{ sid, sid, c.dacl });
         defer std.testing.allocator.free(sddl);
@@ -559,7 +561,8 @@ test "localsock: a file that another user can write is no file of the answers" {
         }
     }
     // A NULL DACL gives each user each right.
-    const open_path = try std.fmt.bufPrint(&fb, "{s}\\open", .{d});
+    var open_buf: [128]u8 = undefined;
+    const open_path = try std.fmt.bufPrint(&open_buf, "{s}\\open", .{d});
     const open_sddl = try std.fmt.allocPrint(std.testing.allocator, "O:{s}D:NO_ACCESS_CONTROL", .{sid});
     defer std.testing.allocator.free(open_sddl);
     try makeWithDescriptor(open_path, open_sddl);
