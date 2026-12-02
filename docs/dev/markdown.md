@@ -271,7 +271,7 @@ Each style keeps the rules of the tagged PDF, and a style cannot turn them off: 
 
 ## 6. The tests
 
-- **The spec**: each example of the CommonMark spec and of the GFM spec, with the HTML normalized as the test script of the spec does. Section 9 has a question on the license of the spec files.
+- **The spec**: each example of the CommonMark spec and of the GFM spec, with the HTML normalized as the test script of the spec does. Section 9 has the decision on the license of the spec files.
 - **The events**: for each example, the events give the same HTML as `html`, each `enter` has its `exit`, and each range is inside the source and in order.
 - **Fuzz**: `zig build fuzz-markdown` with the fuzzer of `std.testing`. The invariants: no crash and no leak, the events are balanced, the time is linear, and a new read after a random edit gives the events of a full read.
 - **Limits**: tests of the compute limit, the memory limit, and the nesting limit, each with its error.
@@ -341,11 +341,10 @@ Flight Manual needs a release of ztcl with `ztcl::markdown`. Stage 5 starts with
 
 ## 9. Decisions
 
-The owner decided on 2026-12-02: the PDF is tagged and fully accessible (PDF/UA), and Flight Manual has the built-in PDF styles of section 5.5. These are open:
+The owner decided on 2026-12-02: the PDF is tagged and fully accessible (PDF/UA), and Flight Manual has the built-in PDF styles of section 5.5. The owner also approved `spec.txt` of the CommonMark spec in the ztcl repository: it is under CC BY-SA 4.0 (the LICENSE file of the spec repository), it stays unchanged as test data in a folder of its own with its credit in `docs/references/`, and rule 7 gets this exception, as for the headers of Tcl, in the PR of stage 1. The reader follows the rules of the spec in code of its own and copies no text of the spec. These are open:
 
-1. **The spec files.** The LICENSE file of the repository of the CommonMark spec puts `spec.txt` under CC BY-SA 4.0, and its test scripts under a BSD license. The reader follows the rules of the spec in code of its own, so the code copies no text of the spec. The tests need the examples of `spec.txt`. The proposal: keep `spec.txt` with no change as test data in a folder of its own, with its license and its credit in `docs/references/`, and add this exception to rule 7, as for the headers of Tcl. The share-alike term applies to a changed copy, and the file stays unchanged. The other choice is to fetch the file in CI only, and then the spec tests need the network.
-2. **Past the nesting limit**: the error `ZTCL MARKDOWN NESTING`, or the deeper part as text, as some readers do.
-3. **The form of the site file**: the key and value lines of `ztcl.project` (this page), or a Tcl dict.
-4. **The templates**: slots with no logic (this page), or templates in Tcl with `subst` in a child interpreter with no capability.
-5. **One name for the site and the PDF**: the coordinator reads the owner's decision so that one style name selects both the theme of the site and the style of the PDF (`style ztcl` gives the ztcl site and the ztcl PDF). The other reading: two keys, `theme` and `pdf-style`, as this page has them. With one name, the `1950s` and `modern` styles also need a theme of the site each.
-6. **A difference of markdown-it-py from the spec** in the diff of a move: the owner decides each case (section 5.3).
+1. **Past the nesting limit**: the error `ZTCL MARKDOWN NESTING`, or the deeper part as text, as some readers do.
+2. **The form of the site file**: the key and value lines of `ztcl.project` (this page), or a Tcl dict.
+3. **The templates**: slots with no logic (this page), or templates in Tcl with `subst` in a child interpreter with no capability.
+4. **One name for the site and the PDF**: the coordinator reads the owner's decision so that one style name selects both the theme of the site and the style of the PDF (`style ztcl` gives the ztcl site and the ztcl PDF). The other reading: two keys, `theme` and `pdf-style`, as this page has them. With one name, the `1950s` and `modern` styles also need a theme of the site each.
+5. **A difference of markdown-it-py from the spec** in the diff of a move: the owner decides each case (section 5.3).
