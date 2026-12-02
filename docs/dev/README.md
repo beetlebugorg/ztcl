@@ -14,7 +14,7 @@ These files are the plans, the task lists, the reviews, and the test results of 
 | [jit.md](jit.md), [jit-review.md](jit-review.md), [jit-tasks/](jit-tasks/README.md) | The JIT plan, its results, the review checklist, and the tasks. |
 | [perf-review.md](perf-review.md) | A performance review: the slow paths, with a measure and a proposed change for each one. |
 | [perf-ideas.md](perf-ideas.md) | 12 ranked performance ideas with their measures, designs, risks, and checks. The scripts are in `bench/ideas/`. |
-| [wasm-size.md](wasm-size.md) | The bytes of `ztcl.wasm` for each group of functions, and 8 ranked changes that make the download smaller. |
+| [wasm-size.md](wasm-size.md) | The bytes of `ztcl.wasm` for each group of functions, and 8 ranked changes that make the download smaller. The size of each part of `ztcl-host.wasm` (#1261). |
 | [interp-spike.md](interp-spike.md) | The profile of the bytecode loop, and the measures of two superinstruction experiments (#130). |
 | [stdlib.md](stdlib.md), [stdlib-tasks/](stdlib-tasks/README.md) | The plan of the built-in modules, and the tasks. |
 | [init-and-packages.md](init-and-packages.md) | The design of `ztcl init` and `ztk init`, the project file `ztcl.project`, and dependencies from code hosts: paths, versions, the lock, the fetch, and the security rules. |

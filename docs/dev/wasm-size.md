@@ -267,3 +267,101 @@ The zone data and the encodings are not in the module today. `docs/dev/stdlib.md
 - `web/ztcl.mjs` does not call the exports `ztcl_compute_left` and `ztcl_set_gc_stress`. They are small. An explicit export list in `build.zig` in place of `rdynamic = true` makes the list a decision, and saves no bytes today.
 - Tail calls: the module does not have the feature. `vm.exec` uses a labeled switch, so the feature can change the two forms of `exec` (54,716 bytes). Not measured. The support in browsers must be checked first: I did not check it.
 - 13,329 zero bytes are in runs of 64 bytes or more. A segment that leaves them out saves those bytes in the file, and almost no bytes after compression.
+
+## `ztcl-host.wasm` by part (#1261)
+
+The first step of #1261: the size of each part of `ztcl-host.wasm`, the library with the `dom` commands, before a small build for a page script. This section changes no code of the library.
+
+### Method
+
+- Date: 2026-12-02. Commit: `7024a771`. Zig 0.17.0, `zig build wasm-host` (ReleaseSmall, wasm32-freestanding). The shipped file has 2,590,700 bytes, 887,187 with `gzip -9`.
+- `zig build wasm-host -Dwasm-names=true` builds the same library with its name section. It has the same 2,671 functions and the same data segments. Ten bodies differ by a few bytes (89 bytes in all), and 1,447 bytes of the data differ.
+- `tools/wasm-size.py FILE --parts --same STRIPPED` prints the tables below. `--same` checks the two builds first.
+- A part is a list of groups (the first part of a function name: the source file of ztcl, or the first namespace of a library), in `PARTS` of the tool.
+- The data is one segment of 753,832 bytes. Its parts are an estimate. The tool decodes each function and uses each address of the segment that the code uses (an `i32.const`, or the offset of a load or a store) as a start. A slice in the data (an address and a length) is a start too. The bytes from a start to the next go to the part of the code that uses the start. A range of 512 bytes or more that is mostly printable goes to the row of texts.
+
+```sh
+zig build wasm-host
+zig build wasm-host -Dwasm-names=true --prefix zig-out-names
+python3 -I tools/wasm-size.py zig-out-names/lib/ztcl-host.wasm --parts --same zig-out/lib/ztcl-host.wasm
+```
+
+### Code and data of each part
+
+| Part | Functions | Code | Code, gzip -9 | Data (estimate) | Data, gzip -9 |
+|---|---|---|---|---|---|
+| module vt (libghostty-vt) | 377 | 274,551 | 110,315 | 157,505 | 20,808 |
+| core commands | 271 | 341,655 | 116,994 | 23,490 | 6,975 |
+| texts: embedded Tcl scripts, help, and messages of 512 bytes or more | 0 | 0 | 0 | 299,757 | 79,706 |
+| interpreter core | 372 | 185,677 | 63,798 | 12,940 | 4,856 |
+| device groups (ztcl::device and the sensors) | 84 | 99,727 | 34,841 | 38,089 | 3,975 |
+| Zig std: tables and heap | 603 | 125,295 | 44,511 | 8,178 | 1,197 |
+| module markdown | 72 | 55,741 | 24,822 | 56,629 | 24,229 |
+| module json | 57 | 91,651 | 33,108 | 13,165 | 11,313 |
+| bytecode loop and compiler | 65 | 104,227 | 40,453 | 490 | 165 |
+| expr and math | 160 | 78,136 | 24,175 | 3,181 | 1,417 |
+| TclOO | 63 | 70,560 | 25,277 | 4,452 | 1,708 |
+| DOM, events, and the entry points | 68 | 64,686 | 22,896 | 2,578 | 1,012 |
+| module tui | 53 | 58,307 | 22,028 | 3,718 | 1,800 |
+| Zig std: fmt (float print and parse) | 90 | 26,851 | 8,061 | 19,679 | 15,974 |
+| modules: tensor, text, hello | 21 | 20,440 | 7,782 | 25,314 | 6,929 |
+| clock | 46 | 39,365 | 17,323 | 3,515 | 1,626 |
+| (used by more than one part) | 0 | 0 | 0 | 42,387 | 6,504 |
+| regexp | 47 | 38,158 | 16,672 | 2,368 | 1,163 |
+| point procs and noise | 35 | 33,644 | 10,915 | 6,143 | 1,475 |
+| module crypto | 34 | 29,659 | 10,074 | 3,016 | 2,414 |
+| meters | 14 | 27,748 | 11,088 | 1,963 | 834 |
+| files and channels of the wasm build | 34 | 24,210 | 9,136 | 1,587 | 815 |
+| compiler_rt | 28 | 10,196 | 4,995 | 11,048 | 9,007 |
+| Unicode | 25 | 3,814 | 1,643 | 11,110 | 1,645 |
+| format and scan | 10 | 10,599 | 5,333 | 445 | 304 |
+| Web IDL bridge (web::) | 17 | 8,673 | 3,055 | 680 | 255 |
+| other | 25 | 3,252 | 1,659 | 405 | 241 |
+| All | 2671 | 1,826,822 | 672,500 | 753,832 | 205,208 |
+
+The code is 1,826,822 bytes (672,500 with gzip), and the data 753,832 bytes (205,208 with gzip). The rest of the file (types, imports, exports, the table, and the headers) is 10,046 bytes.
+
+### The largest texts
+
+| The largest texts (first line) | Bytes | gzip -9 |
+|---|---|---|
+| # The module ztcl::code: tools to read, search, edit, and test a source | 56,790 | 15,413 |
+| # The module ztcl::code::claude: a harness that runs Claude Code in an | 43,293 | 13,320 |
+| # The http package 2.9.8: the client side of HTTP/1.1, as the manual | 35,820 | 8,730 |
+| # The module ztcl::agent (ztcl#216): an LLM agent loop in an isolated | 30,075 | 6,989 |
+| # The library commands of Tcl for an interpreter with the capability | 29,702 | 8,119 |
+| # The safe package 0.10: the Safe Base of Tcl, as the manual page | 19,755 | 5,187 |
+| # The msgcat package 1.6.1, as the manual page msgcat.n of Tcl 8.6 | 16,110 | 3,850 |
+| # The opt package 0.4.9: the argument parser of the Tcl library, with | 13,478 | 3,624 |
+| # The commands web::bluetooth:: (#251): Web Bluetooth through the | 8,832 | 2,176 |
+| AAABACADAEAFAGAHAIAJAKALAMANAOAPAQARASATAUAVAWAXAYAZAaAbAcAdAeAfAgAhAiAjAkAlAmAn | 8,192 | 6,208 |
+| # The http package 1.0: the first HTTP client of Tcl, with the global | 7,770 | 2,424 |
+| # The commands web::usb:: (#251): WebUSB through the bridge of web::. A | 6,883 | 1,895 |
+| # The commands web::midi:: (#251): Web MIDI through the bridge of | 5,347 | 1,701 |
+| # The commands web::gamepad:: (#251): the Gamepad API through the bridge | 4,748 | 1,570 |
+| # The commands web::hid:: (#251): WebHID through the bridge of web::. A | 4,255 | 1,222 |
+|---|---|---|
+
+The texts are 299,757 bytes, 79,706 with gzip: 40 % of the data. The Tcl files of the modules `code` and `agent`, of the packages of the Tcl library (`http`, `safe`, `msgcat`, `opt`), and of the groups of `web::` are in the library.
+
+### Generic functions
+
+| Generic function (the parameters as `(...)`) | Copies | Code |
+|---|---|---|
+| `array_list.Aligned(...).append` | 24 | 6,790 |
+| `array_hash_map.Custom(...).put` | 2 | 4,626 |
+| `hash_map.Custom(...).put` | 4 | 4,501 |
+| `hash_map.Custom(...).getOrPutContext` | 3 | 3,355 |
+| `json.walk_wasm.Walk(...).number` | 2 | 2,497 |
+| `array_hash_map.Custom(...).orderedRemove` | 2 | 2,252 |
+| `json.walk_wasm.Walk(...).string` | 2 | 1,898 |
+| `array_list.Aligned(...).ensureTotalCapacity` | 7 | 1,852 |
+
+Generic copies are a small part: the 8 largest are under 28 KB of code together.
+
+### What the numbers show
+
+- A page script with the interpreter, `dom`, `event`, and `json` needs: the interpreter core, the core commands, the bytecode loop, `expr`, the files of the wasm build, the DOM part, the Zig std, and `json`. That is about 1,063 KB of code and 97 KB of data before any change in them, and the texts that they use, such as the library commands of Tcl (29,702).
+- The largest parts a page does not need: `ztcl::vt` (274,551 code and 157,505 data), the device groups (99,727 and 38,089), `markdown` (55,741 and 56,629), `tui` (58,307), TclOO (70,560), the meters, `crypto`, the point procs, and the texts of `code`, `agent`, the Tcl library packages, and the groups of `web::` (about 250 KB).
+- `clock` (39,365) and `regexp` (38,158) are small next to these.
+- The next step of #1261 measures the build of a page script with these parts left out.
