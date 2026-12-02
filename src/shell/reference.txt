@@ -1702,8 +1702,8 @@ does: Reads Markdown (CommonMark 0.31.2 with the GFM extensions) and gives its H
 ex: llength [ztcl::markdown events "*a*"] => 7
 ex: lindex [ztcl::markdown events "a &amp; b"] 2 => text 0 9 {a & b}
 sub: ztcl::markdown html TEXT ?-gfm VALUE? ?-html escape|keep? ?-ids BOOLEAN? ?-fence CMD? ?-link CMD? ?-heading CMD? | Gives the HTML of a Markdown text.
-sub: ztcl::markdown events TEXT ?-gfm VALUE? ?-positions bytes|lines? ?-ids BOOLEAN? | Gives the blocks and the inlines of a Markdown text as a flat list of events.
-sub: ztcl::markdown tree TEXT ?-gfm VALUE? ?-positions bytes|lines? ?-ids BOOLEAN? | Gives the blocks and the inlines of a Markdown text as nested lists.
+sub: ztcl::markdown events TEXT ?-gfm VALUE? ?-positions chars|bytes|lines? ?-ids BOOLEAN? | Gives the blocks and the inlines of a Markdown text as a flat list of events.
+sub: ztcl::markdown tree TEXT ?-gfm VALUE? ?-positions chars|bytes|lines? ?-ids BOOLEAN? | Gives the blocks and the inlines of a Markdown text as nested lists.
 == ztcl::meter
 syn: ztcl::meter SUBCOMMAND ?ARG ...?
 does: Counts the compute units, the time, the memory, and the I/O of threads and child interpreters.
