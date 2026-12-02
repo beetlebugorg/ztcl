@@ -261,8 +261,44 @@ fn drainMac(it: *Interp, w: *Watcher) Error!void {
     }
 }
 
-fn changes(it: *Interp, w: *Watcher) Error!Value {
+/// The longest wait of `changes -wait`.
+const max_wait_ms = 10_000;
+/// The time with no new change after which `changes -wait` gives the
+/// changes.
+const settle_ms = 50;
+
+/// A sleep of `ms` milliseconds for the loop of `changes -wait`.
+fn napMs(ms: u32) void {
+    if (comptime on_win) return @import("sys_windows.zig").sleepMs(ms);
+    if (comptime on_mac) {
+        const ts: std.c.timespec = .{ .sec = 0, .nsec = @as(isize, ms) * std.time.ns_per_ms };
+        _ = std.c.nanosleep(&ts, null);
+        return;
+    }
+    if (comptime builtin.os.tag == .linux) @import("proc.zig").sleepMs(@intCast(ms));
+}
+
+fn changes(it: *Interp, w: *Watcher, wait_ms: u32) Error!Value {
     try drain(it, w);
+    // With -wait, the read goes on until a change arrives and then until
+    // no new change comes for `settle_ms`, or until the time ends.
+    // FSEvents gives a change of macOS some time after the write, and the
+    // events of one write can come in parts.
+    if (wait_ms > 0) {
+        const meter = @import("meter.zig");
+        const end = meter.monoNs() + @as(u64, wait_ms) * std.time.ns_per_ms;
+        var count = w.changes.items.len;
+        var quiet_since = meter.monoNs();
+        while (meter.monoNs() < end) {
+            if (count > 0 and meter.monoNs() - quiet_since >= settle_ms * std.time.ns_per_ms) break;
+            napMs(5);
+            try drain(it, w);
+            if (w.changes.items.len != count) {
+                count = w.changes.items.len;
+                quiet_since = meter.monoNs();
+            }
+        }
+    }
     var out: std.ArrayList(Value) = .empty;
     for (w.changes.items) |c| {
         var pair = [2]Value{ .{ .str = @tagName(c.kind) }, .{ .str = c.path } };
@@ -282,9 +318,19 @@ fn cmdWatch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const known = std.mem.eql(u8, sub, "changes") or std.mem.eql(u8, sub, "fd") or std.mem.eql(u8, sub, "remove");
     if (!known) return it.failWord("TCL LOOKUP SUBCOMMAND", sub, "unknown subcommand \"{s}\": must be add, changes, fd, or remove", .{sub});
     if (comptime !supported) return it.failCode("ZTCL WATCH HANDLE", "can not find watcher named \"{s}\"", .{if (argv.len > 2) try it.str(argv[2]) else ""});
-    if (argv.len != 3) return it.wrongArgs("ztcl::watch changes|fd|remove watcher");
+    if (std.mem.eql(u8, sub, "changes") and argv.len == 5) {
+        const opt = try it.str(argv[2]);
+        if (!std.mem.eql(u8, opt, "-wait")) return it.failWord("TCL LOOKUP OPTION", opt, "bad option \"{s}\": must be -wait", .{opt});
+        const ms = try it.int(argv[3]);
+        if (ms < 0 or ms > max_wait_ms) return it.failCode("ZTCL WATCH WAIT", "expected a time from 0 to {d} ms but got \"{d}\"", .{ max_wait_ms, ms });
+        return changes(it, try find(it, argv[4]), @intCast(ms));
+    }
+    if (argv.len != 3) {
+        if (std.mem.eql(u8, sub, "changes")) return it.wrongArgs("ztcl::watch changes ?-wait ms? watcher");
+        return it.wrongArgs("ztcl::watch changes|fd|remove watcher");
+    }
     const w = try find(it, argv[2]);
-    if (std.mem.eql(u8, sub, "changes")) return changes(it, w);
+    if (std.mem.eql(u8, sub, "changes")) return changes(it, w, 0);
     if (std.mem.eql(u8, sub, "fd")) return .{ .int = if (comptime on_win) @intCast(w.win.waitHandle()) else w.fd };
     if (std.mem.eql(u8, sub, "remove")) {
         closeOne(it, w);

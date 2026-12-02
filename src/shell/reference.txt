@@ -1952,6 +1952,6 @@ sub: ztcl::wasm jit ?BOOLEAN? | Reads or sets the use of the JIT tier.
 syn: ztcl::watch SUBCOMMAND ?ARG ...?
 does: Gives the changes below a folder: the files and the folders that a program makes, changes, deletes, or moves.
 sub: ztcl::watch add ?-recursive? PATH | Starts a watch of a folder and gives its handle.
-sub: ztcl::watch changes WATCHER | Gives the events that wait, as a list of pairs of a kind and a path.
+sub: ztcl::watch changes ?-wait MS? WATCHER | Gives the events that wait, as a list of pairs of a kind and a path.
 sub: ztcl::watch fd WATCHER | Gives the descriptor that an embedder can wait on.
 sub: ztcl::watch remove WATCHER | Stops a watch.

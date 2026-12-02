@@ -24,7 +24,7 @@ command ztcl::watch {
         file mkdir site
         set w [ztcl::watch add site]
         set f [open site/index.html w]; puts $f hello; close $f
-        set c [ztcl::watch changes $w]
+        set c [ztcl::watch changes -wait 2000 $w]
         ztcl::watch remove $w
         set c
     } {{created /site/index.html}}
@@ -55,7 +55,7 @@ command ztcl::watch {
             set w [ztcl::watch add d]
             file mkdir d/sub
             set f [open d/sub/x w]; close $f
-            ztcl::watch changes $w
+            ztcl::watch changes -wait 2000 $w
         } {{created /d/sub}}
         error {ztcl::watch add nosuch} {couldn't watch the folder: no such file or directory} {POSIX ENOENT {no such file or directory}}
         error {
@@ -75,7 +75,7 @@ command ztcl::watch {
                 set f [open site/a.txt w]; puts $f 1; close $f
                 set f [open site/a.txt a]; puts $f 2; close $f
                 file mkdir site/css
-                ztcl::watch changes $w
+                ztcl::watch changes -wait 2000 $w
             } {{created /site/a.txt} {created /site/css}}
             error {
                 file mkdir d
@@ -85,7 +85,7 @@ command ztcl::watch {
     }
 
     subcommand changes {
-        synopsis {ztcl::watch changes WATCHER}
+        synopsis {ztcl::watch changes ?-wait MS? WATCHER}
         summary {Gives the events that wait, as a list of pairs of a kind and a path.}
         description {
             Reads the events that wait, with no block, and gives a list of pairs `KIND PATH`. Then the list of the watch is empty. KIND is one of:
@@ -98,7 +98,7 @@ command ztcl::watch {
 
             The events of one path merge into one pair, in the order of the first event of each path. A create and then a change stay `created`, and a later delete or move replaces the kind. More than 4,096 pairs, or an overflow of the queue of the system, give the pair `{overflow /}`.
 
-            With a root folder a path starts at the root, as `/site/index.html`, and in host mode a path is a path of the host. On macOS a change comes some milliseconds after it, so `changes` right after a write can give no pair yet, and a script that waits for a change calls `changes` again or waits on `fd`.
+            With a root folder a path starts at the root, as `/site/index.html`, and in host mode a path is a path of the host. On macOS a change comes some milliseconds after it, so `changes` right after a write can give no pair yet: a script that waits for a change gives `-wait`, calls `changes` again, or waits on `fd`.
         }
         returns {A list of pairs of a kind and a path.}
         see {{ztcl::watch add} {ztcl::watch fd}}
@@ -106,25 +106,45 @@ command ztcl::watch {
             type handle
             summary {A handle from `add`.}
         }
+        option -wait {
+            type integer
+            summary {Waits at most MS milliseconds, from 0 to 10,000, for a change.}
+            description {
+                With no change waiting, `changes` reads again until a change comes, and then until no new change comes for 50 ms, so the changes of one step of a program come in one list. With no change in MS, it gives an empty list. A script with no event loop uses it after a step that changes files, so it gets the same pairs on each system.
+            }
+            example {
+                file mkdir d
+                set w [ztcl::watch add d]
+                ztcl::watch changes -wait 50 $w
+            } {}
+            error {
+                file mkdir d
+                ztcl::watch changes -wait 20000 [ztcl::watch add d]
+            } {expected a time from 0 to 10000 ms but got "20000"} {ZTCL WATCH WAIT}
+            error {
+                file mkdir d
+                ztcl::watch changes -soon 1 [ztcl::watch add d]
+            } {bad option "-soon": must be -wait} {TCL LOOKUP OPTION -soon}
+        }
         example {
             file mkdir d
             set w [ztcl::watch add d]
             set f [open d/a.txt w]; puts $f 1; close $f
-            set a [ztcl::watch changes $w]
+            set a [ztcl::watch changes -wait 2000 $w]
             set f [open d/a.txt w]; puts $f 2; close $f
-            set b [ztcl::watch changes $w]
+            set b [ztcl::watch changes -wait 2000 $w]
             file delete d/a.txt
-            list $a $b [ztcl::watch changes $w] [ztcl::watch changes $w]
+            list $a $b [ztcl::watch changes -wait 2000 $w] [ztcl::watch changes $w]
         } {{{created /d/a.txt}} {{modified /d/a.txt}} {{deleted /d/a.txt}} {}}
         example {
             file mkdir d
             set w [ztcl::watch add d]
             set f [open d/c w]; close $f
             file delete d/c
-            ztcl::watch changes $w
+            ztcl::watch changes -wait 2000 $w
         } {{deleted /d/c}}
         error {ztcl::watch changes watch9} {can not find watcher named "watch9"} {ZTCL WATCH HANDLE}
-        error {ztcl::watch changes} {wrong # args: should be "ztcl::watch changes|fd|remove watcher"} {TCL WRONGARGS}
+        error {ztcl::watch changes} {wrong # args: should be "ztcl::watch changes ?-wait ms? watcher"} {TCL WRONGARGS}
     }
 
     subcommand fd {

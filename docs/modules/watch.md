@@ -12,7 +12,7 @@ set w [ztcl::watch add site]
 set f [open site/index.html w]
 puts $f hello
 close $f
-puts [ztcl::watch changes $w]
+puts [ztcl::watch changes -wait 2000 $w]
 ztcl::watch remove $w
 ```
 
@@ -24,7 +24,7 @@ ztcl::watch remove $w
 
 ```tcl
 ztcl::watch add ?-recursive? PATH
-ztcl::watch changes W
+ztcl::watch changes ?-wait MS? W
 ztcl::watch fd W
 ztcl::watch remove W
 ```
@@ -48,7 +48,7 @@ On Linux, each watch is an inotify descriptor. On macOS, each watch is an FSEven
 ### changes
 
 ```tcl
-ztcl::watch changes W
+ztcl::watch changes ?-wait MS? W
 ```
 
 Reads the events that wait, with no block, and gives a list of pairs `KIND PATH`. Then the list of the watch is empty. `KIND` is one of:
@@ -65,6 +65,8 @@ The events of one path merge into one pair, in the order of the first event of e
 
 With a root folder, a path starts at the root, as `/site/index.html`. In host mode, a path is a path of the host.
 
+On macOS a change comes some milliseconds after the write. `-wait MS` waits at most MS milliseconds, from 0 to 10,000, for a change, and then until no new change comes for 50 ms, so the changes of one step of a program come in one list on each system. With no change in MS, it gives an empty list.
+
 <!-- run: --root . --allow file,channels -->
 ```tcl
 file mkdir site
@@ -72,9 +74,9 @@ set w [ztcl::watch add -recursive site]
 set f [open site/a.txt w]; puts $f 1; close $f
 set f [open site/a.txt a]; puts $f 2; close $f
 file mkdir site/css
-puts [ztcl::watch changes $w]
+puts [ztcl::watch changes -wait 2000 $w]
 file delete site/a.txt
-puts [ztcl::watch changes $w]
+puts [ztcl::watch changes -wait 2000 $w]
 puts [llength [ztcl::watch changes $w]]
 ```
 
