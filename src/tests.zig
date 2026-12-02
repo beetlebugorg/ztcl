@@ -4428,6 +4428,13 @@ test "Tcl 8.6: a name in namespace eval skips a global that unset removed, and f
     try std.testing.expectEqualStrings("G 0", try it.str(try it.eval("namespace eval ::p {set x 1; unset x}; set ::x G; list [namespace eval ::p {set x}] [info exists ::p::x]")));
     // In a proc, with the compiled form.
     try std.testing.expectEqualStrings("0 1 0 1", try it.str(try it.eval("proc q {} {set ::y 1; unset ::y; namespace eval ::r {set y 2}; list [info exists ::y] [info exists ::r::y]}; concat [q] [q]")));
+    // A link in the namespace wins over the global, even when its target
+    // has no value: the variable of an object (oo-20.14), upvar 0, and
+    // namespace upvar.
+    try std.testing.expectEqualStrings("ok", try it.str(try it.eval("oo::object create lo; oo::objdefine lo export variable; namespace eval ::l1 {lo variable x; set x ok}; set x bad; namespace eval ::l2 {lo variable x; set x}")));
+    try std.testing.expectEqualStrings("gy in3", try it.str(try it.eval("set y gy; namespace eval ::l3 {upvar 0 ::l3::q y; set y in3}; list $y [set ::l3::q]")));
+    try std.testing.expectEqualStrings("gz in4", try it.str(try it.eval("set z gz; namespace eval ::l5 {}; namespace eval ::l4 {namespace upvar ::l5 w z; set z in4}; list $z [set ::l5::w]")));
+    try std.testing.expectEqualStrings("0 ::l7::u", try it.str(try it.eval("set u gu; namespace eval ::l7 {upvar #0 ::l7::t u}; namespace eval ::l7 {list [info exists u] [namespace which -variable u]}")));
 }
 
 test "file type and file lstat of a symbolic link in host mode give the link, as in tclsh" {

@@ -3556,10 +3556,14 @@ pub const Interp = struct {
     /// The global variable `name` when it exists in Tcl: a cell with a
     /// value, or one that `variable` declared. The cell of an unset
     /// variable stays in the global frame, and Tcl 8.6 skips it in the
-    /// lookup of a name in a namespace (ztcl#1237).
+    /// lookup of a name in a namespace (ztcl#1237). A link that
+    /// `upvar`, `namespace upvar`, `global`, or the `variable` of an
+    /// object made exists in Tcl even when its target has no value.
     pub fn liveGlobal(it: *Interp, comptime keep: bool, name: []const u8) ?*Var {
-        const c = it.lookupIn(keep, &it.global, name) orelse return null;
-        if (c.v == .undef and !it.declared.contains(name)) return null;
+        const i = it.global.find(it.alloc(), name) orelse return null;
+        const entry = it.global.vars.items[i].cell;
+        const c = if (keep) entry.target() else entry.settle();
+        if (entry.v != .link and c.v == .undef and !it.declared.contains(name)) return null;
         return c;
     }
 
