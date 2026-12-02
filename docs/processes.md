@@ -22,6 +22,8 @@ ztcl --allow exec,channels --exec-allow git,sort --exec-env PATH=/usr/bin:/bin -
 
 The commands `exec` and `pid` exist only with the capability `exec`. `open "|cmd"` also needs `channels`. `file` does not turn on `exec`, and a child interp has `exec` only when its parent has it. `exec` includes `env`: the script has the array `env`, and each program gets the environment of the user. A program reads that environment already, so the array adds no power. `env` alone gives the array and starts no program.
 
+> A script that uses the global name `env` for its own variable, such as `set env [list TERM xterm]`, stops with `can't set "env": variable is array` when it gets `exec` or `env`, as in tclsh. Give the variable another name, or make it local to a proc.
+
 The embedder sets `Interp.exec_host`. The runner has a flag for each field:
 
 | Field | Runner | Meaning |

@@ -24,8 +24,8 @@ set dir [file join [pwd] .zig-cache allow-tui-[pid]]
 file delete -force $dir
 file mkdir [file join $dir home] [file join $dir data]
 set home [file join $dir home]
-set env [list TERM xterm-256color HOME $home USERPROFILE $home]
-if {[info exists ::env(SystemRoot)]} { lappend env SystemRoot $::env(SystemRoot) }
+set penv [list TERM xterm-256color HOME $home USERPROFILE $home]
+if {[info exists ::env(SystemRoot)]} { lappend penv SystemRoot $::env(SystemRoot) }
 
 proc write {name text} {
     set f [open [file join $::dir $name] w]
@@ -53,7 +53,7 @@ proc prun {keys {flags {}}} {
 }
 proc drive {cmd where keys pre} {
     set ::vt [ztcl::vt new -size {400 24}]
-    set t [ztcl::pty spawn -size {400 24} -cwd $where -env $::env -- {*}$cmd]
+    set t [ztcl::pty spawn -size {400 24} -cwd $where -env $::penv -- {*}$cmd]
     fconfigure $t -blocking 0 -encoding utf-8 -translation lf
     if {$pre ne ""} {
         puts -nonewline $t $pre
