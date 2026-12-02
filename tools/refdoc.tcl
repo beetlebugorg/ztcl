@@ -24,6 +24,15 @@
 #                        each Tcl release of the settings, and compares
 #                        the result, the output, the message, and the
 #                        -errorcode.
+#   looks FILE           writes the pictures of the entries (`look`) as a
+#                        Tcl list, one dict for each: the file name, the
+#                        widget, the option or the state, the value, and
+#                        the options of `-with`. A program of the widgets
+#                        (tools/ref-looks.tcl of ztk) draws them.
+#   widgets FILE         writes each widget entry as a Tcl list: its name
+#                        and the names of its options, for a check of the
+#                        options of the real widget (tools/ref-coverage.tcl
+#                        of ztk).
 #   pages FILE           writes the pages of the entries as JSON: the
 #                        folder, the title, the meta description, the
 #                        JSON-LD, and the HTML body of each page. A link
@@ -62,13 +71,14 @@ namespace eval refdoc {
         see list names list flags list values list
         optional flag repeats flag
         example special error special choice special
+        look special binding special event special state special
     }
     # The keys of each kind of node. A key in REQUIRED must be there.
     variable ALLOWED
     array set ALLOWED {
-        command {area kind since setup synopsis summary description returns tcl capability flags cost names page see release difference noerrors argument option example error subcommand}
+        command {area kind since setup synopsis summary description returns tcl capability flags cost names page see release difference noerrors argument option example error subcommand look binding event state}
         subcommand {since synopsis summary description returns tcl capability flags cost see release difference noerrors argument option example error}
-        option {value type default values choice summary description since tcl see noerrors dbname dbclass example error}
+        option {value type default values choice summary description since tcl see noerrors dbname dbclass example error look}
         argument {type summary description default optional repeats values choice}
     }
     variable REQUIRED
@@ -79,7 +89,7 @@ namespace eval refdoc {
         argument {type summary}
     }
     # The plural name of each child list in a node.
-    variable CHILD {subcommand subs option options argument args example examples error errors choice choices}
+    variable CHILD {subcommand subs option options argument args example examples error errors choice choices look looks binding bindings event events state states}
 
     variable N
     variable stack {}
@@ -217,6 +227,8 @@ proc refdoc::decl {key args} {
                 example { set pos {code result}; set opts {-output -tcl -note} }
                 error { set pos {code message errorcode}; set opts {-tcl -note} }
                 choice { set pos {name summary}; set opts {-tcl} }
+                look { set pos {values}; set opts {-with -note} }
+                binding - event - state { set pos {name summary}; set opts {} }
             }
             if {[llength $args] < [llength $pos] || ([llength $args] - [llength $pos]) % 2} {
                 error "wrong # args: should be \"$key [string toupper [join $pos { }]] ?OPTION VALUE ...?\""
@@ -752,6 +764,7 @@ proc refdoc::arguments_html {t} {
 # The table of the options, and a section for each option with its
 # anchor (#-nocase), its description, its examples, and its errors.
 proc refdoc::options_html {t widget} {
+    set widget_name [expr {$widget ? [get $t name] : ""}]
     set opts [get $t options]
     if {![llength $opts]} { return "" }
     set db $widget
@@ -768,6 +781,7 @@ proc refdoc::options_html {t widget} {
         set value [expr {[has $o value] ? " [esc [get $o value]]" : ""}]
         set body "<h3 id=\"[esc $name]\"><code>[esc $name]$value</code>$t</h3>"
         append body "<p class=\"ref-lead\">[inline [get $o summary]]</p>" [blocks [get $o description]] [values_html $o]
+        append body [looks_html $widget_name $o]
         append body [examples_html [get $o examples] example] [examples_html [get $o errors] error]
         if {![llength [get $o errors]] && [has $o noerrors]} { append body [blocks [get $o noerrors]] }
         if {[llength [get $o see]]} {
@@ -778,6 +792,102 @@ proc refdoc::options_html {t widget} {
         append parts "<section class=\"ref-opt\">$body</section>"
     }
     return "<h2 id=\"options\">Options</h2><div class=\"table\"><table class=\"ref-opts\"><thead><tr>$head</tr></thead><tbody>$rows</tbody></table></div>$parts"
+}
+
+# The pictures of a widget (`look`): a row for each look of an option or
+# of the states of the widget. A picture is the file NAME-light.png with
+# NAME-dark.png for the dark color scheme, in the folder of the looks of
+# the site; the site build gives each its size. ID is the node of the
+# option, or of the widget for its states (the files states-K-I, since
+# an option -state has the files state-K-I).
+proc refdoc::look_files {widget id} {
+    set out {}
+    set base [slug $widget]
+    set what [expr {[get $id node] eq "option" ? [slug [get $id name]] : "states"}]
+    set k 0
+    foreach l [get $id looks] {
+        set i 0
+        foreach v [dict get $l values] {
+            lappend out [list $l $v "$base/$what-$k-$i"]
+            incr i
+        }
+        incr k
+    }
+    return $out
+}
+
+proc refdoc::looks_html {widget id} {
+    if {$widget eq "" || ![llength [get $id looks]]} { return "" }
+    set option [expr {[get $id node] eq "option" ? [get $id name] : ""}]
+    set out {}
+    set row {}
+    set last {}
+    foreach f [look_files $widget $id] {
+        lassign $f l v file
+        if {$last ne "" && $l ne $last} {
+            append out [look_row $row $last]
+            set row {}
+        }
+        set last $l
+        set with [expr {[dict exists $l with] ? [dict get $l with] : ""}]
+        set label [expr {$option ne "" ? "$option [list $v]" : ($v eq "" ? "no state flag" : "state $v")}]
+        set alt "$widget with [expr {$with ne "" ? "[join $with { }] and " : ""}]$label"
+        lappend row "<span class=\"ref-look-cell\"><picture><source srcset=\"refdoc-look:[esc $file]-dark.png\" media=\"(prefers-color-scheme: dark)\"><img src=\"refdoc-look:[esc $file]-light.png\" alt=\"[esc $alt]\"></picture><code>[esc $label]</code></span>"
+    }
+    if {[llength $row]} { append out [look_row $row $last] }
+    return $out
+}
+
+proc refdoc::look_row {cells l} {
+    set with [expr {[dict exists $l with] ? [dict get $l with] : ""}]
+    set cap [expr {$with ne "" ? "<figcaption>Each with <code>[esc [join $with { }]]</code>.[expr {[dict exists $l note] ? " [inline [dict get $l note]]" : ""}]</figcaption>" : ([dict exists $l note] ? "<figcaption>[inline [dict get $l note]]</figcaption>" : "")}]
+    return "<figure class=\"ref-look\"><div class=\"ref-look-row\">[join $cells {}]</div>$cap</figure>"
+}
+
+# The bindings, the virtual events, and the states of a widget, each a
+# table, with the pictures of the states.
+proc refdoc::widget_html {e} {
+    set out {}
+    foreach {key title anchor col} {bindings Bindings bindings Event events "Virtual events" virtual-events Event states States states State} {
+        set items [get $e $key]
+        if {![llength $items] && !($key eq "states" && [llength [get $e looks]])} continue
+        set rows {}
+        foreach x $items { append rows "<tr><td><code>[esc [dict get $x name]]</code></td><td>[inline [dict get $x summary]]</td></tr>" }
+        append out "<h2 id=\"$anchor\">$title</h2>"
+        if {$rows ne ""} { append out "<div class=\"table\"><table><thead><tr><th>$col</th><th>Description</th></tr></thead><tbody>$rows</tbody></table></div>" }
+        if {$key eq "states"} { append out [looks_html [get $e name] $e] }
+    }
+    return $out
+}
+
+# looks: the pictures of each widget, for the program that draws them.
+proc refdoc::looks {} {
+    set out {}
+    foreach e [loadall] {
+        if {[get $e kind command] ne "widget"} continue
+        foreach id [list $e {*}[get $e options]] {
+            set option [expr {$id eq $e ? "" : [get $id name]}]
+            foreach f [look_files [get $e name] $id] {
+                lassign $f l v file
+                lappend out [dict create file $file widget [get $e name] option $option value $v \
+                    with [expr {[dict exists $l with] ? [dict get $l with] : ""}]]
+            }
+        }
+    }
+    return [join $out "\n"]
+}
+
+# widgets: the name and the options of each widget entry.
+proc refdoc::widgets {} {
+    set out {}
+    foreach e [loadall] {
+        if {[get $e kind command] ne "widget"} continue
+        set names {}
+        foreach o [get $e options] { lappend names [get $o name] }
+        lappend out [list [get $e name] $names]
+    }
+    return [join $out "
+"]
 }
 
 proc refdoc::facts_html {t e} {
@@ -859,6 +969,7 @@ proc refdoc::pages {} {
                 lappend body "<h2 id=\"subcommands\">$heading</h2><div class=\"table\"><table class=\"ref-subs\"><thead><tr><th>$col</th><th>Description</th></tr></thead><tbody>$rows</tbody></table></div>"
             }
             lappend body [arguments_html $t] [options_html $t [expr {$kind eq "widget" && !$sub}]]
+            if {$kind eq "widget" && !$sub} { lappend body [widget_html $e] }
             if {[has $t returns]} { lappend body "<h2 id=\"returns\">Returns</h2>[blocks [get $t returns]]" }
             set pre [expr {[has $e setup] ? "<p class=\"ref-setup\">Each example of this page runs after <code>[esc [get $e setup]]</code>.</p>" : ""}]
             if {[llength [get $t examples]]} { lappend body "<h2 id=\"examples\">Examples</h2>$pre[examples_html [get $t examples] example]" }
@@ -1193,7 +1304,7 @@ proc refdoc::selftest {} {
 # ---------------------------------------------------------------------------
 
 proc refdoc::main {argv} {
-    set usage "usage: refdoc.tcl lint | check RUNNER ?NAME ...? | pages FILE | legacy FILE | convert RUNNER NAME ?-remove? | selftest"
+    set usage "usage: refdoc.tcl lint | check RUNNER ?NAME ...? | pages FILE | looks FILE | widgets FILE | legacy FILE | convert RUNNER NAME ?-remove? | selftest"
     set args [lrange $argv 1 end]
     switch -- [lindex $argv 0] {
         lint { return [lint] }
@@ -1201,7 +1312,7 @@ proc refdoc::main {argv} {
             if {![llength $args]} { puts $usage; return 2 }
             return [check [file normalize [lindex $args 0]] [lrange $args 1 end]]
         }
-        pages - legacy {
+        pages - legacy - looks - widgets {
             if {[llength $args] != 1} { puts $usage; return 2 }
             writefile [lindex $args 0] [[lindex $argv 0]]
             return 0
