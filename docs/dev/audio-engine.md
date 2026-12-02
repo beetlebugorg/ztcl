@@ -118,7 +118,7 @@ ztcl::audio info ?ID?            -> the ids, as `after info`; or {type sound|voi
 - Background: iOS stops the sound of an app in the background unless its Info.plist has `UIBackgroundModes` `audio`. `ztk bundle` writes it only when the project asks: `allow audio` with the option `background` (stage 4). App Review rejects the key for an app that plays no audio in the background.
 - Interruptions (a call, Siri, an alarm) and route changes (headphones out) come as events of the `-command` of the engine: `{interruption began}`, `{interruption ended resume 1}`, `{route headphones|speaker|bluetooth reason R lead L}`. `-interruption pause|resume` is the policy: the engine stops at the start, and with `resume` it starts again when iOS says it may. Apple's guideline: a route change of headphones out pauses playback. The silent switch: `ambient` follows it, `playback` and `solo` play through it.
 - Now Playing and the lock screen: `audio configure -nowplaying {title T artist A duration S}` fills `MPNowPlayingInfoCenter`, and the commands of `MPRemoteCommandCenter` (play, pause, toggle, next) come as `{remote play}` events.
-- macOS: the default output unit of the HAL, the same render callback; no session.
+- macOS: the default output unit of the HAL, the same render callback; no session. `src/audio/coreaudio.zig` has the device of both systems: AudioToolbox through `dlopen`, so the build needs no SDK, stereo f32 at the rate of the engine, and the host time of each buffer from `mHostTime`. The runner gives it to the engine through the host table of section 9, as for WASAPI.
 
 ## 7. Android (for the review of the Windows session)
 

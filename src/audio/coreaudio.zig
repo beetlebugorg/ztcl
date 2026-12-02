@@ -1,0 +1,291 @@
+//! The sound device of macOS and iOS for the audio engine
+//! (docs/dev/audio-engine.md, section 6): one output `AudioUnit` with a
+//! render callback in Zig. macOS uses the default output unit of the HAL,
+//! which follows the default device of the system; iOS uses RemoteIO.
+//!
+//! AudioToolbox loads with `dlopen` at the first `open`, as `vz.zig`
+//! loads Virtualization.framework, so the build needs no SDK. The stream
+//! is interleaved stereo f32 at the rate of the engine; the unit converts
+//! it to the format of the device.
+//!
+//! CoreAudio calls the callback on its own real-time thread, so the
+//! device has no thread of its own. The callback gives the buffer to
+//! `Stream.render` with the host time of its first frame: `mHostTime` of
+//! the time stamp of the buffer, in mach ticks, times the time base.
+//!
+//! The session of iOS (the category, interruptions, and routes) is stage
+//! 4 of the design: this file plays in the session that the app has.
+//!
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const builtin = @import("builtin");
+
+pub const supported = builtin.os.tag == .macos or builtin.os.tag == .ios;
+const is_ios = builtin.os.tag == .ios;
+
+/// The engine for the thread of the device: `render` fills `out`,
+/// interleaved stereo, and gets the host time of the first frame. It
+/// runs on the real-time thread of CoreAudio, so it allocates no memory
+/// and waits on no lock.
+pub const Stream = struct {
+    engine: *anyopaque,
+    render: *const fn (engine: *anyopaque, out: []f32, host_ns: u64) void,
+};
+
+/// The rate in Hz, the size of the buffer of the device in frames, and
+/// the latency in milliseconds: the latency of the unit and one buffer.
+pub const Info = struct { rate: u32, buffer: u32, latency_ms: u32 };
+
+pub const Error = error{ Unavailable, OutOfMemory };
+
+pub const Device = struct {
+    gpa: std.mem.Allocator,
+    stream: Stream,
+    unit: ?*anyopaque = null,
+    info: Info = .{ .rate = 0, .buffer = 0, .latency_ms = 0 },
+    /// True after the device went away. The default output unit of macOS
+    /// follows the default device, so it stays false there.
+    lost: std.atomic.Value(bool) = .init(false),
+    /// The frames given to the device.
+    written: std.atomic.Value(u64) = .init(0),
+    /// The callbacks with a buffer list that the stream cannot fill: the
+    /// sound had a gap there.
+    late: std.atomic.Value(u32) = .init(0),
+};
+
+// ---- AudioToolbox, through dlopen ----
+
+const OSStatus = i32;
+
+const ComponentDescription = extern struct {
+    type: u32,
+    subtype: u32,
+    manufacturer: u32,
+    flags: u32 = 0,
+    flags_mask: u32 = 0,
+};
+
+const StreamDescription = extern struct {
+    sample_rate: f64,
+    format_id: u32,
+    format_flags: u32,
+    bytes_per_packet: u32,
+    frames_per_packet: u32,
+    bytes_per_frame: u32,
+    channels_per_frame: u32,
+    bits_per_channel: u32,
+    reserved: u32 = 0,
+};
+
+const TimeStamp = extern struct {
+    sample_time: f64,
+    host_time: u64,
+    rate_scalar: f64,
+    word_clock_time: u64,
+    smpte: [24]u8,
+    flags: u32,
+    reserved: u32,
+};
+
+const Buffer = extern struct {
+    channels: u32,
+    bytes: u32,
+    data: ?*anyopaque,
+};
+
+const BufferList = extern struct {
+    count: u32,
+    buffers: [1]Buffer,
+};
+
+const RenderFn = *const fn (ctx: ?*anyopaque, flags: *u32, ts: *const TimeStamp, bus: u32, frames: u32, data: ?*BufferList) callconv(.c) OSStatus;
+const RenderCallback = extern struct { proc: RenderFn, ctx: ?*anyopaque };
+
+fn fourcc(s: *const [4]u8) u32 {
+    return std.mem.readInt(u32, s, .big);
+}
+
+const prop_stream_format: u32 = 8;
+const prop_set_render_callback: u32 = 23;
+const prop_latency: u32 = 12;
+/// `kAudioDevicePropertyBufferFrameSize` ('fsiz'), on the HAL unit of macOS.
+const prop_buffer_frames: u32 = 0x6673697a;
+/// `kAudioUnitProperty_MaximumFramesPerSlice`.
+const prop_max_frames: u32 = 14;
+const scope_global: u32 = 0;
+const scope_input: u32 = 1;
+const format_float_packed: u32 = 1 | 8;
+
+const Api = struct {
+    find_next: *const fn (?*anyopaque, *const ComponentDescription) callconv(.c) ?*anyopaque,
+    instance_new: *const fn (*anyopaque, *?*anyopaque) callconv(.c) OSStatus,
+    dispose: *const fn (*anyopaque) callconv(.c) OSStatus,
+    set_property: *const fn (*anyopaque, u32, u32, u32, *const anyopaque, u32) callconv(.c) OSStatus,
+    get_property: *const fn (*anyopaque, u32, u32, u32, *anyopaque, *u32) callconv(.c) OSStatus,
+    initialize: *const fn (*anyopaque) callconv(.c) OSStatus,
+    uninitialize: *const fn (*anyopaque) callconv(.c) OSStatus,
+    start: *const fn (*anyopaque) callconv(.c) OSStatus,
+    stop: *const fn (*anyopaque) callconv(.c) OSStatus,
+};
+
+extern "c" fn dlopen(path: [*:0]const u8, mode: c_int) ?*anyopaque;
+extern "c" fn dlsym(handle: ?*anyopaque, name: [*:0]const u8) ?*anyopaque;
+const MachTimebase = extern struct { numer: u32, denom: u32 };
+extern "c" fn mach_timebase_info(info: *MachTimebase) c_int;
+
+var api: ?Api = null;
+var timebase: MachTimebase = .{ .numer = 1, .denom = 1 };
+
+fn load() ?Api {
+    if (api) |a| return a;
+    const lib = dlopen("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox", 1) orelse return null;
+    var a: Api = undefined;
+    inline for (.{
+        .{ "find_next", "AudioComponentFindNext" },
+        .{ "instance_new", "AudioComponentInstanceNew" },
+        .{ "dispose", "AudioComponentInstanceDispose" },
+        .{ "set_property", "AudioUnitSetProperty" },
+        .{ "get_property", "AudioUnitGetProperty" },
+        .{ "initialize", "AudioUnitInitialize" },
+        .{ "uninitialize", "AudioUnitUninitialize" },
+        .{ "start", "AudioOutputUnitStart" },
+        .{ "stop", "AudioOutputUnitStop" },
+    }) |p| {
+        @field(a, p[0]) = @ptrCast(@alignCast(dlsym(lib, p[1]) orelse return null));
+    }
+    _ = mach_timebase_info(&timebase);
+    api = a;
+    return a;
+}
+
+fn render(ctx: ?*anyopaque, _: *u32, ts: *const TimeStamp, _: u32, frames: u32, data: ?*BufferList) callconv(.c) OSStatus {
+    const d: *Device = @ptrCast(@alignCast(ctx.?));
+    const list = data orelse return 0;
+    if (list.count != 1 or list.buffers[0].data == null or list.buffers[0].bytes < frames * 8) {
+        _ = d.late.fetchAdd(1, .monotonic);
+        return 0;
+    }
+    const out: [*]f32 = @ptrCast(@alignCast(list.buffers[0].data.?));
+    const host_ns = ts.host_time * timebase.numer / timebase.denom;
+    d.stream.render(d.stream.engine, out[0 .. @as(usize, frames) * 2], host_ns);
+    _ = d.written.fetchAdd(frames, .monotonic);
+    return 0;
+}
+
+/// Opens the default output with a buffer of about `latency_ms`, and
+/// starts it. `error.Unavailable` when the system has no output, or on
+/// another system.
+pub fn open(gpa: std.mem.Allocator, stream: Stream, rate: u32, latency_ms: u32) Error!*Device {
+    if (comptime !supported) return error.Unavailable;
+    if (rate < 8_000 or rate > 192_000) return error.Unavailable;
+    const a = load() orelse return error.Unavailable;
+    const desc: ComponentDescription = .{
+        .type = fourcc("auou"),
+        .subtype = if (is_ios) fourcc("rioc") else fourcc("def "),
+        .manufacturer = fourcc("appl"),
+    };
+    const comp = a.find_next(null, &desc) orelse return error.Unavailable;
+    const d = try gpa.create(Device);
+    d.* = .{ .gpa = gpa, .stream = stream };
+    var unit: ?*anyopaque = null;
+    if (a.instance_new(comp, &unit) != 0 or unit == null) {
+        gpa.destroy(d);
+        return error.Unavailable;
+    }
+    d.unit = unit;
+    const u = unit.?;
+    const fmt: StreamDescription = .{
+        .sample_rate = @floatFromInt(rate),
+        .format_id = fourcc("lpcm"),
+        .format_flags = format_float_packed,
+        .bytes_per_packet = 8,
+        .frames_per_packet = 1,
+        .bytes_per_frame = 8,
+        .channels_per_frame = 2,
+        .bits_per_channel = 32,
+    };
+    const cb: RenderCallback = .{ .proc = render, .ctx = d };
+    // The buffer of the device: about the latency that the engine asks
+    // for, at least 64 frames. On iOS the session sets it (stage 4).
+    var want: u32 = @intCast(@max(64, @as(u64, rate) * @max(latency_ms, 3) / 1000));
+    var ok = a.set_property(u, prop_stream_format, scope_input, 0, &fmt, @sizeOf(StreamDescription)) == 0 and
+        a.set_property(u, prop_set_render_callback, scope_input, 0, &cb, @sizeOf(RenderCallback)) == 0;
+    if (ok and !is_ios) _ = a.set_property(u, prop_buffer_frames, scope_global, 0, &want, 4);
+    ok = ok and a.initialize(u) == 0;
+    if (!ok) {
+        _ = a.dispose(u);
+        gpa.destroy(d);
+        return error.Unavailable;
+    }
+    var size: u32 = 4;
+    if (is_ios or a.get_property(u, prop_buffer_frames, scope_global, 0, &want, &size) != 0) {
+        size = 4;
+        _ = a.get_property(u, prop_max_frames, scope_global, 0, &want, &size);
+    }
+    var unit_latency: f64 = 0;
+    size = 8;
+    _ = a.get_property(u, prop_latency, scope_global, 0, &unit_latency, &size);
+    const buffer_ms = @as(f64, @floatFromInt(want)) * 1000 / @as(f64, @floatFromInt(rate));
+    d.info = .{ .rate = rate, .buffer = want, .latency_ms = @intFromFloat(@ceil(buffer_ms + unit_latency * 1000)) };
+    if (a.start(u) != 0) {
+        _ = a.uninitialize(u);
+        _ = a.dispose(u);
+        gpa.destroy(d);
+        return error.Unavailable;
+    }
+    return d;
+}
+
+/// Stops the device and frees `d`. After `close` the callback runs no more.
+pub fn close(d: *Device) void {
+    if (comptime !supported) return;
+    const a = api.?;
+    if (d.unit) |u| {
+        _ = a.stop(u);
+        _ = a.uninitialize(u);
+        _ = a.dispose(u);
+    }
+    d.gpa.destroy(d);
+}
+
+test "the CoreAudio device renders silence on the default output" {
+    if (comptime !supported) return error.SkipZigTest;
+    const Count = struct {
+        calls: std.atomic.Value(u32) = .init(0),
+        frames: std.atomic.Value(u64) = .init(0),
+        last_ns: std.atomic.Value(u64) = .init(0),
+        back: std.atomic.Value(u32) = .init(0),
+
+        fn render(p: *anyopaque, out: []f32, host_ns: u64) void {
+            const c: *@This() = @ptrCast(@alignCast(p));
+            @memset(out, 0);
+            _ = c.calls.fetchAdd(1, .monotonic);
+            _ = c.frames.fetchAdd(out.len / 2, .monotonic);
+            if (host_ns < c.last_ns.load(.monotonic)) _ = c.back.fetchAdd(1, .monotonic);
+            c.last_ns.store(host_ns, .monotonic);
+        }
+    };
+    var c: Count = .{};
+    // A machine with no output, such as a server of CI, skips the test.
+    const d = open(std.testing.allocator, .{ .engine = &c, .render = Count.render }, 48_000, 20) catch |e| switch (e) {
+        error.Unavailable => return error.SkipZigTest,
+        else => return e,
+    };
+    const info = d.info;
+    var ts: std.c.timespec = .{ .sec = 0, .nsec = 300 * std.time.ns_per_ms };
+    _ = std.c.nanosleep(&ts, null);
+    const late = d.late.load(.monotonic);
+    close(d);
+    try std.testing.expectEqual(@as(u32, 48_000), info.rate);
+    try std.testing.expect(info.buffer > 0 and info.latency_ms > 0);
+    // 300 ms of frames, with room for the first buffer and the time of the
+    // start and the stop.
+    const frames = c.frames.load(.monotonic);
+    try std.testing.expect(c.calls.load(.monotonic) >= 5);
+    try std.testing.expect(frames >= 48_000 * 2 / 10);
+    try std.testing.expect(frames <= 48_000 * 5 / 10 + info.buffer);
+    try std.testing.expectEqual(@as(u32, 0), late);
+    // The host time of each buffer comes after the one before.
+    try std.testing.expectEqual(@as(u32, 0), c.back.load(.monotonic));
+}
