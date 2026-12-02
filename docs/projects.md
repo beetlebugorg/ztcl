@@ -49,6 +49,9 @@ hello, you
 
 - The files are at `//zipfs:/app/`, read-only. `[info script]` is `//zipfs:/app/main.tcl`, so `[file dirname [info script]]` and `source` find the files of the project with no capability.
 - The program has the capabilities of `allow` and no other. With `allow {}`, it cannot open a file of the host, run a program, or open a socket.
+- The first run of a project with capabilities puts a question on the terminal before any code of the project runs, as the [capability lines](cli.md) of a script do: the path of the project file, each capability of `allow`, and a warning for each capability that gives the full power of your user account. The answers are `y` (this run), `a` (always), and `n` (no run). "Always" is stored in `~/.ztcl_allow` for the real path of the folder and the text of the project file, so a copy in another folder or a changed `allow` gets the question again.
+- `ztcl run --allow LIST` gives the capabilities of `LIST` in advance, as the answer to the question. The words after it are `argv`. With no terminal, a run with capabilities that the store and `--allow` do not give stops and names the flag: `ztcl run --allow clock,exec`.
+- `ztcl build` puts no question: you build a project of your own, and the program has the capabilities of `allow` by design.
 - A file that the project file does not list is not in the payload, so a run fails as the built program does.
 - `ztcl script.tcl` stays as before and reads no project file.
 

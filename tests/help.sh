@@ -20,7 +20,7 @@ first_of() {
     env) echo "usage: ztcl env ?-json | NAME ...?" ;;
     bug) echo "usage: ztcl bug ?--print?" ;;
     init) echo "usage: ztcl init ?--library? ?--tcl 8.6|9.1? ?--force? NAME|PATH" ;;
-    run) echo "usage: ztcl run ?ARG ...?" ;;
+    run) echo "usage: ztcl run ?--allow LIST? ?ARG ...?" ;;
     test) echo "usage: ztcl test ?FILE ...?" ;;
     build) echo "usage: ztcl build [--target T] [--runtime FILE] [--allow LIST] [--root PATH] [--no-jit] [--aot]" ;;
     compile) echo "usage: ztcl compile --wasm [--no-inline] [--runtime FILE] [--record FILE]... -o OUT [SCRIPT]..." ;;

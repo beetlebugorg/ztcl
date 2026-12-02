@@ -2,7 +2,8 @@
 # ztcl#1127) on a pseudo terminal, with the cells of ztcl::vt: the
 # question of the runner and each answer, the stored answer and a changed
 # file, the warning of exec, and a script that prints a question of its
-# own.
+# own. The same question for the first run of a project with ztcl run
+# (ztcl#1166).
 #   ztcl --allow exec,channels,file,clock,env,event --tclsh tools/allow-tui.tcl RUNNER
 # Windows: give the runner USERPROFILE and SystemRoot with --exec-env,
 # since the pseudo console starts the child with no environment.
@@ -43,9 +44,16 @@ proc has {pat} {
 # CWD, sends PRE at once and KEYS after the question (or at once with no
 # question), and gives the screen at the end.
 proc run {name keys {pre ""} {flags {}} {cwd ""}} {
+    drive [list $::runner {*}$flags [file join $::dir $name]] [expr {$cwd eq "" ? [pwd] : $cwd}] $keys $pre
+}
+# Runs `ztcl run` with the flags FLAGS in the folder of the project of
+# the test, as `run` does.
+proc prun {keys {flags {}}} {
+    drive [list $::runner run {*}$flags] $::proj $keys ""
+}
+proc drive {cmd where keys pre} {
     set ::vt [ztcl::vt new -size {400 24}]
-    set where [expr {$cwd eq "" ? [pwd] : $cwd}]
-    set t [ztcl::pty spawn -size {400 24} -cwd $where -env $::env -- $::runner {*}$flags [file join $::dir $name]]
+    set t [ztcl::pty spawn -size {400 24} -cwd $where -env $::env -- {*}$cmd]
     fconfigure $t -blocking 0 -encoding utf-8 -translation lf
     if {$pre ne ""} {
         puts -nonewline $t $pre
@@ -154,6 +162,44 @@ if {![catch {file mkdir $odd}]} {
     run rel.tcl "a\r" "" [list --root $odd]
     check "a folder name with a control character stores no answer" [expr {[has "*the answer is not stored: the folder name has a control character*"] && [file size [file join $home .ztcl_allow]] == $before}]
 }
+
+# ztcl run: the first run of a project with capabilities gets the
+# question with the path of its project file, and "always" is stored for
+# the folder and the text of the project file.
+set proj [file join $dir proj]
+file mkdir $proj
+proc project {allow} {
+    write proj/ztcl.project "format 1\nkind tool\nname demo\nmain main.tcl\nallow {$allow}\n"
+}
+project {clock exec}
+write proj/main.tcl "puts \"proj-ran \[clock format 0 -gmt 1 -format %Y\] \$argv\"\n"
+prun "n\r"
+check "run: the question names the project file and each capability" [expr {[has "*ztcl.project requests these capabilities:*"] && [has "  clock      the clock*"] && [has "  exec       WARNING: run programs*"]}]
+check "run: no, the project does not run" [expr {[has "*not run: the capabilities were not given*"] && ![has "proj-ran*"]}]
+set before [file size [file join $home .ztcl_allow]]
+prun "y\r"
+check "run: yes, the project runs" [expr {[has "proj-ran 1970*"] && [file size [file join $home .ztcl_allow]] == $before}]
+prun "a\r"
+check "run: always, the project runs and the answer is stored" [expr {[has "proj-ran 1970*"] && [file size [file join $home .ztcl_allow]] > $before}]
+prun "" {}
+check "run: a stored answer gives the capabilities with no question" [expr {[has "proj-ran 1970*"] && ![has "*requests these capabilities*"]}]
+set copy [file join $dir proj-copy]
+file copy $proj $copy
+drive [list $runner run] $copy "n\r" ""
+check "run: the same project in another folder gets the question" [has "*proj-copy*ztcl.project requests these capabilities:*"]
+project {clock exec env}
+prun "n\r"
+check "run: a changed allow gets the question again" [expr {[has "*ztcl.project requests these capabilities:*"] && ![has "proj-ran*"]}]
+prun "" {--allow clock,exec,env one}
+check "run: --allow gives the capabilities with no question, and the words go to the project" [expr {[has "proj-ran 1970 one"] && ![has "*requests these capabilities*"]}]
+set old [pwd]
+cd $proj
+set r [catch {exec $runner run << ""} m]
+cd $old
+check "run: with no terminal the run stops with the flag" [expr {$r && [string match "*give them on the command line: --allow clock,exec,env*" $m]}]
+project {}
+prun ""
+check "run: a project with no capabilities gets no question" [expr {[has "*invalid command name*clock*"] && ![has "*requests these capabilities*"]}]
 
 # On Windows a store that another user can write counts as no store,
 # and the answer always writes a new store with a DACL of the user only.
