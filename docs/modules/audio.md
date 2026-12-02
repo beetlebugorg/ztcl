@@ -83,7 +83,7 @@ The command is not a package: it exists when the embedder turns on the capabilit
 
 ## The audio engine
 
-The engine mixes sounds in ztcl, with its own clock of frames, so a voice starts at an exact frame. It has stages 1 and 2 of `docs/dev/audio-engine.md`: the device `offline`, which needs no sound card and gives the bytes of the sound with `render`, the same on each platform, and the sequencer of patterns. The sound card comes with the hosts of stage 3.
+The engine mixes sounds in ztcl, with its own clock of frames, so a voice starts at an exact frame. It has stages 1 and 2 of `docs/dev/audio-engine.md`: the device `offline`, which needs no sound card and gives the bytes of the sound with `render`, the same on each platform, and the sequencer of patterns. The device `default` plays on the sound card of the host. On Windows the `ztcl` program has it: the default output of the system, in shared mode (WASAPI), with a latency of about 20 ms. When that output goes away, such as a headset unplugged, the engine gets `{route other reason old lead L}` and pauses; `configure -device default` plays again on the new default output. On the other systems the `ztcl` program gives `ZTCL AUDIO UNAVAILABLE` for the device `default` in this version.
 
 ```tcl
 ztcl::audio configure -device offline -rate 48000

@@ -14,12 +14,17 @@
 //! nanoseconds, at which its first frame plays: the time of the position
 //! of `IAudioClock`, plus the frames that the device has not played yet.
 //!
-//! A device that goes away (a headset unplugged) ends the thread and
-//! sets `lost`. The rest of the engine keeps its state, so a new `open`
-//! starts again on the new default output.
+//! A device that goes away (a headset unplugged): the thread opens the
+//! new default output and calls `Stream.changed`. With no output left,
+//! the thread ends and sets `lost`. The rest of the engine keeps its
+//! state, so a new `open` starts again on the new default output.
+//!
+//! `HostOutput` gives the device to the host table of the interpreter
+//! (`device.Host.audio_open` and `audio_close`, section 9).
 
 const std = @import("std");
 const builtin = @import("builtin");
+const device = @import("../device.zig");
 
 pub const supported = builtin.os.tag == .windows;
 
@@ -30,6 +35,9 @@ pub const supported = builtin.os.tag == .windows;
 pub const Stream = struct {
     engine: *anyopaque,
     render: *const fn (engine: *anyopaque, out: []f32, host_ns: u64) void,
+    /// Called on the thread of the device after the output went away:
+    /// `info` is the new output, or null when no output is left.
+    changed: ?*const fn (engine: *anyopaque, info: ?Info) void = null,
 };
 
 /// The rate in Hz, the size of the buffer of the device in frames, and
@@ -47,6 +55,11 @@ pub const Device = struct {
     thread: std.Thread = undefined,
     ready: Handle,
     quit: Handle,
+    /// Set by `pause` and `resume`: the thread reads `paused` again.
+    wake: Handle,
+    /// True from `pause` to `resume`: the stream of the device is stopped,
+    /// and `render` runs no more.
+    paused: std.atomic.Value(bool) = .init(false),
     ok: bool = false,
     /// True after the device went away. The thread has ended then.
     lost: std.atomic.Value(bool) = .init(false),
@@ -68,12 +81,18 @@ pub fn open(gpa: std.mem.Allocator, stream: Stream, rate: u32, latency_ms: u32) 
         _ = CloseHandle(ready);
         return error.Unavailable;
     };
+    const wake = CreateEventW(null, 0, 0, null) orelse {
+        _ = CloseHandle(ready);
+        _ = CloseHandle(quit);
+        return error.Unavailable;
+    };
     const d = gpa.create(Device) catch |e| {
         _ = CloseHandle(ready);
         _ = CloseHandle(quit);
+        _ = CloseHandle(wake);
         return e;
     };
-    d.* = .{ .gpa = gpa, .stream = stream, .rate = rate, .want_ms = @max(latency_ms, 3), .ready = ready, .quit = quit };
+    d.* = .{ .gpa = gpa, .stream = stream, .rate = rate, .want_ms = @max(latency_ms, 3), .ready = ready, .quit = quit, .wake = wake };
     d.thread = std.Thread.spawn(.{}, run, .{d}) catch {
         free(d);
         return error.Unavailable;
@@ -87,6 +106,23 @@ pub fn open(gpa: std.mem.Allocator, stream: Stream, rate: u32, latency_ms: u32) 
     return d;
 }
 
+/// Stops the stream of the device and keeps it: `render` runs no more
+/// until `resume`.
+pub fn pause(d: *Device) void {
+    if (comptime !supported) return;
+    d.paused.store(true, .release);
+    _ = SetEvent(d.wake);
+}
+
+/// Starts the stream of `pause` again. False when the device is lost.
+pub fn @"resume"(d: *Device) bool {
+    if (comptime !supported) return false;
+    if (d.lost.load(.acquire)) return false;
+    d.paused.store(false, .release);
+    _ = SetEvent(d.wake);
+    return true;
+}
+
 /// Stops the device, ends its thread, and frees `d`.
 pub fn close(d: *Device) void {
     if (comptime !supported) return;
@@ -98,6 +134,7 @@ pub fn close(d: *Device) void {
 fn free(d: *Device) void {
     _ = CloseHandle(d.ready);
     _ = CloseHandle(d.quit);
+    _ = CloseHandle(d.wake);
     d.gpa.destroy(d);
 }
 
@@ -134,18 +171,88 @@ fn run(d: *Device) void {
     proAudio();
     d.ok = true;
     _ = SetEvent(d.ready);
-    const handles = [2]Handle{ s.event, d.quit };
     while (true) {
-        const r = WaitForMultipleObjects(2, &handles, 0, 2_000);
+        const handles = [3]Handle{ s.event, d.quit, d.wake };
+        const r = WaitForMultipleObjects(3, &handles, 0, 2_000);
         if (r == wait_object_0 + 1) break;
+        if (r == wait_object_0 + 2) {
+            if (!d.paused.load(.acquire)) continue;
+            if (!held(d, &s)) break;
+            continue;
+        }
         // With no event for 2 seconds the device stalled. The next fill
         // checks whether it went away.
-        if (!fill(d, &s)) {
+        if (fill(d, &s)) continue;
+        // The output went away: the new default output, if there is one.
+        if (s.client) |c| _ = c.vt.stop(c);
+        s.release();
+        s = .{};
+        const again = start(d, &s);
+        if (d.stream.changed) |f| f(d.stream.engine, if (again) d.info else null);
+        if (!again) {
             d.lost.store(true, .release);
             break;
         }
     }
-    _ = s.client.?.vt.stop(s.client.?);
+    if (s.client) |c| _ = c.vt.stop(c);
+}
+
+/// The sound output of the host table: `fill` sets `audio_open` and
+/// `audio_close` of `host` to the default output of Windows. One output
+/// plays at a time, as the engine opens one.
+pub const HostOutput = struct {
+    gpa: std.mem.Allocator,
+    dev: ?*Device = null,
+
+    pub fn fill(o: *HostOutput, host: *device.Host) void {
+        if (comptime !supported) return;
+        host.ctx = o;
+        host.audio_open = hostOpen;
+        host.audio_close = hostClose;
+        host.audio_pause = hostPause;
+        host.audio_resume = hostResume;
+    }
+};
+
+fn hostOpen(ctx: ?*anyopaque, stream: *const device.AudioStream, rate: u32, latency_ms: u32) ?device.AudioInfo {
+    const o: *HostOutput = @ptrCast(@alignCast(ctx.?));
+    if (o.dev) |d| close(d);
+    o.dev = null;
+    const d = open(o.gpa, .{ .engine = @constCast(stream), .render = hostRender, .changed = hostChanged }, rate, latency_ms) catch return null;
+    o.dev = d;
+    return .{ .rate = d.info.rate, .buffer = d.info.buffer, .latency_ms = d.info.latency_ms };
+}
+
+fn hostClose(ctx: ?*anyopaque) void {
+    const o: *HostOutput = @ptrCast(@alignCast(ctx.?));
+    if (o.dev) |d| close(d);
+    o.dev = null;
+}
+
+fn hostPause(ctx: ?*anyopaque) void {
+    const o: *HostOutput = @ptrCast(@alignCast(ctx.?));
+    if (o.dev) |d| pause(d);
+}
+
+fn hostResume(ctx: ?*anyopaque) bool {
+    const o: *HostOutput = @ptrCast(@alignCast(ctx.?));
+    const d = o.dev orelse return false;
+    return @"resume"(d);
+}
+
+fn hostRender(p: *anyopaque, out: []f32, host_ns: u64) void {
+    const st: *const device.AudioStream = @ptrCast(@alignCast(p));
+    st.render(st.engine, out, host_ns);
+}
+
+/// A change of the output, as the event `{route other reason old lead L}`
+/// of the engine. WASAPI gives no kind of output here, so it is `other`.
+/// The engine pauses the output at this event, as at headphones out on
+/// iOS, and `configure -device default` plays it again on the new output.
+/// With no output left the lead is 0, and that `configure` fails.
+fn hostChanged(p: *anyopaque, info: ?Info) void {
+    const st: *const device.AudioStream = @ptrCast(@alignCast(p));
+    st.event(.{ .route = .{ .output = .other, .reason = .old, .lead_ms = if (info) |i| i.latency_ms else 0 } });
 }
 
 fn start(d: *Device, s: *Session) bool {
@@ -185,6 +292,22 @@ fn start(d: *Device, s: *Session) bool {
     // the sound of the engine.
     if (!fill(d, s)) return false;
     return c.vt.start(c) >= 0;
+}
+
+/// Stops the stream while `paused` is true, then fills the buffer and
+/// starts the stream again. False on `quit`.
+fn held(d: *Device, s: *Session) bool {
+    const c = s.client.?;
+    _ = c.vt.stop(c);
+    const handles = [2]Handle{ d.quit, d.wake };
+    while (d.paused.load(.acquire)) {
+        if (WaitForMultipleObjects(2, &handles, 0, infinite) == wait_object_0) return false;
+    }
+    // A full buffer of the engine goes in before the start, as at the
+    // first start. A device that went away shows at the next fill.
+    _ = fill(d, s);
+    _ = c.vt.start(c);
+    return true;
 }
 
 /// Fills the free part of the buffer of the device. False when the
@@ -239,7 +362,7 @@ fn nowNs() u64 {
 fn proAudio() void {
     const lib = LoadLibraryExW(std.unicode.utf8ToUtf16LeStringLiteral("avrt.dll"), null, load_library_search_system32) orelse return;
     const f = GetProcAddress(lib, "AvSetMmThreadCharacteristicsW") orelse return;
-    const set: *const fn (task: [*:0]const u16, index: *u32) callconv(.winapi) Handle = @ptrCast(f);
+    const set: *const fn (task: [*:0]const u16, index: *u32) callconv(.winapi) Handle = @ptrCast(@alignCast(f));
     var index: u32 = 0;
     _ = set(std.unicode.utf8ToUtf16LeStringLiteral("Pro Audio"), &index);
 }
@@ -369,7 +492,7 @@ extern "kernel32" fn QueryPerformanceCounter(count: *i64) callconv(.winapi) i32;
 extern "kernel32" fn QueryPerformanceFrequency(hz: *i64) callconv(.winapi) i32;
 extern "kernel32" fn LoadLibraryExW(name: [*:0]const u16, file: Handle, flags: u32) callconv(.winapi) Handle;
 extern "kernel32" fn GetProcAddress(lib: Handle, name: [*:0]const u8) callconv(.winapi) ?*const anyopaque;
-extern "kernel32" fn Sleep(ms: u32) callconv(.winapi) void;
+pub extern "kernel32" fn Sleep(ms: u32) callconv(.winapi) void;
 
 test "the GUIDs of WASAPI parse as in the headers" {
     try std.testing.expectEqual(@as(u32, 0xBCDE0395), clsid_enumerator.a);
@@ -417,4 +540,33 @@ test "the WASAPI device renders silence on the default output" {
     try std.testing.expect(frames <= 48_000 * 5 / 10 + info.buffer);
     // The host time of each buffer comes after the one before.
     try std.testing.expectEqual(@as(u32, 0), c.back.load(.monotonic));
+}
+
+test "the WASAPI device renders no buffer while it is paused" {
+    if (comptime !supported) return error.SkipZigTest;
+    const Count = struct {
+        calls: std.atomic.Value(u32) = .init(0),
+
+        fn render(p: *anyopaque, out: []f32, _: u64) void {
+            const c: *@This() = @ptrCast(@alignCast(p));
+            @memset(out, 0);
+            _ = c.calls.fetchAdd(1, .monotonic);
+        }
+    };
+    var c: Count = .{};
+    const d = open(std.testing.allocator, .{ .engine = &c, .render = Count.render }, 48_000, 20) catch |e| switch (e) {
+        error.Unavailable => return error.SkipZigTest,
+        else => return e,
+    };
+    defer close(d);
+    Sleep(100);
+    pause(d);
+    // The thread stops the stream at its next wake.
+    Sleep(50);
+    const at_pause = c.calls.load(.monotonic);
+    Sleep(200);
+    try std.testing.expectEqual(at_pause, c.calls.load(.monotonic));
+    try std.testing.expect(@"resume"(d));
+    Sleep(200);
+    try std.testing.expect(c.calls.load(.monotonic) >= at_pause + 3);
 }

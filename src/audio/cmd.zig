@@ -1673,6 +1673,38 @@ test "audio engine: the device default plays on the sound output of the host" {
     try std.testing.expectEqual(@as(u32, 2), f.opens);
 }
 
+test "audio engine: the device default plays on the WASAPI output of Windows" {
+    const wasapi = @import("wasapi.zig");
+    if (comptime !wasapi.supported) return error.SkipZigTest;
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    var o: wasapi.HostOutput = .{ .gpa = std.testing.allocator };
+    var h: device.Host = .{};
+    o.fill(&h);
+    it.device_host = h;
+    // A machine with no output, such as a server of CI, skips the test.
+    const r = it.eval("ztcl::audio configure -device default -rate 48000 -latency 20") catch return error.SkipZigTest;
+    _ = r;
+    try std.testing.expect(o.dev != null);
+    _ = try it.eval("set s [ztcl::audio load -wave sine -length 100]; ztcl::audio play $s -gain 0 -command {lappend ::ends done}");
+    // The device renders on its own thread; the end of the voice comes
+    // to the event loop. At most 3 seconds.
+    var waited: u32 = 0;
+    while (waited < 3000) : (waited += 20) {
+        _ = try it.eval("update");
+        if (std.mem.eql(u8, try it.str(try it.eval("info exists ::ends")), "1")) break;
+        wasapi.Sleep(20);
+    }
+    try expectEval(&it, "set ::ends", "done {status done}");
+    // A route event pauses the output, and the device default plays it again.
+    it.device_host.?.audio_pause.?(it.device_host.?.ctx);
+    try std.testing.expect(o.dev.?.paused.load(.acquire));
+    try std.testing.expect(it.device_host.?.audio_resume.?(it.device_host.?.ctx));
+    _ = try it.eval("ztcl::audio configure -device offline");
+    try std.testing.expect(o.dev == null);
+}
+
 test "audio engine: a host with no output, and no sound device without the capability" {
     var it: Interp = undefined;
     try testInterp(&it);
