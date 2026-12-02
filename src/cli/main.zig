@@ -1957,11 +1957,17 @@ fn grantLines(it: *tcl.Interp, h: *const Host, out: *Io.Writer, a: std.mem.Alloc
 /// files of the user, as in tclsh.
 fn askProject(h: *const Host, out: *Io.Writer, a: std.mem.Allocator, p: tcl.runcmd.Prepared, given: u32) !void {
     if (comptime !chan_ok) return;
-    const io = h.io orelse return;
     const sa = tcl.scriptallow;
     const need = (tcl.interp.Capability.parse(p.allow) orelse 0) & ~given;
     if (need == 0) return;
-    const folder = Io.Dir.cwd().realPathFileAlloc(io, ".", a) catch ".";
+    // With no way to put the question, the project does not run.
+    const io = h.io orelse h.exit(2);
+    // The key needs the real path: with another path, an answer of one
+    // folder counts for each folder with the same project file.
+    const folder = Io.Dir.cwd().realPathFileAlloc(io, ".", a) catch {
+        _ = tcl.sys.write(2, "ztcl run: the real path of this folder cannot be read\n");
+        h.exit(2);
+    };
     const shown = try std.fs.path.join(a, &.{ folder, tcl.runcmd.file_name });
     try askFirst(h, out, a, .{ .shown = shown, .key = sa.hash(folder, p.text), .need = need, .want_root = null, .files = .{ .host_files = true }, .confine = sa.confinement(null) });
 }
