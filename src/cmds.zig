@@ -211,6 +211,7 @@ fn cmdVariable(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // the full name.
         const name = try it.qualify(given);
         const target = try it.globalVar(name);
+        if (i + 1 == argv.len and target.v == .undef) try it.declared.put(it.alloc(), name, {});
         if (i + 1 < argv.len) {
             if (target.v == .arr) return it.fail("can't set \"{s}\": variable is array", .{name});
             if (target.v == .traced) {
