@@ -125,7 +125,40 @@ pub const Reading = union(enum) {
     sound: SoundEnd,
     /// A beat of a pattern of `ztcl::audio`.
     beat: Beat,
+    /// An event of the audio session of the host.
+    audio: AudioEvent,
 };
+
+/// An event of the audio session of the host, for the `-command` of the
+/// engine (docs/dev/audio-engine.md, section 6): a call or an alarm
+/// starts and ends an interruption, the output changes, or the lock
+/// screen sends a command.
+pub const AudioEvent = union(enum) {
+    interruption_began,
+    /// `may_resume` is true when the system says that the sound may play again.
+    interruption_ended: struct { may_resume: bool },
+    route: Route,
+    remote: Remote,
+};
+
+/// The output after a change of route, why it changed, and the latency
+/// of the new output in milliseconds. `old` is the reason when an output
+/// went away, such as headphones out.
+pub const Route = struct { output: RouteOutput, reason: RouteReason, lead_ms: u32 };
+pub const RouteOutput = enum { speaker, headphones, bluetooth, airplay, hdmi, usb, other };
+pub const RouteReason = enum { new, old, category, override, other };
+
+/// A command of the lock screen or of a remote, such as the buttons of
+/// headphones.
+pub const Remote = enum { play, pause, toggle, next, previous };
+
+/// What the lock screen shows: `duration` in seconds, 0 for none.
+pub const NowPlaying = struct { title: []const u8 = "", artist: []const u8 = "", album: []const u8 = "", duration: f64 = 0 };
+
+/// The handle of the events of the audio session: the host posts each
+/// one with `sink.post(engine_handle, .{ .audio = event })`. The handles
+/// of the scripts start at 1.
+pub const engine_handle: u32 = 0;
 
 /// A beat of a pattern of the audio engine: `bar` is 0 or less in a
 /// count-in, and `step` is the step in the bar, from 1.
@@ -154,9 +187,18 @@ pub const Sound = struct { bytes: []const u8, volume: f32 = 1, plays: u32 = 1 };
 /// interleaved stereo f32, and gets the host time in nanoseconds of the
 /// first frame. It runs on the audio thread of the host, so it allocates
 /// no memory and waits on no lock.
+///
+/// The host posts the events of the audio session to `sink`, from any
+/// thread, until `audio_close` returns: see `AudioStream.event`.
 pub const AudioStream = struct {
     engine: *anyopaque,
     render: *const fn (engine: *anyopaque, out: []f32, host_ns: u64) void,
+    sink: *Sink,
+
+    /// Posts an event of the audio session for the event loop.
+    pub fn event(st: *const AudioStream, ev: AudioEvent) void {
+        st.sink.post(engine_handle, .{ .audio = ev });
+    }
 };
 
 /// The rate in Hz, the buffer of the device in frames, and the latency in
@@ -199,6 +241,14 @@ pub const Host = struct {
     /// Stops the output of `audio_open`. After it returns, `render` runs
     /// no more, so the engine can go.
     audio_close: ?*const fn (ctx: ?*anyopaque) void = null,
+    /// Stops the output of `audio_open` for a while and keeps the stream:
+    /// `render` runs no more until `audio_resume`.
+    audio_pause: ?*const fn (ctx: ?*anyopaque) void = null,
+    /// Starts the output of `audio_pause` again. False when the system
+    /// does not let it play now.
+    audio_resume: ?*const fn (ctx: ?*anyopaque) bool = null,
+    /// Shows `info` on the lock screen, or nothing for an empty title.
+    audio_nowplaying: ?*const fn (ctx: ?*anyopaque, info: *const NowPlaying) bool = null,
 };
 
 /// The longest wait of the event loop while a watch is active.
@@ -282,6 +332,9 @@ pub const State = struct {
     /// engine. Gives true when it queued a script.
     audio_live: bool = false,
     audio_poll: ?*const fn (it: *Interp, audio: *anyopaque) Error!bool = null,
+    /// Applies an event of the audio session to the engine, and gives the
+    /// script to run with it: the `-command` of the engine.
+    audio_event: ?*const fn (it: *Interp, audio: *anyopaque, ev: AudioEvent) Error![]const u8 = null,
 };
 
 pub fn register(it: *Interp) std.mem.Allocator.Error!void {
@@ -323,6 +376,14 @@ pub fn serve(cur: *Interp, it: *Interp) Error!bool {
         const n = s.sink.take(&buf);
         if (n == 0) break;
         for (buf[0..n]) |item| {
+            if (item.handle == engine_handle) {
+                if (item.reading != .audio) continue;
+                const f = s.audio_event orelse continue;
+                const a = s.audio orelse continue;
+                try run(cur, it, try f(it, a, item.reading.audio), item.reading);
+                ran = true;
+                continue;
+            }
             // A handle that the script ended gets no more readings.
             const e = s.scripts.get(item.handle) orelse continue;
             const ends = switch (item.reading) {
@@ -493,6 +554,17 @@ pub fn readingDict(it: *Interp, r: Reading) Error!Value {
             .{ .str = "muted" },  .{ .int = @intFromBool(b.muted) },
             .{ .str = "frame" },  .{ .int = @intCast(b.frame) },
         }),
+        .audio => |e| audioDict(it, e),
+    };
+}
+
+fn audioDict(it: *Interp, e: AudioEvent) Error!Value {
+    const a = it.alloc();
+    return switch (e) {
+        .interruption_began => value.newList(a, &.{ .{ .str = "interruption" }, .{ .str = "began" } }),
+        .interruption_ended => |x| value.newList(a, &.{ .{ .str = "interruption" }, .{ .str = "ended" }, .{ .str = "resume" }, .{ .int = @intFromBool(x.may_resume) } }),
+        .route => |r| value.newList(a, &.{ .{ .str = "route" }, .{ .str = @tagName(r.output) }, .{ .str = "reason" }, .{ .str = @tagName(r.reason) }, .{ .str = "lead" }, .{ .int = r.lead_ms } }),
+        .remote => |r| value.newList(a, &.{ .{ .str = "remote" }, .{ .str = @tagName(r) } }),
     };
 }
 
