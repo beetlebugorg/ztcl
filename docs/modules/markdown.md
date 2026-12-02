@@ -25,8 +25,8 @@ The module needs no capability, and its output depends only on its arguments.
 ```tcl
 package require ztcl::markdown
 ztcl::markdown html TEXT ?-gfm VALUE? ?-html escape|keep? ?-ids BOOLEAN? ?-fence CMD? ?-link CMD? ?-heading CMD?
-ztcl::markdown events TEXT ?-gfm VALUE? ?-positions bytes|lines? ?-ids BOOLEAN?
-ztcl::markdown tree TEXT ?-gfm VALUE? ?-positions bytes|lines? ?-ids BOOLEAN?
+ztcl::markdown events TEXT ?-gfm VALUE? ?-positions chars|bytes|lines? ?-ids BOOLEAN?
+ztcl::markdown tree TEXT ?-gfm VALUE? ?-positions chars|bytes|lines? ?-ids BOOLEAN?
 ```
 
 ## Commands
@@ -79,7 +79,9 @@ Gives the blocks and the inlines of `TEXT` as a flat list of events, in the orde
 | `text START END ?BYTES?` | Text. `BYTES` is there when the text is not the bytes of its range: an escape, a character reference, or the text of a code block without the prefixes of its containers. |
 | `break START END soft\|hard` | A line break. |
 
-`START` is the first byte and `END` is the byte after the last one, as offsets of the UTF-8 bytes of `TEXT`. `-positions lines` gives each position as a list of the line and the column, both from 1, and the column counts characters.
+`START` is the index of the first character and `END` the index after the last one, so `string range $text $START [expr {$END - 1}]` is the source of the event. `-positions bytes` gives offsets of the UTF-8 bytes of `TEXT` in their place, and `-positions lines` a list of the line and the column, both from 1, where the column counts characters.
+
+The character indexes cost little: one scan finds whether the text is ASCII, and then each index is the byte offset. For other text the scan keeps a count of the characters at each 64 bytes.
 
 <!-- run -->
 ```tcl
@@ -141,7 +143,7 @@ The blocks and the inlines can nest as deep as the nesting limit of scripts (2,0
 | Command | Message |
 |---|---|
 | `ztcl::markdown html x -html raw` | `bad value "raw": must be escape or keep` |
-| `ztcl::markdown events x -positions chars` | `bad value "chars": must be bytes or lines` |
+| `ztcl::markdown events x -positions words` | `bad value "words": must be chars, bytes, or lines` |
 | `ztcl::markdown html x -gfm {table nope}` | `bad extension "nope": must be table, tasklist, strike, autolink, or tagfilter` |
 | `ztcl::markdown events x -html keep` | `bad option "-html": must be -gfm, -positions, or -ids` |
 | `ztcl::markdown html [string repeat "> " 3000]x` | `markdown nesting is deeper than 2000 levels` |

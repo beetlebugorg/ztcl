@@ -94,7 +94,7 @@ command ztcl::markdown {
     }
 
     subcommand events {
-        synopsis {ztcl::markdown events TEXT ?-gfm VALUE? ?-positions bytes|lines? ?-ids BOOLEAN?}
+        synopsis {ztcl::markdown events TEXT ?-gfm VALUE? ?-positions chars|bytes|lines? ?-ids BOOLEAN?}
         summary {Gives the blocks and the inlines of a Markdown text as a flat list of events.}
         description {
             Gives a list of events in the order of the text. An event is one of four forms:
@@ -123,12 +123,14 @@ command ztcl::markdown {
         }
         option -positions {
             type string
-            value bytes|lines
-            default bytes
-            summary {Gives each position as a byte offset or as a line and a column.}
-            description {With `lines`, each position is a list of the line and the column, both from 1. The column counts characters.}
+            value chars|bytes|lines
+            default chars
+            summary {Gives each position as a character index, a byte offset, or a line and a column.}
+            description {With `chars`, a position is an index of the characters of the text, as `string range` takes it. With `bytes`, it is an offset of the UTF-8 bytes of the text, and with `lines` a list of the line and the column, both from 1, where the column counts characters.}
             example {lindex [ztcl::markdown events "a\nb" -positions lines] 3} {break {1 2} {2 1} soft}
-            error {ztcl::markdown events x -positions chars} {bad value "chars": must be bytes or lines} {TCL LOOKUP INDEX value}
+            example {lindex [ztcl::markdown events "é *b*"] 3} {enter emphasis 2 5 {}}
+            example {lindex [ztcl::markdown events "é *b*" -positions bytes] 3} {enter emphasis 3 6 {}}
+            error {ztcl::markdown events x -positions words} {bad value "words": must be chars, bytes, or lines} {TCL LOOKUP INDEX value}
         }
         option -ids {
             type boolean
@@ -141,12 +143,12 @@ command ztcl::markdown {
         }
         example {ztcl::markdown events "## Pad *A*"} {{enter document 0 10 {}} {enter heading 0 10 {level 2}} {text 3 7} {enter emphasis 7 10 {}} {text 8 9} {exit emphasis} {exit heading} {exit document}}
         example {lindex [ztcl::markdown events "a &amp; b"] 2} {text 0 9 {a & b}}
-        error {ztcl::markdown events} {wrong # args: should be "ztcl::markdown events text ?-gfm value? ?-positions bytes|lines? ?-ids bool?"} {TCL WRONGARGS}
+        error {ztcl::markdown events} {wrong # args: should be "ztcl::markdown events text ?-gfm value? ?-positions chars|bytes|lines? ?-ids bool?"} {TCL WRONGARGS}
         error {ztcl::markdown events x -html keep} {bad option "-html": must be -gfm, -positions, or -ids} {TCL LOOKUP INDEX option}
     }
 
     subcommand tree {
-        synopsis {ztcl::markdown tree TEXT ?-gfm VALUE? ?-positions bytes|lines? ?-ids BOOLEAN?}
+        synopsis {ztcl::markdown tree TEXT ?-gfm VALUE? ?-positions chars|bytes|lines? ?-ids BOOLEAN?}
         summary {Gives the blocks and the inlines of a Markdown text as nested lists.}
         description {Gives the `document` node. A node is a list of five elements: the kind, the dict of attributes, the start, the end, and the list of its children. A text and a break have the form of their event in `events`. The options are those of `events`.}
         returns {A nested list.}
@@ -166,12 +168,12 @@ command ztcl::markdown {
         }
         option -positions {
             type string
-            value bytes|lines
-            default bytes
-            summary {Gives each position as a byte offset or as a line and a column, as `-positions` of `events`.}
-            description {With `lines`, each position is a list of the line and the column, both from 1. The column counts characters.}
+            value chars|bytes|lines
+            default chars
+            summary {Gives each position as a character index, a byte offset, or a line and a column, as `-positions` of `events`.}
+            description {With `chars`, a position is an index of the characters of the text. With `bytes`, it is an offset of the UTF-8 bytes of the text, and with `lines` a list of the line and the column, both from 1.}
             example {lrange [ztcl::markdown tree "é" -positions lines] 2 3} {{1 1} {1 2}}
-            error {ztcl::markdown tree x -positions chars} {bad value "chars": must be bytes or lines} {TCL LOOKUP INDEX value}
+            error {ztcl::markdown tree x -positions words} {bad value "words": must be chars, bytes, or lines} {TCL LOOKUP INDEX value}
         }
         option -ids {
             type boolean
@@ -183,6 +185,6 @@ command ztcl::markdown {
             error {ztcl::markdown tree x -ids maybe} {expected boolean value but got "maybe"} {TCL VALUE NUMBER}
         }
         example {ztcl::markdown tree {Go &amp; [see](/pad)}} {document {} 0 20 {{paragraph {} 0 20 {{text 0 9 {Go & }} {link {url /pad title {}} 9 20 {{text 10 13}}}}}}}
-        error {ztcl::markdown tree} {wrong # args: should be "ztcl::markdown tree text ?-gfm value? ?-positions bytes|lines? ?-ids bool?"} {TCL WRONGARGS}
+        error {ztcl::markdown tree} {wrong # args: should be "ztcl::markdown tree text ?-gfm value? ?-positions chars|bytes|lines? ?-ids bool?"} {TCL WRONGARGS}
     }
 }
