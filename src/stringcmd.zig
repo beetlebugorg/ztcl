@@ -438,8 +438,9 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             var first = try index(it, args[1], n);
             var last = try index(it, args[2], n);
             const count: i64 = @intCast(n);
-            if (last < first or last < 0 or first >= count and count > 0) return args[0];
-            if (first >= count and count == 0 and first > 0) return args[0];
+            // A first index at or past the end gives the string with no
+            // change, also for an empty string, as in tclsh (ztcl#1236).
+            if (last < first or last < 0 or first >= count) return args[0];
             first = @max(first, 0);
             last = @min(last, count - 1);
             const mid = if (args.len == 4) try it.str(args[3]) else "";

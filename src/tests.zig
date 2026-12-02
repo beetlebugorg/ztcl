@@ -876,6 +876,9 @@ test "string commands count characters" {
         .{ "string first b \\u00e9\\u00e9b", "2" },
         .{ "string last b \\u00e9b\\u00e9b", "3" },
         .{ "string replace \\u00e9\\u00e9\\u00e9 1 1 x", "\u{e9}x\u{e9}" },
+        // An empty string: only a negative first index with a last index
+        // of 0 or more inserts the text (ztcl#1236).
+        .{ "list [string replace {} 0 0 A] [string replace {} -1 0 A] [string replace {} -5 3 A] [string replace {} 0 -1 A] [string replace {} -1 end A] [string replace abc 3 3 A]", "{} A A {} {} abc" },
         .{ "string first b \\u00e9b\\u00e9b 2", "3" },
         .{ "string length abc", "3" },
     });
