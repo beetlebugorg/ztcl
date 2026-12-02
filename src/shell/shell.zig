@@ -282,13 +282,39 @@ fn helpRows(a: Allocator, h: *Help, name: []const u8, body: []const u8) !void {
     }
 }
 
-/// The items of a menu in the order of their names.
-fn sortItems(items: []Item) void {
-    std.mem.sort(Item, items, {}, struct {
-        fn less(_: void, x: Item, y: Item) bool {
+/// The rank of an item in the menu: the entries of the command
+/// reference and of the interpreter (0) come before the files and the
+/// folders (1), except at the place of a path, where the files come
+/// first (#1213).
+fn rank(k: Kind, paths_first: bool) u1 {
+    return @intFromBool((k == .file) != paths_first);
+}
+
+/// The items of a menu by their rank, then in the order of their names.
+fn sortItems(items: []Item, paths_first: bool) void {
+    std.mem.sort(Item, items, paths_first, struct {
+        fn less(pf: bool, x: Item, y: Item) bool {
+            const rx = rank(x.kind, pf);
+            const ry = rank(y.kind, pf);
+            if (rx != ry) return rx < ry;
             return std.mem.lessThan(u8, x.name, y.name);
         }
     }.less);
+}
+
+/// The commands whose words after the name are paths: there the files
+/// come before the entries of the reference.
+const path_commands = [_][]const u8{ "source", "cd", "open", "load" };
+
+/// Whether the word after `before` words of the command `cmd` is the
+/// place of a path: an argument of a command of `path_commands`, or a
+/// word after the subcommand of `file`.
+fn pathPlace(cmd: []const u8, before: usize) bool {
+    if (std.mem.eql(u8, cmd, "file")) return before >= 2;
+    for (path_commands) |c| {
+        if (std.mem.eql(u8, cmd, c)) return before >= 1;
+    }
+    return false;
 }
 
 /// The mark of a kind in a row of the menu.
@@ -324,6 +350,9 @@ pub const Shell = struct {
     screen: render.Screen,
     decoder: keys.Decoder,
     prompt_proc: ?[]u8 = null,
+    /// Whether the word of the last candidates is the place of a path,
+    /// for the order of the menu.
+    paths_first: bool = false,
     bindings: std.ArrayList(Binding) = .empty,
     /// The whole errorInfo of the last error, for Alt-T.
     last_trace: ?[]u8 = null,
@@ -1017,6 +1046,7 @@ pub const Shell = struct {
         const buf = s.ed.buf.items;
         const word = buf[start..s.ed.cur];
         var out: std.ArrayList(Item) = .empty;
+        s.paths_first = false;
         const cs = commandStart(buf, s.ed.cur);
         var k = cs;
         while (k < start and (buf[k] == ' ' or buf[k] == '\t')) k += 1;
@@ -1062,6 +1092,7 @@ pub const Shell = struct {
             var ws = std.mem.tokenizeAny(u8, buf[cs..start], " \t\n");
             while (ws.next()) |_| before += 1;
             const at_sub = before == 1 and !(word.len > 0 and word[0] == '-') and try s.hasSubcommands(cmd, qc);
+            s.paths_first = pathPlace(cmd, before);
             // The file names. A folder ends with a slash, so the path goes on.
             if (!at_sub) scripts[n] = try std.fmt.allocPrint(a,
                 \\apply {{{{p}} {{
@@ -1126,7 +1157,7 @@ pub const Shell = struct {
             return;
         }
         s.menu_typed = s.ed.cur - start;
-        sortItems(cands.items);
+        sortItems(cands.items, s.paths_first);
         try s.menu.appendSlice(s.a, cands.items);
     }
 
@@ -1147,9 +1178,16 @@ pub const Shell = struct {
             try s.ed.replaceWord(start, with);
             return;
         }
-        // The longest common prefix, then a menu of each candidate.
+        sortItems(cands.items, s.paths_first);
+        // The items of the first rank: all items, or the entries of the
+        // reference before the files (or the files at a path).
+        const r0 = rank(cands.items[0].kind, s.paths_first);
+        var first: usize = 1;
+        while (first < cands.items.len and rank(cands.items[first].kind, s.paths_first) == r0) first += 1;
+        // The longest common prefix of the first rank, then a menu of each
+        // candidate.
         var pre: []const u8 = cands.items[0].name;
-        for (cands.items[1..]) |c| {
+        for (cands.items[1..first]) |c| {
             var k: usize = 0;
             while (k < pre.len and k < c.name.len and pre[k] == c.name[k]) k += 1;
             pre = pre[0..k];
@@ -1158,8 +1196,10 @@ pub const Shell = struct {
         s.clearMenu();
         s.menu_start = start;
         s.menu_typed = s.ed.cur - start;
-        sortItems(cands.items);
         try s.menu.appendSlice(a, cands.items);
+        // One item of the first rank before the others: Tab selects it, and
+        // Tab again goes on to the others.
+        if (first == 1) try s.menuStep(1);
     }
 
     /// One line of the reference for an item of the menu: the synopsis of
@@ -1677,6 +1717,52 @@ test "shell: the menu of a subcommand opens at its word, and Tab, Shift-Tab, Ent
     _ = try s.feed("pe", true);
     try std.testing.expectEqual(@as(usize, 0), s.menu.items.len);
     try std.testing.expectEqualStrings("lrepe", s.ed.buf.items);
+}
+
+test "shell: Tab puts the entries of the reference before the files, and the files first at a path" {
+    const a = std.testing.allocator;
+    var it: tcl.Interp = undefined;
+    try it.init(a);
+    defer it.deinit();
+    // A glob with three files and no folder, in place of the capability
+    // file.
+    _ = try it.eval(
+        \\proc glob args {
+        \\    if {"d" in $args} { return {} }
+        \\    lmap f {-dark.txt -incoming.tcl -encoding.txt} { if {[string match [lindex $args end] $f]} { set f } else continue }
+        \\}
+    );
+    var s = Shell.init(a, &it, .{ .io = std.testing.io });
+    defer s.deinit();
+    var sink: u8 = 0;
+    s.term.out = .{ .ctx = &sink, .write = discard };
+    s.term.cols = 90;
+    s.term.rows = 24;
+    // Two options and a file: the options first, then the file.
+    _ = try s.feed("lsort -d\t", true);
+    try std.testing.expectEqual(@as(usize, 3), s.menu.items.len);
+    try std.testing.expectEqual(Kind.option, s.menu.items[0].kind);
+    try std.testing.expectEqual(Kind.option, s.menu.items[1].kind);
+    try std.testing.expectEqualStrings("-dark.txt", s.menu.items[2].name);
+    try std.testing.expectEqualStrings("lsort -d", s.ed.buf.items);
+    // One option and a file: the first Tab completes to the option, and
+    // Tab again gives the file.
+    _ = try s.feed("\x1b", true);
+    _ = try s.feed("\x15lsort -inc\t", true);
+    try std.testing.expectEqualStrings("lsort -increasing", s.ed.buf.items);
+    try std.testing.expectEqual(@as(usize, 2), s.menu.items.len);
+    _ = try s.feed("\t", true);
+    try std.testing.expectEqualStrings("lsort -incoming.tcl", s.ed.buf.items);
+    // At the place of a path, the files come before the options.
+    try std.testing.expect(pathPlace("source", 1) and pathPlace("file", 2));
+    try std.testing.expect(!pathPlace("file", 1) and !pathPlace("lsort", 1));
+    var n1 = "-encoding".*;
+    var n2 = "-e.tcl".*;
+    var items = [_]Item{ .{ .name = &n1, .kind = .option }, .{ .name = &n2, .kind = .file } };
+    sortItems(&items, true);
+    try std.testing.expectEqual(Kind.file, items[0].kind);
+    sortItems(&items, false);
+    try std.testing.expectEqual(Kind.option, items[0].kind);
 }
 
 test "shell: a long description ends with an ellipsis" {
