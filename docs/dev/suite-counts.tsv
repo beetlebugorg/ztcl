@@ -83,7 +83,7 @@ mathop.test	347	347
 misc.test	1	1
 msgcat.test	101	101
 namespace-old.test	121	121
-namespace.test	254	254
+namespace.test	255	255
 notify.test	0	0
 nre.test	4	4
 obj.test	3	3
@@ -151,4 +151,4 @@ winPipe.test	0	0
 winTime.test	0	0
 word.test	45	45
 zlib.test	0	0
-total	38813	38813
+total	38814	38814

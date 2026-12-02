@@ -8,8 +8,8 @@ A test is applicable when it is outside the buckets `design`, `platform`, `inter
 
 | Run | Total | Pass | Fail | Skip | Unreached |
 |---|---|---|---|---|---|
-| Interpreter | 47,133 | 38,813 | 1,870 | 6,326 | 124 |
-| JIT (`-j`) | 47,133 | 38,813 | 1,870 | 6,326 | 124 |
+| Interpreter | 47,133 | 38,814 | 1,869 | 6,326 | 124 |
+| JIT (`-j`) | 47,133 | 38,814 | 1,869 | 6,326 | 124 |
 
 Unreached is the test count of `tools/suite-scope.tsv` minus the tests that ran: the file stopped before them.
 
@@ -206,7 +206,7 @@ Each test has the same result in the two runs.
 | misc.test | in | 301 | 1 | 1 | 299 | 0 | 1 | 1 | 299 |
 | msgcat.test | decide | 109 | 101 | 8 | 0 | 0 | 101 | 8 | 0 |
 | namespace-old.test | in | 126 | 121 | 5 | 0 | 0 | 121 | 5 | 0 |
-| namespace.test | in | 313 | 254 | 56 | 3 | 0 | 254 | 56 | 3 |
+| namespace.test | in | 313 | 255 | 55 | 3 | 0 | 255 | 55 | 3 |
 | notify.test | na | 23 | 0 | 0 | 23 | 0 | 0 | 0 | 23 |
 | nre.test | in | 28 | 4 | 1 | 23 | 0 | 4 | 1 | 23 |
 | obj.test | na | 92 | 3 | 0 | 89 | 0 | 3 | 0 | 89 |
