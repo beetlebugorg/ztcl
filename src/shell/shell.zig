@@ -92,6 +92,14 @@ pub const Options = struct {
     /// terminal, with each "\n" as "\r\n". An embedder with a terminal
     /// of its own sets it.
     puts_to_term: bool = false,
+    /// A Tcl command of the embedder that gives the candidates of a word
+    /// after the first (a completion provider, ztk#783). Tab calls it
+    /// with two arguments: the list of the words of the command before
+    /// the word at the cursor, and that word. Its result is a list of
+    /// items `{name kind ?description?}`, where kind is a name of `Kind`.
+    /// A result with items replaces the candidates of the shell, and an
+    /// empty result or an error leaves them.
+    provider: ?[]const u8 = null,
 };
 
 /// The actions that `shell bind` names.
@@ -106,10 +114,12 @@ const actions = [_]struct { name: []const u8, act: editor.Action }{
 const Binding = struct { ctrl: bool, ch: u8, act: editor.Action };
 
 /// The kind of an item of the completion menu.
-pub const Kind = enum { command, proc, namespace, subcommand, option, variable, file };
+pub const Kind = enum { command, proc, namespace, subcommand, option, variable, file, widget, value };
 
-/// An item of the completion menu: the name owns its bytes.
-const Item = struct { name: []u8, kind: Kind };
+/// An item of the completion menu: the name and the description own
+/// their bytes. A provider gives the description, or `describe` finds
+/// one.
+const Item = struct { name: []u8, kind: Kind, desc: ?[]u8 = null };
 
 /// The states of the pictures of `writeShots`: the keys that make each.
 const shot_states = [_]struct { name: []const u8, keys: []const u8 }{
@@ -327,6 +337,8 @@ fn glyph(k: Kind) []const u8 {
         .option => "-",
         .variable => "$",
         .file => "/",
+        .widget => "\u{25a3}",
+        .value => "=",
     };
 }
 
@@ -336,7 +348,8 @@ fn kindStyle(k: Kind) render.Style {
         .namespace, .subcommand => .accent,
         .option => .option,
         .variable => .variable,
-        .file => .string,
+        .file, .value => .string,
+        .widget => .number,
     };
 }
 
@@ -973,7 +986,10 @@ pub const Shell = struct {
     }
 
     fn freeItems(a: std.mem.Allocator, list: *std.ArrayList(Item)) void {
-        for (list.items) |x| a.free(x.name);
+        for (list.items) |x| {
+            a.free(x.name);
+            if (x.desc) |d| a.free(d);
+        }
         list.clearRetainingCapacity();
     }
 
@@ -1019,7 +1035,7 @@ pub const Shell = struct {
             \\apply {{{{c p}} {{
             \\  if {{![catch {{info object isa object $c}} o] && $o}} {{ return [lsort [lsearch -all -inline [info object methods $c -all] $p]] }}
             \\  catch {{$c ztcl-no-such-subcommand}} m
-            \\  if {{![regexp {{(?:must be|should be) (.*)$}} $m -> l]}} {{ return {{}} }}
+            \\  if {{![regexp {{(?:must be|should be) (.*)$}} $m -> l] || [string index $l 0] eq "\""}} {{ return {{}} }}
             \\  set l [string map {{", or " " " ", " " " " or " " "}} $l]
             \\  lsort [lsearch -all -inline [split $l] $p]
             \\}}}} {s} {s}
@@ -1079,18 +1095,21 @@ pub const Shell = struct {
             n += 1;
         } else {
             const cmd = firstWord(buf, s.ed.cur);
+            if (try s.providerCandidates(&out, buf[cs..start], word)) return out;
             try s.tableCandidates(&out, cmd, buf[cs..start], word);
             const qc = try s.quoted(cmd);
-            // The subcommands that an ensemble lists in its error, and the
-            // methods of a TclOO object.
-            scripts[n] = try s.subScript(qc, pat);
-            kinds[n] = .subcommand;
-            n += 1;
-            // The second word of a command with subcommands is the place of
-            // a subcommand, so it gets no file names (#1130).
             var before: usize = 0;
             var ws = std.mem.tokenizeAny(u8, buf[cs..start], " \t\n");
             while (ws.next()) |_| before += 1;
+            // The subcommands that an ensemble lists in its error, and the
+            // methods of a TclOO object: only at the second word.
+            if (before == 1) {
+                scripts[n] = try s.subScript(qc, pat);
+                kinds[n] = .subcommand;
+                n += 1;
+            }
+            // The second word of a command with subcommands is the place of
+            // a subcommand, so it gets no file names (#1130).
             const at_sub = before == 1 and !(word.len > 0 and word[0] == '-') and try s.hasSubcommands(cmd, qc);
             s.paths_first = pathPlace(cmd, before);
             // The file names. A folder ends with a slash, so the path goes on.
@@ -1125,6 +1144,42 @@ pub const Shell = struct {
             }
         }
         return out;
+    }
+
+    /// The candidates of the provider of the embedder (`Options.provider`)
+    /// for the word `word` after the words `before`. False when there is
+    /// no provider, or when it gives no item.
+    fn providerCandidates(s: *Shell, out: *std.ArrayList(Item), before: []const u8, word: []const u8) !bool {
+        const cmd = s.opts.provider orelse return false;
+        const a = s.a;
+        // The words before the word, as a list. A line that is no list yet
+        // (an open brace) gets no provider.
+        const words = s.it.list(.{ .str = before }) catch return false;
+        const wl = try tcl.value.newList(s.it.alloc(), words);
+        const script = try std.fmt.allocPrint(a, "{s} {s} {s}", .{ cmd, try s.quoted(try s.it.str(wl)), try s.quoted(word) });
+        defer a.free(script);
+        const t = s.probe(script) orelse return false;
+        defer a.free(t);
+        const items = s.it.list(.{ .str = t }) catch return false;
+        for (items) |v| {
+            const parts = s.it.list(v) catch continue;
+            if (parts.len < 2) continue;
+            const name = try s.it.str(parts[0]);
+            if (name.len == 0) continue;
+            const kind = std.meta.stringToEnum(Kind, try s.it.str(parts[1])) orelse .subcommand;
+            const desc: ?[]u8 = if (parts.len > 2) try a.dupe(u8, try s.it.str(parts[2])) else null;
+            try out.append(a, .{ .name = try a.dupe(u8, name), .kind = kind, .desc = desc });
+        }
+        return out.items.len > 0;
+    }
+
+    /// Test helper: puts `line` in the editor with the cursor at its end,
+    /// and gives the start of the word at the cursor.
+    fn lineForTest(s: *Shell, line: []const u8) !usize {
+        s.ed.buf.clearRetainingCapacity();
+        try s.ed.buf.appendSlice(s.a, line);
+        s.ed.cur = line.len;
+        return wordStart(s.ed.buf.items, s.ed.cur);
     }
 
     /// The rows of items of the menu on the screen, under its footer.
@@ -1207,6 +1262,7 @@ pub const Shell = struct {
     /// an option, or the kind of the item.
     fn describe(s: *Shell, item: Item) ![]u8 {
         const a = s.a;
+        if (item.desc) |d| return a.dupe(u8, d);
         switch (item.kind) {
             .command => if (reftable.entry(item.name)) |body| {
                 var does = reftable.lines(body, "does");
@@ -1238,6 +1294,8 @@ pub const Shell = struct {
             .subcommand => "subcommand",
             .option => "option",
             .command, .proc => "command",
+            .widget => "widget",
+            .value => "value",
         });
     }
 
@@ -1763,6 +1821,77 @@ test "shell: Tab puts the entries of the reference before the files, and the fil
     try std.testing.expectEqual(Kind.file, items[0].kind);
     sortItems(&items, false);
     try std.testing.expectEqual(Kind.option, items[0].kind);
+}
+
+test "shell: a provider of the embedder gives the candidates after the first word" {
+    const a = std.testing.allocator;
+    var it: tcl.Interp = undefined;
+    try it.init(a);
+    defer it.deinit();
+    // The provider gives the words it got, as values, for the command w,
+    // and no item for others.
+    _ = try it.eval(
+        \\proc prov {words word} {
+        \\    if {[lindex $words 0] ne "w"} { return {} }
+        \\    list [list ${word}1 value "after [llength $words]"] [list ${word}2 widget] [list .x nosuchkind]
+        \\}
+        \\proc w args {}
+    );
+    var s = Shell.init(a, &it, .{ .io = std.testing.io, .provider = "prov" });
+    defer s.deinit();
+    var sink: u8 = 0;
+    s.term.out = .{ .ctx = &sink, .write = discard };
+    s.term.cols = 90;
+    s.term.rows = 24;
+    _ = try s.feed("w -a k\t", true);
+    try std.testing.expectEqual(@as(usize, 3), s.menu.items.len);
+    try std.testing.expectEqualStrings(".x", s.menu.items[0].name);
+    try std.testing.expectEqual(Kind.subcommand, s.menu.items[0].kind);
+    try std.testing.expectEqualStrings("k1", s.menu.items[1].name);
+    try std.testing.expectEqual(Kind.value, s.menu.items[1].kind);
+    try std.testing.expectEqual(Kind.widget, s.menu.items[2].kind);
+    const d = try s.describe(s.menu.items[1]);
+    defer a.free(d);
+    try std.testing.expectEqualStrings("after 2", d);
+    // Another command: the candidates of the shell.
+    _ = try s.feed("\x1b", true);
+    _ = try s.feed("\x15string tou\t", true);
+    try std.testing.expectEqualStrings("string toupper ", s.ed.buf.items);
+}
+
+test "shell: a usage line is no list of subcommands, and the third word gets no subcommand" {
+    const a = std.testing.allocator;
+    var it: tcl.Interp = undefined;
+    try it.init(a);
+    defer it.deinit();
+    _ = try it.eval(
+        \\proc pk args { return -code error {wrong # args: should be "pk option arg ?arg ...?"} }
+        \\namespace ensemble create -command ens -map {alpha ::list beta ::list}
+    );
+    var s = Shell.init(a, &it, .{ .io = std.testing.io });
+    defer s.deinit();
+    var sink: u8 = 0;
+    s.term.out = .{ .ctx = &sink, .write = discard };
+    s.term.cols = 90;
+    s.term.rows = 24;
+    var c1 = try s.candidates(try s.lineForTest("pk o"));
+    defer {
+        Shell.freeItems(a, &c1);
+        c1.deinit(a);
+    }
+    for (c1.items) |x| try std.testing.expect(x.kind != .subcommand);
+    var c2 = try s.candidates(try s.lineForTest("ens al"));
+    defer {
+        Shell.freeItems(a, &c2);
+        c2.deinit(a);
+    }
+    try std.testing.expectEqualStrings("alpha", c2.items[0].name);
+    var c3 = try s.candidates(try s.lineForTest("ens alpha al"));
+    defer {
+        Shell.freeItems(a, &c3);
+        c3.deinit(a);
+    }
+    for (c3.items) |x| try std.testing.expect(x.kind != .subcommand);
 }
 
 test "shell: a long description ends with an ellipsis" {
