@@ -42,6 +42,11 @@ src/wasm_out.zig stdlib
 src/wasm_link.zig stdlib
 # stdcmd: the commands of the batteries, on stdlib.
 src/json/ stdcmd
+# The Markdown reader (i1198) folds the case of a label with the case
+# table of ucd.zig (core), so it is stdcmd, as json is.
+src/markdown/ stdcmd
+src/markdown/tests.zig tests
+src/markdown_spec.zig tests
 src/tensor/cmd.zig stdcmd
 src/tensor/tests.zig tests
 src/tls/cmd.zig stdcmd
