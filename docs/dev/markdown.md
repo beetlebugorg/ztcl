@@ -78,7 +78,7 @@ The result of an edit is the range of the old top-level blocks and the events th
 
 - **Compute**: the reader spends one compute unit for each 256 bytes of source in each pass, and one for each step of the work of the stacks of delimiters and brackets. The known inputs of quadratic time (long runs of `*`, nested `[`, many backticks of different lengths) stay linear with the bounds of the spec's reference algorithm: the lower bound of the openers for each kind of delimiter, and the limit of a bracket that has failed.
 - **Memory**: the arena of a read counts in the memory limit of the interpreter. A read past the limit gives the error of the limit.
-- **Nesting**: the depth of the containers and the depth of the inlines stop at the nesting limit of the interpreter. Past it, the reader gives the error `ZTCL MARKDOWN NESTING`. Section 9 has the choice between this error and a read of the deeper part as text.
+- **Nesting**: the depth of the containers and the depth of the inlines stop at the nesting limit of the interpreter. Past it, the reader gives the error `ZTCL MARKDOWN NESTING`, as each other limit of ztcl gives an error.
 
 A script must not crash the host, so the fuzz tests (section 6) run in a Debug build with each safety check.
 
@@ -211,7 +211,7 @@ The sites can become more consistent with each other. That is permitted, and it 
 
 Each site moves in a PR of its own repository, in this order: ztcl, ztk, Hangar Floor. The proof of each move is an empty diff of each file of the output, between the old generator and Flight Manual, on the same commit.
 
-The ztcl and ztk sites use markdown-it-py today. Where markdown-it-py and the spec give different HTML, the diff is not empty. Each such case goes into the PR of the move with the example, and the owner decides: the old output, or the output of the spec. The diff of Hangar Floor compares with `tools/build-site.tcl`, and the same rule applies to the differences from `lib/markdown.tcl`.
+The ztcl and ztk sites use markdown-it-py today. Where markdown-it-py and the spec give different HTML, the diff is not empty. The output of the spec is the rule. Each such case goes into the PR of the move with the example, as a list of the pages that change, and the owner can keep the old output for a case. The diff of Hangar Floor compares with `tools/build-site.tcl`, and the same rule applies to the differences from `lib/markdown.tcl`.
 
 The CI of each site gets Flight Manual from its release, by a version in the site file. The old generator goes out in the PR after the move.
 
@@ -265,7 +265,7 @@ Flight Manual has these built-in styles, each selected by its name:
 | `ztk` | the look of the ztk site |
 | `hangar-floor` | the look of the Hangar Floor site |
 
-The faces of each built-in style are fonts with a license that permits their embedding, and their credit goes into the docs. A project selects a style by its name with the key `pdf-style` of the site file, or gives the folder of its own style. With no key, the PDF has the style `modern`.
+The faces of each built-in style are fonts with a license that permits their embedding, and their credit goes into the docs. A project selects a style by its name with the key `pdf-style` of the site file, or gives the folder of its own style. The theme of the site and the style of the PDF are two keys, `theme` and `pdf-style`, so a site can keep its look on the web and select `1950s` for its PDF. With no `pdf-style`, the PDF has the built-in style with the name of the site when there is one, such as `ztcl`, and `modern` otherwise.
 
 Each style keeps the rules of the tagged PDF, and a style cannot turn them off: the structure tree, the alt text of each image, the language, the order of reading, and a contrast of 4.5 to 1 or more of each text on its background. The check of each PDF in CI (stage 12) runs for each built-in style, so a style that breaks a rule fails the check.
 
@@ -341,10 +341,12 @@ Flight Manual needs a release of ztcl with `ztcl::markdown`. Stage 5 starts with
 
 ## 9. Decisions
 
-The owner decided on 2026-12-02: the PDF is tagged and fully accessible (PDF/UA), and Flight Manual has the built-in PDF styles of section 5.5. The owner also approved `spec.txt` of the CommonMark spec in the ztcl repository: it is under CC BY-SA 4.0 (the LICENSE file of the spec repository), it stays unchanged as test data in a folder of its own with its credit in `docs/references/`, and rule 7 gets this exception, as for the headers of Tcl, in the PR of stage 1. The reader follows the rules of the spec in code of its own and copies no text of the spec. These are open:
+The owner decided on 2026-12-02:
 
-1. **Past the nesting limit**: the error `ZTCL MARKDOWN NESTING`, or the deeper part as text, as some readers do.
-2. **The form of the site file**: the key and value lines of `ztcl.project` (this page), or a Tcl dict.
-3. **The templates**: slots with no logic (this page), or templates in Tcl with `subst` in a child interpreter with no capability.
-4. **One name for the site and the PDF**: the coordinator reads the owner's decision so that one style name selects both the theme of the site and the style of the PDF (`style ztcl` gives the ztcl site and the ztcl PDF). The other reading: two keys, `theme` and `pdf-style`, as this page has them. With one name, the `1950s` and `modern` styles also need a theme of the site each.
-5. **A difference of markdown-it-py from the spec** in the diff of a move: the owner decides each case (section 5.3).
+- The PDF is tagged and fully accessible (PDF/UA), and Flight Manual has the built-in PDF styles of section 5.5.
+- `spec.txt` of the CommonMark spec goes into the ztcl repository. It is under CC BY-SA 4.0 (the LICENSE file of the spec repository). It stays unchanged as test data in a folder of its own, with its credit in `docs/references/`, and rule 7 gets this exception, as for the headers of Tcl, in the PR of stage 1. The reader follows the rules of the spec in code of its own and copies no text of the spec.
+- Past the nesting limit, the reader gives the error `ZTCL MARKDOWN NESTING` (section 2.6).
+- The site file has the key and value lines of `ztcl.project` (section 5.1).
+- A template has slots with no logic. A theme that needs logic adds a plugin (section 5.2).
+- The theme of the site and the style of the PDF are two keys, and each has the name of the site as its default (section 5.5).
+- Where markdown-it-py and the spec differ, the output of the spec is the rule, and the owner can keep the old output for a case in the PR of the move (section 5.3).
