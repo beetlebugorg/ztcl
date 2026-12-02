@@ -1,4 +1,5 @@
-//! `ztcl run [ARG...]`: runs the project of the current folder.
+//! `ztcl run [--allow LIST] [ARG...]`: runs the project of the current
+//! folder.
 //!
 //! The command reads `ztcl.project` with the reader of `project.zig`,
 //! which runs no Tcl. It puts `main`, then each file below the paths of
@@ -12,6 +13,16 @@
 //! not in the payload. The walk of a folder skips each link, and sorts
 //! its files, so the payload has the same bytes on each run.
 //!
+//! The first run of a project with capabilities puts the question of
+//! the capability lines of a script (`scriptallow.zig`) on the terminal,
+//! with the path of the project file, before any code of the project
+//! runs: yes, always, or no (ztcl#1166). "Always" is stored for the real
+//! path of the folder and the text of the project file, so a changed
+//! `allow` gets the question again. `--allow LIST` first gives those
+//! capabilities in advance, and a run with no terminal stops with that
+//! flag. `ztcl build` gives no question: the developer builds a project
+//! of their own, and the capabilities are in the program.
+//!
 //! The keys `requires`, `net`, and `limits` are errors here until the
 //! dependencies, the network policy, and the limits of a project come.
 //!
@@ -24,7 +35,7 @@ const bn = @import("buildnative.zig");
 const zipwrite = @import("../zipwrite.zig");
 const TclVersion = @import("../interp.zig").TclVersion;
 
-pub const usage = "usage: ztcl run ?ARG ...?\n";
+pub const usage = "usage: ztcl run ?--allow LIST? ?ARG ...?\n";
 
 /// The name of the project file in the folder of a project.
 pub const file_name = "ztcl.project";
@@ -37,8 +48,10 @@ const max_file = 64 << 20;
 /// A file of the payload: its name below `//zipfs:/app/` and its bytes.
 pub const File = zipwrite.Entry;
 
-/// What a run needs: the payload and the name of the program (`argv0`).
-pub const Prepared = struct { payload: []u8, name: []const u8 };
+/// What a run needs: the payload, the name of the program (`argv0`),
+/// the capabilities of the payload with commas, and the text of the
+/// project file that gave them.
+pub const Prepared = struct { payload: []u8, name: []const u8, allow: []const u8, text: []const u8 };
 
 /// The payload of `proj` with the files `files`, or the text of an error.
 /// `files` has no entry for `main`: the payload puts it first.
@@ -69,7 +82,8 @@ pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, fil
 /// Reads the project of the folder `dir` and gives what a run needs, or
 /// prints the error to `err` and gives null.
 pub fn prepare(io: Io, a: Allocator, dir: Io.Dir, err: *Io.Writer) !?Prepared {
-    const proj = try readProject(io, a, dir, "ztcl run", err) orelse return null;
+    const read = try readProjectText(io, a, dir, "ztcl run", err) orelse return null;
+    const proj = read.project;
     const main_data = if (proj.main) |m| dir.readFileAlloc(io, m, a, .limited(max_file)) catch |e| {
         try err.print("ztcl run: {s}: {s}\n", .{ m, @errorName(e) });
         return null;
@@ -79,7 +93,7 @@ pub fn prepare(io: Io, a: Allocator, dir: Io.Dir, err: *Io.Writer) !?Prepared {
         if (!try addPath(io, a, dir, path, &files, err)) return null;
     };
     return switch (try payloadOf(a, proj, main_data, files.items)) {
-        .ok => |p| .{ .payload = p, .name = proj.name orelse "main" },
+        .ok => |p| .{ .payload = p, .name = proj.name orelse "main", .allow = try std.mem.join(a, ",", proj.allow), .text = read.text },
         .err => |m| {
             try err.print("ztcl run: {s}\n", .{m});
             return null;
@@ -90,6 +104,12 @@ pub fn prepare(io: Io, a: Allocator, dir: Io.Dir, err: *Io.Writer) !?Prepared {
 /// Reads the project file of the folder `dir`, or prints the error to
 /// `err` and gives null. `cmd` is the name of the command in a message.
 pub fn readProject(io: Io, a: Allocator, dir: Io.Dir, cmd: []const u8, err: *Io.Writer) !?project.Project {
+    const read = try readProjectText(io, a, dir, cmd, err) orelse return null;
+    return read.project;
+}
+
+/// The project of `readProject` and the text of its file.
+fn readProjectText(io: Io, a: Allocator, dir: Io.Dir, cmd: []const u8, err: *Io.Writer) !?struct { project: project.Project, text: []const u8 } {
     const text = dir.readFileAlloc(io, file_name, a, .limited(max_project)) catch |e| {
         switch (e) {
             error.FileNotFound => try err.print("{s}: no {s} in this folder: make a project with ztcl init, or run a script with ztcl FILE\n", .{ cmd, file_name }),
@@ -98,7 +118,7 @@ pub fn readProject(io: Io, a: Allocator, dir: Io.Dir, cmd: []const u8, err: *Io.
         return null;
     };
     return switch (try project.read(a, text)) {
-        .ok => |p| p,
+        .ok => |p| .{ .project = p, .text = text },
         .err => |e| {
             try err.print("{s}:{d}: {s}\n", .{ file_name, e.line, e.message });
             return null;

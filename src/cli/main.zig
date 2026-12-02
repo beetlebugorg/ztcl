@@ -972,6 +972,21 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "run")) {
         var err_buf: [1024]u8 = undefined;
         var err_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stderr()), io, &err_buf);
+        // `--allow LIST` first: the answer to the question in advance.
+        var first: usize = 2;
+        var given: u32 = 0;
+        if (args.len > 2 and std.mem.eql(u8, args[2], "--allow")) {
+            given = if (args.len > 3) tcl.interp.Capability.parse(args[3]) orelse {
+                err_w.interface.print("ztcl run: --allow: unknown capability in {s}\n", .{args[3]}) catch {};
+                err_w.interface.flush() catch {};
+                std.process.exit(64);
+            } else {
+                err_w.interface.writeAll("ztcl run: --allow needs a value\n") catch {};
+                err_w.interface.flush() catch {};
+                std.process.exit(64);
+            };
+            first = 4;
+        }
         const p = try tcl.runcmd.prepare(io, arena, Io.Dir.cwd(), &err_w.interface) orelse {
             err_w.interface.flush() catch {};
             std.process.exit(1);
@@ -980,10 +995,11 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
         var in_buf: [4096]u8 = undefined;
         var in_r: Io.File.Reader = .init(tcl.sys.stdFile(.stdin()), io, &in_buf);
-        const words = try arena.alloc([]const u8, args.len - 1);
+        const words = try arena.alloc([]const u8, args.len - first + 1);
         words[0] = p.name;
-        for (args[2..], words[1..]) |w, *d| d.* = w;
+        for (args[first..], words[1..]) |w, *d| d.* = w;
         const h = nativeHost(init, words, &out_w.interface, &in_r.interface);
+        try askProject(&h, &err_w.interface, arena, p, given);
         return runPayload(&h, "ztcl run", p.payload);
     }
     // `ztcl test` runs the test files of the project of this folder, each
@@ -1929,7 +1945,51 @@ fn grantLines(it: *tcl.Interp, h: *const Host, out: *Io.Writer, a: std.mem.Alloc
         files.host_files = std.fs.path.dirname(r) == null or (if (home_real) |hm| under(hm, r) else false);
     } else files.host_files = true;
     const confine = sa.confinement(if (files.host_files) null else eff_root);
-    const key = sa.hash(real, text);
+    try askFirst(h, out, a, .{ .shown = path, .key = sa.hash(real, text), .need = need, .want_root = want_root, .files = files, .confine = confine });
+    try grantNow(it, h, need, root, want_root);
+}
+
+/// The question of `ztcl run` (ztcl#1166): the capabilities of the
+/// project file of this folder that `--allow` has not given, with the
+/// same store and the same question as the capability lines of a
+/// script. "Always" is stored for the real path of the folder and the
+/// text of the project file. The capabilities of a run turn on the
+/// files of the user, as in tclsh.
+fn askProject(h: *const Host, out: *Io.Writer, a: std.mem.Allocator, p: tcl.runcmd.Prepared, given: u32) !void {
+    if (comptime !chan_ok) return;
+    const io = h.io orelse return;
+    const sa = tcl.scriptallow;
+    const need = (tcl.interp.Capability.parse(p.allow) orelse 0) & ~given;
+    if (need == 0) return;
+    const folder = Io.Dir.cwd().realPathFileAlloc(io, ".", a) catch ".";
+    const shown = try std.fs.path.join(a, &.{ folder, tcl.runcmd.file_name });
+    try askFirst(h, out, a, .{ .shown = shown, .key = sa.hash(folder, p.text), .need = need, .want_root = null, .files = .{ .host_files = true }, .confine = sa.confinement(null) });
+}
+
+/// A request of capabilities: the file that it comes from, its key in
+/// the store of the answers, the capabilities, the root folder, the
+/// files of the run, and the confinement for the store.
+const Request = struct {
+    shown: []const u8,
+    key: [64]u8,
+    need: u32,
+    want_root: ?[]const u8,
+    files: tcl.scriptallow.Files,
+    confine: []const u8,
+};
+
+/// Returns when a stored answer "always" or the answer of the user gives
+/// the request `req`. With "no", or with no terminal for the question, the
+/// runner stops. The keys typed before the question are dropped.
+fn askFirst(h: *const Host, out: *Io.Writer, a: std.mem.Allocator, req: Request) !void {
+    const sa = tcl.scriptallow;
+    const io = h.io orelse h.exit(2);
+    const path = req.shown;
+    const key = req.key;
+    const need = req.need;
+    const want_root = req.want_root;
+    const files = req.files;
+    const confine = req.confine;
     const store_path = allowStorePath(a, h);
     // A store that is no regular file of the user, or that others can
     // write, counts as no store.
@@ -1937,10 +1997,7 @@ fn grantLines(it: *tcl.Interp, h: *const Host, out: *Io.Writer, a: std.mem.Alloc
         tcl.localsock.checkFile(p) catch break :blk "";
         break :blk Io.Dir.cwd().readFileAlloc(io, p, a, .limited(1 << 20)) catch "";
     } else "";
-    if (sa.stored(store, &key, need, confine)) {
-        try grantNow(it, h, need, root, want_root);
-        return;
-    }
+    if (sa.stored(store, &key, need, confine)) return;
 
     const tty = (Io.File.stdin().isTty(io) catch false) and (Io.File.stderr().isTty(io) catch false);
     if (!tty) {
@@ -1963,7 +2020,7 @@ fn grantLines(it: *tcl.Interp, h: *const Host, out: *Io.Writer, a: std.mem.Alloc
         try w.writer.writeAll("\n");
         try out.writeAll(w.written());
         out.flush() catch {};
-        host.exit(2);
+        h.exit(2);
     }
     out.flush() catch {};
     // The keys typed or pasted before the question are dropped:
@@ -1980,7 +2037,7 @@ fn grantLines(it: *tcl.Interp, h: *const Host, out: *Io.Writer, a: std.mem.Alloc
     switch (sa.answer(line)) {
         .no => {
             _ = tcl.sys.write(2, "not run: the capabilities were not given\n");
-            host.exit(1);
+            h.exit(1);
         },
         .yes => {},
         .always => if (!sa.storable(confine) or !sa.storable(&key)) {
@@ -2000,7 +2057,6 @@ fn grantLines(it: *tcl.Interp, h: *const Host, out: *Io.Writer, a: std.mem.Alloc
             if (!saved) _ = tcl.sys.write(2, "the answer is not stored: the file of the answers cannot be written\n");
         },
     }
-    try grantNow(it, h, need, root, want_root);
 }
 
 /// Turns on the capabilities `need` and the root folder of the script.
