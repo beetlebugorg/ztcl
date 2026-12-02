@@ -8,6 +8,15 @@
             .url = "https://github.com/ghostty-org/ghostty/archive/refs/tags/vt-1.0.2.tar.gz",
             .hash = "ghostty-1.4.1-dev-5UdBCxbdqAWvTbEDu8LHIX61u3JHpYit3s8zjCphO4mh",
         },
+        // SQLite 3.54.1, public domain (licenses/sqlite.txt). The SHA3-256
+        // of the zip on sqlite.org is
+        // 92281c86e2957f9b9305890f9ac04204caa7b677cc868dc326d942689df28e30.
+        // Only a build with -Dmod-sqlite=true fetches it.
+        .sqlite = .{
+            .url = "https://sqlite.org/2026/sqlite-amalgamation-3540100.zip",
+            .hash = "N-V-__8AAETTsACt-JClKW4BKM6GIeql6to34i9WbXMgbXeI",
+            .lazy = true,
+        },
     },
     .paths = .{
         "build.zig",

@@ -18,6 +18,7 @@ test {
     _ = @import("tensor/value.zig");
     _ = @import("tensor/kernels.zig");
     if (@import("build_options").mod_typeset and !@import("builtin").cpu.arch.isWasm()) _ = @import("typeset/root.zig");
+    if (@import("build_options").mod_sqlite and !@import("builtin").cpu.arch.isWasm()) _ = @import("sqlite/sqlite.zig");
 }
 
 const Case = struct { []const u8, []const u8 };

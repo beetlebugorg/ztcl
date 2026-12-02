@@ -26,6 +26,12 @@ pub const app_only = @hasDecl(@import("build_options"), "app_only") and @import(
 pub const procio = @import("procio.zig");
 /// True when the build has the JIT compiler.
 pub const has_jit: bool = @import("build_options").jit;
+// SQLite (src/sqlite) has no command yet. Its C functions and its OS
+// layer go in each native program that imports ztcl with the module
+// sqlite, since build.zig adds the C source of SQLite to this module.
+comptime {
+    if (@hasDecl(@import("build_options"), "mod_sqlite") and @import("build_options").mod_sqlite and !@import("builtin").cpu.arch.isWasm()) _ = @import("sqlite/sqlite.zig");
+}
 pub const version: []const u8 = if (@hasDecl(@import("build_options"), "version")) @import("build_options").version else "unknown";
 pub const interp = @import("interp.zig");
 pub const expr = @import("expr.zig");
