@@ -230,6 +230,7 @@ test {
     _ = @import("audio/engine.zig");
     _ = @import("audio/sound.zig");
     _ = @import("audio/wasapi.zig");
+    _ = @import("audio/coreaudio.zig");
     _ = device_fake;
     _ = buildnative;
     _ = project;
