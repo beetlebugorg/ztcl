@@ -645,12 +645,14 @@ jobs:
       - name: Differential test of the JIT
         if: needs.changes.outputs.jit == 'true'
         run: |
-          ulimit -v 6000000
           # The comparison needs an optimized runner: the frames of a
           # Debug runner fill the native stack before the nesting limit
-          # of tests/jit/depth.tcl.
+          # of tests/jit/depth.tcl. The compiler runs with no address
+          # space limit: it needs more than 6 GB for this runner on
+          # arm64. The limit applies to the tests.
           zig build -Doptimize=ReleaseSafe
           zig build -Doptimize=ReleaseSafe suite-runner
+          ulimit -v 6000000
           tools/jit-diff.sh
           tools/jit-diff.sh -t
           tools/aot-check.sh
