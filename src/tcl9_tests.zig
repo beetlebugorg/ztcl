@@ -465,3 +465,9 @@ test "lsort accepts a unique prefix of an option, as in Tcl" {
         .{ "catch {lsort -comm {b a}} m o; list $m [dict get $o -errorcode]", "{\"-command\" option must be followed by comparison command} {TCL ARGUMENT MISSING}", "{\"-command\" option must be followed by comparison command} {TCL ARGUMENT MISSING}" },
     });
 }
+
+test "namespace which -variable falls back to the global variable only in Tcl 8.6" {
+    try check(0, &.{
+        .{ "set ::gx 1; namespace eval tw {variable v 2; list [namespace which -variable gx] [namespace which -variable v]}", "::gx ::tw::v", "{} ::tw::v" },
+    });
+}

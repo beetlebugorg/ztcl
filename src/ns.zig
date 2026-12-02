@@ -636,7 +636,9 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (kind_var) {
             const full = try it.qualify(name);
             if (it.global.find(it.alloc(), full) != null) return display(it, full);
-            if (it.ns.len > 0 and !std.mem.startsWith(u8, name, "::")) {
+            // In Tcl 8.6 a relative name falls back to the global
+            // variable. Tcl 9 has no such fallback, as `Interp.findVarIn`.
+            if (it.ns.len > 0 and !it.tcl9() and !std.mem.startsWith(u8, name, "::")) {
                 if (it.global.find(it.alloc(), name) != null) return display(it, name);
             }
             return Value.empty;
