@@ -29,8 +29,10 @@
 //! With the device `offline` the engine runs on the thread of the
 //! interpreter: `render` mixes the frames and gives their bytes, and the
 //! events and the freed sounds come back at once. The device `default`
-//! needs the host of stage 3 and gives `ZTCL AUDIO UNAVAILABLE` until
-//! then. The memory of the engine and of each sound comes from the
+//! is the sound output of the host (`Host.audio_open`, section 9 of the
+//! design): the host calls `render` of the engine from its audio thread,
+//! and the event loop reads the events of the engine (`poll`). A host
+//! with no `audio_open` gives `ZTCL AUDIO UNAVAILABLE`. The memory of the engine and of each sound comes from the
 //! counting allocator of the interpreter, so it counts in its memory
 //! limit; `render` spends one compute unit for each block of 64 frames
 //! of each voice, and one for each block with no voice.
@@ -65,7 +67,34 @@ pub const State = struct {
     sounds: std.AutoArrayHashMapUnmanaged(u32, *Sound) = .empty,
     voices: std.AutoArrayHashMapUnmanaged(u32, VoiceInfo) = .empty,
     patterns: std.AutoArrayHashMapUnmanaged(u32, PatInfo) = .empty,
+    /// The stream that the host of the device `default` keeps, and what
+    /// the host gave. `live` is true between `audio_open` and
+    /// `audio_close`.
+    stream: device.AudioStream = undefined,
+    info: device.AudioInfo = .{ .rate = 0, .buffer = 0, .latency_ms = 0 },
+    live: bool = false,
 };
+
+/// The render of the audio thread of the host.
+fn renderOnDevice(p: *anyopaque, out: []f32, _: u64) void {
+    const e: *Engine = @ptrCast(@alignCast(p));
+    e.render(out);
+}
+
+/// Stops the sound device of the host: after this no thread renders.
+fn closeDevice(it: *Interp, s: *State) void {
+    if (!s.live) return;
+    if (it.device_host) |h| if (h.audio_close) |f| f(h.ctx);
+    s.live = false;
+    if (it.device) |d| d.audio_live = false;
+}
+
+/// For the event loop while the engine plays on the device: reads the
+/// events of the engine. True when it queued a script.
+fn poll(it: *Interp, p: *anyopaque) Error!bool {
+    const s: *State = @ptrCast(@alignCast(p));
+    return drain(it, s);
+}
 
 /// The longest `render`: 10 minutes.
 pub const max_render_ms = 600_000;
@@ -89,6 +118,7 @@ pub fn state(it: *Interp) Error!*State {
 fn close(it: *Interp, p: *anyopaque) void {
     const s: *State = @ptrCast(@alignCast(p));
     const a = gpa(it);
+    closeDevice(it, s);
     endPatterns(it, s);
     s.patterns.deinit(a);
     for (s.sounds.values()) |snd| freeSound(a, snd);
@@ -159,7 +189,7 @@ fn engineOption(it: *Interp, s: *State, name: []const u8) Error!Value {
     const eql = std.mem.eql;
     if (eql(u8, name, "-device")) return .{ .str = @tagName(s.device) };
     if (eql(u8, name, "-rate")) return .{ .int = s.rate };
-    if (eql(u8, name, "-latency")) return num(it, if (s.device == .offline) 0 else s.latency);
+    if (eql(u8, name, "-latency")) return num(it, if (s.device == .offline) 0 else if (s.live) @floatFromInt(s.info.latency_ms) else s.latency);
     if (eql(u8, name, "-command")) return .{ .str = s.command };
     return it.fail("bad option \"{s}\": must be -command, -device, -latency, or -rate", .{name});
 }
@@ -195,9 +225,11 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
         } else _ = try engineOption(it, s, name);
     }
     if (rate != s.rate and s.sounds.count() > 0) return it.failCode("ZTCL AUDIO BUSY", "can't change -rate with sounds loaded: unload them first", .{});
-    if (dev == .default) return it.failCode("ZTCL AUDIO UNAVAILABLE", "the audio device is not available on this platform", .{});
+    const open_fn = if (it.device_host) |h| h.audio_open else null;
+    if (dev == .default and open_fn == null) return it.failCode("ZTCL AUDIO UNAVAILABLE", "the audio device is not available on this platform", .{});
     if (dev != s.device or rate != s.rate) {
         // The voices of the old device end; the sounds stay.
+        closeDevice(it, s);
         if (s.engine) |e| {
             for (s.voices.keys()) |id| try device.finishWith(it, id, .{ .sound = .stopped });
             s.voices.clearRetainingCapacity();
@@ -205,10 +237,25 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
             gpa(it).destroy(e);
             s.engine = null;
         }
-        if (dev == .offline) {
+        if (dev == .offline or dev == .default) {
             const e = try gpa(it).create(Engine);
             e.* = Engine.init(rate);
             s.engine = e;
+        }
+        if (dev == .default) {
+            const h = it.device_host.?;
+            const d = try device.state(it);
+            s.stream = .{ .engine = s.engine.?, .render = renderOnDevice };
+            const lat: u32 = @intFromFloat(@round(latency));
+            s.info = open_fn.?(h.ctx, &s.stream, rate, lat) orelse {
+                gpa(it).destroy(s.engine.?);
+                s.engine = null;
+                s.device = .none;
+                return it.failCode("ZTCL AUDIO UNAVAILABLE", "the system has no sound output", .{});
+            };
+            s.live = true;
+            d.audio_live = true;
+            d.audio_poll = poll;
         }
     }
     s.device = dev;
@@ -862,17 +909,22 @@ fn pump(it: *Interp, s: *State) Error!void {
     if (s.device != .offline) return;
     var none: [0]f32 = .{};
     e.render(&none);
-    try drain(it, s);
+    _ = try drain(it, s);
 }
 
-fn drain(it: *Interp, s: *State) Error!void {
-    const e = s.engine orelse return;
+/// Reads the beats, the events, and the freed memory of the engine.
+/// True when it took one.
+fn drain(it: *Interp, s: *State) Error!bool {
+    const e = s.engine orelse return false;
+    var took = false;
     while (e.beats.pop()) |b| {
+        took = true;
         const p = s.patterns.get(b.id) orelse continue;
         if (p.command.len == 0) continue;
         try device.queue(it, p.command, .{ .beat = .{ .bar = b.bar, .beat = b.beat, .step = b.step, .accent = b.accent, .muted = b.muted, .frame = b.frame } });
     }
     while (e.events.pop()) |ev| {
+        took = true;
         if (s.patterns.fetchSwapRemove(ev.id)) |kv| {
             freePattern(gpa(it), kv.value);
             continue;
@@ -882,6 +934,7 @@ fn drain(it: *Interp, s: *State) Error!void {
     }
     while (e.freed.pop()) |snd| freeSound(gpa(it), snd);
     while (e.retired.pop()) |t| freeTracks(gpa(it), t);
+    return took;
 }
 
 fn render(it: *Interp, s: *State, args: []const Value) Error!Value {
@@ -917,7 +970,7 @@ fn render(it: *Interp, s: *State, args: []const Value) Error!Value {
                 std.mem.writeInt(i16, out[at..][0..2], @intFromFloat(@round(c * 32767)), .little);
             }
         }
-        try drain(it, s);
+        _ = try drain(it, s);
         done += n;
     }
     return @import("../more.zig").bytesValue(it, out);
@@ -1423,4 +1476,90 @@ test "audio pattern: the bytes of a render are the same on each run" {
     var digest: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(b, &digest, .{});
     try std.testing.expectEqualStrings("8f5a05ea2c80950f50dc2276c7081daf43a1539ce3fc8acb16f88286d8081120", &std.fmt.bytesToHex(digest, .lower));
+}
+
+/// A host with a sound output for the tests: `audio_open` keeps the
+/// stream, and the test calls its `render` as the audio thread does.
+const FakeOutput = struct {
+    stream: ?*const device.AudioStream = null,
+    opens: u32 = 0,
+    closes: u32 = 0,
+    rate: u32 = 0,
+    latency: u32 = 0,
+    /// False: the system has no sound output.
+    has_output: bool = true,
+
+    fn open(ctx: ?*anyopaque, stream: *const device.AudioStream, rate: u32, latency_ms: u32) ?device.AudioInfo {
+        const f: *FakeOutput = @ptrCast(@alignCast(ctx.?));
+        if (!f.has_output) return null;
+        f.opens += 1;
+        f.stream = stream;
+        f.rate = rate;
+        f.latency = latency_ms;
+        return .{ .rate = rate, .buffer = 480, .latency_ms = 12 };
+    }
+
+    fn close(ctx: ?*anyopaque) void {
+        const f: *FakeOutput = @ptrCast(@alignCast(ctx.?));
+        f.closes += 1;
+        f.stream = null;
+    }
+
+    /// One buffer of `frames` frames of the audio thread. Gives the
+    /// largest sample.
+    fn pull(f: *FakeOutput, frames: usize) f32 {
+        const st = f.stream orelse return -1;
+        var buf: [2 * 4800]f32 = undefined;
+        const out = buf[0 .. 2 * frames];
+        st.render(st.engine, out, 0);
+        var m: f32 = 0;
+        for (out) |x| m = @max(m, @abs(x));
+        return m;
+    }
+};
+
+test "audio engine: the device default plays on the sound output of the host" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    var f: FakeOutput = .{};
+    it.device_host = .{ .ctx = &f, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close };
+    try expectEval(&it, "ztcl::audio configure -device default -rate 44100 -latency 20; list [ztcl::audio cget -device] [ztcl::audio cget -latency]", "default 12");
+    try std.testing.expectEqual(@as(u32, 1), f.opens);
+    try std.testing.expectEqual(@as(u32, 44100), f.rate);
+    try std.testing.expectEqual(@as(u32, 20), f.latency);
+    // The engine renders on the audio thread of the host, and the end of
+    // a voice comes to the event loop.
+    _ = try it.eval("set s [ztcl::audio load -wave sine -length 50]; ztcl::audio play $s -command {lappend ::ends done}");
+    try std.testing.expect(f.pull(4410) > 0.1);
+    _ = f.pull(4410);
+    try expectEval(&it, "update; set ::ends", "done {status done}");
+    // render is for the device offline.
+    try expectError(&it, "ztcl::audio render 10", "render needs the device offline", "ZTCL AUDIO DEVICE");
+    // A new device closes the output first, and no buffer renders after.
+    try expectEval(&it, "ztcl::audio configure -device offline; ztcl::audio cget -device", "offline");
+    try std.testing.expectEqual(@as(u32, 1), f.closes);
+    try std.testing.expect(f.stream == null);
+    // The end of the interpreter closes an open output.
+    _ = try it.eval("ztcl::audio configure -device default");
+    try std.testing.expectEqual(@as(u32, 2), f.opens);
+}
+
+test "audio engine: a host with no output, and no sound device without the capability" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    var f: FakeOutput = .{ .has_output = false };
+    it.device_host = .{ .ctx = &f, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close };
+    try expectError(&it, "ztcl::audio configure -device default", "the system has no sound output", "ZTCL AUDIO UNAVAILABLE");
+    try expectEval(&it, "ztcl::audio cget -device", "none");
+    it.deinit();
+    // With no capability audio, a host with an output gives a script no
+    // way to it: the command does not exist.
+    var j: Interp = undefined;
+    try j.init(std.testing.allocator);
+    defer j.deinit();
+    var g: FakeOutput = .{};
+    j.device_host = .{ .ctx = &g, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close };
+    try std.testing.expect(j.findCommand("ztcl::audio") == null);
+    try std.testing.expectEqual(@as(u32, 0), g.opens);
 }
