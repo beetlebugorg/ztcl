@@ -251,7 +251,7 @@ if (ztcl_eval(h, "puts [expr {6*7}]", 17) != 0) fprintf(stderr, "%s\n", ztcl_res
 ztcl_delete(h);
 ```
 
-The interpreter has no capability, so no command reaches the files, the network, the processes, the clock, or the environment of the device, and `puts` goes to the function of `ztcl_set_output`. A handle is for one thread at a time.
+The interpreter has no capability, so no command reaches the files, the network, the processes, the clock, or the environment of the device, and `puts` goes to the function of `ztcl_set_output`. `puts stderr` goes to the function of `ztcl_set_error_output`, or to the function of `ztcl_set_output` when there is none. A handle is for one thread at a time.
 
 An iOS build has no JIT, so `ztcl_has_jit()` gives 0 and each proc runs in the interpreter. An App Store app cannot map memory that is both written and run. The iOS build also has no `ztcl::vt`: libghostty-vt needs the iOS SDK when the build is configured.
 

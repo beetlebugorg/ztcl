@@ -419,6 +419,10 @@ pub const Commands = struct {
 pub const Output = struct {
     ctx: ?*anyopaque = null,
     write: *const fn (ctx: ?*anyopaque, bytes: []const u8) void,
+    /// The output of `puts stderr`, with `err_ctx`. With null it goes to
+    /// `write`, as the output of `puts stdout` does.
+    err: ?*const fn (ctx: ?*anyopaque, bytes: []const u8) void = null,
+    err_ctx: ?*anyopaque = null,
 };
 
 /// Counts the bytes that the arena holds from the allocator of the
