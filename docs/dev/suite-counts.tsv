@@ -11,7 +11,7 @@ basic.test	100	100
 binary.test	618	618
 case.test	15	15
 chan.test	41	41
-chanio.test	331	331
+chanio.test	334	334
 clock.test	8411	8411
 cmdAH.test	115	115
 cmdIL.test	137	137
@@ -57,7 +57,7 @@ indexObj.test	0	0
 info.test	234	234
 init.test	31	31
 interp.test	198	198
-io.test	374	374
+io.test	382	382
 ioCmd.test	178	178
 ioTrans.test	31	31
 iogt.test	0	0
@@ -139,7 +139,7 @@ uplevel.test	49	49
 upvar.test	47	47
 utf.test	132	132
 util.test	2127	2127
-var.test	73	73
+var.test	74	74
 while-old.test	15	15
 while.test	46	46
 winConsole.test	0	0
@@ -151,4 +151,4 @@ winPipe.test	0	0
 winTime.test	0	0
 word.test	45	45
 zlib.test	0	0
-total	38801	38801
+total	38813	38813

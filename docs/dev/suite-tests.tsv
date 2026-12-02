@@ -1720,9 +1720,9 @@ chanio.test	chan-io-48.6	pass	pass
 chanio.test	chan-io-48.7	pass	pass		
 chanio.test	chan-io-48.8	pass	pass		
 chanio.test	chan-io-48.9	pass	pass		
-chanio.test	chan-io-49.1	fail	fail	bug	code 0/0,2: 7 a 1 { } 2 b 3 { } 4 c 5 { } 6 0 { } 0 \| want: 7 a 1 { } 2 b 3 { } 4 c 5 { } 7 0 {} 1
-chanio.test	chan-io-49.2	fail	fail	bug	code 0/0,2: 7 {a } 2 {b } 4 {c } 6 0 { } 7 1 \| want: 7 {a } 2 {b } 4 {c } 7 0 {} 7 1
-chanio.test	chan-io-49.3	fail	fail	bug	code 0/0,2: 7 {a b} 3 { c } 6 0 { } 7 1 \| want: 7 {a b} 3 { c } 7 0 {} 7 1
+chanio.test	chan-io-49.1	pass	pass		
+chanio.test	chan-io-49.2	pass	pass		
+chanio.test	chan-io-49.3	pass	pass		
 chanio.test	chan-io-49.4	pass	pass		
 chanio.test	chan-io-49.5	pass	pass		
 chanio.test	chan-io-5.1	pass	pass		
@@ -27882,8 +27882,8 @@ fileName.test	filename-11.1	fail	fail	message	code 1/1: wrong # args: should be 
 fileName.test	filename-11.10	skip	skip	internals	testsetplatform
 fileName.test	filename-11.11	skip	skip	internals	testsetplatform
 fileName.test	filename-11.12	skip	skip	internals	testsetplatform
-fileName.test	filename-11.14	fail	fail	bug	code 1/0,2: no files matched glob pattern "~/globTest" \| want: /tcl524674/globTest
-fileName.test	filename-11.15	fail	fail	bug	code 1/0,2: no files matched glob pattern "~\/globTest" \| want: /tcl524674/globTest
+fileName.test	filename-11.14	fail	fail	bug	code 1/0,2: no files matched glob pattern "~/globTest" \| want: /tcl1870550/globTest
+fileName.test	filename-11.15	fail	fail	bug	code 1/0,2: no files matched glob pattern "~\/globTest" \| want: /tcl1870550/globTest
 fileName.test	filename-11.16	pass	pass		
 fileName.test	filename-11.17	pass	pass		
 fileName.test	filename-11.17.1	skip	skip	platform	win
@@ -27980,7 +27980,7 @@ fileName.test	filename-14.1	pass	pass
 fileName.test	filename-14.11	pass	pass		
 fileName.test	filename-14.13	pass	pass		
 fileName.test	filename-14.15	fail	fail	bug	code 0/0,2: globTest/a1 globTest/a2 globTest/a3 globTest/nonexistent {globTest/weird name.c} globTest/x,z1.c globTest/x1.c globTest/y1.c globTest/z1.c \| want: globTest/a1/ globTest/a2/ globTest/a3/
-fileName.test	filename-14.17	fail	fail	bug	code 1/0,2: no files matched glob pattern "~/z*" \| want: /tcl524674/globTest/z1.c
+fileName.test	filename-14.17	fail	fail	bug	code 1/0,2: no files matched glob pattern "~/z*" \| want: /tcl1870550/globTest/z1.c
 fileName.test	filename-14.18	pass	pass		
 fileName.test	filename-14.20	pass	pass		
 fileName.test	filename-14.21	pass	pass		
@@ -28223,7 +28223,7 @@ fileSystem.test	filesystem-6.12	pass	pass
 fileSystem.test	filesystem-6.13	pass	pass		
 fileSystem.test	filesystem-6.14	fail	fail	message	code 1/1: could not read link "": invalid argument \| want: could not read link "": no such file or directory
 fileSystem.test	filesystem-6.15	fail	fail	bug	code 0/1:  \| want: could not read "": no such file or directory
-fileSystem.test	filesystem-6.16	fail	fail	bug	code 0/1: 1796103459 \| want: could not read "": no such file or directory
+fileSystem.test	filesystem-6.16	fail	fail	bug	code 0/1: 1796175402 \| want: could not read "": no such file or directory
 fileSystem.test	filesystem-6.17	fail	fail	message	code 1/1: could not set modification time for file "": permission denied \| want: could not read "": no such file or directory
 fileSystem.test	filesystem-6.18	fail	fail	bug	code 0/1:  \| want: can't create directory "": no such file or directory
 fileSystem.test	filesystem-6.19	pass	pass		
@@ -28238,7 +28238,7 @@ fileSystem.test	filesystem-6.26	pass	pass
 fileSystem.test	filesystem-6.27	fail	fail	bug	code 0/1: / \| want: unrecognised path
 fileSystem.test	filesystem-6.28	fail	fail	bug	code 0/1: 280 \| want: could not read "": no such file or directory
 fileSystem.test	filesystem-6.29	pass	pass		
-fileSystem.test	filesystem-6.3	fail	fail	bug	code 0/1: 1796103459 \| want: could not read "": no such file or directory
+fileSystem.test	filesystem-6.3	fail	fail	bug	code 0/1: 1796175402 \| want: could not read "": no such file or directory
 fileSystem.test	filesystem-6.30	fail	fail	bug	code 0/1: native root \| want: unrecognised path
 fileSystem.test	filesystem-6.31	pass	pass		
 fileSystem.test	filesystem-6.32	fail	fail	bug	code 0/1: directory \| want: could not read "": no such file or directory
@@ -31831,9 +31831,9 @@ io.test	io-13.5	pass	pass
 io.test	io-13.6	skip	skip	internals	testchannel
 io.test	io-13.7	skip	skip	internals	testchannel
 io.test	io-13.8	pass	pass		
-io.test	io-13.8.1	fail	fail	bug	code 0/0,2: {abcd } { def} \| want: {abcd } def
-io.test	io-13.8.2	fail	fail	bug	code 0/0,2: {abcd } { def} \| want: {abcd } def
-io.test	io-13.8.3	fail	fail	bug	code 0/0,2: {abcd } {  def} \| want: {abcd } { def}
+io.test	io-13.8.1	pass	pass		
+io.test	io-13.8.2	pass	pass		
+io.test	io-13.8.3	pass	pass		
 io.test	io-13.9	pass	pass		
 io.test	io-14.1	skip	skip	internals	testchannel
 io.test	io-14.2	fail	fail	bug	code 0/0,2: {} {} {} \| want: line line none
@@ -31992,8 +31992,8 @@ io.test	io-31.9	pass	pass
 io.test	io-32.1	pass	pass		
 io.test	io-32.10	pass	pass		
 io.test	io-32.11	pass	pass		
-io.test	io-32.11.1	fail	fail	bug	code 0/0,2: {hello } { hello } \| want: {hello } {hello }
-io.test	io-32.11.2	fail	fail	bug	code 0/0,2: {hello } { hello } \| want: {hello } {hello }
+io.test	io-32.11.1	pass	pass		
+io.test	io-32.11.2	pass	pass		
 io.test	io-32.12	pass	pass		
 io.test	io-32.13	pass	pass		
 io.test	io-32.14	pass	pass		
@@ -32166,9 +32166,9 @@ io.test	io-48.6	pass	pass
 io.test	io-48.7	pass	pass		
 io.test	io-48.8	pass	pass		
 io.test	io-48.9	pass	pass		
-io.test	io-49.1	fail	fail	bug	code 0/0,2: 7 a 1 { } 2 b 3 { } 4 c 5 { } 6 0 { } 0 \| want: 7 a 1 { } 2 b 3 { } 4 c 5 { } 7 0 {} 1
-io.test	io-49.2	fail	fail	bug	code 0/0,2: 7 {a } 2 {b } 4 {c } 6 0 { } 7 1 \| want: 7 {a } 2 {b } 4 {c } 7 0 {} 7 1
-io.test	io-49.3	fail	fail	bug	code 0/0,2: 7 {a b} 3 { c } 6 0 { } 7 1 \| want: 7 {a b} 3 { c } 7 0 {} 7 1
+io.test	io-49.1	pass	pass		
+io.test	io-49.2	pass	pass		
+io.test	io-49.3	pass	pass		
 io.test	io-49.4	pass	pass		
 io.test	io-49.5	pass	pass		
 io.test	io-5.1	pass	pass		
@@ -43445,7 +43445,7 @@ unixFile.test	unixFile-1.6	skip	skip	internals	testfindexecutable
 unixFile.test	unixFile-1.7	skip	skip	internals	testfindexecutable
 unixForkEvent.test	unixforkevent-1.1	skip	skip	internals	testfork
 unixInit.test	unixInit-1.1	pass	pass		
-unixInit.test	unixInit-1.2	fail	fail	bug	code 0/0,2: Expected: '127.0.0.1 localhost 32859', Got '' \| want: OK
+unixInit.test	unixInit-1.2	fail	fail	bug	code 0/0,2: Expected: '127.0.0.1 localhost 35169', Got '' \| want: OK
 unixInit.test	unixInit-3.1	pass	pass		
 unixInit.test	unixInit-3.2	fail	fail	bug	code 0/0,2: 1 \| want: 0
 unixInit.test	unixInit-4.1	pass	pass		
@@ -46424,7 +46424,7 @@ var.test	var-1.8	pass	pass
 var.test	var-1.9	pass	pass		
 var.test	var-10.1	fail	fail	bug	code 0/1:  \| want: can't set "arr(x)": variable isn't array
 var.test	var-10.2	fail	fail	bug	code 0/1:  \| want: can't set "arr(x)": variable isn't array
-var.test	var-11.1	fail	fail	bug	code 1/0,2: bad option "-dict": must be -ascii, -command, -decreasing, -dictionary, -increasing, -index, -indices, -integer, -nocase, -real, -stride, or \| want: 2,1 2,3
+var.test	var-11.1	pass	pass		
 var.test	var-11.2	pass	pass		
 var.test	var-11.3	pass	pass		
 var.test	var-12.1	pass	pass		

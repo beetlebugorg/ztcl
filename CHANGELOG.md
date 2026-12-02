@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.0.0-beta.7 (2026-12-02)
+
+A new shell, a script that asks for its capabilities, the sequencer of the audio engine, the first parts of boot images, and fixes for Windows and for `ztcl top`.
+
+- **The shell:** the prompt keeps a fixed region under it, so the screen does not move. Tab opens a menu at the word, with the kind of each entry and one line of its reference. A usage line shows the synopsis with the argument at the cursor. F1, Alt-H, or `?NAME` opens the help of a command with its examples. In the place of a subcommand, Tab gives only subcommands.
+- **A script asks for its capabilities:** lines `#: allow NAME ...` and `#: root DIR` before the first command name what a script needs. `ztcl` asks on the terminal before any code runs: yes, always for this file, or no. With no terminal it stops and names the flags. See [Limits](docs/limits.md).
+- **A hint for a capability that is off:** `invalid command name "thread::create"` now has a second line in the report of the runner: the capability and the flag that turns it on.
+- **`ztcl build` in a project folder** builds the project of `ztcl.project` with no arguments.
+- **Audio engine:** `ztcl::audio pattern` and `ztcl::audio tempo`: steps, accents, swing, gaps, a count-in, tracks with a choke group, and tempo changes at a bar or a frame, with events of beats. Timing is exact in frames. All of it runs with the device `offline`; Windows has its sound device (WASAPI). The devices of the other systems follow.
+- **`read N` counts characters:** a read of a count of characters from a file with CR LF line ends or UTF-8 text gave the wrong count. It now counts characters after translation, as tclsh does.
+- **Windows:** `file mtime` and `file atime` with a time, `file attributes` with the Windows options, and `file readlink` of a junction. Guests of the Windows Hypervisor Platform have `-net nat` and one CPU for each count of `-cpus`.
+- **Fixes `file delete -force` with a junction on Windows:** a delete of a folder went into a junction or a symbolic link inside it and removed files of its target. It now removes the link itself, as tclsh does. Update from an earlier beta.
+- **`lsort`** accepts a unique prefix of an option, as Tcl does.
+- **`ztcl top` and the observe service:** the client checks each field of a reply, cleans control characters from each text before it prints it, checks the owner of the socket or the pipe before it sends its token, and has a size limit for a reply. Update from an earlier beta if you use `ztcl top`.
+- **`ztcl code claude`** takes more MCP servers with `-mcp-server`.
+- **Boot images, first parts:** writers for the MBR, FAT32, squashfs, and the dm-verity tree with the same bytes for the same inputs, the first process `ztinit`, and the display and input devices of a VM. A full image comes in a later release.
+- **Guest images:** from release 2 the images are signed with the runtime key, and each image release has the sources and the license texts of its parts.
+- **Releases** build their targets in parallel, and each tag is a full release, marked as the latest.
+- **Tools:** `tools/gate.tcl` runs each check of a merge with one line for each result.
+- **Suites:** 38,813 tests of the Tcl 8.6.16 suite pass, and 12,712 of the Tcl 9.1.0 core files.
+
+Known limits: the sound devices of Linux, macOS, iOS, Android, and the web are not in this release; a boot image cannot be built yet; `ztcl run` gives a project the capabilities of its project file with no question; named time zones on Windows are not in this release.
+
 ## v1.0.0-beta.6 (2026-12-01)
 
 A fix for the Windows programs and for a speed fault of beta.5, the tool `ztcl top`, a faster `lsort`, and the first device APIs.
