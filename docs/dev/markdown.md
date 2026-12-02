@@ -271,7 +271,8 @@ Each style keeps the rules of the tagged PDF, and a style cannot turn them off: 
 
 ## 6. The tests
 
-- **The spec**: each example of the CommonMark spec and of the GFM spec, with the HTML normalized as the test script of the spec does. Section 9 has the decision on the license of the spec files.
+- **Our examples**: a file of examples of our own in the repository, in Markdown and the HTML that we expect, for each block and inline of the syntax, each GFM extension, and each case of the limits. `zig build test` runs them with no network.
+- **The spec**: `tools/markdown-spec.sh` fetches the CommonMark spec and the GFM spec at a pinned version, checks the SHA-256 hash of each file, and runs each example with the HTML normalized as the test script of the spec does. CI runs it in a job of its own, and a developer runs it by hand. The files go into a cache folder outside the tree. Section 9 has the decision.
 - **The events**: for each example, the events give the same HTML as `html`, each `enter` has its `exit`, and each range is inside the source and in order.
 - **Fuzz**: `zig build fuzz-markdown` with the fuzzer of `std.testing`. The invariants: no crash and no leak, the events are balanced, the time is linear, and a new read after a random edit gives the events of a full read.
 - **Limits**: tests of the compute limit, the memory limit, and the nesting limit, each with its error.
@@ -321,7 +322,7 @@ The site of Flight Manual is built by Flight Manual, with its default theme.
 
 Each stage is one PR or a few, with its tests.
 
-1. The block pass and the inline pass in Zig, with HTML out, and the spec tests of CommonMark and GFM.
+1. The block pass and the inline pass in Zig, with HTML out, our examples, and the script that fetches and runs the spec tests of CommonMark and GFM.
 2. The events with positions, the commands `html`, `events`, and `tree`, the limits, the fuzz tests, and the docs of the module.
 3. The benchmark of section 4 and the vector scan, with the page of results.
 4. The document handle and the new read of the changed blocks.
@@ -344,7 +345,7 @@ Flight Manual needs a release of ztcl with `ztcl::markdown`. Stage 5 starts with
 The owner decided on 2026-12-02:
 
 - The PDF is tagged and fully accessible (PDF/UA), and Flight Manual has the built-in PDF styles of section 5.5.
-- `spec.txt` of the CommonMark spec goes into the ztcl repository. It is under CC BY-SA 4.0 (the LICENSE file of the spec repository). It stays unchanged as test data in a folder of its own, with its credit in `docs/references/`, and rule 7 gets this exception, as for the headers of Tcl, in the PR of stage 1. The reader follows the rules of the spec in code of its own and copies no text of the spec.
+- The examples of the CommonMark spec and of the GFM spec are not in the repository. The CommonMark spec is under CC BY-SA 4.0 (the LICENSE file of the spec repository), and rule 7 gets no exception. A script fetches the spec files for the tests, in CI and on request of a developer. It pins a version of each spec and checks the SHA-256 hash of each file. The repository has examples of our own for each part of the syntax, so `zig build test` stays offline and still tests the reader. A page in `docs/references/` credits each spec and names its license. The reader follows the rules of the spec in code of its own and copies no text of the spec.
 - Past the nesting limit, the reader gives the error `ZTCL MARKDOWN NESTING` (section 2.6).
 - The site file has the key and value lines of `ztcl.project` (section 5.1).
 - A template has slots with no logic. A theme that needs logic adds a plugin (section 5.2).
