@@ -249,9 +249,25 @@ These are the gaps in the modules of today. Each one is an issue of its own befo
 6. **The fonts.** `ztcl::pdf` reads TrueType fonts. The ztcl site has Inter as TTF files, and IBM Plex Mono, its font of code, as WOFF2 files. The PDF needs the TTF file of each font in the theme, or a reader of WOFF2 in ztcl. WOFF2 needs Brotli, and ztcl has no Brotli decoder.
 7. **The images.** `ztcl::pdf` places PNG and JPEG images. The ztcl site also has SVG images, such as its favicon and the charts of `docs/site/bench/`. SVG needs a path in `ztcl::pdf` from the shapes of an SVG file. Until then, the build gives an error for such an image in a PDF, and the theme can give a PNG file for it.
 8. **The colors of code.** The PDF needs the tokens of each code block with the colors of the theme, through `ztcl::pdf text -color`.
-9. **Tagged PDF.** `ztcl::pdf` writes no structure tree. A tagged PDF (PDF/UA) needs the structure tree, the marked content of each text, the alt text of each image, the language of the document, and the order of reading. Section 9 has this as an open decision.
+9. **Tagged PDF.** `ztcl::pdf` writes no structure tree. A tagged PDF (PDF/UA) needs the structure tree, the marked content of each text, the alt text of each image, the language of the document, and the order of reading. The owner decided on 2026-12-02 that the PDF is tagged and fully accessible (PDF/UA).
 
-The theme controls the look of the PDF too. A theme has a file `pdf.fm` with the page size, the margins, the fonts (TTF files of the theme), the sizes, and the colors of the text, the links, the headings, the asides, and the code. These map to the `-style` and `-fonts` of the typesetter. A theme with no `pdf.fm` gets the PDF of the default theme. The rules of section 5.2 apply to the PDF too: the contrast of each text on its background is 4.5 to 1 or more, and each image has its alt text.
+#### The PDF styles
+
+The PDF has styles, as the site has themes. A style is a folder with a file `pdf.fm` and the TTF files of its fonts. `pdf.fm` has the page size, the margins, the fonts, the sizes, and the colors of the text, the links, the headings, the asides, and the code, plus the form of the title page, the running heads, and the contents. These map to the `-style` and `-fonts` of the typesetter.
+
+Flight Manual has these built-in styles, each selected by its name:
+
+| Name | Proposed look |
+|---|---|
+| `1950s` | a flight manual of the 1950s: a typewriter face for the text, numbered paragraphs (1.2.3), a ruled running head with the section number and the revision, notes and warnings in ruled boxes, and figures with their numbers |
+| `modern` | a sans face, wide margins, color in the headings and the links, and code in tinted boxes |
+| `ztcl` | the look of the ztcl site: its fonts and colors |
+| `ztk` | the look of the ztk site |
+| `hangar-floor` | the look of the Hangar Floor site |
+
+The faces of each built-in style are fonts with a license that permits their embedding, and their credit goes into the docs. A project selects a style by its name with the key `pdf-style` of the site file, or gives the folder of its own style. With no key, the PDF has the style `modern`.
+
+Each style keeps the rules of the tagged PDF, and a style cannot turn them off: the structure tree, the alt text of each image, the language, the order of reading, and a contrast of 4.5 to 1 or more of each text on its background. The check of each PDF in CI (stage 12) runs for each built-in style, so a style that breaks a rule fails the check.
 
 ## 6. The tests
 
@@ -314,19 +330,22 @@ Each stage is one PR or a few, with its tests.
 7. The accessibility rules of #1197 in Flight Manual.
 8. The gaps 1 and 2 of section 5.5: the typesetter reads the events of `ztcl::markdown`, and the flex solver moves to ztcl. The book of ztcl gives the same PDF.
 9. The gaps 3, 4, and 5: tables, the contents with page numbers, and code across pages.
-10. `flight-manual pdf` with the `pdf.fm` of a theme: the docs of Flight Manual first, then ztcl, ztk, and Hangar Floor.
+10. `flight-manual pdf` with the styles `modern` and `1950s`, for the docs of Flight Manual first.
 11. The gaps 6, 7, and 8: fonts, images, and the colors of code, each when a site needs it.
-12. Tagged PDF, if the owner approves it (section 9).
+12. Tagged PDF (PDF/UA) in `ztcl::pdf` and the typesetter, with a check of each PDF in CI.
+13. The styles `ztcl`, `ztk`, and `hangar-floor`, and the PDF of each of those sites.
 
 ztk-outliner can use `ztcl::markdown` after stage 4, in an issue of its own.
 
 Flight Manual needs a release of ztcl with `ztcl::markdown`. Stage 5 starts with a ztcl from the main branch in CI, and pins the release when there is one.
 
-## 9. Open decisions for the owner
+## 9. Decisions
+
+The owner decided on 2026-12-02: the PDF is tagged and fully accessible (PDF/UA), and Flight Manual has the built-in PDF styles of section 5.5. These are open:
 
 1. **The spec files.** The CommonMark spec is under CC BY-SA 4.0, as I remember it; this needs a check of the repository of the spec. Rule 7 forbids code from a project with a copyleft license. The tests need the examples of the spec. The choices: keep the examples in the repository as test data with credit in `docs/references/`, or fetch them in CI only. The tests stay offline with the first choice.
 2. **Past the nesting limit**: the error `ZTCL MARKDOWN NESTING`, or the deeper part as text, as some readers do.
 3. **The form of the site file**: the key and value lines of `ztcl.project` (this page), or a Tcl dict.
 4. **The templates**: slots with no logic (this page), or templates in Tcl with `subst` in a child interpreter with no capability.
-5. **Tagged PDF**: the coordinator proposes a tagged PDF (PDF/UA), so the accessibility goal of #1197 covers the PDF too. With the approval of the owner, it is stage 12, and a check of each PDF runs in CI.
+5. **One name for the site and the PDF**: the coordinator reads the owner's decision so that one style name selects both the theme of the site and the style of the PDF (`style ztcl` gives the ztcl site and the ztcl PDF). The other reading: two keys, `theme` and `pdf-style`, as this page has them. With one name, the `1950s` and `modern` styles also need a theme of the site each.
 6. **A difference of markdown-it-py from the spec** in the diff of a move: the owner decides each case (section 5.3).
