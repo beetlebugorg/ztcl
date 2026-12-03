@@ -67,8 +67,9 @@
 //! for `tools/aot-check.sh`.
 //! `--jit-layout` writes the layout record of the runner in hex and
 //! exits, for `ztcl build --aot`.
-//! `--threads N` sets the threads that run at one time (capability
-//! `thread`). `--thread-compute N` and `--thread-mem N` set the limits of
+//! `--threads N` sets the threads at the level interp that run at one
+//! time (capability `thread`), and `--threads-process N` and
+//! `--threads-vm N` those of the other levels (`src/limitflags.zig`). `--thread-compute N` and `--thread-mem N` set the limits of
 //! one thread, and `--threads-compute N` and `--threads-mem N` set the
 //! totals of all threads.
 //! `--repeat N` runs each file N times in one interpreter. With `--time`,
@@ -596,13 +597,6 @@ fn traceOut(it: *tcl.Interp, path: []const u8, msg: []const u8) void {
     _ = tcl.sys.write(2, "\n    (file \"");
     _ = tcl.sys.write(2, path);
     _ = tcl.sys.write(2, std.fmt.bufPrint(&buf, "\" line {d})\n", .{it.proc_line}) catch "\")\n");
-}
-
-fn threadFlag(arg: []const u8) bool {
-    for ([_][]const u8{ "--threads", "--thread-compute", "--thread-mem", "--threads-compute", "--threads-mem" }) |f| {
-        if (std.mem.eql(u8, arg, f)) return true;
-    }
-    return false;
 }
 
 fn leave(it: *tcl.Interp, code: u8) noreturn {
@@ -1733,15 +1727,10 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             }
             continue;
         }
-        if (threadFlag(arg) and i + 1 < args.len) {
+        if (tcl.limitflags.isFlag(arg) and i + 1 < args.len) {
             i += 1;
-            const n = try std.fmt.parseInt(u64, args[i], 10);
             var lim = it.thread_limits;
-            if (std.mem.eql(u8, arg, "--threads")) lim.max_threads = @intCast(@min(n, 1 << 16));
-            if (std.mem.eql(u8, arg, "--thread-compute")) lim.compute_limit = n;
-            if (std.mem.eql(u8, arg, "--thread-mem")) lim.mem_limit = std.math.cast(usize, n) orelse return error.Overflow;
-            if (std.mem.eql(u8, arg, "--threads-compute")) lim.total_compute = n;
-            if (std.mem.eql(u8, arg, "--threads-mem")) lim.total_mem = std.math.cast(usize, n) orelse return error.Overflow;
+            try tcl.limitflags.parse(&lim, arg, args[i]);
             tcl.thread.setLimits(&it, lim);
             continue;
         }

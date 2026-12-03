@@ -113,7 +113,7 @@ A channel that stays gives an error, and the channel stays open in the sender. A
 
 ## Limits of this version
 
-- A `process` thread cannot create a thread: `thread::create` in the child gives `too many threads: the limit is 0` with the code `THREAD LIMIT`.
+- A `process` thread cannot create a thread: `thread::create` in the child gives `too many threads at the level interp: the limit is 0` with the code `THREAD LIMIT interp`.
 - The runner starts the child (`Interp.iso_runner`). An embedder that is not the runner sets `iso_runner` to the path of a `ztcl` runner, or gets `ZTCL ISOLATION RUNNER`.
 - `tsv`, the mutexes, the conditions, and `thread::eval` in the child go through the parent, so each one costs a round trip.
 

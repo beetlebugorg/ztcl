@@ -124,6 +124,8 @@ pub const isolate_linux = @import("isolate_linux.zig");
 pub const filecmd = @import("filecmd.zig");
 pub const sys = @import("sys.zig");
 pub const thread = @import("thread.zig");
+/// The limit flags of threads for each program (ztcl#1269).
+pub const limitflags = @import("limitflags.zig");
 pub const observe = @import("observe.zig");
 pub const observehook = @import("observehook.zig");
 pub const localsock = @import("localsock.zig");
@@ -165,6 +167,7 @@ pub const Output = interp.Output;
 test {
     _ = @import("notify_windows.zig");
     _ = value;
+    _ = limitflags;
     _ = interp;
     _ = chan;
     _ = expr;

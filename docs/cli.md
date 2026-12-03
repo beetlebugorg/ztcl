@@ -35,7 +35,9 @@ Capabilities and limits:
   --exec-allow-root A,B the files below the root folder that exec can run
   --exec-env NAME=VALUE one variable of the environment of each program, in place of yours (give it again for more)
   --exec-timeout MS     the longest run time of a pipeline (0: no limit)
-  --threads N           the most threads
+  --threads N           the most threads at one time at the level interp (default: 256)
+  --threads-process N   the most threads at the level process (default: 32)
+  --threads-vm N        the most threads at the level vm (default: 4)
   --thread-compute N    the compute limit of one thread
   --thread-mem BYTES    the memory limit of one thread
   --threads-compute N   the compute limit of all threads

@@ -1642,7 +1642,7 @@ pub fn childMain(a: Allocator, t: iso.Transport, hosts: Hosts) u8 {
     if (st.hosts & hosts_clock != 0) x.clock_host = hosts.clock;
     if (st.hosts & hosts_event != 0) x.event_host = hosts.event;
     // The thread of the child makes no thread of its own in this version.
-    x.thread_limits.max_threads = 0;
+    x.thread_limits.noThreads();
     const thread_bit = @backingInt(interp.Capability.thread);
     // The unikernel has no files, sockets, or processes: only the
     // capabilities of `uk_caps`.

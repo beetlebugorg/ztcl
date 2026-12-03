@@ -327,7 +327,7 @@ fn cmdCreate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len - i > 1) return it.wrongArgs("thread::create ?-joinable? ?-preserved? ?script?");
     if (!st.is_main) return isolation(it, "thread::create in a thread");
     const max = it.thread_limits.max_threads;
-    if (st.alive.items.len >= max) return it.failCode("THREAD LIMIT", "too many threads: the limit is {d}", .{max});
+    if (st.alive.items.len >= max) return it.failWord("THREAD LIMIT", "interp", "too many threads at the level interp: the limit is {d}", .{max});
     const body = if (i < argv.len) try it.str(argv[i]) else "thread::wait";
     const script = try std.fmt.allocPrint(it.alloc(), "{s}{s}", .{ if (preserved) "thread::preserve\n" else "", body });
     return idText(it, try startThread(script));

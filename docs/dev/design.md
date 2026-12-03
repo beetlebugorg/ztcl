@@ -39,7 +39,8 @@ ztcl uses the Zig standard library and libghostty-vt (the module `ztcl::vt`, [re
 | `modules.zig` | The table of built-in modules and their install. |
 | `hello.zig` | The test modules `ztcl::hello` and `ztcl::hellonet`. |
 | `child.zig` | The optional `interp` command. |
-| `thread.zig` | The core of threads: the group, the workers, the messages and their neutral form, the group allocator and its totals, the waits, and the stop flag. |
+| `thread.zig` | The core of threads: the group, the workers, the messages and their neutral form, the group allocator and its totals, the count limit of each isolation level, the waits, and the stop flag. |
+| `limitflags.zig` | The limit flags of threads and their help lines, for the runner, `ztk`, and each other program that embeds ztcl (ztcl#1269). A count limit has a high default for each level, and the heap of all threads has `total_mem`, so a script that makes threads in a loop gets an error and the host keeps running (ztcl#1270). |
 | `threadcmd.zig` | The `thread::*` commands of the capability `thread`. |
 | `tsv.zig` | The shared variables of `tsv::*`. |
 | `tsync.zig` | `thread::mutex`, `thread::rwmutex`, `thread::cond`, and `thread::eval`. |
