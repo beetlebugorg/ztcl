@@ -72,7 +72,7 @@ Each program of the thread stays in the sandbox, as does each program that it st
 > [!WARNING]
 > A program can still ask a service outside the sandbox to do work for it, and the service does the work with the full power of the user. `-write` does not stop this. Examples:
 >
-> - On Linux, Landlock does not control a connection to a UNIX socket with a path. A program can connect to the session bus in `$XDG_RUNTIME_DIR`, to `/var/run/docker.sock`, or to an ssh or a gpg agent, and these can start processes outside the sandbox.
+> - On Linux with Landlock ABI 9 or later, a thread with no `socket` cannot connect to a UNIX socket with a path outside its root folder and its `-write` paths. With `socket`, or on an older kernel, a program can connect to the session bus in `$XDG_RUNTIME_DIR`, to `/var/run/docker.sock`, to systemd-resolved (a DNS lookup with the network off), or to an ssh or a gpg agent, and these can start processes outside the sandbox.
 > - On macOS, the profile allows Mach services by default, so `launchctl` and `open` start programs outside the sandbox.
 >
 > Use `-isolation vm` when a program must not reach the services of the host.
