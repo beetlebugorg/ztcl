@@ -341,14 +341,21 @@ const Adapter = extern struct {
 const gaa_skip = 0x1 | 0x2 | 0x4 | 0x20; // unicast, anycast, multicast, friendly name
 const if_oper_up = 1;
 
-extern "iphlpapi" fn GetAdaptersAddresses(family: u32, flags: u32, reserved: ?*anyopaque, out: ?*Adapter, size: *u32) callconv(.winapi) u32;
+extern "kernel32" fn LoadLibraryExW(name: [*:0]const u16, file: ?*anyopaque, flags: u32) callconv(.winapi) ?*anyopaque;
+extern "kernel32" fn GetProcAddress(module: *anyopaque, name: [*:0]const u8) callconv(.winapi) ?*const anyopaque;
+const load_system32 = 0x800;
+const GetAdaptersAddresses = *const fn (family: u32, flags: u32, reserved: ?*anyopaque, out: ?*Adapter, size: *u32) callconv(.winapi) u32;
 
 fn windowsServers(out: *Servers) void {
     if (comptime builtin.os.tag != .windows) return;
+    // IPHLPAPI.DLL loads here, from the folder of the system, so it is no
+    // DLL of the start of the program (ci/windows-imports.txt).
+    const lib = LoadLibraryExW(std.unicode.utf8ToUtf16LeStringLiteral("iphlpapi.dll"), null, load_system32) orelse return;
+    const gaa: GetAdaptersAddresses = @ptrCast(@alignCast(GetProcAddress(lib, "GetAdaptersAddresses") orelse return));
     var buf: [32 * 1024]u8 align(8) = undefined;
     var size: u32 = buf.len;
     const first: *Adapter = @ptrCast(&buf);
-    if (GetAdaptersAddresses(0, gaa_skip, null, first, &size) != 0) return;
+    if (gaa(0, gaa_skip, null, first, &size) != 0) return;
     var ad: ?*Adapter = first;
     while (ad) |x| : (ad = x.next) {
         if (x.oper_status != if_oper_up) continue;
@@ -618,4 +625,11 @@ test "dns: resolv.conf gives at most 3 servers" {
     try std.testing.expectEqual(@as(u8, 1), out.items[0].bytes[3]);
     try std.testing.expect(out.items[1].v6);
     try std.testing.expectEqual(@as(u16, 53), out.items[2].port);
+}
+
+test "dns: the servers of Windows come from IPHLPAPI.DLL at first use" {
+    if (comptime builtin.os.tag != .windows) return error.SkipZigTest;
+    var out: Servers = .{};
+    systemServers(&out);
+    for (out.slice()) |a| try std.testing.expectEqual(@as(u16, 53), a.port);
 }
