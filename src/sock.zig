@@ -24,6 +24,7 @@ const value = @import("value.zig");
 const chan = @import("chan.zig");
 const event = @import("event.zig");
 const sys = @import("sys.zig");
+const dns = @import("dns.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
 const Cmd = interp.Cmd;
@@ -82,6 +83,62 @@ fn hostMatch(pattern: []const u8, name: []const u8) bool {
         return name.len > suf.len and std.ascii.endsWithIgnoreCase(name, suf);
     }
     return std.ascii.eqlIgnoreCase(pattern, name);
+}
+
+/// True when a host rule of the policy matches `name` and `port`. Under
+/// `allow`, only such a name gets a DNS query (ztcl#1279), so a script
+/// cannot send data off the machine in the names of its queries.
+pub fn hostRule(policy: Policy, name: []const u8, port: u16) bool {
+    const rules = switch (policy) {
+        .allow => |r| r,
+        else => return false,
+    };
+    for (rules) |r| {
+        if (port < r.port_lo or port > r.port_hi) continue;
+        if (r.host) |h| if (hostMatch(h, name)) return true;
+    }
+    return false;
+}
+
+/// True when an address rule of the policy covers `addr` and `port`.
+fn addressRule(policy: Policy, addr: sys.Addr, port: u16) bool {
+    const rules = switch (policy) {
+        .allow => |r| r,
+        else => return false,
+    };
+    for (rules) |r| {
+        if (port < r.port_lo or port > r.port_hi) continue;
+        if (r.net) |net| if (inRange(addr, net, r.bits)) return true;
+    }
+    return false;
+}
+
+/// True for an address of this machine or of its local network: a
+/// loopback, private, link-local (with the metadata address of the
+/// clouds, 169.254.169.254), unspecified, or multicast address, in
+/// IPv4, IPv6, or IPv4 in the IPv6 form. A DNS answer for a name of a
+/// host rule cannot point there (DNS rebinding); an address rule must
+/// name it.
+pub fn isLocal(addr: sys.Addr) bool {
+    var b = addr.bytes;
+    var v6 = addr.v6;
+    const mapped = @as([10]u8, @splat(0)) ++ [_]u8{ 0xff, 0xff };
+    if (v6 and std.mem.eql(u8, b[0..12], &mapped)) {
+        b = b[12..16].* ++ @as([12]u8, @splat(0));
+        v6 = false;
+    }
+    if (!v6) {
+        return b[0] == 0 or b[0] == 127 or b[0] == 10 or
+            (b[0] == 172 and b[1] & 0xf0 == 16) or
+            (b[0] == 192 and b[1] == 168) or
+            (b[0] == 169 and b[1] == 254) or
+            (b[0] == 100 and b[1] & 0xc0 == 64) or
+            b[0] >= 224;
+    }
+    if (std.mem.allEqual(u8, b[0..15], 0) and b[15] <= 1) return true; // :: and ::1
+    return b[0] & 0xfe == 0xfc or // fc00::/7
+        (b[0] == 0xfe and b[1] & 0xc0 == 0x80) or // fe80::/10
+        b[0] == 0xff; // multicast
 }
 
 /// True when the policy allows a connection with this address and
@@ -246,13 +303,44 @@ fn allowed(it: *Interp, host: []const u8, p: u16, what: []const u8) Error![]sys.
     const a = it.alloc();
     var found: std.ArrayList(sys.Addr) = .empty;
     try sys.resolve(a, host, &found);
+    // A name that is not literal, `localhost`, or in the hosts file goes
+    // to the DNS client, when the policy allows a query of it.
+    var from_dns = false;
+    if (found.items.len == 0 and sys.parseAddr(host) == null and host.len > 0 and host.len <= 253) {
+        switch (it.net) {
+            .loopback => return it.failCode("ZTCL NET DENIED", "couldn't open socket: the network policy loopback allows no DNS lookup of \"{s}\"", .{host}),
+            .allow => if (!hostRule(it.net, host, p)) return denied(it, what, host),
+            .any => {},
+        }
+        try lookup(it, host, &found);
+        from_dns = true;
+    }
     if (found.items.len == 0) return it.failCode("POSIX ENOENT {host is unknown}", "couldn't open socket: host is unreachable (Name or service not known)", .{});
     var out: std.ArrayList(sys.Addr) = .empty;
     for (found.items) |addr| {
-        if (permits(it.net, addr, p, host)) try out.append(a, addr);
+        if (!permits(it.net, addr, p, host)) continue;
+        if (from_dns and it.net == .allow and isLocal(addr) and !addressRule(it.net, addr, p)) continue;
+        try out.append(a, addr);
     }
     if (out.items.len == 0) return denied(it, what, host);
     return out.items;
+}
+
+/// The addresses of `host` from the name servers. The embedder gives
+/// the servers on the root interpreter, or the system does.
+fn lookup(it: *Interp, host: []const u8, found: *std.ArrayList(sys.Addr)) Error!void {
+    var root = it;
+    while (root.parent) |pa| root = pa;
+    var system: dns.Servers = .{};
+    const servers = root.dns_servers orelse blk: {
+        dns.systemServers(&system);
+        break :blk system.slice();
+    };
+    const r = dns.lookup(it.alloc(), servers, host, root.dns_timeout_ms, found) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.BadName => return,
+    };
+    if (r == .timeout) return it.failCode("POSIX ETIMEDOUT {connection timed out}", "couldn't open socket: the DNS lookup of \"{s}\" timed out", .{host});
 }
 
 /// Checks that the network policy allows a connection to `host` and
