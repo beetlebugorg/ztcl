@@ -21,7 +21,7 @@ import path from "node:path";
 import net from "node:net";
 import { execFileSync, spawn } from "node:child_process";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
@@ -78,9 +78,9 @@ function report(what, results) {
 }
 
 if (modes.includes("node")) {
-  const { runPlan } = await import(path.join(webDir, "threads-run.mjs"));
-  const module = path.join(root, "web/ztcl-threads.mjs");
-  const wasm = path.join(lib, "ztcl-threads.wasm");
+  const { runPlan } = await import(pathToFileURL(path.join(webDir, "threads-run.mjs")).href);
+  const module = pathToFileURL(path.join(root, "web/ztcl-threads.mjs")).href;
+  const wasm = pathToFileURL(path.join(lib, "ztcl-threads.wasm")).href;
   const results = [];
   for (const p of plans()) results.push(await runPlan(p, { mode: "shared", wasm, module }));
   report("node shared", results);
