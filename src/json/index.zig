@@ -505,7 +505,13 @@ pub const Scalar = struct {
             }
         }
         if (s.pos >= s.input.len and s.fault == .none) {
-            if (s.utf8.need != 0) {
+            // The order of `Indexer.finish`: an escape that needs a byte
+            // after the end (after a backslash, or a hex digit of `\u`)
+            // comes first, as in the vector form.
+            if (s.in_string and (s.escape or s.hex_need > 0)) {
+                s.fault = .escape;
+                s.fault_at = s.input.len;
+            } else if (s.utf8.need != 0) {
                 s.fault = .utf8;
                 s.fault_at = s.input.len;
             } else if (s.in_string) {
@@ -568,9 +574,17 @@ test "the form of next, the form of this build, and Scalar agree" {
         const fz = try indexAll(text[0..len], .scalar, &z);
         try std.testing.expectEqual(fy, fx);
         try std.testing.expectEqualSlices(u32, y.items, x.items);
-        if (fy == .none) {
-            try std.testing.expectEqual(fz, fy);
-            try std.testing.expectEqualSlices(u32, z.items, y.items);
-        }
+        // The fault of each form is the same, so the message of an error
+        // is the same in a build with no vector form (ztcl#1306).
+        try std.testing.expectEqual(fy, fz);
+        if (fy == .none) try std.testing.expectEqualSlices(u32, z.items, y.items);
+    }
+    // An escape that the end of the input cuts.
+    for ([_][]const u8{ "\"\\", "\"\\u", "\"\\u12", "[\"a\\", "\"\\\\", "\"\\u12\"", "1\\" }) |t| {
+        var y: std.ArrayList(u32) = .empty;
+        defer y.deinit(a);
+        var z: std.ArrayList(u32) = .empty;
+        defer z.deinit(a);
+        try std.testing.expectEqual(try indexAll(t, .native, &y), try indexAll(t, .scalar, &z));
     }
 }
