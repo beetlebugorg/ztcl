@@ -153,6 +153,7 @@ proc gate::checks {} {
         size            {}      {sh tools/size-gate.sh}
         check-targets   {}      {%C zig build check-targets}
         wasm            {}      {%C zig build install wasm wasm-threads wasm-shell wasm-host enclave-core}
+        wasm-budget     {}      {python3 -I tools/wasm-budget.py zig-out/lib}
         wasm-smoke      node    {node tools/wasm-smoke.mjs zig-out/lib/ztcl.wasm}
         wasm-host       node    {node tools/wasm-host.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm}
         wasm-web        node    {node tools/wasm-web.mjs zig-out/lib/ztcl.wasm}

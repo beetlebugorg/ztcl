@@ -1084,6 +1084,9 @@ fn addWasmForm(b: *std.Build, name: []const u8, threads: WebThreads, gc_precise:
     if (threads != .shared) addVt(b, wasm.root_module, wasm.root_module.resolved_target.?, .small);
     wasm.entry = .disabled;
     wasm.rdynamic = true;
+    // Link-time optimization: 43,101 bytes less in ztcl.wasm, and no
+    // loss of speed (ztcl#1306).
+    wasm.lto = .full;
     // The interpreter can use 5 MiB of native stack (`max_native`).
     wasm.stack_size = 8 << 20;
     if (threads == .shared) {
