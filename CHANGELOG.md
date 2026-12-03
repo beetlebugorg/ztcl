@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.0.0-beta.8 (2026-12-03)
+
+Fixes for wrong results with no error, tests that find such faults, SQLite in the build, a Markdown reader, limits of threads for each isolation level, and `exec` with the environment of the user.
+
+- **Fixes a wrong result of `lassign`, `foreach`, and `lmap`:** after a nested loop in a proc, the compiled form wrote to the wrong variable. A `foreach` lost its loop variable when its list came from `lmap`.
+- **Fixes `string replace`** with a first index past the end of the string: it now gives the empty string where Tcl does.
+- **Fixes the lookups of Tcl 8.6 in a namespace:** a `set` in `namespace eval` wrote to a global that was unset, and a link of a namespace was skipped.
+- **A differential test against tclsh:** generated scripts of the core commands run in tclsh and in ztcl, in four modes and with threads, and the gate fails on a difference. It tests the laws of the manual pages and the plain path of each compiled command.
+- **A check of each cache hit:** a build with `-Dcheck-caches` does the full lookup again at each hit of a call-site cache and stops on a difference. All 152 files of the Tcl suite pass with it, with the interpreter and with the JIT.
+- **Threads:** each isolation level has its own count limit (256 for interp, 32 for process, 4 for vm), with a flag for each. `thread::create -memory BYTES` sets the memory limit of one thread. The limit flags have one parser that each program can use.
+- **SQLite** builds from source with no C library, with its VFS and allocator in Zig. The capability `sqlite` turns on no command yet.
+- **`ztcl::markdown`:** a Markdown reader with `html`, `events`, and `tree`, positions as character indexes, and limits.
+- **`exec`** gives a program the environment of the user and the array `env`, as tclsh does, skips an empty or relative entry of `PATH`, and passes the error output to `puts stderr` with `-ignorestderr`. `puts stderr` goes to the standard error of the runner.
+- **`file copy`** copies a link as a link, and copies a file or a folder of a zip mount to the disk.
+- **`clock`** has the IANA zone data of tzdata 2026f in the build and reads the zone setting of Windows.
+- **A project run** asks for the capabilities of a project at its first run and stores the answer.
+- **The shell:** Tab puts the entries of the reference before the files, and an embedder can add a completion provider.
+- **`dom`** in the wasm build: `-prevent`, `%mods`, `go`, `location`, and `scroll`. A key that the reader types in a text field stays in the field.
+- **Audio engine:** the CoreAudio device of macOS and iOS, the default device of WASAPI, and the events of the audio session.
+- **`thread::send`:** the docs say what a script that ends with `return` gives.
+- **Tools:** `tools/wasm-size.py` measures the size of each part of `ztcl-host.wasm`.
+- **Suites:** 38,827 tests of the Tcl 8.6.16 suite pass.
+
+Known limits: `socket` resolves no host name, only a literal address, `localhost`, and the names of the hosts file (issue 1279); `interp limit` is absent (issue 1234); the sound devices of Linux, Android, and the web are not in this release; a boot image cannot be built yet.
+
 ## v1.0.0-beta.7 (2026-12-02)
 
 A new shell, a script that asks for its capabilities, the sequencer of the audio engine, the first parts of boot images, and fixes for Windows and for `ztcl top`.
