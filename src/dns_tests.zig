@@ -25,14 +25,20 @@ const records = [_]Rec{
     .{ .name = "mix.example.test", .kind = dns.type_a, .a4 = .{ 10, 1, 2, 3 } },
     .{ .name = "mix.example.test", .kind = dns.type_a, .a4 = .{ 192, 168, 0, 9 } },
     .{ .name = "v6loop.example.test", .kind = dns.type_aaaa, .a6 = @as([15]u8, @splat(0)) ++ [_]u8{1} },
+    .{ .name = "tc.example.test", .kind = dns.type_a, .a4 = .{ 192, 0, 2, 20 } },
 };
 
 const Server = struct {
     fd: sys.Fd,
     addr: sys.Addr,
+    /// The TCP socket on the same port, for a truncated answer.
+    tcp: sys.Fd = undefined,
     stop: std.atomic.Value(bool) = .init(false),
     queries: std.atomic.Value(u32) = .init(0),
+    tcp_queries: std.atomic.Value(u32) = .init(0),
     thread: ?std.Thread = null,
+    /// Each answer is SERVFAIL.
+    servfail: bool = false,
 
     fn start(s: *Server) !void {
         var lo = sys.parseAddr("127.0.0.1").?;
@@ -42,6 +48,13 @@ const Server = struct {
         };
         lo.port = sys.sockName(s.fd).?.port;
         s.addr = lo;
+        s.tcp = switch (sys.listenAt(lo, false)) {
+            .fd => |x| x,
+            .err => {
+                sys.close(s.fd);
+                return error.SkipZigTest;
+            },
+        };
         s.thread = try std.Thread.spawn(.{}, loop, .{s});
     }
 
@@ -49,14 +62,52 @@ const Server = struct {
         s.stop.store(true, .release);
         if (s.thread) |th| th.join();
         sys.close(s.fd);
+        sys.close(s.tcp);
+    }
+
+    /// One query over TCP: the full answer, with no TC bit.
+    fn serveTcp(s: *Server, out: []u8) void {
+        const c = sys.accept(s.tcp) orelse return;
+        defer sys.close(c.fd);
+        sys.setBlocking(c.fd, true);
+        _ = s.tcp_queries.fetchAdd(1, .monotonic);
+        var len_buf: [2]u8 = undefined;
+        if (!readAll(c.fd, &len_buf)) return;
+        var msg_buf: [512]u8 = undefined;
+        const len = std.mem.readInt(u16, &len_buf, .big);
+        if (len > msg_buf.len) return;
+        const msg = msg_buf[0..len];
+        if (!readAll(c.fd, msg)) return;
+        var name: dns.NameBuf = .{};
+        const qend = dns.readName(msg, 12, &name) orelse return;
+        if (qend + 4 > len) return;
+        const qtype = std.mem.readInt(u16, msg[qend..][0..2], .big);
+        const r = reply(out[2..], msg[0 .. qend + 4], name.slice(), qtype, 0);
+        std.mem.writeInt(u16, out[0..2], @intCast(r.len), .big);
+        _ = sys.write(c.fd, out[0 .. r.len + 2]);
+    }
+
+    fn readAll(fd: sys.Fd, buf: []u8) bool {
+        var got: usize = 0;
+        while (got < buf.len) {
+            switch (sys.read(fd, buf[got..])) {
+                .n => |k| {
+                    if (k == 0) return false;
+                    got += k;
+                },
+                else => return false,
+            }
+        }
+        return true;
     }
 
     fn loop(s: *Server) void {
         var buf: [512]u8 = undefined;
         var out: [1232]u8 = undefined;
         while (!s.stop.load(.acquire)) {
-            var wants = [_]sys.Want{.{ .fd = s.fd, .read = true }};
+            var wants = [_]sys.Want{ .{ .fd = s.fd, .read = true }, .{ .fd = s.tcp, .read = true } };
             sys.poll(std.heap.page_allocator, &wants, 50);
+            if (wants[1].can_read) s.serveTcp(&out);
             if (!wants[0].can_read) continue;
             const n, const from = sys.recvFrom(s.fd, &buf) orelse continue;
             _ = s.queries.fetchAdd(1, .monotonic);
@@ -73,7 +124,15 @@ const Server = struct {
                 bad[0] ^= 0xff;
                 _ = sys.sendTo(s.fd, bad, from);
             }
-            const rcode: u16 = if (std.mem.eql(u8, q, "gone.example.test")) 3 else 0;
+            const rcode: u16 = if (s.servfail) 2 else if (std.mem.eql(u8, q, "gone.example.test")) 3 else 0;
+            if (std.mem.eql(u8, q, "tc.example.test") and !s.servfail) {
+                // The question with the TC bit and no record: the client
+                // sends the question again over TCP.
+                @memcpy(out[0 .. qend + 4], msg[0 .. qend + 4]);
+                std.mem.writeInt(u16, out[2..4], 0x8380, .big);
+                _ = sys.sendTo(s.fd, out[0 .. qend + 4], from);
+                continue;
+            }
             if (std.mem.eql(u8, q, "ptrloop.example.test")) {
                 const r = loopReply(&out, msg[0 .. qend + 4]);
                 _ = sys.sendTo(s.fd, r, from);
@@ -207,6 +266,57 @@ test "dns: the client reads A, AAAA, a CNAME chain, and a missing name" {
     try t.expectEqual(@as(usize, 0), out.items.len);
     try t.expectEqual(dns.Lookup.timeout, try dns.lookup(a, &.{s.addr}, "slow.example.test", 300, &out));
     try t.expectEqual(dns.Lookup.no_server, try dns.lookup(a, &.{}, "a.example.test", 300, &out));
+}
+
+test "dns: a truncated answer goes again over TCP" {
+    if (!on) return error.SkipZigTest;
+    var s: Server = undefined;
+    s = .{ .fd = undefined, .addr = undefined };
+    try s.start();
+    defer s.end();
+    const a = t.allocator;
+    var out: std.ArrayList(sys.Addr) = .empty;
+    defer out.deinit(a);
+    try t.expectEqual(dns.Lookup.found, try dns.lookup(a, &.{s.addr}, "tc.example.test", 2000, &out));
+    try t.expectEqual(@as(usize, 1), out.items.len);
+    try t.expectEqualSlices(u8, &.{ 192, 0, 2, 20 }, out.items[0].bytes[0..4]);
+    // The A and the AAAA answers were both truncated: two TCP queries.
+    try t.expectEqual(@as(u32, 2), s.tcp_queries.load(.monotonic));
+}
+
+test "dns: SERVFAIL goes to the next server at once" {
+    if (!on) return error.SkipZigTest;
+    var bad: Server = undefined;
+    bad = .{ .fd = undefined, .addr = undefined, .servfail = true };
+    try bad.start();
+    defer bad.end();
+    var good: Server = undefined;
+    good = .{ .fd = undefined, .addr = undefined };
+    try good.start();
+    defer good.end();
+    const a = t.allocator;
+    var out: std.ArrayList(sys.Addr) = .empty;
+    defer out.deinit(a);
+    const meter = @import("meter.zig");
+    const begin = meter.monoNs();
+    try t.expectEqual(dns.Lookup.found, try dns.lookup(a, &.{ bad.addr, good.addr }, "a.example.test", 5000, &out));
+    // Far below the 2 s of one try at the first server.
+    try t.expect(meter.monoNs() - begin < 1500 * std.time.ns_per_ms);
+    try t.expectEqual(@as(usize, 2), out.items.len);
+}
+
+test "dns: a name with a byte outside the DNS form gives an error and sends no query" {
+    if (!on) return error.SkipZigTest;
+    var s: Server = undefined;
+    s = .{ .fd = undefined, .addr = undefined };
+    try s.start();
+    defer s.end();
+    var it: tcl.Interp = undefined;
+    try testInterp(&it, &s, "any");
+    defer it.deinit();
+    try t.expectEqualStrings("couldn't open socket: bad host name \"a b.example.test\": a name has letters, digits, hyphens, underscores, and dots", try ev(&it, "catch {socket {a b.example.test} 80} m; set m"));
+    try t.expectEqualStrings("couldn't open socket: bad host name \"caf\u{e9}.test\": a name has letters, digits, hyphens, underscores, and dots", try ev(&it, "catch {socket caf\\u00e9.test 80} m; set m"));
+    try t.expectEqual(@as(u32, 0), s.queries.load(.monotonic));
 }
 
 test "dns: the policy loopback sends no query, and allow queries only the names of its host rules" {
