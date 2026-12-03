@@ -453,3 +453,47 @@ test "isolate on Linux: a program of exec connects to a UNIX socket of the host 
         _ = try ev(&h, "thread::release $t");
     }
 }
+
+test "isolate on Linux: with no socket, a program has a private loopback and no route out" {
+    if (!on or comptime !tcl.isothread.supported) return error.SkipZigTest;
+    // A server of the host on 127.0.0.1: the thread must not reach it.
+    const srv: i32 = @intCast(linux.socket(linux.AF.INET, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0));
+    defer _ = linux.close(srv);
+    var addr: linux.sockaddr.in = .{ .port = 0, .addr = std.mem.nativeToBig(u32, 0x7f000001) };
+    try t.expect(linux.errno(linux.bind(srv, @ptrCast(&addr), @sizeOf(linux.sockaddr.in))) == .SUCCESS);
+    try t.expect(linux.errno(linux.listen(srv, 4)) == .SUCCESS);
+    var len: linux.socklen_t = @sizeOf(linux.sockaddr.in);
+    try t.expect(linux.errno(linux.getsockname(srv, @ptrCast(&addr), &len)) == .SUCCESS);
+    const port = std.mem.bigToNative(u16, addr.port);
+    var h: tcl.Interp = undefined;
+    try hostInterp(&h);
+    defer h.deinit();
+    const exe = (try runner(&h)) orelse return error.SkipZigTest;
+    h.iso_runner = exe;
+    if (!std.mem.eql(u8, try ev(&h, "file executable /usr/bin/python3"), "1")) return error.SkipZigTest;
+    try h.allow(@backingInt(tcl.interp.Capability.thread) | @backingInt(tcl.interp.Capability.exec));
+    try skipLevel(&h, "set t [thread::create -isolation process -files host -caps {exec channels file}]");
+    const script = try std.fmt.allocPrint(h.alloc(),
+        \\thread::send $t {{exec /usr/bin/python3 -I -c {{
+        \\import socket, sys
+        \\out = []
+        \\for fam, a in [(socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")]:
+        \\    s = socket.socket(fam); s.bind((a, 0)); s.listen(1)
+        \\    c = socket.socket(fam); c.settimeout(5); c.connect(s.getsockname()[:2])
+        \\    k, _ = s.accept(); c.sendall(b"x"); out.append(k.recv(1).decode())
+        \\c = socket.socket(); c.settimeout(5)
+        \\try:
+        \\    c.connect(("127.0.0.1", int(sys.argv[1]))); out.append("host")
+        \\except OSError:
+        \\    out.append("refused")
+        \\for a in ["1.1.1.1", "10.0.0.1"]:
+        \\    try:
+        \\        socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"x", (a, 53)); out.append("out")
+        \\    except OSError:
+        \\        out.append("no route")
+        \\print(" ".join(out))
+        \\}} {d}}}
+    , .{port});
+    try t.expectEqualStrings("x x refused no route no route", try ev(&h, script));
+    _ = try ev(&h, "thread::release $t");
+}
