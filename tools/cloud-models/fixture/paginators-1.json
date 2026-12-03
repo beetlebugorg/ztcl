@@ -1,0 +1,1 @@
+{"pagination":{"DescribeInstances":{"input_token":"NextToken","output_token":"NextToken","limit_key":"MaxResults","result_key":"Reservations"},"DescribeOther":{"input_token":["A","B"],"output_token":["A","B"],"result_key":"X"}}}
