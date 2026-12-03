@@ -33,6 +33,7 @@ const chan = @import("chan.zig");
 const fsroot = @import("fsroot.zig");
 const proc = @import("proc.zig");
 const sys = @import("sys.zig");
+const term = @import("shell/term.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
 const Cmd = interp.Cmd;
@@ -268,7 +269,7 @@ fn tty(it: *Interp, argv: []const Value) Error!Value {
         return value.wrapList(it.alloc(), try it.alloc().dupe(Value, &out));
     }
     if (std.mem.eql(u8, sub, "raw")) {
-        const old = posix.tcgetattr(0) catch return it.failCode("ZTCL PTY TTY", "the standard input is not a terminal", .{});
+        const old = term.getAttr(0) catch return it.failCode("ZTCL PTY TTY", "the standard input is not a terminal", .{});
         if (tty_saved == null) tty_saved = old;
         var raw = old;
         raw.lflag.ECHO = false;
@@ -282,11 +283,11 @@ fn tty(it: *Interp, argv: []const Value) Error!Value {
         raw.iflag.ISTRIP = false;
         raw.cc[@backingInt(posix.V.MIN)] = 1;
         raw.cc[@backingInt(posix.V.TIME)] = 0;
-        posix.tcsetattr(0, .FLUSH, raw) catch return it.failCode("ZTCL PTY TTY", "couldn't set raw mode", .{});
+        term.setAttr(0, raw) catch return it.failCode("ZTCL PTY TTY", "couldn't set raw mode", .{});
         return .{ .str = "" };
     }
     if (std.mem.eql(u8, sub, "restore")) {
-        if (tty_saved) |s| posix.tcsetattr(0, .FLUSH, s) catch {};
+        if (tty_saved) |s| term.setAttr(0, s) catch {};
         tty_saved = null;
         return .{ .str = "" };
     }
