@@ -64,7 +64,7 @@ pub const supported = web or uk or (!builtin.single_threaded and !builtin.cpu.ar
 const stack_size: usize = if (web) 8 << 20 else 32 << 20;
 
 /// The thread of the system, or the worker of the host on the web.
-const OsThread = if (web) webthread.Thread else if (uk) ukwait.Thread else std.Thread;
+const OsThread = if (web) webthread.Thread else if (uk) ukwait.Thread else if (builtin.os.tag == .windows) @import("winthread.zig").Thread else std.Thread;
 
 /// The limits of the threads of one host. The embedder sets them in
 /// `Interp.thread_limits` before it turns the capability on.
