@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs test files of the Tcl source on ztcl and prints the counts.
 #
-#   tools/suite.sh [-a] [-j | -J | -n] [-i] [-g N] [-o file] [-p file] [-r runner]
+#   tools/suite.sh [-a] [-j | -J | -n] [-i] [-g N] [-o file] [-p file] [-r runner] [-P N]
 #                  [-t tag | -s tests-dir]
 #                  [file.test ...]
 #
@@ -26,6 +26,9 @@
 #       `file<TAB>kind<TAB>name<TAB>detail`. The kind is pass, fail, or
 #       skip. The detail is the constraint of a skip, or the codes and
 #       the start of the results of a failure.
+#   -P  Runs N test files at one time (default 1). The output, the
+#       counts, and the files of -o and -p are the same as with -P 1, in
+#       the order of the files. The lines show when the last file ends.
 #
 # Prints one line for each file (the counts of the tests that pass,
 # fail, and are skipped), then the totals. The compute limit stops a test that loops.
@@ -38,8 +41,8 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 TZ=:America/Detroit
 export TZ
 unset TCL_TZ
-tcl="$here/../zig-out/bin/ztcl"; tag=core-8-6-16; tests=; all=; log=; plog=; gc=
-while getopts ajJnir:t:s:o:p:g: o; do
+tcl="$here/../zig-out/bin/ztcl"; tag=core-8-6-16; tests=; all=; log=; plog=; gc=; jobs=1
+while getopts ajJnir:t:s:o:p:g:P: o; do
     case $o in
     r) tcl=$OPTARG ;;
     t) tag=$OPTARG ;;
@@ -52,6 +55,7 @@ while getopts ajJnir:t:s:o:p:g: o; do
     n) gc="$gc --no-jit" ;;
     o) log=$OPTARG; : > "$log" ;;
     p) plog=$OPTARG; : > "$plog" ;;
+    P) jobs=$OPTARG ;;
     *) exit 2 ;;
     esac
 done
@@ -161,7 +165,9 @@ passes_of() {
 fails_of() {
     printf '%s\n' "$1" | grep -aE '^pass [0-9]+ fail' | tail -1 | awk '{print $4}'
 }
-for f in "$@"; do
+# Runs the file $f, prints its line, adds its counts, and writes its
+# lines of -o and -p.
+do_file() {
     run_file
     if load_failed "$f" "$(fails_of "$raw")"; then
         raw1=$raw; rc1=$rc
@@ -185,6 +191,43 @@ EOF
     if [ -n "$plog" ]; then
         printf '%s\n' "$raw" | grep -a '^tt	' | sed "s|^tt|$f|" >> "$plog"
     fi
-done
+}
+if [ "$jobs" -le 1 ]; then
+    for f in "$@"; do do_file; done
+else
+    # Each file runs in a subshell with its own output files. A FIFO
+    # with one token for each job limits the subshells that run at one
+    # time. The lines and the files of -o and -p are then put together
+    # in the order of the files.
+    par=$(mktemp -d "${TMPDIR:-/tmp}/ztcl-suite-par.XXXXXX") || exit 1
+    mkfifo "$par/fifo" || exit 1
+    exec 3<>"$par/fifo"
+    k=0
+    while [ $k -lt "$jobs" ]; do echo >&3; k=$((k + 1)); done
+    k=0
+    for f in "$@"; do
+        k=$((k + 1))
+        read -r _ <&3
+        (
+            [ -n "$log" ] && log=$par/$k.log && : > "$log"
+            [ -n "$plog" ] && plog=$par/$k.plog && : > "$plog"
+            do_file > "$par/$k.out"
+            echo "$p $x $y" > "$par/$k.counts"
+            echo >&3
+        ) &
+    done
+    wait
+    exec 3>&-
+    k=0
+    for f in "$@"; do
+        k=$((k + 1))
+        cat "$par/$k.out"
+        read -r p x y < "$par/$k.counts"
+        tp=$((tp + p)); tf=$((tf + x)); ts=$((ts + y))
+        [ -n "$log" ] && cat "$par/$k.log" >> "$log"
+        [ -n "$plog" ] && cat "$par/$k.plog" >> "$plog"
+    done
+    rm -rf -- "$par"
+fi
 [ -n "$rec" ] && rm -f -- "$rec"
 printf '%-16s pass %d fail %d skip %d\n' total "$tp" "$tf" "$ts"

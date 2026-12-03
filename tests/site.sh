@@ -10,7 +10,7 @@
 # and the fonts of each page (tests/pages.mjs): each page uses Inter as
 # the font of the body, and no request to the site fails.
 #
-# Use: tests/site.sh [site folder]    (default: build the site into a temp folder)
+# Use: [SITE_JOBS=N] tests/site.sh [site folder]    (default: build the site into a temp folder)
 # Exit status: 0 pass, 1 fail.
 set -eu
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -56,8 +56,24 @@ timeout 90 node "$root/tests/contrast.mjs" "$browser" "$work/profile-contrast" "
 # The fonts: each page uses Inter, and no request to the site fails. A
 # redirect page has no body.
 pages="$(cd "$site" && find . -name '*.html' | sed 's|^\./||' | sort | while read -r p; do grep -q 'http-equiv="refresh"' "$p" || echo "$p"; done)"
-# shellcheck disable=SC2086
-if ! timeout 3000 node "$root/tests/pages.mjs" "$browser" "$work/profile-fonts" "http://127.0.0.1:$port/" fonts $pages > "$work/fonts.txt"; then
+# SITE_JOBS=N splits the pages over N browsers that run at one time
+# (default 1). Browser K gets each page whose number modulo N is K.
+jobs=${SITE_JOBS:-1}
+k=0
+pids=
+while [ "$k" -lt "$jobs" ]; do
+    part="$(printf '%s\n' "$pages" | awk -v n="$jobs" -v k="$k" 'NF && (NR - 1) % n == k')"
+    # shellcheck disable=SC2086
+    timeout 3000 node "$root/tests/pages.mjs" "$browser" "$work/profile-fonts-$k" "http://127.0.0.1:$port/" fonts $part > "$work/fonts-$k.txt" &
+    pids="$pids $!"
+    k=$((k + 1))
+done
+bad=0
+for p in $pids; do wait "$p" || bad=1; done
+k=0
+: > "$work/fonts.txt"
+while [ "$k" -lt "$jobs" ]; do cat "$work/fonts-$k.txt" >> "$work/fonts.txt"; k=$((k + 1)); done
+if [ "$bad" -ne 0 ]; then
     grep -v '^ok' "$work/fonts.txt"
     exit 1
 fi

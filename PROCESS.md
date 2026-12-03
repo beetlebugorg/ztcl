@@ -63,7 +63,7 @@ One test tree for several PRs is the key step. The gate runs one time for the se
 
 ## Rules of the coordinator
 
-- Test before each merge. A check that CI runs must also be in the local gate. The gate is `tools/gate.tcl`: one command runs each check on a tree and prints one line for each. `docs/dev/ci-steps.tsv` gives the check of the gate for each step of CI, or the reason that the gate cannot run it, and the check `ci-steps` of the gate fails when a step of CI has no row.
+- Test before each merge. A check that CI runs must also be in the local gate. The gate is `tools/gate.tcl`: one command runs each check on a tree and prints one line for each. With `-j N` it runs checks at the same time, and `--shard K/N` splits them over machines. `docs/dev/ci-steps.tsv` gives the check of the gate for each step of CI, or the reason that the gate cannot run it, and the check `ci-steps` of the gate fails when a step of CI has no row.
 - Build the docs site before the merge of each docs change.
 - Show a visual change to the owner before the merge.
 - Compare the head of a PR before and after the test.
