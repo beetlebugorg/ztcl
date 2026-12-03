@@ -219,6 +219,13 @@ pub fn build(b: *std.Build) void {
         .optimize = .safe,
     }) }));
     virtio_fuzz.addPassthruArgs();
+    const dns_fuzz = b.addRunArtifact(b.addExecutable(.{ .name = "dns-fuzz", .root_module = b.createModule(.{
+        .root_source_file = b.path("src/dns_fuzz.zig"),
+        .target = target,
+        .optimize = .safe,
+    }) }));
+    dns_fuzz.addPassthruArgs();
+    b.step("dns-fuzz", "Fuzz the reader of DNS answers and of resolv.conf: zig build dns-fuzz -- --seconds N").dependOn(&dns_fuzz.step);
     b.step("virtio-fuzz", "Fuzz the virtio devices of ztcl::vm as a hostile guest: zig build virtio-fuzz -- --seconds N").dependOn(&virtio_fuzz.step);
     b.step("x509-fuzz", "Fuzz the DER, X.509, PEM, and chain code: zig build x509-fuzz -- --seconds N").dependOn(&x509_fuzz.step);
     // The test client of tools/tls-interop.sh.
