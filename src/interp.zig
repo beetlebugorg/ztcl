@@ -1963,6 +1963,7 @@ pub const Interp = struct {
         if (comptime fs_supported) {
             if (new & @backingInt(Capability.file) != 0) {
                 try @import("filecmd.zig").register(it);
+                if (comptime features.on("appdata")) try @import("appdata.zig").register(it);
                 if (comptime features.on("watch")) try @import("watch.zig").register(it);
             }
             const vfs_bits = @backingInt(Capability.embedded) | @backingInt(Capability.file);
