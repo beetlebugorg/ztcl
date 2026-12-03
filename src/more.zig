@@ -157,6 +157,9 @@ const SortCtx = struct {
     command: []const Value = &.{},
     /// The first error of the compare command.
     err: ?Error = null,
+    /// Precise builds: the mark of `Interp.beginBodies` for a direct
+    /// call of `lsort`. Each compare command is then a direct call.
+    mark: ?usize = null,
 
     fn order(c: *SortCtx, x: Key, y: Key) std.math.Order {
         const o: std.math.Order = switch (c.mode) {
@@ -180,7 +183,9 @@ const SortCtx = struct {
         @memcpy(words[0..c.command.len], c.command);
         words[c.command.len] = x;
         words[c.command.len + 1] = y;
-        const r = it.callWords(words) catch |e| {
+        // Address 3 of the mark: the words of the call.
+        it.moveKept(c.mark, 3, @intFromPtr(words.ptr));
+        const r = (if (c.mark != null) it.callWordsDirect(words) else it.callWords(words)) catch |e| {
             c.err = e;
             return .eq;
         };
@@ -466,7 +471,16 @@ pub fn cmdLsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // compare command keeps the merge sort and the order of its calls,
     // which a script sees.
     const sorted = try fastSort(it, keys, &ctx);
-    if (sorted == .none) mergeSort(keys, try it.alloc().alloc(Key, keys.len), &ctx);
+    if (sorted == .none) {
+        const tmp = try it.alloc().alloc(Key, keys.len);
+        // Each value of the sort is in `keys` or `tmp` at each compare.
+        ctx.mark = try it.beginBodies(argv, &.{ @intFromPtr(keys.ptr), @intFromPtr(tmp.ptr), @intFromPtr(items.ptr), 0, @intFromPtr(ctx.command.ptr) });
+        defer {
+            it.endBodies(ctx.mark);
+            ctx.mark = null;
+        }
+        mergeSort(keys, tmp, &ctx);
+    }
     if (ctx.err) |e| return e;
     const perm: ?[]const u32 = if (sorted == .perm) sorted.perm else null;
     var out: std.ArrayList(Value) = .empty;

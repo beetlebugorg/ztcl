@@ -2469,7 +2469,8 @@ pub inline fn opEvalCmd(comptime named: bool, it: *Interp, f: *Frame, code: *con
 
 pub inline fn opWord(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f };
-    stack[sp] = try it.evalWord(code.words[i.a]);
+    const w = code.words[i.a];
+    stack[sp] = try if (gc.precise and gc.isClean(it)) it.evalWordClean(w) else it.evalWord(w);
 }
 
 pub inline fn opNode(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {

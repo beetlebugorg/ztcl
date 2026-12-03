@@ -318,6 +318,8 @@ fn joinWords(it: *Interp, args: []const Value) Error!?[]const Value {
 /// precise build shows a missed value.
 pub fn isBodyCommand(f: interp.NativeFn) bool {
     if (f == &cmdCatch or f == &cmdTry or f == &cmdEval or f == &cmdUplevel or f == &cmdApply or
+        f == &cmdFor or f == &cmdWhile or f == &cmdForeach or f == &cmdLfilter or f == &cmdIf or f == &cmdSwitch or
+        f == &@import("dict.zig").cmdDict or f == &more.cmdLsort or
         f == &ns.cmdNamespace or ((comptime features.on("oo")) and f == &@import("oo.zig").objCmd)) return true;
     if ((comptime @import("sys.zig").supported) and f == &@import("chan.zig").cmdSource) return true;
     for (more_body) |m| if (m == f) return true;
@@ -372,7 +374,7 @@ fn cmdIf(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (!done) chosen = i;
         break;
     }
-    if (chosen) |k| return it.evalScript(try it.scriptOf(argv, k, cmd)) catch |e| {
+    if (chosen) |k| return it.evalBody(try it.scriptOf(argv, k, cmd), argv, &.{}) catch |e| {
         if (e == error.TclError) ifBodyContext(it, cmd, k);
         return e;
     };
@@ -441,9 +443,11 @@ fn cmdWhile(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len != 3) return it.wrongArgs("while test command");
     const cond = try it.exprOf(argv, 1, cmd);
     const body = try it.scriptOf(argv, 2, cmd);
+    const mark = try it.beginBodies(argv, &.{ @intFromPtr(cond), @intFromPtr(body) });
+    defer it.endBodies(mark);
     while (try expr.truthy(it, try expr.eval(it, cond))) {
         try step(it);
-        it.evalDropped(body) catch |e| switch (e) {
+        _ = it.runBody(mark, body, true) catch |e| switch (e) {
             error.TclBreak => break,
             error.TclContinue => continue,
             else => return bodyContext(it, e, cmd, 2, false, "(\"while\" body line {d})"),
@@ -458,14 +462,16 @@ fn cmdFor(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const cond = try it.exprOf(argv, 2, cmd);
     const next = try it.scriptOf(argv, 3, cmd);
     const body = try it.scriptOf(argv, 4, cmd);
+    const mark = try it.beginBodies(argv, &.{ @intFromPtr(cond), @intFromPtr(next), @intFromPtr(body) });
+    defer it.endBodies(mark);
     while (try expr.truthy(it, try expr.eval(it, cond))) {
         try step(it);
-        it.evalDropped(body) catch |e| switch (e) {
+        _ = it.runBody(mark, body, true) catch |e| switch (e) {
             error.TclBreak => break,
             error.TclContinue => {},
             else => return bodyContext(it, e, cmd, 4, false, "(\"for\" body line {d})"),
         };
-        it.evalDropped(next) catch |e| switch (e) {
+        _ = it.runBody(mark, next, true) catch |e| switch (e) {
             error.TclBreak => break,
             else => return bodyContext(it, e, cmd, 3, false, "(\"for\" loop-end command)"),
         };
@@ -510,6 +516,10 @@ fn loop(it: *Interp, argv: []const Value, cmd: ?*Cmd, mode: enum { each, map, fi
     }
     const body = try it.scriptOf(argv, argv.len - 1, cmd);
     var out: std.ArrayList(Value) = .empty;
+    // The results of `lmap` and `lfilter` are address 3: it moves when
+    // the list grows.
+    const mark = try it.beginBodies(argv, &.{ @intFromPtr(names.ptr), @intFromPtr(lists.ptr), @intFromPtr(body), 0 });
+    defer it.endBodies(mark);
     var pass: usize = 0;
     while (pass < passes) : (pass += 1) {
         try step(it);
@@ -524,7 +534,7 @@ fn loop(it: *Interp, argv: []const Value, cmd: ?*Cmd, mode: enum { each, map, fi
             }
         }
         // `foreach` drops the result of its body.
-        const got: Error!Value = if (mode == .each) (if (it.evalDropped(body)) |_| Value.empty else |e| e) else it.evalScript(body);
+        const got: Error!Value = it.runBody(mark, body, mode == .each);
         const v = got catch |e| switch (e) {
             error.TclBreak => break,
             error.TclContinue => continue,
@@ -539,6 +549,7 @@ fn loop(it: *Interp, argv: []const Value, cmd: ?*Cmd, mode: enum { each, map, fi
             .filter => if (try @import("expr.zig").truthy(it, v)) try out.append(a, if (lists[0].len > pass * names[0].len) lists[0][pass * names[0].len] else Value.empty),
             .each => {},
         }
+        if (is_map) it.moveKept(mark, 3, @intFromPtr(out.items.ptr));
     }
     if (is_map) return value.wrapList(a, out.items);
     return Value.empty;
@@ -681,8 +692,8 @@ fn cmdSwitch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             const s = try it.scriptOfValue(arms[k + 1], null);
             it.next_site = cmd;
             it.next_within = try it.str(arms[k + 1]);
-            break :arm it.evalScript(s);
-        } else it.evalScript(try it.scriptOf(argv, i + k + 1, cmd));
+            break :arm it.evalBody(s, argv, &.{@intFromPtr(arms.ptr)});
+        } else it.evalBody(try it.scriptOf(argv, i + k + 1, cmd), argv, &.{});
         return r catch |e| {
             // Tcl compiles an exact match of a literal list, or of literal
             // arms after "--". Each other form adds the line of the arm.

@@ -835,12 +835,15 @@ fn dictMore(it: *Interp, name: []const u8, argv: []const Value, cmd: ?*interp.Cm
         const items = try pairs(it, args[1]);
         const body = try it.scriptOf(argv, 4, cmd);
         var out: std.ArrayList(Value) = .empty;
+        // The results are address 3: they move when the list grows.
+        const mark = try it.beginBodies(argv, &.{ @intFromPtr(names.ptr), @intFromPtr(items.ptr), @intFromPtr(body), 0 });
+        defer it.endBodies(mark);
         var i: usize = 0;
         while (i < items.len) : (i += 2) {
             try step(it);
             try it.setVar(try it.str(names[0]), items[i]);
             try it.setVar(try it.str(names[1]), items[i + 1]);
-            const v = it.evalScript(body) catch |e| switch (e) {
+            const v = it.runBody(mark, body, false) catch |e| switch (e) {
                 error.TclBreak => return Value.empty,
                 error.TclContinue => continue,
                 else => return cmds.bodyContext(it, e, cmd, 4, true, "(\"dict map\" body line {d})"),
@@ -849,6 +852,7 @@ fn dictMore(it: *Interp, name: []const u8, argv: []const Value, cmd: ?*interp.Cm
             // the body can change it, as in Tcl.
             try out.append(a, try it.getVar(try it.str(names[0])));
             try out.append(a, v);
+            it.moveKept(mark, 3, @intFromPtr(out.items.ptr));
         }
         return try value.wrapList(a, try pairs(it, try value.wrapList(a, out.items)));
     }
@@ -875,17 +879,21 @@ fn dictMore(it: *Interp, name: []const u8, argv: []const Value, cmd: ?*interp.Cm
         const names = try it.list(args[2]);
         if (names.len != 2) return it.failCode("TCL SYNTAX dict filter", "must have exactly two variable names", .{});
         const body = try it.scriptOf(argv, 5, cmd);
+        // The results are address 3: they move when the list grows.
+        const mark = try it.beginBodies(argv, &.{ @intFromPtr(names.ptr), @intFromPtr(items.ptr), @intFromPtr(body), 0 });
+        defer it.endBodies(mark);
         var i: usize = 0;
         while (i < items.len) : (i += 2) {
             try step(it);
             try it.setVar(try it.str(names[0]), items[i]);
             try it.setVar(try it.str(names[1]), items[i + 1]);
-            const v = it.evalScript(body) catch |e| switch (e) {
+            const v = it.runBody(mark, body, false) catch |e| switch (e) {
                 error.TclBreak => break,
                 error.TclContinue => continue,
                 else => return cmds.bodyContext(it, e, cmd, 5, true, "(\"dict filter\" script line {d})"),
             };
             if (try expr.truthy(it, v)) try out.appendSlice(a, items[i .. i + 2]);
+            it.moveKept(mark, 3, @intFromPtr(out.items.ptr));
         }
         return try value.wrapList(a, out.items);
     }
@@ -1043,13 +1051,15 @@ pub fn cmdDict(it: *Interp, argv: []const Value, cmd: ?*interp.Cmd) Error!Value 
             if (names.len != 2) return it.failCode("TCL SYNTAX dict for", "must have exactly two variable names", .{});
             const items = try pairs(it, args[1]);
             const body = try it.scriptOf(argv, 4, cmd);
+            const mark = try it.beginBodies(argv, &.{ @intFromPtr(names.ptr), @intFromPtr(items.ptr), @intFromPtr(body) });
+            defer it.endBodies(mark);
             var i: usize = 0;
             while (i < items.len) : (i += 2) {
                 if (it.compute_limit == 0) try it.limitOut();
                 it.compute_limit -= 1;
                 try it.setVar(try it.str(names[0]), items[i]);
                 try it.setVar(try it.str(names[1]), items[i + 1]);
-                it.evalDropped(body) catch |e| switch (e) {
+                _ = it.runBody(mark, body, true) catch |e| switch (e) {
                     error.TclBreak => break,
                     error.TclContinue => continue,
                     else => return cmds.bodyContext(it, e, cmd, 4, true, "(\"dict for\" body line {d})"),
