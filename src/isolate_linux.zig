@@ -34,7 +34,7 @@
 //! The runner calls `enter` after the start frame and before the first
 //! script. It adds Landlock rules (`landlock(7)`): files only in the
 //! root folder, read access to the zone data and the files of the
-//! network, TCP only with `socket`, no connect to a UNIX socket with a
+//! network, no connect to a UNIX socket with a
 //! path of the host without `socket` (ABI 9), and no signal or abstract socket out
 //! of the sandbox. Then it adds a seccomp filter (`seccomp(2)`) with the
 //! flag `TSYNC`: an allow list of the system calls of the runner, made
@@ -571,6 +571,9 @@ const Plan = struct {
     binds: [max_binds]Bind = undefined,
     n_binds: usize = 0,
     host_files: bool,
+    /// No `socket`: the child has a new network namespace, and its
+    /// loopback interface comes up.
+    lo: bool,
     sock: i32,
     exe: i32,
     err: i32,
@@ -583,6 +586,7 @@ const step_proc: u8 = 3;
 const step_pivot: u8 = 4;
 const step_fds: u8 = 5;
 const step_exec: u8 = 6;
+const step_net: u8 = 7;
 
 const ms_rdonly = 1;
 const ms_nosuid = 2;
@@ -646,6 +650,7 @@ fn childRun(p: *const Plan) noreturn {
     r = writeFileZ("/proc/self/gid_map", p.gid_map);
     if (!ok(r)) fail(p, step_map, r);
 
+    if (p.lo) loUp(p);
     r = linux.mount(null, "/", null, ms_rec | ms_private, 0);
     if (!ok(r)) fail(p, step_mount + 0, r);
     if (p.host_files) {
@@ -653,6 +658,28 @@ fn childRun(p: *const Plan) noreturn {
         if (!ok(r)) fail(p, step_proc, r);
     } else newRoot(p);
     finish(p);
+}
+
+/// Brings up `lo` of the new network namespace: a private loopback with
+/// no route out, for programs that test on 127.0.0.1 or ::1. The child
+/// owns the namespace, so it has CAP_NET_ADMIN in it.
+fn loUp(p: *const Plan) void {
+    const siocgifflags = 0x8913;
+    const siocsifflags = 0x8914;
+    const iff_up = 1;
+    const fd = linux.socket(linux.AF.INET, linux.SOCK.DGRAM | linux.SOCK.CLOEXEC, 0);
+    if (!ok(fd)) fail(p, step_net, fd);
+    defer _ = linux.close(@intCast(fd));
+    // struct ifreq: the name (16 bytes), then a union whose first field
+    // is the short of the flags.
+    var ifr: [40]u8 align(8) = @splat(0);
+    @memcpy(ifr[0..2], "lo");
+    var r = linux.ioctl(@intCast(fd), siocgifflags, @intFromPtr(&ifr));
+    if (!ok(r)) fail(p, step_net, r);
+    const flags = std.mem.readInt(u16, ifr[16..18], builtin.cpu.arch.endian()) | iff_up;
+    std.mem.writeInt(u16, ifr[16..18], flags, builtin.cpu.arch.endian());
+    r = linux.ioctl(@intCast(fd), siocsifflags, @intFromPtr(&ifr));
+    if (!ok(r)) fail(p, step_net, r);
 }
 
 /// Builds the new root on a tmpfs and enters it.
@@ -750,6 +777,7 @@ pub fn spawn(a: std.mem.Allocator, self_exe: []const u8, s: Spawn) SpawnError!Ch
         .uid_map = try std.fmt.allocPrint(ar, "{d} {d} 1\n", .{ linux.getuid(), linux.getuid() }),
         .gid_map = try std.fmt.allocPrint(ar, "{d} {d} 1\n", .{ linux.getgid(), linux.getgid() }),
         .host_files = s.host_files,
+        .lo = !s.net,
         .sock = -1,
         .exe = -1,
         .err = -1,
@@ -950,7 +978,9 @@ pub fn enter(o: Options) !void {
     const fs = fsRights(abi);
     const write_list = o.host_files and o.write.len > 0;
     var attr = [3]u64{ if (o.host_files and !write_list) 0 else fs, 0, 0 };
-    if (abi >= 4 and !o.net) attr[1] = net_bind_tcp | net_connect_tcp;
+    // No TCP rule of Landlock: without `socket` the child is in a new
+    // network namespace with only its own loopback, so TCP reaches no
+    // other host, and a program can test a server on 127.0.0.1.
     // Without `socket`, no connect to a UNIX socket with a path of the
     // host: through the socket of systemd-resolved, a program of `exec`
     // resolves names with the network off. A socket of the thread

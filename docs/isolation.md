@@ -64,7 +64,7 @@ thread::send $t {exec sh -c {echo no > ~/b.txt}}      ;# Permission denied
 |---|---|---|---|
 | The sandbox of the programs | The namespaces and the cgroup of the thread. The seccomp filter is off, as programs need system calls that it refuses. | A profile that allows by default, as programs need Mach services such as the keychain | The Job Object of the thread, with no limit of one process |
 | `-write` | Landlock: read and execute each file, each right below the paths | The profile denies each write outside the paths | Not available yet: `-write is not available on Windows yet` |
-| Network | TCP only with `socket` (Landlock ABI 4 or later) | IP only with `socket` | Each address of the user |
+| Network | Only with `socket`. Without it, the thread has its own network namespace with a loopback interface and no route out, so a program can test a server on 127.0.0.1 or ::1 | IP only with `socket` | Each address of the user |
 | Limits | `pids.max` 4,096 and no `cpu.max` | | |
 
 Each program of the thread stays in the sandbox, as does each program that it starts. A program in the thread has the network, the processes, and the files that the sandbox gives it, and the limits of the interpreter do not apply to it. On Linux the thread has its own PID namespace, so `ps` in it lists only the processes of the thread.
