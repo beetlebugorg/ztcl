@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A test for `exec` with a relative or missing entry of `PATH`:** with `--exec-env PATH=relative-dir:/usr/bin:/bin`, `exec sh -c true` finds `sh` in a later full entry. The test also puts a `sh` in the relative folder to check that the search skips it, and covers a full entry that does not exist (ztcl#1227).
 - **The usage lines of `ztcl`:** the runner, `build`, `compile`, and `top` write each optional part as `?...?`, as the other usage lines do (ztcl#1379).
 ## v1.0.0-beta.9 (2026-12-04)
 
