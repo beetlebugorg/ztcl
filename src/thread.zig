@@ -991,7 +991,12 @@ fn countRunning(g: *Group, w: *const Worker, add: bool) void {
 
 /// The error of a create past the count limit of its level (ztcl#1270).
 pub fn limitError(it: *Interp, level: Isolation, max: u32) Error {
-    return it.failWord("THREAD LIMIT", @tagName(level), "too many threads at the level {s}: the limit is {d}", .{ @tagName(level), max });
+    const flag = switch (level) {
+        .interp => "--threads",
+        .process => "--threads-process",
+        .vm => "--threads-vm",
+    };
+    return it.failWord("THREAD LIMIT", @tagName(level), "too many threads at the level {s}: the limit is {d} (flag {s})", .{ @tagName(level), max, flag });
 }
 
 fn releasedRunning(g: *Group) bool {
