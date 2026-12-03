@@ -2068,14 +2068,40 @@ pub const Interp = struct {
     // ---- Errors ----
 
     pub fn fail(it: *Interp, comptime fmt: []const u8, args: anytype) Error {
-        it.result = .{ .str = try std.fmt.allocPrint(it.alloc(), fmt, args) };
-        it.error_code = .{ .str = "NONE" };
-        return error.TclError;
+        return it.failCode("NONE", fmt, args);
     }
 
     /// An error with the given `errorCode` (a list in text form).
     pub fn failCode(it: *Interp, code: []const u8, comptime fmt: []const u8, args: anytype) Error {
+        // A message with only text in its places is a join of pieces:
+        // one copy of the code for all such messages (ztcl#1306).
+        if (comptime textPieces(fmt, @TypeOf(args))) |pieces| {
+            const names = @typeInfo(@TypeOf(args)).@"struct".field_names;
+            var vals: [names.len][]const u8 = undefined;
+            inline for (names, 0..) |name, i| vals[i] = @field(args, name);
+            return it.failJoin(code, pieces, &vals);
+        }
         it.result = .{ .str = try std.fmt.allocPrint(it.alloc(), fmt, args) };
+        it.error_code = .{ .str = code };
+        return error.TclError;
+    }
+
+    /// The message of `pieces` with `vals` between them, and the code.
+    noinline fn failJoin(it: *Interp, code: []const u8, pieces: []const []const u8, vals: []const []const u8) Error {
+        var n: usize = 0;
+        for (pieces) |p| n += p.len;
+        for (vals) |v| n += v.len;
+        const out = try it.alloc().alloc(u8, n);
+        var at: usize = 0;
+        for (pieces, 0..) |p, i| {
+            @memcpy(out[at..][0..p.len], p);
+            at += p.len;
+            if (i < vals.len) {
+                @memcpy(out[at..][0..vals[i].len], vals[i]);
+                at += vals[i].len;
+            }
+        }
+        it.result = .{ .str = out };
         it.error_code = .{ .str = code };
         return error.TclError;
     }
@@ -4038,3 +4064,58 @@ pub const Interp = struct {
         return f;
     }
 };
+
+/// True for a type that `{s}` prints as its bytes: a slice or an array
+/// of u8, or a pointer to an array of u8.
+fn isText(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .pointer => |p| switch (p.size) {
+            .slice => p.child == u8,
+            .one => switch (@typeInfo(p.child)) {
+                .array => |a| a.child == u8,
+                else => false,
+            },
+            else => false,
+        },
+        else => false,
+    };
+}
+
+/// The pieces of `fmt` around its places, with `{{` and `}}` as one
+/// brace, when each place is `{s}` and each argument is text; null for
+/// any other format. A message of N places has N + 1 pieces.
+fn textPieces(comptime fmt: []const u8, comptime Args: type) ?[]const []const u8 {
+    comptime {
+        const info = @typeInfo(Args);
+        if (info != .@"struct" or !info.@"struct".is_tuple) return null;
+        for (info.@"struct".field_types) |T| if (!isText(T)) return null;
+        @setEvalBranchQuota(20 * fmt.len + 1000);
+        var pieces: []const []const u8 = &.{};
+        var cur: []const u8 = "";
+        var i: usize = 0;
+        while (i < fmt.len) {
+            const c = fmt[i];
+            if (c == '{' and i + 1 < fmt.len and fmt[i + 1] == '{') {
+                cur = cur ++ "{";
+                i += 2;
+            } else if (c == '}' and i + 1 < fmt.len and fmt[i + 1] == '}') {
+                cur = cur ++ "}";
+                i += 2;
+            } else if (c == '{') {
+                if (i + 2 >= fmt.len or fmt[i + 1] != 's' or fmt[i + 2] != '}') return null;
+                pieces = pieces ++ [_][]const u8{cur};
+                cur = "";
+                i += 3;
+            } else if (c == '}') {
+                return null;
+            } else {
+                cur = cur ++ fmt[i .. i + 1];
+                i += 1;
+            }
+        }
+        pieces = pieces ++ [_][]const u8{cur};
+        if (pieces.len != info.@"struct".field_types.len + 1) return null;
+        const out = pieces[0..pieces.len].*;
+        return &out;
+    }
+}
