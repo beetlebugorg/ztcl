@@ -60,8 +60,18 @@ command ztcl::crypto {
         error {ztcl::crypto verify ed25519 abc {} {}} {an Ed25519 public key is 32 bytes} {ZTCL CRYPTO KEY}
         error {ztcl::crypto verify ed25519 a b} {wrong # args: should be "ztcl::crypto verify ?-encoding der|raw? algorithm publickey message signature"} {TCL WRONGARGS}
         option -encoding {
+            value FORM
             type string
+            default der
             summary {The form of an ECDSA signature: `der` (the default, as X.509 and WebAuthn give it) or `raw` (the 32 bytes of r, then the 32 bytes of s).}
+            description {
+                The option applies to `ecdsa-p256-sha256`. An Ed25519 signature is always the 64 raw bytes. A signature in the other form gives 0.
+            }
+            example {
+                set pub [binary decode hex 0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299]
+                set rs [binary decode hex efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8]
+                list [ztcl::crypto verify -encoding raw ecdsa-p256-sha256 $pub sample $rs] [ztcl::crypto verify ecdsa-p256-sha256 $pub sample $rs]
+            } {1 0}
             error {ztcl::crypto verify -encoding pem ecdsa-p256-sha256 a b c} {bad encoding "pem": must be der or raw} {TCL LOOKUP INDEX value}
         }
     }
