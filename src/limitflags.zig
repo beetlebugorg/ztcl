@@ -1,0 +1,105 @@
+//! The limit flags of threads, for each program that embeds ztcl
+//! (ztcl#1269): the runner `ztcl`, `ztk`, and a built program. `parse`
+//! reads one flag and its value into `thread.Limits`, with the same
+//! names, ranges, and errors in each program. `usage` is the lines of
+//! the help, and `flags` the names, for the list of the flags that read
+//! a value.
+//!
+//! A script has no command that raises one of these limits: only the
+//! embedder sets them, before it turns on the capability `thread`.
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const thread = @import("thread.zig");
+
+pub const Limits = thread.Limits;
+
+/// The names of the flags. Each one reads the next word.
+pub const flags = [_][]const u8{
+    "--threads",
+    "--threads-process",
+    "--threads-vm",
+    "--thread-compute",
+    "--thread-mem",
+    "--threads-compute",
+    "--threads-mem",
+};
+
+/// The lines of the help, one for each flag of `flags`.
+pub const usage =
+    \\  --threads N           the most threads at one time at the level interp (default: 256)
+    \\  --threads-process N   the most threads at the level process (default: 32)
+    \\  --threads-vm N        the most threads at the level vm (default: 4)
+    \\  --thread-compute N    the compute limit of one thread
+    \\  --thread-mem BYTES    the memory limit of one thread
+    \\  --threads-compute N   the compute limit of all threads
+    \\  --threads-mem BYTES   the memory limit of all threads
+    \\
+;
+
+/// True for a flag of `flags`.
+pub fn isFlag(arg: []const u8) bool {
+    for (flags) |f| if (std.mem.eql(u8, arg, f)) return true;
+    return false;
+}
+
+pub const Error = error{ InvalidCharacter, Overflow, UnknownFlag };
+
+/// The most threads of one level that a flag can set.
+pub const max_count: u32 = 1 << 16;
+
+/// Sets the limit of the flag `arg` from `value` in `lim`. A count above
+/// `max_count` gives `max_count`. A value that is no number gives
+/// `error.InvalidCharacter`, and a flag that is not in `flags` gives
+/// `error.UnknownFlag`.
+pub fn parse(lim: *Limits, arg: []const u8, value: []const u8) Error!void {
+    const n = try std.fmt.parseInt(u64, value, 10);
+    const count: u32 = @intCast(@min(n, max_count));
+    const eql = std.mem.eql;
+    if (eql(u8, arg, "--threads")) {
+        lim.max_threads = count;
+    } else if (eql(u8, arg, "--threads-process")) {
+        lim.max_process = count;
+    } else if (eql(u8, arg, "--threads-vm")) {
+        lim.max_vm = count;
+    } else if (eql(u8, arg, "--thread-compute")) {
+        lim.compute_limit = n;
+    } else if (eql(u8, arg, "--thread-mem")) {
+        lim.mem_limit = std.math.cast(usize, n) orelse return error.Overflow;
+    } else if (eql(u8, arg, "--threads-compute")) {
+        lim.total_compute = n;
+    } else if (eql(u8, arg, "--threads-mem")) {
+        lim.total_mem = std.math.cast(usize, n) orelse return error.Overflow;
+    } else return error.UnknownFlag;
+}
+
+test "limitflags: each flag sets its limit, and the help has a line for each" {
+    var lim: Limits = .{};
+    try std.testing.expectEqual(@as(u32, 256), lim.max_threads);
+    try std.testing.expectEqual(@as(u32, 32), lim.max_process);
+    try std.testing.expectEqual(@as(u32, 4), lim.max_vm);
+    try parse(&lim, "--threads", "3");
+    try parse(&lim, "--threads-process", "2");
+    try parse(&lim, "--threads-vm", "1");
+    try parse(&lim, "--thread-compute", "1000");
+    try parse(&lim, "--thread-mem", "65536");
+    try parse(&lim, "--threads-compute", "5000");
+    try parse(&lim, "--threads-mem", "131072");
+    try std.testing.expectEqual(@as(u32, 3), lim.maxOf(.interp));
+    try std.testing.expectEqual(@as(u32, 2), lim.maxOf(.process));
+    try std.testing.expectEqual(@as(u32, 1), lim.maxOf(.vm));
+    try std.testing.expectEqual(@as(?u64, 1000), lim.compute_limit);
+    try std.testing.expectEqual(@as(usize, 65536), lim.mem_limit);
+    try std.testing.expectEqual(@as(u64, 5000), lim.total_compute);
+    try std.testing.expectEqual(@as(usize, 131072), lim.total_mem);
+    try parse(&lim, "--threads", "99999999");
+    try std.testing.expectEqual(max_count, lim.max_threads);
+    try std.testing.expectError(error.InvalidCharacter, parse(&lim, "--threads", "x"));
+    try std.testing.expectError(error.UnknownFlag, parse(&lim, "--thread", "1"));
+    for (flags) |f| {
+        try std.testing.expect(isFlag(f));
+        var buf: [32]u8 = undefined;
+        const line = try std.fmt.bufPrint(&buf, "  {s} ", .{f});
+        try std.testing.expect(std.mem.indexOf(u8, usage, line) != null);
+    }
+}

@@ -1,5 +1,5 @@
 # The capability, max_threads, the memory limit of one thread, and cancel.
-# thread-tests-flags: --allow interp --threads 8 --thread-compute 20000000 --thread-mem 67108864
+# thread-tests-flags: --allow interp --threads 8 --threads-process 1 --thread-compute 20000000 --thread-mem 67108864
 # SPDX-License-Identifier: BSD-2-Clause
 
 set main [thread::id]
@@ -21,12 +21,23 @@ thread::release -wait $t
 # a join.
 set ts {}
 for {set i 0} {$i < 8} {incr i} {lappend ts [thread::create -joinable]}
-testglob max-1 {thread::create} {!too many threads: the limit is 8}
+testglob max-1 {thread::create} {!too many threads at the level interp: the limit is 8}
+test max-1c {catch {thread::create}; set ::errorCode} {THREAD LIMIT interp}
 set last [lindex $ts end]
 thread::send $last {thread::release}
 thread::join $last
 test max-2 {set x [thread::create]; thread::release -wait $x} 0
 foreach x [lrange $ts 0 end-1] {thread::send -async $x {thread::release}; thread::join $x}
+
+# The level process has its own count (ztcl#1270): with
+# --threads-process 1 the second process thread fails and names its
+# level, and the threads of the level interp still start.
+if {![catch {thread::create -isolation process -joinable {thread::wait}} p1]} {
+    testglob max-p1 {thread::create -isolation process} {!too many threads at the level process: the limit is 1}
+    test max-p2 {set x [thread::create]; thread::release -wait $x} 0
+    thread::send -async $p1 {thread::release}
+    thread::join $p1
+}
 
 # 3. The memory limit of one thread stops only that thread. The error
 # goes to thread::errorproc and to the joiner. steps.tcl tests the step

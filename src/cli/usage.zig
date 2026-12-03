@@ -10,6 +10,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const limitflags = @import("../limitflags.zig");
 
 pub const main =
     \\usage: ztcl [flags] script.tcl [flags] [script.tcl ...]
@@ -40,11 +41,7 @@ pub const main =
     \\  --exec-allow-root A,B the files below the root folder that exec can run
     \\  --exec-env NAME=VALUE one variable of the environment of each program, in place of yours (give it again for more)
     \\  --exec-timeout MS     the longest run time of a pipeline (0: no limit)
-    \\  --threads N           the most threads
-    \\  --thread-compute N    the compute limit of one thread
-    \\  --thread-mem BYTES    the memory limit of one thread
-    \\  --threads-compute N   the compute limit of all threads
-    \\  --threads-mem BYTES   the memory limit of all threads
+++ "\n" ++ limitflags.usage ++
     \\  --registry-allow K,K  the registry keys of ztcl::win::registry (Windows)
     \\  --credential-allow S,S the services of ztcl::win::credential (Windows)
     \\  --keychain-allow S,S  the services of ztcl::mac::keychain (macOS)
@@ -99,14 +96,13 @@ pub const code =
 
 /// The flags of the runner that read the next word.
 pub const value_flags = [_][]const u8{
-    "--allow",            "--root",            "--net",             "--compute",          "--mem",
-    "--exec-allow",       "--exec-allow-root", "--exec-env",        "--exec-timeout",     "--threads",
-    "--thread-compute",   "--thread-mem",      "--threads-compute", "--threads-mem",      "--registry-allow",
-    "--credential-allow", "--keychain-allow",  "--defaults-allow",  "--tcl",              "--cwd",
-    "--library",          "--repeat",          "--gc",              "--gc-stress",        "--jit-threshold",
-    "--jit-tier2-count",  "--jit-dump",        "--jit-stress",      "--jit-stress-alloc", "--iso-handle",
+    "--allow",            "--root",            "--net",            "--compute",          "--mem",
+    "--exec-allow",       "--exec-allow-root", "--exec-env",       "--exec-timeout",     "--registry-allow",
+    "--credential-allow", "--keychain-allow",  "--defaults-allow", "--tcl",              "--cwd",
+    "--library",          "--repeat",          "--gc",             "--gc-stress",        "--jit-threshold",
+    "--jit-tier2-count",  "--jit-dump",        "--jit-stress",     "--jit-stress-alloc", "--iso-handle",
     "--exe-name",         "--tensor-threads",
-};
+} ++ limitflags.flags;
 
 /// True for `--help` and `-h`.
 pub fn isHelp(word: []const u8) bool {

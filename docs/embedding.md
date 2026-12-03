@@ -188,7 +188,9 @@ try it.allow(@intFromEnum(cap.thread) | @intFromEnum(cap.event));
 
 | Field of `thread.Limits` | Default | What it limits |
 |---|---|---|
-| `max_threads` | 8 | The threads that run at one time, the workers of the pools included. |
+| `max_threads` | 256 | The threads at the level `interp` that run at one time, the workers of the pools included. |
+| `max_process` | 32 | The threads at the level `process` that run at one time. |
+| `max_vm` | 4 | The threads at the level `vm` that run at one time. |
 | `compute_limit` | the compute limit of the host | The compute units of one thread. |
 | `mem_limit` | 256 MiB | The heap of one thread. |
 | `total_compute` | no limit | The compute units of all threads together. |

@@ -69,8 +69,14 @@ const OsThread = if (web) webthread.Thread else if (uk) ukwait.Thread else std.T
 /// The limits of the threads of one host. The embedder sets them in
 /// `Interp.thread_limits` before it turns the capability on.
 pub const Limits = struct {
-    /// The threads that run at one time, with the pool workers.
-    max_threads: u32 = 8,
+    /// The threads at the level interp that run at one time, with the
+    /// pool workers (ztcl#1270: one start costs about 0.8 ms and 0.6 MB).
+    max_threads: u32 = 256,
+    /// The threads at the level process that run at one time (one start
+    /// costs about 40 ms and 10 MB, a child process).
+    max_process: u32 = 32,
+    /// The threads at the level vm that run at one time.
+    max_vm: u32 = 4,
     /// The steps of one thread. Null gives the steps that the creator
     /// has left.
     compute_limit: ?u64 = null,
@@ -83,6 +89,22 @@ pub const Limits = struct {
     total_mem: usize = 1 << 30,
     /// The messages that wait in the queue of one thread.
     max_queue: usize = 10_000,
+
+    /// The most threads of the level that run at one time.
+    pub fn maxOf(lim: Limits, level: Isolation) u32 {
+        return switch (level) {
+            .interp => lim.max_threads,
+            .process => lim.max_process,
+            .vm => lim.max_vm,
+        };
+    }
+
+    /// Sets the most threads of each level to zero: no thread at all.
+    pub fn noThreads(lim: *Limits) void {
+        lim.max_threads = 0;
+        lim.max_process = 0;
+        lim.max_vm = 0;
+    }
 };
 
 // ---- Locks and waits ----
@@ -393,6 +415,8 @@ pub const Worker = struct {
     it: ?*Interp = null,
     os: ?OsThread = null,
     is_main: bool = false,
+    /// The isolation level of the thread, for the count of its level.
+    level: Isolation = .interp,
     state: State = .starting,
     /// The queue and its lock. `ev` wakes a waiter of the queue.
     lock: Lock = .{},
@@ -517,6 +541,8 @@ pub const Group = struct {
     limits: Limits,
     /// The threads that run, the main thread not counted.
     running: u32 = 0,
+    /// The threads of each level in `running`, by `Isolation`.
+    level_running: [3]u32 = .{ 0, 0, 0 },
     compute_left: u64,
     stopping: bool = false,
     main: *Worker,
@@ -867,16 +893,18 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
     // A released thread holds its place until it ends. The create waits
     // for it for at most one second.
     var waited: u64 = 0;
-    while (g.running >= g.limits.max_threads and waited < std.time.ns_per_s and releasedRunning(g)) {
+    const level_max = g.limits.maxOf(o.isolation);
+    const li = @backingInt(o.isolation);
+    while (g.level_running[li] >= level_max and waited < std.time.ns_per_s and releasedRunning(g)) {
         g.ev.wait(&g.lock, slice_ns);
         waited += slice_ns;
         if (me.flags.load(.acquire) != 0) break;
     }
-    if (g.running >= g.limits.max_threads) {
+    if (g.level_running[li] >= level_max) {
         g.lock.unlock();
         g.alloc().free(text);
         g.gpa.destroy(w);
-        return it.failCode("THREAD LIMIT", "too many threads: the limit is {d}", .{g.limits.max_threads});
+        return limitError(it, o.isolation, level_max);
     }
     const want = @min(g.limits.compute_limit orelse it.compute_limit, o.compute orelse std.math.maxInt(u64));
     var steps = @min(want, g.compute_left);
@@ -890,7 +918,7 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
     defer if (resv_back) o.meter.?.unreserve(st.meter_resv);
     if (g.limits.total_compute != std.math.maxInt(u64)) g.compute_left -= steps;
     st.compute_limit = steps;
-    w.* = .{ .group = g, .id = g.next_id, .joinable = joinable, .refs = if (preserved) 1 else 0, .script = text, .steps = steps, .mem_limit = st.mem_limit, .pool = o.pool, .pool_main = o.pool_main };
+    w.* = .{ .group = g, .id = g.next_id, .joinable = joinable, .refs = if (preserved) 1 else 0, .script = text, .steps = steps, .mem_limit = st.mem_limit, .pool = o.pool, .pool_main = o.pool_main, .level = o.isolation };
     if (o.isolation != .interp and comptime !iso_ok) {
         if (g.limits.total_compute != std.math.maxInt(u64)) g.compute_left += steps;
         g.lock.unlock();
@@ -912,9 +940,9 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
         return e;
     } else null) else null;
     g.next_id += 1;
-    g.running += 1;
+    countRunning(g, w, true);
     g.workers.append(g.gpa, w) catch {
-        g.running -= 1;
+        countRunning(g, w, false);
         g.lock.unlock();
         g.alloc().free(text);
         g.gpa.destroy(w);
@@ -926,7 +954,7 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
     w.os = spawned catch {
         if (comptime iso_ok) if (iso) |b| @import("isothread.zig").unprepare(b);
         _ = g.workers.pop();
-        g.running -= 1;
+        countRunning(g, w, false);
         if (g.limits.total_compute != std.math.maxInt(u64)) g.compute_left += steps;
         g.lock.unlock();
         g.alloc().free(text);
@@ -948,6 +976,24 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
 
 /// True when a released thread still runs. The caller holds the group
 /// lock.
+/// Counts a thread in `running` and in the count of its level, or removes
+/// it. The caller holds the lock of the group.
+fn countRunning(g: *Group, w: *const Worker, add: bool) void {
+    const li = @backingInt(w.level);
+    if (add) {
+        g.running += 1;
+        g.level_running[li] += 1;
+    } else {
+        g.running -= 1;
+        g.level_running[li] -= 1;
+    }
+}
+
+/// The error of a create past the count limit of its level (ztcl#1270).
+pub fn limitError(it: *Interp, level: Isolation, max: u32) Error {
+    return it.failWord("THREAD LIMIT", @tagName(level), "too many threads at the level {s}: the limit is {d}", .{ @tagName(level), max });
+}
+
 fn releasedRunning(g: *Group) bool {
     for (g.workers.items) |w| if (!w.is_main and w.isReleased()) return true;
     return false;
@@ -1117,7 +1163,7 @@ pub fn failStart(w: *Worker, st: Start) void {
     g.lock.lock();
     w.state = .failed;
     if (std.mem.indexOfScalar(*Worker, g.workers.items, w)) |i| _ = g.workers.orderedRemove(i);
-    g.running -= 1;
+    countRunning(g, w, false);
     if (g.limits.total_compute != std.math.maxInt(u64)) g.compute_left += w.steps;
     // The creator frees nothing: the record goes to the zombies, and a
     // later reap joins the thread.
@@ -1222,7 +1268,7 @@ fn retireLocked(w: *Worker, left: u64) void {
     g.lock.lock();
     if (std.mem.indexOfScalar(*Worker, g.workers.items, w)) |i| _ = g.workers.orderedRemove(i);
     if (g.limits.total_compute != std.math.maxInt(u64)) g.compute_left += @min(left, w.steps);
-    g.running -= 1;
+    countRunning(g, w, false);
     if (w.joinable and !g.stopping) {
         g.ended.append(g.gpa, w) catch g.zombies.append(g.gpa, w) catch {};
     } else {
