@@ -4,6 +4,9 @@ name: Size
 # (tools/size-report.sh and tools/size-budget.tsv). The sizes are goals:
 # a row over its goal gives a warning and does not fail. The job runs on
 # main and on demand, not on pull requests, so it does not slow them.
+# A push checks the core and the full runner and the wasm files
+# (--quick); the schedule and a run on demand build the row of each
+# module too.
 on:
   push:
     branches: [main]
@@ -16,12 +19,17 @@ on:
 permissions:
   contents: read
 
+# A group for each commit and event: a newer push does not cancel the
+# run of a commit of main, so each run ends with a result (ztcl#1294).
 concurrency:
-  group: size-${{ github.ref }}
-  cancel-in-progress: true
+  group: size-${{ github.sha }}-${{ github.event_name }}
+  cancel-in-progress: false
 
 env:
   ZIG_VERSION: "0.17.0"
+  # Two builds of ReleaseFast at a time: each one needs a few GB of
+  # memory, and a runner has 16 GB.
+  SIZE_JOBS: "2"
 
 jobs:
   size:
@@ -40,11 +48,11 @@ jobs:
         with:
           version: ${{ env.ZIG_VERSION }}
       - name: Size report and check
-        run: tools/size-report.sh --check
+        run: tools/size-report.sh --check ${{ github.event_name == 'push' && '--quick' || '' }}
       - name: The check fails with a planted module of 7 MB
         if: runner.os == 'Linux'
         run: |
-          if tools/size-report.sh --check --strict --no-wasm --plant 7000000 --out zig-out/size-plant; then
+          if tools/size-report.sh --check --strict --quick --no-wasm --plant 7000000 --out zig-out/size-plant; then
             echo "the check passed with a planted module of 7 MB" >&2
             exit 1
           fi
