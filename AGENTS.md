@@ -47,7 +47,7 @@ systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -- <command>
 | `tests/tclsh-names.sh [runner]` | Checks the names `tclsh`, `tclsh9.1`, and `tclsh8.6` of the runner through links. |
 | `tests/site.sh [site folder]` | Checks that no page of the built site shows a comment line of the Markdown, such as `<!-- run -->`, as text. |
 | `tests/usecases.sh` | Runs the examples of the use-case pages (`examples/usecases/`) and checks their output. |
-| `tools/suite.sh -t core-8-6-16` | Runs the Tcl test suite. |
+| `tools/suite.sh -t core-8-6-16` | Runs the Tcl test suite. `-P N` runs N test files at one time, with the same output. |
 | `tools/suite.sh -j` | Runs the suite with the JIT at threshold 0. |
 | `tools/jit-diff.sh` | Compares the JIT with the interpreter on the test scripts. Build the runner with `-Doptimize=ReleaseSafe` first: a Debug runner fails `depth.tcl` and `direct_call.tcl`. |
 | `tools/aot-check.sh` | Compares the tier 1 code of the AOT target (`src/jit/aot.zig`) with the code of the JIT on `tests/jit/`, and checks that two runs give the same code. |
@@ -55,7 +55,10 @@ systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -- <command>
 | `node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm` | Compares the point procs of the wasm library with the native `Program.run`. Build with `zig build wasm-simd point-rt` first. |
 | `node tools/point-wasm-bench.mjs --check` | Compares the speed of compiled point procs with the native `Program.run`. Build with `zig build point-rt` first. |
 | `tools/jit-perf.sh --check off` | Checks that the interpreter did not slow down. |
-| `ln -sf ztcl zig-out/bin/tclsh; zig-out/bin/tclsh tools/gate.tcl` | Runs the gate of the coordinator: each check that a change must pass before its merge, with one line for each check and the logs in `gate-logs/`. `--list` gives the checks, and `--only A,B` runs a part. |
+| `ln -sf ztcl zig-out/bin/tclsh; zig-out/bin/tclsh tools/gate.tcl` | Runs the gate of the coordinator: each check that a change must pass before its merge, with one line for each check and the logs in `gate-logs/`. `--list` gives the checks, and `--only A,B` runs a part. `-j N` runs checks at the same time (the default comes from the cores and the memory), and `-j 1` runs them one at a time in the order of the table. `--graph` gives the needs, the lane, and the weights of each check. |
+| `zig-out/bin/tclsh tools/gate.tcl -j N --shard K/N2` | Runs part K (from 0) of N2 parts of the gate, for N2 machines or trees. The split uses the times of `tools/gate-times.tsv`. |
+| `zig-out/bin/tclsh tools/gate.tcl --times-from RUN.out` | Writes `tools/gate-times.tsv` again from the `ok` lines of the output of a gate run. Use a run with `-j 1`. |
+| `zig-out/bin/ztcl --allow file,channels tests/gate-sched.tcl` | Tests the scheduler of the gate (`tools/gate-sched.tcl`) and the tables of `tools/gate.tcl`. |
 | `zig-out/bin/ztcl --allow file,channels --tclsh tools/ci-steps.tcl check` | Checks that each step of CI has a row in `docs/dev/ci-steps.tsv`: the check of the gate that runs it, or the reason that the gate cannot. `list` prints the steps. |
 | `zig run tools/modmap.zig` | Prints the module map of `src/`: the imports, the importers, and the tests of each file, the cycles, and the layering breaks (`docs/dev/architecture.md`). |
 

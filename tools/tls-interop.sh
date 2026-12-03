@@ -16,6 +16,11 @@
 # server of tls-interop with each key kind but RSA (task 24), and
 # connects with `openssl s_client` and `curl` for each suite, each
 # group, ALPN, and a HelloRetryRequest. A TLS 1.2 client must fail.
+#
+# The servers listen on 127.0.0.1 at TLS_INTEROP_PORT + 1 and up (the
+# default base is 20000 plus the process ID modulo 20000). When a server
+# stops before it listens, for example because another program has the
+# port, the script tries the next port, up to 20 times.
 # SPDX-License-Identifier: BSD-2-Clause
 set -eu
 quick=0
@@ -62,7 +67,17 @@ done
 expired=1
 openssl x509 -req -in p256.csr -CA ca.pem -CAkey ca.key -not_before 20200101000000Z -not_after 20210101000000Z -extfile leaf.ext -out expired.pem 2>/dev/null || expired=0
 
-port=$((20000 + $$ % 20000))
+port=${TLS_INTEROP_PORT:-$((20000 + $$ % 20000))}
+# up PATTERN: waits until server.log has PATTERN. Gives 1 when the
+# server $pid stops first, and stops the script after 5 s.
+up() {
+    i=0
+    while ! grep -q "$1" server.log; do
+        kill -0 "$pid" 2>/dev/null || { grep -q "$1" server.log && return 0; return 1; }
+        i=$((i + 1)); [ $i -gt 50 ] && { echo "the server did not start"; cat server.log; exit 1; }
+        sleep 0.1
+    done
+}
 pass=0
 fail=0
 # serve CERT KEY [s_server options]
@@ -70,13 +85,17 @@ serve() {
     cert=$1 keyf=$2
     shift 2
     [ -n "$pid" ] && { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
-    port=$((port + 1))
-    openssl s_server -tls1_3 -www -accept "$port" -cert "$cert" -key "$keyf" "$@" </dev/null >server.log 2>&1 &
-    pid=$!
-    i=0
-    while ! grep -q ACCEPT server.log; do
-        i=$((i + 1)); [ $i -gt 50 ] && { echo "s_server did not start"; cat server.log; exit 1; }
-        sleep 0.1
+    tries=0
+    while :; do
+        port=$((port + 1))
+        # The log is empty before the start: the shell of `&` can open
+        # it after the first look of `up`.
+        : > server.log
+        openssl s_server -tls1_3 -www -accept "$port" -cert "$cert" -key "$keyf" "$@" </dev/null >server.log 2>&1 &
+        pid=$!
+        up ACCEPT && break
+        wait "$pid" 2>/dev/null || true
+        tries=$((tries + 1)); [ $tries -lt 20 ] || { echo "s_server did not start"; cat server.log; exit 1; }
     done
 }
 # expect ok|fail NAME [client options]
@@ -96,14 +115,16 @@ if [ "$mode" = server ]; then
         k=$1
         shift
         [ -n "$pid" ] && { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
-        port=$((port + 1))
         cat $k.pem $k.key > srv.pem
-        "$bin" server "$port" srv.pem "$@" >server.log 2>&1 &
-        pid=$!
-        i=0
-        while ! grep -q listening server.log; do
-            i=$((i + 1)); [ $i -gt 50 ] && { echo "tls-interop server did not start"; cat server.log; exit 1; }
-            sleep 0.1
+        tries=0
+        while :; do
+            port=$((port + 1))
+            : > server.log
+            "$bin" server "$port" srv.pem "$@" >server.log 2>&1 &
+            pid=$!
+            up listening && break
+            wait "$pid" 2>/dev/null || true
+            tries=$((tries + 1)); [ $tries -lt 20 ] || { echo "tls-interop server did not start"; cat server.log; exit 1; }
         done
     }
     # check ok|fail NAME WANT COMMAND...: the output of the command must

@@ -4,6 +4,8 @@
 //! each folder of WIT/deps, in the order of their names, and writes the
 //! bindings of the functions of NEEDED to OUT. With `--check` in front, it
 //! compares the output with OUT, and the exit code is 1 when they differ.
+//! With no `--check`, it writes OUT only when OUT differs from the output,
+//! so a build that reads OUT at the same time reads a whole file.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -62,13 +64,14 @@ pub fn main(init: std.process.Init) !void {
         std.debug.print("witgen: {t}\n", .{e});
         std.process.exit(1);
     };
+    const old = Io.Dir.cwd().readFileAlloc(io, args[3], a, .limited(16 << 20)) catch "";
     if (check) {
-        const old = Io.Dir.cwd().readFileAlloc(io, args[3], a, .limited(16 << 20)) catch "";
         if (!std.mem.eql(u8, old, out)) {
             std.debug.print("{s} is not the output of witgen. Run `zig build witgen`.\n", .{args[3]});
             std.process.exit(1);
         }
         return;
     }
+    if (std.mem.eql(u8, old, out)) return;
     try Io.Dir.cwd().writeFile(io, .{ .sub_path = args[3], .data = out });
 }

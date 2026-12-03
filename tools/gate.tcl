@@ -8,8 +8,24 @@
 #
 #   --logs DIR      the folder of the logs (default: gate-logs in the tree)
 #   --list          print the name and the command of each check, and stop
-#   --only A,B,...  run only these checks
+#   --graph         print the lane, the weights, the time, and the needs
+#                   of each check, and stop
+#   --only A,B,...  run only these checks (with -j 2 or more, and their
+#                   needs)
 #   --skip A,B,...  do not run these checks
+#   -j N            run checks at the same time, with a sum of CPU
+#                   weights of N or less (default: from the count of
+#                   cores and the memory budget; 1 runs the checks one
+#                   at a time in the order of the table)
+#   --mem GB        the memory budget of the checks that run at the same
+#                   time (default: the available memory less 2 GB)
+#   --shard K/N     run only part K (from 0) of N parts of the checks
+#   --work DIR      the folder of the copies of the tree for the lanes
+#                   (default: ztcl-gate/NAME in $XDG_CACHE_HOME or
+#                   ~/.cache)
+#   --times FILE    the times of the checks (default tools/gate-times.tsv)
+#   --times-from OUT  write tools/gate-times.tsv again from the `ok`
+#                   lines of the output OUT of a run, and stop
 #   --cap SIZE      the memory cap of a heavy step (default 8G; `none` for no cap)
 #   --python PATH   the Python of the site build, with markdown-it-py
 #                   (default python3)
@@ -52,9 +68,31 @@
 # the name `tclsh`, the runner has the capabilities of tclsh, and each
 # check has the environment of the shell.
 #
-# The order has a reason: a build of the runner in another mode replaces
+# With -j 1 the checks run in the order of the table, in the tree. The
+# order has a reason: a build of the runner in another mode replaces
 # zig-out/bin/ztcl, so the checks that need a Debug runner follow a Debug
 # build. The cap uses systemd-run when the machine has it (AGENTS.md).
+#
+# With -j 2 or more, tools/gate-sched.tcl starts the checks: a check
+# starts when its needs (the table `needs`) passed and the budgets of CPU
+# and memory permit (the table `weights`). A check that builds the
+# runner in another mode, or files that other checks read, runs in a
+# lane: a copy of the files of git in the folder of --work, with its own
+# zig-out and the Zig cache of the tree (the table `lanes`). The checks
+# in the tree thus always see a Debug zig-out/bin/ztcl. The gate prints
+# a line with the time of the run when each check ends, and at the end
+# the lines of all checks in the order of the table. The file
+# DIR/status.txt has the state of the run, and a terminal on stderr
+# shows it on one line. %N in a command is the CPU weight of the check:
+# the count of its parts that run at one time (doc-examples by shards,
+# the suites by test file, and the pages of site in browsers).
+#
+# --shard K/N splits the checks for N machines or N trees. Each part has
+# the needs of its checks, so a build can run in more than one part.
+# The split uses the times of tools/gate-times.tsv, so it is the same on
+# each machine.
+
+source [file join [file dirname [file normalize [info script]]] gate-sched.tcl]
 
 namespace eval gate {
     variable logs gate-logs
@@ -65,8 +103,15 @@ namespace eval gate {
     variable skip {}
     variable stop 0
     variable list 0
+    variable graph 0
     variable results {}
     variable timeout 3600
+    variable jobs ""
+    variable mem ""
+    variable shard ""
+    variable work ""
+    variable timesFile tools/gate-times.tsv
+    variable timesFrom ""
     # The time limits in seconds of the checks that differ from the
     # default: the suites and the long builds take more, and the checks
     # of the wasm libraries in Node take about a second each.
@@ -75,6 +120,65 @@ namespace eval gate {
         jit-diff 7200  windows 7200
         wasm-host 600  wasm-web 600  wasm-shell 600  help 600  fmt 600
         diff-tclsh 60  sqlite-fresh 900
+    }
+    # The needs of each check: the checks whose output it reads. Each
+    # need comes before its check in the table. A check with no row
+    # builds what it reads.
+    variable needs {
+        ref-coverage build  doc-examples build  doc-coverage build
+        shell-table build  refdoc-lint build  refdoc-selftest build
+        cli-doc build  wit-doc build  help build  debug-jit-speed build
+        top-shots build  observe-tui build  shell-tui build  allow-tui build
+        ci-steps build  gate-sched build  script build  jit-bss build
+        aot-check build  tclsh-names build  stderr build  typeset build
+        usecases build  project build  debug-examples build
+        tls-interop build  build-native build  strip build
+        wasm-engine build  cext-engine build  device-examples build
+        suite-8.6 suite-runner  suite-8.6-jit suite-runner
+        suite-9.1 suite-runner  suite-nojit suite-runner
+        suite-9.1-jit suite-runner
+        suite-check-8.6 {suite-8.6 suite-8.6-jit}
+        suite-check-9.1 {suite-9.1 suite-9.1-jit}
+        jit-diff build-safe
+        jit-perf build-fast  diff-tclsh build-fast  size build-fast
+        wasm build  wasm-budget wasm  wasm-smoke wasm  wasm-host wasm
+        wasm-web wasm  wasm-shell wasm  wasm-typeset wasm  web-api wasm
+        web-groups wasm  web-demos wasm  wasm-threads wasm
+        wasm-threads-browser wasm  npm wasm  wasm-aot wasm
+        wasm-point build
+        wasi-smoke wasi  wasi-component build
+        site wasm  docs-live site
+        pe-imports windows
+    }
+    # The lanes: the checks that run in a copy of the tree with -j 2 or
+    # more. build-safe and build-fast replace zig-out/bin/ztcl with a
+    # release build, `zig build -Dtarget=wasm32-wasi` installs the
+    # artifacts of WASI in zig-out, and cext-wasm replaces
+    # zig-out/lib/ztcl-host.wasm and zig-out/lib/libztclstubs.a.
+    variable lanes {
+        build-safe safe  jit-diff safe
+        build-fast fast  jit-perf fast  diff-tclsh fast  size fast
+        wasi wasi  wasi-smoke wasi
+        cext-wasm cext-wasm
+    }
+    # The weights of the checks that differ from the default: cpu (the
+    # count of cores, and the count of parts of a check with %N), mem
+    # (GB), and quiet (the check measures time, so it runs alone at the
+    # end). A check with %C has the default {cpu 2 mem 4}: one LLVM
+    # compile of a release build uses 3 to 4 GB. Another check has
+    # {cpu 1 mem 1}. The memory weights are estimates: the gate does not
+    # measure the memory of a check.
+    variable weights {
+        unit {cpu 4 mem 6}  unit-gc {cpu 4 mem 6}  unit-nojit {cpu 4 mem 6}
+        build-native {cpu 4 mem 8}  check-targets {cpu 4 mem 8}
+        wasm {cpu 4 mem 8}  wasm-aot {cpu 2 mem 6}  wasm-point {cpu 2 mem 6}
+        doc-examples {cpu 6 mem 3 split 6}
+        suite-8.6 {cpu 6 mem 6 split 6}  suite-8.6-jit {cpu 6 mem 6 split 6}
+        suite-9.1 {cpu 2 mem 3 split 2}  suite-9.1-jit {cpu 2 mem 3 split 2}
+        suite-nojit {cpu 2 mem 3 split 2}
+        site {cpu 4 mem 4 split 4}
+        debug-jit-speed {quiet 1}  jit-perf {quiet 1}  size {quiet 1}
+        diff-tclsh {quiet 1}
     }
     variable seq 0
 }
@@ -94,7 +198,7 @@ proc gate::checks {} {
         unit-gc         {}      {%C zig build test -Dgc-precise=true}
         unit-nojit      {}      {%C zig build test -Djit=false}
         ref-coverage    {}      {%Z tools/ref-coverage.tcl zig-out/bin/ztcl}
-        doc-examples    {}      {%Z tools/doc-examples.tcl zig-out/bin/ztcl --reference docs/modules/vt.md docs/modules/watch.md docs/modules/device.md docs/modules/location.md docs/modules/motion.md docs/i18n.md docs/debug/slow.md docs/learn/*.md}
+        doc-examples    {}      {tools/shards.sh %N %L/doc-examples %Z tools/doc-examples.tcl zig-out/bin/ztcl --shard {i}/%N --reference docs/modules/vt.md docs/modules/watch.md docs/modules/device.md docs/modules/location.md docs/modules/motion.md docs/i18n.md docs/debug/slow.md docs/learn/*.md}
         doc-coverage    {}      {%Z tools/doc-coverage.tcl zig-out/bin/ztcl}
         shell-table     {}      {%Z tools/reference.tcl shell-table | diff - src/shell/reference.txt}
         refdoc-lint     {}      {zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl lint}
@@ -109,6 +213,7 @@ proc gate::checks {} {
         allow-tui       {}      {zig-out/bin/ztcl --allow exec,channels,file,clock,env,event --tclsh tools/allow-tui.tcl "$PWD/zig-out/bin/ztcl"}
         ci-steps        {}      {zig-out/bin/ztcl --allow file,channels --tclsh tools/ci-steps.tcl check}
         modmap          {}      {zig test tools/modmap.zig && zig run tools/modmap.zig -- --only summary,areas,cycles > %L/modmap.md}
+        gate-sched      {}      {zig-out/bin/ztcl --allow file,channels tests/gate-sched.tcl}
         script          {}      {test "$(zig-out/bin/ztcl bench/sum.tcl)" = 499999500000 && printf 'puts hello\n' > %L/h.tcl && test "$({ echo first; zig-out/bin/ztcl %L/h.tcl; echo last; } | tr '\n' ' ')" = "first hello last "}
         jit-probe       {}      {%C zig build jit-probe}
         jit-bss         linux   {size -A zig-out/bin/ztcl | awk '$1 == ".bss.ztcl_jit" {s = $2} END {print ".bss.ztcl_jit", s + 0; exit !(s >= 268435456)}'}
@@ -138,11 +243,11 @@ proc gate::checks {} {
         cext-engine     tclsh8.6 {%C zig build cext-stubs && TCLSH=tclsh8.6 tools/cext/engine-check.sh}
         device-examples cargo   {sh tests/device-examples.sh %L/device}
         suite-runner    {}      {%C zig build -Doptimize=ReleaseSafe suite-runner}
-        suite-8.6       {}      {%C tools/suite.sh -a -r "$PWD/zig-out/bin/ztcl-suite" -o %L/suite-8.6.tsv}
-        suite-8.6-jit   {}      {%C tools/suite.sh -a -j -r "$PWD/zig-out/bin/ztcl-suite" -o %L/suite-8.6-jit.tsv}
-        suite-9.1       {}      {%C tools/suite.sh -t core-9-1-0 -r "$PWD/zig-out/bin/ztcl-suite" -o %L/suite-9.1.tsv}
-        suite-nojit     {}      {%C tools/suite.sh -n -t core-8-6-16 -r "$PWD/zig-out/bin/ztcl-suite" | tee %L/suite-nojit.txt | tail -3 && awk '$1 == "total" { found = 1; ok = ($3 >= 19241) } END { exit !(found && ok) }' %L/suite-nojit.txt}
-        suite-9.1-jit   {}      {%C tools/suite.sh -t core-9-1-0 -j -r "$PWD/zig-out/bin/ztcl-suite" -o %L/suite-9.1-jit.tsv}
+        suite-8.6       {}      {%C tools/suite.sh -a -P %N -r "$PWD/zig-out/bin/ztcl-suite" -o %L/suite-8.6.tsv}
+        suite-8.6-jit   {}      {%C tools/suite.sh -a -j -P %N -r "$PWD/zig-out/bin/ztcl-suite" -o %L/suite-8.6-jit.tsv}
+        suite-9.1       {}      {%C tools/suite.sh -t core-9-1-0 -P %N -r "$PWD/zig-out/bin/ztcl-suite" -o %L/suite-9.1.tsv}
+        suite-nojit     {}      {%C tools/suite.sh -n -t core-8-6-16 -P %N -r "$PWD/zig-out/bin/ztcl-suite" | tee %L/suite-nojit.txt | tail -3 && awk '$1 == "total" { found = 1; ok = ($3 >= 19241) } END { exit !(found && ok) }' %L/suite-nojit.txt}
+        suite-9.1-jit   {}      {%C tools/suite.sh -t core-9-1-0 -j -P %N -r "$PWD/zig-out/bin/ztcl-suite" -o %L/suite-9.1-jit.tsv}
         suite-check-8.6 {}      {%Z tools/suite-check.tcl %L/suite-8.6.tsv %L/suite-8.6-jit.tsv}
         suite-check-9.1 {}      {%Z tools/suite-check.tcl %L/suite-9.1.tsv %L/suite-9.1-jit.tsv docs/dev/suite-counts-9.tsv}
         build-safe      {}      {%C zig build -Doptimize=ReleaseSafe}
@@ -175,7 +280,7 @@ proc gate::checks {} {
         wasi-p3         wasmtime {sh tests/wasi-p3.sh %L/wasi-p3}
         wasi-component  wasm-tools {%C zig build wasi-component && wasm-tools validate --features component-model,cm-async zig-out/bin/ztcl.component.wasm && tools/wasi-component.sh}
         doc-style       {}      {python3 tools/doc-style.py}
-        site            markdown {rm -rf %L/site && %P tools/build-docs.py %L/site && sh tests/site.sh %L/site}
+        site            markdown {rm -rf %L/site && %P tools/build-docs.py %L/site && SITE_JOBS=%N sh tests/site.sh %L/site}
         docs-live       chrome  {node tools/docs-live.mjs %L/site "%B"}
         windows         {}      {rm -rf %L/windows && %C zig build -Dtarget=x86_64-windows -p %L/windows}
         pe-imports      {}      {python3 -I tools/pe-imports.py %L/windows/bin/ztcl.exe}
@@ -228,33 +333,6 @@ proc gate::chromePath {} {
 proc gate::shell {command {log ""}} {
     if {$log eq ""} { set log /dev/null }
     return [catch {exec sh -c $command > $log 2>@1}]
-}
-
-# Runs a check in the background with the time limit `limit` in
-# seconds. Gives ok, fail, or timeout. The shell around the command
-# writes its exit status to a file of the logs when the command ends,
-# and the gate looks for the file each half second.
-proc gate::timed {command log limit} {
-    variable logs
-    variable seq
-    set status [file join $logs .status-[pid]-[incr seq]]
-    file delete $status $status.tmp
-    set script {sh -c "$1" > "$2" 2>&1; echo $? > "$3.tmp"; mv "$3.tmp" "$3"}
-    set top [exec sh -c $script gate $command $log $status &]
-    set end [expr {[clock milliseconds] + 1000 * $limit}]
-    while {![file exists $status]} {
-        if {[clock milliseconds] >= $end} {
-            stopTree $top
-            file delete $status $status.tmp
-            return timeout
-        }
-        after 500
-    }
-    set f [open $status r]
-    set code [string trim [read $f]]
-    close $f
-    file delete $status
-    return [expr {$code eq "0" ? "ok" : "fail"}]
 }
 
 # The process `pid` and each process under it, parents first.
@@ -311,42 +389,303 @@ proc gate::lastLine {path} {
     return [string range $last 0 69]
 }
 
-proc gate::run {name need command} {
+# Starts a check in the background, in the folder `dir`. With `cache`
+# not "", ZIG_LOCAL_CACHE_DIR is `cache` for the check. The shell around
+# the command writes its exit status to a file of the logs when the
+# command ends. Gives the record of the running check.
+proc gate::start {command log dir cache limit} {
+    variable logs
+    variable seq
+    set status [file join $logs .status-[pid]-[incr seq]]
+    file delete $status $status.tmp
+    set script {if [ -n "$5" ]; then ZIG_LOCAL_CACHE_DIR=$5; export ZIG_LOCAL_CACHE_DIR; fi; cd "$4" && sh -c "$1" > "$2" 2>&1; echo $? > "$3.tmp"; mv "$3.tmp" "$3"}
+    set top [exec sh -c $script gate $command $log $status $dir $cache &]
+    return [dict create pid $top status $status start [clock milliseconds] limit $limit log $log]
+}
+
+# Looks at a running check. Gives running, ok, fail, or timeout.
+proc gate::poll {job} {
+    set status [dict get $job status]
+    if {![file exists $status]} {
+        if {[clock milliseconds] - [dict get $job start] >= 1000 * [dict get $job limit]} {
+            stopTree [dict get $job pid]
+            file delete $status $status.tmp
+            return timeout
+        }
+        return running
+    }
+    set f [open $status r]
+    set code [string trim [read $f]]
+    close $f
+    file delete $status
+    return [expr {$code eq "0" ? "ok" : "fail"}]
+}
+
+# The line of a result, in the form of the top of this file.
+proc gate::line {name state secs detail} {
+    switch -- $state {
+        ok { return [format "ok    %-16s %d s" $name $secs] }
+        skip { return [format "skip  %-16s %s" $name $detail] }
+        default { return [format "FAIL  %-16s %d s   %s" $name $secs $detail] }
+    }
+}
+
+# Notes the result of a check. With -j 1 its line goes out now. With
+# more, a line with the time of the run goes out now, and the line of
+# the check goes out at the end, in the order of the table.
+proc gate::record {name state secs detail} {
+    variable results
+    variable jobs
+    variable t0
+    dict set results $name [list $state $secs $detail]
+    set l [line $name $state $secs $detail]
+    if {$jobs <= 1} {
+        puts $l
+    } else {
+        clearStatus
+        set t [expr {([clock milliseconds] - $t0) / 1000}]
+        puts [format {[%02d:%02d] %s} [expr {$t / 60}] [expr {$t % 60}] $l]
+    }
+    flush stdout
+}
+
+# The state of the run on one line: in DIR/status.txt, and on stderr
+# when stderr is a terminal.
+proc gate::showStatus {order status running} {
+    variable logs
+    variable t0
+    variable tty
+    set done 0
+    set failed 0
+    foreach n $order {
+        set s [dict get $status $n]
+        if {$s in {ok fail skip}} { incr done }
+        if {$s eq "fail"} { incr failed }
+    }
+    set now [clock milliseconds]
+    set run {}
+    dict for {n job} $running {
+        lappend run "$n [expr {($now - [dict get $job start]) / 1000}]s"
+    }
+    set t [expr {($now - $t0) / 1000}]
+    set text [format "gate %02d:%02d: %d/%d done, %d failed, running: %s" [expr {$t / 60}] [expr {$t % 60}] $done [llength $order] $failed [join $run {, }]]
+    set f [open [file join $logs status.txt] w]
+    puts $f $text
+    close $f
+    if {$tty} {
+        puts -nonewline stderr "\r\033\[K[string range $text 0 159]"
+        flush stderr
+    }
+}
+
+proc gate::clearStatus {} {
+    variable tty
+    if {$tty} {
+        puts -nonewline stderr "\r\033\[K"
+        flush stderr
+    }
+}
+
+# The folder of the copies of the tree: --work, or a folder of the cache
+# of the user with the name and a hash of the path of the tree. The path
+# stays the same from run to run, so the Zig cache finds the files of
+# the last run.
+proc gate::workDir {} {
+    variable work
+    if {$work ne ""} { return [file normalize $work] }
+    set tree [pwd]
+    set h 0
+    foreach c [split $tree ""] { set h [expr {($h * 31 + [scan $c %c]) & 0xffffffff}] }
+    if {[info exists ::env(XDG_CACHE_HOME)] && $::env(XDG_CACHE_HOME) ne ""} {
+        set base $::env(XDG_CACHE_HOME)
+    } else {
+        set base [file join $::env(HOME) .cache]
+    }
+    return [file join $base ztcl-gate [format %s-%08x [file tail $tree] $h]]
+}
+
+# Makes the copy of a lane: each file of git (tracked, and untracked but
+# not ignored) of the tree, with tar, which keeps the modes and the
+# links, and a link to zig-pkg, the packages of Zig. Gives the folder.
+proc gate::makeLane {name} {
+    variable logs
+    set dir [file join [workDir] lanes $name]
+    file delete -force $dir
+    file mkdir $dir
+    set list [file join $logs .lane-$name.list]
+    set f [open $list w]
+    fconfigure $f -translation binary
+    foreach p [split [exec git ls-files -z --cached --others --exclude-standard] \0] {
+        # A file that git has but the tree does not (a file deleted and
+        # not yet committed) stays out of the copy.
+        if {$p ne "" && ![catch {file type $p}]} { puts -nonewline $f $p\0 }
+    }
+    close $f
+    exec sh -c {tar --null -T "$1" -cf - | tar -C "$2" -xf -} sh $list $dir
+    file delete $list
+    if {[file isdirectory zig-pkg]} {
+        file link -symbolic [file join $dir zig-pkg] [file normalize zig-pkg]
+    }
+    return $dir
+}
+
+# The count of cores and the available memory in GB of this machine.
+proc gate::machine {} {
+    set cores 1
+    foreach c {{nproc} {getconf _NPROCESSORS_ONLN} {sysctl -n hw.ncpu}} {
+        if {![catch {exec {*}$c 2>/dev/null} n] && [string is integer -strict [string trim $n]]} {
+            set cores [string trim $n]
+            break
+        }
+    }
+    set gb 16
+    if {![catch {open /proc/meminfo r} f]} {
+        foreach l [split [read $f] \n] {
+            if {[regexp {^MemAvailable:\s+([0-9]+) kB} $l -> kb]} { set gb [expr {$kb / 1048576}] }
+        }
+        close $f
+    } elseif {![catch {exec sysctl -n hw.memsize 2>/dev/null} b] && [string is wide -strict [string trim $b]]} {
+        set gb [expr {[string trim $b] * 3 / 4 / 1073741824}]
+    }
+    return [list $cores $gb]
+}
+
+# The weights of each check of the run, with its time, for
+# tools/gate-sched.tcl.
+proc gate::weightsOf {order commands times} {
+    variable weights
+    set info {}
+    foreach n $order {
+        if {[string match *%C* [dict get $commands $n]]} {
+            set w {cpu 2 mem 4}
+        } else {
+            set w {cpu 1 mem 1}
+        }
+        if {[dict exists $weights $n]} { set w [dict merge $w [dict get $weights $n]] }
+        if {[dict exists $times $n]} { dict set w time [dict get $times $n] }
+        dict set info $n $w
+    }
+    return $info
+}
+
+proc gate::readFile {path} {
+    set f [open $path r]
+    fconfigure $f -encoding utf-8
+    set text [read $f]
+    close $f
+    return $text
+}
+
+# Runs the checks of `order`. Gives nothing; the results are in
+# `results`.
+proc gate::runAll {order needsOf info} {
     variable logs
     variable python
-    variable results
     variable timeout
     variable limits
-    set why [missing $need]
-    if {$why ne ""} {
-        puts [format "skip  %-16s %s" $name $why]
-        lappend results $name skip
-        return 1
+    variable lanes
+    variable jobs
+    variable mem
+    variable stop
+    variable t0
+    set t0 [clock milliseconds]
+    set needOf {}
+    set commands {}
+    foreach {name need command} [checks] {
+        dict set needOf $name $need
+        dict set commands $name $command
     }
-    set command [string map [list %L $logs %P $python %C [capPrefix] %B [chromePath]] $command]
-    set log [file join $logs $name.log]
-    set start [clock seconds]
-    set limit $timeout
-    if {[dict exists $limits $name]} { set limit [dict get $limits $name] }
-    set state [timed $command $log $limit]
-    set secs [expr {[clock seconds] - $start}]
-    if {$state eq "timeout"} {
-        puts [format "FAIL  %-16s %d s   timeout after %d s" $name $secs $limit]
-        lappend results $name fail
-        return 0
+    # The folder of each lane, and the Zig cache of the tree for it.
+    set laneDir {}
+    set cache ""
+    if {$jobs > 1} {
+        if {[info exists ::env(ZIG_LOCAL_CACHE_DIR)] && $::env(ZIG_LOCAL_CACHE_DIR) ne ""} {
+            set cache [file normalize $::env(ZIG_LOCAL_CACHE_DIR)]
+        } else {
+            set cache [file normalize .zig-cache]
+        }
+        foreach n $order {
+            if {[dict exists $lanes $n]} {
+                set l [dict get $lanes $n]
+                if {![dict exists $laneDir $l]} { dict set laneDir $l [makeLane $l] }
+            }
+        }
     }
-    if {$state eq "fail"} {
-        puts [format "FAIL  %-16s %d s   %s" $name $secs [lastLine $log]]
-        lappend results $name fail
-        return 0
+    set status {}
+    foreach n $order { dict set status $n pending }
+    set prio [sched::priorities $order $needsOf $info $jobs]
+    set running {}
+    set stopped 0
+    while 1 {
+        set changed 0
+        foreach {n st why} [sched::blocked $order $needsOf $status $jobs] {
+            dict set status $n $st
+            record $n $st 0 $why
+            set changed 1
+        }
+        if {!$stopped} {
+            foreach n [sched::ready $order $needsOf $info $status $prio $jobs $mem] {
+                set why [missing [dict get $needOf $n]]
+                if {$why ne ""} {
+                    dict set status $n skip
+                    record $n skip 0 $why
+                    set changed 1
+                    continue
+                }
+                set w [sched::cpu $info $n $jobs]
+                set command [string map [list %L $logs %P $python %C [capPrefix] %B [chromePath] %N $w] [dict get $commands $n]]
+                set limit $timeout
+                if {[dict exists $limits $n]} { set limit [dict get $limits $n] }
+                set dir [pwd]
+                set c ""
+                if {[dict exists $lanes $n] && [dict exists $laneDir [dict get $lanes $n]]} {
+                    set dir [dict get $laneDir [dict get $lanes $n]]
+                    set c $cache
+                }
+                dict set running $n [start $command [file join $logs $n.log] $dir $c $limit]
+                dict set status $n running
+                set changed 1
+                # With -j 1, the line of the skip or the start goes out
+                # before the next check starts.
+                if {$jobs <= 1} break
+            }
+        }
+        if {![dict size $running]} {
+            set left 0
+            foreach n $order { if {[dict get $status $n] eq "pending"} { incr left } }
+            if {!$left || $stopped || !$changed} break
+            continue
+        }
+        showStatus $order $status $running
+        after 500
+        dict for {n job} $running {
+            set state [poll $job]
+            if {$state eq "running"} continue
+            dict unset running $n
+            set secs [expr {([clock milliseconds] - [dict get $job start]) / 1000}]
+            switch -- $state {
+                timeout {
+                    dict set status $n fail
+                    record $n fail $secs "timeout after [dict get $job limit] s"
+                }
+                fail {
+                    dict set status $n fail
+                    record $n fail $secs [lastLine [dict get $job log]]
+                }
+                ok {
+                    dict set status $n ok
+                    record $n ok $secs ""
+                }
+            }
+            if {$state ne "ok" && $stop} { set stopped 1 }
+        }
     }
-    puts [format "ok    %-16s %d s" $name $secs]
-    lappend results $name ok
-    return 1
+    clearStatus
+    if {[file exists [file join $logs status.txt]]} { file delete [file join $logs status.txt] }
 }
 
 proc gate::usage {} {
-    puts stderr "usage: gate.tcl ?--logs DIR? ?--list? ?--only A,B? ?--skip A,B? ?--cap SIZE|none? ?--python PATH? ?--chrome PATH? ?--stop? ?--timeout SECS?"
+    puts stderr "usage: gate.tcl ?--logs DIR? ?--list? ?--graph? ?--only A,B? ?--skip A,B? ?-j N? ?--mem GB? ?--shard K/N? ?--work DIR? ?--times FILE? ?--times-from OUT? ?--cap SIZE|none? ?--python PATH? ?--chrome PATH? ?--stop? ?--timeout SECS?"
     return 2
 }
 
@@ -358,14 +697,27 @@ proc gate::main {argv} {
     variable skip
     variable stop
     variable list
+    variable graph
     variable results
     variable timeout
+    variable jobs
+    variable mem
+    variable shard
+    variable work
+    variable timesFile
+    variable timesFrom
+    variable needs
+    variable lanes
+    variable weights
+    variable tty
     for {set i 0} {$i < [llength $argv]} {incr i} {
         set a [lindex $argv $i]
         switch -- $a {
             --list { set list 1 }
+            --graph { set graph 1 }
             --stop { set stop 1 }
-            --logs - --only - --skip - --cap - --python - --chrome - --timeout {
+            --logs - --only - --skip - --cap - --python - --chrome - --timeout -
+            -j - --mem - --shard - --work - --times - --times-from {
                 if {$i + 1 >= [llength $argv]} { return [usage] }
                 set v [lindex $argv [incr i]]
                 switch -- $a {
@@ -379,21 +731,105 @@ proc gate::main {argv} {
                         if {![string is integer -strict $v] || $v < 1} { return [usage] }
                         set timeout $v
                     }
+                    -j - --mem {
+                        if {![string is integer -strict $v] || $v < 1} { return [usage] }
+                        if {$a eq "-j"} { set jobs $v } else { set mem $v }
+                    }
+                    --shard {
+                        if {![regexp {^([0-9]+)/([0-9]+)$} $v -> k n] || $n < 1 || $k >= $n} { return [usage] }
+                        set shard [list $k $n]
+                    }
+                    --work { set work $v }
+                    --times { set timesFile $v }
+                    --times-from { set timesFrom $v }
                 }
             }
             default { return [usage] }
         }
     }
     set names {}
-    foreach {name need command} [checks] { lappend names $name }
+    set commands {}
+    foreach {name need command} [checks] {
+        lappend names $name
+        dict set commands $name $command
+    }
     foreach n [concat $only $skip] {
         if {$n ni $names} {
             puts stderr "gate.tcl: no check \"$n\": --list gives the names"
             return 2
         }
     }
+    sched::validate $names $needs
+    dict for {n d} $needs {
+        foreach x $d {
+            if {[dict exists $weights $x quiet]} { error "check $n needs $x, which is quiet" }
+        }
+    }
+    set times {}
+    if {[file exists $timesFile]} { set times [sched::readTimes [readFile $timesFile]] }
+    if {$timesFrom ne ""} {
+        set new [sched::timesOfRun [readFile $timesFrom]]
+        set f [open $timesFile w]
+        puts -nonewline $f [sched::formatTimes $names [dict merge $times $new]]
+        close $f
+        puts "gate.tcl: wrote $timesFile with [dict size $new] times from $timesFrom"
+        return 0
+    }
     if {$list} {
         foreach {name need command} [checks] { puts [format "%-16s %s" $name $command] }
+        return 0
+    }
+    lassign [machine] cores avail
+    if {$mem eq ""} { set mem [expr {max(1, $avail - 2)}] }
+    if {$jobs eq ""} { set jobs [expr {max(1, min($cores, $mem / 4))}] }
+    # The checks of the run, in the order of the table.
+    set order {}
+    foreach n $names {
+        if {[llength $only] && $n ni $only} continue
+        if {$n in $skip} continue
+        lappend order $n
+    }
+    # With -j 2 or more, a check of --only runs with its needs.
+    if {$jobs > 1 && [llength $only]} {
+        set want {}
+        foreach n $order {
+            foreach c [sched::closure $names $needs $n] {
+                if {$c ni $skip} { dict set want $c 1 }
+            }
+        }
+        set added {}
+        set order {}
+        foreach n $names {
+            if {[dict exists $want $n]} {
+                lappend order $n
+                if {$n ni $only} { lappend added $n }
+            }
+        }
+        if {[llength $added]} { puts "note: --only adds the needs [join $added {, }]" }
+    }
+    set needsOf {}
+    dict for {n d} $needs {
+        if {$n ni $order} continue
+        set l {}
+        foreach x $d { if {$x in $order} { lappend l $x } }
+        dict set needsOf $n $l
+    }
+    set info [weightsOf $order $commands $times]
+    if {[llength $shard]} {
+        lassign $shard k n
+        set order [sched::shard $order $needsOf $info $k $n]
+    }
+    if {$graph} {
+        set prio [sched::priorities $order $needsOf $info $jobs]
+        puts [format "%-20s %-9s %3s %3s %5s %6s  %s" check lane cpu mem quiet time needs]
+        foreach n $order {
+            set lane tree
+            if {[dict exists $lanes $n]} { set lane [dict get $lanes $n] }
+            set nd {}
+            if {[dict exists $needsOf $n]} { set nd [dict get $needsOf $n] }
+            puts [format "%-20s %-9s %3s %3s %5s %6s  %s" $n $lane [sched::cpu $info $n $jobs] [sched::get $info $n mem 1] [sched::get $info $n quiet 0] [sched::get $info $n time 10] [join $nd { }]]
+        }
+        puts "-j $jobs, memory budget $mem GB, $cores cores"
         return 0
     }
     if {![info exists ::env(PATH)]} {
@@ -406,17 +842,20 @@ proc gate::main {argv} {
     }
     set logs [file normalize $logs]
     file mkdir $logs
-    foreach {name need command} [checks] {
-        if {[llength $only] && $name ni $only} continue
-        if {$name in $skip} continue
-        if {![run $name $need $command] && $stop} break
+    set tty [expr {![catch {exec sh -c {test -t 2} 2>@stderr}]}]
+    if {$jobs > 1} {
+        puts "note: -j $jobs, memory budget $mem GB, [llength $order] checks"
     }
+    runAll $order $needsOf $info
     set ok 0; set fail 0; set skipped {}
-    foreach {name state} $results {
+    foreach n $order {
+        if {![dict exists $results $n]} continue
+        lassign [dict get $results $n] state secs detail
+        if {$jobs > 1} { puts [line $n $state $secs $detail] }
         switch -- $state {
             ok { incr ok }
             fail { incr fail }
-            skip { lappend skipped $name }
+            skip { lappend skipped $n }
         }
     }
     set tail ""
@@ -425,4 +864,6 @@ proc gate::main {argv} {
     return [expr {$fail > 0}]
 }
 
-exit [gate::main $argv]
+# tests/gate-sched.tcl sources this file with gate_test set, for the
+# tables, and runs no check.
+if {![info exists ::gate_test]} { exit [gate::main $argv] }
