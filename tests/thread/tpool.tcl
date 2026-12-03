@@ -55,8 +55,11 @@ set q2 [tpool::create -maxworkers 3]
 set j1 [tpool::post $q2 {expr 1}]
 tpool::wait $q2 $j1
 tpool::get $q2 $j1
+# The workers of a pool are at the level interp, and each level has its
+# own count (ztcl#1274), so the fill takes that level, also in a run that
+# makes each other thread at the level vm (ztcl#1290).
 set full {}
-while {![catch {thread::create} t]} {lappend full $t}
+while {![catch {thread::create -isolation interp} t]} {lappend full $t}
 testglob full-0 {set t} {too many threads*}
 test full-1 {set j [tpool::post $q2 {after 50; expr 2}]; tpool::wait $q2 $j; tpool::get $q2 $j} 2
 set q3 [tpool::create]
