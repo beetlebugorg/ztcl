@@ -7,7 +7,7 @@ A script gets no host access by default. `--allow` turns on capabilities, and [L
 ## The runner and its flags
 
 ```text
-usage: ztcl [flags] script.tcl [flags] [script.tcl ...]
+usage: ztcl ?flags? script.tcl ?flags? ?script.tcl ...?
        ztcl --tclsh [flags] script.tcl [arguments]   the words after the script are its arguments
        ztcl version                                  the version (also --version)
        ztcl init [--library] NAME|PATH               write a new project
@@ -122,7 +122,7 @@ error with the stack and the locals, the probes, and the records.
 Make one program file from scripts. See [Build a program](build.md).
 
 ```text
-usage: ztcl build [--target T] [--runtime FILE] [--allow LIST] [--root PATH] [--no-jit] [--aot] [--threads N]...
+usage: ztcl build ?--target T? ?--runtime FILE? ?--allow LIST? ?--root PATH? ?--no-jit? ?--aot? ?--threads N ...?
                   [--tcl 8.6] [--compress] [--embed PATH]... -o OUT script.tcl...
        ztcl build [--target T] [--aot]         in the folder of a project: build/NAME from ztcl.project
        ztcl build --strip [--keep LIST] [--drop-module LIST] [--trust-scan] [--check] [--profile]
@@ -137,7 +137,7 @@ usage: ztcl build [--target T] [--runtime FILE] [--allow LIST] [--root PATH] [--
 Compile the procs of a script to WebAssembly. See [WebAssembly](webassembly.md).
 
 ```text
-usage: ztcl compile --wasm [--no-inline] [--runtime FILE] [--record FILE]... -o OUT [SCRIPT]...
+usage: ztcl compile --wasm ?--no-inline? ?--runtime FILE? ?--record FILE ...? -o OUT ?SCRIPT ...?
 usage: ztcl compile FILE -proc NAME -o OUT.wasm ?-simd on|off? ?-max-mem BYTES? ?-features a,b,...? ?-manifest FILE?
 ```
 
@@ -182,7 +182,7 @@ usage: ztcl bench ?runner flags? ?-run PATTERN? ?-count N? ?-time DURATION? ?-js
 Show the interpreters and the threads of a program that runs with `--observe`. See [Observe a running program](observe.md).
 
 ```text
-usage: ztcl top [--once | --json] [--ascii] PID|ADDRESS
+usage: ztcl top ?--once | --json? ?--ascii? PID|ADDRESS
 The threads of a program that runs with --observe: their state, compute
 units, memory, procs, and WebAssembly instances. On a terminal, a panel
 with keys (? lists them); else one table. PID is the process of the
