@@ -31,7 +31,7 @@ ztcl --compute 1000000 --report examples/debug/over-limit.tcl
 
 ```text
 examples/debug/over-limit.tcl:18: compute limit reached
-report compute=1000000 mem=581384 peak=581384
+report compute=1000000 mem=212744 peak=212744
 gc collections=0
 ```
 
@@ -71,7 +71,7 @@ proc countWords {lines} {
 }
 ```
 
-`ztcl --compute 1000000 --report examples/debug/over-limit-fixed.tcl` prints `words: 5` and the report `report compute=15 mem=556264 peak=556264`. Use the compute units of the report to choose a limit for the script, with room for larger inputs.
+`ztcl --compute 1000000 --report examples/debug/over-limit-fixed.tcl` prints `words: 5` and the report `report compute=15 mem=187624 peak=187624`. Use the compute units of the report to choose a limit for the script, with room for larger inputs.
 
 ## The bug: a cache that grows
 
@@ -96,7 +96,7 @@ ztcl --mem 10000000 --report examples/debug/over-memory.tcl
 
 ```text
 examples/debug/over-memory.tcl:14: the script used too much memory
-report compute=163760 mem=10285824 peak=11086464
+report compute=164210 mem=10001248 peak=10868480
 gc collections=3
 ```
 
@@ -110,8 +110,8 @@ ztcl debug --mem 10000000 --last 2 \
 
 ```text
 records (the last 2 of 1000; --detail records), oldest first:
-  #18193 p2 proc=lookup words=lookup item-18193 [array size ::cache]=18193
-  #18194 p2 proc=lookup words=lookup item-18194 [array size ::cache]=18194
+  #18243 p2 proc=lookup words=lookup item-18243 [array size ::cache]=18243
+  #18244 p2 proc=lookup words=lookup item-18244 [array size ::cache]=18244
 ```
 
 The cache has one entry for each call, so it grows until the memory limit stops the script. Give the cache a limit of entries, or remove the entries that the script does not use again.
