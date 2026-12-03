@@ -223,7 +223,7 @@ command thread {
         }
         option -stack {
             value BYTES
-            type {integer, from 262144 to 67108864}
+            type {integer, from 262144 to 67108864 (8388608 on WebAssembly)}
             summary {Sets the native stack of the thread.}
             description {The stack of the thread, for the level `interp`. The default is 8 MiB (8388608). The system commits a page of the stack at its first use, so a stack costs memory only for the depth that the scripts reach: a script of the tests of ztcl uses about 12 KB. The nested scripts of the thread can use half of the stack, at most 5 MiB; deeper, a script gets `too many nested evaluations (infinite loop?)`, and the thread goes on. A smaller stack leaves more address space for many threads, on a 32-bit system and on the web.}
             example {

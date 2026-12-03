@@ -68,7 +68,8 @@ set s1 [thread::create -stack 262144 {thread::wait}]
 test stack-1 {thread::send $s1 {proc r {n} {r [expr {$n + 1}]}; catch {r 0} m; set m}} {too many nested evaluations (infinite loop?)}
 test stack-2 {thread::send $s1 {expr {6 * 7}}} 42
 thread::release $s1
-test stack-3 {thread::create -stack 1000} {!bad stack size "1000": must be from 262144 to 67108864}
+# The most is 8 MiB on WebAssembly and 64 MiB on a native target.
+testglob stack-3 {thread::create -stack 1000} {!bad stack size "1000": must be from 262144 to *}
 test stack-4 {thread::create -stack x} {!expected integer but got "x"}
 test stack-5 {thread::create -stack 262144 -isolation process} {!-stack needs -isolation interp}
 test main-1 {expr {6 * 7}} 42
