@@ -43,6 +43,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const builtin = @import("builtin");
 const index = @import("json_index");
 const number_mod = @import("number.zig");
 const walk = if (@import("builtin").target.cpu.arch.isWasm()) @import("walk_wasm.zig") else @import("walk.zig");
@@ -76,11 +77,16 @@ pub const ends = blk: {
     break :blk t;
 };
 
+/// True when the target has the vector form of stage 1. A wasm build
+/// with no `simd128` has only the scalar form: the vector form there is
+/// 51,013 bytes of code with no vector to run on (ztcl#1306).
+pub const vector_ok = !(builtin.cpu.arch.isWasm() and !std.Target.wasm.featureSetHas(builtin.cpu.features, .simd128));
+
 /// Stage 1 in chunks, with a safe point after each chunk.
 pub const Stream = struct {
     it: *Interp,
     input: []const u8,
-    vec: index.Indexer,
+    vec: if (vector_ok) index.Indexer else void,
     sca: index.Scalar,
     scalar: bool,
     buf: []u32,
@@ -98,9 +104,9 @@ pub const Stream = struct {
         return .{
             .it = it,
             .input = input,
-            .vec = index.Indexer.init(input),
+            .vec = if (vector_ok) index.Indexer.init(input) else {},
             .sca = index.Scalar.init(input),
-            .scalar = scalar,
+            .scalar = scalar or !vector_ok,
             .buf = try it.alloc().alloc(u32, index.buf_len),
             .masks = try it.alloc().create([2][index.chunk_blocks]u64),
         };
@@ -108,8 +114,10 @@ pub const Stream = struct {
 
     /// Starts stage 1 again at the first byte of a value.
     pub fn restartAt(s: *Stream, at: u32) void {
-        s.vec = index.Indexer.init(s.input);
-        s.vec.pos = at;
+        if (vector_ok) {
+            s.vec = index.Indexer.init(s.input);
+            s.vec.pos = at;
+        }
         s.sca = index.Scalar.init(s.input);
         s.sca.pos = at;
         s.n = 0;
@@ -141,6 +149,11 @@ pub const Stream = struct {
     }
 
     /// The next structural position, or null at the end of the input.
+    /// True for the scalar form: always, with no vector form.
+    pub inline fn isScalar(s: *const Stream) bool {
+        return !vector_ok or s.scalar;
+    }
+
     pub inline fn next(s: *Stream) Error!?u32 {
         if (s.i < s.n) {
             const p = s.buf[s.i];
@@ -152,24 +165,24 @@ pub const Stream = struct {
 
     fn refill(s: *Stream) Error!?u32 {
         while (true) {
-            const done = if (s.scalar) s.sca.done() else s.vec.done();
-            const fault = if (s.scalar) s.sca.fault else s.vec.fault;
+            const done = if (s.isScalar()) s.sca.done() else s.vec.done();
+            const fault = if (s.isScalar()) s.sca.fault else s.vec.fault;
             if (fault != .none) return s.faultError(fault);
             if (done) return null;
-            const before = if (s.scalar) s.sca.pos else s.vec.pos;
-            if (!s.scalar) {
+            const before = if (s.isScalar()) s.sca.pos else s.vec.pos;
+            if (!s.isScalar()) {
                 s.vec.quote_masks = &s.masks[0];
                 s.vec.bs_masks = &s.masks[1];
             }
-            s.n = if (s.scalar) s.sca.next(s.buf) else s.vec.next(s.buf);
+            s.n = if (s.isScalar()) s.sca.next(s.buf) else s.vec.next(s.buf);
             s.i = 0;
-            const after = if (s.scalar) s.sca.pos else s.vec.pos;
-            if (!s.scalar) {
+            const after = if (s.isScalar()) s.sca.pos else s.vec.pos;
+            if (!s.isScalar()) {
                 s.mask_start = before;
                 s.mask_end = after;
             }
             try s.pay(after - before);
-            const f2 = if (s.scalar) s.sca.fault else s.vec.fault;
+            const f2 = if (s.isScalar()) s.sca.fault else s.vec.fault;
             if (f2 != .none) return s.faultError(f2);
             if (s.n > 0) {
                 s.i = 1;
@@ -189,7 +202,7 @@ pub const Stream = struct {
     }
 
     fn faultError(s: *Stream, f: index.Fault) Error {
-        const at = if (s.scalar) s.sca.fault_at else s.vec.fault_at;
+        const at = if (s.isScalar()) s.sca.fault_at else s.vec.fault_at;
         return syntax(s.it, s.input, at, switch (f) {
             .utf8 => "invalid UTF-8",
             .control => "control character in a string",
