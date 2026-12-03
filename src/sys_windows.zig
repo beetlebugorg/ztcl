@@ -112,6 +112,8 @@ extern "ws2_32" fn listen(s: SOCKET, backlog: i32) callconv(.winapi) i32;
 extern "ws2_32" fn accept(s: SOCKET, name: *Sock, len: *i32) callconv(.winapi) SOCKET;
 extern "ws2_32" fn connect(s: SOCKET, name: *const Sock, len: i32) callconv(.winapi) i32;
 extern "ws2_32" fn recv(s: SOCKET, buf: [*]u8, len: i32, flags: i32) callconv(.winapi) i32;
+extern "ws2_32" fn recvfrom(s: SOCKET, buf: [*]u8, len: i32, flags: i32, from: *Sock, from_len: *i32) callconv(.winapi) i32;
+extern "ws2_32" fn sendto(s: SOCKET, buf: [*]const u8, len: i32, flags: i32, to: *const Sock, to_len: i32) callconv(.winapi) i32;
 extern "ws2_32" fn send(s: SOCKET, buf: [*]const u8, len: i32, flags: i32) callconv(.winapi) i32;
 extern "ws2_32" fn shutdown(s: SOCKET, how: i32) callconv(.winapi) i32;
 extern "ws2_32" fn getsockname(s: SOCKET, name: *Sock, len: *i32) callconv(.winapi) i32;
@@ -647,6 +649,67 @@ pub fn connectTo(addr: Addr, mine: ?Addr, wait: bool) sys.SockResult {
         close(fd);
         return .{ .err = failCode(e) };
     }
+}
+
+// ---- UDP, for the DNS client (`dns.zig`) ----
+
+const sock_dgram: i32 = 2;
+const ipproto_udp: i32 = 17;
+
+fn newUdp(v6: bool) sys.SockResult {
+    startup();
+    const s = WSASocketW(if (v6) af_inet6 else af_inet, sock_dgram, ipproto_udp, null, 0, wsa_flag_no_handle_inherit);
+    if (s == invalid_socket) return .{ .err = failCode(wsaError()) };
+    const fd = fdOfSocket(s) orelse {
+        _ = closesocket(s);
+        return .{ .err = failCode(10024) };
+    };
+    if (v6) {
+        const one: u32 = 1;
+        _ = setsockopt(s, ipproto_ipv6, ipv6_v6only, std.mem.asBytes(&one), 4);
+    }
+    return .{ .fd = fd };
+}
+
+pub fn udpConnect(addr: Addr) sys.SockResult {
+    const fd = switch (newUdp(addr.v6)) {
+        .fd => |x| x,
+        .err => |e| return .{ .err = e },
+    };
+    const sa, const len = toSock(addr);
+    if (connect(socketOf(fd), &sa, len) != 0) {
+        const e = wsaError();
+        close(fd);
+        return .{ .err = failCode(e) };
+    }
+    return .{ .fd = fd };
+}
+
+pub fn udpBind(addr: Addr) sys.SockResult {
+    const fd = switch (newUdp(addr.v6)) {
+        .fd => |x| x,
+        .err => |e| return .{ .err = e },
+    };
+    const sa, const len = toSock(addr);
+    if (bind(socketOf(fd), &sa, len) != 0) {
+        const e = wsaError();
+        close(fd);
+        return .{ .err = failCode(e) };
+    }
+    return .{ .fd = fd };
+}
+
+pub fn recvFrom(fd: Fd, buf: []u8) ?struct { usize, Addr } {
+    var sa: Sock = undefined;
+    var len: i32 = @sizeOf(Sock);
+    const n = recvfrom(socketOf(fd), buf.ptr, clampLen(buf.len), 0, &sa, &len);
+    if (n == socket_error) return null;
+    return .{ @intCast(n), nameOf(&sa) };
+}
+
+pub fn sendTo(fd: Fd, buf: []const u8, addr: Addr) bool {
+    const sa, const len = toSock(addr);
+    return sendto(socketOf(fd), buf.ptr, clampLen(buf.len), 0, &sa, len) != socket_error;
 }
 
 /// The name lookup, with the contract of the Linux form: a literal

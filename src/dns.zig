@@ -1,0 +1,456 @@
+//! The DNS client of `socket` (ztcl#1279): the A and AAAA records of a
+//! name, from the name servers of the system, over UDP.
+//!
+//! The form of a message is RFC 1035 (section 4) and the AAAA record is
+//! RFC 3596. A query has one question, with recursion desired. An answer counts
+//! only when it comes from the server of the query (a connected UDP
+//! socket), has the id of the query, and has the same question. A
+//! CNAME chain inside the answer is followed for at most 8 steps. A
+//! compression pointer must point back, so a loop is an error. The
+//! client keeps at most 32 addresses.
+//!
+//! The servers come from the `nameserver` lines of `/etc/resolv.conf`
+//! on Linux and macOS (the first 3), and from the adapters that are up
+//! on Windows (`GetAdaptersAddresses`). An embedder can give its own
+//! list (`Interp.dns_servers`), as the tests do.
+//!
+//! The caller checks the network policy before a query and after it
+//! (`sock.zig`): a query sends the name off the machine.
+//!
+//! Not yet: the `search` list of resolv.conf, TCP for a truncated
+//! answer, and a lookup that does not block the event loop.
+//!
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const builtin = @import("builtin");
+const sys = @import("sys.zig");
+
+pub const type_a: u16 = 1;
+pub const type_cname: u16 = 5;
+pub const type_aaaa: u16 = 28;
+const class_in: u16 = 1;
+
+/// The most addresses of one lookup.
+pub const max_addrs = 32;
+/// The most steps of a CNAME chain.
+const max_cnames = 8;
+/// The most bytes of a UDP answer (RFC 1035, 4.2.1, with room for more).
+const max_udp = 1232;
+/// The most servers of the system list.
+pub const max_servers = 3;
+
+pub const Error = error{ OutOfMemory, BadName };
+
+/// A name of at most 255 bytes, read from a message.
+pub const NameBuf = struct {
+    buf: [256]u8 = undefined,
+    len: usize = 0,
+
+    pub fn slice(n: *const NameBuf) []const u8 {
+        return n.buf[0..n.len];
+    }
+
+    fn append(n: *NameBuf, c: u8) error{Full}!void {
+        if (n.len >= 255) return error.Full;
+        n.buf[n.len] = c;
+        n.len += 1;
+    }
+};
+
+/// The name servers of a lookup.
+pub const Servers = struct {
+    items: [max_servers]sys.Addr = undefined,
+    len: usize = 0,
+
+    pub fn slice(s: *const Servers) []const sys.Addr {
+        return s.items[0..s.len];
+    }
+
+    fn append(s: *Servers, addr: sys.Addr) error{Full}!void {
+        if (s.len >= max_servers) return error.Full;
+        s.items[s.len] = addr;
+        s.len += 1;
+    }
+};
+
+/// Writes the query of `name` and `qtype` with the id `id` into `buf`.
+pub fn buildQuery(buf: []u8, id: u16, name: []const u8, qtype: u16) Error![]u8 {
+    if (name.len == 0 or name.len > 253) return error.BadName;
+    var w: usize = 12;
+    if (buf.len < 12 + name.len + 2 + 4) return error.BadName;
+    std.mem.writeInt(u16, buf[0..2], id, .big);
+    std.mem.writeInt(u16, buf[2..4], 0x0100, .big); // RD
+    std.mem.writeInt(u16, buf[4..6], 1, .big); // QDCOUNT
+    @memset(buf[6..12], 0);
+    const trimmed = if (name[name.len - 1] == '.') name[0 .. name.len - 1] else name;
+    var labels = std.mem.splitScalar(u8, trimmed, '.');
+    while (labels.next()) |l| {
+        if (l.len == 0 or l.len > 63) return error.BadName;
+        buf[w] = @intCast(l.len);
+        @memcpy(buf[w + 1 ..][0..l.len], l);
+        w += 1 + l.len;
+    }
+    buf[w] = 0;
+    w += 1;
+    std.mem.writeInt(u16, buf[w..][0..2], qtype, .big);
+    std.mem.writeInt(u16, buf[w + 2 ..][0..2], class_in, .big);
+    return buf[0 .. w + 4];
+}
+
+/// Reads the name at `pos` of `msg` into `out` (lower case, with dots).
+/// Gives the position after the name in the message, or null for a bad
+/// name: a label past the end, a name over 255 bytes, or a pointer that
+/// does not point back.
+pub fn readName(msg: []const u8, pos: usize, out: *NameBuf) ?usize {
+    out.len = 0;
+    var p = pos;
+    var after: ?usize = null;
+    // Each pointer must go below the lowest place so far, so the walk ends.
+    var floor = pos;
+    while (true) {
+        if (p >= msg.len) return null;
+        const n = msg[p];
+        if (n == 0) return after orelse p + 1;
+        switch (n & 0xc0) {
+            0xc0 => {
+                if (p + 1 >= msg.len) return null;
+                const to = (@as(usize, n & 0x3f) << 8) | msg[p + 1];
+                if (to >= floor) return null;
+                if (after == null) after = p + 2;
+                floor = to;
+                p = to;
+            },
+            0 => {
+                if (p + 1 + n > msg.len) return null;
+                if (out.len != 0) out.append('.') catch return null;
+                for (msg[p + 1 ..][0..n]) |c| out.append(std.ascii.toLower(c)) catch return null;
+                p += 1 + n;
+            },
+            else => return null,
+        }
+    }
+}
+
+pub const Answer = union(enum) {
+    /// The answer gave these addresses (perhaps none).
+    addrs,
+    /// The name does not exist (RCODE 3).
+    no_name,
+    /// The server failed, refused, or sent a bad message: try another.
+    bad,
+};
+
+fn sameName(a: []const u8, b: []const u8) bool {
+    const x = if (a.len > 0 and a[a.len - 1] == '.') a[0 .. a.len - 1] else a;
+    const y = if (b.len > 0 and b[b.len - 1] == '.') b[0 .. b.len - 1] else b;
+    return std.ascii.eqlIgnoreCase(x, y);
+}
+
+/// Reads the answer `msg` of the query with `id`, `name`, and `qtype`,
+/// and adds each address of the name (after its CNAME chain) to `out`.
+pub fn parseAnswer(a: std.mem.Allocator, msg: []const u8, id: u16, name: []const u8, qtype: u16, out: *std.ArrayList(sys.Addr)) std.mem.Allocator.Error!Answer {
+    if (msg.len < 12) return .bad;
+    if (std.mem.readInt(u16, msg[0..2], .big) != id) return .bad;
+    const flags = std.mem.readInt(u16, msg[2..4], .big);
+    if (flags & 0x8000 == 0) return .bad; // not a reply
+    const rcode = flags & 0xf;
+    if (rcode == 3) return .no_name;
+    if (rcode != 0) return .bad;
+    if (std.mem.readInt(u16, msg[4..6], .big) != 1) return .bad;
+    const ancount = std.mem.readInt(u16, msg[6..8], .big);
+    var owner: NameBuf = .{};
+    var p = readName(msg, 12, &owner) orelse return .bad;
+    if (p + 4 > msg.len) return .bad;
+    if (!sameName(owner.slice(), name)) return .bad;
+    if (std.mem.readInt(u16, msg[p..][0..2], .big) != qtype) return .bad;
+    p += 4;
+
+    // The records of the answer section: the owner, the type, and the
+    // data (an address, or the target of a CNAME).
+    const Rec = struct { owner: []u8, kind: u16, data: []const u8, target: []u8 };
+    var recs: std.ArrayList(Rec) = .empty;
+    defer {
+        for (recs.items) |r| {
+            a.free(r.owner);
+            a.free(r.target);
+        }
+        recs.deinit(a);
+    }
+    var i: usize = 0;
+    while (i < ancount) : (i += 1) {
+        p = readName(msg, p, &owner) orelse return .bad;
+        if (p + 10 > msg.len) return .bad;
+        const kind = std.mem.readInt(u16, msg[p..][0..2], .big);
+        const class = std.mem.readInt(u16, msg[p + 2 ..][0..2], .big);
+        const len = std.mem.readInt(u16, msg[p + 8 ..][0..2], .big);
+        p += 10;
+        if (p + len > msg.len) return .bad;
+        const data = msg[p .. p + len];
+        var target: []u8 = &.{};
+        if (class == class_in and kind == type_cname) {
+            var t: NameBuf = .{};
+            _ = readName(msg, p, &t) orelse return .bad;
+            target = try a.dupe(u8, t.slice());
+        }
+        p += len;
+        if (class != class_in) continue;
+        try recs.append(a, .{ .owner = try a.dupe(u8, owner.slice()), .kind = kind, .data = data, .target = target });
+    }
+
+    var cur: []const u8 = name;
+    var steps: usize = 0;
+    chase: while (true) {
+        for (recs.items) |r| {
+            if (r.kind == type_cname and sameName(r.owner, cur)) {
+                steps += 1;
+                if (steps > max_cnames) return .bad;
+                cur = r.target;
+                continue :chase;
+            }
+        }
+        break;
+    }
+    for (recs.items) |r| {
+        if (!sameName(r.owner, cur) or r.kind != qtype) continue;
+        if (out.items.len >= max_addrs) break;
+        if (r.kind == type_a and r.data.len == 4) {
+            var addr: sys.Addr = .{};
+            @memcpy(addr.bytes[0..4], r.data);
+            try out.append(a, addr);
+        } else if (r.kind == type_aaaa and r.data.len == 16) {
+            try out.append(a, .{ .v6 = true, .bytes = r.data[0..16].* });
+        }
+    }
+    return .addrs;
+}
+
+/// The name servers of the `nameserver` lines of a resolv.conf text.
+pub fn parseResolvConf(text: []const u8, out: *Servers) void {
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line_in| {
+        const line = line_in[0 .. std.mem.indexOfAny(u8, line_in, "#;") orelse line_in.len];
+        var words = std.mem.tokenizeAny(u8, line, " \t\r");
+        const key = words.next() orelse continue;
+        if (!std.mem.eql(u8, key, "nameserver")) continue;
+        const word = words.next() orelse continue;
+        // A link-local IPv6 server has a zone (`fe80::1%eth0`): the
+        // client has no zone, so it skips that server.
+        if (std.mem.indexOfScalar(u8, word, '%') != null) continue;
+        var addr = sys.parseAddr(word) orelse continue;
+        addr.port = 53;
+        out.append(addr) catch return;
+    }
+}
+
+/// The name servers of the system.
+pub fn systemServers(out: *Servers) void {
+    if (comptime builtin.os.tag == .windows) return windowsServers(out);
+    if (comptime builtin.os.tag != .linux and !builtin.os.tag.isDarwin()) return;
+    const rc = sys.os.open("/etc/resolv.conf", .{ .CLOEXEC = true }, 0);
+    if (sys.os.errno(rc) != .SUCCESS) return;
+    const fd: sys.Fd = @intCast(rc);
+    defer sys.close(fd);
+    var buf: [16 * 1024]u8 = undefined;
+    var n: usize = 0;
+    while (n < buf.len) {
+        switch (sys.read(fd, buf[n..])) {
+            .n => |k| if (k > 0) {
+                n += k;
+                continue;
+            },
+            else => {},
+        }
+        break;
+    }
+    parseResolvConf(buf[0..n], out);
+}
+
+// ---- Windows: the DNS servers of the adapters ----
+
+const AdapterDns = extern struct {
+    length: u32,
+    reserved: u32,
+    next: ?*AdapterDns,
+    sockaddr: ?*const anyopaque,
+    sockaddr_len: i32,
+};
+
+/// The first fields of IP_ADAPTER_ADDRESSES_LH, up to OperStatus.
+const Adapter = extern struct {
+    length: u32,
+    if_index: u32,
+    next: ?*Adapter,
+    name: ?[*:0]const u8,
+    unicast: ?*anyopaque,
+    anycast: ?*anyopaque,
+    multicast: ?*anyopaque,
+    dns: ?*AdapterDns,
+    dns_suffix: ?[*:0]const u16,
+    description: ?[*:0]const u16,
+    friendly_name: ?[*:0]const u16,
+    physical: [8]u8,
+    physical_len: u32,
+    flags: u32,
+    mtu: u32,
+    if_type: u32,
+    oper_status: u32,
+};
+
+const gaa_skip = 0x1 | 0x2 | 0x4 | 0x20; // unicast, anycast, multicast, friendly name
+const if_oper_up = 1;
+
+extern "iphlpapi" fn GetAdaptersAddresses(family: u32, flags: u32, reserved: ?*anyopaque, out: ?*Adapter, size: *u32) callconv(.winapi) u32;
+
+fn windowsServers(out: *Servers) void {
+    if (comptime builtin.os.tag != .windows) return;
+    var buf: [32 * 1024]u8 align(8) = undefined;
+    var size: u32 = buf.len;
+    const first: *Adapter = @ptrCast(&buf);
+    if (GetAdaptersAddresses(0, gaa_skip, null, first, &size) != 0) return;
+    var ad: ?*Adapter = first;
+    while (ad) |x| : (ad = x.next) {
+        if (x.oper_status != if_oper_up) continue;
+        var d = x.dns;
+        while (d) |s| : (d = s.next) {
+            const sa = s.sockaddr orelse continue;
+            const family = @as(*const u16, @ptrCast(@alignCast(sa))).*;
+            var addr: sys.Addr = .{ .port = 53 };
+            if (family == 2 and s.sockaddr_len >= 8) {
+                const b: [*]const u8 = @ptrCast(sa);
+                @memcpy(addr.bytes[0..4], b[4..8]);
+            } else if (family == 23 and s.sockaddr_len >= 24) {
+                const b: [*]const u8 = @ptrCast(sa);
+                addr.v6 = true;
+                @memcpy(&addr.bytes, b[8..24]);
+                // The site-local fec0::/10 servers that Windows lists on
+                // an adapter with no IPv6 DNS do not answer, and a
+                // link-local server needs a zone.
+                if (addr.bytes[0] == 0xfe and addr.bytes[1] & 0x80 != 0) continue;
+            } else continue;
+            for (out.slice()) |have| {
+                if (have.v6 == addr.v6 and std.mem.eql(u8, &have.bytes, &addr.bytes)) break;
+            } else out.append(addr) catch return;
+        }
+    }
+}
+
+// ---- The query ----
+
+pub const Lookup = union(enum) {
+    /// The addresses (perhaps none: the name has no record of A or AAAA).
+    found,
+    /// The name does not exist.
+    no_name,
+    /// No server gave an answer in the time.
+    timeout,
+    /// No server in the list.
+    no_server,
+};
+
+fn nowMs() i64 {
+    return @intCast(@import("meter.zig").monoNs() / std.time.ns_per_ms);
+}
+
+/// The platforms of the client: the others give `.no_server`.
+const supported = builtin.os.tag == .linux or builtin.os.tag.isDarwin() or builtin.os.tag == .windows;
+
+/// Queries the servers for the A and AAAA records of `name`, and adds the
+/// addresses to `out`: first the IPv4 ones. Each server gets 2 tries of
+/// at most 2 s, in a total of `timeout_ms`.
+pub fn lookup(a: std.mem.Allocator, servers: []const sys.Addr, name: []const u8, timeout_ms: u32, out: *std.ArrayList(sys.Addr)) Error!Lookup {
+    if (comptime !supported) return .no_server;
+    if (servers.len == 0) return .no_server;
+    const end = nowMs() + timeout_ms;
+    var tries: usize = 0;
+    while (tries < 2) : (tries += 1) {
+        for (servers) |server| {
+            const left = end - nowMs();
+            if (left <= 0) return .timeout;
+            const wait: u32 = @intCast(@min(left, 2000));
+            switch (try query(a, server, name, wait, out)) {
+                .found => return .found,
+                .no_name => return .no_name,
+                .timeout, .no_server => {},
+            }
+        }
+    }
+    return .timeout;
+}
+
+/// One try at one server: an A and an AAAA query on one socket.
+fn query(a: std.mem.Allocator, server: sys.Addr, name: []const u8, wait_ms: u32, out: *std.ArrayList(sys.Addr)) Error!Lookup {
+    const fd = switch (sys.udpConnect(server)) {
+        .fd => |x| x,
+        .err => return .no_server,
+    };
+    defer sys.close(fd);
+    var ids: [2]u16 = undefined;
+    @import("isoproto.zig").entropy(std.mem.asBytes(&ids));
+    if (ids[1] == ids[0]) ids[1] +%= 1;
+    const kinds = [2]u16{ type_a, type_aaaa };
+    var qbuf: [300]u8 = undefined;
+    for (ids, kinds) |id, k| {
+        const q = try buildQuery(&qbuf, id, name, k);
+        switch (sys.write(fd, q)) {
+            .n => {},
+            else => return .no_server,
+        }
+    }
+    var got: [2]std.ArrayList(sys.Addr) = .{ .empty, .empty };
+    defer for (&got) |*g| g.deinit(a);
+    var done = [2]bool{ false, false };
+    var no_name = false;
+    const end = nowMs() + wait_ms;
+    var buf: [max_udp]u8 = undefined;
+    while (!(done[0] and done[1])) {
+        const left = end - nowMs();
+        if (left <= 0) break;
+        var wants = [_]sys.Want{.{ .fd = fd, .read = true }};
+        sys.poll(a, &wants, @intCast(left));
+        if (!wants[0].can_read) continue;
+        const n = switch (sys.read(fd, &buf)) {
+            .n => |k| k,
+            // A closed port (ICMP) ends the try at this server.
+            else => break,
+        };
+        for (ids, kinds, 0..) |id, k, j| {
+            if (done[j]) continue;
+            switch (try parseAnswer(a, buf[0..n], id, name, k, &got[j])) {
+                .addrs => done[j] = true,
+                .no_name => {
+                    done[j] = true;
+                    no_name = true;
+                },
+                // Another reply (a wrong id, a bad message): wait more.
+                .bad => {},
+            }
+        }
+    }
+    if (!(done[0] or done[1])) return .timeout;
+    if (no_name and got[0].items.len == 0 and got[1].items.len == 0) return .no_name;
+    for (got) |g| for (g.items) |addr| {
+        if (out.items.len >= max_addrs) break;
+        try out.append(a, addr);
+    };
+    return .found;
+}
+
+// ---- Tests: a name server on loopback ----
+
+test "dns: a query has the form of RFC 1035" {
+    var buf: [300]u8 = undefined;
+    const q = try buildQuery(&buf, 0x1234, "a.example.test", type_aaaa);
+    try std.testing.expectEqualSlices(u8, &.{ 0x12, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 'a', 7, 'e', 'x', 'a', 'm', 'p', 'l', 'e', 4, 't', 'e', 's', 't', 0, 0, 28, 0, 1 }, q);
+    try std.testing.expectError(error.BadName, buildQuery(&buf, 1, "a..b", type_a));
+    try std.testing.expectError(error.BadName, buildQuery(&buf, 1, &(@as([64]u8, @splat('x')) ++ ".test".*), type_a));
+}
+
+test "dns: resolv.conf gives at most 3 servers" {
+    var out: Servers = .{};
+    parseResolvConf("# a comment\nnameserver 192.0.2.1\nsearch example.test\nnameserver ::1 # a note\nnameserver fe80::1%eth0\nnameserver bad\nnameserver 192.0.2.2\nnameserver 192.0.2.3\n", &out);
+    try std.testing.expectEqual(@as(usize, 3), out.len);
+    try std.testing.expectEqual(@as(u8, 1), out.items[0].bytes[3]);
+    try std.testing.expect(out.items[1].v6);
+    try std.testing.expectEqual(@as(u16, 53), out.items[2].port);
+}

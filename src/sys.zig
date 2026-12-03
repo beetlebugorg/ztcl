@@ -616,6 +616,76 @@ pub fn connectTo(addr: Addr, mine: ?Addr, wait: bool) SockResult {
     }
 }
 
+// ---- UDP, for the DNS client (`dns.zig`) ----
+
+fn newUdp(v6: bool) SockResult {
+    const family: u32 = if (v6) os.AF.INET6 else os.AF.INET;
+    const rc = os.socket(family, os.SOCK.DGRAM | os.SOCK.CLOEXEC, 0);
+    if (os.errno(rc) != .SUCCESS) return .{ .err = failOf(os.errno(rc)) };
+    const fd: Fd = @intCast(rc);
+    if (v6) {
+        const one: u32 = 1;
+        _ = os.setsockopt(fd, os.IPPROTO.IPV6, os.IPV6.V6ONLY, std.mem.asBytes(&one), 4);
+    }
+    return .{ .fd = fd };
+}
+
+/// A UDP socket connected to `addr`. `read` and `write` then move one
+/// datagram, and the system drops each datagram from another address.
+pub fn udpConnect(addr: Addr) SockResult {
+    if (comptime is_win) return win.udpConnect(addr);
+    if (comptime is_wasi) return wasi.connectTo(addr, null, true);
+    const fd = switch (newUdp(addr.v6)) {
+        .fd => |x| x,
+        .err => |e| return .{ .err = e },
+    };
+    const sa, const len = toSock(addr);
+    const rc = os.connect(fd, &sa.any, len);
+    if (os.errno(rc) != .SUCCESS) {
+        close(fd);
+        return .{ .err = failOf(os.errno(rc)) };
+    }
+    return .{ .fd = fd };
+}
+
+/// A UDP socket bound to `addr`. Port 0 selects a free port. The tests
+/// of the DNS client use it for a name server on loopback.
+pub fn udpBind(addr: Addr) SockResult {
+    if (comptime is_win) return win.udpBind(addr);
+    if (comptime is_wasi) return wasi.listenAt(addr, false);
+    const fd = switch (newUdp(addr.v6)) {
+        .fd => |x| x,
+        .err => |e| return .{ .err = e },
+    };
+    const sa, const len = toSock(addr);
+    const rc = os.bind(fd, &sa.any, len);
+    if (os.errno(rc) != .SUCCESS) {
+        close(fd);
+        return .{ .err = failOf(os.errno(rc)) };
+    }
+    return .{ .fd = fd };
+}
+
+/// One datagram of a bound UDP socket and its sender, or null.
+pub fn recvFrom(fd: Fd, buf: []u8) ?struct { usize, Addr } {
+    if (comptime is_win) return win.recvFrom(fd, buf);
+    if (comptime is_wasi) return null;
+    var sa: Sock = undefined;
+    var len: os.socklen_t = @sizeOf(Sock);
+    const rc = os.recvfrom(fd, buf.ptr, buf.len, 0, &sa.any, &len);
+    if (os.errno(rc) != .SUCCESS) return null;
+    return .{ @intCast(rc), nameOf(&sa) };
+}
+
+/// Sends one datagram to `addr` from a bound UDP socket.
+pub fn sendTo(fd: Fd, buf: []const u8, addr: Addr) bool {
+    if (comptime is_win) return win.sendTo(fd, buf, addr);
+    if (comptime is_wasi) return false;
+    const sa, const len = toSock(addr);
+    const rc = os.sendto(fd, buf.ptr, buf.len, 0, &sa.any, len);
+    return os.errno(rc) == .SUCCESS;
+}
+
 /// The address of an IPv4 or IPv6 literal, or null.
 pub fn parseAddr(text: []const u8) ?Addr {
     var out: Addr = .{};
@@ -664,10 +734,10 @@ pub fn parseAddr(text: []const u8) ?Addr {
     return out;
 }
 
-/// The addresses of a host word, in the order to try. This is the one
-/// name lookup of the interpreter. It reads a literal address, the
-/// name `localhost`, and the hosts file of the system. It sends no
-/// query to a name server yet, so another name gives no address.
+/// The addresses of a host word, in the order to try: the first step of
+/// a name lookup. It reads a literal address, the name `localhost`,
+/// and the hosts file of the system. It sends no query to a name
+/// server: `sock.zig` calls `dns.zig` after its policy check.
 pub fn resolve(a: std.mem.Allocator, host: []const u8, out: *std.ArrayList(Addr)) std.mem.Allocator.Error!void {
     if (comptime is_win) return win.resolve(a, host, out);
     if (comptime is_wasi) return wasi.resolve(a, host, out);

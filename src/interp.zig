@@ -1079,6 +1079,12 @@ pub const Interp = struct {
     events: ?*@import("event.zig").State = null,
     /// The network policy of `socket`. The embedder sets it.
     net: @import("sock.zig").Policy = .loopback,
+    /// The name servers of the DNS client of `socket` (`dns.zig`), with
+    /// their ports. Null: the servers of the system. The embedder sets
+    /// it on the root interpreter; a script cannot change it.
+    dns_servers: ?[]const @import("sys.zig").Addr = null,
+    /// The longest time of one DNS lookup, in milliseconds.
+    dns_timeout_ms: u32 = 5000,
     /// The value of `encoding system` and of `encoding dirs`.
     sys_encoding: []const u8 = "utf-8",
     enc_dirs: Value = Value.empty,

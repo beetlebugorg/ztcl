@@ -1,0 +1,293 @@
+//! Tests of the DNS client of `socket` (ztcl#1279) with a name server on
+//! loopback: the records, the network policy before and after a query,
+//! and the answers that try to get past the policy. No test sends a
+//! packet off the machine.
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const builtin = @import("builtin");
+const tcl = @import("ztcl.zig");
+const sys = tcl.sys;
+const dns = tcl.dns;
+const t = std.testing;
+const ev = @import("testkit.zig").eval;
+
+const on = sys.supported and (builtin.os.tag == .linux or builtin.os.tag.isDarwin() or builtin.os.tag == .windows);
+
+/// The records of the test server, by name.
+const Rec = struct { name: []const u8, kind: u16, a4: ?[4]u8 = null, a6: ?[16]u8 = null, cname: ?[]const u8 = null };
+const records = [_]Rec{
+    .{ .name = "a.example.test", .kind = dns.type_a, .a4 = .{ 192, 0, 2, 10 } },
+    .{ .name = "a.example.test", .kind = dns.type_aaaa, .a6 = .{ 0x20, 0x01, 0x0d, 0xb8 } ++ @as([11]u8, @splat(0)) ++ [_]u8{0x10} },
+    .{ .name = "c.example.test", .kind = dns.type_cname, .cname = "a.example.test" },
+    .{ .name = "here.example.test", .kind = dns.type_a, .a4 = .{ 127, 0, 0, 1 } },
+    .{ .name = "meta.example.test", .kind = dns.type_a, .a4 = .{ 169, 254, 169, 254 } },
+    .{ .name = "mix.example.test", .kind = dns.type_a, .a4 = .{ 10, 1, 2, 3 } },
+    .{ .name = "mix.example.test", .kind = dns.type_a, .a4 = .{ 192, 168, 0, 9 } },
+    .{ .name = "v6loop.example.test", .kind = dns.type_aaaa, .a6 = @as([15]u8, @splat(0)) ++ [_]u8{1} },
+};
+
+const Server = struct {
+    fd: sys.Fd,
+    addr: sys.Addr,
+    stop: std.atomic.Value(bool) = .init(false),
+    queries: std.atomic.Value(u32) = .init(0),
+    thread: ?std.Thread = null,
+
+    fn start(s: *Server) !void {
+        var lo = sys.parseAddr("127.0.0.1").?;
+        s.fd = switch (sys.udpBind(lo)) {
+            .fd => |x| x,
+            .err => return error.SkipZigTest,
+        };
+        lo.port = sys.sockName(s.fd).?.port;
+        s.addr = lo;
+        s.thread = try std.Thread.spawn(.{}, loop, .{s});
+    }
+
+    fn end(s: *Server) void {
+        s.stop.store(true, .release);
+        if (s.thread) |th| th.join();
+        sys.close(s.fd);
+    }
+
+    fn loop(s: *Server) void {
+        var buf: [512]u8 = undefined;
+        var out: [1232]u8 = undefined;
+        while (!s.stop.load(.acquire)) {
+            var wants = [_]sys.Want{.{ .fd = s.fd, .read = true }};
+            sys.poll(std.heap.page_allocator, &wants, 50);
+            if (!wants[0].can_read) continue;
+            const n, const from = sys.recvFrom(s.fd, &buf) orelse continue;
+            _ = s.queries.fetchAdd(1, .monotonic);
+            const msg = buf[0..n];
+            var name: dns.NameBuf = .{};
+            const qend = dns.readName(msg, 12, &name) orelse continue;
+            if (qend + 4 > n) continue;
+            const qtype = std.mem.readInt(u16, msg[qend..][0..2], .big);
+            const q = name.slice();
+            if (std.mem.eql(u8, q, "slow.example.test")) continue;
+            if (std.mem.eql(u8, q, "wrongid.example.test")) {
+                // First a reply with another id, then the real one.
+                var bad = reply(&out, msg[0 .. qend + 4], q, qtype, 0);
+                bad[0] ^= 0xff;
+                _ = sys.sendTo(s.fd, bad, from);
+            }
+            const rcode: u16 = if (std.mem.eql(u8, q, "gone.example.test")) 3 else 0;
+            if (std.mem.eql(u8, q, "ptrloop.example.test")) {
+                const r = loopReply(&out, msg[0 .. qend + 4]);
+                _ = sys.sendTo(s.fd, r, from);
+                continue;
+            }
+            _ = sys.sendTo(s.fd, reply(&out, msg[0 .. qend + 4], q, qtype, rcode), from);
+        }
+    }
+
+    /// The reply: the question, then the CNAME and the records of the
+    /// name. The owner of each record is a pointer to the question.
+    fn reply(out: []u8, question: []const u8, q: []const u8, qtype: u16, rcode: u16) []u8 {
+        @memcpy(out[0..question.len], question);
+        std.mem.writeInt(u16, out[2..4], 0x8180 | rcode, .big);
+        var w = question.len;
+        var count: u16 = 0;
+        var cur = q;
+        for (records) |r| {
+            if (r.kind == dns.type_cname and std.mem.eql(u8, r.name, cur)) {
+                w += record(out[w..], 0xc00c, dns.type_cname, &.{});
+                // The data of the CNAME: the target in labels.
+                const len_at = w - 2;
+                const data_at = w;
+                var labels = std.mem.splitScalar(u8, r.cname.?, '.');
+                while (labels.next()) |l| {
+                    out[w] = @intCast(l.len);
+                    @memcpy(out[w + 1 ..][0..l.len], l);
+                    w += 1 + l.len;
+                }
+                out[w] = 0;
+                w += 1;
+                std.mem.writeInt(u16, out[len_at..][0..2], @intCast(w - data_at), .big);
+                count += 1;
+                cur = r.cname.?;
+                // The records of the target follow with its full name.
+                for (records) |x| {
+                    if (!std.mem.eql(u8, x.name, cur) or x.kind != qtype) continue;
+                    var lab = std.mem.splitScalar(u8, cur, '.');
+                    while (lab.next()) |l| {
+                        out[w] = @intCast(l.len);
+                        @memcpy(out[w + 1 ..][0..l.len], l);
+                        w += 1 + l.len;
+                    }
+                    out[w] = 0;
+                    w += 1;
+                    w += recordTail(out[w..], x);
+                    count += 1;
+                }
+                break;
+            }
+        }
+        if (std.mem.eql(u8, cur, q)) {
+            for (records) |r| {
+                if (!std.mem.eql(u8, r.name, q) or r.kind != qtype) continue;
+                std.mem.writeInt(u16, out[w..][0..2], 0xc00c, .big);
+                w += 2;
+                w += recordTail(out[w..], r);
+                count += 1;
+            }
+        }
+        std.mem.writeInt(u16, out[6..8], count, .big);
+        return out[0..w];
+    }
+
+    /// A record with a pointer owner and an empty data part.
+    fn record(out: []u8, owner: u16, kind: u16, data: []const u8) usize {
+        std.mem.writeInt(u16, out[0..2], owner, .big);
+        std.mem.writeInt(u16, out[2..4], kind, .big);
+        std.mem.writeInt(u16, out[4..6], 1, .big);
+        std.mem.writeInt(u32, out[6..10], 60, .big);
+        std.mem.writeInt(u16, out[10..12], @intCast(data.len), .big);
+        @memcpy(out[12..][0..data.len], data);
+        return 12 + data.len;
+    }
+
+    /// The type, class, TTL, and data of an address record.
+    fn recordTail(out: []u8, r: Rec) usize {
+        const data: []const u8 = if (r.a4) |*x| x else &r.a6.?;
+        std.mem.writeInt(u16, out[0..2], r.kind, .big);
+        std.mem.writeInt(u16, out[2..4], 1, .big);
+        std.mem.writeInt(u32, out[4..8], 60, .big);
+        std.mem.writeInt(u16, out[8..10], @intCast(data.len), .big);
+        @memcpy(out[10..][0..data.len], data);
+        return 10 + data.len;
+    }
+
+    /// An answer whose record owner is a pointer to itself.
+    fn loopReply(out: []u8, question: []const u8) []u8 {
+        @memcpy(out[0..question.len], question);
+        std.mem.writeInt(u16, out[2..4], 0x8180, .big);
+        std.mem.writeInt(u16, out[6..8], 1, .big);
+        const at: u16 = @intCast(question.len);
+        const w = question.len + record(out[question.len..], 0xc000 | at, dns.type_a, &.{ 192, 0, 2, 1 });
+        return out[0..w];
+    }
+};
+
+fn testInterp(it: *tcl.Interp, s: *const Server, policy: []const u8) !void {
+    try it.init(t.allocator);
+    try it.allow(@backingInt(tcl.interp.Capability.socket) | @backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.event));
+    it.net = (try tcl.sock.parsePolicy(it.alloc(), policy)).?;
+    const list = try it.alloc().alloc(sys.Addr, 1);
+    list[0] = s.addr;
+    it.dns_servers = list;
+    it.dns_timeout_ms = 1500;
+}
+
+test "dns: the client reads A, AAAA, a CNAME chain, and a missing name" {
+    if (!on) return error.SkipZigTest;
+    var s: Server = undefined;
+    s = .{ .fd = undefined, .addr = undefined };
+    try s.start();
+    defer s.end();
+    const a = t.allocator;
+    var out: std.ArrayList(sys.Addr) = .empty;
+    defer out.deinit(a);
+    try t.expectEqual(dns.Lookup.found, try dns.lookup(a, &.{s.addr}, "a.example.test", 2000, &out));
+    try t.expectEqual(@as(usize, 2), out.items.len);
+    try t.expectEqualSlices(u8, &.{ 192, 0, 2, 10 }, out.items[0].bytes[0..4]);
+    try t.expect(out.items[1].v6 and out.items[1].bytes[15] == 0x10);
+    out.clearRetainingCapacity();
+    try t.expectEqual(dns.Lookup.found, try dns.lookup(a, &.{s.addr}, "C.Example.Test", 2000, &out));
+    try t.expectEqual(@as(usize, 2), out.items.len);
+    out.clearRetainingCapacity();
+    try t.expectEqual(dns.Lookup.no_name, try dns.lookup(a, &.{s.addr}, "gone.example.test", 2000, &out));
+    // A reply with another id is dropped, and the real one counts.
+    try t.expectEqual(dns.Lookup.found, try dns.lookup(a, &.{s.addr}, "wrongid.example.test", 2000, &out));
+    // A compression pointer that loops is a bad answer: no address.
+    out.clearRetainingCapacity();
+    try t.expectEqual(dns.Lookup.timeout, try dns.lookup(a, &.{s.addr}, "ptrloop.example.test", 300, &out));
+    try t.expectEqual(@as(usize, 0), out.items.len);
+    try t.expectEqual(dns.Lookup.timeout, try dns.lookup(a, &.{s.addr}, "slow.example.test", 300, &out));
+    try t.expectEqual(dns.Lookup.no_server, try dns.lookup(a, &.{}, "a.example.test", 300, &out));
+}
+
+test "dns: the policy loopback sends no query, and allow queries only the names of its host rules" {
+    if (!on) return error.SkipZigTest;
+    var s: Server = undefined;
+    s = .{ .fd = undefined, .addr = undefined };
+    try s.start();
+    defer s.end();
+    {
+        var it: tcl.Interp = undefined;
+        try testInterp(&it, &s, "loopback");
+        defer it.deinit();
+        try t.expectEqualStrings("{couldn't open socket: the network policy loopback allows no DNS lookup of \"a.example.test\"} {ZTCL NET DENIED}", try ev(&it, "catch {socket a.example.test 80} m o; list $m [dict get $o -errorcode]"));
+        // A literal address and localhost need no query.
+        try t.expectEqualStrings("1", try ev(&it, "catch {socket localhost 1}"));
+    }
+    try t.expectEqual(@as(u32, 0), s.queries.load(.monotonic));
+    {
+        var it: tcl.Interp = undefined;
+        try testInterp(&it, &s, "allow=*.example.test:443");
+        defer it.deinit();
+        // No host rule for the name, or not for the port: no query.
+        try t.expectEqualStrings("ZTCL NET DENIED", try ev(&it, "catch {socket a.other.test 443} m o; dict get $o -errorcode"));
+        try t.expectEqualStrings("ZTCL NET DENIED", try ev(&it, "catch {socket a.example.test 80} m o; dict get $o -errorcode"));
+    }
+    try t.expectEqual(@as(u32, 0), s.queries.load(.monotonic));
+}
+
+test "dns: an answer for a name of a host rule cannot point at this machine or its network" {
+    if (!on) return error.SkipZigTest;
+    var s: Server = undefined;
+    s = .{ .fd = undefined, .addr = undefined };
+    try s.start();
+    defer s.end();
+    var it: tcl.Interp = undefined;
+    try testInterp(&it, &s, "allow=*.example.test:1-65535");
+    defer it.deinit();
+    // DNS rebinding: loopback, the metadata address, a private address.
+    for ([_][]const u8{ "here", "meta", "v6loop" }) |n| {
+        const script = try std.fmt.allocPrint(it.alloc(), "catch {{socket {s}.example.test 80}} m o; list $m [dict get $o -errorcode]", .{n});
+        const want = try std.fmt.allocPrint(it.alloc(), "{{couldn't open socket: the network policy does not allow the host \"{s}.example.test\"}} {{ZTCL NET DENIED}}", .{n});
+        try t.expectEqualStrings(want, try ev(&it, script));
+    }
+    // Two private addresses: no address is left.
+    try t.expectEqualStrings("ZTCL NET DENIED", try ev(&it, "catch {socket mix.example.test 80} m o; dict get $o -errorcode"));
+    // The missing name and the timeout have their own errors.
+    try t.expectEqualStrings("POSIX ENOENT {host is unknown}", try ev(&it, "catch {socket gone.example.test 80} m o; dict get $o -errorcode"));
+    try t.expectEqualStrings("couldn't open socket: the DNS lookup of \"slow.example.test\" timed out", try ev(&it, "catch {socket slow.example.test 80} m; set m"));
+}
+
+test "dns: an address rule lets a name of a host rule reach this machine" {
+    if (!on) return error.SkipZigTest;
+    var s: Server = undefined;
+    s = .{ .fd = undefined, .addr = undefined };
+    try s.start();
+    defer s.end();
+    var it: tcl.Interp = undefined;
+    try testInterp(&it, &s, "allow=here.example.test,127.0.0.1");
+    defer it.deinit();
+    // here.example.test is 127.0.0.1: the connection goes to a server of
+    // the test.
+    const got = try ev(&it,
+        \\set srv [socket -server {apply {{c a p} {close $c}}} -myaddr 127.0.0.1 0]
+        \\set c [socket here.example.test [lindex [fconfigure $srv -sockname] 2]]
+        \\set peer [lindex [fconfigure $c -peername] 0]
+        \\close $c; close $srv
+        \\set peer
+    );
+    try t.expectEqualStrings("127.0.0.1", got);
+    try t.expect(s.queries.load(.monotonic) >= 1);
+}
+
+test "dns: the policy keeps the local addresses of a DNS answer apart" {
+    const sock = tcl.sock;
+    for ([_][]const u8{ "127.0.0.1", "10.0.0.1", "172.16.0.1", "172.31.255.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "::1", "::", "fc00::1", "fd12::1", "fe80::1", "ff02::1", "::ffff:7f00:1", "::ffff:a00:1" }) |x| {
+        if (!sock.isLocal(sys.parseAddr(x).?)) {
+            std.debug.print("not local: {s}\n", .{x});
+            return error.TestUnexpectedResult;
+        }
+    }
+    for ([_][]const u8{ "192.0.2.1", "8.8.8.8", "172.32.0.1", "100.128.0.1", "2001:db8::1", "::ffff:c000:201" }) |x| {
+        try t.expect(!sock.isLocal(sys.parseAddr(x).?));
+    }
+}
