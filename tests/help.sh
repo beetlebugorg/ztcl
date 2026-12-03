@@ -22,22 +22,22 @@ first_of() {
     init) echo "usage: ztcl init ?--library? ?--tcl 8.6|9.1? ?--force? NAME|PATH" ;;
     run) echo "usage: ztcl run ?--allow LIST? ?ARG ...?" ;;
     test) echo "usage: ztcl test ?FILE ...?" ;;
-    build) echo "usage: ztcl build [--target T] [--runtime FILE] [--allow LIST] [--root PATH] [--no-jit] [--aot] [--threads N]..." ;;
-    compile) echo "usage: ztcl compile --wasm [--no-inline] [--runtime FILE] [--record FILE]... -o OUT [SCRIPT]..." ;;
+    build) echo "usage: ztcl build ?--target T? ?--runtime FILE? ?--allow LIST? ?--root PATH? ?--no-jit? ?--aot? ?--threads N ...?" ;;
+    compile) echo "usage: ztcl compile --wasm ?--no-inline? ?--runtime FILE? ?--record FILE ...? -o OUT ?SCRIPT ...?" ;;
     bench) echo "usage: ztcl bench ?runner flags? ?-run PATTERN? ?-count N? ?-time DURATION? ?-json? ?-compare OLD.json? ?FILE ...?" ;;
     debug) echo "Use: ztcl debug [options] [runner options] script.tcl" ;;
-    top) echo "usage: ztcl top [--once | --json] [--ascii] PID|ADDRESS" ;;
+    top) echo "usage: ztcl top ?--once | --json? ?--ascii? PID|ADDRESS" ;;
     code) echo "usage: ztcl code 'SCRIPT'         run the script and print each result" ;;
     esac
 }
 for flag in --help -h; do
     out="$("$ztcl" $flag)"; code=$?
     check "$flag status" "$code" "0"
-    check "$flag first line" "$(printf '%s\n' "$out" | head -1)" "usage: ztcl [flags] script.tcl [flags] [script.tcl ...]"
+    check "$flag first line" "$(printf '%s\n' "$out" | head -1)" "usage: ztcl ?flags? script.tcl ?flags? ?script.tcl ...?"
     case "$out" in *"--allow LIST"*"--help, -h"*"Docs: https://"*) echo "ok: $flag prints the flags and the link" ;; *) echo "FAIL: $flag does not print the flags: $out"; fail=1 ;; esac
     out="$("$ztcl" --allow clock $flag)"; code=$?
     check "$flag after a flag, status" "$code" "0"
-    check "$flag after a flag, first line" "$(printf '%s\n' "$out" | head -1)" "usage: ztcl [flags] script.tcl [flags] [script.tcl ...]"
+    check "$flag after a flag, first line" "$(printf '%s\n' "$out" | head -1)" "usage: ztcl ?flags? script.tcl ?flags? ?script.tcl ...?"
     for sub in version env bug init run test build compile bench debug top code; do
         out="$("$ztcl" $sub $flag)"; code=$?
         check "$sub $flag status" "$code" "0"
@@ -48,7 +48,7 @@ done
 out="$("$ztcl" --nosuchflag 2>&1)"; code=$?
 check "unknown flag status" "$code" "2"
 check "unknown flag first line" "$(printf '%s\n' "$out" | head -1)" "ztcl: unknown flag --nosuchflag"
-case "$out" in *"usage: ztcl [flags] script.tcl"*) echo "ok: an unknown flag prints the usage" ;; *) echo "FAIL: an unknown flag prints no usage"; fail=1 ;; esac
+case "$out" in *"usage: ztcl ?flags? script.tcl"*) echo "ok: an unknown flag prints the usage" ;; *) echo "FAIL: an unknown flag prints no usage"; fail=1 ;; esac
 out="$("$ztcl" --mem 2>&1)"; code=$?
 check "flag with no value, status" "$code" "2"
 check "flag with no value, text" "$out" "ztcl: --mem needs a value"

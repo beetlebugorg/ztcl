@@ -13,7 +13,7 @@ const std = @import("std");
 const limitflags = @import("../limitflags.zig");
 
 pub const main =
-    \\usage: ztcl [flags] script.tcl [flags] [script.tcl ...]
+    \\usage: ztcl ?flags? script.tcl ?flags? ?script.tcl ...?
     \\       ztcl --tclsh [flags] script.tcl [arguments]   the words after the script are its arguments
     \\       ztcl version                                  the version (also --version)
     \\       ztcl init [--library] NAME|PATH               write a new project

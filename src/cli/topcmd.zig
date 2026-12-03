@@ -25,7 +25,7 @@ const observe = @import("../observe.zig");
 const localsock = @import("../localsock.zig");
 
 pub const usage =
-    \\usage: ztcl top [--once | --json] [--ascii] PID|ADDRESS
+    \\usage: ztcl top ?--once | --json? ?--ascii? PID|ADDRESS
     \\The threads of a program that runs with --observe: their state, compute
     \\units, memory, procs, and WebAssembly instances. On a terminal, a panel
     \\with keys (? lists them); else one table. PID is the process of the

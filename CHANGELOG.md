@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The usage lines of `ztcl`:** the runner, `build`, `compile`, and `top` write each optional part as `?...?`, as the other usage lines do (ztcl#1379).
 ## v1.0.0-beta.9 (2026-12-04)
 
 Host names in `socket`, `interp limit`, a crypto module, the first parts of a cloud client, `thread::create -stack`, three fixes of `lsort`, and smaller WebAssembly libraries.
