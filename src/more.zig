@@ -470,12 +470,13 @@ pub fn cmdLsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (ctx.err) |e| return e;
     const perm: ?[]const u32 = if (sorted == .perm) sorted.perm else null;
     var out: std.ArrayList(Value) = .empty;
-    try out.ensureTotalCapacity(it.alloc(), if (indices) keys.len else items.len);
+    try out.ensureTotalCapacity(it.alloc(), items.len);
     for (0..keys.len) |i| {
         const k = if (perm) |p| keys[p[i]] else keys[i];
         if (unique and i + 1 < keys.len and ctx.order(k, if (perm) |p| keys[p[i + 1]] else keys[i + 1]) == .eq) continue;
         if (indices) {
-            out.appendAssumeCapacity(.{ .int = @intCast(k.pos * stride) });
+            const base = k.pos * stride;
+            for (0..stride) |j| out.appendAssumeCapacity(.{ .int = @intCast(base + j) });
         } else out.appendSliceAssumeCapacity(items[k.pos * stride ..][0..stride]);
     }
     if (ctx.err) |e| return e;
