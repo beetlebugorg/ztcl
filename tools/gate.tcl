@@ -131,7 +131,7 @@ proc gate::checks {} {
         strip           {}      {tests/strip.sh}
         targets         {}      {sh tests/targets.sh}
         cext            tclsh8.6 {%C zig build install test-cext-native -Dcext=true -p %L/cext && TCLSH=tclsh8.6 tools/cext/check.sh %L/cext/bin/ztcl && python3 -I tools/cext/coverage.py --check}
-        libztcl         tclsh8.6 {%C zig build libztcl && TCLSH=tclsh8.6 tools/libztcl/check.sh && TCLSH=tclsh8.6 tools/libztcl/tclsh.sh && zig build libztcl --prefix %L/kit && TCLSH=tclsh8.6 tools/libztcl/kit.sh %L/kit zig-out/bin/ztcl}
+        libztcl         tclsh8.6 {%C zig build install -Dcext=true -p %L/kit-ztcl && %C zig build libztcl && TCLSH=tclsh8.6 tools/libztcl/check.sh && TCLSH=tclsh8.6 tools/libztcl/tclsh.sh && zig build libztcl --prefix %L/kit && TCLSH=tclsh8.6 tools/libztcl/kit.sh %L/kit %L/kit-ztcl/bin/ztcl}
         wasm-engine     {}      {%C zig build wasm-fuzz -- -seed 1 -count 300 && tests/wasm/run.sh}
         wasm-spec       wasm-tools {sh tests/wasm-spec.sh %L/wasm-spec}
         cext-engine     tclsh8.6 {%C zig build cext-stubs && TCLSH=tclsh8.6 tools/cext/engine-check.sh}
