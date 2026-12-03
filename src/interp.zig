@@ -1025,8 +1025,10 @@ pub const Interp = struct {
     ns_gone: std.StringHashMapUnmanaged(u64) = .empty,
     ns_deletes: u64 = 0,
     coro_stacks: std.ArrayList([]u8) = .empty,
-    /// The size of a new chunk of the word stack, in values.
-    word_chunk: usize = chunk_size,
+    /// The size of a new chunk of the word stack, in values. The first
+    /// chunk is small, and each new chunk doubles up to `chunk_size`, so
+    /// an idle interpreter holds little memory (ztcl#1276).
+    word_chunk: usize = first_chunk,
     /// The command of a pending `tailcall`.
     tail_words: ?[]const Value = null,
     /// The address of the words of a call of `dict` or `lset` whose
@@ -1241,6 +1243,7 @@ pub const Interp = struct {
     pub const SliceKey = struct { ptr: usize, len: usize };
     pub const lambda_list_bit: usize = 1 << (@bitSizeOf(usize) - 1);
     const chunk_size = 16 * 1024;
+    const first_chunk = 256;
 
     /// Makes an interpreter with the core commands. Call `deinit` to
     /// free all its memory. The interpreter must not move after `init`.
@@ -2567,6 +2570,7 @@ pub const Interp = struct {
             if (it.chunks.items.len != 0) it.chunk += 1;
             if (it.chunk >= it.chunks.items.len) {
                 try it.chunks.append(it.alloc(), try it.alloc().alloc(Value, @max(it.word_chunk, n)));
+                it.word_chunk = @min(it.word_chunk * 2, @max(it.word_chunk, chunk_size));
             } else if (it.chunks.items[it.chunk].len < n) {
                 it.chunks.items[it.chunk] = try it.alloc().alloc(Value, n);
             }
