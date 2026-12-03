@@ -13,6 +13,9 @@
 #   --cap SIZE      the memory cap of a heavy step (default 8G; `none` for no cap)
 #   --python PATH   the Python of the site build, with markdown-it-py
 #                   (default python3)
+#   --chrome PATH   the Chrome or Chromium of the checks in a browser
+#                   (default: $CHROME, or the first of google-chrome,
+#                   chromium, and chromium-browser on the PATH)
 #   --stop          stop at the first failed check
 #   --timeout SECS  the time limit of a check with no limit of its own
 #                   (default 3600)
@@ -36,8 +39,12 @@
 # The last line is `gate: N ok, N failed, N skipped`, and the exit status
 # is 1 when a check failed. A check that needs a program that the machine
 # does not have (node, python with markdown-it-py, wasm-tools, perf with a
-# counter of instructions) is a skip,
+# counter of instructions, Chrome, Linux) is a skip,
 # and the last line names it, so a skip is never silent.
+#
+# docs/dev/ci-steps.tsv names the check of the gate for each step of CI,
+# or why the gate cannot run it; the check ci-steps fails when a step of
+# CI has no row there (ztcl#1289).
 #
 # Run it with the runner under the name `tclsh`, as above. A program of
 # `exec` gets no variable of the environment from `ztcl`, and the tools
@@ -53,6 +60,7 @@ namespace eval gate {
     variable logs gate-logs
     variable cap 8G
     variable python python3
+    variable chrome ""
     variable only {}
     variable skip {}
     variable stop 0
@@ -73,7 +81,10 @@ namespace eval gate {
 
 # The checks: name, a word for what it needs (or {}), and the command.
 # %L is the folder of the logs, %P the Python, %Z the runner as a tool,
-# and %C the prefix of the memory cap.
+# %C the prefix of the memory cap, and %B the browser. The word of what a
+# check needs is `linux`, `chrome`, `markdown`, `perf`, or the name of a
+# program on the PATH. cext-wasm is last: it builds zig-out/lib/ztcl-host.wasm
+# with C packages.
 proc gate::checks {} {
     set z {zig-out/bin/ztcl --allow file,channels,exec --tclsh}
     return [string map [list %Z $z] {
@@ -83,10 +94,11 @@ proc gate::checks {} {
         unit-gc         {}      {%C zig build test -Dgc-precise=true}
         unit-nojit      {}      {%C zig build test -Djit=false}
         ref-coverage    {}      {%Z tools/ref-coverage.tcl zig-out/bin/ztcl}
-        doc-examples    {}      {%Z tools/doc-examples.tcl zig-out/bin/ztcl --reference}
+        doc-examples    {}      {%Z tools/doc-examples.tcl zig-out/bin/ztcl --reference docs/modules/vt.md docs/modules/watch.md docs/modules/device.md docs/modules/location.md docs/modules/motion.md docs/i18n.md docs/debug/slow.md docs/learn/*.md}
         doc-coverage    {}      {%Z tools/doc-coverage.tcl zig-out/bin/ztcl}
         shell-table     {}      {%Z tools/reference.tcl shell-table | diff - src/shell/reference.txt}
         refdoc-lint     {}      {zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl lint}
+        refdoc-selftest {}      {zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl selftest}
         cli-doc         {}      {zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/cli-doc.tcl zig-out/bin/ztcl | diff - docs/cli.md}
         wit-doc         {}      {zig-out/bin/ztcl --allow file,channels --tclsh tools/wit-doc.tcl --check}
         help            {}      {sh tests/help.sh "$PWD/zig-out/bin/ztcl"}
@@ -95,10 +107,40 @@ proc gate::checks {} {
         observe-tui     {}      {zig-out/bin/ztcl --allow file,channels,exec,event,clock --tclsh tools/observe-tui.tcl "$PWD/zig-out/bin/ztcl"}
         shell-tui       {}      {zig-out/bin/ztcl --allow exec,channels,file,clock,env,event --tclsh tools/shell-tui.tcl "$PWD/zig-out/bin/ztcl"}
         allow-tui       {}      {zig-out/bin/ztcl --allow exec,channels,file,clock,env,event --tclsh tools/allow-tui.tcl "$PWD/zig-out/bin/ztcl"}
+        ci-steps        {}      {zig-out/bin/ztcl --allow file,channels --tclsh tools/ci-steps.tcl check}
+        modmap          {}      {zig test tools/modmap.zig && zig run tools/modmap.zig -- --only summary,areas,cycles > %L/modmap.md}
+        script          {}      {test "$(zig-out/bin/ztcl bench/sum.tcl)" = 499999500000 && printf 'puts hello\n' > %L/h.tcl && test "$({ echo first; zig-out/bin/ztcl %L/h.tcl; echo last; } | tr '\n' ' ')" = "first hello last "}
+        jit-probe       {}      {%C zig build jit-probe}
+        jit-bss         linux   {size -A zig-out/bin/ztcl | awk '$1 == ".bss.ztcl_jit" {s = $2} END {print ".bss.ztcl_jit", s + 0; exit !(s >= 268435456)}'}
+        aot-check       {}      {%C tools/aot-check.sh}
+        aot-build       {}      {%C zig build -Daot-region --prefix %L/aot && tools/aot-build.sh %L/aot/bin/ztcl $(ls tests/jit/*.tcl | grep -v -e /depth.tcl -e /direct_call.tcl)}
+        tclsh-names     {}      {sh tests/tclsh-names.sh}
+        stderr          {}      {sh tests/stderr.sh}
+        image-writers   mksquashfs {tests/image-writers.sh}
+        ztinit          linux   {tests/ztinit.sh}
+        typeset         {}      {%Z tools/doc-examples.tcl zig-out/bin/ztcl docs/modules/typeset.md && tests/typeset.sh zig-out/bin/ztcl}
+        usecases        {}      {tests/usecases.sh zig-out/bin/ztcl}
+        markdown-spec   {}      {tools/markdown-spec.sh && %C zig build markdown-fuzz -- --count 50000}
+        project         {}      {tests/project.sh zig-out/bin/ztcl}
+        debug-examples  {}      {tests/debug-examples.sh zig-out/bin/ztcl}
+        tls-wycheproof  {}      {%C zig build tls-wycheproof -Doptimize=ReleaseSafe -- "$(tools/fetch-wycheproof.sh)"}
+        tls-x509        {}      {%C zig build tls-x509-test -Doptimize=ReleaseSafe -- "$(tools/fetch-x509-limbo.sh)" && %C zig build x509-fuzz -- --seconds 60}
+        virtio-fuzz     linux   {%C zig build virtio-fuzz -- --seconds 30}
+        tls-interop     openssl {tools/tls-interop.sh --quick client}
+        build-native    {}      {%C zig build install runtimes && sh tests/build-native.sh %L/app}
+        strip           {}      {tests/strip.sh}
+        targets         {}      {sh tests/targets.sh}
+        cext            tclsh8.6 {%C zig build install test-cext-native -Dcext=true -p %L/cext && TCLSH=tclsh8.6 tools/cext/check.sh %L/cext/bin/ztcl && python3 -I tools/cext/coverage.py --check}
+        libztcl         tclsh8.6 {%C zig build libztcl && TCLSH=tclsh8.6 tools/libztcl/check.sh && TCLSH=tclsh8.6 tools/libztcl/tclsh.sh && zig build libztcl --prefix %L/kit && TCLSH=tclsh8.6 tools/libztcl/kit.sh %L/kit zig-out/bin/ztcl}
+        wasm-engine     {}      {%C zig build wasm-fuzz -- -seed 1 -count 300 && tests/wasm/run.sh}
+        wasm-spec       wasm-tools {sh tests/wasm-spec.sh %L/wasm-spec}
+        cext-engine     tclsh8.6 {%C zig build cext-stubs && TCLSH=tclsh8.6 tools/cext/engine-check.sh}
+        device-examples cargo   {sh tests/device-examples.sh %L/device}
         suite-runner    {}      {%C zig build -Doptimize=ReleaseSafe suite-runner}
         suite-8.6       {}      {%C tools/suite.sh -a -r "$PWD/zig-out/bin/ztcl-suite" -o %L/suite-8.6.tsv}
         suite-8.6-jit   {}      {%C tools/suite.sh -a -j -r "$PWD/zig-out/bin/ztcl-suite" -o %L/suite-8.6-jit.tsv}
         suite-9.1       {}      {%C tools/suite.sh -t core-9-1-0 -r "$PWD/zig-out/bin/ztcl-suite" -o %L/suite-9.1.tsv}
+        suite-nojit     {}      {%C tools/suite.sh -n -t core-8-6-16 -r "$PWD/zig-out/bin/ztcl-suite" | tee %L/suite-nojit.txt | tail -3 && awk '$1 == "total" { found = 1; ok = ($3 >= 19241) } END { exit !(found && ok) }' %L/suite-nojit.txt}
         suite-9.1-jit   {}      {%C tools/suite.sh -t core-9-1-0 -j -r "$PWD/zig-out/bin/ztcl-suite" -o %L/suite-9.1-jit.tsv}
         suite-check-8.6 {}      {%Z tools/suite-check.tcl %L/suite-8.6.tsv %L/suite-8.6-jit.tsv}
         suite-check-9.1 {}      {%Z tools/suite-check.tcl %L/suite-9.1.tsv %L/suite-9.1-jit.tsv docs/dev/suite-counts-9.tsv}
@@ -110,16 +152,32 @@ proc gate::checks {} {
         sqlite-fresh    {}      {%C sh tools/sqlite-fresh.sh}
         size            {}      {sh tools/size-gate.sh}
         check-targets   {}      {%C zig build check-targets}
-        wasm            {}      {%C zig build install wasm wasm-threads wasm-shell wasm-host}
+        wasm            {}      {%C zig build install wasm wasm-threads wasm-shell wasm-host enclave-core}
+        wasm-smoke      node    {node tools/wasm-smoke.mjs zig-out/lib/ztcl.wasm}
         wasm-host       node    {node tools/wasm-host.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm}
         wasm-web        node    {node tools/wasm-web.mjs zig-out/lib/ztcl.wasm}
         wasm-shell      node    {node tools/wasm-shell.mjs zig-out/lib/ztcl-shell.wasm}
+        wasm-typeset    node    {node tools/wasm-typeset.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-shell.wasm}
+        web-api         node    {node tools/web-api.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm}
+        web-groups      node    {node tools/web-groups.mjs zig-out/lib/ztcl-host.wasm}
+        web-demos       chrome  {node tools/web-demos.mjs "%B"}
+        wasm-threads    node    {node tools/wasm-threads.mjs node}
+        wasm-threads-browser chrome {CHROME="%B" node tools/wasm-threads.mjs browser}
+        npm             chrome  {node npm/build.mjs && CHROME="%B" node npm/test/run.mjs node browser cdn && (cd zig-out/npm && npm pack --dry-run)}
+        wasm-aot        node    {%C zig build install wasm wasm-aot && node tools/wasm-bundle.mjs zig-out/bin/ztcl zig-out/lib/ztcl.wasm && node tools/wasm-aot.mjs --quiet --sweep 4 tests/jit/*.tcl tests/mem/*.tcl bench/*.tcl && node tools/wasm-aot.mjs --quiet --gc-stress 7 tests/jit/*.tcl tests/mem/*.tcl && node tools/wasm-aot-suite.mjs && tools/wasm-aot-fuzz.sh -n 100 -k 2}
+        wasm-point      node    {%C zig build install point-rt wasm-simd && tools/point-wasm-diff.sh && %C zig build point-wasm-fuzz -- --count 300 && node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm}
         wasi            {}      {%C zig build -Dtarget=wasm32-wasi}
+        wasi-smoke      wasmtime {tools/wasi-smoke.sh}
         wit             wasm-tools {for d in wit wit/host wit/device; do wasm-tools component wit "$d" > /dev/null || exit 1; done}
+        wasi-bindings   wasm-tools {%C zig build witgen && git diff --exit-code src/wasi/p3.zig && %C zig build wasi-bindings && wasm-tools validate --features component-model,cm-async zig-out/bin/wasi-bindings.component.wasm}
+        wasi-p3         wasmtime {sh tests/wasi-p3.sh %L/wasi-p3}
+        wasi-component  wasm-tools {%C zig build wasi-component && wasm-tools validate --features component-model,cm-async zig-out/bin/ztcl.component.wasm && tools/wasi-component.sh}
         doc-style       {}      {python3 tools/doc-style.py}
         site            markdown {rm -rf %L/site && %P tools/build-docs.py %L/site && sh tests/site.sh %L/site}
+        docs-live       chrome  {node tools/docs-live.mjs %L/site "%B"}
         windows         {}      {rm -rf %L/windows && %C zig build -Dtarget=x86_64-windows -p %L/windows}
         pe-imports      {}      {python3 -I tools/pe-imports.py %L/windows/bin/ztcl.exe}
+        cext-wasm       tclsh8.6 {%C zig build cext-stubs wasm-host -Dcext-wasm=true && TCLSH=tclsh8.6 tools/cext/wasm-check.sh}
     }]
 }
 
@@ -129,8 +187,11 @@ proc gate::missing {need} {
     variable python
     switch -- $need {
         {} { return "" }
-        node - wasm-tools - tclsh8.6 {
-            if {[shell "command -v $need"]} { return "no $need on the PATH" }
+        linux {
+            if {$::tcl_platform(os) ne "Linux"} { return "needs Linux" }
+        }
+        chrome {
+            if {[chromePath] eq ""} { return "no Chrome: give --chrome PATH or set CHROME" }
         }
         markdown {
             if {[shell "$python -c 'import markdown_it'"]} { return "no markdown_it in $python" }
@@ -141,6 +202,21 @@ proc gate::missing {need} {
             if {[shell "command -v perf"]} { return "no counter of instructions: no perf on the PATH" }
             if {[shell "perf stat -x, -e instructions:u true 2>&1 | grep -q '^\[0-9\]'"]} { return "no counter of instructions: perf counts no instructions:u here" }
         }
+        default {
+            if {[shell "command -v $need"]} { return "no $need on the PATH" }
+        }
+    }
+    return ""
+}
+
+# The browser of the checks in Chrome: --chrome, $CHROME, or the first
+# Chrome or Chromium on the PATH. Gives "" when there is none.
+proc gate::chromePath {} {
+    variable chrome
+    if {$chrome ne ""} { return $chrome }
+    if {[info exists ::env(CHROME)] && $::env(CHROME) ne ""} { return $::env(CHROME) }
+    foreach b {google-chrome chromium chromium-browser} {
+        if {![catch {exec sh -c "command -v $b"} p]} { return $p }
     }
     return ""
 }
@@ -245,7 +321,7 @@ proc gate::run {name need command} {
         lappend results $name skip
         return 1
     }
-    set command [string map [list %L $logs %P $python %C [capPrefix]] $command]
+    set command [string map [list %L $logs %P $python %C [capPrefix] %B [chromePath]] $command]
     set log [file join $logs $name.log]
     set start [clock seconds]
     set limit $timeout
@@ -268,7 +344,7 @@ proc gate::run {name need command} {
 }
 
 proc gate::usage {} {
-    puts stderr "usage: gate.tcl ?--logs DIR? ?--list? ?--only A,B? ?--skip A,B? ?--cap SIZE|none? ?--python PATH? ?--stop? ?--timeout SECS?"
+    puts stderr "usage: gate.tcl ?--logs DIR? ?--list? ?--only A,B? ?--skip A,B? ?--cap SIZE|none? ?--python PATH? ?--chrome PATH? ?--stop? ?--timeout SECS?"
     return 2
 }
 
@@ -287,7 +363,7 @@ proc gate::main {argv} {
         switch -- $a {
             --list { set list 1 }
             --stop { set stop 1 }
-            --logs - --only - --skip - --cap - --python - --timeout {
+            --logs - --only - --skip - --cap - --python - --chrome - --timeout {
                 if {$i + 1 >= [llength $argv]} { return [usage] }
                 set v [lindex $argv [incr i]]
                 switch -- $a {
@@ -296,6 +372,7 @@ proc gate::main {argv} {
                     --skip { set skip [split $v ,] }
                     --cap { set cap $v }
                     --python { set python $v }
+                    --chrome { variable chrome; set chrome $v }
                     --timeout {
                         if {![string is integer -strict $v] || $v < 1} { return [usage] }
                         set timeout $v

@@ -57,12 +57,13 @@ The model has two aims: `main` stays correct, and the work goes in at a steady p
 5. The coordinator checks that the head of each PR did not move during the test.
 6. The coordinator rebases each PR on `main`, writes the test result in a comment, and merges by rebase.
 7. The workers continue to push during steps 2 to 6. A PR that arrives during a test goes into the next tree.
+8. After the merges, the coordinator reads the CI of `main` and of each other workflow on the new head. While one is red, no other PR merges, except the fix of the red.
 
 One test tree for several PRs is the key step. The gate runs one time for the set, and it also tests the PRs together.
 
 ## Rules of the coordinator
 
-- Test before each merge. A check that CI runs must also be in the local gate. The gate is `tools/gate.tcl`: one command runs each check on a tree and prints one line for each.
+- Test before each merge. A check that CI runs must also be in the local gate. The gate is `tools/gate.tcl`: one command runs each check on a tree and prints one line for each. `docs/dev/ci-steps.tsv` gives the check of the gate for each step of CI, or the reason that the gate cannot run it, and the check `ci-steps` of the gate fails when a step of CI has no row.
 - Build the docs site before the merge of each docs change.
 - Show a visual change to the owner before the merge.
 - Compare the head of a PR before and after the test.
