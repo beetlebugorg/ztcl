@@ -1104,7 +1104,8 @@ pub fn runCaught(it: *Interp, script: Error!*interp.Script) Error!Caught {
 /// `runCaught` for the body of a command with the words `argv`.
 /// With `site`, an error gets that command in its trace before the catch.
 fn runCaughtBody(it: *Interp, script: Error!*interp.Script, argv: []const Value, site: ?*Cmd) Error!Caught {
-    const depth = it.depth;
+    // The body can yield and resume from another level (ztcl#1321).
+    const depth = coro.ownDepth(it);
     const frame = it.frame;
     var c: Caught = .{};
     const r = if (script) |sc| it.evalBody(sc, argv, &.{}) else |e| e;
@@ -1151,7 +1152,7 @@ fn runCaughtBody(it: *Interp, script: Error!*interp.Script, argv: []const Value,
         c.error_stack = it.last_stack;
         c.during = it.last_during;
     }
-    std.debug.assert(it.depth == depth and it.frame == frame);
+    std.debug.assert(coro.ownDepth(it) == depth and it.frame == frame);
     it.error_line = 0;
     return c;
 }
