@@ -378,6 +378,7 @@ pub fn cmdLsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var ctx: SortCtx = .{ .it = it };
     var unique = false;
     var indices = false;
+    var nocase = false;
     var idx: []const Value = &.{};
     var stride: usize = 1;
     var has_stride = false;
@@ -386,12 +387,13 @@ pub fn cmdLsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     while (oi < last) : (oi += 1) {
         const s = try lsortOption(it, try it.str(argv[oi]));
         if (eql(s, "-ascii")) {
-            ctx.mode = .ascii;
+            ctx.mode = if (nocase) .nocase else .ascii;
         } else if (eql(s, "-integer")) {
             ctx.mode = .integer;
         } else if (eql(s, "-real")) {
             ctx.mode = .real;
         } else if (eql(s, "-nocase")) {
+            nocase = true;
             if (ctx.mode == .ascii) ctx.mode = .nocase;
         } else if (eql(s, "-dictionary")) {
             ctx.mode = .dictionary;
