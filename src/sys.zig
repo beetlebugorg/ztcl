@@ -97,6 +97,10 @@ const darwin = struct {
         return ret(c.close(fd));
     }
 
+    pub fn fsync(fd: i32) usize {
+        return ret(c.fsync(fd));
+    }
+
     pub fn open(path: [*:0]const u8, flags: O, mode: c.mode_t) usize {
         return ret(c.open(path, flags, mode));
     }
@@ -441,6 +445,32 @@ pub fn close(fd: Fd) void {
     if (comptime is_win) return win.close(fd);
     if (comptime is_wasi) return wasi.close(fd);
     _ = os.close(fd);
+}
+
+/// Flushes the data and the metadata of a file to the disk. macOS uses
+/// `F_FULLFSYNC`, and Windows uses `FlushFileBuffers`. Gives the error
+/// of a failure.
+pub fn syncFile(fd: Fd) ?Errno {
+    if (comptime is_win) return win.sync(fd);
+    if (comptime is_wasi) return wasi.sync(fd);
+    while (true) {
+        const rc = if (comptime on_mac) os.fcntl(fd, os.F.FULLFSYNC, 0) else os.fsync(fd);
+        const e = os.errno(rc);
+        if (e == .INTR) continue;
+        return if (e == .SUCCESS) null else e;
+    }
+}
+
+/// Flushes the data and the metadata of a folder to the disk. Gives the
+/// error of a failure.
+pub fn syncDir(fd: Fd) ?Errno {
+    if (comptime is_win) return win.sync(fd);
+    if (comptime is_wasi) return wasi.sync(fd);
+    while (true) {
+        const e = os.errno(os.fsync(fd));
+        if (e == .INTR) continue;
+        return if (e == .SUCCESS) null else e;
+    }
 }
 
 /// A pipe for `chan pipe`: the read end, then the write end. Null on

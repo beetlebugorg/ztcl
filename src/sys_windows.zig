@@ -100,6 +100,7 @@ extern "kernel32" fn GetHandleInformation(h: HANDLE, flags: *DWORD) callconv(.wi
 extern "kernel32" fn GetLastError() callconv(.winapi) DWORD;
 extern "kernel32" fn Sleep(ms: DWORD) callconv(.winapi) void;
 extern "kernel32" fn GetTickCount64() callconv(.winapi) u64;
+extern "kernel32" fn FlushFileBuffers(h: HANDLE) callconv(.winapi) BOOL;
 extern "kernel32" fn WaitForSingleObject(h: HANDLE, ms: DWORD) callconv(.winapi) DWORD;
 
 extern "ws2_32" fn WSAStartup(version: u16, data: *[512]u8) callconv(.winapi) i32;
@@ -444,6 +445,12 @@ pub fn close(fd: Fd) void {
     } else {
         _ = CloseHandle(handleOf(fd));
     }
+}
+
+pub fn sync(fd: Fd) ?E {
+    if (isSocket(fd)) return .INVAL;
+    if (FlushFileBuffers(handleOf(fd)) == 0) return @fromBackingInt(@intCast(GetLastError()));
+    return null;
 }
 
 pub fn setBlocking(fd: Fd, on: bool) void {

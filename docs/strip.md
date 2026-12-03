@@ -8,7 +8,7 @@ strip: building the runtime (regexp,oo,coroutine,binary,clock,...)
 strip: runtime 3086624 bytes, stripped 1236016 bytes (1850608 bytes less)
 strip: kept (on by default): jit
 strip: dropped (not used): regexp oo coroutine binary
-strip: dropped (the program has no capability): clock interp event launch exec socket thread vm meter notify watch registry credential folder keychain defaults
+strip: dropped (the program has no capability): clock interp event launch exec socket thread vm meter notify watch filesync registry credential folder keychain defaults
 strip: dropped (no package require): hello json vt probe disasm tls
 hello: 1236273 bytes (x86_64-linux runtime: 1236016 bytes, payload: 257 bytes)
 ```
@@ -25,7 +25,7 @@ A feature is a group of commands, a capability, a built-in module, or the JIT. `
 | `oo` | commands | `oo::*`, `self`, `next`, `nextto`, `my`, `info object`, `info class` |
 | `coroutine` | commands | `coroutine`, `yield`, `yieldto` |
 | `binary` | commands | `binary` |
-| `clock`, `interp`, `event`, `launch`, `exec`, `socket`, `thread`, `vm`, `meter`, `notify`, `watch`, `registry`, `credential`, `folder`, `keychain`, `defaults` | capability | The commands of the capability |
+| `clock`, `interp`, `event`, `launch`, `exec`, `socket`, `thread`, `vm`, `meter`, `notify`, `watch`, `filesync`, `registry`, `credential`, `folder`, `keychain`, `defaults` | capability | The commands of the capability |
 | `hello`, `json`, `vt`, `probe`, `disasm`, `tls` | module | The commands of the module |
 | `jit` | engine | The JIT compiler |
 

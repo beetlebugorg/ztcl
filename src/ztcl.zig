@@ -68,6 +68,7 @@ pub const markdown = @import("markdown/markdown.zig");
 pub const notify = @import("notify.zig");
 pub const watch = @import("watch.zig");
 pub const appdata = @import("appdata.zig");
+pub const filesync = @import("filesync.zig");
 pub const probe = @import("probe.zig");
 pub const debug = @import("debug.zig");
 pub const debugmcp = @import("debugmcp.zig");
@@ -195,6 +196,7 @@ test {
     _ = @import("pty_windows_tests.zig");
     _ = @import("watch_tests.zig");
     _ = @import("appdata_tests.zig");
+    _ = @import("filesync_tests.zig");
     _ = @import("probe_tests.zig");
     _ = @import("debug_tests.zig");
     _ = @import("meter_tests.zig");

@@ -1965,6 +1965,7 @@ pub const Interp = struct {
                 try @import("filecmd.zig").register(it);
                 if (comptime features.on("appdata")) try @import("appdata.zig").register(it);
                 if (comptime features.on("watch")) try @import("watch.zig").register(it);
+                if (comptime features.on("filesync")) try @import("filesync.zig").register(it);
             }
             const vfs_bits = @backingInt(Capability.embedded) | @backingInt(Capability.file);
             if (new & vfs_bits != 0) try @import("vfs.zig").register(it);
