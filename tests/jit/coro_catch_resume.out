@@ -1,0 +1,15 @@
+b1 0 1 1
+b2 boom {boom
+    while executing
+"error boom"}
+b3 6 6
+b4in inner
+b4out outer {outer
+    while executing
+"error outer"}
+b5 5
+b6 1 0
+b6 2 3
+done6
+b7 2 z 4
+end

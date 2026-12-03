@@ -66,6 +66,9 @@ pub const Coro = struct {
     saved: Saved,
     /// The depth of the frames of the coroutine.
     depth: u32 = 0,
+    /// The depth of the resumer during a run: the frames of the
+    /// coroutine count from it, and each resume can have its own.
+    base: u32 = 0,
     words: []const Value,
     /// A value that goes in or out at a switch.
     transfer: Value = Value.empty,
@@ -291,12 +294,20 @@ fn exchange(it: *Interp, s: *Saved) void {
     std.mem.swap(?*interp.Level, &it.levels, &s.levels);
 }
 
+/// The depth of `it` from the base of the running coroutine: a resume
+/// from another level moves `it.depth` but not this.
+pub fn ownDepth(it: *const Interp) u32 {
+    const c = it.coro orelse return it.depth;
+    return it.depth - c.base;
+}
+
 /// Runs the coroutine until it yields or ends.
 fn enter(it: *Interp, c: *Coro) void {
     c.prev = it.coro;
     c.running = true;
     it.coro = c;
     const outer = it.depth;
+    c.base = outer;
     it.depth += c.depth;
     exchange(it, &c.saved);
     swap(&c.caller_sp, c.sp);
