@@ -6,7 +6,13 @@
 //! sees each key. Output keeps its translation. `restore` puts back the
 //! mode of the start, also before the shell runs a command or an editor.
 //! SIGWINCH sets a flag, and the next read returns so the editor draws
-//! again. The window size comes from TIOCGWINSZ.
+//! again. The window size comes from TIOCGWINSZ. On Linux `getAttr` and
+//! `setAttr` use the ioctls TCGETS and TCSETS* of the kernel, not
+//! `tcgetattr` of the C library: `std.posix.termios` has the layout of
+//! the kernel (44 bytes on x86_64), and the `struct termios` of glibc has
+//! 32 control characters (60 bytes). glibc `tcgetattr` wrote 16 bytes past
+//! the end of the Zig value, and in ReleaseSafe the stack protector
+//! stopped the program at the start of the shell (ztk#922).
 //!
 //! On Windows, raw mode turns off line input and echo on the console,
 //! and turns on the virtual terminal input and output modes, so the
@@ -32,6 +38,30 @@ const posix = std.posix;
 const is_win = builtin.os.tag == .windows;
 
 pub const Out = @import("term_web.zig").Out;
+
+/// The termios of a terminal, read with TCGETS on Linux.
+pub fn getAttr(fd: posix.fd_t) !posix.termios {
+    if (comptime builtin.os.tag != .linux) return posix.tcgetattr(fd);
+    const linux = std.os.linux;
+    // TCGETS fills the kernel struct termios, the start of this value.
+    var t: linux.termios = std.mem.zeroes(linux.termios);
+    while (true) switch (linux.errno(linux.tcgetattr(fd, &t))) {
+        .SUCCESS => return t,
+        .INTR => continue,
+        else => return error.NotATerminal,
+    };
+}
+
+/// Sets the termios of a terminal with TCSETSF (after a flush of the input) on Linux.
+pub fn setAttr(fd: posix.fd_t, t: posix.termios) !void {
+    if (comptime builtin.os.tag != .linux) return posix.tcsetattr(fd, .FLUSH, t);
+    const linux = std.os.linux;
+    while (true) switch (linux.errno(linux.tcsetattr(fd, .FLUSH, &t))) {
+        .SUCCESS => return,
+        .INTR => continue,
+        else => return error.NotATerminal,
+    };
+}
 
 pub const Term = struct {
     /// The output of an embedder, or null for standard output.
@@ -71,7 +101,7 @@ pub const Term = struct {
             t.raw_on = true;
             return true;
         }
-        const old = posix.tcgetattr(t.in_fd) catch return false;
+        const old = getAttr(t.in_fd) catch return false;
         t.saved = old;
         var raw = old;
         raw.lflag.ECHO = false;
@@ -85,7 +115,7 @@ pub const Term = struct {
         raw.iflag.ISTRIP = false;
         raw.cc[@backingInt(posix.V.MIN)] = 1;
         raw.cc[@backingInt(posix.V.TIME)] = 0;
-        posix.tcsetattr(t.in_fd, .FLUSH, raw) catch return false;
+        setAttr(t.in_fd, raw) catch return false;
         t.raw_on = true;
         return true;
     }
@@ -100,7 +130,7 @@ pub const Term = struct {
             if (t.saved_cp[1] != 0) _ = SetConsoleOutputCP(t.saved_cp[1]);
             return;
         }
-        if (t.saved) |s| posix.tcsetattr(t.in_fd, .FLUSH, s) catch {};
+        if (t.saved) |s| setAttr(t.in_fd, s) catch {};
     }
 
     /// The width and the height of the window, or 80 by 24.
@@ -258,3 +288,34 @@ fn keyWaits(h: HANDLE) bool {
     return false;
 }
 extern "kernel32" fn WriteFile(h: HANDLE, buf: [*]const u8, n: u32, put: *u32, ov: ?*anyopaque) callconv(.winapi) i32;
+
+test "term: getAttr and setAttr of a pty write nothing past the termios" {
+    if (comptime builtin.os.tag != .linux) return error.SkipZigTest;
+    const linux = std.os.linux;
+    const flags: linux.O = .{ .ACCMODE = .RDWR, .NOCTTY = true, .CLOEXEC = true };
+    const mr = linux.open("/dev/ptmx", flags, 0);
+    if (linux.errno(mr) != .SUCCESS) return error.SkipZigTest;
+    const m: posix.fd_t = @intCast(mr);
+    defer _ = linux.close(m);
+    var unlock: c_int = 0;
+    if (linux.errno(linux.ioctl(m, linux.T.IOCSPTLCK, @intFromPtr(&unlock))) != .SUCCESS) return error.SkipZigTest;
+    var n: c_uint = 0;
+    if (linux.errno(linux.ioctl(m, linux.T.IOCGPTN, @intFromPtr(&n))) != .SUCCESS) return error.SkipZigTest;
+    var name_buf: [32]u8 = undefined;
+    const name = try std.fmt.bufPrintSentinel(&name_buf, "/dev/pts/{d}", .{n}, 0);
+    const sr = linux.open(name, flags, 0);
+    if (linux.errno(sr) != .SUCCESS) return error.SkipZigTest;
+    const s: posix.fd_t = @intCast(sr);
+    defer _ = linux.close(s);
+    // A guard after the value: glibc tcgetattr wrote 16 bytes into it.
+    var box: extern struct { t: posix.termios, guard: [32]u8 } = undefined;
+    box.guard = @splat(0xAA);
+    box.t = try getAttr(s);
+    try std.testing.expect(std.mem.allEqual(u8, &box.guard, 0xAA));
+    var raw = box.t;
+    raw.lflag.ECHO = false;
+    try setAttr(s, raw);
+    try std.testing.expect(!(try getAttr(s)).lflag.ECHO);
+    try setAttr(s, box.t);
+    try std.testing.expect((try getAttr(s)).lflag.ECHO == box.t.lflag.ECHO);
+}
