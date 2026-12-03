@@ -857,6 +857,9 @@ pub const Opts = struct {
     meter: ?*meter_mod.Meter = null,
     /// `-compute`: the most compute units of the thread.
     compute: ?u64 = null,
+    /// `-memory`: the most heap bytes of the thread. The thread gets at
+    /// most the memory limit of its creator (ztcl#1268).
+    memory: ?usize = null,
 };
 
 pub const Isolation = enum { interp, process, vm };
@@ -879,6 +882,11 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
     const text = g.alloc().dupe(u8, script) catch return groupFull(it, error.GroupFull);
     var st = try startOf(it);
     if (o.caps) |c| st.caps &= c;
+    if (o.memory) |m| {
+        var root = it;
+        while (root.parent) |p| root = p;
+        st.mem_limit = @min(st.mem_limit, m, limitOf(root));
+    }
     const w = g.gpa.create(Worker) catch {
         g.alloc().free(text);
         return error.OutOfMemory;

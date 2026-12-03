@@ -164,7 +164,7 @@ test "the memory limit of a thread stops only that thread" {
     thread.setLimits(&it, lim);
     const id = try thread.create(&it, "", false, false);
     try testing.expectError(error.TclError, thread.sendWait(&it, id, "set s x; while 1 {append s $s}", false));
-    try testing.expectEqualStrings("the script used too much memory", try it.str(it.result));
+    try testing.expectEqualStrings("the thread used too much memory: its limit is -memory of thread::create, or --thread-mem", try it.str(it.result));
 }
 
 test "the total memory of the group fails the allocation of a thread" {

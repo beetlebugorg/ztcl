@@ -47,7 +47,20 @@ thread::errorproc ::onerr
 set ::errs {}
 set m [thread::create -joinable {set s x; while 1 {append s $s}}]
 test mem-1 {thread::join $m} 1
-test mem-2 {waitfor {llength $::errs}; lindex $::errs 0} [list $m {the script used too much memory}]
+test mem-2 {waitfor {llength $::errs}; lindex $::errs 0} [list $m {the thread used too much memory: its limit is -memory of thread::create, or --thread-mem}]
+
+# -memory (ztcl#1268): a lower limit for one thread. Its error names the
+# limit, and a value above the limit of the group gives that limit.
+set ::errs {}
+set m2 [thread::create -joinable -memory 4000000 {set s x; while 1 {append s $s}}]
+test mem-3 {thread::join $m2} 1
+test mem-4 {waitfor {llength $::errs}; lindex $::errs 0 1} {the thread used too much memory: its limit is -memory of thread::create, or --thread-mem}
+test mem-5 {set t5 [thread::create -joinable -memory 4000000 {thread::wait}]; set r [thread::send $t5 {string length [string repeat x 1000000]}]; thread::release $t5; thread::join $t5; set r} 1000000
+test mem-6 {thread::create -memory 0} {!bad memory limit "0": must be 1 or more}
+test mem-7 {thread::create -memory x} {!expected integer but got "x"}
+set big [thread::create -joinable -memory 999999999999 {set s x; while 1 {append s $s}}]
+set ::errs {}
+test mem-8 {thread::join $big} 1
 test main-1 {expr {6 * 7}} 42
 
 # 5. A thread passes its memory limit while 7 others run.

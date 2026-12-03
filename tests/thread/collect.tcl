@@ -26,7 +26,7 @@ thread::release -wait $t
 set p [tpool::create -maxworkers 1]
 set j [tpool::post $p {set s x; while 1 {append s $s}}]
 tpool::wait $p $j
-test limit-1 {catch {tpool::get $p $j} m; set m} {the script used too much memory}
+test limit-1 {catch {tpool::get $p $j} m; set m} {the thread used too much memory: its limit is -memory of thread::create, or --thread-mem}
 set j [tpool::post $p {expr 5}]
 test limit-2 {tpool::wait $p $j; tpool::get $p $j} 5
 tpool::release $p
