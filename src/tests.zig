@@ -2982,16 +2982,23 @@ test "socket refuses a blocked address and closes a blocked peer" {
 /// Runs a script with no collection and with a collection at each Nth
 /// allocation. The two results must be equal.
 fn gcSame(script: []const u8, n: u32) !void {
+    return gcSameAs(script, n, false);
+}
+
+/// `gcSame` in Tcl 9.1 with `v9`, for a command such as `lfilter`.
+fn gcSameAs(script: []const u8, n: u32, v9: bool) !void {
     var want: []const u8 = undefined;
     var a: tcl.Interp = undefined;
     try a.init(std.testing.allocator);
     defer a.deinit();
+    if (v9) try a.setTclVersion(.v9_1);
     a.compute_limit = 10_000_000;
     try a.allow(@backingInt(tcl.interp.Capability.interp));
     want = try a.str(try a.eval(script));
     var b: tcl.Interp = undefined;
     try b.init(std.testing.allocator);
     defer b.deinit();
+    if (v9) try b.setTclVersion(.v9_1);
     b.compute_limit = 10_000_000;
     try b.allow(@backingInt(tcl.interp.Capability.interp));
     b.setGcStress(n);
@@ -3320,6 +3327,73 @@ test "a collection frees the garbage of a long loop" {
     try std.testing.expect(it.memUsed() > start + (1 << 20));
     it.collect();
     try std.testing.expect(it.memUsed() < start + (1 << 20));
+}
+
+/// Scripts that make 3000 blocks of 64 KiB (192 MiB) of garbage in the
+/// body of a command at the top level. Each command that runs a script
+/// keeps the body in the clean chain of a precise build, so a collection
+/// runs in the body (ztcl#1310).
+const top_level_bodies = [_][]const u8{
+    "for {set i 0} {$i < 3000} {incr i} {set s [string repeat x 65536]}",
+    "set i 0; while {$i < 3000} {set s [string repeat x 65536]; incr i}",
+    "foreach i [lrepeat 3000 1] {set s [string repeat x 65536]}",
+    "set r [lmap i [lrepeat 3000 1] {string length [string repeat x 65536]}]",
+    "set r [lfilter i [lrepeat 3000 1] {expr {[string length [string repeat x 65536]] > 0}}]",
+    "catch {for {set i 0} {$i < 3000} {incr i} {set s [string repeat x 65536]}}",
+    "try {for {set i 0} {$i < 3000} {incr i} {set s [string repeat x 65536]}} finally {}",
+    "if {1} {for {set i 0} {$i < 3000} {incr i} {set s [string repeat x 65536]}}",
+    "switch a {a {for {set i 0} {$i < 3000} {incr i} {set s [string repeat x 65536]}}}",
+    "switch -glob a {a* {for {set i 0} {$i < 3000} {incr i} {set s [string repeat x 65536]}}}",
+    "set arms {a {for {set i 0} {$i < 3000} {incr i} {set s [string repeat x 65536]}}}; switch a $arms",
+    "eval {for {set i 0} {$i < 3000} {incr i} {set s [string repeat x 65536]}}",
+    "uplevel #0 {for {set i 0} {$i < 3000} {incr i} {set s [string repeat x 65536]}}",
+    "namespace eval n {for {set i 0} {$i < 3000} {incr i} {set s [string repeat x 65536]}}",
+    "apply {{} {for {set i 0} {$i < 3000} {incr i} {set s [string repeat x 65536]}}}",
+    "proc p {} {for {set i 0} {$i < 3000} {incr i} {set s [string repeat x 65536]}}; p",
+    "set d {}; for {set i 0} {$i < 3000} {incr i} {dict set d $i 1}; dict for {k v} $d {set s [string repeat x 65536]}",
+    "set d {}; for {set i 0} {$i < 3000} {incr i} {dict set d $i 1}; set r [dict map {k v} $d {string length [string repeat x 65536]}]",
+    "set d {}; for {set i 0} {$i < 3000} {incr i} {dict set d $i 1}; set r [dict filter $d script {k v} {string length [string repeat x 65536]}]",
+    "proc c {a b} {set s [string repeat x 65536]; expr {$a - $b}}; set r [lsort -command c [lrepeat 100 3 1 2]]",
+};
+
+test "the body of each command at the top level reaches a collection" {
+    for (top_level_bodies) |script| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        // Tcl 9.1 for `lfilter`.
+        try it.setTclVersion(.v9_1);
+        it.compute_limit = 100_000_000;
+        _ = it.eval(script) catch |e| {
+            std.debug.print("script: {s}\n{s}\n", .{ script, it.str(it.result) catch "" });
+            return e;
+        };
+        if (it.counter.mem_peak >= 32 << 20) {
+            std.debug.print("script: {s}\npeak: {d}\n", .{ script, it.counter.mem_peak });
+            return error.TestUnexpectedResult;
+        }
+    }
+}
+
+test "the collector keeps the values of the commands that run a body many times" {
+    try gcSameAs(
+        \\set r [lmap i {1 2 3 4 5 6} {string repeat $i 30}]
+        \\set f [lfilter i {1 2 3 4 5 6} {expr {[string length [string repeat $i 30]] % 2 == 0 || $i > 3}}]
+        \\set d {}
+        \\foreach i {a b c d e} {dict set d $i [string repeat $i 20]}
+        \\set m [dict map {k v} $d {string toupper $v}]
+        \\set g [dict filter $d script {k v} {expr {$k ne "c" && [string length [string repeat $v 2]] > 0}}]
+        \\set n {}
+        \\dict for {k v} $d {append n $k[string length $v]}
+        \\proc c {a b} {set s [string repeat x 40]; expr {[string length $a] - [string length $b]}}
+        \\set o [lsort -command c [list [string repeat a 30] [string repeat b 10] [string repeat c 20] [string repeat d 5]]]
+        \\set arms [list a {string repeat A 25} b {string repeat B 25}]
+        \\set w [switch b $arms]
+        \\set x [if {[string length [string repeat q 40]] > 0} {string repeat y 30}]
+        \\set j 0
+        \\while {$j < 5} {set t [string repeat z 40]; incr j}
+        \\list $r $f $m $g $n $o $w $x [set k [string repeat k 10]] $j
+    , 1, true);
 }
 
 test "a held value survives 100 collections and an unheld value is freed" {

@@ -30,7 +30,11 @@
 //! a proc call from bytecode. These frames keep their values on the word
 //! stack, in cells, or in the pin list. `vm.run` ends the clean chain
 //! unless its caller sets a token, so a native command is unclean by
-//! default. Native builds can build this mode with `-Dgc-precise=true`,
+//! default. A body command (`cmds.isBodyCommand`) pins the values of its
+//! frame and passes the token to its body: `Interp.evalBody` for one
+//! run, `Interp.beginBodies` and `runBody` for a loop. With no token, a
+//! long loop at the top level runs with no collection (ztcl#1310).
+//! Native builds can build this mode with `-Dgc-precise=true`,
 //! so the stress tests run it with safety checks.
 //!
 //! The address of a freed block can come back for another string, so a

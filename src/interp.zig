@@ -1437,6 +1437,48 @@ pub const Interp = struct {
         it.gc_token = false;
     }
 
+    /// Precise builds: a direct call of a command that runs a body many
+    /// times, such as a loop, stays in the clean chain for each run of
+    /// the body (ztcl#1310). With no clean chain, a collection waits for
+    /// the end of the loop. `keep` has each address that only the frame
+    /// of the command holds across the runs. Returns the mark for
+    /// `endBodies`, or null for a call that is not direct.
+    pub fn beginBodies(it: *Interp, argv: []const Value, keep: []const usize) Allocator.Error!?usize {
+        if (!it.takeDirect(argv)) return null;
+        const mark = it.pins.items.len;
+        try it.pins.append(it.heap.backing, @intFromPtr(argv.ptr));
+        try it.pins.appendSlice(it.heap.backing, keep);
+        return mark;
+    }
+
+    /// Replaces address `i` of the `keep` of `beginBodies`, for a block
+    /// that moves between the runs, as the list of the results of `lmap`.
+    pub fn moveKept(it: *Interp, mark: ?usize, i: usize, addr: usize) void {
+        const m = mark orelse return;
+        it.pins.items[m + 1 + i] = addr;
+    }
+
+    /// Runs one body of a command of `beginBodies`. The result is valid
+    /// until the next safe point.
+    pub fn runBody(it: *Interp, mark: ?usize, s: *Script, drop: bool) Error!Value {
+        if (mark == null) return if (drop) blk: {
+            try it.evalDropped(s);
+            break :blk Value.empty;
+        } else it.evalScript(s);
+        defer it.gc_token = false;
+        s.runs = @max(s.runs, 1);
+        it.gc_token = true;
+        if (drop) {
+            try it.evalDropped(s);
+            return Value.empty;
+        }
+        return it.evalScript(s);
+    }
+
+    pub fn endBodies(it: *Interp, mark: ?usize) void {
+        it.endProcBody(mark);
+    }
+
     /// The limit check of each safe point outside `vm.exec`.
     pub inline fn checkMem(it: *Interp) Error!void {
         if (it.counter.trip >= it.mem_limit) try it.memPoint(false);
@@ -2597,8 +2639,9 @@ pub const Interp = struct {
         var argv: []Value = undefined;
         if (!c.has_expand) {
             argv = try it.stackAlloc(c.words.len);
+            // The words before `i` are on the word stack, a root.
             for (c.words, 0..) |*w, i| {
-                argv[i] = it.evalWord(w) catch |e| return it.noteLine(c, e);
+                argv[i] = (if (from_exec) it.evalWordClean(w) else it.evalWord(w)) catch |e| return it.noteLine(c, e);
             }
         } else {
             var tmp: std.ArrayList(Value) = .empty;
@@ -3075,6 +3118,19 @@ pub const Interp = struct {
         return it.call(command, argv, null);
     }
 
+    /// Precise builds: `callWords` as a direct call, as `invoke` of the
+    /// bytecode makes it, for a command of `beginBodies` that pins each
+    /// value of its frame and `argv`.
+    pub fn callWordsDirect(it: *Interp, argv: []const Value) Error!Value {
+        if (argv.len == 0 or it.exec_hooks.items.len != 0) return it.callWords(argv);
+        if (it.compute_limit == 0) try it.limitOut();
+        it.compute_limit -= 1;
+        const command = it.findCommand(try it.str(argv[0])) orelse &it.missing;
+        it.markDirect(command, argv.ptr);
+        defer it.clearDirect();
+        return it.call(command, argv, null);
+    }
+
     /// Runs the items of a list value as the words of one command, as
     /// `eval` of the text of the list does, with no text and no compile.
     /// The words go to the value stack first, so a command that changes
@@ -3461,6 +3517,19 @@ pub const Interp = struct {
             .single => |*p| return it.evalPart(p),
             .multi => |parts| return .{ .str = try it.concatParts(parts) },
         }
+    }
+
+    /// Precise builds: `evalWord` from a clean frame. A word that is one
+    /// script, such as `[foreach ...]`, holds no value in a native frame,
+    /// so the script stays in the clean chain and a loop in it reaches a
+    /// collection (ztcl#1310).
+    pub fn evalWordClean(it: *Interp, w: *const Word) Error!Value {
+        if (w.kind != .single or w.kind.single != .script or it.exec_hooks.items.len != 0) return it.evalWord(w);
+        const s = w.kind.single.script;
+        s.runs = @max(s.runs, 1);
+        it.gc_token = true;
+        defer it.gc_token = false;
+        return it.evalScript(s);
     }
 
     pub fn evalPart(it: *Interp, p: *const Part) Error!Value {
