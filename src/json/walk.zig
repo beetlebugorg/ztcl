@@ -128,7 +128,7 @@ pub fn Walk(comptime kind: build.Kind, comptime Self: type) type {
             const start = at + 1;
             // The vector form of stage 1 checked the escapes, so a check
             // needs no walk of the string.
-            if (kind == .validate and !p.s.scalar) return Value.empty;
+            if (kind == .validate and !p.s.isScalar()) return Value.empty;
             if (p.s.plainString(at)) |end| {
                 if (kind == .validate) return Value.empty;
                 return .{ .str = in[start..end] };
