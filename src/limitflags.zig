@@ -48,6 +48,17 @@ pub const Error = error{ InvalidCharacter, Overflow, UnknownFlag };
 /// The most threads of one level that a flag can set.
 pub const max_count: u32 = 1 << 16;
 
+/// Sets the limits of a text of flags and values, such as
+/// `--threads 64 --threads-process 4`: the `limits` line of the manifest
+/// of a program (`ztcl build`, `ztk bundle`).
+pub fn parseText(lim: *Limits, text: []const u8) Error!void {
+    var words = std.mem.tokenizeAny(u8, text, " \t");
+    while (words.next()) |flag| {
+        const value = words.next() orelse return error.InvalidCharacter;
+        try parse(lim, flag, value);
+    }
+}
+
 /// Sets the limit of the flag `arg` from `value` in `lim`. A count above
 /// `max_count` gives `max_count`. A value that is no number gives
 /// `error.InvalidCharacter`, and a flag that is not in `flags` gives
@@ -71,6 +82,17 @@ pub fn parse(lim: *Limits, arg: []const u8, value: []const u8) Error!void {
     } else if (eql(u8, arg, "--threads-mem")) {
         lim.total_mem = std.math.cast(usize, n) orelse return error.Overflow;
     } else return error.UnknownFlag;
+}
+
+test "limitflags: a text of flags sets each limit" {
+    var lim: Limits = .{};
+    try parseText(&lim, "--threads 64  --threads-process 4\t--thread-mem 1000");
+    try std.testing.expectEqual(@as(u32, 64), lim.max_threads);
+    try std.testing.expectEqual(@as(u32, 4), lim.max_process);
+    try std.testing.expectEqual(@as(usize, 1000), lim.mem_limit);
+    try std.testing.expectError(error.InvalidCharacter, parseText(&lim, "--threads"));
+    try std.testing.expectError(error.UnknownFlag, parseText(&lim, "--threadz 3"));
+    try parseText(&lim, "");
 }
 
 test "limitflags: each flag sets its limit, and the help has a line for each" {
