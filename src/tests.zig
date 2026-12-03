@@ -15,6 +15,7 @@ test {
     _ = @import("cloud/sigv4.zig");
     _ = @import("cloud/xml.zig");
     _ = @import("cloud/xml_fuzz.zig");
+    _ = @import("cloud/creds.zig");
     if (@import("build_options").mod_wasmrt and @import("fsroot.zig").supported) _ = @import("wasmrt/tests.zig");
     _ = @import("text/tests.zig");
     _ = @import("crypto/tests.zig");
