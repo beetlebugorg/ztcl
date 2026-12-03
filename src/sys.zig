@@ -45,6 +45,7 @@ const darwin = struct {
     pub const AF = c.AF;
     pub const SOCK = struct {
         pub const STREAM = c.SOCK.STREAM;
+        pub const DGRAM = c.SOCK.DGRAM;
         pub const CLOEXEC = 0;
     };
     pub const IPPROTO = c.IPPROTO;
