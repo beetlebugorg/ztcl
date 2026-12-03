@@ -308,6 +308,8 @@ fn allowed(it: *Interp, host: []const u8, p: u16, what: []const u8) Error![]sys.
     // to the DNS client, when the policy allows a query of it.
     var from_dns = false;
     if (found.items.len == 0 and sys.parseAddr(host) == null and host.len > 0 and host.len <= 253) {
+        // A name with other bytes goes to no resolver (ztcl#1279).
+        if (!dns.validName(host)) return it.failCode("POSIX EINVAL {invalid argument}", "couldn't open socket: bad host name \"{s}\": a name has letters, digits, hyphens, underscores, and dots", .{host});
         switch (it.net) {
             .loopback => return it.failCode("ZTCL NET DENIED", "couldn't open socket: the network policy loopback allows no DNS lookup of \"{s}\"", .{host}),
             .allow => if (!hostRule(it.net, host, p)) return denied(it, what, host),

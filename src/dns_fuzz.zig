@@ -2,9 +2,11 @@
 //!
 //!   zig build dns-fuzz -- --seconds N [--seed S]
 //!
-//! Each round writes a good answer with a random CNAME chain, random
-//! records, and compression pointers, and checks the addresses that
-//! `parseAnswer` gives against the ones of the writer. It then reads
+//! Each round writes an answer with a random CNAME chain, random
+//! records, compression pointers, result code, TC bit, and class of the
+//! question, and checks the result and the addresses that `parseAnswer`
+//! gives against the ones of the writer. Random names go through
+//! `buildQuery`: only a name of the DNS form gives a query. It then reads
 //! random changes of that answer and random bytes with `parseAnswer`
 //! and `readName`, and random text with `parseResolvConf`: each one
 //! ends with a result and stays in its bounds. ReleaseSafe checks each
@@ -67,7 +69,7 @@ const Msg = struct {
 const Want = struct {
     addrs: [dns.max_addrs]sys.Addr = undefined,
     len: usize = 0,
-    bad: bool = false,
+    result: dns.Answer = .addrs,
 };
 
 /// Writes an answer for `question` and `qtype` into `m`, and the result
@@ -82,7 +84,6 @@ fn writeAnswer(r: std.Random, m: *Msg, id: u16, question: []const u8, qtype: u16
         chain[i] = std.fmt.bufPrint(&names[i], "c{d}.chain", .{i}) catch unreachable;
     }
     const last = chain[steps];
-    want.bad = steps > 8;
     const ptr = r.boolean();
 
     // The records, in a random order of kinds: the CNAME chain, the
@@ -105,15 +106,27 @@ fn writeAnswer(r: std.Random, m: *Msg, id: u16, question: []const u8, qtype: u16
     }
     r.shuffle(@TypeOf(recs[0]), recs[0..n]);
 
+    // The result code and the TC bit (ztcl#1303 review): a wrong class
+    // of the question is a bad answer whatever the code, then RCODE 3
+    // is no name, another code a failed server, and TC a truncated one.
+    const rcode: u16 = switch (r.uintLessThan(u8, 10)) {
+        0 => 3,
+        1 => 2,
+        2 => 5,
+        else => 0,
+    };
+    const tc = r.uintLessThan(u8, 8) == 0;
+    const class: u16 = if (r.uintLessThan(u8, 10) == 0) 3 else 1;
+    want.result = if (class != 1) .bad else if (rcode == 3) .no_name else if (rcode != 0) .server_fail else if (tc) .truncated else if (steps > 8) .bad else .addrs;
     try m.put16(id);
-    try m.put16(0x8180);
+    try m.put16(0x8180 | rcode | @as(u16, if (tc) 0x0200 else 0));
     try m.put16(1);
     try m.put16(@intCast(n));
     try m.put16(0);
     try m.put16(0);
     try m.name(question, question, false);
     try m.put16(qtype);
-    try m.put16(1);
+    try m.put16(class);
     for (recs[0..n]) |rec| {
         switch (rec.kind) {
             .cname => {
@@ -172,10 +185,8 @@ pub fn round(a: std.mem.Allocator, r: std.Random) !void {
     var out: std.ArrayList(sys.Addr) = .empty;
     defer out.deinit(a);
     const got = try dns.parseAnswer(a, m.buf[0..m.len], id, question, qtype, &out);
-    if (want.bad) {
-        if (got != .bad) return error.ChainNotBad;
-    } else {
-        if (got != .addrs) return error.GoodAnswerNotRead;
+    if (got != want.result) return error.WrongResult;
+    if (want.result == .addrs) {
         if (out.items.len != want.len) return error.AddressCount;
         for (out.items, want.addrs[0..want.len]) |x, y| {
             if (x.v6 != y.v6 or !std.mem.eql(u8, &x.bytes, &y.bytes)) return error.AddressMismatch;
@@ -211,6 +222,26 @@ pub fn round(a: std.mem.Allocator, r: std.Random) !void {
         @memcpy(text[tl..][0..w.len], w);
         tl += w.len;
     }
+    // A name of random bytes: a query only for a name of the DNS form,
+    // and its question reads back as the name.
+    var nb: [80]u8 = undefined;
+    const nl = r.uintLessThan(usize, nb.len + 1);
+    for (nb[0..nl]) |*c| c.* = switch (r.uintLessThan(u8, 6)) {
+        0 => r.int(u8),
+        1 => '.',
+        2 => '-',
+        else => 'a' + r.uintLessThan(u8, 26),
+    };
+    var qb: [300]u8 = undefined;
+    if (dns.buildQuery(&qb, 1, nb[0..nl], dns.type_a)) |qm| {
+        if (!dns.validName(nb[0..nl])) return error.QueryOfBadName;
+
+        var back: dns.NameBuf = .{};
+        _ = dns.readName(qm, 12, &back) orelse return error.QueryNotRead;
+        const trimmed = std.mem.trimEnd(u8, nb[0..nl], ".");
+        if (!std.ascii.eqlIgnoreCase(back.slice(), trimmed)) return error.QueryName;
+    } else |_| if (dns.validName(nb[0..nl])) return error.GoodNameRefused;
+
     var servers: dns.Servers = .{};
     dns.parseResolvConf(text[0..tl], &servers);
     if (servers.len > dns.max_servers) return error.TooManyServers;

@@ -20,8 +20,13 @@
 //! The caller checks the network policy before a query and after it
 //! (`sock.zig`): a query sends the name off the machine.
 //!
-//! Not yet: the `search` list of resolv.conf, TCP for a truncated
-//! answer, and a lookup that does not block the event loop.
+//! An answer with the TC bit gets the query again over TCP (RFC 7766).
+//! SERVFAIL, REFUSED, and the other result codes go to the next server
+//! at once. A name with a byte other than an ASCII letter, a digit, a
+//! hyphen, an underscore, or a dot is never sent (`validName`).
+//!
+//! Not yet: the `search` list of resolv.conf, and a lookup that does
+//! not block the event loop.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -77,9 +82,25 @@ pub const Servers = struct {
     }
 };
 
+/// True for a name that a query can carry: 1 to 253 bytes, labels of 1
+/// to 63 bytes with a dot between them (and perhaps one at the end), and
+/// in each label only ASCII letters, digits, hyphens, and underscores. A
+/// NUL, a space, or a byte above 127 is never sent.
+pub fn validName(name: []const u8) bool {
+    if (name.len == 0 or name.len > 253) return false;
+    const trimmed = if (name[name.len - 1] == '.') name[0 .. name.len - 1] else name;
+    if (trimmed.len == 0) return false;
+    var labels = std.mem.splitScalar(u8, trimmed, '.');
+    while (labels.next()) |l| {
+        if (l.len == 0 or l.len > 63) return false;
+        for (l) |c| if (!std.ascii.isAlphanumeric(c) and c != '-' and c != '_') return false;
+    }
+    return true;
+}
+
 /// Writes the query of `name` and `qtype` with the id `id` into `buf`.
 pub fn buildQuery(buf: []u8, id: u16, name: []const u8, qtype: u16) Error![]u8 {
-    if (name.len == 0 or name.len > 253) return error.BadName;
+    if (!validName(name)) return error.BadName;
     var w: usize = 12;
     if (buf.len < 12 + name.len + 2 + 4) return error.BadName;
     std.mem.writeInt(u16, buf[0..2], id, .big);
@@ -135,12 +156,17 @@ pub fn readName(msg: []const u8, pos: usize, out: *NameBuf) ?usize {
     }
 }
 
-pub const Answer = union(enum) {
+pub const Answer = enum {
     /// The answer gave these addresses (perhaps none).
     addrs,
     /// The name does not exist (RCODE 3).
     no_name,
-    /// The server failed, refused, or sent a bad message: try another.
+    /// The server failed or refused (another RCODE): the next server at
+    /// once.
+    server_fail,
+    /// The answer has the TC bit: the query again over TCP (RFC 7766).
+    truncated,
+    /// Another message: a wrong id or question, or a bad form.
     bad,
 };
 
@@ -157,9 +183,8 @@ pub fn parseAnswer(a: std.mem.Allocator, msg: []const u8, id: u16, name: []const
     if (std.mem.readInt(u16, msg[0..2], .big) != id) return .bad;
     const flags = std.mem.readInt(u16, msg[2..4], .big);
     if (flags & 0x8000 == 0) return .bad; // not a reply
-    const rcode = flags & 0xf;
-    if (rcode == 3) return .no_name;
-    if (rcode != 0) return .bad;
+    // The question comes before the result: an answer of another
+    // question is a bad answer, whatever its result code.
     if (std.mem.readInt(u16, msg[4..6], .big) != 1) return .bad;
     const ancount = std.mem.readInt(u16, msg[6..8], .big);
     var owner: NameBuf = .{};
@@ -167,7 +192,12 @@ pub fn parseAnswer(a: std.mem.Allocator, msg: []const u8, id: u16, name: []const
     if (p + 4 > msg.len) return .bad;
     if (!sameName(owner.slice(), name)) return .bad;
     if (std.mem.readInt(u16, msg[p..][0..2], .big) != qtype) return .bad;
+    if (std.mem.readInt(u16, msg[p + 2 ..][0..2], .big) != class_in) return .bad;
     p += 4;
+    const rcode = flags & 0xf;
+    if (rcode == 3) return .no_name;
+    if (rcode != 0) return .server_fail;
+    if (flags & 0x0200 != 0) return .truncated;
 
     // The records of the answer section: the owner, the type, and the
     // data (an address, or the target of a CNAME).
@@ -198,7 +228,15 @@ pub fn parseAnswer(a: std.mem.Allocator, msg: []const u8, id: u16, name: []const
         }
         p += len;
         if (class != class_in) continue;
-        try recs.append(a, .{ .owner = try a.dupe(u8, owner.slice()), .kind = kind, .data = data, .target = target });
+        const own = a.dupe(u8, owner.slice()) catch |e| {
+            a.free(target);
+            return e;
+        };
+        recs.append(a, .{ .owner = own, .kind = kind, .data = data, .target = target }) catch |e| {
+            a.free(own);
+            a.free(target);
+            return e;
+        };
     }
 
     var cur: []const u8 = name;
@@ -403,19 +441,28 @@ fn query(a: std.mem.Allocator, server: sys.Addr, name: []const u8, wait_ms: u32,
     var got: [2]std.ArrayList(sys.Addr) = .{ .empty, .empty };
     defer for (&got) |*g| g.deinit(a);
     var done = [2]bool{ false, false };
+    var truncated = [2]bool{ false, false };
     var no_name = false;
     const end = nowMs() + wait_ms;
     var buf: [max_udp]u8 = undefined;
+    // A poll that ends early with no data is an error (or a
+    // signal); a few of them end the try, so an error cannot spin.
+    var early: u32 = 0;
     while (!(done[0] and done[1])) {
         const left = end - nowMs();
         if (left <= 0) break;
         var wants = [_]sys.Want{.{ .fd = fd, .read = true }};
         sys.poll(a, &wants, @intCast(left));
-        if (!wants[0].can_read) continue;
+        if (!wants[0].can_read) {
+            early += 1;
+            if (early >= 3) return .no_server;
+            continue;
+        }
         const n = switch (sys.read(fd, &buf)) {
             .n => |k| k,
+            .again => continue,
             // A closed port (ICMP) ends the try at this server.
-            else => break,
+            .err => break,
         };
         for (ids, kinds, 0..) |id, k, j| {
             if (done[j]) continue;
@@ -425,18 +472,99 @@ fn query(a: std.mem.Allocator, server: sys.Addr, name: []const u8, wait_ms: u32,
                     done[j] = true;
                     no_name = true;
                 },
+                // SERVFAIL, REFUSED: the next server at once.
+                .server_fail => return .no_server,
+                .truncated => {
+                    done[j] = true;
+                    truncated[j] = true;
+                },
                 // Another reply (a wrong id, a bad message): wait more.
                 .bad => {},
             }
         }
     }
     if (!(done[0] or done[1])) return .timeout;
+    // A truncated answer: the same question over TCP, in the same time.
+    for (ids, kinds, 0..) |id, k, j| {
+        if (!truncated[j]) continue;
+        got[j].clearRetainingCapacity();
+        switch (try queryTcp(a, server, id, name, k, end, &got[j])) {
+            .addrs => {},
+            .no_name => no_name = true,
+            else => return .no_server,
+        }
+    }
     if (no_name and got[0].items.len == 0 and got[1].items.len == 0) return .no_name;
     for (got) |g| for (g.items) |addr| {
         if (out.items.len >= max_addrs) break;
         try out.append(a, addr);
     };
     return .found;
+}
+
+/// The query of `name` and `qtype` over TCP (RFC 7766): a length of 2
+/// bytes before each message. The answer has the checks of UDP, and at
+/// most 65,535 bytes. Gives `.bad` for a failed connection or a time out.
+fn queryTcp(a: std.mem.Allocator, server: sys.Addr, id: u16, name: []const u8, qtype: u16, end: i64, out: *std.ArrayList(sys.Addr)) Error!Answer {
+    const fd = switch (sys.connectTo(server, null, false)) {
+        .fd => |x| x,
+        .err => return .bad,
+    };
+    defer sys.close(fd);
+    if (!waitFd(a, fd, false, end)) return .bad;
+    if (sys.connectError(fd) != null) return .bad;
+    var qbuf: [302]u8 = undefined;
+    const q = try buildQuery(qbuf[2..], id, name, qtype);
+    std.mem.writeInt(u16, qbuf[0..2], @intCast(q.len), .big);
+    var sent: usize = 0;
+    while (sent < q.len + 2) {
+        if (!waitFd(a, fd, false, end)) return .bad;
+        switch (sys.write(fd, qbuf[sent .. q.len + 2])) {
+            .n => |k| sent += k,
+            .again => {},
+            .err => return .bad,
+        }
+    }
+    var len_buf: [2]u8 = undefined;
+    if (!try readFull(a, fd, &len_buf, end)) return .bad;
+    const len = std.mem.readInt(u16, &len_buf, .big);
+    const msg = try a.alloc(u8, len);
+    defer a.free(msg);
+    if (!try readFull(a, fd, msg, end)) return .bad;
+    const r = try parseAnswer(a, msg, id, name, qtype, out);
+    return if (r == .truncated) .bad else r;
+}
+
+/// Waits until `fd` can be read (`read`) or written, before `end`.
+fn waitFd(a: std.mem.Allocator, fd: sys.Fd, read: bool, end: i64) bool {
+    var early: u32 = 0;
+    while (true) {
+        const left = end - nowMs();
+        if (left <= 0) return false;
+        var wants = [_]sys.Want{.{ .fd = fd, .read = read, .write = !read }};
+        sys.poll(a, &wants, @intCast(left));
+        if (wants[0].can_read or wants[0].can_write) return true;
+        early += 1;
+        if (early >= 3) return false;
+    }
+}
+
+/// Reads all of `buf` from `fd` before `end`. False at the end of the
+/// data, an error, or the time.
+fn readFull(a: std.mem.Allocator, fd: sys.Fd, buf: []u8, end: i64) Error!bool {
+    var got: usize = 0;
+    while (got < buf.len) {
+        if (!waitFd(a, fd, true, end)) return false;
+        switch (sys.read(fd, buf[got..])) {
+            .n => |k| {
+                if (k == 0) return false;
+                got += k;
+            },
+            .again => {},
+            .err => return false,
+        }
+    }
+    return true;
 }
 
 // ---- Tests: a name server on loopback ----
@@ -447,6 +575,40 @@ test "dns: a query has the form of RFC 1035" {
     try std.testing.expectEqualSlices(u8, &.{ 0x12, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 'a', 7, 'e', 'x', 'a', 'm', 'p', 'l', 'e', 4, 't', 'e', 's', 't', 0, 0, 28, 0, 1 }, q);
     try std.testing.expectError(error.BadName, buildQuery(&buf, 1, "a..b", type_a));
     try std.testing.expectError(error.BadName, buildQuery(&buf, 1, &(@as([64]u8, @splat('x')) ++ ".test".*), type_a));
+    // No NUL, space, or byte above 127 goes into a query.
+    for ([_][]const u8{ "a\x00b.test", "a b.test", "caf\xc3\xa9.test", ".", "", "a/b" }) |bad| {
+        try std.testing.expect(!validName(bad));
+        try std.testing.expectError(error.BadName, buildQuery(&buf, 1, bad, type_a));
+    }
+    try std.testing.expect(validName("_sip._tcp.example-1.test."));
+}
+
+test "dns: the question counts before the result code and the TC bit" {
+    var out: std.ArrayList(sys.Addr) = .empty;
+    defer out.deinit(std.testing.allocator);
+    var buf: [300]u8 = undefined;
+    const q = try buildQuery(&buf, 7, "a.test", type_a);
+    var msg: [300]u8 = undefined;
+    @memcpy(msg[0..q.len], q);
+    const m = msg[0..q.len];
+    const cases = [_]struct { flags: u16, class: u16, want: Answer }{
+        .{ .flags = 0x8183, .class = class_in, .want = .no_name },
+        .{ .flags = 0x8183, .class = 3, .want = .bad },
+        .{ .flags = 0x8182, .class = class_in, .want = .server_fail },
+        .{ .flags = 0x8185, .class = class_in, .want = .server_fail },
+        .{ .flags = 0x8380, .class = class_in, .want = .truncated },
+        .{ .flags = 0x8380, .class = 4, .want = .bad },
+        .{ .flags = 0x8180, .class = class_in, .want = .addrs },
+    };
+    for (cases) |c| {
+        std.mem.writeInt(u16, m[2..4], c.flags, .big);
+        std.mem.writeInt(u16, m[m.len - 2 ..][0..2], c.class, .big);
+        try std.testing.expectEqual(c.want, try parseAnswer(std.testing.allocator, m, 7, "a.test", type_a, &out));
+    }
+    // RCODE 3 for another name is not "no name".
+    std.mem.writeInt(u16, m[2..4], 0x8183, .big);
+    std.mem.writeInt(u16, m[m.len - 2 ..][0..2], class_in, .big);
+    try std.testing.expectEqual(Answer.bad, try parseAnswer(std.testing.allocator, m, 7, "b.test", type_a, &out));
 }
 
 test "dns: resolv.conf gives at most 3 servers" {
