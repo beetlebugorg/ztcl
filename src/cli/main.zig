@@ -851,6 +851,15 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     }
     try it.setTclVersion(m.tcl);
     try it.allow(bits);
+    if (m.limits.len > 0) {
+        var lim = it.thread_limits;
+        tcl.limitflags.parseText(&lim, m.limits) catch {
+            try out.print("{s}: a bad limits line in the manifest: \"{s}\"\n", .{ exe, m.limits });
+            out.flush() catch {};
+            h.exit(70);
+        };
+        tcl.thread.setLimits(&it, lim);
+    }
     if (!m.jit) it.disableJit();
     // ZTCL_JIT_STATS gives the line of `--jit-stats` at exit, for
     // tools/aot-build.sh. A script cannot read the counts.

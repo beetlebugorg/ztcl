@@ -148,6 +148,9 @@ pub const Manifest = struct {
     /// The Tcl release of the program: `tcl 8.6` in the manifest, or
     /// 9.1.
     tcl: TclVersion = TclVersion.host_default,
+    /// The limit flags of threads and their values, as on the command
+    /// line (`limitflags.parseText`): `limits --threads 64`.
+    limits: []const u8 = "",
 
     pub fn write(m: Manifest, a: Allocator) Allocator.Error![]u8 {
         var out: std.ArrayList(u8) = .empty;
@@ -156,6 +159,7 @@ pub const Manifest = struct {
         if (m.root) |r| try out.print(a, "root {s}\n", .{r});
         if (!m.jit) try out.appendSlice(a, "jit off\n");
         if (m.tcl != TclVersion.host_default) try out.print(a, "tcl {s}\n", .{m.tcl.version()});
+        if (m.limits.len > 0) try out.print(a, "limits {s}\n", .{m.limits});
         return out.items;
     }
 
@@ -173,6 +177,7 @@ pub const Manifest = struct {
             if (std.mem.eql(u8, key, "root")) m.root = val;
             if (std.mem.eql(u8, key, "jit")) m.jit = !std.mem.eql(u8, val, "off");
             if (std.mem.eql(u8, key, "tcl")) m.tcl = TclVersion.parse(val) orelse m.tcl;
+            if (std.mem.eql(u8, key, "limits")) m.limits = val;
         }
         m.scripts = scripts.items;
         return m;
@@ -260,6 +265,11 @@ test "buildnative: the manifest" {
     const old_text = try old.write(arena.allocator());
     try std.testing.expectEqualStrings("script main.tcl\ntcl 8.6\n", old_text);
     try std.testing.expectEqual(TclVersion.v8_6, (try Manifest.parse(arena.allocator(), old_text)).tcl);
+    // The limit flags of threads are one line, as on the command line.
+    const lim: Manifest = .{ .scripts = &.{"main.tcl"}, .limits = "--threads 64 --threads-process 4" };
+    const lim_text = try lim.write(arena.allocator());
+    try std.testing.expectEqualStrings("script main.tcl\nlimits --threads 64 --threads-process 4\n", lim_text);
+    try std.testing.expectEqualStrings("--threads 64 --threads-process 4", (try Manifest.parse(arena.allocator(), lim_text)).limits);
 }
 
 test "buildnative: the version line and the manifest of a program for ztcl version" {

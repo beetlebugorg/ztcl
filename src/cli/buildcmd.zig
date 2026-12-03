@@ -50,7 +50,7 @@ const wb = tcl.wasmbundle;
 const runcmd = tcl.runcmd;
 
 pub const usage =
-    \\usage: ztcl build [--target T] [--runtime FILE] [--allow LIST] [--root PATH] [--no-jit] [--aot]
+    \\usage: ztcl build [--target T] [--runtime FILE] [--allow LIST] [--root PATH] [--no-jit] [--aot] [--threads N]...
     \\                  [--tcl 8.6] [--compress] [--embed PATH]... -o OUT script.tcl...
     \\       ztcl build [--target T] [--aot]         in the folder of a project: build/NAME from ztcl.project
     \\       ztcl build --strip [--keep LIST] [--drop-module LIST] [--trust-scan] [--check] [--profile]
@@ -98,6 +98,15 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
         } else if (std.mem.eql(u8, arg, "--allow") and has_value) {
             i += 1;
             nat.allow = args[i];
+        } else if (tcl.limitflags.isFlag(arg) and has_value) {
+            // A limit flag of threads, for the program (its manifest).
+            i += 1;
+            var check: tcl.thread.Limits = .{};
+            tcl.limitflags.parse(&check, arg, args[i]) catch {
+                try out.print("ztcl build: {s} needs a number: \"{s}\"\n", .{ arg, args[i] });
+                return 1;
+            };
+            nat.limits = if (nat.limits.len == 0) try std.fmt.allocPrint(a, "{s} {s}", .{ arg, args[i] }) else try std.fmt.allocPrint(a, "{s} {s} {s}", .{ nat.limits, arg, args[i] });
         } else if (std.mem.eql(u8, arg, "--root") and has_value) {
             i += 1;
             nat.root = args[i];
@@ -338,6 +347,8 @@ const Native = struct {
     aot_layout: ?[]const u8 = null,
     /// The Tcl release of the program.
     tcl: tcl.interp.TclVersion = tcl.interp.TclVersion.host_default,
+    /// The limit flags of threads of the program, with their values.
+    limits: []const u8 = "",
 };
 
 /// The zip archive of the entries and the manifest. Gives null after a
@@ -353,7 +364,7 @@ fn appPayload(a: std.mem.Allocator, nat: Native, entries: []const wb.Entry, out:
         try zips.append(a, .{ .name = e.name, .data = e.data });
         if (e.kind == .script) try names.append(a, e.name);
     }
-    const manifest: bn.Manifest = .{ .scripts = names.items, .allow = nat.allow, .root = nat.root, .jit = nat.jit and !nat.aot, .tcl = nat.tcl };
+    const manifest: bn.Manifest = .{ .scripts = names.items, .allow = nat.allow, .root = nat.root, .jit = nat.jit and !nat.aot, .tcl = nat.tcl, .limits = nat.limits };
     try zips.append(a, .{ .name = bn.manifest_name, .data = try manifest.write(a) });
     const payload = tcl.zipwrite.write(a, zips.items, nat.compress) catch |e| {
         try out.print("ztcl build: the payload: {s}\n", .{@errorName(e)});

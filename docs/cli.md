@@ -122,7 +122,7 @@ error with the stack and the locals, the probes, and the records.
 Make one program file from scripts. See [Build a program](build.md).
 
 ```text
-usage: ztcl build [--target T] [--runtime FILE] [--allow LIST] [--root PATH] [--no-jit] [--aot]
+usage: ztcl build [--target T] [--runtime FILE] [--allow LIST] [--root PATH] [--no-jit] [--aot] [--threads N]...
                   [--tcl 8.6] [--compress] [--embed PATH]... -o OUT script.tcl...
        ztcl build [--target T] [--aot]         in the folder of a project: build/NAME from ztcl.project
        ztcl build --strip [--keep LIST] [--drop-module LIST] [--trust-scan] [--check] [--profile]
