@@ -24,7 +24,7 @@ command thread {
     returns {The result of the command.}
     names {thread::attach thread::broadcast thread::cancel thread::cond thread::configure thread::create thread::detach thread::errorproc thread::eval thread::exists thread::exit thread::id thread::join thread::mutex thread::names thread::preserve thread::release thread::rwmutex thread::send thread::transfer thread::unwind thread::wait}
     see {tsv tpool interp vwait}
-    difference {The levels of `-isolation` and the options `-guest`, `-files`, `-write`, `-caps`, `-compute`, and `-meter` of `thread::create` are from ztcl. See [Threads](threads/#isolated-threads).}
+    difference {The levels of `-isolation` and the options `-guest`, `-files`, `-write`, `-caps`, `-compute`, `-memory`, and `-meter` of `thread::create` are from ztcl. See [Threads](threads/#isolated-threads).}
     difference {No value is shared by pointer: a message, a result, and each value of `tsv` and `tpool` cross as a deep copy.}
     difference {The package `ttrace`, `tsv::array bind`, and the wait of `thread::broadcast` for `-eventmark` are absent.}
     difference {`thread::cancel` reaches a thread that runs in a child interpreter only when the call into the child returns.}
@@ -41,7 +41,7 @@ command thread {
     error {thread::send nothread {expr 1}} {invalid thread handle "nothread"} NONE
 
     subcommand create {
-        synopsis {thread::create ?-joinable? ?-preserved? ?-isolation LEVEL? ?-guest GUEST? ?-files host|root? ?-write PATHS? ?-caps LIST? ?-compute UNITS? ?-meter NAME? ?--? ?SCRIPT?}
+        synopsis {thread::create ?-joinable? ?-preserved? ?-isolation LEVEL? ?-guest GUEST? ?-files host|root? ?-write PATHS? ?-caps LIST? ?-compute UNITS? ?-memory BYTES? ?-meter NAME? ?--? ?SCRIPT?}
         summary {Starts a new thread that runs a script, and gives its id.}
         description {
             The command `thread::create` starts a thread with a new interpreter, waits until the interpreter exists, and gives the id of the thread. The thread runs SCRIPT. At the end of SCRIPT the thread ends, unless SCRIPT calls `thread::wait`, which serves the messages of other threads until a release. With no SCRIPT, the thread runs `thread::wait`, so it waits for messages.
@@ -202,6 +202,24 @@ command thread {
             } {compute limit reached} {THREAD STOPPED}
             error {thread::create -compute -5 {}} {bad compute limit "-5": must be 0 or more} NONE
             error {thread::create -compute x {}} {expected integer but got "x"} {TCL VALUE NUMBER}
+        }
+        option -memory {
+            value BYTES
+            type {integer, 1 or more}
+            summary {Caps the heap bytes of the thread.}
+            description {The memory limit of the thread is the smallest of BYTES, the memory limit of one thread of the group (`--thread-mem`), and the memory limit of its creator, so a thread never gets more than the script that made it. It works at each isolation level. A script of the thread that passes it stops with `the thread used too much memory: its limit is -memory of thread::create, or --thread-mem`, and the thread ends. See [the memory limit](limits/#the-memory-limit).}
+            example {
+                set t [thread::create -memory 4000000]
+                set r [thread::send $t {string length [string repeat x 1000000]}]
+                thread::release $t
+                set r
+            } 1000000
+            error {
+                set t [thread::create -memory 4000000]
+                thread::send $t {set s x; while 1 {append s $s}}
+            } {the thread used too much memory: its limit is -memory of thread::create, or --thread-mem} {THREAD STOPPED}
+            error {thread::create -memory 0 {}} {bad memory limit "0": must be 1 or more} NONE
+            error {thread::create -memory x {}} {expected integer but got "x"} {TCL VALUE NUMBER}
         }
         option -meter {
             value NAME

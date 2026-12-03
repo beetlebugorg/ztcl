@@ -48,6 +48,7 @@ fn cmdCreate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var caps: ?u32 = null;
     var meter_name: ?[]const u8 = null;
     var compute: ?u64 = null;
+    var memory: ?usize = null;
     var i: usize = 1;
     while (i < argv.len) : (i += 1) {
         const o = try it.str(argv[i]);
@@ -100,6 +101,13 @@ fn cmdCreate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             const n = try it.int(argv[i]);
             if (n < 0) return it.fail("bad compute limit \"{d}\": must be 0 or more", .{n});
             compute = @intCast(n);
+        } else if (eql(o, "-memory") and i + 1 < argv.len) {
+            // ztcl#1268: the heap bytes of the thread, at most the limit of
+            // its creator.
+            i += 1;
+            const n = try it.int(argv[i]);
+            if (n <= 0) return it.fail("bad memory limit \"{d}\": must be 1 or more", .{n});
+            memory = @intCast(n);
         } else if (eql(o, "--")) {
             i += 1;
             break;
@@ -115,7 +123,7 @@ fn cmdCreate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const mt = @import("meter.zig");
     const m: ?*mt.Meter = if (meter_name) |n| try (try mt.registry(it)).obtain(n) else null;
     defer if (m) |x| x.release();
-    const id = try thread.createOpts(it, script, .{ .joinable = joinable, .preserved = preserved, .isolation = level, .guest = guest orelse .linux, .host_files = host_files, .write = write, .meter = m, .compute = compute, .caps = caps });
+    const id = try thread.createOpts(it, script, .{ .joinable = joinable, .preserved = preserved, .isolation = level, .guest = guest orelse .linux, .host_files = host_files, .write = write, .meter = m, .compute = compute, .memory = memory, .caps = caps });
     return thread.idValue(it, id);
 }
 

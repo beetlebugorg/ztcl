@@ -1346,7 +1346,10 @@ pub const Interp = struct {
     /// The error at the memory limit. Its message is static, so the
     /// error needs no allocation. The trace has only the message.
     pub fn memError(it: *Interp) Error {
-        it.result = .{ .str = "the script used too much memory" };
+        var root = it;
+        while (root.parent) |p| root = p;
+        const in_thread = if (root.worker) |w| !w.is_main else false;
+        it.result = .{ .str = if (in_thread) "the thread used too much memory: its limit is -memory of thread::create, or --thread-mem" else "the script used too much memory" };
         it.error_code = .{ .str = "NONE" };
         it.in_error = false;
         return error.TclError;
