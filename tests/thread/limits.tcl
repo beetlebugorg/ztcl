@@ -21,7 +21,7 @@ thread::release -wait $t
 # a join.
 set ts {}
 for {set i 0} {$i < 8} {incr i} {lappend ts [thread::create -joinable]}
-testglob max-1 {thread::create} {!too many threads at the level interp: the limit is 8}
+testglob max-1 {thread::create} {!too many threads at the level interp: the limit is 8 (flag --threads)}
 test max-1c {catch {thread::create}; set ::errorCode} {THREAD LIMIT interp}
 set last [lindex $ts end]
 thread::send $last {thread::release}
@@ -33,7 +33,7 @@ foreach x [lrange $ts 0 end-1] {thread::send -async $x {thread::release}; thread
 # --threads-process 1 the second process thread fails and names its
 # level, and the threads of the level interp still start.
 if {![catch {thread::create -isolation process -joinable {thread::wait}} p1]} {
-    testglob max-p1 {thread::create -isolation process} {!too many threads at the level process: the limit is 1}
+    testglob max-p1 {thread::create -isolation process} {!too many threads at the level process: the limit is 1 (flag --threads-process)}
     test max-p2 {set x [thread::create]; thread::release -wait $x} 0
     thread::send -async $p1 {thread::release}
     thread::join $p1
