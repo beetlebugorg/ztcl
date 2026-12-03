@@ -712,6 +712,10 @@ fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?
                         _ = tcl.sys.write(2, line);
                         _ = tcl.sys.write(2, "\n");
                     }
+                    if (tcl.caphint.packageHint(a, msg, it.capabilities) catch null) |line| {
+                        _ = tcl.sys.write(2, line);
+                        _ = tcl.sys.write(2, "\n");
+                    }
                 }
                 traceOut(it, words[0], msg);
                 leave(it, 1);
@@ -1827,6 +1831,9 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
                 // A command of a capability that is off: the flag that
                 // turns it on (caphint.zig).
                 if (e == error.TclError) if (tcl.caphint.hint(arena, h.gpa, msg) catch null) |line| {
+                    try out.print("{s}\n", .{line});
+                };
+                if (e == error.TclError) if (tcl.caphint.packageHint(arena, msg, it.capabilities) catch null) |line| {
                     try out.print("{s}\n", .{line});
                 };
                 out.flush() catch {};
