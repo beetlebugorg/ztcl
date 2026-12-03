@@ -411,3 +411,45 @@ test "isolate on Linux: -files host needs a creator in host mode" {
     try it.allow(@backingInt(tcl.interp.Capability.thread));
     try t.expectEqualStrings("ZTCL ISOLATION HOSTFILES", try ev(&it, "catch {thread::create -isolation process -files host {}}; set ::errorCode"));
 }
+
+test "isolate on Linux: a program of exec connects to a UNIX socket of the host only with socket" {
+    if (!on or comptime !tcl.isothread.supported) return error.SkipZigTest;
+    // Landlock limits the connect to a UNIX socket with a path from ABI 9.
+    if (iso.landlockAbi() < 9) return error.SkipZigTest;
+    var buf: [128]u8 = undefined;
+    const dir = try std.fmt.bufPrintSentinel(&buf, "/tmp/ztcl-unix-{d}", .{linux.getpid()}, 0);
+    _ = linux.mkdir(dir.ptr, 0o700);
+    defer _ = linux.rmdir(dir.ptr);
+    // A server of the host: a socket outside the sandbox that listens.
+    const srv: i32 = @intCast(linux.socket(linux.AF.UNIX, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0));
+    defer _ = linux.close(srv);
+    var addr: linux.sockaddr.un = .{ .path = undefined };
+    @memset(&addr.path, 0);
+    const path = try std.fmt.bufPrint(&addr.path, "{s}/s", .{dir});
+    try t.expect(linux.errno(linux.bind(srv, @ptrCast(&addr), @sizeOf(linux.sockaddr.un))) == .SUCCESS);
+    defer _ = linux.unlink(@ptrCast(&addr.path));
+    try t.expect(linux.errno(linux.listen(srv, 4)) == .SUCCESS);
+    const C = tcl.interp.Capability;
+    for ([_]bool{ false, true }) |net| {
+        var h: tcl.Interp = undefined;
+        try hostInterp(&h);
+        defer h.deinit();
+        const exe = (try runner(&h)) orelse return error.SkipZigTest;
+        h.iso_runner = exe;
+        if (!std.mem.eql(u8, try ev(&h, "file executable /usr/bin/python3"), "1")) return error.SkipZigTest;
+        try h.allow(@backingInt(C.thread) | @backingInt(C.exec) | (if (net) @backingInt(C.socket) else 0));
+        const caps = if (net) "{exec channels file socket}" else "{exec channels file}";
+        try skipLevel(&h, try std.fmt.allocPrint(h.alloc(), "set t [thread::create -isolation process -files host -caps {s}]", .{caps}));
+        const script = try std.fmt.allocPrint(h.alloc(),
+            \\thread::send $t {{exec /usr/bin/python3 -I -c {{
+            \\import socket, sys
+            \\try:
+            \\    socket.socket(socket.AF_UNIX).connect(sys.argv[1]); print("open")
+            \\except OSError as e:
+            \\    print("refused", e.errno)
+            \\}} {s}}}
+        , .{path});
+        try t.expectEqualStrings(if (net) "open" else "refused 13", try ev(&h, script));
+        _ = try ev(&h, "thread::release $t");
+    }
+}

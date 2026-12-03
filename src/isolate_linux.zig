@@ -34,7 +34,8 @@
 //! The runner calls `enter` after the start frame and before the first
 //! script. It adds Landlock rules (`landlock(7)`): files only in the
 //! root folder, read access to the zone data and the files of the
-//! network, TCP only with `socket`, and no signal or abstract socket out
+//! network, TCP only with `socket`, no connect to a UNIX socket with a
+//! path of the host without `socket` (ABI 9), and no signal or abstract socket out
 //! of the sandbox. Then it adds a seccomp filter (`seccomp(2)`) with the
 //! flag `TSYNC`: an allow list of the system calls of the runner, made
 //! at compile time. `clone` needs `CLONE_THREAD`, `clone3` gives
@@ -888,6 +889,8 @@ const fs_make_block: u64 = 1 << 11;
 const fs_refer: u64 = 1 << 13;
 const fs_truncate: u64 = 1 << 14;
 const fs_ioctl_dev: u64 = 1 << 15;
+/// The connect to a UNIX socket with a path (ABI 9).
+const fs_resolve_unix: u64 = 1 << 16;
 const net_bind_tcp: u64 = 1 << 0;
 const net_connect_tcp: u64 = 1 << 1;
 const scope_abstract_unix: u64 = 1 << 0;
@@ -948,6 +951,13 @@ pub fn enter(o: Options) !void {
     const write_list = o.host_files and o.write.len > 0;
     var attr = [3]u64{ if (o.host_files and !write_list) 0 else fs, 0, 0 };
     if (abi >= 4 and !o.net) attr[1] = net_bind_tcp | net_connect_tcp;
+    // Without `socket`, no connect to a UNIX socket with a path of the
+    // host: through the socket of systemd-resolved, a program of `exec`
+    // resolves names with the network off. A socket of the thread
+    // itself stays open to it, and so does a socket in its root folder
+    // or in a path of `-write`.
+    const unix_cut: u64 = if (abi >= 9 and !o.net) fs_resolve_unix else 0;
+    attr[0] |= unix_cut;
     if (abi >= 6) attr[2] = scope_abstract_unix | scope_signal;
     const size: usize = if (abi >= 6) 24 else if (abi >= 4) 16 else 8;
     // A ruleset needs one handled right: host files with no other limit
@@ -960,7 +970,7 @@ pub fn enter(o: Options) !void {
     if (o.root) |root| {
         var buf: [4096]u8 = undefined;
         const z = std.fmt.bufPrintSentinel(&buf, "{s}", .{root}, 0) catch return error.Landlock;
-        try addPath(ruleset, z.ptr, fs & ~(fs_execute | fs_make_char | fs_make_block), true);
+        try addPath(ruleset, z.ptr, (fs & ~(fs_execute | fs_make_char | fs_make_block)) | unix_cut, true);
     }
     if (write_list) {
         // Read and run each file; change only the paths of the list.
@@ -971,7 +981,7 @@ pub fn enter(o: Options) !void {
         for (o.write) |w| {
             var buf: [4096]u8 = undefined;
             const z = std.fmt.bufPrintSentinel(&buf, "{s}", .{w}, 0) catch return error.Landlock;
-            const rights = fs & ~(fs_make_char | fs_make_block);
+            const rights = (fs & ~(fs_make_char | fs_make_block)) | unix_cut;
             if (openZ(z.ptr, o_path | o_cloexec | o_directory)) |fd| {
                 _ = linux.close(fd);
                 try addPath(ruleset, z.ptr, rights, true);
@@ -981,8 +991,9 @@ pub fn enter(o: Options) !void {
     // A rule can give only the rights that the ruleset handles. With
     // host files and no `-write` list, the ruleset handles no file
     // right, and each file of the user is open to the thread already.
-    if (o.zones and attr[0] != 0) try addPath(ruleset, "/usr/share/zoneinfo", fs_read_file | fs_read_dir, true);
-    if (o.net and attr[0] != 0) {
+    const files_handled = attr[0] & ~unix_cut != 0;
+    if (o.zones and files_handled) try addPath(ruleset, "/usr/share/zoneinfo", fs_read_file | fs_read_dir, true);
+    if (o.net and files_handled) {
         try addPath(ruleset, "/etc/hosts", fs_read_file, false);
         try addPath(ruleset, "/etc/resolv.conf", fs_read_file, false);
     }
