@@ -301,6 +301,10 @@ pub fn close(fd: i32) void {
     slots.items[@intCast(fd - 3)] = null;
 }
 
+pub fn sync(_: i32) ?E {
+    return .NOSYS;
+}
+
 pub fn setBlocking(_: i32, _: bool) void {}
 
 /// Each read and write of standard input and output blocks the task

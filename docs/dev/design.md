@@ -35,6 +35,7 @@ ztcl uses the Zig standard library and libghostty-vt (the module `ztcl::vt`, [re
 | `oo.zig` | TclOO: classes, objects, methods, `next`, mixins, and filters. |
 | `proc.zig` | The optional `exec`, `pid`, and command pipelines. |
 | `filecmd.zig` | The optional `file`, `glob`, `cd`, and `pwd`. |
+| `filesync.zig` | The optional `ztcl::file sync` of a file channel or a folder. |
 | `pkg.zig` | The `package` command: the full form of the capability `package`, and the small form of the built-in modules. |
 | `modules.zig` | The table of built-in modules and their install. |
 | `hello.zig` | The test modules `ztcl::hello` and `ztcl::hellonet`. |

@@ -69,6 +69,14 @@ pub fn close(fd: i32) void {
     _ = wasi.fd_close(fd);
 }
 
+pub fn sync(fd: i32) ?E {
+    while (true) {
+        const e = wasi.fd_sync(fd);
+        if (e == .INTR) continue;
+        return if (e == .SUCCESS) null else e;
+    }
+}
+
 pub fn setBlocking(fd: i32, on: bool) void {
     var st: wasi.fdstat_t = undefined;
     if (wasi.fd_fdstat_get(fd, &st) != .SUCCESS) return;

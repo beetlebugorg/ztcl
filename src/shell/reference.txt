@@ -1671,6 +1671,11 @@ sub: ztcl::device vibrate -pattern LIST | Vibrates the device.
 sub: ztcl::device haptic KIND | Gives a haptic feedback.
 sub: ztcl::device watch battery|network -command SCRIPT | Runs a script at each change of the battery or the network.
 sub: ztcl::device cancel HANDLE | Stops a watch.
+== ztcl::file
+syn: ztcl::file SUBCOMMAND ?ARG ...?
+does: Flushes a file channel to the disk, and syncs a folder after a rename.
+sub: ztcl::file sync CHANNEL | Flushes a channel and syncs its file, or syncs a folder.
+sub: ztcl::file sync -dir PATH | Syncs the folder PATH in place of a channel.
 == ztcl::gc
 syn: ztcl::gc SUBCOMMAND
 does: Gives the counts of the collector of the heap of the interpreter tree.

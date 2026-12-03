@@ -63,6 +63,7 @@ pub const table = [_]Feature{
     .{ .name = "tui", .kind = .capability, .capability = "tui", .commands = &.{"tui::"} },
     .{ .name = "watch", .kind = .capability, .capability = "file", .commands = &.{"ztcl::watch"} },
     .{ .name = "appdata", .kind = .capability, .capability = "file", .commands = &.{"ztcl::appdata"} },
+    .{ .name = "filesync", .kind = .capability, .capability = "file", .commands = &.{"ztcl::file"} },
     .{ .name = "registry", .kind = .capability, .capability = "registry", .commands = &.{"ztcl::win::registry"} },
     .{ .name = "credential", .kind = .capability, .capability = "credential", .commands = &.{"ztcl::win::credential"} },
     .{ .name = "folder", .kind = .capability, .capability = "env", .commands = &.{"ztcl::win::folder"} },

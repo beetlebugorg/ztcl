@@ -130,6 +130,7 @@ src/metercmd.zig meter
 src/chan.zig os
 src/enc.zig os
 src/filecmd.zig os
+src/filesync.zig os
 src/fsroot*.zig os
 src/proc.zig os
 src/proc_windows.zig os
