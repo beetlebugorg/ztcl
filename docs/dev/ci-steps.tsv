@@ -64,6 +64,7 @@ ci.yml	jit-arm64-linux	Time the JIT	no an arm64 Linux host: the gate machine is 
 ci.yml	suite	Run the suite	gate suite-8.6,suite-check-8.6
 ci.yml	suite	Run the suite with no JIT	gate suite-nojit
 ci.yml	wasm	run: zig build wasm wasm-shell wasm-host enclave-core wasm-threads	gate wasm
+ci.yml	wasm	run: python3 -I tools/wasm-budget.py zig-out/lib	gate wasm-budget
 ci.yml	wasm	run: node tools/wasm-smoke.mjs zig-out/lib/ztcl.wasm	gate wasm-smoke
 ci.yml	wasm	run: node tools/wasm-web.mjs zig-out/lib/ztcl.wasm	gate wasm-web
 ci.yml	wasm	run: node tools/wasm-shell.mjs zig-out/lib/ztcl-shell.wasm	gate wasm-shell

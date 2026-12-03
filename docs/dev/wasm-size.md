@@ -250,6 +250,18 @@ Low. Each message must stay byte for byte equal: the Tcl suite compares the mess
 2. A CI step that builds with the option, runs the tool, and writes the group table to the job summary. A second step compares the code bytes of each group with a table in the repository (`tools/wasm-groups.tsv`) and fails when a group grows by more than 5 % with no change of the table.
 3. `tools/size-report.sh` prints the Brotli size next to the gzip size.
 
+The size gate of ztcl#1306 is in place: `tools/wasm-budget.py` compares the raw size (the primary number) and the gzip size of `ztcl.wasm`, `ztcl-host.wasm`, and `ztcl-shell.wasm` with the rows of `tools/wasm-budget.tsv`. A size may differ from its row by at most 0.5 % of the row or 10,000 bytes, whichever is less, in either direction: a PR that grows a library, or makes it smaller, by more than that writes the new rows in the same PR (`python3 -I tools/wasm-budget.py --write zig-out/lib`), so the gate holds each gain. The CI job `wasm` and the gate check `wasm-budget` run it. Brotli is not in the gate yet: Python has no Brotli module in its standard library.
+
+The build of the wasm libraries has link-time optimization (`wasm.lto = .full` in `addWasmForm`), from ztcl#1306:
+
+| Library | Raw before | Raw after | Change | gzip before | gzip after | Change |
+|---|---:|---:|---:|---:|---:|---:|
+| `ztcl.wasm` | 2,057,392 | 2,014,291 | -43,101 | 712,000 | 696,012 | -15,988 |
+| `ztcl-host.wasm` | 2,625,306 | 2,579,043 | -46,263 | 893,568 | 876,661 | -16,907 |
+| `ztcl-shell.wasm` | 3,070,794 | 3,015,220 | -55,574 | 1,063,355 | 1,043,246 | -20,109 |
+
+The gzip sizes are those of Python `gzip.compress` at level 9.
+
 The tool is in Python, as `tools/bench.py` and `tools/build-docs.py` are. It imports only the standard library.
 
 ## 7. A rule for data tables
