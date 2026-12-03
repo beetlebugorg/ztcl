@@ -708,6 +708,8 @@ test "lset, lsort options, and binary" {
         .{ "lsort -stride 2 -index 1 -integer {b 20 a 100 c 3}", "c 3 b 20 a 100" },
         .{ "lsort -stride 2 -indices {b 2 a 1 c 3}", "2 3 0 1 4 5" },
         .{ "lsort -stride 2 -indices -index 1 -integer {a 2 b 1 c 2}", "2 3 0 1 4 5" },
+        .{ "lsort -real {1.0 NaN 0.0}", "!floating point value is Not a Number" },
+        .{ "lsort -real {NaN}", "!floating point value is Not a Number" },
         .{ "lsort -index {0 1} {{{a 2}} {{b 1}}}", "{{b 1}} {{a 2}}" },
         .{ "lsort -command {apply {{a b} {expr {$a - $b}}}} {3 1 2}", "1 2 3" },
         .{ "lsort -dictionary {a10 a2 A3 a1}", "a1 a2 A3 a10" },
