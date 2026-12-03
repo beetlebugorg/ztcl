@@ -153,7 +153,7 @@ img, svg { max-width: 100%; }
 @media (max-width: 640px) { .bb-switch summary span:not(.bb-caret), .bb-sep { display: none; } }
 .logo .glyph { width: 34px; height: 26px; border-radius: 7px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-size: 13px; }
 .toplinks { margin-left: auto; display: flex; gap: 4px; align-items: center; }
-.toplinks a { color: var(--text-2); text-decoration: none; font-size: 15px; padding: 6px 10px; border-radius: 8px; }
+.toplinks a { color: var(--text-2); text-decoration: none; font-size: 15px; padding: 6px 10px; border-radius: 8px; white-space: nowrap; }
 .toplinks a:hover, .toplinks a[aria-current] { color: var(--text); background: var(--bg-soft); }
 .toplinks .sib { display: inline-flex; gap: 6px; align-items: center; }
 .toplinks .sib::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--sib); }
@@ -333,6 +333,8 @@ img, svg { max-width: 100%; }
 .pager a:hover { border-color: var(--accent); color: var(--text); }
 .pager a span { display: block; font-size: 13px; color: var(--text-3); }
 .pager .next { text-align: right; grid-column: 2; }
+.pager .up { grid-column: 1 / -1; text-align: center; }
+.sidebar a.item.cmd { padding-left: 24px; font-family: var(--mono); font-size: 13px; }
 
 .foot { padding: 40px 0 48px; color: var(--text-3); font-size: 14px; }
 .foot .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: center; }
@@ -830,4 +832,16 @@ a.path:hover .path-link { text-decoration: underline; }
   .top .logo { display: none; }
   .sites { margin-left: 0; }
   .toplinks a[href^="https://github.com"] { display: none; }
+}
+
+/* The top bar of a docs page shows whole links: below 900px its GitHub
+   link goes (the rail and the foot of the page have it), and below 860px
+   the links take a row of their own under the logo. */
+@media (max-width: 900px) {
+  .docs-top .toplinks a[href^="https://github.com"] { display: none; }
+}
+@media (max-width: 860px) {
+  .docs-top .wrap { flex-wrap: wrap; row-gap: 0; height: auto; min-height: 60px; }
+  .docs-top .theme-toggle { margin-left: auto; }
+  .top.docs-top .wrap > .toplinks { order: 3; flex-basis: 100%; margin-left: 0; justify-content: flex-start; gap: 8px; overflow: visible; mask-image: none; padding-bottom: 6px; }
 }

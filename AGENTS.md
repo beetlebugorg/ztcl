@@ -38,6 +38,7 @@ systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -- <command>
 | `node tools/site-shell.mjs chromium URL` | Tests the shell of a page of the built site in a headless Chromium. |
 | `node tools/site-helper.mjs chromium URL` | Tests the helpers of a page of the built site and their shell in a headless Chromium. The server needs the site at `/ztcl/` and a ztk web build at `/ztk/play/`; the top of the file has the commands. |
 | `node tools/site-course.mjs chromium URL` | Tests the shell of a lesson of the Learn course in a headless Chromium: the Run links, the scroll position, the saved commands, and the sheet on a small screen. |
+| `node tools/site-rail.mjs chromium PROFILE URL` | Tests the left rail of the built site on the pages of the command reference in a headless Chromium: the group stays open, the current command is marked and in view, and the open groups stay open from page to page. URL is the root of the site. |
 | `python3 -I tools/ref-coverage.py zig-out/bin/ztcl` | Checks that each registered command and each subcommand of an ensemble has an entry in the command reference (`docs/reference/`, format in `docs/dev/reference.md`). |
 | `python3 -I tools/doc-examples.py zig-out/bin/ztcl --reference` | Runs the examples of the command reference. |
 | `tests/debug-examples.sh [ztcl]` | Runs the examples of the debugging pages (`examples/debug/`, `docs/debug/`) and checks the lines that the pages show. |
