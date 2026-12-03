@@ -1129,6 +1129,7 @@ const all_modules = [_]Mod{
     .{ .name = "code", .std = true },
     .{ .name = "wasmrt", .std = true },
     .{ .name = "text", .std = true },
+    .{ .name = "crypto", .std = true },
     .{ .name = "markdown", .std = true },
     .{ .name = "typeset", .std = true },
     .{ .name = "tensor", .std = true },
