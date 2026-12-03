@@ -9,6 +9,12 @@
 //! The message of the error stays the one of Tcl, so `catch` and the test
 //! suites see no change, and the library has no hint.
 //!
+//! A library package of the build that needs the full capability
+//! `package` gets a line of the same kind (ztcl#1314):
+//!
+//!     can't find package http
+//!       the package http is built in; turn on the capability with --allow package
+//!
 //! `hint` finds the capability with interpreters of its own: one for each
 //! capability, with only that one on, and a look for the command. So the
 //! hint follows the commands that each capability registers in this build
@@ -19,6 +25,7 @@
 
 const std = @import("std");
 const tcl = @import("../ztcl.zig");
+const tcllib = @import("../tcllib.zig");
 const Capability = tcl.interp.Capability;
 
 /// The name of the command of a message `invalid command name "NAME"`,
@@ -28,6 +35,17 @@ pub fn commandOf(msg: []const u8) ?[]const u8 {
     if (!std.mem.startsWith(u8, msg, head) or !std.mem.endsWith(u8, msg, "\"")) return null;
     const name = msg[head.len .. msg.len - 1];
     return if (name.len == 0) null else name;
+}
+
+/// The name of the package of a message `can't find package NAME`, or
+/// of the form with a version after the name, or null for another
+/// message.
+pub fn packageOf(msg: []const u8) ?[]const u8 {
+    const head = "can't find package ";
+    if (!std.mem.startsWith(u8, msg, head)) return null;
+    const rest = msg[head.len..];
+    const end = std.mem.indexOfScalar(u8, rest, ' ') orelse rest.len;
+    return if (end == 0) null else rest[0..end];
 }
 
 /// The capabilities that register the command `name`, as bits, in a new
@@ -64,6 +82,20 @@ pub fn hint(a: std.mem.Allocator, gpa: std.mem.Allocator, msg: []const u8) !?[]u
         }
     }
     return try std.fmt.allocPrint(a, "  {s} needs the capability {s}: start with --allow {s}", .{ name, names.items, first });
+}
+
+/// The line of the hint for a library package of this build that the
+/// full capability `package` adds, or null. `capabilities` is the set of
+/// the interpreter that gave the error.
+pub fn packageHint(a: std.mem.Allocator, msg: []const u8, capabilities: u32) !?[]u8 {
+    if (capabilities & @backingInt(Capability.package) != 0) return null;
+    const name = packageOf(msg) orelse return null;
+    for (tcllib.table) |lib| {
+        if (std.mem.eql(u8, lib.name, name)) {
+            return try std.fmt.allocPrint(a, "  the package {s} is built in; turn on the capability with --allow package", .{name});
+        }
+    }
+    return null;
 }
 
 test "caphint: the name of an unknown command" {
@@ -124,4 +156,27 @@ test "caphint: one command of each capability that has commands" {
     try std.testing.expect(covered >= 7);
     // A command of no capability gets no hint.
     try std.testing.expect(try hint(a, gpa, "invalid command name \"no_such_command_anywhere\"") == null);
+}
+
+test "caphint: the name of a package that is not found" {
+    try std.testing.expectEqualStrings("http", packageOf("can't find package http").?);
+    try std.testing.expectEqualStrings("http", packageOf("can't find package http 2.9.8").?);
+    try std.testing.expectEqualStrings("http", packageOf("can't find package http exactly 2.9.8").?);
+    try std.testing.expect(packageOf("can't find package ") == null);
+    try std.testing.expect(packageOf("invalid command name \"http\"") == null);
+}
+
+test "caphint: a library package that needs the capability package" {
+    const gpa = std.testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const off: u32 = 0;
+    const on = @backingInt(Capability.package);
+    const line = (try packageHint(a, "can't find package http", off)).?;
+    try std.testing.expectEqualStrings("  the package http is built in; turn on the capability with --allow package", line);
+    // The capability is on, or the build has no such package.
+    try std.testing.expect(try packageHint(a, "can't find package http", on) == null);
+    try std.testing.expect(try packageHint(a, "can't find package no_such_package", off) == null);
+    try std.testing.expect(try packageHint(a, "invalid command name \"http\"", off) == null);
 }
