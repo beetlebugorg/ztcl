@@ -1472,6 +1472,7 @@ test "the optional commands are absent by default" {
     for ([_][]const u8{ "tui::frame", "interp", "clock", "file", "open", "socket", "exec", "pid", "auto_execok", "time", "timerate", "chan", "encoding", "source", "load", "cd", "pwd", "glob", "after", "vwait", "update", "fileevent", "fblocked", "tcl::Bgerror", "ztcl::open", "ztcl::notify", "ztcl::device", "ztcl::location", "ztcl::motion", "ztcl::audio", "ztcl::mac::keychain", "ztcl::mac::defaults", "ztcl::win::registry", "ztcl::win::credential", "ztcl::win::folder" }) |name| {
         try std.testing.expect(it.findCommand(name) == null);
     }
+    try std.testing.expectEqualStrings("1 {invalid command name \"pid\"}", try it.str(try it.eval("list [catch {pid} m] $m")));
 }
 
 test "ztcl::vt keeps a terminal state with no capability" {
@@ -2458,6 +2459,30 @@ test "auto_execok gives the path that exec runs, or an empty string" {
     // The library of `package` keeps the command of `exec`.
     try it.allow(@backingInt(cap.package));
     try std.testing.expectEqualStrings("1", try it.str(try it.eval("llength [auto_execok sh]")));
+}
+
+test "pid gives the process id and the ids of a pipeline with exec" {
+    if (!tcl.proc.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.exec) | @backingInt(cap.channels));
+    try tcl.chan.useStdio(&it);
+    it.exec_host = .{ .allow = &.{"sleep"}, .timeout_ms = 5000, .env = &.{"PATH=/usr/bin:/bin"} };
+    const me = try std.fmt.allocPrint(std.testing.allocator, "{d}", .{tcl.sys.os.getpid()});
+    defer std.testing.allocator.free(me);
+    try std.testing.expectEqualStrings(me, try it.str(try it.eval("pid")));
+    // A channel that is not a pipeline gives an empty list.
+    try std.testing.expectEqualStrings("", try it.str(try it.eval("pid stdout")));
+    try std.testing.expectEqualStrings("1 {can not find channel named \"nosuch\"}", try it.str(try it.eval("list [catch {pid nosuch} m] $m")));
+    try std.testing.expectEqualStrings("1 {wrong # args: should be \"pid ?channelId?\"}", try it.str(try it.eval("list [catch {pid a b} m] $m")));
+    // The ids are in the order of the pipeline.
+    try std.testing.expectEqualStrings("2 1 1", try it.str(try it.eval(
+        \\set f [open {|sleep 60 | sleep 60}]
+        \\set ids [pid $f]
+        \\list [llength $ids] [string is integer -strict [lindex $ids 0]] [string is integer -strict [lindex $ids 1]]
+    )));
 }
 
 test "exec has an allowlist and a time limit, and leaves no process" {
