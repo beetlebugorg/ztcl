@@ -24,6 +24,18 @@ has() {
         fail=1
     fi
 }
+# hasre NAME OUTPUT REGEX: OUTPUT has a line that the extended regular
+# expression REGEX matches whole. The memory counts differ between
+# builds and changes, so a report line matches them as digits.
+hasre() {
+    if printf '%s\n' "$2" | grep -qxE -- "$3"; then
+        echo "ok: $1"
+    else
+        echo "FAIL: $1: no line that matches \"$3\" in:"
+        printf '%s\n' "$2" | head -20
+        fail=1
+    fi
+}
 
 # ---- average.tcl: docs/debug/probes.md ----
 out=$("$ztcl" debug --explain examples/debug/average.tcl 2>&1)
@@ -33,18 +45,25 @@ has "explain: the change of n" "$out" "  n: 1 -> 0 (line 6 to 8)"
 # ---- over-limit.tcl: docs/debug/limits.md ----
 out=$("$ztcl" --compute 1000000 --report examples/debug/over-limit.tcl 2>&1)
 has "limit: the error" "$out" "examples/debug/over-limit.tcl:18: compute limit reached"
-has "limit: the report" "$out" "report compute=1000000 mem=212744 peak=212744"
+hasre "limit: the report" "$out" "report compute=1000000 mem=[0-9]+ peak=[0-9]+"
 out=$("$ztcl" debug --compute 1000000 --last 3 -p "-proc countWords -line 6 -capture {i line}" examples/debug/over-limit.tcl 2>&1)
 has "limit: the probe" "$out" "  p2 line countWords line 6: 166665 hits, 166665 records, 0 dropped, 0 errors"
 has "limit: the last record" "$out" "  #166664 p2 proc=countWords line=6 i=1 line="
 out=$("$ztcl" --compute 1000000 --report examples/debug/over-limit-fixed.tcl 2>&1)
 has "limit fixed: the words" "$out" "words: 5"
-has "limit fixed: the report" "$out" "report compute=15 mem=187624 peak=187624"
+hasre "limit fixed: the report" "$out" "report compute=15 mem=[0-9]+ peak=[0-9]+"
 out=$("$ztcl" --mem 10000000 --report examples/debug/over-memory.tcl 2>&1)
 has "memory: the error" "$out" "examples/debug/over-memory.tcl:14: the script used too much memory"
-has "memory: the report" "$out" "report compute=164210 mem=10001248 peak=10868480"
+hasre "memory: the report" "$out" "report compute=[0-9]+ mem=[0-9]+ peak=[0-9]+"
 out=$("$ztcl" debug --mem 10000000 --last 2 -p "-proc lookup -capture {{[array size ::cache]}}" examples/debug/over-memory.tcl 2>&1)
-has "memory: the last record" "$out" "  #18244 p2 proc=lookup words=lookup item-18244 [array size ::cache]=18244"
+# The last record is number hits - 1: the memory limit sets the count.
+hits=$(printf '%s\n' "$out" | sed -n 's/^  p2 proc lookup: \([0-9][0-9]*\) hits,.*/\1/p')
+if [ -n "$hits" ]; then
+    n=$((hits - 1))
+    has "memory: the last record" "$out" "  #$n p2 proc=lookup words=lookup item-$n [array size ::cache]=$n"
+else
+    has "memory: the hits of the probe" "$out" "  p2 proc lookup: N hits, N records, 0 dropped, 0 errors"
+fi
 
 # ---- slow-proc.tcl: docs/debug/slow.md ----
 for f in slow-proc slow-proc-fixed; do
