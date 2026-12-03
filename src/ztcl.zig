@@ -220,6 +220,7 @@ test {
     _ = @import("vm/pgp.zig");
     if (@import("builtin").os.tag == .windows) _ = @import("whp.zig");
     if (@import("builtin").os.tag == .windows) _ = @import("sys_windows.zig");
+    if (comptime @import("builtin").os.tag.isDarwin()) _ = @import("sys_darwin_dns.zig");
     _ = @import("vm/virtio/ninep.zig");
     _ = @import("vm/virtio/fuse.zig");
     if (@import("builtin").os.tag == .windows) _ = @import("vm/dax_windows.zig");

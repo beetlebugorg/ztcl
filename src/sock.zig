@@ -341,6 +341,13 @@ fn lookup(it: *Interp, host: []const u8, found: *std.ArrayList(sys.Addr)) Error!
         if (r == .timeout) return it.failCode("POSIX ETIMEDOUT {connection timed out}", "couldn't open socket: the DNS lookup of \"{s}\" timed out", .{host});
         return;
     };
+    // macOS and iOS: getaddrinfo of libSystem on a helper thread, with
+    // the split DNS of a VPN and mDNS (sys_darwin_dns.zig).
+    if (comptime builtin.os.tag.isDarwin()) if (root.dns_servers == null) {
+        const r = try @import("sys_darwin_dns.zig").systemLookup(it.alloc(), host, root.dns_timeout_ms, found);
+        if (r == .timeout) return it.failCode("POSIX ETIMEDOUT {connection timed out}", "couldn't open socket: the DNS lookup of \"{s}\" timed out", .{host});
+        return;
+    };
     var system: dns.Servers = .{};
     const servers = root.dns_servers orelse blk: {
         dns.systemServers(&system);
