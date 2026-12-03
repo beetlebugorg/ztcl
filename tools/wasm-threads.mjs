@@ -45,9 +45,14 @@ function plan(file) {
   const allow = ["thread", "event", "package", "clock"];
   const limits = {};
   const names = { "--threads": "maxThreads", "--thread-compute": "computeLimit", "--thread-mem": "memLimit", "--threads-compute": "totalCompute", "--threads-mem": "totalMem" };
+  // The flags of the levels process and vm (src/limitflags.zig) and of
+  // exec: the wasm build has no such level and no exec, so the tool reads
+  // each one with its value and gives it no effect.
+  const absent = new Set(["--threads-process", "--threads-vm", "--exec-allow"]);
   for (let i = 0; i < flags.length; i += 2) {
     if (flags[i] === "--allow") allow.push(...flags[i + 1].split(","));
     else if (names[flags[i]]) limits[names[flags[i]]] = Number(flags[i + 1]);
+    else if (absent.has(flags[i])) continue;
     else throw new Error(`${file}: unknown flag ${flags[i]}`);
   }
   return { file, allow, limits, script: fs.readFileSync(path.join(testDir, "lib.tcl"), "utf8") + "\n" + text };

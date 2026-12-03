@@ -71,7 +71,10 @@ const OsThread = if (web) webthread.Thread else if (uk) ukwait.Thread else std.T
 pub const Limits = struct {
     /// The threads at the level interp that run at one time, with the
     /// pool workers (ztcl#1270: one start costs about 0.8 ms and 0.6 MB).
-    max_threads: u32 = 256,
+    /// In the wasm build each thread has a stack of 8 MB in a memory of at
+    /// most 2 GB, which holds about 115 threads; its default is 100, so the
+    /// count limit comes before a refusal of the system (ztcl#1286).
+    max_threads: u32 = if (web) 100 else 256,
     /// The threads at the level process that run at one time (one start
     /// costs about 40 ms and 10 MB, a child process).
     max_process: u32 = 32,
