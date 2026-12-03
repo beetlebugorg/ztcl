@@ -126,6 +126,7 @@ proc gate::checks {} {
         tls-wycheproof  {}      {%C zig build tls-wycheproof -Doptimize=ReleaseSafe -- "$(tools/fetch-wycheproof.sh)"}
         tls-x509        {}      {%C zig build tls-x509-test -Doptimize=ReleaseSafe -- "$(tools/fetch-x509-limbo.sh)" && %C zig build x509-fuzz -- --seconds 60}
         virtio-fuzz     linux   {%C zig build virtio-fuzz -- --seconds 30}
+        dns-fuzz        {}      {%C zig build dns-fuzz -- --seconds 30}
         tls-interop     openssl {tools/tls-interop.sh --quick client}
         build-native    {}      {%C zig build install runtimes && sh tests/build-native.sh %L/app}
         strip           {}      {tests/strip.sh}

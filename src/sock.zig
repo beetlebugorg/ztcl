@@ -19,6 +19,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const builtin = @import("builtin");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
 const chan = @import("chan.zig");
@@ -331,6 +332,13 @@ fn allowed(it: *Interp, host: []const u8, p: u16, what: []const u8) Error![]sys.
 fn lookup(it: *Interp, host: []const u8, found: *std.ArrayList(sys.Addr)) Error!void {
     var root = it;
     while (root.parent) |pa| root = pa;
+    // Windows: the resolver of the system, unless the embedder gives the
+    // servers (as the tests do).
+    if (comptime builtin.os.tag == .windows) if (root.dns_servers == null) {
+        const r = try sys.win.systemLookup(it.alloc(), host, root.dns_timeout_ms, found);
+        if (r == .timeout) return it.failCode("POSIX ETIMEDOUT {connection timed out}", "couldn't open socket: the DNS lookup of \"{s}\" timed out", .{host});
+        return;
+    };
     var system: dns.Servers = .{};
     const servers = root.dns_servers orelse blk: {
         dns.systemServers(&system);

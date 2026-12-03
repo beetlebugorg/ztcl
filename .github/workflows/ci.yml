@@ -323,6 +323,14 @@ jobs:
           secs=30
           if [ "${{ github.event_name }}" = schedule ] || [ "${{ github.event_name }}" = workflow_dispatch ]; then secs=900; fi
           zig build virtio-fuzz -- --seconds "$secs" --seed "$GITHUB_RUN_ID"
+      - name: Fuzz the reader of DNS answers and of resolv.conf
+        if: runner.os == 'Linux'
+        run: |
+          ulimit -v 6000000
+          # A scheduled or manual run fuzzes for 15 minutes.
+          secs=30
+          if [ "${{ github.event_name }}" = schedule ] || [ "${{ github.event_name }}" = workflow_dispatch ]; then secs=900; fi
+          zig build dns-fuzz -- --seconds "$secs" --seed "$GITHUB_RUN_ID"
       - name: Run the TLS client against openssl s_server
         if: runner.os == 'Linux'
         run: |

@@ -30,6 +30,7 @@ ci.yml	test	Check the format	gate fmt
 ci.yml	test	Run the Wycheproof sets of the TLS primitives	gate tls-wycheproof
 ci.yml	test	Run the x509-limbo cases and the fuzzer of the chain checks	gate tls-x509
 ci.yml	test	Fuzz the virtio devices as a hostile guest	gate virtio-fuzz
+ci.yml	test	Fuzz the reader of DNS answers and of resolv.conf	gate dns-fuzz
 ci.yml	test	Run the TLS client against openssl s_server	gate tls-interop
 ci.yml	test	Test the gc-precise build	gate unit-gc
 ci.yml	test	Test the build with no JIT	gate unit-nojit

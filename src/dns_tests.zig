@@ -291,3 +291,18 @@ test "dns: the policy keeps the local addresses of a DNS answer apart" {
         try t.expect(!sock.isLocal(sys.parseAddr(x).?));
     }
 }
+
+test "dns: rounds of the fuzz of the answer reader (dns_fuzz.zig)" {
+    var prng = std.Random.DefaultPrng.init(0x1279);
+    for (0..3000) |_| try @import("dns_fuzz.zig").round(t.allocator, prng.random());
+}
+
+test "dns: the resolver of Windows gives the addresses of localhost" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    var out: std.ArrayList(sys.Addr) = .empty;
+    defer out.deinit(t.allocator);
+    // GetAddrInfoExW answers localhost on this machine, with no query.
+    try t.expectEqual(sys.win.SystemLookup.found, try sys.win.systemLookup(t.allocator, "localhost", 5000, &out));
+    try t.expect(out.items.len > 0);
+    for (out.items) |addr| try t.expect(tcl.sock.isLocal(addr));
+}

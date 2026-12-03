@@ -1,5 +1,8 @@
 //! The DNS client of `socket` (ztcl#1279): the A and AAAA records of a
-//! name, from the name servers of the system, over UDP.
+//! name, from the name servers of the system, over UDP. Linux and macOS
+//! use it. Windows uses the resolver of the system
+//! (`sys_windows.systemLookup`), and this client only for the servers of
+//! the embedder (`Interp.dns_servers`).
 //!
 //! The form of a message is RFC 1035 (section 4) and the AAAA record is
 //! RFC 3596. A query has one question, with recursion desired. An answer counts

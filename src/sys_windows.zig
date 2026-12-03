@@ -747,6 +747,83 @@ pub fn resolve(a: std.mem.Allocator, host: []const u8, out: *std.ArrayList(Addr)
     try sys.hostsMatch(a, text.items, host, out);
 }
 
+// ---- The resolver of the system (ztcl#1279) ----
+
+const AddrInfoEx = extern struct {
+    flags: i32 = 0,
+    family: i32 = 0,
+    socktype: i32 = 0,
+    protocol: i32 = 0,
+    addrlen: usize = 0,
+    canonname: ?[*:0]u16 = null,
+    addr: ?*const anyopaque = null,
+    blob: ?*anyopaque = null,
+    bloblen: usize = 0,
+    provider: ?*anyopaque = null,
+    next: ?*AddrInfoEx = null,
+};
+const LookupOverlapped = extern struct { internal: usize = 0, internal_high: usize = 0, offset: u32 = 0, offset_high: u32 = 0, event: HANDLE = null };
+extern "ws2_32" fn GetAddrInfoExW(name: [*:0]const u16, service: ?[*:0]const u16, namespace: DWORD, nsp: ?*anyopaque, hints: ?*const AddrInfoEx, result: *?*AddrInfoEx, timeout: ?*anyopaque, ov: ?*LookupOverlapped, done: ?*anyopaque, handle: ?*HANDLE) callconv(.winapi) i32;
+extern "ws2_32" fn GetAddrInfoExOverlappedResult(ov: *LookupOverlapped) callconv(.winapi) i32;
+extern "ws2_32" fn GetAddrInfoExCancel(handle: *HANDLE) callconv(.winapi) i32;
+extern "ws2_32" fn FreeAddrInfoExW(info: ?*AddrInfoEx) callconv(.winapi) void;
+pub const SystemLookup = enum { found, no_name, timeout, no_server };
+
+const wsa_io_pending = 997;
+const wsahost_not_found = 11001;
+const wsano_data = 11004;
+const wait_timeout = 0x102;
+const ns_all = 0;
+
+/// The addresses of `host` from the resolver of Windows
+/// (`GetAddrInfoExW` of ws2_32): the hosts file, DNS with the servers
+/// and suffixes of each adapter, the NRPT rules of a VPN, LLMNR, and
+/// mDNS, in the order of the system. The call runs with an overlapped
+/// event, so a wait longer than `timeout_ms` cancels it. The caller
+/// checks the network policy before the call and on each address.
+pub fn systemLookup(a: std.mem.Allocator, host: []const u8, timeout_ms: u32, out: *std.ArrayList(Addr)) std.mem.Allocator.Error!SystemLookup {
+    startup();
+    if (host.len == 0 or host.len > 253) return .no_name;
+    var wide: [256]u16 = undefined;
+    const n = std.unicode.utf8ToUtf16Le(&wide, host) catch return .no_name;
+    wide[n] = 0;
+    const hints: AddrInfoEx = .{ .socktype = sock_stream };
+    var result: ?*AddrInfoEx = null;
+    const event = OverlappedPipe.CreateEventW(null, 1, 0, null) orelse return .no_server;
+    defer _ = CloseHandle(event);
+    var ov: LookupOverlapped = .{ .event = event };
+    var handle: HANDLE = null;
+    var rc = GetAddrInfoExW(@ptrCast(&wide), null, ns_all, null, &hints, &result, null, &ov, null, &handle);
+    if (rc == wsa_io_pending) {
+        if (WaitForSingleObject(event, timeout_ms) == wait_timeout) {
+            // The cancel ends the call soon; the wait then keeps `result`
+            // and `ov` alive until the call stops writing them.
+            _ = GetAddrInfoExCancel(&handle);
+            _ = WaitForSingleObject(event, 0xffffffff);
+            if (GetAddrInfoExOverlappedResult(&ov) == 0) FreeAddrInfoExW(result);
+            return .timeout;
+        }
+        rc = GetAddrInfoExOverlappedResult(&ov);
+    }
+    if (rc == wsahost_not_found or rc == wsano_data) return .no_name;
+    if (rc != 0) return .no_server;
+    defer FreeAddrInfoExW(result);
+    var it = result;
+    while (it) |info| : (it = info.next) {
+        const p = info.addr orelse continue;
+        if (info.addrlen > @sizeOf(Sock) or info.addrlen < @sizeOf(SockIn)) continue;
+        var sa: Sock = std.mem.zeroes(Sock);
+        @memcpy(std.mem.asBytes(&sa)[0..info.addrlen], @as([*]const u8, @ptrCast(p))[0..info.addrlen]);
+        if (sa.family != @as(u16, @intCast(af_inet)) and sa.family != @as(u16, @intCast(af_inet6))) continue;
+        var addr = nameOf(&sa);
+        addr.port = 0;
+        for (out.items) |o| {
+            if (o.v6 == addr.v6 and std.mem.eql(u8, &o.bytes, &addr.bytes)) break;
+        } else try out.append(a, addr);
+    }
+    return .found;
+}
+
 pub fn connectError(fd: Fd) ?Fail {
     const s = socketOf(fd);
     const code = socketError(s);
