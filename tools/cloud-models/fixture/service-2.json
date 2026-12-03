@@ -1,0 +1,34 @@
+{
+ "version":"2.0",
+ "metadata":{"apiVersion":"2016-11-15","endpointPrefix":"ec2","protocol":"ec2","serviceId":"EC2","signatureVersion":"v4","uid":"ec2-2016-11-15","xmlNamespace":"http://ec2.amazonaws.com/doc/2016-11-15"},
+ "operations":{
+  "TerminateInstances":{"name":"TerminateInstances","http":{"method":"POST","requestUri":"/"},"input":{"shape":"TerminateInstancesRequest"},"output":{"shape":"TerminateInstancesResult"},"documentation":"<p>Shuts down instances.</p>"},
+  "DescribeInstances":{"name":"DescribeInstances","http":{"method":"POST","requestUri":"/"},"input":{"shape":"DescribeInstancesRequest"},"output":{"shape":"DescribeInstancesResult"}}
+ },
+ "shapes":{
+  "TerminateInstancesRequest":{"type":"structure","required":["InstanceIds"],"members":{"InstanceIds":{"shape":"InstanceIdStringList","locationName":"InstanceId"},"DryRun":{"shape":"Boolean","locationName":"dryRun"}}},
+  "InstanceIdStringList":{"type":"list","member":{"shape":"InstanceId","locationName":"InstanceId"}},
+  "InstanceId":{"type":"string"},
+  "Boolean":{"type":"boolean"},
+  "Unused":{"type":"string"},
+  "TerminateInstancesResult":{"type":"structure","members":{"TerminatingInstances":{"shape":"InstanceStateChangeList","locationName":"instancesSet"}}},
+  "InstanceStateChangeList":{"type":"list","member":{"shape":"InstanceStateChange","locationName":"item"}},
+  "InstanceStateChange":{"type":"structure","members":{"InstanceId":{"shape":"String","locationName":"instanceId"},"CurrentState":{"shape":"InstanceState","locationName":"currentState"}}},
+  "InstanceState":{"type":"structure","members":{"Code":{"shape":"Integer","locationName":"code"},"Name":{"shape":"InstanceStateName","locationName":"name"}}},
+  "InstanceStateName":{"type":"string","enum":["pending","running","shutting-down","terminated"]},
+  "String":{"type":"string"},
+  "Integer":{"type":"integer"},
+  "DescribeInstancesRequest":{"type":"structure","members":{"Filters":{"shape":"FilterList","locationName":"Filter"},"InstanceIds":{"shape":"InstanceIdStringList","locationName":"InstanceId"},"MaxResults":{"shape":"Integer","locationName":"maxResults"},"NextToken":{"shape":"String","locationName":"nextToken"}}},
+  "FilterList":{"type":"list","member":{"shape":"Filter","locationName":"Filter"}},
+  "Filter":{"type":"structure","members":{"Name":{"shape":"String"},"Values":{"shape":"ValueStringList","locationName":"Value"}}},
+  "ValueStringList":{"type":"list","member":{"shape":"String","locationName":"item"}},
+  "DescribeInstancesResult":{"type":"structure","members":{"Reservations":{"shape":"ReservationList","locationName":"reservationSet"},"NextToken":{"shape":"String","locationName":"nextToken"}}},
+  "ReservationList":{"type":"list","member":{"shape":"Reservation","locationName":"item"}},
+  "Reservation":{"type":"structure","members":{"Instances":{"shape":"InstanceList","locationName":"instancesSet"}}},
+  "InstanceList":{"type":"list","member":{"shape":"Instance","locationName":"item"}},
+  "Instance":{"type":"structure","members":{"InstanceId":{"shape":"String","locationName":"instanceId"},"State":{"shape":"InstanceState","locationName":"instanceState"},"LaunchTime":{"shape":"DateTime","locationName":"launchTime"},"Tags":{"shape":"TagList","locationName":"tagSet"}}},
+  "TagList":{"type":"list","member":{"shape":"Tag","locationName":"item"}},
+  "Tag":{"type":"structure","members":{"Key":{"shape":"String","locationName":"key"},"Value":{"shape":"String","locationName":"value"}}},
+  "DateTime":{"type":"timestamp"}
+ }
+}

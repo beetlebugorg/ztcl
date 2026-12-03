@@ -78,6 +78,12 @@ The JSON parser of ztcl implements the simdjson algorithm in Zig. The code in `s
 
 **How ztcl uses them:** `ztcl::crypto` (`src/crypto/cmd.zig`) calls `std.crypto.hash.sha2`, `std.crypto.auth.hmac.sha2`, `std.crypto.sign.Ed25519` and `std.crypto.sign.ecdsa.EcdsaP256Sha256` of the Zig standard library. `src/crypto/tests.zig` has the vectors of RFC 8032 (tests 1 and 2) and of RFC 6979 (appendix A.2.5, the message "sample" with SHA-256).
 
+## Cloud API models
+
+- The AWS service models of botocore (`service-2.json`, `paginators-1.json`, and `waiters-2.json`), https://github.com/boto/botocore. **License:** Apache-2.0.
+
+**How ztcl uses it:** `tools/cloud-models.py` reads the model files that a caller gives and writes the table `ztcl-cloud-table 1` (`docs/dev/cloud-table.md`). The repository has only the small fixture in `tools/cloud-models/fixture/`; ztcl copies no code of botocore.
+
 ## Time
 
 - The IANA time zone database, https://www.iana.org/time-zones. `tzdata.zi` and the TZif format of RFC 8536. **License:** public domain.
