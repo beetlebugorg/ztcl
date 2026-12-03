@@ -184,11 +184,7 @@ pub const Stream = struct {
         const it = s.it;
         const cost = bytes / 4096 + s.made + 1;
         s.made = 0;
-        if (cost > it.compute_limit) {
-            it.compute_limit = 0;
-            return it.fail("compute limit reached", .{});
-        }
-        it.compute_limit -= cost;
+        try it.spendUnits(cost);
         if (it.overLimit()) return it.memError();
     }
 

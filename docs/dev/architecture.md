@@ -66,7 +66,7 @@ Each area is one folder. The file names below are the target names. Phase 2 of #
 | `src/core/bytecode/` | core | `vm.zig` (renamed: the name `vm` is also `ztcl::vm` and `src/vm/`) |
 | `src/core/jit/` | core | `jit.zig` and `jit/` |
 | `src/point/` | point | `point.zig`, `point_rt.zig`, `point_wasm.zig`, `point_fuzz.zig` |
-| `src/cmds/` | cmds | `cmds.zig`, `dict.zig`, `more.zig`, `extra.zig`, `format.zig`, `regex.zig`, `math9.zig`, `oo.zig`, `pkg.zig`, `tcl9.zig`, `child.zig`, `disasm.zig`, `agent.zig`, `hello.zig` |
+| `src/cmds/` | cmds | `cmds.zig`, `dict.zig`, `more.zig`, `extra.zig`, `format.zig`, `regex.zig`, `math9.zig`, `oo.zig`, `pkg.zig`, `tcl9.zig`, `child.zig`, `interplimit.zig`, `disasm.zig`, `agent.zig`, `hello.zig` |
 | `src/meter/` | meter | `meter.zig`, `metercmd.zig` |
 | `src/sys/` | sys | `sys.zig`, `sys_windows.zig`, `sys_wasi.zig`, `sys_wasi3.zig`, `wasi/p3.zig`, `wasi/async.zig` |
 | `src/os/` | os | `chan.zig`, `chanrefl.zig`, `chanxform.zig`, `enc.zig`, `filecmd.zig`, `fsroot*.zig`, `proc*.zig`, `pty*.zig`, `sock.zig`, `serial.zig`, `event.zig`, `clock.zig`, `launch.zig`, `notify*.zig`, `watch*.zig`, `dbus.zig`, `vfs.zig`, `mac.zig` |

@@ -129,7 +129,7 @@ pub fn readValue(a: std.mem.Allocator, bytes: []const u8, at: *usize) std.mem.Al
 }
 
 fn call(it: *Interp, gpa: std.mem.Allocator, op: Op, handle: i32, a: []const u8, b: []const u8) Error!struct { rc: i32, value: Value } {
-    if (it.compute_limit == 0) return it.fail("compute limit reached", .{});
+    if (it.compute_limit == 0) try it.limitOut();
     if (it.compute_limit != std.math.maxInt(u64)) it.compute_limit -= 1;
     ztcl_web_reply = .{ 0, 0 };
     const rc = host.web(@backingInt(op), handle, a.ptr, a.len, b.ptr, b.len);

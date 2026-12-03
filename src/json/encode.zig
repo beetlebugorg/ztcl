@@ -63,11 +63,7 @@ pub const Writer = struct {
         const cost = (w.out.items.len - w.paid_at) / 4096 + w.made;
         w.paid_at = w.out.items.len;
         w.made = 0;
-        if (cost > it.compute_limit) {
-            it.compute_limit = 0;
-            return it.fail("compute limit reached", .{});
-        }
-        it.compute_limit -= cost;
+        try it.spendUnits(cost);
         if (it.overLimit()) return it.memError();
     }
 

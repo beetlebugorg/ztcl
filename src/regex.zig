@@ -1347,7 +1347,7 @@ pub const Matcher = struct {
         m.steps += 1;
         if (m.steps >= 32) {
             m.steps = 0;
-            if (m.it.compute_limit == 0) return m.it.fail("compute limit reached", .{});
+            if (m.it.compute_limit == 0) try m.it.limitOut();
             m.it.compute_limit -= 1;
         }
     }
@@ -1357,11 +1357,7 @@ pub const Matcher = struct {
         const total = m.steps + n;
         const cost = total / 32;
         m.steps = @intCast(total % 32);
-        if (cost > m.it.compute_limit) {
-            m.it.compute_limit = 0;
-            return m.it.fail("compute limit reached", .{});
-        }
-        m.it.compute_limit -= @intCast(cost);
+        try m.it.spendUnits(cost);
     }
 
     /// The first position at or after `i` whose character a first thread

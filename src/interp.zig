@@ -907,6 +907,18 @@ pub const Interp = struct {
     /// `meter_mark - compute_limit` to it and sets the mark again.
     meter: ?*@import("meter.zig").Meter = null,
     meter_mark: u64 = 0,
+    /// The limits of `interp limit` on this child (`interplimit.zig`).
+    limits: ?*@import("interplimit.zig").Limits = null,
+    /// The interpreter that called into this one, for the walk of the
+    /// limits of the chain.
+    lim_prev: ?*Interp = null,
+    /// The units below the floor of a limit: the real count left is
+    /// `compute_limit + lim_hold`. Zero with no limit.
+    lim_hold: u64 = 0,
+    /// `info cmdcount` is `cmd_base` less the real count left while the
+    /// interpreter runs. `cmd_saved` keeps the count between calls.
+    cmd_base: u64 = std.math.maxInt(u64),
+    cmd_saved: u64 = 0,
     /// The units of the budget of the meter that the interpreter holds.
     meter_resv: u64 = 0,
     /// The clock and the CPU time of the thread at the last sync.
@@ -1654,6 +1666,32 @@ pub const Interp = struct {
         return it.compute_limit == 0 or it.overLimit() or it.cancel_unwinding;
     }
 
+    /// `compute_limit` is zero: the end of the compute limit, or the floor
+    /// of an `interp limit`. Gives back with units to spend, or fails.
+    pub fn limitOut(it: *Interp) Error!void {
+        @branchHint(.cold);
+        if (it.lim_hold == 0) return it.fail("compute limit reached", .{});
+        return @import("interplimit.zig").reached(it);
+    }
+
+    /// Spends `cost` units at once, for work on large data.
+    pub fn spendUnits(it: *Interp, cost: u64) Error!void {
+        var left = cost;
+        while (left > it.compute_limit) {
+            left -= it.compute_limit;
+            it.compute_limit = 0;
+            try it.limitOut();
+        }
+        it.compute_limit -= left;
+    }
+
+    /// The error of a charge that the units left did not cover.
+    pub fn limitFail(it: *Interp) Error {
+        @branchHint(.cold);
+        if (it.lim_hold == 0) return it.fail("compute limit reached", .{});
+        return @import("interplimit.zig").failNow(it);
+    }
+
     /// The check of `Tcl_Canceled`: 0 with no cancel, 1 for a cancel, and
     /// 2 for an unwind. With `unwind_only`, a cancel with no unwind gives
     /// 0. A pending cancel that it gives is taken, as at a check point.
@@ -1918,6 +1956,7 @@ pub const Interp = struct {
             root.counter.unfollow(&it.counter);
         }
         @import("child.zig").destroyAll(it);
+        @import("interplimit.zig").free(it);
         if (comptime chan_supported) @import("chan.zig").closeAll(it);
         @import("watch.zig").closeAll(it);
         @import("device.zig").closeAll(it);
@@ -2542,7 +2581,7 @@ pub const Interp = struct {
         if (it.nest == 0) return it.hostCmd(c);
         const from_exec = gc.precise and it.gc_from_exec;
         if (gc.precise) it.gc_from_exec = false;
-        if (it.compute_limit == 0) return it.fail("compute limit reached", .{});
+        if (it.compute_limit == 0) try it.limitOut();
         it.compute_limit -= 1;
         try it.checkMem();
         if (c.fast != .none and c.epoch == it.epoch and c.ns == it.ns.ptr) {
@@ -3028,7 +3067,7 @@ pub const Interp = struct {
     /// Runs a command given as a list of words.
     pub fn callWords(it: *Interp, argv: []const Value) Error!Value {
         if (argv.len == 0) return Value.empty;
-        if (it.compute_limit == 0) return it.fail("compute limit reached", .{});
+        if (it.compute_limit == 0) try it.limitOut();
         it.compute_limit -= 1;
         const name = try it.str(argv[0]);
         const command = it.findCommand(name) orelse &it.missing;
@@ -3063,7 +3102,7 @@ pub const Interp = struct {
             it.chunk = mark_chunk;
             it.top = mark_top;
         }
-        if (it.compute_limit == 0) return it.fail("compute limit reached", .{});
+        if (it.compute_limit == 0) try it.limitOut();
         it.compute_limit -= 1;
         try it.checkMem();
         const argv = try it.stackAlloc(items.len);
@@ -3256,7 +3295,7 @@ pub const Interp = struct {
             // A script can forge the tail code with `return -code`.
             const words = it.tail_words orelse return error.TclCustom;
             it.tail_words = null;
-            if (it.compute_limit == 0) return it.fail("compute limit reached", .{});
+            if (it.compute_limit == 0) try it.limitOut();
             it.compute_limit -= 1;
             const name = try it.str(words[0]);
             const command = it.findCommand(name) orelse &it.missing;

@@ -39,11 +39,7 @@ fn mem(e: anyerror) Error {
 /// Uses steps for an operation on `limbs` limbs.
 fn charge(it: *Interp, limbs: usize) Error!void {
     const cost = limbs * limbs / 64 + 1;
-    if (it.compute_limit < cost) {
-        it.compute_limit = 0;
-        return it.fail("compute limit reached", .{});
-    }
-    it.compute_limit -= cost;
+    try it.spendUnits(cost);
 }
 
 const Parts = struct { neg: bool, base: u8, body: []const u8 };

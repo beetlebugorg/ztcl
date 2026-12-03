@@ -969,7 +969,7 @@ fn hasMeta(s: []const u8) bool {
 
 fn globWalk(it: *Interp, base: []const u8, shown: []const u8, parts: []const []const u8, out: *std.ArrayList([]const u8)) Error!void {
     const a = it.alloc();
-    if (it.compute_limit == 0) return it.fail("compute limit reached", .{});
+    if (it.compute_limit == 0) try it.limitOut();
     it.compute_limit -= 1;
     const join = struct {
         fn f(x: std.mem.Allocator, l: []const u8, r: []const u8) ![]const u8 {

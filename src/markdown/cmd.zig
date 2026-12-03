@@ -150,7 +150,7 @@ fn readError(it: *Interp, e: anyerror, opts: markdown.Options) Error {
         error.MarkdownNesting => it.failCode("ZTCL MARKDOWN NESTING", "markdown nesting is deeper than {d} levels", .{opts.max_nesting}),
         error.MarkdownCompute => {
             it.compute_limit = 0;
-            return it.fail("compute limit reached", .{});
+            return it.limitFail();
         },
         error.OutOfMemory => error.OutOfMemory,
         else => it.fail("markdown: {s}", .{@errorName(e)}),
@@ -377,11 +377,7 @@ const Conv = struct {
 
 fn chargeBytes(it: *Interp, n: usize) Error!void {
     const units = n / 256;
-    if (units > it.compute_limit) {
-        it.compute_limit = 0;
-        return it.fail("compute limit reached", .{});
-    }
-    it.compute_limit -= units;
+    try it.spendUnits(units);
 }
 
 const Read = struct { ev: []markdown.Event, src: []const u8, args: Args };

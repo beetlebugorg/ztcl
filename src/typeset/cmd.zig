@@ -91,11 +91,7 @@ fn hyphenator(it: *Interp) Error!*hyph.Hyphenator {
 
 fn charge(it: *Interp, units: u64) Error!void {
     if (units == 0) return;
-    if (it.compute_limit < units) {
-        it.compute_limit = 0;
-        return it.fail("compute limit reached", .{});
-    }
-    it.compute_limit -= units;
+    try it.spendUnits(units);
 }
 
 fn lookup(it: *Interp, v: Value) Error!*pdf.Doc {
