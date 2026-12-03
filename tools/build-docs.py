@@ -132,6 +132,7 @@ PAGES = [
     ("docs/modules/README.md", "modules/", "Modules", "All modules"),
     ("docs/modules/json.md", "modules/json/", "Modules/Data", "ztcl::json"),
     ("docs/modules/tensor.md", "modules/tensor/", "Modules/Data", "ztcl::tensor"),
+    ("docs/modules/crypto.md", "modules/crypto/", "Modules/Data", "ztcl::crypto"),
     ("docs/modules/text.md", "modules/text/", "Modules/Text and PDF", "ztcl::text"),
     ("docs/modules/markdown.md", "modules/markdown/", "Modules/Text and PDF", "ztcl::markdown"),
     ("docs/modules/typeset.md", "modules/typeset/", "Modules/Text and PDF", "ztcl::typeset"),

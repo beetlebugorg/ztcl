@@ -1,0 +1,49 @@
+# Module ztcl::crypto
+
+`ztcl::crypto` checks the signatures of bytes and signs bytes with an Ed25519 seed. Each primitive is from `std.crypto` of the Zig standard library.
+
+```tcl
+package require ztcl::crypto
+set seed [binary decode hex 9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60]
+set sig [ztcl::crypto sign ed25519 $seed hello]
+puts [ztcl::crypto verify ed25519 [ztcl::crypto pubkey ed25519 $seed] hello $sig]   ;# 1
+```
+
+The module needs no capability. Each command is a pure function of its arguments and reads no entropy, so a script with the module stays deterministic. The module has no command that makes a new key: that needs entropy.
+
+## Commands
+
+```tcl
+ztcl::crypto verify ?-encoding der|raw? ALGORITHM PUBLICKEY MESSAGE SIGNATURE
+ztcl::crypto sign ed25519 SEED MESSAGE
+ztcl::crypto pubkey ed25519 SEED
+```
+
+- `verify` gives 1 when SIGNATURE is a valid signature of MESSAGE by PUBLICKEY, and 0 otherwise. A signature of the wrong length or form gives 0.
+- `sign` gives the 64-byte Ed25519 signature of MESSAGE by the key of the 32-byte SEED. It uses no noise, so the same seed and message give the same signature.
+- `pubkey` gives the 32-byte Ed25519 public key of SEED.
+
+Each argument and each result is a byte string, as `binary` gives it.
+
+| ALGORITHM | Public key | Signature | Source |
+|---|---|---|---|
+| `ed25519` | 32 bytes | 64 bytes | `std.crypto.sign.Ed25519` (RFC 8032) |
+| `ecdsa-p256-sha256` | a SEC 1 point: 65 bytes, or 33 compressed | DER (the default), or the 64 bytes of r and s with `-encoding raw` | `std.crypto.sign.ecdsa.EcdsaP256Sha256` |
+
+ECDSA hashes MESSAGE with SHA-256. A WebAuthn assertion with the algorithm ES256 is such a signature in DER: its message is the authenticator data, then the SHA-256 of the client data.
+
+## Cost
+
+Each command charges one compute unit for each 4,096 bytes of the message, and 64 units for the work on the curve.
+
+## Errors
+
+| `errorCode` | When |
+|---|---|
+| `ZTCL CRYPTO ALG` | An unknown algorithm, or an algorithm that the subcommand does not have. |
+| `ZTCL CRYPTO KEY` | A public key or a seed of the wrong length or form. |
+| `ZTCL CRYPTO ENCODING` | `-encoding` with `ed25519`. |
+
+## Tests
+
+`src/crypto/tests.zig` has the vectors of RFC 8032 (Ed25519, tests 1 and 2) and of RFC 6979 (P-256 with SHA-256, the message "sample"), changed messages, changed signatures, and the errors.

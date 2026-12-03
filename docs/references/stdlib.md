@@ -73,6 +73,9 @@ The JSON parser of ztcl implements the simdjson algorithm in Zig. The code in `s
 - RFC 4180 (CSV), TOML 1.0 and `toml-test` (https://github.com/toml-lang/toml-test), the MessagePack specification, RFC 8949 (CBOR), RFC 4648 (base encodings).
 - RFC 1950, 1951, 1952 (zlib, deflate, gzip), RFC 8878 (zstd).
 - NIST CAVP test vectors, the BLAKE3 test vectors (https://github.com/BLAKE3-team/BLAKE3), RFC 4231, RFC 9106 (argon2).
+- RFC 8032 (Ed25519), RFC 6979 (deterministic ECDSA, the test vector of P-256 with SHA-256), FIPS 186-5 (ECDSA), SEC 1 (the forms of a point).
+
+**How ztcl uses them:** `ztcl::crypto` (`src/crypto/cmd.zig`) calls `std.crypto.sign.Ed25519` and `std.crypto.sign.ecdsa.EcdsaP256Sha256` of the Zig standard library. `src/crypto/tests.zig` has the vectors of RFC 8032 (tests 1 and 2) and of RFC 6979 (appendix A.2.5, the message "sample" with SHA-256).
 
 ## Time
 

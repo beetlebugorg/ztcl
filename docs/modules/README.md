@@ -7,6 +7,7 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [`ztcl::json`](json.md) | Parses and writes JSON. | none | each target, and WebAssembly |
 | [`ztcl::vt`](vt.md) | Keeps the state of a terminal: the cells, the cursor, the modes, and the scrollback. | none | each target, and WebAssembly except `ztcl-threads.wasm` |
 | [`ztcl::tui`](tui.md) | Draws widgets of Tk in a grid of cells: frames, labels, and buttons, the packer, bindings, and the focus, with a test backend. | `tui` | each target |
+| [`ztcl::crypto`](crypto.md) | Checks Ed25519 and ECDSA P-256 signatures of bytes, and signs bytes with an Ed25519 seed. | none | each target |
 | [`ztcl::text`](text.md) | Cuts text into grapheme clusters, words, and sentences (Unicode 18), and gives its display width. | none | each target, and WebAssembly |
 | [`ztcl::markdown`](markdown.md) | Reads Markdown (CommonMark 0.31.2 and GFM) and gives its HTML, its events with their ranges in the source, or its tree. | none | each target, and WebAssembly |
 | [`ztcl::tensor`](tensor.md) | Typed tensors of f32, f64, or i32 with broadcast arithmetic, matmul, reductions, and softmax, bit-exact in each build. | none (`read` needs `channels`) | each native target |

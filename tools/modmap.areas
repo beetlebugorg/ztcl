@@ -47,6 +47,8 @@ src/json/ stdcmd
 src/markdown/ stdcmd
 src/markdown/tests.zig tests
 src/tensor/cmd.zig stdcmd
+src/crypto/cmd.zig stdcmd
+src/crypto/tests.zig tests
 src/tensor/tests.zig tests
 src/tls/cmd.zig stdcmd
 src/vt.zig stdcmd

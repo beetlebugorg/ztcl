@@ -1,0 +1,107 @@
+# The command reference: ztcl::crypto. The format is in
+# docs/dev/reference-format.md.
+
+command ztcl::crypto {
+    area ztcl
+    since 1.0.0-beta.10
+    setup {package require ztcl::crypto}
+    synopsis {ztcl::crypto SUBCOMMAND ?ARG ...?}
+    summary {Checks Ed25519 and ECDSA P-256 signatures of bytes, and signs bytes with an Ed25519 seed.}
+    description {
+        The signature commands of `std.crypto` for a script: `verify` checks an Ed25519 signature or an ECDSA signature on P-256 with SHA-256, `sign` makes an Ed25519 signature with a given seed, and `pubkey` gives the public key of a seed.
+
+        Load the module with `package require ztcl::crypto`. It needs no capability: each command is a pure function of its arguments and reads no entropy. Each argument and each result is a byte string, as `binary` gives it. Each subcommand is also the command `ztcl::crypto::NAME`.
+    }
+    returns {The result of the subcommand.}
+    cost {One compute unit for each 4,096 bytes of the message, and 64 units for the work on the curve.}
+    page modules/crypto/
+    names {ztcl::crypto::verify ztcl::crypto::sign ztcl::crypto::pubkey}
+    see {binary}
+    example {
+        set seed [binary decode hex 9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60]
+        set sig [ztcl::crypto sign ed25519 $seed hello]
+        ztcl::crypto verify ed25519 [ztcl::crypto pubkey ed25519 $seed] hello $sig
+    } 1
+    error {ztcl::crypto bogus} {unknown or ambiguous subcommand "bogus": must be pubkey, sign, or verify} {TCL LOOKUP SUBCOMMAND bogus}
+
+    subcommand verify {
+        synopsis {ztcl::crypto verify ?-encoding der|raw? ALGORITHM PUBLICKEY MESSAGE SIGNATURE}
+        summary {Checks the signature of a message.}
+        description {Gives 1 when SIGNATURE is a valid signature of MESSAGE by the key PUBLICKEY, and 0 otherwise. ALGORITHM is `ed25519` (RFC 8032) or `ecdsa-p256-sha256` (ECDSA on the curve P-256 with SHA-256 of the message). An Ed25519 key is 32 bytes. A P-256 key is a SEC 1 point: 65 bytes uncompressed, or 33 bytes compressed. A signature of the wrong length or form gives 0. A key of the wrong form is an error.}
+        returns {1 or 0.}
+        see {{ztcl::crypto sign}}
+        argument ALGORITHM {
+            type string
+            summary {`ed25519` or `ecdsa-p256-sha256`.}
+        }
+        argument PUBLICKEY {
+            type bytes
+            summary {The public key, as raw bytes.}
+        }
+        argument MESSAGE {
+            type bytes
+            summary {The signed bytes.}
+        }
+        argument SIGNATURE {
+            type bytes
+            summary {The signature: 64 bytes for Ed25519; DER or raw for ECDSA.}
+        }
+        example {
+            set pub [binary decode hex d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a]
+            set sig [binary decode hex e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b]
+            list [ztcl::crypto verify ed25519 $pub {} $sig] [ztcl::crypto verify ed25519 $pub x $sig]
+        } {1 0}
+        example {
+            set pub [binary decode hex 0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299]
+            set rs [binary decode hex efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8]
+            ztcl::crypto verify -encoding raw ecdsa-p256-sha256 $pub sample $rs
+        } 1
+        error {ztcl::crypto verify rsa a b c} {bad algorithm "rsa": must be ed25519 or ecdsa-p256-sha256} {ZTCL CRYPTO ALG}
+        error {ztcl::crypto verify ed25519 abc {} {}} {an Ed25519 public key is 32 bytes} {ZTCL CRYPTO KEY}
+        error {ztcl::crypto verify ed25519 a b} {wrong # args: should be "ztcl::crypto verify ?-encoding der|raw? algorithm publickey message signature"} {TCL WRONGARGS}
+        option -encoding {
+            type string
+            summary {The form of an ECDSA signature: `der` (the default, as X.509 and WebAuthn give it) or `raw` (the 32 bytes of r, then the 32 bytes of s).}
+            error {ztcl::crypto verify -encoding pem ecdsa-p256-sha256 a b c} {bad encoding "pem": must be der or raw} {TCL LOOKUP INDEX value}
+        }
+    }
+
+    subcommand sign {
+        synopsis {ztcl::crypto sign ed25519 SEED MESSAGE}
+        summary {Signs a message with an Ed25519 seed.}
+        description {Gives the Ed25519 signature of MESSAGE, 64 bytes, by the key of the 32-byte SEED. The signature uses no noise, so a seed and a message give the same signature each time. The command makes no key: the caller gives the seed.}
+        returns {64 bytes.}
+        see {{ztcl::crypto verify} {ztcl::crypto pubkey}}
+        argument SEED {
+            type bytes
+            summary {The secret seed, 32 bytes.}
+        }
+        argument MESSAGE {
+            type bytes
+            summary {The bytes to sign.}
+        }
+        example {
+            set seed [binary decode hex 9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60]
+            string range [binary encode hex [ztcl::crypto sign ed25519 $seed {}]] 0 15
+        } e5564300c360ac72
+        error {ztcl::crypto sign ed25519 abc x} {an Ed25519 seed is 32 bytes} {ZTCL CRYPTO KEY}
+        error {ztcl::crypto sign rsa a b} {bad algorithm "rsa": must be ed25519} {ZTCL CRYPTO ALG}
+    }
+
+    subcommand pubkey {
+        synopsis {ztcl::crypto pubkey ed25519 SEED}
+        summary {Gives the public key of an Ed25519 seed.}
+        description {Gives the 32-byte Ed25519 public key of the 32-byte SEED.}
+        returns {32 bytes.}
+        see {{ztcl::crypto sign}}
+        argument SEED {
+            type bytes
+            summary {The secret seed, 32 bytes.}
+        }
+        example {
+            set seed [binary decode hex 9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60]
+            binary encode hex [ztcl::crypto pubkey ed25519 $seed]
+        } d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a
+        error {ztcl::crypto pubkey ed25519 abc} {an Ed25519 seed is 32 bytes} {ZTCL CRYPTO KEY}
+    }
+}
