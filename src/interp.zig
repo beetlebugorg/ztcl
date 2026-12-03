@@ -727,8 +727,10 @@ fn ParseCache(comptime T: type) type {
             hash: u64 = 0,
             /// The copy of the text, and its parse. A null parse with a
             /// hash marks a text that came one time, or a text with no
-            /// parse when `none` is set.
-            text: []const u8 = &.{},
+            /// parse when `none` is set. The text is null with no parse:
+            /// a default of all zero bytes keeps the two caches of the
+            /// interpreter out of the data of a wasm module (ztcl#1306).
+            text: ?[]const u8 = null,
             val: ?T = null,
             none: bool = false,
             gen: u32 = 0,
@@ -767,7 +769,7 @@ fn ParseCache(comptime T: type) type {
             const h = std.hash.Wyhash.hash(salt, s);
             const slot: u16 = @intCast(h >> (64 - list_cache_bits));
             const e = &c.entries[slot];
-            if (e.hash != h or ((e.val != null or e.none) and !std.mem.eql(u8, e.text, s))) {
+            if (e.hash != h or ((e.val != null or e.none) and !std.mem.eql(u8, e.text.?, s))) {
                 e.* = .{ .hash = h };
                 return null;
             }
