@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fixes `puts stderr` with the capability `thread`:** the line went to the standard output of the runner, as `ztcl --allow thread` and `ztk --allow thread` showed. The threads wrap the output of the host under one lock, and the wrapper now keeps its error output (ztk#868). `tests/stderr.sh` checks both streams with each single capability of `--allow`.
+
 ## v1.0.0-beta.8 (2026-12-03)
 
 Fixes for wrong results with no error, tests that find such faults, SQLite in the build, a Markdown reader, limits of threads for each isolation level, and `exec` with the environment of the user.
