@@ -1,7 +1,7 @@
 #!/bin/sh
 # Reports the size of each built-in module and checks the budget.
 #
-#   tools/size-report.sh [--check] [--plant BYTES] [--out DIR] [--no-wasm]
+#   tools/size-report.sh [--check] [--quick] [--plant BYTES] [--out DIR] [--no-wasm]
 #
 # The script builds the runner with -Dbatteries=core, with full, and with
 # full and each module off, each with -Dstrip=true. The size of a module
@@ -19,6 +19,8 @@
 #     with no module is above 1,000,000 bytes.
 # The sizes are goals, not gates: a row over its goal does not fail the
 # job. Add --strict to exit with 1 when a row is over its goal.
+# --quick builds only the core and the full runner and the wasm files,
+# with no row for each module: 2 builds of the runner in place of 16.
 # --plant BYTES adds that many bytes of data to the test module hello,
 # to show the warning.
 #
@@ -28,11 +30,12 @@
 # SPDX-License-Identifier: BSD-2-Clause
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 top=$here/..
-check=; strict=; plant=0; out=$top/zig-out/size; wasm=1
+check=; strict=; quick=; plant=0; out=$top/zig-out/size; wasm=1
 while [ $# -gt 0 ]; do
     case $1 in
     --check) check=1 ;;
     --strict) check=1; strict=1 ;;
+    --quick) quick=1 ;;
     --plant) plant=$2; shift ;;
     --out) out=$2; shift ;;
     --no-wasm) wasm= ;;
@@ -44,6 +47,7 @@ mkdir -p "$out" || exit 1
 cd "$top" || exit 1
 # The modules of build.zig: the rows of `all_modules`.
 mods=$(sed -n '/^const all_modules = /,/^};/p' build.zig | sed -n 's/.*\.name = "\([^"]*\)".*/\1/p')
+[ -n "$quick" ] && mods=
 exe=ztcl; case $(uname -s) in MINGW*|MSYS*|CYGWIN*|Windows*) exe=ztcl.exe ;; esac
 size_of() {
     case $1 in
@@ -71,10 +75,13 @@ start() { # name, flags of zig build...
     started=$((started + 1))
     if [ $((started % jobs)) -eq 0 ]; then wait; fi
 }
-start core -Dstrip=true -Dsize-plant="$plant" --prefix "$out/core" -Dbatteries=core
-start full -Dstrip=true -Dsize-plant="$plant" --prefix "$out/full" -Dbatteries=full
+# The flags are the ones of `build`, -Doptimize=ReleaseFast with them:
+# a build with other flags is a different build, and the builds below
+# then start again with no cache (ztcl#1294).
+start core -Doptimize=ReleaseFast -Dstrip=true -Dsize-plant="$plant" --prefix "$out/core" -Dbatteries=core
+start full -Doptimize=ReleaseFast -Dstrip=true -Dsize-plant="$plant" --prefix "$out/full" -Dbatteries=full
 for m in $mods; do
-    start "no-$m" -Dstrip=true -Dsize-plant="$plant" --prefix "$out/no-$m" -Dbatteries=full "-Dmod-$m=false"
+    start "no-$m" -Doptimize=ReleaseFast -Dstrip=true -Dsize-plant="$plant" --prefix "$out/no-$m" -Dbatteries=full "-Dmod-$m=false"
 done
 if [ -n "$wasm" ]; then
     start wasm wasm -Dsize-plant="$plant" --prefix "$out/wasm"
@@ -91,7 +98,7 @@ for m in $mods; do
     printf '%s\t%s\n' "$m" $((full - without)) >> "$out/size.tsv"
     rest=$((rest - (full - without)))
 done
-printf 'table\t%s\n' "$rest" >> "$out/size.tsv"
+[ -z "$quick" ] && printf 'table\t%s\n' "$rest" >> "$out/size.tsv"
 if [ -n "$wasm" ]; then
     zig build wasm -Dsize-plant="$plant" --prefix "$out/wasm" >"$out/wasm.log" 2>&1 || { cat "$out/wasm.log" >&2; exit 1; }
     zig build wasm -Dbatteries=core --prefix "$out/wasm-core" >"$out/wasm-core.log" 2>&1 || { cat "$out/wasm-core.log" >&2; exit 1; }

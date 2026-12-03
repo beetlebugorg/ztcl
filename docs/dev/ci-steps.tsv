@@ -1,4 +1,4 @@
-# Each step with `run:` of the workflows ci.yml, docs.yml, and npm.yml, and
+# Each step with `run:` of the workflows ci.yml, docs.yml, npm.yml, and size.yml, and
 # the check of tools/gate.tcl that runs it, or why the gate does not.
 # tools/ci-steps.tcl check compares this list with the workflows (ztcl#1289).
 # workflow	job	step	mark
@@ -121,3 +121,5 @@ npm.yml	package	Test the package in Node.js, Vite, and a page with no build	gate
 npm.yml	package	Check the package with a dry run	gate npm
 npm.yml	publish	run: npm install -g npm@^11.20.0	no a secret: the npm token, on a tag
 npm.yml	publish	Publish	no a secret: the npm token, on a tag
+size.yml	size	Size report and check	no the time: 16 builds of ReleaseFast on the schedule; the gate checks the size of the runner with tools/size-gate.sh (size)
+size.yml	size	The check fails with a planted module of 7 MB	no the time: it builds the runner again; the gate checks the size of the runner with tools/size-gate.sh (size)

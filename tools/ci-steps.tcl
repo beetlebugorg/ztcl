@@ -26,7 +26,7 @@
 # jobs at an indent of 2, steps that start with `- ` in `steps:`, and a
 # `run:` on one line or as a block after `|`.
 
-set WORKFLOWS {ci.yml docs.yml npm.yml}
+set WORKFLOWS {ci.yml docs.yml npm.yml size.yml}
 
 proc indentOf {line} {
     expr {[string length $line] - [string length [string trimleft $line " "]]}
