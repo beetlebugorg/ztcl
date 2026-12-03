@@ -1,4 +1,10 @@
-//! The module ztcl::crypto: signatures on bytes.
+//! The module ztcl::crypto: hashes, HMACs, and signatures on bytes.
+//!
+//! `hash` gives the SHA-256, SHA-384, or SHA-512 digest of the bytes of
+//! a value (FIPS 180-4), and `hmac` gives the HMAC of the bytes with a
+//! key (RFC 2104), from `std.crypto.hash.sha2` and
+//! `std.crypto.auth.hmac.sha2`. Each byte of the data is one character
+//! below 256, as `binary` gives it, so the commands are binary safe.
 //!
 //! `verify` checks an Ed25519 signature (RFC 8032) or an ECDSA signature
 //! on P-256 with SHA-256 (FIPS 186-5) of a message. `sign` makes the
@@ -42,7 +48,7 @@ const modules_list = [_]mods.Module{.{
     .install = install,
     .script =
     \\namespace eval ::ztcl::crypto {
-    \\    namespace export verify sign pubkey
+    \\    namespace export verify sign pubkey hash hmac
     \\    namespace ensemble create
     \\}
     ,
@@ -54,6 +60,8 @@ fn install(it: *Interp) Error!void {
     try it.register("ztcl::crypto::verify", cmdVerify);
     try it.register("ztcl::crypto::sign", cmdSign);
     try it.register("ztcl::crypto::pubkey", cmdPubkey);
+    try it.register("ztcl::crypto::hash", cmdHash);
+    try it.register("ztcl::crypto::hmac", cmdHmac);
 }
 
 /// The compute units of one curve operation.
@@ -148,4 +156,59 @@ fn cmdPubkey(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const kp = try seedOf(it, argv[2]);
     try charge(it, "");
     return more.bytesValue(it, try it.alloc().dupe(u8, &kp.public_key.toBytes()));
+}
+
+const sha2 = std.crypto.hash.sha2;
+const hmac2 = std.crypto.auth.hmac.sha2;
+const HashAlg = enum { sha256, sha384, sha512 };
+
+fn hashAlgOf(it: *Interp, v: Value) Error!HashAlg {
+    const s = try it.str(v);
+    return std.meta.stringToEnum(HashAlg, s) orelse
+        it.failCode("ZTCL CRYPTO ALG", "bad algorithm \"{s}\": must be sha256, sha384, or sha512", .{s});
+}
+
+fn bytesResult(it: *Interp, b: []const u8) Error!Value {
+    return more.bytesValue(it, try it.alloc().dupe(u8, b));
+}
+
+/// ztcl::crypto hash sha256|sha384|sha512 DATA
+fn cmdHash(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 3) return it.wrongArgs("ztcl::crypto hash algorithm data");
+    const alg = try hashAlgOf(it, argv[1]);
+    const data = try more.bytesOf(it, argv[2]);
+    try cmds.chargeWork(it, data.len);
+    switch (alg) {
+        inline else => |a| {
+            const H = switch (a) {
+                .sha256 => sha2.Sha256,
+                .sha384 => sha2.Sha384,
+                .sha512 => sha2.Sha512,
+            };
+            var out: [H.digest_length]u8 = undefined;
+            H.hash(data, &out, .{});
+            return bytesResult(it, &out);
+        },
+    }
+}
+
+/// ztcl::crypto hmac sha256|sha384|sha512 KEY DATA
+fn cmdHmac(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 4) return it.wrongArgs("ztcl::crypto hmac algorithm key data");
+    const alg = try hashAlgOf(it, argv[1]);
+    const key = try more.bytesOf(it, argv[2]);
+    const data = try more.bytesOf(it, argv[3]);
+    try cmds.chargeWork(it, data.len + key.len);
+    switch (alg) {
+        inline else => |a| {
+            const M = switch (a) {
+                .sha256 => hmac2.HmacSha256,
+                .sha384 => hmac2.HmacSha384,
+                .sha512 => hmac2.HmacSha512,
+            };
+            var out: [M.mac_length]u8 = undefined;
+            M.create(&out, data, key);
+            return bytesResult(it, &out);
+        },
+    }
 }

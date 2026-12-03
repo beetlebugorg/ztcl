@@ -1,6 +1,6 @@
 # Module `ztcl::crypto`
 
-`ztcl::crypto` checks the signatures of bytes and signs bytes with an Ed25519 seed. Each primitive is from `std.crypto` of the Zig standard library.
+`ztcl::crypto` gives the SHA-2 hashes and HMACs of bytes, checks the signatures of bytes, and signs bytes with an Ed25519 seed. Each primitive is from `std.crypto` of the Zig standard library.
 
 ```tcl
 package require ztcl::crypto
@@ -17,11 +17,15 @@ The module needs no capability. It is in each native build, and not in the WebAs
 ztcl::crypto verify ?-encoding der|raw? ALGORITHM PUBLICKEY MESSAGE SIGNATURE
 ztcl::crypto sign ed25519 SEED MESSAGE
 ztcl::crypto pubkey ed25519 SEED
+ztcl::crypto hash sha256|sha384|sha512 DATA
+ztcl::crypto hmac sha256|sha384|sha512 KEY DATA
 ```
 
 - `verify` gives 1 when SIGNATURE is a valid signature of MESSAGE by PUBLICKEY, and 0 otherwise. A signature of the wrong length or form gives 0.
 - `sign` gives the 64-byte Ed25519 signature of MESSAGE by the key of the 32-byte SEED. It uses no noise, so the same seed and message give the same signature.
 - `pubkey` gives the 32-byte Ed25519 public key of SEED.
+- `hash` gives the digest of DATA (FIPS 180-4): 32, 48, or 64 bytes. `binary encode hex` gives its hex form.
+- `hmac` gives the HMAC of DATA with KEY (RFC 2104), with the length of the digest.
 
 Each argument and each result is a byte string, as `binary` gives it.
 
@@ -34,7 +38,7 @@ ECDSA hashes MESSAGE with SHA-256. A WebAuthn assertion with the algorithm ES256
 
 ## Cost
 
-Each command charges one compute unit for each 4,096 bytes of the message, and 64 units for the work on the curve.
+Each command charges one compute unit for each 4,096 bytes of the message, the data, and the key. The signature commands charge 64 more units for the work on the curve.
 
 ## Errors
 
@@ -46,4 +50,4 @@ Each command charges one compute unit for each 4,096 bytes of the message, and 6
 
 ## Tests
 
-`src/crypto/tests.zig` has the vectors of RFC 8032 (Ed25519, tests 1 and 2) and of RFC 6979 (P-256 with SHA-256, the message "sample"), changed messages, changed signatures, and the errors.
+`src/crypto/tests.zig` has the vectors of FIPS 180-4 ("abc", the empty string, and the two-block message), the 256 byte values, the vectors of RFC 4231 (tests 1, 2, and 6), the vectors of RFC 8032 (Ed25519, tests 1 and 2) and of RFC 6979 (P-256 with SHA-256, the message "sample"), changed messages, changed signatures, and the errors.

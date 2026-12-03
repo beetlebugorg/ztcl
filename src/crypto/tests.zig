@@ -85,5 +85,39 @@ test "the errors of ztcl::crypto" {
 }
 
 test "ztcl::crypto is in an interpreter with no capability, with no key generation" {
-    try eval("package require ztcl::crypto; lsort [info commands ::ztcl::crypto::*]", "::ztcl::crypto::pubkey ::ztcl::crypto::sign ::ztcl::crypto::verify");
+    try eval("package require ztcl::crypto; lsort [info commands ::ztcl::crypto::*]", "::ztcl::crypto::hash ::ztcl::crypto::hmac ::ztcl::crypto::pubkey ::ztcl::crypto::sign ::ztcl::crypto::verify");
+}
+
+fn hx(comptime script: []const u8, want: []const u8) !void {
+    try eval("package require ztcl::crypto; binary encode hex [" ++ script ++ "]", want);
+}
+
+test "hash: the vectors of FIPS 180-4" {
+    try hx("ztcl::crypto hash sha256 abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    try hx("ztcl::crypto hash sha256 {}", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    try hx("ztcl::crypto hash sha256 abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+    try hx("ztcl::crypto hash sha384 abc", "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7");
+    try hx("ztcl::crypto hash sha512 abc", "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f");
+}
+
+test "hash: each byte value, from binary and from a string" {
+    // The 256 bytes 0 to 255: each character below 256 is one byte.
+    try hx("set l {}; for {set i 0} {$i < 256} {incr i} { lappend l $i }; ztcl::crypto hash sha256 [binary format c* $l]", "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880");
+    try hx("set s {}; for {set i 0} {$i < 256} {incr i} { append s [format %c $i] }; ztcl::crypto hash sha256 $s", "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880");
+}
+
+test "hmac: the vectors of RFC 4231 (tests 1, 2, and 6)" {
+    try hx("ztcl::crypto hmac sha256 [string repeat \\x0b 20] {Hi There}", "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7");
+    try hx("ztcl::crypto hmac sha384 [string repeat \\x0b 20] {Hi There}", "afd03944d84895626b0825f4ab46907f15f9dadbe4101ec682aa034c7cebc59cfaea9ea9076ede7f4af152e8b2fa9cb6");
+    try hx("ztcl::crypto hmac sha512 [string repeat \\x0b 20] {Hi There}", "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854");
+    try hx("ztcl::crypto hmac sha256 Jefe {what do ya want for nothing?}", "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+    try hx("ztcl::crypto hmac sha384 Jefe {what do ya want for nothing?}", "af45d2e376484031617f78d2b58a6b1b9c7ef464f5a01b47e42ec3736322445e8e2240ca5e69e2c78b3239ecfab21649");
+    try hx("ztcl::crypto hmac sha512 Jefe {what do ya want for nothing?}", "164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737");
+    try hx("ztcl::crypto hmac sha256 [string repeat \\xaa 131] {Test Using Larger Than Block-Size Key - Hash Key First}", "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54");
+    try hx("ztcl::crypto hmac sha512 [string repeat \\xaa 131] {Test Using Larger Than Block-Size Key - Hash Key First}", "80b24263c7c1a3ebb71493c1dd7be8b49b46d1f41b4aeec1121b013783f8f3526b56d037e05f2598bd0fd2215d6a1e5295e64f73f63f0aec8b915a985d786598");
+}
+
+test "the errors of hash and hmac" {
+    try eval("package require ztcl::crypto; list [catch {ztcl::crypto hash md5 x} m o] $m [dict get $o -errorcode]", "1 {bad algorithm \"md5\": must be sha256, sha384, or sha512} {ZTCL CRYPTO ALG}");
+    try eval("package require ztcl::crypto; catch {ztcl::crypto hmac sha256 k} m; set m", "wrong # args: should be \"ztcl::crypto hmac algorithm key data\"");
 }
