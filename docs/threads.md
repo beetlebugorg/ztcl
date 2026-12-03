@@ -46,7 +46,7 @@ Each benchmark of `bench/` is as fast as `tclsh` 8.6.16 with Thread 2.8.11, or f
 
 | Field | Default | What it limits |
 |---|---|---|
-| `max_threads` | 256 | The threads at the level `interp` that run at one time, the workers of the pools included. The main thread does not count. |
+| `max_threads` | 256, 100 in the wasm build | The threads at the level `interp` that run at one time, the workers of the pools included. The main thread does not count. In the wasm build each thread has a stack of 8 MB in a memory of at most 2 GB, which holds about 115 threads. |
 | `max_process` | 32 | The threads at the level `process` that run at one time. |
 | `max_vm` | 4 | The threads at the level `vm` that run at one time. |
 | `compute_limit` | the compute limit of the host | The compute units of one thread. |
