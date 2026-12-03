@@ -111,11 +111,7 @@ pub const entry_units = 64;
 /// charges the work before it does the work, when it knows the size.
 pub fn chargeWork(it: *Interp, units: usize) Error!void {
     const cost = units / bytes_per_unit;
-    if (cost > it.compute_limit) {
-        it.compute_limit = 0;
-        return it.fail("compute limit reached", .{});
-    }
-    it.compute_limit -= cost;
+    try it.spendUnits(cost);
 }
 
 /// Uses the steps of a scan or a build of `n` entries.

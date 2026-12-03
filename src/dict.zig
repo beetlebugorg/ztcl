@@ -690,7 +690,7 @@ fn eql(a: []const u8, b: []const u8) bool {
 }
 
 fn step(it: *Interp) Error!void {
-    if (it.compute_limit == 0) return it.fail("compute limit reached", .{});
+    if (it.compute_limit == 0) try it.limitOut();
     it.compute_limit -= 1;
 }
 
@@ -1045,7 +1045,7 @@ pub fn cmdDict(it: *Interp, argv: []const Value, cmd: ?*interp.Cmd) Error!Value 
             const body = try it.scriptOf(argv, 4, cmd);
             var i: usize = 0;
             while (i < items.len) : (i += 2) {
-                if (it.compute_limit == 0) return it.fail("compute limit reached", .{});
+                if (it.compute_limit == 0) try it.limitOut();
                 it.compute_limit -= 1;
                 try it.setVar(try it.str(names[0]), items[i]);
                 try it.setVar(try it.str(names[1]), items[i + 1]);

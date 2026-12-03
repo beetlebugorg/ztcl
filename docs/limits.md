@@ -1,6 +1,6 @@
 # Limits and capabilities
 
-ztcl runs scripts that you did not write. A script gets no host access by default, and two exact limits bound its CPU work and its memory. Tcl has `interp limit` for commands and time, and no memory limit.
+ztcl runs scripts that you did not write. A script gets no host access by default, and two exact limits bound its CPU work and its memory. Tcl has `interp limit` for commands and time, and no memory limit. ztcl has `interp limit` too, for one child.
 
 ## The compute limit
 
@@ -14,7 +14,7 @@ One compute unit is about one Tcl command executed:
 
 A compute unit is not one bytecode. The interpreter, the JIT, WebAssembly level 3, and the superinstructions give the same count, so a limit gives the same result for each way that the code runs. The count uses no clock, so a slow machine stops a script at the same point as a fast one. The JIT gives the same counts as the interpreter on the whole Tcl test suite.
 
-The nearest feature of Tcl is `interp limit PATH commands`. The compute limit also charges for the size of the data.
+The nearest feature of Tcl is `interp limit PATH commands`. The compute limit also charges for the size of the data. In ztcl, `interp limit PATH commands` counts the same compute units for one child, and a parent can raise it from its `-command` script.
 
 - Runner: `--compute N`. `--report` writes the compute units used to stderr.
 - Zig: `Interp.compute_limit`, the units that are left.

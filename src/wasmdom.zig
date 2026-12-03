@@ -142,7 +142,7 @@ const host = struct {
 pub export var ztcl_dom_reply: [2]u32 = .{ 0, 0 };
 
 fn call(it: *Interp, gpa: std.mem.Allocator, op: Op, handle: i32, a: []const u8, b: []const u8) Error!struct { rc: i32, text: []const u8 } {
-    if (it.compute_limit == 0) return it.fail("compute limit reached", .{});
+    if (it.compute_limit == 0) try it.limitOut();
     if (it.compute_limit != std.math.maxInt(u64)) it.compute_limit -= 1;
     ztcl_dom_reply = .{ 0, 0 };
     const rc = host.dom(@backingInt(op), handle, a.ptr, a.len, b.ptr, b.len);

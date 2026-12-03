@@ -1188,6 +1188,7 @@ sub: interp hide PATH CMD ?NAME? | Makes a command of an interpreter hidden from
 sub: interp expose PATH NAME ?CMD? | Makes a hidden command of an interpreter visible again.
 sub: interp hidden ?PATH? | Gives the names of the hidden commands of an interpreter.
 sub: interp invokehidden PATH NAME ?ARG ...? | Runs a hidden command of an interpreter.
+sub: interp limit PATH TYPE ?-OPTION VALUE ...? | Reads or sets the command limit or the time limit of a child.
 sub: interp marktrusted PATH | Makes a safe interpreter trusted.
 sub: interp recursionlimit PATH ?LIMIT? | Reads or sets the nesting limit of an interpreter.
 sub: interp target PATH ALIAS | Gives the interpreter of the target of an alias.

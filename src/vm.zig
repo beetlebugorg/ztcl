@@ -1695,7 +1695,7 @@ noinline fn slowForeach(it: *Interp, code: *const Code, table: []const u32, item
 }
 
 pub inline fn step(it: *Interp) Error!void {
-    if (it.compute_limit == 0) return it.fail("compute limit reached", .{});
+    if (it.compute_limit == 0) try it.limitOut();
     it.compute_limit -= 1;
     // Each value of this run is on the value stack or in a cell here.
     if (it.counter.trip >= it.mem_limit) try it.memPoint(true);

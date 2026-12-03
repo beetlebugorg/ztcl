@@ -21,14 +21,14 @@ command interp {
     }
     returns {The result of the subcommand.}
     see {{interp create} {interp eval} {interp alias} safe::interpCreate thread}
-    difference {`interp limit`, `interp share`, `interp transfer`, and `interp debug` are not in ztcl. Each interpreter has the compute limit and the memory limit of the host in place of `interp limit`: see [Limits](limits/).}
+    difference {`interp share`, `interp transfer`, and `interp debug` are not in ztcl. The command limit of `interp limit` counts compute units in place of commands, so its counts differ from the counts of Tcl: see [Limits](limits/).}
     example {set c [interp create]; interp eval $c {expr {6 * 7}}} 42
     example {interp alias $c double {} apply {{x} {expr {$x * 2}}}; interp eval $c {double 4}} 8
     example {interp eval $c {set secret 1}; info exists secret} 0 -note {The variables of a child are its own.}
     example {interp children} interp0
     example {interp cr box} box -note {A unique prefix of a subcommand is the subcommand.}
-    error {interp bogus} {bad option "bogus": must be alias, aliases, cancel, children, create, delete, eval, exists, expose, hide, hidden, invokehidden, issafe, marktrusted, recursionlimit, slaves, or target} {TCL LOOKUP INDEX option}
-    error {interp c} {bad option "c": must be alias, aliases, cancel, children, create, delete, eval, exists, expose, hide, hidden, invokehidden, issafe, marktrusted, recursionlimit, slaves, or target} {TCL LOOKUP INDEX option} -note {The prefix c is the start of more than one subcommand.}
+    error {interp bogus} {bad option "bogus": must be alias, aliases, cancel, children, create, delete, eval, exists, expose, hide, hidden, invokehidden, issafe, limit, marktrusted, recursionlimit, slaves, or target} {TCL LOOKUP INDEX option}
+    error {interp c} {bad option "c": must be alias, aliases, cancel, children, create, delete, eval, exists, expose, hide, hidden, invokehidden, issafe, limit, marktrusted, recursionlimit, slaves, or target} {TCL LOOKUP INDEX option} -note {The prefix c is the start of more than one subcommand.}
     error {interp} {wrong # args: should be "interp cmd ?arg ...?"} {TCL WRONGARGS}
 
     subcommand create {
@@ -408,6 +408,77 @@ command interp {
         error {interp invokehidden $c -global set b 1} {unknown hidden command "-global"} NONE -note {ztcl reads no option, so -global is the name of the command.}
         error {interp invokehidden $c} {wrong # args: should be "interp invokehidden path ?-option ...? hiddenCmdName ?arg ...?"} {TCL WRONGARGS}
         difference {Tcl has the options `-global` and `-namespace NS` before NAME. ztcl reads the word after PATH as NAME.}
+    }
+
+    subcommand limit {
+        synopsis {interp limit PATH TYPE ?-OPTION VALUE ...?}
+        summary {Reads or sets the command limit or the time limit of a child.}
+        description {
+            Bounds the work of the child of PATH, so that a parent can stop a child that runs with no end. TYPE is `commands` or `time`, or a unique prefix of one. With no option, gives a dictionary of the options of the limit. With one option, gives its value. With pairs of an option and a value, sets them and gives an empty string. Each value is checked before any change.
+
+            The command limit counts compute units, the count that `info cmdcount` gives in the child, so the limit stops the child at the same point in the interpreter and in the JIT, on each run. `-value N` stops the child when its count reaches N; an empty value removes the limit. The units of the child's own children count in the child. The units of an alias into the parent do not.
+
+            The time limit stops the child at a time: `-seconds` since 1970 and `-milliseconds` in that second. It needs the clock of the embedder (the capability `clock`); with no clock, a time limit cannot be set. The clock is read at each `-granularity` × 100 compute units.
+
+            At the limit, the `-command` script runs at the global level of the interpreter that set it, and can raise the limit. When the limit is still passed after it, the child stops with the error `command count limit exceeded` or `time limit exceeded`. `catch` in the child does not stop that error, and each later command of the child fails until the parent changes the limit. The parent can catch the error.
+
+            PATH must not be the current interpreter. The command of a child has the same form: `$c limit commands -value 1000`.
+        }
+        returns {The options of the limit, the value of one option, or an empty string.}
+        see {{interp cancel} {info cmdcount} {interp recursionlimit}}
+        argument PATH {
+            type {interpreter path}
+            summary {A child of the current interpreter.}
+        }
+        argument TYPE {
+            type {commands or time}
+            summary {The limit to read or set.}
+        }
+        option -command {
+            type script
+            summary {The script that runs at the limit, in the interpreter that set it.}
+            description {The script runs at the global level of the interpreter that set it, with no limit of the child, and can raise the limit. An error of the script is dropped. An empty script removes it.}
+            example {
+                set c [interp create]; set n 0
+                interp limit $c commands -value 200 -command {incr n; interp limit $c commands -value 2000}
+                interp eval $c {set k 0; while {$k < 300} {incr k}}
+                set n
+            } 1 -note {The callback raised the limit once, and the loop ended.}
+            noerrors {Any text is a script.}
+        }
+        option -granularity {
+            type {integer, 1 or more}
+            summary {For the time limit, the reads of the clock: one at each N × 100 units.}
+            description {The default is 1 for the command limit and 10 for the time limit. The command limit keeps the value and stops at the exact count.}
+            example {set c [interp create]; interp limit $c time -granularity 5; interp limit $c time -granularity} 5
+            error {interp limit [interp create] commands -granularity 0} {granularity must be at least 1} {TCL OPERATION INTERP BADVALUE}
+        }
+        option -value {
+            type {integer, 0 or more, or empty}
+            summary {The command limit: the count of compute units of the child.}
+            description {The child stops when the count of `info cmdcount` in it reaches the value. An empty value removes the limit.}
+            example {set c [interp create]; interp limit $c commands -value 500; catch {interp eval $c {while 1 {}}} m; set m} {command count limit exceeded}
+            error {interp limit [interp create] commands -value -1} {command limit value must be at least 0} {TCL OPERATION INTERP BADVALUE}
+        }
+        option -seconds {
+            type {integer, 0 or more, or empty}
+            summary {The time limit, in seconds since 1970.}
+            description {Needs the clock of the embedder: with no clock, a time limit gives the error `the embedder gave no clock`. An empty value removes the time limit.}
+            example {set c [interp create]; interp limit $c time -seconds} {} -note {No time limit is set.}
+            error {interp limit [interp create] time -seconds -1} {seconds must be at least 0} {TCL OPERATION INTERP BADVALUE}
+        }
+        option -milliseconds {
+            type {integer, 0 or more}
+            summary {The milliseconds in the second of `-seconds`.}
+            description {A value of 1000 or more adds whole seconds to `-seconds`. It needs a time limit, or `-seconds` in the same call.}
+            example {set c [interp create]; interp limit $c time -milliseconds} {}
+            error {interp limit [interp create] time -milliseconds 5} {may only set -milliseconds if -seconds is also being set} {TCL OPERATION INTERP BADUSAGE}
+        }
+        example {set c [interp create]; interp limit $c commands} {-command {} -granularity 1 -value {}}
+        example {interp limit $c commands -value 1000; catch {interp eval $c {while 1 {}}} m; set m} {command count limit exceeded}
+        example {interp limit $c commands -value {}; interp eval $c {set a 1}} 1
+        error {interp limit {} commands -value 10} {limits on current interpreter inaccessible} NONE
+        error {interp limit $c foo} {bad limit type "foo": must be commands or time} {TCL LOOKUP INDEX {limit type}}
     }
 
     subcommand marktrusted {

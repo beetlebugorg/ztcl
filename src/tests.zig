@@ -1702,6 +1702,71 @@ test "package provides Tcl at the patch level" {
     )));
 }
 
+test "interp limit commands: the stop, the callback, and no escape" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    const cases = [_][2][]const u8{
+        .{ "interp limit", "!wrong # args: should be \"interp limit path limitType ?-option value ...?\"" },
+        .{ "interp limit {} foo", "!bad limit type \"foo\": must be commands or time" },
+        .{ "interp limit {} commands -value 10", "!limits on current interpreter inaccessible" },
+        .{ "interp create c; interp limit c commands", "-command {} -granularity 1 -value {}" },
+        .{ "interp limit c time", "-command {} -granularity 10 -milliseconds {} -seconds {}" },
+        .{ "c limit commands -foo", "!bad option \"-foo\": must be -command, -granularity, or -value" },
+        .{ "c limit commands -value -1", "!command limit value must be at least 0" },
+        .{ "c limit commands -granularity 0", "!granularity must be at least 1" },
+        // No clock: a time limit cannot be set.
+        .{ "c limit time -seconds 1", "!the embedder gave no clock" },
+        // The stop is at the value, in the interpreter and in the JIT.
+        .{ "c limit commands -value 1000; list [catch {c eval {while 1 {}}} m o] $m [dict get $o -errorcode]", "1 {command count limit exceeded} {TCL LIMIT COMMANDS}" },
+        .{ "c limit commands -value {}; c eval {info cmdcount}", "1001" },
+        // `catch` in the child does not stop it, and later commands fail.
+        .{ "c limit commands -value 2000; list [catch {c eval {catch {while 1 {}}; set x no}} m] $m [catch {c eval {set y 1}}]", "1 {command count limit exceeded} 1" },
+        // A grandchild counts in the child.
+        .{ "c limit commands -value {}; interp create {c g}; c limit commands -value 5000; catch {c eval {g eval {while 1 {}}}} m; set m", "command count limit exceeded" },
+        // The callback runs in the parent and raises the limit.
+        .{ "c limit commands -value {}; set n 0; c limit commands -value 6000 -command {incr n; c limit commands -value [expr {[c limit commands -value] + 300}]}; c eval {set k 0; while {$k < 1000} {incr k}}; list $n [c eval {set k}]", "4 1000" },
+        // Units of an alias into the parent do not count in the child.
+        .{ "c limit commands -value {} -command {}; proc spin {} {for {set i 0} {$i < 5000} {incr i} {}}; interp alias c spin {} spin; set a [c eval {info cmdcount}]; c eval spin; expr {[c eval {info cmdcount}] - $a < 10}", "1" },
+        .{ "interp delete c; interp create d; d limit commands -value 10 -command {interp delete d}; catch {d eval {while 1 {}}} m; list $m [interp exists d]", "{command count limit exceeded} 0" },
+    };
+    for (cases) |c| try expectCase(&it, c[0], c[1]);
+}
+
+var limit_clock_us: i64 = 0;
+fn limitClock(_: ?*anyopaque) i64 {
+    limit_clock_us += 10_000;
+    return limit_clock_us;
+}
+
+test "interp limit time with the clock of the embedder" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    limit_clock_us = 0;
+    it.clock_host = .{ .now = limitClock };
+    const cases = [_][2][]const u8{
+        .{ "interp create c; c limit time -seconds 1 -milliseconds 1500; list [c limit time -seconds] [c limit time -milliseconds]", "2 500" },
+        .{ "list [catch {c eval {while 1 {}}} m o] $m [dict get $o -errorcode]", "1 {time limit exceeded} {TCL LIMIT TIME}" },
+        .{ "c limit time -seconds {}; c eval {set a 1}", "1" },
+    };
+    for (cases) |c| try expectCase(&it, c[0], c[1]);
+}
+
+/// Runs `script` in `it` and compares the result, or "!" and the message.
+fn expectCase(it: *tcl.Interp, script: []const u8, want: []const u8) !void {
+    const got = if (it.eval(script)) |v| try it.str(v) else |e| blk: {
+        if (e != error.TclError) return e;
+        break :blk try std.fmt.allocPrint(it.alloc(), "!{s}", .{try it.str(it.result)});
+    };
+    if (!std.mem.eql(u8, got, want)) {
+        std.debug.print("script: {s}\nwant: {s}\ngot:  {s}\n", .{ script, want, got });
+        return error.TestUnexpectedResult;
+    }
+}
+
 test "interp cancel and the uncatchable unwind" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

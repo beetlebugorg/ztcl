@@ -432,7 +432,7 @@ pub fn bodyContext(it: *Interp, e: Error, cmd: ?*Cmd, i: usize, need_proc: bool,
 }
 
 pub fn step(it: *Interp) Error!void {
-    if (it.compute_limit == 0) return it.fail("compute limit reached", .{});
+    if (it.compute_limit == 0) try it.limitOut();
     it.compute_limit -= 1;
     try it.checkMem();
 }
@@ -1780,7 +1780,7 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         .cmdcount, .nameofexecutable, .patchlevel, .sharedlibextension, .tclversion, .library => if (argv.len != 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"info {s}\"", .{sub}),
         else => {},
     };
-    if (which == .cmdcount) return .{ .int = @bitCast(std.math.maxInt(u64) - it.compute_limit) };
+    if (which == .cmdcount) return .{ .int = @bitCast(it.cmd_base -| (it.compute_limit + it.lim_hold)) };
     if (which == .coroutine) {
         if (argv.len != 2) return it.wrongArgs("info coroutine");
         return coro.current(it);

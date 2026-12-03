@@ -548,7 +548,7 @@ fn cmdAfter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     try thread.nap(it, @intCast(part * 1000));
                 } else if (!@import("tape.zig").skipSleep(it)) h.sleep.?(h.ctx, part);
                 left -= part;
-                if (it.compute_limit == 0) return it.fail("compute limit reached", .{});
+                if (it.compute_limit == 0) try it.limitOut();
                 it.compute_limit -= 1;
             }
             return Value.empty;
@@ -632,7 +632,7 @@ fn cmdVwait(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         it.ns = n;
     }
     while (!done) {
-        if (it.compute_limit == 0) return it.fail("compute limit reached", .{});
+        if (it.compute_limit == 0) try it.limitOut();
         if (!try doOne(it, true, false)) return it.fail("can't wait for variable \"{s}\": would wait forever", .{name});
     }
     return Value.empty;
@@ -646,7 +646,7 @@ fn cmdUpdate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         idle_only = true;
     } else if (argv.len != 1) return it.wrongArgs("update ?idletasks?");
     while (try doOne(it, false, idle_only)) {
-        if (it.compute_limit == 0) return it.fail("compute limit reached", .{});
+        if (it.compute_limit == 0) try it.limitOut();
     }
     return Value.empty;
 }

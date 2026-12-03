@@ -1050,8 +1050,7 @@ fn render(it: *Interp, s: *State, args: []const Value) Error!Value {
     while (done < frames) {
         const n: usize = @intCast(@min(block, frames - done));
         const units: u64 = @max(1, e.live() + e.patterns()) * ((n + 63) / 64);
-        if (it.compute_limit < units) return it.fail("compute limit reached", .{});
-        it.compute_limit -= units;
+        try it.spendUnits(units);
         e.render(buf[0 .. n * 2]);
         for (buf[0 .. n * 2], 0..) |x, k| {
             const at: usize = @intCast((done * 2 + k) * width);

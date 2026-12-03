@@ -383,7 +383,7 @@ fn engineError(it: *Interp, st: *State, e: anyerror, capped: bool) Error {
         },
         error.OutOfMemory => return error.OutOfMemory,
         error.ComputeLimit => {
-            if (!capped) return it.fail("compute limit reached", .{});
+            if (!capped) return it.limitFail();
             return it.failCode("ZTCL WASM LIMIT", "wasm trap: compute limit reached", .{});
         },
         else => {
@@ -837,11 +837,7 @@ fn isNumber(s: []const u8) bool {
 fn chargeBytes(it: *Interp, n: usize) Error!void {
     const units = n / 4096;
     if (units == 0) return;
-    if (it.compute_limit < units) {
-        it.compute_limit = 0;
-        return it.fail("compute limit reached", .{});
-    }
-    it.compute_limit -= units;
+    try it.spendUnits(units);
 }
 
 fn cmdGlobal(it: *Interp, argv: []const Value) Error!Value {

@@ -40,12 +40,32 @@ fn carry(from: *Interp, to: *Interp, v: Value) Error!Value {
     return .{ .str = try to.alloc().dupe(u8, try from.str(v)) };
 }
 
-const Saved = struct { depth: u32, nest: u32, base: usize, native: usize, limit: usize, scope: u32 };
+const Saved = struct { depth: u32, nest: u32, base: usize, native: usize, limit: usize, scope: u32, prev: ?*Interp, open: bool, mark: u64 };
 
+const limit = @import("interplimit.zig");
+
+/// A call from `from` into `to`. A call into an interpreter that is not
+/// below `from`, such as an alias into a parent, starts a new chain of
+/// limits, and its units do not count in `from`.
 pub fn enter(from: *Interp, to: *Interp) Saved {
-    const s: Saved = .{ .depth = to.depth, .nest = to.nest, .base = to.native_base, .native = to.max_native, .limit = to.mem_limit, .scope = to.gc_scope };
+    return enterWith(from, to, !inTree(from, to));
+}
+
+/// `enter` with no limit of the chain of `from`: the callback of a limit.
+pub fn enterOpen(from: *Interp, to: *Interp) Saved {
+    return enterWith(from, to, true);
+}
+
+fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
+    const real = from.compute_limit + from.lim_hold;
+    const s: Saved = .{ .depth = to.depth, .nest = to.nest, .base = to.native_base, .native = to.max_native, .limit = to.mem_limit, .scope = to.gc_scope, .prev = to.lim_prev, .open = open, .mark = real };
+    to.lim_prev = if (open) null else from;
+    if (to.active == 0) {
+        to.cmd_base = to.cmd_saved +| real;
+        limit.started(to, real);
+    }
     to.active += 1;
-    to.compute_limit = from.compute_limit;
+    limit.apply(to, real);
     // The units of a child with a meter count from here.
     if (to.meter != null) to.meter_mark = to.compute_limit;
     to.depth += from.depth;
@@ -62,7 +82,9 @@ pub fn enter(from: *Interp, to: *Interp) Saved {
 
 pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
     if (to.meter != null) @import("meter.zig").sync(to);
-    from.compute_limit = to.compute_limit;
+    const real = to.compute_limit + to.lim_hold;
+    to.lim_prev = s.prev;
+    if (s.open) from.cmd_base -|= s.mark -| real;
     to.depth = s.depth;
     to.nest = s.nest;
     to.native_base = s.base;
@@ -72,6 +94,8 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
     to.heap.roots_ctx = from;
     value.precision = from.precision;
     to.active -= 1;
+    if (to.active == 0) to.cmd_saved = to.cmd_base -| real;
+    limit.apply(from, real);
     reap(to);
 }
 
@@ -291,6 +315,7 @@ pub fn destroy(it: *Interp, name: []const u8) void {
     var root = it;
     while (root.parent) |p| root = p;
     dropAliases(root, child);
+    limit.forget(root, child);
     @import("event.zig").forget(child);
     if (busy(child)) {
         child.doomed = true;
@@ -483,6 +508,7 @@ fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value) Er
         }
         return .{ .str = try it.alloc().dupe(u8, target.bg_handler orelse "::tcl::Bgerror") };
     }
+    if (eql(sub, "limit")) return try limit.cmd(it, target, args, "interp limit path limitType ?-option value ...?");
     if (eql(sub, "marktrusted")) {
         if (it.is_safe) return it.fail("permission denied: safe interpreter cannot mark trusted", .{});
         target.is_safe = false;
@@ -508,14 +534,14 @@ pub fn childCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return makeAlias(it, c.it, name, it, argv[3..]);
     }
     if (try common(it, c.it, sub, argv[2..])) |v| return v;
-    return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be alias, aliases, eval, expose, hide, hidden, invokehidden, issafe, marktrusted, or recursionlimit", .{sub});
+    return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be alias, aliases, eval, expose, hide, hidden, invokehidden, issafe, limit, marktrusted, or recursionlimit", .{sub});
 }
 
 pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("interp cmd ?arg ...?");
     const a = it.alloc();
     const word = try it.str(argv[1]);
-    const names = [_][]const u8{ "alias", "aliases", "bgerror", "cancel", "children", "create", "delete", "eval", "exists", "expose", "hide", "hidden", "invokehidden", "issafe", "marktrusted", "recursionlimit", "slaves", "target" };
+    const names = [_][]const u8{ "alias", "aliases", "bgerror", "cancel", "children", "create", "delete", "eval", "exists", "expose", "hide", "hidden", "invokehidden", "issafe", "limit", "marktrusted", "recursionlimit", "slaves", "target" };
     var sub: []const u8 = word;
     var hits: usize = 0;
     for (names) |n| {
@@ -529,7 +555,7 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             hits += 1;
         }
     }
-    if (hits != 1) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be alias, aliases, cancel, children, create, delete, eval, exists, expose, hide, hidden, invokehidden, issafe, marktrusted, recursionlimit, slaves, or target", .{word});
+    if (hits != 1) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be alias, aliases, cancel, children, create, delete, eval, exists, expose, hide, hidden, invokehidden, issafe, limit, marktrusted, recursionlimit, slaves, or target", .{word});
     const args = argv[2..];
     if (eql(sub, "cancel")) return cancelCmd(it, args);
     if (eql(sub, "create")) {
