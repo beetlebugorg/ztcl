@@ -2661,6 +2661,40 @@ test "exec skips an empty or relative PATH entry" {
     try std.testing.expectEqualStrings("0", try it.str(try it.eval("catch {exec true}")));
 }
 
+test "exec skips a relative or missing PATH entry (#1227)" {
+    if (!tcl.proc.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.exec));
+
+    // A relative entry with a `sh` of its own: the search must skip it.
+    const io = std.testing.io;
+    var name_buf: [64]u8 = undefined;
+    const name = try std.fmt.bufPrint(&name_buf, "ztcl-path-{d}", .{tcl.sys.os.getpid()});
+    std.Io.Dir.cwd().deleteTree(io, name) catch {};
+    try std.Io.Dir.cwd().createDirPath(io, name);
+    defer std.Io.Dir.cwd().deleteTree(io, name) catch {};
+    var file_buf: [96]u8 = undefined;
+    try std.Io.Dir.cwd().writeFile(io, .{
+        .sub_path = try std.fmt.bufPrint(&file_buf, "{s}/sh", .{name}),
+        .data = "#!/bin/sh\necho relative\n",
+        .flags = .{ .permissions = .executable_file },
+    });
+
+    // The report: `--exec-env PATH=relative-dir:/usr/bin:/bin` made
+    // `exec sh -c true` fail. A missing full entry is skipped as well.
+    var path_buf: [160:0]u8 = undefined;
+    for ([_][:0]const u8{
+        "PATH=relative-dir:/usr/bin:/bin",
+        "PATH=/no/such/dir:/usr/bin:/bin",
+        try std.fmt.bufPrintSentinel(&path_buf, "PATH={s}:/no/such/dir:/usr/bin:/bin", .{name}, 0),
+    }) |pa| {
+        it.exec_host = .{ .timeout_ms = 2000, .env = &.{pa} };
+        try std.testing.expectEqualStrings("0 {}", try it.str(try it.eval("list [catch {exec sh -c true} m] $m")));
+    }
+}
+
 test "exec follows symlinks in the root folder to the host file" {
     if (!tcl.proc.supported or !tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     const linux = tcl.sys.os;
