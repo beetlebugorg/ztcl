@@ -47,6 +47,28 @@ fn check(cases: []const Case) !void {
     }
 }
 
+test "an error message of text pieces equals the one of std.fmt" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const a = it.alloc();
+    const z: [:0]const u8 = "zero";
+    const arr = "array";
+    var buf: [4]u8 = "mut!".*;
+    const m: []u8 = &buf;
+    // A join (only {s} places and text), and two forms that keep std.fmt.
+    _ = it.failCode("A B", "x {s} {{y}} \"{s}\" }}{s}{{ {s}", .{ "one", z, arr, m }) catch {};
+    try std.testing.expectEqualStrings(try std.fmt.allocPrint(a, "x {s} {{y}} \"{s}\" }}{s}{{ {s}", .{ "one", z, arr, m }), it.result.str);
+    try std.testing.expectEqualStrings("A B", it.error_code.str);
+    _ = it.fail("{s}", .{""}) catch {};
+    try std.testing.expectEqualStrings("", it.result.str);
+    try std.testing.expectEqualStrings("NONE", it.error_code.str);
+    _ = it.fail("n {d} {s}", .{ 42, "t" }) catch {};
+    try std.testing.expectEqualStrings("n 42 t", it.result.str);
+    _ = it.fail("plain {{}}", .{}) catch {};
+    try std.testing.expectEqualStrings("plain {}", it.result.str);
+}
+
 test "the parser: words, quotes, and braces" {
     try check(&.{
         .{ "list a b c", "a b c" },
