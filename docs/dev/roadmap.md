@@ -20,7 +20,7 @@ ztcl follows Tcl 9.1 by default and Tcl 8.6.16 with `--tcl 8.6`. The parts of 9.
 
 ## Other known gaps
 
-- The resolver of `socket` (ztcl#1279): `getaddrinfo` on a helper thread on macOS; for the client of Linux (`dns.zig`) the `search` list, `ndots`, TCP for a truncated answer, mDNS, `nsswitch.conf` and `gai.conf`; a fuzz target for each config parser; and a lookup that does not block the event loop.
+- The resolver of `socket` (ztcl#1279): `getaddrinfo` on a helper thread on macOS; for the client of Linux (`dns.zig`) the `search` list, `ndots`, EDNS0, mDNS, `nsswitch.conf` and `gai.conf`; a fuzz target for each config parser; and a lookup that does not block the event loop.
 - The `http` package, the table encodings (`koi8-r`, `shiftjis`, and others), and step traces.
 
 - The test files in [Compatibility](compatibility.md): TclOO, step traces, `coroutine`, `tailcall`, and the longest-match rules of regular expressions.
