@@ -877,16 +877,7 @@ jobs:
           echo "$PWD/$name" >> "$GITHUB_PATH"
       # The check of the async canonical ABI of WASI 0.3 (docs/dev/wasi-tasks/04-async-abi.md).
       - name: WASI 0.3 component, both lifts
-        run: |
-          for lift in sync callback; do
-            zig build wasi-spike -Dwasi-lift=$lift --prefix zig-out/$lift
-            c=zig-out/$lift/bin/wasi-spike.component.wasm
-            wasm-tools validate --features component-model,cm-async $c
-            wit=$(wasm-tools component wit $c)
-            case $wit in *"import wasi:cli/stdout@0.3.2"*) ;; *) echo "no stdout import"; exit 1;; esac
-            out=$(timeout 10 wasmtime run $c)
-            case $out in "ztcl: a WASI 0.3.2 stream"*) ;; *) echo "wrong output: $out"; exit 1;; esac
-          done
+        run: sh tests/wasi-p3.sh
       # The bindings of WASI 0.3.2 (docs/dev/wasi-tasks/05-wit-bindings.md).
       # `component new` compares each core import with its WIT function.
       - name: WASI 0.3 bindings
@@ -941,19 +932,7 @@ jobs:
       - run: rustup target add wasm32-unknown-unknown
       - run: zig build
       - name: Build and run each example
-        run: |
-          for n in battery position motion sound; do
-            d=examples/wasm/device-rust/$n
-            case $n in
-              battery) c=device ;;
-              position) c=location ;;
-              motion) c=sensors ;;
-              sound) c=audio ;;
-            esac
-            cargo build --release --target wasm32-unknown-unknown --manifest-path "$d/Cargo.toml"
-            zig-out/bin/ztcl --allow "package,file,channels,event,$c" --fake-device "$d/host.tcl" > "out-$n.txt"
-            diff "$d/expected.txt" "out-$n.txt"
-          done
+        run: sh tests/device-examples.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: device-examples
@@ -986,15 +965,7 @@ jobs:
           tar -xzf "$name.tar.gz"
           echo "$PWD/$name" >> "$GITHUB_PATH"
       - name: The spec tests of WebAssembly 2.0
-        run: |
-          git init -q spec && cd spec
-          git remote add origin https://github.com/WebAssembly/spec.git
-          git fetch -q --depth 1 origin "$SPEC_COMMIT"
-          git checkout -q FETCH_HEAD -- test/core
-          for f in test/core/*.wast; do n=$(basename "$f" .wast); mkdir -p "json/$n"
-            wasm-tools json-from-wast "$f" -o "json/$n/$n.json" --wasm-dir "json/$n" > /dev/null; done
-          cd .. && zig build wasm-spec -- spec/json/*/*.json
-          zig build wasm-spec -- -nojit spec/json/*/*.json
+        run: sh tests/wasm-spec.sh spec
       - name: The JIT against the interpreter on random modules
         run: zig build wasm-fuzz -- -seed "$GITHUB_RUN_NUMBER" -count 300
       - name: WASI programs

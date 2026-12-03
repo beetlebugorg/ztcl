@@ -1,0 +1,123 @@
+# Each step with `run:` of the workflows ci.yml, docs.yml, and npm.yml, and
+# the check of tools/gate.tcl that runs it, or why the gate does not.
+# tools/ci-steps.tcl check compares this list with the workflows (ztcl#1289).
+# workflow	job	step	mark
+ci.yml	changes	run: if [ "${{ github.event_name }}" != pull_request ]; then	no CI plumbing: the jobs that a change needs
+ci.yml	changes	run: self=false	no CI plumbing: the jobs that a change needs
+ci.yml	modmap	Test the tool	gate modmap
+ci.yml	modmap	Write the report	gate modmap
+ci.yml	check-targets	Compile each artifact of each target	gate check-targets
+ci.yml	test	Put the Zig cache in the workspace	no setup of the machine of CI
+ci.yml	test	Probe the executable memory of the JIT	gate jit-probe
+ci.yml	test	Allow the sandbox of isolated threads	no setup of the machine of CI: the gate machine allows user namespaces
+ci.yml	test	Build and test	gate build,unit
+ci.yml	test	Run a script	gate script
+ci.yml	test	The speed of a Debug program with the JIT	gate jit-bss,debug-jit-speed
+ci.yml	test	Check the AOT code of tier 1	gate aot-check
+ci.yml	test	Build programs with AOT code	gate aot-build
+ci.yml	test	Check the names of tclsh	gate tclsh-names
+ci.yml	test	Check the standard error of the runner	gate stderr
+ci.yml	test	Build SQLite with a new package cache	gate sqlite-fresh
+ci.yml	test	Check the writers of boot images	gate image-writers
+ci.yml	test	Check the restart policy of ztinit	gate ztinit
+ci.yml	test	Check the reference and the pages of the commands	gate ref-coverage,refdoc-lint,refdoc-selftest,shell-table,cli-doc,top-shots,observe-tui,allow-tui,wit-doc,doc-coverage
+ci.yml	test	Check the PDF output of ztcl::pdf and the book	gate typeset
+ci.yml	test	Run the examples of the use-case pages	gate usecases
+ci.yml	test	Run the examples of the CommonMark spec and the GFM spec, and the fuzzer of the Markdown reader	gate markdown-spec
+ci.yml	test	The commands of a project	gate project
+ci.yml	test	Run the examples of the debugging pages	gate debug-examples
+ci.yml	test	Check the format	gate fmt
+ci.yml	test	Run the Wycheproof sets of the TLS primitives	gate tls-wycheproof
+ci.yml	test	Run the x509-limbo cases and the fuzzer of the chain checks	gate tls-x509
+ci.yml	test	Fuzz the virtio devices as a hostile guest	gate virtio-fuzz
+ci.yml	test	Run the TLS client against openssl s_server	gate tls-interop
+ci.yml	test	Test the gc-precise build	gate unit-gc
+ci.yml	test	Test the build with no JIT	gate unit-nojit
+ci.yml	doc-examples	Put the Zig cache in the workspace	no setup of the machine of CI
+ci.yml	doc-examples	run: zig build	gate build
+ci.yml	doc-examples	Run the examples	gate doc-examples
+ci.yml	cext	Build and install Tcl 8.6.16	no setup of the machine of CI: the gate machine has tclsh8.6
+ci.yml	cext	Build and test with -Dcext	gate cext
+ci.yml	cext	Compare the test packages with tclsh	gate cext
+ci.yml	cext	Check the coverage table	gate cext
+ci.yml	cext	Build libztcl and compare embedders with libtcl8.6	gate libztcl
+ci.yml	cext-wasm	Build and install Tcl 8.6.16	no setup of the machine of CI: the gate machine has tclsh8.6
+ci.yml	cext-wasm	Build the stub library and ztcl-host.wasm	gate cext-wasm
+ci.yml	cext-wasm	Compare the test packages with tclsh	gate cext-wasm
+ci.yml	build-native	Build the runtimes	gate build-native
+ci.yml	build-native	Build and run a binary	gate build-native
+ci.yml	build-native	Build a stripped binary	gate strip
+ci.yml	build-native	Build each target from Linux	gate build-native
+ci.yml	build-native	Show the signature	no macOS: codesign
+ci.yml	android	Build for aarch64 and x86_64 Android	no the Android NDK
+ci.yml	android	Check the binaries	no the Android NDK
+ci.yml	ios	Build and run in the simulator	no macOS: the iOS simulator
+ci.yml	jit-macos	Suite with and without the JIT	no macOS: the JIT on arm64 macOS
+ci.yml	jit-macos	Differential test of the JIT	no macOS: the JIT on arm64 macOS
+ci.yml	jit-macos	Check the AOT code of tier 1	no macOS: the JIT on arm64 macOS
+ci.yml	jit-macos	Fuzzer of the JIT	no macOS: the JIT on arm64 macOS
+ci.yml	jit-arm64-linux	Build and test	no an arm64 Linux host: the gate machine is x86-64
+ci.yml	jit-arm64-linux	Differential test of the JIT	no an arm64 Linux host: the gate machine is x86-64
+ci.yml	jit-arm64-linux	Fuzzer of the JIT	no an arm64 Linux host: the gate machine is x86-64
+ci.yml	jit-arm64-linux	The wasm JIT on arm64	no an arm64 Linux host: the gate machine is x86-64
+ci.yml	jit-arm64-linux	Time the JIT	no an arm64 Linux host: the gate machine is x86-64
+ci.yml	suite	Run the suite	gate suite-8.6,suite-check-8.6
+ci.yml	suite	Run the suite with no JIT	gate suite-nojit
+ci.yml	wasm	run: zig build wasm wasm-shell wasm-host enclave-core wasm-threads	gate wasm
+ci.yml	wasm	run: node tools/wasm-smoke.mjs zig-out/lib/ztcl.wasm	gate wasm-smoke
+ci.yml	wasm	run: node tools/wasm-web.mjs zig-out/lib/ztcl.wasm	gate wasm-web
+ci.yml	wasm	run: node tools/wasm-shell.mjs zig-out/lib/ztcl-shell.wasm	gate wasm-shell
+ci.yml	wasm	run: node tools/wasm-typeset.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-shell.wasm	gate wasm-typeset
+ci.yml	wasm	run: node tools/wasm-host.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm	gate wasm-host
+ci.yml	wasm	run: node tools/web-api.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm	gate web-api
+ci.yml	wasm	run: node tools/web-groups.mjs zig-out/lib/ztcl-host.wasm	gate web-groups
+ci.yml	wasm	run: node tools/web-demos.mjs /usr/bin/google-chrome	gate web-demos
+ci.yml	wasm	run: node tools/wasm-threads.mjs node	gate wasm-threads
+ci.yml	wasm	run: node tools/wasm-threads.mjs browser	gate wasm-threads-browser
+ci.yml	wasm-aot	run: zig build install wasm wasm-aot	gate wasm-aot
+ci.yml	wasm-aot	run: node tools/wasm-bundle.mjs zig-out/bin/ztcl zig-out/lib/ztcl.wasm	gate wasm-aot
+ci.yml	wasm-aot	Procs compiled to wasm	gate wasm-aot
+ci.yml	wasm-point	run: zig build install point-rt wasm-simd	gate wasm-point
+ci.yml	wasm-point	Point procs compiled to wasm	gate wasm-point
+ci.yml	wasi	Install wasmtime	no setup of the machine of CI: the gate machine has wasmtime
+ci.yml	wasi	run: zig build -Dtarget=wasm32-wasi	gate wasi
+ci.yml	wasi	run: tools/wasi-smoke.sh	gate wasi-smoke
+ci.yml	wasi	Install wasm-tools	no setup of the machine of CI: the gate machine has wasm-tools
+ci.yml	wasi	WASI 0.3 component, both lifts	gate wasi-p3
+ci.yml	wasi	WASI 0.3 bindings	gate wit,wasi-bindings
+ci.yml	wasi	WASI 0.3 command component	gate wasi-component
+ci.yml	size-cliffs	run: zig build -Doptimize=ReleaseFast -p rel	gate build-fast,size
+ci.yml	size-cliffs	run: sh tools/size-gate.sh -r rel/bin/ztcl	gate build-fast,size
+ci.yml	device-examples	run: rustup target add wasm32-unknown-unknown	no setup of the machine of CI: the gate machine has the target
+ci.yml	device-examples	run: zig build	gate build
+ci.yml	device-examples	Build and run each example	gate device-examples
+ci.yml	wasm-engine	Install wasm-tools	no setup of the machine of CI: the gate machine has wasm-tools
+ci.yml	wasm-engine	The spec tests of WebAssembly 2.0	gate wasm-spec
+ci.yml	wasm-engine	The JIT against the interpreter on random modules	gate wasm-engine
+ci.yml	wasm-engine	WASI programs	gate wasm-engine
+ci.yml	wasm-engine	Build and install Tcl 8.6.16	no setup of the machine of CI: the gate machine has tclsh8.6
+ci.yml	wasm-engine	C packages in WebAssembly through the engine	gate cext-engine
+ci.yml	suite-full	Run the suite	gate suite-runner,suite-8.6,suite-check-8.6
+ci.yml	suite-9	Run the suite	gate suite-runner,suite-9.1,suite-check-9.1
+ci.yml	report	Open, update, or close the issue	no CI plumbing: the issue of a red main
+ci.yml	docs	run: zig build install wasm wasm-threads wasm-shell wasm-host	gate wasm
+ci.yml	docs	Check the reference and the pages of the commands	gate ref-coverage,refdoc-lint,refdoc-selftest,shell-table,cli-doc,top-shots,observe-tui,wit-doc,doc-coverage
+ci.yml	docs	Check the format	gate fmt
+ci.yml	docs	run: python -m pip install -r tools/docs-requirements.txt	no setup of the machine of CI: the Python of --python has the packages
+ci.yml	docs	run: python -I tools/doc-style.py	gate doc-style
+ci.yml	docs	run: python tools/build-docs.py site	gate site
+ci.yml	docs	run: node tools/docs-live.mjs site /usr/bin/google-chrome	gate docs-live
+ci.yml	docs	run: sh tests/targets.sh	gate targets
+ci.yml	quick	Check the format	gate fmt
+ci.yml	quick	Build and run a script	gate build,script
+ci.yml	linux-ok	Check the results of the jobs	no CI plumbing: the result of the jobs
+docs.yml	build	run: zig build install wasm wasm-threads wasm-shell wasm-host	gate wasm
+docs.yml	build	run: python -m pip install -r tools/docs-requirements.txt	no setup of the machine of CI: the Python of --python has the packages
+docs.yml	build	run: python tools/build-docs.py site	gate site
+docs.yml	build	run: sh tests/site.sh site	gate site
+npm.yml	package	run: zig build install wasm wasm-threads	gate wasm
+npm.yml	package	Put the package files in zig-out/npm	gate npm
+npm.yml	package	Test the package in Node.js, Vite, and a page with no build	gate npm
+npm.yml	package	Check the package with a dry run	gate npm
+npm.yml	publish	run: npm install -g npm@^11.20.0	no a secret: the npm token, on a tag
+npm.yml	publish	Publish	no a secret: the npm token, on a tag
