@@ -1342,7 +1342,7 @@ ex: thread::id => tid0x1
 ex: thread::create {expr 1} => tid0x2
 ex: thread::send [thread::id] {expr {2 + 2}} => 4
 ex: thread::broadcast {set ::b 1} => 
-sub: thread::create ?-joinable? ?-preserved? ?-isolation LEVEL? ?-guest GUEST? ?-files host|root? ?-write PATHS? ?-caps LIST? ?-compute UNITS? ?-memory BYTES? ?-meter NAME? ?--? ?SCRIPT? | Starts a new thread that runs a script, and gives its id.
+sub: thread::create ?-joinable? ?-preserved? ?-isolation LEVEL? ?-guest GUEST? ?-files host|root? ?-write PATHS? ?-caps LIST? ?-compute UNITS? ?-memory BYTES? ?-stack BYTES? ?-meter NAME? ?--? ?SCRIPT? | Starts a new thread that runs a script, and gives its id.
 sub: thread::send ?-async? ?-head? ID SCRIPT ?VARNAME? | Runs a script in another thread and gives its result.
 sub: thread::broadcast SCRIPT | Sends a script to each other thread of the group.
 sub: thread::wait | Serves the messages of the thread until a release ends it.
