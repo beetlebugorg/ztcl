@@ -35,7 +35,7 @@ report compute=1000000 mem=212744 peak=212744
 gc collections=0
 ```
 
-The script used each of its 1,000,000 compute units, and the exit code is 1. The error gives the line of the command at the top level, line 18, and no stack. A probe gives the values inside the proc. Put it on line 6 of `countWords`, the `if`, and capture `i` and `line`:
+The script used each of its 1,000,000 compute units, and the exit code is 1. The memory counts of the report differ between builds: the numbers here are an example. The error gives the line of the command at the top level, line 18, and no stack. A probe gives the values inside the proc. Put it on line 6 of `countWords`, the `if`, and capture `i` and `line`:
 
 ```sh
 ztcl debug --compute 1000000 --last 3 \
@@ -71,7 +71,7 @@ proc countWords {lines} {
 }
 ```
 
-`ztcl --compute 1000000 --report examples/debug/over-limit-fixed.tcl` prints `words: 5` and the report `report compute=15 mem=187624 peak=187624`. Use the compute units of the report to choose a limit for the script, with room for larger inputs.
+`ztcl --compute 1000000 --report examples/debug/over-limit-fixed.tcl` prints `words: 5` and a report such as `report compute=15 mem=187624 peak=187624`. Use the compute units of the report to choose a limit for the script, with room for larger inputs.
 
 ## The bug: a cache that grows
 
@@ -100,6 +100,8 @@ report compute=164210 mem=10001248 peak=10868480
 gc collections=3
 ```
 
+The numbers of this report are an example: the compute units count the passes before the limit, so they change with the memory counts of the build.
+
 A probe can capture the result of a command. This probe captures the size of the cache at each call of `lookup`:
 
 ```sh
@@ -114,7 +116,7 @@ records (the last 2 of 1000; --detail records), oldest first:
   #18244 p2 proc=lookup words=lookup item-18244 [array size ::cache]=18244
 ```
 
-The cache has one entry for each call, so it grows until the memory limit stops the script. Give the cache a limit of entries, or remove the entries that the script does not use again.
+The cache has one entry for each call, so it grows until the memory limit stops the script. The number of the last record is one less than the hits of the probe, for example 18,244 for 18,245 hits. Give the cache a limit of entries, or remove the entries that the script does not use again.
 
 ## The report
 
