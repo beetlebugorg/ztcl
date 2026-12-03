@@ -24,7 +24,7 @@ command thread {
     returns {The result of the command.}
     names {thread::attach thread::broadcast thread::cancel thread::cond thread::configure thread::create thread::detach thread::errorproc thread::eval thread::exists thread::exit thread::id thread::join thread::mutex thread::names thread::preserve thread::release thread::rwmutex thread::send thread::transfer thread::unwind thread::wait}
     see {tsv tpool interp vwait}
-    difference {The levels of `-isolation` and the options `-guest`, `-files`, `-write`, `-caps`, `-compute`, `-memory`, and `-meter` of `thread::create` are from ztcl. See [Threads](threads/#isolated-threads).}
+    difference {The levels of `-isolation` and the options `-guest`, `-files`, `-write`, `-caps`, `-compute`, `-memory`, `-stack`, and `-meter` of `thread::create` are from ztcl. See [Threads](threads/#isolated-threads).}
     difference {No value is shared by pointer: a message, a result, and each value of `tsv` and `tpool` cross as a deep copy.}
     difference {The package `ttrace`, `tsv::array bind`, and the wait of `thread::broadcast` for `-eventmark` are absent.}
     difference {`thread::cancel` reaches a thread that runs in a child interpreter only when the call into the child returns.}
@@ -41,7 +41,7 @@ command thread {
     error {thread::send nothread {expr 1}} {invalid thread handle "nothread"} NONE
 
     subcommand create {
-        synopsis {thread::create ?-joinable? ?-preserved? ?-isolation LEVEL? ?-guest GUEST? ?-files host|root? ?-write PATHS? ?-caps LIST? ?-compute UNITS? ?-memory BYTES? ?-meter NAME? ?--? ?SCRIPT?}
+        synopsis {thread::create ?-joinable? ?-preserved? ?-isolation LEVEL? ?-guest GUEST? ?-files host|root? ?-write PATHS? ?-caps LIST? ?-compute UNITS? ?-memory BYTES? ?-stack BYTES? ?-meter NAME? ?--? ?SCRIPT?}
         summary {Starts a new thread that runs a script, and gives its id.}
         description {
             The command `thread::create` starts a thread with a new interpreter, waits until the interpreter exists, and gives the id of the thread. The thread runs SCRIPT. At the end of SCRIPT the thread ends, unless SCRIPT calls `thread::wait`, which serves the messages of other threads until a release. With no SCRIPT, the thread runs `thread::wait`, so it waits for messages.
@@ -220,6 +220,24 @@ command thread {
             } {the thread used too much memory: its limit is -memory of thread::create, or --thread-mem} {THREAD STOPPED}
             error {thread::create -memory 0 {}} {bad memory limit "0": must be 1 or more} NONE
             error {thread::create -memory x {}} {expected integer but got "x"} {TCL VALUE NUMBER}
+        }
+        option -stack {
+            value BYTES
+            type {integer, from 262144 to 67108864}
+            summary {Sets the native stack of the thread.}
+            description {The stack of the thread, for the level `interp`. The default is 8 MiB (8388608). The system commits a page of the stack at its first use, so a stack costs memory only for the depth that the scripts reach: a script of the tests of ztcl uses about 12 KB. The nested scripts of the thread can use half of the stack, at most 5 MiB; deeper, a script gets `too many nested evaluations (infinite loop?)`, and the thread goes on. A smaller stack leaves more address space for many threads, on a 32-bit system and on the web.}
+            example {
+                set t [thread::create -stack 262144]
+                set r [thread::send $t {expr {6 * 7}}]
+                thread::release $t
+                set r
+            } 42
+            error {
+                set t [thread::create -stack 262144]
+                thread::send $t {proc r {n} {r [expr {$n + 1}]}; r 0}
+            } {too many nested evaluations (infinite loop?)} NONE
+            error {thread::create -stack 1000 {}} {bad stack size "1000": must be from 262144 to 67108864} NONE
+            error {thread::create -stack 262144 -isolation process {}} {-stack needs -isolation interp} NONE
         }
         option -meter {
             value NAME

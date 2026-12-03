@@ -49,6 +49,7 @@ fn cmdCreate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var meter_name: ?[]const u8 = null;
     var compute: ?u64 = null;
     var memory: ?usize = null;
+    var stack: ?usize = null;
     var i: usize = 1;
     while (i < argv.len) : (i += 1) {
         const o = try it.str(argv[i]);
@@ -108,6 +109,12 @@ fn cmdCreate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             const n = try it.int(argv[i]);
             if (n <= 0) return it.fail("bad memory limit \"{d}\": must be 1 or more", .{n});
             memory = @intCast(n);
+        } else if (eql(o, "-stack") and i + 1 < argv.len) {
+            // ztcl#1276: the native stack of the thread.
+            i += 1;
+            const n = try it.int(argv[i]);
+            if (n < thread.min_stack or n > thread.max_stack) return it.fail("bad stack size \"{d}\": must be from {d} to {d}", .{ n, thread.min_stack, thread.max_stack });
+            stack = @intCast(n);
         } else if (eql(o, "--")) {
             i += 1;
             break;
@@ -120,10 +127,11 @@ fn cmdCreate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (host_files and level != .process) return it.fail("-files host needs -isolation process", .{});
     if (write.len > 0 and !host_files) return it.fail("-write needs -files host", .{});
     if (guest != null and level != .vm) return it.fail("-guest needs -isolation vm", .{});
+    if (stack != null and level != .interp) return it.fail("-stack needs -isolation interp", .{});
     const mt = @import("meter.zig");
     const m: ?*mt.Meter = if (meter_name) |n| try (try mt.registry(it)).obtain(n) else null;
     defer if (m) |x| x.release();
-    const id = try thread.createOpts(it, script, .{ .joinable = joinable, .preserved = preserved, .isolation = level, .guest = guest orelse .linux, .host_files = host_files, .write = write, .meter = m, .compute = compute, .memory = memory, .caps = caps });
+    const id = try thread.createOpts(it, script, .{ .joinable = joinable, .preserved = preserved, .isolation = level, .guest = guest orelse .linux, .host_files = host_files, .write = write, .meter = m, .compute = compute, .memory = memory, .stack = stack, .caps = caps });
     return thread.idValue(it, id);
 }
 

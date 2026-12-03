@@ -59,9 +59,24 @@ const ukwait = if (uk) @import("uk/wait.zig") else struct {};
 /// True when the target has threads.
 pub const supported = web or uk or (!builtin.single_threaded and !builtin.cpu.arch.isWasm() and builtin.os.tag != .freestanding);
 
-/// The stack of a thread. A worker on the web uses the shared memory for
-/// its stack, so it gets less. The interpreter uses 5 MiB at most.
-const stack_size: usize = if (web) 8 << 20 else 32 << 20;
+/// The default stack of a thread of the level interp (ztcl#1276). A
+/// script of `tests/thread` uses 12 KB of it in ReleaseFast (42 KB in
+/// Debug), and the deepest one 79 KB (386 KB). The system commits a page
+/// of the stack at its first use, so a larger stack costs address space
+/// only.
+pub const default_stack: usize = 8 << 20;
+/// The range of `thread::create -stack`. A worker on the web has its
+/// stack in the shared memory, so it gets at most the default.
+pub const min_stack: usize = 256 << 10;
+pub const max_stack: usize = if (web) default_stack else 64 << 20;
+
+/// The native stack that the nested scripts of a thread can use: half of
+/// its stack, at most the 5 MiB of an interp. The other half is for the
+/// frames below the outermost script and for code that recurses with no
+/// check, such as a parser.
+pub fn nativeFor(stack: usize) usize {
+    return @min(5 << 20, stack / 2);
+}
 
 /// The thread of the system, or the worker of the host on the web.
 const OsThread = if (web) webthread.Thread else if (uk) ukwait.Thread else if (builtin.os.tag == .windows) @import("winthread.zig").Thread else std.Thread;
@@ -520,6 +535,8 @@ const Start = struct {
     /// thread holds. The creator holds a reference until the start ends.
     meter: ?*meter_mod.Meter = null,
     meter_resv: u64 = 0,
+    /// The native stack of the nested scripts (`nativeFor`).
+    max_native: usize = 5 << 20,
 };
 
 /// The way of a child process to the group of its parent.
@@ -871,6 +888,9 @@ pub const Opts = struct {
     /// `-memory`: the most heap bytes of the thread. The thread gets at
     /// most the memory limit of its creator (ztcl#1268).
     memory: ?usize = null,
+    /// `-stack`: the stack of the thread, from `min_stack` to `max_stack`,
+    /// or null for `default_stack` (ztcl#1276).
+    stack: ?usize = null,
 };
 
 pub const Isolation = enum { interp, process, vm };
@@ -893,6 +913,8 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
     const text = g.alloc().dupe(u8, script) catch return groupFull(it, error.GroupFull);
     var st = try startOf(it);
     if (o.caps) |c| st.caps &= c;
+    const stack = std.math.clamp(o.stack orelse default_stack, min_stack, max_stack);
+    st.max_native = nativeFor(stack);
     if (o.memory) |m| {
         var root = it;
         while (root.parent) |p| root = p;
@@ -969,7 +991,7 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
     };
     // The lock stays held across the spawn, so the new thread finds its
     // handle in `w.os` when it ends.
-    const spawned = if (comptime !iso_ok) OsThread.spawn(.{ .stack_size = stack_size, .allocator = g.gpa }, threadMain, .{ w, st }) else if (iso) |b| OsThread.spawn(.{ .stack_size = stack_size, .allocator = g.gpa }, @import("isothread.zig").bridgeMain, .{ w, b, st }) else OsThread.spawn(.{ .stack_size = stack_size, .allocator = g.gpa }, threadMain, .{ w, st });
+    const spawned = if (comptime !iso_ok) OsThread.spawn(.{ .stack_size = stack, .allocator = g.gpa }, threadMain, .{ w, st }) else if (iso) |b| OsThread.spawn(.{ .stack_size = stack, .allocator = g.gpa }, @import("isothread.zig").bridgeMain, .{ w, b, st }) else OsThread.spawn(.{ .stack_size = stack, .allocator = g.gpa }, threadMain, .{ w, st });
     w.os = spawned catch {
         if (comptime iso_ok) if (iso) |b| @import("isothread.zig").unprepare(b);
         _ = g.workers.pop();
@@ -1091,6 +1113,7 @@ fn setup(w: *Worker, x: *Interp, st: Start) Allocator.Error!void {
     x.output = st.output;
     x.compute_limit = st.compute_limit;
     x.mem_limit = st.mem_limit;
+    x.max_native = st.max_native;
     x.clock_host = st.clock_host;
     x.event_host = st.event_host;
     x.net = st.net;

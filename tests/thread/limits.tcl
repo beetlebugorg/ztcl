@@ -61,6 +61,16 @@ test mem-7 {thread::create -memory x} {!expected integer but got "x"}
 set big [thread::create -joinable -memory 999999999999 {set s x; while 1 {append s $s}}]
 set ::errs {}
 test mem-8 {thread::join $big} 1
+# -stack (ztcl#1276): the stack of one thread. A deep recursion in a
+# small stack stops with the error of the nesting limit, and the thread
+# goes on.
+set s1 [thread::create -stack 262144 {thread::wait}]
+test stack-1 {thread::send $s1 {proc r {n} {r [expr {$n + 1}]}; catch {r 0} m; set m}} {too many nested evaluations (infinite loop?)}
+test stack-2 {thread::send $s1 {expr {6 * 7}}} 42
+thread::release $s1
+test stack-3 {thread::create -stack 1000} {!bad stack size "1000": must be from 262144 to 67108864}
+test stack-4 {thread::create -stack x} {!expected integer but got "x"}
+test stack-5 {thread::create -stack 262144 -isolation process} {!-stack needs -isolation interp}
 test main-1 {expr {6 * 7}} 42
 
 # 5. A thread passes its memory limit while 7 others run.
