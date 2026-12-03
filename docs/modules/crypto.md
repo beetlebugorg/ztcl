@@ -1,4 +1,4 @@
-# Module ztcl::crypto
+# Module `ztcl::crypto`
 
 `ztcl::crypto` checks the signatures of bytes and signs bytes with an Ed25519 seed. Each primitive is from `std.crypto` of the Zig standard library.
 
@@ -9,7 +9,7 @@ set sig [ztcl::crypto sign ed25519 $seed hello]
 puts [ztcl::crypto verify ed25519 [ztcl::crypto pubkey ed25519 $seed] hello $sig]   ;# 1
 ```
 
-The module needs no capability. Each command is a pure function of its arguments and reads no entropy, so a script with the module stays deterministic. The module has no command that makes a new key: that needs entropy.
+The module needs no capability. It is in each native build, and not in the WebAssembly builds: a page has the Web Crypto API. Each command is a pure function of its arguments and reads no entropy, so a script with the module stays deterministic. The module has no command that makes a new key: that needs entropy.
 
 ## Commands
 
