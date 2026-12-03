@@ -630,6 +630,19 @@ fn lockedWrite(ctx: ?*anyopaque, bytes: []const u8) void {
     if (g.output) |o| o.write(o.ctx, bytes);
 }
 
+/// `puts stderr` of each interp of a group: the error output of the host
+/// under the same lock, or its output when the host has no error output.
+/// With no such function here, the wrapper dropped the error output of
+/// the host, and `puts stderr` with the capability thread went to the
+/// standard output of the runner (ztk#868).
+fn lockedErr(ctx: ?*anyopaque, bytes: []const u8) void {
+    const g: *Group = @ptrCast(@alignCast(ctx.?));
+    g.out_lock.lock();
+    defer g.out_lock.unlock();
+    const o = g.output orelse return;
+    if (o.err) |f| f(o.err_ctx, bytes) else o.write(o.ctx, bytes);
+}
+
 /// The lock of the output of the group of a host, or null with no
 /// group. The WebAssembly host holds it while it reads the output.
 pub fn outLock(host: *Interp) ?*Lock {
@@ -658,7 +671,7 @@ pub fn startGroup(host: *Interp) Allocator.Error!void {
         host.chans.shared = &g.chan_names;
     }
     g.output = host.output;
-    host.output = .{ .ctx = g, .write = lockedWrite };
+    host.output = .{ .ctx = g, .write = lockedWrite, .err = lockedErr, .err_ctx = g };
     host.worker = w;
 }
 
@@ -1033,7 +1046,7 @@ fn startOf(it: *Interp) Error!Start {
         .tcl = it.tcl,
         .compute_limit = 0,
         .mem_limit = g.limits.mem_limit,
-        .output = .{ .ctx = g, .write = lockedWrite },
+        .output = .{ .ctx = g, .write = lockedWrite, .err = lockedErr, .err_ctx = g },
         .clock_host = root.clock_host,
         .event_host = root.event_host,
         .net = root.net,
