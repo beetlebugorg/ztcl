@@ -310,6 +310,16 @@ pub fn setRoot(it: *Interp, path: []const u8) !void {
     it.fs.fd = fd;
 }
 
+/// A new handle of the root of `it`, for a thread, or -1.
+pub fn dupRootFd(it: *const Interp) i32 {
+    if (it.fs.fd < 0) return -1;
+    const h = dupOf(rootHandle(it)) orelse return -1;
+    return sys.win.fdOfHandle(h) orelse {
+        _ = CloseHandle(h);
+        return -1;
+    };
+}
+
 /// A child interpreter gets its own handle of the root.
 pub fn shareRoot(it: *const Interp, child: *Interp) std.mem.Allocator.Error!void {
     if (it.fs.fd < 0) return;

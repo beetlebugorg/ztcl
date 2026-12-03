@@ -503,6 +503,8 @@ const Start = struct {
     gc_stress: u32,
     jit: ?@import("jit.zig").Options,
     fs_fd: i32,
+    /// The final path of the root on Windows (`fsroot.State.final`).
+    fs_final: []const u16 = &.{},
     fs_cwd: []const u8,
     fs_path: []const u8,
     /// Host mode of the creator: a thread of the level interp gets the
@@ -935,7 +937,7 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
         g.lock.unlock();
         g.alloc().free(text);
         g.gpa.destroy(w);
-        if (comptime fd_os) {
+        if (comptime fd_root) {
             if (st.fs_fd >= 0) closeFd(st.fs_fd);
         }
         return it.failCode("ZTCL ISOLATION LEVEL", "the level {s} is not available on this platform yet", .{@tagName(o.isolation)});
@@ -945,7 +947,7 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
         g.lock.unlock();
         g.alloc().free(text);
         g.gpa.destroy(w);
-        if (comptime fd_os) {
+        if (comptime fd_root) {
             if (st.fs_fd >= 0) closeFd(st.fs_fd);
         }
         return e;
@@ -1049,11 +1051,14 @@ fn startOf(it: *Interp) Error!Start {
             st.fs_fd = dupFd(root.fs.fd);
         }
     } else if (comptime builtin.os.tag == .windows) {
-        // The path of the root for an isolated child, which opens it
-        // in its own process. A thread of the process shares no jail.
+        // A thread gets its own handle of the root (ztcl#1275), and an
+        // isolated child gets the path, which it opens in its own
+        // process.
         if (root.fs.fd >= 0 and !root.fs.host) {
             st.fs_cwd = root.fs.cwd;
             st.fs_path = root.fs.path;
+            st.fs_final = root.fs.final;
+            st.fs_fd = @import("fsroot_windows.zig").dupRootFd(root);
         }
     }
     return st;
@@ -1093,6 +1098,13 @@ fn setup(w: *Worker, x: *Interp, st: Start) Allocator.Error!void {
     if (comptime fd_os) {
         if (st.fs_fd >= 0) {
             x.fs.fd = st.fs_fd;
+            x.fs.cwd = try x.alloc().dupe(u8, st.fs_cwd);
+            x.fs.path = try x.alloc().dupe(u8, st.fs_path);
+        }
+    } else if (comptime builtin.os.tag == .windows) {
+        if (st.fs_fd >= 0) {
+            x.fs.fd = st.fs_fd;
+            x.fs.final = try x.alloc().dupe(u16, st.fs_final);
             x.fs.cwd = try x.alloc().dupe(u8, st.fs_cwd);
             x.fs.path = try x.alloc().dupe(u8, st.fs_path);
         }
@@ -1172,7 +1184,7 @@ pub fn topScope(x: *Interp, comptime f: anytype, args: anytype) @typeInfo(@TypeO
 }
 
 pub fn failStart(w: *Worker, st: Start) void {
-    if (comptime fd_os) {
+    if (comptime fd_root) {
         if (st.fs_fd >= 0) closeFd(st.fs_fd);
     }
     const g = w.group;
@@ -1330,6 +1342,8 @@ pub fn pushMsg(w: *Worker, m: *Msg, head: bool) void {
 
 /// Linux and macOS give a thread the root folder and a wake descriptor.
 const fd_os = builtin.os.tag == .linux or builtin.os.tag.isDarwin();
+/// The platforms where a thread gets its own handle of the root folder.
+const fd_root = fd_os or builtin.os.tag == .windows;
 
 /// A copy of `fd` at 3 or above that closes on exec, or -1.
 fn dupFd(fd: i32) i32 {

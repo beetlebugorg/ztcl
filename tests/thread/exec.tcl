@@ -6,7 +6,9 @@
 
 set here [pwd]
 set caps {exec channels file event}
-set win [expr {$tcl_platform(platform) eq "windows"}]
+# tcl_platform is the same on each platform in ztcl, so the folder
+# with a drive letter tells Windows.
+set win [regexp {^[A-Za-z]:} $here]
 set echo [expr {$win ? {cmd.exe /c echo hi} : {/bin/sh -c {echo hi}}}]
 set shell [expr {$win ? "cmd.exe" : "/bin/sh"}]
 
