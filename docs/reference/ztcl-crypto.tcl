@@ -6,23 +6,23 @@ command ztcl::crypto {
     since 1.0.0-beta.10
     setup {package require ztcl::crypto}
     synopsis {ztcl::crypto SUBCOMMAND ?ARG ...?}
-    summary {Checks Ed25519 and ECDSA P-256 signatures of bytes, and signs bytes with an Ed25519 seed.}
+    summary {Gives SHA-2 hashes and HMACs of bytes, checks Ed25519 and ECDSA P-256 signatures, and signs bytes with an Ed25519 seed.}
     description {
-        The signature commands of `std.crypto` for a script: `verify` checks an Ed25519 signature or an ECDSA signature on P-256 with SHA-256, `sign` makes an Ed25519 signature with a given seed, and `pubkey` gives the public key of a seed.
+        The hash and signature commands of `std.crypto` for a script: `hash` gives a SHA-2 digest, `hmac` gives an HMAC, `verify` checks an Ed25519 signature or an ECDSA signature on P-256 with SHA-256, `sign` makes an Ed25519 signature with a given seed, and `pubkey` gives the public key of a seed.
 
         Load the module with `package require ztcl::crypto`. It needs no capability: each command is a pure function of its arguments and reads no entropy. Each argument and each result is a byte string, as `binary` gives it. Each subcommand is also the command `ztcl::crypto::NAME`.
     }
     returns {The result of the subcommand.}
-    cost {One compute unit for each 4,096 bytes of the message, and 64 units for the work on the curve.}
+    cost {One compute unit for each 4,096 bytes of the message, the data, and the key, and 64 more units for a signature command.}
     page modules/crypto/
-    names {ztcl::crypto::verify ztcl::crypto::sign ztcl::crypto::pubkey}
+    names {ztcl::crypto::verify ztcl::crypto::sign ztcl::crypto::pubkey ztcl::crypto::hash ztcl::crypto::hmac}
     see {binary}
     example {
         set seed [binary decode hex 9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60]
         set sig [ztcl::crypto sign ed25519 $seed hello]
         ztcl::crypto verify ed25519 [ztcl::crypto pubkey ed25519 $seed] hello $sig
     } 1
-    error {ztcl::crypto bogus} {unknown or ambiguous subcommand "bogus": must be pubkey, sign, or verify} {TCL LOOKUP SUBCOMMAND bogus}
+    error {ztcl::crypto bogus} {unknown or ambiguous subcommand "bogus": must be hash, hmac, pubkey, sign, or verify} {TCL LOOKUP SUBCOMMAND bogus}
 
     subcommand verify {
         synopsis {ztcl::crypto verify ?-encoding der|raw? ALGORITHM PUBLICKEY MESSAGE SIGNATURE}
@@ -113,5 +113,48 @@ command ztcl::crypto {
             binary encode hex [ztcl::crypto pubkey ed25519 $seed]
         } d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a
         error {ztcl::crypto pubkey ed25519 abc} {an Ed25519 seed is 32 bytes} {ZTCL CRYPTO KEY}
+    }
+
+    subcommand hash {
+        synopsis {ztcl::crypto hash ALGORITHM DATA}
+        summary {Gives the SHA-2 digest of bytes.}
+        description {Gives the SHA-256, SHA-384, or SHA-512 digest (FIPS 180-4) of the bytes of DATA: 32, 48, or 64 bytes. Each character of DATA below 256 is one byte, as `binary` gives it.}
+        returns {The digest, as bytes.}
+        see {{ztcl::crypto hmac} binary}
+        argument ALGORITHM {
+            type string
+            summary {`sha256`, `sha384`, or `sha512`.}
+        }
+        argument DATA {
+            type bytes
+            summary {The bytes to hash.}
+        }
+        example {binary encode hex [ztcl::crypto hash sha256 abc]} ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+        example {string length [ztcl::crypto hash sha512 {}]} 64
+        error {ztcl::crypto hash md5 x} {bad algorithm "md5": must be sha256, sha384, or sha512} {ZTCL CRYPTO ALG}
+        error {ztcl::crypto hash sha256} {wrong # args: should be "ztcl::crypto hash algorithm data"} {TCL WRONGARGS}
+    }
+
+    subcommand hmac {
+        synopsis {ztcl::crypto hmac ALGORITHM KEY DATA}
+        summary {Gives the HMAC of bytes with a key.}
+        description {Gives the HMAC (RFC 2104) of the bytes of DATA with the bytes of KEY, on SHA-256, SHA-384, or SHA-512. The result has the length of the digest.}
+        returns {The HMAC, as bytes.}
+        see {{ztcl::crypto hash}}
+        argument ALGORITHM {
+            type string
+            summary {`sha256`, `sha384`, or `sha512`.}
+        }
+        argument KEY {
+            type bytes
+            summary {The key.}
+        }
+        argument DATA {
+            type bytes
+            summary {The bytes to authenticate.}
+        }
+        example {binary encode hex [ztcl::crypto hmac sha256 Jefe {what do ya want for nothing?}]} 5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843
+        error {ztcl::crypto hmac sha1 k d} {bad algorithm "sha1": must be sha256, sha384, or sha512} {ZTCL CRYPTO ALG}
+        error {ztcl::crypto hmac sha256 k} {wrong # args: should be "ztcl::crypto hmac algorithm key data"} {TCL WRONGARGS}
     }
 }
