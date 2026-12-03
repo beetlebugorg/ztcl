@@ -22,7 +22,7 @@ first_of() {
     init) echo "usage: ztcl init ?--library? ?--tcl 8.6|9.1? ?--force? NAME|PATH" ;;
     run) echo "usage: ztcl run ?--allow LIST? ?ARG ...?" ;;
     test) echo "usage: ztcl test ?FILE ...?" ;;
-    build) echo "usage: ztcl build [--target T] [--runtime FILE] [--allow LIST] [--root PATH] [--no-jit] [--aot]" ;;
+    build) echo "usage: ztcl build [--target T] [--runtime FILE] [--allow LIST] [--root PATH] [--no-jit] [--aot] [--threads N]..." ;;
     compile) echo "usage: ztcl compile --wasm [--no-inline] [--runtime FILE] [--record FILE]... -o OUT [SCRIPT]..." ;;
     bench) echo "usage: ztcl bench ?runner flags? ?-run PATTERN? ?-count N? ?-time DURATION? ?-json? ?-compare OLD.json? ?FILE ...?" ;;
     debug) echo "Use: ztcl debug [options] [runner options] script.tcl" ;;
