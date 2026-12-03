@@ -12,6 +12,7 @@ const modules = @import("modules.zig");
 
 test {
     _ = @import("json/tests.zig");
+    _ = @import("cloud/sigv4.zig");
     if (@import("build_options").mod_wasmrt and @import("fsroot.zig").supported) _ = @import("wasmrt/tests.zig");
     _ = @import("text/tests.zig");
     _ = @import("crypto/tests.zig");

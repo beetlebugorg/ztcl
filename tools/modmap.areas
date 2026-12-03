@@ -155,6 +155,7 @@ src/wincred.zig os
 src/winfolder.zig os
 src/dbus.zig os
 src/vfs.zig os
+src/cloud/ os
 
 # thread: the capability `thread`.
 src/thread.zig thread

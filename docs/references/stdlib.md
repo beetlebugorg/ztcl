@@ -46,6 +46,7 @@ The JSON parser of ztcl implements the simdjson algorithm in Zig. The code in `s
 - The Autobahn test suite, https://github.com/crossbario/autobahn-testsuite. The WebSocket gate.
 - TechEmpower Framework Benchmarks, the plaintext and JSON test rules, https://www.techempower.com/benchmarks/.
 - The WHATWG URL standard and its `urltestdata.json`, https://url.spec.whatwg.org.
+- AWS Signature Version 4: "Signature Version 4 signing process" and the test suite of the AWS General Reference, https://docs.aws.amazon.com/general/latest/gr/signature-version-4.html and https://docs.aws.amazon.com/general/latest/gr/signature-v4-test-suite.html. **What ztcl takes:** vectors 1, 2, 6, and 7 of `src/cloud/sigv4.zig`.
 
 ## TLS
 
