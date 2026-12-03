@@ -244,14 +244,14 @@ pub fn wrap(comptime h: Helper, comptime named: bool) Fn {
     if (comptime isBranch(h)) return &struct {
         fn f(ctx: *EnterCtx, pc: u32, sp: u32) callconv(jit.cc) u32 {
             const code = ctx.code;
-            const t = branchOf(h)(named, ctx.it, ctx.frame, code, ctx.stack, sp, &code.ins[pc]) catch |e| return fail(ctx, e);
+            const t = branchOf(h)(comptime vm.Named.of(named), ctx.it, ctx.frame, code, ctx.stack, sp, &code.ins[pc]) catch |e| return fail(ctx, e);
             return @intFromBool(t);
         }
     }.f;
     return &struct {
         fn f(ctx: *EnterCtx, pc: u32, sp: u32) callconv(jit.cc) u32 {
             const code = ctx.code;
-            opOf(h)(named, ctx.it, ctx.frame, code, ctx.stack, sp, &code.ins[pc]) catch |e| return fail(ctx, e);
+            opOf(h)(comptime vm.Named.of(named), ctx.it, ctx.frame, code, ctx.stack, sp, &code.ins[pc]) catch |e| return fail(ctx, e);
             return done;
         }
     }.f;

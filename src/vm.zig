@@ -12,6 +12,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const builtin = @import("builtin");
 const interp = @import("interp.zig");
 const gc = @import("gc.zig");
 const expr = @import("expr.zig");
@@ -1667,14 +1668,14 @@ inline fn dictSlow(it: *Interp, cmd: *Cmd, args: []const Value) Error!Value {
 }
 
 /// The cell of a slot for a read, or null when the name has no cell.
-inline fn readCell(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, slot: u32) ?*Var {
-    if (named) return it.slotCell(code.names[slot], &code.hints[slot]);
+inline fn readCell(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, slot: u32) ?*Var {
+    if (isNamed(named, code)) return it.slotCell(code.names[slot], &code.hints[slot]);
     return cellAt(f, slot);
 }
 
 /// The cell of a slot for a write. A name with no cell gets one.
-inline fn writeCell(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, slot: u32) Allocator.Error!*Var {
-    if (named) return it.cellOf(code.names[slot], &code.hints[slot]);
+inline fn writeCell(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, slot: u32) Allocator.Error!*Var {
+    if (isNamed(named, code)) return it.cellOf(code.names[slot], &code.hints[slot]);
     return cellAt(f, slot);
 }
 
@@ -1702,7 +1703,7 @@ pub inline fn step(it: *Interp) Error!void {
 }
 
 /// The integer of a slot, or null for any other content.
-inline fn intSlot(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, slot: u32) ?i64 {
+inline fn intSlot(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, slot: u32) ?i64 {
     const cell = readCell(named, it, f, code, slot) orelse return null;
     if (cell.v == .val and cell.v.val == .int) return cell.v.val.int;
     return null;
@@ -1713,7 +1714,7 @@ inline fn intSlot(comptime named: bool, it: *Interp, f: *Frame, code: *const Cod
 /// the next read of the cell needs no parse. An argument such as `2.5`
 /// arrives as text, and a loop that multiplies with it parsed the text
 /// on each pass.
-fn shimmer(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, slot: u32) void {
+fn shimmer(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, slot: u32) void {
     const cell = readCell(named, it, f, code, slot) orelse return;
     if (cell.v != .val or cell.v.val != .str) return;
     const text = cell.v.val.str;
@@ -1755,7 +1756,7 @@ fn canonicalDouble(it: *Interp, text: []const u8) ?f64 {
 }
 
 /// Reads a slot on the slow path. An unset variable is an error.
-fn readSlot(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, slot: u32) Error!Value {
+fn readSlot(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, slot: u32) Error!Value {
     if (readCell(named, it, f, code, slot)) |cell| {
         if (cell.v == .val) return cell.v.val;
     }
@@ -1826,7 +1827,7 @@ fn slowLappend(it: *Interp, name: []const u8, v: Value) Error!Value {
 /// an integer part makes no string of its own.
 /// Inline: the JIT helpers also call it, and a call from `exec` made
 /// bench/strbuild.tcl 3.5 % longer.
-inline fn appendValues(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, slot: u32, vals: []const Value) Error!Value {
+inline fn appendValues(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, slot: u32, vals: []const Value) Error!Value {
     const found = readCell(named, it, f, code, slot);
     if (found != null and found.?.v == .val) {
         if (try cmds.appendBytes(it, found.?.v.val, vals)) |out| {
@@ -1976,10 +1977,12 @@ inline fn runLoop(it: *Interp, code: *Code, jf: ?*jit.Fn, af: ?u32, stack: [*]Va
                     .fallback => {},
                 }
             };
-            break :blk if (code.named)
-                exec(true, it, code, stack, &pc, &sp)
+            break :blk if (one_exec)
+                exec(.runtime, it, code, stack, &pc, &sp)
+            else if (code.named)
+                exec(.yes, it, code, stack, &pc, &sp)
             else
-                exec(false, it, code, stack, &pc, &sp);
+                exec(.no, it, code, stack, &pc, &sp);
         };
         return out catch |e| {
             // A cold block counts as the place of its guard.
@@ -2036,22 +2039,22 @@ inline fn runLoop(it: *Interp, code: *Code, jf: ?*jit.Fn, af: ?u32, stack: [*]Va
 // A function for an instruction with two successors returns true for the
 // jump. `ret` has no function: `exec` returns the top of the stack.
 
-pub inline fn opPush(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opPush(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, it, f };
     stack[sp] = code.lits[i.a];
 }
 
-pub inline fn opPushEmpty(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opPushEmpty(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, it, f, code, i };
     stack[sp] = Value.empty;
 }
 
-pub inline fn opPop(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opPop(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, it, f, code, stack, sp, i };
 }
 
-pub inline fn opLoad(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
-    if (!named) {
+pub inline fn opLoad(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+    if (!isNamed(named, code)) {
         const raw = f.vars.items[i.a].cell;
         if (raw.v == .val) {
             stack[sp] = raw.v.val;
@@ -2089,7 +2092,7 @@ noinline fn loadSlow(it: *Interp, f: *Frame, code: *const Code, stack: [*]Value,
 }
 
 /// Writes `stack[sp - 1]` to slot `i.a`.
-inline fn storeTop(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+inline fn storeTop(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     const cell = try writeCell(named, it, f, code, i.a);
     if (cell.v == .val) {
         cell.v.val = stack[sp - 1];
@@ -2103,22 +2106,22 @@ noinline fn storeOther(it: *Interp, cell: *Var, name: []const u8, v: *const Valu
     cell.v = .{ .val = v.* };
 }
 
-pub inline fn opStore(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opStore(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     return storeTop(named, it, f, code, stack, sp, i);
 }
 
-pub inline fn opStorePop(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opStorePop(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     return storeTop(named, it, f, code, stack, sp, i);
 }
 
-pub inline fn opLlength(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opLlength(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code, i };
     const v = stack[sp - 1];
     const n = if (v == .list) v.list.len else (try it.list(v)).len;
     stack[sp - 1] = .{ .int = @intCast(n) };
 }
 
-pub inline fn opLindex(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opLindex(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code, i };
     const l = stack[sp - 2];
     const at = stack[sp - 1];
@@ -2139,7 +2142,7 @@ pub inline fn opLindex(comptime named: bool, it: *Interp, f: *Frame, code: *cons
 /// items with no copy. Each other case runs the general command from
 /// the start, so the errors and the checks of the later indexes are
 /// those of `cmds.cmdLindex`.
-pub inline fn opLindexMulti(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opLindexMulti(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code };
     const vals = stack[sp - 1 - i.a .. sp];
     vals[0] = try lindexMulti(it, vals);
@@ -2150,19 +2153,19 @@ pub inline fn opLindexMulti(comptime named: bool, it: *Interp, f: *Frame, code: 
 /// `lindex_slots`: the reads in the order of the words, then the rules
 /// of `lindex_multi`. The list of an owned cell stays owned, as with
 /// `load` with `x` 1.
-pub inline fn opLindexSlots(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opLindexSlots(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     stack[sp] = try lindexSlots(named, it, f, code, code.tables[i.a]);
     value.dropStamp(stack[sp]);
 }
 
-noinline fn lindexSlots(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, table: []const u32) Error!Value {
+noinline fn lindexSlots(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, table: []const u32) Error!Value {
     var vals: [max_indexes + 1]Value = undefined;
     for (table, 0..) |t, k| {
         if (t & lit_bit != 0) {
             vals[k] = code.lits[t & ~lit_bit];
             continue;
         }
-        if (k == 0 and !named) {
+        if (k == 0 and !isNamed(named, code)) {
             const raw = f.vars.items[t].cell.target();
             if (raw.v == .owned) {
                 vals[0] = raw.v.owned;
@@ -2186,7 +2189,7 @@ noinline fn lindexMulti(it: *Interp, vals: []const Value) Error!Value {
     return cmds.cmdLindex(it, argv[0 .. vals.len + 1], null);
 }
 
-pub inline fn opStringLength(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opStringLength(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code, i };
     // A copy first: the new union overlaps the old one.
     const v = stack[sp - 1];
@@ -2194,7 +2197,7 @@ pub inline fn opStringLength(comptime named: bool, it: *Interp, f: *Frame, code:
     stack[sp - 1] = .{ .int = @intCast(n) };
 }
 
-pub inline fn opStringIndex(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opStringIndex(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code, i };
     const argv = [_]Value{ .{ .str = "string" }, .{ .str = "index" }, stack[sp - 2], stack[sp - 1] };
     stack[sp - 2] = try cmds.cmdString(it, &argv, null);
@@ -2203,19 +2206,19 @@ pub inline fn opStringIndex(comptime named: bool, it: *Interp, f: *Frame, code: 
 /// `dict get $d $key`: the result, the error text, and the error code
 /// of `cmdDict`. The result is a copy of an item, so it holds no part of
 /// the buffer of an owned dict.
-pub inline fn opDictGet(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opDictGet(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code, i };
     stack[sp - 2] = try dict.getOne(it, stack[sp - 2], stack[sp - 1]);
     // The item now has a second holder.
     value.dropStamp(stack[sp - 2]);
 }
 
-pub inline fn opDictExists(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opDictExists(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code, i };
     stack[sp - 2] = try dict.existsOne(it, stack[sp - 2], stack[sp - 1]);
 }
 
-pub inline fn opDictSize(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opDictSize(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code, i };
     stack[sp - 1] = try dict.sizeOf(it, stack[sp - 1]);
 }
@@ -2243,28 +2246,28 @@ fn freshSafe(it: *Interp) bool {
 /// True: a core command changed, so the general path runs. `exec` runs
 /// the two parts, `guardJumps` and `step`, as two calls, because the
 /// joined form made the loop of the interpreter longer.
-pub inline fn opGuard(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
+pub inline fn opGuard(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
     _ = .{ named, f, code, stack, sp, i };
     if (guardJumps(it)) return true;
     try step(it);
     return false;
 }
 
-pub inline fn opProbe(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opProbe(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, stack, sp };
     if (code.probed) |p| @import("probe.zig").fireLine(it, p, i.a) else @import("probe.zig").fireTopLine(it, i.a);
 }
 
-pub inline fn opStep(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opStep(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code, stack, sp, i };
     try step(it);
 }
 
-pub inline fn opJump(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opJump(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, it, f, code, stack, sp, i };
 }
 
-inline fn lassignOp(comptime named: bool, comptime drop: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+inline fn lassignOp(comptime named: Named, comptime drop: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     const table = code.tables[i.a];
     const items = try it.list(stack[sp - 1]);
     for (table, 0..) |slot, k| {
@@ -2281,11 +2284,11 @@ inline fn lassignOp(comptime named: bool, comptime drop: bool, it: *Interp, f: *
     if (!drop) stack[sp - 1] = try value.newList(it.alloc(), items[@min(items.len, table.len)..]);
 }
 
-pub inline fn opLassign(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opLassign(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     return lassignOp(named, false, it, f, code, stack, sp, i);
 }
 
-pub inline fn opLassignDrop(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opLassignDrop(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     return lassignOp(named, true, it, f, code, stack, sp, i);
 }
 
@@ -2330,14 +2333,14 @@ noinline fn lsetPath(comptime drop: bool, it: *Interp, f: *Frame, code: *const C
     }
 }
 
-pub inline fn opVarExists(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opVarExists(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, it, code };
     stack[sp] = .{ .int = @intFromBool(f.vars.items[i.a].cell.target().exists()) };
 }
 
 /// A write to an element of a plain array, or of an unset variable,
 /// needs no full name. Other cells go through `Interp.setVar`.
-pub inline fn opStoreElem(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opStoreElem(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     it.dropElem();
     const v = stack[sp - 1];
     const idx = try it.str(stack[sp - 2]);
@@ -2365,18 +2368,18 @@ noinline fn storeElemSlow(it: *Interp, name: []const u8, idx: []const u8, stack:
     stack[sp - 2] = stack[sp - 1];
 }
 
-pub inline fn opLset(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opLset(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = named;
     return lsetOp(false, it, f, code, stack, sp, i);
 }
 
-pub inline fn opLsetDrop(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opLsetDrop(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = named;
     return lsetOp(true, it, f, code, stack, sp, i);
 }
 
 /// True: the string form of the top equals literal `i.a`.
-pub inline fn opStrEqJump(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
+pub inline fn opStrEqJump(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
     _ = .{ named, f };
     const top = stack[sp - 1];
     const lit = code.lits[i.a].str;
@@ -2393,7 +2396,7 @@ pub inline fn opStrEqJump(comptime named: bool, it: *Interp, f: *Frame, code: *c
 const sameText = Interp.sameName;
 
 /// True: the top of the stack is false.
-pub inline fn opJumpFalse(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
+pub inline fn opJumpFalse(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
     _ = .{ named, f, code, i };
     const v = stack[sp - 1];
     const t = if (v == .int) v.int != 0 else try expr.truthy(it, v);
@@ -2401,20 +2404,20 @@ pub inline fn opJumpFalse(comptime named: bool, it: *Interp, f: *Frame, code: *c
 }
 
 /// True: the top of the stack is true.
-pub inline fn opJumpTrue(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
+pub inline fn opJumpTrue(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
     _ = .{ named, f, code, i };
     const v = stack[sp - 1];
     return if (v == .int) v.int != 0 else try expr.truthy(it, v);
 }
 
-pub inline fn opToBool(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opToBool(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code, i };
     const v = stack[sp - 1];
     const t = if (v == .int) v.int != 0 else try expr.truthy(it, v);
     stack[sp - 1] = .{ .int = @intFromBool(t) };
 }
 
-pub inline fn opInvoke(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opInvoke(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f };
     try step(it);
     const c = code.sites[i.a];
@@ -2445,7 +2448,7 @@ inline fn dropHint(it: *Interp, command: *const interp.Command, argv: []const Va
 /// full path. A shared inline part made `exec` longer: 1.3 % more
 /// instructions for bench/foreach.tcl.
 pub fn opInvokeCached(it: *Interp, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
-    if (gc.precise) return opInvoke(false, it, it.frame, code, stack, sp, i);
+    if (gc.precise) return opInvoke(.no, it, it.frame, code, stack, sp, i);
     try step(it);
     const c = code.sites[i.a];
     const argv = stack[sp - i.b .. sp];
@@ -2461,34 +2464,34 @@ pub fn opInvokeCached(it: *Interp, code: *const Code, stack: [*]Value, sp: u32, 
     stack[sp - i.b] = try called;
 }
 
-pub inline fn opEvalCmd(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opEvalCmd(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f };
     if (gc.precise) it.gc_from_exec = gc.isClean(it);
     stack[sp] = try it.evalCmd(code.sites[i.a]);
 }
 
-pub inline fn opWord(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opWord(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f };
     const w = code.words[i.a];
     stack[sp] = try if (gc.precise and gc.isClean(it)) it.evalWordClean(w) else it.evalWord(w);
 }
 
-pub inline fn opNode(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opNode(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f };
     stack[sp] = try expr.eval(it, code.nodes[i.a]);
 }
 
-pub inline fn opMathFunc(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opMathFunc(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code };
     stack[sp - i.a] = try expr.applyFunc(it, @fromBackingInt(@intCast(i.x)), stack[sp - i.a .. sp]);
 }
 
-pub inline fn opConcat(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opConcat(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code };
     stack[sp - i.a] = try concatValues(it, stack[sp - i.a .. sp]);
 }
 
-pub inline fn opBinary(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opBinary(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code };
     const op: expr.BinOp = @fromBackingInt(@intCast(i.x));
     const x = &stack[sp - 2];
@@ -2502,19 +2505,19 @@ pub inline fn opBinary(comptime named: bool, it: *Interp, f: *Frame, code: *cons
     }
 }
 
-pub inline fn opUnary(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opUnary(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code };
     stack[sp - 1] = try expr.unaryOp(it, @fromBackingInt(@intCast(i.x)), stack[sp - 1]);
 }
 
-pub inline fn opNumberForm(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opNumberForm(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code, i };
     const v = stack[sp - 1];
     if (v == .str or v == .double) stack[sp - 1] = try expr.numberForm(it, v);
 }
 
 /// Adds `i.b` to slot `i.a` and gives the sum.
-inline fn incrBy(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, i: *const Ins) Error!Value {
+inline fn incrBy(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, i: *const Ins) Error!Value {
     const found = readCell(named, it, f, code, i.a);
     const by: i32 = @bitCast(i.b);
     if (found != null and found.?.v == .val and found.?.v.val == .int and addFits(found.?.v.val.int, by)) {
@@ -2526,16 +2529,16 @@ inline fn incrBy(comptime named: bool, it: *Interp, f: *Frame, code: *const Code
     return slowIncr(it, code.names[i.a], .{ .int = by });
 }
 
-pub inline fn opIncr(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opIncr(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     stack[sp] = try incrBy(named, it, f, code, i);
 }
 
-pub inline fn opIncrDrop(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opIncrDrop(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ stack, sp };
     _ = try incrBy(named, it, f, code, i);
 }
 
-pub inline fn opIncrValue(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opIncrValue(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     const found = readCell(named, it, f, code, i.a);
     // A string step, such as an item of `split`, gets its integer here
     // with the parse of `cmdIncr`, so a plain cell needs no lookup by
@@ -2551,7 +2554,7 @@ pub inline fn opIncrValue(comptime named: bool, it: *Interp, f: *Frame, code: *c
     }
 }
 
-pub inline fn opLappend(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opLappend(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     const found = readCell(named, it, f, code, i.a);
     if (found != null and found.?.v == .val and found.?.v.val == .list) {
         const cell = found.?;
@@ -2566,7 +2569,7 @@ pub inline fn opLappend(comptime named: bool, it: *Interp, f: *Frame, code: *con
 /// The stack has the list of `lmap`, the list and the index of the loop,
 /// and the result of the pass. The list starts as the empty string, and
 /// only this instruction sees it, so it grows in place.
-pub inline fn opLmapAdd(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opLmapAdd(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code, i };
     const acc = &stack[sp - 4];
     if (acc.* != .list) {
@@ -2578,7 +2581,7 @@ pub inline fn opLmapAdd(comptime named: bool, it: *Interp, f: *Frame, code: *con
     acc.* = .{ .list = try acc.list.append(it.alloc(), stack[sp - 1]) };
 }
 
-pub inline fn opBinVv(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opBinVv(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     const op: expr.BinOp = @fromBackingInt(@intCast(i.x));
     const x = intSlot(named, it, f, code, i.a);
     const y = intSlot(named, it, f, code, i.b);
@@ -2593,7 +2596,7 @@ pub inline fn opBinVv(comptime named: bool, it: *Interp, f: *Frame, code: *const
     }
 }
 
-pub inline fn opBinVi(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opBinVi(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     const op: expr.BinOp = @fromBackingInt(@intCast(i.x));
     const y = code.lits[i.b].int;
     if (intSlot(named, it, f, code, i.a)) |x| {
@@ -2606,7 +2609,7 @@ pub inline fn opBinVi(comptime named: bool, it: *Interp, f: *Frame, code: *const
 }
 
 /// True: compare `i.x` of slot `i.a` and slot `i.b` is false.
-pub inline fn opJfVv(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
+pub inline fn opJfVv(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
     _ = .{ stack, sp };
     const op: expr.BinOp = @fromBackingInt(@intCast(i.x));
     const x = intSlot(named, it, f, code, i.a);
@@ -2620,7 +2623,7 @@ pub inline fn opJfVv(comptime named: bool, it: *Interp, f: *Frame, code: *const 
 }
 
 /// True: compare `i.x` of slot `i.a` and literal `i.b` is false.
-pub inline fn opJfVi(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
+pub inline fn opJfVi(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
     _ = .{ stack, sp };
     const op: expr.BinOp = @fromBackingInt(@intCast(i.x));
     const y = code.lits[i.b].int;
@@ -2630,13 +2633,13 @@ pub inline fn opJfVi(comptime named: bool, it: *Interp, f: *Frame, code: *const 
     return !try expr.truthy(it, try slowBinary(it, op, vx, .{ .int = y }));
 }
 
-pub inline fn opDictUpdate(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opDictUpdate(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f };
     const nv: u32 = 1 + @as(u32, i.x);
     stack[sp - nv] = try dictSlow(it, code.sites[i.b], stack[sp - nv .. sp]);
 }
 
-pub inline fn opDictUpdateDrop(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opDictUpdateDrop(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = named;
     const nv: u32 = 1 + @as(u32, i.x);
     const cell = f.vars.items[i.a].cell.target();
@@ -2667,11 +2670,11 @@ pub inline fn opDictUpdateDrop(comptime named: bool, it: *Interp, f: *Frame, cod
     }
 }
 
-pub inline fn opAppend(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opAppend(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     stack[sp - i.b] = try appendValues(named, it, f, code, i.a, stack[sp - i.b .. sp]);
 }
 
-pub inline fn opForeachInit(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opForeachInit(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code };
     if (i.b != 0) {
         // `dict for`: the pairs of the dict, each key one time.
@@ -2692,7 +2695,7 @@ noinline fn badLoopState(it: *Interp) Error {
 
 /// True: the loop is done. The function checks the kinds of the list
 /// and the index first.
-pub inline fn opForeachNext(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
+pub inline fn opForeachNext(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
     if (stack[sp - 2] != .list or stack[sp - 1] != .int) return badLoopState(it);
     return foreachAdvance(named, it, f, code, stack, sp, i);
 }
@@ -2701,7 +2704,7 @@ pub inline fn opForeachNext(comptime named: bool, it: *Interp, f: *Frame, code: 
 /// directly: the check costs 5 % of the instructions of
 /// bench/foreach.tcl, and the compiler of this file emits
 /// `foreach_next` only on the two places of `foreach_init`.
-pub inline fn foreachAdvance(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
+pub inline fn foreachAdvance(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
     const table = code.tables[i.a];
     const items = stack[sp - 2].list.items();
     const at: usize = @intCast(stack[sp - 1].int);
@@ -2732,7 +2735,7 @@ pub inline fn foreachAdvance(comptime named: bool, it: *Interp, f: *Frame, code:
 /// stack place first, so each list stays on the value stack while the
 /// list of the lists is new. The list of the lists has the list values
 /// and shares their items.
-pub inline fn opForeachInitLists(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+pub inline fn opForeachInitLists(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code };
     const vals = stack[sp - i.a .. sp];
     for (vals) |*v| {
@@ -2750,12 +2753,12 @@ pub inline fn opForeachInitLists(comptime named: bool, it: *Interp, f: *Frame, c
 /// command: an item, or the empty string after the end of its list. An
 /// error of a write outside a proc gets the context line of the general
 /// command (`cmds.loop`).
-pub inline fn opForeachNextLists(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
+pub inline fn opForeachNextLists(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
     return foreachNextLists(named, it, f, code, stack, sp, i);
 }
 
 /// The body of `opForeachNextLists`, out of line to keep `exec` small.
-noinline fn foreachNextLists(comptime named: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
+noinline fn foreachNextLists(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
     const table = code.tables[i.a];
     if (stack[sp - 2] != .list or stack[sp - 1] != .int or stack[sp - 1].int < 0) return badLoopState(it);
     const lists = stack[sp - 2].list.items();
@@ -2809,7 +2812,33 @@ noinline fn slowLoopStore(it: *Interp, name: []const u8, v: Value, kind: u8) Err
     };
 }
 
-fn exec(comptime named: bool, it: *Interp, code: *const Code, stack: [*]Value, pc_out: *u32, sp_out: *u32) Error!Value {
+/// Whether the code reads its variables by name (`Code.named`): known
+/// when the loop compiles, or read from the code at each use.
+pub const Named = enum {
+    no,
+    yes,
+    runtime,
+
+    /// The form that is known when the loop compiles.
+    pub fn of(comptime named: bool) Named {
+        return if (named) .yes else .no;
+    }
+};
+
+/// The wasm builds have one loop for both kinds of code: the two forms
+/// of the loop were 33,000 bytes each (ztcl#1306, stage F). A native
+/// build keeps a loop for each kind, for its speed.
+const one_exec = builtin.cpu.arch.isWasm();
+
+inline fn isNamed(comptime named: Named, code: *const Code) bool {
+    return switch (named) {
+        .no => false,
+        .yes => true,
+        .runtime => code.named,
+    };
+}
+
+fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, pc_out: *u32, sp_out: *u32) Error!Value {
     var pc = pc_out.*;
     var sp = sp_out.*;
     errdefer {
