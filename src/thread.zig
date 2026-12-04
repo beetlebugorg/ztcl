@@ -541,6 +541,9 @@ const Start = struct {
     meter_resv: u64 = 0,
     /// The native stack of the nested scripts (`nativeFor`).
     max_native: usize = 5 << 20,
+    /// The zip mounts of the creator (ztcl#1480), valid until the start
+    /// ends: the creator waits for it.
+    mounts: []const @import("vfs.zig").Mount = &.{},
 };
 
 /// The way of a child process to the group of its parent.
@@ -1084,6 +1087,7 @@ fn startOf(it: *Interp) Error!Start {
         .fs_fd = -1,
         .fs_cwd = "",
         .fs_path = "",
+        .mounts = root.vfs.mounts.items,
     };
     if (root.fs.host) {
         st.fs_host = true;
@@ -1160,6 +1164,17 @@ fn setup(w: *Worker, x: *Interp, st: Start) Allocator.Error!void {
     if (st.fs_host and !x.fs.host) {
         x.fs.host = true;
         x.fs.cwd = try x.alloc().dupe(u8, st.fs_cwd);
+    }
+    // The zip mounts of the creator, as the files of a bundled app. A
+    // mount of the embedder (no file) shares its bytes, which live as
+    // long as the program. A mount of a file of `zipfs mount` gets a
+    // copy, which counts in the memory of the thread.
+    for (st.mounts) |m| {
+        const bytes = if (m.file.len == 0) m.z.bytes else try x.alloc().dupe(u8, m.z.bytes);
+        @import("vfs.zig").mountBytes(x, m.point, m.file, bytes) catch |e| switch (e) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {},
+        };
     }
     x.worker = w;
     if (comptime chan_names_ok) x.chans.shared = &w.group.chan_names;

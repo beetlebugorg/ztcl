@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fixes:** a new thread gets the zip mounts of its creator, so a thread of a bundled app reads the files of the app (`//zipfs:/app/`). A mount of the embedder shares its bytes, and a mount of a file of `zipfs mount` gives the thread a copy (#1480).
 - **Less native stack for each Tcl level in the bytecode loop:** 18 rare operations (such as `lset`, `lassign`, `dict exists`, and `string index`) and the slow paths of the common ones run out of line, so their temporaries no longer take room in the frame of the loop. On Linux x86_64 with no JIT, the frame goes from 4.6 KB to 3.2 KB, and a recursion through `catch` reaches depth 501 in place of 394 before the limit of the native stack (ztcl#1276).
 - **The DNS client keeps its answers** for the TTL of their records, at most 1 hour, and a missing name for 10 s: at most 64 names for each root interpreter (ztcl#1279). The policy check runs on each use.
 - **`socket -async` no longer blocks during the DNS lookup** on Linux, macOS, and iOS: the lookup runs on a helper thread, the call returns the channel at once, and a failed lookup is the error of the channel (ztcl#1279). The checks of the network policy stay in the call.
