@@ -428,6 +428,31 @@ proc ::ztcl::code::claude::WriteList {project extra} {
     return $out
 }
 
+# A new copy of the login and the settings of the state folder CONFIG
+# for a guest of the level vm, in ~/.cache/ztcl/claude-vm (0700): the
+# files .credentials.json, settings.json, and CLAUDE.md, the folders
+# agents, commands, and skills, and ~/.claude.json as .claude.json. It
+# gives the path of the copy. A copy of a session that ended with no
+# `stop` goes after a day.
+proc ::ztcl::code::claude::ConfigCopy {config} {
+    set root [file join $::env(HOME) .cache ztcl claude-vm]
+    file mkdir $root
+    catch {file attributes $root -permissions 00700}
+    foreach old [glob -nocomplain -directory $root -type d *] {
+        catch {if {[file mtime $old] < [clock seconds] - 86400} {file delete -force $old}}
+    }
+    set dir [file join $root [Uuid]]
+    file mkdir $dir
+    catch {file attributes $dir -permissions 00700}
+    foreach name {.credentials.json settings.json CLAUDE.md agents commands skills} {
+        set p [file join $config $name]
+        if {[file exists $p]} {file copy $p [file join $dir $name]}
+    }
+    set host [file join $::env(HOME) .claude.json]
+    if {[file exists $host]} {file copy $host [file join $dir .claude.json]}
+    return $dir
+}
+
 # True when PATH is one of the folders DIRS or below one.
 proc ::ztcl::code::claude::Within {path dirs} {
     foreach d $dirs {
@@ -492,6 +517,14 @@ set ::ztcl::code::claude::vm_allow {api.anthropic.com:443 *.anthropic.com:443 cl
 #   -memory MB                  the memory of the guest (2048)
 #   -share LIST                 more folders of the host in the guest, at
 #                               the same paths: PATH or {PATH rw}
+#   -record DIR                 the folder of the records of sessions
+#                               (~/.local/share/ztcl/sessions), or "" for
+#                               no record
+#   -issue N                    the issue of the record (the first number
+#                               of the git branch)
+#   -upload 0|1                 attach the record to the issue (1)
+#   -key FILE                   the hex Ed25519 seed that signs the record
+#                               (~/.config/ztcl/meter.key, made when absent)
 #   -mcp-server {NAME COMMAND ARGS ...}
 #                               more MCP servers for Claude Code: programs
 #                               that it starts and talks to on stdin and
@@ -511,6 +544,10 @@ proc ::ztcl::code::claude::start {args} {
     set memory 2048
     set vmshare {}
     set servers {}
+    set record [file join $::env(HOME) .local share ztcl sessions]
+    set issue ""
+    set upload 1
+    set keyfile [file join $::env(HOME) .config ztcl meter.key]
     while {[llength $args] && [string match -* [lindex $args 0]]} {
         set o [lindex $args 0]
         if {$o eq "--"} {set args [lrange $args 1 end]; break}
@@ -530,6 +567,13 @@ proc ::ztcl::code::claude::start {args} {
             -initrd {set initrd $v}
             -memory {set memory $v}
             -share {set vmshare $v}
+            -record {set record $v}
+            -issue {
+                if {$v ne "" && ![string is digit -strict $v]} {error "bad issue \"$v\": must be a number"}
+                set issue $v
+            }
+            -upload {set upload [expr {!!$v}]}
+            -key {set keyfile $v}
             -mcp-server {
                 if {[llength $v] % 3 != 0} {error "-mcp-server needs a list of NAME COMMAND ARGS"}
                 foreach {name command words} $v {
@@ -538,7 +582,7 @@ proc ::ztcl::code::claude::start {args} {
                 }
                 set servers $v
             }
-            default {error "bad option \"$o\": must be -initrd, -isolation, -kernel, -mcp, -mcp-server, -memory, -program, -share, -size, -skills, or -write"}
+            default {error "bad option \"$o\": must be -initrd, -isolation, -issue, -kernel, -key, -mcp, -mcp-server, -memory, -program, -record, -share, -size, -skills, -upload, or -write"}
         }
         set args [lrange $args 2 end]
     }
@@ -563,19 +607,28 @@ proc ::ztcl::code::claude::start {args} {
     set write {}
     set spawn {}
     set vminfo {}
+    set copy ""
+    set hconfig $config
     variable mcp_file ""
     if {$level eq "vm"} {
         # The guest sees each shared folder at its path of the host, and
         # HOME and the state folder keep their paths, so a hook or an MCP
-        # server of the settings that names a shared path works.
+        # server of the settings that names a shared path works. The
+        # state folder of the guest is a new copy of the login and the
+        # settings of the host (ConfigCopy), at the path of the state
+        # folder: the guest needs no /login, and it changes no file of
+        # the host state. `stop` deletes the copy.
         set R /mnt/root
         set real [RealProgram $path]
+        set copy [ConfigCopy $config]
+        set hconfig $copy
         set shares {}
-        foreach sh [list [list /usr ro] [list $project rw] [list $config rw] [list [file dirname $real] ro] {*}$vmshare] {
-            lassign $sh dir mode
+        foreach sh [list [list /usr ro] [list $project rw] [list $copy rw $config] [list [file dirname $real] ro] {*}$vmshare] {
+            lassign $sh dir mode gdir
             set dir [file normalize $dir]
-            if {[Within $dir [lmap x $shares {lindex $x 0}]]} continue
-            lappend shares [list $dir [expr {$mode eq "rw" ? "rw" : "ro"}]]
+            set gdir [expr {$gdir eq "" ? $dir : [file normalize $gdir]}]
+            if {[Within $gdir [lmap x $shares {lindex $x 2}]]} continue
+            lappend shares [list $dir [expr {$mode eq "rw" ? "rw" : "ro"}] $gdir]
         }
         # A guest with the network has room for 5 shares and disks, and
         # an image is one disk.
@@ -587,23 +640,17 @@ proc ::ztcl::code::claude::start {args} {
         # share is free.
         set gexe ""
         if {$exe ne ""} {
-            if {[Within $exe [lmap x $shares {lindex $x 0}]]} {
+            if {[Within $exe [lmap x $shares {lindex $x 2}]]} {
                 set gexe $exe
             } elseif {$room > 0} {
-                lappend shares [list [file dirname $exe] ro]
+                lappend shares [list [file dirname $exe] ro [file dirname $exe]]
                 set gexe $exe
             }
         }
-        # A share is a folder, so the guest keeps its own copy of the
-        # file ~/.claude.json in the state folder. The first copy is the
-        # file of the host, so the guest has its login and its settings.
-        set own [file join $config .claude.json]
-        set host [file join $::env(HOME) .claude.json]
-        if {![file exists $own] && [file exists $host]} {file copy $host $own}
         set argv [list $real]
         if {$sid ne ""} {lappend argv --session-id $sid}
         if {$is_claude && ($mcp || $skills)} {
-            lappend argv {*}[Kit $gexe $mcp $skills $config/ztcl-code-kit $config/ztcl-code-kit]
+            lappend argv {*}[Kit $gexe $mcp $skills $copy/ztcl-code-kit $config/ztcl-code-kit]
         }
         lappend argv {*}$args
         set env [list HOME $::env(HOME) PATH /usr/local/bin:/usr/bin USER root SHELL /usr/bin/bash \
@@ -616,12 +663,12 @@ proc ::ztcl::code::claude::start {args} {
             lappend spawn -image ztcl-guest
         }
         foreach sh $shares {
-            lassign $sh dir mode
-            lappend spawn -share [concat [list $dir $R$dir] [expr {$mode eq "rw" ? "rw" : ""}]]
+            lassign $sh dir mode gdir
+            lappend spawn -share [concat [list $dir $R$gdir] [expr {$mode eq "rw" ? "rw" : ""}]]
         }
         set argv [list /bin/busybox sh -c $::ztcl::code::claude::vm_setup sh {*}$argv]
         set slug [regsub -all {[^A-Za-z0-9]} $cwd -]
-        set vminfo [dict create shares [lmap x $shares {lindex $x 0}] mcp [expr {$gexe ne ""}]]
+        set vminfo [dict create shares [lmap x $shares {lindex $x 2}] mcp [expr {$gexe ne ""}]]
         set t [thread::create]
     } else {
         set argv [list $path]
@@ -645,8 +692,13 @@ proc ::ztcl::code::claude::start {args} {
     }
     thread::send $t $::ztcl::code::claude::thread_script
     thread::send $t {package require ztcl::json}
-    thread::send $t [list H::start $spawn $argv $env $cwd {*}$size $sid $config $config/projects/$slug]
-    return [dict create thread $t session $sid isolation $level write $write project $project argv $argv vm $vminfo mcp_file $::ztcl::code::claude::mcp_file]
+    set rec {}
+    if {$record ne ""} {
+        set rec [dict create root $record issue $issue upload $upload key $keyfile project $project isolation $level]
+        RecordOpen $t $size
+    }
+    thread::send $t [list H::start $spawn $argv $env $cwd {*}$size $sid $hconfig $hconfig/projects/$slug]
+    return [dict create thread $t session $sid isolation $level write $write project $project argv $argv vm $vminfo mcp_file $::ztcl::code::claude::mcp_file copy $copy record $rec]
 }
 
 # Asks the thread for its new output. CMD gets the dict of `take` as
@@ -660,6 +712,7 @@ proc ::ztcl::code::claude::take {h cmd} {
 
 proc ::ztcl::code::claude::Got {cmd name1 name2 op} {
     upvar #0 ${name1}($name2) v
+    RecordOut $name2 o [dict get $v out]
     trace remove variable ${name1}($name2) write [list ::ztcl::code::claude::Got $cmd]
     {*}$cmd $v
 }
@@ -669,14 +722,222 @@ proc ::ztcl::code::claude::input {h bytes} {
 }
 
 proc ::ztcl::code::claude::resize {h cols rows} {
+    RecordOut [dict get $h thread] r ${cols}x$rows
     thread::send -async [dict get $h thread] [list H::resize $cols $rows]
 }
 
+# Stops the session. With a record, gives the dict of RecordFinish:
+# `zip` (the path of the record) and `upload` (the URL of the comment on
+# the issue, or the error of the upload).
 proc ::ztcl::code::claude::stop {h} {
-    catch {thread::send [dict get $h thread] H::stop}
-    catch {thread::release [dict get $h thread]}
+    set t [dict get $h thread]
+    set info {}
+    catch {set info [thread::send $t {list $::H::sid $::H::transcript [H::status]}]}
+    catch {thread::send $t H::stop}
+    catch {thread::release $t}
     # The file with the tokens of -mcp-server.
     if {[dict exists $h mcp_file] && [dict get $h mcp_file] ne ""} {catch {file delete [dict get $h mcp_file]}}
+    set r {}
+    if {[dict exists $h record] && [dict get $h record] ne ""} {
+        if {[catch {RecordFinish $t $info [dict get $h record]} r]} {set r [dict create zip "" upload "" error $r]}
+    }
+    # The copy of the state folder of a guest, with its login.
+    if {[dict exists $h copy] && [dict get $h copy] ne ""} {catch {file delete -force [dict get $h copy]}}
+    return $r
+}
+
+# ------------------------------------------------------------ the record
+
+# A record of a session is one zip file in ROOT/REPO/issue-N (or
+# ROOT/REPO/no-issue) with these files:
+#
+# - session.cast: the output of the terminal, in the format asciicast
+#   2: a line of JSON with the size, then one line [SECONDS, "o", TEXT]
+#   for each piece of output and [SECONDS, "r", "COLSxROWS"] for each
+#   change of size. The keys of the person are not in it.
+# - transcript.jsonl: the transcript of Claude Code, and its folder
+#   `subagents` when it has one.
+# - manifest.json: the session, the repository, the branch, the commit,
+#   the issue, the times, the exit status, and the SHA-256 of each other
+#   file, signed with Ed25519 in the format of the records of
+#   `ztcl::meter`: the signed text is the manifest before `,"sig"`,
+#   then `}`, so `ztcl::meter verify` checks it.
+#
+# The state of the record of each thread, while it runs.
+namespace eval ::ztcl::code::claude {
+    variable rec
+    array set rec {}
+}
+
+# Starts the record of the thread T: a folder of work and the file of
+# the cast.
+proc ::ztcl::code::claude::RecordOpen {t size} {
+    variable rec
+    set root [file join $::env(HOME) .cache ztcl claude-rec]
+    file mkdir $root
+    set stage [file join $root [Uuid]]
+    file mkdir $stage
+    catch {file attributes $stage -permissions 00700}
+    set ch [open [file join $stage session.cast] w]
+    fconfigure $ch -encoding utf-8 -translation lf
+    set now [clock milliseconds]
+    lassign $size cols rows
+    puts $ch "{\"version\": 2, \"width\": $cols, \"height\": $rows, \"timestamp\": [expr {$now / 1000}]}"
+    set rec($t) [dict create ch $ch stage $stage start $now pending ""]
+}
+
+# Adds one event of the kind KIND (o or r) to the cast of the thread T.
+proc ::ztcl::code::claude::RecordOut {t kind data} {
+    variable rec
+    if {![info exists rec($t)] || $data eq ""} return
+    set r $rec($t)
+    if {$kind eq "o"} {
+        lassign [tui::Utf8 [dict get $r pending]$data] data pending
+        dict set rec($t) pending $pending
+        if {$data eq ""} return
+    }
+    set s [format %.3f [expr {([clock milliseconds] - [dict get $r start]) / 1000.0}]]
+    puts [dict get $r ch] "\[$s, \"$kind\", [Json $data]\]"
+}
+
+# A JSON string: each control character as \uXXXX.
+proc ::ztcl::code::claude::Json {s} {
+    variable json_map
+    if {![info exists json_map]} {
+        set json_map [list \\ \\\\ \" \\\" \n \\n \r \\r \t \\t]
+        for {set i 0} {$i < 32} {incr i} {
+            if {$i in {9 10 13}} continue
+            lappend json_map [format %c $i] [format \\u%04x $i]
+        }
+    }
+    return "\"[string map $json_map $s]\""
+}
+
+# The issue of a branch: its first number of 1 to 7 digits that is the
+# whole of a part between `/`, `-`, and `_`, such as 1471 of
+# `1471-chained-imports` or `fix/1471`. "" when it has none.
+proc ::ztcl::code::claude::IssueOf {branch} {
+    if {[regexp {(?:^|[/_-])#?([0-9]{1,7})(?:[/_-]|$)} $branch -> n]} {return [scan $n %d]}
+    return ""
+}
+
+# The owner and the name of a repository of GitHub, from the URL of its
+# remote, or "".
+proc ::ztcl::code::claude::RepoOf {url} {
+    if {[regexp {github\.com[:/]+([^/]+/[^/]+)} $url -> nwo]} {return [regsub {\.git$} $nwo ""]}
+    return ""
+}
+
+# The Ed25519 seed of FILE, 32 bytes. A missing file gets a new random
+# seed, only for the user (0600).
+proc ::ztcl::code::claude::KeySeed {file} {
+    if {![file exists $file]} {
+        file mkdir [file dirname $file]
+        set f [open /dev/urandom rb]
+        set b [read $f 32]
+        close $f
+        set ch [open $file {WRONLY CREAT EXCL} 0o600]
+        puts $ch [binary encode hex $b]
+        close $ch
+    }
+    set ch [open $file r]
+    set hex [string trim [read $ch]]
+    close $ch
+    if {![regexp {^[0-9a-fA-F]{64}$} $hex]} {error "the key file \"$file\" must have a seed of 64 hex digits"}
+    return [binary decode hex $hex]
+}
+
+# The signed manifest: FIELDS is a list of keys and JSON values, FILES a
+# dict of names and their SHA-256 in hex.
+proc ::ztcl::code::claude::Manifest {fields files seed} {
+    package require ztcl::crypto
+    set items {}
+    foreach {k v} $fields {lappend items "[Json $k]:$v"}
+    lappend items "\"files\":{[join [lmap {n h} $files {string cat [Json $n] : [Json $h]}] ,]}"
+    lappend items "\"key\":\"[binary encode hex [ztcl::crypto pubkey ed25519 $seed]]\""
+    set body "\{[join $items ,]"
+    set sig [ztcl::crypto sign ed25519 $seed [encoding convertto utf-8 "$body\}"]]
+    return "$body,\"sig\":\"[binary encode hex $sig]\"\}"
+}
+
+# The files below DIR, as paths relative to DIR, sorted.
+proc ::ztcl::code::claude::Files {dir {pre ""}} {
+    set out {}
+    foreach p [lsort [glob -nocomplain -directory $dir -tails *]] {
+        set full [file join $dir $p]
+        if {[file isdirectory $full]} {
+            lappend out {*}[Files $full $pre$p/]
+        } else {
+            lappend out $pre$p
+        }
+    }
+    return $out
+}
+
+# Ends the record of the thread T. INFO is the session id, the path of
+# the transcript, and the status. OPTS is the dict of the options of
+# `start`. Writes the zip, attaches it to the issue, and gives a dict:
+# `zip`, `issue`, and `upload` (the URL of the comment, or the error).
+proc ::ztcl::code::claude::RecordFinish {t info opts} {
+    variable rec
+    if {![info exists rec($t)]} {return {}}
+    set r $rec($t)
+    unset rec($t)
+    close [dict get $r ch]
+    set stage [dict get $r stage]
+    set end [clock milliseconds]
+    lassign $info sid transcript status
+    if {$transcript ne "" && [file isfile $transcript]} {
+        file copy $transcript [file join $stage transcript.jsonl]
+        set sub [file join [file rootname $transcript] subagents]
+        if {[file isdirectory $sub]} {file copy $sub [file join $stage subagents]}
+    }
+    set project [dict get $opts project]
+    set branch ""; set commit ""; set nwo ""
+    catch {set branch [string trim [exec git -C $project rev-parse --abbrev-ref HEAD 2>@1]]}
+    catch {set commit [string trim [exec git -C $project rev-parse HEAD 2>@1]]}
+    catch {set nwo [RepoOf [string trim [exec git -C $project remote get-url origin 2>@1]]]}
+    set issue [dict get $opts issue]
+    if {$issue eq ""} {set issue [IssueOf $branch]}
+    package require ztcl::crypto
+    set files {}
+    foreach n [Files $stage] {
+        set ch [open [file join $stage $n] rb]
+        set data [read $ch]
+        close $ch
+        lappend files $n [binary encode hex [ztcl::crypto hash sha256 $data]]
+    }
+    set fields [list version 1 kind [Json ztcl-code-claude] session [Json $sid] \
+        repo [Json $nwo] branch [Json $branch] commit [Json $commit] \
+        issue [expr {$issue eq "" ? "null" : $issue}] isolation [Json [dict get $opts isolation]] \
+        start_ms [dict get $r start] end_ms $end status [Json $status]]
+    set m [Manifest $fields $files [KeySeed [dict get $opts key]]]
+    set ch [open [file join $stage manifest.json] w]
+    fconfigure $ch -encoding utf-8 -translation lf
+    puts -nonewline $ch $m
+    close $ch
+    set repo [expr {$nwo ne "" ? [file tail $nwo] : [file tail $project]}]
+    set dir [file join [dict get $opts root] $repo [expr {$issue eq "" ? "no-issue" : "issue-$issue"}]]
+    file mkdir $dir
+    set name [clock format [expr {[dict get $r start] / 1000}] -format %Y%m%d-%H%M%S -gmt 1]
+    if {$sid ne ""} {append name -[string range $sid 0 7]}
+    set zip [file join [file normalize $dir] $name.zip]
+    if {$::tcl_platform(platform) eq "windows"} {
+        exec tar -a -c -f $zip -C $stage .
+    } else {
+        exec sh -c {cd "$1" && zip -q -r -X "$2" .} sh $stage $zip
+    }
+    file delete -force $stage
+    set up ""
+    if {[dict get $opts upload] && $issue ne "" && $nwo ne ""} {
+        set body "The record of a session of \`ztcl code claude\`: session \`$sid\`, branch \`$branch\` at \`[string range $commit 0 11]\`, status \`$status\`. \`manifest.json\` in the zip has the SHA-256 of each file and an Ed25519 signature; check it with \`ztcl::meter verify\`."
+        if {[catch {exec gh issue comment $issue -R $nwo --body $body --attach $zip 2>@1} out]} {
+            set up "error: [lindex [split [string trim $out] \n] end]"
+        } else {
+            set up [lindex [split [string trim $out] \n] end]
+        }
+    }
+    return [dict create zip $zip issue $issue upload $up]
 }
 
 # ------------------------------------------------------------ the panel
@@ -1028,6 +1289,7 @@ proc ::ztcl::code::claude::tui {args} {
     set vt [ztcl::vt new -size [list $ccols $crows] -scrollback 2000]
     set state [panelNew]
     set h [start -size [list $ccols $crows] {*}$args]
+    set rec {}
     ztcl::pty tty raw
     fconfigure stdin -blocking 0 -translation binary
     fconfigure stdout -translation binary -buffering full -encoding utf-8
@@ -1043,13 +1305,16 @@ proc ::ztcl::code::claude::tui {args} {
         flush stdout
         ztcl::pty tty restore
         fconfigure stdout -translation auto -buffering line
-        stop $h
+        set rec [stop $h]
     }
     set s $status
     puts "claude: $s"
     set sid [dict get $state session]
     if {$sid eq ""} {set sid [dict get $h session]}
     if {$sid ne ""} {puts "session: $sid  (ztcl code claude -- --resume $sid)"}
+    if {[dict exists $rec zip] && [dict get $rec zip] ne ""} {puts "record: [dict get $rec zip]"}
+    if {[dict exists $rec upload] && [dict get $rec upload] ne ""} {puts "issue #[dict get $rec issue]: [dict get $rec upload]"}
+    if {[dict exists $rec error]} {puts "record: [dict get $rec error]"}
     set p $state
     puts "tools: [llength [dict get $p tools]] · tokens: [Count [dict get $p in]] in, [Count [dict get $p out]] out"
     if {[lindex $s 0] eq "exit"} {return [lindex $s 1]}

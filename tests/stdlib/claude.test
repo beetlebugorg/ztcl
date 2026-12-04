@@ -102,8 +102,48 @@ test within-1 {list [ztcl::code::claude::Within /a/b/c {/x /a/b}] [ztcl::code::c
 set h {isolation vm write {} project /p session "" vm {shares {/usr /p} mcp 0}}
 test panel-5 {lrange [ztcl::code::claude::panelLines [ztcl::code::claude::panelNew] $h 30] 4 5} {0 {{dim {guest: 2 shares, net nat}} {fail {no MCP: no free share for ztcl}}}}
 
+# The copy of the state folder for a guest: the login and the settings,
+# and no transcript.
+set cfg $::env(HOME)/.claude
+file mkdir $cfg/projects $cfg/skills/s
+foreach f {.credentials.json settings.json skills/s/SKILL.md projects/p.jsonl} {set ch [open $cfg/$f w]; puts $ch x; close $ch}
+set ch [open $::env(HOME)/.claude.json w]; puts $ch {{}}; close $ch
+set cp [ztcl::code::claude::ConfigCopy $cfg]
+test copy-1 {lsort [glob -tails -directory $cp .* *]} {0 {.claude.json .credentials.json settings.json skills}}
+test copy-2 {string match $::env(HOME)/.cache/ztcl/claude-vm/* $cp} {0 1}
+test copy-3 {ztcl::code::claude::stop [dict create thread none copy $cp]; file exists $cp} {0 0}
+
+# The record: the issue of a branch, the repository of a remote, JSON,
+# the key, and the zip with its signed manifest.
+test issue-1 {lmap b {1471-chained-imports fix/1471 code-claude-record ab12 w_88_x main} {ztcl::code::claude::IssueOf $b}} {0 {1471 1471 {} {} 88 {}}}
+test repo-1 {lmap u {git@github.com:beetlebugorg/ztcl.git https://github.com/a/b https://gitlab.com/a/b} {ztcl::code::claude::RepoOf $u}} {0 {beetlebugorg/ztcl a/b {}}}
+test json-1 {ztcl::code::claude::Json "a\"b\\\n\x1b\[0m"} {0 {"a\"b\\\n\u001b[0m"}}
+set kf $::env(HOME)/key/meter.key
+test key-1 {list [string length [ztcl::code::claude::KeySeed $kf]] [file attributes $kf -permissions]} {0 {32 00600}}
+test key-2 {string equal [ztcl::code::claude::KeySeed $kf] [ztcl::code::claude::KeySeed $kf]} {0 1}
+if {![catch {package require ztcl::crypto}] && [auto_execok zip] ne ""} {
+    set tr $::env(HOME)/t/s1.jsonl
+    file mkdir $::env(HOME)/t/s1/subagents
+    set ch [open $tr w]; puts $ch {{"type":"user"}}; close $ch
+    set ch [open $::env(HOME)/t/s1/subagents/a.jsonl w]; puts $ch {{}}; close $ch
+    ztcl::code::claude::RecordOpen th1 {80 24}
+    ztcl::code::claude::RecordOut th1 o "hi \x1b\[1m\xc3"
+    ztcl::code::claude::RecordOut th1 o "\xa9"
+    set opts [dict create root $::env(HOME)/rec issue 12 upload 0 key $kf project $::env(HOME) isolation vm]
+    set r [ztcl::code::claude::RecordFinish th1 [list s1 $tr {exit 0}] $opts]
+    test rec-1 {string match $::env(HOME)/rec/*/issue-12/*-s1.zip [dict get $r zip]} {0 1}
+    test rec-2 {lsort [split [string trim [exec unzip -Z1 [dict get $r zip]]] \n]} {0 {manifest.json session.cast subagents/ subagents/a.jsonl transcript.jsonl}}
+    test rec-3 {lmap l [lrange [split [exec unzip -p [dict get $r zip] session.cast] \n] 1 2] {regsub {^\[[0-9.]+, } $l {}}} {0 {{"o", "hi \u001b[1m"]} {"o", "é"]}}}
+    set m [exec unzip -p [dict get $r zip] manifest.json]
+    set cut [string last {,"sig"} $m]
+    regexp {"key":"([0-9a-f]+)","sig":"([0-9a-f]+)"} $m -> pub sig
+    test rec-4 {ztcl::crypto verify ed25519 [binary decode hex $pub] [string range $m 0 $cut-1]\} [binary decode hex $sig]} {0 1}
+    test rec-5 {regexp {"issue":12,.*"files":\{"session.cast":"[0-9a-f]{64}","subagents/a.jsonl":"[0-9a-f]{64}","transcript.jsonl":"[0-9a-f]{64}"\}} $m} {0 1}
+}
+
 # 5. The options.
-test start-1 {ztcl::code::claude::start -bad 1} {1 {bad option "-bad": must be -initrd, -isolation, -kernel, -mcp, -mcp-server, -memory, -program, -share, -size, -skills, or -write}}
+test start-1 {ztcl::code::claude::start -bad 1} {1 {bad option "-bad": must be -initrd, -isolation, -issue, -kernel, -key, -mcp, -mcp-server, -memory, -program, -record, -share, -size, -skills, -upload, or -write}}
+test start-7 {ztcl::code::claude::start -issue x1} {1 {bad issue "x1": must be a number}}
 test start-2 {ztcl::code::claude::start -isolation box} {1 {bad isolation "box": must be interp, process, or vm}}
 test start-3 {ztcl::code::claude::start -mcp-server {w sh {}}} {1 {the command of the MCP server "w" must be the absolute path of a program}}
 test start-4 {ztcl::code::claude::start -mcp-server {w /no/such/program {}}} {1 {the command of the MCP server "w" must be the absolute path of a program}}

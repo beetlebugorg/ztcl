@@ -115,6 +115,7 @@ ztcl code claude -- --continue            # each word after -- goes to Claude Co
 ztcl code claude -isolation interp -- -r  # no sandbox, and the picker of sessions
 ztcl code claude -write ~/notes --        # one more path that Claude Code can change
 ztcl code claude -isolation vm --         # Claude Code in a guest of ztcl::vm
+ztcl code claude -isolation vm -- -p "Fix the failing test"   # one task, then exit
 ```
 
 | Option | Value | Default |
@@ -128,8 +129,12 @@ ztcl code claude -isolation vm --         # Claude Code in a guest of ztcl::vm
 | `-kernel F`, `-initrd F` | The guest of `vm`. The defaults are `ZTCL_CODE_VM_KERNEL` and `ZTCL_CODE_VM_INITRD`, or the image `ztcl-guest`. | |
 | `-memory MB` | The memory of the guest of `vm`. | 2048 |
 | `-share LIST` | More folders of the host in the guest of `vm`, at the same paths: `PATH` or `{PATH rw}`. | none |
+| `-record DIR` | The folder of the records of sessions (see [The record](#the-record)). An empty string turns the record off. | `~/.local/share/ztcl/sessions` |
+| `-issue N` | The issue of the record. | the first number of the git branch |
+| `-upload 0\|1` | Attach the record to the issue. | 1 |
+| `-key FILE` | The file of the hex Ed25519 seed that signs the record. A missing file gets a new seed, with mode 0600. | `~/.config/ztcl/meter.key` |
 
-Ctrl-] shows or hides the panel. Each other key goes to Claude Code. A window narrower than 100 columns has no panel. At the end, the program prints the exit status, the id of the session, and a command that resumes it.
+Ctrl-] shows or hides the panel. Each other key goes to Claude Code. A window narrower than 100 columns has no panel. At the end, the program prints the exit status, the id of the session, a command that resumes it, the path of the record, and the URL of the comment on the issue.
 
 ### The sandbox
 
@@ -164,14 +169,14 @@ The harness writes the kit again at each start.
 |---|---|
 | `/usr` | read-only |
 | the project | read-write |
-| `~/.claude` (or `CLAUDE_CONFIG_DIR`) | read-write |
+| a new copy of the login and the settings, at the path of `~/.claude` (or `CLAUDE_CONFIG_DIR`) | read-write |
 | the folder of the `claude` program | read-only |
 | each folder of `-share {PATH ...}`: `PATH` is read-only, and `{PATH rw}` is read-write | as given |
 | the folder of this runner, for the MCP server, when no other share has it | read-only |
 
 `HOME` and the state folder keep their paths, so a hook or an MCP server of your settings that names a shared path works, and the transcripts go into the same folder as a session on the host. A folder inside another shared folder needs no share of its own. A guest with the network has room for 5 shares (4 with the image `ztcl-guest`, whose root is a disk). When no share is free for the runner, the guest has no MCP server, and the panel says so.
 
-The network of the guest is the NAT of `ztcl::vm`, and it reaches only the hosts of Anthropic and Claude on port 443. Claude Code in the guest keeps its own copy of `~/.claude.json` as `~/.claude/.claude.json`, which the harness copies from the host file the first time. A hook or an MCP server of your settings that names a path outside these folders fails in the guest: give its folder with `-share`. The signed image `ztcl-guest` has no PTY in its agent yet, so the level needs `-kernel` and `-initrd` of `tools/vm-guest/pack.sh` until the next image release. [Claude Code in a guest](https://github.com/beetlebugorg/ztcl/blob/main/docs/dev/vm-claude.md) has the design and the measurements.
+The network of the guest is the NAT of `ztcl::vm`, and it reaches only the hosts of Anthropic and Claude on port 443. The state folder of the guest is a new folder in `~/.cache/ztcl/claude-vm` (mode 0700) with copies of `.credentials.json`, `settings.json`, `CLAUDE.md`, `agents`, `commands`, and `skills` of the state folder of the host, and of `~/.claude.json`. The guest thus has the login of the host and needs no `/login`, and it changes no file of the host state. A token that the guest refreshes stays in the copy. At the end, the harness puts the transcript in the record and deletes the copy. A copy of a session that ended with no `stop` goes after a day. A plugin of your settings is not in the copy: give its folder with `-share`. A hook or an MCP server of your settings that names a path outside these folders fails in the guest: give its folder with `-share`. The signed image `ztcl-guest` has no PTY in its agent yet, so the level needs `-kernel` and `-initrd` of `tools/vm-guest/pack.sh` until the next image release. [Claude Code in a guest](https://github.com/beetlebugorg/ztcl/blob/main/docs/dev/vm-claude.md) has the design and the measurements.
 
 ### How it works
 
@@ -184,3 +189,26 @@ The module `ztcl::code::claude` has the parts for another UI: `start ?OPTION ...
 ## Errors
 
 Each error has a code that starts with `ZTCL CODE`: `USAGE`, `NOFILE`, `NOTFILE`, `BINARY`, `NOMATCH`, `AMBIGUOUS`, `OVERLAP`, `RANGE`, `EXPECT`, `NONAME`, `LANG`, `PATTERN`, `CAPABILITY`, and `LLM`.
+
+### The record
+
+At the end of each session, the harness writes one zip file:
+
+```text
+~/.local/share/ztcl/sessions/REPO/issue-N/YYYYMMDD-HHMMSS-SESSION.zip
+```
+
+REPO is the name of the repository of the `origin` remote, or the name of the project folder. N is the issue of `-issue`, or the first number of the git branch that is a whole part of its name, such as 1471 in `1471-chained-imports` or `fix/1471`. A session with no issue goes in `no-issue`. The zip has these files:
+
+| File | What it has |
+|---|---|
+| `session.cast` | The output of the terminal in the format asciicast 2, with each change of size. The keys that you type are not in it. |
+| `transcript.jsonl` | The transcript of Claude Code, and the folder `subagents` when the session has one. |
+| `manifest.json` | The session, the repository, the branch, the commit, the issue, the times, the exit status, the SHA-256 of each other file, the hex public key (`key`), and the Ed25519 signature (`sig`). |
+
+The manifest uses the signature format of the [records of `ztcl::meter`](meter.md#records): the signed text is the manifest before `,"sig"`, then `}`. `ztcl::meter verify MANIFEST PUBLICKEY` checks it, and so does each Ed25519 library.
+
+When the session has an issue and the `origin` remote is on GitHub, the harness attaches the zip to the issue with `gh issue comment --attach`. `-upload 0` keeps the record local.
+
+> [!WARNING]
+> The transcript has each file that Claude Code read and each output of its tools. An attachment of an issue of a public repository is public. Use `-upload 0` for a session that saw a secret.
