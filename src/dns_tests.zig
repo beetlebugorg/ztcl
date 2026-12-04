@@ -498,6 +498,65 @@ test "dns: socket -async returns before the answer, and the channel gets its res
     }
 }
 
+test "dns: the cache keeps an answer for its TTL, and the policy checks each use" {
+    if (!on) return error.SkipZigTest;
+    var s: Server = undefined;
+    s = .{ .fd = undefined, .addr = undefined };
+    try s.start();
+    defer s.end();
+    var it: tcl.Interp = undefined;
+    try testInterp(&it, &s, "any");
+    defer it.deinit();
+    it.event_host = .{ .now = evNow, .sleep = evSleep };
+    _ = try ev(&it, "set srv [socket -server {apply {{c a p} {close $c}}} -myaddr 127.0.0.1 0]; set port [lindex [fconfigure $srv -sockname] 2]");
+    _ = try ev(&it, "close [socket here.example.test $port]");
+    const q = s.queries.load(.monotonic);
+    try t.expect(q >= 2);
+    // The second lookup, also of -async, sends no query.
+    _ = try ev(&it, "close [socket here.example.test $port]");
+    _ = try ev(&it, "set c [socket -async here.example.test $port]; fileevent $c writable {set ::w 1}; vwait ::w; close $c");
+    try t.expectEqual(q, s.queries.load(.monotonic));
+    // A missing name is kept too.
+    _ = try ev(&it, "catch {socket gone.example.test 80}");
+    const q2 = s.queries.load(.monotonic);
+    try t.expectEqualStrings("couldn't open socket: host is unreachable (Name or service not known)", try ev(&it, "catch {socket gone.example.test 80} m; set m"));
+    try t.expectEqual(q2, s.queries.load(.monotonic));
+    // The answer 169.254.169.254 in the cache: a policy that allows the
+    // name but not that address refuses it with no new query.
+    _ = try ev(&it, "catch {close [socket meta.example.test 80]}");
+    const q3 = s.queries.load(.monotonic);
+    it.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=*.example.test:80")).?;
+    try t.expectEqualStrings("ZTCL NET DENIED", try ev(&it, "catch {socket meta.example.test 80} m o; dict get $o -errorcode"));
+    try t.expectEqual(q3, s.queries.load(.monotonic));
+    _ = try ev(&it, "close $srv");
+}
+
+test "dns: the cache drops the entry that ends first when it is full" {
+    var c: dns.Cache = .{};
+    defer c.deinit(t.allocator);
+    var p: dns.Plan = .{};
+    var addr: [1]sys.Addr = .{sys.parseAddr("192.0.2.1").?};
+    for (0..dns.Cache.max_cached + 1) |i| {
+        var buf: [16]u8 = undefined;
+        const host = try std.fmt.bufPrint(&buf, "h{d}", .{i});
+        // h0 has the shortest TTL, so h64 takes its place.
+        try c.put(t.allocator, dns.Cache.key(host, &p), .{ .result = .found, .ttl = if (i == 0) 5 else 60 }, &addr);
+    }
+    try t.expectEqual(@as(usize, dns.Cache.max_cached), c.entries.items.len);
+    try t.expect(c.get(dns.Cache.key("h0", &p)) == null);
+    try t.expect(c.get(dns.Cache.key("h64", &p)) != null);
+    try t.expect(c.get(dns.Cache.key("h1", &p)) != null);
+    // A time out is not kept, and a TTL of 0 is not kept.
+    try c.put(t.allocator, dns.Cache.key("t", &p), .{ .result = .timeout }, &.{});
+    try t.expect(c.get(dns.Cache.key("t", &p)) == null);
+    try c.put(t.allocator, dns.Cache.key("z", &p), .{ .result = .found, .ttl = 0 }, &addr);
+    try t.expect(c.get(dns.Cache.key("z", &p)) == null);
+    p.n = 1;
+    p.names[0] = .{};
+    try t.expect(c.get(dns.Cache.key("h1", &p)) == null);
+    _ = &addr;
+}
+
 test "dns: the policy keeps the local addresses of a DNS answer apart" {
     const sock = tcl.sock;
     for ([_][]const u8{ "127.0.0.1", "10.0.0.1", "172.16.0.1", "172.31.255.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "::1", "::", "fc00::1", "fd12::1", "fe80::1", "ff02::1", "::ffff:7f00:1", "::ffff:a00:1" }) |x| {

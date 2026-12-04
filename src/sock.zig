@@ -315,7 +315,7 @@ fn allowed(it: *Interp, host: []const u8, p: u16, what: []const u8) Error![]sys.
         const pend = try prepare(it, host, p, what);
         var root = it;
         while (root.parent) |pa| root = pa;
-        const r = try runLookup(a, host, &pend, root.dns_timeout_ms, &found);
+        const r = if (cached(root, host, &pend, &found)) |hit| hit else try runLookup(root, a, host, &pend, root.dns_timeout_ms, &found);
         if (r.result == .timeout) return it.failCode("POSIX ETIMEDOUT {connection timed out}", "couldn't open socket: the DNS lookup of \"{s}\" timed out", .{host});
         if (r.name) |n| name = try a.dupe(u8, n.slice());
         from_dns = true;
@@ -391,15 +391,33 @@ fn prepare(it: *Interp, host: []const u8, p: u16, what: []const u8) Error!dnsjob
 /// The result of `runLookup`.
 const Looked = struct { result: dns.Lookup, name: ?dns.NameBuf = null };
 
-/// The query of a prepared lookup. It uses only `a`, so a helper thread
-/// can run it too (`dnsjob.zig`).
-fn runLookup(a: std.mem.Allocator, host: []const u8, src: *const dnsjob.Source, timeout_ms: u32, found: *std.ArrayList(sys.Addr)) std.mem.Allocator.Error!Looked {
+/// The answer of the cache of `root` for a lookup of the DNS client,
+/// with its addresses added to `found`, or null.
+fn cached(root: *Interp, host: []const u8, src: *const dnsjob.Source, found: *std.ArrayList(sys.Addr)) ?Looked {
+    const cl = switch (src.*) {
+        .client => |*x| x,
+        .system => return null,
+    };
+    const e = root.dns_cache.get(dns.Cache.key(host, &cl.plan)) orelse return null;
+    found.appendSlice(root.alloc(), e.found()) catch return null;
+    return .{ .result = e.result, .name = if (e.count > 0) e.name else null };
+}
+
+/// Keeps the answer of the DNS client in the cache of `root`.
+fn keep(root: *Interp, host: []const u8, plan: *const dns.Plan, r: dns.Searched, found: []const sys.Addr) void {
+    root.dns_cache.put(root.heap.backing, dns.Cache.key(host, plan), r, found) catch {};
+}
+
+/// The query of a prepared lookup, and the cache of `root` for an
+/// answer of the DNS client.
+fn runLookup(root: *Interp, a: std.mem.Allocator, host: []const u8, src: *const dnsjob.Source, timeout_ms: u32, found: *std.ArrayList(sys.Addr)) std.mem.Allocator.Error!Looked {
     switch (src.*) {
         .client => |*cl| {
             const r = dns.run(a, &cl.conf, &cl.plan, timeout_ms, found) catch |e| switch (e) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.BadName => return .{ .result = .no_name },
             };
+            keep(root, host, &cl.plan, r, found.items);
             return .{ .result = r.result, .name = if (r.result == .found and found.items.len > 0) r.name else null };
         },
         .system => {
@@ -429,6 +447,9 @@ fn startAsync(it: *Interp, host: []const u8, p: u16, local: ?sys.Addr, my_addr: 
     const src = try prepare(it, host, p, "host");
     var root = it;
     while (root.parent) |pa| root = pa;
+    // An answer in the cache needs no thread: the caller connects.
+    var hit: std.ArrayList(sys.Addr) = .empty;
+    if (cached(root, host, &src, &hit) != null) return null;
     const started = dnsjob.start(host, src, root.dns_timeout_ms, p, local, my_addr) orelse return null;
     const c = chan.adopt(it, "sock", started.fd, true, true) catch |e| {
         sys.close(started.fd);
@@ -464,6 +485,14 @@ fn finishWith(it: *Interp, c: *chan.Channel, j: *const dnsjob.Job) Error!void {
             ch.connecting = false;
         }
     }.set;
+    switch (j.source) {
+        .client => |*cl| {
+            var root = it;
+            while (root.parent) |pa| root = pa;
+            keep(root, j.host.slice(), &cl.plan, .{ .result = j.result, .name = j.name, .ttl = j.ttl }, j.found());
+        },
+        .system => {},
+    }
     if (j.result == .timeout) return fail(c, "ETIMEDOUT", "connection timed out");
     if (j.count == 0) return fail(c, "EHOSTUNREACH", "host is unreachable");
     const name = if (j.name.len > 0) j.name.slice() else j.host.slice();
