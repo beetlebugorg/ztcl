@@ -1,6 +1,6 @@
 # Module `ztcl::crypto`
 
-`ztcl::crypto` gives the SHA-2 hashes and HMACs of bytes, checks the signatures of bytes, and signs bytes with an Ed25519 seed. Each primitive is from `std.crypto` of the Zig standard library.
+`ztcl::crypto` gives the SHA-256, SHA-384, and SHA-512 hashes and HMACs of bytes, checks the signatures of bytes, and signs bytes with an Ed25519 seed. Each primitive is from `std.crypto` of the Zig standard library.
 
 ```tcl
 package require ztcl::crypto

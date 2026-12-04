@@ -6,7 +6,7 @@ command ztcl::crypto {
     since 1.0.0-beta.10
     setup {package require ztcl::crypto}
     synopsis {ztcl::crypto SUBCOMMAND ?ARG ...?}
-    summary {Gives SHA-2 hashes and HMACs of bytes, checks Ed25519 and ECDSA P-256 signatures, and signs bytes with an Ed25519 seed.}
+    summary {Gives SHA-256, SHA-384, and SHA-512 hashes and HMACs of bytes, checks Ed25519 and ECDSA P-256 signatures, and signs bytes with an Ed25519 seed.}
     description {
         The hash and signature commands of `std.crypto` for a script: `hash` gives a SHA-2 digest, `hmac` gives an HMAC, `verify` checks an Ed25519 signature or an ECDSA signature on P-256 with SHA-256, `sign` makes an Ed25519 signature with a given seed, and `pubkey` gives the public key of a seed.
 
@@ -117,7 +117,7 @@ command ztcl::crypto {
 
     subcommand hash {
         synopsis {ztcl::crypto hash ALGORITHM DATA}
-        summary {Gives the SHA-2 digest of bytes.}
+        summary {Gives the SHA-256, SHA-384, or SHA-512 digest of bytes.}
         description {Gives the SHA-256, SHA-384, or SHA-512 digest (FIPS 180-4) of the bytes of DATA: 32, 48, or 64 bytes. Each character of DATA below 256 is one byte, as `binary` gives it.}
         returns {The digest, as bytes.}
         see {{ztcl::crypto hmac} binary}

@@ -1650,12 +1650,12 @@ sub: ztcl::code help | Gives a list of the subcommands with their options.
 sub: ztcl::code script TEXT | Runs a script one command at a time and prints the result of each command.
 == ztcl::crypto ztcl::crypto::verify ztcl::crypto::sign ztcl::crypto::pubkey ztcl::crypto::hash ztcl::crypto::hmac
 syn: ztcl::crypto SUBCOMMAND ?ARG ...?
-does: Gives SHA-2 hashes and HMACs of bytes, checks Ed25519 and ECDSA P-256 signatures, and signs bytes with an Ed25519 seed.
+does: Gives SHA-256, SHA-384, and SHA-512 hashes and HMACs of bytes, checks Ed25519 and ECDSA P-256 signatures, and signs bytes with an Ed25519 seed.
 ex: string length [ztcl::crypto hash sha512 {}] => 64
 sub: ztcl::crypto verify ?-encoding der|raw? ALGORITHM PUBLICKEY MESSAGE SIGNATURE | Checks the signature of a message.
 sub: ztcl::crypto sign ed25519 SEED MESSAGE | Signs a message with an Ed25519 seed.
 sub: ztcl::crypto pubkey ed25519 SEED | Gives the public key of an Ed25519 seed.
-sub: ztcl::crypto hash ALGORITHM DATA | Gives the SHA-2 digest of bytes.
+sub: ztcl::crypto hash ALGORITHM DATA | Gives the SHA-256, SHA-384, or SHA-512 digest of bytes.
 sub: ztcl::crypto hmac ALGORITHM KEY DATA | Gives the HMAC of bytes with a key.
 == ztcl::device
 syn: ztcl::device SUBCOMMAND ?ARG ...?
