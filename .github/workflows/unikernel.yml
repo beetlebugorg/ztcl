@@ -3,18 +3,11 @@ name: Unikernel
 # Builds the ztcl unikernel (zig build unikernel, ztcl#471) and runs the
 # thread tests with each thread in it (tools/unikernel-test.sh) on KVM.
 # GitHub gives /dev/kvm to the jobs of the x86-64 Linux runners; the
-# udev rule opens it to the runner user.
+# udev rule opens it to the runner user. It runs on a push to main,
+# not on a pull request.
 on:
   push:
     branches: [main]
-    paths:
-      - "src/**"
-      - "tests/thread/**"
-      - "tools/thread-tests.sh"
-      - "tools/unikernel-test.sh"
-      - "build.zig"
-      - ".github/workflows/unikernel.yml"
-  pull_request:
     paths:
       - "src/**"
       - "tests/thread/**"

@@ -1,7 +1,8 @@
 name: npm
 
-# Builds and tests the npm package. On a pull request and on main, the
-# job ends with `npm publish --dry-run`. On a version tag, it publishes
+# Builds and tests the npm package. On main, the job ends with
+# `npm publish --dry-run`. A pull request does not run it: the job is
+# too slow for the quick checks of a pull request. On a version tag, it publishes
 # the package to npmjs.com. See docs/dev/npm.md.
 #
 # The publish uses npm trusted publishing: GitHub Actions gives npm an
@@ -18,11 +19,6 @@ on:
       - "v[0-9]+.[0-9]+.[0-9]+-alpha.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"
-  pull_request:
-    paths-ignore:
-      - "docs/**"
-      - "**.md"
-      - "tools/build-docs.py"
   workflow_dispatch:
     inputs:
       tag:

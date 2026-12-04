@@ -72,33 +72,7 @@ The incremental state gave a broken object file on a build with no change, and t
 
 Measured over the 278 CI runs of 2026-11-25 to 2026-11-27: a pull request run took 26.2 minutes from the push to the end of its last job (median; 52.9 at the 90th percentile). A job waited 7 minutes in the queue (median), because each run started about 13 jobs and many pull requests ran at the same time. The JIT job on arm64 Linux took 14.4 minutes, and it used the most job time (2,724 of 12,061 job-minutes).
 
-`tools/ci-changes.sh` puts each changed file of a pull request in the first area that it matches. A file that matches no area is in the area core. A change of a workflow, `build.zig`, `build.zig.zon`, or `tools/ci-changes.sh` runs each job. Pushes to main and the full runs run each job.
-
-| Area | Files |
-|---|---|
-| docs | `docs/`, the `.md` files at the top, `licenses/`, `specs/`, the tools of the site and of the reference pages |
-| jit | `src/jit/`, `src/jit.zig`, `src/disasm.zig`, `tests/jit/`, `tools/jit-*` |
-| vm | `src/vm/` (virtio, NAT), `src/kvm.zig`, `src/microvm.zig`, the other files of the microVMs, `src/uk/`, `tools/vm-guest/` |
-| wasm engine | `src/wasmrt/`, `src/wasm_spec.zig`, `src/wasm_fuzz.zig`, `tests/wasm/` |
-| cext | `src/cext/`, libztcl, the stubs, `tests/cext/`, `tools/cext/`, `tools/libztcl/` |
-| web | `web/`, `npm/`, `wit/`, `enclave/`, the wasm and WASI files of `src/`, `tests/web/`, `tests/point/`, the wasm tools |
-| stdlib | `src/tls/`, `src/crypto/`, `src/h2/`, `src/json/`, `src/text/` and their tools |
-| native | the files of one host OS, the unit test files, `src/shell/reference.txt`, `packaging/` |
-| core | each other file (the interpreter, `src/vm.zig`, channels, aio, `tools/`) |
-
-| Job | Runs when these areas change |
-|---|---|
-| Test, ztcl build, WebAssembly | each area except docs |
-| JIT (ubuntu-24.04-arm), unit tests | core, jit, vm, wasm engine, cext, stdlib, native |
-| JIT (ubuntu-24.04-arm), differential test and fuzzer | core, jit |
-| Tcl 8.6.16 suite | core, jit |
-| C packages (Linux) | core, jit, cext |
-| C packages (WebAssembly) | core, cext, web |
-| WebAssembly, compiled procs and point procs | core, jit, web |
-| WASI | core, web, stdlib, cext |
-| wasm engine | core, wasm engine, cext |
-| docs (the site, the format check) | docs |
-| Doc examples 0 and 1 (the examples of the pages, the Learn course, and the command reference, in 8 parts at the same time) | each area |
+`tools/ci-changes.sh` put each changed file in an area, and each job ran for some areas. `tools/ci-paths.py` replaces it (2026-12-04, below).
 
 The JIT job on arm64 also skips the times of the JIT on pull requests: that step checks nothing.
 
@@ -110,11 +84,45 @@ The gate of a pull request is the commit status `qa/linux` (required), and `qa/m
 
 GitHub CI on a pull request is advisory. It runs only:
 
-- `changes`. Its log shows the jobs that the changed files pick (`tools/ci-changes.sh` with the table above), so that QA runs the same set.
-- `Quick check`: `zig fmt --check build.zig src`, `zig build`, and one script.
+- `changes`. Its log shows, for each gate, `run` and the file that selected it, or `skip`.
+- `Module map`.
+- `Quick check`: `zig fmt --check build.zig src`, `zig build install test`, and one script. It skips when the pull request changes no code.
+- `docs`: the site and the checks of the reference. It runs when the pull request changes docs, web files, or code that the runner reaches.
 - `Linux ok`.
 
-Each push to main runs the full Linux set, and the scheduled run every 6 hours runs the full matrix of each OS. Both are the same as before. When main goes red, the release agent stops the merges and opens a fix.
+The workflows npm and Unikernel do not run on a pull request.
+
+A push to main runs the Linux jobs that its files select. The scheduled run every 6 hours runs the full matrix of each OS. When main goes red, the release agent stops the merges and opens a fix.
+
+## Job selection (2026-12-04, issue 1509)
+
+`tools/ci-paths.py` selects the gates of `ci.yml` from the changed files. It needs no build: it reads the `@import` and `@embedFile` lines of the Zig files. `python3 -I tools/ci-paths.py graph` prints the files that each root reaches and the deep files.
+
+Each gate has its Zig roots and its globs. The paths of a gate are its globs and each file that its roots reach. The rules, in this order:
+
+1. A deep file selects each gate: `build.zig`, `build.zig.zon`, `.github/workflows/**`, `.github/actions/**`, `tools/ci-paths.py`, and each Zig file that more than 60% of the roots reach.
+2. A file in the paths of a gate selects that gate.
+3. A file in no map selects each gate, unless it is in the list `QUIET` (text for people, and the files of other workflows).
+
+The Zig files of `src/` are one cycle of imports: `src/ztcl.zig` imports each command, and the commands import `src/interp.zig`. Each root of the runner and of the wasm library reaches about 450 files. Thus a change of `src/` selects each gate. A file that no root of the interpreter reaches, such as a test root of `src/tls/`, selects only its own gates.
+
+| Event | Base of the diff | Gates |
+|---|---|---|
+| Pull request | the base commit | `quick` and `docs` only |
+| Push to main | the head of the last passed push run of main | each gate except `quick` |
+| Run by hand, `full=true` (the default) | none | each gate |
+| Run by hand, `full=false` | as a push | as a push |
+| Schedule | none | each gate |
+
+Samples:
+
+| Pull request | Gates that run |
+|---|---|
+| `docs/modules/code.md` | `docs` |
+| `web/ztcl.mjs` | `docs` |
+| `src/interp.zig` | `quick`, `docs` |
+
+On main, the same samples also run `doc_examples` (docs), `wasm` (web), and each gate (core).
 
 ## Our own runners (2026-11-27)
 

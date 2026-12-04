@@ -6,8 +6,14 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # The full matrix (macOS, Windows) runs every 6 hours on main; pull
-  # requests and pushes run the quick Linux jobs only.
+    inputs:
+      full:
+        description: Run each job (false runs the jobs of the files since the last passed run of main)
+        type: boolean
+        default: true
+  # The full matrix (macOS, Windows) runs every 6 hours on main. A pull
+  # request runs the quick jobs only, and a push to main runs the Linux
+  # jobs that its files select.
   schedule:
     - cron: "23 */6 * * *"
 
@@ -19,25 +25,29 @@ permissions:
 # run of the last commit saves the Zig cache. A scheduled or manual run has a group of its own, so a push to
 # main does not cancel the full run while it waits.
 concurrency:
-  group: ci-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'full' || github.ref }}
+  group: ci-${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full)) && 'full' || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 env:
   ZIG_VERSION: "0.17.0"
 
 jobs:
-  # Which parts of the repository changed: a pull request that touches
-  # only docs and site files skips the build and test jobs of the code.
-  # Which parts of the repository changed. tools/ci-changes.sh maps each
-  # changed file of a pull request to an area, and each job runs only
-  # when an area that it tests changed (docs/dev/ci.md has the table).
-  # Pushes to main and the full runs run each job.
+  # The jobs that the changed files select. tools/ci-paths.py maps each
+  # changed file to the gates of the jobs: the import graph of the Zig
+  # code and the globs of each job (docs/dev/ci.md). A pull request runs
+  # only the quick gates. A push to main runs the gates of the files
+  # since the last passed run of main. The schedule and a run by hand
+  # with full=true run each job.
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       code: ${{ steps.f.outputs.code }}
       docs: ${{ steps.f.outputs.docs }}
       test: ${{ steps.f.outputs.test }}
+      doc_examples: ${{ steps.f.outputs.doc_examples }}
       native: ${{ steps.f.outputs.native }}
       suite: ${{ steps.f.outputs.suite }}
       jit: ${{ steps.f.outputs.jit }}
@@ -54,24 +64,38 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
-      # A pull request runs only the quick check. The QA agents test each
-      # pull request on our machines and post the status qa/linux
-      # (docs/dev/ci.md). The log shows the jobs that the changed files
-      # pick, so that QA runs the same set. The checkout of a pull
-      # request is its merge commit, so the diff against the base commit
-      # has the changes of the pull request only.
+      # The checkout of a pull request is its merge commit, so the diff
+      # against the base commit has the changes of the pull request only.
+      # A push diffs against the head of the last passed run of main: a
+      # new push cancels the run of the push before it, and the next run
+      # then also tests the files of the cancelled run.
       - id: f
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          FULL: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full) }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          if [ "${{ github.event_name }}" != pull_request ]; then
-            tools/ci-changes.sh --all | tee -a "$GITHUB_OUTPUT"; exit 0
+          if [ "$FULL" = true ]; then
+            python3 -I tools/ci-paths.py select --full --github "$GITHUB_OUTPUT"; exit 0
           fi
-          git diff --name-only "${{ github.event.pull_request.base.sha }}" HEAD > "$RUNNER_TEMP/files"
-          cat "$RUNNER_TEMP/files"
-          echo "The jobs for QA:"
-          tools/ci-changes.sh < "$RUNNER_TEMP/files"
-          tools/ci-changes.sh --none >> "$GITHUB_OUTPUT"
-          echo quick=true >> "$GITHUB_OUTPUT"
+          mode=
+          if [ "$EVENT" = pull_request ]; then
+            base=$PR_BASE; mode=--pr
+          else
+            base=$(gh run list -R "$GITHUB_REPOSITORY" -w ci.yml -b main -e push -s success -L 1 --json headSha -q '.[0].headSha' || true)
+            if [ -z "$base" ]; then base=$BEFORE; fi
+          fi
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "No base commit: each job runs."
+            python3 -I tools/ci-paths.py select --full --github "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "The changed files since $base:"
+          git diff --name-only "$base" HEAD | tee "$RUNNER_TEMP/files"
+          echo "The jobs:"
+          python3 -I tools/ci-paths.py select $mode --github "$GITHUB_OUTPUT" < "$RUNNER_TEMP/files"
       # Where the Linux x64 jobs of a push to main run: on our own runner
       # (docs/dev/ci.md) or on a runner of GitHub. The variable
       # CI_SELF_HOSTED of the repository picks it: main for our runner,
@@ -142,7 +166,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest", "macos-latest", "macos-15-intel", "windows-latest"]' || '["ubuntu-latest"]') }}
+        os: ${{ fromJSON((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full)) && '["ubuntu-latest", "macos-latest", "macos-15-intel", "windows-latest"]' || '["ubuntu-latest"]') }}
     defaults:
       run:
         shell: bash
@@ -366,7 +390,7 @@ jobs:
   doc-examples:
     name: Doc examples ${{ matrix.part }}
     needs: changes
-    if: needs.changes.outputs.test == 'true' || needs.changes.outputs.docs == 'true'
+    if: needs.changes.outputs.doc_examples == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -519,7 +543,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest", "macos-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
+        os: ${{ fromJSON((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full)) && '["ubuntu-latest", "macos-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
     defaults:
       run:
         shell: bash
@@ -630,7 +654,7 @@ jobs:
 
   jit-macos:
     name: JIT (macos-latest)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -1045,7 +1069,7 @@ jobs:
   # of a file drops below docs/dev/suite-counts.tsv.
   suite-full:
     name: Tcl 8.6.16 suite, all files
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -1077,7 +1101,7 @@ jobs:
   # pass count of a file drops below docs/dev/suite-counts-9.tsv.
   suite-9:
     name: Tcl 9.1.0 suite
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -1196,8 +1220,9 @@ jobs:
       - run: node tools/docs-live.mjs site /usr/bin/google-chrome
       - run: sh tests/targets.sh
 
-  # The quick check of a pull request: the format and a build of the
-  # runner that runs one script.
+  # The quick check of a pull request: the format, a build of the runner
+  # that runs one script, and the unit tests. It restores the Zig cache of
+  # main and saves no cache.
   quick:
     name: Quick check
     needs: changes
@@ -1208,12 +1233,24 @@ jobs:
       - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
+          use-cache: false
+      - name: Put the Zig cache in the workspace
+        run: |
+          echo "ZIG_GLOBAL_CACHE_DIR=$GITHUB_WORKSPACE/.zig-cache" >> "$GITHUB_ENV"
+          echo "ZIG_LOCAL_CACHE_DIR=$GITHUB_WORKSPACE/.zig-cache" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .zig-cache
+          key: zig-test-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ hashFiles('build.zig', 'build.zig.zon') }}-${{ github.sha }}
+          restore-keys: |
+            zig-test-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ hashFiles('build.zig', 'build.zig.zon') }}-
+            zig-test-${{ runner.os }}-${{ env.ZIG_VERSION }}-
       - name: Check the format
         run: zig fmt --check build.zig src
-      - name: Build and run a script
+      - name: Build, run a script, and run the unit tests
         run: |
           ulimit -v 6000000
-          zig build
+          zig build install test
           test "$(zig-out/bin/ztcl bench/sum.tcl)" = 499999500000
 
   # The one check of a run: it passes when each job of the run passed
