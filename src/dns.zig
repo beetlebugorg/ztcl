@@ -29,7 +29,9 @@
 //! (resolv.conf(5)): the search list (`search`, or `domain` for one
 //! name; the last of the two counts), at most 6 names in 256 bytes;
 //! `ndots` (default 1, at most 15); `timeout` in seconds (at most 30);
-//! `attempts` (default 2, at most 5); and `rotate`. `search` follows
+//! `attempts` (default 2, at most 5); `rotate`; and `edns0`, an OPT
+//! record in each UDP query, dropped for a server that answers FORMERR
+//! to it. `search` follows
 //! `res_search` of glibc: a name with a dot at its end is only itself;
 //! a name with at least `ndots` dots is first itself, then the name
 //! with each search name; a name with fewer dots gets the search names
@@ -113,6 +115,9 @@ pub const Config = struct {
     wait_ms: u32 = default_wait_ms,
     attempts: u8 = 2,
     rotate: bool = false,
+    /// `options edns0`: each query over UDP has an OPT record
+    /// (RFC 6891) with a size of `max_udp` bytes.
+    edns: bool = false,
 
     /// Search name `i`.
     pub fn searchName(c: *const Config, i: usize) []const u8 {
@@ -177,6 +182,17 @@ pub fn buildQuery(buf: []u8, id: u16, name: []const u8, qtype: u16) Error![]u8 {
     std.mem.writeInt(u16, buf[w..][0..2], qtype, .big);
     std.mem.writeInt(u16, buf[w + 2 ..][0..2], class_in, .big);
     return buf[0 .. w + 4];
+}
+
+/// Adds an OPT record (RFC 6891, 6.1.2) to the query `q` at the start of
+/// `buf`: the root name, type 41, the UDP size `max_udp` in the class,
+/// no extended code or flags, and no data. ARCOUNT becomes 1.
+pub fn addOpt(buf: []u8, q_len: usize) ?[]u8 {
+    if (q_len + 11 > buf.len) return null;
+    const opt = [11]u8{ 0, 0, 41, max_udp >> 8, max_udp & 0xff, 0, 0, 0, 0, 0, 0 };
+    @memcpy(buf[q_len..][0..11], &opt);
+    std.mem.writeInt(u16, buf[10..12], 1, .big);
+    return buf[0 .. q_len + 11];
 }
 
 /// Reads the name at `pos` of `msg` into `out` (lower case, with dots).
@@ -373,6 +389,10 @@ fn parseOption(w: []const u8, out: *Config) void {
         out.rotate = true;
         return;
     }
+    if (std.mem.eql(u8, w, "edns0")) {
+        out.edns = true;
+        return;
+    }
     const colon = std.mem.indexOfScalar(u8, w, ':') orelse return;
     const n = std.fmt.parseInt(u32, w[colon + 1 ..], 10) catch return;
     const name = w[0..colon];
@@ -559,17 +579,26 @@ var rotation: std.atomic.Value(u32) = .init(0);
 fn lookupAt(a: std.mem.Allocator, servers: []const sys.Addr, c: Config, start: usize, name: []const u8, end: i64, out: *std.ArrayList(sys.Addr), ttl: *u32) Error!Lookup {
     if (comptime !supported) return .no_server;
     if (servers.len == 0) return .no_server;
+    // A server that answers FORMERR to the OPT record gets the queries
+    // again with none, as glibc does, and so do the next servers.
+    var edns = c.edns;
     var tries: usize = 0;
     while (tries < c.attempts) : (tries += 1) {
         for (0..servers.len) |k| {
             const server = servers[(start + k) % servers.len];
-            const left = end - nowMs();
-            if (left <= 0) return .timeout;
-            const wait: u32 = @intCast(@min(left, c.wait_ms));
-            switch (try query(a, server, name, wait, out, ttl)) {
-                .found => return .found,
-                .no_name => return .no_name,
-                .timeout, .no_server => {},
+            var again = true;
+            while (again) {
+                again = false;
+                const left = end - nowMs();
+                if (left <= 0) return .timeout;
+                const wait: u32 = @intCast(@min(left, c.wait_ms));
+                const was = edns;
+                switch (try query(a, server, name, wait, out, ttl, &edns)) {
+                    .found => return .found,
+                    .no_name => return .no_name,
+                    .timeout => {},
+                    .no_server => again = was and !edns,
+                }
             }
         }
     }
@@ -745,7 +774,7 @@ pub fn run(a: std.mem.Allocator, c: *const Config, p: *const Plan, timeout_ms: u
 }
 
 /// One try at one server: an A and an AAAA query on one socket.
-fn query(a: std.mem.Allocator, server: sys.Addr, name: []const u8, wait_ms: u32, out: *std.ArrayList(sys.Addr), ttl: *u32) Error!Lookup {
+fn query(a: std.mem.Allocator, server: sys.Addr, name: []const u8, wait_ms: u32, out: *std.ArrayList(sys.Addr), ttl: *u32, edns: *bool) Error!Lookup {
     const fd = switch (sys.udpConnect(server)) {
         .fd => |x| x,
         .err => return .no_server,
@@ -757,7 +786,8 @@ fn query(a: std.mem.Allocator, server: sys.Addr, name: []const u8, wait_ms: u32,
     const kinds = [2]u16{ type_a, type_aaaa };
     var qbuf: [300]u8 = undefined;
     for (ids, kinds) |id, k| {
-        const q = try buildQuery(&qbuf, id, name, k);
+        const q0 = try buildQuery(&qbuf, id, name, k);
+        const q = if (edns.*) addOpt(&qbuf, q0.len) orelse q0 else q0;
         switch (sys.write(fd, q)) {
             .n => {},
             else => return .no_server,
@@ -797,8 +827,12 @@ fn query(a: std.mem.Allocator, server: sys.Addr, name: []const u8, wait_ms: u32,
                     done[j] = true;
                     no_name = true;
                 },
-                // SERVFAIL, REFUSED: the next server at once.
-                .server_fail => return .no_server,
+                // SERVFAIL, REFUSED: the next server at once. FORMERR to
+                // a query with an OPT record: the same server with none.
+                .server_fail => {
+                    if (edns.* and buf[3] & 0xf == 1) edns.* = false;
+                    return .no_server;
+                },
                 .truncated => {
                     done[j] = true;
                     truncated[j] = true;
@@ -934,6 +968,16 @@ test "dns: the question counts before the result code and the TC bit" {
     std.mem.writeInt(u16, m[2..4], 0x8183, .big);
     std.mem.writeInt(u16, m[m.len - 2 ..][0..2], class_in, .big);
     try std.testing.expectEqual(Answer.bad, try parseAnswer(std.testing.allocator, m, 7, "b.test", type_a, &out));
+}
+
+test "dns: the OPT record of a query" {
+    var buf: [300]u8 = undefined;
+    const q = try buildQuery(&buf, 9, "a.test", type_a);
+    const m = addOpt(&buf, q.len).?;
+    try std.testing.expectEqual(q.len + 11, m.len);
+    try std.testing.expectEqual(@as(u16, 1), std.mem.readInt(u16, m[10..12], .big));
+    try std.testing.expectEqualSlices(u8, &.{ 0, 0, 41, 0x04, 0xd0, 0, 0, 0, 0, 0, 0 }, m[q.len..]);
+    try std.testing.expect(addOpt(buf[0 .. q.len + 5], q.len) == null);
 }
 
 test "dns: resolv.conf gives at most 3 servers" {
