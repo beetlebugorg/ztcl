@@ -25,9 +25,10 @@ concurrency:
 env:
   ZIG_VERSION: "0.17.0"
 
-# The build jobs of Linux run on our cloud runners: one Spot instance on
-# AWS for each job, with the label ztcl-cloud (x86_64) or ztcl-cloud-arm
-# (arm64). A pull request from a fork runs on GitHub. Set the repository
+# The jobs of Linux run on our cloud runners: one Spot instance on AWS
+# for each job, with the label ztcl-cloud (x86_64), ztcl-cloud-small
+# (x86_64, 2 vCPU, for the short jobs), or ztcl-cloud-arm (arm64). A
+# pull request from a fork runs on GitHub. Set the repository
 # variable CLOUD_CI to off to run all jobs on GitHub again, for example
 # when no cloud runner starts a job in 5 minutes. Then run the failed
 # jobs again.
@@ -39,7 +40,7 @@ jobs:
   # when an area that it tests changed (docs/dev/ci.md has the table).
   # Pushes to main and the full runs run each job.
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CLOUD_CI != 'off' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'ztcl-cloud-small' || 'ubuntu-latest' }}
     outputs:
       code: ${{ steps.f.outputs.code }}
       docs: ${{ steps.f.outputs.docs }}
@@ -105,7 +106,7 @@ jobs:
   # a break does not fail it.
   modmap:
     name: Module map
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CLOUD_CI != 'off' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'ztcl-cloud-small' || 'ubuntu-latest' }}
     continue-on-error: true
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -1229,7 +1230,7 @@ jobs:
     name: Linux ok
     if: always()
     needs: [changes, quick, check-targets, test, cext, cext-wasm, build-native, android, jit-arm64-linux, suite, wasm, wasm-aot, wasm-point, wasi, device-examples, size-cliffs, wasm-engine, docs, doc-examples]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CLOUD_CI != 'off' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'ztcl-cloud-small' || 'ubuntu-latest' }}
     steps:
       - name: Check the results of the jobs
         env:
