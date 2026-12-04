@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`socket -async` no longer blocks during the DNS lookup** on Linux, macOS, and iOS: the lookup runs on a helper thread, the call returns the channel at once, and a failed lookup is the error of the channel (ztcl#1279). The checks of the network policy stay in the call.
+- **The DNS client of Linux reads the search list and the options of resolv.conf:** `search`, `domain`, `ndots`, `timeout`, `attempts`, and `rotate`, as glibc does (ztcl#1279). Under the `allow` policy only a name of a host rule goes out in a query, also with a search name.
 - **The DNS client of Linux reads the search list and the options of resolv.conf:** `search`, `domain`, `ndots`, `timeout`, `attempts`, and `rotate`, as glibc does (ztcl#1279). Under the `allow` policy only a name of a host rule goes out in a query, also with a search name.
 - **msgcat runs its script at its first use.** The capability `clock` no longer runs the script of msgcat in each interpreter and thread at the start: the first call of a command of msgcat runs it. A thread with `clock` now uses 0.34 MB less memory on Linux (ztcl#1276).
 - **A `proc` over an imported command reaches its imports.** As in Tcl, each import of the command now runs the new proc, and a delete of the proc deletes the imports. Before, an import kept the old command.
