@@ -36,14 +36,14 @@ command ztcl::tls {
     }
     returns {The name of the channel, such as `sock3`.}
     page modules/tls/
-    names {ztcl::tls::socket}
+    names {ztcl::tls::socket ztcl::tls::import ztcl::tls::status}
     see {socket chan fconfigure}
     example {
         thread::send $srv [list set ::reply [binary decode hex 15030300020228]]
         catch {ztcl::tls socket 127.0.0.1 $port} msg opts
         list $msg [dict get $opts -errorcode]
     } {{TLS error: the server sent the alert handshake_failure (40)} {ZTCL TLS ALERT handshake_failure}}
-    error {ztcl::tls bogus} {unknown or ambiguous subcommand "bogus": must be socket} {TCL LOOKUP SUBCOMMAND bogus}
+    error {ztcl::tls bogus} {unknown or ambiguous subcommand "bogus": must be import, socket, or status} {TCL LOOKUP SUBCOMMAND bogus}
     error {ztcl::tls} {wrong # args: should be "ztcl::tls subcommand ?arg ...?"} {TCL WRONGARGS}
 
     subcommand socket {
@@ -141,5 +141,32 @@ command ztcl::tls {
             } {TLS error: the server sent the alert handshake_failure (40)}
             error {ztcl::tls socket -verify x 127.0.0.1 1} {expected boolean value but got "x"} {TCL VALUE NUMBER}
         }
+    }
+
+    subcommand import {
+        synopsis {ztcl::tls import CHANNEL ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN?}
+        summary {Starts TLS on a socket that is open already, as STARTTLS does.}
+        description {
+            Runs the handshake on the connected socket CHANNEL, and from then on each read and write of the channel goes through TLS. SMTP and XMPP start in plain text and switch with a command such as STARTTLS; the script sends that command, reads the answer of the server, and then calls `ztcl::tls import`.
+
+            The channel must block, and its read buffer must be empty: the handshake reads the socket itself, so bytes of the server that the channel read already would be lost. The output that waits goes out first. A failed handshake leaves the channel open, and the script closes it.
+
+            The channel does not keep the name of its host, so `-servername` is needed for the check of the certificate, or `-verify 0`. The options and the errors of the handshake are those of `ztcl::tls socket`.
+        }
+        returns {The name of the channel.}
+        see {socket}
+        error {ztcl::tls import nosuch -verify 0} {can not find channel named "nosuch"} {TCL LOOKUP CHANNEL}
+        error {ztcl::tls import} {wrong # args: should be "ztcl::tls import channel ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean?"} {TCL WRONGARGS}
+    }
+
+    subcommand status {
+        synopsis {ztcl::tls status CHANNEL}
+        summary {Gives the protocol, the suite, and the certificate of the server of a TLS channel.}
+        description {
+            Gives a dict with the keys of `tls::status` of tcltls: `version` (`TLSv1.3`), `cipher` (such as `TLS_AES_128_GCM_SHA256`), `sbits` (the bits of the key of the suite), and `alpn` (the protocol of ALPN, or an empty string). For the certificate of the server it adds `subject` and `issuer` in the form of RFC 2253 (`CN=example.com,O=Example`), `notBefore` and `notAfter` in the form of OpenSSL (`Nov 27 07:24:16 2026 GMT`), `serialNumber` in hexadecimal, `sha1_hash` and `sha256_hash` of the DER, and `certificate` as PEM text.
+        }
+        returns {A dict.}
+        error {ztcl::tls status nosuch} {can not find channel named "nosuch"} {TCL LOOKUP CHANNEL}
+        error {ztcl::tls status stdout} {channel "stdout" is not a TLS channel} {ZTCL TLS STATUS}
     }
 }

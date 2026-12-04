@@ -1531,6 +1531,23 @@ sub: tcl::OptParse DESCRIPTION ARGLIST | Parses a list of words with a descripti
 sub: tcl::OptKeyDelete KEY | Removes a kept description.
 sub: tcl::OptKeyError PREFIX KEY | Gives an error with a text and the table of the items of a description.
 sub: tcl::OptProcArgGiven NAME | In a proc of tcl::OptProc, tells whether the call gave a flag or a parameter.
+== tls tls::socket tls::import tls::status tls::handshake tls::connection tls::ciphers tls::protocols tls::version tls::init tls::unimport
+syn: tls::socket ?OPTIONS? HOST PORT
+does: The commands of the C extension tcltls, over the TLS 1.3 client of ztcl::tls.
+ex: package require tls => 1.7.22
+ex: tls::protocols => tls1.3
+ex: tls::ciphers => TLS_AES_128_GCM_SHA256 TLS_AES_256_GCM_SHA384 TLS_CHACHA20_POLY1305_SHA256
+ex: tls::protocols => tls1.3
+sub: tls::socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cafile FILE? ?-cadir DIR? ?-request BOOLEAN? ?-require BOOLEAN? ?-async? HOST PORT | Opens a TLS connection and gives the channel.
+sub: tls::import CHANNEL ?OPTIONS? | Starts TLS on a connected socket, as STARTTLS does.
+sub: tls::status ?-local? CHANNEL | Gives the session and the certificate of the server.
+sub: tls::handshake CHANNEL | Gives 1: the handshake is done when the channel exists.
+sub: tls::connection CHANNEL | Gives the protocol, the cipher, the protocol of ALPN, and the bits of the key.
+sub: tls::ciphers ?PROTOCOL? ?VERBOSE? ?SUPPORTED? | Gives the suites of TLS 1.3.
+sub: tls::protocols | Gives the protocols of the client.
+sub: tls::version | Gives the name of the TLS code.
+sub: tls::init ?OPTIONS? | Sets the default options of the next tls::socket and tls::import.
+sub: tls::unimport CHANNEL | Not supported: a TLS channel stays TLS until it closes.
 == tui::bind
 syn: tui::bind TAG ?SEQUENCE? ?SCRIPT?
 does: Binds a script to an event of a widget, of a class, of the toplevel, or of all.
@@ -1915,10 +1932,12 @@ sub: ztcl::text words ?-all? STRING | Gives the list of the words of a string.
 sub: ztcl::text sentences STRING | Gives the list of the sentences of a string.
 sub: ztcl::text width ?-ambiguous narrow|wide? STRING | Gives the count of columns of a string in a terminal or a monospace font.
 sub: ztcl::text bounds ?-unit grapheme|word|sentence? STRING | Gives the character index of each boundary of a string.
-== ztcl::tls ztcl::tls::socket
+== ztcl::tls ztcl::tls::socket ztcl::tls::import ztcl::tls::status
 syn: ztcl::tls socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? HOST PORT
 does: Opens a TLS 1.3 connection to a server and gives a channel.
 sub: ztcl::tls socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? HOST PORT | Opens the connection and gives the name of the channel.
+sub: ztcl::tls import CHANNEL ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? | Starts TLS on a socket that is open already, as STARTTLS does.
+sub: ztcl::tls status CHANNEL | Gives the protocol, the suite, and the certificate of the server of a TLS channel.
 == ztcl::typeset
 syn: ztcl::typeset SUBCOMMAND ?ARG ...?
 does: Breaks paragraphs into lines, hyphenates words, measures TrueType fonts, places lines on pages, and lays out Markdown into a PDF document.

@@ -175,6 +175,7 @@ test {
     _ = limitflags;
     _ = dns;
     _ = @import("dns_tests.zig");
+    _ = @import("tls_package_tests.zig");
     _ = interp;
     _ = chan;
     _ = expr;

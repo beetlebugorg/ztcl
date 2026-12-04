@@ -1,0 +1,173 @@
+//! Tests of the package `tls` (`lib/tls.tcl`, ztcl#1491) and of
+//! `ztcl::tls import` and `status`, against the TLS 1.3 server of
+//! `tls/server.zig` on loopback. The server has the self-signed P-256
+//! certificate of `tls/testdata/server/`, which is no CA, so the
+//! client turns the chain check off with `-require 0`. It still checks
+//! the signature of the handshake.
+//!
+//! The server echoes each record of data with "echo:" before it. With
+//! `starttls`, it first reads the line "STARTTLS" in plain text and
+//! answers "OK", as an XMPP or SMTP server does.
+//!
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const tcl = @import("ztcl.zig");
+const modules = @import("modules.zig");
+const server = @import("tls/server.zig");
+const client = @import("tls/client.zig");
+const pem = @import("tls/pem.zig");
+const record = @import("tls/record.zig");
+const Cap = tcl.interp.Capability;
+
+const Echo = struct {
+    listener: std.Io.net.Server,
+    starttls: bool = false,
+
+    fn run(e: *Echo) void {
+        e.serve() catch {};
+    }
+
+    fn serve(e: *Echo) !void {
+        const io = std.testing.io;
+        var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        var blocks = pem.Iterator.init(@embedFile("tls/testdata/server/p256.pem"));
+        const cert = (try blocks.next(a)).?;
+        const key = try pem.privateKey((try blocks.next(a)).?);
+        const chain = [_][]const u8{cert.der};
+        const stream = try e.listener.accept(io);
+        defer stream.close(io);
+        const rbuf = try a.alloc(u8, record.max_record);
+        const wbuf = try a.alloc(u8, record.max_record);
+        var sr = stream.reader(io, rbuf);
+        var sw = stream.writer(io, wbuf);
+        const r = &sr.interface;
+        const w = &sw.interface;
+        if (e.starttls) {
+            const line = try r.takeDelimiterInclusive('\n');
+            if (!std.mem.eql(u8, line, "STARTTLS\n")) return error.BadLine;
+            try w.writeAll("OK\n");
+            try w.flush();
+        }
+        const s = try a.create(server.Server);
+        var ent: server.Entropy = undefined;
+        io.random(std.mem.asBytes(&ent));
+        const alpn = [_][]const u8{"xmpp-client"};
+        s.init(.{ .chain = &chain, .key = key, .alpn = &alpn }, ent);
+        while (true) {
+            const rec = try client.readRecord(r);
+            switch (try s.handleRecord(w, rec)) {
+                .data => |d| {
+                    const reply = try std.mem.concat(a, u8, &.{ "echo:", d });
+                    try s.write(w, reply);
+                },
+                .closed => {
+                    try w.flush();
+                    return;
+                },
+                else => {},
+            }
+            try w.flush();
+        }
+    }
+};
+
+fn setup(it: *tcl.Interp) !void {
+    try it.init(std.testing.allocator);
+    errdefer it.deinit();
+    try it.allow(@backingInt(Cap.package) | @backingInt(Cap.socket) | @backingInt(Cap.channels));
+}
+
+fn eval(it: *tcl.Interp, s: []const u8) ![]const u8 {
+    const v = it.eval(s) catch |e| {
+        std.debug.print("error: {s}\n", .{it.str(it.result) catch "?"});
+        return e;
+    };
+    return it.str(v);
+}
+
+test "package tls: tls::socket and tls::status against a loopback server" {
+    if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
+    const io = std.testing.io;
+    var e: Echo = .{ .listener = try (try std.Io.net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{}) };
+    defer e.listener.deinit(io);
+    const th = try std.Thread.spawn(.{}, Echo.run, .{&e});
+    defer th.join();
+    var it: tcl.Interp = undefined;
+    try setup(&it);
+    defer it.deinit();
+    var buf: [1024]u8 = undefined;
+    const script = try std.fmt.bufPrint(&buf,
+        \\package require tls
+        \\set s [tls::socket -require 0 -servername localhost.test -alpn xmpp-client 127.0.0.1 {d}]
+        \\puts -nonewline $s hello; flush $s
+        \\set got [read $s 10]
+        \\set st [tls::status $s]
+        \\set out [list $got [dict get $st version] [dict get $st alpn] [dict get $st subject] [dict get $st issuer] \
+        \\    [dict get $st notBefore] [string length [dict get $st sha256_hash]] [tls::handshake $s] \
+        \\    [dict keys [tls::status -local $s]] [string match "-----BEGIN CERTIFICATE-----*" [dict get $st certificate]]]
+        \\close $s
+        \\set out
+    , .{e.listener.socket.address.getPort()});
+    try std.testing.expectEqualStrings(
+        "echo:hello TLSv1.3 xmpp-client CN=localhost.test CN=localhost.test {Nov 27 07:24:16 2026 GMT} 64 1 {version cipher sbits alpn} 1",
+        try eval(&it, script),
+    );
+}
+
+test "package tls: tls::import starts TLS on an open socket" {
+    if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
+    const io = std.testing.io;
+    var e: Echo = .{ .listener = try (try std.Io.net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{}), .starttls = true };
+    defer e.listener.deinit(io);
+    const th = try std.Thread.spawn(.{}, Echo.run, .{&e});
+    defer th.join();
+    var it: tcl.Interp = undefined;
+    try setup(&it);
+    defer it.deinit();
+    var buf: [1024]u8 = undefined;
+    const script = try std.fmt.bufPrint(&buf,
+        \\package require tls
+        \\set s [socket 127.0.0.1 {d}]
+        \\fconfigure $s -translation binary
+        \\puts $s STARTTLS; flush $s
+        \\set ok [gets $s]
+        \\set plain [list [catch {{ztcl::tls status $s}} m] [string match {{*is not a TLS channel}} $m]]
+        \\tls::import $s -require 0
+        \\puts -nonewline $s secret; flush $s
+        \\set got [read $s 11]
+        \\set v [dict get [tls::status $s] version]
+        \\close $s
+        \\list $ok $got $v $plain
+    , .{e.listener.socket.address.getPort()});
+    try std.testing.expectEqualStrings("OK echo:secret TLSv1.3 {1 1}", try eval(&it, script));
+}
+
+test "package tls: the options that ztcl::tls cannot keep" {
+    if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try setup(&it);
+    defer it.deinit();
+    _ = try eval(&it, "package require tls");
+    const cases = [_][2][]const u8{
+        .{ "tls::socket -tls1 1 127.0.0.1 1", "{TLS UNSUPPORTED} {tls::socket: -tls1 is not supported: ztcl::tls has TLS 1.3 only}" },
+        .{ "tls::socket -tls1.3 0 127.0.0.1 1", "{TLS UNSUPPORTED} {tls::socket: -tls1.3 0 is not supported: ztcl::tls has TLS 1.3 only}" },
+        .{ "tls::socket -cipher AES128-SHA 127.0.0.1 1", "{TLS UNSUPPORTED} {tls::socket: -cipher is not supported by ztcl::tls}" },
+        .{ "tls::socket -server accept 0", "{TLS UNSUPPORTED} {tls::socket: -server is not supported by ztcl::tls}" },
+        .{ "tls::socket -certfile c.pem 127.0.0.1 1", "{TLS UNSUPPORTED} {tls::socket: -certfile is not supported by ztcl::tls}" },
+        .{ "tls::socket -bogus 1 127.0.0.1 1", "{TLS OPTION} {tls::socket: bad option \"-bogus\"}" },
+        .{ "tls::ciphers tls1.2", "{TLS UNSUPPORTED} {tls::ciphers: protocol \"tls1.2\" is not supported: ztcl::tls has TLS 1.3 only}" },
+        .{ "ztcl::tls status nosuch", "{TCL LOOKUP CHANNEL} {can not find channel named \"nosuch\"}" },
+    };
+    for (cases) |c| {
+        var b: [256]u8 = undefined;
+        const s = try std.fmt.bufPrint(&b, "list [catch {{{s}}} m o] [dict get $o -errorcode] $m", .{c[0]});
+        var w: [512]u8 = undefined;
+        try std.testing.expectEqualStrings(try std.fmt.bufPrint(&w, "1 {s}", .{c[1]}), try eval(&it, s));
+    }
+    try std.testing.expectEqualStrings("tls1.3", try eval(&it, "tls::protocols"));
+    // The default policy allows loopback only, as for `socket`.
+    try std.testing.expectEqualStrings("1 {ZTCL NET DENIED}", try eval(&it, "list [catch {tls::socket 192.0.2.1 443} m o] [dict get $o -errorcode]"));
+}

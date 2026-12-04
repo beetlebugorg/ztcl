@@ -39,7 +39,7 @@ const modules_list = [_]mods.Module{.{
     .install = install,
     .script =
     \\namespace eval ::ztcl::tls {
-    \\    namespace export socket
+    \\    namespace export socket import status
     \\    namespace ensemble create
     \\}
     ,
@@ -49,6 +49,8 @@ pub const modules: []const mods.Module = &modules_list;
 
 fn install(it: *Interp) Error!void {
     try it.register("ztcl::tls::socket", cmdSocket);
+    try it.register("ztcl::tls::import", cmdImport);
+    try it.register("ztcl::tls::status", cmdStatus);
 }
 
 fn eql(a: []const u8, b: []const u8) bool {
@@ -253,62 +255,269 @@ const Tls = struct {
 };
 
 const usage = "ztcl::tls socket ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean? host port";
+const import_usage = "ztcl::tls import channel ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean?";
 
-fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    var servername: ?[]const u8 = null;
-    var alpn: []const Value = &.{};
-    var cadata: ?[]const u8 = null;
-    var verify = true;
-    var i: usize = 1;
-    while (i + 2 < argv.len) : (i += 2) {
-        const o = try it.str(argv[i]);
-        const v = argv[i + 1];
-        if (eql(o, "-servername")) {
-            servername = try it.str(v);
-        } else if (eql(o, "-alpn")) {
-            alpn = try it.list(v);
-        } else if (eql(o, "-cadata")) {
-            cadata = try it.str(v);
-        } else if (eql(o, "-verify")) {
-            verify = try @import("../expr.zig").truthy(it, v);
-        } else return it.fail("bad option \"{s}\": must be -alpn, -cadata, -servername, or -verify", .{o});
+/// The options of `socket` and `import`.
+const Opts = struct {
+    servername: ?[]const u8 = null,
+    alpn: []const Value = &.{},
+    cadata: ?[]const u8 = null,
+    verify: bool = true,
+};
+
+/// Reads the pairs of options of `words`.
+fn parseOpts(it: *Interp, words: []const Value) Error!Opts {
+    var o: Opts = .{};
+    var i: usize = 0;
+    while (i < words.len) : (i += 2) {
+        const name = try it.str(words[i]);
+        if (i + 1 == words.len) return it.fail("value for \"{s}\" missing", .{name});
+        const v = words[i + 1];
+        if (eql(name, "-servername")) {
+            o.servername = try it.str(v);
+        } else if (eql(name, "-alpn")) {
+            o.alpn = try it.list(v);
+        } else if (eql(name, "-cadata")) {
+            o.cadata = try it.str(v);
+        } else if (eql(name, "-verify")) {
+            o.verify = try @import("../expr.zig").truthy(it, v);
+        } else return it.fail("bad option \"{s}\": must be -alpn, -cadata, -servername, or -verify", .{name});
     }
-    if (argv.len - i != 2) return it.wrongArgs(usage);
-    const t0 = try it.alloc().create(Tls);
-    t0.* = .{ .c = undefined, .arena = .init(std.heap.page_allocator) };
-    var owned = true;
-    defer if (owned) Tls.deinit(&t0.filter, it);
-    const a = t0.arena.allocator();
-    const host = try a.dupe(u8, servername orelse try it.str(argv[i]));
-    if (alpn.len > t0.alpn.len) return it.fail("-alpn has more than {d} protocols", .{t0.alpn.len});
-    for (alpn, 0..) |p, k| {
+    return o;
+}
+
+/// The state of a new TLS channel for the host `host`, with the client
+/// set up from `o`. The caller owns it until the filter is on a channel.
+fn newTls(it: *Interp, o: Opts, host_word: []const u8) Error!*Tls {
+    const t = try it.alloc().create(Tls);
+    t.* = .{ .c = undefined, .arena = .init(std.heap.page_allocator) };
+    errdefer Tls.deinit(&t.filter, it);
+    const a = t.arena.allocator();
+    const host = try a.dupe(u8, o.servername orelse host_word);
+    if (o.alpn.len > t.alpn.len) return it.fail("-alpn has more than {d} protocols", .{t.alpn.len});
+    for (o.alpn, 0..) |p, k| {
         const s = try it.str(p);
         if (s.len == 0 or s.len > 255) return it.fail("bad ALPN protocol \"{s}\"", .{s});
-        t0.alpn[k] = try a.dupe(u8, s);
+        t.alpn[k] = try a.dupe(u8, s);
     }
     var anchors: []const x509.Cert = &.{};
-    if (cadata) |text| {
+    if (o.cadata) |text| {
         var store = roots.Roots.init(a);
         const n = store.addPem(text) catch 0;
         if (n == 0) return it.fail("-cadata has no certificate", .{});
         anchors = store.slice();
-    } else if (verify) anchors = systemRoots();
-    const opts: client.Options = .{
-        .host = host,
+    } else if (o.verify) anchors = systemRoots();
+    t.c.init(.{
+        // An import with no -servername sends no name.
+        .host = if (host.len == 0) null else host,
         .roots = anchors,
         .now = std.Io.Clock.real.now(io()).toSeconds(),
-        .verify_chain = verify,
-        .alpn = t0.alpn[0..alpn.len],
-    };
-    t0.c.init(opts, .fill(io()));
-    const tcp = [_]Value{ .{ .str = "socket" }, argv[i], argv[i + 1] };
+        .verify_chain = o.verify,
+        .alpn = t.alpn[0..o.alpn.len],
+        .leaf_alloc = a,
+    }, .fill(io()));
+    return t;
+}
+
+fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len < 3 or argv.len % 2 != 1) return it.wrongArgs(usage);
+    const o = try parseOpts(it, argv[1 .. argv.len - 2]);
+    const t = try newTls(it, o, try it.str(argv[argv.len - 2]));
+    var owned = true;
+    defer if (owned) Tls.deinit(&t.filter, it);
+    const tcp = [_]Value{ .{ .str = "socket" }, argv[argv.len - 2], argv[argv.len - 1] };
     const name = try it.str(try sock.cmdSocket(it, &tcp, null));
     const c = chan.lookup(it, name).?;
-    t0.handshake(it, c.fd) catch |e| {
+    t.handshake(it, c.fd) catch |e| {
         chan.closeChan(it, c) catch {};
         return e;
     };
-    c.filter = &t0.filter;
+    c.filter = &t.filter;
     owned = false;
     return .{ .str = c.name };
+}
+
+/// `ztcl::tls import CHANNEL ?options?`: starts TLS on a connected
+/// socket, as STARTTLS of SMTP and XMPP does. The channel must block,
+/// and its read buffer must be empty: bytes of the peer that the
+/// channel read already would be lost to the handshake. The output
+/// that waits goes out first. A failed handshake leaves the channel
+/// open, and the caller closes it.
+fn cmdImport(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len < 2 or argv.len % 2 != 0) return it.wrongArgs(import_usage);
+    const name = try it.str(argv[1]);
+    const c = chan.lookup(it, name) orelse return it.failCode("TCL LOOKUP CHANNEL", "can not find channel named \"{s}\"", .{name});
+    if (c.kind != .socket or c.ext != null or c.mem) return it.failCode("ZTCL TLS IMPORT", "channel \"{s}\" is not a connected socket", .{name});
+    if (c.filter != null) return it.failCode("ZTCL TLS IMPORT", "channel \"{s}\" has TLS or a transform already", .{name});
+    if (!c.blocking) return it.failCode("ZTCL TLS IMPORT", "channel \"{s}\" does not block: a TLS channel blocks", .{name});
+    if (c.rbuf.items.len > c.rpos) return it.failCode("ZTCL TLS IMPORT", "channel \"{s}\" has read data that waits: read it before the import", .{name});
+    try chan.flushChannel(it, c);
+    const o = try parseOpts(it, argv[2..]);
+    // The peer name of the channel is no host name: the default of the
+    // name to check is the host of the `socket` call, which the channel
+    // does not keep, so a caller gives -servername, or -verify 0.
+    if (o.servername == null and o.verify) return it.failCode("ZTCL TLS IMPORT", "ztcl::tls import needs -servername, the host name to check", .{});
+    const t = try newTls(it, o, o.servername orelse "");
+    var owned = true;
+    defer if (owned) Tls.deinit(&t.filter, it);
+    try t.handshake(it, c.fd);
+    c.filter = &t.filter;
+    owned = false;
+    return .{ .str = c.name };
+}
+
+/// The TLS state of a channel of `socket` or `import`, or null.
+fn tlsOf(c: *chan.Channel) ?*Tls {
+    const f = c.filter orelse return null;
+    if (f.read != Tls.read) return null;
+    return Tls.of(f);
+}
+
+/// `ztcl::tls status CHANNEL`: a dict of the connection, with the keys
+/// of tcltls: version, cipher, sbits, alpn, and for the certificate of
+/// the server subject, issuer, notBefore, notAfter, serialNumber,
+/// sha1_hash, sha256_hash, and certificate (PEM).
+fn cmdStatus(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2) return it.wrongArgs("ztcl::tls status channel");
+    const name = try it.str(argv[1]);
+    const c = chan.lookup(it, name) orelse return it.failCode("TCL LOOKUP CHANNEL", "can not find channel named \"{s}\"", .{name});
+    const t = tlsOf(c) orelse return it.failCode("ZTCL TLS STATUS", "channel \"{s}\" is not a TLS channel", .{name});
+    const a = it.alloc();
+    var out: std.ArrayList(Value) = .empty;
+    const suite = t.c.negotiatedSuite();
+    try out.appendSlice(a, &.{ .{ .str = "version" }, .{ .str = "TLSv1.3" } });
+    try out.appendSlice(a, &.{ .{ .str = "cipher" }, .{ .str = switch (suite) {
+        .aes_128_gcm_sha256 => "TLS_AES_128_GCM_SHA256",
+        .aes_256_gcm_sha384 => "TLS_AES_256_GCM_SHA384",
+        .chacha20_poly1305_sha256 => "TLS_CHACHA20_POLY1305_SHA256",
+    } } });
+    try out.appendSlice(a, &.{ .{ .str = "sbits" }, .{ .int = @intCast(suite.keyLen() * 8) } });
+    try out.appendSlice(a, &.{ .{ .str = "alpn" }, .{ .str = try a.dupe(u8, t.c.protocol() orelse "") } });
+    if (t.c.leaf_raw.len > 0) if (x509.parse(t.c.leaf_raw)) |cert| {
+        try out.appendSlice(a, &.{ .{ .str = "subject" }, .{ .str = try dnText(a, cert.subject) } });
+        try out.appendSlice(a, &.{ .{ .str = "issuer" }, .{ .str = try dnText(a, cert.issuer) } });
+        try out.appendSlice(a, &.{ .{ .str = "notBefore" }, .{ .str = try timeText(a, cert.not_before) } });
+        try out.appendSlice(a, &.{ .{ .str = "notAfter" }, .{ .str = try timeText(a, cert.not_after) } });
+        try out.appendSlice(a, &.{ .{ .str = "serialNumber" }, .{ .str = try hexUpper(a, std.mem.trimStart(u8, cert.serial, "\x00")) } });
+        var h1: [20]u8 = undefined;
+        std.crypto.hash.Sha1.hash(cert.raw, &h1, .{});
+        var h2: [32]u8 = undefined;
+        std.crypto.hash.sha2.Sha256.hash(cert.raw, &h2, .{});
+        try out.appendSlice(a, &.{ .{ .str = "sha1_hash" }, .{ .str = try hexUpper(a, &h1) } });
+        try out.appendSlice(a, &.{ .{ .str = "sha256_hash" }, .{ .str = try hexUpper(a, &h2) } });
+        try out.appendSlice(a, &.{ .{ .str = "certificate" }, .{ .str = try pemText(a, cert.raw) } });
+    } else |_| {};
+    return value.newList(a, out.items);
+}
+
+fn hexUpper(a: std.mem.Allocator, bytes: []const u8) Error![]const u8 {
+    const out = try a.alloc(u8, bytes.len * 2);
+    const digits = "0123456789ABCDEF";
+    for (bytes, 0..) |b, k| {
+        out[2 * k] = digits[b >> 4];
+        out[2 * k + 1] = digits[b & 15];
+    }
+    return out;
+}
+
+/// The form of OpenSSL: `Nov 27 07:24:16 2026 GMT`.
+pub fn timeText(a: std.mem.Allocator, t: i64) Error![]const u8 {
+    const months = [_][]const u8{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+    const days = @divFloor(t, 86400);
+    const secs: u64 = @intCast(t - days * 86400);
+    // The civil date of a count of days (the algorithm of H. Hinnant).
+    const z = days + 719468;
+    const era = @divFloor(z, 146097);
+    const doe = z - era * 146097;
+    const yoe = @divFloor(doe - @divFloor(doe, 1460) + @divFloor(doe, 36524) - @divFloor(doe, 146096), 365);
+    const doy = doe - (365 * yoe + @divFloor(yoe, 4) - @divFloor(yoe, 100));
+    const mp = @divFloor(5 * doy + 2, 153);
+    const d = doy - @divFloor(153 * mp + 2, 5) + 1;
+    const m = if (mp < 10) mp + 3 else mp - 9;
+    const y = yoe + era * 400 + @as(i64, if (m <= 2) 1 else 0);
+    return std.fmt.allocPrint(a, "{s} {d: >2} {d:0>2}:{d:0>2}:{d:0>2} {d} GMT", .{ months[@intCast(m - 1)], @as(u64, @intCast(d)), secs / 3600, secs / 60 % 60, secs % 60, y });
+}
+
+/// The PEM text of a certificate, 64 characters on each line.
+fn pemText(a: std.mem.Allocator, der_bytes: []const u8) Error![]const u8 {
+    const enc = std.base64.standard.Encoder;
+    const b64 = try a.alloc(u8, enc.calcSize(der_bytes.len));
+    _ = enc.encode(b64, der_bytes);
+    var out: std.ArrayList(u8) = .empty;
+    try out.appendSlice(a, "-----BEGIN CERTIFICATE-----\n");
+    var i: usize = 0;
+    while (i < b64.len) : (i += 64) {
+        try out.appendSlice(a, b64[i..@min(b64.len, i + 64)]);
+        try out.append(a, '\n');
+    }
+    try out.appendSlice(a, "-----END CERTIFICATE-----\n");
+    return out.items;
+}
+
+/// The text of a Name in the form of RFC 2253, as tcltls gives it:
+/// the last RDN first, `CN=a,O=b,C=c`.
+pub fn dnText(a: std.mem.Allocator, name_der: []const u8) Error![]const u8 {
+    const der = @import("der.zig");
+    var rdns: std.ArrayList([]const u8) = .empty;
+    var top = der.Reader.init(name_der);
+    var seq = top.enter(der.tag.sequence) catch return "";
+    while (!seq.done()) {
+        var set = seq.enter(der.tag.set) catch return "";
+        var parts: std.ArrayList(u8) = .empty;
+        while (!set.done()) {
+            var atv = set.enter(der.tag.sequence) catch return "";
+            const oid = atv.expect(der.tag.oid) catch return "";
+            const v = atv.next() catch return "";
+            if (parts.items.len > 0) try parts.append(a, '+');
+            try parts.appendSlice(a, try oidName(a, oid.body));
+            try parts.append(a, '=');
+            for (v.body, 0..) |ch, k| {
+                if (std.mem.indexOfScalar(u8, ",+\"\\<>;", ch) != null or (k == 0 and (ch == '#' or ch == ' ')) or (k + 1 == v.body.len and ch == ' '))
+                    try parts.append(a, '\\');
+                try parts.append(a, ch);
+            }
+        }
+        try rdns.append(a, parts.items);
+    }
+    std.mem.reverse([]const u8, rdns.items);
+    return std.mem.join(a, ",", rdns.items);
+}
+
+fn oidName(a: std.mem.Allocator, oid: []const u8) Error![]const u8 {
+    const known = [_]struct { []const u8, []const u8 }{
+        .{ "\x55\x04\x03", "CN" },                           .{ "\x55\x04\x06", "C" },  .{ "\x55\x04\x07", "L" },
+        .{ "\x55\x04\x08", "ST" },                           .{ "\x55\x04\x0a", "O" },  .{ "\x55\x04\x0b", "OU" },
+        .{ "\x55\x04\x05", "serialNumber" },                 .{ "\x55\x04\x09", "street" },
+        .{ "\x2a\x86\x48\x86\xf7\x0d\x01\x09\x01", "emailAddress" }, .{ "\x09\x92\x26\x89\x93\xf2\x2c\x64\x01\x19", "DC" },
+        .{ "\x09\x92\x26\x89\x93\xf2\x2c\x64\x01\x01", "UID" },
+    };
+    for (known) |k| if (std.mem.eql(u8, k[0], oid)) return k[1];
+    // The dotted form of another OID.
+    var out: std.ArrayList(u8) = .empty;
+    if (oid.len == 0) return "";
+    try out.print(a, "{d}.{d}", .{ oid[0] / 40, oid[0] % 40 });
+    var n: u64 = 0;
+    for (oid[1..]) |b| {
+        n = (n << 7) | (b & 0x7f);
+        if (b & 0x80 == 0) {
+            try out.print(a, ".{d}", .{n});
+            n = 0;
+        }
+    }
+    return out.items;
+}
+
+test "ztcl::tls status: the names and times of a certificate" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var it = @import("pem.zig").Iterator.init(@embedFile("testdata/server/p256.pem"));
+    const cert = try x509.parse((try it.next(a)).?.der);
+    try std.testing.expectEqualStrings("CN=localhost.test", try dnText(a, cert.subject));
+    try std.testing.expectEqualStrings("Nov 27 07:24:16 2026 GMT", try timeText(a, cert.not_before));
+    try std.testing.expectEqualStrings("Jan  1 00:00:00 1970 GMT", try timeText(a, 0));
+    try std.testing.expectEqualStrings("Feb 29 23:59:59 2000 GMT", try timeText(a, 951868799));
+    // C=US, O=Org, CN=a,b: the last RDN first, with the comma escaped.
+    const name = "\x30\x2a\x31\x0b\x30\x09\x06\x03\x55\x04\x06\x13\x02US\x31\x0c\x30\x0a\x06\x03\x55\x04\x0a\x0c\x03Org\x31\x0d\x30\x0b\x06\x03\x55\x04\x03\x0c\x04a,b ";
+    try std.testing.expectEqualStrings("CN=a\\,b\\ ,O=Org,C=US", try dnText(a, name));
 }

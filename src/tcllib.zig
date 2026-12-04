@@ -26,4 +26,5 @@ pub const table = [_]Lib{
     .{ .name = "opt", .version = "0.4.9", .script = @embedFile("lib/opt.tcl") },
     .{ .name = "safe", .version = "0.10", .script = @embedFile("lib/safe.tcl") },
     .{ .name = "platform", .version = "1.0.19", .script = @embedFile("lib/platform.tcl") },
+    .{ .name = "tls", .version = "1.7.22", .script = @embedFile("lib/tls.tcl") },
 };

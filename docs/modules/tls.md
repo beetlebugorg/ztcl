@@ -31,6 +31,22 @@ The command connects to `HOST` on `PORT` with TCP and runs the handshake before 
 | `-cadata PEM` | the store of the system | The trust anchors as PEM text. The store of the system is not used then. |
 | `-verify BOOLEAN` | `1` | With `0`, the chain and the host name are not checked. The signature of the handshake is always checked. Use `0` for tests only. |
 
+### Start TLS on an open socket
+
+`ztcl::tls import CHANNEL ?options?` runs the handshake on a socket that is connected already, as STARTTLS of SMTP and XMPP does: the script sends the command in plain text, reads the answer, and then imports the channel. The channel must block and have no read data that waits. Give `-servername` for the check of the certificate, or `-verify 0`.
+
+```tcl
+set s [socket mail.example.com 587]
+# ... EHLO, then STARTTLS and its answer 220 ...
+ztcl::tls import $s -servername mail.example.com
+```
+
+`ztcl::tls status CHANNEL` gives a dict of the connection: `version`, `cipher`, `sbits`, `alpn`, and the `subject`, `issuer`, `notBefore`, `notAfter`, `serialNumber`, `sha1_hash`, `sha256_hash`, and `certificate` (PEM) of the server.
+
+### The package tls of tcltls
+
+Scripts written for the C extension tcltls run with `package require tls`: `tls::socket`, `tls::import`, `tls::status`, `tls::handshake`, `tls::init`, and `http::register https 443 ::tls::socket` work over `ztcl::tls`. It also needs the capability `package`. The client checks the certificate of the server by default, where tcltls checks it only with `-require 1`; `-require 0` turns the check off. An option that needs TLS 1.2 or older, an OpenSSL cipher list, a client certificate, a server, or a callback is an error. The [reference](../reference/tls/) has each command.
+
 ## The checks
 
 The client offers X25519, P-256, and P-384 for the key exchange, and the suites AES-128-GCM, AES-256-GCM, and ChaCha20-Poly1305. It checks the chain of the server with the rules of RFC 5280, the host name with the rules of RFC 6125, and the dates against the clock of the host.

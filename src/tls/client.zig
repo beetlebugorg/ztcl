@@ -100,6 +100,9 @@ pub const Options = struct {
     /// checked always.
     verify_chain: bool = true,
     alpn: []const []const u8 = &.{},
+    /// With an allocator, the client keeps a copy of the certificate of
+    /// the server in `leaf_raw`, for `ztcl::tls status`.
+    leaf_alloc: ?std.mem.Allocator = null,
     suites: []const Suite = &default_suites,
     groups: []const Group = &.{ .x25519, .secp256r1, .secp384r1 },
     /// The groups of the first key shares, a subset of `groups`.
@@ -231,6 +234,8 @@ pub const Client = struct {
     leaf_key_len: usize = 0,
     alpn: [255]u8 = undefined,
     alpn_len: u8 = 0,
+    /// The DER of the certificate of the server, with `Options.leaf_alloc`.
+    leaf_raw: []const u8 = "",
     asm_: msg.Assembler = .{},
     plain: [record.max_ciphertext]u8 = undefined,
     out: [record.max_record]u8 = undefined,
@@ -731,6 +736,7 @@ pub const Client = struct {
         if (leaf.key.len > c.leaf_key.len) return c.fail(w, .unsupported_certificate);
         @memcpy(c.leaf_key[0..leaf.key.len], leaf.key);
         c.leaf_key_len = leaf.key.len;
+        if (c.opts.leaf_alloc) |la| c.leaf_raw = la.dupe(u8, leaf.raw) catch "";
     }
 
     fn certificateVerify(c: *Client, w: *Writer, body: []const u8) Error!void {
