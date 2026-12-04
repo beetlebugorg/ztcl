@@ -147,9 +147,12 @@ command file {
     subcommand normalize {
         synopsis {file normalize NAME}
         summary {Gives the full path with each . and .. removed.}
-        description {Gives the absolute form of NAME: a relative path starts at the working folder, and each `.` and `..` part goes away. In the root folder the result starts at its `/`, and a path that leaves the root folder is an error. The file does not need to exist.}
+        description {Gives the absolute form of NAME: a relative path starts at the working folder, and each `.` and `..` part goes away. In the root folder the result starts at its `/`, and a path that leaves the root folder is an error. The file does not need to exist.
+
+        With the paths of the host, as in tclsh, each symbolic link of the path is resolved except a link at the last name: with `link` a link to the folder `real`, `file normalize link/sub` gives the path of `real/sub`, and `file normalize link` keeps `link`. A `..` after a link goes up from the folder that the link names. From a name that does not exist, or a loop of links, the rest of the path stays as text. In the root folder no link is followed, so the result is the text form.}
         returns {The full path.}
         see {{file join} pwd {file pathtype}}
+        difference {When a `..` follows a link whose target starts with `..`, from a folder that a link names, tclsh 8.6 and 9.1 can keep a `..` in the result, such as `/top/real/..`. ztcl gives the folder that the path names, `/top`.}
         argument NAME {
             type path
             summary {The path.}

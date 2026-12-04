@@ -4825,6 +4825,35 @@ test "host mode follows a symbolic link to a folder in stat and mkdir, and the r
     try std.testing.expectEqualStrings("0 link", try it.str(try it.eval("file lstat lnk l; list [file isdirectory lnk] $l(type)")));
 }
 
+test "file normalize in host mode resolves each link but the last name, as tclsh" {
+    if (!tcl.fileattr.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    try tcl.fsroot.setHost(&it);
+    _ = try it.eval(try testkit.own(it.alloc(), "set d [file join [pwd] .zig-cache ztcl-normalize-test]; file delete -force $d; file mkdir $d/real/sub $d/real/d2"));
+    defer testkit.removeOwn("ztcl-normalize-test");
+    const d = try it.str(try it.eval("set d"));
+    const linux = tcl.sys.os;
+    for ([_][2][]const u8{ .{ "link", "real" }, .{ "link2", "link" }, .{ "sublink", "real/sub" }, .{ "loopa", "loopb" }, .{ "loopb", "loopa" }, .{ "real/up", "../real" } }) |l| {
+        const name = try std.fmt.allocPrintSentinel(it.alloc(), "{s}/{s}", .{ d, l[0] }, 0);
+        const target = try it.alloc().dupeSentinel(u8, l[1], 0);
+        try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.symlinkat(target, linux.AT.FDCWD, name)));
+    }
+    // The lines of tclsh 8.6.16 for the same tree (ztcl#1322).
+    try std.testing.expectEqualStrings(
+        "real/sub link real/sub link2 real real real/d2 real/missing/x real/sub/missing loopa/x loopa real/sub real/up real/sub real/sub sublink real/sub/x",
+        try it.str(try it.eval(
+            \\set out {}
+            \\foreach p {link/sub link link2/sub link2 link/../real sublink/.. link/sub/../d2 link/missing/x link/sub/missing loopa/x loopa real/up/sub real/up link/./sub link2/sub/. sublink sublink/x} {
+            \\    lappend out [string range [file normalize $d/$p] [string length $d/] end]
+            \\}
+            \\set out
+        )),
+    );
+}
+
 test "file link, readlink, attributes, and a new mtime and atime in host mode and the root folder" {
     if (!tcl.fileattr.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;

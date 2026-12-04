@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **`file normalize` resolves the symbolic links in the middle of a path,** as tclsh does (ztcl#1322): with `link` a link to `real`, `file normalize link/sub` gives `.../real/sub`. A link at the last name stays, a `..` after a link goes up from its target, and a missing name or a loop of links keeps the rest as text. In the root folder no link is followed, as before.
 - **Fixes:** a new thread gets the zip mounts of its creator, so a thread of a bundled app reads the files of the app (`//zipfs:/app/`). A mount of the embedder shares its bytes, and a mount of a file of `zipfs mount` gives the thread a copy (#1480).
 - **`package require tls`:** the commands of the C extension tcltls (`tls::socket`, `tls::import`, `tls::status`, `tls::init`, and the others) over `ztcl::tls`, for scripts such as tkchat and the users of tcllib (ztcl#1491). `ztcl::tls import` starts TLS on an open socket (STARTTLS), and `ztcl::tls status` gives the suite and the certificate of the server. The package checks the certificate by default; an option that needs TLS 1.2 or older, an OpenSSL cipher list, a client certificate, or a server is an error.
 - **`Interp.cInt` for embedders:** the integer of an argument as `Tcl_GetIntFromObj` gives it, with the error codes of the Tcl release in use: `TCL VALUE INTEGER` for each value that is no integer in Tcl 8.6, the codes of `Interp.int` in Tcl 9.1, and `ARITH IOVERFLOW` outside 32 bits. ztk can read the integer options of a widget with it in place of its own fix.

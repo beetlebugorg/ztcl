@@ -836,8 +836,9 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (try onMount(it, s, args)) |v| return v;
     if (eql(s, "normalize")) {
-        const rel = try fsroot.need(it, try one(it, s, args));
-        return .{ .str = try fsroot.shown(it, rel) };
+        const raw = try one(it, s, args);
+        const rel = try fsroot.need(it, raw);
+        return .{ .str = try fsroot.physical(it, raw, try fsroot.shown(it, rel)) };
     }
     if (eql(s, "link")) return fileattr.link(it, args);
     if (eql(s, "readlink")) return fileattr.readLink(it, try one(it, s, args));

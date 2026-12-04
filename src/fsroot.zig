@@ -214,6 +214,127 @@ pub fn hostPrefix(it: *const Interp, path: []const u8) ?[]const u8 {
     return prefixOf(path);
 }
 
+/// The form of `file normalize` in host mode on Linux and macOS, as in
+/// Tcl (ztcl#1322). It has two passes:
+///
+/// 1. The names of the path in order, with each "." gone. A ".." after
+///    a name that is a symbolic link goes up from the target of the
+///    link, which gets this pass too. After another name it takes the
+///    name off, as text.
+/// 2. Each symbolic link of the result is resolved, with readlink on
+///    each name, except the last name. From the first name that does
+///    not exist, or a chain of more than 40 links (a loop), the rest of
+///    the path stays as text.
+///
+/// `raw` is the path as the script wrote it, and `text` its form from
+/// `normal`. In the jail and on other systems `text` stays, because the
+/// jail follows no link.
+pub fn physical(it: *Interp, raw: []const u8, text: []const u8) Error![]const u8 {
+    if (comptime on_win or on_wasi or on_free or !supported) return text;
+    if (!it.fs.host or text.len == 0) return text;
+    const a = it.alloc();
+    var p = raw;
+    if (it.tcl == .v8_6 and p.len > 0 and p[0] == '~' and (p.len == 1 or p[1] == '/')) {
+        if (it.getVar("::env(HOME)")) |home| {
+            p = try std.mem.concat(a, u8, &.{ try it.str(home), p[1..] });
+        } else |_| {}
+    }
+    if (p.len == 0 or p[0] != '/') p = try std.mem.concat(a, u8, &.{ it.fs.cwd, "/", p });
+    var flat: std.ArrayList(u8) = .empty;
+    var depth: u32 = 0;
+    try upPass(a, &flat, p, &depth);
+    // Pass 2 on each name but the last.
+    const cut = std.mem.lastIndexOfScalar(u8, flat.items, '/') orelse return "/";
+    const last = flat.items[cut..];
+    var names = std.mem.tokenizeScalar(u8, flat.items[0..cut], '/');
+    var cur: std.ArrayList(u8) = .empty;
+    var links: u32 = 0;
+    while (names.next()) |w| {
+        if (!try followName(a, &cur, w, &links)) {
+            try step(a, &cur, w);
+            while (names.next()) |r| try step(a, &cur, r);
+            break;
+        }
+    }
+    try cur.appendSlice(a, last);
+    if (cur.items.len == 0) return "/";
+    return cur.items;
+}
+
+/// Pass 1 of `physical` on the absolute path `p`, onto `out`.
+fn upPass(a: std.mem.Allocator, out: *std.ArrayList(u8), p: []const u8, depth: *u32) Error!void {
+    var iter = std.mem.tokenizeScalar(u8, p, '/');
+    while (iter.next()) |w| {
+        if (std.mem.eql(u8, w, ".")) continue;
+        if (!std.mem.eql(u8, w, "..")) {
+            try step(a, out, w);
+            continue;
+        }
+        if (out.items.len > 0 and depth.* < 40) {
+            const z = try a.dupeSentinel(u8, out.items, 0);
+            var buf: [4096]u8 = undefined;
+            const n = linux.readlinkat(linux.AT.FDCWD, z, &buf, buf.len);
+            if (linux.errno(n) == .SUCCESS and n < buf.len) {
+                depth.* += 1;
+                const target = try a.dupe(u8, buf[0..n]);
+                const dir = out.items[0 .. std.mem.lastIndexOfScalar(u8, out.items, '/') orelse 0];
+                const full = if (target.len > 0 and target[0] == '/') target else try std.mem.concat(a, u8, &.{ dir, "/", target });
+                out.clearRetainingCapacity();
+                try upPass(a, out, full, depth);
+            }
+        }
+        try step(a, out, w);
+    }
+}
+
+/// One name of a path as text: ".." takes off the last name.
+fn step(a: std.mem.Allocator, cur: *std.ArrayList(u8), w: []const u8) !void {
+    if (std.mem.eql(u8, w, "..")) {
+        cur.items.len = std.mem.lastIndexOfScalar(u8, cur.items, '/') orelse 0;
+        return;
+    }
+    try cur.append(a, '/');
+    try cur.appendSlice(a, w);
+}
+
+/// Adds the name `w` to the resolved folder `cur`, and resolves it when
+/// it is a symbolic link. False, with `cur` as before, when the name
+/// does not exist or a chain of links is too long.
+fn followName(a: std.mem.Allocator, cur: *std.ArrayList(u8), w: []const u8, links: *u32) Error!bool {
+    if (std.mem.eql(u8, w, "..")) {
+        try step(a, cur, w);
+        return true;
+    }
+    const before = try a.dupe(u8, cur.items);
+    const cand = try std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ cur.items, w }, 0);
+    var buf: [4096]u8 = undefined;
+    const n = linux.readlinkat(linux.AT.FDCWD, cand, &buf, buf.len);
+    switch (linux.errno(n)) {
+        .SUCCESS => {},
+        // A name that is not a link.
+        .INVAL => {
+            try step(a, cur, w);
+            return true;
+        },
+        else => return false,
+    }
+    if (n >= buf.len) return false;
+    links.* += 1;
+    if (links.* > 40) return false;
+    const target = try a.dupe(u8, buf[0..n]);
+    if (target.len > 0 and target[0] == '/') cur.items.len = 0;
+    var t = std.mem.tokenizeScalar(u8, target, '/');
+    while (t.next()) |x| {
+        if (std.mem.eql(u8, x, ".")) continue;
+        if (!try followName(a, cur, x, links)) {
+            cur.clearRetainingCapacity();
+            try cur.appendSlice(a, before);
+            return false;
+        }
+    }
+    return true;
+}
+
 /// The path of a normal path for a script: in host mode the path itself,
 /// and in the jail `/` and the path below the root.
 pub fn shown(it: *Interp, rel: []const u8) Error![]const u8 {
