@@ -878,6 +878,28 @@ jobs:
           zig build point-wasm-fuzz -- --count 300
           node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
 
+  # The same checks on macOS arm64, where the native build links the
+  # libm of libSystem (ztcl#1444).
+  wasm-point-macos:
+    name: WebAssembly, point procs (macOS)
+    needs: changes
+    if: needs.changes.outputs.wasm_compile == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: ./.github/actions/setup-zig
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: zig build install point-rt wasm-simd
+      - name: Point procs compiled to wasm
+        run: |
+          tools/point-wasm-diff.sh
+          zig build point-wasm-fuzz -- --count 300
+          node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
+
   wasi:
     name: WASI
     needs: changes

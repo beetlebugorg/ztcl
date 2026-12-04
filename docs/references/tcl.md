@@ -110,6 +110,14 @@ R. Nigel Horspool, "Practical fast searching in strings", Software: Practice and
 
 **How ztcl uses it:** `erf()` and `erfc()` of Tcl 9.1 in `src/math9.zig` are a port of the two functions to Zig, with the same constants and intervals. The results and the error messages of the other math functions of Tcl 9.1 follow the manual page `mathfunc.n` of Tcl 9.1.0, TIP 521, TIP 745, and the output of tclsh 9.1.0.
 
+### The functions of doubles
+
+`compiler_rt/exp.zig`, `log.zig`, `log10.zig`, `sin.zig`, `cos.zig`, `tan.zig`, `trig.zig`, `rem_pio2.zig`, and `rem_pio2_large.zig`, and `std/math/cosh.zig`, `sinh.zig`, `expo2.zig`, and `pow.zig` of Zig 0.17.0. The compiler-rt files are ports of musl libc (`src/math/*.c`), and `pow` is a port of Go.
+
+**License:** MIT for Zig and musl (`licenses/zig-std-MIT.txt`, `licenses/musl-MIT.txt`), BSD 3-Clause for Go (`licenses/go-BSD-3-Clause.txt`).
+
+**How ztcl uses it:** `src/libm/` has the f64 functions of these files, with `@exp` and `@log` of `std.math` replaced by the ported functions. `expr` and the point procs call them in place of the builtins of Zig, which call the libm of the host when the program links libc. So the native build on each host and a point proc compiled to WebAssembly give the same bits (#1444).
+
 ## Not used
 
 Jim Tcl (https://jim.tcl-lang.org/, BSD 2-Clause) is a small Tcl in C. The authors did not read its source for this interpreter, and ztcl has no code of it.
@@ -121,8 +129,8 @@ The ztcl binaries contain the Zig standard library. It has ports of code from ot
 | Source | Use | License text |
 |---|---|---|
 | Zig standard library | All of ztcl | `licenses/zig-std-MIT.txt` |
-| musl libc | Math functions of `std.math`, and `erf` and `erfc` in `src/math9.zig` | `licenses/musl-MIT.txt` |
-| Go | `std.fmt.parseFloat`, `std.math.pow` | `licenses/go-BSD-3-Clause.txt` |
+| musl libc | Math functions of `std.math`, `erf` and `erfc` in `src/math9.zig`, and `src/libm/` | `licenses/musl-MIT.txt` |
+| Go | `std.fmt.parseFloat`, `std.math.pow`, and `pow` in `src/libm/libm.zig` | `licenses/go-BSD-3-Clause.txt` |
 | ARM optimized-routines | `std.math.acos`, `std.math.atan` | `licenses/arm-optimized-routines.txt` |
 
 ## Origin
