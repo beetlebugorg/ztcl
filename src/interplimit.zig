@@ -271,9 +271,11 @@ fn handlerValue(it: *Interp, h: Handler) Error!Value {
     return .{ .str = try it.alloc().dupe(u8, h.script orelse "") };
 }
 
-fn optInt(it: *Interp, v: Value) Error!?i64 {
+/// An empty value or an integer. `get_int` gives the error codes of
+/// Tcl_GetIntFromObj in Tcl 8.6, as Tcl reads all but -seconds with it.
+fn optInt(it: *Interp, v: Value, get_int: bool) Error!?i64 {
     if ((try it.str(v)).len == 0) return null;
-    return try it.int(v);
+    return if (get_int) try it.int86(v) else try it.int(v);
 }
 
 /// `interp limit path limitType ?-option value ...?` and
@@ -328,17 +330,17 @@ pub fn cmd(it: *Interp, target: *Interp, args: []const Value, comptime usage: []
         if (eql(n, "-command")) {
             cb = try it.str(v);
         } else if (eql(n, "-granularity")) {
-            const g = try it.int(v);
+            const g = try it.int86(v);
             if (g < 1) return it.failCode("TCL OPERATION INTERP BADVALUE", "granularity must be at least 1", .{});
             gran = g;
         } else if (eql(n, "-value")) {
-            if (try optInt(it, v)) |x| if (x < 0) return it.failCode("TCL OPERATION INTERP BADVALUE", "command limit value must be at least 0", .{});
+            if (try optInt(it, v, true)) |x| if (x < 0) return it.failCode("TCL OPERATION INTERP BADVALUE", "command limit value must be at least 0", .{});
             val = v;
         } else if (eql(n, "-seconds")) {
-            if (try optInt(it, v)) |x| if (x < 0) return it.failCode("TCL OPERATION INTERP BADVALUE", "seconds must be at least 0", .{});
+            if (try optInt(it, v, false)) |x| if (x < 0) return it.failCode("TCL OPERATION INTERP BADVALUE", "seconds must be at least 0", .{});
             secs = v;
         } else {
-            if (try optInt(it, v)) |x| if (x < 0) return it.failCode("TCL OPERATION INTERP BADVALUE", "milliseconds must be at least 0", .{});
+            if (try optInt(it, v, true)) |x| if (x < 0) return it.failCode("TCL OPERATION INTERP BADVALUE", "milliseconds must be at least 0", .{});
             ms = v;
         }
     }
@@ -346,7 +348,7 @@ pub fn cmd(it: *Interp, target: *Interp, args: []const Value, comptime usage: []
     switch (kind) {
         .commands => {
             if (val) |v| {
-                l.value = if (try optInt(it, v)) |x| @intCast(x) else null;
+                l.value = if (try optInt(it, v, true)) |x| @intCast(x) else null;
                 l.cmd_out = false;
             }
             if (gran) |g| l.cmd_gran = @intCast(@min(g, std.math.maxInt(u32)));
@@ -354,8 +356,8 @@ pub fn cmd(it: *Interp, target: *Interp, args: []const Value, comptime usage: []
         },
         .time => {
             if (secs != null or ms != null) {
-                const s_in = if (secs) |v| try optInt(it, v) else null;
-                const m_in = if (ms) |v| try optInt(it, v) else null;
+                const s_in = if (secs) |v| try optInt(it, v, false) else null;
+                const m_in = if (ms) |v| try optInt(it, v, true) else null;
                 if (secs != null and s_in == null) {
                     if (m_in != null) return it.failCode("TCL OPERATION INTERP BADUSAGE", "may only set -milliseconds if -seconds is not also being reset", .{});
                     l.end_ms = null;

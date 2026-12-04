@@ -1940,7 +1940,7 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     } else if (which == .level) {
         if (argv.len > 3) return it.wrongArgs("info level ?number?");
         if (argv.len == 2) return .{ .int = it.frame.level };
-        const n = try it.int(argv[2]);
+        const n = try it.int86(argv[2]);
         const target: i64 = if (n <= 0) @as(i64, it.frame.level) + n else n;
         if (target <= 0 or target > it.frame.level) return it.fail("bad level \"{s}\"", .{pattern.?});
         var f = it.frame;

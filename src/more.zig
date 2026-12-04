@@ -418,7 +418,7 @@ pub fn cmdLsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         } else if (eql(s, "-stride")) {
             if (oi + 1 >= last) return it.failCode("TCL ARGUMENT MISSING", "\"-stride\" option must be followed by stride length", .{});
             oi += 1;
-            const n = try it.int(argv[oi]);
+            const n = try it.int86(argv[oi]);
             if (n < 2) return it.failCode("TCL OPERATION LSORT BADSTRIDE", "stride length must be at least 2", .{});
             stride = @intCast(n);
             has_stride = true;
@@ -885,7 +885,7 @@ fn uuCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
             strict = true;
         } else if (encode and eql(o, "-maxlen") and i + 1 < argv.len - 1) {
             i += 1;
-            maxlen = try it.int(argv[i]);
+            maxlen = try it.int86(argv[i]);
             if (maxlen < 5 or maxlen > 85) return it.fail("line length out of range", .{});
         } else if (encode and eql(o, "-wrapchar") and i + 1 < argv.len - 1) {
             i += 1;
@@ -1006,7 +1006,7 @@ fn binaryCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
             strict = true;
         } else if (encode and !is_hex and eql(o, "-maxlen") and i + 1 < argv.len - 1) {
             i += 1;
-            const n = try it.int(argv[i]);
+            const n = try it.int86(argv[i]);
             if (n < 0) return it.fail("line length out of range", .{});
             maxlen = @intCast(n);
         } else if (encode and !is_hex and eql(o, "-wrapchar") and i + 1 < argv.len - 1) {

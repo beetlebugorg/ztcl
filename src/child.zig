@@ -491,7 +491,7 @@ fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value) Er
     if (eql(sub, "recursionlimit")) {
         if (args.len > 1) return it.wrongArgs("interp recursionlimit path ?newlimit?");
         if (args.len == 1) {
-            const n = try it.int(args[0]);
+            const n = try it.int86(args[0]);
             if (n <= 0) return it.fail("recursion limit must be > 0", .{});
             if (n > 600) return it.fail("the recursion limit of this interpreter is 600", .{});
             target.max_depth = @intCast(n);

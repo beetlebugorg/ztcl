@@ -1491,7 +1491,7 @@ pub fn cmdClock(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// `time script ?count?`: the mean time of a script in microseconds.
 fn cmdTime(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len != 2 and argv.len != 3) return it.wrongArgs("time command ?count?");
-    const count: i64 = if (argv.len == 3) try it.int(argv[2]) else 1;
+    const count: i64 = if (argv.len == 3) try it.int86(argv[2]) else 1;
     const script = try it.scriptOf(argv, 1, cmd);
     const start = try nowMicros(it);
     var i: i64 = 0;

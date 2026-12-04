@@ -44,8 +44,10 @@ const Args = struct {
     pub fn str(s: Args, k: usize) Error![]const u8 {
         return s.it.str(s.argv[k]);
     }
+    /// A width, a precision, or the code of `%c`: Tcl 8.6 reads them
+    /// with `Tcl_GetIntFromObj`.
     pub fn int(s: Args, k: usize) Error!i64 {
-        return s.it.int(s.argv[k]);
+        return s.it.int86(s.argv[k]);
     }
     pub fn intArg(s: Args, k: usize) Error!Value {
         return expr.intArg(s.it, s.argv[k]);

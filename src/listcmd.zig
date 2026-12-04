@@ -263,7 +263,7 @@ pub fn cmdLassign(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 pub fn cmdLrepeat(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("lrepeat count ?value ...?");
-    const n = try it.int(argv[1]);
+    const n = try it.int86(argv[1]);
     if (n < 0) return it.failCode("TCL OPERATION LREPEAT NEGARG", "bad count \"{d}\": must be integer >= 0", .{n});
     const per = argv.len - 2;
     const total = std.math.mul(usize, @intCast(n), per) catch return it.fail("max length of a Tcl list exceeded", .{});

@@ -457,6 +457,7 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                 } else if (o.len >= 2 and std.mem.startsWith(u8, "-length", o)) {
                     if (i + 3 >= args.len) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s}\"", .{usage});
                     i += 1;
+                    if (it.tcl == .v8_6 and args[i].asInt() == null) _ = try it.int86(args[i]);
                     const big = try expr.intArg(it, args[i]);
                     if (big != .int) return it.fail("integer value too large to represent", .{});
                     if (big.int >= 0) limit = @intCast(big.int);
@@ -627,7 +628,7 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             // string.
             const s = if (bytes) args[0].bytes.data else try it.str(args[0]);
             const text_len = if (bytes) args[0].bytes.textLen() else s.len;
-            const n = try it.int(args[1]);
+            const n = try it.int86(args[1]);
             if (n <= 0 or s.len == 0) return Value.empty;
             const text_total = std.math.mul(usize, text_len, @intCast(n)) catch return it.fail("result exceeds max size for a Tcl value", .{});
             if (text_total > 1 << 28) return it.fail("result exceeds max size for a Tcl value", .{});

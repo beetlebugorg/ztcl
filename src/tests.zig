@@ -5972,3 +5972,42 @@ test "cInt gives the codes of Tcl_GetIntFromObj of each Tcl release" {
         }
     }
 }
+
+test "the core commands that read Tcl_GetIntFromObj give its error codes" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp) | @backingInt(tcl.interp.Capability.clock));
+    _ = try it.eval("interp create c");
+    const cases = [_]struct { []const u8, []const u8 }{
+        // The script, and the code of Tcl 8.6 for its bad integer x. Tcl
+        // 9.1 gives TCL VALUE NUMBER for each one.
+        .{ "string repeat a x", "TCL VALUE INTEGER" },
+        .{ "lrepeat x a", "TCL VALUE INTEGER" },
+        .{ "lsort -stride x {a b}", "TCL VALUE INTEGER" },
+        .{ "string compare -length x a b", "TCL VALUE INTEGER" },
+        .{ "info level x", "TCL VALUE INTEGER" },
+        .{ "format %*d x 1", "TCL VALUE INTEGER" },
+        .{ "time {} x", "TCL VALUE INTEGER" },
+        .{ "interp recursionlimit c x", "TCL VALUE INTEGER" },
+        .{ "interp limit c command -value x", "TCL VALUE INTEGER" },
+        .{ "interp limit c command -granularity x", "TCL VALUE INTEGER" },
+        .{ "interp limit c time -seconds x", "TCL VALUE NUMBER" },
+        .{ "string repeat a 99999999999999999999", "ARITH IOVERFLOW {integer value too large to represent}" },
+    };
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |ver| {
+        try it.setTclVersion(ver);
+        for (cases) |c| {
+            var b: [160]u8 = undefined;
+            const s = try std.fmt.bufPrint(&b, "catch {{{s}}} m o; dict get $o -errorcode", .{c[0]});
+            // The big integer is checked in Tcl 8.6 only.
+            if (ver == .v9_1 and std.mem.startsWith(u8, c[1], "ARITH")) continue;
+            const want = if (ver == .v8_6) c[1] else "TCL VALUE NUMBER";
+            const got = try it.str(try it.eval(s));
+            if (!std.mem.eql(u8, want, got)) {
+                std.debug.print("{s} in {t}: {s}\n", .{ c[0], ver, got });
+                return error.TestUnexpectedResult;
+            }
+        }
+    }
+}

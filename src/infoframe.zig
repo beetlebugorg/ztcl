@@ -602,7 +602,7 @@ pub fn infoFrame(it: *Interp, argv: []const Value, c: ?*const Cmd) Error!Value {
     for (es, 0..) |e, k| if (e.mode != .skip and !e.hidden) try vis.append(a, k);
     const top: i64 = @intCast(vis.items.len);
     if (argv.len == 2) return .{ .int = @max(top, 1) };
-    const n = try it.int(argv[2]);
+    const n = try it.int86(argv[2]);
     // With no level, as for a command that a host calls, level 1 is
     // code with no source, as in Tcl.
     if (top == 0 and (n == 0 or n == 1)) return value.newList(a, &.{ .{ .str = "type" }, .{ .str = "precompiled" } });

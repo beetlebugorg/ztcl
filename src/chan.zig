@@ -793,7 +793,7 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return .{ .str = name };
     }
     var perm: u32 = 0o666;
-    if (argv.len == 4) perm = @intCast((try it.int(argv[3])) & 0o777);
+    if (argv.len == 4) perm = @intCast((try it.int86(argv[3])) & 0o777);
     // A Windows serial port, `COM3`, is a device of the system, so it
     // needs host mode.
     const win_port = if (comptime builtin.os.tag == .windows) serial.winPortPath(path) else null;
@@ -1296,8 +1296,10 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     clearEof(c);
     var want: ?usize = null;
     if (args.len == 2) {
-        const n = it.int(args[1]) catch return it.fail("expected non-negative integer but got \"{s}\"", .{try it.str(args[1])});
-        if (n < 0) return it.fail("expected non-negative integer but got \"{s}\"", .{try it.str(args[1])});
+        // Tcl gives this text and code for each count that is no
+        // integer of 0 or more.
+        const n = it.int(args[1]) catch return it.failCode("TCL VALUE NUMBER", "expected non-negative integer but got \"{s}\"", .{try it.str(args[1])});
+        if (n < 0) return it.failCode("TCL VALUE NUMBER", "expected non-negative integer but got \"{s}\"", .{try it.str(args[1])});
         want = @intCast(n);
     }
     if (want == null and c.blocking) try reserveRest(it, c);
