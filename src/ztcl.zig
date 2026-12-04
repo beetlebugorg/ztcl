@@ -51,6 +51,7 @@ pub const pkg = @import("pkg.zig");
 pub const more = @import("more.zig");
 pub const regex = @import("regex.zig");
 pub const fsroot = @import("fsroot.zig");
+pub const memfs = @import("memfs.zig");
 pub const fileattr = @import("fileattr.zig");
 pub const launch = @import("launch.zig");
 pub const winreg = @import("winreg.zig");
@@ -198,6 +199,7 @@ test {
     _ = @import("watch_tests.zig");
     _ = @import("appdata_tests.zig");
     _ = @import("filesync_tests.zig");
+    _ = @import("memfs_tests.zig");
     _ = @import("probe_tests.zig");
     _ = @import("debug_tests.zig");
     _ = @import("meter_tests.zig");

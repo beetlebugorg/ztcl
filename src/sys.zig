@@ -8,6 +8,9 @@
 //! system writes these functions again with the same contracts and sets
 //! `supported`.
 //!
+//! A descriptor of the file system in memory (`memfs.zig`, from
+//! `memfs.fd_base`) goes to that file on each system first.
+//!
 //! The rules of a port:
 //! - `resolve` is the only name lookup. `listenAt` and `connectTo` get
 //!   an address as bytes. `sock.zig` checks each address against the
@@ -321,6 +324,9 @@ pub const win = @import("sys_windows.zig");
 /// (`sys_wasi3.zig`) when the root file of the program declares
 /// `ztcl_wasi_p3`, as `src/cli/wasi_run.zig` does.
 const is_wasi = builtin.os.tag == .wasi;
+/// A system with no files and no sockets of its own: only the
+/// descriptors of `memfs.zig` work, and each other call fails.
+const is_free = builtin.os.tag == .freestanding;
 pub const wasi_p3 = is_wasi and @hasDecl(@import("root"), "ztcl_wasi_p3");
 const wasi = if (wasi_p3) @import("sys_wasi3.zig") else @import("sys_wasi.zig");
 /// The host part of WASI 0.3.2 for `src/cli/wasi_run.zig`.
@@ -338,7 +344,11 @@ pub fn stdFile(f: std.Io.File) std.Io.File {
 pub const Fd = i32;
 
 /// A host error number. Each port sets its own type.
-pub const Errno = if (builtin.os.tag == .linux or on_mac) os.E else if (is_win) win.E else if (is_wasi) wasi.E else u32;
+/// A system with no file system of its own, such as wasm32-freestanding,
+/// has the names of WASI for the errors of `memfs.zig`.
+pub const Errno = if (builtin.os.tag == .linux or on_mac) os.E else if (is_win) win.E else if (is_wasi) wasi.E else std.os.wasi.errno_t;
+
+const memfs = @import("memfs.zig");
 
 /// How to open a file. `fsroot.zig` maps these flags to the system.
 pub const OpenFlags = struct {
@@ -388,6 +398,8 @@ pub const IoResult = union(enum) {
 };
 
 pub fn read(fd: Fd, buf: []u8) IoResult {
+    if (memfs.isMem(fd)) return memfs.read(fd, buf);
+    if (comptime is_free) return .{ .err = .{ .name = "ENOSYS", .text = "function not implemented" } };
     if (comptime is_win) return win.read(fd, buf);
     if (comptime is_wasi) return wasi.read(fd, buf);
     while (true) {
@@ -408,6 +420,8 @@ pub const FileRead = union(enum) { n: usize, err: Errno };
 /// Reads a file for a caller that reports the host error itself. A
 /// read of 0 bytes is the end of the file.
 pub fn readFile(fd: Fd, buf: []u8) FileRead {
+    if (memfs.isMem(fd)) return memfs.readFile(fd, buf);
+    if (comptime is_free) return .{ .err = .NOSYS };
     if (comptime is_win) return win.readFile(fd, buf);
     if (comptime is_wasi) return wasi.readFile(fd, buf);
     while (true) {
@@ -422,6 +436,8 @@ pub fn readFile(fd: Fd, buf: []u8) FileRead {
 
 /// Writes a file for a caller that reports the host error itself.
 pub fn writeFile(fd: Fd, buf: []const u8) FileRead {
+    if (memfs.isMem(fd)) return memfs.writeFile(fd, buf);
+    if (comptime is_free) return .{ .err = .NOSYS };
     if (comptime is_win) return win.writeFile(fd, buf);
     if (comptime is_wasi) return wasi.writeFile(fd, buf);
     while (true) {
@@ -435,6 +451,8 @@ pub fn writeFile(fd: Fd, buf: []const u8) FileRead {
 }
 
 pub fn write(fd: Fd, buf: []const u8) IoResult {
+    if (memfs.isMem(fd)) return memfs.write(fd, buf);
+    if (comptime is_free) return .{ .err = .{ .name = "ENOSYS", .text = "function not implemented" } };
     if (comptime is_win) return win.write(fd, buf);
     if (comptime is_wasi) return wasi.write(fd, buf);
     while (true) {
@@ -451,6 +469,8 @@ pub fn write(fd: Fd, buf: []const u8) IoResult {
 }
 
 pub fn close(fd: Fd) void {
+    if (memfs.isMem(fd)) return memfs.close(fd);
+    if (comptime is_free) return;
     if (comptime is_win) return win.close(fd);
     if (comptime is_wasi) return wasi.close(fd);
     _ = os.close(fd);
@@ -460,6 +480,8 @@ pub fn close(fd: Fd) void {
 /// `F_FULLFSYNC`, and Windows uses `FlushFileBuffers`. Gives the error
 /// of a failure.
 pub fn syncFile(fd: Fd) ?Errno {
+    if (memfs.isMem(fd)) return memfs.sync(fd);
+    if (comptime is_free) return .NOSYS;
     if (comptime is_win) return win.sync(fd);
     if (comptime is_wasi) return wasi.sync(fd);
     while (true) {
@@ -473,6 +495,7 @@ pub fn syncFile(fd: Fd) ?Errno {
 /// Flushes the data and the metadata of a folder to the disk. Gives the
 /// error of a failure.
 pub fn syncDir(fd: Fd) ?Errno {
+    if (comptime is_free) return .NOSYS;
     if (comptime is_win) return win.sync(fd);
     if (comptime is_wasi) return wasi.sync(fd);
     while (true) {
@@ -485,6 +508,7 @@ pub fn syncDir(fd: Fd) ?Errno {
 /// A pipe for `chan pipe`: the read end, then the write end. Null on
 /// Windows and WASI, and when the system has no free descriptor.
 pub fn pipe() ?[2]Fd {
+    if (comptime is_free) return null;
     if (comptime is_win) return win.pipe();
     if (comptime is_wasi) return null;
     var fds: [2]i32 = undefined;
@@ -493,6 +517,8 @@ pub fn pipe() ?[2]Fd {
 }
 
 pub fn setBlocking(fd: Fd, on: bool) void {
+    if (memfs.isMem(fd)) return;
+    if (comptime is_free) return;
     if (comptime is_win) return win.setBlocking(fd, on);
     if (comptime is_wasi) return wasi.setBlocking(fd, on);
     const fl = os.fcntl(fd, os.F.GETFL, 0);
@@ -503,6 +529,7 @@ pub fn setBlocking(fd: Fd, on: bool) void {
 
 /// A write to a closed pipe or socket gives an error and no signal.
 pub fn ignorePipeSignal() void {
+    if (comptime is_free) return;
     // Windows and WASI have no SIGPIPE.
     if (comptime is_win or is_wasi) return;
     var act: os.Sigaction = .{ .handler = .{ .handler = os.SIG.IGN }, .mask = std.mem.zeroes(os.sigset_t), .flags = 0 };
@@ -522,6 +549,33 @@ pub const Want = struct {
 /// has no end. An error or a closed peer counts as ready, so the
 /// next read or write reports it.
 pub fn poll(a: std.mem.Allocator, wants: []Want, timeout_ms: i32) void {
+    // A descriptor of `memfs.zig` is always ready, so the others get a
+    // poll with no wait.
+    var mem: usize = 0;
+    for (wants) |*w| if (memfs.isMem(w.fd)) {
+        w.can_read = w.read;
+        w.can_write = w.write;
+        mem += 1;
+    };
+    if (mem == 0) return pollHost(a, wants, timeout_ms);
+    if (mem == wants.len) return;
+    const rest = a.alloc(Want, wants.len - mem) catch return;
+    defer a.free(rest);
+    var i: usize = 0;
+    for (wants) |w| if (!memfs.isMem(w.fd)) {
+        rest[i] = w;
+        i += 1;
+    };
+    pollHost(a, rest, 0);
+    i = 0;
+    for (wants) |*w| if (!memfs.isMem(w.fd)) {
+        w.* = rest[i];
+        i += 1;
+    };
+}
+
+fn pollHost(a: std.mem.Allocator, wants: []Want, timeout_ms: i32) void {
+    if (comptime is_free) return;
     if (comptime is_win) return win.poll(a, wants, timeout_ms);
     if (comptime is_wasi) return wasi.poll(a, wants, timeout_ms);
     if (comptime !supported) return;
@@ -598,6 +652,7 @@ fn newSocket(v6: bool) SockResult {
 /// A listening socket on an address. Port 0 selects a free port. The
 /// caller checks the address against the network policy first.
 pub fn listenAt(addr: Addr, reuse: bool) SockResult {
+    if (comptime is_free) return .{ .err = .{ .name = "ENOSYS", .text = "function not implemented" } };
     if (comptime is_win) return win.listenAt(addr, reuse);
     if (comptime is_wasi) return wasi.listenAt(addr, reuse);
     const fd = switch (newSocket(addr.v6)) {
@@ -623,6 +678,7 @@ pub fn listenAt(addr: Addr, reuse: bool) SockResult {
 /// and `connectError` gives its end. The caller checks the address
 /// against the network policy first.
 pub fn connectTo(addr: Addr, mine: ?Addr, wait: bool) SockResult {
+    if (comptime is_free) return .{ .err = .{ .name = "ENOSYS", .text = "function not implemented" } };
     if (comptime is_win) return win.connectTo(addr, mine, wait);
     if (comptime is_wasi) return wasi.connectTo(addr, mine, wait);
     const fd = switch (newSocket(addr.v6)) {
@@ -673,6 +729,7 @@ fn newUdp(v6: bool) SockResult {
 /// A UDP socket connected to `addr`. `read` and `write` then move one
 /// datagram, and the system drops each datagram from another address.
 pub fn udpConnect(addr: Addr) SockResult {
+    if (comptime is_free) return .{ .err = .{ .name = "ENOSYS", .text = "function not implemented" } };
     if (comptime is_win) return win.udpConnect(addr);
     if (comptime is_wasi) return wasi.connectTo(addr, null, true);
     const fd = switch (newUdp(addr.v6)) {
@@ -691,6 +748,7 @@ pub fn udpConnect(addr: Addr) SockResult {
 /// A UDP socket bound to `addr`. Port 0 selects a free port. The tests
 /// of the DNS client use it for a name server on loopback.
 pub fn udpBind(addr: Addr) SockResult {
+    if (comptime is_free) return .{ .err = .{ .name = "ENOSYS", .text = "function not implemented" } };
     if (comptime is_win) return win.udpBind(addr);
     if (comptime is_wasi) return wasi.listenAt(addr, false);
     const fd = switch (newUdp(addr.v6)) {
@@ -708,6 +766,7 @@ pub fn udpBind(addr: Addr) SockResult {
 
 /// One datagram of a bound UDP socket and its sender, or null.
 pub fn recvFrom(fd: Fd, buf: []u8) ?struct { usize, Addr } {
+    if (comptime is_free) return null;
     if (comptime is_win) return win.recvFrom(fd, buf);
     if (comptime is_wasi) return null;
     var sa: Sock = undefined;
@@ -719,6 +778,7 @@ pub fn recvFrom(fd: Fd, buf: []u8) ?struct { usize, Addr } {
 
 /// Sends one datagram to `addr` from a bound UDP socket.
 pub fn sendTo(fd: Fd, buf: []const u8, addr: Addr) bool {
+    if (comptime is_free) return false;
     if (comptime is_win) return win.sendTo(fd, buf, addr);
     if (comptime is_wasi) return false;
     const sa, const len = toSock(addr);
@@ -779,6 +839,7 @@ pub fn parseAddr(text: []const u8) ?Addr {
 /// and the hosts file of the system. It sends no query to a name
 /// server: `sock.zig` calls `dns.zig` after its policy check.
 pub fn resolve(a: std.mem.Allocator, host: []const u8, out: *std.ArrayList(Addr)) std.mem.Allocator.Error!void {
+    if (comptime is_free) return;
     if (comptime is_win) return win.resolve(a, host, out);
     if (comptime is_wasi) return wasi.resolve(a, host, out);
     if (parseAddr(host)) |addr| {
@@ -828,6 +889,7 @@ pub fn hostsMatch(a: std.mem.Allocator, text: []const u8, host: []const u8, out:
 
 /// The pending error of a socket, or null. The call clears the error.
 pub fn connectError(fd: Fd) ?Fail {
+    if (comptime is_free) return .{ .name = "ENOSYS", .text = "function not implemented" };
     if (comptime is_win) return win.connectError(fd);
     if (comptime is_wasi) return wasi.connectError(fd);
     var code: u32 = 0;
@@ -841,6 +903,7 @@ pub const Accepted = struct { fd: Fd, peer: Addr };
 
 /// The next connection of a listening socket, or null when none waits.
 pub fn accept(fd: Fd) ?Accepted {
+    if (comptime is_free) return null;
     if (comptime is_win) return win.acceptOn(fd);
     if (comptime is_wasi) return wasi.accept(fd);
     var a: Sock = undefined;
@@ -856,6 +919,7 @@ pub fn accept(fd: Fd) ?Accepted {
 }
 
 pub fn sockName(fd: Fd) ?Addr {
+    if (comptime is_free) return null;
     if (comptime is_win) return win.sockName(fd);
     if (comptime is_wasi) return wasi.sockName(fd);
     var a: Sock = undefined;
@@ -865,6 +929,7 @@ pub fn sockName(fd: Fd) ?Addr {
 }
 
 pub fn peerName(fd: Fd) ?Addr {
+    if (comptime is_free) return null;
     if (comptime is_win) return win.peerName(fd);
     if (comptime is_wasi) return wasi.peerName(fd);
     var a: Sock = undefined;
@@ -879,6 +944,7 @@ pub fn peerName(fd: Fd) ?Addr {
 /// takes the one connection whose address is the address of the client,
 /// so another program of the host that connects first gets no end.
 pub fn socketPair() ?[2]Fd {
+    if (comptime is_free) return null;
     if (comptime is_win) {
         var lo: Addr = .{};
         lo.bytes[0] = 127;
@@ -918,6 +984,7 @@ pub fn socketPair() ?[2]Fd {
 
 /// Ends one direction of a socket: 0 for reads, 1 for writes.
 pub fn shutdown(fd: Fd, how: i32) void {
+    if (comptime is_free) return;
     if (comptime is_win) return win.shutdownOn(fd, how);
     if (comptime is_wasi) return wasi.shutdown(fd, how);
     _ = os.shutdown(fd, how);
@@ -928,6 +995,8 @@ pub const SeekResult = union(enum) { at: i64, err: Errno };
 /// Sets the size of a file to `len` bytes. The position of the file
 /// stays. Gives `len`.
 pub fn truncate(fd: Fd, len: i64) SeekResult {
+    if (memfs.isMem(fd)) return memfs.truncate(fd, len);
+    if (comptime is_free) return .{ .err = .NOSYS };
     if (comptime is_win) return win.truncate(fd, len);
     if (comptime is_wasi) return wasi.truncate(fd, len);
     const rc = os.ftruncate(fd, len);
@@ -939,6 +1008,8 @@ pub fn truncate(fd: Fd, len: i64) SeekResult {
 /// Moves the position of a file: `whence` is 0 for the start, 1 for
 /// the current position, and 2 for the end. Gives the new position.
 pub fn seek(fd: Fd, off: i64, whence: u8) SeekResult {
+    if (memfs.isMem(fd)) return memfs.seek(fd, off, whence);
+    if (comptime is_free) return .{ .err = .NOSYS };
     if (comptime is_win) return win.seek(fd, off, whence);
     if (comptime is_wasi) return wasi.seek(fd, off, whence);
     const rc = os.lseek(fd, off, whence);
