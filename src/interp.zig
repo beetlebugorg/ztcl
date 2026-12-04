@@ -686,8 +686,11 @@ pub const Capability = caps_mod.Capability;
 // Each group of host commands has its own gate. A target gets channels
 // and sockets from `sys.zig`, the file commands from the jail of
 // `fsroot.zig`, and `exec` from `proc.zig`.
-const chan_supported = @import("sys.zig").supported;
-const fs_supported = @import("fsroot.zig").supported;
+// A system with no files of its own (wasm32-freestanding) gets the
+// channels and the file commands for the root in memory of `memfs.zig`.
+const on_free = @import("builtin").os.tag == .freestanding;
+const chan_supported = @import("sys.zig").supported or on_free;
+const fs_supported = @import("fsroot.zig").supported or on_free;
 const exec_supported = proc_mod.supported;
 // The loader of C packages is only in a build with `-Dcext`.
 const cext_mod = if ((@hasDecl(@import("build_options"), "cext") and @import("build_options").cext)) @import("cext/cext.zig") else struct {
@@ -1995,7 +1998,7 @@ pub const Interp = struct {
             }
         }
         // WASI preview 1 has no sockets.
-        if (comptime chan_supported and @import("builtin").os.tag != .wasi and features.on("socket")) {
+        if (comptime chan_supported and @import("builtin").os.tag != .wasi and !on_free and features.on("socket")) {
             if (new & @backingInt(Capability.socket) != 0) try it.register("socket", @import("sock.zig").cmdSocket);
         }
         if (comptime thread_mod.supported and features.on("thread")) {
@@ -2035,7 +2038,7 @@ pub const Interp = struct {
         if (cext_mod.drop_hook) |f| f(it);
         if (comptime fs_supported) {
             if (it.fs.fd >= 0) @import("sys.zig").close(it.fs.fd);
-        }
+        } else if (@import("memfs.zig").isMem(it.fs.fd)) @import("memfs.zig").close(it.fs.fd);
         it.freeCaches();
         it.gc_roots.deinit(it.heap.backing);
         it.held.deinit(it.heap.backing);
