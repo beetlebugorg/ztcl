@@ -33,6 +33,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const libm = @import("libm/libm.zig");
 const Allocator = std.mem.Allocator;
 const interp = @import("interp.zig");
 const value = @import("value.zig");
@@ -442,14 +443,14 @@ pub fn scalar1(f: expr.Func, x: f64) f64 {
         .acos => std.math.acos(x),
         .asin => std.math.asin(x),
         .atan => std.math.atan(x),
-        .cos => @cos(x),
-        .cosh => std.math.cosh(x),
-        .exp => @exp(x),
-        .log => @log(x),
-        .log10 => @log10(x),
-        .sin => @sin(x),
-        .sinh => std.math.sinh(x),
-        .tan => @tan(x),
+        .cos => libm.cos(x),
+        .cosh => libm.cosh(x),
+        .exp => libm.exp(x),
+        .log => libm.log(x),
+        .log10 => libm.log10(x),
+        .sin => libm.sin(x),
+        .sinh => libm.sinh(x),
+        .tan => libm.tan(x),
         .tanh => std.math.tanh(x),
         else => unreachable,
     };
@@ -460,7 +461,7 @@ pub fn scalar2(seed: u32, f: expr.Func, x: f64, y: f64) f64 {
         .atan2 => std.math.atan2(x, y),
         .fmod => @rem(x, y),
         .hypot => std.math.hypot(x, y),
-        .pow => std.math.pow(f64, x, y),
+        .pow => libm.pow(f64, x, y),
         .min => if (y < x) y else x,
         .max => if (y > x) y else x,
         .noise2 => noise.noise3Seed(seed, x, y, 0),

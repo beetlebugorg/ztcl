@@ -11,6 +11,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const libm = @import("libm/libm.zig");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
 const noise = @import("noise.zig");
@@ -983,7 +984,7 @@ pub fn binaryOp(it: *Interp, op: BinOp, x: Value, y: Value) Error!Value {
                 .div => fx / fy,
                 else => blk: {
                     if (fx == 0 and fy < 0) return it.failCode("ARITH DOMAIN {exponentiation of zero by negative power}", "exponentiation of zero by negative power", .{});
-                    break :blk std.math.pow(f64, fx, fy);
+                    break :blk libm.pow(f64, fx, fy);
                 },
             };
             // A NaN result, such as 0.0 / 0 or Inf - Inf, is a domain
@@ -1097,18 +1098,18 @@ pub fn applyFunc(it: *Interp, f: Func, vals: []const Value) Error!Value {
         .atan2 => std.math.atan2(fx, toF(buf[1])),
         .ceil => @ceil(fx),
         .floor => @floor(fx),
-        .cos => @cos(fx),
-        .cosh => std.math.cosh(fx),
-        .exp => @exp(fx),
+        .cos => libm.cos(fx),
+        .cosh => libm.cosh(fx),
+        .exp => libm.exp(fx),
         .fmod => @rem(fx, toF(buf[1])),
         .hypot => std.math.hypot(fx, toF(buf[1])),
-        .log => @log(fx),
-        .log10 => @log10(fx),
-        .pow => std.math.pow(f64, fx, toF(buf[1])),
-        .sin => @sin(fx),
-        .sinh => std.math.sinh(fx),
+        .log => libm.log(fx),
+        .log10 => libm.log10(fx),
+        .pow => libm.pow(f64, fx, toF(buf[1])),
+        .sin => libm.sin(fx),
+        .sinh => libm.sinh(fx),
         .sqrt => @sqrt(fx),
-        .tan => @tan(fx),
+        .tan => libm.tan(fx),
         .tanh => std.math.tanh(fx),
         .clamp => clamp(fx, toF(buf[1]), toF(buf[2])),
         .lerp => fx + (toF(buf[1]) - fx) * toF(buf[2]),

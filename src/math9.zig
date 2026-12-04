@@ -31,6 +31,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const libm = @import("libm/libm.zig");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
 const expr = @import("expr.zig");
@@ -497,7 +498,7 @@ fn erfc2(ix: u32, x0: f64) f64 {
     }
     // z is x with the low word of its bits set to zero.
     const z: f64 = @bitCast(@as(u64, @bitCast(x)) & 0xffffffff00000000);
-    return @exp(-z * z - 0.5625) * @exp((z - x) * (z + x) + r / t) / x;
+    return libm.exp(-z * z - 0.5625) * libm.exp((z - x) * (z + x) + r / t) / x;
 }
 
 fn erf(x: f64) f64 {

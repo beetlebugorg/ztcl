@@ -29,6 +29,7 @@ dupwords base64 utf8 hex path uleb sleb crc escape quote trim
 
 # stdlib: libraries with no Tcl in them: protocols, formats, codecs.
 src/aio/ stdlib
+src/libm/ stdlib
 src/crypto/ stdlib
 src/h2/ stdlib
 src/tls/ stdlib
