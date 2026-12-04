@@ -94,13 +94,17 @@ limit() {
 # A system with no root folder jail runs the files with no `file` and no
 # `exec`, so the runner has no --root.
 jail=1
+# The temp files go away on each exit, also after a signal.
+probe= rec= root=
+trap 'rm -rf -- ${probe:+"$probe"} ${rec:+"$rec"} ${root:+"$root"}' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 probe=$(mktemp -d "${TMPDIR:-/tmp}/ztcl-suite.XXXXXX") || exit 1
 : > "$probe/probe.tcl"
 "$tcl" --root "$probe" "$probe/probe.tcl" >/dev/null 2>&1 || jail=
-rm -rf -- "$probe"
+rm -rf -- "$probe"; probe=
 [ -n "$jail" ] || caps=package,interp,clock,channels,event,socket
 # The script that turns on the records of tools/tcltest.tcl.
-rec=
 if [ -n "$plog" ]; then
     rec=$(mktemp "${TMPDIR:-/tmp}/ztcl-suite-rec.XXXXXX") || exit 1
     echo 'set tt_record 1' > "$rec"
@@ -136,7 +140,7 @@ EOF
     chmod +x "$root/ztclsh"
     raw=$(cd "$root" && limit 1200 "$tcl" $gc --compute 200000000 --mem 2147483648 --allow $caps ${jail:+--root} ${jail:+"$root"} $set_exec --keep-going $rec "$here/tcltest.tcl" "$f" "$here/tcltest-end.tcl" 2>&1)
     rc=$?
-    rm -rf -- "$root"
+    rm -rf -- "$root"; root=
 }
 # Tests that fail under load: the timing of sockets and of a nonblocking
 # read. A run of the file with such a failure runs one more time, and the
@@ -186,5 +190,4 @@ EOF
         printf '%s\n' "$raw" | grep -a '^tt	' | sed "s|^tt|$f|" >> "$plog"
     fi
 done
-[ -n "$rec" ] && rm -f -- "$rec"
 printf '%-16s pass %d fail %d skip %d\n' total "$tp" "$tf" "$ts"

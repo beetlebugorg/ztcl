@@ -39,6 +39,11 @@ if [ $# -eq 0 ]; then
     done
 fi
 bad=0
+# The root of the current run goes away on each exit, also after a signal.
+root=
+trap 'rm -rf -- ${root:+"$root"}' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 for f in "$@"; do
     case $f in */*) ;; *) f=$dir/$f ;; esac
     n=0; ok=0
@@ -61,7 +66,7 @@ for f in "$@"; do
             out=$(timeout 120 "$tcl" --tcl 8.6 --allow thread,event,package,clock $extra "$dir/lib.tcl" ${prelude:+"$dir/$prelude"} "$f" 2>&1)
         fi
         rc=$?
-        [ -n "$root" ] && rm -rf -- "$root"
+        [ -n "$root" ] && rm -rf -- "$root"; root=
         last=$(printf '%s\n' "$out" | tail -n 1)
         case $last in
         "pass "*" fail 0") [ $rc -eq 0 ] && ok=$((ok + 1)) ;;

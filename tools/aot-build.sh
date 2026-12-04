@@ -18,9 +18,15 @@
 # of its process must show no page that is writable and executable:
 # vmmap on macOS, /proc/PID/maps on Linux.
 #
-# Usage: tools/aot-build.sh [runner] [script ...]
+# The programs go in a temp folder of about 1 GB. The script removes it
+# when it ends, also after a failure or a signal. With --keep, it keeps
+# the folder for a debug session and prints its path.
+#
+# Usage: tools/aot-build.sh [--keep] [runner] [script ...]
 # SPDX-License-Identifier: BSD-2-Clause
 set -u
+keep=
+[ "${1:-}" = --keep ] && { keep=1; shift; }
 here=$(cd "$(dirname "$0")" && pwd)
 runner=${1:-$here/../zig-out/bin/ztcl}
 [ $# -gt 0 ] && shift
@@ -32,11 +38,19 @@ if ! LC_ALL=C grep -q "ztcl.aot.code.v1" "$runner"; then
     echo "aot-build.sh: skipped: $runner has no code region (zig build -Daot-region, on arm64 macOS, x86-64 Linux, or arm64 Linux)"
     exit 0
 fi
-exec python3 -I - "$runner" "$@" <<'PY'
-import os, re, subprocess, sys, tempfile, time
-runner = os.path.abspath(sys.argv[1])
-paths = sys.argv[2:]
-tmp = tempfile.mkdtemp(prefix="ztcl-aot-build.")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/ztcl-aot-build.XXXXXXXX") || exit 1
+if [ -n "$keep" ]; then
+    trap 'echo "aot-build.sh: the temp folder is $tmp"' EXIT
+else
+    trap 'rm -rf -- "$tmp"' EXIT
+fi
+trap 'exit 130' INT
+trap 'exit 143' TERM
+python3 -I - "$tmp" "$runner" "$@" <<'PY'
+import os, re, subprocess, sys, time
+tmp = sys.argv[1]
+runner = os.path.abspath(sys.argv[2])
+paths = sys.argv[3:]
 
 def flags_of(path):
     flags = []
