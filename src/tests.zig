@@ -868,6 +868,11 @@ test "namespaces" {
         .{ "proc f {} {return global}; namespace eval foo {proc f {} {return inner}; proc call {} {f}}; list [f] [foo::call]", "global inner" },
         .{ "namespace eval a::b {proc f {} {return ab}}; list [a::b::f] [namespace children ::a] [namespace parent ::a::b]", "ab ::a::b ::a" },
         .{ "namespace eval foo {namespace export f; proc f {} {return 1}; proc g {} {}}; namespace import foo::*; list [f] [catch g]", "1 1" },
+        // A proc of the name of an imported command replaces the command
+        // of each import, and its delete deletes them.
+        .{ "namespace eval a {namespace export f; proc f {} {return old}}; namespace eval b {namespace import ::a::f}; proc ::a::f {} {return new}; list [b::f] [namespace origin b::f]", "new ::a::f" },
+        .{ "namespace eval a {namespace export f; proc f {} {return old}}; namespace eval b {namespace import ::a::f}; proc ::a::f {} {}; rename ::a::f {}; info commands ::b::f", "" },
+        .{ "namespace eval a {namespace export f; proc f {} {return a}}; namespace eval b {namespace import ::a::f}; proc b::f {} {return b}; list [a::f] [b::f]", "a b" },
         .{ "namespace eval e {namespace export a b; proc a {x} {return a$x}; proc b {} {return b}; proc hid {} {}; namespace ensemble create}; list [e a 1] [e b]", "a1 b" },
         .{ "namespace eval e {namespace export a b; proc a {} {}; proc b {} {}; namespace ensemble create}; e zz", "!unknown or ambiguous subcommand \"zz\": must be a, or b" },
         .{ "namespace eval e {proc impl {x} {return i$x}; namespace ensemble create -map {go impl}}; e go 5", "i5" },
