@@ -485,10 +485,16 @@ pub fn dnText(a: std.mem.Allocator, name_der: []const u8) Error![]const u8 {
 
 fn oidName(a: std.mem.Allocator, oid: []const u8) Error![]const u8 {
     const known = [_]struct { []const u8, []const u8 }{
-        .{ "\x55\x04\x03", "CN" },                           .{ "\x55\x04\x06", "C" },  .{ "\x55\x04\x07", "L" },
-        .{ "\x55\x04\x08", "ST" },                           .{ "\x55\x04\x0a", "O" },  .{ "\x55\x04\x0b", "OU" },
-        .{ "\x55\x04\x05", "serialNumber" },                 .{ "\x55\x04\x09", "street" },
-        .{ "\x2a\x86\x48\x86\xf7\x0d\x01\x09\x01", "emailAddress" }, .{ "\x09\x92\x26\x89\x93\xf2\x2c\x64\x01\x19", "DC" },
+        .{ "\x55\x04\x03", "CN" },
+        .{ "\x55\x04\x06", "C" },
+        .{ "\x55\x04\x07", "L" },
+        .{ "\x55\x04\x08", "ST" },
+        .{ "\x55\x04\x0a", "O" },
+        .{ "\x55\x04\x0b", "OU" },
+        .{ "\x55\x04\x05", "serialNumber" },
+        .{ "\x55\x04\x09", "street" },
+        .{ "\x2a\x86\x48\x86\xf7\x0d\x01\x09\x01", "emailAddress" },
+        .{ "\x09\x92\x26\x89\x93\xf2\x2c\x64\x01\x19", "DC" },
         .{ "\x09\x92\x26\x89\x93\xf2\x2c\x64\x01\x01", "UID" },
     };
     for (known) |k| if (std.mem.eql(u8, k[0], oid)) return k[1];

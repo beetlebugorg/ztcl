@@ -102,7 +102,7 @@ pub const value_flags = [_][]const u8{
     "--credential-allow", "--keychain-allow",  "--defaults-allow", "--tcl",              "--cwd",
     "--library",          "--repeat",          "--gc",             "--gc-stress",        "--jit-threshold",
     "--jit-tier2-count",  "--jit-dump",        "--jit-stress",     "--jit-stress-alloc", "--iso-handle",
-    "--exe-name",         "--tensor-threads",   "--read-only",
+    "--exe-name",         "--tensor-threads",  "--read-only",
 } ++ limitflags.flags;
 
 /// True for `--help` and `-h`.

@@ -66,9 +66,9 @@ test "fsroot read-only: reads below the folders, and no write" {
     try testing.expectEqualStrings("Name:", try eval(&it, "set f [open /proc/self/status]; set x [lindex [split [read $f] \\n] 0]; close $f; lindex $x 0"));
 
     for ([_][]const u8{
-        "open $d/a.txt w",         "open $d/a.txt a",              "open $d/new w",                    "open $d/out",
-        "open $d/../data/a.txt w", "open $d/../../etc/hostname",   "open /etc/hostname",               "open /proc/self/root/etc/hostname",
-        "open /proc/self/cwd/x",   "file delete $d/a.txt",         "file mkdir $d/made",               "file rename $d/a.txt $d/b.txt",
+        "open $d/a.txt w",         "open $d/a.txt a",                            "open $d/new w",         "open $d/out",
+        "open $d/../data/a.txt w", "open $d/../../etc/hostname",                 "open /etc/hostname",    "open /proc/self/root/etc/hostname",
+        "open /proc/self/cwd/x",   "file delete $d/a.txt",                       "file mkdir $d/made",    "file rename $d/a.txt $d/b.txt",
         "file copy $d/a.txt $d/c", "file attributes $d/a.txt -permissions 0777", "file mtime $d/a.txt 0", "file stat /proc/self/root st",
     }) |s| {
         const msg = try failure(&it, s);
