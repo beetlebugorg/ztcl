@@ -36,6 +36,10 @@
 # check fails. A hang then costs the limit of one check, and the run
 # goes on.
 #
+# After each check, the gate lists the folders of the user that the check
+# left in the temp folder (TMPDIR, or /tmp): a line `FAIL  tmp NAME`
+# names each one with its size, and the gate counts one failure for it.
+#
 # The last line is `gate: N ok, N failed, N skipped`, and the exit status
 # is 1 when a check failed. A check that needs a program that the machine
 # does not have (node, python with markdown-it-py, wasm-tools, perf with a
@@ -351,6 +355,26 @@ proc gate::run {name need command} {
     return 1
 }
 
+# The folders of the user in the temp folder: a dict of path and 1.
+proc gate::tmpDirs {} {
+    set root /tmp
+    if {[info exists ::env(TMPDIR)] && $::env(TMPDIR) ne ""} { set root $::env(TMPDIR) }
+    set me $::tcl_platform(user)
+    set out {}
+    foreach d [glob -nocomplain -types d -directory $root *] {
+        set owner ""
+        catch {set owner [file attributes $d -owner]}
+        if {$owner eq $me} { dict set out $d 1 }
+    }
+    return $out
+}
+
+# The size in MB of a folder, or ? when du fails.
+proc gate::sizeMB {dir} {
+    if {[catch {exec du -sm $dir 2>/dev/null} r]} { return ? }
+    return [lindex $r 0]
+}
+
 proc gate::usage {} {
     puts stderr "usage: gate.tcl ?--logs DIR? ?--list? ?--only A,B? ?--skip A,B? ?--cap SIZE|none? ?--python PATH? ?--chrome PATH? ?--stop? ?--timeout SECS?"
     return 2
@@ -412,10 +436,18 @@ proc gate::main {argv} {
     }
     set logs [file normalize $logs]
     file mkdir $logs
+    set left {}
     foreach {name need command} [checks] {
         if {[llength $only] && $name ni $only} continue
         if {$name in $skip} continue
-        if {![run $name $need $command] && $stop} break
+        set before [tmpDirs]
+        set passed [run $name $need $command]
+        foreach d [dict keys [tmpDirs]] {
+            if {[dict exists $before $d]} continue
+            puts [format "FAIL  %-16s %s left %s (%s MB)" tmp $name $d [sizeMB $d]]
+            lappend left $name
+        }
+        if {!$passed && $stop} break
     }
     set ok 0; set fail 0; set skipped {}
     foreach {name state} $results {
@@ -424,6 +456,9 @@ proc gate::main {argv} {
             fail { incr fail }
             skip { lappend skipped $name }
         }
+    }
+    if {[llength $left]} {
+        incr fail
     }
     set tail ""
     if {[llength $skipped]} { set tail " ([join $skipped {, }])" }
