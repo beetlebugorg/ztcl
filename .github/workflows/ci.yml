@@ -14,13 +14,13 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels the run of its old commit. Runs
-# on main do not cancel each other: each one completes and saves the Zig
-# cache. A scheduled or manual run has a group of its own, so a push to
+# A new push cancels the run of the old commit, on a pull request and on
+# main, so that a series of merges runs CI once, for the last one. The
+# run of the last commit saves the Zig cache. A scheduled or manual run has a group of its own, so a push to
 # main does not cancel the full run while it waits.
 concurrency:
   group: ci-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'full' || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 env:
   ZIG_VERSION: "0.17.0"
