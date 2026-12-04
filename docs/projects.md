@@ -146,6 +146,7 @@ requires {}
 | `main` | The first script of a tool or an app. |
 | `files` | The files and folders of the program. |
 | `allow` | The capabilities of the program, with the names of `--allow`. |
+| `read_only` | The host folders, as absolute paths, that `file` and channels read, and nothing else, as with `--read-only` ([Limits](limits.md#read-only-folders)). An app or a tool. |
 | `tests` | The folder of the tests. |
 | `requires` | The dependencies: an import path and its version. |
 

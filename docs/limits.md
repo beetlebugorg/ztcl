@@ -56,7 +56,7 @@ The default interpreter has no command that reaches the host. `puts` writes to a
 | `package` | `package require` of Tcl packages | |
 | `interp` | `interp create` and child interpreters | A child never has more capabilities than its parent. |
 | `clock` | `clock`, `time`, `timerate` | The time and the zone data come from a callback. |
-| `channels`, `file` | `open`, `read`, `gets`, `file`, `glob`, and the other channel commands | The real paths of the host, as in tclsh, with symlinks followed. With `--root DIR`, one root folder that `..` and symlinks cannot leave. An embedder gets the root folder unless it turns on host mode. |
+| `channels`, `file` | `open`, `read`, `gets`, `file`, `glob`, and the other channel commands | The real paths of the host, as in tclsh, with symlinks followed. With `--root DIR`, one root folder that `..` and symlinks cannot leave. With `--read-only A,B`, only the host folders A and B, for reading only (see below). An embedder gets the root folder unless it turns on host mode. |
 | `embedded` | `open` for reading, `source`, `glob`, the queries of `file`, and `zipfs`, on the zip mounts under `//zipfs:/` only | A path outside a mount is the error "permission denied". See [Build a program](build.md). |
 | `event` | `after`, `vwait`, `update`, `fileevent` | The clock comes from a callback. |
 | `socket` | `socket` | A network policy (`--net`): `loopback` (the default), an allowlist of hosts, ranges, and ports, or `any`. |
@@ -79,6 +79,23 @@ The default interpreter has no command that reaches the host. `puts` writes to a
 | `cext` | `load` of Tcl C packages, in a build with `-Dcext` | The code of a package runs with the rights of the process, outside the root folder and each limit. It is not sandboxed. |
 | `meter` | `ztcl::meter`, and `-meter` of `thread::create` and `interp create` | The counts of compute units, time, memory, and I/O of [Metering](metering.md). The counts of time depend on the host, so a script with this capability is not deterministic. |
 | `vm_downgrade` | `-allow-downgrade` of `ztcl::vm image install` and `image fetch` | A release of an image with a counter below the highest that the store has seen. Each program that uses the store then boots the older image. |
+
+### Read-only folders
+
+A monitor reads `/proc` and `/sys` and writes nothing, but `file` in host mode also lets a script write each file of the user. `--read-only` gives `file` and the channels a list of host folders, for reading only:
+
+```sh
+ztcl --allow file,channels --read-only /proc,/sys monitor.tcl
+```
+
+- A path keeps its host form, such as `/proc/self/stat`, and a script reads it as in tclsh: `open`, `read`, `glob`, `file exists`, `file stat`, and `cd`.
+- An open for a write, a delete, a rename, a copy, a new folder or link, and a change of the attributes or the time give `POSIX EACCES {permission denied}`.
+- A path outside each folder is the same error, and `file exists` of it gives 0. The root of the host cannot be a folder of the list.
+- A symlink inside a folder works, such as `/proc/self` or the links of `/sys/class`. A symlink out of the folder, `..` above it, and a link of `/proc` to another folder, such as `/proc/self/root` or `/proc/self/cwd`, are refused. On Linux the kernel checks each open (`openat2` with `RESOLVE_BENEATH` and `RESOLVE_NO_MAGICLINKS`), also when another process changes the tree. macOS follows no symlink in a folder of the list.
+- A child interp and a thread get the same folders. An isolated thread (`-isolate process`) gets none. `file readlink` gives an error.
+- Linux and macOS only. An embedder calls `fsroot.setReadOnly` with the list, in place of `setRoot` or `setHost`.
+
+`--read-only` and `--root` replace each other: the last one on the command line counts.
 
 ### A script names its capabilities
 

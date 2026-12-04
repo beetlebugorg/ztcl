@@ -33,6 +33,7 @@ pub const main =
     \\Capabilities and limits:
     \\  --allow LIST          turn on capabilities, such as file,channels,clock (default: none)
     \\  --root DIR            keep file and channels inside DIR (default: the paths of the host)
+    \\  --read-only A,B       give file and channels the host folders A,B for reading only
     \\  --net POLICY          the network policy of socket (default: loopback)
     \\  --compute N           the compute limit, in compute units
     \\  --mem BYTES           the memory limit
@@ -101,7 +102,7 @@ pub const value_flags = [_][]const u8{
     "--credential-allow", "--keychain-allow",  "--defaults-allow", "--tcl",              "--cwd",
     "--library",          "--repeat",          "--gc",             "--gc-stress",        "--jit-threshold",
     "--jit-tier2-count",  "--jit-dump",        "--jit-stress",     "--jit-stress-alloc", "--iso-handle",
-    "--exe-name",         "--tensor-threads",
+    "--exe-name",         "--tensor-threads",   "--read-only",
 } ++ limitflags.flags;
 
 /// True for `--help` and `-h`.

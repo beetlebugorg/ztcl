@@ -105,7 +105,7 @@ pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, fil
         if (!seen) try entries.append(a, f);
     }
     const allow = try std.mem.join(a, ",", proj.allow);
-    const manifest: bn.Manifest = .{ .scripts = &.{main}, .allow = allow, .tcl = proj.tcl orelse TclVersion.host_default, .net = if (std.mem.eql(u8, net, "loopback")) "" else net };
+    const manifest: bn.Manifest = .{ .scripts = &.{main}, .allow = allow, .read_only = try std.mem.join(a, ",", proj.read_only), .tcl = proj.tcl orelse TclVersion.host_default, .net = if (std.mem.eql(u8, net, "loopback")) "" else net };
     try entries.append(a, .{ .name = bn.manifest_name, .data = try manifest.write(a) });
     const payload = zipwrite.write(a, entries.items, false) catch |e| switch (e) {
         error.TooLarge => return .{ .err = "the files of the project are too large for a payload" },

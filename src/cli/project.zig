@@ -62,6 +62,9 @@ pub const Project = struct {
     allow: []const []const u8 = &.{},
     net: ?[]const u8 = null,
     limits: []const Pair = &.{},
+    /// The host folders that `file` and the channels read, and nothing
+    /// else (`--read-only` of the runner): absolute paths.
+    read_only: []const []const u8 = &.{},
     tests: []const u8 = "tests",
     icon: ?[]const u8 = null,
     targets: []const Target = &.{},
@@ -80,12 +83,12 @@ pub const Result = union(enum) {
 };
 
 /// The keys of format 1 and the kinds that take each one.
-const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, targets, requires, replace, license, @"made-by" };
+const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, targets, requires, replace, license, @"made-by", read_only };
 
 fn kindsOf(k: Key) []const Kind {
     return switch (k) {
         .format, .kind, .tcl, .files, .data, .allow, .tests, .requires, .replace, .@"made-by" => &.{ .app, .tool, .library },
-        .name, .path, .version, .main, .net, .limits, .targets => if (k == .path) &.{ .app, .tool, .library } else &.{ .app, .tool },
+        .name, .path, .version, .main, .net, .limits, .targets, .read_only => if (k == .path) &.{ .app, .tool, .library } else &.{ .app, .tool },
         .provides, .license => &.{.library},
         .id, .icon => &.{.app},
     };
@@ -311,6 +314,11 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
             .data => p.data = try r.list(key, v),
             .allow => p.allow = try r.capabilities(v),
             .net => p.net = v,
+            .read_only => {
+                p.read_only = try r.list(key, v);
+                for (p.read_only) |d| if (d.len == 0 or d[0] != '/' or std.mem.indexOfScalar(u8, d, ',') != null)
+                    return r.fail("bad folder \"{s}\" in read_only: must be an absolute path with no comma", .{d});
+            },
             .limits => {
                 p.limits = try r.dict(key, v);
                 for (p.limits) |l| if (!std.mem.eql(u8, l.key, "compute") and !std.mem.eql(u8, l.key, "mem") and !std.mem.eql(u8, l.key, "threads"))
@@ -460,4 +468,17 @@ test "project: a backslash in braces is text, and out of braces a substitution" 
     try testing.expect(!backslashOutOfBraces("main {a\\b}"));
     try testing.expect(backslashOutOfBraces("main a\\b"));
     try testing.expect(!backslashOutOfBraces("files {{a\\}b} c}"));
+}
+
+test "project: read_only is a list of absolute folders" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const p = switch (try read(arena.allocator(), "format 1\nkind tool\nname a\nmain m.tcl\nread_only {/proc /sys}")) {
+        .ok => |x| x,
+        .err => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(@as(usize, 2), p.read_only.len);
+    try testing.expectEqualStrings("/sys", p.read_only[1]);
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nread_only proc", 5, "bad folder \"proc\" in read_only: must be an absolute path with no comma");
+    try expectErr("format 1\nkind library\nread_only /proc", 3, "the key read_only is not for a project of the kind library");
 }

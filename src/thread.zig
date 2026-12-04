@@ -535,6 +535,9 @@ const Start = struct {
     /// Host mode of the creator: a thread of the level interp gets the
     /// files of the host too, with the current folder of the creator.
     fs_host: bool = false,
+    /// The read-only folders of the creator. The thread copies their
+    /// descriptors at its start, while the creator waits.
+    fs_ro: []const @import("fsroot.zig").Mount = &.{},
     /// The meter of `-meter`, and the units of its budget that the
     /// thread holds. The creator holds a reference until the start ends.
     meter: ?*meter_mod.Meter = null,
@@ -1096,6 +1099,7 @@ fn startOf(it: *Interp) Error!Start {
     // A thread gets no root of `memfs.zig`: its bytes count in the memory
     // of the interpreter of the root.
     if (@import("memfs.zig").isMem(root.fs.fd)) {} else if (comptime fd_os) {
+        st.fs_ro = root.fs.ro;
         if (root.fs.fd >= 0) {
             st.fs_cwd = root.fs.cwd;
             st.fs_path = root.fs.path;
@@ -1153,6 +1157,7 @@ fn setup(w: *Worker, x: *Interp, st: Start) Allocator.Error!void {
             x.fs.cwd = try x.alloc().dupe(u8, st.fs_cwd);
             x.fs.path = try x.alloc().dupe(u8, st.fs_path);
         }
+        x.fs.ro = try @import("fsroot.zig").dupMounts(x.alloc(), st.fs_ro);
     } else if (comptime builtin.os.tag == .windows) {
         if (st.fs_fd >= 0) {
             x.fs.fd = st.fs_fd;

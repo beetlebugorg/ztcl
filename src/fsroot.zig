@@ -19,6 +19,17 @@
 //! last name, with no symlink followed. `fsroot_windows.zig` has the
 //! Windows form.
 //!
+//! Read-only folders (`setReadOnly`, `--read-only` of the runner): the
+//! jail has no root, and a list of host folders, such as /proc and /sys,
+//! keeps the host paths. Each folder is a descriptor. A path below one
+//! opens with `openat2` from that descriptor with RESOLVE_BENEATH and
+//! RESOLVE_NO_MAGICLINKS, so a symlink inside the folder works, and a
+//! symlink out of it, `..`, or a magic link such as /proc/self/root is
+//! refused by the kernel. macOS walks with no symlink, as in the jail.
+//! Each open for a write, each call that needs a parent folder (a
+//! delete, a rename, a new folder or link), and each path outside the
+//! list give EACCES.
+//!
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
@@ -57,6 +68,9 @@ pub const files = supported or (on_free and @import("sys.zig").memfs_on);
 const o_exec: u32 = if (on_mac) 0x40000000 else @bitCast(linux.O{ .PATH = true });
 
 const resolve_flags: u64 = 2 | 4 | 8; // NO_MAGICLINKS, NO_SYMLINKS, BENEATH
+const ro_resolve: u64 = 2 | 8; // NO_MAGICLINKS, BENEATH
+/// The targets of the read-only folders: Linux and macOS.
+const ro_ok = supported and !on_win and !on_wasi;
 const statx_mask = linux.STATX.BASIC_STATS;
 const OpenHow = extern struct { flags: u64, mode: u64, resolve: u64 };
 
@@ -73,7 +87,14 @@ pub const State = struct {
     /// Host mode: real paths of the host, with no root and no jail, as in
     /// tclsh. `cwd` is then an absolute path of the host.
     host: bool = false,
+    /// The read-only folders, longest name first, or none. With a list
+    /// there is no root: `fd` is -1 and `host` is false.
+    ro: []const Mount = &.{},
 };
+
+/// A read-only folder: its host path with no leading `/`, and its
+/// descriptor.
+pub const Mount = struct { name: []const u8, fd: i32 };
 
 /// Turns on host mode: the file commands use the real paths of the host
 /// and follow symlinks, as tclsh does. The current folder starts as the
@@ -200,11 +221,108 @@ pub fn shown(it: *Interp, rel: []const u8) Error![]const u8 {
     return std.fmt.allocPrint(it.alloc(), "/{s}", .{rel});
 }
 
+/// Gives `file` and the channels the host folders `paths`, for reading
+/// only, at their host paths. The folders replace a root and host mode.
+/// Each path must be absolute. Linux and macOS only.
+pub fn setReadOnly(it: *Interp, paths: []const []const u8) !void {
+    if (comptime on_win or on_wasi or !supported) return error.BadRoot;
+    const a = it.alloc();
+    var list: std.ArrayList(Mount) = .empty;
+    errdefer for (list.items) |m| sys.close(m.fd);
+    for (paths) |raw| {
+        if (raw.len == 0 or raw[0] != '/') return error.BadRoot;
+        const full = (try joinPosix(a, "/", raw)) orelse return error.BadRoot;
+        const name = std.mem.trimStart(u8, full, "/");
+        // The root of the host would be no limit.
+        if (name.len == 0) return error.BadRoot;
+        const z = try a.dupeSentinel(u8, full, 0);
+        const rc = if (comptime on_mac)
+            linux.openat(linux.AT.FDCWD, z, searchFlags(), 0)
+        else
+            linux.openat(linux.AT.FDCWD, z, .{ .DIRECTORY = true, .CLOEXEC = true, .PATH = true }, 0);
+        if (linux.errno(rc) != .SUCCESS) return error.BadRoot;
+        try list.append(a, .{ .name = try a.dupe(u8, name), .fd = @intCast(rc) });
+    }
+    std.mem.sort(Mount, list.items, {}, longerFirst);
+    if (it.fs.fd >= 0) sys.close(it.fs.fd);
+    for (it.fs.ro) |m| sys.close(m.fd);
+    it.fs.fd = -1;
+    it.fs.host = false;
+    it.fs.cwd = "";
+    it.fs.path = "";
+    it.fs.ro = list.items;
+}
+
+fn longerFirst(_: void, x: Mount, y: Mount) bool {
+    return x.name.len > y.name.len;
+}
+
+/// The read-only folder of a normal path and the path below it, or null
+/// for a path outside each folder.
+fn mountOf(it: *const Interp, rel: []const u8) ?struct { fd: i32, rest: []const u8 } {
+    for (it.fs.ro) |m| {
+        if (std.mem.eql(u8, rel, m.name)) return .{ .fd = m.fd, .rest = "" };
+        if (rel.len > m.name.len and rel[m.name.len] == '/' and std.mem.startsWith(u8, rel, m.name))
+            return .{ .fd = m.fd, .rest = rel[m.name.len + 1 ..] };
+    }
+    return null;
+}
+
+/// Opens a path of a read-only folder: for reading only, beneath the
+/// folder, with the symlinks inside it.
+fn roOpen(it: *Interp, rel: []const u8, flags: sys.OpenFlags, mode: u32) Error!OpenResult {
+    if (flags.access != .read or flags.create or flags.truncate or flags.append or flags.exclusive) return .{ .err = .ACCES };
+    const m = mountOf(it, rel) orelse return .{ .err = .ACCES };
+    if (comptime on_mac or on_android) return switch (walk(m.fd, m.rest, flags, mode)) {
+        .fd => |fd| .{ .fd = fd },
+        .err => |e| .{ .err = e },
+    };
+    const z = try it.alloc().dupeSentinel(u8, if (m.rest.len == 0) "." else m.rest, 0);
+    var how: OpenHow = .{ .flags = @as(u32, @bitCast(hostFlags(flags))), .mode = 0, .resolve = ro_resolve };
+    const rc = linux.syscall4(.openat2, @as(usize, @bitCast(@as(isize, m.fd))), @intFromPtr(z.ptr), @intFromPtr(&how), @sizeOf(OpenHow));
+    const e = linux.errno(rc);
+    if (e != .SUCCESS) return .{ .err = e };
+    return .{ .fd = @intCast(rc) };
+}
+
+/// The data of a path of a read-only folder. `follow` follows a symlink
+/// inside the folder: the open itself, beneath the folder. With no
+/// `follow` the parent opens beneath the folder, and the stat follows
+/// no link.
+fn roStat(it: *Interp, rel: []const u8, follow: bool) Error!StatResult {
+    const m = mountOf(it, rel) orelse return .{ .err = .ACCES };
+    const whole = follow or m.rest.len == 0;
+    // The parent of `rel` is in the folder: `rest` is not empty.
+    const c = if (whole) rel.len else std.mem.lastIndexOfScalar(u8, rel, '/').?;
+    const base = if (whole) "" else rel[c + 1 ..];
+    if (!whole and badName(base)) return .{ .err = .ACCES };
+    const fd = switch (try roOpen(it, rel[0..c], .{ .directory = !whole, .path_only = true }, 0)) {
+        .fd => |x| x,
+        .err => |e| return .{ .err = e },
+    };
+    defer _ = linux.close(fd);
+    const z = try it.alloc().dupeSentinel(u8, base, 0);
+    if (comptime on_mac) {
+        var st: std.c.Stat = undefined;
+        const src = if (base.len == 0) linux.statFd(fd, &st) else linux.statAt(fd, z, &st);
+        const se = linux.errno(src);
+        if (se != .SUCCESS) return .{ .err = se };
+        return .{ .ok = macInfo(st) };
+    }
+    var st: linux.Statx = undefined;
+    const rc = linux.statx(fd, z, if (base.len == 0) 0x1000 else 0x100, statx_mask, &st);
+    const e = linux.errno(rc);
+    if (e != .SUCCESS) return .{ .err = e };
+    return .{ .ok = statxInfo(st) };
+}
+
 /// Opens the root. The runner calls it. Later paths stay below it.
 pub fn setRoot(it: *Interp, path: []const u8) !void {
     // A root ends host mode, and the current folder is the root.
     it.fs.host = false;
     it.fs.cwd = "";
+    for (it.fs.ro) |m| sys.close(m.fd);
+    it.fs.ro = &.{};
     if (comptime on_win) return win.setRoot(it, path);
     if (comptime on_wasi) return wfs.setRoot(it, path);
     if (comptime !supported) return error.BadRoot;
@@ -380,6 +498,7 @@ pub const OpenResult = union(enum) { fd: i32, err: sys.Errno };
 pub fn openRel(it: *Interp, rel: []const u8, flags: sys.OpenFlags, mode: u32) Error!OpenResult {
     if (inMem(it)) return memfs.openRel(it, rel, flags);
     if (it.fs.host) return hostOpen(it, rel, flags, mode);
+    if (comptime ro_ok) if (it.fs.ro.len > 0) return roOpen(it, rel, flags, mode);
     if (comptime on_win) return win.openRel(it, rel, flags, mode);
     if (comptime on_wasi) return wfs.openRel(it, rel, flags, mode);
     // With no jail for this target, each open is an error.
@@ -430,6 +549,9 @@ pub fn parentOf(it: *Interp, rel: []const u8) Error!ParentResult {
         // descriptor and a name, and a close of AT_FDCWD has no effect.
         return .{ .ok = .{ .fd = linux.AT.FDCWD, .base = try it.alloc().dupeSentinel(u8, rel, 0) } };
     }
+    // Each caller of a parent writes or makes a link: a read-only folder
+    // has none.
+    if (comptime ro_ok) if (it.fs.ro.len > 0) return .{ .err = .ACCES };
     if (comptime on_win) if (!inMem(it)) return win.parentOf(it, rel);
     const cut = std.mem.lastIndexOfScalar(u8, rel, '/');
     const dir = if (cut) |c| rel[0..c] else "";
@@ -513,7 +635,7 @@ pub fn lstat(it: *Interp, rel: []const u8) Error!StatResult {
 }
 
 fn statHost(it: *Interp, rel: []const u8) Error!StatResult {
-    return statOf(it, rel, it.fs.host);
+    return statOf(it, rel, it.fs.host or it.fs.ro.len > 0);
 }
 
 fn lstatHost(it: *Interp, rel: []const u8) Error!StatResult {
@@ -531,6 +653,7 @@ fn statOf(it: *Interp, rel: []const u8, follow: bool) Error!StatResult {
     if (inMem(it)) return memfs.stat(it, rel);
     if (comptime on_free) return .{ .err = .NOSYS };
     if (it.fs.host and comptime on_win) return win.hostStat(it, rel);
+    if (comptime ro_ok) if (it.fs.ro.len > 0) return roStat(it, rel, follow);
     if (comptime on_win) return win.stat(it, rel);
     if (comptime on_wasi) return wfs.stat(it, rel);
     if (comptime on_mac) {
@@ -646,6 +769,21 @@ pub fn shareRoot(it: *const Interp, child: *Interp) std.mem.Allocator.Error!void
         const rc = linux.fcntl(it.fs.fd, linux.F.DUPFD_CLOEXEC, 3);
         if (linux.errno(rc) == .SUCCESS) child.fs.fd = @intCast(rc);
     }
+    child.fs.ro = try dupMounts(child.alloc(), it.fs.ro);
+}
+
+/// Copies of the read-only folders, each with its own descriptor. A
+/// folder whose descriptor cannot be copied is left out.
+pub fn dupMounts(a: std.mem.Allocator, ro: []const Mount) std.mem.Allocator.Error![]const Mount {
+    if (comptime on_win or on_wasi or !supported) return &.{};
+    if (ro.len == 0) return &.{};
+    var out: std.ArrayList(Mount) = .empty;
+    for (ro) |m| {
+        const rc = linux.fcntl(m.fd, linux.F.DUPFD_CLOEXEC, 3);
+        if (linux.errno(rc) != .SUCCESS) continue;
+        try out.append(a, .{ .name = try a.dupe(u8, m.name), .fd = @intCast(rc) });
+    }
+    return out.items;
 }
 
 /// Deletes the last name of a parent. Gives null or the error.

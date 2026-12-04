@@ -2014,7 +2014,7 @@ pub const Interp = struct {
 
     /// True when the file capabilities have a root folder or host mode.
     pub fn fs_ok(it: *const Interp) bool {
-        return it.fs.fd >= 0 or it.fs.host;
+        return it.fs.fd >= 0 or it.fs.host or it.fs.ro.len > 0;
     }
 
     pub fn deinit(it: *Interp) void {
@@ -2043,6 +2043,7 @@ pub const Interp = struct {
         if (cext_mod.drop_hook) |f| f(it);
         if (comptime fs_supported) {
             if (it.fs.fd >= 0) @import("sys.zig").close(it.fs.fd);
+            for (it.fs.ro) |m| @import("sys.zig").close(m.fd);
         } else if (@import("memfs.zig").isMem(it.fs.fd)) @import("memfs.zig").close(it.fs.fd);
         it.freeCaches();
         it.gc_roots.deinit(it.heap.backing);

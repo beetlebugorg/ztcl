@@ -27,6 +27,7 @@ A subcommand prints its own usage: ztcl SUBCOMMAND --help
 Capabilities and limits:
   --allow LIST          turn on capabilities, such as file,channels,clock (default: none)
   --root DIR            keep file and channels inside DIR (default: the paths of the host)
+  --read-only A,B       give file and channels the host folders A,B for reading only
   --net POLICY          the network policy of socket (default: loopback)
   --compute N           the compute limit, in compute units
   --mem BYTES           the memory limit
@@ -122,7 +123,7 @@ error with the stack and the locals, the probes, and the records.
 Make one program file from scripts. See [Build a program](build.md).
 
 ```text
-usage: ztcl build ?--target T? ?--runtime FILE? ?--allow LIST? ?--root PATH? ?--no-jit? ?--aot? ?--threads N ...?
+usage: ztcl build ?--target T? ?--runtime FILE? ?--allow LIST? ?--root PATH? ?--read-only A,B? ?--no-jit? ?--aot? ?--threads N ...?
                   [--tcl 8.6] [--compress] [--embed PATH]... -o OUT script.tcl...
        ztcl build [--target T] [--aot]         in the folder of a project: build/NAME from ztcl.project
        ztcl build --strip [--keep LIST] [--drop-module LIST] [--trust-scan] [--check] [--profile]

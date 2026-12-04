@@ -245,6 +245,8 @@ pub const Manifest = struct {
     scripts: []const []const u8 = &.{},
     allow: []const u8 = "",
     root: ?[]const u8 = null,
+    /// The read-only host folders, joined by commas (`--read-only`).
+    read_only: []const u8 = "",
     /// The JIT is on unless the manifest has `jit off`.
     jit: bool = true,
     /// The Tcl release of the program: `tcl 8.6` in the manifest, or
@@ -263,6 +265,7 @@ pub const Manifest = struct {
         for (m.scripts) |s| try out.print(a, "script {s}\n", .{s});
         if (m.allow.len > 0) try out.print(a, "allow {s}\n", .{m.allow});
         if (m.root) |r| try out.print(a, "root {s}\n", .{r});
+        if (m.read_only.len > 0) try out.print(a, "read_only {s}\n", .{m.read_only});
         if (!m.jit) try out.appendSlice(a, "jit off\n");
         if (m.tcl != TclVersion.host_default) try out.print(a, "tcl {s}\n", .{m.tcl.version()});
         if (m.limits.len > 0) try out.print(a, "limits {s}\n", .{m.limits});
@@ -282,6 +285,7 @@ pub const Manifest = struct {
             if (std.mem.eql(u8, key, "script")) try scripts.append(a, val);
             if (std.mem.eql(u8, key, "allow")) m.allow = val;
             if (std.mem.eql(u8, key, "root")) m.root = val;
+            if (std.mem.eql(u8, key, "read_only")) m.read_only = val;
             if (std.mem.eql(u8, key, "jit")) m.jit = !std.mem.eql(u8, val, "off");
             if (std.mem.eql(u8, key, "tcl")) m.tcl = TclVersion.parse(val) orelse m.tcl;
             if (std.mem.eql(u8, key, "limits")) m.limits = val;
@@ -332,6 +336,7 @@ pub fn describeProgram(a: Allocator, bin: []const u8) DescribeError![]u8 {
     var out: std.ArrayList(u8) = .empty;
     try out.print(a, "tcl {s}\nallow {s}\njit {s}\n", .{ m.tcl.version(), if (m.allow.len > 0) m.allow else "(none)", if (m.jit) "on" else "off" });
     if (m.root) |r| try out.print(a, "root {s}\n", .{r});
+    if (m.read_only.len > 0) try out.print(a, "read_only {s}\n", .{m.read_only});
     for (m.scripts) |s| try out.print(a, "script {s}\n", .{s});
     return out.items;
 }

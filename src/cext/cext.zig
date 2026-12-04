@@ -359,7 +359,7 @@ test "cext: the bridge keeps the kind of a value" {
 fn hostPath(it: *Interp, file: []const u8) Error![:0]const u8 {
     if (it.fs.host) {
         if (try fsroot.normal(it, file)) |p| return it.alloc().dupeSentinel(u8, p, 0);
-    } else if (it.fs.fd >= 0) {
+    } else if (it.fs.fd >= 0 or it.fs.ro.len > 0) {
         return it.fail("couldn't load file \"{s}\": load needs the host mode of the file capability", .{file});
     }
     return it.alloc().dupeSentinel(u8, file, 0);

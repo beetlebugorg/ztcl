@@ -848,7 +848,12 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     it.event_host = h.event;
     if (comptime chan_ok) tcl.sys.ignorePipeSignal();
     if (comptime chan_ok) {
-        if (m.root) |r| {
+        if (m.read_only.len > 0) {
+            var dirs: std.ArrayList([]const u8) = .empty;
+            var parts = std.mem.tokenizeScalar(u8, m.read_only, ',');
+            while (parts.next()) |d| try dirs.append(arena, d);
+            try tcl.fsroot.setReadOnly(&it, dirs.items);
+        } else if (m.root) |r| {
             try tcl.fsroot.setRoot(&it, r);
         } else if (bits & @backingInt(tcl.interp.Capability.file) != 0) {
             // A program gets host mode (#122), as the `ztcl` runner does.
@@ -1724,6 +1729,18 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             };
             continue;
         }
+        if (std.mem.eql(u8, arg, "--read-only") and i + 1 < args.len) {
+            i += 1;
+            var dirs: std.ArrayList([]const u8) = .empty;
+            var it_dirs = std.mem.tokenizeScalar(u8, args[i], ',');
+            while (it_dirs.next()) |d| try dirs.append(arena, d);
+            tcl.fsroot.setReadOnly(&it, dirs.items) catch {
+                try out.print("cannot open the read-only folders \"{s}\": each must be an absolute path of a folder, on Linux or macOS\n", .{args[i]});
+                out.flush() catch {};
+                host.exit(2);
+            };
+            continue;
+        }
         if (std.mem.eql(u8, arg, "--allow") and i + 1 < args.len) {
             i += 1;
             const bits = tcl.interp.Capability.parse(args[i]) orelse {
@@ -1995,7 +2012,7 @@ fn allowCaps(it: *tcl.Interp, h: *const Host, bits: u32, root: ?[]const u8) !voi
     // The files of the host, as in tclsh, unless --root came first. A
     // --root after this turns the jail on.
     const fs_bits = @backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels);
-    if (root == null and bits & fs_bits != 0 and !it.fs.host) tcl.fsroot.setHost(it) catch {};
+    if (root == null and bits & fs_bits != 0 and !it.fs.host and it.fs.ro.len == 0) tcl.fsroot.setHost(it) catch {};
 }
 
 /// The question of the consent of the user (`consent.zig`) on the
