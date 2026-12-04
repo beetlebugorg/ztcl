@@ -97,7 +97,10 @@ const Handle = struct {
 /// The handles of all memory file systems, by descriptor. A thread of
 /// the host can close a descriptor, so a lock guards the table.
 var lock: std.atomic.Mutex = .unlocked;
-var table: std.ArrayList(?Handle) = .empty;
+var table: [max_handles]?Handle = @splat(null);
+/// The descriptors of all the file systems in memory at one time. An
+/// open past it fails with ENOSPC.
+const max_handles = 1024;
 
 fn acquire() void {
     while (!lock.tryLock()) std.atomic.spinLoopHint();
@@ -106,18 +109,17 @@ fn acquire() void {
 fn handleOf(fd: i32) ?*Handle {
     if (!isMem(fd)) return null;
     const i: usize = @intCast(fd - fd_base);
-    if (i >= table.items.len) return null;
-    if (table.items[i]) |*h| return h;
+    if (i >= table.len) return null;
+    if (table[i]) |*h| return h;
     return null;
 }
 
 fn addHandle(h: Handle) ?i32 {
-    for (table.items, 0..) |*slot, i| if (slot.* == null) {
+    for (&table, 0..) |*slot, i| if (slot.* == null) {
         slot.* = h;
         return fd_base + @as(i32, @intCast(i));
     };
-    table.append(std.heap.page_allocator, h) catch return null;
-    return fd_base + @as(i32, @intCast(table.items.len - 1));
+    return null;
 }
 
 /// A new descriptor of a handle, counted in its node and file system.
@@ -220,8 +222,8 @@ const Changes = struct {
         c.fs = fs;
         var buf: [max_path]u8 = undefined;
         const p = pathOf(n, &buf);
-        const copy = std.heap.page_allocator.dupe(u8, p) catch return;
-        c.paths.append(std.heap.page_allocator, copy) catch std.heap.page_allocator.free(copy);
+        const copy = fs.gpa.dupe(u8, p) catch return;
+        c.paths.append(fs.gpa, copy) catch fs.gpa.free(copy);
     }
 
     /// Each node of the subtree of `n`.
@@ -231,11 +233,12 @@ const Changes = struct {
     }
 
     fn report(c: *Changes) void {
-        defer {
-            for (c.paths.items) |p| std.heap.page_allocator.free(p);
-            c.paths.deinit(std.heap.page_allocator);
-        }
+        // With no file system, `add` kept no path.
         const fs = c.fs orelse return;
+        defer {
+            for (c.paths.items) |p| fs.gpa.free(p);
+            c.paths.deinit(fs.gpa);
+        }
         const f = fs.hooks.changed orelse return;
         for (c.paths.items) |p| f(fs.hooks.ctx, p);
     }
@@ -460,7 +463,7 @@ pub fn close(fd: i32) void {
     const fs = h.fs;
     const node = h.node;
     if (h.dirty and node.linked) ch.add(fs, node);
-    table.items[@intCast(fd - fd_base)] = null;
+    table[@intCast(fd - fd_base)] = null;
     node.opens -= 1;
     if (!node.linked and node.opens == 0 and node.parent == null and node != fs.root) freeTree(fs, node);
     fs.refs -= 1;

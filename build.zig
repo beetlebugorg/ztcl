@@ -25,6 +25,13 @@ pub fn build(b: *std.Build) void {
     const gc_options = b.addOptions();
     // The options of libztcl: the same values, with `cext` on.
     const lib_options = b.addOptions();
+    // `-Dmemfs=true` gives a wasm32-freestanding build the file and
+    // channel commands on a root folder in memory (src/memfs.zig), for an
+    // embedder that mounts one, such as the web build of ztk. The other
+    // freestanding builds have no files, and stay small.
+    const memfs_on = b.option(bool, "memfs", "Give wasm32-freestanding the files and channels of a root folder in memory") orelse false;
+    gc_options.addOption(bool, "memfs", memfs_on);
+    lib_options.addOption(bool, "memfs", memfs_on);
     // `-Dtzdata=false` leaves the IANA zone data out of the runner and
     // libztcl (src/winzone.zig): the zones of Windows, and on Linux and
     // macOS the names that the zoneinfo of the system lacks.
