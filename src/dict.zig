@@ -224,7 +224,18 @@ fn readPairs(it: *Interp, v: Value) Error![]const Value {
     if (v == .str and v.str.len > 0) {
         if (try it.list_cache.find(it, v.str, pairs_salt, makePairs)) |p| return p;
     }
-    return pairs(it, v);
+    const p = try pairs(it, v);
+    // A list with unique keys is its own dict form, so the mark of a
+    // dict does not change it, and another holder of the list sees the
+    // same value. The next read then uses its items and its hash table
+    // with no new pairs (ztcl#1448). A list with a key that comes twice
+    // gets no mark.
+    if (v == .list and v.list.len > 0 and p.len == v.list.len) {
+        const obj = v.list.obj;
+        obj.dict_len = v.list.len;
+        obj.index = null;
+    }
+    return p;
 }
 
 /// The salt of the entries of the parse cache that hold the pairs of a
