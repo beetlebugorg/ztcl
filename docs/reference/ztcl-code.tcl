@@ -8,8 +8,9 @@ command ztcl::code {
     flags {--allow file,channels,exec,socket}
     setup {
         package require ztcl::code
-        # A folder with three files, outside a git tree.
-        set dir /tmp/ztcl-ref-code-[pid]
+        # A folder with three files, outside a git tree. It is in the
+        # folder of the example, which the runner deletes.
+        set dir [file join [pwd] code-ref]
         file delete -force $dir
         file mkdir $dir
         cd $dir
