@@ -35,6 +35,7 @@ pub inline fn vaList(ap: *VaArg) *va.VaList {
 
 pub const va = @import("va.zig");
 const value = @import("../value.zig");
+const bigint = @import("../bigint.zig");
 
 const gpa = std.heap.c_allocator;
 
@@ -416,13 +417,42 @@ pub fn charCount(s: []const u8) usize {
     return n;
 }
 
-/// Sets the result to "expected WHAT but got "TEXT"" and gives ERROR.
+/// Sets the result to "expected WHAT but got "TEXT"", the error code to
+/// TCL VALUE NUMBER, and gives ERROR.
 pub fn expected(interp: ?*Interp, what: []const u8, o: *Obj) c_int {
+    return expectedCode(interp, what, o, "NUMBER");
+}
+
+/// `expected` with the error code TCL VALUE KIND. Tcl 8.6 gives INTEGER
+/// for a double where it wants an integer, and NUMBER for text it cannot
+/// parse.
+fn expectedCode(interp: ?*Interp, what: []const u8, o: *Obj, kind: []const u8) c_int {
     if (interp) |ip| {
         var out: std.ArrayList(u8) = .empty;
         defer out.deinit(gpa);
         out.print(gpa, "expected {s} but got \"{s}\"", .{ what, text(o) }) catch panicText("out of memory");
         setResultText(ip, out.items);
+        setCodeWords(ip, &.{ "TCL", "VALUE", kind });
+    }
+    return ERROR;
+}
+
+/// Sets the error code to the list of `words`, as Tcl_SetErrorCode does.
+pub fn setCodeWords(ip: *Interp, words: []const []const u8) void {
+    const l = Tcl_NewListObj(0, null);
+    for (words) |w| _ = Tcl_ListObjAppendElement(null, l, Tcl_NewStringObj(w.ptr, @intCast(w.len)));
+    incr(l);
+    if (ip.err_code) |old| decr(old);
+    ip.err_code = l;
+}
+
+const too_large = "integer value too large to represent";
+
+/// The error of Tcl for an integer out of the range of the C type.
+fn overflow(interp: ?*Interp) c_int {
+    if (interp) |ip| {
+        setResultText(ip, too_large);
+        setCodeWords(ip, &.{ "ARITH", "IOVERFLOW", too_large });
     }
     return ERROR;
 }
@@ -441,21 +471,26 @@ pub fn Tcl_GetWideIntFromObj(interp: ?*Interp, o: *Obj, out: *i64) callconv(.c) 
         out.* = o.rep.wide;
         return OK;
     }
-    if (o.typePtr == &double_type) return expected(interp, "integer", o);
-    const w = value.parseInt(text(o)) orelse return expected(interp, "integer", o);
+    if (o.typePtr == &double_type) return expectedCode(interp, "integer", o, "INTEGER");
+    const w = value.parseInt(text(o)) orelse {
+        if (bigint.isIntegerText(text(o))) return overflow(interp);
+        return expected(interp, "integer", o);
+    };
     shimmer(o, intType(w), .{ .wide = w });
     out.* = w;
     return OK;
 }
 
+/// Tcl 8.6 gives TCL VALUE INTEGER here for each value that is no
+/// integer, text or double, and ARITH IOVERFLOW out of the range.
 pub fn Tcl_GetIntFromObj(interp: ?*Interp, o: *Obj, out: *c_int) callconv(.c) c_int {
     var w: i64 = 0;
-    if (Tcl_GetWideIntFromObj(interp, o, &w) != OK) return ERROR;
-    // Tcl accepts a value up to the range of an unsigned int and wraps it.
-    if (w < -0xFFFFFFFF or w > 0xFFFFFFFF) {
-        if (interp) |ip| setResultText(ip, "integer value too large to represent");
-        return ERROR;
+    if (Tcl_GetWideIntFromObj(null, o, &w) != OK) {
+        if (o.typePtr != &double_type and bigint.isIntegerText(text(o))) return overflow(interp);
+        return expectedCode(interp, "integer", o, "INTEGER");
     }
+    // Tcl accepts a value up to the range of an unsigned int and wraps it.
+    if (w < -0xFFFFFFFF or w > 0xFFFFFFFF) return overflow(interp);
     out.* = @bitCast(@as(u32, @truncate(@as(u64, @bitCast(w)))));
     return OK;
 }

@@ -236,6 +236,42 @@ test "a string shimmers to an int and keeps its text" {
     try testing.expectEqual(2.5, d);
 }
 
+test "the getters of numbers give the error codes of Tcl 8.6" {
+    var ip: Interp = .{};
+    defer Tcl_ResetResult(&ip);
+    const Case = struct { []const u8, []const u8, []const u8 };
+    const cases = [_]Case{
+        // The getter, the word, and the error code.
+        .{ "int", "abc", "TCL VALUE INTEGER" },
+        .{ "int", "1.5", "TCL VALUE INTEGER" },
+        .{ "int", "4294967296", "ARITH IOVERFLOW {integer value too large to represent}" },
+        .{ "int", "99999999999999999999", "ARITH IOVERFLOW {integer value too large to represent}" },
+        .{ "wide", "abc", "TCL VALUE NUMBER" },
+        .{ "wide", "99999999999999999999", "ARITH IOVERFLOW {integer value too large to represent}" },
+        .{ "double", "abc", "TCL VALUE NUMBER" },
+        .{ "boolean", "o", "TCL VALUE NUMBER" },
+    };
+    for (cases) |c| {
+        const o = Tcl_NewStringObj(c[1].ptr, @intCast(c[1].len));
+        incr(o);
+        defer decr(o);
+        Tcl_ResetResult(&ip);
+        var i: c_int = 0;
+        var w: i64 = 0;
+        var d: f64 = 0;
+        const code = if (std.mem.eql(u8, c[0], "int")) Tcl_GetIntFromObj(&ip, o, &i) else if (std.mem.eql(u8, c[0], "wide")) Tcl_GetWideIntFromObj(&ip, o, &w) else if (std.mem.eql(u8, c[0], "double")) Tcl_GetDoubleFromObj(&ip, o, &d) else Tcl_GetBooleanFromObj(&ip, o, &i);
+        try testing.expectEqual(ERROR, code);
+        try testing.expectEqualStrings(c[2], std.mem.span(Tcl_GetString(ip.err_code.?)));
+    }
+    // A double where an integer is wanted.
+    const d = Tcl_NewDoubleObj(1.5);
+    incr(d);
+    defer decr(d);
+    var w: i64 = 0;
+    try testing.expectEqual(ERROR, Tcl_GetWideIntFromObj(&ip, d, &w));
+    try testing.expectEqualStrings("TCL VALUE INTEGER", std.mem.span(Tcl_GetString(ip.err_code.?)));
+}
+
 test "booleans take the words of Tcl" {
     var ip: Interp = .{};
     defer Tcl_ResetResult(&ip);
