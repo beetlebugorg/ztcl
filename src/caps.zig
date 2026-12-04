@@ -136,6 +136,12 @@ pub const Capability = enum(u32) {
     /// `tui::`: widgets of Tk drawn in a terminal (docs/modules/tui.md).
     /// The commands read the keys and write the terminal of the process.
     tui = 134217728,
+    /// `ztcl::sysinfo`: the numbers of the host, read only: the
+    /// processors, the memory, the processes, the disks, the network, the
+    /// GPUs, and the battery (docs/modules/sysinfo.md). The values depend
+    /// on the host, and the list of processes shows the names and the
+    /// command lines of the other programs of the user.
+    sysinfo = 268435456,
 
     /// The bits of a list of names such as "package,interp".
     pub fn parse(text: []const u8) ?u32 {
