@@ -295,8 +295,10 @@ fn outFd(c: *const Channel) i32 {
 fn settle(it: *Interp, c: *Channel) void {
     if (!c.connecting or !c.blocking) return;
     if (c.dns_job != null) {
+        // A signal can end the wait early (EINTR): the job is done only
+        // when its pipe is ready.
         var r = [_]sys.Want{.{ .fd = c.fd, .read = true }};
-        sys.poll(it.alloc(), &r, -1);
+        while (!r[0].can_read) sys.poll(it.alloc(), &r, -1);
         @import("sock.zig").finishLookup(it, c);
         if (!c.connecting) return;
     }
