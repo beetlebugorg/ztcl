@@ -9,7 +9,8 @@
 #   --logs DIR      the folder of the logs (default: gate-logs in the tree)
 #   --list          print the name and the command of each check, and stop
 #   --only A,B,...  run only these checks
-#   --skip A,B,...  do not run these checks
+#   --skip A,B,...  do not run these checks, nor the checks that use
+#                   their output, such as wasi-smoke for wasi
 #   --cap SIZE      the memory cap of a heavy step (default 8G; `none` for no cap)
 #   --python PATH   the Python of the site build, with markdown-it-py
 #                   (default python3)
@@ -187,6 +188,41 @@ proc gate::checks {} {
     }]
 }
 
+# The checks that run a file that another check makes, and the checks
+# that make it. When one of these is skipped, the check is skipped too:
+# it would test a file of an older run, or no file (ztcl#1434). `build`
+# is not here: the checks after it use the runner that a tree has.
+proc gate::uses {name} {
+    set uses {
+        wasi-smoke      wasi
+        suite-8.6       suite-runner
+        suite-8.6-jit   suite-runner
+        suite-9.1       suite-runner
+        suite-nojit     suite-runner
+        suite-9.1-jit   suite-runner
+        suite-check-8.6 {suite-8.6 suite-8.6-jit}
+        suite-check-9.1 {suite-9.1 suite-9.1-jit}
+        jit-diff        build-safe
+        jit-perf        build-fast
+        wasm-budget     wasm
+        wasm-smoke      wasm
+        wasm-host       wasm
+        wasm-web        wasm
+        wasm-shell      wasm
+        wasm-typeset    wasm
+        web-api         wasm
+        web-groups      wasm
+        web-demos       wasm
+        wasm-threads    wasm
+        wasm-threads-browser wasm
+        npm             wasm
+        docs-live       site
+        pe-imports      windows
+    }
+    if {[dict exists $uses $name]} { return [dict get $uses $name] }
+    return {}
+}
+
 # Gives the reason of a skip, or "" when the machine has what a check
 # needs.
 proc gate::missing {need} {
@@ -315,6 +351,19 @@ proc gate::lastLine {path} {
     return [string range $last 0 69]
 }
 
+# True when the check `name` is skipped in this run: by --skip, by a
+# need of the machine, or through a check whose output it uses.
+proc gate::skipped {name} {
+    variable skip
+    variable results
+    if {$name in $skip} { return 1 }
+    if {[dict exists $results $name] && [dict get $results $name] eq "skip"} { return 1 }
+    foreach u [uses $name] {
+        if {[skipped $u]} { return 1 }
+    }
+    return 0
+}
+
 proc gate::run {name need command} {
     variable logs
     variable python
@@ -324,9 +373,15 @@ proc gate::run {name need command} {
     # A check can need several things: the first that is missing names
     # the skip.
     set why ""
+    foreach u [uses $name] {
+        if {[skipped $u]} {
+            set why "uses the output of $u, which was skipped"
+            break
+        }
+    }
     foreach n $need {
-        set why [missing $n]
         if {$why ne ""} break
+        set why [missing $n]
     }
     if {$why ne ""} {
         puts [format "skip  %-16s %s" $name $why]
