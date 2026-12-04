@@ -402,7 +402,7 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
                 // A thread waits for a message while another thread can
                 // send one.
                 if (src) |x| if (thread.canWake(x)) {
-                    try thread.block(x, thread.slice_ns);
+                    try thread.blockIdle(x, thread.slice_ns);
                     continue;
                 };
                 return false;
