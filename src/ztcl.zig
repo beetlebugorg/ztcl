@@ -174,6 +174,7 @@ test {
     _ = interp;
     _ = chan;
     _ = expr;
+    _ = filecmd;
     _ = noise;
     _ = point;
     _ = wasm_out;

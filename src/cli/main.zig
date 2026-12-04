@@ -1360,7 +1360,10 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         // Each program of `exec` gets the environment of the runner.
         code_env = try envPairs(arena, init.environ_map);
         tclsh_name = true;
-        tclsh_exe = args[0];
+        // Tcl gives the name with "/" on Windows too (#1439).
+        const exe = try arena.dupe(u8, args[0]);
+        if (builtin.os.tag == .windows) std.mem.replaceScalar(u8, exe, '\\', '/');
+        tclsh_exe = exe;
         const h = nativeHost(init, list, out, &in_r.interface);
         return runHost(&h, setup);
     }
