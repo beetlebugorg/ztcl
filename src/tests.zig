@@ -2692,17 +2692,40 @@ test "exec follows symlinks in the root folder to the host file" {
     try std.testing.expectEqualStrings("1 {couldn't execute \"echo\": the program is in the root folder}", try it.str(try it.eval("list [catch {exec echo} m] $m")));
 }
 
-/// Gives true when a process with this pid ended within one second.
+/// Gives true when a process with this pid ended within one second. A
+/// zombie has ended: its parent is init after a setsid, and an init
+/// that does not reap, as in some containers, keeps it.
 fn processEnds(pid: i32) bool {
     const linux = tcl.sys.os;
     var n: usize = 0;
     while (n < 100) : (n += 1) {
         if (linux.errno(linux.kill(pid, @fromBackingInt(@intCast(0)))) == .SRCH) return true;
+        if (isZombie(pid)) return true;
         // A poll of no descriptor waits 10 ms.
         _ = linux.poll(@ptrFromInt(8), 0, 10);
     }
     _ = linux.kill(pid, linux.SIG.KILL);
     return false;
+}
+
+/// True when /proc gives the state Z for this pid. Only Linux has /proc.
+fn isZombie(pid: i32) bool {
+    if (comptime @import("builtin").os.tag != .linux) return false;
+    const linux = std.os.linux;
+    var path: [32:0]u8 = undefined;
+    const z = std.fmt.bufPrintSentinel(&path, "/proc/{d}/stat", .{pid}, 0) catch return false;
+    const rc = linux.open(z, .{ .CLOEXEC = true }, 0);
+    if (linux.errno(rc) != .SUCCESS) return false;
+    const fd: i32 = @intCast(rc);
+    defer _ = linux.close(fd);
+    var buf: [512]u8 = undefined;
+    const n = linux.read(fd, &buf, buf.len);
+    if (linux.errno(n) != .SUCCESS) return false;
+    // The name of the program is in parentheses and can have spaces, so
+    // the state is the first field after the last `)`.
+    const text = buf[0..n];
+    const close = std.mem.lastIndexOfScalar(u8, text, ')') orelse return false;
+    return close + 2 < text.len and text[close + 2] == 'Z';
 }
 
 /// Runs a script that starts a process that leaves the process group,
