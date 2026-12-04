@@ -102,6 +102,9 @@ pub const Channel = struct {
     connecting: bool = false,
     /// The error of a background connect, for `fconfigure -error`.
     fail: ?sys.Fail = null,
+    /// The DNS lookup of `socket -async` (a `dnsjob.Job`) while it runs.
+    /// `fd` is then the read end of the pipe of the job.
+    dns_job: ?*anyopaque = null,
     /// The descriptor of the write side, when it differs from `fd`.
     wfd: i32 = -1,
     /// The processes of a command pipeline.
@@ -291,6 +294,12 @@ fn outFd(c: *const Channel) i32 {
 /// Waits for the end of a background connect.
 fn settle(it: *Interp, c: *Channel) void {
     if (!c.connecting or !c.blocking) return;
+    if (c.dns_job != null) {
+        var r = [_]sys.Want{.{ .fd = c.fd, .read = true }};
+        sys.poll(it.alloc(), &r, -1);
+        @import("sock.zig").finishLookup(it, c);
+        if (!c.connecting) return;
+    }
     var w = [_]sys.Want{.{ .fd = c.fd, .write = true }};
     sys.poll(it.alloc(), &w, -1);
     connected(c);
@@ -824,6 +833,11 @@ fn closeFds(it: *Interp, c: *Channel) void {
         c.filter = null;
     }
     if (c.mem) return;
+    if (c.dns_job) |j| {
+        // The thread of the lookup ends with no one to read it.
+        @as(*@import("dnsjob.zig").Job, @ptrCast(@alignCast(j))).release();
+        c.dns_job = null;
+    }
     if (!c.read_closed or c.wfd < 0) sys.close(c.fd);
     if (c.wfd >= 0 and !c.write_closed) sys.close(c.wfd);
 }
@@ -928,6 +942,13 @@ pub fn adoptHidden(it: *Interp, fd: i32) Error!*Channel {
 
 /// Checks the end of a background connect with no wait.
 pub fn progress(it: *Interp, c: *Channel) void {
+    if (c.dns_job != null) {
+        var r = [_]sys.Want{.{ .fd = c.fd, .read = true }};
+        sys.poll(it.alloc(), &r, 0);
+        if (!r[0].can_read) return;
+        @import("sock.zig").finishLookup(it, c);
+        if (!c.connecting) return;
+    }
     var w = [_]sys.Want{.{ .fd = c.fd, .write = true }};
     sys.poll(it.alloc(), &w, 0);
     if (w[0].can_write) connected(c);
@@ -960,6 +981,8 @@ pub fn wanted(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, read: 
     // descriptor: see `extReady`.
     if (c.ext != null or c.refl != null) return null;
     if (c.kind == .server) return .{ .fd = c.fd, .wfd = c.fd, .read = true, .write = false, .ready = false };
+    // A lookup of `socket -async`: the pipe of its end.
+    if (c.dns_job != null) return .{ .fd = c.fd, .wfd = c.fd, .read = true, .write = false, .ready = false };
     const r = c.on_read != null;
     const pending = c.wbuf.items.len > 0 and !c.blocking;
     const w = c.on_write != null or c.connecting or pending;
@@ -993,6 +1016,11 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
             if (it.chans.table.get(name) != c) break;
         }
         return ran;
+    }
+    if (c.dns_job != null) {
+        if (can_read) @import("sock.zig").finishLookup(it, c);
+        // The handlers wait for the end of the connect.
+        return false;
     }
     if (can_write and c.connecting) {
         connected(c);
