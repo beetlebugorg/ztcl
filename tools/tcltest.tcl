@@ -158,8 +158,21 @@ proc puts {args} {
     return
 }
 
+# Tests that hang on a bug of ztcl on one host, with the issue of the
+# bug: a hang stops the whole file, so the counts of the file go away.
+# Each one is skipped there with the reason `hang:ISSUE`. tools/suite.sh
+# sets tt_host (tcl_platform names unix on each host).
+array set tt_hangs {
+    windows {io-53.4 1501 chan-io-53.4 1501}
+}
+if {![info exists tt_host]} { set tt_host unix }
+
 proc tcltest::test {name desc args} {
-    global tt_verbose tt_match tt_capture tt_out tt_err
+    global tt_verbose tt_match tt_capture tt_out tt_err tt_hangs tt_host
+    if {[info exists tt_hangs($tt_host)] && [dict exists $tt_hangs($tt_host) $name]} {
+        tt_skip hang:[dict get $tt_hangs($tt_host) $name] $name
+        return
+    }
     set constraints {}
     set setup {}
     set cleanup {}

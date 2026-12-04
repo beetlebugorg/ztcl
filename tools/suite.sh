@@ -107,8 +107,8 @@ limit() {
 # `exec`, so the runner has no --root.
 jail=1
 # The temp files go away on each exit, also after a signal.
-probe= rec= root=
-trap 'rm -rf -- ${probe:+"$probe"} ${rec:+"$rec"} ${root:+"$root" "$root.args" "$root.tmp"}' EXIT
+probe= rec= root= hostf=
+trap 'rm -rf -- ${probe:+"$probe"} ${rec:+"$rec"} ${hostf:+"$hostf"} ${root:+"$root" "$root.args" "$root.tmp"}' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 probe=$(mktemp -d "${TMPDIR:-/tmp}/ztcl-suite.XXXXXX") || exit 1
@@ -120,6 +120,12 @@ rm -rf -- "$probe"; probe=
 if [ -n "$plog" ]; then
     rec=$(mktemp "${TMPDIR:-/tmp}/ztcl-suite-rec.XXXXXX") || exit 1
     echo 'set tt_record 1' > "$rec"
+fi
+# The host for the list of tests that hang there (tt_hangs of
+# tools/tcltest.tcl).
+if [ -n "$win" ]; then
+    hostf=$(mktemp "${TMPDIR:-/tmp}/ztcl-suite-host.XXXXXX") || exit 1
+    echo 'set tt_host windows' > "$hostf"
 fi
 tp=0; tf=0; ts=0
 # Runs one test file. Sets raw (the output) and rc (the exit status).
@@ -160,7 +166,7 @@ exec "$tcl" $gc --compute 200000000 --mem 2147483648 --allow $caps --root "$root
 EOF
         chmod +x "$root/ztclsh"
     fi
-    raw=$(cd "$root" && limit 1200 "$tcl" $gc --compute 200000000 --mem 2147483648 --allow $caps ${jail:+--root} ${jail:+"$root"} $set_exec --keep-going $rec "$here/tcltest.tcl" "$f" "$here/tcltest-end.tcl" 2>&1)
+    raw=$(cd "$root" && limit 1200 "$tcl" $gc --compute 200000000 --mem 2147483648 --allow $caps ${jail:+--root} ${jail:+"$root"} $set_exec --keep-going $rec $hostf "$here/tcltest.tcl" "$f" "$here/tcltest-end.tcl" 2>&1)
     rc=$?
     rm -rf -- "$root" "$root.args" "$root.tmp"; root=
 }
