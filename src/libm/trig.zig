@@ -1,9 +1,12 @@
 //! The kernels of sin, cos, and tan of doubles on [-pi/4, pi/4]: the
 //! polynomials of musl, from compiler_rt/trig.zig of Zig 0.17.0 with its
-//! f32, f80, and f128 kernels taken out. `libm.zig` has the callers. docs/references/tcl.md
-//! has the licenses.
+//! f32, f80, and f128 kernels taken out. `libm.zig` has the callers.
+//! docs/references/tcl.md has the credit.
 //!
-//! SPDX-License-Identifier: BSD-2-Clause
+//! Copied code keeps its license: src/libm/NOTICE has the license
+//! texts and the notices of Zig, musl, and fdlibm.
+//!
+//! SPDX-License-Identifier: MIT
 
 // Ported from musl, which is licensed under the MIT license:
 // https://git.musl-libc.org/cgit/musl/tree/COPYRIGHT

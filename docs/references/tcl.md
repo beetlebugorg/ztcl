@@ -114,7 +114,7 @@ R. Nigel Horspool, "Practical fast searching in strings", Software: Practice and
 
 `compiler_rt/exp.zig`, `log.zig`, `log10.zig`, `sin.zig`, `cos.zig`, `tan.zig`, `trig.zig`, `rem_pio2.zig`, and `rem_pio2_large.zig`, and `std/math/cosh.zig`, `sinh.zig`, `expo2.zig`, and `pow.zig` of Zig 0.17.0. The compiler-rt files are ports of musl libc (`src/math/*.c`), and `pow` is a port of Go.
 
-**License:** MIT for Zig and musl (`licenses/zig-std-MIT.txt`, `licenses/musl-MIT.txt`), BSD 3-Clause for Go (`licenses/go-BSD-3-Clause.txt`).
+**License:** MIT for Zig and musl (`licenses/zig-std-MIT.txt`, `licenses/musl-MIT.txt`), BSD 3-Clause for Go (`licenses/go-BSD-3-Clause.txt`). The files keep these licenses in their SPDX lines, and `src/libm/NOTICE` has the texts and the notice of fdlibm.
 
 **How ztcl uses it:** `src/libm/` has the f64 functions of these files, with `@exp` and `@log` of `std.math` replaced by the ported functions. `expr` and the point procs call them in place of the builtins of Zig, which call the libm of the host when the program links libc. So the native build on each host and a point proc compiled to WebAssembly give the same bits (#1444).
 
