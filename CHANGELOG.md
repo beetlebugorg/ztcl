@@ -2,7 +2,28 @@
 
 ## Unreleased
 
+## v1.0.0-beta.9 (2026-12-04)
+
+Host names in `socket`, `interp limit`, a crypto module, the first parts of a cloud client, `thread::create -stack`, three fixes of `lsort`, and smaller WebAssembly libraries.
+
+- **`socket` resolves host names.** On Linux a DNS client of ztcl does the lookup: it reads the servers of the system, retries a truncated answer over TCP, and checks the question of each answer. On macOS, iOS, and Windows the resolver of the system does it. The network policy still checks each resolved address. A fuzz test covers the reader of DNS answers.
+- **`interp limit`** sets the command limit and the time limit of a child interp.
+- **`ztcl::crypto`:** `hash` and `hmac` on bytes with SHA-256, SHA-384, and SHA-512, verify of Ed25519 and ECDSA P-256 signatures, and sign with Ed25519. The module is not in the wasm builds.
+- **Parts for `ztcl::cloud`:** an AWS Signature Version 4 signer, the load of AWS credentials for the `ztcl` program, a small XML reader for the answers of a provider, and a tar reader and writer. No cloud command is in this release yet.
+- **Threads:** `thread::create -stack` sets the stack of a thread, and the default is 8 MiB. Windows reserves the stack and commits it on use. A program of `ztcl build` keeps the limit flags of threads in its manifest. A thread on Windows gets the root folder.
+- **Fixes of `lsort`:** `-indices` with `-stride` gives the right indexes, `-real` rejects NaN, and `-nocase` stays in effect before a later `-ascii`.
 - **Fixes `puts stderr` with the capability `thread`:** the line went to the standard output of the runner, as `ztcl --allow thread` and `ztk --allow thread` showed. The threads wrap the output of the host under one lock, and the wrapper now keeps its error output (ztk#868). `tests/stderr.sh` checks both streams with each single capability of `--allow`.
+- **A process thread with no `socket` capability** gets a loopback of its own, and the UNIX sockets of the host are closed to it.
+- **Fixes the depth check of `catch` in a coroutine:** the check counts from the base of the coroutine.
+- **A hint for a built-in package:** `package require` of a built-in module names the capability when `package` is off.
+- **Memory:** the word stack of an interpreter starts small and doubles each chunk, so a new interp and a new thread use less memory.
+- **WebAssembly:** the libraries link with LTO, and a gate checks their sizes. The wasm build with no SIMD has only the scalar JSON reader. The garbage collector also runs in the bodies of loops. The node mode of the threads build takes file URLs.
+- **Embedders:** a message hook for an embedder with its own event loop.
+- **Terminal:** the termios of a terminal on Linux is read and set with ioctls.
+- **The gate** runs each step of CI that can run on Linux.
+- **Suites:** 38,863 tests of the Tcl 8.6.16 suite pass.
+
+Known limits: on Windows, `info nameofexecutable` gives backslashes, and a runner with the name `tclsh` is not found by its name in each case (issue 1439); the sound devices of Linux, Android, and the web are not in this release; a boot image cannot be built yet.
 
 ## v1.0.0-beta.8 (2026-12-03)
 
