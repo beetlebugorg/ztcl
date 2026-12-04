@@ -369,6 +369,10 @@ proc gate::tmpDirs {} {
         # the profile of a test, and a run can leave them. A tool cannot
         # move them, so the check skips them, and only them.
         if {[string match org.chromium.Chromium.* [file tail $d]]} continue
+        # npm and playwright turn on the compile cache of Node with their own
+        # folder in the temp folder, which no setting of the environment
+        # moves. It is a cache of Node, not a leftover of a check.
+        if {[file tail $d] eq "node-compile-cache"} continue
         set owner ""
         catch {set owner [file attributes $d -owner]}
         if {$owner eq $me} { dict set out $d 1 }
@@ -443,10 +447,6 @@ proc gate::main {argv} {
     }
     set logs [file normalize $logs]
     file mkdir $logs
-    # npm and playwright turn on the compile cache of Node with an explicit
-    # folder in TMPDIR, so NODE_COMPILE_CACHE does not move it. Turn the
-    # cache off for each check, so that no check fails the temp check for it.
-    set ::env(NODE_DISABLE_COMPILE_CACHE) 1
     set left {}
     foreach {name need command} [checks] {
         if {[llength $only] && $name ni $only} continue
