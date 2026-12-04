@@ -63,7 +63,9 @@ fn hostSleep(_: ?*anyopaque, micros: i64) void {
 fn hostZone(_: ?*anyopaque, name: []const u8, a: std.mem.Allocator) ?[]const u8 {
     if (builtin.os.tag == .windows) return @import("../winzone.zig").zone(io(), a, name);
     const path = std.fmt.allocPrint(a, "/usr/share/zoneinfo/{s}", .{name}) catch return null;
-    return std.Io.Dir.cwd().readFileAlloc(io(), path, a, .limited(1 << 20)) catch null;
+    // A name that the system lacks comes from the IANA data of the build
+    // (ztcl#1177).
+    return std.Io.Dir.cwd().readFileAlloc(io(), path, a, .limited(1 << 20)) catch @import("../winzone.zig").builtinZone(a, name);
 }
 
 /// The TZif file of the zone of the system, for the local time of

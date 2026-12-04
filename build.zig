@@ -26,8 +26,9 @@ pub fn build(b: *std.Build) void {
     // The options of libztcl: the same values, with `cext` on.
     const lib_options = b.addOptions();
     // `-Dtzdata=false` leaves the IANA zone data out of the runner and
-    // libztcl on Windows (src/winzone.zig).
-    const tzdata_on = b.option(bool, "tzdata", "Put the IANA zone data in the runner and libztcl on Windows") orelse true;
+    // libztcl (src/winzone.zig): the zones of Windows, and on Linux and
+    // macOS the names that the zoneinfo of the system lacks.
+    const tzdata_on = b.option(bool, "tzdata", "Put the IANA zone data in the runner and libztcl: the zones of Windows, and the names that the zoneinfo of the system lacks") orelse true;
     gc_options.addOption(bool, "tzdata", tzdata_on);
     lib_options.addOption(bool, "tzdata", tzdata_on);
     const gc_precise = b.option(bool, "gc-precise", "Use the precise roots of WebAssembly") orelse false;

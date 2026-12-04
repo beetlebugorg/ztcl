@@ -261,8 +261,10 @@ fn hostSleep(_: ?*anyopaque, micros: i64) void {
 fn hostZone(_: ?*anyopaque, name: []const u8, a: std.mem.Allocator) ?[]const u8 {
     // Windows: a file of TZDIR, then the IANA data of the build.
     if (builtin.os.tag == .windows) return tcl.winzone.zone(host_io, a, name);
+    // Linux and macOS: the zoneinfo of the system, then the IANA data of
+    // the build for a name that the system lacks (ztcl#1177).
     const path = std.fmt.allocPrint(a, "/usr/share/zoneinfo/{s}", .{name}) catch return null;
-    return Io.Dir.cwd().readFileAlloc(host_io, path, a, .limited(1 << 20)) catch null;
+    return Io.Dir.cwd().readFileAlloc(host_io, path, a, .limited(1 << 20)) catch tcl.winzone.builtinZone(a, name);
 }
 
 /// The TZif file of the zone of the system, for the local time of
