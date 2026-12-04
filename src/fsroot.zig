@@ -48,6 +48,9 @@ fn inMem(it: *const Interp) bool {
 const wfs = if (sys.wasi_p3) @import("fsroot_wasi3.zig") else @import("fsroot_wasi.zig");
 /// ARM64 Windows stays off until its tests can run.
 pub const supported = builtin.os.tag == .linux or on_mac or on_win or on_wasi;
+/// The targets with the file commands: the targets of `supported`, and
+/// wasm32-freestanding, with the root of `memfs.zig` only.
+pub const files = supported or on_free;
 
 // A descriptor of a folder for lookups only: O_EXEC of macOS, which
 // `std.c.O` does not name, or O_PATH of Linux.
