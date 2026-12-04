@@ -1093,6 +1093,9 @@ pub const Interp = struct {
     dns_servers: ?[]const @import("sys.zig").Addr = null,
     /// The longest time of one DNS lookup, in milliseconds.
     dns_timeout_ms: u32 = 5000,
+    /// The answers of the DNS client, on the root interpreter
+    /// (`dns.Cache`). Its records come from the backing allocator.
+    dns_cache: @import("dns.zig").Cache = .{},
     /// The value of `encoding system` and of `encoding dirs`.
     sys_encoding: []const u8 = "utf-8",
     enc_dirs: Value = Value.empty,
@@ -2026,6 +2029,7 @@ pub const Interp = struct {
         @import("child.zig").destroyAll(it);
         @import("interplimit.zig").free(it);
         if (comptime chan_supported) @import("chan.zig").closeAll(it);
+        it.dns_cache.deinit(it.heap.backing);
         @import("watch.zig").closeAll(it);
         @import("device.zig").closeAll(it);
         if (comptime @import("build_options").mod_vt) @import("vt.zig").closeAll(it);
