@@ -1,6 +1,8 @@
-//! Tests of `ztcl::sysinfo` (`sysinfo.zig`, `sysinfo_macos.zig`): the
-//! options, the shape of a sample, and on macOS the numbers of the host
-//! against the ones of sysctl and of the process itself.
+//! Tests of `ztcl::sysinfo` (`sysinfo.zig`, `sysinfo_macos.zig`,
+//! `sysinfo_linux.zig`): the options, the shape of a sample, on macOS the
+//! numbers of the host against the ones of sysctl and of the process
+//! itself, and on Linux the parsers of /proc with made-up text and the
+//! numbers of the host.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -10,6 +12,8 @@ const tcl = @import("ztcl.zig");
 const testing = std.testing;
 const Cap = tcl.interp.Capability;
 const on_mac = builtin.os.tag == .macos;
+const on_linux = builtin.os.tag == .linux;
+const lx = if (on_linux) @import("sysinfo_linux.zig") else struct {};
 
 fn host(it: *tcl.Interp) !void {
     try it.init(testing.allocator);
@@ -181,4 +185,116 @@ test "sysinfo macos: the disks, the volumes, the network, and the thermal pressu
         \\    || [dict exists $s missing disks]}
     ));
     try testing.expectEqualStrings("1", try eval(&it, "expr {[dict exists $s gpus] || [dict exists $s missing gpus]}"));
+}
+
+test "sysinfo linux: the parser of /proc/PID/stat keeps a name with spaces and parentheses" {
+    if (!on_linux) return error.SkipZigTest;
+    const st = lx.parseStat("4242 (a (b) c) S 1 4242 4242 0 -1 4194560 100 0 0 0 250 50 0 0 20 -5 3 0 1234 104857600 2560 18446744073709551615 0 0 0 0 0 0 0 0 0 0 0 0 17 2 0 0 0 0 0\n").?;
+    try testing.expectEqualStrings("a (b) c", st.name);
+    try testing.expectEqualStrings("S", st.state);
+    try testing.expectEqual(@as(i64, 1), st.ppid);
+    try testing.expectEqual(@as(u64, 3_000_000_000), st.cpu_ns);
+    try testing.expectEqual(@as(i64, -5), st.nice);
+    try testing.expectEqual(@as(i64, 3), st.threads);
+    try testing.expectEqual(@as(u64, 12_340_000_000), st.start_ns);
+    try testing.expectEqual(@as(u64, 104857600), st.vsz);
+    try testing.expectEqual(@as(u64, 2560 * 4096), st.rss);
+    try testing.expect(lx.parseStat("12 (cut") == null);
+}
+
+test "sysinfo linux: the parsers of /proc/stat, /proc/meminfo, and a CPU list" {
+    if (!on_linux) return error.SkipZigTest;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const s = try lx.parseStatCpu(a, "cpu  100 5 30 800 2 1 1 0 0 0\ncpu0 50 5 15 400 1 1 0 0 0 0\ncpu1 50 0 15 400 1 0 1 0 0 0\nintr 1 2 3\n");
+    try testing.expectEqual(@as(u64, 1_050_000_000), s.total.?.user);
+    try testing.expectEqual(@as(u64, 20_000_000), s.total.?.other);
+    try testing.expectEqual(@as(usize, 2), s.cores.items.len);
+    try testing.expectEqual(@as(u64, 10_000_000), s.cores.items[1].other);
+    const m = lx.parseMeminfo("MemTotal: 1000 kB\nMemFree: 100 kB\nMemAvailable: 600 kB\nBuffers: 10 kB\nCached: 200 kB\nSReclaimable: 30 kB\nSwapTotal: 500 kB\nSwapFree: 400 kB\n");
+    try testing.expectEqual(@as(u64, 400 * 1024), m.used);
+    try testing.expectEqual(@as(u64, 240 * 1024), m.cached);
+    try testing.expectEqual(@as(u64, 100 * 1024), m.swap_used);
+    try testing.expectEqualSlices(u32, &.{ 0, 1, 2, 3, 8, 10, 11 }, try lx.parseCpuList(a, "0-3,8,10-11\n"));
+    try testing.expectEqualStrings("Made-up CPU", lx.parseModel("processor : 0\nmodel name\t: Made-up CPU\n").?);
+    try testing.expectEqual(@as(i64, 12345), lx.parseUptime("12345.67 40000.00\n").?);
+}
+
+test "sysinfo linux: the parsers of disks, mounts, the network, cgroups, and DRM fdinfo" {
+    if (!on_linux) return error.SkipZigTest;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const d = try lx.parseDiskstats(a,
+        \\   8       0 sda 1000 0 20000 0 2000 0 40000 0 0 1500 0 0 0 0 0
+        \\   8       1 sda1 900 0 18000 0 1900 0 38000 0 0 1400 0 0 0 0 0
+        \\ 259       0 nvme0n1 5000 0 100000 0 3000 0 60000 0 0 2500 0 0 0 0 0
+        \\ 259       1 nvme0n1p1 1 0 1 0 1 0 1 0 0 1 0 0 0 0 0
+        \\   7       0 loop0 1 0 1 0 0 0 0 0 0 1 0 0 0 0 0
+    );
+    try testing.expectEqual(@as(usize, 2), d.len);
+    try testing.expectEqualStrings("nvme0n1", d[1].name);
+    try testing.expectEqual(@as(u64, 20000 * 512), d[0].read_b);
+    try testing.expectEqual(@as(u64, 1_500_000_000), d[0].busy_ns);
+    const mt = try lx.parseMountinfo(a,
+        \\22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw
+        \\23 22 0:5 / /proc rw - proc proc rw
+        \\24 22 8:2 / /media/My\040Disk rw - vfat /dev/sdb1 rw
+    );
+    try testing.expectEqual(@as(usize, 2), mt.len);
+    try testing.expectEqualStrings("/media/My Disk", mt[1].point);
+    try testing.expectEqualStrings("vfat", mt[1].type);
+    const n = try lx.parseNetdev(a,
+        \\Inter-|   Receive                                                |  Transmit
+        \\ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+        \\    lo:  123456     100    0    0    0     0          0         0   123456     100    0    0    0     0       0          0
+        \\wlp2s0: 98765432  65432    0    0    0     0          0         0  1234567    9876    0    0    0     0       0          0
+    );
+    try testing.expectEqual(@as(usize, 2), n.len);
+    try testing.expectEqualStrings("wlp2s0", n[1].name);
+    try testing.expectEqual(@as(u64, 9876), n[1].tx_pk);
+    try testing.expectEqualStrings("/system.slice/demo.service", lx.parseCgroupPath("0::/system.slice/demo.service\n").?);
+    try testing.expectEqualStrings("demo.service", lx.unitOf("/system.slice/demo.service").?);
+    try testing.expectEqualStrings("app.scope", lx.unitOf("/user.slice/user-1000.slice/user@1000.service/app.scope").?);
+    try testing.expect(lx.unitOf("/user.slice/user-1000.slice/session-2.scope") == null);
+    try testing.expectEqualStrings("0a1b2c", lx.containerOf("/system.slice/docker-0a1b2c.scope").?);
+    try testing.expect(lx.containerOf("/system.slice/docker-xyz.scope") == null);
+    const f = lx.parseFdinfo("pos:\t0\ndrm-driver:\tamdgpu\ndrm-pdev:\t0000:03:00.0\ndrm-client-id:\t7\ndrm-engine-gfx:\t5000 ns\ndrm-engine-compute:\t1000 ns\ndrm-engine-capacity-gfx:\t2\ndrm-memory-vram:\t4 MiB\n").?;
+    try testing.expectEqualStrings("0000:03:00.0", f.pdev);
+    try testing.expectEqual(@as(u64, 6000), f.busy_ns);
+    try testing.expectEqual(@as(u64, 4 << 20), f.mem);
+    try testing.expect(lx.parseFdinfo("pos:\t0\nflags:\t02\n") == null);
+}
+
+test "sysinfo linux: the host, the CPU, the memory, and the process table" {
+    if (!on_linux) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    _ = try eval(&it, "set s [ztcl::sysinfo sample]");
+    try testing.expectEqualStrings("1", try eval(&it, "expr {[dict get $s host cores] == [llength [dict get $s cpu cores]] && [dict get $s host cores] > 0}"));
+    try testing.expectEqualStrings("user system idle iowait other", try eval(&it, "dict keys [dict get $s cpu total]"));
+    try testing.expectEqualStrings("1", try eval(&it, "expr {[dict get $s uptime] > 0 && [llength [dict get $s cpu load]] == 3}"));
+    try testing.expectEqualStrings("1", try eval(&it,
+        \\dict with s mem {}
+        \\expr {$total > 0 && $used > 0 && $used <= $total && $avail == $total - $used}
+    ));
+    try testing.expectEqualStrings("pid ppid name user state cpu_ns rss vsz threads nice start cgroup cmd", try eval(&it, "dict get $s procs cols"));
+    // This test process is in the table with its numbers, and process 1
+    // has a parent of 0.
+    const set_pid = try std.fmt.allocPrint(testing.allocator, "set p {d}", .{std.os.linux.getpid()});
+    defer testing.allocator.free(set_pid);
+    _ = try eval(&it, set_pid);
+    try testing.expectEqualStrings("1 1 1 1", try eval(&it,
+        \\set s [ztcl::sysinfo sample -parts procs -detail $p]
+        \\foreach r [dict get $s procs rows] { if {[lindex $r 0] == $p} { set me $r }; if {[lindex $r 0] == 1} { set one $r } }
+        \\foreach c [dict get $s procs cols] v $me { set f($c) $v }
+        \\list [expr {$f(rss) > 0 && $f(threads) >= 1 && $f(start) > 0}] [expr {$f(cmd) ne ""}] [expr {$f(user) ne ""}] [expr {[lindex $one 1] == 0}]
+    ));
+    // A process with no -detail has no command line.
+    try testing.expectEqualStrings("", try eval(&it, "lindex [dict get [ztcl::sysinfo sample -parts procs] procs rows] 0 end"));
+    // The volume of / has space, and lo has counters.
+    try testing.expectEqualStrings("1", try eval(&it, "set s [ztcl::sysinfo sample -parts {fs net}]; expr {![dict exists $s fs /] || [dict get $s fs / size] >= [dict get $s fs / free]}"));
+    try testing.expectEqualStrings("rx_b tx_b rx_pk tx_pk", try eval(&it, "dict keys [dict get $s net lo]"));
 }
