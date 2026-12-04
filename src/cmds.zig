@@ -250,6 +250,9 @@ fn cmdUpvar(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return Value.empty;
 }
 
+/// `uplevel` for a native caller.
+pub const uplevel = cmdUplevel;
+
 fn cmdUplevel(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("uplevel ?level? command ?arg ...?");
     var i: usize = 1;
