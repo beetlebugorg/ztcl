@@ -6010,6 +6010,8 @@ test "the core commands that read Tcl_GetIntFromObj give its error codes" {
             }
         }
     }
+}
+
 test "fileevent names an event by a unique prefix, as in Tcl" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
