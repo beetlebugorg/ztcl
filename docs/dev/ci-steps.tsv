@@ -129,3 +129,5 @@ ci.yml	cext-macos	Install Tcl 8.6	no macOS: the C packages on arm64 macOS
 ci.yml	cext-macos	Build and test with -Dcext	no macOS: the C packages on arm64 macOS
 ci.yml	cext-macos	Compare the test packages with tclsh	no macOS: the C packages on arm64 macOS
 ci.yml	cext-macos	Compare the packages of the WebAssembly path with tclsh	no macOS: the C packages on arm64 macOS
+ci.yml	wasm-point-macos	run: zig build install point-rt wasm-simd	no macOS: the math of the host on arm64 macOS
+ci.yml	wasm-point-macos	Point procs compiled to wasm	no macOS: the math of the host on arm64 macOS
