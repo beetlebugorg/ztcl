@@ -61,6 +61,8 @@ Each target has a prebuilt runtime binary. `ztcl build` copies it, adds the payl
 
 A build from source makes the runtimes with `zig build runtimes`, into `zig-out/lib/ztcl/runtime/`.
 
+The copy of an ELF runtime (Linux) has no DWARF sections (`.debug_*`): the loader does not read them, and the `ztcl` program of a release has about 44 MB of them. A program built from that `ztcl` itself is then about 11 MB, not 56 MB. The runtimes of `zig build runtimes` have no DWARF sections to begin with.
+
 The same input and target give the same bytes on each build.
 
 ## macOS and Windows
