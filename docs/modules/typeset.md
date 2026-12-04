@@ -37,16 +37,16 @@ Breaks TEXT into lines of width W and gives a list with a dict for each line:
 | `ratio` | The adjustment ratio of the spaces: 0 is the natural width, 1 is all of the stretch, -1 is all of the shrink. |
 | `hyphen` | 1 when the line ends with a hyphen. |
 
-With `-font`, the widths are in points of that font at `-size`. With no font, the text is on a grid of characters: each character is one unit wide, a space has a whole number of units, and `w` is a count of columns.
+With `-font`, the widths are in points of that font at `-size`. With no font, the text is on a grid of characters: each character is one unit wide, a space has a whole number of units, and W is a count of columns.
 
 | Option | Value |
 |---|---|
-| `-font font` | A font from `ztcl::typeset font load`. |
-| `-size points` | The size of the font. The default is 10. |
+| `-font FONT` | A font from `ztcl::typeset font load`. |
+| `-size POINTS` | The size of the font. The default is 10. |
 | `-method total\|greedy` | `total` (the default) is the total-fit algorithm of Knuth and Plass. `greedy` fills each line as full as it can, as a browser does. |
-| `-hyphenate bool` | Hyphenate words (the default is 1). |
-| `-indent w` | An indent of the first line. |
-| `-tolerance n` | The highest badness of a line (the default is 200; badness is 100 times the cube of the ratio). With no break that fits, the breaker tries again with more stretch. |
+| `-hyphenate BOOL` | Hyphenate words (the default is 1). |
+| `-indent W` | An indent of the first line. |
+| `-tolerance N` | The highest badness of a line (the default is 200; badness is 100 times the cube of the ratio). With no break that fits, the breaker tries again with more stretch. |
 | `-align justify\|left\|right\|center` | The x positions. `justify` (the default) fills each line but the last. |
 | `-lang en-us` | The language of the patterns. `en-us` is the only one today. |
 
@@ -56,7 +56,12 @@ Gives TEXT as justified lines of characters, for a terminal, a README, or a comm
 
 ### `ztcl::typeset svg TEXT -width W -font FONT ?OPTIONS?`
 
-Gives an SVG image of the paragraph. Each line is a `<text>` element, and each word is a `<tspan>` with its own x, so a browser shows the same breaks. `-leading points` sets the distance of two baselines (the default is 1.35 times the size), and `-family name` sets the CSS font family (the default is the family name of the font). The other options are those of `break`.
+Gives an SVG image of the paragraph. Each line is a `<text>` element, and each word is a `<tspan>` with its own x, so a browser shows the same breaks. The options are those of `break`, and these two:
+
+| Option | Value |
+|---|---|
+| `-leading POINTS` | The distance of two baselines. The default is 1.35 times the size. |
+| `-family NAME` | The CSS font family. The default is the family name of the font. |
 
 ### `ztcl::typeset hyphenate WORD ?-lang en-us?`
 
@@ -64,7 +69,19 @@ Gives WORD with a hyphen at each place where the patterns allow one. A word with
 
 ### `ztcl::typeset pages COUNTS -lines N ?-columns C? ?-gap G?`
 
-Places paragraphs on pages. COUNTS has the line count of each paragraph, each column has N lines, a page has C columns (the default is 1), and G empty lines go between two paragraphs (the default is 0). The result is a list of pages; a page is a list of columns, and a column is a list of `{paragraph first end}`, where the lines `first` to `end - 1` of that paragraph go in the column. A first line alone at the bottom of a column moves to the next column (no orphan), and a last line alone at the top of a column gets one more line from the column before it (no widow).
+Places paragraphs on pages.
+
+| Argument | Value |
+|---|---|
+| COUNTS | The line count of each paragraph. |
+| `-lines N` | The lines of a column. |
+| `-columns C` | The columns of a page. The default is 1. |
+| `-gap G` | The empty lines between two paragraphs. The default is 0. |
+
+The result is a list of pages. A page is a list of columns, and a column is a list of `{paragraph first end}`: the lines `first` to `end - 1` of that paragraph go in the column. Two rules move lines:
+
+- A first line alone at the bottom of a column moves to the next column (no orphan).
+- A last line alone at the top of a column gets one more line from the column before it (no widow).
 
 ### `ztcl::typeset font load BYTES`
 
@@ -80,14 +97,38 @@ Gives the width of STRING in points, with the kerning and the ligatures of the f
 
 ### `ztcl::typeset markdown DOC TEXT -fonts DICT ?-style DICT? ?-run PREFIX?`
 
-Lays out the Markdown TEXT into new pages of the `ztcl::pdf` document DOC, and gives a dict of counts: `pages`, `lines`, `hyphens`, `overfull` (lines wider than the text), `loose` (lines with a ratio above 1), `code_wide` (code lines wider than the text), `checked` (examples that ran), `widest_code`, and `messages` (a list of text lines: failed examples, unknown cross references, and wide code). The Markdown has headings, paragraphs, emphasis, code, links, lists, code blocks, block quotes, and these additions:
+Lays out the Markdown TEXT into new pages of the `ztcl::pdf` document DOC, and gives a dict of counts:
+
+| Key | Value |
+|---|---|
+| `pages` | The pages of the text. |
+| `lines` | The lines of the text. |
+| `hyphens` | The lines that end with a hyphen. |
+| `overfull` | The lines wider than the text. |
+| `loose` | The lines with a ratio above 1. |
+| `code_wide` | The code lines wider than the text. |
+| `widest_code` | The characters of the longest code line. |
+| `checked` | The examples that ran. |
+| `messages` | A list of text lines: failed examples, unknown cross references, and wide code. |
+
+The Markdown has headings, paragraphs, emphasis, code, links, lists, code blocks, block quotes, and these additions:
 
 - `> [!NOTE]`, `> [!HINT]`, `> [!WARNING]`, and `> [!MISSING]` start an aside with a label.
 - `{#id}` at the end of a heading names it, and `[](#id)` is a cross reference with the number of the target, such as "Section 13.2".
 - `{^term}` is an entry of the index. The index pages come after the text.
 - A code block with the info string `tcl run` or `sh run` runs through the command prefix of `-run`, which gets the language and the code and gives the output. A `tcl run` block compares its output with the `output` block after it, and a `sh run` block compares the output of each `$ ` line with the lines after it. Add `glob` to the info string to make `*` match any text. A difference goes in `messages`.
 
-`-fonts` maps the faces `serif`, `italic`, `bold`, `bolditalic`, `sans`, `sansbold`, `mono`, and `monobold` to fonts of DOC (from `ztcl::pdf font`). Only `serif` is needed: each other face falls back to a near face. `-style` changes the page: `page_w`, `page_h`, `inner`, `outer`, `top` (to the first baseline), `lines` (on a page), `leading`, `size`, `indent`, `code_size`, `code_leading`, `code_pad`, `mono_scale`, `h1_size`, `h2_size`, `h3_size`, `head_size`, `tolerance`, `hyphen_penalty`, `first_folio`, and `chapter_word`. The sizes are in points.
+`-fonts` maps faces to fonts of DOC (from `ztcl::pdf font`). The faces are `serif`, `italic`, `bold`, `bolditalic`, `sans`, `sansbold`, `mono`, and `monobold`. Only `serif` is necessary: each other face falls back to a near face.
+
+`-style` changes the page. The sizes are in points.
+
+| Part | Keys |
+|---|---|
+| Page | `page_w`, `page_h`, `inner`, `outer`, `top` (to the first baseline), `lines` (on a page) |
+| Text | `size`, `leading`, `indent`, `tolerance`, `hyphen_penalty` |
+| Code | `code_size`, `code_leading`, `code_pad`, `mono_scale` |
+| Headings | `h1_size`, `h2_size`, `h3_size`, `head_size` |
+| Folios | `first_folio`, `chapter_word` |
 
 ### `ztcl::typeset book DOC CHAPTERS -fonts DICT ?-style DICT? ?-run PREFIX?`
 
