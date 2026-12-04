@@ -27,7 +27,7 @@
 //! none.
 //!
 //! This file has the command, the options, and the dict builder. Each OS
-//! has its backend file (`sysinfo_macos.zig`); an OS with no backend
+//! has its backend file (`sysinfo_macos.zig`, `sysinfo_linux.zig`); an OS with no backend
 //! gives `os` and a reason for each other field. The command only reads:
 //! it opens no file of the root folder and changes nothing. It charges
 //! one compute unit for each process and each part. Its output depends on
@@ -129,7 +129,7 @@ pub const Ctx = struct {
     }
 };
 
-const backend = if (builtin.os.tag == .macos) @import("sysinfo_macos.zig") else struct {
+const backend = if (builtin.os.tag == .macos) @import("sysinfo_macos.zig") else if (builtin.os.tag == .linux) @import("sysinfo_linux.zig") else struct {
     pub fn fill(x: *Ctx) Error!void {
         const issue = switch (builtin.os.tag) {
             .linux => "ztcl#1413",

@@ -55,10 +55,11 @@ The sample is a dict. A counter stays raw and grows from the boot, so a rate nee
 | `os_extra` | `linux {...}`, `macos {thermal}`, or `windows {...}` | |
 | `missing` | `KEY REASON` pairs | text |
 
-- `cpu total` and each item of `cpu cores` are dicts of CPU time in ns: `user`, `system`, `idle`, `iowait`, and `other`. macOS counts no I/O wait, so its `iowait` stays 0. `cpu kinds` gives the indexes of the performance cores and of the efficiency cores, as `{p {4 5 6 7} e {0 1 2 3}}`; a CPU with one kind of core has no `kinds`. `cpu load` is the load average of 1, 5, and 15 minutes.
-- `gpus NAME engines` is a dict of the busy percent of each engine. `gpus NAME procs`, with `-gpu 1`, maps each PID to `{busy_ns NS}`.
+- `cpu total` and each item of `cpu cores` are dicts of CPU time in ns: `user`, `system`, `idle`, `iowait`, and `other`. macOS counts no I/O wait, so its `iowait` stays 0. On Linux `user` has the time of nice processes, and `other` has irq, softirq, and steal. `cpu kinds` gives the indexes of the performance cores and of the efficiency cores, as `{p {4 5 6 7} e {0 1 2 3}}`; a CPU with one kind of core has no `kinds`. `cpu load` is the load average of 1, 5, and 15 minutes.
+- `gpus NAME engines` is a dict of the busy percent of each engine. `gpus NAME procs`, with `-gpu 1`, maps each PID to `{busy_ns NS}`, and on Linux to `{busy_ns NS mem BYTES}`.
 - `power battery state` is `charging`, `discharging`, `full`, or `not charging`.
 - `os_extra macos thermal` is the thermal pressure: `nominal`, `fair`, `serious`, or `critical`.
+- `os_extra linux` has `psi`, the pressure of `/proc/pressure` as `{cpu {some10 F some60 F ...} memory {...} io {...}}`, and with a cgroup v2 tree `cgroups` and `units`. `cgroups` maps the path of each cgroup that has a process, and of each parent, to `cpu_ns`, `mem`, `io_r`, `io_w`, `procs`, and `unit` or `container` where the path names one. `units` maps each systemd unit of `/system.slice` and of a user manager to `cpu_ns`, `mem`, and `procs`.
 - A key of `missing` is a part, such as `fs`, or a key of a part, such as `cpu.freq`.
 
 ### The process table
@@ -75,17 +76,18 @@ The sample is a dict. A counter stays raw and grows from the boot, so a rate nee
 | `start` | ns from the boot to the start of the process |
 | `energy_nj` | nJ of energy since the start of the process (macOS) |
 | `read_b`, `write_b` | bytes of disk I/O since the start of the process (macOS) |
+| `cgroup` | the path of the cgroup v2 of the process (Linux) |
 | `cmd` | the command line, for the processes of `-detail` |
 
-A cell that the OS refuses is empty. On macOS a process of another user gives its PID, parent, name, user, and state, and the start for each user; its CPU time, memory, threads, nice, energy, and disk I/O need root, and `missing` has the key `procs.cpu_ns` when a row lacks them.
+A cell that the OS refuses is empty. On macOS a process of another user gives its PID, parent, name, user, and state, and the start for each user; its CPU time, memory, threads, nice, energy, and disk I/O need root, and `missing` has the key `procs.cpu_ns` when a row lacks them. On Linux each user reads the `stat` of each process, so each row has its numbers.
 
 ## Each OS
 
 | OS | State | Source of the numbers |
 |---|---|---|
 | macOS | ztcl#1414 | `proc_pidinfo`, `proc_pid_rusage`, `host_processor_info`, `host_statistics64`, sysctl, `getfsstat`, `NET_RT_IFLIST2`, IOKit for the disks, the GPUs, and the battery, and `notify_get_state` for the thermal pressure |
-| Linux | ztcl#1413 | none yet: a sample gives `os` and a reason for each other part |
-| Windows | ztcl#1415 | none yet, as on Linux |
+| Linux | ztcl#1413 | `/proc/stat`, `/proc/PID/stat`, the owner of `/proc/PID`, `/proc/PID/cgroup`, `/proc/meminfo`, `/proc/diskstats`, `/proc/self/mountinfo` and `statfs`, `/proc/net/dev`, `/proc/pressure`, the cgroup v2 tree, and `/sys/class` for the cards, the sensors, the battery, and RAPL; with `-gpu`, the DRM fdinfo of each process |
+| Windows | ztcl#1415 | none yet: a sample gives `os` and a reason for each other part |
 
 With no backend for the OS, a sample has only `os` and `missing`, and `missing` has a key for each part that `-parts` asked for. So a caller tests for a backend with one cheap call:
 
@@ -103,6 +105,16 @@ On macOS these parts are in `missing`:
 | `power.energy` | The power of each part needs `powermetrics`, which needs root. |
 | `os_extra.launchd` | No public API lists the launchd jobs. |
 | `power.battery` | On a Mac with no battery. |
+
+On Linux these parts can be in `missing`:
+
+| Key | Reason |
+|---|---|
+| `gpus.nvidia` | The numbers of an NVIDIA card need NVML (ztcl#1416). The card is in `gpus` with its name and `reason`. |
+| `units.state` | The state of a systemd unit needs D-Bus (ztcl#1417). |
+| `power.energy` | Since Linux 5.10 only root reads `energy_uj` of RAPL, unless a udev rule gives a group read access. |
+| `cpu.freq`, `sensors`, `gpus`, `power.battery` | On a machine with no cpufreq, hwmon chip, card, or battery, as a virtual machine. |
+| `os_extra.psi`, `os_extra.cgroups` | On a kernel with no PSI, or with no cgroup v2 tree. |
 
 ## Errors
 
