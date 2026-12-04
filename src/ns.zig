@@ -21,6 +21,7 @@ const interp = @import("interp.zig");
 const value = @import("value.zig");
 const cmds = @import("cmds.zig");
 const trace = @import("trace.zig");
+const builtinens = @import("builtinens.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
 const Cmd = interp.Cmd;
@@ -85,6 +86,32 @@ fn ensembleOf(it: *Interp, name: []const u8) ?*Ensemble {
     const c = it.findCommand(name) orelse return null;
     if (c.impl != .native or c.impl.native != &ensembleCall) return null;
     return @ptrCast(@alignCast(c.ctx.?));
+}
+
+/// The ensemble of the command `name`: an ensemble of a script, or a
+/// built-in ensemble of Tcl with the map of `builtinens.zig`. With
+/// `own`, a built-in ensemble becomes an ensemble of a script with that
+/// map, so a script can change it: the guard of the bytecode then takes
+/// the slow path for it.
+fn ensembleFor(it: *Interp, name: []const u8, own: bool) Error!?*Ensemble {
+    if (ensembleOf(it, name)) |e| return e;
+    const c = it.findCommand(name) orelse return null;
+    const b = builtinens.of(it, c) orelse return null;
+    const a = it.alloc();
+    const map = try a.alloc(Value, b.map.len * 2);
+    for (b.map, 0..) |pair, k| {
+        map[2 * k] = .{ .str = pair[0] };
+        map[2 * k + 1] = .{ .str = try std.fmt.allocPrint(a, "::{s}", .{pair[1]}) };
+    }
+    const e = try a.create(Ensemble);
+    e.* = .{ .ns = try it.internNs(b.ns), .map = map, .prefixes = b.prefixes };
+    if (own) {
+        try builtinens.make(it);
+        c.impl = .{ .native = ensembleCall };
+        c.ctx = e;
+        it.epoch += 1;
+    }
+    return e;
 }
 
 /// Applies one option of `create` or `configure`.
@@ -159,12 +186,14 @@ fn ensemble(it: *Interp, args: []const Value) Error!Value {
     }
     if (eql(sub, "exists")) {
         if (args.len != 2) return it.wrongArgs("namespace ensemble exists cmdname");
-        return .{ .int = @intFromBool(ensembleOf(it, try it.str(args[1])) != null) };
+        return .{ .int = @intFromBool((try ensembleFor(it, try it.str(args[1]), false)) != null) };
     }
     if (eql(sub, "configure")) {
         if (args.len < 2) return it.wrongArgs("namespace ensemble configure cmdname ?-option value ...?");
         const name = try it.str(args[1]);
-        const e = ensembleOf(it, name) orelse return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP ENSEMBLE {s}", .{name}), "\"{s}\" is not an ensemble command", .{name});
+        // A read leaves a built-in ensemble native; a change makes it an
+        // ensemble of a script.
+        const e = (try ensembleFor(it, name, args.len > 3 and args.len % 2 == 0)) orelse return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP ENSEMBLE {s}", .{name}), "\"{s}\" is not an ensemble command", .{name});
         if (args.len == 2) {
             var out: std.ArrayList(Value) = .empty;
             for ([_][]const u8{ "-map", "-namespace", "-parameters", "-prefixes", "-subcommands", "-unknown" }) |o| {

@@ -62,7 +62,7 @@ Each area is one folder. The file names below are the target names. Phase 2 of #
 | Folder | Area | Files today |
 |---|---|---|
 | `src/` | api, registry | `ztcl.zig`, `wasm.zig`, `capi.zig`, `enclave_core.zig`, `modules.zig` |
-| `src/core/` | core | `interp.zig`, `value.zig`, `expr.zig`, `expr_diag.zig`, `heap.zig`, `gc.zig`, `compact.zig`, `features.zig`, `features_table.zig`, `bigint.zig`, `ucd.zig`, `ns.zig`, `trace.zig`, `coro.zig`, `noise.zig`, `mathns.zig` |
+| `src/core/` | core | `interp.zig`, `value.zig`, `expr.zig`, `expr_diag.zig`, `heap.zig`, `gc.zig`, `compact.zig`, `features.zig`, `features_table.zig`, `bigint.zig`, `ucd.zig`, `ns.zig`, `builtinens.zig`, `builtinens_table.zig`, `trace.zig`, `coro.zig`, `noise.zig`, `mathns.zig` |
 | `src/core/bytecode/` | core | `vm.zig` (renamed: the name `vm` is also `ztcl::vm` and `src/vm/`) |
 | `src/core/jit/` | core | `jit.zig` and `jit/` |
 | `src/point/` | point | `point.zig`, `point_rt.zig`, `point_wasm.zig`, `point_fuzz.zig` |

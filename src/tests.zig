@@ -6131,3 +6131,33 @@ test "the word commands read tcl_wordchars and tcl_nonwordchars, as tclsh (ztcl#
         \\lappend r [list [tcl_endOfWord "1!a_b-," 0] [tcl_startOfNextWord "1!a_b-," 0] [tcl_startOfPreviousWord "1!a_b-," 3] [tcl_endOfWord "buy milk." 3] [tcl_endOfWord "buy milk" 3] [tcl_wordBreakAfter "a-b c" 2]]
     )));
 }
+
+test "the built-in ensembles of Tcl: the code of tkchat in Tcl 8.6 and 9.1" {
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |ver| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(ver);
+        // A run that does not use the maps makes none of their commands.
+        _ = try it.eval("proc use {d} { dict get $d a }; use {a 1}; namespace ensemble exists dict; namespace ensemble configure string -map");
+        try std.testing.expect(!it.ens_made);
+        // tkchat 1.600, bin/tkchat_compat86.tcl. `use` was compiled with
+        // `dict get` inlined before the change of the map.
+        const got = try it.eval(
+            \\proc ::tcl::dict::getwithdefault {dict args} {
+            \\    if {[dict exists $dict {*}[lrange $args 0 end-1]]} {
+            \\        return [dict get $dict {*}[lrange $args 0 end-1]]
+            \\    }
+            \\    return [lindex $args end]
+            \\}
+            \\namespace ensemble configure ::dict -map [dict merge \
+            \\    [namespace ensemble configure ::dict -map] \
+            \\    [dict create getwithdefault ::tcl::dict::getwithdefault]]
+            \\list [use {a 2}] [dict getwithdefault {a 1} b 5] [dict getw {a 1} a 0] \
+            \\    [namespace ensemble exists dict] [::tcl::dict::get {a 3} a] \
+            \\    [lsort [info commands ::tcl::dict::getw*]] [catch {dict bogus} m] [string match "*getwithdefault, incr*" $m]
+        );
+        try std.testing.expectEqualStrings("2 5 1 1 3 ::tcl::dict::getwithdefault 1 1", try it.str(got));
+        try std.testing.expect(it.ens_made);
+    }
+}

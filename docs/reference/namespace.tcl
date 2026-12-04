@@ -272,7 +272,9 @@ command namespace {
         synopsis {namespace ensemble exists COMMAND}
         summary {Makes and configures an ensemble: a command whose subcommands are commands of a namespace.}
         description {
-            An ensemble is a command whose first argument names a subcommand. Each subcommand is a command, such as a proc of a namespace. `string` and `dict` are ensembles.
+            An ensemble is a command whose first argument names a subcommand. Each subcommand is a command, such as a proc of a namespace.
+
+            The commands of Tcl with subcommands, such as `dict`, `string`, `info`, `array`, `binary`, `chan`, `clock`, `encoding`, `file`, and `namespace`, are ensembles with the map of the Tcl release in use, as in tclsh: `::dict` maps `get` to `::tcl::dict::get`, and each target is a command of its own. A script can add a subcommand: write a proc such as `::tcl::dict::getwithdefault`, and give `-map` the old map with the new pair. After a change of an option of one of these ensembles, the scripts of the interpreter run with no inlined commands in the bytecode, so they are slower.
 
             `namespace ensemble create` makes the ensemble of the current namespace. Its command has the name of the namespace, unless `-command`. With no `-subcommands` and no `-map`, its subcommands are the exported commands of the namespace, and the list follows a later change of the exports. A unique prefix of a subcommand is the subcommand, unless `-prefixes 0`.
 
@@ -287,6 +289,9 @@ command namespace {
         example {jot l} l -note {A unique prefix of a subcommand.}
         example {namespace ensemble exists jot} 1
         example {namespace ensemble exists set} 0
+        example {namespace ensemble exists dict} 1
+        example {namespace ensemble configure dict -namespace} ::tcl::dict
+        example {::tcl::string::toupper abc} ABC
         example {namespace ensemble configure jot} {-map {} -namespace ::jot -parameters {} -prefixes 1 -subcommands {} -unknown {}}
         example {namespace ensemble configure jot -namespace} ::jot
         error {jot nope} {unknown or ambiguous subcommand "nope": must be add, or list2} {TCL LOOKUP SUBCOMMAND nope}
