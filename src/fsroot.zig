@@ -36,6 +36,14 @@ const on_android = builtin.abi.isAndroid();
 const on_win = builtin.os.tag == .windows and builtin.cpu.arch == .x86_64;
 const win = @import("fsroot_windows.zig");
 const on_wasi = builtin.os.tag == .wasi;
+/// A system with no files of its own: only the root of `memfs.zig`.
+const on_free = builtin.os.tag == .freestanding;
+/// The root in memory of `memfs.zig`, on each system: a descriptor from
+/// `memfs.fd_base`.
+const memfs = @import("memfs.zig");
+fn inMem(it: *const Interp) bool {
+    return !it.fs.host and memfs.isMem(it.fs.fd);
+}
 /// The command component of WASI 0.3.2 uses `fsroot_wasi3.zig`.
 const wfs = if (sys.wasi_p3) @import("fsroot_wasi3.zig") else @import("fsroot_wasi.zig");
 /// ARM64 Windows stays off until its tests can run.
@@ -208,7 +216,8 @@ pub fn setRoot(it: *Interp, path: []const u8) !void {
 }
 
 pub fn posixError(it: *Interp, e: sys.Errno, what: []const u8) Error {
-    if (comptime !supported) return it.failCode("POSIX EIO {input/output error}", "{s}input/output error", .{what});
+    if (comptime !supported and builtin.os.tag != .freestanding) return it.failCode("POSIX EIO {input/output error}", "{s}input/output error", .{what});
+    if (comptime @hasField(sys.Errno, "NOSPC")) if (e == .NOSPC) return it.failCode("POSIX ENOSPC {no space left on device}", "{s}no space left on device", .{what});
     const name: []const u8, const text: []const u8 = switch (e) {
         .NOENT => .{ "ENOENT", "no such file or directory" },
         .ACCES, .PERM, .XDEV, .LOOP => .{ "EACCES", "permission denied" },
@@ -366,6 +375,7 @@ pub fn hostFlags(flags: sys.OpenFlags) linux.O {
 pub const OpenResult = union(enum) { fd: i32, err: sys.Errno };
 
 pub fn openRel(it: *Interp, rel: []const u8, flags: sys.OpenFlags, mode: u32) Error!OpenResult {
+    if (inMem(it)) return memfs.openRel(it, rel, flags);
     if (it.fs.host) return hostOpen(it, rel, flags, mode);
     if (comptime on_win) return win.openRel(it, rel, flags, mode);
     if (comptime on_wasi) return wfs.openRel(it, rel, flags, mode);
@@ -417,7 +427,7 @@ pub fn parentOf(it: *Interp, rel: []const u8) Error!ParentResult {
         // descriptor and a name, and a close of AT_FDCWD has no effect.
         return .{ .ok = .{ .fd = linux.AT.FDCWD, .base = try it.alloc().dupeSentinel(u8, rel, 0) } };
     }
-    if (comptime on_win) return win.parentOf(it, rel);
+    if (comptime on_win) if (!inMem(it)) return win.parentOf(it, rel);
     const cut = std.mem.lastIndexOfScalar(u8, rel, '/');
     const dir = if (cut) |c| rel[0..c] else "";
     const base = if (cut) |c| rel[c + 1 ..] else rel;
@@ -456,6 +466,8 @@ pub fn stat(it: *Interp, rel: []const u8) Error!StatResult {
 
 /// The data of an open file, for `chan configure -stat` of Tcl 9.
 pub fn statFd(fd: i32) StatResult {
+    if (memfs.isMem(fd)) return memfs.statFd(fd);
+    if (comptime on_free) return .{ .err = .NOSYS };
     if (comptime on_win) return win.statFd(fd);
     if (comptime on_wasi) return wfs.statFd(fd);
     if (comptime on_mac) {
@@ -502,6 +514,8 @@ fn statHost(it: *Interp, rel: []const u8) Error!StatResult {
 }
 
 fn lstatHost(it: *Interp, rel: []const u8) Error!StatResult {
+    if (inMem(it)) return memfs.stat(it, rel);
+    if (comptime on_free) return .{ .err = .NOSYS };
     // On Windows in host mode a junction or a symbolic link is a link, as
     // the lstat of Linux and macOS gives it.
     if (it.fs.host and comptime on_win) return win.hostLstat(it, rel);
@@ -511,6 +525,8 @@ fn lstatHost(it: *Interp, rel: []const u8) Error!StatResult {
 /// The data of `rel`. With `follow`, a symbolic link gives the data of
 /// its target on Linux and macOS.
 fn statOf(it: *Interp, rel: []const u8, follow: bool) Error!StatResult {
+    if (inMem(it)) return memfs.stat(it, rel);
+    if (comptime on_free) return .{ .err = .NOSYS };
     if (it.fs.host and comptime on_win) return win.hostStat(it, rel);
     if (comptime on_win) return win.stat(it, rel);
     if (comptime on_wasi) return wfs.stat(it, rel);
@@ -568,6 +584,8 @@ pub fn listDir(it: *Interp, rel: []const u8) Error!ListResult {
 }
 
 fn listHost(it: *Interp, rel: []const u8) Error!ListResult {
+    if (inMem(it)) return memfs.listDir(it, rel);
+    if (comptime on_free) return .{ .err = .NOSYS };
     if (comptime on_win) return win.listDir(it, rel);
     if (comptime on_wasi) return wfs.listDir(it, rel);
     const fd = switch (try openRel(it, rel, .{ .directory = true }, 0)) {
@@ -614,9 +632,11 @@ fn nameLess(_: void, x: []const u8, y: []const u8) bool {
 
 /// Gives a child interpreter its own descriptor of the root.
 pub fn shareRoot(it: *const Interp, child: *Interp) std.mem.Allocator.Error!void {
+    if (comptime on_free) return;
     // A child of a host-mode parent is in host mode too. A later setRoot of
     // the embedder can still put it in a jail.
     child.fs.host = it.fs.host;
+    if (inMem(it)) return memfs.shareRoot(it, child);
     if (comptime on_win) return win.shareRoot(it, child);
     if (comptime on_wasi) return wfs.shareRoot(it, child);
     if (it.fs.fd >= 0) {
@@ -627,6 +647,8 @@ pub fn shareRoot(it: *const Interp, child: *Interp) std.mem.Allocator.Error!void
 
 /// Deletes the last name of a parent. Gives null or the error.
 pub fn removeAt(p: Parent, dir: bool) ?sys.Errno {
+    if (memfs.isMem(p.fd)) return memfs.removeAt(p, dir);
+    if (comptime on_free) return .NOSYS;
     if (comptime on_win) return win.removeAt(p, dir);
     if (comptime on_wasi) return wfs.removeAt(p, dir);
     const e = linux.errno(linux.unlinkat(p.fd, p.base, if (dir) linux.AT.REMOVEDIR else 0));
@@ -636,6 +658,7 @@ pub fn removeAt(p: Parent, dir: bool) ?sys.Errno {
 /// Removes the link at the last name of a parent itself: a symbolic link,
 /// and on Windows also a junction. The target stays.
 pub fn removeLinkAt(p: Parent) ?sys.Errno {
+    if (memfs.isMem(p.fd)) return memfs.removeAt(p, false);
     if (comptime on_win) return win.removeLinkAt(p);
     return removeAt(p, false);
 }
@@ -644,6 +667,8 @@ pub fn removeLinkAt(p: Parent) ?sys.Errno {
 /// the last name of `from`, in host mode: a symbolic link, and on
 /// Windows also a junction.
 pub fn copyLinkAt(it: *Interp, from: Parent, to: Parent) Error!?sys.Errno {
+    if (memfs.isMem(from.fd)) return .NOSYS;
+    if (comptime on_free) return .NOSYS;
     if (comptime on_win) return win.copyLinkAt(from, to);
     if (comptime on_wasi) return .NOSYS;
     var buf: [4096]u8 = undefined;
@@ -668,6 +693,8 @@ pub fn mkdirAt(p: Parent) ?sys.Errno {
 /// `mkdirAt` with the mode of the new folder on Linux and macOS, such as
 /// 0o700 for a folder of one user. Windows and WASI have no mode.
 pub fn mkdirAtMode(p: Parent, mode: u16) ?sys.Errno {
+    if (memfs.isMem(p.fd)) return memfs.mkdirAt(p);
+    if (comptime on_free) return .NOSYS;
     if (comptime on_win) return win.mkdirAt(p);
     if (comptime on_wasi) return wfs.mkdirAt(p);
     const e = linux.errno(linux.mkdirat(p.fd, p.base, mode));
@@ -676,6 +703,8 @@ pub fn mkdirAtMode(p: Parent, mode: u16) ?sys.Errno {
 
 /// Moves a name between two parents below the root.
 pub fn renameAt(p: Parent, q: Parent) ?sys.Errno {
+    if (memfs.isMem(p.fd) or memfs.isMem(q.fd)) return memfs.renameAt(p, q);
+    if (comptime on_free) return .NOSYS;
     if (comptime on_win) return win.renameAt(p, q);
     if (comptime on_wasi) return wfs.renameAt(p, q);
     const e = linux.errno(linux.renameat(p.fd, p.base, q.fd, q.base));
