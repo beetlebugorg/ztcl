@@ -4396,6 +4396,25 @@ test "dict incr in a loop body at the top level writes the dict in place (#622)"
     try std.testing.expectEqualStrings("2000 x 2", try it.str(try it.eval("list [dict size $c] [dict get $c w5] [set r [foreach w {a a} { dict incr c $w }]; dict get $c a]")));
 }
 
+test "dict get on a shared list reads its pairs one time (#1448)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("set pairs {}; for {set i 0} {$i < 2000} {incr i} { lappend pairs $i [list a $i] }; set shared [list x $pairs]; set d [lindex $shared 1]");
+    const before = it.heap.allocatedBytes();
+    // New pairs at each call allocate about 2,000 pairs each time: more
+    // than 100 MB for the loop.
+    _ = try it.eval("for {set i 0} {$i < 2000} {incr i} { dict get $d $i }");
+    try std.testing.expect(it.heap.allocatedBytes() - before < 20 << 20);
+    // The list stays the same value for each holder, and a write after
+    // the reads changes only the copy that it writes.
+    try std.testing.expectEqualStrings("{a 7} 4000 {a 1999} 1 {a 7}", try it.str(try it.eval("list [dict get [lindex $shared 1] 7] [llength $d] [lindex $d end] [string equal $d $pairs] [dict get $pairs 7]")));
+    try std.testing.expectEqualStrings("{a 7} b 4002 4000 z", try it.str(try it.eval("set e $d; lappend e 7 b; lset d 1 z; list [dict get $pairs 7] [dict get $e 7] [llength $e] [llength $d] [dict get $d 0]")));
+    // A list with a key that comes twice keeps both pairs as a list, and
+    // a lookup gives the last value.
+    try std.testing.expectEqualStrings("2 4 {k 1 k 2}", try it.str(try it.eval("set l [list k 1 k 2]; set h [list $l]; list [dict get $l k] [llength $l] [lindex $h 0]")));
+}
+
 test "dict update, dict with, and dict unset write an owned dict in place" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
