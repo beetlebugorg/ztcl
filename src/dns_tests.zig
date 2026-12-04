@@ -26,6 +26,7 @@ const records = [_]Rec{
     .{ .name = "mix.example.test", .kind = dns.type_a, .a4 = .{ 192, 168, 0, 9 } },
     .{ .name = "v6loop.example.test", .kind = dns.type_aaaa, .a6 = @as([15]u8, @splat(0)) ++ [_]u8{1} },
     .{ .name = "tc.example.test", .kind = dns.type_a, .a4 = .{ 192, 0, 2, 20 } },
+    .{ .name = "noedns.example.test", .kind = dns.type_a, .a4 = .{ 192, 0, 2, 30 } },
 };
 
 const Server = struct {
@@ -36,6 +37,8 @@ const Server = struct {
     stop: std.atomic.Value(bool) = .init(false),
     queries: std.atomic.Value(u32) = .init(0),
     tcp_queries: std.atomic.Value(u32) = .init(0),
+    /// The queries with an OPT record (RFC 6891).
+    edns_queries: std.atomic.Value(u32) = .init(0),
     thread: ?std.Thread = null,
     /// Each answer is SERVFAIL.
     servfail: bool = false,
@@ -124,7 +127,11 @@ const Server = struct {
                 bad[0] ^= 0xff;
                 _ = sys.sendTo(s.fd, bad, from);
             }
-            const rcode: u16 = if (s.servfail) 2 else if (std.mem.eql(u8, q, "gone.example.test")) 3 else 0;
+            const has_opt = std.mem.readInt(u16, msg[10..12], .big) == 1 and n == qend + 4 + 11 and msg[qend + 4] == 0 and std.mem.readInt(u16, msg[qend + 5 ..][0..2], .big) == 41;
+            if (has_opt) _ = s.edns_queries.fetchAdd(1, .monotonic);
+            // A server of the time before EDNS: FORMERR to an OPT record.
+            const formerr = has_opt and std.mem.eql(u8, q, "noedns.example.test");
+            const rcode: u16 = if (s.servfail) 2 else if (formerr) 1 else if (std.mem.eql(u8, q, "gone.example.test")) 3 else 0;
             if (std.mem.eql(u8, q, "tc.example.test") and !s.servfail) {
                 // The question with the TC bit and no record: the client
                 // sends the question again over TCP.
@@ -266,6 +273,37 @@ test "dns: the client reads A, AAAA, a CNAME chain, and a missing name" {
     try t.expectEqual(@as(usize, 0), out.items.len);
     try t.expectEqual(dns.Lookup.timeout, try dns.lookup(a, &.{s.addr}, "slow.example.test", 300, &out));
     try t.expectEqual(dns.Lookup.no_server, try dns.lookup(a, &.{}, "a.example.test", 300, &out));
+}
+
+test "dns: options edns0 sends an OPT record, and FORMERR gets the query again with none" {
+    if (!on) return error.SkipZigTest;
+    var s: Server = undefined;
+    s = .{ .fd = undefined, .addr = undefined };
+    try s.start();
+    defer s.end();
+    const a = t.allocator;
+    var out: std.ArrayList(sys.Addr) = .empty;
+    defer out.deinit(a);
+    var c: dns.Config = .{};
+    dns.parseResolvConf("options edns0\n", &c);
+    try t.expect(c.edns);
+    c.servers.items[0] = s.addr;
+    c.servers.len = 1;
+    var r = try dns.search(a, &c, "a.example.test", 2000, null, &out);
+    try t.expectEqual(dns.Lookup.found, r.result);
+    try t.expectEqual(@as(u32, 2), s.edns_queries.load(.monotonic));
+    out.clearRetainingCapacity();
+    const q0 = s.queries.load(.monotonic);
+    r = try dns.search(a, &c, "noedns.example.test", 2000, null, &out);
+    try t.expectEqual(dns.Lookup.found, r.result);
+    try t.expectEqual(@as(usize, 1), out.items.len);
+    // The first two queries had the record, the next two none.
+    try t.expectEqual(q0 + 4, s.queries.load(.monotonic));
+    try t.expectEqual(@as(u32, 4), s.edns_queries.load(.monotonic));
+    // With no option, no record.
+    c.edns = false;
+    _ = try dns.search(a, &c, "a.example.test", 2000, null, &out);
+    try t.expectEqual(@as(u32, 4), s.edns_queries.load(.monotonic));
 }
 
 fn suffixOk(_: *const anyopaque, name: []const u8) bool {
