@@ -7,7 +7,7 @@
 //!
 //! `expr` and the point procs call these functions in place of the
 //! builtins. The code is the port of musl in compiler-rt and std.math of
-//! Zig 0.17.0 (MIT; docs/references/tcl.md), for f64 only:
+//! Zig 0.17.0 (MIT, and BSD 3-Clause for pow; src/libm/NOTICE), for f64 only:
 //!
 //!   - exp, log, log10, sin, cos, tan: compiler_rt/*.zig, with the
 //!     kernels of `trig.zig`, `rem_pio2.zig`, and `rem_pio2_large.zig`
@@ -19,7 +19,10 @@
 //!
 //! The functions raise no floating-point exception: Tcl reads none.
 //!
-//! SPDX-License-Identifier: BSD-2-Clause
+//! Copied code keeps its license: src/libm/NOTICE has the license
+//! texts and the notices of Zig, musl, and fdlibm, and of Go for pow.
+//!
+//! SPDX-License-Identifier: MIT AND BSD-3-Clause
 
 const std = @import("std");
 const math = std.math;
