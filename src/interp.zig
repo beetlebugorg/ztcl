@@ -689,8 +689,8 @@ pub const Capability = caps_mod.Capability;
 // A system with no files of its own (wasm32-freestanding) gets the
 // channels and the file commands for the root in memory of `memfs.zig`.
 const on_free = @import("builtin").os.tag == .freestanding;
-const chan_supported = @import("sys.zig").supported or on_free;
-const fs_supported = @import("fsroot.zig").supported or on_free;
+const chan_supported = @import("sys.zig").channels;
+const fs_supported = @import("fsroot.zig").files;
 const exec_supported = proc_mod.supported;
 // The loader of C packages is only in a build with `-Dcext`.
 const cext_mod = if ((@hasDecl(@import("build_options"), "cext") and @import("build_options").cext)) @import("cext/cext.zig") else struct {

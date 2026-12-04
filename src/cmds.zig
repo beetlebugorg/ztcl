@@ -324,7 +324,7 @@ pub fn isBodyCommand(f: interp.NativeFn) bool {
         f == &cmdFor or f == &cmdWhile or f == &cmdForeach or f == &cmdLfilter or f == &cmdIf or f == &cmdSwitch or
         f == &@import("dict.zig").cmdDict or f == &more.cmdLsort or
         f == &ns.cmdNamespace or ((comptime features.on("oo")) and f == &@import("oo.zig").objCmd)) return true;
-    if ((comptime @import("sys.zig").supported) and f == &@import("chan.zig").cmdSource) return true;
+    if ((comptime @import("sys.zig").channels) and f == &@import("chan.zig").cmdSource) return true;
     for (more_body) |m| if (m == f) return true;
     return false;
 }
@@ -2000,7 +2000,7 @@ pub fn cmdPuts(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (args.len == 2) {
         const chan = try it.str(args[0]);
         if (!eql(chan, "stdout") and !eql(chan, "stderr")) {
-            if (comptime @import("sys.zig").supported) {
+            if (comptime @import("sys.zig").channels) {
                 if (try @import("chan.zig").putsValue(it, chan, args[1], newline)) return Value.empty;
             }
             if (it.soft_chans) |sc| {
@@ -2012,7 +2012,7 @@ pub fn cmdPuts(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         args = args[1..];
     }
     if (args.len != 1) return it.wrongArgs("puts ?-nonewline? ?channelId? string");
-    if (comptime @import("sys.zig").supported) {
+    if (comptime @import("sys.zig").channels) {
         // A runner that acts as `tclsh` has real standard channels.
         if (it.chans.table.count() > 0) {
             if (try @import("chan.zig").putsValue(it, std_name, args[0], newline)) return Value.empty;
