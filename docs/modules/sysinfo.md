@@ -87,6 +87,12 @@ A cell that the OS refuses is empty. On macOS a process of another user gives it
 | Linux | ztcl#1413 | none yet: a sample gives `os` and a reason for each other part |
 | Windows | ztcl#1415 | none yet, as on Linux |
 
+With no backend for the OS, a sample has only `os` and `missing`, and `missing` has a key for each part that `-parts` asked for. So a caller tests for a backend with one cheap call:
+
+```tcl
+set has_backend [dict exists [ztcl::sysinfo sample -parts cpu] cpu]
+```
+
 On macOS these parts are in `missing`:
 
 | Key | Reason |
