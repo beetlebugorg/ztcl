@@ -131,7 +131,7 @@ ztcl.sys.ignorePipeSignal(); // a write to a closed peer is an error, with no si
 | Capability | Data of the embedder |
 |---|---|
 | `clock` | `Interp.clock_host`: the time, the zone data of a name, and the zone of the system (`local`). With no `local`, the local zone is UTC. |
-| `channels`, `file` | `ztcl.fsroot.setRoot`: the one root folder. Or `ztcl.fsroot.setHost`: the real paths of the host, as in tclsh. |
+| `channels`, `file` | `ztcl.fsroot.setRoot`: the one root folder. Or `ztcl.fsroot.setHost`: the real paths of the host, as in tclsh. Or `ztcl.memfs.mount`: a root folder in memory ([A root folder in memory](#a-root-folder-in-memory)). |
 | `event` | `Interp.event_host`: a clock that does not go back, and a sleep. |
 | `socket` | `Interp.net`: the network policy. The default is `loopback`. A rule is an address, a range, a host, or `*.SUFFIX` for each host below SUFFIX, each with an optional port. |
 | `exec` | `Interp.exec_host`: the program list, the list of files below the root, the time limit, and the environment. |
@@ -224,6 +224,22 @@ GitHub Pages cannot set headers. A service worker can add them, because the brow
 - The first visit loads the page two times.
 - A browser with no service worker, or with service workers off (for example some private windows), gets no isolation. `ThreadInterp` then uses the `async` mode.
 - With `require-corp`, the page can load a resource of another origin only when that origin sends `Cross-Origin-Resource-Policy` or CORS headers.
+
+## A root folder in memory
+
+A program with no file system of its own, such as a build for a web page (wasm32-freestanding), gives the interpreter a root folder in memory. The file commands and the file channels work in it as in a root folder of the host: a script sees `/`, and a `..` above the root is an error. `channels` gives `open`, and `file` gives `file`, `glob`, and `cd`. With no capability the interpreter has none of them.
+
+```zig
+const fs = try ztcl.memfs.mount(&it, .{ .ctx = store, .now = storeNow, .changed = storeChanged });
+try ztcl.memfs.load(fs, "store/collection.json", saved_bytes, saved_mtime);
+try it.allow(@intFromEnum(cap.channels) | @intFromEnum(cap.file));
+```
+
+- **The load:** `load` puts a file with the folders above it, and `loadDir` a folder. Call them before the script runs: they report no change.
+- **The save:** `changed` gets the path of each change, with no leading `/`: the close or the `ztcl::file sync` of a written file, a new folder, a delete, and both names of a rename, with each path below a renamed folder. `get` then gives the data of the path, or null when it is gone. `each` gives each file and folder, for a save of the whole tree. ztcl calls no API of a browser: the program keeps the data, for example in IndexedDB.
+- **The time:** `now` gives the time of a change in seconds. With no `now`, each time is 0, so a run with the same input gives the same tree.
+- **The memory:** the bytes of the files come from the allocator of the interpreter, so they count in `Interp.mem_limit`. A write past the limit gives `POSIX ENOSPC`.
+- **The end:** the file system ends with the interpreter. A child interp shares the root of its parent. A thread gets no root folder.
 
 ## Zip mounts
 
