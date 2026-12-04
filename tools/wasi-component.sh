@@ -78,7 +78,7 @@ puts "$tail $n $g $s [file exists d/y.txt] [file isdirectory d]"
 puts [catch {open ../out.txt w} msg]
 TCL
 check "files and channels below --root" "abcd 20002 d/y.txt 20002 0 1 1" "$(run --allow file,channels --root /root /root/fs.tcl 2>&1 | tr '\n' ' ' | sed 's/ $//')"
-check "no file outside the root" "0" "$(ls out.txt 2>/dev/null | wc -l)"
+check "no file outside the root" "absent" "$(if [ -e out.txt ]; then echo present; else echo absent; fi)"
 printf 'set t [clock milliseconds]\nafter 100 {set ::done 1}\nvwait done\nputs [expr {[clock milliseconds] - $t >= 100}]\nputs [expr {[clock seconds] > 1700000000}]\n' > ev.tcl
 check "clock and the event loop" "1 1" "$(run --allow clock,event ev.tcl | tr '\n' ' ' | sed 's/ $//')"
 # A bundle of `ztcl build --component` (#3 level 1) gives the output of

@@ -11,6 +11,16 @@
 # (veritysetup), and util-linux (sfdisk), on Linux.
 # SPDX-License-Identifier: BSD-2-Clause
 set -eu
+# The tools of Linux that read the image. macOS has none of them, and
+# its stat has no -c (ztcl#1446).
+missing=""
+for t in mksquashfs fsck.fat sfdisk mcopy unsquashfs veritysetup; do
+    command -v "$t" > /dev/null || missing="$missing $t"
+done
+if [ -n "$missing" ]; then
+    echo "image-writers: skip: no$missing on the PATH" >&2
+    exit 77
+fi
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 zig build image-sample -- "$dir/disk.img"
