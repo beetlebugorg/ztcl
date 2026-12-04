@@ -83,7 +83,7 @@ namespace eval gate {
 # %L is the folder of the logs, %P the Python, %Z the runner as a tool,
 # %C the prefix of the memory cap, and %B the browser. The word of what a
 # check needs is `linux`, `chrome`, `markdown`, `perf`, or the name of a
-# program on the PATH. cext-wasm is last: it builds zig-out/lib/ztcl-host.wasm
+# program on the PATH, or a list of these words. cext-wasm is last: it builds zig-out/lib/ztcl-host.wasm
 # with C packages.
 proc gate::checks {} {
     set z {zig-out/bin/ztcl --allow file,channels,exec --tclsh}
@@ -116,7 +116,7 @@ proc gate::checks {} {
         aot-build       {}      {%C zig build -Daot-region --prefix %L/aot && tools/aot-build.sh %L/aot/bin/ztcl $(ls tests/jit/*.tcl | grep -v -e /depth.tcl -e /direct_call.tcl)}
         tclsh-names     {}      {sh tests/tclsh-names.sh}
         stderr          {}      {sh tests/stderr.sh}
-        image-writers   mksquashfs {tests/image-writers.sh}
+        image-writers   {linux mksquashfs} {tests/image-writers.sh}
         ztinit          linux   {tests/ztinit.sh}
         typeset         {}      {%Z tools/doc-examples.tcl zig-out/bin/ztcl docs/modules/typeset.md && tests/typeset.sh zig-out/bin/ztcl}
         usecases        {}      {tests/usecases.sh zig-out/bin/ztcl}
@@ -317,7 +317,13 @@ proc gate::run {name need command} {
     variable results
     variable timeout
     variable limits
-    set why [missing $need]
+    # A check can need several things: the first that is missing names
+    # the skip.
+    set why ""
+    foreach n $need {
+        set why [missing $n]
+        if {$why ne ""} break
+    }
     if {$why ne ""} {
         puts [format "skip  %-16s %s" $name $why]
         lappend results $name skip

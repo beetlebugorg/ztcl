@@ -8,6 +8,13 @@
 # The files are from a fixed commit of github.com/C2SP/wycheproof
 # (Apache-2.0). The repository has no copy of them.
 # SPDX-License-Identifier: BSD-2-Clause
+# sumok FILE SUM: true when the SHA-256 of FILE is SUM. macOS has
+# shasum and no sha256sum, and its sha256sum has no --status.
+sumok() {
+    [ -f "$1" ] || return 1
+    got=$( { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -d' ' -f1)
+    [ "$got" = "$2" ]
+}
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 dir=${1:-$here/../zig-out/wycheproof}
 mkdir -p "$dir" || exit 1
@@ -15,9 +22,9 @@ dir=$(CDPATH= cd -- "$dir" && pwd)
 src=https://raw.githubusercontent.com/C2SP/wycheproof/65ca494727a52944c204441c860b039e6786b99b/testvectors_v1
 while read -r name sum; do
     f=$dir/$name
-    if [ -f "$f" ] && echo "$sum  $f" | sha256sum -c --status 2>/dev/null; then continue; fi
+    if sumok "$f" "$sum"; then continue; fi
     curl -sSfL --retry 3 -o "$f.part" "$src/$name" || { echo "cannot fetch $name" >&2; exit 1; }
-    if ! echo "$sum  $f.part" | sha256sum -c --status; then
+    if ! sumok "$f.part" "$sum"; then
         echo "the SHA-256 of $name does not match" >&2; rm -f "$f.part"; exit 1
     fi
     mv "$f.part" "$f"
