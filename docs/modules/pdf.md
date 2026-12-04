@@ -30,17 +30,25 @@ ztcl --allow channels,file hello.tcl
 
 The guide [PDF documents](../pdf.md) has five complete programs: an invoice, a report with a table and a chart, a letter, a manual with an outline and links, and a sheet of labels.
 
-The coordinates are in points (1/72 inch) from the lower-left corner of the page, as in PDF. A text position is the left end of the baseline. A color is a list of three numbers from 0 to 1: `{0.1 0.2 0.5}`.
-
-Each font goes into the file as a subset with only the glyphs that the document uses, with the widths and a map back to Unicode, so a reader can copy and search the text. The streams are compressed with Flate. The output is a PDF 1.7 file. PDF/A is not in this version.
-
-The work counts toward the compute limit: one unit for each 4,096 bytes of a font, an image, or the output, and one unit for each 256 bytes of text. A font or an image has at most 64 MiB, and a document has at most 100,000 pages.
+| Item | Rule |
+|---|---|
+| Coordinates | Points (1/72 inch) from the lower-left corner of the page, as in PDF. |
+| Text position | The left end of the baseline. |
+| Color | A list of three numbers from 0 to 1, such as `{0.1 0.2 0.5}`. |
+| Fonts | A subset of each font goes into the file: only the glyphs that the document uses, with the widths and a map back to Unicode, so a reader can copy and search the text. |
+| Output | A PDF 1.7 file with streams compressed by Flate. PDF/A is not in this version. |
+| Compute limit | One unit for each 4,096 bytes of a font, an image, or the output, and one unit for each 256 bytes of text. |
+| Size limits | A font or an image has at most 64 MiB. A document has at most 100,000 pages. |
 
 ## Commands
 
 ### `ztcl::pdf create ?-compress BOOL?`
 
-Makes a new document and gives its handle, such as `pdf0`. `-compress 0` writes the streams with no compression, to read the file in a text editor. The value is a boolean of Tcl, so `no`, `false`, and `off` are false too, and a value that is no boolean is an error.
+Makes a new document and gives its handle, such as `pdf0`.
+
+| Option | Value |
+|---|---|
+| `-compress BOOL` | 1 (the default) compresses the streams. 0 writes them with no compression, to read the file in a text editor. Each boolean of Tcl is valid, so `no`, `false`, and `off` are false too. Another value is an error. |
 
 ### `ztcl::pdf font DOC BYTES`
 
@@ -52,7 +60,12 @@ Adds a page and gives its number, from 0. The default size is A4 (595.276 by 841
 
 ### `ztcl::pdf text DOC PAGE FONT SIZE X Y STRING ?-color RGB? ?-ligatures BOOL?`
 
-Shows STRING with its left baseline at (x, y) and gives its width in points. The text has the kerning of the font, and its `fi`, `fl`, and other ligatures unless `-ligatures 0`.
+Shows STRING with its left baseline at (X, Y) and gives its width in points. The text has the kerning of the font.
+
+| Option | Value |
+|---|---|
+| `-color RGB` | The color of the text. The default is black. |
+| `-ligatures BOOL` | 1 (the default) uses the `fi`, `fl`, and other ligatures of the font. 0 shows each character alone. |
 
 ### `ztcl::pdf measure DOC FONT SIZE STRING`
 
@@ -60,24 +73,42 @@ Gives the width of STRING in points, with the same kerning and ligatures as `tex
 
 ### `ztcl::pdf rect DOC PAGE X Y WIDTH HEIGHT ?-fill RGB?`
 
-Fills a rectangle. The default color is black.
+Fills the rectangle with its lower-left corner at (X, Y).
+
+| Option | Value |
+|---|---|
+| `-fill RGB` | The color. The default is black. |
 
 ### `ztcl::pdf line DOC PAGE X0 Y0 X1 Y1 ?-width W? ?-color RGB?`
 
-Strokes a line. The default width is 1 point. A width below 0 is an error.
+Strokes a line from (X0, Y0) to (X1, Y1).
+
+| Option | Value |
+|---|---|
+| `-width W` | The width in points. The default is 1. A width below 0 is an error. |
+| `-color RGB` | The color. The default is black. |
 
 ### `ztcl::pdf image DOC BYTES`
 
-Adds a PNG or JPEG image and gives the list `{number width height}`, with the size in pixels. A PNG has 8 bits for each sample and no interlace; it can be gray, RGB, a palette, or have an alpha channel. A JPEG goes into the file with no change.
+Adds a PNG or JPEG image and gives the list `{number width height}`, with the size in pixels.
+
+| Format | What the module reads |
+|---|---|
+| PNG | 8 bits for each sample and no interlace. Gray, RGB, a palette, and an alpha channel are valid. |
+| JPEG | Each JPEG. It goes into the file with no change. |
 
 ### `ztcl::pdf place DOC PAGE IMAGE X Y WIDTH HEIGHT`
 
-Shows an image of the document in the rectangle with its lower-left corner at (x, y).
+Shows an image of the document in the rectangle with its lower-left corner at (X, Y).
 
-### `ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -uri URL`
-### `ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -dest NAME`
+### `ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -uri URL|-dest NAME`
 
-Makes the rectangle a link: to a URL, or to a named place of the document. A name with no `dest` is an error of `bytes`.
+Makes the rectangle from (X0, Y0) to (X1, Y1) a link. Give one of the two options:
+
+| Option | Target |
+|---|---|
+| `-uri URL` | A URL. |
+| `-dest NAME` | A place of the document that `dest` names. A name with no `dest` is an error of `bytes`. |
 
 ### `ztcl::pdf dest DOC NAME PAGE X Y`
 
