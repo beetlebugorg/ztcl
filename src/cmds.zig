@@ -738,10 +738,21 @@ fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const name = try it.qualify(try it.str(argv[1]));
     // The proc runs in the namespace of its name.
     p.ns = try it.internNs(ns.qualifiers(name));
-    if (it.commands.get(name)) |old| try trace.commandEvent(it, old, name, "", 2);
+    const prev = it.commands.get(name);
+    if (prev) |old| try trace.commandEvent(it, old, name, "", 2);
     const c = try a.create(interp.Command);
     c.* = .{ .name = name, .impl = .{ .proc = p } };
     try it.commands.put(a, name, c);
+    // The imports of a command that the proc replaces go to the proc, as
+    // in Tcl: the key of each import gets the new command.
+    if (prev) |old| if (old.imported and eql(old.name, name)) {
+        c.imported = true;
+        try chargeEntries(it, it.commands.count());
+        var iter = it.commands.iterator();
+        while (iter.next()) |e| if (e.value_ptr.* == old) {
+            e.value_ptr.* = c;
+        };
+    };
     it.epoch += 1;
     if (@import("probe.zig").enabled and it.probes != null) @import("probe.zig").procDefined(it, name, p);
     return Value.empty;

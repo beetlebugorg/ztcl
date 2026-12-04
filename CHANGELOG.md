@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A `proc` over an imported command reaches its imports.** As in Tcl, each import of the command now runs the new proc, and a delete of the proc deletes the imports. Before, an import kept the old command.
 - **C packages on macOS** (#1445): a failed `load` gives the text of dyld alone and opens with `RTLD_LOCAL`, as tclsh does on macOS. The checks of the C packages run on macOS, and CI has a macOS job for them.
 - **A thread uses 250 KB less memory in a fast build.** The fast build (ReleaseFast) has no segfault handler, so it no longer gives each thread the 256 KiB alternate signal stack of the Zig standard library. On Linux an idle thread at the level `interp` now adds 0.58 MB in place of 0.83 MB, and 4,096 threads use 2.4 GB in place of 3.4 GB (ztcl#1276).
 - **`ztcl::sysinfo`** reads the numbers of the host behind the new capability `sysinfo`: one `sample` gives the processors, the memory, the processes as one table, the disks, the volumes, the network, the GPUs, the battery, and the thermal pressure, as raw counters (#1414). macOS has the first backend; Linux and Windows follow (#1413, #1415).

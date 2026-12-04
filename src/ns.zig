@@ -705,6 +705,7 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                 if (eql(qualifiers(target.name), it.ns)) {
                     return it.fail("import pattern \"{s}\" would create a loop containing command \"::{s}\"", .{ text, name });
                 }
+                target.imported = true;
                 try it.commands.put(a, name, target);
             }
             it.epoch += 1;

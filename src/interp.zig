@@ -304,6 +304,9 @@ pub const Command = struct {
     /// the namespace `tsv`, the count of shadows of `Commands` does not
     /// count it.
     tsv_op: bool = false,
+    /// True once `namespace import` gave the command a second key. A
+    /// `proc` of the same name then moves those keys to the new command.
+    imported: bool = false,
     /// Runs when a script deletes the command: the delete proc of a
     /// command of a C package.
     on_delete: ?*const fn (it: *Interp, c: *Command) void = null,
