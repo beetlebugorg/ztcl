@@ -1089,7 +1089,9 @@ fn startOf(it: *Interp) Error!Start {
         st.fs_host = true;
         st.fs_cwd = root.fs.cwd;
     }
-    if (comptime fd_os) {
+    // A thread gets no root of `memfs.zig`: its bytes count in the memory
+    // of the interpreter of the root.
+    if (@import("memfs.zig").isMem(root.fs.fd)) {} else if (comptime fd_os) {
         if (root.fs.fd >= 0) {
             st.fs_cwd = root.fs.cwd;
             st.fs_path = root.fs.path;
