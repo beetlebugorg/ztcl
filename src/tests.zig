@@ -6010,4 +6010,17 @@ test "the core commands that read Tcl_GetIntFromObj give its error codes" {
             }
         }
     }
+test "fileevent names an event by a unique prefix, as in Tcl" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.event));
+    try std.testing.expectEqualStrings("{set x 1} {} 1 {bad event name \"\": must be readable or writable}", try it.str(try it.eval(
+        \\lassign [chan pipe] r w
+        \\fileevent $r read {set x 1}
+        \\fileevent $w w {}
+        \\set out [list [fileevent $r readable] [fileevent $w writable] [catch {fileevent $r {}} m] $m]
+        \\close $r; close $w
+        \\set out
+    )));
 }

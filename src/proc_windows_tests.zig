@@ -94,6 +94,36 @@ test "exec -encoding on Windows: the output in an encoding in Tcl 9.1" {
     try t.expectEqualStrings("bad option \"-encoding\": must be -ignorestderr, -keepnewline, or --", try ev(&it, "catch {exec -encoding ascii cmd.exe /c echo x} m; set m"));
 }
 
+test "exec on Windows: a program gets SYSTEMROOT when the list of the embedder has none" {
+    if (!on) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    // With no SYSTEMROOT, Winsock of the program can not open a socket.
+    const bare = [_][:0]const u8{"PATH=C:\\Windows\\System32"};
+    it.exec_host = .{ .env = &bare };
+    try it.allow(@backingInt(tcl.interp.Capability.exec) | @backingInt(tcl.interp.Capability.channels));
+    const dir = try ev(&it, "exec cmd.exe /c echo %SYSTEMROOT%");
+    try t.expect(std.ascii.endsWithIgnoreCase(dir, "\\Windows"));
+    // A SYSTEMROOT of the list stays, with no second one.
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const block = try pw.envBlockOf(arena.allocator(), &.{ "PATH=x", "SystemRoot=D:\\W" });
+    const text = try std.unicode.wtf16LeToWtf8Alloc(arena.allocator(), block);
+    try t.expectEqualStrings("PATH=x\x00SystemRoot=D:\\W\x00\x00", text);
+}
+
+test "exec on Windows: >@stdout and 2>@stderr give the standard handles of the process" {
+    if (!on) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try setup(&it, null);
+    defer it.deinit();
+    // The descriptors 1 and 2 of the standard channels are no handles:
+    // the program gets the standard handles of the process.
+    try tcl.chan.useStdio(&it);
+    try t.expectEqualStrings("0 0", try ev(&it, "list [catch {exec cmd.exe /c exit 0 >@stdout}] [catch {exec cmd.exe /c exit 0 2>@stderr}]"));
+}
+
 test "exec on Windows: the allowlist, batch files, and the PATH" {
     if (!on) return error.SkipZigTest;
     const allow = [_][]const u8{ "whoami", "C:/Windows/System32/cmd.exe" };

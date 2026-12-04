@@ -80,6 +80,18 @@ caps=package,interp,clock,channels,file,event,socket,exec,thread
 gc="$gc --threads 16"
 # The script `ztclsh` runs in another folder, so the runner path is absolute.
 case $tcl in /*) ;; *) tcl=$PWD/$tcl ;; esac
+# Windows (Git Bash) runs no shell script as a program, so `ztclsh` is a
+# copy of the runner, with its options in a file (ZTCL_SUITE_ARGS of
+# src/cli/main.zig). Git Bash also turns a word as `/ztclsh` into a path
+# below its own folder: the runner gets the paths of the root as they
+# are.
+win=
+case $(uname -s) in
+MINGW* | MSYS* | CYGWIN*)
+    win=1
+    export MSYS2_ARG_CONV_EXCL="/ztclsh;/usr/lib/tcl8.6"
+    ;;
+esac
 # A time limit for one run. Without timeout(1), perl sets it and stops the
 # process group of the run with exit status 124.
 limit() {
@@ -96,7 +108,7 @@ limit() {
 jail=1
 # The temp files go away on each exit, also after a signal.
 probe= rec= root=
-trap 'rm -rf -- ${probe:+"$probe"} ${rec:+"$rec"} ${root:+"$root"}' EXIT
+trap 'rm -rf -- ${probe:+"$probe"} ${rec:+"$rec"} ${root:+"$root" "$root.args" "$root.tmp"}' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 probe=$(mktemp -d "${TMPDIR:-/tmp}/ztcl-suite.XXXXXX") || exit 1
@@ -133,14 +145,24 @@ run_file() {
     progs=cat,echo,sh,/bin/sh,sleep,ls,grep,fgrep,wc,id,groups,whoami,ps,kill,mknod,true,false
     set_exec="--exec-timeout 120000 --exec-env PATH=/usr/bin:/bin --exec-env HOME=$root --exec-env LANG=C --exec-allow $progs --exec-allow-root /ztclsh --exe-name /ztclsh"
     [ -n "$jail" ] || set_exec=
-    cat > "$root/ztclsh" <<EOF
+    if [ -n "$win" ]; then
+        # The temporary files of exec (GetTempPathW) go in a folder of the
+        # file: with no TMP, Windows gives its own folder.
+        mkdir -p "$root.tmp"
+        [ -n "$set_exec" ] && set_exec="$set_exec --exec-env ZTCL_SUITE_ARGS=$root.args --exec-env TMP=$root.tmp"
+        cp -- "$tcl" "$root/ztclsh"
+        # One word on each line: no word of these options has a space.
+        printf '%s\n' $gc --compute 200000000 --mem 2147483648 --allow $caps --root "$root" $set_exec --library /usr/lib/tcl8.6 --tclsh > "$root.args"
+    else
+        cat > "$root/ztclsh" <<EOF
 #!/bin/sh
 exec "$tcl" $gc --compute 200000000 --mem 2147483648 --allow $caps --root "$root" $set_exec --library /usr/lib/tcl8.6 --cwd "\$PWD" --tclsh "\$@"
 EOF
-    chmod +x "$root/ztclsh"
+        chmod +x "$root/ztclsh"
+    fi
     raw=$(cd "$root" && limit 1200 "$tcl" $gc --compute 200000000 --mem 2147483648 --allow $caps ${jail:+--root} ${jail:+"$root"} $set_exec --keep-going $rec "$here/tcltest.tcl" "$f" "$here/tcltest-end.tcl" 2>&1)
     rc=$?
-    rm -rf -- "$root"; root=
+    rm -rf -- "$root" "$root.args" "$root.tmp"; root=
 }
 # Tests that fail under load: the timing of sockets and of a nonblocking
 # read. A run of the file with such a failure runs one more time, and the

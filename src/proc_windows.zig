@@ -28,7 +28,8 @@
 //! of Microsoft: an argument with a space, a tab, or a quote goes in
 //! quotes, a quote gets a backslash, and the backslashes before a quote
 //! double. The environment block is `exec_host.env` in UTF-16, sorted
-//! by name with no regard to case. `CreateProcessW` gets the attribute
+//! by name with no regard to case, with `SYSTEMROOT` of the system when
+//! the list has none: Winsock of the child needs it to open a socket. `CreateProcessW` gets the attribute
 //! `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`, so a child inherits its three
 //! standard handles and no other handle, and `CREATE_SUSPENDED`, so the
 //! child joins the Job Object of its pipeline before it runs. With no
@@ -146,6 +147,7 @@ extern "kernel32" fn GetExitCodeProcess(h: HANDLE, code: *DWORD) callconv(.winap
 extern "kernel32" fn GetCurrentProcessId() callconv(.winapi) DWORD;
 extern "kernel32" fn GetTickCount64() callconv(.winapi) u64;
 extern "kernel32" fn GetStdHandle(which: DWORD) callconv(.winapi) ?HANDLE;
+extern "kernel32" fn GetSystemWindowsDirectoryW(buf: [*]u16, size: u32) callconv(.winapi) u32;
 extern "kernel32" fn GetConsoleWindow() callconv(.winapi) ?HANDLE;
 extern "kernel32" fn CreateFileW(name: [*:0]const u16, access: DWORD, share: DWORD, sa: ?*SECURITY_ATTRIBUTES, disp: DWORD, flags: DWORD, tmpl: ?HANDLE) callconv(.winapi) HANDLE;
 extern "kernel32" fn GetFinalPathNameByHandleW(h: HANDLE, buf: [*]u16, len: DWORD, flags: DWORD) callconv(.winapi) DWORD;
@@ -294,8 +296,14 @@ fn closePlan(p: *Plan) void {
     p.err = .none;
 }
 
+/// The handle of a descriptor. The descriptors 0, 1, and 2 of the
+/// standard channels are the standard handles of the process, as in
+/// `sys_windows.zig`, so `>@stdout` gives a program the output of the
+/// interpreter. A socket descriptor gives its SOCKET, so `<@$sock`
+/// gives a program the socket.
 pub fn handleOf(fd: i32) HANDLE {
-    return @ptrFromInt(@as(usize, @intCast(fd)));
+    if (sys.win.socketHandle(fd)) |h| return h;
+    return sys.win.handleOf(fd) orelse invalid;
 }
 
 fn fdOf(it: *Interp, h: HANDLE) Error!i32 {
@@ -541,7 +549,11 @@ fn checked(it: *Interp, word: []const u8, path: []const u8) Error![]const u8 {
 }
 
 fn envValue(it: *Interp, name: []const u8) ?[]const u8 {
-    for (it.exec_host.env) |e| {
+    return envOf(it.exec_host.env, name);
+}
+
+fn envOf(env: []const [:0]const u8, name: []const u8) ?[]const u8 {
+    for (env) |e| {
         if (e.len > name.len and e[name.len] == '=' and std.ascii.eqlIgnoreCase(e[0..name.len], name)) return e[name.len + 1 ..];
     }
     return null;
@@ -629,7 +641,17 @@ fn lessName(_: void, x: [:0]const u8, y: [:0]const u8) bool {
 /// The environment block: the strings sorted by name, each with a 0,
 /// and one more 0 at the end.
 pub fn envBlockOf(a: std.mem.Allocator, env: []const [:0]const u8) Error![]u16 {
-    const sorted = try a.dupe([:0]const u8, env);
+    var list: std.ArrayList([:0]const u8) = .empty;
+    try list.appendSlice(a, env);
+    if (envOf(env, "SYSTEMROOT") == null) {
+        var buf: [261]u16 = undefined;
+        const n = GetSystemWindowsDirectoryW(&buf, buf.len);
+        if (n > 0 and n < buf.len) {
+            const dir = std.unicode.wtf16LeToWtf8Alloc(a, buf[0..n]) catch return error.OutOfMemory;
+            try list.append(a, try std.fmt.allocPrintSentinel(a, "SYSTEMROOT={s}", .{dir}, 0));
+        }
+    }
+    const sorted = list.items;
     std.mem.sort([:0]const u8, sorted, {}, lessName);
     var out: std.ArrayList(u16) = .empty;
     for (sorted) |e| {

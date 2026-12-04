@@ -938,12 +938,34 @@ fn isPointCompile(args: []const [:0]const u8) bool {
 
 /// Runs the runner. `setup` adds commands to the interpreter: the
 /// suite runner passes its test commands here.
+/// The words of the suite runner as the `tclsh` of the tests on Windows
+/// (tools/suite.sh). A shell script can not run there, so `/ztclsh` is
+/// a copy of the runner, and the file of ZTCL_SUITE_ARGS has the options
+/// of the shell script of Linux, one on each line, up to `--tclsh`. The
+/// words of the call follow them, after `--cwd` with the folder of the
+/// process.
+fn suiteArgs(io: Io, a: std.mem.Allocator, args: []const [:0]const u8, path: []const u8) ![]const [:0]const u8 {
+    const text = try Io.Dir.cwd().readFileAlloc(io, path, a, .limited(1 << 16));
+    var words: std.ArrayList([:0]const u8) = .empty;
+    try words.append(a, if (args.len > 0) args[0] else "ztclsh");
+    var lines = std.mem.tokenizeAny(u8, text, "\r\n");
+    while (lines.next()) |l| try words.append(a, try a.dupeSentinel(u8, l, 0));
+    const here = try a.dupeSentinel(u8, try Io.Dir.cwd().realPathFileAlloc(io, ".", a), 0);
+    std.mem.replaceScalar(u8, here, '\\', '/');
+    try words.appendSlice(a, &.{ "--cwd", here });
+    if (args.len > 1) try words.appendSlice(a, args[1..]);
+    return words.items;
+}
+
 pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!void) !void {
     const arena = init.arena.allocator();
     const io = init.io;
     host_io = io;
     var args = try init.minimal.args.toSlice(arena);
     host_preopens = init.preopens;
+    if (builtin.os.tag == .windows and setup != null) if (init.environ_map.get("ZTCL_SUITE_ARGS")) |p| {
+        args = try suiteArgs(io, arena, args, p);
+    };
     // The child process of an isolated thread (ztcl#209): `--iso-fd N`,
     // or `--iso-handle 0x...` on Windows, the value of an inherited handle.
     if (comptime tcl.isothread.supported) {

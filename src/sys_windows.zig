@@ -140,6 +140,13 @@ fn socketOf(fd: Fd) SOCKET {
     return @intCast(fd - sock_tag);
 }
 
+/// The SOCKET of a socket descriptor as a handle, for the standard
+/// handles of a child process, or null for another descriptor.
+pub fn socketHandle(fd: Fd) HANDLE {
+    if (!isSocket(fd)) return null;
+    return @ptrFromInt(socketOf(fd));
+}
+
 pub fn handleOf(fd: Fd) HANDLE {
     if (fd >= 0 and fd <= 2) return GetStdHandle(@bitCast(-10 - fd));
     return @ptrFromInt(@as(usize, @intCast(fd)));
