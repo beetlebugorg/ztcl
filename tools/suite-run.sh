@@ -10,7 +10,8 @@
 #   -O  The optimize mode of the build, for the page. The default is
 #       ReleaseSafe.
 #
-# The two runs go at the same time.
+# The two runs go one after the other. The http tests of the two runs
+# use the same local port, so a run at the same time fails some of them.
 # SPDX-License-Identifier: BSD-2-Clause
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 dir=; opt=ReleaseSafe
@@ -24,11 +25,8 @@ done
 [ -n "$dir" ] || dir=$(mktemp -d "${TMPDIR:-/tmp}/ztcl-suite-run.XXXXXX") || exit 1
 mkdir -p "$dir" || exit 1
 run="$here/../zig-out/bin/ztcl-suite"
-"$here/suite.sh" -a -r "$run" -o "$dir/files.tsv" -p "$dir/tests.tsv" > "$dir/out.txt" 2>&1 &
-a=$!
-"$here/suite.sh" -a -j -r "$run" -o "$dir/files-jit.tsv" -p "$dir/tests-jit.tsv" > "$dir/out-jit.txt" 2>&1 &
-b=$!
-wait $a; wait $b
+"$here/suite.sh" -a -r "$run" -o "$dir/files.tsv" -p "$dir/tests.tsv" > "$dir/out.txt" 2>&1
+"$here/suite.sh" -a -j -r "$run" -o "$dir/files-jit.tsv" -p "$dir/tests-jit.tsv" > "$dir/out-jit.txt" 2>&1
 tail -1 "$dir/out.txt"
 tail -1 "$dir/out-jit.txt"
 {
