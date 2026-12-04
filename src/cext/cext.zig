@@ -246,8 +246,12 @@ fn findPkg(it: *Interp, file: []const u8, path: [:0]const u8, name: []const u8, 
     }
     const prefix = try capital(if (name.len != 0) name else prefixOf(file));
     const sym = try std.fmt.allocPrintSentinel(it.alloc(), "{s}_Init", .{prefix}, 0);
-    const h = std.c.dlopen(path.ptr, .{ .NOW = true, .GLOBAL = global }) orelse
+    const h = std.c.dlopen(path.ptr, dlMode(global)) orelse {
+        // The loader of Tcl on macOS (dyld) gives the text of dlerror
+        // alone, and the loader of the other Unix hosts names the file.
+        if (comptime builtin.os.tag.isDarwin()) return it.fail("{s}", .{dlerr()});
         return it.fail("couldn't load file \"{s}\": {s}", .{ file, dlerr() });
+    };
     const f = std.c.dlsym(h, sym.ptr) orelse std.c.dlsym(h, (try std.fmt.allocPrintSentinel(it.alloc(), "_{s}", .{sym}, 0)).ptr) orelse {
         const msg = dlerr();
         _ = std.c.dlclose(h);
@@ -378,6 +382,14 @@ fn capital(prefix: []const u8) Error![]const u8 {
     const out = try gpa.dupe(u8, prefix);
     for (out, 0..) |*c, j| c.* = if (j == 0) std.ascii.toUpper(c.*) else std.ascii.toLower(c.*);
     return out;
+}
+
+/// The mode of dlopen for `load`, as Tcl gives it: RTLD_NOW, with
+/// RTLD_GLOBAL for `-global`. On macOS Tcl also gives RTLD_LOCAL with no
+/// `-global`, so dlerror names the same mode (0x6).
+pub fn dlMode(global: bool) std.c.RTLD {
+    if (comptime builtin.os.tag.isDarwin()) return .{ .NOW = true, .GLOBAL = global, .LOCAL = !global };
+    return .{ .NOW = true, .GLOBAL = global };
 }
 
 fn dlerr() []const u8 {
