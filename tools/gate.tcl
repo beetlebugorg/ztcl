@@ -365,6 +365,10 @@ proc gate::tmpDirs {} {
         # The folder of the sockets of `ztcl observe` for each user
         # (src/observe.zig) stays by design.
         if {[regexp {^ztcl-[0-9]+$} [file tail $d]]} continue
+        # Chromium makes folders of its own in the temp folder, also with
+        # the profile of a test, and a run can leave them. A tool cannot
+        # move them, so the check skips them, and only them.
+        if {[string match org.chromium.Chromium.* [file tail $d]]} continue
         set owner ""
         catch {set owner [file attributes $d -owner]}
         if {$owner eq $me} { dict set out $d 1 }

@@ -53,6 +53,7 @@ import random
 import re
 import subprocess
 import sys
+import shutil
 import tempfile
 
 # The values of the passes: lists, strings, numbers, and dicts, so the
@@ -555,6 +556,17 @@ def main():
         sys.stdout.write(script_text(gen_script(seeds[0], a.cases)))
         return 0
     work = tempfile.mkdtemp(prefix="diff-tclsh-")
+    try:
+        return compare(a, seeds, work)
+    finally:
+        # The scripts of the runs go with their folder, so the gate finds
+        # no folder left in the temp folder (ztcl#1460).
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def compare(a, seeds, work):
+    """Runs the scripts of each seed in each mode in the folder `work`,
+    prints each difference, and gives the exit status."""
     runner = Runner(a, work)
     total = bad = 0
     seen = set()
