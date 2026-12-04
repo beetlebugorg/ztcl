@@ -857,6 +857,12 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     }
     try it.setTclVersion(m.tcl);
     try it.allow(bits);
+    // The network policy of the key `net` of a project (`ztcl run`).
+    if (m.net.len > 0) it.net = (try tcl.sock.parsePolicy(arena, m.net)) orelse {
+        try out.print("{s}: a bad net line in the manifest: \"{s}\"\n", .{ exe, m.net });
+        out.flush() catch {};
+        h.exit(70);
+    };
     if (m.limits.len > 0) {
         var lim = it.thread_limits;
         tcl.limitflags.parseText(&lim, m.limits) catch {
@@ -1040,25 +1046,43 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "run")) {
         var err_buf: [1024]u8 = undefined;
         var err_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stderr()), io, &err_buf);
-        // `--allow LIST` first: the answer to the question in advance.
+        // `--allow LIST` and `--net POLICY` first: the answer to the
+        // question in advance.
         var first: usize = 2;
-        var given: u32 = 0;
-        if (args.len > 2 and std.mem.eql(u8, args[2], "--allow")) {
-            given = if (args.len > 3) tcl.interp.Capability.parse(args[3]) orelse {
-                // The word goes through `clean`, with no control
-                // character: a terminal escape in an argument, such as
-                // from a wrapper script, does not reach the terminal.
-                err_w.interface.writeAll("ztcl run: --allow: unknown capability in ") catch {};
-                tcl.scriptallow.clean(&err_w.interface, args[3]) catch {};
-                err_w.interface.writeAll("\n") catch {};
+        var given: tcl.consent.Given = .{};
+        while (first < args.len) {
+            const flag = args[first];
+            const is_allow = std.mem.eql(u8, flag, "--allow");
+            if (!is_allow and !std.mem.eql(u8, flag, "--net")) break;
+            if (first + 1 >= args.len) {
+                err_w.interface.print("ztcl run: {s} needs a value\n", .{flag}) catch {};
                 err_w.interface.flush() catch {};
                 std.process.exit(64);
+            }
+            const v = args[first + 1];
+            if (is_allow) {
+                given.allow = tcl.interp.Capability.parse(v) orelse {
+                    // The word goes through `clean`, with no control
+                    // character: a terminal escape in an argument, such
+                    // as from a wrapper script, does not reach the
+                    // terminal.
+                    err_w.interface.writeAll("ztcl run: --allow: unknown capability in ") catch {};
+                    tcl.scriptallow.clean(&err_w.interface, v) catch {};
+                    err_w.interface.writeAll("\n") catch {};
+                    err_w.interface.flush() catch {};
+                    std.process.exit(64);
+                };
             } else {
-                err_w.interface.writeAll("ztcl run: --allow needs a value\n") catch {};
-                err_w.interface.flush() catch {};
-                std.process.exit(64);
-            };
-            first = 4;
+                if ((try tcl.sock.parsePolicy(arena, v)) == null) {
+                    err_w.interface.writeAll("ztcl run: --net: bad network policy ") catch {};
+                    tcl.scriptallow.clean(&err_w.interface, v) catch {};
+                    err_w.interface.writeAll("\n") catch {};
+                    err_w.interface.flush() catch {};
+                    std.process.exit(64);
+                }
+                given.net = v;
+            }
+            first += 2;
         }
         const p = try tcl.runcmd.prepare(io, arena, Io.Dir.cwd(), &err_w.interface) orelse {
             err_w.interface.flush() catch {};
@@ -1072,7 +1096,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         words[0] = p.name;
         for (args[first..], words[1..]) |w, *d| d.* = w;
         const h = nativeHost(init, words, &out_w.interface, &in_r.interface);
-        try askProject(&h, &err_w.interface, arena, p, given);
+        mustRun(&h, try tcl.consent.askProject(asker(&h, io, &err_w.interface, arena), .{ .allow = p.allow, .net = p.net, .code = p.code }, given));
         return runPayload(&h, "ztcl run", p.payload);
     }
     // `ztcl test` runs the test files of the project of this folder, each
@@ -1952,11 +1976,16 @@ fn allowCaps(it: *tcl.Interp, h: *const Host, bits: u32, root: ?[]const u8) !voi
     if (root == null and bits & fs_bits != 0 and !it.fs.host) tcl.fsroot.setHost(it) catch {};
 }
 
-/// The file of the answers "always" of the capability lines: in the
-/// home folder of the user, next to the history of the shell.
-fn allowStorePath(a: std.mem.Allocator, h: *const Host) ?[]const u8 {
-    const home = h.env("HOME") orelse h.env("USERPROFILE") orelse return null;
-    return std.fs.path.join(a, &.{ home, ".ztcl_allow" }) catch null;
+/// The question of the consent of the user (`consent.zig`) on the
+/// terminal of the host, with the store of the answers in the home folder
+/// of the user.
+fn asker(h: *const Host, io: Io, out: *Io.Writer, a: std.mem.Allocator) tcl.consent.Asker {
+    return .{ .io = io, .a = a, .in = h.in, .out = out, .home = h.env("HOME") orelse h.env("USERPROFILE") };
+}
+
+/// Ends the runner when the question does not give the run.
+fn mustRun(h: *const Host, o: tcl.consent.Outcome) void {
+    if (o != .run) h.exit(o.status());
 }
 
 /// The capability lines of the script `path` (`scriptallow.zig`,
@@ -2019,181 +2048,8 @@ fn grantLines(it: *tcl.Interp, h: *const Host, out: *Io.Writer, a: std.mem.Alloc
         files.host_files = std.fs.path.dirname(r) == null or (if (home_real) |hm| under(hm, r) else false);
     } else files.host_files = true;
     const confine = sa.confinement(if (files.host_files) null else eff_root);
-    try askFirst(h, out, a, .{ .shown = path, .key = sa.hash(real, text), .need = need, .want_root = want_root, .files = files, .confine = confine });
+    mustRun(h, try tcl.consent.ask(asker(h, io, out, a), .{ .shown = path, .key = sa.hash(real, text), .need = need, .want_root = want_root, .files = files, .confine = confine }));
     try grantNow(it, h, need, root, want_root);
-}
-
-/// The question of `ztcl run` (ztcl#1166): the capabilities of the
-/// project file of this folder that `--allow` and the stored answer have
-/// not given, with the same store and the same question as the
-/// capability lines of a script. "Always" is stored for the real path of
-/// the folder, the capabilities, and the hash of the code of the project
-/// (ztcl#1195). A new capability of `allow` gets a question for it
-/// alone, a capability that leaves `allow` leaves the stored answer, and
-/// changed code gets the question for each capability again. The
-/// capabilities of a run turn on the files of the user, as in tclsh.
-fn askProject(h: *const Host, out: *Io.Writer, a: std.mem.Allocator, p: tcl.runcmd.Prepared, given: u32) !void {
-    const sa = tcl.scriptallow;
-    const allow = tcl.interp.Capability.parse(p.allow) orelse 0;
-    // `exec` includes `env`: a given or stored `exec` covers `env`.
-    const need = allow & ~sa.withIncluded(given);
-    // A build with no terminal channels has no question: the project
-    // runs only with the capabilities of `--allow`.
-    if (comptime !chan_ok) {
-        if (need == 0) return;
-        const names = try sa.names(a, need, ",");
-        try out.print("ztcl run: {s} requests the capabilities {s}. With no terminal for a question, give them on the command line: --allow {s}\n", .{ tcl.runcmd.file_name, names, names });
-        out.flush() catch {};
-        h.exit(2);
-    }
-    // With no way to put the question, the project does not run.
-    const io = h.io orelse if (need == 0) return else h.exit(2);
-    // The key needs the real path: with another path, an answer of one
-    // folder counts for each folder with the same project file.
-    const folder = Io.Dir.cwd().realPathFileAlloc(io, ".", a) catch {
-        if (need == 0) return;
-        _ = tcl.sys.write(2, "ztcl run: the real path of this folder cannot be read\n");
-        h.exit(2);
-    };
-    const key = sa.projectKey(folder);
-    const confine = sa.confinement(null);
-    const store = readAllowStore(h, io, a);
-    const prev = sa.projectStored(store.text, &key, confine);
-    const changed = if (prev) |pv| !std.mem.eql(u8, pv.code, &p.code) else false;
-    const keep: u32 = if (prev) |pv| (if (changed) 0 else sa.withIncluded(pv.have) & allow) else 0;
-    // A capability that left `allow` leaves the stored answer, so it
-    // gets the question again when it comes back.
-    if (prev) |pv| if (!changed and pv.have != keep) if (store.path) |sp| {
-        if (!saveAllowStore(io, a, sp, try sa.projectStore(a, store.text, &key, keep, confine, pv.code)))
-            _ = tcl.sys.write(2, "the answer is not stored: the file of the answers cannot be written\n");
-    };
-    var show = need & ~keep;
-    // The line of `exec` names the environment, so `env` gets no line of
-    // its own next to it.
-    if (show & @backingInt(tcl.interp.Capability.exec) != 0) show &= ~@backingInt(tcl.interp.Capability.env);
-    if (show == 0) return;
-    const shown = try std.fs.path.join(a, &.{ folder, tcl.runcmd.file_name });
-    try askFirst(h, out, a, .{
-        .shown = shown,
-        .key = key,
-        .need = show,
-        .want_root = null,
-        .files = .{ .host_files = true },
-        .confine = confine,
-        .project = .{ .code = &p.code, .keep = keep, .changed = changed },
-    });
-}
-
-/// The store of the answers "always": its path, and its text, or no text
-/// when it is no regular file of the user or others can write it.
-fn readAllowStore(h: *const Host, io: Io, a: std.mem.Allocator) struct { path: ?[]const u8, text: []const u8 } {
-    const path = allowStorePath(a, h);
-    const text: []const u8 = if (path) |p| blk: {
-        tcl.localsock.checkFile(p) catch break :blk "";
-        break :blk Io.Dir.cwd().readFileAlloc(io, p, a, .limited(1 << 20)) catch "";
-    } else "";
-    return .{ .path = path, .text = text };
-}
-
-/// Writes `text` as the store of the answers at `path`, through a new
-/// file and a rename: mode 0600, or on Windows a protected DACL of the
-/// user only, so the check of the next run counts the store. False when
-/// it cannot be written.
-fn saveAllowStore(io: Io, a: std.mem.Allocator, path: []const u8, text: []const u8) bool {
-    const tmp = std.fmt.allocPrint(a, "{s}.new", .{path}) catch return false;
-    tcl.localsock.writeSecret(tmp, text) catch return false;
-    Io.Dir.cwd().rename(tmp, Io.Dir.cwd(), path, io) catch return false;
-    return true;
-}
-
-/// A request of capabilities: the file that it comes from, its key in
-/// the store of the answers, the capabilities, the root folder, the
-/// files of the run, and the confinement for the store. A request of a
-/// project has the hash of its code, the stored capabilities that stay,
-/// and whether the code changed since the stored answer.
-const Request = struct {
-    shown: []const u8,
-    key: [64]u8,
-    need: u32,
-    want_root: ?[]const u8,
-    files: tcl.scriptallow.Files,
-    confine: []const u8,
-    project: ?struct { code: []const u8, keep: u32, changed: bool } = null,
-};
-
-/// Returns when a stored answer "always" or the answer of the user gives
-/// the request `req`. With "no", or with no terminal for the question, the
-/// runner stops. The keys typed before the question are dropped.
-fn askFirst(h: *const Host, out: *Io.Writer, a: std.mem.Allocator, req: Request) !void {
-    const sa = tcl.scriptallow;
-    const io = h.io orelse h.exit(2);
-    const path = req.shown;
-    const key = req.key;
-    const need = req.need;
-    const want_root = req.want_root;
-    const files = req.files;
-    const confine = req.confine;
-    const read = readAllowStore(h, io, a);
-    const store_path = read.path;
-    const store = read.text;
-    // The stored answer of a project counts in askProject.
-    if (req.project == null and sa.stored(store, &key, need, confine)) return;
-
-    const tty = (Io.File.stdin().isTty(io) catch false) and (Io.File.stderr().isTty(io) catch false);
-    if (!tty) {
-        const names = try sa.names(a, need, ",");
-        var w: Io.Writer.Allocating = .init(a);
-        try sa.clean(&w.writer, path);
-        try w.writer.writeAll(" requests");
-        if (need != 0) try w.writer.print(" the capabilities {s}", .{names});
-        if (need != 0 and want_root != null) try w.writer.writeAll(" and");
-        if (want_root) |r| {
-            try w.writer.writeAll(" the root folder ");
-            try sa.clean(&w.writer, r);
-        }
-        try w.writer.writeAll(". With no terminal for a question, give them on the command line:");
-        if (need != 0) try w.writer.print(" --allow {s}", .{names});
-        if (want_root) |r| {
-            try w.writer.writeAll(" --root ");
-            try sa.clean(&w.writer, r);
-        }
-        try w.writer.writeAll("\n");
-        try out.writeAll(w.written());
-        out.flush() catch {};
-        h.exit(2);
-    }
-    out.flush() catch {};
-    // The keys typed or pasted before the question are dropped:
-    // the bytes that the reader holds, and the input queue of the
-    // terminal.
-    h.in.toss(h.in.bufferedLen());
-    flushInput();
-    var qa: Io.Writer.Allocating = .init(a);
-    if (req.project) |pr| if (pr.changed) try qa.writer.writeAll("The code of the project changed since the answer \"always\" for it.\n");
-    try sa.question(&qa.writer, path, need, files);
-    _ = tcl.sys.write(2, qa.written());
-    flushInput();
-    const line = h.in.takeDelimiterExclusive('\n') catch "";
-    _ = h.in.take(1) catch {};
-    switch (sa.answer(line)) {
-        .no => {
-            _ = tcl.sys.write(2, "not run: the capabilities were not given\n");
-            h.exit(1);
-        },
-        .yes => {},
-        .always => if (!sa.storable(confine) or !sa.storable(&key)) {
-            _ = tcl.sys.write(2, "the answer is not stored: the folder name has a control character\n");
-        } else if (store_path) |p| {
-            // Only what the question showed, with the confinement of this
-            // run. A project keeps one line: its stored capabilities that
-            // stay, the new ones, and the hash of its code.
-            const all = if (req.project) |pr|
-                try sa.projectStore(a, store, &key, sa.withIncluded(pr.keep | need), confine, pr.code)
-            else
-                try std.mem.concat(a, u8, &.{ store, try sa.storeLine(a, &key, need, confine) });
-            if (!saveAllowStore(io, a, p, all)) _ = tcl.sys.write(2, "the answer is not stored: the file of the answers cannot be written\n");
-        },
-    }
 }
 
 /// Turns on the capabilities `need` and the root folder of the script.
@@ -2213,26 +2069,6 @@ fn under(inner: []const u8, outer: []const u8) bool {
     const o = std.mem.trimEnd(u8, outer, "/\\");
     if (!std.mem.startsWith(u8, inner, o)) return false;
     return inner.len == o.len or inner[o.len] == '/' or inner[o.len] == '\\';
-}
-
-extern "kernel32" fn FlushConsoleInputBuffer(h: std.os.windows.HANDLE) callconv(.winapi) i32;
-extern "kernel32" fn GetStdHandle(which: u32) callconv(.winapi) ?std.os.windows.HANDLE;
-extern "c" fn ioctl(fd: c_int, request: c_ulong, ...) c_int;
-
-/// Drops the input that the terminal holds and that no read took yet.
-fn flushInput() void {
-    switch (builtin.os.tag) {
-        .windows => if (GetStdHandle(@bitCast(@as(i32, -10)))) |hd| {
-            _ = FlushConsoleInputBuffer(hd);
-        },
-        .linux => _ = std.os.linux.ioctl(0, std.os.linux.T.CFLSH, 0),
-        .macos => {
-            var which: c_int = 1;
-            // TIOCFLUSH of macOS: _IOW('t', 16, int), with FREAD.
-            _ = ioctl(0, 0x80047410, &which);
-        },
-        else => {},
-    }
 }
 
 /// The folder of the store of signed guest images (`ztcl::vm image`):

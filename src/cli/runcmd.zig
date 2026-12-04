@@ -1,4 +1,4 @@
-//! `ztcl run [--allow LIST] [ARG...]`: runs the project of the current
+//! `ztcl run [--allow LIST] [--net POLICY] [ARG...]`: runs the project of the current
 //! folder.
 //!
 //! The command reads `ztcl.project` with the reader of `project.zig`,
@@ -14,7 +14,8 @@
 //! its files, so the payload has the same bytes on each run.
 //!
 //! The first run of a project with capabilities puts the question of
-//! the capability lines of a script (`scriptallow.zig`) on the terminal,
+//! `consent.zig`, with the text of the capability lines of a script
+//! (`scriptallow.zig`), on the terminal,
 //! with the path of the project file, before any code of the project
 //! runs: yes, always, or no (ztcl#1166). "Always" is stored for the real
 //! path of the folder, the capabilities, and the hash of the code of the
@@ -27,8 +28,11 @@
 //! question: the developer builds a project of their own, and the
 //! capabilities are in the program.
 //!
-//! The keys `requires`, `net`, and `limits` are errors here until the
-//! dependencies, the network policy, and the limits of a project come.
+//! The key `net` goes into the manifest, and the program gets that
+//! network policy (ztcl#1495). A policy other than `loopback` gets a
+//! line in the question, and `--net POLICY` with the same policy gives
+//! it in advance. The keys `requires` and `limits` are errors here until
+//! the dependencies and the limits of a project come.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
@@ -37,9 +41,10 @@ const Allocator = std.mem.Allocator;
 const project = @import("project.zig");
 const bn = @import("buildnative.zig");
 const zipwrite = @import("../zipwrite.zig");
+const sock = @import("../sock.zig");
 const TclVersion = @import("../interp.zig").TclVersion;
 
-pub const usage = "usage: ztcl run ?--allow LIST? ?ARG ...?\n";
+pub const usage = "usage: ztcl run ?--allow LIST? ?--net POLICY? ?ARG ...?\n";
 
 /// The name of the project file in the folder of a project.
 pub const file_name = "ztcl.project";
@@ -55,7 +60,7 @@ pub const File = zipwrite.Entry;
 /// What a run needs: the payload, the name of the program (`argv0`),
 /// the capabilities of the payload with commas, the text of the project
 /// file that gave them, and the hash of the code (`codeHash`).
-pub const Prepared = struct { payload: []u8, name: []const u8, allow: []const u8, text: []const u8, code: [64]u8 };
+pub const Prepared = struct { payload: []u8, name: []const u8, allow: []const u8, net: ?[]const u8 = null, text: []const u8, code: [64]u8 };
 
 /// The SHA-256 of the code of a project, in hex: `main` and each file
 /// of the payload, with their names, in the order of the payload. The
@@ -87,7 +92,9 @@ pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, fil
     if (proj.kind == .library) return .{ .err = "a library has no main: run a script of it with ztcl FILE" };
     const main = proj.main orelse return .{ .err = "ztcl.project has no key main" };
     if (proj.requires.len > 0) return .{ .err = "ztcl run does not yet load the packages of requires" };
-    if (proj.net != null) return .{ .err = "ztcl run does not yet apply the key net" };
+    const net = if (proj.net) |n| std.mem.trim(u8, n, " \t") else "";
+    if (std.mem.indexOfAny(u8, net, "\r\n\t") != null or (net.len > 0 and (try sock.parsePolicy(a, net)) == null))
+        return .{ .err = "bad network policy in the key net: must be loopback, any, or allow= and a list of rules" };
     if (proj.limits.len > 0) return .{ .err = "ztcl run does not yet apply the key limits" };
     var entries: std.ArrayList(File) = .empty;
     try entries.append(a, .{ .name = main, .data = main_data });
@@ -98,7 +105,7 @@ pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, fil
         if (!seen) try entries.append(a, f);
     }
     const allow = try std.mem.join(a, ",", proj.allow);
-    const manifest: bn.Manifest = .{ .scripts = &.{main}, .allow = allow, .tcl = proj.tcl orelse TclVersion.host_default };
+    const manifest: bn.Manifest = .{ .scripts = &.{main}, .allow = allow, .tcl = proj.tcl orelse TclVersion.host_default, .net = if (std.mem.eql(u8, net, "loopback")) "" else net };
     try entries.append(a, .{ .name = bn.manifest_name, .data = try manifest.write(a) });
     const payload = zipwrite.write(a, entries.items, false) catch |e| switch (e) {
         error.TooLarge => return .{ .err = "the files of the project are too large for a payload" },
@@ -125,6 +132,7 @@ pub fn prepare(io: Io, a: Allocator, dir: Io.Dir, err: *Io.Writer) !?Prepared {
             .payload = p,
             .name = proj.name orelse "main",
             .allow = try std.mem.join(a, ",", proj.allow),
+            .net = proj.net,
             .text = read.text,
             .code = codeHash(proj.main orelse "", main_data, files.items),
         },
@@ -244,14 +252,33 @@ test "run: the payload has main first, the files, and the manifest" {
     try std.testing.expectEqual(TclVersion.parse("8.6").?, m.tcl);
 }
 
-test "run: a library, requires, net, and limits are errors" {
+test "run: the key net goes to the manifest of the payload" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const cases = [_]struct { text: []const u8, net: []const u8 }{
+        .{ .text = "net {allow=example.com:443}\n", .net = "allow=example.com:443" },
+        .{ .text = "net any\n", .net = "any" },
+        .{ .text = "net loopback\n", .net = "" },
+        .{ .text = "", .net = "" },
+    };
+    for (cases) |c| {
+        const text = try std.mem.concat(a, u8, &.{ "format 1\nkind tool\nname a\nmain m.tcl\n", c.text });
+        const r = try payloadOf(a, try parsed(a, text), "", &.{});
+        const z = try zipread.Archive.parse(a, r.ok);
+        const m = try bn.Manifest.parse(a, try z.extract(a, z.find(bn.manifest_name).?));
+        try std.testing.expectEqualStrings(c.net, m.net);
+    }
+}
+
+test "run: a library, requires, a bad net, and limits are errors" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
     const cases = [_]struct { text: []const u8, err: []const u8 }{
         .{ .text = "format 1\nkind library\npath x/y\n", .err = "a library has no main: run a script of it with ztcl FILE" },
         .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nrequires {x/y v1.0.0}\n", .err = "ztcl run does not yet load the packages of requires" },
-        .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nnet loopback\n", .err = "ztcl run does not yet apply the key net" },
+        .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nnet {bad policy}\n", .err = "bad network policy in the key net: must be loopback, any, or allow= and a list of rules" },
         .{ .text = "format 1\nkind tool\nname a\nmain m.tcl\nlimits {mem 64M}\n", .err = "ztcl run does not yet apply the key limits" },
     };
     for (cases) |c| {

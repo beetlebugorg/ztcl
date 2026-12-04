@@ -205,6 +205,9 @@ pub const Files = struct {
     root: ?[]const u8 = null,
     root_outside: bool = false,
     host_files: bool = false,
+    /// The network policy of a project (its key `net`) that the question
+    /// shows, or null.
+    net: ?[]const u8 = null,
 };
 
 /// The question for `script`: a line for each capability of `bits`, and
@@ -234,6 +237,15 @@ pub fn question(w: *std.Io.Writer, script: []const u8, bits: u32, files: Files) 
             try w.writeAll(", a folder above or beside the folder of the script");
         }
         try w.writeByte('\n');
+    }
+    if (files.net) |n| {
+        if (std.mem.eql(u8, std.mem.trim(u8, n, " \t"), "any")) {
+            try w.print("  {s:<10} WARNING: connections to each host of the network\n", .{"net"});
+        } else {
+            try w.print("  {s:<10} connections to the hosts of the policy ", .{"net"});
+            try clean(w, n);
+            try w.writeByte('\n');
+        }
     }
     try w.writeAll("Run it with these? y: yes, this time  a: always, for this file with this text  n: no\n> ");
 }
@@ -361,6 +373,75 @@ pub fn projectStore(a: std.mem.Allocator, store: []const u8, key: []const u8, bi
     }
     if (bits != 0) try w.writer.print("{s}\t{s}\t{s}\t{s}\n", .{ key, try names(a, bits, ","), confine, code });
     return w.written();
+}
+
+/// The key of the network policy of a project in the store, apart from
+/// the key of its capabilities.
+pub fn netKey(folder: []const u8) [64]u8 {
+    return hash("ztcl.project net", folder);
+}
+
+/// The fields of a line of the network policy of a project:
+/// `KEY<TAB>net<TAB>POLICY<TAB>CODE`. The word `net` is no capability,
+/// so the checks of a script and of the capabilities of a project count
+/// no such line.
+fn netFields(line: []const u8) ?[4][]const u8 {
+    const f = projectFields(line) orelse return null;
+    return if (std.mem.eql(u8, f[1], "net")) f else null;
+}
+
+/// True when the last line of the network policy of key `key` in the
+/// store `store` gives the policy `policy` to the code `code`. A changed
+/// policy or changed code gets the question again.
+pub fn netStored(store: []const u8, key: []const u8, policy: []const u8, code: []const u8) bool {
+    var found = false;
+    var lines = std.mem.splitScalar(u8, store, '\n');
+    while (lines.next()) |line| {
+        const f = netFields(line) orelse continue;
+        if (!std.mem.eql(u8, f[0], key)) continue;
+        found = std.mem.eql(u8, f[2], policy) and std.mem.eql(u8, f[3], code);
+    }
+    return found;
+}
+
+/// The store `store` with one line of the network policy of key `key`:
+/// the other lines stay, and the line of `policy` for the code `code`
+/// comes at the end.
+pub fn netStore(a: std.mem.Allocator, store: []const u8, key: []const u8, policy: []const u8, code: []const u8) ![]const u8 {
+    var w: std.Io.Writer.Allocating = .init(a);
+    var lines = std.mem.splitScalar(u8, store, '\n');
+    while (lines.next()) |line| {
+        if (line.len == 0) continue;
+        if (netFields(line)) |f| if (std.mem.eql(u8, f[0], key)) continue;
+        try w.writer.print("{s}\n", .{line});
+    }
+    try w.writer.print("{s}\tnet\t{s}\t{s}\n", .{ key, policy, code });
+    return w.written();
+}
+
+test "the store keeps one line of the network policy of a project" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const clock = @backingInt(Capability.clock);
+    const key = netKey("/home/u/proj");
+    const pkey = projectKey("/home/u/proj");
+    var s = try projectStore(a, "", &pkey, clock, "host", "c1");
+    s = try netStore(a, s, &key, "allow=example.com:443", "c1");
+    try std.testing.expect(netStored(s, &key, "allow=example.com:443", "c1"));
+    try std.testing.expect(!netStored(s, &key, "any", "c1"));
+    try std.testing.expect(!netStored(s, &key, "allow=example.com:443", "c2"));
+    try std.testing.expect(!netStored(s, &pkey, "allow=example.com:443", "c1"));
+    // The line of the policy is no answer for the capabilities.
+    try std.testing.expectEqual(clock, projectStored(s, &pkey, "host").?.have);
+    try std.testing.expect(projectStored(s, &key, "host") == null);
+    try std.testing.expect(!stored(s, &key, 0, "allow=example.com:443"));
+    s = try netStore(a, s, &key, "any", "c1");
+    try std.testing.expect(netStored(s, &key, "any", "c1"));
+    try std.testing.expectEqual(2, std.mem.count(u8, s, "\n"));
+    var q: std.Io.Writer.Allocating = .init(a);
+    try question(&q.writer, "/p/ztcl.project", 0, .{ .net = "any" });
+    try std.testing.expect(std.mem.indexOf(u8, q.written(), "  net        WARNING: connections to each host of the network\n") != null);
 }
 
 test "the store keeps one line for a project, with its code" {

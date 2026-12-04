@@ -253,6 +253,10 @@ pub const Manifest = struct {
     /// The limit flags of threads and their values, as on the command
     /// line (`limitflags.parseText`): `limits --threads 64`.
     limits: []const u8 = "",
+    /// The network policy of `socket` (`sock.parsePolicy`), or empty for
+    /// `loopback`: the key `net` of a project in the payload of
+    /// `ztcl run`.
+    net: []const u8 = "",
 
     pub fn write(m: Manifest, a: Allocator) Allocator.Error![]u8 {
         var out: std.ArrayList(u8) = .empty;
@@ -262,6 +266,7 @@ pub const Manifest = struct {
         if (!m.jit) try out.appendSlice(a, "jit off\n");
         if (m.tcl != TclVersion.host_default) try out.print(a, "tcl {s}\n", .{m.tcl.version()});
         if (m.limits.len > 0) try out.print(a, "limits {s}\n", .{m.limits});
+        if (m.net.len > 0) try out.print(a, "net {s}\n", .{m.net});
         return out.items;
     }
 
@@ -280,6 +285,7 @@ pub const Manifest = struct {
             if (std.mem.eql(u8, key, "jit")) m.jit = !std.mem.eql(u8, val, "off");
             if (std.mem.eql(u8, key, "tcl")) m.tcl = TclVersion.parse(val) orelse m.tcl;
             if (std.mem.eql(u8, key, "limits")) m.limits = val;
+            if (std.mem.eql(u8, key, "net")) m.net = val;
         }
         m.scripts = scripts.items;
         return m;

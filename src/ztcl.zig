@@ -110,6 +110,8 @@ pub const topcmd = @import("cli/topcmd.zig");
 pub const topui = @import("cli/topui.zig");
 pub const usage = @import("cli/usage.zig");
 pub const scriptallow = @import("cli/scriptallow.zig");
+/// The question for the consent of the user before a run, for `ztk run`.
+pub const consent = @import("cli/consent.zig");
 pub const caphint = @import("cli/caphint.zig");
 pub const stripscan = @import("cli/stripscan.zig");
 pub const stripbuild = @import("cli/stripbuild.zig");
@@ -278,6 +280,7 @@ test {
     _ = caphint;
     _ = shell;
     _ = scriptallow;
+    _ = consent;
     _ = @import("tui/screen.zig");
     _ = @import("tui/app.zig");
     _ = @import("tui/widgets.zig");
