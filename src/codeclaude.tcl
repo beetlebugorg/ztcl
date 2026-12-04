@@ -522,7 +522,7 @@ set ::ztcl::code::claude::vm_allow {api.anthropic.com:443 *.anthropic.com:443 cl
 #                               no record
 #   -issue N                    the issue of the record (the first number
 #                               of the git branch)
-#   -upload 0|1                 attach the record to the issue (1)
+#   -upload 0|1                 attach the record to the issue (0)
 #   -key FILE                   the hex Ed25519 seed that signs the record
 #                               (~/.config/ztcl/meter.key, made when absent)
 #   -mcp-server {NAME COMMAND ARGS ...}
@@ -546,7 +546,7 @@ proc ::ztcl::code::claude::start {args} {
     set servers {}
     set record [file join $::env(HOME) .local share ztcl sessions]
     set issue ""
-    set upload 1
+    set upload 0
     set keyfile [file join $::env(HOME) .config ztcl meter.key]
     while {[llength $args] && [string match -* [lindex $args 0]]} {
         set o [lindex $args 0]

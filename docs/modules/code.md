@@ -131,7 +131,7 @@ ztcl code claude -isolation vm -- -p "Fix the failing test"   # one task, then e
 | `-share LIST` | More folders of the host in the guest of `vm`, at the same paths: `PATH` or `{PATH rw}`. | none |
 | `-record DIR` | The folder of the records of sessions (see [The record](#the-record)). An empty string turns the record off. | `~/.local/share/ztcl/sessions` |
 | `-issue N` | The issue of the record. | the first number of the git branch |
-| `-upload 0\|1` | Attach the record to the issue. | 1 |
+| `-upload 0\|1` | Attach the record to the issue. | 0 |
 | `-key FILE` | The file of the hex Ed25519 seed that signs the record. A missing file gets a new seed, with mode 0600. | `~/.config/ztcl/meter.key` |
 
 Ctrl-] shows or hides the panel. Each other key goes to Claude Code. A window narrower than 100 columns has no panel. At the end, the program prints the exit status, the id of the session, a command that resumes it, the path of the record, and the URL of the comment on the issue.
@@ -208,7 +208,7 @@ REPO is the name of the repository of the `origin` remote, or the name of the pr
 
 The manifest uses the signature format of the [records of `ztcl::meter`](meter.md#records): the signed text is the manifest before `,"sig"`, then `}`. `ztcl::meter verify MANIFEST PUBLICKEY` checks it, and so does each Ed25519 library.
 
-When the session has an issue and the `origin` remote is on GitHub, the harness attaches the zip to the issue with `gh issue comment --attach`. `-upload 0` keeps the record local.
+The record stays local by default. With `-upload 1`, when the session has an issue and the `origin` remote is on GitHub, the harness attaches the zip to the issue with `gh issue comment --attach`.
 
 > [!WARNING]
-> The transcript has each file that Claude Code read and each output of its tools. An attachment of an issue of a public repository is public. Use `-upload 0` for a session that saw a secret.
+> The transcript has each file that Claude Code read and each output of its tools. An attachment of an issue of a public repository is public. Do not use `-upload 1` for a session that saw a secret.
