@@ -125,3 +125,7 @@ npm.yml	publish	run: npm install -g npm@^11.20.0	no a secret: the npm token, on 
 npm.yml	publish	Publish	no a secret: the npm token, on a tag
 size.yml	size	Size report and check	no the time: 16 builds of ReleaseFast on the schedule; the gate checks the size of the runner with tools/size-gate.sh (size)
 size.yml	size	The check fails with a planted module of 7 MB	no the time: it builds the runner again; the gate checks the size of the runner with tools/size-gate.sh (size)
+ci.yml	cext-macos	Install Tcl 8.6	no macOS: the C packages on arm64 macOS
+ci.yml	cext-macos	Build and test with -Dcext	no macOS: the C packages on arm64 macOS
+ci.yml	cext-macos	Compare the test packages with tclsh	no macOS: the C packages on arm64 macOS
+ci.yml	cext-macos	Compare the packages of the WebAssembly path with tclsh	no macOS: the C packages on arm64 macOS
