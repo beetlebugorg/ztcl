@@ -1756,7 +1756,7 @@ fn canonicalDouble(it: *Interp, text: []const u8) ?f64 {
 }
 
 /// Reads a slot on the slow path. An unset variable is an error.
-fn readSlot(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, slot: u32) Error!Value {
+noinline fn readSlot(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, slot: u32) Error!Value {
     if (readCell(named, it, f, code, slot)) |cell| {
         if (cell.v == .val) return cell.v.val;
     }
@@ -1808,17 +1808,17 @@ inline fn intCompare(op: expr.BinOp, a: i64, b: i64) bool {
 }
 
 /// The operator on two values that are not both integers.
-fn slowBinary(it: *Interp, op: expr.BinOp, x: Value, y: Value) Error!Value {
+noinline fn slowBinary(it: *Interp, op: expr.BinOp, x: Value, y: Value) Error!Value {
     if (x == .int and y == .int) return expr.intOp(it, op, x.int, y.int);
     return expr.binaryOp(it, op, x, y);
 }
 
-fn slowIncr(it: *Interp, name: []const u8, by: Value) Error!Value {
+noinline fn slowIncr(it: *Interp, name: []const u8, by: Value) Error!Value {
     const argv = [_]Value{ .{ .str = "incr" }, .{ .str = name }, by };
     return cmds.cmdIncr(it, &argv, null);
 }
 
-fn slowLappend(it: *Interp, name: []const u8, v: Value) Error!Value {
+noinline fn slowLappend(it: *Interp, name: []const u8, v: Value) Error!Value {
     const argv = [_]Value{ .{ .str = "lappend" }, .{ .str = name }, v };
     return cmds.cmdLappend(it, &argv, null);
 }
@@ -2215,12 +2215,12 @@ pub inline fn opDictGet(comptime named: Named, it: *Interp, f: *Frame, code: *co
 
 pub inline fn opDictExists(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code, i };
-    stack[sp - 2] = try dict.existsOne(it, stack[sp - 2], stack[sp - 1]);
+    stack[sp - 2] = try @call(.never_inline, dict.existsOne, .{ it, stack[sp - 2], stack[sp - 1] });
 }
 
 pub inline fn opDictSize(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code, i };
-    stack[sp - 1] = try dict.sizeOf(it, stack[sp - 1]);
+    stack[sp - 1] = try @call(.never_inline, dict.sizeOf, .{ it, stack[sp - 1] });
 }
 
 /// True when a core command changed: the guard then jumps to the
@@ -2302,11 +2302,15 @@ inline fn lsetOp(comptime drop: bool, it: *Interp, f: *Frame, code: *const Code,
             stack[sp - 2] = out;
         }
     } else {
-        const site = code.sites[i.b];
-        const argv = [4]Value{ site.words[0].kind.lit, site.words[1].kind.lit, stack[sp - 2], stack[sp - 1] };
-        const r = try more.cmdLset(it, &argv, site);
+        const r = try lsetGeneral(it, code.sites[i.b], stack[sp - 2], stack[sp - 1]);
         if (!drop) stack[sp - 2] = r;
     }
+}
+
+/// `lset` with one index by the general command.
+noinline fn lsetGeneral(it: *Interp, site: *Cmd, list: Value, v: Value) Error!Value {
+    const argv = [4]Value{ site.words[0].kind.lit, site.words[1].kind.lit, list, v };
+    return more.cmdLset(it, &argv, site);
 }
 
 /// `lset` with `i.x + 1` index words: `more.lsetOwnedPath` writes in
@@ -2473,7 +2477,7 @@ pub inline fn opEvalCmd(comptime named: Named, it: *Interp, f: *Frame, code: *co
 pub inline fn opWord(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f };
     const w = code.words[i.a];
-    stack[sp] = try if (gc.precise and gc.isClean(it)) it.evalWordClean(w) else it.evalWord(w);
+    stack[sp] = try if (gc.precise and gc.isClean(it)) @call(.never_inline, Interp.evalWordClean, .{ it, w }) else @call(.never_inline, Interp.evalWord, .{ it, w });
 }
 
 pub inline fn opNode(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
@@ -2513,7 +2517,7 @@ pub inline fn opUnary(comptime named: Named, it: *Interp, f: *Frame, code: *cons
 pub inline fn opNumberForm(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code, i };
     const v = stack[sp - 1];
-    if (v == .str or v == .double) stack[sp - 1] = try expr.numberForm(it, v);
+    if (v == .str or v == .double) stack[sp - 1] = try @call(.never_inline, expr.numberForm, .{ it, v });
 }
 
 /// Adds `i.b` to slot `i.a` and gives the sum.
@@ -2543,7 +2547,7 @@ pub inline fn opIncrValue(comptime named: Named, it: *Interp, f: *Frame, code: *
     // A string step, such as an item of `split`, gets its integer here
     // with the parse of `cmdIncr`, so a plain cell needs no lookup by
     // name. `cmdIncr` reads the step first too, so an error is the same.
-    const by = if (stack[sp - 1] == .str) try expr.incrArg(it, stack[sp - 1]) else stack[sp - 1];
+    const by = if (stack[sp - 1] == .str) try @call(.never_inline, expr.incrArg, .{ it, stack[sp - 1] }) else stack[sp - 1];
     if (by == .int and found != null and found.?.v == .val and found.?.v.val == .int and addFits(found.?.v.val.int, by.int)) {
         const cell = found.?;
         const out: Value = .{ .int = cell.v.val.int + by.int };
@@ -2678,7 +2682,7 @@ pub inline fn opForeachInit(comptime named: Named, it: *Interp, f: *Frame, code:
     _ = .{ named, f, code };
     if (i.b != 0) {
         // `dict for`: the pairs of the dict, each key one time.
-        stack[sp - 1] = try @import("dict.zig").forPairs(it, stack[sp - 1]);
+        stack[sp - 1] = try @call(.never_inline, @import("dict.zig").forPairs, .{ it, stack[sp - 1] });
     } else {
         const items = try it.list(stack[sp - 1]);
         if (stack[sp - 1] != .list) stack[sp - 1] = try value.newList(it.alloc(), items);
@@ -2838,6 +2842,15 @@ inline fn isNamed(comptime named: Named, code: *const Code) bool {
     };
 }
 
+/// Runs a rare operation of `exec` out of line. Each temporary of an
+/// operation inlined in `exec` takes its own slot in the frame of
+/// `exec`, and that frame is on the native stack once for each Tcl
+/// level; out of line, the temporaries are on the stack only during
+/// the call (ztcl#1276).
+noinline fn outOfLine(comptime op: anytype, comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+    return op(named, it, f, code, stack, sp, i);
+}
+
 fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, pc_out: *u32, sp_out: *u32) Error!Value {
     var pc = pc_out.*;
     var sp = sp_out.*;
@@ -2891,7 +2904,7 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 },
                 .string_length => try opStringLength(named, it, f, code, stack, sp, i),
                 .string_index => {
-                    try opStringIndex(named, it, f, code, stack, sp, i);
+                    try outOfLine(opStringIndex, named, it, f, code, stack, sp, i);
                     sp -= 1;
                 },
                 .dict_get => {
@@ -2899,10 +2912,10 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                     sp -= 1;
                 },
                 .dict_exists => {
-                    try opDictExists(named, it, f, code, stack, sp, i);
+                    try outOfLine(opDictExists, named, it, f, code, stack, sp, i);
                     sp -= 1;
                 },
-                .dict_size => try opDictSize(named, it, f, code, stack, sp, i),
+                .dict_size => try outOfLine(opDictSize, named, it, f, code, stack, sp, i),
             },
             .guard => {
                 // The two parts of `opGuard`.
@@ -2922,41 +2935,41 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 continue;
             },
             .lassign => {
-                try opLassign(named, it, f, code, stack, sp, i);
+                try outOfLine(opLassign, named, it, f, code, stack, sp, i);
                 pc += 1;
                 i = &ins[pc];
                 continue :sw i.op;
             },
             .lassign_drop => {
-                try opLassignDrop(named, it, f, code, stack, sp, i);
+                try outOfLine(opLassignDrop, named, it, f, code, stack, sp, i);
                 sp -= 1;
                 pc += 1;
                 i = &ins[pc];
                 continue :sw i.op;
             },
             .lset => {
-                try opLset(named, it, f, code, stack, sp, i);
+                try outOfLine(opLset, named, it, f, code, stack, sp, i);
                 sp -= 1 + @as(u32, i.x);
                 pc += 1;
                 i = &ins[pc];
                 continue :sw i.op;
             },
             .var_exists => {
-                try opVarExists(named, it, f, code, stack, sp, i);
+                try outOfLine(opVarExists, named, it, f, code, stack, sp, i);
                 sp += 1;
                 pc += 1;
                 i = &ins[pc];
                 continue :sw i.op;
             },
             .store_elem => {
-                try opStoreElem(named, it, f, code, stack, sp, i);
+                try outOfLine(opStoreElem, named, it, f, code, stack, sp, i);
                 sp -= 1;
                 pc += 1;
                 i = &ins[pc];
                 continue :sw i.op;
             },
             .lset_drop => {
-                try opLsetDrop(named, it, f, code, stack, sp, i);
+                try outOfLine(opLsetDrop, named, it, f, code, stack, sp, i);
                 sp -= 2 + @as(u32, i.x);
                 pc += 1;
                 i = &ins[pc];
@@ -3005,7 +3018,7 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 continue :sw i.op;
             },
             .eval_cmd => {
-                try opEvalCmd(named, it, f, code, stack, sp, i);
+                try outOfLine(opEvalCmd, named, it, f, code, stack, sp, i);
                 sp += 1;
                 pc += 1;
                 i = &ins[pc];
@@ -3019,7 +3032,7 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 continue :sw i.op;
             },
             .node => {
-                try opNode(named, it, f, code, stack, sp, i);
+                try outOfLine(opNode, named, it, f, code, stack, sp, i);
                 sp += 1;
                 pc += 1;
                 i = &ins[pc];
@@ -3046,9 +3059,9 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 i = &ins[pc];
                 continue :sw i.op;
             },
-            .unary => try opUnary(named, it, f, code, stack, sp, i),
+            .unary => try outOfLine(opUnary, named, it, f, code, stack, sp, i),
             .number_form => {
-                try opNumberForm(named, it, f, code, stack, sp, i);
+                try outOfLine(opNumberForm, named, it, f, code, stack, sp, i);
                 pc += 1;
                 i = &ins[pc];
                 continue :sw i.op;
@@ -3073,7 +3086,7 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 continue :sw i.op;
             },
             .lmap_add => {
-                try opLmapAdd(named, it, f, code, stack, sp, i);
+                try outOfLine(opLmapAdd, named, it, f, code, stack, sp, i);
                 sp -= 1;
                 pc += 1;
                 i = &ins[pc];
@@ -3147,28 +3160,28 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
             },
             .ret => return stack[sp - 1],
             .foreach_init => {
-                try opForeachInit(named, it, f, code, stack, sp, i);
+                try outOfLine(opForeachInit, named, it, f, code, stack, sp, i);
                 sp += 1;
                 pc += 1;
                 i = &ins[pc];
                 continue :sw i.op;
             },
             .lindex_slots => {
-                try opLindexSlots(named, it, f, code, stack, sp, i);
+                try outOfLine(opLindexSlots, named, it, f, code, stack, sp, i);
                 sp += 1;
                 pc += 1;
                 i = &ins[pc];
                 continue :sw i.op;
             },
             .lindex_multi => {
-                try opLindexMulti(named, it, f, code, stack, sp, i);
+                try outOfLine(opLindexMulti, named, it, f, code, stack, sp, i);
                 sp -= i.a;
                 pc += 1;
                 i = &ins[pc];
                 continue :sw i.op;
             },
             .foreach_init_lists => {
-                try opForeachInitLists(named, it, f, code, stack, sp, i);
+                try outOfLine(opForeachInitLists, named, it, f, code, stack, sp, i);
                 sp = sp - i.a + 2;
                 pc += 1;
                 i = &ins[pc];
