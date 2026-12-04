@@ -25,6 +25,7 @@ command tls {
     difference {tcltls checks the certificate of the server only with `-require 1`. This package checks it by default.}
     example {package require tls} 1.7.22
     example {tls::protocols} tls1.3
+    error {tls::socket -tls1 1 127.0.0.1 1} {tls::socket: -tls1 is not supported: ztcl::tls has TLS 1.3 only} {TLS UNSUPPORTED}
 
     subcommand socket {
         synopsis {tls::socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cafile FILE? ?-cadir DIR? ?-request BOOLEAN? ?-require BOOLEAN? ?-async? HOST PORT}
@@ -62,12 +63,14 @@ command tls {
         synopsis {tls::handshake CHANNEL}
         summary {Gives 1: the handshake is done when the channel exists.}
         returns {1.}
+        error {tls::handshake nosuch} {can not find channel named "nosuch"} {TCL LOOKUP CHANNEL}
     }
 
     subcommand connection {
         synopsis {tls::connection CHANNEL}
         summary {Gives the protocol, the cipher, the protocol of ALPN, and the bits of the key.}
         returns {A dict with the keys protocol, cipher, alpn, and sbits.}
+        error {tls::connection nosuch} {can not find channel named "nosuch"} {TCL LOOKUP CHANNEL}
     }
 
     subcommand ciphers {
@@ -83,6 +86,7 @@ command tls {
         summary {Gives the protocols of the client.}
         returns {`tls1.3`.}
         example {tls::protocols} tls1.3
+        error {tls::protocols x} {wrong # args: should be "tls::protocols"} {TCL WRONGARGS}
     }
 
     subcommand version {
@@ -90,6 +94,7 @@ command tls {
         summary {Gives the name of the TLS code.}
         returns {`ztcl::tls TLS 1.3`.}
         example {tls::version} {ztcl::tls TLS 1.3}
+        error {tls::version x} {wrong # args: should be "tls::version"} {TCL WRONGARGS}
     }
 
     subcommand init {
