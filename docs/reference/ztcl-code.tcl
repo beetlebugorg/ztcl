@@ -8,12 +8,15 @@ command ztcl::code {
     flags {--allow file,channels,exec,socket}
     setup {
         package require ztcl::code
-        # A folder with three files, outside a git tree. It is in the
-        # folder of the example, which the runner deletes.
+        # A folder with three files. It is in the folder of the example,
+        # which the runner deletes. That folder is in zig-out/, which git
+        # ignores, so the folder is a git tree of its own; with no git, the
+        # tools walk the folder, with the same files.
         set dir [file join [pwd] code-ref]
         file delete -force $dir
         file mkdir $dir
         cd $dir
+        catch {exec git init -q .}
         proc put {path text} {
             set ch [open $path w]
             puts -nonewline $ch $text
