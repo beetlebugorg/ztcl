@@ -11,8 +11,9 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 if [ -z "$ZTCL_TEST_LLM" ]; then echo "skip: no ZTCL_TEST_LLM"; exit 0; fi
 case $ZTCL_TEST_LLM in http://127.0.0.1:*|http://localhost:*) ;; *) echo "ZTCL_TEST_LLM must be a loopback URL" >&2; exit 2 ;; esac
 root=$(mktemp -d "${TMPDIR:-/tmp}/ztcl-llm.XXXXXX") || exit 1
+trap 'rm -rf -- "$root"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 cp "$here/../tests/llm/agent.tcl" "$root/"
 cd "$root" && "$here/../zig-out/bin/ztcl" --allow thread,event,socket,channels,meter --root "$root" --tclsh agent.tcl "$ZTCL_TEST_LLM" "${ZTCL_TEST_MODEL:-local}"
-rc=$?
-rm -rf -- "$root"
-exit $rc
+exit $?

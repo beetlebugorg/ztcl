@@ -38,6 +38,11 @@ fi
 grep -q 'The authors hereby grant permission to use, copy, modify, distribute' "$dir/license.terms" || {
     echo "the license of tcllib is not the expected BSD-style license" >&2; exit 1; }
 rc=0
+# The root of the current module goes away on each exit, also after a signal.
+root=
+trap 'rm -rf -- ${root:+"$root"}' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 for name in "$@"; do
     mod=${name%%_*}
     root=$(mktemp -d "${TMPDIR:-/tmp}/ztcl-tcllib.XXXXXX") || exit 1
@@ -48,7 +53,7 @@ for name in "$@"; do
     out=$(timeout 600 "$tcl" --tcl 8.6 --compute 2000000000 --mem 2147483648 --allow channels,file,clock \
         --root "$root" "$root/cd.tcl" "$here/tcltest.tcl" "$here/tcllib-shim.tcl" \
         "$root/modules/$mod/$name.test" "$here/tcltest-end.tcl" 2>&1)
-    rm -rf -- "$root"
+    rm -rf -- "$root"; root=
     line=$(printf '%s\n' "$out" | grep -aE '^pass [0-9]+ fail' | tail -1)
     printf '%-16s %s\n' "$name.test" "${line:-no result (the file stopped early)}"
     printf '%s\n' "$out" | grep -aE '^FAIL ' | sed 's/^/    /'
