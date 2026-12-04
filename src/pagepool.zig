@@ -22,6 +22,13 @@
 //! silicon), so the advice covers only system pages that are free in
 //! full.
 //!
+//! On Linux the first arenas, up to `small_heap` bytes, get
+//! `MADV_NOHUGEPAGE` (ztcl#1401). An arena is 4 MiB and starts on a
+//! 2 MiB boundary, so with transparent huge pages set to `always` the
+//! first write to it gets a page of 2 MiB: a `puts hi` used 2 MiB more
+//! memory than it needs. A larger heap gets the arenas past the first
+//! ones with the default of the system, and so can use huge pages.
+//!
 //! The pool counts no bytes: the heap charges the bytes of each span to
 //! the counter of the interpreter, so the memory limit sees the same
 //! bytes as with the allocator of the embedder. The records of the
@@ -45,6 +52,8 @@ pub const page: usize = 4096;
 const arena_pages = 1024;
 pub const arena_bytes: usize = arena_pages * page;
 const words = arena_pages / 64;
+/// The bytes of arenas with no huge pages (Linux).
+pub const small_heap: usize = 16 << 20;
 /// The longest run of an arena. A longer run is a mapping of its own.
 pub const max_run: usize = 256;
 
@@ -152,6 +161,7 @@ pub const Pool = struct {
 
     fn newArena(p: *Pool) ?*Arena {
         const base = os.reserve(arena_bytes) orelse return null;
+        if (p.arenas.items.len * arena_bytes < small_heap) os.noHugePages(base, arena_bytes);
         const a = p.gpa.create(Arena) catch {
             os.release(base, arena_bytes);
             return null;
@@ -371,6 +381,13 @@ const os = struct {
         return @intFromPtr(m.ptr);
     }
 
+    /// Asks Linux for pages of 4 KiB only in a mapping. Elsewhere, and
+    /// on a kernel with no transparent huge pages, it does nothing.
+    fn noHugePages(addr: usize, len: usize) void {
+        if (builtin.os.tag != .linux) return;
+        std.posix.madvise(@ptrFromInt(addr), len, std.posix.MADV.NOHUGEPAGE) catch {};
+    }
+
     fn commit(addr: usize, len: usize) bool {
         if (comptime !supported) unreachable;
         if (windows) return VirtualAlloc(@ptrFromInt(addr), len, mem_commit, page_readwrite) != null;
@@ -451,4 +468,50 @@ test "pagepool: a large run is a mapping of its own, and arenas go back" {
     try std.testing.expectEqual(8 * max_run * page, back);
     // The lowest arena stays for the next spans.
     try std.testing.expectEqual(@as(usize, 1), p.arenas.items.len);
+}
+
+/// The `VmFlags` line of the mapping at `addr` in /proc/self/smaps.
+fn vmFlags(buf: []u8, addr: usize) ![]const u8 {
+    const l = std.os.linux;
+    const fd = l.open("/proc/self/smaps", .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0);
+    if (l.errno(fd) != .SUCCESS) return error.NotFound;
+    defer _ = l.close(@intCast(fd));
+    var len: usize = 0;
+    while (len < buf.len) {
+        const r = l.read(@intCast(fd), buf[len..].ptr, buf.len - len);
+        if (l.errno(r) != .SUCCESS or r == 0) break;
+        len += r;
+    }
+    const text = buf[0..len];
+    var key: [32]u8 = undefined;
+    const start = try std.fmt.bufPrint(&key, "{x}-", .{addr});
+    var it = std.mem.splitScalar(u8, text, '\n');
+    var in = false;
+    while (it.next()) |line| {
+        if (line.len > 0 and std.ascii.isHex(line[0]) and std.mem.indexOfScalar(u8, line, '-') != null) in = std.mem.startsWith(u8, line, start);
+        if (in and std.mem.startsWith(u8, line, "VmFlags:")) return line;
+    }
+    return error.NotFound;
+}
+
+test "pagepool: the arenas of a small heap get no huge pages on Linux" {
+    if (comptime !supported or builtin.os.tag != .linux) return error.SkipZigTest;
+    var p = Pool.init(std.testing.allocator);
+    defer p.deinit();
+    // Five arenas: four of the small heap and one past it.
+    var runs: [20][*]u8 = undefined;
+    for (&runs) |*r| {
+        r.* = p.alloc(max_run * page).?;
+        r.*[0] = 1;
+    }
+    defer for (runs) |r| p.free(r, max_run * page);
+    try std.testing.expectEqual(@as(usize, 5), p.arenas.items.len);
+    const buf = try std.testing.allocator.alloc(u8, 4 << 20);
+    defer std.testing.allocator.free(buf);
+    var no_huge: usize = 0;
+    for (p.arenas.items) |a| {
+        const flags = vmFlags(buf, a.base) catch return error.SkipZigTest;
+        if (std.mem.indexOf(u8, flags, " nh") != null) no_huge += 1;
+    }
+    try std.testing.expectEqual(small_heap / arena_bytes, no_huge);
 }
