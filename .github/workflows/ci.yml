@@ -445,6 +445,32 @@ jobs:
           zig build libztcl --prefix "$RUNNER_TEMP/kit"
           TCLSH=tclsh8.6 tools/libztcl/kit.sh "$RUNNER_TEMP/kit" zig-out/bin/ztcl
 
+  # The checks of the cext job on macOS, with the Tcl 8.6 of Homebrew:
+  # the loader of dyld, its text of a failed load, and the BSD tools of
+  # the scripts (ztcl#1445).
+  cext-macos:
+    name: C packages (macOS)
+    needs: changes
+    if: needs.changes.outputs.cext == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: ./.github/actions/setup-zig
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - name: Install Tcl 8.6
+        run: |
+          brew install tcl-tk@8
+          echo "$(brew --prefix tcl-tk@8)/bin" >> "$GITHUB_PATH"
+      - name: Build and test with -Dcext
+        run: zig build install test-cext-native -Dcext=true
+      - name: Compare the test packages with tclsh
+        run: TCLSH=tclsh8.6 tools/cext/check.sh zig-out/bin/ztcl
+      - name: Compare the packages of the WebAssembly path with tclsh
+        run: |
+          zig build cext-stubs
+          TCLSH=tclsh8.6 tools/cext/engine-check.sh
+
   # C packages in WebAssembly: the test packages of tests/cext built for
   # wasm32-wasi and run on ztcl-host.wasm in Node.js, each one compared
   # with tclsh.

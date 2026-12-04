@@ -49,7 +49,9 @@ cxchan closed
 # A transform on a channel of `open`.
 set path $dir/rot.txt
 set f [open $path w]
-puts [cxchan push $f]
+# The number in the name of a channel of `open` differs: Tcl gives the
+# descriptor, and ztcl a count.
+puts [regexp {^file[0-9]+$} [cxchan push $f]]
 puts $f "Hello, World"
 puts [fconfigure $f -translation]
 close $f

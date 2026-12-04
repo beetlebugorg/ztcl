@@ -20,7 +20,7 @@ export LANG=C.UTF-8 LC_ALL=C.UTF-8
 # the host has no cc (the container of the self-hosted runner).
 if [ -n "${CC:-}" ]; then cc_cmd=$CC; elif command -v cc > /dev/null; then cc_cmd=cc; else cc_cmd="${ZIG:-zig} cc"; fi
 cfg=$(echo 'puts [info library]' | "$tclsh")/tclConfig.sh
-for c in "$cfg" /usr/lib/tclConfig.sh /usr/lib/tcl8.6/tclConfig.sh /usr/lib/x86_64-linux-gnu/tcl8.6/tclConfig.sh /usr/local/lib/tclConfig.sh /opt/homebrew/lib/tclConfig.sh; do
+for c in "$cfg" "$(dirname "$(dirname "$cfg")")/tclConfig.sh" /usr/lib/tclConfig.sh /usr/lib/tcl8.6/tclConfig.sh /usr/lib/x86_64-linux-gnu/tcl8.6/tclConfig.sh /usr/local/lib/tclConfig.sh /opt/homebrew/lib/tclConfig.sh; do
   [ -f "$c" ] && { cfg=$c; break; }
 done
 . "$cfg"
@@ -45,7 +45,9 @@ done
 fail=0
 for n in $names; do
   case "$skip" in *" $n "*) [ $# -eq 0 ] && continue ;; esac
-  init=$(echo "$n" | sed 's/^./\U&/')_Init
+  # The name of the init function: the first letter in upper case. \U
+  # of GNU sed is absent from the sed of macOS.
+  init=$(printf %s "$n" | cut -c1 | tr '[:lower:]' '[:upper:]')$(printf %s "$n" | cut -c2-)_Init
   # shellcheck disable=SC2086
   "$zig" cc -target wasm32-wasi -O1 -DUSE_TCL_STUBS -I"$out/inc" -mexec-model=reactor \
     "$root/tests/cext/$n.c" "$root/zig-out/lib/libztclstubs.a" -Wl,--export="$init" $exports -o "$out/$n.wasm"
@@ -54,6 +56,13 @@ for n in $names; do
   $cc_cmd -shared -fPIC -O1 -DUSE_TCL_STUBS $TCL_INCLUDE_SPEC "$root/tests/cext/$n.c" -o "$out/$n.so" $TCL_STUB_LIB_SPEC
   { echo "set dir $out"; cat "$root/tests/cext/$n.tcl"; } > "$out/$n.tcl"
   "$tclsh" "$out/$n.tcl" > "$out/$n.want" 2>&1 || true
+  # The load of a missing file: tclsh on macOS gives the text of dyld,
+  # and the loader of WebAssembly gives the text of Linux, so the
+  # comparison puts the text of Linux in place of that of dyld.
+  if [ "$(uname -s)" = Darwin ]; then
+    sed -E 's|^([0-9]+):dlopen\(([^,]*), 0x[0-9a-f]+\): tried: .*\(no such file\).*$|\1:couldn'"'"'t load file "\2": \2: cannot open shared object file: No such file or directory|' "$out/$n.want" > "$out/$n.w2"
+    mv "$out/$n.w2" "$out/$n.want"
+  fi
   node "$root/tools/cext/wasm-check.mjs" "$root/zig-out/lib/ztcl-host.wasm" "$out/$n.tcl" > "$out/$n.got" 2>&1 || true
   if diff -u "$out/$n.want" "$out/$n.got" > "$out/$n.diff"; then
     echo "$n: ok ($(wc -l < "$out/$n.want") lines)"

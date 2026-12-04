@@ -19,7 +19,7 @@ ztcl=${1:-$root/zig-out/bin/ztcl}
 [ $# -gt 0 ] && shift
 tclsh=${TCLSH:-tclsh}
 cfg=$(echo 'puts [info library]' | "$tclsh")/tclConfig.sh
-for c in "$cfg" /usr/lib/tclConfig.sh /usr/lib/tcl8.6/tclConfig.sh /usr/lib/x86_64-linux-gnu/tcl8.6/tclConfig.sh /usr/local/lib/tclConfig.sh /opt/homebrew/lib/tclConfig.sh; do
+for c in "$cfg" "$(dirname "$(dirname "$cfg")")/tclConfig.sh" /usr/lib/tclConfig.sh /usr/lib/tcl8.6/tclConfig.sh /usr/lib/x86_64-linux-gnu/tcl8.6/tclConfig.sh /usr/local/lib/tclConfig.sh /opt/homebrew/lib/tclConfig.sh; do
   [ -f "$c" ] && { cfg=$c; break; }
 done
 . "$cfg"
