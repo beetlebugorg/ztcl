@@ -81,10 +81,12 @@ The next `eval` after `stop` starts a new worker with a new interpreter. `{{name
 |---|---|
 | `Interp.create(source?, options?)` | Makes an interpreter in a new WebAssembly instance. |
 | `interp.eval(script)` | Runs a script. Returns `{ ok, result, output }`. `result` is the value, or the error message when `ok` is false. |
+| `interp.call(name, ...args)` | Calls a command with each argument as one word, with no script text. Returns the result. An error throws a `TclError` with `code` and `info`. |
+| `interp.tcl` | The commands as methods: `interp.tcl.label(".foo", "-text", "Hi")`, and `interp.tcl.package.require("Tk")` for a subcommand. |
 | `interp.computeLimit`, `interp.memLimit` | The limits of the next `eval`. |
 | `interp.memorySize` | The size of the linear memory in bytes. The memory never shrinks, so this is the peak. |
 | `interp.close()` | Frees the interpreter. |
-| `new WorkerInterp(wasmUrl?, options?)` | An interpreter in a Web Worker. `eval` returns a promise. `reset()` makes a new interpreter. `stop()` ends the worker. |
+| `new WorkerInterp(wasmUrl?, options?)` | An interpreter in a Web Worker. `eval`, `call`, and the methods of `tcl` return a promise. `reset()` makes a new interpreter. `stop()` ends the worker. |
 | `compile(source?)` | Compiles the module one time, for many interpreters. |
 | `wasmURL()` | The URL of the `ztcl.wasm` file of the package. |
 | `run(source, options?)` | Runs the scripts of a bundle from `ztcl build --wasm` in a new interpreter. |
@@ -95,6 +97,19 @@ The options are `computeLimit`, `memLimit`, `onOutput`, and `allow`. `allow: ["f
 A source is a URL, a file path in Node.js, a `Response`, bytes, or a `WebAssembly.Module`. With no source, the module is the `ztcl.wasm` file of the package.
 
 One interpreter keeps its procs and variables from one `eval` to the next. Each `Interp` has its own instance and its own memory, so `close` and a new `Interp` give the memory back.
+
+## Call commands as methods
+
+Each argument is one word, so a value needs no quotes, and a value from a user cannot run a command:
+
+```js
+const t = interp.tcl;
+t.package.require("Tk");
+t.label(".foo", "-text", "Hello World");
+t.pack(".foo");
+```
+
+A number or a boolean becomes its text, and an array a Tcl list. A name with `::` goes in brackets: `t["ztcl::vt"](...)`.
 
 ## A bundle
 

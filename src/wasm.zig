@@ -248,6 +248,44 @@ export fn ztcl_eval(h: *Handle, ptr: [*]const u8, len: usize) i32 {
     }
 }
 
+/// Calls a command from `argc` words (ztcl#1516): word `i` has the
+/// bytes `ptrs[i][0..lens[i]]`. The words go into a list, and the list
+/// runs as one command, so each word reaches the command as it is, with
+/// no substitution: a word with spaces, braces, `[`, or `$` is one
+/// argument. Gives 0, or 1 with the error in the result, as
+/// `ztcl_eval` does; then `ztcl_error_get` gives its code and its trace.
+export fn ztcl_call(h: *Handle, argc: usize, ptrs: [*]const [*]const u8, lens: [*]const usize) i32 {
+    const a = h.it.alloc();
+    const words = a.alloc(ztcl.Value, argc) catch {
+        h.result = "out of memory";
+        return 1;
+    };
+    for (words, 0..) |*w, i| w.* = .{ .str = a.dupe(u8, ptrs[i][0..lens[i]]) catch {
+        h.result = "out of memory";
+        return 1;
+    } };
+    const cmd = ztcl.value.newList(a, words) catch {
+        h.result = "out of memory";
+        return 1;
+    };
+    const text = h.it.str(cmd) catch {
+        h.result = "out of memory";
+        return 1;
+    };
+    return ztcl_eval(h, text.ptr, text.len);
+}
+
+/// Puts the error code (`which` 0) or the error trace (1) of the last
+/// error into the result. Gives 0, or 1 for another `which`.
+export fn ztcl_error_get(h: *Handle, which: i32) i32 {
+    h.result = switch (which) {
+        0 => h.it.str(h.it.error_code) catch "NONE",
+        1 => h.it.str(h.it.last_info) catch "",
+        else => return 1,
+    };
+    return 0;
+}
+
 // ---- The DOM of the page (`wasmdom.zig`, #85) ----
 
 /// Adds `dom` to the interpreter, in `ztcl-host.wasm` only. The host

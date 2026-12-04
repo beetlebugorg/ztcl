@@ -87,6 +87,27 @@ export interface WorkerEvalResult extends EvalResult {
 /** The URL of the `ztcl.wasm` file next to `ztcl.mjs`. It is the default source. */
 export function wasmURL(): URL;
 
+/** An argument of a call: a string, a number, a boolean, or an array as a Tcl list. */
+export type Word = string | number | bigint | boolean | Word[];
+
+/** The commands of an interpreter as methods, and their subcommands as properties. */
+export interface Commands<R> {
+  (...args: Word[]): R;
+  readonly [name: string]: Commands<R>;
+}
+
+/** The error of a call: the message, the `-errorcode`, and the `-errorinfo`. */
+export class TclError extends Error {
+  constructor(message: string, code?: string, info?: string);
+  readonly code: string;
+  readonly info: string;
+}
+
+/** The text of one argument of a call. */
+export function wordText(v: Word): string;
+/** A Tcl list of strings, which Tcl reads back as the same items. */
+export function tclList(items: string[]): string;
+
 /**
  * Compiles `ztcl.wasm`. Compile one time and give the module to
  * {@link Interp.create} to make many interpreters.
@@ -133,6 +154,19 @@ export class Interp {
    * this call. A script blocks the page until it ends or hits a limit.
    */
   eval(script: string): EvalResult;
+
+  /**
+   * Calls the command `name` with each argument as one word, with no
+   * script text. Returns the result. An error throws a {@link TclError}.
+   * @example tcl.call("string", "length", "a [b] $c"); // "9"
+   */
+  call(name: string, ...args: Word[]): string;
+  /**
+   * The commands as methods: `tcl.NAME(...args)` calls `NAME`, and
+   * `tcl.NAME.SUB(...args)` calls `NAME SUB`.
+   * @example interp.tcl.label(".foo", "-text", "Hello World");
+   */
+  readonly tcl: Commands<string>;
 
   /** Gives the scripts files for the capability `file`, as the option `files`. */
   setFiles(files: Record<string, Uint8Array | ArrayBuffer>): void;
@@ -210,6 +244,10 @@ export class WorkerInterp {
    * files that the scripts wrote.
    */
   eval(script: string, options?: { collect?: boolean }): Promise<WorkerEvalResult>;
+  /** Calls a command in the worker, as {@link Interp.call}. An error rejects with a {@link TclError}. */
+  call(name: string, ...args: Word[]): Promise<string>;
+  /** The commands in the worker as methods, as {@link Interp.tcl}. */
+  readonly tcl: Commands<Promise<string>>;
   /** Makes a new interpreter in the worker for the next `eval`. */
   reset(): void;
   /**

@@ -4,7 +4,9 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { compile, Interp } from "../web/ztcl.mjs";
+import { pathToFileURL } from "node:url";
+import { Worker as NodeWorker } from "node:worker_threads";
+import { compile, Interp, TclError, WorkerInterp } from "../web/ztcl.mjs";
 
 const wasm = process.argv[2];
 let failed = 0;
@@ -42,6 +44,67 @@ r = big.eval("set s x; catch {while 1 {append s $s}}");
 check(!r.ok && r.result === "the script used too much memory", "memory limit after the memory error");
 check(big.memorySize <= 3 * (16 << 20) + (16 << 20), "linear memory near the cap after two errors");
 big.close();
+
+// Interp.call and the proxy tcl (ztcl#1516): each argument is one word.
+const ti = await Interp.create(module);
+const t = ti.tcl;
+const hostile = 'a b {c [set v 1] $y "q" \\ ; #z';
+check(ti.call("set", "v", hostile) === hostile && ti.eval("set v").result === hostile, "call: a value with spaces, braces, [, and $ is one word");
+check(t.string.length(hostile) === String(hostile.length), "call: string length of the value");
+const items = ["a b", "{", "}", "", "$x", "[y]", "\\", "#z", ";", "x\ny", "\\{", "{a}b"];
+check(t.llength(items) === String(items.length) && items.every((v, i) => t.lindex(items, i) === v), "call: an array is a list of its items");
+check(t.lindex([["a", "b c"], "d"], 0, 1) === "b c", "call: an array in an array");
+check(t.string.toupper("x y") === "X Y" && t.dict.get(["k", 1], "k") === "1", "call: subcommands of an ensemble");
+check(t.set("n", 42) === "42" && t.string.is("boolean", true) === "1", "call: numbers and booleans");
+check(t["tcl::mathop::+"](1, 2.5) === "3.5", "call: a name with ::");
+check(t.then === undefined, "call: the proxy is no promise");
+try {
+  t.nosuchcmd("x");
+  check(false, "call: an error throws");
+} catch (e) {
+  check(e instanceof TclError && e.message === 'invalid command name "nosuchcmd"' && e.code === "TCL LOOKUP COMMAND nosuchcmd" && e.info.includes("while executing"), "call: the error has its code and its trace");
+}
+try {
+  t.error("bad", "", "MY CODE");
+  check(false, "call: error throws");
+} catch (e) {
+  check(e instanceof TclError && e.message === "bad" && e.code === "MY CODE", "call: the code of error");
+}
+check(ti.call("set", "v") === hostile, "call after an error");
+ti.close();
+
+// WorkerInterp.call and its proxy, in a worker of worker_threads with
+// the Worker of a page around it: `self`, `onmessage`, and
+// `postMessage`.
+globalThis.Worker ??= class {
+  constructor(url) {
+    const boot = `const { parentPort } = require("node:worker_threads");
+globalThis.self = globalThis;
+self.postMessage = (d, t) => parentPort.postMessage(d, t);
+parentPort.on("message", (data) => self.onmessage?.({ data }));
+import(${JSON.stringify(String(url))});`;
+    this.w = new NodeWorker(boot, { eval: true });
+    this.w.on("message", (data) => this.onmessage?.({ data }));
+    this.w.on("error", (e) => this.onerror?.(e));
+  }
+  postMessage(d, t) {
+    this.w.postMessage(d, t);
+  }
+  terminate() {
+    this.w.terminate();
+  }
+};
+const wi = new WorkerInterp(pathToFileURL(path.resolve(wasm)).href);
+check((await wi.tcl.set("w", hostile)) === hostile && (await wi.call("string", "length", hostile)) === String(hostile.length), "WorkerInterp: call and the proxy");
+check((await wi.tcl.string.toupper(["a", "b c"])) === "A {B C}", "WorkerInterp: an ensemble and a list");
+try {
+  await wi.tcl.nosuchcmd();
+  check(false, "WorkerInterp: an error rejects");
+} catch (e) {
+  check(e instanceof TclError && e.code === "TCL LOOKUP COMMAND nosuchcmd" && e.info.includes("while executing"), "WorkerInterp: the error has its code and its trace");
+}
+check((await wi.eval("set w")).result === hostile, "WorkerInterp: eval after call");
+wi.stop();
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const run = (...args) =>

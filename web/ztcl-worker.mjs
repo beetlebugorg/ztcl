@@ -1,5 +1,5 @@
 // The worker of WorkerInterp in ztcl.mjs. It holds one interpreter and
-// runs one script for each message.
+// runs one script, or one call of a command, for each message.
 // SPDX-License-Identifier: BSD-2-Clause
 import { compile, Interp } from "./ztcl.mjs";
 
@@ -34,7 +34,8 @@ async function handle(data) {
     const it = await current();
     it.computeLimit = data.computeLimit;
     if (data.memLimit != null) it.memLimit = data.memLimit;
-    const r = it.eval(data.script);
+    // A message with `words` is a call of Interp.call (ztcl#1516).
+    const r = data.words ? it._callWords(data.words) : it.eval(data.script);
     // With `collect`, the files that the scripts wrote go back too.
     let files;
     if (data.collect) {

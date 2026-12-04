@@ -19,15 +19,27 @@ export interface EvalMessage {
   memLimit?: number | null;
 }
 
+/** Calls a command from its words, with no script text (`WorkerInterp.call`). */
+export interface CallMessage {
+  id: number;
+  words: string[];
+  computeLimit?: number | bigint | null;
+  memLimit?: number | null;
+}
+
 /** Makes a new interpreter for the next script. */
 export interface ResetMessage {
   reset: true;
 }
 
 /** A message to the worker. */
-export type WorkerRequest = InitMessage | EvalMessage | ResetMessage;
+export type WorkerRequest = InitMessage | EvalMessage | CallMessage | ResetMessage;
 
-/** The answer to an {@link EvalMessage}, with the same `id`. */
+/**
+ * The answer to an {@link EvalMessage} or a {@link CallMessage}, with
+ * the same `id`. The answer to a call that failed has the error code
+ * and the trace.
+ */
 export type WorkerResponse =
-  | { id: number; ok: boolean; result: string; output: string; memorySize: number }
+  | { id: number; ok: boolean; result: string; output: string; memorySize: number; code?: string; info?: string }
   | { id: number; error: string };

@@ -99,6 +99,68 @@ function keyMatch(k, ev) {
   return same && !!ev.altKey === k.alt && !!ev.ctrlKey === k.ctrl && !!ev.metaKey === k.meta && (!k.shift || !!ev.shiftKey);
 }
 
+/// The error of `Interp.call` and of the `tcl` proxy: `message` is the
+/// error message, `code` the value of `-errorcode`, and `info` the
+/// value of `-errorinfo` (ztcl#1516).
+export class TclError extends Error {
+  constructor(message, code = "NONE", info = "") {
+    super(message);
+    this.name = "TclError";
+    this.code = code;
+    this.info = info;
+  }
+}
+
+/// The text of one argument of `call`: a string as it is, a number, a
+/// bigint, or a boolean as its text, and an array as a Tcl list of the
+/// texts of its items.
+export function wordText(v) {
+  if (typeof v === "string") return v;
+  if (typeof v === "number" || typeof v === "bigint" || typeof v === "boolean") return String(v);
+  if (Array.isArray(v)) return tclList(v.map(wordText));
+  throw new TypeError(`call: an argument must be a string, a number, a boolean, or an array, not ${v === null ? "null" : typeof v}`);
+}
+
+// One item of a Tcl list: bare when it has no special character, in
+// braces when its braces balance and it has no backslash, and else with
+// a backslash before each special character.
+function listItem(s, first) {
+  if (s === "") return "{}";
+  if (/^[^\s{}\[\]$"\\;]+$/.test(s) && !(first && s[0] === "#")) return s;
+  let depth = 0;
+  let balanced = !s.includes("\\");
+  for (const c of s) {
+    if (c === "{") depth++;
+    else if (c === "}" && --depth < 0) balanced = false;
+  }
+  if (balanced && depth === 0) return `{${s}}`;
+  const named = { "\n": "\\n", "\t": "\\t", "\r": "\\r", "\v": "\\v", "\f": "\\f" };
+  return s.replace(/[\s{}\[\]$"\\;#]/g, (c) => named[c] ?? "\\" + c);
+}
+
+/// A Tcl list of the strings `items`, which Tcl reads back as the same
+/// items.
+export function tclList(items) {
+  return items.map((s, i) => listItem(s, i === 0)).join(" ");
+}
+
+// A proxy of the commands of an interpreter: `p.NAME(...args)` runs
+// `NAME ...args`, and `p.NAME.SUB(...args)` runs `NAME SUB ...args`.
+// `run` gets the words. `then` is no property, so a proxy is no
+// promise.
+function commandProxy(run, prefix = []) {
+  const f = (...args) => run([...prefix, ...args]);
+  return new Proxy(f, {
+    get(_, prop) {
+      if (typeof prop !== "string" || prop === "then") return undefined;
+      return commandProxy(run, [...prefix, prop]);
+    },
+    apply(_, __, args) {
+      return run([...prefix, ...args]);
+    },
+  });
+}
+
 export class Interp {
   /// Makes an interpreter in a new instance of `module`. `module` is a
   /// source as for compile(), and it can be left out.
@@ -294,6 +356,63 @@ export class Interp {
       x.ztcl_free(ptr, bytes.length || 1);
       return rc;
     });
+    if (this._events) this._schedule();
+    return r;
+  }
+
+  /// Calls the command `words[0]` with the other words as its arguments,
+  /// with no script text (ztcl#1516): each argument is one word, as it
+  /// is, so a value with spaces, braces, `[`, or `$` cannot run a
+  /// command. Gives the result as a string. An error throws a TclError
+  /// with `code` and `info`. See wordText() for the types of arguments.
+  call(...words) {
+    const r = this._callWords(words.map(wordText));
+    if (!r.ok) throw new TclError(r.result, r.code, r.info);
+    return r.result;
+  }
+
+  /// The commands of the interpreter as methods: `tcl.NAME(...args)`
+  /// calls `NAME`, and `tcl.NAME.SUB(...args)` calls `NAME SUB`, as in
+  /// `tcl.package.require("Tk")` or `tcl.string.length("abc")`. A name
+  /// with `::` goes in brackets: `tcl["ztcl::vt"](...)`.
+  get tcl() {
+    this._tclProxy ??= commandProxy((words) => this.call(...words));
+    return this._tclProxy;
+  }
+
+  // Runs the texts `words` as one command. Gives { ok, result, output,
+  // code, info }, with `code` and `info` for an error.
+  _callWords(words) {
+    const x = this.x;
+    if (typeof x.ztcl_call !== "function") throw new Error("call: this ztcl.wasm has no ztcl_call");
+    if (this._depth) throw new Error("call: not inside a command of a C package; use eval()");
+    if (words.length === 0) throw new TypeError("call: no command name");
+    const r = this._call(() => {
+      const n = words.length;
+      const bytes = words.map((w) => encoder.encode(w));
+      const ptrs = bytes.map((b) => {
+        const p = x.ztcl_alloc(b.length || 1);
+        if (!p) throw new Error("ztcl_alloc: out of memory");
+        new Uint8Array(x.memory.buffer, p, b.length).set(b);
+        return p;
+      });
+      // Two arrays of u32: the addresses and the lengths of the words.
+      const table = x.ztcl_alloc(8 * n);
+      if (!table) throw new Error("ztcl_alloc: out of memory");
+      const view = new Uint32Array(x.memory.buffer, table, 2 * n);
+      ptrs.forEach((p, i) => (view[i] = p));
+      bytes.forEach((b, i) => (view[n + i] = b.length));
+      const rc = x.ztcl_call(this.h, n, table, table + 4 * n);
+      ptrs.forEach((p, i) => x.ztcl_free(p, bytes[i].length || 1));
+      x.ztcl_free(table, 8 * n);
+      return rc;
+    });
+    if (!r.ok) {
+      x.ztcl_error_get(this.h, 0);
+      r.code = this._text(x.ztcl_result_ptr(this.h), x.ztcl_result_len(this.h));
+      x.ztcl_error_get(this.h, 1);
+      r.info = this._text(x.ztcl_result_ptr(this.h), x.ztcl_result_len(this.h));
+    }
     if (this._events) this._schedule();
     return r;
   }
@@ -1170,7 +1289,10 @@ export class WorkerInterp {
       if (data.error) p.reject(new Error(data.error));
       else {
         if (data.output && this.onOutput) this.onOutput(data.output);
-        p.resolve({ ok: data.ok, result: data.result, output: data.output, memorySize: data.memorySize, files: data.files });
+        if (p.call) {
+          if (data.ok) p.resolve(data.result);
+          else p.reject(new TclError(data.result, data.code, data.info));
+        } else p.resolve({ ok: data.ok, result: data.result, output: data.output, memorySize: data.memorySize, files: data.files });
       }
     };
     this.worker.onerror = (e) => this._fail(e.message || "the worker failed");
@@ -1190,6 +1312,25 @@ export class WorkerInterp {
     });
   }
 
+  /// Calls a command in the worker, as Interp.call does. Returns a
+  /// promise of the result; an error rejects it with a TclError.
+  call(...words) {
+    const texts = words.map(wordText);
+    if (!this.worker) this._start();
+    const id = this.next++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject, call: true });
+      this.worker.postMessage({ id, words: texts, computeLimit: this.computeLimit, memLimit: this.memLimit });
+    });
+  }
+
+  /// The commands of the interpreter in the worker as methods, as for
+  /// Interp: each call returns a promise.
+  get tcl() {
+    this._tclProxy ??= commandProxy((words) => this.call(...words));
+    return this._tclProxy;
+  }
+
   /// Makes a new interpreter in the worker for the next eval(). The
   /// old one and its memory go away.
   reset() {
@@ -1197,12 +1338,16 @@ export class WorkerInterp {
   }
 
   /// Ends the worker. Each pending eval() resolves with
-  /// { ok: false, result: "stopped" }. The variables and procs go away.
+  /// { ok: false, result: "stopped" }, and each pending call() rejects
+  /// with a TclError "stopped". The variables and procs go away.
   stop() {
     if (!this.worker) return;
     this.worker.terminate();
     this.worker = null;
-    for (const p of this.pending.values()) p.resolve({ ok: false, result: "stopped", output: "" });
+    for (const p of this.pending.values()) {
+      if (p.call) p.reject(new TclError("stopped"));
+      else p.resolve({ ok: false, result: "stopped", output: "" });
+    }
     this.pending.clear();
   }
 

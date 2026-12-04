@@ -71,6 +71,8 @@ tcl.close();
 | `options.memLimit` | The memory limit in bytes. The default is 2 GiB. |
 | `options.onOutput(text)` | Gets the text of `puts` when each `eval` ends. With `ztcl-host.wasm`, it gets the text of each `puts` at the time of the call. |
 | `interp.eval(script)` | Runs a script. Returns `{ ok, result, output }`. `result` is the value of the script, or the error message when `ok` is false. |
+| `interp.call(name, ...args)` | Calls the command `name` with each argument as one word, with no script text. A value with spaces, braces, `[`, or `$` reaches the command as it is, so a value from a user cannot run a command. Returns the result as a string. An error throws a `TclError` with `message`, `code` (the `-errorcode`), and `info` (the `-errorinfo`). A number or a boolean becomes its text, and an array a Tcl list. See [Call commands from JavaScript](#call-commands-from-javascript). |
+| `interp.tcl` | The commands as methods: `interp.tcl.NAME(...args)` is `interp.call("NAME", ...args)`, and `interp.tcl.NAME.SUB(...args)` is `interp.call("NAME", "SUB", ...args)`. |
 | `interp.computeLimit`, `interp.memLimit` | Change the limits for the next `eval`. |
 | `interp.memorySize` | The size of the linear memory in bytes. The memory never shrinks, so this is the peak. |
 | `interp.close()` | Frees the interpreter. |
@@ -91,10 +93,38 @@ tcl.close();
 | `new WorkerInterp(wasmUrl, options)` | Runs scripts in a Web Worker (`ztcl-worker.mjs`). The options are as for `Interp.create`. `wasmUrl` can be left out. When `ztcl.mjs` comes from another origin, such as a CDN, the worker starts from a blob script that imports `ztcl-worker.mjs`. |
 | `wasmURL()` | The URL of the `ztcl.wasm` file next to `ztcl.mjs`. |
 | `worker.eval(script)` | Returns a promise of `{ ok, result, output, memorySize }`. |
+| `worker.call(name, ...args)`, `worker.tcl` | As `interp.call` and `interp.tcl`, in the worker: each call returns a promise of the result, and an error rejects it with a `TclError`. |
 | `worker.reset()` | Makes a new interpreter in the worker for the next `eval`. |
-| `worker.stop()` | Ends the worker and the script in it. A pending `eval` gives `{ ok: false, result: "stopped" }`. The next `eval` starts a new worker. |
+| `worker.stop()` | Ends the worker and the script in it. A pending `eval` gives `{ ok: false, result: "stopped" }`, and a pending `call` rejects with a `TclError` "stopped". The next `eval` starts a new worker. |
 
 One interpreter keeps its procs and variables from one `eval` to the next. Each `Interp` has its own instance and its own linear memory, so `close` and a new `Interp` give the memory back to the host.
+
+## Call commands from JavaScript
+
+`interp.tcl` gives each command of the interpreter as a function. Each argument is one word, with no script text to quote:
+
+```js
+const t = interp.tcl;
+t.package.require("Tk");
+t.label(".foo", "-text", "Hello World");
+t.pack(".foo");
+```
+
+`t.NAME.SUB(...)` calls a subcommand, such as `t.string.length("abc")` or `t.dict.get(["a", 1], "a")`. A name with `::` goes in brackets: `t["ztcl::vt"](...)`. `interp.call("label", ".foo", "-text", text)` is the same call with the name as a string.
+
+A value from a user goes in as data: `t.set("name", "[exec rm -rf /]")` sets the variable to that text, and runs nothing. `eval` with a script that puts the value in its text would run it.
+
+```js
+import { Interp, TclError } from "ztcl";
+const interp = await Interp.create();
+try {
+  interp.tcl.nosuch();
+} catch (e) {
+  if (e instanceof TclError) console.log(e.code); // TCL LOOKUP COMMAND nosuch
+}
+```
+
+`WorkerInterp` has the same `call` and `tcl`, and each call returns a promise: `await worker.tcl.string.length("abc")`.
 
 ## The exports
 
@@ -106,6 +136,8 @@ One interpreter keeps its procs and variables from one `eval` to the next. Each 
 | `ztcl_delete(h)` | Frees the interpreter. |
 | `ztcl_alloc(len)`, `ztcl_free(ptr, len)` | Allocate and free memory for the text of a script. |
 | `ztcl_eval(h, ptr, len)` | Runs the UTF-8 script at `ptr`. Returns 0 on success and 1 on an error. |
+| `ztcl_call(h, argc, ptrs, lens)` | Calls a command from `argc` words, with no parse of the words: word `i` is the UTF-8 text at `ptrs[i]` with `lens[i]` bytes (two arrays of `u32`). Returns 0 on success and 1 on an error, as `ztcl_eval` does. |
+| `ztcl_error_get(h, which)` | After an error, sets the result to its error code (`which` 0) or its trace (1). Returns 0, or 1 for another `which`. |
 | `ztcl_result_ptr(h)`, `ztcl_result_len(h)` | The result or the error message. It is valid until the next `ztcl_eval`. |
 | `ztcl_output_ptr(h)`, `ztcl_output_len(h)`, `ztcl_output_clear(h)` | The text of `puts` since the last clear. |
 | `ztcl_set_compute_limit(h, n)` | Sets the compute units that are left, as a `u64` (a `BigInt` in JS). Each script uses compute units from this count. |
