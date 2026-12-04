@@ -1169,6 +1169,12 @@ pub const Interp = struct {
     hidden: std.StringHashMapUnmanaged(*Command) = .empty,
     /// The handler of `namespace unknown` for each namespace.
     ns_unknown: std.StringHashMapUnmanaged(Value) = .empty,
+    /// The key that each import key came from (`namespace import`): an
+    /// import of `::b::f` into `c` gives "c::f" -> "b::f", also when
+    /// `b::f` is an import itself. A `namespace forget` with qualifiers
+    /// matches this key, and the delete of a key deletes the imports that
+    /// came from it (`ns.dropImportsOf`).
+    import_from: std.StringHashMapUnmanaged([]const u8) = .empty,
     unknown_depth: u32 = 0,
     /// The command that runs for a name with no command.
     missing: Command = .{ .name = "unknown", .impl = .{ .native = ns_mod.dispatchUnknown } },
