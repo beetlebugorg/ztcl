@@ -5935,3 +5935,40 @@ test "clock gives a numeric zone name as the data has it as tclsh on Linux does"
     defer std.testing.allocator.free(got);
     try std.testing.expectEqualStrings("+04 -03 +0545 +04 +04 -00", got);
 }
+
+fn cmdCInt(it: *tcl.Interp, argv: []const tcl.Value, _: ?*tcl.interp.Cmd) tcl.interp.Error!tcl.Value {
+    return .{ .int = try it.cInt(argv[1]) };
+}
+
+test "cInt gives the codes of Tcl_GetIntFromObj of each Tcl release" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.register("cint", cmdCInt);
+    const cases = [_]struct { []const u8, []const u8, []const u8 }{
+        // The word, Tcl 8.6, Tcl 9.1.
+        .{ "12", "0 12", "0 12" },
+        .{ "0x10", "0 16", "0 16" },
+        .{ "a", "1 {expected integer but got \"a\"} {TCL VALUE INTEGER}", "1 {expected integer but got \"a\"} {TCL VALUE NUMBER}" },
+        .{ "1.5", "1 {expected integer but got \"1.5\"} {TCL VALUE INTEGER}", "1 {expected integer but got \"1.5\"} {TCL VALUE NUMBER}" },
+        .{ "[expr {1.5}]", "1 {expected integer but got \"1.5\"} {TCL VALUE INTEGER}", "1 {expected integer but got \"1.5\"} {TCL VALUE INTEGER}" },
+        .{ "4294967295", "0 -1", "0 -1" },
+        .{ "4294967296", "1 {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}", "1 {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}" },
+        .{ "-4294967295", "0 1", "1 {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}" },
+        .{ "-2147483648", "0 -2147483648", "0 -2147483648" },
+        .{ "99999999999999999999", "1 {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}", "1 {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}" },
+    };
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, 1..) |ver, col| {
+        try it.setTclVersion(ver);
+        for (cases) |c| {
+            var b: [128]u8 = undefined;
+            const s = try std.fmt.bufPrint(&b, "list [catch {{cint {s}}} m o] $m {{*}}[expr {{[dict get $o -code] ? [list [dict get $o -errorcode]] : {{}}}}]", .{c[0]});
+            const want = if (col == 1) c[1] else c[2];
+            const got = try it.str(try it.eval(s));
+            if (!std.mem.eql(u8, want, got)) {
+                std.debug.print("{s} in {t}: {s}\n", .{ c[0], ver, got });
+                return error.TestUnexpectedResult;
+            }
+        }
+    }
+}

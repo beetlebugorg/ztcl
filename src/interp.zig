@@ -2254,6 +2254,29 @@ pub const Interp = struct {
         return v.asInt() orelse it.failInt(v);
     }
 
+    /// The integer of `v` as the C function `Tcl_GetIntFromObj` of the
+    /// Tcl release in use gives it, for an argument that Tcl or Tk reads
+    /// as a C `int`, such as an option of a widget. A value that is no
+    /// integer gives `TCL VALUE INTEGER` in Tcl 8.6, which parses the
+    /// number with no error first. Tcl 9.1 reads a long, so it gives
+    /// the codes of `int`: `TCL VALUE NUMBER` for text, and `TCL VALUE
+    /// INTEGER` for a double. A value outside the 32 bits gives `ARITH
+    /// IOVERFLOW`: 8.6 takes -0xFFFFFFFF to 0xFFFFFFFF, 9.1 takes
+    /// INT_MIN to 0xFFFFFFFF, and both wrap a value above INT_MAX.
+    pub fn cInt(it: *Interp, v: Value) Error!i32 {
+        const overflow = "integer value too large to represent";
+        const n = v.asInt() orelse {
+            // An integer of more than 64 bits.
+            if (v != .double and @import("bigint.zig").isIntegerText(try it.str(v)))
+                return it.failCode("ARITH IOVERFLOW {" ++ overflow ++ "}", overflow, .{});
+            if (it.tcl == .v8_6) return it.failCode("TCL VALUE INTEGER", "expected integer but got {s}", .{try it.gotText(v)});
+            return it.failInt(v);
+        };
+        const lo: i64 = if (it.tcl == .v8_6) -0xFFFFFFFF else std.math.minInt(i32);
+        if (n < lo or n > 0xFFFFFFFF) return it.failCode("ARITH IOVERFLOW {" ++ overflow ++ "}", overflow, .{});
+        return @bitCast(@as(u32, @truncate(@as(u64, @bitCast(n)))));
+    }
+
     /// The number of `v` as a float: an integer or a floating-point
     /// number, with the error of Tcl for any other value.
     pub fn real(it: *Interp, v: Value) Error!f64 {
