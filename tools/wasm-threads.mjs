@@ -132,6 +132,11 @@ h.ThreadingHTTPServer(("127.0.0.1", ${port}), functools.partial(H, directory=sys
 let playwright = null;
 function chromium(work) {
   if (!playwright) {
+    // Node turns on its compile cache in npm and in playwright-core, which
+    // write to TMPDIR/node-compile-cache unless NODE_COMPILE_CACHE names a
+    // folder. Set it before npm runs: the folder of the run holds it, and
+    // goes at the end (ztcl#1460).
+    process.env.NODE_COMPILE_CACHE = path.join(work, "node-compile-cache");
     let from = process.env.PLAYWRIGHT_CORE;
     if (!from) {
       const dir = path.join(work, "playwright");
@@ -140,10 +145,6 @@ function chromium(work) {
       execFileSync("npm", ["install", "--no-audit", "--no-fund", "--loglevel=error", "playwright-core@^1.50.0"], { cwd: dir, stdio: "inherit" });
       from = path.join(dir, "node_modules/playwright-core");
     }
-    // playwright-core turns on the compile cache of Node, which goes to
-    // TMPDIR/node-compile-cache unless NODE_COMPILE_CACHE names a folder.
-    // The folder of the run holds it, and goes at the end (ztcl#1460).
-    process.env.NODE_COMPILE_CACHE = path.join(work, "node-compile-cache");
     playwright = createRequire(import.meta.url)(path.resolve(from));
   }
   return playwright.chromium;
