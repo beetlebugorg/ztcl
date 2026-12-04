@@ -440,6 +440,10 @@ pub const Worker = struct {
     lock: Lock = .{},
     ev: Event = .{},
     queue: std.ArrayList(*Msg) = .empty,
+    /// True while the thread waits for a message with nothing else to
+    /// do: no timer, no channel with a handler, and no script that runs
+    /// (`blockIdle`). Under the worker lock.
+    idle: bool = false,
     /// The bits of `Flag`.
     flags: std.atomic.Value(u32) = .init(0),
     /// The result text of a cancel, under the worker lock.
@@ -1652,9 +1656,21 @@ pub fn serve(it: *Interp, max: usize) Error!bool {
 
 /// Blocks until a message comes, a flag is set, or `ns` ends.
 pub fn block(it: *Interp, ns: u64) Error!void {
+    return blockAs(it, ns, false);
+}
+
+/// `block` for a thread that has nothing else to do: no timer and no
+/// channel with a handler. The thread counts as idle for `canWake`
+/// during the wait.
+pub fn blockIdle(it: *Interp, ns: u64) Error!void {
+    return blockAs(it, ns, true);
+}
+
+fn blockAs(it: *Interp, ns: u64, idle: bool) Error!void {
     const w = it.worker orelse return;
     var left = ns;
     w.lock.lock();
+    w.idle = idle;
     while (true) {
         var has_event = false;
         for (w.queue.items) |m| if (m.kind != .reply) {
@@ -1667,6 +1683,7 @@ pub fn block(it: *Interp, ns: u64) Error!void {
         w.ev.wait(&w.lock, part);
         left -= part;
     }
+    w.idle = false;
     w.lock.unlock();
     try checkFlags(it, w);
 }
@@ -1687,14 +1704,38 @@ pub fn nap(it: *Interp, ns: u64) Error!void {
 }
 
 /// True when another thread can still send to `it`: a wait of its event
-/// loop with no timer and no channel can end.
+/// loop with no timer and no channel can end. For the main thread, a
+/// thread counts when it has work: a message in its queue, a script that
+/// runs, a timer, or a channel with a handler. A thread that waits idle
+/// for a message cannot send one, so a script that ends with only idle
+/// threads ends its loop (ztcl#1254).
 pub fn canWake(it: *Interp) bool {
     const w = it.worker orelse return false;
     if (!w.is_main) return !w.isReleased();
     const g = w.group;
     g.lock.lock();
     defer g.lock.unlock();
-    return g.running > 0;
+    if (hasEvent(w)) return true;
+    for (g.workers.items) |o| {
+        if (o == w) continue;
+        if (!hasEvent(o)) {
+            o.lock.lock();
+            const idle = o.idle;
+            o.lock.unlock();
+            if (idle) continue;
+        }
+        return true;
+    }
+    return false;
+}
+
+/// True when the queue of `w` has a message other than a reply. Takes
+/// the worker lock.
+fn hasEvent(w: *Worker) bool {
+    w.lock.lock();
+    defer w.lock.unlock();
+    for (w.queue.items) |m| if (m.kind != .reply) return true;
+    return false;
 }
 
 /// Runs one message in the interpreter of its thread and frees it.
@@ -1818,8 +1859,8 @@ pub fn awaitReply(it: *Interp, to: u64, seq: u64) Error!*Msg {
 }
 
 /// Runs the event loop of the thread of `it` until a release ends it.
-/// The main thread returns when no other thread runs. A thread without
-/// the capability `event` runs only its queue.
+/// The main thread returns when no other thread has work (`canWake`).
+/// A thread without the capability `event` runs only its queue.
 pub fn waitLoop(it: *Interp) Error!Value {
     const me = it.worker orelse return it.fail("threads are off", .{});
     const events = it.capabilities & @backingInt(interp.Capability.event) != 0 and it.event_host != null;
@@ -1839,7 +1880,7 @@ fn loopPass(it: *Interp, me: *Worker, events: bool) Error!void {
     if (events) {
         _ = try @import("event.zig").doOne(it, true, false);
     } else if (!try serve(it, 64)) {
-        try block(it, slice_ns);
+        try blockIdle(it, slice_ns);
     }
 }
 

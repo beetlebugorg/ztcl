@@ -351,7 +351,7 @@ command thread {
         synopsis {thread::wait}
         summary {Serves the messages of the thread until a release ends it.}
         description {
-            The command `thread::wait` runs the event loop of the thread: it runs each script that other threads send, until the reference count of the thread goes to 0 with `thread::release` or `thread::unwind`. Then it returns, and the rest of the script of the thread runs. A thread without the capability `event` runs only its queue.
+            The command `thread::wait` runs the event loop of the thread: it runs each script that other threads send, until the reference count of the thread goes to 0 with `thread::release` or `thread::unwind`. Then it returns, and the rest of the script of the thread runs. In the main thread it returns when no other thread has work: a message in its queue, a script that runs, a timer, or a channel with a handler. A thread without the capability `event` runs only its queue.
 
             A thread with no script of `thread::create` runs `thread::wait`. In the main thread, `thread::wait` waits with no end unless another thread releases the main thread, so call it only in a thread.
         }
