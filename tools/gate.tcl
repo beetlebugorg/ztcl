@@ -443,6 +443,13 @@ proc gate::main {argv} {
     }
     set logs [file normalize $logs]
     file mkdir $logs
+    # Node turns on its compile cache in npm and in playwright, which write
+    # to TMPDIR/node-compile-cache unless NODE_COMPILE_CACHE names a folder.
+    # Each check gets the folder of the logs, so that no check fails the
+    # temp check for it.
+    if {![info exists ::env(NODE_COMPILE_CACHE)]} {
+        set ::env(NODE_COMPILE_CACHE) [file join $logs node-compile-cache]
+    }
     set left {}
     foreach {name need command} [checks] {
         if {[llength $only] && $name ni $only} continue
