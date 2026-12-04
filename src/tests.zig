@@ -873,6 +873,15 @@ test "namespaces" {
         .{ "namespace eval a {namespace export f; proc f {} {return old}}; namespace eval b {namespace import ::a::f}; proc ::a::f {} {return new}; list [b::f] [namespace origin b::f]", "new ::a::f" },
         .{ "namespace eval a {namespace export f; proc f {} {return old}}; namespace eval b {namespace import ::a::f}; proc ::a::f {} {}; rename ::a::f {}; info commands ::b::f", "" },
         .{ "namespace eval a {namespace export f; proc f {} {return a}}; namespace eval b {namespace import ::a::f}; proc b::f {} {return b}; list [a::f] [b::f]", "a b" },
+        // An import of an import follows the import in the middle: its
+        // forget, its delete, and the delete of its namespace (ztcl#1471).
+        .{ "namespace eval a {namespace export f; proc f {} {return a}}; namespace eval b {namespace export f; namespace import ::a::f}; namespace eval c {namespace import ::b::f}; namespace eval b {namespace forget ::a::f}; list [info commands ::b::f] [info commands ::c::f] [a::f]", "{} {} a" },
+        .{ "namespace eval a {namespace export f; proc f {} {return a}}; namespace eval b {namespace export f; namespace import ::a::f}; namespace import ::b::f; namespace forget ::b::f; list [info commands ::f] [b::f]", "{} a" },
+        .{ "namespace eval a {namespace export f; proc f {} {return a}}; namespace eval b {namespace export f; namespace import ::a::f}; namespace eval c {namespace import ::b::f}; namespace import ::c::f; rename b::f {}; list [info commands ::c::f] [info commands ::f] [a::f]", "{} {} a" },
+        .{ "namespace eval a {namespace export f; proc f {} {return a}}; namespace eval b {namespace export f; namespace import ::a::f}; namespace eval c {namespace import ::b::f}; namespace delete b; list [info commands ::c::f] [a::f]", "{} a" },
+        .{ "namespace eval a {namespace export f; proc f {} {return a}}; namespace eval b {namespace export f; namespace import ::a::f}; namespace eval c {namespace import ::b::f}; namespace delete a; list [info commands ::b::f] [info commands ::c::f]", "{} {}" },
+        // A renamed import keeps the imports that came from it.
+        .{ "namespace eval a {namespace export f; proc f {} {return a}}; namespace eval b {namespace export f; namespace import ::a::f}; namespace eval c {namespace import ::b::f}; rename b::f b::g; rename b::g {}; info commands ::c::f", "" },
         .{ "namespace eval e {namespace export a b; proc a {x} {return a$x}; proc b {} {return b}; proc hid {} {}; namespace ensemble create}; list [e a 1] [e b]", "a1 b" },
         .{ "namespace eval e {namespace export a b; proc a {} {}; proc b {} {}; namespace ensemble create}; e zz", "!unknown or ambiguous subcommand \"zz\": must be a, or b" },
         .{ "namespace eval e {proc impl {x} {return i$x}; namespace ensemble create -map {go impl}}; e go 5", "i5" },

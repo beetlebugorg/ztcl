@@ -7,8 +7,11 @@
 //! `namespace eval` runs a script in a frame of the namespace.
 //!
 //! An imported command is a second key for the same `Command`, so its
-//! `name` field gives the origin. A name with no command goes to the
-//! unknown handler of the namespace (`dispatchUnknown`).
+//! `name` field gives the origin. `Interp.import_from` keeps the key that
+//! each import key came from, so an import of an import follows the
+//! forget or the delete of the import in the middle. A name with no
+//! command goes to the unknown handler of the namespace
+//! (`dispatchUnknown`).
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -191,6 +194,41 @@ pub fn isEnsemble(f: interp.NativeFn) bool {
 }
 
 /// A copy of the data of an ensemble in the arena of the copier.
+/// Deletes the imports that came from the key `key`, and the imports
+/// that came from those, and drops the record of `key` itself. The
+/// caller removed `key` from the command table.
+pub fn dropImportsOf(it: *Interp, key: []const u8) Error!void {
+    _ = it.import_from.remove(key);
+    if (it.import_from.count() == 0) return;
+    const a = it.alloc();
+    var work: std.ArrayList([]const u8) = .empty;
+    try work.append(a, key);
+    while (work.pop()) |k| {
+        try cmds.chargeEntries(it, it.import_from.count());
+        var gone: std.ArrayList([]const u8) = .empty;
+        var iter = it.import_from.iterator();
+        while (iter.next()) |e| if (eql(e.value_ptr.*, k)) try gone.append(a, e.key_ptr.*);
+        for (gone.items) |g| {
+            _ = it.import_from.remove(g);
+            _ = it.commands.remove(g);
+            try work.append(a, g);
+        }
+    }
+    it.epoch += 1;
+}
+
+/// A rename of the key `old` to `new`: the record of the key and the
+/// records of the imports that came from it follow the new name.
+pub fn renameImportKey(it: *Interp, old: []const u8, new: []const u8) Allocator.Error!void {
+    if (it.import_from.count() == 0) return;
+    const a = it.alloc();
+    if (it.import_from.fetchRemove(old)) |kv| try it.import_from.put(a, new, kv.value);
+    var iter = it.import_from.valueIterator();
+    while (iter.next()) |v| if (eql(v.*, old)) {
+        v.* = new;
+    };
+}
+
 pub fn copyEnsemble(c: *@import("compact.zig").Copier, ctx: *anyopaque) Allocator.Error!*anyopaque {
     const old: *Ensemble = @ptrCast(@alignCast(ctx));
     const e = try c.a.create(Ensemble);
@@ -616,6 +654,8 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                 // As in Tcl, the delete traces and the delete proc run.
                 trace.commandEvent(it, c.value, k, "", 2) catch |e| if (e == error.OutOfMemory) return e;
                 if (c.value.on_delete) |f| f(it, c.value);
+                // The imports of the key in other namespaces go too.
+                try dropImportsOf(it, k);
             }
             for (it.global.vars.items) |e| if (std.mem.startsWith(u8, e.name, prefix)) {
                 e.cell.v = .undef;
@@ -707,6 +747,7 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                 }
                 target.imported = true;
                 try it.commands.put(a, name, target);
+                try it.import_from.put(a, name, k);
             }
             it.epoch += 1;
         }
@@ -727,10 +768,18 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             while (iter.next()) |e| {
                 const key = e.key_ptr.*;
                 if (!eql(qualifiers(key), it.ns) or eql(key, e.value_ptr.*.name)) continue;
-                if (has_ns and !eql(qualifiers(e.value_ptr.*.name), from)) continue;
+                // The namespace of the import or of the origin: an import
+                // of an import goes with a pattern of the middle namespace.
+                if (has_ns and !eql(qualifiers(e.value_ptr.*.name), from)) {
+                    const src = it.import_from.get(key) orelse continue;
+                    if (!eql(qualifiers(src), from)) continue;
+                }
                 if (try cmds.globSteps(it, pat, tail(key), false)) try gone.append(a, key);
             }
-            for (gone.items) |k| _ = it.commands.remove(k);
+            for (gone.items) |k| {
+                _ = it.commands.remove(k);
+                try dropImportsOf(it, k);
+            }
             it.epoch += 1;
         }
         return Value.empty;
