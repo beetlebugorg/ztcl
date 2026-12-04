@@ -39,6 +39,41 @@ test "a host sends a script to a thread and gets the result" {
     try testing.expectEqualStrings("7", try it.str(v2));
 }
 
+test "a thread gets the zip mounts of its creator (ztcl#1480)" {
+    if (!thread.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.embedded));
+    try tcl.vfs.mountBytes(&it, "app", "", @embedFile("testdata/zip/python-deflate.zip"));
+    const id = try thread.create(&it, "", false, false);
+    const v = try thread.sendWait(&it, id, "source //zipfs:/app/lib/util.tcl; list [hello] [file exists //zipfs:/app/data/big.txt] [zipfs mount]", false);
+    try testing.expectEqualStrings("{hello from zip} 1 {//zipfs:/app {}}", try it.str(v));
+    // A thread gets no capability that its creator has not: no `zipfs
+    // mount` of a file with no `file`.
+    try testing.expectError(error.TclError, thread.sendWait(&it, id, "zipfs mount x.zip //zipfs:/x", false));
+}
+
+test "a thread gets a copy of a zip mount of a file" {
+    if (!thread.supported or !tcl.fsroot.supported) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "a.zip", .data = @embedFile("testdata/zip/python-stored.zip") });
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    var buf: [256]u8 = undefined;
+    const root = try std.fmt.bufPrint(&buf, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    try tcl.fsroot.setRoot(&it, root);
+    try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
+    _ = try it.eval("zipfs mount /a.zip //zipfs:/z");
+    const id = try thread.create(&it, "", false, false);
+    // The mount goes away in the creator, and the thread keeps its copy.
+    _ = try it.eval("zipfs unmount //zipfs:/z");
+    const v = try thread.sendWait(&it, id, "set f [open //zipfs:/z/lib/util.tcl]; set d [read $f]; close $f; string length $d", false);
+    try testing.expect((try it.int(v)) > 0);
+}
+
 test "an error of a thread goes back to the sender" {
     if (!thread.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
