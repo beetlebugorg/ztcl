@@ -135,6 +135,7 @@ pub const chan = @import("chan.zig");
 pub const event = @import("event.zig");
 pub const sock = @import("sock.zig");
 pub const dns = @import("dns.zig");
+pub const dnsjob = @import("dnsjob.zig");
 pub const jit = @import("jit.zig");
 /// The compiler of procs to WebAssembly: `ztcl compile --wasm`.
 pub const wasm_aot = @import("wasm_aot/aot.zig");

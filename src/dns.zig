@@ -39,7 +39,7 @@
 //! variables LOCALDOMAIN and RES_OPTIONS, and the domain of the host
 //! name when resolv.conf has no search list.
 //!
-//! Not yet: a lookup that does not block the event loop.
+//! `socket -async` runs a lookup on a helper thread (`dnsjob.zig`).
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -583,23 +583,41 @@ pub const Searched = struct {
 /// file): the addresses of the first candidate that has some. `filter`
 /// says which candidates may go out in a query.
 pub fn search(a: std.mem.Allocator, c: *const Config, name: []const u8, timeout_ms: u32, filter: ?Filter, out: *std.ArrayList(sys.Addr)) Error!Searched {
-    var names: [max_search + 1]NameBuf = undefined;
-    const all = candidates(c, name, &names);
-    var n: usize = 0;
-    for (names[0..all]) |cand| {
+    const p = plan(c, name, filter);
+    if (p.n == 0) return .{ .result = .no_server, .refused = true };
+    return run(a, c, &p, timeout_ms, out);
+}
+
+/// The candidates of a lookup that the filter lets go out, in order.
+pub const Plan = struct {
+    names: [max_search + 1]NameBuf = undefined,
+    n: usize = 0,
+};
+
+/// The candidates of `name` (`candidates`) that a query can carry and
+/// that `filter` allows.
+pub fn plan(c: *const Config, name: []const u8, filter: ?Filter) Plan {
+    var p: Plan = .{};
+    const all = candidates(c, name, &p.names);
+    for (0..all) |i| {
+        const cand = p.names[i];
         if (!validName(cand.slice())) continue;
         if (filter) |f| if (!f.ok(f.ctx, cand.slice())) continue;
-        names[n] = cand;
-        n += 1;
+        p.names[p.n] = cand;
+        p.n += 1;
     }
-    if (n == 0) return .{ .result = .no_server, .refused = true };
+    return p;
+}
+
+/// The queries of a plan: the stops of `search`.
+pub fn run(a: std.mem.Allocator, c: *const Config, p: *const Plan, timeout_ms: u32, out: *std.ArrayList(sys.Addr)) Error!Searched {
     const servers = c.servers.slice();
     if (servers.len == 0) return .{ .result = .no_server };
     const start: usize = if (c.rotate) rotation.fetchAdd(1, .monotonic) % servers.len else 0;
     const end = nowMs() + timeout_ms;
     var no_data = false;
     var no_name = false;
-    for (names[0..n]) |cand| {
+    for (p.names[0..p.n]) |cand| {
         const before = out.items.len;
         switch (try lookupAt(a, servers, c.*, start, cand.slice(), end, out)) {
             .found => {

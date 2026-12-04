@@ -442,6 +442,62 @@ test "dns: an address rule lets a name of a host rule reach this machine" {
     try t.expect(s.queries.load(.monotonic) >= 1);
 }
 
+fn evNow(_: ?*anyopaque) i64 {
+    return tcl.proc.nowMs() * 1000;
+}
+
+fn evSleep(_: ?*anyopaque, micros: i64) void {
+    tcl.proc.sleepMs(@intCast(@max(1, @divFloor(micros, 1000))));
+}
+
+test "dns: socket -async returns before the answer, and the channel gets its result" {
+    if (!on or !tcl.dnsjob.supported) return error.SkipZigTest;
+    var s: Server = undefined;
+    s = .{ .fd = undefined, .addr = undefined };
+    try s.start();
+    defer s.end();
+    const meter = @import("meter.zig");
+    {
+        var it: tcl.Interp = undefined;
+        try testInterp(&it, &s, "allow=*.example.test,127.0.0.1");
+        defer it.deinit();
+        it.event_host = .{ .now = evNow, .sleep = evSleep };
+        // No answer comes: the call returns at once, and the error of the
+        // channel is the time out.
+        const begin = meter.monoNs();
+        try t.expectEqualStrings("1", try ev(&it, "set s [socket -async slow.example.test 80]; fconfigure $s -connecting"));
+        try t.expect(meter.monoNs() - begin < 500 * std.time.ns_per_ms);
+        try t.expectEqualStrings("{connection timed out} 0", try ev(&it, "fileevent $s writable {set ::w 1}; vwait ::w; list [fconfigure $s -error] [fconfigure $s -connecting]"));
+        _ = try ev(&it, "close $s");
+        // An answer for a name of a host rule that points at the cloud
+        // metadata address fails the policy check at its end.
+        try t.expectEqualStrings("permission denied", try ev(&it, "set s [socket -async meta.example.test 80]; fileevent $s writable {set ::w 2}; vwait ::w; set e [fconfigure $s -error]; close $s; set e"));
+        // The answer 127.0.0.1 with its address rule: the connect goes
+        // on in the background and ends at a server of the test.
+        const got = try ev(&it,
+            \\set srv [socket -server {apply {{c a p} {close $c}}} -myaddr 127.0.0.1 0]
+            \\set c [socket -async here.example.test [lindex [fconfigure $srv -sockname] 2]]
+            \\fileevent $c writable {set ::w 3}
+            \\vwait ::w
+            \\set r [list [fconfigure $c -error] [lindex [fconfigure $c -peername] 0]]
+            \\close $c; close $srv
+            \\set r
+        );
+        try t.expectEqualStrings("{} 127.0.0.1", got);
+        // A close before the answer leaves the lookup to its thread.
+        _ = try ev(&it, "close [socket -async slow.example.test 80]");
+        // A blocking write waits for the lookup and the connect.
+        try t.expectEqualStrings("1 {connection timed out}", try ev(&it, "set s [socket -async slow.example.test 80]; fconfigure $s -blocking 1; list [catch {puts $s x; flush $s}] [fconfigure $s -error]"));
+    }
+    {
+        var it: tcl.Interp = undefined;
+        try testInterp(&it, &s, "loopback");
+        defer it.deinit();
+        // The checks of the policy stay in the call.
+        try t.expectEqualStrings("ZTCL NET DENIED", try ev(&it, "catch {socket -async a.example.test 80} m o; dict get $o -errorcode"));
+    }
+}
+
 test "dns: the policy keeps the local addresses of a DNS answer apart" {
     const sock = tcl.sock;
     for ([_][]const u8{ "127.0.0.1", "10.0.0.1", "172.16.0.1", "172.31.255.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "::1", "::", "fc00::1", "fd12::1", "fe80::1", "ff02::1", "::ffff:7f00:1", "::ffff:a00:1" }) |x| {
