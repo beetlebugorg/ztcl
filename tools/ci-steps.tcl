@@ -111,7 +111,7 @@ proc gateChecks {root} {
     foreach line [split $text \n] {
         if {[string match "proc gate::checks *" $line]} { set in 1; continue }
         if {$in && [string match "\}*" $line]} break
-        if {$in && [regexp {^        ([a-z0-9.-]+)\s+(\{\}|[a-z0-9.-]+)\s+\{} $line -> c]} { lappend out $c }
+        if {$in && [regexp {^        ([a-z0-9.-]+)\s+(\{[^\}]*\}|[a-z0-9.-]+)\s+\{} $line -> c]} { lappend out $c }
     }
     return $out
 }
