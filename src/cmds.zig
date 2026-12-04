@@ -746,6 +746,8 @@ fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const c = try a.create(interp.Command);
     c.* = .{ .name = name, .impl = .{ .proc = p } };
     try it.commands.put(a, name, c);
+    // A proc over an import key: the key is no longer an import.
+    _ = it.import_from.remove(name);
     // The imports of a command that the proc replaces go to the proc, as
     // in Tcl: the key of each import gets the new command.
     if (prev) |old| if (old.imported and eql(old.name, name)) {
@@ -860,8 +862,13 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             try chargeEntries(it, it.commands.count());
             var iter = it.commands.iterator();
             while (iter.next()) |e| if (e.value_ptr.* == kv.value) try gone.append(it.alloc(), e.key_ptr.*);
-            for (gone.items) |k| _ = it.commands.remove(k);
+            for (gone.items) |k| {
+                _ = it.commands.remove(k);
+                try ns.dropImportsOf(it, k);
+            }
         }
+        // The imports that came from the key, also an import of an import.
+        try ns.dropImportsOf(it, old);
         return Value.empty;
     }
     if (it.commands.contains(new)) {
@@ -871,6 +878,7 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const new_key = try it.alloc().dupe(u8, new);
     try it.commands.put(it.alloc(), new_key, kv.value);
     if (eql(kv.value.name, old)) kv.value.name = new_key;
+    try ns.renameImportKey(it, old, new_key);
     try trace.commandEvent(it, kv.value, old, new, 1);
     return Value.empty;
 }
