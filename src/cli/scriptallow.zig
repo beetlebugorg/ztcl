@@ -169,6 +169,7 @@ fn about(c: Capability) []const u8 {
         .cext => "load C packages, with the full power of your user account",
         .credential => "the credential services of --credential-allow",
         .meter => "the counts of compute units, time, memory, and I/O",
+        .sysinfo => "read the processes, processors, memory, disks, and network of the machine",
         .vm_downgrade => "install an older release of a guest image",
         .location => "the position of the device",
         .sensors => "the motion sensors of the device",

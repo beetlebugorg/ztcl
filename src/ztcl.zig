@@ -200,6 +200,7 @@ test {
     _ = @import("probe_tests.zig");
     _ = @import("debug_tests.zig");
     _ = @import("meter_tests.zig");
+    _ = @import("sysinfo_tests.zig");
     _ = @import("meter.zig");
     _ = @import("procmem.zig");
     _ = @import("pagepool.zig");
