@@ -54,6 +54,8 @@ pub const State = struct {
     /// Locale name to (key to value).
     locales: std.StringHashMapUnmanaged(std.StringHashMapUnmanaged(Value)) = .empty,
     zones: std.StringHashMapUnmanaged(*Zone) = .empty,
+    /// True once msgcat.tcl ran (`loadMsgcat`).
+    msgcat: bool = false,
 };
 
 fn eql(a: []const u8, b: []const u8) bool {
@@ -528,6 +530,63 @@ fn findZone(it: *Interp, spec: []const u8) Error!?*const Zone {
 
 /// The msgcat package in Tcl.
 const msgcat_script = @embedFile("msgcat.tcl");
+/// The exported commands of msgcat.tcl.
+const msgcat_exports = [_][]const u8{ "mc", "mcexists", "mcflmset", "mcflset", "mcload", "mclocale", "mcloadedlocales", "mcmax", "mcmset", "mcpackageconfig", "mcpackagelocale", "mcpreferences", "mcset", "mcunknown", "mcforgetpackage" };
+const msgcat_exports_text = blk: {
+    var t: []const u8 = "";
+    for (msgcat_exports) |n| t = t ++ " " ++ n;
+    break :blk t;
+};
+
+/// The stub of the command `::msgcat::NAME` until msgcat.tcl runs: it
+/// runs the script, then the proc of the script with the same words.
+fn msgcatStub(comptime name: []const u8) interp.NativeFn {
+    return struct {
+        fn f(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+            try loadMsgcat(it);
+            const full = "::msgcat::" ++ name;
+            const c = it.findCommand(full) orelse return it.fail("invalid command name \"{s}\"", .{full});
+            if (c.impl == .native and c.impl.native == &f) return it.fail("msgcat did not load", .{});
+            // The words as the caller gave them, so the proc names itself
+            // as Tcl does, unless the first word now names another command.
+            var words = argv;
+            if (it.findCommand(try it.str(argv[0])) != c) {
+                const w = try it.alloc().dupe(Value, argv);
+                w[0] = .{ .str = full };
+                words = w;
+            }
+            // The call of the stub counted one unit for this command.
+            it.compute_limit +|= 1;
+            return it.callWords(words);
+        }
+    }.f;
+}
+
+/// Runs msgcat.tcl at the level #0, with no compute limit, as the setup
+/// of a capability: the compute units of a script stay the same as
+/// with the script at the start. A command of msgcat that a script
+/// defined before keeps its own definition.
+fn loadMsgcat(it: *Interp) Error!void {
+    if (it.clock.msgcat) return;
+    it.clock.msgcat = true;
+    errdefer it.clock.msgcat = false;
+    var own: [msgcat_exports.len]?*interp.Command = @splat(null);
+    inline for (msgcat_exports, 0..) |n, i| {
+        if (it.commands.get("msgcat::" ++ n)) |c| {
+            if (!(c.impl == .native and c.impl.native == msgcatStub(n))) own[i] = c;
+        }
+    }
+    const left = it.compute_limit;
+    const mark = it.meter_mark;
+    it.compute_limit = std.math.maxInt(u64);
+    it.meter_mark = it.compute_limit;
+    defer {
+        it.compute_limit = left;
+        it.meter_mark = mark;
+    }
+    _ = try @import("cmds.zig").uplevel(it, &.{ .{ .str = "uplevel" }, .{ .str = "#0" }, .{ .str = msgcat_script } }, null);
+    inline for (msgcat_exports, 0..) |n, i| if (own[i]) |c| try it.commands.put(it.alloc(), "msgcat::" ++ n, c);
+}
 
 const root_keys = [_]struct { []const u8, []const u8 }{
     .{ "DAYS_OF_WEEK_ABBREV", "Sun Mon Tue Wed Thu Fri Sat" },
@@ -1504,8 +1563,14 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("time", cmdTime);
     try it.register("timerate", cmdTimerate);
     try it.register("tcl::clock::SetMsg", cmdSetMsg);
+    // msgcat.tcl runs at the first call of a command of msgcat: its
+    // procs and their first call hold about 300 KB of the heap, in each
+    // interpreter and thread with the capability (ztcl#1276). Until
+    // then each exported name is a native stub, so `namespace import
+    // ::msgcat::*` works, and the procs replace the stubs in each import.
     _ = try it.internNs("msgcat");
-    _ = it.eval(msgcat_script) catch {};
+    inline for (msgcat_exports) |n| try it.register("msgcat::" ++ n, msgcatStub(n));
+    _ = it.eval("namespace eval ::msgcat {namespace export " ++ msgcat_exports_text ++ "}") catch {};
     // `package require msgcat` works with each `package`: the full one of
     // the capability, and the small one of a build with modules, which
     // loads only built-in packages.

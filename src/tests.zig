@@ -1996,6 +1996,29 @@ test "msgcat: package require with the small package, and the locale of the envi
     try std.testing.expectEqualStrings("Bonjour {3 files}", try it.str(try it.eval("list [msgcat::mc Hello] [msgcat::mc Files 3]")));
 }
 
+test "msgcat runs its script at the first call of one of its commands" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    const before = it.memUsed();
+    try std.testing.expectEqualStrings("0 15", try it.str(try it.eval("list [llength [info procs ::msgcat::*]] [llength [info commands ::msgcat::*]]")));
+    // A command that a script defines first stays, and an import gets
+    // the proc of the script.
+    _ = try it.eval("proc ::msgcat::mcunknown {locale src args} {return mine}; namespace eval app {namespace import ::msgcat::*}");
+    const units = it.compute_limit;
+    try std.testing.expectEqualStrings("mine", try it.str(try it.eval("app::mc nothing")));
+    try std.testing.expect(units - it.compute_limit < 100);
+    try std.testing.expect(it.memUsed() > before + 50_000);
+    try std.testing.expectEqualStrings("bonjour ::msgcat::mc", try it.str(try it.eval("app::mcset fr hello bonjour; app::mclocale fr; list [app::mc hello] [namespace origin app::mc]")));
+    // A proc that runs the first call gets no variable of the script.
+    var it2: tcl.Interp = undefined;
+    try it2.init(std.testing.allocator);
+    defer it2.deinit();
+    try it2.allow(@backingInt(tcl.interp.Capability.clock));
+    try std.testing.expectEqualStrings("x 27", try it2.str(try it2.eval("proc f {} {set x 1; msgcat::mcmax a; info locals}; list [f] [llength [info procs ::msgcat::*]]")));
+}
+
 test "clock reads the time only from the host callback" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
