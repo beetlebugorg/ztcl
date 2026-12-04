@@ -332,6 +332,9 @@ const wasi = if (wasi_p3) @import("sys_wasi3.zig") else @import("sys_wasi.zig");
 /// The host part of WASI 0.3.2 for `src/cli/wasi_run.zig`.
 pub const wasi3 = if (wasi_p3) wasi else struct {};
 pub const supported = builtin.os.tag == .linux or (is_win and builtin.cpu.arch == .x86_64) or on_mac or is_wasi;
+/// The targets with the channel commands: the targets of `supported`,
+/// and wasm32-freestanding, with the files of `memfs.zig` only.
+pub const channels = supported or is_free;
 
 /// A standard file of the process for a writer or a reader of `std.Io`.
 /// On Windows, a file with an overlapped handle has `nonblocking` true, so
