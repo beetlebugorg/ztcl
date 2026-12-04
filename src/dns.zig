@@ -40,6 +40,7 @@
 //! name when resolv.conf has no search list.
 //!
 //! `socket -async` runs a lookup on a helper thread (`dnsjob.zig`).
+//! `Cache` keeps the answers of a root interpreter for their TTL.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -235,6 +236,13 @@ fn sameName(a: []const u8, b: []const u8) bool {
 /// Reads the answer `msg` of the query with `id`, `name`, and `qtype`,
 /// and adds each address of the name (after its CNAME chain) to `out`.
 pub fn parseAnswer(a: std.mem.Allocator, msg: []const u8, id: u16, name: []const u8, qtype: u16, out: *std.ArrayList(sys.Addr)) std.mem.Allocator.Error!Answer {
+    var ttl: u32 = 0;
+    return parseAnswerTtl(a, msg, id, name, qtype, out, &ttl);
+}
+
+/// `parseAnswer`, and the least TTL of the records that it uses (the
+/// CNAME chain and the addresses) in `ttl`, which it only lowers.
+pub fn parseAnswerTtl(a: std.mem.Allocator, msg: []const u8, id: u16, name: []const u8, qtype: u16, out: *std.ArrayList(sys.Addr), ttl: *u32) std.mem.Allocator.Error!Answer {
     if (msg.len < 12) return .bad;
     if (std.mem.readInt(u16, msg[0..2], .big) != id) return .bad;
     const flags = std.mem.readInt(u16, msg[2..4], .big);
@@ -257,7 +265,7 @@ pub fn parseAnswer(a: std.mem.Allocator, msg: []const u8, id: u16, name: []const
 
     // The records of the answer section: the owner, the type, and the
     // data (an address, or the target of a CNAME).
-    const Rec = struct { owner: []u8, kind: u16, data: []const u8, target: []u8 };
+    const Rec = struct { owner: []u8, kind: u16, ttl: u32, data: []const u8, target: []u8 };
     var recs: std.ArrayList(Rec) = .empty;
     defer {
         for (recs.items) |r| {
@@ -272,6 +280,7 @@ pub fn parseAnswer(a: std.mem.Allocator, msg: []const u8, id: u16, name: []const
         if (p + 10 > msg.len) return .bad;
         const kind = std.mem.readInt(u16, msg[p..][0..2], .big);
         const class = std.mem.readInt(u16, msg[p + 2 ..][0..2], .big);
+        const rec_ttl = std.mem.readInt(u32, msg[p + 4 ..][0..4], .big);
         const len = std.mem.readInt(u16, msg[p + 8 ..][0..2], .big);
         p += 10;
         if (p + len > msg.len) return .bad;
@@ -288,7 +297,7 @@ pub fn parseAnswer(a: std.mem.Allocator, msg: []const u8, id: u16, name: []const
             a.free(target);
             return e;
         };
-        recs.append(a, .{ .owner = own, .kind = kind, .data = data, .target = target }) catch |e| {
+        recs.append(a, .{ .owner = own, .kind = kind, .ttl = rec_ttl, .data = data, .target = target }) catch |e| {
             a.free(own);
             a.free(target);
             return e;
@@ -302,6 +311,7 @@ pub fn parseAnswer(a: std.mem.Allocator, msg: []const u8, id: u16, name: []const
             if (r.kind == type_cname and sameName(r.owner, cur)) {
                 steps += 1;
                 if (steps > max_cnames) return .bad;
+                ttl.* = @min(ttl.*, r.ttl);
                 cur = r.target;
                 continue :chase;
             }
@@ -311,6 +321,7 @@ pub fn parseAnswer(a: std.mem.Allocator, msg: []const u8, id: u16, name: []const
     for (recs.items) |r| {
         if (!sameName(r.owner, cur) or r.kind != qtype) continue;
         if (out.items.len >= max_addrs) break;
+        if (r.data.len == 4 or r.data.len == 16) ttl.* = @min(ttl.*, r.ttl);
         if (r.kind == type_a and r.data.len == 4) {
             var addr: sys.Addr = .{};
             @memcpy(addr.bytes[0..4], r.data);
@@ -535,7 +546,8 @@ const supported = builtin.os.tag == .linux or builtin.os.tag.isDarwin() or built
 /// addresses to `out`: first the IPv4 ones. Each server gets 2 tries of
 /// at most 2 s, in a total of `timeout_ms`.
 pub fn lookup(a: std.mem.Allocator, servers: []const sys.Addr, name: []const u8, timeout_ms: u32, out: *std.ArrayList(sys.Addr)) Error!Lookup {
-    return lookupAt(a, servers, .{}, 0, name, nowMs() + timeout_ms, out);
+    var ttl: u32 = 0;
+    return lookupAt(a, servers, .{}, 0, name, nowMs() + timeout_ms, out, &ttl);
 }
 
 /// The servers of `c` start at this count when `rotate` is on, as the
@@ -544,7 +556,7 @@ var rotation: std.atomic.Value(u32) = .init(0);
 
 /// `lookup` with the wait and the tries of `c`, from server `start`,
 /// until the time `end`.
-fn lookupAt(a: std.mem.Allocator, servers: []const sys.Addr, c: Config, start: usize, name: []const u8, end: i64, out: *std.ArrayList(sys.Addr)) Error!Lookup {
+fn lookupAt(a: std.mem.Allocator, servers: []const sys.Addr, c: Config, start: usize, name: []const u8, end: i64, out: *std.ArrayList(sys.Addr), ttl: *u32) Error!Lookup {
     if (comptime !supported) return .no_server;
     if (servers.len == 0) return .no_server;
     var tries: usize = 0;
@@ -554,7 +566,7 @@ fn lookupAt(a: std.mem.Allocator, servers: []const sys.Addr, c: Config, start: u
             const left = end - nowMs();
             if (left <= 0) return .timeout;
             const wait: u32 = @intCast(@min(left, c.wait_ms));
-            switch (try query(a, server, name, wait, out)) {
+            switch (try query(a, server, name, wait, out, ttl)) {
                 .found => return .found,
                 .no_name => return .no_name,
                 .timeout, .no_server => {},
@@ -563,6 +575,103 @@ fn lookupAt(a: std.mem.Allocator, servers: []const sys.Addr, c: Config, start: u
     }
     return .timeout;
 }
+
+/// The answers of the DNS client, for one root interpreter (ztcl#1279):
+/// at most `max_cached` entries. The key is the host word and the
+/// candidates of its plan, so a policy that allows other candidates has
+/// other entries. An entry holds the addresses and the name of the
+/// answer until the least TTL of its records (at most 1 hour); a
+/// missing name or a name with no address holds 10 s. A full cache
+/// drops the entry that ends first. The caller checks the policy on
+/// each use, as for a fresh answer. A time out and failed servers are
+/// not kept.
+pub const Cache = struct {
+    entries: std.ArrayList(Entry) = .empty,
+
+    pub const max_cached = 64;
+    const max_ttl_s = 3600;
+    const negative_ttl_s = 10;
+
+    pub const Key = [2]u64;
+
+    pub const Entry = struct {
+        key: Key,
+        /// The monotonic time in ms at which it ends.
+        ends: i64,
+        result: Lookup,
+        name: NameBuf,
+        addrs: [max_addrs]sys.Addr,
+        count: usize,
+
+        pub fn found(e: *const Entry) []const sys.Addr {
+            return e.addrs[0..e.count];
+        }
+    };
+
+    pub fn deinit(c: *Cache, a: std.mem.Allocator) void {
+        c.entries.deinit(a);
+    }
+
+    /// The key of `host` with plan `p`: two hashes of 64 bits of the
+    /// names, each with a NUL after it.
+    pub fn key(host: []const u8, p: *const Plan) Key {
+        var h0 = std.hash.Wyhash.init(0x1279);
+        var h1 = std.hash.Wyhash.init(0x6274_7331);
+        const nul = [1]u8{0};
+        h0.update(host);
+        h0.update(&nul);
+        h1.update(host);
+        h1.update(&nul);
+        for (p.names[0..p.n]) |*nm| {
+            h0.update(nm.slice());
+            h0.update(&nul);
+            h1.update(nm.slice());
+            h1.update(&nul);
+        }
+        return .{ h0.final(), h1.final() };
+    }
+
+    /// The live entry of `k`, or null. An entry past its end goes away.
+    pub fn get(c: *Cache, k: Key) ?*const Entry {
+        const now = nowMs();
+        var i: usize = 0;
+        while (i < c.entries.items.len) {
+            const e = &c.entries.items[i];
+            if (e.ends <= now) {
+                _ = c.entries.swapRemove(i);
+                continue;
+            }
+            if (e.key[0] == k[0] and e.key[1] == k[1]) return e;
+            i += 1;
+        }
+        return null;
+    }
+
+    /// Keeps the result of a lookup of key `k`.
+    pub fn put(c: *Cache, a: std.mem.Allocator, k: Key, r: Searched, found: []const sys.Addr) std.mem.Allocator.Error!void {
+        const ttl_s: u32 = switch (r.result) {
+            .found => if (found.len > 0) @min(r.ttl, max_ttl_s) else negative_ttl_s,
+            .no_name => negative_ttl_s,
+            .timeout, .no_server => return,
+        };
+        if (ttl_s == 0) return;
+        var e: *Entry = for (c.entries.items) |*x| {
+            if (x.key[0] == k[0] and x.key[1] == k[1]) break x;
+        } else if (c.entries.items.len < max_cached) try c.entries.addOne(a) else blk: {
+            var first = &c.entries.items[0];
+            for (c.entries.items) |*x| if (x.ends < first.ends) {
+                first = x;
+            };
+            break :blk first;
+        };
+        e.key = k;
+        e.ends = nowMs() + @as(i64, ttl_s) * 1000;
+        e.result = r.result;
+        e.name = r.name;
+        e.count = @min(found.len, max_addrs);
+        @memcpy(e.addrs[0..e.count], found[0..e.count]);
+    }
+};
 
 /// Says if a lookup may send a name in a query: the network policy.
 pub const Filter = struct {
@@ -577,6 +686,8 @@ pub const Searched = struct {
     name: NameBuf = .{},
     /// True when the filter refused each candidate: no query went out.
     refused: bool = false,
+    /// The least TTL of the records of the answer, in seconds.
+    ttl: u32 = 0,
 };
 
 /// The lookup of `name` with the search list of `c` (see the top of the
@@ -619,9 +730,10 @@ pub fn run(a: std.mem.Allocator, c: *const Config, p: *const Plan, timeout_ms: u
     var no_name = false;
     for (p.names[0..p.n]) |cand| {
         const before = out.items.len;
-        switch (try lookupAt(a, servers, c.*, start, cand.slice(), end, out)) {
+        var ttl: u32 = std.math.maxInt(u32);
+        switch (try lookupAt(a, servers, c.*, start, cand.slice(), end, out, &ttl)) {
             .found => {
-                if (out.items.len > before) return .{ .result = .found, .name = cand };
+                if (out.items.len > before) return .{ .result = .found, .name = cand, .ttl = ttl };
                 no_data = true;
             },
             .no_name => no_name = true,
@@ -633,7 +745,7 @@ pub fn run(a: std.mem.Allocator, c: *const Config, p: *const Plan, timeout_ms: u
 }
 
 /// One try at one server: an A and an AAAA query on one socket.
-fn query(a: std.mem.Allocator, server: sys.Addr, name: []const u8, wait_ms: u32, out: *std.ArrayList(sys.Addr)) Error!Lookup {
+fn query(a: std.mem.Allocator, server: sys.Addr, name: []const u8, wait_ms: u32, out: *std.ArrayList(sys.Addr), ttl: *u32) Error!Lookup {
     const fd = switch (sys.udpConnect(server)) {
         .fd => |x| x,
         .err => return .no_server,
@@ -679,7 +791,7 @@ fn query(a: std.mem.Allocator, server: sys.Addr, name: []const u8, wait_ms: u32,
         };
         for (ids, kinds, 0..) |id, k, j| {
             if (done[j]) continue;
-            switch (try parseAnswer(a, buf[0..n], id, name, k, &got[j])) {
+            switch (try parseAnswerTtl(a, buf[0..n], id, name, k, &got[j], ttl)) {
                 .addrs => done[j] = true,
                 .no_name => {
                     done[j] = true;
@@ -701,7 +813,7 @@ fn query(a: std.mem.Allocator, server: sys.Addr, name: []const u8, wait_ms: u32,
     for (ids, kinds, 0..) |id, k, j| {
         if (!truncated[j]) continue;
         got[j].clearRetainingCapacity();
-        switch (try queryTcp(a, server, id, name, k, end, &got[j])) {
+        switch (try queryTcp(a, server, id, name, k, end, &got[j], ttl)) {
             .addrs => {},
             .no_name => no_name = true,
             else => return .no_server,
@@ -718,7 +830,7 @@ fn query(a: std.mem.Allocator, server: sys.Addr, name: []const u8, wait_ms: u32,
 /// The query of `name` and `qtype` over TCP (RFC 7766): a length of 2
 /// bytes before each message. The answer has the checks of UDP, and at
 /// most 65,535 bytes. Gives `.bad` for a failed connection or a time out.
-fn queryTcp(a: std.mem.Allocator, server: sys.Addr, id: u16, name: []const u8, qtype: u16, end: i64, out: *std.ArrayList(sys.Addr)) Error!Answer {
+fn queryTcp(a: std.mem.Allocator, server: sys.Addr, id: u16, name: []const u8, qtype: u16, end: i64, out: *std.ArrayList(sys.Addr), ttl: *u32) Error!Answer {
     const fd = switch (sys.connectTo(server, null, false)) {
         .fd => |x| x,
         .err => return .bad,
@@ -744,7 +856,7 @@ fn queryTcp(a: std.mem.Allocator, server: sys.Addr, id: u16, name: []const u8, q
     const msg = try a.alloc(u8, len);
     defer a.free(msg);
     if (!try readFull(a, fd, msg, end)) return .bad;
-    const r = try parseAnswer(a, msg, id, name, qtype, out);
+    const r = try parseAnswerTtl(a, msg, id, name, qtype, out, ttl);
     return if (r == .truncated) .bad else r;
 }
 

@@ -61,6 +61,8 @@ pub const Job = struct {
     result: dns.Lookup = .no_server,
     /// The candidate of the answer, for the policy check.
     name: dns.NameBuf = .{},
+    /// The least TTL of the records of the answer, for the cache.
+    ttl: u32 = 0,
     addrs: [dns.max_addrs]sys.Addr = undefined,
     count: usize = 0,
 
@@ -78,6 +80,7 @@ pub const Job = struct {
                 if (dns.run(a, &cl.conf, &cl.plan, j.timeout_ms, &out)) |r| {
                     j.result = r.result;
                     j.name = r.name;
+                    j.ttl = r.ttl;
                 } else |_| j.result = .no_server;
             },
             .system => if (comptime builtin.os.tag.isDarwin()) {
