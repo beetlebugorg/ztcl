@@ -40,6 +40,17 @@ fn zoneIn(io: std.Io, a: std.mem.Allocator, name: []const u8, tzdir: ?[]const u8
     return tzdata.lookup(a, tzdata.data, name) catch null;
 }
 
+/// The TZif bytes of the zone `name` from the IANA data of the build, or
+/// null when the build has no data or no such zone. Linux and macOS use
+/// it after the zoneinfo of the system, which can lack the old names of
+/// `backward`, such as `US/Eastern`, as Ubuntu 24.04 does with no
+/// `tzdata-legacy`. tclsh has those names in its own data. The caller
+/// checked the name.
+pub fn builtinZone(a: std.mem.Allocator, name: []const u8) ?[]const u8 {
+    if (comptime !with_data) return null;
+    return tzdata.lookup(a, tzdata.data, name) catch null;
+}
+
 /// The TZif bytes of the zone of the system, in memory of `a`.
 pub fn local(io: std.Io, a: std.mem.Allocator) ?[]const u8 {
     if (comptime !supported) return null;

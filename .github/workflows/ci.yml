@@ -1009,8 +1009,10 @@ jobs:
           zig build -Doptimize=ReleaseSafe suite-runner
           r=$PWD/zig-out/bin/ztcl-suite
           tools/fetch-tcl.sh core-8-6-16 > /dev/null
-          tools/suite.sh -a -r "$r" -o files.tsv | tail -1 &
-          tools/suite.sh -a -j -r "$r" -o files-jit.tsv | tail -1 &
+          # -p keeps the result of each test in the artifact, so a drop
+          # of a count names its tests (ztcl#1177).
+          tools/suite.sh -a -r "$r" -o files.tsv -p tests.tsv | tail -1 &
+          tools/suite.sh -a -j -r "$r" -o files-jit.tsv -p tests-jit.tsv | tail -1 &
           wait
           # The check is a Tcl script: it needs the runner.
           zig build

@@ -96,7 +96,7 @@ A release comes out each night. The QA pass runs from 8 pm to midnight, Eastern 
 2. The coordinator and each worker run the QA pass on the candidate, each on its platform: the full gate, the suites, the release build, and the user paths of the notes. A worker reports pass or fail for each area, with the faults that stop the release first.
 3. A fault that stops the release gets a fix PR, and the fix goes through the loop. Each other fault gets an issue with a milestone and a line in the known limits of the notes.
 4. The coordinator makes the version PR with the notes and merges it.
-5. The coordinator waits for a green CI run of `main`, and then tags. It watches the release jobs, checks the packages, and adds the highlights to the release notes.
+5. The coordinator waits for a green CI run of `main`, and then tags. It also reads the last scheduled run of CI: a red scheduled run stops the tag as a red run of `main` does, since no push shows it. It watches the release jobs, checks the packages, and adds the highlights to the release notes.
 6. The same steps follow for ztk, with ztcl at the commit of its tag.
 7. The workers do not stop for a release.
 
