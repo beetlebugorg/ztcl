@@ -17,7 +17,7 @@
 const std = @import("std");
 const ztcl = @import("ztcl");
 
-pub const std_options: std.Options = .{ .logFn = noLog };
+pub const std_options: std.Options = .{ .logFn = noLog, .signal_stack_size = ztcl.sys.signal_stack_size };
 
 fn noLog(comptime _: std.log.Level, comptime _: @EnumLiteral(), comptime _: []const u8, _: anytype) void {}
 

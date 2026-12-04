@@ -28,6 +28,15 @@ pub const os = if (builtin.os.tag.isDarwin()) darwin else std.os.linux;
 /// of the emulator.
 pub const page_size_max: ?usize = if (builtin.abi.isAndroid() and builtin.cpu.arch == .x86_64) 16 << 10 else null;
 
+/// The alternate signal stack of each thread, for
+/// `std_options.signal_stack_size` of each native root. std keeps it in
+/// thread-local storage, and each new thread fills that storage with
+/// zeros, so 256 KiB of it is memory of each thread (ztcl#1276). Only
+/// the segfault handler of std uses it, and a build with no runtime
+/// safety (ReleaseFast) has no such handler: there it is null. Debug
+/// and ReleaseSafe keep the size of std, for the stack trace of a crash.
+pub const signal_stack_size: ?u64 = if (std.debug.default_enable_segfault_handler) 1 << 18 else null;
+
 /// The calls of this file on macOS, in the shape of `std.os.linux`: a
 /// result is a `usize`, and `errno` reads an error from it. macOS has no
 /// SOCK_CLOEXEC, accept4, or MSG_NOSIGNAL, so `socket` and `accept4` set
