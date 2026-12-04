@@ -11,6 +11,13 @@
 //! segment. A Mach-O file goes to `macho.zig`, which puts the payload
 //! in `__LINKEDIT` and signs the file.
 //!
+//! An ELF runtime loses its DWARF sections (`.debug_*`) that are past
+//! each segment (`dropDebug`): a release runner of ztcl has 44 MB of
+//! them, so a program of `ztcl build` from the runner itself was 62 MB
+//! (ztcl#1456). The loader never maps them, and the runtimes of `zig
+//! build runtimes` are stripped already. The other sections stay, with
+//! their headers, so the slot search below still works.
+//!
 //! The marker bytes are in the file once, in the slot. The code reads
 //! the marker from its own slot, so no other constant has the bytes.
 //! A Debug build for ELF can have old copies of the data outside each
@@ -112,6 +119,16 @@ pub fn bundle(a: Allocator, bin: []const u8, payload: []const u8, ident: []const
     const at = try findSlot(bin);
     if (std.mem.readInt(u64, bin[at + 24 ..][0..8], .little) != 0) return error.AlreadyBundle;
     if (f == .macho) return @import("macho.zig").bundleEnts(a, bin, payload, at, ident, ents);
+    if (f == .elf) {
+        if (try dropDebug(a, bin)) |small| {
+            defer a.free(small);
+            return bundleRaw(a, small, payload, at);
+        }
+    }
+    return bundleRaw(a, bin, payload, at);
+}
+
+fn bundleRaw(a: Allocator, bin: []const u8, payload: []const u8, at: usize) Error![]u8 {
     const off = std.mem.alignForward(usize, bin.len, 16);
     const out = try a.alloc(u8, off + payload.len);
     @memcpy(out[0..bin.len], bin);
@@ -120,6 +137,91 @@ pub fn bundle(a: Allocator, bin: []const u8, payload: []const u8, ident: []const
     std.mem.writeInt(u64, out[at + 16 ..][0..8], off, .little);
     std.mem.writeInt(u64, out[at + 24 ..][0..8], payload.len, .little);
     return out;
+}
+
+/// A copy of the 64-bit little-endian ELF file `bin` with no data for
+/// its `.debug_*` sections past the end of its segments, or null when
+/// it has none or is not such a file. Each section keeps its header:
+/// a dropped one has a size of 0. The bytes up to the end of the last
+/// segment do not move, so the slot keeps its offset. The other
+/// sections past the segments follow in the order of their headers,
+/// then the table of the headers.
+pub fn dropDebug(a: Allocator, bin: []const u8) Allocator.Error!?[]u8 {
+    if (bin.len < 64 or !std.mem.eql(u8, bin[0..4], "\x7fELF") or bin[4] != 2 or bin[5] != 1) return null;
+    const rd = struct {
+        fn u(comptime T: type, b: []const u8, o: usize) T {
+            return std.mem.readInt(T, b[o..][0..@sizeOf(T)], .little);
+        }
+    }.u;
+    const phoff = std.math.cast(usize, rd(u64, bin, 0x20)) orelse return null;
+    const shoff = std.math.cast(usize, rd(u64, bin, 0x28)) orelse return null;
+    const phent: usize = rd(u16, bin, 0x36);
+    const phnum: usize = rd(u16, bin, 0x38);
+    const shent: usize = rd(u16, bin, 0x3a);
+    const shnum: usize = rd(u16, bin, 0x3c);
+    const shstr: usize = rd(u16, bin, 0x3e);
+    if (phent < 56 or shent != 64 or shnum == 0 or shstr >= shnum) return null;
+    if (phoff > bin.len or phnum * phent > bin.len - phoff) return null;
+    if (shoff > bin.len or shnum * shent > bin.len - shoff) return null;
+    // The end of the bytes that the loader reads.
+    var load_end: usize = 64;
+    for (0..phnum) |k| {
+        const o = phoff + k * phent;
+        const end = std.math.add(u64, rd(u64, bin, o + 8), rd(u64, bin, o + 32)) catch return null;
+        load_end = @max(load_end, std.math.cast(usize, end) orelse return null);
+    }
+    load_end = @max(load_end, phoff + phnum * phent);
+    if (load_end > bin.len) return null;
+    const so = shoff + shstr * shent;
+    const names_off = std.math.cast(usize, rd(u64, bin, so + 24)) orelse return null;
+    const names_len = std.math.cast(usize, rd(u64, bin, so + 32)) orelse return null;
+    if (names_off > bin.len or names_len > bin.len - names_off) return null;
+    const names = bin[names_off..][0..names_len];
+    const Sec = struct { off: usize, size: usize, debug: bool, nobits: bool };
+    const secs = try a.alloc(Sec, shnum);
+    defer a.free(secs);
+    var any = false;
+    for (secs, 0..) |*sec, k| {
+        const o = shoff + k * shent;
+        const name_at: usize = rd(u32, bin, o);
+        const kind = rd(u32, bin, o + 4);
+        const off = std.math.cast(usize, rd(u64, bin, o + 24)) orelse return null;
+        const size = std.math.cast(usize, rd(u64, bin, o + 32)) orelse return null;
+        const nobits = kind == 8 or kind == 0;
+        if (!nobits and (off > bin.len or size > bin.len - off)) return null;
+        const name = if (name_at < names.len) std.mem.sliceTo(names[name_at..], 0) else "";
+        const debug = !nobits and size > 0 and off >= load_end and std.mem.startsWith(u8, name, ".debug");
+        // A section past the segments that starts before them is not
+        // a layout of a linker that this code knows.
+        if (!nobits and off < load_end and off + size > load_end) return null;
+        sec.* = .{ .off = off, .size = size, .debug = debug, .nobits = nobits };
+        any = any or debug;
+    }
+    if (!any) return null;
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(a);
+    try out.appendSlice(a, bin[0..load_end]);
+    const table = try a.dupe(u8, bin[shoff..][0 .. shnum * shent]);
+    defer a.free(table);
+    for (secs, 0..) |sec, k| {
+        const o = k * shent;
+        if (sec.nobits or sec.off < load_end) continue;
+        if (sec.debug) {
+            std.mem.writeInt(u64, table[o + 24 ..][0..8], out.items.len, .little);
+            std.mem.writeInt(u64, table[o + 32 ..][0..8], 0, .little);
+            continue;
+        }
+        const al = @max(1, std.math.cast(usize, rd(u64, table, o + 48)) orelse 1);
+        const at = std.mem.alignForward(usize, out.items.len, if (std.math.isPowerOfTwo(al)) al else 1);
+        try out.appendNTimes(a, 0, at - out.items.len);
+        try out.appendSlice(a, bin[sec.off..][0..sec.size]);
+        std.mem.writeInt(u64, table[o + 24 ..][0..8], at, .little);
+    }
+    const new_shoff = std.mem.alignForward(usize, out.items.len, 8);
+    try out.appendNTimes(a, 0, new_shoff - out.items.len);
+    try out.appendSlice(a, table);
+    std.mem.writeInt(u64, out.items[0x28..0x30], new_shoff, .little);
+    return try out.toOwnedSlice(a);
 }
 
 /// The targets of `--target`, with the name of the runtime file.
@@ -244,6 +346,82 @@ test "buildnative: bundle writes the slot of an ELF copy" {
     @memcpy(bin[150..166], &m);
     try std.testing.expectError(error.TwoSlots, bundle(a, &bin, "x", "t", &.{}));
     try std.testing.expectError(error.UnknownFormat, bundle(a, "nope", "x", "t", &.{}));
+}
+
+/// A small ELF file for the tests: one segment of 0x100 bytes with the
+/// slot, then the sections `.debug_info`, `.symtab`, and `.debug_line`,
+/// then the names and the table of 5 headers.
+fn testElf(a: Allocator) ![]u8 {
+    var b: std.ArrayList(u8) = .empty;
+    errdefer b.deinit(a);
+    try b.appendNTimes(a, 0, 0x100);
+    @memcpy(b.items[0..6], "\x7fELF\x02\x01");
+    std.mem.writeInt(u64, b.items[0x20..0x28], 64, .little);
+    std.mem.writeInt(u16, b.items[0x36..0x38], 56, .little);
+    std.mem.writeInt(u16, b.items[0x38..0x3a], 1, .little);
+    std.mem.writeInt(u16, b.items[0x3a..0x3c], 64, .little);
+    std.mem.writeInt(u16, b.items[0x3c..0x3e], 5, .little);
+    std.mem.writeInt(u16, b.items[0x3e..0x40], 4, .little);
+    std.mem.writeInt(u32, b.items[64..68], 1, .little); // PT_LOAD
+    std.mem.writeInt(u64, b.items[64 + 32 ..][0..8], 0x100, .little);
+    const m = marker();
+    @memcpy(b.items[0xc0..0xd0], &m);
+    const debug_info = b.items.len;
+    try b.appendNTimes(a, 'D', 1000);
+    const symtab = b.items.len;
+    try b.appendNTimes(a, 'S', 48);
+    const debug_line = b.items.len;
+    try b.appendNTimes(a, 'L', 500);
+    const names = b.items.len;
+    const text = "\x00.debug_info\x00.symtab\x00.debug_line\x00.shstrtab\x00";
+    try b.appendSlice(a, text);
+    try b.appendNTimes(a, 0, std.mem.alignForward(usize, b.items.len, 8) - b.items.len);
+    const shoff = b.items.len;
+    std.mem.writeInt(u64, b.items[0x28..0x30], shoff, .little);
+    const H = struct { name: u32, kind: u32, off: usize, size: usize, al: u64 };
+    const hs = [_]H{
+        .{ .name = 0, .kind = 0, .off = 0, .size = 0, .al = 0 },
+        .{ .name = 1, .kind = 1, .off = debug_info, .size = 1000, .al = 1 },
+        .{ .name = 13, .kind = 2, .off = symtab, .size = 48, .al = 8 },
+        .{ .name = 21, .kind = 1, .off = debug_line, .size = 500, .al = 1 },
+        .{ .name = 33, .kind = 3, .off = names, .size = text.len, .al = 1 },
+    };
+    for (hs) |h| {
+        var e: [64]u8 = @splat(0);
+        std.mem.writeInt(u32, e[0..4], h.name, .little);
+        std.mem.writeInt(u32, e[4..8], h.kind, .little);
+        std.mem.writeInt(u64, e[24..32], h.off, .little);
+        std.mem.writeInt(u64, e[32..40], h.size, .little);
+        std.mem.writeInt(u64, e[48..56], h.al, .little);
+        try b.appendSlice(a, &e);
+    }
+    return b.toOwnedSlice(a);
+}
+
+test "buildnative: bundle drops the DWARF sections of an ELF runtime" {
+    const a = std.testing.allocator;
+    const bin = try testElf(a);
+    defer a.free(bin);
+    const out = try bundle(a, bin, "PAYLOAD", "t", &.{});
+    defer a.free(out);
+    // 1,500 bytes of DWARF less, and the payload at the end.
+    try std.testing.expect(out.len < bin.len - 1400);
+    try std.testing.expectEqualStrings("PAYLOAD", out[out.len - 7 ..]);
+    try std.testing.expectEqual(@as(u64, out.len - 7), std.mem.readInt(u64, out[0xd0..0xd8], .little));
+    // Each header stays; the symbols and the names keep their bytes.
+    const shoff: usize = @intCast(std.mem.readInt(u64, out[0x28..0x30], .little));
+    const sizes = [_]u64{ 0, 0, 48, 0, 43 };
+    for (sizes, 0..) |want, k| {
+        const o = shoff + k * 64;
+        try std.testing.expectEqual(want, std.mem.readInt(u64, out[o + 32 ..][0..8], .little));
+    }
+    const sym: usize = @intCast(std.mem.readInt(u64, out[shoff + 2 * 64 + 24 ..][0..8], .little));
+    try std.testing.expectEqualSlices(u8, &@as([48]u8, @splat('S')), out[sym..][0..48]);
+    try std.testing.expectEqual(@as(usize, 0), sym % 8);
+    const nm: usize = @intCast(std.mem.readInt(u64, out[shoff + 4 * 64 + 24 ..][0..8], .little));
+    try std.testing.expectEqualStrings(".debug_info", std.mem.sliceTo(out[nm + 1 ..], 0));
+    // A file with no DWARF section stays as it is.
+    try std.testing.expect(try dropDebug(a, out[0 .. out.len - 7]) == null);
 }
 
 test "buildnative: the manifest" {
