@@ -356,13 +356,18 @@ pub const StringSub = enum { bytelength, length, index, insert, range, equal, co
 pub fn stringSubCmd(comptime sub: []const u8) interp.NativeFn {
     return struct {
         fn f(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-            const full = try it.alloc().alloc(Value, argv.len + 1);
-            full[0] = .{ .str = "string" };
-            full[1] = .{ .str = sub };
-            @memcpy(full[2..], argv[1..]);
-            return cmdString(it, full, null);
+            return stringSub(it, argv, sub);
         }
     }.f;
+}
+
+/// The body of each command of `stringSubCmd`, one copy for all of them.
+noinline fn stringSub(it: *Interp, argv: []const Value, sub: []const u8) Error!Value {
+    const full = try it.alloc().alloc(Value, argv.len + 1);
+    full[0] = .{ .str = "string" };
+    full[1] = .{ .str = sub };
+    @memcpy(full[2..], argv[1..]);
+    return cmdString(it, full, null);
 }
 
 pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {

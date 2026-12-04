@@ -114,12 +114,17 @@ fn wordOp(op: WordOp, t: []const u21, start_in: i64) i64 {
 fn wordCmd(comptime op: WordOp, comptime name: []const u8) interp.NativeFn {
     return struct {
         fn call(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-            if (argv.len != 3) return it.wrongArgs(name ++ " str start");
-            const t = try decode(it, try it.str(argv[1]));
-            const start = try cmds.index(it, argv[2], t.len);
-            return .{ .int = wordOp(op, t, start) };
+            return wordRun(it, argv, op, name ++ " str start");
         }
     }.call;
+}
+
+/// The body of each command of `wordCmd`, one copy for all of them.
+noinline fn wordRun(it: *Interp, argv: []const Value, op: WordOp, usage_text: []const u8) Error!Value {
+    if (argv.len != 3) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s}\"", .{usage_text});
+    const t = try decode(it, try it.str(argv[1]));
+    const start = try cmds.index(it, argv[2], t.len);
+    return .{ .int = wordOp(op, t, start) };
 }
 
 // ---- case ----

@@ -26,11 +26,16 @@ fn usage(it: *Interp, argv: []const Value, rest: []const u8) Error {
 fn foldCmd(comptime op: BinOp, comptime identity: i64) interp.NativeFn {
     return struct {
         fn call(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-            var acc: Value = .{ .int = identity };
-            for (argv[1..]) |v| acc = try expr.binaryOp(it, op, acc, v);
-            return acc;
+            return fold(it, argv, op, identity);
         }
     }.call;
+}
+
+/// The body of each command of `foldCmd`, one copy for all of them (#1306).
+noinline fn fold(it: *Interp, argv: []const Value, op: BinOp, identity: i64) Error!Value {
+    var acc: Value = .{ .int = identity };
+    for (argv[1..]) |v| acc = try expr.binaryOp(it, op, acc, v);
+    return acc;
 }
 
 /// `-` and `/`: one argument gives the negative or the reciprocal.
@@ -72,15 +77,20 @@ fn twoCmd(comptime op: BinOp, comptime words: []const u8) interp.NativeFn {
 pub fn chainCmd(comptime op: BinOp) interp.NativeFn {
     return struct {
         fn call(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-            if (argv.len < 3) return .{ .int = 1 };
-            var i: usize = 1;
-            while (i + 1 < argv.len) : (i += 1) {
-                const r = try expr.binaryOp(it, op, argv[i], argv[i + 1]);
-                if (r.int == 0) return .{ .int = 0 };
-            }
-            return .{ .int = 1 };
+            return chain(it, argv, op);
         }
     }.call;
+}
+
+/// The body of each command of `chainCmd`, one copy for all of them.
+noinline fn chain(it: *Interp, argv: []const Value, op: BinOp) Error!Value {
+    if (argv.len < 3) return .{ .int = 1 };
+    var i: usize = 1;
+    while (i + 1 < argv.len) : (i += 1) {
+        const r = try expr.binaryOp(it, op, argv[i], argv[i + 1]);
+        if (r.int == 0) return .{ .int = 0 };
+    }
+    return .{ .int = 1 };
 }
 
 fn notCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -97,18 +107,24 @@ fn bitNotCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 fn funcCmd(comptime f: expr.Func) interp.NativeFn {
     return struct {
         fn call(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-            const n = argv.len - 1;
-            try expr.checkArity(it, f, n);
-            const a = it.alloc();
-            const nodes = try a.alloc(expr.Node, n);
-            const ptrs = try a.alloc(*expr.Node, n);
-            for (argv[1..], nodes, ptrs) |v, *node, *p| {
-                node.* = .{ .constant = v };
-                p.* = node;
-            }
-            return expr.callFunc(it, f, ptrs);
+            return funcCall(it, argv, f);
         }
     }.call;
+}
+
+/// The body of each command of `funcCmd`, one copy for all of them. Each
+/// math function keeps a command of its own for `isBuiltinFunc`.
+noinline fn funcCall(it: *Interp, argv: []const Value, f: expr.Func) Error!Value {
+    const n = argv.len - 1;
+    try expr.checkArity(it, f, n);
+    const a = it.alloc();
+    const nodes = try a.alloc(expr.Node, n);
+    const ptrs = try a.alloc(*expr.Node, n);
+    for (argv[1..], nodes, ptrs) |v, *node, *p| {
+        node.* = .{ .constant = v };
+        p.* = node;
+    }
+    return expr.callFunc(it, f, ptrs);
 }
 
 /// True when a command is the built-in form of its math function.
