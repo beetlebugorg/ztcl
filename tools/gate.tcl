@@ -362,6 +362,9 @@ proc gate::tmpDirs {} {
     set me $::tcl_platform(user)
     set out {}
     foreach d [glob -nocomplain -types d -directory $root *] {
+        # The folder of the sockets of `ztcl observe` for each user
+        # (src/observe.zig) stays by design.
+        if {[regexp {^ztcl-[0-9]+$} [file tail $d]]} continue
         set owner ""
         catch {set owner [file attributes $d -owner]}
         if {$owner eq $me} { dict set out $d 1 }
