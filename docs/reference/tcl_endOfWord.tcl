@@ -21,12 +21,16 @@ command tcl_endOfWord {
         - `tcl_wordBreakAfter` gives the index of the first edge after START, between a word character and a separator in either order. The index is the character after the edge.
         - `tcl_wordBreakBefore` gives the index of the last edge at or before START, as the character after that edge.
 
+        As in Tcl, a word must be followed by a separator: `tcl_endOfWord` gives -1 for a word that runs to the end of STR, and `tcl_startOfPreviousWord` looks only below START and below the last character of STR.
+
+        The global variables `tcl_wordchars` and `tcl_nonwordchars` change the two classes, as in tclsh: each is a regexp of one character, such as `\S` and `\s`. With one set, the other keeps its default, `\w` or `\W`. A character can then be in both classes or in neither, and the commands search as greedy regexps over the classes do in tclsh.
+
         START is an index: an integer, `end`, or `end-N`. A START below 0 counts as the start of STR.
     }
     returns {An index of STR, or -1.}
     see {split {string wordend} {string wordstart} regexp}
     names {tcl_startOfNextWord tcl_startOfPreviousWord tcl_wordBreakAfter tcl_wordBreakBefore}
-    difference {ztcl does not read the variables `tcl_wordchars` and `tcl_nonwordchars`, and a word character is a letter, a digit, or `_` on each platform. tclsh reads those variables, and on Windows its word character is each character that is not white space, so tclsh 8.6 on Windows gives 3 for `tcl_endOfWord "a-b c" 0`, and ztcl gives 1.}
+    difference {The default word character is `\w` on each platform, as `tcl_platform(platform)` is `unix`. tclsh on Windows uses `\S` and `\s`: set `tcl_wordchars` and `tcl_nonwordchars` for that form.}
     argument STR {
         type string
         summary {The text.}
@@ -36,7 +40,8 @@ command tcl_endOfWord {
         summary {The index to search from.}
     }
     example {tcl_endOfWord "buy milk" 0} 3
-    example {tcl_endOfWord "buy milk" 3} 8 -note {The first word that ends after index 3 is milk.}
+    example {tcl_endOfWord "buy milk." 3} 8 -note {The first word that ends after index 3 is milk.}
+    example {tcl_endOfWord "buy milk" 3} -1 -note {milk runs to the end of the string, with no separator after it.}
     example {tcl_endOfWord "buy milk" 8} -1
     example {tcl_endOfWord "a_b1 c" 0} 4
     example {tcl_endOfWord "é ü" 0} 1
@@ -53,7 +58,7 @@ command tcl_endOfWord {
     example {tcl_wordBreakBefore "buy milk" 3} 3
     example {tcl_wordBreakBefore "buy milk" 2} -1
     example {tcl_endOfWord "buy milk" -5} 3
-    example {set tcl_wordchars {\S}; tcl_endOfWord "a-b c" 0} 1 -note {ztcl does not read tcl_wordchars.}
+    example {set tcl_wordchars {\S}; set tcl_nonwordchars {\s}; tcl_endOfWord "a-b c" 0} 3 -note {The form of tclsh on Windows.}
     error {tcl_endOfWord "buy milk" x} {bad index "x": must be integer?[+-]integer? or end?[+-]integer?} {TCL VALUE INDEX}
     error {tcl_endOfWord a} {wrong # args: should be "tcl_endOfWord str start"} {TCL WRONGARGS}
     error {tcl_startOfNextWord a} {wrong # args: should be "tcl_startOfNextWord str start"} {TCL WRONGARGS}

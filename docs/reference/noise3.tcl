@@ -34,7 +34,7 @@ command noise3 {
     example {noise3 1 2 3} 0.0 -note {Each point with whole coordinates gives 0.0.}
     example {expr {noise3(0.5, 0.5, 0.5)}} 0.25
     example {expr {noise2(0.5, 0.5) == [noise3 0.5 0.5 0]}} 1
-    error {noise3 x 0 0} {expected floating-point number but got "x"} NONE
+    error {noise3 x 0 0} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
     error {noise3 0 0} {wrong # args: should be "noise3 x y z"} {TCL WRONGARGS}
     error {expr {noise3(1, 2)}} {not enough arguments for math function "noise3"} {TCL WRONGARGS}
     difference {Tcl has no `noise3` and no `noise2`.}

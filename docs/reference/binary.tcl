@@ -18,7 +18,6 @@ command binary {
     returns {The result of the subcommand.}
     see {encoding {string length} format scan}
     release {In Tcl 9.1, `binary scan` has the field `C`: the bytes before the first zero byte.}
-    difference {Some errors of `binary` have the error code NONE where tclsh 8.6 has `TCL VALUE NUMBER`, `TCL WRONGARGS`, or `TCL BINARY DECODE INVALID`.}
     example {binary encode hex [binary format S 4660]} 1234
     example {binary scan [binary format c3 {1 2 3}] c* l; set l} {1 2 3}
     example {binary encode base64 hello} aGVsbG8=
@@ -41,8 +40,6 @@ command binary {
         }
         returns {A byte string.}
         see {{binary scan} {binary encode} {encoding convertto}}
-        difference {`X*` keeps only the bytes before the cursor, and tclsh 8.6 keeps each byte and moves the cursor to the start. `@*` is an error, and tclsh 8.6 moves to the end. `x*` gives one zero byte, and in tclsh 8.6 it is an error.}
-        difference {An integer that is too large for a field of 32 bits or less keeps its low bits. tclsh 8.6 gives the error `integer value too large to represent` for a value such as 4294967296 in `i`.}
         argument FORMATSTRING {
             type string
             summary {The template: fields, each a letter and an optional count.}
@@ -91,7 +88,7 @@ command binary {
         error {binary format c} {not enough arguments for all format specifiers} NONE
         error {binary format c4 {1 2 3}} {number of elements in list does not match count} NONE
         error {binary format c abc} {expected integer but got "abc"} {TCL VALUE NUMBER}
-        error {binary format f abc} {expected floating-point number but got "abc"} NONE
+        error {binary format f abc} {expected floating-point number but got "abc"} {TCL VALUE NUMBER}
         error {binary format H* xyz} {expected hexadecimal string but got "xyz" instead} NONE
         error {binary format B* 102} {expected binary string but got "102" instead} NONE
         error {binary format z 1} {bad field specifier "z"} NONE
@@ -113,7 +110,6 @@ command binary {
         returns {The count of variables that got a value.}
         see {{binary format} {encoding convertfrom} scan}
         release {Tcl 9.1 has the field `C`: the bytes up to the first zero byte of the field. In Tcl 8.6 it is a bad field specifier.}
-        difference {`wu` and `Wu` read a signed value. tclsh 8.6 reads an unsigned value, such as 9223372036854775809 in place of -9223372036854775807.}
         argument STRING {
             type {byte string}
             summary {The bytes to read.}
@@ -179,7 +175,7 @@ command binary {
         example {binary encode base64 ""} {}
         error {binary encode bogus x} {unknown or ambiguous subcommand "bogus": must be base64, hex, or uuencode} NONE
         error {binary encode hex -maxlen 2 x} {wrong # args: should be "binary encode hex data"} NONE
-        error {binary encode base64} {wrong # args: should be "binary encode base64 ?-maxlen len? ?-wrapchar char? data"} NONE
+        error {binary encode base64} {wrong # args: should be "binary encode base64 ?-maxlen len? ?-wrapchar char? data"} {TCL WRONGARGS}
         error {binary encode} {wrong # args: should be "binary encode|decode format ?-option value ...? data"} {TCL WRONGARGS}
         option -maxlen {
             value LENGTH
@@ -192,8 +188,8 @@ command binary {
             example {binary encode base64 -maxlen 0 hello} aGVsbG8=
             error {binary encode base64 -maxlen x x} {expected integer but got "x"} {TCL VALUE NUMBER} -tcl 9.1
             error {binary encode base64 -maxlen x x} {expected integer but got "x"} {TCL VALUE INTEGER} -tcl 8.6
-            error {binary encode base64 -maxlen -1 x} {line length out of range} NONE
-            error {binary encode uuencode -maxlen 1 x} {line length out of range} NONE
+            error {binary encode base64 -maxlen -1 x} {line length out of range} {TCL BINARY ENCODE LINE_LENGTH}
+            error {binary encode uuencode -maxlen 1 x} {line length out of range} {TCL BINARY ENCODE LINE_LENGTH}
         }
         option -wrapchar {
             value CHAR
@@ -223,7 +219,6 @@ command binary {
         }
         returns {A byte string.}
         see {{binary encode} {encoding convertfrom}}
-        difference {With no `-strict`, `binary decode uuencode` of a character that is not of uuencode gives an empty string. tclsh 8.6 gives the error `invalid uuencode character`.}
         argument DATA {
             type string
             summary {The text to decode.}
@@ -235,7 +230,8 @@ command binary {
         example {binary decode hex "68 65"} he
         example {binary decode uuencode [binary encode uuencode hello]} hello
         example {encoding convertfrom utf-8 [binary decode base64 w6k=]} é
-        error {binary decode hex zz} {invalid hexadecimal digit "z" at position 0} NONE
+        error {binary decode hex zz} {invalid hexadecimal digit "z" at position 0} {TCL BINARY DECODE INVALID} -tcl 8.6
+        error {binary decode hex zz} {invalid hexadecimal digit "z" (U+00007A) at position 0} {TCL BINARY DECODE INVALID} -tcl 9.1
         error {binary decode bogus x} {unknown or ambiguous subcommand "bogus": must be base64, hex, or uuencode} NONE
         error {binary decode base64 -bogus 1 x} {bad option "-bogus": must be -strict} NONE
         option -strict {
@@ -244,9 +240,12 @@ command binary {
             description {With `-strict`, each character of DATA must be of the form, so white space and a newline are errors too. The message names the character and its position from 0.}
             example {binary decode base64 -strict aGVsbG8=} hello
             example {binary decode hex -strict 6869} hi
-            error {binary decode base64 -strict "aGVs bG8="} {invalid base64 character " " at position 4} NONE
-            error {binary decode base64 -strict a!} {invalid base64 character "!" at position 1} NONE
-            error {binary decode hex -strict "68 65"} {invalid hexadecimal digit " " at position 2} NONE
+            error {binary decode base64 -strict "aGVs bG8="} {invalid base64 character " " at position 4} {TCL BINARY DECODE INVALID} -tcl 8.6
+            error {binary decode base64 -strict "aGVs bG8="} {invalid base64 character " " (U+000020) at position 4} {TCL BINARY DECODE INVALID} -tcl 9.1
+            error {binary decode base64 -strict a!} {invalid base64 character "!" at position 1} {TCL BINARY DECODE INVALID} -tcl 8.6
+            error {binary decode base64 -strict a!} {invalid base64 character "!" (U+000021) at position 1} {TCL BINARY DECODE INVALID} -tcl 9.1
+            error {binary decode hex -strict "68 65"} {invalid hexadecimal digit " " at position 2} {TCL BINARY DECODE INVALID} -tcl 8.6
+            error {binary decode hex -strict "68 65"} {invalid hexadecimal digit " " (U+000020) at position 2} {TCL BINARY DECODE INVALID} -tcl 9.1
         }
     }
 }

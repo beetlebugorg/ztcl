@@ -6055,3 +6055,48 @@ test "fileevent names an event by a unique prefix, as in Tcl" {
         \\set out
     )));
 }
+
+test "binary gives the results and the error codes of tclsh 8.6 and 9.1 (ztcl#979)" {
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |ver| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(ver);
+        const got = try it.str(try it.eval(
+            \\proc t {s} {
+            \\    set r [catch $s m o]
+            \\    if {!$r} {binary scan $m H* m; return $m}
+            \\    list $m [dict get $o -errorcode]
+            \\}
+            \\binary scan [binary format w -2] wu a
+            \\list [t {binary format x*}] [t {binary format w 99999999999999999999}] $a \
+            \\    [t {binary decode uuencode bogus!}] [t {binary decode uuencode -strict #D5J}] \
+            \\    [t {binary decode hex}] [t {binary format f x}] [t {binary encode base64 -maxlen -1 x}]
+        ));
+        const want = if (ver == .v8_6)
+            \\{{cannot use "*" in format string with "x"} NONE} {{integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}} 18446744073709551614 {{invalid uuencode character "b" at position 0} {TCL BINARY DECODE INVALID}} 915aa0 {{wrong # args: should be "binary decode hex ?options? data"} {TCL WRONGARGS}} {{expected floating-point number but got "x"} {TCL VALUE NUMBER}} {{line length out of range} {TCL BINARY ENCODE LINE_LENGTH}}
+        else
+            \\{{cannot use "*" in format string with "x"} NONE} ffff0f632d5ec76b 18446744073709551614 {{invalid uuencode character "b" (U+000062) at position 0} {TCL BINARY DECODE INVALID}} 915aa0 {{wrong # args: should be "binary decode hex ?options? data"} {TCL WRONGARGS}} {{expected floating-point number but got "x"} {TCL VALUE NUMBER}} {{line length out of range} {TCL BINARY ENCODE LINE_LENGTH}}
+        ;
+        try std.testing.expectEqualStrings(want, got);
+    }
+}
+
+test "the word commands read tcl_wordchars and tcl_nonwordchars, as tclsh (ztcl#979)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The lines of tclsh 8.6.16: the default, the form of Windows, and
+    // two classes that share characters.
+    try std.testing.expectEqualStrings("{1 4 4 8 -1 3} {3 4 4 -1 -1 3} {6 6 0 8 -1 3}", try it.str(try it.eval(
+        \\proc all {} {
+        \\    list [tcl_endOfWord "a-b c" 0] [tcl_startOfNextWord "a-b c" 2] [tcl_startOfPreviousWord "a-b c d" 5] \
+        \\        [tcl_endOfWord "buy milk." 3] [tcl_endOfWord "buy milk" 3] [tcl_wordBreakAfter "a-b c" 2]
+        \\}
+        \\set r [list [all]]
+        \\set tcl_wordchars {\S}; set tcl_nonwordchars {\s}
+        \\lappend r [all]
+        \\set tcl_nonwordchars {\W}
+        \\lappend r [list [tcl_endOfWord "1!a_b-," 0] [tcl_startOfNextWord "1!a_b-," 0] [tcl_startOfPreviousWord "1!a_b-," 3] [tcl_endOfWord "buy milk." 3] [tcl_endOfWord "buy milk" 3] [tcl_wordBreakAfter "a-b c" 2]]
+    )));
+}

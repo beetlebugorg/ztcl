@@ -68,6 +68,10 @@ const Args = struct {
     pub fn fail(s: Args, comptime fmt: []const u8, args: anytype) Error {
         return s.it.fail(fmt, args);
     }
+
+    pub fn failCode(s: Args, code: []const u8, comptime fmt: []const u8, args: anytype) Error {
+        return s.it.failCode(code, fmt, args);
+    }
 };
 
 /// The text of the format string `f` with `n` arguments from `src`. The
@@ -301,7 +305,7 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
             },
             else => {
                 const nv = try src.number(arg_at) orelse
-                    return src.fail("expected floating-point number but got \"{s}\"", .{try src.str(arg_at)});
+                    return src.failCode("TCL VALUE NUMBER", "expected floating-point number but got \"{s}\"", .{try src.str(arg_at)});
                 var x: f64 = if (nv == .int) @floatFromInt(nv.int) else nv.double;
                 const neg = std.math.signbit(x) and !std.math.isNan(x);
                 sign = if (neg) "-" else if (sp.plus) "+" else if (sp.space) " " else "";

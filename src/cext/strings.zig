@@ -597,6 +597,11 @@ const ObjArgs = struct {
         s.msg.* = try std.fmt.allocPrint(s.a, fmt, args);
         return error.Format;
     }
+
+    /// The C API keeps the message only.
+    pub fn failCode(s: ObjArgs, _: []const u8, comptime fmt: []const u8, args: anytype) error{ Format, OutOfMemory } {
+        return s.fail(fmt, args);
+    }
 };
 
 pub fn Tcl_AppendFormatToObj(ip: ?*Interp, o: *Obj, fmt: [*:0]const u8, objc: c_int, objv: ?[*]const *Obj) callconv(.c) c_int {

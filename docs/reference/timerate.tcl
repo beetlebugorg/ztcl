@@ -65,7 +65,7 @@ command timerate {
         description {MICROSECONDS is a time to subtract from each run, such as the cost of the loop itself. The net time is the total time less MICROSECONDS for each run, and it is never below 0.}
         example {llength [timerate -overhead 0.5 {set a 1} 10 3]} 8
         example {expr {[lindex [timerate -overhead 1000000 {set a 1} 10 3] 6] == 0}} 1 -note {An overhead larger than the time of each run gives a net time of 0.}
-        error {timerate -overhead x {set a 1} 10} {expected floating-point number but got "x"} NONE
+        error {timerate -overhead x {set a 1} 10} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
         error {timerate -overhead} {wrong # args: should be "timerate ?-direct? ?-calibrate? ?-overhead double? command ?time ?max-count??"} {TCL WRONGARGS}
     }
     option -direct {

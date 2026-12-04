@@ -63,50 +63,166 @@ fn decode(it: *Interp, s: []const u8) Error![]const u21 {
     return out.items;
 }
 
-fn wordOp(op: WordOp, t: []const u21, start_in: i64) i64 {
-    const n: i64 = @intCast(t.len);
-    const w = struct {
-        fn at(x: []const u21, i: i64) bool {
-            return isWord(x[@intCast(i)]);
+/// For each character of `t`: whether it is a word character and
+/// whether it is a non-word character. As in Tcl, the regexps of the
+/// global variables `tcl_wordchars` and `tcl_nonwordchars` say so when
+/// a script sets them, and `\w` and `\W` are the default.
+const Classes = struct {
+    word: []const bool,
+    non: []const bool,
+    /// Each character is in one class: the searches can be linear.
+    split: bool = true,
+};
+
+fn classify(it: *Interp, t: []const u21) Error!Classes {
+    const a = it.alloc();
+    const word = try a.alloc(bool, t.len);
+    const non = try a.alloc(bool, t.len);
+    for (t, 0..) |cp, k| {
+        word[k] = isWord(cp);
+        non[k] = !word[k];
+    }
+    if (comptime !@import("features.zig").on("regexp")) return .{ .word = word, .non = non };
+    const wpat = if (it.getVar("::tcl_wordchars")) |v| try it.str(v) else |_| null;
+    const npat = if (it.getVar("::tcl_nonwordchars")) |v| try it.str(v) else |_| null;
+    if (wpat == null and npat == null) return .{ .word = word, .non = non };
+    const wre = try std.fmt.allocPrint(a, "^(?:{s})$", .{wpat orelse "\\w"});
+    const nre = try std.fmt.allocPrint(a, "^(?:{s})$", .{npat orelse "\\W"});
+    var buf: [4]u8 = undefined;
+    for (t, 0..) |cp, k| {
+        const n = std.unicode.utf8Encode(cp, &buf) catch blk: {
+            buf[0] = @truncate(cp);
+            break :blk 1;
+        };
+        word[k] = try regex.matches(it, wre, buf[0..n], false);
+        non[k] = try regex.matches(it, nre, buf[0..n], false);
+    }
+    const split = for (word, non) |w, x| {
+        if (w == x) break false;
+    } else true;
+    return .{ .word = word, .non = non, .split = split };
+}
+
+/// A match at `p` of a greedy regexp `A*B+C`, with A, B, and C one
+/// class each: the index of the C character, or null. A and then B are
+/// as long as they can be.
+fn greedy(c: Classes, p: i64, a: *const fn (Classes, i64) bool, b: *const fn (Classes, i64) bool, cc: *const fn (Classes, i64) bool) ?i64 {
+    const n: i64 = @intCast(c.word.len);
+    var la: i64 = 0;
+    while (p + la < n and a(c, p + la)) la += 1;
+    while (la >= 0) : (la -= 1) {
+        const b0 = p + la;
+        var lb: i64 = 0;
+        while (b0 + lb < n and b(c, b0 + lb)) lb += 1;
+        while (lb >= 1) : (lb -= 1) {
+            if (b0 + lb < n and cc(c, b0 + lb)) return b0 + lb;
         }
-    }.at;
+    }
+    return null;
+}
+
+fn wordOp(op: WordOp, c: Classes, start_in: i64) i64 {
+    const n: i64 = @intCast(c.word.len);
+    const W = struct {
+        fn word(x: Classes, i: i64) bool {
+            return x.word[@intCast(i)];
+        }
+        fn non(x: Classes, i: i64) bool {
+            return x.non[@intCast(i)];
+        }
+        // A word character next to a non-word character, in either order.
+        fn brk(x: Classes, i: i64, k: i64) bool {
+            return (word(x, i) and non(x, k)) or (non(x, i) and word(x, k));
+        }
+    };
     switch (op) {
         .after => {
             // The start stays inside the text, so `i + 1` has no overflow
             // for a start at the largest integer.
             var i = std.math.clamp(start_in, 0, n);
             while (i + 1 < n) : (i += 1) {
-                if (w(t, i) != w(t, i + 1)) return i + 1;
+                if (W.brk(c, i, i + 1)) return i + 1;
             }
             return -1;
         },
         .before => {
             var i = @min(start_in, n - 1);
             while (i >= 1) : (i -= 1) {
-                if (w(t, i) != w(t, i - 1)) return i;
+                if (W.brk(c, i - 1, i)) return i;
             }
             return -1;
         },
+        // Tcl reads each of these as a regexp over the two classes: the
+        // first place at or after the start, and from there the longest
+        // run, as a greedy regexp gives. The classes can share a
+        // character, as with `\S` and `\W`.
         .end => {
-            var i = @max(start_in, 0);
-            while (i < n and !w(t, i)) i += 1;
-            if (i >= n) return -1;
-            while (i < n and w(t, i)) i += 1;
-            return i;
+            // Non-word characters, word characters, and a non-word
+            // character: the index of that last character.
+            if (c.split) {
+                var i = @max(start_in, 0) +| 1;
+                while (i < n) : (i += 1) {
+                    if (W.word(c, i - 1) and W.non(c, i)) return i;
+                }
+                return -1;
+            }
+            var p = @max(start_in, 0);
+            while (p < n) : (p += 1) {
+                if (greedy(c, p, &W.non, &W.word, &W.non)) |q| return q;
+            }
+            return -1;
         },
         .next => {
-            var i = @max(start_in, 0);
-            while (i < n and w(t, i)) i += 1;
-            while (i < n and !w(t, i)) i += 1;
-            return if (i < n) i else -1;
+            // Word characters, non-word characters, and a word
+            // character: the index of that last character.
+            if (c.split) {
+                var i = @max(start_in, 0) +| 1;
+                while (i < n) : (i += 1) {
+                    if (W.non(c, i - 1) and W.word(c, i)) return i;
+                }
+                return -1;
+            }
+            var p = @max(start_in, 0);
+            while (p < n) : (p += 1) {
+                if (greedy(c, p, &W.word, &W.non, &W.word)) |q| return q;
+            }
+            return -1;
         },
         .prev => {
-            // A start at the smallest integer stays there, below 0.
-            var i = @min(start_in, n) -| 1;
-            while (i >= 0 and !w(t, i)) i -= 1;
-            if (i < 0) return -1;
-            while (i > 0 and w(t, i - 1)) i -= 1;
-            return i;
+            // The text below the start, and below the last character, so
+            // a word of one character at the end is not found. From the
+            // first place p that can match: non-word characters, then a
+            // run of word characters, the result, then non-word
+            // characters to the end of that text. The non-word part is
+            // as long as it can be, as in a greedy regexp. A start at the
+            // smallest integer stays below 0.
+            const top: i64 = @max(@min(start_in, n - 1), 0);
+            // f: the start of the run of non-word characters that ends at
+            // `top`.
+            var f: i64 = top;
+            while (f > 0 and W.non(c, f - 1)) f -= 1;
+            if (c.split) {
+                // Back over the non-word characters, then to the start of
+                // the word characters before them.
+                var i = f - 1;
+                if (i < 0 or !W.word(c, i)) return -1;
+                while (i > 0 and W.word(c, i - 1)) i -= 1;
+                return i;
+            }
+            var p: i64 = 0;
+            while (p < top) : (p += 1) {
+                var a: i64 = 0;
+                while (p + a < top and W.non(c, p + a)) a += 1;
+                while (a >= 0) : (a -= 1) {
+                    const w0 = p + a;
+                    var r = w0;
+                    while (r < top and W.word(c, r)) r += 1;
+                    // The word run is from w0 to an end in w0+1 ... r, and
+                    // that end must be at f or later.
+                    if (r > w0 and r >= @max(f, w0 + 1)) return w0;
+                }
+            }
+            return -1;
         },
     }
 }
@@ -124,7 +240,7 @@ noinline fn wordRun(it: *Interp, argv: []const Value, op: WordOp, usage_text: []
     if (argv.len != 3) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s}\"", .{usage_text});
     const t = try decode(it, try it.str(argv[1]));
     const start = try cmds.index(it, argv[2], t.len);
-    return .{ .int = wordOp(op, t, start) };
+    return .{ .int = wordOp(op, try classify(it, t), start) };
 }
 
 // ---- case ----
