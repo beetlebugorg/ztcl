@@ -25,6 +25,12 @@ concurrency:
 env:
   ZIG_VERSION: "0.17.0"
 
+# The build jobs of Linux run on our cloud runners: one Spot instance on
+# AWS for each job, with the label ztcl-cloud (x86_64) or ztcl-cloud-arm
+# (arm64). A pull request from a fork runs on GitHub. Set the repository
+# variable CLOUD_CI to off to run all jobs on GitHub again, for example
+# when no cloud runner starts a job in 5 minutes. Then run the failed
+# jobs again.
 jobs:
   # Which parts of the repository changed: a pull request that touches
   # only docs and site files skips the build and test jobs of the code.
@@ -125,7 +131,7 @@ jobs:
     name: Check targets (Linux)
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CLOUD_CI != 'off' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'ztcl-cloud' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/setup-zig
@@ -138,7 +144,7 @@ jobs:
     name: Test (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.test == 'true'
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && vars.CLOUD_CI != 'off' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'ztcl-cloud' || matrix.os }}
     strategy:
       fail-fast: true
       matrix:
@@ -367,7 +373,7 @@ jobs:
     name: Doc examples ${{ matrix.part }}
     needs: changes
     if: needs.changes.outputs.test == 'true' || needs.changes.outputs.docs == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CLOUD_CI != 'off' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'ztcl-cloud' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -676,7 +682,7 @@ jobs:
     name: JIT (ubuntu-24.04-arm)
     needs: changes
     if: needs.changes.outputs.native == 'true'
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ vars.CLOUD_CI != 'off' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'ztcl-cloud-arm' || 'ubuntu-24.04-arm' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/setup-zig
@@ -791,7 +797,7 @@ jobs:
     name: WebAssembly
     needs: changes
     if: needs.changes.outputs.wasm == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CLOUD_CI != 'off' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'ztcl-cloud' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/setup-zig
@@ -1202,7 +1208,7 @@ jobs:
     name: Quick check
     needs: changes
     if: needs.changes.outputs.quick == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CLOUD_CI != 'off' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'ztcl-cloud' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/setup-zig
