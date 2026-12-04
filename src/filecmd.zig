@@ -19,6 +19,32 @@ const sys = @import("sys.zig");
 const cmds = @import("cmds.zig");
 const vfs = @import("vfs.zig");
 const fileattr = @import("fileattr.zig");
+const builtin = @import("builtin");
+
+/// The separators of a path: "\" is one too on Windows, as in Tcl (#1439).
+const seps: []const u8 = if (builtin.os.tag == .windows) "/\\" else "/";
+
+/// The length of the drive of a path of Windows, such as `C:` of `C:\a`:
+/// 0 on other systems and for a path with no drive.
+fn driveLen(p: []const u8) usize {
+    if (builtin.os.tag != .windows) return 0;
+    if (p.len >= 2 and std.ascii.isAlphabetic(p[0]) and p[1] == ':') return 2;
+    return 0;
+}
+
+/// `file dirname` as Tcl gives it on Windows: "/" for each separator, and
+/// the volume `C:/` for a file at the top of a drive.
+fn dirnameText(a: std.mem.Allocator, p: []const u8) error{OutOfMemory}![]const u8 {
+    if (builtin.os.tag != .windows) return dirname(p);
+    const dl = driveLen(p);
+    const d = dirname(p[dl..]);
+    const rest = if (dl > 0 and std.mem.eql(u8, d, ".")) "" else d;
+    // `C:a` is in the folder `C:`, and `C:\a` in the volume `C:/`.
+    const abs = p.len > dl and std.mem.indexOfScalar(u8, seps, p[dl]) != null;
+    const out = try std.mem.concat(a, u8, &.{ p[0..dl], if (dl > 0 and abs and rest.len == 0) "/" else "", rest });
+    std.mem.replaceScalar(u8, out, '\\', '/');
+    return out;
+}
 const Value = value.Value;
 const Interp = interp.Interp;
 const Cmd = interp.Cmd;
@@ -33,8 +59,16 @@ fn splitPath(it: *Interp, p: []const u8) Error![]Value {
     var out: std.ArrayList(Value) = .empty;
     // A path of `vfs.zig` starts with the volume `//zipfs:/`, as in Tcl 9.
     const zip = vfs.isOurs(p);
-    if (zip) try out.append(a, .{ .str = vfs.root }) else if (p.len > 0 and p[0] == '/') try out.append(a, .{ .str = "/" });
-    var iter = std.mem.tokenizeScalar(u8, if (zip) p["//zipfs:".len..] else p, '/');
+    const dl = driveLen(p);
+    if (zip) {
+        try out.append(a, .{ .str = vfs.root });
+    } else if (dl > 0) {
+        // A drive of Windows: `C:/` when a separator follows, `C:` for a
+        // path relative to the folder of the drive.
+        const abs = p.len > dl and std.mem.indexOfScalar(u8, seps, p[dl]) != null;
+        try out.append(a, .{ .str = if (abs) try std.mem.concat(a, u8, &.{ p[0..dl], "/" }) else p[0..dl] });
+    } else if (p.len > 0 and std.mem.indexOfScalar(u8, seps, p[0]) != null) try out.append(a, .{ .str = "/" });
+    var iter = std.mem.tokenizeAny(u8, if (zip) p["//zipfs:".len..] else p[dl..], seps);
     while (iter.next()) |w| try out.append(a, .{ .str = w });
     return out.items;
 }
@@ -62,17 +96,17 @@ fn joinPath(it: *Interp, parts: []const Value) Error![]const u8 {
 }
 
 fn dirname(p: []const u8) []const u8 {
-    const t = std.mem.trimEnd(u8, p, "/");
+    const t = std.mem.trimEnd(u8, p, seps);
     if (t.len == 0) return if (p.len > 0) "/" else ".";
-    const k = std.mem.lastIndexOfScalar(u8, t, '/') orelse return ".";
-    const d = std.mem.trimEnd(u8, t[0..k], "/");
+    const k = std.mem.lastIndexOfAny(u8, t, seps) orelse return ".";
+    const d = std.mem.trimEnd(u8, t[0..k], seps);
     return if (d.len == 0) "/" else d;
 }
 
 fn tailOf(p: []const u8) []const u8 {
-    const t = std.mem.trimEnd(u8, p, "/");
+    const t = std.mem.trimEnd(u8, p[driveLen(p)..], seps);
     if (t.len == 0) return "";
-    const k = std.mem.lastIndexOfScalar(u8, t, '/') orelse return t;
+    const k = std.mem.lastIndexOfAny(u8, t, seps) orelse return t;
     return t[k + 1 ..];
 }
 
@@ -749,7 +783,7 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return .{ .str = try joinPath(it, args) };
     }
     if (eql(s, "split")) return value.wrapList(a, try splitPath(it, try one(it, s, args)));
-    if (eql(s, "dirname")) return .{ .str = dirname(try one(it, s, args)) };
+    if (eql(s, "dirname")) return .{ .str = try dirnameText(a, try one(it, s, args)) };
     if (eql(s, "tail")) return .{ .str = tailOf(try one(it, s, args)) };
     if (eql(s, "extension")) return .{ .str = extOf(try one(it, s, args)) };
     if (eql(s, "rootname")) {
@@ -1112,4 +1146,25 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("glob", cmdGlob);
     try it.register("pwd", cmdPwd);
     try it.register("cd", cmdCd);
+}
+
+test "file tail and dirname: the separators and drives of Windows, and a plain backslash elsewhere (#1439)" {
+    const t = std.testing;
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    if (builtin.os.tag == .windows) {
+        try t.expectEqualStrings("b.txt", tailOf("C:\\a\\b.txt"));
+        try t.expectEqualStrings("C:/a", try dirnameText(a, "C:\\a\\b.txt"));
+        try t.expectEqualStrings("C:/", try dirnameText(a, "C:\\a"));
+        try t.expectEqualStrings("C:", try dirnameText(a, "C:a"));
+        try t.expectEqualStrings("a", tailOf("C:a"));
+        try t.expectEqualStrings("", tailOf("C:/"));
+        try t.expectEqualStrings("a/b", try dirnameText(a, "a\\b\\c"));
+    } else {
+        try t.expectEqualStrings("a\\b", tailOf("x/a\\b"));
+        try t.expectEqualStrings(".", try dirnameText(a, "C:\\a"));
+    }
+    try t.expectEqualStrings("b", tailOf("/a/b/"));
+    try t.expectEqualStrings("/a", try dirnameText(a, "/a/b"));
 }
