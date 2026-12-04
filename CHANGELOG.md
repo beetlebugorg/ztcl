@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The Linux backend of `ztcl::sysinfo`:** a sample reads `/proc` and `/sys` in Zig: the host, the CPU time of each core, the clocks, the kinds of cores, the memory, the process table (2,000 processes in about 9 ms), the disks, the volumes with their free space, the network, the hwmon sensors, the battery, the RAPL energy, and the PSI stall times (ztcl#1413).
 - **Less native stack for each Tcl level in the bytecode loop:** 18 rare operations (such as `lset`, `lassign`, `dict exists`, and `string index`) and the slow paths of the common ones run out of line, so their temporaries no longer take room in the frame of the loop. On Linux x86_64 with no JIT, the frame goes from 4.6 KB to 3.2 KB, and a recursion through `catch` reaches depth 501 in place of 394 before the limit of the native stack (ztcl#1276).
 - **`socket -async` no longer blocks during the DNS lookup** on Linux, macOS, and iOS: the lookup runs on a helper thread, the call returns the channel at once, and a failed lookup is the error of the channel (ztcl#1279). The checks of the network policy stay in the call.
 - **The DNS client of Linux reads the search list and the options of resolv.conf:** `search`, `domain`, `ndots`, `timeout`, `attempts`, and `rotate`, as glibc does (ztcl#1279). Under the `allow` policy only a name of a host rule goes out in a query, also with a search name.

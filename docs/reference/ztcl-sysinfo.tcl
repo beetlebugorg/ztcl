@@ -13,7 +13,7 @@ command ztcl::sysinfo {
 
         The command is not a package: it exists when the embedder turns on the capability `sysinfo`, and it is absent otherwise. It only reads, and it reads no file of the root folder. Its values depend on the host, so the capability is off by default. The list of processes shows the names of the other programs of the user, and with `-detail` their command lines.
 
-        macOS has a backend today. On Linux and Windows a sample gives `os` and a reason for each other field, until their backends ship (ztcl#1413, ztcl#1415).
+        macOS and Linux have a backend today. On Windows a sample gives `os` and a reason for each other field, until its backend ships (ztcl#1415).
 
         `ztcl::sysinfo::sample` is the same command as `ztcl::sysinfo sample`. A unique prefix of a subcommand names the subcommand. An unknown or ambiguous subcommand gives `TCL LOOKUP SUBCOMMAND` with the word at the end.
     }
@@ -81,7 +81,7 @@ command ztcl::sysinfo {
             default 1000
             summary {The time between two samples of the caller.}
             description {
-                A backend that measures a rate itself, over the time between two calls, uses it. The macOS backend reads only counters, and needs none.
+                A backend that measures a rate itself, over the time between two calls, uses it. The backends of macOS and Linux read only counters, and need none.
             }
             example {dict exists [ztcl::sysinfo sample -parts os -interval 500] os} 1
             error {ztcl::sysinfo sample -interval -1} {bad interval "-1": must be 0 or more} NONE
