@@ -201,7 +201,7 @@ fn create(it: *Interp, name: []const u8, safe: bool, ver: interp.TclVersion) Err
     @import("jit.zig").inherit(child, it);
     if (!child.is_safe) {
         // A child shares the jail of its parent through its own descriptor.
-        if (comptime @import("fsroot.zig").supported) {
+        if (comptime @import("fsroot.zig").files) {
             try @import("fsroot.zig").shareRoot(it, child);
             child.fs.cwd = try child.alloc().dupe(u8, it.fs.cwd);
             child.fs.path = try child.alloc().dupe(u8, it.fs.path);
