@@ -521,11 +521,15 @@ test "dns: the cache keeps an answer for its TTL, and the policy checks each use
     const q2 = s.queries.load(.monotonic);
     try t.expectEqualStrings("couldn't open socket: host is unreachable (Name or service not known)", try ev(&it, "catch {socket gone.example.test 80} m; set m"));
     try t.expectEqual(q2, s.queries.load(.monotonic));
-    // The answer 169.254.169.254 in the cache: a policy that allows the
-    // name but not that address refuses it with no new query.
-    _ = try ev(&it, "catch {close [socket meta.example.test 80]}");
-    const q3 = s.queries.load(.monotonic);
+    // The answer 169.254.169.254: a policy that allows the name but not
+    // that address refuses it, and keeps the answer. The next use
+    // refuses it again with no new query. The policy refuses before a
+    // connect: a connect to that address waits 75 s on macOS, longer
+    // than the TTL of the answer.
     it.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=*.example.test:80")).?;
+    try t.expectEqualStrings("ZTCL NET DENIED", try ev(&it, "catch {socket meta.example.test 80} m o; dict get $o -errorcode"));
+    const q3 = s.queries.load(.monotonic);
+    try t.expect(q3 > q2);
     try t.expectEqualStrings("ZTCL NET DENIED", try ev(&it, "catch {socket meta.example.test 80} m o; dict get $o -errorcode"));
     try t.expectEqual(q3, s.queries.load(.monotonic));
     _ = try ev(&it, "close $srv");
