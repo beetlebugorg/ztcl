@@ -298,3 +298,82 @@ test "sysinfo linux: the host, the CPU, the memory, and the process table" {
     try testing.expectEqualStrings("1", try eval(&it, "set s [ztcl::sysinfo sample -parts {fs net}]; expr {![dict exists $s fs /] || [dict get $s fs / size] >= [dict get $s fs / free]}"));
     try testing.expectEqualStrings("rx_b tx_b rx_pk tx_pk", try eval(&it, "dict keys [dict get $s net lo]"));
 }
+
+fn signalHost(it: *tcl.Interp) !void {
+    try it.init(testing.allocator);
+    errdefer it.deinit();
+    try it.allow(@backingInt(Cap.signal));
+}
+
+test "sysinfo signal: absent by default and apart from sysinfo" {
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    try testing.expect(it.findCommand("ztcl::sysinfo::signal") == null);
+    try testing.expect(it.findCommand("ztcl::sysinfo::nice") == null);
+    var only: tcl.Interp = undefined;
+    try signalHost(&only);
+    defer only.deinit();
+    try testing.expect(only.findCommand("ztcl::sysinfo::sample") == null);
+    try testing.expectEqualStrings(
+        "unknown or ambiguous subcommand \"sample\": must be nice or signal",
+        try eval(&only, "catch {ztcl::sysinfo sample} m; set m"),
+    );
+}
+
+test "sysinfo signal: the errors" {
+    var it: tcl.Interp = undefined;
+    try signalHost(&it);
+    defer it.deinit();
+    // A PID of 0 or less never reaches kill(2): it would reach a group.
+    for ([_][]const u8{ "0", "-1" }) |pid| {
+        var buf: [96]u8 = undefined;
+        const want = try std.fmt.bufPrint(&buf, "bad process id \"{s}\": must be a process id greater than 0", .{pid});
+        var sbuf: [64]u8 = undefined;
+        try testing.expectEqualStrings(want, try eval(&it, try std.fmt.bufPrint(&sbuf, "catch {{ztcl::sysinfo signal {s} TERM}} m; set m", .{pid})));
+    }
+    try testing.expectEqualStrings(
+        "bad signal \"FOO\": must be HUP, INT, QUIT, KILL, USR1, USR2, ALRM, TERM, CONT, STOP, TSTP, or WINCH",
+        try eval(&it, "catch {ztcl::sysinfo signal 12 FOO} m; set m"),
+    );
+    try testing.expectEqualStrings(
+        "bad nice value \"20\": must be from -20 to 19",
+        try eval(&it, "catch {ztcl::sysinfo nice 12 20} m; set m"),
+    );
+    try testing.expectEqualStrings(
+        "wrong # args: should be \"ztcl::sysinfo::signal pid name\"",
+        try eval(&it, "catch {ztcl::sysinfo signal 12} m; set m"),
+    );
+}
+
+test "sysinfo signal linux: TERM ends a child, and nice changes the priority" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const linux = std.os.linux;
+    var it: tcl.Interp = undefined;
+    try signalHost(&it);
+    defer it.deinit();
+    const r = linux.fork();
+    if (linux.errno(r) != .SUCCESS) return error.SkipZigTest;
+    const child: i32 = @intCast(r);
+    if (child == 0) {
+        // The child makes raw calls only, then waits for a signal.
+        while (true) _ = linux.pause();
+    }
+    var buf: [96]u8 = undefined;
+    try testing.expectEqualStrings("", try eval(&it, try std.fmt.bufPrint(&buf, "ztcl::sysinfo nice {d} 7", .{child})));
+    const prio = linux.syscall2(.getpriority, 0, @intCast(child));
+    // The raw call gives 20 - nice.
+    try testing.expectEqual(@as(usize, 13), prio);
+    try testing.expectEqualStrings("", try eval(&it, try std.fmt.bufPrint(&buf, "ztcl::sysinfo signal {d} SIGTERM", .{child})));
+    var buf2: [96]u8 = undefined;
+    var status: i32 = 0;
+    _ = linux.waitpid(child, &status, 0);
+    const s: u32 = @bitCast(status);
+    try testing.expect(linux.W.IFSIGNALED(s));
+    try testing.expectEqual(linux.SIG.TERM, linux.W.TERMSIG(s));
+    // The child is gone: the error of the OS.
+    try testing.expectEqualStrings(
+        try std.fmt.bufPrint(&buf, "{{no such process \"{d}\"}} {{POSIX ESRCH {{no such process}}}}", .{child}),
+        try eval(&it, try std.fmt.bufPrint(&buf2, "catch {{ztcl::sysinfo signal {d} TERM}} m; list $m $::errorCode", .{child})),
+    );
+}

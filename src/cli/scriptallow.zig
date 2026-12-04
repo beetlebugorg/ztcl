@@ -170,6 +170,7 @@ fn about(c: Capability) []const u8 {
         .credential => "the credential services of --credential-allow",
         .meter => "the counts of compute units, time, memory, and I/O",
         .sysinfo => "read the processes, processors, memory, disks, and network of the machine",
+        .signal => "send signals to the processes of the user and change their priority",
         .vm_downgrade => "install an older release of a guest image",
         .location => "the position of the device",
         .sensors => "the motion sensors of the device",

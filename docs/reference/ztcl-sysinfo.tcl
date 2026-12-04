@@ -13,6 +13,8 @@ command ztcl::sysinfo {
 
         The command is not a package: it exists when the embedder turns on the capability `sysinfo`, and it is absent otherwise. It only reads, and it reads no file of the root folder. Its values depend on the host, so the capability is off by default. The list of processes shows the names of the other programs of the user, and with `-detail` their command lines.
 
+        The subcommands `signal` and `nice` change a process. They need the capability `signal`, apart from `sysinfo`, so a monitor can read the processes with no power to end them. `ztcl::sysinfo` exists with either capability and offers the subcommands of the ones that are on.
+
         macOS and Linux have a backend today. On Windows a sample gives `os` and a reason for each other field, until its backend ships (ztcl#1415).
 
         `ztcl::sysinfo::sample` is the same command as `ztcl::sysinfo sample`. A unique prefix of a subcommand names the subcommand. An unknown or ambiguous subcommand gives `TCL LOOKUP SUBCOMMAND` with the word at the end.
@@ -86,5 +88,42 @@ command ztcl::sysinfo {
             example {dict exists [ztcl::sysinfo sample -parts os -interval 500] os} 1
             error {ztcl::sysinfo sample -interval -1} {bad interval "-1": must be 0 or more} NONE
         }
+    }
+
+    subcommand signal {
+        capability signal
+        flags {--allow sysinfo,signal}
+        synopsis {ztcl::sysinfo signal PID NAME}
+        summary {Sends a signal to a process.}
+        description {
+            Sends the signal NAME to the process PID with kill(2). NAME is `HUP`, `INT`, `QUIT`, `KILL`, `USR1`, `USR2`, `ALRM`, `TERM`, `CONT`, `STOP`, `TSTP`, or `WINCH`, with or without `SIG`, in any case, so a script means the same signal on Linux and macOS.
+
+            The OS decides which processes the user can reach: a process of another user gives `POSIX EPERM`, and a process that does not exist gives `POSIX ESRCH`. A PID of 0 or less is an error, because kill(2) would send the signal to a group of processes.
+
+            Windows has no signals: `TERM` and `KILL` end the process with TerminateProcess, and each other name is an error.
+
+            `ztcl::sysinfo::signal` is the same command.
+        }
+        returns {An empty string.}
+        error {ztcl::sysinfo signal 0 TERM} {bad process id "0": must be a process id greater than 0} {ZTCL SYSINFO PID}
+        error {ztcl::sysinfo signal 1 FOO} {bad signal "FOO": must be HUP, INT, QUIT, KILL, USR1, USR2, ALRM, TERM, CONT, STOP, TSTP, or WINCH} {ZTCL SYSINFO SIGNAL}
+        error {ztcl::sysinfo signal 1} {wrong # args: should be "ztcl::sysinfo::signal pid name"} {TCL WRONGARGS}
+    }
+
+    subcommand nice {
+        capability signal
+        flags {--allow sysinfo,signal}
+        synopsis {ztcl::sysinfo nice PID VALUE}
+        summary {Changes the priority of a process.}
+        description {
+            Sets the nice value of the process PID to VALUE, from -20 (the most time) to 19 (the least), with setpriority(2). A user can only raise the value of a process; a lower value needs root and gives `POSIX EPERM` otherwise.
+
+            On Windows the value picks the priority class that is nearest: high for -20 to -15, above normal for -14 to -1, normal for 0, below normal for 1 to 14, and idle for 15 to 19. The class of real time is never given.
+
+            `ztcl::sysinfo::nice` is the same command.
+        }
+        returns {An empty string.}
+        error {ztcl::sysinfo nice 1 20} {bad nice value "20": must be from -20 to 19} {ZTCL SYSINFO NICE}
+        error {ztcl::sysinfo nice -5 0} {bad process id "-5": must be a process id greater than 0} {ZTCL SYSINFO PID}
     }
 }

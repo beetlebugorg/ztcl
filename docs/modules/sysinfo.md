@@ -14,7 +14,7 @@ puts [format "CPU %.1f%%" [expr {100 * $busy}]]
 
 The command is not a package: it exists when the embedder turns on the capability `sysinfo`, and it is absent otherwise. The `ztcl` program turns it on with `--allow sysinfo`.
 
-- **It only reads.** It opens no file of the root folder, sends no signal, and changes no setting.
+- **It only reads.** It opens no file of the root folder, sends no signal, and changes no setting. The two subcommands that change a process, `signal` and `nice`, need their own capability `signal` (see below).
 - **It is off by default.** Its values depend on the host, so a script with it is no longer deterministic (rule 4 of the sandbox).
 - **It shows other programs.** The list of processes has the name and the user of each process of the machine, and with `-detail` the command line of the processes of the same user. A command line can hold a secret, such as a token in an argument.
 
@@ -33,6 +33,20 @@ ztcl::sysinfo::sample ?-parts LIST? ?-gpu BOOLEAN? ?-detail PIDS? ?-interval MS?
 - `-interval MS` is the time between two samples of the caller. A backend that measures a rate itself uses it; the macOS backend reads only counters.
 
 The call charges one compute unit for each part and one for each process.
+
+### Signals and priorities
+
+```tcl
+ztcl::sysinfo signal PID NAME
+ztcl::sysinfo nice PID VALUE
+```
+
+These two change a process, so they need the capability `signal` (`--allow signal`), apart from `sysinfo`. A monitor can show the processes with no power to end them. `ztcl::sysinfo` exists with either capability and offers the subcommands of the ones that are on. Before, a script could end a process only with `exec kill`, and `exec` gives the full power of the user.
+
+- `signal` sends `HUP`, `INT`, `QUIT`, `KILL`, `USR1`, `USR2`, `ALRM`, `TERM`, `CONT`, `STOP`, `TSTP`, or `WINCH`, with or without `SIG`, with kill(2). On Windows `TERM` and `KILL` end the process with TerminateProcess, and each other name is an error.
+- `nice` sets the nice value, from -20 to 19, with setpriority(2). On Windows it picks the nearest priority class: high, above normal, normal, below normal, or idle.
+
+The OS decides which processes the user can reach. A PID of 0 or less is an error, because kill(2) would reach a group of processes. A child interp has the capability only when its parent has it.
 
 ## The sample
 
@@ -124,3 +138,8 @@ On Linux these parts can be in `missing`:
 | `bad part "disk": must be os, host, uptime, ...` | `ZTCL SYSINFO PART` |
 | `bad interval "-1": must be 0 or more` | `NONE` |
 | `unknown or ambiguous subcommand "nope": must be sample` | `TCL LOOKUP SUBCOMMAND nope` |
+| `bad process id "0": must be a process id greater than 0` | `ZTCL SYSINFO PID` |
+| `bad signal "FOO": must be HUP, INT, ...` | `ZTCL SYSINFO SIGNAL` |
+| `bad nice value "20": must be from -20 to 19` | `ZTCL SYSINFO NICE` |
+| `no such process "4242"` | `POSIX ESRCH {no such process}` |
+| `not permitted to signal process "1"` | `POSIX EPERM {not owner}` |

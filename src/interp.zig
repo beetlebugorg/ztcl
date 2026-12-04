@@ -1964,6 +1964,7 @@ pub const Interp = struct {
         if ((comptime features.on("device")) and (new & @backingInt(Capability.device) != 0)) try @import("device.zig").register(it);
         if ((comptime features.on("tui")) and (new & @backingInt(Capability.tui) != 0)) try @import("tui/cmd.zig").register(it);
         if ((comptime features.on("sysinfo")) and (new & @backingInt(Capability.sysinfo) != 0)) try @import("sysinfo.zig").register(it);
+        if ((comptime features.on("signal")) and (new & @backingInt(Capability.signal) != 0)) try @import("sysinfo_signal.zig").register(it);
         if ((comptime features.on("location")) and (new & @backingInt(Capability.location) != 0)) try @import("location.zig").register(it);
         if ((comptime features.on("motion")) and (new & @backingInt(Capability.sensors) != 0)) try @import("motion.zig").register(it);
         if ((comptime features.on("audio")) and (new & @backingInt(Capability.audio) != 0)) try @import("audio.zig").register(it);

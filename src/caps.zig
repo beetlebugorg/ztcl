@@ -142,6 +142,11 @@ pub const Capability = enum(u32) {
     /// on the host, and the list of processes shows the names and the
     /// command lines of the other programs of the user.
     sysinfo = 268435456,
+    /// `ztcl::sysinfo signal` and `nice`: send a signal to a process, or
+    /// change its priority (docs/modules/sysinfo.md). The OS decides
+    /// which processes the user can reach, so a script can end each
+    /// program of the user.
+    signal = 536870912,
 
     /// The bits of a list of names such as "package,interp".
     pub fn parse(text: []const u8) ?u32 {

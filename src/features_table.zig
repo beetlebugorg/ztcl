@@ -62,6 +62,7 @@ pub const table = [_]Feature{
     .{ .name = "audio", .kind = .capability, .capability = "audio", .commands = &.{"ztcl::audio"} },
     .{ .name = "tui", .kind = .capability, .capability = "tui", .commands = &.{"tui::"} },
     .{ .name = "sysinfo", .kind = .capability, .capability = "sysinfo", .commands = &.{"ztcl::sysinfo"} },
+    .{ .name = "signal", .kind = .capability, .capability = "signal", .commands = &.{ "ztcl::sysinfo::signal", "ztcl::sysinfo::nice" }, .needs = &.{"sysinfo"} },
     .{ .name = "watch", .kind = .capability, .capability = "file", .commands = &.{"ztcl::watch"} },
     .{ .name = "appdata", .kind = .capability, .capability = "file", .commands = &.{"ztcl::appdata"} },
     .{ .name = "filesync", .kind = .capability, .capability = "file", .commands = &.{"ztcl::file"} },
@@ -81,6 +82,7 @@ pub const table = [_]Feature{
 
 /// The index of the feature `name`, or null.
 pub fn index(name: []const u8) ?usize {
+    @setEvalBranchQuota(10_000);
     for (table, 0..) |f, i| {
         if (eql(f.name, name)) return i;
     }

@@ -164,15 +164,44 @@ pub fn register(it: *Interp) Allocator.Error!void {
     try it.register("ztcl::sysinfo::sample", cmdSample);
 }
 
-fn cmdSysinfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
+/// The ensemble. `ztcl::sysinfo` exists with the capability `sysinfo`
+/// or `signal` (src/sysinfo_signal.zig), and offers the subcommands of
+/// the ones that are on: each is a command `ztcl::sysinfo::NAME`.
+pub fn cmdSysinfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("ztcl::sysinfo subcommand ?arg ...?");
     const sub = try it.str(argv[1]);
-    // A unique prefix names the subcommand.
-    if (sub.len > 0 and std.mem.startsWith(u8, "sample", sub)) {
-        if (argv.len % 2 != 0) return it.wrongArgs("ztcl::sysinfo sample ?-parts list? ?-gpu boolean? ?-detail pids? ?-interval ms?");
-        return cmdSample(it, argv[1..], cmd);
+    const all = [_][]const u8{ "nice", "sample", "signal" };
+    var have: [all.len]?*interp.Command = undefined;
+    var hit: ?usize = null;
+    var hits: usize = 0;
+    for (all, 0..) |name, i| {
+        var buf: [40]u8 = undefined;
+        have[i] = it.findCommand(std.fmt.bufPrint(&buf, "::ztcl::sysinfo::{s}", .{name}) catch unreachable);
+        if (have[i] == null or sub.len == 0 or !std.mem.startsWith(u8, name, sub)) continue;
+        // A unique prefix names the subcommand.
+        hit = i;
+        hits += 1;
     }
-    return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP SUBCOMMAND {s}", .{sub}), "unknown or ambiguous subcommand \"{s}\": must be sample", .{sub});
+    if (hits == 1) {
+        const i = hit.?;
+        if (std.mem.eql(u8, all[i], "sample") and argv.len % 2 != 0) return it.wrongArgs("ztcl::sysinfo sample ?-parts list? ?-gpu boolean? ?-detail pids? ?-interval ms?");
+        return it.call(have[i].?, argv[1..], cmd);
+    }
+    // The error lists the subcommands of the capabilities that are on.
+    // Tcl's form: "a", "a or b", "a, b, or c".
+    var on: [all.len][]const u8 = undefined;
+    var n: usize = 0;
+    for (all, have) |name, c| if (c != null) {
+        on[n] = name;
+        n += 1;
+    };
+    var list: std.ArrayList(u8) = .empty;
+    defer list.deinit(it.alloc());
+    for (on[0..n], 0..) |name, i| {
+        if (i > 0) try list.appendSlice(it.alloc(), if (n == 2) " or " else if (i + 1 == n) ", or " else ", ");
+        try list.appendSlice(it.alloc(), name);
+    }
+    return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP SUBCOMMAND {s}", .{sub}), "unknown or ambiguous subcommand \"{s}\": must be {s}", .{ sub, list.items });
 }
 
 const usage = "ztcl::sysinfo::sample ?-parts list? ?-gpu boolean? ?-detail pids? ?-interval ms?";
