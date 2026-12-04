@@ -1,0 +1,52 @@
+# commit 97680b1851d251789af4323e4cfe38ecca7d1a88
+# date 2026-12-04T03:26:39Z
+# host x86_64 8 CPUs
+# version ztcl 1.0.0-beta.9 (9.1.0) x86_64-linux-gnu fast 97680b1
+bench/dict.tcl default	cpu_ms	17.143
+bench/dict.tcl no-jit	cpu_ms	20.657
+tclsh bench/dict.tcl	cpu_ms	47.384
+bench/dictgrow.tcl default	cpu_ms	67.451
+bench/dictgrow.tcl no-jit	cpu_ms	70.361
+tclsh bench/dictgrow.tcl	cpu_ms	97.988
+bench/dsum.tcl default	cpu_ms	2.230
+bench/dsum.tcl no-jit	cpu_ms	46.569
+tclsh bench/dsum.tcl	cpu_ms	94.226
+bench/fib.tcl default	cpu_ms	8.786
+bench/fib.tcl no-jit	cpu_ms	14.890
+tclsh bench/fib.tcl	cpu_ms	49.885
+bench/foreach.tcl default	cpu_ms	6.533
+bench/foreach.tcl no-jit	cpu_ms	15.411
+tclsh bench/foreach.tcl	cpu_ms	32.730
+bench/lsort_int.tcl default	cpu_ms	177.734
+bench/lsort_int.tcl no-jit	cpu_ms	168.588
+tclsh bench/lsort_int.tcl	cpu_ms	439.796
+bench/lsort_real.tcl default	cpu_ms	123.582
+bench/lsort_real.tcl no-jit	cpu_ms	124.662
+tclsh bench/lsort_real.tcl	cpu_ms	367.807
+bench/lsort_str.tcl default	cpu_ms	286.801
+bench/lsort_str.tcl no-jit	cpu_ms	306.276
+tclsh bench/lsort_str.tcl	cpu_ms	668.999
+bench/nested.tcl default	cpu_ms	16.986
+bench/nested.tcl no-jit	cpu_ms	32.506
+tclsh bench/nested.tcl	cpu_ms	79.891
+bench/readloop.tcl default	cpu_ms	12.682
+bench/readloop.tcl no-jit	cpu_ms	14.976
+tclsh bench/readloop.tcl	cpu_ms	26.828
+bench/strbuild.tcl default	cpu_ms	18.998
+bench/strbuild.tcl no-jit	cpu_ms	22.897
+tclsh bench/strbuild.tcl	cpu_ms	63.048
+bench/sum.tcl default	cpu_ms	2.239
+bench/sum.tcl no-jit	cpu_ms	17.811
+tclsh bench/sum.tcl	cpu_ms	58.570
+bench/thread_map.tcl map	ms	98
+bench/thread_pipe.tcl pipe	ms	406
+bench/thread_tpool.tcl tpool	ms	380
+bench/thread_tsv.tcl tsv-one	ms	707
+bench/thread_tsv.tcl tsv-eight	ms	811
+bench/size/binary.tcl	wall_ms	81.341
+bench/size/dict.tcl	wall_ms	274.573
+bench/size/lappend.tcl	wall_ms	62.276
+bench/size/strbuild.tcl	wall_ms	87.395
+bench/size/strglobal.tcl	wall_ms	78.820
+start	wall_ms	0.788
+size	bytes	55719440
