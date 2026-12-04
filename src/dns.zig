@@ -1,8 +1,8 @@
 //! The DNS client of `socket` (ztcl#1279): the A and AAAA records of a
-//! name, from the name servers of the system, over UDP. Linux and macOS
-//! use it. Windows uses the resolver of the system
-//! (`sys_windows.systemLookup`), and this client only for the servers of
-//! the embedder (`Interp.dns_servers`).
+//! name, from the name servers of the system, over UDP. Linux uses it.
+//! Windows (`sys_windows.systemLookup`), macOS, and iOS
+//! (`sys_darwin_dns.zig`) use the resolver of the system, and this
+//! client only for the servers of the embedder (`Interp.dns_servers`).
 //!
 //! The form of a message is RFC 1035 (section 4) and the AAAA record is
 //! RFC 3596. A query has one question, with recursion desired. An answer counts
@@ -25,8 +25,21 @@
 //! at once. A name with a byte other than an ASCII letter, a digit, a
 //! hyphen, an underscore, or a dot is never sent (`validName`).
 //!
-//! Not yet: the `search` list of resolv.conf, and a lookup that does
-//! not block the event loop.
+//! resolv.conf also gives the options of glibc that change a lookup
+//! (resolv.conf(5)): the search list (`search`, or `domain` for one
+//! name; the last of the two counts), at most 6 names in 256 bytes;
+//! `ndots` (default 1, at most 15); `timeout` in seconds (at most 30);
+//! `attempts` (default 2, at most 5); and `rotate`. `search` follows
+//! `res_search` of glibc: a name with a dot at its end is only itself;
+//! a name with at least `ndots` dots is first itself, then the name
+//! with each search name; a name with fewer dots gets the search names
+//! first and is itself last. The next candidate follows a missing name,
+//! a name with no address, or failed servers; a time out ends the
+//! search. All candidates share the time of the lookup. Not read: the
+//! variables LOCALDOMAIN and RES_OPTIONS, and the domain of the host
+//! name when resolv.conf has no search list.
+//!
+//! Not yet: a lookup that does not block the event loop.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -47,6 +60,11 @@ const max_cnames = 8;
 const max_udp = 1232;
 /// The most servers of the system list.
 pub const max_servers = 3;
+/// The most names of the search list, and their most bytes in all.
+pub const max_search = 6;
+const max_search_bytes = 256;
+/// The wait for one answer, when resolv.conf has no `timeout`.
+const default_wait_ms = 2000;
 
 pub const Error = error{ OutOfMemory, BadName };
 
@@ -79,6 +97,44 @@ pub const Servers = struct {
         if (s.len >= max_servers) return error.Full;
         s.items[s.len] = addr;
         s.len += 1;
+    }
+};
+
+/// The options of a lookup: the servers and the options of resolv.conf.
+pub const Config = struct {
+    servers: Servers = .{},
+    /// The search names, one after another in `search_buf`.
+    search_buf: [max_search_bytes]u8 = undefined,
+    search_len: [max_search]u8 = undefined,
+    search_count: usize = 0,
+    ndots: u8 = 1,
+    /// The wait for one answer of one server.
+    wait_ms: u32 = default_wait_ms,
+    attempts: u8 = 2,
+    rotate: bool = false,
+
+    /// Search name `i`.
+    pub fn searchName(c: *const Config, i: usize) []const u8 {
+        var at: usize = 0;
+        for (c.search_len[0..i]) |n| at += n;
+        return c.search_buf[at..][0..c.search_len[i]];
+    }
+
+    /// Replaces the search list with the words of `words`. A name with
+    /// a dot at its end loses it; a name that a query cannot carry, and
+    /// the names past the limits, are left out.
+    fn setSearch(c: *Config, words: *std.mem.TokenIterator(u8, .any)) void {
+        c.search_count = 0;
+        var used: usize = 0;
+        while (words.next()) |w_in| {
+            if (c.search_count >= max_search) break;
+            const w = std.mem.trimEnd(u8, w_in, ".");
+            if (!validName(w) or used + w.len > max_search_bytes) continue;
+            @memcpy(c.search_buf[used..][0..w.len], w);
+            c.search_len[c.search_count] = @intCast(w.len);
+            c.search_count += 1;
+            used += w.len;
+        }
     }
 };
 
@@ -266,13 +322,28 @@ pub fn parseAnswer(a: std.mem.Allocator, msg: []const u8, id: u16, name: []const
     return .addrs;
 }
 
-/// The name servers of the `nameserver` lines of a resolv.conf text.
-pub fn parseResolvConf(text: []const u8, out: *Servers) void {
+/// The servers and the options of a resolv.conf text.
+pub fn parseResolvConf(text: []const u8, out: *Config) void {
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line_in| {
         const line = line_in[0 .. std.mem.indexOfAny(u8, line_in, "#;") orelse line_in.len];
         var words = std.mem.tokenizeAny(u8, line, " \t\r");
         const key = words.next() orelse continue;
+        if (std.mem.eql(u8, key, "search")) {
+            out.setSearch(&words);
+            continue;
+        }
+        if (std.mem.eql(u8, key, "domain")) {
+            // One name: the first word.
+            const first = words.next() orelse continue;
+            var one = std.mem.tokenizeAny(u8, first, " ");
+            out.setSearch(&one);
+            continue;
+        }
+        if (std.mem.eql(u8, key, "options")) {
+            while (words.next()) |w| parseOption(w, out);
+            continue;
+        }
         if (!std.mem.eql(u8, key, "nameserver")) continue;
         const word = words.next() orelse continue;
         // A link-local IPv6 server has a zone (`fe80::1%eth0`): the
@@ -280,13 +351,70 @@ pub fn parseResolvConf(text: []const u8, out: *Servers) void {
         if (std.mem.indexOfScalar(u8, word, '%') != null) continue;
         var addr = sys.parseAddr(word) orelse continue;
         addr.port = 53;
-        out.append(addr) catch return;
+        out.servers.append(addr) catch {};
     }
 }
 
-/// The name servers of the system.
-pub fn systemServers(out: *Servers) void {
-    if (comptime builtin.os.tag == .windows) return windowsServers(out);
+/// One word of an `options` line. A value past its limit is the limit,
+/// as in glibc; a bad value leaves the option as it was.
+fn parseOption(w: []const u8, out: *Config) void {
+    if (std.mem.eql(u8, w, "rotate")) {
+        out.rotate = true;
+        return;
+    }
+    const colon = std.mem.indexOfScalar(u8, w, ':') orelse return;
+    const n = std.fmt.parseInt(u32, w[colon + 1 ..], 10) catch return;
+    const name = w[0..colon];
+    if (std.mem.eql(u8, name, "ndots")) {
+        out.ndots = @intCast(@min(n, 15));
+    } else if (std.mem.eql(u8, name, "timeout")) {
+        out.wait_ms = @as(u32, @max(@min(n, 30), 1)) * 1000;
+    } else if (std.mem.eql(u8, name, "attempts")) {
+        out.attempts = @intCast(@max(@min(n, 5), 1));
+    }
+}
+
+/// The names to query for `name`, in order, by the search list and
+/// `ndots` of `c` (see the top of the file). A name that is too long
+/// with a search name is left out.
+pub fn candidates(c: *const Config, name: []const u8, out: *[max_search + 1]NameBuf) usize {
+    var n: usize = 0;
+    if (name.len > 0 and name[name.len - 1] == '.') {
+        out[0] = .{};
+        put(&out[0], name[0 .. name.len - 1]);
+        return 1;
+    }
+    const dots = std.mem.count(u8, name, ".");
+    const first = dots >= c.ndots;
+    if (first) {
+        out[n] = .{};
+        put(&out[n], name);
+        n += 1;
+    }
+    for (0..c.search_count) |i| {
+        const s = c.searchName(i);
+        if (name.len + 1 + s.len > 253) continue;
+        out[n] = .{};
+        put(&out[n], name);
+        put(&out[n], ".");
+        put(&out[n], s);
+        n += 1;
+    }
+    if (!first) {
+        out[n] = .{};
+        put(&out[n], name);
+        n += 1;
+    }
+    return n;
+}
+
+fn put(b: *NameBuf, text: []const u8) void {
+    for (text) |ch| b.append(ch) catch return;
+}
+
+/// The name servers and the options of the system.
+pub fn systemConfig(out: *Config) void {
+    if (comptime builtin.os.tag == .windows) return windowsServers(&out.servers);
     if (comptime builtin.os.tag != .linux and !builtin.os.tag.isDarwin()) return;
     const rc = sys.os.open("/etc/resolv.conf", .{ .CLOEXEC = true }, 0);
     if (sys.os.errno(rc) != .SUCCESS) return;
@@ -407,15 +535,25 @@ const supported = builtin.os.tag == .linux or builtin.os.tag.isDarwin() or built
 /// addresses to `out`: first the IPv4 ones. Each server gets 2 tries of
 /// at most 2 s, in a total of `timeout_ms`.
 pub fn lookup(a: std.mem.Allocator, servers: []const sys.Addr, name: []const u8, timeout_ms: u32, out: *std.ArrayList(sys.Addr)) Error!Lookup {
+    return lookupAt(a, servers, .{}, 0, name, nowMs() + timeout_ms, out);
+}
+
+/// The servers of `c` start at this count when `rotate` is on, as the
+/// option of glibc: each lookup of the process starts one server later.
+var rotation: std.atomic.Value(u32) = .init(0);
+
+/// `lookup` with the wait and the tries of `c`, from server `start`,
+/// until the time `end`.
+fn lookupAt(a: std.mem.Allocator, servers: []const sys.Addr, c: Config, start: usize, name: []const u8, end: i64, out: *std.ArrayList(sys.Addr)) Error!Lookup {
     if (comptime !supported) return .no_server;
     if (servers.len == 0) return .no_server;
-    const end = nowMs() + timeout_ms;
     var tries: usize = 0;
-    while (tries < 2) : (tries += 1) {
-        for (servers) |server| {
+    while (tries < c.attempts) : (tries += 1) {
+        for (0..servers.len) |k| {
+            const server = servers[(start + k) % servers.len];
             const left = end - nowMs();
             if (left <= 0) return .timeout;
-            const wait: u32 = @intCast(@min(left, 2000));
+            const wait: u32 = @intCast(@min(left, c.wait_ms));
             switch (try query(a, server, name, wait, out)) {
                 .found => return .found,
                 .no_name => return .no_name,
@@ -424,6 +562,56 @@ pub fn lookup(a: std.mem.Allocator, servers: []const sys.Addr, name: []const u8,
         }
     }
     return .timeout;
+}
+
+/// Says if a lookup may send a name in a query: the network policy.
+pub const Filter = struct {
+    ctx: *const anyopaque,
+    ok: *const fn (ctx: *const anyopaque, name: []const u8) bool,
+};
+
+/// The result of `search`.
+pub const Searched = struct {
+    result: Lookup,
+    /// The candidate that gave the addresses.
+    name: NameBuf = .{},
+    /// True when the filter refused each candidate: no query went out.
+    refused: bool = false,
+};
+
+/// The lookup of `name` with the search list of `c` (see the top of the
+/// file): the addresses of the first candidate that has some. `filter`
+/// says which candidates may go out in a query.
+pub fn search(a: std.mem.Allocator, c: *const Config, name: []const u8, timeout_ms: u32, filter: ?Filter, out: *std.ArrayList(sys.Addr)) Error!Searched {
+    var names: [max_search + 1]NameBuf = undefined;
+    const all = candidates(c, name, &names);
+    var n: usize = 0;
+    for (names[0..all]) |cand| {
+        if (!validName(cand.slice())) continue;
+        if (filter) |f| if (!f.ok(f.ctx, cand.slice())) continue;
+        names[n] = cand;
+        n += 1;
+    }
+    if (n == 0) return .{ .result = .no_server, .refused = true };
+    const servers = c.servers.slice();
+    if (servers.len == 0) return .{ .result = .no_server };
+    const start: usize = if (c.rotate) rotation.fetchAdd(1, .monotonic) % servers.len else 0;
+    const end = nowMs() + timeout_ms;
+    var no_data = false;
+    var no_name = false;
+    for (names[0..n]) |cand| {
+        const before = out.items.len;
+        switch (try lookupAt(a, servers, c.*, start, cand.slice(), end, out)) {
+            .found => {
+                if (out.items.len > before) return .{ .result = .found, .name = cand };
+                no_data = true;
+            },
+            .no_name => no_name = true,
+            .no_server => {},
+            .timeout => return .{ .result = .timeout },
+        }
+    }
+    return .{ .result = if (no_data) .found else if (no_name) .no_name else .no_server };
 }
 
 /// One try at one server: an A and an AAAA query on one socket.
@@ -619,17 +807,68 @@ test "dns: the question counts before the result code and the TC bit" {
 }
 
 test "dns: resolv.conf gives at most 3 servers" {
-    var out: Servers = .{};
-    parseResolvConf("# a comment\nnameserver 192.0.2.1\nsearch example.test\nnameserver ::1 # a note\nnameserver fe80::1%eth0\nnameserver bad\nnameserver 192.0.2.2\nnameserver 192.0.2.3\n", &out);
+    var c: Config = .{};
+    parseResolvConf("# a comment\nnameserver 192.0.2.1\nsearch example.test\nnameserver ::1 # a note\nnameserver fe80::1%eth0\nnameserver bad\nnameserver 192.0.2.2\nnameserver 192.0.2.3\n", &c);
+    const out = c.servers;
     try std.testing.expectEqual(@as(usize, 3), out.len);
     try std.testing.expectEqual(@as(u8, 1), out.items[0].bytes[3]);
     try std.testing.expect(out.items[1].v6);
     try std.testing.expectEqual(@as(u16, 53), out.items[2].port);
 }
 
+test "dns: resolv.conf gives the search list and the options" {
+    var c: Config = .{};
+    parseResolvConf("domain first.test\nsearch a.test b.test. bad_name! c.test d.test e.test f.test g.test\noptions ndots:3 timeout:99 attempts:0 rotate edns0 ndots:x\n", &c);
+    try std.testing.expectEqual(@as(usize, 6), c.search_count);
+    try std.testing.expectEqualStrings("a.test", c.searchName(0));
+    try std.testing.expectEqualStrings("b.test", c.searchName(1));
+    try std.testing.expectEqualStrings("c.test", c.searchName(2));
+    try std.testing.expectEqualStrings("f.test", c.searchName(5));
+    try std.testing.expectEqual(@as(u8, 3), c.ndots);
+    try std.testing.expectEqual(@as(u32, 30_000), c.wait_ms);
+    try std.testing.expectEqual(@as(u8, 1), c.attempts);
+    try std.testing.expect(c.rotate);
+    // The last of domain and search counts.
+    parseResolvConf("search a.test b.test\ndomain one.test\n", &c);
+    try std.testing.expectEqual(@as(usize, 1), c.search_count);
+    try std.testing.expectEqualStrings("one.test", c.searchName(0));
+}
+
+test "dns: the candidates of a name follow ndots and the search list" {
+    var c: Config = .{};
+    parseResolvConf("search corp.test lab.test\n", &c);
+    var names: [max_search + 1]NameBuf = undefined;
+    const cases = [_]struct { ndots: u8, name: []const u8, want: []const u8 }{
+        .{ .ndots = 1, .name = "host", .want = "host.corp.test host.lab.test host" },
+        .{ .ndots = 1, .name = "a.example", .want = "a.example a.example.corp.test a.example.lab.test" },
+        .{ .ndots = 2, .name = "a.example", .want = "a.example.corp.test a.example.lab.test a.example" },
+        .{ .ndots = 0, .name = "host", .want = "host host.corp.test host.lab.test" },
+        .{ .ndots = 1, .name = "host.", .want = "host" },
+    };
+    for (cases) |k| {
+        c.ndots = k.ndots;
+        const n = candidates(&c, k.name, &names);
+        var buf: [200]u8 = undefined;
+        var w: usize = 0;
+        for (names[0..n], 0..) |*x, i| {
+            if (i > 0) {
+                buf[w] = ' ';
+                w += 1;
+            }
+            @memcpy(buf[w..][0..x.len], x.slice());
+            w += x.len;
+        }
+        try std.testing.expectEqualStrings(k.want, buf[0..w]);
+    }
+    // A name that is too long with a search name has only itself.
+    const long = @as([63]u8, @splat('x')) ++ "." ++ @as([63]u8, @splat('y')) ++ "." ++ @as([63]u8, @splat('z')) ++ "." ++ @as([60]u8, @splat('w'));
+    c.ndots = 1;
+    try std.testing.expectEqual(@as(usize, 1), candidates(&c, long, &names));
+}
+
 test "dns: the servers of Windows come from IPHLPAPI.DLL at first use" {
     if (comptime builtin.os.tag != .windows) return error.SkipZigTest;
-    var out: Servers = .{};
-    systemServers(&out);
-    for (out.slice()) |a| try std.testing.expectEqual(@as(u16, 53), a.port);
+    var c: Config = .{};
+    systemConfig(&c);
+    for (c.servers.slice()) |a| try std.testing.expectEqual(@as(u16, 53), a.port);
 }

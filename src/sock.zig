@@ -307,21 +307,25 @@ fn allowed(it: *Interp, host: []const u8, p: u16, what: []const u8) Error![]sys.
     // A name that is not literal, `localhost`, or in the hosts file goes
     // to the DNS client, when the policy allows a query of it.
     var from_dns = false;
+    // The name of the addresses: the host word, or the name with a
+    // search name that the DNS answer is for.
+    var name = host;
     if (found.items.len == 0 and sys.parseAddr(host) == null and host.len > 0 and host.len <= 253) {
         // A name with other bytes goes to no resolver (ztcl#1279).
         if (!dns.validName(host)) return it.failCode("POSIX EINVAL {invalid argument}", "couldn't open socket: bad host name \"{s}\": a name has letters, digits, hyphens, underscores, and dots", .{host});
-        switch (it.net) {
-            .loopback => return it.failCode("ZTCL NET DENIED", "couldn't open socket: the network policy loopback allows no DNS lookup of \"{s}\"", .{host}),
-            .allow => if (!hostRule(it.net, host, p)) return denied(it, what, host),
-            .any => {},
-        }
-        try lookup(it, host, &found);
+        if (it.net == .loopback) return it.failCode("ZTCL NET DENIED", "couldn't open socket: the network policy loopback allows no DNS lookup of \"{s}\"", .{host});
+        // Under `allow`, a query carries only a name of a host rule: the
+        // name, or the name with a search name of resolv.conf.
+        const ctx: PolicyPort = .{ .policy = it.net, .port = p };
+        const filter: ?dns.Filter = if (it.net == .allow) .{ .ctx = &ctx, .ok = PolicyPort.ok } else null;
+        const answered = try lookup(it, host, filter, &found) orelse return denied(it, what, host);
+        name = try it.alloc().dupe(u8, answered);
         from_dns = true;
     }
     if (found.items.len == 0) return it.failCode("POSIX ENOENT {host is unknown}", "couldn't open socket: host is unreachable (Name or service not known)", .{});
     var out: std.ArrayList(sys.Addr) = .empty;
     for (found.items) |addr| {
-        if (!permits(it.net, addr, p, host)) continue;
+        if (!permits(it.net, addr, p, name)) continue;
         if (from_dns and it.net == .allow and isLocal(addr) and !addressRule(it.net, addr, p)) continue;
         try out.append(a, addr);
     }
@@ -329,35 +333,54 @@ fn allowed(it: *Interp, host: []const u8, p: u16, what: []const u8) Error![]sys.
     return out.items;
 }
 
+/// A host rule of the policy for a name of a query.
+const PolicyPort = struct {
+    policy: Policy,
+    port: u16,
+
+    fn ok(ctx: *const anyopaque, name: []const u8) bool {
+        const pp: *const PolicyPort = @ptrCast(@alignCast(ctx));
+        return hostRule(pp.policy, name, pp.port);
+    }
+};
+
 /// The addresses of `host` from the name servers. The embedder gives
-/// the servers on the root interpreter, or the system does.
-fn lookup(it: *Interp, host: []const u8, found: *std.ArrayList(sys.Addr)) Error!void {
+/// the servers on the root interpreter, or the system does with the
+/// search list of resolv.conf. Gives the name of the answer, or null
+/// when `filter` refuses each name.
+fn lookup(it: *Interp, host: []const u8, filter: ?dns.Filter, found: *std.ArrayList(sys.Addr)) Error!?[]const u8 {
     var root = it;
     while (root.parent) |pa| root = pa;
     // Windows: the resolver of the system, unless the embedder gives the
     // servers (as the tests do).
     if (comptime builtin.os.tag == .windows) if (root.dns_servers == null) {
+        if (filter) |f| if (!f.ok(f.ctx, host)) return null;
         const r = try sys.win.systemLookup(it.alloc(), host, root.dns_timeout_ms, found);
         if (r == .timeout) return it.failCode("POSIX ETIMEDOUT {connection timed out}", "couldn't open socket: the DNS lookup of \"{s}\" timed out", .{host});
-        return;
+        return host;
     };
     // macOS and iOS: getaddrinfo of libSystem on a helper thread, with
     // the split DNS of a VPN and mDNS (sys_darwin_dns.zig).
     if (comptime builtin.os.tag.isDarwin()) if (root.dns_servers == null) {
+        if (filter) |f| if (!f.ok(f.ctx, host)) return null;
         const r = try @import("sys_darwin_dns.zig").systemLookup(it.alloc(), host, root.dns_timeout_ms, found);
         if (r == .timeout) return it.failCode("POSIX ETIMEDOUT {connection timed out}", "couldn't open socket: the DNS lookup of \"{s}\" timed out", .{host});
-        return;
+        return host;
     };
-    var system: dns.Servers = .{};
-    const servers = root.dns_servers orelse blk: {
-        dns.systemServers(&system);
-        break :blk system.slice();
-    };
-    const r = dns.lookup(it.alloc(), servers, host, root.dns_timeout_ms, found) catch |e| switch (e) {
+    // The servers of the embedder come with no search list.
+    var conf: dns.Config = .{};
+    if (root.dns_servers) |list| {
+        for (list[0..@min(list.len, dns.max_servers)]) |addr| conf.servers.items[conf.servers.len] = addr;
+        conf.servers.len = @min(list.len, dns.max_servers);
+    } else dns.systemConfig(&conf);
+    const r = dns.search(it.alloc(), &conf, host, root.dns_timeout_ms, filter, found) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
-        error.BadName => return,
+        error.BadName => return host,
     };
-    if (r == .timeout) return it.failCode("POSIX ETIMEDOUT {connection timed out}", "couldn't open socket: the DNS lookup of \"{s}\" timed out", .{host});
+    if (r.refused) return null;
+    if (r.result == .timeout) return it.failCode("POSIX ETIMEDOUT {connection timed out}", "couldn't open socket: the DNS lookup of \"{s}\" timed out", .{host});
+    if (r.result != .found or found.items.len == 0) return host;
+    return try it.alloc().dupe(u8, r.name.slice());
 }
 
 /// Checks that the network policy allows a connection to `host` and
