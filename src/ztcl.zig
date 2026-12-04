@@ -281,6 +281,7 @@ test {
     _ = caphint;
     _ = shell;
     _ = scriptallow;
+    _ = @import("builtinens.zig");
     _ = consent;
     _ = @import("tui/screen.zig");
     _ = @import("tui/app.zig");

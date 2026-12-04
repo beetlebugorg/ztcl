@@ -47,7 +47,6 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
         .{ "trace", trace.cmdTrace },    .{ "unknown", ns.cmdUnknown },
     };
     inline for (table) |t| try it.register(t[0], t[1]);
-    inline for (comptime std.meta.fieldNames(StringSub)) |s| try it.register("tcl::string::" ++ s, stringSubCmd(s));
     if (comptime features.on("binary")) try it.register("binary", more.cmdBinary);
     if (comptime features.on("regexp")) {
         try it.register("regexp", regex.cmdRegexp);
@@ -1704,7 +1703,6 @@ pub const cmdString = stringcmd.cmdString;
 const siteSub = stringcmd.siteSub;
 const noteSub = stringcmd.noteSub;
 const StringSub = stringcmd.StringSub;
-const stringSubCmd = stringcmd.stringSubCmd;
 
 // ---- info, puts, array ----
 
@@ -1941,6 +1939,9 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (idx) |i| return .{ .int = @intFromBool(cell.v == .arr and cell.v.arr.contains(i)) };
         return .{ .int = @intFromBool(cell.exists()) };
     } else if (which == .commands or which == .procs) {
+        // A list of a namespace of the maps of the built-in ensembles has
+        // their commands, such as ::tcl::dict::get.
+        if (which == .commands and !it.ens_made and @import("builtinens.zig").wanted(it, pattern orelse "")) try @import("builtinens.zig").make(it);
         var out: std.ArrayList(Value) = .empty;
         const only_procs = which == .procs;
         // A qualified pattern lists one namespace with full names. A

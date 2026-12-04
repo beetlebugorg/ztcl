@@ -22,6 +22,7 @@ const Allocator = std.mem.Allocator;
 const value = @import("value.zig");
 const expr = @import("expr.zig");
 const cmds = @import("cmds.zig");
+const builtinens = @import("builtinens.zig");
 const vm = @import("vm.zig");
 const aot = @import("wasm_aot/rt.zig");
 const jit_mod = @import("jit.zig");
@@ -1091,6 +1092,11 @@ pub const Interp = struct {
     events: ?*@import("event.zig").State = null,
     /// The network policy of `socket`. The embedder sets it.
     net: @import("sock.zig").Policy = .loopback,
+    /// The native function of each base of the built-in ensembles that
+    /// the interpreter registered (`builtinens.bases`), and whether the
+    /// commands of their maps are made (`builtinens.make`).
+    ens_base: [builtinens.bases.len]?NativeFn = @splat(null),
+    ens_made: bool = false,
     /// The name servers of the DNS client of `socket` (`dns.zig`), with
     /// their ports. Null: the servers of the system. The embedder sets
     /// it on the root interpreter; a script cannot change it.
@@ -2084,6 +2090,8 @@ pub const Interp = struct {
     }
 
     pub fn register(it: *Interp, name: []const u8, f: NativeFn) Allocator.Error!void {
+        // The native command of a built-in ensemble of Tcl.
+        if (builtinens.baseIndex(name)) |i| it.ens_base[i] = f;
         const c = try it.alloc().create(Command);
         c.* = .{ .name = name, .impl = .{ .native = f } };
         try it.commands.put(it.alloc(), name, c);
@@ -2939,7 +2947,8 @@ pub const Interp = struct {
     pub fn commandKey(it: *Interp, name: []const u8) ?[]const u8 {
         if (name.len >= 2 and name[0] == ':' and name[1] == ':') {
             const full = std.mem.trimStart(u8, name, ":");
-            return if (it.commands.getKey(full)) |k| k else null;
+            if (it.commands.getKey(full)) |k| return k;
+            return it.builtinTarget(name);
         }
         if (it.ns.len > 0) {
             var buf: [256]u8 = undefined;
@@ -2956,7 +2965,17 @@ pub const Interp = struct {
                 }
             }
         }
-        return if (it.commands.getKey(name)) |k| k else null;
+        if (it.commands.getKey(name)) |k| return k;
+        return it.builtinTarget(name);
+    }
+
+    /// The commands of the maps of the built-in ensembles, such as
+    /// ::tcl::dict::get, come at the first miss of such a name
+    /// (`builtinens.zig`).
+    fn builtinTarget(it: *Interp, name: []const u8) ?[]const u8 {
+        if (it.ens_made or !builtinens.wanted(it, name)) return null;
+        builtinens.make(it) catch return null;
+        return it.commandKey(name);
     }
 
     /// The one copy of a namespace name. Adds the namespace and its

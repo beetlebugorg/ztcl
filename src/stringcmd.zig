@@ -1,8 +1,8 @@
 //! The command `string` and its subcommands, from `cmds.zig`: the
 //! byte and character indexes of a text, the counts of the units of
 //! work of a long text (`Meter`, `chargeWork`), the glob matcher of
-//! `string match` (`globMatch`), and the `::tcl::string::NAME` commands
-//! of Tcl 9.1 (`stringSubCmd`). `cmds.zig` names each public declaration
+//! `string match` (`globMatch`). The commands `::tcl::string::NAME` are
+//! in `builtinens.zig`. `cmds.zig` names each public declaration
 //! of this file, so the other files keep their `cmds.X` names.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -349,26 +349,6 @@ fn siteLit(c: *const Cmd, argv: []const Value) bool {
 
 /// The subcommands of `string`.
 pub const StringSub = enum { bytelength, length, index, insert, range, equal, compare, first, last, map, tolower, toupper, totitle, trim, trimleft, trimright, repeat, is, match, reverse, cat, replace, wordstart, wordend };
-
-/// The command `::tcl::string::SUB`: `string SUB` with the same
-/// arguments. In Tcl, `string` is an ensemble of these commands, and a
-/// script can call one of them by its full name.
-pub fn stringSubCmd(comptime sub: []const u8) interp.NativeFn {
-    return struct {
-        fn f(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-            return stringSub(it, argv, sub);
-        }
-    }.f;
-}
-
-/// The body of each command of `stringSubCmd`, one copy for all of them.
-noinline fn stringSub(it: *Interp, argv: []const Value, sub: []const u8) Error!Value {
-    const full = try it.alloc().alloc(Value, argv.len + 1);
-    full[0] = .{ .str = "string" };
-    full[1] = .{ .str = sub };
-    @memcpy(full[2..], argv[1..]);
-    return cmdString(it, full, null);
-}
 
 pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("string subcommand ?arg ...?");
