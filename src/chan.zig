@@ -1076,7 +1076,7 @@ pub fn cmdFileevent(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const ev = try it.str(argv[2]);
     // A unique prefix names the event, as in Tcl: `fileevent $f read`.
     const readable = ev.len > 0 and std.mem.startsWith(u8, "readable", ev);
-    if (!readable and !(ev.len > 0 and std.mem.startsWith(u8, "writable", ev))) return it.failCode("TCL LOOKUP INDEX {event name}", "bad event name \"{s}\": must be readable or writable", .{ev});
+    if (!readable and !(ev.len > 0 and std.mem.startsWith(u8, "writable", ev))) return it.failWord("TCL LOOKUP INDEX {event name}", ev, "bad event name \"{s}\": must be readable or writable", .{ev});
     const c = try find(it, argv[1]);
     if (c.ext != null) return extCall(it, c, "fileevent", argv[2..]);
     if (readable and !c.readable) return it.fail("channel is not readable", .{});

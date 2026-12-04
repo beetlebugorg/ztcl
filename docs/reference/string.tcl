@@ -313,7 +313,8 @@ command string {
             example {string compare -length 2 abc abd} 0
             example {string compare -length -1 abc abd} -1
             example {string compare -nocase -length 2 ABx abY} 0
-            error {string compare -length x abc abd} {expected integer but got "x"} {TCL VALUE NUMBER}
+            error {string compare -length x abc abd} {expected integer but got "x"} {TCL VALUE NUMBER} -tcl 9.1
+            error {string compare -length x abc abd} {expected integer but got "x"} {TCL VALUE INTEGER} -tcl 8.6
         }
     }
 
@@ -359,7 +360,8 @@ command string {
             example {string equal -length 2 abc abd} 1
             example {string equal -length 0 a b} 1
             example {string equal -length -1 abc abd} 0
-            error {string equal -length x a b} {expected integer but got "x"} {TCL VALUE NUMBER}
+            error {string equal -length x a b} {expected integer but got "x"} {TCL VALUE NUMBER} -tcl 9.1
+            error {string equal -length x a b} {expected integer but got "x"} {TCL VALUE INTEGER} -tcl 8.6
         }
     }
 
@@ -463,7 +465,8 @@ command string {
         example {string repeat ab 3} ababab
         example {string repeat ab 0} {}
         example {string repeat ab -1} {}
-        error {string repeat ab x} {expected integer but got "x"} {TCL VALUE NUMBER}
+        error {string repeat ab x} {expected integer but got "x"} {TCL VALUE NUMBER} -tcl 9.1
+        error {string repeat ab x} {expected integer but got "x"} {TCL VALUE INTEGER} -tcl 8.6
         error {string repeat a} {wrong # args: should be "string repeat string count"} {TCL WRONGARGS}
     }
 

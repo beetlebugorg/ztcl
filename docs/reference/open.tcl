@@ -61,7 +61,8 @@ command open {
     error {open notes.txt rw} {illegal access mode "rw"} NONE
     error {open notes.txt {RDONLY BOGUS}} {invalid access mode "BOGUS": must be APPEND, BINARY, CREAT, EXCL, NOCTTY, NONBLOCK, RDONLY, RDWR, TRUNC, or WRONLY} {TCL LOOKUP INDEX flag}
     error {open notes.txt APPEND} {access mode must include either RDONLY, WRONLY, or RDWR} NONE
-    error {open notes.txt w abc} {expected integer but got "abc"} {TCL VALUE NUMBER}
+    error {open notes.txt w abc} {expected integer but got "abc"} {TCL VALUE NUMBER} -tcl 9.1
+    error {open notes.txt w abc} {expected integer but got "abc"} {TCL VALUE INTEGER} -tcl 8.6
     error {open "|echo hi"} {couldn't open "|echo hi": command pipelines are not available} NONE -note {The runner of this page has no capability exec.}
     error {open} {wrong # args: should be "open fileName ?access? ?permissions?"} {TCL WRONGARGS}
 }

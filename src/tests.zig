@@ -6017,11 +6017,11 @@ test "fileevent names an event by a unique prefix, as in Tcl" {
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.event));
-    try std.testing.expectEqualStrings("{set x 1} {} 1 {bad event name \"\": must be readable or writable}", try it.str(try it.eval(
+    try std.testing.expectEqualStrings("{set x 1} {} 1 {bad event name \"\": must be readable or writable} {TCL LOOKUP INDEX {event name} {}}", try it.str(try it.eval(
         \\lassign [chan pipe] r w
         \\fileevent $r read {set x 1}
         \\fileevent $w w {}
-        \\set out [list [fileevent $r readable] [fileevent $w writable] [catch {fileevent $r {}} m] $m]
+        \\set out [list [fileevent $r readable] [fileevent $w writable] [catch {fileevent $r {}} m o] $m [dict get $o -errorcode]]
         \\close $r; close $w
         \\set out
     )));

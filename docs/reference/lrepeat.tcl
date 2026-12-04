@@ -25,5 +25,6 @@ command lrepeat {
     example {lrepeat 2 {a b}} {{a b} {a b}}
     example {lrepeat 0 a} {}
     error {lrepeat -1 a} {bad count "-1": must be integer >= 0} {TCL OPERATION LREPEAT NEGARG}
-    error {lrepeat x a} {expected integer but got "x"} {TCL VALUE NUMBER}
+    error {lrepeat x a} {expected integer but got "x"} {TCL VALUE NUMBER} -tcl 9.1
+    error {lrepeat x a} {expected integer but got "x"} {TCL VALUE INTEGER} -tcl 8.6
 }

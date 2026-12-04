@@ -909,6 +909,6 @@ command chan {
             chan close $f
             set r
         } {set x 1}
-        error {chan event stdin bogus} {bad event name "bogus": must be readable or writable} {TCL LOOKUP INDEX {event name}}
+        error {chan event stdin bogus} {bad event name "bogus": must be readable or writable} {TCL LOOKUP INDEX {event name} bogus}
     }
 }

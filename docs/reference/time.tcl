@@ -36,6 +36,7 @@ command time {
     example {time {set a 1} 0} {0 microseconds per iteration}
     example {time {set a 1} -5} {0 microseconds per iteration}
     error {time} {wrong # args: should be "time command ?count?"} {TCL WRONGARGS}
-    error {time {set a 1} x} {expected integer but got "x"} {TCL VALUE NUMBER}
+    error {time {set a 1} x} {expected integer but got "x"} {TCL VALUE NUMBER} -tcl 9.1
+    error {time {set a 1} x} {expected integer but got "x"} {TCL VALUE INTEGER} -tcl 8.6
     error {time {error boom}} boom NONE
 }

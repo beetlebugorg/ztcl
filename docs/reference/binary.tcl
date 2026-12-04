@@ -190,7 +190,8 @@ command binary {
             example {binary encode uuencode -maxlen 9 xxxxxxxxxx} "&>'AX>'AX\n\$>'AX>`\n" -note {A line of 9 characters holds 6 bytes.}
             example {binary encode base64 -maxlen 4 hello} "aGVs\nbG8="
             example {binary encode base64 -maxlen 0 hello} aGVsbG8=
-            error {binary encode base64 -maxlen x x} {expected integer but got "x"} {TCL VALUE NUMBER}
+            error {binary encode base64 -maxlen x x} {expected integer but got "x"} {TCL VALUE NUMBER} -tcl 9.1
+            error {binary encode base64 -maxlen x x} {expected integer but got "x"} {TCL VALUE INTEGER} -tcl 8.6
             error {binary encode base64 -maxlen -1 x} {line length out of range} NONE
             error {binary encode uuencode -maxlen 1 x} {line length out of range} NONE
         }

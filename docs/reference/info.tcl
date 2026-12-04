@@ -312,7 +312,8 @@ command info {
         example {proc f {} {info level 1}; proc g {x} {f}; g 7} {g 7}
         error {info level 1} {bad level "1"} NONE
         error {info level 0} {bad level "0"} NONE
-        error {info level a} {expected integer but got "a"} {TCL VALUE NUMBER}
+        error {info level a} {expected integer but got "a"} {TCL VALUE NUMBER} -tcl 9.1
+        error {info level a} {expected integer but got "a"} {TCL VALUE INTEGER} -tcl 8.6
         error {info level 1 2} {wrong # args: should be "info level ?number?"} {TCL WRONGARGS}
     }
 
@@ -359,7 +360,8 @@ command info {
         } m
         error {info frame 99} {bad level "99"} {TCL LOOKUP LEVEL 99}
         error {info frame -99} {bad level "-99"} {TCL LOOKUP LEVEL -99}
-        error {info frame a} {expected integer but got "a"} {TCL VALUE NUMBER}
+        error {info frame a} {expected integer but got "a"} {TCL VALUE NUMBER} -tcl 9.1
+        error {info frame a} {expected integer but got "a"} {TCL VALUE INTEGER} -tcl 8.6
         error {info frame 1 2} {wrong # args: should be "info frame ?number?"} {TCL WRONGARGS}
         difference {A backslash-newline in a braced word makes the lines after it in that word one line lower than in Tcl. This is true of a proc body and of a script of `if` or another command.}
         difference {A script that runs a second time is bytecode, and then the commands of it that ztcl compiles into its code add no level, also where Tcl adds one, such as `foreach` outside a proc.}

@@ -519,7 +519,8 @@ command interp {
         example {interp recursionlimit $c 20} 20
         example {interp eval $c {proc f {n} {f [incr n]}; catch {f 0} m; set m}} {too many nested evaluations (infinite loop?)}
         error {interp recursionlimit $c 0} {recursion limit must be > 0} NONE
-        error {interp recursionlimit $c x} {expected integer but got "x"} {TCL VALUE NUMBER}
+        error {interp recursionlimit $c x} {expected integer but got "x"} {TCL VALUE NUMBER} -tcl 9.1
+        error {interp recursionlimit $c x} {expected integer but got "x"} {TCL VALUE INTEGER} -tcl 8.6
         error {interp recursionlimit $c 700} {the recursion limit of this interpreter is 600} NONE -note {A child cannot go deeper than its parent.}
         error {interp recursionlimit $c 5 6} {wrong # args: should be "interp recursionlimit path ?newlimit?"} {TCL WRONGARGS}
     }

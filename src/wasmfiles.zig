@@ -688,7 +688,7 @@ pub fn Commands(comptime stateOf: fn (*Interp) *State, comptime gpa: std.mem.All
             const ev = try it.str(argv[2]);
             // A unique prefix names the event, as in Tcl: `fileevent $f read`.
             const reading = ev.len > 0 and std.mem.startsWith(u8, "readable", ev);
-            if (!reading and !(ev.len > 0 and std.mem.startsWith(u8, "writable", ev))) return it.failCode("TCL LOOKUP INDEX {event name}", "bad event name \"{s}\": must be readable or writable", .{ev});
+            if (!reading and !(ev.len > 0 and std.mem.startsWith(u8, "writable", ev))) return it.failWord("TCL LOOKUP INDEX {event name}", ev, "bad event name \"{s}\": must be readable or writable", .{ev});
             const c = try find(it, argv[1]);
             if (reading and !c.readable) return it.fail("channel is not readable", .{});
             if (!reading and !c.writable) return it.fail("channel is not writable", .{});
