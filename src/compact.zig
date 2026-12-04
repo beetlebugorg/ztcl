@@ -372,6 +372,16 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
         try c.text(@constCast(gop.key_ptr));
     }
 
+    var import_from: @TypeOf(it.import_from) = .empty;
+    try import_from.ensureTotalCapacity(a, it.import_from.count());
+    var iit = it.import_from.iterator();
+    while (iit.next()) |e| {
+        const gop = import_from.getOrPutAssumeCapacity(e.key_ptr.*);
+        gop.value_ptr.* = e.value_ptr.*;
+        try c.text(@constCast(gop.key_ptr));
+        try c.text(gop.value_ptr);
+    }
+
     // The execution hooks stay: the package that made a hook still has it.
     var hooks: @TypeOf(it.exec_hooks) = .empty;
     try hooks.ensureTotalCapacity(a, it.exec_hooks.items.len);
@@ -423,6 +433,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     it.last_during = null;
     it.last_info = Value.empty;
     it.ns_unknown = ns_unknown;
+    it.import_from = import_from;
     it.exec_hooks = hooks;
     it.searches = .empty;
     it.var_traces = c.elem_links;
