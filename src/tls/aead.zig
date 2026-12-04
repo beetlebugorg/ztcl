@@ -11,8 +11,10 @@
 //! `std.crypto`.
 //!
 //! The check is at compile time too: each feature of the module past
-//! the target of this file has a CPUID bit in `x86_bits` or an entry in
-//! `arm_extra`, or the build fails.
+//! the target of this file needs a CPUID bit in `x86_bits` or an entry
+//! in `arm_extra`. A feature with neither, such as one of a new CPU
+//! model, has no check at run time, so the module is never called and
+//! each key uses `std.crypto` (ztcl#1457). The build does not fail.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -78,8 +80,8 @@ const x86_bits = [_]Bit{
 };
 
 /// The features of module `m` that the target of this file does not
-/// have. Each one has an entry in `x86_bits`.
-fn extraX86(comptime m: std.Target.Cpu.Feature.Set) []const Bit {
+/// have, or null when one of them has no entry in `x86_bits`.
+fn extraX86(comptime m: std.Target.Cpu.Feature.Set) ?[]const Bit {
     comptime {
         @setEvalBranchQuota(100_000);
         var out: []const Bit = &.{};
@@ -89,7 +91,7 @@ fn extraX86(comptime m: std.Target.Cpu.Feature.Set) []const Bit {
             if (!m.isEnabled(i) or here.isEnabled(i)) continue;
             const b = for (x86_bits) |b| {
                 if (b.f == f) break b;
-            } else @compileError("src/crypto has the x86 feature " ++ @tagName(f) ++ " with no CPUID bit in aead.zig");
+            } else return null;
             out = out ++ &[_]Bit{b};
         }
         return out;
@@ -150,7 +152,9 @@ fn hasX86(comptime bits: []const Bit) bool {
 /// target. `aes` is AES and PMULL (FEAT_AES and FEAT_PMULL).
 const arm_extra = [_]std.Target.aarch64.Feature{.aes};
 
-fn extraArm(comptime m: std.Target.Cpu.Feature.Set) usize {
+/// The count of the features of module `m` that the target of this
+/// file does not have, or null when one is not in `arm_extra`.
+fn extraArm(comptime m: std.Target.Cpu.Feature.Set) ?usize {
     comptime {
         @setEvalBranchQuota(100_000);
         var n: usize = 0;
@@ -158,8 +162,7 @@ fn extraArm(comptime m: std.Target.Cpu.Feature.Set) usize {
         for (std.enums.values(std.Target.aarch64.Feature)) |f| {
             const i = @backingInt(f);
             if (!m.isEnabled(i) or here.isEnabled(i)) continue;
-            if (std.mem.indexOfScalar(std.Target.aarch64.Feature, &arm_extra, f) == null)
-                @compileError("src/crypto has the aarch64 feature " ++ @tagName(f) ++ " with no check in aead.zig");
+            if (std.mem.indexOfScalar(std.Target.aarch64.Feature, &arm_extra, f) == null) return null;
             n += 1;
         }
         return n;
@@ -184,11 +187,13 @@ extern "kernel32" fn IsProcessorFeaturePresent(feature: u32) callconv(.winapi) i
 
 fn detect() Impl {
     if (kx.enabled and builtin.cpu.arch == .x86_64) {
-        if (comptime extraX86(kx.features).len == 0) return .x86_avx2;
-        if (hasX86(comptime extraX86(kx.features))) return .x86_avx2;
+        const extra = comptime extraX86(kx.features) orelse return .soft;
+        if (comptime extra.len == 0) return .x86_avx2;
+        if (hasX86(extra)) return .x86_avx2;
     }
     if (ka.enabled and builtin.cpu.arch == .aarch64) {
-        if (comptime extraArm(ka.features) == 0) return .arm_aes;
+        const extra = comptime extraArm(ka.features) orelse return .soft;
+        if (comptime extra == 0) return .arm_aes;
         if (hasArmAes()) return .arm_aes;
     }
     return .soft;
@@ -404,4 +409,15 @@ test "the code for this CPU matches std.crypto" {
             }
         }
     }
+}
+
+test "a module feature with no CPUID bit turns the module off and does not fail the build" {
+    if (builtin.cpu.arch != .x86_64) return error.SkipZigTest;
+    const F = std.Target.x86.Feature;
+    // ztcl#1457: a CPU model of graniterapids had amx_fp16.
+    if (comptime builtin.cpu.features.isEnabled(@backingInt(F.amx_fp16))) return error.SkipZigTest;
+    const unknown = comptime extraX86(std.Target.x86.featureSet(&[_]F{ .avx2, .amx_fp16 }));
+    try std.testing.expect(unknown == null);
+    const known = comptime extraX86(std.Target.x86.featureSet(&[_]F{.avx2}));
+    try std.testing.expect(known != null);
 }
