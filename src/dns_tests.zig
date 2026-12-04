@@ -268,6 +268,59 @@ test "dns: the client reads A, AAAA, a CNAME chain, and a missing name" {
     try t.expectEqual(dns.Lookup.no_server, try dns.lookup(a, &.{}, "a.example.test", 300, &out));
 }
 
+fn suffixOk(_: *const anyopaque, name: []const u8) bool {
+    return std.mem.endsWith(u8, name, ".example.test");
+}
+
+test "dns: the search list of resolv.conf, its order, and its stops" {
+    if (!on) return error.SkipZigTest;
+    var s: Server = undefined;
+    s = .{ .fd = undefined, .addr = undefined };
+    try s.start();
+    defer s.end();
+    const a = t.allocator;
+    var out: std.ArrayList(sys.Addr) = .empty;
+    defer out.deinit(a);
+    var c: dns.Config = .{};
+    dns.parseResolvConf("search nothere.test example.test\n", &c);
+    c.servers.items[0] = s.addr;
+    c.servers.len = 1;
+    // "a.nothere.test" has no record, so the next search name answers.
+    var r = try dns.search(a, &c, "a", 2000, null, &out);
+    try t.expectEqual(dns.Lookup.found, r.result);
+    try t.expectEqualStrings("a.example.test", r.name.slice());
+    try t.expectEqual(@as(usize, 2), out.items.len);
+    // A missing name goes to the next candidate: the name itself, which
+    // has no record.
+    out.clearRetainingCapacity();
+    r = try dns.search(a, &c, "gone", 2000, null, &out);
+    try t.expectEqual(dns.Lookup.found, r.result);
+    try t.expectEqual(@as(usize, 0), out.items.len);
+    // A name with a dot at its end is only itself.
+    r = try dns.search(a, &c, "gone.example.test.", 2000, null, &out);
+    try t.expectEqual(dns.Lookup.no_name, r.result);
+    // A time out ends the search: the other candidates get no query.
+    c.wait_ms = 200;
+    c.attempts = 1;
+    const before = s.queries.load(.monotonic);
+    const meter = @import("meter.zig");
+    const begin = meter.monoNs();
+    r = try dns.search(a, &c, "slow.example.test", 5000, null, &out);
+    try t.expectEqual(dns.Lookup.timeout, r.result);
+    try t.expect(meter.monoNs() - begin < 2 * std.time.ns_per_s);
+    try t.expectEqual(before + 2, s.queries.load(.monotonic));
+    // The filter: a candidate that it refuses gets no query.
+    c.wait_ms = 2000;
+    const f: dns.Filter = .{ .ctx = &c, .ok = suffixOk };
+    const q0 = s.queries.load(.monotonic);
+    r = try dns.search(a, &c, "a", 2000, f, &out);
+    try t.expectEqualStrings("a.example.test", r.name.slice());
+    try t.expectEqual(q0 + 2, s.queries.load(.monotonic));
+    r = try dns.search(a, &c, "a.other.test.", 2000, f, &out);
+    try t.expect(r.refused);
+    try t.expectEqual(q0 + 2, s.queries.load(.monotonic));
+}
+
 test "dns: a truncated answer goes again over TCP" {
     if (!on) return error.SkipZigTest;
     var s: Server = undefined;

@@ -214,7 +214,7 @@ pub fn round(a: std.mem.Allocator, r: std.Random) !void {
     try check(a, junk[0..jl], id, question, qtype);
 
     // A resolv.conf text from random words.
-    const words = [_][]const u8{ "nameserver", " ", "\t", "\n", "\r", "#", ";", "1.2.3.4", "::1", "fe80::1%eth0", "search", "x", "300.1.1.1", "::ffff:1.2.3.4", "domain", "" };
+    const words = [_][]const u8{ "nameserver", " ", "\t", "\n", "\r", "#", ";", "1.2.3.4", "::1", "fe80::1%eth0", "search", "x", "300.1.1.1", "::ffff:1.2.3.4", "domain", "", "options", "ndots:3", "timeout:", "attempts:9", "rotate", "a.test.", "-" };
     var text: [400]u8 = undefined;
     var tl: usize = 0;
     while (tl + 16 < text.len and r.uintLessThan(u8, 40) != 0) {
@@ -242,10 +242,14 @@ pub fn round(a: std.mem.Allocator, r: std.Random) !void {
         if (!std.ascii.eqlIgnoreCase(back.slice(), trimmed)) return error.QueryName;
     } else |_| if (dns.validName(nb[0..nl])) return error.GoodNameRefused;
 
-    var servers: dns.Servers = .{};
-    dns.parseResolvConf(text[0..tl], &servers);
-    if (servers.len > dns.max_servers) return error.TooManyServers;
-    for (servers.slice()) |s| if (s.port != 53) return error.ServerPort;
+    var conf: dns.Config = .{};
+    dns.parseResolvConf(text[0..tl], &conf);
+    if (conf.servers.len > dns.max_servers) return error.TooManyServers;
+    if (conf.search_count > dns.max_search) return error.TooManySearchNames;
+    var names: [dns.max_search + 1]dns.NameBuf = undefined;
+    const n = dns.candidates(&conf, "host", &names);
+    for (names[0..n]) |*x| if (x.len > 255) return error.LongName;
+    for (conf.servers.slice()) |s| if (s.port != 53) return error.ServerPort;
 }
 
 /// `parseAnswer` and `readName` on a message that may be bad: each one
