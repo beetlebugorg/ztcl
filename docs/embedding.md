@@ -227,7 +227,7 @@ GitHub Pages cannot set headers. A service worker can add them, because the brow
 
 ## A root folder in memory
 
-A program with no file system of its own, such as a build for a web page (wasm32-freestanding), gives the interpreter a root folder in memory. The file commands and the file channels work in it as in a root folder of the host: a script sees `/`, and a `..` above the root is an error. `channels` gives `open`, and `file` gives `file`, `glob`, and `cd`. With no capability the interpreter has none of them.
+A program with no file system of its own, such as a build for a web page (wasm32-freestanding), gives the interpreter a root folder in memory. The file commands and the file channels work in it as in a root folder of the host: a script sees `/`, and a `..` above the root is an error. `channels` gives `open`, and `file` gives `file`, `glob`, and `cd`. With no capability the interpreter has none of them. On wasm32-freestanding, build ztcl with `-Dmemfs=true` (`b.dependency("ztcl", .{ .memfs = true })`): without it that target has no file and channel commands, and its wasm files stay small.
 
 ```zig
 const fs = try ztcl.memfs.mount(&it, .{ .ctx = store, .now = storeNow, .changed = storeChanged });
