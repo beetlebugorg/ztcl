@@ -155,6 +155,13 @@ command ztcl::tls {
         }
         returns {The name of the channel.}
         see {socket}
+        example {
+            thread::send $srv [list set ::reply [binary decode hex 15030300020228]]
+            set c [socket 127.0.0.1 $port]
+            catch {ztcl::tls import $c -servername a.example} msg
+            close $c
+            set msg
+        } {TLS error: the server sent the alert handshake_failure (40)} -note {A plain socket, then the handshake on it. The server of this page answers with an alert, so the handshake fails, and the script closes the channel.}
         error {ztcl::tls import nosuch -verify 0} {can not find channel named "nosuch"} {TCL LOOKUP CHANNEL}
         error {ztcl::tls import} {wrong # args: should be "ztcl::tls import channel ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean?"} {TCL WRONGARGS}
     }
@@ -166,6 +173,12 @@ command ztcl::tls {
             Gives a dict with the keys of `tls::status` of tcltls: `version` (`TLSv1.3`), `cipher` (such as `TLS_AES_128_GCM_SHA256`), `sbits` (the bits of the key of the suite), and `alpn` (the protocol of ALPN, or an empty string). For the certificate of the server it adds `subject` and `issuer` in the form of RFC 2253 (`CN=example.com,O=Example`), `notBefore` and `notAfter` in the form of OpenSSL (`Nov 27 07:24:16 2026 GMT`), `serialNumber` in hexadecimal, `sha1_hash` and `sha256_hash` of the DER, and `certificate` as PEM text.
         }
         returns {A dict.}
+        example {
+            set c [socket 127.0.0.1 $port]
+            catch {ztcl::tls status $c} msg opts
+            close $c
+            list $msg [dict get $opts -errorcode]
+        } {{channel "sock1" is not a TLS channel} {ZTCL TLS STATUS}} -note {A plain socket has no status of TLS. On a channel of `ztcl::tls socket`, the dict has the keys above, such as `version TLSv1.3`.}
         error {ztcl::tls status nosuch} {can not find channel named "nosuch"} {TCL LOOKUP CHANNEL}
         error {ztcl::tls status stdout} {channel "stdout" is not a TLS channel} {ZTCL TLS STATUS}
     }

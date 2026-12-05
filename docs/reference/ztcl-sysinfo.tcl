@@ -105,6 +105,10 @@ command ztcl::sysinfo {
             `ztcl::sysinfo::signal` is the same command.
         }
         returns {An empty string.}
+        example {
+            catch {ztcl::sysinfo signal 2147483647 CONT} msg opts
+            lrange [dict get $opts -errorcode] 0 1
+        } {POSIX ESRCH} -note {No process has the largest process id, so kill(2) finds none. A process that exists and that the user owns gets the signal, and the result is an empty string.}
         error {ztcl::sysinfo signal 0 TERM} {bad process id "0": must be a process id greater than 0} {ZTCL SYSINFO PID}
         error {ztcl::sysinfo signal 1 FOO} {bad signal "FOO": must be HUP, INT, QUIT, KILL, USR1, USR2, ALRM, TERM, CONT, STOP, TSTP, or WINCH} {ZTCL SYSINFO SIGNAL}
         error {ztcl::sysinfo signal 1} {wrong # args: should be "ztcl::sysinfo::signal pid name"} {TCL WRONGARGS}
@@ -123,6 +127,10 @@ command ztcl::sysinfo {
             `ztcl::sysinfo::nice` is the same command.
         }
         returns {An empty string.}
+        example {
+            catch {ztcl::sysinfo nice 2147483647 19} msg opts
+            lrange [dict get $opts -errorcode] 0 1
+        } {POSIX ESRCH} -note {No process has the largest process id, so setpriority(2) finds none. For a process of the user, a higher value works, and the result is an empty string.}
         error {ztcl::sysinfo nice 1 20} {bad nice value "20": must be from -20 to 19} {ZTCL SYSINFO NICE}
         error {ztcl::sysinfo nice -5 0} {bad process id "-5": must be a process id greater than 0} {ZTCL SYSINFO PID}
     }
