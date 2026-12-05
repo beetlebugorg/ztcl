@@ -332,12 +332,18 @@ const times = [];
 for (const [i, page] of pages.entries()) {
   const start = Date.now();
   for (const scheme of ["light", "dark"]) {
-    try {
-      await checkOne(page, scheme);
-    } catch (e) {
-      // One line: the first line of the error, with no stack.
-      note("timeout", String(e.message).split("\n")[0], page, scheme, "the page did not answer");
-      await send("Page.navigate", { url: "about:blank" }).catch(() => 0);
+    // A page can be between two documents when a check runs (the
+    // playground loads its wasm and then changes the page), so a failed
+    // page gets one more try before it is a fault.
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        await checkOne(page, scheme);
+        break;
+      } catch (e) {
+        await send("Page.navigate", { url: "about:blank" }).catch(() => 0);
+        // One line: the first line of the error, with no stack.
+        if (attempt === 2) note("timeout", String(e.message).split("\n")[0], page, scheme, "the page did not answer");
+      }
     }
   }
   times.push([Date.now() - start, page]);
