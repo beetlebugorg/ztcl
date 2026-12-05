@@ -96,10 +96,19 @@ child.stdio[4].on("data", (chunk) => {
   }
 });
 let session;
+// A call that gets no answer in 30 s fails, so one page that hangs
+// does not stop the check.
 const send = (method, params = {}) =>
-  new Promise((res) => {
+  new Promise((res, rej) => {
     const id = next++;
-    waiting.set(id, res);
+    const timer = setTimeout(() => {
+      waiting.delete(id);
+      rej(new Error(`${method}: no answer in 30 s`));
+    }, 30000);
+    waiting.set(id, (msg) => {
+      clearTimeout(timer);
+      res(msg);
+    });
     child.stdio[3].write(JSON.stringify({ id, method, params, ...(session ? { sessionId: session } : {}) }) + "\0");
   });
 const evalJS = async (expr) => {
@@ -244,12 +253,13 @@ const load = async (page) => {
     await pause(50);
     if ((await evalJS("document.readyState").catch(() => "")) === "complete") break;
   }
-  await evalJS("document.fonts.ready.then(() => 1)").catch(() => 0);
+  // The fonts, for at most 3 s: a font that never loads does not stop the page.
+  await evalJS("Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 3000))]).then(() => 1)").catch(() => 0);
 };
 
 const t0 = Date.now();
-for (const page of pages) {
-  for (const scheme of ["light", "dark"]) {
+const checkOne = async (page, scheme) => {
+  {
     await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }, { name: "prefers-reduced-motion", value: "reduce" }] });
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await load(page);
@@ -259,7 +269,7 @@ for (const page of pages) {
       if (scheme === "dark" && f.kind !== "contrast") continue;
       note(f.kind, f.key, page, scheme, f.detail);
     }
-    if (scheme === "dark") continue;
+    if (scheme === "dark") return;
     // The names of the controls, from the accessibility tree.
     const tree = await send("Accessibility.getFullAXTree");
     for (const n of tree.result?.nodes ?? []) {
@@ -296,9 +306,29 @@ for (const page of pages) {
     })()`);
     if (wide) note("reflow", wide.tag, page, "light", `${wide.right} px wide at 320`);
   }
-}
+};
 
-const FAIL = new Set(["contrast", "name", "lang", "alt"]);
+// Each page in each scheme. A page that hangs is a fault, and the check
+// goes on with the next one. A line on stderr every 100 pages shows the
+// progress, and the end names the slowest pages.
+const times = [];
+for (const [i, page] of pages.entries()) {
+  const start = Date.now();
+  for (const scheme of ["light", "dark"]) {
+    try {
+      await checkOne(page, scheme);
+    } catch (e) {
+      note("timeout", e.message, page, scheme, "the page did not answer");
+      await send("Page.navigate", { url: "about:blank" }).catch(() => 0);
+    }
+  }
+  times.push([Date.now() - start, page]);
+  if ((i + 1) % 100 === 0) console.error(`site-a11y: ${i + 1} of ${pages.length} pages, ${Math.round((Date.now() - t0) / 1000)} s`);
+}
+times.sort((a, b) => b[0] - a[0]);
+console.error(`site-a11y: the slowest pages: ${times.slice(0, 5).map(([ms, p]) => `/${p} ${(ms / 1000).toFixed(1)} s`).join(", ")}`);
+
+const FAIL = new Set(["contrast", "name", "lang", "alt", "timeout"]);
 const list = [...faults.values()].sort((a, b) => a.kind.localeCompare(b.kind) || b.pages.size - a.pages.size);
 let failed = 0;
 for (const f of list) {
