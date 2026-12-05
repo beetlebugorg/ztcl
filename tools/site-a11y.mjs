@@ -28,6 +28,7 @@
 // writes on fd 4 (--remote-debugging-pipe). Each message ends with a
 // zero byte.
 //
+// ztcl and ztk have the same copy of this file: a change goes to both.
 // SPDX-License-Identifier: BSD-2-Clause
 import { spawn } from "node:child_process";
 import fs from "node:fs";
