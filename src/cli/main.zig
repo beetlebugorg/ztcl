@@ -881,6 +881,10 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     // ZTCL_JIT_STATS gives the line of `--jit-stats` at exit, for
     // tools/aot-build.sh. A script cannot read the counts.
     if (h.env("ZTCL_JIT_STATS") != null) jit_stats = true;
+    // ZTCL_REPORT gives the line of `--report` at exit, so a check can
+    // compare the compute units and the memory count of two programs
+    // (tools/llvm-aot-agree.sh).
+    if (h.env("ZTCL_REPORT") != null) report_on = true;
     // The table of `ztcl build --aot`. A table of another runtime or of
     // another layout gives no AOT code, and the program runs with the
     // interpreter and the JIT of the manifest.

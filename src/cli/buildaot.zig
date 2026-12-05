@@ -100,6 +100,143 @@ pub fn compile(a: Allocator, gpa: Allocator, bin: []u8, record: []const u8, tcl:
     return .{ .table = table, .funcs = funcs.items.len, .procs = procs, .code_len = at, .region_len = buf.len };
 }
 
+/// The code generator of `compileAny`.
+pub const Backend = enum { tier1, llvm, llvm_tbaa };
+
+/// `compileLlvm` for an LLVM backend in a build with `-Dllvm-aot`, else
+/// `compile`.
+pub fn compileAny(a: Allocator, gpa: Allocator, io: std.Io, backend: Backend, bin: []u8, record: []const u8, tcl: interp.TclVersion, scripts: []const Script) (Error || error{LlvmFailed})!Result {
+    const options = @import("build_options");
+    if (comptime @hasDecl(options, "llvm_aot") and options.llvm_aot) if (backend != .tier1) return compileLlvm(a, gpa, io, backend == .llvm_tbaa, bin, record, tcl, scripts);
+    return compile(a, gpa, bin, record, tcl, scripts);
+}
+
+/// `compile` through LLVM (`-Dllvm-aot`, a spike): the procs go to one
+/// module of LLVM IR (`jit/llvm_ir.zig`), `zig cc -O2 -c` makes an ELF
+/// object of it, and the section `.text` of the object goes into the
+/// region. The object must have no relocation of `.text`: the code
+/// reaches each other place through the context. Each entry of a
+/// function is its offset 0. With `tbaa`, each load and store has an
+/// access tag of the type-based alias analysis of LLVM. The files stay in `.ztcl-llvm-aot/` of the
+/// current folder. Only x86-64 Linux has this form.
+pub fn compileLlvm(a: Allocator, gpa: Allocator, io: std.Io, tbaa: bool, bin: []u8, record: []const u8, tcl: interp.TclVersion, scripts: []const Script) (Error || error{LlvmFailed})!Result {
+    const llvm_ir = @import("../jit/llvm_ir.zig");
+    const verify = @import("../jit/verify.zig");
+    const elf = std.elf;
+    const region = try aotregion.find(bin);
+    const l = layout.decode(record) orelse return error.BadLayout;
+    var it: Interp = undefined;
+    try it.init(gpa);
+    defer it.deinit();
+    it.disableJit();
+    it.setTclVersion(tcl) catch {};
+
+    const Item = struct { hash: u64, code: *vm.Code, entries: []u32 = &.{} };
+    var items: std.ArrayList(Item) = .empty;
+    var procs: usize = 0;
+    for (scripts) |s| {
+        const parsed = it.compile(try it.alloc().dupe(u8, s.text)) catch continue;
+        for (parsed.cmds) |*cmd| {
+            const code = procCode(&it, cmd) orelse continue;
+            procs += 1;
+            const h = aot.codeHash(code);
+            for (items.items) |x| {
+                if (x.hash == h) break;
+            } else try items.append(a, .{ .hash = h, .code = code });
+        }
+    }
+    std.mem.sortUnstable(Item, items.items, {}, struct {
+        fn less(_: void, x: Item, y: Item) bool {
+            return x.hash < y.hash;
+        }
+    }.less);
+
+    var ir: std.Io.Writer.Allocating = .init(a);
+    llvm_ir.header(&ir.writer) catch return error.OutOfMemory;
+    var names: std.ArrayList(?[]const u8) = .empty;
+    for (items.items) |*x| {
+        var info = (try verify.verify(a, x.code)) orelse {
+            try names.append(a, null);
+            continue;
+        };
+        defer info.deinit(a);
+        const name = try std.fmt.allocPrint(a, "ztcl_aot_{x:0>16}", .{x.hash});
+        const mark = ir.writer.end;
+        llvm_ir.function(a, &ir.writer, name, x.code, &info, l, tbaa) catch |e| switch (e) {
+            error.OutOfMemory, error.WriteFailed => return error.OutOfMemory,
+            error.Layout => {
+                ir.writer.end = mark;
+                try names.append(a, null);
+                continue;
+            },
+        };
+        x.entries = try a.alloc(u32, x.code.ins.len);
+        for (x.entries, info.reachable) |*en, r| en.* = if (r) 0 else std.math.maxInt(u32);
+        try names.append(a, name);
+    }
+    const dir = ".ztcl-llvm-aot";
+    const cwd = std.Io.Dir.cwd();
+    cwd.createDirPath(io, dir) catch return error.LlvmFailed;
+    cwd.writeFile(io, .{ .sub_path = dir ++ "/aot.ll", .data = ir.written() }) catch return error.LlvmFailed;
+    const r = std.process.run(a, io, .{
+        .argv = &.{ "zig", "cc", "-target", "x86_64-linux", "-mcpu=baseline", "-O2", "-fno-asynchronous-unwind-tables", "-fno-unwind-tables", "-Wno-override-module", "-c", dir ++ "/aot.ll", "-o", dir ++ "/aot.o" },
+        .stderr_limit = .limited(16 << 20),
+        .stdout_limit = .limited(16 << 20),
+    }) catch return error.LlvmFailed;
+    if (r.term != .exited or r.term.exited != 0) {
+        std.debug.print("{s}", .{r.stderr});
+        return error.LlvmFailed;
+    }
+    const obj = cwd.readFileAlloc(io, dir ++ "/aot.o", a, .limited(64 << 20)) catch return error.LlvmFailed;
+
+    // The ELF object: the section `.text`, no relocation of it, and the
+    // symbol of each function.
+    if (obj.len < @sizeOf(elf.Elf64_Ehdr)) return error.LlvmFailed;
+    const eh = std.mem.bytesToValue(elf.Elf64_Ehdr, obj[0..@sizeOf(elf.Elf64_Ehdr)]);
+    const shdrs = try a.alloc(elf.Elf64_Shdr, eh.e_shnum);
+    for (shdrs, 0..) |*sh, k| {
+        const at = eh.e_shoff + k * eh.e_shentsize;
+        sh.* = std.mem.bytesToValue(elf.Elf64_Shdr, obj[at..][0..@sizeOf(elf.Elf64_Shdr)]);
+    }
+    const strtab = obj[shdrs[eh.e_shstrndx].sh_offset..];
+    var text_ix: ?usize = null;
+    for (shdrs, 0..) |sh, k| {
+        if (std.mem.eql(u8, std.mem.sliceTo(strtab[sh.sh_name..], 0), ".text")) text_ix = k;
+    }
+    const ti = text_ix orelse return error.LlvmFailed;
+    for (shdrs) |sh| {
+        if ((sh.sh_type == elf.SHT_RELA or sh.sh_type == elf.SHT_REL) and sh.sh_info == ti) {
+            std.debug.print("llvm aot: the object has relocations of .text\n", .{});
+            return error.LlvmFailed;
+        }
+    }
+    const text = obj[shdrs[ti].sh_offset..][0..shdrs[ti].sh_size];
+    if (text.len > region.len) return .{ .table = null, .funcs = 0, .procs = procs, .code_len = text.len, .region_len = region.len };
+    var funcs: std.ArrayList(aot.Func) = .empty;
+    for (shdrs) |sh| {
+        if (sh.sh_type != elf.SHT_SYMTAB) continue;
+        const names_of = obj[shdrs[sh.sh_link].sh_offset..];
+        const syms = sh.sh_size / @sizeOf(elf.Elf64_Sym);
+        for (items.items, names.items) |x, nm| {
+            const want = nm orelse continue;
+            for (0..syms) |k| {
+                const at = sh.sh_offset + k * @sizeOf(elf.Elf64_Sym);
+                const sym = std.mem.bytesToValue(elf.Elf64_Sym, obj[at..][0..@sizeOf(elf.Elf64_Sym)]);
+                if (sym.st_shndx != ti) continue;
+                if (!std.mem.eql(u8, std.mem.sliceTo(names_of[sym.st_name..], 0), want)) continue;
+                try funcs.append(a, .{ .hash = x.hash, .off = @intCast(sym.st_value), .len = @intCast(sym.st_size), .entries = x.entries });
+                break;
+            }
+        }
+    }
+    const buf = try a.dupe(u8, bin[region.off..][0..region.len]);
+    @memcpy(buf[0..text.len], text);
+    @memcpy(bin[region.off..][0..region.len], buf);
+    const sum = std.hash.Wyhash.hash(0, buf[0..text.len]);
+    const table = try aot.writeTable(a, record, @intCast(text.len), sum, funcs.items);
+    return .{ .table = table, .funcs = funcs.items.len, .procs = procs, .code_len = text.len, .region_len = buf.len };
+}
+
 /// The bytecode of the proc of `cmd` when it is a `proc` command with
 /// four literal words that runs with no error, or null.
 fn procCode(it: *Interp, cmd: *const interp.Cmd) ?*vm.Code {

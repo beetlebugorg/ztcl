@@ -103,6 +103,13 @@ pub fn build(b: *std.Build) void {
     const aot_region = b.option(bool, "aot-region", "Add the code region of ztcl build --aot to the runner") orelse false;
     gc_options.addOption(bool, "aot_region", aot_region);
     lib_options.addOption(bool, "aot_region", aot_region);
+    // `-Dllvm-aot` makes `ztcl build --aot` write LLVM IR for the procs
+    // and compile it with `zig cc` (src/jit/llvm_ir.zig). A spike: off by
+    // default. Code reads it with `@hasDecl`, so other option sets need
+    // no copy.
+    const llvm_aot = b.option(bool, "llvm-aot", "Compile the code of ztcl build --aot through LLVM IR and zig cc (spike)") orelse false;
+    gc_options.addOption(bool, "llvm_aot", llvm_aot);
+    lib_options.addOption(bool, "llvm_aot", llvm_aot);
     // The built-in modules: `-Dbatteries` gives the preset, and
     // `-Dmod-NAME` puts one module in or leaves it out after the preset.
     const batteries = b.option(Batteries, "batteries", "The modules: core (none), std (the default), or full") orelse .std;

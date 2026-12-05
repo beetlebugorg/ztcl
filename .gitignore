@@ -21,3 +21,4 @@ __pycache__/
 examples/wasm/device-rust/*/target/
 examples/wasm/device-rust/*/Cargo.lock
 gate-logs/
+.ztcl-llvm-aot/

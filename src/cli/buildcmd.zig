@@ -43,6 +43,8 @@
 
 /// Whether this build compiles AOT code (`--aot`): not on WebAssembly.
 const has_aot = !@import("builtin").cpu.arch.isWasm();
+/// True in a build with `-Dllvm-aot`: `ztcl build` has `--aot-llvm`.
+const llvm_aot = tcl.llvm_aot;
 const std = @import("std");
 const Io = std.Io;
 const tcl = @import("ztcl");
@@ -117,6 +119,12 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
             nat.jit = false;
         } else if (std.mem.eql(u8, arg, "--aot")) {
             nat.aot = true;
+        } else if (std.mem.eql(u8, arg, "--aot-llvm") and llvm_aot) {
+            nat.aot = true;
+            nat.aot_backend = .llvm;
+        } else if (std.mem.eql(u8, arg, "--aot-llvm-tbaa") and llvm_aot) {
+            nat.aot = true;
+            nat.aot_backend = .llvm_tbaa;
         } else if (std.mem.eql(u8, arg, "--aot-layout") and has_value) {
             i += 1;
             nat.aot_layout = args[i];
@@ -349,6 +357,9 @@ const Native = struct {
     compress: bool = false,
     /// `--aot`, and the file of `--aot-layout`.
     aot: bool = false,
+    /// `--aot-llvm` or `--aot-llvm-tbaa` in a build with `-Dllvm-aot`:
+    /// the AOT code comes from LLVM IR (`src/jit/llvm_ir.zig`).
+    aot_backend: tcl.buildaot.Backend = .tier1,
     aot_layout: ?[]const u8 = null,
     /// The Tcl release of the program.
     tcl: tcl.interp.TclVersion = tcl.interp.TclVersion.host_default,
@@ -510,8 +521,9 @@ fn aotCode(io: Io, a: std.mem.Allocator, nat: Native, target: []const u8, rt_pat
     // The scripts, and each embedded file with the extension .tcl, which
     // a script can `source`.
     for (entries) |e| if (e.kind == .script or std.mem.endsWith(u8, e.name, ".tcl")) try scripts.append(a, .{ .name = e.name, .text = e.data });
-    const r = tcl.buildaot.compile(a, std.heap.smp_allocator, runtime, &record, nat.tcl, scripts.items) catch |e| {
+    const r = tcl.buildaot.compileAny(a, std.heap.smp_allocator, io, nat.aot_backend, runtime, &record, nat.tcl, scripts.items) catch |e| {
         try out.print("ztcl build: {s}: {s}\n", .{ rt_path, switch (e) {
+            error.LlvmFailed => "the LLVM path of -Dllvm-aot failed",
             error.NoRegion => "no code region: use a runtime of `zig build -Daot-region`",
             error.TwoRegions => "two code regions",
             error.BadLayout => "a layout record of another version",

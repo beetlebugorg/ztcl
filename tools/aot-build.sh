@@ -22,6 +22,9 @@
 # when it ends, also after a failure or a signal. With --keep, it keeps
 # the folder for a debug session and prints its path.
 #
+# AOT_FLAG=--aot-llvm checks the LLVM path of a runner of -Dllvm-aot
+# (src/jit/llvm_ir.zig) in place of --aot.
+#
 # Usage: tools/aot-build.sh [--keep] [runner] [script ...]
 # SPDX-License-Identifier: BSD-2-Clause
 set -u
@@ -49,6 +52,7 @@ trap 'exit 143' TERM
 python3 -I - "$tmp" "$runner" "$@" <<'PY'
 import os, re, subprocess, sys, time
 tmp = sys.argv[1]
+aot_flag = os.environ.get("AOT_FLAG", "--aot")
 runner = os.path.abspath(sys.argv[2])
 paths = sys.argv[3:]
 
@@ -95,7 +99,7 @@ for path in paths:
         allow = ["--allow", flags[flags.index("--allow") + 1]]
     tcl = ["--tcl", flags[flags.index("--tcl") + 1]]
     a, b, c = (os.path.join(tmp, n) for n in ("aot", "plain", "skew"))
-    ok, msg = build(path, a, ["--aot"] + tcl + allow)
+    ok, msg = build(path, a, [aot_flag] + tcl + allow)
     if not ok:
         print("%s: the build with --aot failed: %s" % (path, msg.strip()))
         bad += 1
@@ -105,7 +109,7 @@ for path in paths:
     region += n_code
     most = max(most, n_code)
     build(path, b, ["--no-jit"] + tcl + allow)
-    build(path, c, ["--aot", "--aot-layout", skew] + tcl + allow)
+    build(path, c, [aot_flag, "--aot-layout", skew] + tcl + allow)
     st = {"ZTCL_JIT_STATS": "1"}
     got, n, stats = run([a], st)
     want, _, _ = run([b])
@@ -130,7 +134,7 @@ if sys.platform == "darwin" or sys.platform.startswith("linux"):
     with open(spin, "w") as f:
         f.write("proc spin {n} { set s 0; for {set i 0} {$i < $n} {incr i} { incr s }; return $s }\nwhile 1 { spin 1000 }\n")
     prog = os.path.join(tmp, "spin")
-    build(spin, prog, ["--aot"])
+    build(spin, prog, [aot_flag])
     p = subprocess.Popen([prog], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(0.5)
     if sys.platform == "darwin":
