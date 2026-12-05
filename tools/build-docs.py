@@ -696,7 +696,7 @@ class Build:
 <link rel="stylesheet" href="{root}assets/site.css"><link rel="stylesheet" href="{root}assets/reference.css">{script}{meta.get("head", "")}</head>
 <body{' class="course"' if course else ''}><a class="skip" href="#content">Skip to the content</a>
 <header class="top docs-top"><div class="wrap"><details class="bb-switch"><summary aria-label="beetlebug projects"><svg width="18" height="18" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 6.5 8.5 3.5M21 6.5l2.5-3"/><circle cx="16" cy="9" r="4"/><path d="M16 13c-5.5 0-8.5 4-8.5 8.5S11 29 16 29s8.5-3 8.5-7.5S21.5 13 16 13Z"/><path d="M16 13v16"/><path d="M7.5 18 4 16.5M7.6 23.5 4 25M24.5 18l3.5-1.5M24.4 23.5 28 25"/></svg><span>beetlebug</span><span class="bb-caret">▾</span></summary><div class="bb-menu" role="menu"><a class="bb-home" href="https://beetlebug.org/"><span class="bb-glyph"><svg width="16" height="16" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 6.5 8.5 3.5M21 6.5l2.5-3"/><circle cx="16" cy="9" r="4"/><path d="M16 13c-5.5 0-8.5 4-8.5 8.5S11 29 16 29s8.5-3 8.5-7.5S21.5 13 16 13Z"/><path d="M16 13v16"/><path d="M7.5 18 4 16.5M7.6 23.5 4 25M24.5 18l3.5-1.5M24.4 23.5 28 25"/></svg></span><span class="bb-name">beetlebug.org</span><small>All projects and builds</small></a><p>Toolkit</p><a href="https://beetlebug.org/ztcl/" aria-current="page"><span class="bb-glyph">tcl</span><span class="bb-name">ztcl</span><small>Tcl in Zig</small></a><a href="https://beetlebug.org/ztk/"><span class="bb-glyph">tk</span><span class="bb-name">ztk</span><small>Tk in Zig</small></a><a href="https://beetlebug.org/flight-manual/"><span class="bb-glyph">fm</span><span class="bb-name">Flight Manual</span><small>Docs sites in ztcl</small></a><a href="https://beetlebug.org/hangar-floor/"><span class="bb-glyph">hf</span><span class="bb-name">Hangar Floor</span><small>Projects run by AI</small></a><p>Desktop</p><a href="https://beetlebug.org/boxedin/"><span class="bb-glyph">bx</span><span class="bb-name">BoxedIn</span><small>Tiling for macOS</small></a><p>Printing</p><a href="https://zslice.beetlebug.org/docs.html"><span class="bb-glyph">zs</span><span class="bb-name">zslice</span><small>FDM slicer in Zig</small></a><a href="https://beetlebug.org/printdeck/"><span class="bb-glyph">pd</span><span class="bb-name">printdeck</span><small>Klipper touch deck</small></a><a href="https://printdeck.beetlebug.org/"><span class="bb-glyph">pd</span><span class="bb-name">printdeck cloud</span><small>Prints from anywhere</small></a><p>Marine</p><a href="https://beetlebug.org/lookout-marine/"><span class="bb-glyph">lm</span><span class="bb-name">lookout marine</span><small>ENC chartplotter</small></a></div></details><span class="bb-sep">/</span><a class="logo" href="{root}"><span class="glyph" aria-hidden="true">tcl</span>ztcl</a><nav class="sites" aria-label="Sites"><a href="{root}" aria-current="true">ztcl</a><a href="https://beetlebug.org/ztk/">ztk</a></nav>
-<nav class="toplinks" aria-label="Site"><a href="{root}overview/" aria-current="page">Docs</a><a href="{root}playground/">Playground</a><a href="{root}try/">Shell</a><a href="{root}reference/" title="Command reference">Reference</a><a href="{REPO}">GitHub</a></nav></div></header>
+<nav class="toplinks" aria-label="Site"><a href="{root}overview/" aria-current="page">Docs</a><a href="{root}playground/">Playground</a><a href="{root}try/">Shell</a><a href="{root}reference/" title="Command reference">Reference</a><a href="{root}ztcl.pdf" title="All the docs as one PDF">PDF</a><a href="{REPO}">GitHub</a></nav></div></header>
 <div class="docs"><input class="toc-toggle" type="checkbox" id="toc"><label class="toc-button" for="toc">Contents</label>
 <aside class="sidebar"><nav aria-label="Documentation">{self.nav(page)}</nav></aside>
 <script>
@@ -755,6 +755,9 @@ class Build:
                 continue
             if full in ("llms.txt", "llms-full.txt", "reference/api.json"):
                 # The files for agents (agents()).
+                continue
+            if full == "ztcl.pdf":
+                # The book of the site (pdf()).
                 continue
             if full.startswith("playground/") and not href.endswith("/") and target:
                 if not (self.playground_file(full[len("playground/"):])).exists():
@@ -1057,9 +1060,25 @@ class Build:
         (out / ".nojekyll").write_text("", encoding="utf-8")
         self.sitemap(out, [p for _, p in HTML_PAGES] + [p for p, _, _ in rendered])
         self.theme(out)
+        self.pdf(out)
         checked = self.check_pages(out)
         self.check_site_links(out)
         print(f"wrote {len(rendered) + len(HTML_PAGES)} pages to {out}, and checked {checked} pages and sitemap.xml")
+
+
+    def pdf(self, out):
+        """All the pages of the menu as one book: ztcl.pdf, set by
+        tools/site-pdf.tcl with ztcl::typeset on the runner of zig-out/bin."""
+        sys.path.insert(0, str(ROOT / "tools"))
+        from reference import runner
+        listing = out / "pdf-pages.txt"
+        listing.write_text("".join(f"{src}\n" for src, _, _, _ in PAGES), encoding="utf-8")
+        r = subprocess.run([runner(), "--allow", "file,channels", "--tclsh", str(ROOT / "tools" / "site-pdf.tcl"),
+                            str(ROOT), str(listing), str(out / "ztcl.pdf")], capture_output=True, text=True, timeout=600)
+        listing.unlink()
+        if r.returncode != 0:
+            raise SystemExit(f"tools/site-pdf.tcl failed:\n{r.stdout}{r.stderr}")
+        print(f"ztcl.pdf: {r.stdout.splitlines()[0] if r.stdout else ''}")
 
 
 if __name__ == "__main__":
