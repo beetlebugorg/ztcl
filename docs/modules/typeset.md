@@ -116,6 +116,7 @@ The Markdown has headings, paragraphs, emphasis, code, links, lists, code blocks
 - `> [!NOTE]`, `> [!HINT]`, `> [!WARNING]`, and `> [!MISSING]` start an aside with a label.
 - `{#id}` at the end of a heading names it, and `[](#id)` is a cross reference with the number of the target, such as "Section 13.2".
 - `{^term}` is an entry of the index. The index pages come after the text.
+- A table is a header row, a delimiter row such as `| :-- | :-: | --: |` that gives the alignment of each column (left, center, or right), and the body rows. `\|` is a `|` in a cell. The table sets each column to the width of its widest cell, and narrows the wide columns when the table does not fit the measure. A page can break between two rows, but not after the header row. Rules go above and below the header row and below the last row.
 - A code block with the info string `tcl run` or `sh run` runs through the command prefix of `-run`, which gets the language and the code and gives the output. A `tcl run` block compares its output with the `output` block after it, and a `sh run` block compares the output of each `$ ` line with the lines after it. Add `glob` to the info string to make `*` match any text. A difference goes in `messages`.
 
 `-fonts` maps faces to fonts of DOC (from `ztcl::pdf font`). The faces are `serif`, `italic`, `bold`, `bolditalic`, `sans`, `sansbold`, `mono`, and `monobold`. Only `serif` is necessary: each other face falls back to a near face.
