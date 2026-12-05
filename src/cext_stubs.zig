@@ -15,4 +15,8 @@ test {
     _ = @import("cext/obj.zig");
     _ = @import("cext/host.zig");
     _ = @import("cext/hash.zig");
+    _ = @import("cext/va.zig");
+    _ = @import("cext/threads.zig");
+    _ = @import("cext/dl.zig");
+    if (@import("builtin").os.tag == .windows) _ = @import("cext/pthread_windows.zig");
 }

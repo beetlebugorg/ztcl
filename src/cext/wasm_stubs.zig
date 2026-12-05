@@ -205,7 +205,12 @@ test "ints and doubles get the text of Tcl on demand" {
     defer decr(i);
     try testing.expect(i.bytes == null);
     try testing.expectEqualStrings("-1234567", std.mem.span(Tcl_GetString(i)));
-    try testing.expectEqualStrings(if (@sizeOf(c_long) == 8) "int" else "wideInt", std.mem.span(i.typePtr.?.name));
+    try testing.expectEqualStrings("int", std.mem.span(i.typePtr.?.name));
+    // An int larger than a `long` of 32 bits (wasm32, Windows).
+    const big = Tcl_NewWideIntObj(1 << 40);
+    incr(big);
+    defer decr(big);
+    try testing.expectEqualStrings(if (@sizeOf(c_long) == 8) "int" else "wideInt", std.mem.span(big.typePtr.?.name));
     const d = Tcl_NewDoubleObj(1.0);
     incr(d);
     defer decr(d);

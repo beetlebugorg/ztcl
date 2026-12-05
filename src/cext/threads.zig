@@ -11,6 +11,9 @@
 //! with zeros. `Tcl_FinalizeThread` runs the exit handlers of the thread,
 //! last in first, and frees its blocks.
 //!
+//! On Windows the pthread calls come from `pthread_windows.zig`: an
+//! SRWLOCK, a CONDITION_VARIABLE, and CreateThread (ztcl#1368).
+//!
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
@@ -19,7 +22,17 @@ const obj = @import("obj.zig");
 
 pub const slots = @This();
 
-const c = std.c;
+const c = if (builtin.os.tag == .windows) @import("pthread_windows.zig") else std.c;
+
+/// The `Tcl_ThreadId` of a thread: its pthread_t, a pointer or an
+/// integer.
+fn idOf(t: c.pthread_t) ?*anyopaque {
+    return @ptrFromInt(if (@typeInfo(c.pthread_t) == .int) t else @intFromPtr(t));
+}
+
+fn threadOf(id: ?*anyopaque) c.pthread_t {
+    return if (@typeInfo(c.pthread_t) == .int) @intFromPtr(id) else @ptrFromInt(@intFromPtr(id));
+}
 const gpa = std.heap.c_allocator;
 const panicText = obj.panicText;
 const OK: c_int = 0;
@@ -160,7 +173,7 @@ pub fn Tcl_FinalizeThread() callconv(.c) void {
 }
 
 pub fn Tcl_GetCurrentThread() callconv(.c) ?*anyopaque {
-    return @ptrFromInt(@as(usize, @intFromPtr(c.pthread_self())));
+    return idOf(c.pthread_self());
 }
 
 pub const ThreadProc = *const fn (?*anyopaque) callconv(.c) void;
@@ -189,12 +202,12 @@ pub fn Tcl_CreateThread(id: *?*anyopaque, proc: ThreadProc, cd: ?*anyopaque, sta
         return ERROR;
     }
     if (flags & TCL_THREAD_JOINABLE == 0) _ = c.pthread_detach(t);
-    id.* = @ptrFromInt(@as(usize, @intFromPtr(t)));
+    id.* = idOf(t);
     return OK;
 }
 
 pub fn Tcl_JoinThread(id: ?*anyopaque, result: ?*c_int) callconv(.c) c_int {
-    const t: c.pthread_t = @ptrFromInt(@intFromPtr(id));
+    const t = threadOf(id);
     var v: ?*anyopaque = null;
     if (c.pthread_join(t, &v) != .SUCCESS) return ERROR;
     if (result) |r| r.* = @truncate(@as(isize, @bitCast(@intFromPtr(v))));
@@ -287,3 +300,43 @@ pub fn Tcl_InitNotifier() callconv(.c) ?*anyopaque {
 }
 
 pub fn Tcl_FinalizeNotifier(_: ?*anyopaque) callconv(.c) void {}
+
+test "threads: two threads with Tcl_MutexLock, a timed Tcl_ConditionWait, and Tcl_ConditionNotify" {
+    const Shared = struct {
+        var m: ?*Mutex = null;
+        var k: ?*Cond = null;
+        var ready: bool = false;
+        var seen: bool = false;
+        fn run(_: ?*anyopaque) callconv(.c) void {
+            Tcl_MutexLock(&m);
+            ready = true;
+            Tcl_ConditionNotify(&k);
+            Tcl_MutexUnlock(&m);
+            Tcl_ExitThread(5);
+        }
+    };
+    // A wait with a time limit and no notify ends at its time.
+    var t0: Time = undefined;
+    Tcl_GetTime(&t0);
+    Tcl_MutexLock(&Shared.m);
+    Tcl_ConditionWait(&Shared.k, &Shared.m, &.{ .sec = 0, .usec = 30_000 });
+    Tcl_MutexUnlock(&Shared.m);
+    var t1: Time = undefined;
+    Tcl_GetTime(&t1);
+    const us = (t1.sec - t0.sec) * 1_000_000 + (t1.usec - t0.usec);
+    try std.testing.expect(us >= 20_000 and us < 5_000_000);
+    // A second thread sets the flag and notifies.
+    var id: ?*anyopaque = null;
+    try std.testing.expectEqual(OK, Tcl_CreateThread(&id, &Shared.run, null, 0, TCL_THREAD_JOINABLE));
+    Tcl_MutexLock(&Shared.m);
+    while (!Shared.ready) Tcl_ConditionWait(&Shared.k, &Shared.m, &.{ .sec = 5, .usec = 0 });
+    Shared.seen = Shared.ready;
+    Tcl_MutexUnlock(&Shared.m);
+    var status: c_int = 0;
+    try std.testing.expectEqual(OK, Tcl_JoinThread(id, &status));
+    try std.testing.expect(Shared.seen);
+    try std.testing.expectEqual(@as(c_int, 5), status);
+    try std.testing.expect(id != Tcl_GetCurrentThread());
+    Tcl_ConditionFinalize(&Shared.k);
+    Tcl_MutexFinalize(&Shared.m);
+}

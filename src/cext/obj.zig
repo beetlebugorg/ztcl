@@ -25,8 +25,9 @@ const std = @import("std");
 /// A `va_list` argument of a slot, as C passes it. Where `va_list` is a
 /// pointer (wasm32, Windows, macOS on arm64), C passes it by value. Where
 /// it is a struct (x86_64 and aarch64 elsewhere), C passes its address.
-/// On aarch64 Linux, `va.zig` has the `va_list` of AAPCS64, a struct.
-pub const VaArg = if (va.own) *va.VaList else if (@typeInfo(std.builtin.VaList) == .pointer) std.builtin.VaList else *std.builtin.VaList;
+/// On aarch64 Linux and x86-64 Windows, the `va_list` is the one of
+/// `va.zig`.
+pub const VaArg = if (va.own) va.Arg else if (@typeInfo(std.builtin.VaList) == .pointer) std.builtin.VaList else *std.builtin.VaList;
 
 /// The `VaList` of `ap.*`, for `va.arg`.
 pub inline fn vaList(ap: *VaArg) *va.VaList {

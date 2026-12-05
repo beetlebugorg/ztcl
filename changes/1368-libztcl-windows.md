@@ -1,0 +1,1 @@
+- **libztcl builds and runs on x86-64 Windows** (#1367, #1368). `zig build libztcl` gives `tcl86t.dll`, with its own variadic entry points for the Win64 ABI, threads, mutexes, and conditions of Windows, and `load` of C packages through LoadLibraryW. `tools/libztcl/check.sh` gives the output of Tcl 8.6 there.
