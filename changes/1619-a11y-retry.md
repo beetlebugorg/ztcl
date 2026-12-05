@@ -1,0 +1,1 @@
+- The check of accessibility of the site gives a page that fails one more try, so a page between two documents does not fail the check (#1619).
