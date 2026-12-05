@@ -250,9 +250,13 @@ const note = (kind, key, page, scheme, detail) => {
 
 const load = async (page) => {
   await send("Page.navigate", { url: base + page });
+  // The document of the page, not the one before it: that one can still
+  // say "complete" before the navigation commits, and the new one can
+  // have no body yet.
+  const path = JSON.stringify(new URL(base + page).pathname);
   for (let i = 0; i < 100; i++) {
     await pause(50);
-    if ((await evalJS("document.readyState").catch(() => "")) === "complete") break;
+    if ((await evalJS(`location.pathname === ${path} && document.readyState === "complete" && !!document.body`).catch(() => false)) === true) break;
   }
   // The fonts, for at most 3 s: a font that never loads does not stop the page.
   await evalJS("Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 3000))]).then(() => 1)").catch(() => 0);
@@ -328,7 +332,8 @@ for (const [i, page] of pages.entries()) {
     try {
       await checkOne(page, scheme);
     } catch (e) {
-      note("timeout", e.message, page, scheme, "the page did not answer");
+      // One line: the first line of the error, with no stack.
+      note("timeout", String(e.message).split("\n")[0], page, scheme, "the page did not answer");
       await send("Page.navigate", { url: "about:blank" }).catch(() => 0);
     }
   }
