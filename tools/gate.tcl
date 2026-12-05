@@ -126,6 +126,7 @@ proc gate::checks {} {
         typeset         {}      {%Z tools/doc-examples.tcl zig-out/bin/ztcl docs/modules/typeset.md && tests/typeset.sh zig-out/bin/ztcl}
         usecases        {}      {tests/usecases.sh zig-out/bin/ztcl}
         markdown-spec   {}      {tools/markdown-spec.sh && %C zig build markdown-fuzz -- --count 50000}
+        proc-fuzz       {}      {%C zig build proc-fuzz -- --seconds 60 --seed "$(date -u +%Y%m%d)"}
         project         {}      {tests/project.sh zig-out/bin/ztcl}
         debug-examples  {}      {tests/debug-examples.sh zig-out/bin/ztcl}
         tls-wycheproof  {}      {%C zig build tls-wycheproof -Doptimize=ReleaseSafe -- "$(tools/fetch-wycheproof.sh)"}

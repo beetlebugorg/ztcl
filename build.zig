@@ -848,9 +848,9 @@ pub fn build(b: *std.Build) void {
     b.step("vm-image-verify", "Check a signed guest image release").dependOn(&vmiv_run.step);
     b.step("vm-image-verify-exe", "Build vm-image-verify").dependOn(&b.addInstallArtifact(vmiv_exe, .{}).step);
 
-    // The JSON tools: JSONTestSuite and the fuzzer. They use the mode of
-    // -Doptimize.
-    inline for (.{ .{ "json-test", "tools/json-test.zig", "Run the files of JSONTestSuite: zig build json-test -- DIR" }, .{ "json-fuzz", "tools/json-fuzz.zig", "Run the fuzzer of the JSON parser" }, .{ "markdown-spec", "tools/markdown-spec.zig", "Run the spec examples of the Markdown reader (tools/markdown-spec.sh)" }, .{ "markdown-fuzz", "tools/markdown-fuzz.zig", "Run the fuzzer of the Markdown reader: zig build markdown-fuzz -- ?--count N? ?--seed N?" } }) |jt| {
+    // The JSON tools: JSONTestSuite and the fuzzer, the Markdown tools,
+    // and the fuzzer of procs. They use the mode of -Doptimize.
+    inline for (.{ .{ "json-test", "tools/json-test.zig", "Run the files of JSONTestSuite: zig build json-test -- DIR" }, .{ "json-fuzz", "tools/json-fuzz.zig", "Run the fuzzer of the JSON parser" }, .{ "markdown-spec", "tools/markdown-spec.zig", "Run the spec examples of the Markdown reader (tools/markdown-spec.sh)" }, .{ "markdown-fuzz", "tools/markdown-fuzz.zig", "Run the fuzzer of the Markdown reader: zig build markdown-fuzz -- ?--count N? ?--seed N?" }, .{ "proc-fuzz", "tools/proc-fuzz.zig", "Compare random procs in the interpreter, the JIT, AOT code, and tclsh: zig build proc-fuzz -- ?--seconds N? ?--seed N?" } }) |jt| {
         const e = b.addExecutable(.{ .name = jt[0], .root_module = b.createModule(.{
             .root_source_file = b.path(jt[1]),
             .target = target,

@@ -327,6 +327,9 @@ jobs:
         run: |
           tools/markdown-spec.sh
           zig build markdown-fuzz -- --count 50000
+      - name: Fuzz random procs in the interpreter, the JIT, and AOT code
+        if: runner.os == 'Linux'
+        run: zig build proc-fuzz -- --seconds 60 --seed "$(date -u +%Y%m%d)"
       - name: The commands of a project
         if: runner.os == 'Linux'
         run: tests/project.sh zig-out/bin/ztcl

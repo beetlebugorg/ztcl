@@ -24,6 +24,7 @@ ci.yml	test	Check the reference and the pages of the commands	gate ref-coverage,
 ci.yml	test	Check the PDF output of ztcl::pdf and the book	gate typeset
 ci.yml	test	Run the examples of the use-case pages	gate usecases
 ci.yml	test	Run the examples of the CommonMark spec and the GFM spec, and the fuzzer of the Markdown reader	gate markdown-spec
+ci.yml	test	Fuzz random procs in the interpreter, the JIT, and AOT code	gate proc-fuzz
 ci.yml	test	The commands of a project	gate project
 ci.yml	test	Run the examples of the debugging pages	gate debug-examples
 ci.yml	test	Check the format	gate fmt
