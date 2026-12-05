@@ -864,12 +864,25 @@ fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!V
     var chapters: std.ArrayList(layout.Chapter) = .empty;
     for (citems) |cv| {
         const c = try it.list(cv);
-        if (c.len != 3) return badValue(it, "a chapter is a list of {{name number text}}", .{});
+        if (c.len != 3 and c.len != 4) return badValue(it, "a chapter is a list of {{name number text ?images?}}", .{});
         const n = try it.int(c[1]);
         if (n < 0 or n > 10000) return badValue(it, "a chapter number is from 0 to 10000", .{});
         const text = try it.str(c[2]);
         try charge(it, text.len / 1024);
-        try chapters.append(a, .{ .name = try a.dupe(u8, try it.str(c[0])), .source = try a.dupe(u8, text), .number = @intCast(n) });
+        // The figure files: a dict of the path in the Markdown and the
+        // bytes of the file.
+        var images: std.ArrayList(layout.ImageFile) = .empty;
+        if (c.len == 4) {
+            const kv = try it.list(c[3]);
+            if (kv.len % 2 != 0) return badValue(it, "the images of a chapter are a dict of a path and the bytes of its file", .{});
+            var k: usize = 0;
+            while (k < kv.len) : (k += 2) {
+                const bytes = try bytesArg(it, kv[k + 1]);
+                try charge(it, bytes.len / 1024);
+                try images.append(a, .{ .path = try a.dupe(u8, try it.str(kv[k])), .bytes = try a.dupe(u8, bytes) });
+            }
+        }
+        try chapters.append(a, .{ .name = try a.dupe(u8, try it.str(c[0])), .source = try a.dupe(u8, text), .number = @intCast(n), .images = images.items });
     }
     var rc: RunCtx = .{ .it = it, .prefix = if (o[2]) |r| try it.list(r) else &.{} };
     const runner: ?layout.Runner = if (o[2] != null) .{ .ctx = &rc, .run = runBlock } else null;
@@ -941,7 +954,7 @@ test "ztcl::typeset: an unknown subcommand, option, and value have error codes (
     try t.expectEqualStrings("unknown alignment \"up\": must be justify, left, right, or center | TCL LOOKUP INDEX alignment up", try outcome(&it, "ztcl::typeset break x -width 7 -align up"));
     try t.expectEqualStrings("-lines is 1 to 10000, -columns 1 to 100, -gap 0 to 100 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset pages {3} -lines 0"));
     try t.expectEqualStrings("-width must be more than 0 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset break x -width 0"));
-    try t.expectEqualStrings("a chapter is a list of {name number text} | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {x} -fonts [list serif $f]"));
+    try t.expectEqualStrings("a chapter is a list of {name number text ?images?} | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {x} -fonts [list serif $f]"));
     try t.expectEqualStrings("unknown style key \"bogus\" | TCL LOOKUP INDEX {style key} bogus", try outcome(&it, "ztcl::typeset markdown $d x -fonts [list serif $f] -style {bogus 1}"));
     // The codes of before stay.
     try t.expectEqualStrings("can not find font \"font9\" | ZTCL TYPESET HANDLE", try outcome(&it, "ztcl::typeset font metrics font9 10"));

@@ -18,5 +18,6 @@ test {
     _ = knuth;
     _ = md;
     _ = para;
+    _ = @import("svg.zig");
     _ = @import("cmd.zig");
 }

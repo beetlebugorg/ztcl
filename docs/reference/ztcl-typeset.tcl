@@ -480,7 +480,7 @@ bbb
         synopsis {ztcl::typeset book DOC CHAPTERS -fonts FONTS ?-style STYLE? ?-run PREFIX?}
         summary {Lays out a list of Markdown chapters into new pages of a PDF document.}
         description {
-            The same as `markdown` for a list of chapters. Each chapter is a list `{name number text}`: the name for the messages, the chapter number (0 for none), and the Markdown text. Each chapter starts on a new page, and the cross references work across the chapters. An unknown cross reference goes in `messages`.
+            The same as `markdown` for a list of chapters. Each chapter is a list `{name number text ?images?}`: the name for the messages, the chapter number (0 for none), and the Markdown text. A fourth element, `images`, is a dict of the path of each figure in the Markdown (`![caption](path)` alone on a line) and the bytes of its file: PNG, JPEG, or SVG. A figure is set at its natural size (1 px is 0.75 pt), no wider than the text and no taller than half the text of a page, with the caption "Figure N.M" and the text of the Markdown. An SVG figure is drawn as vectors: the reader takes `rect`, `line`, `circle`, `path` (M, L, H, V, C, Z), `text`, and `g`. A figure with no file is a message. Each chapter starts on a new page, and the cross references work across the chapters. An unknown cross reference goes in `messages`.
 
             The options are the ones of `markdown`. The book of ztcl (`book/build.tcl`) is made with this command.
         }
@@ -497,7 +497,7 @@ bbb
         example {dict get [ztcl::typeset book $doc {{intro 1 "# Intro\n\nText."} {more 2 "# More\n\nText."}} -fonts $fonts] pages} 2
         example {dict get [ztcl::typeset book $doc {{a 1 "# A\n\nSee [](#zzz)."}} -fonts $fonts] messages} {{unknown cross reference "#zzz"}}
         example {dict get [ztcl::typeset book $doc {} -fonts $fonts] pages} 0
-        error {ztcl::typeset book $doc {{intro 1}} -fonts $fonts} {a chapter is a list of {name number text}} {ZTCL TYPESET VALUE}
+        error {ztcl::typeset book $doc {{intro 1}} -fonts $fonts} {a chapter is a list of {name number text ?images?}} {ZTCL TYPESET VALUE}
         error {ztcl::typeset book $doc {{intro x "Hi"}} -fonts $fonts} {expected integer but got "x"} {TCL VALUE NUMBER}
         error {ztcl::typeset book $doc {{a 1 "# A"}} -fonts {}} {-fonts needs at least the key serif} {ZTCL TYPESET FONTS}
         error {ztcl::typeset book $doc} {wrong # args: should be "ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix?"} {TCL WRONGARGS}
