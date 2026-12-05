@@ -717,7 +717,7 @@ class Build:
 }})();
 </script>
 <main class="prose" id="content">{body}{self.pager(page) if any(p == page for _, p, _, _ in PAGES) else self.ref_pager(page) if page in self.ref_index_of else ""}</main></div>{dock}
-<footer class="foot docs-foot"><div class="wrap"><span>ztcl · BSD-2-Clause</span><span class="right"><a href="{root}">Home</a><a href="https://beetlebug.org/ztk/">ztk</a><a href="{REPO}">Source on GitHub</a></span></div></footer>
+<footer class="foot docs-foot"><div class="wrap"><span>ztcl · Code <a href="https://github.com/beetlebugorg/ztcl/blob/main/LICENSE">BSD-2-Clause</a> · Docs <a href="https://github.com/beetlebugorg/ztcl/blob/main/LICENSE-docs">CC BY-NC-SA 4.0</a></span><span class="right"><a href="{root}">Home</a><a href="https://beetlebug.org/ztk/">ztk</a><a href="{REPO}">Source on GitHub</a></span></div></footer>
 </body></html>
 """
 
