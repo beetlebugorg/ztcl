@@ -31,6 +31,7 @@
 
 const std = @import("std");
 const pdf = @import("pdf.zig");
+const svg = @import("svg.zig");
 const md = @import("md.zig");
 const knuth = @import("knuth.zig");
 const hyph = @import("hyph.zig");
@@ -91,7 +92,12 @@ pub const Chapter = struct {
     source: []const u8,
     /// The chapter number, or 0 for no number.
     number: u32,
+    /// The files of the figures of the chapter: PNG, JPEG, or SVG, by
+    /// the path that the Markdown gives.
+    images: []const ImageFile = &.{},
 };
+
+pub const ImageFile = struct { path: []const u8, bytes: []const u8 };
 
 pub const Runner = struct {
     ctx: *anyopaque,
@@ -161,6 +167,10 @@ const Unit = struct {
     height: f32 = 0,
     title: []const u8 = "",
     image: ?u32 = null,
+    /// The SVG text of a figure drawn as vectors.
+    svg_src: []const u8 = "",
+    /// The caption lines of a figure.
+    caption: []Line = &.{},
     /// The output block that goes under a code block, in the same box.
     extra: ?*const md.Block = null,
     /// For a row of a table: the unit of its header row.
@@ -220,6 +230,10 @@ pub const Ctx = struct {
     chapter_titles: std.ArrayList([]const u8) = .empty,
     /// The page that the render is on, for the index marks.
     cur_page: u32 = 0,
+    /// The figure files of the chapter that addBlocks lays out.
+    cur_images: []const ImageFile = &.{},
+    /// The number of the last figure of the chapter.
+    cur_figure: u32 = 0,
     cur_folio: u32 = 0,
     steps: usize = 0,
     max_steps: usize = 200_000_000,
@@ -692,7 +706,7 @@ pub const Ctx = struct {
                     after_break = true;
                 },
                 .figure => {
-                    try c.addUnit(.{ .kind = .figure, .block = b, .chapter = chapter, .height = 6 * c.L() }, c.codeGap(), .{ .float = true, .chapter = chapter });
+                    try c.addFigure(b, chapter, width);
                     after_break = true;
                 },
                 .table => {
@@ -723,6 +737,67 @@ pub const Ctx = struct {
     /// natural width, but no less than its widest word. The cells break
     /// with ragged lines and take the alignment of their column. Rules
     /// go above and below the header row and below the last row.
+    /// Sets a figure: its picture at its natural size (1 px is 0.75 pt),
+    /// no wider than the text and no taller than half the text of a page,
+    /// centered, with the caption "Figure N.M" and the text of the
+    /// Markdown under it. A figure with no file of its path is a message
+    /// and a box of 6 lines.
+    fn addFigure(c: *Ctx, b: *const md.Block, chapter: u32, width: f32) !void {
+        c.cur_figure += 1;
+        var u: Unit = .{ .kind = .figure, .block = b, .chapter = chapter, .height = 6 * c.L() };
+        var nat: ?[2]f32 = null;
+        for (c.cur_images) |f| if (std.mem.eql(u8, f.path, b.text)) {
+            if (svg.isSvg(f.bytes)) {
+                if (svg.size(f.bytes)) |sz| {
+                    u.svg_src = f.bytes;
+                    nat = sz;
+                }
+            } else if (c.doc.addImage(f.bytes)) |id| {
+                u.image = id;
+                const px = c.doc.imageSize(id);
+                // A picture of more than 1200 px across is at twice the
+                // density of a screen.
+                const d: f32 = if (px[0] > 1200) 0.5 else 1;
+                nat = .{ @as(f32, @floatFromInt(px[0])) * d, @as(f32, @floatFromInt(px[1])) * d };
+            } else |_| {}
+            break;
+        };
+        if (nat) |sz| {
+            var w = @min(width, sz[0] * 0.75);
+            var h = w * sz[1] / sz[0];
+            const max_h = @as(f32, @floatFromInt(c.st.lines)) * c.L() * 0.5;
+            if (h > max_h) {
+                h = max_h;
+                w = h * sz[0] / sz[1];
+            }
+            u.img_w = w;
+            u.img_h = h;
+        } else c.msg("line {d}: no file for the figure {s}", .{ b.line, b.text });
+        // The caption: "Figure N.M" in sans bold, then the text.
+        var spans: std.ArrayList(md.Span) = .empty;
+        const label = if (chapter > 0) try std.fmt.allocPrint(c.a, "Figure {d}.{d}  ", .{ chapter, c.cur_figure }) else try std.fmt.allocPrint(c.a, "Figure {d}  ", .{c.cur_figure});
+        try spans.append(c.a, .{ .text = label, .style = .{ .strong = true } });
+        try spans.appendSlice(c.a, b.spans);
+        const p = try c.buildPara(spans.items, .{ .size = c.st.size * 0.85, .sans = true, .color = c.st.gray });
+        const id: u32 = @intCast(c.paras.items.len);
+        try c.paras.append(c.gpa, p);
+        var lines: std.ArrayList(Line) = .empty;
+        try c.greedy(p, id, 0, width, c.st.gray, &lines);
+        for (lines.items) |*l| {
+            l.ratio = 0;
+            l.ragged = true;
+        }
+        u.caption = try lines.toOwnedSlice(c.a);
+        c.stats.lines += @intCast(u.caption.len);
+        const img_lines: u32 = @intFromFloat(@ceil((if (nat != null) u.img_h else 5 * c.L()) / c.L()));
+        u.height = @as(f32, @floatFromInt(img_lines + @as(u32, @intCast(u.caption.len)))) * c.L();
+        try c.addUnit(u, 0, .{ .float = true, .chapter = chapter });
+        // The picture, a line of space, the caption, and a line of space.
+        const item = &c.items.items[c.items.items.len - 1];
+        item.k = img_lines + @as(u32, @intCast(u.caption.len)) + 2;
+        item.k_top = item.k - 1;
+    }
+
     /// Sets a table. Its type is 92 % of the text, or smaller, down to
     /// 76 %, when the widest words of its columns do not fit.
     fn addTable(c: *Ctx, b: *const md.Block, chapter: u32, x: f32, width: f32) !void {
@@ -1696,10 +1771,30 @@ pub const Ctx = struct {
                 }
             },
             .figure => {
-                const b = u.block;
-                _ = b;
-                const mid = (top_y + bottom_y) / 2;
-                if (u.image) |img| try c.doc.image(page, img, x0 + (c.measure() - u.img_w) / 2, mid - u.img_h / 2, u.img_w, u.img_h);
+                // The picture fills the lines from the first line of the
+                // unit; the caption sits on the grid under it.
+                const first: i32 = used + @intFromBool(!at_top);
+                const img_lines: i32 = @intFromFloat(@ceil((if (u.img_h > 0) u.img_h else 5 * L_) / L_));
+                const box_top = c.gridY(@floatFromInt(first)) + c.bodyAsc();
+                const box_bot = c.gridY(@floatFromInt(first + img_lines - 1)) - c.bodyDesc();
+                const cx = x0 + (c.measure() - u.img_w) / 2;
+                const ctop = (box_top + box_bot) / 2 + u.img_h / 2;
+                if (u.image) |img| {
+                    try c.doc.image(page, img, cx, ctop - u.img_h, u.img_w, u.img_h);
+                } else if (u.svg_src.len > 0) {
+                    svg.draw(c.a, c.doc, page, u.svg_src, .{ .sans = c.f.sans, .sans_bold = c.f.sans_bold, .mono = c.f.mono, .mono_bold = c.f.mono_bold }, cx, ctop, u.img_w) catch |e| switch (e) {
+                        error.OutOfMemory => return error.OutOfMemory,
+                        else => c.msg("the figure {s} has SVG that the reader cannot draw", .{u.block.text}),
+                    };
+                } else {
+                    try c.doc.rect(page, x0, box_bot, c.measure(), box_top - box_bot, c.st.code_bg);
+                }
+                if (u.block.id.len > 0) try c.doc.addDest(u.block.id, page, x0, box_top);
+                var y = c.gridY(@floatFromInt(first + img_lines));
+                for (u.caption) |l| {
+                    try c.renderLine(l, x0, y);
+                    y -= L_;
+                }
             },
             .index_head => {},
         }
@@ -2112,6 +2207,8 @@ pub fn typeset(gpa: Allocator, arena: Allocator, doc: *pdf.Doc, fonts: Fonts, st
     const m = c.measure();
     for (chapters, 0..) |ch, i| {
         const start_units = c.units.items.len;
+        c.cur_images = ch.images;
+        c.cur_figure = 0;
         try c.addBlocks(parsed[i], ch.number, 0, m);
         for (c.units.items[start_units..]) |*u| {
             if (u.kind == .heading or u.kind == .opener) u.title = try plainText(arena, u.block.spans);

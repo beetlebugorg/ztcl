@@ -221,6 +221,22 @@ pub const Doc = struct {
         return @as(f32, @floatFromInt(w)) * size / d.fonts.items[f].font.unitsPerEm();
     }
 
+    /// The width of `s` in font `f` at `size`, with no ligatures.
+    pub fn measure(d: *Doc, f: u32, size: f32, s: []const u8) Error!f32 {
+        const glyphs = try d.fonts.items[f].font.shape(d.gpa, s, false);
+        defer d.gpa.free(glyphs);
+        var w: i64 = 0;
+        for (glyphs) |g| w += g.advance;
+        return @as(f32, @floatFromInt(w)) * size / d.fonts.items[f].font.unitsPerEm();
+    }
+
+    /// Appends raw content operators to page `pg`: a path, a transform,
+    /// or a state save. The caller keeps the operators balanced.
+    pub fn raw(d: *Doc, pg: u32, s: []const u8) Error!void {
+        const p = try d.page(pg);
+        try p.content.appendSlice(d.gpa, s);
+    }
+
     pub fn rect(d: *Doc, pg: u32, x: f32, y: f32, w: f32, h: f32, fill: Rgb) Error!void {
         const p = try d.page(pg);
         try d.out(p, "{d:.3} {d:.3} {d:.3} rg\n{d:.3} {d:.3} {d:.3} {d:.3} re f\n", .{ fill[0], fill[1], fill[2], x, y, w, h });
