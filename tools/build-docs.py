@@ -94,6 +94,7 @@ PAGES = [
     ("docs/android.md", "android/", "Build a program", "Android"),
     *LESSONS,
     ("docs/language.md", "language/", "Learn", "Coming from tclsh"),
+    ("docs/compatibility.md", "compatibility/", "Learn", "Compatibility"),
     ("docs/tcl91.md", "tcl91/", "Learn", "Tcl 9.1"),
     ("docs/i18n.md", "i18n/", "Learn", "Translations"),
     *ADVANCED,
@@ -189,7 +190,6 @@ REDIRECTS = {
     "npm/": "install/#npm",
     "design/": f"{REPO}/blob/main/docs/dev/design.md",
     "testing/": "performance/",
-    "compatibility/": "language/",
     "tcl9/": "language/#tcl-9",
     "release/": "changelog/",
     "roadmap/": "faq/#where-is-the-roadmap",
@@ -995,7 +995,7 @@ class Build:
             (folder / "index.html").write_text(self.document(page, title, body), encoding="utf-8")
         shutil.copy(SITE_DIR / "index.html", out / "index.html")
         (out / "assets").mkdir()
-        for name in ("site.css", "reference.css", "favicon.svg", "theme.js", "live.js", "shell.js", "helper.js"):
+        for name in ("site.css", "reference.css", "favicon.svg", "theme.js", "live.js", "shell.js", "helper.js", "compat.json"):
             shutil.copy(SITE_DIR / name, out / "assets" / name)
         if (ROOT / "docs" / "images").is_dir():
             shutil.copytree(ROOT / "docs" / "images", out / "images")

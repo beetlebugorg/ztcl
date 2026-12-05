@@ -1,0 +1,304 @@
+{
+ "suite": "Tcl 8.6.16",
+ "files": 152,
+ "total": 47133,
+ "applicable": 40458,
+ "pass": 38813,
+ "run": {
+  "date": "2026-12-02",
+  "commit": "c88f29e7"
+ },
+ "page": "compatibility/",
+ "results": [
+  {
+   "key": "pass",
+   "label": "Pass",
+   "group": "pass",
+   "count": 38813
+  },
+  {
+   "key": "bug",
+   "label": "Bug",
+   "group": "open",
+   "count": 1030
+  },
+  {
+   "key": "feature",
+   "label": "Missing feature",
+   "group": "open",
+   "count": 503
+  },
+  {
+   "key": "message",
+   "label": "Message differs",
+   "group": "open",
+   "count": 112
+  },
+  {
+   "key": "internals",
+   "label": "Tcl internals",
+   "group": "na",
+   "count": 3170
+  },
+  {
+   "key": "tcl",
+   "label": "Skipped by tclsh too",
+   "group": "na",
+   "count": 2251
+  },
+  {
+   "key": "platform",
+   "label": "Other platform",
+   "group": "na",
+   "count": 738
+  },
+  {
+   "key": "design",
+   "label": "Absent by design",
+   "group": "na",
+   "count": 516
+  }
+ ],
+ "areas": [
+  {
+   "name": "Channels",
+   "files": 6,
+   "applicable": 1186,
+   "pass": 966,
+   "open": 220,
+   "counts": {
+    "bug": 209,
+    "feature": 4,
+    "message": 7
+   }
+  },
+  {
+   "name": "Commands and variables",
+   "files": 22,
+   "applicable": 1648,
+   "pass": 1432,
+   "open": 216,
+   "counts": {
+    "bug": 200,
+    "feature": 12,
+    "message": 4
+   }
+  },
+  {
+   "name": "Packages and loading",
+   "files": 12,
+   "applicable": 813,
+   "pass": 614,
+   "open": 199,
+   "counts": {
+    "bug": 20,
+    "feature": 165,
+    "message": 14
+   }
+  },
+  {
+   "name": "Interpreters and safety",
+   "files": 4,
+   "applicable": 438,
+   "pass": 255,
+   "open": 183,
+   "counts": {
+    "bug": 82,
+    "feature": 95,
+    "message": 6
+   }
+  },
+  {
+   "name": "Files and paths",
+   "files": 9,
+   "applicable": 559,
+   "pass": 387,
+   "open": 172,
+   "counts": {
+    "bug": 116,
+    "feature": 4,
+    "message": 52
+   }
+  },
+  {
+   "name": "Namespaces and objects",
+   "files": 5,
+   "applicable": 781,
+   "pass": 650,
+   "open": 131,
+   "counts": {
+    "bug": 101,
+    "feature": 12,
+    "message": 18
+   }
+  },
+  {
+   "name": "Time and clock",
+   "files": 1,
+   "applicable": 8518,
+   "pass": 8411,
+   "open": 107,
+   "counts": {
+    "bug": 58,
+    "feature": 47,
+    "message": 2
+   }
+  },
+  {
+   "name": "Binary and compression",
+   "files": 2,
+   "applicable": 710,
+   "pass": 618,
+   "open": 92,
+   "counts": {
+    "bug": 20,
+    "feature": 71,
+    "message": 1
+   }
+  },
+  {
+   "name": "Regular expressions",
+   "files": 3,
+   "applicable": 1435,
+   "pass": 1347,
+   "open": 88,
+   "counts": {
+    "bug": 38,
+    "feature": 50,
+    "message": 0
+   }
+  },
+  {
+   "name": "Sockets and HTTP",
+   "files": 5,
+   "applicable": 311,
+   "pass": 261,
+   "open": 50,
+   "counts": {
+    "bug": 6,
+    "feature": 43,
+    "message": 1
+   }
+  },
+  {
+   "name": "Expressions and math",
+   "files": 6,
+   "applicable": 15270,
+   "pass": 15234,
+   "open": 36,
+   "counts": {
+    "bug": 36,
+    "feature": 0,
+    "message": 0
+   }
+  },
+  {
+   "name": "Parser and bytecode",
+   "files": 10,
+   "applicable": 681,
+   "pass": 646,
+   "open": 35,
+   "counts": {
+    "bug": 32,
+    "feature": 0,
+    "message": 3
+   }
+  },
+  {
+   "name": "Processes and environment",
+   "files": 6,
+   "applicable": 151,
+   "pass": 116,
+   "open": 35,
+   "counts": {
+    "bug": 35,
+    "feature": 0,
+    "message": 0
+   }
+  },
+  {
+   "name": "Control flow and procs",
+   "files": 16,
+   "applicable": 705,
+   "pass": 681,
+   "open": 24,
+   "counts": {
+    "bug": 20,
+    "feature": 0,
+    "message": 4
+   }
+  },
+  {
+   "name": "C API of Tcl",
+   "files": 12,
+   "applicable": 2192,
+   "pass": 2172,
+   "open": 20,
+   "counts": {
+    "bug": 20,
+    "feature": 0,
+    "message": 0
+   }
+  },
+  {
+   "name": "Lists and dicts",
+   "files": 12,
+   "applicable": 2731,
+   "pass": 2713,
+   "open": 18,
+   "counts": {
+    "bug": 18,
+    "feature": 0,
+    "message": 0
+   }
+  },
+  {
+   "name": "Strings",
+   "files": 7,
+   "applicable": 2134,
+   "pass": 2119,
+   "open": 15,
+   "counts": {
+    "bug": 15,
+    "feature": 0,
+    "message": 0
+   }
+  },
+  {
+   "name": "Events, timers, and threads",
+   "files": 4,
+   "applicable": 111,
+   "pass": 108,
+   "open": 3,
+   "counts": {
+    "bug": 3,
+    "feature": 0,
+    "message": 0
+   }
+  },
+  {
+   "name": "Encodings",
+   "files": 2,
+   "applicable": 84,
+   "pass": 83,
+   "open": 1,
+   "counts": {
+    "bug": 1,
+    "feature": 0,
+    "message": 0
+   }
+  },
+  {
+   "name": "Windows only",
+   "files": 8,
+   "applicable": 0,
+   "pass": 0,
+   "open": 0,
+   "counts": {
+    "bug": 0,
+    "feature": 0,
+    "message": 0
+   }
+  }
+ ]
+}

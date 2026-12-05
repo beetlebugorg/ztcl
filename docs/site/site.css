@@ -33,6 +33,11 @@
   --bar-muted: #a39a86;
   --warn: #8a4600;
   --warn-soft: #f6e6c8;
+  --cc-pass: #1f3a6e;
+  --cc-bug: #a3271c;
+  --cc-feature: #8a4600;
+  --cc-message: #6b3fa0;
+  --cc-na: #5c574d;
   --tok-kw: #1f3a6e;
   --tok-str: #6a4b1c;
   --tok-var: #45413a;
@@ -66,6 +71,11 @@
     --bar-muted: #6b6558;
     --warn: #f0b867;
     --warn-soft: #2e2617;
+    --cc-pass: #a9c1ee;
+    --cc-bug: #f28b82;
+    --cc-feature: #f0b867;
+    --cc-message: #c9a8f0;
+    --cc-na: #9d9687;
     --tok-kw: #a9c1ee;
     --tok-str: #dcc08e;
     --tok-var: #c6bfb0;
@@ -95,6 +105,11 @@
     --bar-muted: #6b6558;
     --warn: #f0b867;
     --warn-soft: #2e2617;
+    --cc-pass: #a9c1ee;
+    --cc-bug: #f28b82;
+    --cc-feature: #f0b867;
+    --cc-message: #c9a8f0;
+    --cc-na: #9d9687;
     --tok-kw: #a9c1ee;
     --tok-str: #dcc08e;
     --tok-var: #c6bfb0;
@@ -640,6 +655,30 @@ table.spec { border-collapse: collapse; width: 100%; }
 .spec .what small { display: block; margin-top: 2px; color: var(--text-3); font-size: 13.5px; }
 .spec-note { margin: 14px 0 0; font-size: 14px; color: var(--text-3); }
 @media (max-width: 860px) { .specs { grid-template-columns: minmax(0, 1fr); } }
+
+/* The compatibility chart (docs/dev/compat-chart.md): a stacked bar of
+   all tests, a legend with the count of each result, and the areas with
+   the most open tests. A gap in the page color separates two segments.
+   The tests that do not apply have stripes and an outline. */
+.spec td.cchart-cell { padding-top: 4px; }
+.cchart-cap, .cchart-sub { margin: 0 0 6px; font-size: 13.5px; color: var(--text-3); }
+.cchart-bar { display: flex; gap: 2px; height: 16px; }
+.cchart-bar i { flex: 0 0 0; min-width: 3px; }
+.cchart i { background: var(--cc-na); }
+.cchart i.cc-pass { background: var(--cc-pass); }
+.cchart i.cc-bug { background: var(--cc-bug); }
+.cchart i.cc-feature { background: var(--cc-feature); }
+.cchart i.cc-message { background: var(--cc-message); }
+.cchart i[data-group="na"] { background: repeating-linear-gradient(135deg, var(--cc-na) 0 1.5px, transparent 1.5px 4px); box-shadow: inset 0 0 0 1px var(--cc-na); }
+.cchart-keys { display: flex; flex-wrap: wrap; gap: 4px 28px; margin: 10px 0 12px; }
+.cchart-legend p { margin: 0 0 2px; font: 600 14px/1.4 var(--head); color: var(--text-2); }
+.cchart-legend ul { list-style: none; margin: 0; padding: 0; font-size: 14px; line-height: 1.6; color: var(--text-2); }
+.cchart-legend[data-group="na"] ul, .cchart-legend[data-group="na"] p { color: var(--text-3); }
+.cchart-legend li i { display: inline-block; width: 11px; height: 11px; margin-right: 7px; vertical-align: -1px; }
+.cchart b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.cchart-areas { margin: 0; padding: 0 0 0 1.4em; font-size: 14px; line-height: 1.6; color: var(--text-2); }
+.cchart-areas li b { color: var(--text); }
+.cchart-more { margin: 8px 0 0; font-size: 14px; }
 
 /* A caption has its text only, with no number. */
 .hero-shot > figcaption, .desk-row figcaption { text-align: left; }

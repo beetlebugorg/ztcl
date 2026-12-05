@@ -1,7 +1,9 @@
 #!/bin/sh
 # Runs all files of the Tcl 8.6.16 suite with the suite runner, without
 # and with the JIT, and writes docs/dev/suite.md, docs/dev/suite-tests.tsv,
-# and docs/dev/suite-counts.tsv with tools/suite-md.py.
+# and docs/dev/suite-counts.tsv with tools/suite-md.py. Then
+# tools/compat-md.py writes docs/compatibility.md and docs/site/compat.json,
+# and tools/compat-chart.py writes the chart of docs/site/index.html.
 #
 #   zig build -Doptimize=ReleaseSafe suite-runner
 #   tools/suite-run.sh [-d dir] [-O optimize]
@@ -35,4 +37,6 @@ tail -1 "$dir/out-jit.txt"
     printf 'optimize\t%s\n' "$opt"
 } > "$dir/meta"
 python3 -I "$here/suite-md.py" "$dir"
+python3 -I "$here/compat-md.py"
+python3 -I "$here/compat-chart.py" "$here/../docs/site/compat.json" "$here/../docs/site/index.html"
 echo "logs: $dir"

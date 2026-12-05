@@ -1,0 +1,155 @@
+# The area of each test file of the Tcl 8.6.16 suite: file, area.
+# tools/compat-md.py groups the tests by these areas.
+# SPDX-License-Identifier: BSD-2-Clause
+aaa_exit.test	Control flow and procs
+append.test	Commands and variables
+appendComp.test	Commands and variables
+apply.test	Control flow and procs
+assemble.test	Parser and bytecode
+assocd.test	C API of Tcl
+async.test	C API of Tcl
+autoMkindex.test	Packages and loading
+basic.test	Parser and bytecode
+binary.test	Binary and compression
+case.test	Control flow and procs
+chan.test	Channels
+chanio.test	Channels
+clock.test	Time and clock
+cmdAH.test	Files and paths
+cmdIL.test	Lists and dicts
+cmdInfo.test	C API of Tcl
+cmdMZ.test	Commands and variables
+compExpr-old.test	Expressions and math
+compExpr.test	Expressions and math
+compile.test	Parser and bytecode
+concat.test	Commands and variables
+config.test	Commands and variables
+coroutine.test	Control flow and procs
+dcall.test	C API of Tcl
+dict.test	Lists and dicts
+dstring.test	C API of Tcl
+encoding.test	Encodings
+env.test	Processes and environment
+error.test	Commands and variables
+eval.test	Commands and variables
+event.test	Events, timers, and threads
+exec.test	Processes and environment
+execute.test	Parser and bytecode
+expr-old.test	Expressions and math
+expr.test	Expressions and math
+fCmd.test	Files and paths
+fileName.test	Files and paths
+fileSystem.test	Files and paths
+fileSystemEncoding.test	Encodings
+for-old.test	Control flow and procs
+for.test	Control flow and procs
+foreach.test	Control flow and procs
+format.test	Strings
+get.test	Commands and variables
+history.test	Commands and variables
+http.test	Sockets and HTTP
+http11.test	Sockets and HTTP
+httpPipeline.test	Sockets and HTTP
+httpold.test	Sockets and HTTP
+if-old.test	Control flow and procs
+if.test	Control flow and procs
+incr-old.test	Commands and variables
+incr.test	Commands and variables
+indexObj.test	C API of Tcl
+info.test	Commands and variables
+init.test	Packages and loading
+interp.test	Interpreters and safety
+io.test	Channels
+ioCmd.test	Channels
+ioTrans.test	Channels
+iogt.test	Channels
+join.test	Strings
+lindex.test	Lists and dicts
+link.test	C API of Tcl
+linsert.test	Lists and dicts
+list.test	Lists and dicts
+listObj.test	C API of Tcl
+llength.test	Lists and dicts
+lmap.test	Control flow and procs
+load.test	Packages and loading
+lrange.test	Lists and dicts
+lrepeat.test	Lists and dicts
+lreplace.test	Lists and dicts
+lsearch.test	Lists and dicts
+lset.test	Lists and dicts
+lsetComp.test	Lists and dicts
+macOSXFCmd.test	Files and paths
+macOSXLoad.test	Packages and loading
+main.test	Processes and environment
+mathop.test	Expressions and math
+misc.test	Commands and variables
+msgcat.test	Packages and loading
+namespace-old.test	Namespaces and objects
+namespace.test	Namespaces and objects
+notify.test	C API of Tcl
+nre.test	Parser and bytecode
+obj.test	C API of Tcl
+oo.test	Namespaces and objects
+ooNext2.test	Namespaces and objects
+opt.test	Packages and loading
+package.test	Packages and loading
+parse.test	Parser and bytecode
+parseExpr.test	Expressions and math
+parseOld.test	Parser and bytecode
+pid.test	Processes and environment
+pkgMkIndex.test	Packages and loading
+platform.test	Packages and loading
+proc-old.test	Control flow and procs
+proc.test	Control flow and procs
+pwd.test	Files and paths
+reg.test	Regular expressions
+regexp.test	Regular expressions
+regexpComp.test	Regular expressions
+registry.test	Windows only
+rename.test	Commands and variables
+resolver.test	Namespaces and objects
+result.test	Commands and variables
+safe-stock.test	Interpreters and safety
+safe.test	Interpreters and safety
+scan.test	Strings
+security.test	Interpreters and safety
+set-old.test	Commands and variables
+set.test	Commands and variables
+socket.test	Sockets and HTTP
+source.test	Files and paths
+split.test	Strings
+stack.test	Parser and bytecode
+string.test	Strings
+stringComp.test	Strings
+stringObj.test	C API of Tcl
+subst.test	Parser and bytecode
+switch.test	Control flow and procs
+tailcall.test	Control flow and procs
+tcltest.test	Packages and loading
+thread.test	Events, timers, and threads
+timer.test	Events, timers, and threads
+tm.test	Packages and loading
+trace.test	Commands and variables
+unixFCmd.test	Files and paths
+unixFile.test	Files and paths
+unixForkEvent.test	Processes and environment
+unixInit.test	Processes and environment
+unixNotfy.test	Events, timers, and threads
+unknown.test	Commands and variables
+unload.test	Packages and loading
+uplevel.test	Commands and variables
+upvar.test	Commands and variables
+utf.test	Strings
+util.test	C API of Tcl
+var.test	Commands and variables
+while-old.test	Control flow and procs
+while.test	Control flow and procs
+winConsole.test	Windows only
+winDde.test	Windows only
+winFCmd.test	Windows only
+winFile.test	Windows only
+winNotify.test	Windows only
+winPipe.test	Windows only
+winTime.test	Windows only
+word.test	Parser and bytecode
+zlib.test	Binary and compression
