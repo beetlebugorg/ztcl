@@ -281,7 +281,7 @@ fn parseLines(a: std.mem.Allocator, lines: []const []const u8, first_line: usize
             var r = i;
             while (r < lines.len) : (r += 1) {
                 if (r == i + 1) continue;
-                if (r > i + 1 and (isBlank(lines[r]) or std.mem.indexOfScalar(u8, lines[r], '|') == null)) break;
+                if (r > i + 1 and (isBlank(lines[r]) or startsBlock(lines[r]) or std.mem.indexOfScalar(u8, lines[r], '|') == null)) break;
                 const cells = if (r == i) head else try splitRow(a, lines[r]);
                 const row = try a.alloc([]Span, head.len);
                 for (row, 0..) |*cell, k| cell.* = try parseSpans(a, if (k < cells.len) cells[k] else "");
@@ -543,6 +543,10 @@ test "md: a table with alignment, an escaped bar, and short rows" {
     try std.testing.expect(t.rows[1][0][0].style.code);
     try std.testing.expectEqual(@as(usize, 0), t.rows[2][2].len);
     try std.testing.expectEqualStrings("y", t.rows[3][2][0].text);
+    // A block start ends the table, also with a bar in it.
+    const h = try parse(a, "| a |\n| - |\n| b |\n# c | d");
+    try std.testing.expectEqual(@as(usize, 2), h.len);
+    try std.testing.expectEqual(Kind.heading, h[1].kind);
     // A bar in a paragraph with no delimiter row is text.
     const p = try parse(a, "a | b\nc | d");
     try std.testing.expectEqual(@as(usize, 1), p.len);
