@@ -108,6 +108,9 @@ pub const Stats = struct {
     code_wide: u32 = 0,
     /// Pages that end 4 or more lines short inside a chapter.
     short_pages: u32 = 0,
+    /// Lines of a justified paragraph set ragged because they were too
+    /// loose.
+    ragged: u32 = 0,
     checked: u32 = 0,
     widest_code: u32 = 0,
 };
@@ -277,6 +280,7 @@ pub const Ctx = struct {
         var infos: std.ArrayList(BoxInfo) = .empty;
         var pending_index: std.ArrayList([]const u8) = .empty;
         var space_before = false;
+        var last_number = false;
         if (o.label.len > 0) {
             var lb = try c.shape(c.f.sans_bold, o.size * 0.93, o.label, false);
             lb.color = o.color;
@@ -326,12 +330,17 @@ pub const Ctx = struct {
                 while (j < text.len and text[j] != ' ' and text[j] != '\n') j += 1;
                 if (space_before and items.items.len > 0) {
                     const sw = c.widthOf(try c.shape(c.f.serif, o.size, " ", false));
-                    const gf: f32 = if (sp.style.code) 1.0 else 1.0;
-                    try items.append(c.a, .{ .kind = .glue, .width = sw * gf, .stretch = sw * 0.5, .shrink = sw * 0.33 });
+                    // A unit stays on the line of its number: "87.7 %".
+                    if (isUnit(text[i..j]) and last_number) {
+                        try items.append(c.a, .{ .kind = .penalty, .penalty = knuth.inf_penalty });
+                        try infos.append(c.a, .{});
+                    }
+                    try items.append(c.a, .{ .kind = .glue, .width = sw, .stretch = sw * 0.5, .shrink = sw * 0.33 });
                     try infos.append(c.a, .{});
                 }
                 space_before = false;
-                try c.addWord(&items, &infos, text[i..j], font, size, color, sp.link, sp.style.code);
+                last_number = text[i..j].len > 0 and std.ascii.isDigit(text[j - 1]);
+                try c.addWord(&items, &infos, text[i..j], font, size, color, sp.link, sp.style.code or isUrl(text[i..j]));
                 if (pending_index.items.len > 0) {
                     infos.items[infos.items.len - 1].index = try pending_index.toOwnedSlice(c.a);
                 }
@@ -364,16 +373,35 @@ pub const Ctx = struct {
 
     /// Adds one word: boxes, with a hyphen penalty at each place that the
     /// patterns give, or after `::` and `/` in code.
+    /// True for a word that is a unit after a number, such as `%` or `ms`.
+    fn isUnit(w: []const u8) bool {
+        const units = [_][]const u8{ "%", "ms", "s", "µs", "ns", "KB", "MB", "GB", "KiB", "MiB", "GiB", "pt", "px", "Hz", "kHz", "fps", "x", "×" };
+        for (units) |u| if (std.mem.eql(u8, w, u)) return true;
+        return false;
+    }
+
+    /// True for a word that is a URL: it breaks as code, after `/` and `.`.
+    fn isUrl(w: []const u8) bool {
+        return std.mem.indexOf(u8, w, "://") != null;
+    }
+
     fn addWord(c: *Ctx, items: *std.ArrayList(knuth.Item), infos: *std.ArrayList(BoxInfo), word: []const u8, font: u32, size: f32, color: Rgb, link: []const u8, code: bool) !void {
         if (code) {
+            // A word of code breaks with no hyphen after `::` or `/`, and
+            // at a higher cost after `_`, `.`, `,`, `:`, `=`, or an open
+            // bracket, with 3 or more characters on each side.
             var start: usize = 0;
             var i: usize = 0;
             while (i < word.len) : (i += 1) {
-                const cut = (word[i] == '/' and i + 1 < word.len) or (i + 1 < word.len and word[i] == ':' and word[i + 1] == ':' and i + 2 < word.len);
-                if (!cut) continue;
-                const end = if (word[i] == ':') i + 2 else i + 1;
+                const pair = i + 1 < word.len and word[i] == ':' and word[i + 1] == ':';
+                const end = if (pair) i + 2 else i + 1;
+                if (end + 3 > word.len or end < start + 3) continue;
+                const cost: f32 = if (pair or word[i] == '/') 200 else switch (word[i]) {
+                    '_', '.', ',', ':', '=', '(', '[', '{' => 400,
+                    else => continue,
+                };
                 try c.addBox(items, infos, word[start..end], font, size, color, link, false);
-                try items.append(c.a, .{ .kind = .penalty, .penalty = 200 });
+                try items.append(c.a, .{ .kind = .penalty, .penalty = cost });
                 try infos.append(c.a, .{});
                 start = end;
                 i = end - 1;
@@ -447,11 +475,15 @@ pub const Ctx = struct {
         const br = brks orelse return c.greedy(p, para_id, x, width, color, out);
         var from: u32 = 0;
         for (br, 0..) |b, i| {
-            if (b.ratio > 1) c.stats.loose += 1;
+            // A line that would stretch to more than twice its stretch is
+            // set ragged: its spaces keep their width.
+            const very_loose = b.ratio > 2;
+            if (b.ratio > 1 and !very_loose) c.stats.loose += 1;
+            if (very_loose) c.stats.ragged += 1;
             if (b.ratio < -1) c.stats.overfull += 1;
             const it = p.items[b.pos];
             if (it.kind == .penalty and it.width > 0) c.stats.hyphens += 1;
-            try out.append(c.a, .{ .para = para_id, .from = from, .to = @intCast(b.pos), .ratio = b.ratio, .x = x, .width = width, .first = i == 0, .color = color });
+            try out.append(c.a, .{ .para = para_id, .from = from, .to = @intCast(b.pos), .ratio = if (very_loose) 0 else b.ratio, .ragged = very_loose, .x = x, .width = width, .first = i == 0, .color = color });
             from = @intCast(b.pos + 1);
         }
     }
@@ -471,8 +503,12 @@ pub const Ctx = struct {
             switch (it.kind) {
                 .box => w += it.width,
                 .glue => {
-                    last_break = i;
-                    w_break = w;
+                    // A glue is a break only after a box, as in the
+                    // breaker of Knuth: a penalty before it holds the line.
+                    if (i > 0 and p.items[i - 1].kind == .box) {
+                        last_break = i;
+                        w_break = w;
+                    }
                     w += it.width;
                 },
                 .penalty => if (it.penalty <= -knuth.inf_penalty) {
@@ -687,10 +723,57 @@ pub const Ctx = struct {
     /// natural width, but no less than its widest word. The cells break
     /// with ragged lines and take the alignment of their column. Rules
     /// go above and below the header row and below the last row.
+    /// Sets a table. Its type is 92 % of the text, or smaller, down to
+    /// 76 %, when the widest words of its columns do not fit.
     fn addTable(c: *Ctx, b: *const md.Block, chapter: u32, x: f32, width: f32) !void {
+        var scale: f32 = 0.92;
+        while (scale > 0.76 + 0.001) : (scale -= 0.04) {
+            if (try c.tableMinWidth(b, scale) <= width) break;
+        }
+        try c.addTableAt(b, chapter, x, width, scale);
+    }
+
+    /// The width of a table at the type size `scale`: the widest word of
+    /// each column and the space around each cell.
+    fn tableMinWidth(c: *Ctx, b: *const md.Block, scale: f32) !f32 {
+        const size = c.st.size * scale;
+        const pad = size * 0.54;
+        var sum: f32 = 0;
+        for (0..b.aligns.len) |k| {
+            var widest: f32 = 0;
+            for (b.rows, 0..) |row, ri| {
+                var spans = row[k];
+                if (ri == 0) {
+                    spans = try c.a.dupe(md.Span, row[k]);
+                    for (spans) |*sp| sp.style.strong = true;
+                }
+                const p = try c.buildPara(spans, .{ .size = if (ri == 0) size * 0.95 else size, .sans = ri == 0, .color = c.st.text });
+                var word: f32 = 0;
+                for (p.items, 0..) |it, ii| switch (it.kind) {
+                    .box => word += it.width,
+                    // A held glue (after a penalty) is inside the word.
+                    .glue => if (ii > 0 and p.items[ii - 1].kind != .box) {
+                        word += it.width;
+                    } else {
+                        widest = @max(widest, word);
+                        word = 0;
+                    },
+                    .penalty => if (!it.flagged and it.width == 0 and it.penalty < knuth.inf_penalty) {
+                        widest = @max(widest, word);
+                        word = 0;
+                    },
+                };
+                widest = @max(widest, word);
+            }
+            sum += widest + 2 * pad;
+        }
+        return sum;
+    }
+
+    fn addTableAt(c: *Ctx, b: *const md.Block, chapter: u32, x: f32, width: f32, scale: f32) !void {
         const ncol = b.aligns.len;
-        const pad = c.st.size * 0.5;
-        const size = c.st.size * 0.92;
+        const size = c.st.size * scale;
+        const pad = size * 0.54;
         const paras = try c.a.alloc([]Para, b.rows.len);
         const natural = try c.a.alloc(f32, ncol);
         const widest_word = try c.a.alloc(f32, ncol);
@@ -710,9 +793,11 @@ pub const Ctx = struct {
                 // glue, or a break point of code such as `::` or `/`. The
                 // parts of a word with hyphen points stay one word.
                 var word: f32 = 0;
-                for (p.items) |it| switch (it.kind) {
+                for (p.items, 0..) |it, ii| switch (it.kind) {
                     .box => word += it.width,
-                    .glue => {
+                    .glue => if (ii > 0 and p.items[ii - 1].kind != .box) {
+                        word += it.width;
+                    } else {
                         widest_word[k] = @max(widest_word[k], word);
                         word = 0;
                     },
@@ -889,7 +974,7 @@ pub const Ctx = struct {
             first = false;
             const n = std.unicode.utf8CountCodepoints(line) catch line.len;
             if (n > c.stats.widest_code) c.stats.widest_code = @intCast(n);
-            if (n <= cols or line.len != n) {
+            if (n <= cols) {
                 if (n > cols) {
                     c.stats.code_wide += 1;
                     c.msg("line {d}: a code line is wider than the text: {s}", .{ b.line, line });
@@ -1000,12 +1085,14 @@ pub const Ctx = struct {
         var room = cols;
         while (true) {
             const tail_room = if (shell_cmd) room - 2 else room;
-            if (rest.len <= room) {
+            if ((std.unicode.utf8CountCodepoints(rest) catch rest.len) <= room) {
                 try out.appendSlice(c.a, rest);
                 return;
             }
-            var cut = breakAt(rest, tail_room, shell_cmd);
-            if (cut == 0) cut = tail_room;
+            // Columns are characters: the byte offset of the edge.
+            const limit = colByte(rest, tail_room);
+            var cut = breakAt(rest, limit, shell_cmd);
+            if (cut == 0) cut = limit;
             try out.appendSlice(c.a, std.mem.trimEnd(u8, rest[0..cut], " "));
             if (shell_cmd) try out.appendSlice(c.a, " \\");
             try out.append(c.a, '\n');
@@ -1015,6 +1102,16 @@ pub const Ctx = struct {
             try out.appendNTimes(c.a, ' ', hang);
             room = cols - hang;
         }
+    }
+
+    /// The byte offset after the first `n` characters of the UTF-8 text `s`.
+    fn colByte(s: []const u8, n: usize) usize {
+        var i: usize = 0;
+        var k: usize = 0;
+        while (i < s.len and k < n) : (k += 1) {
+            i += std.unicode.utf8ByteSequenceLength(s[i]) catch 1;
+        }
+        return @min(i, s.len);
     }
 
     /// The column after which `line` breaks to fit in `room` columns, or 0
@@ -1108,6 +1205,7 @@ pub const Ctx = struct {
                 // lines fit and 2 or more go on the next page.
                 if (it.kind == .unit and c.units.items[it.ref].kind == .code and try c.splitCode(i, total - used, used == 0)) continue;
                 if (it.kind == .unit and c.units.items[it.ref].kind == .row and try c.splitRow(i, total - used)) continue;
+                if (it.kind == .unit and c.units.items[it.ref].kind == .aside and try c.splitAside(i, total - used)) continue;
                 if (best) |b| {
                     if (b.at > start) {
                         content.shrinkRetainingCapacity(b.len);
@@ -1208,6 +1306,32 @@ pub const Ctx = struct {
         const id: u32 = @intCast(c.units.items.len);
         try c.units.append(c.gpa, b);
         try c.items.insert(c.gpa, i + 1, .{ .kind = .unit, .ref = id, .k = most - m + extra, .k_top = most - m + extra, .chapter = it.chapter });
+        return true;
+    }
+
+    /// Splits the aside of item `i` so its first part fills `room` lines:
+    /// each part is a box of its own lines. Returns false when a part has
+    /// fewer than 2 lines.
+    fn splitAside(c: *Ctx, i: u32, room: u32) !bool {
+        const u = c.units.items[c.items.items[i].ref];
+        const n: u32 = @intCast(u.lines.len);
+        if (n < 4 or room < 3) return false;
+        // A part takes its lines and one line for the space of its box.
+        const m = @min(room - 1, n - 2);
+        if (m < 2) return false;
+        var a = u;
+        a.lines = u.lines[0..m];
+        a.height = @as(f32, @floatFromInt(m)) * c.L();
+        var b = u;
+        b.lines = u.lines[m..];
+        b.height = @as(f32, @floatFromInt(n - m)) * c.L();
+        c.units.items[c.items.items[i].ref] = a;
+        const it = c.items.items[i];
+        c.items.items[i].k = m + 1;
+        c.items.items[i].k_top = m + 1;
+        const id: u32 = @intCast(c.units.items.len);
+        try c.units.append(c.gpa, b);
+        try c.items.insert(c.gpa, i + 1, .{ .kind = .unit, .ref = id, .k = n - m + 1, .k_top = n - m + 1, .chapter = it.chapter });
         return true;
     }
 
