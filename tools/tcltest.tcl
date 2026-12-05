@@ -165,7 +165,7 @@ proc puts {args} {
 # Each one is skipped there with the reason `hang:ISSUE`. tools/suite.sh
 # sets tt_host (tcl_platform names unix on each host).
 array set tt_hangs {
-    windows {io-53.4 1501 chan-io-53.4 1501}
+    windows {}
 }
 if {![info exists tt_host]} { set tt_host unix }
 

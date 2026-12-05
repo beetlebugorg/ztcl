@@ -55,6 +55,8 @@ const wsa_flag_no_handle_inherit: u32 = 0x80;
 const handle_flag_inherit: DWORD = 1;
 const pipe_nowait: DWORD = 1;
 const pipe_wait: DWORD = 0;
+/// The buffer of a new pipe, each way.
+pub const pipe_size: DWORD = 64 << 10;
 
 const pollrdnorm: i16 = 0x0100;
 const pollwrnorm: i16 = 0x0010;
@@ -167,7 +169,8 @@ extern "kernel32" fn CreatePipe(r: *HANDLE, w: *HANDLE, sa: ?*anyopaque, size: D
 pub fn pipe() ?[2]Fd {
     var r: HANDLE = undefined;
     var w: HANDLE = undefined;
-    if (CreatePipe(&r, &w, null, 0) == 0) return null;
+    // 64 KiB, as a pipe of Linux: the default of Windows is 4 KiB.
+    if (CreatePipe(&r, &w, null, pipe_size) == 0) return null;
     const rf = fdOfHandle(r);
     const wf = fdOfHandle(w);
     if (rf == null or wf == null) {
@@ -187,6 +190,39 @@ test "sys_windows: a pipe carries bytes from its write side to its read side" {
     var buf: [8]u8 = undefined;
     try std.testing.expect(ReadFile(handleOf(fds[0]), &buf, buf.len, &got, null) != 0);
     try std.testing.expectEqualStrings("hello", buf[0..got]);
+}
+
+test "sys_windows: a write with no wait larger than the pipe goes in parts to a reader that polls (ztcl#1501)" {
+    const fds = pipe() orelse return error.NoPipe;
+    defer _ = CloseHandle(handleOf(fds[0]));
+    defer _ = CloseHandle(handleOf(fds[1]));
+    // Both sides with no wait, as `fconfigure -blocking 0` of a parent
+    // and of its child: no read ever waits at the other end.
+    setBlocking(fds[0], false);
+    setBlocking(fds[1], false);
+    const big = try std.testing.allocator.alloc(u8, 3 * pipe_size + 123);
+    defer std.testing.allocator.free(big);
+    for (big, 0..) |*b, i| b.* = @truncate(i *% 7);
+    const back = try std.testing.allocator.alloc(u8, big.len);
+    defer std.testing.allocator.free(back);
+    var sent: usize = 0;
+    var got: usize = 0;
+    var rounds: usize = 0;
+    while (got < big.len) : (rounds += 1) {
+        // Before the fix each write of the rest gave `.again` for good.
+        if (rounds > 1000) return error.TestUnexpectedResult;
+        if (sent < big.len) switch (write(fds[1], big[sent..])) {
+            .n => |n| sent += n,
+            .again => {},
+            .err => return error.TestUnexpectedResult,
+        };
+        switch (read(fds[0], back[got..])) {
+            .n => |n| got += n,
+            .again => {},
+            .err => return error.TestUnexpectedResult,
+        }
+    }
+    try std.testing.expectEqualSlices(u8, big, back);
 }
 
 extern "ntdll" fn NtQueryInformationFile(h: HANDLE, iosb: *[2]usize, info: *anyopaque, len: u32, class: u32) callconv(.winapi) i32;
@@ -439,11 +475,18 @@ pub fn write(fd: Fd, buf: []const u8) IoResult {
         }
     }
     var put: DWORD = 0;
-    const size: DWORD = @intCast(@min(buf.len, std.math.maxInt(i32)));
-    if (WriteFile(handleOf(fd), buf.ptr, size, &put, null) == 0) return .{ .err = failCode(GetLastError()) };
-    // A pipe with no wait and no room writes no bytes.
-    if (put == 0 and size > 0) return .again;
-    return .{ .n = put };
+    var size: DWORD = @intCast(@min(buf.len, std.math.maxInt(i32)));
+    while (true) {
+        if (WriteFile(handleOf(fd), buf.ptr, size, &put, null) == 0) return .{ .err = failCode(GetLastError()) };
+        if (put > 0 or size == 0) return .{ .n = put };
+        // A pipe with no wait writes no bytes when they do not all fit in
+        // its free buffer and no read waits at the other end (ztcl#1501).
+        // A reader that polls never waits, so a write larger than the
+        // buffer never goes. Half of the bytes are tried, down to
+        // one byte; a full pipe gives `.again`.
+        if (size == 1) return .again;
+        size /= 2;
+    }
 }
 
 pub fn close(fd: Fd) void {
