@@ -666,7 +666,8 @@ pub fn envBlockOf(a: std.mem.Allocator, env: []const [:0]const u8) Error![]u16 {
 pub fn pipe(it: *Interp) Error![2]i32 {
     var r: HANDLE = undefined;
     var w: HANDLE = undefined;
-    if (CreatePipe(&r, &w, null, 0) == 0) return posix(it, lastErrno(), "couldn't create pipe: ");
+    // 64 KiB, as a pipe of Linux: the default of Windows is 4 KiB.
+    if (CreatePipe(&r, &w, null, sys.win.pipe_size) == 0) return posix(it, lastErrno(), "couldn't create pipe: ");
     const rf = sys.win.fdOfHandle(r) orelse {
         _ = CloseHandle(r);
         _ = CloseHandle(w);
