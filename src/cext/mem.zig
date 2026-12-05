@@ -24,8 +24,12 @@ const vaList = @import("obj.zig").vaList;
 extern "c" fn vfprintf(f: *anyopaque, fmt: [*:0]const u8, ap: VaArg) c_int;
 extern "c" fn fprintf(f: *anyopaque, fmt: [*:0]const u8, ...) c_int;
 extern "c" fn fflush(f: ?*anyopaque) c_int;
-/// The `stderr` of the C library. macOS names it `__stderrp`.
+extern "c" fn __acrt_iob_func(i: c_uint) *anyopaque;
+
+/// The `stderr` of the C library. macOS names it `__stderrp`. The C
+/// library of Windows gives it from a function.
 fn stderr() *anyopaque {
+    if (comptime @import("builtin").os.tag == .windows) return __acrt_iob_func(2);
     const name = if (@import("builtin").os.tag.isDarwin()) "__stderrp" else "stderr";
     return @extern(**anyopaque, .{ .name = name }).*;
 }
@@ -88,7 +92,7 @@ pub fn panicf(fmt: [*:0]const u8, args: anytype) noreturn {
         else => @compileError("panicf takes integers and pointers"),
     };
     const base: [*]u8 = @ptrCast(&words);
-    var ap: va.Aapcs64 = .{ .stack = base + 8 * args.len, .gr_top = base + 8 * args.len, .vr_top = base, .gr_offs = -8 * @as(i32, args.len), .vr_offs = 0 };
+    var ap: VaList = if (comptime VaList == va.Win64) .{ .next = base } else .{ .stack = base + 8 * args.len, .gr_top = base + 8 * args.len, .vr_top = base, .gr_offs = -8 * @as(i32, args.len), .vr_offs = 0 };
     panicVA(fmt, &ap);
 }
 

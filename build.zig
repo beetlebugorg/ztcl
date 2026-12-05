@@ -392,7 +392,8 @@ pub fn build(b: *std.Build) void {
 
     // libztcl (ztcl#246): a shared library with the C API of Tcl 8.6 and
     // the file name of libtcl8.6: libtcl8.6.so (also the SONAME),
-    // libtcl8.6.dylib, or tcl86.dll. docs/dev/libztcl.md has the steps.
+    // libtcl8.6.dylib, or tcl86t.dll (the name of a Tcl 8.6 with threads
+    // on Windows). docs/dev/libztcl.md has the steps.
     const lib_mod = b.createModule(.{
         .root_source_file = b.path("src/libztcl.zig"),
         .target = target,
@@ -404,7 +405,7 @@ pub fn build(b: *std.Build) void {
     addVt(b, lib_mod, target, runner_optimize);
     if (aot_region) addAotRegion(b, lib_mod, target);
     const libztcl = b.addLibrary(.{
-        .name = if (t.os.tag == .windows) "tcl86" else "tcl8.6",
+        .name = if (t.os.tag == .windows) "tcl86t" else "tcl8.6",
         .linkage = .dynamic,
         .root_module = lib_mod,
     });
@@ -414,15 +415,8 @@ pub fn build(b: *std.Build) void {
         androidLibc(b, libztcl);
     }
     const lib_step = b.step("libztcl", "Build libztcl, the drop-in library for libtcl8.6");
-    // The loader of C packages has no Windows port yet, and Zig 0.17 has
-    // no std.builtin.VaList with LLVM on x86-64 Windows for the variadic
-    // slots, so the step fails there with this reason.
-    if (t.os.tag == .windows) {
-        lib_step.dependOn(&b.addFail("libztcl does not build for Windows yet: the C package code has no Windows port, and Zig 0.17 has no VaList with LLVM on x86-64 Windows").step);
-    } else {
-        lib_step.dependOn(&b.addInstallArtifact(libztcl, .{}).step);
-        addKit(b, lib_step, target);
-    }
+    lib_step.dependOn(&b.addInstallArtifact(libztcl, .{}).step);
+    addKit(b, lib_step, target);
     // The interactive shell of the runner.
     const shell_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/shell_tests.zig"),
@@ -434,16 +428,11 @@ pub fn build(b: *std.Build) void {
 
     // The stubs table of a C package in WebAssembly (docs/dev/cext-tasks/04w-wasm-bridge.md).
     // It links into the package and is never part of ztcl.
-    // Zig 0.17 has no std.builtin.VaList with LLVM on x86-64 Windows, and
-    // the variadic slots use it, so these tests skip that target. arm64
-    // Linux has the va_list of src/cext/va.zig.
+    // arm64 Linux and x86-64 Windows have the va_list of src/cext/va.zig.
     const stubs_step = b.step("test-cext", "Run the tests of the stubs table of C packages");
-    const no_valist = target.result.os.tag == .windows and target.result.cpu.arch == .x86_64;
-    if (!no_valist) {
-        const stubs_tests = b.addTest(.{ .root_module = addCextStubs(b, target, optimize) });
-        test_step.dependOn(&b.addRunArtifact(stubs_tests).step);
-        stubs_step.dependOn(&b.addRunArtifact(stubs_tests).step);
-    }
+    const stubs_tests = b.addTest(.{ .root_module = addCextStubs(b, target, optimize) });
+    test_step.dependOn(&b.addRunArtifact(stubs_tests).step);
+    stubs_step.dependOn(&b.addRunArtifact(stubs_tests).step);
     const stubs_lib = b.addLibrary(.{ .name = "ztclstubs", .linkage = .static, .root_module = addCextStubs(
         b,
         b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi }),

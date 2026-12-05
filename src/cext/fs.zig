@@ -22,6 +22,7 @@ const host = @import("host.zig");
 pub const slots = @This();
 
 const c = std.c;
+const dl = @import("dl.zig");
 const gpa = std.heap.c_allocator;
 const Interp = obj.Interp;
 const Obj = obj.Obj;
@@ -35,8 +36,36 @@ extern "c" fn @"lstat$INODE64"(path: [*:0]const u8, buf: *anyopaque) c_int;
 extern "c" fn stat(path: [*:0]const u8, buf: *anyopaque) c_int;
 extern "c" fn @"stat$INODE64"(path: [*:0]const u8, buf: *anyopaque) c_int;
 const inode64 = mac and builtin.cpu.arch == .x86_64;
-const lstatC = if (inode64) @"lstat$INODE64" else lstat;
-const statC = if (inode64) @"stat$INODE64" else stat;
+const lstatC = if (windows) statWin else if (inode64) @"lstat$INODE64" else lstat;
+const statC = if (windows) statWin else if (inode64) @"stat$INODE64" else stat;
+
+const windows = builtin.os.tag == .windows;
+
+/// `struct __stat64` of the C library of Windows, the `Tcl_StatBuf` of
+/// tcl.h on 64-bit Windows.
+const Stat64 = extern struct {
+    dev: c_uint,
+    ino: c_ushort,
+    mode: c_ushort,
+    nlink: c_short,
+    uid: c_short,
+    gid: c_short,
+    rdev: c_uint,
+    size: i64,
+    atime: i64,
+    mtime: i64,
+    ctime: i64,
+};
+
+extern "c" fn _wstat64(path: [*:0]const u16, buf: *anyopaque) c_int;
+
+/// `stat` on Windows, with the path in UTF-16 so that each name works.
+/// The C library of Windows has no `lstat`: a link gives its target.
+fn statWin(path: [*:0]const u8, buf: *anyopaque) callconv(.c) c_int {
+    const w = std.unicode.utf8ToUtf16LeAllocZ(gpa, std.mem.span(path)) catch return -1;
+    defer gpa.free(w);
+    return _wstat64(w.ptr, buf);
+}
 
 fn span(o: *Obj) [:0]const u8 {
     const p = obj.Tcl_GetString(o);
@@ -78,9 +107,26 @@ fn tilde(a: std.mem.Allocator, p: []const u8) ![]u8 {
     return std.mem.concat(a, u8, &.{ home, p[1..] });
 }
 
+extern "kernel32" fn GetFullPathNameW(name: [*:0]const u16, size: u32, buf: [*]u16, file: ?*?[*:0]u16) callconv(.winapi) u32;
+
 /// The absolute path with no `.`, `..`, or double `/`. The folder part
-/// has its symbolic links resolved when it exists, as in Tcl.
+/// has its symbolic links resolved when it exists, as in Tcl. On
+/// Windows the path of the system, with "/", as Tcl gives it there.
 fn normalize(a: std.mem.Allocator, p0: []const u8) ![]u8 {
+    return if (comptime windows) normalizeWin(a, p0) else normalizePosix(a, p0);
+}
+
+fn normalizeWin(a: std.mem.Allocator, p: []const u8) ![]u8 {
+    const w = try std.unicode.utf8ToUtf16LeAllocZ(a, p);
+    var buf: [4096]u16 = undefined;
+    const n = GetFullPathNameW(w.ptr, buf.len, &buf, null);
+    if (n == 0 or n >= buf.len) return error.NoCwd;
+    const out = try std.unicode.utf16LeToUtf8Alloc(a, buf[0..n]);
+    std.mem.replaceScalar(u8, out, '\\', '/');
+    return out;
+}
+
+fn normalizePosix(a: std.mem.Allocator, p0: []const u8) ![]u8 {
     const p = try tilde(a, p0);
     var full: std.ArrayList(u8) = .empty;
     if (p.len == 0 or p[0] != '/') {
@@ -256,7 +302,7 @@ pub fn Tcl_Stat(path: [*:0]const u8, buf: *anyopaque) callconv(.c) c_int {
 }
 
 pub fn Tcl_AllocStatBuf() callconv(.c) ?*anyopaque {
-    return c.malloc(@sizeOf(c.Stat));
+    return c.malloc(if (windows) @sizeOf(Stat64) else @sizeOf(c.Stat));
 }
 
 pub fn Tcl_FSAccess(path: *Obj, mode: c_int) callconv(.c) c_int {
@@ -373,22 +419,22 @@ pub fn Tcl_FSMatchInDirectory(ip: *Interp, result: *Obj, path: *Obj, pattern: ?[
 pub const UnloadProc = *const fn (?*anyopaque) callconv(.c) void;
 
 fn unload(handle: ?*anyopaque) callconv(.c) void {
-    if (handle) |h| _ = c.dlclose(h);
+    if (handle) |h| dl.close(h);
 }
 
 /// Loads a shared library and finds two symbols in it.
 pub fn Tcl_FSLoadFile(ip: ?*Interp, path: *Obj, sym1: ?[*:0]const u8, sym2: ?[*:0]const u8, p1: ?*?*anyopaque, p2: ?*?*anyopaque, handle: *?*anyopaque, unload_proc: ?*?UnloadProc) callconv(.c) c_int {
     const p = native(path) orelse return ERROR;
-    const h = c.dlopen(p, .{ .NOW = true }) orelse {
+    const h = dl.open(p, false) orelse {
         if (ip) |i| {
-            const msg = std.fmt.allocPrint(gpa, "couldn't load file \"{s}\": {s}", .{ span(path), if (c.dlerror()) |e| std.mem.span(e) else "unknown error" }) catch panicText("out of memory");
+            const msg = std.fmt.allocPrint(gpa, "couldn't load file \"{s}\": {s}", .{ span(path), dl.err() }) catch panicText("out of memory");
             defer gpa.free(msg);
             obj.setResultText(i, msg);
         }
         return ERROR;
     };
-    if (p1) |q| q.* = if (sym1) |s| c.dlsym(h, s) else null;
-    if (p2) |q| q.* = if (sym2) |s| c.dlsym(h, s) else null;
+    if (p1) |q| q.* = if (sym1) |s| dl.sym(h, s) else null;
+    if (p2) |q| q.* = if (sym2) |s| dl.sym(h, s) else null;
     handle.* = h;
     if (unload_proc) |u| u.* = &unload;
     return OK;

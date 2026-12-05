@@ -80,6 +80,15 @@ fn writeOut(_: ?*anyopaque, bytes: []const u8) void {
     _ = @import("../sys.zig").write(1, bytes);
 }
 
+extern "c" fn _isatty(fd: c_int) c_int;
+
+/// True when the descriptor `fd` of the C library is a terminal. The C
+/// library of Windows names the call `_isatty`.
+fn isTty(fd: c_int) bool {
+    if (comptime builtin.os.tag == .windows) return _isatty(fd) != 0;
+    return std.c.isatty(fd) != 0;
+}
+
 /// The environment of the process as `NAME=value` strings, for `exec`.
 fn processEnv() []const [:0]const u8 {
     if (comptime builtin.os.tag == .windows) return &.{};
@@ -261,6 +270,17 @@ pub const extra = struct {
         slots.Tcl_Exit(0);
     }
 
+    /// `Tcl_MainEx` of a program with the arguments in UTF-16 on Windows
+    /// (`wmain`): with UNICODE, tclDecls.h names `Tcl_MainEx` so there.
+    pub fn Tcl_MainExW(argc: c_int, argv: [*]const [*:0]const u16, app_init: ?AppInitFn, sh_in: ?*Shadow) callconv(.c) noreturn {
+        const n: usize = @intCast(argc);
+        const list = gpa.alloc([*:0]const u8, n) catch std.c.exit(1);
+        for (list, argv[0..n]) |*d, w| {
+            d.* = (std.unicode.utf16LeToUtf8AllocZ(gpa, std.mem.span(w)) catch std.c.exit(1)).ptr;
+        }
+        Tcl_MainEx(argc, list.ptr, app_init, sh_in);
+    }
+
     /// The function form of the macro `Tcl_Main` of `tcl.h`, for a
     /// program built against older headers. libtcl8.6 exports it too.
     pub fn Tcl_Main(argc: c_int, argv: [*]const [*:0]const u8, app_init: ?AppInitFn) callconv(.c) noreturn {
@@ -303,7 +323,7 @@ fn main(sh: *Shadow, args: []const [*:0]const u8, app_init: ?AppInitFn) !void {
     try it.setVar("::argv", try value.wrapList(a, list.items));
     try it.setVar("::argc", .{ .int = @intCast(list.items.len) });
     try it.setVar("::argv0", .{ .str = argv0 });
-    const tty = script == null and std.c.isatty(0) != 0;
+    const tty = script == null and isTty(0);
     try it.setVar("::tcl_interactive", .{ .int = @intFromBool(tty) });
 
     if (app_init) |f| {

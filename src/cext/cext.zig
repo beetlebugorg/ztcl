@@ -22,6 +22,7 @@ const interp_mod = @import("../interp.zig");
 const fsroot = @import("../fsroot.zig");
 const stubs = @import("stubs.zig");
 const obj = @import("obj.zig");
+const dl = @import("dl.zig");
 const native = @import("native.zig");
 const Interp = interp_mod.Interp;
 const value = @import("../value.zig");
@@ -29,10 +30,10 @@ const Value = value.Value;
 const Error = interp_mod.Error;
 const Cmd = interp_mod.Cmd;
 
-/// The C functions of the host run here: Linux first, and macOS and
-/// Windows use the same entry points of their loaders.
+/// The C functions of the host run here: Linux, macOS, and Windows
+/// (LoadLibraryW, ztcl#1368) with the loader of `dl.zig`.
 pub const supported = (@hasDecl(@import("build_options"), "cext") and @import("build_options").cext) and switch (builtin.os.tag) {
-    .linux, .macos => builtin.link_libc,
+    .linux, .macos, .windows => builtin.link_libc,
     else => false,
 };
 
@@ -246,15 +247,15 @@ fn findPkg(it: *Interp, file: []const u8, path: [:0]const u8, name: []const u8, 
     }
     const prefix = try capital(if (name.len != 0) name else prefixOf(file));
     const sym = try std.fmt.allocPrintSentinel(it.alloc(), "{s}_Init", .{prefix}, 0);
-    const h = std.c.dlopen(path.ptr, dlMode(global)) orelse {
+    const h = dl.open(path.ptr, global) orelse {
         // The loader of Tcl on macOS (dyld) gives the text of dlerror
         // alone, and the loader of the other Unix hosts names the file.
-        if (comptime builtin.os.tag.isDarwin()) return it.fail("{s}", .{dlerr()});
-        return it.fail("couldn't load file \"{s}\": {s}", .{ file, dlerr() });
+        if (comptime builtin.os.tag.isDarwin()) return it.fail("{s}", .{dl.err()});
+        return it.fail("couldn't load file \"{s}\": {s}", .{ file, dl.err() });
     };
-    const f = std.c.dlsym(h, sym.ptr) orelse std.c.dlsym(h, (try std.fmt.allocPrintSentinel(it.alloc(), "_{s}", .{sym}, 0)).ptr) orelse {
-        const msg = dlerr();
-        _ = std.c.dlclose(h);
+    const f = dl.sym(h, sym.ptr) orelse dl.sym(h, (try std.fmt.allocPrintSentinel(it.alloc(), "_{s}", .{sym}, 0)).ptr) orelse {
+        const msg = dl.err();
+        dl.close(h);
         return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP LOAD_SYMBOL {s}", .{sym}), "cannot find symbol \"{s}\": {s}", .{ sym, msg });
     };
     const p: Pkg = .{ .path = try gpa.dupe(u8, path), .prefix = prefix, .handle = h, .init = @ptrCast(@alignCast(f)) };
@@ -382,18 +383,6 @@ fn capital(prefix: []const u8) Error![]const u8 {
     const out = try gpa.dupe(u8, prefix);
     for (out, 0..) |*c, j| c.* = if (j == 0) std.ascii.toUpper(c.*) else std.ascii.toLower(c.*);
     return out;
-}
-
-/// The mode of dlopen for `load`, as Tcl gives it: RTLD_NOW, with
-/// RTLD_GLOBAL for `-global`. On macOS Tcl also gives RTLD_LOCAL with no
-/// `-global`, so dlerror names the same mode (0x6).
-pub fn dlMode(global: bool) std.c.RTLD {
-    if (comptime builtin.os.tag.isDarwin()) return .{ .NOW = true, .GLOBAL = global, .LOCAL = !global };
-    return .{ .NOW = true, .GLOBAL = global };
-}
-
-fn dlerr() []const u8 {
-    return if (std.c.dlerror()) |e| std.mem.span(e) else "unknown error";
 }
 
 test "cext: prefixOf follows the rule of Tcl 8.6" {

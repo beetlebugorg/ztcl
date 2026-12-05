@@ -456,7 +456,13 @@ pub fn Tcl_ListMathFuncs(ip: *Interp, pattern: ?[*:0]const u8) callconv(.c) ?*Ob
 
 // ---- Process and misc ----
 
+extern "c" fn _putenv_s(name: [*:0]const u8, val: [*:0]const u8) c_int;
 extern "c" fn setenv(name: [*:0]const u8, val: [*:0]const u8, overwrite: c_int) c_int;
+
+/// `setenv` of POSIX. The C library of Windows has `_putenv_s`.
+fn setEnv(name: [*:0]const u8, val: [*:0]const u8) void {
+    _ = if (comptime builtin.os.tag == .windows) _putenv_s(name, val) else setenv(name, val, 1);
+}
 
 pub fn Tcl_PutEnv(assignment: [*:0]const u8) callconv(.c) c_int {
     const s = std.mem.span(assignment);
@@ -465,7 +471,7 @@ pub fn Tcl_PutEnv(assignment: [*:0]const u8) callconv(.c) c_int {
     const name = gpa.dupeSentinel(u8, s[0..eq], 0) catch oom();
     defer gpa.free(name);
     const val = s[eq + 1 ..];
-    _ = setenv(name.ptr, @ptrCast(val.ptr), 1);
+    setEnv(name.ptr, @ptrCast(val.ptr));
     // The array `env` of ztcl, when the interp has one.
     const ip = @import("chan.zig").last orelse return 0;
     var list: std.ArrayList(*Obj) = .empty;
@@ -483,11 +489,18 @@ pub fn Tcl_PutEnv(assignment: [*:0]const u8) callconv(.c) c_int {
 
 var host_name: [256:0]u8 = @splat(0);
 
+extern "kernel32" fn GetComputerNameA(buf: [*]u8, size: *u32) callconv(.winapi) i32;
+
 /// The node name of the host. WASI has none, so the WebAssembly path
-/// gives "localhost".
+/// gives "localhost". Windows gives the NetBIOS name of the machine, as
+/// Tcl does there.
 pub fn Tcl_GetHostName() callconv(.c) [*:0]const u8 {
     if (host_name[0] == 0) {
-        const n: []const u8 = if (builtin.os.tag == .wasi or builtin.os.tag == .freestanding) "localhost" else blk: {
+        var win: [256]u8 = undefined;
+        const n: []const u8 = if (builtin.os.tag == .wasi or builtin.os.tag == .freestanding) "localhost" else if (builtin.os.tag == .windows) blk: {
+            var size: u32 = win.len;
+            break :blk if (GetComputerNameA(&win, &size) != 0) win[0..size] else "localhost";
+        } else blk: {
             const u = std.posix.uname();
             break :blk std.mem.sliceTo(&u.nodename, 0);
         };
@@ -1035,9 +1048,9 @@ fn commandCount(ip: *Interp) i64 {
 }
 
 fn now() Time {
-    var ts: std.c.timespec = undefined;
-    _ = std.c.clock_gettime(.REALTIME, &ts);
-    return .{ .sec = @intCast(ts.sec), .usec = @intCast(@divTrunc(ts.nsec, 1000)) };
+    var t: @import("threads.zig").Time = undefined;
+    @import("threads.zig").Tcl_GetTime(&t);
+    return .{ .sec = t.sec, .usec = t.usec };
 }
 
 fn timeOver(l: *Limit) bool {

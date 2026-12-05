@@ -25,7 +25,7 @@ fn missingFn(comptime k: table.Kind, comptime i: usize) *const fn () callconv(.c
         fn f() callconv(.c) noreturn {
             const nm = comptime table.name(k, i).?;
             const msg = comptime std.fmt.comptimePrint("libztcl: the program called {s} (slot {d} of the {s} stubs table), which ztcl does not have\n", .{ nm, i, k.label() });
-            _ = std.c.write(2, msg.ptr, msg.len);
+            _ = @import("sys.zig").write(2, msg);
             std.c.abort();
         }
     };
@@ -77,4 +77,5 @@ comptime {
     for (.{ "Tcl_Main", "Tcl_MainEx", "Tcl_PkgInitStubsCheck", "Tcl_GetMemoryInfo" }) |nm| {
         @export(&@field(app.extra, nm), .{ .name = nm });
     }
+    if (@import("builtin").os.tag == .windows) @export(&app.extra.Tcl_MainExW, .{ .name = "Tcl_MainExW" });
 }

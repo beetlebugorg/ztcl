@@ -8,7 +8,7 @@ libztcl is a shared library with the C API of Tcl 8.6. A program that links libt
 zig build libztcl
 ```
 
-The step writes `zig-out/lib/libtcl8.6.so` on Linux (the SONAME is `libtcl8.6.so`), `zig-out/lib/libtcl8.6.dylib` on macOS (the install name is `@rpath/libtcl8.6.dylib`), and the name `tcl86.dll` is set for Windows. The Windows build fails today with the reason: the C package code has no Windows port, and Zig 0.17 has no `VaList` with LLVM on x86-64 Windows. The library has the cext code of `-Dcext=true` in it, so `load` of C packages works in each interp.
+The step writes `zig-out/lib/libtcl8.6.so` on Linux (the SONAME is `libtcl8.6.so`), `zig-out/lib/libtcl8.6.dylib` on macOS (the install name is `@rpath/libtcl8.6.dylib`), and `zig-out/bin/tcl86t.dll` with `zig-out/lib/tcl86t.lib` on Windows, the names of a Tcl 8.6 with threads there. On x86-64 Windows the variadic slots have the entry points of `src/cext/va.zig` (ztcl#1367), the thread slots use an SRWLOCK, a CONDITION_VARIABLE, and CreateThread (`src/cext/pthread_windows.zig`), and `load` uses LoadLibraryW (`src/cext/dl.zig`). A program with `wmain` gets `Tcl_MainExW`. The library has the cext code of `-Dcext=true` in it, so `load` of C packages works in each interp.
 
 A program that links libtcl8.6 dynamically uses libztcl with `LD_LIBRARY_PATH`:
 
@@ -60,7 +60,7 @@ A slot with no interp argument, such as `Tcl_OpenFileChannel(NULL, ...)` or `Tcl
 
 | Command | What it checks |
 |---|---|
-| `tools/libztcl/check.sh` | Builds `tests/libztcl/embed.c` against the libtcl8.6 of the host and against libztcl, and compares the output and the exit code of 7 cases: `Tcl_Main` with a script, `exit`, a script error, the commands of the standard input, and `Tcl_CreateInterp` and `Tcl_Eval` with no `Tcl_Main`. |
+| `tools/libztcl/check.sh` | Builds `tests/libztcl/embed.c` against the libtcl8.6 of the host and against libztcl, and compares the output and the exit code of 7 cases: `Tcl_Main` with a script, `exit`, a script error, the commands of the standard input, and `Tcl_CreateInterp` and `Tcl_Eval` with no `Tcl_Main`. On Windows (`TCLSH=/mingw64/bin/tclsh86` in Git Bash) it builds both programs with `zig cc`, compares the outputs with no CR, and adds an 8th case: `load` of `kitext.c` built with the stub library. |
 | `tools/libztcl/tclsh.sh` | Builds the tclsh of `unix/tclAppInit.c` of Tcl 8.6.16 against both libraries and compares `tests/libztcl/tclsh-*.tcl` and the commands of the standard input. |
 | `tools/libztcl/kit.sh PREFIX [ZTCL]` | Builds `tests/libztcl/kit/kitext.c` with the variables of `PREFIX/lib/tclConfig.sh` and the stub library, as TEA does, and `kitembed.c` with `pkg-config --cflags --libs tcl`. It runs `kit.tcl` in `kitembed` on libztcl, in the runner `ZTCL`, and in the tclsh of the host, and compares each output with `kit.want`. |
 | `python3 -I tools/libztcl/needs.py FILE...` | Lists the Tcl functions that a program or a library imports and that libztcl does not have, and ranks them by the count of files that need them. |
@@ -136,5 +136,5 @@ None of the subjects above imports a missing function now. The slots that Expect
 - The memory of an interp: NaviServer on libztcl uses 9 times the memory of NaviServer on Tcl (issue #526).
 - The JIT in interps of `Tcl_CreateInterp`, and compiled code shared across the interps of the threads.
 - The legacy fields of `Tcl_Interp` other than the first four: `result` is an empty string, and a program that reads `interp->result` gets no text.
-- The Windows build (`Tcl_MainExW`, the platform table of Windows), and a run on macOS. The macOS library builds (`-Dtarget=aarch64-macos`) and is not run yet.
+- On Windows: the platform table of Windows (`Tcl_WinUtfToTChar`, `Tcl_WinTCharToUtf`), the paths with a drive letter in the path slots of `src/cext/fs.zig` other than `Tcl_FSGetNormalizedPath`, and a kit (`tclConfig.sh`, `kit.sh`) for Windows. `tools/libztcl/tclsh.sh` is not run there. A run on macOS. The macOS library builds (`-Dtarget=aarch64-macos`) and is not run yet.
 - libztk, the library of Tk 8.6 for Python's `_tkinter` (ztk #223).

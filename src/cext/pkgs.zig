@@ -49,7 +49,25 @@ pub const slots = struct {
 
 pub var exe_name: ?[*:0]const u8 = null;
 
+extern "kernel32" fn GetModuleFileNameW(module: ?*anyopaque, buf: [*]u16, size: u32) callconv(.winapi) u32;
+
+/// The path of the program of this process on Windows, as Tcl gives it
+/// there whatever argv0 is, with "/" (ztcl#1439).
+fn exeOfProcess(buf: *[4096]u8) ?[]const u8 {
+    var w: [1024]u16 = undefined;
+    const n = GetModuleFileNameW(null, &w, w.len);
+    if (n == 0 or n >= w.len) return null;
+    const len = std.unicode.utf16LeToUtf8(buf[0 .. buf.len - 1], w[0..n]) catch return null;
+    std.mem.replaceScalar(u8, buf[0..len], '\\', '/');
+    buf[len] = 0;
+    return buf[0..len];
+}
+
 fn findExe(a: []const u8, buf: *[4096]u8) ?[]const u8 {
+    return if (comptime @import("builtin").os.tag == .windows) exeOfProcess(buf) else findExePosix(a, buf);
+}
+
+fn findExePosix(a: []const u8, buf: *[4096]u8) ?[]const u8 {
     if (a.len == 0) return null;
     if (std.mem.indexOfScalar(u8, a, '/') != null) {
         var z: [4096]u8 = undefined;
