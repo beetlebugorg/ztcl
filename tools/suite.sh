@@ -132,6 +132,10 @@ tp=0; tf=0; ts=0
 run_file() {
     # A fresh root folder for each file, outside the repository.
     root=$(mktemp -d "${TMPDIR:-/tmp}/ztcl-suite.XXXXXX") || exit 1
+    # Git Bash names it below /tmp, a path of its own. The child ztclsh
+    # reads the root from the file of ZTCL_SUITE_ARGS, so it gets the
+    # path of Windows.
+    [ -n "$win" ] && root=$(cygpath -m "$root")
     # The support scripts of the Tcl tests, as a copy in the root.
     cp -- "$tests"/*.tcl "$tests"/httpd "$root"/ 2>/dev/null
     # The test file is in the root folder too, and it runs by a name
