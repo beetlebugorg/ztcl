@@ -116,9 +116,14 @@ pub fn wanted(it: *const Interp, name: []const u8) bool {
 
 /// True when `interp hide` hid the native command `f` of a base: then
 /// the commands of its map are gone too, as in a safe interp of tclsh.
-fn hidden(it: *const Interp, f: interp.NativeFn) bool {
+/// The base is the native command or, after a change of its map, the
+/// ensemble with the name of the base.
+fn hidden(it: *const Interp, base: usize, f: interp.NativeFn) bool {
     var iter = it.hidden.valueIterator();
-    while (iter.next()) |c| if (c.*.impl == .native and c.*.impl.native == f) return true;
+    while (iter.next()) |c| {
+        if (c.*.impl == .native and c.*.impl.native == f) return true;
+        if (std.mem.eql(u8, std.mem.trimStart(u8, c.*.name, ":"), bases[base])) return true;
+    }
     return false;
 }
 
@@ -131,7 +136,7 @@ pub fn make(it: *Interp) Error!void {
     for (targets(it)) |*t| {
         const base = baseIndex(t.words[0]) orelse continue;
         const f = it.ens_base[base] orelse continue;
-        if (hidden(it, f) or it.commands.contains(t.name)) continue;
+        if (hidden(it, base, f) or it.commands.contains(t.name)) continue;
         if (std.mem.lastIndexOf(u8, t.name, "::")) |i| _ = try it.internNs(t.name[0..i]);
         const c = try it.alloc().create(interp.Command);
         c.* = .{ .name = t.name, .impl = .{ .native = subCall }, .ctx = @ptrCast(@constCast(t)) };
@@ -149,7 +154,7 @@ fn subCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (self.impl != .native or self.impl.native != &subCall) return it.fail("invalid command name \"{s}\"", .{name});
     const t: *const Target = @ptrCast(@alignCast(self.ctx.?));
     const f = it.ens_base[baseIndex(t.words[0]).?] orelse return it.fail("invalid command name \"{s}\"", .{name});
-    if (hidden(it, f)) return it.fail("invalid command name \"{s}\"", .{name});
+    if (hidden(it, baseIndex(t.words[0]).?, f)) return it.fail("invalid command name \"{s}\"", .{name});
     const words = try it.alloc().alloc(Value, t.words.len + argv.len - 1);
     for (t.words, 0..) |w, i| words[i] = .{ .str = w };
     @memcpy(words[t.words.len..], argv[1..]);
