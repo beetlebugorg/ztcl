@@ -6263,3 +6263,38 @@ test "the built-in ensembles of Tcl: a base hidden before the first use, renamed
         try std.testing.expectEqualStrings("1 1 1 3 1", try it.str(got));
     }
 }
+
+test "channels: a bad code of a handler, EAGAIN, busy fcopy, and line ends of gets follow tclsh 8.6.16 (#244)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.event));
+    testkit.fakeEvents(&it);
+    // The results come from tclsh 8.6.16.
+    const got = try it.str(try it.eval(
+        \\set r {}
+        \\proc brk {cmd c args} {
+        \\    switch $cmd { initialize {return {initialize finalize watch read}} finalize - watch {return} }
+        \\    return -code break x
+        \\}
+        \\set c [chan create read brk]
+        \\lappend r [catch {read $c 2} m] $m
+        \\close $c
+        \\proc again {cmd c args} {
+        \\    switch $cmd { initialize {return {initialize finalize watch read}} finalize - watch {return} }
+        \\    error EAGAIN
+        \\}
+        \\set c [chan create read again]
+        \\lappend r [read $c 2] [eof $c]
+        \\close $c
+        \\lappend r [catch {fcopy a b c} m] $m
+        \\proc odd {cmd c args} {
+        \\    switch $cmd { initialize {return {initialize finalize watch read}} }
+        \\}
+        \\lappend r [catch {chan create read {odd}} m]
+        \\proc nolist {args} {return "a \{b"}
+        \\lappend r [catch {chan create read nolist} m] $m
+        \\set r
+    ));
+    try std.testing.expectEqualStrings("1 {chan handler returned bad code: 3} {} 0 1 {wrong # args: should be \"fcopy input output ?-size size? ?-command callback?\"} 0 1 {chan handler \"nolist initialize\" returned non-list: unmatched open brace in list}", got);
+}

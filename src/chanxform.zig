@@ -78,7 +78,7 @@ pub const Xform = struct {
             // A copy: the buffers of the channel change after the call.
             words[x.prefix.len + 2] = try more.bytesValue(it, try it.alloc().dupe(u8, d));
         }
-        const got = try it.callWords(words);
+        const got = try @import("chanrefl.zig").callMethod(it, words, @tagName(m));
         return more.bytesOf(it, got);
     }
 
@@ -158,7 +158,9 @@ fn fCloseWrite(f: *chan.Filter, it: *Interp, fd: i32) void {
 
 fn fDeinit(f: *chan.Filter, it: *Interp) void {
     const x = of(f);
-    x.finalize() catch {};
+    x.finalize() catch |e| {
+        if (e == error.TclError) it.chans.close_error = .{ .result = it.result, .code = it.error_code };
+    };
     if (x.below) |b| b.deinit(b, it);
 }
 
@@ -183,14 +185,23 @@ pub fn push(it: *Interp, argv: []const Value) Error!Value {
     const got = try it.callWords(words);
 
     var methods: u16 = 0;
-    for (try it.list(got)) |w| {
-        const m = try it.str(w);
+    const listed = it.list(got) catch |e| {
+        if (e != error.TclError) return e;
+        return it.fail("chan handler \"{s} initialize\" returned non-list: {s}", .{ text, try it.str(it.result) });
+    };
+    // The last bad name is the one of the message, as in Tcl.
+    var k_m = listed.len;
+    while (k_m > 0) {
+        k_m -= 1;
+        const m = try it.str(listed[k_m]);
         const k = std.meta.stringToEnum(Method, m) orelse
             return it.failWord("TCL LOOKUP INDEX method", m, "chan handler \"{s} initialize\" returned bad method \"{s}\": must be clear, drain, finalize, flush, initialize, limit?, read, or write", .{ text, m });
         methods |= bit(k);
     }
     const need = bit(.initialize) | bit(.finalize);
     if (methods & need != need) return it.fail("chan handler \"{s}\" does not support all required methods", .{text});
+    if (methods & bit(.drain) != 0 and methods & bit(.read) == 0) return it.fail("chan handler \"{s}\" supports \"drain\" but not \"read\"", .{text});
+    if (methods & bit(.flush) != 0 and methods & bit(.write) == 0) return it.fail("chan handler \"{s}\" supports \"flush\" but not \"write\"", .{text});
     const reads = c.readable and methods & bit(.read) != 0;
     const writes = c.writable and methods & bit(.write) != 0;
     if (!reads and !writes) return it.fail("chan handler \"{s}\" makes the channel inaccessible", .{text});
