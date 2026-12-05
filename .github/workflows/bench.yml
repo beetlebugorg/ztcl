@@ -46,14 +46,19 @@ jobs:
         run: python3 -I tools/bench-stdlib.py
       - name: Check the gates
         run: python3 -I tools/bench-stdlib.py --check bench/stdlib/gates.tsv --dry-run
-      # The site quotes tclsh 8.6.16 with Thread 2.8.11. The source
-      # release has the Thread package in pkgs/.
-      - name: Build tclsh 8.6.16
+      # The site quotes the newest source release of each line of Tcl:
+      # 8.6.16 with Thread 2.8.11, and 9.0.5 and 9.1.0 with Thread 3.0.7.
+      # Each source release has its Thread package in pkgs/, and make
+      # builds it. Each release goes to its own prefix.
+      - name: Build tclsh 8.6, 9.0, and 9.1
         if: inputs.site
         run: |
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o tcl.tar.gz https://prdownloads.sourceforge.net/tcl/tcl8.6.16-src.tar.gz
-          tar xzf tcl.tar.gz
-          cd tcl8.6.16/unix && ./configure --prefix="$HOME/tcl" >/dev/null && make -j4 >/dev/null && make install >/dev/null
+          for v in 8.6.16 9.0.5 9.1.0; do
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "tcl$v.tar.gz" "https://prdownloads.sourceforge.net/tcl/tcl$v-src.tar.gz"
+            tar xzf "tcl$v.tar.gz"
+            (cd "tcl$v/unix" && ./configure --prefix="$HOME/tcl$v" >/dev/null && make -j4 >/dev/null && make install >/dev/null)
+            echo "puts [info patchlevel]; puts [package require Thread]" | "$HOME/tcl$v/bin/tclsh${v%.*}"
+          done
       - name: Turn on perf
         if: inputs.site
         run: |
@@ -65,8 +70,8 @@ jobs:
         run: |
           zig build -Doptimize=ReleaseFast -Dstrip=true
           nproc; lscpu | grep -E "Model name|^CPU\(s\)" || true
-          python3 -I tools/bench-site.py --tclsh "$HOME/tcl/bin/tclsh8.6" --out zig-out/bench/site.md
-          tools/fetch-kostya.sh && for f in --no-jit --no-jit-tier2 ""; do tools/kostya.sh $f -t "$HOME/tcl/bin/tclsh8.6" | tee -a zig-out/bench/kostya.txt; done || true
+          python3 -I tools/bench-site.py --tclsh 8.6.16="$HOME/tcl8.6.16/bin/tclsh8.6" --tclsh 9.0.5="$HOME/tcl9.0.5/bin/tclsh9.0" --tclsh 9.1.0="$HOME/tcl9.1.0/bin/tclsh9.1" --out zig-out/bench/site.md
+          tools/fetch-kostya.sh && for f in --no-jit --no-jit-tier2 ""; do tools/kostya.sh $f -t 8.6.16="$HOME/tcl8.6.16/bin/tclsh8.6" -t 9.0.5="$HOME/tcl9.0.5/bin/tclsh9.0" -t 9.1.0="$HOME/tcl9.1.0/bin/tclsh9.1" | tee -a zig-out/bench/kostya.txt; done || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bench

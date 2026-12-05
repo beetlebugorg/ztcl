@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
-"""Runs the comparison benchmarks: the same tasks in ztcl, Tcl 8.6,
-Python, Go, and Zig.
+"""Runs the comparison benchmarks: the same tasks in ztcl, one or more
+tclsh releases, Python, Go, and Zig.
 
 Run from the root of the repository, after `zig build -Doptimize=ReleaseFast`:
 
     python3 -I bench/compare/run.py            # the full run, about 15 minutes
     python3 -I bench/compare/run.py --check    # small inputs, output check only
+
+`--tclsh [NAME=]PATH` names a tclsh, and more than one can be given, such
+as `--tclsh 8.6=/opt/tcl8.6/bin/tclsh8.6 --tclsh 9.1=/opt/tcl9.1/bin/tclsh9.1`.
+Each one is a language of its own, `tclshNAME`. With no NAME, the name is
+the version that the tclsh gives, such as 9.1. The newest tclsh is the
+baseline of the charts: the `baseline` line of the results names it.
 
 Before the first round, a pre-flight check stops the run when the load
 average is over 1.0 or another process uses more than 10 % of a CPU. It
@@ -34,6 +40,7 @@ import hashlib
 import os
 import platform
 import random
+import re
 import shutil
 import socket
 import statistics
@@ -45,7 +52,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 WORK = os.path.join(HERE, ".work")
 
-# The languages, in the order of the charts.
+# The languages, in the order of the charts. "tclsh" stands for each
+# tclsh of --tclsh, as tclshNAME.
 LANGS = ["ztcl", "ztcl-nojit", "tclsh", "python", "go", "zig"]
 
 # task: (family, unit, argument at scale 1, argument for --check).
@@ -71,10 +79,10 @@ TASKS = {
 # main() adds the tasks of tclsh that need a package of --tcl-deps.
 MISSING = {}
 
-# The tasks of tclsh that need a package outside the core of Tcl 8.6.
+# The tasks of tclsh that need a package outside the core of Tcl.
 TCL_DEPS = {
-    "json": ("json", "the core of Tcl 8.6 has no JSON parser; give tcllib with --tcl-deps"),
-    "tls": ("tls", "the core of Tcl 8.6 has no TLS; give tcltls with --tcl-deps"),
+    "json": ("json", "the core of Tcl has no JSON parser; give tcllib with --tcl-deps"),
+    "tls": ("tls", "the core of Tcl has no TLS; give tcltls with --tcl-deps"),
 }
 
 # The pre-flight check: the largest 1-minute load average, and the
@@ -231,6 +239,23 @@ def tcl_package_versions(tclsh, env):
     return out
 
 
+def tclsh_list(words):
+    """Gives the tclsh of each --tclsh word, as (language, path, patch level),
+    the oldest first. A word is NAME=PATH or PATH."""
+    out = []
+    for w in words:
+        name, _, path = w.rpartition("=") if "=" in w and not os.path.exists(w) else ("", "", w)
+        r = subprocess.run([path], input="puts [info patchlevel]", capture_output=True, text=True)
+        level = r.stdout.strip()
+        if r.returncode != 0 or not level:
+            sys.exit("%s gives no version: %s" % (path, r.stderr.strip()[:200]))
+        name = name or ".".join(level.split(".")[:2])
+        out.append(("tclsh" + name, path, level))
+    if len({l for l, _, _ in out}) != len(out):
+        sys.exit("two --tclsh have the same name: %s" % ", ".join(l for l, _, _ in out))
+    return sorted(out, key=lambda t: [int(x) for x in re.findall(r"[0-9]+", t[2])])
+
+
 def stale(binary, src):
     return not os.path.exists(binary) or os.path.getmtime(binary) < os.path.getmtime(src)
 
@@ -270,8 +295,8 @@ def command(lang, task, arg, tools, bindir):
         return [tools["ztcl"], "--allow", allow, "--tclsh", script(lang, task)] + arg
     if lang == "ztcl-nojit":
         return [tools["ztcl"], "--no-jit", "--allow", allow, "--tclsh", script(lang, task)] + arg
-    if lang == "tclsh":
-        return [tools["tclsh"], script(lang, task)] + arg
+    if lang.startswith("tclsh"):
+        return [tools[lang], script(lang, task)] + arg
     if lang == "python":
         return [tools["python"], "-I", os.path.join(HERE, "py", task + ".py")] + arg
     if lang in ("go", "zig"):
@@ -376,18 +401,26 @@ def main():
     ap.add_argument("--taskset", metavar="CPUS", help="pin each measured program to these CPUs with taskset -c, such as 2")
     ap.add_argument("--taskset-aux", metavar="CPUS", help="pin the load client and the TLS server to these CPUs, such as 3")
     ap.add_argument("--ztcl", default=os.path.join(ROOT, "zig-out", "bin", "ztcl"))
-    ap.add_argument("--tclsh", default=shutil.which("tclsh") or "tclsh")
+    ap.add_argument("--tclsh", action="append", metavar="[NAME=]PATH",
+                    help="a tclsh to compare, more than once for more releases (default: tclsh on the PATH)")
     ap.add_argument("--python", default=sys.executable)
     ap.add_argument("--go", default=shutil.which("go") or "go")
     ap.add_argument("--zig", default=shutil.which("zig") or "zig")
-    ap.add_argument("--tcl-deps", metavar="DIR", help="a folder of Tcl packages (tcllib, tcltls) for the json and tls tasks of tclsh")
+    ap.add_argument("--tcl-deps", action="append", metavar="[NAME=]DIR",
+                    help="a folder of Tcl packages (tcllib, tcltls) for the json and tls tasks of tclsh;"
+                         " NAME= gives it to the tclsh of that name only, since a tcltls binary loads in one release")
     ap.add_argument("--tcllib", help="the old form of --tcl-deps: a folder for TCLLIBPATH")
     ap.add_argument("--out", default=os.path.join(HERE, "results.tsv"))
     a = ap.parse_args()
     if a.rounds:
         a.min_rounds = a.max_rounds = a.rounds
-    tools = {"ztcl": a.ztcl, "tclsh": a.tclsh, "python": a.python, "go": a.go, "zig": a.zig}
-    langs = a.langs.split(",")
+    tools = {"ztcl": a.ztcl, "python": a.python, "go": a.go, "zig": a.zig}
+    tclshs = tclsh_list(a.tclsh or [shutil.which("tclsh") or "tclsh"]) if "tclsh" in a.langs.split(",") else []
+    for lang, path, _ in tclshs:
+        tools[lang] = path
+    langs = []
+    for l in a.langs.split(","):
+        langs += [t[0] for t in tclshs] if l == "tclsh" else [l]
     tasks = a.only.split(",") if a.only else list(TASKS)
     scale = 0.01 if a.check else 1.0
     if a.taskset:
@@ -404,18 +437,32 @@ def main():
     problems = [] if a.check else preflight(a.force, a.wait_quiet)
     env = dict(os.environ)
     env.pop("TCLLIBPATH", None)
-    if a.tcl_deps:
-        env["TCLLIBPATH"] = tcl_deps_path(a.tcl_deps)
-    elif a.tcllib:
-        env["TCLLIBPATH"] = a.tcllib
-    pkgs = []
-    if "tclsh" in langs:
-        pkgs = tcl_package_versions(a.tclsh, env)
-        for task, pkg, v, err in pkgs:
+    # The folder of packages of each tclsh: NAME=DIR for the tclsh of that
+    # name, and a DIR with no name for each other tclsh.
+    deps = {}
+    for w in a.tcl_deps or []:
+        name, _, folder = w.rpartition("=") if "=" in w and not os.path.isdir(w) else ("", "", w)
+        if name and "tclsh" + name not in tools:
+            sys.exit("--tcl-deps %s: no --tclsh has the name %s" % (w, name))
+        deps["tclsh" + name if name else ""] = tcl_deps_path(folder)
+    lang_env = {}
+    tclsh_lines = []
+    for lang, path, level in tclshs:
+        e = dict(env)
+        if lang in deps or "" in deps:
+            e["TCLLIBPATH"] = deps.get(lang, deps.get(""))
+        elif a.tcllib:
+            e["TCLLIBPATH"] = a.tcllib
+        lang_env[lang] = e
+        line = level
+        for task, pkg, v, err in tcl_package_versions(path, e):
             if v is None:
-                MISSING[(task, "tclsh")] = TCL_DEPS[task][1]
-                if a.tcl_deps or a.tcllib:
-                    sys.exit("tclsh cannot load the package %s from %s: %s" % (pkg, env["TCLLIBPATH"], err))
+                MISSING[(task, lang)] = TCL_DEPS[task][1]
+                if "TCLLIBPATH" in e:
+                    sys.exit("%s cannot load the package %s from %s: %s" % (path, pkg, e["TCLLIBPATH"], err))
+            else:
+                line += ", %s %s" % (pkg, v)
+        tclsh_lines.append("%s\t%s" % (lang, line))
     outdir = os.path.join(WORK, "out")
     os.makedirs(outdir, exist_ok=True)
 
@@ -425,10 +472,6 @@ def main():
         tls_ctx = {"port": str(free_port()), "ca": os.path.join(WORK, "ca.pem")}
         tls_srv = start_server([os.path.join(bindir, "go-tlsserver"), tls_ctx["port"], WORK], env, AUX)
 
-    tclsh_line = subprocess.run([a.tclsh], input="puts [info patchlevel]", capture_output=True, text=True).stdout.strip()
-    for task, pkg, v, _ in pkgs:
-        if v:
-            tclsh_line += ", %s %s" % (pkg, v)
     try:
         affinity = len(os.sched_getaffinity(0))
     except AttributeError:
@@ -444,7 +487,8 @@ def main():
         "preflight\t%s" % ("; ".join(problems) if problems else "quiet"),
         "ztcl\t" + subprocess.run([a.ztcl, "--allow", "channels", "--tclsh"], input="puts [info patchlevel]", capture_output=True, text=True).stdout.strip()
         + ", commit " + subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip(),
-        "tclsh\t" + tclsh_line,
+    ] + tclsh_lines + ([
+        "baseline\t%s" % tclshs[-1][0]] if tclshs else []) + [
         "python\t%s" % version([a.python, "-V"]),
         "go\t%s" % version([a.go, "version"]),
         "zig\t%s" % version([a.zig, "version"]),
@@ -466,7 +510,7 @@ def main():
                 arg = TASKS[task][3] if a.check else TASKS[task][2]
                 arg = [data] if arg is None and task not in ("hello",) else ([] if arg is None else [arg])
                 outpath = os.path.join(outdir, "%s.%s.out" % (task, lang))
-                v = run_once(lang, task, arg, tools, bindir, env, outpath, tls_ctx)
+                v = run_once(lang, task, arg, tools, bindir, lang_env.get(lang, env), outpath, tls_ctx)
                 if rnd >= 0:
                     samples[(task, lang)].append(v)
                 outs.setdefault(task, {})[lang] = outpath

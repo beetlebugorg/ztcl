@@ -26,7 +26,7 @@ systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -- <command>
 | `zig build test` | Runs the unit tests. |
 | `zig build run -- script.tcl` | Runs a script. |
 | `zig build bench` | Runs the point proc benchmark. |
-| `python3 -I tools/bench.py --tclsh tclsh` | Compares the scripts in `bench/` with a tclsh. |
+| `python3 -I tools/bench.py --tclsh tclsh` | Compares the scripts in `bench/` with a tclsh. `--tclsh NAME=PATH`, given more than once, adds a column for each release. |
 | `zig build wasm` | Builds the WebAssembly library. |
 | `node tools/wasm-web.mjs zig-out/lib/ztcl.wasm` | Tests `web/ztcl.mjs` and the Node.js example. |
 | `zig build webidl` | Writes `web/webidl-table.mjs` from the Web IDL files of `tools/webidl/idl/`. |

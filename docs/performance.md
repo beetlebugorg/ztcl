@@ -69,7 +69,7 @@ The scripts are in [`bench/`](../bench). Run them yourself:
 
 ```sh
 zig build -Doptimize=ReleaseFast
-python3 -I tools/bench-site.py --tclsh "$(command -v tclsh)"
+python3 -I tools/bench-site.py --tclsh 8.6.16=PATH --tclsh 9.0.5=PATH --tclsh 9.1.0=PATH
 gh workflow run bench.yml -f site=true
 ```
 

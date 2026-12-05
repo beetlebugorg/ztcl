@@ -1,6 +1,6 @@
 # Comparison benchmarks
 
-The same tasks in ztcl, Tcl 8.6 (`tclsh`), Python 3, Go, and Zig. Each program is the code that a fluent user of the language writes with its standard library. The real-world tasks come first. `fib` and `nbody` are micro benchmarks, and the charts label them so.
+The same tasks in ztcl, one or more releases of Tcl (`tclsh`), Python 3, Go, and Zig. Each program is the code that a fluent user of the language writes with its standard library. The real-world tasks come first. `fib` and `nbody` are micro benchmarks, and the charts label them so.
 
 ## Run
 
@@ -17,20 +17,28 @@ python3 -I bench/compare/chart.py --markdown              # the table of docs/pe
 For the published numbers, run `quiet-run.sh` on a quiet machine. It builds no ztcl. It runs the output check, the rounds, the charts, and `tools/bench-site.py` in one window, and prints the summary:
 
 ```sh
-bench/compare/quiet-run.sh --ztcl zig-out/bin/ztcl --tcl-deps DIR
+bench/compare/quiet-run.sh --ztcl zig-out/bin/ztcl \
+    --tclsh 8.6=/opt/tcl8.6/bin/tclsh8.6 --tclsh 9.0=/opt/tcl9.0/bin/tclsh9.0 --tclsh 9.1=/opt/tcl9.1/bin/tclsh9.1 \
+    --tcl-deps 8.6=DIR86 --tcl-deps 9.0=DIR90 --tcl-deps 9.1=DIR91
 ```
 
-The runner needs `tclsh` 8.6, Python 3.11 or later, Go, and Zig 0.17.0 (`--zig PATH`). `--only json,csv` runs some tasks, and `--langs ztcl,go` runs some languages.
+The runner needs a `tclsh`, Python 3.11 or later, Go, and Zig 0.17.0 (`--zig PATH`). `--only json,csv` runs some tasks, and `--langs ztcl,go` runs some languages.
+
+## More than one tclsh
+
+`--tclsh [NAME=]PATH` names a tclsh, and each one more adds a release. Each release is a language of its own, `tclshNAME`, such as `tclsh9.1`, with its row in `results.tsv` and its bar in the charts. With no NAME, the name is the version that the tclsh gives, such as `9.1`. With no `--tclsh`, the runner uses `tclsh` on the PATH. The newest release is the baseline: the summary chart and the column "ztcl vs tclsh" compare with it, and the `baseline` line of `results.tsv` names it. The outputs of each release must equal the outputs of the other languages.
 
 ## The Tcl packages for tclsh
 
-The core of Tcl 8.6 has no JSON parser and no TLS. The `json` and `tls` tasks of `tclsh` use two packages: `json` and `json::write` of tcllib, and `tls` of tcltls. `--tcl-deps DIR` gives a folder with the two packages. The runner puts the folder and each folder in it in `TCLLIBPATH`. With no `--tcl-deps`, the two tasks of `tclsh` are n/a.
+The core of Tcl has no JSON parser and no TLS. The `json` and `tls` tasks of `tclsh` use two packages: `json` and `json::write` of tcllib, and `tls` of tcltls. `--tcl-deps DIR` gives a folder with the two packages. The runner puts the folder and each folder in it in `TCLLIBPATH`. With no `--tcl-deps`, the two tasks of `tclsh` are n/a.
+
+A tcltls binary loads only in the release of Tcl that it was built against. With more than one tclsh, give each release its folder: `--tcl-deps 9.1=DIR` gives DIR to the tclsh with the name 9.1 only, and a DIR with no name goes to each other tclsh.
 
 1. Download tcllib 2.0 and tcltls 2.0.1 from the unversioned files of their projects on core.tcl-lang.org (`/tcllib/uvlist` and `/tcltls/uvlist`). Compare each hash with the hash on that page. tcllib also publishes `tcllib-2.0.SHA256`.
 2. Copy the folder `modules` of tcllib to `DIR/tcllib2.0`. The `json` package then uses its pure Tcl parser, because the C form `tcllibc` needs critcl.
-3. Build tcltls against the Tcl 8.6 of `tclsh` and the OpenSSL of the system: `configure --with-tcl=FOLDER_OF_tclConfig.sh --prefix=P --exec-prefix=P`, `make binaries`, and `make install-lib-binaries`. Then move `P/lib/tcltls2.0.1` to `DIR`.
+3. Build tcltls against the Tcl of each `tclsh` and the OpenSSL of the system: `configure --with-tcl=FOLDER_OF_tclConfig.sh --prefix=P --exec-prefix=P`, `make binaries`, and `make install-lib-binaries`. Then move `P/lib/tcltls2.0.1` to `DIR`.
 
-The runner stops when `--tcl-deps` is given and `tclsh` cannot load a package. `results.tsv` has the version of each package on the line of `tclsh`.
+The runner stops when a tclsh has a folder of packages and cannot load a package. `results.tsv` has the version of each package on the line of each tclsh.
 
 ## How it measures
 
