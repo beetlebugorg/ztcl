@@ -2,7 +2,7 @@
 # the check of tools/gate.tcl that runs it, or why the gate does not.
 # tools/ci-steps.tcl check compares this list with the workflows (ztcl#1289).
 # workflow	job	step	mark
-ci.yml	changes	run: if [ "${{ github.event_name }}" != pull_request ]; then	no CI plumbing: the jobs that a change needs
+ci.yml	changes	run: if [ "$FULL" = true ]; then	no CI plumbing: the jobs that a change needs
 ci.yml	changes	run: self=false	no CI plumbing: the jobs that a change needs
 ci.yml	modmap	Test the tool	gate modmap
 ci.yml	modmap	Write the report	gate modmap
@@ -111,7 +111,8 @@ ci.yml	docs	run: python tools/build-docs.py site	gate site
 ci.yml	docs	run: node tools/docs-live.mjs site /usr/bin/google-chrome	gate docs-live
 ci.yml	docs	run: sh tests/targets.sh	gate targets
 ci.yml	quick	Check the format	gate fmt
-ci.yml	quick	Build and run a script	gate build,script
+ci.yml	quick	Put the Zig cache in the workspace	no setup of the machine of CI
+ci.yml	quick	Build, run a script, and run the unit tests	gate build,script,unit
 ci.yml	linux-ok	Check the results of the jobs	no CI plumbing: the result of the jobs
 docs.yml	build	run: zig build install wasm wasm-threads wasm-shell wasm-host	gate wasm
 docs.yml	build	run: python -m pip install -r tools/docs-requirements.txt	no setup of the machine of CI: the Python of --python has the packages
