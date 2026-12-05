@@ -137,7 +137,7 @@ const Line = struct {
     color: Rgb,
 };
 
-const UnitKind = enum { opener, heading, code, aside, figure, index_head };
+const UnitKind = enum { opener, heading, code, aside, figure, index_head, row };
 
 const Unit = struct {
     kind: UnitKind,
@@ -156,6 +156,14 @@ const Unit = struct {
     extra: ?*const md.Block = null,
     img_w: f32 = 0,
     img_h: f32 = 0,
+    /// The lines of each cell of a table row.
+    cells: []const []Line = &.{},
+    /// The index of a table row, 0 for the header row.
+    row: u32 = 0,
+    last_row: bool = false,
+    /// The left edge and the width of the table of a row.
+    table_x: f32 = 0,
+    table_w: f32 = 0,
 };
 
 const VItem = struct {
@@ -614,7 +622,108 @@ pub const Ctx = struct {
                     try c.addUnit(.{ .kind = .figure, .block = b, .chapter = chapter, .height = 6 * c.L() }, c.codeGap(), .{ .float = true, .chapter = chapter });
                     after_break = true;
                 },
+                .table => {
+                    try c.addTable(b, chapter, x, width);
+                    after_break = true;
+                },
             }
+        }
+    }
+
+    /// The natural width of the items of a line, with no stretch.
+    fn naturalWidth(p: Para, from: u32, to: u32, first: bool) f32 {
+        var start = from;
+        if (!first) {
+            while (start < to and p.items[start].kind != .box) start += 1;
+        }
+        var w: f32 = 0;
+        for (p.items[start..to]) |it| {
+            if (it.kind != .penalty) w += it.width;
+        }
+        return w;
+    }
+
+    /// Adds a table: one unit for each row, so a page can break between
+    /// two rows but not after the header row. The width of a column is
+    /// the natural width of its widest cell. If the columns do not fit,
+    /// each column gets a part of the measure in proportion to its
+    /// natural width, but no less than its widest word. The cells break
+    /// with ragged lines and take the alignment of their column. Rules
+    /// go above and below the header row and below the last row.
+    fn addTable(c: *Ctx, b: *const md.Block, chapter: u32, x: f32, width: f32) !void {
+        const ncol = b.aligns.len;
+        const pad = c.st.size * 0.5;
+        const size = c.st.size * 0.92;
+        const paras = try c.a.alloc([]Para, b.rows.len);
+        const natural = try c.a.alloc(f32, ncol);
+        const widest_word = try c.a.alloc(f32, ncol);
+        @memset(natural, 0);
+        @memset(widest_word, 0);
+        for (b.rows, paras, 0..) |row, *pr, ri| {
+            pr.* = try c.a.alloc(Para, ncol);
+            for (row, pr.*, 0..) |cell, *p, k| {
+                var spans = cell;
+                if (ri == 0) {
+                    spans = try c.a.dupe(md.Span, cell);
+                    for (spans) |*sp| sp.style.strong = true;
+                }
+                p.* = try c.buildPara(spans, .{ .size = if (ri == 0) size * 0.95 else size, .sans = ri == 0, .color = c.st.text });
+                natural[k] = @max(natural[k], naturalWidth(p.*, 0, @intCast(p.items.len - 1), true));
+                // A word is the boxes between two glues: the parts of a
+                // word with hyphen points are boxes with penalties between.
+                var word: f32 = 0;
+                for (p.items) |it| switch (it.kind) {
+                    .box => word += it.width,
+                    .glue => {
+                        widest_word[k] = @max(widest_word[k], word);
+                        word = 0;
+                    },
+                    .penalty => {},
+                };
+                widest_word[k] = @max(widest_word[k], word);
+            }
+        }
+        const room = width - @as(f32, @floatFromInt(ncol)) * 2 * pad;
+        var total: f32 = 0;
+        for (natural) |w| total += w;
+        const cols = try c.a.alloc(f32, ncol);
+        for (cols, natural, widest_word) |*w, n, ww| {
+            w.* = if (total <= room or total == 0) n else @max(ww, room * n / total);
+        }
+        var table_w: f32 = 0;
+        for (cols) |w| table_w += w + 2 * pad;
+        for (paras, 0..) |pr, ri| {
+            const cells = try c.a.alloc([]Line, ncol);
+            var most: usize = 1;
+            var cx = x + pad;
+            for (pr, cells, cols, b.aligns) |p, *cell, w, al| {
+                const id: u32 = @intCast(c.paras.items.len);
+                try c.paras.append(c.gpa, p);
+                var tmp: std.ArrayList(Line) = .empty;
+                try c.greedy(p, id, cx, w, c.st.text, &tmp);
+                for (tmp.items) |*l| {
+                    l.ratio = 0;
+                    l.ragged = true;
+                    const nw = naturalWidth(p, l.from, l.to, l.first);
+                    if (nw < w) l.x += switch (al) {
+                        .left => 0,
+                        .center => (w - nw) / 2,
+                        .right => w - nw,
+                    };
+                }
+                cell.* = try tmp.toOwnedSlice(c.a);
+                most = @max(most, cell.len);
+                cx += w + 2 * pad;
+            }
+            c.stats.lines += @intCast(most);
+            const last = ri == b.rows.len - 1;
+            const nl: f32 = @floatFromInt(most);
+            try c.addUnit(.{ .kind = .row, .block = b, .chapter = chapter, .cells = cells, .row = @intCast(ri), .last_row = last, .table_x = x, .table_w = table_w, .height = nl * c.L() }, 0, .{ .no_break_before = ri == 1, .chapter = chapter });
+            // The lines sit on the grid; the header row and the last row
+            // take one more line for the space around the table.
+            const item = &c.items.items[c.items.items.len - 1];
+            item.k = @as(u32, @intCast(most)) + @intFromBool(ri == 0) + @intFromBool(last);
+            item.k_top = item.k;
         }
     }
 
@@ -1030,6 +1139,32 @@ pub const Ctx = struct {
                         try c.renderCodeLine(o, line, x0 + c.st.code_pad, y);
                         y -= c.st.code_leading;
                     }
+                }
+            },
+            .row => {
+                const above: i32 = @intFromBool(u.row == 0 and !at_top);
+                const first_base = c.gridY(@floatFromInt(used + above));
+                var most: usize = 1;
+                for (u.cells) |cell| {
+                    var y = first_base;
+                    for (cell) |l| {
+                        try c.renderLine(l, x0, y);
+                        y -= L_;
+                    }
+                    most = @max(most, cell.len);
+                }
+                // A rule sits in the middle of the space between two lines.
+                const half = (L_ - c.bodyAsc() - c.bodyDesc()) / 2;
+                const last_base = first_base - @as(f32, @floatFromInt(most - 1)) * L_;
+                const x1 = x0 + u.table_x;
+                const x2 = x1 + u.table_w;
+                if (u.row == 0) {
+                    const top = first_base + c.bodyAsc() + half;
+                    try c.doc.line(page, x1, top, x2, top, 0.8, c.st.text);
+                }
+                if (u.row == 0 or u.last_row) {
+                    const bot = last_base - c.bodyDesc() - half;
+                    try c.doc.line(page, x1, bot, x2, bot, if (u.last_row) 0.8 else 0.5, if (u.last_row) c.st.text else c.st.rule);
                 }
             },
             .aside => {

@@ -4,7 +4,12 @@
 //! Blocks: ATX headings (`#` to `####`) with an optional `{#id}` at the
 //! end, paragraphs, fenced code blocks, lists (`-`, `*`, or `1.`), block
 //! quotes, figures (`![caption](file){#id}` alone on a line), and HTML
-//! comments, which the reader drops. A block quote that starts with
+//! comments, which the reader drops. A table is a header row, a
+//! delimiter row such as `| :-- | :-: | --: |` that gives the alignment
+//! of each column, and the body rows. Each row is one line with cells
+//! between `|` marks, and `\|` is a `|` in a cell. A row has as many
+//! cells as the header: the reader drops the extra cells and adds empty
+//! cells. A block quote that starts with
 //! `[!NOTE]`, `[!HINT]`, `[!WARNING]`, or `[!MISSING]` is an aside of
 //! that kind.
 //!
@@ -37,7 +42,9 @@ pub const Span = struct {
     link: []const u8 = "",
 };
 
-pub const Kind = enum { heading, para, code, item, aside, figure };
+pub const Kind = enum { heading, para, code, item, aside, figure, table };
+
+pub const Align = enum { left, center, right };
 
 pub const Block = struct {
     kind: Kind,
@@ -58,6 +65,10 @@ pub const Block = struct {
     ordinal: u32 = 0,
     /// The number of a heading, such as "13.2", from the book.
     number: []const u8 = "",
+    /// The rows of a table, the header first. Each cell has its spans.
+    rows: []const []const []Span = &.{},
+    /// The alignment of each column of a table.
+    aligns: []const Align = &.{},
 };
 
 pub const Error = error{OutOfMemory};
@@ -100,6 +111,57 @@ fn listMarker(l: []const u8) ?struct { len: usize, ordinal: u32 } {
         return .{ .len = n + 2, .ordinal = std.fmt.parseInt(u32, l[0..n], 10) catch 1 };
     }
     return null;
+}
+
+/// The cells of a row of a table: the text between the `|` marks that
+/// are not escaped, with no `|` at the two ends.
+fn splitRow(a: std.mem.Allocator, l: []const u8) Error![]const []const u8 {
+    var t = std.mem.trim(u8, l, " \t");
+    if (t.len > 0 and t[0] == '|') t = t[1..];
+    if (t.len > 0 and t[t.len - 1] == '|' and (t.len < 2 or t[t.len - 2] != '\\')) t = t[0 .. t.len - 1];
+    var cells: std.ArrayList([]const u8) = .empty;
+    var start: usize = 0;
+    var k: usize = 0;
+    while (k < t.len) : (k += 1) {
+        if (t[k] == '\\') {
+            k += 1;
+        } else if (t[k] == '|') {
+            try cells.append(a, try unbar(a, std.mem.trim(u8, t[start..k], " \t")));
+            start = k + 1;
+        }
+    }
+    try cells.append(a, try unbar(a, std.mem.trim(u8, t[start..], " \t")));
+    return cells.toOwnedSlice(a);
+}
+
+/// A cell with each `\|` as `|`, also in a code span, as in GitHub.
+fn unbar(a: std.mem.Allocator, c: []const u8) Error![]const u8 {
+    if (std.mem.indexOf(u8, c, "\\|") == null) return c;
+    return std.mem.replaceOwned(u8, a, c, "\\|", "|");
+}
+
+/// The alignment of a cell of a delimiter row, or null if the cell is
+/// not `-` marks with an optional `:` at each end.
+fn delimAlign(c: []const u8) ?Align {
+    if (c.len == 0) return null;
+    const left = c[0] == ':';
+    const right = c[c.len - 1] == ':';
+    const dashes = c[@intFromBool(left) .. c.len - @intFromBool(right and c.len > 1)];
+    if (dashes.len == 0) return null;
+    for (dashes) |ch| if (ch != '-') return null;
+    if (left and right) return .center;
+    if (right) return .right;
+    return .left;
+}
+
+/// True if line i starts a table: a row with a `|`, then a delimiter row
+/// with the same count of cells.
+fn tableAt(a: std.mem.Allocator, lines: []const []const u8, i: usize) Error!bool {
+    if (i + 1 >= lines.len) return false;
+    if (std.mem.indexOfScalar(u8, lines[i], '|') == null or std.mem.indexOfScalar(u8, lines[i + 1], '-') == null) return false;
+    const d = try splitRow(a, lines[i + 1]);
+    for (d) |c| if (delimAlign(c) == null) return false;
+    return d.len == (try splitRow(a, lines[i])).len;
 }
 
 fn startsBlock(l: []const u8) bool {
@@ -210,6 +272,25 @@ fn parseLines(a: std.mem.Allocator, lines: []const []const u8, first_line: usize
             try out.append(a, .{ .kind = .item, .line = first_line + start, .ordinal = m.ordinal, .children = kids });
             continue;
         }
+        if (try tableAt(a, lines, i)) {
+            const head = try splitRow(a, l);
+            const delim = try splitRow(a, lines[i + 1]);
+            const aligns = try a.alloc(Align, delim.len);
+            for (delim, aligns) |c, *al| al.* = delimAlign(c).?;
+            var rows: std.ArrayList([]const []Span) = .empty;
+            var r = i;
+            while (r < lines.len) : (r += 1) {
+                if (r == i + 1) continue;
+                if (r > i + 1 and (isBlank(lines[r]) or std.mem.indexOfScalar(u8, lines[r], '|') == null)) break;
+                const cells = if (r == i) head else try splitRow(a, lines[r]);
+                const row = try a.alloc([]Span, head.len);
+                for (row, 0..) |*cell, k| cell.* = try parseSpans(a, if (k < cells.len) cells[k] else "");
+                try rows.append(a, row);
+            }
+            try out.append(a, .{ .kind = .table, .line = ln, .rows = rows.items, .aligns = aligns });
+            i = r;
+            continue;
+        }
         if (std.mem.startsWith(u8, l, "![")) {
             if (std.mem.indexOf(u8, l, "](")) |mid| {
                 if (std.mem.indexOfScalarPos(u8, l, mid, ')')) |close| {
@@ -223,7 +304,7 @@ fn parseLines(a: std.mem.Allocator, lines: []const []const u8, first_line: usize
         // A paragraph.
         var text: std.ArrayList(u8) = .empty;
         const start = i;
-        while (i < lines.len and !isBlank(lines[i]) and (i == start or !startsBlock(lines[i]))) : (i += 1) {
+        while (i < lines.len and !isBlank(lines[i]) and (i == start or !(startsBlock(lines[i]) or try tableAt(a, lines, i)))) : (i += 1) {
             if (text.items.len > 0) try text.append(a, ' ');
             try text.appendSlice(a, std.mem.trim(u8, lines[i], " \t"));
         }
@@ -433,4 +514,37 @@ test "md: blocks and spans" {
     try std.testing.expect(b[2].run);
     try std.testing.expectEqualStrings("NOTE", b[3].aside);
     try std.testing.expectEqual(.xref, b[5].children[0].spans[1].kind);
+}
+
+test "md: a table with alignment, an escaped bar, and short rows" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const src =
+        \\Text before
+        \\| Name | Count | Note |
+        \\| :--- | ---: | :-: |
+        \\| `a\|b` | 1 | *x* |
+        \\| c | 2 |
+        \\| d | 3 | y | extra |
+        \\
+        \\After.
+    ;
+    const b = try parse(a, src);
+    try std.testing.expectEqual(@as(usize, 3), b.len);
+    try std.testing.expectEqual(Kind.para, b[0].kind);
+    const t = b[1];
+    try std.testing.expectEqual(Kind.table, t.kind);
+    try std.testing.expectEqual(@as(usize, 2), t.line);
+    try std.testing.expectEqualSlices(Align, &.{ .left, .right, .center }, t.aligns);
+    try std.testing.expectEqual(@as(usize, 4), t.rows.len);
+    for (t.rows) |row| try std.testing.expectEqual(@as(usize, 3), row.len);
+    try std.testing.expectEqualStrings("a|b", t.rows[1][0][0].text);
+    try std.testing.expect(t.rows[1][0][0].style.code);
+    try std.testing.expectEqual(@as(usize, 0), t.rows[2][2].len);
+    try std.testing.expectEqualStrings("y", t.rows[3][2][0].text);
+    // A bar in a paragraph with no delimiter row is text.
+    const p = try parse(a, "a | b\nc | d");
+    try std.testing.expectEqual(@as(usize, 1), p.len);
+    try std.testing.expectEqual(Kind.para, p[0].kind);
 }
