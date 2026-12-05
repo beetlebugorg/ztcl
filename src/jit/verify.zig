@@ -23,8 +23,8 @@
 //! same marks.
 //!
 //! Each cycle of the reachable instructions must pass through an
-//! instruction that counts a step: `step`, `guard`, `invoke`,
-//! `eval_cmd`, `foreach_next`, or `foreach_next_lists`. So the compute
+//! instruction that counts a step: `step`, `guard`, `guard_n`,
+//! `invoke`, `eval_cmd`, `foreach_next`, or `foreach_next_lists`. So the compute
 //! limit stops each loop. A
 //! depth-first search over the other instructions finds a cycle.
 //!
@@ -118,7 +118,10 @@ fn effect(code: *const Code, pc: u32) ?Effect {
             if (i.x > 1) return null;
             if (i.x == 1) {
                 // A cold block: `b` is the address of its guard.
-                if (i.b >= n or opcode(&code.ins[i.b]) != .guard) return null;
+                if (i.b >= n) return null;
+                const g = &code.ins[i.b];
+                const gop = opcode(g) orelse return null;
+                if (gop != .guard and !(gop == .guard_n and g.x == 1)) return null;
             }
             return .{ .need = 0, .push = 1 };
         },
@@ -177,6 +180,22 @@ fn effect(code: *const Code, pc: u32) ?Effect {
         },
         .guard => {
             // The target is the cold block of this guard.
+            if (i.a >= n) return null;
+            const cold = &code.ins[i.a];
+            if (opcode(cold) != .eval_cmd or cold.x != 1) return null;
+            if (cold.b != pc) return null;
+            return .{ .need = 0, .push = 0, .target = i.a };
+        },
+        .guard_n => {
+            // The run: `b` checks from here, and an instruction after
+            // them. The fast path goes to `pc + b`, which the last check
+            // of the run falls to with the same depth.
+            if (i.b < 2 or i.x > 1 or i.b >= n - pc) return null;
+            for (code.ins[pc + 1 .. pc + i.b]) |*k| {
+                const kop = opcode(k) orelse return null;
+                if (kop != .step and kop != .guard) return null;
+            }
+            if (i.x == 0) return .{ .need = 0, .push = 0 };
             if (i.a >= n) return null;
             const cold = &code.ins[i.a];
             if (opcode(cold) != .eval_cmd or cold.x != 1) return null;
@@ -462,7 +481,7 @@ fn namedOk(code: *const Code, main_end: usize) bool {
 /// The cold path of `guard` goes to an `eval_cmd`, which counts one.
 fn counts(op: Op) bool {
     return switch (op) {
-        .step, .guard, .invoke, .eval_cmd, .foreach_next, .foreach_next_lists => true,
+        .step, .guard, .guard_n, .invoke, .eval_cmd, .foreach_next, .foreach_next_lists => true,
         else => false,
     };
 }

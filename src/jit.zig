@@ -467,6 +467,7 @@ pub fn destroy(it: *Interp) void {
 fn hasLoop(code: *const vm.Code) bool {
     for (code.ins) |i| {
         if (i.op == .step or i.op == .foreach_next or i.op == .foreach_next_lists) return true;
+        if (i.op == .guard_n and i.x == 0) return true;
     }
     return false;
 }

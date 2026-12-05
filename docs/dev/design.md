@@ -149,7 +149,7 @@ The instructions:
 | Reads | `access`, `lindex_multi`, `lindex_slots`, `lassign`, `lassign_drop` |
 | Variables | `load`, `store`, `store_pop`, `incr`, `incr_drop`, `incr_value`, `append`, `lappend`, `dict_update`, `dict_update_drop`, `lset`, `lset_drop`, `store_elem`, `var_exists` |
 | Operators | `binary`, `unary`, `to_bool`, `number_form`, `bin_vv`, `bin_vi` |
-| Control | `guard`, `step`, `jump`, `jump_false`, `jump_true`, `jf_vv`, `jf_vi`, `str_eq_jump`, `foreach_init`, `foreach_next`, `foreach_init_lists`, `foreach_next_lists`, `ret` |
+| Control | `guard`, `step`, `guard_n`, `jump`, `jump_false`, `jump_true`, `jf_vv`, `jf_vi`, `str_eq_jump`, `foreach_init`, `foreach_next`, `foreach_init_lists`, `foreach_next_lists`, `ret` |
 | General path | `invoke`, `eval_cmd`, `word`, `node` |
 
 `switch` compiles for `switch ?-exact? ?--? string {pattern body ...}` and for the same form with the patterns and the bodies as separate literal words. Each pattern and each body is a literal. Without `--`, the string is a literal that does not start with a minus sign, because the general command reads such a value as an option. `str_eq_jump` compares the string form of the top of the stack with a pattern and jumps to the body, and an integer needs no string. A body of `-` falls through to the next body. A last pattern `default` takes each string. The other options and each other form use the general command. The guard of the form uses one compute unit.

@@ -1015,6 +1015,9 @@ test "the verifier fails a Code that breaks one check" {
     defer arena.deinit();
     const a = arena.allocator();
     try defineProcs(it, base_proc);
+    // The cases change single checks: the code has no `guard_n`.
+    vm.join_checks = false;
+    defer vm.join_checks = true;
     const code = try procCode(it, "f");
     try testing.expect(try verifies(code));
     const ops = [_]vm.Op{ .guard, .step, .jump, .push, .load, .store_pop, .bin_vv, .bin_vi, .jf_vv, .jf_vi, .incr_drop, .foreach_init, .foreach_next, .dict_update_drop, .lset_drop, .append, .invoke, .access, .binary, .ret, .eval_cmd };
@@ -1211,6 +1214,62 @@ test "the verifier fails a Code that breaks one check" {
         var m = try Mutable.init(a, code);
         try testing.expect(try verifies(&m.code));
         try c.f(&m, a);
+        if (try verifies(&m.code)) {
+            std.debug.print("check {s}: the verifier passes the bad Code\n", .{c.name});
+            return error.TestUnexpectedResult;
+        }
+    }
+}
+
+test "the verifier fails a bad guard_n" {
+    const it = try newInterp();
+    defer freeInterp(it);
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try defineProcs(it, base_proc);
+    const code = try procCode(it, "f");
+    try testing.expect(try verifies(code));
+    const Case = struct { name: []const u8, f: *const fn (*Mutable) void };
+    const first = struct {
+        /// The first `guard_n` with the first check `x`.
+        fn f(m: *Mutable, x: u8) usize {
+            for (m.ins, 0..) |i, k| if (i.op == .guard_n and i.x == x) return k;
+            unreachable;
+        }
+    }.f;
+    const cases = [_]Case{
+        .{ .name = "count 1", .f = struct {
+            fn f(m: *Mutable) void {
+                m.ins[first(m, 1)].b = 1;
+            }
+        }.f },
+        .{ .name = "count past the end", .f = struct {
+            fn f(m: *Mutable) void {
+                m.ins[first(m, 0)].b = @intCast(m.ins.len);
+            }
+        }.f },
+        .{ .name = "run over another instruction", .f = struct {
+            fn f(m: *Mutable) void {
+                m.ins[first(m, 0)].b += 1;
+            }
+        }.f },
+        .{ .name = "first check", .f = struct {
+            fn f(m: *Mutable) void {
+                m.ins[first(m, 1)].x = 2;
+            }
+        }.f },
+        .{ .name = "cold block", .f = struct {
+            fn f(m: *Mutable) void {
+                const g = first(m, 1);
+                m.ins[g].a = @intCast(g + 1);
+            }
+        }.f },
+    };
+    for (cases) |c| {
+        var m = try Mutable.init(a, code);
+        try testing.expect(try verifies(&m.code));
+        c.f(&m);
         if (try verifies(&m.code)) {
             std.debug.print("check {s}: the verifier passes the bad Code\n", .{c.name});
             return error.TestUnexpectedResult;
@@ -3495,4 +3554,71 @@ test "a stack trace through JIT code does not load the unwind tables again" {
     // std.debug loaded the unwind tables again for each trace. With the
     // JIT off it grows by about 0.1 MiB, and with the slots by 0.7 MiB.
     if (comptime builtin.mode == .debug) try testing.expect(grew < 4096);
+}
+
+/// Runs `script` at each compute limit below `top` with no `guard_n`,
+/// then with it in the interpreter and with the JIT, and compares the
+/// output, the error, the compute units, and the memory count.
+fn sameJoined(script: []const u8, top: u64) !void {
+    defer vm.join_checks = true;
+    var limit: u64 = 0;
+    while (limit <= top) : (limit += 1) {
+        const at = if (limit == top) std.math.maxInt(u64) else limit;
+        vm.join_checks = false;
+        const ref = try runMode(script, false, at, 0);
+        defer ref.deinit();
+        vm.join_checks = true;
+        const got = try runMode(script, false, at, 0);
+        defer got.deinit();
+        testing.expectEqualStrings(ref.text, got.text) catch |e| {
+            std.debug.print("limit {d}, script:\n{s}\n", .{ at, script });
+            return e;
+        };
+        if (!jit.built) continue;
+        const j = try runMode(script, true, at, 0);
+        defer j.deinit();
+        testing.expectEqualStrings(ref.text, j.text) catch |e| {
+            std.debug.print("jit, limit {d}, script:\n{s}\n", .{ at, script });
+            return e;
+        };
+    }
+}
+
+test "guard_n: each compute limit stops at the same command as the single checks" {
+    try sameJoined(
+        \\proc f {n} { set s 0; for {set i 0} {$i < $n} {incr i} { set s [expr {$s + $i}]; set t [lindex [list $s $i] 1] }; while {$n > 0} { incr n -1 }; return $s }
+        \\proc g {} { set r [f 6]; set q [expr {[f 2] + 1}]; return [list $r $q] }
+        \\g
+    , 140);
+}
+
+test "guard_n: a run of checks is in the bytecode, and a guard in it still jumps" {
+    const it = try newInterp();
+    defer freeInterp(it);
+    _ = try it.eval("proc p {n} { set s 0; for {set i 0} {$i < $n} {incr i} { set s [expr {$s + $i}] }; return $s }");
+    const code = try procCode(it, "p");
+    var joined: usize = 0;
+    for (code.ins) |i| {
+        if (i.op == .guard_n) joined += 1;
+    }
+    try testing.expect(joined >= 2);
+    try testing.expect(try verifies(code));
+    // A changed core command: the first guard of each run jumps.
+    try testing.expectEqualStrings("45", try it.str(try it.eval("p 10")));
+    _ = try it.eval("rename expr _expr; proc expr {args} { incr ::calls; uplevel 1 _expr $args }; set ::calls 0");
+    try testing.expectEqualStrings("45", try it.str(try it.eval("p 10")));
+    try testing.expectEqualStrings("10", try it.str(try it.eval("set ::calls")));
+}
+
+test "guard_n: the limit command of a child renames a command between two checks" {
+    allow_interp = true;
+    defer allow_interp = false;
+    try sameJoined(
+        \\interp create c
+        \\c eval { proc f {} { set s 0; for {set i 0} {$i < 30} {incr i} { set s [expr {$s + $i}] }; return $s } }
+        \\proc more {} { c eval { if {[info commands _expr] eq ""} { rename expr _expr; proc expr {args} { return 7 } } }; interp limit c commands -value [expr {[interp limit c commands -value] + 40}] }
+        \\interp limit c commands -value 20 -command more
+        \\catch {c eval f} m
+        \\list $m [catch {c eval {set ::errorInfo}} e] $e
+    , 60);
 }
