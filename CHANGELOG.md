@@ -4,6 +4,7 @@
 
 - **The documentation, the book, and the website use CC BY-NC-SA 4.0** (`LICENSE-docs`): no commercial use, such as a printed copy for sale. The code, and each code example of the documentation, stay BSD-2-Clause.
 - **`ztcl::typeset` sets Markdown tables** (ztcl#1562): pipe tables with the alignment of each column, a column width from the widest cell, narrower columns when the table does not fit, a page break between rows but not after the header row, and rules above and below the header row and below the last row.
+- **`ztcl::typeset book` makes a table of contents** (ztcl#1562): the style key `toc` gives its depth, and `toc_title` its title. Each entry has the number, the folio, and a link to its place, and the pages of the contents have roman folios.
 
 ## v1.0.0-beta.10 (2026-12-05)
 

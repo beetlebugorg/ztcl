@@ -845,6 +845,12 @@ fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!V
                 st.first_folio = @intCast(n);
             } else if (std.mem.eql(u8, key, "chapter_word")) {
                 st.chapter_word = try it.str(sitems[k + 1]);
+            } else if (std.mem.eql(u8, key, "toc")) {
+                const n = try it.int(sitems[k + 1]);
+                if (n < 0 or n > 3) return badValue(it, "toc is from 0 to 3", .{});
+                st.toc = @intCast(n);
+            } else if (std.mem.eql(u8, key, "toc_title")) {
+                st.toc_title = try it.str(sitems[k + 1]);
             } else return it.failWord("TCL LOOKUP INDEX {style key}", key, "unknown style key \"{s}\"", .{key});
         }
         if (st.leading <= 0 or st.size <= 0 or st.code_leading <= 0 or st.page_w - st.inner - st.outer < 36) return badValue(it, "the style gives no room for text", .{});
@@ -957,4 +963,22 @@ test "ztcl::typeset: font metrics and break -font give the digits of a 32-bit nu
         \\}
         \\set long
     ));
+}
+
+test "ztcl::typeset: book sets a table and a table of contents with roman folios and links (#1562)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // One page of contents before the 2 pages of the text: 3 pages.
+    try t.expectEqualStrings("3", try outcome(&it,
+        \\set one "# One\n\n## Part\n\n| A | B |\n| :-- | --: |\n| x | 1 |\n| y | 2 |\n"
+        \\set two "# Two\n\nText."
+        \\dict get [ztcl::typeset book $d [list [list one 1 $one] [list two 2 $two]] -fonts [list serif $f] -style {toc 2 toc_title Inhalt}] pages
+    ));
+    const bytes = try outcome(&it, "ztcl::pdf bytes $d");
+    try t.expect(std.mem.indexOf(u8, bytes, "/S /r /St 1") != null);
+    try t.expect(std.mem.indexOf(u8, bytes, "/S /D /St 1") != null);
+    // One link for each entry: two chapters and one section.
+    try t.expectEqual(@as(usize, 3), std.mem.count(u8, bytes, "/Subtype /Link"));
+    try t.expectEqualStrings("toc is from 0 to 3 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {toc 4}"));
 }
