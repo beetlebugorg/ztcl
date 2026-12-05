@@ -5748,6 +5748,48 @@ test "file readlink on Windows gives the target of a junction, as tclsh does" {
     try std.testing.expectEqualStrings("1 {POSIX EINVAL {invalid argument}}", try jail.str(try jail.eval("list [catch {file readlink junc} m o] [dict get $o -errorcode]")));
 }
 
+test "file link on Windows makes a junction, a hard link, and a symbolic link, as tclsh does" {
+    const builtin = @import("builtin");
+    if (builtin.os.tag != .windows or !tcl.fsroot.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    try tcl.fsroot.setHost(&it);
+    _ = try it.eval(try testkit.own(it.alloc(), "set d [file join [pwd] .zig-cache ztcl-link-test]; file delete -force $d; file mkdir $d/dir; set f [open $d/dir/in.txt w]; puts -nonewline $f in; close $f; set f [open $d/n.txt w]; puts -nonewline $f x; close $f; set top [pwd]; cd $d"));
+    defer testkit.removeOwn("ztcl-link-test");
+    defer _ = it.eval("cd $top") catch {};
+    // A folder gets a junction with the absolute path of the folder, also
+    // with -symbolic; a file gets a hard link.
+    try std.testing.expectEqualStrings("dir link 1 1 dir 1 n.txt 2 file x", try it.str(try it.eval(
+        \\list [file link j dir] [file type j] [file isdirectory j] \
+        \\    [expr {[file readlink j] eq [file nativename $d/dir]}] \
+        \\    [file link -symbolic j2 dir] [file exists j2/in.txt] \
+        \\    [file link h n.txt] [file stat n.txt s; set s(nlink)] [file type h] \
+        \\    [set f [open h]; set x [read $f]; close $f; set x]
+    )));
+    const errs = [_][3][]const u8{
+        .{ "file link -hard j3 dir", "could not create new link \"j3\" pointing to \"dir\": illegal operation on a directory", "POSIX EISDIR {illegal operation on a directory}" },
+        .{ "file link h n.txt", "could not create new link \"h\": that path already exists", "POSIX EEXIST {file already exists}" },
+        .{ "file link x.txt nope.txt", "could not create new link \"x.txt\": target \"nope.txt\" doesn't exist", "POSIX ENOENT {no such file or directory}" },
+        .{ "file readlink h", "could not read link \"h\": not a directory", "POSIX ENOTDIR {not a directory}" },
+    };
+    for (errs) |c| {
+        try std.testing.expectError(error.TclError, it.eval(c[0]));
+        try std.testing.expectEqualStrings(c[1], try it.str(it.result));
+        try std.testing.expectEqualStrings(c[2], try it.str(it.error_code));
+    }
+    // A delete of the junction keeps the files of the folder.
+    try std.testing.expectEqualStrings("0 1", try it.str(try it.eval("file delete j j2; list [file exists j] [file exists dir/in.txt]")));
+    // A symbolic link to a file needs the privilege or the developer
+    // mode of Windows: with neither, the test skips this part.
+    if (it.eval("file link -symbolic s n.txt")) |_| {
+        try std.testing.expectEqualStrings("link x 1", try it.str(try it.eval("list [file type s] [set f [open s]; set x [read $f]; close $f; set x] [catch {file readlink s}]")));
+    } else |_| {
+        try std.testing.expectEqualStrings("POSIX EACCES {permission denied}", try it.str(it.error_code));
+    }
+}
+
 test "file delete on Windows removes a junction and keeps its target, as tclsh does" {
     const builtin = @import("builtin");
     if (builtin.os.tag != .windows or !tcl.fsroot.supported) return error.SkipZigTest;

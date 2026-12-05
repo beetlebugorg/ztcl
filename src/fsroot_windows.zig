@@ -771,6 +771,113 @@ pub fn junctionAt(a: std.mem.Allocator, p: fsroot.Parent) std.mem.Allocator.Erro
     } };
 }
 
+const io_reparse_tag_symlink: u32 = 0xA000000C;
+const class_link: u32 = 11;
+
+/// The kind of link of `file link`.
+pub const LinkKind = enum { any, symbolic, hard };
+
+/// A new link at the last name of `link` to the last name of `target`,
+/// as `file link` of tclsh on Windows makes it:
+/// - a folder gets a junction (also with `-symbolic`), and `-hard` is EISDIR;
+/// - a file gets a hard link, or with `-symbolic` a symbolic link.
+/// Both links hold the absolute path of the target. A junction needs no
+/// privilege. A symbolic link needs the privilege to make one, or the
+/// developer mode of Windows.
+pub fn linkAt(target: fsroot.Parent, link: fsroot.Parent, kind: LinkKind) ?E {
+    var tbuf: [name_cap]u16 = undefined;
+    const twide = toWide(target.base, &tbuf) orelse return .ACCES;
+    var th: HANDLE = null;
+    const st = openChild(parentHandle(target), twide, file_read_attributes | synchronize, 0, file_open, 0, &th);
+    if (st < 0) return ntError(st);
+    defer _ = CloseHandle(th);
+    var io: IoStatus = undefined;
+    var info: TagInfo = undefined;
+    const q = NtQueryInformationFile(th, &io, &info, @sizeOf(TagInfo), class_attribute_tag);
+    if (q < 0) return ntError(q);
+    const is_dir = info.attributes & attr_directory != 0;
+    var lbuf: [name_cap]u16 = undefined;
+    const lwide = toWide(link.base, &lbuf) orelse return .ACCES;
+    if (!is_dir and kind != .symbolic) return hardLink(th, parentHandle(link), lwide);
+    if (is_dir and kind == .hard) return .ISDIR;
+    // The absolute path of the target: `\\?\C:\x` or `\\?\UNC\host\x`
+    // from the system. The print name is `C:\x` or `\\host\x`, and the
+    // substitute name is `\??\C:\x` or `\??\UNC\host\x`.
+    var pbuf: [final_cap]u16 = undefined;
+    const n = GetFinalPathNameByHandleW(th, &pbuf, final_cap, 0);
+    if (n < 4 or n >= final_cap) return .ACCES;
+    const sub = pbuf[4..n];
+    const unc = std.unicode.utf8ToUtf16LeStringLiteral("UNC\\");
+    var print_buf: [final_cap]u16 = undefined;
+    const print: []const u16 = if (std.mem.startsWith(u16, sub, unc)) blk: {
+        print_buf[0] = '\\';
+        @memcpy(print_buf[1..][0 .. sub.len - 3], sub[3..]);
+        break :blk print_buf[0 .. sub.len - 2];
+    } else sub;
+    var data: [16 * 1024]u8 align(4) = undefined;
+    // A junction of tclsh has an empty print name.
+    const size = reparseData(&data, is_dir, sub, if (is_dir) &.{} else print) orelse return .NAMETOOLONG;
+    var h: HANDLE = null;
+    const cst = openChild(parentHandle(link), lwide, generic_write | delete_access | synchronize, attr_normal, file_create, if (is_dir) opt_directory else opt_non_directory, &h);
+    if (cst < 0) return ntError(cst);
+    defer _ = CloseHandle(h);
+    var put: DWORD = 0;
+    if (DeviceIoControl(h, fsctl_set_reparse_point, &data, @intCast(size), null, 0, &put, null) == 0) {
+        // No link: the empty name goes away again.
+        const on: u8 = 1;
+        _ = NtSetInformationFile(h, &io, &on, 1, class_disposition);
+        return if (GetLastError() == 1314) .PERM else .ACCES;
+    }
+    return null;
+}
+
+/// The REPARSE_DATA_BUFFER of a junction or of an absolute symbolic link
+/// in `data`, and its size, or null when the names are too long. The
+/// names `sub` and `print` have no `\??\` before them.
+fn reparseData(data: []u8, junction: bool, sub: []const u16, print: []const u16) ?usize {
+    const prefix = std.unicode.utf8ToUtf16LeStringLiteral("\\??\\");
+    const sub_bytes = 2 * (prefix.len + sub.len);
+    const print_bytes = 2 * print.len;
+    // The header: the tag, the length of the rest, 2 reserved bytes, the
+    // offsets and the lengths of the two names, and for a symbolic link
+    // its flags. A junction keeps its names with a 0 after each, as the
+    // system makes them.
+    const head: usize = if (junction) 16 else 20;
+    const names = if (junction) sub_bytes + 2 + print_bytes + 2 else sub_bytes + print_bytes;
+    if (head + names > data.len or names + head - 8 > 0xFFFF) return null;
+    @memset(data[0 .. head + names], 0);
+    std.mem.writeInt(u32, data[0..4], if (junction) io_reparse_tag_mount_point else io_reparse_tag_symlink, .little);
+    std.mem.writeInt(u16, data[4..6], @intCast(head - 8 + names), .little);
+    const sub_at: usize = if (junction) 0 else print_bytes;
+    const print_at: usize = if (junction) sub_bytes + 2 else 0;
+    std.mem.writeInt(u16, data[8..10], @intCast(sub_at), .little);
+    std.mem.writeInt(u16, data[10..12], @intCast(sub_bytes), .little);
+    std.mem.writeInt(u16, data[12..14], @intCast(print_at), .little);
+    std.mem.writeInt(u16, data[14..16], @intCast(print_bytes), .little);
+    const buf = data[head..];
+    for (prefix, 0..) |u, i| std.mem.writeInt(u16, buf[sub_at + 2 * i ..][0..2], u, .little);
+    for (sub, 0..) |u, i| std.mem.writeInt(u16, buf[sub_at + 2 * (prefix.len + i) ..][0..2], u, .little);
+    for (print, 0..) |u, i| std.mem.writeInt(u16, buf[print_at + 2 * i ..][0..2], u, .little);
+    return head + names;
+}
+
+/// A hard link at `name` in the folder `dir` to the open file `file`
+/// (FileLinkInformation). The name must be new.
+fn hardLink(file: HANDLE, dir: HANDLE, name: []const u16) ?E {
+    // FILE_LINK_INFORMATION: ReplaceIfExists, the handle of the folder,
+    // the length of the name in bytes, and the name. The length of the
+    // whole is at least the size of the struct, 24 bytes: a name of one
+    // character is shorter than its padding.
+    var buf: [24 + 2 * name_cap]u8 align(8) = undefined;
+    @memset(buf[0..24], 0);
+    std.mem.writeInt(usize, buf[8..16], @intFromPtr(dir), .little);
+    std.mem.writeInt(u32, buf[16..20], @intCast(2 * name.len), .little);
+    for (name, 0..) |u, i| std.mem.writeInt(u16, buf[20 + 2 * i ..][0..2], u, .little);
+    var io: IoStatus = undefined;
+    const rc = NtSetInformationFile(file, &io, &buf, @intCast(@max(24, 20 + 2 * name.len)), class_link);
+    return if (rc < 0) ntError(rc) else null;
+}
+
 /// The 8.3 name of the last name of `p` in memory of `a`, or null when
 /// the volume keeps none for it.
 pub fn shortNameAt(a: std.mem.Allocator, p: fsroot.Parent) std.mem.Allocator.Error!?[]const u8 {
