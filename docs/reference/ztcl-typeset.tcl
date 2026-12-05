@@ -477,12 +477,12 @@ bbb
     }
 
     subcommand book {
-        synopsis {ztcl::typeset book DOC CHAPTERS -fonts FONTS ?-style STYLE? ?-run PREFIX?}
+        synopsis {ztcl::typeset book DOC CHAPTERS -fonts FONTS ?-style STYLE? ?-run PREFIX? ?-front FRONT?}
         summary {Lays out a list of Markdown chapters into new pages of a PDF document.}
         description {
-            The same as `markdown` for a list of chapters. Each chapter is a list `{name number text ?images?}`: the name for the messages, the chapter number (0 for none), and the Markdown text. A fourth element, `images`, is a dict of the path of each figure in the Markdown (`![caption](path)` alone on a line) and the bytes of its file: PNG, JPEG, or SVG. A figure is set at its natural size (1 px is 0.75 pt), no wider than the text and no taller than half the text of a page, with the caption "Figure N.M" and the text of the Markdown. An SVG figure is drawn as vectors: the reader takes `rect`, `line`, `circle`, `path` (M, L, H, V, C, Z), `text`, and `g`. A figure with no file is a message. Each chapter starts on a new page, and the cross references work across the chapters. An unknown cross reference goes in `messages`.
+            The same as `markdown` for a list of chapters. Each chapter is a list `{name number text ?images? ?kind?}`: the name for the messages, the chapter number (0 for none), and the Markdown text. A fifth element, `kind`, is `chapter` (the default) or `part`. A part is one page with "PART" and its number in roman numerals, and its text is the title of the part. The chapters after it are inside the part in the contents and in the bookmarks. A fourth element, `images`, is a dict of the path of each figure in the Markdown (`![caption](path)` alone on a line) and the bytes of its file: PNG, JPEG, or SVG. A figure is set at its natural size (1 px is 0.75 pt), no wider than the text and no taller than half the text of a page, with the caption "Figure N.M" and the text of the Markdown. An SVG figure is drawn as vectors: the reader takes `rect`, `line`, `circle`, `path` (M, L, H, V, C, Z), `text`, and `g`. A figure with no file is a message. Each chapter starts on a new page, and the cross references work across the chapters. An unknown cross reference goes in `messages`.
 
-            The options are the ones of `markdown`. The book of ztcl (`book/build.tcl`) is made with this command.
+            The options are the ones of `markdown`, and `-front`. `-front` is a dict with the keys `title`, `subtitle`, `author`, `publisher`, `edition`, and `notice`. With it, the book starts with 4 pages: the half title, a blank page, the title page, and the copyright page with the lines of `notice` at its foot. The style key `recto 1` starts each part and each chapter on a right-hand page (an odd folio), with a blank page before it when necessary. The book of ztcl (`book/build.tcl`) is made with this command.
         }
         returns {A dict of counts and messages, as for `markdown`.}
         see {{ztcl::typeset markdown} ztcl::pdf}
@@ -492,14 +492,17 @@ bbb
         }
         argument CHAPTERS {
             type list
-            summary {A list of chapters, each a list `{name number text}`.}
+            summary {A list of chapters, each a list `{name number text ?images? ?kind?}`.}
         }
         example {dict get [ztcl::typeset book $doc {{intro 1 "# Intro\n\nText."} {more 2 "# More\n\nText."}} -fonts $fonts] pages} 2
         example {dict get [ztcl::typeset book $doc {{a 1 "# A\n\nSee [](#zzz)."}} -fonts $fonts] messages} {{unknown cross reference "#zzz"}}
         example {dict get [ztcl::typeset book $doc {} -fonts $fonts] pages} 0
-        error {ztcl::typeset book $doc {{intro 1}} -fonts $fonts} {a chapter is a list of {name number text ?images?}} {ZTCL TYPESET VALUE}
+        error {ztcl::typeset book $doc {{intro 1}} -fonts $fonts} {a chapter is a list of {name number text ?images? ?kind?}} {ZTCL TYPESET VALUE}
+        error {ztcl::typeset book $doc {{x 0 T {} volume}} -fonts $fonts} {the kind of a chapter is chapter or part} {ZTCL TYPESET VALUE}
+        error {ztcl::typeset book $doc {} -fonts $fonts -front {isbn 1}} {unknown front key "isbn"} {TCL LOOKUP INDEX {front key} isbn}
+        example {dict get [ztcl::typeset book $doc {{p 0 Start {} part} {a 1 "# A\n\nText."}} -fonts $fonts -style {recto 1}] pages} 3
         error {ztcl::typeset book $doc {{intro x "Hi"}} -fonts $fonts} {expected integer but got "x"} {TCL VALUE NUMBER}
         error {ztcl::typeset book $doc {{a 1 "# A"}} -fonts {}} {-fonts needs at least the key serif} {ZTCL TYPESET FONTS}
-        error {ztcl::typeset book $doc} {wrong # args: should be "ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix?"} {TCL WRONGARGS}
+        error {ztcl::typeset book $doc} {wrong # args: should be "ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix? ?-front dict?"} {TCL WRONGARGS}
     }
 }
