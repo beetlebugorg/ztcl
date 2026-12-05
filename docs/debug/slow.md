@@ -101,7 +101,7 @@ totalFixed: instructions 32, literals 1, slots 3, stack 4, jit after more calls
      5 foreach_init 0 0 0
      6 foreach_next 0 12 0
   # line 2: "set sum [expr {$sum + $p}]"
-     7 guard 25 0 0
+     7 guard_n x=1 25 2 0
   # line 2: "expr {$sum + $p}"
      8 guard 23 0 0
      9 bin_vv x=4 1 2 0
@@ -112,7 +112,7 @@ totalFixed: instructions 32, literals 1, slots 3, stack 4, jit after more calls
 The body of the loop is the instructions from 7 to the `jump`:
 
 - In `total`, the instructions 8 to 12 push the words `expr`, `$sum`, `+`, and `$p`, and `invoke` calls the command `expr` with them. At each pass, `expr` joins the words into a text and parses that text as an expression.
-- In `totalFixed`, the expression compiled with the proc. The one instruction `bin_vv` adds the two variables.
+- In `totalFixed`, the expression compiled with the proc. The one instruction `bin_vv` adds the two variables. The `guard_n` at 7 does the checks of `set` and `expr` at one time.
 
 A line number of a command in a body, such as `line 2` for `set sum`, counts from the start of that body.
 

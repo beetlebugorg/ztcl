@@ -124,10 +124,19 @@ pub const LoopPlan = struct {
     }
 };
 
+/// True for an instruction that uses one compute unit in tier 2:
+/// `step`, `guard`, and `guard_n`. Tier 2 runs `guard_n` as its first
+/// check alone; the other checks of the run follow it, and tier 2 counts
+/// each one.
+pub fn isCheck(op: vm.Op) bool {
+    return op == .guard or op == .guard_n or op == .step;
+}
+
 /// The second successor of an instruction, or null.
 pub fn targetOf(i: vm.Ins) ?u32 {
     return switch (i.op) {
         .jump, .jump_false, .jump_true, .guard => i.a,
+        .guard_n => if (i.x == 1) i.a else null,
         .jf_vv, .jf_vi => i.c,
         .foreach_next, .foreach_next_lists, .str_eq_jump => i.b,
         else => null,
@@ -330,7 +339,7 @@ const Builder = struct {
         const top = stack.items.len;
         switch (i.op) {
             .ret, .foreach_init, .foreach_init_lists => return false,
-            .guard, .step, .jump => {},
+            .guard, .guard_n, .step, .jump => {},
             .jump_false, .jump_true => pop(stack, 1),
             .jf_vv, .jf_vi => {},
             .to_bool => stack.items[top - 1] = .int,
@@ -511,7 +520,7 @@ pub fn planWith(a: Allocator, code: *const vm.Code, info: *const verify.Info, he
         const i = code.ins[pc];
         // A guard never jumps in tier 2: the epoch changes only in a
         // call, and the entry and each call check it.
-        if (targetOf(i)) |t| if (i.op != .guard) {
+        if (targetOf(i)) |t| if (i.op != .guard and i.op != .guard_n) {
             if (t > head and t <= back) starts[t - head] = true;
             if (k + 1 < n) starts[k + 1] = true;
         };
@@ -530,7 +539,7 @@ pub fn planWith(a: Allocator, code: *const vm.Code, info: *const verify.Info, he
         // A part that no path from the head reaches has no step check.
         // Its instructions have no kinds, and the verifier gives no
         // depth to an instruction that no path from address 0 reaches.
-        if (b.seen[k] and (i.op == .guard or i.op == .step)) steps += 1;
+        if (b.seen[k] and isCheck(i.op)) steps += 1;
         if (b.seen[k] and exitsAt(i, b.kinds[k], b.slot_kinds[k], &b)) try exits.append(ar, pc);
     }
     try parts.append(ar, .{ .first = first, .last = back, .steps = steps });
@@ -568,7 +577,7 @@ pub fn inlineOp(op: expr.BinOp, x: Kind, y: Kind) bool {
 pub fn noCall(i: vm.Ins, stack: []const Kind, slots: []const Kind, b: anytype) bool {
     const top = stack.len;
     return switch (i.op) {
-        .guard, .step, .jump, .pop, .push, .push_empty => true,
+        .guard, .guard_n, .step, .jump, .pop, .push, .push_empty => true,
         .load => slots[b.slotIndex(i.a)] != .any,
         .store, .store_pop => slots[b.slotIndex(i.a)] != .any and stack[top - 1] == slots[b.slotIndex(i.a)],
         .jump_false, .jump_true, .to_bool => stack[top - 1] == .int,

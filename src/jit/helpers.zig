@@ -122,6 +122,8 @@ pub fn accessHelper(x: u8) Helper {
 pub fn helperOf(i: vm.Ins) Helper {
     return switch (i.op) {
         .ret => unreachable,
+        // The first check of the run alone.
+        .guard_n => if (i.x == 1) .guard else .step,
         .access => accessHelper(i.x),
         inline else => |o| @field(Helper, @tagName(o)),
     };
@@ -278,6 +280,7 @@ pub fn tableFor(code: *const vm.Code) [*]const *const anyopaque {
 pub fn forIns(i: *const vm.Ins) ?Helper {
     return switch (i.op) {
         .ret => null,
+        .guard_n => if (i.x == 1) .guard else .step,
         .access => switch (i.x) {
             0 => .llength,
             1 => .lindex,
@@ -298,7 +301,7 @@ pub fn next(i: *const vm.Ins, pc: u32, r: u32) u32 {
     if (i.op == .jump) return i.a;
     if (r != yes) return pc + 1;
     return switch (i.op) {
-        .guard, .jump_false, .jump_true => i.a,
+        .guard, .guard_n, .jump_false, .jump_true => i.a,
         .str_eq_jump, .foreach_next, .foreach_next_lists => i.b,
         .jf_vv, .jf_vi => i.c,
         else => pc + 1,

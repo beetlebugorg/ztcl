@@ -231,6 +231,7 @@ pub fn depthOf(info: *const verify.Info, pc: usize) u16 {
 fn targetOf(i: *const vm.Ins) ?u32 {
     return switch (i.op) {
         .jump, .guard, .jump_false, .jump_true => i.a,
+        .guard_n => if (i.x == 1) i.a else null,
         .str_eq_jump, .foreach_next, .foreach_next_lists => i.b,
         .jf_vv, .jf_vi => i.c,
         else => null,
@@ -642,9 +643,11 @@ const Gen = struct {
             else => {},
         };
         switch (i.op) {
-            .step, .guard => {
+            // `guard_n` runs as its first check alone, and the other
+            // checks of the run follow it.
+            .step, .guard, .guard_n => {
                 const f = try g.openFast();
-                if (i.op == .guard) {
+                if (i.op == .guard or (i.op == .guard_n and i.x == 1)) {
                     try b.localGet(local_it);
                     try b.i32Load(l.it_epoch);
                     try b.localGet(local_it);

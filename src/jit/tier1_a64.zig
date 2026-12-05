@@ -228,6 +228,7 @@ pub const Emitter = struct {
             .ret => try e.ret(pc),
             .step => try e.step(pc, .step),
             .guard => try e.guard(pc),
+            .guard_n => try e.guardN(pc),
             .push => try e.push(pc),
             .push_empty => try e.pushEmpty(pc),
             .load => try e.load(pc),
@@ -380,6 +381,32 @@ pub const Emitter = struct {
         try e.addCold(.{ .recheck = .{ .at = recheck, .pc = pc, .cold = e.code.ins[pc].a, .back = back } });
         s.bind(back);
         try e.step(pc, .step);
+    }
+
+    /// `guard_n`: one test of the epoch, the compute limit, and the
+    /// memory trip point for the `b` checks of the run, then a jump over
+    /// the run. The slow path runs the first check alone, with the state
+    /// before the instruction. It uses `x9` to `x11`.
+    fn guardN(e: *Emitter, pc: u32) Error!void {
+        const s = e.s;
+        const l = e.l;
+        const i = e.code.ins[pc];
+        const slow_l = try s.newLabel();
+        try e.addCold(.{ .slow = .{ .at = slow_l, .pc = pc, .h = helpers.helperOf(i), .target = if (i.x == 1) i.a else null } });
+        try s.ldrW(rax, abi.it, l.it_epoch);
+        try s.ldrW(rcx, abi.it, l.it_safe_epoch);
+        try s.cmpWR(rax, rcx);
+        try s.bcond(.ne, slow_l);
+        try s.ldr(rax, abi.it, l.it_compute_limit);
+        try s.cmpI(rax, i.b);
+        try s.bcond(.lo, slow_l);
+        try s.ldr(rcx, abi.it, l.it_mem_trip);
+        try s.ldr(rdx, abi.it, l.it_mem_limit);
+        try s.cmpR(rcx, rdx, .lsl, 0);
+        try s.bcond(.hs, slow_l);
+        try s.subI(rax, rax, i.b, false);
+        try s.str(rax, abi.it, l.it_compute_limit);
+        try s.b(e.labels[pc + i.b]);
     }
 
     fn push(e: *Emitter, pc: u32) Error!void {

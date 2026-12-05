@@ -179,12 +179,17 @@ fn short(a: Allocator, out: *std.ArrayList(u8), text: []const u8) Allocator.Erro
     try out.append(a, '"');
 }
 
+/// True for a `guard`, and for a `guard_n` whose first check is one.
+fn isGuard(i: vm.Ins) bool {
+    return i.op == .guard or (i.op == .guard_n and i.x == 1);
+}
+
 /// The command ranges that start at `pc`, the outermost first. The
 /// `guard` in front of a command checks its command before the range,
 /// so a range that starts after a `guard` belongs to the guard.
 fn rangesAt(code: *const vm.Code, pc: u32, buf: []*const vm.Range) []*const vm.Range {
-    const after_guard = pc > 0 and code.ins[pc - 1].op == .guard;
-    const guard = code.ins[pc].op == .guard and pc + 1 < code.ins.len;
+    const after_guard = pc > 0 and isGuard(code.ins[pc - 1]);
+    const guard = isGuard(code.ins[pc]) and pc + 1 < code.ins.len;
     var n: usize = 0;
     // The inner ranges come first in `ranges`, so the outer ones are at the end.
     var k = code.ranges.len;
@@ -299,8 +304,8 @@ fn cmdTcl(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         try out.append(a, '\n');
     }
     for (code.ins, 0..) |*ins, pc| {
-        const after_guard = pc > 0 and code.ins[pc - 1].op == .guard;
-        const guard = ins.op == .guard and pc + 1 < code.ins.len;
+        const after_guard = pc > 0 and isGuard(code.ins[pc - 1]);
+        const guard = isGuard(ins.*) and pc + 1 < code.ins.len;
         for (cmds.items, 1..) |r, k| {
             if (!((r.start == pc and !after_guard) or (guard and r.start == pc + 1))) continue;
             try out.print(a, "  Command {d}: ", .{k});
