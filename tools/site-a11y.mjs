@@ -46,6 +46,11 @@ const walk = (dir, rel) => {
 };
 if (only.length) pages.push(...only.map((p) => p.replace(/^\/+/, "").replace(/\/?$/, "/").replace(/^\/$/, "")));
 else walk(site, "");
+// A page that moved is a stub with a refresh to its new place, which can
+// be off the site (GitHub). The check leaves it out: its target is a
+// page of the site on its own, or not ours.
+const moved = (p) => /<meta http-equiv="refresh"/i.test(fs.readFileSync(path.join(site, p, "index.html"), "utf8"));
+pages.splice(0, pages.length, ...pages.filter((p) => !moved(p)));
 pages.sort();
 
 const TYPES = { ".html": "text/html", ".mjs": "text/javascript", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".ttf": "font/ttf", ".woff2": "font/woff2", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".json": "application/json", ".txt": "text/plain" };
