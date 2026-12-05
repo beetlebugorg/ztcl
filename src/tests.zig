@@ -6194,3 +6194,30 @@ test "the built-in ensembles of Tcl: errors, prefixes, -unknown, and a hidden ba
         try std.testing.expectEqualStrings("1 {invalid command name \"::tcl::dict::get\"} 1", try it.str(hid));
     }
 }
+
+test "the built-in ensembles of Tcl: a base hidden before the first use, renamed, or replaced" {
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |ver| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(ver);
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        const got = try it.eval(
+            \\interp hide {} dict
+            \\set r [catch {::tcl::dict::get {a 1} a}]
+            \\interp expose {} dict
+            \\lappend r [::tcl::dict::get {a 1} a]
+            \\rename string s2
+            \\interp hide {} s2
+            \\lappend r [catch {::tcl::string::length abc}]
+            \\interp expose {} s2
+            \\rename s2 string
+            \\lappend r [::tcl::string::length abc]
+            \\rename dict d
+            \\proc dict args {}
+            \\interp hide {} dict
+            \\lappend r [::tcl::dict::get {a 1} a]
+        );
+        try std.testing.expectEqualStrings("1 1 1 3 1", try it.str(got));
+    }
+}

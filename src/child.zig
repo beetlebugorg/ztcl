@@ -433,6 +433,7 @@ fn aliasNames(it: *Interp, src: *Interp) Error!Value {
 pub fn hideCmd(it: *Interp, target: *Interp, name: []const u8, as: []const u8) Error!Value {
     const kv = target.commands.fetchRemove(name) orelse return it.fail("unknown command \"{s}\"", .{name});
     try target.hidden.put(target.alloc(), try target.alloc().dupe(u8, as), kv.value);
+    @import("builtinens.zig").noteHidden(target, kv.value, true);
     target.epoch += 1;
     return Value.empty;
 }
@@ -440,6 +441,7 @@ pub fn hideCmd(it: *Interp, target: *Interp, name: []const u8, as: []const u8) E
 pub fn exposeCmd(it: *Interp, target: *Interp, name: []const u8, as: []const u8) Error!Value {
     const kv = target.hidden.fetchRemove(name) orelse return it.fail("unknown hidden command \"{s}\"", .{name});
     try target.commands.put(target.alloc(), try target.alloc().dupe(u8, as), kv.value);
+    @import("builtinens.zig").noteHidden(target, kv.value, false);
     target.epoch += 1;
     return Value.empty;
 }

@@ -1097,6 +1097,10 @@ pub const Interp = struct {
     /// commands of their maps are made (`builtinens.make`).
     ens_base: [builtinens.bases.len]?NativeFn = @splat(null),
     ens_made: bool = false,
+    /// The command of each base, and whether `interp hide` hid it: a
+    /// command of the map of a hidden base fails (a choice of the sandbox).
+    ens_cmd: [builtinens.bases.len]?*const Command = @splat(null),
+    ens_hidden: [builtinens.bases.len]bool = @splat(false),
     /// The name servers of the DNS client of `socket` (`dns.zig`), with
     /// their ports. Null: the servers of the system. The embedder sets
     /// it on the root interpreter; a script cannot change it.
@@ -2094,6 +2098,7 @@ pub const Interp = struct {
         if (builtinens.baseIndex(name)) |i| it.ens_base[i] = f;
         const c = try it.alloc().create(Command);
         c.* = .{ .name = name, .impl = .{ .native = f } };
+        if (builtinens.baseIndex(name)) |i| it.ens_cmd[i] = c;
         try it.commands.put(it.alloc(), name, c);
         it.epoch += 1;
     }
