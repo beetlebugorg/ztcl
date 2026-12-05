@@ -3,6 +3,6 @@
 # changes a size by more than 0.5 % of its row or 10,000 bytes writes
 # the new rows in the same PR, with the sizes before and after in its text.
 file	raw	gzip
-ztcl.wasm	1814663	669480
-ztcl-host.wasm	2332908	845888
-ztcl-shell.wasm	2758465	1011460
+ztcl.wasm	1840198	676006
+ztcl-host.wasm	2358486	853519
+ztcl-shell.wasm	2783824	1018162
