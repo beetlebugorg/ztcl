@@ -1,0 +1,1 @@
+- **The docs as one PDF** (#1577). The site has a link PDF in the header of each page: the pages of the menu as one book of 650 pages, set with `ztcl::typeset` at each build of the site, with the figures and the SVG pictures as vectors. `tools/site-pdf.tcl` makes it, and the build stops when a line or a table is wider than the text, or when a page ends short inside a chapter.

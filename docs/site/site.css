@@ -878,10 +878,10 @@ a.path:hover .path-link { text-decoration: underline; }
    link goes (the rail and the foot of the page have it), and below 860px
    the links take a row of their own under the logo. */
 @media (max-width: 900px) {
-  .docs-top .toplinks a[href^="https://github.com"] { display: none; }
+  .top .toplinks a[href^="https://github.com"] { display: none; }
 }
 @media (max-width: 860px) {
-  .docs-top .wrap { flex-wrap: wrap; row-gap: 0; height: auto; min-height: 60px; }
-  .docs-top .theme-toggle { margin-left: auto; }
-  .top.docs-top .wrap > .toplinks { order: 3; flex-basis: 100%; margin-left: 0; justify-content: flex-start; gap: 8px; overflow: visible; mask-image: none; padding-bottom: 6px; }
+  .top .wrap { flex-wrap: wrap; row-gap: 0; height: auto; min-height: 60px; }
+  .top .theme-toggle { margin-left: auto; }
+  .top .wrap > .toplinks { order: 3; flex-basis: 100%; margin-left: 0; justify-content: flex-start; gap: 8px; overflow: visible; mask-image: none; padding-bottom: 6px; }
 }
