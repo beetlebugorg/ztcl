@@ -798,10 +798,10 @@ test "the ALSA device renders no period while it is paused" {
 test "each failure of the open gives Unavailable and closes the PCM" {
     if (comptime !supported) return error.SkipZigTest;
     const steps = [_][]const u8{
-        "pcm_open",                           "pcm_hw_params_malloc",               "pcm_hw_params_any",
-        "pcm_hw_params_set_access",           "pcm_hw_params_set_format",           "pcm_hw_params_set_channels",
-        "pcm_hw_params_set_rate_resample",    "pcm_hw_params_set_rate_near",        "pcm_hw_params_set_period_size_near",
-        "pcm_hw_params_set_buffer_size_near", "pcm_hw_params",                      "pcm_hw_params_get_period_size",
+        "pcm_open",                           "pcm_hw_params_malloc",        "pcm_hw_params_any",
+        "pcm_hw_params_set_access",           "pcm_hw_params_set_format",    "pcm_hw_params_set_channels",
+        "pcm_hw_params_set_rate_resample",    "pcm_hw_params_set_rate_near", "pcm_hw_params_set_period_size_near",
+        "pcm_hw_params_set_buffer_size_near", "pcm_hw_params",               "pcm_hw_params_get_period_size",
         "pcm_hw_params_get_buffer_size",
     };
     var c: Count = .{};
