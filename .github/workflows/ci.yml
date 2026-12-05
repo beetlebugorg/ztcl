@@ -1218,6 +1218,9 @@ jobs:
       # Each live example of the site runs in Chrome, and the files of
       # the examples of ztcl::typeset and ztcl::pdf show in the page.
       - run: node tools/docs-live.mjs site /usr/bin/google-chrome
+      # The contrast, the names of the controls, the language, and the
+      # alt texts of each page, in the light and the dark theme.
+      - run: node tools/site-a11y.mjs site /usr/bin/google-chrome
       - run: sh tests/targets.sh
 
   # The quick check of a pull request: the format, a build of the runner
