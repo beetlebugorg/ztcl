@@ -72,6 +72,7 @@ proc zstr {s} {return "\"$s\""}
 proc zlist {l} {
     set out {}
     foreach s $l {lappend out [zstr $s]}
+    if {[llength $out] == 1} {return "&.{[lindex $out 0]}"}
     return "&.{ [join $out {, }] }"
 }
 
