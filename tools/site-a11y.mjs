@@ -253,11 +253,14 @@ const load = async (page) => {
   // The document of the page, not the one before it: that one can still
   // say "complete" before the navigation commits, and the new one can
   // have no body yet.
-  const path = JSON.stringify(new URL(base + page).pathname);
-  for (let i = 0; i < 100; i++) {
+  const want = JSON.stringify(new URL(base + page).pathname);
+  let ready = false;
+  for (let i = 0; i < 100 && !ready; i++) {
     await pause(50);
-    if ((await evalJS(`location.pathname === ${path} && document.readyState === "complete" && !!document.body`).catch(() => false)) === true) break;
+    ready = (await evalJS(`location.pathname === ${want} && document.readyState === "complete" && !!document.body`).catch(() => false)) === true;
   }
+  // After 5 s the page counts as one that did not answer.
+  if (!ready) throw new Error("the page did not load in 5 s");
   // The fonts, for at most 3 s: a font that never loads does not stop the page.
   await evalJS("Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 3000))]).then(() => 1)").catch(() => 0);
   // Each image loads now, also a lazy one below the fold, for at most 5 s.
