@@ -687,6 +687,11 @@ class Build:
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{name}</title><meta name="description" content="{desc}">
 <link rel="canonical" href="{SITE}{page}">
+<meta property="og:type" content="website"><meta property="og:site_name" content="beetlebug">
+<meta property="og:title" content="{name}"><meta property="og:description" content="{desc}">
+<meta property="og:url" content="{SITE}{page}"><meta property="og:image" content="{SITE}assets/social.png">
+<meta property="og:image:width" content="2400"><meta property="og:image:height" content="1260">
+<meta property="og:image:alt" content="ztcl: Modern Tcl for the AI era."><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="{root}assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="{root}assets/site.css"><link rel="stylesheet" href="{root}assets/reference.css">{script}{meta.get("head", "")}</head>
 <body{' class="course"' if course else ''}><a class="skip" href="#content">Skip to the content</a>
@@ -1002,7 +1007,7 @@ class Build:
             (folder / "index.html").write_text(self.document(page, title, body), encoding="utf-8")
         shutil.copy(SITE_DIR / "index.html", out / "index.html")
         (out / "assets").mkdir()
-        for name in ("site.css", "reference.css", "favicon.svg", "theme.js", "live.js", "shell.js", "helper.js", "compat.json"):
+        for name in ("site.css", "reference.css", "favicon.svg", "theme.js", "live.js", "shell.js", "helper.js", "compat.json", "social.png"):
             shutil.copy(SITE_DIR / name, out / "assets" / name)
         if (ROOT / "docs" / "images").is_dir():
             shutil.copytree(ROOT / "docs" / "images", out / "images")
