@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v1.0.0-beta.10 (2026-12-05)
+
+`interp.call` from JavaScript, `ztcl::appdata`, `ztcl::file sync`, `ztcl::sysinfo`, read-only host folders, `package require tls`, a DNS cache and the resolv.conf options, and the results of tclsh for `binary`, `file`, and integer errors
+
 - **`interp.call` and `interp.tcl` call a Tcl command from JavaScript with each argument as one word** (ztcl#1516): no script text to quote, so a value with spaces, braces, `[`, or `$` reaches the command as data. `interp.tcl.NAME.SUB(...)` calls a subcommand, a worker has `worker.call` and `worker.tcl`, and an error is a `TclError` with the error code.
 - **`ztcl::appdata NAME`** gives the data folder of an app (ztcl#1384), behind the capability `file`: `$XDG_DATA_HOME/NAME` or `~/.local/share/NAME` on Linux, `~/Library/Application Support/NAME` on macOS, and `%APPDATA%\NAME` on Windows. In a root folder it gives `/.local/share/NAME`. It makes no folder.
 - **`ztcl::file sync`** writes a file channel to the disk (ztcl#1313): fsync on Linux, `F_FULLFSYNC` on macOS, `FlushFileBuffers` on Windows, and `fd_sync` on WASI preview 1. `ztcl::file sync -dir PATH` syncs a folder after a rename. It is part of the capability `file`.
@@ -41,6 +45,8 @@
 - **Fixes the time of `dict get` on a list that another value also holds:** each call made the pairs of the list again, so 2,000 lookups in a list of 2,000 pairs took O(n²) time (130 ms in a release build, where tclsh takes 1.5 ms). A list with unique keys now gets the mark of a dict at the first read, and the next reads use its hash table (ztcl#1448).
 - **A test for `exec` with a relative or missing entry of `PATH`:** with `--exec-env PATH=relative-dir:/usr/bin:/bin`, `exec sh -c true` finds `sh` in a later full entry. The test also puts a `sh` in the relative folder to check that the search skips it, and covers a full entry that does not exist (ztcl#1227).
 - **The usage lines of `ztcl`:** the runner, `build`, `compile`, and `top` write each optional part as `?...?`, as the other usage lines do (ztcl#1379).
+- **Suites:** 38,897 tests of the Tcl 8.6.16 suite pass.
+
 ## v1.0.0-beta.9 (2026-12-04)
 
 Host names in `socket`, `interp limit`, a crypto module, the first parts of a cloud client, `thread::create -stack`, three fixes of `lsort`, and smaller WebAssembly libraries.
