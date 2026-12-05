@@ -173,9 +173,9 @@ syn: tcl_wordBreakAfter STR START
 syn: tcl_wordBreakBefore STR START
 does: Finds the edges of the words of a string, from an index.
 ex: tcl_endOfWord "buy milk" 0 => 3
-ex: tcl_endOfWord "buy milk" 3 => 8
+ex: tcl_endOfWord "buy milk." 3 => 8
+ex: tcl_endOfWord "buy milk" 3 => -1
 ex: tcl_endOfWord "buy milk" 8 => -1
-ex: tcl_endOfWord "a_b1 c" 0 => 4
 == foreach
 syn: foreach VARLIST LIST ?VARLIST LIST ...? BODY
 does: Runs a script for each element of one or more lists.
