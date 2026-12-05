@@ -791,6 +791,23 @@ fn runBlock(ctx: *anyopaque, a: std.mem.Allocator, lang: []const u8, code: []con
 
 const style_fields = [_][]const u8{ "page_w", "page_h", "inner", "outer", "top", "leading", "size", "indent", "code_size", "code_leading", "code_pad", "mono_scale", "h1_size", "h2_size", "h3_size", "head_size", "tolerance", "hyphen_penalty" };
 
+/// The color keys of -style and the field of each in the style.
+const color_fields = [_][2][]const u8{
+    .{ "text_color", "text" },
+    .{ "head_color", "head" },
+    .{ "link_color", "link" },
+    .{ "muted_color", "gray" },
+    .{ "code_fill", "code_bg" },
+    .{ "rule_color", "rule" },
+    .{ "aside_fill", "aside_bg" },
+    .{ "aside_rule", "aside_rule" },
+};
+
+fn colorField(key: []const u8) ?[]const u8 {
+    for (color_fields) |cf| if (std.mem.eql(u8, key, cf[0])) return cf[1];
+    return null;
+}
+
 /// `ztcl::typeset book doc -fonts dict ?-style dict? ?-run prefix? chapters`
 fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!Value {
     if (argv.len < 6) return it.wrongArgs(usage);
@@ -851,6 +868,11 @@ fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!V
                 const n = try it.int(sitems[k + 1]);
                 if (n < 0 or n > 3) return badValue(it, "toc is from 0 to 3", .{});
                 st.toc = @intCast(n);
+            } else if (colorField(key)) |field| {
+                const rgb = try color(it, sitems[k + 1]);
+                inline for (color_fields) |cf| {
+                    if (std.mem.eql(u8, field, cf[1])) @field(st, cf[1]) = rgb;
+                }
             } else if (std.mem.eql(u8, key, "toc_title")) {
                 st.toc_title = try it.str(sitems[k + 1]);
             } else if (std.mem.eql(u8, key, "recto")) {
@@ -1078,5 +1100,53 @@ test "ztcl::typeset: book wraps long code lines and splits a long table row and 
         \\for {set i 0} {$i < 30} {incr i} { append rows "| row $i | [string repeat {word } 40] |\n" }
         \\set r [ztcl::typeset book $d [list [list t 1 "# T\n\n$rows"]] -fonts [list serif $f]]
         \\list [dict get $r short_pages] [dict get $r overfull]
+    ));
+}
+
+test "ztcl::typeset: book links to chapters with pages, sets inline HTML, keeps headings, and takes colors (#1597-#1601)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // A link to another chapter and to a heading of it goes to its place
+    // in the book; a link to a file that is not in the book is a message.
+    try t.expectEqualStrings("1 {{unknown link target \"gone.md\"}}", try outcome(&it,
+        \\set x [ztcl::pdf create -compress 0]; set fx [ztcl::pdf font $x $bytes]
+        \\set one "# One\n\nSee \[two\](two.md), \[its part\](two.md#the-part), and \[gone\](gone.md)."
+        \\set two "# Two\n\n## The part\n\nText."
+        \\set r [ztcl::typeset book $x [list [list docs/one.md 1 $one] [list docs/two.md 2 $two]] -fonts [list serif $fx]]
+        \\set b [ztcl::pdf bytes $x]; ztcl::pdf delete $x
+        \\list [expr {[regexp -all {/Subtype /Link[^>]*/Dest} $b] >= 2}] [dict get $r messages]
+    ));
+    // Inline HTML: a key, a superscript, and a break set with no message;
+    // another tag is a message, and its text stays.
+    try t.expectEqualStrings("{{the HTML tag <span> is not in the book: its text stays}}", try outcome(&it,
+        \\set r [ztcl::typeset book $d [list [list k 1 "# K\n\nPress <kbd>Ctrl</kbd>, x<sup>2</sup><br>and <span>this</span>."]] -fonts [list serif $f]]
+        \\list [dict get $r messages]
+    ));
+    // A color key sets the fill of a code block.
+    try t.expectEqualStrings("1 0", try outcome(&it,
+        \\set x [ztcl::pdf create -compress 0]; set fx [ztcl::pdf font $x $bytes]
+        \\ztcl::typeset book $x [list [list c 1 "# C\n\n```\ncode\n```\n"]] -fonts [list serif $fx] -style {code_fill {0.25 0.5 0.75}}
+        \\set b [ztcl::pdf bytes $x]; ztcl::pdf delete $x
+        \\list [regexp {0.250 0.500 0.750 rg} $b] [regexp {0.955 0.955 0.950 rg} $b]
+    ));
+    try t.expectEqualStrings("a color is a list of 3 numbers from 0 to 1 | ZTCL PDF COLOR", try outcome(&it,
+        \\ztcl::typeset book $d [list [list c 1 "# C"]] -fonts [list serif $f] -style {link_color {2 0 0}}
+    ));
+    // A heading at the foot of a page goes to the next page with the two
+    // lines of the list after it.
+    try t.expectEqualStrings("0", try outcome(&it,
+        \\set src "# H\n\n[string repeat {Line of text. } 300]\n\n## Last\n\n- one\n- two\n"
+        \\set bad 0
+        \\for {set n 12} {$n < 40} {incr n} {
+        \\    set x [ztcl::pdf create -compress 0]; set fx [ztcl::pdf font $x $bytes]
+        \\    ztcl::typeset book $x [list [list h 1 $src]] -fonts [list serif $fx] -style [list lines $n]
+        \\    set b [ztcl::pdf bytes $x]; ztcl::pdf delete $x
+        \\    set head [lindex [regexp -all -inline {/Dest \[(\d+) 0 R /XYZ 0 } $b] end]
+        \\    set last 0
+        \\    foreach {- p} [regexp -all -inline {(\d+) 0 obj\s*<< /Type /Page } $b] { set last [expr {max($last, $p)}] }
+        \\    if {$head != $last} { incr bad }
+        \\}
+        \\set bad
     ));
 }

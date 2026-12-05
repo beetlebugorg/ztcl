@@ -23,6 +23,13 @@
 //! target), index entries `{^term}` (no text), and the escape `\`. The
 //! reader makes the typographic quotes and the en dash (`--`).
 //!
+//! Inline HTML: `<kbd>` is a key of the keyboard, `<sup>` and `<sub>` a
+//! smaller raised or lowered text, `<br>` a line break, and `<code>`,
+//! `<em>`, `<i>`, `<strong>`, and `<b>` the spans of the same names. Any
+//! other tag of HTML goes away and its text stays, with a span `tag` for
+//! the message of the layout. A `<` that does not start a tag of HTML,
+//! such as `a < b` or `Vec<T>`, is text.
+//!
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
@@ -31,11 +38,18 @@ pub const Style = packed struct(u8) {
     em: bool = false,
     strong: bool = false,
     code: bool = false,
-    _: u5 = 0,
+    /// A key of the keyboard, from `<kbd>`: the mono face in a frame.
+    kbd: bool = false,
+    /// `<sup>` and `<sub>`: a smaller size, raised or lowered.
+    sup: bool = false,
+    sub: bool = false,
+    _: u2 = 0,
 };
 
 pub const Span = struct {
-    kind: enum { text, xref, index } = .text,
+    /// `brk` is a line break (`<br>`), and `tag` an HTML tag with no rule
+    /// that the reader dropped: its text is the name of the tag.
+    kind: enum { text, xref, index, brk, tag } = .text,
     text: []const u8,
     style: Style = .{},
     /// A URL, or `#id` for a place in the book.
@@ -262,7 +276,12 @@ fn parseLines(a: std.mem.Allocator, lines: []const []const u8, first_line: usize
                     break;
                 }
                 if (std.mem.startsWith(u8, x, "  ")) {
-                    try inner.append(a, std.mem.trimStart(u8, x, " "));
+                    // Only the indent of the content of the item goes: a
+                    // deeper line keeps the rest, so a list in a list in
+                    // the item is one level deeper again.
+                    var k: usize = 0;
+                    while (k < m.len and k < x.len and x[k] == ' ') k += 1;
+                    try inner.append(a, x[k..]);
                     continue;
                 }
                 if (startsBlock(x)) break;
@@ -340,6 +359,29 @@ const SpanParser = struct {
     fn put(p: *SpanParser, s: []const u8) Error!void {
         try p.buf.appendSlice(p.a, s);
         if (s.len > 0) p.last = s[s.len - 1];
+    }
+
+    /// Applies the HTML tag `t`.
+    fn tag(p: *SpanParser, t: Tag) Error!void {
+        const on = !t.close;
+        if (eqlAny(t.name, &.{"kbd"})) {
+            p.style.kbd = on;
+        } else if (eqlAny(t.name, &.{"sup"})) {
+            p.style.sup = on;
+        } else if (eqlAny(t.name, &.{"sub"})) {
+            p.style.sub = on;
+        } else if (eqlAny(t.name, &.{"code"})) {
+            p.style.code = on;
+        } else if (eqlAny(t.name, &.{ "em", "i" })) {
+            p.style.em = on;
+        } else if (eqlAny(t.name, &.{ "strong", "b" })) {
+            p.style.strong = on;
+        } else if (eqlAny(t.name, &.{"br"})) {
+            try p.out.append(p.a, .{ .kind = .brk, .text = "" });
+            p.last = ' ';
+        } else if (!t.close) {
+            try p.out.append(p.a, .{ .kind = .tag, .text = t.name });
+        }
     }
 
     fn run(p: *SpanParser, s: []const u8, link: []const u8, base: Style) Error!void {
@@ -422,6 +464,16 @@ const SpanParser = struct {
                     try p.put("[");
                     i += 1;
                 },
+                '<' => {
+                    if (htmlTag(s[i..])) |t| {
+                        try p.flush();
+                        try p.tag(t);
+                        i += t.len;
+                        continue;
+                    }
+                    try p.put("<");
+                    i += 1;
+                },
                 '{' => {
                     if (i + 1 < s.len and s[i + 1] == '^') {
                         if (std.mem.indexOfScalarPos(u8, s, i, '}')) |end| {
@@ -462,6 +514,54 @@ const SpanParser = struct {
         }
     }
 };
+
+fn eqlAny(name: []const u8, list: []const []const u8) bool {
+    for (list) |x| if (std.ascii.eqlIgnoreCase(name, x)) return true;
+    return false;
+}
+
+const Tag = struct { name: []const u8, close: bool, len: usize };
+
+/// The names of the elements of HTML that a tag of a page can have.
+const html_names = [_][]const u8{
+    "a",       "abbr",   "b",      "bdi",     "bdo",    "br",     "cite",  "code",    "data", "del",
+    "dfn",     "em",     "i",      "img",     "ins",    "kbd",    "mark",  "q",       "s",    "samp",
+    "small",   "span",   "strong", "sub",     "sup",    "time",   "u",     "var",     "wbr",  "font",
+    "details", "summary", "div",   "p",       "table",  "tr",     "td",    "th",      "ul",   "ol",
+    "li",      "dl",     "dt",     "dd",      "figure", "figcaption", "section", "aside", "nav", "picture",
+    "source",  "video",  "audio",  "iframe",  "script", "style",  "button", "input",  "label", "svg",
+    "center",  "tt",     "strike", "big",     "hr",     "h1",     "h2",    "h3",      "h4",   "h5",
+    "h6",      "pre",    "blockquote",
+};
+
+/// The HTML tag at the start of `s`, such as `<kbd>`, `</sup>`, `<br/>`,
+/// or `<a href="x">`: a known name, then attributes on the same line.
+fn htmlTag(s: []const u8) ?Tag {
+    if (s.len < 3 or s[0] != '<') return null;
+    var i: usize = 1;
+    const close = s[i] == '/';
+    if (close) i += 1;
+    const start = i;
+    while (i < s.len and std.ascii.isAlphanumeric(s[i])) i += 1;
+    const name = s[start..i];
+    if (name.len == 0 or !std.ascii.isAlphabetic(name[0])) return null;
+    if (!eqlAny(name, &html_names)) return null;
+    if (i >= s.len) return null;
+    if (s[i] != '>' and s[i] != ' ' and s[i] != '/') return null;
+    var quote: u8 = 0;
+    while (i < s.len) : (i += 1) {
+        const ch = s[i];
+        if (ch == '\n') return null;
+        if (quote != 0) {
+            if (ch == quote) quote = 0;
+        } else if (ch == '"' or ch == '\'') {
+            quote = ch;
+        } else if (ch == '>') {
+            return .{ .name = name, .close = close, .len = i + 1 };
+        }
+    }
+    return null;
+}
 
 fn opensQuote(last: u8) bool {
     return last == ' ' or last == '(' or last == '[' or last == '\u{0}' or last == '-';
@@ -551,4 +651,54 @@ test "md: a table with alignment, an escaped bar, and short rows" {
     const p = try parse(a, "a | b\nc | d");
     try std.testing.expectEqual(@as(usize, 1), p.len);
     try std.testing.expectEqual(Kind.para, p[0].kind);
+}
+
+test "md: a list in a list in a list keeps each level (#1597)" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const src =
+        \\- top
+        \\  - nested one
+        \\  - nested two
+        \\    1. deeper
+        \\    2. deeper too
+        \\- back
+    ;
+    const b = try parse(a, src);
+    try std.testing.expectEqual(@as(usize, 2), b.len);
+    // top: its paragraph, then the two nested items.
+    const top = b[0].children;
+    try std.testing.expectEqual(@as(usize, 3), top.len);
+    try std.testing.expectEqual(Kind.item, top[2].kind);
+    // nested two: its paragraph, then the two ordered items.
+    const two = top[2].children;
+    try std.testing.expectEqual(@as(usize, 3), two.len);
+    try std.testing.expectEqual(@as(u32, 1), two[1].ordinal);
+    try std.testing.expectEqual(@as(u32, 2), two[2].ordinal);
+}
+
+test "md: inline HTML: kbd, sup, sub, br, the tags of spans, and other tags (#1598)" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const sp = try parseSpans(a, "Press <kbd>Ctrl</kbd>+<kbd>K</kbd>, x<sup>2</sup> H<sub>2</sub>O<br/>next <span class=\"z\">kept</span> a < b and Vec<T>.");
+    var kbd: usize = 0;
+    var sup = false;
+    var sub = false;
+    var brk = false;
+    var tag: []const u8 = "";
+    var text: std.ArrayList(u8) = .empty;
+    for (sp) |x| {
+        if (x.style.kbd) kbd += 1;
+        if (x.style.sup) sup = std.mem.eql(u8, x.text, "2");
+        if (x.style.sub) sub = std.mem.eql(u8, x.text, "2");
+        if (x.kind == .brk) brk = true;
+        if (x.kind == .tag) tag = x.text;
+        if (x.kind == .text) try text.appendSlice(a, x.text);
+    }
+    try std.testing.expectEqual(@as(usize, 2), kbd);
+    try std.testing.expect(sup and sub and brk);
+    try std.testing.expectEqualStrings("span", tag);
+    try std.testing.expectEqualStrings("Press Ctrl+K, x2 H2Onext kept a < b and Vec<T>.", text.items);
 }
