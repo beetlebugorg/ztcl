@@ -980,5 +980,12 @@ test "ztcl::typeset: book sets a table and a table of contents with roman folios
     try t.expect(std.mem.indexOf(u8, bytes, "/S /D /St 1") != null);
     // One link for each entry: two chapters and one section.
     try t.expectEqual(@as(usize, 3), std.mem.count(u8, bytes, "/Subtype /Link"));
+    // A table wider than the measure is a message; a long entry of the
+    // contents ends with an ellipsis.
+    try t.expectEqualStrings("1", try outcome(&it,
+        \\set w [string repeat x 60]
+        \\set r [ztcl::typeset book $d [list [list w 1 "# [string repeat Long 30]\n\n| $w | $w |\n| - | - |\n| a | b |\n"]] -fonts [list serif $f] -style {toc 1}]
+        \\llength [lsearch -all [dict get $r messages] {*a table is*}]
+    ));
     try t.expectEqualStrings("toc is from 0 to 3 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {toc 4}"));
 }

@@ -701,6 +701,10 @@ pub const Ctx = struct {
         }
         var table_w: f32 = 0;
         for (cols) |w| table_w += w + 2 * pad;
+        if (table_w > width + 0.01) {
+            c.stats.overfull += 1;
+            c.msg("line {d}: a table is {d:.1} pt wider than the text: its widest words do not fit", .{ b.line, table_w - width });
+        }
         for (paras, 0..) |pr, ri| {
             const cells = try c.a.alloc([]Line, ncol);
             var most: usize = 1;
@@ -1337,9 +1341,24 @@ pub const Ctx = struct {
                     try std.fmt.allocPrint(c.a, "{s}  {s}", .{ u.block.number, u.title })
                 else
                     u.title;
-                _ = try c.doc.text(p, font, size, x0 + indent, y, label, c.st.text, true);
                 const folio = try std.fmt.allocPrint(c.a, "{d}", .{u.folio});
                 const fw = try c.textWidth(font, size, folio);
+                // A long entry ends with an ellipsis before the folio.
+                var text = label;
+                const room = right - fw - 12 - (x0 + indent);
+                if (try c.textWidth(font, size, text) > room) {
+                    var end = text.len;
+                    while (end > 0) {
+                        end -= 1;
+                        while (end > 0 and (text[end] & 0xC0) == 0x80) end -= 1;
+                        const t = try std.fmt.allocPrint(c.a, "{s}\u{2026}", .{std.mem.trimEnd(u8, label[0..end], " ")});
+                        if (try c.textWidth(font, size, t) <= room) {
+                            text = t;
+                            break;
+                        }
+                    }
+                }
+                _ = try c.doc.text(p, font, size, x0 + indent, y, text, c.st.text, true);
                 _ = try c.doc.text(p, font, size, right - fw, y, folio, c.st.text, true);
                 const dest = try std.fmt.allocPrint(c.a, "toc.{d}", .{ui});
                 try c.doc.addDest(dest, u.page, x0, u.dest_y);
