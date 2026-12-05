@@ -65,6 +65,7 @@ Each section names its source:
 - "The JIT" comes from `tools/bench-site.py` on an Intel Core i7-6700K (4 cores, 8 hardware threads, 4.0 GHz, AVX2) with Linux 7.3, on 2026-11-29, with a `ReleaseFast` build of `v1.0.0-beta.4`. The runner has no hardware counter for `perf`.
 - "Larger programs", "Text", and "Point procs" come from the same Intel machine, on the date of each section.
 - "`ztcl::tensor`" comes from the same Intel machine, with a build of `main`.
+- "Raspberry Pi 5 (arm64 Linux)" comes from `tools/bench.py` on a Raspberry Pi 5 (4 GB, 4 Cortex-A76 cores at 2.4 GHz) with Linux 6.18.65, on 2026-12-05, with a `ReleaseFast` build of `main` at b590cd79. `tclsh` 8.6.16, 9.0.5, and 9.1.0 are builds of the `core-` tags of the source, with the default `configure` and `--disable-shared`.
 
 The scripts are in [`bench/`](../bench). Run them yourself:
 
@@ -103,6 +104,32 @@ CPU milliseconds of the whole process, best of 11 runs, one thread. `--no-jit` i
 | tclsh 8.6.16 | 413.4 |
 | tclsh 9.0.5 | 423.9 |
 | tclsh 9.1.0 | 424.6 |
+
+## Raspberry Pi 5 (arm64 Linux)
+
+CPU milliseconds of the whole process, best of 5 runs, one thread. ztcl runs in its default mode, with the JIT. Lower is faster.
+
+| Benchmark | ztcl | tclsh 8.6.16 | tclsh 9.0.5 | tclsh 9.1.0 |
+|---|---|---|---|---|
+| `sum.tcl`: 1 million `expr` and `incr` | 3.2 | 95.2 | 93.5 | 97.0 |
+| `fib.tcl`: fib 25, about 250,000 calls | 16.2 | 84.9 | 86.7 | 86.5 |
+| `nested.tcl`: 1000 x 1000, `lappend`, `llength` | 25.0 | 126.2 | 142.6 | 150.0 |
+| `strbuild.tcl`: 500,000 `append` | 32.2 | 124.3 | 194.3 | 194.2 |
+| `foreach.tcl`: 10 passes over 100,000 items | 8.9 | 52.0 | 61.2 | 61.6 |
+| `dict.tcl`: 200,000 `dict incr`, 200,000 `dict get` | 29.3 | 90.5 | 106.9 | 114.8 |
+| `dictgrow.tcl`: 200,000 new keys, 200,000 `dict get` | 126.0 | 170.5 | 244.2 | 247.6 |
+| `readloop.tcl`: 200,000 `llength` and `lindex` on a string | 20.0 | 52.1 | 63.8 | 61.6 |
+| `dsum.tcl`: 1 million `expr` on doubles | 3.3 | 152.6 | 154.5 | 157.0 |
+| `lsort_int.tcl`: 300,000 integers, random, in order, and in reverse | 261.4 | 830.5 | 824.5 | 825.8 |
+| `lsort_real.tcl`: 300,000 reals, increasing and decreasing | 205.6 | 696.2 | 696.8 | 704.7 |
+| `lsort_str.tcl`: 200,000 short words, as strings, with no case, and as a dictionary | 470.0 | 1134.9 | 1166.8 | 1219.9 |
+
+The command:
+
+```sh
+zig build -Doptimize=ReleaseFast
+python3 -I tools/bench.py --ztcl zig-out/bin/ztcl --tclsh 8.6.16=PATH --tclsh 9.0.5=PATH --tclsh 9.1.0=PATH
+```
 
 ## The JIT
 
