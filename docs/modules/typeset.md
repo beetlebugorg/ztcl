@@ -108,13 +108,16 @@ Lays out the Markdown TEXT into new pages of the `ztcl::pdf` document DOC, and g
 | `loose` | The lines with a ratio above 1. |
 | `code_wide` | The code lines wider than the text after the wrap: a line with characters outside ASCII does not wrap. |
 | `short_pages` | The pages that end 4 or more lines short inside a chapter. |
+| `ragged` | The lines of a justified paragraph set ragged because they were too loose. |
 | `widest_code` | The characters of the longest code line. |
 | `checked` | The examples that ran. |
 | `messages` | A list of text lines: failed examples, unknown cross references, and wide code. |
 
 A code line wider than the text wraps at the last good point before the edge: after a space, `::`, `/`, `,`, `;`, `|`, an open bracket, or `=`. Its next line has a hanging indent and a gray hook arrow. A shell command (`$ ` in a `sh` or `console` block) breaks at a space outside quotes and ends with ` \`, so a copy of it still runs. A comment after code wraps as comment lines in its own column, or goes on its own lines above the code when the column leaves too little room.
 
-A table that does not fit at its natural width gets the column widths that make it shortest: each column starts at its widest word, and the rest goes to the columns that save the most lines. A thin rule goes between rows of more than one line.
+A unit after a number (`%`, `ms`, `MB`, and others) stays on the line of the number. A URL breaks after `/` and `.`, as code does; a word of code also breaks after `_`, `.`, `,`, `:`, `=`, and an open bracket. A line of a justified paragraph that would stretch to more than twice its stretch is set ragged.
+
+A table that does not fit at its natural width gets the column widths that make it shortest: each column starts at its widest word, and the rest goes to the columns that save the most lines. Its type goes down from 92 % of the text to 76 % when the widest words do not fit. A thin rule goes between rows of more than one line.
 
 A code block, a code block with its output, and a table row split across pages when 2 or more of their lines fit and 2 or more go on the next page. A table that goes on to the next page starts there with its header row again.
 
