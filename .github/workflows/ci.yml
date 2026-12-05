@@ -1221,6 +1221,7 @@ jobs:
       # The contrast, the names of the controls, the language, and the
       # alt texts of each page, in the light and the dark theme.
       - run: node tools/site-a11y.mjs site /usr/bin/google-chrome
+        timeout-minutes: 20
       - run: sh tests/targets.sh
 
   # The quick check of a pull request: the format, a build of the runner
