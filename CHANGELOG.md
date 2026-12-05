@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The documentation, the book, and the website use CC BY-NC-SA 4.0** (`LICENSE-docs`): no commercial use, such as a printed copy for sale. The code, and each code example of the documentation, stay BSD-2-Clause.
+
 ## v1.0.0-beta.10 (2026-12-05)
 
 `interp.call` from JavaScript, `ztcl::appdata`, `ztcl::file sync`, `ztcl::sysinfo`, read-only host folders, `package require tls`, a DNS cache and the resolv.conf options, and the results of tclsh for `binary`, `file`, and integer errors
