@@ -421,7 +421,7 @@ bbb
             - `{^term}` is an entry of the index, and the index pages come after the text;
             - a code block with the info string `tcl run` or `sh run` runs through `-run`.
 
-            The result is a dict: `pages`, `lines`, `hyphens`, `overfull` (lines wider than the text), `loose` (lines with a ratio above 1), `code_wide` (code lines wider than the text), `checked` (the blocks that ran), `widest_code`, and `messages`, a list of text lines such as the report of a failed block. An empty TEXT adds no page.
+            The result is a dict: `pages`, `lines`, `hyphens`, `overfull` (lines wider than the text), `loose` (lines with a ratio above 1), `code_wide` (code lines wider than the text after the wrap), `short_pages` (pages that end 4 or more lines short inside a chapter), `checked` (the blocks that ran), `widest_code`, and `messages`, a list of text lines such as the report of a failed block. An empty TEXT adds no page.
         }
         returns {A dict of counts and messages.}
         see {{ztcl::typeset book} ztcl::pdf}

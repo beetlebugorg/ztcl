@@ -106,10 +106,17 @@ Lays out the Markdown TEXT into new pages of the `ztcl::pdf` document DOC, and g
 | `hyphens` | The lines that end with a hyphen. |
 | `overfull` | The lines wider than the text. |
 | `loose` | The lines with a ratio above 1. |
-| `code_wide` | The code lines wider than the text. |
+| `code_wide` | The code lines wider than the text after the wrap: a line with characters outside ASCII does not wrap. |
+| `short_pages` | The pages that end 4 or more lines short inside a chapter. |
 | `widest_code` | The characters of the longest code line. |
 | `checked` | The examples that ran. |
 | `messages` | A list of text lines: failed examples, unknown cross references, and wide code. |
+
+A code line wider than the text wraps at the last good point before the edge: after a space, `::`, `/`, `,`, `;`, `|`, an open bracket, or `=`. Its next line has a hanging indent and a gray hook arrow. A shell command (`$ ` in a `sh` or `console` block) breaks at a space outside quotes and ends with ` \`, so a copy of it still runs. A comment after code wraps as comment lines in its own column, or goes on its own lines above the code when the column leaves too little room.
+
+A table that does not fit at its natural width gets the column widths that make it shortest: each column starts at its widest word, and the rest goes to the columns that save the most lines. A thin rule goes between rows of more than one line.
+
+A code block, a code block with its output, and a table row split across pages when 2 or more of their lines fit and 2 or more go on the next page. A table that goes on to the next page starts there with its header row again.
 
 The Markdown has headings, paragraphs, emphasis, code, links, lists, code blocks, block quotes, and these additions:
 
