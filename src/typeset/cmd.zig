@@ -461,7 +461,7 @@ fn typesetCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (std.mem.eql(u8, sub, "svg")) return cmdSvg(it, argv);
     if (std.mem.eql(u8, sub, "pages")) return cmdPages(it, argv);
     if (std.mem.eql(u8, sub, "font")) return cmdFont(it, argv);
-    if (std.mem.eql(u8, sub, "book")) return cmdBook(it, argv, "ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix?");
+    if (std.mem.eql(u8, sub, "book")) return cmdBook(it, argv, "ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix? ?-front dict?");
     if (std.mem.eql(u8, sub, "markdown")) {
         // One unnumbered chapter: `markdown doc text ?options?`.
         const usage = "ztcl::typeset markdown doc text -fonts dict ?-style dict? ?-run prefix?";
@@ -794,7 +794,9 @@ const style_fields = [_][]const u8{ "page_w", "page_h", "inner", "outer", "top",
 /// `ztcl::typeset book doc -fonts dict ?-style dict? ?-run prefix? chapters`
 fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!Value {
     if (argv.len < 6) return it.wrongArgs(usage);
-    const o = try options(it, argv[4..], &.{ "-fonts", "-style", "-run" }, usage);
+    // Only book takes -front; markdown comes here with its own usage.
+    const book_opts = [_][]const u8{ "-fonts", "-style", "-run", "-front" };
+    const o = try options(it, argv[4..], if (comptime std.mem.indexOf(u8, usage, "-front") != null) &book_opts else book_opts[0..3], usage);
     const d = try lookup(it, argv[2]);
     const fd = o[0] orelse return it.wrongArgs(usage);
     const fitems = try it.list(fd);
@@ -851,11 +853,35 @@ fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!V
                 st.toc = @intCast(n);
             } else if (std.mem.eql(u8, key, "toc_title")) {
                 st.toc_title = try it.str(sitems[k + 1]);
+            } else if (std.mem.eql(u8, key, "recto")) {
+                const n = try it.int(sitems[k + 1]);
+                if (n < 0 or n > 1) return badValue(it, "recto is 0 or 1", .{});
+                st.recto = n == 1;
             } else return it.failWord("TCL LOOKUP INDEX {style key}", key, "unknown style key \"{s}\"", .{key});
         }
         if (st.leading <= 0 or st.size <= 0 or st.code_leading <= 0 or st.page_w - st.inner - st.outer < 36) return badValue(it, "the style gives no room for text", .{});
     }
-    // The chapters: a list of {name number text}.
+    // The front matter: a dict of title, subtitle, author, publisher,
+    // edition, and notice.
+    const front_opt: ?Value = if (o.len > 3) o[3] else null;
+    if (front_opt) |fv| {
+        const fitems2 = try it.list(fv);
+        if (fitems2.len % 2 != 0) return badValue(it, "the -front value is not a dict", .{});
+        var fr: layout.Front = .{};
+        var k: usize = 0;
+        fk: while (k < fitems2.len) : (k += 2) {
+            const key = try it.str(fitems2[k]);
+            inline for (@typeInfo(layout.Front).@"struct".field_names) |name| {
+                if (std.mem.eql(u8, key, name)) {
+                    @field(fr, name) = try it.str(fitems2[k + 1]);
+                    continue :fk;
+                }
+            }
+            return it.failWord("TCL LOOKUP INDEX {front key}", key, "unknown front key \"{s}\"", .{key});
+        }
+        st.front = fr;
+    }
+    // The chapters: a list of {name number text ?images? ?kind?}.
     const citems = try it.list(argv[3]);
     const gpa = it.heap.backing;
     var arena = std.heap.ArenaAllocator.init(gpa);
@@ -864,7 +890,12 @@ fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!V
     var chapters: std.ArrayList(layout.Chapter) = .empty;
     for (citems) |cv| {
         const c = try it.list(cv);
-        if (c.len != 3 and c.len != 4) return badValue(it, "a chapter is a list of {{name number text ?images?}}", .{});
+        if (c.len < 3 or c.len > 5) return badValue(it, "a chapter is a list of {{name number text ?images? ?kind?}}", .{});
+        var part = false;
+        if (c.len == 5) {
+            const kind = try it.str(c[4]);
+            if (std.mem.eql(u8, kind, "part")) part = true else if (!std.mem.eql(u8, kind, "chapter")) return badValue(it, "the kind of a chapter is chapter or part", .{});
+        }
         const n = try it.int(c[1]);
         if (n < 0 or n > 10000) return badValue(it, "a chapter number is from 0 to 10000", .{});
         const text = try it.str(c[2]);
@@ -872,7 +903,7 @@ fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!V
         // The figure files: a dict of the path in the Markdown and the
         // bytes of the file.
         var images: std.ArrayList(layout.ImageFile) = .empty;
-        if (c.len == 4) {
+        if (c.len >= 4) {
             const kv = try it.list(c[3]);
             if (kv.len % 2 != 0) return badValue(it, "the images of a chapter are a dict of a path and the bytes of its file", .{});
             var k: usize = 0;
@@ -882,7 +913,7 @@ fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!V
                 try images.append(a, .{ .path = try a.dupe(u8, try it.str(kv[k])), .bytes = try a.dupe(u8, bytes) });
             }
         }
-        try chapters.append(a, .{ .name = try a.dupe(u8, try it.str(c[0])), .source = try a.dupe(u8, text), .number = @intCast(n), .images = images.items });
+        try chapters.append(a, .{ .name = try a.dupe(u8, try it.str(c[0])), .source = try a.dupe(u8, text), .number = @intCast(n), .images = images.items, .part = part });
     }
     var rc: RunCtx = .{ .it = it, .prefix = if (o[2]) |r| try it.list(r) else &.{} };
     const runner: ?layout.Runner = if (o[2] != null) .{ .ctx = &rc, .run = runBlock } else null;
@@ -939,7 +970,7 @@ test "ztcl::typeset: markdown names itself in its usage (#762)" {
     try t.expectEqualStrings(usage, try outcome(&it, "ztcl::typeset markdown"));
     try t.expectEqualStrings(usage, try outcome(&it, "ztcl::typeset markdown $d x"));
     try t.expectEqualStrings(usage, try outcome(&it, "ztcl::typeset markdown $d x -style {}"));
-    try t.expectEqualStrings("wrong # args: should be \"ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix?\" | TCL WRONGARGS", try outcome(&it, "ztcl::typeset book $d {}"));
+    try t.expectEqualStrings("wrong # args: should be \"ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix? ?-front dict?\" | TCL WRONGARGS", try outcome(&it, "ztcl::typeset book $d {}"));
 }
 
 test "ztcl::typeset: an unknown subcommand, option, and value have error codes (#762)" {
@@ -954,7 +985,7 @@ test "ztcl::typeset: an unknown subcommand, option, and value have error codes (
     try t.expectEqualStrings("unknown alignment \"up\": must be justify, left, right, or center | TCL LOOKUP INDEX alignment up", try outcome(&it, "ztcl::typeset break x -width 7 -align up"));
     try t.expectEqualStrings("-lines is 1 to 10000, -columns 1 to 100, -gap 0 to 100 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset pages {3} -lines 0"));
     try t.expectEqualStrings("-width must be more than 0 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset break x -width 0"));
-    try t.expectEqualStrings("a chapter is a list of {name number text ?images?} | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {x} -fonts [list serif $f]"));
+    try t.expectEqualStrings("a chapter is a list of {name number text ?images? ?kind?} | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {x} -fonts [list serif $f]"));
     try t.expectEqualStrings("unknown style key \"bogus\" | TCL LOOKUP INDEX {style key} bogus", try outcome(&it, "ztcl::typeset markdown $d x -fonts [list serif $f] -style {bogus 1}"));
     // The codes of before stay.
     try t.expectEqualStrings("can not find font \"font9\" | ZTCL TYPESET HANDLE", try outcome(&it, "ztcl::typeset font metrics font9 10"));
@@ -1001,6 +1032,31 @@ test "ztcl::typeset: book sets a table and a table of contents with roman folios
         \\llength [lsearch -all [dict get $r messages] {*a table is*}]
     ));
     try t.expectEqualStrings("toc is from 0 to 3 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {toc 4}"));
+}
+
+test "ztcl::typeset: book sets front matter, parts, and chapters on right-hand pages (#1591)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // With no recto: 4 pages of front matter, 1 of contents, the part
+    // page, and the 2 chapters.
+    try t.expectEqualStrings("8", try outcome(&it,
+        \\set ch [list [list p 0 Start {} part] [list a 1 "# One\n\nText."] [list b 2 "# Two\n\nText."]]
+        \\set front {title Book subtitle {A test} author Someone publisher Press notice "Line one.\nLine two."}
+        \\dict get [ztcl::typeset book $d $ch -fonts [list serif $f] -style {toc 1} -front $front] pages
+    ));
+    // With recto: a blank page after the contents, and a blank page
+    // before each chapter that would start on an even folio: the part
+    // is folio 1, the chapters 3 and 5.
+    try t.expectEqualStrings("11", try outcome(&it,
+        \\dict get [ztcl::typeset book $d $ch -fonts [list serif $f] -style {toc 1 recto 1} -front $front] pages
+    ));
+    const bytes = try outcome(&it, "ztcl::pdf bytes $d");
+    try t.expect(std.mem.indexOf(u8, bytes, "/S /r /St 1") != null);
+    try t.expect(std.mem.indexOf(u8, bytes, "/S /D /St 1") != null);
+    try t.expectEqualStrings("the kind of a chapter is chapter or part | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {{x 0 T {} volume}} -fonts [list serif $f]"));
+    try t.expectEqualStrings("unknown front key \"isbn\" | TCL LOOKUP INDEX {front key} isbn", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -front {isbn 1}"));
+    try t.expectEqualStrings("recto is 0 or 1 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {recto 2}"));
 }
 
 test "ztcl::typeset: book wraps long code lines and splits a long table row and code across pages (#1577)" {

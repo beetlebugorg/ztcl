@@ -85,6 +85,23 @@ pub const Style = struct {
     /// chapters, 2 and 3 for the headings of those levels too.
     toc: u8 = 0,
     toc_title: []const u8 = "Contents",
+    /// Each chapter opener and each part page goes on a right-hand
+    /// page (an odd folio), with a blank page before it when needed.
+    recto: bool = false,
+    /// The front matter of a book: a half title, a blank page, a title
+    /// page, and a copyright page before the contents.
+    front: ?Front = null,
+};
+
+/// The texts of the front matter. `notice` holds the lines of the
+/// copyright page, split at each newline.
+pub const Front = struct {
+    title: []const u8 = "",
+    subtitle: []const u8 = "",
+    author: []const u8 = "",
+    publisher: []const u8 = "",
+    edition: []const u8 = "",
+    notice: []const u8 = "",
 };
 
 pub const Chapter = struct {
@@ -95,6 +112,9 @@ pub const Chapter = struct {
     /// The files of the figures of the chapter: PNG, JPEG, or SVG, by
     /// the path that the Markdown gives.
     images: []const ImageFile = &.{},
+    /// A part page: `source` is the title of the part, and the chapters
+    /// after it, up to the next part, are in it.
+    part: bool = false,
 };
 
 pub const ImageFile = struct { path: []const u8, bytes: []const u8 };
@@ -152,7 +172,7 @@ const Line = struct {
     color: Rgb,
 };
 
-const UnitKind = enum { opener, heading, code, aside, figure, index_head, row };
+const UnitKind = enum { opener, part, heading, code, aside, figure, index_head, row };
 
 const Unit = struct {
     kind: UnitKind,
@@ -185,6 +205,8 @@ const Unit = struct {
     /// The index of a table row, 0 for the header row.
     row: u32 = 0,
     last_row: bool = false,
+    /// The number of a part page, from 1.
+    part_no: u32 = 0,
     /// The left edge and the width of the table of a row.
     table_x: f32 = 0,
     table_w: f32 = 0,
@@ -235,6 +257,9 @@ pub const Ctx = struct {
     /// The number of the last figure of the chapter.
     cur_figure: u32 = 0,
     cur_folio: u32 = 0,
+    /// 1 when the book has parts: the chapters and the headings go one
+    /// level down in the bookmarks.
+    outline_shift: u8 = 0,
     steps: usize = 0,
     max_steps: usize = 200_000_000,
 
@@ -1220,7 +1245,7 @@ pub const Ctx = struct {
 
     // ---- pages ----
 
-    const PageItems = struct { items: []u32, chapter: u32 };
+    const PageItems = struct { items: []u32, chapter: u32, blank: bool = false };
 
     fn paginate(c: *Ctx) ![]PageItems {
         var pages: std.ArrayList(PageItems) = .empty;
@@ -1228,6 +1253,13 @@ pub const Ctx = struct {
         var i: u32 = 0;
         const total = c.st.lines;
         while (i < c.items.items.len or deferred.items.len > 0) {
+            // A chapter opener or a part page goes on a right-hand page:
+            // a blank page comes first when the next folio is even.
+            if (c.st.recto and deferred.items.len == 0 and i < c.items.items.len and c.items.items[i].page_break and
+                (c.st.first_folio + @as(u32, @intCast(pages.items.len))) % 2 == 0)
+            {
+                try pages.append(c.a, .{ .items = &.{}, .chapter = 0, .blank = true });
+            }
             var content: std.ArrayList(u32) = .empty;
             var used: u32 = 0;
             const page_chapter = if (i < c.items.items.len) c.items.items[i].chapter else 0;
@@ -1431,6 +1463,7 @@ pub const Ctx = struct {
             const x0 = c.leftX(folio);
             var used: i32 = 0;
             var opener = false;
+            var part = false;
             var first_section: []const u8 = "";
             for (pg.items, 0..) |idx, n| {
                 const it = c.items.items[idx];
@@ -1443,6 +1476,7 @@ pub const Ctx = struct {
                             opener = true;
                             chapter_title = u.title;
                         }
+                        if (u.kind == .part) part = true;
                         if (u.kind == .heading and u.block.level == 2) {
                             section = u.title;
                             if (first_section.len == 0) first_section = u.title;
@@ -1453,7 +1487,8 @@ pub const Ctx = struct {
                 used += k;
             }
             try c.doc.setLabel(p, try std.fmt.allocPrint(c.a, "arabic:{d}", .{c.st.first_folio}));
-            try c.renderHead(p, folio, x0, opener, chapter_title, if (first_section.len > 0) first_section else section, pg.chapter);
+            // A blank page and a part page have no running head and no folio.
+            if (!pg.blank and !part) try c.renderHead(p, folio, x0, opener, chapter_title, if (first_section.len > 0) first_section else section, pg.chapter);
         }
         c.stats.pages = @intCast(pages.len);
     }
@@ -1660,10 +1695,31 @@ pub const Ctx = struct {
                 const rule_y = y + c.st.h1_size * 1.15 - c.st.h1_size * 0.55;
                 try c.doc.line(page, x0, rule_y, x0 + c.measure(), rule_y, 0.6, c.st.rule);
                 try c.doc.addDest(b.id, page, x0, c.gridY(0) + 20);
-                try c.doc.addOutline(u.title, 1, page, c.gridY(0) + 20);
+                try c.doc.addOutline(u.title, 1 + c.outline_shift, page, c.gridY(0) + 20);
                 u.page = page;
                 u.folio = c.cur_folio;
                 u.dest_y = c.gridY(0) + 20;
+            },
+            .part => {
+                // "PART II" and the title, in the middle of the measure, a
+                // third of the way down the page.
+                const label = try std.fmt.allocPrint(c.a, "PART {s}", .{try roman(c.a, u.part_no)});
+                const t = try c.tracked(c.f.sans_bold, 10, label, 0.16);
+                const y_label = c.gridY(@floatFromInt(c.st.lines / 3));
+                try c.doc.glyphRun(page, c.f.sans_bold, 10, x0 + (c.measure() - c.widthOf(t)) / 2, y_label, t.glyphs, label, c.st.gray);
+                var y = y_label - 2.6 * c.L();
+                for (u.lines) |l| {
+                    const w = naturalWidth(c.paras.items[l.para], l.from, l.to, l.first);
+                    try c.renderHeadingLine(l, x0 + (c.measure() - w) / 2, y, c.f.sans_bold);
+                    y -= c.st.h1_size * 1.15;
+                }
+                const rule_y = y + c.st.h1_size * 1.15 - c.st.h1_size * 0.7;
+                try c.doc.line(page, x0 + c.measure() / 2 - 24, rule_y, x0 + c.measure() / 2 + 24, rule_y, 0.8, c.st.rule);
+                try c.doc.addDest(u.block.id, page, x0, y_label + 20);
+                try c.doc.addOutline(u.title, 1, page, y_label + 20);
+                u.page = page;
+                u.folio = c.cur_folio;
+                u.dest_y = y_label + 20;
             },
             .heading => {
                 const b = u.block;
@@ -1683,7 +1739,7 @@ pub const Ctx = struct {
                     y -= size * 1.2;
                 }
                 if (b.id.len > 0) try c.doc.addDest(b.id, page, x0 - 30, ytop + size + 4);
-                try c.doc.addOutline(u.title, b.level, page, ytop + size + 4);
+                try c.doc.addOutline(u.title, b.level + c.outline_shift, page, ytop + size + 4);
                 u.page = page;
                 u.folio = c.cur_folio;
                 u.dest_y = ytop + size + 4;
@@ -1905,6 +1961,59 @@ pub const Ctx = struct {
         }
     }
 
+    /// A part page: "PART N" and the title, alone on a page.
+    fn addPart(c: *Ctx, title: []const u8, n: u32, width: f32) !void {
+        const b = try c.a.create(md.Block);
+        const spans = try c.a.alloc(md.Span, 1);
+        spans[0] = .{ .text = title };
+        b.* = .{ .kind = .heading, .level = 1, .spans = spans, .id = try std.fmt.allocPrint(c.a, "part-{d}", .{n}) };
+        const lines = try c.headingLines(b, c.st.h1_size, width);
+        try c.addUnit(.{ .kind = .part, .block = b, .chapter = 0, .lines = lines, .title = title, .part_no = n }, 0, .{ .page_break = c.items.items.len > 0, .chapter = 0 });
+        const last = &c.items.items[c.items.items.len - 1];
+        last.k = c.st.lines;
+        last.k_top = c.st.lines;
+    }
+
+    /// The front matter: the half title, a blank page, the title page,
+    /// and the copyright page. Gives the count of its pages. Their
+    /// labels are roman, from i.
+    fn renderFront(c: *Ctx) !u32 {
+        const fr = c.st.front orelse return 0;
+        const mid = c.st.page_w / 2;
+        const center = struct {
+            fn f(cx: *Ctx, p: u32, font: u32, size: f32, m: f32, y: f32, text: []const u8, color: Rgb) !void {
+                if (text.len == 0) return;
+                const w = try cx.textWidth(font, size, text);
+                _ = try cx.doc.text(p, font, size, m - w / 2, y, text, color, true);
+            }
+        }.f;
+        const half = try c.doc.addPage(c.st.page_w, c.st.page_h);
+        try c.doc.setLabel(half, "roman:1");
+        try center(c, half, c.f.serif, c.st.h2_size, mid, c.st.page_h * 0.7, fr.title, c.st.text);
+        _ = try c.doc.addPage(c.st.page_w, c.st.page_h);
+        const tp = try c.doc.addPage(c.st.page_w, c.st.page_h);
+        try center(c, tp, c.f.sans_bold, c.st.h1_size * 1.4, mid, c.st.page_h * 0.68, fr.title, c.st.text);
+        try center(c, tp, c.f.serif, c.st.h2_size, mid, c.st.page_h * 0.68 - c.st.h1_size * 1.4 - 10, fr.subtitle, c.st.gray);
+        try center(c, tp, c.f.serif, c.st.h2_size, mid, c.st.page_h * 0.42, fr.author, c.st.text);
+        try center(c, tp, c.f.sans, c.st.size, mid, c.st.page_h * 0.42 - c.st.h2_size - 8, fr.edition, c.st.gray);
+        try center(c, tp, c.f.sans_bold, c.st.size, mid, c.st.page_h * 0.12, fr.publisher, c.st.text);
+        // The copyright page: the lines of the notice at the foot of a
+        // left-hand page.
+        const cp = try c.doc.addPage(c.st.page_w, c.st.page_h);
+        var lines: std.ArrayList([]const u8) = .empty;
+        var it = std.mem.splitScalar(u8, fr.notice, '\n');
+        while (it.next()) |l| try lines.append(c.a, l);
+        const size = c.st.size * 0.85;
+        const lead = size * 1.4;
+        var y = c.st.page_h * 0.1 + lead * @as(f32, @floatFromInt(lines.items.len));
+        const x0 = c.leftX(4);
+        for (lines.items) |l| {
+            if (l.len > 0) _ = try c.doc.text(cp, c.f.serif, size, x0, y, l, c.st.text, true);
+            y -= lead;
+        }
+        return 4;
+    }
+
     // ---- the index ----
 
     /// Writes the table of contents on `pages`, or with null only counts
@@ -1924,13 +2033,15 @@ pub const Ctx = struct {
         };
         var any = false;
         for (c.units.items, 0..) |*u, ui| {
+            // A part is level 0: above the chapters, always in the contents.
             const level: u8 = switch (u.kind) {
+                .part => 0,
                 .opener => 1,
                 .heading => u.block.level,
                 else => continue,
             };
             if (level > c.st.toc) continue;
-            const need: u32 = if (level == 1 and any) 2 else 1;
+            const need: u32 = if (level <= 1 and any) 2 else 1;
             any = true;
             if (line + need > c.st.lines) {
                 n_page += 1;
@@ -1939,10 +2050,12 @@ pub const Ctx = struct {
             if (pages) |pg| {
                 const p = pg[n_page];
                 const y = c.gridY(@floatFromInt(line));
-                const font = if (level == 1) c.f.sans_bold else c.f.serif;
-                const size = if (level == 1) c.st.size else c.st.size * 0.95;
-                const indent: f32 = @as(f32, @floatFromInt(level - 1)) * 18;
-                const label = if (level == 1 and u.chapter > 0)
+                const font = if (level <= 1) c.f.sans_bold else c.f.serif;
+                const size = if (level == 0) c.st.size * 1.1 else if (level == 1) c.st.size else c.st.size * 0.95;
+                const indent: f32 = @as(f32, @floatFromInt(level -| 1)) * 18;
+                const label = if (level == 0)
+                    try std.fmt.allocPrint(c.a, "Part {s}  {s}", .{ try roman(c.a, u.part_no), u.title })
+                else if (level == 1 and u.chapter > 0)
                     try std.fmt.allocPrint(c.a, "{d}  {s}", .{ u.chapter, u.title })
                 else if (u.block.number.len > 0)
                     try std.fmt.allocPrint(c.a, "{s}  {s}", .{ u.block.number, u.title })
@@ -2073,6 +2186,18 @@ fn asideLabel(kind: []const u8) []const u8 {
     return "";
 }
 
+/// `n` in roman numerals in capitals, as on a part page.
+fn roman(a: Allocator, n: u32) ![]u8 {
+    const vals = [_]u32{ 1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1 };
+    const syms = [_][]const u8{ "M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I" };
+    var out: std.ArrayList(u8) = .empty;
+    var rest = n;
+    for (vals, syms) |v, sym| {
+        while (rest >= v) : (rest -= v) try out.appendSlice(a, sym);
+    }
+    return out.toOwnedSlice(a);
+}
+
 fn upper(a: Allocator, s: []const u8) ![]u8 {
     const out = try a.dupe(u8, s);
     for (out) |*ch| ch.* = std.ascii.toUpper(ch.*);
@@ -2198,6 +2323,11 @@ pub fn typeset(gpa: Allocator, arena: Allocator, doc: *pdf.Doc, fonts: Fonts, st
     }
     const parsed = try arena.alloc([]md.Block, chapters.len);
     for (chapters, 0..) |ch, i| {
+        if (ch.part) {
+            parsed[i] = &.{};
+            c.outline_shift = 1;
+            continue;
+        }
         parsed[i] = try md.parse(arena, ch.source);
         var sec: u32 = 0;
         var fig: u32 = 0;
@@ -2205,7 +2335,13 @@ pub fn typeset(gpa: Allocator, arena: Allocator, doc: *pdf.Doc, fonts: Fonts, st
         if (runner) |r| try checkBlocks(&c, r, ch, parsed[i]);
     }
     const m = c.measure();
+    var part_no: u32 = 0;
     for (chapters, 0..) |ch, i| {
+        if (ch.part) {
+            part_no += 1;
+            try c.addPart(ch.source, part_no, m);
+            continue;
+        }
         const start_units = c.units.items.len;
         c.cur_images = ch.images;
         c.cur_figure = 0;
@@ -2217,14 +2353,21 @@ pub fn typeset(gpa: Allocator, arena: Allocator, doc: *pdf.Doc, fonts: Fonts, st
     const pages = try c.paginate();
     // The pages of the contents come first, so they are added before the
     // pages of the text, and filled after them, when the folios are known.
+    const front_pages = try c.renderFront();
     const toc_pages = try arena.alloc(u32, try c.renderToc(null));
     for (toc_pages, 0..) |*tp, i| {
         tp.* = try c.doc.addPage(c.st.page_w, c.st.page_h);
-        if (i == 0) try c.doc.setLabel(tp.*, "roman:1");
+        if (i == 0 and front_pages == 0) try c.doc.setLabel(tp.*, "roman:1");
+    }
+    // The text starts on a right-hand page.
+    var lead: u32 = front_pages + @as(u32, @intCast(toc_pages.len));
+    if (c.st.recto and lead % 2 == 1) {
+        _ = try c.doc.addPage(c.st.page_w, c.st.page_h);
+        lead += 1;
     }
     try c.renderPages(pages);
     try c.renderIndex();
     _ = try c.renderToc(toc_pages);
-    c.stats.pages += @intCast(toc_pages.len);
+    c.stats.pages += lead;
     return c.stats;
 }
