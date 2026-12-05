@@ -130,10 +130,11 @@ The Markdown has headings, paragraphs, emphasis, code, links, lists, code blocks
 | Code | `code_size`, `code_leading`, `code_pad`, `mono_scale` |
 | Headings | `h1_size`, `h2_size`, `h3_size`, `head_size` |
 | Folios | `first_folio`, `chapter_word` |
+| Contents | `toc` (the depth: 0 for none, the default, 1 for the chapters, 2 and 3 for the headings of those levels too), `toc_title` (default `Contents`) |
 
 ### `ztcl::typeset book DOC CHAPTERS -fonts DICT ?-style DICT? ?-run PREFIX?`
 
-The same as `markdown` for a list of chapters. Each chapter is a list `{name number text}`: the name for the messages, the chapter number (0 for none), and the Markdown. Each chapter starts on a new page, and the cross references work across chapters. The book of ztcl (`book/build.tcl`, `zig build book`) uses this command.
+The same as `markdown` for a list of chapters. Each chapter is a list `{name number text}`: the name for the messages, the chapter number (0 for none), and the Markdown. Each chapter starts on a new page, and the cross references work across chapters. With the style key `toc`, the book starts with a table of contents: each chapter and each heading down to that level, with its number, its folio, and a link to its place. The pages of the contents have roman folios, and the text starts again at `first_folio`. Each heading is also a bookmark of the PDF, with or without `toc`. The book of ztcl (`book/build.tcl`, `zig build book`) uses this command.
 
 ## Errors
 

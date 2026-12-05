@@ -80,6 +80,10 @@ pub const Style = struct {
     aside_bg: Rgb = .{ 0.95, 0.96, 0.975 },
     rule: Rgb = .{ 0.75, 0.75, 0.75 },
     chapter_word: []const u8 = "Chapter",
+    /// The depth of the table of contents: 0 for none, 1 for the
+    /// chapters, 2 and 3 for the headings of those levels too.
+    toc: u8 = 0,
+    toc_title: []const u8 = "Contents",
 };
 
 pub const Chapter = struct {
@@ -164,6 +168,11 @@ const Unit = struct {
     /// The left edge and the width of the table of a row.
     table_x: f32 = 0,
     table_w: f32 = 0,
+    /// Where a chapter opener or a heading went: the PDF page, the folio,
+    /// and the y of its link target, for the table of contents.
+    page: u32 = 0,
+    folio: u32 = 0,
+    dest_y: f32 = 0,
 };
 
 const VItem = struct {
@@ -1091,6 +1100,9 @@ pub const Ctx = struct {
                 try c.doc.line(page, x0, rule_y, x0 + c.measure(), rule_y, 0.6, c.st.rule);
                 try c.doc.addDest(b.id, page, x0, c.gridY(0) + 20);
                 try c.doc.addOutline(u.title, 1, page, c.gridY(0) + 20);
+                u.page = page;
+                u.folio = c.cur_folio;
+                u.dest_y = c.gridY(0) + 20;
             },
             .heading => {
                 const b = u.block;
@@ -1111,6 +1123,9 @@ pub const Ctx = struct {
                 }
                 if (b.id.len > 0) try c.doc.addDest(b.id, page, x0 - 30, ytop + size + 4);
                 try c.doc.addOutline(u.title, b.level, page, ytop + size + 4);
+                u.page = page;
+                u.folio = c.cur_folio;
+                u.dest_y = ytop + size + 4;
             },
             .code => {
                 const b = u.block;
@@ -1280,6 +1295,60 @@ pub const Ctx = struct {
     }
 
     // ---- the index ----
+
+    /// Writes the table of contents on `pages`, or with null only counts
+    /// the pages that it needs. Each entry is a chapter opener or a
+    /// heading down to the depth of `toc`, with its folio at the right
+    /// and a link to its place. A chapter entry has a line of space
+    /// before it.
+    fn renderToc(c: *Ctx, pages: ?[]const u32) !usize {
+        if (c.st.toc == 0) return 0;
+        const first_line: u32 = 6;
+        var n_page: usize = 0;
+        var line: u32 = first_line;
+        const x0 = c.leftX(1);
+        const right = x0 + c.measure();
+        if (pages) |pg| if (pg.len > 0) {
+            _ = try c.doc.text(pg[0], c.f.sans_bold, c.st.h1_size, x0, c.gridY(3.4), c.st.toc_title, c.st.text, true);
+        };
+        var any = false;
+        for (c.units.items, 0..) |*u, ui| {
+            const level: u8 = switch (u.kind) {
+                .opener => 1,
+                .heading => u.block.level,
+                else => continue,
+            };
+            if (level > c.st.toc) continue;
+            const need: u32 = if (level == 1 and any) 2 else 1;
+            any = true;
+            if (line + need > c.st.lines) {
+                n_page += 1;
+                line = 0;
+            } else line += need - 1;
+            if (pages) |pg| {
+                const p = pg[n_page];
+                const y = c.gridY(@floatFromInt(line));
+                const font = if (level == 1) c.f.sans_bold else c.f.serif;
+                const size = if (level == 1) c.st.size else c.st.size * 0.95;
+                const indent: f32 = @as(f32, @floatFromInt(level - 1)) * 18;
+                const label = if (level == 1 and u.chapter > 0)
+                    try std.fmt.allocPrint(c.a, "{d}  {s}", .{ u.chapter, u.title })
+                else if (u.block.number.len > 0)
+                    try std.fmt.allocPrint(c.a, "{s}  {s}", .{ u.block.number, u.title })
+                else
+                    u.title;
+                _ = try c.doc.text(p, font, size, x0 + indent, y, label, c.st.text, true);
+                const folio = try std.fmt.allocPrint(c.a, "{d}", .{u.folio});
+                const fw = try c.textWidth(font, size, folio);
+                _ = try c.doc.text(p, font, size, right - fw, y, folio, c.st.text, true);
+                const dest = try std.fmt.allocPrint(c.a, "toc.{d}", .{ui});
+                try c.doc.addDest(dest, u.page, x0, u.dest_y);
+                try c.doc.link(p, .{ x0 + indent, y - c.bodyDesc(), right, y + c.bodyAsc() }, null, dest);
+            }
+            line += 1;
+        }
+        return if (any) n_page + 1 else 0;
+    }
 
     fn renderIndex(c: *Ctx) !void {
         if (c.index.items.len == 0) return;
@@ -1518,7 +1587,16 @@ pub fn typeset(gpa: Allocator, arena: Allocator, doc: *pdf.Doc, fonts: Fonts, st
         }
     }
     const pages = try c.paginate();
+    // The pages of the contents come first, so they are added before the
+    // pages of the text, and filled after them, when the folios are known.
+    const toc_pages = try arena.alloc(u32, try c.renderToc(null));
+    for (toc_pages, 0..) |*tp, i| {
+        tp.* = try c.doc.addPage(c.st.page_w, c.st.page_h);
+        if (i == 0) try c.doc.setLabel(tp.*, "roman:1");
+    }
     try c.renderPages(pages);
     try c.renderIndex();
+    _ = try c.renderToc(toc_pages);
+    c.stats.pages += @intCast(toc_pages.len);
     return c.stats;
 }
