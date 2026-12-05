@@ -6161,3 +6161,36 @@ test "the built-in ensembles of Tcl: the code of tkchat in Tcl 8.6 and 9.1" {
         try std.testing.expect(it.ens_made);
     }
 }
+
+test "the built-in ensembles of Tcl: errors, prefixes, -unknown, and a hidden base" {
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |ver| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(ver);
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        // The texts of tclsh 8.6: a direct call names its own command,
+        // and a call through a new word of the map names that word.
+        const got = try it.eval(
+            \\catch {::tcl::dict::get} a
+            \\namespace ensemble configure dict -map [dict merge [namespace ensemble configure dict -map] {gg ::tcl::dict::get}]
+            \\catch {dict gg} b
+            \\set c [dict ex {a 1} a]
+            \\namespace ensemble configure dict -unknown {apply {{e s args} {return [list ::tcl::dict::get]}}}
+            \\list $a $b $c [catch {dict nosuch {a 5} a} m]:$m
+        );
+        try std.testing.expectEqualStrings(
+            "{wrong # args: should be \"::tcl::dict::get dictionary ?key ...?\"} {wrong # args: should be \"dict gg dictionary ?key ...?\"} 1 0:5",
+            try it.str(got),
+        );
+        // A hidden base takes the commands of its map with it, so a
+        // hidden `file` leaves no way to its subcommands.
+        const hid = try it.eval(
+            \\interp hide {} dict
+            \\set r [list [catch {::tcl::dict::get {a 1} a} m] $m]
+            \\interp expose {} dict
+            \\lappend r [::tcl::dict::get {a 1} a]
+        );
+        try std.testing.expectEqualStrings("1 {invalid command name \"::tcl::dict::get\"} 1", try it.str(hid));
+    }
+}
