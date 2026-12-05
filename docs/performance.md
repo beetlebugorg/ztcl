@@ -60,7 +60,8 @@ What the numbers show:
 
 Each section names its source:
 
-- "The interpreter", "A 10-million-pass integer loop", "Threads", "JSON", and "Size" come from a GitHub `ubuntu-latest` runner (4 vCPU, AMD EPYC). They are the median of 3 runs of the workflow `bench.yml` with `site` set, on 2026-11-27. The three runs had three CPU models: AMD EPYC 9V45, 9V74, and 7763. Each build is `ReleaseFast` for the CPU of the runner, and `tclsh` 8.6.16 with Thread 2.8.11 is a build of the source release.
+- "The interpreter", "A 10-million-pass integer loop", and "Threads" come from one run of the workflow `bench.yml` with `site` set on the tag `v1.0.0-beta.10`, on 2026-12-05, on a GitHub `ubuntu-latest` runner (4 vCPU, AMD EPYC 9V74). The build is `ReleaseFast` for the CPU of the runner. The workflow builds `tclsh` 8.6.16, 9.0.5, and 9.1.0 from their source releases, each with its Thread package.
+- "JSON" and "Size" come from a GitHub `ubuntu-latest` runner (4 vCPU, AMD EPYC). They are the median of 3 runs of the workflow `bench.yml` with `site` set, on 2026-11-27. The three runs had three CPU models: AMD EPYC 9V45, 9V74, and 7763. Each build is `ReleaseFast` for the CPU of the runner, and `tclsh` 8.6.16 with Thread 2.8.11 is a build of the source release.
 - "The JIT" comes from `tools/bench-site.py` on an Intel Core i7-6700K (4 cores, 8 hardware threads, 4.0 GHz, AVX2) with Linux 7.3, on 2026-11-29, with a `ReleaseFast` build of `v1.0.0-beta.4`. The runner has no hardware counter for `perf`.
 - "Larger programs", "Text", and "Point procs" come from the same Intel machine, on the date of each section.
 - "`ztcl::tensor`" comes from the same Intel machine, with a build of `main`.
@@ -77,19 +78,18 @@ gh workflow run bench.yml -f site=true
 
 CPU milliseconds of the whole process, best of 11 runs, one thread. `--no-jit` is the bytecode interpreter, and the default has the JIT. Lower is faster.
 
-| Benchmark | ztcl `--no-jit` | ztcl | tclsh 8.6.16 |
-|---|---|---|---|
-| `sum.tcl`: 1 million `expr` and `incr` | 16.4 | 1.5 | 43.8 |
-| `fib.tcl`: fib 25, about 250,000 calls | 17.1 | 8.9 | 38.6 |
-| `nested.tcl`: 1000 x 1000, `lappend`, `llength` | 29.4 | 14.4 | 56.2 |
-| `strbuild.tcl`: 500,000 `append` | 19.4 | 15.7 | 50.3 |
-| `foreach.tcl`: 10 passes over 100,000 items | 14.8 | 5.6 | 25.5 |
-| `dict.tcl`: 200,000 `dict incr`, 200,000 `dict get` | 22.2 | 14.4 | 36.4 |
-| `dictgrow.tcl`: 200,000 new keys, 200,000 `dict get` | 75.1 | 70.9 | 90.7 |
-| `readloop.tcl`: 200,000 `llength` and `lindex` on a string | 11.8 | 9.4 | 20.2 |
-| `dsum.tcl`: 1 million `expr` on doubles | 48.1 | 1.7 | 71.4 |
+| Benchmark | ztcl `--no-jit` | ztcl | tclsh 8.6.16 | tclsh 9.0.5 | tclsh 9.1.0 |
+|---|---|---|---|---|---|
+| `sum.tcl`: 1 million `expr` and `incr` | 14.9 | 1.5 | 43.2 | 48.7 | 48.3 |
+| `fib.tcl`: fib 25, about 250,000 calls | 16.2 | 9.0 | 38.8 | 41.8 | 42.0 |
+| `nested.tcl`: 1000 x 1000, `lappend`, `llength` | 33.2 | 19.0 | 56.8 | 70.3 | 72.1 |
+| `strbuild.tcl`: 500,000 `append` | 21.5 | 18.1 | 52.6 | 87.8 | 85.8 |
+| `foreach.tcl`: 10 passes over 100,000 items | 15.8 | 5.7 | 25.6 | 33.8 | 32.6 |
+| `dict.tcl`: 200,000 `dict incr`, 200,000 `dict get` | 21.5 | 15.6 | 37.5 | 46.0 | 49.1 |
+| `dictgrow.tcl`: 200,000 new keys, 200,000 `dict get` | 75.5 | 71.4 | 91.0 | 136.7 | 140.5 |
+| `readloop.tcl`: 200,000 `llength` and `lindex` on a string | 18.7 | 13.9 | 19.9 | 29.0 | 28.6 |
+| `dsum.tcl`: 1 million `expr` on doubles | 52.0 | 1.9 | 70.0 | 80.2 | 81.5 |
 
-The table of 2026-11-23 on the Intel Core i7-6700K also had `tclsh` 9.1.0: 57.8, 49.4, 84.7, 99.2, 38.6, 58.5, 144.2, and 32.7 ms for the first eight rows. The runner has no build of it.
 
 ### A 10-million-pass integer loop
 
@@ -97,10 +97,12 @@ The table of 2026-11-23 on the Intel Core i7-6700K also had `tclsh` 9.1.0: 57.8,
 
 | Runner | ms |
 |---|---|
-| ztcl `--no-jit` | 156.6 |
-| ztcl `--no-jit-tier2` | 67.4 |
+| ztcl `--no-jit` | 141.1 |
+| ztcl `--no-jit-tier2` | 67.2 |
 | ztcl (the default, JIT tier 2) | 8.3 |
 | tclsh 8.6.16 | 413.4 |
+| tclsh 9.0.5 | 423.9 |
+| tclsh 9.1.0 | 424.6 |
 
 ## The JIT
 
@@ -130,20 +132,20 @@ Three programs of [kostya/benchmarks](https://github.com/kostya/benchmarks): the
 
 ## Threads
 
-Wall milliseconds that each script prints, best of 5 runs, against `tclsh` 8.6.16 with Thread 2.8.11. The runner has 4 vCPU, and the scripts use 4 to 8 threads.
+Wall milliseconds that each script prints, best of 5 runs, against `tclsh` 8.6.16 with Thread 2.8.11, and `tclsh` 9.0.5 and 9.1.0 with Thread 3.0.7. The runner has 4 vCPU, and the scripts use 4 to 8 threads.
 
 ```sh
 ztcl --allow thread,event,package,clock bench/thread_pipe.tcl
 tclsh bench/thread_pipe.tcl
 ```
 
-| Benchmark | ztcl | tclsh 8.6.16 |
-|---|---|---|
-| `thread_map.tcl`: 1,000,000 integers in 8 parts, a proc on each | 120 | 264 |
-| `thread_pipe.tcl`: 4 stages, 100,000 messages | 479 | 439 |
-| `thread_tsv.tcl`: 8 threads, 100,000 `tsv::incr` each, one element | 268 | 1,481 |
-| `thread_tsv.tcl`: the same, 8 elements | 422 | 1,803 |
-| `thread_tpool.tcl`: 8 workers, 100,000 jobs | 639 | 556 |
+| Benchmark | ztcl | tclsh 8.6.16 | tclsh 9.0.5 | tclsh 9.1.0 |
+|---|---|---|---|---|
+| `thread_map.tcl`: 1,000,000 integers in 8 parts, a proc on each | 121 | 266 | 282 | 281 |
+| `thread_pipe.tcl`: 4 stages, 100,000 messages | 537 | 465 | 1,604 | 1,609 |
+| `thread_tsv.tcl`: 8 threads, 100,000 `tsv::incr` each, one element | 249 | 1,352 | 1,609 | 1,795 |
+| `thread_tsv.tcl`: the same, 8 elements | 437 | 1,756 | 2,237 | 2,266 |
+| `thread_tpool.tcl`: 8 workers, 100,000 jobs | 508 | 545 | 558 | 603 |
 
 ## JSON
 
