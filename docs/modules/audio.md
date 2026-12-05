@@ -83,7 +83,9 @@ The command is not a package: it exists when the embedder turns on the capabilit
 
 ## The audio engine
 
-The engine mixes sounds in ztcl, with its own clock of frames, so a voice starts at an exact frame. It has stages 1 and 2 of `docs/dev/audio-engine.md`: the device `offline`, which needs no sound card and gives the bytes of the sound with `render`, the same on each platform, and the sequencer of patterns. The device `default` plays on the sound card of the host. On Windows the `ztcl` program has it: the default output of the system, in shared mode (WASAPI), with a latency of about 20 ms. When that output goes away, such as a headset unplugged, the engine gets `{route other reason old lead L}` and pauses; `configure -device default` plays again on the new default output. On the other systems the `ztcl` program gives `ZTCL AUDIO UNAVAILABLE` for the device `default` in this version.
+The engine mixes sounds in ztcl, with its own clock of frames, so a voice starts at an exact frame. It has stages 1 and 2 of `docs/dev/audio-engine.md`: the device `offline`, which needs no sound card and gives the bytes of the sound with `render`, the same on each platform, and the sequencer of patterns. The device `default` plays on the sound card of the host. On Windows the `ztcl` program has it: the default output of the system, in shared mode (WASAPI), with a latency of about 20 ms. When that output goes away, such as a headset unplugged, the engine gets `{route other reason old lead L}` and pauses; `configure -device default` plays again on the new default output.
+
+On Linux the device `default` is the PCM `default` of ALSA, and `-device NAME` opens the PCM of another name, such as `hdmi:CARD=vc4hdmi0` on a Raspberry Pi 5 or `plughw:1`. The plugins of ALSA convert the sound to the format of the card. ztcl loads `libasound.so.2` at the first open with `dlopen`, so it needs no ALSA to build, and only a program with libc can load it: ztk, and a `ztcl` program built with libc. The `ztcl` release for Linux is a static program with no libc, so it gives `ZTCL AUDIO UNAVAILABLE` for the device `default`. With no library, no PCM of the name, or no permission (a user not in the group `audio`), `configure` gives `ZTCL AUDIO UNAVAILABLE`, and `-device offline` still works. The period is 10 ms, and the buffer is the larger of two periods and `-latency`. When the PCM goes away, such as a USB card unplugged, the engine gets `{route other reason old lead L}` and pauses. On macOS and the other systems the `ztcl` program gives `ZTCL AUDIO UNAVAILABLE` for the device `default` in this version.
 
 ```tcl
 ztcl::audio configure -device offline -rate 48000
@@ -96,7 +98,7 @@ set bytes [ztcl::audio render 2000]   ;# 2 s at 120 BPM: 4 clicks, 16-bit stereo
 
 | Command | Description |
 |---|---|
-| `ztcl::audio configure ?OPTION VALUE ...?` | The options of the engine, as a widget: `-device` (`none`, `offline`, or `default`), `-rate` (Hz), `-latency` (ms), `-command`, `-interruption` (`pause` or `resume`), and `-nowplaying` (a dict of `title`, `artist`, `album`, and `duration` for the lock screen). |
+| `ztcl::audio configure ?OPTION VALUE ...?` | The options of the engine, as a widget: `-device` (`none`, `offline`, `default`, or the name of an output of the host, such as a PCM of ALSA), `-rate` (Hz), `-latency` (ms), `-command`, `-interruption` (`pause` or `resume`), and `-nowplaying` (a dict of `title`, `artist`, `album`, and `duration` for the lock screen). |
 | `ztcl::audio cget OPTION` | One option of the engine. |
 | `ztcl::audio load FILE\|-data BYTES\|-wave SHAPE ?OPTION VALUE ...?` | Makes a sound: a WAV file decoded and resampled to the rate, or a wave (`sine`, `square`, `saw`, `noise`) with `-freq`, `-length`, and an envelope (`-attack`, `-decay`, `-sustain`, `-release`). Gives an id such as `sound1`. |
 | `ztcl::audio unload SOUND` | Frees a sound, and stops its voices. |

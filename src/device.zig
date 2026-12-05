@@ -238,6 +238,11 @@ pub const Host = struct {
     /// each buffer until `audio_close`. Null when the system has no
     /// output. The host keeps `stream` until `audio_close`.
     audio_open: ?*const fn (ctx: ?*anyopaque, stream: *const AudioStream, rate: u32, latency_ms: u32) ?AudioInfo = null,
+    /// Sets the output of the next `audio_open` by its name on the host,
+    /// such as the PCM `hdmi:CARD=vc4hdmi0` of ALSA, or null for the
+    /// default output. False when the host has no output of that name
+    /// form. A host with no `audio_name` has only the default output.
+    audio_name: ?*const fn (ctx: ?*anyopaque, name: ?[]const u8) bool = null,
     /// Stops the output of `audio_open`. After it returns, `render` runs
     /// no more, so the engine can go.
     audio_close: ?*const fn (ctx: ?*anyopaque) void = null,
