@@ -6256,3 +6256,34 @@ test "channels: a bad code of a handler, EAGAIN, busy fcopy, and line ends of ge
     ));
     try std.testing.expectEqualStrings("1 {chan handler returned bad code: 3} {} 0 1 {wrong # args: should be \"fcopy input output ?-size size? ?-command callback?\"} 0 1 {chan handler \"nolist initialize\" returned non-list: unmatched open brace in list}", got);
 }
+
+test "channels: line buffering writes a line that ends in cr, and keeps a part line after a full buffer (#244)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    // The results come from tclsh 8.6.16 (io-4.2 and io-2.4).
+    const got = try it.str(try it.eval(
+        \\proc sink {cmd c args} {
+        \\    switch $cmd {
+        \\        initialize {return {initialize finalize watch write}}
+        \\        write {append ::out [lindex $args 0]; return [string length [lindex $args 0]]}
+        \\    }
+        \\}
+        \\set r {}
+        \\set ::out ""
+        \\set c [chan create write sink]
+        \\fconfigure $c -buffering line -translation cr
+        \\puts $c abcde
+        \\lappend r $::out
+        \\close $c
+        \\set ::out ""
+        \\set c [chan create write sink]
+        \\fconfigure $c -buffering line -translation lf -buffersize 16
+        \\puts -nonewline $c "abcdefg\nhijklmnopqrstuvwxyz"
+        \\lappend r $::out
+        \\close $c
+        \\string map [list \r <CR> \n <LF>] $r
+    ));
+    try std.testing.expectEqualStrings("{abcde<CR>} {abcdefg<LF>hijklmno}", got);
+}
