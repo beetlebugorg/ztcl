@@ -244,6 +244,11 @@ fn setup(d: *Device) bool {
 
 fn run(d: *Device) void {
     var held = false;
+    // A PCM such as `null` takes each write at once, so the engine would
+    // render far faster than real time. The thread keeps at most one
+    // buffer ahead of the clock: on a real card the writes block first.
+    var t0 = nowNs();
+    var sent: u64 = 0;
     while (!d.quit.load(.acquire)) {
         if (d.paused.load(.acquire)) {
             if (!held) _ = d.api.pcm_drop(d.pcm.?);
@@ -254,8 +259,17 @@ fn run(d: *Device) void {
         if (held) {
             _ = d.api.pcm_prepare(d.pcm.?);
             held = false;
+            t0 = nowNs();
+            sent = 0;
         }
-        if (writePeriod(d)) continue;
+        if (writePeriod(d)) {
+            sent += d.period;
+            const due = sent * std.time.ns_per_s / d.rate;
+            const now = nowNs() -| t0;
+            const room = @as(u64, d.info.latency_ms) * std.time.ns_per_ms;
+            if (due > now + room) sleepNs(due - now - room);
+            continue;
+        }
         // The PCM went away: the same name again, if it is there.
         _ = d.api.pcm_close(d.pcm.?);
         d.pcm = null;
@@ -265,6 +279,8 @@ fn run(d: *Device) void {
             d.lost.store(true, .release);
             return;
         }
+        t0 = nowNs();
+        sent = 0;
     }
     _ = d.api.pcm_drop(d.pcm.?);
 }
@@ -318,6 +334,11 @@ fn nowNs() u64 {
 
 fn sleepMs(ms: u32) void {
     const ts: linux.timespec = .{ .sec = 0, .nsec = @as(isize, ms) * std.time.ns_per_ms };
+    _ = linux.nanosleep(&ts, null);
+}
+
+fn sleepNs(ns: u64) void {
+    const ts: linux.timespec = .{ .sec = @intCast(ns / std.time.ns_per_s), .nsec = @intCast(ns % std.time.ns_per_s) };
     _ = linux.nanosleep(&ts, null);
 }
 
