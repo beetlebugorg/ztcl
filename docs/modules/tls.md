@@ -45,7 +45,7 @@ ztcl::tls import $s -servername mail.example.com
 
 ### The package tls of tcltls
 
-Scripts written for the C extension tcltls run with `package require tls`: `tls::socket`, `tls::import`, `tls::status`, `tls::handshake`, `tls::init`, and `http::register https 443 ::tls::socket` work over `ztcl::tls`. It also needs the capability `package`. The client checks the certificate of the server by default, where tcltls checks it only with `-require 1`; `-require 0` turns the check off. An option that needs TLS 1.2 or older, an OpenSSL cipher list, a client certificate, a server, or a callback is an error. The [reference](../reference/tls/) has each command.
+Scripts written for the C extension tcltls run with `package require tls`: `tls::socket`, `tls::import`, `tls::status`, `tls::handshake`, `tls::init`, and `http::register https 443 ::tls::socket` work over `ztcl::tls`. It also needs the capability `package`. The client checks the certificate of the server by default, where tcltls checks it only with `-require 1`; `-require 0` turns the check off. An option that needs TLS 1.2 or older, an OpenSSL cipher list, a client certificate, a server, or a callback is an error. The [reference](../reference/tls.tcl) has each command.
 
 ## The checks
 
