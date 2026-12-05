@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The merge queue: a group of pull requests on top of main. It runs the
+  # jobs that a push to main runs for the files of the group, so a job
+  # that a pull request leaves out (such as WebAssembly) runs before the
+  # merge.
+  merge_group:
   workflow_dispatch:
     inputs:
       full:
@@ -76,6 +81,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           FULL: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full) }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
+          MG_BASE: ${{ github.event.merge_group.base_sha }}
           BEFORE: ${{ github.event.before }}
         run: |
           if [ "$FULL" = true ]; then
@@ -84,6 +90,8 @@ jobs:
           mode=
           if [ "$EVENT" = pull_request ]; then
             base=$PR_BASE; mode=--pr
+          elif [ "$EVENT" = merge_group ]; then
+            base=$MG_BASE
           else
             base=$(gh run list -R "$GITHUB_REPOSITORY" -w ci.yml -b main -e push -s success -L 1 --json headSha -q '.[0].headSha' || true)
             if [ -z "$base" ]; then base=$BEFORE; fi
