@@ -49,6 +49,8 @@
 # Run it with the capabilities interp, file, channels, and exec:
 #   zig-out/bin/ztcl --tclsh --allow interp,file,channels,exec tools/refdoc.tcl lint
 #   zig-out/bin/ztk --headless --allow interp,exec tools/refdoc.tcl lint
+# The check gives the examples data folders of their own with env too:
+#   zig-out/bin/ztk --headless --allow interp,exec,env tools/refdoc.tcl check zig-out/bin/ztk
 
 namespace eval refdoc {
     variable root [file dirname [file dirname [file normalize [info script]]]]
@@ -489,9 +491,26 @@ proc refdoc::run {runner flags release items {setup {}}} {
     set args [concat [dict get [settings] flags] [dict get $release flags] $flags [list $path]]
     set here [pwd]
     cd $dir
+    # The data folders of the user are in the folder of the run, so an
+    # example that writes to the data folder of the user writes there.
+    # Without the capability env, the runner gives exec no environment,
+    # and the child has no HOME.
+    set saved {}
+    if {[array exists ::env]} {
+        foreach k {HOME XDG_DATA_HOME} {
+            if {[info exists ::env($k)]} { dict set saved $k $::env($k) }
+        }
+        set ::env(HOME) $dir
+        set ::env(XDG_DATA_HOME) [file join $dir data]
+    }
     try {
         catch {exec -ignorestderr -- $runner {*}$args} out
     } finally {
+        if {[array exists ::env]} {
+            foreach k {HOME XDG_DATA_HOME} {
+                if {[dict exists $saved $k]} { set ::env($k) [dict get $saved $k] } else { unset -nocomplain ::env($k) }
+            }
+        }
         cd $here
         catch {file delete -force $dir}
     }
