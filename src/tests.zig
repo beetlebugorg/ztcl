@@ -924,7 +924,6 @@ test "namespaces" {
         .{ "catch {rename set puts} m o; dict get $o -errorcode", "TCL OPERATION RENAME TARGET_EXISTS" },
         .{ "catch {rename nosuch x} m o; dict get $o -errorcode", "TCL LOOKUP COMMAND nosuch" },
         .{ "proc ::gf {} {return gf}; namespace export gf; namespace eval gg {namespace import ::gf; gf}", "gf" },
-        .{ "coroutine c1 apply {{} {set v [yield 1]; return $v}}; tcl::unsupported::inject c1 string cat A; c1 R", "A" },
         .{ "namespace eval foo {proc f {} {return 1}}; rename foo::f foo::g; foo::g", "1" },
     });
 }
@@ -1510,6 +1509,7 @@ test "traces, upvar to an element, and tcl_precision" {
 test "coroutines and tail calls" {
     if (!@import("coro.zig").supported) return error.SkipZigTest;
     try check(&.{
+        .{ "coroutine c1 apply {{} {set v [yield 1]; return $v}}; tcl::unsupported::inject c1 string cat A; c1 R", "A" },
         .{ "proc g {} {set i 0; while 1 {yield [incr i]}}; list [coroutine c g] [c] [c]", "1 2 3" },
         .{ "proc g {} {yield 1; return 2}; coroutine c g; list [c] [info commands c]", "2 {}" },
         .{ "proc g {} {set x [yield a]; return $x}; coroutine c g; c hello", "hello" },
