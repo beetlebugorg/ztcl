@@ -96,7 +96,7 @@ pub fn eligible(code: *const vm.Code, info: *const verify.Info, p: *const tier2.
         const outs = p.outs[k];
         for ([2]?u32{ if (falls(i.op)) @as(u32, @intCast(pc + 1)) else null, tier2.targetOf(i) }) |succ| {
             const t = succ orelse continue;
-            if (i.op == .guard or t < p.head or t > p.back) continue;
+            if (i.op == .guard or i.op == .guard_n or t < p.head or t > p.back) continue;
             const into = p.kinds[t - p.head];
             if (into.len != outs.len) return false;
             for (outs, into) |x, y| if (x != y and y != .any) return false;
@@ -139,7 +139,7 @@ pub fn computeLeft(a: Allocator, code: *const vm.Code, p: *const tier2.LoopPlan)
         while (pc > part.first) {
             pc -= 1;
             const op = code.ins[pc].op;
-            if (p.seen[pc - p.head] and (op == .guard or op == .step)) steps += 1;
+            if (p.seen[pc - p.head] and tier2.isCheck(op)) steps += 1;
             left[pc - p.head] = steps;
         }
     }

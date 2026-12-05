@@ -533,11 +533,11 @@ const Emitter = struct {
         };
         if (try e.doubles(pc)) return true;
         switch (i.op) {
-            .guard, .step, .load, .push, .push_empty, .store, .store_pop => {},
+            .guard, .guard_n, .step, .load, .push, .push_empty, .store, .store_pop => {},
             else => try e.settle(pc),
         }
         switch (i.op) {
-            .guard, .step, .pop => {},
+            .guard, .guard_n, .step, .pop => {},
             .push_empty => {
                 try e.ctx(rax);
                 try e.s.ldr(rax, rax, @offsetOf(jit.EnterCtx, "empty"));

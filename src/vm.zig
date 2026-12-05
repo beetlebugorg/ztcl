@@ -150,6 +150,15 @@ pub const Op = enum(u8) {
     /// literals: table `a` has the slot of the list, then for each index
     /// its slot, or `lit_bit` and the literal. Pushes the item.
     lindex_slots,
+    /// The first of `b` checks in a row (`b` 2 or more): each instruction
+    /// from here to `pc + b - 1` is a `step` or a `guard`, and the others
+    /// stay in their places. With `x` 1, the first check is a `guard`
+    /// with its cold block at `a`; with `x` 0 it is a `step`. When the
+    /// epoch is current, the compute limit has `b` units, and the memory
+    /// count is below its trip point, the instruction uses `b` compute
+    /// units and goes to `pc + b`. Else it runs the first check alone and
+    /// goes to `pc + 1`.
+    guard_n,
 };
 
 /// The mark of a literal in the table of `lindex_slots`.
@@ -306,6 +315,34 @@ const Cold = struct {
     drop: bool = false,
 };
 
+/// Tests only: false makes code with no `guard_n`, to compare the two.
+pub var join_checks = true;
+
+/// Makes the first instruction of each run of two or more `step` and
+/// `guard` instructions a `guard_n` for the run. The instructions keep
+/// their places, so each jump target, range, and cold block stays.
+fn joinChecks(ins: []Ins) void {
+    var pc: usize = 0;
+    while (pc < ins.len) {
+        if (!isCheck(ins[pc].op)) {
+            pc += 1;
+            continue;
+        }
+        var end = pc + 1;
+        while (end < ins.len and isCheck(ins[end].op)) end += 1;
+        if (end - pc >= 2 and end < ins.len) {
+            const first = ins[pc];
+            ins[pc] = .{ .op = .guard_n, .x = @intFromBool(first.op == .guard), .a = first.a, .b = @intCast(end - pc) };
+        }
+        pc = end;
+    }
+}
+
+/// True for an instruction that `guard_n` can count: `step` or `guard`.
+pub fn isCheck(op: Op) bool {
+    return op == .step or op == .guard;
+}
+
 const Compiler = struct {
     it: *Interp,
     a: Allocator,
@@ -397,6 +434,7 @@ const Compiler = struct {
             if (cold.drop) _ = try c.emit(.{ .op = .pop });
             _ = try c.emit(.{ .op = .jump, .a = cold.back });
         }
+        if (!builtin.is_test or join_checks) joinChecks(c.ins.items);
     }
 
     /// The slot of a plain variable node, or null.
@@ -2253,6 +2291,27 @@ pub inline fn opGuard(comptime named: Named, it: *Interp, f: *Frame, code: *cons
     return false;
 }
 
+/// The fast path of `guard_n` with `n` checks: true when no check of
+/// the run needs its slow path. The epoch is current, the compute limit
+/// has `n` units, and the memory count is below its trip point. No
+/// instruction of the run allocates, so the count stays below the trip
+/// point at each check, and the `n` checks only use `n` units.
+pub inline fn checksPass(it: *Interp, n: u32) bool {
+    if (it.epoch != it.safe_epoch or it.compute_limit < n or it.counter.trip >= it.mem_limit) return false;
+    if (comptime interp.check_caches) _ = guardJumps(it);
+    it.compute_limit -= n;
+    return true;
+}
+
+/// The slow path of `guard_n`: its first check alone, as `guard` or
+/// `step`. True when the guard jumps to its cold block.
+pub noinline fn firstCheck(it: *Interp, i: *const Ins) Error!bool {
+    @branchHint(.cold);
+    if (i.x != 0 and guardJumps(it)) return true;
+    try step(it);
+    return false;
+}
+
 pub inline fn opProbe(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, stack, sp };
     if (code.probed) |p| @import("probe.zig").fireLine(it, p, i.a) else @import("probe.zig").fireTopLine(it, i.a);
@@ -2925,6 +2984,16 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 }
                 try opStep(named, it, f, code, stack, sp, i);
                 pc += 1;
+                i = &ins[pc];
+                continue :sw i.op;
+            },
+            .guard_n => {
+                if (checksPass(it, i.b)) {
+                    pc += i.b;
+                } else if (try firstCheck(it, i)) {
+                    pc = i.a;
+                    continue;
+                } else pc += 1;
                 i = &ins[pc];
                 continue :sw i.op;
             },
