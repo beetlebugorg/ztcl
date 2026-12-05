@@ -63,6 +63,7 @@ Each capability is off in a new interpreter, in the library, in the WebAssembly 
 | `audio` | `ztcl::audio`: the sounds and the audio session of a phone, from the host of the embedder, and the audio engine, whose device `offline` reaches no host. A sound file also needs `channels`. | Off |
 | `tui` | `tui::`: widgets of Tk in a grid of cells. The real terminal of a later stage reads the keys and writes the terminal of the process. | Off |
 | `sysinfo` | `ztcl::sysinfo`: the numbers of the host, read only: the processors, the memory, the processes, the disks, the network, the GPUs, and the battery. The list of processes shows the names and the command lines of the other programs of the user. | Off |
+| `signal` | `ztcl::sysinfo signal` and `nice`: a signal to a process, or a new priority for it. The OS decides which processes the user can reach, so a script can end each program of the user. Not sandboxed. | Off |
 | `vm` | `ztcl::vm`, `exec -isolation vm`, and `thread::create -isolation vm`. | Off |
 | `vm_downgrade` | `-allow-downgrade` of `ztcl::vm image install` and `image fetch`. | Off |
 | `cext` | `load` of Tcl C packages, in a build with `-Dcext`. The code of a package is not sandboxed. | Off |
