@@ -332,6 +332,12 @@ fn meterIo(it: *Interp, c: *Channel, read: bool, n: usize) void {
     m.countIo(it, kind, read, n, c.peer_host);
 }
 
+/// The last byte of a line end in the output of `c`, after the
+/// translation: `\r` in the mode cr, else `\n`.
+fn eolByte(c: *const Channel) u8 {
+    return if (c.output == .cr) '\r' else '\n';
+}
+
 /// Writes the full buffers of `c`: as in Tcl, each `-buffersize` bytes
 /// of output go out, and the rest waits for the next write or a flush.
 fn flushFull(it: *Interp, c: *Channel) Error!void {
@@ -652,7 +658,7 @@ fn writeText(it: *Interp, c: *Channel, text: []const u8) Error!void {
     if (eql(c.buffering, "none")) return flushOut(it, c);
     try flushFull(it, c);
     // Line buffering writes the rest when it has a line end.
-    if (line and std.mem.indexOfScalar(u8, c.wbuf.items, '\n') != null) try flushOut(it, c);
+    if (line and std.mem.indexOfScalar(u8, c.wbuf.items, eolByte(c)) != null) try flushOut(it, c);
 }
 
 /// `puts` of a byte array. A channel with `-translation binary` gets the
@@ -682,7 +688,7 @@ fn writeRaw(it: *Interp, c: *Channel, data: []const u8, newline: bool) Error!voi
     if (eql(c.buffering, "none")) return flushOut(it, c);
     try flushFull(it, c);
     // Line buffering writes the rest when it has a line end.
-    if (line and std.mem.indexOfScalar(u8, c.wbuf.items, '\n') != null) try flushOut(it, c);
+    if (line and std.mem.indexOfScalar(u8, c.wbuf.items, eolByte(c)) != null) try flushOut(it, c);
 }
 
 fn writeBytes(it: *Interp, c: *Channel, text: []const u8) Error!void {
