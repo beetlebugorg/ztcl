@@ -989,3 +989,25 @@ test "ztcl::typeset: book sets a table and a table of contents with roman folios
     ));
     try t.expectEqualStrings("toc is from 0 to 3 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {toc 4}"));
 }
+
+test "ztcl::typeset: book wraps long code lines and splits a long table row and code across pages (#1577)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // A code line of 200 columns wraps, with a comment after it and a shell
+    // command with ` \`: nothing goes past the margin.
+    try t.expectEqualStrings("0 0", try outcome(&it,
+        \\set long "set x \[list [string repeat {alpha::beta } 18]\] ;# [string repeat {note } 20]"
+        \\set sh "\$ ztcl [string repeat {--allow file } 15]"
+        \\set r [ztcl::typeset book $d [list [list c 1 "# C\n\n```tcl\n$long\n```\n\n```sh\n$sh\n```\n"]] -fonts [list serif $f]]
+        \\list [dict get $r code_wide] [dict get $r overfull]
+    ));
+    // A table of many rows of several lines goes across pages with no page
+    // that ends short, and its columns fit in the measure.
+    try t.expectEqualStrings("0 0", try outcome(&it,
+        \\set rows "| Name | Text |\n| - | - |\n"
+        \\for {set i 0} {$i < 30} {incr i} { append rows "| row $i | [string repeat {word } 40] |\n" }
+        \\set r [ztcl::typeset book $d [list [list t 1 "# T\n\n$rows"]] -fonts [list serif $f]]
+        \\list [dict get $r short_pages] [dict get $r overfull]
+    ));
+}

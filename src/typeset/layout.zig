@@ -106,6 +106,8 @@ pub const Stats = struct {
     overfull: u32 = 0,
     loose: u32 = 0,
     code_wide: u32 = 0,
+    /// Pages that end 4 or more lines short inside a chapter.
+    short_pages: u32 = 0,
     checked: u32 = 0,
     widest_code: u32 = 0,
 };
@@ -158,6 +160,11 @@ const Unit = struct {
     image: ?u32 = null,
     /// The output block that goes under a code block, in the same box.
     extra: ?*const md.Block = null,
+    /// For a row of a table: the unit of its header row.
+    head: u32 = 0,
+    /// For a row of a table with a row of more than one line: a thin
+    /// rule goes between the rows.
+    rules: bool = false,
     img_w: f32 = 0,
     img_h: f32 = 0,
     /// The lines of each cell of a table row.
@@ -455,6 +462,8 @@ pub const Ctx = struct {
         var from: u32 = 0;
         var w: f32 = 0;
         var last_break: ?u32 = null;
+        // The width of the line up to `last_break`.
+        var w_break: f32 = 0;
         var i: u32 = 0;
         var first = true;
         while (i < p.items.len) : (i += 1) {
@@ -463,16 +472,21 @@ pub const Ctx = struct {
                 .box => w += it.width,
                 .glue => {
                     last_break = i;
+                    w_break = w;
                     w += it.width;
                 },
                 .penalty => if (it.penalty <= -knuth.inf_penalty) {
                     try out.append(c.a, .{ .para = para_id, .from = from, .to = i, .ratio = 0, .x = x, .width = width, .first = first, .color = color });
+                    if (w > width + 0.01) c.stats.overfull += 1;
                     return;
+                } else if (it.penalty < knuth.inf_penalty and it.width == 0) {
+                    last_break = i;
+                    w_break = w;
                 },
             }
             if (w > width and last_break != null and last_break.? > from) {
                 try out.append(c.a, .{ .para = para_id, .from = from, .to = last_break.?, .ratio = 0, .x = x, .width = width, .first = first, .color = color });
-                c.stats.overfull += 1;
+                if (w_break > width + 0.01) c.stats.overfull += 1;
                 first = false;
                 from = last_break.? + 1;
                 i = from;
@@ -529,6 +543,20 @@ pub const Ctx = struct {
 
     fn codeGap(c: *const Ctx) f32 {
         return c.L() * 0.45;
+    }
+
+    /// The lines of the code of a code unit: the lines of its output
+    /// come after them.
+    fn codeLines(u: Unit) u32 {
+        return @intCast(std.mem.count(u8, u.block.text, "\n") + 1);
+    }
+
+    /// The height of a part of a code unit: its lines, and the rule
+    /// between the code and the output when the part has both.
+    fn codeUnitHeight(c: *const Ctx, u: Unit) f32 {
+        const n = codeLines(u);
+        const both = u.extra != null and u.code_from < n and u.code_to > n;
+        return c.codeHeight(u.code_to - u.code_from) + if (both) c.st.code_pad else 0;
     }
 
     fn codeHeight(c: *const Ctx, n: u32) f32 {
@@ -592,15 +620,15 @@ pub const Ctx = struct {
                 .code => {
                     // An output block after a code block goes in its box.
                     if (b.output and bi > 0 and blocks[bi - 1].kind == .code and !blocks[bi - 1].output) continue;
-                    const n: u32 = @intCast(std.mem.count(u8, b.text, "\n") + 1);
-                    try c.checkCodeWidth(b);
-                    var u: Unit = .{ .kind = .code, .block = b, .chapter = chapter, .code_from = 0, .code_to = n, .height = c.codeHeight(n) };
+                    const wb = try c.wrapCode(b);
+                    const n: u32 = @intCast(std.mem.count(u8, wb.text, "\n") + 1);
+                    var u: Unit = .{ .kind = .code, .block = wb, .chapter = chapter, .code_from = 0, .code_to = n, .height = c.codeHeight(n) };
                     if (!b.output and bi + 1 < blocks.len and blocks[bi + 1].kind == .code and blocks[bi + 1].output) {
-                        const o = &blocks[bi + 1];
-                        try c.checkCodeWidth(o);
+                        const o = try c.wrapCode(&blocks[bi + 1]);
                         const m: u32 = @intCast(std.mem.count(u8, o.text, "\n") + 1);
                         u.extra = o;
-                        u.height = c.codeHeight(n + m) + c.st.code_pad;
+                        u.code_to = n + m;
+                        u.height = c.codeUnitHeight(u);
                     }
                     try c.addUnit(u, c.codeGap(), .{ .chapter = chapter });
                     after_break = true;
@@ -678,8 +706,9 @@ pub const Ctx = struct {
                 }
                 p.* = try c.buildPara(spans, .{ .size = if (ri == 0) size * 0.95 else size, .sans = ri == 0, .color = c.st.text });
                 natural[k] = @max(natural[k], naturalWidth(p.*, 0, @intCast(p.items.len - 1), true));
-                // A word is the boxes between two glues: the parts of a
-                // word with hyphen points are boxes with penalties between.
+                // A word is the boxes between two breaks with no hyphen: a
+                // glue, or a break point of code such as `::` or `/`. The
+                // parts of a word with hyphen points stay one word.
                 var word: f32 = 0;
                 for (p.items) |it| switch (it.kind) {
                     .box => word += it.width,
@@ -687,7 +716,10 @@ pub const Ctx = struct {
                         widest_word[k] = @max(widest_word[k], word);
                         word = 0;
                     },
-                    .penalty => {},
+                    .penalty => if (!it.flagged and it.width == 0 and it.penalty < knuth.inf_penalty) {
+                        widest_word[k] = @max(widest_word[k], word);
+                        word = 0;
+                    },
                 };
                 widest_word[k] = @max(widest_word[k], word);
             }
@@ -696,15 +728,16 @@ pub const Ctx = struct {
         var total: f32 = 0;
         for (natural) |w| total += w;
         const cols = try c.a.alloc(f32, ncol);
-        for (cols, natural, widest_word) |*w, n, ww| {
-            w.* = if (total <= room or total == 0) n else @max(ww, room * n / total);
-        }
+        if (total <= room or total == 0) {
+            @memcpy(cols, natural);
+        } else try c.balanceColumns(paras, cols, natural, widest_word, room);
         var table_w: f32 = 0;
         for (cols) |w| table_w += w + 2 * pad;
         if (table_w > width + 0.01) {
             c.stats.overfull += 1;
             c.msg("line {d}: a table is {d:.1} pt wider than the text: its widest words do not fit", .{ b.line, table_w - width });
         }
+        var head: u32 = 0;
         for (paras, 0..) |pr, ri| {
             const cells = try c.a.alloc([]Line, ncol);
             var most: usize = 1;
@@ -731,27 +764,286 @@ pub const Ctx = struct {
             c.stats.lines += @intCast(most);
             const last = ri == b.rows.len - 1;
             const nl: f32 = @floatFromInt(most);
-            try c.addUnit(.{ .kind = .row, .block = b, .chapter = chapter, .cells = cells, .row = @intCast(ri), .last_row = last, .table_x = x, .table_w = table_w, .height = nl * c.L() }, 0, .{ .no_break_before = ri == 1, .chapter = chapter });
+            if (ri == 0) head = @intCast(c.units.items.len);
+            try c.addUnit(.{ .kind = .row, .block = b, .chapter = chapter, .cells = cells, .row = @intCast(ri), .last_row = last, .table_x = x, .table_w = table_w, .height = nl * c.L(), .head = head }, 0, .{ .no_break_before = ri == 1, .chapter = chapter });
             // The lines sit on the grid; the header row and the last row
             // take one more line for the space around the table.
             const item = &c.items.items[c.items.items.len - 1];
             item.k = @as(u32, @intCast(most)) + @intFromBool(ri == 0) + @intFromBool(last);
-            item.k_top = item.k;
+            // At the top of a page the header row has no space above it.
+            item.k_top = @as(u32, @intCast(most)) + @intFromBool(last);
+        }
+        var multi = false;
+        for (c.units.items[head..]) |u| {
+            for (u.cells) |cell| multi = multi or cell.len > 1;
+        }
+        for (c.units.items[head..]) |*u| u.rules = multi;
+    }
+
+    /// Sets the widths of columns that do not fit at their natural width.
+    /// Each column starts at its widest word, and the rest of `room` goes
+    /// to the columns in the ratio of their natural width less that word,
+    /// as in the automatic layout of an HTML table. Then a width of 3 pt at
+    /// a time moves from one column to another while that makes the table
+    /// shorter: the sum of the lines of the tallest cell of each row.
+    fn balanceColumns(c: *Ctx, paras: []const []Para, cols: []f32, natural: []const f32, widest_word: []const f32, room: f32) !void {
+        const ncol = cols.len;
+        var min_sum: f32 = 0;
+        var flex: f32 = 0;
+        for (natural, widest_word) |n, ww| {
+            min_sum += ww;
+            flex += @max(0, n - ww);
+        }
+        const spare = @max(0, room - min_sum);
+        for (cols, natural, widest_word) |*w, n, ww| {
+            w.* = ww + if (flex > 0) spare * @max(0, n - ww) / flex else spare / @as(f32, @floatFromInt(ncol));
+        }
+        if (min_sum >= room) return;
+        // The lines of each cell at the width of its column.
+        const lines = try c.a.alloc([]u32, ncol);
+        var scratch: std.ArrayList(Line) = .empty;
+        for (lines, 0..) |*col, k| {
+            col.* = try c.a.alloc(u32, paras.len);
+            for (paras, col.*) |row, *n| n.* = try c.cellLines(row[k], cols[k], &scratch);
+        }
+        const trial = try c.a.alloc(u32, paras.len);
+        const trial2 = try c.a.alloc(u32, paras.len);
+        const step: f32 = 3;
+        var rounds: u32 = 0;
+        while (rounds < 400) : (rounds += 1) {
+            const now = tableLines(lines, null, null, 0, 0);
+            var best = now;
+            var best_from: usize = 0;
+            var best_to: usize = 0;
+            for (0..ncol) |from| {
+                if (cols[from] - step < widest_word[from]) continue;
+                for (paras, trial) |row, *n| n.* = try c.cellLines(row[from], cols[from] - step, &scratch);
+                for (0..ncol) |to| {
+                    if (to == from) continue;
+                    for (paras, trial2) |row, *n| n.* = try c.cellLines(row[to], cols[to] + step, &scratch);
+                    const h = tableLines(lines, trial, trial2, from, to);
+                    if (h < best) {
+                        best = h;
+                        best_from = from;
+                        best_to = to;
+                    }
+                }
+            }
+            if (best >= now) break;
+            cols[best_from] -= step;
+            cols[best_to] += step;
+            for (paras, lines[best_from]) |row, *n| n.* = try c.cellLines(row[best_from], cols[best_from], &scratch);
+            for (paras, lines[best_to]) |row, *n| n.* = try c.cellLines(row[best_to], cols[best_to], &scratch);
         }
     }
 
-    fn checkCodeWidth(c: *Ctx, b: *const md.Block) !void {
-        var it = std.mem.splitScalar(u8, b.text, '\n');
+    /// The lines of a cell set in `width` with the greedy breaker.
+    fn cellLines(c: *Ctx, p: Para, width: f32, scratch: *std.ArrayList(Line)) !u32 {
+        scratch.clearRetainingCapacity();
+        const overfull = c.stats.overfull;
+        try c.greedy(p, 0, 0, width, c.st.text, scratch);
+        c.stats.overfull = overfull;
+        return @intCast(@max(1, scratch.items.len));
+    }
+
+    /// The sum over the rows of the lines of the tallest cell, with the
+    /// column `from` taken from `a` and the column `to` from `b` when they
+    /// are given.
+    fn tableLines(lines: []const []u32, a: ?[]const u32, b: ?[]const u32, from: usize, to: usize) u32 {
+        var sum: u32 = 0;
+        for (0..lines[0].len) |r| {
+            var most: u32 = 1;
+            for (lines, 0..) |col, k| {
+                const n = if (a != null and k == from) a.?[r] else if (b != null and k == to) b.?[r] else col[r];
+                most = @max(most, n);
+            }
+            sum += most;
+        }
+        return sum;
+    }
+
+    /// The mark at the start of a line that continues the line before:
+    /// `cont` for code and output, `cont_comment` for a comment.
+    const cont: u8 = 0x01;
+    const cont_comment: u8 = 0x02;
+
+    /// A copy of the code block `b` with each line that is wider than the
+    /// box wrapped into lines that fit. A shell command breaks at a space
+    /// and ends with ` \`, so that a copy still runs. Another line breaks
+    /// at the last good point before the edge: after a space, `::`, `/`,
+    /// `,`, `;`, `|`, an open bracket, or `=`; with no such point in the
+    /// right half of the line, at the edge. Its next line starts with the
+    /// mark `cont` (or `cont_comment` in a comment) and a hanging indent of
+    /// 4 columns past the indent of the line.
+    fn wrapCode(c: *Ctx, b: *const md.Block) !*const md.Block {
         const avail = c.measure() - 2 * c.st.code_pad;
-        while (it.next()) |l| {
-            const n: u32 = @intCast(std.unicode.utf8CountCodepoints(l) catch l.len);
-            if (n > c.stats.widest_code) c.stats.widest_code = n;
-            const w = try c.textWidth(c.f.mono, c.st.code_size, l);
-            if (w > avail) {
-                c.stats.code_wide += 1;
-                c.msg("line {d}: a code line is {d:.1} pt wider than the text: {s}", .{ b.line, w - avail, l });
+        const adv = try c.textWidth(c.f.mono, c.st.code_size, "M");
+        const cols: usize = @intFromFloat(@max(20, @floor(avail / adv)));
+        const sh = std.mem.eql(u8, b.lang, "sh") or std.mem.eql(u8, b.lang, "console") or std.mem.eql(u8, b.lang, "shell");
+        var out: std.ArrayList(u8) = .empty;
+        var wrapped = false;
+        var it = std.mem.splitScalar(u8, b.text, '\n');
+        var first = true;
+        while (it.next()) |line| {
+            if (!first) try out.append(c.a, '\n');
+            first = false;
+            const n = std.unicode.utf8CountCodepoints(line) catch line.len;
+            if (n > c.stats.widest_code) c.stats.widest_code = @intCast(n);
+            if (n <= cols or line.len != n) {
+                if (n > cols) {
+                    c.stats.code_wide += 1;
+                    c.msg("line {d}: a code line is wider than the text: {s}", .{ b.line, line });
+                }
+                try out.appendSlice(c.a, line);
+                continue;
+            }
+            wrapped = true;
+            var lead: usize = 0;
+            while (lead < line.len and line[lead] == ' ') lead += 1;
+            if (!b.output) if (trailingComment(line[lead..], b.lang)) |rel| {
+                // A comment after code: it wraps as comment lines in its own
+                // column, or goes on its own lines above the code when that
+                // column leaves too little room.
+                const cc = lead + rel;
+                const code = std.mem.trimEnd(u8, line[0..cc], " ");
+                const text = line[cc..];
+                const mark_len: usize = if (std.mem.startsWith(u8, text, "//")) 2 else 1;
+                const mark = text[0..mark_len];
+                const body = std.mem.trimStart(u8, text[mark_len..], " ");
+                if (code.len < cc and cc + mark_len + 1 + 16 <= cols) {
+                    try out.appendSlice(c.a, line[0..cc]);
+                    try wrapWords(c, &out, body, mark, cc, cols);
+                    continue;
+                }
+                try out.appendNTimes(c.a, ' ', lead);
+                try wrapWords(c, &out, body, mark, lead, cols);
+                try out.append(c.a, '\n');
+                try c.wrapLine(&out, code, lead, cols, sh, false);
+                continue;
+            };
+            try c.wrapLine(&out, line, lead, cols, sh, !b.output and isCommentLine(line[lead..]));
+        }
+        if (!wrapped) return b;
+        const nb = try c.a.create(md.Block);
+        nb.* = b.*;
+        nb.text = try out.toOwnedSlice(c.a);
+        return nb;
+    }
+
+    fn isCommentLine(t: []const u8) bool {
+        return std.mem.startsWith(u8, t, "#") or std.mem.startsWith(u8, t, "//");
+    }
+
+    /// The offset of a comment after code in `t` (a line with no indent):
+    /// `#` or `;#` after a space, or `//`, outside quotes; null for none or
+    /// for a line that is all comment.
+    fn trailingComment(t: []const u8, lang: []const u8) ?usize {
+        if (isCommentLine(t)) return null;
+        const slashes = std.mem.eql(u8, lang, "js") or std.mem.eql(u8, lang, "javascript") or std.mem.eql(u8, lang, "ts") or std.mem.eql(u8, lang, "zig") or std.mem.eql(u8, lang, "c");
+        var quote: u8 = 0;
+        var i: usize = 1;
+        while (i < t.len) : (i += 1) {
+            const ch = t[i];
+            if (quote != 0) {
+                if (ch == '\\') i += 1 else if (ch == quote) quote = 0;
+                continue;
+            }
+            if (ch == '"' or (ch == '\'' and !std.mem.eql(u8, lang, "tcl"))) {
+                quote = ch;
+                continue;
+            }
+            if (slashes) {
+                if (ch == '/' and i + 1 < t.len and t[i + 1] == '/' and t[i - 1] == ' ') return i;
+            } else if (ch == '#' and t[i - 1] == ' ') {
+                // In Tcl a comment after code needs `;` before it.
+                if (std.mem.eql(u8, lang, "tcl")) {
+                    const before = std.mem.trimEnd(u8, t[0..i], " ");
+                    if (before.len == 0 or before[before.len - 1] != ';') continue;
+                }
+                return i;
             }
         }
+        return null;
+    }
+
+    /// Appends the words of `body` from column `col` as comment lines with
+    /// the mark `mark`, each in `cols` columns; the first line is the rest
+    /// of the line in `out`.
+    fn wrapWords(c: *Ctx, out: *std.ArrayList(u8), body: []const u8, mark: []const u8, col: usize, cols: usize) !void {
+        var x = col;
+        var start_line = true;
+        var words = std.mem.tokenizeScalar(u8, body, ' ');
+        while (words.next()) |word| {
+            if (start_line) {
+                try out.appendSlice(c.a, mark);
+                x += mark.len;
+                start_line = false;
+            } else if (x + 1 + word.len > cols) {
+                try out.append(c.a, '\n');
+                try out.appendNTimes(c.a, ' ', col);
+                try out.appendSlice(c.a, mark);
+                x = col + mark.len;
+            }
+            try out.append(c.a, ' ');
+            try out.appendSlice(c.a, word);
+            x += 1 + word.len;
+        }
+        if (start_line) try out.appendSlice(c.a, mark);
+    }
+
+    /// Appends `line` wrapped into lines of `cols` columns: see wrapCode.
+    fn wrapLine(c: *Ctx, out: *std.ArrayList(u8), line: []const u8, lead: usize, cols: usize, sh: bool, comment: bool) !void {
+        const trimmed = line[lead..];
+        const shell_cmd = sh and std.mem.startsWith(u8, trimmed, "$ ");
+        const hang = @min(lead + 4, cols / 2);
+        var rest = line;
+        var room = cols;
+        while (true) {
+            const tail_room = if (shell_cmd) room - 2 else room;
+            if (rest.len <= room) {
+                try out.appendSlice(c.a, rest);
+                return;
+            }
+            var cut = breakAt(rest, tail_room, shell_cmd);
+            if (cut == 0) cut = tail_room;
+            try out.appendSlice(c.a, std.mem.trimEnd(u8, rest[0..cut], " "));
+            if (shell_cmd) try out.appendSlice(c.a, " \\");
+            try out.append(c.a, '\n');
+            if (!shell_cmd) try out.append(c.a, if (comment) cont_comment else cont);
+            rest = std.mem.trimStart(u8, rest[cut..], " ");
+            // The mark takes no column: it sits in the hang.
+            try out.appendNTimes(c.a, ' ', hang);
+            room = cols - hang;
+        }
+    }
+
+    /// The column after which `line` breaks to fit in `room` columns, or 0
+    /// when it has no good point in the right half. A shell command breaks
+    /// only at a space outside quotes.
+    fn breakAt(line: []const u8, room: usize, shell_only: bool) usize {
+        var best: usize = 0;
+        var quote: u8 = 0;
+        var i: usize = 0;
+        while (i < line.len and i < room) : (i += 1) {
+            const ch = line[i];
+            if (quote != 0) {
+                if (ch == quote) quote = 0;
+                if (shell_only) continue;
+            } else if (shell_only and (ch == '\'' or ch == '"')) {
+                quote = ch;
+                continue;
+            }
+            const good = switch (ch) {
+                ' ' => i > 0,
+                '/', ',', ';', '|', '(', '[', '{', '=' => !shell_only,
+                ':' => !shell_only and i + 1 < line.len and line[i + 1] == ':',
+                else => false,
+            };
+            if (!good) continue;
+            const end = if (ch == ':') i + 2 else i + 1;
+            if (end <= room) best = end;
+        }
+        return if (best * 2 >= room) best else 0;
     }
 
     // ---- pages ----
@@ -778,6 +1070,22 @@ pub const Ctx = struct {
                     _ = deferred.orderedRemove(d);
                 } else break;
             }
+            // A table that goes on from the page before starts with its
+            // header row again.
+            if (i < c.items.items.len and content.items.len == 0) {
+                const first = c.items.items[i];
+                if (first.kind == .unit and c.units.items[first.ref].kind == .row and c.units.items[first.ref].row > 0) {
+                    const h = c.units.items[first.ref].head;
+                    var hu = c.units.items[h];
+                    hu.last_row = false;
+                    const id: u32 = @intCast(c.units.items.len);
+                    try c.units.append(c.gpa, hu);
+                    var most: u32 = 1;
+                    for (hu.cells) |cell| most = @max(most, @as(u32, @intCast(cell.len)));
+                    try c.items.insert(c.gpa, i, .{ .kind = .unit, .ref = id, .k = most + 1, .k_top = most, .chapter = first.chapter });
+                    c.items.items[i + 1].no_break_before = true;
+                }
+            }
             var best: ?struct { len: usize, at: u32, used: u32 } = null;
             const start = i;
             while (i < c.items.items.len) {
@@ -796,8 +1104,10 @@ pub const Ctx = struct {
                     i += 1;
                     continue;
                 }
-                // A long code block splits when 3 or more lines fit.
+                // A code block or a table row splits when 2 or more of its
+                // lines fit and 2 or more go on the next page.
                 if (it.kind == .unit and c.units.items[it.ref].kind == .code and try c.splitCode(i, total - used, used == 0)) continue;
+                if (it.kind == .unit and c.units.items[it.ref].kind == .row and try c.splitRow(i, total - used)) continue;
                 if (best) |b| {
                     if (b.at > start) {
                         content.shrinkRetainingCapacity(b.len);
@@ -821,28 +1131,36 @@ pub const Ctx = struct {
                 // A float that fits on no page.
                 try content.append(c.a, deferred.orderedRemove(0));
             }
+            // A page that ends 4 or more lines short inside a chapter.
+            if (i < c.items.items.len and c.items.items[i].chapter == page_chapter and !c.items.items[i].page_break and total - used >= 4) {
+                c.stats.short_pages += 1;
+                const nx = c.items.items[i];
+                const what = if (nx.kind == .unit) @tagName(c.units.items[nx.ref].kind) else @tagName(nx.kind);
+                c.msg("page {d} of chapter {d} is {d} lines short: the next item is a {s} of {d} lines", .{ pages.items.len + 1, page_chapter, total - used, what, nx.k });
+            }
             try pages.append(c.a, .{ .items = try content.toOwnedSlice(c.a), .chapter = page_chapter });
         }
         return pages.toOwnedSlice(c.a);
     }
 
     /// Splits the code unit of item `i` so its first part fills `room`
-    /// lines. Returns false when a part has fewer than 3 lines.
+    /// lines. Returns false when a part has fewer than 2 lines.
     fn splitCode(c: *Ctx, i: u32, room: u32, at_top: bool) !bool {
         const u = c.units.items[c.items.items[i].ref];
         const n = u.code_to - u.code_from;
-        if (n < 6 or u.extra != null) return false;
-        var m: u32 = n - 3;
-        while (m >= 3) : (m -= 1) {
-            if (c.linesFor(c.codeHeight(m), c.codeGap(), at_top) <= room) break;
-        }
-        if (m < 3) return false;
+        if (n < 4) return false;
         var a = u;
+        var m: u32 = n - 2;
+        while (m >= 2) : (m -= 1) {
+            a.code_to = u.code_from + m;
+            if (c.linesFor(c.codeUnitHeight(a), c.codeGap(), at_top) <= room) break;
+        }
+        if (m < 2) return false;
         a.code_to = u.code_from + m;
-        a.height = c.codeHeight(m);
+        a.height = c.codeUnitHeight(a);
         var b = u;
         b.code_from = u.code_from + m;
-        b.height = c.codeHeight(n - m);
+        b.height = c.codeUnitHeight(b);
         c.units.items[c.items.items[i].ref] = a;
         const it = c.items.items[i];
         c.items.items[i].k = c.linesFor(a.height, c.codeGap(), false);
@@ -850,6 +1168,46 @@ pub const Ctx = struct {
         const id: u32 = @intCast(c.units.items.len);
         try c.units.append(c.gpa, b);
         try c.items.insert(c.gpa, i + 1, .{ .kind = .unit, .ref = id, .k = c.linesFor(b.height, c.codeGap(), false), .k_top = c.linesFor(b.height, c.codeGap(), true), .chapter = it.chapter });
+        return true;
+    }
+
+    /// Splits the table row of item `i` so its first part fills `room`
+    /// lines: the lines of each cell up to the cut go in the first part.
+    /// The header row does not split. Returns false when a part has
+    /// fewer than 2 lines.
+    fn splitRow(c: *Ctx, i: u32, room: u32) !bool {
+        const u = c.units.items[c.items.items[i].ref];
+        if (u.row == 0) return false;
+        var most: u32 = 1;
+        for (u.cells) |cell| most = @max(most, @as(u32, @intCast(cell.len)));
+        if (most < 4) return false;
+        const extra: u32 = @intFromBool(u.last_row);
+        // The first part has no rule below it, and the second part keeps
+        // the rule of the last row.
+        if (room < 2) return false;
+        const m = @min(room, most - 2);
+        if (m < 2) return false;
+        const first = try c.a.alloc([]Line, u.cells.len);
+        const second = try c.a.alloc([]Line, u.cells.len);
+        for (u.cells, first, second) |cell, *f, *s2| {
+            const cut = @min(cell.len, m);
+            f.* = cell[0..cut];
+            s2.* = cell[cut..];
+        }
+        var a = u;
+        a.cells = first;
+        a.last_row = false;
+        a.height = @as(f32, @floatFromInt(m)) * c.L();
+        var b = u;
+        b.cells = second;
+        b.height = @as(f32, @floatFromInt(most - m)) * c.L();
+        c.units.items[c.items.items[i].ref] = a;
+        const it = c.items.items[i];
+        c.items.items[i].k = m;
+        c.items.items[i].k_top = m;
+        const id: u32 = @intCast(c.units.items.len);
+        try c.units.append(c.gpa, b);
+        try c.items.insert(c.gpa, i + 1, .{ .kind = .unit, .ref = id, .k = most - m + extra, .k_top = most - m + extra, .chapter = it.chapter });
         return true;
     }
 
@@ -1148,17 +1506,24 @@ pub const Ctx = struct {
                     try c.renderCodeLine(b, line, x0 + c.st.code_pad, y);
                     y -= c.st.code_leading;
                 }
-                if (u.extra) |o| {
-                    // A thin rule, then the output.
-                    const ry = y + c.st.code_leading - c.st.code_size * 0.3 - c.st.code_pad * 0.5;
-                    try c.doc.line(page, x0 + c.st.code_pad, ry, x0 + box_w - c.st.code_pad, ry, 0.4, c.st.rule);
-                    y -= c.st.code_pad;
+                const nc: u32 = @intCast(std.mem.count(u8, b.text, "\n") + 1);
+                if (u.extra) |o| if (u.code_to > nc) {
+                    // A thin rule when the part has code too, then the
+                    // lines of the output in the part.
+                    if (u.code_from < nc) {
+                        const ry = y + c.st.code_leading - c.st.code_size * 0.3 - c.st.code_pad * 0.5;
+                        try c.doc.line(page, x0 + c.st.code_pad, ry, x0 + box_w - c.st.code_pad, ry, 0.4, c.st.rule);
+                        y -= c.st.code_pad;
+                    }
                     var ot = std.mem.splitScalar(u8, o.text, '\n');
-                    while (ot.next()) |line| {
+                    var oi: u32 = nc;
+                    while (ot.next()) |line| : (oi += 1) {
+                        if (oi < u.code_from) continue;
+                        if (oi >= u.code_to) break;
                         try c.renderCodeLine(o, line, x0 + c.st.code_pad, y);
                         y -= c.st.code_leading;
                     }
-                }
+                };
             },
             .row => {
                 const above: i32 = @intFromBool(u.row == 0 and !at_top);
@@ -1181,9 +1546,12 @@ pub const Ctx = struct {
                     const top = first_base + c.bodyAsc() + half;
                     try c.doc.line(page, x1, top, x2, top, 0.8, c.st.text);
                 }
+                const bot = last_base - c.bodyDesc() - half;
                 if (u.row == 0 or u.last_row) {
-                    const bot = last_base - c.bodyDesc() - half;
                     try c.doc.line(page, x1, bot, x2, bot, if (u.last_row) 0.8 else 0.5, if (u.last_row) c.st.text else c.st.rule);
+                } else if (u.rules) {
+                    // A hairline between rows of more than one line.
+                    try c.doc.line(page, x1, bot, x2, bot, 0.25, c.st.rule);
                 }
             },
             .aside => {
@@ -1222,9 +1590,29 @@ pub const Ctx = struct {
 
     const TokKind = enum { plain, comment, prompt, keyword, output, string };
 
-    fn renderCodeLine(c: *Ctx, b: *const md.Block, line: []const u8, x0: f32, y: f32) !void {
+    fn renderCodeLine(c: *Ctx, b: *const md.Block, line_in: []const u8, x0: f32, y: f32) !void {
         var x = x0;
         const size = c.st.code_size;
+        var line = line_in;
+        if (line.len > 0 and (line[0] == cont or line[0] == cont_comment)) {
+            // A hook arrow in the hanging indent, before the text.
+            const is_comment = line[0] == cont_comment;
+            line = line[1..];
+            var sp: usize = 0;
+            while (sp < line.len and line[sp] == ' ') sp += 1;
+            const adv = try c.textWidth(c.f.mono, size, "M");
+            const ax = x0 + @as(f32, @floatFromInt(sp)) * adv - adv * 1.6;
+            const top = y + size * 0.62;
+            const mid = y + size * 0.22;
+            try c.doc.line(c.cur_page, ax, top, ax, mid, 0.5, c.st.gray);
+            try c.doc.line(c.cur_page, ax, mid, ax + adv * 0.95, mid, 0.5, c.st.gray);
+            try c.doc.line(c.cur_page, ax + adv * 0.95, mid, ax + adv * 0.6, mid + size * 0.17, 0.5, c.st.gray);
+            try c.doc.line(c.cur_page, ax + adv * 0.95, mid, ax + adv * 0.6, mid - size * 0.17, 0.5, c.st.gray);
+            if (is_comment) {
+                _ = try c.doc.text(c.cur_page, c.f.mono, size, x0, y, line, c.st.gray, false);
+                return;
+            }
+        }
         const Tok = struct { text: []const u8, kind: TokKind };
         var toks: std.ArrayList(Tok) = .empty;
         const sh = std.mem.eql(u8, b.lang, "sh") or std.mem.eql(u8, b.lang, "console") or std.mem.eql(u8, b.lang, "shell");
