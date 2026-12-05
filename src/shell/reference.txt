@@ -1957,7 +1957,7 @@ sub: ztcl::typeset font load BYTES | Loads a TrueType font from the bytes of its
 sub: ztcl::typeset font metrics FONT SIZE | Gives a dict of the metrics of a font at a size.
 sub: ztcl::typeset font measure FONT SIZE STRING | Gives the width of a string in a font, in points.
 sub: ztcl::typeset markdown DOC TEXT -fonts FONTS ?-style STYLE? ?-run PREFIX? | Lays out Markdown text into new pages of a PDF document and gives a dict of counts.
-sub: ztcl::typeset book DOC CHAPTERS -fonts FONTS ?-style STYLE? ?-run PREFIX? | Lays out a list of Markdown chapters into new pages of a PDF document.
+sub: ztcl::typeset book DOC CHAPTERS -fonts FONTS ?-style STYLE? ?-run PREFIX? ?-front FRONT? | Lays out a list of Markdown chapters into new pages of a PDF document.
 == ztcl::vt
 syn: ztcl::vt SUBCOMMAND ?ARG ...?
 does: Keeps a terminal screen in memory: feed it the bytes of a program, and read its cells and its text.
