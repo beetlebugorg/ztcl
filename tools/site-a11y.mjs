@@ -10,6 +10,9 @@
 //   the computed name of each link, button, field, tab, and so on.
 // - The language of the page (`<html lang>`), and an `alt` on each image.
 //
+// The contrast check reads the text nodes, so it leaves out the value and
+// the placeholder of a field.
+//
 // It reports two more things that do not fail the check: a heading that
 // skips a level, and a page that needs a horizontal scroll at a width of
 // 320 CSS pixels (the reflow of a zoom of 400 percent).
@@ -49,7 +52,14 @@ else walk(site, "");
 // A page that moved is a stub with a refresh to its new place, which can
 // be off the site (GitHub). The check leaves it out: its target is a
 // page of the site on its own, or not ours.
-const moved = (p) => /<meta http-equiv="refresh"/i.test(fs.readFileSync(path.join(site, p, "index.html"), "utf8"));
+const moved = (p) => {
+  const f = path.join(site, p, "index.html");
+  if (!fs.existsSync(f)) {
+    console.error(`site-a11y: no page ${f}`);
+    process.exit(2);
+  }
+  return /<meta http-equiv="refresh"/i.test(fs.readFileSync(f, "utf8"));
+};
 pages.splice(0, pages.length, ...pages.filter((p) => !moved(p)));
 pages.sort();
 
@@ -143,11 +153,8 @@ const PAGE_CHECK = String.raw`(() => {
   const backdrop = (el) => {
     const chain = [];
     for (let e = el; e; e = e.parentElement) chain.push(e);
+    // The canvas is white; the chain has <html> and <body> on it.
     let bg = { r: 255, g: 255, b: 255, a: 1 };
-    const rootBg = parse(getComputedStyle(document.documentElement).backgroundColor);
-    const bodyBg = parse(getComputedStyle(document.body).backgroundColor);
-    if (rootBg && rootBg.a > 0) bg = over(rootBg, bg);
-    else if (bodyBg && bodyBg.a > 0 && document.documentElement.style) bg = over(bodyBg, bg);
     for (const e of chain.reverse()) {
       const s = getComputedStyle(e);
       if (s.backgroundImage !== "none" && e !== document.documentElement && e !== document.body) return null;
@@ -297,7 +304,7 @@ let failed = 0;
 for (const f of list) {
   const bad = FAIL.has(f.kind);
   if (bad) failed++;
-  console.log(`${bad ? "FAIL" : "note"} ${f.kind}: ${f.key} [${[...f.schemes].join(",")}] ${f.detail} — ${f.pages.size} page(s), first /${f.first}`);
+  console.log(`${bad ? "FAIL" : "note"} ${f.kind}: ${f.key} [${[...f.schemes].join(",")}] ${f.detail}: ${f.pages.size} page(s), first /${f.first}`);
 }
 console.log(`${pages.length} pages, ${failed} faults, ${list.length - failed} notes, ${Math.round((Date.now() - t0) / 1000)} s`);
 done(failed ? 1 : 0);
