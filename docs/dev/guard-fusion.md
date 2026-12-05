@@ -100,3 +100,33 @@ The interpreter gains on each program. The gain is largest on `sum` and `nested`
 - `tools/jit-perf.sh --check off`: each program ok.
 - `zig build wasm` and `node tools/wasm-web.mjs`: ok.
 - `docs/debug/slow.md` shows the new disassembly, and `tests/debug-examples.sh` passes.
+
+## Stage C: the copy of a closed proc
+
+A closed proc runs only inline forms and calls of procs with a literal name. Its body has no `eval_cmd`, `word`, `node`, or `probe` outside the cold blocks, and no call of `eval`, `uplevel`, `rename`, or `trace`. The test build gave such a proc a copy of its instructions, with the same layout:
+
+- A block is a straight run of pushes, loads, stores, `incr`, integer `bin_vv` and `bin_vi`, and checks, with no jump target after its first instruction. A jump or `ret` ends it.
+- The first check of a block became a `guard_n` for each check of the block. It tested the epoch, the trip point, and the limit one time, and used the units of each check of the block. The other checks of the block used no units.
+- A typed instruction of a block (a store, `incr`, `bin_vv`, `bin_vi`) whose fast path did not apply left the copy. `exec` gave back the units of the checks of the block that did not run, and the guarded code went on at the same position. An error gave them back too.
+- `runLoop` entered the copy at position 0 of a proc body when the interpreter ran it.
+
+The copy was exact: at each compute limit of the 870 runs above, the output, the error, and the compute count were the same as with stage B. The memory count was larger by the size of the copy.
+
+It did not pay. The copy runs in its own instance of `exec`, with each handler, and the change of the handlers changed the register allocation of the guarded `exec` too:
+
+| Program | Mode | Ir B | Ir C | Change | `exec` Ir B | `exec` Ir C | Change | Time B (ms) | Time C (ms) | Change |
+|---|---|---|---|---|---|---|---|---|---|---|
+| sum | interpreter | 213,610,239 | 189,616,086 | -11.2 % | 213,000,327 | 189,000,360 | -11.3 % | 16.7 | 14.7 | -11.5 % |
+| sum | JIT | 19,822,717 | 19,828,521 | +0.0 % | 0 | 0 |  | 2.4 | 2.4 | -1.2 % |
+| fib | interpreter | 148,719,100 | 150,788,720 | +1.4 % | 75,991,539 | 75,870,159 | -0.2 % | 14.9 | 15.3 | +2.6 % |
+| fib | JIT | 92,964,528 | 92,970,472 | +0.0 % | 497 | 498 |  | 9.2 | 9.1 | -0.5 % |
+| foreach | interpreter | 187,811,881 | 190,719,181 | +1.5 % | 186,902,954 | 189,803,093 | +1.6 % | 15.2 | 16.2 | +6.8 % |
+| foreach | JIT | 46,423,289 | 46,430,445 | +0.0 % | 0 | 0 |  | 6.5 | 6.5 | +0.3 % |
+| nested | interpreter | 259,561,560 | 256,342,489 | -1.2 % | 250,625,395 | 246,475,035 | -1.7 % | 27.3 | 28.0 | +2.8 % |
+| nested | JIT | 64,989,142 | 64,992,596 | +0.0 % | 0 | 0 |  | 14.5 | 14.6 | +0.7 % |
+| strbuild | interpreter | 273,293,451 | 278,297,739 | +1.8 % | 189,869,057 | 194,869,093 | +2.6 % | 22.0 | 22.0 | +0.2 % |
+| strbuild | JIT | 219,964,852 | 219,969,094 | +0.0 % | 0 | 0 |  | 18.9 | 18.7 | -1.1 % |
+| dict | interpreter | 234,567,472 | 257,574,317 | +9.8 % | 116,808,706 | 139,808,747 | +19.7 % | 20.3 | 22.1 | +9.1 % |
+| dict | JIT | 170,148,639 | 170,155,433 | +0.0 % | 0 | 0 |  | 17.7 | 17.9 | +1.4 % |
+
+Only `sum` gains, by 11 %. Four programs lose up to 10 % of `Ir`. In `dict`, the guarded `exec` runs 20 % more instructions with the same bytecode. This is the effect of stage A again: a change in `exec` moves the cost of every handler. Stage B already removes most of the checks that the copy can remove, because the checks of a straight run are mostly adjacent. So the pull request of stage C stays a draft, as a record. A later try can run the copy in a separate, small loop.

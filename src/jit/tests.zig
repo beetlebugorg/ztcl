@@ -3622,3 +3622,86 @@ test "guard_n: the limit command of a child renames a command between two checks
         \\list $m [catch {c eval {set ::errorInfo}} e] $e
     , 60);
 }
+
+/// The text of an outcome up to its line of the memory count.
+fn noMem(text: []const u8) []const u8 {
+    const k = std.mem.indexOf(u8, text, "\nmem: ") orelse return text;
+    return text[0..k];
+}
+
+/// Runs `script` at each compute limit below `top` with no copy of a
+/// closed proc, then with the copies, in the interpreter and with the
+/// JIT, and compares each field.
+fn sameCopy(script: []const u8, top: u64) !void {
+    defer vm.closed_copies = true;
+    var limit: u64 = 0;
+    while (limit <= top) : (limit += 1) {
+        const at = if (limit == top) std.math.maxInt(u64) else limit;
+        vm.closed_copies = false;
+        const ref = try runMode(script, false, at, 0);
+        defer ref.deinit();
+        vm.closed_copies = true;
+        const got = try runMode(script, false, at, 0);
+        defer got.deinit();
+        // The copy uses memory: compare each line but the count.
+        testing.expectEqualStrings(noMem(ref.text), noMem(got.text)) catch |e| {
+            std.debug.print("limit {d}, script:\n{s}\n", .{ at, script });
+            return e;
+        };
+        if (!jit.built) continue;
+        const j = try runMode(script, true, at, 0);
+        defer j.deinit();
+        testing.expectEqualStrings(noMem(ref.text), noMem(j.text)) catch |e| {
+            std.debug.print("jit, limit {d}, script:\n{s}\n", .{ at, script });
+            return e;
+        };
+    }
+}
+
+test "closed copy: each compute limit stops at the same command as the guarded code" {
+    try sameCopy(
+        \\proc f {n} { set s 0; for {set i 0} {$i < $n} {incr i} { set s [expr {$s + $i}]; set t [expr {$s * 2}]; incr t; set u $t }; return $s }
+        \\proc g {} { set r [f 6]; set q [expr {[f 2] + 1}]; return [list $r $q] }
+        \\g
+    , 160);
+}
+
+test "closed copy: an overflow, a double, and an error leave the copy at the same place" {
+    try sameCopy(
+        \\proc big {} { set x 9223372036854775800; for {set i 0} {$i < 4} {incr i} { incr x 3; set y [expr {$x * 2}]; set z 1 }; return [list $x $y] }
+        \\proc dbl {} { set x 1.5; set y 2; set z [expr {$x + $y}]; set w [expr {$y * 3}]; return $z }
+        \\proc bad {} { set a 1; set b [expr {$a + $nothere}]; set c 2 }
+        \\list [big] [dbl] [catch bad m] $m
+    , 120);
+}
+
+test "closed copy: a memory limit stops at the same command" {
+    test_mem_limit = 3 << 20;
+    defer test_mem_limit = null;
+    try sameCopy(
+        \\proc grow {} { set l {}; for {set i 0} {$i < 100000} {incr i} { lappend l [string repeat x 100]; set n [llength $l]; incr n }; return $n }
+        \\catch grow m
+        \\set m
+    , 40);
+}
+
+test "closed copy: a proc with a substitution or eval keeps its guards" {
+    const it = try newInterp();
+    defer freeInterp(it);
+    _ = try it.eval("proc c {n} { set s 0; for {set i 0} {$i < $n} {incr i} { set s [expr {$s + $i}] }; return $s }; proc o {n} { set s 0; for {set i 0} {$i < $n} {incr i} { set s [expr {$s + $i}] }; return [eval {expr {$n + 1}}] }");
+    try testing.expect((try procCode(it, "c")).copy != null);
+    try testing.expect((try procCode(it, "o")).copy == null);
+}
+
+test "closed copy: the limit command of a child renames a command in a block" {
+    allow_interp = true;
+    defer allow_interp = false;
+    try sameCopy(
+        \\interp create c
+        \\c eval { proc f {} { set s 0; for {set i 0} {$i < 30} {incr i} { set s [expr {$s + $i}]; set t $s; incr t } ; return $s } }
+        \\proc more {} { c eval { if {[info commands _expr] eq ""} { rename expr _expr; proc expr {args} { return 7 } } }; interp limit c commands -value [expr {[interp limit c commands -value] + 40}] }
+        \\interp limit c commands -value 20 -command more
+        \\catch {c eval f} m
+        \\list $m [catch {c eval {set ::errorInfo}} e] $e
+    , 60);
+}

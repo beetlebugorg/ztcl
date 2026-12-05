@@ -1,0 +1,1 @@
+- **A closed proc runs a copy with fewer checks in the interpreter** (#1602). A proc with no substitution, no `eval`, and no call of a command with a computed name gets a copy of its code in which each straight block tests the limits one time. The compute count and the command where a limit stops stay the same. The copy adds to the memory count of the proc.

@@ -226,6 +226,9 @@ pub const Code = struct {
     /// The code of the same script for a caller that drops its result,
     /// such as the body of a loop (`compileDropped`).
     dropped: ?*Code = null,
+    /// The copy of a closed proc with fewer checks (`closedCopy`), or
+    /// null.
+    copy: ?[]const Ins = null,
 };
 
 // ---- The guard ----
@@ -314,6 +317,211 @@ const Cold = struct {
     /// The hot path dropped the result, so the cold block drops it too.
     drop: bool = false,
 };
+
+// ---- The copy of a closed proc ----
+//
+// A closed proc runs only inline forms and calls of other procs: its
+// body has no `eval_cmd`, `word`, `node`, or `probe` outside the cold
+// blocks, and no call of `eval`, `uplevel`, `rename`, `trace`, or of a
+// command whose name is not a literal. Its copy (`Code.copy`) has the
+// same instructions in the same places, except the checks, and `exec`
+// with `free` runs it:
+//
+// - A block is a straight run of instructions that `inBlock` accepts,
+//   with no jump target after its first instruction. The first check
+//   (`step`, `guard`, or `guard_n`) of a block becomes a `guard_n` with
+//   `b` the count of checks of the block: it tests the epoch, the
+//   memory trip point, and the compute limit one time for them, and uses
+//   their units. Each other check becomes a `guard_n` with `b` 0, which
+//   uses none. `c` is the count of checks in a row from there, which the
+//   copy skips at once, and `a` is the count of checks from there to the
+//   end of the block.
+// - In a block, no instruction allocates, charges units, or runs a
+//   script. A `store`, `store_pop`, `bin_vv`, `bin_vi`, `incr`, or
+//   `incr_drop` whose fast path does not apply leaves the copy
+//   (`leave`) when a check of its block follows it. A block ends at
+//   each other instruction.
+// - To leave the copy at `pc`, `exec` gives back the units of the checks
+//   of the block from `pc` on, and the guarded code goes on at `pc`. An
+//   error gives them back too. So the count of compute units and the
+//   place where a limit stops are the ones of the guarded code.
+//
+// The guarded code tests the epoch at each guard, and the copy at the
+// first check of each block. The instructions of a block run no script,
+// so the epoch is the same at each check of the block. A proc gets a
+// copy only when a block has two checks with another instruction
+// between them: else the copy has the checks of the guarded code.
+
+/// Tests only: false makes code with no copy, to compare the two.
+pub var closed_copies = true;
+
+/// True for an instruction of `step`, `guard`, or `guard_n`.
+fn isCheckOp(op: Op) bool {
+    return op == .step or op == .guard or op == .guard_n;
+}
+
+/// True for an instruction that can be in a block of the copy.
+fn inBlock(i: Ins) bool {
+    return switch (i.op) {
+        .push, .push_empty, .pop, .load, .store, .store_pop, .incr, .incr_drop, .step, .guard, .guard_n => true,
+        .jump, .jump_false, .jump_true, .jf_vv, .jf_vi, .ret => true,
+        .bin_vv, .bin_vi => switch (@as(expr.BinOp, @fromBackingInt(@intCast(i.x)))) {
+            .add, .sub, .mul, .lt, .le, .gt, .ge, .eq, .ne => true,
+            else => false,
+        },
+        else => false,
+    };
+}
+
+/// True for the last instruction of a block: a jump or `ret`.
+fn endsBlock(op: Op) bool {
+    return switch (op) {
+        .jump, .jump_false, .jump_true, .jf_vv, .jf_vi, .ret => true,
+        else => false,
+    };
+}
+
+/// The target of a jump of the copy, or null. A check of the copy has
+/// no jump.
+fn copyTarget(i: Ins) ?u32 {
+    return switch (i.op) {
+        .jump, .jump_false, .jump_true => i.a,
+        .jf_vv, .jf_vi => i.c,
+        .str_eq_jump, .foreach_next, .foreach_next_lists => i.b,
+        else => null,
+    };
+}
+
+/// True for a call that makes a proc open: a command whose name is not
+/// a literal, or `eval`, `uplevel`, `rename`, or `trace`.
+fn opens(site: *const Cmd) bool {
+    if (site.words.len == 0 or site.words[0].kind != .lit or site.words[0].kind.lit != .str) return true;
+    const name = std.mem.trimStart(u8, site.words[0].kind.lit.str, ":");
+    for ([_][]const u8{ "eval", "uplevel", "rename", "trace" }) |n| {
+        if (std.mem.eql(u8, name, n)) return true;
+    }
+    return false;
+}
+
+/// The copy of a closed proc, or null for an open proc or a proc whose
+/// copy has no fewer tests of the epoch.
+fn closedCopy(a: Allocator, code: *const Code) Allocator.Error!?[]Ins {
+    const ins = code.ins;
+    // The cold blocks follow the last instruction of the body.
+    var cold = ins.len;
+    for (ins) |i| {
+        if (i.op == .guard or (i.op == .guard_n and i.x == 1)) cold = @min(cold, i.a);
+    }
+    for (ins[0..cold]) |i| switch (i.op) {
+        .eval_cmd, .word, .node, .probe => return null,
+        .invoke => if (opens(code.sites[i.a])) return null,
+        else => {},
+    };
+    const leader = try a.alloc(bool, cold + 1);
+    defer a.free(leader);
+    @memset(leader, false);
+    leader[0] = true;
+    for (ins[0..cold]) |i| {
+        if (copyTarget(i)) |t| if (t < cold) {
+            leader[t] = true;
+        };
+    }
+    const copy = try a.dupe(Ins, ins);
+    var joined = false;
+    var pc: usize = 0;
+    while (pc < cold) {
+        if (!inBlock(ins[pc])) {
+            pc += 1;
+            continue;
+        }
+        var end = pc;
+        while (!endsBlock(ins[end].op) and end + 1 < cold and !leader[end + 1] and inBlock(ins[end + 1])) end += 1;
+        var left: u32 = 0;
+        for (ins[pc .. end + 1]) |i| left += @intFromBool(isCheckOp(i.op));
+        var first = true;
+        var q = pc;
+        while (q <= end) {
+            if (!isCheckOp(ins[q].op)) {
+                q += 1;
+                continue;
+            }
+            var len: u32 = 1;
+            while (q + len <= end and isCheckOp(ins[q + len].op)) len += 1;
+            if (!first) joined = true;
+            copy[q] = .{ .op = .guard_n, .a = left, .b = if (first) left else 0, .c = len };
+            for (1..len) |k| copy[q + k] = .{ .op = .guard_n, .a = left - @as(u32, @intCast(k)), .c = 1 };
+            left -= len;
+            first = false;
+            q += len;
+        }
+        pc = end + 1;
+    }
+    if (!joined) {
+        a.free(copy);
+        return null;
+    }
+    return copy;
+}
+
+/// The units that the copy charged for the checks of the block of `pc`
+/// from `pc` on: the count of the next check of the block, or 0 when
+/// the block ends first or did not charge yet.
+fn refundAt(code: *const Code, pc: u32) u32 {
+    const copy = code.copy.?;
+    var k = pc;
+    while (true) : (k += 1) {
+        const i = copy[k];
+        if (i.op == .guard_n) return if (i.b != 0) 0 else i.a;
+        if (!inBlock(i) or endsBlock(i.op)) return 0;
+    }
+}
+
+/// A check of the copy: the first check of a block uses the units of the
+/// checks of the block. False: leave the copy.
+inline fn copyCheck(it: *Interp, i: *const Ins) bool {
+    if (i.b == 0) return true;
+    if (guardJumps(it) or it.compute_limit < i.b or it.counter.trip >= it.mem_limit) return false;
+    it.compute_limit -= i.b;
+    return true;
+}
+
+/// Leaves the copy at `pc`: gives back the units of the checks of the
+/// block that did not run, and the guarded code goes on at `pc`.
+noinline fn leave(it: *Interp, code: *const Code, pc: u32, sp: u32, pc_out: *u32, sp_out: *u32) ?Value {
+    @branchHint(.cold);
+    it.compute_limit += refundAt(code, pc);
+    pc_out.* = pc;
+    sp_out.* = sp;
+    return null;
+}
+
+/// The fast path of `bin_vv` and `bin_vi` in the copy: true when both
+/// values are integers and the result is an integer.
+inline fn binFast(comptime lit: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) bool {
+    const op: expr.BinOp = @fromBackingInt(@intCast(i.x));
+    const x = intSlot(.no, it, f, code, i.a) orelse return false;
+    const y = if (lit) code.lits[i.b].int else intSlot(.no, it, f, code, i.b) orelse return false;
+    stack[sp] = .{ .int = intFast(op, x, y) orelse return false };
+    return true;
+}
+
+/// The fast path of `incr` in the copy: true when the cell holds an
+/// integer and the sum fits.
+inline fn incrFast(f: *Frame, i: *const Ins) ?Value {
+    const cell = cellAt(f, i.a);
+    const by: i32 = @bitCast(i.b);
+    if (cell.v != .val or cell.v.val != .int or !addFits(cell.v.val.int, by)) return null;
+    const out: Value = .{ .int = cell.v.val.int + by };
+    cell.v = .{ .val = out };
+    return out;
+}
+
+/// True when a `store` of the copy writes a cell that takes the value
+/// with no allocation.
+inline fn storeFast(f: *Frame, i: *const Ins) bool {
+    const cell = cellAt(f, i.a);
+    return cell.v == .val or cell.plainStore();
+}
 
 /// Tests only: false makes code with no `guard_n`, to compare the two.
 pub var join_checks = true;
@@ -1616,6 +1824,9 @@ pub fn compileProc(it: *Interp, p: *interp.Proc, s: *interp.Script) Error!*Code 
         .params = params,
         .probed = if (lines != null) p else null,
     };
+    if (!one_exec and lines == null and (!builtin.is_test or closed_copies)) {
+        code.copy = try closedCopy(a, code);
+    }
     // Test builds only: the JIT verifier checks each proc body.
     if (@import("builtin").is_test) @import("jit/verify.zig").testHook(code);
     return code;
@@ -2015,12 +2226,17 @@ inline fn runLoop(it: *Interp, code: *Code, jf: ?*jit.Fn, af: ?u32, stack: [*]Va
                     .fallback => {},
                 }
             };
+            // A call of a closed proc starts in its copy.
+            if (!one_exec and pc == 0 and code.copy != null) {
+                const r = exec(.no, true, it, code, stack, &pc, &sp) catch |e| break :blk e;
+                if (r) |v| break :blk v;
+            }
             break :blk if (one_exec)
-                exec(.runtime, it, code, stack, &pc, &sp)
+                exec(.runtime, false, it, code, stack, &pc, &sp)
             else if (code.named)
-                exec(.yes, it, code, stack, &pc, &sp)
+                exec(.yes, false, it, code, stack, &pc, &sp)
             else
-                exec(.no, it, code, stack, &pc, &sp);
+                exec(.no, false, it, code, stack, &pc, &sp);
         };
         return out catch |e| {
             // A cold block counts as the place of its guard.
@@ -2910,14 +3126,18 @@ noinline fn outOfLine(comptime op: anytype, comptime named: Named, it: *Interp, 
     return op(named, it, f, code, stack, sp, i);
 }
 
-fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, pc_out: *u32, sp_out: *u32) Error!Value {
+/// With `free`, `exec` runs the copy of a closed proc. It returns null
+/// when the run leaves the copy, with `pc_out` and `sp_out` at the place
+/// where the guarded code goes on.
+fn exec(comptime named: Named, comptime free: bool, it: *Interp, code: *const Code, stack: [*]Value, pc_out: *u32, sp_out: *u32) Error!(if (free) ?Value else Value) {
     var pc = pc_out.*;
     var sp = sp_out.*;
     errdefer {
         pc_out.* = pc;
         sp_out.* = sp;
+        if (free) it.compute_limit += refundAt(code, pc);
     }
-    const ins = code.ins.ptr;
+    const ins = if (free) code.copy.?.ptr else code.ins.ptr;
     const f = it.frame;
     while (true) {
         var i = &ins[pc];
@@ -2950,6 +3170,7 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 continue :sw i.op;
             },
             .store => {
+                if (free and !storeFast(f, i) and refundAt(code, pc) != 0) return leave(it, code, pc, sp, pc_out, sp_out);
                 try opStore(named, it, f, code, stack, sp, i);
                 pc += 1;
                 i = &ins[pc];
@@ -2977,6 +3198,13 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 .dict_size => try outOfLine(opDictSize, named, it, f, code, stack, sp, i),
             },
             .guard => {
+                // The copy has no `guard` or `step`: `closedCopy` makes
+                // each check a `guard_n`.
+                if (free) {
+                    pc += 1;
+                    i = &ins[pc];
+                    continue :sw i.op;
+                }
                 // The two parts of `opGuard`.
                 if (guardJumps(it)) {
                     pc = i.a;
@@ -2988,6 +3216,12 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 continue :sw i.op;
             },
             .guard_n => {
+                if (free) {
+                    if (!copyCheck(it, i)) return leave(it, code, pc, sp, pc_out, sp_out);
+                    pc += i.c;
+                    i = &ins[pc];
+                    continue :sw i.op;
+                }
                 if (checksPass(it, i.b)) {
                     pc += i.b;
                 } else if (try firstCheck(it, i)) {
@@ -2997,7 +3231,16 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 i = &ins[pc];
                 continue :sw i.op;
             },
-            .step => try opStep(named, it, f, code, stack, sp, i),
+            .step => {
+                // The copy has no `guard` or `step`: `closedCopy` makes
+                // each check a `guard_n`.
+                if (free) {
+                    pc += 1;
+                    i = &ins[pc];
+                    continue :sw i.op;
+                }
+                try opStep(named, it, f, code, stack, sp, i);
+            },
             .probe => if (code.probed) |p| @import("probe.zig").fireLine(it, p, i.a) else @import("probe.zig").fireTopLine(it, i.a),
             .jump => {
                 pc = i.a;
@@ -3136,7 +3379,14 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 continue :sw i.op;
             },
             .incr => {
-                try opIncr(named, it, f, code, stack, sp, i);
+                if (!free) {
+                    try opIncr(named, it, f, code, stack, sp, i);
+                } else if (incrFast(f, i)) |v| {
+                    stack[sp] = v;
+                } else {
+                    if (refundAt(code, pc) != 0) return leave(it, code, pc, sp, pc_out, sp_out);
+                    try opIncr(named, it, f, code, stack, sp, i);
+                }
                 sp += 1;
                 pc += 1;
                 i = &ins[pc];
@@ -3162,6 +3412,7 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 continue :sw i.op;
             },
             .store_pop => {
+                if (free and !storeFast(f, i) and refundAt(code, pc) != 0) return leave(it, code, pc, sp, pc_out, sp_out);
                 try opStorePop(named, it, f, code, stack, sp, i);
                 sp -= 1;
                 pc += 1;
@@ -3169,20 +3420,29 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 continue :sw i.op;
             },
             .incr_drop => {
-                try opIncrDrop(named, it, f, code, stack, sp, i);
+                if (!free or incrFast(f, i) == null) {
+                    if (free and refundAt(code, pc) != 0) return leave(it, code, pc, sp, pc_out, sp_out);
+                    try opIncrDrop(named, it, f, code, stack, sp, i);
+                }
                 pc += 1;
                 i = &ins[pc];
                 continue :sw i.op;
             },
             .bin_vv => {
-                try opBinVv(named, it, f, code, stack, sp, i);
+                if (!free or !binFast(false, it, f, code, stack, sp, i)) {
+                    if (free and refundAt(code, pc) != 0) return leave(it, code, pc, sp, pc_out, sp_out);
+                    try opBinVv(named, it, f, code, stack, sp, i);
+                }
                 sp += 1;
                 pc += 1;
                 i = &ins[pc];
                 continue :sw i.op;
             },
             .bin_vi => {
-                try opBinVi(named, it, f, code, stack, sp, i);
+                if (!free or !binFast(true, it, f, code, stack, sp, i)) {
+                    if (free and refundAt(code, pc) != 0) return leave(it, code, pc, sp, pc_out, sp_out);
+                    try opBinVi(named, it, f, code, stack, sp, i);
+                }
                 sp += 1;
                 pc += 1;
                 i = &ins[pc];
