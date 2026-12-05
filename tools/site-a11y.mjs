@@ -255,6 +255,8 @@ const load = async (page) => {
   }
   // The fonts, for at most 3 s: a font that never loads does not stop the page.
   await evalJS("Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 3000))]).then(() => 1)").catch(() => 0);
+  // Each image loads now, also a lazy one below the fold, for at most 5 s.
+  await evalJS(`Promise.race([Promise.all([...document.images].map((i) => { i.loading = "eager"; return i.decode().catch(() => 0); })), new Promise((r) => setTimeout(r, 5000))]).then(() => 1)`).catch(() => 0);
 };
 
 const t0 = Date.now();
@@ -271,9 +273,16 @@ const checkOne = async (page, scheme) => {
     }
     if (scheme === "dark") return;
     // The names of the controls, from the accessibility tree.
-    const tree = await send("Accessibility.getFullAXTree");
-    for (const n of tree.result?.nodes ?? []) {
-      if (n.ignored || !CONTROLS.has(n.role?.value) || (n.name?.value ?? "").trim()) continue;
+    // Chromium updates the tree some time after an image loads, so a
+    // control with no name gets a second look after a pause.
+    const nameless = async () => ((await send("Accessibility.getFullAXTree")).result?.nodes ?? [])
+      .filter((n) => !n.ignored && CONTROLS.has(n.role?.value) && !(n.name?.value ?? "").trim());
+    let missing = await nameless();
+    if (missing.length) {
+      await pause(1500);
+      missing = await nameless();
+    }
+    for (const n of missing) {
       let what = n.role.value;
       if (n.backendDOMNodeId) {
         const d = await send("DOM.describeNode", { backendNodeId: n.backendDOMNodeId });
