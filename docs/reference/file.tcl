@@ -505,7 +505,7 @@ command file {
 
             On Linux and macOS:
 
-            `-permissions` is the mode in octal with a leading 0, such as `00644`. A new value is an octal number, nine characters such as `rw-r-----`, or changes such as `u+x,go-w`. `-owner` and `-group` are names from `/etc/passwd` and `/etc/group` in host mode, and numbers in the root folder. In the root folder a change of a symbolic link is an error. This version has these attributes on Linux and macOS, and Windows has none.
+            `-permissions` is the mode in octal with a leading 0, such as `00644`. A new value is an octal number, nine characters such as `rw-r-----`, or changes such as `u+x,go-w`. `-owner` and `-group` are names from `/etc/passwd` and `/etc/group` in host mode, and numbers in the root folder. In the root folder a change of a symbolic link is an error. On Windows the options are the flags and the names of the paragraph above, so the examples of this page run on Linux and macOS.
         }
         returns {The list of the attributes, the value of one, or an empty string.}
         see {{file stat}}
@@ -708,7 +708,9 @@ command file {
         description {
             With TARGET, makes LINK point at TARGET and gives TARGET: a symbolic link with `-symbolic`, a hard link with `-hard`, and else a symbolic link, or a hard link when the system makes no symbolic one. LINK must not exist, and TARGET must. With no TARGET, gives the target of the symbolic link LINK, as `file readlink` does.
 
-            Host mode makes links. The root folder makes none: each open there refuses a symbolic link, so a link has no use there. This version has links on Linux and macOS.
+            Host mode makes links. The root folder makes none: each open there refuses a symbolic link, so a link has no use there.
+
+            On Windows the links are those of tclsh there. A TARGET that is a folder gets a junction, also with `-symbolic`, and `-hard` is `illegal operation on a directory` (`POSIX EISDIR`). A TARGET that is a file gets a hard link, or a symbolic link with `-symbolic`. Both links hold the absolute path of TARGET. A junction needs no privilege, and a symbolic link needs the privilege to make one or the developer mode of Windows.
         }
         returns {TARGET, or the target of LINK.}
         see {{file readlink}}

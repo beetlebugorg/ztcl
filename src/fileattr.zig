@@ -1,5 +1,5 @@
 //! `file link`, `file readlink`, `file attributes`, and `file atime` and
-//! `file mtime` with a new time, on Linux and macOS.
+//! `file mtime` with a new time, on Linux, macOS, and Windows.
 //!
 //! Each call works on the descriptor of the parent folder and the last
 //! name, from `fsroot.parentOf`, with the `*at` system calls: `symlinkat`,
@@ -14,8 +14,13 @@
 //!
 //! The names of `-owner` and `-group` come from `/etc/passwd` and
 //! `/etc/group` in host mode, since ztcl links no C library. A user or a
-//! group with no line there shows as its number. Windows has none of these
-//! calls in this version: each one is an error there.
+//! group with no line there shows as its number.
+//!
+//! On Windows the calls are those of tclsh there, in host mode, with the
+//! functions of `fsroot_windows.zig`: a junction to a folder, a hard
+//! link or a symbolic link to a file, the target of a junction, the
+//! attributes `-archive`, `-hidden`, `-longname`, `-readonly`,
+//! `-shortname`, and `-system`, and the times.
 // SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
@@ -158,7 +163,7 @@ pub fn link(it: *Interp, args: []const Value) Error!Value {
     }
     const name = try it.str(args[at]);
     const target = try it.str(args[at + 1]);
-    if (comptime !supported) return it.failCode("POSIX EACCES {permission denied}", "could not create new link \"{s}\": links are not available on this platform", .{name});
+    if (comptime !supported and !on_windows) return it.failCode("POSIX EACCES {permission denied}", "could not create new link \"{s}\": links are not available on this platform", .{name});
     if (!it.fs.host) return it.failCode("POSIX EACCES {permission denied}", "could not create new link \"{s}\": links are not available in the root folder", .{name});
     const a = it.alloc();
     // The name must not exist, and the target must, as in Tcl.
@@ -168,6 +173,19 @@ pub fn link(it: *Interp, args: []const Value) Error!Value {
         return it.failCode("POSIX ENOENT {no such file or directory}", "could not create new link \"{s}\": target \"{s}\" doesn't exist", .{ name, target });
     }
     const what = try std.fmt.allocPrint(a, "could not create new link \"{s}\" pointing to \"{s}\": ", .{ name, target });
+    if (comptime on_windows) {
+        const t = try parent(it, target, what);
+        defer sys.close(t.fd);
+        const l = try parent(it, name, what);
+        defer sys.close(l.fd);
+        const how: win.LinkKind = switch (kind) {
+            .any => .any,
+            .symbolic => .symbolic,
+            .hard => .hard,
+        };
+        if (win.linkAt(t, l, how)) |e| return fsroot.posixError(it, e, what);
+        return args[at + 1];
+    }
     const p = try parent(it, name, what);
     defer sys.close(p.fd);
     if (kind != .hard) {
