@@ -888,3 +888,12 @@ a.path:hover .path-link { text-decoration: underline; }
   .top .theme-toggle { margin-left: auto; }
   .top .wrap > .toplinks { order: 3; flex-basis: 100%; margin-left: 0; justify-content: flex-end; gap: 8px; overflow: visible; mask-image: none; padding-bottom: 6px; }
 }
+
+/* The link to the PDF of all the docs: a small icon at the top right of
+   each docs page, in a square frame like the button of the theme. */
+.page-head { display: flex; align-items: center; gap: 16px; }
+.page-head > h1 { flex: 1; min-width: 0; }
+.page-pdf { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text-2); text-decoration: none; }
+.page-pdf:hover { color: var(--text); background: var(--bg-soft); }
+.page-pdf:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media print { .page-pdf { display: none; } }
