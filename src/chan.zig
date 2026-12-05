@@ -67,6 +67,10 @@ pub const Channel = struct {
     wbuf: std.ArrayList(u8) = .empty,
     at_eof: bool = false,
     hit_eof: bool = false,
+    /// A background `fcopy` (with `-command`) reads from the channel, or
+    /// writes to it. Each direction is busy on its own, as in Tcl.
+    copy_in: bool = false,
+    copy_out: bool = false,
     input: Translation = .auto,
     output: Translation = .lf,
     binary: bool = false,
@@ -193,6 +197,9 @@ pub const State = struct {
     next_rc: u32 = 0,
     /// The number of the next handle `rtN` of `chan push`.
     next_rt: u32 = 0,
+    /// The error of a `finalize` of a reflected channel or transform in
+    /// the last close, for `close` to give.
+    close_error: ?struct { result: Value, code: Value } = null,
     /// The counters of the names of a thread group. With them, each
     /// channel of the group has its own name, so a channel can move to
     /// another thread (`tchan.zig`).
@@ -325,6 +332,19 @@ fn meterIo(it: *Interp, c: *Channel, read: bool, n: usize) void {
     m.countIo(it, kind, read, n, c.peer_host);
 }
 
+/// Writes the full buffers of `c`: as in Tcl, each `-buffersize` bytes
+/// of output go out, and the rest waits for the next write or a flush.
+fn flushFull(it: *Interp, c: *Channel) Error!void {
+    const bs: usize = @intCast(@max(c.buffersize, 1));
+    const len = c.wbuf.items.len;
+    if (len < bs) return;
+    const n = len - len % bs;
+    const keep = try it.alloc().dupe(u8, c.wbuf.items[n..]);
+    c.wbuf.items.len = n;
+    try flushOut(it, c);
+    try c.wbuf.appendSlice(it.alloc(), keep);
+}
+
 fn flushOut(it: *Interp, c: *Channel) Error!void {
     if (c.wbuf.items.len == 0) return;
     settle(it, c);
@@ -394,6 +414,10 @@ fn fillMore(it: *Interp, c: *Channel) Error!Fill {
     switch (got) {
         .n => |n| {
             meterIo(it, c, true, n);
+            if (n == 0) if (c.refl) |r| if (r.again) {
+                r.again = false;
+                return .again;
+            };
             if (n == 0) {
                 c.hit_eof = true;
                 return .eof;
@@ -625,7 +649,10 @@ fn writeText(it: *Interp, c: *Channel, text: []const u8) Error!void {
         try enc.fromUtf(it, e, &c.out_state, lines.items, false, &c.wbuf);
     } else try writeBytes(it, c, text);
     const line = eql(c.buffering, "line") and std.mem.indexOfScalar(u8, text, '\n') != null;
-    if (eql(c.buffering, "none") or c.wbuf.items.len >= 65536 or line) try flushOut(it, c);
+    if (eql(c.buffering, "none")) return flushOut(it, c);
+    try flushFull(it, c);
+    // Line buffering writes the rest when it has a line end.
+    if (line and std.mem.indexOfScalar(u8, c.wbuf.items, '\n') != null) try flushOut(it, c);
 }
 
 /// `puts` of a byte array. A channel with `-translation binary` gets the
@@ -652,7 +679,10 @@ fn writeRaw(it: *Interp, c: *Channel, data: []const u8, newline: bool) Error!voi
     try c.wbuf.appendSlice(it.alloc(), data);
     if (newline) try c.wbuf.append(it.alloc(), '\n');
     const line = eql(c.buffering, "line") and (newline or std.mem.indexOfScalar(u8, data, '\n') != null);
-    if (eql(c.buffering, "none") or c.wbuf.items.len >= 65536 or line) try flushOut(it, c);
+    if (eql(c.buffering, "none")) return flushOut(it, c);
+    try flushFull(it, c);
+    // Line buffering writes the rest when it has a line end.
+    if (line and std.mem.indexOfScalar(u8, c.wbuf.items, '\n') != null) try flushOut(it, c);
 }
 
 fn writeBytes(it: *Interp, c: *Channel, text: []const u8) Error!void {
@@ -660,11 +690,22 @@ fn writeBytes(it: *Interp, c: *Channel, text: []const u8) Error!void {
     var i: usize = 0;
     while (i < text.len) : (i += 1) {
         var ch = text[i];
-        if (c.binary and ch >= 0xC0 and i + 1 < text.len) {
-            ch = (ch << 6) | (text[i + 1] & 63);
-            i += 1;
-            try c.wbuf.append(a, ch);
-            continue;
+        if (c.binary and ch >= 0xC0) {
+            // The low byte of the character, as in Tcl.
+            const n = std.unicode.utf8ByteSequenceLength(ch) catch 1;
+            if (n == 2 and i + 1 < text.len) {
+                // Two bytes, also the form C0 80 of a NUL.
+                try c.wbuf.append(a, (ch << 6) | (text[i + 1] & 63));
+                i += 1;
+                continue;
+            }
+            if (n > 2 and i + n <= text.len) {
+                if (std.unicode.utf8Decode(text[i .. i + n])) |cp| {
+                    try c.wbuf.append(a, @truncate(cp));
+                    i += n - 1;
+                    continue;
+                } else |_| {}
+            }
         }
         if (ch == '\n') switch (c.output) {
             .cr => ch = '\r',
@@ -705,7 +746,11 @@ fn parseMode(it: *Interp, text: []const u8) Error!struct { flags: sys.OpenFlags,
     var w = false;
     var ap = false;
     if (text.len > 0 and std.ascii.isUpper(text[0])) {
-        for (try it.list(.{ .str = text })) |v| {
+        const words = it.list(.{ .str = text }) catch |e| {
+            if (e == error.TclError) it.startContext("\n    while processing open access modes \"{s}\"", .{text});
+            return e;
+        };
+        for (words) |v| {
             const m = try it.str(v);
             if (eql(m, "RDONLY")) {
                 r = true;
@@ -726,6 +771,7 @@ fn parseMode(it: *Interp, text: []const u8) Error!struct { flags: sys.OpenFlags,
             } else if (eql(m, "BINARY")) {
                 bin = true;
             } else if (!eql(m, "NOCTTY") and !eql(m, "NONBLOCK")) {
+                if (!it.tcl9()) return it.failCode("TCL LOOKUP INDEX flag", "invalid access mode \"{s}\": must be RDONLY, WRONLY, RDWR, APPEND, BINARY, CREAT, EXCL, NOCTTY, NONBLOCK, or TRUNC", .{m});
                 return it.failCode("TCL LOOKUP INDEX flag", "invalid access mode \"{s}\": must be APPEND, BINARY, CREAT, EXCL, NOCTTY, NONBLOCK, RDONLY, RDWR, TRUNC, or WRONLY", .{m});
             }
         }
@@ -814,6 +860,8 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // A file writes the line end of the platform, as in Tcl: crlf on
     // Windows.
     c.* = .{ .name = name, .fd = fd, .readable = m.read, .writable = m.write, .append = m.append, .output = platform_eol };
+    // A file in append mode starts at its end, so `tell` gives its size.
+    if (m.append) _ = sys.seek(fd, 0, 2);
     if (m.binary) setBinary(c);
     try it.chans.table.put(a, name, c);
     return .{ .str = name };
@@ -1130,14 +1178,15 @@ fn cmdClose(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             return Value.empty;
         }
     }
-    const r = c.refl;
+    it.chans.close_error = null;
     try closeChan(it, c);
     // An error of `finalize` is the error of `close`.
-    if (r) |x| if (x.fin_error) |fe| {
+    if (it.chans.close_error) |fe| {
+        it.chans.close_error = null;
         it.result = fe.result;
         it.error_code = fe.code;
         return error.TclError;
-    };
+    }
     return Value.empty;
 }
 
@@ -1148,7 +1197,14 @@ fn cmdFlush(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const c = try find(it, argv[1]);
     if (c.ext != null) return extCall(it, c, "flush", argv[2..]);
     if (!c.writable) return it.fail("channel \"{s}\" wasn't opened for writing", .{name});
-    try flushOut(it, c);
+    flushOut(it, c) catch |e| {
+        // The error of `flush` names the flush, as in Tcl.
+        if (e == error.TclError) {
+            const msg = it.str(it.result) catch return e;
+            if (std.mem.startsWith(u8, msg, "error writing ")) it.result = .{ .str = try std.fmt.allocPrint(it.alloc(), "error flushing {s}", .{msg["error writing ".len..]}) };
+        }
+        return e;
+    };
     return Value.empty;
 }
 
@@ -1178,7 +1234,8 @@ fn cmdGets(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         while (k + unit <= c.rbuf.items.len) : (k += unit) {
             const ch = c.rbuf.items[k];
             if (unit == 2 and c.rbuf.items[k + 1] != 0) continue;
-            if (ch == '\n' or (ch == '\r' and (c.input == .cr or c.input == .auto))) {
+            // A lone `\n` is data in the modes cr and crlf, as in Tcl.
+            if ((ch == '\n' and c.input != .cr and c.input != .crlf) or (ch == '\r' and (c.input == .cr or c.input == .auto))) {
                 end = k;
                 break;
             }
@@ -1444,13 +1501,19 @@ fn cmdSeek(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var whence: usize = 0;
     var adjust: i64 = 0;
     if (argv.len == 4) {
+        // A unique prefix of an origin is the origin, as in Tcl.
         const o = try it.str(argv[3]);
-        if (eql(o, "current")) {
+        const pre = struct {
+            fn f(x: []const u8, word: []const u8) bool {
+                return x.len > 0 and std.mem.startsWith(u8, word, x);
+            }
+        }.f;
+        if (pre(o, "current")) {
             whence = 1;
             adjust = -@as(i64, @intCast(c.rbuf.items.len - c.rpos + c.eof_drop));
-        } else if (eql(o, "end")) {
+        } else if (pre(o, "end")) {
             whence = 2;
-        } else if (!eql(o, "start")) {
+        } else if (!pre(o, "start")) {
             return it.failCode("TCL LOOKUP INDEX origin", "bad origin \"{s}\": must be start, current, or end", .{o});
         }
     }
@@ -1519,7 +1582,8 @@ fn parseTranslation(it: *Interp, v: Value) Error!Translation {
 }
 
 fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    if (argv.len < 2) return it.wrongArgs("fconfigure channelId ?-option value ...?");
+    // The count of the words comes before the channel, as in Tcl.
+    if (argv.len < 2 or (argv.len > 3 and argv.len % 2 != 0)) return it.wrongArgs("fconfigure channelId ?-option value ...?");
     const a = it.alloc();
     const name = try it.str(argv[1]);
     if (it.chans.table.get(name) == null and (eql(name, "stdout") or eql(name, "stderr") or eql(name, "stdin"))) return Value.empty;
@@ -1534,6 +1598,12 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (eql(o, "-encoding")) {
                 if (ch.lazy_enc) return .{ .str = x.sys_encoding };
                 return .{ .str = if (ch.enc_name.len > 0) ch.enc_name else if (ch.binary) "binary" else "utf-8" };
+            }
+            // A server socket reads and writes nothing: its -eofchar is a
+            // list of one empty element, and its -translation auto.
+            if (!ch.readable and !ch.writable) {
+                if (eql(o, "-eofchar")) return try value.newList(x.alloc(), &.{Value.empty});
+                if (eql(o, "-translation")) return .{ .str = "auto" };
             }
             if (eql(o, "-eofchar")) {
                 const in: Value = .{ .str = if (ch.eof_in == 0) "" else try x.alloc().dupe(u8, &.{ch.eof_in}) };
@@ -1567,7 +1637,9 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (c.kind == .file and !c.mem) try serial.options(it, c.fd, &out);
         if (c.refl) |r| if (r.has(.cgetall)) {
             // The options of the handler come after -translation.
-            try out.appendSlice(a, try it.list(try r.call(.cgetall, &.{})));
+            const extra = try it.list(try r.call(.cgetall, &.{}));
+            if (extra.len % 2 != 0) return it.fail("Expected list with even number of elements, got {d} element{s} instead", .{ extra.len, if (extra.len == 1) "" else "s" });
+            try out.appendSlice(a, extra);
             return value.wrapList(a, out.items);
         };
         // The list is in the order of Tcl: -translation is last.
@@ -1613,6 +1685,7 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (try get(it, c, o)) |v| return v;
         if (c.refl) |r| if (r.has(.cget)) return r.call(.cget, &.{.{ .str = o }});
         if (has_stat) return it.fail("bad option \"{s}\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, or -stat", .{o});
+        if (c.kind == .socket and !it.tcl9()) return it.fail("bad option \"{s}\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -translation, -connecting, -peername, or -sockname", .{o});
         return it.fail("bad option \"{s}\": should be one of {s}", .{ o, known });
     }
     if (opts.len % 2 != 0) return it.wrongArgs("fconfigure channelId ?-option value ...?");
@@ -1650,7 +1723,8 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             const x = try parseTranslation(it, l[0]);
             const y = if (l.len == 2) try parseTranslation(it, l[1]) else x;
             if (c.readable) c.input = x;
-            if (c.writable) c.output = if (y == .auto) platform_eol else y;
+            // The output of auto is crlf on a socket, as in Tcl.
+            if (c.writable) c.output = if (y == .auto) (if (c.kind == .socket) .crlf else platform_eol) else y;
             if (x == .binary) {
                 c.lazy_enc = false;
                 try endEncoding(it, c);
@@ -1690,9 +1764,13 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 }
 
 fn cmdFcopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    if (argv.len < 3) return it.wrongArgs("fcopy input output ?-size size? ?-command callback?");
+    if (argv.len < 3 or argv.len > 7 or argv.len % 2 == 0) return it.wrongArgs("fcopy input output ?-size size? ?-command callback?");
     const from = try find(it, argv[1]);
     const to = try find(it, argv[2]);
+    if (from.copy_in) return it.fail("channel \"{s}\" is busy", .{from.name});
+    if (to.copy_out) return it.fail("channel \"{s}\" is busy", .{to.name});
+    if (!from.readable) return it.fail("channel \"{s}\" wasn't opened for reading", .{from.name});
+    if (!to.writable) return it.fail("channel \"{s}\" wasn't opened for writing", .{to.name});
     var limit: ?usize = null;
     var command: ?Value = null;
     var i: usize = 3;
@@ -1703,13 +1781,15 @@ fn cmdFcopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (n >= 0) limit = @intCast(n);
         } else if (eql(o, "-command")) {
             command = argv[i + 1];
-        } else return it.fail("bad option \"{s}\": should be -size or -command", .{o});
+        } else return it.fail("bad option \"{s}\": must be -size or -command", .{o});
     }
     if (command) |cb| {
         // A background copy: each step copies the data that is ready
         // and does not block, then the callback runs with the count.
         const task = try it.alloc().create(Fcopy);
         task.* = .{ .from = from.name, .to = to.name, .limit = limit, .command = cb };
+        from.copy_in = true;
+        to.copy_out = true;
         try event.later(it, 0, fcopyStep, task);
         return Value.empty;
     }
@@ -1757,8 +1837,16 @@ const Fcopy = struct {
 fn fcopyStep(it: *Interp, ctx: *anyopaque) Error!void {
     const task: *Fcopy = @ptrCast(@alignCast(ctx));
     const a = it.alloc();
-    const from = it.chans.table.get(task.from) orelse return;
-    const to = it.chans.table.get(task.to) orelse return;
+    const from_or = it.chans.table.get(task.from);
+    const to_or = it.chans.table.get(task.to);
+    const from = from_or orelse {
+        if (to_or) |t| t.copy_out = false;
+        return;
+    };
+    const to = to_or orelse {
+        from.copy_in = false;
+        return;
+    };
     var err: ?[]const u8 = null;
     // The step reads only the data that is ready.
     const was = from.blocking;
@@ -1776,6 +1864,8 @@ fn fcopyStep(it: *Interp, ctx: *anyopaque) Error!void {
         return event.later(it, 5, fcopyStep, task);
     }
     flushOut(it, to) catch {};
+    from.copy_in = false;
+    to.copy_out = false;
     var words: std.ArrayList(Value) = .empty;
     try words.appendSlice(a, try it.list(task.command));
     try words.append(a, .{ .int = @intCast(task.total) });

@@ -19,8 +19,10 @@
 //! The checks and the messages follow tclsh 8.6.16: the method list of
 //! `initialize`, the required methods, a `read` that gives more than the
 //! count, a `write` that writes no byte, and a `finalize` that fails.
-//! A `read` that fails with `EAGAIN` is an error here: tclsh treats it
-//! as a channel with no data yet.
+//! A `read` that fails with `EAGAIN` is a channel with no data yet, and
+//! not at its end. A `write` that gives a negative count fails, and its
+//! bytes go. A handler that returns a code other than ok and error, such
+//! as `break` or 777, fails with "chan handler returned bad code".
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -58,8 +60,8 @@ pub const Refl = struct {
     /// The events of `chan postevent` that wait for the event loop.
     posted: u8 = 0,
     finalized: bool = false,
-    /// The error of `finalize` in a close, for `close` to give.
-    fin_error: ?struct { result: Value, code: Value } = null,
+    /// The last `read` failed with `EAGAIN`: no data yet, and no end.
+    again: bool = false,
 
     pub fn has(r: *const Refl, m: Method) bool {
         return r.methods & bit(m) != 0;
@@ -73,9 +75,28 @@ pub const Refl = struct {
         words[r.prefix.len] = .{ .str = @tagName(m) };
         words[r.prefix.len + 1] = .{ .str = r.c.name };
         @memcpy(words[r.prefix.len + 2 ..], args);
-        return it.callWords(words);
+        return callMethod(it, words, @tagName(m));
     }
 };
+
+/// Calls a method of a handler of a reflected channel or transform. A
+/// code other than ok and error is an error with no level, as in Tcl.
+pub fn callMethod(it: *Interp, words: []const Value, method: []const u8) Error!Value {
+    const code: u32 = if (it.callWords(words)) |v| return v else |e| switch (e) {
+        error.TclBreak => 3,
+        error.TclContinue => 4,
+        error.TclCustom => it.custom_code,
+        error.TclReturn => switch (it.ret_code) {
+            .ok => return it.result,
+            .@"error" => return error.TclError,
+            else => @backingInt(it.ret_code),
+        },
+        else => return e,
+    };
+    const err = it.fail("chan handler returned bad code: {d}", .{code});
+    it.startContext("\n    (chan handler subcommand \"{s}\")", .{method});
+    return err;
+}
 
 fn of(f: *chan.Filter) *Refl {
     return @alignCast(@fieldParentPtr("filter", f));
@@ -84,11 +105,24 @@ fn of(f: *chan.Filter) *Refl {
 fn fRead(f: *chan.Filter, it: *Interp, _: i32, buf: []u8) Error!usize {
     const r = of(f);
     const want: usize = @min(buf.len, @as(usize, @intCast(@max(r.c.buffersize, 1))));
-    const got = try r.call(.read, &.{.{ .int = @intCast(want) }});
+    const got = r.call(.read, &.{.{ .int = @intCast(want) }}) catch |e| {
+        if (e == error.TclError and isEagain(it)) {
+            r.again = true;
+            return 0;
+        }
+        return e;
+    };
     const bytes = try more.bytesOf(it, got);
     if (bytes.len > want) return it.fail("read delivered more than requested", .{});
     @memcpy(buf[0..bytes.len], bytes);
     return bytes.len;
+}
+
+/// True when the error of a method is `EAGAIN`: a channel with no data
+/// or no room yet.
+fn isEagain(it: *Interp) bool {
+    const msg = it.str(it.result) catch return false;
+    return eql(msg, "EAGAIN");
 }
 
 fn fWrite(f: *chan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
@@ -100,7 +134,9 @@ fn fWrite(f: *chan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
         // after the call, and the script can keep the value.
         const own = try more.bytesValue(it, try it.alloc().dupe(u8, rest));
         const n = try it.int(try r.call(.write, &.{own}));
-        if (n <= 0) return it.fail("write wrote nothing", .{});
+        // A negative count is a failed write: the bytes go.
+        if (n < 0) return;
+        if (n == 0) return it.fail("write wrote nothing", .{});
         if (n > rest.len) return it.fail("write wrote more than requested", .{});
         at += @intCast(n);
     }
@@ -113,9 +149,19 @@ fn fCloseWrite(_: *chan.Filter, _: *Interp, _: i32) void {}
 fn fDeinit(f: *chan.Filter, it: *Interp) void {
     const r = of(f);
     if (r.finalized) return;
+    // The handlers go first, one by one, and each change of the events
+    // calls `watch`, as in Tcl.
+    if (r.c.on_read != null) {
+        r.c.on_read = null;
+        rewatch(r) catch {};
+    }
+    if (r.c.on_write != null) {
+        r.c.on_write = null;
+        rewatch(r) catch {};
+    }
     r.finalized = true;
     _ = r.call(.finalize, &.{}) catch |e| {
-        if (e == error.TclError) r.fin_error = .{ .result = it.result, .code = it.error_code };
+        if (e == error.TclError) it.chans.close_error = .{ .result = it.result, .code = it.error_code };
     };
 }
 
@@ -148,8 +194,15 @@ pub fn create(it: *Interp, argv: []const Value) Error!Value {
     const got = try it.callWords(words);
 
     var methods: u16 = 0;
-    for (try it.list(got)) |w| {
-        const m = try it.str(w);
+    const listed = it.list(got) catch |e| {
+        if (e != error.TclError) return e;
+        return it.fail("chan handler \"{s} initialize\" returned non-list: {s}", .{ text, try it.str(it.result) });
+    };
+    // The last bad name is the one of the message, as in Tcl.
+    var k_m = listed.len;
+    while (k_m > 0) {
+        k_m -= 1;
+        const m = try it.str(listed[k_m]);
         const k = std.meta.stringToEnum(Method, m) orelse
             return it.failWord("TCL LOOKUP INDEX method", m, "chan handler \"{s} initialize\" returned bad method \"{s}\": must be blocking, cget, cgetall, configure, finalize, initialize, read, seek, watch, or write", .{ text, m });
         methods |= bit(k);
@@ -181,7 +234,12 @@ pub fn rewatch(r: *Refl) Error!void {
     var evs: std.ArrayList(Value) = .empty;
     if (now & 1 != 0) try evs.append(r.it.alloc(), .{ .str = "read" });
     if (now & 2 != 0) try evs.append(r.it.alloc(), .{ .str = "write" });
-    _ = try r.call(.watch, &.{try value.wrapList(r.it.alloc(), evs.items)});
+    // Tcl drops the result and the error of `watch`.
+    _ = r.call(.watch, &.{try value.wrapList(r.it.alloc(), evs.items)}) catch |e| {
+        if (e == error.OutOfMemory) return e;
+        r.it.in_error = false;
+        r.it.result = Value.empty;
+    };
 }
 
 /// `chan postevent channel eventspec`.
@@ -197,11 +255,12 @@ pub fn postevent(it: *Interp, argv: []const Value) Error!Value {
     var mask: u8 = 0;
     for (evs) |w| {
         const e = try it.str(w);
-        if (eql(e, "read")) mask |= 1 else if (eql(e, "write")) mask |= 2 else return it.failWord("TCL LOOKUP INDEX event", e, "bad event \"{s}\": must be read or write", .{e});
+        if (e.len > 0 and std.mem.startsWith(u8, "read", e)) mask |= 1 else if (e.len > 0 and std.mem.startsWith(u8, "write", e)) mask |= 2 else return it.failWord("TCL LOOKUP INDEX event", e, "bad event \"{s}\": must be read or write", .{e});
     }
     if (mask & ~r.watching != 0) return it.fail("tried to post events channel \"{s}\" is not interested in", .{name});
+    // The handlers of the events run now, as in Tcl 8.6.
     r.posted |= mask;
-    try event.watch(it, name);
+    _ = try serve(it, it, r);
     return Value.empty;
 }
 
@@ -232,6 +291,6 @@ pub fn seek(it: *Interp, r: *Refl, off: i64, whence: usize) Error!?i64 {
         else => "end",
     };
     const got = try it.int(try r.call(.seek, &.{ .{ .int = off }, .{ .str = base } }));
-    if (got < 0) return it.fail("Huh, seek returned negative location", .{});
+    if (got < 0) return it.fail("Tried to seek before origin", .{});
     return got;
 }

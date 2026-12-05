@@ -1163,8 +1163,8 @@ pub fn openPipeline(it: *Interp, command: []const u8, readable: bool, writable: 
     };
     errdefer closePlan(&plan);
     if (plan.background) return it.fail("illegal use of & in a command pipeline", .{});
-    if (readable and plan.out != .none) return it.fail("can't read output from command: standard output was redirected", .{});
-    if (writable and plan.in != .none) return it.fail("can't write input to command: standard input was redirected", .{});
+    if (readable and plan.out != .none) return it.failCode("TCL OPERATION EXEC BADREDIRECT", "can't read output from command: standard output was redirected", .{});
+    if (writable and plan.in != .none) return it.failCode("TCL OPERATION EXEC BADREDIRECT", "can't write input to command: standard input was redirected", .{});
     const st = try start(it, &plan, readable, writable);
     const c = try chan.adopt(it, "file", if (readable) st.out else st.in, readable, writable);
     c.kind = .pipe;
