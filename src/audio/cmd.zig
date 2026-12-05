@@ -90,6 +90,9 @@ pub const State = struct {
     interruption: Policy = .pause,
     /// The dict of `-nowplaying`, as the script gave it.
     nowplaying: []const u8 = "",
+    /// The name of the output of the host for `-device NAME` (the device
+    /// `default` with a name), or empty for the default output.
+    name: []const u8 = "",
 };
 
 /// The render of the audio thread of the host.
@@ -177,6 +180,7 @@ fn close(it: *Interp, p: *anyopaque) void {
     s.voices.deinit(a);
     a.free(s.nowplaying);
     a.free(s.command);
+    a.free(s.name);
     if (s.engine) |e| a.destroy(e);
     a.destroy(s);
 }
@@ -240,7 +244,7 @@ fn whenOf(it: *Interp, e: *const Engine, opt: []const u8, v: Value) Error!u64 {
 
 fn engineOption(it: *Interp, s: *State, name: []const u8) Error!Value {
     const eql = std.mem.eql;
-    if (eql(u8, name, "-device")) return .{ .str = @tagName(s.device) };
+    if (eql(u8, name, "-device")) return .{ .str = if (s.device == .default and s.name.len > 0) s.name else @tagName(s.device) };
     if (eql(u8, name, "-rate")) return .{ .int = s.rate };
     if (eql(u8, name, "-latency")) return num(it, if (s.device == .offline) 0 else if (s.live) @floatFromInt(s.info.latency_ms) else s.latency);
     if (eql(u8, name, "-command")) return .{ .str = s.command };
@@ -276,6 +280,7 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
     if (args.len % 2 != 0) return it.fail("value for \"{s}\" missing", .{try it.str(args[args.len - 1])});
     // Check each value first, so an error changes no option.
     var dev = s.device;
+    var dev_name = s.name;
     var rate = s.rate;
     var latency = s.latency;
     var command = s.command;
@@ -288,7 +293,15 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
         const v = args[i + 1];
         if (std.mem.eql(u8, name, "-device")) {
             const t = try it.str(v);
-            dev = std.meta.stringToEnum(Device, t) orelse return it.fail("bad device \"{s}\": must be default, none, or offline", .{t});
+            if (std.meta.stringToEnum(Device, t)) |known| {
+                dev = known;
+                dev_name = "";
+            } else if (t.len > 0 and it.device_host != null and it.device_host.?.audio_name != null) {
+                // A host with named outputs: the name of one, such as a PCM
+                // of ALSA.
+                dev = .default;
+                dev_name = t;
+            } else return it.fail("bad device \"{s}\": must be default, none, or offline", .{t});
         } else if (std.mem.eql(u8, name, "-rate")) {
             rate = @intFromFloat(try real(it, v, "rate", 8000, 192000));
         } else if (std.mem.eql(u8, name, "-latency")) {
@@ -306,7 +319,7 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
     if (rate != s.rate and s.sounds.count() > 0) return it.failCode("ZTCL AUDIO BUSY", "can't change -rate with sounds loaded: unload them first", .{});
     const open_fn = if (it.device_host) |h| h.audio_open else null;
     if (dev == .default and open_fn == null) return it.failCode("ZTCL AUDIO UNAVAILABLE", "the audio device is not available on this platform", .{});
-    if (dev != s.device or rate != s.rate) {
+    if (dev != s.device or rate != s.rate or !std.mem.eql(u8, dev_name, s.name)) {
         // The voices of the old device end; the sounds stay.
         closeDevice(it, s);
         if (s.engine) |e| {
@@ -326,10 +339,14 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
             const d = try device.state(it);
             s.stream = .{ .engine = s.engine.?, .render = renderOnDevice, .sink = &d.sink };
             const lat: u32 = @intFromFloat(@round(latency));
-            s.info = open_fn.?(h.ctx, &s.stream, rate, lat) orelse {
+            const named = if (h.audio_name) |f| f(h.ctx, if (dev_name.len == 0) null else dev_name) else true;
+            const got = if (named) open_fn.?(h.ctx, &s.stream, rate, lat) else null;
+            s.info = got orelse {
                 gpa(it).destroy(s.engine.?);
                 s.engine = null;
                 s.device = .none;
+                gpa(it).free(s.name);
+                s.name = "";
                 return it.failCode("ZTCL AUDIO UNAVAILABLE", "the system has no sound output", .{});
             };
             s.live = true;
@@ -347,6 +364,11 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
         if (it.device_host) |h| if (h.audio_nowplaying) |f| {
             _ = f(h.ctx, &shown);
         };
+    }
+    if (!std.mem.eql(u8, dev_name, s.name)) {
+        const kept = try gpa(it).dupe(u8, dev_name);
+        gpa(it).free(s.name);
+        s.name = kept;
     }
     s.interruption = policy;
     s.device = dev;
@@ -1670,6 +1692,59 @@ test "audio engine: the device default plays on the sound output of the host" {
     // The end of the interpreter closes an open output.
     _ = try it.eval("ztcl::audio configure -device default");
     try std.testing.expectEqual(@as(u32, 2), f.opens);
+}
+
+/// A host with named outputs: `audio_name` keeps the name of the next
+/// open, and accepts only the names that start with `hw` or `hdmi`.
+const NamedOutput = struct {
+    out: FakeOutput = .{},
+    name: [32]u8 = undefined,
+    name_len: usize = 0,
+    names: u32 = 0,
+
+    fn setName(ctx: ?*anyopaque, name: ?[]const u8) bool {
+        const n: *NamedOutput = @ptrCast(@alignCast(ctx.?));
+        n.names += 1;
+        const t = name orelse "";
+        if (t.len > 0 and !std.mem.startsWith(u8, t, "hw") and !std.mem.startsWith(u8, t, "hdmi")) return false;
+        @memcpy(n.name[0..t.len], t);
+        n.name_len = t.len;
+        return true;
+    }
+    fn open(ctx: ?*anyopaque, stream: *const device.AudioStream, rate: u32, latency_ms: u32) ?device.AudioInfo {
+        const n: *NamedOutput = @ptrCast(@alignCast(ctx.?));
+        return FakeOutput.open(&n.out, stream, rate, latency_ms);
+    }
+    fn close(ctx: ?*anyopaque) void {
+        const n: *NamedOutput = @ptrCast(@alignCast(ctx.?));
+        FakeOutput.close(&n.out);
+    }
+};
+
+test "audio engine: -device NAME opens a named output of the host" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    var n: NamedOutput = .{};
+    it.device_host = .{ .ctx = &n, .audio_open = NamedOutput.open, .audio_close = NamedOutput.close, .audio_name = NamedOutput.setName };
+    try expectEval(&it, "ztcl::audio configure -device hdmi:CARD=vc4hdmi0; ztcl::audio cget -device", "hdmi:CARD=vc4hdmi0");
+    try std.testing.expectEqualStrings("hdmi:CARD=vc4hdmi0", n.name[0..n.name_len]);
+    try std.testing.expectEqual(@as(u32, 1), n.out.opens);
+    // The same name again keeps the output open.
+    _ = try it.eval("ztcl::audio configure -device hdmi:CARD=vc4hdmi0");
+    try std.testing.expectEqual(@as(u32, 1), n.out.opens);
+    // The device default opens the default output, with no name.
+    try expectEval(&it, "ztcl::audio configure -device default; ztcl::audio cget -device", "default");
+    try std.testing.expectEqual(@as(usize, 0), n.name_len);
+    try std.testing.expectEqual(@as(u32, 2), n.out.opens);
+    try std.testing.expectEqual(@as(u32, 1), n.out.closes);
+    // A name that the host has no output for.
+    try expectError(&it, "ztcl::audio configure -device loud", "the system has no sound output", "ZTCL AUDIO UNAVAILABLE");
+    try expectEval(&it, "ztcl::audio cget -device", "none");
+    try expectError(&it, "ztcl::audio configure -device {}", "bad device \"\": must be default, none, or offline", "NONE");
+    try expectEval(&it, "ztcl::audio configure -device hw:1; ztcl::audio cget -device", "hw:1");
+    _ = try it.eval("ztcl::audio configure -device offline");
+    try expectEval(&it, "ztcl::audio cget -device", "offline");
 }
 
 test "audio engine: the device default plays on the WASAPI output of Windows" {
