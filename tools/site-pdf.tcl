@@ -33,6 +33,7 @@ proc slurp {file {binary 0}} {
 }
 
 set doc [ztcl::pdf create]
+ztcl::pdf info $doc Title "ztcl: the documentation"
 set fonts {}
 foreach {key file} {
     serif SourceSerif4-Regular.ttf  italic SourceSerif4-Italic.ttf
