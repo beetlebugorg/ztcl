@@ -6,6 +6,7 @@ on:
     paths:
       - "README.md"
       - "CHANGELOG.md"
+      - "changes/**"
       - "CONTRIBUTING.md"
       - "SECURITY.md"
       - "docs/**"

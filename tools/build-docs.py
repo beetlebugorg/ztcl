@@ -498,6 +498,13 @@ class Build:
     def render(self, src, page, text=None):
         if text is None:
             text = (ROOT / src).read_text(encoding="utf-8")
+            if src == "CHANGELOG.md":
+                # The entries of changes/ that no release has moved yet.
+                sys.path.insert(0, str(ROOT / "tools"))
+                import changelog
+                found = [t for _, t in changelog.entries(ROOT)]
+                if found:
+                    text = changelog.with_entries(text, found)
         tokens = self.live_blocks(src, self.md.parse(text))
         ids, seen, title, linked = set(), {}, None, set()
         for i, token in enumerate(tokens):
