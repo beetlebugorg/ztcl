@@ -15,7 +15,6 @@ command rename {
     }
     returns {An empty string.}
     see {proc {info commands} {namespace origin} {trace add}}
-    difference {A proc that goes to another namespace keeps running in its first namespace. In Tcl 8.6 its body runs in the new namespace.}
     argument OLDNAME {
         type {command name}
         summary {The name of the command.}
@@ -47,7 +46,7 @@ command rename {
         inc n
     } 2 -note {A wrapper calls the old command by its new name.}
     error {rename a} {wrong # args: should be "rename oldName newName"} {TCL WRONGARGS}
-    error {rename nosuch b} {can't rename "nosuch": command doesn't exist} NONE
-    error {rename nosuch {}} {can't delete "nosuch": command doesn't exist} NONE
-    error {proc ra {} {}; proc rb {} {}; rename ra rb} {can't rename to "rb": command already exists} NONE
+    error {rename nosuch b} {can't rename "nosuch": command doesn't exist} {TCL LOOKUP COMMAND nosuch}
+    error {rename nosuch {}} {can't delete "nosuch": command doesn't exist} {TCL LOOKUP COMMAND nosuch}
+    error {proc ra {} {}; proc rb {} {}; rename ra rb} {can't rename to "rb": command already exists} {TCL OPERATION RENAME TARGET_EXISTS}
 }

@@ -15,7 +15,6 @@ command upvar {
     }
     returns {An empty string.}
     see {uplevel global variable {namespace upvar}}
-    difference {A MYVAR of the form `name(key)` is not an error. Tcl 8.6 gives the error `bad variable name "name(key)": can't create a scalar variable that looks like an array element`.}
     argument LEVEL {
         type level
         default 1
@@ -63,8 +62,8 @@ command upvar {
         set alias
     } 3 -note {upvar 0 gives a second name in the same scope.}
     error {upvar a} {wrong # args: should be "upvar ?level? otherVar localVar ?otherVar localVar ...?"} {TCL WRONGARGS}
-    error {upvar 1 a b} {bad level "1"} NONE -note {At the global scope there is no caller.}
-    error {upvar a b c} {bad level "a"} NONE
-    error {proc u1 {} {upvar 5 a b}; u1} {bad level "5"} NONE
+    error {upvar 1 a b} {bad level "1"} {TCL LOOKUP LEVEL 1} -note {At the global scope there is no caller.}
+    error {upvar a b c} {bad level "1"} {TCL LOOKUP LEVEL 1} -note {A first word that is not a level is a name, and the level is 1.}
+    error {proc u1 {} {upvar 5 a b}; u1} {bad level "5"} {TCL LOOKUP LEVEL 5}
     error {proc u3 {} {set l 1; upvar g l}; u3} {variable "l" already exists} NONE
 }

@@ -168,7 +168,7 @@ command tcl::OptProc {
             tcl::OptKeyRegister {{-z}} k2
             tcl::OptKeyDelete k2
         } {}
-        error {tcl::OptKeyDelete nokey} {can't unset "OptDesc(nokey)": no such variable} NONE
+        error {tcl::OptKeyDelete nokey} {can't unset "OptDesc(nokey)": no such element in array} {TCL LOOKUP ELEMENT nokey}
         error {tcl::OptKeyDelete} {wrong # args: should be "tcl::OptKeyDelete key"} {TCL WRONGARGS}
     }
 

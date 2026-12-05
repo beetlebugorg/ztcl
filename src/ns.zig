@@ -51,6 +51,14 @@ fn resolve(it: *Interp, word: []const u8) Error![]const u8 {
     return std.mem.trimEnd(u8, full, ":");
 }
 
+/// The error for a namespace name that names no namespace. A relative
+/// name gives the current namespace too.
+fn notFound(it: *Interp, text: []const u8) Error {
+    const code = try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP NAMESPACE {s}", .{text});
+    if (std.mem.startsWith(u8, text, "::")) return it.failCode(code, "namespace \"{s}\" not found", .{text});
+    return it.failCode(code, "namespace \"{s}\" not found in \"::{s}\"", .{ text, it.ns });
+}
+
 fn display(it: *Interp, name: []const u8) Error!Value {
     return .{ .str = try std.fmt.allocPrint(it.alloc(), "::{s}", .{name}) };
 }
@@ -80,7 +88,7 @@ fn ensembleOf(it: *Interp, name: []const u8) ?*Ensemble {
 }
 
 /// Applies one option of `create` or `configure`.
-fn ensembleOption(it: *Interp, e: *Ensemble, o: []const u8, v: Value) Error!void {
+fn ensembleOption(it: *Interp, e: *Ensemble, o: []const u8, v: Value, creating: bool) Error!void {
     if (eql(o, "-map")) {
         const l = try it.list(v);
         if (l.len % 2 != 0) return it.fail("missing value to go with key", .{});
@@ -89,7 +97,8 @@ fn ensembleOption(it: *Interp, e: *Ensemble, o: []const u8, v: Value) Error!void
             if ((try it.list(l[k])).len == 0) return it.fail("ensemble subcommand implementations must be non-empty lists", .{});
         }
         // A target name that is not absolute is qualified in the
-        // namespace of the ensemble, as in Tcl.
+        // current namespace, as in Tcl: the namespace of the ensemble
+        // for `create`, and the caller's for `configure`.
         const out = try it.alloc().dupe(Value, l);
         k = 1;
         while (k < out.len) : (k += 2) {
@@ -97,7 +106,7 @@ fn ensembleOption(it: *Interp, e: *Ensemble, o: []const u8, v: Value) Error!void
             const first = try it.str(words[0]);
             if (std.mem.startsWith(u8, first, "::")) continue;
             const w = try it.alloc().dupe(Value, words);
-            w[0] = .{ .str = if (e.ns.len == 0) try std.fmt.allocPrint(it.alloc(), "::{s}", .{first}) else try std.fmt.allocPrint(it.alloc(), "::{s}::{s}", .{ e.ns, first }) };
+            w[0] = .{ .str = if (it.ns.len == 0) try std.fmt.allocPrint(it.alloc(), "::{s}", .{first}) else try std.fmt.allocPrint(it.alloc(), "::{s}::{s}", .{ it.ns, first }) };
             out[k] = try value.newList(it.alloc(), w);
         }
         e.map = out;
@@ -110,11 +119,15 @@ fn ensembleOption(it: *Interp, e: *Ensemble, o: []const u8, v: Value) Error!void
         e.prefixes = try @import("expr.zig").truthy(it, v);
     } else if (eql(o, "-unknown")) {
         e.unknown = if ((try it.list(v)).len == 0) null else v;
-    } else if (eql(o, "-namespace")) {
-        const space = try resolve(it, try it.str(v));
-        if (space.len > 0 and !it.namespaces.contains(space)) return it.fail("namespace \"{s}\" not found", .{try it.str(v)});
-        e.ns = try it.internNs(space);
-    } else return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -map, -namespace, -parameters, -prefixes, -subcommands, or -unknown", .{o});
+    } else if (eql(o, "-namespace") and !creating) {
+        return it.failCode("TCL ENSEMBLE READ_ONLY", "option -namespace is read-only", .{});
+    } else return badEnsembleOption(it, o, creating);
+}
+
+fn badEnsembleOption(it: *Interp, o: []const u8, creating: bool) Error {
+    const code = try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP INDEX option {s}", .{o});
+    if (creating) return it.failCode(code, "bad option \"{s}\": must be -command, -map, -parameters, -prefixes, -subcommands, or -unknown", .{o});
+    return it.failCode(code, "bad option \"{s}\": must be -map, -namespace, -parameters, -prefixes, -subcommands, or -unknown", .{o});
 }
 
 fn ensembleOptionName(word: []const u8) []const u8 {
@@ -132,7 +145,7 @@ fn ensembleRead(it: *Interp, e: *Ensemble, o: []const u8) Error!Value {
     if (eql(o, "-prefixes")) return .{ .int = @intFromBool(e.prefixes) };
     if (eql(o, "-subcommands")) return value.newList(a, e.subs orelse &.{});
     if (eql(o, "-unknown")) return e.unknown orelse Value.empty;
-    return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -map, -namespace, -parameters, -prefixes, -subcommands, or -unknown", .{o});
+    return badEnsembleOption(it, o, false);
 }
 
 /// `namespace ensemble create`, `configure`, and `exists`.
@@ -163,7 +176,7 @@ fn ensemble(it: *Interp, args: []const Value) Error!Value {
         if (args.len == 3) return ensembleRead(it, e, ensembleOptionName(try it.str(args[2])));
         if (args.len % 2 != 0) return it.wrongArgs("namespace ensemble configure cmdname ?-option value ...?");
         var i: usize = 2;
-        while (i + 1 < args.len) : (i += 2) try ensembleOption(it, e, ensembleOptionName(try it.str(args[i])), args[i + 1]);
+        while (i + 1 < args.len) : (i += 2) try ensembleOption(it, e, ensembleOptionName(try it.str(args[i])), args[i + 1], false);
         it.epoch += 1;
         return Value.empty;
     }
@@ -178,7 +191,7 @@ fn ensemble(it: *Interp, args: []const Value) Error!Value {
         if (eql(o, "-command")) {
             name = try it.qualify(try it.str(args[i + 1]));
             name = std.mem.trimStart(u8, name, ":");
-        } else try ensembleOption(it, e, o, args[i + 1]);
+        } else try ensembleOption(it, e, o, args[i + 1], true);
     }
     if (name.len == 0) return it.fail("an ensemble of the global namespace needs -command", .{});
     const c = try a.create(interp.Command);
@@ -530,7 +543,7 @@ fn nsPath(it: *Interp, args: []const Value) Error!Value {
         const text = try it.str(w);
         const space = try resolve(it, text);
         if (space.len > 0 and !it.namespaces.contains(space)) {
-            return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP NAMESPACE {s}", .{text}), "namespace \"{s}\" not found in \"::{s}\"", .{ text, it.ns });
+            return notFound(it, text);
         }
         out.* = try it.internNs(space);
     }
@@ -572,7 +585,7 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (eql(sub, "inscope")) {
         if (args.len < 2) return it.wrongArgs("namespace inscope name arg ?arg...?");
         const space = try resolve(it, try it.str(args[0]));
-        if (it.namespaces.getKey(space) == null and space.len > 0) return it.fail("namespace \"{s}\" not found in \"::{s}\"", .{ try it.str(args[0]), it.ns });
+        if (it.namespaces.getKey(space) == null and space.len > 0) return notFound(it, try it.str(args[0]));
         var text: std.ArrayList(u8) = .empty;
         try text.appendSlice(a, try it.str(args[1]));
         for (args[2..]) |v| {
@@ -608,12 +621,13 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (args.len > 1) return it.wrongArgs("namespace parent ?name?");
         const space = if (args.len == 1) try resolve(it, try it.str(args[0])) else it.ns;
         if (space.len == 0) return Value.empty;
-        if (!it.namespaces.contains(space)) return it.fail("namespace \"{s}\" not found in \"::{s}\"", .{ try it.str(args[0]), it.ns });
+        if (!it.namespaces.contains(space)) return notFound(it, try it.str(args[0]));
         return display(it, qualifiers(space));
     }
     if (eql(sub, "children")) {
         if (args.len > 2) return it.wrongArgs("namespace children ?name? ?pattern?");
         const space = if (args.len >= 1) try resolve(it, try it.str(args[0])) else it.ns;
+        if (space.len > 0 and !it.namespaces.contains(space)) return notFound(it, try it.str(args[0]));
         var out: std.ArrayList(Value) = .empty;
         try cmds.chargeEntries(it, it.namespaces.count());
         for (it.namespaces.keys()) |k| {
@@ -630,9 +644,16 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         return value.wrapList(a, out.items);
     }
     if (eql(sub, "delete")) {
+        // Each name is checked before any namespace goes, as in Tcl.
+        for (args) |v| {
+            const text = try it.str(v);
+            const space = try resolve(it, text);
+            if (space.len == 0 or !it.namespaces.contains(space)) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP NAMESPACE {s}", .{text}), "unknown namespace \"{s}\" in namespace delete command", .{text});
+        }
         for (args) |v| {
             const space = try resolve(it, try it.str(v));
-            if (space.len == 0 or !it.namespaces.contains(space)) return it.fail("unknown namespace \"{s}\" in namespace delete command", .{try it.str(v)});
+            // An earlier name deleted this one as a child.
+            if (!it.namespaces.contains(space)) continue;
             const prefix = try std.fmt.allocPrint(a, "{s}::", .{space});
             // Each part below is a scan of a whole table.
             try cmds.chargeEntries(it, it.namespaces.count() +| it.commands.count() +| it.global.vars.items.len);
@@ -690,7 +711,8 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     }
     if (eql(sub, "origin")) {
         if (args.len != 1) return it.wrongArgs("namespace origin name");
-        const key = it.commandKey(try it.str(args[0])) orelse return it.fail("invalid command name \"{s}\"", .{try it.str(args[0])});
+        const text = try it.str(args[0]);
+        const key = it.commandKey(text) orelse return it.failCode(try it.str(try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "COMMAND" }, args[0] })), "invalid command name \"{s}\"", .{text});
         return display(it, it.commands.get(key).?.name);
     }
     if (eql(sub, "import")) {
@@ -714,7 +736,8 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             if (text.len == 0) return it.fail("empty import pattern", .{});
             const tail_pat = tail(text);
             if (tail_pat.len == 0) return it.fail("empty import pattern", .{});
-            const from = try resolve(it, qualifiers(text));
+            // `::name` imports from the global namespace.
+            const from = if (std.mem.startsWith(u8, text, "::") and qualifiers(text).len == 0) "" else try resolve(it, qualifiers(text));
             if (std.mem.indexOf(u8, text, "::") == null or (from.len > 0 and !it.namespaces.contains(from))) {
                 return it.failCode("TCL LOOKUP NAMESPACE", "unknown namespace in import pattern \"{s}\"", .{text});
             }
@@ -799,6 +822,7 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (eql(sub, "upvar")) {
         if (args.len < 1 or args.len % 2 != 1) return it.wrongArgs("namespace upvar ns ?otherVar myVar ...?");
         const space = try resolve(it, try it.str(args[0]));
+        if (space.len > 0 and !it.namespaces.contains(space)) return notFound(it, try it.str(args[0]));
         var i: usize = 1;
         while (i + 1 < args.len) : (i += 2) {
             const other = try it.str(args[i]);

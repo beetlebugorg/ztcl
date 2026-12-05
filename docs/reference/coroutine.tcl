@@ -18,7 +18,6 @@ command coroutine {
     returns {The value of the first `yield`, or the result of COMMAND when it ends with no `yield`.}
     see {yield yieldto coroinject coroprobe {info coroutine} tailcall}
     difference {The WebAssembly builds have no `coroutine` in this version: the error is "coroutine is not available on this target".}
-    difference {A NAME in a namespace that does not exist makes the namespace. Tcl 8.6 gives the error `can't create procedure "NAME": unknown namespace`.}
     argument NAME {
         type {command name}
         summary {The name of the command of the coroutine.}

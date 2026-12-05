@@ -17,8 +17,6 @@ command return {
     }
     returns {Nothing: it ends the proc with the return code.}
     see {proc error catch tailcall break continue}
-    difference {An option that is not one of the options of `return` is dropped. Tcl 8.6 keeps it in the options dictionary of `catch`.}
-    difference {`-options` with a value that is not a dictionary is not an error. Tcl 8.6 gives the error `bad -options value: expected dictionary but got "x"`.}
     argument VALUE {
         type string
         default {an empty string}

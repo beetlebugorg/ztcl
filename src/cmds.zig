@@ -136,10 +136,41 @@ fn cmdUnset(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         } else if (try trace.isConstant(it, s)) {
             if (complain) return it.failCode("TCL UNSET CONST", "can't unset \"{s}\": variable is a constant", .{s});
         } else if (!try it.unsetVar(s) and complain) {
-            return it.fail("can't unset \"{s}\": no such variable", .{s});
+            return unsetFail(it, s);
         }
     }
     return Value.empty;
+}
+
+/// The text of an `-errorcode` list of the words `words`.
+fn codeText(it: *Interp, words: []const []const u8) Error![]const u8 {
+    const vals = try it.alloc().alloc(Value, words.len);
+    for (words, vals) |w, *v| v.* = .{ .str = w };
+    return it.str(try value.newList(it.alloc(), vals));
+}
+
+/// The error of an `unset` that found nothing, with the message and the
+/// `-errorcode` of Tcl. A local name of a proc gives a code with no name.
+fn unsetFail(it: *Interp, full: []const u8) Error {
+    const name, const idx = Interp.splitName(full);
+    const local = it.frame != &it.global and it.frame.ns == null and std.mem.indexOf(u8, name, "::") == null;
+    const lookup = if (local) "TCL LOOKUP VARNAME" else try codeText(it, &.{ "TCL", "LOOKUP", "VARNAME", name });
+    if (idx) |at| if (try it.findVar(it.frame, name, false)) |cell| {
+        const arr = switch (cell.v) {
+            .arr => true,
+            .traced => |t| t.inner == .arr,
+            else => false,
+        };
+        const val = switch (cell.v) {
+            .val => true,
+            .traced => |t| t.inner == .val,
+            else => false,
+        };
+        if (arr) return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "ELEMENT", at }), "can't unset \"{s}\": no such element in array", .{full});
+        if (val) return it.failCode(lookup, "can't unset \"{s}\": variable isn't array", .{full});
+    };
+    if (local and idx == null) return it.failCode("TCL UNSET VARNAME", "can't unset \"{s}\": no such variable", .{full});
+    return it.failCode(lookup, "can't unset \"{s}\": no such variable", .{full});
 }
 
 pub fn cmdIncr(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -194,6 +225,9 @@ fn cmdGlobal(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (it.frame == &it.global) return Value.empty;
     for (argv[1..]) |v| {
         const name = try it.str(v);
+        const base = Interp.splitName(name)[0];
+        const space = stripNs(ns.qualifiers(base));
+        if (space.len > 0 and !it.namespaces.contains(space)) return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "VARNAME", base }), "can't access \"{s}\": parent namespace doesn't exist", .{name});
         const target = (try it.findVar(&it.global, name, true)).?;
         try it.linkVar(ns.tail(name), target);
     }
@@ -203,10 +237,10 @@ fn cmdGlobal(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// `variable name ?value? ...`: there is one namespace, so the name is
 /// a global variable.
 fn cmdVariable(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    if (argv.len < 2) return it.wrongArgs("variable ?name value...? name ?value?");
     var i: usize = 1;
     while (i < argv.len) : (i += 2) {
         const given = try it.str(argv[i]);
+        if (Interp.splitName(given)[1] != null) return it.failCode("TCL UPVAR LOCAL_ELEMENT", "can't define \"{s}\": name refers to an element in an array", .{given});
         // The variable of the current namespace is a global cell with
         // the full name.
         const name = try it.qualify(given);
@@ -229,11 +263,15 @@ fn cmdUpvar(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var i: usize = 1;
     var frame = it.frame.parent orelse it.frame;
     if (argv.len % 2 == 0) {
-        frame = try it.frameAt(try it.str(argv[1])) orelse
-            return it.fail("bad level \"{s}\"", .{try it.str(argv[1])});
+        frame = try it.frameAt(try it.str(argv[1])) orelse {
+            // A word that is not a level is a name, and the level is 1,
+            // which the global scope does not have.
+            if (it.frame == &it.global) return it.failCode("TCL LOOKUP LEVEL 1", "bad level \"1\"", .{});
+            return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "LEVEL", try it.str(argv[1]) }), "bad level \"{s}\"", .{try it.str(argv[1])});
+        };
         i = 2;
     } else if (it.frame == &it.global) {
-        return it.fail("bad level \"1\"", .{});
+        return it.failCode("TCL LOOKUP LEVEL 1", "bad level \"1\"", .{});
     }
     while (i + 1 < argv.len) : (i += 2) {
         const other = try it.str(argv[i]);
@@ -736,11 +774,14 @@ pub fn makeProc(it: *Interp, params_v: Value, body: Value) Error!*interp.Proc {
 fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len != 4) return it.wrongArgs("proc name args body");
     const a = it.alloc();
+    const given = try it.str(argv[1]);
+    const name = try it.qualify(given);
+    const space = ns.qualifiers(name);
+    if (space.len > 0 and !it.namespaces.contains(space)) return it.failCode("TCL VALUE COMMAND", "can't create procedure \"{s}\": unknown namespace", .{given});
     const p = try makeProc(it, argv[2], argv[3]);
     if (cmd) |c| try infoframe.procOrigin(it, p, c);
-    const name = try it.qualify(try it.str(argv[1]));
     // The proc runs in the namespace of its name.
-    p.ns = try it.internNs(ns.qualifiers(name));
+    p.ns = try it.internNs(space);
     const prev = it.commands.get(name);
     if (prev) |old| try trace.commandEvent(it, old, name, "", 2);
     const c = try a.create(interp.Command);
@@ -849,7 +890,7 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const new_given = try it.str(argv[2]);
     const new = if (new_given.len == 0) new_given else try it.qualify(new_given);
     const kv = it.commands.fetchRemove(old) orelse
-        return it.fail("can't {s} \"{s}\": command doesn't exist", .{ if (new.len == 0) "delete" else "rename", old });
+        return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "COMMAND", old }), "can't {s} \"{s}\": command doesn't exist", .{ if (new.len == 0) "delete" else "rename", old });
     it.epoch += 1;
     if (new.len == 0) {
         try trace.commandEvent(it, kv.value, old, "", 2);
@@ -873,11 +914,13 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (it.commands.contains(new)) {
         try it.commands.put(it.alloc(), kv.key, kv.value);
-        return it.fail("can't rename to \"{s}\": command already exists", .{new});
+        return it.failCode("TCL OPERATION RENAME TARGET_EXISTS", "can't rename to \"{s}\": command already exists", .{new});
     }
     const new_key = try it.alloc().dupe(u8, new);
     try it.commands.put(it.alloc(), new_key, kv.value);
     if (eql(kv.value.name, old)) kv.value.name = new_key;
+    // A proc runs in the namespace of its new name, as in Tcl.
+    if (kv.value.impl == .proc) kv.value.impl.proc.ns = try it.internNs(ns.qualifiers(new_key));
     try ns.renameImportKey(it, old, new_key);
     try trace.commandEvent(it, kv.value, old, new, 1);
     return Value.empty;
@@ -903,7 +946,15 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const opt = try it.str(argv[i]);
         if (opt.len == 0 or opt[0] != '-') break;
         if (eql(opt, "-options")) {
-            try pairs.appendSlice(it.alloc(), try it.list(argv[i + 1]));
+            const l = it.list(argv[i + 1]) catch |e| if (e == error.TclError) null else return e;
+            if (l == null or l.?.len % 2 != 0) {
+                // Tcl compiles `return -options X VALUE` and gives a
+                // shorter message there.
+                const text = try it.str(argv[i + 1]);
+                if (argv.len == 4) return it.failCode("TCL RESULT ILLEGAL_OPTIONS", "expected dict but got \"{s}\"", .{text});
+                return it.failCode("TCL RESULT ILLEGAL_OPTIONS", "bad -options value: expected dictionary but got \"{s}\"", .{text});
+            }
+            try pairs.appendSlice(it.alloc(), l.?);
         } else try pairs.appendSlice(it.alloc(), argv[i .. i + 2]);
     }
     // The options other than -code and -level, as a dict: a key keeps
@@ -954,7 +1005,10 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (level == 0) {
         // The code applies to the `return` command itself.
         return switch (code) {
-            .ok => it.result,
+            .ok => blk: {
+                it.ok_opts = extra.items;
+                break :blk it.result;
+            },
             .@"error" => error.TclError,
             .@"return" => blk: {
                 it.ret_code = .ok;
@@ -1018,6 +1072,8 @@ pub const Caught = struct {
     ret_level: u32 = 1,
     /// The other options of a caught `return`, as pairs.
     ret_opts: []const Value = &.{},
+    /// The other options of a `return` that ended with ok in the script.
+    ok_opts: []const Value = &.{},
     error_code: Value = .{ .str = "NONE" },
     error_info: Value = Value.empty,
     error_stack: Value = Value.empty,
@@ -1028,6 +1084,13 @@ pub const Caught = struct {
     /// The options dict: the third argument of `catch`.
     pub fn options(c: Caught, it: *Interp) Error!Value {
         if (c.code == 2 and c.ret_opts.len > 0) return c.returnOptions(it);
+        if (c.code == 0 and c.ok_opts.len > 0) {
+            const a = it.alloc();
+            var o: std.ArrayList(Value) = .empty;
+            try o.appendSlice(a, c.ok_opts);
+            try o.appendSlice(a, &.{ .{ .str = "-code" }, .{ .int = 0 }, .{ .str = "-level" }, .{ .int = 0 } });
+            return value.newList(a, o.items);
+        }
         var o: [14]Value = undefined;
         o[0] = .{ .str = "-code" };
         o[1] = .{ .int = if (c.code == 2) @backingInt(c.ret_code) else c.code };
@@ -1052,15 +1115,17 @@ pub const Caught = struct {
 
     /// The options dict of a caught `return` with options: its options
     /// in their order, then `-code` and `-level`. With `-code error` and
-    /// `-errorinfo`, Tcl also adds `-errorcode NONE` and `-errorline 1`
-    /// when they are absent.
+    /// `-errorinfo`, Tcl also adds `-errorline 1` when it is absent, and
+    /// with `-code error` `-errorcode NONE`.
     fn returnOptions(c: Caught, it: *Interp) Error!Value {
         const a = it.alloc();
         var o: std.ArrayList(Value) = .empty;
         try o.appendSlice(a, c.ret_opts);
         try o.appendSlice(a, &.{ .{ .str = "-code" }, .{ .int = @backingInt(c.ret_code) }, .{ .str = "-level" }, .{ .int = c.ret_level } });
-        if (c.ret_code == .@"error" and try hasKey(it, c.ret_opts, "-errorinfo")) {
+        if (c.ret_code == .@"error") {
             if (!try hasKey(it, c.ret_opts, "-errorcode")) try o.appendSlice(a, &.{ .{ .str = "-errorcode" }, .{ .str = "NONE" } });
+        }
+        if (c.ret_code == .@"error" and try hasKey(it, c.ret_opts, "-errorinfo")) {
             if (!try hasKey(it, c.ret_opts, "-errorline")) try o.appendSlice(a, &.{ .{ .str = "-errorline" }, .{ .int = 1 } });
         }
         return value.newList(a, o.items);
@@ -1097,7 +1162,11 @@ pub const Caught = struct {
     pub fn raise(c: Caught, it: *Interp) Error!Value {
         it.result = c.res;
         switch (c.code) {
-            0 => return c.res,
+            0 => {
+                // The options of a `return -level 0` go on to the caller.
+                it.ok_opts = c.ok_opts;
+                return c.res;
+            },
             1 => {
                 it.error_code = c.error_code;
                 try startInfo(it, c.error_info);
@@ -1141,9 +1210,12 @@ fn runCaughtBody(it: *Interp, script: Error!*interp.Script, argv: []const Value,
     const depth = coro.ownDepth(it);
     const frame = it.frame;
     var c: Caught = .{};
+    it.ok_opts = &.{};
     const r = if (script) |sc| it.evalBody(sc, argv, &.{}) else |e| e;
     if (r) |v| {
         c.res = v;
+        c.ok_opts = it.ok_opts;
+        it.ok_opts = &.{};
     } else |e| {
         c.code = switch (e) {
             error.OutOfMemory => return e,

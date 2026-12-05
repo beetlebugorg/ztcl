@@ -15,8 +15,6 @@ command variable {
     }
     returns {An empty string.}
     see {global upvar {namespace eval} {namespace upvar} set}
-    difference {With no NAME it is an error. Tcl 8.6 accepts it and does nothing.}
-    difference {A NAME of the form `name(key)` is not an error. Tcl 8.6 gives the error `can't define "name(key)": name refers to an element in an array`.}
     argument NAME {
         type {variable name}
         repeats
@@ -52,6 +50,6 @@ command variable {
         namespace eval cfg {variable arr; array set arr {k v}}
         set cfg::arr(k)
     } v
-    error {variable} {wrong # args: should be "variable ?name value...? name ?value?"} {TCL WRONGARGS}
+    example {variable} {} -note {With no NAME it does nothing.}
     error {proc pv2 {} {set l 1; variable l}; pv2} {variable "l" already exists} NONE
 }

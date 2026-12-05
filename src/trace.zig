@@ -515,6 +515,20 @@ fn opsList(it: *Interp, ops: u8) Error!Value {
     return value.wrapList(a, out.items);
 }
 
+/// The letters of `trace variable` for the operations `ops`, in the
+/// order of Tcl: r, w, u, a.
+fn oldLetters(it: *Interp, ops: u8) Error![]const u8 {
+    var buf: [4]u8 = undefined;
+    var n: usize = 0;
+    for ([_]struct { u8, u8 }{ .{ op_read, 'r' }, .{ op_write, 'w' }, .{ op_unset, 'u' }, .{ op_array, 'a' } }) |p| {
+        if (ops & p[0] != 0) {
+            buf[n] = p[1];
+            n += 1;
+        }
+    }
+    return it.alloc().dupe(u8, buf[0..n]);
+}
+
 fn varInfo(it: *Interp, name: []const u8, old_form: bool) Error!Value {
     const a = it.alloc();
     const target = try targetOf(it, name, false) orelse return Value.empty;
@@ -527,16 +541,15 @@ fn varInfo(it: *Interp, name: []const u8, old_form: bool) Error!Value {
             if (tr.elem == null or !eql(tr.elem.?, i)) continue;
         } else if (tr.elem != null) continue;
         if (tr.flag != null or tr.probe != null) continue;
-        if (old_form != (tr.old != null)) {
-            if (old_form) continue;
-        }
-        const ops: Value = if (old_form) .{ .str = tr.old.? } else try opsList(it, tr.ops);
+        // As in Tcl 8.6, `trace vinfo` shows each trace, also one from
+        // `trace add`, with the letters of its operations.
+        const ops: Value = if (old_form) .{ .str = try oldLetters(it, tr.ops) } else try opsList(it, tr.ops);
         try out.append(a, try value.newList(a, &.{ ops, tr.cmd }));
     }
     return value.wrapList(a, out.items);
 }
 
-fn varRemove(it: *Interp, name: []const u8, ops: u8, cmd: Value, old: bool) Error!void {
+fn varRemove(it: *Interp, name: []const u8, ops: u8, cmd: Value) Error!void {
     const target = try targetOf(it, name, false) orelse return;
     const cell = target.cell;
     const idx = target.idx;
@@ -545,7 +558,9 @@ fn varRemove(it: *Interp, name: []const u8, ops: u8, cmd: Value, old: bool) Erro
     const text = try it.str(cmd);
     try cmds.chargeEntries(it, t.list.items.len);
     for (t.list.items, 0..) |tr, k| {
-        if (tr.ops != ops or (tr.old != null) != old) continue;
+        // A trace matches by its operations and command, whichever form
+        // made it, as in Tcl.
+        if (tr.ops != ops) continue;
         if ((tr.elem == null) != (idx == null)) continue;
         if (idx) |i| if (!eql(tr.elem.?, i)) continue;
         if (!eql(try it.str(tr.cmd), text)) continue;
@@ -832,7 +847,7 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         },
         .vdelete => {
             if (argv.len != 5) return it.wrongArgs("trace vdelete name ops command");
-            try varRemove(it, try it.str(argv[2]), try parseOldOps(it, try it.str(argv[3])), argv[4], true);
+            try varRemove(it, try it.str(argv[2]), try parseOldOps(it, try it.str(argv[3])), argv[4]);
             return Value.empty;
         },
         .vinfo => {
@@ -894,7 +909,7 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const ops = try parseVarOps(it, argv[4]);
         if (op == .add) {
             try varAdd(it, name, ops, argv[5], null);
-        } else try varRemove(it, name, ops, argv[5], false);
+        } else try varRemove(it, name, ops, argv[5]);
         return Value.empty;
     }
     const ops = if (k == .command) try parseCmdOps(it, argv[4]) else try parseExecOps(it, argv[4]);

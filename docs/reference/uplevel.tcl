@@ -55,7 +55,7 @@ command uplevel {
         set s
     } ababab -note {A new loop command: the body runs in the scope of the caller.}
     error {uplevel} {wrong # args: should be "uplevel ?level? command ?arg ...?"} {TCL WRONGARGS}
-    error {uplevel 1 {set a}} {bad level "1"} NONE -note {At the global scope there is no caller.}
-    error {uplevel #5 {set a}} {bad level "#5"} NONE
+    error {uplevel 1 {set a}} {bad level "1"} {TCL LOOKUP LEVEL 1} -note {At the global scope there is no caller.}
+    error {uplevel #5 {set a}} {bad level "#5"} {TCL LOOKUP LEVEL #5}
     error {uplevel x} {invalid command name "x"} {TCL LOOKUP COMMAND x} -note {x is not a level, so it is the script.}
 }

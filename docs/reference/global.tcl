@@ -15,7 +15,6 @@ command global {
     }
     returns {An empty string.}
     see {upvar variable {namespace upvar} set}
-    difference {A VARNAME of the form `name(key)`, or with a namespace that does not exist, is not an error. Tcl 8.6 gives an error for both.}
     argument VARNAME {
         type {variable name}
         repeats

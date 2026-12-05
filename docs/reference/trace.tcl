@@ -281,7 +281,6 @@ command trace {
         description {The old form of `trace info variable`, in Tcl 8.6 only. Each element is a pair of the OPS letters and the PREFIX. It lists only the traces of `trace variable`.}
         returns {A list of pairs of OPS letters and PREFIX.}
         see {{trace variable} {trace info}}
-        difference {A trace of `trace add variable` is not in the list. Tcl 8.6 lists it too, with letters for its OPS.}
         argument NAME {
             type {variable name}
             summary {The variable.}

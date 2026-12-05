@@ -390,6 +390,8 @@ fn cmdCoroutine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const a = it.alloc();
     const given = try it.str(argv[1]);
     const name = try it.qualify(given);
+    const space = @import("ns.zig").qualifiers(name);
+    if (space.len > 0 and !it.namespaces.contains(space)) return it.failCode("TCL LOOKUP NAMESPACE", "can't create procedure \"{s}\": unknown namespace", .{given});
     // A new coroutine replaces a command of the same name.
     if (it.commands.fetchRemove(name)) |old| {
         it.epoch += 1;
@@ -483,8 +485,10 @@ fn suspendHere(it: *Interp, c: *Coro) Error!Value {
             c.probe_err = e;
         }
     }
-    while (c.plain_injected.pop()) |words| _ = try it.callWords(words);
     var v = c.transfer;
+    // As in Tcl 8.6, the result of the last injected command to run is
+    // the result of the yield, in place of the value of the resume.
+    while (c.plain_injected.pop()) |words| v = try it.callWords(words);
     while (c.injected.pop()) |words| {
         const w = try it.alloc().alloc(Value, words.len + 2);
         @memcpy(w[0..words.len], words);

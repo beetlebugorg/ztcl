@@ -858,6 +858,10 @@ pub const Interp = struct {
     /// more, as pairs in their order: `catch` puts them in its options
     /// dict before `-code` and `-level`.
     ret_opts: []const Value = &.{},
+    /// The other options of a `return` that ended with the code ok:
+    /// `-level 0`, or the end of a proc. A `catch` that ends with ok
+    /// shows them, as in Tcl.
+    ok_opts: []const Value = &.{},
     /// The code of error.TclCustom: a return code above 4.
     custom_code: u32 = 5,
     /// The line of the command that failed last.
@@ -3542,6 +3546,7 @@ pub const Interp = struct {
                 }
                 const code = it.ret_code;
                 it.ret_code = .ok;
+                if (code == .ok) it.ok_opts = it.ret_opts;
                 it.ret_opts = &.{};
                 return switch (code) {
                     .ok => it.result,
@@ -3837,6 +3842,7 @@ pub const Interp = struct {
 
     /// Makes `name` in the current frame a link to `target`.
     pub fn linkVar(it: *Interp, name: []const u8, target: *Var) Error!void {
+        if (splitName(name)[1] != null) return it.failCode("TCL UPVAR LOCAL_ELEMENT", "bad variable name \"{s}\": can't create a scalar variable that looks like an array element", .{name});
         // A `namespace eval` has no variables of its own: its names are
         // the variables of the namespace. So a link that `upvar`,
         // `namespace upvar`, or `global` makes there is a variable of the
@@ -4105,16 +4111,22 @@ pub const Interp = struct {
         return c;
     }
 
+    /// The error of a level word that names no frame.
+    fn badLevel(it: *Interp, spec: []const u8) Error {
+        const code = try value.newList(it.alloc(), &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "LEVEL" }, .{ .str = spec } });
+        return it.failCode(try it.str(code), "bad level \"{s}\"", .{spec});
+    }
+
     /// The frame at a level word of `uplevel` and `upvar` ("1", "#0").
     /// Returns null when the word is not a level.
     pub fn frameAt(it: *Interp, spec: []const u8) Error!?*Frame {
         var target: u32 = undefined;
         if (spec.len > 0 and spec[0] == '#') {
-            target = std.fmt.parseInt(u32, spec[1..], 10) catch return it.fail("bad level \"{s}\"", .{spec});
-            if (target > it.frame.level) return it.fail("bad level \"{s}\"", .{spec});
+            target = std.fmt.parseInt(u32, spec[1..], 10) catch return it.badLevel(spec);
+            if (target > it.frame.level) return it.badLevel(spec);
         } else if (spec.len > 0 and std.ascii.isDigit(spec[0])) {
-            const up = std.fmt.parseInt(u32, spec, 10) catch return it.fail("bad level \"{s}\"", .{spec});
-            if (up > it.frame.level) return it.fail("bad level \"{s}\"", .{spec});
+            const up = std.fmt.parseInt(u32, spec, 10) catch return it.badLevel(spec);
+            if (up > it.frame.level) return it.badLevel(spec);
             target = it.frame.level - up;
         } else return null;
         var f = it.frame;

@@ -17,7 +17,6 @@ command proc {
     }
     returns {An empty string.}
     see {apply return rename uplevel upvar {info args} {info body}}
-    difference {A NAME in a namespace that does not exist makes the namespace. Tcl 8.6 gives the error `can't create procedure "NAME": unknown namespace`.}
     argument NAME {
         type {command name}
         summary {The name of the new command, with `::` for a namespace.}

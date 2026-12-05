@@ -43,6 +43,8 @@ proc tt_note {kind {why {}} {name {}} {detail {}}} {
 
 # The commands that a child interpreter also gets.
 set tt_script {
+# A proc needs its namespace, as in Tcl.
+namespace eval tcltest {}
 array set tt_cons {
     unix 1 unixOnly 1 notRoot 1 tcl 1 wideIs64bit 1 longIs64bit 1
     ieeeFloatingPoint 1 eformat 1 emptyTest 0 knownBug 0 nonPortable 0

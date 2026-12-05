@@ -37,10 +37,10 @@ command unset {
         array names ar
     } 2
     example {unset} {}
-    error {unset nope} {can't unset "nope": no such variable} NONE
-    error {unset ar(9)} {can't unset "ar(9)": no such variable} NONE
-    error {set p 1; unset p nope} {can't unset "nope": no such variable} NONE -note {p is gone before the error.}
-    error {unset -bogus} {can't unset "-bogus": no such variable} NONE -note {A word that is not an option is a name.}
+    error {unset nope} {can't unset "nope": no such variable} {TCL LOOKUP VARNAME nope}
+    error {unset ar(9)} {can't unset "ar(9)": no such element in array} {TCL LOOKUP ELEMENT 9}
+    error {set p 1; unset p nope} {can't unset "nope": no such variable} {TCL LOOKUP VARNAME nope} -note {p is gone before the error.}
+    error {unset -bogus} {can't unset "-bogus": no such variable} {TCL LOOKUP VARNAME -bogus} -note {A word that is not an option is a name.}
 
     option -nocomplain {
         type flag
@@ -68,6 +68,6 @@ command unset {
             unset -- -x
             info exists -x
         } 0
-        error {unset -- nope} {can't unset "nope": no such variable} NONE
+        error {unset -- nope} {can't unset "nope": no such variable} {TCL LOOKUP VARNAME nope}
     }
 }

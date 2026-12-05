@@ -102,7 +102,7 @@ command namespace {
         } ::a::b
         example {namespace children :: a*} ::a
         example {namespace children ::a::b} {}
-        example {namespace children nope} {}
+        error {namespace children nope} {namespace "nope" not found in "::"} {TCL LOOKUP NAMESPACE nope}
         error {namespace children a b c} {wrong # args: should be "namespace children ?name? ?pattern?"} {TCL WRONGARGS}
     }
 
@@ -125,7 +125,7 @@ command namespace {
         example {namespace parent a} ::
         example {namespace parent} {}
         example {namespace eval a::b {namespace parent}} ::a
-        error {namespace parent nope} {namespace "nope" not found in "::"} NONE
+        error {namespace parent nope} {namespace "nope" not found in "::"} {TCL LOOKUP NAMESPACE nope}
         error {namespace parent a b} {wrong # args: should be "namespace parent ?name?"} {TCL WRONGARGS}
     }
 
@@ -152,7 +152,6 @@ command namespace {
         synopsis {namespace delete ?NS ...?}
         summary {Removes namespaces with their commands, variables, and namespaces.}
         description {Removes each NS, with each command, variable, and namespace in it. With no NS it does nothing. A NS that does not exist is an error, and the namespaces before it in the call are already gone.}
-        difference {Tcl 8.6 checks each NS before it removes one, so a NS that does not exist leaves each namespace of the call.}
         returns {An empty string.}
         see {{namespace eval} {namespace exists}}
         argument NS {
@@ -172,7 +171,7 @@ command namespace {
             namespace exists d4::in
         } 0 -note {The namespaces in d4 go with it.}
         example {namespace delete} {}
-        error {namespace delete nope} {unknown namespace "nope" in namespace delete command} NONE
+        error {namespace delete nope} {unknown namespace "nope" in namespace delete command} {TCL LOOKUP NAMESPACE nope}
     }
 
     subcommand export {
@@ -281,9 +280,6 @@ command namespace {
         }
         returns {The name of the ensemble for `create`, the options or a value for `configure`, and 1 or 0 for `exists`.}
         see {{namespace export} {namespace eval}}
-        difference {`configure` can set `-namespace`. Tcl 8.6 gives the error `option -namespace is read-only`.}
-        difference {The handler of `-unknown` gets the name of the ensemble as the call wrote it. Tcl 8.6 gives it the full name.}
-        difference {A target of `-map` with no `::` is looked up in the namespace of the ensemble. Tcl 8.6 looks it up in the global namespace. Give each target its full name for the same result in both.}
         example {
             namespace eval jot {proc add {} {return added}; proc list2 {} {return l}; namespace export add list2; namespace ensemble create}
             jot add
@@ -297,7 +293,7 @@ command namespace {
         error {jot} {wrong # args: should be "jot subcommand ?arg ...?"} {TCL WRONGARGS}
         error {namespace ensemble bogus} {bad subcommand "bogus": must be configure, create, or exists} {TCL LOOKUP INDEX subcommand}
         error {namespace ensemble configure nope} {"nope" is not an ensemble command} {TCL LOOKUP ENSEMBLE nope}
-        error {namespace ensemble configure jot -bogus} {bad option "-bogus": must be -map, -namespace, -parameters, -prefixes, -subcommands, or -unknown} {TCL LOOKUP INDEX option}
+        error {namespace ensemble configure jot -bogus} {bad option "-bogus": must be -map, -namespace, -parameters, -prefixes, -subcommands, or -unknown} {TCL LOOKUP INDEX option -bogus}
         error {namespace ensemble exists} {wrong # args: should be "namespace ensemble exists cmdname"} {TCL WRONGARGS}
         option -command {
             value NAME
@@ -309,7 +305,7 @@ command namespace {
                 namespace eval e2 {proc a {} {return A}; namespace ensemble create -command ::e2cmd -subcommands a}
                 e2cmd a
             } A
-            error {namespace ensemble create -bogus x} {bad option "-bogus": must be -map, -namespace, -parameters, -prefixes, -subcommands, or -unknown} {TCL LOOKUP INDEX option}
+            error {namespace ensemble create -bogus x} {bad option "-bogus": must be -command, -map, -parameters, -prefixes, -subcommands, or -unknown} {TCL LOOKUP INDEX option -bogus}
         }
         option -subcommands {
             value LIST
@@ -326,7 +322,7 @@ command namespace {
             value DICT
             type dict
             summary {Maps each subcommand name to a command prefix.}
-            description {Each key of DICT is a subcommand, and its value is the command prefix that it calls, with the other words of the call after it. With `-map` and no `-subcommands`, the subcommands are the keys of DICT.}
+            description {Each key of DICT is a subcommand, and its value is the command prefix that it calls, with the other words of the call after it. With `-map` and no `-subcommands`, the subcommands are the keys of DICT. A command name with no `::` gets the namespace that is current at the `create` or `configure`.}
             example {
                 namespace eval e3 {proc x {} {return X}; namespace ensemble create -map {y ::e3::x}}
                 e3 y
@@ -378,13 +374,13 @@ command namespace {
         option -namespace {
             value NS
             type {namespace name}
-            summary {The namespace of the ensemble.}
-            description {Gives the namespace that the ensemble belongs to, the current namespace of `create`. With `configure` and a value, it sets the namespace, and the namespace must exist.}
+            summary {The namespace of the ensemble, for configure only.}
+            description {Gives the namespace that the ensemble belongs to: the current namespace of `create`. The option is read-only, and `create` does not take it.}
             example {
                 namespace eval e7 {namespace export a; proc a {} {return a}; namespace ensemble create}
                 namespace ensemble configure e7 -namespace
             } ::e7
-            error {namespace ensemble configure e7 -namespace ::nope} {namespace "::nope" not found} NONE
+            error {namespace ensemble configure e7 -namespace ::} {option -namespace is read-only} {TCL ENSEMBLE READ_ONLY}
         }
     }
 
@@ -472,7 +468,7 @@ command namespace {
         } ::m::add
         example {namespace eval imp {namespace which add}} ::imp::add -note {which gives the name of the import itself.}
         example {namespace origin set} ::set
-        error {namespace origin nosuch} {invalid command name "nosuch"} NONE
+        error {namespace origin nosuch} {invalid command name "nosuch"} {TCL LOOKUP COMMAND nosuch}
         error {namespace origin} {wrong # args: should be "namespace origin name"} {TCL WRONGARGS}
     }
 
@@ -564,7 +560,7 @@ command namespace {
             namespace inscope ::cb {set n}
         } 2
         example {namespace inscope ::cb {list a} {b c} d} {a {b c} d}
-        error {namespace inscope nope {set x}} {namespace "nope" not found in "::"} NONE
+        error {namespace inscope nope {set x}} {namespace "nope" not found in "::"} {TCL LOOKUP NAMESPACE nope}
         error {namespace inscope} {wrong # args: should be "namespace inscope name arg ?arg...?"} {TCL WRONGARGS}
     }
 
@@ -574,7 +570,6 @@ command namespace {
         description {For each pair, makes the local name MYVAR a link to the variable OTHERVAR of the namespace NS, as `upvar` does for a caller. A read or a write of MYVAR reads or writes the variable of NS. The variable need not exist yet.}
         returns {An empty string.}
         see {upvar variable global}
-        difference {A NS that does not exist is not an error. Tcl 8.6 gives the error `namespace "NS" not found in "::"`.}
         argument NS {
             type {namespace name}
             summary {The namespace of the variables.}

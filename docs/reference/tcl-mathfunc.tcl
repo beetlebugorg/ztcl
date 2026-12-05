@@ -30,7 +30,7 @@ command tcl::mathfunc {
     example {expr {isqrt(17)}} 4
     example {tcl::mathfunc::sqrt 16} 4.0 -note {The command of a function is a command like any other.}
     example {proc tcl::mathfunc::twice {x} {expr {$x * 2}}; expr {twice(21)}} 42 -note {A proc in tcl::mathfunc adds a function to expr.}
-    example {namespace eval ::shapes { proc tcl::mathfunc::cube {x} {expr {$x ** 3}}; expr {cube(2)} }} 8 -note {A function of the namespace ::shapes::tcl::mathfunc.}
+    example {namespace eval ::shapes { namespace eval tcl::mathfunc {}; proc tcl::mathfunc::cube {x} {expr {$x ** 3}}; expr {cube(2)} }} 8 -note {A function of the namespace ::shapes::tcl::mathfunc.}
     example {expr {trunc(-2.5)}} -2.0 -tcl 9.1
     example {expr {int(1e20)}} 100000000000000000000 -tcl 9.1
     example {expr {int(1e20)}} 7766279631452241920 -tcl 8.6
