@@ -634,6 +634,7 @@ does: Links a local name to a variable of a caller.
 == variable
 syn: variable ?NAME VALUE ...? NAME ?VALUE?
 does: Makes variables of a namespace, and links them into a proc.
+ex: variable => 
 == apply
 syn: apply LAMBDA ?ARG ...?
 does: Runs a lambda: a list of argument names and a body, with no command name.
