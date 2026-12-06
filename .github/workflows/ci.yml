@@ -137,14 +137,15 @@ jobs:
           git diff --name-only "$base" HEAD || true
           ./dev check plan -base "$base" $main -github "$GITHUB_OUTPUT"
 
-  # The build of Linux x64: one job for each config of the plan, such as
-  # debug or ReleaseSafe. It compiles the steps of the plan with the step
+  # The build of Linux x64: one job for each group of configs of the plan,
+  # such as native (the Debug builds) or release (ReleaseSafe and
+  # ReleaseFast). It compiles the steps of the plan with the step
   # compile of build.zig, which runs no test, and uploads its Zig cache.
   # A push to main saves the cache with the hash of the build inputs: a
   # pull request with the same inputs restores it and compiles nothing.
   # Another pull request starts from the newest cache of main.
   build-linux:
-    name: Build (Linux, ${{ matrix.config }})
+    name: Build (Linux, ${{ matrix.group }})
     needs: plan
     if: needs.plan.outputs.build_linux != '[]'
     runs-on: ubuntu-latest
@@ -161,9 +162,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .zig-cache
-          key: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ matrix.config }}-${{ needs.plan.outputs.inputs }}
-          restore-keys: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ matrix.config }}-
-      # A restored cache keeps the files of each older build. Past 6 GB
+          key: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ matrix.group }}-${{ needs.plan.outputs.inputs }}
+          restore-keys: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ matrix.group }}-
+      # A restored cache keeps the files of each older build. Past 12 GB
       # the build starts with no cache, so the cache does not grow with
       # no end.
       - name: Compile
@@ -171,18 +172,23 @@ jobs:
         env:
           ARGS: ${{ matrix.args }}
         run: |
-          if [ "$(du -sm .zig-cache | cut -f1)" -gt 6000 ]; then
-            echo "The cache has more than 6 GB: the build starts with no cache."
+          if [ "$(du -sm .zig-cache | cut -f1)" -gt 12000 ]; then
+            echo "The cache has more than 12 GB: the build starts with no cache."
             rm -rf .zig-cache && mkdir .zig-cache
           fi
-          zig build $ARGS -p "$RUNNER_TEMP/out" --summary line
+          # One zig build for each config of the group, in one cache.
+          IFS=';' read -ra builds <<< "$ARGS"
+          for a in "${builds[@]}"; do
+            echo "zig build $a"
+            zig build $a -p "$RUNNER_TEMP/out" --summary line
+          done
       - name: Pack the Zig cache
         run: |
           tar -C .zig-cache -cf - . | zstd -T0 -3 -q > "$RUNNER_TEMP/zc.tar.zst"
           ls -l "$RUNNER_TEMP/zc.tar.zst"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: zc-linux-${{ matrix.config }}
+          name: zc-linux-${{ matrix.group }}
           path: ${{ runner.temp }}/zc.tar.zst
           retention-days: 1
           compression-level: 0
@@ -190,11 +196,11 @@ jobs:
         if: steps.c.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
         with:
           path: .zig-cache
-          key: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ matrix.config }}-${{ needs.plan.outputs.inputs }}
+          key: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ matrix.group }}-${{ needs.plan.outputs.inputs }}
 
   # The build of arm64 macOS, in the same way.
   build-macos:
-    name: Build (macOS, ${{ matrix.config }})
+    name: Build (macOS, ${{ matrix.group }})
     needs: plan
     if: needs.plan.outputs.build_macos != '[]'
     runs-on: macos-latest
@@ -211,25 +217,30 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .zig-cache
-          key: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ matrix.config }}-${{ needs.plan.outputs.inputs }}
-          restore-keys: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ matrix.config }}-
+          key: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ matrix.group }}-${{ needs.plan.outputs.inputs }}
+          restore-keys: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ matrix.group }}-
       - name: Compile
         if: steps.c.outputs.cache-hit != 'true'
         env:
           ARGS: ${{ matrix.args }}
         run: |
-          if [ "$(du -sm .zig-cache | cut -f1)" -gt 6000 ]; then
-            echo "The cache has more than 6 GB: the build starts with no cache."
+          if [ "$(du -sm .zig-cache | cut -f1)" -gt 12000 ]; then
+            echo "The cache has more than 12 GB: the build starts with no cache."
             rm -rf .zig-cache && mkdir .zig-cache
           fi
-          zig build $ARGS -p "$RUNNER_TEMP/out" --summary line
+          # One zig build for each config of the group, in one cache.
+          IFS=';' read -ra builds <<< "$ARGS"
+          for a in "${builds[@]}"; do
+            echo "zig build $a"
+            zig build $a -p "$RUNNER_TEMP/out" --summary line
+          done
       - name: Pack the Zig cache
         run: |
           tar -C .zig-cache -cf - . | zstd -T0 -3 -q > "$RUNNER_TEMP/zc.tar.zst"
           ls -l "$RUNNER_TEMP/zc.tar.zst"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: zc-macos-${{ matrix.config }}
+          name: zc-macos-${{ matrix.group }}
           path: ${{ runner.temp }}/zc.tar.zst
           retention-days: 1
           compression-level: 0
@@ -237,7 +248,7 @@ jobs:
         if: steps.c.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
         with:
           path: .zig-cache
-          key: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ matrix.config }}-${{ needs.plan.outputs.inputs }}
+          key: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ matrix.group }}-${{ needs.plan.outputs.inputs }}
 
   # The module map of src/ (docs/dev/architecture.md): a report of the
   # imports, the cycles, and the layering breaks. The job is a report:
@@ -351,6 +362,9 @@ jobs:
   # The checks of the runner as a program: its command line, AOT code,
   # the boot images, the PDF output, the examples of the pages, and the
   # Markdown reader.
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   cli:
     name: Runner checks (ubuntu-latest)
     needs: [plan, build-linux]
@@ -435,6 +449,9 @@ jobs:
 
   # The fuzzers and the test sets of the parts that have them. Each step
   # runs when a file that its program reaches changed.
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   fuzz:
     name: Fuzzers and TLS (ubuntu-latest)
     needs: [plan, build-linux]
@@ -489,6 +506,9 @@ jobs:
   # build.zig.zon, and the smoke test of the module (ztcl#1247). The
   # check needs a new package cache, so it compiles on its own, and only
   # when the package or its build changes.
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   sqlite:
     name: SQLite package (ubuntu-latest)
     needs: [plan, build-linux]
@@ -508,6 +528,9 @@ jobs:
   # reference: about 10,000 runs of the runner, each in its own process.
   # Two jobs run four parts each at the same time (`--shard I/8` of
   # tools/doc-examples.tcl), so the 8 parts run each example once.
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   doc-examples:
     name: Doc examples ${{ matrix.part }}
     needs: [plan, build-linux]
@@ -543,6 +566,9 @@ jobs:
   # The checks of the pages against the runner: the command reference,
   # the help texts, the pictures of the panel, and the coverage of the
   # pages. A change of the runner or of the pages runs them.
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   docs:
     name: Docs against the runner
     needs: [plan, build-linux]
@@ -573,6 +599,9 @@ jobs:
   # The website: a pull request that changes the pages or the code of the
   # WebAssembly libraries builds the site, so a broken page shows before
   # the merge. The Docs workflow deploys it from main.
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   site:
     name: Site
     needs: [plan, build-linux]
@@ -603,6 +632,9 @@ jobs:
 
   # C packages: the build with -Dcext, its unit tests, and the test
   # packages of tests/cext, each one compared with tclsh.
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   cext:
     name: C packages (Linux)
     needs: [plan, build-linux]
@@ -642,6 +674,9 @@ jobs:
   # The checks of the cext job on macOS, with the Tcl 8.6 of Homebrew:
   # the loader of dyld, its text of a failed load, and the BSD tools of
   # the scripts (ztcl#1445).
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   cext-macos:
     name: C packages (macOS)
     needs: [plan, build-macos]
@@ -669,6 +704,9 @@ jobs:
   # C packages in WebAssembly: the test packages of tests/cext built for
   # wasm32-wasi and run on ztcl-host.wasm in Node.js, each one compared
   # with tclsh.
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   cext-wasm:
     name: C packages (WebAssembly)
     needs: [plan, build-linux]
@@ -699,6 +737,9 @@ jobs:
   # ztcl build: each runtime of `zig build runtimes`, and a binary for
   # each target with a payload. Linux builds each other target and runs
   # the arm64 binary under qemu.
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   build-native:
     name: ztcl build (ubuntu-latest)
     needs: [plan, build-linux]
@@ -745,6 +786,9 @@ jobs:
   # the NDK of the runner image. The job checks the alignment of 16 KiB
   # and the loader of bionic, which the ELF linker of Zig gets wrong. It
   # is a build for another target, so it compiles on its own.
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   android:
     name: Android cross-build (Linux)
     needs: plan
@@ -853,6 +897,9 @@ jobs:
   # differential test, and the fuzzer for a bounded time. This job is the
   # only job of arm64 Linux, so it compiles for itself, on the cache of
   # main for the same build inputs.
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   jit-arm64-linux:
     name: JIT (ubuntu-24.04-arm)
     needs: plan
@@ -976,6 +1023,9 @@ jobs:
           awk '$1 == "total" { found = 1; ok = ($3 >= 19241) } END { exit !(found && ok) }' suite-off.txt
 
   # The WebAssembly checks are three jobs that run at the same time.
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   wasm:
     name: WebAssembly
     needs: [plan, build-linux]
@@ -1012,6 +1062,8 @@ jobs:
       - run: node tools/wasm-threads.mjs browser
         env:
           CHROME: /usr/bin/google-chrome
+      - uses: ./.github/actions/compile-report
+        if: always()
 
   wasm-aot:
     name: WebAssembly, compiled procs
@@ -1038,6 +1090,8 @@ jobs:
           node tools/wasm-aot.mjs --quiet --gc-stress 7 tests/jit/*.tcl tests/mem/*.tcl
           node tools/wasm-aot-suite.mjs
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/wasm-aot-fuzz.tcl -n 100 -k 2
+      - uses: ./.github/actions/compile-report
+        if: always()
 
   wasm-point:
     name: WebAssembly, point procs
@@ -1066,6 +1120,9 @@ jobs:
 
   # The same checks on macOS arm64, where the native build links the
   # libm of libSystem (ztcl#1444).
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   wasm-point-macos:
     name: WebAssembly, point procs (macOS)
     needs: [plan, build-macos]
@@ -1086,6 +1143,8 @@ jobs:
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/point-wasm-diff.tcl
           zig build point-wasm-fuzz -- --count 300
           node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
+      - uses: ./.github/actions/compile-report
+        if: always()
 
   wasi:
     name: WASI
@@ -1149,6 +1208,9 @@ jobs:
   # A string, a list, a dict, and a byte array of many megabytes, each
   # built by small steps: a cost that grows with the square of the size
   # fails the 10 s limit of each script by far.
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   size-cliffs:
     name: Size cliffs
     needs: [plan, build-linux]
@@ -1167,6 +1229,9 @@ jobs:
   # (docs/modules/wasm-device.md): each crate builds, and its module
   # gives the output of the guide with the fake host. The modules are an
   # artifact, for a run on a phone.
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   device-examples:
     name: Device examples
     needs: [plan, build-linux]
@@ -1189,6 +1254,9 @@ jobs:
 
   # The wasm engine of ztcl::wasm (docs/dev/wasm-engine.md): the spec
   # tests of WebAssembly 2.0 and the WASI programs of tests/wasm.
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   wasm-engine:
     name: wasm engine
     needs: [plan, build-linux]
@@ -1232,6 +1300,9 @@ jobs:
   # The scheduled run: all 152 files with the suite runner, without and
   # with the JIT. tools/suite-check.tcl fails the job when the pass count
   # of a file drops below docs/dev/suite-counts.tsv.
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   suite-full:
     name: Tcl 8.6.16 suite, all files
     needs: [plan, build-linux]
@@ -1267,6 +1338,9 @@ jobs:
   # The scheduled run of the 37 core files of Tcl 9.1.0 with --tcl 9.1,
   # without and with the JIT. tools/suite-check.tcl fails the job when the
   # pass count of a file drops below docs/dev/suite-counts-9.tsv.
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   suite-9:
     name: Tcl 9.1.0 suite
     needs: [plan, build-linux]
@@ -1301,6 +1375,9 @@ jobs:
   # The full run on the other systems: the unit tests and the checks of
   # the runner that apply there. Each system has only this job and
   # build-native-full in a full run, so each job compiles for itself.
+      - uses: ./.github/actions/compile-report
+        if: always()
+
   test-full:
     name: Test (${{ matrix.os }})
     needs: plan
