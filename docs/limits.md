@@ -36,6 +36,17 @@ sum.tcl:2: compute limit reached
 
 A sort of a list of 100,000 elements uses about 28,000 units, most of them for the data.
 
+Try it here. The loop below has no end, and the compute limit stops it. The gauge shows the compute units as they count. Change the limit and the loop runs again. The gauge runs in the same interpreter as the loop, so its count includes the work of the gauge.
+
+<!-- live -->
+```tcl
+# A loop with no end: the compute limit stops it.
+set laps 0
+while 1 {
+    incr laps
+}
+```
+
 ## The memory limit
 
 The heap of an interpreter and its children never goes above twice the memory limit. One command can go over the limit by at most the limit itself. A large request stops before the allocation.

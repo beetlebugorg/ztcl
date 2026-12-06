@@ -1291,10 +1291,14 @@ export class WorkerInterp {
     this.worker.onmessage = ({ data }) => {
       const p = this.pending.get(data.id);
       if (!p) return;
+      // The text of a `puts` of the script that runs now.
+      if (data.chunk != null) {
+        if (this.onOutput) this.onOutput(data.chunk);
+        return;
+      }
       this.pending.delete(data.id);
       if (data.error) p.reject(new Error(data.error));
       else {
-        if (data.output && this.onOutput) this.onOutput(data.output);
         if (p.call) {
           if (data.ok) p.resolve(data.result);
           else p.reject(new TclError(data.result, data.code, data.info));
