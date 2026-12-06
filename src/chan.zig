@@ -1818,13 +1818,17 @@ fn cmdFcopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var command: ?Value = null;
     var i: usize = 3;
     while (i + 1 < argv.len) : (i += 2) {
+        // A unique start of an option names it, as in Tcl: -s is -size.
         const o = try it.str(argv[i]);
-        if (eql(o, "-size")) {
+        const size = std.mem.startsWith(u8, "-size", o);
+        const cmd = std.mem.startsWith(u8, "-command", o);
+        if (size and cmd) return it.failWord("TCL LOOKUP INDEX option", o, "ambiguous option \"{s}\": must be -size or -command", .{o});
+        if (size) {
             const n = try it.int(argv[i + 1]);
             if (n >= 0) limit = @intCast(n);
-        } else if (eql(o, "-command")) {
+        } else if (cmd) {
             command = argv[i + 1];
-        } else return it.fail("bad option \"{s}\": must be -size or -command", .{o});
+        } else return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -size or -command", .{o});
     }
     if (command) |cb| {
         // A background copy: each step copies the data that is ready

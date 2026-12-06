@@ -1,0 +1,1 @@
+- **`fcopy` and `chan copy` take a unique start of an option** (#1645). `-s` is `-size` and `-c` is `-command`, as in tclsh. A bad or ambiguous option has the error code `TCL LOOKUP INDEX option`.
