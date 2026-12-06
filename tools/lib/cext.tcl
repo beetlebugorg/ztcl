@@ -114,10 +114,7 @@ proc cext::native {n out extra} {
 # Writes the script of a package with the line that sets dir, in front.
 proc cext::script {n out} {
     variable root
-    set f [open $out/$n.tcl w]
-    puts $f "set dir $out"
-    puts -nonewline $f [run::read $root/tests/cext/$n.tcl]
-    close $f
+    cext::write $out/$n.tcl "set dir $out\n[run::read $root/tests/cext/$n.tcl]"
 }
 
 # Runs a command and writes its output and its error to one file. The
@@ -159,9 +156,7 @@ proc cext::darwinFix {file} {
     set text [run::read $file]
     regsub -all -line {^([0-9]+):dlopen\(([^,]*), 0x[0-9a-f]+\): tried: .*\(no such file\).*$} $text \
         {\1:couldn't load file "\2": \2: cannot open shared object file: No such file or directory} text
-    set f [open $file w]
-    puts -nonewline $f $text
-    close $f
+    cext::write $file $text
 }
 
 # Compares the output of tclsh with the output of the other run. It
@@ -186,9 +181,11 @@ proc cext::isWindows {} {
     return [regexp {^(MINGW|MSYS)} [exec uname -s]]
 }
 
-# Writes a file.
+# Writes the bytes of TEXT to a file, with no encoding and no
+# translation: the text of run::read is bytes, and a write with
+# `w` encoded it a second time.
 proc cext::write {path text} {
-    set f [open $path w]
+    set f [open $path wb]
     puts -nonewline $f $text
     close $f
 }

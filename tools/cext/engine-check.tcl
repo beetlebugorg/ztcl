@@ -50,11 +50,7 @@ foreach n [cext::names $argv] {
     cext::script $n $out
     cext::runTo $out/$n.want $cext::tclsh $out/$n.tcl
     cext::darwinFix $out/$n.want
-    set f [open $out/$n.ztcl w]
-    puts $f "package require ztcl::wasm"
-    puts $f $loadProc
-    puts -nonewline $f [run::read $out/$n.tcl]
-    close $f
+    cext::write $out/$n.ztcl "package require ztcl::wasm\n$loadProc\n[run::read $out/$n.tcl]"
     # The tclsh of the comparison is Tcl 8.6, and the runner follows 9.1
     # by default.
     cext::runTo $out/$n.got $ztcl --tcl 8.6 --allow file,channels,event $out/$n.ztcl
