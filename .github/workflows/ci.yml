@@ -37,7 +37,7 @@ env:
   ZIG_VERSION: "0.17.0"
 
 jobs:
-  # The jobs that the changed files select. tools/ci-paths.py maps each
+  # The jobs that the changed files select. tools/dev/ci.tcl maps each
   # changed file to the gates of the jobs: the import graph of the Zig
   # code and the globs of each job (docs/dev/ci.md). A pull request runs
   # only the quick gates. A push to main runs the gates of the files
@@ -84,26 +84,27 @@ jobs:
           MG_BASE: ${{ github.event.merge_group.base_sha }}
           BEFORE: ${{ github.event.before }}
         run: |
+          command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
           if [ "$FULL" = true ]; then
-            python3 -I tools/ci-paths.py select --full --github "$GITHUB_OUTPUT"; exit 0
+            ./dev ci select -full -github "$GITHUB_OUTPUT"; exit 0
           fi
           mode=
           if [ "$EVENT" = pull_request ]; then
-            base=$PR_BASE; mode=--pr
+            base=$PR_BASE; mode=-pr
           elif [ "$EVENT" = merge_group ]; then
             base=$MG_BASE
           else
             base=$(gh run list -R "$GITHUB_REPOSITORY" -w ci.yml -b main -e push -s success -L 1 --json headSha -q '.[0].headSha' || true)
             if [ -z "$base" ]; then base=$BEFORE; fi
           fi
-          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+          if [ -z "$base" ]; then
             echo "No base commit: each job runs."
-            python3 -I tools/ci-paths.py select --full --github "$GITHUB_OUTPUT"; exit 0
+            ./dev ci select -full -github "$GITHUB_OUTPUT"; exit 0
           fi
           echo "The changed files since $base:"
-          git diff --name-only "$base" HEAD | tee "$RUNNER_TEMP/files"
+          git diff --name-only "$base" HEAD || true
           echo "The jobs:"
-          python3 -I tools/ci-paths.py select $mode --github "$GITHUB_OUTPUT" < "$RUNNER_TEMP/files"
+          ./dev ci select -base "$base" $mode -github "$GITHUB_OUTPUT"
       # Where the Linux x64 jobs of a push to main run: on our own runner
       # (docs/dev/ci.md) or on a runner of GitHub. The variable
       # CI_SELF_HOSTED of the repository picks it: main for our runner,

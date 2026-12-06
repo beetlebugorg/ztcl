@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The procs that each command of the dev tool shares (docs/dev/dev-tool.md):
+#
+#   dev::path PART...       a path under the root of the tree
+#   dev::read PATH          the text of a file, in UTF-8
+#   dev::write PATH TEXT    writes a file, in UTF-8
+#   dev::run ?OPTIONS? CMD...
+#                           runs a program with a log and a memory cap
+#   dev::git ARG...         the output of git, in the root of the tree
+#
+# dev::run is the only way that a command starts a program. It prints one
+# line for the step, keeps the full output in .dev/logs/NAME.log, and
+# stops the command on a failure with the last lines of the log.
+
+# A path under the root of the tree.
+proc dev::path {args} {
+    variable top
+    file join $top {*}$args
+}
+
+# The text of a file, in UTF-8.
+proc dev::read {path} {
+    set fh [open $path r]
+    fconfigure $fh -encoding utf-8
+    set text [::read $fh]
+    close $fh
+    return $text
+}
+
+# Writes a file, in UTF-8. With -append, adds to the end.
+proc dev::write {path text {mode w}} {
+    if {$mode eq "-append"} {set mode a}
+    set fh [open $path $mode]
+    fconfigure $fh -encoding utf-8
+    puts -nonewline $fh $text
+    close $fh
+}
+
+# The output of git, run in the root of the tree.
+proc dev::git {args} {
+    exec git -C [path] {*}$args
+}
+
+# Runs a program: dev::run ?-log NAME? ?-mem SIZE? ?-quiet? CMD ARG...
+#
+# -log NAME   the log is .dev/logs/NAME.log (default: the program name)
+# -mem SIZE   the memory cap on Linux, through systemd-run (default 4G)
+# -quiet      prints no line for the step
+#
+# The result is the output of the program. On a failure, the command
+# stops with the exit code and the last 20 lines of the log.
+proc dev::run {args} {
+    set log ""
+    set mem 4G
+    set quiet 0
+    while {[string index [lindex $args 0] 0] eq "-"} {
+        set args [lassign $args opt]
+        switch -- $opt {
+            -log {set args [lassign $args log]}
+            -mem {set args [lassign $args mem]}
+            -quiet {set quiet 1}
+            default {error "dev::run: unknown option $opt"}
+        }
+    }
+    if {$log eq ""} {set log [file rootname [file tail [lindex $args 0]]]}
+    file mkdir [path .dev logs]
+    set logfile [path .dev logs $log.log]
+    set cmd $args
+    if {$::tcl_platform(os) eq "Linux" && $mem ne "" && [auto_execok systemd-run] ne ""} {
+        set cmd [list systemd-run --user --scope -q -p MemoryMax=$mem -p MemorySwapMax=0 -- {*}$cmd]
+    }
+    if {!$quiet} {puts -nonewline "[join $args] ... "; flush stdout}
+    set start [clock milliseconds]
+    set failed [catch {exec {*}$cmd 2>@1} out]
+    dev::write $logfile $out\n
+    set secs [format %.1f [expr {([clock milliseconds] - $start) / 1000.0}]]
+    if {$failed} {
+        if {!$quiet} {puts "failed, ${secs} s (.dev/logs/$log.log)"}
+        set tail [join [lrange [split $out \n] end-19 end] \n]
+        fail "[lindex $args 0] failed:\n$tail"
+    }
+    if {!$quiet} {puts "ok, ${secs} s"}
+    return $out
+}
