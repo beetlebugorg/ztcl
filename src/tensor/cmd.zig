@@ -141,6 +141,10 @@ const subs = [_]Sub{
     .{ .name = "linear", .f = cmdLinear },
     .{ .name = "attention", .f = cmdAttention },
     .{ .name = "rmsnorm", .f = cmdRmsnorm },
+    .{ .name = "layernorm", .f = cmdLayernorm },
+    .{ .name = "l2norm", .f = cmdL2norm },
+    .{ .name = "topk", .f = cmdTopk },
+    .{ .name = "dequant", .f = cmdDequant },
     .{ .name = "rope", .f = cmdRope },
     .{ .name = "argsort", .f = cmdArgsort },
     .{ .name = "cumsum", .f = cmdCumsum },
@@ -510,6 +514,42 @@ fn cmdFrombytes(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     switch (dt) {
         inline else => |d| k.fromU8(d.Elem(), b.ptr, P(d.Elem(), t), n, scale),
     }
+    return ret(t);
+}
+
+/// tensor dequant BYTES SHAPE SCALES ?DTYPE?: signed bytes in rows of
+/// the last axis of SHAPE, each row times its scale. SCALES is a float
+/// tensor with one element for each row.
+fn cmdDequant(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 4 and argv.len != 5) return it.wrongArgs("ztcl::tensor dequant bytes shape scales ?dtype?");
+    const b = try more.bytesOf(it, argv[1]);
+    const dims = try shapeOf(it, argv[2]);
+    const ds = dims.slice();
+    if (ds.len == 0) return fail(it, "tensor dequant: the shape needs rank 1 or more", .{});
+    const n = tv.countOf(ds) orelse return fail(it, "tensor dequant: the shape is too large", .{});
+    if (b.len != n) return fail(it, "tensor dequant: the shape {{{s}}} needs {d} bytes", .{ try dimsText(it, ds), n });
+    const rows = tv.countOf(ds[0 .. ds.len - 1]).?;
+    const sc = try tensorOf(it, argv[3]);
+    if (sc.dtype == .i32) return fail(it, "tensor dequant: the scales need a float dtype", .{});
+    if (sc.count != rows) return fail(it, "tensor dequant: the shape {{{s}}} has {d} rows, and the count of scales is {d}", .{ try dimsText(it, ds), rows, sc.count });
+    const dt: DType = if (argv.len == 5) try dtypeOf(it, argv[4]) else .f32;
+    if (dt == .i32) return fail(it, "tensor dequant: the result needs a float dtype", .{});
+    const t = try newT(it, dt, ds);
+    try charge(it, n, W.cheap);
+    const s64 = try it.alloc().alloc(f64, rows);
+    defer it.alloc().free(s64);
+    switch (sc.dtype) {
+        inline .f32, .f64 => |d| for (sc.items(d.Elem()), s64) |x, *o| {
+            o.* = x;
+        },
+        .i32 => unreachable,
+    }
+    const d = ds[ds.len - 1];
+    switch (dt) {
+        inline .f32, .f64 => |e| k.dequant(e.Elem(), b.ptr, s64.ptr, P(e.Elem(), t), rows, d),
+        .i32 => unreachable,
+    }
+    t.plainNans();
     return ret(t);
 }
 
@@ -1231,6 +1271,55 @@ fn cmdRmsnorm(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return ret(o);
 }
 
+/// tensor layernorm X W B EPS: the layer norm of each row of the last
+/// axis, times the weight row W, plus the bias row B (`k.layernorm`).
+fn cmdLayernorm(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    try arity(it, argv, 4, "layernorm x w b eps");
+    const x = try tensorOf(it, argv[1]);
+    const w = try tensorOf(it, argv[2]);
+    const b = try tensorOf(it, argv[3]);
+    const eps = try number(it, argv[4]);
+    if (x.dtype != w.dtype or x.dtype != b.dtype) return fail(it, "tensor layernorm: the tensors differ in dtype", .{});
+    if (x.dtype == .i32) return fail(it, "tensor layernorm: the operation needs a float dtype", .{});
+    if (x.rank == 0 or w.rank != 1 or w.shape[0] != x.shape[x.rank - 1] or w.shape[0] == 0 or !std.mem.eql(u32, w.dims(), b.dims())) {
+        return fail(it, "tensor layernorm: the shapes {{{s}}}, {{{s}}}, and {{{s}}} do not match: W and B are each one row of X", .{ try dimsText(it, x.dims()), try dimsText(it, w.dims()), try dimsText(it, b.dims()) });
+    }
+    const o = try newT(it, x.dtype, x.dims());
+    try charge(it, x.count, 7 * W.cheap);
+    const d = w.shape[0];
+    switch (x.dtype) {
+        inline .f32, .f64 => |dt| {
+            const T = comptime dt.Elem();
+            k.layernorm(T, P(T, x), P(T, w), P(T, b), P(T, o), x.count / d, d, eps);
+        },
+        .i32 => unreachable,
+    }
+    o.plainNans();
+    return ret(o);
+}
+
+/// tensor l2norm X ?EPS?: each row of the last axis over its L2 norm, or
+/// over EPS when the norm is smaller (`k.l2norm`).
+fn cmdL2norm(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2 and argv.len != 3) return it.wrongArgs("ztcl::tensor l2norm x ?eps?");
+    const x = try tensorOf(it, argv[1]);
+    const eps: f64 = if (argv.len == 3) try number(it, argv[2]) else 1e-12;
+    if (x.dtype == .i32) return fail(it, "tensor l2norm: the operation needs a float dtype", .{});
+    if (x.rank == 0) return fail(it, "tensor l2norm: the tensor has rank 0", .{});
+    const o = try newT(it, x.dtype, x.dims());
+    try charge(it, x.count, 3 * W.cheap);
+    const d = x.shape[x.rank - 1];
+    if (d > 0) switch (x.dtype) {
+        inline .f32, .f64 => |dt| {
+            const T = comptime dt.Elem();
+            k.l2norm(T, P(T, x), P(T, o), x.count / d, d, eps);
+        },
+        .i32 => unreachable,
+    };
+    o.plainNans();
+    return ret(o);
+}
+
 /// tensor rope X COS SIN: X * COS + swap(X) * SIN, where swap(X) swaps
 /// each pair of elements 2i and 2i + 1 of the last axis. COS and SIN have
 /// the shape of X. The bits are those of `add [mul X COS] [mul S SIN]`
@@ -1282,8 +1371,37 @@ fn cmdArgsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const o = try newT(it, .i32, &.{@intCast(t.count)});
     const lg: usize = if (t.count < 2) 1 else std.math.log2_int_ceil(usize, t.count);
     try charge(it, t.count *| lg, W.cheap);
+    const tmp = try it.alloc().alloc(i32, t.count);
+    defer it.alloc().free(tmp);
     switch (t.dtype) {
-        inline else => |d| k.argsort(d.Elem(), P(d.Elem(), t), o.items(i32), down),
+        inline else => |d| k.argsort(d.Elem(), P(d.Elem(), t), o.items(i32), tmp, down),
+    }
+    return ret(o);
+}
+
+/// tensor topk T K ?-smallest?: the indices of the K largest elements of
+/// T, the largest first, or of the K smallest with -smallest. They are
+/// the first K indices of `argsort`, so equal elements keep the order of
+/// their indices, and a NaN goes last. A K above the count gives each
+/// index.
+fn cmdTopk(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 3 and argv.len != 4) return it.wrongArgs("ztcl::tensor topk tensor k ?-smallest?");
+    var down = true;
+    if (argv.len == 4) {
+        const o = try it.str(argv[3]);
+        if (!eql(o, "-smallest")) return fail(it, "tensor topk: unknown option \"{s}\"", .{o});
+        down = false;
+    }
+    const t = try tensorOf(it, argv[1]);
+    try rank1(it, t, "topk");
+    const kv = try it.int(argv[2]);
+    if (kv < 0) return fail(it, "tensor topk: K is {d}, and it needs 0 or more", .{kv});
+    const kk: usize = @min(@as(u64, @intCast(kv)), t.count);
+    const o = try newT(it, .i32, &.{@intCast(kk)});
+    const lg: usize = std.math.log2_int_ceil(usize, kk + 1);
+    try charge(it, t.count *| (lg + 1), W.cheap);
+    switch (t.dtype) {
+        inline else => |d| k.topk(d.Elem(), P(d.Elem(), t), t.count, o.items(i32), down),
     }
     return ret(o);
 }

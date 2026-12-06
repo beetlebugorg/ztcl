@@ -30,6 +30,8 @@ foreach {name limit about command} {
         {node tests/web/wasm-host.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm}
     wasm-web 600 "web/ztcl.mjs and the Node.js example."
         {node tests/web/wasm-web.mjs zig-out/lib/ztcl.wasm}
+    wasm-tensor 600 "ztcl::tensor in each wasm library has the bits of the native runner."
+        {node tests/web/wasm-tensor.mjs zig-out/bin/ztcl zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm zig-out/lib/ztcl-shell.wasm}
     wasm-shell 600 "The shell of the site, through web/ztcl-shell.mjs."
         {zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-shell.tcl zig-out/lib/ztcl-shell.wasm}
     wasm-typeset 3600 "The typesetter in wasm makes the PDFs of the native runner."

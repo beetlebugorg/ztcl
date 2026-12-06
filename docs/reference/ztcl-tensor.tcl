@@ -17,10 +17,10 @@ command ztcl::tensor {
     returns {The result of the subcommand.}
     cost {A cost for each element operation by its kind (a copy, an add, a division, a math function, a multiply-add of a matmul), set so that one compute unit takes about the time of one unit of plain Tcl. docs/modules/tensor.md has the table.}
     page modules/tensor/
-    names {ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::read ztcl::tensor::reserve ztcl::tensor::matmul ztcl::tensor::linear ztcl::tensor::attention ztcl::tensor::rmsnorm ztcl::tensor::rope ztcl::tensor::argsort ztcl::tensor::cumsum ztcl::tensor::where ztcl::tensor::above ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::map ztcl::tensor::kernel ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod}
+    names {ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::dequant ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::read ztcl::tensor::reserve ztcl::tensor::matmul ztcl::tensor::linear ztcl::tensor::attention ztcl::tensor::rmsnorm ztcl::tensor::layernorm ztcl::tensor::l2norm ztcl::tensor::rope ztcl::tensor::argsort ztcl::tensor::topk ztcl::tensor::cumsum ztcl::tensor::where ztcl::tensor::above ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::map ztcl::tensor::kernel ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod}
     example {ztcl::tensor of {{1 2} {3 4}}} {tensor f32 {2 2} {1.0 2.0 3.0 4.0}}
     example {ztcl::tensor add [ztcl::tensor of {1 2}] 0.5} {tensor f32 2 {1.5 2.5}}
-    error {ztcl::tensor bogus} {unknown or ambiguous subcommand "bogus": must be above, abs, add, arange, argmax, argsort, attention, axpby, bytes, cast, check, concat, cos, cumsum, div, dtype, eq, equal, exp, expand, flat, frombytes, fromrows, full, gather, ge, gt, item, kernel, le, linear, log, logsoftmax, lt, map, matmul, max, maximum, mean, min, minimum, mul, neg, of, onehot, ones, perm, pick, pow, prod, rand, randn, rank, raw, read, recip, relu, reserve, reshape, rmsnorm, rope, rowbytes, rows, scalar, shape, sigmoid, sign, sin, size, slice, softmax, sqrt, square, step, sub, sum, sumto, tanh, tolist, transpose, unpick, where, or zeros} {TCL LOOKUP SUBCOMMAND bogus}
+    error {ztcl::tensor bogus} {unknown or ambiguous subcommand "bogus": must be above, abs, add, arange, argmax, argsort, attention, axpby, bytes, cast, check, concat, cos, cumsum, dequant, div, dtype, eq, equal, exp, expand, flat, frombytes, fromrows, full, gather, ge, gt, item, kernel, l2norm, layernorm, le, linear, log, logsoftmax, lt, map, matmul, max, maximum, mean, min, minimum, mul, neg, of, onehot, ones, perm, pick, pow, prod, rand, randn, rank, raw, read, recip, relu, reserve, reshape, rmsnorm, rope, rowbytes, rows, scalar, shape, sigmoid, sign, sin, size, slice, softmax, sqrt, square, step, sub, sum, sumto, tanh, tolist, topk, transpose, unpick, where, or zeros} {TCL LOOKUP SUBCOMMAND bogus}
 
     subcommand of {
         synopsis {ztcl::tensor of LIST ?-dtype DTYPE? ?-shape SHAPE?}
@@ -119,6 +119,15 @@ command ztcl::tensor {
         returns {A tensor.}
         example {ztcl::tensor frombytes [binary format c3 {0 -1 2}] 3 0.5} {tensor f32 3 {0.0 127.5 1.0}}
         error {ztcl::tensor frombytes abc 4} {tensor frombytes: the shape {4} needs 4 bytes} {ZTCL TENSOR}
+    }
+
+    subcommand dequant {
+        synopsis {ztcl::tensor dequant BYTES SHAPE SCALES ?DTYPE?}
+        summary {Makes a tensor of signed bytes, each row times its scale.}
+        description {Makes a tensor of SHAPE where each element is one byte of BYTES as a signed number, from -128 to 127, times the scale of its row. A row is the last axis of SHAPE. SCALES is an f32 or f64 tensor with one element for each row. The product is computed in f64 and rounds once to DTYPE, `f32` (the default) or `f64`. It is the form of a weight matrix with int8 quantization, with a quarter of the bytes of f32.}
+        returns {A tensor.}
+        example {ztcl::tensor dequant [binary format c4 {1 -2 127 -128}] {2 2} [ztcl::tensor of {0.5 0.25}]} {tensor f32 {2 2} {0.5 -1.0 31.75 -32.0}}
+        error {ztcl::tensor dequant [binary format c4 {1 2 3 4}] {2 2} [ztcl::tensor of {1}]} {tensor dequant: the shape {2 2} has 2 rows, and the count of scales is 1} {ZTCL TENSOR}
     }
 
     subcommand raw {
@@ -394,6 +403,24 @@ command ztcl::tensor {
         error {ztcl::tensor rmsnorm [ztcl::tensor zeros {1 3}] [ztcl::tensor zeros 2] 1e-5} {tensor rmsnorm: the shapes {1 3} and {2} do not match: W is one row of X} {ZTCL TENSOR}
     }
 
+    subcommand layernorm {
+        synopsis {ztcl::tensor layernorm X W B EPS}
+        summary {Gives the layer norm of each row, times a weight row, plus a bias row.}
+        description {Gives (x - mu) * r * W + B for each row x of the last axis of X, with mu the mean of x and r = 1 / sqrt(v + EPS), v the mean of the squares of x - mu. W and B are rows with the size of the last axis. Each mean adds in f64 and rounds to the dtype, r is computed in f64 and rounds to the dtype, and each other step rounds to the dtype in the order of the formula.}
+        returns {A tensor of the shape of X.}
+        example {ztcl::tensor layernorm [ztcl::tensor of {{1 2 3}}] [ztcl::tensor of {1 1 1}] [ztcl::tensor of {0 0 0}] 1e-5} {tensor f32 {1 3} {-1.2247356 0.0 1.2247356}}
+        error {ztcl::tensor layernorm [ztcl::tensor zeros {1 3}] [ztcl::tensor zeros 3] [ztcl::tensor zeros 2] 1e-5} {tensor layernorm: the shapes {1 3}, {3}, and {2} do not match: W and B are each one row of X} {ZTCL TENSOR}
+    }
+
+    subcommand l2norm {
+        synopsis {ztcl::tensor l2norm X ?EPS?}
+        summary {Gives each row over its length.}
+        description {Gives x * f for each row x of the last axis of X, with f = 1 / max(sqrt(s), EPS) and s the sum of the squares of x. The sum adds in f64 and rounds to the dtype, and f is computed in f64 and rounds to the dtype. So the bits are those of `mul $x [expr {1.0 / max(sqrt([ztcl::tensor item [ztcl::tensor sum [ztcl::tensor square $x]]]), $eps)}]`. The default EPS is 1e-12, so a row of zeros stays zeros. The dot product of two rows of length 1 is their cosine, so `linear [l2norm Q] [l2norm M]` gives the cosine of each row of Q with each row of M.}
+        returns {A tensor of the shape of X.}
+        example {ztcl::tensor l2norm [ztcl::tensor of {{3 4} {0 0}}]} {tensor f32 {2 2} {0.6 0.8 0.0 0.0}}
+        error {ztcl::tensor l2norm [ztcl::tensor of {1 2} -dtype i32]} {tensor l2norm: the operation needs a float dtype} {ZTCL TENSOR}
+    }
+
     subcommand rope {
         synopsis {ztcl::tensor rope X COS SIN}
         summary {Turns each pair of elements of the last axis by an angle.}
@@ -410,6 +437,16 @@ command ztcl::tensor {
         returns {An i32 tensor of rank 1.}
         example {ztcl::tensor argsort [ztcl::tensor of {0.2 0.5 0.1 0.5}] -decreasing} {tensor i32 4 {1 3 0 2}}
         error {ztcl::tensor argsort [ztcl::tensor ones {2 2}]} {tensor argsort: the tensor has rank 2, and the command needs rank 1} {ZTCL TENSOR}
+    }
+
+    subcommand topk {
+        synopsis {ztcl::tensor topk TENSOR K ?-smallest?}
+        summary {Gives the indices of the K largest elements of a tensor of rank 1.}
+        description {Gives the indices of the K largest elements of TENSOR, the largest first, or of the K smallest, the smallest first, with `-smallest`. The result is the first K indices of `argsort`: equal elements keep the order of their indices, and a NaN goes after each number. A K larger than the count of elements gives each index. The cost is n * (log2(K + 1) + 1) operations.}
+        returns {An i32 tensor of rank 1.}
+        example {ztcl::tensor topk [ztcl::tensor of {0.2 0.5 0.1 0.5}] 2} {tensor i32 2 {1 3}}
+        example {ztcl::tensor topk [ztcl::tensor of {0.2 0.5 0.1 0.5}] 2 -smallest} {tensor i32 2 {2 0}}
+        error {ztcl::tensor topk [ztcl::tensor of {1 2}] -1} {tensor topk: K is -1, and it needs 0 or more} {ZTCL TENSOR}
     }
 
     subcommand cumsum {

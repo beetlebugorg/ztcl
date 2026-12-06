@@ -1344,6 +1344,8 @@ jobs:
       - run: zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-shell.tcl zig-out/lib/ztcl-shell.wasm
       - run: zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-typeset.tcl zig-out/lib/ztcl.wasm zig-out/lib/ztcl-shell.wasm
       - run: node tests/web/wasm-host.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm
+      # ztcl::tensor in each wasm build: the bits of the native program, and the time of one search query.
+      - run: node tests/web/wasm-tensor.mjs zig-out/bin/ztcl zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm zig-out/lib/ztcl-shell.wasm
       - run: node tests/web/web-api.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm
       - run: node tests/web/web-groups.mjs zig-out/lib/ztcl-host.wasm
       # The demo pages of the Web APIs in Chromium, with fake devices.
