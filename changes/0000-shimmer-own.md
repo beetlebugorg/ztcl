@@ -1,0 +1,1 @@
+- **`lset` after `lindex` of the same list in a proc writes in place again**: the list read of text (#284) ended the ownership of an owned list in each read, so the next `lset` copied the whole list. `bench/real/graph.tcl` (#242) goes from 36 s back to 2.4 s on a Raspberry Pi 5.
