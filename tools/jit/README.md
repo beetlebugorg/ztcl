@@ -1,0 +1,109 @@
+# JIT tools
+
+The checks of the JIT, of the AOT target, and of compiled point procs. The JIT and the interpreter must give the same output, errors, compute units, and memory count for each script (rule 10 of AGENTS.md). Run `jit-diff.tcl` after each change to `src/vm.zig` or `src/jit/`. A Debug runner fails some scripts of `tests/jit/` on depth, so build with `-Doptimize=ReleaseSafe` for a full run.
+
+## jit-diff.tcl
+
+Compares the JIT with the interpreter on each script of `tests/jit/`, `tests/mem/`, and `bench/`. Each script runs with `--no-jit`, with the JIT at threshold 0, and with the default threshold. The tool compares stdout, stderr, the compute units, and the memory count.
+
+```sh
+zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/jit-diff.tcl [--stress] [-t] [-r runner] [-x extra-flags] [script ...]
+```
+
+A run on one script (`tests/jit/bytes_form.tcl`):
+
+```text
+scripts: 2 runs compared, 0 differ
+total: 0 differ
+```
+
+## jit-scan.tcl
+
+Checks the security rules of the JIT that need the runner: no script constant in the code, the bounds of a proc, and more. The top of the tool lists each rule.
+
+```sh
+zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/jit-scan.tcl [-r runner]
+```
+
+Not run here: it needs the suite runner (`zig build -Doptimize=ReleaseSafe suite-runner`). With no suite runner it prints `maps: the suite runner exists: FAIL`.
+
+## jit-asm-golden.tcl and jit-asm-a64.tcl
+
+Makes the golden table of the x86-64 or the AArch64 assembler of the JIT (`src/jit/x64_golden.zig`, `src/jit/a64_golden.zig`) with `zig cc` as the reference assembler. `--check` fails when the table differs. `jit-asm-a64.tcl` is the AArch64 part, and `jit-asm-golden.tcl` runs it.
+
+```sh
+zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/jit-asm-golden.tcl [--check | --random N] [--arch aarch64]
+```
+
+The end of `--check`:
+
+```text
+rows: 8933
+golden table: same
+```
+
+## aot-check.tcl
+
+Checks the AOT target of the code generators of tier 1 (`src/jit/aot.zig`) on each script of `tests/jit/`. The AOT code of each function must have the bytes of the JIT code, and two runs must give the same code.
+
+```sh
+zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/aot-check.tcl [runner] [script ...]
+```
+
+```text
+aot-check.tcl: 88 scripts, 1274 functions checked, 0 failures
+aot-check.tcl: tier 1 without tier 2: 1075613 bytes of code for 15600 instructions, 68 bytes each
+```
+
+## aot-build.tcl
+
+Checks `ztcl build --aot` on each script of `tests/jit/`. A program with AOT code must give the same output as a program with no AOT code, and as a program with a changed layout record.
+
+```sh
+zig build -Daot-region -Doptimize=ReleaseSafe
+zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/aot-build.tcl [--keep] [runner]
+```
+
+Not run here: it needs a build with `-Daot-region` and about 1 GB of temp files. `--keep` keeps the temp folder.
+
+## jit-census.zig
+
+The census of loops for tier 2. For each script it puts each loop in a class: `int` (only integer instructions of tier 2), `calls` (also calls of helpers), or `no`. `--plan` prints the tier 2 plan of each loop.
+
+```sh
+zig build jit-census -- SCRIPT ...
+```
+
+It prints a line for each script and the totals. The end of a run on `bench/*.tcl`:
+
+```text
+bench/thread_tsv.tcl: int 0 calls 0 no 0
+total: int 0 calls 11 no 2
+first instruction outside the integer set: guard_n=10 foreach_next=2 jf_vv=1
+```
+
+## jit-probe.zig
+
+Prints the state of the executable memory of the JIT on this system. CI runs it on each runner, so the log shows the form of the JIT there, or the reason that it is off.
+
+```sh
+zig build jit-probe
+```
+
+```text
+jit-probe: built=true selfTest=true region=pages failure=none errno=0
+```
+
+## point-wasm-diff.tcl
+
+Compiles each fixed point proc of `tests/point/` to a module with SIMD and to a scalar module, and compares each module with `Program.run` and `point.runSlow`. `--wasmtime` also runs each module in wasmtime.
+
+```sh
+zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/jit/point-wasm-diff.tcl [--wasmtime]
+```
+
+Not run here: it runs `zig build` and `zig build point-rt`, and needs Node.js.
+
+## point-wasm-ref.zig and point-rt-ref.zig
+
+The native sides of `tests/web/point-wasm-diff.mjs` and `tests/web/point-rt-diff.mjs`. They read input records and write the outputs of the native code, for the comparison with the wasm modules. `zig build point-rt` builds them. They are not tools to run by hand.
