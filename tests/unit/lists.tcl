@@ -1,0 +1,204 @@
+# Tests of the list commands, moved from src/tests.zig (ztcl#1682).
+# The format and the options of `test` are at the top of src/testhost.zig.
+# A name with /N is case N of the Zig test with that name.
+
+# The string of a list stays on the list for the next read, and
+# a write in place ends it (#1656).
+# A long range is a view of the buffer: a later write to the
+# list or to the range changes only its own value.
+test lists/1 list {}
+test lists/2 {list a {} c} {a {} c}
+test lists/3 {lindex {a b c} 1} b
+test lists/4 {lindex {a b c} end} c
+test lists/5 {lindex {a b c} end-1} b
+test lists/6 {lindex {a b c} 5} {}
+test lists/7 {lindex {a {b c} d} 1 1} c
+test lists/8 {lindex {a {b c} d} {1 0}} b
+test lists/9 {lindex {a b c}} {a b c}
+test lists/10 {llength {}} 0
+test lists/11 {llength {a b {c d}}} 3
+test lists/12 "llength \"a {b\"" -error {unmatched open brace in list}
+test lists/13 {set l {}; lappend l a; lappend l {b c} d; set l} {a {b c} d}
+test lists/14 {set a [list 1 2]; set b $a; lappend a 3; lappend b 4; list $a $b} {{1 2 3} {1 2 4}}
+test lists/15 {lrange {a b c d e} 1 3} {b c d}
+test lists/16 {lrange {a b c d e} 3 end} {d e}
+test lists/17 {lrange {a b c} 2 1} {}
+test lists/18 {proc f1 {} { set l {a b c}; lappend l d; set s1 $l; string length $l; lset l 1 X; list [string length $l] $l $s1 }; f1} {7 {a X c d} {a b c d}}
+test lists/19 {proc f2 {} { set l {{a b} c}; string length $l; lset l 0 1 Z; set l }; f2} {{a Z} c}
+test lists/20 {proc f3 {} { set d {k 1 j 2}; dict set d k 5; string length $d; dict incr d k; dict set d j 9; set d }; f3} {k 6 j 9}
+test lists/21 {proc f4 {} { set d {a {b 1}}; dict set d a b 2; string length $d; dict set d a b 3; set d }; f4} {a {b 3}}
+test lists/22 {proc f5 {} { set l {}; foreach i {1 2 3} { lappend l $i; string length $l }; lappend l 4; list $l [string length $l] }; f5} {{1 2 3 4} 7}
+test lists/23 {set l {}; for {set i 0} {$i < 200} {incr i} {lappend l $i}; set r [lrange $l 1 end-1]; lset l 5 x; lappend l y; list [llength $r] [lindex $r 4] [lindex $r end]} {198 5 198}
+test lists/24 {set l {}; for {set i 0} {$i < 200} {incr i} {lappend l $i}; set r [lrange $l 1 end-1]; lset r 0 x; lappend r y; list [lindex $l 1] [lindex $l end] [llength $l] [lrange $r 0 1] [lindex $r end]} {1 199 200 {x 2} y}
+test lists/25 {set l {}; for {set i 0} {$i < 200} {incr i} {lappend l $i}; set r [lrange $l 0 150]; lappend r z; lappend l w; list [lindex $r end] [lindex $l 151] [lindex $l end] [llength $r]} {z 151 w 152}
+test lists/26 {proc f {} { set l {}; for {set i 0} {$i < 300} {incr i} { lappend l $i }; set r [lrange $l 100 end]; lset l 150 q; dict set d k [lrange $r 0 end]; list [lindex $r 50] [llength [dict get $d k]] }; f} {150 200}
+test lists/27 {lsearch {a b c} b} 1
+test lists/28 {lsearch {a b c} z} -1
+test lists/29 {lsearch -exact {a* b} a*} 0
+test lists/30 {lsearch {abc bcd} b*} 1
+test lists/31 {lsearch -all -inline {a1 b a2} a*} {a1 a2}
+test lists/32 {lsort {c a b}} {a b c}
+test lists/33 {lsort -integer {10 9 100}} {9 10 100}
+test lists/34 {lsort {10 9 100}} {10 100 9}
+test lists/35 {lsort -decreasing -real {1.5 10 2}} {10 2 1.5}
+test lists/36 {lsort -unique {b a b c a}} {a b c}
+test lists/37 {lsort -index 1 {{a 2} {b 1}}} {{b 1} {a 2}}
+test lists/38 {lreverse {a b c}} {c b a}
+test lists/39 {linsert {a b c} 1 x y} {a x y b c}
+test lists/40 {linsert {a b c} end x} {a b c x}
+test lists/41 {lreplace {a b c d} 1 2 x} {a x d}
+test lists/42 {lassign {1 2 3} a b; list $a $b} {1 2}
+test lists/43 {lrepeat 3 a b} {a b a b a b}
+test lists/44 {join {a b c} -} a-b-c
+test lists/45 {join {a {b c}}} {a b c}
+test lists/46 {split a,b,,c ,} {a b {} c}
+test lists/47 {split abc {}} {a b c}
+test lists/48 {split \u00e9x {}} {é x}
+test lists/49 {split a\u00e9b\u00e9c \u00e9} {a b c}
+test lists/50 {llength [split a\u4e00b {}]} 3
+test lists/51 {split {a b}} {a b}
+test lists/52 {concat {a b} { c } {} d} {a b c d}
+test lists/53 concat {}
+test lists/54 {list [expr {1 + 1}] [expr {1.0}] x} {2 1.0 x}
+test lists/55 {lindex [list a\{b] 0} "a{b"
+test lists/56 {list {} #a} {{} #a}
+test lists/57 {list #a} {{#a}}
+
+test {eval of a list value runs its words/1} {eval [list]} {}
+test {eval of a list value runs its words/2} {set x [list set y {$z}]; eval $x; set y} {$z}
+test {eval of a list value runs its words/3} {set l [list lset l 0 X]; eval $l; set l} {X l 0 X}
+test {eval of a list value runs its words/4} {proc f {} {eval [list error boom]}; catch f; set errorInfo} {boom
+    while executing
+"error boom"
+    ("eval" body line 1)
+    invoked from within
+"eval [list error boom]"
+    (procedure "f" line 1)
+    invoked from within
+"f"}
+test {eval of a list value runs its words/5} {proc d n {if {$n > 0} {eval [list d [expr {$n - 1}]]} else {info level}}; d 4} 5
+test {eval of a list value runs its words/6} {catch {eval [list nosuch a]} m; set m} {invalid command name "nosuch"}
+
+test {the list instructions read a tensor by its string form} {package require ztcl::tensor; set t [ztcl::tensor of {1 2 3}]; proc p {t} {set r {}; foreach x $t y {a b c d e} {lappend r $x$y}; set m [list $t {p q}]; lappend r [lindex $t 3 0] [lindex $m 0 3 0] [lmap x $t y {1} {set x}]; set u $t; lset u 3 0 9; lappend r $u}; p $t; p $t} {tensora f32b 3c {1.0 2.0 3.0d} e 1.0 1.0 {tensor f32 3 {1.0 2.0 3.0}} {tensor f32 3 {9 2.0 3.0}}} -ztcl {ztcl::tensor is a module of ztcl}
+
+test {lindex checks each index after an index out of the list, as tclsh does/1} {lindex {a b} 5 bad} -error {bad index "bad": must be integer?[+-]integer? or end?[+-]integer?}
+test {lindex checks each index after an index out of the list, as tclsh does/2} {lindex {a b} {5 bad}} -error {bad index "bad": must be integer?[+-]integer? or end?[+-]integer?}
+test {lindex checks each index after an index out of the list, as tclsh does/3} {lindex {a b} -1 end+x} -error {bad index "end+x": must be integer?[+-]integer? or end?[+-]integer?}
+test {lindex checks each index after an index out of the list, as tclsh does/4} {lindex {a b} 5 end-1 7} {}
+test {lindex checks each index after an index out of the list, as tclsh does/5} {lindex {a {b c}} 1 9 1} {}
+
+test {lset in a proc does not change the list of the caller/1} {proc f {l} {for {set i 0} {$i < 50} {incr i} {lset l 1 $i}; return $l}; set x {a b c}; list [f $x] $x} {{a 49 c} {a b c}}
+test {lset in a proc does not change the list of the caller/2} {proc g {} {upvar 1 v w; lset w 0 z}; set v {a b}; g; set v} {z b}
+test {lset in a proc does not change the list of the caller/3} {set v {a b c}; trace add variable v read {apply {{n i o} {set ::seen 1}}}; lset v 1 q; list $v $seen} {{a q c} 1}
+test {lset in a proc does not change the list of the caller/4} {set v {a b c}; set r {}; foreach e $v {lset v 0 X; lappend r $e}; list $r $v} {{a b c} {X b c}}
+
+test {lassign in a proc/1} {proc t {} {lassign {1 2 3 4} x y; list $x $y}; t} {1 2}
+test {lassign in a proc/2} {proc t {} {set r [lassign {1 2 3 4} x y]; list $x $y $r}; t} {1 2 {3 4}}
+test {lassign in a proc/3} {proc t {} {set r [lassign {1} x y z]; list $x $y $z $r}; t} {1 {} {} {}}
+test {lassign in a proc/4} {proc t {} {lassign {a b} v(1) w; list [array get v] $w}; t} {{1 a} b}
+test {lassign in a proc/5} {proc t {} {upvar 1 g l; lassign {p q} l m; list $l $m}; set g 0; t; set g} p
+test {lassign in a proc/6} {proc t {} {trace add variable x write {apply {{a b c} {set ::hit 1}}}; lassign {5 6} x y; list $x $y $::hit}; t} {5 6 1}
+test {lassign in a proc/7} {proc t {} {lassign {a {b c} d} x y; list $y}; t} {{b c}}
+test {lassign in a proc/8} {proc t {} {catch {lassign {a {b} c} x y z} m; set m}; set hit {}; t} {}
+test {lassign in a proc/9} {set s "a \{b"; proc t {s} {catch {lassign $s x} m; set m}; t $s} {unmatched open brace in list}
+test {lassign in a proc/10} {proc t {} {lassign {1 2} x y}; rename lassign la2; proc lassign {args} {return hijack}; t} hijack
+
+# The list word of each command compiles after the table of names of
+# the command, and a nested lmap, foreach, or lassign adds its own
+# table (ztcl#1230).
+test {lassign, foreach, and lmap keep their names when the list word compiles a loop of its own/1} {foreach line {{a b} {c d}} { lassign [lmap v $line { string map {x y} $v }] p q; lappend o [list $p $q] }; set o} {{a b} {c d}}
+test {lassign, foreach, and lmap keep their names when the list word compiles a loop of its own/2} {proc t {} {foreach line {{a b} {c d}} { lassign [lmap v $line { string map {x y} $v }] p q; lappend o [list $p $q] }; set o}; t} {{a b} {c d}}
+test {lassign, foreach, and lmap keep their names when the list word compiles a loop of its own/3} {proc t {} {set r [lassign [lmap v {1 2 3} {set v}] p]; list $p $r}; t} {1 {2 3}}
+test {lassign, foreach, and lmap keep their names when the list word compiles a loop of its own/4} {proc t {} {lassign [lassign {1 2 3} a] b c; list $a $b $c}; t} {1 2 3}
+test {lassign, foreach, and lmap keep their names when the list word compiles a loop of its own/5} {proc t {} {foreach x [lmap v {a b} {set v}] { lappend o $x }; set o}; t} {a b}
+test {lassign, foreach, and lmap keep their names when the list word compiles a loop of its own/6} {proc t {} {set o {}; foreach x [lassign {1 2 3} p] { lappend o $x }; list $o $p}; t} {{2 3} 1}
+test {lassign, foreach, and lmap keep their names when the list word compiles a loop of its own/7} {proc t {} {foreach {a b} [lmap v {1 2 3 4} {set v}] { lappend o $a-$b }; set o}; t} {1-2 3-4}
+test {lassign, foreach, and lmap keep their names when the list word compiles a loop of its own/8} {proc t {} {lmap x [lmap v {a b} {string toupper $v}] {set x}}; t} {A B}
+test {lassign, foreach, and lmap keep their names when the list word compiles a loop of its own/9} {proc t {} {foreach x [foreach v {1 2} {}] y [lmap w {a b} {set w}] { lappend o $x/$y }; set o}; t} {/a /b}
+
+test {lset in a proc/1} {proc t {} {set l {a b c}; lset l 1 Z; lset l end Q; lset l 0 {x y}; set l}; t} {{x y} Z Q}
+test {lset in a proc/2} {proc t {} {set l {a b c}; catch {lset l 5 Z} m; list $l $m}; t} {{a b c} {list index out of range}}
+test {lset in a proc/3} {proc t {} {set l {a b c}; set m [lset l 0 Z]; lset l 1 Y; list $l $m}; t} {{Z Y c} {Z b c}}
+test {lset in a proc/4} {proc t {} {set l {a b c}; set k $l; lset l 0 Z; lset l 1 Y; list $l $k}; t} {{Z Y c} {a b c}}
+test {lset in a proc/5} {set gl {o p}; proc t {} {global gl; lset gl 0 NEW; set gl}; t} {NEW p}
+test {lset in a proc/6} {proc t {} {lset nope 0 x}; catch {t} m; set m} {can't read "nope": no such variable}
+test {lset in a proc/7} {proc t {} {set l {a b c}; foreach e $l {lset l 0 X}; set l}; t} {X b c}
+test {lset in a proc/8} {proc t {} {set l {a b c}; set r {}; foreach e $l {lset l 0 X; lappend r $e}; list $r $l}; t} {{a b c} {X b c}}
+test {lset in a proc/9} {proc t {} {set l {a b}; lset l 0 1; lappend l c; lset l 1 2; set l}; t} {1 2 c}
+test {lset in a proc/10} {proc t {} {set l {1 2 3 4}; lset l 0 9; dict set l 5 6; dict incr l 9; set l}; t} {9 3 3 4 5 6}
+test {lset in a proc/11} {proc t {} {set l {a b}; lset l 0 1}; rename lset ls2; proc lset {args} {return hijack}; t} hijack
+
+# A call for each level ran off the native stack at about 40,000
+# levels. A list of one element with no space has the text of its
+# element, so the text of each level is `a`.
+test {the string form of a list of 200,000 nested lists/1} {string length $l} 1 -setup {set l a; for {set i 0} {$i < 200000} {incr i} {set l [list $l]}} -notclsh {tclsh runs off the native stack}
+# The hash of a dict key needs the string form too.
+test {the string form of a list of 200,000 nested lists/2} {set x {}; dict set x $l 1; list [dict size $x] [dict get $x a]} {1 1} -interp same -notclsh {tclsh runs off the native stack}
+# The text of nested lists with braces, numbers, and empty elements.
+test {the string form of a list of 200,000 nested lists/3} {list a [list b [list {c d} 1.5 2]] {} "e f"} {a {b {{c d} 1.5 2}} {} {e f}} -interp same -notclsh {tclsh runs off the native stack}
+test {the string form of a list of 200,000 nested lists/4} {set m {a b}; for {set i 0} {$i < 3} {incr i} {set m [list $m x]}; set m} {{{{a b} x} x} x} -interp same -notclsh {tclsh runs off the native stack}
+# 2,000 levels with two elements each: 2 braces and ` x` for a level.
+test {the string form of a list of 200,000 nested lists/5} {set m {a b}; for {set i 0} {$i < 2000} {incr i} {set m [list $m x]}; string length $m} 8003 -interp same -notclsh {tclsh runs off the native stack}
+test {the string form of a list of 200,000 nested lists/6} {expr {[lindex $m 0 0 0 0] eq [lindex [lindex [lindex [lindex $m 0] 0] 0] 0]}} 1 -interp same -notclsh {tclsh runs off the native stack}
+
+# The results of tclsh 8.6.16 and 9.1.0. The procs compile at the
+# first call, so each splice runs the op `lsplice`.
+test {set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)/1} {proc K {x y} {set x}; proc f {} { set l {a b c d e}; for {set i 0} {$i < 5} {incr i} { set j [expr {4 - $i}]; set a [lindex $l $j]; set l [lreplace [K $l [set l {}]] $j $j [string toupper $a]] }; set l }; f} {A B C D E}
+test {set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)/2} {proc K {x y} {set x}; proc f {} { set l {}; foreach x {1 2 3 4 5 6 7 8 9 10 11 12} { set l [linsert [K $l [set l {}]] 0 $x] }; set l }; f} {12 11 10 9 8 7 6 5 4 3 2 1}
+test {set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)/3} {proc f {} { set l {a b c d e f}; set l [lreplace $l 1 3]; set l [lreplace $l end end]; set l [linsert $l end y z]; set l [linsert $l end-1 q]; set l }; f} {a e y q z}
+test {set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)/4} {proc f {} { set l {a b c}; set m $l; set l [lreplace $l 0 0 X]; list $l $m }; f} {{X b c} {a b c}}
+test {set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)/5} {proc K {x y} {set x}; proc f {} { set l {a b c}; set r [set l [lreplace [K $l [set l {}]] 1 1 Y]]; lappend l Z; list $r $l }; f} {{a Y c} {a Y c Z}}
+test {set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)/6} {proc f {} { set l {a b c}; set l [lreplace $l 1 1 [lindex $l 0] [llength $l]]; set l }; f} {a a 3 c}
+test {set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)/7} {proc K {x y} {set x}; proc f {} { set l {a b c}; catch {set l [lreplace [K $l [set l {}]] 0 0 $nosuch]}; list [info exists l] $l }; f} {1 {}}
+test {set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)/8} {proc K {x y} {set x}; proc f {} { set l {a b c}; set l [lreplace [K $l [set l {}]] 0 0 $nosuch] }; catch f m o; dict get $o -errorinfo} {can't read "nosuch": no such variable
+    while executing
+"lreplace [K $l [set l {}]] 0 0 $nosuch"
+    (procedure "f" line 1)
+    invoked from within
+"f"}
+test {set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)/9} {proc f {} { set l {a b c}; set l [lreplace $l x 0 Q] }; catch f m o; dict get $o -errorinfo} {bad index "x": must be integer?[+-]integer? or end?[+-]integer?
+    while executing
+"lreplace $l x 0 Q"
+    (procedure "f" line 1)
+    invoked from within
+"f"}
+test {set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)/10} {proc K {x y} {set x}; proc f {} { set l {a b c}; catch {set l [lreplace [K $l [set l {}]] bad 0]}; set l }; f} {}
+test {set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)/11} {proc f {} { set l "a \{b"; set l [lreplace $l 0 0 x] }; catch f m o; dict get $o -errorinfo} {unmatched open brace in list
+    while executing
+"lreplace $l 0 0 x"
+    (procedure "f" line 1)
+    invoked from within
+"f"}
+test {set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)/12} {proc f {} { set l [lreplace $nolist 0 0 x] }; catch f m o; dict get $o -errorinfo} {can't read "nolist": no such variable
+    while executing
+"lreplace $nolist 0 0 x"
+    (procedure "f" line 1)
+    invoked from within
+"f"}
+test {set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)/13} {proc f {} { set l {1 2 3}; set l [lreplace $l 10 12 x]; set l [lreplace $l -5 -1 y]; set l [linsert $l -3 z]; set l [linsert $l 99 w]; set l }; f} {z y 1 2 3 x w}
+test {set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)/14} {proc f {} { set d {a 1 b 2}; dict get $d a; set d [lreplace $d 0 0 c]; list [dict get $d c] [catch {dict get $d a}] }; f} {1 1}
+test {set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)/15} {proc K {x y} {set x}; proc f {} { set l {a b}; set l [lreplace [K $l [set l {}]] 0 0]; set l [lreplace [K $l [set l {}]] 0 0]; set l [linsert [K $l [set l {}]] 0 n]; set l }; f} n
+test {set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)/16} {proc f {} { global G; set G {x y}; set G [lreplace $G 0 0 X]; set G }; f} {X y}
+test {set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)/17} {proc K {x y} {return $y}; proc f {} { set l {a b c}; set l [lreplace [K $l [set l {}]] 0 0 X]; set l }; f} X
+test {set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)/18} {proc K {x y} {return -level 0 $x}; proc f {} { set l {a b c}; set l [lreplace [K $l [set l {}]] 0 0 X]; set l }; f} {X b c}
+test {set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)/19} {proc f {} { set l {a b c}; set l [lreplace [K $l [set l {}]] 0 0 X]; set l }; catch f m; set m} {invalid command name "K"}
+
+# The results of tclsh 8.6.16; tclsh 9.1.0 gives the same, but for
+# the message of the `{5}` case. Each proc compiles at the first
+# call, so the reads run the op `list_shimmer`.
+test {a list read of text keeps the text as the string form of the list (#284)/1} {proc f {} { set l "a  b"; llength $l; return $l }; f} {a  b}
+test {a list read of text keeps the text as the string form of the list (#284)/2} {proc f {} { set s {set ::r1 [list a b]; set ::r2 c}; llength $s; eval $s; list $::r1 $::r2 $s }; f} {{a b} c {set ::r1 [list a b]; set ::r2 c}}
+test {a list read of text keeps the text as the string form of the list (#284)/3} {proc f {} { set s {set ::u1 x; set ::u2 y}; lindex $s 0; uplevel #0 $s; list $::u1 $::u2 }; f} {x y}
+test {a list read of text keeps the text as the string form of the list (#284)/4} {proc f {} { set x {{5}}; llength $x; list [catch {expr {$x + 1}} m] $m }; f} {1 {can't use non-numeric string as operand of "+"}}
+test {a list read of text keeps the text as the string form of the list (#284)/5} {proc f {} { set x "   "; llength $x; list [string length $x] [expr {$x eq ""}] }; f} {3 0}
+test {a list read of text keeps the text as the string form of the list (#284)/6} {proc f {} { set d {a 1 b 2 a 3}; set v [dict get $d a]; list $v $d [dict size $d] }; f} {3 {a 1 b 2 a 3} 2}
+test {a list read of text keeps the text as the string form of the list (#284)/7} {proc f {} { set l {x  y z}; lindex $l end; lappend l w; list $l [llength $l] }; f} {{x y z w} 4}
+test {a list read of text keeps the text as the string form of the list (#284)/8} {proc f {} { set l {x  y z}; llength $l; lset l 1 Q; set l }; f} {x Q z}
+test {a list read of text keeps the text as the string form of the list (#284)/9} {proc f {} { set l {p q  r s}; lindex $l end-1; list [lindex $l end] [lindex $l end-3] [lindex $l end-4] [lindex $l 1+1] [lrange $l 1 end] $l }; f} {s p {} r {q r s} {p q  r s}}
+test {a list read of text keeps the text as the string form of the list (#284)/10} {proc f {} { set l {a b c}; llength $l; set m $l; lappend m d; list $l $m }; f} {{a b c} {a b c d}}
+test {a list read of text keeps the text as the string form of the list (#284)/11} {proc f {} { set l "a {b c} d"; dict exists $l a; list [lindex $l 1] $l }; f} {{b c} {a {b c} d}}
+test {a list read of text keeps the text as the string form of the list (#284)/12} {proc f {} { set l {a b c}; llength $l; foreach v $l { append o $v }; list $o $l }; f} {abc {a b c}}
+test {a list read of text keeps the text as the string form of the list (#284)/13} {proc f {} { set l "a b\t c"; llength $l; string length $l }; f} 6
+test {a list read of text keeps the text as the string form of the list (#284)/14} {proc f {} { set ::g "k1 v1 k2 v2"; upvar #0 g gg; dict get $gg k2; list $::g [dict get $::g k1] }; f} {{k1 v1 k2 v2} v1}
+test {a list read of text keeps the text as the string form of the list (#284)/15} {proc f {} { set l "a \{b"; llength $l }; f} -error {unmatched open brace in list}
+test {a list read of text keeps the text as the string form of the list (#284)/16} {proc f {} { set l {1 2 3}; llength $l; expr {[lindex $l 0] + [lindex $l end]} }; f} 4
