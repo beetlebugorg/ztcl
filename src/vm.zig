@@ -1915,9 +1915,11 @@ inline fn loopItem(it: *Interp, text: []const u8, n: Value) void {
 /// text, for the error of the command. The JIT calls this function too.
 pub inline fn opListShimmer(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ stack, sp };
-    // A named cell by `slotTarget`, which keeps an owned list owned: a
-    // settle here made the next `lset` at the top level copy the list.
-    const cell = (if (isNamed(named, code)) it.slotTarget(code.names[i.a], &code.hints[i.a]) else readCell(named, it, f, code, i.a)) orelse return;
+    // The target of the cell, with no settle: `slotCell` and `cellAt`
+    // settle an owned list, which ends the ownership, and the next
+    // `lset` after `lindex` then copied the whole list, at the top level
+    // and in a proc. Only a cell with text changes here.
+    const cell: *Var = if (isNamed(named, code)) it.slotTarget(code.names[i.a], &code.hints[i.a]) orelse return else f.vars.items[i.a].cell.target();
     if (cell.v != .val or cell.v.val != .str) return;
     return listShimmer(it, cell);
 }

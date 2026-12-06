@@ -4854,6 +4854,18 @@ test "lset at the top level after lindex of the same list writes in place" {
     // tests/unit/lists.tcl.
 }
 
+test "lset in a proc after lindex of the same list writes in place" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The JIT reads the cell the same way: list_shimmer is one helper.
+    _ = try it.eval("proc r {} { set d [lrepeat 20000 -1]; for {set i 0} {$i < 20000} {incr i} { if {[lindex $d $i] >= 0} continue; set x [lindex $d $i]; lset d $i $i }; list [lindex $d end] [llength $d] }");
+    const before = it.heap.allocatedBytes();
+    // A copy at each pass allocates 20,000 values each time: 9 GB.
+    try std.testing.expectEqualStrings("19999 20000", try it.str(try it.eval("r")));
+    try std.testing.expect(it.heap.allocatedBytes() - before < 64 << 20);
+}
+
 test "a foreach item that an operator reads as a number keeps the number in the list (#287)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
