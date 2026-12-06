@@ -198,6 +198,9 @@ fn create(it: *Interp, name: []const u8, safe: bool, ver: interp.TclVersion) Err
         } else |_| {}
         it.result = saved;
     }
+    // TCL_INTERP_DEBUG_FRAME in the environment turns on `interp debug
+    // -frame` in a new interpreter, as in Tcl.
+    if (it.getVarQuiet("::env(TCL_INTERP_DEBUG_FRAME)") catch null) |_| child.debug_frame = true;
     child.clock_host = it.clock_host;
     child.event_host = it.event_host;
     child.launch_host = it.launch_host;
@@ -368,7 +371,9 @@ fn evalIn(it: *Interp, target: *Interp, words: []const Value) Error!Value {
     }
     if (target == it) return it.evalScript(try it.compile(text.items));
     const s = enter(it, target);
+    target.allow_exceptions = true;
     const r = target.eval(text.items);
+    target.allow_exceptions = false;
     const out = if (r) |v| carry(target, it, v) else |e| passErrorAfter(it, target, e);
     leave(it, target, s);
     return out;
@@ -591,12 +596,15 @@ fn invokeHidden(it: *Interp, target: *Interp, all: []const Value, who: ?[]const 
             i += 1;
             break;
         }
+        // The later of -global and -namespace wins, as in Tcl.
         if (eql(o, "-global")) {
             global = true;
+            space = null;
         } else if (eql(o, "-namespace")) {
             if (i + 1 >= all.len) return usage(it, who, "invokehidden", "?-namespace ns? ?-global? ?--? cmd ?arg ..?");
             i += 1;
             space = try it.str(all[i]);
+            global = false;
         } else return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP INDEX option {s}", .{o}), "bad option \"{s}\": must be -global, -namespace, or --", .{o});
     }
     const words = all[i..];
@@ -616,10 +624,12 @@ fn invokeHidden(it: *Interp, target: *Interp, all: []const Value, who: ?[]const 
     return out;
 }
 
-/// Runs a hidden command of `t`: in the frame of the caller, at the
-/// global level with `-global`, or in a frame of a namespace, as
-/// `namespace eval` does, with `-namespace`. A new namespace is made.
-fn callHidden(t: *Interp, c: *interp.Command, argv: []const Value, global: bool, space: ?[]const u8) Error!Value {
+/// Runs a hidden command of `t`: in the frame of the caller, or in a
+/// frame of a namespace on top of the global frame, as `namespace eval`
+/// does, with `-namespace`. A new namespace is made. `-global` is the
+/// global namespace, so `info level` gives 1 there, as in Tcl.
+fn callHidden(t: *Interp, c: *interp.Command, argv: []const Value, global: bool, space_in: ?[]const u8) Error!Value {
+    const space = if (global) "::" else space_in;
     const saved = t.frame;
     const saved_ns = t.ns;
     defer {
@@ -629,16 +639,12 @@ fn callHidden(t: *Interp, c: *interp.Command, argv: []const Value, global: bool,
     if (space) |text| {
         const name = std.mem.trimStart(u8, text, ":");
         t.ns = try t.internNs(if (std.mem.startsWith(u8, text, "::") or saved_ns.len == 0) name else try std.fmt.allocPrint(t.alloc(), "{s}::{s}", .{ saved_ns, name }));
-        if (global) t.frame = &t.global;
+        t.frame = &t.global;
         const f = try t.pushFrame(argv);
         defer t.popFrame();
         f.ns = t.ns;
         f.space = t.ns;
         return t.call(c, argv, null);
-    }
-    if (global) {
-        t.frame = &t.global;
-        t.ns = "";
     }
     return t.call(c, argv, null);
 }
@@ -677,7 +683,10 @@ fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value, wh
         // The checks of Tcl: a token has no namespace, and only a
         // command of the global namespace hides.
         if (std.mem.indexOf(u8, as, "::") != null) return it.failCode("TCL VALUE HIDDENTOKEN", "cannot use namespace qualifiers in hidden command token (rename)", .{});
-        const key = target.commandKey(n) orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP COMMAND {s}", .{n}), "unknown command \"{s}\"", .{n});
+        // The name counts from the global namespace, also when the
+        // child runs in another one (interp-28.1).
+        const global_name = try std.mem.concat(it.alloc(), u8, &.{ "::", std.mem.trimStart(u8, n, ":") });
+        const key = target.commandKey(global_name) orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP COMMAND {s}", .{n}), "unknown command \"{s}\"", .{n});
         if (std.mem.indexOf(u8, key, "::") != null) return it.failCode("TCL HIDE NON_GLOBAL", "can only hide global namespace commands (use rename then hide)", .{});
         return try hideCmd(it, target, key, as);
     }
@@ -703,12 +712,23 @@ fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value, wh
     if (eql(sub, "bgerror")) {
         if (args.len > 1) return usage(it, who, sub, "?cmdPrefix?");
         if (args.len == 1) {
-            const l = try it.list(args[0]);
-            if (l.len == 0) return it.fail("cmdPrefix must be list of length >= 1", .{});
+            const l = it.list(args[0]) catch |e| {
+                if (e != error.TclError) return e;
+                return it.failCode("TCL OPERATION INTERP BGERRORFORMAT", "cmdPrefix must be list of length >= 1", .{});
+            };
+            if (l.len == 0) return it.failCode("TCL OPERATION INTERP BGERRORFORMAT", "cmdPrefix must be list of length >= 1", .{});
             const text = try it.str(args[0]);
             target.bg_handler = if (eql(text, "::tcl::Bgerror")) null else try target.alloc().dupe(u8, text);
         }
         return .{ .str = try it.alloc().dupe(u8, target.bg_handler orelse "::tcl::Bgerror") };
+    }
+    if (eql(sub, "debug")) {
+        if (args.len > 2) return usage(it, who, sub, "?-frame ?bool??");
+        if (args.len == 0) return try value.newList(it.alloc(), &.{ .{ .str = "-frame" }, .{ .int = @intFromBool(target.debug_frame) } });
+        const o = try it.str(args[0]);
+        if (o.len < 2 or !std.mem.startsWith(u8, "-frame", o)) return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP INDEX {{debug option}} {s}", .{o}), "bad debug option \"{s}\": must be -frame", .{o});
+        if (args.len == 2 and try @import("expr.zig").truthy(it, args[1])) target.debug_frame = true;
+        return .{ .int = @intFromBool(target.debug_frame) };
     }
     if (eql(sub, "limit")) {
         if (args.len == 0) return usage(it, who, sub, "limitType ?-option value ...?");
@@ -737,14 +757,14 @@ pub fn childCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return makeAlias(it, c.it, name, it, argv[3..]);
     }
     if (try common(it, c.it, sub, argv[2..], try it.str(argv[0]))) |v| return v;
-    return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be alias, aliases, eval, expose, hide, hidden, invokehidden, issafe, limit, marktrusted, or recursionlimit", .{sub});
+    return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be alias, aliases, bgerror, debug, eval, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, or recursionlimit", .{sub});
 }
 
 pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("interp cmd ?arg ...?");
     const a = it.alloc();
     const word = try it.str(argv[1]);
-    const names = [_][]const u8{ "alias", "aliases", "bgerror", "cancel", "children", "create", "delete", "eval", "exists", "expose", "hide", "hidden", "invokehidden", "issafe", "limit", "marktrusted", "recursionlimit", "slaves", "target" };
+    const names = [_][]const u8{ "alias", "aliases", "bgerror", "cancel", "children", "create", "debug", "delete", "eval", "exists", "expose", "hide", "hidden", "invokehidden", "issafe", "limit", "marktrusted", "recursionlimit", "slaves", "target" };
     var sub: []const u8 = word;
     var hits: usize = 0;
     for (names) |n| {
@@ -758,7 +778,7 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             hits += 1;
         }
     }
-    if (hits != 1) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be alias, aliases, cancel, children, create, delete, eval, exists, expose, hide, hidden, invokehidden, issafe, limit, marktrusted, recursionlimit, slaves, or target", .{word});
+    if (hits != 1) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP INDEX option {s}", .{word}), "{s} option \"{s}\": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, slaves, or target", .{ if (hits > 1) "ambiguous" else "bad", word });
     const args = argv[2..];
     if (eql(sub, "cancel")) return cancelCmd(it, args);
     if (eql(sub, "create")) {
@@ -900,6 +920,16 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const path = if (args.len > 0) args[0] else Value.empty;
     const rest = if (args.len > 0) args[1..] else args;
     if (eql(sub, "marktrusted") and args.len != 1) return it.wrongArgs("interp marktrusted path");
+    // These need a path, as in Tcl.
+    if (args.len == 0) {
+        if (eql(sub, "bgerror")) return it.wrongArgs("interp bgerror path ?cmdPrefix?");
+        if (eql(sub, "recursionlimit")) return it.wrongArgs("interp recursionlimit path ?newlimit?");
+        if (eql(sub, "limit")) return it.wrongArgs("interp limit path limitType ?-option value ...?");
+        if (eql(sub, "debug")) return it.wrongArgs("interp debug path ?-frame ?bool??");
+        if (eql(sub, "hide")) return it.wrongArgs("interp hide path cmdName ?hiddenCmdName?");
+        if (eql(sub, "expose")) return it.wrongArgs("interp expose path hiddenCmdName ?cmdName?");
+        if (eql(sub, "invokehidden")) return it.wrongArgs("interp invokehidden path ?-namespace ns? ?-global? ?--? cmd ?arg ..?");
+    }
     if ((eql(sub, "aliases") or eql(sub, "issafe") or eql(sub, "hidden")) and args.len > 1) {
         return it.failCode("TCL WRONGARGS", "wrong # args: should be \"interp {s} ?path?\"", .{sub});
     }

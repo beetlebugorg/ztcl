@@ -1191,6 +1191,8 @@ sub: interp hidden ?PATH? | Gives the names of the hidden commands of an interpr
 sub: interp invokehidden PATH ?-namespace NS? ?-global? ?--? NAME ?ARG ...? | Runs a hidden command of an interpreter.
 sub: interp limit PATH TYPE ?-OPTION VALUE ...? | Reads or sets the command limit or the time limit of a child.
 sub: interp marktrusted PATH | Makes a safe interpreter trusted.
+sub: interp bgerror PATH ?PREFIX? | Reads or sets the handler of background errors of an interpreter.
+sub: interp debug PATH ?-frame ?BOOL?? | Reads or turns on the debug flag of frames of an interpreter.
 sub: interp recursionlimit PATH ?LIMIT? | Reads or sets the nesting limit of an interpreter.
 sub: interp target PATH ALIAS | Gives the interpreter of the target of an alias.
 == package
