@@ -420,6 +420,39 @@ test "linear has the bits of matmul with the transpose, on each count of threads
     try std.testing.expectEqual(@as(u64, (512 * 256 * w.madd + 256 * w.copy) / 4096), used[0] - base);
 }
 
+test "matmul, tmatmul, and the element ops give the same bits on each count of threads" {
+    if (!on) return;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.compute_limit = 2_000_000_000;
+    _ = try it.eval("package require ztcl::tensor; namespace path ::ztcl::tensor");
+    // Large enough for several thread parts, with tails of rows and of
+    // elements that do not divide by the parts.
+    _ = try it.eval(
+        \\set a [randn {301 257} -seed 1]
+        \\set b [randn {257 263} -seed 2]
+        \\set c [randn {301 263} -seed 3]
+        \\set e [randn {700001} -seed 4]
+        \\set f [randn {700001} -seed 5]
+    );
+    const script = "set cur [list [matmul $a $b] [tmatmul $a $c] [sigmoid $e] [mul $e $f] [sub $e $f] [div $e $f]]";
+    var used: [4]u64 = undefined;
+    for ([_]u32{ 1, 2, 3, 8 }, 0..) |t, i| {
+        it.tensor_threads = t;
+        const before = it.compute_limit;
+        _ = try it.eval(script);
+        used[i] = before - it.compute_limit;
+        if (i == 0) {
+            _ = try it.eval("set ref $cur");
+        } else {
+            try std.testing.expectEqualStrings("1", try run(&it, "lsort -unique [lmap x $cur y $ref {equal $x $y}]"));
+        }
+    }
+    for (used[1..]) |u| try std.testing.expectEqual(used[0], u);
+    try std.testing.expectEqualStrings("1", try run(&it, "equal [tmatmul $a $c] [matmul [transpose $a] $c]"));
+}
+
 test "tensor read puts the bytes of a channel into a tensor" {
     if (!on) return;
     if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;

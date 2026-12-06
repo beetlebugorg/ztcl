@@ -1,0 +1,1 @@
+- **More threads in `ztcl::tensor`** (#1830): `matmul`, `tmatmul`, and the element ops of one shape split their work between at most `--tensor-threads` threads, as `linear` does. Each output element is computed on one thread, so the bits and the compute units do not depend on the count of threads.
