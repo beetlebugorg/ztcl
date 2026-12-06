@@ -30,6 +30,7 @@ The rest comes from the table:
 | One check | `./dev check run unit` |
 | A CI job | `./dev check run -area NAME -changed BASE` |
 | Why a file runs an area | `./dev check why src/vm.zig` |
+| The jobs and builds of a CI run | `./dev check plan -base origin/main` |
 
 ## The panel
 
@@ -145,8 +146,9 @@ tools/
   dev/
     lib/             The shared procs: base.tcl (files, git, run), paths.tcl
                      (the graph of imports and the globs).
-    check.tcl        ./dev check: run, list, why, select.
+    check.tcl        ./dev check: run, list, why.
     check/areas.tcl  The areas and their paths.
+    check/plan.tcl   ./dev check plan and prove: the jobs and builds of CI.
     check/api.tcl    The procs of a check body (the contract above).
     check/run.tcl    The run of one check: needs, time limit, records.
     checks/AREA.tcl  The checks of each area, as Tcl bodies.

@@ -23,10 +23,11 @@
 #
 # A changed file selects areas by these rules, in this order:
 #
-# 1. A deep file selects each area: the build, the workflows, the dev
-#    tool, and each Zig file that more than 60% of the roots reach.
+# 1. A deep file selects each area: the build, the workflows, and the
+#    dev tool.
 # 2. A quiet file selects no area: text for people, plans, other tools.
-# 3. A file in the paths of an area selects that area.
+# 3. A file in the paths of an area selects that area: a Zig file that
+#    a root of the area reaches, or a file of its globs.
 # 4. A file in no path selects each area, so a path that the table
 #    forgets makes more checks run, never fewer.
 
@@ -43,7 +44,6 @@ namespace eval dev::check {
         dev dev.cmd tools/dev.tcl tools/dev/lib/** tools/dev/check.tcl
         tools/dev/check/**
     }
-    variable deepShare 0.6
     variable quiet {
         LICENSE licenses/** .gitignore .gitattributes .mcp.json
         AGENTS.md CLAUDE.md PROCESS.md WRITING.md DISCUSSIONS.md
@@ -56,7 +56,7 @@ namespace eval dev::check {
 # Declares an area of the table.
 proc dev::check::area {name args} {
     variable areas
-    set a [dict create roots {} globs {} ci {}]
+    set a [dict create roots {} globs {} skip {} ci {}]
     foreach {opt value} $args {dict set a [string range $opt 1 end] $value}
     dict set areas $name $a
 }
@@ -99,6 +99,7 @@ foreach a [dict keys $::dev::check::areas] {
 source [file join [file dirname [info script]] check run.tcl]
 
 source [file join [file dirname [info script]] check changes.tcl]
+source [file join [file dirname [info script]] check plan.tcl]
 
 # ---- The subcommands -------------------------------------------------
 
@@ -210,41 +211,7 @@ dev::sub check why {
 } {
     file "" "a path from the root of the tree, such as src/vm.zig"
 } {
-    set why [dev::check::areasOf $file [dev::check::deepFiles]]
+    set why [dev::check::areasOf $file]
     if {[dict size $why] == 0} {puts "$file selects no area (quiet)."}
     dict for {a r} $why {puts [format "%-8s %s" $a $r]}
-}
-
-dev::sub check select {
-    For the job `changes` of ci.yml: print the areas that the changes
-    since -base select, and write KEY=true or KEY=false for each output
-    of the job to -github. A pull request runs each job whose paths
-    changed; a push to main skips `quick`, because `test` covers it.
-} {
-    -base   ""   "the commit to compare HEAD with; none runs each area"
-    -full   flag "select each area (the schedule, a full run by hand)"
-    -pr     flag "the run is a pull request"
-    -github ""   "the file of the outputs of the job"
-} {
-    set areas $::dev::check::areas
-    if {$full || $base eq ""} {
-        set selected [dict map {a v} $areas {string cat "full run"}]
-    } else {
-        set selected [dev::check::changedAreas $base]
-    }
-    set keys {}
-    dict for {a v} $areas {
-        set state [expr {[dict exists $selected $a] ? "run   [dict get $selected $a]" : "skip"}]
-        puts [format "%-8s %s" $a $state]
-        foreach k [dict get $v ci] {
-            if {[dict exists $selected $a] && !($k eq "quick" && !$pr && !$full)} {
-                dict set keys $k true
-            } elseif {![dict exists $keys $k]} {
-                dict set keys $k false
-            }
-        }
-    }
-    if {$github ne ""} {
-        dev::write $github [join [lmap {k v} $keys {string cat $k = $v}] \n]\n -append
-    }
 }
