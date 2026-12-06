@@ -5,7 +5,7 @@
 #
 #   tests/device-examples.sh [OUT]
 #
-# CI (the job device-examples) and the gate (tools/gate.tcl) run it. It
+# CI (the job device-examples) and the gate (./dev check run) run it. It
 # needs cargo with the target wasm32-unknown-unknown, and a built runner.
 # SPDX-License-Identifier: BSD-2-Clause
 set -eu

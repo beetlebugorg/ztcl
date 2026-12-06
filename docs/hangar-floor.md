@@ -18,7 +18,7 @@ Only the coordinator merges.
 
 | Part | What it does |
 |---|---|
-| The gate | Before each merge, the coordinator runs one script, `tools/gate.tcl`, on its Linux machine: it runs every check on the tree. Each worker tests its change on its own platform before the push, and the merge comment says what ran where. A change reaches `main` only after the gate passes. |
+| The gate | Before each merge, the coordinator runs one command, `./dev check run`, on its Linux machine: it runs every check on the tree. Each worker tests its change on its own platform before the push, and the merge comment says what ran where. A change reaches `main` only after the gate passes. |
 | The hourly loop | The workers open small pull requests. Each hour the coordinator puts the ready ones in one test tree, runs the gate on it, and merges them. |
 | Milestones | Each release has one milestone, with the name of its tag. Each open issue has the milestone of the release that plans to close it. |
 | The status page | The plan, the questions for the owner, and the floor: each pull request is a crate on its way to the shipping bay. |

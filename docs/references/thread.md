@@ -16,7 +16,7 @@ The `tests/thread.test` file of Tcl 8.6.16, and the tests with the `thread` cons
 
 **License:** Tcl/Tk License (BSD style)
 
-**How ztcl uses it:** `tools/suite.sh` runs the files. The repository has no copy of them.
+**How ztcl uses it:** `./dev suite run` runs the files. The repository has no copy of them.
 
 ## Keyed lists
 

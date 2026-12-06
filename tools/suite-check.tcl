@@ -4,7 +4,7 @@
 #
 #   zig-out/bin/ztcl --allow file,channels --tclsh tools/suite-check.tcl files.tsv files-jit.tsv ?counts.tsv?
 #
-# The two files are logs of `tools/suite.sh -a -o` with the suite runner,
+# The two files are logs of `./dev suite run -all -out` with the suite runner,
 # without and with -j. The pass count of each file must be at least the
 # count in docs/dev/suite-counts.tsv, or in counts.tsv when it is given.
 # The timing tests of socket.test, io.test, and chanio.test change

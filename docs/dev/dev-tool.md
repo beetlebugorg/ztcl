@@ -1,82 +1,73 @@
 # The dev tool
 
-This page is the plan for the one tool of the developers of ztcl. It replaces
-the 244 files of `tools/` (sh, Python, Tcl, Zig, and Node) and the 38 rows of
-commands in AGENTS.md.
+This page is the plan for the one tool of the developers of ztcl: `./dev`
+(`dev.cmd` on Windows). It replaces the 244 files of `tools/` (sh, Python,
+Tcl, Zig, and Node), the gate script, the table of CI steps, and the 38 rows
+of commands in AGENTS.md.
 
-## The goals
+## The problem
 
-- One command to remember: `./dev`. `./dev help` lists each command with one
-  line.
-- One language: Tcl. A Zig program stays only when the build compiles it. A
-  Node script stays only when Node or a browser is the thing under test.
-- The same command runs on a laptop, in the gate, and in CI. CI calls
-  `./dev ci JOB`, so a red job is one command that a person can run.
-- A reader finds the code of a command in one place: `./dev suite` is in
-  `tools/dev/suite.tcl`, in the proc `suite`.
+Each check lived in two places: the gate ran it on our machines, and CI ran
+it from YAML. A third file, `docs/dev/ci-steps.tsv`, kept the two in step,
+and a fourth, the table of `tools/ci-paths.py`, chose the jobs of CI from the
+changed files. A change to one check touched four files in three languages.
+
+## The model
+
+One table, `tools/dev/check/table.tcl`, has each check of ztcl:
+
+- the name, and the command (one shell command, which passes with exit 0)
+- the area: a group of checks with the paths that they test
+- what the machine must have (`-needs`), and the checks whose output it
+  reads (`-uses`)
+
+The rest comes from the table:
+
+| Who | Command |
+|---|---|
+| The gate before a merge | `./dev check run` |
+| A developer after a change | `./dev check run -changed origin/main` |
+| One check | `./dev check run unit` |
+| A CI job | `./dev check run -area NAME -changed BASE` |
+| Why a file runs an area | `./dev check why src/vm.zig` |
 
 ## The layout
 
 ```
-dev                  The entry on Linux and macOS (sh, 20 lines).
-dev.cmd              The entry on Windows.
+dev, dev.cmd         The entries. They run tools/dev.tcl.
 tools/
-  dev.tcl            Reads the table of commands, runs one, prints the help.
+  dev.tcl            The frame: loads the files, parses the options, prints the help.
   dev/
-    lib.tcl          The shared procs: run, log, the memory cap, the jobs.
-    build.tcl        dev build   [debug|release|suite|wasm|all]
-    test.tcl         dev test    [unit|examples|web|site|all]
-    suite.tcl        dev suite   [FILE...] [-jit] [-all] [-j N]
-    diff.tcl         dev diff    [tclsh|jit|aot]: compare two engines
-    bench.tcl        dev bench   [SCRIPT...] [-tclsh PATH]
-    docs.tcl         dev docs    [build|check|serve|ref]
-    gen.tcl          dev gen     [TABLE]: make a generated source file again
-    ci.tcl           dev ci      [select|JOB]: the jobs of CI and their paths
-    gate.tcl         dev gate    [-only A,B]: each check before a merge
-    release.tcl      dev release [version|notes|tag]
-  data/              The tables: .tsv, .webidl, the keys, modmap.areas.
-  zig/               The Zig programs that build.zig compiles.
-tests/web/           The Node scripts that drive Node or Chromium.
+    lib/             The shared procs: base.tcl (files, git, run), paths.tcl
+                     (the graph of imports and the globs).
+    check.tcl        ./dev check: run, list, why, select.
+    check/table.tcl  The areas and the checks.
+    check/run.tcl    The run of one check: needs, time limit, result line.
+    suite.tcl        ./dev suite run: the Tcl test suite.
 ```
 
 ## The rules for each file
 
-1. A file of `tools/dev/` gives one command. A proc of the file gives one
-   subcommand, with the same name.
+1. A file `tools/dev/NAME.tcl` gives one command. A part of a command that
+   is long goes in a folder `tools/dev/NAME/`.
 2. The file starts with the `#` header of rule 8 of AGENTS.md: what the
-   command does, its subcommands, and an example of each.
-3. Each command proc starts with a table of its options: name, default, and
-   one line of help. `dev.tcl` makes the help text and the parse of the
-   options from that table. No file parses its own arguments.
-4. A command prints one line for each step, and a last line with the result.
-   The full output of a step goes to a log in `.dev/logs/`, and the line
-   names the log.
-5. A file has at most 300 lines. A longer command splits into a folder
-   `tools/dev/NAME/`.
-6. Each step that runs a program goes through `run` of `lib.tcl`. It sets the
-   memory cap, the time limit, and the log. No file calls `exec` directly.
-7. `dev.tcl` runs with `zig-out/bin/ztcl` if it exists, else with `tclsh`
-   8.6 or later. The `dev` entry builds the runner first only when neither
-   exists.
+   command does, and an example of each subcommand.
+3. Each subcommand declares a line of help and a table of options. The frame
+   makes the help and the parse from the table. No file parses its own
+   arguments.
+4. A file has at most 300 lines.
+5. A Python tool that needs a change is rewritten in Tcl first.
 
 ## The steps
 
-Each step is one pull request. After each step, the old commands still work,
-or AGENTS.md changes in the same pull request.
-
-1. Delete the tools that nothing runs (ztcl#1650).
-2. Add `dev`, `dev.tcl`, `lib.tcl`, and `ci.tcl`, with the port of
-   `ci-paths.py`. CI calls `./dev ci select`.
-3. Move `suite`, `test`, `build`, and `gate`, the commands of each day.
-   Delete `suite.sh`, `gate.tcl`, and `ci-steps.tcl`.
-4. Move `diff`, `bench`, `docs`, `gen`, and `release`. Delete the Python
-   tools.
-5. Merge the 12 workflows into three: `ci.yml` (pull requests and main),
-   `release.yml` (tags), and `nightly.yml` (the schedule). Each job of a
-   workflow is one call of `./dev ci JOB`.
-6. Move the Zig programs to `tools/zig/`, the tables to `tools/data/`, and
-   the Node scripts to `tests/web/`. AGENTS.md gets one short table.
-
-The VM images (`tools/vm-guest/`, `tools/vm-image-verify/`) and the corpus of
-C packages (`tools/cext-spike/`) are their own products. They move to
-`tools/vm/` and `tools/cext/` with no change in step 6.
+1. Delete the tools that nothing runs (#1650, merged).
+2. The frame, `./dev suite`, and `./dev check`, with the one table. Delete
+   `gate.tcl`, `ci-steps.tcl`, `ci-steps.tsv`, `ci-paths.py`, and `suite.sh`.
+3. CI: each job of `ci.yml` runs `./dev check run -area NAME -changed BASE`
+   in place of its own steps. The 12 workflows become three: `ci.yml`
+   (pull requests and main), `release.yml` (tags), and `nightly.yml` (the
+   schedule).
+4. Rewrite the Python tools in Tcl (`./dev docs`, `./dev bench`), and
+   delete each tool that no check, workflow, or page uses.
+5. Sort what stays: the Zig programs of the build to `tools/zig/`, the tables
+   to `tools/data/`, and the Node scripts to `tests/web/`.

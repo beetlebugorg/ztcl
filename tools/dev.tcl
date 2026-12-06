@@ -8,7 +8,8 @@
 #
 # How it works:
 #
-# 1. Each file tools/dev/NAME.tcl gives the command NAME. It declares each
+# 1. The files of tools/dev/lib/ are the shared procs. Each file
+#    tools/dev/NAME.tcl gives the command NAME. It declares each
 #    subcommand with `dev::sub`: the name, a line of help, the table of
 #    options, and the body.
 # 2. This file loads each command file, finds the subcommand of the
@@ -163,9 +164,11 @@ proc dev::main {argv} {
     variable subs
     # The files run at the global level, so that their names resolve
     # from ::, as in a script.
-    uplevel #0 [list source [file join $top tools dev lib.tcl]]
-    foreach f [lsort [glob -directory [file join $top tools dev] *.tcl]] {
-        if {[file tail $f] ne "lib.tcl"} {uplevel #0 [list source $f]}
+    # First the libraries of tools/dev/lib/, then each command file.
+    foreach f [concat \
+            [lsort [glob -directory [file join $top tools dev lib] *.tcl]] \
+            [lsort [glob -directory [file join $top tools dev] *.tcl]]] {
+        uplevel #0 [list source $f]
     }
     set cmd [lindex $argv 0]
     set name [lindex $argv 1]

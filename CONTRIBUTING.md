@@ -15,7 +15,7 @@ Report a security problem in private, as [SECURITY.md](SECURITY.md) says. Do not
 These rules are for the agents and the maintainers.
 
 1. Read [WRITING.md](WRITING.md) and [AGENTS.md](AGENTS.md).
-2. Run `zig build test` and `tools/suite.sh`. The pass counts must not drop.
+2. Run `zig build test` and `./dev suite run`. The pass counts must not drop.
 3. Open a PR that names its issue. PRs merge by rebase.
 
 Text and scripts that you post in a Discussion can go into the project under BSD-2-Clause. Do not post code copied from Tcl or from a project with a copyleft license.

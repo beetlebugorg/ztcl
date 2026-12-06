@@ -221,11 +221,11 @@ The [issues with the label `area: Compatibility`](https://github.com/beetlebugor
 
 ## Run the suite
 
-The repository has no copy of the tests. `tools/suite.sh` fetches the Tcl source at the tag `core-8-6-16`. Build the suite runner, then run all files:
+The repository has no copy of the tests. `./dev suite run` fetches the Tcl source at the tag `core-8-6-16`. Build the suite runner, then run all files:
 
 ```sh
 zig build -Doptimize=ReleaseSafe suite-runner
-tools/suite.sh -a -r zig-out/bin/ztcl-suite
+./dev suite run -all -j 0
 ```
 
 To make this page again, run `tools/suite-run.sh`. It runs the suite with and without the JIT, and then runs `tools/suite-md.py` and `tools/compat-md.py`.

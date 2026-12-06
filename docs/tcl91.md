@@ -129,4 +129,4 @@ These parts of Tcl 9.1 are not in ztcl yet. A script that uses them gets an erro
 
 ## Test results
 
-`tools/suite.sh -t core-9-1-0` runs the test files of Tcl 9.1.0 with `--tcl 9.1`. [The suite results](dev/suite.md) have the counts of both releases.
+`./dev suite run -tag core-9-1-0` runs the test files of Tcl 9.1.0 with `--tcl 9.1`. [The suite results](dev/suite.md) have the counts of both releases.

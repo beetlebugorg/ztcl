@@ -18,7 +18,7 @@
 // `--tests` is a folder of test files. The default is the tests folder
 // of tools/fetch-tcl.sh core-8-6-16. `-a` runs each .test file of the
 // folder. With no file and no -a, it runs the 37 core files of
-// tools/suite.sh. `-o` writes one line for each file:
+// ./dev suite run. `-out` writes one line for each file:
 // `file<TAB>pass<TAB>fail<TAB>skip<TAB>same<TAB>found<TAB>missed`.
 // The exit status is 1 when a file differs.
 // SPDX-License-Identifier: BSD-2-Clause

@@ -27,8 +27,8 @@ done
 [ -n "$dir" ] || dir=$(mktemp -d "${TMPDIR:-/tmp}/ztcl-suite-run.XXXXXX") || exit 1
 mkdir -p "$dir" || exit 1
 run="$here/../zig-out/bin/ztcl-suite"
-"$here/suite.sh" -a -r "$run" -o "$dir/files.tsv" -p "$dir/tests.tsv" > "$dir/out.txt" 2>&1
-"$here/suite.sh" -a -j -r "$run" -o "$dir/files-jit.tsv" -p "$dir/tests-jit.tsv" > "$dir/out-jit.txt" 2>&1
+"$here/../dev" suite run -all -runner "$run" -out "$dir/files.tsv" -records "$dir/tests.tsv" > "$dir/out.txt" 2>&1
+"$here/../dev" suite run -all -jit -runner "$run" -out "$dir/files-jit.tsv" -records "$dir/tests-jit.tsv" > "$dir/out-jit.txt" 2>&1
 tail -1 "$dir/out.txt"
 tail -1 "$dir/out-jit.txt"
 {

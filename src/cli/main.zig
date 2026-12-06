@@ -278,7 +278,7 @@ fn hostZone(_: ?*anyopaque, name: []const u8, a: std.mem.Allocator) ?[]const u8 
 /// `clock`. As the C library of tclsh, a `TZ` of the environment that
 /// names a zone (`:America/Detroit` or `America/Detroit`) comes first,
 /// so a run with a fixed `TZ` gives the same times on each machine
-/// (tools/suite.sh). Else the file `/etc/localtime`. Windows has no
+/// (tools/dev/suite.tcl). Else the file `/etc/localtime`. Windows has no
 /// such files: `winzone.zig` gives its zones.
 fn hostLocal(ctx: ?*anyopaque, a: std.mem.Allocator) ?[]const u8 {
     // Windows: the zone of TZ, else the zone setting of Windows.
@@ -927,7 +927,7 @@ fn isPointCompile(args: []const [:0]const u8) bool {
 /// Runs the runner. `setup` adds commands to the interpreter: the
 /// suite runner passes its test commands here.
 /// The words of the suite runner as the `tclsh` of the tests on Windows
-/// (tools/suite.sh). A shell script can not run there, so `/ztclsh` is
+/// (tools/dev/suite.tcl). A shell script can not run there, so `/ztclsh` is
 /// a copy of the runner, and the file of ZTCL_SUITE_ARGS has the options
 /// of the shell script of Linux, one on each line, up to `--tclsh`. The
 /// words of the call follow them, after `--cwd` with the folder of the

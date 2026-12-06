@@ -7,7 +7,7 @@ name: Nightly compat
 # each file in one TSV file, an artifact and a file of the branch
 # bench-data as compat/YYYY-MM-DD.tsv, so each count has a trend.
 #
-# The runner has no level 9.0 yet, so tools/suite.sh runs the tests of
+# The runner has no level 9.0 yet, so ./dev suite runs the tests of
 # 9.0 at the level 9.1: the counts of 9.0 are the base for that level.
 #
 # The job runs in the container of ci.yml (ci/runner/container.sh), as
@@ -79,8 +79,8 @@ jobs:
           r=$PWD/zig-out/bin/ztcl-suite
           specs=""
           while read -r tag; do
-            tools/suite.sh -a -r "$r" -t "$tag" -o "files-$tag-interp.tsv" | tail -1 &
-            tools/suite.sh -a -j -r "$r" -t "$tag" -o "files-$tag-jit.tsv" | tail -1 &
+            ./dev suite run -all -runner "$r" -tag "$tag" -out "files-$tag-interp.tsv" | tail -1 &
+            ./dev suite run -all -jit -runner "$r" -tag "$tag" -out "files-$tag-jit.tsv" | tail -1 &
             wait
             specs="$specs $tag:interp:files-$tag-interp.tsv $tag:jit:files-$tag-jit.tsv"
           done < tags.txt

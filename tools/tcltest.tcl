@@ -61,7 +61,7 @@ set tt_cons(socket) [llength [info commands socket]]
 
 set tt_cons(exec) [llength [info commands exec]]
 # The `tclsh` of the tests is the ztcl runner, through the script
-# `ztclsh` of tools/suite.sh. `stdio` is true when a pipeline to it
+# `ztclsh` of tools/dev/suite.tcl. `stdio` is true when a pipeline to it
 # opens. `unixExecs` is true when the host has the programs that
 # tcltest looks for.
 proc tcltest::interpreter {args} { return /ztclsh }
@@ -162,7 +162,7 @@ proc puts {args} {
 
 # Tests that hang on a bug of ztcl on one host, with the issue of the
 # bug: a hang stops the whole file, so the counts of the file go away.
-# Each one is skipped there with the reason `hang:ISSUE`. tools/suite.sh
+# Each one is skipped there with the reason `hang:ISSUE`. tools/dev/suite.tcl
 # sets tt_host (tcl_platform names unix on each host).
 array set tt_hangs {
     windows {}
