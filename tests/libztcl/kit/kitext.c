@@ -39,6 +39,26 @@ JoinCmd(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
     return TCL_OK;
 }
 
+#ifdef _WIN32
+/* kitext_wide string: the string through Tcl_WinUtfToTChar and
+ * Tcl_WinTCharToUtf, from the platform stubs table on Windows. */
+static int
+WideCmd(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
+{
+    Tcl_DString w, u;
+    (void)cd;
+    if (objc != 2) {
+        Tcl_WrongNumArgs(interp, 1, objv, "string");
+        return TCL_ERROR;
+    }
+    Tcl_WinTCharToUtf(Tcl_WinUtfToTChar(Tcl_GetString(objv[1]), -1, &w), -1, &u);
+    Tcl_SetObjResult(interp, Tcl_ObjPrintf("%d {%s}", Tcl_DStringLength(&w), Tcl_DStringValue(&u)));
+    Tcl_DStringFree(&w);
+    Tcl_DStringFree(&u);
+    return TCL_OK;
+}
+#endif
+
 DLLEXPORT int
 Kitext_Init(Tcl_Interp *interp)
 {
@@ -52,5 +72,8 @@ Kitext_Init(Tcl_Interp *interp)
     }
     Tcl_CreateObjCommand(interp, "kitext_sum", SumCmd, NULL, NULL);
     Tcl_CreateObjCommand(interp, "kitext_join", JoinCmd, NULL, NULL);
+#ifdef _WIN32
+    Tcl_CreateObjCommand(interp, "kitext_wide", WideCmd, NULL, NULL);
+#endif
     return Tcl_PkgProvide(interp, "kitext", "1.0");
 }

@@ -18,5 +18,6 @@ test {
     _ = @import("cext/va.zig");
     _ = @import("cext/threads.zig");
     _ = @import("cext/dl.zig");
+    _ = @import("cext/encoding.zig");
     if (@import("builtin").os.tag == .windows) _ = @import("cext/pthread_windows.zig");
 }
