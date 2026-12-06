@@ -9,9 +9,11 @@ name: npm
 # OIDC token (id-token: write), and npm adds a provenance statement.
 # The secret NPM_TOKEN, when set, is used instead. To publish a tag
 # again, run the workflow on main with the input tag.
+# The job wasm of ci.yml builds and tests the package on each change of
+# the web build, from the build of the run. This workflow publishes it
+# from a version tag.
 on:
   push:
-    branches: [main]
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-alpha"

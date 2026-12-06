@@ -100,7 +100,7 @@ namespace eval dev::check {
     job jit-macos      {full {macos safe {install suite-runner jit-probe} macos debug jit-fuzz}} {{JIT (macos-latest)}}
     job jit-arm64-linux {native {}} {{JIT (ubuntu-24.04-arm)}}
     job suite          {suite {linux safe install}} {{Tcl 8.6.16 suite}}
-    job wasm           {wasm {linux web {wasm wasm-shell wasm-host enclave-core wasm-threads}}} {WebAssembly}
+    job wasm           {wasm {linux web {wasm wasm-shell wasm-host enclave-core wasm-threads} linux debug install}} {WebAssembly}
     job wasm-aot       {wasm_compile {linux debug install linux web {wasm wasm-aot}} full {linux debug jit-fuzz}} {{WebAssembly, compiled procs}}
     job wasm-point     {wasm_compile {linux debug {install point-rt} linux web wasm-simd} full {linux debug point-wasm-fuzz}} {{WebAssembly, point procs}}
     job wasm-point-macos {wasm_compile {macos debug {install point-rt} macos web wasm-simd} full {macos debug point-wasm-fuzz}} {{WebAssembly, point procs (macOS)}}

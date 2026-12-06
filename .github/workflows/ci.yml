@@ -1077,7 +1077,7 @@ jobs:
           configs: ${{ needs.plan.outputs.cfg_wasm }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version: 24
       # enclave-core is the core of the VBS enclave of Windows
       # (docs/dev/enclave.md), with no capability like ztcl.wasm. The
       # link of the DLL needs MSVC.
@@ -1103,6 +1103,16 @@ jobs:
       - run: node tests/web/wasm-threads.mjs browser
         env:
           CHROME: /usr/bin/google-chrome
+      # The npm package from the same build: npm.yml publishes it from a
+      # version tag only.
+      - run: node npm/build.mjs
+      - name: Test the npm package in Node.js, Vite, and a page with no build
+        env:
+          CHROME: /usr/bin/google-chrome
+        run: node npm/test/run.mjs node browser cdn
+      - name: Check the npm package with a dry run
+        working-directory: zig-out/npm
+        run: npm pack --dry-run
       - uses: ./.github/actions/compile-report
         if: ${{ !cancelled() }}
 
