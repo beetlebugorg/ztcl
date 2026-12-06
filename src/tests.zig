@@ -4867,6 +4867,18 @@ test "lset in a proc after lindex of the same list writes in place" {
     try std.testing.expect(it.heap.allocatedBytes() - before < 64 << 20);
 }
 
+test "lset through upvar writes in place in the list of the caller" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("proc l1 {hv i} { upvar 1 $hv h; lset h $i [lindex $h $i]; return }; proc r {} { set h [lrepeat 20000 {1 2}]; for {set i 0} {$i < 20000} {incr i} { l1 h $i }; llength $h }");
+    const before = it.heap.allocatedBytes();
+    // `upvar` settled the cell of the caller, so each `lset` copied the
+    // list: 20,000 copies of 20,000 values.
+    try std.testing.expectEqualStrings("20000", try it.str(try it.eval("r")));
+    try std.testing.expect(it.heap.allocatedBytes() - before < 64 << 20);
+}
+
 test "a foreach item that an operator reads as a number keeps the number in the list (#287)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

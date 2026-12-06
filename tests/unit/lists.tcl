@@ -215,3 +215,115 @@ test {lset at the top level after lindex of the same list writes in place/10} {p
 test {lset at the top level after lindex of the same list writes in place/11} {proc g {} {set a {1 2 3}; lset a 0 9; list [lindex $a [expr {[llength [set a {x}]] - 1}]] $a}; g} {9 x}
 test {lset at the top level after lindex of the same list writes in place/12} {set a {1 2 3}; set b $a; for {set i 0} {$i < 2} {incr i} { if {$i} { lset a $i 9 } }; list $a $b} {{1 9 3} {1 2 3}}
 test {lset at the top level after lindex of the same list writes in place/13} {set a {1 2 3}; set r [if 1 { lset a 0 9 }]; lset a 1 8; list $r $a} {{9 2 3} {9 8 3}}
+test {lset through upvar or global keeps the list owned/1} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v; return }
+proc rd {hv} { upvar 1 $hv h; set b $h; lset h 0 Z; return $b }
+proc r1 {} { set h {1 2 3}; lset h 0 a; set k $h; l1 h 1 b; list $h $k }
+proc r2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set b [rd h]; list $h $b }
+proc r3 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set e [lindex $h 1]; l1 h 1 c; list $h $e }
+proc r4 {} { set h [list [list 1 2] 3]; lset h 0 0 x; set in [lindex $h 0]; l1 h 1 y; upvar 0 h g; lset g 0 1 q; list $h $in }
+set ::ga {1 2 3}
+proc g1 {} { global ga; lset ga 0 G; return }
+proc r5 {} { lset ::ga 2 x; set c $::ga; g1; list $::ga $c }
+namespace eval ns { variable nv {1 2}; proc n1 {} { variable nv; lset nv 0 N; return } }
+proc r6 {} { ns::n1; set c $::ns::nv; ns::n1; list $::ns::nv $c }
+proc r7 {} { set h {1 2 3}; trace add variable h write {apply {{a b c} {}}}; lset h 0 t; l1 h 1 u; set h }
+proc r8 {} { array set A {k {1 2}}; lset A(k) 0 q; set c $A(k); upvar 0 A(k) e; lset e 1 w; list $A(k) $c }
+r1} {{a b 3} {a 2 3}}
+test {lset through upvar or global keeps the list owned/2} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v; return }
+proc rd {hv} { upvar 1 $hv h; set b $h; lset h 0 Z; return $b }
+proc r1 {} { set h {1 2 3}; lset h 0 a; set k $h; l1 h 1 b; list $h $k }
+proc r2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set b [rd h]; list $h $b }
+proc r3 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set e [lindex $h 1]; l1 h 1 c; list $h $e }
+proc r4 {} { set h [list [list 1 2] 3]; lset h 0 0 x; set in [lindex $h 0]; l1 h 1 y; upvar 0 h g; lset g 0 1 q; list $h $in }
+set ::ga {1 2 3}
+proc g1 {} { global ga; lset ga 0 G; return }
+proc r5 {} { lset ::ga 2 x; set c $::ga; g1; list $::ga $c }
+namespace eval ns { variable nv {1 2}; proc n1 {} { variable nv; lset nv 0 N; return } }
+proc r6 {} { ns::n1; set c $::ns::nv; ns::n1; list $::ns::nv $c }
+proc r7 {} { set h {1 2 3}; trace add variable h write {apply {{a b c} {}}}; lset h 0 t; l1 h 1 u; set h }
+proc r8 {} { array set A {k {1 2}}; lset A(k) 0 q; set c $A(k); upvar 0 A(k) e; lset e 1 w; list $A(k) $c }
+r2} {{Z b 3} {a b 3}}
+test {lset through upvar or global keeps the list owned/3} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v; return }
+proc rd {hv} { upvar 1 $hv h; set b $h; lset h 0 Z; return $b }
+proc r1 {} { set h {1 2 3}; lset h 0 a; set k $h; l1 h 1 b; list $h $k }
+proc r2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set b [rd h]; list $h $b }
+proc r3 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set e [lindex $h 1]; l1 h 1 c; list $h $e }
+proc r4 {} { set h [list [list 1 2] 3]; lset h 0 0 x; set in [lindex $h 0]; l1 h 1 y; upvar 0 h g; lset g 0 1 q; list $h $in }
+set ::ga {1 2 3}
+proc g1 {} { global ga; lset ga 0 G; return }
+proc r5 {} { lset ::ga 2 x; set c $::ga; g1; list $::ga $c }
+namespace eval ns { variable nv {1 2}; proc n1 {} { variable nv; lset nv 0 N; return } }
+proc r6 {} { ns::n1; set c $::ns::nv; ns::n1; list $::ns::nv $c }
+proc r7 {} { set h {1 2 3}; trace add variable h write {apply {{a b c} {}}}; lset h 0 t; l1 h 1 u; set h }
+proc r8 {} { array set A {k {1 2}}; lset A(k) 0 q; set c $A(k); upvar 0 A(k) e; lset e 1 w; list $A(k) $c }
+r3} {{a c 3} b}
+test {lset through upvar or global keeps the list owned/4} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v; return }
+proc rd {hv} { upvar 1 $hv h; set b $h; lset h 0 Z; return $b }
+proc r1 {} { set h {1 2 3}; lset h 0 a; set k $h; l1 h 1 b; list $h $k }
+proc r2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set b [rd h]; list $h $b }
+proc r3 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set e [lindex $h 1]; l1 h 1 c; list $h $e }
+proc r4 {} { set h [list [list 1 2] 3]; lset h 0 0 x; set in [lindex $h 0]; l1 h 1 y; upvar 0 h g; lset g 0 1 q; list $h $in }
+set ::ga {1 2 3}
+proc g1 {} { global ga; lset ga 0 G; return }
+proc r5 {} { lset ::ga 2 x; set c $::ga; g1; list $::ga $c }
+namespace eval ns { variable nv {1 2}; proc n1 {} { variable nv; lset nv 0 N; return } }
+proc r6 {} { ns::n1; set c $::ns::nv; ns::n1; list $::ns::nv $c }
+proc r7 {} { set h {1 2 3}; trace add variable h write {apply {{a b c} {}}}; lset h 0 t; l1 h 1 u; set h }
+proc r8 {} { array set A {k {1 2}}; lset A(k) 0 q; set c $A(k); upvar 0 A(k) e; lset e 1 w; list $A(k) $c }
+r4} {{{x q} y} {x 2}}
+test {lset through upvar or global keeps the list owned/5} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v; return }
+proc rd {hv} { upvar 1 $hv h; set b $h; lset h 0 Z; return $b }
+proc r1 {} { set h {1 2 3}; lset h 0 a; set k $h; l1 h 1 b; list $h $k }
+proc r2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set b [rd h]; list $h $b }
+proc r3 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set e [lindex $h 1]; l1 h 1 c; list $h $e }
+proc r4 {} { set h [list [list 1 2] 3]; lset h 0 0 x; set in [lindex $h 0]; l1 h 1 y; upvar 0 h g; lset g 0 1 q; list $h $in }
+set ::ga {1 2 3}
+proc g1 {} { global ga; lset ga 0 G; return }
+proc r5 {} { lset ::ga 2 x; set c $::ga; g1; list $::ga $c }
+namespace eval ns { variable nv {1 2}; proc n1 {} { variable nv; lset nv 0 N; return } }
+proc r6 {} { ns::n1; set c $::ns::nv; ns::n1; list $::ns::nv $c }
+proc r7 {} { set h {1 2 3}; trace add variable h write {apply {{a b c} {}}}; lset h 0 t; l1 h 1 u; set h }
+proc r8 {} { array set A {k {1 2}}; lset A(k) 0 q; set c $A(k); upvar 0 A(k) e; lset e 1 w; list $A(k) $c }
+r5} {{G 2 x} {1 2 x}}
+test {lset through upvar or global keeps the list owned/6} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v; return }
+proc rd {hv} { upvar 1 $hv h; set b $h; lset h 0 Z; return $b }
+proc r1 {} { set h {1 2 3}; lset h 0 a; set k $h; l1 h 1 b; list $h $k }
+proc r2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set b [rd h]; list $h $b }
+proc r3 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set e [lindex $h 1]; l1 h 1 c; list $h $e }
+proc r4 {} { set h [list [list 1 2] 3]; lset h 0 0 x; set in [lindex $h 0]; l1 h 1 y; upvar 0 h g; lset g 0 1 q; list $h $in }
+set ::ga {1 2 3}
+proc g1 {} { global ga; lset ga 0 G; return }
+proc r5 {} { lset ::ga 2 x; set c $::ga; g1; list $::ga $c }
+namespace eval ns { variable nv {1 2}; proc n1 {} { variable nv; lset nv 0 N; return } }
+proc r6 {} { ns::n1; set c $::ns::nv; ns::n1; list $::ns::nv $c }
+proc r7 {} { set h {1 2 3}; trace add variable h write {apply {{a b c} {}}}; lset h 0 t; l1 h 1 u; set h }
+proc r8 {} { array set A {k {1 2}}; lset A(k) 0 q; set c $A(k); upvar 0 A(k) e; lset e 1 w; list $A(k) $c }
+r6} {{N 2} {N 2}}
+test {lset through upvar or global keeps the list owned/7} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v; return }
+proc rd {hv} { upvar 1 $hv h; set b $h; lset h 0 Z; return $b }
+proc r1 {} { set h {1 2 3}; lset h 0 a; set k $h; l1 h 1 b; list $h $k }
+proc r2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set b [rd h]; list $h $b }
+proc r3 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set e [lindex $h 1]; l1 h 1 c; list $h $e }
+proc r4 {} { set h [list [list 1 2] 3]; lset h 0 0 x; set in [lindex $h 0]; l1 h 1 y; upvar 0 h g; lset g 0 1 q; list $h $in }
+set ::ga {1 2 3}
+proc g1 {} { global ga; lset ga 0 G; return }
+proc r5 {} { lset ::ga 2 x; set c $::ga; g1; list $::ga $c }
+namespace eval ns { variable nv {1 2}; proc n1 {} { variable nv; lset nv 0 N; return } }
+proc r6 {} { ns::n1; set c $::ns::nv; ns::n1; list $::ns::nv $c }
+proc r7 {} { set h {1 2 3}; trace add variable h write {apply {{a b c} {}}}; lset h 0 t; l1 h 1 u; set h }
+proc r8 {} { array set A {k {1 2}}; lset A(k) 0 q; set c $A(k); upvar 0 A(k) e; lset e 1 w; list $A(k) $c }
+r7} {t u 3}
+test {lset through upvar or global keeps the list owned/8} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v; return }
+proc rd {hv} { upvar 1 $hv h; set b $h; lset h 0 Z; return $b }
+proc r1 {} { set h {1 2 3}; lset h 0 a; set k $h; l1 h 1 b; list $h $k }
+proc r2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set b [rd h]; list $h $b }
+proc r3 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set e [lindex $h 1]; l1 h 1 c; list $h $e }
+proc r4 {} { set h [list [list 1 2] 3]; lset h 0 0 x; set in [lindex $h 0]; l1 h 1 y; upvar 0 h g; lset g 0 1 q; list $h $in }
+set ::ga {1 2 3}
+proc g1 {} { global ga; lset ga 0 G; return }
+proc r5 {} { lset ::ga 2 x; set c $::ga; g1; list $::ga $c }
+namespace eval ns { variable nv {1 2}; proc n1 {} { variable nv; lset nv 0 N; return } }
+proc r6 {} { ns::n1; set c $::ns::nv; ns::n1; list $::ns::nv $c }
+proc r7 {} { set h {1 2 3}; trace add variable h write {apply {{a b c} {}}}; lset h 0 t; l1 h 1 u; set h }
+proc r8 {} { array set A {k {1 2}}; lset A(k) 0 q; set c $A(k); upvar 0 A(k) e; lset e 1 w; list $A(k) $c }
+r8} {{q w} {q 2}}

@@ -3914,6 +3914,15 @@ pub const Interp = struct {
         return it.findVarIn(true, frame, name, false);
     }
 
+    /// The cell that `upvar` or `global` links to, made when it is not
+    /// there. It keeps the ownership of the cell: a link copies no value,
+    /// so a list that the cell owns can stay owned, and `lset` through the
+    /// link writes in place. `findVar` settles the cell, so each call of a
+    /// proc that took a list by `upvar` made the next `lset` copy it.
+    pub fn linkTarget(it: *Interp, frame: *Frame, name: []const u8) Allocator.Error!*Var {
+        return (try it.findVarIn(true, frame, name, true)).?;
+    }
+
     fn findVarIn(it: *Interp, comptime keep: bool, frame: *Frame, name_in: []const u8, create: bool) Allocator.Error!?*Var {
         var f = frame;
         var name = name_in;
