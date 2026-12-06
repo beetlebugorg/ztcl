@@ -187,6 +187,28 @@ test "the encoding tables of the build work with no file (ztcl#1640)" {
     });
 }
 
+test "the forms of Unicode with no table (ztcl#1640)" {
+    const caps = @backingInt(cap.channels);
+    try check(caps, &.{
+        .{ "binary encode hex [encoding convertto utf-16be \"A\\U0001F600\"]", "0041d83dde00", "0041d83dde00" },
+        .{ "binary encode hex [encoding convertto utf-32 \"A\\u3042\"]", "4100000042300000", "4100000042300000" },
+        .{ "binary encode hex [encoding convertto cesu-8 \"\\U0001F600\"]", "eda0bdedb880", "eda0bdedb880" },
+        .{ "binary encode hex [encoding convertto ucs-2 \"\\U0001F600\"]", "fdff", "!unexpected character at index 0: 'U+01F600'" },
+        .{ "encoding convertfrom utf-16le \"\\x3d\\xd8\\x00\\xde\"", "\u{1F600}", "\u{1F600}" },
+        .{ "binary encode hex [encoding convertto utf-16 \"\\u3042\\udc00\"]", "423000dc", "!unexpected character at index 1: 'U+00DC00'" },
+        .{ "catch {encoding convertto utf-16 \"\\u3042\\udc00\"} m o; dict get $o -errorcode", "!key \"-errorcode\" not known in dictionary", "TCL ENCODING ILLEGALSEQUENCE 3" },
+        .{ "scan [encoding convertfrom utf-16 \"\\x41\\x00\\x00\"] %c%c", "65 65533", "!unexpected byte sequence starting at index 2: '\\x00'" },
+        .{ "binary encode hex [encoding convertto iso8859-1 \"\\u00e9\\U0001F600\"]", "e93f", "!unexpected character at index 1: 'U+01F600'" },
+    });
+}
+
+test "the fail index of convertto is a byte of the text (ztcl#1640)" {
+    try check(@backingInt(cap.channels), &.{
+        .{ "catch {encoding convertto iso8859-1 \"\\u00e9\\U0001F600\"} m o; dict get $o -errorcode", "!key \"-errorcode\" not known in dictionary", "TCL ENCODING ILLEGALSEQUENCE 2" },
+        .{ "list [encoding convertto -failindex x iso8859-1 \"\\u00e9\\U0001F600\"] $x", "!wrong # args: should be \"encoding convertto ?encoding? data\"", "\u{e9} 2" },
+    });
+}
+
 test "encoding profiles of Tcl 9.1" {
     const caps = @backingInt(cap.channels);
     try check(caps, &.{

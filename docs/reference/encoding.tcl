@@ -9,7 +9,7 @@ command encoding {
     description {
         The commands that change text to bytes and bytes to text. A string of ztcl is Unicode text, stored as UTF-8. A byte string is a string where each character is below U+0100 and stands for one byte, the form of `binary` and of a channel with `-translation binary`.
 
-        The encodings with no table are in the binary: `utf-8`, `iso8859-1`, `ascii`, `identity`, and `unicode` (UTF-16, little endian). `binary` is a name of `iso8859-1`. Each other encoding, such as `shiftjis` or `cp1252`, has a table: an encoding file of Tcl, such as `koi8-r.enc`, in a folder of `encoding dirs`, or else the table of the build. The build has the tables of the encoding files of Tcl 9.1.0, as tclsh has them in its library, so the encodings of tclsh work with no file. ztcl reads a table at the first use of its encoding. A build with `-Denc-tables=false` has no tables, and each of these encodings then needs its file.
+        The encodings with no table are in the binary: `utf-8`, `iso8859-1`, `ascii`, `identity`, and the forms of Unicode: `utf-16`, `utf-32`, and `ucs-2`, each with `le` and `be` forms (with no suffix, little endian), and `cesu-8`. `unicode` is `utf-16`. `binary` is a name of `iso8859-1`. Each other encoding, such as `shiftjis` or `cp1252`, has a table: an encoding file of Tcl, such as `koi8-r.enc`, in a folder of `encoding dirs`, or else the table of the build. The build has the tables of the encoding files of Tcl 9.1.0, as tclsh has them in its library, so the encodings of tclsh work with no file. ztcl reads a table at the first use of its encoding. A build with `-Denc-tables=false` has no tables, and each of these encodings then needs its file.
 
         `encoding` is part of the capability channels: an interpreter with no channels has no `encoding` command. The first argument names the subcommand, and a unique prefix of its name is enough.
 
@@ -52,6 +52,7 @@ command encoding {
         }
         example {binary encode hex [encoding convertto iso8859-1 é]} e9
         example {binary encode hex [encoding convertto unicode é]} e900
+        example {binary encode hex [encoding convertto utf-16be "A\U0001F600"]} 0041d83dde00 -note {A character above U+FFFF has two code units, a surrogate pair.}
         example {binary encode hex [encoding convertto é]} c3a9 -note {With one argument, the encoding is the system encoding, utf-8.}
         example {binary encode hex [encoding convertto ascii é]} 3f -tcl 8.6
         error {encoding convertto ascii é} {unexpected character at index 0: 'U+0000E9'} {TCL ENCODING ILLEGALSEQUENCE 0} -tcl 9.1

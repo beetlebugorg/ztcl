@@ -5,7 +5,8 @@
 //! character is below 256. `convertto` makes a byte string from text,
 //! and `convertfrom` makes text from a byte string. The encodings are
 //! the ones with no table: `utf-8`, `iso8859-1`, `ascii`, `binary`,
-//! `identity`, and `unicode` (UTF-16, little endian).
+//! `identity`, and the forms of Unicode of `encuni.zig`: UTF-16, UCS-2,
+//! UTF-32, and CESU-8 (`unicode` is `utf-16`, little endian).
 //!
 //! The other encodings come from the `.enc` files of Tcl, on demand: a
 //! file in a folder of `encoding dirs` (or in the `encoding` folder of
@@ -33,8 +34,9 @@ const fsroot = @import("fsroot.zig");
 const vfs = @import("vfs.zig");
 const sys = @import("sys.zig");
 const encdata = @import("encdata.zig");
+const encuni = @import("encuni.zig");
 
-pub const names = [_][]const u8{ "ascii", "binary", "identity", "iso8859-1", "unicode", "utf-8" };
+pub const names = [_][]const u8{ "ascii", "binary", "identity", "iso8859-1", "utf-8" } ++ encuni.names;
 
 fn eql(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
@@ -108,12 +110,24 @@ pub fn parseProfile(it: *Interp, v: Value) Error!Profile {
 /// and the output of `decode` is text.
 pub const Result = struct { text: []const u8, fail: ?usize = null };
 
+fn uniProfile(p: Profile) encuni.Profile {
+    return switch (p) {
+        .strict => .strict,
+        .replace => .replace,
+        .tcl8 => .tcl8,
+    };
+}
+
 /// The bytes of a text in an encoding.
 pub fn encode(it: *Interp, name: []const u8, text: []const u8, profile: Profile) Error!Result {
     const a = it.alloc();
     var out: std.ArrayList(u8) = .empty;
     // A string is UTF-8, so its bytes are the output.
     if (eql(name, "utf-8") or eql(name, "identity")) return .{ .text = text };
+    if (encuni.form(name)) |f| {
+        const r = try encuni.encode(a, f, text, uniProfile(profile));
+        return .{ .text = r.text, .fail = r.fail };
+    }
     if (!known(name)) {
         const e = (try lookup(it, name)) orelse {
             try need(it, name);
@@ -127,17 +141,7 @@ pub fn encode(it: *Interp, name: []const u8, text: []const u8, profile: Profile)
     const limit: u21 = if (eql(name, "ascii")) 0x7f else 0xff;
     var at: usize = 0;
     while (chars.next()) |cp| : (at += 1) {
-        if (eql(name, "unicode")) {
-            if (cp >= 0x10000) {
-                const v = cp - 0x10000;
-                const hi: u21 = 0xD800 + (v >> 10);
-                const lo: u21 = 0xDC00 + (v & 0x3ff);
-                for ([_]u21{ hi & 0xff, hi >> 8, lo & 0xff, lo >> 8 }) |b| try out.append(a, @intCast(b));
-            } else {
-                try out.append(a, @intCast(cp & 0xff));
-                try out.append(a, @intCast(cp >> 8));
-            }
-        } else if (eql(name, "binary")) {
+        if (eql(name, "binary")) {
             try out.append(a, @intCast(cp & 0xff));
         } else if (cp > limit and profile == .strict) {
             return .{ .text = out.items, .fail = at };
@@ -183,6 +187,11 @@ pub fn decode(it: *Interp, name: []const u8, input: []const u8, profile: Profile
                     }
                     bytes.at = at;
                 }
+                // A byte that starts no form is its character of cp1252.
+                if (bytes.at - start == 1 and cp >= 0x80) {
+                    try put(a, &out, encuni.tcl8Byte(raw.items[start]));
+                    continue;
+                }
                 try put(a, &out, cp);
             }
             return .{ .text = out.items };
@@ -204,24 +213,9 @@ pub fn decode(it: *Interp, name: []const u8, input: []const u8, profile: Profile
         }
         return .{ .text = out.items };
     }
-    if (eql(name, "unicode")) {
-        var i: usize = 0;
-        while (i + 1 < raw.items.len) : (i += 2) {
-            var cp: u21 = @as(u21, raw.items[i]) | (@as(u21, raw.items[i + 1]) << 8);
-            if (cp >= 0xD800 and cp < 0xDC00 and i + 3 < raw.items.len) {
-                const lo: u21 = @as(u21, raw.items[i + 2]) | (@as(u21, raw.items[i + 3]) << 8);
-                if (lo >= 0xDC00 and lo < 0xE000) {
-                    cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                    i += 2;
-                }
-            }
-            try put(a, &out, cp);
-        }
-        if (raw.items.len % 2 == 1) {
-            if (profile == .strict) return .{ .text = out.items, .fail = raw.items.len - 1 };
-            try put(a, &out, 0xFFFD);
-        }
-        return .{ .text = out.items };
+    if (encuni.form(name)) |f| {
+        const r = try encuni.decode(a, f, raw.items, uniProfile(profile));
+        return .{ .text = r.text, .fail = r.fail };
     }
     if (!known(name)) {
         const e = (try lookup(it, name)) orelse {
@@ -357,22 +351,34 @@ fn convert(it: *Interp, to: bool, args_in: []const Value) Error!Value {
     const more = @import("more.zig");
     const data = if (to) try it.str(args[args.len - 1]) else try more.bytesOf(it, args[args.len - 1]);
     const r = if (to) try encode(it, name, data, profile) else try decode(it, name, data, profile);
+    // For convertto, `fail` is the index of a character. As in Tcl, the
+    // message has that index, and the error code and -failindex have the
+    // index of its first byte in the UTF-8 text. Tcl keeps NUL as two
+    // bytes (C0 80), so a NUL before it counts two.
+    var cp: u21 = 0;
+    var at: usize = 0;
+    if (r.fail) |f| if (to) {
+        var c: Chars = .{ .text = data };
+        var k: usize = 0;
+        while (true) : (k += 1) {
+            const start = c.at;
+            const x = c.next() orelse break;
+            if (k == f) {
+                cp = x;
+                break;
+            }
+            at += if (x == 0) 2 else c.at - start;
+        }
+    } else {
+        at = f;
+    };
     if (fail_var) |fv| {
-        try it.setVar(fv, .{ .int = if (r.fail) |f| @intCast(f) else -1 });
+        try it.setVar(fv, .{ .int = if (r.fail != null) @intCast(at) else -1 });
         return if (to) more.bytesValue(it, r.text) else .{ .str = r.text };
     }
     if (r.fail) |f| {
-        const code = try std.fmt.allocPrint(it.alloc(), "TCL ENCODING ILLEGALSEQUENCE {d}", .{f});
-        if (to) {
-            var c: Chars = .{ .text = data };
-            var k: usize = 0;
-            var cp: u21 = 0;
-            while (c.next()) |x| : (k += 1) if (k == f) {
-                cp = x;
-                break;
-            };
-            return it.failCode(code, "unexpected character at index {d}: 'U+{X:0>6}'", .{ f, cp });
-        }
+        const code = try std.fmt.allocPrint(it.alloc(), "TCL ENCODING ILLEGALSEQUENCE {d}", .{at});
+        if (to) return it.failCode(code, "unexpected character at index {d}: 'U+{X:0>6}'", .{ f, cp });
         return it.failCode(code, "unexpected byte sequence starting at index {d}: '\\x{X:0>2}'", .{ f, data[f] });
     }
     return if (to) more.bytesValue(it, r.text) else .{ .str = r.text };
@@ -678,7 +684,7 @@ fn subTable(it: *Interp, x: *Escape, k: usize) Error!*const Table {
 /// a channel converts with no table: `utf-8`, `identity`, `binary`, and
 /// `iso8859-1`. `unicode` is `utf16`.
 pub fn forChannel(it: *Interp, name: []const u8) Error!?Encoding {
-    if (eql(name, "unicode")) return .utf16;
+    if (eql(name, "unicode") or eql(name, "utf-16") or eql(name, "utf-16le")) return .utf16;
     if (eql(name, "ascii")) {
         if (it.enc_tables.get(name)) |e| return e;
         const e: Encoding = .{ .table = try latinTable(it.alloc(), true) };
