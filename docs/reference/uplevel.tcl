@@ -57,5 +57,6 @@ command uplevel {
     error {uplevel} {wrong # args: should be "uplevel ?level? command ?arg ...?"} {TCL WRONGARGS}
     error {uplevel 1 {set a}} {bad level "1"} {TCL LOOKUP LEVEL 1} -note {At the global scope there is no caller.}
     error {uplevel #5 {set a}} {bad level "#5"} {TCL LOOKUP LEVEL #5}
-    error {uplevel x} {invalid command name "x"} {TCL LOOKUP COMMAND x} -note {x is not a level, so it is the script.}
+    error {uplevel x} {bad level "1"} {TCL LOOKUP LEVEL 1} -note {x is not a level, so the level is 1, which the global scope does not have.}
+    error {proc p {} {uplevel 0.5 {}}; p} {bad level "0.5"} {TCL LOOKUP LEVEL 0.5} -note {A word that starts with a digit is a level.}
 }

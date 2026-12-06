@@ -51,7 +51,8 @@ command array {
         example {array set b {k 1 k 2}; array get b} {k 2}
         example {array set e {}; array exists e} 1
         error {array set c {x 1 y}} {list must have an even number of elements} {TCL WRONGARGS}
-        error {set s 1; array set s {a 1}} {can't array set "s": variable isn't array} NONE
+        error {set s 1; array set s {a 1}} {can't set "s(a)": variable isn't array} {TCL LOOKUP VARNAME s} -note {The message names the first element.}
+        error {array set s {}} {can't array set "s": variable isn't array} {TCL WRITE ARRAY}
         error {array set} {wrong # args: should be "array set arrayName list"} {TCL WRONGARGS}
     }
 
