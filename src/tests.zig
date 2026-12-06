@@ -2584,8 +2584,9 @@ test "a second dropped lset writes in place" {
     for (0..1000) |i| try std.testing.expect(try tcl.more.lsetOwned(&it, cell, .{ .int = 4 }, .{ .int = @intCast(i) }));
     try std.testing.expectEqual(buf, cell.v.owned.list.obj.buf.ptr);
     try std.testing.expectEqual(used, it.memUsed());
-    // A general read ends the ownership.
-    try std.testing.expectEqualStrings("999", try it.str(try it.eval("lindex $a 4")));
+    // A general read ends the ownership. An inline lindex peeks at the
+    // cell and keeps it (#1716), so the read is a copy to a variable.
+    try std.testing.expectEqualStrings("999", try it.str(try it.eval("set b $a; lindex $b 4")));
     try std.testing.expect(cell.v == .val);
 }
 
