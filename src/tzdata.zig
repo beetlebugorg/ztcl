@@ -1,6 +1,6 @@
 //! The IANA zone data in the build (docs/dev/zones-windows.md): the
 //! TZif files of `zic -b slim` for each zone name, packed in
-//! `tzdata/zones.bin` by `tools/tzpack.zig`. `tools/tzdata-update.sh`
+//! `tzdata/zones.bin` by `tools/tzpack.zig`. `tools/tzdata-update.tcl`
 //! makes that file from a signed release of tzdata.
 //!
 //! The format of `zones.bin`, each number little-endian:

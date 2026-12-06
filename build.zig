@@ -788,7 +788,7 @@ pub fn build(b: *std.Build) void {
     image_run.addPassthruArgs();
     b.step("image-sample", "Write a sample boot disk of the image writers: zig build image-sample -- OUT").dependOn(&image_run.step);
 
-    // The zone data of the build from a folder of zic (tools/tzdata-update.sh).
+    // The zone data of the build from a folder of zic (tools/tzdata-update.tcl).
     const tzpack_exe = b.addExecutable(.{ .name = "tzpack", .root_module = b.createModule(.{
         .root_source_file = b.path("tools/tzpack.zig"),
         .target = target,

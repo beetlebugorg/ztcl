@@ -90,7 +90,7 @@ jobs:
           name: compat-nightly
           path: "*.tsv"
       - name: Add the night to the branch bench-data
-        run: sh tools/data-branch.sh compat compat.tsv "Nightly compat"
+        run: tclsh8.6 tools/data-branch.tcl compat compat.tsv "Nightly compat"
 
   report:
     name: The issue
