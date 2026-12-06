@@ -49,6 +49,18 @@ namespace eval dev::check {
         image-sample point-wasm-fuzz wasm-spec wasm-fuzz witgen
         test-cext-native wasi-spike wasi-bindings wasi-component
     }
+    # The build job of each config: the configs of one group build in one
+    # job, one `zig build` after the other, with one Zig cache. A group
+    # shares the work of a config with the next one (the tools of the
+    # build, the packages, and the code of the same mode), and each build
+    # job has a fixed cost: the checkout, Zig, and the upload. On macOS
+    # each config is in one group.
+    variable groups {
+        debug native  gc native  nojit native  aot native  cext native
+        safe release  fast release
+        web wasm  cwasm wasm  wasi wasm  sync wasm  callback wasm
+        rt rt
+    }
     # job -> {key -> builds}, in the order of ci.yml.
     variable jobs [dict create]
     # job -> the names of the jobs of the CI before the plan that ran its
@@ -173,11 +185,23 @@ proc dev::check::buildArgs {config steps} {
 
 # The matrix of the build job of a platform, as JSON: one object for
 # each config, with its arguments of zig build.
+proc dev::check::groupOf {platform config} {
+    variable groups
+    expr {$platform eq "macos" ? "all" : [dict get $groups $config]}
+}
+
+# The matrix of the build job of a platform, as JSON: one object for
+# each group, with the arguments of each of its `zig build` commands,
+# joined with ";".
 proc dev::check::matrixJson {builds platform} {
     if {![dict exists $builds $platform]} {return {[]}}
-    set items {}
+    set byGroup [dict create]
     dict for {config steps} [dict get $builds $platform] {
-        lappend items "{\"config\":\"$config\",\"args\":\"[buildArgs $config $steps]\"}"
+        dict lappend byGroup [groupOf $platform $config] [buildArgs $config $steps]
+    }
+    set items {}
+    dict for {group args} $byGroup {
+        lappend items "{\"group\":\"$group\",\"args\":\"[join $args {;}]\"}"
     }
     return "\[[join $items ,]\]"
 }
@@ -252,7 +276,7 @@ dev::sub check plan {
     }
     dict for {platform cfgs} $builds {
         dict for {config steps} $cfgs {
-            puts [format "build %-6s %-8s zig build %s" $platform $config [dev::check::buildArgs $config $steps]]
+            puts [format "build %-6s %-8s %-8s zig build %s" $platform [dev::check::groupOf $platform $config] $config [dev::check::buildArgs $config $steps]]
         }
     }
     set hash [dev::check::inputsHash]
@@ -267,7 +291,10 @@ dev::sub check plan {
             set cfgs {}
             dict for {k b} $parts {
                 if {![dict exists $on $k]} continue
-                foreach {platform config steps} $b {if {$config ni $cfgs} {lappend cfgs $config}}
+                foreach {platform config steps} $b {
+                    set g [dev::check::groupOf $platform $config]
+                    if {$g ni $cfgs} {lappend cfgs $g}
+                }
             }
             lappend lines "cfg_[string map {- _} $j]=[join $cfgs { }]"
         }

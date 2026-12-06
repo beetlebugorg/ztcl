@@ -1006,7 +1006,13 @@ fn cpuQuery(b: *std.Build) std.Target.Query {
     // The cache of the configuration does not see the environment: each
     // run with ZTCL_CPU configures again.
     b.graph.poisonCache();
-    return std.Target.Query.parse(.{ .cpu_features = cpu }) catch std.debug.panic("ZTCL_CPU={s}: not a CPU of this host", .{cpu});
+    const query = std.Target.Query.parse(.{ .cpu_features = cpu }) catch std.debug.panic("ZTCL_CPU={s}: not a CPU of this host", .{cpu});
+    // The tools that run in the build, such as the generators of the
+    // ghostty package, are built for the host. A generator of another CPU
+    // writes its output to another cache path, and each compile that reads
+    // that output misses the cache, so the host gets the CPU too.
+    b.graph.host = b.resolveTargetQuery(query);
+    return query;
 }
 
 fn addCompileStep(b: *std.Build) void {

@@ -15,7 +15,7 @@ inputs:
     description: The version of Zig
     required: true
   configs:
-    description: The configs of the build job to download, such as "debug safe"; empty for none
+    description: The groups of the build job to download, such as "native release"; empty for none
     default: ""
 runs:
   using: composite
@@ -50,3 +50,5 @@ runs:
           rm -rf "$d"
         done
         du -sh "$GITHUB_WORKSPACE/.zig-cache"
+        # The action compile-report lists each compile after this point.
+        touch "$RUNNER_TEMP/zc-stamp"
