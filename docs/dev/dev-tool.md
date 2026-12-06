@@ -43,8 +43,8 @@ in a ztk window. With no terminal, `./dev` prints the help; `./dev panel
 |---|---|
 | Top band | The branch, the head, the areas that the branch changes since `origin/main`, and the run: a meter, the time so far, and the time left from the times of past runs. |
 | 1 Checks | A tree of the areas and their checks. Each row has the mark of its state, the last result, the time, and a trend of the times of the last runs. |
-| 2 Runs | The past runs, the newest first: when, what, the result, and the time. Enter opens a run. |
-| 3 Tools | Each command of the dev tool with its subcommands. Enter runs one, and asks for its arguments. |
+| 2 History | The past runs, the newest first: when, what, the result, and the time. Enter opens a run. |
+| 3 Commands | Each command of the dev tool with its subcommands. Enter runs one, and asks for its arguments. |
 | 4 Log | The log of the row at the cursor. It follows the end of the log while the task runs. |
 
 The keys are the keys of `ztcl top` (arrows and vim keys, `/` search, `f`
