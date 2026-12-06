@@ -1,5 +1,5 @@
 #!/bin/sh
-# Checks tools/cloud-models.py (issue #1341): the table of the fixture
+# Checks tools/cloud-models.tcl (issue #1341): the table of the fixture
 # equals tools/cloud-models/fixture/ec2.tbl, two runs give the same bytes,
 # the exit codes of a wrong command line and bad files, the root= and the
 # escapes of a value, and that a folder with only service-2.json gives no
@@ -12,7 +12,8 @@
 # SPDX-License-Identifier: BSD-2-Clause
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-tool=$root/tools/cloud-models.py
+tool=$root/tools/cloud-models.tcl
+ztcl=${ZTCL:-$root/zig-out/bin/ztcl}
 fixture=$root/tools/cloud-models/fixture
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -21,7 +22,7 @@ fail=0
 ok() { echo "ok: $1"; }
 bad() { echo "FAIL: $1"; fail=1; }
 
-python3 -I "$tool" "$fixture" ec2 > "$tmp/ec2.tbl" 2> "$tmp/ec2.err"
+"$ztcl" --allow file,channels --tclsh "$tool" "$fixture" ec2 > "$tmp/ec2.tbl" 2> "$tmp/ec2.err"
 printf 'cloud-models: skip the pages of DescribeOther\ncloud-models: skip the waiter InstanceExists\n' > "$tmp/ec2.want.err"
 if cmp -s "$fixture/ec2.tbl" "$tmp/ec2.tbl"; then
     ok "the fixture table"
@@ -36,7 +37,7 @@ else
     diff -u "$tmp/ec2.want.err" "$tmp/ec2.err" || true
 fi
 
-python3 -I "$tool" "$fixture" ec2 > "$tmp/ec2.again.tbl" 2> /dev/null
+"$ztcl" --allow file,channels --tclsh "$tool" "$fixture" ec2 > "$tmp/ec2.again.tbl" 2> /dev/null
 if cmp -s "$tmp/ec2.tbl" "$tmp/ec2.again.tbl"; then
     ok "two runs give the same bytes"
 else
@@ -44,8 +45,8 @@ else
 fi
 
 status=0
-python3 -I "$tool" > "$tmp/noargs.out" 2> "$tmp/noargs.err" || status=$?
-if [ "$status" -eq 2 ] && [ "$(cat "$tmp/noargs.err")" = "usage: cloud-models.py FOLDER SERVICE" ]; then
+"$ztcl" --allow file,channels --tclsh "$tool" > "$tmp/noargs.out" 2> "$tmp/noargs.err" || status=$?
+if [ "$status" -eq 2 ] && [ "$(cat "$tmp/noargs.err")" = "usage: cloud-models.tcl FOLDER SERVICE" ]; then
     ok "no arguments exits 2 with the usage"
 else
     bad "no arguments: status $status, stderr $(cat "$tmp/noargs.err")"
@@ -53,7 +54,7 @@ fi
 
 mkdir "$tmp/missing"
 status=0
-python3 -I "$tool" "$tmp/missing" ec2 > "$tmp/missing.out" 2> "$tmp/missing.err" || status=$?
+"$ztcl" --allow file,channels --tclsh "$tool" "$tmp/missing" ec2 > "$tmp/missing.out" 2> "$tmp/missing.err" || status=$?
 if [ "$status" -eq 1 ]; then
     ok "a folder with no service-2.json exits 1"
 else
@@ -63,7 +64,7 @@ fi
 mkdir "$tmp/badjson"
 printf '{not json\n' > "$tmp/badjson/service-2.json"
 status=0
-python3 -I "$tool" "$tmp/badjson" ec2 > "$tmp/badjson.out" 2> "$tmp/badjson.err" || status=$?
+"$ztcl" --allow file,channels --tclsh "$tool" "$tmp/badjson" ec2 > "$tmp/badjson.out" 2> "$tmp/badjson.err" || status=$?
 if [ "$status" -eq 1 ]; then
     ok "a service-2.json that is not JSON exits 1"
 else
@@ -83,7 +84,7 @@ cat > "$tmp/only/service-2.json" <<'JSON'
  }
 }
 JSON
-python3 -I "$tool" "$tmp/only" only > "$tmp/only.tbl" 2> "$tmp/only.err"
+"$ztcl" --allow file,channels --tclsh "$tool" "$tmp/only" only > "$tmp/only.tbl" 2> "$tmp/only.err"
 if grep -qx 'op DoThing POST / in=X out=Y wrap=- root=Root' "$tmp/only.tbl"; then
     ok "root=Root is at the end of the op record"
 else

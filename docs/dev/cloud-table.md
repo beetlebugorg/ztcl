@@ -1,6 +1,6 @@
 # The cloud table
 
-`tools/cloud-models.py` reads the published API models of one service of a
+`tools/cloud-models.tcl` reads the published API models of one service of a
 provider and writes the table of that service in the format
 `ztcl-cloud-table 1`. For AWS the models are `service-2.json`,
 `paginators-1.json`, and `waiters-2.json` in the botocore format. The tool
@@ -8,14 +8,14 @@ is a build tool: it uses only the standard library of Python and runs
 offline on the files that the caller gives.
 
 ```
-python3 -I tools/cloud-models.py FOLDER SERVICE > OUT.tbl
+zig-out/bin/ztcl --allow file,channels --tclsh tools/cloud-models.tcl FOLDER SERVICE > OUT.tbl
 ```
 
 `FOLDER` has `service-2.json` and, when the service has them,
 `paginators-1.json` and `waiters-2.json`. `SERVICE` is the short name of
 the service in ztcl, such as `ec2`. The tool writes the table to standard
 output and each warning to standard error. It exits 0 on success, 2 with
-`usage: cloud-models.py FOLDER SERVICE` for a wrong count of arguments, and
+`usage: cloud-models.tcl FOLDER SERVICE` for a wrong count of arguments, and
 1 with `cloud-models: FILE: MESSAGE` for a file that is absent or not JSON,
 or a model with no `metadata.protocol`.
 
