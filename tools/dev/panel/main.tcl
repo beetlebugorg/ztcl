@@ -50,33 +50,34 @@ label .bar.tree -anchor w
 cls .bar.tree muted
 pack .bar.title -side left -padx {12 8} -pady 8
 pack .bar.tree -side left -fill x -expand 1
-foreach {name key text cmd} {
-    stop x Stop {panel::stop}
-    failed F {Failed again} {runFailed}
-    changed c {Run changed} {runChanged}
-    marked r {Run marked} {runMarked}
-    all a {Run all} {runChecks}
+# The keys of the buttons are in the help of the log pane.
+foreach {name text cmd} {
+    all {Run all} {runChecks}
+    changed {Run changed} {runChanged}
+    failed {Run failed} {runFailed}
+    stop Stop {panel::stop}
 } {
-    button .bar.$name -text "$text  $key" -command $cmd
-    pack .bar.$name -side right -padx 4 -pady 6
+    button .bar.$name -text $text -command $cmd
 }
+pack .bar.all .bar.changed .bar.failed -side right -padx {0 8} -pady 6
 cls .bar.all primary
+cls .bar.stop ghost
 
 frame .tiles
 cls .tiles tiles
-foreach t {checks last now changed} {
+foreach t {last now changed} {
     frame .tiles.$t
     cls .tiles.$t tile
     label .tiles.$t.k -anchor w
-    label .tiles.$t.v -anchor w -font {-size 16}
+    label .tiles.$t.v -anchor w
+    cls .tiles.$t.v value
     cls .tiles.$t.k muted
     pack .tiles.$t.k .tiles.$t.v -side top -fill x -padx 10
     pack .tiles.$t -side left -fill x -expand 1 -padx 6 -pady 6
 }
-.tiles.checks.k configure -text Checks
 .tiles.last.k configure -text "Last run"
-.tiles.now.k configure -text "Run of now"
-.tiles.changed.k configure -text "Changed areas"
+.tiles.now.k configure -text "Now"
+.tiles.changed.k configure -text "Changed since main"
 
 # ---- The body: views, list, log ----------------------------------------
 
@@ -84,13 +85,13 @@ frame .body
 frame .body.nav
 cls .body.nav side
 foreach {n view text} {1 checks Checks 2 runs Runs 3 tools Tools} {
-    button .body.nav.$view -text "$text  $n" -anchor w -command [list showView $view]
+    button .body.nav.$view -text $text -anchor w -command [list showView $view]
     pack .body.nav.$view -side top -fill x -padx 6 -pady 2
 }
 
 ttk::panedwindow .body.pw -orient horizontal
 frame .body.pw.main
-ttk::treeview .body.pw.main.t -columns {state last time trend reason} -selectmode extended
+ttk::treeview .body.pw.main.t -columns {state time trend reason} -selectmode extended
 set T .body.pw.main.t
 ttk::scrollbar .body.pw.main.y -orient vertical -command [list $T yview]
 $T configure -yscrollcommand [list .body.pw.main.y set]
@@ -115,7 +116,8 @@ foreach {state fg} {ok ok fail bad skip muted run run queued faint none faint} {
 }
 
 frame .body.pw.log
-label .body.pw.log.head -anchor w -font {-weight bold}
+label .body.pw.log.head -anchor w
+cls .body.pw.log.head h2
 text .body.pw.log.text -wrap none -height 10 -font TkFixedFont
 ttk::scrollbar .body.pw.log.y -orient vertical -command {.body.pw.log.text yview}
 .body.pw.log.text configure -yscrollcommand {.body.pw.log.y set}
@@ -176,7 +178,7 @@ proc render {} {
 
 proc renderChecks {open} {
     set T $::T
-    columns {- Check 230 state State 90 last Last 60 time Time 70 trend Trend 70 reason Reason 300}
+    columns {- Check 220 state State 90 time Time 60 trend Trend 60 reason Reason 300}
     set h [panel::history]
     set live $panel::live
     set areas [dict create]
@@ -190,18 +192,18 @@ proc renderChecks {open} {
             set last [expr {[llength $past] ? [lindex $past 0] : {}}]
             set state [expr {[dict exists $live $name] ? [dict get $live $name] : ([llength $last] ? [dict get $last state] : "none")}]
             if {$state eq "fail"} {incr fails}
-            set time [expr {[llength $last] ? "[dict get $last secs] s" : ""}]
+            set time [expr {[llength $last] && $state ne "queued" ? "[dict get $last secs] s" : ""}]
             if {$state eq "run" && [dict exists $panel::started $name]} {
                 set time "[expr {([clock milliseconds] - [dict get $panel::started $name]) / 1000}] s"
             }
-            set reason [expr {[llength $last] ? [dict get $last reason] : ""}]
+            set reason [expr {[llength $last] && $state in {fail skip} ? [dict get $last reason] : ""}]
             set m [expr {[dict exists $::marked $name] ? "▸ " : ""}]
             $T insert $id end -id $name -text "$m$name" -tags [list $state] -values [list \
-                [expr {$state eq "none" ? "not run" : "$::mark($state) $state"}] \
-                [expr {[llength $last] ? [dict get $last state] : ""}] $time \
+                [expr {$state eq "none" ? "" : "$::mark($state) $state"}] $time \
                 [panel::trend [lmap r $past {dict get $r secs}]] $reason]
         }
-        $T item $id -values [list [expr {$fails ? "$fails ✗" : ""}] "" "" "" "[llength $names] checks"]
+        $T item $id -values [list [expr {$fails ? "$fails ✗" : ""}] "" "" "[llength $names] checks"]
+        if {$fails} {$T item $id -tags fail}
     }
 }
 
@@ -227,21 +229,34 @@ proc renderTools {} {
 }
 
 proc renderTiles {} {
-    set checks [panel::checks]
-    .tiles.checks.v configure -text "[dict size $checks] in [llength [panel::areas]] areas"
-    set runs [panel::runs]
-    set done [lsearch -inline -index 0 -not [lmap r $runs {list [expr {![dict get $r done]}] $r}] 1]
+    set done [lsearch -inline -index 0 -not [lmap r [panel::runs] {list [expr {![dict get $r done]}] $r}] 1]
     if {[llength $done]} {
         set r [lindex $done 1]
-        .tiles.last.v configure -text "[dict get $r ok] ok  [dict get $r fail] failed  [dict get $r when]"
+        set text "✓ [dict get $r ok]"
+        if {[dict get $r fail]} {append text "   ✗ [dict get $r fail]"}
+        .tiles.last.v configure -text "$text   · [ago [dict get $r start]]"
+    } else {
+        .tiles.last.v configure -text "none yet"
     }
     if {[panel::running]} {
         set n [dict size $panel::live]
         set finished [llength [lmap s [dict values $panel::live] {if {$s in {ok fail skip}} {set s} else continue}]]
-        .tiles.now.v configure -text "$finished of $n"
+        set now [lmap {k s} $panel::live {if {$s eq "run"} {set k} else continue}]
+        .tiles.now.v configure -text "$finished of $n   [join $now ", "]"
+        pack .bar.stop -side right -padx {0 8} -pady 6 -before .bar.failed
     } else {
         .tiles.now.v configure -text "idle"
+        pack forget .bar.stop
     }
+}
+
+# A time in ms as "now", "3 min ago", "2 h ago", or a date.
+proc ago {ms} {
+    set s [expr {([clock milliseconds] - $ms) / 1000}]
+    if {$s < 60} {return "now"}
+    if {$s < 3600} {return "[expr {$s / 60}] min ago"}
+    if {$s < 86400} {return "[expr {$s / 3600}] h ago"}
+    clock format [expr {$ms / 1000}] -format "%b %d"
 }
 
 # ---- The log of the row at the cursor -------------------------------------
@@ -347,8 +362,9 @@ foreach {key cmd} {a runChecks c runChanged r runMarked F runFailed x panel::sto
 bind . <Control-k> palette
 
 set tree [panel::tree]
-.bar.tree configure -text "[dict get $tree branch]   [dict get $tree head]"
-.tiles.changed.v configure -text [expr {[llength [dict get $tree changed]] ? [join [dict get $tree changed] ", "] : "none"}]
+.bar.tree configure -text [dict get $tree branch]
+set changed [dict get $tree changed]
+.tiles.changed.v configure -text [expr {[llength $changed] == [llength [panel::areas]] ? "each area" : [llength $changed] ? [join $changed ", "] : "no area"}]
 showView checks
 focus $T
 # Each second: a run that a terminal started shows live too.
