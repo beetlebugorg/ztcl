@@ -93,7 +93,7 @@ namespace eval dev::check {
                         docs {linux debug install linux web {wasm wasm-threads wasm-shell wasm-host}}} {docs}
     job cext           {cext {linux cext {install test-cext-native libztcl}}} {{C packages (Linux)}}
     job cext-macos     {cext {macos cext {install test-cext-native} macos web cext-stubs}} {{C packages (macOS)}}
-    job cext-wasm      {cext_wasm {linux cwasm {cext-stubs wasm-host}}} {{C packages (WebAssembly)}}
+    job cext-wasm      {cext_wasm {linux debug install linux cwasm {cext-stubs wasm-host}}} {{C packages (WebAssembly)}}
     job build-native   {test {linux debug install linux rt runtimes}} {{ztcl build (ubuntu-latest)}}
     job android        {test {}} {{Android cross-build (Linux)}}
     job ios            {code {}} {{iOS library (macos-latest)}}
