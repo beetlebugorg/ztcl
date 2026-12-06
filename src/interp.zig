@@ -3250,7 +3250,7 @@ pub const Interp = struct {
     }
 
     /// Adds the text of one command to the trace of the current error.
-    fn addErrorText(it: *Interp, text: []const u8) Allocator.Error!void {
+    pub fn addErrorText(it: *Interp, text: []const u8) Allocator.Error!void {
         const a = it.alloc();
         defer it.logged_len = it.error_info.items.len;
         if (!it.in_error and !it.keep_stack) {

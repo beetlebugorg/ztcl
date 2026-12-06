@@ -128,3 +128,15 @@ test {ensembles: the target runs in the namespace of the caller/2} {namespace ev
 # full name of the ensemble, as typed or not.
 test {ensembles: the unknown handler gets the full name of the ensemble/1} {proc h {args} {set ::got $args; list}; namespace ensemble create -command foo -map {} -unknown h; catch {foo bar}; set got} {::foo bar}
 test {ensembles: the unknown handler gets the full name of the ensemble/2} {namespace eval q {proc h {args} {set ::got2 $args; list}; namespace ensemble create -command e -map {} -unknown ::q::h}; catch {q::e x}; set got2} {::q::e x}
+test {namespaces/244 colon runs} {list [namespace eval :::n244a::::b {namespace current}] [namespace eval n244b:::::c {namespace current}] [namespace children ::n244a]} {::n244a::b ::n244b::c ::n244a::b}
+test {namespaces/244 delete takes the ensemble} {namespace eval n244e {namespace export x; proc x {} {}; namespace ensemble create}; rename n244e e244; namespace delete n244e; info commands e244} {}
+test {namespaces/244 delete takes the exports} {namespace eval n244x {namespace export x*}; namespace delete n244x; namespace eval n244x {namespace export}} {}
+test {namespaces/244 delete takes the namespace from a path} {namespace eval n244p {}; namespace eval n244q {namespace path ::n244p}; namespace delete n244p; namespace eval n244q {namespace path}} {}
+test {namespaces/244 empty name} {namespace eval n244y {catch {namespace eval {} {}} m; set m}} {can't create namespace "": only global namespace can have empty name}
+test {namespaces/244 global unknown handler} {proc ::u244 args {return "U $args"}; namespace eval :: {namespace unknown ::u244}; set r [namespace eval n244u {nosuch244 a}]; namespace eval :: {namespace unknown {}}; set r} {U nosuch244 a}
+test {namespaces/244 unknown handler error} {namespace eval n244h {namespace export {[a-z]*}; proc Magic {e s args} {return -code break}; namespace ensemble create -unknown ::n244h::Magic}; catch {n244h spong} m; list $m $::errorInfo} {{unknown subcommand handler returned bad code: break} {unknown subcommand handler returned bad code: break
+    result of ensemble unknown subcommand handler: ::n244h::Magic ::n244h spong
+    invoked from within
+"n244h spong"}}
+test {namespaces/244 configure of no command} {catch {namespace ensemble configure nosuch244} m; set m} {unknown command "nosuch244"}
+test {namespaces/244 delete of the global namespace} {interp create c244; c244 eval {namespace delete ::}; catch {c244 eval {set a 1}} r; interp delete c244; set r} {invalid command name "set"} -allow interp

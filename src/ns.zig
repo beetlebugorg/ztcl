@@ -48,8 +48,27 @@ pub fn tail(name: []const u8) []const u8 {
 /// The full name of a namespace word, with no leading "::".
 fn resolve(it: *Interp, word: []const u8) Error![]const u8 {
     const full = try it.qualify(std.mem.trimEnd(u8, word, ":"));
-    if (std.mem.startsWith(u8, word, "::")) return std.mem.trimStart(u8, std.mem.trimEnd(u8, word, ":"), ":");
-    return std.mem.trimEnd(u8, full, ":");
+    if (std.mem.startsWith(u8, word, "::")) return squeeze(it.alloc(), std.mem.trimStart(u8, std.mem.trimEnd(u8, word, ":"), ":"));
+    return squeeze(it.alloc(), std.mem.trimEnd(u8, full, ":"));
+}
+
+/// A name with each run of two or more colons as one "::", as Tcl reads
+/// a namespace path: `a:::::b` is `a::b`. One colon stays a character of
+/// a name.
+fn squeeze(a: std.mem.Allocator, name: []const u8) Allocator.Error![]const u8 {
+    if (std.mem.indexOf(u8, name, ":::") == null) return name;
+    var out: std.ArrayList(u8) = .empty;
+    var i: usize = 0;
+    while (i < name.len) {
+        if (name[i] == ':' and i + 1 < name.len and name[i + 1] == ':') {
+            while (i < name.len and name[i] == ':') i += 1;
+            try out.appendSlice(a, "::");
+            continue;
+        }
+        try out.append(a, name[i]);
+        i += 1;
+    }
+    return out.items;
 }
 
 /// The error for a namespace name that names no namespace. A relative
@@ -193,7 +212,10 @@ fn ensemble(it: *Interp, args: []const Value) Error!Value {
         const name = try it.str(args[1]);
         // A read leaves a built-in ensemble native; a change makes it an
         // ensemble of a script.
-        const e = (try ensembleFor(it, name, args.len > 3 and args.len % 2 == 0)) orelse return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP ENSEMBLE {s}", .{name}), "\"{s}\" is not an ensemble command", .{name});
+        const e = (try ensembleFor(it, name, args.len > 3 and args.len % 2 == 0)) orelse {
+            if (it.commandKey(name) == null) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP COMMAND {s}", .{name}), "unknown command \"{s}\"", .{name});
+            return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP ENSEMBLE {s}", .{name}), "\"{s}\" is not an ensemble command", .{name});
+        };
         if (args.len == 2) {
             var out: std.ArrayList(Value) = .empty;
             for ([_][]const u8{ "-map", "-namespace", "-parameters", "-prefixes", "-subcommands", "-unknown" }) |o| {
@@ -323,113 +345,134 @@ pub fn ensembleCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const a = it.alloc();
     const self = it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
     const e: *Ensemble = @ptrCast(@alignCast(self.ctx orelse return it.fail("\"{s}\" is not an ensemble", .{try it.str(argv[0])})));
-    const np = e.params.len;
-    if (argv.len < 2 + np) {
-        var usage: std.ArrayList(u8) = .empty;
-        try usage.appendSlice(a, "wrong # args: should be \"");
-        try addWord(a, &usage, try it.str(argv[0]), true);
-        for (e.params) |p| try addWord(a, &usage, try it.str(p), false);
-        try usage.appendSlice(a, " subcommand ?arg ...?\"");
-        it.result = .{ .str = usage.items };
-        it.error_code = .{ .str = "TCL WRONGARGS" };
-        return error.TclError;
-    }
-    const params = argv[1 .. 1 + np];
-    const sub = try it.str(argv[1 + np]);
-    const rest = argv[2 + np ..];
     var tried_unknown = false;
-    while (true) {
-        var chosen: ?[]const u8 = null;
-        var count: usize = 0;
-        // An ensemble with no map and no list of subcommands has the
-        // exported commands of its namespace. The word is first tried
-        // as the exact name of one, with one lookup. The list of the
-        // names needs a walk of each command of the interpreter, and a
-        // call with an exact name paid for that walk each time.
-        if (e.subs == null and e.map.len == 0 and sub.len > 0 and std.mem.indexOf(u8, sub, "::") == null) {
-            const key = if (e.ns.len == 0) sub else try std.fmt.allocPrint(a, "{s}::{s}", .{ e.ns, sub });
-            if (it.commands.contains(key) and try exported(it, e.ns, sub)) {
-                chosen = sub;
-                count = 1;
-            }
-        }
-        const names: []const []const u8 = if (count == 1) &.{} else try ensembleNames(it, e);
-        // An exact name, or the one name that starts with the word.
-        for (names) |n| {
-            if (eql(n, sub)) {
-                chosen = n;
-                count = 1;
-                break;
-            }
-            if (e.prefixes and sub.len > 0 and std.mem.startsWith(u8, n, sub)) {
-                chosen = n;
-                count += 1;
-            }
-        }
-        if (count != 1) {
-            if (e.unknown != null and !tried_unknown) {
-                tried_unknown = true;
-                var words: std.ArrayList(Value) = .empty;
-                try words.appendSlice(a, try it.list(e.unknown.?));
-                // The handler gets the full name of the ensemble, as in Tcl.
-                try words.append(a, .{ .str = try std.fmt.allocPrint(a, "::{s}", .{std.mem.trimStart(u8, self.name, ":")}) });
-                try words.appendSlice(a, params);
-                try words.append(a, argv[1 + np]);
-                try words.appendSlice(a, rest);
-                const got = it.callWords(words.items) catch |err| switch (err) {
-                    error.TclError, error.OutOfMemory => return err,
-                    else => return it.failCode("TCL ENSEMBLE UNKNOWN_RESULT", "unknown subcommand handler returned bad code: {s}", .{codeWord(err)}),
-                };
-                const prefix = it.list(got) catch return error.TclError;
-                if (prefix.len == 0) continue;
-                var run: std.ArrayList(Value) = .empty;
-                try run.appendSlice(a, prefix);
-                try run.appendSlice(a, params);
-                try run.appendSlice(a, rest);
-                return it.callWords(run.items);
-            }
-            var msg: std.ArrayList(u8) = .empty;
-            if (names.len == 0) {
-                try msg.print(a, "unknown subcommand \"{s}\": namespace ::{s} does not export any commands", .{ sub, e.ns });
-            } else {
-                try msg.print(a, "unknown {s}subcommand \"{s}\": must be ", .{ if (e.prefixes) "or ambiguous " else "", sub });
-                for (names, 0..) |n, k| {
-                    if (k > 0) try msg.appendSlice(a, ", ");
-                    if (k > 0 and k == names.len - 1) try msg.appendSlice(a, "or ");
-                    try msg.appendSlice(a, n);
-                }
-            }
-            it.result = .{ .str = msg.items };
-            it.error_code = try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "SUBCOMMAND" }, .{ .str = sub } });
+    // An unknown handler can change the ensemble, such as its
+    // -parameters, so the call starts again after it.
+    again: while (true) {
+        const np = e.params.len;
+        if (argv.len < 2 + np) {
+            var usage: std.ArrayList(u8) = .empty;
+            try usage.appendSlice(a, "wrong # args: should be \"");
+            try addWord(a, &usage, try it.str(argv[0]), true);
+            for (e.params) |p| try addWord(a, &usage, try it.str(p), false);
+            try usage.appendSlice(a, " subcommand ?arg ...?\"");
+            it.result = .{ .str = usage.items };
+            it.error_code = .{ .str = "TCL WRONGARGS" };
             return error.TclError;
         }
-        var words: std.ArrayList(Value) = .empty;
-        var mapped = false;
-        var k: usize = 0;
-        while (k < e.map.len) : (k += 2) {
-            if (eql(try it.str(e.map[k]), chosen.?)) {
-                try words.appendSlice(a, try it.list(e.map[k + 1]));
-                mapped = true;
-                break;
+        const params = argv[1 .. 1 + np];
+        const sub = try it.str(argv[1 + np]);
+        const rest = argv[2 + np ..];
+        while (true) {
+            var chosen: ?[]const u8 = null;
+            var count: usize = 0;
+            // An ensemble with no map and no list of subcommands has the
+            // exported commands of its namespace. The word is first tried
+            // as the exact name of one, with one lookup. The list of the
+            // names needs a walk of each command of the interpreter, and a
+            // call with an exact name paid for that walk each time.
+            if (e.subs == null and e.map.len == 0 and sub.len > 0 and std.mem.indexOf(u8, sub, "::") == null) {
+                const key = if (e.ns.len == 0) sub else try std.fmt.allocPrint(a, "{s}::{s}", .{ e.ns, sub });
+                if (it.commands.contains(key) and try exported(it, e.ns, sub)) {
+                    chosen = sub;
+                    count = 1;
+                }
             }
+            const names: []const []const u8 = if (count == 1) &.{} else try ensembleNames(it, e);
+            // An exact name, or the one name that starts with the word.
+            for (names) |n| {
+                if (eql(n, sub)) {
+                    chosen = n;
+                    count = 1;
+                    break;
+                }
+                if (e.prefixes and sub.len > 0 and std.mem.startsWith(u8, n, sub)) {
+                    chosen = n;
+                    count += 1;
+                }
+            }
+            if (count != 1) {
+                if (e.unknown != null and !tried_unknown) {
+                    tried_unknown = true;
+                    var words: std.ArrayList(Value) = .empty;
+                    try words.appendSlice(a, try it.list(e.unknown.?));
+                    // The handler gets the full name of the ensemble, as in Tcl.
+                    try words.append(a, .{ .str = try std.fmt.allocPrint(a, "::{s}", .{std.mem.trimStart(u8, self.name, ":")}) });
+                    try words.appendSlice(a, params);
+                    try words.append(a, argv[1 + np]);
+                    try words.appendSlice(a, rest);
+                    // The lines of errorInfo follow TclEnsembleImplementationCmd
+                    // of Tcl.
+                    const got = it.callWords(words.items) catch |err| switch (err) {
+                        error.OutOfMemory => return err,
+                        error.TclError => {
+                            try it.addErrorText(try it.str(try value.newList(a, words.items)));
+                            it.addContext("\n    (ensemble unknown subcommand handler)", .{});
+                            return err;
+                        },
+                        else => {
+                            it.result = .{ .str = try std.fmt.allocPrint(a, "unknown subcommand handler returned bad code: {s}", .{codeWord(err)}) };
+                            it.error_code = try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "ENSEMBLE" }, .{ .str = "UNKNOWN_RESULT" } });
+                            it.startContext("\n    result of ensemble unknown subcommand handler: {s}", .{try it.str(try value.newList(a, words.items))});
+                            return error.TclError;
+                        },
+                    };
+                    const prefix = it.list(got) catch |err| {
+                        if (err == error.TclError) it.startContext("\n    while parsing result of ensemble unknown subcommand handler", .{});
+                        return err;
+                    };
+                    if (prefix.len == 0) continue :again;
+                    var run: std.ArrayList(Value) = .empty;
+                    try run.appendSlice(a, prefix);
+                    try run.appendSlice(a, params);
+                    try run.appendSlice(a, rest);
+                    return it.callWords(run.items);
+                }
+                var msg: std.ArrayList(u8) = .empty;
+                if (names.len == 0) {
+                    try msg.print(a, "unknown subcommand \"{s}\": namespace ::{s} does not export any commands", .{ sub, e.ns });
+                } else {
+                    try msg.print(a, "unknown {s}subcommand \"{s}\": must be ", .{ if (e.prefixes) "or ambiguous " else "", sub });
+                    for (names, 0..) |n, k| {
+                        if (k > 0) try msg.appendSlice(a, ", ");
+                        if (k > 0 and k == names.len - 1) try msg.appendSlice(a, "or ");
+                        try msg.appendSlice(a, n);
+                    }
+                }
+                it.result = .{ .str = msg.items };
+                it.error_code = try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "SUBCOMMAND" }, .{ .str = sub } });
+                return error.TclError;
+            }
+            var words: std.ArrayList(Value) = .empty;
+            var mapped = false;
+            var k: usize = 0;
+            while (k < e.map.len) : (k += 2) {
+                if (eql(try it.str(e.map[k]), chosen.?)) {
+                    try words.appendSlice(a, try it.list(e.map[k + 1]));
+                    mapped = true;
+                    break;
+                }
+            }
+            // A subcommand of the global namespace is `::foo`; one with no
+            // command keeps its plain name, so the error names `foo`, as in Tcl.
+            if (!mapped) try words.append(a, .{ .str = if (e.ns.len == 0 and !it.commands.contains(chosen.?)) chosen.? else try std.fmt.allocPrint(a, "{s}{s}::{s}", .{ if (e.ns.len == 0) "" else "::", e.ns, chosen.? }) });
+            try words.appendSlice(a, params);
+            try words.appendSlice(a, rest);
+            // A relative word of the map is a command of the namespace of the
+            // ensemble, but the command runs in the namespace of the caller,
+            // as in Tcl: `-map {to ::rename}` with `ns to ns foo` makes the
+            // command ::foo from the global namespace.
+            const saved_ns = it.ns;
+            it.setNs(try it.internNs(e.ns));
+            const key = it.commandKey(try it.str(words.items[0]));
+            it.setNs(saved_ns);
+            if (key) |full| words.items[0] = .{ .str = try std.fmt.allocPrint(a, "::{s}", .{full}) };
+            const inserted = words.items.len - rest.len;
+            return it.callWords(words.items) catch |err| {
+                if (err == error.TclError) try rewriteWrongArgs(it, words.items[0..inserted], argv[0], params, chosen.?);
+                return err;
+            };
         }
-        if (!mapped) try words.append(a, .{ .str = try std.fmt.allocPrint(a, "::{s}::{s}", .{ e.ns, chosen.? }) });
-        try words.appendSlice(a, params);
-        try words.appendSlice(a, rest);
-        // A relative word of the map is a command of the namespace of the
-        // ensemble, but the command runs in the namespace of the caller,
-        // as in Tcl: `-map {to ::rename}` with `ns to ns foo` makes the
-        // command ::foo from the global namespace.
-        const saved_ns = it.ns;
-        it.setNs(try it.internNs(e.ns));
-        const key = it.commandKey(try it.str(words.items[0]));
-        it.setNs(saved_ns);
-        if (key) |full| words.items[0] = .{ .str = try std.fmt.allocPrint(a, "::{s}", .{full}) };
-        const inserted = words.items.len - rest.len;
-        return it.callWords(words.items) catch |err| {
-            if (err == error.TclError) try rewriteWrongArgs(it, words.items[0..inserted], argv[0], params, chosen.?);
-            return err;
-        };
     }
 }
 
@@ -516,7 +559,9 @@ pub fn dispatchUnknown(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const a = it.alloc();
     const name = try it.str(argv[0]);
     var handler: []const Value = &.{.{ .str = "::unknown" }};
-    if (it.ns_unknown.get(it.ns)) |h| handler = try it.list(h);
+    // A namespace with no handler uses the handler of the global
+    // namespace, as TclNREvalObjv of Tcl.
+    if (it.ns_unknown.get(it.ns) orelse it.ns_unknown.get("")) |h| handler = try it.list(h);
     if (handler.len == 0) return lookupError(it, name);
     const first = try it.str(handler[0]);
     const target = it.findCommand(first) orelse return lookupError(it, name);
@@ -602,7 +647,10 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (hits != 1) sub = word;
     if (eql(sub, "eval")) {
         if (args.len < 2) return it.wrongArgs("namespace eval name arg ?arg...?");
-        const space = try resolve(it, try it.str(args[0]));
+        const name = try it.str(args[0]);
+        // Only the global namespace has an empty name (TclGetNamespaceForQualName).
+        if (name.len == 0 and it.ns.len > 0) return it.failCode("TCL OPERATION NAMESPACE CREATEGLOBAL", "can't create namespace \"\": only global namespace can have empty name", .{});
+        const space = try resolve(it, name);
         if (args.len == 2) return evalIn(it, space, try it.scriptOf(argv, 3, cmd), argv);
         var text: std.ArrayList(u8) = .empty;
         for (args[1..], 0..) |v, i| {
@@ -677,13 +725,15 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         for (args) |v| {
             const text = try it.str(v);
             const space = try resolve(it, text);
-            if (space.len == 0 or !it.namespaces.contains(space)) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP NAMESPACE {s}", .{text}), "unknown namespace \"{s}\" in namespace delete command", .{text});
+            if (space.len > 0 and !it.namespaces.contains(space)) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP NAMESPACE {s}", .{text}), "unknown namespace \"{s}\" in namespace delete command", .{text});
         }
         for (args) |v| {
             const space = try resolve(it, try it.str(v));
             // An earlier name deleted this one as a child.
-            if (!it.namespaces.contains(space)) continue;
-            const prefix = try std.fmt.allocPrint(a, "{s}::", .{space});
+            if (space.len > 0 and !it.namespaces.contains(space)) continue;
+            // The global namespace loses each command, child, and
+            // variable, as TclTeardownNamespace of Tcl; it stays itself.
+            const prefix = if (space.len == 0) "" else try std.fmt.allocPrint(a, "{s}::", .{space});
             // Each part below is a scan of a whole table.
             try cmds.chargeEntries(it, it.namespaces.count() +| it.commands.count() +| it.global.vars.items.len);
             // The objects of the namespace end first.
@@ -691,14 +741,40 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             // The namespace, its children, its commands, and its variables.
             var drop: std.ArrayList(usize) = .empty;
             for (it.namespaces.keys(), 0..) |k, i| {
-                if (eql(k, space) or std.mem.startsWith(u8, k, prefix)) try drop.append(a, i);
+                if (k.len > 0 and (eql(k, space) or std.mem.startsWith(u8, k, prefix))) try drop.append(a, i);
             }
             it.ns_deletes += 1;
             for (drop.items) |i| try it.ns_gone.put(a, try a.dupe(u8, it.namespaces.keys()[i]), it.ns_deletes);
+            // The exports, the path, and the unknown handler of each
+            // namespace go with it.
+            for (drop.items) |i| {
+                const k = it.namespaces.keys()[i];
+                _ = it.exports.remove(k);
+                _ = it.ns_paths.remove(k);
+                _ = it.ns_unknown.remove(k);
+            }
             try it.namespaces.orderedRemoveAtMany(a, drop.items);
+            // A path of another namespace drops a namespace that is gone,
+            // as TclTeardownNamespace of Tcl.
+            var paths = it.ns_paths.valueIterator();
+            while (paths.next()) |path| {
+                var keep: std.ArrayList([]const u8) = .empty;
+                for (path.*) |p| if (p.len == 0 or it.namespaces.contains(p)) try keep.append(a, p);
+                if (keep.items.len != path.len) path.* = keep.items;
+            }
             var gone: std.ArrayList([]const u8) = .empty;
-            var iter = it.commands.keyIterator();
-            while (iter.next()) |k| if (std.mem.startsWith(u8, k.*, prefix)) try gone.append(a, k.*);
+            var iter = it.commands.iterator();
+            while (iter.next()) |e| {
+                const k = e.key_ptr.*;
+                const c = e.value_ptr.*;
+                // An ensemble of the namespace goes with it, wherever its
+                // command is, as in Tcl.
+                const ens = c.impl == .native and c.impl.native == &ensembleCall and blk: {
+                    const en: *Ensemble = @ptrCast(@alignCast(c.ctx.?));
+                    break :blk eql(en.ns, space) or std.mem.startsWith(u8, en.ns, prefix);
+                };
+                if (ens or std.mem.startsWith(u8, k, prefix)) try gone.append(a, k);
+            }
             for (gone.items) |k| {
                 const c = it.commands.fetchRemove(k) orelse continue;
                 // As in Tcl, the delete traces and the delete proc run.
@@ -708,6 +784,10 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                 try dropImportsOf(it, k);
             }
             for (it.global.vars.items) |e| if (std.mem.startsWith(u8, e.name, prefix)) {
+                // The global namespace keeps errorInfo and errorCode, so
+                // an error that runs the delete keeps its report, as
+                // TclTeardownNamespace of Tcl.
+                if (space.len == 0 and (eql(e.name, "errorInfo") or eql(e.name, "errorCode"))) continue;
                 e.cell.v = .undef;
             };
             it.epoch += 1;
