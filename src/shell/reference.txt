@@ -1672,10 +1672,15 @@ sub: ztcl::browser viewport PAGE WIDTH HEIGHT ?SCALE? | Sets the size of the vie
 sub: ztcl::browser console PAGE ?PATTERN? | Gives the console messages of a page.
 sub: ztcl::browser wait MS | Waits in the event loop for a time.
 sub: ztcl::browser parallel SCRIPT ?SCRIPT ...? | Runs scripts at the same time, each in a coroutine, and gives their results.
+sub: ztcl::browser test NAME ?-timeout MS? BODY | Runs a block of a test, records its result, and prints one line.
+sub: ztcl::browser page URL ?-size WIDTHxHEIGHT? BODY | Opens a page, runs a block with the page commands bound to it, and closes the page.
+sub: ztcl::browser report ?-json FILE? ?-exit BOOLEAN? | Prints the counts of the tests, and ends the script with exit code 1 when a test failed.
+sub: ztcl::browser suite ?-json FILE? ?-exit BOOLEAN? BODY | Runs a block of tests and ends with report.
 == ztcl::cdp
 syn: ztcl::cdp SUBCOMMAND ?ARG ...?
 does: Drives a headless Chrome or Chromium with the Chrome DevTools Protocol.
 ex: ztcl::cdp call $b Browser.getVersion => product Fake/1.0
+ex: ztcl::cdp sleep 10 => 
 sub: ztcl::cdp launch ?-chrome PATH? ?-args LIST? ?-timeout MS? | Starts a headless browser and connects to it.
 sub: ztcl::cdp page BROWSER ?URL? | Makes a page and gives its token.
 sub: ztcl::cdp call TARGET METHOD ?PARAMS? | Sends a command of the protocol and gives its result.
@@ -1683,7 +1688,12 @@ sub: ztcl::cdp navigate PAGE URL | Loads a URL in a page and waits for the load 
 sub: ztcl::cdp eval PAGE EXPRESSION | Runs JavaScript in a page and gives the value.
 sub: ztcl::cdp wait TARGET EVENT ?-timeout MS? | Waits for an event and gives its params.
 sub: ztcl::cdp events TARGET ?PATTERN? | Takes the events of the queue whose names match a pattern.
-sub: ztcl::cdp screenshot PAGE FILE | Writes a PNG of a page to a file.
+sub: ztcl::cdp screenshot PAGE FILE ?-clip RECT? | Writes a PNG of a page to a file.
+sub: ztcl::cdp key PAGE TYPE KEY ?-code CODE? ?-text TEXT? ?-modifiers N? ?-vk N? | Sends one key event to a page.
+sub: ztcl::cdp mouse PAGE TYPE X Y ?-button NAME? ?-buttons N? ?-clickcount N? | Sends one mouse event to a page.
+sub: ztcl::cdp viewport PAGE WIDTH HEIGHT ?-mobile BOOL? ?-scale N? | Sets the size of the window of a page.
+sub: ztcl::cdp sleep MS | Waits in the event loop.
+sub: ztcl::cdp waitfor PAGE EXPRESSION ?-timeout MS? ?-interval MS? | Waits until a JavaScript expression is true in a page.
 sub: ztcl::cdp close BROWSER | Closes the browser and frees its token.
 == ztcl::code
 syn: ztcl::code SUBCOMMAND ?ARG ...?
