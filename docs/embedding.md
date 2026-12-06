@@ -291,4 +291,4 @@ An iOS build has no JIT, so `ztcl_has_jit()` gives 0 and each proc runs in the i
 
 The result pointer is valid until the next `ztcl_eval`. The build reclaims memory while a script runs. A long loop in a native command other than `catch`, `try`, `eval`, `uplevel`, `apply`, `namespace eval`, or a method, for example the body of `lmap`, holds its garbage until that command ends. The memory limit still stops it.
 
-[WebAssembly](webassembly.md) has the JS module `web/ztcl.mjs` and examples for the browser and Node.js. `tests/web/wasm-smoke.mjs` is a minimal example for Node.js. `tests/web/wasm-mem.mjs` checks the memory in Node.js or in a browser.
+[WebAssembly](webassembly.md) has the JS module `web/ztcl.mjs` and examples for the browser and Node.js. `tests/web/wasm-smoke.tcl` is a minimal example of the raw exports in a browser. `tests/web/wasm-mem.mjs` checks the memory in Node.js or in a browser.

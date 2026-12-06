@@ -1045,12 +1045,14 @@ jobs:
       # (docs/dev/enclave.md), with no capability like ztcl.wasm. The
       # link of the DLL needs MSVC.
       - run: zig build wasm wasm-shell wasm-host enclave-core wasm-threads
+      # The page tests of the wasm builds run in a headless browser, and the runner starts them.
+      - run: zig build
       # The size of each wasm library: a measure, not a gate.
       - run: ls -l zig-out/lib/*.wasm
-      - run: node tests/web/wasm-smoke.mjs zig-out/lib/ztcl.wasm
+      - run: zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-smoke.tcl zig-out/lib/ztcl.wasm
       - run: node tests/web/wasm-web.mjs zig-out/lib/ztcl.wasm
-      - run: node tests/web/wasm-shell.mjs zig-out/lib/ztcl-shell.wasm
-      - run: node tests/web/wasm-typeset.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-shell.wasm
+      - run: zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-shell.tcl zig-out/lib/ztcl-shell.wasm
+      - run: zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-typeset.tcl zig-out/lib/ztcl.wasm zig-out/lib/ztcl-shell.wasm
       - run: node tests/web/wasm-host.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm
       - run: node tests/web/web-api.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm
       - run: node tests/web/web-groups.mjs zig-out/lib/ztcl-host.wasm

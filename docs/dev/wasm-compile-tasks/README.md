@@ -45,7 +45,7 @@ The user answers the questions below before task 01 merges.
    ```sh
    CAP zig build
    CAP zig build test
-   CAP zig build wasm && node tests/web/wasm-smoke.mjs zig-out/lib/ztcl.wasm
+   CAP zig build wasm && zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-smoke.tcl zig-out/lib/ztcl.wasm
    CAP tools/suite.sh                       # total: pass 19877
    CAP tools/point-wasm-diff.tcl             # from task 03 on
    ```

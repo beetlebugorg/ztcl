@@ -44,7 +44,7 @@ The user decides the three points of "Decisions for the user" in the design befo
    CAP zig build test
    CAP zig build test -Doptimize=ReleaseSafe
    CAP zig build test -Djit=false
-   CAP zig build wasm && node tests/web/wasm-smoke.mjs
+   CAP zig build wasm && zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-smoke.tcl
    CAP tools/suite.sh -a
    CAP tools/suite.sh -a -j
    CAP tools/jit-diff.tcl

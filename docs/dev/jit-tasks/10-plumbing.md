@@ -39,7 +39,7 @@ pub const Options = struct {
 
 ```sh
 CAP zig build && CAP zig build test && CAP zig build test -Djit=false
-CAP zig build wasm && node tests/web/wasm-smoke.mjs
+CAP zig build wasm && zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-smoke.tcl
 CAP tools/jit-perf.tcl --record        # record before the changes of this task, on the base commit
 CAP tools/jit-perf.tcl --check off     # after the changes
 CAP zig-out/bin/ztcl --jit --jit-stats bench/sum.tcl    # 499999500000, and "jit compiled=0 ..."

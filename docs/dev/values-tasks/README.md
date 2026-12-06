@@ -23,7 +23,7 @@
    CAP tools/thread-tests.tcl
    CAP python3 -I tools/gc-fuzz.py -r zig-out/bin/ztcl
    CAP zig build json-fuzz
-   CAP zig build wasm && node tests/web/wasm-smoke.mjs zig-out/lib/ztcl.wasm
+   CAP zig build wasm && zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-smoke.tcl zig-out/lib/ztcl.wasm
    CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench-stdlib.tcl --only json
    ```
 
