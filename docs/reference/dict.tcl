@@ -533,7 +533,11 @@ command dict {
         error {
             set d {n x}
             dict incr d n
-        } {expected integer but got "x"} {TCL VALUE NUMBER}
+        } {expected integer but got "x"} {TCL VALUE NUMBER} -tcl 9.1
+        error {
+            set d {n x}
+            dict incr d n
+        } {expected integer but got "x"} {TCL VALUE INTEGER} -tcl 8.6
         error {
             set d {n 1}
             dict incr d n 1.5

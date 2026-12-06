@@ -34,11 +34,12 @@ command incr {
     example {set big 9223372036854775807; incr big} 9223372036854775808
     example {set hex 0x10; incr hex} 17
     example {set n 1_000; incr n} 1001 -tcl 9.1
-    error {set s abc; incr s} {expected integer but got "abc"} {TCL VALUE NUMBER}
+    error {set s abc; incr s} {expected integer but got "abc"} {TCL VALUE NUMBER} -tcl 9.1
+    error {set s abc; incr s} {expected integer but got "abc"} {TCL VALUE INTEGER} -tcl 8.6
     error {set n 5; incr n 1.5} {expected integer but got "1.5"} {TCL VALUE INTEGER}
     error {set f 1.5; incr f} {expected integer but got "1.5"} {TCL VALUE INTEGER}
     error {incr} {wrong # args: should be "incr varName ?increment?"} {TCL WRONGARGS}
     error {incr a 1 2} {wrong # args: should be "incr varName ?increment?"} {TCL WRONGARGS}
     error {array set z {}; incr z} {can't set "z": variable is array} NONE
-    error {set n 1_000; incr n} {expected integer but got "1_000"} {TCL VALUE NUMBER} -tcl 8.6
+    error {set n 1_000; incr n} {expected integer but got "1_000"} {TCL VALUE INTEGER} -tcl 8.6
 }

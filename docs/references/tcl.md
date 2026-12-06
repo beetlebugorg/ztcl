@@ -112,7 +112,7 @@ R. Nigel Horspool, "Practical fast searching in strings", Software: Practice and
 
 ### The functions of doubles
 
-`compiler_rt/exp.zig`, `log.zig`, `log10.zig`, `sin.zig`, `cos.zig`, `tan.zig`, `trig.zig`, `rem_pio2.zig`, and `rem_pio2_large.zig`, and `std/math/cosh.zig`, `sinh.zig`, `expo2.zig`, and `pow.zig` of Zig 0.17.0. The compiler-rt files are ports of musl libc (`src/math/*.c`), and `pow` is a port of Go.
+`src/math/exp.c` and `exp_data.c` of musl libc (Copyright (c) 2018, Arm Limited, MIT), from the copy of musl in the lib folder of TinyGo 0.44.0, for `exp` (#1607). Online: https://git.musl-libc.org/cgit/musl/tree/src/math/exp.c. `compiler_rt/log.zig`, `log10.zig`, `sin.zig`, `cos.zig`, `tan.zig`, `trig.zig`, `rem_pio2.zig`, and `rem_pio2_large.zig`, and `std/math/cosh.zig`, `sinh.zig`, `expo2.zig`, and `pow.zig` of Zig 0.17.0. The compiler-rt files are ports of musl libc (`src/math/*.c`), and `pow` is a port of Go.
 
 **License:** MIT for Zig and musl (`licenses/zig-std-MIT.txt`, `licenses/musl-MIT.txt`), BSD 3-Clause for Go (`licenses/go-BSD-3-Clause.txt`). The files keep these licenses in their SPDX lines, and `src/libm/NOTICE` has the texts and the notice of fdlibm.
 
