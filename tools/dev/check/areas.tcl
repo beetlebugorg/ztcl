@@ -21,7 +21,7 @@ namespace eval dev::check {
         -roots [list $runner src/ztcl.zig src/shell_tests.zig src/capi.zig tools/boot/ztinit.zig] \
         -globs {src/**/*.zig src/**/*.tcl tools/**/*.zig tests/** packaging/**
                 tools/*.sh tools/*.tcl tools/size-* tools/sqlite-* tools/tls-* tools/fetch-*} \
-        -skip {tests/theme.mjs tests/site.tcl tools/markdown-* tools/tls-interop.tcl
+        -skip {tests/site.tcl tools/markdown-* tools/tls-interop.tcl
                tools/fetch-wycheproof.tcl tools/fetch-x509-limbo.tcl tools/sqlite-fresh.tcl}
     area docs -ci {docs doc_examples} \
         -roots [list $runner src/wasm.zig src/wasm_shell.zig] \
@@ -35,7 +35,7 @@ namespace eval dev::check {
     area site -ci site \
         -roots {src/wasm.zig src/wasm_shell.zig} \
         -globs {docs/site/** docs/references/** docs/images/** tools/build-docs.py tools/docs-*
-                tools/site-* tools/doc-style.tcl tools/docs-requirements.txt tests/theme.mjs
+                tools/site-* tools/doc-style.tcl tools/docs-requirements.txt
                 tests/site.tcl}
     # The parts with a fuzzer or a test set of their own: their programs
     # build and run only when a file that they reach changes.

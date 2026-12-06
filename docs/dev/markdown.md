@@ -221,7 +221,7 @@ The CI of each site gets Flight Manual from its release, by a version in the sit
 
 The generator comes first, and the work of #1197 then goes into Flight Manual, so each site gets it. Flight Manual gets `flight-manual check OUT`, which opens each page in a headless Chromium in the light theme and the dark theme, and checks:
 
-- the contrast of each text and control (WCAG 2.2 AA), as `tests/contrast.mjs` of ztcl does for the head of a table;
+- the contrast of each text and control (WCAG 2.2 AA), as `tests/site.tcl` of ztcl does for the head of a table;
 - the name of each link, button, and form field;
 - the landmarks, the skip link, and the order of the headings;
 - the visible focus of each control by Tab.
