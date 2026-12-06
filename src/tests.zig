@@ -332,6 +332,13 @@ test "variables" {
         .{ "set x a; incr x", "!expected integer but got \"a\"" },
         .{ "set x a; append x b c; set x", "abc" },
         .{ "append fresh a", "a" },
+        // One value to an unset or empty variable is the value, with no
+        // copy (ztcl#1641). A later append copies, so the value of the
+        // other holder stays the same.
+        .{ "set s [string repeat ab 3]; append t $s; append t X; append u $s; append u Y; list $s $t $u", "ababab abababX abababY" },
+        .{ "set s [string repeat ab 3]; set e {}; append e $s; append e Q; list $s $e", "ababab abababQ" },
+        .{ "proc p {s} {append out $s; append out X; set o2 {}; append o2 $s; append o2 Y; list $s $out $o2}; p [string repeat cd 3]", "cdcdcd cdcdcdX cdcdcdY" },
+        .{ "proc p {} {append n 5; incr n; set n}; p", "6" },
         .{ "set x 1; unset x; info exists x", "0" },
         .{ "unset nope", "!can't unset \"nope\": no such variable" },
         .{ "unset -nocomplain nope", "" },

@@ -192,6 +192,14 @@ pub fn cmdAppend(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len == 2) return it.getVar(name);
     // Tcl runs no read trace for `append`.
     const old = try it.getVarQuiet(name);
+    // One value to an unset or empty variable: the variable gets the
+    // value with no copy, as in Tcl (ztcl#1641). A later `append` to it
+    // copies, as `Interp.appendStr` grows in place only the string of
+    // its own last append.
+    if (argv.len == 3 and (old == null or (old.? == .str and old.?.str.len == 0))) {
+        try it.setVar(name, argv[2]);
+        return argv[2];
+    }
     if (try appendBytes(it, old orelse Value.empty, argv[2..])) |res| {
         try it.setVar(name, res);
         return res;

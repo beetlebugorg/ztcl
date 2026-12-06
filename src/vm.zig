@@ -1874,7 +1874,8 @@ inline fn appendValues(comptime named: Named, it: *Interp, f: *Frame, code: *con
         }
     }
     if (found == null or found.?.v != .val or found.?.v.val != .str) {
-        const argv = [_]Value{ .{ .str = "append" }, .{ .str = code.names[slot] }, try concatValues(it, vals) };
+        const one = if (vals.len == 1) vals[0] else try concatValues(it, vals);
+        const argv = [_]Value{ .{ .str = "append" }, .{ .str = code.names[slot] }, one };
         return cmds.cmdAppend(it, &argv, null);
     }
     var nums: [max_append][24]u8 = undefined;
