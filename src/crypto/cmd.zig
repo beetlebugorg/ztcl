@@ -160,19 +160,22 @@ fn cmdPubkey(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 const sha2 = std.crypto.hash.sha2;
 const hmac2 = std.crypto.auth.hmac.sha2;
-const HashAlg = enum { sha256, sha384, sha512 };
+const HashAlg = enum { md5, sha1, sha256, sha384, sha512 };
 
 fn hashAlgOf(it: *Interp, v: Value) Error!HashAlg {
     const s = try it.str(v);
     return std.meta.stringToEnum(HashAlg, s) orelse
-        it.failCode("ZTCL CRYPTO ALG", "bad algorithm \"{s}\": must be sha256, sha384, or sha512", .{s});
+        it.failCode("ZTCL CRYPTO ALG", "bad algorithm \"{s}\": must be md5, sha1, sha256, sha384, or sha512", .{s});
 }
 
 fn bytesResult(it: *Interp, b: []const u8) Error!Value {
     return more.bytesValue(it, try it.alloc().dupe(u8, b));
 }
 
-/// ztcl::crypto hash sha256|sha384|sha512 DATA
+/// ztcl::crypto hash md5|sha1|sha256|sha384|sha512 DATA. MD5 and SHA-1
+/// are for formats that name them, such as the handshake of a WebSocket
+/// (RFC 6455) and the checksums of old files: they are not safe against
+/// an attacker.
 fn cmdHash(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 3) return it.wrongArgs("ztcl::crypto hash algorithm data");
     const alg = try hashAlgOf(it, argv[1]);
@@ -181,6 +184,8 @@ fn cmdHash(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     switch (alg) {
         inline else => |a| {
             const H = switch (a) {
+                .md5 => std.crypto.hash.Md5,
+                .sha1 => std.crypto.hash.Sha1,
                 .sha256 => sha2.Sha256,
                 .sha384 => sha2.Sha384,
                 .sha512 => sha2.Sha512,
@@ -192,7 +197,7 @@ fn cmdHash(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
 }
 
-/// ztcl::crypto hmac sha256|sha384|sha512 KEY DATA
+/// ztcl::crypto hmac md5|sha1|sha256|sha384|sha512 KEY DATA
 fn cmdHmac(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 4) return it.wrongArgs("ztcl::crypto hmac algorithm key data");
     const alg = try hashAlgOf(it, argv[1]);
@@ -202,6 +207,8 @@ fn cmdHmac(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     switch (alg) {
         inline else => |a| {
             const M = switch (a) {
+                .md5 => std.crypto.auth.hmac.HmacMd5,
+                .sha1 => std.crypto.auth.hmac.HmacSha1,
                 .sha256 => hmac2.HmacSha256,
                 .sha384 => hmac2.HmacSha384,
                 .sha512 => hmac2.HmacSha512,
