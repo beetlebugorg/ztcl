@@ -69,9 +69,9 @@ jobs:
           name: bench-nightly
           path: night.tsv
       # The branch bench-data has only the files of the nights; the job
-      # makes it on its first night (tools/data-branch.sh).
+      # makes it on its first night (tools/data-branch.tcl).
       - name: Add the night to the branch bench-data
-        run: sh tools/data-branch.sh nights night.tsv "Nightly benchmarks"
+        run: rel/bin/ztcl --allow file,channels,exec,clock,env --tclsh tools/data-branch.tcl nights night.tsv "Nightly benchmarks"
 
   report:
     name: The issue

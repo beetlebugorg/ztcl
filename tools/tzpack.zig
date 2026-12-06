@@ -4,7 +4,7 @@
 //!
 //!   zig build tzpack -- DIR VERSION OUT
 //!
-//! `tools/tzdata-update.sh` runs it. The same folder gives the same
+//! `tools/tzdata-update.tcl` runs it. The same folder gives the same
 //! bytes.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
