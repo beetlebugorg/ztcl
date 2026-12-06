@@ -262,7 +262,7 @@ The build of the wasm libraries has link-time optimization (`wasm.lto = .full` i
 
 The gzip sizes are those of Python `gzip.compress` at level 9.
 
-The tool is in Python, as `tools/bench.py` and `tools/build-docs.py` are. It imports only the standard library.
+The tool is in Python, as `tools/build-docs.py` is. It imports only the standard library.
 
 ## 7. A rule for data tables
 
