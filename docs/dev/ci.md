@@ -86,7 +86,6 @@ GitHub CI on a pull request is advisory. It runs only:
 
 - `changes`. Its log shows, for each gate, `run` and the file that selected it, or `skip`.
 - `Module map`.
-- `Quick check`: `zig fmt --check build.zig src`, `zig build install test`, and one script. It skips when the pull request changes no code.
 - `docs`: the site and the checks of the reference. It runs when the pull request changes docs, web files, or code that the runner reaches.
 - `Linux ok`.
 
@@ -96,36 +95,11 @@ A push to main runs the Linux jobs that its files select. The scheduled run ever
 
 ## Job selection (2026-12-04, issue 1509)
 
-`./dev check select` (`tools/dev/check.tcl`) selects the gates of `ci.yml` from the changed files. It needs no build: it reads the `@import` and `@embedFile` lines of the Zig files. `./dev check why FILE` prints the areas of one file and the reason for each: the chain of imports from a root, or the glob. The areas and their paths are in `tools/dev/check/table.tcl`.
-
-Each gate has its Zig roots and its globs. The paths of a gate are its globs and each file that its roots reach. The rules, in this order:
-
-1. A deep file selects each gate: `build.zig`, `build.zig.zon`, `.github/workflows/**`, `.github/actions/**`, the dev tool, and each Zig file that more than 60% of the roots reach.
-2. A quiet file selects no gate: text for people, the plans of `docs/dev/`, and the files of other workflows.
-3. A file in the paths of a gate selects that gate.
-4. A file in no path selects each gate.
-
-The Zig files of `src/` are one cycle of imports: `src/ztcl.zig` imports each command, and the commands import `src/interp.zig`. Each root of the runner and of the wasm library reaches about 450 files. Thus a change of `src/` selects each gate. A file that no root of the interpreter reaches, such as a test root of `src/tls/`, selects only its own gates.
-
-| Event | Base of the diff | Gates |
-|---|---|---|
-| Pull request | the base commit | each gate whose paths changed |
-| Push to main | the head of the last passed push run of main | each gate except `quick` |
-| Run by hand, `full=true` (the default) | none | each gate |
-| Run by hand, `full=false` | as a push | as a push |
-| Schedule | none | each gate |
-
-Samples:
-
-| Pull request | Gates that run |
-|---|---|
-| `docs/modules/code.md` | `docs` |
-| `web/ztcl.mjs` | `docs` |
-| `src/interp.zig` | `quick`, `docs` |
-
-On main, the same samples also run `doc_examples` (docs), `wasm` (web), and each gate (core).
+Since 2026-12-06 (issue 1718), the job `plan` of `ci.yml` selects the jobs and the builds of a run. [ci-plan.md](ci-plan.md) has the rules, the job graph, and the measures. `./dev check why FILE` prints the areas of one file and the reason for each: the chain of imports from a root, or the glob. The areas and their paths are in `tools/dev/check/areas.tcl`.
 
 ## Our own runners (2026-11-27)
+
+Since 2026-12-06 (issue 1718), no job of `ci.yml` runs on our own runner. The Zig cache of the build jobs has absolute paths, and the work directory of a job container differs from the work directory of a runner of GitHub, so a job in the container finds no compile step in the cache.
 
 The account can run a fixed number of jobs on the runners of GitHub at one time, and the runs of all the repositories wait for these slots. Our own runner adds a slot. It runs the Linux x64 jobs of a push to main that run in a container: the C packages, the suite, the wasm compile jobs, WASI, the wasm engine, and the Linux ztcl build. The Test job needs user namespaces and a cgroup of its own, the WebAssembly job needs Chrome, and the docs job needs the Python of setup-python, so these jobs stay on GitHub.
 
