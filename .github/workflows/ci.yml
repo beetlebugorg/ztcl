@@ -195,9 +195,36 @@ jobs:
             echo "zig build $a"
             zig build $a -p "$RUNNER_TEMP/out" --summary line
           done
+      # The artifact has only the files of the cache that the builds of
+      # this group use: the restored cache of main also has each older
+      # build (9 GB for native), and each job downloads the artifact. A
+      # second pass of each build is a cache hit, and strace lists the
+      # files of .zig-cache that it opens: the manifests of h/ (opened by
+      # name from the folder h), the folders of o/, and the packages of p/.
+      # With no list, the artifact has the whole cache.
       - name: Pack the Zig cache
         run: |
-          tar -C .zig-cache -cf - . | zstd -T0 -3 -q > "$RUNNER_TEMP/zc.tar.zst"
+          set -o pipefail
+          command -v strace > /dev/null || sudo apt-get install -y -qq strace > /dev/null || true
+          list="$RUNNER_TEMP/used.txt"
+          : > "$list"
+          if command -v strace > /dev/null; then
+            IFS=';' read -ra builds <<< "$ARGS"
+            for a in "${builds[@]}"; do
+              strace -f -qq -e trace=%file,%desc -o "$RUNNER_TEMP/st.txt" zig build $a -p "$RUNNER_TEMP/out" --summary none
+              grep -oE '"[^"]*"' "$RUNNER_TEMP/st.txt" | tr -d '"' | sed -E 's|^.*\.zig-cache/||' \
+                | sed -nE 's|^([ohpz]/[^/]+).*|\1|p; s|^([0-9a-f]{32}\.txt)$|h/\1|p' >> "$list"
+            done
+            sort -u -o "$list" "$list"
+            ( cd .zig-cache && grep -vxF '' "$list" | while read -r f; do [ -e "$f" ] && echo "$f"; done ) > "$list.ok" || true
+            mv "$list.ok" "$list"
+          fi
+          if [ -s "$list" ]; then
+            echo "Pack $(wc -l < "$list") paths of .zig-cache of $(du -sh .zig-cache | cut -f1)"
+            tar -C .zig-cache -cf - -T "$list" | zstd -T0 -3 -q > "$RUNNER_TEMP/zc.tar.zst"
+          else
+            tar -C .zig-cache -cf - . | zstd -T0 -3 -q > "$RUNNER_TEMP/zc.tar.zst"
+          fi
           ls -l "$RUNNER_TEMP/zc.tar.zst"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
