@@ -17,10 +17,10 @@ command ztcl::tensor {
     returns {The result of the subcommand.}
     cost {A cost for each element operation by its kind (a copy, an add, a division, a math function, a multiply-add of a matmul), set so that one compute unit takes about the time of one unit of plain Tcl. docs/modules/tensor.md has the table.}
     page modules/tensor/
-    names {ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::dequant ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::read ztcl::tensor::reserve ztcl::tensor::matmul ztcl::tensor::linear ztcl::tensor::tmatmul ztcl::tensor::ungather ztcl::tensor::scatter ztcl::tensor::window ztcl::tensor::unwindow ztcl::tensor::tape ztcl::tensor::attention ztcl::tensor::rmsnorm ztcl::tensor::layernorm ztcl::tensor::l2norm ztcl::tensor::rope ztcl::tensor::argsort ztcl::tensor::topk ztcl::tensor::cumsum ztcl::tensor::where ztcl::tensor::above ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::map ztcl::tensor::kernel ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod}
+    names {ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::dequant ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::read ztcl::tensor::reserve ztcl::tensor::matmul ztcl::tensor::linear ztcl::tensor::tmatmul ztcl::tensor::ungather ztcl::tensor::scatter ztcl::tensor::window ztcl::tensor::unwindow ztcl::tensor::tape ztcl::tensor::adam ztcl::tensor::sgd ztcl::tensor::optimizer ztcl::tensor::update ztcl::tensor::clip ztcl::tensor::init ztcl::tensor::attention ztcl::tensor::rmsnorm ztcl::tensor::layernorm ztcl::tensor::l2norm ztcl::tensor::rope ztcl::tensor::argsort ztcl::tensor::topk ztcl::tensor::cumsum ztcl::tensor::where ztcl::tensor::above ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::map ztcl::tensor::kernel ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod}
     example {ztcl::tensor of {{1 2} {3 4}}} {tensor f32 {2 2} {1.0 2.0 3.0 4.0}}
     example {ztcl::tensor add [ztcl::tensor of {1 2}] 0.5} {tensor f32 2 {1.5 2.5}}
-    error {ztcl::tensor bogus} {unknown or ambiguous subcommand "bogus": must be above, abs, add, arange, argmax, argsort, attention, axpby, bytes, cast, check, concat, cos, cumsum, dequant, div, dtype, eq, equal, exp, expand, flat, frombytes, fromrows, full, gather, ge, gt, item, kernel, l2norm, layernorm, le, linear, log, logsoftmax, lt, map, matmul, max, maximum, mean, min, minimum, mul, neg, of, onehot, ones, perm, pick, pow, prod, rand, randn, rank, raw, read, recip, relu, reserve, reshape, rmsnorm, rope, rowbytes, rows, scalar, scatter, shape, sigmoid, sign, sin, size, slice, softmax, sqrt, square, step, sub, sum, sumto, tanh, tape, tmatmul, tolist, topk, transpose, ungather, unpick, unwindow, where, window, or zeros} {TCL LOOKUP SUBCOMMAND bogus}
+    error {ztcl::tensor bogus} {unknown or ambiguous subcommand "bogus": must be above, abs, adam, add, arange, argmax, argsort, attention, axpby, bytes, cast, check, clip, concat, cos, cumsum, dequant, div, dtype, eq, equal, exp, expand, flat, frombytes, fromrows, full, gather, ge, gt, init, item, kernel, l2norm, layernorm, le, linear, log, logsoftmax, lt, map, matmul, max, maximum, mean, min, minimum, mul, neg, of, onehot, ones, optimizer, perm, pick, pow, prod, rand, randn, rank, raw, read, recip, relu, reserve, reshape, rmsnorm, rope, rowbytes, rows, scalar, scatter, sgd, shape, sigmoid, sign, sin, size, slice, softmax, sqrt, square, step, sub, sum, sumto, tanh, tape, tmatmul, tolist, topk, transpose, ungather, unpick, unwindow, update, where, window, or zeros} {TCL LOOKUP SUBCOMMAND bogus}
 
     subcommand of {
         synopsis {ztcl::tensor of LIST ?-dtype DTYPE? ?-shape SHAPE?}
@@ -943,8 +943,9 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
             - `$t size`, `$t destroy`: the count of nodes, and the end of the tape. A destroyed tape frees its values, and a later `tape` can give its name again, so a loop of many steps makes no new command.
             - The ops, each with the arguments of the tensor command of the same name and nodes in place of tensors: `add`, `sub`, `mul`, `div` (with broadcast), `neg`, `matmul`, `linear`, `tmatmul`, `relu`, `tanh`, `sigmoid`, `exp`, `log`, `sqrt`, `square`, `sum` and `mean` (`-axis N`, `-keepdims`), `reshape`, `transpose`, `rows`, `concat`, `window`, `gather`, `pick`, `softmax`, `logsoftmax`, `layernorm`, and `l2norm`.
             - `$t gelu X`: the gelu of the form with tanh, 0.5 x (1 + tanh(sqrt(2 / pi) (x + 0.044715 x^3))).
-            - `$t cosine A B`: the cosine of each pair of rows.
+            - `$t cosine A B`: the cosine of each pair of rows. `$t mse A B`: the mean of the squares of A - B.
             - `$t xent Z LABELS ?-weights W?`: the cross-entropy of the softmax of each row of Z with the class of LABELS, a scalar: the mean over the rows, or the sum of the losses times the weights W over the sum of W. One node does the softmax and the pick, so its gradient is (softmax(Z) - onehot) w / sum(w).
+            - `$t infonce Q K ?-tau T?`: the contrastive loss with in-batch negatives: row i of K is the pair of row i of Q, and each other row of K is a negative. It is `xent` of Q K^T / T with the labels 0 to n - 1. The default T is 0.07.
         }
         returns {The command name of the tape.}
         example {set t [ztcl::tensor tape]; set w [$t param [ztcl::tensor of {1.0 2.0}]]; $t backward [$t sum [$t square $w]]; $t grad $w} {tensor f32 2 {2.0 4.0}}
@@ -952,4 +953,55 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
         error {set t [ztcl::tensor tape]; $t relu 7} {tape: "7" is not a node of the tape} {ZTCL TENSOR}
     }
 
+    subcommand adam {
+        synopsis {ztcl::tensor adam P G M V STEP ?-lr LR? ?-beta1 B1? ?-beta2 B2? ?-eps EPS? ?-decay WD?}
+        summary {Does one step of Adam on one parameter tensor.}
+        description {Gives the list {P M V} after one step of Adam with the gradient G, the first moment M, the second moment V, and the step number STEP (1 for the first step). Each element is computed in f64: M = B1 M + (1 - B1) G and V = B2 V + (1 - B2) G G, each rounded to the dtype, then P = P - LR WD P - LR (M c1) / (sqrt(V c2) + EPS), with the bias corrections c1 = 1 / (1 - B1^STEP) and c2 = 1 / (1 - B2^STEP). With -decay, it is AdamW. The defaults are LR 0.001, B1 0.9, B2 0.999, EPS 1e-8, and WD 0. The four tensors need one float dtype and one shape.}
+        returns {A list of three tensors.}
+        example {lindex [ztcl::tensor adam [ztcl::tensor of {1.0 2.0}] [ztcl::tensor of {0.5 -0.5}] [ztcl::tensor zeros 2] [ztcl::tensor zeros 2] 1 -lr 0.1] 0} {tensor f32 2 {0.9 2.1}}
+        error {ztcl::tensor adam [ztcl::tensor of {1 2}] [ztcl::tensor of {1 2}] [ztcl::tensor of {1 2}] [ztcl::tensor of {1 2}] 0} {tensor adam: the step 0 is below 1} {ZTCL TENSOR}
+    }
+
+    subcommand sgd {
+        synopsis {ztcl::tensor sgd P G M ?-lr LR? ?-momentum MU? ?-decay WD? ?-nesterov BOOL?}
+        summary {Does one step of SGD with momentum on one parameter tensor.}
+        description {Gives the list {P M} after one step with the gradient G and the momentum buffer M. Each element is computed in f64: d = G + WD P, M = MU M + d rounded to the dtype, and P = P - LR M, or P - LR (d + MU M) with -nesterov 1. The defaults are LR 0.01, MU 0, and WD 0.}
+        returns {A list of two tensors.}
+        example {lindex [ztcl::tensor sgd [ztcl::tensor of {1.0 2.0}] [ztcl::tensor of {0.5 -0.5}] [ztcl::tensor zeros 2] -lr 0.1] 0} {tensor f32 2 {0.95 2.05}}
+        error {ztcl::tensor sgd [ztcl::tensor of {1 2}] [ztcl::tensor of {1 2}] [ztcl::tensor of {1 2}] -rate 1} {tensor sgd: unknown option "-rate"} {ZTCL TENSOR}
+    }
+
+    subcommand optimizer {
+        synopsis {ztcl::tensor optimizer KIND ?OPTION VALUE ...?}
+        summary {Makes the state of an optimizer for `update`.}
+        description {Gives a dict with the kind, the options, the step, and the state of each parameter. KIND is `sgd` (options -lr, -momentum, -decay, -nesterov), `adam`, or `adamw` (options -lr, -beta1, -beta2, -eps, -decay). Each kind also has -clip: the largest norm of the gradients of a step, or 0 for no clip. For `adam`, -decay adds WD P to the gradient (L2), and for `adamw` it is the decoupled decay, 0.01 by default. A script can change an option between two steps, for example `dict set opt opts -lr 0.001`.}
+        returns {A dict.}
+        example {dict get [ztcl::tensor optimizer adam -lr 0.01] opts} {-lr 0.01 -beta1 0.9 -beta2 0.999 -eps 1e-8 -decay 0.0 -clip 0}
+        error {ztcl::tensor optimizer rmsprop} {tensor optimizer: unknown kind "rmsprop": must be adam, adamw, or sgd} {ZTCL TENSOR}
+    }
+
+    subcommand update {
+        synopsis {ztcl::tensor update OPT PARAMS GRADS}
+        summary {Does one step of an optimizer on a dict of parameters.}
+        description {Steps each tensor of the dict PARAMS with its gradient in the dict GRADS, in the order of PARAMS, with `adam` or `sgd`, and gives the list {OPT PARAMS} with the new state and the new values. OPT comes from `optimizer` or from the update before. A parameter with no gradient stays as it is. With -clip, the gradients first go through `clip`.}
+        returns {A list of the state and a dict.}
+        example {set o [ztcl::tensor optimizer sgd -lr 0.5]; lassign [ztcl::tensor update $o [dict create w [ztcl::tensor of {1.0 2.0}]] [dict create w [ztcl::tensor of {1.0 1.0}]]] o p; dict get $p w} {tensor f32 2 {0.5 1.5}}
+    }
+
+    subcommand clip {
+        synopsis {ztcl::tensor clip GRADS MAXNORM}
+        summary {Scales a dict of gradients to a largest norm.}
+        description {Gives the list {GRADS NORM}. NORM is the L2 norm of all the tensors of the dict GRADS: the sum of the squares of each tensor, then the sum of the tensors in the order of the dict. When NORM is above MAXNORM, each tensor is times MAXNORM / NORM.}
+        returns {A list of a dict and a number.}
+        example {lindex [ztcl::tensor clip [dict create a [ztcl::tensor of {3.0 4.0}]] 1.0] 1} 5.0
+    }
+
+    subcommand init {
+        synopsis {ztcl::tensor init KIND SHAPE ?-seed N? ?-dtype DTYPE? ?-fanin N? ?-fanout N? ?-std S?}
+        summary {Makes the start values of a weight from a seed.}
+        description {Gives a random tensor of SHAPE from the generator of `randn` and `rand` with the seed N (0 by default). KIND `he` is normal with the standard deviation sqrt(2 / fanin), `glorot` is uniform in +-sqrt(6 / (fanin + fanout)), and `normal` is normal with the standard deviation S (0.02 by default). The fanin is the first axis of SHAPE and the fanout the last, the layout of the weight of `matmul X W`.}
+        returns {A tensor.}
+        example {ztcl::tensor shape [ztcl::tensor init he {64 32} -seed 7]} {64 32}
+        error {ztcl::tensor init xavier {2 2}} {tensor init: unknown kind "xavier": must be glorot, he, or normal} {ZTCL TENSOR}
+    }
 }

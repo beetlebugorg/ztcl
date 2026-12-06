@@ -25,7 +25,8 @@
 //!   so each element gets its products in rising order of r, the order of
 //!   `matmul` of the transposed matrix.
 //! - `ungather` adds the rows of g at their index in the order of the
-//!   index.
+//!   index, and `adam` and `sgd` compute each element in f64 and round
+//!   each state to the dtype once.
 //! - `reduce` works on the view (outer, n, inner): it reduces the middle
 //!   axis. A sum of f32 values uses an f64 accumulator, from the first
 //!   element to the last. A sum with inner > 1 walks the rows of the
@@ -481,6 +482,37 @@ pub fn unwindow(comptime T: type, g: [*]const T, out: [*]T, n: usize, cols: usiz
             const pg = g + (r * w + j) * cols;
             for (0..cols) |c| po[c] = bin(T, .add, po[c], pg[c]);
         }
+    }
+}
+
+/// One step of Adam on n elements, in f64 for each element:
+/// m' = b1 m + (1 - b1) g and v' = b2 v + (1 - b2) g g, each rounded to T;
+/// then p' = p - lr decay p - lr (m' c1) / (sqrt(v' c2) + eps), rounded
+/// to T. c1 and c2 are the bias corrections 1 / (1 - b^t) of the caller.
+pub fn adam(comptime T: type, p: [*]const T, g: [*]const T, m: [*]const T, v: [*]const T, po: [*]T, mo: [*]T, vo: [*]T, n: usize, lr: f64, b1: f64, b2: f64, eps: f64, decay: f64, c1: f64, c2: f64) void {
+    for (0..n) |j| {
+        const gj: f64 = g[j];
+        const mj: T = @floatCast(b1 * @as(f64, m[j]) + (1 - b1) * gj);
+        const vj: T = @floatCast(b2 * @as(f64, v[j]) + (1 - b2) * (gj * gj));
+        const pj: f64 = p[j];
+        const step = lr * (@as(f64, mj) * c1) / (@sqrt(@as(f64, vj) * c2) + eps);
+        po[j] = @floatCast(pj - lr * decay * pj - step);
+        mo[j] = mj;
+        vo[j] = vj;
+    }
+}
+
+/// One step of SGD with momentum on n elements, in f64 for each element:
+/// d = g + decay p, m' = mu m + d rounded to T, and p' = p - lr u rounded
+/// to T, with u = m', or d + mu m' for Nesterov.
+pub fn sgd(comptime T: type, p: [*]const T, g: [*]const T, m: [*]const T, po: [*]T, mo: [*]T, n: usize, lr: f64, mu: f64, decay: f64, nesterov: bool) void {
+    for (0..n) |j| {
+        const pj: f64 = p[j];
+        const d = @as(f64, g[j]) + decay * pj;
+        const mj: T = @floatCast(mu * @as(f64, m[j]) + d);
+        const u = if (nesterov) d + mu * @as(f64, mj) else @as(f64, mj);
+        po[j] = @floatCast(pj - lr * u);
+        mo[j] = mj;
     }
 }
 

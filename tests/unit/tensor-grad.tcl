@@ -1,5 +1,5 @@
 # Tests of the training commands of ztcl::tensor (src/tensor/grad.tcl):
-# the tape and the native kernels of the gradients.
+# the tape, the native kernels of the gradients, and the optimizers.
 # The format and the options of `test` are at the top of src/testhost.zig.
 #
 # `gc` is the gradient check: it compares the gradient of the tape with
@@ -94,8 +94,12 @@ test tensor-grad/layernorm {gc [dict create x [r {3 6} 1] w [r {6} 2] b [r {6} 3
 }} ok -setup $setup -needs module:ztcl::tensor
 test tensor-grad/l2norm {gc [dict create x [r {4 5} 1]] {ws $t [$t l2norm [dict get $n x]]}} ok -setup $setup -needs module:ztcl::tensor
 test tensor-grad/cosine {gc [dict create a [r {4 5} 1] b [r {4 5} 2]] {ws $t [$t cosine [dict get $n a] [dict get $n b]]}} ok -setup $setup -needs module:ztcl::tensor
+test tensor-grad/mse {gc [dict create a [r {4 5} 1] b [r {4 5} 2]] {$t mse [dict get $n a] [dict get $n b]}} ok -setup $setup -needs module:ztcl::tensor
 test tensor-grad/xent {gc [dict create z [r {4 5} 1]] {$t xent [dict get $n z] {1 0 4 4}}} ok -setup $setup -needs module:ztcl::tensor
 test tensor-grad/xent-weights {gc [dict create z [r {4 5} 1]] {$t xent [dict get $n z] {1 0 4 4} -weights {1 0 2 0.5}}} ok -setup $setup -needs module:ztcl::tensor
+test tensor-grad/infonce {gc [dict create q [r {4 6} 1] k [r {4 6} 2]] {
+    $t infonce [$t l2norm [dict get $n q]] [$t l2norm [dict get $n k]] -tau 0.5
+}} ok -setup $setup -needs module:ztcl::tensor
 test tensor-grad/reuse {gc [dict create a [r {3 3} 1]] {
     set x [dict get $n a]
     set h [$t tanh [$t matmul $x $x]]
@@ -109,7 +113,7 @@ test tensor-grad/mlp {gc [dict create w1 [r {6 8} 1] b1 [r {8} 2] w2 [r {8 3} 3]
 
 # The tape: its errors, its grad of a node with no path, and the count.
 test tensor-grad/tape-1 {set t [tape]; set a [$t param {tensor f32 2 {1 2}}]; set b [$t param {tensor f32 2 {3 4}}]; $t backward [$t sum [$t mul $a $a]]; list [$t grad $a] [$t grad $b] [$t size]} {{tensor f32 2 {2.0 4.0}} {tensor f32 2 {0.0 0.0}} 4} -setup $setup -needs module:ztcl::tensor
-test tensor-grad/tape-2 {set t [tape]; $t bogus} -error {tape: unknown method "bogus": must be add, backward, concat, const, cosine, destroy, div, exp, gather, gelu, grad, grads, l2norm, layernorm, linear, log, logsoftmax, matmul, mean, mul, neg, param, params, pick, relu, reshape, rows, sigmoid, size, softmax, sqrt, square, sub, sum, tanh, tmatmul, transpose, value, window, xent} -setup $setup -needs module:ztcl::tensor
+test tensor-grad/tape-2 {set t [tape]; $t bogus} -error {tape: unknown method "bogus": must be add, backward, concat, const, cosine, destroy, div, exp, gather, gelu, grad, grads, infonce, l2norm, layernorm, linear, log, logsoftmax, matmul, mean, mse, mul, neg, param, params, pick, relu, reshape, rows, sigmoid, size, softmax, sqrt, square, sub, sum, tanh, tmatmul, transpose, value, window, xent} -setup $setup -needs module:ztcl::tensor
 test tensor-grad/tape-3 {set t [tape]; $t relu 7} -error {tape: "7" is not a node of the tape} -setup $setup -needs module:ztcl::tensor
 test tensor-grad/tape-4 {set t [tape]; $t backward [$t param {tensor f32 2 {1 2}}]} -error {tape backward: the node has 2 elements: give the seed of its gradient} -setup $setup -needs module:ztcl::tensor
 test tensor-grad/tape-5 {set t [tape]; $t destroy; $t size} -error {tape: the tape ::ztcl::tensor::tape::t1 was destroyed} -setup $setup -needs module:ztcl::tensor
@@ -128,3 +132,58 @@ test tensor-grad/window-3 {window [zeros {2 2}] 3} -error {tensor window: the wi
 test tensor-grad/window-4 {unwindow [zeros {2 5}] 2} -error {tensor unwindow: the width 2 does not divide the 5 columns} -setup $setup -needs module:ztcl::tensor
 test tensor-grad/scatter-1 {scatter [zeros {3 2}] {2 0 2} [of {{1 2} {3 4} {5 6}}]} {tensor f32 {3 2} {3.0 4.0 0.0 0.0 5.0 6.0}} -setup $setup -needs module:ztcl::tensor
 test tensor-grad/scatter-2 {scatter [zeros {3 2}] {3} [of {{1 2}}]} -error {tensor scatter: row 3 is outside 0..2} -setup $setup -needs module:ztcl::tensor
+
+# The optimizers: one step of each kernel against its formula in expr.
+test tensor-grad/adam-1 {
+    lassign [adam [of {1.0 -2.0} -dtype f64] [of {0.5 -0.25} -dtype f64] [zeros 2 f64] [zeros 2 f64] 1 -lr 0.1] p m v
+    list [flat $p] [flat $m] [flat $v]
+} {{0.900000002 -1.9000000039999998} {0.04999999999999999 -0.024999999999999994} {0.0002500000000000002 6.250000000000006e-5}} -setup $setup -needs module:ztcl::tensor
+test tensor-grad/adam-2 {
+    lassign [adam [of {1.0} -shape 1 -dtype f64] [zeros 1 f64] [zeros 1 f64] [zeros 1 f64] 1 -lr 0.1 -decay 0.5] p
+    flat $p
+} 0.95 -setup $setup -needs module:ztcl::tensor
+test tensor-grad/adam-3 {adam [of {1}] [of {1}] [of {1}] [of {1}] 0} -error {tensor adam: the step 0 is below 1} -setup $setup -needs module:ztcl::tensor
+test tensor-grad/adam-4 {adam [of {1}] [of {1 2}] [of {1}] [of {1}] 1} -error {tensor adam: the tensors differ in dtype or shape} -setup $setup -needs module:ztcl::tensor
+test tensor-grad/adam-5 {adam [of {1}] [of {1}] [of {1}] [of {1}] 1 -rate 1} -error {tensor adam: unknown option "-rate"} -setup $setup -needs module:ztcl::tensor
+test tensor-grad/sgd-1 {
+    lassign [sgd [of {1.0 2.0} -dtype f64] [of {0.5 1.0} -dtype f64] [of {1.0 1.0} -dtype f64] -lr 0.1 -momentum 0.9] p m
+    list [flat $p] [flat $m]
+} {{0.86 1.81} {1.4 1.9}} -setup $setup -needs module:ztcl::tensor
+test tensor-grad/sgd-2 {
+    lassign [sgd [of {1.0} -shape 1 -dtype f64] [of {0.5} -shape 1 -dtype f64] [of {1.0} -shape 1 -dtype f64] -lr 0.1 -momentum 0.9 -nesterov 1 -decay 0.5] p m
+    list [flat $p] [flat $m]
+} {0.729 1.9} -setup $setup -needs module:ztcl::tensor
+test tensor-grad/clip-1 {
+    lassign [clip [dict create a [of {3.0 0.0}] b [of {4.0}]] 1.0] g n
+    list $n [flat [dict get $g a]] [flat [dict get $g b]]
+} {5.0 {0.6000000238418579 0.0} 0.800000011920929} -setup $setup -needs module:ztcl::tensor
+test tensor-grad/clip-2 {lindex [clip [dict create a [of {0.3 0.4}]] 1.0] 0} {a {tensor f32 2 {0.3 0.4}}} -setup $setup -needs module:ztcl::tensor
+test tensor-grad/optimizer-1 {optimizer rmsprop} -error {tensor optimizer: unknown kind "rmsprop": must be adam, adamw, or sgd} -setup $setup -needs module:ztcl::tensor
+test tensor-grad/optimizer-2 {optimizer adam -momentum 0.9} -error {tensor optimizer: unknown option "-momentum" of adam: must be -lr, -beta1, -beta2, -eps, -decay, -clip} -setup $setup -needs module:ztcl::tensor
+test tensor-grad/init-1 {list [shape [init he {4 3} -seed 1]] [equal [init glorot {4 3} -seed 2] [init glorot {4 3} -seed 2]]} {{4 3} 1} -setup $setup -needs module:ztcl::tensor
+test tensor-grad/init-2 {init xavier {2 2}} -error {tensor init: unknown kind "xavier": must be glorot, he, or normal} -setup $setup -needs module:ztcl::tensor
+
+# A fit of a small model with each optimizer: the loss goes down, and two
+# runs give the same bits.
+set fit {
+    proc fit {kind args} {
+        set x [randn {32 4} -seed 1]
+        set y [matmul $x [of {1 -2 0.5 3} -shape {4 1}]]
+        set p [dict create w [init glorot {4 1} -seed 2] b [zeros {1}]]
+        set opt [optimizer $kind {*}$args]
+        for {set s 0} {$s < 60} {incr s} {
+            set t [tape]
+            set n [$t params $p]
+            set l [$t mse [$t add [$t matmul [$t const $x] [dict get $n w]] [dict get $n b]] [$t const $y]]
+            if {$s == 0} { set first [item [$t value $l]] }
+            set last [item [$t value $l]]
+            $t backward $l
+            lassign [update $opt $p [$t grads $n]] opt p
+            $t destroy
+        }
+        list [expr {$last < $first / 10}] [dict get $p w]
+    }
+}
+test tensor-grad/fit-sgd {lassign [fit sgd -lr 0.05 -momentum 0.9] ok w; lassign [fit sgd -lr 0.05 -momentum 0.9] ok2 w2; list $ok [equal $w $w2]} {1 1} -setup "$setup\n$fit" -needs module:ztcl::tensor
+test tensor-grad/fit-adam {lindex [fit adam -lr 0.1] 0} 1 -setup "$setup\n$fit" -needs module:ztcl::tensor
+test tensor-grad/fit-adamw {lindex [fit adamw -lr 0.1 -clip 5] 0} 1 -setup "$setup\n$fit" -needs module:ztcl::tensor
