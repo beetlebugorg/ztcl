@@ -994,7 +994,7 @@ does: Gives the names of the files that match glob patterns.
 ex: file mkdir w/src; cd w; foreach n {a.tcl b.tcl c.txt src/x.tcl} {close [open $n w]} => 
 ex: lsort [glob *.tcl] => a.tcl b.tcl
 ex: lsort [glob *] => a.tcl b.tcl c.txt src
-ex: lsort [glob *.{tcl,txt}] => a.tcl b.tcl c.txt
+ex: glob */ => src/
 opt: -nocomplain | Gives an empty list when no pattern matches.
 opt: -directory DIR | Matches the patterns in DIR.
 opt: -path PREFIX | Puts PREFIX before each pattern.
