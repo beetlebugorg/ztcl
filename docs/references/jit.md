@@ -172,4 +172,4 @@ Kostya M. and contributors, "benchmarks". https://github.com/kostya/benchmarks, 
 
 **License:** MIT
 
-**How ztcl uses it:** `tools/kostya.sh` runs the programs as a performance gate against `tclsh`. The files are not in the ztcl repository. `tools/fetch-kostya.tcl` gets them at the commit above.
+**How ztcl uses it:** `tools/kostya.tcl` runs the programs as a performance gate against `tclsh`. The files are not in the ztcl repository. `tools/fetch-kostya.tcl` gets them at the commit above.

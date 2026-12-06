@@ -120,7 +120,7 @@ Each idea states how it keeps these rules. The words below are the short names.
 - **Size:** the budget of the WebAssembly library is 504 KB gzip. On commit `ccb35f9` (2026-11-27), `ztcl.wasm` has 506,014 bytes with `gzip -9`.
 - **Review list:** [jit-review.md](jit-review.md) applies to each change of `src/jit/`.
 
-The checks that each change runs, in this order: `zig build test`, `zig build test -Djit=false`, `tools/jit-diff.sh`, `tools/jit-diff.sh --stress`, `tools/suite.sh` and `tools/suite.sh -j`, `python3 -I tools/gc-fuzz.py` for a change of the heap or of ownership, `zig build jit-fuzz` for a change of the bytecode, `tools/jit-perf.sh --check off`, and `tools/size-report.sh --check`.
+The checks that each change runs, in this order: `zig build test`, `zig build test -Djit=false`, `tools/jit-diff.tcl`, `tools/jit-diff.tcl --stress`, `tools/suite.sh` and `tools/suite.sh -j`, `python3 -I tools/gc-fuzz.py` for a change of the heap or of ownership, `zig build jit-fuzz` for a change of the bytecode, `tools/jit-perf.tcl --check off`, and `tools/size-report.tcl --check`.
 
 Other work is active in `src/jit/tier1_*.zig` and `src/jit/tier2_*.zig`. Ideas 1, 2, 4, 5, 6, 7, 9, and 11 do not touch `src/jit/`. Ideas 3, 8, and 10 add a helper and a verifier row and no template. Idea 12 changes each template.
 
@@ -410,7 +410,7 @@ Estimate for step 1: `dict get $d b` goes from 1,378 to about 450 instructions, 
 - Step 1 is low. Step 2 is medium: a missed clear of the text gives a wrong string form.
 - **Tcl 8.6 semantics:** the string form of a value that came from a string stays the exact string. That is the reason for `text`. Test: `set l "a  b"; llength $l; puts $l` must print two spaces. Test a string that is a list and a script (`eval $l` after `llength $l`), a dict with a duplicate key (`dict get` reads the last value, and the string form keeps both), and each write in place followed by a read of the string form.
 - **Same output and count:** the count of compute units must not depend on a cache hit. The parse of a list charges units today (check `parseList` and its callers). On a hit, charge the same units, as the regex DFA does for its ticks.
-- **Size:** the code of step 2 is small. Check with `tools/size-report.sh --check`.
+- **Size:** the code of step 2 is small. Check with `tools/size-report.tcl --check`.
 
 ### Checks
 

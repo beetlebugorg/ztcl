@@ -1,5 +1,5 @@
 # The size budget of each built-in module, in bytes, from the size table
-# of docs/dev/stdlib.md (1 KB is 1000 bytes). tools/size-report.sh --check
+# of docs/dev/stdlib.md (1 KB is 1000 bytes). tools/size-report.tcl --check
 # fails when a module is more than 10 % above its row. The row "table" is
 # the module table and the small `package`. The row "hello" is the test
 # module of task 01.
@@ -9,7 +9,7 @@ hello	12000	test modules ztcl::hello and ztcl::hellonet; while hello is the only
 probe	120000	ztcl::probe: the engine, the command, the tape of ztcl debug, and the DAP server with threads, measured 119,776 (native; 102,080 before the threads of the debugger, 82,240 before the tape); a build without the module has no probe code, and ztcl.wasm leaves it out
 json	115000	ztcl::json and the tcllib json names; task 05 measured 104 480 (two forms of the walk, the writer, and the tcllib names)
 agent	30000	ztcl::agent: the Tcl text of the host loop, the core of the thread, the schema procs, and the HTTP client, measured 27,232
-code	60000	ztcl::code: the Tcl text of the tools (codetools.tcl, 53,951 bytes); tools/size-report.sh did not measure it yet
+code	60000	ztcl::code: the Tcl text of the tools (codetools.tcl, 53,951 bytes); tools/size-report.tcl did not measure it yet
 formats	90000	csv, toml, msgpack, cbor, url, encode
 compress	270000	flate and zstd
 crypto	200000	hashes, HMAC, argon2, AEAD, signatures, random

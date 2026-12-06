@@ -55,7 +55,7 @@ The dev tool, `./dev` (`dev.cmd` on Windows), takes the place of the commands of
 | `tools/aot-build.sh [--keep] [runner]` | Builds each script of `tests/jit/` with `ztcl build --aot` and compares its output with a build with no AOT code, and with a build with a changed layout record. Build the runner with `-Daot-region -Doptimize=ReleaseSafe` first. On macOS it also checks with vmmap that a program has no writable and executable page. It removes its temp folder of about 1 GB at the end; `--keep` keeps it. |
 | `node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm` | Compares the point procs of the wasm library with the native `Program.run`. Build with `zig build wasm-simd point-rt` first. |
 | `node tools/point-wasm-bench.mjs --check` | Compares the speed of compiled point procs with the native `Program.run`. Build with `zig build point-rt` first. |
-| `tools/jit-perf.sh --check off` | Checks that the interpreter did not slow down. |
+| `tools/jit-perf.tcl --check off` | Checks that the interpreter did not slow down. |
 | `./dev check run` | Runs each check of `tools/dev/check/table.tcl`: the gate before a merge. `-changed origin/main` runs only the checks of the areas that a branch changes. `./dev check list` gives the checks, and `./dev check why FILE` gives the areas of a file. |
 | `zig run tools/modmap.zig` | Prints the module map of `src/`: the imports, the importers, and the tests of each file, the cycles, and the layering breaks (`docs/dev/architecture.md`). |
 

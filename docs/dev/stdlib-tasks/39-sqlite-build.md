@@ -28,7 +28,7 @@ SQLite in the build under `-Dmod-sqlite`: the amalgamation by decision 9, the fl
 ```sh
 CAP zig build -Dmod-sqlite=true
 CAP zig build sqlite-smoke
-CAP tools/size-report.sh --check
+CAP tools/size-report.tcl --check
 ```
 
 Gates:

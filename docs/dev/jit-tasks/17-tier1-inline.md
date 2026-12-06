@@ -42,8 +42,8 @@ The slow path of `step` must give the exact state of the interpreter: `opStep` f
 ```sh
 CAP zig build test
 CAP tools/suite.sh -j                 # pass 19877
-CAP tools/jit-perf.sh --check jit
-CAP tools/jit-perf.sh --check off
+CAP tools/jit-perf.tcl --check jit
+CAP tools/jit-perf.tcl --check off
 ```
 
 Gates in `bench/jit-gates.tsv` (instructions, `--jit`, default threshold):

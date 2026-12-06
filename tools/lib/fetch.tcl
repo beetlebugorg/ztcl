@@ -41,3 +41,38 @@ proc fetch::untar {url dir args} {
 proc fetch::root {script} {
     file dirname [file dirname [file normalize $script]]
 }
+
+# Downloads a Tcl source release into .tcl-src/TAG (the default tag is
+# core-8-6-16) and gives the path of the folder.
+proc fetch::tcl {root {tag core-8-6-16}} {
+    set dest [file join $root .tcl-src $tag]
+    if {![file isdirectory [file join $dest tests]]} {
+        file mkdir $dest
+        fetch::untar https://github.com/tcltk/tcl/archive/refs/tags/$tag.tar.gz $dest
+    }
+    return $dest
+}
+
+# Downloads the benchmark files of kostya/benchmarks (a pinned commit)
+# into .kostya/ and gives the path of the folder.
+proc fetch::kostya {root} {
+    set commit 5bc68b3705fddd0fdb16b8748c4f2c73e1032a43
+    set dest [file join $root .kostya]
+    set stamp [file join $dest COMMIT]
+    set have ""
+    if {[file isfile $stamp]} {
+        set f [open $stamp]
+        set have [string trimright [read $f] \n]
+        close $f
+    }
+    if {$have ne $commit} {
+        file delete -force $dest
+        file mkdir $dest
+        fetch::untar https://github.com/kostya/benchmarks/archive/$commit.tar.gz $dest \
+            --wildcards */brainfuck/* */base64/*
+        set f [open $stamp w]
+        puts $f $commit
+        close $f
+    }
+    return $dest
+}

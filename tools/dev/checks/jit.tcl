@@ -62,7 +62,7 @@ check jit-diff jit -limit 7200 {
 check jit-perf jit -needs perf {
     set z [runner fast]
     step "count the instructions"
-    perfCases [sh -nofail tools/jit-perf.sh -r [shellQuote $z] --check off]
+    perfCases [sh -nofail [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/jit-perf.tcl -r [shellQuote $z] --check off]
 }
 
 # Random scripts give the same output in ztcl and in tclsh 8.6.
@@ -73,7 +73,7 @@ check diff-tclsh jit -needs tclsh8.6 -limit 60 {
 
 }
 
-# Reads the lines of jit-perf.sh: NAME GOT WANT RATIO ok|FAIL. Each line
+# Reads the lines of tools/jit-perf.tcl: NAME GOT WANT RATIO ok|FAIL. Each line
 # is a case, and the count of each script a metric.
 namespace eval dev::ck {}
 proc dev::ck::perfCases {out} {

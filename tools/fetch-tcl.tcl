@@ -8,10 +8,4 @@
 
 source [file join [file dirname [file normalize [info script]]] lib fetch.tcl]
 set tag [expr {$argc > 0 ? [lindex $argv 0] : "core-8-6-16"}]
-set root [fetch::root [info script]]
-set dest [file join $root .tcl-src $tag]
-if {![file isdirectory [file join $dest tests]]} {
-    file mkdir $dest
-    fetch::untar https://github.com/tcltk/tcl/archive/refs/tags/$tag.tar.gz $dest
-}
-puts $dest
+puts [fetch::tcl [fetch::root [info script]] $tag]
