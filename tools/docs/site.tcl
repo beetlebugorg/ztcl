@@ -24,7 +24,7 @@
 
 # The commit of Flight Manual that builds the site. A change of the site
 # in Flight Manual goes in with a change of this pin.
-set pin 5904b7e09f66f6442b14b4c6551723ee53eebe00
+set pin 003eeefe1c0e84e255ad80cb6a752d57076b3063
 set repo https://github.com/beetlebugorg/flight-manual
 
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
