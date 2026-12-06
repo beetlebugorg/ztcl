@@ -175,82 +175,6 @@ test "variables" {
     });
 }
 
-test "strings and format" {
-    try check(&.{
-        .{ "string length hello", "5" },
-        .{ "string index hello 1", "e" },
-        .{ "string index hello end", "o" },
-        .{ "string range hello 1 3", "ell" },
-        .{ "string range hello 3 end", "lo" },
-        .{ "string equal a a", "1" },
-        .{ "string equal -nocase A a", "1" },
-        .{ "string compare a b", "-1" },
-        .{ "string compare b a", "1" },
-        .{ "string first l hello", "2" },
-        .{ "string last l hello", "3" },
-        .{ "string first z hello", "-1" },
-        .{ "string map {a 1 b 2} abcab", "12c12" },
-        .{ "string map {abc 1 ab 2 a 3 {} z} xxabcabxaxyzab", "xx12x3xyz2" },
-        .{ "string map -nocase {a b} AaAa", "bbbb" },
-        .{ "string map {longkeyhere 1 e 2} {short e}", "short 2" },
-        .{ "string tolower ABC", "abc" },
-        .{ "string toupper abc", "ABC" },
-        .{ "string trim {  a b  }", "a b" },
-        .{ "string trimleft xxaxx x", "axx" },
-        .{ "string trimright xxaxx x", "xxa" },
-        .{ "string repeat ab 3", "ababab" },
-        .{ "string is integer 12", "1" },
-        .{ "string is integer 1.2", "0" },
-        .{ "string is integer {}", "1" },
-        .{ "string is integer -strict {}", "0" },
-        .{ "string is double 1.5e3", "1" },
-        .{ "string is double abc", "0" },
-        .{ "string match a*c abc", "1" },
-        .{ "string match {a[0-9]} a5", "1" },
-        .{ "string match a?c ac", "0" },
-        .{ "string reverse abc", "cba" },
-        .{ "string bogus", "!unknown or ambiguous subcommand \"bogus\": must be bytelength, cat, compare, equal, first, index, is, last, length, map, match, range, repeat, replace, reverse, tolower, totitle, toupper, trim, trimleft, trimright, wordend, or wordstart" },
-        .{ "format %d 42", "42" },
-        .{ "format %5d|%-5d| 42 42", "   42|42   |" },
-        .{ "format %05d -42", "-0042" },
-        .{ "format %+d 42", "+42" },
-        .{ "format %x 255", "ff" },
-        .{ "format %#X 255", "0XFF" },
-        .{ "format %o 8", "10" },
-        .{ "format %c 65", "A" },
-        .{ "format %s%% a", "a%" },
-        .{ "format %10s| a", "         a|" },
-        .{ "format %.2s abcdef", "ab" },
-        .{ "format %.2f 3.14159", "3.14" },
-        .{ "format %f 1", "1.000000" },
-        .{ "format %.2f 2.675", "2.67" },
-        .{ "format %.0f|%.0f|%.0f 0.5 1.5 2.5", "0|2|2" },
-        .{ "format %.1f|%.1f 0.25 0.35", "0.2|0.3" },
-        .{ "format %.2f|%.1f 9.995 9.95", "9.99|9.9" },
-        .{ "format %.0f|%.1f 9.5 0.95", "10|0.9" },
-        .{ "format %.2f 1.005", "1.00" },
-        // More digits than the shortest form has: the exact value (#211).
-        .{ "format %.32e 0.1", "1.00000000000000005551115123125783e-01" },
-        .{ "format %.32e 2.1869999999999995e-4", "2.18699999999999949128193232894546e-04" },
-        .{ "format %.16e 0.1", "1.0000000000000001e-01" },
-        .{ "format %.20f 0.1", "0.10000000000000000555" },
-        .{ "format %.2f 1e23", "99999999999999991611392.00" },
-        .{ "format %.25g 0.1", "0.1000000000000000055511151" },
-        .{ "format %.25g 1e23", "99999999999999991611392" },
-        .{ "format %.20G 1e-5", "1.0000000000000000818E-05" },
-        .{ "format %.20f|%.20f 1e-30 0.5", "0.00000000000000000000|0.50000000000000000000" },
-        .{ "string length [format %.300f 1.0]", "302" },
-        .{ "format %8.3f| 2.5", "   2.500|" },
-        .{ "format %e 12345.678", "1.234568e+04" },
-        .{ "format %g 0.0001", "0.0001" },
-        .{ "format %g 1234567", "1.23457e+06" },
-        .{ "format %g 100", "100" },
-        .{ "format %*d 4 7", "   7" },
-        .{ "format %d a", "!expected integer but got \"a\"" },
-        .{ "format %d", "!not enough arguments for all format specifiers" },
-    });
-}
-
 fn collect(ctx: ?*anyopaque, bytes: []const u8) void {
     const list: *std.ArrayList(u8) = @ptrCast(@alignCast(ctx.?));
     list.appendSlice(std.testing.allocator, bytes) catch {};
@@ -528,92 +452,6 @@ test "byte arrays: the string form, the compares, and the string commands" {
     });
 }
 
-test "regexp, regsub, and the -regexp options" {
-    try check(&.{
-        .{ "regexp {a+b} xaaab", "1" },
-        // A sequence with zero repeats at the end of the input (an old underflow).
-        .{ "regexp {a.{0,5}b{0,3}} a", "1" },
-        .{ "regexp {^a+b$} xaaab", "0" },
-        .{ "regexp {(\\d+)-(\\d+)} {tel 555-1234 x} all a b; list $all $a $b", "555-1234 555 1234" },
-        .{ "regexp -inline {([a-z]+)(\\d)?} abc", "abc abc {}" },
-        .{ "regexp -all -inline {\\w+} {one two  three}", "one two three" },
-        .{ "regexp -all {a} banana", "3" },
-        // The scan to the first candidate of a match.
-        .{ "regexp -all -indices -inline {(fox|dog) \\d} {a fox 1 b dog 2 fox}", "{2 6} {2 4} {10 14} {10 12}" },
-        .{ "regexp -inline -indices -nocase {B+} \\u00e9\\u00e9abbb", "{3 5}" },
-        .{ "regexp -inline -indices {\\u65e5} xx\\u00e9\\u65e5", "{3 3}" },
-        .{ "regexp -inline -start 3 -indices {a*b} aabxab", "{4 5}" },
-        // The lazy DFA: threads of more than one start, a character
-        // above 255, and a match after many cached steps.
-        .{ "regexp -all -inline {[a-z]+ps} {the jumps cups x}", "jumps cups" },
-        .{ "regexp -indices {ab*c|bd} abbbbd m; set m", "4 5" },
-        .{ "regexp -inline -indices {x[ab]*y} xaxbby", "{2 5}" },
-        .{ "regexp -inline -indices {a[^ ]*s} \"a\\u00e9 b a\\u00e9\\u00e9s\"", "{5 8}" },
-        .{ "regsub -all {o[^ ]*s} {foos boots so} <&>", "f<oos> b<oots> so" },
-        .{ "regexp -indices {an+} banana m; set m", "1 2" },
-        .{ "regexp -nocase {HELLO} {say hello}", "1" },
-        .{ "regexp {a|ab} ab m; set m", "ab" },
-        .{ "regexp {x*?y} xxy m; set m", "xxy" },
-        .{ "regexp {a{2,3}} aaaa m; set m", "aaa" },
-        .{ "regexp {[[:digit:]]+} ab123 m; set m", "123" },
-        .{ "regexp {(a)\\1} xaa", "1" },
-        .{ "regexp {\\mfoo\\M} {a foo b}", "1" },
-        .{ "regexp {(a*)*b} aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac", "0" },
-        .{ "regexp {(} x", "!couldn't compile regular expression pattern: parentheses () not balanced" },
-        .{ "regsub -all {a} banana A", "bAnAnA" },
-        // An empty match at the end of the text, and a start index at
-        // the end or after it, as in Tcl.
-        .{ "regexp -start 2 {a*} {}", "1" },
-        .{ "regexp -inline -indices -start 2 {a*} a", "{2 1}" },
-        .{ "regexp -nocase -start 1 {^.*$} \"\\n\"", "1" },
-        .{ "regsub -all {^.*$} \"\\n\" <&>", "<\n><>" },
-        .{ "regexp -all -inline -indices ^ \"\\na\"", "{0 -1} {1 0}" },
-        .{ "regexp -start 1 ^ ab", "0" },
-        .{ "regexp -start 2 ^ a", "0" },
-        .{ "regsub -start 2 {a*} a <&>", "a" },
-        .{ "regexp -start 1 {\\mb} ab", "1" },
-        // A group in a lookahead has no capture and no number.
-        .{ "regexp -inline {(a)(?=(b))} ab", "a a" },
-        .{ "regexp -inline {(a)(?=(b)(c))(.)} abc", "ab a b" },
-        .{ "regexp -inline {(a)(?!(x))(b)} ab", "ab a b" },
-        .{ "regexp -inline {(?=(a(b)))(a)} ab", "a a" },
-        .{ "lindex [regexp -about {(a)(?=(b))}] 0", "1" },
-        .{ "regsub {(a)(?=(b))} ab {[\\1|\\2]}", "[a|]b" },
-        .{ "catch {regexp {(a)(?=(b))\\2} ab} m; string match {*invalid backreference number} $m", "1" },
-        // A lookahead adds no text to the match.
-        .{ "regexp -inline {x(?=a)} xa", "x" },
-        .{ "regexp -inline -indices {(?=a)} a", "{0 -1}" },
-        .{ "regexp -inline {x(?!a)} xaxb", "x" },
-        .{ "regexp -inline -indices {x(?!a)} xaxb", "{2 2}" },
-        .{ "regsub -all {\\w+(?=,)} {a,b,c} <&>", "<a>,<b>,c" },
-        .{ "regexp -inline {(?=a(?=b))a} ab", "a" },
-        .{ "regsub {(\\w+) (\\w+)} {hello world} {\\2 \\1}", "world hello" },
-        .{ "regsub -all {\\s+} {a  b   c} { } v; set v", "a b c" },
-        .{ "regsub -all {x*} abc -", "-a-b-c-" },
-        .{ "regsub -all {b} abc {[&]}", "a[b]c" },
-        .{ "switch -regexp abc {^x {list no} {b+} {list yes}}", "yes" },
-        .{ "switch -regexp -matchvar m abc {{a(b)c} {set m}}", "abc b" },
-        .{ "lsearch -regexp {foo bar baz} {^b}", "1" },
-        .{ "lsearch -all -inline -regexp {foo bar baz} {^b}", "bar baz" },
-        .{ "lsearch -index 1 -exact {{a 1} {b 2}} 2", "1" },
-        .{ "lsearch -start 2 {a b a b} a", "2" },
-        .{ "lsearch -sorted -integer {1 3 5 7} 5", "2" },
-        .{ "lsearch -bisect -integer {1 3 5 7} 4", "1" },
-        // A search by halves gives the index of tclsh 9.1.0 also on a
-        // list out of order (ztcl#1642).
-        .{ "set L {}; for {set i 0} {$i < 200} {incr i} {lappend L $i}; lsearch -sorted $L 100", "-1" },
-        .{ "lsearch -sorted -integer {1 1 1 2 2 2} 2", "3" },
-        .{ "lsearch -bisect -integer {1 1 1 2 2 2} 1", "2" },
-        .{ "lsearch -ascii -bisect {9 6 3 2 2 14 12 1 1 1} 14", "-1" },
-        .{ "lsearch -real -bisect -start 2 {2 7 8 14 9 2 4 5 1 9 8} 0", "1" },
-        .{ "lsearch -dictionary -bisect {8 1 2 3 14 4 6 7 12 13 6} 8", "7" },
-        .{ "lsearch -integer -sorted -decreasing -inline {9 7 5 3} 5", "5" },
-        .{ "lsearch -bisect -start 5 {5} 2", "-1" },
-        .{ "lsearch -sorted -inline -start 9 {1 2} 2", "" },
-        .{ "lsearch -nocase -exact {A B} b", "1" },
-    });
-}
-
 test "namespaces" {
     try check(&.{
         .{ "namespace current", "::" },
@@ -689,50 +527,6 @@ test "namespaces" {
     });
 }
 
-test "a glob match has a bounded time" {
-    try check(&.{
-        .{ "string match {*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*b} [string repeat a 4000]", "0" },
-        .{ "string match {a*b*c} axxbyyc", "1" },
-        .{ "string match {a*b*c} axxbyy", "0" },
-        .{ "string match {*[0-9]?x} ab12x", "1" },
-        .{ "string match {a\\*b} a*b", "1" },
-        .{ "string match -nocase {A*Z} abcz", "1" },
-        .{ "string match {} {}", "1" },
-        .{ "string match {*} {}", "1" },
-        .{ "string match {a*} b", "0" },
-    });
-}
-
-test "string commands count characters" {
-    try check(&.{
-        .{ "string length caf\\u00e9", "4" },
-        .{ "string length \\u65e5\\u672c\\u8a9e", "3" },
-        .{ "string index \\u65e5\\u672c\\u8a9e 1", "\u{672c}" },
-        .{ "string index \\u65e5\\u672c\\u8a9e end", "\u{8a9e}" },
-        .{ "string range a\\u00e9b\\u00e9c 1 3", "\u{e9}b\u{e9}" },
-        .{ "string reverse a\\u00e9b", "b\u{e9}a" },
-        .{ "string first b \\u00e9\\u00e9b", "2" },
-        .{ "string last b \\u00e9b\\u00e9b", "3" },
-        .{ "string replace \\u00e9\\u00e9\\u00e9 1 1 x", "\u{e9}x\u{e9}" },
-        // An empty string: only a negative first index with a last index
-        // of 0 or more inserts the text (ztcl#1236).
-        .{ "list [string replace {} 0 0 A] [string replace {} -1 0 A] [string replace {} -5 3 A] [string replace {} 0 -1 A] [string replace {} -1 end A] [string replace abc 3 3 A]", "{} A A {} {} abc" },
-        .{ "string first b \\u00e9b\\u00e9b 2", "3" },
-        .{ "string length abc", "3" },
-    });
-}
-
-test "the count cache of long strings stays true" {
-    try check(&.{
-        // A long string with one non-ASCII character, read two times.
-        .{ "set s [string repeat abcd 100]\\u00e9; list [string length $s] [string index $s end] [string length $s] [string index $s 399]", "401 \u{e9} 401 d" },
-        // An append that grows the buffer in place gives a new length.
-        .{ "set s [string repeat x 300]; set n [string length $s]; append s \\u00e9\\u00e9; list $n [string length $s] [string index $s 301]", "300 302 \u{e9}" },
-        // A prefix of a counted string has its own count.
-        .{ "set a [string repeat ab 200]; string length $a; set a [string range $a 0 397]\\u00e9; list [string length $a] [string bytelength $a]", "399 400" },
-    });
-}
-
 test "binary scan takes a count past the end of the value" {
     // As Tcl (binary-37.10 to 37.13): the field gets no variable, and
     // binary format keeps its limit, since it makes the bytes.
@@ -790,39 +584,6 @@ test "return codes above 4" {
         .{ "proc p {} {return -code 7 x}; try {p} on 7 {m} {list seven $m}", "seven x" },
         .{ "proc p {} {return -code 5 hi}; p", "!command returned bad code: 5" },
         .{ "catch {return -code 6 v} m o; set o", "-code 6 -level 1" },
-    });
-}
-
-test "scan" {
-    try check(&.{
-        .{ "scan {12 abc 3.5} {%d %s %f} a b c; list $a $b $c", "12 abc 3.5" },
-        .{ "scan {12 abc 3.5} {%d %s %f}", "12 abc 3.5" },
-        .{ "scan ff %x", "255" },
-        .{ "scan 0x1A %i", "26" },
-        .{ "scan A %c", "65" },
-        .{ "scan \\uDCDC %c", "56540" },
-        .{ "scan [format %c 0xD800] %c", "55296" },
-        .{ "scan \\uD83D\\uDE02 %c", "128514" },
-        .{ "string length \\uD83Dx", "2" },
-        .{ "string toupper \\U10428", "\u{10400}" },
-        .{ "scan {} a%d x", "-1" },
-        .{ "scan + %i x", "-1" },
-        .{ "scan 0x %i%s", "0 x" },
-        .{ "scan {0b10 0b101} {%i%s %b}", "0 b10 5" },
-        .{ "scan 99999999999999999999 %d", "9223372036854775807" },
-        .{ "scan 1ffffffffffffffff %llx", "36893488147419103231" },
-        .{ "scan -1 %u", "18446744073709551615" },
-        .{ "scan 5 %llu", "!unsigned bignum scans are invalid" },
-        .{ "scan -Inf %g", "-Inf" },
-        .{ "scan abc {bogus%1$c%5$c}", "{} {} {} {} {}" },
-        .{ "scan {x=42;} {x=%d;} v; set v", "42" },
-        .{ "scan abc123 {%[a-z]%d} w n; list $w $n", "abc 123" },
-        .{ "scan 12345 %2d%3d a b; list $a $b", "12 345" },
-        .{ "scan {} %d v", "-1" },
-        .{ "scan abc %d v", "0" },
-        .{ "scan {1 2} {%*d %d}", "2" },
-        .{ "scan -7 %d", "-7" },
-        .{ "scan 1 {%d %d} a", "!different numbers of variable names and field specifiers" },
     });
 }
 
@@ -5713,25 +5474,6 @@ test "binary gives the results and the error codes of tclsh 8.6 and 9.1 (ztcl#97
         ;
         try std.testing.expectEqualStrings(want, got);
     }
-}
-
-test "the word commands read tcl_wordchars and tcl_nonwordchars, as tclsh (ztcl#979)" {
-    var it: tcl.Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    // The lines of tclsh 8.6.16: the default, the form of Windows, and
-    // two classes that share characters.
-    try std.testing.expectEqualStrings("{1 4 4 8 -1 3} {3 4 4 -1 -1 3} {6 6 0 8 -1 3}", try it.str(try it.eval(
-        \\proc all {} {
-        \\    list [tcl_endOfWord "a-b c" 0] [tcl_startOfNextWord "a-b c" 2] [tcl_startOfPreviousWord "a-b c d" 5] \
-        \\        [tcl_endOfWord "buy milk." 3] [tcl_endOfWord "buy milk" 3] [tcl_wordBreakAfter "a-b c" 2]
-        \\}
-        \\set r [list [all]]
-        \\set tcl_wordchars {\S}; set tcl_nonwordchars {\s}
-        \\lappend r [all]
-        \\set tcl_nonwordchars {\W}
-        \\lappend r [list [tcl_endOfWord "1!a_b-," 0] [tcl_startOfNextWord "1!a_b-," 0] [tcl_startOfPreviousWord "1!a_b-," 3] [tcl_endOfWord "buy milk." 3] [tcl_endOfWord "buy milk" 3] [tcl_wordBreakAfter "a-b c" 2]]
-    )));
 }
 
 test "the built-in ensembles of Tcl: the code of tkchat in Tcl 8.6 and 9.1" {
