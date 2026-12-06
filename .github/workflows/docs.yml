@@ -31,8 +31,9 @@ jobs:
       - uses: ./.github/actions/use-build
         with:
           version: "0.17.0"
-      # The newest caches of main of the runner (native) and of the
-      # WebAssembly libraries (wasm), from the build jobs of ci.yml.
+      # The newest caches of main of the runner (native), of the ReleaseSafe
+      # runner (safe), and of the WebAssembly libraries (wasm), from the
+      # build jobs of ci.yml.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .zig-cache
@@ -41,11 +42,20 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .zig-cache
+          key: zc-${{ runner.os }}-0.17.0-safe-none
+          restore-keys: zc-${{ runner.os }}-0.17.0-safe-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .zig-cache
           key: zc-${{ runner.os }}-0.17.0-wasm-none
           restore-keys: zc-${{ runner.os }}-0.17.0-wasm-
       # The playground loads the WebAssembly build, and tools/docs/site.tcl
       # runs tools/refdoc.tcl and Flight Manual on the runner of zig-out/bin.
       - run: zig build install wasm wasm-threads wasm-shell wasm-host
+      # The ReleaseSafe runner builds the site: Flight Manual trains the
+      # model of the search by meaning in it, much faster than in the
+      # Debug runner.
+      - run: zig build -Doptimize=ReleaseSafe install -p zig-out/safe
       # The model of the ranking by meaning of the search, by the hash of
       # its inputs (.fm-cache/ of Flight Manual): a build with the same
       # text does not train it again.
@@ -55,7 +65,8 @@ jobs:
           key: fm-cache-${{ github.sha }}
           restore-keys: fm-cache-
       # The site, with Flight Manual at the commit of tools/docs/site.tcl.
-      - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl site
+      - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl -runner zig-out/safe/bin/ztcl site
+        timeout-minutes: 20
       # tests/site.tcl checks the site in the job site of ci.yml, before the
       # merge, so the deploy does not run it again.
       - name: Add the 404 page of the lamplighter
