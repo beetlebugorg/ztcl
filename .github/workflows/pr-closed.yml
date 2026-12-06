@@ -12,7 +12,9 @@ on:
 permissions: {}
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # On a closed PR, github.ref can be the base branch; name the ref of
+  # the PR run, so a merge never stops the run of main.
+  group: ci-refs/pull/${{ github.event.pull_request.number }}/merge
   cancel-in-progress: true
 
 jobs:
