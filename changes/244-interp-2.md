@@ -6,4 +6,4 @@
   - `interp recursionlimit` checks its word count first, and gives `integer value too large to represent` for a limit past 32 bits. Its errors and `interp limit` on the current interpreter have the error codes of Tcl.
   - A child has `tcl_interactive`, and a safe child has no `machine`, `os`, `osVersion`, or `user` in `tcl_platform`, as in Tcl.
   - An embedder that gives a safe interpreter `interp` gets the refusals of Tcl: it cannot hide, expose, or run hidden commands, mark an interpreter trusted, or change a recursion limit.
-  - A return code below -2147483648 wraps as in Tcl 8.6: `return -code -4294967295` gives 1.
+  - A return code below -2147483648 wraps in Tcl 8.6 mode, as in tclsh 8.6: `return -code -4294967295` gives 1. Tcl 9.1 mode refuses it with `bad completion code`, as in tclsh 9.1. In 9.1 mode `interp recursionlimit` takes a limit past 32 bits.
