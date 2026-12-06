@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The checks of the area suite: the Tcl test suite with the suite runner
+# (docs/dev/dev-tool.md). Each test file of the suite is a case: it passes
+# when its pass count is at least the count of docs/dev/suite-counts.tsv
+# (or suite-counts-9.tsv for Tcl 9.1), for the interpreter or the JIT.
+
+namespace eval dev::check {
+
+# The suite runner: an optimized runner with the safety checks and the
+# commands of the suite.
+check suite-runner suite {
+    zig build -Doptimize=ReleaseSafe suite-runner
+    metric size [expr {[file size zig-out/bin/ztcl-suite] / 1024}] KiB
+}
+
+# Tcl 8.6.16, the 152 files, with the interpreter.
+check suite-8.6 suite -uses suite-runner -limit 7200 {
+    suite {-all} docs/dev/suite-counts.tsv 0
+}
+
+# Tcl 8.6.16, the 152 files, with the JIT.
+check suite-8.6-jit suite -uses suite-runner -limit 7200 {
+    suite {-all -jit} docs/dev/suite-counts.tsv 1
+}
+
+# Tcl 9.1.0, the core files, with the interpreter.
+check suite-9.1 suite -uses suite-runner -limit 7200 {
+    suite {-tag core-9-1-0} docs/dev/suite-counts-9.tsv 0
+}
+
+# Tcl 9.1.0, the core files, with the JIT.
+check suite-9.1-jit suite -uses suite-runner -limit 7200 {
+    suite {-tag core-9-1-0 -jit} docs/dev/suite-counts-9.tsv 1
+}
+
+# The 37 core files of 8.6 in a runner with no JIT: at least 19,241 pass.
+check suite-nojit suite -uses suite-runner {
+    set total [suite {-nojit} "" 0]
+    expect $total >= 19241 "the pass count with no JIT dropped"
+}
+
+}
+
+namespace eval dev::ck {
+    # The timing tests of these files change between runs, so their
+    # counts can be lower by 2.
+    variable loose {socket.test 2 io.test 2 chanio.test 2}
+}
+
+# Runs the suite with the suite runner and these options of ./dev suite
+# run. Records a case for each file against the column of the counts, and
+# the metrics of the totals. Gives the total pass count.
+proc dev::ck::suite {opts counts column} {
+    variable loose
+    set out [sh [shellQuote [dev::path dev]] suite run -j 0 -runner [shellQuote [file normalize zig-out/bin/ztcl-suite]] {*}$opts]
+    set base [dict create]
+    if {$counts ne ""} {
+        foreach line [split [dev::read $counts] \n] {
+            if {[string index $line 0] eq "#" || [string trim $line] eq ""} continue
+            set c [split $line \t]
+            dict set base [lindex $c 0] [lindex $c [expr {$column + 1}]]
+        }
+    }
+    set total {0 0 0}
+    foreach line [split $out \n] {
+        if {![regexp {^(\S+)\s+pass (\d+) fail (\d+) skip (\d+)$} $line - f p x s]} {
+            if {[regexp {^(\S+\.test)\s+no result (.*)$} $line - f why]} {case $f fail $why}
+            continue
+        }
+        if {$f eq "total"} {
+            set total [list $p $x $s]
+            continue
+        }
+        if {[dict exists $base $f]} {
+            set want [expr {[dict get $base $f] - ([dict exists $loose $f] ? [dict get $loose $f] : 0)}]
+            if {$p < $want} {
+                case $f fail "pass $p, recorded [dict get $base $f]"
+            } else {
+                case $f ok "pass $p"
+            }
+        } else {
+            case $f ok "pass $p fail $x skip $s"
+        }
+    }
+    lassign $total p x s
+    metric pass $p "" -better high
+    metric fail $x "" -better low
+    metric skip $s "" -better low
+    if {[dict exists $base total] && $p < [dict get $base total]} {
+        puts "the total pass count $p is below the recorded [dict get $base total]"
+    }
+    return $p
+}

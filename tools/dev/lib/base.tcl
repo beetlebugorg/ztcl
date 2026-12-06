@@ -20,6 +20,14 @@ proc dev::path {args} {
 }
 
 # The text of a file, in UTF-8.
+# The bytes of a file.
+proc dev::readBinary {path} {
+    set f [open $path rb]
+    set data [read $f]
+    close $f
+    return $data
+}
+
 proc dev::read {path} {
     set fh [open $path r]
     fconfigure $fh -encoding utf-8

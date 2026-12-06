@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The checks of the area cext: the C packages of Tcl in the runner and in
+# wasm, the kit of libztcl, and the wasm engine with the spec tests
+# (docs/dev/dev-tool.md). The check of the C packages in wasm builds
+# zig-out/lib/ztcl-host.wasm with C packages, so it is the last check.
+
+namespace eval dev::check {
+
+# The C packages of tests/cext/ build against the stubs and load in a
+# runner with -Dcext, and the coverage of the C API is in the table.
+check cext cext -needs tclsh8.6 {
+    set d [file join [env DEV_RUN] cext]
+    zig build install test-cext-native -Dcext=true -p $d
+    sh -cases TCLSH=tclsh8.6 tools/cext/check.sh $d/bin/ztcl
+    set out [sh python3 -I tools/cext/coverage.py --check]
+    if {[regexp {native (\d+) of (\d+), WebAssembly (\d+)} $out - n all w]} {
+        metric native $n "" -better high
+        metric wasm $w "" -better high
+        metric api $all
+    }
+}
+
+# The kit of libztcl: a C program and tclsh 8.6 link with it and run.
+check libztcl cext -needs tclsh8.6 {
+    set run [env DEV_RUN]
+    zig build install -Dcext=true -p $run/kit-ztcl
+    zig build libztcl
+    sh -cases TCLSH=tclsh8.6 tools/libztcl/check.sh
+    sh -cases TCLSH=tclsh8.6 tools/libztcl/tclsh.sh
+    zig build libztcl --prefix $run/kit
+    sh -cases TCLSH=tclsh8.6 tools/libztcl/kit.sh $run/kit $run/kit-ztcl/bin/ztcl
+    foreach f [glob -nocomplain $run/kit/lib/*] {
+        if {[file isfile $f]} {metric size-[file tail $f] [expr {[file size $f] / 1024}] KiB}
+    }
+}
+
+# The wasm engine: the fuzzer and the programs of tests/wasm/ in C, Zig,
+# and Go, against wasmtime where it is.
+check wasm-engine cext {
+    zig build wasm-fuzz -- -seed 1 -count 300
+    sh -cases tests/wasm/run.sh [shellQuote [file normalize [runner]]]
+}
+
+# The core tests of the WebAssembly spec, with and without the JIT.
+check wasm-spec cext -needs wasm-tools {
+    set d [file join [env DEV_RUN] wasm-spec]
+    set commit fffc6e12fa454e475455a7b58d3b5dc343980c10
+    step "fetch the spec at $commit"
+    file delete -force $d
+    sh git init -q $d
+    sh git -C $d remote add origin https://github.com/WebAssembly/spec.git
+    sh git -C $d fetch -q --depth 1 origin $commit
+    sh git -C $d checkout -q FETCH_HEAD -- test/core
+    step "convert the tests"
+    foreach f [lsort [glob $d/test/core/*.wast]] {
+        set n [file rootname [file tail $f]]
+        file mkdir $d/json/$n
+        sh wasm-tools json-from-wast $f -o $d/json/$n/$n.json --wasm-dir $d/json/$n > /dev/null
+    }
+    set json [lsort [glob $d/json/*/*.json]]
+    metric files [llength $json]
+    step "run with the JIT"
+    vectors [zig build wasm-spec -- {*}$json]
+    step "run with no JIT"
+    zig build wasm-spec -- -nojit {*}$json
+}
+
+# The C engine of the stubs: the C packages run in the engine of ztcl.
+check cext-engine cext -needs tclsh8.6 {
+    zig build cext-stubs
+    sh -cases TCLSH=tclsh8.6 tools/cext/engine-check.sh
+}
+
+# The C packages in wasm, in the host library.
+check cext-wasm cext -needs tclsh8.6 {
+    zig build cext-stubs wasm-host -Dcext-wasm=true
+    sh -cases TCLSH=tclsh8.6 tools/cext/wasm-check.sh
+}
+
+}

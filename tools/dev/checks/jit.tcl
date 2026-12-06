@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The checks of the area jit: the JIT agrees with the interpreter, the
+# AOT target makes the code of the JIT, and the interpreter did not slow
+# down (docs/dev/dev-tool.md). The checks of a release build use the
+# runner of .dev/out/MODE, so no build replaces the Debug runner.
+
+namespace eval dev::check {
+
+# The probe of the JIT: each backend of this host runs its own tests.
+check jit-probe jit {
+    zig build jit-probe
+}
+
+# The code region of the JIT in the Debug runner is at least 256 MiB.
+check jit-bss jit -needs linux {
+    set z [runner]
+    set size 0
+    foreach line [split [sh size -A [shellQuote $z]] \n] {
+        if {[lindex $line 0] eq ".bss.ztcl_jit"} {set size [lindex $line 1]}
+    }
+    metric code-region [expr {$size / 1048576}] MiB -better high
+    expect $size >= 268435456 "the code region of the JIT is too small"
+}
+
+# The AOT target makes the same tier 1 code as the JIT on tests/jit/,
+# and two runs make the same code.
+check aot-check jit {
+    set out [sh tools/aot-check.sh]
+    if {[regexp {(\d+) scripts, (\d+) functions checked, (\d+) failures} $out - s f bad]} {
+        metric functions $f "" -better high
+        metric failures $bad
+    }
+    if {[regexp {(\d+) bytes each} $out - b]} {metric bytes-per-instruction $b B}
+}
+
+# Each script of tests/jit/ built with ztcl build --aot gives the output
+# of a build with no AOT code.
+check aot-build jit {
+    set d [file join [env DEV_RUN] aot]
+    zig build -Daot-region --prefix $d
+    set scripts [lmap f [lsort [glob tests/jit/*.tcl]] {
+        if {[file tail $f] in {depth.tcl direct_call.tcl}} continue
+        set f
+    }]
+    sh -cases tools/aot-build.sh $d/bin/ztcl {*}$scripts
+}
+
+# The JIT and the interpreter give the same output, errors, compute
+# units, and memory on each test script, in the ReleaseSafe runner.
+check jit-diff jit -limit 7200 {
+    set z [runner safe]
+    # The stack test needs the suite runner next to the runner.
+    zig build -Doptimize=ReleaseSafe suite-runner -p [file dirname [file dirname $z]]
+    step "compare the modes"
+    set out [sh -cases tools/jit-diff.sh -r [shellQuote $z]]
+    if {[regexp {(\d+) scripts} $out - n]} {metric scripts $n "" -better high}
+}
+
+# The count of user instructions of the ReleaseFast runner with no JIT on
+# puts hi and on each script of bench/: at most 1% above the baseline.
+check jit-perf jit -needs perf {
+    set z [runner fast]
+    step "count the instructions"
+    perfCases [sh -nofail tools/jit-perf.sh -r [shellQuote $z] --check off]
+}
+
+# Random scripts give the same output in ztcl and in tclsh 8.6.
+check diff-tclsh jit -needs tclsh8.6 -limit 60 {
+    set z [runner fast]
+    sh -cases python3 -I tools/diff-tclsh.py -r [shellQuote [file normalize $z]] -t tclsh8.6 -n 200 -s 1
+}
+
+}
+
+# Reads the lines of jit-perf.sh: NAME GOT WANT RATIO ok|FAIL. Each line
+# is a case, and the count of each script a metric.
+namespace eval dev::ck {}
+proc dev::ck::perfCases {out} {
+    foreach line [split $out \n] {
+        if {[llength $line] != 5 || [lindex $line 4] ni {ok FAIL}} continue
+        lassign $line name got want ratio r
+        metric instructions-$name $got
+        case $name [expr {$r eq "ok" ? "ok" : "fail"}] "$got, baseline $want ($ratio)"
+    }
+}

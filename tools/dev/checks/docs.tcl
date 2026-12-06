@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The checks of the area docs: the command reference, the pages that the
+# runner makes, the examples of the pages, and the site (docs/dev/dev-
+# tool.md).
+
+namespace eval dev::check {
+
+# Each registered command and each subcommand of an ensemble has an
+# entry in the command reference.
+check ref-coverage docs {
+    set out [ztcl tools/ref-coverage.tcl [runner]]
+    if {[regexp {(\d+) commands} $out - n]} {metric commands $n "" -better high}
+}
+
+# The examples of the command reference and of the pages that have
+# examples to run give the output that the page shows.
+check doc-examples docs {
+    set pages [concat {docs/modules/vt.md docs/modules/watch.md docs/modules/device.md
+        docs/modules/location.md docs/modules/motion.md docs/i18n.md docs/debug/slow.md} \
+        [lsort [glob docs/learn/*.md]]]
+    set out [ztcl tools/doc-examples.tcl [runner] --reference {*}$pages]
+    if {[regexp {(\d+) examples} $out - n]} {metric examples $n "" -better high}
+}
+
+# Each page of docs/ is in the list of the site, or says why not.
+check doc-coverage docs {
+    ztcl tools/doc-coverage.tcl [runner]
+}
+
+# The table of the shell (src/shell/reference.txt) is the table that the
+# reference makes.
+check shell-table docs {
+    same src/shell/reference.txt [dict get [prog [runner] --allow file,channels,exec --tclsh tools/reference.tcl shell-table] out]\n
+}
+
+# The lint of the command reference.
+check refdoc-lint docs {
+    sh [shellQuote [runner]] --allow interp,file,channels,exec --tclsh tools/refdoc.tcl lint
+}
+
+# The self test of the tool of the command reference.
+check refdoc-selftest docs {
+    sh -cases [shellQuote [runner]] --allow interp,file,channels,exec --tclsh tools/refdoc.tcl selftest
+}
+
+# docs/cli.md is the page that the help texts of the runner make.
+check cli-doc docs {
+    same docs/cli.md [dict get [prog [runner] --allow file,channels,exec --tclsh tools/cli-doc.tcl [runner]] out]\n
+}
+
+# The pages of the WIT interfaces are the pages that the WIT files make.
+check wit-doc docs {
+    sh [shellQuote [runner]] --allow file,channels --tclsh tools/wit-doc.tcl --check
+}
+
+# The screens of `ztcl top` in docs/images/observe are the screens that
+# the runner draws now.
+check top-shots docs {
+    set d [tmp shots]
+    sh [shellQuote [runner]] top --shots $d
+    foreach f [lsort [glob -nocomplain $d/*.svg]] {shot $f [file rootname [file tail $f]]}
+    metric screens [llength [glob -nocomplain $d/*.svg]]
+    sh diff -r $d docs/images/observe
+}
+
+# The examples of the typesetter make good PDFs, and the text of the
+# terminal fits in 48 columns.
+check typeset docs {
+    set z [file normalize [runner]]
+    ztcl tools/doc-examples.tcl $z docs/modules/typeset.md
+    set d [tmp pdf]
+    foreach e {invoice report letter manual labels} {
+        step "examples/pdf/$e.tcl"
+        sh [shellQuote $z] --allow channels,file --tclsh examples/pdf/$e.tcl $d/$e.pdf
+    }
+    sh [shellQuote $z] --allow channels,file --tclsh examples/typeset/compare.tcl $d/compare.pdf
+    step "the book"
+    sh [shellQuote $z] --allow channels,file,exec --exec-allow sh --tclsh book/build.tcl [shellQuote $z] $d/book.pdf
+    sh -cases python3 -I tools/pdf-check.py {*}[lsort [glob $d/*.pdf]]
+    foreach f [lsort [glob $d/*.pdf]] {artifact $f [file tail $f]}
+    metric book-size [expr {[file size $d/book.pdf] / 1024}] KiB
+    set wide 0
+    foreach line [split [dict get [prog $z examples/typeset/terminal.tcl] out] \n] {
+        set wide [expr {max($wide, [string length $line])}]
+    }
+    metric terminal-columns $wide
+    expect $wide <= 48 "the text of the terminal is too wide"
+}
+
+# The examples of the use-case pages (examples/usecases/).
+check usecases docs {
+    sh -cases tests/usecases.sh [shellQuote [file normalize [runner]]]
+}
+
+# The examples of the debugging pages, and the lines that the pages show.
+check debug-examples docs {
+    sh -cases tests/debug-examples.sh [shellQuote [file normalize [runner]]]
+}
+
+# The style of the pages: the words, the length of a sentence, the links.
+check doc-style docs {
+    set out [sh -cases python3 tools/doc-style.py]
+    if {[regexp {(\d+) pages} $out - n]} {metric pages $n}
+}
+
+# The site builds, no page shows a comment of the Markdown as text, and
+# each page has its theme, its contrast, and its fonts.
+check site docs -needs markdown {
+    set site [file join [env DEV_RUN] site]
+    file delete -force $site
+    step "build the site"
+    sh [python] tools/build-docs.py $site
+    set pages [llength [split [string trim [sh "find [shellQuote $site] -name index.html"]] \n]]
+    metric pages $pages "" -better high
+    step "check the pages"
+    sh -cases tests/site.sh $site
+}
+
+# The live examples of the pages run in a browser, with a picture of each
+# page.
+check docs-live docs -uses site -needs chrome {
+    set shots [tmp shots]
+    sh -cases DEV_SHOTS=$shots node tools/docs-live.mjs [shellQuote [file join [env DEV_RUN] site]] [shellQuote [chrome]]
+}
+
+}

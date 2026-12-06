@@ -66,7 +66,7 @@ proc dev::check::check {name area args} {
     variable areas
     variable checks
     set command [lindex $args end]
-    set c [dict create area $area needs {} uses {} limit 3600 command $command]
+    set c [dict create area $area needs {} uses {} limit 3600 command $command about "" kind check]
     foreach {opt value} [lrange $args 0 end-1] {dict set c [string range $opt 1 end] $value}
     if {![dict exists $areas $area]} {error "check $name: no area $area"}
     foreach u [dict get $c uses] {
@@ -75,7 +75,27 @@ proc dev::check::check {name area args} {
     dict set checks $name $c
 }
 
-source [file join [file dirname [info script]] check table.tcl]
+# A measure is a check that records metrics for the graphs, such as a
+# size, and never fails: a run records its numbers, and an error of its
+# body is a note.
+proc dev::check::measure {name area args} {
+    check $name $area -kind measure {*}$args
+}
+
+source [file join [file dirname [info script]] check areas.tcl]
+# The checks of each area, in the order of the areas, then of the files.
+foreach a [dict keys $::dev::check::areas] {
+    set dir [file join [file dirname [info script]] checks]
+    foreach f [concat [glob -nocomplain $dir/$a.tcl] [lsort [glob -nocomplain $dir/$a-*.tcl]]] {
+        source $f
+        # The comment above a check is its description.
+        foreach {- comment name} [regexp -all -inline {((?:\n *#[^\n]*)+)\n *(?:check|measure) ([^ ]+) } \n[dev::read $f]] {
+            if {![dict exists $::dev::check::checks $name]} continue
+            set text [string trim [regsub -all {\n *# ?} $comment " "]]
+            dict set ::dev::check::checks $name about $text
+        }
+    }
+}
 source [file join [file dirname [info script]] check run.tcl]
 
 # ---- The areas of a change --------------------------------------------
@@ -221,14 +241,32 @@ dev::sub check run {
     if {$fail} {exit 1}
 }
 
+dev::sub check exec {
+    Run the body of one check: the child of a run of ./dev check run. Its
+    output is the log of the check, with the records of the check.
+} {
+    name "" "the check"
+} {
+    if {![dict exists $::dev::check::checks $name]} {dev::fail "no check $name (./dev check list)"}
+    uplevel #0 [::list source [file join [dev::path tools dev check] api.tcl]]
+    if {![info exists ::env(DEV_RUN)]} {
+        # A run by hand: a folder of its own.
+        set ::env(DEV_RUN) [dev::path .dev runs manual]
+        set ::env(DEV_CHECK) $name
+        file mkdir $::env(DEV_RUN)
+    }
+    dev::ck::main $name [dict get $::dev::check::checks $name command]
+}
+
 dev::sub check list {
-    Print each check with its area and its command, in the order of a run.
+    Print each check with its area and its description, in the order of a
+    run.
 } {
     -area "" "only the checks of this area"
 } {
     dict for {name c} $::dev::check::checks {
         if {$area ne "" && [dict get $c area] ne $area} continue
-        puts [format "%-20s %-8s %s" $name [dict get $c area] [dict get $c command]]
+        puts [string trimright [format "%-20s %-8s %s" $name [dict get $c area] [string range [dict get $c about] 0 79]]]
     }
 }
 

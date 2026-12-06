@@ -1,0 +1,170 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The checks of the command line of the runner: the help, the names of
+# tclsh, the two streams, a project, and the build of a program (area
+# core, docs/dev/dev-tool.md).
+
+namespace eval dev::check {
+
+# --help, -h, and an unknown flag of the runner and of each subcommand:
+# the exit code and the first line.
+check help core -limit 600 {
+    set z [runner]
+    set usage "usage: ztcl ?flags? script.tcl ?flags? ?script.tcl ...?"
+    set first {
+        version {usage: ztcl version}
+        env {usage: ztcl env ?-json | NAME ...?}
+        bug {usage: ztcl bug ?--print?}
+        init {usage: ztcl init ?--library? ?--tcl 8.6|9.1? ?--force? NAME|PATH}
+        run {usage: ztcl run ?--allow LIST? ?--net POLICY? ?ARG ...?}
+        test {usage: ztcl test ?FILE ...?}
+        build {usage: ztcl build ?--target T? ?--runtime FILE? ?--allow LIST? ?--root PATH? ?--read-only A,B? ?--no-jit? ?--aot? ?--threads N ...?}
+        compile {usage: ztcl compile --wasm ?--no-inline? ?--runtime FILE? ?--record FILE ...? -o OUT ?SCRIPT ...?}
+        bench {usage: ztcl bench ?runner flags? ?-run PATTERN? ?-count N? ?-time DURATION? ?-json? ?-compare OLD.json? ?FILE ...?}
+        debug {Use: ztcl debug [options] [runner options] script.tcl}
+        top {usage: ztcl top ?--once | --json? ?--ascii? PID|ADDRESS}
+        code {usage: ztcl code 'SCRIPT'         run the script and print each result}
+    }
+    foreach flag {--help -h} {
+        set r [prog $z $flag]
+        want "$flag status" [dict get $r code] 0
+        want "$flag first line" [lindex [split [dict get $r out] \n] 0] $usage
+        match "$flag prints the flags and the link" [dict get $r out] "*--allow LIST*--help, -h*Docs: https://*"
+        set r [prog $z --allow clock $flag]
+        want "$flag after a flag, status" [dict get $r code] 0
+        want "$flag after a flag, first line" [lindex [split [dict get $r out] \n] 0] $usage
+        dict for {sub line} $first {
+            set r [prog $z $sub $flag]
+            want "$sub $flag status" [dict get $r code] 0
+            want "$sub $flag first line" [lindex [split [dict get $r out] \n] 0] $line
+        }
+        match "code $flag prints the commands" [dict get [prog $z code $flag] out] "*grep PAT*digest *"
+    }
+    set r [prog -merge 1 $z --nosuchflag]
+    want "unknown flag status" [dict get $r code] 2
+    want "unknown flag first line" [lindex [split [dict get $r out] \n] 0] "ztcl: unknown flag --nosuchflag"
+    match "an unknown flag prints the usage" [dict get $r out] "*$usage*"
+    set r [prog -merge 1 $z --mem]
+    want "flag with no value, status" [dict get $r code] 2
+    want "flag with no value, text" [dict get $r out] "ztcl: --mem needs a value"
+}
+
+# The names tclsh, tclsh9.1, and tclsh8.6 turn on the capabilities of
+# tclsh, through links. The name ztcl stays a sandbox.
+check tclsh-names core {
+    set z [file normalize [runner]]
+    set d [tmp names]
+    foreach n {tclsh tclsh9.1 tclsh8.6} {file link -symbolic $d/$n $z}
+    dev::write $d/t.tcl {set f [open out.txt w]; puts $f hello; close $f
+puts [list [info tclversion] $argv [string trim [exec cat out.txt]] [info exists env(PATH)] [file tail [info nameofexecutable]]]
+}
+    dev::write $d/crlf.tcl "set x \[list a \\\r\n b\]\r\nputs \[llength \$x\]\r\n"
+    dev::write $d/os.tcl {puts [expr {$tcl_platform(os) ne "ztcl"}]}
+    dev::write $d/e.tcl "proc f {} {error deep}\nf\n"
+    set in [list -dir $d]
+    want "tclsh runs 9.1" [dict get [prog {*}$in ./tclsh t.tcl a {b c}] out] "9.1 {a {b c}} hello 1 tclsh"
+    want "tclsh9.1 runs 9.1" [dict get [prog {*}$in ./tclsh9.1 t.tcl] out] "9.1 {} hello 1 tclsh9.1"
+    want "tclsh8.6 runs 8.6" [dict get [prog {*}$in ./tclsh8.6 t.tcl x] out] "8.6 x hello 1 tclsh8.6"
+    want "the commands of stdin" [dict get [prog {*}$in -in "proc p {} {\n return 7\n}\nputs \[p\]\n" ./tclsh8.6] out] 7
+    want "a script with CR LF line ends" [dict get [prog {*}$in ./tclsh crlf.tcl] out] 2
+    want "the platform of the host" [dict get [prog {*}$in ./tclsh os.tcl] out] 1
+    set r [prog {*}$in ./tclsh e.tcl]
+    want "the exit code of an error" [dict get $r code] 1
+    want "the trace of an error" [lindex [split [dict get $r err] \n] end] {    (file "e.tcl" line 2)}
+    want "the name ztcl has no capability" [dict get [prog {*}$in $z t.tcl] code] 1
+}
+
+# stdout and stderr of the runner stay apart, with each capability.
+check stderr core {
+    set z [file normalize [runner]]
+    set d [tmp streams]
+    dev::write $d/t.tcl "puts stderr E\nputs O\n"
+    dev::write $d/order.tcl "puts -nonewline stdout a\nputs stderr b\nputs c\n"
+    set r [prog -dir $d $z t.tcl]
+    want "stdout of the runner" [dict get $r out] O
+    want "stderr of the runner" [dict get $r err] E
+    want "stdout with stderr closed" [dict get [prog -dir $d sh -c "'$z' t.tcl 2>&-"] out] O
+    set r [prog -dir $d $z --tclsh t.tcl]
+    want "stdout of --tclsh" [dict get $r out] O
+    want "stderr of --tclsh" [dict get $r err] E
+    want "the order on one stream" [dict get [prog -dir $d sh -c "'$z' order.tcl 2>&1"] out] "ab\nc"
+    regexp {pub const Capability = enum[^\n]*\n(.*?)\n\};} [dev::read src/caps.zig] - body
+    set caps [regexp -all -inline -line {^    ([a-z_]+) = } $body]
+    if {![llength $caps]} {fail "no capability in src/caps.zig"}
+    foreach {- cap} $caps {
+        set r [prog -dir $d $z --allow $cap t.tcl]
+        if {[dict get $r out] ne "O" && [dict get $r err] ne "E"} {
+            case "--allow $cap" skip [lindex [split [dict get $r err] \n] 0]
+            continue
+        }
+        want "stdout with --allow $cap" [dict get $r out] O
+        want "stderr with --allow $cap" [dict get $r err] E
+    }
+}
+
+# ztcl init, run, test, and build on a new project.
+check project core {
+    set z [file normalize [runner]]
+    set d [tmp project]
+    prog -dir $d $z init hello
+    set p $d/hello
+    want "ztcl run" [dict get [prog -dir $p sh -c "'$z' run 2>&1"] out] "hello, world"
+    want "ztcl test" [dict get [prog -dir $p $z test] code] 0
+    want "ztcl build" [dict get [prog -dir $p $z build] code] 0
+    set exe [expr {[file exists $p/build/hello.exe] ? "build/hello.exe" : "build/hello"}]
+    want "the program of ztcl build" [dict get [prog -dir $p ./$exe] out] "hello, world"
+    metric program-size [expr {[file size $p/$exe] / 1024}] KiB
+    prog -dir $d $z init --library lib1
+    want "ztcl build of a library" [dict get [prog -dir $d/lib1 $z build] code] 2
+    file mkdir $d/empty
+    want "ztcl build with no project" [dict get [prog -dir $d/empty $z build] code] 2
+}
+
+# The init program of the boot image restarts the runtime as boot.conf
+# says. A fake runtime records its arguments and exits with the codes of
+# codes.txt in turn.
+check ztinit core -needs linux {
+    zig build ztinit
+    set bin [file normalize zig-out/bin/ztinit-$::tcl_platform(machine)]
+    set d [tmp boot]
+    file mkdir $d/runtime $d/app
+    dev::write $d/runtime/ztk {#!/bin/sh
+root=${0%/runtime/*}
+echo "$*" >> "$root/args.txt"
+n=0
+while read -r _; do n=$((n + 1)); done < "$root/args.txt"
+i=0
+code=0
+while read -r c; do
+    i=$((i + 1))
+    if [ "$i" -eq "$n" ]; then code=$c; break; fi
+done < "$root/codes.txt"
+if [ "$code" = kill ]; then kill -9 $$; fi
+exit "$code"
+}
+    file attributes $d/runtime/ztk -permissions 0755
+    set boot {{d bin name conf codes code starts} {
+        dev::write $d/app/boot.conf $conf
+        dev::write $d/codes.txt $codes
+        file delete $d/args.txt
+        set r [prog $bin --dry $d]
+        set n [expr {[file exists $d/args.txt] ? [llength [split [string trim [dev::read $d/args.txt]] \n]] : 0}]
+        want $name "exit [dict get $r code], starts $n" "exit $code, starts $starts"
+    } ::dev::ck}
+    apply $boot $d $bin "exit 0 powers off" "boot gui\nallow event,clock\n" "0\n" 0 1
+    want "the arguments of the runtime" [string trim [dev::read $d/args.txt]] "--allow event,clock $d/app/main.tcl"
+    apply $boot $d $bin "restart 3 stops after 3 errors in a minute" "restart 3\n" "1\n1\n1\n1\n" 1 3
+    apply $boot $d $bin "restart always goes on to the exit 0" "restart always\n" "1\n2\n1\n0\n" 0 4
+    apply $boot $d $bin "restart never stops at the first error" "restart never\n" "1\n" 1 1
+    apply $boot $d $bin "a signal is an error" "restart never\n" "kill\n" 1 1
+    dev::write $d/app/boot.conf "restart 2\nruntime /runtime/none\n"
+    set r [prog $bin --dry $d]
+    match "a runtime that does not start is an error with its cause" \
+        "[dict get $r code] [dict get $r out] [dict get $r err]" "1 *the runtime *runtime/none does not start: NOENT*"
+    dev::write $d/app/boot.conf "boot tv\n"
+    set r [prog $bin --dry $d]
+    match "a bad boot.conf stops with its line" \
+        "[dict get $r code] [dict get $r out] [dict get $r err]" "2 */app/boot.conf:1: boot is gui or text*"
+}
+
+}
