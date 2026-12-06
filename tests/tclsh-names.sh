@@ -25,6 +25,13 @@ check() {
 check "tclsh runs 9.1" "$(./tclsh t.tcl a 'b c')" "9.1 {a {b c}} hello 1 tclsh"
 check "tclsh9.1 runs 9.1" "$(./tclsh9.1 t.tcl)" "9.1 {} hello 1 tclsh9.1"
 check "tclsh8.6 runs 8.6" "$(./tclsh8.6 t.tcl x)" "8.6 x hello 1 tclsh8.6"
+cat > env.tcl <<'T'
+set env(ZTCL_T_NEW) new
+set env(HOME) /changed
+unset env(ZTCL_T_GONE)
+puts [exec sh -c {echo "${ZTCL_T_NEW:-unset} $HOME ${ZTCL_T_GONE:-unset}"}]
+T
+check "a write to env reaches exec" "$(ZTCL_T_GONE=here ./tclsh env.tcl)" "new /changed unset"
 check "the commands of stdin" "$(printf 'proc p {} {\n return 7\n}\nputs [p]\n' | ./tclsh8.6)" "7"
 # A script file with CR LF line ends, and the platform of the host.
 printf 'set x [list a \\\r\n b]\r\nputs [llength $x]\r\n' > crlf.tcl
