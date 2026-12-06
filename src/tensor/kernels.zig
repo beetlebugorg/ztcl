@@ -23,7 +23,8 @@
 //! - `tmatmul` is the transpose of a times b with no transposed copy: for
 //!   each row r it adds a[r, i] times row r of b to row i of the output,
 //!   so each element gets its products in rising order of r, the order of
-//!   `matmul` of the transposed matrix.
+//!   `matmul` of the transposed matrix. A part of the output rows can run
+//!   on each thread.
 //! - `ungather` adds the rows of g at their index in the order of the
 //!   index, and `adam` and `sgd` compute each element in f64 and round
 //!   each state to the dtype once.

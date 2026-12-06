@@ -1030,6 +1030,13 @@ fn binop(it: *Interp, op: k.BinOp, a: *const Tensor, b: *const Tensor, comptime 
         pa.d[0] = @intCast(a.count);
         pb = pa;
         po = pa;
+        const o = try newT(it, a.dtype, a.dims());
+        try charge(it, o.count, binWork(op));
+        if (o.count == 0) return o;
+        const job: FlatJob = .{ .a = a, .b = b, .o = o, .bin = op, .parts = flatParts(it, o.count, binWork(op)) };
+        pool.run(@intCast(job.parts), job.parts, &job, FlatJob.part);
+        o.plainNans();
+        return o;
     } else if (!broadcast(a.dims(), b.dims(), &pa, &pb, &po)) {
         return fail(it, "tensor: the shapes {{{s}}} and {{{s}}} do not broadcast", .{ try dimsText(it, a.dims()), try dimsText(it, b.dims()) });
     }
@@ -1044,6 +1051,49 @@ fn binop(it: *Interp, op: k.BinOp, a: *const Tensor, b: *const Tensor, comptime 
     }
     o.plainNans();
     return o;
+}
+
+/// The work of one thread part of a binary op of two tensors of one shape,
+/// or of a unary op: a run of the flat elements. Each element is computed
+/// on one thread by the kernel of the op, so the bits do not depend on the
+/// split.
+const FlatJob = struct {
+    a: *const Tensor,
+    b: ?*const Tensor,
+    o: *Tensor,
+    bin: k.BinOp = .add,
+    un: k.UnOp = .neg,
+    parts: usize,
+
+    fn part(ctx: *const anyopaque, i: usize) void {
+        const j: *const FlatJob = @ptrCast(@alignCast(ctx));
+        const n = j.o.count;
+        const per = std.mem.alignForward(usize, (n + j.parts - 1) / j.parts, 1024);
+        const e0 = @min(n, i * per);
+        const e1 = @min(n, e0 + per);
+        if (e0 == e1) return;
+        const len: u32 = @intCast(e1 - e0);
+        switch (j.a.dtype) {
+            inline else => |d| {
+                const T = comptime d.Elem();
+                if (j.b) |b| {
+                    k.binop(T, j.bin, P(T, j.a) + e0, P(T, b) + e0, P(T, j.o) + e0, 1, &.{len}, &.{len}, &.{len});
+                } else {
+                    _ = k.unop(T, j.un, P(T, j.a) + e0, P(T, j.o) + e0, len);
+                }
+            },
+        }
+    }
+};
+
+/// The count of thread parts of an op on n elements with `per` bytes of
+/// work each: one part for each 4 MB of work, with at least 64 K
+/// elements in each part.
+fn flatParts(it: *Interp, n: usize, per: usize) usize {
+    const most: usize = @max(1, it.tensor_threads);
+    if (most == 1) return 1;
+    const work = n *| per;
+    return std.math.clamp(@min(work / (thread_madds * 64), n / 65536), 1, most);
 }
 
 fn Bin(comptime op: k.BinOp, comptime who: []const u8) interp.NativeFn {
@@ -1067,8 +1117,9 @@ fn Un(comptime op: k.UnOp, comptime who: []const u8) interp.NativeFn {
             };
             const o = try newT(it, t.dtype, t.dims());
             try charge(it, t.count, unWork(op));
-            switch (t.dtype) {
-                inline else => |d| _ = k.unop(d.Elem(), op, P(d.Elem(), t), P(d.Elem(), o), t.count),
+            if (t.count > 0) {
+                const job: FlatJob = .{ .a = t, .b = null, .o = o, .un = op, .parts = flatParts(it, t.count, unWork(op)) };
+                pool.run(@intCast(job.parts), job.parts, &job, FlatJob.part);
             }
             o.plainNans();
             return ret(o);
@@ -1152,12 +1203,46 @@ fn cmdMatmul(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const o = try newT(it, a.dtype, &.{ n, kk });
     try charge(it, @as(usize, n) *| m *| kk, W.madd);
     try charge(it, o.count, W.copy);
-    if (o.count > 0) switch (a.dtype) {
-        inline else => |d| k.matmul(d.Elem(), P(d.Elem(), a), P(d.Elem(), b), P(d.Elem(), o), n, m, kk),
-    };
+    if (o.count > 0) {
+        const madds = @as(usize, n) *| m *| kk;
+        const job: RowJob = .{ .a = a, .b = b, .o = o, .rows = n, .parts = @min(partsOf(it, madds), n), .t = false };
+        pool.run(@intCast(job.parts), job.parts, &job, RowJob.part);
+    }
     o.plainNans();
     return ret(o);
 }
+
+/// The work of one thread part of `matmul` and `tmatmul`: the output rows
+/// i0..i1. Each output element is computed on one thread, in the order of
+/// the kernel, so the bits do not depend on the split.
+const RowJob = struct {
+    a: *const Tensor,
+    b: *const Tensor,
+    o: *Tensor,
+    rows: usize,
+    parts: usize,
+    t: bool,
+
+    fn part(ctx: *const anyopaque, i: usize) void {
+        const j: *const RowJob = @ptrCast(@alignCast(ctx));
+        const per = (j.rows + j.parts - 1) / j.parts;
+        const r0 = @min(j.rows, i * per);
+        const r1 = @min(j.rows, r0 + per);
+        if (r0 == r1) return;
+        switch (j.a.dtype) {
+            inline else => |d| {
+                const T = comptime d.Elem();
+                if (j.t) {
+                    k.tmatmul(T, P(T, j.a), P(T, j.b), P(T, j.o), j.a.shape[0], j.a.shape[1], j.b.shape[1], r0, r1);
+                } else {
+                    const m = j.a.shape[1];
+                    const kk = j.b.shape[1];
+                    k.matmul(T, P(T, j.a) + r0 * m, P(T, j.b), P(T, j.o) + r0 * kk, r1 - r0, m, kk);
+                }
+            },
+        }
+    }
+};
 
 /// tensor tmatmul A B: the transpose of A (n by m) times B (n by k), with
 /// the bits of `matmul [transpose A] B` and no transposed copy. It is the
@@ -1174,11 +1259,13 @@ fn cmdTmatmul(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const m = a.shape[1];
     const kk = b.shape[1];
     const o = try newT(it, a.dtype, &.{ m, kk });
-    try charge(it, @as(usize, n) *| m *| kk, W.madd);
+    const madds = @as(usize, n) *| m *| kk;
+    try charge(it, madds, W.madd);
     try charge(it, o.count, W.copy);
-    if (o.count > 0) switch (a.dtype) {
-        inline else => |d| k.tmatmul(d.Elem(), P(d.Elem(), a), P(d.Elem(), b), P(d.Elem(), o), n, m, kk, 0, m),
-    };
+    if (o.count > 0) {
+        const job: RowJob = .{ .a = a, .b = b, .o = o, .rows = m, .parts = @min(partsOf(it, madds), m), .t = true };
+        pool.run(@intCast(job.parts), job.parts, &job, RowJob.part);
+    }
     o.plainNans();
     return ret(o);
 }
