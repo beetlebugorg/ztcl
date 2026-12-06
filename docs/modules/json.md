@@ -4,6 +4,7 @@ ztcl has built-in modules under the namespace `ztcl`. A module loads with `packa
 
 `ztcl::json` reads and writes JSON (RFC 8259). The parser is a Zig implementation of the simdjson algorithm: a first pass finds the structural bytes 64 bytes at a time with vectors, and a second pass makes Tcl values from their positions. [References](../references/stdlib.md#json) lists the sources.
 
+<!-- run -->
 ```tcl
 package require ztcl::json
 set text {{"name": "ztcl", "tags": ["tcl", "zig"]}}

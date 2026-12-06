@@ -113,6 +113,7 @@ Thu Jan 01 00:00:00 GMT 1970
 
 `fib.tcl`:
 
+<!-- run -->
 ```tcl
 proc fib {n} {
     if {$n < 2} { return $n }

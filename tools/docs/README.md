@@ -56,6 +56,16 @@ zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/doc-examples.tcl 
 
 Not run here: a full run lasts several minutes. It prints one line for each failed example and the counts at the end.
 
+## mark-run.tcl
+
+Marks the `tcl` blocks of the docs that a reader can run in the page. It runs each block with no comment line before it two times in RUNNER, with no capability, and puts `<!-- run -->` before each block with the same output both times, some output, and no error. A block that catches the error of a missing command or a capability gets no mark. `-n` changes no file, and `-v` gives the reason for each block with no mark. Check the marked blocks in `ztcl.wasm` after a run: a block that works only in the runner gets `<!-- run: native -->`.
+
+```sh
+zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/mark-run.tcl ?-n? ?-v? RUNNER ?FILE ...?
+```
+
+Not run here: it changes the pages. A run on all pages lasts about a minute.
+
 ## cli-doc.tcl
 
 Writes `docs/cli.md`, the page of the `ztcl` program, from the help texts of the program. CI compares the output with the page.

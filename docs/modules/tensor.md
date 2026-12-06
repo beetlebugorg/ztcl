@@ -2,6 +2,7 @@
 
 `ztcl::tensor` has the commands on the tensor value of ztcl. A tensor is a typed buffer of numbers with a shape: the dtype is `f32`, `f64`, or `i32`, the shape has at most 8 dimensions, and the elements are in row-major order. A tensor is a kind of value of the interpreter, as a list is, so a command gets the buffer of its argument with no conversion.
 
+<!-- run -->
 ```tcl
 package require ztcl::tensor
 set a [ztcl::tensor of {{1 2 3} {4 5 6}}]
