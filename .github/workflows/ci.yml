@@ -214,31 +214,71 @@ jobs:
       # this group use: the restored cache of main also has each older
       # build (9 GB for native), and each job downloads the artifact. A
       # second pass of each build is a cache hit, and strace lists the
-      # files of .zig-cache that it opens: the manifests of h/ (opened by
-      # name from the folder h), the folders of o/ (also by name from the
-      # folder o), and the packages of p/.
-      # With no list, the artifact has the whole cache.
+      # files of .zig-cache that it opens. A check then runs each build
+      # with only these files in .zig-cache. A manifest with no output
+      # made run 47693592565 fail with "configuration failed:
+      # FileNotFound", so the check adds each file that the build did not
+      # find or made again. With no good list, the artifact has the whole
+      # cache.
       - name: Pack the Zig cache
         run: |
           set -o pipefail
           command -v strace > /dev/null || sudo apt-get install -y -qq strace > /dev/null || true
           list="$RUNNER_TEMP/used.txt"
+          IFS=';' read -ra builds <<< "$ARGS"
+          # The paths of .zig-cache in a strace log, one for each line. Zig
+          # opens a manifest of h/ and a folder of o/ by its bare hash from
+          # the folder h or o, so a bare hash gives both paths.
+          paths() {
+            grep -oE '"[^"]*"' "$1" | tr -d '"' | sed -E 's|^.*\.zig-cache/||' \
+              | sed -nE 's|^([bchopz]/[^/]+).*|\1|p; s|^([0-9a-f]{32})(/.*)?$|h/\1\no/\1|p'
+          }
+          # The paths of the list that exist in the full cache.
+          keep() {
+            sort -u "$1" | ( cd .zig-cache.full && while read -r f; do [ -n "$f" ] && [ -e "$f" ] && echo "$f"; done ) || true
+          }
           : > "$list"
+          ok=0
           if command -v strace > /dev/null; then
-            IFS=';' read -ra builds <<< "$ARGS"
             for a in "${builds[@]}"; do
               strace -f -qq -e trace=%file,%desc -o "$RUNNER_TEMP/st.txt" zig build $a -p "$RUNNER_TEMP/out" --summary none
-              grep -oE '"[^"]*"' "$RUNNER_TEMP/st.txt" | tr -d '"' | sed -E 's|^.*\.zig-cache/||' \
-                | sed -nE 's|^([ohpz]/[^/]+).*|\1|p; s|^([0-9a-f]{32}\.txt)$|h/\1|p; s|^([0-9a-f]{32})(/.*)?$|o/\1|p' >> "$list"
+              paths "$RUNNER_TEMP/st.txt" >> "$list"
             done
-            sort -u -o "$list" "$list"
-            ( cd .zig-cache && grep -vxF '' "$list" | while read -r f; do [ -e "$f" ] && echo "$f"; done ) > "$list.ok" || true
-            mv "$list.ok" "$list"
+            # The check: each build again with only the files of the list
+            # in .zig-cache, in the same folder, so that the cache keys do
+            # not change. A file that the build looks for, or makes again,
+            # and that the full cache has, goes in the list, and the check
+            # runs again. After 6 rounds the artifact has the whole cache.
+            mv .zig-cache .zig-cache.full
+            for round in 1 2 3 4 5 6; do
+              keep "$list" > "$list.ok"
+              mv "$list.ok" "$list"
+              rm -rf .zig-cache && mkdir .zig-cache
+              tar -C .zig-cache.full -cf - -T "$list" | tar -C .zig-cache -xf -
+              : > "$RUNNER_TEMP/more.txt"
+              good=1
+              for a in "${builds[@]}"; do
+                if ! strace -f -qq -e trace=%file,%desc -o "$RUNNER_TEMP/st.txt" zig build $a -p "$RUNNER_TEMP/out2" --summary none > "$RUNNER_TEMP/check.txt" 2>&1; then
+                  good=0
+                  tail -3 "$RUNNER_TEMP/check.txt"
+                fi
+                paths "$RUNNER_TEMP/st.txt" >> "$RUNNER_TEMP/more.txt"
+              done
+              # The files of the check that the list does not have: files
+              # that the build did not find, or made again.
+              keep "$RUNNER_TEMP/more.txt" | grep -vxF -f "$list" > "$RUNNER_TEMP/new.txt" || true
+              echo "Check $round: $(wc -l < "$list") paths, $(wc -l < "$RUNNER_TEMP/new.txt") more, build ok $good"
+              if [ "$good" = 1 ] && [ ! -s "$RUNNER_TEMP/new.txt" ]; then ok=1; break; fi
+              [ -s "$RUNNER_TEMP/new.txt" ] || break
+              cat "$RUNNER_TEMP/new.txt" >> "$list"
+            done
+            rm -rf .zig-cache && mv .zig-cache.full .zig-cache
           fi
-          if [ -s "$list" ]; then
+          if [ "$ok" = 1 ]; then
             echo "Pack $(wc -l < "$list") paths of .zig-cache of $(du -sh .zig-cache | cut -f1)"
             tar -C .zig-cache -cf - -T "$list" | zstd -T0 -3 -q > "$RUNNER_TEMP/zc.tar.zst"
           else
+            echo "::warning title=Pack::the check of the packed files failed: the artifact has the whole cache"
             tar -C .zig-cache -cf - . | zstd -T0 -3 -q > "$RUNNER_TEMP/zc.tar.zst"
           fi
           ls -l "$RUNNER_TEMP/zc.tar.zst"
