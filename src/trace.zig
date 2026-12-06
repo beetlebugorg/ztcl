@@ -373,21 +373,26 @@ pub fn unset(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!
     t.inner = .undef;
     drop(it, cell);
     gone.inner = .undef;
-    // The unset traces of each traced element run first, with the name of
-    // the element, then the traces of the array.
-    var seen: std.ArrayList([]const u8) = .empty;
-    for (gone.list.items) |tr| {
+    // The traces of the array run first, then the unset traces of each
+    // traced element, with the name of the element, as in Tcl. The
+    // elements go in the order of their first trace. The names come
+    // from a copy, as each run takes the traces of its element out of
+    // the list.
+    var names: std.ArrayList([]const u8) = .empty;
+    var k = gone.list.items.len;
+    while (k > 0) {
+        k -= 1;
+        const tr = gone.list.items[k];
         const e = tr.elem orelse continue;
         if (tr.ops & op_unset == 0) continue;
         var dup = false;
-        for (seen.items) |x| if (eql(x, e)) {
+        for (names.items) |x| if (eql(x, e)) {
             dup = true;
         };
-        if (dup) continue;
-        try seen.append(it.alloc(), e);
-        try fireElemUnset(it, &gone, name, e);
+        if (!dup) try names.append(it.alloc(), e);
     }
     _ = try fire(it, &gone, name, null, op_unset);
+    for (names.items) |e| try fireElemUnset(it, &gone, name, e);
     return existed;
 }
 

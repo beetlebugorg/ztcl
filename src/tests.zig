@@ -6473,3 +6473,19 @@ test "trace: a trace on an element makes the array, and unset runs the traces of
         got,
     );
 }
+
+test "trace: an unset of an array runs its own traces, then each traced element in the order of its traces (#244)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The order of tclsh 8.6.16 for x: the array, then a, b, and c.
+    const got = try it.str(try it.eval(
+        \\set r {}
+        \\proc t {args} {lappend ::r $args}
+        \\foreach e {a b c} {set x($e) 1; trace add variable x($e) unset t}
+        \\trace add variable x unset t
+        \\unset x
+        \\set r
+    ));
+    try std.testing.expectEqualStrings("{x {} unset} {x a unset} {x b unset} {x c unset}", got);
+}
