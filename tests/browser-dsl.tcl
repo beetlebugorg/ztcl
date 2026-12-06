@@ -99,6 +99,8 @@ try {
     # The time limit of a test: /slow answers after 500 ms.
     browser test "slow" -timeout 200 {page $base/slow {expect title Slow}}
     check timeout [string match {over the time limit of 200 ms*} [dict get [last] message]] [last]
+    # The time limit also cuts the wait for the answer of the server.
+    check timeout-navigate [expr {[dict get [last] ms] < 450}] [last]
 
     # page outside a test sets a variable of its caller.
     set title ""
@@ -128,6 +130,27 @@ try {
     set text [read $f]
     close $f
     check json [expr {[ztcl::json get $text fail] == 5 && [ztcl::json get $text tests 0 name] eq "save works"}] $text
+
+    # A pool of 2 that grows to 4 under 8 tests at once. A browser that
+    # starts while the tests run once made the run hang: an update in a
+    # test ran inside the wait of the handshake of the new browser. The
+    # check of the dev tool has its own time limit; this line names the
+    # cause of a hang.
+    browser pool stop
+    browser configure -poolsize 2 -poolmax 4
+    set watch [after 60000 {puts "check pool-grow 0 hang"}]
+    set r [browser parallel {
+        test g1 {page $base/ {expect title Home}}
+        test g2 {page $base/next {expect title Next}}
+        test g3 {page $base/ {expect title Home}}
+        test g4 {page $base/next {expect title Next}}
+        test g5 {page $base/ {expect title Home}}
+        test g6 {page $base/next {expect title Next}}
+        test g7 {page $base/ {expect title Home}}
+        test g8 {page $base/next {expect title Next}}
+    }]
+    after cancel $watch
+    check pool-grow [expr {$r eq {1 1 1 1 1 1 1 1}}] $r
 } finally {
     browser pool stop
 }

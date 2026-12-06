@@ -530,7 +530,7 @@ proc ::ztcl::browser::Drain {p} {
     variable page
     set target [Get $p]
     set d $page($p)
-    foreach e [ztcl::cdp events $target] {
+    foreach e [ztcl::cdp::Take $target] {
         lassign $e name params
         switch -- $name {
             Page.loadEventFired {dict incr d loads}
@@ -733,7 +733,7 @@ proc ::ztcl::browser::close {p} {
     set d $page($p)
     unset page($p)
     set tok [dict get $d tok]
-    catch {ztcl::cdp events [dict get $d target]}
+    catch {ztcl::cdp::Take [dict get $d target]}
     set ok [expr {![catch {Call $tok Target.disposeBrowserContext \
         [ztcl::json object browserContextId [Str [dict get $d ctx]]] 5000}]}]
     Release [dict get $d id] $ok
@@ -747,11 +747,20 @@ proc ::ztcl::browser::goto {p url args} {
     set target [Get $p]
     Drain $p
     set n [dict get $page($p) loads]
-    set r [Call $target Page.navigate [ztcl::json object url [Str $url]]]
+    set end [expr {[clock milliseconds] + $ms}]
+    # Page.navigate answers when the server answers, so the time limit
+    # covers it too.
+    if {[catch {Call $target Page.navigate [ztcl::json object url [Str $url]] [expr {max(1, $ms)}]} r o]} {
+        if {[dict get $o -errorcode] eq {ZTCL CDP TIMEOUT}} {
+            # Stop the load, so that the page answers Fail at once.
+            catch {Call $target Page.stopLoading {{}} 1000}
+            Fail $p "goto \"$url\"" $ms ""
+        }
+        return -options $o $r
+    }
     if {[dict exists $r errorText] && [dict get $r errorText] ne ""} {
         return -code error -errorcode {ZTCL BROWSER NAVIGATE} "$url: [dict get $r errorText]"
     }
-    set end [expr {[clock milliseconds] + $ms}]
     set session [lindex [split $target /] 1]
     set tok [lindex [split $target /] 0]
     while 1 {

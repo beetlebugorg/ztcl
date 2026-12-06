@@ -238,6 +238,12 @@ proc ::ztcl::websocket::Options {args defaults} {
     return $opts
 }
 
+# The readable handler of Head: one call for each fileevent.
+proc ::ztcl::websocket::Ready {sock} {
+    fileevent $sock readable {}
+    set ::ztcl::websocket::wait($sock) 1
+}
+
 # Reads the header lines of a handshake, up to the empty line, from a
 # blocking socket, with a timeout in milliseconds. Gives the first line
 # and a dict of the headers, with lower case names.
@@ -251,10 +257,13 @@ proc ::ztcl::websocket::Head {sock timeout what} {
             if {[eof $sock]} {return -code error -errorcode {ZTCL WEBSOCKET HANDSHAKE} "$what: the connection ended"}
             if {[clock milliseconds] > $end} {return -code error -errorcode {ZTCL WEBSOCKET TIMEOUT} "$what: no answer in $timeout ms"}
             # Wait in the event loop, so that a server in the same
-            # interpreter can answer.
+            # interpreter can answer. The handler removes itself: the
+            # socket stays readable until this loop reads it, so a
+            # handler that stays makes an update above this vwait (a
+            # coroutine that runs in this event loop) run forever.
             variable wait
             set wait($sock) 0
-            fileevent $sock readable [list set ::ztcl::websocket::wait($sock) 1]
+            fileevent $sock readable [list ::ztcl::websocket::Ready $sock]
             set id [after 50 [list set ::ztcl::websocket::wait($sock) 2]]
             vwait ::ztcl::websocket::wait($sock)
             after cancel $id

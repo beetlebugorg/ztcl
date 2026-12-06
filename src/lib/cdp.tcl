@@ -198,9 +198,17 @@ proc ::ztcl::cdp::wait {target event args} {
 # Takes each event of the queue whose name matches PATTERN (glob, the
 # default is *), and gives a list of {NAME PARAMS}.
 proc ::ztcl::cdp::events {target {pattern *}} {
+    update
+    Take $target $pattern
+}
+
+# ::ztcl::cdp::Take TARGET ?PATTERN?
+# events with no update. ztcl::browser calls it in a coroutine: an
+# update there runs the event loop inside a wait of another coroutine,
+# and a busy handler of that wait can keep the update from its end.
+proc ::ztcl::cdp::Take {target {pattern *}} {
     lassign [Split $target] tok session
     upvar #0 $tok b
-    update
     set out {}
     set keep {}
     if {[info exists b(e,$session)]} {
