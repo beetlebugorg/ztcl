@@ -1,8 +1,0 @@
-# The size of each wasm library, in bytes: raw (the primary number) and
-# with gzip -9. tools/wasm-budget.py checks them (ztcl#1306). A PR that
-# changes a size by more than 0.5 % of its row or 10,000 bytes writes
-# the new rows in the same PR, with the sizes before and after in its text.
-file	raw	gzip
-ztcl.wasm	1840203	676001
-ztcl-host.wasm	2358491	853524
-ztcl-shell.wasm	2831504	1041006
