@@ -1,0 +1,1 @@
+- **The threads of the WebAssembly build no longer trap with "memory access out of bounds" in Node.js 24** (#1811). A thread that gets a block on a page that another thread added now updates the memory size of its instance first. Node.js 24 checked `memory.copy` and `memory.fill` against the old size.
