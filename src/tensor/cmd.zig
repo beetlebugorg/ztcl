@@ -144,6 +144,8 @@ const subs = [_]Sub{
     .{ .name = "scatter", .f = cmdScatter },
     .{ .name = "window", .f = cmdWindow },
     .{ .name = "unwindow", .f = cmdUnwindow },
+    .{ .name = "adam", .f = cmdAdam },
+    .{ .name = "sgd", .f = cmdSgd },
     .{ .name = "attention", .f = cmdAttention },
     .{ .name = "rmsnorm", .f = cmdRmsnorm },
     .{ .name = "layernorm", .f = cmdLayernorm },
@@ -1709,6 +1711,93 @@ fn cmdUnwindow(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     o.plainNans();
     return ret(o);
+}
+
+/// The options -NAME VALUE of `adam` and `sgd`, from argv[first..].
+fn optNumbers(it: *Interp, argv: []const Value, first: usize, names: []const []const u8, vals: []f64, comptime who: []const u8) Error!void {
+    if ((argv.len - first) % 2 != 0) return fail(it, "tensor " ++ who ++ ": the option \"{s}\" has no value", .{try it.str(argv[argv.len - 1])});
+    var i = first;
+    while (i < argv.len) : (i += 2) {
+        const o = try it.str(argv[i]);
+        for (names, 0..) |nm, j| {
+            if (o.len > 1 and o[0] == '-' and eql(o[1..], nm)) {
+                vals[j] = try number(it, argv[i + 1]);
+                break;
+            }
+        } else return fail(it, "tensor " ++ who ++ ": unknown option \"{s}\"", .{o});
+    }
+}
+
+fn sameAs(it: *Interp, p: *const Tensor, ts: []const *const Tensor, comptime who: []const u8) Error!void {
+    if (p.dtype == .i32) return fail(it, "tensor " ++ who ++ ": the operation needs a float dtype", .{});
+    for (ts) |t| {
+        if (t.dtype != p.dtype or !std.mem.eql(u32, t.dims(), p.dims())) return fail(it, "tensor " ++ who ++ ": the tensors differ in dtype or shape", .{});
+    }
+}
+
+fn list3(it: *Interp, ts: []const *Tensor) Error!Value {
+    const l = try value.allocList(it.alloc(), ts.len);
+    for (l.obj.buf, ts) |*o, t| o.* = ret(t);
+    return .{ .list = l };
+}
+
+/// tensor adam P G M V STEP ?-lr LR? ?-beta1 B1? ?-beta2 B2? ?-eps EPS?
+/// ?-decay WD?: one step of Adam (AdamW with -decay) on the parameter P
+/// with the gradient G and the moments M and V. Gives {P M V}.
+fn cmdAdam(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len < 6) return it.wrongArgs("ztcl::tensor adam p g m v step ?-lr lr? ?-beta1 b1? ?-beta2 b2? ?-eps eps? ?-decay wd?");
+    const p = try tensorOf(it, argv[1]);
+    const g = try tensorOf(it, argv[2]);
+    const m = try tensorOf(it, argv[3]);
+    const v = try tensorOf(it, argv[4]);
+    const step = try it.int(argv[5]);
+    if (step < 1) return fail(it, "tensor adam: the step {d} is below 1", .{step});
+    var o = [_]f64{ 0.001, 0.9, 0.999, 1e-8, 0 };
+    try optNumbers(it, argv, 6, &.{ "lr", "beta1", "beta2", "eps", "decay" }, &o, "adam");
+    try sameAs(it, p, &.{ g, m, v }, "adam");
+    const t: f64 = @floatFromInt(step);
+    const c1 = 1.0 / (1.0 - std.math.pow(f64, o[1], t));
+    const c2 = 1.0 / (1.0 - std.math.pow(f64, o[2], t));
+    const po = try newT(it, p.dtype, p.dims());
+    const mo = try newT(it, p.dtype, p.dims());
+    const vo = try newT(it, p.dtype, p.dims());
+    try charge(it, p.count, 10 * W.cheap + W.div);
+    switch (p.dtype) {
+        inline .f32, .f64 => |d| {
+            const T = comptime d.Elem();
+            k.adam(T, P(T, p), P(T, g), P(T, m), P(T, v), P(T, po), P(T, mo), P(T, vo), p.count, o[0], o[1], o[2], o[3], o[4], c1, c2);
+        },
+        .i32 => unreachable,
+    }
+    po.plainNans();
+    mo.plainNans();
+    vo.plainNans();
+    return list3(it, &.{ po, mo, vo });
+}
+
+/// tensor sgd P G M ?-lr LR? ?-momentum MU? ?-decay WD? ?-nesterov 0|1?:
+/// one step of SGD with momentum. Gives {P M}.
+fn cmdSgd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len < 4) return it.wrongArgs("ztcl::tensor sgd p g m ?-lr lr? ?-momentum mu? ?-decay wd? ?-nesterov bool?");
+    const p = try tensorOf(it, argv[1]);
+    const g = try tensorOf(it, argv[2]);
+    const m = try tensorOf(it, argv[3]);
+    var o = [_]f64{ 0.01, 0, 0, 0 };
+    try optNumbers(it, argv, 4, &.{ "lr", "momentum", "decay", "nesterov" }, &o, "sgd");
+    try sameAs(it, p, &.{ g, m }, "sgd");
+    const po = try newT(it, p.dtype, p.dims());
+    const mo = try newT(it, p.dtype, p.dims());
+    try charge(it, p.count, 6 * W.cheap);
+    switch (p.dtype) {
+        inline .f32, .f64 => |d| {
+            const T = comptime d.Elem();
+            k.sgd(T, P(T, p), P(T, g), P(T, m), P(T, po), P(T, mo), p.count, o[0], o[1], o[2], o[3] != 0);
+        },
+        .i32 => unreachable,
+    }
+    po.plainNans();
+    mo.plainNans();
+    return list3(it, &.{ po, mo });
 }
 
 fn cmdOnehot(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {

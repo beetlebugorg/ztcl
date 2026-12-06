@@ -1,4 +1,5 @@
-# The tape of reverse-mode autograd of ztcl::tensor. The
+# The training commands of ztcl::tensor: the tape of reverse-mode
+# autograd, the optimizers, the gradient clip, and the seeded init. The
 # module script of src/tensor/cmd.zig adds this file after the native
 # commands.
 #
@@ -12,7 +13,11 @@
 # adds and the bits do not depend on the build. A node that two ops read
 # gets the sum of the two parts in the order of the nodes, from the
 # last.
-
+#
+# The optimizers. `optimizer` makes a dict with the kind, the options,
+# the step, and the state of each parameter. `update` steps each tensor
+# of a dict of parameters, in the order of the dict, with the native
+# kernels `adam` and `sgd`.
 #
 # SPDX-License-Identifier: BSD-2-Clause
 
@@ -24,7 +29,7 @@ namespace eval ::ztcl::tensor::tape {
         param const value grad grads params backward size destroy
         add sub mul div neg matmul linear tmatmul relu tanh sigmoid gelu
         exp log sqrt square sum mean reshape transpose rows concat gather
-        window pick softmax logsoftmax layernorm l2norm cosine xent
+        window pick softmax logsoftmax layernorm l2norm cosine xent infonce mse
     }
 }
 
@@ -504,11 +509,15 @@ proc ::ztcl::tensor::tape::b_l2norm {T i g} {
 }
 
 # cosine A B: the cosine of each pair of rows, a tensor of one less
-# axis.
+# axis. mse A B: the mean of the squares of A - B.
 proc ::ztcl::tensor::tape::m_cosine {T a b} {
     set ua [m_l2norm $T $a]
     set ub [m_l2norm $T $b]
     m_sum $T [m_mul $T $ua $ub] -axis [lastAxis [v $T $a]]
+}
+
+proc ::ztcl::tensor::tape::m_mse {T a b} {
+    m_mean $T [m_square $T [m_sub $T $a $b]]
 }
 
 # xent Z LABELS ?-weights W?: the cross-entropy of the softmax of each
@@ -547,4 +556,140 @@ proc ::ztcl::tensor::tape::b_xent {T i g} {
     set gz [sub [exp $lsm] [onehot $labels $c [dtype $lsm]]]
     set s [mul [reshape $w [list $n 1]] [div $g $ws]]
     acc $T [lindex $A($i) 0] [mul $gz $s]
+}
+
+# infonce Q K ?-tau T?: the contrastive loss with in-batch negatives.
+# Row i of Q and row i of K are a pair, and each other row of K is a
+# negative of row i of Q: the cross-entropy of the rows of Q K^T / tau
+# with the labels 0..n-1.
+proc ::ztcl::tensor::tape::m_infonce {T q k args} {
+    set tau 0.07
+    foreach {o val} $args {
+        if {$o ne "-tau"} {
+            return -code error -errorcode {ZTCL TENSOR} "tape infonce: unknown option \"$o\": must be -tau"
+        }
+        set tau $val
+    }
+    set s [m_linear $T $q $k]
+    set s [m_mul $T $s [m_const $T [expr {1.0 / $tau}]]]
+    set n [lindex [shp $T $q] 0]
+    m_xent $T $s [arange $n i32]
+}
+
+# ---- Optimizers ----
+
+# optimizer KIND ?OPTION VALUE ...?: the state of an optimizer, as a
+# dict. KIND is sgd, adam, or adamw.
+proc ::ztcl::tensor::optimizer {kind args} {
+    switch -- $kind {
+        sgd { set o {-lr 0.01 -momentum 0.0 -decay 0.0 -nesterov 0 -clip 0} }
+        adam { set o {-lr 0.001 -beta1 0.9 -beta2 0.999 -eps 1e-8 -decay 0.0 -clip 0} }
+        adamw { set o {-lr 0.001 -beta1 0.9 -beta2 0.999 -eps 1e-8 -decay 0.01 -clip 0} }
+        default {
+            return -code error -errorcode {ZTCL TENSOR} "tensor optimizer: unknown kind \"$kind\": must be adam, adamw, or sgd"
+        }
+    }
+    if {[llength $args] % 2} {
+        return -code error -errorcode {ZTCL TENSOR} "tensor optimizer: the option \"[lindex $args end]\" has no value"
+    }
+    foreach {k val} $args {
+        if {![dict exists $o $k]} {
+            return -code error -errorcode {ZTCL TENSOR} "tensor optimizer: unknown option \"$k\" of $kind: must be [join [dict keys $o] {, }]"
+        }
+        if {![string is double -strict $val]} {
+            return -code error -errorcode {ZTCL TENSOR} "tensor optimizer: the option $k needs a number, not \"$val\""
+        }
+        dict set o $k $val
+    }
+    dict create kind $kind opts $o step 0 state {}
+}
+
+# update OPT PARAMS GRADS: one step of the optimizer on each tensor of
+# the dict PARAMS, with its gradient in the dict GRADS. Gives the list
+# {OPT PARAMS} with the new state and the new values. A parameter with
+# no gradient stays as it is.
+proc ::ztcl::tensor::update {opt params grads} {
+    set o [dict get $opt opts]
+    set kind [dict get $opt kind]
+    set step [expr {[dict get $opt step] + 1}]
+    set st [dict get $opt state]
+    if {[dict get $o -clip] > 0} {
+        set grads [lindex [clip $grads [dict get $o -clip]] 0]
+    }
+    set out [dict create]
+    dict for {name p} $params {
+        if {![dict exists $grads $name]} {
+            dict set out $name $p
+            continue
+        }
+        set g [dict get $grads $name]
+        if {$kind eq "sgd"} {
+            set m [expr {[dict exists $st $name] ? [lindex [dict get $st $name] 0] : [zeros [shape $p] [dtype $p]]}]
+            lassign [sgd $p $g $m -lr [dict get $o -lr] -momentum [dict get $o -momentum] \
+                -decay [dict get $o -decay] -nesterov [dict get $o -nesterov]] p m
+            dict set st $name [list $m]
+        } else {
+            if {[dict exists $st $name]} {
+                lassign [dict get $st $name] m v
+            } else {
+                set m [zeros [shape $p] [dtype $p]]
+                set v $m
+            }
+            set decay [dict get $o -decay]
+            set opts [list -lr [dict get $o -lr] -beta1 [dict get $o -beta1] -beta2 [dict get $o -beta2] -eps [dict get $o -eps]]
+            if {$kind eq "adamw"} { lappend opts -decay $decay } elseif {$decay != 0} { set g [add $g [mul $p $decay]] }
+            lassign [adam $p $g $m $v $step {*}$opts] p m v
+            dict set st $name [list $m $v]
+        }
+        dict set out $name $p
+    }
+    dict set opt step $step
+    dict set opt state $st
+    list $opt $out
+}
+
+# clip GRADS MAXNORM: the dict GRADS times min(1, MAXNORM / norm), with
+# norm the L2 norm of all its tensors: the sum of the squares of each
+# tensor in order, then the sum of the tensors in the order of the dict.
+# Gives the list {GRADS NORM}.
+proc ::ztcl::tensor::clip {grads maxnorm} {
+    set s 0.0
+    dict for {k g} $grads { set s [expr {$s + [item [sum [square $g]]]}] }
+    set norm [expr {sqrt($s)}]
+    if {$norm > $maxnorm && $norm > 0} {
+        set f [expr {double($maxnorm) / $norm}]
+        set grads [dict map {k g} $grads { mul $g $f }]
+    }
+    list $grads $norm
+}
+
+# init KIND SHAPE ?-seed N? ?-dtype DTYPE? ?-fanin N? ?-fanout N?: the
+# start values of a weight. he: normal with std sqrt(2 / fanin). glorot:
+# uniform in +-sqrt(6 / (fanin + fanout)). normal: normal with -std
+# (0.02 by default). The fanin is the first axis of SHAPE and the fanout
+# the last, the layout of `matmul X W`.
+proc ::ztcl::tensor::init {kind shape args} {
+    set o [dict create -seed 0 -dtype f32 -fanin [lindex $shape 0] -fanout [lindex $shape end] -std 0.02]
+    if {[llength $args] % 2} {
+        return -code error -errorcode {ZTCL TENSOR} "tensor init: the option \"[lindex $args end]\" has no value"
+    }
+    foreach {k val} $args {
+        if {![dict exists $o $k]} {
+            return -code error -errorcode {ZTCL TENSOR} "tensor init: unknown option \"$k\": must be -dtype, -fanin, -fanout, -seed, or -std"
+        }
+        dict set o $k $val
+    }
+    set seed [dict get $o -seed]
+    set dt [dict get $o -dtype]
+    switch -- $kind {
+        he { return [randn $shape -seed $seed -dtype $dt -std [expr {sqrt(2.0 / max(1, [dict get $o -fanin]))}]] }
+        glorot {
+            set a [expr {sqrt(6.0 / max(1, [dict get $o -fanin] + [dict get $o -fanout]))}]
+            return [rand $shape -seed $seed -dtype $dt -lo [expr {-$a}] -hi $a]
+        }
+        normal { return [randn $shape -seed $seed -dtype $dt -std [dict get $o -std]] }
+        default {
+            return -code error -errorcode {ZTCL TENSOR} "tensor init: unknown kind \"$kind\": must be glorot, he, or normal"
+        }
+    }
 }

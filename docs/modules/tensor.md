@@ -81,6 +81,12 @@ ztcl::tensor axpby A X B Y
 ztcl::tensor map ?-interp|-compiled? ?-dtype DTYPE? PARAMS EXPR ?ARG ...?
 ztcl::tensor kernel NAME PARAMS EXPR ?OPTION ...?
 ztcl::tensor tape
+ztcl::tensor adam P G M V STEP ?-lr LR? ?-beta1 B1? ?-beta2 B2? ?-eps EPS? ?-decay WD?
+ztcl::tensor sgd P G M ?-lr LR? ?-momentum MU? ?-decay WD? ?-nesterov BOOL?
+ztcl::tensor optimizer KIND ?OPTION VALUE ...?
+ztcl::tensor update OPT PARAMS GRADS
+ztcl::tensor clip GRADS MAXNORM
+ztcl::tensor init KIND SHAPE ?-seed N? ?-dtype DTYPE? ?-fanin N? ?-fanout N? ?-std S?
 ```
 
 The [command reference](../reference/ztcl-tensor.tcl) has each subcommand with its examples and errors.
@@ -140,23 +146,26 @@ package require ztcl::tensor
 namespace path ::ztcl::tensor
 set x [randn {64 8} -seed 1]
 set y [argmax [matmul $x [randn {8 3} -seed 9]] -axis 1]
-set p [dict create w1 [randn {8 16} -seed 2 -std 0.3] b1 [zeros 16] w2 [randn {16 3} -seed 3 -std 0.3]]
+set p [dict create w1 [init he {8 16} -seed 2] b1 [zeros 16] w2 [init he {16 3} -seed 3]]
+set opt [optimizer adamw -lr 0.01 -clip 1.0]
 for {set step 0} {$step < 100} {incr step} {
     set t [tape]
     set n [$t params $p]
     set h [$t relu [$t add [$t matmul [$t const $x] [dict get $n w1]] [dict get $n b1]]]
     set loss [$t xent [$t matmul $h [dict get $n w2]] $y]
     $t backward $loss
-    dict for {k i} $n { dict set p $k [sub [dict get $p $k] [mul [$t grad $i] 0.1]] }
+    lassign [update $opt $p [$t grads $n]] opt p
     $t destroy
 }
 ```
 
 - **The tape.** `tape` gives a command. `$t param` and `$t const` make the leaf nodes, and each op of the tape (`$t matmul`, `$t relu`, `$t xent`, ...) records a node. `$t backward LOSS` walks the nodes from the last to the first. The [reference](../reference/ztcl-tensor.tcl) lists the ops.
-- **The losses.** `xent` is the cross-entropy of the softmax of each row, in one node, with optional weights for each row (for example a mask). `cosine` is the cosine of each pair of rows.
+- **The losses.** `xent` is the cross-entropy of the softmax of each row, in one node, with optional weights for each row (for example a mask). `infonce` is the contrastive loss with in-batch negatives. `mse` is the mean square error, and `cosine` the cosine of each pair of rows.
+- **The optimizers.** `optimizer` makes the state of SGD with momentum, Adam, or AdamW, and `update` steps a dict of parameters. `adam` and `sgd` are the native kernels of one tensor, and `clip` scales a dict of gradients to a largest norm.
 - **A convolution.** `window` puts each run of W rows side by side, so a convolution over the rows of a sequence is one `matmul`. Its gradient is `unwindow`.
-- **An embedding.** `$t gather` takes rows of a table, and its gradient is `ungather`: the sum of the gradient rows at their index. To step only the rows of a batch, gather the rows of the batch as a param, step them, and write them back with `scatter`.
-- **The bits.** Each gradient comes from the tensor commands in one order: a rule adds the gradient of each input in the order of the inputs, and a node that two ops read adds the two parts in the order of the nodes. So two runs of a training script give the same bits, in each build and with each count of threads, and a native build and the WebAssembly build give the same bits.
+- **An embedding.** `$t gather` takes rows of a table, and its gradient is `ungather`: the sum of the gradient rows at their index. To step only the rows of a batch, gather the rows of the batch as a param, step them with `adam`, and write them back with `scatter`.
+- **The start values.** `init` makes the weights of He or Glorot, or a normal of a given deviation, from a seed.
+- **The bits.** Each gradient comes from the tensor commands in one order: a rule adds the gradient of each input in the order of the inputs, and a node that two ops read adds the two parts in the order of the nodes. The optimizers compute each element in f64 and round once. So two runs of a training script give the same bits, in each build and with each count of threads, and a native build and the WebAssembly build give the same bits.
 - **The limits.** Each op of the tape is a tensor command, so it charges the compute limit, and the tape holds its values in the heap of the interpreter, so the memory limit counts them. Destroy each tape after its step.
 
 ## The compute cost
