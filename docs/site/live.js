@@ -35,6 +35,11 @@
 // page drops its scripts, event handlers, and links, and each PDF in a
 // viewer, with a link to open it in a tab and a link to download it.
 //
+// A block after `<!-- session -->` (data-session on the figure) runs
+// after the session blocks before it on the page, in one interpreter,
+// as the Learn course does. `<!-- session: SETUP -->` gives a line of
+// Tcl (data-setup) that runs before the block and does not show.
+//
 // An example whose first line is a comment about the compute limit
 // ("# ... compute limit ...") gets a meter in its bar: a box with the
 // limit, which the reader can change, and a gauge of the compute units
@@ -393,6 +398,19 @@ class Example {
       }
     };
     this.stop.disabled = false;
+    // A session block runs after the session blocks before it on the
+    // page, with their code of now, in the same interpreter. Their
+    // output does not show.
+    if (this.fig.dataset.session) {
+      for (const e of examples) {
+        if (e === this) break;
+        if (!e.fig.dataset.session) continue;
+        if (e.fig.dataset.setup) await tcl.eval(e.fig.dataset.setup);
+        await tcl.eval(e.ta.value);
+      }
+      if (this.fig.dataset.setup) await tcl.eval(this.fig.dataset.setup);
+      text = "";
+    }
     const term = this.screen && !this.screen.hidden;
     if (term) await tcl.eval(TERM_TRACE);
     if (meter) await tcl.eval(METER_TCL);

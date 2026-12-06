@@ -17,6 +17,13 @@
 # this tool starts, and after RUNNER, for the examples that
 # tools/refdoc.tcl starts.
 #
+# The blocks of `<!-- session -->` of a page run in order, as one
+# script: each block gets the procs and the variables of the session
+# blocks before it, and `<!-- session: SETUP -->` runs the line SETUP
+# before its block. The ```text block after a session block is the
+# output of that block alone. The site does the same in the page
+# (docs/site/live.js).
+#
 # An example is a ```tcl block that follows a line `<!-- run -->` or
 # `<!-- run: FLAGS -->`. The script runs each example in its own runner
 # process, with the FLAGS before the script, in a new empty folder. When
@@ -192,6 +199,62 @@ proc docex::run_text {runner flags script_text page_text {extra {}}} {
     file delete -force $cwd
     file delete $script
     return $r
+}
+
+# Runs the session blocks of a page (`<!-- session -->` or
+# `<!-- session: SETUP -->`) in order, as one script that grows by one
+# block at each step: the setup line, then the block. The output of a
+# block is the output of its step less the output of the step before.
+# Gives {count fail}.
+proc docex::session {runner page text} {
+    set count 0
+    set fail 0
+    set prefix ""
+    set before ""
+    set pos 0
+    while {[set at [string first "<!-- session" $text $pos]] >= 0} {
+        set pos [expr {$at + 1}]
+        set c [comment $text $at session]
+        if {![llength $c]} continue
+        set block [fence $text [lindex $c 1] tcl]
+        if {![llength $block]} continue
+        lassign $block body next
+        set has_want 0
+        set want ""
+        foreach skip {0 1} {
+            if {$skip && ![has $text $next \n]} break
+            set t [fence $text [expr {$next + $skip}] text]
+            if {[llength $t]} {
+                set has_want 1
+                set want [lindex $t 0]
+                set next [lindex $t 1]
+                break
+            }
+        }
+        set pos $next
+        incr count
+        set line [line_of $text $at]
+        set setup [expr {[lindex $c 0] eq "-none-" ? "" : "[lindex $c 0]\n"}]
+        set script $prefix$setup$body
+        set r [run_text $runner {} $script $text]
+        set out [dict get $r stdout]
+        if {[dict get $r code] != 0} {
+            puts "FAIL $page:$line: session: exit [dict get $r code]: [string trim [dict get $r stderr]] [string trim $out]"
+            return [list $count 1]
+        }
+        if {[string range $out 0 [string length $before]-1] ne $before} {
+            puts "FAIL $page:$line: session: the output of the blocks before it changed"
+            return [list $count 1]
+        }
+        set mine [string range $out [string length $before] end]
+        if {$has_want && $mine ne $want} {
+            puts "FAIL $page:$line: session: output\n${mine}want\n$want"
+            set fail 1
+        }
+        set prefix $script
+        set before $out
+    }
+    return [list $count $fail]
 }
 
 # The steps of a page in order: a list of {start code} for a code box
@@ -465,6 +528,13 @@ proc docex::main {argv} {
                 set fail 1
             }
         }
+    }
+    foreach page $pages {
+        set text [string map [list \r\n \n] [reference::readfile $page]]
+        if {[string first "<!-- session" $text] < 0 || ![mine]} continue
+        lassign [session $runner $page $text] n bad
+        incr count $n
+        if {$bad} { set fail 1 }
     }
     puts "$count examples, [expr {$fail ? "a failure" : "all pass"}]"
     return $fail
