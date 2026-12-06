@@ -1,0 +1,1 @@
+- **WebSocket and Chrome DevTools packages** (#1676): `ztcl::websocket` is a WebSocket client and server (RFC 6455) with text and binary messages, ping, fragments, and limits. `ztcl::cdp` drives a headless Chrome or Chromium with the Chrome DevTools Protocol. `ztcl::crypto hash` and `hmac` give MD5 and SHA-1, which the handshake of a WebSocket needs.

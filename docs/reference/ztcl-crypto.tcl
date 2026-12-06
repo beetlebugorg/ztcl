@@ -123,7 +123,8 @@ command ztcl::crypto {
         see {{ztcl::crypto hmac} binary}
         argument ALGORITHM {
             type string
-            summary {`md5`, `sha1`, `sha256`, `sha384`, or `sha512`. MD5 and SHA-1 are for formats that name them, such as the handshake of a WebSocket: they are not safe against an attacker.}
+            summary {The name of the algorithm: `md5`, `sha1`, `sha256`, `sha384`, or `sha512`.}
+            description {MD5 and SHA-1 are for formats that name them, such as the handshake of a WebSocket. They are not safe against an attacker.}
         }
         argument DATA {
             type bytes
@@ -144,7 +145,8 @@ command ztcl::crypto {
         see {{ztcl::crypto hash}}
         argument ALGORITHM {
             type string
-            summary {`md5`, `sha1`, `sha256`, `sha384`, or `sha512`. MD5 and SHA-1 are for formats that name them, such as the handshake of a WebSocket: they are not safe against an attacker.}
+            summary {The name of the algorithm: `md5`, `sha1`, `sha256`, `sha384`, or `sha512`.}
+            description {MD5 and SHA-1 are for formats that name them, such as the handshake of a WebSocket. They are not safe against an attacker.}
         }
         argument KEY {
             type bytes
