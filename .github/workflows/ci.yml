@@ -68,6 +68,7 @@ jobs:
       markdown: ${{ steps.p.outputs.markdown }}
       native: ${{ steps.p.outputs.native }}
       site: ${{ steps.p.outputs.site }}
+      pages: ${{ steps.p.outputs.pages }}
       sqlite: ${{ steps.p.outputs.sqlite }}
       suite: ${{ steps.p.outputs.suite }}
       test: ${{ steps.p.outputs.test }}
@@ -95,6 +96,7 @@ jobs:
       cfg_doc_examples: ${{ steps.p.outputs.cfg_doc_examples }}
       cfg_docs: ${{ steps.p.outputs.cfg_docs }}
       cfg_site: ${{ steps.p.outputs.cfg_site }}
+      cfg_site_chrome: ${{ steps.p.outputs.cfg_site_chrome }}
       cfg_cext: ${{ steps.p.outputs.cfg_cext }}
       cfg_cext_macos: ${{ steps.p.outputs.cfg_cext_macos }}
       cfg_cext_wasm: ${{ steps.p.outputs.cfg_cext_wasm }}
@@ -740,16 +742,68 @@ jobs:
       - run: zig-out/bin/ztcl --allow file,channels --tclsh tools/doc-style.tcl
       # The site, with Flight Manual at the commit of tools/docs/site.tcl.
       - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl site
-      # Each live example of the site runs in Chrome, and the files of
-      # the examples of ztcl::typeset and ztcl::pdf show in the page.
-      - run: zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs/docs-live.tcl site /usr/bin/google-chrome
-      # The contrast, the names of the controls, the language, and the
-      # alt texts of each page, in the light and the dark theme.
-      - run: zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/site-a11y.tcl site /usr/bin/google-chrome
-        timeout-minutes: 20
       - run: ./dev check run -strict targets
       # No page shows a comment line of the Markdown as text.
       - run: zig-out/bin/ztcl --allow file,channels,exec,env,socket,package,clock,event --tclsh tests/site.tcl site
+
+  # The checks of the site in Chrome, in shards that run at the same
+  # time: the live examples of the pages (live, tools/docs/docs-live.tcl)
+  # and the accessibility (a11y, tools/site-a11y.tcl). Shard K of N takes
+  # each Nth page. They run for a change of the pages, the site, or web/
+  # (the key pages), and in the full run, not for each change of the
+  # runner: the job site builds the site and checks its links.
+  site-chrome:
+    name: Site in Chrome (${{ matrix.check }} ${{ matrix.shard }}/${{ matrix.of }})
+    needs: [plan, build-linux-native, build-linux-wasm]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.full == 'true' || needs.plan.outputs.pages == 'true') }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {check: live, shard: 0, of: 3}
+          - {check: live, shard: 1, of: 3}
+          - {check: live, shard: 2, of: 3}
+          - {check: a11y, shard: 0, of: 2}
+          - {check: a11y, shard: 1, of: 2}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: ./.github/actions/use-build
+        with:
+          version: ${{ env.ZIG_VERSION }}
+          configs: ${{ needs.plan.outputs.cfg_site_chrome }}
+      - run: zig build install wasm wasm-threads wasm-shell wasm-host
+      - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl site
+      - name: The pages of the shard
+        env:
+          CHECK: ${{ matrix.check }}
+          SHARD: ${{ matrix.shard }}
+          OF: ${{ matrix.of }}
+        run: |
+          # live: the pages with a live example; a11y: each page.
+          cd site
+          if [ "$CHECK" = live ]; then
+            find . -mindepth 2 -name index.html -exec grep -l 'class="live-demo"' {} +
+          else
+            find . -name index.html
+          fi | sed -e 's|^\./||' -e 's|/\?index\.html$||' -e 's|^$|/|' | sort \
+            | awk -v k="$SHARD" -v n="$OF" '(NR - 1) % n == k' > "$RUNNER_TEMP/pages.txt"
+          wc -l < "$RUNNER_TEMP/pages.txt"
+      # Each live example of the site runs in Chrome, and the files of
+      # the examples of ztcl::typeset and ztcl::pdf show in the page.
+      - if: matrix.check == 'live'
+        run: |
+          [ -s "$RUNNER_TEMP/pages.txt" ] || exit 0
+          zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs/docs-live.tcl site /usr/bin/google-chrome $(cat "$RUNNER_TEMP/pages.txt")
+      # The contrast, the names of the controls, the language, and the
+      # alt texts of each page, in the light and the dark theme.
+      - if: matrix.check == 'a11y'
+        timeout-minutes: 20
+        run: |
+          [ -s "$RUNNER_TEMP/pages.txt" ] || exit 0
+          zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/site-a11y.tcl site /usr/bin/google-chrome $(cat "$RUNNER_TEMP/pages.txt")
+      - uses: ./.github/actions/compile-report
+        if: ${{ !cancelled() }}
 
   # C packages: the build with -Dcext, its unit tests, and the test
   # packages of tests/cext, each one compared with tclsh.
@@ -1621,7 +1675,7 @@ jobs:
   report:
     name: Report the state of main
     if: ${{ !cancelled() }} && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
-    needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-release, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, doc-examples, test-full, build-native-full]
+    needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-release, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples, test-full, build-native-full]
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -1668,7 +1722,7 @@ jobs:
   linux-ok:
     name: Linux ok
     if: ${{ !cancelled() }}
-    needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-release, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, check-targets, test, cli, fuzz, sqlite, cext, cext-wasm, build-native, android, jit-arm64-linux, suite, wasm, wasm-aot, wasm-point, wasi, device-examples, size-cliffs, wasm-engine, docs, site, doc-examples]
+    needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-release, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, check-targets, test, cli, fuzz, sqlite, cext, cext-wasm, build-native, android, jit-arm64-linux, suite, wasm, wasm-aot, wasm-point, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples]
     runs-on: ubuntu-latest
     steps:
       - name: Check the results of the jobs
@@ -1686,7 +1740,7 @@ jobs:
   run-time:
     name: Runner time
     if: ${{ !cancelled() }}
-    needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-release, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, doc-examples, test-full, build-native-full, linux-ok]
+    needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-release, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples, test-full, build-native-full, linux-ok]
     runs-on: ubuntu-latest
     steps:
       - name: Write the runner time of the run

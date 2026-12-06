@@ -97,7 +97,9 @@ namespace eval dev::check {
     job doc-examples   {doc_examples {linux debug install}} {{Doc examples 0} {Doc examples 1}}
     job docs           {docs {linux debug install} test {linux debug install}} {docs}
     job site           {site {linux debug install linux web {wasm wasm-threads wasm-shell wasm-host}}
-                        docs {linux debug install linux web {wasm wasm-threads wasm-shell wasm-host}}} {docs}
+                        docs {linux debug install linux web {wasm wasm-threads wasm-shell wasm-host}}
+                        pages {linux debug install linux web {wasm wasm-threads wasm-shell wasm-host}}} {docs}
+    job site-chrome    {pages {linux debug install linux web {wasm wasm-threads wasm-shell wasm-host}}} {}
     job cext           {cext {linux cext {install test-cext-native libztcl}}} {{C packages (Linux)}}
     job cext-macos     {cext {macos cext {install test-cext-native} macos web cext-stubs}} {{C packages (macOS)}}
     job cext-wasm      {cext_wasm {linux debug install linux cwasm {cext-stubs wasm-host}}} {{C packages (WebAssembly)}}
