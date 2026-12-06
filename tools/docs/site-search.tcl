@@ -38,7 +38,7 @@ set queries [dict get {
         {wm title}     {wm title}     */wm/title/
         canvas         canvas         */canvas/
         grid           grid           */grid/
-        after          after          */after/
+        bind           bind           */bind/
         button         button         */button/
     }
 } $site]
