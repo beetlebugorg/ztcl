@@ -54,10 +54,9 @@ command info {
         example {lsort [info commands lse*]} {lsearch lseq lset} -tcl 9.1
         example {lsort [info commands lse*]} {lsearch lset} -tcl 8.6
         example {namespace eval ns {proc q {} {}}; info commands ::ns::*} ::ns::q
-        example {namespace eval ns {proc q {} {}}; namespace eval ns {info commands q}} ::ns::q
+        example {namespace eval ns {proc q {} {}}; namespace eval ns {info commands q}} q
         example {info commands nope} {}
         error {info commands a b} {wrong # args: should be "info commands ?pattern?"} {TCL WRONGARGS}
-        difference {In a namespace other than `::`, a PATTERN with no `::` gives the commands of the current namespace with their full names. Tcl gives the plain names.}
     }
 
     subcommand procs {
