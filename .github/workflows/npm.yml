@@ -42,7 +42,7 @@ env:
 jobs:
   package:
     name: Package
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
