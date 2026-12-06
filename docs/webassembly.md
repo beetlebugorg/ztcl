@@ -231,7 +231,7 @@ app.wasm: 2888538 bytes (ztcl.component.wasm: 2888052 bytes, payload: 477 bytes)
 - `--base FILE` is the component to copy. With no `--base`, the command uses the environment variable `ZTCL_COMPONENT`, then `../lib/ztcl.component.wasm` from the folder of the `ztcl` program.
 - A component with no payload is the `ztcl` runner itself: `wasmtime run --dir .::/ ztcl.component.wasm --allow file,channels --root / /script.tcl` reads the flags of `ztcl`.
 
-`tools/wasi-component.sh` checks that a bundle gives the output and the exit code of the native app of the same scripts. The tests run under wasmtime only. A second component runtime is task 09 of [the WASI tasks](dev/wasi-tasks/README.md).
+`tools/wasi-component.tcl` checks that a bundle gives the output and the exit code of the native app of the same scripts. The tests run under wasmtime only. A second component runtime is task 09 of [the WASI tasks](dev/wasi-tasks/README.md).
 
 ## Compile procs to WebAssembly
 

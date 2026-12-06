@@ -10,7 +10,7 @@ Platform: shared/wasi.
 
 - `src/sys_wasi.zig`: `listenAt`, `connectTo`, `accept`, `sockName`, `peerName`, `shutdown`, and `connectError` on `wasi:sockets/types`. WASI 0.3 has two socket interfaces, `types` and `ip-name-lookup`, in place of the seven of 0.2. A connection is a pair of `stream<u8>`, and `accept` gives a stream of sockets. `resolve` uses `wasi:sockets/ip-name-lookup`.
 - `wit/ztcl.wit`: the runner world imports `wasi:sockets`.
-- `tools/wasi-run.sh`: gives wasmtime the socket flags only when the runner gets the socket capability.
+- `tools/wasi-run.tcl`: gives wasmtime the socket flags only when the runner gets the socket capability.
 
 ## Rules
 
@@ -23,8 +23,8 @@ Platform: shared/wasi.
 
 ```sh
 CAP zig build wasi-component
-CAP tools/wasi-smoke.sh --component      # adds: echo server and client on 127.0.0.1, a refused host, a refused peer
-CAP tools/suite.sh -t core-8-6-16 -r 'tools/wasi-run.sh --component'
+CAP tools/wasi-smoke.tcl --component      # adds: echo server and client on 127.0.0.1, a refused host, a refused peer
+CAP tools/suite.sh -t core-8-6-16 -r 'tools/wasi-run.tcl --component'
 ```
 
 Gate: `socket.test` under WASI passes at least the tests that do not need `exec`. Report the count and the cause of each fail.
