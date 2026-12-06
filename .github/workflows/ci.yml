@@ -34,8 +34,10 @@ permissions:
 # scheduled or manual run has a group of its own, so a push to main does
 # not cancel the full run while it waits.
 concurrency:
-  group: ci-${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full)) && 'full' || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+  group: ci-${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full)) && 'full' || github.event_name == 'push' && github.sha || github.ref }}
+  # A push to main never cancels the run of the push before it: the build
+  # jobs of main save the Zig cache that each pull request starts from.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   ZIG_VERSION: "0.17.0"
