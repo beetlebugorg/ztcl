@@ -29,4 +29,6 @@ pub const table = [_]Lib{
     .{ .name = "tls", .version = "1.7.22", .script = @embedFile("lib/tls.tcl") },
     .{ .name = "ztcl::template", .version = "1.0", .script = @embedFile("lib/template.tcl") },
     .{ .name = "ztcl::template::rt", .version = "1.0", .script = @embedFile("lib/template-rt.tcl") },
+    .{ .name = "ztcl::websocket", .version = "1.0", .script = @embedFile("lib/websocket.tcl") },
+    .{ .name = "ztcl::cdp", .version = "1.0", .script = @embedFile("lib/cdp.tcl") },
 };

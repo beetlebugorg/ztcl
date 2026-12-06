@@ -118,6 +118,12 @@ test "hmac: the vectors of RFC 4231 (tests 1, 2, and 6)" {
 }
 
 test "the errors of hash and hmac" {
-    try eval("package require ztcl::crypto; list [catch {ztcl::crypto hash md5 x} m o] $m [dict get $o -errorcode]", "1 {bad algorithm \"md5\": must be sha256, sha384, or sha512} {ZTCL CRYPTO ALG}");
+    try eval("package require ztcl::crypto; list [catch {ztcl::crypto hash sha3 x} m o] $m [dict get $o -errorcode]", "1 {bad algorithm \"sha3\": must be md5, sha1, sha256, sha384, or sha512} {ZTCL CRYPTO ALG}");
+    // The digests of RFC 1321 and FIPS 180-4, and the accept key of the
+    // handshake example of RFC 6455, 1.3.
+    try eval("package require ztcl::crypto; binary encode hex [ztcl::crypto hash md5 abc]", "900150983cd24fb0d6963f7d28e17f72");
+    try eval("package require ztcl::crypto; binary encode hex [ztcl::crypto hash sha1 abc]", "a9993e364706816aba3e25717850c26c9cd0d89d");
+    try eval("package require ztcl::crypto; binary encode base64 [ztcl::crypto hash sha1 dGhlIHNhbXBsZSBub25jZQ==258EAFA5-E914-47DA-95CA-C5AB0DC85B11]", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+    try eval("package require ztcl::crypto; binary encode hex [ztcl::crypto hmac sha1 key {The quick brown fox jumps over the lazy dog}]", "de7c9b85b8b78aa6bc8a7a36f70a90701c9db4d9");
     try eval("package require ztcl::crypto; catch {ztcl::crypto hmac sha256 k} m; set m", "wrong # args: should be \"ztcl::crypto hmac algorithm key data\"");
 }

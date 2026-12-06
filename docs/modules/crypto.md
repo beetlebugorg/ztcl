@@ -1,6 +1,6 @@
 # Module `ztcl::crypto`
 
-`ztcl::crypto` gives the SHA-256, SHA-384, and SHA-512 hashes and HMACs of bytes, checks the signatures of bytes, and signs bytes with an Ed25519 seed. Each primitive is from `std.crypto` of the Zig standard library.
+`ztcl::crypto` gives the MD5, SHA-1, SHA-256, SHA-384, and SHA-512 hashes and HMACs of bytes, checks the signatures of bytes, and signs bytes with an Ed25519 seed. Each primitive is from `std.crypto` of the Zig standard library.
 
 ```tcl
 package require ztcl::crypto
@@ -17,8 +17,8 @@ The module needs no capability. It is in each native build, and not in the WebAs
 ztcl::crypto verify ?-encoding der|raw? ALGORITHM PUBLICKEY MESSAGE SIGNATURE
 ztcl::crypto sign ed25519 SEED MESSAGE
 ztcl::crypto pubkey ed25519 SEED
-ztcl::crypto hash sha256|sha384|sha512 DATA
-ztcl::crypto hmac sha256|sha384|sha512 KEY DATA
+ztcl::crypto hash md5|sha1|sha256|sha384|sha512 DATA
+ztcl::crypto hmac md5|sha1|sha256|sha384|sha512 KEY DATA
 ```
 
 - `verify` gives 1 when SIGNATURE is a valid signature of MESSAGE by PUBLICKEY, and 0 otherwise. A signature of the wrong length or form gives 0.

@@ -1,0 +1,439 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The package ztcl::websocket 1.0: a WebSocket client and server (RFC
+# 6455) on the sockets of ztcl. src/tcllib.zig has this file.
+#
+# A connection is a token, the name of an array in the namespace. The
+# socket is in binary mode and does not block. Each readable event
+# appends the bytes to a buffer and takes each whole frame from it: a
+# ping gets its pong at once, a close gets its close, the parts of a
+# fragmented message join, and each whole message goes to the queue of
+# the connection, or to the -onmessage script when the connection has
+# one. recv waits in the event loop (vwait) for the queue, with a
+# timeout. A client masks each frame that it sends and a server does
+# not, as the RFC says. The limits of a frame and of a message close the
+# connection with the code 1009.
+#
+# The handshake of a client sends the key, a random 16 bytes in base64,
+# and checks that Sec-WebSocket-Accept is the base64 of the SHA-1 of the
+# key and the GUID of the RFC. ws:// uses socket, and wss:// uses
+# tls::socket. The network policy of socket applies to each address.
+# The package needs the event loop (after, vwait, fileevent).
+
+package require ztcl::crypto
+
+namespace eval ::ztcl::websocket {
+    variable guid 258EAFA5-E914-47DA-95CA-C5AB0DC85B11
+    variable count 0
+    namespace export connect server send recv ping close onmessage state
+    namespace ensemble create -subcommands {connect server send recv ping close onmessage state}
+}
+
+# ---- Frames -----------------------------------------------------------
+
+# The bytes of one frame: FIN set, the opcode, the length, and with a
+# mask, the 4 bytes of the mask and the masked payload.
+proc ::ztcl::websocket::Frame {opcode data mask} {
+    set n [string length $data]
+    set b1 [expr {0x80 | $opcode}]
+    set m [expr {$mask ? 0x80 : 0}]
+    if {$n < 126} {
+        set head [binary format cc $b1 [expr {$m | $n}]]
+    } elseif {$n < 65536} {
+        set head [binary format ccS $b1 [expr {$m | 126}] $n]
+    } else {
+        set head [binary format ccW $b1 [expr {$m | 127}] $n]
+    }
+    if {!$mask} {return $head$data}
+    set key [Random 4]
+    return $head$key[Mask $key $data]
+}
+
+# The bytes of data XOR the 4 bytes of key, repeated.
+proc ::ztcl::websocket::Mask {key data} {
+    binary scan $key cu4 k
+    set n [string length $data]
+    binary scan $data cu* bytes
+    set out {}
+    set i 0
+    foreach b $bytes {
+        lappend out [expr {$b ^ [lindex $k [expr {$i & 3}]]}]
+        incr i
+    }
+    return [binary format c* $out]
+}
+
+proc ::ztcl::websocket::Random {n} {
+    set out {}
+    for {set i 0} {$i < $n} {incr i} {lappend out [expr {int(rand() * 256)}]}
+    return [binary format c* $out]
+}
+
+# Takes the whole frames from the buffer of a connection, and returns
+# them as a list of {fin opcode payload}. A frame that is not whole yet
+# stays in the buffer.
+proc ::ztcl::websocket::Frames {tok} {
+    upvar #0 $tok s
+    set out {}
+    while 1 {
+        set buf $s(buf)
+        set have [string length $buf]
+        if {$have < 2} break
+        binary scan $buf cucu b1 b2
+        set fin [expr {($b1 & 0x80) != 0}]
+        set opcode [expr {$b1 & 0x0f}]
+        set masked [expr {($b2 & 0x80) != 0}]
+        set n [expr {$b2 & 0x7f}]
+        set at 2
+        if {$n == 126} {
+            if {$have < 4} break
+            binary scan $buf @2Su n
+            set at 4
+        } elseif {$n == 127} {
+            if {$have < 10} break
+            binary scan $buf @2Wu n
+            set at 10
+        }
+        if {$n > $s(maxframe)} {
+            Fail $tok 1009 "a frame of $n bytes is larger than the limit of $s(maxframe)"
+            return $out
+        }
+        if {$masked == ($s(role) eq "client")} {
+            Fail $tok 1002 [expr {$masked ? "a server sent a masked frame" : "a client sent a frame with no mask"}]
+            return $out
+        }
+        set key ""
+        if {$masked} {
+            if {$have < $at + 4} break
+            set key [string range $buf $at [expr {$at + 3}]]
+            incr at 4
+        }
+        if {$have < $at + $n} break
+        set payload [string range $buf $at [expr {$at + $n - 1}]]
+        if {$masked} {set payload [Mask $key $payload]}
+        set s(buf) [string range $buf [expr {$at + $n}] end]
+        lappend out [list $fin $opcode $payload]
+    }
+    return $out
+}
+
+# ---- Events -----------------------------------------------------------
+
+# The readable event of a connection.
+proc ::ztcl::websocket::Readable {tok} {
+    upvar #0 $tok s
+    if {[catch {read $s(sock)} data]} {
+        Closed $tok 1006 "read: $data"
+        return
+    }
+    append s(buf) $data
+    foreach f [Frames $tok] {
+        if {$s(state) eq "closed"} return
+        lassign $f fin opcode payload
+        switch -- $opcode {
+            0 {
+                if {$s(parttype) eq ""} {Fail $tok 1002 "a continuation frame with no start"; return}
+                append s(part) $payload
+                if {[string length $s(part)] > $s(maxmessage)} {Fail $tok 1009 "a message is larger than the limit of $s(maxmessage)"; return}
+                if {$fin} {Message $tok $s(parttype) $s(part); set s(part) ""; set s(parttype) ""}
+            }
+            1 - 2 {
+                set type [expr {$opcode == 1 ? "text" : "binary"}]
+                if {$fin} {Message $tok $type $payload} else {set s(parttype) $type; set s(part) $payload}
+            }
+            8 {
+                set code 1005
+                set reason ""
+                if {[string length $payload] >= 2} {
+                    binary scan $payload Su code
+                    set reason [encoding convertfrom utf-8 [string range $payload 2 end]]
+                }
+                if {$s(state) eq "open"} {
+                    catch {Write $tok [Frame 8 [binary format S $code] [expr {$s(role) eq "client"}]]}
+                }
+                Closed $tok $code $reason
+                return
+            }
+            9 {catch {Write $tok [Frame 10 $payload [expr {$s(role) eq "client"}]]}}
+            10 {lappend s(pongs) $payload}
+            default {Fail $tok 1002 "an unknown opcode $opcode"; return}
+        }
+    }
+    if {[eof $s(sock)]} {Closed $tok 1006 "the connection ended with no close frame"}
+}
+
+proc ::ztcl::websocket::Message {tok type data} {
+    upvar #0 $tok s
+    if {$type eq "text"} {set data [encoding convertfrom utf-8 $data]}
+    if {$s(onmessage) ne ""} {
+        after 0 [list {*}$s(onmessage) $tok $type $data]
+    } else {
+        lappend s(queue) [list $type $data]
+        set s(wake) 1
+    }
+}
+
+proc ::ztcl::websocket::Fail {tok code why} {
+    upvar #0 $tok s
+    catch {Write $tok [Frame 8 [binary format S $code]$why [expr {$s(role) eq "client"}]]}
+    Closed $tok $code $why
+}
+
+proc ::ztcl::websocket::Closed {tok code reason} {
+    upvar #0 $tok s
+    if {$s(state) eq "closed"} return
+    set s(state) closed
+    set s(code) $code
+    set s(reason) $reason
+    catch {fileevent $s(sock) readable {}}
+    catch {::close $s(sock)}
+    if {$s(onmessage) ne ""} {
+        after 0 [list {*}$s(onmessage) $tok close [list $code $reason]]
+    } else {
+        lappend s(queue) [list close [list $code $reason]]
+        set s(wake) 1
+    }
+}
+
+proc ::ztcl::websocket::Write {tok bytes} {
+    upvar #0 $tok s
+    puts -nonewline $s(sock) $bytes
+    flush $s(sock)
+}
+
+proc ::ztcl::websocket::New {sock role opts} {
+    variable count
+    set tok ::ztcl::websocket::ws[incr count]
+    upvar #0 $tok s
+    array set s {buf {} part {} parttype {} queue {} pongs {} wake 0 state open code {} reason {}}
+    set s(sock) $sock
+    set s(role) $role
+    set s(maxframe) [dict get $opts -maxframe]
+    set s(maxmessage) [dict get $opts -maxmessage]
+    set s(onmessage) [dict get $opts -onmessage]
+    fconfigure $sock -translation binary -blocking 0 -buffering none
+    fileevent $sock readable [list ::ztcl::websocket::Readable $tok]
+    return $tok
+}
+
+proc ::ztcl::websocket::Options {args defaults} {
+    set opts $defaults
+    foreach {k v} $args {
+        if {![dict exists $defaults $k]} {
+            return -code error -errorcode {ZTCL WEBSOCKET OPTION} "bad option \"$k\": must be [join [dict keys $defaults] {, }]"
+        }
+        dict set opts $k $v
+    }
+    return $opts
+}
+
+# Reads the header lines of a handshake, up to the empty line, from a
+# blocking socket, with a timeout in milliseconds. Gives the first line
+# and a dict of the headers, with lower case names.
+proc ::ztcl::websocket::Head {sock timeout what} {
+    set end [expr {[clock milliseconds] + $timeout}]
+    fconfigure $sock -blocking 0 -translation crlf
+    set lines {}
+    while 1 {
+        set n [gets $sock line]
+        if {$n < 0} {
+            if {[eof $sock]} {return -code error -errorcode {ZTCL WEBSOCKET HANDSHAKE} "$what: the connection ended"}
+            if {[clock milliseconds] > $end} {return -code error -errorcode {ZTCL WEBSOCKET TIMEOUT} "$what: no answer in $timeout ms"}
+            # Wait in the event loop, so that a server in the same
+            # interpreter can answer.
+            variable wait
+            set wait($sock) 0
+            fileevent $sock readable [list set ::ztcl::websocket::wait($sock) 1]
+            set id [after 50 [list set ::ztcl::websocket::wait($sock) 2]]
+            vwait ::ztcl::websocket::wait($sock)
+            after cancel $id
+            fileevent $sock readable {}
+            unset wait($sock)
+            continue
+        }
+        if {$line eq ""} break
+        lappend lines $line
+        if {[llength $lines] > 100} {return -code error -errorcode {ZTCL WEBSOCKET HANDSHAKE} "$what: too many header lines"}
+    }
+    set heads [dict create]
+    foreach l [lrange $lines 1 end] {
+        set i [string first : $l]
+        if {$i > 0} {dict set heads [string tolower [string trim [string range $l 0 [expr {$i - 1}]]]] [string trim [string range $l [expr {$i + 1}] end]]}
+    }
+    return [list [lindex $lines 0] $heads]
+}
+
+proc ::ztcl::websocket::Accept {key} {
+    variable guid
+    return [binary encode base64 [::ztcl::crypto hash sha1 $key$guid]]
+}
+
+# ---- Commands ---------------------------------------------------------
+
+# ztcl::websocket connect URL ?-timeout MS? ?-headers DICT?
+#     ?-maxframe N? ?-maxmessage N? ?-onmessage SCRIPT?
+proc ::ztcl::websocket::connect {url args} {
+    set o [Options $args {-timeout 10000 -headers {} -maxframe 16777216 -maxmessage 67108864 -onmessage {}}]
+    if {![regexp {^(wss?)://([^/:]+|\[[^\]]+\])(?::(\d+))?(/.*)?$} $url - scheme host port path]} {
+        return -code error -errorcode {ZTCL WEBSOCKET URL} "bad URL \"$url\": must be ws://HOST?:PORT?/PATH or wss://..."
+    }
+    set host [string trim $host {[]}]
+    if {$port eq ""} {set port [expr {$scheme eq "wss" ? 443 : 80}]}
+    if {$path eq ""} {set path /}
+    if {$scheme eq "wss"} {
+        package require tls
+        set sock [::tls::socket -servername $host $host $port]
+    } else {
+        set sock [socket $host $port]
+    }
+    if {[catch {
+        set key [binary encode base64 [Random 16]]
+        set hostline [expr {$port == ($scheme eq "wss" ? 443 : 80) ? $host : "$host:$port"}]
+        fconfigure $sock -translation crlf -blocking 1
+        puts $sock "GET $path HTTP/1.1"
+        puts $sock "Host: $hostline"
+        puts $sock "Upgrade: websocket"
+        puts $sock "Connection: Upgrade"
+        puts $sock "Sec-WebSocket-Key: $key"
+        puts $sock "Sec-WebSocket-Version: 13"
+        dict for {k v} [dict get $o -headers] {puts $sock "$k: $v"}
+        puts $sock ""
+        flush $sock
+        lassign [Head $sock [dict get $o -timeout] "the handshake of $url"] status heads
+        if {![regexp {^HTTP/1\.1 101} $status]} {
+            return -code error -errorcode {ZTCL WEBSOCKET HANDSHAKE} "the handshake of $url: the server answered \"$status\""
+        }
+        if {![dict exists $heads sec-websocket-accept] || [dict get $heads sec-websocket-accept] ne [Accept $key]} {
+            return -code error -errorcode {ZTCL WEBSOCKET HANDSHAKE} "the handshake of $url: a wrong Sec-WebSocket-Accept"
+        }
+    } msg opts]} {
+        catch {::close $sock}
+        return -options $opts $msg
+    }
+    return [New $sock client $o]
+}
+
+# ztcl::websocket server PORT COMMAND ?-host HOST? ?-maxframe N?
+#     ?-maxmessage N? ?-onmessage SCRIPT?
+# Listens on PORT (0 for a free port), and calls COMMAND with the token
+# of each new connection. Gives the server socket; fconfigure -sockname
+# of it gives the port.
+proc ::ztcl::websocket::server {port command args} {
+    set o [Options $args {-host 127.0.0.1 -maxframe 16777216 -maxmessage 67108864 -onmessage {} -timeout 10000}]
+    return [socket -server [list ::ztcl::websocket::Incoming $command $o] -myaddr [dict get $o -host] $port]
+}
+
+proc ::ztcl::websocket::Incoming {command o sock addr port} {
+    if {[catch {
+        lassign [Head $sock [dict get $o -timeout] "the handshake from $addr"] request heads
+        if {![regexp {^GET \S+ HTTP/1\.1$} $request] || ![dict exists $heads sec-websocket-key]
+                || [string tolower [dict get $heads upgrade]] ne "websocket"} {
+            fconfigure $sock -blocking 1
+            puts $sock "HTTP/1.1 400 Bad Request"
+            puts $sock "Content-Length: 0"
+            puts $sock ""
+            flush $sock
+            ::close $sock
+            return
+        }
+        fconfigure $sock -blocking 1
+        puts $sock "HTTP/1.1 101 Switching Protocols"
+        puts $sock "Upgrade: websocket"
+        puts $sock "Connection: Upgrade"
+        puts $sock "Sec-WebSocket-Accept: [Accept [dict get $heads sec-websocket-key]]"
+        puts $sock ""
+        flush $sock
+    }]} {
+        catch {::close $sock}
+        return
+    }
+    set tok [New $sock server $o]
+    after 0 [list {*}$command $tok]
+}
+
+# ztcl::websocket send TOKEN ?text|binary? DATA
+proc ::ztcl::websocket::send {tok args} {
+    upvar #0 $tok s
+    if {![info exists s(state)]} {return -code error -errorcode {ZTCL WEBSOCKET TOKEN} "no connection \"$tok\""}
+    switch [llength $args] {
+        1 {set type text; set data [lindex $args 0]}
+        2 {lassign $args type data}
+        default {return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"ztcl::websocket send token ?text|binary? data\""}
+    }
+    if {$s(state) ne "open"} {return -code error -errorcode {ZTCL WEBSOCKET CLOSED} "the connection is closed: $s(code) $s(reason)"}
+    switch -- $type {
+        text {Write $tok [Frame 1 [encoding convertto utf-8 $data] [expr {$s(role) eq "client"}]]}
+        binary {Write $tok [Frame 2 $data [expr {$s(role) eq "client"}]]}
+        default {return -code error -errorcode {ZTCL WEBSOCKET TYPE} "bad type \"$type\": must be text or binary"}
+    }
+    return
+}
+
+# ztcl::websocket recv TOKEN ?-timeout MS?
+# Gives the next message as {text DATA}, {binary DATA}, or
+# {close {CODE REASON}}. A timeout is an error.
+proc ::ztcl::websocket::recv {tok args} {
+    upvar #0 $tok s
+    if {![info exists s(state)]} {return -code error -errorcode {ZTCL WEBSOCKET TOKEN} "no connection \"$tok\""}
+    set o [Options $args {-timeout 10000}]
+    if {$s(onmessage) ne ""} {return -code error -errorcode {ZTCL WEBSOCKET MODE} "the connection has -onmessage"}
+    if {![llength $s(queue)]} {
+        set s(wake) 0
+        set id [after [dict get $o -timeout] [list set ${tok}(wake) timeout]]
+        vwait ${tok}(wake)
+        after cancel $id
+        if {![llength $s(queue)]} {
+            return -code error -errorcode {ZTCL WEBSOCKET TIMEOUT} "no message in [dict get $o -timeout] ms"
+        }
+    }
+    set m [lindex $s(queue) 0]
+    set s(queue) [lrange $s(queue) 1 end]
+    return $m
+}
+
+# ztcl::websocket ping TOKEN ?DATA?
+proc ::ztcl::websocket::ping {tok {data ""}} {
+    upvar #0 $tok s
+    if {$s(state) ne "open"} {return -code error -errorcode {ZTCL WEBSOCKET CLOSED} "the connection is closed"}
+    Write $tok [Frame 9 $data [expr {$s(role) eq "client"}]]
+}
+
+# ztcl::websocket close TOKEN ?CODE? ?REASON?
+# Sends a close frame, waits up to 1 s for the close of the peer, and
+# frees the token.
+proc ::ztcl::websocket::close {tok {code 1000} {reason ""}} {
+    upvar #0 $tok s
+    if {![info exists s(state)]} {return -code error -errorcode {ZTCL WEBSOCKET TOKEN} "no connection \"$tok\""}
+    if {$s(state) eq "open"} {
+        set s(state) closing
+        catch {Write $tok [Frame 8 [binary format S $code][encoding convertto utf-8 $reason] [expr {$s(role) eq "client"}]]}
+        set id [after 1000 [list set ${tok}(state) closed]]
+        while {$s(state) ne "closed"} {vwait ${tok}(state)}
+        after cancel $id
+        catch {::close $s(sock)}
+    }
+    unset s
+    return
+}
+
+# ztcl::websocket onmessage TOKEN ?SCRIPT?
+# The script gets the token, the type (text, binary, or close), and the
+# data. With no script, gives the script.
+proc ::ztcl::websocket::onmessage {tok args} {
+    upvar #0 $tok s
+    if {![llength $args]} {return $s(onmessage)}
+    set s(onmessage) [lindex $args 0]
+    foreach m $s(queue) {after 0 [list {*}$s(onmessage) $tok {*}$m]}
+    set s(queue) {}
+    return
+}
+
+# ztcl::websocket state TOKEN
+# Gives open, closing, or closed, and the code and reason of a close.
+proc ::ztcl::websocket::state {tok} {
+    upvar #0 $tok s
+    if {![info exists s(state)]} {return -code error -errorcode {ZTCL WEBSOCKET TOKEN} "no connection \"$tok\""}
+    return [list $s(state) $s(code) $s(reason)]
+}
+
+package provide ztcl::websocket 1.0
