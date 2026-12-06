@@ -1,22 +1,8 @@
 name: Docs
 
+# The job site of ci.yml builds and deploys the site on each push to
+# main. This workflow is for a manual build and deploy only.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "README.md"
-      - "CHANGELOG.md"
-      - "changes/**"
-      - "CONTRIBUTING.md"
-      - "SECURITY.md"
-      - "docs/**"
-      - "tools/docs/site.tcl"
-      - "tools/docs/site-pdf.tcl"
-      - "tools/refdoc.tcl"
-      - "web/**"
-      - "src/**"
-      - "build.zig"
-      - ".github/workflows/docs.yml"
   workflow_dispatch:
 
 permissions:
