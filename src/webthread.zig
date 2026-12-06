@@ -206,7 +206,25 @@ const Heap = struct {
     /// blocks.
     next: usize = 0,
     end: usize = 0,
+    /// The end of the memory after the last grow of the allocator.
+    top: usize = 0,
 };
+
+/// The end of the memory that the instance of this thread saw at its
+/// last grow. A block of a page that another thread added can end
+/// above it. V8 of Node.js 24 checks memory.copy and memory.fill
+/// against the size that the instance had at its last grow, so a bulk
+/// copy into such a block traps with "memory access out of bounds"
+/// (loads and stores do not). A grow by 0 pages updates that size.
+threadlocal var seen_top: usize = 0;
+
+/// Makes the instance of this thread see each page of the allocator
+/// before it gets a block that ends at `end`. The caller holds the lock.
+fn see(end: usize) void {
+    if (end <= seen_top) return;
+    _ = @wasmMemoryGrow(0, 0);
+    seen_top = heap.top;
+}
 
 var heap: Heap = .{};
 
@@ -233,7 +251,10 @@ fn classOf(len: usize, alignment: Alignment) ?Class {
 fn grow(pages: usize) ?usize {
     const at = @wasmMemoryGrow(0, pages);
     if (at < 0) return null;
-    return @as(usize, @intCast(at)) * page;
+    const first = @as(usize, @intCast(at)) * page;
+    heap.top = first + pages * page;
+    seen_top = heap.top;
+    return first;
 }
 
 fn alloc(_: *anyopaque, len: usize, alignment: Alignment, _: usize) ?[*]u8 {
@@ -246,6 +267,7 @@ fn alloc(_: *anyopaque, len: usize, alignment: Alignment, _: usize) ?[*]u8 {
             if (heap.free_small[k] != 0) {
                 const p = heap.free_small[k];
                 heap.free_small[k] = @as(*usize, @ptrFromInt(p)).*;
+                see(p + size);
                 return @ptrFromInt(p);
             }
             // A block of a class is aligned to its size inside a page.
@@ -255,12 +277,14 @@ fn alloc(_: *anyopaque, len: usize, alignment: Alignment, _: usize) ?[*]u8 {
                 heap.end = at + page;
             }
             heap.next = at + size;
+            see(at + size);
             return @ptrFromInt(at);
         },
         .big => |k| {
             if (heap.free_big[k] != 0) {
                 const p = heap.free_big[k];
                 heap.free_big[k] = @as(*usize, @ptrFromInt(p)).*;
+                see(p + (@as(usize, page) << k));
                 return @ptrFromInt(p);
             }
             return @ptrFromInt(grow(@as(usize, 1) << k) orelse return null);
