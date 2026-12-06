@@ -2008,7 +2008,37 @@ fn sourceText(it: *Interp, argv: []const Value, path: []const u8, text: []const 
     Interp.markFile(script);
     const keep = [_]usize{ @intFromPtr(script), @intFromPtr(text.ptr), @intFromPtr(saved.ptr) };
     return it.evalBody(script, argv, &keep) catch |e| {
-        if (e == error.TclReturn and it.ret_level <= 1 and it.ret_code == .ok) return it.result;
+        // A return in the file ends it, and its -code and -level apply
+        // as at the end of a proc body, as TclUpdateReturnInfo of Tcl.
+        if (e == error.TclReturn) {
+            if (it.ret_level > 1) {
+                it.ret_level -= 1;
+                return error.TclReturn;
+            }
+            const code = it.ret_code;
+            it.ret_code = .ok;
+            if (code == .ok) it.ok_opts = it.ret_opts;
+            it.ret_opts = &.{};
+            switch (code) {
+                .ok => return it.result,
+                .@"error" => {
+                    // A given -errorinfo ends at the file: the call logs
+                    // a line, as at the end of a proc.
+                    if (it.in_error) {
+                        it.skip_info = false;
+                        it.endEvaluation();
+                    }
+                    return error.TclError;
+                },
+                .@"break" => return error.TclBreak,
+                .@"continue" => return error.TclContinue,
+                .@"return" => return error.TclReturn,
+                else => {
+                    it.custom_code = @backingInt(code);
+                    return error.TclCustom;
+                },
+            }
+        }
         if (e == error.TclError and it.in_error) {
             it.error_info.print(a, "\n    (file \"{s}\" line {d})", .{ path, it.proc_line }) catch {};
         }
