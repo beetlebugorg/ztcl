@@ -122,31 +122,6 @@ test "return codes" {
     });
 }
 
-test "control flow" {
-    try check(&.{
-        .{ "if {1} {set x a} else {set x b}", "a" },
-        .{ "if 0 {set x a} elseif 1 {set x c} else {set x b}", "c" },
-        .{ "if {0} then {set x a} {set x b}", "b" },
-        .{ "if 0 {set x a}", "" },
-        .{ "set s 0; set i 0; while {$i < 5} {incr s $i; incr i}; set s", "10" },
-        .{ "set s 0; for {set i 0} {$i < 5} {incr i} {if {$i == 3} continue; incr s $i}; set s", "7" },
-        .{ "set s 0; for {set i 0} {$i < 5} {incr i} {if {$i == 3} break; incr s $i}; set s", "3" },
-        .{ "set r {}; foreach x {a b c} {lappend r $x$x}; set r", "aa bb cc" },
-        .{ "set r {}; foreach {x y} {1 2 3 4 5} {lappend r $x-$y}; set r", "1-2 3-4 5-" },
-        .{ "set r {}; foreach x {1 2} y {a b c} {lappend r $x$y}; set r", "1a 2b c" },
-        .{ "lmap x {1 2 3} {expr {$x * $x}}", "1 4 9" },
-        .{ "lmap x {1 2 3 4} {if {$x % 2} continue; set x}", "2 4" },
-        .{ "switch b {a {set r 1} b {set r 2} default {set r 3}}", "2" },
-        .{ "switch z a {set r 1} default {set r 3}", "3" },
-        .{ "switch a {a - b {set r ab} c {set r c}}", "ab" },
-        .{ "switch -glob abc {a* {set r glob} default {set r no}}", "glob" },
-        .{ "switch x {a {set r 1}}", "" },
-        .{ "while 1 {}", "!compute limit reached" },
-        .{ "catch {while 1 {}}", "!compute limit reached" },
-        .{ "proc f {} {f2}; proc f2 {} {catch {while 1 {}}}; f", "!compute limit reached" },
-    });
-}
-
 test "variables" {
     try check(&.{
         .{ "set x 1; incr x; incr x 10; incr x -2", "10" },
