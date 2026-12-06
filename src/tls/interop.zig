@@ -1,4 +1,4 @@
-//! A test client for `tools/tls-interop.tcl`: it connects to a TLS
+//! A test client for `tools/test/tls-interop.tcl`: it connects to a TLS
 //! server on 127.0.0.1, sends an HTTP/1.0 GET, and prints the first
 //! line of the answer, the suite, and the protocol of ALPN.
 //!

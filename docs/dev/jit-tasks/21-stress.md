@@ -6,7 +6,7 @@ Modes that force the rare paths, and a clean run in the builds with safety check
 
 ## Files
 
-- `src/jit.zig`, `src/jit/mem.zig`, `src/cli/main.zig` (the flag `--jit-stress N`), `tools/jit-diff.tcl` (the option `--stress`).
+- `src/jit.zig`, `src/jit/mem.zig`, `src/cli/main.zig` (the flag `--jit-stress N`), `tools/jit/jit-diff.tcl` (the option `--stress`).
 
 ## The modes
 
@@ -23,7 +23,7 @@ The value of `--jit-stress` is a bit set:
 ## Acceptance
 
 ```sh
-CAP tools/jit-diff.tcl --stress        # each mode alone and all together: exit code 0
+CAP tools/jit/jit-diff.tcl --stress        # each mode alone and all together: exit code 0
 CAP zig build test -Doptimize=ReleaseSafe
 CAP zig build -Doptimize=ReleaseSafe && CAP tools/suite.sh -j -r zig-out/bin/ztcl    # needs a build option for the runner mode
 CAP zig build jit-fuzz -Doptimize=Debug -- --count 20000 --stress 31

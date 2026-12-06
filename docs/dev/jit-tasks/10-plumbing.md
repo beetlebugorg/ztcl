@@ -14,7 +14,7 @@ Add each switch and each tool of the JIT with no compiler behind them. After thi
 - `src/vm.zig`: `Code` gets `jit: ?*anyopaque = null`, `jit_calls: u32 = 0`, and `jit_state: enum(u8) { untried, failed, ready } = .untried`. The parameter of `run` becomes `*Code`.
 - `src/ztcl.zig`: `pub const jit = @import("jit.zig");`.
 - `src/cli/main.zig`: the flags `--jit`, `--jit-threshold N`, `--jit-stats`.
-- `tools/jit-perf.tcl` (new), `bench/jit-baseline.tsv` (new).
+- `tools/bench/jit-perf.tcl` (new), `bench/jit-baseline.tsv` (new).
 - `tools/suite.sh`: the option `-j` adds `--jit --jit-threshold 0` to the runner and to the `ztclsh` script.
 
 ## Contracts
@@ -33,15 +33,15 @@ pub const Options = struct {
 - `enableJit` returns false and changes no state when `jit.built` is false. In this task it allocates the `State` from `it.counter.child`, outside the heap, and returns true.
 - All memory of the JIT comes from `it.counter.child`. `Interp.memUsed` must not change when the JIT is on.
 - `--jit-stats` writes one line to stderr at the end: `jit compiled=<n> failed=<n> code_bytes=<n> data_bytes=<n> fallbacks=<n> tier2=<n> exits=<n>`.
-- `tools/jit-perf.tcl --record` runs `perf stat -x, -e instructions:u` on `puts hi` and on each script of `bench/` and writes `bench/jit-baseline.tsv` (`name<TAB>instructions`). `--check off` runs the same scripts with no flag and fails when one count is more than 1 % above the baseline. `--check jit` runs with `--jit` and compares with the gates of `bench/jit-gates.tsv`, when that file exists.
+- `tools/bench/jit-perf.tcl --record` runs `perf stat -x, -e instructions:u` on `puts hi` and on each script of `bench/` and writes `bench/jit-baseline.tsv` (`name<TAB>instructions`). `--check off` runs the same scripts with no flag and fails when one count is more than 1 % above the baseline. `--check jit` runs with `--jit` and compares with the gates of `bench/jit-gates.tsv`, when that file exists.
 
 ## Acceptance
 
 ```sh
 CAP zig build && CAP zig build test && CAP zig build test -Djit=false
 CAP zig build wasm && zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-smoke.tcl
-CAP tools/jit-perf.tcl --record        # record before the changes of this task, on the base commit
-CAP tools/jit-perf.tcl --check off     # after the changes
+CAP tools/bench/jit-perf.tcl --record        # record before the changes of this task, on the base commit
+CAP tools/bench/jit-perf.tcl --check off     # after the changes
 CAP zig-out/bin/ztcl --jit --jit-stats bench/sum.tcl    # 499999500000, and "jit compiled=0 ..."
 CAP tools/suite.sh && CAP tools/suite.sh -j             # both: pass 19877
 ```

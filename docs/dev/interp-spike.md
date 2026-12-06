@@ -5,7 +5,7 @@ This page has the results of the spike of issue #130: a profile of the bytecode 
 ## Method
 
 - Build: `zig build`, the runner in ReleaseFast, Zig 0.16.0, x86-64 Linux, on the commit before #134.
-- Programs: `bench/sum.tcl`, `fib.tcl`, `foreach.tcl`, `nested.tcl`, `strbuild.tcl`, `dict.tcl`, `dictgrow.tcl`, `dsum.tcl`, `readloop.tcl`, and the kostya programs `bf.tcl bench.b` and `base64/test.tcl` (`tools/fetch-kostya.tcl`).
+- Programs: `bench/sum.tcl`, `fib.tcl`, `foreach.tcl`, `nested.tcl`, `strbuild.tcl`, `dict.tcl`, `dictgrow.tcl`, `dsum.tcl`, `readloop.tcl`, and the kostya programs `bf.tcl bench.b` and `base64/test.tcl` (`tools/fetch/fetch-kostya.tcl`).
 - Op counts: a local patch (not on `main`) counts each dispatch, each pair, and each triple of ops. The tables give the mean share over the 11 programs, so a long program does not hide a short one.
 - Instructions: `valgrind --tool=callgrind`, the total `Ir`. `bf.tcl` runs with a compute limit of 200,000,000, about 3 % of the full run, because the full run is 85 s natively.
 - Time: the best of 7 runs with `--time --repeat 7`, natively. In wasm, the best of 7 `eval` calls in Node.js with `web/ztcl.mjs`.

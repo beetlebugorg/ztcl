@@ -4,9 +4,9 @@ This page lists each of the 152 test files of Tcl 8.6.16. `./dev suite table` ma
 
 ## How to read the counts
 
-- **Total** is the number of tests in the file. `tools/suite-count.tcl` counts the `test` calls in a safe tclsh, and a text search counts the test lines. The table uses the larger count, or the count of tests that ran if that is larger.
-- **Pass** and **Fail** are results of ztcl with the stand-in `tools/tcltest.tcl`, on the suite runner.
-- **Stand-in** is the part of Pass that needs a test command of `tools/suite_cmds.zig`. These commands call real ztcl code. They are only in the suite runner, and the library and the default runner do not have them.
+- **Total** is the number of tests in the file. `tools/suite/suite-count.tcl` counts the `test` calls in a safe tclsh, and a text search counts the test lines. The table uses the larger count, or the count of tests that ran if that is larger.
+- **Pass** and **Fail** are results of ztcl with the stand-in `tools/suite/tcltest.tcl`, on the suite runner.
+- **Stand-in** is the part of Pass that needs a test command of `tools/build/suite_cmds.zig`. These commands call real ztcl code. They are only in the suite runner, and the library and the default runner do not have them.
 - **Blocked** is Total minus Pass minus Fail. A blocked test did not run, so it is not a pass. A false constraint blocked it, or the file stopped before it (`unreached`).
 - **Blocked by** gives the largest constraints and their counts. Tcl also skips some of these, for example `knownBug` and `emptyTest`.
 

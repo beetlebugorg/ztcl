@@ -8,7 +8,7 @@ An assembler for the arm64 forms of tier 1. It is pure encoding, so the task and
 
 ## Files
 
-- `src/jit/a64.zig` (new), `src/jit/a64_golden.zig` (new, generated), `tools/jit-asm-golden.tcl` (the option `--arch aarch64`).
+- `src/jit/a64.zig` (new), `src/jit/a64_golden.zig` (new, generated), `tools/jit/jit-asm-golden.tcl` (the option `--arch aarch64`).
 
 ## The forms
 
@@ -31,8 +31,8 @@ An assembler for the arm64 forms of tier 1. It is pure encoding, so the task and
 ## Acceptance
 
 ```sh
-CAP tools/jit-asm-golden.tcl --arch aarch64 --check
-CAP tools/jit-asm-golden.tcl --arch aarch64 --random 1000000
+CAP tools/jit/jit-asm-golden.tcl --arch aarch64 --check
+CAP tools/jit/jit-asm-golden.tcl --arch aarch64 --random 1000000
 CAP zig build test
 ```
 

@@ -17,7 +17,7 @@ Force each exit path, and stop a loop that exits again and again.
 ## Acceptance
 
 ```sh
-CAP tools/jit-diff.tcl --tier2 --stress        # with bit 32: exit code 0
+CAP tools/jit/jit-diff.tcl --tier2 --stress        # with bit 32: exit code 0
 CAP zig build jit-fuzz -- --tier2 --stress 32 --count 500000
 CAP tools/suite.sh -j2 -a -r zig-out/bin/ztcl-suite     # pass 37383, each file equal
 ```

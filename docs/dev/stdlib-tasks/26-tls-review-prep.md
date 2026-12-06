@@ -18,7 +18,7 @@ A review package: the design, the threat model, the list of files and their size
 ## Acceptance
 
 ```sh
-CAP zig build tls-vectors && CAP tools/tls-interop.tcl && CAP zig build tls-fuzz -- --target all --seconds 600
+CAP zig build tls-vectors && CAP tools/test/tls-interop.tcl && CAP zig build tls-fuzz -- --target all --seconds 600
 ```
 
 Gates:

@@ -10,7 +10,7 @@ Zig 0.16.0, `lib/std`: `std.json`, `std.http`, `std.crypto` (the TLS client, `Ce
 
 **How ztcl uses it:** ztcl calls these parts as its one dependency. The sizes and the gaps in the design come from the source of 0.16.0 and from small programs that reference each part.
 
-The test runner of the unit tests (`tools/test_runner.zig`) follows the default test runner of Zig 0.17 (`lib/compiler/test_runner.zig`): the messages of `std.zig.Server`, a new testing allocator for each test, and the count of leaks. It adds the split of the tests into shards. [licenses/zig-MIT.txt](../../licenses/zig-MIT.txt) has the notice.
+The test runner of the unit tests (`tools/build/test_runner.zig`) follows the default test runner of Zig 0.17 (`lib/compiler/test_runner.zig`): the messages of `std.zig.Server`, a new testing allocator for each test, and the count of leaks. It adds the split of the tests into shards. [licenses/zig-MIT.txt](../../licenses/zig-MIT.txt) has the notice.
 
 ## The aio loop
 
@@ -44,7 +44,7 @@ The JSON parser of ztcl implements the simdjson algorithm in Zig. The code in `s
 - h2spec, https://github.com/summerwind/h2spec. **License:** MIT. The HTTP/2 conformance gate, run as an outside program.
 - `hpack-test-case`, HTTP/2 Japan Community, https://github.com/http2jp/hpack-test-case. **License:** MIT. Test data: `zig build hpack-corpus -- DIR` reads its stories. The repository has no copy.
 - nghttp2, https://nghttp2.org. **License:** MIT. `h2load` and the reference server `nghttpd` in the benchmarks only.
-- `src/h2/hpack_tables.zig` has the static table (appendix A), the Huffman code (appendix B), and the examples of appendix C.3 to C.6 of RFC 7541, from the text of the RFC by `tools/hpack-tables.tcl`.
+- `src/h2/hpack_tables.zig` has the static table (appendix A), the Huffman code (appendix B), and the examples of appendix C.3 to C.6 of RFC 7541, from the text of the RFC by `tools/gen/hpack-tables.tcl`.
 - The Autobahn test suite, https://github.com/crossbario/autobahn-testsuite. The WebSocket gate.
 - TechEmpower Framework Benchmarks, the plaintext and JSON test rules, https://www.techempower.com/benchmarks/.
 - The WHATWG URL standard and its `urltestdata.json`, https://url.spec.whatwg.org.
@@ -53,7 +53,7 @@ The JSON parser of ztcl implements the simdjson algorithm in Zig. The code in `s
 ## TLS
 
 - RFC 8446 (TLS 1.3), RFC 8448 (example handshake traces), RFC 5869 (HKDF), RFC 5280 (X.509), RFC 6125 (host names), RFC 6066 (SNI), RFC 7748 (X25519), RFC 8032 (Ed25519), RFC 8017 (RSA), RFC 8439 (ChaCha20-Poly1305).
-- `src/tls/testdata/rfc8448.txt` has the values of the five traces of RFC 8448. `tools/rfc8448-vectors.tcl` makes it from the text of the RFC.
+- `src/tls/testdata/rfc8448.txt` has the values of the five traces of RFC 8448. `tools/gen/rfc8448-vectors.tcl` makes it from the text of the RFC.
 - Project Wycheproof, https://github.com/C2SP/wycheproof. Test sets for the primitives.
 - x509-limbo, https://github.com/C2SP/x509-limbo. The chain validation cases.
 - tlsfuzzer, https://github.com/tlsfuzzer/tlsfuzzer. It runs as an outside program. ztcl reads no source of it. Task 21 records its license.
@@ -84,7 +84,7 @@ The JSON parser of ztcl implements the simdjson algorithm in Zig. The code in `s
 
 - The AWS service models of botocore (`service-2.json`, `paginators-1.json`, and `waiters-2.json`), https://github.com/boto/botocore. **License:** Apache-2.0.
 
-**How ztcl uses it:** `tools/cloud-models.tcl` reads the model files that a caller gives and writes the table `ztcl-cloud-table 1` (`docs/dev/cloud-table.md`). The repository has only the small fixture in `tools/cloud-models/fixture/`; ztcl copies no code of botocore.
+**How ztcl uses it:** `tools/gen/cloud-models.tcl` reads the model files that a caller gives and writes the table `ztcl-cloud-table 1` (`docs/dev/cloud-table.md`). The repository has only the small fixture in `tools/gen/cloud-models/fixture/`; ztcl copies no code of botocore.
 
 ## Time
 

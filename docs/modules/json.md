@@ -239,6 +239,6 @@ The first pass runs in chunks of 64 KiB. After each chunk, a command pays one co
 
 `json::json2dict` and `json::validate` also accept the numbers `1.` and `.1`, as tcllib does. The new API follows RFC 8259 and rejects them.
 
-`tools/tcllib-tests.tcl json json_write` runs the test files of tcllib 2.0 on ztcl. `json_write.test` passes its 15 tests. `json.test` passes 506 of 512. These cases differ from tcllib:
+`tools/suite/tcllib-tests.tcl json json_write` runs the test files of tcllib 2.0 on ztcl. `json_write.test` passes its 15 tests. `json.test` passes 506 of 512. These cases differ from tcllib:
 
 - A bad escape in a string gives the message of ztcl, for example `json syntax error at line 1, column 3: bad escape`. tcllib gives `unexpected token ""\%"" at position 0; expecting STRING`. The tests `json-tcl-8.1` to `json-tcl-8.6` check these messages.

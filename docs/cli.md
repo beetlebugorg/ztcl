@@ -1,6 +1,6 @@
 # The ztcl program
 
-This page has each form of the command line of `ztcl`: the subcommands, and each flag of the runner. It comes from the help texts of the program (`ztcl --help` and `ztcl SUBCOMMAND --help`), through `tools/cli-doc.tcl`.
+This page has each form of the command line of `ztcl`: the subcommands, and each flag of the runner. It comes from the help texts of the program (`ztcl --help` and `ztcl SUBCOMMAND --help`), through `tools/docs/cli-doc.tcl`.
 
 A script gets no host access by default. `--allow` turns on capabilities, and [Limits](limits.md) and [Quick start](quickstart.md) tell how. A program with the name `tclsh`, `tclsh9.1`, or `tclsh8.6` acts as tclsh: see [Run as tclsh](install.md#run-as-tclsh).
 

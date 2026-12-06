@@ -10,7 +10,7 @@
 
 ## Steps
 
-1. Run `zig-out/bin/ztcl --allow file,channels --tclsh tools/changelog.tcl --release` to move the entries of `changes/` into `CHANGELOG.md`, then name the section and give it a summary. Update the version in `build.zig.zon`.
+1. Run `zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/changelog.tcl --release` to move the entries of `changes/` into `CHANGELOG.md`, then name the section and give it a summary. Update the version in `build.zig.zon`.
 2. Run the tests, the suite, and the wasm build.
 3. Push a tag. `.github/workflows/release.yml` runs.
 

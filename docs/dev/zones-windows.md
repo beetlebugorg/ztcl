@@ -29,7 +29,7 @@ The data of tzdata is in the public domain, and so are the TZif files that `zic`
 
 ## The data in the build
 
-- `tools/tzdata-update.tcl` (Linux): fetches `tzdata-VERSION.tar.gz` and its `.asc` from IANA, checks the signature with the key of the tz project, runs `zic -b slim`, and packs the result with `tools/tzpack.zig` into `src/tzdata/zones.bin`. The script records the version in `src/tzdata/VERSION`. A new release of tzdata is one run of the script and one commit.
+- `tools/fetch/tzdata-update.tcl` (Linux): fetches `tzdata-VERSION.tar.gz` and its `.asc` from IANA, checks the signature with the key of the tz project, runs `zic -b slim`, and packs the result with `tools/gen/tzpack.zig` into `src/tzdata/zones.bin`. The script records the version in `src/tzdata/VERSION`. A new release of tzdata is one run of the script and one commit.
 - `zones.bin`: a header with the version, a table of the 598 names sorted by name, each with the index of its file, and the 345 distinct files in one deflate stream. A link such as `US/Eastern` has the index of its target.
 - `src/tzdata.zig`: `lookup(a, name) ?[]u8` finds the name with a binary search and gives a copy of its TZif bytes. The first call inflates the stream (207,069 bytes) once for the process, under a `std.once`, with the allocator of the process. The interpreter gets a copy in its own allocator, as it gets the bytes of a file today, so the memory limit counts only the zones that a script uses.
 - `build.zig` embeds `zones.bin` with `@embedFile` in the runner and in libztcl for Windows. The other targets read the zone data of the host, so its updates follow the system. An option `-Dtzdata=embed` turns the data on for another target, such as WebAssembly, later.
@@ -68,7 +68,7 @@ The child of an isolated thread runs in an AppContainer that can read the files 
 
 Steps 1 and 2 are done: the data and `src/tzdata.zig` (#1182), and `src/winzone.zig` with the runner and libztcl.
 
-1. `tools/tzdata-update.tcl`, `tools/tzpack.zig`, `src/tzdata/zones.bin`, `src/tzdata.zig`, and its unit test, with the slim test of `clock`.
+1. `tools/fetch/tzdata-update.tcl`, `tools/gen/tzpack.zig`, `src/tzdata/zones.bin`, `src/tzdata.zig`, and its unit test, with the slim test of `clock`.
 2. `zone` and `local` of the runner on Windows, and the POSIX rule with its test.
 3. `tools/zone-compare.tcl` and the docs.
 

@@ -48,7 +48,7 @@ foreach {name limit about command} {
 # APIs, with a picture of each page.
 check web-demos wasm -uses wasm-build -needs chrome {
     zig build wasm-host
-    sh -cases DEV_SHOTS=[tmp shots] [shellQuote [runner]] --allow file,channels,socket,package,clock,event,exec --tclsh tools/web-demos.tcl [shellQuote [chrome]]
+    sh -cases DEV_SHOTS=[tmp shots] [shellQuote [runner]] --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs/web-demos.tcl [shellQuote [chrome]]
 }
 
 # The threads of the wasm library in a browser.
@@ -79,13 +79,13 @@ check wasm-aot wasm -needs node {
     step "the suite"
     sh -cases node tests/web/wasm-aot-suite.mjs
     step "the fuzzer"
-    sh [shellQuote [runner]] --allow file,channels,exec --tclsh tools/wasm-aot-fuzz.tcl -n 100 -k 2
+    sh [shellQuote [runner]] --allow file,channels,exec --tclsh tools/fuzz/wasm-aot-fuzz.tcl -n 100 -k 2
 }
 
 # The point procs in wasm agree with the native Program.run, bit for bit.
 check wasm-point wasm -needs node {
     zig build install point-rt wasm-simd
-    sh -cases [shellQuote [runner]] --allow file,channels,exec --tclsh tools/point-wasm-diff.tcl
+    sh -cases [shellQuote [runner]] --allow file,channels,exec --tclsh tools/jit/point-wasm-diff.tcl
     zig build point-wasm-fuzz -- --count 300
     sh -cases node tests/web/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
 }

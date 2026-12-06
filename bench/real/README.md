@@ -3,11 +3,11 @@
 Programs that do a whole task, as a user of Tcl writes them, with no
 package and no input file: each one makes its input with a fixed
 generator, so it gives the same output in each run and in each
-interpreter (#242). `tools/bench.tcl` runs them on ztcl and on each
+interpreter (#242). `tools/bench/bench.tcl` runs them on ztcl and on each
 tclsh, and gives a time only when the outputs are the same:
 
 ```sh
-zig-out/bin/ztcl --allow file,channels,exec,clock --tclsh tools/bench.tcl \
+zig-out/bin/ztcl --allow file,channels,exec,clock --tclsh tools/bench/bench.tcl \
     --tclsh 8.6=PATH --tclsh 9.0=PATH --tclsh 9.1=PATH bench/real/*.tcl
 ```
 

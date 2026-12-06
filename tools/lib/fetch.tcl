@@ -37,9 +37,14 @@ proc fetch::untar {url dir args} {
     exec curl -fsSL $url | tar -xz --strip-components=1 -C $dir {*}$args 2>@stderr
 }
 
-# The folder of the repository: the parent of tools/.
+# The folder of the repository: the first folder above the script that
+# has build.zig.
 proc fetch::root {script} {
-    file dirname [file dirname [file normalize $script]]
+    set dir [file dirname [file normalize $script]]
+    while {![file exists [file join $dir build.zig]] && [file dirname $dir] ne $dir} {
+        set dir [file dirname $dir]
+    }
+    return $dir
 }
 
 # Downloads a Tcl source release into .tcl-src/TAG (the default tag is

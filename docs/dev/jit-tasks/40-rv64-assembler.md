@@ -6,7 +6,7 @@ An assembler for the RV64GC forms of tier 1 and tier 2, as `src/jit/a64.zig` is 
 
 ## Files
 
-- `src/jit/rv64.zig` (new), `src/jit/rv64_golden.zig` (new, generated), `tools/jit-asm-golden.tcl` (the option `--arch riscv64`).
+- `src/jit/rv64.zig` (new), `src/jit/rv64_golden.zig` (new, generated), `tools/jit/jit-asm-golden.tcl` (the option `--arch riscv64`).
 
 ## The forms
 
@@ -28,5 +28,5 @@ The compressed forms of the C extension stay out. Each instruction is 4 bytes, s
 
 ## Acceptance
 
-- The golden test: each form against the bytes that `zig cc -target riscv64-linux-musl` assembles, written by `tools/jit-asm-golden.tcl --arch riscv64`.
+- The golden test: each form against the bytes that `zig cc -target riscv64-linux-musl` assembles, written by `tools/jit/jit-asm-golden.tcl --arch riscv64`.
 - `zig build test` passes on x86-64 Linux.

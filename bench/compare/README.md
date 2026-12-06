@@ -14,7 +14,7 @@ python3 -I bench/compare/chart.py                         # docs/site/bench/*.sv
 python3 -I bench/compare/chart.py --markdown              # the table of docs/performance.md
 ```
 
-For the published numbers, run `quiet-run.sh` on a quiet machine. It builds no ztcl. It runs the output check, the rounds, the charts, and `tools/bench-site.tcl` in one window, and prints the summary:
+For the published numbers, run `quiet-run.sh` on a quiet machine. It builds no ztcl. It runs the output check, the rounds, the charts, and `tools/bench/bench-site.tcl` in one window, and prints the summary:
 
 ```sh
 bench/compare/quiet-run.sh --ztcl zig-out/bin/ztcl \

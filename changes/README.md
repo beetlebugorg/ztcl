@@ -10,7 +10,7 @@ file, so their entries never conflict.
   issue in parentheses, then the change.
 - A pull request with no change for users has no file.
 
-`zig-out/bin/ztcl --allow file,channels --tclsh tools/changelog.tcl` shows the entries in order. At a release,
-`zig-out/bin/ztcl --allow file,channels --tclsh tools/changelog.tcl --release` moves them into the section
+`zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/changelog.tcl` shows the entries in order. At a release,
+`zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/changelog.tcl --release` moves them into the section
 "Unreleased" of `CHANGELOG.md` and deletes the files. The page Changelog
 of the website shows them under "Unreleased" before that.

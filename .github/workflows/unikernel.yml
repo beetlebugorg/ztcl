@@ -1,7 +1,7 @@
 name: Unikernel
 
 # Builds the ztcl unikernel (zig build unikernel, ztcl#471) and runs the
-# thread tests with each thread in it (tools/unikernel-test.tcl) on KVM.
+# thread tests with each thread in it (tools/suite/unikernel-test.tcl) on KVM.
 # GitHub gives /dev/kvm to the jobs of the x86-64 Linux runners; the
 # udev rule opens it to the runner user. It runs on a push to main,
 # not on a pull request.
@@ -11,8 +11,8 @@ on:
     paths:
       - "src/**"
       - "tests/thread/**"
-      - "tools/thread-tests.tcl"
-      - "tools/unikernel-test.tcl"
+      - "tools/suite/thread-tests.tcl"
+      - "tools/suite/unikernel-test.tcl"
       - "build.zig"
       - ".github/workflows/unikernel.yml"
 
@@ -33,4 +33,4 @@ jobs:
           sudo modprobe vhost_vsock && sudo chmod 666 /dev/vhost-vsock
           ls -l /dev/kvm /dev/vhost-vsock
       - run: zig build -j4 && zig build unikernel -j4
-      - run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/unikernel-test.tcl
+      - run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/suite/unikernel-test.tcl

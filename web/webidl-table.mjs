@@ -1,5 +1,5 @@
 // The table of the Web IDL for the commands `web::` (src/wasmweb.zig).
-// tools/webidl writes this file from tools/webidl/idl/: run
+// tools/wasm/webidl writes this file from tools/wasm/webidl/idl/: run
 // `zig build webidl`, and do not edit it. Each file of the IDL has the
 // URL of its spec in its header.
 

@@ -94,7 +94,7 @@ The module takes the terminal on its first frame: raw mode, the alternate screen
 
 The test backend has no terminal. `tui::send {Down Down Return}` feeds keys and mouse events, `tui::update` lays out and draws, and `tui::snapshot -text`, `-svg -theme light|dark`, or `-cells` gives the screen. The SVG has a rect for each run of a background and of a block character, and a text for each word, so the columns stay right with any monospace font. The pictures of the docs come from it, and a check of the CI draws them again and compares (as `ztcl top --shots` does now).
 
-`ztcl::vt` is the terminal of the tests that check the real output: a test writes the escape output of a frame into a `vt` handle and compares its rows with `tui::snapshot -text`. So the diff, the cursor moves, and the colors are checked as a terminal reads them. `tools/observe-tui.tcl` already does this for `ztcl top` on a pseudo-terminal (`ztcl::pty`). The module does not take its grid from `ztcl::vt`: `vt` keeps the state of a terminal that reads escapes (libghostty-vt), and the kit needs a grid that it writes.
+`ztcl::vt` is the terminal of the tests that check the real output: a test writes the escape output of a frame into a `vt` handle and compares its rows with `tui::snapshot -text`. So the diff, the cursor moves, and the colors are checked as a terminal reads them. `tools/test/observe-tui.tcl` already does this for `ztcl top` on a pseudo-terminal (`ztcl::pty`). The module does not take its grid from `ztcl::vt`: `vt` keeps the state of a terminal that reads escapes (libghostty-vt), and the kit needs a grid that it writes.
 
 ## 9. Layering and the layout code
 

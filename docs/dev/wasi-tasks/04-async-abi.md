@@ -9,7 +9,7 @@ ztcl has a small Zig layer for the async canonical ABI of the component model, a
 ## Files
 
 - `src/wasi/async.zig`: `extern` declarations of the canonical built-ins that ztcl uses, imported from the component, and the Zig types of their results. The functions block the calling task where ztcl needs a blocking call: a write of a stream, a read of a stream, and the wait for a future.
-- `tools/wasi-spike/`: the core module of the check: it creates a stream, gives its readable end to `write-via-stream`, writes a text, and waits for the future of the result.
+- `tools/wasm/wasi-spike/`: the core module of the check: it creates a stream, gives its readable end to `write-via-stream`, writes a text, and waits for the future of the result.
 - `build.zig`: the step `wasi-spike`.
 
 ## Rules

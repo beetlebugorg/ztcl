@@ -2,10 +2,10 @@ zig-out/
 .zig-cache/
 zig-cache/
 dist/
-# The Tcl source that tools/fetch-tcl.tcl downloads.
+# The Tcl source that tools/fetch/fetch-tcl.tcl downloads.
 .tcl-src/
 
-# The benchmark files that tools/fetch-kostya.tcl downloads.
+# The benchmark files that tools/fetch/fetch-kostya.tcl downloads.
 .kostya/
 
 # The packages that zig fetch unpacks.

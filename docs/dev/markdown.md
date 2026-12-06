@@ -17,7 +17,7 @@ Each site has its own generator:
 | ztk | `tools/build-docs.py`, 1,255 lines of Python | markdown-it-py |
 | Hangar Floor | `tools/build-site.tcl` | `lib/markdown.tcl`, a reader in Tcl of 7,240 bytes |
 
-Since 2026-12-06 Flight Manual builds the ztcl site (`tools/site.tcl`, flight-manual#19), and `tools/build-docs.py` of ztcl is gone.
+Since 2026-12-06 Flight Manual builds the ztcl site (`tools/docs/site.tcl`, flight-manual#19), and `tools/build-docs.py` of ztcl is gone.
 
 The two Python generators have the same core: a list of pages with their group in the menu, a check of each link and each anchor, a sitemap, `llms.txt` and `llms-full.txt`, and a check of each page (a title, a meta description, one h1, a canonical link). Each one also has parts of its own site: the live blocks and the shell of ztcl, the reference pages of `tools/refdoc.tcl`, and the web demos of ztk.
 
@@ -274,7 +274,7 @@ Each style keeps the rules of the tagged PDF, and a style cannot turn them off: 
 ## 6. The tests
 
 - **Our examples**: a file of examples of our own in the repository, in Markdown and the HTML that we expect, for each block and inline of the syntax, each GFM extension, and each case of the limits. `zig build test` runs them with no network.
-- **The spec**: `tools/markdown-spec.tcl` fetches the CommonMark spec and the GFM spec at a pinned version, checks the SHA-256 hash of each file, and runs each example with the HTML normalized as the test script of the spec does. CI runs it in a job of its own, and a developer runs it by hand. The files go into a cache folder outside the tree. Section 9 has the decision.
+- **The spec**: `tools/test/markdown-spec.tcl` fetches the CommonMark spec and the GFM spec at a pinned version, checks the SHA-256 hash of each file, and runs each example with the HTML normalized as the test script of the spec does. CI runs it in a job of its own, and a developer runs it by hand. The files go into a cache folder outside the tree. Section 9 has the decision.
 - **The events**: for each example, the events give the same HTML as `html`, each `enter` has its `exit`, and each range is inside the source and in order.
 - **Fuzz**: `zig build fuzz-markdown` with the fuzzer of `std.testing`. The invariants: no crash and no leak, the events are balanced, the time is linear, and a new read after a random edit gives the events of a full read.
 - **Limits**: tests of the compute limit, the memory limit, and the nesting limit, each with its error.

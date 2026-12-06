@@ -131,4 +131,4 @@ The menu and the region open with a short ease, and results ease in, through the
 
 ## Tests
 
-`tools/shell-tui.tcl` runs the shell on a PTY with `ztcl::pty` and `ztcl::vt`, and checks the cells of each state of this note. The pictures come from `--shell-shots`, and a unit test draws each one in each theme.
+`tools/test/shell-tui.tcl` runs the shell on a PTY with `ztcl::pty` and `ztcl::vt`, and checks the cells of each state of this note. The pictures come from `--shell-shots`, and a unit test draws each one in each theme.

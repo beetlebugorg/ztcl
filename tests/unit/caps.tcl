@@ -13,7 +13,7 @@ lappend r [interp eval $c {expr {6 * 7}}] [catch {interp eval $c {source /etc/pa
 lappend r [catch {interp eval $c {file exists /}} m] $m
 safe::interpDelete $c
 lappend r [interp exists $c]
-lrange $r 0 end} {{$p(:0:)} {$p(:1:)} 42 1 1 {not allowed to invoke subcommand exists of file} 0} -allow package,interp -notclsh {the child of tools/unit-tclsh.tcl cannot source init.tcl}
+lrange $r 0 end} {{$p(:0:)} {$p(:1:)} 42 1 1 {not allowed to invoke subcommand exists of file} 0} -allow package,interp -notclsh {the child of tools/suite/unit-tclsh.tcl cannot source init.tcl}
 
 test {package provides Tcl at the patch level} {list [expr {[package require Tcl 8.6] eq $tcl_patchLevel}] [catch {package require Tcl 9}] [expr {"Tcl" in [package names]}]} {1 1 1} -allow package
 

@@ -114,13 +114,13 @@ The rank is the expected gain divided by the risk. "Order" gives the ideas that 
 
 Each idea states how it keeps these rules. The words below are the short names.
 
-- **Same output and count:** the output and the count of compute units are equal with the JIT on and off (`tools/jit-diff.tcl`, also with `--stress`).
+- **Same output and count:** the output and the count of compute units are equal with the JIT on and off (`tools/jit/jit-diff.tcl`, also with `--stress`).
 - **Deterministic units:** the count of compute units is a function of the script alone. No count reads a clock, an address, or the state of a cache.
 - **Tcl 8.6 semantics:** the string form of each value, the traces, and the reference semantics stay exact. A copy of a value never changes.
 - **Size:** the budget of the WebAssembly library is 504 KB gzip. On commit `ccb35f9` (2026-11-27), `ztcl.wasm` has 506,014 bytes with `gzip -9`.
 - **Review list:** [jit-review.md](jit-review.md) applies to each change of `src/jit/`.
 
-The checks that each change runs, in this order: `zig build test`, `zig build test -Djit=false`, `tools/jit-diff.tcl`, `tools/jit-diff.tcl --stress`, `tools/suite.sh` and `tools/suite.sh -j`, `python3 -I tools/gc-fuzz.py` for a change of the heap or of ownership, `zig build jit-fuzz` for a change of the bytecode, `tools/jit-perf.tcl --check off`, and `tools/size-report.tcl --check`.
+The checks that each change runs, in this order: `zig build test`, `zig build test -Djit=false`, `tools/jit/jit-diff.tcl`, `tools/jit/jit-diff.tcl --stress`, `tools/suite.sh` and `tools/suite.sh -j`, `python3 -I tools/gc-fuzz.py` for a change of the heap or of ownership, `zig build jit-fuzz` for a change of the bytecode, `tools/bench/jit-perf.tcl --check off`, and `tools/bench/size-report.tcl --check`.
 
 Other work is active in `src/jit/tier1_*.zig` and `src/jit/tier2_*.zig`. Ideas 1, 2, 4, 5, 6, 7, 9, and 11 do not touch `src/jit/`. Ideas 3, 8, and 10 add a helper and a verifier row and no template. Idea 12 changes each template.
 
@@ -170,7 +170,7 @@ Estimate: the system time of `pq.tcl` goes from 0.081 s to under 0.01 s, so the 
 
 ### Checks
 
-`tools/mem-flat.sh`, `python3 -I tools/gc-fuzz.py`, the unit tests with `--gc-stress`, and `tools/jit-diff.tcl` (it compares the memory count). Measure: the table above again.
+`tools/mem-flat.sh`, `python3 -I tools/gc-fuzz.py`, the unit tests with `--gc-stress`, and `tools/jit/jit-diff.tcl` (it compares the memory count). Measure: the table above again.
 
 ## 2. Keep the proc of a lambda, and run list arguments as words
 
@@ -225,7 +225,7 @@ Estimate: `apply` goes from 9,383 instructions to about 700 (a proc call plus th
 
 ### Checks
 
-`tools/suite.sh -t apply`, `-t uplevel`, `-t eval`, `-t lsort`, with and without `-j`. `tools/jit-diff.tcl`. Measure with `bench/ideas/calls.tcl` and `bench/ideas/structs.tcl`.
+`tools/suite.sh -t apply`, `-t uplevel`, `-t eval`, `-t lsort`, with and without `-j`. `tools/jit/jit-diff.tcl`. Measure with `bench/ideas/calls.tcl` and `bench/ideas/structs.tcl`.
 
 ## 3. Reads that keep the ownership of a dict
 
@@ -269,11 +269,11 @@ Then the same forms for the reads that return no part of the buffer and run no s
 
 - Medium. The change adds forms to an instruction that the JIT knows, so it needs helper wrappers and verifier rows on each target. Coordinate through `questions.md` with the work on the code generators, and keep the JIT part in its own commit.
 - **Tcl 8.6 semantics:** the rule of today stays: between the load and the access, only loads of plain variables run, and the guard turns the form off while a variable has a trace. So no script runs while the stack holds the owned buffer. A key word that is a command or an array element does not get the form.
-- **Same output and count:** `tools/jit-diff.tcl` must pass with the new forms in `tests/jit/owned_lists.tcl`. Add cases: a copy of the dict in another variable before the write, `upvar`, a trace that starts between two passes, an error of a missing key, and a key that is the variable of the dict.
+- **Same output and count:** `tools/jit/jit-diff.tcl` must pass with the new forms in `tests/jit/owned_lists.tcl`. Add cases: a copy of the dict in another variable before the write, `upvar`, a trace that starts between two passes, an error of a missing key, and a key that is the variable of the dict.
 
 ### Checks
 
-`zig build jit-fuzz` with the new forms in its generator, `tools/jit-diff.tcl --stress`, `tools/suite.sh -t dict` with and without `-j`. Measure with `bench/ideas/inplace.tcl` and `bench/ideas/pq.tcl`.
+`zig build jit-fuzz` with the new forms in its generator, `tools/jit/jit-diff.tcl --stress`, `tools/suite.sh -t dict` with and without `-j`. Measure with `bench/ideas/inplace.tcl` and `bench/ideas/pq.tcl`.
 
 ## 4. In-place writes to variables that are not slots
 
@@ -322,7 +322,7 @@ The cases of the table reach the times of the slot forms: an estimate of 5 ms to
 
 ### Checks
 
-`python3 -I tools/gc-fuzz.py`, `tools/jit-diff.tcl --stress`, `tools/suite.sh -t dict -t lset -t var -t trace -t namespace -t upvar` with and without `-j`. Measure with `bench/ideas/inplace-names.tcl`.
+`python3 -I tools/gc-fuzz.py`, `tools/jit/jit-diff.tcl --stress`, `tools/suite.sh -t dict -t lset -t var -t trace -t namespace -t upvar` with and without `-j`. Measure with `bench/ideas/inplace-names.tcl`.
 
 ## 5. Subcommand dispatch with a table and a site hint
 
@@ -410,11 +410,11 @@ Estimate for step 1: `dict get $d b` goes from 1,378 to about 450 instructions, 
 - Step 1 is low. Step 2 is medium: a missed clear of the text gives a wrong string form.
 - **Tcl 8.6 semantics:** the string form of a value that came from a string stays the exact string. That is the reason for `text`. Test: `set l "a  b"; llength $l; puts $l` must print two spaces. Test a string that is a list and a script (`eval $l` after `llength $l`), a dict with a duplicate key (`dict get` reads the last value, and the string form keeps both), and each write in place followed by a read of the string form.
 - **Same output and count:** the count of compute units must not depend on a cache hit. The parse of a list charges units today (check `parseList` and its callers). On a hit, charge the same units, as the regex DFA does for its ticks.
-- **Size:** the code of step 2 is small. Check with `tools/size-report.tcl --check`.
+- **Size:** the code of step 2 is small. Check with `tools/bench/size-report.tcl --check`.
 
 ### Checks
 
-`tools/suite.sh -t list -t dict -t string -t lindex -t lrange -t switch -t subst` with and without `-j`, `tools/jit-diff.tcl --stress`, `python3 -I tools/gc-fuzz.py` (the cache holds slices, and a collection must clear it).
+`tools/suite.sh -t list -t dict -t string -t lindex -t lrange -t switch -t subst` with and without `-j`, `tools/jit/jit-diff.tcl --stress`, `python3 -I tools/gc-fuzz.py` (the cache holds slices, and a collection must clear it).
 
 ## 7. Keep the regex DFA with the pattern, and add anchors to it
 

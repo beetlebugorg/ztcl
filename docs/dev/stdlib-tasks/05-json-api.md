@@ -23,8 +23,8 @@ The full JSON module of the design: `parse` with its options, `get`, `exists`, `
 
 ```sh
 CAP zig-out/bin/ztcl tests/stdlib/json.test
-CAP tools/tcllib-tests.tcl json json_write
-CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench-stdlib.tcl --only json --check bench/stdlib/gates.tsv
+CAP tools/suite/tcllib-tests.tcl json json_write
+CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench/bench-stdlib.tcl --only json --check bench/stdlib/gates.tsv
 ```
 
 Gates:

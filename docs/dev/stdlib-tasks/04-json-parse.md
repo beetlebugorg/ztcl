@@ -11,7 +11,7 @@ A parser from JSON text to Tcl values in the heap of the interpreter, in two sta
 - `src/json/index.zig` (new): the structural index with `@Vector(64, u8)`, the UTF-8 check, and the scalar path.
 - `src/json/build.zig` (new): values from the index. Numbers follow the rules of `expr`: a canonical integer is an int, an integer above 64 bits is a big integer, and other numbers are doubles with the shortest form.
 - `src/json/tests.zig` (new).
-- `tools/json-fuzz.zig` (new): random and mutated inputs; the SIMD path, the scalar path, and `std.json.Scanner` must agree on accept or reject, and the two ztcl paths must give the same value.
+- `tools/fuzz/json-fuzz.zig` (new): random and mutated inputs; the SIMD path, the scalar path, and `std.json.Scanner` must agree on accept or reject, and the two ztcl paths must give the same value.
 
 ## Test sources
 

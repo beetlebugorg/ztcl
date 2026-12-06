@@ -1,4 +1,4 @@
-// Runs the modules of one batch of tools/point-wasm-fuzz.zig.
+// Runs the modules of one batch of tools/fuzz/point-wasm-fuzz.zig.
 //
 //   node tests/web/point-wasm-fuzz.mjs BATCH.bin
 //

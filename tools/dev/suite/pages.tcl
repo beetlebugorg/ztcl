@@ -13,7 +13,7 @@
 #    optimize). With -run, the command makes DIR with two runs of
 #    `./dev suite run -all`, one after the other: the http tests of the
 #    two runs use the same local port.
-# 2. tools/suite-buckets.tsv puts each test that does not pass into a
+# 2. tools/suite/suite-buckets.tsv puts each test that does not pass into a
 #    bucket. The first rule that matches a test is its bucket: a kind
 #    (skip, fail, unreached, or *), a glob for `file/test name`, a
 #    regular expression for the detail, the bucket, and the reason. A
@@ -77,12 +77,12 @@ proc dev::pages::int {s} {
     return $v
 }
 
-# The rules of tools/suite-buckets.tsv: {kind glob regexp bucket reason}.
+# The rules of tools/suite/suite-buckets.tsv: {kind glob regexp bucket reason}.
 proc dev::pages::rules {} {
     variable buckets
     set n 0
     set rules {}
-    foreach line [lines [dev::path tools suite-buckets.tsv]] {
+    foreach line [lines [dev::path tools suite suite-buckets.tsv]] {
         incr n
         if {[string index $line 0] eq "#" || [string trim $line] eq ""} continue
         set c [split $line \t]
@@ -198,7 +198,7 @@ proc dev::pages::suiteMd {d} {
     }
     set rules [rules]
     set scope [dict create]
-    foreach c [rows [dev::path tools suite-scope.tsv]] {
+    foreach c [rows [dev::path tools suite suite-scope.tsv]] {
         lassign $c name sc count why
         dict set scope $name [list $sc [int $count] $why]
     }

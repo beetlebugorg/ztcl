@@ -5,7 +5,7 @@ This page has the measured speed of the TLS record layer of ztcl, the same AEADs
 ## How to measure
 
 ```sh
-tools/tls-bench.tcl
+tools/bench/tls-bench.tcl
 ```
 
 `zig build tls-bench` seals and opens records of 16,384 bytes of application data with `record.Protection` (`src/tls/bench.zig`), in ReleaseFast, and prints the best of 5 runs. Then it seals and opens 16,384 bytes in place with AES-GCM of `aead.zig` alone, as `openssl speed` does. The clock is the CPU time of the thread, read once for each batch of 8 records, so other jobs on the machine change the numbers less. The script runs it for `-Dcpu=native` and `-Dcpu=baseline`, then `openssl speed -evp` with `-bytes 16384`. MB/s is 10^6 bytes of plaintext per second.

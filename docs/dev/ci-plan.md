@@ -55,7 +55,7 @@ The jobs that changed their form:
 - `docs` is two jobs: `docs` (the checks of the pages against the runner) and `site` (the site, its live examples, and the checks in Chrome).
 - Each fuzzer and test set runs when a file that its program reaches changes: `tls` (Wycheproof, x509-limbo, the x509 fuzzer, the interop test), `fuzz_virtio`, `fuzz_dns`, and `markdown`. The fuzzer of random procs runs with the unit tests.
 - `modmap` runs when the code changes. It ran on each run.
-- A change of the website (`docs/site/`, `tools/site.tcl`, `tools/site-*`) runs only `site`. It ran the examples of the pages too.
+- A change of the website (`docs/site/`, `tools/docs/site.tcl`, `tools/site-*`) runs only `site`. It ran the examples of the pages too.
 
 The jobs that compile for themselves, and the reason:
 
@@ -66,7 +66,7 @@ The jobs that compile for themselves, and the reason:
 | `jit-arm64-linux` | The only job of arm64 Linux. It keeps its own cache of main. |
 | `sqlite` (its check) | The check fetches and compiles the package with a new cache. |
 | `build-native` (`tests/strip.tcl`) | A stripped program is a build of the runtime with the features of one script. |
-| `modmap` | It compiles only the small tool `tools/modmap.zig`. |
+| `modmap` | It compiles only the small tool `tools/build/modmap.zig`. |
 | `wasm-engine` (`tests/wasm/run.tcl`) | It compiles one small WASI program with `zig build-exe`. |
 | `test-full`, `build-native-full`, `jit-macos` | They run only in a full run, and `test-full` and `build-native-full` are the only jobs of their system. |
 

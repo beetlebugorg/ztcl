@@ -1,4 +1,4 @@
-# The prelude of tools/thread-tests.tcl -p prelude/process.tcl: each thread::create
+# The prelude of tools/suite/thread-tests.tcl -p prelude/process.tcl: each thread::create
 # with no -isolation option runs its thread in a process
 # (-isolation process). The pools of tpool keep their threads.
 # SPDX-License-Identifier: BSD-2-Clause

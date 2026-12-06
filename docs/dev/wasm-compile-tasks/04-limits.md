@@ -21,7 +21,7 @@ Platform: shared/web.
 
 ```sh
 CAP zig build test
-CAP tools/point-wasm-diff.tcl
+CAP tools/jit/point-wasm-diff.tcl
 node tools/point-wasm-limits.mjs     # a run with steps one short of a block stops with -1; n = cap + 1 gives -2; a grow from the host past the maximum fails
 wasm-tools print zig-out/fuzzy.wasm | grep -c memory.grow      # 0
 ```

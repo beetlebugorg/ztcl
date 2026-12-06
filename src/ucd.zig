@@ -1,7 +1,7 @@
 //! Unicode character classes and simple case maps.
 //!
 //! The case maps and the classes upper, lower, and title come from the
-//! tables of `ucd_case.zig` (Unicode 17.0.0, made by tools/ucd-case.tcl),
+//! tables of `ucd_case.zig` (Unicode 17.0.0, made by tools/gen/ucd-case.tcl),
 //! with the rule of Tcl: a map to a longer UTF-8 form is left out. The
 //! other classes cover ASCII, Latin-1, the space characters, and the
 //! common punctuation blocks. A character outside those ranges counts as
@@ -152,7 +152,7 @@ test "the case maps and classes of each code point are those of tclsh 9.0.4" {
     // One line for each code point from 0 to 0x1FFFF with no surrogate:
     // the code point, its lowercase, its uppercase, its titlecase, and
     // 1 or 0 for `string is upper` and `string is lower`, in decimal.
-    // tools/case-check.tcl writes the same lines in tclsh 9.0.4 (Windows
+    // tools/suite/case-check.tcl writes the same lines in tclsh 9.0.4 (Windows
     // x64), and the hash is the SHA-256 of that output, with LF line ends.
     var h = std.crypto.hash.sha2.Sha256.init(.{});
     var buf: [64]u8 = undefined;

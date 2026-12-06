@@ -1,5 +1,5 @@
 //! The named character references of HTML for the Markdown reader,
-//! made by tools/markdown-entities.tcl from the entity list of the HTML
+//! made by tools/gen/markdown-entities.tcl from the entity list of the HTML
 //! standard (docs/references/markdown.md). Each row is a name without
 //! `&` and `;`, and its UTF-8 bytes. The rows are sorted by the bytes
 //! of the name, so `lookup` is a binary search.

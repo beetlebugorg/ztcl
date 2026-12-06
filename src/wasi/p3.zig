@@ -1,5 +1,5 @@
 //! The canonical ABI imports of WASI 0.3.2 that ztcl uses. `zig build
-//! witgen` writes this file from `wit/` and `tools/witgen/needed.txt`.
+//! witgen` writes this file from `wit/` and `tools/wasm/witgen/needed.txt`.
 //! Do not edit it. Each address and each handle is a `u32`, so the
 //! layouts are the same on each target. A comptime check compares the
 //! layout of each type with the size and the alignment of the canonical

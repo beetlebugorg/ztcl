@@ -20,51 +20,56 @@ namespace eval dev::check {
     area core -ci {test code native} \
         -roots [list $runner src/ztcl.zig src/shell_tests.zig src/capi.zig tools/boot/ztinit.zig] \
         -globs {src/**/*.zig src/**/*.tcl tools/**/*.zig tests/** packaging/**
-                tools/*.sh tools/*.tcl tools/size-* tools/sqlite-* tools/tls-* tools/fetch-*} \
-        -skip {tests/site.tcl tools/markdown-* tools/tls-interop.tcl
-               tools/fetch-wycheproof.tcl tools/fetch-x509-limbo.tcl tools/sqlite-fresh.tcl}
+                tools/*.tcl tools/bench/*.tcl tools/bench/size-* tools/docs/*.tcl tools/fetch/*
+                tools/fuzz/*.tcl tools/gen/*.tcl tools/jit/*.tcl tools/suite/*.tcl tools/test/*.tcl
+                tools/tsan/*.tcl tools/wasm/*.tcl} \
+        -skip {tests/site.tcl tools/*/markdown-* tools/test/tls-interop.tcl
+               tools/fetch/fetch-wycheproof.tcl tools/fetch/fetch-x509-limbo.tcl tools/test/sqlite-fresh.tcl}
     area docs -ci {docs doc_examples} \
         -roots [list $runner src/wasm.zig src/wasm_shell.zig] \
         -globs {docs/** *.md changes/** examples/** src/shell/reference.txt
-                tools/*.py tools/*.tcl tools/doc-* tools/ref* tools/site-* tools/docs-*
+                tools/*.py tools/*.tcl tools/bench/*.tcl tools/docs/* tools/fetch/*.tcl tools/fuzz/*.tcl
+                tools/gen/*.tcl tools/jit/*.tcl tools/suite/*.tcl tools/test/*.tcl tools/tsan/*.tcl
+                tools/wasm/*.tcl tools/doc-* tools/site-*
                 tests/site.tcl} \
-        -skip {docs/site/** docs/references/** tools/build-docs.py tools/docs-* tools/site-*
+        -skip {docs/site/** docs/references/** tools/build-docs.py tools/docs/docs-* tools/docs/site-* tools/site-*
                tools/doc-style.tcl tests/site.tcl}
     # The website: the pages, the build of the site, and its checks in a
     # browser. A change here runs no example of the pages.
     area site -ci site \
         -roots {src/wasm.zig src/wasm_shell.zig} \
-        -globs {docs/site/** docs/references/** docs/images/** tools/build-docs.py tools/docs-*
-                tools/site-* tools/doc-style.tcl tools/docs-requirements.txt
+        -globs {docs/site/** docs/references/** docs/images/** tools/build-docs.py tools/docs/docs-*
+                tools/docs/site-* tools/site-* tools/doc-style.tcl tools/docs-requirements.txt
                 tests/site.tcl}
     # The parts with a fuzzer or a test set of their own: their programs
     # build and run only when a file that they reach changes.
     area tls -ci tls \
         -roots {src/tls/wycheproof.zig src/tls/limbo.zig src/tls/x509_fuzz.zig src/tls/interop.zig} \
-        -globs {tools/fetch-wycheproof.tcl tools/fetch-x509-limbo.tcl tools/tls-interop.tcl}
+        -globs {tools/fetch/fetch-wycheproof.tcl tools/fetch/fetch-x509-limbo.tcl tools/test/tls-interop.tcl}
     area virtio -ci fuzz_virtio -roots src/vm/virtio_fuzz.zig
     area dns -ci fuzz_dns -roots src/dns_fuzz.zig
     area markdown -ci markdown \
-        -roots {tools/markdown-spec.zig tools/markdown-fuzz.zig} \
-        -globs {tools/markdown-spec.tcl}
-    area sqlite -ci sqlite -globs {build.zig.zon src/sqlite/** tools/sqlite-fresh.tcl}
+        -roots {tools/test/markdown-spec.zig tools/fuzz/markdown-fuzz.zig} \
+        -globs {tools/test/markdown-spec.tcl}
+    area sqlite -ci sqlite -globs {build.zig.zon src/sqlite/** tools/test/sqlite-fresh.tcl}
     area suite -ci suite \
-        -roots [list $runner tools/suite_cmds.zig] \
-        -globs {tools/dev/suite.tcl tools/tcltest*.tcl tools/fetch-tcl.tcl tests/tcl/**}
+        -roots [list $runner tools/build/suite_cmds.zig] \
+        -globs {tools/dev/suite.tcl tools/suite/tcltest*.tcl tools/fetch/fetch-tcl.tcl tests/tcl/**}
     area jit -ci {jit native} \
-        -roots [list $runner src/jit.zig tools/jit-fuzz.zig] \
-        -globs {src/jit/** src/vm.zig tests/jit/** tools/jit-* tools/aot-*}
+        -roots [list $runner src/jit.zig tools/fuzz/jit-fuzz.zig] \
+        -globs {src/jit/** src/vm.zig tests/jit/** tools/jit/jit-* tools/jit/aot-* tools/fuzz/jit-*}
     area targets -ci code \
         -roots [list $runner src/ztcl.zig src/capi.zig src/libztcl.zig] \
-        -globs {packaging/** tests/targets.sh tools/size-* tools/pe-*}
+        -globs {packaging/** tests/targets.sh tools/bench/size-* tools/pe-*}
     area wasm -ci {wasm wasm_compile} \
         -roots {src/wasm.zig src/wasm_shell.zig src/enclave_core.zig src/point_rt.zig
-                tools/point-wasm-ref.zig tools/point-rt-ref.zig} \
+                tools/jit/point-wasm-ref.zig tools/jit/point-rt-ref.zig} \
         -globs {web/** npm/** wit/** enclave/** examples/web/** tests/web/** tests/point/**
-                src/wasm_aot/** tools/wasm* tools/web* tools/point*}
+                src/wasm_aot/** tools/wasm/wasm-* tools/bench/wasm-*
+                tools/fuzz/wasm-* tools/fuzz/point-* tools/jit/point-* tools/docs/web-*}
     area wasi -ci wasi \
         -roots [list $runner src/cli/wasi_run.zig src/wasi/p3.zig] \
-        -globs {src/wasi/** wit/** tests/wasi* tools/wasi* tools/witgen/** examples/wasm/**
+        -globs {src/wasi/** wit/** tests/wasi* tools/wasm/wasi* tools/wasm/witgen/** examples/wasm/**
                 tests/device-examples.sh}
     area cext -ci {cext cext_wasm wasm_engine} \
         -roots [list $runner src/libztcl.zig src/tclstub.zig src/cext_stubs.zig src/wasm.zig src/wasm_spec.zig src/wasm_fuzz.zig] \

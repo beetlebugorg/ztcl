@@ -34,7 +34,7 @@ Zig 0.16 has no `std.Thread.Mutex` or `std.Thread.Condition`. The locks are `std
 | `thread::transfer`, `thread::detach`, and `thread::attach` | 06 | Done on Linux and macOS. The move removes the `fileevent` handlers of the channel, as in `tclsh`. |
 | The thread tests of `socket.test` and `unixNotfy.test` | 07 | Done: 12 of 12 pass. |
 | The tests of the limits, the teardown, and the races | 08 | Done: 11 files in `tests/thread/`, each with 20 runs in a row in the normal, JIT, and gc-stress modes. |
-| ThreadSanitizer | 09 | Done: `tools/tsan.tcl`. The build reports a planted race and the stop flag, and the thread tests give no report with one suppression. |
+| ThreadSanitizer | 09 | Done: `tools/tsan/tsan.tcl`. The build reports a planted race and the stop flag, and the thread tests give no report with one suppression. |
 | The benchmarks | 10 | Done: [the table](testing.md#threads). Each benchmark is as fast as `tclsh` or faster. |
 | macOS | 11 | Done on arm64. Each file of `tests/thread/` passes 3 runs in a row with the JIT off, with tier 1, with tier 2, and with `--gc-stress 1`. A thread gets the root folder of the main thread, and a pipe ends the poll of a thread at a new message, as the eventfd does on Linux. A thread recurses to the same depth as the main thread. x86-64 macOS builds and did not run. |
 | Windows | 12 | Not done. The CI job `Test (windows-latest)` builds the code and passes. The files of `tests/thread/` did not run on Windows yet. |

@@ -156,7 +156,7 @@ Xuejun Yang and others, "Finding and Understanding Bugs in C Compilers", PLDI 20
 
 **License:** Paper
 
-**How ztcl uses it:** The method of `tools/jit-fuzz.zig`: make random programs that always end and have defined results, run them in two implementations, and compare.
+**How ztcl uses it:** The method of `tools/fuzz/jit-fuzz.zig`: make random programs that always end and have defined results, run them in two implementations, and compare.
 
 ### A small generator of random numbers
 
@@ -164,7 +164,7 @@ Guy L. Steele Jr., Doug Lea, Christine H. Flood, "Fast Splittable Pseudorandom N
 
 **License:** Paper
 
-**How ztcl uses it:** `tools/jit-fuzz.zig` makes each choice of a program with the splitmix64 function of the paper. The function is a fixed formula, so a seed gives the same program with each version of the Zig standard library.
+**How ztcl uses it:** `tools/fuzz/jit-fuzz.zig` makes each choice of a program with the splitmix64 function of the paper. The function is a fixed formula, so a seed gives the same program with each version of the Zig standard library.
 
 ### The outside benchmark programs
 
@@ -172,4 +172,4 @@ Kostya M. and contributors, "benchmarks". https://github.com/kostya/benchmarks, 
 
 **License:** MIT
 
-**How ztcl uses it:** `tools/kostya.tcl` runs the programs as a performance gate against `tclsh`. The files are not in the ztcl repository. `tools/fetch-kostya.tcl` gets them at the commit above.
+**How ztcl uses it:** `tools/bench/kostya.tcl` runs the programs as a performance gate against `tclsh`. The files are not in the ztcl repository. `tools/fetch/fetch-kostya.tcl` gets them at the commit above.

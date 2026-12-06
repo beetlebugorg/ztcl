@@ -230,7 +230,7 @@ const gc = @import("gc.zig");
 pub const Fn = tier1.Fn;
 
 /// The parts of the JIT for the tests and the fuzzers of
-/// `tools/jit-fuzz.zig`. An embedder does not use them.
+/// `tools/fuzz/jit-fuzz.zig`. An embedder does not use them.
 pub const parts = struct {
     pub const vm = @import("vm.zig");
     pub const verify = @import("jit/verify.zig");

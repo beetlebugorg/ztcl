@@ -43,7 +43,7 @@ These facts are from `main` at the commit of this page, checked with the runner 
 | TLS client | `ztcl::tls socket` is a TLS 1.3 client with the roots of the system (`src/tls/`). A `HEAD` request from it to `codeload.github.com` gave `HTTP/1.1 200 OK` and `Content-Type: application/x-gzip`. In the test environment the name lookup of the runner failed ("Name or service not known") and `getent` found the address. The request above went to the address. Stage 3 checks the lookup. |
 | GitHub archives | `https://codeload.github.com/OWNER/REPO/zip/REF` gives a zip. The zip comment is the full commit hash, each entry has the commit time, and each path starts with `REPO-REF/`. Checked on `beetlebugorg/ztk-outliner`. |
 | Refs over HTTPS | `https://github.com/OWNER/REPO.git/info/refs?service=git-upload-pack` gives each branch and tag with its commit, in pkt-line form. Checked with the same repo. |
-| Tests | `package require tcltest` fails in the runner. `tools/tcltest.tcl` is a small stand-in of ztcl's own, for the Tcl suites. |
+| Tests | `package require tcltest` fails in the runner. `tools/suite/tcltest.tcl` is a small stand-in of ztcl's own, for the Tcl suites. |
 | Per-thread capabilities | `thread::create -caps LIST` gives a thread a subset of the capabilities of its creator ([Threads](../threads.md)). `interp create` gives a child the capabilities of its parent. |
 
 ## 1. init
@@ -835,7 +835,7 @@ The commit has `ztcl.project` with `requires {github.com/beetlebugorg/ztcl-std/c
 
 ### The staged plan
 
-1. **The project file, `ztcl init`, `ztcl run`, and `ztcl test`.** The reader of `ztcl.project` (Zig, with the tests of each error), the templates `tool` and `library`, `ztcl test` with `tools/tcltest.tcl` as a built-in `tcltest` module, and `zig build test-init`. This is the smallest useful step: a user gets a project that runs and tests in one command, with no network code.
+1. **The project file, `ztcl init`, `ztcl run`, and `ztcl test`.** The reader of `ztcl.project` (Zig, with the tests of each error), the templates `tool` and `library`, `ztcl test` with `tools/suite/tcltest.tcl` as a built-in `tcltest` module, and `zig build test-init`. This is the smallest useful step: a user gets a project that runs and tests in one command, with no network code.
 2. **Local dependencies.** `requires` with `replace` and `vendor/`, the dependency table in `package require`, the read-only mounts, the capability check, the hash, and `ztcl build` from a project file.
 3. **The fetch.** The refs over HTTPS with the allowlist of hosts, the archive download over the own TLS client, the SHA-256 check before the unpack, the unpack in an isolated thread with path safety, the cache, the lock, minimal version selection, and `get`, `tidy`, `download`, `vendor`, `update`, `verify`, `list`, `why`, and `caps`. First GitHub only. The fix of the name lookup of the runner, if stage 3 finds a bug.
 4. **ztk.** `ztk init` with the templates `app` and `ui-library`, `ztk run`, `ztk test`, and `ztk bundle` from `ztcl.project`, in ztk after work item 9. A PR to the native UI design renames `ztk.app` and `ztk new`.

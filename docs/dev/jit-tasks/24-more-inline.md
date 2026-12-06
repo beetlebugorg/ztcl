@@ -25,9 +25,9 @@ The rules of task 17 apply. For `lappend`, the fast path writes to the buffer be
 
 ```sh
 CAP zig build test
-CAP tools/jit-diff.tcl && CAP tools/jit-diff.tcl --stress
+CAP tools/jit/jit-diff.tcl && CAP tools/jit/jit-diff.tcl --stress
 CAP tools/suite.sh -j
-CAP tools/jit-perf.tcl --check jit
+CAP tools/bench/jit-perf.tcl --check jit
 CAP zig build jit-fuzz -- --count 200000
 ```
 

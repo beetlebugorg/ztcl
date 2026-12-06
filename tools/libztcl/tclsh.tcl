@@ -8,7 +8,7 @@
 #
 # LIBDIR has libtcl8.6.so of `zig build libztcl` (default zig-out/lib).
 # The default scripts are tests/libztcl/tclsh-*.tcl. The Tcl source comes
-# from tools/fetch-tcl.tcl. TCLSH and CC are as in check.tcl.
+# from tools/fetch/fetch-tcl.tcl. TCLSH and CC are as in check.tcl.
 
 set here [file dirname [file normalize [info script]]]
 source $here/../lib/run.tcl
@@ -22,7 +22,7 @@ if {[llength $argv]} {
     set lib $root/zig-out/lib
 }
 set lib [file normalize $lib]
-set tcl [exec $root/zig-out/bin/ztcl --allow file,channels,exec --tclsh $root/tools/fetch-tcl.tcl core-8-6-16 2>@stderr]
+set tcl [exec $root/zig-out/bin/ztcl --allow file,channels,exec --tclsh $root/tools/fetch/fetch-tcl.tcl core-8-6-16 2>@stderr]
 set out [cext::tmpdir]
 set app $tcl/unix/tclAppInit.c
 cext::must {*}$cc -O1 {*}$cext::include $app -o $out/tclsh-tcl {*}$cext::libspec

@@ -28,10 +28,10 @@
 //! - `-needs coro`, `-needs module:NAME`: skips the case in a build with
 //!   no coroutines, or with no built-in module NAME.
 //! - `-ztcl REASON`: the case shows a behavior of ztcl only. The host runs
-//!   it as each other case. `tools/unit-tclsh.tcl` expects tclsh to give
+//!   it as each other case. `tools/suite/unit-tclsh.tcl` expects tclsh to give
 //!   another result.
 //! - `-notclsh REASON`: tclsh cannot run the case, for example because
-//!   it crashes. `tools/unit-tclsh.tcl` skips it.
+//!   it crashes. `tools/suite/unit-tclsh.tcl` skips it.
 //!
 //! Only the host program (`zig build test`, `zig build tcl-tests`) and the
 //! unit tests use this file. The runner, the library, and the wasm build
@@ -151,7 +151,7 @@ fn testCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         } else if (std.mem.eql(u8, k, "-needs")) {
             o.needs = v;
         } else if (std.mem.eql(u8, k, "-ztcl") or std.mem.eql(u8, k, "-notclsh")) {
-            // Notes for tools/unit-tclsh.tcl only.
+            // Notes for tools/suite/unit-tclsh.tcl only.
         } else return it.fail("test: unknown option \"{s}\"", .{k});
     }
     if (o.needs) |n| {

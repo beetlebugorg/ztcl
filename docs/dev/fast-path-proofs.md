@@ -16,7 +16,7 @@ One script can run through five paths. Each must give the same output, errors, c
 
 1. **The plain path.** `Interp` runs the parsed words of each command and calls the command's Zig function. It has caches: the parse cache by text, the cache slot of each word for its compiled script, and the cached command of each call site, which is valid for one epoch.
 2. **The bytecode** (`src/vm.zig`). It compiles the bodies of procs and loops. About 20 core commands have an inline form (`compileInline`: `set`, `incr`, `lappend`, `lindex`, `lassign`, `lset`, `foreach`, `lmap`, `switch`, `dict`, `info exists`, and others). Each inline form has a guard and a cold block that calls the plain command when a guard fails. With a variable trace or a strict execution hook, the inline forms are off.
-3. **The JIT** (`src/jit/`), tiers 1 and 2. It compiles the bytecode. Before a `Code` compiles, `src/jit/verify.zig` proves the facts that machine code relies on: the indexes, the stack depth, and the loop marks. `tools/jit-diff.tcl` compares it with the interpreter on the test scripts.
+3. **The JIT** (`src/jit/`), tiers 1 and 2. It compiles the bytecode. Before a `Code` compiles, `src/jit/verify.zig` proves the facts that machine code relies on: the indexes, the stack depth, and the loop marks. `tools/jit/jit-diff.tcl` compares it with the interpreter on the test scripts.
 4. **AOT** (`src/jit/aot.zig`): the code of tier 1, built ahead of time.
 5. **Point procs**: a fast path and a slow path, which must be equal bit for bit (rule 6).
 
@@ -65,7 +65,7 @@ For the compiler, the rule is the one of #1239: an index into a side table is ta
 
 **Does not prove.** That the list is complete. A cache that the list misses has no check.
 
-**First step.** The table of caches is in [design.md](design.md#the-table-of-caches). `zig build -Dcheck-caches=true` checks the command caches of a call site, the direct forms, and the guard of the inline forms at each hit. `tools/check-caches.sh` builds it and runs `tools/diff-tclsh.tcl` with it (#1232).
+**First step.** The table of caches is in [design.md](design.md#the-table-of-caches). `zig build -Dcheck-caches=true` checks the command caches of a call site, the direct forms, and the guard of the inline forms at each hit. `tools/check-caches.sh` builds it and runs `tools/suite/diff-tclsh.tcl` with it (#1232).
 
 **Cost.** A debug build that computes each cached value again is about 2 to 10 times slower. It runs in a nightly job, not in each test run.
 
@@ -111,7 +111,7 @@ Each law runs in a proc, at the top level, and nested in the list word of anothe
 
 **Cost.** Small. It runs in CI with a fixed seed, and with more seeds in a nightly job.
 
-**First step.** W's differential tool (#1232) adds the shapes of #1230 and the laws above. Done: `LAWS` of `tools/diff-tclsh.tcl` has 15 laws of `lassign`, `lmap`, `foreach`, `lreverse`, `lsort`, `lset`, `linsert`, `lappend`, `concat`, `lrange`, `dict`, and `string`, each with the nested commands of the tool in its list word, in each context of the tool. A law that gives 0 in tclsh is a fault of the law, and the tool reports it. With a runner that has `--no-inline` (#1249), the tool also runs the plain path of method 1 as a mode, so a difference in the inline modes only points at an inline form. The gate check `diff-tclsh` runs both.
+**First step.** W's differential tool (#1232) adds the shapes of #1230 and the laws above. Done: `LAWS` of `tools/suite/diff-tclsh.tcl` has 15 laws of `lassign`, `lmap`, `foreach`, `lreverse`, `lsort`, `lset`, `linsert`, `lappend`, `concat`, `lrange`, `dict`, and `string`, each with the nested commands of the tool in its list word, in each context of the tool. A law that gives 0 in tclsh is a fault of the law, and the tool reports it. With a runner that has `--no-inline` (#1249), the tool also runs the plain path of method 1 as a mode, so a difference in the inline modes only points at an inline form. The gate check `diff-tclsh` runs both.
 
 ### 6. The command counter of #1234 as a design input
 

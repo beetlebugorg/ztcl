@@ -26,7 +26,7 @@ check jit-bss jit -needs linux {
 # The AOT target makes the same tier 1 code as the JIT on tests/jit/,
 # and two runs make the same code.
 check aot-check jit {
-    set out [sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/aot-check.tcl]
+    set out [sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/jit/aot-check.tcl]
     if {[regexp {(\d+) scripts, (\d+) functions checked, (\d+) failures} $out - s f bad]} {
         metric functions $f "" -better high
         metric failures $bad
@@ -43,7 +43,7 @@ check aot-build jit {
         if {[file tail $f] in {depth.tcl direct_call.tcl}} continue
         set f
     }]
-    sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/aot-build.tcl $d/bin/ztcl {*}$scripts
+    sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/jit/aot-build.tcl $d/bin/ztcl {*}$scripts
 }
 
 # The JIT and the interpreter give the same output, errors, compute
@@ -53,7 +53,7 @@ check jit-diff jit -limit 7200 {
     # The stack test needs the suite runner next to the runner.
     zig build -Doptimize=ReleaseSafe suite-runner -p [file dirname [file dirname $z]]
     step "compare the modes"
-    set out [sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/jit-diff.tcl -r [shellQuote $z]]
+    set out [sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/jit/jit-diff.tcl -r [shellQuote $z]]
     if {[regexp {(\d+) scripts} $out - n]} {metric scripts $n "" -better high}
 }
 
@@ -62,18 +62,18 @@ check jit-diff jit -limit 7200 {
 check jit-perf jit -needs perf {
     set z [runner fast]
     step "count the instructions"
-    perfCases [sh -nofail [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/jit-perf.tcl -r [shellQuote $z] --check off]
+    perfCases [sh -nofail [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/bench/jit-perf.tcl -r [shellQuote $z] --check off]
 }
 
 # Random scripts give the same output in ztcl and in tclsh 8.6.
 check diff-tclsh jit -needs tclsh8.6 -limit 60 {
     set z [runner fast]
-    sh -cases [shellQuote [file normalize $z]] --allow file,channels,exec --tclsh tools/diff-tclsh.tcl -r [shellQuote [file normalize $z]] -t tclsh8.6 -n 200 -s 1
+    sh -cases [shellQuote [file normalize $z]] --allow file,channels,exec --tclsh tools/suite/diff-tclsh.tcl -r [shellQuote [file normalize $z]] -t tclsh8.6 -n 200 -s 1
 }
 
 }
 
-# Reads the lines of tools/jit-perf.tcl: NAME GOT WANT RATIO ok|FAIL. Each line
+# Reads the lines of tools/bench/jit-perf.tcl: NAME GOT WANT RATIO ok|FAIL. Each line
 # is a case, and the count of each script a metric.
 namespace eval dev::ck {}
 proc dev::ck::perfCases {out} {

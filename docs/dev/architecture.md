@@ -4,23 +4,23 @@ This page has the map of the modules of `src/` by area, the target layout by fol
 
 ## The tool
 
-`tools/modmap.zig` reads each `.zig` file below `src/` and prints the map in Markdown. The areas file `tools/modmap.areas` gives the area of each file and the rules of the layers.
+`tools/build/modmap.zig` reads each `.zig` file below `src/` and prints the map in Markdown. The areas file `tools/build/modmap.areas` gives the area of each file and the rules of the layers.
 
 ```sh
-zig run tools/modmap.zig -- --dot zig-out/modmap.dot --area-dot zig-out/modmap-areas.dot > zig-out/modmap.md
-zig run tools/modmap.zig -- --only summary,areas,cycles,layers
-zig test tools/modmap.zig
+zig run tools/build/modmap.zig -- --dot zig-out/modmap.dot --area-dot zig-out/modmap-areas.dot > zig-out/modmap.md
+zig run tools/build/modmap.zig -- --only summary,areas,cycles,layers
+zig test tools/build/modmap.zig
 ```
 
-The report has these sections: `summary`, `areas`, `cycles`, `layers`, `unmapped`, `deadfiles`, `deadfns`, `dups`, and `map`. The `map` section gives the lines, the test blocks, the imports, the importers, and the test files of each file. The top of `tools/modmap.zig` has the method of each section and the format of the areas file.
+The report has these sections: `summary`, `areas`, `cycles`, `layers`, `unmapped`, `deadfiles`, `deadfns`, `dups`, and `map`. The `map` section gives the lines, the test blocks, the imports, the importers, and the test files of each file. The top of `tools/build/modmap.zig` has the method of each section and the format of the areas file.
 
 The CI job `Module map` runs the tool on each push and each pull request. It writes the summary to the page of the run and keeps the full report and the DOT files as the artifact `modmap`. The job is a report: a layering break does not fail it. A later PR makes the layer rules a check (phase 2 of #537).
 
-Give a new file an area in `tools/modmap.areas` in the same PR. The section `unmapped` of the report lists each file with no area.
+Give a new file an area in `tools/build/modmap.areas` in the same PR. The section `unmapped` of the report lists each file with no area.
 
 ## The map today
 
-Measured with `zig run tools/modmap.zig` on main at `ad53887` (2026-11-27).
+Measured with `zig run tools/build/modmap.zig` on main at `ad53887` (2026-11-27).
 
 | Item | Count |
 |---|---|
@@ -90,7 +90,7 @@ The draft of #537 had one area `stdlib` for the batteries. The graph gives two l
 
 ## The rules of the layers
 
-`tools/modmap.areas` has these rules as `area` lines. The section `layers` of the report lists each import that breaks one.
+`tools/build/modmap.areas` has these rules as `area` lines. The section `layers` of the report lists each import that breaks one.
 
 1. `stdlib/` libraries import no other area. Only a command file of a battery (area stdcmd) imports the interpreter.
 2. `sys/` imports only `stdlib/`.
@@ -204,4 +204,4 @@ The file moves to `core/bytecode/` and splits:
 | A subcommand of the `ztcl` program | `cli/` |
 | A test | the module's own `test` blocks or `NAME_tests.zig` beside it |
 
-Add the file to `tools/modmap.areas` and check the section `layers` of the report before the PR.
+Add the file to `tools/build/modmap.areas` and check the section `layers` of the report before the PR.

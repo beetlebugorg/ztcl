@@ -1,4 +1,4 @@
-# Made by `tools/reference.tcl shell-table` from docs/reference/*.txt. Do not edit.
+# Made by `tools/docs/reference.tcl shell-table` from docs/reference/*.txt. Do not edit.
 == append
 syn: append VARNAME ?VALUE ...?
 does: Adds text to the end of the string in a variable.

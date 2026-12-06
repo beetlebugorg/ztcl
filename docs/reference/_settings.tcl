@@ -7,7 +7,7 @@ setting site https://beetlebug.org/ztcl/
 setting repo https://github.com/beetlebugorg/ztcl
 # The folder of the pages of the entries, from the root of the site.
 setting prefix reference/
-# The areas of the index, in order (tools/reference.tcl AREAS).
+# The areas of the index, in order (tools/docs/reference.tcl AREAS).
 setting areas {strings lists dicts math variables control procs errors io files time introspection interps objects threads system ztcl}
 # The Tcl release of the shell of the pages: the command of each example
 # of this release is a Run link to the shell of the page.

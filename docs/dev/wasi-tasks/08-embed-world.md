@@ -9,7 +9,7 @@ Platform: shared/wasi.
 ## Files
 
 - `wit/embed.wit`: the world, on WASI 0.3.2. The `interp` resource, `eval`, `call`, the `error` record, and the import `host-command`. `eval` and `call` are plain functions: a script runs to its end on the task of the call. `host-command` is an `async func`, so a host can answer a command with work of its own, and the interpreter waits for the result.
-- `src/wasi/embed.zig`: the exports with the lifting and lowering of the canonical ABI. Written by `tools/witgen` where the types allow it.
+- `src/wasi/embed.zig`: the exports with the lifting and lowering of the canonical ABI. Written by `tools/wasm/witgen` where the types allow it.
 - `tools/wasi-embed-test.sh`: calls the exports with `wasmtime run --invoke` and a small test host.
 
 ## Rules

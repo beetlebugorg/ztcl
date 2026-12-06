@@ -22,8 +22,8 @@ The runner turns on `file`, channels, `clock`, `random`, `env`, and the event lo
 
 ```sh
 CAP zig build -Dtarget=wasm32-wasi
-CAP tools/wasi-smoke.tcl
-CAP tools/suite.sh -t core-8-6-16 -r tools/wasi-run.tcl
+CAP tools/wasm/wasi-smoke.tcl
+CAP tools/suite.sh -t core-8-6-16 -r tools/wasm/wasi-run.tcl
 ```
 
 Gate: each suite file under WASI passes at least the count of task 02. Report the new total, and the count of each file that is lower than the native count with the cause.

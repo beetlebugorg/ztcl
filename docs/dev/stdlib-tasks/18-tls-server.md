@@ -25,7 +25,7 @@ The server state machine: ClientHello, HelloRetryRequest, the groups and suites 
 ```sh
 CAP zig build tls-vectors
 CAP zig build tls-server-test
-CAP tools/tls-interop.tcl --quick server
+CAP tools/test/tls-interop.tcl --quick server
 ```
 
 Gates:

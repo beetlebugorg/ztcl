@@ -35,13 +35,13 @@ On the Mac:
 
 ```sh
 zig build test && zig build test -Djit=false
-tools/jit-diff.tcl && tools/jit-diff.tcl --stress
+tools/jit/jit-diff.tcl && tools/jit/jit-diff.tcl --stress
 tools/suite.sh -j           # each file equal to the run without -j on the same machine
 zig build jit-fuzz -- --count 200000
 ```
 
 - A test reads the rights of the region with `mach_vm_region` (or the output of `vmmap`) after two compiles and reports them.
-- Report the times of `tools/bench.tcl` with and without `--ztcl-arg --jit`. Instruction counts are not available with `perf` on macOS. This port has a time gate: no script of `bench/` is slower with `--jit`, as the best of 11 runs.
+- Report the times of `tools/bench/bench.tcl` with and without `--ztcl-arg --jit`. Instruction counts are not available with `perf` on macOS. This port has a time gate: no script of `bench/` is slower with `--jit`, as the best of 11 runs.
 - Use `ulimit -v` or a small machine for the memory cap, because `systemd-run` does not exist on macOS. Report what you used.
 
 ## Must not change

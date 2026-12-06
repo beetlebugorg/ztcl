@@ -9,7 +9,7 @@ The docs give the state after tasks 01 to 12.
 ## Files
 
 - `docs/dev/compatibility.md`: the counts of `thread.test`, `socket.test`, and `unixNotfy.test` from `tools/suite.sh -a`, and the move of `thread.test` out of "Cannot apply".
-- `tools/suite-scope.tsv`: the scope of `thread.test` and `unixNotfy.test`.
+- `tools/suite/suite-scope.tsv`: the scope of `thread.test` and `unixNotfy.test`.
 - `docs/dev/design.md`: the new files.
 - `docs/embedding.md`: the capability, `thread_limits`, and the rule that the allocator of the embedder is safe for threads.
 - `SECURITY.md`: the limits of threads and the stop flag.

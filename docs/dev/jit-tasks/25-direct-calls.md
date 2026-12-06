@@ -20,10 +20,10 @@ A call from compiled code to a compiled proc skips the general parts of the call
 
 ```sh
 CAP zig build test
-CAP tools/jit-diff.tcl && CAP tools/jit-diff.tcl --stress
+CAP tools/jit/jit-diff.tcl && CAP tools/jit/jit-diff.tcl --stress
 CAP tools/suite.sh -j -a -r zig-out/bin/ztcl-suite      # pass 37383, each file equal
-CAP tools/jit-perf.tcl --check jit
-CAP tools/kostya.tcl --jit
+CAP tools/bench/jit-perf.tcl --check jit
+CAP tools/bench/kostya.tcl --jit
 CAP zig build jit-fuzz -- --count 500000
 ```
 

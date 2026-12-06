@@ -17,7 +17,7 @@ proc dev::pages::page {meta names tot jtot btot reasons blocked diffs rowsOut fa
     lappend out "| Interpreter | [commas [dict get $tot total]] | [commas [dict get $tot pass]] | [commas [dict get $tot fail]] | [commas [dict get $tot skip]] | [commas [dict get $tot unreached]] |"
     set jun [expr {[dict get $tot total] - [dict get $jtot pass] - [dict get $jtot fail] - [dict get $jtot skip]}]
     lappend out "| JIT (`-j`) | [commas [dict get $tot total]] | [commas [dict get $jtot pass]] | [commas [dict get $jtot fail]] | [commas [dict get $jtot skip]] | [commas $jun] |" ""
-    lappend out "Unreached is the test count of `tools/suite-scope.tsv` minus the tests that ran: the file stopped before them." ""
+    lappend out "Unreached is the test count of `tools/suite/suite-scope.tsv` minus the tests that ran: the file stopped before them." ""
     set w9 [dev::path docs dev suite-counts-9.tsv]
     if {[file exists $w9]} {
         set c9 [dict create]
@@ -43,7 +43,7 @@ proc dev::pages::page {meta names tot jtot btot reasons blocked diffs rowsOut fa
     set rate [expr {$applicable ? 100.0 * [dict get $tot pass] / $applicable : 0.0}]
     lappend out "" "Applicable tests: [commas $applicable]. Pass rate of the applicable tests: [format %.1f $rate] %." ""
     lappend out "## Reasons" ""
-    lappend out "The tests of the buckets `bug`, `feature`, `message`, and `untriaged`, by the reason of their rule in `tools/suite-buckets.tsv`." ""
+    lappend out "The tests of the buckets `bug`, `feature`, `message`, and `untriaged`, by the reason of their rule in `tools/suite/suite-buckets.tsv`." ""
     lappend out "| Bucket | Reason | Tests |" "|---|---|---|"
     set items [lmap {k n} $reasons {list {*}$k $n}]
     foreach it [lsort -command byReason $items] {
@@ -54,10 +54,10 @@ proc dev::pages::page {meta names tot jtot btot reasons blocked diffs rowsOut fa
         }
     }
     lappend out "" "## Internals by test command" ""
-    lappend out "The tests of the bucket `internals`, by the command of the Tcl test binary that blocks them (issue 480). The path is from `tools/suite-internals.tsv`: `C package` is Tcl's own test command, built as a C package on the stubs of ztcl; `runner` is a stand-in in `tools/suite_cmds.zig`; `design` tests check the internal layout of Tcl. The other commands are in one line, and a test with no command name is in the line of its file." ""
+    lappend out "The tests of the bucket `internals`, by the command of the Tcl test binary that blocks them (issue 480). The path is from `tools/suite/suite-internals.tsv`: `C package` is Tcl's own test command, built as a C package on the stubs of ztcl; `runner` is a stand-in in `tools/build/suite_cmds.zig`; `design` tests check the internal layout of Tcl. The other commands are in one line, and a test with no command name is in the line of its file." ""
     lappend out "| Command | Tests | Path | What the tests check |" "|---|---|---|---|"
     set known [dict create]
-    foreach r [rows [dev::path tools suite-internals.tsv]] {dict set known [lindex $r 0] $r}
+    foreach r [rows [dev::path tools suite suite-internals.tsv]] {dict set known [lindex $r 0] $r}
     set rest 0
     set restCmds 0
     set items [lmap {k n} $blocked {list $n $k}]

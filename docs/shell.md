@@ -76,8 +76,8 @@ The history is in `~/.ztcl_history`, at most 1000 commands by default. A command
 
 ## Platforms
 
-The shell runs on Linux, macOS, and Windows. On Windows it uses the virtual terminal mode of the console, and `tools/shell-tui.tcl` runs it on a pseudo console.
+The shell runs on Linux, macOS, and Windows. On Windows it uses the virtual terminal mode of the console, and `tools/test/shell-tui.tcl` runs it on a pseudo console.
 
 ## Tests
 
-`zig build test-shell` runs the tests of the editor, the history, the colors, and the screen with no terminal. `tools/shell-tui.tcl` runs the runner on a pseudo terminal with `ztcl::pty` and checks the cells of `ztcl::vt`: the region, the indent, the erase of the region at Enter and Ctrl-C, and the menu at its word with its keys. `ztcl --shell-shots DIR` writes the pictures of `docs/images/shell/live` from the frames of the shell. `zig-out/bin/ztcl --allow exec,channels,file,clock,env,event --tclsh tools/shell-pty.tcl` runs the real runner in a pseudo-terminal and checks the screen, the history file, the rc file, the editor of `VISUAL`, the completion of files and TclOO methods, and a resize of the window.
+`zig build test-shell` runs the tests of the editor, the history, the colors, and the screen with no terminal. `tools/test/shell-tui.tcl` runs the runner on a pseudo terminal with `ztcl::pty` and checks the cells of `ztcl::vt`: the region, the indent, the erase of the region at Enter and Ctrl-C, and the menu at its word with its keys. `ztcl --shell-shots DIR` writes the pictures of `docs/images/shell/live` from the frames of the shell. `zig-out/bin/ztcl --allow exec,channels,file,clock,env,event --tclsh tools/test/shell-pty.tcl` runs the real runner in a pseudo-terminal and checks the screen, the history file, the rc file, the editor of `VISUAL`, the completion of files and TclOO methods, and a resize of the window.

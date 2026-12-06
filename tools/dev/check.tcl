@@ -48,7 +48,7 @@ namespace eval dev::check {
         LICENSE licenses/** .gitignore .gitattributes .mcp.json
         AGENTS.md CLAUDE.md PROCESS.md WRITING.md DISCUSSIONS.md
         .github/ISSUE_TEMPLATE/** .github/DISCUSSION_TEMPLATE/**
-        docs/dev/** specs/** ci/runner/** bench/** tools/bench*
+        docs/dev/** specs/** ci/runner/** bench/** tools/bench/bench*
         tools/vm-guest/** tools/vm-image-verify/**
     }
 }

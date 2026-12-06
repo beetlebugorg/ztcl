@@ -29,7 +29,7 @@ So give tools that do one safe thing. A tool `draft_reply` that saves a draft gi
 
 ## A run with a local model
 
-This run is `tools/agent-llm.tcl` with the model Qwen3.6-35B-A3B (Q4_K_M) on llama-server, at `http://127.0.0.1:8090/v1` with `-api openai`, on 2026-11-27. A model gives other text on each run. The thread runs at the level `process`.
+This run is `tools/test/agent-llm.tcl` with the model Qwen3.6-35B-A3B (Q4_K_M) on llama-server, at `http://127.0.0.1:8090/v1` with `-api openai`, on 2026-11-27. A model gives other text on each run. The thread runs at the level `process`.
 
 Sort an email and draft a reply. The model called the host tool and the result tool in one turn:
 
@@ -84,7 +84,7 @@ error: result.category is not enum spam work personal (ZTCL AGENT RESULT)
 ## Tests
 
 - `tests/thread/agent.tcl` runs in CI against the fake model server, in both API forms. No test reaches a real model or uses a key.
-- `ZTCL_TEST_LLM=http://127.0.0.1:8090/v1 ZTCL_TEST_MODEL=NAME tools/agent-llm.tcl` runs `tests/llm/agent.tcl` against a local model with the chat completions API. With no `ZTCL_TEST_LLM` it prints `skip`.
+- `ZTCL_TEST_LLM=http://127.0.0.1:8090/v1 ZTCL_TEST_MODEL=NAME tools/test/agent-llm.tcl` runs `tests/llm/agent.tcl` against a local model with the chat completions API. With no `ZTCL_TEST_LLM` it prints `skip`.
 
 ## Limits of this version
 

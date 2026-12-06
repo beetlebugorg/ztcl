@@ -48,7 +48,7 @@ pub const EnterCtx = extern struct {
 CAP zig build test
 CAP sh -c 'for f in bench/*.tcl; do zig-out/bin/ztcl --jit --jit-threshold 0 --jit-stats $f; done'
 CAP tools/suite.sh -j                 # pass 19877, and each file equals its count without -j
-CAP tools/jit-perf.tcl --check off
+CAP tools/bench/jit-perf.tcl --check off
 ```
 
 - Each benchmark prints the output of the interpreter, and `compiled` is at least 1 with `failed` 0.

@@ -73,7 +73,7 @@ namespace eval ::ztcl::browser::dsl {
 }
 ```
 
-`tools/site-shell.tcl` tests the shell of the site with test blocks.
+`tools/docs/site-shell.tcl` tests the shell of the site with test blocks.
 
 ## Synopsis
 

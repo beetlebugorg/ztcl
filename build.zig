@@ -140,9 +140,9 @@ pub fn build(b: *std.Build) void {
     // `std.Thread` uses pthreads, which ThreadSanitizer sees. It needs a
     // target with a libc, for example `-Dtarget=x86_64-linux-gnu`. Run
     // with `TSAN_OPTIONS=suppressions=tools/tsan/tsan.supp`, or run
-    // `tools/tsan.tcl`.
+    // `tools/tsan/tsan.tcl`.
     const tsan = b.option(bool, "tsan", "Build with ThreadSanitizer") orelse false;
-    // `-Dtsan-plant=true` plants a race for the check of `tools/tsan.tcl`:
+    // `-Dtsan-plant=true` plants a race for the check of `tools/tsan/tsan.tcl`:
     // each `tsv::incr` adds 1 to one global word with no lock.
     // The test key of the signed guest images (src/vmimage.zig) in a build
     // that is not a test: for the check of a signature of the test key in
@@ -184,10 +184,10 @@ pub fn build(b: *std.Build) void {
     addVt(b, ztcl, target, optimize);
     if (aot_region) addAotRegion(b, ztcl, target);
 
-    // The unit tests use the runner of tools/test_runner.zig, which runs
+    // The unit tests use the runner of tools/build/test_runner.zig, which runs
     // one shard of the tests for each `--shard=K/N`. The run of each
     // shard is its own step, so the shards run at the same time.
-    const tests = b.addTest(.{ .root_module = ztcl, .test_runner = .{ .path = b.path("tools/test_runner.zig"), .mode = .server } });
+    const tests = b.addTest(.{ .root_module = ztcl, .test_runner = .{ .path = b.path("tools/build/test_runner.zig"), .mode = .server } });
     // The build runner runs at most one step less than the count of
     // cores at a time, so a shard more waits for the end of another.
     const shards = b.option(u32, "test-shards", "The count of processes of the unit tests (default: the count of cores less 1, at most 8)") orelse
@@ -216,7 +216,7 @@ pub fn build(b: *std.Build) void {
     // files of tests/unit/ at run time, so a change of a test needs no
     // compile. The run has no output file, so each build runs it again.
     const tcl_host = b.addExecutable(.{ .name = "ztcl-tcl-tests", .root_module = b.createModule(.{
-        .root_source_file = b.path("tools/tcl_tests.zig"),
+        .root_source_file = b.path("tools/build/tcl_tests.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{.{ .name = "ztcl", .module = ztcl }},
@@ -241,7 +241,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     })) })).step);
-    // The Wycheproof sets of the TLS primitives, from tools/fetch-wycheproof.tcl.
+    // The Wycheproof sets of the TLS primitives, from tools/fetch/fetch-wycheproof.tcl.
     const wp = b.addRunArtifact(b.addExecutable(.{ .name = "tls-wycheproof", .root_module = withCrypto(b, b.createModule(.{
         .root_source_file = b.path("src/tls/wycheproof.zig"),
         .target = target,
@@ -249,7 +249,7 @@ pub fn build(b: *std.Build) void {
     })) }));
     wp.addPassthruArgs();
     b.step("tls-wycheproof", "Run the Wycheproof sets of the TLS primitives: zig build tls-wycheproof -- DIR").dependOn(&wp.step);
-    // The x509-limbo cases of the chain checks, from tools/fetch-x509-limbo.tcl.
+    // The x509-limbo cases of the chain checks, from tools/fetch/fetch-x509-limbo.tcl.
     const limbo = b.addRunArtifact(b.addExecutable(.{ .name = "tls-x509-test", .root_module = withCrypto(b, b.createModule(.{
         .root_source_file = b.path("src/tls/limbo.zig"),
         .target = target,
@@ -277,13 +277,13 @@ pub fn build(b: *std.Build) void {
     b.step("dns-fuzz", "Fuzz the reader of DNS answers and of resolv.conf: zig build dns-fuzz -- --seconds N").dependOn(&dns_fuzz.step);
     b.step("virtio-fuzz", "Fuzz the virtio devices of ztcl::vm as a hostile guest: zig build virtio-fuzz -- --seconds N").dependOn(&virtio_fuzz.step);
     b.step("x509-fuzz", "Fuzz the DER, X.509, PEM, and chain code: zig build x509-fuzz -- --seconds N").dependOn(&x509_fuzz.step);
-    // The test client of tools/tls-interop.tcl.
+    // The test client of tools/test/tls-interop.tcl.
     const interop = b.addExecutable(.{ .name = "tls-interop", .root_module = withCrypto(b, b.createModule(.{
         .root_source_file = b.path("src/tls/interop.zig"),
         .target = target,
         .optimize = optimize,
     })) });
-    b.step("tls-interop", "Build the test client of tools/tls-interop.tcl").dependOn(&b.addInstallArtifact(interop, .{}).step);
+    b.step("tls-interop", "Build the test client of tools/test/tls-interop.tcl").dependOn(&b.addInstallArtifact(interop, .{}).step);
     // The server side of RFC 8448 and the client of client.zig against
     // the server in memory. `zig build test` runs them too.
     b.step("tls-server-test", "Run the tests of the TLS server").dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = withCrypto(b, b.createModule(.{
@@ -291,7 +291,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     })) })).step);
-    // The speed of the record layer (tools/tls-bench.tcl). Always
+    // The speed of the record layer (tools/bench/tls-bench.tcl). Always
     // ReleaseFast; -Dcpu picks the CPU features.
     b.step("tls-bench", "Print the speed of the TLS record layer for each suite").dependOn(&b.addRunArtifact(b.addExecutable(.{ .name = "tls-bench", .root_module = withCrypto(b, b.createModule(.{
         .root_source_file = b.path("src/tls/bench.zig"),
@@ -486,7 +486,7 @@ pub fn build(b: *std.Build) void {
     // `-Dwasi-lift=callback` builds the form with the async lift and a callback.
     const lift = b.option(enum { sync, callback }, "wasi-lift", "The lift of run in wasi-spike: sync (default) or callback") orelse .sync;
     const spike_mod = b.createModule(.{
-        .root_source_file = b.path(if (lift == .sync) "tools/wasi-spike/spike.zig" else "tools/wasi-spike/callback.zig"),
+        .root_source_file = b.path(if (lift == .sync) "tools/wasm/wasi-spike/spike.zig" else "tools/wasm/wasi-spike/callback.zig"),
         .target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding }),
         .optimize = .ReleaseSmall,
     });
@@ -498,7 +498,7 @@ pub fn build(b: *std.Build) void {
     else
         &.{ "[async-lift]wasi:cli/run@0.3.2#run", "[callback][async-lift]wasi:cli/run@0.3.2#run", "cabi_realloc" };
     const embed = b.addSystemCommand(&.{ "wasm-tools", "component", "embed", "--world", "spike" });
-    embed.addDirectoryArg(b.path("tools/wasi-spike/wit"));
+    embed.addDirectoryArg(b.path("tools/wasm/wasi-spike/wit"));
     embed.addArtifactArg(spike_core);
     embed.addArg("-o");
     const embedded = embed.addOutputFileArg("wasi-spike.embed.wasm");
@@ -513,52 +513,52 @@ pub fn build(b: *std.Build) void {
     // `zig build witgen` writes src/wasi/p3.zig, and `zig build test` checks
     // that the file is the output of the generator.
     const witgen_exe = b.addExecutable(.{ .name = "witgen", .root_module = b.createModule(.{
-        .root_source_file = b.path("tools/witgen/main.zig"),
+        .root_source_file = b.path("tools/wasm/witgen/main.zig"),
         .target = b.graph.host,
         .optimize = .Debug,
     }) });
     const witgen_run = b.addRunArtifact(witgen_exe);
     witgen_run.setCwd(b.path("."));
-    witgen_run.addArgs(&.{ "wit", "tools/witgen/needed.txt", "src/wasi/p3.zig" });
-    b.step("witgen", "Write src/wasi/p3.zig from wit/ and tools/witgen/needed.txt").dependOn(&witgen_run.step);
+    witgen_run.addArgs(&.{ "wit", "tools/wasm/witgen/needed.txt", "src/wasi/p3.zig" });
+    b.step("witgen", "Write src/wasi/p3.zig from wit/ and tools/wasm/witgen/needed.txt").dependOn(&witgen_run.step);
     const witgen_check = b.addRunArtifact(witgen_exe);
     witgen_check.setCwd(b.path("."));
-    witgen_check.addArgs(&.{ "--check", "wit", "tools/witgen/needed.txt", "src/wasi/p3.zig" });
+    witgen_check.addArgs(&.{ "--check", "wit", "tools/wasm/witgen/needed.txt", "src/wasi/p3.zig" });
     witgen_check.has_side_effects = true;
     test_step.dependOn(&witgen_check.step);
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("tools/witgen/witgen.zig"),
+        .root_source_file = b.path("tools/wasm/witgen/witgen.zig"),
         .target = b.graph.host,
     }) })).step);
     // The generator of the table of the Web IDL (#251 task 04). `zig build
     // webidl` writes web/webidl-table.mjs, and `zig build test` checks that
     // the file is the output of the generator.
     const webidl_exe = b.addExecutable(.{ .name = "webidl", .root_module = b.createModule(.{
-        .root_source_file = b.path("tools/webidl/main.zig"),
+        .root_source_file = b.path("tools/wasm/webidl/main.zig"),
         .target = b.graph.host,
         .optimize = .Debug,
     }) });
     const webidl_run = b.addRunArtifact(webidl_exe);
     webidl_run.setCwd(b.path("."));
-    webidl_run.addArgs(&.{ "tools/webidl/idl", "web/webidl-table.mjs" });
-    b.step("webidl", "Write web/webidl-table.mjs from tools/webidl/idl/").dependOn(&webidl_run.step);
+    webidl_run.addArgs(&.{ "tools/wasm/webidl/idl", "web/webidl-table.mjs" });
+    b.step("webidl", "Write web/webidl-table.mjs from tools/wasm/webidl/idl/").dependOn(&webidl_run.step);
     const webidl_check = b.addRunArtifact(webidl_exe);
     webidl_check.setCwd(b.path("."));
-    webidl_check.addArgs(&.{ "--check", "tools/webidl/idl", "web/webidl-table.mjs" });
+    webidl_check.addArgs(&.{ "--check", "tools/wasm/webidl/idl", "web/webidl-table.mjs" });
     webidl_check.has_side_effects = true;
     test_step.dependOn(&webidl_check.step);
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("tools/webidl/webidl.zig"),
+        .root_source_file = b.path("tools/wasm/webidl/webidl.zig"),
         .target = b.graph.host,
     }) })).step);
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("tools/wasm-pack.zig"),
+        .root_source_file = b.path("tools/wasm/wasm-pack.zig"),
         .target = b.graph.host,
     }) })).step);
     // The check of the bindings: a component that imports each function
     // of src/wasi/p3.zig (needs wasm-tools).
     const bind_mod = b.createModule(.{
-        .root_source_file = b.path("tools/witgen/check.zig"),
+        .root_source_file = b.path("tools/wasm/witgen/check.zig"),
         .target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding }),
         .optimize = .ReleaseSmall,
     });
@@ -787,7 +787,7 @@ pub fn build(b: *std.Build) void {
     b.step("bench", "Run the benchmark of the point procs").dependOn(&bench_run.step);
 
     // The suite runner: the runner with the test commands of
-    // tools/suite_cmds.zig. Only `zig build suite-runner` builds it.
+    // tools/build/suite_cmds.zig. Only `zig build suite-runner` builds it.
     const runner_mod = b.createModule(.{
         .root_source_file = b.path("src/cli/main.zig"),
         .target = target,
@@ -795,7 +795,7 @@ pub fn build(b: *std.Build) void {
         .imports = &.{.{ .name = "ztcl", .module = fast }},
     });
     const suite_exe = b.addExecutable(.{ .name = "ztcl-suite", .root_module = b.createModule(.{
-        .root_source_file = b.path("tools/suite_cmds.zig"),
+        .root_source_file = b.path("tools/build/suite_cmds.zig"),
         .target = target,
         .optimize = runner_optimize,
         .imports = &.{ .{ .name = "ztcl", .module = fast }, .{ .name = "runner", .module = runner_mod } },
@@ -805,7 +805,7 @@ pub fn build(b: *std.Build) void {
 
     // The census of loops for tier 2.
     const census_exe = b.addExecutable(.{ .name = "jit-census", .root_module = b.createModule(.{
-        .root_source_file = b.path("tools/jit-census.zig"),
+        .root_source_file = b.path("tools/jit/jit-census.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{.{ .name = "ztcl", .module = ztcl }},
@@ -818,7 +818,7 @@ pub fn build(b: *std.Build) void {
     // A sample disk of the writers of boot images, for the checks of the
     // tools of the system (the check image-writers of ./dev check).
     const image_exe = b.addExecutable(.{ .name = "image-sample", .root_module = b.createModule(.{
-        .root_source_file = b.path("tools/image-sample.zig"),
+        .root_source_file = b.path("tools/build/image-sample.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{.{ .name = "ztcl", .module = ztcl }},
@@ -827,9 +827,9 @@ pub fn build(b: *std.Build) void {
     image_run.addPassthruArgs();
     b.step("image-sample", "Write a sample boot disk of the image writers: zig build image-sample -- OUT").dependOn(&image_run.step);
 
-    // The zone data of the build from a folder of zic (tools/tzdata-update.tcl).
+    // The zone data of the build from a folder of zic (tools/fetch/tzdata-update.tcl).
     const tzpack_exe = b.addExecutable(.{ .name = "tzpack", .root_module = b.createModule(.{
-        .root_source_file = b.path("tools/tzpack.zig"),
+        .root_source_file = b.path("tools/gen/tzpack.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{.{ .name = "ztcl", .module = ztcl }},
@@ -840,7 +840,7 @@ pub fn build(b: *std.Build) void {
 
     // The encoding tables of the build from library/encoding of Tcl.
     const encpack_exe = b.addExecutable(.{ .name = "encpack", .root_module = b.createModule(.{
-        .root_source_file = b.path("tools/encpack.zig"),
+        .root_source_file = b.path("tools/gen/encpack.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{.{ .name = "ztcl", .module = ztcl }},
@@ -875,7 +875,7 @@ pub fn build(b: *std.Build) void {
 
     // The differential fuzzer of the JIT. It uses the mode of -Doptimize.
     const fuzz_exe = b.addExecutable(.{ .name = "jit-fuzz", .root_module = b.createModule(.{
-        .root_source_file = b.path("tools/jit-fuzz.zig"),
+        .root_source_file = b.path("tools/fuzz/jit-fuzz.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{.{ .name = "ztcl", .module = ztcl }},
@@ -899,7 +899,7 @@ pub fn build(b: *std.Build) void {
 
     // The JSON tools: JSONTestSuite and the fuzzer, the Markdown tools,
     // and the fuzzer of procs. They use the mode of -Doptimize.
-    inline for (.{ .{ "json-test", "tools/json-test.zig", "Run the files of JSONTestSuite: zig build json-test -- DIR" }, .{ "json-fuzz", "tools/json-fuzz.zig", "Run the fuzzer of the JSON parser" }, .{ "markdown-spec", "tools/markdown-spec.zig", "Run the spec examples of the Markdown reader (tools/markdown-spec.tcl)" }, .{ "markdown-fuzz", "tools/markdown-fuzz.zig", "Run the fuzzer of the Markdown reader: zig build markdown-fuzz -- ?--count N? ?--seed N?" }, .{ "proc-fuzz", "tools/proc-fuzz.zig", "Compare random procs in the interpreter, the JIT, AOT code, and tclsh: zig build proc-fuzz -- ?--seconds N? ?--seed N?" } }) |jt| {
+    inline for (.{ .{ "json-test", "tools/test/json-test.zig", "Run the files of JSONTestSuite: zig build json-test -- DIR" }, .{ "json-fuzz", "tools/fuzz/json-fuzz.zig", "Run the fuzzer of the JSON parser" }, .{ "markdown-spec", "tools/test/markdown-spec.zig", "Run the spec examples of the Markdown reader (tools/test/markdown-spec.tcl)" }, .{ "markdown-fuzz", "tools/fuzz/markdown-fuzz.zig", "Run the fuzzer of the Markdown reader: zig build markdown-fuzz -- ?--count N? ?--seed N?" }, .{ "proc-fuzz", "tools/fuzz/proc-fuzz.zig", "Compare random procs in the interpreter, the JIT, AOT code, and tclsh: zig build proc-fuzz -- ?--seconds N? ?--seed N?" } }) |jt| {
         const e = b.addExecutable(.{ .name = jt[0], .root_module = b.createModule(.{
             .root_source_file = b.path(jt[1]),
             .target = target,
@@ -933,7 +933,7 @@ pub fn build(b: *std.Build) void {
     b.step("wasm-fuzz", "Compare the wasm JIT with the interpreter on random modules: zig build wasm-fuzz -- ?-seed N? ?-count N?").dependOn(&wfuzz_run.step);
     // The probe of executable memory: `zig build jit-probe`.
     const probe_exe = b.addExecutable(.{ .name = "jit-probe", .root_module = b.createModule(.{
-        .root_source_file = b.path("tools/jit-probe.zig"),
+        .root_source_file = b.path("tools/jit/jit-probe.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{.{ .name = "ztcl", .module = ztcl }},
@@ -962,9 +962,9 @@ pub fn build(b: *std.Build) void {
     // The library with the imports of the host: zig-out/lib/ztcl-host.wasm.
     const wasm_host = addWasmForm(b, "ztcl-host", .none, gc_precise, size_plant, on, false, false, false, true);
     // `-Dwasm-names=true` keeps the name section and the debug sections of
-    // ztcl-host.wasm, for the size table of tools/wasm-size.tcl. The code
+    // ztcl-host.wasm, for the size table of tools/bench/wasm-size.tcl. The code
     // and the data stay the same.
-    if (b.option(bool, "wasm-names", "Keep the names in ztcl-host.wasm, for tools/wasm-size.tcl") orelse false) wasm_host.root_module.strip = false;
+    if (b.option(bool, "wasm-names", "Keep the names in ztcl-host.wasm, for tools/bench/wasm-size.tcl") orelse false) wasm_host.root_module.strip = false;
     b.step("wasm-host", "Build the WebAssembly library with the imports of the host").dependOn(installWasm(b, wasm_host));
 
     // The runtime of `ztcl compile --wasm`: zig-out/lib/ztcl-aot.wasm.
@@ -1037,13 +1037,13 @@ fn collectCompiles(b: *std.Build, s: *std.Build.Step, out: *std.Build.Step, seen
     for (s.dependencies.items) |d| collectCompiles(b, d, out, seen);
 }
 
-/// The host program of tools/wasm-pack.zig, made on the first call of
+/// The host program of tools/wasm/wasm-pack.zig, made on the first call of
 /// `installWasm`.
 var wasm_pack_exe: ?*std.Build.Step.Compile = null;
 var wasm_pack_on: ?bool = null;
 
 /// Installs a WebAssembly library to zig-out/lib after the pass of
-/// tools/wasm-pack.zig, which writes the numbers of the code section in
+/// tools/wasm/wasm-pack.zig, which writes the numbers of the code section in
 /// their shortest form (#294). `-Dwasm-pack=false` installs the output
 /// of the linker.
 fn installWasm(b: *std.Build, wasm: *std.Build.Step.Compile) *std.Build.Step {
@@ -1051,7 +1051,7 @@ fn installWasm(b: *std.Build, wasm: *std.Build.Step.Compile) *std.Build.Step {
     if (!wasm_pack_on.?) return &b.addInstallArtifact(wasm, .{ .dest_dir = .{ .override = .lib } }).step;
     const exe = wasm_pack_exe orelse blk: {
         const e = b.addExecutable(.{ .name = "wasm-pack", .root_module = b.createModule(.{
-            .root_source_file = b.path("tools/wasm-pack.zig"),
+            .root_source_file = b.path("tools/wasm/wasm-pack.zig"),
             .target = b.graph.host,
             .optimize = .ReleaseSafe,
         }) });
@@ -1089,7 +1089,7 @@ fn addPointRuntime(b: *std.Build, mods: []const *std.Build.Module, fast: *std.Bu
         step.dependOn(&b.addInstallArtifact(rt, .{ .dest_dir = .{ .override = .lib } }).step);
     }
     const ref = b.addExecutable(.{ .name = "point-rt-ref", .root_module = b.createModule(.{
-        .root_source_file = b.path("tools/point-rt-ref.zig"),
+        .root_source_file = b.path("tools/jit/point-rt-ref.zig"),
         .target = fast.resolved_target.?,
         .optimize = .fast,
         .imports = &.{.{ .name = "ztcl", .module = fast }},
@@ -1097,7 +1097,7 @@ fn addPointRuntime(b: *std.Build, mods: []const *std.Build.Module, fast: *std.Bu
     step.dependOn(&b.addInstallArtifact(ref, .{}).step);
     // The native side of tests/web/point-wasm-diff.mjs.
     const wasm_ref = b.addExecutable(.{ .name = "point-wasm-ref", .root_module = b.createModule(.{
-        .root_source_file = b.path("tools/point-wasm-ref.zig"),
+        .root_source_file = b.path("tools/jit/point-wasm-ref.zig"),
         .target = fast.resolved_target.?,
         .optimize = .fast,
         .imports = &.{.{ .name = "ztcl", .module = fast }},
@@ -1105,7 +1105,7 @@ fn addPointRuntime(b: *std.Build, mods: []const *std.Build.Module, fast: *std.Bu
     step.dependOn(&b.addInstallArtifact(wasm_ref, .{}).step);
     // The differential fuzzer: zig build point-wasm-fuzz -- --count N.
     const fuzz = b.addExecutable(.{ .name = "point-wasm-fuzz", .root_module = b.createModule(.{
-        .root_source_file = b.path("tools/point-wasm-fuzz.zig"),
+        .root_source_file = b.path("tools/fuzz/point-wasm-fuzz.zig"),
         .target = fast.resolved_target.?,
         .optimize = .fast,
         .imports = &.{.{ .name = "ztcl", .module = fast }},
@@ -1181,7 +1181,7 @@ fn addWasmForm(b: *std.Build, name: []const u8, threads: WebThreads, gc_precise:
     // a shared memory, so the build with shared threads has no `ztcl::vt`.
     var mods_on = on;
     if (threads == .shared) mods_on[moduleIndex("vt")] = false;
-    // ztcl.wasm has a size limit (tools/size-report.tcl), so `ztcl::probe`
+    // ztcl.wasm has a size limit (tools/bench/size-report.tcl), so `ztcl::probe`
     // is only in the shell build of the site, which has the live examples.
     if (!shell) mods_on[moduleIndex("probe")] = false;
     if (!shell) mods_on[moduleIndex("disasm")] = false;

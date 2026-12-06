@@ -16,7 +16,7 @@ The user answers the questions below before task 01 merges.
 
 - Task 01: merged in PR #79.
 - Task 02: merged in PR #81. The user chose choice 1 (decision 7 of the plan).
-- Task 03: merged in PR #87. `ztcl compile` and `tools/point-wasm-diff.tcl`. The module equals `Program.run` in bits for the fixed procs of `tests/point/`, in both forms.
+- Task 03: merged in PR #87. `ztcl compile` and `tools/jit/point-wasm-diff.tcl`. The module equals `Program.run` in bits for the fixed procs of `tests/point/`, in both forms.
 - Task 04: merged in PR #88. `Program.steps(n)` and `tools/point-wasm-limits.mjs`.
 - Task 05: PR #89. The fuzzer and the fixes of decisions 8 and 9.
 - Task 06: done in PR #184. `tests/web/point-wasm-bench.mjs` and `bench/point-wasm.tsv`. The gate fails for 4 of the 5 fixed procs. Only `int_zero` is faster in the module. The numbers came from `node tests/web/point-wasm-bench.mjs --write bench/point-wasm.tsv` on 2026-11-26, on an Intel Core i7-6700K with Node.js 26.12.0 on Linux. The three procs with `noise2` or `noise3` are 1.7 to 2.7 times slower in the module, and `elseif_noise` has only `noise3`. So the noise functions of the module are the first suspect. A wasm profile of the module was not made. On 2026-11-26 the user accepted the gate result as it is, and task 06 is done. Point procs stay opt-in in wasm: `ztcl-simd.wasm` and `ztcl-host.wasm` have them, and the default `ztcl.wasm` does not, for its size limit of 1.5 MB.
@@ -47,7 +47,7 @@ The user answers the questions below before task 01 merges.
    CAP zig build test
    CAP zig build wasm && zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-smoke.tcl zig-out/lib/ztcl.wasm
    CAP tools/suite.sh                       # total: pass 19877
-   CAP tools/point-wasm-diff.tcl             # from task 03 on
+   CAP tools/jit/point-wasm-diff.tcl             # from task 03 on
    ```
 
 5. Do not change the behavior of `point.compile`, `Program.run`, or `point.runSlow`. A task may add a pure function to `src/point.zig`, as named in the task. Decision 7 of [the plan](../wasm-compile.md#decisions) is the one exception: task 02 fixes the result of `clamp` and the limits for zeros and NaN.

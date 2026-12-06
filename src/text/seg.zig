@@ -44,7 +44,7 @@ pub const Wb = enum(u5) { other, cr, lf, newline, extend, zwj, ri, format, katak
 pub const Sb = enum(u4) { other, cr, lf, extend, sep, format, sp, lower, upper, oletter, numeric, aterm, scontinue, sterm, close, _ };
 pub const Incb = enum(u2) { none, linker, consonant, extend };
 
-/// The properties of one code point, as tools/text-gen.tcl packs them.
+/// The properties of one code point, as tools/gen/text-gen.tcl packs them.
 pub const Props = packed struct(u32) {
     gcb: Gcb,
     incb: Incb,

@@ -22,10 +22,10 @@ On an arm64 Linux machine, or under `qemu-aarch64` with a note that the cache fl
 
 ```sh
 CAP zig build test && CAP zig build test -Djit=false
-CAP tools/jit-diff.tcl && CAP tools/jit-diff.tcl --stress
+CAP tools/jit/jit-diff.tcl && CAP tools/jit/jit-diff.tcl --stress
 CAP tools/suite.sh -j
 CAP zig build jit-fuzz -- --count 200000
-CAP tools/jit-perf.tcl --record && CAP tools/jit-perf.tcl --check jit    # on real hardware
+CAP tools/bench/jit-perf.tcl --record && CAP tools/bench/jit-perf.tcl --check jit    # on real hardware
 ```
 
 The gates of x86-64 do not apply. Record the counts of this target and report the ratio of each script with and without `--jit`. No script uses more instructions with `--jit`.

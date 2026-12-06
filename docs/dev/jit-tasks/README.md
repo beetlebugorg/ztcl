@@ -33,7 +33,7 @@ The user decides three things before the work passes them: the collector (before
    CAP zig build
    CAP zig build test
    CAP tools/suite.sh                       # total: pass 19877
-   CAP tools/jit-perf.tcl --check off        # from task 10 on
+   CAP tools/bench/jit-perf.tcl --check off        # from task 10 on
    CAP zig build test -Djit=false           # from task 10 on
    ```
 

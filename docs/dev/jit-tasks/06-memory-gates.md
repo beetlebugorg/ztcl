@@ -14,7 +14,7 @@ Prove milestone 0 on the outside programs and record the numbers.
 
 ```sh
 CAP tools/mem-flat.sh                 # exit code 0
-CAP tools/kostya.tcl                   # all three programs, default memory limit of 2 GiB
+CAP tools/bench/kostya.tcl                   # all three programs, default memory limit of 2 GiB
 CAP tools/suite.sh -a -r zig-out/bin/ztcl-suite    # pass 37383
 CAP tools/suite.sh -g 64 -a -r zig-out/bin/ztcl-suite   # pass 37383
 ```

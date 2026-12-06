@@ -2476,7 +2476,7 @@ fn cpuNow() i96 {
 }
 
 // The scripts go in three tests, so that the shards of the unit tests
-// (tools/test_runner.zig) run them at the same time.
+// (tools/build/test_runner.zig) run them at the same time.
 test "the compute limit bounds the CPU time of each step: scripts 1 to 8" {
     try boundCpu(step_cost_scripts[0..8]);
 }

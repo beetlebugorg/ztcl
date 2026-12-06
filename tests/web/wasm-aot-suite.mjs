@@ -5,8 +5,8 @@
 //        [--runtime zig-out/lib/ztcl-aot.wasm] [--tests DIR] [-a]
 //        [-o FILE] [file.test ...]
 //
-// For each file: runs tools/tcltest.tcl, then each top-level command of
-// the file in its own `ztcl_eval`, then tools/tcltest-end.tcl, in
+// For each file: runs tools/suite/tcltest.tcl, then each top-level command of
+// the file in its own `ztcl_eval`, then tools/suite/tcltest-end.tcl, in
 // ztcl-aot.wasm with the record mode on. It compiles each recorded proc
 // and each proc of the file with `ztcl compile --wasm`, runs the file
 // again in the new module, and compares the `pass fail skip` line and
@@ -16,7 +16,7 @@
 // or is skipped in both runs.
 //
 // `--tests` is a folder of test files. The default is the tests folder
-// of tools/fetch-tcl.tcl core-8-6-16. `-a` runs each .test file of the
+// of tools/fetch/fetch-tcl.tcl core-8-6-16. `-a` runs each .test file of the
 // folder. With no file and no -a, it runs the 37 core files of
 // ./dev suite run. `-out` writes one line for each file:
 // `file<TAB>pass<TAB>fail<TAB>skip<TAB>same<TAB>found<TAB>missed`.
@@ -44,7 +44,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === "-o") log = args[++i];
   else files.push(a);
 }
-if (!tests) tests = execFileSync("zig-out/bin/ztcl", ["--allow", "file,channels,exec", "--tclsh", path.join(here, "../../tools/fetch-tcl.tcl"), "core-8-6-16"], { encoding: "utf8" }).trim() + "/tests";
+if (!tests) tests = execFileSync("zig-out/bin/ztcl", ["--allow", "file,channels,exec", "--tclsh", path.join(here, "../../tools/fetch/fetch-tcl.tcl"), "core-8-6-16"], { encoding: "utf8" }).trim() + "/tests";
 if (all) files = fs.readdirSync(tests).filter((f) => f.endsWith(".test")).sort();
 if (files.length === 0) {
   files = "set incr if while for foreach proc uplevel upvar expr list lindex llength lrange linsert lreplace lsearch join split concat append string format switch eval parse lmap apply rename error lset namespace regexp binary info dict scan".split(" ").map((f) => f + ".test");
@@ -53,8 +53,8 @@ if (files.length === 0) {
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 const computeLimit = 200_000_000n;
-const tcltest = fs.readFileSync(path.join(here, "../../tools/tcltest.tcl"), "utf8");
-const tcltestEnd = fs.readFileSync(path.join(here, "../../tools/tcltest-end.tcl"), "utf8");
+const tcltest = fs.readFileSync(path.join(here, "../../tools/suite/tcltest.tcl"), "utf8");
+const tcltestEnd = fs.readFileSync(path.join(here, "../../tools/suite/tcltest-end.tcl"), "utf8");
 
 // A Tcl word in double quotes with the text of `s`.
 function quoted(s) {

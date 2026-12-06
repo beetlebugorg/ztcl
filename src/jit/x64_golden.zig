@@ -1,6 +1,6 @@
 //! The bytes of `zig cc` for each instruction form of `x64.zig`.
 //!
-//! tools/jit-asm-golden.tcl writes this file. Do not change it by hand.
+//! tools/jit/jit-asm-golden.tcl writes this file. Do not change it by hand.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
