@@ -1,0 +1,1 @@
+- **A long `lrange` is a view of its list** (#1654). A range of 101 items or more that covers at least half of the list uses the buffer of the list with no copy, as a span of Tcl 9.1 does. A shorter range is still a copy, so that it keeps no large buffer alive.

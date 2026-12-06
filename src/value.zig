@@ -462,6 +462,25 @@ pub fn allocList(a: Allocator, n: usize) Allocator.Error!List {
     return .{ .obj = obj, .len = n };
 }
 
+/// The items `from` to `to` (one past the last) of a list. A long range
+/// that covers most of the buffer is a view: a new list object over the
+/// same buffer, with no copy of the items. A list that is not owned has
+/// fixed items below its length (a write to a cell copies the buffer
+/// first, `Interp.ownList`), and a pointer into the middle of a block
+/// keeps the block, so the view stays valid. A short range is a copy, so
+/// that it keeps no large buffer. The rule of the length follows
+/// `ListSpanMerited` of `generic/tclListObj.c` in Tcl 9.1: 101 items or
+/// more, at least half of the used items, and at least 3/8 of the buffer.
+pub fn sublist(a: Allocator, l: List, from: usize, to: usize) Allocator.Error!Value {
+    const n = to - from;
+    const obj = l.obj;
+    if (n < 101 or n < obj.used / 2 or n < obj.buf.len / 2 - obj.buf.len / 8)
+        return newList(a, l.items()[from..to]);
+    const view = try a.create(ListObj);
+    view.* = .{ .buf = obj.buf[from..to], .used = n };
+    return .{ .list = .{ .obj = view, .len = n } };
+}
+
 /// A new list value that owns `buf` (no copy).
 pub fn wrapList(a: Allocator, buf: []Value) Allocator.Error!Value {
     const obj = try a.create(ListObj);

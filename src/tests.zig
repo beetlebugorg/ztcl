@@ -379,6 +379,12 @@ test "lists" {
         .{ "proc f3 {} { set d {k 1 j 2}; dict set d k 5; string length $d; dict incr d k; dict set d j 9; set d }; f3", "k 6 j 9" },
         .{ "proc f4 {} { set d {a {b 1}}; dict set d a b 2; string length $d; dict set d a b 3; set d }; f4", "a {b 3}" },
         .{ "proc f5 {} { set l {}; foreach i {1 2 3} { lappend l $i; string length $l }; lappend l 4; list $l [string length $l] }; f5", "{1 2 3 4} 7" },
+        // A long range is a view of the buffer: a later write to the
+        // list or to the range changes only its own value.
+        .{ "set l {}; for {set i 0} {$i < 200} {incr i} {lappend l $i}; set r [lrange $l 1 end-1]; lset l 5 x; lappend l y; list [llength $r] [lindex $r 4] [lindex $r end]", "198 5 198" },
+        .{ "set l {}; for {set i 0} {$i < 200} {incr i} {lappend l $i}; set r [lrange $l 1 end-1]; lset r 0 x; lappend r y; list [lindex $l 1] [lindex $l end] [llength $l] [lrange $r 0 1] [lindex $r end]", "1 199 200 {x 2} y" },
+        .{ "set l {}; for {set i 0} {$i < 200} {incr i} {lappend l $i}; set r [lrange $l 0 150]; lappend r z; lappend l w; list [lindex $r end] [lindex $l 151] [lindex $l end] [llength $r]", "z 151 w 152" },
+        .{ "proc f {} { set l {}; for {set i 0} {$i < 300} {incr i} { lappend l $i }; set r [lrange $l 100 end]; lset l 150 q; dict set d k [lrange $r 0 end]; list [lindex $r 50] [llength [dict get $d k]] }; f", "150 200" },
         .{ "lsearch {a b c} b", "1" },
         .{ "lsearch {a b c} z", "-1" },
         .{ "lsearch -exact {a* b} a*", "0" },
