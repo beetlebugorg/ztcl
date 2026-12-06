@@ -16,7 +16,7 @@ test "walk_wasm.zig is walk.zig without the alignment" {
     const copy = try std.mem.replaceOwned(u8, a, @embedFile("walk.zig"), " align(hot_align)", "");
     defer a.free(copy);
     std.testing.expectEqualStrings(copy, @embedFile("walk_wasm.zig")) catch |e| {
-        std.debug.print("run tools/json-walk-wasm.sh\n", .{});
+        std.debug.print("run tools/json-walk-wasm.tcl\n", .{});
         return e;
     };
 }

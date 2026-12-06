@@ -1354,7 +1354,7 @@ pub fn main(init: std.process.Init) !void {
 /// Runs each `.tcl` file of each folder with eight random limits.
 /// `--write DIR`: writes the programs of the seeds `seed` to
 /// `seed + count - 1` to `DIR/prog-SEED.tcl`, for a test of another
-/// runtime: `tools/wasm-aot-fuzz.sh` runs them on procs compiled to wasm.
+/// runtime: `tools/wasm-aot-fuzz.tcl` runs them on procs compiled to wasm.
 fn writePrograms(a: Allocator, io: Io, dir: []const u8, seed: u64, count: u64) !void {
     var s = seed;
     while (s < seed +| count) : (s += 1) {

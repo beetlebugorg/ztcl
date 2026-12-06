@@ -10,7 +10,7 @@
 //! Then it prints the speed of AES-GCM of `aead.zig` alone, on 16,384
 //! bytes in place.
 //!
-//! `tools/tls-bench.sh` runs it next to `openssl speed -evp` for the
+//! `tools/tls-bench.tcl` runs it next to `openssl speed -evp` for the
 //! same AEADs.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause

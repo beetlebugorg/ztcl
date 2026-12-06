@@ -885,7 +885,7 @@ jobs:
           node tools/wasm-aot.mjs --quiet --sweep 4 tests/jit/*.tcl tests/mem/*.tcl bench/*.tcl
           node tools/wasm-aot.mjs --quiet --gc-stress 7 tests/jit/*.tcl tests/mem/*.tcl
           node tools/wasm-aot-suite.mjs
-          tools/wasm-aot-fuzz.sh -n 100 -k 2
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/wasm-aot-fuzz.tcl -n 100 -k 2
 
   wasm-point:
     name: WebAssembly, point procs
@@ -903,14 +903,14 @@ jobs:
         if: needs.changes.outputs.self != 'true'
         with:
           node-version: 22
-      # tools/point-wasm-diff.sh runs `zig build` and `zig build point-rt`
+      # tools/point-wasm-diff.tcl runs `zig build` and `zig build point-rt`
       # again. Both find their files in the cache of this build.
       - run: zig build install point-rt wasm-simd
       # Point procs compiled to wasm (docs/dev/wasm-compile.md) against
       # Program.run and point.runSlow, and the random proc fuzzer.
       - name: Point procs compiled to wasm
         run: |
-          tools/point-wasm-diff.sh
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/point-wasm-diff.tcl
           zig build point-wasm-fuzz -- --count 300
           node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
 
@@ -932,7 +932,7 @@ jobs:
       - run: zig build install point-rt wasm-simd
       - name: Point procs compiled to wasm
         run: |
-          tools/point-wasm-diff.sh
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/point-wasm-diff.tcl
           zig build point-wasm-fuzz -- --count 300
           node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
 
