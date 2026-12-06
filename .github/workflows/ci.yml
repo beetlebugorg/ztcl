@@ -1739,10 +1739,15 @@ jobs:
           r=$PWD/zig-out/bin/ztcl-suite
           command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
           tclsh tools/fetch/fetch-tcl.tcl core-8-6-16 > /dev/null
+          netns() {
+            sudo -E unshare -n -- env "PATH=$PATH" sh -c 'ip link set lo up && exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups "$@"' sh "$@"
+          }
           # -p keeps the result of each test in the artifact, so a drop
           # of a count names its tests (ztcl#1177).
           ./dev suite run -all -runner "$r" -out files.tsv -records tests.tsv | tail -1 &
-          ./dev suite run -all -jit -runner "$r" -out files-jit.tsv -records tests-jit.tsv | tail -1 &
+          # The JIT run has its own network: the two runs at one time
+          # both listen on port 8010 in httpold.test.
+          netns ./dev suite run -all -jit -runner "$r" -out files-jit.tsv -records tests-jit.tsv | tail -1 &
           wait
           # The check is a Tcl script: it needs the runner.
           zig build
