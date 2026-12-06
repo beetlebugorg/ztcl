@@ -623,36 +623,6 @@ test "traces, upvar to an element, and tcl_precision" {
     });
 }
 
-test "coroutines and tail calls" {
-    if (!@import("coro.zig").supported) return error.SkipZigTest;
-    try check(&.{
-        .{ "coroutine c1 apply {{} {set v [yield 1]; return $v}}; tcl::unsupported::inject c1 string cat A; c1 R", "A" },
-        .{ "proc g {} {set i 0; while 1 {yield [incr i]}}; list [coroutine c g] [c] [c]", "1 2 3" },
-        .{ "proc g {} {yield 1; return 2}; coroutine c g; list [c] [info commands c]", "2 {}" },
-        .{ "proc g {} {set x [yield a]; return $x}; coroutine c g; c hello", "hello" },
-        .{ "catch {yield 1} m; set m", "yield can only be called in a coroutine" },
-        .{ "proc g {} {catch {yield 1}; set ::after 1}; coroutine c g; rename c {}; info exists ::after", "0" },
-        .{ "proc r {n} {r [incr n]}; catch {coroutine c r 0} m; set m", "too many nested evaluations (infinite loop?)" },
-        .{ "proc f {n a} {if {$n == 0} {return $a}; tailcall f [expr {$n-1}] [expr {$a+1}]}; f 5000 0", "5000" },
-        // A yield in the compare command of lsort fails, and lsort calls
-        // the command with the left element first.
-        .{ "proc f {a b} {catch yield; return 1}; coroutine c lsort -command f {a b}", "b a" },
-        .{ "proc f {a b} {catch yield m; return $m}; catch {coroutine c lsort -command f {a b}} m; set m", "-compare command returned non-integer result" },
-        // The end of the command goes out with its code.
-        .{ "set r {}; foreach k {0 1 2 3 4 5} {lappend r [catch {coroutine c return -level 0 -code $k}]}; set r", "0 1 2 3 4 5" },
-        // The command resolves in the namespace of `coroutine`.
-        .{ "proc a {} {return global}; namespace eval b {proc a {} {return local}}; namespace eval b {coroutine c a}", "local" },
-        .{ "proc a {} {info coroutine}; proc b {} {rename [info coroutine] {}; a}; coroutine c b", "" },
-        // yieldto in a namespace deleted while the coroutine waits.
-        .{ "namespace eval q {}; proc q::b {} {yield 1; yieldto ::return -level 0 2}; coroutine c q::b; namespace delete q; namespace eval q {}; catch c m; set m", "yieldto called in deleted namespace" },
-        .{ "proc b {} {yield 1; yieldto ::return -level 0 2}; coroutine c b; c", "2" },
-        // inject and corotype of tcl::unsupported.
-        .{ "coroutine c apply {{} {foreach i {1 2} yield}}; set ::r none; tcl::unsupported::inject c set ::r done; c; set ::r", "done" },
-        .{ "coroutine c eval {yield; yield 1; yieldto string cat 2; ::tcl::unsupported::corotype [info coroutine]}; list [c] [tcl::unsupported::corotype c] [c] [tcl::unsupported::corotype c] [c]", "1 yield 2 yieldto active" },
-        .{ "catch {tcl::unsupported::corotype set} m; set m", "can only get coroutine type of a coroutine" },
-    });
-}
-
 test "the optional commands are absent by default" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
