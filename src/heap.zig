@@ -60,6 +60,8 @@ const SpareLarge = struct {
     ptr: ?[*]u8 = null,
     len: usize = 0,
     alignment: Alignment = .@"16",
+    /// The block is pages of the page pool.
+    pooled: bool = false,
 };
 
 /// The largest block of a size class.
@@ -192,7 +194,9 @@ pub const Heap = struct {
     /// A loop that makes a large string in each pass then reuses the
     /// pages, with no new mapping and no page fault. The heap counts no
     /// byte of a kept block (`bytes`), so the memory count of a script
-    /// does not change.
+    /// does not change. A block of the page pool is not charged to the
+    /// counter while it is kept, and its reuse charges it again, so the
+    /// memory limit sees the same bytes as with no list (ztcl#1641).
     spare_large: [spare_large_max]SpareLarge = @splat(.{}),
     stress_left: u32 = 0,
     /// The character counts of the last long strings in heap blocks.
@@ -497,12 +501,16 @@ pub const Heap = struct {
     }
 
     /// A kept large block of `size` bytes and alignment `a`, or null.
-    fn takeSpareLarge(h: *Heap, size: usize, a: Alignment, noscan: bool) ?[*]u8 {
+    fn takeSpareLarge(h: *Heap, size: usize, a: Alignment, noscan: bool) ?SpanMem {
         if (!noscan) return null;
         for (&h.spare_large) |*e| {
             if (e.len == size and e.alignment == a) if (e.ptr) |p| {
+                if (e.pooled) {
+                    const c = h.charge.?;
+                    if (!c.func(c.ctx, size, true)) return null;
+                }
                 e.ptr = null;
-                return p;
+                return .{ .mem = p, .pooled = e.pooled };
             };
         }
         return null;
@@ -511,10 +519,12 @@ pub const Heap = struct {
     /// Frees a dead large span. A `noscan` block goes to `spare_large`
     /// when a place is free (an empty place, or the place of a smaller
     /// block) and the kept blocks stay within `spare_large_bytes`. Each
-    /// block that leaves the list goes back to the backing allocator. A
-    /// span of the page pool goes back to the pool, which keeps its pages.
+    /// block that leaves the list goes back to the page pool or to the
+    /// backing allocator. The pool unmaps a run above 1 MiB at its free and
+    /// gives other free pages back to the system at a trim, so without the
+    /// list each large string of a loop got new pages (ztcl#1641).
     fn freeLarge(h: *Heap, s: *Span, poison: bool) void {
-        if (poison or s.pooled or !s.noscan or s.len > spare_large_bytes) return h.freeSpan(s);
+        if (poison or !s.noscan or s.len > spare_large_bytes) return h.freeSpan(s);
         var at: ?*SpareLarge = null;
         for (&h.spare_large) |*e| {
             if (e.ptr == null) {
@@ -529,16 +539,29 @@ pub const Heap = struct {
             total += o.len;
         };
         if (total > spare_large_bytes) return h.freeSpan(s);
-        if (e.ptr) |p| h.backing.rawFree(p[0..e.len], e.alignment, 0);
-        e.* = .{ .ptr = @ptrFromInt(s.base), .len = s.len, .alignment = s.alignment };
+        h.dropSpare(e);
+        if (s.pooled) {
+            const c = h.charge.?;
+            _ = c.func(c.ctx, s.len, false);
+        }
+        e.* = .{ .ptr = @ptrFromInt(s.base), .len = s.len, .alignment = s.alignment, .pooled = s.pooled };
         h.freeMeta(s);
     }
 
     fn dropSpareLarge(h: *Heap) void {
-        for (&h.spare_large) |*e| {
-            if (e.ptr) |p| h.backing.rawFree(p[0..e.len], e.alignment, 0);
-            e.* = .{};
+        for (&h.spare_large) |*e| h.dropSpare(e);
+    }
+
+    /// Gives the block of a place of `spare_large` back to the page pool
+    /// or to the backing allocator. A kept block of the pool has no
+    /// charge, so its free gives back none.
+    fn dropSpare(h: *Heap, e: *SpareLarge) void {
+        if (e.ptr) |p| {
+            if (e.pooled) {
+                h.pool.?.free(p, std.mem.alignForward(usize, e.len, pagepool.page));
+            } else h.backing.rawFree(p[0..e.len], e.alignment, 0);
         }
+        e.* = .{};
     }
 
     /// The index in `spans` of the first span that ends above `addr`.
@@ -653,9 +676,7 @@ pub const Heap = struct {
         const a = alignment.max(span_align);
         const size = std.mem.alignForward(usize, len, 16);
         const noscan = alignment.toByteUnits() < @sizeOf(usize);
-        const got: SpanMem = if (h.takeSpareLarge(size, a, noscan)) |p|
-            .{ .mem = p, .pooled = false }
-        else
+        const got: SpanMem = h.takeSpareLarge(size, a, noscan) orelse
             h.spanMem(size, a) orelse return null;
         const mem = got.mem;
         const s = h.makeSpan(1, .{
@@ -1489,6 +1510,35 @@ test "the page pool charges each span, and a sweep gives the free pages back" {
     // A charge that fails is an allocation that fails.
     charge.limit = charge.used;
     try std.testing.expectError(error.OutOfMemory, a.alloc(u8, 5 << 20));
+}
+
+test "a large string block of the page pool comes again with no charge while it is kept" {
+    if (!pagepool.supported) return error.SkipZigTest;
+    var h = Heap.init(std.testing.allocator);
+    defer h.deinit();
+    var charge: TestCharge = .{};
+    h.usePool(.{ .ctx = &charge, .func = TestCharge.func }, std.testing.allocator);
+    const a = h.allocator();
+    var ctx: u8 = 0;
+    h.roots_ctx = &ctx;
+    h.roots_fn = noRoots;
+    // A run above 1 MiB is a mapping of its own in the pool.
+    const first = try a.alloc(u8, 2 << 20);
+    @memset(first, 0x5a);
+    collect(&h);
+    // The dead block is kept and is not charged.
+    try std.testing.expectEqual(@as(usize, 0), charge.used);
+    // A block of the same size is the kept block, charged again.
+    const again = try a.alloc(u8, 2 << 20);
+    try std.testing.expectEqual(first.ptr, again.ptr);
+    try std.testing.expectEqual(@as(usize, 2 << 20), charge.used);
+    try std.testing.expectEqual(h.bytes, charge.used);
+    collect(&h);
+    // A charge that fails leaves the block in the list.
+    charge.limit = 0;
+    try std.testing.expectError(error.OutOfMemory, a.alloc(u8, 2 << 20));
+    charge.limit = std.math.maxInt(usize);
+    try std.testing.expectEqual(first.ptr, (try a.alloc(u8, 2 << 20)).ptr);
 }
 
 var test_root: usize = 0;
