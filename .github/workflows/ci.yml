@@ -823,8 +823,12 @@ jobs:
           sudo cp -a "$HOME/tcl-dest/usr/local/." /usr/local/
           sudo ldconfig
           echo 'puts [info patchlevel]' | tclsh8.6 | grep -x 8.6.16
+      # The runner runs tools/cext/wasm-check.tcl: the debug build of the
+      # plan has it in the cache, and zig build install puts it in zig-out.
       - name: Build the stub library and ztcl-host.wasm
-        run: zig build cext-stubs wasm-host -Dcext-wasm=true
+        run: |
+          zig build install
+          zig build cext-stubs wasm-host -Dcext-wasm=true
       - name: Compare the test packages with tclsh
         run: TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/wasm-check.tcl
 
@@ -936,6 +940,8 @@ jobs:
         run: |
           export DEVELOPER_DIR=$(xcode-select -p)
           zig build ios -Doptimize=ReleaseSafe
+          # The runner of the debug build, from the cache of use-build.
+          zig build install
           zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/ios-sim.tcl
 
   # The JIT on arm64 macOS: the suite with the JIT at threshold 0 and with
