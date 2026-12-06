@@ -42,7 +42,7 @@ jobs:
       # The site, with Flight Manual at the commit of tools/site.tcl.
       - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/site.tcl site
       # No page shows a comment line of the Markdown as text.
-      - run: sh tests/site.sh site
+      - run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/site.tcl site
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: site

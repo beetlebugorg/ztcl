@@ -65,9 +65,9 @@ The jobs that compile for themselves, and the reason:
 | `android`, `ios` | A build for another target is the check. |
 | `jit-arm64-linux` | The only job of arm64 Linux. It keeps its own cache of main. |
 | `sqlite` (its check) | The check fetches and compiles the package with a new cache. |
-| `build-native` (`tests/strip.sh`) | A stripped program is a build of the runtime with the features of one script. |
+| `build-native` (`tests/strip.tcl`) | A stripped program is a build of the runtime with the features of one script. |
 | `modmap` | It compiles only the small tool `tools/modmap.zig`. |
-| `wasm-engine` (`tests/wasm/run.sh`) | It compiles one small WASI program with `zig build-exe`. |
+| `wasm-engine` (`tests/wasm/run.tcl`) | It compiles one small WASI program with `zig build-exe`. |
 | `test-full`, `build-native-full`, `jit-macos` | They run only in a full run, and `test-full` and `build-native-full` are the only jobs of their system. |
 
 ## The plan on the last 30 merged pull requests

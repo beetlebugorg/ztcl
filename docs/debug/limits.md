@@ -129,4 +129,4 @@ The cache has one entry for each call, so it grows until the memory limit stops 
 
 `--time` adds the run time of each script, for a slow script with no limit ([A slow proc](slow.md)).
 
-`tests/debug-examples.sh` runs the examples of this page and checks these lines.
+`tests/debug-examples.tcl` runs the examples of this page and checks these lines.

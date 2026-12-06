@@ -273,7 +273,7 @@ The interpreter has no capability, so no command reaches the files, the network,
 
 An iOS build has no JIT, so `ztcl_has_jit()` gives 0 and each proc runs in the interpreter. An App Store app cannot map memory that is both written and run. The iOS build also has no `ztcl::vt`: libghostty-vt needs the iOS SDK when the build is configured.
 
-`tests/ios-sim.sh` builds `tests/ios/smoke.c` against the simulator library and runs it in an iOS Simulator.
+`tests/ios-sim.tcl` builds `tests/ios/smoke.c` against the simulator library and runs it in an iOS Simulator.
 
 ## WebAssembly
 

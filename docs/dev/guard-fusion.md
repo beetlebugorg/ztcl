@@ -99,4 +99,4 @@ The interpreter gains on each program. The gain is largest on `sum` and `nested`
 - `tools/aot-check.tcl`: 86 scripts, 1,208 functions, 0 failures.
 - `tools/jit-perf.tcl --check off`: each program ok.
 - `zig build wasm` and `node tests/web/wasm-web.mjs`: ok.
-- `docs/debug/slow.md` shows the new disassembly, and `tests/debug-examples.sh` passes.
+- `docs/debug/slow.md` shows the new disassembly, and `tests/debug-examples.tcl` passes.

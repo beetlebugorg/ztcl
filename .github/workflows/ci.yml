@@ -436,7 +436,7 @@ jobs:
         run: ./dev check run -strict typeset
       - name: Run the examples of the use-case pages
         if: needs.plan.outputs.test == 'true'
-        run: tests/usecases.sh zig-out/bin/ztcl
+        run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/usecases.tcl zig-out/bin/ztcl
       - name: Run the examples of the CommonMark spec and the GFM spec, and the fuzzer of the Markdown reader
         if: needs.plan.outputs.test == 'true' || needs.plan.outputs.markdown == 'true'
         run: |
@@ -448,7 +448,7 @@ jobs:
         run: ./dev check run -strict project
       - name: Run the examples of the debugging pages
         if: needs.plan.outputs.test == 'true'
-        run: tests/debug-examples.sh zig-out/bin/ztcl
+        run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/debug-examples.tcl zig-out/bin/ztcl
 
   # The fuzzers and the test sets of the parts that have them. Each step
   # runs when a file that its program reaches changed.
@@ -767,7 +767,7 @@ jobs:
       # A stripped binary is a build of the runtime with the features of
       # the script, so this step compiles.
       - name: Build a stripped binary
-        run: tests/strip.sh
+        run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/strip.tcl
       - name: Build each target from Linux
         run: |
           cd app
@@ -824,7 +824,7 @@ jobs:
           done
 
   # The C API for iOS: the libraries of `zig build ios`, and their check
-  # in an iOS Simulator (tests/ios-sim.sh). It is a build for another
+  # in an iOS Simulator (tests/ios-sim.tcl). It is a build for another
   # target, so it compiles on its own.
   ios:
     name: iOS library (macos-latest)
@@ -840,7 +840,7 @@ jobs:
         run: |
           export DEVELOPER_DIR=$(xcode-select -p)
           zig build ios -Doptimize=ReleaseSafe
-          tests/ios-sim.sh
+          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/ios-sim.tcl
 
   # The JIT on arm64 macOS: the suite with the JIT at threshold 0 and with
   # tier 2 must give the counts of each file without the JIT, and
@@ -976,7 +976,7 @@ jobs:
           cd .. && zig build wasm-spec -- spec/json/*/*.json
           zig build wasm-spec -- -nojit spec/json/*/*.json
           [ "${{ needs.plan.outputs.full }}" != true ] || zig build wasm-fuzz -- -seed "$GITHUB_RUN_NUMBER" -count 300
-          zig build && tests/wasm/run.sh
+          zig build && zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/wasm/run.tcl
       # The wall times for docs/jit.md: the best of 5 runs of each script.
       # The step checks nothing, so pull requests skip it.
       - name: Time the JIT
@@ -1288,7 +1288,7 @@ jobs:
         run: |
           [ "${{ needs.plan.outputs.full }}" != true ] || zig build wasm-fuzz -- -seed "$GITHUB_RUN_NUMBER" -count 300
       - name: WASI programs
-        run: zig build && tests/wasm/run.sh
+        run: zig build && zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/wasm/run.tcl
       # Tcl 8.6.16 from its source release, as in the CI image
       # (ci/runner/build-tcl.sh): Ubuntu 24.04 has 8.6.14.
       - name: Build and install Tcl 8.6.16

@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Checks tools/cloud-models.tcl (issue #1341): the table of the fixture
+# equals tools/cloud-models/fixture/ec2.tbl, two runs give the same bytes,
+# the exit codes of a wrong command line and bad files, the root= and the
+# escapes of a value, and that a folder with only service-2.json gives no
+# page and no wait record.
+#
+#   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/cloud-models.tcl
+#
+# The environment variable ZTCL sets the runner of the tool.
+#
+# The test is offline: it reads only the fixture and its own temporary
+# files.
+
+source [file join [file dirname [file normalize [info script]]] .. tools lib run.tcl]
+set root [file dirname [file dirname [file normalize [info script]]]]
+set tool $root/tools/cloud-models.tcl
+set ztcl [expr {[info exists ::env(ZTCL)] ? $::env(ZTCL) : "$root/zig-out/bin/ztcl"}]
+set fixture $root/tools/cloud-models/fixture
+set tmp [run::tmpdir ztcl-cloud-models]
+set fail 0
+
+proc ok {what} {puts "ok: $what"}
+proc bad {what} {puts "FAIL: $what"; set ::fail 1}
+proc put {path text} {
+    set f [open $path wb]
+    puts -nonewline $f $text
+    close $f
+}
+# Runs the tool and gives a dict: code, out, err.
+proc tool {args} {
+    global tool
+    run::split -cwd [pwd] $::ztcl --allow file,channels --tclsh $tool {*}$args
+}
+proc showdiff {want got} {
+    catch {exec diff -u $want $got} d
+    puts $d
+}
+
+set r [tool $fixture ec2]
+put $tmp/ec2.tbl [dict get $r out]
+put $tmp/ec2.want.err "cloud-models: skip the pages of DescribeOther\ncloud-models: skip the waiter InstanceExists\n"
+put $tmp/ec2.err [dict get $r err]
+if {[dict get $r out] eq [run::readBinary $fixture/ec2.tbl]} {
+    ok "the fixture table"
+} else {
+    bad "the fixture table"
+    showdiff $fixture/ec2.tbl $tmp/ec2.tbl
+}
+if {[dict get $r err] eq [run::readBinary $tmp/ec2.want.err]} {
+    ok "the warnings of the fixture"
+} else {
+    bad "the warnings of the fixture"
+    showdiff $tmp/ec2.want.err $tmp/ec2.err
+}
+
+if {[dict get [tool $fixture ec2] out] eq [dict get $r out]} {
+    ok "two runs give the same bytes"
+} else {
+    bad "two runs give the same bytes"
+}
+
+set r [tool]
+if {[dict get $r code] == 2 && [string trimright [dict get $r err] \n] eq "usage: cloud-models.tcl FOLDER SERVICE"} {
+    ok "no arguments exits 2 with the usage"
+} else {
+    bad "no arguments: status [dict get $r code], stderr [dict get $r err]"
+}
+
+file mkdir $tmp/missing
+set r [tool $tmp/missing ec2]
+if {[dict get $r code] == 1} {
+    ok "a folder with no service-2.json exits 1"
+} else {
+    bad "a folder with no service-2.json: status [dict get $r code]"
+}
+
+file mkdir $tmp/badjson
+put $tmp/badjson/service-2.json "{not json\n"
+set r [tool $tmp/badjson ec2]
+if {[dict get $r code] == 1} {
+    ok "a service-2.json that is not JSON exits 1"
+} else {
+    bad "a service-2.json that is not JSON: status [dict get $r code]"
+}
+
+file mkdir $tmp/only
+put $tmp/only/service-2.json {{
+ "metadata":{"apiVersion":"2020-01-01","endpointPrefix":"only","protocol":"rest-xml"},
+ "operations":{
+  "DoThing":{"http":{"method":"POST","requestUri":"/"},"input":{"shape":"X","locationName":"Root"},"output":{"shape":"Y"}}
+ },
+ "shapes":{
+  "X":{"type":"structure","members":{"Weird":{"shape":"Y","locationName":"a b=c%"}}},
+  "Y":{"type":"structure","members":{}}
+ }
+}
+}
+set tbl [dict get [tool $tmp/only only] out]
+set lines [split $tbl \n]
+if {"op DoThing POST / in=X out=Y wrap=- root=Root" in $lines} {
+    ok "root=Root is at the end of the op record"
+} else {
+    bad "root=Root is at the end of the op record"
+    puts $tbl
+}
+if {"m Weird Y in=a%20b%3Dc%25 out=a%20b%3Dc%25" in $lines} {
+    ok "a member locationName escapes space, =, and %"
+} else {
+    bad "a member locationName escapes space, =, and %"
+    puts $tbl
+}
+if {[regexp -line {^(page|wait) } $tbl]} {
+    bad "a folder with only service-2.json gives no page and no wait record"
+    puts $tbl
+} else {
+    ok "a folder with only service-2.json gives no page and no wait record"
+}
+
+file delete -force $tmp
+run::cleanup
+exit $fail

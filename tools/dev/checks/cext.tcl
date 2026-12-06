@@ -39,7 +39,7 @@ check libztcl cext -needs tclsh8.6 {
 # and Go, against wasmtime where it is.
 check wasm-engine cext {
     zig build wasm-fuzz -- -seed 1 -count 300
-    sh -cases tests/wasm/run.sh [shellQuote [file normalize [runner]]]
+    sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/wasm/run.tcl [shellQuote [file normalize [runner]]]
 }
 
 # The core tests of the WebAssembly spec, with and without the JIT.
