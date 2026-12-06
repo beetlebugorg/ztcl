@@ -229,7 +229,7 @@ img, svg { max-width: 100%; }
 .legend i.t1 { background: color-mix(in srgb, var(--accent) 70%, var(--bg)); }
 .legend i.t0 { background: color-mix(in srgb, var(--accent) 42%, var(--bg)); }
 
-/* The benchmark charts of bench/compare/chart.py, in tabs by task family. */
+/* The benchmark charts of bench/compare/chart.tcl, in tabs by task family. */
 .benchtabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
 .benchtabs[hidden] { display: none; }
 .benchtabs button { font: 600 14px var(--sans); padding: 6px 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--text-2); cursor: pointer; }

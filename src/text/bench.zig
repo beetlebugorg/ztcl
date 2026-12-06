@@ -1,6 +1,6 @@
 //! Prints the speed of the segmenters of seg.zig on UTF-8 files, in MB/s
 //! of input, the best of 5 runs. The clock is the CPU time of the
-//! thread. bench/text/run.sh writes the files and runs ICU on the same
+//! thread. bench/text/run.tcl writes the files and runs ICU on the same
 //! files.
 //!
 //!   zig build text-bench -- FILE ...

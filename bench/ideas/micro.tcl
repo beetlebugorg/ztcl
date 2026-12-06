@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-2-Clause
-# Times 38 small procs, one idiom each. Needs --allow clock. count.sh runs one proc of this file.
+# Times 38 small procs, one idiom each. Needs --allow clock. count.tcl runs one proc of this file.
 proc t {name body} {
     set t0 [clock microseconds]
     uplevel #0 $body

@@ -8,21 +8,23 @@ Build ztcl first, then run the suite from the root of the repository:
 
 ```sh
 zig build -Doptimize=ReleaseFast
-python3 -I bench/compare/run.py --check --tcl-deps DIR    # small inputs: the outputs must agree
-python3 -I bench/compare/run.py --tcl-deps DIR            # the full run, 30 minutes or more
-python3 -I bench/compare/chart.py                         # docs/site/bench/*.svg from results.tsv
-python3 -I bench/compare/chart.py --markdown              # the table of docs/performance.md
+RUN="zig-out/bin/ztcl --allow file,channels,exec,socket,clock,env --tclsh bench/compare/run.tcl"
+CHART="zig-out/bin/ztcl --allow file,channels --tclsh bench/compare/chart.tcl"
+$RUN --check --tcl-deps DIR    # small inputs: the outputs must agree
+$RUN --tcl-deps DIR            # the full run, 30 minutes or more
+$CHART                         # docs/site/bench/*.svg from results.tsv
+$CHART --markdown              # the table of docs/performance.md
 ```
 
-For the published numbers, run `quiet-run.sh` on a quiet machine. It builds no ztcl. It runs the output check, the rounds, the charts, and `tools/bench/bench-site.tcl` in one window, and prints the summary:
+For the published numbers, run `quiet-run.tcl` on a quiet machine. It builds no ztcl. It runs the output check, the rounds, the charts, and `tools/bench/bench-site.tcl` in one window, and prints the summary:
 
 ```sh
-bench/compare/quiet-run.sh --ztcl zig-out/bin/ztcl \
+zig-out/bin/ztcl --allow file,channels,exec,socket,clock,env --tclsh bench/compare/quiet-run.tcl --ztcl zig-out/bin/ztcl \
     --tclsh 8.6=/opt/tcl8.6/bin/tclsh8.6 --tclsh 9.0=/opt/tcl9.0/bin/tclsh9.0 --tclsh 9.1=/opt/tcl9.1/bin/tclsh9.1 \
     --tcl-deps 8.6=DIR86 --tcl-deps 9.0=DIR90 --tcl-deps 9.1=DIR91
 ```
 
-The runner needs a `tclsh`, Python 3.11 or later, Go, and Zig 0.17.0 (`--zig PATH`). `--only json,csv` runs some tasks, and `--langs ztcl,go` runs some languages.
+The runner needs a `tclsh`, Python 3 (the programs of `py/` are measured), Go, and Zig 0.17.0 (`--zig PATH`). `--only json,csv` runs some tasks, and `--langs ztcl,go` runs some languages.
 
 ## More than one tclsh
 
@@ -56,7 +58,7 @@ The runner stops when a tclsh has a folder of packages and cannot load a package
 
 - `summary-light.svg` and `summary-dark.svg` have one row for each task. The axis is the speed against `tclsh` on a log scale. The bar is ztcl, and the gray marks are Python, Go, and Zig. The number at the right is ztcl against `tclsh`.
 - `FAMILY-light.svg` and `FAMILY-dark.svg` have the times of each task of a family, with one bar for each language.
-- `THEMES` in `chart.py` has the colors of the two themes.
+- `THEMES` in `chart.tcl` has the colors of the two themes.
 
 ## The tasks
 
@@ -82,4 +84,4 @@ The runner stops when a tclsh has a folder of packages and cannot load a package
 - `py/`: Python with its standard library.
 - `go/`: Go with its standard library, built with `go build`.
 - `zig/`: Zig with its standard library, built with `-OReleaseFast`. The Zig standard library has no regular expressions, CSV parser, or template engine, so `weblog`, `csv`, and `template` use a small hand-written scan.
-- `gen.py` makes the inputs from fixed seeds.
+- `gen.tcl` makes the inputs from fixed seeds (`tools/lib/rng.tcl`).

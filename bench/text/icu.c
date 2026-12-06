@@ -1,6 +1,6 @@
 // Counts the grapheme clusters, words, and sentences of a UTF-8 file
 // with the break iterators of an installed ICU, for the comparison in
-// bench/text/run.sh. It converts the text to UTF-16 before the clock
+// bench/text/run.tcl. It converts the text to UTF-16 before the clock
 // starts, since UTF-16 is the native form of ICU.
 //
 //   cc -O2 bench/text/icu.c -o icu-bench $(pkg-config --cflags --libs icu-uc)

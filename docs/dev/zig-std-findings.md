@@ -13,7 +13,7 @@ zig test docs/dev/zig-std/der_panic.zig --test-filter "reads past"
 
 `rsa.PSSSignature.verify` runs EMSA-PSS-VERIFY of RFC 8017 section 9.1.2. Step 10 says: if the `emLen - hLen - sLen - 2` leftmost octets of DB are not zero, the result is "inconsistent". The code in `Certificate.zig` (function `EMSA_PSS_VERIFY`) checks only the last of these octets, `dbMask[mgf_len - sLen - 2]`. A non-zero byte at a lower index of PS gives no error.
 
-`pss_padding.zig` has a 2048-bit RSA key (e = 65537) and a signature of the message `zig std pss` with SHA-256, MGF1-SHA-256, and a salt of 32 bytes. Byte 10 of PS is 0x5a. All other parts of the encoding are correct. `mkpss.py` made the key and the signature.
+`pss_padding.zig` has a 2048-bit RSA key (e = 65537) and a signature of the message `zig std pss` with SHA-256, MGF1-SHA-256, and a salt of 32 bytes. Byte 10 of PS is 0x5a. All other parts of the encoding are correct. `mkpss.tcl` made the key and the signature.
 
 - `rsa.PSSSignature.verify` returns with no error. The test passes.
 - `openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -verify` (OpenSSL 3.6.5) gives "Verification failure" for the same signature. With PS all zero, it gives "Verified OK".

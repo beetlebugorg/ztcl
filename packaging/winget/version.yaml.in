@@ -1,4 +1,4 @@
-# The ztcl manifest. packaging/winget/manifests.sh in the ztcl repository writes this file for each release.
+# The ztcl manifest. packaging/winget/manifests.tcl in the ztcl repository writes this file for each release.
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.6.0.schema.json
 PackageIdentifier: beetlebugorg.ztcl
 PackageVersion: @VERSION@

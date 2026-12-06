@@ -1,4 +1,4 @@
-# The ztcl formula. packaging/homebrew/tap.sh in the ztcl repository
+# The ztcl formula. packaging/homebrew/tap.tcl in the ztcl repository
 # writes this file for each release.
 class Ztcl < Formula
   desc "Experimental sandboxed Tcl interpreter written in Zig"

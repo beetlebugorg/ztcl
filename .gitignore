@@ -11,7 +11,7 @@ dist/
 # The packages that zig fetch unpacks.
 zig-pkg/
 
-# The inputs, the builds, and the outputs of bench/compare/run.py.
+# The inputs, the builds, and the outputs of bench/compare/run.tcl.
 bench/compare/.work/
 
 # The bytecode that Python writes when a tool imports a module.

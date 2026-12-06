@@ -75,7 +75,8 @@ On an Intel Core i7-6700K, the example on `main` gives these tokens per second, 
 cd examples/usecases/train
 ztcl --allow file,channels xor.tcl
 ztcl --compute 200000000 --mem 268435456 lib/tensor.tcl lib/graph.tcl lib/train.tcl spirals.tcl
-./get-mnist.sh && ztcl --allow file,channels,clock --tclsh mnist.tcl 256 3
+ztcl --allow file,channels,exec --tclsh get-mnist.tcl
+ztcl --allow file,channels,clock --tclsh mnist.tcl 256 3
 
 cd ../llm
 mkdir -p data

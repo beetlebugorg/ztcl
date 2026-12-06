@@ -1,7 +1,7 @@
 //! EMSA-PSS-VERIFY (RFC 8017 section 9.1.2, step 10) needs every byte of
 //! PS to be zero. The signature below has PS[10] = 0x5a and is otherwise
 //! valid (SHA-256, MGF1-SHA-256, salt length 32, 2048-bit key, e = 65537).
-//! `mkpss.py` made the key and the signature. `openssl dgst -verify` with
+//! `mkpss.tcl` made the key and the signature. `openssl dgst -verify` with
 //! PSS padding gives "Verification failure" for this signature.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause

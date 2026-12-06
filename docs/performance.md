@@ -8,7 +8,7 @@ The host: an Intel Core i7-6700K (4 cores, 8 threads) with Linux 7.3, on 2026-11
 
 ```sh
 zig build -Doptimize=ReleaseFast
-bench/compare/quiet-run.sh --ztcl zig-out/bin/ztcl --tcl-deps DIR
+zig-out/bin/ztcl --allow file,channels,exec,socket,clock,env --tclsh bench/compare/quiet-run.tcl --ztcl zig-out/bin/ztcl --tcl-deps DIR
 ```
 
 Times are in milliseconds, and the HTTP server is in requests per second. "ztcl vs tclsh" is the time of tclsh divided by the time of ztcl, or the requests per second of ztcl divided by those of tclsh.
@@ -176,7 +176,7 @@ MB/s of the input text, best of 5 runs, from `tools/bench/bench-stdlib.tcl` on t
 
 ## Text
 
-MB/s of UTF-8 input, best of 5 runs, from `bench/text/run.sh` on five generated texts of 1,000,000 bytes or more (English, French with accents, Chinese, Hindi, and emoji sequences). The clock is the CPU time of the thread. ztcl reads UTF-8 in place. ICU 78.3 runs on UTF-16 that it gets before its clock starts. The two give the same counts of clusters, words, and sentences on each text, except Chinese words, where ICU uses a dictionary. Higher is faster. The numbers are from one x86-64 Linux machine on 2026-11-27.
+MB/s of UTF-8 input, best of 5 runs, from `bench/text/run.tcl` on five generated texts of 1,000,000 bytes or more (English, French with accents, Chinese, Hindi, and emoji sequences). The clock is the CPU time of the thread. ztcl reads UTF-8 in place. ICU 78.3 runs on UTF-16 that it gets before its clock starts. The two give the same counts of clusters, words, and sentences on each text, except Chinese words, where ICU uses a dictionary. Higher is faster. The numbers are from one x86-64 Linux machine on 2026-11-27.
 
 | Text | ztcl graphemes | ICU graphemes | ztcl words | ICU words | ztcl sentences | ICU sentences |
 |---|---:|---:|---:|---:|---:|---:|
