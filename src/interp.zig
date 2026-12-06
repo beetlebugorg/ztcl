@@ -4170,7 +4170,6 @@ pub const Interp = struct {
         return c;
     }
 
-    /// The error of a level word that names no frame.
     /// A level as Tcl reads an int: any form of `value.parseInt` within
     /// 32 bits, signed or unsigned, taken as a signed 32-bit number, so
     /// -0xffffffff is 1.
@@ -4180,6 +4179,7 @@ pub const Interp = struct {
         return @as(i32, @bitCast(@as(u32, @truncate(@as(u64, @bitCast(n))))));
     }
 
+    /// The error of a level word that names no frame.
     fn badLevel(it: *Interp, spec: []const u8) Error {
         const code = try value.newList(it.alloc(), &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "LEVEL" }, .{ .str = spec } });
         return it.failCode(try it.str(code), "bad level \"{s}\"", .{spec});

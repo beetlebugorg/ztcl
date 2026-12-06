@@ -1189,7 +1189,6 @@ pub const Caught = struct {
                 try it.error_stack.appendSlice(it.alloc(), try it.list(v));
                 it.keep_stack = true;
                 it.stack_given = true;
-                it.stack_given = true;
                 it.last_stack = v;
             }
         }
