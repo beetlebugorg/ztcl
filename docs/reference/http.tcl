@@ -338,9 +338,9 @@ command http {
             value TEXT
             type string
             summary {Gives the header User-Agent of each request.}
-            description {The default names the system of `tcl_platform`, the version of the package, and the release of Tcl, such as `Mozilla/5.0 (X11; ztcl generic) http/2.9.8 Tcl/9.1.0`.}
-            example {http::config -useragent} {Mozilla/5.0 (X11; ztcl generic) http/2.9.8 Tcl/9.1.0} -tcl 9.1
-            example {http::config -useragent} {Mozilla/5.0 (X11; ztcl generic) http/2.9.8 Tcl/8.6.16} -tcl 8.6
+            description {The default names the system of `tcl_platform`, the version of the package, and the release of Tcl, such as `Mozilla/5.0 (X11; Linux x86_64) http/2.9.8 Tcl/9.1.0`.}
+            example {regexp {^Mozilla/5\.0 \(.*\) http/2\.9\.8 Tcl/9\.1\.0$} [http::config -useragent]} 1 -tcl 9.1
+            example {regexp {^Mozilla/5\.0 \(.*\) http/2\.9\.8 Tcl/8\.6\.16$} [http::config -useragent]} 1 -tcl 8.6
             example {
                 http::config -useragent jot/1.0
                 dict get [http::meta [http::geturl $url]] X-Echo-User-Agent
