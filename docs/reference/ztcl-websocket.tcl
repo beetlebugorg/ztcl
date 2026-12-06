@@ -54,7 +54,7 @@ command ztcl::websocket {
             The errors: `ZTCL WEBSOCKET URL` for a URL of another form, `ZTCL WEBSOCKET OPTION` for a wrong option, `ZTCL WEBSOCKET HANDSHAKE` when the server gives another status, a wrong accept key, or no answer line, `ZTCL WEBSOCKET TIMEOUT` when the server does not answer in the time, and `ZTCL NET DENIED` when the network policy does not allow the address. A failed `connect` closes its socket.
         }
         returns {The token of the connection.}
-        see {ztcl::websocket::send ztcl::websocket::recv socket}
+        see {{ztcl::websocket send} {ztcl::websocket recv} socket}
         argument URL {
             type URL
             summary {The address of the server: `ws://` or `wss://`.}
@@ -156,7 +156,7 @@ command ztcl::websocket {
             The result is the listening socket. `fconfigure SOCKET -sockname` gives the address and the port, and `close SOCKET` stops the server. It does not close the connections that exist.
         }
         returns {The listening socket.}
-        see {ztcl::websocket::connect socket}
+        see {{ztcl::websocket connect} socket}
         argument PORT {
             type integer
             summary {The TCP port, or 0 for a free port.}
@@ -184,7 +184,7 @@ command ztcl::websocket {
             A connection that is not open gives the error `ZTCL WEBSOCKET CLOSED` with the code and the reason of the close. A token that does not exist gives `ZTCL WEBSOCKET TOKEN`.
         }
         returns {An empty string.}
-        see {ztcl::websocket::recv}
+        see {{ztcl::websocket recv}}
         argument TOKEN {
             type token
             summary {The connection.}
@@ -223,7 +223,7 @@ command ztcl::websocket {
             A connection that has an `-onmessage` script has no queue, and `recv` gives the error `ZTCL WEBSOCKET MODE`.
         }
         returns {The list of the type and the data.}
-        see {ztcl::websocket::onmessage ztcl::websocket::state}
+        see {{ztcl::websocket onmessage} {ztcl::websocket state}}
         argument TOKEN {
             type token
             summary {The connection.}
@@ -268,7 +268,7 @@ command ztcl::websocket {
             Sends a ping with DATA as its payload (up to 125 bytes). The peer answers with a pong. The package does not give a pong to the script. It answers each ping that it gets with a pong at once, so a script needs no code for it. A payload of more than 125 bytes is an error with the code `ZTCL WEBSOCKET PING`.
         }
         returns {An empty string.}
-        see {ztcl::websocket::state}
+        see {{ztcl::websocket state}}
         argument TOKEN {
             type token
             summary {The connection.}
@@ -300,7 +300,7 @@ command ztcl::websocket {
             `close` of a connection that the peer closed already only frees the token. Close each token that `connect` gave, also after a `close` message, to free its array.
         }
         returns {An empty string.}
-        see {ztcl::websocket::state}
+        see {{ztcl::websocket state}}
         argument TOKEN {
             type token
             summary {The connection.}
@@ -339,7 +339,7 @@ command ztcl::websocket {
             A server uses it in the command that `server` calls, to answer each message.
         }
         returns {The script, or an empty string when it sets one.}
-        see {ztcl::websocket::recv}
+        see {{ztcl::websocket recv}}
         argument TOKEN {
             type token
             summary {The connection.}
@@ -369,7 +369,7 @@ command ztcl::websocket {
             Gives a list of three elements: the state (`open`, `closing`, or `closed`), the code of the close, and its reason. The code and the reason are empty while the connection is open. The code 1005 means that the close frame had no code, 1006 that the connection ended with no close frame, and 1002 and 1009 that the package closed the connection for a fault of the protocol or for a limit.
         }
         returns {The list of the state, the code, and the reason.}
-        see {ztcl::websocket::recv ztcl::websocket::close}
+        see {{ztcl::websocket recv} {ztcl::websocket close}}
         argument TOKEN {
             type token
             summary {The connection.}

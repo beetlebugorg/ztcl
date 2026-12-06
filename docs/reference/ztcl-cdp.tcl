@@ -91,7 +91,7 @@ command ztcl::cdp {
             The errors: `ZTCL CDP OPTION` for a wrong option, `ZTCL CDP CHROME` when no browser is on the PATH, `ZTCL CDP LAUNCH` when the program does not start, and `ZTCL CDP TIMEOUT` when the browser gives no port in the time. After a failure, no process and no profile folder stay.
         }
         returns {The token of the browser.}
-        see {ztcl::cdp::close}
+        see {{ztcl::cdp close}}
         option -chrome {
             type {file name}
             value PATH
@@ -141,7 +141,7 @@ command ztcl::cdp {
             Makes a target with `Target.createTarget`, attaches to it with the flat session mode, and turns on the events of the domains `Page` and `Runtime`. The URL is `about:blank` by default. The result is the token of the page, which the other commands take as TARGET.
         }
         returns {The token of the page.}
-        see {ztcl::cdp::navigate ztcl::cdp::close}
+        see {{ztcl::cdp navigate} {ztcl::cdp close}}
         argument BROWSER {
             type token
             summary {The token that `launch` gave.}
@@ -195,7 +195,7 @@ command ztcl::cdp {
             Sends `Page.navigate` and waits for the event `Page.loadEventFired` of the page. The load events from before the call are taken out of the queue first. An error text of the navigation, such as a name that does not resolve, is an error with the code `ZTCL CDP NAVIGATE`. A page that does not load in the time gives `ZTCL CDP TIMEOUT`.
         }
         returns {An empty string.}
-        see {ztcl::cdp::wait}
+        see {{ztcl::cdp wait}}
         argument PAGE {
             type token
             summary {The page.}
@@ -219,7 +219,7 @@ command ztcl::cdp {
             Evaluates EXPRESSION with `Runtime.evaluate`, waits for a promise, and gives the value by value: a string, a number, a boolean, or the JSON of an object as Tcl dicts and lists. An expression with no value gives an empty string. An exception in the page is an error with the code `ZTCL CDP EXCEPTION`, and the message is the description of the exception.
         }
         returns {The value of the expression.}
-        see {ztcl::cdp::call}
+        see {{ztcl::cdp call}}
         argument PAGE {
             type token
             summary {The page.}
@@ -245,7 +245,7 @@ command ztcl::cdp {
             Takes the first event with the name EVENT from the queue of the target, or waits in the event loop until one comes. The result is the params of the event as a dict. The events of other names stay in the queue. The time is the `-timeout` of `launch` unless the call gives one. A timeout is an error with the code `ZTCL CDP TIMEOUT`.
         }
         returns {A dict of the params of the event.}
-        see {ztcl::cdp::events}
+        see {{ztcl::cdp events}}
         argument TARGET {
             type token
             summary {A browser or a page.}
@@ -281,7 +281,7 @@ command ztcl::cdp {
             Runs the event loop once for the events that came, then removes each event of the queue whose name matches PATTERN, a glob pattern with `*` as the default. The result is a list of pairs: the name and the params. The events that do not match stay in the queue.
         }
         returns {A list of pairs of the name and the params.}
-        see {ztcl::cdp::wait}
+        see {{ztcl::cdp wait}}
         argument TARGET {
             type token
             summary {A browser or a page.}
@@ -307,7 +307,7 @@ command ztcl::cdp {
             Sends `Page.captureScreenshot` with the format `png`, decodes the data, and writes the bytes to FILE. The command needs the capability `file`.
         }
         returns {An empty string.}
-        see {ztcl::cdp::call}
+        see {{ztcl::cdp call}}
         argument PAGE {
             type token
             summary {The page.}
@@ -334,7 +334,7 @@ command ztcl::cdp {
             Sends `Browser.close`, waits up to 5 seconds for the end of the connection, and ends the process if it is still there. It then deletes the profile folder, and repeats the delete for up to 2 seconds, because the browser can still write to the folder as it ends. The token is free after that.
         }
         returns {An empty string.}
-        see {ztcl::cdp::launch}
+        see {{ztcl::cdp launch}}
         argument BROWSER {
             type token
             summary {The token that `launch` gave.}
