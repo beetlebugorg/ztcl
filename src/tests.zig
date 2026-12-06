@@ -4839,3 +4839,17 @@ test "trace: a trace on an element makes the array, and unset runs the traces of
         got,
     );
 }
+test "lset at the top level after lindex of the same list writes in place" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("set adj [lrepeat 20000 {}]");
+    const before = it.heap.allocatedBytes();
+    // A copy of the list at each pass allocates 20,000 values, 480 KB,
+    // each time: more than 4 GB for the loop.
+    _ = try it.eval("for {set v 0} {$v < 10000} {incr v} { lset adj $v [concat [lindex $adj $v] [list a $v]]; lset adj $v [concat [lindex $adj $v] [lindex $adj $v 0] b]; if {$v >= 0} { lset adj [expr {$v + 1}] [concat [lindex $adj [expr {$v + 1}]] c] } }");
+    try std.testing.expect(it.heap.allocatedBytes() - before < 64 << 20);
+    try std.testing.expectEqualStrings("{c a 9999 c b} c 20000", try it.str(try it.eval("list [lindex $adj 9999] [lindex $adj 10000] [llength $adj]")));
+    // The cases of the values of the other holders of the list are in
+    // tests/unit/lists.tcl.
+}

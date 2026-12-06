@@ -782,8 +782,13 @@ const Compiler = struct {
         }
         const start = c.here();
         const base = c.depth;
+        // The last command of an arm whose result the command of the arm
+        // drops, such as `lset` at the end of the body of an `if` in a
+        // loop, keeps the ownership of its variable as before a `pop`.
+        // A script in a word sets `arm_drop` again, so it is read first.
+        const drop = c.arm_drop;
         for (cmd.words) |*w| try c.compileWord(w);
-        _ = try c.emit(.{ .op = .invoke, .a = try c.site(cmd), .b = @intCast(cmd.words.len) });
+        _ = try c.emit(.{ .op = .invoke, .a = try c.site(cmd), .b = @intCast(cmd.words.len), .x = @intFromBool(drop) });
         c.depth = base;
         c.push(1);
         try c.ranges.append(c.a, .{ .start = start, .end = c.here(), .cmd = cmd });
@@ -900,7 +905,7 @@ const Compiler = struct {
             .string_length, .string_index => false,
             else => true,
         };
-        if (!c.named and keeps and peekable(cmd, first)) {
+        if (keeps and try c.peekable(cmd, first)) {
             // The list in an owned cell stays owned: the guard turns
             // the inline forms off while a variable has a trace, so the
             // load of a plain index or key runs no script.
@@ -918,7 +923,7 @@ const Compiler = struct {
     }
 
     /// `lindex list i j ...` with two or more indexes. The words run in
-    /// their order, as for the general command. In a proc body, a list
+    /// their order, as for the general command. A list
     /// in a plain variable and indexes with only literal text and plain
     /// variables give a peek of the cell (`load` with `x` 1), so an owned
     /// list stays owned.
@@ -932,15 +937,9 @@ const Compiler = struct {
             try c.closeGuard(cmd, base, g, start);
             return true;
         }
-        var peek = !c.named and peekable(cmd, 1);
-        if (peek) for (cmd.words[3..]) |w| switch (w.kind) {
-            .lit => {},
-            .single => |*p| if (!loadPart(p)) {
-                peek = false;
-            },
-            .multi => |parts| for (parts) |*p| if (!loadPart(p)) {
-                peek = false;
-            },
+        var peek = try c.peekable(cmd, 1);
+        if (peek) for (cmd.words[3..]) |*w| {
+            if (!try c.loadWord(w)) peek = false;
         };
         if (peek) {
             const v = cmd.words[1].kind.single.variable;
@@ -1001,30 +1000,55 @@ const Compiler = struct {
 
     /// The list or dict word `at` is one plain variable, and the word
     /// after it (the index of `lindex`, the key of `dict get` and `dict
-    /// exists`) has only literal text and plain variables, such as
-    /// `$x,$y`. So the loads between the peek and the access run no
-    /// script.
-    fn peekable(cmd: *Cmd, at: usize) bool {
+    /// exists`) has only literal text, plain variables, such as `$x,$y`,
+    /// and expressions of them, such as `[expr {$v + 1}]`. So the loads
+    /// between the peek and the access run no script.
+    fn peekable(c: *Compiler, cmd: *Cmd, at: usize) Error!bool {
         const w = cmd.words[at];
         if (w.kind != .single or w.kind.single != .variable) return false;
         const v = w.kind.single.variable;
         if (v.index != null or !plain(v.name)) return false;
         if (cmd.words.len == at + 1) return true;
-        return switch (cmd.words[at + 1].kind) {
+        return c.loadWord(&cmd.words[at + 1]);
+    }
+
+    /// A word of `loadPart` parts only.
+    fn loadWord(c: *Compiler, w: *const Word) Error!bool {
+        return switch (w.kind) {
             .lit => true,
-            .single => |*p| loadPart(p),
+            .single => |*p| c.loadPart(p),
             .multi => |parts| for (parts) |*p| {
-                if (!loadPart(p)) break false;
+                if (!try c.loadPart(p)) break false;
             } else true,
         };
     }
 
-    /// A literal part, or a plain variable with no index.
-    fn loadPart(p: *const Part) bool {
+    /// A literal part, a plain variable with no index, or a script of
+    /// one `expr` of a braced expression with only constants, plain
+    /// variables, and operators: no function, which a proc of
+    /// `tcl::mathfunc` can be, and no command.
+    fn loadPart(c: *Compiler, p: *const Part) Error!bool {
         return switch (p.*) {
             .lit => true,
             .variable => |*v| v.index == null and plain(v.name),
-            .script => false,
+            .script => |s| {
+                if (s.cmds.len != 1) return false;
+                const cmd = &s.cmds[0];
+                if (cmd.words.len != 2 or !isWord(cmd.words[0], "expr") or cmd.words[1].kind != .lit) return false;
+                const n = try c.exprNode(cmd, 1) orelse return false;
+                return pureExpr(n);
+            },
+        };
+    }
+
+    fn pureExpr(n: *const Node) bool {
+        return switch (n.*) {
+            .constant => true,
+            .variable => |v| v.index == null and plain(v.name),
+            .unary => |u| pureExpr(u.a),
+            .binary => |b| pureExpr(b.a) and pureExpr(b.b),
+            .ternary => |t| pureExpr(t[0]) and pureExpr(t[1]) and pureExpr(t[2]),
+            .script, .parts, .func, .call => false,
         };
     }
 
@@ -1080,7 +1104,8 @@ const Compiler = struct {
         } else if (eql(u8, name, "lassign")) {
             return c.compileLassign(cmd);
         } else if (eql(u8, name, "lset")) {
-            // Slots of a proc only: a named cell has no owned form.
+            // Slots of a proc only. At the top level the command keeps the
+            // list of a named cell owned itself (`more.lsetPlain`).
             // One index word, or up to `max_lset` index words.
             if (c.named or n < 4 or n - 3 > max_lset or nameWord(cmd, 1) == null) return false;
             const drop = c.arm_drop;
@@ -2230,13 +2255,28 @@ pub inline fn opLoad(comptime named: Named, it: *Interp, f: *Frame, code: *const
         }
         return loadSlow(it, f, code, stack, sp, i);
     }
+    // A peek (`x` 1) of a list that the cell owns keeps it owned, as in a
+    // proc (`loadSlow`): `lset` at the top level of a script then
+    // changes the list in place after `lindex $l $i` read it.
+    // `slotCell` settles the cell, which ends the ownership.
+    if (i.x == 1) if (it.slotTarget(code.names[i.a], &code.hints[i.a])) |t| switch (t.v) {
+        .owned => |v| {
+            stack[sp] = v;
+            return;
+        },
+        .val => |v| {
+            stack[sp] = v;
+            return;
+        },
+        else => {},
+    };
     const cell = readCell(named, it, f, code, i.a);
     if (cell != null and cell.?.v == .val) {
         stack[sp] = cell.?.v.val;
-    } else {
-        const r: interp.VarRef = .{ .name = code.names[i.a] };
-        stack[sp] = try it.readRef(&r);
+        return;
     }
+    const r: interp.VarRef = .{ .name = code.names[i.a] };
+    stack[sp] = try it.readRef(&r);
 }
 
 /// `load` of a slot of a proc with no plain value in the cell: a link,
@@ -2350,12 +2390,14 @@ noinline fn lindexSlots(comptime named: Named, it: *Interp, f: *Frame, code: *co
             vals[k] = code.lits[t & ~lit_bit];
             continue;
         }
-        if (k == 0 and !isNamed(named, code)) {
-            const raw = f.vars.items[t].cell.target();
-            if (raw.v == .owned) {
-                vals[0] = raw.v.owned;
+        if (k == 0) {
+            // The list stays owned: the result is an item, and `lset` at
+            // the top level of a script then writes in place.
+            const raw: ?*Var = if (isNamed(named, code)) it.slotTarget(code.names[t], &code.hints[t]) else f.vars.items[t].cell.target();
+            if (raw) |r| if (r.v == .owned) {
+                vals[0] = r.v.owned;
                 continue;
-            }
+            };
         }
         vals[k] = try readSlot(named, it, f, code, t);
     }
