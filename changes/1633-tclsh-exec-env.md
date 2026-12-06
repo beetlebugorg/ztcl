@@ -1,0 +1,1 @@
+- **A `ztcl` program with a name of tclsh gives `exec` the array `env`** (#1633). A program of `exec` gets the array as it is at the `exec`, as in tclsh: a new element reaches it, and an unset element does not.
