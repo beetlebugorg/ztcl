@@ -26,6 +26,7 @@ namespace eval dev::check {
     # WebAssembly libraries, and rt the runtimes of ztcl build.
     variable configs {
         debug    {}
+        dtest    {}
         web      {}
         rt       {}
         safe     -Doptimize=ReleaseSafe
@@ -56,11 +57,17 @@ namespace eval dev::check {
     # job has a fixed cost: the checkout, Zig, and the upload. On macOS
     # each config is in one group.
     variable groups {
-        debug native  gc native  nojit native  aot native  cext native
+        debug native  aot native  cext native
+        dtest utest  gc gc  nojit nojit
         safe release  fast release
-        web wasm  cwasm wasm  wasi wasm  sync wasm  callback wasm
+        web wasm  cwasm cwasm  wasi wasi  sync wasi  callback wasi
         rt rt
     }
+    # The build jobs of Linux in ci.yml, one for each group, so that a job
+    # starts when the groups that it needs are built. The unit tests of
+    # the three builds compile in their own jobs, at the same time as the
+    # runner. dtest is the debug build with only the unit tests.
+    variable linuxGroups {native utest gc nojit release wasm cwasm wasi rt}
     # job -> {key -> builds}, in the order of ci.yml. A fuzzer runs only
     # in the full run of each night, so its build has the key full.
     variable jobs [dict create]
@@ -80,7 +87,7 @@ proc dev::check::job {name parts {old {}}} {
 namespace eval dev::check {
     job modmap         {test {}} {{Module map}}
     job check-targets  {code {}} {{Check targets (Linux)}}
-    job test           {test {linux debug {install test run} linux gc test linux nojit test}} {{Quick check} {Test (ubuntu-latest)}}
+    job test           {test {linux debug {install run} linux dtest test linux gc test linux nojit test}} {{Quick check} {Test (ubuntu-latest)}}
     job cli            {test {linux debug {install image-sample ztinit}} jit {linux aot install}
                         markdown {linux debug markdown-spec}
                         full {linux debug markdown-fuzz}} {{Test (ubuntu-latest)}}
@@ -301,6 +308,17 @@ dev::sub check plan {
         lappend lines "inputs=$hash"
         lappend lines "build_linux=[dev::check::matrixJson $builds linux]"
         lappend lines "build_macos=[dev::check::matrixJson $builds macos]"
+        # The arguments of each build job of Linux: one `zig build` for
+        # each config, split by `;`. Empty: the job does not run.
+        set byGroup [dict create]
+        if {[dict exists $builds linux]} {
+            dict for {config steps} [dict get $builds linux] {
+                dict lappend byGroup [dev::check::groupOf linux $config] [dev::check::buildArgs $config $steps]
+            }
+        }
+        foreach g $::dev::check::linuxGroups {
+            lappend lines "bl_$g=[expr {[dict exists $byGroup $g] ? [join [dict get $byGroup $g] {;}] : {}}]"
+        }
         dev::write $github [join $lines \n]\n a
     }
 }
