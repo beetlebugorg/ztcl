@@ -37,7 +37,7 @@ env:
   ZIG_VERSION: "0.17.0"
 
 jobs:
-  # The jobs that the changed files select. tools/dev/ci.tcl maps each
+  # The jobs that the changed files select. tools/dev/check.tcl maps each
   # changed file to the gates of the jobs: the import graph of the Zig
   # code and the globs of each job (docs/dev/ci.md). A pull request runs
   # only the quick gates. A push to main runs the gates of the files
@@ -86,7 +86,7 @@ jobs:
         run: |
           command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
           if [ "$FULL" = true ]; then
-            ./dev ci select -full -github "$GITHUB_OUTPUT"; exit 0
+            ./dev check select -full -github "$GITHUB_OUTPUT"; exit 0
           fi
           mode=
           if [ "$EVENT" = pull_request ]; then
@@ -99,12 +99,12 @@ jobs:
           fi
           if [ -z "$base" ]; then
             echo "No base commit: each job runs."
-            ./dev ci select -full -github "$GITHUB_OUTPUT"; exit 0
+            ./dev check select -full -github "$GITHUB_OUTPUT"; exit 0
           fi
           echo "The changed files since $base:"
           git diff --name-only "$base" HEAD || true
           echo "The jobs:"
-          ./dev ci select -base "$base" $mode -github "$GITHUB_OUTPUT"
+          ./dev check select -base "$base" $mode -github "$GITHUB_OUTPUT"
       # Where the Linux x64 jobs of a push to main run: on our own runner
       # (docs/dev/ci.md) or on a runner of GitHub. The variable
       # CI_SELF_HOSTED of the repository picks it: main for our runner,
@@ -681,8 +681,8 @@ jobs:
           # The file system of macOS ignores case, so the names of the
           # counts files differ in more than case.
           for m in none tier1 tier2; do
-            case $m in none) f=-n ;; tier1) f=-j ;; tier2) f=-J ;; esac
-            tools/suite.sh -a $f -o suite-$m.tsv | tail -1
+            case $m in none) f=-nojit ;; tier1) f=-jit ;; tier2) f=-jit2 ;; esac
+            ./dev suite run -all $f -out suite-$m.tsv | tail -1
           done
           loose='^(socket|io|chanio)\.test'
           for m in tier1 tier2; do
@@ -811,13 +811,13 @@ jobs:
         run: |
           ulimit -v 6000000
           zig build -Doptimize=ReleaseSafe
-          tools/suite.sh -t core-8-6-16 | tee suite.txt
+          ./dev suite run -tag core-8-6-16 | tee suite.txt
           awk '$1 == "total" { found = 1; ok = ($3 >= 19241) } END { exit !(found && ok) }' suite.txt
       # The runner with the JIT on (the default) and off.
       - name: Run the suite with no JIT
         run: |
           ulimit -v 6000000
-          tools/suite.sh -n -t core-8-6-16 | tee suite-off.txt
+          ./dev suite run -nojit -tag core-8-6-16 | tee suite-off.txt
           awk '$1 == "total" { found = 1; ok = ($3 >= 19241) } END { exit !(found && ok) }' suite-off.txt
 
   # The WebAssembly checks are three jobs that run at the same time. Each
@@ -1095,8 +1095,8 @@ jobs:
           tools/fetch-tcl.sh core-8-6-16 > /dev/null
           # -p keeps the result of each test in the artifact, so a drop
           # of a count names its tests (ztcl#1177).
-          tools/suite.sh -a -r "$r" -o files.tsv -p tests.tsv | tail -1 &
-          tools/suite.sh -a -j -r "$r" -o files-jit.tsv -p tests-jit.tsv | tail -1 &
+          ./dev suite run -all -runner "$r" -out files.tsv -records tests.tsv | tail -1 &
+          ./dev suite run -all -jit -runner "$r" -out files-jit.tsv -records tests-jit.tsv | tail -1 &
           wait
           # The check is a Tcl script: it needs the runner.
           zig build
@@ -1129,8 +1129,8 @@ jobs:
           zig build -Doptimize=ReleaseSafe suite-runner
           r=$PWD/zig-out/bin/ztcl-suite
           tools/fetch-tcl.sh core-9-1-0 > /dev/null
-          tools/suite.sh -r "$r" -t core-9-1-0 -o files-9.tsv | tail -1 &
-          tools/suite.sh -j -r "$r" -t core-9-1-0 -o files-9-jit.tsv | tail -1 &
+          ./dev suite run -runner "$r" -tag core-9-1-0 -out files-9.tsv | tail -1 &
+          ./dev suite run -jit -runner "$r" -tag core-9-1-0 -out files-9-jit.tsv | tail -1 &
           wait
           zig-out/bin/ztcl --allow file,channels --tclsh tools/suite-check.tcl files-9.tsv files-9-jit.tsv docs/dev/suite-counts-9.tsv | tee -a "$GITHUB_STEP_SUMMARY"
           exit "${PIPESTATUS[0]}"

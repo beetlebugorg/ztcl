@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# The procs that each command of the dev tool shares (docs/dev/dev-tool.md):
+# The base procs that each command of the dev tool shares (docs/dev/dev-tool.md):
 #
 #   dev::path PART...       a path under the root of the tree
 #   dev::read PATH          the text of a file, in UTF-8

@@ -18,7 +18,7 @@ The `tests/*.test` files of the Tcl source. https://github.com/tcltk/tcl/tree/co
 
 **License:** Tcl/Tk License (BSD style)
 
-**How ztcl uses it:** `tools/suite.sh` runs the test files on the Zig interpreter and prints the counts for each file. The files are not in the ztcl repository; the script reads them from a copy of the Tcl source. `tools/tcltest.tcl` is a new, small stand-in for the `tcltest` package (the `test`, `testConstraint`, `customMatch`, and `cleanupTests` commands). It has no code of the package. `tools/suite-count.tcl` counts the tests of each file with a `tclsh`.
+**How ztcl uses it:** `./dev suite run` runs the test files on the Zig interpreter and prints the counts for each file. The files are not in the ztcl repository; the script reads them from a copy of the Tcl source. `tools/tcltest.tcl` is a new, small stand-in for the `tcltest` package (the `test`, `testConstraint`, `customMatch`, and `cleanupTests` commands). It has no code of the package. `tools/suite-count.tcl` counts the tests of each file with a `tclsh`.
 
 ### The commands added for the test files
 

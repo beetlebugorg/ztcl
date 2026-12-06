@@ -72,7 +72,7 @@ The incremental state gave a broken object file on a build with no change, and t
 
 Measured over the 278 CI runs of 2026-11-25 to 2026-11-27: a pull request run took 26.2 minutes from the push to the end of its last job (median; 52.9 at the 90th percentile). A job waited 7 minutes in the queue (median), because each run started about 13 jobs and many pull requests ran at the same time. The JIT job on arm64 Linux took 14.4 minutes, and it used the most job time (2,724 of 12,061 job-minutes).
 
-`tools/ci-changes.sh` put each changed file in an area, and each job ran for some areas. `tools/ci-paths.py` replaced it (2026-12-04), and `./dev ci` replaced that tool (below).
+`tools/ci-changes.sh` put each changed file in an area, and each job ran for some areas. `tools/ci-paths.py` replaced it (2026-12-04), and the areas of `./dev check` replaced that tool (below).
 
 The JIT job on arm64 also skips the times of the JIT on pull requests: that step checks nothing.
 
@@ -96,7 +96,7 @@ A push to main runs the Linux jobs that its files select. The scheduled run ever
 
 ## Job selection (2026-12-04, issue 1509)
 
-`./dev ci select` (`tools/dev/ci.tcl`) selects the gates of `ci.yml` from the changed files. It needs no build: it reads the `@import` and `@embedFile` lines of the Zig files. `./dev ci why FILE` prints the gates of one file and the reason for each: the chain of imports from a root, or the glob. `./dev ci graph` prints the number of files that each root reaches, and the deep files.
+`./dev check select` (`tools/dev/check.tcl`) selects the gates of `ci.yml` from the changed files. It needs no build: it reads the `@import` and `@embedFile` lines of the Zig files. `./dev check why FILE` prints the areas of one file and the reason for each: the chain of imports from a root, or the glob. The areas and their paths are in `tools/dev/check/table.tcl`.
 
 Each gate has its Zig roots and its globs. The paths of a gate are its globs and each file that its roots reach. The rules, in this order:
 

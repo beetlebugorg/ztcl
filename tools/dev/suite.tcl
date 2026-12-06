@@ -1,0 +1,321 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# ./dev suite: runs the test files of the Tcl source on ztcl and prints
+# the counts.
+#
+#   ./dev suite run                         the 37 core files of core-8-6-16
+#   ./dev suite run -all -j 0               all 152 files, one run per core
+#   ./dev suite run -jit string.test        one file, with the JIT at 0
+#   ./dev suite run -tag core-9-1-0 -all    the suite of Tcl 9.1
+#
+# The output has one line for each file (the counts of the tests that
+# pass, fail, and are skipped) in the order of the files, then the
+# totals. The counts do not change with -j.
+#
+# How a file runs:
+#
+# 1. The file gets a root folder with a copy of the support scripts and
+#    a `ztclsh`: the `tclsh` of the tests, which is the runner with the
+#    options of the run.
+# 2. The run is a pipeline with a time limit of 1200 s, a compute limit,
+#    and a memory limit of 2 GiB, so a test that loops or allocates
+#    without end stops.
+# 3. Up to -j pipelines run at one time, and the event loop collects
+#    their output. The files of SERIAL run one at a time after the
+#    others: they need the time of the machine or fixed ports.
+# 4. A file of FLAKY that fails runs one more time, and the run with
+#    more passes counts.
+
+dev::command suite "Run the Tcl test suite on ztcl and print the counts."
+
+namespace eval dev::suite {
+    # The files of a run with no file and no -all.
+    variable core {
+        set.test incr.test if.test while.test for.test foreach.test
+        proc.test uplevel.test upvar.test expr.test list.test lindex.test
+        llength.test lrange.test linsert.test lreplace.test lsearch.test
+        join.test split.test concat.test append.test string.test
+        format.test switch.test eval.test parse.test lmap.test apply.test
+        rename.test error.test lset.test namespace.test regexp.test
+        binary.test info.test dict.test scan.test
+    }
+    # The files that need the time of the machine or fixed ports.
+    variable serial {
+        socket.test http.test http11.test httpold.test event.test
+        chanio.test io.test timer.test
+    }
+    # The tests that fail under load: a file, and a test name or "*" for
+    # any test. A name needs the records of -records.
+    variable flaky {chanio.test chan-io-36.1}
+
+    # The capabilities, the limits, and the programs of `exec` of a run.
+    variable caps package,interp,clock,channels,file,event,socket,exec,thread
+    variable limits {--compute 200000000 --mem 2147483648 --threads 16}
+    variable programs cat,echo,sh,/bin/sh,sleep,ls,grep,fgrep,wc,id,groups,whoami,ps,kill,mknod,true,false
+    variable timeLimit 1200
+}
+
+# ---- One run ----------------------------------------------------------
+
+# The words that quote a word for sh.
+proc dev::suite::shq {w} {
+    return '[string map {' '\\''} $w]'
+}
+
+# The program and the options that stop a run after timeLimit seconds:
+# timeout(1), or perl, which stops the process group with status 124.
+proc dev::suite::timeLimit {} {
+    variable timeLimit
+    if {[auto_execok timeout] ne ""} {return [list timeout $timeLimit]}
+    list perl -e {$s = shift; $p = fork(); if (!$p) { setpgrp(0, 0); exec { $ARGV[0] } @ARGV or exit 127 }
+        $SIG{ALRM} = sub { kill "KILL", -$p; waitpid($p, 0); exit 124 }; alarm $s; waitpid($p, 0);
+        exit($? >> 8)} $timeLimit
+}
+
+# The options of the runner for the tests of one root folder.
+proc dev::suite::runnerOptions {cfg root} {
+    variable caps
+    variable limits
+    variable programs
+    concat [dict get $cfg opts] $limits [list --allow $caps --root $root \
+        --exec-timeout 120000 --exec-env PATH=/usr/bin:/bin --exec-env HOME=$root \
+        --exec-env LANG=C --exec-allow $programs --exec-allow-root /ztclsh \
+        --exe-name /ztclsh --library /usr/lib/tcl8.6]
+}
+
+# Makes the root folder of one test file, and gives the command of its run.
+proc dev::suite::prepare {cfg file} {
+    set tests [dict get $cfg tests]
+    set runner [dict get $cfg runner]
+    set root [file join [dict get $cfg tmp] [incr ::dev::suite::seq]]
+    file mkdir $root
+    # The support scripts and the test file.
+    foreach s [glob -nocomplain -directory $tests *.tcl httpd] {file copy $s $root}
+    file copy [file join $tests $file] $root
+    # The encoding files of Tcl, for a file that uses an encoding.
+    set enc [file join $tests .. library encoding]
+    if {[file isdirectory $enc] &&
+        [regexp {encoding (convert|system|names)|-encoding [a-z]} [dev::read [file join $tests $file]]]} {
+        file mkdir [file join $root usr lib tcl8.6]
+        file copy $enc [file join $root usr lib tcl8.6]
+    }
+    set options [runnerOptions $cfg $root]
+    if {$::tcl_platform(platform) eq "windows"} {
+        # Windows runs no shell script as a program: `ztclsh` is a copy of
+        # the runner, with its options in a file, one word on each line
+        # (ZTCL_SUITE_ARGS of src/cli/main.zig).
+        file mkdir $root.tmp
+        lappend options --exec-env ZTCL_SUITE_ARGS=$root.args --exec-env TMP=$root.tmp
+        file copy $runner [file join $root ztclsh]
+        dev::write $root.args [join [concat $options --tclsh] \n]\n
+    } else {
+        set sh [file join $root ztclsh]
+        dev::write $sh "#!/bin/sh\nexec [shq $runner] [join [lmap w $options {shq $w}]] --cwd \"\$PWD\" --tclsh \"\$@\"\n"
+        file attributes $sh -permissions 0755
+    }
+    # The run has no data of the caller: the local zone is the zone of the
+    # tests of clock.test, and TCL_TZ is unset. MSYS2_ARG_CONV_EXCL keeps
+    # Git Bash from changing the paths of the root.
+    set env [list env -u TCL_TZ TZ=:America/Detroit]
+    if {$::tcl_platform(platform) eq "windows"} {
+        lappend env MSYS2_ARG_CONV_EXCL=/ztclsh\;/usr/lib/tcl8.6
+    }
+    set cmd [concat $env [timeLimit] [list $runner] $options --keep-going [dict get $cfg extra] \
+        [list [dev::path tools tcltest.tcl] $file [dev::path tools tcltest-end.tcl]]]
+    list $root $cmd
+}
+
+# The last line of counts of a run: "pass N fail N skip N", or "".
+proc dev::suite::counts {raw} {
+    set last ""
+    foreach line [split $raw \n] {
+        if {[regexp {^pass [0-9]+ fail} $line]} {set last $line}
+    }
+    return $last
+}
+
+# 1 if a run of a FLAKY file failed in one of its flaky tests.
+proc dev::suite::flakyFail {file raw} {
+    variable flaky
+    foreach {f name} $flaky {
+        if {$f ne $file} continue
+        if {$name eq "*" && [lindex [counts $raw] 3] > 0} {return 1}
+        if {[string first "tt\tfail\t$name\t" $raw] >= 0} {return 1}
+    }
+    return 0
+}
+
+# ---- The scheduler -------------------------------------------------------
+#
+# The queue has one entry for each run: {file serial?}. `pump` starts
+# runs until -j run, or until a serial run waits for the others to end.
+# `collect` reads the output of a run, and `finish` keeps its result.
+
+proc dev::suite::start {cfg file} {
+    variable running
+    lassign [prepare $cfg $file] root cmd
+    set here [pwd]
+    cd $root
+    set ch [open |[concat $cmd [list 2>@1]] r]
+    cd $here
+    fconfigure $ch -translation binary -blocking 0
+    fileevent $ch readable [list dev::suite::collect $cfg $ch $file $root [clock milliseconds] ""]
+    incr running
+}
+
+proc dev::suite::collect {cfg ch file root t0 buf} {
+    append buf [read $ch]
+    if {![eof $ch]} {
+        # The buffer goes into the next call of the handler.
+        fileevent $ch readable [list dev::suite::collect $cfg $ch $file $root $t0 $buf]
+        return
+    }
+    fconfigure $ch -blocking 1
+    set rc 0
+    if {[catch {close $ch} msg opts]} {
+        set code [dict get $opts -errorcode]
+        set rc [expr {[lindex $code 0] eq "CHILDSTATUS" ? [lindex $code 2] : 1}]
+    }
+    file delete -force $root $root.args $root.tmp
+    if {[dict get $cfg times]} {
+        puts stderr [format {%7d ms  %s} [expr {[clock milliseconds] - $t0}] $file]
+    }
+    variable running
+    incr running -1
+    finish $cfg $file $buf $rc
+}
+
+proc dev::suite::finish {cfg file raw rc} {
+    variable results
+    variable queue
+    set first [expr {![dict exists $results $file]}]
+    if {!$first && [lindex [counts [dict get $results $file raw]] 1] >= [lindex [counts $raw] 1]} {
+        # The run before has more passes: keep it.
+    } else {
+        dict set results $file [dict create raw $raw rc $rc]
+    }
+    if {$first && [flakyFail $file $raw]} {
+        set queue [linsert $queue 0 [list $file serial]]
+    }
+    pump $cfg
+}
+
+proc dev::suite::pump {cfg} {
+    variable queue
+    variable running
+    while {[llength $queue] > 0} {
+        lassign [lindex $queue 0] file kind
+        if {$kind eq "serial" ? $running > 0 : $running >= [dict get $cfg jobs]} return
+        set queue [lrange $queue 1 end]
+        start $cfg $file
+        if {$kind eq "serial"} return
+    }
+    if {$running == 0} {set ::dev::suite::done 1}
+}
+
+# ---- The subcommands -------------------------------------------------
+
+dev::sub suite run {
+    Run test files of the Tcl source on ztcl, and print the counts of each
+    file and the totals. With no file and no -all, it runs the 37 core
+    files.
+} {
+    -runner  ""          "the runner (default zig-out/bin/ztcl-suite, else zig-out/bin/ztcl)"
+    -tag     core-8-6-16 "the Tcl release of the tests; a tag of Tcl 9 runs with --tcl 9.1"
+    -tests   ""          "a folder of test files, in place of -tag"
+    -all     flag        "run each .test file of the folder"
+    -j       1           "the count of files that run at one time; 0 is one for each core"
+    -jit     flag        "compile each proc before its first run, tier 1 only"
+    -jit2    flag        "compile each proc before its first run, and each loop after 2 passes"
+    -nojit   flag        "run with no JIT"
+    -noinline flag       "run each command in its plain form"
+    -gc      ""          "start a collection at each Nth allocation"
+    -out     ""          "write file, pass, fail, skip, status, and the skip reasons to this file"
+    -records ""          "write one line for each test to this file: file, kind, name, detail"
+    -times   flag        "print the time of each file to stderr"
+    files... ""          "test files, such as string.test"
+} {
+    set serialFiles $::dev::suite::serial
+    # The runner, the options, and the folder of the tests.
+    if {$runner eq ""} {
+        set runner [dev::path zig-out bin ztcl-suite]
+        if {![file exists $runner]} {set runner [dev::path zig-out bin ztcl]}
+    }
+    set runner [file normalize $runner]
+    if {![file exists $runner]} {dev::fail "no runner $runner: zig build -Doptimize=ReleaseSafe suite-runner"}
+    set opts {}
+    if {$jit} {lappend opts --jit-threshold 0 --no-jit-tier2}
+    if {$jit2} {lappend opts --jit-threshold 0 --jit-tier2-count 2}
+    if {$nojit} {lappend opts --no-jit}
+    if {$noinline} {lappend opts --no-inline}
+    if {$gc ne ""} {lappend opts --gc-stress $gc}
+    lappend opts --tcl [expr {[string match core-9-* $tag] ? "9.1" : "8.6"}]
+    if {$tests eq ""} {
+        set src [string trim [dev::run -quiet -log fetch-tcl sh [dev::path tools fetch-tcl.sh] $tag]]
+        set tests [file join [lindex [split $src \n] end] tests]
+    }
+    if {$all} {
+        set files [lmap f [lsort [glob -directory $tests *.test]] {file tail $f}]
+    } elseif {[llength $files] == 0} {
+        set files $::dev::suite::core
+    }
+    if {![string is integer -strict $j] || $j < 0} {dev::fail "-j needs a count, 0 or more"}
+    if {$j == 0 && [catch {exec nproc} j] && [catch {exec sysctl -n hw.ncpu} j]} {set j 4}
+
+    # The temp folder, and the scripts that the runs load first.
+    set tmp [file join [expr {[info exists ::env(TMPDIR)] ? $::env(TMPDIR) : "/tmp"}] ztcl-suite-[pid]]
+    file mkdir $tmp
+    set extra {}
+    if {$records ne ""} {
+        dev::write [file join $tmp record.tcl] "set tt_record 1\n"
+        lappend extra [file join $tmp record.tcl]
+    }
+    if {$::tcl_platform(platform) eq "windows"} {
+        # The list of tests that hang on the host (tt_hangs of tools/tcltest.tcl).
+        dev::write [file join $tmp host.tcl] "set tt_host windows\n"
+        lappend extra [file join $tmp host.tcl]
+    }
+    set cfg [dict create runner $runner opts $opts tests $tests jobs $j \
+        tmp $tmp extra $extra times $times]
+
+    # The runs.
+    set ::dev::suite::results [dict create]
+    set ::dev::suite::running 0
+    set ::dev::suite::seq 0
+    set ::dev::suite::queue [concat \
+        [lmap f $files {if {$f in $serialFiles} continue; list $f}] \
+        [lmap f $files {if {$f ni $serialFiles} continue; list $f serial}]]
+    dev::suite::pump $cfg
+    if {![info exists ::dev::suite::done]} {vwait ::dev::suite::done}
+    file delete -force $tmp
+
+    # The report, in the order of the files.
+    foreach path [list $out $records] {
+        if {$path ne ""} {dev::write $path ""}
+    }
+    set total {0 0 0}
+    foreach f $files {
+        set raw [dict get $::dev::suite::results $f raw]
+        set rc [dict get $::dev::suite::results $f rc]
+        set line [dev::suite::counts $raw]
+        puts [format {%-16s %s} $f [expr {$line ne "" ? $line : "no result (the file stopped early or crashed, status $rc)"}]]
+        lassign {0 0 0} p x y
+        if {$line ne ""} {lassign $line - p - x - y}
+        set total [lmap a $total b [list $p $x $y] {expr {$a + $b}}]
+        if {$out ne ""} {
+            set lines [list [join [list $f $p $x $y $rc] \t]]
+            foreach l [split $raw \n] {
+                if {[string match "skipped\t*" $l]} {lappend lines $f\t$l}
+            }
+            dev::write $out [join $lines \n]\n -append
+        }
+        if {$records ne ""} {
+            set lines [lmap l [split $raw \n] {
+                if {![string match "tt\t*" $l]} continue
+                string cat $f \t [string range $l 3 end]
+            }]
+            if {[llength $lines]} {dev::write $records [join $lines \n]\n -append}
+        }
+    }
+    puts [format {%-16s pass %d fail %d skip %d} total {*}$total]
+}

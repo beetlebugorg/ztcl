@@ -5,7 +5,7 @@
 #
 #   tests/wasi-p3.sh [PREFIX]
 #
-# CI (the job wasi) and the gate (tools/gate.tcl) run it. It needs
+# CI (the job wasi) and the gate (./dev check run) run it. It needs
 # wasm-tools and wasmtime on the PATH.
 # SPDX-License-Identifier: BSD-2-Clause
 set -eu

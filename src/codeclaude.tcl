@@ -293,7 +293,7 @@ description: Build, test, and change ztcl (a sandboxed Tcl interpreter in Zig) o
    - `ztcl code replace FILE OLD NEW`, `ztcl code 'edit FILE {OLD NEW ...}'`
    - `ztcl code 'run -ask "Which tests failed?" {zig build test}'` for a long output
 4. Before you add or move a file of `src/`, read docs/dev/architecture.md, and run `zig run tools/modmap.zig` to check the layers.
-5. In ztcl, a change to the interpreter must keep the pass count of the suite: `tools/suite.sh -t core-8-6-16`.
+5. In ztcl, a change to the interpreter must keep the pass count of the suite: `./dev suite run`.
 6. A new command or subcommand goes in with its entry in `docs/reference/` and its page.
 7. Each capability that reaches the host (files, sockets, `exec`, the clock) stays off by default. Do not turn one on in a default path.
 }

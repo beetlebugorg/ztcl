@@ -6,7 +6,7 @@
 #
 #   tests/wasm-spec.sh [DIR]
 #
-# CI (the job wasm-engine) and the gate (tools/gate.tcl) run it. It needs
+# CI (the job wasm-engine) and the gate (./dev check run) run it. It needs
 # git, network access to github.com, and wasm-tools on the PATH.
 # SPDX-License-Identifier: BSD-2-Clause
 set -eu

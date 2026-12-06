@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs zig-out/bin/ztcl.wasm under wasmtime with the arguments of
-# zig-out/bin/ztcl, so `tools/suite.sh -r tools/wasi-run.sh` runs the
+# zig-out/bin/ztcl, so `./dev suite run -runner tools/wasi-run.sh` runs the
 # suite under WASI.
 #
 # The current folder is the preopen `/`. Each argument that is the
