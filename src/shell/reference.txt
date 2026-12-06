@@ -1833,6 +1833,18 @@ ex: dict exists [ztcl::sysinfo s -parts os] os => 1
 sub: ztcl::sysinfo sample ?-parts LIST? ?-gpu BOOLEAN? ?-detail PIDS? ?-interval MS? | Gives one sample of the host as a dict.
 sub: ztcl::sysinfo signal PID NAME | Sends a signal to a process.
 sub: ztcl::sysinfo nice PID VALUE | Changes the priority of a process.
+== ztcl::template
+syn: ztcl::template SUBCOMMAND ?ARG ...?
+does: Fills text templates in the style of Handlebars with Tcl values.
+ex: ztcl::template render {Hi {{name}}!} {name Ann} => Hi Ann!
+ex: ztcl::template render {{{#each l}}{{@index}}:{{this}} {{/each}}} {l {a b}} => 0:a 1:b 
+ex: ztcl::template render {{{a}} {{{a}}}} {a <b>} => &lt;b&gt; <b>
+ex: ztcl::template render {{{#if x}}yes{{else}}no{{/if}}} {x 0} => no
+sub: ztcl::template render TEXT DATA | Gives the text of a template with the values of a dict.
+sub: ztcl::template eval TEXT ?DATA? | Gives the text of a template with the variables of the caller.
+sub: ztcl::template compile TEXT | Gives a command that renders a template.
+sub: ztcl::template partial NAME TEXT | Makes a template available as a partial.
+sub: ztcl::template helper NAME ?COMMAND? | Adds, gives, or removes a helper.
 == ztcl::tensor ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::read ztcl::tensor::reserve ztcl::tensor::matmul ztcl::tensor::linear ztcl::tensor::attention ztcl::tensor::rmsnorm ztcl::tensor::rope ztcl::tensor::argsort ztcl::tensor::cumsum ztcl::tensor::where ztcl::tensor::above ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::map ztcl::tensor::kernel ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod
 syn: ztcl::tensor SUBCOMMAND ?ARG ...?
 does: Makes and computes typed tensors of f32, f64, or i32 with bit-exact kernels.
