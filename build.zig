@@ -962,9 +962,9 @@ pub fn build(b: *std.Build) void {
     // The library with the imports of the host: zig-out/lib/ztcl-host.wasm.
     const wasm_host = addWasmForm(b, "ztcl-host", .none, gc_precise, size_plant, on, false, false, false, true);
     // `-Dwasm-names=true` keeps the name section and the debug sections of
-    // ztcl-host.wasm, for the size table of tools/wasm-size.py. The code
+    // ztcl-host.wasm, for the size table of tools/wasm-size.tcl. The code
     // and the data stay the same.
-    if (b.option(bool, "wasm-names", "Keep the names in ztcl-host.wasm, for tools/wasm-size.py") orelse false) wasm_host.root_module.strip = false;
+    if (b.option(bool, "wasm-names", "Keep the names in ztcl-host.wasm, for tools/wasm-size.tcl") orelse false) wasm_host.root_module.strip = false;
     b.step("wasm-host", "Build the WebAssembly library with the imports of the host").dependOn(installWasm(b, wasm_host));
 
     // The runtime of `ztcl compile --wasm`: zig-out/lib/ztcl-aot.wasm.

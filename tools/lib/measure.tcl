@@ -81,7 +81,8 @@ proc measure::fmt {v {digits 1}} {
     set sign ""
     if {[string index $int 0] eq "-"} {set sign -; set int [string range $int 1 end]}
     while {[regsub {^(\d+)(\d{3})} $int {\1,\2} int]} {}
-    return $sign$int[expr {$frac ne "" ? ".$frac" : ""}]
+    if {$frac ne ""} {append int .$frac}
+    return $sign$int
 }
 
 # The (label, path) pairs for the words NAME=PATH or PATH, the oldest
