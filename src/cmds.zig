@@ -973,7 +973,7 @@ fn codeOf(it: *Interp, v: Value) Error!interp.ReturnCode {
     // no code below -2147483648.
     const low: i64 = if (it.tcl9()) std.math.minInt(i32) else -@as(i64, std.math.maxInt(u32));
     if (v.asInt()) |n| if (n >= low and n <= std.math.maxInt(u32)) return @fromBackingInt(@as(u32, @truncate(@as(u64, @bitCast(n)))));
-    return it.fail("bad completion code \"{s}\": must be ok, error, return, break, continue, or an integer", .{s});
+    return it.failCode("TCL RESULT ILLEGAL_CODE", "bad completion code \"{s}\": must be ok, error, return, break, continue, or an integer", .{s});
 }
 
 fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -1470,7 +1470,7 @@ fn tryCode(it: *Interp, v: Value) Error!i64 {
     if (std.meta.stringToEnum(interp.ReturnCode, s)) |c| return @backingInt(c);
     // A code is a 32-bit int, as in Tcl.
     if (v.asInt()) |n| if (n >= std.math.minInt(i32) and n <= std.math.maxInt(i32)) return n;
-    return it.fail("bad completion code \"{s}\": must be ok, error, return, break, continue, or an integer", .{s});
+    return it.failCode("TCL RESULT ILLEGAL_CODE", "bad completion code \"{s}\": must be ok, error, return, break, continue, or an integer", .{s});
 }
 
 fn cmdExpr(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
