@@ -17,8 +17,8 @@
 # checks that failed again, x stops the run, Ctrl-K opens the palette,
 # 1 2 3 pick a view, q quits.
 #
-# The look is app.css with ztk. Under the wish of Tk 8.6, the panel runs
-# with the colors of Tk.
+# The look and the layout are app.css: each frame has a class, and flex
+# lays out its children, on a grid of 4 px.
 
 set here [file dirname [file normalize [info script]]]
 namespace eval ::dev {variable embedded 1}
@@ -26,84 +26,99 @@ source [file join $here .. .. dev.tcl]
 dev::load
 source [file join $here model.tcl]
 
-set ztk [expr {[info commands ztk::style] ne ""}]
+if {[info commands ztk::style] eq ""} {
+    puts stderr "the dev panel needs ztk: https://beetlebug.org/ztk/install/"
+    exit 1
+}
 # ztk::style add takes the text, so the panel runs from any folder.
-if {$ztk} {ztk::style add [dev::read [file join $here app.css]]}
+ztk::style add [dev::read [file join $here app.css]]
 wm title . "ztcl dev"
 wm geometry . 1180x720
 wm minsize . 900 560
 
-# The marks of each state: a mark and a color class, so a state shows
-# with no color too.
+# The marks of each state, so a state shows with no color too.
 array set mark {ok ✓ fail ✗ skip – run ● queued ○ none ""}
 
-proc cls {w name} {
-    if {$::ztk} {ztk::class $w add $name}
+# Makes a widget with its classes of app.css. The classes lay out the
+# window with flex: no widget is packed.
+proc w {cmd path classes args} {
+    $cmd $path {*}$args
+    if {$classes ne ""} {ztk::class $path add {*}$classes}
+    return $path
 }
+proc L {path classes text args} {w label $path $classes -text $text -anchor w {*}$args}
 
 # ---- The toolbar and the tiles ---------------------------------------
 
-frame .bar
-cls .bar toolbar
-label .bar.title -text "ztcl dev" -font {-weight bold}
-label .bar.tree -anchor w
-cls .bar.tree muted
-pack .bar.title -side left -padx {12 8} -pady 8
-pack .bar.tree -side left -fill x -expand 1
-# The keys of the buttons are in the help of the log pane.
-foreach {name text cmd} {
-    all {Run all} {runChecks}
-    changed {Run changed} {runChanged}
-    failed {Run failed} {runFailed}
-    stop Stop {panel::stop}
-} {
-    button .bar.$name -text $text -command $cmd
-}
-pack .bar.all .bar.changed .bar.failed -side right -padx {0 8} -pady 6
-cls .bar.all primary
-cls .bar.stop ghost
+w frame .app app
+pack .app -fill both -expand 1
 
-frame .tiles
-cls .tiles tiles
-foreach t {last now changed} {
-    frame .tiles.$t
-    cls .tiles.$t tile
-    label .tiles.$t.k -anchor w
-    label .tiles.$t.v -anchor w
-    cls .tiles.$t.v value
-    cls .tiles.$t.k muted
-    pack .tiles.$t.k .tiles.$t.v -side top -fill x -padx 10
-    pack .tiles.$t -side left -fill x -expand 1 -padx 6 -pady 6
+w frame .app.bar toolbar
+L .app.bar.logo logo dev
+w frame .app.bar.t col
+L .app.bar.t.title app-title "ztcl dev"
+L .app.bar.t.sub {mono muted} ""
+w frame .app.bar.grow grow
+w button .app.bar.stop ghost -text Stop -command panel::stop -state disabled
+w button .app.bar.failed {} -text "Run failed" -command runFailed
+w button .app.bar.changed {} -text "Run changed" -command runChanged
+w button .app.bar.all primary -text "Run all" -command runChecks
+
+w frame .app.sum summary
+foreach {id cap} {last "Last run" now "Now" changed "Changed since main"} {
+    w frame .app.sum.$id tile
+    L .app.sum.$id.cap section [string toupper $cap]
+    L .app.sum.$id.v big "-"
 }
-.tiles.last.k configure -text "Last run"
-.tiles.now.k configure -text "Now"
-.tiles.changed.k configure -text "Changed since main"
 
 # ---- The body: views, list, log ----------------------------------------
 
-frame .body
-frame .body.nav
-cls .body.nav side
-foreach {n view text} {1 checks Checks 2 runs Runs 3 tools Tools} {
-    button .body.nav.$view -text $text -anchor w -command [list showView $view]
-    pack .body.nav.$view -side top -fill x -padx 6 -pady 2
+w frame .app.body body
+w frame .app.body.nav nav
+L .app.body.nav.h section VIEWS
+set k 1
+foreach {view name} {checks Checks runs Runs tools Tools} {
+    set n [w frame .app.body.nav.$view navitem]
+    L $n.n navname $name
+    w frame $n.grow grow
+    L $n.k key $k
+    foreach c [list $n $n.n $n.grow $n.k] {bind $c <Button-1> [list showView $view]}
+    incr k
 }
 
-ttk::panedwindow .body.pw -orient horizontal
-frame .body.pw.main
-ttk::treeview .body.pw.main.t -columns {state time trend reason} -selectmode extended
-set T .body.pw.main.t
-ttk::scrollbar .body.pw.main.y -orient vertical -command [list $T yview]
-$T configure -yscrollcommand [list .body.pw.main.y set]
-pack .body.pw.main.y -side right -fill y
-pack $T -fill both -expand 1
+ttk::panedwindow .app.body.pw -orient horizontal
+ztk::class .app.body.pw add grow
+set M [w frame .app.body.pw.main main]
+w frame $M.head head
+L $M.head.title h2 ""
+w frame $M.head.grow grow
+L $M.head.count muted ""
+w frame $M.list {list grow}
+set T [ttk::treeview $M.list.t -columns {state time trend reason} -selectmode extended]
+ztk::class $T add grow
+ttk::scrollbar $M.list.y -orient vertical -command [list $T yview]
+$T configure -yscrollcommand [list $M.list.y set]
+
+set SIDE [w frame .app.body.pw.side side]
+w frame $SIDE.head panehead
+L $SIDE.head.t h2 "Log"
+w frame $SIDE.head.grow grow
+L $SIDE.head.s muted ""
+set LOG [w text $SIDE.text {source grow} -wrap none -height 10]
+.app.body.pw add $M -weight 3
+.app.body.pw add $SIDE -weight 2
+# The list gets 60 % of the width at the start; the sash moves it.
+bind .app.body.pw <Map> {
+    bind .app.body.pw <Map> {}
+    after idle {.app.body.pw sashpos 0 [expr {int([winfo width .app.body.pw] * 0.6)}]}
+}
 
 # The colors of the states, from the tokens of app.css for the scheme of
 # the system: the first :root block is light, the second dark.
 proc tokens {} {
     set css [dev::read [file join $::here app.css]]
     set blocks [regexp -all -inline {:root \{([^\}]*)\}} $css]
-    set dark [expr {$::ztk && [ztk::style scheme] eq "dark"}]
+    set dark [expr {[ztk::style scheme] eq "dark"}]
     set d [dict create]
     foreach {- k v} [regexp -all -inline -- {--([a-z0-9-]+):\s*([^;]+);} [lindex $blocks [expr {$dark ? 3 : 1}]]] {
         dict set d $k [string trim $v]
@@ -115,24 +130,6 @@ foreach {state fg} {ok ok fail bad skip muted run run queued faint none faint} {
     if {[dict exists $tok $fg]} {$T tag configure $state -foreground [dict get $tok $fg]}
 }
 
-frame .body.pw.log
-label .body.pw.log.head -anchor w
-cls .body.pw.log.head h2
-text .body.pw.log.text -wrap none -height 10 -font TkFixedFont
-ttk::scrollbar .body.pw.log.y -orient vertical -command {.body.pw.log.text yview}
-.body.pw.log.text configure -yscrollcommand {.body.pw.log.y set}
-pack .body.pw.log.head -side top -fill x -padx 8 -pady 4
-pack .body.pw.log.y -side right -fill y
-pack .body.pw.log.text -fill both -expand 1
-.body.pw add .body.pw.main -weight 3
-.body.pw add .body.pw.log -weight 2
-
-pack .body.nav -side left -fill y
-pack .body.pw -fill both -expand 1
-pack .bar -side top -fill x
-pack .tiles -side top -fill x
-pack .body -side top -fill both -expand 1
-
 # ---- The views -----------------------------------------------------------
 
 set ::view checks
@@ -141,8 +138,9 @@ set ::marked [dict create]
 proc showView {view} {
     set ::view $view
     foreach v {checks runs tools} {
-        if {$::ztk} {ztk::class .body.nav.$v [expr {$v eq $view ? "add" : "remove"}] current}
+        ztk::class .app.body.nav.$v [expr {$v eq $view ? "add" : "remove"}] selected
     }
+    .app.body.pw.main.head.title configure -text [dict get {checks Checks runs Runs tools Tools} $view]
     render
 }
 
@@ -152,10 +150,11 @@ proc columns {spec} {
     $T configure -columns [lmap {id h w} [lrange $spec 3 end] {set id}]
     lassign $spec - h0 w0
     $T heading #0 -text $h0 -anchor w
-    $T column #0 -width $w0
+    $T column #0 -width $w0 -minwidth $w0 -stretch 0
     foreach {id h w} [lrange $spec 3 end] {
         $T heading $id -text $h -anchor w
-        $T column $id -width $w -stretch [expr {$id eq "reason" || $id eq "what" || $id eq "help"}]
+        set grow [expr {$id in {reason what help}}]
+        $T column $id -width $w -minwidth [expr {$grow ? 120 : $w}] -stretch $grow
     }
 }
 
@@ -171,6 +170,11 @@ proc render {} {
         runs {renderRuns}
         tools {renderTools}
     }
+    .app.body.pw.main.head.count configure -text [switch -- $::view {
+        checks {format "%d checks in %d areas" [dict size [panel::checks]] [llength [panel::areas]]}
+        runs {format "%d runs" [llength [$T children {}]]}
+        tools {format "%d commands" [llength [$T children {}]]}
+    }]
     set keep [lmap s $sel {if {[$T exists $s]} {set s} else continue}]
     if {[llength $keep]} {$T selection set $keep}
     renderTiles
@@ -234,19 +238,19 @@ proc renderTiles {} {
         set r [lindex $done 1]
         set text "✓ [dict get $r ok]"
         if {[dict get $r fail]} {append text "   ✗ [dict get $r fail]"}
-        .tiles.last.v configure -text "$text   · [ago [dict get $r start]]"
+        .app.sum.last.v configure -text "$text   · [ago [dict get $r start]]"
     } else {
-        .tiles.last.v configure -text "none yet"
+        .app.sum.last.v configure -text "none yet"
     }
     if {[panel::running]} {
         set n [dict size $panel::live]
         set finished [llength [lmap s [dict values $panel::live] {if {$s in {ok fail skip}} {set s} else continue}]]
         set now [lmap {k s} $panel::live {if {$s eq "run"} {set k} else continue}]
-        .tiles.now.v configure -text "$finished of $n   [join $now ", "]"
-        pack .bar.stop -side right -padx {0 8} -pady 6 -before .bar.failed
+        .app.sum.now.v configure -text "$finished of $n   [join $now ", "]"
+        .app.bar.stop configure -state normal
     } else {
-        .tiles.now.v configure -text "idle"
-        pack forget .bar.stop
+        .app.sum.now.v configure -text "idle"
+        .app.bar.stop configure -state disabled
     }
 }
 
@@ -264,9 +268,9 @@ proc ago {ms} {
 proc showLog {} {
     set T $::T
     set row [lindex [$T selection] 0]
-    set L .body.pw.log.text
+    set L $::LOG
     if {$::view ne "checks" || $row eq "" || [string match area:* $row]} {
-        .body.pw.log.head configure -text "The log"
+        .app.body.pw.side.head.s configure -text ""
         $L delete 1.0 end
         $L insert end "Pick a check to see its log. The log follows a check while it runs.\n\n"
         $L insert end "a      run each check\nc      run the checks of the changed areas\n"
@@ -277,7 +281,7 @@ proc showLog {} {
     }
     set text [panel::logOf $row]
     set follow [expr {[lindex [$L yview] 1] >= 0.999}]
-    .body.pw.log.head configure -text "$row  [dict get [panel::checks] $row area]"
+    .app.body.pw.side.head.s configure -text "$row  ·  [dict get [panel::checks] $row area]"
     if {[$L get 1.0 end-1c] ne $text} {
         $L delete 1.0 end
         $L insert end $text
@@ -335,10 +339,10 @@ proc palette {} {
         if {[lrange $words 0 1] eq {check run}} {
             runChecks {*}[lrange $words 2 end]
         } else {
-            .body.pw.log.head configure -text "./dev $words"
-            .body.pw.log.text delete 1.0 end
+            .app.body.pw.side.head.s configure -text "./dev $words"
+            $::LOG delete 1.0 end
             catch {exec [dev::path dev] {*}$words 2>@1} out
-            .body.pw.log.text insert end $out
+            $::LOG insert end $out
         }
     }
     bind .pal.e <Escape> {destroy .pal}
@@ -362,9 +366,9 @@ foreach {key cmd} {a runChecks c runChanged r runMarked F runFailed x panel::sto
 bind . <Control-k> palette
 
 set tree [panel::tree]
-.bar.tree configure -text [dict get $tree branch]
+.app.bar.t.sub configure -text "[dict get $tree branch]  ·  [dict get $tree head]"
 set changed [dict get $tree changed]
-.tiles.changed.v configure -text [expr {[llength $changed] == [llength [panel::areas]] ? "each area" : [llength $changed] ? [join $changed ", "] : "no area"}]
+.app.sum.changed.v configure -text [expr {[llength $changed] == [llength [panel::areas]] ? "each area" : [llength $changed] ? [join $changed ", "] : "no area"}]
 showView checks
 focus $T
 # Each second: a run that a terminal started shows live too.

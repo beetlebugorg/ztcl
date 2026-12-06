@@ -111,22 +111,60 @@
   }
 }
 
+
+/* ---- the layout: flex on a grid of 4 px, as the observe panel ---- */
+Frame.app { display: flex; flex-direction: column; background-color: var(--bg); }
+Frame.grow, Label.grow, Text.grow, Treeview.grow { flex: 1 1 0; }
+Frame.row { display: flex; align-items: center; gap: 8px; }
+Frame.col { display: flex; flex-direction: column; gap: 2px; }
+
+/* The type: five sizes, 10 to 20 px. */
 Label { color: var(--fg); font-family: Inter; font-size: 12px; }
-Label.muted { color: var(--muted); }
-Label.value { font-size: 13px; font-weight: bold; }
 Label.h2 { font-size: 13px; font-weight: bold; }
-Frame.tile Label.muted { font-size: 11px; }
-Frame { background-color: var(--bg); }
-Frame.toolbar { background-color: var(--chrome); border-width: 0 0 1px 0; border-color: var(--border); }
-Frame.toolbar Label { background-color: var(--chrome); }
-Frame.tiles { background-color: var(--bg); }
-Frame.tile { background-color: var(--card); border: 1px solid var(--border); border-radius: 8px; }
-Frame.tile Label { background-color: var(--card); }
-Frame.side { background-color: var(--side); border-width: 0 1px 0 0; border-color: var(--border); }
+Label.muted { color: var(--muted); }
+Label.faint { color: var(--faint); font-size: 11px; }
+Label.section { color: var(--muted); font-size: 10px; font-weight: bold; }
+Label.mono { font-family: "JetBrains Mono"; font-size: 11px; }
+Label.big { font-family: "JetBrains Mono"; font-size: 15px; font-weight: bold; }
+Label.key { font-family: "JetBrains Mono"; font-size: 10px; color: var(--muted); border: 1px solid var(--border-strong); border-radius: 4px; padding: 0 4px; background-color: var(--card); }
+
+/* The toolbar. */
+Frame.toolbar { flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 8px 16px; background-color: var(--chrome); border-width: 0 0 1px 0; border-color: var(--border); }
+Frame.toolbar Label, Frame.toolbar Frame { background-color: var(--chrome); }
+Frame.toolbar Label.logo { background-color: var(--accent); }
+Label.logo { background-color: var(--accent); color: var(--accent-fg); font-family: "JetBrains Mono"; font-weight: bold; font-size: 12px; border-radius: 6px; padding: 4px 6px; }
+Label.app-title { font-size: 13px; font-weight: bold; }
 Button { font-family: Inter; font-size: 12px; background-color: var(--card); border-color: var(--border-strong); padding: 4px 10px; }
 Button.primary { color: var(--accent-fg); background-color: var(--accent); border-color: var(--accent); }
 Button.primary:hover { background-color: var(--accent-hover); border-color: var(--accent-hover); }
-Button.ghost { background-color: transparent; border-color: var(--bad); color: var(--bad); }
-Frame.side Button { background-color: transparent; border-color: transparent; text-align: left; }
-Frame.side Button.current { background-color: var(--sel); color: var(--accent); }
-Text { font-family: "JetBrains Mono"; font-size: 11px; background-color: var(--field-bg); color: var(--fg); }
+Button.ghost { background-color: transparent; border-color: transparent; color: var(--muted); }
+Button.ghost:hover { background-color: var(--bad-soft); color: var(--bad); border-color: var(--bad); }
+
+/* The tiles. */
+Frame.summary { flex-shrink: 0; display: flex; gap: 8px; padding: 12px 16px 4px 16px; }
+Frame.tile { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; flex: 1 1 0; min-width: 120px; background-color: var(--card); border: 1px solid var(--border); border-radius: 8px; }
+Frame.tile Label { background-color: var(--card); }
+
+/* The body: the views, the main pane, and the log pane. */
+Frame.body { display: flex; flex: 1 1 0; padding: 12px 16px 16px 16px; gap: 12px; }
+Frame.nav { display: flex; flex-direction: column; gap: 2px; width: 160px; flex-shrink: 0; }
+Frame.nav > Label.section { padding: 0 8px 4px 8px; }
+Frame.navitem { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; }
+Frame.navitem:hover { background-color: var(--hover); }
+Frame.navitem.selected { background-color: var(--sel); }
+Frame.navitem.selected > Label.navname { color: var(--accent); font-weight: bold; }
+Frame.navitem Label { background-color: transparent; }
+Label.navname { font-size: 12px; }
+TPanedwindow { background-color: var(--bg); }
+TPanedwindow.grow { flex: 1 1 0; }
+TPanedwindow::sash { background-color: var(--border); }
+TPanedwindow::sash-active { background-color: var(--accent); }
+Frame.main { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 0 0; background-color: var(--bg); }
+Frame.side { display: flex; flex-direction: column; gap: 8px; padding: 0 0 0 12px; background-color: var(--bg); }
+Frame.head, Frame.panehead { display: flex; align-items: center; gap: 8px; min-height: 26px; flex-shrink: 0; }
+
+/* The list of the main pane, and the log. */
+Frame.list { display: flex; background-color: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 4px; }
+Frame.list.grow { flex: 1 1 0; }
+Treeview { font-family: Inter; font-size: 12px; background-color: var(--card); border-width: 0; }
+Text.source { font-family: "JetBrains Mono"; font-size: 11px; background-color: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; }

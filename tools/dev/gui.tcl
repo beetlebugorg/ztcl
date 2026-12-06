@@ -2,7 +2,7 @@
 #
 # ./dev gui: the dev panel in a window (tools/dev/panel/).
 #
-#   ./dev gui                  with ztk, else with the wish of Tk 8.6
+#   ./dev gui                  with ztk on the PATH, or ../ztk
 #   ./dev gui -ztk PATH        with this ztk
 #
 # The panel shows the checks with their last results, runs them, and
@@ -11,8 +11,7 @@
 dev::command gui "Open the panel of the checks and the runs in a window."
 
 dev::sub gui "" {
-    Open the panel in a window: ztk on the PATH, ztk of ../ztk, or the
-    wish of Tk 8.6.
+    Open the panel in a window: ztk on the PATH, or ztk of ../ztk.
 } {
     -ztk "" "the ztk program"
 } {
@@ -24,9 +23,5 @@ dev::sub gui "" {
             return
         }
     }
-    if {[auto_execok wish] ne ""} {
-        exec wish $main 2>@stderr &
-        return
-    }
-    dev::fail "no ztk and no wish: install ztk (https://beetlebug.org/ztk/install/)"
+    dev::fail "no ztk: install it (https://beetlebug.org/ztk/install/), or give -ztk PATH"
 }
