@@ -168,6 +168,18 @@ proc dev::suite::start {cfg file} {
     incr running
 }
 
+# Gives the owner each permission on each folder under DIR. A test that
+# fails midway can leave a folder with no permission, and a delete stops
+# there, as in tclsh.
+proc dev::suite::clean {dir} {
+    if {![file isdirectory $dir] || [file type $dir] eq "link"} return
+    catch {file attributes $dir -permissions u+rwx}
+    foreach f [glob -nocomplain -directory $dir -types {d hidden} *] {
+        if {[file tail $f] ni {. ..}} {dev::suite::clean $f}
+    }
+    foreach f [glob -nocomplain -directory $dir -types d *] {dev::suite::clean $f}
+}
+
 proc dev::suite::collect {cfg ch file root t0 buf} {
     append buf [read $ch]
     if {![eof $ch]} {
@@ -181,6 +193,7 @@ proc dev::suite::collect {cfg ch file root t0 buf} {
         set code [dict get $opts -errorcode]
         set rc [expr {[lindex $code 0] eq "CHILDSTATUS" ? [lindex $code 2] : 1}]
     }
+    dev::suite::clean $root
     file delete -force $root $root.args $root.tmp
     if {[dict get $cfg times]} {
         puts stderr [format {%7d ms  %s} [expr {[clock milliseconds] - $t0}] $file]

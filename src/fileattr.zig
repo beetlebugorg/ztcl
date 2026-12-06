@@ -334,10 +334,43 @@ fn set(it: *Interp, name: []const u8, k: usize, v: []const u8, st: fsroot.Info) 
 /// The mode of a permission string of Tcl: an octal number, nine
 /// characters such as `rwxr-x---`, or symbolic changes such as
 /// `u+x,go-w` to the mode `old`. Null for another form.
+/// An integer of Tcl with a sign and a prefix 0x, 0o, 0b, or 0d, or a
+/// plain decimal, as its low 64 bits. Null for another text.
+fn modeInt(s: []const u8) ?u64 {
+    var t = std.mem.trim(u8, s, " \t\n");
+    var neg = false;
+    if (t.len > 0 and (t[0] == '-' or t[0] == '+')) {
+        neg = t[0] == '-';
+        t = t[1..];
+    }
+    var base: u8 = 10;
+    if (t.len > 2 and t[0] == '0') {
+        base = switch (std.ascii.toLower(t[1])) {
+            'x' => 16,
+            'o' => 8,
+            'b' => 2,
+            'd' => 10,
+            else => return null,
+        };
+        t = t[2..];
+    }
+    if (t.len == 0) return null;
+    var n: u64 = 0;
+    for (t) |c| {
+        const d = std.fmt.charToDigit(c, base) catch return null;
+        n = n *% base +% d;
+    }
+    return if (neg) 0 -% n else n;
+}
+
 pub fn permissions(s: []const u8, old: u32) ?u32 {
-    if (s.len > 0 and std.mem.indexOfNone(u8, s, "01234567") == null) {
+    // A leading 0 is octal, as in Tcl 8.6: 0755.
+    if (s.len > 0 and s[0] == '0' and std.mem.indexOfNone(u8, s, "01234567") == null) {
         return std.fmt.parseInt(u32, s, 8) catch null;
     }
+    // Another integer is the mode itself, in its low 12 bits, as in Tcl:
+    // 493, 0o755, 0x1ed, and 0b111101101 are 0755, and -1 is 07777.
+    if (modeInt(s)) |n| return @intCast(n & 0o7777);
     if (s.len == 9 and std.mem.indexOfNone(u8, s, "rwx-") == null) {
         var mode: u32 = 0;
         for (s, 0..) |c, k| {
@@ -552,5 +585,11 @@ test "permissions reads the three forms of Tcl" {
     try t.expectEqual(@as(?u32, 0o755), permissions("a+x", 0o644));
     try t.expectEqual(@as(?u32, 0o455), permissions("u-w,go=rx", 0o644));
     try t.expectEqual(@as(?u32, null), permissions("zz", 0o644));
+    try t.expectEqual(@as(?u32, 0o1363), permissions("755", 0o644));
+    try t.expectEqual(@as(?u32, 0o755), permissions("0o755", 0o644));
+    try t.expectEqual(@as(?u32, 0o755), permissions("0x1ed", 0o644));
+    try t.expectEqual(@as(?u32, 0o7777), permissions("-1", 0o644));
+    try t.expectEqual(@as(?u32, 0), permissions("0o40000", 0o644));
+    try t.expectEqual(@as(?u32, null), permissions("1e3", 0o644));
     try t.expectEqual(@as(?u32, null), permissions("u*x", 0o644));
 }
