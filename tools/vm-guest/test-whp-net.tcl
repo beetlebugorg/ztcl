@@ -1,7 +1,7 @@
 # The test of `ztcl::vm -net nat` on the Windows Hypervisor Platform: the
 # checks of the network of test-kvm.tcl, and the count of CPUs. Run it in a folder with the
 # kernel of the guest (bzImage, with virtio-net) and the initramfs of
-# pack.sh (agent.cpio):
+# pack.tcl (agent.cpio):
 #   ztcl --allow vm,socket,file,channels,clock,event,thread test-whp-net.tcl
 # The agent sets the address and the route of eth0 from the command line
 # (ztcl.net=), with no DHCP.

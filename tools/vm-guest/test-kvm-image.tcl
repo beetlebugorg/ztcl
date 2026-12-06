@@ -1,4 +1,4 @@
-# test-kvm-image.sh runs it twice: with the release as it is (mode
+# run-kvm-image.tcl runs it twice: with the release as it is (mode
 # "good"), then with one byte of the root disk changed in the store
 # (mode "bad").
 proc check {what got want} {

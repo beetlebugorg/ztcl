@@ -1,5 +1,5 @@
 //! The spike of ztcl::vm on the Windows Hypervisor Platform (ztcl#203):
-//! boots the x86-64 guest of `build.sh` in a partition of
+//! boots the x86-64 guest of `build.tcl` in a partition of
 //! WinHvPlatform.dll and prints its serial console until the init of the
 //! guest prints its ready line.
 //!

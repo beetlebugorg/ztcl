@@ -1,5 +1,5 @@
 # The test of `exec -vm` and `open "|-vm ..."` (ztcl#577) on a guest of
-# ztcl::vm (test-kvm.sh runs it in GUESTDIR, with the root folder there).
+# ztcl::vm (run-kvm.tcl runs it in GUESTDIR, with the root folder there).
 proc check {what got want} {
     if {$got ne $want} { error "$what: got \"$got\", want \"$want\"" }
     puts "ok: $what"

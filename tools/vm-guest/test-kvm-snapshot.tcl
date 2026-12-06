@@ -1,4 +1,4 @@
-# The snapshot test of ztcl::vm on Linux with KVM (test-kvm.sh runs it after
+# The snapshot test of ztcl::vm on Linux with KVM (run-kvm.tcl runs it after
 # test-kvm.tcl): a warm guest goes to a snapshot file, a restore of the file
 # answers on the agent, the clones of one file run at the same time with
 # their own context IDs, the guest clock follows the host after a restore,

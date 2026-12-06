@@ -10,9 +10,9 @@ ztcl is BSD-2-Clause and the work stays clean-room: it reads the virtio specific
 
 `tools/vm-guest` has the spike. It boots a guest, echoes a line over vsock, and shares one folder with virtio-fs.
 
-- The guest: Linux 6.12.10 from `tinyconfig` with the options of `kernel.fragment` (virtio PCI, the virtio console, vsock, virtio-fs, all built in), and a static BusyBox 1.37.0. An arm64 runner builds both (`build.sh`, the workflow `vm-guest.yml`): the kernel `Image` is 4.4 MB and BusyBox is 2.2 MB. `pack.sh` adds the echo agent (`agent.zig`, built by Zig for `aarch64-linux-musl`) and `init`, and makes a 1.2 MB initramfs on any host.
+- The guest: Linux 6.12.10 from `tinyconfig` with the options of `kernel.fragment` (virtio PCI, the virtio console, vsock, virtio-fs, all built in), and a static BusyBox 1.37.0. An arm64 runner builds both (`build.tcl`, the workflow `vm-guest.yml`): the kernel `Image` is 4.4 MB and BusyBox is 2.2 MB. `pack.tcl` adds the echo agent (`agent.zig`, built by Zig for `aarch64-linux-musl`) and `init`, and makes a 1.2 MB initramfs on any host.
 - The host: `src/vz.zig` calls Virtualization.framework through the Objective-C runtime, as the AppKit backend of ztk does. The runtime and the framework load with `dlopen`, as `ztcl::mac` loads CoreFoundation, so the build needs no SDK. A completion handler is a block that `vz.zig` makes on the stack from a Zig function; the framework copies it before the call returns. Each call to the machine runs on its own serial dispatch queue (`dispatch_sync_f`), and the main thread waits on a dispatch semaphore.
-- `spike.sh` builds `spike.zig`, signs it ad hoc with `codesign --sign - --entitlements vz.entitlements`, and runs it.
+- `spike.tcl` builds `spike.zig`, signs it ad hoc with `codesign --sign - --entitlements vz.entitlements`, and runs it.
 
 The result on an M1 Mac with macOS 27: the init of the guest prints its ready line 213 ms after `startWithCompletionHandler:`, with 2 CPUs and 256 MB. The echo over vsock port 1024 gives the line back, the guest reads the file of the host in the share and writes a file there that the host sees, and `stopWithCompletionHandler:` ends the machine.
 
@@ -120,7 +120,7 @@ The spike builds its own guest. The proper image is the tiny kernel and BusyBox 
 - KVM has the interrupt controllers (`KVM_CREATE_IRQCHIP`) and the PIT. Each vCPU is a host thread.
 - The devices are on virtio-mmio, given to the guest on its command line (`virtio_mmio.device=`): the console (`hvc0`), vsock, the disks, and the entropy device with `-entropy 1`. An 8250 UART at 0x3f8 sends the output of `console=ttyS0` to the console channel too; it exits to the monitor for each byte and is slow (about 1.4 s for the log of a boot), so it is for debugging.
 - vsock is vhost-vsock of the host kernel (`/dev/vhost-vsock`). An ioeventfd on the notify register kicks vhost and an irqfd gives its interrupts to the guest, so the data of a connection does not pass through ztcl. The host side is a normal `AF_VSOCK` socket to the context ID of the guest, which the monitor picks at random among the free ones.
-- `create -image NAME` boots a release of the image store (`loadImage` of `src/microvm.zig`): the kernel and the initramfs in memory, each checked against its SHA-256 on those bytes, and the disks of the release first and read-only, so `/dev/vda` is the root that the command line of the manifest gives to dm-verity (`dm-mod.create=`). `tools/vm-guest/test-kvm-image.sh` boots the test release in the job `manifest-test` of `vm-guest.yml` and checks that a change of one byte of the root disk in the store gives a guest with no agent.
+- `create -image NAME` boots a release of the image store (`loadImage` of `src/microvm.zig`): the kernel and the initramfs in memory, each checked against its SHA-256 on those bytes, and the disks of the release first and read-only, so `/dev/vda` is the root that the command line of the manifest gives to dm-verity (`dm-mod.create=`). `tools/vm-guest/run-kvm-image.tcl` boots the test release in the job `manifest-test` of `vm-guest.yml` and checks that a change of one byte of the root disk in the store gives a guest with no agent.
 - A disk is a descriptor that ztcl opens in the file jail. The vCPU thread runs each request with `pread` and `pwrite`. A read-only disk has `VIRTIO_BLK_F_RO`, and the monitor refuses its writes.
 - The monitor adds `reboot=k panic=-1` to the command line. The guest stops itself with a reboot (the reset of the keyboard controller at port 0x64) or a panic. There is no ACPI, so a power-off of the guest halts it and does not stop it: `stop` without `-force` stops the guest at once on Linux until the agent has `poweroff`.
 - A pause sets `immediate_exit` of each vCPU and sends its thread a signal (40, with an empty handler), so `KVM_RUN` returns, and the thread waits on a futex. A warm guest (`-warm 1`) is a booted guest in this pause.
@@ -128,7 +128,7 @@ The spike builds its own guest. The proper image is the tiny kernel and BusyBox 
 - The user needs read and write access to `/dev/kvm` and `/dev/vhost-vsock` (the `kvm` group). Without it, `create` gives `ZTCL VM UNAVAILABLE` with the fix in the text.
 - A vm thread runs the runner as the init of a guest of 256 MB. A Debug build on Linux keeps 256 MiB of JIT slots in its .bss (`src/jit/mem.zig`), which makes a stack trace through JIT code fast, and the kernel of such a guest refuses that runner (`execve` gives ENOMEM). So the runner of a guest builds with `-Djit-space=false`, as the job of `vm-guest.yml` does.
 
-The x86-64 guest kernel has the options of `kernel.fragment` and `kernel-x86_64.fragment`: virtio-mmio with the devices of the command line, no PCI, no ACPI, the MP table, the paravirtual clock of KVM, the 8250 console, LZ4, 9P, and dm-verity with `dm-mod.create=` for the signed images of ztcl#312. The x86-64 job of `vm-guest.yml` builds it (the artifact `vm-guest-x86_64`: a 2.6 MB bzImage and a 14 MB `vmlinux`) and runs `tools/vm-guest/test-kvm.sh` with the agent of the spike.
+The x86-64 guest kernel has the options of `kernel.fragment` and `kernel-x86_64.fragment`: virtio-mmio with the devices of the command line, no PCI, no ACPI, the MP table, the paravirtual clock of KVM, the 8250 console, LZ4, 9P, and dm-verity with `dm-mod.create=` for the signed images of ztcl#312. The x86-64 job of `vm-guest.yml` builds it (the artifact `vm-guest-x86_64`: a 2.6 MB bzImage and a 14 MB `vmlinux`) and runs `tools/vm-guest/run-kvm.tcl` with the agent of the spike.
 
 ### Start time (Linux)
 
@@ -250,7 +250,7 @@ The Windows part runs on the Windows Hypervisor Platform (`WinHvPlatform.dll`), 
 
 ### The spike (Windows)
 
-`tools/vm-guest/whp-spike.zig` boots the x86-64 guest of `build.sh` (the artifact `vm-guest-x86_64` of the workflow VM guest) in a partition and prints its serial console until the ready line of the init of the guest.
+`tools/vm-guest/whp-spike.zig` boots the x86-64 guest of `build.tcl` (the artifact `vm-guest-x86_64` of the workflow VM guest) in a partition and prints its serial console until the ready line of the init of the guest.
 
 ```sh
 zig build-exe -OReleaseSafe tools/vm-guest/whp-spike.zig
@@ -281,7 +281,7 @@ whp-spike out/bzImage out/busybox tools/vm-guest/init 256
 
 ## Tests
 
-The manual check on Windows. GitHub's Windows runners have no nested virtualization, so no CI job boots a guest of the Windows Hypervisor Platform. Before a change to `src/whp.zig`, `src/microvm.zig` (the Windows part), `src/vm/`, `src/vmpty.zig`, or `src/vmexec.zig` is done, run these on a Windows host with the hypervisor, in a folder with `bzImage` (a kernel with virtio-net) and `agent.cpio` (the initramfs of `pack.sh` with the agent of the tree):
+The manual check on Windows. GitHub's Windows runners have no nested virtualization, so no CI job boots a guest of the Windows Hypervisor Platform. Before a change to `src/whp.zig`, `src/microvm.zig` (the Windows part), `src/vm/`, `src/vmpty.zig`, or `src/vmexec.zig` is done, run these on a Windows host with the hypervisor, in a folder with `bzImage` (a kernel with virtio-net) and `agent.cpio` (the initramfs of `pack.tcl` with the agent of the tree):
 
 ```sh
 ztcl --allow vm,socket,file,channels,clock,event,exec tools/vm-guest/test-kvm-pty.tcl
@@ -293,7 +293,7 @@ ztcl --allow vm,socket,file,channels,clock,event,exec --exec-timeout 20000 tools
 
 - A unit test of `vz.zig` that makes and checks a configuration. It runs on each macOS host and needs no entitlement for the parts before `validateWithError:`.
 - A boot test that runs the spike checks (ready line, vsock echo, a file in a share) on a Mac with the hypervisor. GitHub's macOS runners are VMs themselves, so a guest there needs nested virtualization from the host of the runner. The test asks `VZVirtualMachine.isSupported` and skips when it is false. Step 2 finds out with a run on the runners.
-- On Linux, `tools/vm-guest/test-kvm.sh` runs the boot test (vsock echo, a stop and a new start, 2 CPUs, a disk, the entropy device, the console, a warm start) and the times, with the bzImage and with the `vmlinux`. It skips with the reason when the host has no access to `/dev/kvm` or `/dev/vhost-vsock`. The x86-64 job of `vm-guest.yml` opens `/dev/kvm` to the runner user with a udev rule and loads `vhost_vsock`.
+- On Linux, `tools/vm-guest/run-kvm.tcl` runs the boot test (vsock echo, a stop and a new start, 2 CPUs, a disk, the entropy device, the console, a warm start) and the times, with the bzImage and with the `vmlinux`. It skips with the reason when the host has no access to `/dev/kvm` or `/dev/vhost-vsock`. The x86-64 job of `vm-guest.yml` opens `/dev/kvm` to the runner user with a udev rule and loads `vhost_vsock`.
 - The same job runs the test again with the kernel of beetlebugorg/ztcl-guest-kernel: the artifact `guest-kernel-x86_64` (ID 15192425798, of run 45986928353, with virtio-net), checked by its SHA-256. GitHub deletes this artifact on 2027-02-25. Before that date, the kernel must move to durable storage, such as a release asset of beetlebugorg/ztcl-guest-kernel, and `vm-guest.yml` must download it from there. A release needs the yes of the owner. After the artifact is gone, the job prints a warning and skips this test.
 
 ## Steps

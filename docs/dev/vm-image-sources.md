@@ -10,7 +10,7 @@ The release page of each image has, next to the files of the image:
 2. The license texts: the `COPYING` and `LICENSES/` of the kernel, the `LICENSE` of BusyBox, and the license files of the packages, which are also on the tools disk in `/usr/share/licenses`.
 3. A section "Source code and licenses of the parts" with the version, the URL, and the hash of each source, and the commit of ztcl that built the image.
 
-`tools/vm-guest/release-sources.sh` does these steps for each image, in the job `publish` of `vm-image-release.yml`; each download must match its pin, or the release stops. A release without them is not complete.
+`tools/vm-guest/release-sources.tcl` does these steps for each image, in the job `publish` of `vm-image-release.yml`; each download must match its pin, or the release stops. A release without them is not complete.
 
 ## vm-image-v1
 
@@ -18,8 +18,8 @@ From the build files of the commit that built it:
 
 | Part | Version and source | SHA-256 of the source |
 |---|---|---|
-| Build | Run [46039118456](https://github.com/beetlebugorg/ztcl/actions/runs/46039118456) of `vm-image-release.yml` (tag push), commit `3a4bdd1d6b748e2ccea09accf6b8f2bdb12549cf`, `ubuntu-24.04` runners. It calls `vm-guest.yml`: `build.sh`, `pack.sh`, `image.sh`, and `manifest.sh` of that commit. | |
-| Kernel (both architectures) | Linux 7.3.6 of `beetlebugorg/ztcl-guest-kernel`, commit `fc4ec87`, run 46020516028 of its main: `linux-7.3.6.tar.xz` with 5 patches and the configuration fragments of that repository. `vm-guest.yml` puts it in the place of the kernel of `build.sh` (step "Take the kernel of ztcl-guest-kernel"). | `8183d475…5723` (its `build.sh`) |
+| Build | Run [46039118456](https://github.com/beetlebugorg/ztcl/actions/runs/46039118456) of `vm-image-release.yml` (tag push), commit `3a4bdd1d6b748e2ccea09accf6b8f2bdb12549cf`, `ubuntu-24.04` runners. It calls `vm-guest.yml`: `build.tcl`, `pack.tcl`, `image.tcl`, and `manifest.tcl` of that commit. | |
+| Kernel (both architectures) | Linux 7.3.6 of `beetlebugorg/ztcl-guest-kernel`, commit `fc4ec87`, run 46020516028 of its main: `linux-7.3.6.tar.xz` with 5 patches and the configuration fragments of that repository. `vm-guest.yml` puts it in the place of the kernel of `build.tcl` (step "Take the kernel of ztcl-guest-kernel"). | `8183d475…5723` (its `build.tcl`) |
 | BusyBox | 1.37.0, `https://busybox.net/downloads/busybox-1.37.0.tar.bz2`. `make defconfig`, then `TC` off, `STATIC` on, `SHA1_HWACCEL` and `SHA256_HWACCEL` off. Static, with the C library of the runner (glibc, LGPL-2.1-or-later). | `3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4` |
 | Agent | `tools/vm-guest/agent.zig` of that commit, BSD-2-Clause. | |
 
