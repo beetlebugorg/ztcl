@@ -77,7 +77,7 @@ check typeset docs {
     sh [shellQuote $z] --allow channels,file --tclsh examples/typeset/compare.tcl $d/compare.pdf
     step "the book"
     sh [shellQuote $z] --allow channels,file,exec --exec-allow sh --tclsh book/build.tcl [shellQuote $z] $d/book.pdf
-    sh -cases python3 -I tools/pdf-check.py {*}[lsort [glob $d/*.pdf]]
+    sh -cases [shellQuote $z] --allow file,channels,exec --tclsh tools/pdf-check.tcl {*}[lsort [glob $d/*.pdf]]
     foreach f [lsort [glob $d/*.pdf]] {artifact $f [file tail $f]}
     metric book-size [expr {[file size $d/book.pdf] / 1024}] KiB
     set wide 0

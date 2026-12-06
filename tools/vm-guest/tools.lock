@@ -1,4 +1,4 @@
-# The packages of the tools disk (tools/vm-guest/tools-lock.py made it).
+# The packages of the tools disk (tools/vm-guest/tools-lock.tcl made it).
 # pkg ARCH NAME VERSION LICENSE ORIGIN APORTS-COMMIT SHA256, and doc for
 # the package of the license files of an origin; root for a package of
 # the root disk.

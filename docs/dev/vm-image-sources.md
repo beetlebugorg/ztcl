@@ -6,7 +6,7 @@ A release of the guest image of `ztcl::vm` (`vm-image-vN`) is a set of programs 
 
 The release page of each image has, next to the files of the image:
 
-1. The source of each program in the image, exactly as it was built: the archives of the kernel and of BusyBox, the patches and the configuration, and for the tools disk the `APKBUILD` and the source files of each package (`tools-sources.py`). Each file is checked against the hash that the build pinned.
+1. The source of each program in the image, exactly as it was built: the archives of the kernel and of BusyBox, the patches and the configuration, and for the tools disk the `APKBUILD` and the source files of each package (`tools-sources.tcl`). Each file is checked against the hash that the build pinned.
 2. The license texts: the `COPYING` and `LICENSES/` of the kernel, the `LICENSE` of BusyBox, and the license files of the packages, which are also on the tools disk in `/usr/share/licenses`.
 3. A section "Source code and licenses of the parts" with the version, the URL, and the hash of each source, and the commit of ztcl that built the image.
 

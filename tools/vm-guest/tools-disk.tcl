@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Makes the tools disk of the guest image and the BusyBox of its root, from
-# the Alpine packages of tools.lock (tools-lock.py makes it), on Linux with
+# the Alpine packages of tools.lock (tools-lock.tcl makes it), on Linux with
 # curl, GNU tar, squashfs-tools, and cryptsetup (veritysetup):
 #
 #   ARCH=arm64 tclsh tools/vm-guest/tools-disk.tcl
@@ -13,7 +13,7 @@
 #   out/busybox        BusyBox of the package busybox-static (musl, static)
 #
 # The disk has the license files of the packages in /usr/share/licenses
-# (from the source of each origin: tools-sources.py --licenses, since the
+# (from the source of each origin: tools-sources.tcl --licenses, since the
 # packages of Alpine have none) and the list of the packages in
 # /usr/share/ztcl-tools/PACKAGES. The guest mounts the disk read-only through
 # dm-verity at /dev/dm-1; the root hash goes on the command line of the
@@ -73,7 +73,7 @@ if {![present $root/usr/bin/cut]} {vmg::die "no applet links of BusyBox"}
 # mounts over: a share of the program and of the project, /proc, /dev, and
 # tmpfs for /tmp, /root, and /run.
 file mkdir $root/usr/share/licenses $root/usr/share/ztcl-tools
-vmg::must python3 -I $here/tools-sources.py --licenses $root/usr/share/licenses $work/sources
+vmg::must [info nameofexecutable] $here/tools-sources.tcl --licenses $root/usr/share/licenses $work/sources
 file delete -force $work/sources
 set text "# The packages of this disk: Alpine $branch, $a. The source of each is
 # aports at its commit (main/ORIGIN) and the files of its APKBUILD; the

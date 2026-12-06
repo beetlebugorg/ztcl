@@ -115,8 +115,8 @@ ztcl::pdf outline $doc "Limits" 1 $page 700           ;# a bookmark
 
 ## Check a file
 
-`tools/pdf-check.py` checks the structure of a PDF file from `ztcl::pdf`: the cross-reference table, each stream, the page tree, and each embedded font. It also runs `qpdf --check` when `qpdf` is on the `PATH`. CI runs it on each example and on the book.
+`tools/pdf-check.tcl` checks the structure of a PDF file from `ztcl::pdf`: the cross-reference table, each stream, the page tree, and each embedded font. It also runs `qpdf --check` when `qpdf` is on the `PATH`. CI runs it on each example and on the book.
 
 ```sh
-python3 -I tools/pdf-check.py invoice.pdf
+zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/pdf-check.tcl invoice.pdf
 ```

@@ -9,7 +9,7 @@
 #   OUT/linux-VERSION.tar.xz           the kernel archive (pinned SHA-256)
 #   OUT/linux-VERSION-COPYING, -GPL-2.0, -Linux-syscall-note
 #   OUT/ztcl-guest-kernel-COMMIT.tar.gz  its patches and configuration
-#   OUT/tools-sources.tar.gz           tools-sources.py: the APKBUILD and
+#   OUT/tools-sources.tar.gz           tools-sources.tcl: the APKBUILD and
 #                                      the source files of each package of
 #                                      the tools disk and of BusyBox
 #   OUT/sources.md                     the section "Source code and
@@ -44,7 +44,7 @@ exec cp $work/linux-$kernel/LICENSES/exceptions/Linux-syscall-note $out/linux-$k
 set gk ztcl-guest-kernel-[string range $gkCommit 0 6].tar.gz
 vmg::must curl -fsSL --retry 3 -o $out/$gk https://github.com/beetlebugorg/ztcl-guest-kernel/archive/$gkCommit.tar.gz
 # The packages of Alpine, as one archive with fixed times and owners.
-vmg::must python3 -I $here/tools-sources.py $work/tools-sources
+vmg::must [info nameofexecutable] $here/tools-sources.tcl $work/tools-sources
 exec tar -C $work --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - tools-sources | gzip -n > $out/tools-sources.tar.gz
 set branch [vmg::branch $here/tools.lock]
 set sha [vmg::env GITHUB_SHA local]
