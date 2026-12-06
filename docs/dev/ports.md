@@ -96,4 +96,4 @@ zig build && zig build suite-runner
 tools/suite.sh -r zig-out/bin/ztcl-suite coroutine.test event.test timer.test socket.test exec.test fCmd.test
 ```
 
-`tools/fetch-tcl.sh` downloads the Tcl 8.6.16 tests. The suite script is POSIX sh. On Windows, run it from Git Bash.
+`tools/fetch-tcl.tcl` downloads the Tcl 8.6.16 tests. The suite script is POSIX sh. On Windows, run it from Git Bash.

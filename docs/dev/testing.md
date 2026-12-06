@@ -14,7 +14,7 @@ zig build test
 
 ## The Tcl suite
 
-The test files of the Tcl source measure compatibility. The repository has no copy of them. `tools/fetch-tcl.sh` downloads a release into the ignored folder `.tcl-src/`.
+The test files of the Tcl source measure compatibility. The repository has no copy of them. `tools/fetch-tcl.tcl` downloads a release into the ignored folder `.tcl-src/`.
 
 ```sh
 zig build

@@ -27,7 +27,7 @@ namespace eval dev::check {
                 tests/site.sh}
     area suite -ci suite \
         -roots [list $runner tools/suite_cmds.zig] \
-        -globs {tools/dev/suite.tcl tools/tcltest*.tcl tools/fetch-tcl.sh tests/tcl/**}
+        -globs {tools/dev/suite.tcl tools/tcltest*.tcl tools/fetch-tcl.tcl tests/tcl/**}
     area jit -ci {jit native} \
         -roots [list $runner src/jit.zig tools/jit-fuzz.zig] \
         -globs {src/jit/** src/vm.zig tests/jit/** tools/jit-* tools/aot-*}

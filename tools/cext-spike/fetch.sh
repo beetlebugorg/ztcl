@@ -2,7 +2,7 @@
 # Downloads the SQLite 3.54.1 sources into $SPIKE (default
 # ~/.cache/cext-spike), checks the SHA3-256 hash, and makes the Tcl
 # binding in one file, $SPIKE/bld/tclsqlite3.c. Also fetches the Tcl
-# 8.6.16 sources with tools/fetch-tcl.sh. The sources are data for the
+# 8.6.16 sources with tools/fetch-tcl.tcl. The sources are data for the
 # spike of docs/dev/cext-tasks/ and are not part of ztcl.
 # SPDX-License-Identifier: BSD-2-Clause
 set -eu
@@ -10,7 +10,7 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SPIKE=${SPIKE:-$HOME/.cache/cext-spike}
 sum=877c6f4996ce7adb368686bce21638de9e3d91534832ad3d9d119037d1bc22ad
 mkdir -p "$SPIKE/src" "$SPIKE/bld"
-"$here/../fetch-tcl.sh" core-8-6-16 >/dev/null
+"$here/../../zig-out/bin/ztcl" --allow file,channels,exec --tclsh "$here/../fetch-tcl.tcl" core-8-6-16 >/dev/null
 cd "$SPIKE/src"
 if [ ! -d sqlite-src-3540100 ]; then
   curl -sSfL -o sqlite.zip https://sqlite.org/2026/sqlite-src-3540100.zip

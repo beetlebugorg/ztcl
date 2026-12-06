@@ -210,7 +210,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     })) })).step);
-    // The Wycheproof sets of the TLS primitives, from tools/fetch-wycheproof.sh.
+    // The Wycheproof sets of the TLS primitives, from tools/fetch-wycheproof.tcl.
     const wp = b.addRunArtifact(b.addExecutable(.{ .name = "tls-wycheproof", .root_module = withCrypto(b, b.createModule(.{
         .root_source_file = b.path("src/tls/wycheproof.zig"),
         .target = target,
@@ -218,7 +218,7 @@ pub fn build(b: *std.Build) void {
     })) }));
     wp.addPassthruArgs();
     b.step("tls-wycheproof", "Run the Wycheproof sets of the TLS primitives: zig build tls-wycheproof -- DIR").dependOn(&wp.step);
-    // The x509-limbo cases of the chain checks, from tools/fetch-x509-limbo.sh.
+    // The x509-limbo cases of the chain checks, from tools/fetch-x509-limbo.tcl.
     const limbo = b.addRunArtifact(b.addExecutable(.{ .name = "tls-x509-test", .root_module = withCrypto(b, b.createModule(.{
         .root_source_file = b.path("src/tls/limbo.zig"),
         .target = target,

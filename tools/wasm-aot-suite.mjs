@@ -16,7 +16,7 @@
 // or is skipped in both runs.
 //
 // `--tests` is a folder of test files. The default is the tests folder
-// of tools/fetch-tcl.sh core-8-6-16. `-a` runs each .test file of the
+// of tools/fetch-tcl.tcl core-8-6-16. `-a` runs each .test file of the
 // folder. With no file and no -a, it runs the 37 core files of
 // ./dev suite run. `-out` writes one line for each file:
 // `file<TAB>pass<TAB>fail<TAB>skip<TAB>same<TAB>found<TAB>missed`.
@@ -44,7 +44,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === "-o") log = args[++i];
   else files.push(a);
 }
-if (!tests) tests = execFileSync(path.join(here, "fetch-tcl.sh"), ["core-8-6-16"], { encoding: "utf8" }).trim() + "/tests";
+if (!tests) tests = execFileSync("zig-out/bin/ztcl", ["--allow", "file,channels,exec", "--tclsh", path.join(here, "fetch-tcl.tcl"), "core-8-6-16"], { encoding: "utf8" }).trim() + "/tests";
 if (all) files = fs.readdirSync(tests).filter((f) => f.endsWith(".test")).sort();
 if (files.length === 0) {
   files = "set incr if while for foreach proc uplevel upvar expr list lindex llength lrange linsert lreplace lsearch join split concat append string format switch eval parse lmap apply rename error lset namespace regexp binary info dict scan".split(" ").map((f) => f + ".test");

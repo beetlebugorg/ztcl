@@ -27,7 +27,7 @@ check dns-fuzz core {
 # The crypto of TLS passes the Wycheproof vectors.
 check tls-wycheproof core {
     step "fetch the vectors"
-    set dir [string trim [sh tools/fetch-wycheproof.sh]]
+    set dir [string trim [sh [shellQuote [info nameofexecutable]] tools/fetch-wycheproof.tcl]]
     set dir [lindex [split $dir \n] end]
     step "run the vectors"
     vectors [zig build tls-wycheproof -Doptimize=ReleaseSafe -- $dir]
@@ -37,7 +37,7 @@ check tls-wycheproof core {
 # input with no crash.
 check tls-x509 core {
     step "fetch the limbo"
-    set dir [lindex [split [string trim [sh tools/fetch-x509-limbo.sh]] \n] end]
+    set dir [lindex [split [string trim [sh [shellQuote [info nameofexecutable]] tools/fetch-x509-limbo.tcl]] \n] end]
     step "run the limbo"
     vectors [zig build tls-x509-test -Doptimize=ReleaseSafe -- $dir]
     step "fuzz"

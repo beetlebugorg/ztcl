@@ -62,7 +62,7 @@ adb push out/x86_64/bin/ztcl-suite /data/local/tmp/s/zig-out/bin/
 adb shell 'cd /data/local/tmp/s && ln -sf ztcl-suite zig-out/bin/tclsh && TMPDIR=/data/local/tmp zig-out/bin/tclsh tools/dev.tcl suite run -runner zig-out/bin/ztcl-suite -tests tcl/tests'
 ```
 
-`tools/fetch-tcl.sh` downloads the Tcl sources into `.tcl-src/`. Android has `timeout` and `mktemp` in toybox, so `./dev suite run` runs there.
+`tools/fetch-tcl.tcl` downloads the Tcl sources into `.tcl-src/`. Android has `timeout` and `mktemp` in toybox, so `./dev suite run` runs there.
 
 ## Pages of 16 KiB on x86-64
 

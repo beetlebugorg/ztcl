@@ -1,34 +1,21 @@
-#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+#
 # Downloads the Wycheproof test sets of the TLS primitives and checks the
 # SHA-256 of each file. Prints the folder.
 #
-#   tools/fetch-wycheproof.sh [DIR]      (the default is zig-out/wycheproof)
-#   zig build tls-wycheproof -- "$(tools/fetch-wycheproof.sh)"
+#   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch-wycheproof.tcl [DIR]
+#   zig build tls-wycheproof -- "$(zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch-wycheproof.tcl)"
 #
-# The files are from a fixed commit of github.com/C2SP/wycheproof
-# (Apache-2.0). The repository has no copy of them.
-# SPDX-License-Identifier: BSD-2-Clause
-# sumok FILE SUM: true when the SHA-256 of FILE is SUM. macOS has
-# shasum and no sha256sum, and its sha256sum has no --status.
-sumok() {
-    [ -f "$1" ] || return 1
-    got=$( { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -d' ' -f1)
-    [ "$got" = "$2" ]
-}
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-dir=${1:-$here/../zig-out/wycheproof}
-mkdir -p "$dir" || exit 1
-dir=$(CDPATH= cd -- "$dir" && pwd)
-src=https://raw.githubusercontent.com/C2SP/wycheproof/65ca494727a52944c204441c860b039e6786b99b/testvectors_v1
-while read -r name sum; do
-    f=$dir/$name
-    if sumok "$f" "$sum"; then continue; fi
-    curl -sSfL --retry 3 -o "$f.part" "$src/$name" || { echo "cannot fetch $name" >&2; exit 1; }
-    if ! sumok "$f.part" "$sum"; then
-        echo "the SHA-256 of $name does not match" >&2; rm -f "$f.part"; exit 1
-    fi
-    mv "$f.part" "$f"
-done <<EOT
+# The default folder is zig-out/wycheproof. The files are from a fixed
+# commit of github.com/C2SP/wycheproof (Apache-2.0). The repository has
+# no copy of them.
+
+source [file join [file dirname [file normalize [info script]]] lib fetch.tcl]
+set dir [expr {$argc > 0 ? [lindex $argv 0] : [file join [fetch::root [info script]] zig-out wycheproof]}]
+file mkdir $dir
+set dir [file normalize $dir]
+set src https://raw.githubusercontent.com/C2SP/wycheproof/65ca494727a52944c204441c860b039e6786b99b/testvectors_v1
+foreach {name sum} {
 aes_gcm_test.json 985e5ecc172e181eaf49e89508b9470dcf478002eb7e8559c707eb42dc97dfe7
 chacha20_poly1305_test.json fe61d25f90e1bde4461d00eafe61049e5f29bd999f36b766df9cda90906ad53d
 ecdh_secp256r1_ecpoint_test.json 648f16d077caf2400d02331ca51f44744c72c799830c8d0595d0b18b6dd9f886
@@ -49,5 +36,18 @@ rsa_signature_2048_sha384_test.json c571c105d261c0ff588a2888a529f152563fb3b77894
 rsa_signature_3072_sha256_test.json 0f5f18cabfaad3e2792e82f7e9882f8999049b456714de924b8a5e202f61ca43
 rsa_signature_4096_sha512_test.json 9d6e67b1eb0d7040db411835238efd20e9302399a258bdff82de3f38e0f2855a
 x25519_test.json 35c3f5231cf25cc640b524d403461deee9e49441d5d915a3a25b2c8ff5adbe7d
-EOT
-echo "$dir"
+} {
+    set f [file join $dir $name]
+    if {[fetch::sumok $f $sum]} continue
+    if {[catch {fetch::download $src/$name $f.part}]} {
+        puts stderr "cannot fetch $name"
+        exit 1
+    }
+    if {![fetch::sumok $f.part $sum]} {
+        puts stderr "the SHA-256 of $name does not match"
+        file delete $f.part
+        exit 1
+    }
+    file rename -force $f.part $f
+}
+puts $dir
