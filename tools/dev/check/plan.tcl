@@ -27,6 +27,7 @@ namespace eval dev::check {
     variable configs {
         debug    {}
         dtest    {}
+        prt      {}
         web      {}
         rt       {}
         safe     -Doptimize=ReleaseSafe
@@ -54,12 +55,16 @@ namespace eval dev::check {
     # job, one `zig build` after the other, with one Zig cache. A group
     # shares the work of a config with the next one (the tools of the
     # build, the packages, and the code of the same mode), and each build
-    # job has a fixed cost: the checkout, Zig, and the upload. On macOS
-    # each config is in one group.
+    # job has a fixed cost: the checkout, Zig, and the upload. A long
+    # compile has a group of its own, so that the jobs that do not use it
+    # do not wait for it: the runner of the Tcl suite (safe), the release
+    # runner (fast), the runtime of point procs (prt: two ReleaseFast
+    # programs), and the runners with the AOT region and C packages. On
+    # macOS each config is in one group.
     variable groups {
-        debug native  aot native  cext native
+        debug native  aot aot  cext cext  prt point
         dtest utest  gc gc  nojit nojit
-        safe release  fast release
+        safe safe  fast fast
         web wasm  cwasm cwasm  wasi wasi  sync wasi  callback wasi
         rt rt
     }
@@ -67,7 +72,7 @@ namespace eval dev::check {
     # starts when the groups that it needs are built. The unit tests of
     # the three builds compile in their own jobs, at the same time as the
     # runner. dtest is the debug build with only the unit tests.
-    variable linuxGroups {native utest gc nojit release wasm cwasm wasi rt}
+    variable linuxGroups {native utest gc nojit safe fast point aot cext wasm cwasm wasi rt}
     # job -> {key -> builds}, in the order of ci.yml. A fuzzer runs only
     # in the full run of each night, so its build has the key full.
     variable jobs [dict create]
@@ -111,7 +116,7 @@ namespace eval dev::check {
     job suite          {suite {linux safe install}} {{Tcl 8.6.16 suite}}
     job wasm           {wasm {linux web {wasm wasm-shell wasm-host enclave-core wasm-threads} linux debug install}} {WebAssembly}
     job wasm-aot       {wasm_compile {linux debug install linux web {wasm wasm-aot}} full {linux debug jit-fuzz}} {{WebAssembly, compiled procs}}
-    job wasm-point     {wasm_compile {linux debug {install point-rt} linux web wasm-simd} full {linux debug point-wasm-fuzz}} {{WebAssembly, point procs}}
+    job wasm-point     {wasm_compile {linux debug install linux prt point-rt linux web wasm-simd} full {linux debug point-wasm-fuzz}} {{WebAssembly, point procs}}
     job wasm-point-macos {wasm_compile {macos debug {install point-rt} macos web wasm-simd} full {macos debug point-wasm-fuzz}} {{WebAssembly, point procs (macOS)}}
     job wasi           {wasi {linux wasi install linux debug {install witgen} linux web {wasi-bindings wasi-component}
                               linux sync wasi-spike linux callback wasi-spike}} {WASI}

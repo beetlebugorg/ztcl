@@ -83,7 +83,11 @@ jobs:
       bl_utest: ${{ steps.p.outputs.bl_utest }}
       bl_gc: ${{ steps.p.outputs.bl_gc }}
       bl_nojit: ${{ steps.p.outputs.bl_nojit }}
-      bl_release: ${{ steps.p.outputs.bl_release }}
+      bl_safe: ${{ steps.p.outputs.bl_safe }}
+      bl_fast: ${{ steps.p.outputs.bl_fast }}
+      bl_point: ${{ steps.p.outputs.bl_point }}
+      bl_aot: ${{ steps.p.outputs.bl_aot }}
+      bl_cext: ${{ steps.p.outputs.bl_cext }}
       bl_wasm: ${{ steps.p.outputs.bl_wasm }}
       bl_cwasm: ${{ steps.p.outputs.bl_cwasm }}
       bl_wasi: ${{ steps.p.outputs.bl_wasi }}
@@ -154,8 +158,7 @@ jobs:
           ./dev check plan -base "$base" $main -github "$GITHUB_OUTPUT"
 
   # The build of Linux x64: one job for each group of configs of the plan,
-  # such as native (the Debug builds) or release (ReleaseSafe and
-  # ReleaseFast). Each group is a job of its own, with the steps of
+  # such as native (the Debug builds) or safe (ReleaseSafe). Each group is a job of its own, with the steps of
   # build-linux-native, so that a later job starts when the groups that it
   # needs are built (needs: only those jobs). It compiles the steps of the plan with the step
   # compile of build.zig, which runs no test, and uploads its Zig cache.
@@ -271,14 +274,54 @@ jobs:
       ARGS: ${{ needs.plan.outputs.bl_nojit }}
     steps: *build-linux-steps
 
-  build-linux-release:
-    name: Build (Linux, release)
+  build-linux-safe:
+    name: Build (Linux, safe)
     needs: plan
-    if: needs.plan.outputs.bl_release != ''
+    if: needs.plan.outputs.bl_safe != ''
     runs-on: ubuntu-latest
     env:
-      GROUP: release
-      ARGS: ${{ needs.plan.outputs.bl_release }}
+      GROUP: safe
+      ARGS: ${{ needs.plan.outputs.bl_safe }}
+    steps: *build-linux-steps
+
+  build-linux-fast:
+    name: Build (Linux, fast)
+    needs: plan
+    if: needs.plan.outputs.bl_fast != ''
+    runs-on: ubuntu-latest
+    env:
+      GROUP: fast
+      ARGS: ${{ needs.plan.outputs.bl_fast }}
+    steps: *build-linux-steps
+
+  build-linux-point:
+    name: Build (Linux, point)
+    needs: plan
+    if: needs.plan.outputs.bl_point != ''
+    runs-on: ubuntu-latest
+    env:
+      GROUP: point
+      ARGS: ${{ needs.plan.outputs.bl_point }}
+    steps: *build-linux-steps
+
+  build-linux-aot:
+    name: Build (Linux, aot)
+    needs: plan
+    if: needs.plan.outputs.bl_aot != ''
+    runs-on: ubuntu-latest
+    env:
+      GROUP: aot
+      ARGS: ${{ needs.plan.outputs.bl_aot }}
+    steps: *build-linux-steps
+
+  build-linux-cext:
+    name: Build (Linux, cext)
+    needs: plan
+    if: needs.plan.outputs.bl_cext != ''
+    runs-on: ubuntu-latest
+    env:
+      GROUP: cext
+      ARGS: ${{ needs.plan.outputs.bl_cext }}
     steps: *build-linux-steps
 
   build-linux-wasm:
@@ -503,7 +546,7 @@ jobs:
 
   cli:
     name: Runner checks (ubuntu-latest)
-    needs: [plan, build-linux-native]
+    needs: [plan, build-linux-native, build-linux-aot]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.test == 'true' || needs.plan.outputs.markdown == 'true') }}
     runs-on: ubuntu-latest
     steps:
@@ -592,7 +635,7 @@ jobs:
 
   fuzz:
     name: Fuzzers and TLS (ubuntu-latest)
-    needs: [plan, build-linux-native, build-linux-release]
+    needs: [plan, build-linux-native, build-linux-safe]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.full == 'true' || needs.plan.outputs.tls == 'true') }}
     runs-on: ubuntu-latest
     steps:
@@ -834,7 +877,7 @@ jobs:
 
   cext:
     name: C packages (Linux)
-    needs: [plan, build-linux-native]
+    needs: [plan, build-linux-cext]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.cext == 'true') }}
     runs-on: ubuntu-latest
     steps:
@@ -1206,7 +1249,7 @@ jobs:
 
   suite:
     name: Tcl 8.6.16 suite
-    needs: [plan, build-linux-release]
+    needs: [plan, build-linux-safe]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.suite == 'true') }}
     runs-on: ubuntu-latest
     steps:
@@ -1314,7 +1357,7 @@ jobs:
 
   wasm-point:
     name: WebAssembly, point procs
-    needs: [plan, build-linux-native, build-linux-wasm]
+    needs: [plan, build-linux-native, build-linux-point, build-linux-wasm]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.wasm_compile == 'true') }}
     runs-on: ubuntu-latest
     steps:
@@ -1432,7 +1475,7 @@ jobs:
 
   size-cliffs:
     name: Size cliffs
-    needs: [plan, build-linux-release, build-linux-native]
+    needs: [plan, build-linux-fast, build-linux-native]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     steps:
@@ -1525,7 +1568,7 @@ jobs:
 
   suite-full:
     name: Tcl 8.6.16 suite, all files
-    needs: [plan, build-linux-release, build-linux-native]
+    needs: [plan, build-linux-safe, build-linux-native]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     steps:
@@ -1563,7 +1606,7 @@ jobs:
 
   suite-9:
     name: Tcl 9.1.0 suite
-    needs: [plan, build-linux-native, build-linux-release]
+    needs: [plan, build-linux-native, build-linux-safe]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     steps:
@@ -1697,7 +1740,7 @@ jobs:
   report:
     name: Report the state of main
     if: ${{ !cancelled() }} && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
-    needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-release, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples, test-full, build-native-full]
+    needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples, test-full, build-native-full]
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -1744,7 +1787,7 @@ jobs:
   linux-ok:
     name: Linux ok
     if: ${{ !cancelled() }}
-    needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-release, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, check-targets, test, cli, fuzz, sqlite, cext, cext-wasm, build-native, android, jit-arm64-linux, suite, wasm, wasm-aot, wasm-point, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples]
+    needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, check-targets, test, cli, fuzz, sqlite, cext, cext-wasm, build-native, android, jit-arm64-linux, suite, wasm, wasm-aot, wasm-point, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples]
     runs-on: ubuntu-latest
     steps:
       - name: Check the results of the jobs
@@ -1762,7 +1805,7 @@ jobs:
   run-time:
     name: Runner time
     if: ${{ !cancelled() }}
-    needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-release, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples, test-full, build-native-full, linux-ok]
+    needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples, test-full, build-native-full, linux-ok]
     runs-on: ubuntu-latest
     steps:
       - name: Write the runner time of the run
