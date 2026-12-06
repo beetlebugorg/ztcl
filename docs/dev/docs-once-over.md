@@ -10,7 +10,7 @@ This file is the plan and the state of the once-over. It is not on the site.
 
 Each docs page gets the shell of the page (`docs/site/shell.js`, `ztcl-shell.wasm`), opened with the state of the page loaded, and beside it a small ztk app, the helper. The helper has entries, spinboxes, comboboxes, and check buttons for the values and the flags of one command. It shows the exact command that it builds and its result as the reader types, and a button puts the command into the shell. Examples: `string map`, `regexp` with the matches highlighted, `lsort` with its options, `clock format`, `dict` as a small table, and `expr` as a calculator.
 
-- One shared component: the shell and the helper. Each helper is a short Tcl and ztk script next to the page text, for example a `<!-- helper: NAME -->` line before a `tcl` block that `tools/build-docs.py` turns into the component.
+- One shared component: the shell and the helper. Each helper is a short Tcl and ztk script next to the page text, for example a `<!-- helper: NAME -->` line before a `tcl` block that the plugin of the site turns into the component.
 - The helper runs in ztk.wasm from beetlebug.org/ztk (the live snippet of ztk), and the shell in ztcl-shell.wasm. The button gives the command to the shell with `Shell.setLine`.
 - The mantra: text first, no part starts by itself, a static image until the runtime loads, works with no JavaScript, keyboard and screen reader friendly, no quizzes.
 
@@ -37,4 +37,4 @@ Each docs page gets the shell of the page (`docs/site/shell.js`, `ztcl-shell.was
 1. A helper for `clock format` when the page shell has a clock (see the questions file).
 2. A pass over each page for accuracy against main (#173).
 
-Resume: build with `zig build wasm wasm-threads wasm-shell` (own ZIG_LOCAL_CACHE_DIR and ZIG_GLOBAL_CACHE_DIR, memory cap), then `python3 tools/build-docs.py site && sh tests/site.sh site`. For the helpers, serve the site at `/ztcl/` and a ztk web build at `/ztk/play/`, and run `node tools/site-helper.mjs chromium URL` (see the top of that file).
+Resume: build with `zig build wasm wasm-threads wasm-shell` (own ZIG_LOCAL_CACHE_DIR and ZIG_GLOBAL_CACHE_DIR, memory cap), then `zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/site.tcl site && sh tests/site.sh site`. For the helpers, serve the site at `/ztcl/` and a ztk web build at `/ztk/play/`, and run `node tools/site-helper.mjs chromium URL` (see the top of that file).

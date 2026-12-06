@@ -2,7 +2,7 @@
 #
 # The table of the command reference (docs/reference/*.txt), in Tcl.
 #
-# This file is the Tcl form of tools/reference.py (issue 848). A tool
+# This file was the Tcl form of tools/reference.py (issue 848). A tool
 # sources it for the entries, and as a program it writes the command
 # table of the shell:
 #

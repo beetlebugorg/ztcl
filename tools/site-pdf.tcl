@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Sets the user pages of the site as one book with ztcl::typeset and
-# writes it as a PDF. tools/build-docs.py runs it at each build of the
+# writes it as a PDF. tools/site.tcl runs it at each build of the
 # site and puts the file at ztcl.pdf:
 #
 #   ztcl --allow file,channels --tclsh tools/site-pdf.tcl ROOT LIST OUT

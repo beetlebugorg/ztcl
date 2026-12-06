@@ -97,7 +97,7 @@ The issue "Command reference" is a separate job, with its own design. A lesson l
 ## The source
 
 - `docs/learn/NN-slug.md`, one file for each lesson, with `<!-- checkpoint -->` at the top and the Run links as ``[`cmd`](run:)``, with the expected result as the title of the link: ``[`cmd`](run: "result")``. A result of `error: MESSAGE` expects an error. `<!-- define -->` before a `tcl` block makes the code box of the lesson. A lesson from number 90 is in the advanced track.
-- `tools/build-docs.py` makes the pages `/ztcl/learn/NN-slug/`, the next and previous links, and the sidebar group "Learn".
+- The plugin of the site in Flight Manual (`sites/ztcl/ztcl.tcl`) makes the pages `/ztcl/learn/NN-slug/`, the next and previous links, and the sidebar group "Learn".
 - `/ztcl/learn/` is lesson 1. The old anchors of `/ztcl/learn/` (`#lists`, `#procs`) go to their lessons with a small redirect table in the page.
 
 ## Order of the work
