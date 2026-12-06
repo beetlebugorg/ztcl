@@ -90,6 +90,7 @@ jobs:
       cfg_cext_macos: ${{ steps.p.outputs.cfg_cext_macos }}
       cfg_cext_wasm: ${{ steps.p.outputs.cfg_cext_wasm }}
       cfg_build_native: ${{ steps.p.outputs.cfg_build_native }}
+      cfg_ios: ${{ steps.p.outputs.cfg_ios }}
       cfg_jit_macos: ${{ steps.p.outputs.cfg_jit_macos }}
       cfg_suite: ${{ steps.p.outputs.cfg_suite }}
       cfg_wasm: ${{ steps.p.outputs.cfg_wasm }}
@@ -829,14 +830,16 @@ jobs:
   # target, so it compiles on its own.
   ios:
     name: iOS library (macos-latest)
-    needs: plan
+    needs: [plan, build-macos]
     if: needs.plan.outputs.code == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: ./.github/actions/setup-zig
+      # The runner of the debug build runs tests/ios-sim.tcl.
+      - uses: ./.github/actions/use-build
         with:
           version: ${{ env.ZIG_VERSION }}
+          configs: ${{ needs.plan.outputs.cfg_ios }}
       - name: Build and run in the simulator
         run: |
           export DEVELOPER_DIR=$(xcode-select -p)

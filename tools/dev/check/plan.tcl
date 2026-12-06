@@ -96,7 +96,7 @@ namespace eval dev::check {
     job cext-wasm      {cext_wasm {linux debug install linux cwasm {cext-stubs wasm-host}}} {{C packages (WebAssembly)}}
     job build-native   {test {linux debug install linux rt runtimes}} {{ztcl build (ubuntu-latest)}}
     job android        {test {}} {{Android cross-build (Linux)}}
-    job ios            {code {}} {{iOS library (macos-latest)}}
+    job ios            {code {macos debug install}} {{iOS library (macos-latest)}}
     job jit-macos      {full {macos safe {install suite-runner jit-probe} macos debug jit-fuzz}} {{JIT (macos-latest)}}
     job jit-arm64-linux {native {}} {{JIT (ubuntu-24.04-arm)}}
     job suite          {suite {linux safe install}} {{Tcl 8.6.16 suite}}
