@@ -400,6 +400,10 @@ proc ::safe::AliasExeName {child} {
 }
 
 proc ::safe::AliasEncoding {child args} {
+    # The alias has its own usage, as in the Safe Base of Tcl 8.6.
+    if {[llength $args] == 0} {
+        return -code error "wrong # args: should be \"encoding option ?arg ...?\""
+    }
     if {[llength $args] >= 2 &&
             [string length [lindex $args 0]] >= 1 &&
             [string equal -length [string length [lindex $args 0]] [lindex $args 0] system]} {

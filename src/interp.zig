@@ -4216,7 +4216,7 @@ pub const Interp = struct {
         }
         if (cell.v == .traced) return trace.write(it, cell, name, idx, v);
         if (cell.v == .elem) {
-            if (idx != null) return it.fail("can't set \"{s}\": variable isn't array", .{full});
+            if (idx != null) return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", name }, "can't set \"{s}\": variable isn't array", .{full});
             return it.writeElemLink(cell.v.elem, v, name);
         }
         if (idx) |i| {
@@ -4226,7 +4226,7 @@ pub const Interp = struct {
                     cell.v = .{ .arr = m };
                 },
                 .arr => {},
-                else => return it.fail("can't set \"{s}\": variable isn't array", .{full}),
+                else => return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", name }, "can't set \"{s}\": variable isn't array", .{full}),
             }
             const gop = try cell.v.arr.getOrPut(it.alloc(), i);
             if (!gop.found_existing) gop.key_ptr.* = try it.alloc().dupe(u8, i);
@@ -4316,7 +4316,7 @@ pub const Interp = struct {
             const m = try newArray(it.alloc());
             cell.v = .{ .arr = m };
         }
-        if (cell.v != .arr) return it.fail("can't set \"{s}({s})\": variable isn't array", .{ e.name, e.index });
+        if (cell.v != .arr) return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", e.name }, "can't set \"{s}({s})\": variable isn't array", .{ e.name, e.index });
         const gop = try cell.v.arr.getOrPut(it.alloc(), e.index);
         if (!gop.found_existing) gop.key_ptr.* = try it.alloc().dupe(u8, e.index);
         gop.value_ptr.* = v;

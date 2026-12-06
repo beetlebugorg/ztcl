@@ -168,6 +168,10 @@ const darwin = struct {
         return c.getuid();
     }
 
+    pub fn geteuid() u32 {
+        return c.geteuid();
+    }
+
     // `std.c` links the forms with 64-bit inodes on x86-64 macOS
     // (`fstat$INODE64` and the others), which have the layout of `c.Stat`
     // and `c.dirent`. The plain names there have the old layout.

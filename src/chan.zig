@@ -861,6 +861,8 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (win_port != null and !it.fs.host) return it.failCode("POSIX EACCES {permission denied}", "couldn't open \"{s}\": permission denied", .{path});
     const fd = if (win_port) |p| try serial.openWin(it, p, m.read, m.write) else blk: {
         try fsroot.noUser(it, path);
+        // No name holds a NUL, as tclsh words it.
+        if (std.mem.indexOfScalar(u8, path, 0) != null) return it.fail("couldn't open \"{s}\": filename is invalid on this platform", .{path});
         const rel = (try fsroot.normal(it, path)) orelse return it.failCode("POSIX EACCES {permission denied}", "couldn't open \"{s}\": permission denied", .{path});
         break :blk switch (try fsroot.openRel(it, rel, m.flags, perm)) {
             .fd => |x| x,
