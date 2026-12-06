@@ -1,6 +1,6 @@
 # Targets
 
-This page lists each target of ztcl. For each target it gives what `ztcl build` makes, the JIT, the features that differ, the known limits, and how CI checks it. `tests/targets.sh` checks that the page lists each target of `zig build runtimes` and each target with a JIT.
+This page lists each target of ztcl. For each target it gives what `ztcl build` makes, the JIT, the features that differ, the known limits, and how CI checks it. The check `targets` of `./dev check` checks that the page lists each target of `zig build runtimes` and each target with a JIT.
 
 ## The native targets
 

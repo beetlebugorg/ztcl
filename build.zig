@@ -797,7 +797,7 @@ pub fn build(b: *std.Build) void {
     b.step("jit-census", "Count the loops that tier 2 can compile").dependOn(&census_run.step);
 
     // A sample disk of the writers of boot images, for the checks of the
-    // tools of the system (tests/image-writers.sh).
+    // tools of the system (the check image-writers of ./dev check).
     const image_exe = b.addExecutable(.{ .name = "image-sample", .root_module = b.createModule(.{
         .root_source_file = b.path("tools/image-sample.zig"),
         .target = target,
@@ -832,7 +832,7 @@ pub fn build(b: *std.Build) void {
 
     // ztinit, the first process of a boot image: a static program with no
     // libc for x86-64 and arm64 Linux, with the settings file and the
-    // kernel command line of src/image/ (tests/ztinit.sh).
+    // kernel command line of src/image/ (the check ztinit of ./dev check).
     const ztinit_step = b.step("ztinit", "Build ztinit, the first process of a boot image, for x86-64 and arm64 Linux");
     for ([_]std.Target.Cpu.Arch{ .x86_64, .aarch64 }) |arch| {
         const tgt = b.resolveTargetQuery(.{ .cpu_arch = arch, .os_tag = .linux, .abi = .musl });

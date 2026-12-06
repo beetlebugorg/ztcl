@@ -254,7 +254,7 @@ jobs:
         run: |
           ulimit -v 6000000
           size -A zig-out/bin/ztcl | awk '$1 == ".bss.ztcl_jit" {s = $2} END {print ".bss.ztcl_jit", s + 0; exit !(s >= 268435456)}'
-          tests/debug-jit-speed.sh zig-out/bin/ztcl
+          ./dev check run -strict debug-jit-speed
       # The AOT target of tier 1 gives the bytes of the JIT, with no address
       # of the process, on x86-64 (docs/dev/aot-tasks/, task 05).
       - name: Check the AOT code of tier 1
@@ -275,13 +275,10 @@ jobs:
           zig build -Daot-region --prefix zig-out-aot
           zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/aot-build.tcl zig-out-aot/bin/ztcl $(ls tests/jit/*.tcl | grep -v -e /depth.tcl -e /direct_call.tcl)
       # The runner with the name tclsh, tclsh9.1, or tclsh8.6 acts as tclsh.
-      - name: Check the names of tclsh
-        if: runner.os != 'Windows'
-        run: sh tests/tclsh-names.sh
       # puts stderr goes to file descriptor 2 (ztcl#1224).
-      - name: Check the standard error of the runner
+      - name: Check the names of tclsh and the standard error of the runner
         if: runner.os != 'Windows'
-        run: sh tests/stderr.sh
+        run: ./dev check run -strict tclsh-names stderr
       # The SQLite package fetched as on a clean machine: its hash in
       # build.zig.zon, and the smoke test of the module (ztcl#1247).
       - name: Build SQLite with a new package cache
@@ -293,11 +290,11 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq dosfstools mtools squashfs-tools cryptsetup-bin > /dev/null
-          tests/image-writers.sh
+          ./dev check run -strict image-writers
       # ztinit, the first process of a boot image, with a fake runtime.
       - name: Check the restart policy of ztinit
         if: runner.os == 'Linux'
-        run: tests/ztinit.sh
+        run: ./dev check run -strict ztinit
       # The examples themselves run in the job doc-examples.
       - name: Check the reference and the pages of the commands
         if: runner.os == 'Linux'
@@ -317,9 +314,7 @@ jobs:
           zig-out/bin/ztcl --allow file,channels --tclsh tools/doc-coverage.tcl
       - name: Check the PDF output of ztcl::pdf and the book
         if: runner.os == 'Linux'
-        run: |
-          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl zig-out/bin/ztcl docs/modules/typeset.md
-          tests/typeset.sh zig-out/bin/ztcl
+        run: ./dev check run -strict typeset
       - name: Run the examples of the use-case pages
         if: runner.os == 'Linux'
         run: tests/usecases.sh zig-out/bin/ztcl
@@ -333,7 +328,7 @@ jobs:
         run: zig build proc-fuzz -- --seconds 60 --seed "$(date -u +%Y%m%d)" --no-tclsh
       - name: The commands of a project
         if: runner.os == 'Linux'
-        run: tests/project.sh zig-out/bin/ztcl
+        run: ./dev check run -strict project
       - name: Run the examples of the debugging pages
         if: runner.os == 'Linux'
         run: tests/debug-examples.sh zig-out/bin/ztcl
@@ -974,7 +969,7 @@ jobs:
           echo "$PWD/$name" >> "$GITHUB_PATH"
       # The check of the async canonical ABI of WASI 0.3 (docs/dev/wasi-tasks/04-async-abi.md).
       - name: WASI 0.3 component, both lifts
-        run: sh tests/wasi-p3.sh
+        run: ./dev check run -strict wasi-p3
       # The bindings of WASI 0.3.2 (docs/dev/wasi-tasks/05-wit-bindings.md).
       # `component new` compares each core import with its WIT function.
       - name: WASI 0.3 bindings
@@ -1013,8 +1008,8 @@ jobs:
       # A string, a list, a dict, and a byte array of many megabytes, each
       # built by small steps: a cost that grows with the square of the size
       # fails the 10 s limit of each script by far.
-      - run: zig build -Doptimize=ReleaseFast -p rel
-      - run: sh tools/size-gate.sh -r rel/bin/ztcl
+      - run: zig build
+      - run: ./dev check run -strict size
 
   device-examples:
     name: Device examples
@@ -1029,7 +1024,7 @@ jobs:
       - run: rustup target add wasm32-unknown-unknown
       - run: zig build
       - name: Build and run each example
-        run: sh tests/device-examples.sh
+        run: ./dev check run -strict device-examples
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: device-examples
@@ -1062,7 +1057,7 @@ jobs:
           tar -xzf "$name.tar.gz"
           echo "$PWD/$name" >> "$GITHUB_PATH"
       - name: The spec tests of WebAssembly 2.0
-        run: sh tests/wasm-spec.sh spec
+        run: ./dev check run -strict wasm-spec
       - name: The JIT against the interpreter on random modules
         run: zig build wasm-fuzz -- -seed "$GITHUB_RUN_NUMBER" -count 300
       - name: WASI programs
@@ -1238,7 +1233,7 @@ jobs:
       # alt texts of each page, in the light and the dark theme.
       - run: node tools/site-a11y.mjs site /usr/bin/google-chrome
         timeout-minutes: 20
-      - run: sh tests/targets.sh
+      - run: ./dev check run -strict targets
 
   # The quick check of a pull request: the format, a build of the runner
   # that runs one script, and the unit tests. It restores the Zig cache of
