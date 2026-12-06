@@ -1,0 +1,1 @@
+- **`lappend` in a proc runs no read trace, as in Tcl**: Tcl compiles `lappend name value` in a proc, and the compiled form reads the variable with no read trace. ztcl ran the read trace each time. At the top level, and with more than one value, both run it.

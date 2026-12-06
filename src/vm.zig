@@ -2094,8 +2094,12 @@ noinline fn slowIncr(it: *Interp, name: []const u8, by: Value) Error!Value {
     return cmds.cmdIncr(it, &argv, null);
 }
 
-noinline fn slowLappend(it: *Interp, name: []const u8, v: Value) Error!Value {
+/// `lappend` by the general path. In a proc the read of the variable runs
+/// no read trace, as the compiled `lappend` of Tcl reads it; at the top
+/// level it runs the trace, as in Tcl.
+noinline fn slowLappend(it: *Interp, name: []const u8, v: Value, quiet: bool) Error!Value {
     const argv = [_]Value{ .{ .str = "lappend" }, .{ .str = name }, v };
+    if (quiet) return listcmd.lappendQuiet(it, &argv);
     return cmds.cmdLappend(it, &argv, null);
 }
 
@@ -3094,7 +3098,7 @@ pub inline fn opLappend(comptime named: Named, it: *Interp, f: *Frame, code: *co
         } else cell.v = .{ .val = out };
         stack[sp - 1] = out;
     } else {
-        stack[sp - 1] = try slowLappend(it, code.names[i.a], stack[sp - 1]);
+        stack[sp - 1] = try slowLappend(it, code.names[i.a], stack[sp - 1], !isNamed(named, code));
     }
 }
 
