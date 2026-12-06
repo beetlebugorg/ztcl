@@ -82,7 +82,7 @@ namespace eval dev::check {
     job test           {test {linux debug {install test run} linux gc test linux nojit test}} {{Quick check} {Test (ubuntu-latest)}}
     job cli            {test {linux debug {install image-sample ztinit} linux aot install}
                         markdown {linux debug {markdown-spec markdown-fuzz}}} {{Test (ubuntu-latest)}}
-    job fuzz           {test {linux debug proc-fuzz}
+    job fuzz           {full {linux debug proc-fuzz}
                         tls {linux safe {tls-wycheproof tls-x509-test} linux debug {install x509-fuzz tls-interop}}
                         fuzz_virtio {linux debug virtio-fuzz}
                         fuzz_dns {linux debug dns-fuzz}} {{Test (ubuntu-latest)}}
@@ -106,7 +106,7 @@ namespace eval dev::check {
     job wasm-point-macos {wasm_compile {macos debug {install point-rt point-wasm-fuzz} macos web wasm-simd}} {{WebAssembly, point procs (macOS)}}
     job wasi           {wasi {linux wasi install linux debug {install witgen} linux web {wasi-bindings wasi-component}
                               linux sync wasi-spike linux callback wasi-spike}} {WASI}
-    job size-cliffs    {test {linux fast install linux debug install}} {{Size cliffs}}
+    job size-cliffs    {full {linux fast install linux debug install}} {{Size cliffs}}
     job device-examples {wasi {linux debug install}} {{Device examples}}
     job wasm-engine    {wasm_engine {linux debug {install wasm-spec wasm-fuzz} linux web cext-stubs}} {{wasm engine}}
     job suite-full     {full {linux safe suite-runner linux debug install}} {{Tcl 8.6.16 suite, all files}}
