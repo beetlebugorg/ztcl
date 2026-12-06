@@ -129,6 +129,7 @@ pub const microvm = @import("microvm.zig");
 pub const isolate_linux = @import("isolate_linux.zig");
 pub const filecmd = @import("filecmd.zig");
 pub const sys = @import("sys.zig");
+pub const hostplatform = @import("hostplatform.zig");
 pub const thread = @import("thread.zig");
 /// The limit flags of threads for each program (ztcl#1269).
 pub const limitflags = @import("limitflags.zig");

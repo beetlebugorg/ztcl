@@ -100,9 +100,10 @@ fn asPath(o: *Obj) void {
     o.typePtr = &path_type;
 }
 
-/// The path with `~` and `~/...` in the home folder.
+/// The path with `~` and `~/...` (and `~\...` on Windows) in the home
+/// folder.
 fn tilde(a: std.mem.Allocator, p: []const u8) ![]u8 {
-    if (p.len == 0 or p[0] != '~' or (p.len > 1 and p[1] != '/')) return a.dupe(u8, p);
+    if (p.len == 0 or p[0] != '~' or (p.len > 1 and !isSep(p[1]))) return a.dupe(u8, p);
     const home = std.mem.span(c.getenv("HOME") orelse return a.dupe(u8, p));
     return std.mem.concat(a, u8, &.{ home, p[1..] });
 }
@@ -227,63 +228,112 @@ fn native(path: *Obj) ?[*:0]const u8 {
     return obj.Tcl_GetString(o);
 }
 
+/// The separators of a path: "\" is one too on Windows, as in Tcl.
+const seps: []const u8 = if (windows) "/\\" else "/";
+
+fn isSep(ch: u8) bool {
+    return std.mem.indexOfScalar(u8, seps, ch) != null;
+}
+
+/// The length of the drive of a path of Windows, such as `C:` of `C:\a`:
+/// 0 on other systems and for a path with no drive.
+fn driveLen(p: []const u8) usize {
+    if (!windows) return 0;
+    if (p.len >= 2 and std.ascii.isAlphabetic(p[0]) and p[1] == ':') return 2;
+    return 0;
+}
+
+/// The parts of `p`, as `file split` gives them: the first is `/`, or on
+/// Windows `C:/` or `C:` (a path relative to the folder of the drive).
+/// With `dot_tilde`, as in `file split`, a part after the first that
+/// starts with ~ gets ./ before it.
+fn splitParts(a: std.mem.Allocator, p: []const u8, dot_tilde: bool) error{OutOfMemory}![]const []const u8 {
+    var out: std.ArrayList([]const u8) = .empty;
+    const drive = driveLen(p);
+    if (drive > 0) {
+        const abs = p.len > drive and isSep(p[drive]);
+        try out.append(a, if (abs) try std.mem.concat(a, u8, &.{ p[0..drive], "/" }) else p[0..drive]);
+    } else if (p.len > 0 and isSep(p[0])) try out.append(a, "/");
+    var it = std.mem.tokenizeAny(u8, p[drive..], seps);
+    while (it.next()) |part| {
+        try out.append(a, if (dot_tilde and out.items.len > 0 and part[0] == '~') try std.mem.concat(a, u8, &.{ "./", part }) else part);
+    }
+    return out.items;
+}
+
 /// The parts of the path, as `file split` gives them, in a new list.
 pub fn Tcl_FSSplitPath(path: *Obj, len: ?*c_int) callconv(.c) *Obj {
-    const s = span(path);
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const parts = splitParts(arena.allocator(), span(path), true) catch panicText("out of memory");
     const l = obj.Tcl_NewListObj(0, null);
-    var n: c_int = 0;
-    if (s.len > 0 and s[0] == '/') {
-        _ = obj.Tcl_ListObjAppendElement(null, l, newText("/"));
-        n += 1;
-    }
-    var it = std.mem.tokenizeScalar(u8, s, '/');
-    var first = n == 0;
-    while (it.next()) |part| {
-        // A part after the first that starts with ~ gets ./ before it.
-        if (!first and part[0] == '~') {
-            const t = std.mem.concat(gpa, u8, &.{ "./", part }) catch panicText("out of memory");
-            defer gpa.free(t);
-            _ = obj.Tcl_ListObjAppendElement(null, l, newText(t));
-        } else _ = obj.Tcl_ListObjAppendElement(null, l, newText(part));
-        first = false;
-        n += 1;
-    }
-    if (len) |p| p.* = n;
+    for (parts) |t| _ = obj.Tcl_ListObjAppendElement(null, l, newText(t));
+    if (len) |p| p.* = @intCast(parts.len);
     return l;
 }
 
 /// Joins the first `n` elements of the list (all of them when `n` is
-/// below 0), as `file join` does.
+/// below 0), as `file join` does: "/" between the parts, and a part from
+/// the top (`/a`, `~a`, and on Windows `C:/a` or `C:a`) starts the path
+/// again.
 pub fn Tcl_FSJoinPath(list: *Obj, n: c_int) callconv(.c) ?*Obj {
     var count: c_int = 0;
     var elems: [*]*Obj = undefined;
     if (obj.Tcl_ListObjGetElements(null, list, &count, &elems) != OK) return null;
     const k: usize = @intCast(if (n < 0 or n > count) count else n);
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
     var out: std.ArrayList(u8) = .empty;
-    defer out.deinit(gpa);
     for (elems[0..k]) |e| {
-        const s = span(e);
+        var s: []const u8 = span(e);
         if (s.len == 0) continue;
-        // An absolute element starts the path again.
-        if (s[0] == '/' or s[0] == '~') out.clearRetainingCapacity();
-        if (out.items.len != 0 and out.items[out.items.len - 1] != '/') out.append(gpa, '/') catch panicText("out of memory");
-        out.appendSlice(gpa, s) catch panicText("out of memory");
+        if (isSep(s[0]) or s[0] == '~' or driveLen(s) > 0) out.clearRetainingCapacity();
+        // `./~a` after the start is the part `~a`, as in Tcl.
+        if (out.items.len > 0 and std.mem.startsWith(u8, s, "./~")) s = s[2..];
+        for (splitParts(a, s, false) catch panicText("out of memory")) |t| {
+            // The first part of the path is its volume as it is.
+            if (out.items.len == 0) {
+                out.appendSlice(a, t) catch panicText("out of memory");
+                continue;
+            }
+            // `C:` takes the part with no separator: `C:a`.
+            const end = out.items[out.items.len - 1];
+            if (end != '/' and !(out.items.len == 2 and driveLen(out.items) == 2)) out.append(a, '/') catch panicText("out of memory");
+            out.appendSlice(a, t) catch panicText("out of memory");
+        }
     }
-    while (out.items.len > 1 and out.items[out.items.len - 1] == '/') _ = out.pop();
     return newText(out.items);
 }
 
 /// The current folder, in a new object with a count of 1.
 pub fn Tcl_FSGetCwd(ip: ?*Interp) callconv(.c) ?*Obj {
     var buf: [4096]u8 = undefined;
-    const cwd = c.getcwd(&buf, buf.len) orelse {
+    const cwd = (if (windows) cwdWin(&buf) else cwdPosix(&buf)) orelse {
         if (ip) |i| obj.setResultText(i, "error getting working directory name");
         return null;
     };
-    const o = newText(std.mem.span(@as([*:0]u8, @ptrCast(cwd))));
+    const o = newText(cwd);
     obj.incr(o);
     return o;
 }
+
+fn cwdPosix(buf: []u8) ?[]const u8 {
+    const cwd = c.getcwd(buf.ptr, buf.len) orelse return null;
+    return std.mem.span(@as([*:0]u8, @ptrCast(cwd)));
+}
+
+/// The current folder of Windows in UTF-8, with "/" as in Tcl: `C:/a`.
+fn cwdWin(buf: []u8) ?[]const u8 {
+    var w: [1024]u16 = undefined;
+    const n = GetCurrentDirectoryW(w.len, &w);
+    if (n == 0 or n >= w.len) return null;
+    const len = std.unicode.utf16LeToUtf8(buf, w[0..n]) catch return null;
+    std.mem.replaceScalar(u8, buf[0..len], '\\', '/');
+    return buf[0..len];
+}
+
+extern "kernel32" fn GetCurrentDirectoryW(len: u32, buf: [*]u16) callconv(.winapi) u32;
 
 pub fn Tcl_FSChdir(path: *Obj) callconv(.c) c_int {
     return c.chdir(native(path) orelse return -1);

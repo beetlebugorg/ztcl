@@ -633,31 +633,7 @@ fn tclshSetup(it: *tcl.Interp) !void {
     // msgcat took its locale before the array env had the environment:
     // it takes it again from LC_ALL, LC_MESSAGES, or LANG, as in tclsh.
     _ = it.eval("if {[llength [info commands ::msgcat::InitLocale]]} ::msgcat::InitLocale") catch {};
-    // The platform of the host, as tclsh gives it. Each other interpreter
-    // has the fixed values of `startVars`.
-    const tag = @import("builtin").os.tag;
-    const arch = @import("builtin").cpu.arch;
-    try it.setVar("::tcl_platform(platform)", .{ .str = if (tag == .windows) "windows" else "unix" });
-    try it.setVar("::tcl_platform(os)", .{ .str = switch (tag) {
-        .linux => "Linux",
-        .macos => "Darwin",
-        .windows => "Windows NT",
-        .freebsd => "FreeBSD",
-        .openbsd => "OpenBSD",
-        .netbsd => "NetBSD",
-        else => @tagName(tag),
-    } });
-    try it.setVar("::tcl_platform(machine)", .{ .str = switch (arch) {
-        .x86_64 => if (tag == .windows) "amd64" else "x86_64",
-        .aarch64 => if (tag == .linux) "aarch64" else "arm64",
-        else => @tagName(arch),
-    } });
-    try it.setVar("::tcl_platform(user)", .{ .str = user });
-    try it.setVar("::tcl_platform(pathSeparator)", .{ .str = if (tag == .windows) ";" else ":" });
-    if (comptime tag != .windows and tag != .wasi) {
-        const u = std.posix.uname();
-        try it.setVar("::tcl_platform(osVersion)", .{ .str = try it.alloc().dupe(u8, std.mem.sliceTo(&u.release, 0)) });
-    }
+    try tcl.hostplatform.set(it, user);
 }
 
 /// The part of `tclsh` that the Tcl tests use for a child process.

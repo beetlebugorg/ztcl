@@ -121,6 +121,17 @@ fn windowsEnv() []const [:0]const u8 {
 extern "kernel32" fn GetEnvironmentStringsW() callconv(.winapi) ?[*:0]u16;
 extern "kernel32" fn FreeEnvironmentStringsW(block: [*:0]u16) callconv(.winapi) i32;
 
+/// The user of `tcl_platform`: USER, else USERNAME (Windows), as in the
+/// runner.
+fn userOf(env: []const [:0]const u8) []const u8 {
+    var user: []const u8 = "";
+    for (env) |pair| {
+        if (std.mem.startsWith(u8, pair, "USER=")) return pair["USER=".len..];
+        if (std.mem.startsWith(u8, pair, "USERNAME=")) user = pair["USERNAME=".len..];
+    }
+    return user;
+}
+
 /// A ztcl interp with the capabilities of tclsh in host mode.
 fn newInterp() !*Interp {
     const it = try gpa.create(Interp);
@@ -141,6 +152,7 @@ fn newInterp() !*Interp {
     if (it.chans.table.get("stdin") == null) try @import("../chan.zig").useStdio(it);
     @import("../fsroot.zig").setHost(it) catch {};
     try it.register("exit", cmdExit);
+    try @import("../hostplatform.zig").set(it, userOf(it.host_env));
     if (exe_name.*) |e| it.exe_name = std.mem.span(e);
     // A program of libztcl can have many interps, such as one for each
     // thread of a server, and an interp of Tcl frees its garbage at

@@ -69,6 +69,7 @@ if [ -z "$win" ] && command -v ldd > /dev/null; then
   ldd "$out/embed-ztcl" | grep -q "$lib/libtcl8.6.so" || { echo "embed-ztcl does not load $lib/libtcl8.6.so"; exit 1; }
 fi
 cp "$src/embed.tcl" "$out/embed.tcl"
+cp "$src/paths.tcl" "$out/paths.tcl"
 printf 'puts [sum 4 5]\nset x 7\nerror boom\nputs "x $x [rev {1 2 3}]"\nproc p {} {\n  return multi\n}\nputs [p]\n' > "$out/stdin.txt"
 printf 'puts start\nerror "the end"\n' > "$out/fail.tcl"
 fail=0
@@ -100,6 +101,7 @@ run error fail.tcl
 run eval -eval 'set out [rev [list [sum 1 2] x]]; string length $out'
 run eval-error -eval 'sum 1 two'
 run vargs -eval 'set out [vargs]'
+run paths paths.tcl
 run eval-code -eval 'catch {error boom {} {MY CODE}} m o; set out [list $m [dict get $o -errorcode] $::errorCode]'
 if [ -n "$win" ]; then
   run load -eval 'load ./kitext.dll Kitext; set out [list [kitext_sum 1 2 40] [kitext_join a {b c}] [catch {kitext_sum x} m] $m [kitext_wide h\u00e9\u4e2d]]'

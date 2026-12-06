@@ -51,6 +51,34 @@ RevCmd(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
     return TCL_OK;
 }
 
+/* fsplit path: Tcl_FSSplitPath. fjoin list: Tcl_FSJoinPath. fcwd: the
+ * folder of Tcl_FSGetCwd is the folder of pwd. */
+static int
+PathCmd(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
+{
+    const char *op = (const char *)cd;
+    Tcl_Obj *r;
+    if (op[0] == 'c') {
+	r = Tcl_FSGetCwd(interp);
+	if (r == NULL) {
+	    return TCL_ERROR;
+	}
+	Tcl_SetObjResult(interp, r);
+	Tcl_DecrRefCount(r);
+	return TCL_OK;
+    }
+    if (objc != 2) {
+	Tcl_WrongNumArgs(interp, 1, objv, "arg");
+	return TCL_ERROR;
+    }
+    r = op[0] == 's' ? Tcl_FSSplitPath(objv[1], NULL) : Tcl_FSJoinPath(objv[1], -1);
+    if (r == NULL) {
+	return TCL_ERROR;
+    }
+    Tcl_SetObjResult(interp, r);
+    return TCL_OK;
+}
+
 /*
  * vargs: the variadic functions of tcl.h, called from C with an int, a
  * long, a wide int, a double, and strings. The result is a list of their
@@ -122,6 +150,9 @@ AppInit(Tcl_Interp *interp)
     Tcl_CreateObjCommand(interp, "sum", SumCmd, NULL, NULL);
     Tcl_CreateObjCommand(interp, "rev", RevCmd, NULL, NULL);
     Tcl_CreateObjCommand(interp, "vargs", VargsCmd, NULL, NULL);
+    Tcl_CreateObjCommand(interp, "fsplit", PathCmd, (ClientData)"s", NULL);
+    Tcl_CreateObjCommand(interp, "fjoin", PathCmd, (ClientData)"j", NULL);
+    Tcl_CreateObjCommand(interp, "fcwd", PathCmd, (ClientData)"c", NULL);
 #ifdef _WIN32
     Tcl_CreateObjCommand(interp, "wide", WideCmd, NULL, NULL);
 #endif
