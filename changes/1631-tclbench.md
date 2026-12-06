@@ -1,0 +1,1 @@
+- **tools/tclbench.tcl** (#1631). It runs tclbench, the benchmark suite of the Tcl core, on ztcl and on tclsh, compares the result of each benchmark with the reference tclsh, and gives a time only to the benchmarks with the same result. `build` makes tclsh 8.6.16, 9.0.5, and 9.1.0 from their core- tags, the same on each machine.
