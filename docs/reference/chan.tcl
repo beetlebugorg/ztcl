@@ -784,7 +784,7 @@ command chan {
             catch {chan copy $in stdout -bogus 1} m
             chan close $in
             error $m
-        } {bad option "-bogus": should be -size or -command} NONE
+        } {bad option "-bogus": must be -size or -command} NONE
         option -size {
             value SIZE
             type integer

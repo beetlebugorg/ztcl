@@ -41,7 +41,7 @@ command fcopy {
         file size b.txt
     } 12 -note {With binary channels, the copy is the same bytes.}
     error {fcopy nochan stdout} {can not find channel named "nochan"} {TCL LOOKUP CHANNEL nochan}
-    error {set in [open a.txt]; catch {fcopy $in stdout -bogus 1} m; close $in; error $m} {bad option "-bogus": should be -size or -command} NONE
+    error {set in [open a.txt]; catch {fcopy $in stdout -bogus 1} m; close $in; error $m} {bad option "-bogus": must be -size or -command} NONE
     error {fcopy stdin} {wrong # args: should be "fcopy input output ?-size size? ?-command callback?"} {TCL WRONGARGS}
 
     option -size {
@@ -63,7 +63,7 @@ command fcopy {
             set rest
         } " world\n" -note {The input stays at the place where the copy stopped.}
         error {set in [open a.txt]; catch {fcopy $in stdout -size x} m o; close $in; return -options $o $m} {expected integer but got "x"} {TCL VALUE NUMBER}
-        error {set in [open a.txt]; catch {fcopy $in stdout -s 3} m; close $in; error $m} {bad option "-s": should be -size or -command} NONE
+        error {set in [open a.txt]; catch {fcopy $in stdout -s 3} m; close $in; error $m} {bad option "-s": must be -size or -command} NONE
     }
     option -command {
         value CALLBACK

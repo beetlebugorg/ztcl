@@ -59,7 +59,8 @@ command open {
     error {open new.txt {WRONLY CREAT EXCL}; open new.txt {WRONLY CREAT EXCL}} {couldn't open "new.txt": file already exists} {POSIX EEXIST {file already exists}} -note {EXCL with CREAT asks for a new file.}
     error {open ../out.txt w} {couldn't open "../out.txt": permission denied} {POSIX EACCES {permission denied}} -note {The path leaves the root folder.}
     error {open notes.txt rw} {illegal access mode "rw"} NONE
-    error {open notes.txt {RDONLY BOGUS}} {invalid access mode "BOGUS": must be APPEND, BINARY, CREAT, EXCL, NOCTTY, NONBLOCK, RDONLY, RDWR, TRUNC, or WRONLY} {TCL LOOKUP INDEX flag}
+    error {open notes.txt {RDONLY BOGUS}} {invalid access mode "BOGUS": must be APPEND, BINARY, CREAT, EXCL, NOCTTY, NONBLOCK, RDONLY, RDWR, TRUNC, or WRONLY} {TCL LOOKUP INDEX flag} -tcl 9.1
+    error {open notes.txt {RDONLY BOGUS}} {invalid access mode "BOGUS": must be RDONLY, WRONLY, RDWR, APPEND, BINARY, CREAT, EXCL, NOCTTY, NONBLOCK, or TRUNC} {TCL LOOKUP INDEX flag} -tcl 8.6
     error {open notes.txt APPEND} {access mode must include either RDONLY, WRONLY, or RDWR} NONE
     error {open notes.txt w abc} {expected integer but got "abc"} {TCL VALUE NUMBER} -tcl 9.1
     error {open notes.txt w abc} {expected integer but got "abc"} {TCL VALUE INTEGER} -tcl 8.6
