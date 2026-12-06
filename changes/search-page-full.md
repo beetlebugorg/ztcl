@@ -1,0 +1,1 @@
+- **Docs site:** the search page is the search panel as a full page: all the results in their groups with counts, "Did you mean" for a typo, the pane of the selected result as a column at the right on a wide screen, the keys of the panel, and the query in the URL while you type. The pane of each command shows the part of its page again (flight-manual#129).
