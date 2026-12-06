@@ -10,6 +10,7 @@ The picture shows a story from a language model in a [ztk](https://beetlebug.org
 
 `ztcl::tensor` has a typed buffer of numbers with a shape, and the commands on it: arithmetic with broadcasting, `matmul`, reductions, `softmax`, and more. A tensor is a value, as a list is:
 
+<!-- run -->
 ```tcl
 package require ztcl::tensor
 set a [ztcl::tensor of {{1 2 3} {4 5 6}}]

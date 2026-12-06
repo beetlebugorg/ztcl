@@ -4,6 +4,7 @@
 
 Tcl counts code points. A user sees one character in `e` + U+0301 (a combining accent), in a flag (two regional indicators), and in a family emoji (several emoji joined by U+200D). `string length` gives 2, 2, and 5 for them. A grapheme cluster is the unit of the user:
 
+<!-- run -->
 ```tcl
 package require ztcl::text
 set s "é\U1F1FA\U1F1F8\U1F468‍\U1F469‍\U1F467"
