@@ -381,4 +381,51 @@ proc ::ztcl::cdp::close {tok} {
     return
 }
 
+# The procs below are for ztcl::browser, which waits in its own way, so
+# that many pages run at once in one interp.
+
+# ::ztcl::cdp::Adopt PID PROFILE PORT PATH TIMEOUT
+# Connects to a browser that is already started, and gives its token.
+# close ends the process PID and deletes the folder PROFILE.
+proc ::ztcl::cdp::Adopt {pid profile port path timeout} {
+    variable count
+    set tok ::ztcl::cdp::browser[incr count]
+    upvar #0 $tok b
+    array set b [list pid $pid profile $profile next 0 timeout $timeout]
+    set b(ws) [ztcl::websocket connect ws://127.0.0.1:$port$path -onmessage [list ::ztcl::cdp::Message $tok]]
+    return $tok
+}
+
+# ::ztcl::cdp::Send TARGET METHOD ?PARAMS?
+# Sends a command and gives its id. It does not wait for the answer.
+proc ::ztcl::cdp::Send {target method {params {{}}}} {
+    lassign [Split $target] tok session
+    upvar #0 $tok b
+    if {[info exists b(closed)]} {return -code error -errorcode {ZTCL CDP CLOSED} "the browser closed the connection: $b(closed)"}
+    set id [incr b(next)]
+    set msg [list id $id method [ztcl::json encode -schema string $method] params $params]
+    if {$session ne ""} {lappend msg sessionId [ztcl::json encode -schema string $session]}
+    ztcl::websocket send $b(ws) [ztcl::json object {*}$msg]
+    return $id
+}
+
+# ::ztcl::cdp::Result TARGET ID
+# Gives {} when the answer to ID has not come, else a list of 1 and the
+# result as a dict. An error of the protocol is a Tcl error.
+proc ::ztcl::cdp::Result {target id} {
+    lassign [Split $target] tok session
+    upvar #0 $tok b
+    if {![info exists b(r,$id)]} {
+        if {[info exists b(closed)]} {return -code error -errorcode {ZTCL CDP CLOSED} "the browser closed the connection: $b(closed)"}
+        return {}
+    }
+    set r $b(r,$id)
+    unset b(r,$id)
+    if {[ztcl::json exists $r error]} {
+        return -code error -errorcode {ZTCL CDP ERROR} "[ztcl::json get $r error message]"
+    }
+    if {![ztcl::json exists $r result]} {return {1 {}}}
+    return [list 1 [ztcl::json get -null {} $r result]]
+}
+
 package provide ztcl::cdp 1.0

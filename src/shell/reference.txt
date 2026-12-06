@@ -1649,6 +1649,29 @@ sub: ztcl::audio unload SOUND | Frees a sound of the audio engine.
 sub: ztcl::audio position ?-heard? ?PATTERN? | Gives the clock of the audio engine, or the position of a pattern.
 sub: ztcl::audio render MS ?-format s16|f32? | Renders the sound of the device offline.
 sub: ztcl::audio info ?ID? | Gives the ids of the audio engine, or the facts of one.
+== ztcl::browser
+syn: ztcl::browser SUBCOMMAND ?ARG ...?
+does: Drives pages of headless Chromium browsers from a pool, in the style of Expect.
+ex: dict size [ztcl::browser configure] => 9
+ex: dict get [ztcl::browser pool stats] busy => 1
+ex: lmap d [ztcl::browser pool list] {dict get $d state} => busy
+ex: ztcl::browser click $p Save => 
+sub: ztcl::browser configure ?OPTION? ?VALUE OPTION VALUE ...? | Gives or sets the options of the pool and of the waits.
+sub: ztcl::browser pool start|stop|stats|list ?-size N? | Starts, stops, and shows the pool of browsers.
+sub: ztcl::browser open ?URL? ?-size WIDTHxHEIGHT? | Takes a browser from the pool and gives a new page on it.
+sub: ztcl::browser close PAGE | Closes a page and gives its browser back to the pool.
+sub: ztcl::browser goto PAGE URL ?-timeout MS? | Loads a URL in a page and waits for its load event.
+sub: ztcl::browser click PAGE TARGET ?-timeout MS? | Waits for a target and clicks its center with the mouse.
+sub: ztcl::browser type PAGE TARGET TEXT ?-timeout MS? | Clicks a target and types text into it, one key at a time.
+sub: ztcl::browser key PAGE NAME | Presses one key, with modifiers.
+sub: ztcl::browser expect PAGE KIND ARG ?-glob|-regexp? ?-timeout MS? | Waits until the page matches a pattern or a target.
+sub: ztcl::browser eval PAGE EXPRESSION | Runs JavaScript in the page and gives its value.
+sub: ztcl::browser text PAGE ?TARGET? ?-timeout MS? | Gives the visible text of the page or of a target.
+sub: ztcl::browser shot PAGE FILE ?TARGET? ?-timeout MS? | Writes a PNG screenshot of the viewport or of a target.
+sub: ztcl::browser viewport PAGE WIDTH HEIGHT ?SCALE? | Sets the size of the viewport of a page.
+sub: ztcl::browser console PAGE ?PATTERN? | Gives the console messages of a page.
+sub: ztcl::browser wait MS | Waits in the event loop for a time.
+sub: ztcl::browser parallel SCRIPT ?SCRIPT ...? | Runs scripts at the same time, each in a coroutine, and gives their results.
 == ztcl::cdp
 syn: ztcl::cdp SUBCOMMAND ?ARG ...?
 does: Drives a headless Chrome or Chromium with the Chrome DevTools Protocol.
