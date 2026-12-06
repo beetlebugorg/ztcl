@@ -824,7 +824,7 @@ command file {
     subcommand tempfile {
         synopsis {file tempfile ?VAR? ?TEMPLATE?}
         summary {Opens a new temporary file and gives its channel.}
-        description {Makes a new empty file in the working folder, opens it for reading and writing, and gives its channel. With VAR it sets VAR to the absolute path of the file. ztcl names the file `tcl_tmpN` and does not use TEMPLATE. The file stays after `close`: delete it with `file delete`.}
+        description {Makes a new empty file, opens it for reading and writing, and gives its channel. With VAR it sets VAR to the path of the file. The file goes in the folder of TEMPLATE, else in the temp folder: `$env(TMPDIR)` in host mode, `/tmp` in the root folder. Its name is the tail of TEMPLATE, or `tcl`, then `_` and six random characters, then the extension of TEMPLATE. The file stays after `close`: delete it with `file delete`.}
         returns {The name of the channel.}
         see {open close {file delete}}
         argument VAR {
@@ -835,13 +835,19 @@ command file {
         argument TEMPLATE {
             type path
             optional
-            summary {A template of the name, which ztcl does not use.}
+            summary {The folder, the start of the name, and the extension of the file, such as `out/log.txt`.}
         }
         example {
             set f [file tempfile p]
             close $f
             list [file exists $p] [file pathtype $p]
         } {1 absolute}
+        example {
+            file mkdir out
+            set f [file tempfile p out/log.txt]
+            close $f
+            list [file dirname $p] [string match log_??????.txt [file tail $p]]
+        } {out 1}
         example {
             set f [file tempfile]
             set r [string match file* $f]
