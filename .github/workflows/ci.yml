@@ -794,7 +794,7 @@ jobs:
   android:
     name: Android cross-build (Linux)
     needs: plan
-    if: needs.plan.outputs.test == 'true'
+    if: needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
