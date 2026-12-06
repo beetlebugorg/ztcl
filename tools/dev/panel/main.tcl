@@ -78,7 +78,7 @@ w frame .app.body body
 w frame .app.body.nav nav
 L .app.body.nav.h section VIEWS
 set k 1
-foreach {view name} {checks Checks runs Runs tools Tools} {
+foreach {view name} {checks Checks runs History tools Commands} {
     set n [w frame .app.body.nav.$view navitem]
     L $n.n navname $name
     w frame $n.grow grow
@@ -166,7 +166,7 @@ proc showView {view} {
     foreach v {checks runs tools} {
         ztk::class .app.body.nav.$v [expr {$v eq $view ? "add" : "remove"}] selected
     }
-    .app.body.pw.main.head.title configure -text [dict get {checks Checks runs Runs tools Tools} $view]
+    .app.body.pw.main.head.title configure -text [dict get {checks Checks runs History tools Commands} $view]
     render
 }
 
@@ -301,7 +301,7 @@ proc showLog {} {
         $L insert end "a      run each check\nc      run the checks of the changed areas\n"
         $L insert end "space  mark a check\nr      run the marked checks, or the checks at the cursor\n"
         $L insert end "F      run the failed checks again\nx      stop the run\nCtrl-K run a command of ./dev\n"
-        $L insert end "1 2 3  the views: checks, runs, tools\n"
+        $L insert end "1 2 3  the views: checks, history, commands\n"
         return
     }
     set text [panel::logOf $row]
