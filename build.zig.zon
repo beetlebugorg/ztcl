@@ -25,5 +25,7 @@
         "LICENSE",
         "licenses",
         "README.md",
+        // The page side of the command dom (DomHost), for ztk.wasm (ztk#1404).
+        "web/ztcl.mjs",
     },
 }
