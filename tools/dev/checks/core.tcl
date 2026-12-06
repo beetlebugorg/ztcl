@@ -104,10 +104,15 @@ check markdown-spec core {
 # root of the package.
 check sqlite-fresh core -limit 900 {
     set tmp [tmp fresh]
-    set out [sh env ZIG_GLOBAL_CACHE_DIR=$tmp/cache ZIG_LOCAL_PKG_DIR=$tmp/pkg [env DEV_CAP] \
+    # Zig takes the folder of the packages only relative to the build root.
+    set pkg .dev/pkg-fresh
+    file delete -force $pkg
+    set out [sh env ZIG_GLOBAL_CACHE_DIR=$tmp/cache ZIG_LOCAL_PKG_DIR=$pkg [env DEV_CAP] \
         zig build sqlite-smoke -Dmod-sqlite=true --summary line]
     regexp {\.sqlite = .*?\.hash = "([^"]+)"} [dev::read build.zig.zon] - hash
-    if {![file exists $tmp/pkg/$hash/sqlite3.c]} {fail "no sqlite3.c at the root of the package $hash"}
+    set ok [file exists $pkg/$hash/sqlite3.c]
+    file delete -force $pkg
+    if {!$ok} {fail "no sqlite3.c at the root of the package $hash"}
     case "the package $hash" ok
 }
 

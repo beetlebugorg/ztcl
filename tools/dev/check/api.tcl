@@ -95,7 +95,7 @@ proc dev::ck::sh {args} {
         # last line of the output.
         set lines [lmap l [split [string trim $out] \n] {if {[string trim $l] eq ""} continue; set l}]
         set last [lindex $lines end]
-        set i [lsearch -regexp $lines {^(error|FAIL)\M}]
+        set i [lsearch -regexp $lines {error: |^FAIL\M}]
         if {$i >= 0} {set last [lindex $lines $i]}
         fail [expr {$last eq "" ? "exit status not 0: $command" : [string range [string trim $last] 0 119]}]
     }
