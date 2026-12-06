@@ -326,7 +326,7 @@ jobs:
       - name: Run the examples of the CommonMark spec and the GFM spec, and the fuzzer of the Markdown reader
         if: runner.os == 'Linux'
         run: |
-          tools/markdown-spec.sh
+          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/markdown-spec.tcl
           zig build markdown-fuzz -- --count 50000
       - name: Fuzz random procs in the interpreter, the JIT, and AOT code
         if: runner.os == 'Linux'

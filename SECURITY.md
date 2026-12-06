@@ -142,7 +142,7 @@ Tests check each security rule of the JIT:
 
 ## Threads
 
-The capability `thread` is off by default, and only the embedder can turn it on. A child interpreter never has it. Each thread has its own compute limit and memory limit, and the group has `max_threads`, `total_compute`, and `total_mem` (see [threads](docs/threads.md#the-capability-and-the-limits)). A thread that passes a limit stops alone. A stop or a cancel from another thread sets a flag and stores zero in the memory limit of the target, so the next safe point of the target sees it. The host stops and joins each thread when it ends. No value crosses threads by pointer. `tools/tsan.sh` runs the thread tests under ThreadSanitizer.
+The capability `thread` is off by default, and only the embedder can turn it on. A child interpreter never has it. Each thread has its own compute limit and memory limit, and the group has `max_threads`, `total_compute`, and `total_mem` (see [threads](docs/threads.md#the-capability-and-the-limits)). A thread that passes a limit stops alone. A stop or a cancel from another thread sets a flag and stores zero in the memory limit of the target, so the next safe point of the target sees it. The host stops and joins each thread when it ends. No value crosses threads by pointer. `tools/tsan.tcl` runs the thread tests under ThreadSanitizer.
 
 ## The rules of `exec`
 

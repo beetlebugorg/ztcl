@@ -95,7 +95,7 @@ foreach {name tool allow} {
 
 # The Markdown parser passes the CommonMark spec, and its fuzzer runs.
 check markdown-spec core {
-    sh -cases tools/markdown-spec.sh
+    sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/markdown-spec.tcl
     zig build markdown-fuzz -- --count 50000
     metric fuzz-cases 50000 "" -better high
 }

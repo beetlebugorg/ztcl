@@ -272,7 +272,7 @@ Each style keeps the rules of the tagged PDF, and a style cannot turn them off: 
 ## 6. The tests
 
 - **Our examples**: a file of examples of our own in the repository, in Markdown and the HTML that we expect, for each block and inline of the syntax, each GFM extension, and each case of the limits. `zig build test` runs them with no network.
-- **The spec**: `tools/markdown-spec.sh` fetches the CommonMark spec and the GFM spec at a pinned version, checks the SHA-256 hash of each file, and runs each example with the HTML normalized as the test script of the spec does. CI runs it in a job of its own, and a developer runs it by hand. The files go into a cache folder outside the tree. Section 9 has the decision.
+- **The spec**: `tools/markdown-spec.tcl` fetches the CommonMark spec and the GFM spec at a pinned version, checks the SHA-256 hash of each file, and runs each example with the HTML normalized as the test script of the spec does. CI runs it in a job of its own, and a developer runs it by hand. The files go into a cache folder outside the tree. Section 9 has the decision.
 - **The events**: for each example, the events give the same HTML as `html`, each `enter` has its `exit`, and each range is inside the source and in order.
 - **Fuzz**: `zig build fuzz-markdown` with the fuzzer of `std.testing`. The invariants: no crash and no leak, the events are balanced, the time is linear, and a new read after a random edit gives the events of a full read.
 - **Limits**: tests of the compute limit, the memory limit, and the nesting limit, each with its error.
