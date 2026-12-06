@@ -1,4 +1,4 @@
-# The script of tools/libztcl/kit.sh. The caller sets dir to the folder
+# The script of tools/libztcl/kit.tcl. The caller sets dir to the folder
 # of the extension kitext.
 lappend auto_path $dir
 puts [package require kitext]

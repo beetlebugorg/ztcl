@@ -666,10 +666,10 @@ jobs:
         run: |
           ulimit -v 6000000
           zig build libztcl
-          TCLSH=tclsh8.6 tools/libztcl/check.sh
-          TCLSH=tclsh8.6 tools/libztcl/tclsh.sh
+          TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/check.tcl
+          TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/tclsh.tcl
           zig build libztcl --prefix "$RUNNER_TEMP/kit"
-          TCLSH=tclsh8.6 tools/libztcl/kit.sh "$RUNNER_TEMP/kit" zig-out/bin/ztcl
+          TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/kit.tcl "$RUNNER_TEMP/kit" zig-out/bin/ztcl
 
   # The checks of the cext job on macOS, with the Tcl 8.6 of Homebrew:
   # the loader of dyld, its text of a failed load, and the BSD tools of

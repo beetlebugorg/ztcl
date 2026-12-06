@@ -1,5 +1,5 @@
 /*
- * A program that embeds Tcl, for tools/libztcl/kit.sh. It is built with
+ * A program that embeds Tcl, for tools/libztcl/kit.tcl. It is built with
  * the flags of `pkg-config --cflags --libs tcl` of the kit of libztcl.
  *
  *   kitembed DIR SCRIPT    sets dir to DIR and runs SCRIPT

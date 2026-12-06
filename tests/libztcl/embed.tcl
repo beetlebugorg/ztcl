@@ -1,4 +1,4 @@
-# The script of tools/libztcl/check.sh: the same output on libtcl8.6
+# The script of tools/libztcl/check.tcl: the same output on libtcl8.6
 # and on libztcl.
 # SPDX-License-Identifier: BSD-2-Clause
 puts "embed $embed argc $argc argv {$argv}"
