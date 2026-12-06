@@ -7,10 +7,12 @@
 //! the ones with no table: `utf-8`, `iso8859-1`, `ascii`, `binary`,
 //! `identity`, and `unicode` (UTF-16, little endian).
 //!
-//! The other encodings come from the `.enc` files of Tcl, on demand. The
-//! files are in the folders of `encoding dirs`, then in the `encoding`
-//! folder of `$tcl_library`. The binary has no tables: a script that
-//! uses no table encoding reads no file. A file has one of four types:
+//! The other encodings come from the `.enc` files of Tcl, on demand: a
+//! file in a folder of `encoding dirs` (or in the `encoding` folder of
+//! `$tcl_library` before a script sets that list), then the table of
+//! the build (`encdata.zig`, the files of Tcl 9.1.0), as tclsh has them
+//! in its zipfs (ztcl#1640). A file of a folder comes first, so a script
+//! can give its own table. A file has one of four types:
 //!
 //! - `S` (single-byte) and `M` (multi-byte): a lead byte has a page of
 //!   its own, and the other bytes are characters of page 0.
@@ -30,6 +32,7 @@ const Error = interp.Error;
 const fsroot = @import("fsroot.zig");
 const vfs = @import("vfs.zig");
 const sys = @import("sys.zig");
+const encdata = @import("encdata.zig");
 
 pub const names = [_][]const u8{ "ascii", "binary", "identity", "iso8859-1", "unicode", "utf-8" };
 
@@ -275,6 +278,11 @@ pub fn cmdEncoding(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     try out.append(a, .{ .str = n });
                 }
             }
+            // The tables of the build.
+            for (try encdata.names(a)) |n| {
+                if ((try seen.getOrPut(a, n)).found_existing) continue;
+                try out.append(a, .{ .str = n });
+            }
             var loaded = it.enc_tables.keyIterator();
             while (loaded.next()) |n| {
                 if ((try seen.getOrPut(a, n.*)).found_existing) continue;
@@ -414,12 +422,13 @@ pub const Encoding = union(enum) { table: *const Table, escape: *Escape, utf16 }
 pub const State = struct { sub: usize = 0, started: bool = false };
 
 /// The encoding `name` of an `.enc` file. It is null when no folder has
-/// the file or the file is not an encoding file. A loaded encoding stays
+/// the file and the build has no table of that name, or when the file is
+/// not an encoding file. A loaded encoding stays
 /// in the interpreter.
 pub fn lookup(it: *Interp, name: []const u8) Error!?Encoding {
     if (it.enc_tables.get(name)) |e| return e;
     if (name.len == 0 or std.mem.indexOfAny(u8, name, "/\\\x00") != null or eql(name, ".") or eql(name, "..")) return null;
-    const text = (try findFile(it, name)) orelse return null;
+    const text = (try findFile(it, name)) orelse (try encdata.file(it.alloc(), name)) orelse return null;
     const e = (try parse(it, text)) orelse return null;
     try it.enc_tables.put(it.alloc(), try it.alloc().dupe(u8, name), e);
     return e;

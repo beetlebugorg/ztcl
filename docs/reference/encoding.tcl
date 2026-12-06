@@ -9,7 +9,7 @@ command encoding {
     description {
         The commands that change text to bytes and bytes to text. A string of ztcl is Unicode text, stored as UTF-8. A byte string is a string where each character is below U+0100 and stands for one byte, the form of `binary` and of a channel with `-translation binary`.
 
-        The encodings with no table are in the binary: `utf-8`, `iso8859-1`, `ascii`, `identity`, and `unicode` (UTF-16, little endian). `binary` is a name of `iso8859-1`. Each other encoding comes from an encoding file of Tcl, such as `koi8-r.enc`, in a folder of `encoding dirs`. ztcl reads the file at the first use of its encoding, and the binary has no tables of its own.
+        The encodings with no table are in the binary: `utf-8`, `iso8859-1`, `ascii`, `identity`, and `unicode` (UTF-16, little endian). `binary` is a name of `iso8859-1`. Each other encoding, such as `shiftjis` or `cp1252`, has a table: an encoding file of Tcl, such as `koi8-r.enc`, in a folder of `encoding dirs`, or else the table of the build. The build has the tables of the encoding files of Tcl 9.1.0, as tclsh has them in its library, so the encodings of tclsh work with no file. ztcl reads a table at the first use of its encoding. A build with `-Denc-tables=false` has no tables, and each of these encodings then needs its file.
 
         `encoding` is part of the capability channels: an interpreter with no channels has no `encoding` command. The first argument names the subcommand, and a unique prefix of its name is enough.
 
@@ -144,16 +144,16 @@ command encoding {
         synopsis {encoding names}
         summary {Gives the names of the encodings.}
         description {
-            Gives the names of the encodings with no table, and the name of each `.enc` file of the folders of `encoding dirs`, with no `.enc`. The order of the list is not set: sort it for a stable order.
+            Gives the names of the encodings with no table, the name of each `.enc` file of the folders of `encoding dirs`, with no `.enc`, and the name of each table of the build. The order of the list is not set: sort it for a stable order.
         }
         returns {A list of encoding names.}
         flags {--allow file,channels}
         see {{encoding dirs} {encoding system}}
-        example {lsort [encoding names]} {ascii identity iso8859-1 unicode utf-8}
+        example {expr {"shiftjis" in [encoding names]}} {1}
         example {file mkdir enc
 close [open enc/mine.enc w]
 encoding dirs [list [file join [pwd] enc]]
-lsort [encoding names]} {ascii identity iso8859-1 mine unicode utf-8} -note {An empty file mine.enc in a folder of encoding dirs adds the name mine.}
+expr {"mine" in [encoding names]}} {1} -note {An empty file mine.enc in a folder of encoding dirs adds the name mine.}
         error {encoding names x} {wrong # args: should be "encoding names"} {TCL WRONGARGS}
     }
 

@@ -61,6 +61,23 @@ pub fn count(bytes: []const u8) u32 {
     return if (header(bytes)) |h| h.names else 0;
 }
 
+/// The names of `bytes` in byte order, as views of `bytes`, in a list in
+/// memory of `a`. Empty for data that is not of this format.
+pub fn names(a: Allocator, bytes: []const u8) Allocator.Error![]const []const u8 {
+    const h = header(bytes) orelse return &.{};
+    const out = try a.alloc([]const u8, h.names);
+    var p = h.at;
+    for (out, 0..) |*n, i| {
+        if (p + 2 > bytes.len) return out[0..i];
+        const len = std.mem.readInt(u16, bytes[p..][0..2], .little);
+        p += 2;
+        if (p + len + 4 > bytes.len) return out[0..i];
+        n.* = bytes[p .. p + len];
+        p += len + 4;
+    }
+    return out;
+}
+
 /// The TZif bytes of the zone `name` in `bytes`, in memory of `a`, or
 /// null for a name that `bytes` does not have (or data that is not of
 /// this format). Each call inflates the files once: the clock keeps each
@@ -180,6 +197,11 @@ test "tzdata: pack gives each content once, and lookup reads each name" {
     try std.testing.expectEqualStrings("test1", version(z));
     try std.testing.expectEqual(@as(u32, 3), count(z));
     try std.testing.expectEqual(@as(u32, 2), header(z).?.files);
+    const ns = try names(a, z);
+    defer a.free(ns);
+    try std.testing.expectEqual(@as(usize, 3), ns.len);
+    try std.testing.expectEqualStrings("America/New_York", ns[0]);
+    try std.testing.expectEqualStrings("US/Eastern", ns[2]);
     for ([_][2][]const u8{ .{ "Europe/Berlin", "TZif berlin" }, .{ "US/Eastern", "TZif new york" }, .{ "America/New_York", "TZif new york" } }) |c| {
         const got = (try lookup(a, z, c[0])).?;
         defer a.free(got);
