@@ -791,6 +791,32 @@ fn runBlock(ctx: *anyopaque, a: std.mem.Allocator, lang: []const u8, code: []con
 
 const style_fields = [_][]const u8{ "page_w", "page_h", "inner", "outer", "top", "leading", "size", "indent", "code_size", "code_leading", "code_pad", "mono_scale", "h1_size", "h2_size", "h3_size", "head_size", "tolerance", "hyphen_penalty" };
 
+/// The style keys of a color, as "#rrggbb", and of a flag, 0 or 1.
+const color_fields = [_][]const u8{ "text", "gray", "link", "code_bg", "aside_bg", "aside_bar", "rule" };
+const flag_fields = [_][]const u8{ "head_upper", "head_bold", "number_inline", "head_rule", "table_grid", "table_label", "code_frame", "folio_chapter" };
+
+fn colorField(key: []const u8) ?[]const u8 {
+    for (color_fields) |f| if (std.mem.eql(u8, key, f)) return f;
+    return null;
+}
+
+fn flagField(key: []const u8) ?[]const u8 {
+    for (flag_fields) |f| if (std.mem.eql(u8, key, f)) return f;
+    return null;
+}
+
+/// A color "#rrggbb" as the three parts from 0 to 1.
+fn parseColor(it: *Interp, v: Value) Error!layout.Rgb {
+    const txt = try it.str(v);
+    if (txt.len != 7 or txt[0] != '#') return badValue(it, "a color is #rrggbb: \"{s}\"", .{txt});
+    var out: layout.Rgb = undefined;
+    for (0..3) |i| {
+        const n = std.fmt.parseInt(u8, txt[1 + 2 * i .. 3 + 2 * i], 16) catch return badValue(it, "a color is #rrggbb: \"{s}\"", .{txt});
+        out[i] = @as(f32, @floatFromInt(n)) / 255.0;
+    }
+    return out;
+}
+
 /// `ztcl::typeset book doc -fonts dict ?-style dict? ?-run prefix? chapters`
 fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!Value {
     if (argv.len < 6) return it.wrongArgs(usage);
@@ -857,6 +883,21 @@ fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!V
                 const n = try it.int(sitems[k + 1]);
                 if (n < 0 or n > 1) return badValue(it, "recto is 0 or 1", .{});
                 st.recto = n == 1;
+            } else if (std.mem.eql(u8, key, "folio_word")) {
+                st.folio_word = try it.str(sitems[k + 1]);
+            } else if (std.mem.eql(u8, key, "accent")) {
+                st.accent = try parseColor(it, sitems[k + 1]);
+            } else if (colorField(key)) |f| {
+                const v = try parseColor(it, sitems[k + 1]);
+                inline for (color_fields) |name| {
+                    if (std.mem.eql(u8, f, name)) @field(st, name) = v;
+                }
+            } else if (flagField(key)) |f| {
+                const n = try it.int(sitems[k + 1]);
+                if (n < 0 or n > 1) return badValue(it, "{s} is 0 or 1", .{f});
+                inline for (flag_fields) |name| {
+                    if (std.mem.eql(u8, f, name)) @field(st, name) = n == 1;
+                }
             } else return it.failWord("TCL LOOKUP INDEX {style key}", key, "unknown style key \"{s}\"", .{key});
         }
         if (st.leading <= 0 or st.size <= 0 or st.code_leading <= 0 or st.page_w - st.inner - st.outer < 36) return badValue(it, "the style gives no room for text", .{});
@@ -1032,6 +1073,22 @@ test "ztcl::typeset: book sets a table and a table of contents with roman folios
         \\llength [lsearch -all [dict get $r messages] {*a table is*}]
     ));
     try t.expectEqualStrings("toc is from 0 to 3 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {toc 4}"));
+}
+
+test "ztcl::typeset: book takes the keys of the look of a manual: colors, flags, and folios" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // A ruled table with its label, a framed code block, numbered headings
+    // in capitals with a rule, and folios such as "Page 1-1".
+    try t.expectEqualStrings("1", try outcome(&it,
+        \\set one "# One\n\n## Part\n\n| A | B |\n| :-- | --: |\n| x | 1 |\n\n```\ncode\n```\n"
+        \\set st {head_upper 1 head_bold 1 number_inline 1 head_rule 1 table_grid 1 table_label 1 code_frame 1 folio_chapter 1 folio_word {Page } accent #9e2a1b text #1e1c18 gray #575146 link #9e2a1b code_bg #f5f2ea aside_bg #f5f2ea aside_bar #9e2a1b rule #8a836f}
+        \\dict get [ztcl::typeset book $d [list [list one 1 $one]] -fonts [list serif $f] -style $st] pages
+    ));
+    try t.expectEqualStrings("a color is #rrggbb: \"red\" | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {accent red}"));
+    try t.expectEqualStrings("a color is #rrggbb: \"#12345g\" | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {rule #12345g}"));
+    try t.expectEqualStrings("table_grid is 0 or 1 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {table_grid 2}"));
 }
 
 test "ztcl::typeset: book sets front matter, parts, and chapters on right-hand pages (#1591)" {
