@@ -485,15 +485,15 @@ command tcl::mathfunc {
         synopsis {expr {rand()}}
         summary {Gives a pseudo-random float from 0 to 1.}
         description {
-            Gives the next value of the pseudo-random generator of the interpreter: a float greater than 0 and less than 1. `srand` sets the seed and gives the first value.
+            Gives the next value of the pseudo-random generator of the interpreter: a float greater than 0 and less than 1. `srand` sets the seed and gives the first value. The generator is the one of Tcl, the minimal standard generator of Park and Miller, so a seed gives the numbers of tclsh.
 
             A new interpreter has a fixed seed, so the values are the same in each run of a script. The first `rand()` of a new interpreter is the same as the result of `srand(1)`.
         }
         returns {A float greater than 0 and less than 1.}
         see {{tcl::mathfunc srand}}
-        example {expr {rand()}} 0.8597941207808165 -note {The first value of a new interpreter.}
-        example {expr {srand(42)}} 0.825248325378704
-        example {expr {rand()}} 0.8253764462153473 -note {The next value after srand(42).}
+        example {expr {rand()}} 7.826369259425611e-6 -note {The first value of a new interpreter.}
+        example {expr {srand(42)}} 0.00032870750889587566
+        example {expr {rand()}} 0.5245871020129822 -note {The next value after srand(42), as in tclsh.}
         error {expr {rand(1)}} {too many arguments for math function "rand"} {TCL WRONGARGS}
         difference {Tcl seeds the generator from the clock, so its values change from run to run.}
     }
@@ -578,18 +578,21 @@ command tcl::mathfunc {
         synopsis {tcl::mathfunc::srand SEED}
         synopsis {expr {srand(SEED)}}
         summary {Sets the seed of the pseudo-random generator and gives its first value.}
-        description {Sets the seed of the generator of `rand` from SEED and gives the first value of the new sequence. The same seed gives the same sequence. A float seed uses its integer part, so `srand(1.5)` is `srand(1)`. A seed of any size is valid, and the generator uses its low bits.}
+        description {Sets the seed of the generator of `rand` from SEED and gives the first value of the new sequence. The same seed gives the same sequence. The seed must be an integer: `srand(1.5)` is an error, as in Tcl. A seed of any size is valid, and the generator uses its low 31 bits, so `srand(2147483649)` is `srand(1)`. A seed of 0 or 2147483647 becomes 123459876, as in Tcl.}
         returns {A float greater than 0 and less than 1: the first value of the new sequence.}
         see {{tcl::mathfunc rand}}
         argument SEED {
-            type number
-            summary {The seed: an integer, or a float with its fraction part dropped.}
+            type integer
+            summary {The seed: an integer of any size.}
         }
-        example {expr {srand(1)}} 0.8597941207808165
-        example {expr {srand(1.5)}} 0.8597941207808165
-        example {expr {srand(2)}} 0.7195882416193794
-        error {expr {srand("x")}} {cannot use non-numeric string "x" as operand of "srand"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {srand("x")}} {can't use non-numeric string as operand of "srand"} {ARITH DOMAIN {non-numeric string}} -tcl 8.6
+        example {expr {srand(1)}} 7.826369259425611e-6
+        example {expr {srand(2)}} 1.5652738518851222e-5
+        example {expr {srand(2147483649)}} 7.826369259425611e-6 -note {The low 31 bits are 1.}
+        example {expr {srand(0)}} 0.24257829889775176 -note {The seed 0 becomes 123459876.}
+        error {expr {srand(1.5)}} {expected integer but got "1.5"} {TCL VALUE INTEGER} -tcl 8.6
+        error {expr {srand(1.5)}} {} NONE -tcl 9.1 -note {tclsh 9.1 gives this error with no message.}
+        error {expr {srand("x")}} {expected integer but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {srand("x")}} {} NONE -tcl 9.1
         error {expr {srand()}} {not enough arguments for math function "srand"} {TCL WRONGARGS}
     }
 

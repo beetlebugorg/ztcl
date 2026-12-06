@@ -493,3 +493,22 @@ test {lsort accepts a unique prefix of an option, as in Tcl/7 8.6} {catch {lsort
 test {lsort accepts a unique prefix of an option, as in Tcl/7 9.1} {catch {lsort -x {b a}} m; set m} {bad option "-x": must be -ascii, -command, -decreasing, -dictionary, -increasing, -index, -indices, -integer, -nocase, -real, -stride, or -unique} -tcl 9.1
 test {lsort accepts a unique prefix of an option, as in Tcl/8 8.6} {catch {lsort -comm {b a}} m o; list $m [dict get $o -errorcode]} {{"-command" option must be followed by comparison command} {TCL ARGUMENT MISSING}} -tcl 8.6
 test {lsort accepts a unique prefix of an option, as in Tcl/8 9.1} {catch {lsort -comm {b a}} m o; list $m [dict get $o -errorcode]} {{"-command" option must be followed by comparison command} {TCL ARGUMENT MISSING}} -tcl 9.1
+
+test {rand and srand give the numbers of tclsh/1 8.6} {expr {rand()}} 7.826369259425611e-6 -tcl 8.6
+test {rand and srand give the numbers of tclsh/1 9.1} {expr {rand()}} 7.826369259425611e-6 -tcl 9.1
+test {rand and srand give the numbers of tclsh/2 8.6} {list [expr {srand(2)}] [expr {rand()}]} {1.5652738518851222e-5 0.2630755762863325} -tcl 8.6
+test {rand and srand give the numbers of tclsh/2 9.1} {list [expr {srand(2)}] [expr {rand()}]} {1.5652738518851222e-5 0.2630755762863325} -tcl 9.1
+test {rand and srand give the numbers of tclsh/3 8.6} {list [expr {srand(42)}] [expr {rand()}]} {0.00032870750889587566 0.5245871020129822} -tcl 8.6
+test {rand and srand give the numbers of tclsh/3 9.1} {list [expr {srand(42)}] [expr {rand()}]} {0.00032870750889587566 0.5245871020129822} -tcl 9.1
+test {rand and srand give the numbers of tclsh/4 8.6} {list [expr {srand(0)}] [expr {srand(2147483648)}] [expr {srand(123459876)}]} {0.24257829889775176 0.24257829889775176 0.24257829889775176} -tcl 8.6
+test {rand and srand give the numbers of tclsh/4 9.1} {list [expr {srand(0)}] [expr {srand(2147483648)}] [expr {srand(123459876)}]} {0.24257829889775176 0.24257829889775176 0.24257829889775176} -tcl 9.1
+test {rand and srand give the numbers of tclsh/5 8.6} {list [expr {srand(-1)}] [expr {srand(0xffffffff)}] [expr {srand(0x7fffffff)}]} {0.7574217011022483 0.7574217011022483 0.7574217011022483} -tcl 8.6
+test {rand and srand give the numbers of tclsh/5 9.1} {list [expr {srand(-1)}] [expr {srand(0xffffffff)}] [expr {srand(0x7fffffff)}]} {0.7574217011022483 0.7574217011022483 0.7574217011022483} -tcl 9.1
+test {rand and srand give the numbers of tclsh/6 8.6} {expr {srand(99999999999999999999)}} 0.370603699409684 -tcl 8.6
+test {rand and srand give the numbers of tclsh/6 9.1} {expr {srand(99999999999999999999)}} 0.370603699409684 -tcl 9.1
+test {rand and srand give the numbers of tclsh/7 8.6} {catch {expr {srand(1.5)}} m o; list $m [dict get $o -errorcode]} {{expected integer but got "1.5"} {TCL VALUE INTEGER}} -tcl 8.6
+test {rand and srand give the numbers of tclsh/7 9.1} {catch {expr {srand(1.5)}} m o; list $m [dict get $o -errorcode]} {{} NONE} -tcl 9.1
+test {rand and srand give the numbers of tclsh/8 8.6} {catch {expr {srand("x")}} m o; list $m [dict get $o -errorcode]} {{expected integer but got "x"} {TCL VALUE NUMBER}} -tcl 8.6
+test {rand and srand give the numbers of tclsh/8 9.1} {catch {expr {srand("x")}} m o; list $m [dict get $o -errorcode]} {{} NONE} -tcl 9.1
+test {rand and srand give the numbers of tclsh/9 8.6} {expr {srand(1)}; catch {expr {srand(1e10)}}; expr {rand()}} 0.13153778814316625 -tcl 8.6
+test {rand and srand give the numbers of tclsh/9 9.1} {expr {srand(1)}; catch {expr {srand(1e10)}}; expr {rand()}} 0.13153778814316625 -tcl 9.1
