@@ -51,6 +51,13 @@ proc best {cmd runs} {
     return [list $best $out]
 }
 
+# A path with a slash as a full path: exec runs only a full path or a
+# bare name, which it finds in PATH.
+proc fullPath {p} {
+    if {[string first / $p] >= 0} { return [file normalize $p] }
+    return $p
+}
+
 # (label, path) of each --tclsh word NAME=PATH or PATH, the oldest
 # release first.
 proc tclshList {words} {
@@ -63,6 +70,7 @@ proc tclshList {words} {
             set name [string range $w 0 $i-1]
             set path [string range $w $i+1 end]
         }
+        set path [fullPath $path]
         set level [string trim [exec $path << "puts \[info patchlevel\]\n"]]
         set key {}
         foreach n [regexp -all -inline {[0-9]+} $level] { lappend key [format %06d $n] }
@@ -81,7 +89,7 @@ set scripts {}
 for {set i 0} {$i < [llength $argv]} {incr i} {
     set a [lindex $argv $i]
     switch -- $a {
-        --ztcl { set ztcl [lindex $argv [incr i]] }
+        --ztcl { set ztcl [fullPath [lindex $argv [incr i]]] }
         --ztcl-arg { lappend zargs [lindex $argv [incr i]] }
         --tclsh { lappend tclshs [lindex $argv [incr i]] }
         --runs { set runs [lindex $argv [incr i]] }
