@@ -1,0 +1,327 @@
+//! Tests of the package `ztcl::websocket` (`lib/websocket.tcl`,
+//! ztcl#1676) on loopback. A client and a server of the package talk
+//! in one interpreter: each `connect` and `recv` waits in the event
+//! loop, and that loop runs the server. A server of raw frames has the
+//! handshake of its own, then sends the bytes that a test gives it, so
+//! the tests reach the frames that the package never makes: fragments,
+//! a masked frame from a server, and a frame over the limit.
+//!
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const tcl = @import("ztcl.zig");
+const modules = @import("modules.zig");
+const Cap = tcl.interp.Capability;
+
+fn now(_: ?*anyopaque) i64 {
+    return tcl.proc.nowMs() * 1000;
+}
+
+fn sleep(_: ?*anyopaque, micros: i64) void {
+    tcl.proc.sleepMs(@intCast(@max(1, @divFloor(micros, 1000))));
+}
+
+fn setup(it: *tcl.Interp, caps: u32) !void {
+    try it.init(std.testing.allocator);
+    errdefer it.deinit();
+    try it.allow(caps);
+    // The event loop and the clock run in real time: the sockets are real,
+    // and a poll of them waits in real time.
+    it.event_host = .{ .now = now, .sleep = sleep };
+    it.clock_host = .{ .now = now };
+}
+
+const all_caps = @backingInt(Cap.package) | @backingInt(Cap.socket) | @backingInt(Cap.channels) |
+    @backingInt(Cap.event) | @backingInt(Cap.clock);
+
+fn eval(it: *tcl.Interp, s: []const u8) ![]const u8 {
+    const v = it.eval(s) catch |e| {
+        std.debug.print("error: {s}\n", .{it.str(it.result) catch "?"});
+        return e;
+    };
+    return it.str(v);
+}
+
+/// The Tcl code of a server of raw frames. `rawsrv SCRIPT ?bad?` listens
+/// on 127.0.0.1, does the handshake (with a wrong accept key when bad
+/// is 1), and calls SCRIPT with the channel. It sets `port`.
+const prelude =
+    \\package require ztcl::websocket
+    \\proc rawsrv {script {bad 0}} {
+    \\    set ::rawscript $script; set ::rawbad $bad
+    \\    set s [socket -server rawacc -myaddr 127.0.0.1 0]
+    \\    set ::port [lindex [fconfigure $s -sockname] 2]
+    \\    return $s
+    \\}
+    \\proc rawacc {ch a p} {
+    \\    fconfigure $ch -translation crlf -blocking 0
+    \\    set ::hd($ch) {}
+    \\    fileevent $ch readable [list rawhead $ch]
+    \\}
+    \\proc rawhead {ch} {
+    \\    while {[gets $ch line] >= 0} {
+    \\        if {$line eq ""} {rawreply $ch; return}
+    \\        lappend ::hd($ch) $line
+    \\    }
+    \\    if {[eof $ch]} {close $ch}
+    \\}
+    \\proc rawreply {ch} {
+    \\    fileevent $ch readable {}
+    \\    foreach l $::hd($ch) {if {[regexp -nocase {^Sec-WebSocket-Key: (.*)$} $l - k]} break}
+    \\    set acc [binary encode base64 [ztcl::crypto hash sha1 ${k}258EAFA5-E914-47DA-95CA-C5AB0DC85B11]]
+    \\    if {$::rawbad} {set acc AAAA$acc}
+    \\    fconfigure $ch -translation binary
+    \\    puts -nonewline $ch "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: $acc\r\n\r\n"
+    \\    flush $ch
+    \\    {*}$::rawscript $ch
+    \\}
+    \\proc raw {ch args} {puts -nonewline $ch [binary format {*}$args]; flush $ch}
+    \\
+;
+
+fn run(script: []const u8, expect: []const u8) !void {
+    if (modules.find("ztcl::crypto") == null or modules.find("ztcl::json") == null) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try setup(&it, all_caps);
+    defer it.deinit();
+    const full = try std.mem.concat(std.testing.allocator, u8, &.{ prelude, script });
+    defer std.testing.allocator.free(full);
+    try std.testing.expectEqualStrings(expect, try eval(&it, full));
+}
+
+test "websocket: text, 16-bit and 64-bit lengths, ping, and close codes" {
+    try run(
+        \\proc echo {tok} {ztcl::websocket onmessage $tok reply}
+        \\proc reply {tok type data} {
+        \\    if {$type eq "close"} {set ::srvclose $data; return}
+        \\    if {$data eq "bye"} {ztcl::websocket close $tok 4001 why; return}
+        \\    ztcl::websocket send $tok $type $data
+        \\}
+        \\set srv [ztcl::websocket server 0 echo]
+        \\set port [lindex [fconfigure $srv -sockname] 2]
+        \\set c [ztcl::websocket connect ws://127.0.0.1:$port/x]
+        \\set out {}
+        \\ztcl::websocket send $c "héllo €"
+        \\lappend out [ztcl::websocket recv $c]
+        \\set mid [string repeat x 200]
+        \\ztcl::websocket send $c $mid
+        \\lassign [ztcl::websocket recv $c] t d
+        \\lappend out $t [string length $d] [expr {$d eq $mid}]
+        \\set big [string repeat \x01\xff\x80\x00 20000]
+        \\ztcl::websocket send $c binary $big
+        \\lassign [ztcl::websocket recv $c] t d
+        \\lappend out $t [string length $d] [expr {$d eq $big}]
+        \\ztcl::websocket ping $c hi
+        \\lappend out [catch {ztcl::websocket recv $c -timeout 100} m] $m
+        \\lappend out [lindex [ztcl::websocket state $c] 0]
+        \\ztcl::websocket send $c bye
+        \\lappend out [ztcl::websocket recv $c]
+        \\lappend out [ztcl::websocket state $c]
+        \\lappend out [catch {ztcl::websocket send $c x} m o] $m [dict get $o -errorcode]
+        \\ztcl::websocket close $c
+        \\set c2 [ztcl::websocket connect ws://127.0.0.1:$port/y]
+        \\ztcl::websocket close $c2 1000
+        \\after 200 {set ::done 1}; vwait ::done
+        \\lappend out $::srvclose [catch {ztcl::websocket state $c2} m] [string map [list $c2 TOK] $m]
+        \\close $srv
+        \\set out
+    ,
+        "{text {héllo €}} text 200 1 binary 80000 1 1 {no message in 100 ms} open " ++
+            "{close {4001 why}} {closed 4001 why} 1 {the connection is closed: 4001 why} {ZTCL WEBSOCKET CLOSED} " ++
+            "{1000 {}} 1 {no connection \"TOK\"}",
+    );
+}
+
+test "websocket: a fragmented message with a ping inside" {
+    try run(
+        \\set srv [rawsrv {apply {{ch} {
+        \\    raw $ch ccu 0x01 3
+        \\    puts -nonewline $ch hel
+        \\    raw $ch cc 0x89 0
+        \\    raw $ch cc 0x00 2
+        \\    puts -nonewline $ch lo
+        \\    raw $ch cc 0x80 1
+        \\    puts -nonewline $ch !
+        \\    flush $ch
+        \\}}}]
+        \\set c [ztcl::websocket connect ws://127.0.0.1:$port/]
+        \\set m [ztcl::websocket recv $c]
+        \\ztcl::websocket close $c
+        \\close $srv
+        \\set m
+    , "text hello!");
+}
+
+test "websocket: a frame over the limit closes with 1009" {
+    try run(
+        \\set srv [rawsrv {apply {{ch} {
+        \\    raw $ch ccS 0x82 126 200
+        \\    puts -nonewline $ch [string repeat a 200]
+        \\    flush $ch
+        \\}}}]
+        \\set c [ztcl::websocket connect ws://127.0.0.1:$port/ -maxframe 100]
+        \\set m [ztcl::websocket recv $c]
+        \\set st [ztcl::websocket state $c]
+        \\close $srv
+        \\list [lindex $m 0] [lindex $m 1 0] [lindex $st 0 0] [lindex $st 1]
+    , "close 1009 closed 1009");
+}
+
+test "websocket: a message over the limit closes with 1009" {
+    try run(
+        \\set srv [rawsrv {apply {{ch} {
+        \\    raw $ch cc 0x01 8
+        \\    puts -nonewline $ch aaaaaaaa
+        \\    raw $ch cc 0x80 8
+        \\    puts -nonewline $ch aaaaaaaa
+        \\    flush $ch
+        \\}}}]
+        \\set c [ztcl::websocket connect ws://127.0.0.1:$port/ -maxmessage 10]
+        \\set m [ztcl::websocket recv $c]
+        \\close $srv
+        \\list [lindex $m 0] [lindex $m 1 0]
+    , "close 1009");
+}
+
+test "websocket: a masked frame from a server closes with 1002" {
+    try run(
+        \\set srv [rawsrv {apply {{ch} {
+        \\    raw $ch cc 0x81 0x81
+        \\    raw $ch cccc 1 2 3 4
+        \\    raw $ch c 0x60
+        \\    flush $ch
+        \\}}}]
+        \\set c [ztcl::websocket connect ws://127.0.0.1:$port/]
+        \\set m [ztcl::websocket recv $c]
+        \\close $srv
+        \\list [lindex $m 0] [lindex $m 1 0] [lindex $m 1 1]
+    , "close 1002 {a server sent a masked frame}");
+}
+
+test "websocket: a frame with no mask from a client closes with 1002" {
+    try run(
+        \\proc echo {tok} {set ::tok $tok}
+        \\set srv [ztcl::websocket server 0 echo]
+        \\set port [lindex [fconfigure $srv -sockname] 2]
+        \\set s [socket 127.0.0.1 $port]
+        \\fconfigure $s -translation binary -blocking 0
+        \\puts -nonewline $s "GET / HTTP/1.1\r\nHost: x\r\nUpgrade: WebSocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        \\flush $s
+        \\after 200 {set ::go 1}; vwait ::go
+        \\set head [read $s]
+        \\raw $s ccu 0x81 1
+        \\puts -nonewline $s a
+        \\flush $s
+        \\set m [ztcl::websocket recv $::tok]
+        \\close $s; close $srv
+        \\list [regexp {Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK\+xOo=} $head] [lindex $m 0] [lindex $m 1 0]
+    , "1 close 1002");
+}
+
+test "websocket: the server answers a request with no upgrade with 400" {
+    try run(
+        \\proc echo {tok} {}
+        \\set srv [ztcl::websocket server 0 echo]
+        \\set port [lindex [fconfigure $srv -sockname] 2]
+        \\set s [socket 127.0.0.1 $port]
+        \\fconfigure $s -translation binary
+        \\puts -nonewline $s "GET / HTTP/1.1\r\nHost: x\r\n\r\n"
+        \\flush $s
+        \\after 200 {set ::go 1}; vwait ::go
+        \\set l [gets $s]
+        \\close $s; close $srv
+        \\string trim $l
+    , "HTTP/1.1 400 Bad Request");
+}
+
+test "websocket: a bad Sec-WebSocket-Accept is a handshake error" {
+    try run(
+        \\set srv [rawsrv {apply {{ch} {}}} 1]
+        \\set r [catch {ztcl::websocket connect ws://127.0.0.1:$port/} m o]
+        \\close $srv
+        \\list $r [string map [list $port PORT] $m] [dict get $o -errorcode]
+    , "1 {the handshake of ws://127.0.0.1:PORT/: a wrong Sec-WebSocket-Accept} {ZTCL WEBSOCKET HANDSHAKE}");
+}
+
+test "websocket: timeouts of connect and recv" {
+    try run(
+        \\set mute [socket -server {apply {{ch a p} {}}} -myaddr 127.0.0.1 0]
+        \\set mport [lindex [fconfigure $mute -sockname] 2]
+        \\set r1 [catch {ztcl::websocket connect ws://127.0.0.1:$mport/ -timeout 200} m1 o1]
+        \\set srv [rawsrv {apply {{ch} {}}}]
+        \\set c [ztcl::websocket connect ws://127.0.0.1:$port/]
+        \\set r2 [catch {ztcl::websocket recv $c -timeout 100} m2 o2]
+        \\ztcl::websocket close $c
+        \\close $srv; close $mute
+        \\list $r1 [dict get $o1 -errorcode] $r2 [dict get $o2 -errorcode] $m2
+    , "1 {ZTCL WEBSOCKET TIMEOUT} 1 {ZTCL WEBSOCKET TIMEOUT} {no message in 100 ms}");
+}
+
+test "websocket: bad options, URLs, and tokens" {
+    try run(
+        \\proc try {script} {
+        \\    set r [catch {uplevel 1 $script} m o]
+        \\    list $r [dict get $o -errorcode] $m
+        \\}
+        \\set out {}
+        \\lappend out [try {ztcl::websocket connect ws://127.0.0.1:1/ -bogus 1}]
+        \\lappend out [try {ztcl::websocket connect http://127.0.0.1/}]
+        \\lappend out [try {ztcl::websocket connect ws://127.0.0.1:1/ -timeout}]
+        \\lappend out [try {ztcl::websocket server 0 x -bogus 1}]
+        \\lappend out [try {ztcl::websocket send nosuch hi}]
+        \\lappend out [try {ztcl::websocket recv nosuch}]
+        \\lappend out [try {ztcl::websocket state nosuch}]
+        \\lappend out [try {ztcl::websocket close nosuch}]
+        \\lappend out [try {ztcl::websocket ping nosuch}]
+        \\lappend out [try {ztcl::websocket onmessage nosuch}]
+        \\lappend out [try {ztcl::websocket onmessage nosuch a b}]
+        \\lappend out [try {ztcl::websocket nosuch}]
+        \\set srv [rawsrv {apply {{ch} {}}}]
+        \\set c [ztcl::websocket connect ws://127.0.0.1:$port/]
+        \\lappend out [try {ztcl::websocket send $c}]
+        \\lappend out [try {ztcl::websocket send $c number 1}]
+        \\lappend out [try {ztcl::websocket send $c a b c}]
+        \\lappend out [try {ztcl::websocket recv $c -bogus 1}]
+        \\ztcl::websocket onmessage $c {apply {{args} {}}}
+        \\lappend out [try {ztcl::websocket recv $c}]
+        \\ztcl::websocket close $c
+        \\close $srv
+        \\join $out \n
+    ,
+        "1 {ZTCL WEBSOCKET OPTION} {bad option \"-bogus\": must be -timeout, -headers, -maxframe, -maxmessage, -onmessage}\n" ++
+            "1 {ZTCL WEBSOCKET URL} {bad URL \"http://127.0.0.1/\": must be ws://HOST?:PORT?/PATH or wss://...}\n" ++
+            "1 {ZTCL WEBSOCKET OPTION} {missing value for option \"-timeout\"}\n" ++
+            "1 {ZTCL WEBSOCKET OPTION} {bad option \"-bogus\": must be -host, -maxframe, -maxmessage, -onmessage, -timeout}\n" ++
+            "1 {ZTCL WEBSOCKET TOKEN} {no connection \"nosuch\"}\n" ++
+            "1 {ZTCL WEBSOCKET TOKEN} {no connection \"nosuch\"}\n" ++
+            "1 {ZTCL WEBSOCKET TOKEN} {no connection \"nosuch\"}\n" ++
+            "1 {ZTCL WEBSOCKET TOKEN} {no connection \"nosuch\"}\n" ++
+            "1 {ZTCL WEBSOCKET TOKEN} {no connection \"nosuch\"}\n" ++
+            "1 {ZTCL WEBSOCKET TOKEN} {no connection \"nosuch\"}\n" ++
+            "1 {ZTCL WEBSOCKET TOKEN} {no connection \"nosuch\"}\n" ++
+            "1 {TCL LOOKUP SUBCOMMAND nosuch} {unknown or ambiguous subcommand \"nosuch\": must be close, connect, onmessage, ping, recv, send, server, or state}\n" ++
+            "1 {TCL WRONGARGS} {wrong # args: should be \"ztcl::websocket send token ?text|binary? data\"}\n" ++
+            "1 {ZTCL WEBSOCKET TYPE} {bad type \"number\": must be text or binary}\n" ++
+            "1 {TCL WRONGARGS} {wrong # args: should be \"ztcl::websocket send token ?text|binary? data\"}\n" ++
+            "1 {ZTCL WEBSOCKET OPTION} {bad option \"-bogus\": must be -timeout}\n" ++
+            "1 {ZTCL WEBSOCKET MODE} {the connection has -onmessage}",
+    );
+}
+
+test "websocket: the package is absent without the capabilities" {
+    if (modules.find("ztcl::crypto") == null) return error.SkipZigTest;
+    const sets = [_]u32{
+        0,
+        @backingInt(Cap.package),
+        @backingInt(Cap.package) | @backingInt(Cap.channels) | @backingInt(Cap.event) | @backingInt(Cap.clock),
+        @backingInt(Cap.package) | @backingInt(Cap.socket) | @backingInt(Cap.channels) | @backingInt(Cap.clock),
+    };
+    for (sets) |caps| {
+        var it: tcl.Interp = undefined;
+        try setup(&it, caps);
+        defer it.deinit();
+        try std.testing.expectEqualStrings("1", try eval(&it, "catch {package require ztcl::websocket}"));
+        try std.testing.expectEqualStrings("1", try eval(&it, "catch {package require ztcl::cdp}"));
+        try std.testing.expectEqualStrings("0", try eval(&it, "llength [info commands ztcl::websocket]"));
+    }
+}

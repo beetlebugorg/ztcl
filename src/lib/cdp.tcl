@@ -27,6 +27,16 @@ namespace eval ::ztcl::cdp {
     namespace ensemble create -subcommands {launch page call eval navigate wait events screenshot close}
 }
 
+# A new empty folder: file tempdir is in Tcl 9 only.
+proc ::ztcl::cdp::TempDir {} {
+    if {![catch {file tempdir ztcl-cdp} dir]} {return $dir}
+    set fd [file tempfile path ztcl-cdp]
+    ::close $fd
+    file delete $path
+    file mkdir $path
+    return $path
+}
+
 # ztcl::cdp launch ?-chrome PATH? ?-args LIST? ?-timeout MS?
 # Gives a browser token. -chrome is the program (the default is the
 # first of chromium, chromium-browser, google-chrome, and chrome on the
@@ -34,6 +44,7 @@ namespace eval ::ztcl::cdp {
 proc ::ztcl::cdp::launch {args} {
     variable count
     set o [dict create -chrome {} -args {} -timeout 20000]
+    if {[llength $args] & 1} {return -code error -errorcode {ZTCL CDP OPTION} "missing value for option \"[lindex $args end]\""}
     foreach {k v} $args {
         if {![dict exists $o $k]} {return -code error -errorcode {ZTCL CDP OPTION} "bad option \"$k\": must be -chrome, -args, or -timeout"}
         dict set o $k $v
@@ -46,10 +57,15 @@ proc ::ztcl::cdp::launch {args} {
         }
         if {$chrome eq ""} {return -code error -errorcode {ZTCL CDP CHROME} "no Chrome or Chromium on the PATH: give -chrome"}
     }
-    set profile [file tempdir]
-    set pid [exec {*}$chrome --headless=new --remote-debugging-port=0 --user-data-dir=$profile \
-        --no-first-run --no-default-browser-check --disable-gpu {*}[dict get $o -args] about:blank \
-        2>@1 >[expr {$::tcl_platform(platform) eq "windows" ? "NUL" : "/dev/null"}] &]
+    set profile [TempDir]
+    if {[catch {
+        exec {*}$chrome --headless=new --remote-debugging-port=0 --user-data-dir=$profile \
+            --no-first-run --no-default-browser-check --disable-gpu {*}[dict get $o -args] about:blank \
+            2>@1 >[expr {$::tcl_platform(platform) eq "windows" ? "NUL" : "/dev/null"}] &
+    } pid]} {
+        catch {file delete -force $profile}
+        return -code error -errorcode {ZTCL CDP LAUNCH} "cannot start \"$chrome\": $pid"
+    }
     set f [file join $profile DevToolsActivePort]
     set end [expr {[clock milliseconds] + [dict get $o -timeout]}]
     set port ""
@@ -98,10 +114,12 @@ proc ::ztcl::cdp::Message {tok ws type data} {
 
 # The browser token of a page token, and the session id.
 proc ::ztcl::cdp::Split {target} {
-    if {[string match ::ztcl::cdp::browser*/* $target]} {
-        return [split $target /]
+    set parts [split $target /]
+    set t [lindex $parts 0]
+    if {[llength $parts] > 2 || ![string match ::ztcl::cdp::browser* $t] || ![info exists ${t}(ws)]} {
+        return -code error -errorcode {ZTCL CDP TOKEN} "no browser or page \"$target\""
     }
-    return [list $target ""]
+    return [list [lindex $parts 0] [lindex $parts 1]]
 }
 
 # Waits in the event loop until b(wake) changes or the time ends.

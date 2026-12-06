@@ -20,6 +20,13 @@
 # tls::socket. The network policy of socket applies to each address.
 # The package needs the event loop (after, vwait, fileevent).
 
+# The package needs the capabilities socket, channels, and event.
+foreach cmd {socket fileevent vwait after} {
+    if {[info commands $cmd] eq ""} {
+        error "ztcl::websocket needs the capabilities socket, channels, and event: no command \"$cmd\"" {} {ZTCL WEBSOCKET CAPABILITY}
+    }
+}
+
 package require ztcl::crypto
 
 namespace eval ::ztcl::websocket {
@@ -139,6 +146,7 @@ proc ::ztcl::websocket::Readable {tok} {
             }
             1 - 2 {
                 set type [expr {$opcode == 1 ? "text" : "binary"}]
+                if {[string length $payload] > $s(maxmessage)} {Fail $tok 1009 "a message is larger than the limit of $s(maxmessage)"; return}
                 if {$fin} {Message $tok $type $payload} else {set s(parttype) $type; set s(part) $payload}
             }
             8 {
@@ -149,7 +157,7 @@ proc ::ztcl::websocket::Readable {tok} {
                     set reason [encoding convertfrom utf-8 [string range $payload 2 end]]
                 }
                 if {$s(state) eq "open"} {
-                    catch {Write $tok [Frame 8 [binary format S $code] [expr {$s(role) eq "client"}]]}
+                    catch {Write $tok [Frame 8 [expr {$code == 1005 ? "" : [binary format S $code]}] [expr {$s(role) eq "client"}]]}
                 }
                 Closed $tok $code $reason
                 return
@@ -218,6 +226,9 @@ proc ::ztcl::websocket::New {sock role opts} {
 
 proc ::ztcl::websocket::Options {args defaults} {
     set opts $defaults
+    if {[llength $args] & 1} {
+        return -code error -errorcode {ZTCL WEBSOCKET OPTION} "missing value for option \"[lindex $args end]\""
+    }
     foreach {k v} $args {
         if {![dict exists $defaults $k]} {
             return -code error -errorcode {ZTCL WEBSOCKET OPTION} "bad option \"$k\": must be [join [dict keys $defaults] {, }]"
@@ -394,6 +405,8 @@ proc ::ztcl::websocket::recv {tok args} {
 # ztcl::websocket ping TOKEN ?DATA?
 proc ::ztcl::websocket::ping {tok {data ""}} {
     upvar #0 $tok s
+    if {![info exists s(state)]} {return -code error -errorcode {ZTCL WEBSOCKET TOKEN} "no connection \"$tok\""}
+    if {[string length $data] > 125} {return -code error -errorcode {ZTCL WEBSOCKET PING} "a ping has 125 bytes at most"}
     if {$s(state) ne "open"} {return -code error -errorcode {ZTCL WEBSOCKET CLOSED} "the connection is closed"}
     Write $tok [Frame 9 $data [expr {$s(role) eq "client"}]]
 }
@@ -404,9 +417,11 @@ proc ::ztcl::websocket::ping {tok {data ""}} {
 proc ::ztcl::websocket::close {tok {code 1000} {reason ""}} {
     upvar #0 $tok s
     if {![info exists s(state)]} {return -code error -errorcode {ZTCL WEBSOCKET TOKEN} "no connection \"$tok\""}
+    set reason [encoding convertto utf-8 $reason]
+    if {[string length $reason] > 123} {return -code error -errorcode {ZTCL WEBSOCKET REASON} "a close reason has 123 bytes at most"}
     if {$s(state) eq "open"} {
         set s(state) closing
-        catch {Write $tok [Frame 8 [binary format S $code][encoding convertto utf-8 $reason] [expr {$s(role) eq "client"}]]}
+        catch {Write $tok [Frame 8 [binary format S $code]$reason [expr {$s(role) eq "client"}]]}
         set id [after 1000 [list set ${tok}(state) closed]]
         while {$s(state) ne "closed"} {vwait ${tok}(state)}
         after cancel $id
@@ -421,6 +436,8 @@ proc ::ztcl::websocket::close {tok {code 1000} {reason ""}} {
 # data. With no script, gives the script.
 proc ::ztcl::websocket::onmessage {tok args} {
     upvar #0 $tok s
+    if {![info exists s(state)]} {return -code error -errorcode {ZTCL WEBSOCKET TOKEN} "no connection \"$tok\""}
+    if {[llength $args] > 1} {return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"ztcl::websocket onmessage token ?script?\""}
     if {![llength $args]} {return $s(onmessage)}
     set s(onmessage) [lindex $args 0]
     foreach m $s(queue) {after 0 [list {*}$s(onmessage) $tok {*}$m]}

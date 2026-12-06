@@ -7,7 +7,7 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [`ztcl::json`](json.md) | Parses and writes JSON. | none | each target, and WebAssembly |
 | [`ztcl::vt`](vt.md) | Keeps the state of a terminal: the cells, the cursor, the modes, and the scrollback. | none | each target, and WebAssembly except `ztcl-threads.wasm` |
 | [`ztcl::tui`](tui.md) | Draws widgets of Tk in a grid of cells: frames, labels, and buttons, the packer, bindings, and the focus, with a test backend. | `tui` | each target |
-| [`ztcl::crypto`](crypto.md) | Gives SHA-256, SHA-384, and SHA-512 hashes and HMACs of bytes, checks Ed25519 and ECDSA P-256 signatures, and signs bytes with an Ed25519 seed. | none | each target |
+| [`ztcl::crypto`](crypto.md) | Gives MD5, SHA-1, SHA-256, SHA-384, and SHA-512 hashes and HMACs of bytes, checks Ed25519 and ECDSA P-256 signatures, and signs bytes with an Ed25519 seed. | none | each target |
 | [`ztcl::text`](text.md) | Cuts text into grapheme clusters, words, and sentences (Unicode 18), and gives its display width. | none | each target, and WebAssembly |
 | [`ztcl::markdown`](markdown.md) | Reads Markdown (CommonMark 0.31.2 and GFM) and gives its HTML, its events with their ranges in the source, or its tree. | none | each target, and WebAssembly |
 | [`ztcl::tensor`](tensor.md) | Typed tensors of f32, f64, or i32 with broadcast arithmetic, matmul, reductions, and softmax, bit-exact in each build. | none (`read` needs `channels`) | each native target |
@@ -20,6 +20,8 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [The device APIs for WebAssembly](wasm-device.md) | The import families `info`, `location`, `motion`, and `audio` of `ztcl::wasm::host`: the APIs of a phone for a module, with the package `ztcl:device` of WIT. | `device`, `location`, `sensors`, `audio` | with a host callback: ztk on Android and iOS |
 | [`ztcl::template`](template.md) | Fills text templates in the style of Handlebars with Tcl values. | `package` | each target, and WebAssembly |
 | [`ztcl::tls`](tls.md) | Opens a TLS 1.3 connection to a server, as a channel. | `socket`, `channels` | Linux, macOS, x86-64 Windows |
+| [`ztcl::websocket`](websocket.md) | A WebSocket client and server: text and binary messages, ping, fragments, and limits. | `package`, `socket`, `channels`, `event`, `clock` | each native target |
+| [`ztcl::cdp`](cdp.md) | Drives a headless Chrome or Chromium with the Chrome DevTools Protocol. | the capabilities of `ztcl::websocket`, `file`, `exec` | Linux, macOS, Windows with a Chrome |
 | [`ztcl::pty`](pty.md) | Runs a program on a pseudo-terminal, as a channel. | `exec` | Linux, macOS, x86-64 Windows |
 | [`ztcl::watch`](watch.md) | Gives the changes of the files below a folder. | `file` | Linux, macOS, x86-64 Windows |
 | [`ztcl::appdata`](appdata.md) | Gives the data folder of an app for the user, with no `env` capability. | `file` | Linux, macOS, x86-64 Windows |

@@ -185,6 +185,7 @@ test {
     _ = dns;
     _ = @import("dns_tests.zig");
     _ = @import("tls_package_tests.zig");
+    _ = @import("websocket_package_tests.zig");
     _ = @import("fsroot_ro_tests.zig");
     _ = interp;
     _ = chan;
