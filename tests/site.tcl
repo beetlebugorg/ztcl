@@ -7,9 +7,10 @@
 #
 # Then it serves the site on the loopback address and checks it in a
 # headless Chromium with the test blocks of ztcl::browser: the color
-# theme, the contrast of the text of a table head, and the fonts of each
-# page. Each page uses Inter as the font of the body, and no request to
-# the site fails.
+# theme, the contrast of the text of a table head, and the fonts of the
+# pages: one page of each set of stylesheets and body class uses Inter
+# as the font of the body, each stylesheet of each page is a file of the
+# site, and no request to the site fails.
 #
 # Use: zig-out/bin/ztcl --allow file,channels,exec,env,socket,package,clock,event --tclsh tests/site.tcl [site folder]
 #      (default: build the site into a temp folder)
@@ -150,13 +151,56 @@ set fontsJs {(() => {
   return window.__fonts;
 })()}
 
-# The paths of the pages to check for fonts: each HTML file, except a
-# redirect page, which has no body.
-set list {}
-foreach p [lsort [find $site *.html]] {
-    if {[string first {http-equiv="refresh"} [run::readBinary $p]] < 0} {
-        lappend list [string range $p [string length $site/] end]
+# The font of a page comes from its stylesheets, the style blocks of its
+# head, and the class of its body, which a few templates make. The key
+# of a page is that set, with each stylesheet as its path in the site.
+# Chromium checks one page of each key; for each other page the check
+# is the key and that each stylesheet is a file of the site. A redirect
+# page has no body and no check.
+proc fontKey {path html} {
+    global site
+    set dir [file dirname $path]
+    set key {}
+    regexp -nocase {<head[^>]*>(.*?)</head>} $html - head
+    if {![info exists head]} {set head ""}
+    foreach {- href} [regexp -all -inline -nocase {<link[^>]*rel="stylesheet"[^>]*href="([^"?#]*)} $head] {
+        if {[string match {http*:*} $href] || [string match //* $href]} {
+            lappend key $href
+            continue
+        }
+        set abs [expr {[string index $href 0] eq "/" ? [file join $site [string trimleft $href /]] : [file join $site $dir $href]}]
+        set norm [file normalize $abs]
+        lappend key [string range $norm [string length [file normalize $site]] end]
     }
+    foreach {- css} [regexp -all -inline -nocase {<style[^>]*>(.*?)</style>} $head] {lappend key [string length $css]:[string range $css 0 200]}
+    set body ""
+    regexp -nocase {<body([^>]*)>} $html - body
+    regexp -nocase {class="([^"]*)"} $body - cls
+    lappend key body:[expr {[info exists cls] ? $cls : ""}]
+    return $key
+}
+set list {}
+set keys [dict create]
+set missing {}
+set pages 0
+foreach p [lsort [find $site *.html]] {
+    set html [run::readBinary $p]
+    if {[string first {http-equiv="refresh"} $html] >= 0} continue
+    incr pages
+    set path [string range $p [string length $site/] end]
+    set key [fontKey $path $html]
+    foreach css $key {
+        if {[string index $css 0] eq "/" && ![file isfile $site$css]} {lappend missing "$path: $css"}
+    }
+    if {![dict exists $keys $key]} {
+        dict set keys $key $path
+        lappend list $path
+    }
+}
+puts "fonts: [llength $list] pages in Chromium for $pages pages"
+if {[llength $missing]} {
+    puts "FAIL a page links a stylesheet that is not in the site: [join [lrange $missing 0 9] {; }]"
+    finish 1
 }
 
 set summary [browser suite -exit 0 {
