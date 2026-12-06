@@ -251,7 +251,8 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
             },
             'u', 'x', 'X', 'o', 'b' => {
                 const uv = try src.intArg(arg_at);
-                if (sp.full and conv == 'u' and (uv == .str or uv.int < 0)) return src.fail("unsigned bignum format is invalid", .{});
+                // Tcl 8.6 refuses %llu for each value.
+                if (sp.full and conv == 'u' and (!nine or uv == .str or uv.int < 0)) return src.fail("unsigned bignum format is invalid", .{});
                 if (sp.full and (uv == .str or uv.int < 0)) {
                     const base: u8 = switch (conv) {
                         'u' => 10,
