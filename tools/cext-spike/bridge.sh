@@ -24,4 +24,4 @@ for n in Sqlite3_Init ztcl_cext_buf ztcl_cext_args ztcl_cext_reply ztcl_cext_dis
 done
 $zig cc $F -mexec-model=reactor "$out/tclsqlite3.o" "$root/zig-out/lib/libztclstubs.a" -o "$out/sqlite.wasm" \
   -lwasi-emulated-mman -lwasi-emulated-getpid -lwasi-emulated-signal $ex -Wl,--strip-debug
-node "$here/bridge.mjs" "$root/zig-out/lib/ztcl-host.wasm" "$out/sqlite.wasm" "$@"
+node "$here/../../tests/web/cext-spike/bridge.mjs" "$root/zig-out/lib/ztcl-host.wasm" "$out/sqlite.wasm" "$@"

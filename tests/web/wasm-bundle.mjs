@@ -1,12 +1,12 @@
 // Tests `ztcl build --wasm` and the bundle API of web/ztcl.mjs in
 // Node.js. The output of each bundle must equal the output of `ztcl`.
-//   node tools/wasm-bundle.mjs zig-out/bin/ztcl zig-out/lib/ztcl.wasm
+//   node tests/web/wasm-bundle.mjs zig-out/bin/ztcl zig-out/lib/ztcl.wasm
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
-import { Interp, run } from "../web/ztcl.mjs";
+import { Interp, run } from "../../web/ztcl.mjs";
 
 const [ztcl, wasm] = process.argv.slice(2).map((p) => path.resolve(p));
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "ztcl-bundle-"));

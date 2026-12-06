@@ -18,7 +18,7 @@ xargs -P "$jobs" -I{} sh -c '
   n={}; d=$SPIKE/bridge/work/$n; rm -rf $d; mkdir -p $d
   t0=$(date +%s%N)
   rc=0
-  timeout 300 node $here/bridge-test.mjs $root/zig-out/lib/ztcl-host.wasm $SPIKE/bridge/sqlite.wasm $d $here/bwone.tcl $SPIKE/src/sqlite-src-3540100/test/$n.test > $SPIKE/bridge/out/$n.log 2>&1 || rc=$?
+  timeout 300 node $here/../../tests/web/cext-spike/bridge-test.mjs $root/zig-out/lib/ztcl-host.wasm $SPIKE/bridge/sqlite.wasm $d $here/bwone.tcl $SPIKE/src/sqlite-src-3540100/test/$n.test > $SPIKE/bridge/out/$n.log 2>&1 || rc=$?
   t1=$(date +%s%N)
   echo "$n $rc $(( (t1 - t0) / 1000000 ))" >> $SPIKE/bridge/out/status' < "$list"
 python3 -I "$here/compare.py" "$SPIKE/wasm/out" "$out" < "$list"

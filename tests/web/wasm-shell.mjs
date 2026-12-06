@@ -3,11 +3,11 @@
 // and file names, the history, the vim keys, the colors, the editor key,
 // and the compute limit.
 //
-//     zig build wasm-shell && node tools/wasm-shell.mjs zig-out/lib/ztcl-shell.wasm
+//     zig build wasm-shell && node tests/web/wasm-shell.mjs zig-out/lib/ztcl-shell.wasm
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
-import { Shell } from "../web/ztcl-shell.mjs";
+import { Shell } from "../../web/ztcl-shell.mjs";
 import { readFileSync } from "node:fs";
 
 const wasm = new WebAssembly.Module(readFileSync(process.argv[2] ?? "zig-out/lib/ztcl-shell.wasm"));

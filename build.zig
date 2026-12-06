@@ -1068,7 +1068,7 @@ fn installWasm(b: *std.Build, wasm: *std.Build.Step.Compile) *std.Build.Step {
 /// The runtime of compiled point procs: `src/point_rt.zig` for wasm32
 /// with no imports, in a SIMD form and a scalar form. The modules embed
 /// the bytes for `ztcl compile`. `zig build point-rt` installs both and
-/// the native reference tool of `tools/point-rt-diff.mjs`.
+/// the native reference tool of `tests/web/point-rt-diff.mjs`.
 fn addPointRuntime(b: *std.Build, mods: []const *std.Build.Module, fast: *std.Build.Module) void {
     const step = b.step("point-rt", "Build the runtime of compiled point procs");
     for ([_]struct { []const u8, bool }{ .{ "point_rt", true }, .{ "point_rt_scalar", false } }) |form| {
@@ -1095,7 +1095,7 @@ fn addPointRuntime(b: *std.Build, mods: []const *std.Build.Module, fast: *std.Bu
         .imports = &.{.{ .name = "ztcl", .module = fast }},
     }) });
     step.dependOn(&b.addInstallArtifact(ref, .{}).step);
-    // The native side of tools/point-wasm-diff.mjs.
+    // The native side of tests/web/point-wasm-diff.mjs.
     const wasm_ref = b.addExecutable(.{ .name = "point-wasm-ref", .root_module = b.createModule(.{
         .root_source_file = b.path("tools/point-wasm-ref.zig"),
         .target = fast.resolved_target.?,

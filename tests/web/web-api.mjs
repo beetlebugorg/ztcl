@@ -1,11 +1,11 @@
 // Tests the commands `web::` of ztcl-host.wasm with a fake
 // navigator.serial (docs/dev/web-api-tasks/README.md).
 //
-//   node tools/web-api.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm
+//   node tests/web/web-api.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm
 //
 // SPDX-License-Identifier: BSD-2-Clause
-import { compile, Interp } from "../web/ztcl.mjs";
-import * as web from "../web/ztcl-web.mjs";
+import { compile, Interp } from "../../web/ztcl.mjs";
+import * as web from "../../web/ztcl-web.mjs";
 import fs from "node:fs";
 
 const [strictPath, hostPath] = process.argv.slice(2);
@@ -236,7 +236,7 @@ t = await Interp.create(host, { allow: ["web:gamepad"], web, webRoot: { navigato
 r = t.eval("set pads [web::call [web::root navigator] getGamepads]; list [web::get [lindex $pads 0] id] [web::get [lindex $pads 0] axes] [lindex $pads 1]");
 check(r.ok && r.result === "pad {0 0.5} {}", `getGamepads (got ${r.result})`);
 t.close();
-const { interfaces, roots } = await import("../web/webidl-table.mjs");
+const { interfaces, roots } = await import("../../web/webidl-table.mjs");
 const groups = new Set(Object.values(interfaces).map((i) => i.group));
 for (const g of ["serial", "usb", "bluetooth", "hid", "midi", "gamepad"]) check(groups.has(g), `the table has the group ${g}`);
 check(roots["navigator.serial"] === "Serial" && roots["navigator.usb"] === "USB", "the roots of Navigator");
@@ -276,7 +276,7 @@ const printer = new FakePort();
 const serial2 = new Serial();
 serial2.ports = [printer];
 serial2.requestPort = () => Promise.resolve(printer);
-const m115 = fs.readFileSync(new URL("../src/serial_testdata/m115.tcl", import.meta.url), "utf8");
+const m115 = fs.readFileSync(new URL("../../src/serial_testdata/m115.tcl", import.meta.url), "utf8");
 t = await Interp.create(host, { allow: ["web:serial", "event"], web, webRoot: { navigator: { serial: serial2 } } });
 r = t.eval(m115 + "\nweb::serial::request -filters {{usbVendorId 9025}} -command {apply {{status name} {set ::port $name}}}");
 check(r.ok, `web::serial::request (got ${r.result})`);
@@ -323,7 +323,7 @@ class FakeEl extends EventTarget {
     return null;
   }
 }
-const page = fs.readFileSync(new URL("../docs/site/playground/serial.html", import.meta.url), "utf8");
+const page = fs.readFileSync(new URL("../../docs/site/playground/serial.html", import.meta.url), "utf8");
 const demo = /const script = `([\s\S]*?)`;/.exec(page)[1].replace(/\\\\/g, "\\");
 const out = new FakeEl("out");
 const baud = new FakeEl("baud");

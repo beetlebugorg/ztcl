@@ -2,11 +2,11 @@
 // ztcl-host.wasm with fake device APIs, and runs the demo scripts of the
 // playground against the fakes.
 //
-//   node tools/web-groups.mjs zig-out/lib/ztcl-host.wasm
+//   node tests/web/web-groups.mjs zig-out/lib/ztcl-host.wasm
 //
 // SPDX-License-Identifier: BSD-2-Clause
-import { compile, Interp } from "../web/ztcl.mjs";
-import * as web from "../web/ztcl-web.mjs";
+import { compile, Interp } from "../../web/ztcl.mjs";
+import * as web from "../../web/ztcl-web.mjs";
 import fs from "node:fs";
 
 const [hostPath] = process.argv.slice(2);
@@ -27,7 +27,7 @@ const domError = (name, message) => {
   e.name = name;
   return e;
 };
-const playground = (name) => fs.readFileSync(new URL(`../docs/site/playground/${name}`, import.meta.url), "utf8");
+const playground = (name) => fs.readFileSync(new URL(`../../docs/site/playground/${name}`, import.meta.url), "utf8");
 
 // A fake element for `dom` of the demo scripts.
 class FakeEl extends EventTarget {

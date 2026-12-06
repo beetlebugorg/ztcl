@@ -1,5 +1,5 @@
 // Loads ztcl.wasm in Node.js and runs one script.
-//   node tools/wasm-smoke.mjs zig-out/lib/ztcl.wasm
+//   node tests/web/wasm-smoke.mjs zig-out/lib/ztcl.wasm
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 

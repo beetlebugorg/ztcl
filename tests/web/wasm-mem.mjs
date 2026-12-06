@@ -1,6 +1,6 @@
 // Runs the scripts of tests/mem on the WebAssembly build.
 //
-//   node tools/wasm-mem.mjs zig-out/lib/ztcl.wasm [--browser path] [--stress] [script ...]
+//   node tests/web/wasm-mem.mjs zig-out/lib/ztcl.wasm [--browser path] [--stress] [script ...]
 //
 // Each script runs with N passes and with 10 N passes, each in a new
 // instance. The linear memory never shrinks, so its final size is the
@@ -133,7 +133,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const scripts = names.map((name) => ({
   name,
   n: name.startsWith("b64") ? 300 : name === "append" ? 1500000 : 300000,
-  text: fs.readFileSync(path.join(here, "..", "tests", "mem", `${name}.tcl`), "utf8"),
+  text: fs.readFileSync(path.join(here, "..", "mem", `${name}.tcl`), "utf8"),
 }));
 const bytes = fs.readFileSync(wasm);
 let rows;

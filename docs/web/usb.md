@@ -63,4 +63,4 @@ WebUSB needs a secure context: HTTPS or `localhost`. A chooser opens only after 
 
 ## Tests
 
-`tools/web-groups.mjs` runs the commands against a fake `navigator.usb` in Node.js: the filter, the steps of `open`, the channel with `gets` and `puts`, the control transfers, one transmit, a disconnection, and a browser without the API. No test uses a real device, so this page has no live demo.
+`tests/web/web-groups.mjs` runs the commands against a fake `navigator.usb` in Node.js: the filter, the steps of `open`, the channel with `gets` and `puts`, the control transfers, one transmit, a disconnection, and a browser without the API. No test uses a real device, so this page has no live demo.

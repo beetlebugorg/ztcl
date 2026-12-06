@@ -32,7 +32,7 @@ These checks ran on 2026-11-26 on an x86_64 Linux machine with 8 cores. Each one
 - `zig build test` passes in Debug and ReleaseSafe with `-Djit=false`, with the JIT, and with `-Dgc-precise=true`. The runner builds for `aarch64-macos`, `x86_64-macos`, and `x86_64-windows`. `aarch64-windows` fails to link `jit-probe` with an undefined `__clear_cache`, and Zig 0.16.0 fails the same way.
 - `tools/suite.sh -a`: 35,679 passes with 0.17.0 and with 0.16.0, and each file has the same pass count.
 - `tools/jit-diff.tcl`: 182 runs compared, 0 differ.
-- `node tools/wasm-smoke.mjs`, `tools/wasm-web.mjs`, and `tools/wasm-bundle.mjs` pass. `node npm/test/run.mjs node browser cdn` passes in Chromium.
+- `node tests/web/wasm-smoke.mjs`, `tests/web/wasm-web.mjs`, and `tests/web/wasm-bundle.mjs` pass. `node npm/test/run.mjs node browser cdn` passes in Chromium.
 - The scripts of `bench/`, best of 5 interleaved runs, CPU time of the process in ms:
 
 | Script | 0.17.0 | 0.16.0 | Ratio |

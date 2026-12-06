@@ -1,7 +1,7 @@
 // The speed gate of compiled point procs (task 06 of
 // docs/dev/wasm-compile-tasks/).
 //
-//   node tools/point-wasm-bench.mjs [--check] [--points N] [--write FILE]
+//   node tests/web/point-wasm-bench.mjs [--check] [--points N] [--write FILE]
 //
 // For each fixed proc of tests/point/, the script compiles the module
 // with SIMD, makes N points (1,000,000 by default) with each column

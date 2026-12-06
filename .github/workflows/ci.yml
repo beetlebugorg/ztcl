@@ -1046,20 +1046,20 @@ jobs:
       - run: zig build wasm wasm-shell wasm-host enclave-core wasm-threads
       # The size of each wasm library: a measure, not a gate.
       - run: ls -l zig-out/lib/*.wasm
-      - run: node tools/wasm-smoke.mjs zig-out/lib/ztcl.wasm
-      - run: node tools/wasm-web.mjs zig-out/lib/ztcl.wasm
-      - run: node tools/wasm-shell.mjs zig-out/lib/ztcl-shell.wasm
-      - run: node tools/wasm-typeset.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-shell.wasm
-      - run: node tools/wasm-host.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm
-      - run: node tools/web-api.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm
-      - run: node tools/web-groups.mjs zig-out/lib/ztcl-host.wasm
+      - run: node tests/web/wasm-smoke.mjs zig-out/lib/ztcl.wasm
+      - run: node tests/web/wasm-web.mjs zig-out/lib/ztcl.wasm
+      - run: node tests/web/wasm-shell.mjs zig-out/lib/ztcl-shell.wasm
+      - run: node tests/web/wasm-typeset.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-shell.wasm
+      - run: node tests/web/wasm-host.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm
+      - run: node tests/web/web-api.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm
+      - run: node tests/web/web-groups.mjs zig-out/lib/ztcl-host.wasm
       # The demo pages of the Web APIs in Chromium, with fake devices.
       - run: node tools/web-demos.mjs /usr/bin/google-chrome
       # The threads in Node.js and in Chromium, with and without
       # cross-origin isolation. The browser test uses the Chrome of the
       # runner.
-      - run: node tools/wasm-threads.mjs node
-      - run: node tools/wasm-threads.mjs browser
+      - run: node tests/web/wasm-threads.mjs node
+      - run: node tests/web/wasm-threads.mjs browser
         env:
           CHROME: /usr/bin/google-chrome
       - uses: ./.github/actions/compile-report
@@ -1081,14 +1081,14 @@ jobs:
           node-version: 22
       - run: zig build install wasm wasm-aot
       # A bundle of `ztcl build --wasm`. The native ztcl makes it.
-      - run: node tools/wasm-bundle.mjs zig-out/bin/ztcl zig-out/lib/ztcl.wasm
+      - run: node tests/web/wasm-bundle.mjs zig-out/bin/ztcl zig-out/lib/ztcl.wasm
       # Procs compiled to wasm (docs/dev/wasm-aot.md) against the interpreter
       # of the same runtime, with a compute limit sweep and with collections.
       - name: Procs compiled to wasm
         run: |
-          node tools/wasm-aot.mjs --quiet --sweep 4 tests/jit/*.tcl tests/mem/*.tcl bench/*.tcl
-          node tools/wasm-aot.mjs --quiet --gc-stress 7 tests/jit/*.tcl tests/mem/*.tcl
-          node tools/wasm-aot-suite.mjs
+          node tests/web/wasm-aot.mjs --quiet --sweep 4 tests/jit/*.tcl tests/mem/*.tcl bench/*.tcl
+          node tests/web/wasm-aot.mjs --quiet --gc-stress 7 tests/jit/*.tcl tests/mem/*.tcl
+          node tests/web/wasm-aot-suite.mjs
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/wasm-aot-fuzz.tcl -n 100 -k 2
       - uses: ./.github/actions/compile-report
         if: always()
@@ -1116,7 +1116,7 @@ jobs:
         run: |
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/point-wasm-diff.tcl
           zig build point-wasm-fuzz -- --count 300
-          node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
+          node tests/web/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
 
   # The same checks on macOS arm64, where the native build links the
   # libm of libSystem (ztcl#1444).
@@ -1142,7 +1142,7 @@ jobs:
         run: |
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/point-wasm-diff.tcl
           zig build point-wasm-fuzz -- --count 300
-          node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
+          node tests/web/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
       - uses: ./.github/actions/compile-report
         if: always()
 

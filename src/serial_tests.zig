@@ -98,7 +98,7 @@ fn sleep(_: ?*anyopaque, micros: i64) void {
     tcl.proc.sleepMs(@intCast(@max(1, @divFloor(micros, 1000))));
 }
 
-test "the M115 script of tools/web-api.mjs against a PTY" {
+test "the M115 script of tests/web/web-api.mjs against a PTY" {
     if (!on_linux and !on_mac) return error.SkipZigTest;
     var name: [128]u8 = undefined;
     const m = try openMaster(&name);

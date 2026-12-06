@@ -1,10 +1,10 @@
 // Tests ztcl-host.wasm, the form with the imports of `ztcl_host`, against
 // ztcl.wasm (docs/dev/wasm-host-tasks/README.md).
 //
-//   node tools/wasm-host.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm
+//   node tests/web/wasm-host.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm
 //
 // SPDX-License-Identifier: BSD-2-Clause
-import { compile, Interp } from "../web/ztcl.mjs";
+import { compile, Interp } from "../../web/ztcl.mjs";
 
 const [strictPath, hostPath] = process.argv.slice(2);
 let failed = 0;

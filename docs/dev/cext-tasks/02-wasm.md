@@ -1,6 +1,6 @@
 # Task 02: the WebAssembly spike
 
-The same Tcl binding of SQLite 3.54.1 is built for `wasm32-wasi` with `zig cc`, and its tests ran in Node.js 26.12.0 in `ztcl-host.wasm`. Each `Tcl_*` slot of the module is an import. The imports in `tools/cext-spike/host.mjs` implement the slots with shadow `Tcl_Obj` records in the memory of the module, and they forward commands, scripts, and variables to ztcl. The binding called 53 public slots. Each of them is also in the list of task 01.
+The same Tcl binding of SQLite 3.54.1 is built for `wasm32-wasi` with `zig cc`, and its tests ran in Node.js 26.12.0 in `ztcl-host.wasm`. Each `Tcl_*` slot of the module is an import. The imports in `tests/web/cext-spike/host.mjs` implement the slots with shadow `Tcl_Obj` records in the memory of the module, and they forward commands, scripts, and variables to ztcl. The binding called 53 public slots. Each of them is also in the list of task 01.
 
 ## The module
 

@@ -1,4 +1,4 @@
-//! The native side of `tools/point-wasm-diff.mjs`.
+//! The native side of `tests/web/point-wasm-diff.mjs`.
 //!
 //!   point-wasm-ref FILE PROC IN.bin N SEED IN_MASK OUT_MASK [--bench RUNS]
 //!
@@ -14,7 +14,7 @@
 //! line `steps S`.
 //!
 //! With `--bench RUNS`, the tool is the native side of
-//! `tools/point-wasm-bench.mjs`: it runs `Program.run` 3 times to warm
+//! `tests/web/point-wasm-bench.mjs`: it runs `Program.run` 3 times to warm
 //! up and then RUNS times, with the start values of the outputs before
 //! each run, and writes the line `ns T`, the median time of one run in
 //! nanoseconds.

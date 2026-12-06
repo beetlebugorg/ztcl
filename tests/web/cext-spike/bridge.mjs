@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 import { readFileSync } from "node:fs";
 import { WASI } from "node:wasi";
-import { Interp } from "../../web/ztcl.mjs";
+import { Interp } from "../../../web/ztcl.mjs";
 
 const [lib, pkg, script, ...sets] = process.argv.slice(2);
 const it = await Interp.create(readFileSync(lib), { allow: ["clock"], onOutput: (s) => process.stdout.write(s) });

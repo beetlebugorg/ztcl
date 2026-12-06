@@ -25,21 +25,21 @@ measure wasm-size wasm -uses wasm-build {
 # The Node.js tests of the libraries: each one prints a line for each case.
 foreach {name limit about command} {
     wasm-smoke 3600 "The library loads in Node.js and runs a script."
-        {node tools/wasm-smoke.mjs zig-out/lib/ztcl.wasm}
+        {node tests/web/wasm-smoke.mjs zig-out/lib/ztcl.wasm}
     wasm-host 600 "The commands of the host library, with fake hosts."
-        {node tools/wasm-host.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm}
+        {node tests/web/wasm-host.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm}
     wasm-web 600 "web/ztcl.mjs and the Node.js example."
-        {node tools/wasm-web.mjs zig-out/lib/ztcl.wasm}
+        {node tests/web/wasm-web.mjs zig-out/lib/ztcl.wasm}
     wasm-shell 600 "The shell of the site, through web/ztcl-shell.mjs."
-        {node tools/wasm-shell.mjs zig-out/lib/ztcl-shell.wasm}
+        {node tests/web/wasm-shell.mjs zig-out/lib/ztcl-shell.wasm}
     wasm-typeset 3600 "The typesetter in wasm makes the PDFs of the native runner."
-        {node tools/wasm-typeset.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-shell.wasm}
+        {node tests/web/wasm-typeset.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-shell.wasm}
     web-api 3600 "The commands web:: of the host library with a fake navigator.serial."
-        {node tools/web-api.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm}
+        {node tests/web/web-api.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm}
     web-groups 3600 "The Tcl wrappers of the groups of web:: and the demo scripts, with fake device APIs."
-        {node tools/web-groups.mjs zig-out/lib/ztcl-host.wasm}
+        {node tests/web/web-groups.mjs zig-out/lib/ztcl-host.wasm}
     wasm-threads 3600 "The threads of the wasm library in Node.js."
-        {node tools/wasm-threads.mjs node}
+        {node tests/web/wasm-threads.mjs node}
 } {
     check $name wasm -uses wasm-build -needs node -limit $limit -about $about "sh -cases $command"
 }
@@ -53,7 +53,7 @@ check web-demos wasm -uses wasm-build -needs chrome {
 
 # The threads of the wasm library in a browser.
 check wasm-threads-browser wasm -uses wasm-build -needs chrome {
-    sh -cases CHROME=[shellQuote [chrome]] node tools/wasm-threads.mjs browser
+    sh -cases CHROME=[shellQuote [chrome]] node tests/web/wasm-threads.mjs browser
 }
 
 # The npm package builds, and its tests pass in Node.js, in a browser,
@@ -70,14 +70,14 @@ check npm wasm -uses wasm-build -needs chrome {
 check wasm-aot wasm -needs node {
     zig build install wasm wasm-aot
     step "the bundle"
-    sh node tools/wasm-bundle.mjs zig-out/bin/ztcl zig-out/lib/ztcl.wasm
+    sh node tests/web/wasm-bundle.mjs zig-out/bin/ztcl zig-out/lib/ztcl.wasm
     set scripts [concat [glob tests/jit/*.tcl] [glob tests/mem/*.tcl]]
     step "the sweep"
-    sh node tools/wasm-aot.mjs --quiet --sweep 4 {*}$scripts {*}[glob bench/*.tcl]
+    sh node tests/web/wasm-aot.mjs --quiet --sweep 4 {*}$scripts {*}[glob bench/*.tcl]
     step "the GC stress"
-    sh node tools/wasm-aot.mjs --quiet --gc-stress 7 {*}$scripts
+    sh node tests/web/wasm-aot.mjs --quiet --gc-stress 7 {*}$scripts
     step "the suite"
-    sh -cases node tools/wasm-aot-suite.mjs
+    sh -cases node tests/web/wasm-aot-suite.mjs
     step "the fuzzer"
     sh [shellQuote [runner]] --allow file,channels,exec --tclsh tools/wasm-aot-fuzz.tcl -n 100 -k 2
 }
@@ -87,7 +87,7 @@ check wasm-point wasm -needs node {
     zig build install point-rt wasm-simd
     sh -cases [shellQuote [runner]] --allow file,channels,exec --tclsh tools/point-wasm-diff.tcl
     zig build point-wasm-fuzz -- --count 300
-    sh -cases node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
+    sh -cases node tests/web/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
 }
 
 }

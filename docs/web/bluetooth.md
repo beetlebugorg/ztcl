@@ -114,4 +114,4 @@ The data says that Chrome and Edge on Linux have no Web Bluetooth by default. We
 
 ## Tests
 
-`tools/web-groups.mjs` runs each command against a fake `navigator.bluetooth` in Node.js: the options of the chooser, the GATT steps, a read, the three kinds of write, the notifications, a disconnection, a closed chooser, and a browser without the API. It also runs the script of the demo against a fake heart-rate monitor. No test uses a real device.
+`tests/web/web-groups.mjs` runs each command against a fake `navigator.bluetooth` in Node.js: the options of the chooser, the GATT steps, a read, the three kinds of write, the notifications, a disconnection, a closed chooser, and a browser without the API. It also runs the script of the demo against a fake heart-rate monitor. No test uses a real device.
