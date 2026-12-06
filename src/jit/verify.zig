@@ -302,6 +302,10 @@ fn effect(code: *const Code, pc: u32) ?Effect {
             for (0..2) |k| if (!literalWord(code, i.b, k)) return null;
             return .{ .need = 2 + @as(u32, i.x), .push = @intFromBool(op == .lset) };
         },
+        .list_shimmer => {
+            if (i.a >= slots) return null;
+            return .{ .need = 0, .push = 0 };
+        },
         .lsplice, .lsplice_drop => {
             if (i.a >= slots or i.b >= code.sites.len or i.c >= code.sites.len) return null;
             return .{ .need = 0, .push = @intFromBool(op == .lsplice) };
@@ -473,7 +477,7 @@ fn namedOk(code: *const Code, main_end: usize) bool {
     for (code.ins, 0..) |*i, pc| {
         const op = opcode(i) orelse return false;
         switch (op) {
-            .dict_update, .dict_update_drop, .lset, .lset_drop, .lsplice, .lsplice_drop => return false,
+            .dict_update, .dict_update_drop, .lset, .lset_drop, .lsplice, .lsplice_drop, .list_shimmer => return false,
             .ret => if (pc + 1 != main_end) return false,
             else => {},
         }
