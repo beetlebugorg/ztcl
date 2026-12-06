@@ -1,0 +1,9 @@
+- **`interp` follows Tcl 8.6 more closely** (#244, part of #980).
+  - `interp invokehidden` takes the options `-global`, `-namespace NS`, and `--`. It gives `invalid hidden command name` for a name that is not hidden.
+  - An alias that would call itself gives `would create a loop`, also after a `rename`.
+  - An alias keeps the name it was made with after a `rename`: `interp aliases` gives that name, and `interp alias PATH NAME {}` deletes the alias by it. An unknown name gives `alias "NAME" not found`.
+  - A `wrong # args` error of the target of an alias gives the name of the alias in its usage, as in Tcl.
+  - `interp hide` refuses a hidden name with `::` and a command that is not in the global namespace. `interp expose` refuses a name with `::`.
+  - A script in an interpreter that is deleted while it runs stops at its next command with `attempt to call eval in deleted interpreter`.
+  - The command of a child gives its own usage texts, such as `wrong # args: should be "a aliases"`, and `aliases`, `issafe`, `hidden`, and `marktrusted` check their word count.
+  - In the suite, `interp.test` goes from 229 to 255 tests that pass, and `safe.test` from 59 to 60.

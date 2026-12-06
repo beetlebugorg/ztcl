@@ -108,7 +108,7 @@ command safe::interpCreate {
     -nestedLoadOk boolflag (false) allow nested loading
     -nested       boolean  (false) nested loading
     -deleteHook   script   ()      delete hook} NONE -note {CHILD must come before the options.}
-    error {set e [safe::interpCreate]; interp eval $e {exit 3}} {wrong # args: should be "::safe::interpDelete child"} {TCL WRONGARGS} -note {exit in the child has no code argument.}
+    error {set e [safe::interpCreate]; interp eval $e {exit 3}} {wrong # args: should be "exit"} {TCL WRONGARGS} -note {exit in the child has no code argument. The message names the alias, as in Tcl.}
 
     subcommand interpInit {
         synopsis {safe::interpInit CHILD ?-accessPath LIST? ?-statics BOOL? ?-noStatics? ?-nested BOOL? ?-nestedLoadOk? ?-deleteHook SCRIPT?}

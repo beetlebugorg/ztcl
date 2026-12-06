@@ -157,7 +157,10 @@ command interp {
         example {interp alias $c up {}; interp aliases $c} {}
         example {interp alias {} count {} llength; count {a b c}} 3
         error {interp alias $c y nope llength} {could not find interpreter "nope"} {TCL LOOKUP INTERP nope}
-        error {interp alias $c a b} {wrong # args: should be "interp alias childPath childCmd ?targetPath targetCmd arg ...?"} {TCL WRONGARGS}
+        error {interp alias $c a b} {wrong # args: should be "interp alias slavePath slaveCmd ?masterPath masterCmd? ?arg ...?"} {TCL WRONGARGS} -tcl 8.6
+        error {interp alias $c a b} {wrong # args: should be "interp alias childPath childCmd ?targetPath targetCmd? ?arg ...?"} {TCL WRONGARGS} -tcl 9.1
+        error {interp alias $c nosuch {}} {alias "nosuch" not found} {TCL LOOKUP ALIAS nosuch}
+        error {interp alias {} loop {} loop} {cannot define or rename alias "loop": would create a loop} {TCL OPERATION INTERP ALIASLOOP}
         error {interp alias $c bad {} nosuch; interp eval $c bad} {invalid command name "nosuch"} {TCL LOOKUP COMMAND nosuch} -note {The target is looked up at each call.}
     }
 
@@ -335,7 +338,8 @@ command interp {
         example {set c [interp create]; interp hide $c set; interp hidden $c} set
         example {catch {interp eval $c {set a 1}} m; set m} {invalid command name "set"}
         example {interp hide $c list hlist; lsort [interp hidden $c]} {hlist set}
-        error {interp hide $c nope} {unknown command "nope"} NONE
+        error {interp hide $c nope} {unknown command "nope"} {TCL LOOKUP COMMAND nope}
+        error {interp hide $c set ::s} {cannot use namespace qualifiers in hidden command token (rename)} {TCL VALUE HIDDENTOKEN}
         error {interp hide $c} {wrong # args: should be "interp hide path cmdName ?hiddenCmdName?"} {TCL WRONGARGS}
     }
 
@@ -360,7 +364,8 @@ command interp {
         }
         example {set c [interp create]; interp hide $c set; interp expose $c set; interp eval $c {set a 1}} 1
         example {interp hide $c set hs; interp expose $c hs put; interp eval $c {put b 2}} 2
-        error {interp expose $c nope} {unknown hidden command "nope"} NONE
+        error {interp expose $c nope} {unknown hidden command "nope"} {TCL LOOKUP HIDDENTOKEN nope}
+        error {interp expose $c set ::s} {cannot expose to a namespace (use expose to toplevel, then rename)} {TCL EXPOSE NON_GLOBAL}
         error {interp expose $c} {wrong # args: should be "interp expose path hiddenCmdName ?cmdName?"} {TCL WRONGARGS}
     }
 
@@ -383,9 +388,9 @@ command interp {
     }
 
     subcommand invokehidden {
-        synopsis {interp invokehidden PATH NAME ?ARG ...?}
+        synopsis {interp invokehidden PATH ?-namespace NS? ?-global? ?--? NAME ?ARG ...?}
         summary {Runs a hidden command of an interpreter.}
-        description {Runs the hidden command NAME of the interpreter of PATH with the ARG words, and gives its result. The command runs in that interpreter, so a `set` sets a variable of the child.}
+        description {Runs the hidden command NAME of the interpreter of PATH with the ARG words, and gives its result. The command runs in that interpreter, so a `set` sets a variable of the child. It runs in the current frame of that interpreter, at the global level with `-global`, or in the namespace NS with `-namespace`, as with `namespace eval`, which makes NS when it does not exist. `--` ends the options.}
         returns {The result of the hidden command.}
         see {{interp hide} {interp hidden}}
         argument PATH {
@@ -404,10 +409,10 @@ command interp {
         }
         example {set c [interp create]; interp hide $c set; interp invokehidden $c set a 5} 5
         example {interp expose $c set; interp eval $c {set a}} 5
-        error {interp invokehidden $c nope} {unknown hidden command "nope"} NONE
-        error {interp invokehidden $c -global set b 1} {unknown hidden command "-global"} NONE -note {ztcl reads no option, so -global is the name of the command.}
-        error {interp invokehidden $c} {wrong # args: should be "interp invokehidden path ?-option ...? hiddenCmdName ?arg ...?"} {TCL WRONGARGS}
-        difference {Tcl has the options `-global` and `-namespace NS` before NAME. ztcl reads the word after PATH as NAME.}
+        example {interp hide $c set; interp invokehidden $c -namespace ns set x 1; interp eval $c {info exists ns::x}} 1 -note {With `-namespace`, the variable is a variable of the namespace.}
+        error {interp invokehidden $c nope} {invalid hidden command name "nope"} {TCL LOOKUP HIDDENTOKEN nope}
+        error {interp invokehidden $c -bogus set b 1} {bad option "-bogus": must be -global, -namespace, or --} {TCL LOOKUP INDEX option -bogus}
+        error {interp invokehidden $c} {wrong # args: should be "interp invokehidden path ?-namespace ns? ?-global? ?--? cmd ?arg ..?"} {TCL WRONGARGS}
     }
 
     subcommand limit {

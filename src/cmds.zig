@@ -929,6 +929,13 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         try it.commands.put(it.alloc(), kv.key, kv.value);
         return it.failCode("TCL OPERATION RENAME TARGET_EXISTS", "can't rename to \"{s}\": command already exists", .{new});
     }
+    // An alias must not get a name that makes it call itself.
+    if (comptime @import("features.zig").on("interp")) {
+        @import("child.zig").checkRename(it, kv.value, new_given) catch |e| {
+            try it.commands.put(it.alloc(), kv.key, kv.value);
+            return e;
+        };
+    }
     const new_key = try it.alloc().dupe(u8, new);
     try it.commands.put(it.alloc(), new_key, kv.value);
     if (kv.value.traces != null) {

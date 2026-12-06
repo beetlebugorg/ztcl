@@ -25,6 +25,10 @@ pub const Child = struct {
 };
 
 const Alias = struct {
+    /// The name of the alias for `interp aliases` and `interp alias`:
+    /// the name it was made with, which a `rename` does not change, as
+    /// in Tcl.
+    token: []const u8,
     target: *Interp,
     words: []const Value,
     source_name: []const u8,
@@ -42,6 +46,7 @@ fn carry(from: *Interp, to: *Interp, v: Value) Error!Value {
 
 const Saved = struct { depth: u32, nest: u32, base: usize, native: usize, limit: usize, scope: u32, prev: ?*Interp, open: bool, mark: u64 };
 
+const ns = @import("ns.zig");
 const limit = @import("interplimit.zig");
 
 /// A call from `from` into `to`. A call into an interpreter that is not
@@ -316,6 +321,15 @@ fn reap(x: *Interp) void {
     }
 }
 
+/// Marks `x` and its descendants deleted, and stops each script that
+/// runs in them with the error of Tcl.
+fn doom(x: *Interp) void {
+    x.doomed = true;
+    if (x.active != 0) x.cancelEval(true, "attempt to call eval in deleted interpreter") catch {};
+    var kids = x.children.valueIterator();
+    while (kids.next()) |c| doom(c.*.it);
+}
+
 /// Removes a child and frees it, or frees it later when it is running.
 pub fn destroy(it: *Interp, name: []const u8) void {
     const kv = it.children.fetchRemove(name) orelse return;
@@ -328,7 +342,9 @@ pub fn destroy(it: *Interp, name: []const u8) void {
     limit.forget(root, child);
     @import("event.zig").forget(child);
     if (busy(child)) {
-        child.doomed = true;
+        // The script that runs in it stops at its next command, as in
+        // Tcl, where each eval in a deleted interpreter fails.
+        doom(child);
         return;
     }
     release(child);
@@ -365,6 +381,38 @@ fn passErrorAfter(from: *Interp, to: *Interp, e: Error) Error!Value {
 pub fn aliasCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const self = it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
     const al: *Alias = @ptrCast(@alignCast(self.ctx.?));
+    return aliasRun(it, argv, al) catch |e| {
+        if (e == error.TclError) try rewriteWrongArgs(it, al, argv[0]);
+        return e;
+    };
+}
+
+/// The message of a `wrong # args` error of the target of an alias, in
+/// the words of the call, as Tcl gives it: the words that the alias
+/// inserted become the name of the alias. With `interp alias {} a {}
+/// setx` and `proc setx x`, `a 1 2` gives "wrong # args: should be "a
+/// x"". The usage must start with the target, so the error of a command
+/// that the target runs keeps its message.
+fn rewriteWrongArgs(it: *Interp, al: *const Alias, name: Value) Error!void {
+    if (al.words.len == 0) return;
+    const code = it.str(it.error_code) catch return;
+    if (!eql(code, "TCL WRONGARGS")) return;
+    const head = "wrong # args: should be \"";
+    const msg = it.str(it.result) catch return;
+    if (!std.mem.startsWith(u8, msg, head) or msg.len < head.len + 1 or msg[msg.len - 1] != '"') return;
+    const shown = it.list(.{ .str = msg[head.len .. msg.len - 1] }) catch return;
+    if (shown.len < al.words.len) return;
+    if (!ns.sameCommand(try it.str(shown[0]), try al.target.str(al.words[0]))) return;
+    const a = it.alloc();
+    var out: std.ArrayList(u8) = .empty;
+    try out.appendSlice(a, head);
+    try ns.addWord(a, &out, try it.str(name), true);
+    for (shown[al.words.len..]) |w| try ns.addWord(a, &out, try it.str(w), false);
+    try out.append(a, '"');
+    it.result = .{ .str = out.items };
+}
+
+fn aliasRun(it: *Interp, argv: []const Value, al: *const Alias) Error!Value {
     try it.checkNative();
     if (it.nest >= it.max_nest) return it.fail("too many nested evaluations (infinite loop?)", .{});
     if (al.target == it) {
@@ -402,13 +450,17 @@ pub fn aliasCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 pub fn makeAlias(it: *Interp, src: *Interp, src_name: []const u8, target: *Interp, words: []const Value) Error!Value {
     const a = src.alloc();
+    if (words.len > 0) try checkLoop(it, src, src_name, target, try it.str(words[0]));
     const copy = try target.alloc().alloc(Value, words.len);
     for (words, copy) |v, *o| o.* = try carry(it, target, v);
     const al = try a.create(Alias);
     // The name of an alias counts from the global namespace, as in Tcl,
     // also when the command runs in another namespace.
     const name = try src.qualify(if (std.mem.startsWith(u8, src_name, "::")) src_name else try std.mem.concat(a, u8, &.{ "::", src_name }));
-    al.* = .{ .target = target, .words = copy, .source_name = name, .prefix = try value.newList(a, blk: {
+    // A token that a renamed alias has already becomes the full name,
+    // as in Tcl.
+    const token = if (findAlias(src, src_name, name)) |_| try std.mem.concat(a, u8, &.{ "::", std.mem.trimStart(u8, name, ":") }) else try a.dupe(u8, src_name);
+    al.* = .{ .token = token, .target = target, .words = copy, .source_name = name, .prefix = try value.newList(a, blk: {
         const tmp = try a.alloc(Value, words.len);
         for (words, tmp) |v, *o| o.* = try carry(it, src, v);
         break :blk tmp;
@@ -420,13 +472,66 @@ pub fn makeAlias(it: *Interp, src: *Interp, src_name: []const u8, target: *Inter
     return .{ .str = try it.alloc().dupe(u8, src_name) };
 }
 
-fn aliasInfo(it: *Interp, src: *Interp, name_in: []const u8) Error!Value {
-    const name = if (std.mem.startsWith(u8, name_in, "::")) name_in else try std.mem.concat(it.alloc(), u8, &.{ "::", name_in });
-    // A name that is not an alias gives an empty list, as in Tcl 8.6.
-    const c = src.findCommand(name) orelse return Value.empty;
-    if (c.impl != .native or c.impl.native != &aliasCall) return Value.empty;
+/// Fails when an alias `name` of `src` with the target command `first`
+/// of `target` would call itself: the chain of aliases from the target
+/// comes back to `name` of `src`. Names count from the global
+/// namespace, as `aliasCall` finds them.
+fn checkLoop(it: *Interp, src: *Interp, name: []const u8, target: *Interp, first: []const u8) Error!void {
+    const own = std.mem.trimStart(u8, name, ":");
+    var t = target;
+    var cmd = first;
+    var steps: usize = 0;
+    while (steps < 1000) : (steps += 1) {
+        const bare = std.mem.trimStart(u8, cmd, ":");
+        if (t == src and eql(bare, own)) {
+            return it.failCode("TCL OPERATION INTERP ALIASLOOP", "cannot define or rename alias \"{s}\": would create a loop", .{name});
+        }
+        const c = t.findCommand(try std.mem.concat(it.alloc(), u8, &.{ "::", bare })) orelse return;
+        if (c.impl != .native or c.impl.native != &aliasCall) return;
+        const al: *Alias = @ptrCast(@alignCast(c.ctx.?));
+        if (al.words.len == 0) return;
+        t = al.target;
+        cmd = try al.target.str(al.words[0]);
+    }
+}
+
+/// The check of `rename` for an alias: the new name must not make a
+/// loop. Other commands pass.
+pub fn checkRename(it: *Interp, c: *const interp.Command, new_name: []const u8) Error!void {
+    if (c.impl != .native or c.impl.native != &aliasCall) return;
     const al: *Alias = @ptrCast(@alignCast(c.ctx.?));
-    return carry(src, it, al.prefix);
+    if (al.words.len == 0) return;
+    try checkLoop(it, it, new_name, al.target, try al.target.str(al.words[0]));
+}
+
+fn aliasInfo(it: *Interp, src: *Interp, name: []const u8) Error!Value {
+    // A name that is not an alias gives an empty list, as in Tcl 8.6.
+    const found = findAlias(src, name, null) orelse return Value.empty;
+    return carry(src, it, found.al.prefix);
+}
+
+/// The alias of `src` with the token `token`, and its key in the table
+/// of commands. `skip` is a key to leave out: the command that a new
+/// alias replaces.
+fn findAlias(src: *Interp, token: []const u8, skip: ?[]const u8) ?struct { key: []const u8, al: *Alias } {
+    var iter = src.commands.iterator();
+    while (iter.next()) |e| {
+        const c = e.value_ptr.*;
+        if (c.impl != .native or c.impl.native != &aliasCall) continue;
+        if (skip) |k| if (eql(e.key_ptr.*, std.mem.trimStart(u8, k, ":"))) continue;
+        const al: *Alias = @ptrCast(@alignCast(c.ctx.?));
+        if (eql(al.token, token)) return .{ .key = e.key_ptr.*, .al = al };
+    }
+    return null;
+}
+
+/// `interp alias PATH TOKEN {}`: deletes the command of the alias with
+/// that token, also after a rename.
+fn deleteAlias(it: *Interp, src: *Interp, token: []const u8) Error!Value {
+    const found = findAlias(src, token, null) orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ALIAS {s}", .{token}), "alias \"{s}\" not found", .{token});
+    _ = src.commands.remove(found.key);
+    src.epoch += 1;
+    return Value.empty;
 }
 
 /// The target interpreter and the words of alias `name` of `src`, for
@@ -445,7 +550,8 @@ fn aliasNames(it: *Interp, src: *Interp) Error!Value {
     var iter = src.commands.iterator();
     while (iter.next()) |e| {
         if (e.value_ptr.*.impl == .native and e.value_ptr.*.impl.native == &aliasCall) {
-            try out.append(it.alloc(), .{ .str = try it.alloc().dupe(u8, e.key_ptr.*) });
+            const al: *Alias = @ptrCast(@alignCast(e.value_ptr.*.ctx.?));
+            try out.append(it.alloc(), .{ .str = try it.alloc().dupe(u8, al.token) });
         }
     }
     return value.wrapList(it.alloc(), out.items);
@@ -474,15 +580,34 @@ fn hiddenNames(it: *Interp, target: *Interp) Error!Value {
     return value.wrapList(it.alloc(), out.items);
 }
 
-fn invokeHidden(it: *Interp, target: *Interp, words: []const Value) Error!Value {
-    if (words.len == 0) return it.wrongArgs("interp invokehidden path ?-option ...? hiddenCmdName ?arg ...?");
+fn invokeHidden(it: *Interp, target: *Interp, all: []const Value, who: ?[]const u8) Error!Value {
+    var global = false;
+    var space: ?[]const u8 = null;
+    var i: usize = 0;
+    while (i < all.len) : (i += 1) {
+        const o = try it.str(all[i]);
+        if (o.len == 0 or o[0] != '-') break;
+        if (eql(o, "--")) {
+            i += 1;
+            break;
+        }
+        if (eql(o, "-global")) {
+            global = true;
+        } else if (eql(o, "-namespace")) {
+            if (i + 1 >= all.len) return usage(it, who, "invokehidden", "?-namespace ns? ?-global? ?--? cmd ?arg ..?");
+            i += 1;
+            space = try it.str(all[i]);
+        } else return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP INDEX option {s}", .{o}), "bad option \"{s}\": must be -global, -namespace, or --", .{o});
+    }
+    const words = all[i..];
+    if (words.len == 0) return usage(it, who, "invokehidden", "?-namespace ns? ?-global? ?--? cmd ?arg ..?");
     const name = try it.str(words[0]);
-    const c = target.hidden.get(name) orelse return it.fail("unknown hidden command \"{s}\"", .{name});
+    const c = target.hidden.get(name) orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP HIDDENTOKEN {s}", .{name}), "invalid hidden command name \"{s}\"", .{name});
     const argv = try target.alloc().alloc(Value, words.len);
     for (words, argv) |v, *o| o.* = try carry(it, target, v);
-    if (target == it) return it.call(c, argv, null);
+    if (target == it) return callHidden(target, c, argv, global, space);
     const s = enter(it, target);
-    const r = target.call(c, argv, null);
+    const r = callHidden(target, c, argv, global, space);
     const out = if (r) |v| carry(target, it, v) else |e| blk: {
         if (e == error.TclError) target.finishError() catch {};
         break :blk passErrorAfter(it, target, e);
@@ -491,28 +616,82 @@ fn invokeHidden(it: *Interp, target: *Interp, words: []const Value) Error!Value 
     return out;
 }
 
+/// Runs a hidden command of `t`: in the frame of the caller, at the
+/// global level with `-global`, or in a frame of a namespace, as
+/// `namespace eval` does, with `-namespace`. A new namespace is made.
+fn callHidden(t: *Interp, c: *interp.Command, argv: []const Value, global: bool, space: ?[]const u8) Error!Value {
+    const saved = t.frame;
+    const saved_ns = t.ns;
+    defer {
+        t.frame = saved;
+        t.ns = saved_ns;
+    }
+    if (space) |text| {
+        const name = std.mem.trimStart(u8, text, ":");
+        t.ns = try t.internNs(if (std.mem.startsWith(u8, text, "::") or saved_ns.len == 0) name else try std.fmt.allocPrint(t.alloc(), "{s}::{s}", .{ saved_ns, name }));
+        if (global) t.frame = &t.global;
+        const f = try t.pushFrame(argv);
+        defer t.popFrame();
+        f.ns = t.ns;
+        f.space = t.ns;
+        return t.call(c, argv, null);
+    }
+    if (global) {
+        t.frame = &t.global;
+        t.ns = "";
+    }
+    return t.call(c, argv, null);
+}
+
+/// The error of `interp alias` with a wrong count of words, in the
+/// words of the Tcl version of the interpreter.
+fn aliasUsage(it: *Interp) Error {
+    if (it.tcl == .v8_6) return it.wrongArgs("interp alias slavePath slaveCmd ?masterPath masterCmd? ?arg ...?");
+    return it.wrongArgs("interp alias childPath childCmd ?targetPath targetCmd? ?arg ...?");
+}
+
+/// The error of a wrong count of words, in the form of the command
+/// `interp` (`interp SUB path ...`) or of the command of a child
+/// (`NAME SUB ...`).
+fn usage(it: *Interp, who: ?[]const u8, sub: []const u8, rest: []const u8) Error {
+    const sep: []const u8 = if (rest.len > 0) " " else "";
+    if (who) |w| return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} {s}{s}{s}\"", .{ w, sub, sep, rest });
+    return it.failCode("TCL WRONGARGS", "wrong # args: should be \"interp {s} path{s}{s}\"", .{ sub, sep, rest });
+}
+
 /// The subcommands that a path and the command of a child have.
-fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value) Error!?Value {
+fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value, who: ?[]const u8) Error!?Value {
     if (eql(sub, "eval")) {
-        if (args.len < 1) return it.wrongArgs("interp eval path arg ?arg ...?");
+        if (args.len < 1) return usage(it, who, sub, "arg ?arg ...?");
         return try evalIn(it, target, args);
     }
+    // These take no word after the path; `interp` checks its own form.
+    if (args.len != 0 and (eql(sub, "issafe") or eql(sub, "aliases") or eql(sub, "hidden") or eql(sub, "marktrusted"))) return usage(it, who, sub, "");
     if (eql(sub, "issafe")) return .{ .int = @intFromBool(target.is_safe) };
     if (eql(sub, "aliases")) return try aliasNames(it, target);
     if (eql(sub, "hidden")) return try hiddenNames(it, target);
     if (eql(sub, "hide")) {
-        if (args.len < 1 or args.len > 2) return it.wrongArgs("interp hide path cmdName ?hiddenCmdName?");
+        if (args.len < 1 or args.len > 2) return usage(it, who, sub, "cmdName ?hiddenCmdName?");
         const n = try it.str(args[0]);
-        return try hideCmd(it, target, n, if (args.len == 2) try it.str(args[1]) else n);
+        const as = if (args.len == 2) try it.str(args[1]) else n;
+        // The checks of Tcl: a token has no namespace, and only a
+        // command of the global namespace hides.
+        if (std.mem.indexOf(u8, as, "::") != null) return it.failCode("TCL VALUE HIDDENTOKEN", "cannot use namespace qualifiers in hidden command token (rename)", .{});
+        const key = target.commandKey(n) orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP COMMAND {s}", .{n}), "unknown command \"{s}\"", .{n});
+        if (std.mem.indexOf(u8, key, "::") != null) return it.failCode("TCL HIDE NON_GLOBAL", "can only hide global namespace commands (use rename then hide)", .{});
+        return try hideCmd(it, target, key, as);
     }
     if (eql(sub, "expose")) {
-        if (args.len < 1 or args.len > 2) return it.wrongArgs("interp expose path hiddenCmdName ?cmdName?");
+        if (args.len < 1 or args.len > 2) return usage(it, who, sub, "hiddenCmdName ?cmdName?");
         const n = try it.str(args[0]);
-        return try exposeCmd(it, target, n, if (args.len == 2) try it.str(args[1]) else n);
+        const as = if (args.len == 2) try it.str(args[1]) else n;
+        if (std.mem.indexOf(u8, as, "::") != null) return it.failCode("TCL EXPOSE NON_GLOBAL", "cannot expose to a namespace (use expose to toplevel, then rename)", .{});
+        if (!target.hidden.contains(n)) return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP HIDDENTOKEN {s}", .{n}), "unknown hidden command \"{s}\"", .{n});
+        return try exposeCmd(it, target, n, as);
     }
-    if (eql(sub, "invokehidden")) return try invokeHidden(it, target, args);
+    if (eql(sub, "invokehidden")) return try invokeHidden(it, target, args, who);
     if (eql(sub, "recursionlimit")) {
-        if (args.len > 1) return it.wrongArgs("interp recursionlimit path ?newlimit?");
+        if (args.len > 1) return usage(it, who, sub, "?newlimit?");
         if (args.len == 1) {
             const n = try it.int86(args[0]);
             if (n <= 0) return it.fail("recursion limit must be > 0", .{});
@@ -522,7 +701,7 @@ fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value) Er
         return .{ .int = target.max_depth };
     }
     if (eql(sub, "bgerror")) {
-        if (args.len > 1) return it.wrongArgs("interp bgerror path ?cmdPrefix?");
+        if (args.len > 1) return usage(it, who, sub, "?cmdPrefix?");
         if (args.len == 1) {
             const l = try it.list(args[0]);
             if (l.len == 0) return it.fail("cmdPrefix must be list of length >= 1", .{});
@@ -531,7 +710,10 @@ fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value) Er
         }
         return .{ .str = try it.alloc().dupe(u8, target.bg_handler orelse "::tcl::Bgerror") };
     }
-    if (eql(sub, "limit")) return try limit.cmd(it, target, args, "interp limit path limitType ?-option value ...?");
+    if (eql(sub, "limit")) {
+        if (args.len == 0) return usage(it, who, sub, "limitType ?-option value ...?");
+        return try limit.cmd(it, target, args, "interp limit path limitType ?-option value ...?");
+    }
     if (eql(sub, "marktrusted")) {
         if (it.is_safe) return it.fail("permission denied: safe interpreter cannot mark trusted", .{});
         target.is_safe = false;
@@ -546,17 +728,15 @@ pub fn childCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const c: *Child = @ptrCast(@alignCast(self.ctx.?));
     const sub = try it.str(argv[1]);
     if (eql(sub, "alias")) {
-        if (argv.len < 3) return it.wrongArgs("interp alias childPath childCmd ?targetPath targetCmd arg ...?");
+        if (argv.len < 3) return usage(it, try it.str(argv[0]), sub, "aliasName ?targetName? ?arg ...?");
         const name = try it.str(argv[2]);
         if (argv.len == 3) return aliasInfo(it, c.it, name);
         if (argv.len == 4 and (try it.str(argv[3])).len == 0) {
-            _ = c.it.commands.remove(try c.it.qualify(name));
-            c.it.epoch += 1;
-            return Value.empty;
+            return deleteAlias(it, c.it, name);
         }
         return makeAlias(it, c.it, name, it, argv[3..]);
     }
-    if (try common(it, c.it, sub, argv[2..])) |v| return v;
+    if (try common(it, c.it, sub, argv[2..], try it.str(argv[0]))) |v| return v;
     return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be alias, aliases, eval, expose, hide, hidden, invokehidden, issafe, limit, marktrusted, or recursionlimit", .{sub});
 }
 
@@ -690,15 +870,13 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return value.wrapList(a, out.items);
     }
     if (eql(sub, "alias")) {
-        if (args.len < 2) return it.wrongArgs("interp alias childPath childCmd ?targetPath targetCmd arg ...?");
+        if (args.len < 2) return aliasUsage(it);
         const src = try resolve(it, args[0]);
         const name = try it.str(args[1]);
         if (args.len == 2) return aliasInfo(it, src, name);
         if (args.len == 3) {
-            if ((try it.str(args[2])).len != 0) return it.wrongArgs("interp alias childPath childCmd ?targetPath targetCmd arg ...?");
-            _ = src.commands.remove(try src.qualify(name));
-            src.epoch += 1;
-            return Value.empty;
+            if ((try it.str(args[2])).len != 0) return aliasUsage(it);
+            return deleteAlias(it, src, name);
         }
         const target = try resolve(it, args[2]);
         return makeAlias(it, src, name, target, args[3..]);
@@ -721,7 +899,11 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     const path = if (args.len > 0) args[0] else Value.empty;
     const rest = if (args.len > 0) args[1..] else args;
+    if (eql(sub, "marktrusted") and args.len != 1) return it.wrongArgs("interp marktrusted path");
+    if ((eql(sub, "aliases") or eql(sub, "issafe") or eql(sub, "hidden")) and args.len > 1) {
+        return it.failCode("TCL WRONGARGS", "wrong # args: should be \"interp {s} ?path?\"", .{sub});
+    }
     const t = try resolve(it, path);
-    if (try common(it, t, sub, rest)) |v| return v;
+    if (try common(it, t, sub, rest, null)) |v| return v;
     return it.fail("interp {s} is not available", .{sub});
 }
