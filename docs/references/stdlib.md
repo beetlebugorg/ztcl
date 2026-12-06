@@ -44,7 +44,7 @@ The JSON parser of ztcl implements the simdjson algorithm in Zig. The code in `s
 - h2spec, https://github.com/summerwind/h2spec. **License:** MIT. The HTTP/2 conformance gate, run as an outside program.
 - `hpack-test-case`, HTTP/2 Japan Community, https://github.com/http2jp/hpack-test-case. **License:** MIT. Test data: `zig build hpack-corpus -- DIR` reads its stories. The repository has no copy.
 - nghttp2, https://nghttp2.org. **License:** MIT. `h2load` and the reference server `nghttpd` in the benchmarks only.
-- `src/h2/hpack_tables.zig` has the static table (appendix A), the Huffman code (appendix B), and the examples of appendix C.3 to C.6 of RFC 7541, from the text of the RFC by `tools/hpack-tables.py`.
+- `src/h2/hpack_tables.zig` has the static table (appendix A), the Huffman code (appendix B), and the examples of appendix C.3 to C.6 of RFC 7541, from the text of the RFC by `tools/hpack-tables.tcl`.
 - The Autobahn test suite, https://github.com/crossbario/autobahn-testsuite. The WebSocket gate.
 - TechEmpower Framework Benchmarks, the plaintext and JSON test rules, https://www.techempower.com/benchmarks/.
 - The WHATWG URL standard and its `urltestdata.json`, https://url.spec.whatwg.org.

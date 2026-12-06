@@ -100,7 +100,7 @@ check debug-examples docs {
 
 # The style of the pages: the words, the length of a sentence, the links.
 check doc-style site {
-    set out [sh -cases python3 tools/doc-style.py]
+    set out [sh -cases [shellQuote [runner]] --allow file,channels --tclsh tools/doc-style.tcl]
     if {[regexp {(\d+) pages} $out - n]} {metric pages $n}
 }
 

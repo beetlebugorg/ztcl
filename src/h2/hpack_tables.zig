@@ -1,5 +1,5 @@
 //! The tables and the examples of RFC 7541, from
-//! tools/hpack-tables.py. Do not edit.
+//! tools/hpack-tables.tcl. Do not edit.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 

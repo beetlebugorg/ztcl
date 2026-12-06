@@ -29,13 +29,13 @@ namespace eval dev::check {
                 tools/*.py tools/*.tcl tools/doc-* tools/ref* tools/site-* tools/docs-*
                 tests/site.sh} \
         -skip {docs/site/** docs/references/** tools/build-docs.py tools/docs-* tools/site-*
-               tools/doc-style.py tests/site.sh}
+               tools/doc-style.tcl tests/site.sh}
     # The website: the pages, the build of the site, and its checks in a
     # browser. A change here runs no example of the pages.
     area site -ci site \
         -roots {src/wasm.zig src/wasm_shell.zig} \
         -globs {docs/site/** docs/references/** docs/images/** tools/build-docs.py tools/docs-*
-                tools/site-* tools/doc-style.py tools/docs-requirements.txt tests/theme.mjs
+                tools/site-* tools/doc-style.tcl tools/docs-requirements.txt tests/theme.mjs
                 tests/site.sh}
     # The parts with a fuzzer or a test set of their own: their programs
     # build and run only when a file that they reach changes.

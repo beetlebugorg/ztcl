@@ -767,7 +767,7 @@ The parts of a TLS stack that go wrong are the state machine, the parsers, the v
 
 ### HPACK (task 28)
 
-`src/h2/hpack.zig` has the integers, the strings, the Huffman code, the static table, the dynamic table, a decoder, and an encoder. `tools/hpack-tables.py` makes `src/h2/hpack_tables.zig` from the text of RFC 7541: the static table of appendix A, the Huffman code of appendix B (it checks that the code is canonical), and the 12 examples of appendix C.3 to C.6 with the dynamic table after each block.
+`src/h2/hpack.zig` has the integers, the strings, the Huffman code, the static table, the dynamic table, a decoder, and an encoder. `tools/hpack-tables.tcl` makes `src/h2/hpack_tables.zig` from the text of RFC 7541: the static table of appendix A, the Huffman code of appendix B (it checks that the code is canonical), and the 12 examples of appendix C.3 to C.6 with the dynamic table after each block.
 
 - The decoder gives one field at a time. A plain string is a slice of the header block, an indexed field is a slice of a table, and a Huffman string goes into a scratch buffer of the caller. The fields stay valid until the next call. The decoder allocates its dynamic table once, and a field past the limit of the header list gives an error before the caller copies it.
 - The dynamic table keeps the bytes of its entries in one buffer, oldest first. An add that does not fit at the end moves the live bytes to the start, so each name and value is one slice. A literal with incremental indexing whose name comes from the dynamic table copies the name to the scratch buffer before the add, because the add can move or evict it.
