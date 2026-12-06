@@ -33,7 +33,7 @@ foreach f [lsort [glob tests/point/*.tcl]] {
     }
     foreach simd {on off} {
         set out zig-out/point-wasm/$base-$simd.wasm
-        run zig-out/bin/ztcl compile $f -proc $proc -o $out -simd $simd
+        run [file normalize zig-out/bin/ztcl] compile $f -proc $proc -o $out -simd $simd
         if {$haveTools} {run wasm-tools validate $out}
         if {[catch {run node tools/point-wasm-diff.mjs $f $proc $out}]} {set status 1}
         if {$wasmtime} {
