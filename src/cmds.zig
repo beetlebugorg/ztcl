@@ -930,11 +930,26 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     const new_key = try it.alloc().dupe(u8, new);
     try it.commands.put(it.alloc(), new_key, kv.value);
+    if (kv.value.traces != null) {
+        // The rename traces run while the command has both names, as in
+        // Tcl. A trace can delete or rename the command, and the rename
+        // then has nothing left to do.
+        try it.commands.put(it.alloc(), kv.key, kv.value);
+        try trace.commandEvent(it, kv.value, old, new, 1);
+        const still_old = it.commands.get(kv.key) == kv.value;
+        if (still_old) _ = it.commands.remove(kv.key);
+        if (it.commands.get(new_key) != kv.value) return Value.empty;
+        if (!still_old) {
+            _ = it.commands.remove(new_key);
+            it.epoch += 1;
+            return Value.empty;
+        }
+        it.epoch += 1;
+    }
     if (eql(kv.value.name, old)) kv.value.name = new_key;
     // A proc runs in the namespace of its new name, as in Tcl.
     if (kv.value.impl == .proc) kv.value.impl.proc.ns = try it.internNs(ns.qualifiers(new_key));
     try ns.renameImportKey(it, old, new_key);
-    try trace.commandEvent(it, kv.value, old, new, 1);
     return Value.empty;
 }
 
