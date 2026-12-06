@@ -79,13 +79,13 @@ check wasm-aot wasm -needs node {
     step "the suite"
     sh -cases node tools/wasm-aot-suite.mjs
     step "the fuzzer"
-    sh tools/wasm-aot-fuzz.sh -n 100 -k 2
+    sh [shellQuote [runner]] --allow file,channels,exec --tclsh tools/wasm-aot-fuzz.tcl -n 100 -k 2
 }
 
 # The point procs in wasm agree with the native Program.run, bit for bit.
 check wasm-point wasm -needs node {
     zig build install point-rt wasm-simd
-    sh -cases tools/point-wasm-diff.sh
+    sh -cases [shellQuote [runner]] --allow file,channels,exec --tclsh tools/point-wasm-diff.tcl
     zig build point-wasm-fuzz -- --count 300
     sh -cases node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
 }

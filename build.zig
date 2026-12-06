@@ -260,7 +260,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     })) })).step);
-    // The speed of the record layer (tools/tls-bench.sh). Always
+    // The speed of the record layer (tools/tls-bench.tcl). Always
     // ReleaseFast; -Dcpu picks the CPU features.
     b.step("tls-bench", "Print the speed of the TLS record layer for each suite").dependOn(&b.addRunArtifact(b.addExecutable(.{ .name = "tls-bench", .root_module = withCrypto(b, b.createModule(.{
         .root_source_file = b.path("src/tls/bench.zig"),
