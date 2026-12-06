@@ -105,7 +105,8 @@ jobs:
           case "$T" in
             *windows*)
               # Each DLL that loads at the start is in each Windows.
-              python3 -I tools/pe-imports.py "out/$T/bin/ztcl.exe"
+              command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+              tclsh tools/pe-imports.tcl "out/$T/bin/ztcl.exe"
               cp "out/$T/bin/ztcl.exe" "pkg/$name/"
               (cd pkg && zip -qr "../dist/$name.zip" "$name")
               ;;

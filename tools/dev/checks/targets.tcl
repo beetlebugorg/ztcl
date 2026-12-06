@@ -23,7 +23,7 @@ check build-native targets {
         set r [prog -dir $d $z build --target $t -o hello-$t --embed lib.tcl --embed data main.tcl]
         want "a build for $t" [dict get $r code] 0
     }
-    sh -cases python3 -I tools/pe-imports.py $d/hello-x86_64-windows $d/hello-aarch64-windows
+    sh -cases [shellQuote $z] --allow file,channels --tclsh tools/pe-imports.tcl $d/hello-x86_64-windows $d/hello-aarch64-windows
     if {[auto_execok qemu-aarch64] ne ""} {
         want "the arm64 program runs in qemu" [lindex [split [dict get [prog -dir $d qemu-aarch64 ./hello-aarch64-linux x] out] \n] 0] "hello from main.tcl x"
     }
@@ -88,7 +88,7 @@ check windows targets -limit 7200 {
     file delete -force $d
     zig build -Dtarget=x86_64-windows -p $d
     metric size [expr {[file size $d/bin/ztcl.exe] / 1024}] KiB
-    sh -cases python3 -I tools/pe-imports.py $d/bin/ztcl.exe
+    sh -cases [shellQuote [file normalize [runner]]] --allow file,channels --tclsh tools/pe-imports.tcl $d/bin/ztcl.exe
 }
 
 }
