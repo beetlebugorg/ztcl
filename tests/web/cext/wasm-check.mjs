@@ -1,6 +1,6 @@
 // Runs a test script of tests/cext on the WebAssembly path. `load
 // DIR/NAME.so` of the script loads DIR/NAME.wasm, a package that
-// tools/cext/wasm-check.sh built. The text of each `puts` goes to
+// tools/cext/wasm-check.tcl built. The text of each `puts` goes to
 // stdout, and an error of the script goes to stdout as tclsh prints it.
 //
 //   node tests/web/cext/wasm-check.mjs zig-out/lib/ztcl-host.wasm SCRIPT

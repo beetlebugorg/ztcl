@@ -11,7 +11,7 @@ The user chose both paths on 2026-11-26 (issue #1). This file has the steps of t
 
 ## Steps
 
-One step is one PR. Each group PR adds C test packages in `tests/cext/` and runs them with `tools/cext/check.sh`, which compares the output of tclsh and ztcl. Each PR updates the coverage table with `tools/cext/coverage.py`.
+One step is one PR. Each group PR adds C test packages in `tests/cext/` and runs them with `tools/cext/check.tcl`, which compares the output of tclsh and ztcl. Each PR updates the coverage table with `tools/cext/coverage.py`.
 
 | Step | Result |
 |---|---|
@@ -31,8 +31,8 @@ Linux on x86-64 is first. macOS uses the same `dlopen` and the same table. The p
 
 ## Resume
 
-- `tools/cext/check.sh [ZTCL] [NAME...]` builds `tests/cext/NAME.c` with the headers and the stub library of the tclsh of the host, and compares the outputs of `NAME.tcl`. Build the runner with `zig build -Dcext=true` first.
-- `tools/cext/corpus.sh` downloads the corpus and writes the slot counts of each package.
+- `zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/check.tcl [ZTCL] [NAME...]` builds `tests/cext/NAME.c` with the headers and the stub library of the tclsh of the host, and compares the outputs of `NAME.tcl`. Build the runner with `zig build -Dcext=true` first.
+- `tools/cext/corpus.tcl` downloads the corpus and writes the slot counts of each package.
 - `python3 -I tools/cext/coverage.py` writes the coverage table, and `--check` fails when the table is old.
 
 ## Notes for step 3
