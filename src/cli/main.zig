@@ -616,11 +616,15 @@ fn leave(it: *tcl.Interp, code: u8) noreturn {
 }
 
 /// The state of a program with a name of tclsh: the array `env` with the
-/// environment of the `ztcl` program, which each program of `exec` gets also,
-/// and the name of the program for `info nameofexecutable`. The array is
-/// a copy: a write to it does not change the environment of a child.
+/// environment of the `ztcl` program, and the name of the program for
+/// `info nameofexecutable`. Each program of `exec` gets the array as it
+/// is at the `exec`, as in tclsh (#1633): `Interp.programEnv` reads it.
 fn tclshSetup(it: *tcl.Interp) !void {
-    if (comptime exec_ok) it.exec_host.env = code_env;
+    if (comptime exec_ok) {
+        it.host_env = code_env;
+        it.exec_host.env = code_env;
+        it.exec_env_array = true;
+    }
     it.exe_name = tclsh_exe;
     var user: []const u8 = "";
     for (code_env) |pair| {
