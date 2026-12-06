@@ -372,6 +372,13 @@ test "lists" {
         .{ "lrange {a b c d e} 1 3", "b c d" },
         .{ "lrange {a b c d e} 3 end", "d e" },
         .{ "lrange {a b c} 2 1", "" },
+        // The string of a list stays on the list for the next read, and
+        // a write in place ends it (#1656).
+        .{ "proc f1 {} { set l {a b c}; lappend l d; set s1 $l; string length $l; lset l 1 X; list [string length $l] $l $s1 }; f1", "7 {a X c d} {a b c d}" },
+        .{ "proc f2 {} { set l {{a b} c}; string length $l; lset l 0 1 Z; set l }; f2", "{a Z} c" },
+        .{ "proc f3 {} { set d {k 1 j 2}; dict set d k 5; string length $d; dict incr d k; dict set d j 9; set d }; f3", "k 6 j 9" },
+        .{ "proc f4 {} { set d {a {b 1}}; dict set d a b 2; string length $d; dict set d a b 3; set d }; f4", "a {b 3}" },
+        .{ "proc f5 {} { set l {}; foreach i {1 2 3} { lappend l $i; string length $l }; lappend l 4; list $l [string length $l] }; f5", "{1 2 3 4} 7" },
         .{ "lsearch {a b c} b", "1" },
         .{ "lsearch {a b c} z", "-1" },
         .{ "lsearch -exact {a* b} a*", "0" },

@@ -59,7 +59,7 @@ pub const Value = union(enum) {
                 break :blk a.dupe(u8, writeInt(&buf, i));
             },
             .double => |d| formatDouble(a, d),
-            .list => |l| listToString(a, l.items()),
+            .list => |l| if (l.obj.str_for == l.len and l.obj.own_stamp == 0) l.obj.str else listToString(a, l.items()),
             .tensor => |t| t.text(a),
             .bytes => |b| b.text(a),
         };
@@ -384,6 +384,20 @@ pub const ListObj = struct {
     /// buffer, and the write goes in place. A read that gives an inner
     /// buffer to another place sets its stamp to 0 (`dropStamp`).
     own_stamp: u64 = 0,
+    /// The string form of the first `str_for` items, made by
+    /// `Interp.str` (#1656). A list that no place owns has fixed items
+    /// below its length, so the string stays right for a view of that
+    /// length. Each write in place calls `edited`. `none` means no
+    /// string.
+    str: []const u8 = &.{},
+    str_for: usize = none,
+
+    pub const none = std.math.maxInt(usize);
+
+    /// Ends the string form: a write in place changes the items.
+    pub inline fn edited(o: *ListObj) void {
+        o.str_for = none;
+    }
 };
 
 var own_clock: u64 = 1;
