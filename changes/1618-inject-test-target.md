@@ -1,1 +1,0 @@
-- The unit test of `tcl::unsupported::inject` runs only on a target with coroutines, so the tests pass on macOS Intel (#1618).

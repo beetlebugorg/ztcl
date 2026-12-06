@@ -1,1 +1,0 @@
-- **The path slots of libztcl know the paths of Windows, and an interp of libztcl has the `tcl_platform` of the host** (#1626). `Tcl_FSSplitPath` and `Tcl_FSJoinPath` take drive letters and "\" as `file split` and `file join` of Tcl do there, `Tcl_FSGetCwd` gives `C:/...` in UTF-8, and `tcl_platform` gives `windows`, `Windows NT`, and the machine of the host, as in the runner.

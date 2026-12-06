@@ -1,1 +1,0 @@
-- **file link works on Windows** (#1104). In host mode it makes what tclsh makes there: a junction to a folder, a hard link to a file, and with `-symbolic` a symbolic link to a file. `file readlink` reads the junction and the symbolic link.

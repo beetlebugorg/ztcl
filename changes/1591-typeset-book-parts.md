@@ -1,1 +1,0 @@
-- **A book of the typesetter has parts and front matter** (#1591). A chapter of `ztcl::typeset book` can be a part, with a page of its own and a level in the contents. `-front` adds the half title, the title page, and the copyright page. The style key `recto 1` starts each part and chapter on a right-hand page.
