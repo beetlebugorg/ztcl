@@ -38,10 +38,14 @@ pub fn build(b: *std.Build) void {
     const tzdata_on = b.option(bool, "tzdata", "Put the IANA zone data in the runner and libztcl: the zones of Windows, and the names that the zoneinfo of the system lacks") orelse true;
     gc_options.addOption(bool, "tzdata", tzdata_on);
     lib_options.addOption(bool, "tzdata", tzdata_on);
-    // `-Denc-tables=false` leaves the encoding tables of Tcl out of the
-    // runner and libztcl (src/encdata.zig): each table encoding then
-    // needs its `.enc` file in a folder of `encoding dirs`.
-    const enc_tables_on = b.option(bool, "enc-tables", "Put the encoding tables of Tcl in the runner and libztcl, such as shiftjis and cp1252") orelse true;
+    // `-Denc-tables` puts the encoding tables of Tcl in the build
+    // (src/encdata.zig). The runner and libztcl have them by default.
+    // A wasm build leaves them out by default, as they add about 416 KB
+    // that a web page loads each time; there each table encoding needs
+    // its `.enc` file in a folder of `encoding dirs`, or `-Denc-tables`.
+    const enc_tables_given = b.option(bool, "enc-tables", "Put the encoding tables of Tcl in the build, such as shiftjis and cp1252 (default: true, false for wasm)");
+    const enc_tables_on = enc_tables_given orelse !target.result.cpu.arch.isWasm();
+    wasm_enc_tables = enc_tables_given orelse false;
     gc_options.addOption(bool, "enc_tables", enc_tables_on);
     lib_options.addOption(bool, "enc_tables", enc_tables_on);
     const gc_precise = b.option(bool, "gc-precise", "Use the precise roots of WebAssembly") orelse false;
@@ -1053,6 +1057,9 @@ fn addWasmSimd(b: *std.Build, name: []const u8, threads: WebThreads, gc_precise:
 /// The `-Ddrop` list, for the WebAssembly builds.
 var drop_all: []const u8 = "";
 var cext_on = false;
+/// True with `-Denc-tables=true`: the WebAssembly libraries get the
+/// encoding tables of Tcl, about 416 KB, that they leave out by default.
+var wasm_enc_tables = false;
 /// True with the module sqlite (`-Dmod-sqlite=true`): each native module
 /// of ztcl gets the C source of SQLite (`addSqlite`).
 var sqlite_on = false;
@@ -1086,6 +1093,7 @@ fn addWasmForm(b: *std.Build, name: []const u8, threads: WebThreads, gc_precise:
     wasm_options.addOption(bool, "wasm_point", simd or host);
     wasm_options.addOption(bool, "wasm_host", host);
     wasm_options.addOption(bool, "cext", cext_on);
+    wasm_options.addOption(bool, "enc_tables", wasm_enc_tables);
     wasm_options.addOption([]const u8, "drop", drop_all);
     // libghostty-vt uses `std.heap.wasm_allocator`, which has no form for
     // a shared memory, so the build with shared threads has no `ztcl::vt`.
