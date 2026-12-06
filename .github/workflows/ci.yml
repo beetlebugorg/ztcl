@@ -1,8 +1,15 @@
 name: CI
 
-# Builds and tests ztcl on each push to main and each pull request.
+# A pull request and a push to main run two jobs: Build and unit tests
+# (zig build install test, Debug) and Docs check (the checks of the
+# reference and the pages of the commands against that runner). Linux ok
+# is the check of those two.
 #
-# The job plan maps the changed files to the jobs and to the Zig steps
+# The full set runs each hour on main (schedule), when main has a new
+# commit since the last scheduled run, and on a manual run. Its job
+# "Report the state of main" opens the issue "CI of main fails" with the
+# failed jobs, or closes it when the run passes. The job plan of the full
+# set maps the changed files to the jobs and to the Zig steps
 # that they need (tools/dev/check/plan.tcl, docs/dev/ci-plan.md). The
 # build jobs compile those steps once for each platform, and give their
 # Zig cache to the other jobs as an artifact. The other jobs run the same
@@ -20,10 +27,9 @@ on:
         description: Run each job (false runs the jobs of the files since the last passed run of main)
         type: boolean
         default: true
-  # The full matrix (macOS, Windows), the fuzzers, the size checks, and
-  # the benchmarks run each night on main.
+  # The full set, each hour on main.
   schedule:
-    - cron: "23 3 * * *"
+    - cron: "17 * * * *"
 
 permissions:
   contents: read
@@ -63,6 +69,7 @@ jobs:
   # also tests the files of the cancelled run. The schedule and a run by
   # hand with full=true run each job.
   plan:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud-small' || 'ubuntu-latest' }}
     outputs:
       cext: ${{ steps.p.outputs.cext }}
@@ -143,6 +150,16 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+          # The hourly run: no job when the last scheduled run had the same
+          # commit of main.
+          if [ "$EVENT" = schedule ]; then
+            last=$(gh run list -R "$GITHUB_REPOSITORY" -w ci.yml -e schedule -L 5 --json databaseId,headSha \
+              -q "[.[] | select(.databaseId != $GITHUB_RUN_ID)][0].headSha" || true)
+            if [ "$last" = "$GITHUB_SHA" ]; then
+              echo "No new commit on main since the last scheduled run: no job runs."
+              exit 0
+            fi
+          fi
           if [ "$FULL" = true ]; then
             ./dev check plan -full -main -github "$GITHUB_OUTPUT"; exit 0
           fi
@@ -166,6 +183,49 @@ jobs:
           echo "The changed files since $base:"
           git diff --name-only "$base" HEAD || true
           ./dev check plan -base "$base" $main -github "$GITHUB_OUTPUT"
+
+  # The two jobs of a pull request and of a push to main. Build and unit
+  # tests keeps its Zig cache between runs (setup-zig), and gives the
+  # runner to Docs check.
+  quick-build:
+    name: Build and unit tests
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: ./.github/actions/setup-zig
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - run: zig build install test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quick-runner
+          path: zig-out/bin/ztcl
+          retention-days: 1
+
+  quick-docs:
+    name: Docs check
+    needs: quick-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: quick-runner
+          path: zig-out/bin
+      - name: Check the reference and the pages of the commands
+        run: |
+          chmod +x zig-out/bin/ztcl
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/ref-coverage.tcl zig-out/bin/ztcl
+          zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl lint
+          zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl selftest
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/reference.tcl shell-table | diff - src/shell/reference.txt
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/cli-doc.tcl zig-out/bin/ztcl | diff - docs/cli.md
+          zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/wit-doc.tcl --check
+          zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/doc-coverage.tcl
+          zig-out/bin/ztcl --allow file,channels --tclsh tools/doc-style.tcl
 
   # The build of Linux x64: one job for each group of configs of the plan,
   # such as native (the Debug builds) or safe (ReleaseSafe). Each group is a job of its own, with the steps of
@@ -1833,7 +1893,7 @@ jobs:
   # ran those jobs. A run that a person cancels changes no issue.
   report:
     name: Report the state of main
-    if: ${{ !cancelled() }} && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.plan.outputs.inputs != '' }}
     needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-fuzz, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples, test-full, build-native-full]
     runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud-small' || 'ubuntu-latest' }}
     permissions:
@@ -1881,7 +1941,7 @@ jobs:
   linux-ok:
     name: Linux ok
     if: ${{ !cancelled() }}
-    needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-fuzz, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, check-targets, test, cli, fuzz, sqlite, cext, cext-wasm, build-native, android, jit-arm64-linux, suite, wasm, wasm-aot, wasm-point, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples]
+    needs: [plan, quick-build, quick-docs, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-fuzz, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, check-targets, test, cli, fuzz, sqlite, cext, cext-wasm, build-native, android, jit-arm64-linux, suite, wasm, wasm-aot, wasm-point, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples]
     runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud-small' || 'ubuntu-latest' }}
     steps:
       - name: Check the results of the jobs
@@ -1899,7 +1959,7 @@ jobs:
   run-time:
     name: Runner time
     if: ${{ !cancelled() }}
-    needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-fuzz, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples, test-full, build-native-full, linux-ok]
+    needs: [plan, quick-build, quick-docs, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-fuzz, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples, test-full, build-native-full, linux-ok]
     runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud-small' || 'ubuntu-latest' }}
     steps:
       - name: Write the runner time of the run
