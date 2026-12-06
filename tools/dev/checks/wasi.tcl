@@ -8,8 +8,10 @@ namespace eval dev::check {
 
 # The runner builds for wasm32-wasi.
 check wasi wasi {
-    zig build -Dtarget=wasm32-wasi -p [file join [env DEV_RUN] wasi]
-    metric size [expr {[file size [file join [env DEV_RUN] wasi bin ztcl.wasm]] / 1024}] KiB
+    # zig-out/bin/ztcl.wasm: the smoke tests read it there, and it
+    # replaces no file of the native runner.
+    zig build -Dtarget=wasm32-wasi
+    metric size [expr {[file size zig-out/bin/ztcl.wasm] / 1024}] KiB
 }
 
 # The WASI runner runs scripts in wasmtime.
