@@ -158,3 +158,9 @@ set out [list [dict get $o -errorcode]]
 foreach v {2147483648 4294967296} {catch {interp recursionlimit m $v} m o; lappend out $m [dict get $o -errorcode]}
 set out} {{TCL RESULT ILLEGAL_CODE} {recursion limit must be > 0} {TCL OPERATION INTERP BADLIMIT} {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}} -tcl 8.6 -allow interp
 
+
+# The results come from tclsh 8.6.16.
+test {the empty path names no file (#244)} {set r {}
+foreach s {exists isfile isdirectory readable writable executable} {lappend r [file $s ""]}
+lappend r [catch {file size ""} m] $m [catch {file type ""} m] $m [catch {open ""} m] $m [catch {file delete ""}]
+set r} {0 0 0 0 0 0 1 {could not read "": no such file or directory} 1 {could not read "": no such file or directory} 1 {couldn't open "": no such file or directory} 0} -allow file,channels

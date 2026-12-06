@@ -509,16 +509,28 @@ fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
         }
         var drel = trel;
         if (into_dir) drel = if (trel.len == 0) tailOf(srel) else try std.fmt.allocPrint(a, "{s}/{s}", .{ trel, tailOf(srel) });
-        const exists = switch (try fsroot.stat(it, drel)) {
-            .ok => true,
-            .err => false,
+        const dinfo: ?fsroot.Info = switch (try fsroot.stat(it, drel)) {
+            .ok => |x| x,
+            .err => null,
         };
+        const exists = dinfo != null;
         // The name of the destination, as in tclsh: the target, or the
         // path in the target folder.
         const shown = if (!into_dir) target else if (std.mem.endsWith(u8, target, "/")) try std.fmt.allocPrint(a, "{s}{s}", .{ target, tailOf(src) }) else try std.fmt.allocPrint(a, "{s}/{s}", .{ target, tailOf(src) });
         if (exists and !force) {
             return it.failCode("POSIX EEXIST {file already exists}", "error {s} \"{s}\" to \"{s}\": file already exists", .{ verb, src, shown });
         }
+        // A folder over a file, or a file over a folder, as tclsh words it.
+        if (dinfo) |d| if (hit == null) {
+            const sdir = switch (try fsroot.stat(it, srel)) {
+                .ok => |x| fsroot.isDir(x.mode),
+                .err => false,
+            };
+            if (sdir and !fsroot.isDir(d.mode)) return it.fail("can't overwrite file \"{s}\" with directory \"{s}\"", .{ shown, src });
+            if (!sdir and fsroot.isDir(d.mode)) return it.fail("can't overwrite directory \"{s}\" with file \"{s}\"", .{ shown, src });
+        };
+        // The empty target names no file.
+        if (target.len == 0) return it.failCode("POSIX ENOENT {no such file or directory}", "error {s} \"{s}\" to \"\": no such file or directory", .{ verb, src });
         if (hit) |h| {
             try copyMounted(it, h, drel, src);
             continue;
