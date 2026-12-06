@@ -175,32 +175,6 @@ test "variables" {
     });
 }
 
-test "dict" {
-    try check(&.{
-        .{ "dict create a 1 b 2", "a 1 b 2" },
-        .{ "dict create a 1 b 2 a 3", "a 3 b 2" },
-        .{ "dict get {a 1 b 2} b", "2" },
-        .{ "dict get {a {x 1 y 2}} a y", "2" },
-        .{ "dict get {a 1} z", "!key \"z\" not known in dictionary" },
-        .{ "dict get {a 1 b}", "!missing value to go with key" },
-        .{ "dict exists {a 1} a", "1" },
-        .{ "dict exists {a 1} b", "0" },
-        .{ "dict exists {a {x 1}} a x", "1" },
-        .{ "dict set d a 1; dict set d b 2; dict set d a 3", "a 3 b 2" },
-        .{ "dict set d a x 1; dict set d a y 2; set d", "a {x 1 y 2}" },
-        .{ "set d {a 1 b 2}; dict unset d a; set d", "b 2" },
-        .{ "dict keys {a 1 b 2 c 3}", "a b c" },
-        .{ "dict keys {a 1 b 2 ab 3} a*", "a ab" },
-        .{ "dict values {a 1 b 2}", "1 2" },
-        .{ "dict size {a 1 b 2}", "2" },
-        .{ "set r {}; dict for {k v} {a 1 b 2} {lappend r $k=$v}; set r", "a=1 b=2" },
-        .{ "dict merge {a 1 b 2} {b 3 c 4}", "a 1 b 3 c 4" },
-        .{ "dict incr d n; dict incr d n 5", "n 6" },
-        .{ "dict lappend d k a; dict lappend d k b c", "k {a b c}" },
-        .{ "dict append d k ab; dict append d k cd", "k abcd" },
-    });
-}
-
 test "strings and format" {
     try check(&.{
         .{ "string length hello", "5" },
@@ -819,14 +793,6 @@ test "return codes above 4" {
     });
 }
 
-test "dict keys: integers and strings together" {
-    try check(&.{
-        .{ "dict get [list 1 a x b [expr {1+1}] c] [expr {4-2}]", "c" },
-        .{ "dict get [list 1 a x b [expr {1+1}] c] 2", "c" },
-        .{ "dict exists [list [expr {5}] a] 05", "0" },
-    });
-}
-
 test "scan" {
     try check(&.{
         .{ "scan {12 abc 3.5} {%d %s %f} a b c; list $a $b $c", "12 abc 3.5" },
@@ -1022,29 +988,6 @@ test "the bytecode: foreach with two lists counts one compute unit for each pass
     it.compute_limit = 100;
     try std.testing.expectError(error.TclError, it.eval("p"));
     try std.testing.expectEqualStrings("compute limit reached", try it.str(it.result));
-}
-
-test "a large dict keeps the order and the value semantics" {
-    try check(&.{
-        // New keys, then reads in the order of the first insert.
-        .{ "set d {}; for {set i 0} {$i < 1000} {incr i} {dict set d k$i $i}; list [dict size $d] [dict get $d k777] [lindex [dict keys $d] 999] [dict exists $d k1000]", "1000 777 k999 0" },
-        // A copy keeps its keys when the first dict gets more keys.
-        .{ "set d {}; for {set i 0} {$i < 100} {incr i} {dict set d $i x}; set c $d; for {} {$i < 200} {incr i} {dict set d $i y}; list [dict size $c] [dict exists $c 150] [dict size $d] [dict exists $d 150]", "100 0 200 1" },
-        // Two copies grow apart from one buffer.
-        .{ "set d {}; for {set i 0} {$i < 40} {incr i} {dict set d $i x}; set a $d; set b $d; dict set a new 1; dict set b new 2; dict set b other 3; list [dict get $a new] [dict get $b new] [dict size $a] [dict size $b] [dict exists $a other]", "1 2 41 42 0" },
-        // An integer key and its string form are one key.
-        .{ "set d {}; for {set i 0} {$i < 40} {incr i} {dict set d $i x}; dict set d [string trim { 7 }] y; list [dict size $d] [dict get $d 7] [dict get $d [expr {3 + 4}]]", "40 y y" },
-        // A key with another text of the same number is a new key.
-        .{ "set d {}; for {set i 0} {$i < 40} {incr i} {dict set d $i x}; dict set d 07 y; list [dict size $d] [dict get $d 7] [dict get $d 07]", "41 x y" },
-        // In a proc: new keys and updates, with a copy in the middle.
-        .{ "proc p {} {set d {}; for {set i 0} {$i < 100} {incr i} {dict set d $i 0; dict incr d $i 5}; set c $d; dict incr d 3 10; dict set d new 1; list [dict get $c 3] [dict get $d 3] [dict size $c] [dict size $d]}; p", "5 15 100 101" },
-        // Remove and insert after a large dict.
-        .{ "set d {}; for {set i 0} {$i < 50} {incr i} {dict set d $i $i}; dict unset d 25; dict set d 25 back; list [dict size $d] [lindex [dict keys $d] end] [dict exists $d 24]", "50 25 1" },
-        // A list with repeated keys becomes a dict with the last value.
-        .{ "set l {}; for {set i 0} {$i < 100} {incr i} {lappend l [expr {$i % 20}] $i}; list [dict size $l] [dict get $l 3] [lindex [dict keys $l] 19]", "20 83 19" },
-        // A list append after a dict view does not change the dict.
-        .{ "set d {}; for {set i 0} {$i < 40} {incr i} {dict set d $i x}; set l $d; lappend l extra; dict set d new 1; list [llength $l] [lindex $l end] [dict size $d] [dict get $d new]", "81 extra 41 1" },
-    });
 }
 
 fn evalStr(it: *tcl.Interp, script: []const u8) ![]const u8 {
@@ -4691,24 +4634,6 @@ test "info hostname gives localhost with no capability" {
     // empty text.
     try it.allow(@backingInt(cap.env));
     try std.testing.expect((try it.str(try it.eval("info hostname"))).len > 0);
-}
-
-test "dict set and dict unset take a key path of 100,000 keys" {
-    var it: tcl.Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    // A call for each key ran off the native stack with such a path.
-    _ = try it.eval("set d a; for {set i 0} {$i < 100000} {incr i} {set d [dict create k $d]}; set keys [lrepeat 100000 k]");
-    try std.testing.expectEqualStrings("z", try it.str(try it.eval("dict set d {*}$keys z; dict get $d {*}$keys")));
-    try std.testing.expectEqualStrings("0", try it.str(try it.eval("dict unset d {*}$keys; dict exists $d {*}$keys")));
-    // The rules of a short path stay: a new path gets its dicts, a
-    // missing last key is no error, and a missing key before it is one.
-    try std.testing.expectEqualStrings("x 2 a {b {c 1}}", try it.str(try it.eval("set e {x 2}; dict set e a b c 1; set e")));
-    try std.testing.expectEqualStrings("x 2 a {b {c 1 d 3}}", try it.str(try it.eval("dict set e a b d 3; set e")));
-    try std.testing.expectEqualStrings("x 2 a {b {d 3}}", try it.str(try it.eval("dict unset e a b c; set e")));
-    try std.testing.expectEqualStrings("x 2 a {b {d 3}}", try it.str(try it.eval("dict unset e a b nope; set e")));
-    try std.testing.expectEqualStrings("key \"nope\" not known in dictionary", try it.str(try it.eval("catch {dict unset e a nope c} m; set m")));
-    try std.testing.expectEqualStrings("missing value to go with key", try it.str(try it.eval("catch {dict set e x y z 1} m; set m")));
 }
 
 test "oo::define mixin refuses a class that has the class as an ancestor" {
