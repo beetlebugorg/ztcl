@@ -19,7 +19,7 @@ HTTP/2 in `ztcl::http client` with `-http2 auto`, interop, and the HTTP/2 speed 
 
 ```sh
 CAP tools/h2-interop.sh
-CAP python3 -I tools/bench-stdlib.py --only h2 --check bench/stdlib/gates.tsv
+CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench-stdlib.tcl --only h2 --check bench/stdlib/gates.tsv
 ```
 
 Gates:

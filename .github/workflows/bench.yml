@@ -1,6 +1,6 @@
 name: Outside benchmarks
 
-# Runs tools/bench-stdlib.py: the JSON, HTTP, TLS, and SQLite numbers of
+# Runs tools/bench-stdlib.tcl: the JSON, HTTP, TLS, and SQLite numbers of
 # ztcl and of the other runtimes, in one job. The TSV file is an artifact.
 on:
   workflow_dispatch:
@@ -43,9 +43,9 @@ jobs:
       - name: Build the runner
         run: zig build -Doptimize=ReleaseFast
       - name: Run the benchmarks
-        run: python3 -I tools/bench-stdlib.py
+        run: zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench-stdlib.tcl
       - name: Check the gates
-        run: python3 -I tools/bench-stdlib.py --check bench/stdlib/gates.tsv --dry-run
+        run: zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench-stdlib.tcl --check bench/stdlib/gates.tsv --dry-run
       # The site quotes the newest source release of each line of Tcl:
       # 8.6.16 with Thread 2.8.11, and 9.0.5 and 9.1.0 with Thread 3.0.7.
       # Each source release has its Thread package in pkgs/, and make

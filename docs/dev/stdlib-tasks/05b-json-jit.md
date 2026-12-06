@@ -28,7 +28,7 @@ The JIT of ztcl specializes JSON work to the shapes and paths that a script uses
 CAP zig build test
 CAP tools/jit-diff.tcl
 CAP zig build json-fuzz -- --seconds 600 --jit
-CAP python3 -I tools/bench-stdlib.py --only json --jit
+CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench-stdlib.tcl --only json --jit
 ```
 
 Measures, each with and without `--jit`:

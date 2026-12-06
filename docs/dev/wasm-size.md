@@ -172,7 +172,7 @@ Make the choice at compile time: a constant `has_vectors` that is false for `was
 
 ### Expected gain
 
-Estimate: about 40,000 bytes of code. The scalar form must give the same values, the same errors, and the same compute units as the vector form: `tools/json-fuzz.zig` and `tools/json-test.zig` compare them today. The speed of `ztcl::json parse` in `ztcl.wasm` can change. Measure it with `tools/bench-stdlib.py --only json` on the wasm build before and after.
+Estimate: about 40,000 bytes of code. The scalar form must give the same values, the same errors, and the same compute units as the vector form: `tools/json-fuzz.zig` and `tools/json-test.zig` compare them today. The speed of `ztcl::json parse` in `ztcl.wasm` can change. Measure it with `tools/bench-stdlib.tcl --only json` on the wasm build before and after.
 
 ### Risk
 

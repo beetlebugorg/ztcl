@@ -4,7 +4,7 @@
 
 ## The profile
 
-The measures ran on main at a61b78f, with a ReleaseFast runner, on the three files of `tools/bench-stdlib.py`. The instruction counts are exact counts of callgrind for one `ztcl::json parse -null {} $text`, with the collection of the command only (`--toggle-collect=json.cmd.cmdParse`). The collector counts come from a loop of 20 parses. The memory is the count of `--report --gc off` after one parse, less the count with no parse. Other load on the machine made the times noisy, so the decisions use the instruction counts.
+The measures ran on main at a61b78f, with a ReleaseFast runner, on the three files of `tools/bench-stdlib.tcl`. The instruction counts are exact counts of callgrind for one `ztcl::json parse -null {} $text`, with the collection of the command only (`--toggle-collect=json.cmd.cmdParse`). The collector counts come from a loop of 20 parses. The memory is the count of `--report --gc off` after one parse, less the count with no parse. Other load on the machine made the times noisy, so the decisions use the instruction counts.
 
 | | twitter.json | canada.json | citm_catalog.json |
 |---|---|---|---|

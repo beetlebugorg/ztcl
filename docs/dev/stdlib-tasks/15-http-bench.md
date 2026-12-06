@@ -18,7 +18,7 @@ The TechEmpower plaintext and JSON tests against Go, Node, and uvicorn, and the 
 ## Acceptance
 
 ```sh
-CAP python3 -I tools/bench-stdlib.py --only http --check bench/stdlib/gates.tsv
+CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench-stdlib.tcl --only http --check bench/stdlib/gates.tsv
 ```
 
 Gates:

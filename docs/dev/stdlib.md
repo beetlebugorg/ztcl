@@ -958,7 +958,7 @@ ztcl build app.tcl --include templates/ --include public/ --allow socket,event,t
 
 - One job on a fixed machine type runs the outside benchmarks. Each run of an outside program is the best of 5 runs of the same job, and each gate is a ratio of ztcl to another runtime in the same job. A ratio holds on a busy machine better than a time.
 - The benchmarks of the interpreter itself stay instruction counts (`perf stat -e instructions:u`), as in the JIT plan.
-- `bench/stdlib/` has the scripts and the data. `tools/bench-stdlib.py` runs each program and writes a table to the job summary and a TSV file to the artifacts.
+- `bench/stdlib/` has the scripts and the data. `tools/bench-stdlib.tcl` runs each program and writes a table to the job summary and a TSV file to the artifacts.
 - The first numbers come from task 03 (the baselines). Each gate below is a target. The task of the module measures it, and the user sets the final number.
 
 ### JSON stage 1 on the baseline CPU

@@ -9,7 +9,7 @@ One harness for the outside comparisons of JSON, HTTP, TLS, and SQLite, and the 
 ## Files
 
 - `bench/stdlib/` (new): the scripts of each benchmark for ztcl, Node, Go, Python, and `tclsh`, and a fetch script for the data files.
-- `tools/bench-stdlib.py` (new): runs each program 5 times, keeps the best, and writes a table and a TSV file. `--check FILE` compares the ratios with a gate file.
+- `tools/bench-stdlib.tcl` (new): runs each program 5 times, keeps the best, and writes a table and a TSV file. `--check FILE` compares the ratios with a gate file.
 - `bench/stdlib/gates.tsv` (new): the targets of the design as ratios.
 - `.github/workflows/bench.yml` (new): a manual and a weekly job that runs the harness and keeps the TSV as an artifact.
 - `docs/dev/testing.md`: the section of the outside numbers.
@@ -23,8 +23,8 @@ One harness for the outside comparisons of JSON, HTTP, TLS, and SQLite, and the 
 ## Acceptance
 
 ```sh
-CAP python3 -I tools/bench-stdlib.py --only json,http,tls,sqlite --others-only
-CAP python3 -I tools/bench-stdlib.py --check bench/stdlib/gates.tsv --dry-run
+CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench-stdlib.tcl --only json,http,tls,sqlite --others-only
+CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench-stdlib.tcl --check bench/stdlib/gates.tsv --dry-run
 ```
 
 Gates:

@@ -19,7 +19,7 @@ The interop gate, the speed gate, the fuzz gate, and the ports to macOS and Wind
 
 ```sh
 CAP tools/quic-interop.sh
-CAP python3 -I tools/bench-stdlib.py --only h3
+CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench-stdlib.tcl --only h3
 ```
 
 Gates:
