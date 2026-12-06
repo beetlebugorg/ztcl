@@ -44,15 +44,15 @@ concurrency:
 env:
   ZIG_VERSION: "0.17.0"
 
-# Each Linux job runs on our cloud runners: one EC2 Spot instance for each
-# job, with the label ztcl-cloud (x86_64, AMD Zen 4, 4 vCPU, 16 GB),
-# ztcl-cloud-arm (arm64, Graviton3), or ztcl-cloud-small (2 vCPU, for the
-# small jobs that compile nothing). The cloud runner has the work
+# The build jobs of Linux (build-linux-GROUP) run on our cloud runners:
+# one EC2 Spot instance for each job, with the label ztcl-cloud (x86_64,
+# AMD Zen 4, 4 vCPU, 16 GB). Each other Linux job runs on GitHub and uses
+# the artifacts of the build jobs. The cloud runner has the work
 # directory and the HOME of GitHub, so the Zig caches of the two kinds of
 # runner are equal. A pull request from a fork runs on GitHub. Set the
-# repository variable CLOUD_CI to off to move each job back to GitHub,
-# and run the failed jobs again. The dispatcher sets it to off when the
-# spend of a day reaches its cap.
+# repository variable CLOUD_CI to off to move the build jobs to GitHub
+# too, and run the failed jobs again. The dispatcher sets it to off when
+# the spend of a day reaches its cap, and back on at the next UTC day.
 jobs:
   # The plan of the run (./dev check plan): the keys of the jobs, the hash
   # of the build inputs, the matrix of each build job, and the configs of
@@ -63,7 +63,7 @@ jobs:
   # also tests the files of the cancelled run. The schedule and a run by
   # hand with full=true run each job.
   plan:
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud-small' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     outputs:
       cext: ${{ steps.p.outputs.cext }}
       cext_wasm: ${{ steps.p.outputs.cext_wasm }}
@@ -484,7 +484,7 @@ jobs:
     name: Module map
     needs: plan
     if: needs.plan.outputs.test == 'true'
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud-small' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     continue-on-error: true
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -511,7 +511,7 @@ jobs:
     name: Check targets (Linux)
     needs: plan
     if: needs.plan.outputs.code == 'true'
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
@@ -540,7 +540,7 @@ jobs:
     name: Test (${{ matrix.build }})
     needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.test == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -609,7 +609,7 @@ jobs:
     name: Runner checks (ubuntu-latest)
     needs: [plan, build-linux-native, build-linux-aot, build-linux-fuzz]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.test == 'true' || needs.plan.outputs.markdown == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
@@ -698,7 +698,7 @@ jobs:
     name: Fuzzers and TLS (ubuntu-latest)
     needs: [plan, build-linux-native, build-linux-safe, build-linux-fuzz]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.full == 'true' || needs.plan.outputs.tls == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
@@ -755,7 +755,7 @@ jobs:
     name: SQLite package (ubuntu-latest)
     needs: [plan, build-linux-native]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.sqlite == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
@@ -777,7 +777,7 @@ jobs:
     name: Doc examples ${{ matrix.part }}
     needs: [plan, build-linux-native]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.doc_examples == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -815,7 +815,7 @@ jobs:
     name: Docs against the runner
     needs: [plan, build-linux-native]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.docs == 'true' || needs.plan.outputs.test == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
@@ -848,7 +848,7 @@ jobs:
     name: Site
     needs: [plan, build-linux-native, build-linux-safe, build-linux-wasm]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.site == 'true' || needs.plan.outputs.docs == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -891,7 +891,7 @@ jobs:
     name: Site in Chrome (${{ matrix.check }} ${{ matrix.shard }}/${{ matrix.of }})
     needs: [plan, build-linux-native, build-linux-safe, build-linux-wasm]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.full == 'true' || needs.plan.outputs.pages == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -958,7 +958,7 @@ jobs:
     name: C packages (Linux)
     needs: [plan, build-linux-cext]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.cext == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
@@ -1030,7 +1030,7 @@ jobs:
     name: C packages (WebAssembly)
     needs: [plan, build-linux-native, build-linux-cwasm]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.cext_wasm == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
@@ -1067,7 +1067,7 @@ jobs:
     name: ztcl build (ubuntu-latest)
     needs: [plan, build-linux-native, build-linux-rt]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.test == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
@@ -1116,7 +1116,7 @@ jobs:
     name: Android cross-build (Linux)
     needs: plan
     if: needs.plan.outputs.code == 'true'
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/setup-zig
@@ -1238,7 +1238,7 @@ jobs:
     name: JIT (ubuntu-24.04-arm)
     needs: plan
     if: needs.plan.outputs.native == 'true'
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud-arm' || 'ubuntu-24.04-arm' }}
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
@@ -1336,7 +1336,7 @@ jobs:
     name: Tcl 8.6.16 suite
     needs: [plan, build-linux-safe]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.suite == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
@@ -1364,7 +1364,7 @@ jobs:
     name: WebAssembly
     needs: [plan, build-linux-wasm, build-linux-native]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.wasm == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
@@ -1418,7 +1418,7 @@ jobs:
     name: WebAssembly, compiled procs
     needs: [plan, build-linux-native, build-linux-wasm, build-linux-fuzz]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.wasm_compile == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
@@ -1446,7 +1446,7 @@ jobs:
     name: WebAssembly, point procs
     needs: [plan, build-linux-native, build-linux-point, build-linux-wasm, build-linux-fuzz]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.wasm_compile == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
@@ -1499,7 +1499,7 @@ jobs:
     name: WASI
     needs: [plan, build-linux-wasi, build-linux-native, build-linux-wasm]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.wasi == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     env:
       WASMTIME_VERSION: "50.0.0"
       WASMTIME_SHA256: "77c19ee0437991f9ac7837b9c269d9c7076744f85dad263fea5214cc2723c7ff"
@@ -1564,7 +1564,7 @@ jobs:
     name: Size cliffs
     needs: [plan, build-linux-fast, build-linux-native]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.full == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
@@ -1585,7 +1585,7 @@ jobs:
     name: Device examples
     needs: [plan, build-linux-native]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.wasi == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
@@ -1617,7 +1617,7 @@ jobs:
     name: wasm engine
     needs: [plan, build-linux-native, build-linux-wasm, build-linux-fuzz]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.wasm_engine == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     env:
       WASM_TOOLS_VERSION: "1.261.0"
       WASM_TOOLS_SHA256: "ad62b2176037e93e1348cb65d6212d128ca9f097b63d155569f25215818ff7b1"
@@ -1664,7 +1664,7 @@ jobs:
     name: Tcl 8.6.16 suite, all files
     needs: [plan, build-linux-safe, build-linux-native]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.full == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
@@ -1702,7 +1702,7 @@ jobs:
     name: Tcl 9.1.0 suite
     needs: [plan, build-linux-native, build-linux-safe]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.full == 'true') }}
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
@@ -1835,7 +1835,7 @@ jobs:
     name: Report the state of main
     if: ${{ !cancelled() }} && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
     needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-fuzz, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples, test-full, build-native-full]
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud-small' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       actions: read
       issues: write
@@ -1882,7 +1882,7 @@ jobs:
     name: Linux ok
     if: ${{ !cancelled() }}
     needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-fuzz, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, check-targets, test, cli, fuzz, sqlite, cext, cext-wasm, build-native, android, jit-arm64-linux, suite, wasm, wasm-aot, wasm-point, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples]
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud-small' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - name: Check the results of the jobs
         env:
@@ -1900,7 +1900,7 @@ jobs:
     name: Runner time
     if: ${{ !cancelled() }}
     needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-fuzz, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples, test-full, build-native-full, linux-ok]
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud-small' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - name: Write the runner time of the run
         env:

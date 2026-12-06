@@ -39,7 +39,7 @@ A copy of the tree and its cache in another folder compiled again. The build job
 
 ### The cloud runners
 
-Each Linux job that builds or tests runs on an EC2 Spot instance (#1718): the label `ztcl-cloud` for x86_64 and `ztcl-cloud-arm` for arm64. Each instance runs one job and stops. Its work directory is `/home/runner/work` and its HOME is `/home/runner`, as on GitHub, so a cache from a runner of GitHub is a hit on a cloud runner, and the other way. Each label has one CPU family (AMD Zen 4, Graviton3), so the programs that Zig builds for the host also hit the cache. The small jobs that compile nothing (`plan`, `modmap`, `report`, `linux-ok`, `run-time`) run on `ztcl-cloud-small` (2 vCPU). The dispatcher keeps one idle runner of that label, so `plan` starts at once. A pull request from a fork runs on GitHub. The repository variable `CLOUD_CI=off` moves each job back to GitHub. The dispatcher sets it when the spend of a day reaches its cap.
+Each build job of Linux (`build-linux-GROUP`) runs on an EC2 Spot instance (#1718) with the label `ztcl-cloud` (x86_64). Each instance runs one job and stops. At most 4 instances run at once, and the spend of a day has a cap of 5 USD. Each other Linux job runs on GitHub (`ubuntu-latest`, or `ubuntu-24.04-arm` for the JIT on arm64) and downloads the artifacts of the build jobs. The work directory of a cloud runner is `/home/runner/work` and its HOME is `/home/runner`, as on GitHub, so a cache from a runner of GitHub is a hit on a cloud runner, and the other way. A pull request from a fork runs on GitHub. The repository variable `CLOUD_CI=off` moves the build jobs to GitHub too. The dispatcher sets it to off when the spend of a day reaches its cap, and back on at the next UTC day.
 
 ## The changes of the jobs
 
