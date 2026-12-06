@@ -183,6 +183,16 @@ fn create(it: *Interp, name: []const u8, safe: bool, ver: interp.TclVersion) Err
     child.user = it.user;
     child.noise_seed = it.noise_seed;
     try child.setTclVersion(ver);
+    if (!child.is_safe) {
+        // A child has the `tcl_platform` of its parent, as in Tcl, also
+        // the values of the host in a tclsh.
+        const saved = it.result;
+        if (it.eval("array get ::tcl_platform")) |plat| {
+            const words = [_]Value{ .{ .str = "array" }, .{ .str = "set" }, .{ .str = "::tcl_platform" }, try carry(it, child, plat) };
+            _ = child.callWords(&words) catch {};
+        } else |_| {}
+        it.result = saved;
+    }
     child.clock_host = it.clock_host;
     child.event_host = it.event_host;
     child.launch_host = it.launch_host;

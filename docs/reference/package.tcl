@@ -255,7 +255,7 @@ command package {
         synopsis {package vsatisfies VERSION REQUIREMENT ?REQUIREMENT ...?}
         summary {Tests whether a version fits one of the requirements.}
         description {
-            Gives 1 when VERSION fits at least one REQUIREMENT, and else 0. `MIN` fits a version from MIN up to the next major version, `MIN-` each version from MIN, and `MIN-MAX` a version from MIN up to MAX, without MAX. A beta of a major version does not fit the plain requirement of that major version: `2.0b1` does not fit `2`.
+            Gives 1 when VERSION fits at least one REQUIREMENT, and else 0. `MIN` fits a version from MIN up to the next major version, `MIN-` each version from MIN, and `MIN-MAX` a version from MIN up to MAX, without MAX. A MIN-MAX with the same MIN and MAX fits only that version. As in Tcl, a stable bound has `a0` added: `2` is the range from `2a0` to `3a0`, so the alphas and the betas of 2 fit it and those of 3 do not.
 
             It needs the capability `package`.
         }
@@ -278,7 +278,9 @@ command package {
         example {package vsatisfies 1.5 1.2-2.0} 1
         example {package vsatisfies 2.0 1.2-2.0} 0
         example {package vsatisfies 1.5 2 1} 1
-        example {package vsatisfies 2.0b1 2} 0
+        example {package vsatisfies 2.0b1 2} 1
+        example {package vsatisfies 3.0a1 2} 0
+        example {package vsatisfies 1.5 1.5-1.5} 1
         error {package vsatisfies 1.5 x} {expected version number but got "x"} {TCL VALUE VERSION}
         error {package vsatisfies 1.5} {wrong # args: should be "package vsatisfies version ?requirement ...?"} {TCL WRONGARGS}
     }
@@ -289,7 +291,7 @@ command package {
         description {
             With `stable`, the default, `package require` picks the highest stable version that fits, and an alpha or a beta version only when no stable version fits. With `latest` it picks the highest version that fits, also an alpha or a beta.
 
-            The preference can go from `stable` to `latest`, and not back: `package prefer stable` after `latest` is an error. With no argument, the result is the preference.
+            The preference can go from `stable` to `latest`, and not back: `package prefer stable` after `latest` keeps `latest`, with no error. With an environment variable `TCL_PKG_PREFER_LATEST`, of any value, the preference starts at `latest`. With no argument, the result is the preference.
 
             It needs the capability `package`.
         }
@@ -309,7 +311,7 @@ command package {
         example {package ifneeded q 1.0 {package provide q 1.0}; package ifneeded q 2.0b1 {package provide q 2.0b1}; package require q} 1.0
         example {package prefer latest} latest
         example {package ifneeded r 1.0 {package provide r 1.0}; package ifneeded r 2.0b1 {package provide r 2.0b1}; package require r} 2.0b1
-        error {package prefer latest; package prefer stable} {cannot change the preference to stable} NONE
+        example {package prefer stable} latest -note {The preference does not go back to stable.}
         error {package prefer bogus} {bad preference "bogus": must be latest or stable} {TCL LOOKUP INDEX preference}
     }
 

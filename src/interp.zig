@@ -1246,11 +1246,11 @@ pub const Interp = struct {
     exec_subst: u32 = 0,
     /// The command that `resolve` gives while a hook exists.
     hooked: Command = .{ .name = "", .impl = .{ .native = trace.hookedCall } },
-    /// The local name of an element link while its trace runs. A trace
-    /// callback gets this name with an empty index, as in Tcl.
     /// The error trace of the last trace script that failed, for the
     /// error trace of the command that ran the trace.
     trace_info: ?[]const u8 = null,
+    /// The local name of an element link while its trace runs. A trace
+    /// callback gets this name with an empty index, as in Tcl.
     trace_shown: ?[]const u8 = null,
     /// The active searches of `array startsearch`.
     searches: std.ArrayList(@import("extra.zig").Search) = .empty,
@@ -1822,7 +1822,7 @@ pub const Interp = struct {
     /// everywhere.
     pub fn startVars(it: *Interp) Allocator.Error!void {
         trace.installPrecision(it) catch return error.OutOfMemory;
-        _ = it.eval("array set tcl_platform {platform unix os ztcl osVersion 0 machine generic user {} byteOrder littleEndian wordSize 8 pointerSize 8 engine ztcl}; set errorInfo {}; set errorCode NONE") catch |e| switch (e) {
+        _ = it.eval("array set tcl_platform {platform unix os ztcl osVersion 0 machine generic user {} byteOrder littleEndian wordSize 8 pointerSize 8 engine ztcl pathSeparator :}") catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
             else => unreachable,
         };
@@ -2971,6 +2971,28 @@ pub const Interp = struct {
     /// The key of a command name in the table: the name in the current
     /// namespace, or else the name in the global namespace.
     pub fn commandKey(it: *Interp, name: []const u8) ?[]const u8 {
+        // A run of more than two colons is one separator, as in Tcl:
+        // `a:::b` is `a::b`.
+        if (std.mem.indexOf(u8, name, ":::") != null) {
+            var buf: [256]u8 = undefined;
+            var n: usize = 0;
+            var i: usize = 0;
+            while (i < name.len) {
+                if (n >= buf.len) return null;
+                if (i + 1 < name.len and name[i] == ':' and name[i + 1] == ':') {
+                    while (i < name.len and name[i] == ':') i += 1;
+                    if (n + 2 > buf.len) return null;
+                    buf[n] = ':';
+                    buf[n + 1] = ':';
+                    n += 2;
+                    continue;
+                }
+                buf[n] = name[i];
+                n += 1;
+                i += 1;
+            }
+            return it.commandKey(buf[0..n]);
+        }
         if (name.len >= 2 and name[0] == ':' and name[1] == ':') {
             const full = std.mem.trimStart(u8, name, ":");
             if (it.commands.getKey(full)) |k| return k;

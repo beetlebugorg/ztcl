@@ -177,8 +177,10 @@ package unknown [list ::tcl::tm::UnknownHandler [package unknown]]
 proc ::auto_load {cmd {namespace {}}} {
     variable ::auto_index
     for {set round 0} {$round < 2} {incr round} {
-        foreach name [::auto_qualify $cmd $namespace] {
-            set bare [string trimleft $name :]
+        # The name as given is a key too, for an index with a name that
+        # is not in the canonical form, as in Tcl.
+        foreach name [list {*}[::auto_qualify $cmd $namespace] $cmd] {
+            set bare [string trimleft [regsub -all {:::+} $name ::] :]
             foreach key [list $name ::$bare $bare] {
                 if {[info exists auto_index($key)]} {
                     uplevel #0 $auto_index($key)
@@ -286,7 +288,23 @@ proc ::auto_qualify {cmd namespace} {
     return [list ${namespace}::$cmd $cmd]
 }
 
-proc ::auto_import {pattern} {}
+# Loads the commands of auto_index that an import PATTERN names, from
+# the namespace of the pattern, so that `namespace import` finds them.
+# A pattern with no namespace loads nothing.
+proc ::auto_import {pattern} {
+    variable ::auto_index
+    if {[string first :: $pattern] < 0} return
+    set here [uplevel 1 {::namespace current}]
+    ::auto_load_index
+    foreach qualified [::auto_qualify $pattern $here] {
+        set space [namespace qualifiers $qualified]
+        foreach name [array names auto_index $qualified] {
+            if {[namespace qualifiers $name] ne $space} continue
+            if {[namespace which -command $name] ne ""} continue
+            namespace eval :: $auto_index($name)
+        }
+    }
+}
 
 # The full path of a program in the folders of PATH, or an empty string.
 # With the capability exec, the command of exec is there already, and it

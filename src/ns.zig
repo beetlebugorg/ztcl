@@ -765,6 +765,12 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             if (text.len == 0) return it.fail("empty import pattern", .{});
             const tail_pat = tail(text);
             if (tail_pat.len == 0) return it.fail("empty import pattern", .{});
+            // The commands of the pattern can come from auto_index, as in
+            // Tcl, which runs `auto_import` first.
+            if (it.findCommand("::auto_import") != null) {
+                const words = [_]Value{ .{ .str = "::auto_import" }, v };
+                _ = try it.callWords(&words);
+            }
             // `::name` imports from the global namespace.
             const from = if (std.mem.startsWith(u8, text, "::") and qualifiers(text).len == 0) "" else try resolve(it, qualifiers(text));
             if (std.mem.indexOf(u8, text, "::") == null or (from.len > 0 and !it.namespaces.contains(from))) {

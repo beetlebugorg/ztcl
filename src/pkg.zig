@@ -95,6 +95,18 @@ fn isStable(v: []const i64) bool {
     return true;
 }
 
+/// A stable bound of a requirement with "a0" added, as in Tcl: "5.0"
+/// takes 5.0a0 and the betas, and a range ends before the alphas of its
+/// end.
+fn pad(a: std.mem.Allocator, v: []const i64) Error![]const i64 {
+    if (!isStable(v)) return v;
+    const out = try a.alloc(i64, v.len + 2);
+    @memcpy(out[0..v.len], v);
+    out[v.len] = -2;
+    out[v.len + 1] = 0;
+    return out;
+}
+
 /// True when the version meets one requirement: `a`, `a-`, or `a-b`.
 fn meets(it: *Interp, ver: []const i64, req: []const u8) Error!bool {
     const a = it.alloc();
@@ -102,14 +114,15 @@ fn meets(it: *Interp, ver: []const i64, req: []const u8) Error!bool {
         // A bad part of a range names the part, as in Tcl.
         if (std.mem.indexOfScalarPos(u8, req, d + 1, '-') != null) return badReq(it, req);
         const lo = (try parseVersion(a, req[0..d])) orelse return badReq(it, req[0..d]);
-        if (d + 1 == req.len) return compare(ver, lo) >= 0;
+        if (d + 1 == req.len) return compare(ver, try pad(a, lo)) >= 0;
         const hi = (try parseVersion(a, req[d + 1 ..])) orelse return badReq(it, req[d + 1 ..]);
         if (compare(lo, hi) == 0) return compare(ver, lo) == 0;
-        return compare(ver, lo) >= 0 and compare(ver, hi) < 0;
+        return compare(ver, try pad(a, lo)) >= 0 and compare(ver, try pad(a, hi)) < 0;
     }
     const lo = (try parseVersion(a, req)) orelse return badReq(it, req);
-    if (compare(ver, lo) < 0) return false;
-    return ver[0] == lo[0];
+    // "a" is the range from a to the next major version, both with a0.
+    const hi = try pad(a, &.{lo[0] + 1});
+    return compare(ver, try pad(a, lo)) >= 0 and compare(ver, hi) < 0;
 }
 
 fn badReq(it: *Interp, req: []const u8) Error {
@@ -323,6 +336,9 @@ fn runUnknown(it: *Interp, name: []const u8, words: []const Value) Error!void {
 fn provideTcl(it: *Interp) Error!void {
     if (it.pkg.tcl_provided) return;
     it.pkg.tcl_provided = true;
+    // An environment variable TCL_PKG_PREFER_LATEST, of any value, makes
+    // `latest` the first preference, as in Tcl.
+    if (it.getVarQuiet("::env(TCL_PKG_PREFER_LATEST)") catch null) |_| it.pkg.prefer_latest = true;
     const level = it.getVar("::tcl_patchLevel") catch Value{ .str = it.tcl.patchLevel() };
     (try entry(it, "Tcl")).version = try it.alloc().dupe(u8, try it.str(level));
 }
@@ -404,7 +420,7 @@ pub fn cmdPackage(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (eql(m, "latest")) {
                 st.prefer_latest = true;
             } else if (eql(m, "stable")) {
-                if (st.prefer_latest) return it.fail("cannot change the preference to stable", .{});
+                // The preference does not go back from latest, as in Tcl.
             } else return it.failCode("TCL LOOKUP INDEX preference", "bad preference \"{s}\": must be latest or stable", .{m});
         }
         return .{ .str = if (st.prefer_latest) "latest" else "stable" };

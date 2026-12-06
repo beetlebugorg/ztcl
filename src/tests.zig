@@ -6521,3 +6521,23 @@ test "set x [lreplace $x ...] and [linsert] change the list in place, as Tcl giv
         .{ "proc f {} { set l {a b c}; set l [lreplace [K $l [set l {}]] 0 0 X]; set l }; catch f m; set m", "invalid command name \"K\"" },
     });
 }
+
+test "package: vsatisfies pads a stable bound with a0, prefer stays latest, and a:::b names a::b (#244)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.package));
+    // The results come from tclsh 8.6.16 (package-11.x, 15.4, init-3.0).
+    const got = try it.str(try it.eval(
+        \\set r {}
+        \\foreach {v req} {5.0a0 5.0 8.5b1 8.5- 3.0a1 2 8.5b1 8.5-8.5 8.5 8.5a0-8.5.0} {
+        \\    lappend r [package vsatisfies $v $req]
+        \\}
+        \\lappend r [package prefer latest] [package prefer stable]
+        \\namespace eval a {proc b {} {return ok}}
+        \\lappend r [a:::b] [namespace which a:::b]
+        \\set auto_index(foo:::bar::blah) {namespace eval foo {namespace eval bar {proc blah {} {return 1}}}}
+        \\lappend r [foo:::bar::blah]
+    ));
+    try std.testing.expectEqualStrings("1 1 0 0 0 latest latest ok ::a::b 1", got);
+}
