@@ -77,7 +77,6 @@ const slow = [_]struct { []const u8, u32 }{
     .{ "jit.tests.test.the compute limit bounds the CPU time of each step: scripts 17 and on", 7624 },
     .{ "tests.test.the body of each command at the top level reaches a collection", 5917 },
     .{ "jit.a64_dis.test.a64_dis: each row of the golden table decodes to its own word", 5829 },
-    .{ "tests.test.control flow", 5572 },
     .{ "cli.caphint.test.caphint: one command of each capability that has commands", 5314 },
     .{ "jit.tests.test.a read of a guard page of the region faults", 5149 },
     .{ "tests.test.ztcl::vt feed and resize pay compute units for the cells of the screen", 4322 },
