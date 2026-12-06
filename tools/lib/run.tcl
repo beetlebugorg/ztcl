@@ -93,7 +93,7 @@ proc run::go {args} {
         switch -- $o {
             -in {set in $v}
             -err {set err $v}
-            -timeout {set limit [list timeout $v]}
+            -timeout {set limit [run::timeout $v]}
             default {error "run::go: unknown option $o"}
         }
     }
@@ -120,6 +120,21 @@ proc run::go {args} {
     return [list $rc [string trimright $out \n]]
 }
 
+# The words that run a program with a limit of SECONDS: `timeout` of
+# GNU coreutils, or `gtimeout` of Homebrew on macOS. macOS has neither by
+# default; then the program runs with no limit.
+proc run::timeout {seconds} {
+    variable timeoutProg
+    if {![info exists timeoutProg]} {
+        set timeoutProg {}
+        foreach p {timeout gtimeout} {
+            if {[auto_execok $p] ne ""} {set timeoutProg $p; break}
+        }
+    }
+    if {$timeoutProg eq ""} {return {}}
+    return [list $timeoutProg $seconds]
+}
+
 # Runs a program with the standard output and the standard error in two
 # files, and gives a dict: code, out, and err (the bytes of each). A
 # program that runs longer than SECONDS (the default is 120) gives the
@@ -142,7 +157,7 @@ proc run::split {args} {
     set old [pwd]
     if {$cwd ne ""} {cd $cwd}
     set code 0
-    if {[catch {::exec timeout $limit {*}$args > $splitDir/out 2> $splitDir/err} - opts]} {
+    if {[catch {::exec {*}[run::timeout $limit] {*}$args > $splitDir/out 2> $splitDir/err} - opts]} {
         set code [run::status $opts]
     }
     cd $old
