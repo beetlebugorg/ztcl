@@ -30,7 +30,7 @@ Each docs page gets the shell of the page (`docs/site/shell.js`, `ztcl-shell.was
 - The vt page has a shell and a feed helper. The watch, open, and notify pages have helpers with `# shell: none`: they build the command and show its shape in the page, with no shell.
 - Alt-I in the shell opens the inspector on the last result (`Shell.lastResult`), and sets `_` to it.
 - On a screen of 640 pixels or less, a helper is one line with an Open button.
-- `docs/targets.md`, with `tests/targets.sh` in the docs job of CI. `docs/modules/README.md` and the Modules section of the nav and of llms.txt.
+- `docs/targets.md`, with the check `targets` in the docs job of CI. `docs/modules/README.md` and the Modules section of the nav and of llms.txt.
 
 ## Next, in order
 

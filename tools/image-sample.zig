@@ -1,5 +1,5 @@
 //! Writes a sample boot disk with the image writers of `src/image/`, for
-//! the checks of the tools of the system (tests/image-writers.sh).
+//! the checks of the tools of the system (the check image-writers of ./dev check).
 //!
 //!     zig build image-sample -- OUT
 //!

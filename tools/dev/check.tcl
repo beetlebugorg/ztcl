@@ -110,6 +110,7 @@ dev::sub check run {
     -changed ""      "run the checks of the areas that the changes since this commit select"
     -skip    ""      "do not run these checks, nor the checks that use their output"
     -stop    flag    "stop at the first failed check"
+    -strict  flag    "a check that skips fails the run, as in CI"
     -ui      log     "the front end: log (one line for each check) or none"
     -cap     8G      "the memory cap of a heavy step; none for no cap"
     -python  python3 "the Python of the site build, with markdown-it-py"
@@ -172,7 +173,7 @@ dev::sub check run {
     set tail [expr {[llength $skipped] ? " ([join $skipped {, }])" : ""}]
     dev::events::emit note "" "check: $ok ok, $fail failed, [llength $skipped] skipped$tail"
     dev::events::finish $ok $fail [llength $skipped]
-    if {$fail} {exit 1}
+    if {$fail || ($strict && [llength $skipped])} {exit 1}
 }
 
 dev::sub check exec {

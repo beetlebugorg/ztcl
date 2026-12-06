@@ -17,7 +17,7 @@
 //!
 //! `ztinit --dry ROOT` runs the steps after the move into the root with
 //! the folder ROOT in its place, as any process, with no mount and no
-//! power off, for the test of the restart policy (tests/ztinit.sh). The
+//! power off, for the test of the restart policy (the check ztinit of ./dev check). The
 //! data partition, the watchdog, and the network are later stages.
 //!
 //! The program uses no libc: `zig build ztinit` builds it for x86-64 and
