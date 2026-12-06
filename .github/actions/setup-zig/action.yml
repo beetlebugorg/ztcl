@@ -14,10 +14,18 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+    # The post step of an action in a composite action reads no input of
+    # the composite action, so use-cache is a literal in each of two steps.
+    - if: inputs.use-cache == 'true'
+      uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
       with:
         version: ${{ inputs.version }}
-        use-cache: ${{ inputs.use-cache }}
+        use-cache: true
+    - if: inputs.use-cache != 'true'
+      uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      with:
+        version: ${{ inputs.version }}
+        use-cache: false
     - name: Keep the core file of a crash of zig
       # Only on hosted runners: the setting of core_pattern is global, and
       # a self-hosted runner is a shared machine.
