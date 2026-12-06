@@ -110,9 +110,17 @@ proc records {file} {
     if {![file exists $file]} { return $got }
     set f [open $file]
     fconfigure $f -encoding utf-8
+    # A result with a newline puts its record on more than one line.
+    set rec ""
     while {[gets $f line] >= 0} {
-        if {[catch {lassign $line name code len first last}]} continue
+        append rec $line
+        if {![info complete $rec] || [catch {llength $rec} n] || $n != 5} {
+            append rec \n
+            continue
+        }
+        lassign $rec name code len first last
         dict set got $name [list $code $len $first $last]
+        set rec ""
     }
     close $f
     return $got
@@ -286,12 +294,15 @@ proc report {argv} {
     set notref {}
     foreach name [lsort -dictionary [dict keys $refrecs]] {
         set r [dict get $refrecs $name]
-        if {[lindex $r 0] != 0} { lappend notref $name; continue }
+        if {[lindex $r 0] != 0 || ![dict exists $times $ref $name]} {
+            lappend notref $name
+            continue
+        }
         if {![dict exists $zrecs $name] || [lindex [dict get $zrecs $name] 0] != 0} {
             lappend fails $name
         } elseif {[dict get $zrecs $name] ne $r} {
             lappend differs $name
-        } elseif {![dict exists $times ztcl $name] || ![dict exists $times $ref $name]} {
+        } elseif {![dict exists $times ztcl $name]} {
             lappend fails $name
         } else {
             lappend matched $name
@@ -322,7 +333,7 @@ proc report {argv} {
     puts "[dict get $facts machine]. [dict get $facts ztcl], [join $vers {, }]. tclbench [string range $::tclbench_commit 0 7], [dict get $facts date]."
     puts ""
     set total [expr {[llength $matched] + [llength $differs] + [llength $fails]}]
-    puts "Of the $total benchmarks that tclsh $ref runs with no error, ztcl gives the same result in [llength $matched], another result in [llength $differs], and an error or no time in [llength $fails]. [llength $notref] more give an error in tclsh $ref."
+    puts "Of the $total benchmarks that tclsh $ref runs with no error and times, ztcl gives the same result in [llength $matched], another result in [llength $differs], and an error or no time in [llength $fails]. [llength $notref] more give an error or no time in tclsh $ref."
     puts ""
     puts "Each number is the time of tclsh divided by the time of ztcl: above 1, ztcl is faster. It is the geometric mean over the benchmarks with the same result."
     puts ""
@@ -333,7 +344,7 @@ proc report {argv} {
         puts "| $bench | [llength [dict get $benches $bench]] | [join [lmap v $tclshs {gmean [{*}$get $ratios $bench,$v]}] { | }] |"
     }
     puts ""
-    foreach {title list} [list "Another result" $differs "An error or no time in ztcl" $fails "An error in tclsh $ref" $notref] {
+    foreach {title list} [list "Another result" $differs "An error or no time in ztcl" $fails "An error or no time in tclsh $ref" $notref] {
         if {![llength $list]} continue
         puts "$title: [join [lmap n $list {string cat `$n`}] {, }]."
         puts ""
