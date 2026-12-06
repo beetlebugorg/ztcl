@@ -149,7 +149,7 @@ tclsh bench/thread_pipe.tcl
 
 ## JSON
 
-MB/s of the input text, best of 5 runs, from `tools/bench-stdlib.py` on the three standard files of the simdjson benchmarks. Each program times its own work, so the process start and the file read are not in the number. Higher is faster. The C libraries simdjson and yyjson are in the TSV file of the workflow.
+MB/s of the input text, best of 5 runs, from `tools/bench-stdlib.tcl` on the three standard files of the simdjson benchmarks. Each program times its own work, so the process start and the file read are not in the number. Higher is faster. The C libraries simdjson and yyjson are in the TSV file of the workflow.
 
 `parse` makes the native value of each runtime: a Tcl dict, a JS object, a Python dict, or a Go `interface{}`.
 

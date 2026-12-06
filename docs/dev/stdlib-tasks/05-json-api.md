@@ -24,7 +24,7 @@ The full JSON module of the design: `parse` with its options, `get`, `exists`, `
 ```sh
 CAP zig-out/bin/ztcl tests/stdlib/json.test
 CAP tools/tcllib-tests.tcl json json_write
-CAP python3 -I tools/bench-stdlib.py --only json --check bench/stdlib/gates.tsv
+CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench-stdlib.tcl --only json --check bench/stdlib/gates.tsv
 ```
 
 Gates:

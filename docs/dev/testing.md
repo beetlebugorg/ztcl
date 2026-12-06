@@ -164,11 +164,11 @@ The workflow `size.yml` runs the report on x86-64 Linux, arm64 macOS, and x86-64
 
 ## The outside numbers
 
-`tools/bench-stdlib.py` compares ztcl with other runtimes on the benchmarks of [the plan](stdlib.md#performance-targets): JSON, HTTP, TLS, and SQLite. `bench/stdlib/` has the programs of each runtime and `fetch.sh`, which fetches the data files and the C parsers and checks a SHA-256 of each file. The repository has no copy of them.
+`tools/bench-stdlib.tcl` compares ztcl with other runtimes on the benchmarks of [the plan](stdlib.md#performance-targets): JSON, HTTP, TLS, and SQLite. `bench/stdlib/` has the programs of each runtime and `fetch.sh`, which fetches the data files and the C parsers and checks a SHA-256 of each file. The repository has no copy of them.
 
 ```sh
-CAP python3 -I tools/bench-stdlib.py --only json,http,tls,sqlite --others-only
-CAP python3 -I tools/bench-stdlib.py --only json --check bench/stdlib/gates.tsv
+CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench-stdlib.tcl --only json,http,tls,sqlite --others-only
+CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench-stdlib.tcl --only json --check bench/stdlib/gates.tsv
 ```
 
 - Each measure runs 5 times, and the table keeps the best run. A JSON number is MB/s of the input text. A program times its own work, so the start of a process and the read of the file are not in the number.

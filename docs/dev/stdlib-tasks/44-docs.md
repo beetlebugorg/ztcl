@@ -20,7 +20,7 @@ The docs of each module, the measured size table, and the speed report of all ga
 
 ```sh
 CAP tools/size-report.tcl
-CAP python3 -I tools/bench-stdlib.py --check bench/stdlib/gates.tsv
+CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench-stdlib.tcl --check bench/stdlib/gates.tsv
 python3 -I tools/build-docs.py
 ```
 
