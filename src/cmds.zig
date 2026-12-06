@@ -800,6 +800,9 @@ fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const c = try a.create(interp.Command);
     c.* = .{ .name = name, .impl = .{ .proc = p } };
     try it.commands.put(a, name, c);
+    // The command that the proc replaces is deleted, as in Tcl: its
+    // delete proc runs, and the command of a child deletes the child.
+    if (prev) |old| if (old.on_delete) |f| f(it, old);
     // A proc over an import key: the key is no longer an import.
     _ = it.import_from.remove(name);
     // The imports of a command that the proc replaces go to the proc, as
@@ -965,8 +968,9 @@ fn codeOf(it: *Interp, v: Value) Error!interp.ReturnCode {
     const s = try it.str(v);
     if (std.meta.stringToEnum(interp.ReturnCode, s)) |c| return c;
     // A code is a 32-bit int, as in Tcl, and reads as signed: -1 and
-    // 4294967295 are the same code.
-    if (v.asInt()) |n| if (n >= std.math.minInt(i32) and n <= std.math.maxInt(u32)) return @fromBackingInt(@as(u32, @truncate(@as(u64, @bitCast(n)))));
+    // 4294967295 are the same code. Tcl takes each value of 32 bits
+    // with a sign, from -0xFFFFFFFF up, and wraps it.
+    if (v.asInt()) |n| if (n >= -@as(i64, std.math.maxInt(u32)) and n <= std.math.maxInt(u32)) return @fromBackingInt(@as(u32, @truncate(@as(u64, @bitCast(n)))));
     return it.fail("bad completion code \"{s}\": must be ok, error, return, break, continue, or an integer", .{s});
 }
 

@@ -289,7 +289,7 @@ pub fn cmd(it: *Interp, target: *Interp, args: []const Value, comptime usage: []
         0 => .commands,
         else => .time,
     };
-    if (target == it) return it.fail("limits on current interpreter inaccessible", .{});
+    if (target == it) return it.failCode("TCL OPERATION INTERP SELF", "limits on current interpreter inaccessible", .{});
     const opts = args[1..];
     const names: []const []const u8 = switch (kind) {
         .commands => &.{ "-command", "-granularity", "-value" },
