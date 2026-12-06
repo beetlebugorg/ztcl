@@ -177,8 +177,8 @@ command ztcl::tls {
             set c [socket 127.0.0.1 $port]
             catch {ztcl::tls status $c} msg opts
             close $c
-            list $msg [dict get $opts -errorcode]
-        } {{channel "sock1" is not a TLS channel} {ZTCL TLS STATUS}} -note {A plain socket has no status of TLS. On a channel of `ztcl::tls socket`, the dict has the keys above, such as `version TLSv1.3`.}
+            list [string map [list $c CHAN] $msg] [dict get $opts -errorcode]
+        } {{channel "CHAN" is not a TLS channel} {ZTCL TLS STATUS}} -note {A plain socket has no status of TLS. On a channel of `ztcl::tls socket`, the dict has the keys above, such as `version TLSv1.3`.}
         error {ztcl::tls status nosuch} {can not find channel named "nosuch"} {TCL LOOKUP CHANNEL}
         error {ztcl::tls status stdout} {channel "stdout" is not a TLS channel} {ZTCL TLS STATUS}
     }
