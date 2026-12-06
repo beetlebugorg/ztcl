@@ -6447,3 +6447,29 @@ test "vars: uplevel levels, return -options, upvar, unset --, and array set foll
         got,
     );
 }
+
+test "trace: a trace on an element makes the array, and unset runs the traces of each element (#244)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The results come from tclsh 8.6.16 (trace-12.1, 12.8, 4.4, 4.6).
+    const got = try it.str(try it.eval(
+        \\set r {}
+        \\proc t {args} {lappend ::r $args}
+        \\trace add variable x(0) write t
+        \\lappend r [catch {set x 22} m] $m
+        \\set y 44
+        \\lappend r [catch {trace add variable y(0) write t} m] $m
+        \\set z(0) 18
+        \\trace add variable z(1) unset t
+        \\unset -nocomplain z(1)
+        \\set w(1) 18
+        \\trace add variable w(1) unset t
+        \\unset w
+        \\set r
+    ));
+    try std.testing.expectEqualStrings(
+        "1 {can't set \"x\": variable is array} 1 {can't trace \"y(0)\": variable isn't array} {z 1 unset} {w 1 unset}",
+        got,
+    );
+}

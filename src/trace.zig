@@ -338,7 +338,12 @@ pub fn unset(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!
     if (t.precision) return true;
     if (idx) |i| {
         if (t.inner != .arr) return false;
-        if (!t.inner.arr.orderedRemove(i)) return false;
+        if (!t.inner.arr.orderedRemove(i)) {
+            // A missing element with a trace still runs its unset traces,
+            // as in Tcl, where the trace keeps a place for the element.
+            try fireElemUnset(it, t, name, i);
+            return false;
+        }
         // The traces of the element go away before they run. The first
         // pass can fail, and it changes no state. The second pass keeps the
         // other traces in one pass.
@@ -367,8 +372,40 @@ pub fn unset(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!
     t.inner = .undef;
     drop(it, cell);
     gone.inner = .undef;
+    // The unset traces of each traced element run first, with the name of
+    // the element, then the traces of the array.
+    var seen: std.ArrayList([]const u8) = .empty;
+    for (gone.list.items) |tr| {
+        const e = tr.elem orelse continue;
+        if (tr.ops & op_unset == 0) continue;
+        var dup = false;
+        for (seen.items) |x| if (eql(x, e)) {
+            dup = true;
+        };
+        if (dup) continue;
+        try seen.append(it.alloc(), e);
+        try fireElemUnset(it, &gone, name, e);
+    }
     _ = try fire(it, &gone, name, null, op_unset);
     return existed;
+}
+
+/// Runs and removes the unset traces of element `i` of `t`.
+fn fireElemUnset(it: *Interp, t: *Traced, name: []const u8, i: []const u8) Error!void {
+    var only: Traced = .{ .inner = .undef };
+    var keep: usize = 0;
+    for (t.list.items) |tr| {
+        if (tr.elem != null and eql(tr.elem.?, i)) {
+            try only.list.append(it.alloc(), tr);
+            continue;
+        }
+        t.list.items[keep] = tr;
+        keep += 1;
+    }
+    if (only.list.items.len == 0) return;
+    t.list.shrinkRetainingCapacity(keep);
+    t.changes +%= 1;
+    _ = try fire(it, &only, name, i, op_unset);
 }
 
 /// Removes the traces of a cell. The cell keeps its value.
@@ -641,7 +678,17 @@ pub fn removeProbeCommand(it: *Interp, c: *interp.Command) void {
 
 fn varAdd(it: *Interp, name: []const u8, ops: u8, cmd: Value, old: ?[]const u8) Error!void {
     const target = (try targetOf(it, name, true)).?;
+    if (target.idx != null) {
+        // A trace on an element needs an array, and makes one, as in Tcl.
+        const scalar = switch (target.cell.v) {
+            .val, .owned => true,
+            .traced => |x| x.inner == .val,
+            else => false,
+        };
+        if (scalar) return it.fail("can't trace \"{s}\": variable isn't array", .{name});
+    }
     const t = try tracedOf(it, target.cell);
+    if (target.idx != null and t.inner == .undef) t.inner = .{ .arr = try interp.newArray(it.alloc()) };
     const copy: ?[]const u8 = if (target.idx) |i| try it.alloc().dupe(u8, i) else null;
     // The insert moves each trace of the list.
     try cmds.chargeEntries(it, t.list.items.len);
