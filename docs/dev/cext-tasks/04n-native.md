@@ -31,7 +31,7 @@ Linux on x86-64 is first. macOS uses the same `dlopen` and the same table. The p
 
 ## Resume
 
-- `zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/check.tcl [ZTCL] [NAME...]` builds `tests/cext/NAME.c` with the headers and the stub library of the tclsh of the host, and compares the outputs of `NAME.tcl`. Build the runner with `zig build -Dcext=true` first.
+- `zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/check.tcl [ZTCL] [NAME...]` builds `tests/cext/NAME.c` with the headers and the stub library of the tclsh of the host, and compares the outputs of `NAME.tcl`. Build the `ztcl` program with `zig build -Dcext=true` first.
 - `tools/cext/corpus.tcl` downloads the corpus and writes the slot counts of each package.
 - `zig-out/bin/ztcl --allow file,channels --tclsh tools/cext/coverage.tcl` writes the coverage table, and `--check` fails when the table is old.
 

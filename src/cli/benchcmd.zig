@@ -1,12 +1,12 @@
 //! `ztcl bench`: a benchmark runner, in the style of `go test -bench`.
 //!
-//!   ztcl bench ?runner flags? ?-run PATTERN? ?-count N? ?-time DURATION?
+//!   ztcl bench ?ztcl flags? ?-run PATTERN? ?-count N? ?-time DURATION?
 //!              ?-json? ?-compare OLD.json? ?FILE ...?
 //!
-//! The runner (`main.zig`) runs each file, and then each proc of the
+//! The `ztcl` program (`main.zig`) runs each file, and then each proc of the
 //! global namespace whose name starts with `bench`, in the order of the
 //! names. With no file, the files are the `*_bench.tcl` files of the
-//! working folder. The runner flags, such as `--allow` and `--mem`, are
+//! working folder. The `ztcl` program flags, such as `--allow` and `--mem`, are
 //! the flags of `ztcl FILE`.
 //!
 //! One run of a proc calls it N times in a Tcl loop and takes the time
@@ -44,12 +44,12 @@ pub const Options = struct {
     compare: ?[]const u8 = null,
 };
 
-pub const usage = "usage: ztcl bench ?runner flags? ?-run PATTERN? ?-count N? ?-time DURATION? ?-json? ?-compare OLD.json? ?FILE ...?\n";
+pub const usage = "usage: ztcl bench ?ztcl flags? ?-run PATTERN? ?-count N? ?-time DURATION? ?-json? ?-compare OLD.json? ?FILE ...?\n";
 
 pub const ParseError = error{Usage} || Allocator.Error;
 
 /// Takes the flags of `ztcl bench` out of the words after `bench`. The
-/// words that stay, in memory of `a`, are the runner flags and the
+/// words that stay, in memory of `a`, are the `ztcl` program flags and the
 /// files.
 pub fn parse(a: Allocator, words: []const []const u8, o: *Options) ParseError![]const []const u8 {
     var rest: std.ArrayList([]const u8) = .empty;
@@ -63,7 +63,7 @@ pub fn parse(a: Allocator, words: []const []const u8, o: *Options) ParseError![]
         }
         const takes_value = eql(u8, w, "-run") or eql(u8, w, "-count") or eql(u8, w, "-time") or eql(u8, w, "-compare");
         if (!takes_value) {
-            // One dash and a letter is a flag of `bench`: the runner
+            // One dash and a letter is a flag of `bench`: the `ztcl` program
             // flags have two dashes.
             if (w.len > 1 and w[0] == '-' and w[1] != '-') return error.Usage;
             try rest.append(a, w);

@@ -4,7 +4,7 @@
 //! The command reads `ztcl.project` with the reader of `project.zig`,
 //! which runs no Tcl. It puts `main`, then each file below the paths of
 //! `files` and `data`, into a zip payload with a manifest, the same
-//! payload as `ztcl build` writes (`buildnative.zig`). The runner mounts
+//! payload as `ztcl build` writes (`buildnative.zig`). The `ztcl` program mounts
 //! the payload at `//zipfs:/app` and sources `main` from it with the
 //! capability `embedded` and the capabilities of `allow`. So a run and a
 //! built program see the same paths: `[info script]` is

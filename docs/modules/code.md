@@ -19,7 +19,7 @@ ztcl code < script.tcl   # runs the script of stdin
 ztcl code claude ?OPT ...? ?-- ARG ...?   # runs Claude Code in a harness (see below)
 ```
 
-`ztcl code` turns on `file`, channels, `exec`, `clock`, `socket`, and `env`, with the files of the host. Each program of `exec` gets the environment of the runner. The network policy of `socket` allows the loopback addresses and the host and the port of `ZTCL_CODE_LLM`. `ztcl code claude` also turns on `thread`, `event`, and `vm`, and its network policy also allows the hosts of Anthropic and Claude on port 443, for the guest of `-isolation vm`.
+`ztcl code` turns on `file`, channels, `exec`, `clock`, `socket`, and `env`, with the files of the host. Each program of `exec` gets the environment of the `ztcl` program. The network policy of `socket` allows the loopback addresses and the host and the port of `ZTCL_CODE_LLM`. `ztcl code claude` also turns on `thread`, `event`, and `vm`, and its network policy also allows the hosts of Anthropic and Claude on port 443, for the guest of `-isolation vm`.
 
 > [!WARNING]
 > `ztcl code` has `exec`, so a script has the full power of the user. It is a tool for a trusted script on your own tree. It is not a sandbox.
@@ -123,7 +123,7 @@ ztcl code claude -isolation vm -- -p "Fix the failing test"   # one task, then e
 | `-isolation process\|interp\|vm` | `process` runs the thread in a child process in the sandbox of the system ([Isolated threads](../isolation.md#programs-in-an-isolated-thread)). `vm` runs Claude Code in a guest of [`ztcl::vm`](vm.md) with its own Linux kernel (see [The guest](#the-guest)). `interp` runs it in this process, with no sandbox. | `process` |
 | `-write LIST` | More paths that Claude Code and its programs can change. | none |
 | `-program PATH` | The program, in place of `claude` on the PATH. | `claude` |
-| `-mcp 0\|1` | The MCP server `ztcl` (`ztcl debug --mcp` of this runner) for Claude Code. | 1 |
+| `-mcp 0\|1` | The MCP server `ztcl` (`ztcl debug --mcp` of this `ztcl` program) for Claude Code. | 1 |
 | `-mcp-server {NAME COMMAND ?ARG ...?}` | One more MCP server for Claude Code, started over standard input and output. NAME has letters, digits, `_`, and `-`. COMMAND is an absolute path of an executable file. The option can repeat. Not at the level `vm`. | none |
 | `-skills 0\|1` | The skills `ztcl-dev` and `ztcl-apps`, and a short text about the harness at the end of the system prompt. | 1 |
 | `-kernel F`, `-initrd F` | The guest of `vm`. The defaults are `ZTCL_CODE_VM_KERNEL` and `ZTCL_CODE_VM_INITRD`, or the image `ztcl-guest`. | |
@@ -172,9 +172,9 @@ The harness writes the kit again at each start.
 | a new copy of the login and the settings, at the path of `~/.claude` (or `CLAUDE_CONFIG_DIR`) | read-write |
 | the folder of the `claude` program | read-only |
 | each folder of `-share {PATH ...}`: `PATH` is read-only, and `{PATH rw}` is read-write | as given |
-| the folder of this runner, for the MCP server, when no other share has it | read-only |
+| the folder of this `ztcl` program, for the MCP server, when no other share has it | read-only |
 
-`HOME` and the state folder keep their paths, so a hook or an MCP server of your settings that names a shared path works, and the transcripts go into the same folder as a session on the host. A folder inside another shared folder needs no share of its own. A guest with the network has room for 5 shares (4 with the image `ztcl-guest`, whose root is a disk). When no share is free for the runner, the guest has no MCP server, and the panel says so.
+`HOME` and the state folder keep their paths, so a hook or an MCP server of your settings that names a shared path works, and the transcripts go into the same folder as a session on the host. A folder inside another shared folder needs no share of its own. A guest with the network has room for 5 shares (4 with the image `ztcl-guest`, whose root is a disk). When no share is free for the `ztcl` program, the guest has no MCP server, and the panel says so.
 
 The network of the guest is the NAT of `ztcl::vm`, and it reaches only the hosts of Anthropic and Claude on port 443. The state folder of the guest is a new folder in `~/.cache/ztcl/claude-vm` (mode 0700) with copies of `.credentials.json`, `settings.json`, `CLAUDE.md`, `agents`, `commands`, and `skills` of the state folder of the host, and of `~/.claude.json`. The guest thus has the login of the host and needs no `/login`, and it changes no file of the host state. A token that the guest refreshes stays in the copy. At the end, the harness puts the transcript in the record and deletes the copy. A copy of a session that ended with no `stop` goes after a day. A plugin of your settings is not in the copy: give its folder with `-share`. A hook or an MCP server of your settings that names a path outside these folders fails in the guest: give its folder with `-share`. The signed image `ztcl-guest` has no PTY in its agent yet, so the level needs `-kernel` and `-initrd` of `tools/vm-guest/pack.tcl` until the next image release. [Claude Code in a guest](https://github.com/beetlebugorg/ztcl/blob/main/docs/dev/vm-claude.md) has the design and the measurements.
 

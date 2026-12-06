@@ -1097,10 +1097,10 @@ pub const Interp = struct {
     /// The limits of the guests of `ztcl::vm`.
     vm_host: @import("microvm.zig").Host = .{},
     vm_state: ?*anyopaque = null,
-    /// The runner of the child process of an isolated thread (ztcl#209):
-    /// a ztcl runner that takes `--iso-fd N`. The CLI sets it to itself.
+    /// The `ztcl` program of the child process of an isolated thread (ztcl#209):
+    /// a `ztcl` program that takes `--iso-fd N`. The CLI sets it to itself.
     iso_runner: ?[]const u8 = null,
-    /// A starter of the child in place of the runner, for tests.
+    /// A starter of the child in place of the `ztcl` program, for tests.
     iso_spawn: ?@import("isothread.zig").Spawner = null,
     /// The event loop that this interpreter shares with its parent.
     events: ?*@import("event.zig").State = null,
@@ -1224,7 +1224,7 @@ pub const Interp = struct {
     last_info: Value = Value.empty,
     /// The `-during` options of the error that `finishError` ended.
     last_during: ?Value = null,
-    /// The value of `info script`. The runner does not set it.
+    /// The value of `info script`. The `ztcl` program does not set it.
     script_name: []const u8 = "",
     /// The state of TclOO. The first use of an `oo::` command makes it.
     oo: ?*anyopaque = null,
@@ -2410,10 +2410,10 @@ pub const Interp = struct {
     }
 
     /// Makes `s`, the text of the file `script_name`, the newest level
-    /// of `info frame`, for a runner that runs the commands of the file
+    /// of `info frame`, for a `ztcl` program that runs the commands of the file
     /// one by one. `leaveLevel` ends the level. The level is in the
     /// heap: the list of levels is then a root of `s`, also where the scan
-    /// of the frame of the runner does not reach the local of `s`.
+    /// of the frame of the `ztcl` program does not reach the local of `s`.
     pub fn enterFileLevel(it: *Interp, s: *Script) Allocator.Error!*Level {
         const lv = try it.alloc().create(Level);
         s.origin = .file;

@@ -423,7 +423,7 @@ proc refdoc::lint {} {
 }
 
 # ---------------------------------------------------------------------------
-# check: the examples and the errors, in a runner.
+# check: the examples and the errors, in a `ztcl` program.
 
 proc refdoc::tclword {text} {
     return "\"[string map {\\ \\\\ \" \\\" $ \\$ [ \\[ ] \\] \n \\n} $text]\""
@@ -477,7 +477,7 @@ proc refdoc::run {runner flags release items {setup {}}} {
     variable root
     variable runs
     # On Windows a program that an example started, such as a shell of
-    # ztcl::pty, can hold its folder for a moment after the runner ends,
+    # ztcl::pty, can hold its folder for a moment after the `ztcl` program ends,
     # so a folder that cannot be deleted stays, and the run uses the next one.
     # The name has the process id, for the parts of tools/doc-examples.tcl
     # --shard that run at the same time.
@@ -493,7 +493,7 @@ proc refdoc::run {runner flags release items {setup {}}} {
     cd $dir
     # The data folders of the user are in the folder of the run, so an
     # example that writes to the data folder of the user writes there.
-    # Without the capability env, the runner gives exec no environment,
+    # Without the capability env, the `ztcl` program gives exec no environment,
     # and the child has no HOME.
     set saved {}
     if {[array exists ::env]} {

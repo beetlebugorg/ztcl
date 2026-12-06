@@ -4,7 +4,7 @@
 //! With `--shard=K/N`, the runner gives the build runner only the tests
 //! of shard K of N. `zig build test` runs N copies of one test binary at
 //! the same time, one for each shard, so the tests use all the cores in
-//! place of one. With no `--shard`, the runner runs each test, as the
+//! place of one. With no `--shard`, the `ztcl` program runs each test, as the
 //! default runner does.
 //!
 //! Each copy makes the same split, from the list of tests alone. A test
@@ -13,7 +13,7 @@
 //! each goes to the shard with the lowest sum, the first such shard on a
 //! tie. A test that the table does not name is only a test of cost 100.
 //!
-//! The rest follows the default runner of Zig 0.17 (lib/compiler/
+//! The rest follows the default `ztcl` program of Zig 0.17 (lib/compiler/
 //! test_runner.zig): the messages of `std.zig.Server` with `--listen=-`,
 //! a new testing allocator and a new testing I/O for each test, and the
 //! count of leaks and of logged errors. A run with no `--listen=-`

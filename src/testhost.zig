@@ -34,7 +34,7 @@
 //!   it crashes. `tools/suite/unit-tclsh.tcl` skips it.
 //!
 //! Only the host program (`zig build test`, `zig build tcl-tests`) and the
-//! unit tests use this file. The runner, the library, and the wasm build
+//! unit tests use this file. The `ztcl` program, the library, and the wasm build
 //! do not have the command `test`.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause

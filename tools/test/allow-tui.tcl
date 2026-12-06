@@ -1,11 +1,11 @@
 # The test of the capability lines of a script (src/cli/scriptallow.zig,
 # ztcl#1127) on a pseudo terminal, with the cells of ztcl::vt: the
-# question of the runner and each answer, the stored answer and a changed
+# question of the `ztcl` program and each answer, the stored answer and a changed
 # file, the warning of exec, and a script that prints a question of its
 # own. The same question for the first run of a project with ztcl run
 # (ztcl#1166).
 #   ztcl --allow exec,channels,file,clock,env,event --tclsh tools/test/allow-tui.tcl RUNNER
-# Windows: give the runner USERPROFILE and SystemRoot with --exec-env,
+# Windows: give the `ztcl` program USERPROFILE and SystemRoot with --exec-env,
 # since the pseudo console starts the child with no environment.
 package require ztcl::vt
 set runner [lindex $argv 0]
@@ -40,7 +40,7 @@ proc has {pat} {
 }
 # The screen is 400 columns wide, so a line of the question with the
 # long path of a test folder stays on one row.
-# Runs the runner on the script NAME with the flags FLAGS in the folder
+# Runs the `ztcl` program on the script NAME with the flags FLAGS in the folder
 # CWD, sends PRE at once and KEYS after the question (or at once with no
 # question), and gives the screen at the end.
 proc run {name keys {pre ""} {flags {}} {cwd ""}} {
@@ -240,7 +240,7 @@ if {[file exists $icacls]} {
     check "a store that others can write gets the question" [expr {!$asked && [has "*acl.tcl requests these capabilities:*"]}]
 }
 
-# With no terminal, the runner stops with the flags that give the
+# With no terminal, the `ztcl` program stops with the flags that give the
 # capabilities, and puts no question.
 set r [catch {exec $runner [file join $dir power.tcl] << ""} m]
 check "with no terminal the runner stops with the flags" [expr {$r && [string match "*give them on the command line: --allow file,exec*" $m]}]

@@ -3795,7 +3795,7 @@ test "the word break commands take a start at the edge of 64 bits" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
-    // The runner follows Tcl 9.1, where the start is a 64-bit integer.
+    // The `ztcl` program follows Tcl 9.1, where the start is a 64-bit integer.
     try it.setTclVersion(.v9_1);
     const cases = [_][2][]const u8{
         // The two commands of the issue: an overflow with safety checks.

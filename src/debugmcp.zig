@@ -4,7 +4,7 @@
 //! Each request is one line of JSON-RPC 2.0. The server answers
 //! `initialize`, `ping`, `tools/list`, and `tools/call`, and ignores each
 //! notification. The tools run in one interpreter, with the capabilities
-//! and the limits of the runner options. `ztcl_run` and `ztcl_explain`
+//! and the limits of the options of `ztcl`. `ztcl_run` and `ztcl_explain`
 //! reset the interpreter first, so each run starts new. `ztcl_records`
 //! and `ztcl_eval` read the state of the last run, and `ztcl_disasm`
 //! gives the bytecode of one of its procs. The output of `puts`

@@ -15,7 +15,7 @@ Add each switch and each tool of the JIT with no compiler behind them. After thi
 - `src/ztcl.zig`: `pub const jit = @import("jit.zig");`.
 - `src/cli/main.zig`: the flags `--jit`, `--jit-threshold N`, `--jit-stats`.
 - `tools/bench/jit-perf.tcl` (new), `bench/jit-baseline.tsv` (new).
-- `tools/suite.sh`: the option `-j` adds `--jit --jit-threshold 0` to the runner and to the `ztclsh` script.
+- `tools/suite.sh`: the option `-j` adds `--jit --jit-threshold 0` to the `ztcl` program and to the `ztclsh` script.
 
 ## Contracts
 

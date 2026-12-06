@@ -70,7 +70,7 @@ On Windows, in Git Bash with `zig cc`, the extension is a `.dll` and the stub li
 zig cc -shared -DUSE_TCL_STUBS -I"$HOME/ztcl/include/tcl8.6" ext.c -o ext.dll -L"$HOME/ztcl/lib" -ltclstub86
 ```
 
-A TEA extension reads `lib/tclConfig.sh`: give `./configure --with-tcl="$HOME/ztcl/lib"`. The test `tools/libztcl/kit.tcl` builds an extension with the variables of that file, as TEA does. The extension loads with `load` in a program on libztcl, in the `ztcl` runner (with the capability `cext`), and in the tclsh of Tcl 8.6. The stub library of the kit works with the libtcl8.6 of Tcl too.
+A TEA extension reads `lib/tclConfig.sh`: give `./configure --with-tcl="$HOME/ztcl/lib"`. The test `tools/libztcl/kit.tcl` builds an extension with the variables of that file, as TEA does. The extension loads with `load` in a program on libztcl, in the `ztcl` program (with the capability `cext`), and in the tclsh of Tcl 8.6. The stub library of the kit works with the libtcl8.6 of Tcl too.
 
 ## Results with a real server
 

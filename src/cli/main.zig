@@ -1,4 +1,4 @@
-//! A runner for Tcl scripts: `ztcl [--time] [--compute N] [--mem N] [--repeat N] file.tcl ...`.
+//! A `ztcl` program for Tcl scripts: `ztcl [--time] [--compute N] [--mem N] [--repeat N] file.tcl ...`.
 //!
 //! `ztcl debug [options] file.tcl` runs a script with probes and writes
 //! a report, and `ztcl debug --mcp` serves its tools. See
@@ -12,7 +12,7 @@
 //!
 //! It runs the files in order in one interpreter and writes the output
 //! of `puts` to stdout. With no file, it reads commands from stdin, one
-//! line at a time. The runner reads the files itself; a script has no
+//! line at a time. The `ztcl` program reads the files itself; a script has no
 //! command that reads a file.
 //!
 //! `--allow a,b` turns on capabilities (`package`, `interp`, `clock`, `channels`, `file`, `event`, `socket`, `exec`, `random`, `env`, `sqlite`, `thread`, `vm`, and the others of `interp.Capability`). `--keychain-allow S,S` and `--defaults-allow D,D` list the keychain services and the defaults domains of `ztcl::mac`, and `--credential-allow S,S` the credential services of `ztcl::win::credential`. `--root DIR` is
@@ -23,9 +23,9 @@
 //! `--registry-allow KEY,KEY` lists the registry keys of `registry`.
 //! `--exec-allow-root /a,/b` lists the files below the root that `exec`
 //! can run.
-//! A program of `exec` gets the environment of the runner, or only the
+//! A program of `exec` gets the environment of the `ztcl` program, or only the
 //! environment of `--exec-env` when it is given (ztcl#1179).
-//! `--tclsh` makes the runner act as `tclsh` for the Tcl test suite. The
+//! `--tclsh` makes the `ztcl` program act as `tclsh` for the Tcl test suite. The
 //! first file is the script, and the other words are its `argv`. With
 //! the channel capability, `stdin`, `stdout`, and `stderr` are channels
 //! on the descriptors of the process, and the script comes from the
@@ -65,7 +65,7 @@
 //! (`src/jit/aot.zig`), and writes a line `aot-check: ...` to stderr for
 //! each function with other bytes and one with the counts at the end,
 //! for `tools/jit/aot-check.tcl`.
-//! `--jit-layout` writes the layout record of the runner in hex and
+//! `--jit-layout` writes the layout record of the `ztcl` program in hex and
 //! exits, for `ztcl build --aot`.
 //! `--threads N` sets the threads at the level interp that run at one
 //! time (capability `thread`), and `--threads-process N` and
@@ -79,7 +79,7 @@
 
 const std = @import("std");
 
-/// libghostty-vt logs to stderr. The runner drops the log, but the
+/// libghostty-vt logs to stderr. The `ztcl` program drops the log, but the
 /// report of the leak check of a Debug build (scope SafeAllocator) goes
 /// to stderr: a test of the sandbox reads it from the log of the child.
 pub const std_options: std.Options = .{ .logFn = runnerLog, .page_size_max = @import("ztcl").sys.page_size_max, .signal_stack_size = @import("ztcl").sys.signal_stack_size };
@@ -113,13 +113,13 @@ fn writeErr(ctx: ?*anyopaque, bytes: []const u8) void {
     e.flush() catch {};
 }
 
-/// The `Output` of the runner: `puts stdout` to `out`, and `puts stderr`
+/// The `Output` of the `ztcl` program: `puts stdout` to `out`, and `puts stderr`
 /// to the standard error when the host has one.
 fn outputOf(h: *const Host, out: *Io.Writer) tcl.interp.Output {
     return .{ .ctx = out, .write = write, .err = if (h.err != null) writeErr else null, .err_ctx = @constCast(h) };
 }
 
-/// The standard error of the native runner.
+/// The standard error of the native `ztcl` program.
 var native_err_buf: [1024]u8 = undefined;
 var native_err: Io.File.Writer = undefined;
 
@@ -170,7 +170,7 @@ pub const Host = struct {
     /// send it to `out`.
     err: ?*Io.Writer = null,
     in: *Io.Reader,
-    /// The value of an environment variable of the runner.
+    /// The value of an environment variable of the `ztcl` program.
     env: *const fn (name: []const u8) ?[]const u8,
     /// The text of a script file.
     read: *const fn (path: []const u8, a: std.mem.Allocator) anyerror![]u8,
@@ -180,11 +180,11 @@ pub const Host = struct {
     nanos: *const fn () i96,
     clock: @typeInfo(@FieldType(tcl.Interp, "clock_host")).optional.child,
     event: tcl.event.Host,
-    /// True when the runner reads the capability lines of a script
-    /// (`scriptallow.zig`): the native runner. The WebAssembly build and
+    /// True when the `ztcl` program reads the capability lines of a script
+    /// (`scriptallow.zig`): the native `ztcl` program. The WebAssembly build and
     /// an embedder do not read them.
     script_lines: bool = false,
-    /// The environment of the runner as `NAME=VALUE`: the array `env` of
+    /// The environment of the `ztcl` program as `NAME=VALUE`: the array `env` of
     /// the capability `env`, and the environment of the programs of
     /// `exec` (`Interp.host_env`).
     env_pairs: []const [:0]const u8 = &.{},
@@ -205,7 +205,7 @@ var tclsh_exe: []const u8 = "";
 /// each network address.
 /// The sound output of Windows (WASAPI) and of Linux (ALSA) for
 /// `ztcl::audio configure -device default`, in the host table of the
-/// interpreter. ALSA loads with `dlopen`, so a Linux runner with no
+/// interpreter. ALSA loads with `dlopen`, so a Linux `ztcl` program with no
 /// libc, as the static release, has no output. With no output the
 /// device default gives ZTCL AUDIO UNAVAILABLE. `--fake-device`
 /// replaces the table.
@@ -292,7 +292,7 @@ fn hostLocal(ctx: ?*anyopaque, a: std.mem.Allocator) ?[]const u8 {
     return Io.Dir.cwd().readFileAlloc(host_io, "/etc/localtime", a, .limited(1 << 20)) catch null;
 }
 
-/// The clock of the runner. tclsh on Windows reads the zone data of its
+/// The clock of the `ztcl` program. tclsh on Windows reads the zone data of its
 /// own library, with `+0400` for Dubai, and tclsh on Linux and macOS
 /// reads the zoneinfo of the system, with `+04`.
 const native_clock: @typeInfo(@FieldType(tcl.Interp, "clock_host")).optional.child = .{
@@ -563,7 +563,7 @@ fn stopObserve() void {
 }
 
 fn report(it: *const tcl.Interp) void {
-    // Each end of the runner calls `report`, so the service stops here.
+    // Each end of the `ztcl` program calls `report`, so the service stops here.
     stopObserve();
     if (jit_stats) tcl.jit.printStats(it);
     if (aot_on) {
@@ -616,7 +616,7 @@ fn leave(it: *tcl.Interp, code: u8) noreturn {
 }
 
 /// The state of a program with a name of tclsh: the array `env` with the
-/// environment of the runner, which each program of `exec` gets also,
+/// environment of the `ztcl` program, which each program of `exec` gets also,
 /// and the name of the program for `info nameofexecutable`. The array is
 /// a copy: a write to it does not change the environment of a child.
 fn tclshSetup(it: *tcl.Interp) !void {
@@ -685,7 +685,7 @@ fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?
         };
         it.script_name = words[0];
         _ = it.evalFile(text) catch |e| {
-            // The runner as tclsh (a name of tclsh, or --tclsh) prints the
+            // The `ztcl` program as tclsh (a name of tclsh, or --tclsh) prints the
             // trace of the error and the line of the file, as tclsh does
             // (ztcl#1221).
             if (e == error.TclError) {
@@ -735,7 +735,7 @@ fn runApp(init: std.process.Init, args: []const [:0]const u8, off: u64, len: u64
     const arena = init.arena.allocator();
     const io = init.io;
     var out_buf: [1 << 16]u8 = undefined;
-    // Streaming, as in the runner: stdout can be a file that the shell opened
+    // Streaming, as in the `ztcl` program: stdout can be a file that the shell opened
     // to append (`app >> log`), and a write at offset 0 replaced its start.
     var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
     const out = &out_w.interface;
@@ -769,7 +769,7 @@ fn readPayload(io: Io, a: std.mem.Allocator, path: []const u8, off: u64, len: u6
     return buf;
 }
 
-/// The `Host` of the native runner.
+/// The `Host` of the native `ztcl` program.
 fn nativeHost(init: std.process.Init, args: []const []const u8, out: *Io.Writer, in: *Io.Reader) Host {
     host_io = init.io;
     native_env = init.environ_map;
@@ -839,7 +839,7 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
         } else if (m.root) |r| {
             try tcl.fsroot.setRoot(&it, r);
         } else if (bits & @backingInt(tcl.interp.Capability.file) != 0) {
-            // A program gets host mode (#122), as the `ztcl` runner does.
+            // A program gets host mode (#122), as the `ztcl` program does.
             tcl.fsroot.setHost(&it) catch {};
         }
     }
@@ -924,11 +924,11 @@ fn isPointCompile(args: []const [:0]const u8) bool {
     return false;
 }
 
-/// Runs the runner. `setup` adds commands to the interpreter: the
+/// Runs the `ztcl` program. `setup` adds commands to the interpreter: the
 /// suite runner passes its test commands here.
 /// The words of the suite runner as the `tclsh` of the tests on Windows
 /// (tools/dev/suite.tcl). A shell script can not run there, so `/ztclsh` is
-/// a copy of the runner, and the file of ZTCL_SUITE_ARGS has the options
+/// a copy of the `ztcl` program, and the file of ZTCL_SUITE_ARGS has the options
 /// of the shell script of Linux, one on each line, up to `--tclsh`. The
 /// words of the call follow them, after `--cwd` with the folder of the
 /// process.
@@ -1010,7 +1010,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
         const out = &out_w.interface;
         const envcmd = tcl.envcmd;
-        // The facts of the runner: the Tcl release and the JIT state of
+        // The facts of the `ztcl` program: the Tcl release and the JIT state of
         // an interpreter after ZTCL_TCL and ZTCL_JIT.
         var facts: envcmd.Facts = .{};
         if (init.environ_map.get("ZTCL_TCL")) |v| facts.tcl = tcl.interp.TclVersion.parse(v) orelse facts.tcl;
@@ -1328,7 +1328,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         return;
     }
     // `ztcl bench ...`: the flags of `benchcmd.zig` go out of the words,
-    // and the rest are the flags of the runner and the files. With no
+    // and the rest are the flags of the `ztcl` program and the files. With no
     // file, the files are the `*_bench.tcl` files of the working folder.
     if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "bench")) {
         const b = try arena.create(Bench);
@@ -1374,7 +1374,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         return runHost(&h, setup);
     }
     // `ztcl code ...` is `ztcl --allow CAPS --code ...`: the options of
-    // the runner, then the words of src/cli/codecmd.zig.
+    // the `ztcl` program, then the words of src/cli/codecmd.zig.
     const code = setup == null and args.len > 1 and std.mem.eql(u8, args[1], "code");
     // A program with the name `tclsh`, `tclsh9.1`, or `tclsh8.6` is
     // `ztcl --tcl LEVEL --allow CAPS --net any --tclsh FILE ARG...`: the
@@ -1393,7 +1393,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         list[6] = "any";
         if (file) list[7] = "--tclsh";
         for (args[1..], list[7 + @as(usize, @intFromBool(file)) ..]) |w, *d| d.* = w;
-        // Each program of `exec` gets the environment of the runner.
+        // Each program of `exec` gets the environment of the `ztcl` program.
         code_env = try envPairs(arena, init.environ_map);
         tclsh_name = true;
         // Tcl gives the name with "/" on Windows too (#1439).
@@ -1420,7 +1420,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
             try out.flush();
             words[6] = "help";
         }
-        // Each program of `exec` gets the environment of the runner.
+        // Each program of `exec` gets the environment of the `ztcl` program.
         code_env = try envPairs(arena, init.environ_map);
     } else for (args, words) |w, *d| d.* = w;
     const h = nativeHost(init, words, out, &in_r.interface);
@@ -1453,7 +1453,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
     const out = h.out;
     defer out.flush() catch {};
 
-    // `ztcl debug`: its options, then the options of the runner.
+    // `ztcl debug`: its options, then the options of the `ztcl` program.
     var debug_opts: ?tcl.debug.Options = null;
     if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "debug")) {
         var opts: tcl.debug.Options = .{};
@@ -1491,7 +1491,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
     // ZTCL_VM_POOL says another count (0: none).
     it.vm_host.pool_size = if (h.env("ZTCL_VM_POOL")) |v| std.fmt.parseInt(u32, v, 10) catch 1 else 1;
     // The guest of `thread::create -isolation vm`: a kernel and an
-    // initramfs with this runner as /sbin/ztcl (tools/vm-guest/pack-iso.tcl).
+    // initramfs with this `ztcl` program as /sbin/ztcl (tools/vm-guest/pack-iso.tcl).
     it.vm_host.iso_kernel = h.env("ZTCL_VM_ISO_KERNEL") orelse "";
     it.vm_host.iso_initrd = h.env("ZTCL_VM_ISO_INITRD") orelse "";
     // The console of each guest of a vm thread to stderr, to find why one
@@ -1503,7 +1503,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             it.vm_host.fetch_ctx = @ptrCast(@constCast(h));
         }
     }
-    // The runner starts the child process of an isolated thread.
+    // The `ztcl` program starts the child process of an isolated thread.
     if (comptime tcl.isothread.supported) it.iso_runner = std.process.executablePathAlloc(h.io.?, arena) catch null;
     // Tcl 9.1 unless ZTCL_TCL names another release; `--tcl` wins.
     try it.setTclVersion(tcl.interp.TclVersion.host_default);
@@ -1692,7 +1692,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         }
         // A test of the sandbox of Windows (`isolate_windows_tests.zig`)
         // runs a script in the sandbox, after the handle of the
-        // transport. The runner skips the handle there.
+        // transport. The `ztcl` program skips the handle there.
         if (std.mem.eql(u8, arg, "--iso-handle") and i + 1 < args.len) {
             i += 1;
             continue;
@@ -1819,8 +1819,8 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             it.tensor_threads = @max(1, try std.fmt.parseInt(u32, args[i], 10));
             continue;
         }
-        // A word that starts with `--` here is no flag of the runner. It
-        // is no script: the runner does not open a file of that name.
+        // A word that starts with `--` here is no flag of the `ztcl` program. It
+        // is no script: the `ztcl` program does not open a file of that name.
         if (tcl.usage.isHelp(arg)) {
             try out.writeAll(tcl.usage.main);
             return;
@@ -1984,7 +1984,7 @@ fn allowCaps(it: *tcl.Interp, h: *const Host, bits: u32, root: ?[]const u8) !voi
     it.clock_host = h.clock;
     it.event_host = h.event;
     // A write to a closed pipe or socket is an error of the script. It
-    // must not end the runner.
+    // must not end the `ztcl` program.
     if (comptime chan_ok) tcl.sys.ignorePipeSignal();
     try it.allow(bits);
     // The channels capability gives stdin, stdout, and stderr, as in
@@ -1999,7 +1999,7 @@ fn allowCaps(it: *tcl.Interp, h: *const Host, bits: u32, root: ?[]const u8) !voi
     if (it.fs.host) hostInfo(it, h);
 }
 
-/// Host mode gives the real path of the runner and the real values of
+/// Host mode gives the real path of the `ztcl` program and the real values of
 /// `tcl_platform`, as tclsh does (#1692). A tclsh name did it already.
 /// The sandboxed default keeps the fixed values.
 fn hostInfo(it: *tcl.Interp, h: *const Host) void {
@@ -2020,7 +2020,7 @@ fn asker(h: *const Host, io: Io, out: *Io.Writer, a: std.mem.Allocator) tcl.cons
     return .{ .io = io, .a = a, .in = h.in, .out = out, .home = h.env("HOME") orelse h.env("USERPROFILE") };
 }
 
-/// Ends the runner when the question does not give the run.
+/// Ends the `ztcl` program when the question does not give the run.
 fn mustRun(h: *const Host, o: tcl.consent.Outcome) void {
     if (o != .run) h.exit(o.status());
 }
@@ -2028,7 +2028,7 @@ fn mustRun(h: *const Host, o: tcl.consent.Outcome) void {
 /// The capability lines of the script `path` (`scriptallow.zig`,
 /// ztcl#1127): the capabilities and the root folder that it requests and
 /// that the command line has not given. A stored answer "always" for this
-/// file, its text, and its confinement gives them. Else the runner puts
+/// file, its text, and its confinement gives them. Else the `ztcl` program puts
 /// the question on the terminal (stdin and stderr), and with no terminal
 /// it stops with the flags that give them. A script cannot give itself a
 /// capability: the question comes before any code of it runs, and the

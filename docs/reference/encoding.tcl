@@ -164,7 +164,7 @@ expr {"mine" in [encoding names]}} {1} -note {An empty file mine.enc in a folder
         description {
             With no argument, gives the list of folders where ztcl looks for an encoding file, `NAME.enc`. With DIRLIST, sets that list and gives an empty string.
 
-            Before a script sets the list, it is the folder `encoding` of `$tcl_library` when that variable exists, and empty when it does not. The runner sets no `tcl_library`, so the list starts empty. A file is read through the file layer of the interpreter, so a path must be inside the root folder of the embedder.
+            Before a script sets the list, it is the folder `encoding` of `$tcl_library` when that variable exists, and empty when it does not. The `ztcl` program sets no `tcl_library`, so the list starts empty. A file is read through the file layer of the interpreter, so a path must be inside the root folder of the embedder.
 
             The file has the format of the encoding files of Tcl: a type line of `S`, `D`, `M`, or `E`, then the tables of the code pages in hexadecimal.
         }

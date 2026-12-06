@@ -1,6 +1,6 @@
 # C package tools
 
-The checks of C packages for Tcl 8.6 (`load`), and the tools of the stubs tables. A runner loads C packages only in a build with `-Dcext=true`. [docs/dev/cext.md](../../docs/dev/cext.md) describes the work. The tools use `tools/lib/cext.tcl`.
+The checks of C packages for Tcl 8.6 (`load`), and the tools of the stubs tables. A `ztcl` program loads C packages only in a build with `-Dcext=true`. [docs/dev/cext.md](../../docs/dev/cext.md) describes the work. The tools use `tools/lib/cext.tcl`.
 
 | Tool | What it does | Usage |
 |---|---|---|

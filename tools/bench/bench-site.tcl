@@ -21,7 +21,7 @@
 #   - The thread scripts: the ms of each line that a script prints
 #     (`name ms ...`), best of 5.
 #   - The start: wall ms of `ztcl hi.tcl` for one `puts`, median of 50.
-#   - The size of the runner in bytes, and with gzip -9.
+#   - The size of the `ztcl` program in bytes, and with gzip -9.
 
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
 source [file join $root tools lib measure.tcl]

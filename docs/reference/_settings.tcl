@@ -13,7 +13,7 @@ setting areas {strings lists dicts math variables control procs errors io files 
 # of this release is a Run link to the shell of the page.
 setting shell 9.1
 
-# The examples run once for each release, with these flags of the runner.
+# The examples run once for each release, with these flags of the `ztcl` program.
 # An example, a subcommand, or an entry with `tcl` runs only in that
 # release.
 release 9.1 {--tcl 9.1}

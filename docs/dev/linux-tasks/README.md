@@ -4,7 +4,7 @@ Issue #110 has the goal: `ztcl::linux::*`, calls to the desktop portals and a sm
 
 ## The model
 
-- The commands reach the host, so they are a capability: `linux`, off by default. The runner turns it on with `--allow linux`. A child interp gets it only from a parent that has it.
+- The commands reach the host, so they are a capability: `linux`, off by default. The `ztcl` program turns it on with `--allow linux`. A child interp gets it only from a parent that has it.
 - The D-Bus client is new code in `src/dbus.zig`, on the Zig standard library only: the wire format of the D-Bus specification, a Unix socket to the session bus (`DBUS_SESSION_BUS_ADDRESS`, then `$XDG_RUNTIME_DIR/bus`), and the `EXTERNAL` authentication with the user id.
 - A call waits for its reply with a time limit (5,000 ms by default, `-timeout MS`). A portal request waits for its `Response` signal with the same limit, so a call that the user leaves open stops with an error.
 - On a platform other than Linux, each command gives the error `ztcl::linux is only on Linux`.

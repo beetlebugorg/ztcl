@@ -402,7 +402,7 @@ pub fn checkDir(dir: []const u8) Error!void {
 }
 
 /// Checks the file `path`: a file that is no folder and no reparse point,
-/// with the user as its owner. The runner reads its store of answers only
+/// with the user as its owner. The `ztcl` program reads its store of answers only
 /// from such a file.
 pub fn checkFile(path: []const u8) Error!void {
     var buf: Wide = undefined;

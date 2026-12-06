@@ -7,7 +7,7 @@
 # RESULT`, and `test NAME DESC ?-option value ...?` with -constraints,
 # -setup, -body, -cleanup, -result, -returnCodes, -match (exact, glob,
 # or regexp), -output, and -errorOutput. A failed test prints the
-# report of tcltest. After the file, the runner reads the counts from
+# report of tcltest. After the file, the `ztcl` program reads the counts from
 # ::tcltest::numTests and prints them in the form of tcltest:
 #   tests/foobar.test:  Total 3  Passed 2  Skipped 0  Failed 1
 # `cleanupTests` is there for the files that call it.

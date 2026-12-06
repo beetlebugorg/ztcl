@@ -5,18 +5,18 @@
 #   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/suite/thread-tests.tcl [-r runner] [-x flags] [-n runs] [-p prelude] [file.tcl ...]
 #
 #   -r  The ztcl binary. The default is zig-out/bin/ztcl.
-#   -x  Extra flags for the runner, for example "--jit-threshold 0" or "--no-jit".
+#   -x  Extra flags for the `ztcl` program, for example "--jit-threshold 0" or "--no-jit".
 #   -n  Runs each file this many times in a row. The default is 1.
 #   -p  A prelude of tests/thread/ that runs after lib.tcl, for example
 #       prelude/vm.tcl, which runs each thread at the level vm.
 #
 # Each file runs after tests/thread/lib.tcl in one interpreter with the
 # capabilities thread, event, package, and clock. A line
-# "# thread-tests-flags: ..." in a file adds runner flags, and the file
+# "# thread-tests-flags: ..." in a file adds `ztcl` flags, and the file
 # then runs with a new root folder for `file` and channels. A line
-# "# thread-tests-host-flags: ..." adds runner flags with no root folder:
+# "# thread-tests-host-flags: ..." adds `ztcl` flags with no root folder:
 # the file runs in host mode, in a new temporary folder. A file passes when its last
-# line is "pass N fail 0" and the runner exits with 0. Each run has a
+# line is "pass N fail 0" and the `ztcl` program exits with 0. Each run has a
 # time limit of 120 seconds. The variable TAIL of the environment is the
 # count of lines that a failure prints (the default is 20).
 
@@ -37,7 +37,7 @@ while {[string match -* [lindex $argv 0]]} {
         default {exit 2}
     }
 }
-# A file with flags runs in another folder, so the runner path is absolute.
+# A file with flags runs in another folder, so the `ztcl` program path is absolute.
 if {[file pathtype $tcl] ne "absolute"} {set tcl [file join [pwd] $tcl]}
 set files $argv
 if {[llength $files] == 0} {

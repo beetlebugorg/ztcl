@@ -1,6 +1,6 @@
 # JIT tools
 
-The checks of the JIT, of the AOT target, and of compiled point procs. The JIT and the interpreter must give the same output, errors, compute units, and memory count for each script (rule 10 of AGENTS.md). Run `jit-diff.tcl` after each change to `src/vm.zig` or `src/jit/`. A Debug runner fails some scripts of `tests/jit/` on depth, so build with `-Doptimize=ReleaseSafe` for a full run.
+The checks of the JIT, of the AOT target, and of compiled point procs. The JIT and the interpreter must give the same output, errors, compute units, and memory count for each script (rule 10 of AGENTS.md). Run `jit-diff.tcl` after each change to `src/vm.zig` or `src/jit/`. A Debug `ztcl` program fails some scripts of `tests/jit/` on depth, so build with `-Doptimize=ReleaseSafe` for a full run.
 
 ## jit-diff.tcl
 
@@ -19,7 +19,7 @@ total: 0 differ
 
 ## jit-scan.tcl
 
-Checks the security rules of the JIT that need the runner: no script constant in the code, the bounds of a proc, and more. The top of the tool lists each rule.
+Checks the security rules of the JIT that need the `ztcl` program: no script constant in the code, the bounds of a proc, and more. The top of the tool lists each rule.
 
 ```sh
 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/jit-scan.tcl [-r runner]

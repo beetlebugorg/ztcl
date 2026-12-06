@@ -4,7 +4,7 @@
 //! its sandbox. The other platforms have the same `Spawn`, `Child`, and
 //! `spawn` in their own file.
 //!
-//! The child is the ztcl runner, in an AppContainer of its own, in a
+//! The child is the `ztcl` program, in an AppContainer of its own, in a
 //! Job Object of its own:
 //!
 //! - Each child has an AppContainer profile of its own, from
@@ -13,12 +13,12 @@
 //!   the profile. A SID with no profile is not enough: `CreateProcessW`
 //!   then gives `ERROR_FILE_NOT_FOUND`. A child reaches only what grants
 //!   its SID, or all AppContainers, an access: the files of Windows, the
-//!   copy of the runner, and the root folder of `Spawn`.
-//! - The copy of the runner. An AppContainer cannot read a file under
-//!   the folder of a user, so the first spawn copies the runner into
+//!   copy of the `ztcl` program, and the root folder of `Spawn`.
+//! - The copy of the `ztcl` program. An AppContainer cannot read a file under
+//!   the folder of a user, so the first spawn copies the `ztcl` program into
 //!   `%TEMP%\ztcl-iso`, a folder with an ACE that lets each AppContainer
 //!   read and run its files. The name of the copy has the size and the
-//!   time of the runner, so a new build gets a new copy.
+//!   time of the `ztcl` program, so a new build gets a new copy.
 //! - The root folder. The child starts in it. `spawn` adds an
 //!   inheritable ACE for the SID of the child on it, and `deinit` removes
 //!   the ACE.
@@ -40,7 +40,7 @@
 //!   container in their place. A parent with no such variable, such as
 //!   a program of `exec`, gets the value from the environment block of
 //!   its user (`CreateEnvironmentBlock`), and the folder of the copy of
-//!   the runner has the same source (ztcl#750).
+//!   the `ztcl` program has the same source (ztcl#750).
 //! - The job ends the child when the parent closes it, limits the memory
 //!   of the process, the user CPU time, and the count of processes (1,
 //!   so the child cannot start one), ends the child at an unhandled
@@ -69,7 +69,7 @@ const INVALID: usize = std.math.maxInt(usize);
 pub const killed_code: u32 = 137;
 
 pub const Spawn = struct {
-    /// The arguments of the runner after `--iso-handle 0x...`.
+    /// The arguments of the `ztcl` program after `--iso-handle 0x...`.
     args: []const []const u8,
     limits: struct { mem_bytes: u64 = 0, cpu_seconds: u64 = 0 } = .{},
     /// The root folder of the file jail, or null. The child can read and
@@ -210,7 +210,7 @@ fn failed() SpawnError {
 /// The count of the names of the AppContainers of this process.
 var counter = std.atomic.Value(u32).init(0);
 
-/// Starts `self_exe` (the ztcl runner) in a new sandbox with `s`.
+/// Starts `self_exe` (the `ztcl` program) in a new sandbox with `s`.
 pub fn spawn(a: std.mem.Allocator, self_exe: []const u8, s: Spawn) SpawnError!Child {
     if (comptime !supported) return error.Unsupported;
     var user: UserEnv = .{};
@@ -275,7 +275,7 @@ pub fn spawn(a: std.mem.Allocator, self_exe: []const u8, s: Spawn) SpawnError!Ch
     errdefer _ = CloseHandle(port);
     try setupJob(job, port, s);
 
-    // The command line: the runner, the transport, and the arguments.
+    // The command line: the `ztcl` program, the transport, and the arguments.
     var words: std.ArrayList([]const u8) = .empty;
     defer words.deinit(a);
     var hbuf: [32]u8 = undefined;
@@ -562,7 +562,7 @@ fn userSddl(a: std.mem.Allocator) SpawnError![:0]u16 {
     return out;
 }
 
-/// The copy of the runner in `%TEMP%\ztcl-iso`, which each AppContainer
+/// The copy of the `ztcl` program in `%TEMP%\ztcl-iso`, which each AppContainer
 /// can read and run. Makes the folder and the copy when they are not
 /// there. `GetTempPathW` gives the folder of Windows to a process with
 /// no `TMP`, `TEMP`, and `USERPROFILE`, and a user cannot make a folder

@@ -30,7 +30,7 @@ class Ztcl < Formula
 
   def install
     bin.install "ztcl"
-    # The runtime of ztcl compile --wasm: the runner reads ../lib.
+    # The runtime of ztcl compile --wasm: the `ztcl` program reads ../lib.
     lib.install "ztcl-aot.wasm"
   end
 

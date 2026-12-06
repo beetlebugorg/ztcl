@@ -29,7 +29,7 @@ This page is the design of two linked features: `init`, a command that writes a 
 
 ## What exists today
 
-These facts are from `main` at the commit of this page, checked with the runner of `zig build`.
+These facts are from `main` at the commit of this page, checked with the `ztcl` program of `zig build`.
 
 | Part | State |
 |---|---|
@@ -43,7 +43,7 @@ These facts are from `main` at the commit of this page, checked with the runner 
 | TLS client | `ztcl::tls socket` is a TLS 1.3 client with the roots of the system (`src/tls/`). A `HEAD` request from it to `codeload.github.com` gave `HTTP/1.1 200 OK` and `Content-Type: application/x-gzip`. In the test environment the name lookup of the runner failed ("Name or service not known") and `getent` found the address. The request above went to the address. Stage 3 checks the lookup. |
 | GitHub archives | `https://codeload.github.com/OWNER/REPO/zip/REF` gives a zip. The zip comment is the full commit hash, each entry has the commit time, and each path starts with `REPO-REF/`. Checked on `beetlebugorg/ztk-outliner`. |
 | Refs over HTTPS | `https://github.com/OWNER/REPO.git/info/refs?service=git-upload-pack` gives each branch and tag with its commit, in pkt-line form. Checked with the same repo. |
-| Tests | `package require tcltest` fails in the runner. `tools/suite/tcltest.tcl` is a small stand-in of ztcl's own, for the Tcl suites. |
+| Tests | `package require tcltest` fails in the `ztcl` program. `tools/suite/tcltest.tcl` is a small stand-in of ztcl's own, for the Tcl suites. |
 | Per-thread capabilities | `thread::create -caps LIST` gives a thread a subset of the capabilities of its creator ([Threads](../threads.md)). `interp create` gives a child the capabilities of its parent. |
 
 ## 1. init
@@ -378,7 +378,7 @@ The choice is the second form, a superset of the approved dict. The reader uses 
 | `data` | each | Files and folders that go into the payload and are not sourced. |
 | `allow` | each | For an app or a tool, the capabilities of the run, with the names of `--allow`. For a library, the capabilities that it needs. |
 | `net` | app, tool | The network policy of `socket`, as `--net`. Default `loopback`. |
-| `limits` | app, tool | A dict of `compute`, `mem`, and `threads`, as the flags of the runner. |
+| `limits` | app, tool | A dict of `compute`, `mem`, and `threads`, as the flags of the `ztcl` program. |
 | `tests` | each | The folder of the tests. Default `tests`. |
 | `icon` | app | A square PNG of 1,024 pixels or less. |
 | `targets` | app, tool | A dict of a platform to a dict of its settings: below. |
@@ -501,7 +501,7 @@ The hash `z1:` is the SHA-256 of a summary, in base64. The summary has one line 
 3. Put each folder at `//zipfs:/app/deps/HOST/OWNER/REPO/SUB/`, and write `//zipfs:/app/deps.index`: one Tcl dict that maps each name of `provides` (and each path) to its folder, its files, its Tcl version, and its capabilities. The files go in sorted order, so the build stays the same bytes for the same input.
 4. Grant the capabilities of `allow`.
 
-The runner reads `deps.index` at the start and gives it to the interpreter as a Zig table (`Interp.deps`). A script cannot change the table. `ztcl run` builds the same table from the cache or `vendor/` and mounts each folder read-only at the same path, so a run and a build see the same paths.
+The `ztcl` program reads `deps.index` at the start and gives it to the interpreter as a Zig table (`Interp.deps`). A script cannot change the table. `ztcl run` builds the same table from the cache or `vendor/` and mounts each folder read-only at the same path, so a run and a build see the same paths.
 
 ### Offline work
 
@@ -752,7 +752,7 @@ The recommendation is C, with A as the first step for the modules that run today
 
 ### What runs on ztcl today
 
-The run: the runner of `zig build` on `main`, with `--allow package,file,channels,clock` and then also `interp`, and `lappend auto_path` of the tcllib 2.0 `modules/` folder. One `package require` and one call of each module:
+The run: the `ztcl` program of `zig build` on `main`, with `--allow package,file,channels,clock` and then also `interp`, and `lappend auto_path` of the tcllib 2.0 `modules/` folder. One `package require` and one call of each module:
 
 | Module | Version | With `package,file,channels,clock` | With `interp` too |
 |---|---|---|---|

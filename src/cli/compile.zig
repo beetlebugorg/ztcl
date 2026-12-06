@@ -4,7 +4,7 @@
 //!     ztcl compile --wasm [--no-inline] [--runtime FILE] [--record FILE]... -o OUT [SCRIPT]...
 //!
 //! The runtime is `ztcl-aot.wasm` from `zig build wasm-aot`. The default
-//! is `../lib/ztcl-aot.wasm` next to the folder of the runner, or
+//! is `../lib/ztcl-aot.wasm` next to the folder of the `ztcl` program, or
 //! `ztcl-aot.wasm` in that folder. Each
 //! script adds the procs that `scan` finds in it. Each `--record` file
 //! adds the procs of a run in the record mode of the runtime.
@@ -60,7 +60,7 @@ pub fn run(init: std.process.Init, args: []const []const u8) !u8 {
         return 2;
     }
     // With no --runtime, the runtime is in ../lib of the folder of the
-    // runner (a build tree and a package), or next to the runner (a
+    // runner (a build tree and a package), or next to the `ztcl` program (a
     // release archive).
     const rt_bytes = if (runtime) |rt_path|
         Io.Dir.cwd().readFileAlloc(io, rt_path, arena, .limited(64 << 20)) catch |e| {

@@ -249,7 +249,7 @@ command ztcl::pty {
         since 1.0.0-beta.4
         synopsis {ztcl::pty tty raw|restore|size}
         summary {Sets raw mode on the terminal of the program of the interpreter, or gives its size.}
-        description {Acts on the terminal of the standard input and output of the program that runs the interpreter, such as the `ztcl` runner, for a full-screen program in Tcl. `raw` turns off the echo, the line input, and the keys of signals, so each key comes as its bytes. `restore` puts back the mode from before the first `raw`. `size` gives `{COLS ROWS}` of the window. On Windows, `raw` also turns on the virtual terminal input and output of the console. Poll `size` to see a change of the window.}
+        description {Acts on the terminal of the standard input and output of the program that runs the interpreter, such as the `ztcl` program, for a full-screen program in Tcl. `raw` turns off the echo, the line input, and the keys of signals, so each key comes as its bytes. `restore` puts back the mode from before the first `raw`. `size` gives `{COLS ROWS}` of the window. On Windows, `raw` also turns on the virtual terminal input and output of the console. Poll `size` to see a change of the window.}
         returns {An empty string, or a list of the columns and the rows for `size`.}
         see {{ztcl::pty resize}}
         argument MODE {

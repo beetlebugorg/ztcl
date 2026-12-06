@@ -140,7 +140,7 @@ Other work is active in `src/jit/tier1_*.zig` and `src/jit/tier2_*.zig`. Ideas 1
 
 ### Cause
 
-`sweep` (`src/heap.zig`) calls `freeSpan` for each span with no live block. `freeSpan` gives the pages to `h.backing`, and the allocator of the runner unmaps them. The next allocations call `newPage`, which maps new pages, and the kernel clears each page at the first write. A script with little live data frees almost each span at each collection, and a collection starts at each 16 MiB (`min_threshold`).
+`sweep` (`src/heap.zig`) calls `freeSpan` for each span with no live block. `freeSpan` gives the pages to `h.backing`, and the allocator of the `ztcl` program unmaps them. The next allocations call `newPage`, which maps new pages, and the kernel clears each page at the first write. A script with little live data frees almost each span at each collection, and a collection starts at each 16 MiB (`min_threshold`).
 
 ### Design
 

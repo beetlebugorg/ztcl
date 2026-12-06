@@ -16,7 +16,7 @@ A compute unit is not one bytecode. The interpreter, the JIT, WebAssembly level 
 
 The nearest feature of Tcl is `interp limit PATH commands`. The compute limit also charges for the size of the data. In ztcl, `interp limit PATH commands` counts the same compute units for one child, and a parent can raise it from its `-command` script.
 
-- Runner: `--compute N`. `--report` writes the compute units used to stderr.
+- `ztcl`: `--compute N`. `--report` writes the compute units used to stderr.
 - Zig: `Interp.compute_limit`, the units that are left.
 - JS: the option `computeLimit`.
 
@@ -42,14 +42,14 @@ The heap of an interpreter and its children never goes above twice the memory li
 
 - At the limit, the script stops with the error `the script used too much memory`.
 - The collector can move the point of the error between two runs. `--gc off` (Zig: `gc_on = false`) makes it exact.
-- Runner: `--mem BYTES` (default 2 GiB). Zig: `Interp.mem_limit`. JS: `memLimit`.
+- `ztcl`: `--mem BYTES` (default 2 GiB). Zig: `Interp.mem_limit`. JS: `memLimit`.
 - The process can hold up to 16 MiB more than the count of the heap. These are free pages of the heap that the interpreter keeps for its next pages, so a collection does not give them to the system and map them again. The count and the limit do not include them. Zig: `Interp.counter.spare.max` (0 gives each free page back at once).
 
 Nesting limits also protect the native stack: 600 levels of calls and 2000 levels of nested scripts.
 
 ## Capabilities
 
-The default interpreter has no command that reaches the host. `puts` writes to a callback of your program. Turn on a capability with `--allow NAME,NAME` in the runner, or with `Interp.allow` in Zig.
+The default interpreter has no command that reaches the host. `puts` writes to a callback of your program. Turn on a capability with `--allow NAME,NAME` in the `ztcl` program, or with `Interp.allow` in Zig.
 
 | Capability | Commands | Policy of the host |
 |---|---|---|
@@ -107,11 +107,11 @@ A script of one file can name the capabilities that it needs, and a root folder,
 #: root .
 ```
 
-The lines are comments, so tclsh runs the script with no change. They are a request: the runner reads them before any code of the script runs, and gives each capability that `--allow` has not given only after a yes of the user. `#: root` is a folder relative to the folder of the script, and a `--root` of the command line comes first.
+The lines are comments, so tclsh runs the script with no change. They are a request: the `ztcl` program reads them before any code of the script runs, and gives each capability that `--allow` has not given only after a yes of the user. `#: root` is a folder relative to the folder of the script, and a `--root` of the command line comes first.
 
 - On a terminal, `ztcl` names the script, each capability with a line of what it reaches, and the root folder, and reads the answer: `y` for this time, `a` for always, or `n`. The keys typed before the question are dropped. `exec`, `launch`, and `cext`, and `file` and `channels` with no root folder, get a warning: they give the script the full power of the user. A root folder above or beside the folder of the script gets a warning too, and the top of a disk or the home folder counts as no root.
 - "Always" stores the capabilities that the question showed, with the files of the run (the root folder, or the files of the user), under the SHA-256 of the real path and the text of the script, in `.ztcl_allow` in the home folder of the user (mode 0600, or on Windows a DACL of the user only). A changed file, the same text at another path, another root, or a capability that the question did not show gets the question again. The answer of `ztcl run` is one line for the folder of a project, with the hash of its code (see [projects](projects.md)). A store that is no regular file of the user, or that others can write, counts as no store. On Windows, others can write when the DACL gives a write right to another account than the user, SYSTEM, and the Administrators.
-- With no terminal, the runner stops with the flags that give the capabilities, for example `--allow thread,meter,event --root /path/of/the/script`. It never answers yes for the user.
+- With no terminal, the `ztcl` program stops with the flags that give the capabilities, for example `--allow thread,meter,event --root /path/of/the/script`. It never answers yes for the user.
 - A line of `#:` after the first command, an unknown capability, a second `#: root`, or a control character in `#: root` is an error with its line. The path of the script and the root folder go to the terminal with no control code.
 - A script with `file` and no root folder can change `.ztcl_allow` like each other file of the user: that is one more reason that `file` with no root is the full power of the user.
 - An embedder, the WebAssembly build, `--tclsh`, and a program with the name of tclsh do not read the lines.

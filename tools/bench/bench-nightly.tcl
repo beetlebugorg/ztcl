@@ -17,7 +17,7 @@
 #   - each thread script: the ms of each line that it prints, best of 3;
 #   - each script of bench/size/: wall ms, best of 3;
 #   - the start: wall ms of `puts hi`, median of 21;
-#   - the size of the runner in bytes.
+#   - the size of the `ztcl` program in bytes.
 # With --tclsh, each script of bench/ also has a row for that tclsh: a
 # reference for the reader, outside the rule below.
 #

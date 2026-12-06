@@ -48,7 +48,7 @@ The output, the errors, and the count of compute units of compiled code are the 
 | `ztcl-threads.wasm` | The library with shared threads | no | no | none |
 | `ztcl-shell.wasm` | The library with the shell, for this site | no | no | none |
 | `ztcl-host.wasm` | The library with `clock` and `dom`, which the page turns on | no | no | `clock` and `dom` after a call of the page |
-| `wasm32-wasi` | The runner for a WASI runtime | no | no | files in the folders of the runtime |
+| `wasm32-wasi` | The `ztcl` program for a WASI runtime | no | no | files in the folders of the runtime |
 
 - WebAssembly has no JIT and no coroutines. [WebAssembly](webassembly.md) lists the commands of each build.
 - `ztcl-threads.wasm` has no `ztcl::vt`.
@@ -58,7 +58,7 @@ The output, the errors, and the count of compute units of compiled code are the 
 
 | Target | What `zig build` makes | JIT | `coroutine` |
 |---|---|---|---|
-| `aarch64-linux-android` | the runner, `libtcl8.6.so`, and the unit tests as a program | tier 1 and tier 2 | yes |
+| `aarch64-linux-android` | the `ztcl` program, `libtcl8.6.so`, and the unit tests as a program | tier 1 and tier 2 | yes |
 | `x86_64-linux-android` | the same | tier 1 and tier 2 | yes |
 
 A build needs the NDK in `ANDROID_NDK_HOME`. `ztcl build` has no Android target. [Android](android.md) has the commands, the JIT, and the runs in the emulator.

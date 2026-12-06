@@ -1,6 +1,6 @@
 # Benchmarks
 
-The benchmarks of ztcl, the size reports, and the nightly records. Run a benchmark on a quiet machine with a ReleaseFast runner (`zig build -Doptimize=ReleaseFast`). A Debug runner gives slow times. A time counts only when ztcl gives the same result as tclsh.
+The benchmarks of ztcl, the size reports, and the nightly records. Run a benchmark on a quiet machine with a ReleaseFast `ztcl` program (`zig build -Doptimize=ReleaseFast`). A Debug `ztcl` program gives slow times. A time counts only when ztcl gives the same result as tclsh.
 
 ## bench.tcl
 
@@ -10,7 +10,7 @@ Runs the scripts of `bench/` on ztcl and on one or more tclsh, and prints a Mark
 zig-out/bin/ztcl --allow file,channels,exec,clock --tclsh tools/bench/bench.tcl ?--ztcl PATH? ?--ztcl-arg ARG ...? ?--tclsh ?NAME=?PATH ...? ?--runs N? ?SCRIPT ...?
 ```
 
-A run of two scripts with a Debug runner (`--tclsh tclsh8.6 --runs 1 bench/dictgrow.tcl bench/dict.tcl`):
+A run of two scripts with a Debug `ztcl` program (`--tclsh tclsh8.6 --runs 1 bench/dictgrow.tcl bench/dict.tcl`):
 
 ```text
 | Benchmark | ztcl (ms) | tclsh 8.6.16 (ms) |
@@ -27,7 +27,7 @@ Measures the numbers that the site, the README, and `docs/performance.md` quote,
 zig-out/bin/ztcl --allow file,channels,exec,clock --tclsh tools/bench/bench-site.tcl --ztcl PATH --tclsh [NAME=]PATH ... [--out FILE]
 ```
 
-Not run here: a full run lasts several minutes and needs a ReleaseFast runner.
+Not run here: a full run lasts several minutes and needs a ReleaseFast `ztcl` program.
 
 ## bench-stdlib.tcl
 
@@ -67,7 +67,7 @@ Not run here: it pushes to origin.
 
 ## jit-perf.tcl
 
-Counts the user instructions of the runner on `puts hi` and on each script of `bench/`, and compares the counts with `bench/jit-baseline.tsv` or with the gates of `bench/jit-gates.tsv`.
+Counts the user instructions of the `ztcl` program on `puts hi` and on each script of `bench/`, and compares the counts with `bench/jit-baseline.tsv` or with the gates of `bench/jit-gates.tsv`.
 
 ```sh
 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/bench/jit-perf.tcl --record
@@ -75,7 +75,7 @@ zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/bench/jit-perf.tcl
 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/bench/jit-perf.tcl --check jit
 ```
 
-Not run here: it needs a ReleaseFast runner and `perf`. It prints one line for each script with the count and the baseline.
+Not run here: it needs a ReleaseFast `ztcl` program and `perf`. It prints one line for each script with the count and the baseline.
 
 ## kostya.tcl
 
@@ -99,7 +99,7 @@ Not run here: it builds two optimized programs, which lasts more than a minute.
 
 ## size-report.tcl and size-budget.tsv
 
-Builds the runner with each built-in module off in turn, and reports the size of each module. `--check` compares each size with its row in `size-budget.tsv` and fails when a module is more than 10 % above its row.
+Builds the `ztcl` program with each built-in module off in turn, and reports the size of each module. `--check` compares each size with its row in `size-budget.tsv` and fails when a module is more than 10 % above its row.
 
 ```sh
 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/bench/size-report.tcl [--check] [--quick] [--plant BYTES] [--out DIR] [--no-wasm]

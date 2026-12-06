@@ -64,6 +64,6 @@ command open {
     error {open notes.txt APPEND} {access mode must include either RDONLY, WRONLY, or RDWR} NONE
     error {open notes.txt w abc} {expected integer but got "abc"} {TCL VALUE NUMBER} -tcl 9.1
     error {open notes.txt w abc} {expected integer but got "abc"} {TCL VALUE INTEGER} -tcl 8.6
-    error {open "|echo hi"} {couldn't open "|echo hi": command pipelines are not available} NONE -note {The runner of this page has no capability exec.}
+    error {open "|echo hi"} {couldn't open "|echo hi": command pipelines are not available} NONE -note {The `ztcl` program of this page has no capability exec.}
     error {open} {wrong # args: should be "open fileName ?access? ?permissions?"} {TCL WRONGARGS}
 }

@@ -39,13 +39,13 @@ ztcl has its own TLS 1.3 code, for the client and for the server, on the primiti
 | `src/tls/record.zig` | Plain records, the seal and the open of protected records, the sequence numbers, the padding, the record limits, the key update, and the alerts. |
 | `src/tls/crypto.zig` | The signature checks (ECDSA on P-256 and P-384, RSASSA-PSS, RSASSA-PKCS1-v1_5, and Ed25519) and the key exchanges (X25519, P-256, and P-384) by the codes of `SignatureScheme` and `NamedGroup`. |
 | `src/tls/vectors.zig` | The replay of the five traces of RFC 8448. |
-| `src/tls/wycheproof.zig` | The runner of the Wycheproof sets. |
+| `src/tls/wycheproof.zig` | The `ztcl` program of the Wycheproof sets. |
 | `src/tls/der.zig` | A strict DER reader with a bounds check before each read. |
 | `src/tls/x509.zig` | The parse of a certificate: names, dates, the key, the signature algorithm, and the extensions that the chain checks read. |
 | `src/tls/pem.zig` | PEM blocks, and the private keys of PKCS#8 and SEC 1 for P-256, P-384, and Ed25519. |
 | `src/tls/chain.zig` | The path search from the leaf to an anchor, and the checks of the path and of the host name. |
 | `src/tls/roots.zig` | The trust anchors: PEM text, a PEM file, DER bytes, or the store of the system. |
-| `src/tls/limbo.zig` | The runner of the x509-limbo cases. |
+| `src/tls/limbo.zig` | The `ztcl` program of the x509-limbo cases. |
 | `src/tls/x509_fuzz.zig` | A mutation fuzzer of the DER, X.509, PEM, and chain code. |
 | `src/tls/messages.zig` | The vectors of the handshake messages: a reader with bounds checks, a builder, and the join of messages across records. |
 | `src/tls/client.zig` | The client handshake with no I/O of its own, and `Conn` on a `std.Io.Reader` and a `std.Io.Writer`. |
@@ -64,7 +64,7 @@ Run the Wycheproof sets. The script downloads 20 files from a fixed commit of [W
 zig build tls-wycheproof -Doptimize=ReleaseSafe -- "$(tools/fetch/fetch-wycheproof.tcl)"
 ```
 
-A "valid" case must pass and an "invalid" case must fail. The run counts the results of the "acceptable" cases. The runner skips the AES-GCM groups with a nonce of other than 12 bytes, a tag of other than 16 bytes, or a key of 192 bits, because TLS does not use them. A compressed point of P-256 or P-384 must fail, because RFC 8446 section 4.2.8.2 allows uncompressed points only.
+A "valid" case must pass and an "invalid" case must fail. The run counts the results of the "acceptable" cases. The `ztcl` program skips the AES-GCM groups with a nonce of other than 12 bytes, a tag of other than 16 bytes, or a key of 192 bits, because TLS does not use them. A compressed point of P-256 or P-384 must fail, because RFC 8446 section 4.2.8.2 allows uncompressed points only.
 
 The RSA checks are in `crypto.zig` and do not use `std.crypto.Certificate.rsa`. In Zig 0.17.0, the PSS check of that code reads one byte of the zero padding only, and it accepts 4 signatures of the 2048-bit Wycheproof sets that must fail. The chain checks call `crypto.verifyCert` for each signature.
 
@@ -83,7 +83,7 @@ zig build tls-x509-test -Doptimize=ReleaseSafe -- "$(tools/fetch/fetch-x509-limb
 zig build x509-fuzz -- --seconds 600
 ```
 
-The runner skips the cases of revocation, of the network, of ML-DSA, of policy constraints, and of client certificates. Where an RFC 5280 case conflicts with a webpki case, the runner follows the webpki case. `differ` in `limbo.zig` lists each case where the result can differ from the expected result, with the reason: the key identifiers, the common name, the authority information access, the Public Suffix List, a leaf with no extended key usage, the extended key usage of an anchor, a root with a `basicConstraints` that is not critical, and a CA certificate as the leaf.
+The `ztcl` program skips the cases of revocation, of the network, of ML-DSA, of policy constraints, and of client certificates. Where an RFC 5280 case conflicts with a webpki case, the `ztcl` program follows the webpki case. `differ` in `limbo.zig` lists each case where the result can differ from the expected result, with the reason: the key identifiers, the common name, the authority information access, the Public Suffix List, a leaf with no extended key usage, the extended key usage of an anchor, a root with a `basicConstraints` that is not critical, and a CA certificate as the leaf.
 
 ## The client
 

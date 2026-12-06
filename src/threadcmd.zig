@@ -66,7 +66,7 @@ fn cmdCreate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 return it.fail("bad isolation level \"{s}\": must be interp, process, or vm", .{l});
             };
         } else if (eql(o, "-guest") and i + 1 < argv.len) {
-            // The guest of the level vm: a Linux guest with the runner as
+            // The guest of the level vm: a Linux guest with the `ztcl` program as
             // its first process (ztcl#468), or the ztcl unikernel
             // (ztcl#471), which has no files, sockets, or processes.
             i += 1;

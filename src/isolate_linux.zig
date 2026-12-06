@@ -2,7 +2,7 @@
 //! (ztcl#209, `docs/dev/isolation.md`). The macOS sandbox is
 //! `isolate_mac.zig` and the Windows sandbox is `isolate_windows.zig`.
 //!
-//! `spawn` starts the ztcl runner with `clone3` in new namespaces
+//! `spawn` starts the `ztcl` program with `clone3` in new namespaces
 //! (`namespaces(7)`): user, PID, mount, IPC, UTS, cgroup, and network
 //! (without the `socket` capability). The flag `CLONE_INTO_CGROUP`
 //! puts the child in a cgroup v2 group of its own (`cgroups(7)`) at its
@@ -20,8 +20,8 @@
 //!    The tmpfs is then read-only.
 //! 4. It sets `PR_SET_NO_NEW_PRIVS` and `PR_SET_PDEATHSIG` (a parent
 //!    that ends kills the child), puts the socket of the transport at
-//!    descriptor 3, and runs the runner with `execveat` on a descriptor.
-//!    A runner with no `PT_INTERP` needs no file in the new root. A
+//!    descriptor 3, and runs the `ztcl` program with `execveat` on a descriptor.
+//!    A `ztcl` program with no `PT_INTERP` needs no file in the new root. A
 //!    dynamic runner (`PT_INTERP`) gets read-only binds of its ELF
 //!    interpreter and of its `DT_NEEDED` libraries (`runnerFiles`).
 //!    These are the only binds with exec. The Landlock rules of `enter`
@@ -31,13 +31,13 @@
 //! `O_CLOEXEC`, so `spawn` gives an error that names the missing
 //! feature. A pipe with no bytes at its end means that `execveat` ran.
 //!
-//! The runner calls `enter` after the start frame and before the first
+//! The `ztcl` program calls `enter` after the start frame and before the first
 //! script. It adds Landlock rules (`landlock(7)`): files only in the
 //! root folder, read access to the zone data and the files of the
 //! network, no connect to a UNIX socket with a
 //! path of the host without `socket` (ABI 9), and no signal or abstract socket out
 //! of the sandbox. Then it adds a seccomp filter (`seccomp(2)`) with the
-//! flag `TSYNC`: an allow list of the system calls of the runner, made
+//! flag `TSYNC`: an allow list of the system calls of the `ztcl` program, made
 //! at compile time. `clone` needs `CLONE_THREAD`, `clone3` gives
 //! `ENOSYS`, `socket` needs the `socket` capability, and each other
 //! call gives `EPERM`. So the child cannot start a program, mount a
@@ -68,7 +68,7 @@ pub const Limits = struct {
     cpu_pct: u32 = 100,
     /// `cpu.weight`, from 1 to 10,000.
     cpu_weight: u32 = 100,
-    /// `pids.max`: the runner and its threads.
+    /// `pids.max`: the `ztcl` program and its threads.
     pids: u32 = 32,
     /// `io.max`: a block device as `MAJ:MIN`, and the bytes per second
     /// of its reads and writes. Needs the `io` controller.
@@ -88,7 +88,7 @@ pub const Spawn = struct {
     zones: bool = false,
     limits: Limits = .{},
     /// For a test: a function that runs in the child after the new root
-    /// in place of the runner. Its result is the exit code.
+    /// in place of the `ztcl` program. Its result is the exit code.
     entry: ?*const fn () u8 = null,
 };
 
@@ -120,7 +120,7 @@ pub const SpawnError = error{
     Landlock,
     /// No seccomp filter.
     Seccomp,
-    /// `execveat` of the runner failed in the new root.
+    /// `execveat` of the `ztcl` program failed in the new root.
     Exec,
 };
 
@@ -137,7 +137,7 @@ pub fn message(e: SpawnError) []const u8 {
         error.Unsupported => "the level process needs Linux on x86_64 or aarch64",
         error.OutOfMemory => "out of memory",
         error.SpawnFailed => "the system could not start the child process",
-        error.Exec => "the runner did not start in the sandbox: execveat failed, for example for an ELF interpreter or a library that is not in the new root",
+        error.Exec => "the `ztcl` program did not start in the sandbox: execveat failed, for example for an ELF interpreter or a library that is not in the new root",
     };
 }
 
@@ -422,8 +422,8 @@ fn realDir(ar: std.mem.Allocator, path: [*:0]const u8) SpawnError!?[]const u8 {
     return try ar.dupe(u8, std.fs.path.dirname(buf[0..r]) orelse return null);
 }
 
-/// The files that the ELF interpreter of the runner `exe` needs before
-/// the runner starts: the interpreter and the closure of `DT_NEEDED`.
+/// The files that the ELF interpreter of the `ztcl` program `exe` needs before
+/// the `ztcl` program starts: the interpreter and the closure of `DT_NEEDED`.
 /// A library has the path that the dynamic linker of this process
 /// loaded it from. Else it has the path in the real folder of the
 /// interpreter, which is a default folder of the dynamic linker on
@@ -763,7 +763,7 @@ fn openBind(a: std.mem.Allocator, path: []const u8, dir: bool) SpawnError!?i32 {
     return high(fd);
 }
 
-/// Starts the runner `self_exe` in a new sandbox with `s`.
+/// Starts the `ztcl` program `self_exe` in a new sandbox with `s`.
 pub fn spawn(a: std.mem.Allocator, self_exe: []const u8, s: Spawn) SpawnError!Child {
     if (comptime !supported) return error.Unsupported;
     if (landlockAbi() == 0) return error.Landlock;
@@ -1074,7 +1074,7 @@ const jset: u16 = 0x45;
 const ret: u16 = 0x06;
 const RET = linux.SECCOMP.RET;
 
-/// The system calls of the runner after `enter`. A name that the
+/// The system calls of the `ztcl` program after `enter`. A name that the
 /// architecture does not have is left out.
 const allowed = [_][]const u8{
     "read",            "write",           "readv",           "writev",      "pread64",           "pwrite64",
@@ -1127,7 +1127,7 @@ fn filterLen(comptime net: bool) usize {
     return n;
 }
 
-/// The filter of the runner, made at compile time.
+/// The filter of the `ztcl` program, made at compile time.
 fn makeFilter(comptime net: bool) [filterLen(net)]Insn {
     @setEvalBranchQuota(100_000);
     var f: [filterLen(net)]Insn = undefined;

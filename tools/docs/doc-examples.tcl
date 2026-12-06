@@ -11,7 +11,7 @@
 #
 # On Windows, a program of exec gets only the variables of --exec-env,
 # and an example with a socket or a temporary file needs SystemRoot,
-# TEMP, and TMP. Give them two times: to the runner of this tool
+# TEMP, and TMP. Give them two times: to the `ztcl` program of this tool
 # (`ztcl --exec-env SystemRoot=C:Windows ...`), for the examples that
 # this tool starts, and after RUNNER, for the examples that
 # tools/refdoc.tcl starts.
@@ -36,7 +36,7 @@
 # the examples of each entry of the command reference
 # (tools/docs/reference.tcl). The files of the page (`<!-- file: NAME -->`)
 # are in the folder of the run. `<!-- checkpoint: FLAGS -->` gives FLAGS
-# to the runner, for a lesson that needs a capability.
+# to the `ztcl` program, for a lesson that needs a capability.
 #
 # The capability exec starts RUNNER. The parts of a page are found with
 # string searches: a Tcl regular expression with a greedy and a
@@ -154,7 +154,7 @@ proc docex::repr {text} {
     return $q$out$q
 }
 
-# Runs the runner with the flags and the script in the folder `cwd`.
+# Runs the `ztcl` program with the flags and the script in the folder `cwd`.
 # Gives a dict of `code`, `stdout`, and `stderr`.
 proc docex::run {runner flags script cwd} {
     set errfile [temp .err]

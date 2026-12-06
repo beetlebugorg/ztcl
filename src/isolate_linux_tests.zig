@@ -1,7 +1,7 @@
 //! Tests of the sandbox of the `process` level on Linux
 //! (`isolate_linux.zig`). The tests of the sandbox itself run a function
-//! of this file in the child in place of the runner. The tests of
-//! `thread::create -isolation process` start the ztcl runner of
+//! of this file in the child in place of the `ztcl` program. The tests of
+//! `thread::create -isolation process` start the `ztcl` program of
 //! `zig-out/bin/ztcl` (or `ZTCL_RUNNER`), and skip when it is not built.
 //! A kernel or a system with no unprivileged user namespace, no
 //! delegated cgroup, or no Landlock skips each test with the name of the
@@ -205,7 +205,7 @@ test "isolate on Linux: kill ends the child with the code 137, and the group cou
     try t.expect(c.usage().cpu_ns > 0);
 }
 
-/// The full path of the runner, or null when it is not built.
+/// The full path of the `ztcl` program, or null when it is not built.
 fn runner(it: *tcl.Interp) !?[]const u8 {
     const v = try ev(it, "expr {[info exists ::env(ZTCL_RUNNER)] ? $::env(ZTCL_RUNNER) : [file normalize zig-out/bin/ztcl]}");
     if (!std.mem.eql(u8, try ev(it, try std.fmt.allocPrint(it.alloc(), "file exists {{{s}}}", .{v})), "1")) return null;

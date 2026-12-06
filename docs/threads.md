@@ -42,7 +42,7 @@ Each benchmark of `bench/` is as fast as `tclsh` 8.6.16 with Thread 2.8.11, or f
 
 ## The capability and the limits
 
-`Interp.allow` with `Capability.thread` turns on the commands. The runner flag is `--allow thread`. The embedder sets `Interp.thread_limits` before the call:
+`Interp.allow` with `Capability.thread` turns on the commands. The `ztcl` program flag is `--allow thread`. The embedder sets `Interp.thread_limits` before the call:
 
 | Field | Default | What it limits |
 |---|---|---|
@@ -138,7 +138,7 @@ A thread checks a stop flag at its safe points. Another thread sets the flag and
 
 ## Isolated threads
 
-[Isolated threads](isolation.md) compares the levels and the sandbox of each system, with a review list for the code of a parent. `thread::create -isolation process` runs the thread in a child process (ztcl#209). The child is the ztcl runner with one interpreter, and it talks to the parent over the protocol of `docs/dev/isolation.md`: sealed frames on a socket pair. A crash, a memory error, or a bad C package in the child ends only the child.
+[Isolated threads](isolation.md) compares the levels and the sandbox of each system, with a review list for the code of a parent. `thread::create -isolation process` runs the thread in a child process (ztcl#209). The child is the `ztcl` program with one interpreter, and it talks to the parent over the protocol of `docs/dev/isolation.md`: sealed frames on a socket pair. A crash, a memory error, or a bad C package in the child ends only the child.
 
 ```tcl
 set t [thread::create -isolation process {proc sq x {expr {$x * $x}}; thread::wait}]
@@ -146,13 +146,13 @@ puts [thread::send $t {sq 12}]   ;# 144, from another process
 ```
 
 - `thread::send`, `-async` with a variable, a send of the child to another thread, the errors with their codes, `thread::cancel`, `thread::release`, `thread::exit`, `thread::join`, `thread::names`, and `thread::errorproc` work as for a thread of the level `interp`. The values keep their kinds.
-- The child gets the capabilities, the compute limit, and the memory limit of the thread, and the JIT when the creator has it on and the sandbox allows it. The clock and the event loop of the child are those of the runner, when the creator has them.
+- The child gets the capabilities, the compute limit, and the memory limit of the thread, and the JIT when the creator has it on and the sandbox allows it. The clock and the event loop of the child are those of the `ztcl` program, when the creator has them.
 - The files of the child are the root folder of the creator. A creator in host mode (the default of the `ztcl` program) with the `file` or channels capability gets `ZTCL ISOLATION HOSTFILES` from `thread::create -isolation process`: "give the thread a root folder, or pass -files host". Give the creator a root folder (`ztcl --root DIR`), or pass `-files host` to give the child the files of the host, with the other parts of the isolation in place: the child process, its limits, and its network and process limits. `-files host` from a creator with a root folder is an error, and so is `-files host` with no `-isolation process`. `-files root` is the default.
 - A child that ends with no exit, for example a kill from outside, ends the thread: a send that waits gives `target thread died`, `thread::join` gives 1, and `thread::errorproc` gets the error.
 - At the end of the group, a child that does not stop within 2 seconds gets SIGKILL.
-- The runner starts the child (`Interp.iso_runner`, which the runner sets to itself). An embedder that is not the runner sets `iso_runner` to a ztcl runner, or gets `ZTCL ISOLATION RUNNER`.
-- On macOS the child enters a sandbox (`sandbox_init`) before its first script. Its files are the root folder of the creator, all files of the user with `-files host`, or none without the `file` capability. Its network needs the `socket` capability. It cannot start a program or reach a Mach service. The parent ends a child whose physical footprint passes its memory limit by more than 128 MiB, the margin of the runner itself.
-- On Windows the child starts in an AppContainer and a Job Object. Its files are the root folder of the creator, or none without the `file` capability. Its network needs the `socket` capability. The job allows it one process, so `exec` fails, and ends it past its memory limit plus 64 MiB for the runner.
+- The `ztcl` program starts the child (`Interp.iso_runner`, which the `ztcl` program sets to itself). An embedder that is not the `ztcl` program sets `iso_runner` to a `ztcl` program, or gets `ZTCL ISOLATION RUNNER`.
+- On macOS the child enters a sandbox (`sandbox_init`) before its first script. Its files are the root folder of the creator, all files of the user with `-files host`, or none without the `file` capability. Its network needs the `socket` capability. It cannot start a program or reach a Mach service. The parent ends a child whose physical footprint passes its memory limit by more than 128 MiB, the margin of the `ztcl` program itself.
+- On Windows the child starts in an AppContainer and a Job Object. Its files are the root folder of the creator, or none without the `file` capability. Its network needs the `socket` capability. The job allows it one process, so `exec` fails, and ends it past its memory limit plus 64 MiB for the `ztcl` program.
 - On Windows with `-files host`, the child runs with no AppContainer, because an AppContainer reaches no folder of the user. It keeps the Job Object (one process, the memory limit, a kill at the end of the group) and gets the token of the user with no privilege and with the group of the administrators for deny only. It gives up the limit of the network of the system: with the `socket` capability it reaches each address that the user can, and without it the interpreter still has no socket.
 - On Linux the parent starts the child in new user, PID, mount, IPC, UTS, and cgroup namespaces, and in a new network namespace without the `socket` capability. The mount namespace has a new root with only a new `/proc`, the root folder of the creator at its real path, the zone data with `clock`, and `/etc/hosts` and `/etc/resolv.conf` with `socket`. The child is in a cgroup v2 group of its own under the delegated cgroup of the user (`ztcl-iso/`), with `memory.max` at its memory limit plus 64 MiB, `pids.max` 32, and `cpu.max` at one CPU. Before its first script it adds Landlock rules for the same files and a seccomp filter: it cannot start a program, mount a file system, or open a socket without `socket`. A kernel or a system with no unprivileged user namespaces, no mounts in them (the AppArmor limit of Ubuntu), no delegated cgroup with the cpu, memory, and pids controllers, or no Landlock gives `ZTCL ISOLATION LEVEL` with the name of the missing feature.
 - In this version the level runs on Linux, macOS, and Windows. A thread that the child creates is not yet available in the child: it gives an error there.

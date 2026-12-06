@@ -8,13 +8,13 @@
 #    zig-out/flight-manual, or uses the checkout of -fm DIR;
 # 2. writes the JSON files of the command reference (zig-out/fm/) with
 #    tools/refdoc.tcl, for the plugin of the site;
-# 3. builds the site into OUT with the runner of zig-out/bin;
+# 3. builds the site into OUT with the `ztcl` program of zig-out/bin;
 # 4. sets the pages of the menu as one book, OUT/ztcl.pdf, with
 #    tools/docs/site-pdf.tcl.
 #
 #   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl ?-fm DIR? OUT
 #
-# Build the runner and the playground first:
+# Build the `ztcl` program and the playground first:
 # `zig build install wasm wasm-threads wasm-shell wasm-host`.
 
 # The commit of Flight Manual that builds the site. A change of the site
@@ -23,7 +23,7 @@ set pin 18b69b6b976ddd7b25a9d7bc801590241701df23
 set repo https://github.com/beetlebugorg/flight-manual
 
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
-# The runner of zig-out/bin. On Windows only ztcl.exe runs.
+# The `ztcl` program of zig-out/bin. On Windows only ztcl.exe runs.
 set runner ""
 foreach name {ztcl.exe ztcl} {
     set path [file join $root zig-out bin $name]

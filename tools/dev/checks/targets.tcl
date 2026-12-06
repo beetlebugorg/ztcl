@@ -59,7 +59,7 @@ check targets targets {
     metric targets [llength $targets]
 }
 
-# Each script of bench/size/ ends in 10 s in the ReleaseFast runner.
+# Each script of bench/size/ ends in 10 s in the ReleaseFast `ztcl` program.
 check size targets {
     set z [runner fast]
     foreach f [lsort [glob bench/size/*.tcl]] {
@@ -77,12 +77,12 @@ check size targets {
     }
 }
 
-# The runner compiles for each target of the matrix.
+# The `ztcl` program compiles for each target of the matrix.
 check check-targets targets {
     zig build check-targets
 }
 
-# The runner builds for Windows, and imports only the system DLLs.
+# The `ztcl` program builds for Windows, and imports only the system DLLs.
 check windows targets -limit 7200 {
     set d [file join [env DEV_RUN] windows]
     file delete -force $d

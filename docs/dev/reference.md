@@ -15,7 +15,7 @@ An entry starts with `== NAME`. Each other line is `key: value`. A line that sta
 | `ex` | any | `COMMAND => RESULT`, or `COMMAND` for no check. The examples of an entry run in one interpreter, in order. |
 | `err` | any | `COMMAND \| MESSAGE`: an error and its exact message. |
 | `cap` | at most one | The capability that the command needs. The page shows its examples as code. |
-| `flags` | at most one | The flags of the runner for the checks of an entry with `cap`, such as `--allow clock`. |
+| `flags` | at most one | The flags of the `ztcl` program for the checks of an entry with `cap`, such as `--allow clock`. |
 | `cost` | at most one | The compute cost when it is not one unit for the call. |
 | `names` | any | Other command names that the page covers, such as `tsv::get`. |
 | `page` | at most one | The full page of a `ztcl::` module, from `docs/`. |

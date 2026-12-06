@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# The checks of the command line of the runner: the help, the names of
+# The checks of the command line of the `ztcl` program: the help, the names of
 # tclsh, the two streams, a project, and the build of a program (area
 # core, docs/dev/dev-tool.md).
 
 namespace eval dev::check {
 
-# --help, -h, and an unknown flag of the runner and of each subcommand:
+# --help, -h, and an unknown flag of the `ztcl` program and of each subcommand:
 # the exit code and the first line.
 check help core -limit 600 {
     set z [runner]
@@ -20,8 +20,8 @@ check help core -limit 600 {
         test {usage: ztcl test ?FILE ...?}
         build {usage: ztcl build ?--target T? ?--runtime FILE? ?--allow LIST? ?--root PATH? ?--read-only A,B? ?--no-jit? ?--aot? ?--threads N ...?}
         compile {usage: ztcl compile --wasm ?--no-inline? ?--runtime FILE? ?--record FILE ...? -o OUT ?SCRIPT ...?}
-        bench {usage: ztcl bench ?runner flags? ?-run PATTERN? ?-count N? ?-time DURATION? ?-json? ?-compare OLD.json? ?FILE ...?}
-        debug {Use: ztcl debug [options] [runner options] script.tcl}
+        bench {usage: ztcl bench ?ztcl flags? ?-run PATTERN? ?-count N? ?-time DURATION? ?-json? ?-compare OLD.json? ?FILE ...?}
+        debug {Use: ztcl debug [options] [ztcl options] script.tcl}
         top {usage: ztcl top ?--once | --json? ?--ascii? PID|ADDRESS}
         code {usage: ztcl code 'SCRIPT'         run the script and print each result}
     }
@@ -84,7 +84,7 @@ puts [list [info tclversion] $argv [string trim [exec cat out.txt]] [info exists
     want "the sandbox keeps the fixed values" [dict get [prog {*}$in $z box.tcl] out] "{} ztcl 0"
 }
 
-# stdout and stderr of the runner stay apart, with each capability.
+# stdout and stderr of the `ztcl` program stay apart, with each capability.
 check stderr core {
     set z [file normalize [runner]]
     set d [tmp streams]

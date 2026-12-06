@@ -92,10 +92,10 @@ pub const Host = struct {
     /// The memory of the guest of each vm thread, in MB.
     iso_memory_mb: u32 = 256,
     /// Copies the console of each guest of a vm thread to stderr, from its
-    /// boot to its connection (the runner: ZTCL_VM_ISO_DEBUG=1).
+    /// boot to its connection (the `ztcl` program: ZTCL_VM_ISO_DEBUG=1).
     iso_debug: bool = false,
     /// Downloads `url` (HTTPS) into the open file `fd`, for `ztcl::vm
-    /// image fetch` and `update`. The runner gives one on std.http; an
+    /// image fetch` and `update`. The `ztcl` program gives one on std.http; an
     /// embedder with no network leaves it null, and fetch then gives
     /// ZTCL VM UNAVAILABLE. A file passes the checks of the signed
     /// manifest before it counts, so the hook needs no trust.
@@ -121,7 +121,7 @@ const thread_stack = 2 * 1024 * 1024;
 
 pub const FetchError = error{ Network, Status, Io, OutOfMemory, TooLarge };
 
-/// The runner gives the download of `image fetch` (`zig build -Dvm-fetch`).
+/// The `ztcl` program gives the download of `image fetch` (`zig build -Dvm-fetch`).
 pub const runner_fetch = @hasDecl(@import("build_options"), "vm_fetch") and @import("build_options").vm_fetch;
 
 /// The release of the images by default: a GitHub release that the
@@ -3101,7 +3101,7 @@ const lin = if (on_kvm) struct {
     const IsoFd = @import("isothread.zig").Fd;
 
     /// The guest of the vm threads: the bytes of its boot, a snapshot of
-    /// it at the listen of the runner (a memfd), and the machines of the
+    /// it at the listen of the `ztcl` program (a memfd), and the machines of the
     /// threads that run.
     const IsoTemplate = struct {
         kernel: []u8,
@@ -3183,7 +3183,7 @@ const lin = if (on_kvm) struct {
         const h = root.vm_host;
         iso_debug = h.iso_debug;
         if (h.iso_kernel.len == 0 or h.iso_initrd.len == 0) {
-            isoFail(null, "the embedder gives no guest of the runner (Host.iso_kernel and iso_initrd)", .{});
+            isoFail(null, "the embedder gives no guest of the `ztcl` program (Host.iso_kernel and iso_initrd)", .{});
             return null;
         }
         kvm.probe() catch |e| {
@@ -3214,7 +3214,7 @@ const lin = if (on_kvm) struct {
         return iso_why;
     }
 
-    /// Frees the machines of the vm threads that ended: the runner exits
+    /// Frees the machines of the vm threads that ended: the `ztcl` program exits
     /// at the end of its thread, and the guest stops.
     fn isoReap(t: *IsoTemplate) void {
         t.lock.lock();
@@ -3234,7 +3234,7 @@ const lin = if (on_kvm) struct {
         }
     }
 
-    /// Boots the guest of the runner to its listen, pauses it, and writes
+    /// Boots the guest of the `ztcl` program to its listen, pauses it, and writes
     /// its snapshot to a memfd. The guest stays, paused, for the thread
     /// that asked.
     fn isoBoot(t: *IsoTemplate, l: *IsoLive, made: *bool) bool {
@@ -3247,9 +3247,9 @@ const lin = if (on_kvm) struct {
             isoFail(l, "the boot of the guest failed: {s} ({s})", .{ @errorName(e), kvm.why });
             return false;
         };
-        // A probe: a connection with no prelude, which the runner closes.
+        // A probe: a connection with no prelude, which the `ztcl` program closes.
         const fd = connect(l.machine, isovm.port, 10_000) orelse {
-            isoFail(l, "the runner of the guest did not listen on vsock port {d} in 10 s (the guest is {s})", .{ isovm.port, @tagName(l.machine.getState()) });
+            isoFail(l, "the `ztcl` program of the guest did not listen on vsock port {d} in 10 s (the guest is {s})", .{ isovm.port, @tagName(l.machine.getState()) });
             return false;
         };
         sys.close(fd);
@@ -3267,9 +3267,9 @@ const lin = if (on_kvm) struct {
         return true;
     }
 
-    /// The spawn of a vm thread: a clone of the snapshot of the runner
+    /// The spawn of a vm thread: a clone of the snapshot of the `ztcl` program
     /// guest in a prepared machine (or a boot, the first time), its
-    /// start, a vsock connection to the runner, and the prelude. Gives
+    /// start, a vsock connection to the `ztcl` program, and the prelude. Gives
     /// the descriptor of the transport.
     fn isoSpawn(ctx: ?*anyopaque) ?IsoFd {
         const t: *IsoTemplate = @ptrCast(@alignCast(ctx.?));
@@ -3323,7 +3323,7 @@ const lin = if (on_kvm) struct {
         l.machine.@"resume"();
         if (restored) _ = kvm.snapshot.waitReset(l.machine, 100_000);
         const fd = connectTry(l.machine, isovm.port, 5000, 250) orelse {
-            isoFail(&l, "no connection to the runner of the guest on vsock port {d} in 5 s after its {s} (the guest is {s})", .{ isovm.port, if (restored) "restore" else "boot", @tagName(l.machine.getState()) });
+            isoFail(&l, "no connection to the `ztcl` program of the guest on vsock port {d} in 5 s after its {s} (the guest is {s})", .{ isovm.port, if (restored) "restore" else "boot", @tagName(l.machine.getState()) });
             l.machine.deinit();
             sys.close(l.console_vm);
             sys.close(l.console_host);
@@ -3334,7 +3334,7 @@ const lin = if (on_kvm) struct {
         const p = isovm.prelude(realtimeNs(), &rnd);
         const wrote = linux.write(fd, &p, p.len);
         if (wrote != p.len) {
-            isoFail(&l, "the prelude to the runner of the guest failed: {s}", .{if (linux.errno(wrote) != .SUCCESS) @tagName(linux.errno(wrote)) else "a short write"});
+            isoFail(&l, "the prelude to the `ztcl` program of the guest failed: {s}", .{if (linux.errno(wrote) != .SUCCESS) @tagName(linux.errno(wrote)) else "a short write"});
             sys.close(fd);
             l.machine.deinit();
             sys.close(l.console_vm);

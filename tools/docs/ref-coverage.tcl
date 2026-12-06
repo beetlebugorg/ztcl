@@ -68,7 +68,7 @@ proc refcov::main {argv} {
     variable SKIP
     variable SCRIPT
     if {[llength $argv] != 1} {
-        puts "usage: ztcl --allow file,channels,exec --tclsh tools/docs/ref-coverage.tcl RUNNER"
+        puts "usage: ztcl --allow file,channels,exec --tclsh tools/docs/ref-coverage.tcl ZTCL"
         return 2
     }
     set runner [file normalize [lindex $argv 0]]
@@ -86,7 +86,7 @@ proc refcov::main {argv} {
     if {$failed} {
         set code [lindex [dict get $opts -errorcode] 2]
         if {$code eq ""} { set code 1; if {$err eq ""} { set err $out } }
-        puts "FAIL: the runner exited with $code: $err"
+        puts "FAIL: the `ztcl` program exited with $code: $err"
         return 1
     }
     set entries [reference::parse]

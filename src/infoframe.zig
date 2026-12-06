@@ -7,7 +7,7 @@
 //! the newest. A proc call links the level in its frame (`Frame.lv`).
 //! `Interp.evalScriptAs` links a local level for a script, and
 //! `Interp.evalWordsAt` one for a list. Only these places, the file
-//! level of the runner, and a coroutine switch change the list, so the
+//! level of the `ztcl` program, and a coroutine switch change the list, so the
 //! bytecode and the machine code have no cost for it. A level knows
 //! only the command that started it (`site`). The command of a level is
 //! the site of the level above it, and the command of the newest level

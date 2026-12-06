@@ -13,13 +13,13 @@ command thread {
 
         Each command is a command of its own in the namespace `thread`, such as `thread::create`. There is no ensemble `thread`: this reference gives each command a page under `thread`.
 
-        The commands exist only with the capability `thread`, which only an embedder can turn on. The runner flag is `--allow thread`. With the capability on, a script is not deterministic: the order of the events of two threads depends on the system.
+        The commands exist only with the capability `thread`, which only an embedder can turn on. The `ztcl` program flag is `--allow thread`. With the capability on, a script is not deterministic: the order of the events of two threads depends on the system.
 
         A thread id has the form `tid0x` and a hex counter, such as `tid0x2`. The main thread of a group, the host interpreter, is `tid0x1`. Each thread that a script makes joins the group of its creator, with the shared variables of `tsv`, the pools of `tpool`, and the mutexes and conditions. Each thread gets the limits of the group: `max_threads`, the compute limit and the memory limit of one thread, and the totals of the group. A thread that passes a limit stops alone. [Threads](threads/) is the guide, with the limits and the levels of isolation.
 
         An error of a script of `thread::send` goes to the sender. An error that no sender gets, such as an error of the script of `thread::create`, goes to the proc of `thread::errorproc`, or to the output as `Error from thread ID` and the error info. A bad thread id gives `invalid thread handle`, and an id with no thread gives `thread "ID" does not exist`, each with `-errorcode NONE`.
 
-        Some pages run their examples with more flags of the runner: `--allow event` for `vwait`, `--allow meter` for `-meter`, and `--allow channels,file` for the commands of the channels.
+        Some pages run their examples with more flags of the `ztcl` program: `--allow event` for `vwait`, `--allow meter` for `-meter`, and `--allow channels,file` for the commands of the channels.
     }
     returns {The result of the command.}
     names {thread::attach thread::broadcast thread::cancel thread::cond thread::configure thread::create thread::detach thread::errorproc thread::eval thread::exists thread::exit thread::id thread::join thread::mutex thread::names thread::preserve thread::release thread::rwmutex thread::send thread::transfer thread::unwind thread::wait}
@@ -101,7 +101,7 @@ command thread {
             default interp
             summary {Chooses where the interpreter of the thread runs.}
             description {
-                `interp` runs the thread in this process. `process` runs it in a child process of the ztcl runner, in the sandbox of the system: a crash or a bad C package in the child ends only the child. `vm` runs it in a guest of `ztcl::vm` and needs the capability `vm`. The levels `wasm` and `vm-confidential` give `ZTCL ISOLATION LEVEL`.
+                `interp` runs the thread in this process. `process` runs it in a child process of the `ztcl` program, in the sandbox of the system: a crash or a bad C package in the child ends only the child. `vm` runs it in a guest of `ztcl::vm` and needs the capability `vm`. The levels `wasm` and `vm-confidential` give `ZTCL ISOLATION LEVEL`.
 
                 A thread of the level `process` works with `thread::send`, the errors, `thread::cancel`, `thread::release`, `thread::exit`, `thread::join`, `tsv`, and the mutexes, as a thread of the level `interp` does. Each `tsv` command and each lock of the child is a round trip to the parent. A thread that the child creates is not available in this version. [Isolated threads](threads/#isolated-threads) has the sandbox of each system.
 
@@ -125,7 +125,7 @@ command thread {
             type {one of linux, unikernel}
             default linux
             summary {Chooses the guest of a thread of the level vm.}
-            description {`linux` is a Linux guest with the runner as its first process. `unikernel` is the ztcl unikernel, which has no files, sockets, or processes. The option needs `-isolation vm`.}
+            description {`linux` is a Linux guest with the `ztcl` program as its first process. `unikernel` is the ztcl unikernel, which has no files, sockets, or processes. The option needs `-isolation vm`.}
             choice linux {A Linux guest: the default.}
             choice unikernel {The ztcl unikernel.}
             example {

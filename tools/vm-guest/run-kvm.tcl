@@ -24,7 +24,7 @@ foreach dev {/dev/kvm /dev/vhost-vsock} {
 set ztcl [file normalize $here/../../zig-out/bin/ztcl]
 set kernel [vmg::env KERNEL bzImage]
 cd $dir
-# The runner gives a script no environment, so the name of the kernel
+# The `ztcl` program gives a script no environment, so the name of the kernel
 # goes in a file.
 vmg::write kernel.name $kernel
 vmg::must $ztcl --root . --allow vm,file,channels,clock,event,socket,thread $here/test-kvm.tcl
@@ -32,7 +32,7 @@ vmg::must $ztcl --root . --allow vm,file,channels,clock,event,socket,thread $her
 vmg::must $ztcl --root . --allow vm,file,channels,clock,event,exec $here/test-kvm-exec.tcl
 # ztcl::pty spawn -isolation vm: a program on a PTY of the guest.
 vmg::must $ztcl --root . --allow vm,file,channels,clock,event,exec $here/test-kvm-pty.tcl
-# thread::create -isolation vm (ztcl#613): the guest of the runner, from
+# thread::create -isolation vm (ztcl#613): the guest of the `ztcl` program, from
 # iso.cpio of pack-iso.tcl, with the kernel of the other tests.
 set ::env(OUT) $dir
 if {[catch {exec $ztcl --allow file,channels,exec,env --tclsh $here/pack-iso.tcl > /dev/null 2>@stderr} - opts]} {exit [run::status $opts]}

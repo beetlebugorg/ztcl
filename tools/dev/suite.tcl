@@ -15,7 +15,7 @@
 # How a file runs:
 #
 # 1. The file gets a root folder with a copy of the support scripts and
-#    a `ztclsh`: the `tclsh` of the tests, which is the runner with the
+#    a `ztclsh`: the `tclsh` of the tests, which is the `ztcl` program with the
 #    options of the run.
 # 2. The run is a pipeline with a time limit of 1200 s, a compute limit,
 #    and a memory limit of 2 GiB, so a test that loops or allocates
@@ -77,7 +77,7 @@ proc dev::suite::timeLimit {} {
         exit($? >> 8)} $timeLimit
 }
 
-# The options of the runner for the tests of one root folder.
+# The options of the `ztcl` program for the tests of one root folder.
 proc dev::suite::runnerOptions {cfg root} {
     variable caps
     variable limits
@@ -107,7 +107,7 @@ proc dev::suite::prepare {cfg file} {
     set options [runnerOptions $cfg $root]
     if {$::tcl_platform(platform) eq "windows"} {
         # Windows runs no shell script as a program: `ztclsh` is a copy of
-        # the runner, with its options in a file, one word on each line
+        # the `ztcl` program, with its options in a file, one word on each line
         # (ZTCL_SUITE_ARGS of src/cli/main.zig).
         file mkdir $root.tmp
         lappend options --exec-env ZTCL_SUITE_ARGS=$root.args --exec-env TMP=$root.tmp
@@ -254,7 +254,7 @@ dev::sub suite run {
     files... ""          "test files, such as string.test"
 } {
     set serialFiles $::dev::suite::serial
-    # The runner, the options, and the folder of the tests.
+    # The `ztcl` program, the options, and the folder of the tests.
     if {$runner eq ""} {
         set runner [dev::path zig-out bin ztcl-suite]
         if {![file exists $runner]} {set runner [dev::path zig-out bin ztcl]}

@@ -1,5 +1,5 @@
 //! `ztcl env`: the settings of the host and of the build that change how
-//! the runner runs a script. A script cannot read them: `tcl_platform`
+//! the `ztcl` program runs a script. A script cannot read them: `tcl_platform`
 //! hides the host. The command is for a bug report and for tools.
 //!
 //!   ztcl env             each setting as a line `NAME=value`
@@ -7,7 +7,7 @@
 //!   ztcl env -json       one JSON object, each value a string
 //!
 //! `settings` makes the list from the build options, the target, the
-//! module table, and the facts of the runner that `main.zig` gives: the
+//! module table, and the facts of the `ztcl` program that `main.zig` gives: the
 //! Tcl release and the JIT state after `ZTCL_TCL` and `ZTCL_JIT` of the
 //! environment. `render` writes one of the three forms. The order of the
 //! settings is fixed, so two runs give the same text.
@@ -21,12 +21,12 @@ const TclVersion = @import("../interp.zig").TclVersion;
 const modules = @import("../modules.zig");
 const jit = @import("../jit.zig");
 
-/// The memory limit of the runner with no `--mem`: 2 GiB.
+/// The memory limit of the `ztcl` program with no `--mem`: 2 GiB.
 pub const default_mem: usize = 2 << 30;
 
 pub const Setting = struct { name: []const u8, value: []const u8 };
 
-/// The facts that only the runner has.
+/// The facts that only the `ztcl` program has.
 pub const Facts = struct {
     /// The Tcl release of a script with no `--tcl`.
     tcl: TclVersion = TclVersion.host_default,
@@ -55,10 +55,10 @@ pub fn settings(a: Allocator, facts: Facts) Allocator.Error![]Setting {
         .{ .name = "ZTCL_TCL", .value = facts.tcl.patchLevel() },
         .{ .name = "ZTCL_JIT", .value = if (facts.jit) "on" else "off" },
         .{ .name = "ZTCL_JIT_THRESHOLD", .value = try std.fmt.allocPrint(a, "{d}", .{defaults.threshold}) },
-        // The runner has no compute limit with no `--compute`.
+        // The `ztcl` program has no compute limit with no `--compute`.
         .{ .name = "ZTCL_COMPUTE", .value = "unlimited" },
         .{ .name = "ZTCL_MEM", .value = try std.fmt.allocPrint(a, "{d}", .{default_mem}) },
-        // The runner turns on no capability with no `--allow`.
+        // The `ztcl` program turns on no capability with no `--allow`.
         .{ .name = "ZTCL_ALLOW", .value = "" },
         .{ .name = "ZTCL_MODULES", .value = names.items },
     };

@@ -44,7 +44,7 @@ check refdoc-selftest docs {
     sh -cases [shellQuote [runner]] --allow interp,file,channels,exec --tclsh tools/refdoc.tcl selftest
 }
 
-# docs/cli.md is the page that the help texts of the runner make.
+# docs/cli.md is the page that the help texts of the `ztcl` program make.
 check cli-doc docs {
     same docs/cli.md [dict get [prog [runner] --allow file,channels,exec --tclsh tools/docs/cli-doc.tcl [runner]] out]\n
 }
@@ -55,7 +55,7 @@ check wit-doc docs {
 }
 
 # The screens of `ztcl top` in docs/images/observe are the screens that
-# the runner draws now.
+# the `ztcl` program draws now.
 check top-shots docs {
     set d [tmp shots]
     sh [shellQuote [runner]] top --shots $d

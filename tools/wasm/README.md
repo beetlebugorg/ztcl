@@ -4,7 +4,7 @@ The tools of the WebAssembly builds: the WASI runner and its tests, the pass aft
 
 ## wasi-run.tcl
 
-Runs `zig-out/bin/ztcl.wasm` under wasmtime with the arguments of `zig-out/bin/ztcl`. The file is executable, so it can be the runner of the suite under WASI. The current folder is the preopen `/`.
+Runs `zig-out/bin/ztcl.wasm` under wasmtime with the arguments of `zig-out/bin/ztcl`. The file is executable, so it can be the `ztcl` program of the suite under WASI. The current folder is the preopen `/`.
 
 ```sh
 zig build -Dtarget=wasm32-wasi

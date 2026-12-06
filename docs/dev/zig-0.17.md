@@ -29,7 +29,7 @@ A precise build scans the words of each `Interp` struct. The struct has its own 
 
 These checks ran on 2026-11-26 on an x86_64 Linux machine with 8 cores. Each one compares the branch with main built by Zig 0.16.0 on the same machine. The suite and `tools/jit/jit-diff.tcl` ran on main cc53538 (before a later rebase), and the bench scripts ran on main e96fc66.
 
-- `zig build test` passes in Debug and ReleaseSafe with `-Djit=false`, with the JIT, and with `-Dgc-precise=true`. The runner builds for `aarch64-macos`, `x86_64-macos`, and `x86_64-windows`. `aarch64-windows` fails to link `jit-probe` with an undefined `__clear_cache`, and Zig 0.16.0 fails the same way.
+- `zig build test` passes in Debug and ReleaseSafe with `-Djit=false`, with the JIT, and with `-Dgc-precise=true`. The `ztcl` program builds for `aarch64-macos`, `x86_64-macos`, and `x86_64-windows`. `aarch64-windows` fails to link `jit-probe` with an undefined `__clear_cache`, and Zig 0.16.0 fails the same way.
 - `tools/suite.sh -a`: 35,679 passes with 0.17.0 and with 0.16.0, and each file has the same pass count.
 - `tools/jit/jit-diff.tcl`: 182 runs compared, 0 differ.
 - `zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-smoke.tcl`, `tests/web/wasm-web.mjs`, and `tests/web/wasm-bundle.mjs` pass. `node npm/test/run.mjs node browser cdn` passes in Chromium.
@@ -47,4 +47,4 @@ These checks ran on 2026-11-26 on an x86_64 Linux machine with 8 cores. Each one
 | `strbuild.tcl` | 21.2 | 22.3 | 0.950 |
 | `sum.tcl` | 18.6 | 19.7 | 0.941 |
 
-The `thread_*.tcl` scripts need the `thread` capability, and the plain runner stops them with "can't find package Thread" on both versions. For `readloop.tcl` with 2,000,000 passes, `perf stat -e instructions:u` gives 1,488,968,040 instructions with 0.17.0 and 1,493,346,007 with 0.16.0, and 6 percent more cycles with 0.17.0. The instruction count is equal, so the difference is in the placement of the machine code of `vm.exec`.
+The `thread_*.tcl` scripts need the `thread` capability, and the plain `ztcl` program stops them with "can't find package Thread" on both versions. For `readloop.tcl` with 2,000,000 passes, `perf stat -e instructions:u` gives 1,488,968,040 instructions with 0.17.0 and 1,493,346,007 with 0.16.0, and 6 percent more cycles with 0.17.0. The instruction count is equal, so the difference is in the placement of the machine code of `vm.exec`.

@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# Tests the interactive shell of the runner in a pseudo-terminal.
+# Tests the interactive shell of the `ztcl` program in a pseudo-terminal.
 #
 #   zig-out/bin/ztcl --allow exec,channels,file,clock,env,event --tclsh tools/test/shell-pty.tcl [runner]
 #
-# The default runner is zig-out/bin/ztcl. Each case starts the runner in a
+# The default `ztcl` program is zig-out/bin/ztcl. Each case starts the `ztcl` program in a
 # new pseudo-terminal with TERM=xterm, HOME in a new folder, and no file,
-# so the runner starts the shell. The case sends keys, reads the screen
+# so the `ztcl` program starts the shell. The case sends keys, reads the screen
 # bytes, and checks the text with the escape sequences removed. A case
 # that runs two sessions checks that the history file is shared. The exit
 # code is 1 when a case fails. Unix only.

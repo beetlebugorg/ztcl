@@ -69,7 +69,7 @@ The start of the output:
 ```text
 # The ztcl program
 
-This page has each form of the command line of `ztcl`: the subcommands, and each flag of the runner. ...
+This page has each form of the command line of `ztcl`: the subcommands, and each flag of the `ztcl` program. ...
 ```
 
 ## wit-doc.tcl

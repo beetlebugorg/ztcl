@@ -16,7 +16,7 @@
 
 The workflow builds `ztcl` for Linux (x86_64, aarch64), macOS (x86_64, aarch64), and Windows (x86_64), and the WebAssembly library. It publishes the archives and `SHA256SUMS`, then writes `Formula/ztcl.rb` in `beetlebugorg/homebrew-tap`.
 
-The jobs run at the same time: the tests, one job for each target of the runner, one for each kit of libztcl, and one for the wasm library. A check of the Linux runner reads its archive: a script, `ztcl compile --wasm`, `ztcl build --aot`, and `ztcl::vm image fetch`. The job Release needs each of them, so a failure in one stops the release. It also checks that it has the 9 archives.
+The jobs run at the same time: the tests, one job for each target of the `ztcl` program, one for each kit of libztcl, and one for the wasm library. A check of the Linux `ztcl` program reads its archive: a script, `ztcl compile --wasm`, `ztcl build --aot`, and `ztcl::vm image fetch`. The job Release needs each of them, so a failure in one stops the release. It also checks that it has the 9 archives.
 
 A dry run builds and checks each archive with no publish: no release, no tap, no bucket, and no manifests. Start it by hand with the tag of a release:
 

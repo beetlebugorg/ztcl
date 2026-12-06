@@ -1,4 +1,4 @@
-# Two threads run tsv::incr at the same time. A runner built with
+# Two threads run tsv::incr at the same time. A `ztcl` program built with
 # -Dtsan-plant=true adds 1 to one global word in each tsv::incr with no
 # lock, so ThreadSanitizer reports a race in tsv.opIncr.
 # SPDX-License-Identifier: BSD-2-Clause

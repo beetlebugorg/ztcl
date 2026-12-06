@@ -34,7 +34,7 @@ check suite-9.1-jit suite -uses suite-runner -limit 7200 {
     suite {-tag core-9-1-0 -jit} docs/dev/suite-counts-9.tsv 1
 }
 
-# The 37 core files of 8.6 in a runner with no JIT: at least 19,241 pass.
+# The 37 core files of 8.6 in a `ztcl` program with no JIT: at least 19,241 pass.
 check suite-nojit suite -uses suite-runner {
     set total [suite {-nojit} "" 0]
     expect $total >= 19241 "the pass count with no JIT dropped"

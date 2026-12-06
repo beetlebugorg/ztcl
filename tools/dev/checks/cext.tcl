@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# The checks of the area cext: the C packages of Tcl in the runner and in
+# The checks of the area cext: the C packages of Tcl in the `ztcl` program and in
 # wasm, the kit of libztcl, and the wasm engine with the spec tests
 # (docs/dev/dev-tool.md). The check of the C packages in wasm builds
 # zig-out/lib/ztcl-host.wasm with C packages, so it is the last check.

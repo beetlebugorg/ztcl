@@ -9,7 +9,7 @@ command ztcl::code {
     setup {
         package require ztcl::code
         # A folder with three files. It is in the folder of the example,
-        # which the runner deletes. That folder is in zig-out/, which git
+        # which the `ztcl` program deletes. That folder is in zig-out/, which git
         # ignores, so the folder is a git tree of its own; with no git, the
         # tools walk the folder, with the same files.
         set dir [file join [pwd] code-ref]

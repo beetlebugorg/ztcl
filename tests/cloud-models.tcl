@@ -8,7 +8,7 @@
 #
 #   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/cloud-models.tcl
 #
-# The environment variable ZTCL sets the runner of the tool.
+# The environment variable ZTCL sets the `ztcl` program of the tool.
 #
 # The test is offline: it reads only the fixture and its own temporary
 # files.

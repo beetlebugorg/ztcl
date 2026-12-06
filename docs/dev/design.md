@@ -41,7 +41,7 @@ ztcl uses the Zig standard library and libghostty-vt (the module `ztcl::vt`, [re
 | `hello.zig` | The test modules `ztcl::hello` and `ztcl::hellonet`. |
 | `child.zig` | The optional `interp` command. |
 | `thread.zig` | The core of threads: the group, the workers, the messages and their neutral form, the group allocator and its totals, the count limit of each isolation level, the waits, and the stop flag. |
-| `limitflags.zig` | The limit flags of threads and their help lines, for the runner, `ztk`, and each other program that embeds ztcl (ztcl#1269). A count limit has a high default for each level, and the heap of all threads has `total_mem`, so a script that makes threads in a loop gets an error and the host keeps running (ztcl#1270). |
+| `limitflags.zig` | The limit flags of threads and their help lines, for the `ztcl` program, `ztk`, and each other program that embeds ztcl (ztcl#1269). A count limit has a high default for each level, and the heap of all threads has `total_mem`, so a script that makes threads in a loop gets an error and the host keeps running (ztcl#1270). |
 | `threadcmd.zig` | The `thread::*` commands of the capability `thread`. |
 | `tsv.zig` | The shared variables of `tsv::*`. |
 | `tsync.zig` | `thread::mutex`, `thread::rwmutex`, `thread::cond`, and `thread::eval`. |
@@ -59,7 +59,7 @@ ztcl uses the Zig standard library and libghostty-vt (the module `ztcl::vt`, [re
 | `jit/helpers.zig` | The helper table: one C-callable wrapper for each instruction function of `vm.zig`. |
 | `jit/abi.zig`, `jit/tier1.zig`, `jit/tier1_x64.zig` | The registers, the driver, and the templates of tier 1. |
 | `jit/tests.zig` | The tests of the JIT. |
-| `main.zig` | The runner. |
+| `main.zig` | The `ztcl` program. |
 | `tests.zig` | The tests of the language and the commands. |
 | `wasm.zig` | The WebAssembly interface. |
 | `cext/cext.zig` | The capability `cext` of `-Dcext`: the shadow `Tcl_Interp` of C packages, `load`, and the call into C. |

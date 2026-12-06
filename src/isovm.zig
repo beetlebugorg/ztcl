@@ -1,9 +1,9 @@
 //! The guest side of `thread::create -isolation vm` (ztcl#468): the
-//! `ztcl` runner as the first process of a guest of `ztcl::vm`, started
+//! `ztcl` program as the first process of a guest of `ztcl::vm`, started
 //! by the kernel with `rdinit=/sbin/ztcl -- --iso-vsock PORT`. There is
 //! no shell and no other process.
 //!
-//! The runner listens on vsock port PORT. The host connects and sends a
+//! The `ztcl` program listens on vsock port PORT. The host connects and sends a
 //! prelude of 48 bytes: the magic `ZTISOVM1`, the time of the host in ns
 //! since 1970 (u64, little-endian), and 32 random bytes of the host. The
 //! runner sets the clock of the guest and adds the bytes to the random
@@ -11,9 +11,9 @@
 //! of one snapshot differ. Then the connection is the transport of an
 //! isolated thread (`isothread.childMain`), with the frames of
 //! `isoproto.zig`. A connection that closes before its prelude is a
-//! probe of the host and the runner waits for the next one.
+//! probe of the host and the `ztcl` program waits for the next one.
 //!
-//! At the end of the thread the runner exits, and the kernel of the guest
+//! At the end of the thread the `ztcl` program exits, and the kernel of the guest
 //! then stops the guest (`panic=-1` and `reboot=k` of the KVM monitor).
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -78,7 +78,7 @@ fn apply(p: *const [prelude_len]u8) void {
 /// on vsock port `listen_port`. Gives the exit status of the thread.
 pub fn guestMain(a: std.mem.Allocator, listen_port: u32, hosts: isothread.Hosts) u8 {
     if (comptime !supported) return 2;
-    // As the first process, the runner has no /dev: devtmpfs gives it
+    // As the first process, the `ztcl` program has no /dev: devtmpfs gives it
     // /dev/urandom.
     if (linux.getpid() == 1) _ = linux.mount("dev", "/dev", "devtmpfs", 0, 0);
     const s = ok(linux.socket(AF_VSOCK, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0)) orelse return 2;

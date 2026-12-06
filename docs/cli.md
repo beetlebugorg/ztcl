@@ -76,7 +76,7 @@ The collector and the JIT:
   --jit-stress-alloc N  the number of the allocation of the compiler that fails first, for its tests
 
 A script can request capabilities and a root folder in lines "#: allow NAME ..." and
-"#: root DIR" before its first command: the runner then reads the answer of the user.
+"#: root DIR" before its first command: `ztcl` then reads the answer of the user.
 
   --help, -h            print this text
   --version             print the version
@@ -89,9 +89,9 @@ Docs: https://beetlebug.org/ztcl/
 Run a script with probes, a debugger, or the MCP tools of an agent. See [Debugging](debugging.md).
 
 ```text
-Use: ztcl debug [options] [runner options] script.tcl
-     ztcl debug --mcp [runner options]
-     ztcl debug --dap [runner options] [script.tcl]
+Use: ztcl debug [options] [ztcl options] script.tcl
+     ztcl debug --mcp [ztcl options]
+     ztcl debug --dap [ztcl options] [script.tcl]
 
 Runs the script with probes and writes a report: the status, the
 error with the stack and the locals, the probes, and the records.
@@ -175,7 +175,7 @@ A change prints FILE:A-B +ADDED -REMOVED. A command error stops the script.
 Run the bench procs of `*_bench.tcl` files.
 
 ```text
-usage: ztcl bench ?runner flags? ?-run PATTERN? ?-count N? ?-time DURATION? ?-json? ?-compare OLD.json? ?FILE ...?
+usage: ztcl bench ?ztcl flags? ?-run PATTERN? ?-count N? ?-time DURATION? ?-json? ?-compare OLD.json? ?FILE ...?
 ```
 
 ## ztcl top

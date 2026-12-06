@@ -1,6 +1,6 @@
 # MCP tools
 
-`ztcl debug --mcp` serves five tools on stdin and stdout, one JSON-RPC message on each line. The runner options after `--mcp` set the capabilities and the limits of each run. An agent with a JSON file of MCP servers gets the tools with this entry:
+`ztcl debug --mcp` serves five tools on stdin and stdout, one JSON-RPC message on each line. The options of `ztcl` after `--mcp` set the capabilities and the limits of each run. An agent with a JSON file of MCP servers gets the tools with this entry:
 
 ```json
 {"mcpServers": {"ztcl": {"command": "ztcl", "args": ["debug", "--mcp"]}}}

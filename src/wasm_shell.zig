@@ -1,4 +1,4 @@
-//! The shell of the runner in ztcl-shell.wasm: the line editor of
+//! The shell of the `ztcl` program in ztcl-shell.wasm: the line editor of
 //! `src/shell/shell.zig` on a terminal of `ztcl::vt`.
 //!
 //! The page gives the bytes of each key to `ztcl_shell_feed`. The shell

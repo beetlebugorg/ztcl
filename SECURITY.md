@@ -12,7 +12,7 @@ In short:
 
 ## The trust boundary
 
-The embedder is the program that creates the interpreter: the `ztcl` runner, a Zig program, a C program on libztcl, or a web page. The embedder is trusted. These are not trusted:
+The embedder is the program that creates the interpreter: the `ztcl` program, a Zig program, a C program on libztcl, or a web page. The embedder is trusted. These are not trusted:
 
 - A script.
 - A WebAssembly module that a script runs with `ztcl::wasm`.
@@ -30,11 +30,11 @@ With no capability on, a script can never do these things:
 
 The only output of a script is `puts`, and it goes to a callback of the embedder. With no capability on, the output depends only on the script, its inputs, and the noise seed.
 
-The embedder turns on each capability by name: `--allow NAME,NAME` in the runner, or `Interp.allow` in Zig. The embedder also sets the limits.
+The embedder turns on each capability by name: `--allow NAME,NAME` in the `ztcl` program, or `Interp.allow` in Zig. The embedder also sets the limits.
 
 ## Capabilities
 
-Each capability is off in a new interpreter, in the library, in the WebAssembly build, and in the `ztcl` runner. A child interpreter never has more capabilities than its parent. The names are the names of `--allow` and of `Interp.Capability` (`src/interp.zig`). The docs build checks that this table has each name of that enum.
+Each capability is off in a new interpreter, in the library, in the WebAssembly build, and in the `ztcl` program. A child interpreter never has more capabilities than its parent. The names are the names of `--allow` and of `Interp.Capability` (`src/interp.zig`). The docs build checks that this table has each name of that enum.
 
 | Capability | What it adds | Default |
 |---|---|---|
@@ -87,8 +87,8 @@ These unit tests prove that the commands are absent by default:
 
 | Limit | What it bounds | Default |
 |---|---|---|
-| The compute limit | The CPU work of a script, in compute units. At the limit, the script stops, and `catch` cannot catch the error. | No limit in the library and in the runner. Runner: `--compute N`. Zig: `Interp.compute_limit`. |
-| The memory limit | The heap of an interpreter and its children. The heap never goes above twice the limit. | No limit in the library. 2 GiB in the runner. Runner: `--mem BYTES`. Zig: `Interp.mem_limit`. |
+| The compute limit | The CPU work of a script, in compute units. At the limit, the script stops, and `catch` cannot catch the error. | No limit in the library and in the `ztcl` program. `ztcl`: `--compute N`. Zig: `Interp.compute_limit`. |
+| The memory limit | The heap of an interpreter and its children. The heap never goes above twice the limit. | No limit in the library. 2 GiB in the `ztcl` program. `ztcl`: `--mem BYTES`. Zig: `Interp.mem_limit`. |
 | Nesting | 600 levels of calls and 2,000 levels of nested scripts. | Zig: `Interp.max_depth` and `Interp.max_nest`. |
 | The native stack | 5 MiB of native stack for nested scripts, so that a deep script stops with an error before the stack ends. | Zig: `Interp.max_native`. |
 | Threads | 8 threads, 256 MiB for each thread, and 1 GiB for the group. | [Threads](docs/threads.md#the-capability-and-the-limits) |
@@ -120,7 +120,7 @@ At each level, a script that a thread sends to the parent runs in the parent wit
 ## Known limits
 
 - **`exec` is not sandboxed.** A process from `exec` runs outside the root folder and outside each limit, with the full power of the user. Turn it on only for scripts that you trust as much as the user account. `launch` and `cext` also run code outside the sandbox. See [the rules of `exec`](#the-rules-of-exec).
-- **Host mode reaches the real paths.** The `ztcl` runner uses the real paths of the host for `file` and the channels, as tclsh does, with symlinks followed. `--root DIR` keeps them inside one folder. An embedder gets a root folder unless it turns on host mode with `fsroot.setHost`.
+- **Host mode reaches the real paths.** The `ztcl` program uses the real paths of the host for `file` and the channels, as tclsh does, with symlinks followed. `--root DIR` keeps them inside one folder. An embedder gets a root folder unless it turns on host mode with `fsroot.setHost`.
 - **A wait uses no compute units.** The compute limit counts work. A wait for a program of `exec`, for a guest of `ztcl::vm exec`, for a read on a channel or a socket, or in `vwait` uses no compute units, so the compute limit does not end it. Use `--exec-timeout MS`, the `-timeout` of `ztcl::vm exec`, or a cancel from the embedder (`interp cancel`, `Interp.cancelEval`).
 - **The JIT is on by default.** The JIT compiles bytecode that a script shapes into machine code, so it adds attack surface. It is on when the build and the system have it. `--no-jit`, `Interp.disableJit`, or a build with `-Djit=false` turns it off. `ztcl::wasm` also compiles a module to machine code on x86-64 Linux and macOS, and `ztcl::wasm jit 0` turns that off.
 - **A thread with no safe point delays a stop.** A stop or a cancel from another thread sets a flag that the target reads at its next safe point. Set a compute limit for each thread of an untrusted script.

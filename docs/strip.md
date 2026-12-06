@@ -135,7 +135,7 @@ The runtime of the strip mode is the build step `app-runtime`:
 zig build app-runtime -Dapp-target=aarch64-linux -Ddrop=regexp,oo --prefix out
 ```
 
-It is ReleaseSmall and stripped, as the runtimes of `zig build runtimes`, and it runs only the payload of `ztcl build`: it has no shell and no tools. `-Ddrop` works on each build of ztcl, so `zig build -Ddrop=oo` builds a runner with no TclOO.
+It is ReleaseSmall and stripped, as the runtimes of `zig build runtimes`, and it runs only the payload of `ztcl build`: it has no shell and no tools. `-Ddrop` works on each build of ztcl, so `zig build -Ddrop=oo` builds a `ztcl` program with no TclOO.
 
 ## WebAssembly
 

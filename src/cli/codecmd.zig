@@ -1,5 +1,5 @@
 //! `ztcl code`: runs the tools of the module `ztcl::code` with short
-//! output, for a coding agent that calls the runner from a shell.
+//! output, for a coding agent that calls the `ztcl` program from a shell.
 //!
 //!   ztcl code 'SCRIPT'       runs the script and prints each result
 //!   ztcl code CMD ARG ...    runs one command with the words as they are
@@ -11,7 +11,7 @@
 //!
 //! `main.zig` turns on `file`, channels, `exec`, `clock`, `socket`, and `env`
 //! with the files of the host, and gives each program of `exec` the
-//! environment of the runner. The network policy of `socket` allows
+//! environment of the `ztcl` program. The network policy of `socket` allows
 //! the loopback addresses and the host and port of `ZTCL_CODE_LLM`, the
 //! model server of `digest`. A script runs one
 //! command at a time through `ztcl::code::script`, which prints the
@@ -88,7 +88,7 @@ pub fn run(it: *tcl.Interp, out: *Io.Writer, in: *Io.Reader, words: []const []co
             }
         }
         try it.setVar("ztcl_code_env", try tcl.value.wrapList(a, pairs.items));
-        // The MCP server of the harness is this runner: `ztcl debug --mcp`.
+        // The MCP server of the harness is this `ztcl` program: `ztcl debug --mcp`.
         try it.setVar("ztcl_code_exe", .{ .str = it.iso_runner orelse "" });
         const r = it.eval(
             \\array set ::env $ztcl_code_env

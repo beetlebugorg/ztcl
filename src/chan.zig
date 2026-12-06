@@ -981,7 +981,7 @@ pub fn adopt(it: *Interp, prefix: []const u8, fd: i32, readable: bool, writable:
 }
 
 /// Makes `stdin`, `stdout`, and `stderr` channels on the descriptors 0,
-/// 1, and 2 of the process. A runner that acts as `tclsh` calls it.
+/// 1, and 2 of the process. A `ztcl` program that acts as `tclsh` calls it.
 /// Without this call the three names are not channels, and `puts`
 /// writes to the callback of the embedder.
 pub fn useStdio(it: *Interp) Error!void {

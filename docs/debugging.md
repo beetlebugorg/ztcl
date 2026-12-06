@@ -22,7 +22,7 @@ The lesson [Debug a script](learn/91-debug-a-script.md) finds two bugs with a pr
 - `ztcl debug --mcp` gives the same tools to an agent over the Model Context Protocol.
 - `ztcl debug --dap` is a debugger for an editor: breakpoints, steps, the stack, the locals, watches, and hot reload.
 - `ztcl::disasm` shows the bytecode of a proc or a script under the source line of each command ([module page](modules/disasm.md)).
-- `--report` and `--time` of the runner give the compute units, the memory, and the run time of a script.
+- `--report` and `--time` of the `ztcl` program give the compute units, the memory, and the run time of a script.
 - `ztcl top` shows the interpreters and the threads of a program that runs with `--observe`: their state, compute units, and memory ([Observe a running program](observe.md)).
 - `ztcl code` has tools with short output for an agent that works on a source tree: search, read, edit, and run ([module page](modules/code.md)).
 

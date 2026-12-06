@@ -4,7 +4,7 @@
 # (src/jit/aot.zig, docs/dev/aot-tasks/ task 05) on each script of
 # tests/jit/:
 #
-# 1. With --jit-aot-check, the runner makes the code of each function of
+# 1. With --jit-aot-check, the `ztcl` program makes the code of each function of
 #    tier 1 again with the AOT target, which needs no executable memory,
 #    and compares the bytes with the bytes of the JIT. It runs with tier 2
 #    on and off, because tier 2 adds counters to the code of tier 1.

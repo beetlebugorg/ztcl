@@ -7,7 +7,7 @@ set t [thread::create -isolation vm -guest unikernel {thread::wait}]
 thread::send $t {expr {6 * 7}}       ;# 42, computed in the guest
 ```
 
-`-guest linux`, the default, is the Linux guest of ztcl#468 with the runner as its first process (`docs/dev/vm-turbo.md`). Both need the capability `vm`.
+`-guest linux`, the default, is the Linux guest of ztcl#468 with the `ztcl` program as its first process (`docs/dev/vm-turbo.md`). Both need the capability `vm`.
 
 ## ztcl is the kernel
 
@@ -34,7 +34,7 @@ The sources are the virtio 1.2 specification of OASIS (4.2 virtio-mmio, 2.7 the 
 
 ## The build
 
-`zig build unikernel` writes `zig-out/bin/ztcl-unikernel`, an ELF image for x86-64 with no OS (`src/unikernel.zig`, `src/uk/`). It has the core of the interpreter, the JIT, the capability `thread`, and no modules. The image is built for the CPU of the runner, so the code in the guest is the code of the host. The runner looks for the image next to itself. The default build does not build it.
+`zig build unikernel` writes `zig-out/bin/ztcl-unikernel`, an ELF image for x86-64 with no OS (`src/unikernel.zig`, `src/uk/`). It has the core of the interpreter, the JIT, the capability `thread`, and no modules. The image is built for the CPU of the `ztcl` program, so the code in the guest is the code of the host. The `ztcl` program looks for the image next to itself. The default build does not build it.
 
 - `src/uk/link.ld`: the image at 2 MiB of guest physical memory.
 - `src/unikernel.zig`: `_start` turns on SSE, and AVX and AVX-512 through XCR0 when the CPU has XSAVE, moves to the 8 MiB stack of the image, and calls `uk.start`.

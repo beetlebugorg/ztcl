@@ -18,7 +18,7 @@ dev::sub suite table {
 } {
     -out  "" "the file to write (default: the output)"
     full  "" "the log of the run with the suite runner"
-    plain "" "the log of the run with the default runner"
+    plain "" "the log of the run with the default `ztcl` program"
 } {
     set text [dev::pages::table $full $plain]
     if {$out eq ""} {puts -nonewline $text} else {dev::write $out $text}

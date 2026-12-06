@@ -77,7 +77,7 @@ Gives the process id of the program. In a `process` thread on Linux, the id is t
 ztcl::pty tty raw|restore|size
 ```
 
-Acts on the terminal of the program that runs the interpreter, such as the `ztcl` runner, for a full-screen program in Tcl. `raw` turns off the echo, the line input, and the keys of signals, so each key comes as its bytes. `restore` puts back the mode from before the first `raw`. `size` gives `{COLS ROWS}`. On Windows, `raw` also turns on the virtual terminal input and output of the console. `ztcl code claude` uses it.
+Acts on the terminal of the program that runs the interpreter, such as the `ztcl` program, for a full-screen program in Tcl. `raw` turns off the echo, the line input, and the keys of signals, so each key comes as its bytes. `restore` puts back the mode from before the first `raw`. `size` gives `{COLS ROWS}`. On Windows, `raw` also turns on the virtual terminal input and output of the console. `ztcl code claude` uses it.
 
 ### close
 

@@ -15,7 +15,7 @@
 #! the script checks the watch each 250 ms.
 #!
 #! Without --tclsh, the script has no argv. With --tclsh and the
-#! capability channels, the runner reads the script below the root
+#! capability channels, the `ztcl` program reads the script below the root
 #! folder. So the capabilities pick the mode, and the script has no
 #! arguments.
 
@@ -83,7 +83,7 @@ if {[pwd] ne "/"} {
 }
 
 sort_all
-# The default runner has no exit command: return ends the script.
+# The default `ztcl` program has no exit command: return ends the script.
 if {[info commands vwait] eq ""} { return }
 
 set w [ztcl::watch add /]

@@ -1,6 +1,6 @@
 //! A fixed host of the device APIs (`device.zig`): `ztcl::device`,
 //! `ztcl::location`, `ztcl::motion`, and `ztcl::audio` give the same answers in each
-//! run, with no phone. The runner turns it on with `--fake-device`, so
+//! run, with no phone. The `ztcl` program turns it on with `--fake-device`, so
 //! the examples of the docs run in the doc tests, and an embedder can
 //! give it to its own tests.
 //!

@@ -13,7 +13,7 @@
 #
 # A grammar makes each script from a seed, so a run repeats. The random
 # numbers come from a generator in this file (a 48-bit linear congruential
-# generator), so the scripts are the same in each runner. A script has
+# generator), so the scripts are the same in each `ztcl` program. A script has
 # CASES cases. Each case is one command with a compiled form or a fast
 # path (lassign, lmap, foreach, lindex, lset, lappend, lrange, linsert,
 # lreplace, lsort, lsearch, dict, string, expr, incr, append, set, if,
@@ -33,7 +33,7 @@
 #
 # Laws of the manual pages are cases too (method 5 of
 # docs/dev/fast-path-proofs.md): each sets r to 1 when its law holds,
-# with nested commands in its list word. With a runner that has
+# with nested commands in its list word. With a `ztcl` program that has
 # --no-inline (#1249), the plain path of the bytecode is a fourth mode.
 #
 # When tclsh has the package Thread (--thread auto, the default), the
@@ -42,12 +42,12 @@
 # return, and to the own thread), or run their whole body in it. The
 # runner gets --allow thread,event.
 #
-# The script runs in tclsh (the reference) and in the runner in three
+# The script runs in tclsh (the reference) and in the `ztcl` program in three
 # modes: --no-jit, --jit-threshold 0, and the default threshold. --aot
-# adds a program of `ztcl build --aot` (the runner must be a build of
+# adds a program of `ztcl build --aot` (the `ztcl` program must be a build of
 # `zig build -Daot-region`). The stdout and the exit code of each mode
 # must equal those of tclsh, and the compute units and the memory count
-# of `--report` must be equal in each mode of the runner (rule 10).
+# of `--report` must be equal in each mode of the `ztcl` program (rule 10).
 #
 # Each case that differs is run alone, and the reducer makes it smaller:
 # it tries the top level, foreach, no trace, no share, no catch, fewer
@@ -495,7 +495,7 @@ proc writeFile {path text} {
 proc runnerInit {} {
     global A modes work
     set modes [list {no-jit --no-jit} {jit0 {--jit-threshold 0}} {jit {}}]
-    # The plain path of method 1 (#1249), when the runner has it.
+    # The plain path of method 1 (#1249), when the `ztcl` program has it.
     set probe [file join $work probe.tcl]
     writeFile $probe "puts ok\n"
     lassign [run [list [dict get $A runner] --no-inline $probe]] code out
@@ -777,7 +777,7 @@ for {set i 0} {$i < [llength $argv]} {incr i} {
         default usage
     }
 }
-if {[dict get $A runner] eq ""} usage
+if {[dict get $A `ztcl` program] eq ""} usage
 set work [file join [expr {[info exists ::env(TMPDIR)] ? $::env(TMPDIR) : "/tmp"}] diff-tclsh-[pid]]
 file mkdir $work
 foreach t {timeout gtimeout} {

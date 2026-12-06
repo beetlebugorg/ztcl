@@ -5,7 +5,7 @@
 #   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/jit-diff.tcl [--stress] [-t] [-r runner] [-x extra-flags] [script ...]
 #
 # For each script of tests/jit/, tests/mem/, and bench/, the tool runs
-# the runner with `--report --gc off` in three modes:
+# the `ztcl` program with `--report --gc off` in three modes:
 #
 #   1. --no-jit (the reference)
 #   2. --jit-threshold 0 --no-jit-tier2
@@ -73,7 +73,7 @@ proc envList {name} {
 if {$stress} {
     set jitModes {}
     # JIT_STRESS_BITS adds stress values, for example "32 63" for the
-    # guard schedule of tier 2 when the runner has it.
+    # guard schedule of tier 2 when the `ztcl` program has it.
     foreach n [concat 1 2 4 8 16 31 [envList JIT_STRESS_BITS]] {
         foreach m [lrange $modes 1 end] {lappend jitModes [concat $m --jit-stress $n]}
     }

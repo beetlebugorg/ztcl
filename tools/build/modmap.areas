@@ -208,7 +208,7 @@ src/dap.zig debug
 src/probe.zig debug
 src/tape.zig debug
 
-# cli: the runner and `ztcl build` and `ztcl compile`.
+# cli: the `ztcl` program and `ztcl build` and `ztcl compile`.
 src/cli/ cli
 
 # registry: the table of built-in modules.

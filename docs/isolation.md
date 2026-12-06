@@ -13,7 +13,7 @@ The script of the thread is the same at each level. `thread::send`, `tsv`, the m
 
 - `interp`, the default: the thread has an interpreter of its own in the same process. It shares no interpreter data, but a crash or a bad C package ends the whole process. Each target with threads has it.
 - `process`: the thread runs in a child process, in the sandbox of the system. A crash, a memory error, or a bad C package ends only the child. Linux, macOS, and Windows have it.
-- `vm`: the thread runs in a guest of `ztcl::vm` with its own Linux kernel, on Linux with KVM in this version. The guest has one program, the ztcl runner (`tools/vm-guest/pack-iso.tcl` makes its initramfs), and no files, sockets, or programs of the host: the thread gets the capabilities of its creator less `file`, `channels`, `socket`, `exec`, `env`, `sqlite`, `launch`, `registry`, `keychain`, `defaults`, `notify`, and `vm`. The creator needs the capability `vm`, and the embedder gives the kernel and the initramfs of the guest (`Host.iso_kernel` and `iso_initrd`; the `ztcl` runner reads `ZTCL_VM_ISO_KERNEL` and `ZTCL_VM_ISO_INITRD`). The first `vm` thread boots the guest and takes a snapshot of it; each later one is a clone of that snapshot (see [`ztcl::vm`](modules/vm.md#snapshots)).
+- `vm`: the thread runs in a guest of `ztcl::vm` with its own Linux kernel, on Linux with KVM in this version. The guest has one program, the `ztcl` program (`tools/vm-guest/pack-iso.tcl` makes its initramfs), and no files, sockets, or programs of the host: the thread gets the capabilities of its creator less `file`, `channels`, `socket`, `exec`, `env`, `sqlite`, `launch`, `registry`, `keychain`, `defaults`, `notify`, and `vm`. The creator needs the capability `vm`, and the embedder gives the kernel and the initramfs of the guest (`Host.iso_kernel` and `iso_initrd`; the `ztcl` program reads `ZTCL_VM_ISO_KERNEL` and `ZTCL_VM_ISO_INITRD`). The first `vm` thread boots the guest and takes a snapshot of it; each later one is a clone of that snapshot (see [`ztcl::vm`](modules/vm.md#snapshots)).
 - `wasm` (another instance of the wasm engine) and `vm-confidential` are planned. They give `ZTCL ISOLATION LEVEL` in this version.
 
 Use `process` for code that you did not read, such as the code of an agent or a C package from another project, and for work that can crash. Each message to a `process` thread costs a round trip between two processes, so keep the messages large and few.
@@ -31,7 +31,7 @@ The child gets the capabilities, the compute limit, and the memory limit of the 
 | Memory | `memory.max` at the memory limit plus 64 MiB | The parent ends a child past its memory limit plus 128 MiB | The job ends a child past its memory limit plus 64 MiB |
 | Other | `pids.max` 32, `cpu.max` one CPU | | |
 
-The margin over the memory limit is for the runner of the child. A child that does not stop within 2 seconds at the end of the group gets a kill.
+The margin over the memory limit is for the `ztcl` program of the child. A child that does not stop within 2 seconds at the end of the group gets a kill.
 
 On Linux the level needs unprivileged user namespaces, mounts in them, a delegated cgroup v2 with the `cpu`, `memory`, and `pids` controllers, and Landlock. A system with no such feature gives `ZTCL ISOLATION LEVEL` with the name of the feature. Ubuntu limits user namespaces with AppArmor by default.
 
@@ -114,7 +114,7 @@ A channel that stays gives an error, and the channel stays open in the sender. A
 ## Limits of this version
 
 - A `process` thread cannot create a thread: `thread::create` in the child gives `too many threads at the level interp: the limit is 0 (flag --threads)` with the code `THREAD LIMIT interp`.
-- The runner starts the child (`Interp.iso_runner`). An embedder that is not the runner sets `iso_runner` to the path of a `ztcl` runner, or gets `ZTCL ISOLATION RUNNER`.
+- The `ztcl` program starts the child (`Interp.iso_runner`). An embedder that is not the `ztcl` program sets `iso_runner` to the path of a `ztcl` program, or gets `ZTCL ISOLATION RUNNER`.
 - `tsv`, the mutexes, the conditions, and `thread::eval` in the child go through the parent, so each one costs a round trip.
 
 ## Errors
@@ -123,7 +123,7 @@ A channel that stays gives an error, and the channel stays open in the sender. A
 |---|---|
 | `ZTCL ISOLATION LEVEL` | The level does not exist on this system, or the system has no feature that the level needs. |
 | `ZTCL ISOLATION HOSTFILES` | A creator in host mode with files asks for a `process` thread with no `-files host`, or `-files host` comes with a root folder or with no `-isolation process`. |
-| `ZTCL ISOLATION RUNNER` | The embedder gave no runner for the child. |
+| `ZTCL ISOLATION RUNNER` | The embedder gave no `ztcl` program for the child. |
 | `ZTCL ISOLATION START` | The child did not start. |
 | `ZTCL ISOLATION TRANSFER` | The channel cannot move to or from a `process` thread on this system. See the table of "Move a channel to a thread". |
 | `ZTCL ISOLATION BROKER` | The parent does not run a command for the child, or the parent of the thread is gone. |

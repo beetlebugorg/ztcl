@@ -316,7 +316,7 @@ description: Write and run a program in Tcl on ztcl, or a GUI app on ztk. Use wh
 # Writes the plugin of the harness into the folder ROOT, and gives the
 # words for Claude Code: the plugin with the skills, the MCP servers,
 # and the text of the prompt. GROOT is the path of ROOT as Claude Code
-# sees it, and EXE is the path of the ztcl runner for the MCP server.
+# sees it, and EXE is the path of the `ztcl` program for the MCP server.
 proc ::ztcl::code::claude::Kit {exe mcp skills {root ""} {groot ""} {servers {}}} {
     variable prompt
     set words {}
@@ -636,7 +636,7 @@ proc ::ztcl::code::claude::start {args} {
         if {$room < 0} {
             error "the guest has room for [expr {[llength $shares] + $room}] shares, and -share asks for [llength $shares]"
         }
-        # The ztcl runner of the MCP server, when a share has it or a
+        # The `ztcl` program of the MCP server, when a share has it or a
         # share is free.
         set gexe ""
         if {$exe ne ""} {

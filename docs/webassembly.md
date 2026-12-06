@@ -205,7 +205,7 @@ tcl.close();
 - `run()` returns `{ ok, result, output }` as `eval` does. On an error, `result` is `name:line: message`, as `ztcl` writes it.
 - The compute limit and the memory limit apply as for `eval`. The compute limit of one `run()` applies to all the scripts together.
 - The files of `--embed` and the scripts are under the mount `//zipfs:/app/`, with the path as given to `ztcl build`. A relative name is relative to the mount, so `open data/a.txt` reads the file of `--embed data`. With `allow: ["file"]`, the module has `source`, `glob`, and `open` with the access `r`, `read`, `gets`, `eof`, and `close` on these files. `open` with another access gives the error `read-only file system`. A name outside the mount is not found. The shell of the site (`ztcl-shell.wasm`) also lets a script write files in memory and make pipes: [The shell](shell.md) tells how. Without the capability, the module has none of these commands.
-- `read` and `gets` give the bytes of the file as UTF-8 text, with no end-of-line translation. A channel of `open name rb`, or one with `fconfigure -translation binary` in `ztcl-shell.wasm`, gives a character for each byte, as a binary channel of the native runner does, so `ztcl::typeset font load [read $f]` gets the bytes of a font. A write to a binary channel puts one byte for each character.
+- `read` and `gets` give the bytes of the file as UTF-8 text, with no end-of-line translation. A channel of `open name rb`, or one with `fconfigure -translation binary` in `ztcl-shell.wasm`, gives a character for each byte, as a binary channel of the native `ztcl` program does, so `ztcl::typeset font load [read $f]` gets the bytes of a font. A write to a binary channel puts one byte for each character.
 - A non-JS host calls `ztcl_new`, then `ztcl_allow(h, 16)` for the files, then `ztcl_bundle_run(h)`.
 
 `node tests/web/wasm-bundle.mjs zig-out/bin/ztcl zig-out/lib/ztcl.wasm` checks that the output of each bundle equals the output of `ztcl`, the limits, and the files. The npm package tests run a bundle in Node.js and in headless Chromium.
@@ -229,7 +229,7 @@ app.wasm: 2888538 bytes (ztcl.component.wasm: 2888052 bytes, payload: 477 bytes)
 - The component runs the scripts in order, as the native app of `ztcl build` does. The words after the program name are `$argv`, and `exit` sets the exit code. The scripts and the files are under `//zipfs:/app/`.
 - `--allow LIST` and `--root PATH` go in the manifest. `--root` names a preopen of the runtime, such as `/` for `wasmtime run --dir .::/`. With no capability in the list, the app has only the read-only files of the bundle.
 - `--base FILE` is the component to copy. With no `--base`, the command uses the environment variable `ZTCL_COMPONENT`, then `../lib/ztcl.component.wasm` from the folder of the `ztcl` program.
-- A component with no payload is the `ztcl` runner itself: `wasmtime run --dir .::/ ztcl.component.wasm --allow file,channels --root / /script.tcl` reads the flags of `ztcl`.
+- A component with no payload is the `ztcl` program itself: `wasmtime run --dir .::/ ztcl.component.wasm --allow file,channels --root / /script.tcl` reads the flags of `ztcl`.
 
 `tools/wasm/wasi-component.tcl` checks that a bundle gives the output and the exit code of the native app of the same scripts. The tests run under wasmtime only. A second component runtime is task 09 of [the WASI tasks](dev/wasi-tasks/README.md).
 
@@ -246,7 +246,7 @@ ztcl compile --wasm -o app.wasm app.tcl
 app.wasm: 6 procs compiled to 6 functions, 0 skipped
 ```
 
-- The runtime is `ztcl-aot.wasm`. Each release archive and the Homebrew formula have it, and `zig build wasm-aot` makes it. The runner also finds it in its own folder. It is `ztcl.wasm` with the helpers of the compiled code as exports. `--runtime FILE` gives another path. With no `--runtime`, the command uses `../lib/ztcl-aot.wasm` from the folder of the `ztcl` program.
+- The runtime is `ztcl-aot.wasm`. Each release archive and the Homebrew formula have it, and `zig build wasm-aot` makes it. The `ztcl` program also finds it in its own folder. It is `ztcl.wasm` with the helpers of the compiled code as exports. `--runtime FILE` gives another path. With no `--runtime`, the command uses `../lib/ztcl-aot.wasm` from the folder of the `ztcl` program.
 - `app.wasm` has the exports of `ztcl.wasm`, so `web/ztcl.mjs` and the npm package load it. The host runs the script with `eval` as before. When a proc body compiles to the same bytecode as a function of the module, that function runs in place of the interpreter.
 - The command finds each `proc`, `method`, `constructor`, and `destructor` with literal words in the scripts, also in literal words that are scripts, such as the body of `namespace eval`. A proc that the script makes from a computed string runs in the interpreter. `--record FILE` adds the procs of a run in the record mode of the runtime (`ztcl_aot_record`), so each proc of that run gets a function.
 - The output, the errors, `errorInfo`, the count of compute units, and the memory limit are the same as in the interpreter. A function keeps the state of the interpreter at each bytecode instruction, and each rare case calls the code of the interpreter. A function that the runtime cannot use, for example after a change of the runtime, leaves its proc in the interpreter.

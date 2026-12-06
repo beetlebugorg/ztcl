@@ -45,7 +45,7 @@ It compares the output, the errors, the compute units, and the memory count. A f
 
 **Cost.** The whole-script mode doubles the time of the unit tests and the suite in one CI job. The per-command mode is about 3 to 5 times slower, so it runs in a nightly job.
 
-**First step.** A flag `--no-inline` of the runner that sets the switch at the start, and a mode of `tools/suite.sh` that runs the suite and the tests of `tests/jit/` with it and diffs. This is a few hours of work.
+**First step.** A flag `--no-inline` of the `ztcl` program that sets the switch at the start, and a mode of `tools/suite.sh` that runs the suite and the tests of `tests/jit/` with it and diffs. This is a few hours of work.
 
 ### 2. An invariant for each cache and each piece of compiler state
 
@@ -111,7 +111,7 @@ Each law runs in a proc, at the top level, and nested in the list word of anothe
 
 **Cost.** Small. It runs in CI with a fixed seed, and with more seeds in a nightly job.
 
-**First step.** W's differential tool (#1232) adds the shapes of #1230 and the laws above. Done: `LAWS` of `tools/suite/diff-tclsh.tcl` has 15 laws of `lassign`, `lmap`, `foreach`, `lreverse`, `lsort`, `lset`, `linsert`, `lappend`, `concat`, `lrange`, `dict`, and `string`, each with the nested commands of the tool in its list word, in each context of the tool. A law that gives 0 in tclsh is a fault of the law, and the tool reports it. With a runner that has `--no-inline` (#1249), the tool also runs the plain path of method 1 as a mode, so a difference in the inline modes only points at an inline form. The gate check `diff-tclsh` runs both.
+**First step.** W's differential tool (#1232) adds the shapes of #1230 and the laws above. Done: `LAWS` of `tools/suite/diff-tclsh.tcl` has 15 laws of `lassign`, `lmap`, `foreach`, `lreverse`, `lsort`, `lset`, `linsert`, `lappend`, `concat`, `lrange`, `dict`, and `string`, each with the nested commands of the tool in its list word, in each context of the tool. A law that gives 0 in tclsh is a fault of the law, and the tool reports it. With a `ztcl` program that has `--no-inline` (#1249), the tool also runs the plain path of method 1 as a mode, so a difference in the inline modes only points at an inline form. The gate check `diff-tclsh` runs both.
 
 ### 6. The command counter of #1234 as a design input
 

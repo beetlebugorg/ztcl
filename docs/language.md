@@ -83,13 +83,13 @@ In the default interpreter, `open`, `socket`, `exec`, `file`, `clock`, `source`,
 
 ## Optional commands
 
-`package`, `interp`, `clock`, `channels`, `file`, `event`, `socket`, and `exec` are capabilities. The default interpreter does not have them. An embedder turns them on with `Interp.allow`, and the runner with `--allow package,interp,clock,channels,file,event,socket,exec --root DIR`. A child interpreter has at most the capabilities of its parent. A safe child has only the event loop of its parent. With `--allow channels`, the runner makes `stdin`, `stdout`, and `stderr` channels on the descriptors 0, 1, and 2, as tclsh does. Without that capability, `puts` writes to the output callback of the embedder.
+`package`, `interp`, `clock`, `channels`, `file`, `event`, `socket`, and `exec` are capabilities. The default interpreter does not have them. An embedder turns them on with `Interp.allow`, and the `ztcl` program with `--allow package,interp,clock,channels,file,event,socket,exec --root DIR`. A child interpreter has at most the capabilities of its parent. A safe child has only the event loop of its parent. With `--allow channels`, the `ztcl` program makes `stdin`, `stdout`, and `stderr` channels on the descriptors 0, 1, and 2, as tclsh does. Without that capability, `puts` writes to the output callback of the embedder.
 
-`clock` reads the time and the zone data only through `Interp.clock_host`, a callback of the embedder. Named zones are TZif data from that callback. On Windows the runner and libztcl give the IANA data of the build (tzdata 2026f in `src/tzdata/`), after a file of the folder of `TZDIR`. `-Dtzdata=false` leaves it out.
+`clock` reads the time and the zone data only through `Interp.clock_host`, a callback of the embedder. Named zones are TZif data from that callback. On Windows the `ztcl` program and libztcl give the IANA data of the build (tzdata 2026f in `src/tzdata/`), after a file of the folder of `TZDIR`. `-Dtzdata=false` leaves it out.
 
 The local zone follows tclsh:
 
-- With no `-timezone`, the zone is the one of `env(TCL_TZ)`, then of `env(TZ)`, and else the zone of the system. The embedder gives the zone of the system; the runner reads `/etc/localtime` on Linux and macOS, and on Windows the zone of its zone setting (the IANA name of the key from the ICU of Windows, or the rule of the setting), and `ztcl-host.wasm` gets the zone of its browser from the page ([WebAssembly](webassembly.md)). With no zone of the system, the local zone is UTC.
+- With no `-timezone`, the zone is the one of `env(TCL_TZ)`, then of `env(TZ)`, and else the zone of the system. The embedder gives the zone of the system; the `ztcl` program reads `/etc/localtime` on Linux and macOS, and on Windows the zone of its zone setting (the IANA name of the key from the ICU of Windows, or the rule of the setting), and `ztcl-host.wasm` gets the zone of its browser from the page ([WebAssembly](webassembly.md)). With no zone of the system, the local zone is UTC.
 - `-timezone :localtime` is the zone of `env(TZ)`, or the zone of the system with no `TZ`. `%Z` gives its offset, such as `-0500`, as tclsh gives through the C library.
 - A value of `TCL_TZ` or `TZ` that names no zone gives `:localtime`.
 - A zone name with no colon, such as `Europe/Paris`, names a zone when it is no POSIX rule.
@@ -98,7 +98,7 @@ The local zone follows tclsh:
 
 `event` is the event loop: `after`, `vwait`, `update`, `fileevent`, `interp bgerror`, and the default handler `::tcl::Bgerror`. The time comes only from `Interp.event_host`, a callback of the embedder. One loop serves an interpreter and its children. `clock` also adds the command `time`.
 
-`socket` makes TCP channels on Linux and x86-64 Windows. It needs the channel capability. The embedder sets a network policy in `Interp.net`, and the runner with `--net`:
+`socket` makes TCP channels on Linux and x86-64 Windows. It needs the channel capability. The embedder sets a network policy in `Interp.net`, and the `ztcl` program with `--net`:
 
 | Policy | What it allows |
 |---|---|

@@ -60,7 +60,7 @@ array set tt_cons {
 set tt_cons(socket) [llength [info commands socket]]
 
 set tt_cons(exec) [llength [info commands exec]]
-# The `tclsh` of the tests is the ztcl runner, through the script
+# The `tclsh` of the tests is the `ztcl` program, through the script
 # `ztclsh` of tools/dev/suite.tcl. `stdio` is true when a pipeline to it
 # opens. `unixExecs` is true when the host has the programs that
 # tcltest looks for.
@@ -338,7 +338,7 @@ proc tcltest::RunTest {name script t} {
     tt_finish $name $t $code $actualAnswer $opts
     return
 }
-# The stand-in `interp`, for a runner with no `interp` capability:
+# The stand-in `interp`, for a `ztcl` program with no `interp` capability:
 # `interp alias {} name {} target ?arg ...?` makes a proc that calls the
 # target. Other subcommands are errors.
 if {[llength [info commands interp]] == 0} {
@@ -352,8 +352,8 @@ if {[llength [info commands interp]] == 0} {
     }
 }
 
-# The file helpers of tcltest, for a runner with the `file` capability.
-# Each path is inside the root folder of the runner.
+# The file helpers of tcltest, for a `ztcl` program with the `file` capability.
+# Each path is inside the root folder of the `ztcl` program.
 set tt_files {
     proc tcltest::temporaryDirectory {args} { return [pwd] }
     proc tcltest::testsDirectory {args} { return [pwd] }

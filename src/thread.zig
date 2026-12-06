@@ -661,7 +661,7 @@ fn lockedWrite(ctx: ?*anyopaque, bytes: []const u8) void {
 /// under the same lock, or its output when the host has no error output.
 /// With no such function here, the wrapper dropped the error output of
 /// the host, and `puts stderr` with the capability thread went to the
-/// standard output of the runner (ztk#868).
+/// standard output of the `ztcl` program (ztk#868).
 fn lockedErr(ctx: ?*anyopaque, bytes: []const u8) void {
     const g: *Group = @ptrCast(@alignCast(ctx.?));
     g.out_lock.lock();
@@ -918,7 +918,7 @@ pub const Opts = struct {
 
 pub const Isolation = enum { interp, process, vm };
 
-/// The guest of the level vm: a Linux guest with the runner (ztcl#468),
+/// The guest of the level vm: a Linux guest with the `ztcl` program (ztcl#468),
 /// or the ztcl unikernel (ztcl#471).
 pub const Guest = enum { linux, unikernel };
 

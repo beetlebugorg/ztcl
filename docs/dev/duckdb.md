@@ -95,12 +95,12 @@ The measure with the data of Flight Manual needs a build with `core_functions`, 
 
 ## The size budget
 
-| Module | Size in the runner |
+| Module | Size in the `ztcl` program |
 |---|---|
 | `sqlite`, with FTS5 | 942,120 bytes (`docs/dev/stdlib.md`) |
 | `duckdb`, core only | about 22,036,209 bytes of code, plus libc++ and the parts of musl that it needs |
 
-A runner with DuckDB is several times larger than the runner of today. So `-Dmod-duckdb` stays off in each release build, and a separate program (for example a `ztcl-db` runner) can have it.
+A `ztcl` program with DuckDB is several times larger than the `ztcl` program of today. So `-Dmod-duckdb` stays off in each release build, and a separate program (for example a `ztcl-db` runner) can have it.
 
 ## Decisions for the owner
 

@@ -63,7 +63,7 @@ pub const Project = struct {
     net: ?[]const u8 = null,
     limits: []const Pair = &.{},
     /// The host folders that `file` and the channels read, and nothing
-    /// else (`--read-only` of the runner): absolute paths.
+    /// else (`--read-only` of the `ztcl` program): absolute paths.
     read_only: []const []const u8 = &.{},
     tests: []const u8 = "tests",
     icon: ?[]const u8 = null,

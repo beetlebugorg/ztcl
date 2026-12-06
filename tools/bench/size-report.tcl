@@ -4,7 +4,7 @@
 #
 #   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/bench/size-report.tcl [--check] [--quick] [--plant BYTES] [--out DIR] [--no-wasm]
 #
-# The script builds the runner with -Dbatteries=core, with full, and with
+# The script builds the `ztcl` program with -Dbatteries=core, with full, and with
 # full and each module off, each with -Dstrip=true. The size of a module
 # is the full size minus the size without it. The row "table" is the rest:
 # the full size minus the core size minus the sum of the modules. The
@@ -14,18 +14,18 @@
 # It writes size.md (Markdown) and size.tsv to DIR (the default is
 # zig-out/size). --check compares the numbers with the goals in
 # tools/bench/size-budget.tsv and writes a warning when:
-#   - the full runner is above 6,850,000 bytes (x86-64 Linux only),
+#   - the full `ztcl` program is above 6,850,000 bytes (x86-64 Linux only),
 #   - a module is more than 10 % above its row,
 #   - ztcl.wasm with modules is above 1,600,000 bytes, or the wasm build
 #     with no module is above 1,000,000 bytes.
 # The sizes are goals, not gates: a row over its goal does not fail the
 # job. Add --strict to exit with 1 when a row is over its goal.
-# --quick builds only the core and the full runner and the wasm files,
-# with no row for each module: 2 builds of the runner in place of 16.
+# --quick builds only the core and the full `ztcl` program and the wasm files,
+# with no row for each module: 2 builds of the `ztcl` program in place of 16.
 # --plant BYTES adds that many bytes of data to the test module hello,
 # to show the warning.
 #
-# On macOS, the size of a runner is the sum of the sizes of its sections
+# On macOS, the size of a `ztcl` program is the sum of the sizes of its sections
 # (`size -m`). The file of a Mach-O binary grows in pages of 16 KiB on
 # arm64, so the difference of two file sizes is 0 or a whole page.
 # The variable SIZE_JOBS (the default is 4) is the count of builds that
@@ -180,7 +180,7 @@ puts [join $md \n]
 set rc [expr {$check && $bad}]
 if {[info exists ::env(GITHUB_STEP_SUMMARY)] && $::env(GITHUB_STEP_SUMMARY) ne ""} {
     set f [open $::env(GITHUB_STEP_SUMMARY) a]
-    puts $f "### Size of the runner and the modules ($target)\n"
+    puts $f "### Size of the `ztcl` program and the modules ($target)\n"
     puts $f [join $md \n]
     close $f
 }

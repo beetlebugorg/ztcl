@@ -20,7 +20,7 @@ if {$mode eq "good"} {
     # The tools disk: dm-1 on /dev/vdb, through dm-verity, with bash and git
     # of musl in a chroot. The first read of the disk through verity can
     # take longer than the 30 s with no output of exec on the nested KVM
-    # of a runner, so this exec waits up to 3 minutes.
+    # of a `ztcl` program, so this exec waits up to 3 minutes.
     set r [ztcl::vm exec $vm -timeout 180000 {*}$sh {
         b=/bin/busybox
         $b cat /sys/block/dm-1/dm/name
@@ -32,10 +32,10 @@ if {$mode eq "good"} {
     }]
     check "the tools disk" "[dict get $r stdout][dict get $r stderr]" "tools\nbash 5\ngit version\napplets\npackages\nlicenses\n"
     ztcl::vm delete $vm
-    # The pool (1 guest, the default of the runner): the first create
+    # The pool (1 guest, the default of the `ztcl` program): the first create
     # started a thread that boots a guest of the image and pauses it. A
     # create then gets it, and the thread boots the next one.
-    # The runner of the test has no event loop, so the wait is a loop on
+    # The test has no event loop, so the wait is a loop on
     # the clock.
     proc wait {ms} {
         set end [expr {[clock milliseconds] + $ms}]

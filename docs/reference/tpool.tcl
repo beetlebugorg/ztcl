@@ -11,7 +11,7 @@ command tpool {
     description {
         The commands of `tpool` make pools of worker threads. `tpool::post` gives a pool a job, a script, and gives a job id. A worker runs the job, and `tpool::wait` and `tpool::get` give the result. A worker is a thread of the group with its own interpreter. It runs `-initcmd` one time and then keeps its interpreter between jobs, so a proc of `-initcmd` compiles one time for each worker.
 
-        Each command is a command of its own in the namespace `tpool`, such as `tpool::post`. There is no ensemble `tpool`: this reference gives each command a page under `tpool`. The commands exist only with the capability `thread`. The runner flag is `--allow thread`.
+        Each command is a command of its own in the namespace `tpool`, such as `tpool::post`. There is no ensemble `tpool`: this reference gives each command a page under `tpool`. The commands exist only with the capability `thread`. The `ztcl` program flag is `--allow thread`.
 
         A pool id has the form `tpool0x` and a counter, such as `tpool0x1`, and a job id is an integer from 1. A script and a result cross as copies that keep their kinds. The workers count in `max_threads` of the group, and they are not in the list of `thread::names`. A pool id with no pool gives `can not find threadpool "ID"` with `-errorcode NONE`.
 

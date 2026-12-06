@@ -140,7 +140,7 @@ fn newInterp() !*Interp {
     errdefer it.deinit();
     it.mem_limit = std.math.maxInt(@TypeOf(it.mem_limit));
     it.output = .{ .ctx = null, .write = writeOut };
-    // The form of the zone names of tclsh on each platform, as the runner.
+    // The form of the zone names of tclsh on each platform, as the `ztcl` program.
     it.clock_host = .{ .now = hostNow, .zone = hostZone, .local = hostLocal, .names = if (builtin.os.tag == .windows) .tcl else .data };
     it.event_host = .{ .now = hostTicks, .sleep = hostSleep };
     it.net = .any;

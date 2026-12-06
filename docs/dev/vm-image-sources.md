@@ -20,7 +20,7 @@ From the build files of the commit that built it:
 |---|---|---|
 | Build | Run [46039118456](https://github.com/beetlebugorg/ztcl/actions/runs/46039118456) of `vm-image-release.yml` (tag push), commit `3a4bdd1d6b748e2ccea09accf6b8f2bdb12549cf`, `ubuntu-24.04` runners. It calls `vm-guest.yml`: `build.tcl`, `pack.tcl`, `image.tcl`, and `manifest.tcl` of that commit. | |
 | Kernel (both architectures) | Linux 7.3.6 of `beetlebugorg/ztcl-guest-kernel`, commit `fc4ec87`, run 46020516028 of its main: `linux-7.3.6.tar.xz` with 5 patches and the configuration fragments of that repository. `vm-guest.yml` puts it in the place of the kernel of `build.tcl` (step "Take the kernel of ztcl-guest-kernel"). | `8183d475…5723` (its `build.tcl`) |
-| BusyBox | 1.37.0, `https://busybox.net/downloads/busybox-1.37.0.tar.bz2`. `make defconfig`, then `TC` off, `STATIC` on, `SHA1_HWACCEL` and `SHA256_HWACCEL` off. Static, with the C library of the runner (glibc, LGPL-2.1-or-later). | `3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4` |
+| BusyBox | 1.37.0, `https://busybox.net/downloads/busybox-1.37.0.tar.bz2`. `make defconfig`, then `TC` off, `STATIC` on, `SHA1_HWACCEL` and `SHA256_HWACCEL` off. Static, with the C library of the `ztcl` program (glibc, LGPL-2.1-or-later). | `3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4` |
 | Agent | `tools/vm-guest/agent.zig` of that commit, BSD-2-Clause. | |
 
 | File of the release | SHA-256 |

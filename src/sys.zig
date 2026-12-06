@@ -466,7 +466,7 @@ pub fn write(fd: Fd, buf: []const u8) IoResult {
     if (comptime is_wasi) return wasi.write(fd, buf);
     while (true) {
         // MSG_NOSIGNAL is not possible on a pipe, so SIGPIPE is ignored
-        // by `ignorePipeSignal` at the start of a runner.
+        // by `ignorePipeSignal` at the start of a `ztcl` program.
         const rc = os.write(fd, buf.ptr, buf.len);
         switch (os.errno(rc)) {
             .SUCCESS => return .{ .n = rc },

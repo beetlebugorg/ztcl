@@ -42,7 +42,7 @@ pub fn tier1(a: Allocator, code: *const vm.Code, arch: Arch) Error!Listing {
     var m: marks.Marks = .{ .a = a };
     defer m.deinit();
     // Only the target of the host: the emitters of the other target
-    // would add their whole size to the runner.
+    // would add their whole size to the `ztcl` program.
     if (arch != native) return error.NotCompiled;
     const t = comptime native;
     {
@@ -71,7 +71,7 @@ pub fn loop(a: Allocator, code: *const vm.Code, head: u32, kinds: []const tier2.
     var m: marks.Marks = .{ .a = a };
     defer m.deinit();
     // Only the target of the host: the emitters of the other target
-    // would add their whole size to the runner.
+    // would add their whole size to the `ztcl` program.
     if (arch != native) return error.NotCompiled;
     const t = comptime native;
     {

@@ -1,6 +1,6 @@
 # Android
 
-ztcl builds for `aarch64-linux-android` and `x86_64-linux-android`: the runner `ztcl`, the library `libtcl8.6.so` ([libztcl](libztcl.md)) for an app, and the unit tests as a program. The default API level is 29 (Android 10).
+ztcl builds for `aarch64-linux-android` and `x86_64-linux-android`: the `ztcl` program, the library `libtcl8.6.so` ([libztcl](libztcl.md)) for an app, and the unit tests as a program. The default API level is 29 (Android 10).
 
 ## What a build needs
 
@@ -15,7 +15,7 @@ zig build install libztcl -Dtarget=x86_64-linux-android --prefix out/x86_64
 
 | File | What it is |
 |---|---|
-| `bin/ztcl` | The runner: a static program with no C library, the same code as the Linux runner. It runs from `adb shell` and in a terminal app. |
+| `bin/ztcl` | The `ztcl` program: a static program with no C library, the same code as the Linux `ztcl` program. It runs from `adb shell` and in a terminal app. |
 | `lib/libtcl8.6.so` | The library for an app. It links `libc.so` and `libdl.so` of the system. |
 | `include/`, `lib/libtclstub8.6.a`, `lib/tclConfig.sh`, `lib/pkgconfig/` | The kit of [libztcl](libztcl.md). |
 

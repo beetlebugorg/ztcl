@@ -1,6 +1,6 @@
 # A debugger in the editor
 
-`ztcl debug --dap` serves a debugger on stdin and stdout with the Debug Adapter Protocol, the protocol of the debuggers of VS Code and other editors. The runner options after `--dap` set the capabilities and the limits of the run. The program is the script after the options, or the argument `program` of the request `launch`.
+`ztcl debug --dap` serves a debugger on stdin and stdout with the Debug Adapter Protocol, the protocol of the debuggers of VS Code and other editors. The options of `ztcl` after `--dap` set the capabilities and the limits of the run. The program is the script after the options, or the argument `program` of the request `launch`.
 
 ```sh
 ztcl debug --dap --allow clock job.tcl

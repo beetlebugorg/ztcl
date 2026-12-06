@@ -270,7 +270,7 @@ The tests of milestone 1:
 
 - `tools/jit/jit-diff.tcl`: 148 runs of 54 scripts of `tests/jit/`, 12 of `tests/mem/`, and 8 of `bench/` in modes 2 and 3 equal mode 1, also with `-x "--gc-stress 1"`. The compute limit sweep compared 682 compute limits. The interpreter output of 53 scripts equals the output of tclsh 8.6.16. `tests/jit/errors.tcl` has no `.out` file, because the `errorInfo` of ztcl has more lines than the one of tclsh.
 - `tools/suite.sh -j`: 19 877 on the 37 core files and 37 383 on all 152 files with the suite runner, each file equal to the run without `-j`. A `ReleaseSafe` suite runner with `-g 64` gives 20 644 with and without `-j`, each file equal.
-- `tools/gc-fuzz.py -j -g 1` with a `ReleaseSafe` runner: 300 programs, no crash. One program differed because the JIT uses less native stack for one proc call level, so a recursion with no end stopped at a deeper level. The semantics table above names this case. One program differed with and without the collector at the memory limit, also without the JIT. The tool now counts the first case and does not compare it.
+- `tools/gc-fuzz.py -j -g 1` with a `ReleaseSafe` `ztcl` program: 300 programs, no crash. One program differed because the JIT uses less native stack for one proc call level, so a recursion with no end stopped at a deeper level. The semantics table above names this case. One program differed with and without the collector at the memory limit, also without the JIT. The tool now counts the first case and does not compare it.
 - Three fixes were reversed one at a time, and a unit test failed each time: the overflow check of `+`, `-`, and `*`, the check of the integer tag of a cell, and the restore of the count of compute units before the slow path of the memory check.
 
 Task 15 moved each handler of `vm.exec` to a function. The guard and `foreach_next` stay in two parts in `exec`: `guardJumps` and `step`, and `foreachAdvance` with no check of the kinds. The joined forms made `sum.tcl` 6 % and `foreach.tcl` 5 % longer. The remaining 1.9 % of `foreach.tcl` comes from the code layout of `exec`: a copy of the old handler made `sum.tcl` and `nested.tcl` 2 % longer.
@@ -374,7 +374,7 @@ The tests of tier 2:
 - `zig build test` passes in Debug, in `ReleaseSafe`, and with `-Djit=false`. `zig build bench` gives `same sum: true` for each row.
 - `tools/jit/jit-diff.tcl -t`: 154 runs of the scripts of `tests/jit/`, `tests/mem/`, and `bench/`, and 682 compute limits of the sweep, equal to the interpreter. The same with `-x "--jit-stress 32"` and with `-x "--gc-stress 1"`, and without `-t`.
 - `tools/suite.sh -a -J` and `tools/suite.sh -a -j`: 37 383 on all 152 files, each file equal.
-- `tools/gc-fuzz.py -j -T -g 1` with a `ReleaseSafe` runner: 300 programs, none differ. One run reached the time limit, and one stopped at another depth at the nesting limit, as in milestone 1.
+- `tools/gc-fuzz.py -j -T -g 1` with a `ReleaseSafe` `ztcl` program: 300 programs, none differ. One run reached the time limit, and one stopped at another depth at the nesting limit, as in milestone 1.
 - One fix of each task was reversed, and a test failed each time. Task 36: the check of the cell tag in the entry block (the new test with a link whose bytes look like an integer), the checks after a call (two tests), and the write of the slots before a call (a test then loops until it is stopped). Task 37: the NaN check of a result, the NaN check of the entry block, the tag check of `incr_value` on a value from a helper, the write of the kept slots at an exit after a helper that runs no script, and the register of the result of `to_bool` (`tests/jit/tier2_calls.tcl` with `tools/jit/jit-diff.tcl`: the unit test does not find it in a Debug build). Task 38: the count of the compute units of a part.
 - The fuzzer of task 19 (`zig build jit-fuzz`) is on the branch of tasks 19 to 23, so it did not run here, and its double constants of task 37 are not in it.
 - The suite runs, the fuzzer, and the tests in `ReleaseSafe` and with `-Djit=false` ran on the build before the count of passes. After it, `zig build test` in Debug and `tools/jit/jit-diff.tcl -t` with and without `-x "--jit-stress 32"` ran again and passed.
@@ -419,7 +419,7 @@ On x86-64 Windows, `rsi`, `rdi`, and `xmm6` to `xmm15` are callee-saved. `tier2_
 
 ## Results on arm64 macOS (tasks 26, 27, and 38)
 
-Measured on 2026-11-24 on an Apple silicon Mac, with the runner in `ReleaseFast`. macOS has no `perf`, so each number is a wall time, the best of 11 runs of the whole process. The suite needs the macOS port of `ports3`, so the suite and `tools/jit/jit-diff.tcl` ran on a local merge of these commits with `ports3`.
+Measured on 2026-11-24 on an Apple silicon Mac, with the `ztcl` program in `ReleaseFast`. macOS has no `perf`, so each number is a wall time, the best of 11 runs of the whole process. The suite needs the macOS port of `ports3`, so the suite and `tools/jit/jit-diff.tcl` ran on a local merge of these commits with `ports3`.
 
 | Script | Interpreter | `--jit` | `--jit --jit-tier2` | tclsh 8.5.9 |
 |---|---|---|---|---|
@@ -936,11 +936,11 @@ The JIT is not a `Capability`. A capability adds commands that a script can see,
 
 - **The build option** `-Djit` is true by default on a target with a backend. With false, the binary has no JIT code.
 - **The embedder option** is off by default: `Interp.enableJit(options)` turns it on and returns false when the system has no executable memory. A child interpreter has the JIT only when its parent has it.
-- **The runner** has `--jit`, off by default.
+- **The `ztcl` program** has `--jit`, off by default.
 
 ### The condition for a default of on
 
-The runner flag can default to on for one target when all of these are true for that target. The library option stays an explicit call of the embedder in each case.
+The `ztcl` program flag can default to on for one target when all of these are true for that target. The library option stays an explicit call of the embedder in each case.
 
 1. The differential suite passes on all 152 test files in three modes (threshold 0, default threshold, and tier 2 stress), with each count equal to the count of the interpreter.
 2. The differential fuzzer ran 72 hours of processor time with no difference and no crash, and the assembler and verifier fuzzers ran 24 hours each.
@@ -989,7 +989,7 @@ Each gate is an instruction count (`perf stat -e instructions:u`) of the whole p
 | Compile time of tier 1 | At most 400 machine instructions for one bytecode instruction. |
 | Code size of tier 1 | At most 96 bytes for one bytecode instruction, as a mean over the eight benchmarks. |
 | JIT memory | At most `jit_mem_limit` (16 MiB by default) for the region and all JIT data of one interpreter and its children. A function uses whole pages on Linux, Windows, and an Intel Mac. |
-| Size of the runner binary | At most 200 KiB more for one backend. |
+| Size of the `ztcl` program binary | At most 200 KiB more for one backend. |
 | Native stack of one proc call level | At most the stack that the interpreter uses for the same call. |
 
 ## Risks
@@ -1011,7 +1011,7 @@ Each gate is an instruction count (`perf stat -e instructions:u`) of the whole p
 0. **The collector. Decided.** The user chose the conservative mark-and-sweep heap that does not move a block, with the `hold` rule for a value from `eval`. Milestone 0 replaces the arena with it. It changes three rules: a value from `eval` is valid only until the next call, the place of the memory error is exact only with the collector off, and an allocation costs a little more.
 1. **The order after milestone 2.** The plan does the ports before tier 2, because zslice runs on macOS and Windows. The other order gives the large gain for number loops on Linux first.
 2. **Tier 2 at all.** Tier 2 gives about 20 times for `sum.tcl` and no gain for strings, dicts, and proc calls. The scripts of zslice decide its value. A profile of real zslice scripts is the input for this decision.
-3. **The default.** The plan keeps the library option off in each case, and lets the runner flag default to on after the condition above. The other choice is off everywhere.
+3. **The default.** The plan keeps the library option off in each case, and lets the `ztcl` program flag default to on after the condition above. The other choice is off everywhere.
 4. **The JIT memory limit.** 16 MiB, outside `mem_limit`, so that a script gives the same result in both modes. The other choice counts it in `mem_limit`, and a script near the limit then stops at a different place with the JIT on.
 5. **The entitlement on macOS. Decided.** zslice gets `com.apple.security.cs.allow-jit` to use the JIT under the hardened runtime. A build with no entitlement keeps the JIT off on macOS.
 6. **The write allowlist on macOS.** `pthread_jit_write_with_callback_np` is more work and a stronger limit.

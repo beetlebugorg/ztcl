@@ -1,7 +1,7 @@
 //! The observe service: a read-only view of the interpreters of a
 //! running program for `ztcl top` (docs/dev/observe.md, stage 1).
 //!
-//! An embedder starts it (the runner with `--observe`); no script
+//! An embedder starts it (the `ztcl` program with `--observe`); no script
 //! command reaches it. `start` sets the hooks of `observehook.zig`, so
 //! each interpreter that starts or ends after it adds or removes a node
 //! of the registry. The registry holds the interpreter of each node and
@@ -69,7 +69,7 @@ pub const Options = struct {
     /// The file of the token.
     token_path: []const u8,
     /// A folder that `start` makes with mode 0700, or checks: of the
-    /// user, no symlink, mode 0700. The runner gives the folder of the
+    /// user, no symlink, mode 0700. The `ztcl` program gives the folder of the
     /// default address; an address of the person's choice has none.
     dir: ?[]const u8 = null,
     /// Random bytes of the embedder. The file holds them in hex.

@@ -4,7 +4,7 @@ Platform: Linux (x86-64 first, arm64 after the port of the JIT).
 
 ## Goal
 
-The JIT of ztcl specializes JSON work to the shapes and paths that a script uses again and again. simdjson parses each document with the same code, and it does not see the code that reads the result. The JIT sees both. Each item below is off unless the runner has `--jit` (the embedder: `Interp.enableJit`), and each item lands and measures on its own.
+The JIT of ztcl specializes JSON work to the shapes and paths that a script uses again and again. simdjson parses each document with the same code, and it does not see the code that reads the result. The JIT sees both. Each item below is off unless the `ztcl` program has `--jit` (the embedder: `Interp.enableJit`), and each item lands and measures on its own.
 
 ## Rules
 

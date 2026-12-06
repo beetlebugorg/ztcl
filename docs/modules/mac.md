@@ -4,8 +4,8 @@
 
 | Command | Capability | Allow list | Reaches |
 |---|---|---|---|
-| `ztcl::mac::keychain` | `keychain` | `Interp.keychain_allow`, runner flag `--keychain-allow S,S` | the generic passwords of the login keychain of the services of the list |
-| `ztcl::mac::defaults` | `defaults` | `Interp.defaults_allow`, runner flag `--defaults-allow D,D` | the string values of the user defaults of the domains of the list |
+| `ztcl::mac::keychain` | `keychain` | `Interp.keychain_allow`, `ztcl` flag `--keychain-allow S,S` | the generic passwords of the login keychain of the services of the list |
+| `ztcl::mac::defaults` | `defaults` | `Interp.defaults_allow`, `ztcl` flag `--defaults-allow D,D` | the string values of the user defaults of the domains of the list |
 
 A command is absent without its capability. A child interp gets the capability and the list of its parent. An empty list reaches no name. A name of a list matches only the same name, with the same case.
 

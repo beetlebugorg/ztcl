@@ -399,7 +399,7 @@ command info {
     subcommand script {
         synopsis {info script ?NAME?}
         summary {Gives the name of the file of the script that runs, or sets it.}
-        description {Gives the path of the file that `source` or the runner runs, as that command got it. With NAME, sets that name for the rest of the run of the file, and gives NAME.}
+        description {Gives the path of the file that `source` or the `ztcl` program runs, as that command got it. With NAME, sets that name for the rest of the run of the file, and gives NAME.}
         returns {A file path, or an empty string.}
         see {source {info frame}}
         argument NAME {
