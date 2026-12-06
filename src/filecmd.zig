@@ -513,10 +513,10 @@ fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
             .ok => true,
             .err => false,
         };
+        // The name of the destination, as in tclsh: the target, or the
+        // path in the target folder.
+        const shown = if (!into_dir) target else if (std.mem.endsWith(u8, target, "/")) try std.fmt.allocPrint(a, "{s}{s}", .{ target, tailOf(src) }) else try std.fmt.allocPrint(a, "{s}/{s}", .{ target, tailOf(src) });
         if (exists and !force) {
-            // The name of the file that exists, as in tclsh: the target,
-            // or the path in the target folder.
-            const shown = if (!into_dir) target else if (std.mem.endsWith(u8, target, "/")) try std.fmt.allocPrint(a, "{s}{s}", .{ target, tailOf(src) }) else try std.fmt.allocPrint(a, "{s}/{s}", .{ target, tailOf(src) });
             return it.failCode("POSIX EEXIST {file already exists}", "error {s} \"{s}\" to \"{s}\": file already exists", .{ verb, src, shown });
         }
         if (hit) |h| {
@@ -534,10 +534,14 @@ fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
         defer sys.close(p.fd);
         const q = switch (try fsroot.parentOf(it, drel)) {
             .ok => |x| x,
-            .err => |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(a, "error renaming \"{s}\" to \"{s}\": ", .{ src, target })),
+            .err => |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(a, "error renaming \"{s}\" to \"{s}\": ", .{ src, shown })),
         };
         defer sys.close(q.fd);
-        if (fsroot.renameAt(p, q)) |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(a, "error renaming \"{s}\" to \"{s}\": ", .{ src, target }));
+        if (fsroot.renameAt(p, q)) |e| {
+            // A folder into itself, as tclsh words it.
+            if (e == .INVAL) return it.failCode("POSIX EINVAL {invalid argument}", "error renaming \"{s}\" to \"{s}\": trying to rename a volume or move a directory into itself", .{ src, shown });
+            return fsroot.posixError(it, e, try std.fmt.allocPrint(a, "error renaming \"{s}\" to \"{s}\": ", .{ src, shown }));
+        }
     }
     return Value.empty;
 }
@@ -872,6 +876,8 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (eql(s, "mkdir")) {
         for (args) |v| {
             const p = try it.str(v);
+            // An empty path names no folder, as in Tcl.
+            if (p.len == 0) return it.failCode("POSIX ENOENT {no such file or directory}", "can't create directory \"\": no such file or directory", .{});
             try mkdirAll(it, try fsroot.need(it, p), p);
         }
         return Value.empty;

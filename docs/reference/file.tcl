@@ -505,7 +505,7 @@ command file {
 
             On Linux and macOS:
 
-            `-permissions` is the mode in octal with a leading 0, such as `00644`. A new value is an octal number, nine characters such as `rw-r-----`, or changes such as `u+x,go-w`. `-owner` and `-group` are names from `/etc/passwd` and `/etc/group` in host mode, and numbers in the root folder. In the root folder a change of a symbolic link is an error. On Windows the options are the flags and the names of the paragraph above, so the examples of this page run on Linux and macOS.
+            `-permissions` is the mode in octal with a leading 0, such as `00644`. A new value is an integer, nine characters such as `rw-r-----`, or changes such as `u+x,go-w`. An integer with a leading 0 is octal, as in Tcl 8.6, and another integer is the mode itself: `0o644`, `0x1a4`, and `420` are all 0644. `-owner` and `-group` are names from `/etc/passwd` and `/etc/group` in host mode, and numbers in the root folder. In the root folder a change of a symbolic link is an error. On Windows the options are the flags and the names of the paragraph above, so the examples of this page run on Linux and macOS.
         }
         returns {The list of the attributes, the value of one, or an empty string.}
         see {{file stat}}
