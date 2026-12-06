@@ -1649,6 +1649,19 @@ sub: ztcl::audio unload SOUND | Frees a sound of the audio engine.
 sub: ztcl::audio position ?-heard? ?PATTERN? | Gives the clock of the audio engine, or the position of a pattern.
 sub: ztcl::audio render MS ?-format s16|f32? | Renders the sound of the device offline.
 sub: ztcl::audio info ?ID? | Gives the ids of the audio engine, or the facts of one.
+== ztcl::cdp
+syn: ztcl::cdp SUBCOMMAND ?ARG ...?
+does: Drives a headless Chrome or Chromium with the Chrome DevTools Protocol.
+ex: ztcl::cdp call $b Browser.getVersion => product Fake/1.0
+sub: ztcl::cdp launch ?-chrome PATH? ?-args LIST? ?-timeout MS? | Starts a headless browser and connects to it.
+sub: ztcl::cdp page BROWSER ?URL? | Makes a page and gives its token.
+sub: ztcl::cdp call TARGET METHOD ?PARAMS? | Sends a command of the protocol and gives its result.
+sub: ztcl::cdp navigate PAGE URL | Loads a URL in a page and waits for the load event.
+sub: ztcl::cdp eval PAGE EXPRESSION | Runs JavaScript in a page and gives the value.
+sub: ztcl::cdp wait TARGET EVENT ?-timeout MS? | Waits for an event and gives its params.
+sub: ztcl::cdp events TARGET ?PATTERN? | Takes the events of the queue whose names match a pattern.
+sub: ztcl::cdp screenshot PAGE FILE | Writes a PNG of a page to a file.
+sub: ztcl::cdp close BROWSER | Closes the browser and frees its token.
 == ztcl::code
 syn: ztcl::code SUBCOMMAND ?ARG ...?
 does: Reads, searches, edits, and tests a source tree with short output for a coding agent.
@@ -1674,12 +1687,13 @@ sub: ztcl::code help | Gives a list of the subcommands with their options.
 sub: ztcl::code script TEXT | Runs a script one command at a time and prints the result of each command.
 == ztcl::crypto ztcl::crypto::verify ztcl::crypto::sign ztcl::crypto::pubkey ztcl::crypto::hash ztcl::crypto::hmac
 syn: ztcl::crypto SUBCOMMAND ?ARG ...?
-does: Gives SHA-256, SHA-384, and SHA-512 hashes and HMACs of bytes, checks Ed25519 and ECDSA P-256 signatures, and signs bytes with an Ed25519 seed.
+does: Gives MD5, SHA-1, SHA-256, SHA-384, and SHA-512 hashes and HMACs of bytes, checks Ed25519 and ECDSA P-256 signatures, and signs bytes with an Ed25519 seed.
 ex: string length [ztcl::crypto hash sha512 {}] => 64
+ex: binary encode hex [ztcl::crypto hash sha1 abc] => a9993e364706816aba3e25717850c26c9cd0d89d
 sub: ztcl::crypto verify ?-encoding der|raw? ALGORITHM PUBLICKEY MESSAGE SIGNATURE | Checks the signature of a message.
 sub: ztcl::crypto sign ed25519 SEED MESSAGE | Signs a message with an Ed25519 seed.
 sub: ztcl::crypto pubkey ed25519 SEED | Gives the public key of an Ed25519 seed.
-sub: ztcl::crypto hash ALGORITHM DATA | Gives the SHA-256, SHA-384, or SHA-512 digest of bytes.
+sub: ztcl::crypto hash ALGORITHM DATA | Gives the MD5, SHA-1, SHA-256, SHA-384, or SHA-512 digest of bytes.
 sub: ztcl::crypto hmac ALGORITHM KEY DATA | Gives the HMAC of bytes with a key.
 == ztcl::device
 syn: ztcl::device SUBCOMMAND ?ARG ...?
@@ -2033,3 +2047,14 @@ sub: ztcl::watch add ?-recursive? PATH | Starts a watch of a folder and gives it
 sub: ztcl::watch changes ?-wait MS? WATCHER | Gives the events that wait, as a list of pairs of a kind and a path.
 sub: ztcl::watch fd WATCHER | Gives the descriptor that an embedder can wait on.
 sub: ztcl::watch remove WATCHER | Stops a watch.
+== ztcl::websocket
+syn: ztcl::websocket SUBCOMMAND ?ARG ...?
+does: Connects to a WebSocket server or serves WebSocket connections, and sends and receives messages.
+sub: ztcl::websocket connect URL ?-timeout MS? ?-headers DICT? ?-maxframe N? ?-maxmessage N? ?-onmessage SCRIPT? | Opens a WebSocket connection to a server and gives its token.
+sub: ztcl::websocket server PORT COMMAND ?-host HOST? ?-maxframe N? ?-maxmessage N? ?-onmessage SCRIPT? ?-timeout MS? | Listens for WebSocket connections and calls a command with the token of each.
+sub: ztcl::websocket send TOKEN ?text|binary? DATA | Sends one message.
+sub: ztcl::websocket recv TOKEN ?-timeout MS? | Waits for the next message and gives it.
+sub: ztcl::websocket ping TOKEN ?DATA? | Sends a ping frame.
+sub: ztcl::websocket close TOKEN ?CODE? ?REASON? | Closes the connection and frees its token.
+sub: ztcl::websocket onmessage TOKEN ?SCRIPT? | Sets or gives the script that gets the messages of a connection.
+sub: ztcl::websocket state TOKEN | Gives the state of the connection and the code of its close.
