@@ -6329,3 +6329,44 @@ test "channels: line buffering writes a line that ends in cr, and keeps a part l
     ));
     try std.testing.expectEqualStrings("{abcde<CR>} {abcdefg<LF>hijklmno}", got);
 }
+
+test "channels: a transform calls limit?, clear on a write, and drain and flush at a close (#244)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    // The calls come from tclsh 8.6.16 (iortrans-6.1, 7.1, and 2.19).
+    const got = try it.str(try it.eval(
+        \\proc src {cmd c args} {
+        \\    switch $cmd {
+        \\        initialize {return {initialize finalize watch read write}}
+        \\        read {set n [lindex $args 0]; set d [string range $::data 0 [expr {$n-1}]]; set ::data [string range $::data $n end]; return $d}
+        \\        write {return [string length [lindex $args 0]]}
+        \\    }
+        \\}
+        \\proc xf {cmd h args} {
+        \\    if {$cmd eq "initialize"} {return {initialize finalize limit? clear drain flush read write}}
+        \\    lappend ::log $cmd
+        \\    switch $cmd { limit? {return 4} read {return [lindex $args 0]} write {return [lindex $args 0]} }
+        \\}
+        \\set ::data "abcdefghij"
+        \\set ::log {}
+        \\set c [chan push [chan create {read write} src] xf]
+        \\set r [read $c 6]
+        \\puts -nonewline $c x; flush $c
+        \\close $c
+        \\list $r $::log
+    ));
+    try std.testing.expectEqualStrings("abcdef {limit? read limit? read clear write drain flush finalize}", got);
+}
+
+test "channels: stdout and stderr write the line end of the platform, crlf on Windows (#1625)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    try tcl.chan.useStdio(&it);
+    const got = try it.str(try it.eval("list [fconfigure stdout -translation] [fconfigure stderr -translation]"));
+    const want = if (@import("builtin").os.tag == .windows) "crlf crlf" else "lf lf";
+    try std.testing.expectEqualStrings(want, got);
+}

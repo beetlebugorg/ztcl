@@ -462,6 +462,13 @@ fn cutAtEof(c: *Channel, from: usize) void {
 /// reads the end again. The end at the `-eofchar` character, the end of
 /// a channel in memory, and the end of a filter such as TLS stay.
 fn clearEof(c: *Channel) void {
+    if (c.xform != null and c.eof_drop == 0 and c.hit_eof) {
+        // A transform asks the layers below again.
+        xform_mod.reopen(c);
+        c.hit_eof = false;
+        c.at_eof = false;
+        return;
+    }
     if (c.mem or c.filter != null or c.eof_drop != 0) return;
     c.hit_eof = false;
     c.at_eof = false;
@@ -868,6 +875,8 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     c.* = .{ .name = name, .fd = fd, .readable = m.read, .writable = m.write, .append = m.append, .output = platform_eol };
     // A file in append mode starts at its end, so `tell` gives its size.
     if (m.append) _ = sys.seek(fd, 0, 2);
+    // A new channel takes the system encoding, as in Tcl.
+    if (!m.binary and !eql(it.sys_encoding, "utf-8")) try setEncoding(it, c, it.sys_encoding);
     if (m.binary) setBinary(c);
     try it.chans.table.put(a, name, c);
     return .{ .str = name };
@@ -977,7 +986,9 @@ pub fn useStdio(it: *Interp) Error!void {
     const specs = [_]struct { []const u8, i32, bool }{ .{ "stdin", 0, true }, .{ "stdout", 1, false }, .{ "stderr", 2, false } };
     for (specs) |sp| {
         const c = try a.create(Channel);
-        c.* = .{ .name = sp[0], .fd = sp[1], .readable = sp[2], .writable = !sp[2], .kind = .pipe };
+        // The output writes the line end of the platform, as in Tcl:
+        // crlf on Windows (#1625).
+        c.* = .{ .name = sp[0], .fd = sp[1], .readable = sp[2], .writable = !sp[2], .kind = .pipe, .output = platform_eol };
         c.lazy_enc = sp[1] != 0;
         if (sp[1] == 1) c.buffering = "line";
         if (sp[1] == 2) c.buffering = "none";
@@ -1536,6 +1547,8 @@ fn cmdSeek(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return Value.empty;
     }
     if (c.mem) return memSeek(it, c, off, whence);
+    // A pipe has no place to seek to.
+    if (c.kind == .pipe) return it.failCode("POSIX EINVAL {invalid argument}", "error during seek on \"{s}\": invalid argument", .{c.name});
     try flushOut(it, c);
     try xform_mod.clearAll(c);
     switch (sys.seek(c.fd, off + adjust, @intCast(whence))) {
