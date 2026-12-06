@@ -806,9 +806,10 @@ jobs:
 
   site:
     name: Site
-    needs: [plan, build-linux-native, build-linux-wasm]
+    needs: [plan, build-linux-native, build-linux-safe, build-linux-wasm]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.site == 'true' || needs.plan.outputs.docs == 'true') }}
     runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
@@ -816,6 +817,10 @@ jobs:
           version: ${{ env.ZIG_VERSION }}
           configs: ${{ needs.plan.outputs.cfg_site }}
       - run: zig build install wasm wasm-threads wasm-shell wasm-host
+      # The ReleaseSafe runner builds the site: Flight Manual trains the
+      # model of the search by meaning in it, much faster than in the
+      # Debug runner.
+      - run: zig build -Doptimize=ReleaseSafe install -p zig-out/safe
       # The forms of command text: docs/dev/reference.md#commands-in-the-docs.
       - run: zig-out/bin/ztcl --allow file,channels --tclsh tools/doc-style.tcl
       # The model of the ranking by meaning of the search, by the hash of
@@ -827,7 +832,8 @@ jobs:
           key: fm-cache-${{ github.sha }}
           restore-keys: fm-cache-
       # The site, with Flight Manual at the commit of tools/docs/site.tcl.
-      - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl site
+      - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl -runner zig-out/safe/bin/ztcl site
+        timeout-minutes: 15
       - run: ./dev check run -strict targets
       # No page shows a comment line of the Markdown as text.
       - run: zig-out/bin/ztcl --allow file,channels,exec,env,socket,package,clock,event --tclsh tests/site.tcl site
@@ -840,9 +846,10 @@ jobs:
   # runner: the job site builds the site and checks its links.
   site-chrome:
     name: Site in Chrome (${{ matrix.check }} ${{ matrix.shard }}/${{ matrix.of }})
-    needs: [plan, build-linux-native, build-linux-wasm]
+    needs: [plan, build-linux-native, build-linux-safe, build-linux-wasm]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.full == 'true' || needs.plan.outputs.pages == 'true') }}
     runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -859,7 +866,15 @@ jobs:
           version: ${{ env.ZIG_VERSION }}
           configs: ${{ needs.plan.outputs.cfg_site_chrome }}
       - run: zig build install wasm wasm-threads wasm-shell wasm-host
-      - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl site
+      - run: zig build -Doptimize=ReleaseSafe install -p zig-out/safe
+      # The model of the search by meaning from the job site or main.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .fm-cache
+          key: fm-cache-${{ github.sha }}
+          restore-keys: fm-cache-
+      - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl -runner zig-out/safe/bin/ztcl site
+        timeout-minutes: 15
       - name: The pages of the shard
         env:
           CHECK: ${{ matrix.check }}

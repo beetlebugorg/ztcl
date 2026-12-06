@@ -8,11 +8,16 @@
 #    zig-out/flight-manual, or uses the checkout of -fm DIR;
 # 2. writes the JSON files of the command reference (zig-out/fm/) with
 #    tools/refdoc.tcl, for the plugin of the site;
-# 3. builds the site into OUT with the `ztcl` program of zig-out/bin;
+# 3. builds the site into OUT with the `ztcl` program of zig-out/bin, or
+#    the program of -runner FILE;
 # 4. sets the pages of the menu as one book, OUT/ztcl.pdf, with
 #    tools/docs/site-pdf.tcl.
 #
-#   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl ?-fm DIR? OUT
+#   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl ?-fm DIR? ?-runner FILE? OUT
+#
+# The model of the search by meaning trains in the runner. A Debug runner
+# takes more than 30 min for it, so CI gives a ReleaseSafe runner with
+# -runner.
 #
 # Build the `ztcl` program and the playground first:
 # `zig build install wasm wasm-threads wasm-shell wasm-host`.
@@ -23,9 +28,30 @@ set pin 7d09063857569915995e4acba05b97d6d7087193
 set repo https://github.com/beetlebugorg/flight-manual
 
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
-# The `ztcl` program of zig-out/bin. On Windows only ztcl.exe runs.
+set fm ""
+set out ""
 set runner ""
+for {set i 0} {$i < [llength $argv]} {incr i} {
+    set a [lindex $argv $i]
+    if {$a eq "-fm"} {
+        set fm [file normalize [lindex $argv [incr i]]]
+    } elseif {$a eq "-runner"} {
+        set runner [file normalize [lindex $argv [incr i]]]
+    } elseif {$out eq "" && ![string match -* $a]} {
+        set out [file normalize $a]
+    } else {
+        puts stderr "usage: site.tcl ?-fm DIR? ?-runner FILE? OUT"
+        exit 2
+    }
+}
+if {$out eq ""} {
+    puts stderr "usage: site.tcl ?-fm DIR? ?-runner FILE? OUT"
+    exit 2
+}
+
+# The `ztcl` program of zig-out/bin. On Windows only ztcl.exe runs.
 foreach name {ztcl.exe ztcl} {
+    if {$runner ne ""} break
     set path [file join $root zig-out bin $name]
     if {[file isfile $path]} { set runner $path; break }
 }
@@ -34,23 +60,6 @@ if {$runner eq ""} {
     exit 1
 }
 
-set fm ""
-set out ""
-for {set i 0} {$i < [llength $argv]} {incr i} {
-    set a [lindex $argv $i]
-    if {$a eq "-fm"} {
-        set fm [file normalize [lindex $argv [incr i]]]
-    } elseif {$out eq "" && ![string match -* $a]} {
-        set out [file normalize $a]
-    } else {
-        puts stderr "usage: site.tcl ?-fm DIR? OUT"
-        exit 2
-    }
-}
-if {$out eq ""} {
-    puts stderr "usage: site.tcl ?-fm DIR? OUT"
-    exit 2
-}
 
 proc fail {message} {
     puts stderr "site: $message"

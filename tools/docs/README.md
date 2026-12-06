@@ -118,7 +118,7 @@ hello.pdf: ok, 12 objects, 1 pages, 1 fonts, qpdf ok
 Builds the docs site with Flight Manual into OUT, and the book of the site as `OUT/ztcl.pdf` (with `site-pdf.tcl`).
 
 ```sh
-zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl ?-fm DIR? OUT
+zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl ?-fm DIR? ?-runner FILE? OUT
 ```
 
 Not run here: it fetches Flight Manual and builds the wasm libraries, which lasts several minutes.
