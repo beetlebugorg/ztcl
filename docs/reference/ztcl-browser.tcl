@@ -77,6 +77,8 @@ command ztcl::browser {
 
         A target is a CSS selector or visible text. When `document.querySelectorAll` accepts the target and a visible element matches it, the target is the first such element. Otherwise the target is the first visible element whose text contains the target and that has no such element inside it. The text of a field is its placeholder and its label, and the text of a button field is its value.
 
+        `test`, `page`, `parallel`, `suite`, and `report` make a block language for tests: in the body of `page`, the page commands have no PAGE argument, `test` records a pass or a fail with one line of output, and `report` prints the counts and ends a script with exit code 1 when a test failed.
+
         `parallel` runs scripts in coroutines, so that several pages wait at the same time in one interp. The package loads with `package require ztcl::browser`. It needs the capabilities of `ztcl::websocket`, and `file` and `exec`. The browsers are processes outside the limits of the interpreter: `exec` gives a script the full power of the user.
 
         The examples of this page run against a fake browser, a WebSocket server of the setup that answers the commands of the protocol with fixed results, so that the checks need no Chrome. The variable `$p` is a page on it: its title is Home, its text is Saved, and it has a button Save. The tests with a real Chromium are in `tests/browser-smoke.tcl`.
@@ -89,7 +91,7 @@ command ztcl::browser {
         ztcl::browser expect $p text Saved
     } {Saved}
     error {ztcl::browser} {wrong # args: should be "ztcl::browser subcommand ?arg ...?"} {TCL WRONGARGS}
-    error {ztcl::browser bogus} {unknown or ambiguous subcommand "bogus": must be click, close, configure, console, eval, expect, goto, key, open, parallel, pool, shot, text, type, viewport, or wait} {TCL LOOKUP SUBCOMMAND bogus}
+    error {ztcl::browser bogus} {unknown or ambiguous subcommand "bogus": must be click, close, configure, console, eval, expect, goto, key, open, page, parallel, pool, report, shot, suite, test, text, type, viewport, or wait} {TCL LOOKUP SUBCOMMAND bogus}
 
     subcommand configure {
         synopsis {ztcl::browser configure ?OPTION? ?VALUE OPTION VALUE ...?}
@@ -622,6 +624,8 @@ command ztcl::browser {
             Runs each script as the body of a procedure with no arguments in the global namespace, each in its own coroutine. A wait of the package in a script lets the other scripts run, so K scripts that each open a page and wait take about the time of one when the pool has K browsers. The command waits in the event loop until each script ends.
 
             The result is the list of the results of the scripts, in order. When a script fails, the command waits for the other scripts, and then gives the error of the first script in order that failed.
+
+            With one script whose commands are each `test`, the command runs the tests at the same time, each in its own coroutine. It prints the line of each test in the order of the script, adds the records in that order, and gives the list of 1 for each test that passed and 0 for each test that failed. Each test gets a copy of the variables of the script.
         }
         returns {The list of the results.}
         see {ztcl::browser::open ztcl::browser::wait coroutine}
@@ -631,6 +635,176 @@ command ztcl::browser {
             summary {A script.}
         }
         example {ztcl::browser parallel {ztcl::browser wait 50; expr 1} {expr 2}} {1 2}
+        example {
+            ztcl::browser parallel {
+                test first {wait 50; error late}
+                test second {error early}
+            }
+        } {0 0} -output "FAIL first: late\nFAIL second: early\n"
         error {ztcl::browser parallel {expr 1} {error boom}} {boom} {NONE}
+    }
+
+    subcommand test {
+        synopsis {ztcl::browser test NAME ?-timeout MS? BODY}
+        summary {Runs a block of a test, records its result, and prints one line.}
+        description {
+            Runs BODY, catches its error, and adds a record to the results that `report` counts. The record has the name, the status `pass` or `fail`, the time in ms, the message of the error, the path of a screenshot, and the console lines of the page. A screenshot and console lines come from the `page` block that failed. The command prints `ok NAME (N ms)` for a pass, and `FAIL NAME: MESSAGE` for a fail, with the other lines of the message, the screenshot, and the last 10 console lines below it, each with an indent of four spaces.
+
+            BODY runs in a new frame with a link to each variable of the caller, so it reads and sets the variables of the caller. A variable that BODY makes is local to BODY. The commands of BODY resolve first in the namespace `::ztcl::browser::dsl`, which has `test`, `page`, `parallel`, `suite`, `report`, `configure`, `pool`, and `wait`, and the page commands of `page`, and then in the global namespace. So `eval` in BODY is the page command: use `::eval` for the Tcl command.
+
+            In the script of a `parallel` with only tests, `test` adds the test to a list, and `parallel` runs the tests of the list at the same time.
+        }
+        returns {1 when the test passed, 0 when it failed.}
+        see {ztcl::browser::page ztcl::browser::report ztcl::browser::suite ztcl::browser::parallel}
+        argument NAME {
+            type string
+            summary {The name of the test in its line and its record.}
+        }
+        argument BODY {
+            type script
+            summary {The script of the test.}
+        }
+        option -timeout {
+            type integer
+            value MS
+            summary {The time limit of the test in milliseconds.}
+            description {Each wait of the test ends at this time at the latest. A test that fails after this time, or that ends after it, fails with the message `over the time limit of MS ms`. With no `-timeout`, the test has no time limit of its own.}
+            example {ztcl::browser test late -timeout 10 {ztcl::browser wait 50; error late}} 0 -output "FAIL late: over the time limit of 10 ms: late\n"
+            error {ztcl::browser test late -timeout soon {}} {expected a time in milliseconds but got "soon"} {ZTCL BROWSER OPTION}
+        }
+        example {ztcl::browser test login {error "no user alice"}} 0 -output "FAIL login: no user alice\n"
+        example {ztcl::browser test "no page" {click Save}} 0 -output "FAIL no page: click: no page: use click in the body of page\n"
+        error {ztcl::browser test login} {wrong # args: should be "ztcl::browser test name ?-timeout ms? body"} {TCL WRONGARGS}
+        error {ztcl::browser test login -bogus 1 {}} {bad option "-bogus" for test: must be -timeout} {ZTCL BROWSER OPTION}
+    }
+
+    subcommand page {
+        synopsis {ztcl::browser page URL ?-size WIDTHxHEIGHT? BODY}
+        summary {Opens a page, runs a block with the page commands bound to it, and closes the page.}
+        description {
+            Opens a page at URL as `open` does, and runs BODY. In BODY, the commands `goto`, `click`, `type`, `key`, `expect`, `eval`, `text`, `shot`, `viewport`, and `console` have no PAGE argument: they go to the page of the innermost `page` block of the coroutine. A page command outside a `page` block is an error with the code `ZTCL BROWSER PAGE`. The command closes the page at the end of BODY, also after an error.
+
+            In the body of `test`, `page`, or `suite`, BODY runs in the frame of the caller. In other code, BODY runs in a new frame with a link to each variable of the caller, as the body of `test` does.
+
+            When BODY fails in a test, the command puts a screenshot and the console lines of the page in the record of the test before it closes the page. A failed wait has a screenshot already, and the record gets its path.
+        }
+        returns {The result of BODY.}
+        see {ztcl::browser::open ztcl::browser::test}
+        argument URL {
+            type URL
+            summary {The first address of the page.}
+        }
+        argument BODY {
+            type script
+            summary {The script of the page.}
+        }
+        option -size {
+            type string
+            value WIDTHxHEIGHT
+            default 1280x800
+            summary {The size of the viewport in CSS pixels.}
+            description {The same as `-size` of `open`.}
+            example {
+                catch {ztcl::browser page http://example.test/ -size 0x0 {}} m
+                set m
+            } {bad size "0x0": must be WIDTHxHEIGHT}
+            error {ztcl::browser page http://example.test/ -size big {}} {bad size "big": must be WIDTHxHEIGHT} {ZTCL BROWSER OPTION}
+        }
+        example {
+            catch {ztcl::browser page http://example.test/ -size 640x} m o
+            dict get $o -errorcode
+        } {ZTCL BROWSER OPTION}
+        error {ztcl::browser page http://example.test/} {wrong # args: should be "ztcl::browser page url ?-size WIDTHxHEIGHT? body"} {TCL WRONGARGS}
+        error {ztcl::browser page http://example.test/ -bogus 1 {}} {bad option "-bogus" for page: must be -size} {ZTCL BROWSER OPTION}
+    }
+
+    subcommand report {
+        synopsis {ztcl::browser report ?-json FILE? ?-exit BOOLEAN?}
+        summary {Prints the counts of the tests, and ends the script with exit code 1 when a test failed.}
+        description {
+            Counts the records of the tests since the start of the interp, or since the start of the last `suite`, and prints `N pass, M fail`. With `-exit` true, the command calls `exit` with the code 1 when a test failed, and 0 when no test failed. The trace on `exit` stops the pool first.
+        }
+        returns {A dict with the keys pass and fail, when the command does not exit.}
+        see {ztcl::browser::test ztcl::browser::suite}
+        option -json {
+            type {file name}
+            value FILE
+            summary {A file for the results as JSON.}
+            description {The command writes an object with the keys `pass`, `fail`, and `tests`. Each element of `tests` is an object with the keys `name`, `status`, `ms`, `message`, `screenshot`, and `console`, a list of pairs of the type and the text.}
+            example {
+                ztcl::browser test login {error "no user"}
+                set f [file tempfile path]
+                close $f
+                ztcl::browser report -json $path -exit 0
+                set f [open $path]
+                set json [read $f]
+                close $f
+                file delete $path
+                ztcl::json get $json tests 0 message
+            } {no user} -output "FAIL login: no user\n0 pass, 1 fail\n"
+            noerrors {A file that cannot be opened is an error of open.}
+        }
+        option -exit {
+            type boolean
+            value BOOLEAN
+            default {true when a script file runs}
+            summary {Whether the command calls exit.}
+            description {The default is true when `info script` is not empty, so a test file that ends with `report` gives exit code 1 on a fail.}
+            example {
+                ztcl::browser suite -exit 0 {
+                    test sum {if {1 + 1 != 3} {error "1 + 1 is 2"}}
+                }
+            } {pass 0 fail 1} -output "FAIL sum: 1 + 1 is 2\n0 pass, 1 fail\n"
+            error {ztcl::browser report -exit maybe} {expected a boolean for -exit but got "maybe"} {ZTCL BROWSER OPTION}
+        }
+        example {ztcl::browser report -exit 0} {pass 0 fail 0} -output "0 pass, 0 fail\n"
+        error {ztcl::browser report -bogus 1} {bad option "-bogus" for report: must be -json, or -exit} {ZTCL BROWSER OPTION}
+    }
+
+    subcommand suite {
+        synopsis {ztcl::browser suite ?-json FILE? ?-exit BOOLEAN? BODY}
+        summary {Runs a block of tests and ends with report.}
+        description {
+            Clears the records of the tests, runs BODY, and calls `report` with the options. BODY runs as the body of `test` does, so `test`, `page`, and `parallel` in it need no prefix. An error of BODY outside a test is a failed record with the name `suite`. In a script file, the end of `suite` is the end of the script: `report` calls `exit`.
+        }
+        returns {A dict with the keys pass and fail, when the command does not exit.}
+        see {ztcl::browser::test ztcl::browser::report}
+        argument BODY {
+            type script
+            summary {The tests.}
+        }
+        option -json {
+            type {file name}
+            value FILE
+            summary {A file for the results as JSON, as `report -json` writes it.}
+            description {The file has the records of the tests of BODY.}
+            example {
+                set f [file tempfile path]
+                close $f
+                ztcl::browser suite -json $path -exit 0 {test two {error two}}
+                set f [open $path]
+                set json [read $f]
+                close $f
+                file delete $path
+                ztcl::json get $json fail
+            } 1 -output "FAIL two: two\n0 pass, 1 fail\n"
+            noerrors {A file that cannot be opened is an error of open.}
+        }
+        option -exit {
+            type boolean
+            value BOOLEAN
+            default {true when a script file runs}
+            summary {Whether `report` calls exit at the end.}
+            description {With `-exit` false, the command gives the counts, and the caller stops the pool.}
+            example {ztcl::browser suite -exit 0 {error "no server"}} {pass 0 fail 1} -output "FAIL suite: no server\n0 pass, 1 fail\n"
+            error {ztcl::browser suite -exit maybe {}} {expected a boolean for -exit but got "maybe"} {ZTCL BROWSER OPTION}
+        }
+        example {
+            ztcl::browser suite -exit 0 {
+                test one {error "one failed"}
+                test two {error "two failed"}
+            }
+        } {pass 0 fail 2} -output "FAIL one: one failed\nFAIL two: two failed\n0 pass, 2 fail\n"
+        error {ztcl::browser suite} {wrong # args: should be "ztcl::browser suite ?-json file? ?-exit boolean? body"} {TCL WRONGARGS}
     }
 }

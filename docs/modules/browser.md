@@ -20,6 +20,61 @@ The package needs the capabilities of `ztcl::cdp`: `package`, `socket`, `channel
 > [!WARNING]
 > Each browser is a process that `exec` starts. It is outside the root folder and outside each limit of the interpreter, and it has the power of the user. Do not give `exec` to a script that you do not trust.
 
+## Test blocks
+
+`test`, `page`, `parallel`, `suite`, and `report` make a block language for tests. A test is a list of steps, and no page token goes from command to command:
+
+```tcl
+package require ztcl::browser
+namespace import ztcl::browser
+
+browser suite -json results.json {
+    test "login works" {
+        page http://127.0.0.1:8000/login {
+            type #user alice
+            click "Sign in"
+            expect text "Welcome"
+            shot login.png
+        }
+    }
+    parallel {
+        test "home" {page http://127.0.0.1:8000/ {expect title Home}}
+        test "help" {page http://127.0.0.1:8000/help {expect text "Contents"}}
+    }
+}
+```
+
+`namespace import ztcl::browser` makes the command `browser`. The script prints one line for each test, and the counts at the end:
+
+```
+ok login works (812 ms)
+ok home (604 ms)
+FAIL help: expect text "Contents": no match in 5000 ms
+    url: http://127.0.0.1:8000/help
+    near: No such page
+    screenshot: /tmp/ztcl-cdp_Xa81/fail-12.png
+2 pass, 1 fail
+```
+
+- `page URL ?-size WxH? BODY` opens a page from the pool, runs BODY, and closes the page at the end, also after an error. In BODY, `goto`, `click`, `type`, `key`, `expect`, `eval`, `text`, `shot`, `viewport`, and `console` have no page argument. They go to the page of the block.
+- `test NAME ?-timeout MS? BODY` runs BODY and catches its error. It prints `ok NAME (N ms)` or `FAIL NAME: MESSAGE`. The record of a failed test has a screenshot of its page and the console lines of the page. With `-timeout`, each wait of the test ends at the time limit at the latest, and a test over the limit fails.
+- `parallel {test ...; test ...}` runs the tests at the same time on the pool. The lines and the results are in the order of the script.
+- `suite ?-json FILE? BODY` clears the results, runs BODY, and calls `report`.
+- `report ?-json FILE? ?-exit BOOLEAN?` prints `N pass, M fail`. With `-json`, it writes the results to FILE for CI. In a script file, it calls `exit` with the code 1 when a test failed, and 0 when no test failed. The trace on `exit` stops the pool.
+
+The bodies run in the namespace `::ztcl::browser::dsl`. A command that is not in that namespace runs from the global namespace. So `eval` in a body is the page command: use `::eval` for the Tcl command. A body reads and sets the variables of its caller, and a variable that a test makes is local to the test. A test of `parallel` gets a copy of the variables. A helper proc that uses the page commands goes in the namespace `::ztcl::browser::dsl`:
+
+```tcl
+namespace eval ::ztcl::browser::dsl {
+    proc login {user} {
+        type #user $user
+        click "Sign in"
+    }
+}
+```
+
+`tools/site-shell.tcl` tests the shell of the site with test blocks.
+
 ## Synopsis
 
 ```tcl
@@ -42,6 +97,10 @@ ztcl::browser viewport PAGE WIDTH HEIGHT ?SCALE?
 ztcl::browser console PAGE ?PATTERN?
 ztcl::browser wait MS
 ztcl::browser parallel SCRIPT ?SCRIPT ...?
+ztcl::browser test NAME ?-timeout MS? BODY
+ztcl::browser page URL ?-size WIDTHxHEIGHT? BODY
+ztcl::browser suite ?-json FILE? ?-exit BOOLEAN? BODY
+ztcl::browser report ?-json FILE? ?-exit BOOLEAN?
 ```
 
 The [reference](../reference/ztcl-browser.tcl) has each subcommand and each option.
@@ -157,4 +216,4 @@ Each script runs as the body of a procedure, so its variables are its own.
 
 ## Tests
 
-The examples of the reference run against a fake browser, so that they need no Chrome. `tests/browser-smoke.tcl` serves its own pages on the loopback address and runs the package with a pool of three real browsers: the page commands, a failed `expect`, reuse and isolation over six opens, the replacement of a killed browser, three pages at the same time, and the stop of an idle extra browser. The check `browser` of `./dev check` runs it when a Chrome or Chromium is on the PATH, and skips it otherwise.
+The examples of the reference run against a fake browser, so that they need no Chrome. `tests/browser-smoke.tcl` serves its own pages on the loopback address and runs the package with a pool of three real browsers: the page commands, a failed `expect`, reuse and isolation over six opens, the replacement of a killed browser, three pages at the same time, and the stop of an idle extra browser. The check `browser` of `./dev check` runs it when a Chrome or Chromium is on the PATH, and skips it otherwise. `tests/browser-dsl.tcl` tests the test blocks in the same way: a pass, a fail with its screenshot and console lines, the close of a page after an error, `parallel` in the order of the script, the time limit of a test, the JSON file, and the exit code of `suite`. The check `browser-dsl` runs it.
