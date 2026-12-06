@@ -22,6 +22,7 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [`ztcl::tls`](tls.md) | Opens a TLS 1.3 connection to a server, as a channel. | `socket`, `channels` | Linux, macOS, x86-64 Windows |
 | [`ztcl::websocket`](websocket.md) | A WebSocket client and server: text and binary messages, ping, fragments, and limits. | `package`, `socket`, `channels`, `event`, `clock` | each native target |
 | [`ztcl::cdp`](cdp.md) | Drives a headless Chrome or Chromium with the Chrome DevTools Protocol. | the capabilities of `ztcl::websocket`, `file`, `exec` | Linux, macOS, Windows with a Chrome |
+| [`ztcl::browser`](browser.md) | Drives web pages in the style of Expect, on a pool of headless Chromium browsers. | the capabilities of `ztcl::cdp` | Linux, macOS, Windows with a Chrome |
 | [`ztcl::pty`](pty.md) | Runs a program on a pseudo-terminal, as a channel. | `exec` | Linux, macOS, x86-64 Windows |
 | [`ztcl::watch`](watch.md) | Gives the changes of the files below a folder. | `file` | Linux, macOS, x86-64 Windows |
 | [`ztcl::appdata`](appdata.md) | Gives the data folder of an app for the user, with no `env` capability. | `file` | Linux, macOS, x86-64 Windows |

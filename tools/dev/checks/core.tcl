@@ -89,6 +89,21 @@ check cdp core -needs chrome -limit 120 {
     }
 }
 
+# ztcl::browser on a pool of three browsers, against pages that the test
+# serves on the loopback address: the page commands, a failed expect,
+# reuse, isolation, the replacement of a killed browser, pages at once,
+# and the stop of an idle extra (tests/browser-smoke.tcl).
+check browser core -needs chrome -limit 180 {
+    set r [prog [runner] --allow file,channels,socket,package,clock,event,exec --tclsh tests/browser-smoke.tcl [tmp browser] [chrome]]
+    want status [dict get $r code] 0
+    set want {{pool 3} {title Home} {text Saved} {console saved} {key Hello Ann} {eval 42} {shot 1}
+        {fail 1 ZTCL BROWSER TIMEOUT 1 1} {url 1} {reuse 3 6 0} {replace 1 3 -1} {parallel Slow Slow Slow 1}
+        {idle 1} {stop 0} done}
+    foreach line [split [string trim [dict get $r out]] \n] w $want {
+        want $line $line $w
+    }
+}
+
 # A script runs, and its output comes between the lines of the shell.
 check script core {
     set z [runner]
