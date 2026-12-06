@@ -17,7 +17,10 @@ fn checkDrop(drop: []const u8) void {
 }
 
 pub fn build(b: *std.Build) void {
-    const target = b.standardTargetOptions(.{});
+    // ZTCL_CPU names the CPU of a native build when -Dcpu is not given. CI
+    // sets it, so each runner of a platform makes the same Zig cache keys,
+    // and a job reuses the compile of the build job (docs/dev/ci-plan.md).
+    const target = b.standardTargetOptions(.{ .default_target = cpuQuery(b) });
     const optimize = b.standardOptimizeOption(.{});
 
     // `-Dgc-precise=true` builds the root rules of WebAssembly on a
@@ -989,6 +992,43 @@ pub fn build(b: *std.Build) void {
     }
     // Last: each module of src/ in each step gets the shared modules.
     addShared(b);
+    addCompileStep(b);
+}
+
+/// The step `compile`: each compile step that the steps of -Dcompile
+/// reach, with no run of a test or a tool. CI compiles them in its build
+/// job, and the other jobs run `zig build STEP` on that Zig cache, so no
+/// job compiles again (docs/dev/ci-plan.md). A run step on the way, such
+/// as a generator of source, runs when a compile step needs its output.
+fn cpuQuery(b: *std.Build) std.Target.Query {
+    const cpu = b.graph.environ_map.get("ZTCL_CPU") orelse return .{};
+    if (cpu.len == 0) return .{};
+    // The cache of the configuration does not see the environment: each
+    // run with ZTCL_CPU configures again.
+    b.graph.poisonCache();
+    return std.Target.Query.parse(.{ .cpu_features = cpu }) catch std.debug.panic("ZTCL_CPU={s}: not a CPU of this host", .{cpu});
+}
+
+fn addCompileStep(b: *std.Build) void {
+    const names = b.option([]const []const u8, "compile", "The steps for the step compile: their compile steps, with no run (repeat it for each step)") orelse &.{};
+    const step = b.step("compile", "Compile the steps of -Dcompile and run none of their tests or tools");
+    var seen: std.AutoHashMapUnmanaged(*std.Build.Step, void) = .empty;
+    for (names) |name| {
+        const top = b.top_level_steps.get(name) orelse {
+            step.dependOn(&b.addFail(b.fmt("compile: no step {s}", .{name})).step);
+            continue;
+        };
+        collectCompiles(b, &top.step, step, &seen);
+    }
+}
+
+fn collectCompiles(b: *std.Build, s: *std.Build.Step, out: *std.Build.Step, seen: *std.AutoHashMapUnmanaged(*std.Build.Step, void)) void {
+    if ((seen.getOrPut(b.allocator, s) catch @panic("OOM")).found_existing) return;
+    if (s.cast(std.Build.Step.Compile) != null) {
+        out.dependOn(s);
+        return;
+    }
+    for (s.dependencies.items) |d| collectCompiles(b, d, out, seen);
 }
 
 /// The host program of tools/wasm-pack.zig, made on the first call of
