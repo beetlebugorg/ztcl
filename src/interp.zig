@@ -2227,7 +2227,22 @@ pub const Interp = struct {
     }
 
     pub fn str(it: *Interp, v: Value) Allocator.Error![]const u8 {
+        if (v == .list) return it.listStr(v.list);
         return v.toStr(it.alloc());
+    }
+
+    /// The string form of a list, kept on the list object for the next
+    /// read, as Tcl keeps the string of a list (#1656). Only a list with
+    /// no owner keeps it: an owner can write the items in place. The
+    /// string is in the heap of the interp, which a child interp shares.
+    fn listStr(it: *Interp, l: value.List) Allocator.Error![]const u8 {
+        const o = l.obj;
+        if (o.own_stamp != 0) return value.listToString(it.alloc(), l.items());
+        if (o.str_for == l.len) return o.str;
+        const s = try value.listToString(it.alloc(), l.items());
+        o.str = s;
+        o.str_for = l.len;
+        return s;
     }
 
     /// The items of `v`. A list value needs no call.
@@ -3219,7 +3234,10 @@ pub const Interp = struct {
     /// value. Each general read of the cell ends the ownership.
     pub fn ownList(it: *Interp, cell: *Var) Error!?[]Value {
         const cur = switch (cell.v) {
-            .owned => |x| if (x == .list) return @constCast(x.list.items()) else x,
+            .owned => |x| if (x == .list) {
+                x.list.obj.edited();
+                return @constCast(x.list.items());
+            } else x,
             .val => |x| x,
             else => return null,
         };

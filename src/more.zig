@@ -88,6 +88,7 @@ pub fn lsetOwnedPath(it: *Interp, cell: *interp.Var, idxs: []const Value, v: Val
         const child = items[at];
         if (!copied and child == .list and child.list.obj.own_stamp == stamp) {
             obj = child.list.obj;
+            obj.edited();
             items = @constCast(child.list.items());
             continue;
         }

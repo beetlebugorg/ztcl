@@ -1,0 +1,1 @@
+- **A list keeps its string** (#1656). The string of a list stays on the list after the first read, as in Tcl, so `string length` of a list of 1,000 items no longer makes the string again at each call. A write to the list in place ends the string.

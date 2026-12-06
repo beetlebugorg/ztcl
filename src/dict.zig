@@ -269,6 +269,7 @@ fn wrapDict(it: *Interp, items: []Value) Error!Value {
 /// `new` replaces the value. Returns false when the key is not there,
 /// or when the value is not an integer for an add.
 pub fn updateOwned(it: *Interp, d: Value, key: Value, by: i64, new: ?Value) Error!bool {
+    d.list.obj.edited();
     const items = @constCast(d.list.items());
     const at = try lookup(it, d, items, key) orelse return false;
     if (new) |v| {
@@ -416,6 +417,7 @@ fn setOwnedPath(it: *Interp, c: *interp.Var, keys: []const Value, v: Value) Erro
     var slot: *Value = &c.v.owned;
     for (keys, 0..) |k, j| {
         const d = slot.*;
+        d.list.obj.edited();
         const items = @constCast(d.list.items());
         const found = try lookup(it, d, items, k);
         if (j + 1 == keys.len or found == null) {
@@ -461,6 +463,7 @@ fn setElem(it: *Interp, c: *interp.Var, keys: []const Value, v: Value) Error!boo
     const d = c.v.owned;
     if (!isChecked(d)) return false;
     if (keys.len > 1) return setOwnedPath(it, c, keys, v);
+    d.list.obj.edited();
     const items = @constCast(d.list.items());
     if (try lookup(it, d, items, keys[0])) |at| {
         items[at + 1] = v;
