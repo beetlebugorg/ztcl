@@ -286,7 +286,7 @@ jobs:
       # build.zig.zon, and the smoke test of the module (ztcl#1247).
       - name: Build SQLite with a new package cache
         shell: bash
-        run: sh tools/sqlite-fresh.sh
+        run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/sqlite-fresh.tcl
       # The MBR, FAT32, squashfs, and dm-verity tree of a boot image, read
       # by the tools of the system.
       - name: Check the writers of boot images
@@ -371,7 +371,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           ulimit -v 6000000
-          tools/tls-interop.sh --quick client
+          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/tls-interop.tcl --quick client
       # A gc-precise build uses the root rules of WebAssembly and has no JIT.
       - name: Test the gc-precise build
         if: runner.os == 'Linux'

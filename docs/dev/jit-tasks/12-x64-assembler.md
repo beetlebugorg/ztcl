@@ -6,7 +6,7 @@ An assembler for the instruction forms that tier 1 and tier 2 use. It writes to 
 
 ## Files
 
-- `src/jit/x64.zig` (new), `src/jit/x64_golden.zig` (new, generated), `tools/jit-asm-golden.sh` (new).
+- `src/jit/x64.zig` (new), `src/jit/x64_golden.zig` (new, generated), `tools/jit-asm-golden.tcl` (new).
 
 ## The forms
 
@@ -32,12 +32,12 @@ An assembler for the instruction forms that tier 1 and tier 2 use. It writes to 
 
 ## The golden file
 
-`tools/jit-asm-golden.sh` writes each form for each register (and for the displacements 0, 1, -1, 127, 128, -128, -129, and 0x7fffffff, and the immediates of the same set) to an assembly file, assembles it with `zig cc -c`, reads the bytes, and writes `src/jit/x64_golden.zig`: a table of the form, the operands, and the bytes. The unit test encodes each row and compares. `--check` builds the table again and fails when it differs from the file in the repository.
+`tools/jit-asm-golden.tcl` writes each form for each register (and for the displacements 0, 1, -1, 127, 128, -128, -129, and 0x7fffffff, and the immediates of the same set) to an assembly file, assembles it with `zig cc -c`, reads the bytes, and writes `src/jit/x64_golden.zig`: a table of the form, the operands, and the bytes. The unit test encodes each row and compares. `--check` builds the table again and fails when it differs from the file in the repository.
 
 ## Acceptance
 
 ```sh
-CAP tools/jit-asm-golden.sh --check
+CAP tools/jit-asm-golden.tcl --check
 CAP zig build test       # the golden test passes: each row, no skip
 ```
 

@@ -8,7 +8,7 @@ The full interop matrix of the design in CI, and the negative tests in the style
 
 ## Files
 
-- `tools/tls-interop.sh` : the matrix against `openssl s_server`, `openssl s_client`, and `curl`.
+- `tools/tls-interop.tcl` : the matrix against `openssl s_server`, `openssl s_client`, and `curl`.
 - `tests/tls/negative/` (new): the negative cases of the design as scripted peers in Zig.
 - `tools/tlsfuzzer.sh` (new): runs tlsfuzzer as an outside program against the server, with the list of its TLS 1.3 scripts in the PR.
 
@@ -19,7 +19,7 @@ The full interop matrix of the design in CI, and the negative tests in the style
 ## Acceptance
 
 ```sh
-CAP tools/tls-interop.sh
+CAP tools/tls-interop.tcl
 CAP zig build tls-negative
 CAP timeout 3600 tools/tlsfuzzer.sh
 ```
