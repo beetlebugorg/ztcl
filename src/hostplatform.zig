@@ -30,6 +30,8 @@ pub fn set(it: *Interp, user: []const u8) !void {
         else => @tagName(arch),
     } });
     try it.setVar("::tcl_platform(user)", .{ .str = user });
+    // A tclsh gives the engine Tcl.
+    try it.setVar("::tcl_platform(engine)", .{ .str = "Tcl" });
     try it.setVar("::tcl_platform(pathSeparator)", .{ .str = if (tag == .windows) ";" else ":" });
     if (comptime tag != .windows and tag != .wasi) {
         const u = std.posix.uname();
