@@ -68,7 +68,7 @@ check jit-perf jit -needs perf {
 # Random scripts give the same output in ztcl and in tclsh 8.6.
 check diff-tclsh jit -needs tclsh8.6 -limit 60 {
     set z [runner fast]
-    sh -cases python3 -I tools/diff-tclsh.py -r [shellQuote [file normalize $z]] -t tclsh8.6 -n 200 -s 1
+    sh -cases [shellQuote [file normalize $z]] --allow file,channels,exec --tclsh tools/diff-tclsh.tcl -r [shellQuote [file normalize $z]] -t tclsh8.6 -n 200 -s 1
 }
 
 }
