@@ -366,7 +366,7 @@ jobs:
   # the boot images, the PDF output, the examples of the pages, and the
   # Markdown reader.
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   cli:
     name: Runner checks (ubuntu-latest)
@@ -453,7 +453,7 @@ jobs:
   # The fuzzers and the test sets of the parts that have them. Each step
   # runs when a file that its program reaches changed.
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   fuzz:
     name: Fuzzers and TLS (ubuntu-latest)
@@ -510,7 +510,7 @@ jobs:
   # check needs a new package cache, so it compiles on its own, and only
   # when the package or its build changes.
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   sqlite:
     name: SQLite package (ubuntu-latest)
@@ -532,7 +532,7 @@ jobs:
   # Two jobs run four parts each at the same time (`--shard I/8` of
   # tools/doc-examples.tcl), so the 8 parts run each example once.
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   doc-examples:
     name: Doc examples ${{ matrix.part }}
@@ -570,7 +570,7 @@ jobs:
   # the help texts, the pictures of the panel, and the coverage of the
   # pages. A change of the runner or of the pages runs them.
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   docs:
     name: Docs against the runner
@@ -603,7 +603,7 @@ jobs:
   # WebAssembly libraries builds the site, so a broken page shows before
   # the merge. The Docs workflow deploys it from main.
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   site:
     name: Site
@@ -633,7 +633,7 @@ jobs:
   # C packages: the build with -Dcext, its unit tests, and the test
   # packages of tests/cext, each one compared with tclsh.
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   cext:
     name: C packages (Linux)
@@ -675,7 +675,7 @@ jobs:
   # the loader of dyld, its text of a failed load, and the BSD tools of
   # the scripts (ztcl#1445).
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   cext-macos:
     name: C packages (macOS)
@@ -705,7 +705,7 @@ jobs:
   # wasm32-wasi and run on ztcl-host.wasm in Node.js, each one compared
   # with tclsh.
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   cext-wasm:
     name: C packages (WebAssembly)
@@ -738,7 +738,7 @@ jobs:
   # each target with a payload. Linux builds each other target and runs
   # the arm64 binary under qemu.
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   build-native:
     name: ztcl build (ubuntu-latest)
@@ -787,7 +787,7 @@ jobs:
   # and the loader of bionic, which the ELF linker of Zig gets wrong. It
   # is a build for another target, so it compiles on its own.
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   android:
     name: Android cross-build (Linux)
@@ -899,7 +899,7 @@ jobs:
   # only job of arm64 Linux, so it compiles for itself, on the cache of
   # main for the same build inputs.
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   jit-arm64-linux:
     name: JIT (ubuntu-24.04-arm)
@@ -1025,7 +1025,7 @@ jobs:
 
   # The WebAssembly checks are three jobs that run at the same time.
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   wasm:
     name: WebAssembly
@@ -1065,7 +1065,7 @@ jobs:
         env:
           CHROME: /usr/bin/google-chrome
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   wasm-aot:
     name: WebAssembly, compiled procs
@@ -1093,7 +1093,7 @@ jobs:
           node tests/web/wasm-aot-suite.mjs
           [ "${{ needs.plan.outputs.full }}" != true ] || zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/wasm-aot-fuzz.tcl -n 100 -k 2
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   wasm-point:
     name: WebAssembly, point procs
@@ -1123,7 +1123,7 @@ jobs:
   # The same checks on macOS arm64, where the native build links the
   # libm of libSystem (ztcl#1444).
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   wasm-point-macos:
     name: WebAssembly, point procs (macOS)
@@ -1146,7 +1146,7 @@ jobs:
           [ "${{ needs.plan.outputs.full }}" != true ] || zig build point-wasm-fuzz -- --count 300
           node tests/web/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   wasi:
     name: WASI
@@ -1211,7 +1211,7 @@ jobs:
   # built by small steps: a cost that grows with the square of the size
   # fails the 10 s limit of each script by far.
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   size-cliffs:
     name: Size cliffs
@@ -1232,7 +1232,7 @@ jobs:
   # gives the output of the guide with the fake host. The modules are an
   # artifact, for a run on a phone.
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   device-examples:
     name: Device examples
@@ -1257,7 +1257,7 @@ jobs:
   # The wasm engine of ztcl::wasm (docs/dev/wasm-engine.md): the spec
   # tests of WebAssembly 2.0 and the WASI programs of tests/wasm.
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   wasm-engine:
     name: wasm engine
@@ -1304,7 +1304,7 @@ jobs:
   # with the JIT. tools/suite-check.tcl fails the job when the pass count
   # of a file drops below docs/dev/suite-counts.tsv.
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   suite-full:
     name: Tcl 8.6.16 suite, all files
@@ -1333,7 +1333,7 @@ jobs:
           zig-out/bin/ztcl --allow file,channels --tclsh tools/suite-check.tcl files.tsv files-jit.tsv | tee -a "$GITHUB_STEP_SUMMARY"
           exit "${PIPESTATUS[0]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: ${{ !cancelled() }}
         with:
           name: suite-counts
           path: "*.tsv"
@@ -1342,7 +1342,7 @@ jobs:
   # without and with the JIT. tools/suite-check.tcl fails the job when the
   # pass count of a file drops below docs/dev/suite-counts-9.tsv.
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   suite-9:
     name: Tcl 9.1.0 suite
@@ -1370,7 +1370,7 @@ jobs:
           zig-out/bin/ztcl --allow file,channels --tclsh tools/suite-check.tcl files-9.tsv files-9-jit.tsv docs/dev/suite-counts-9.tsv | tee -a "$GITHUB_STEP_SUMMARY"
           exit "${PIPESTATUS[0]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: ${{ !cancelled() }}
         with:
           name: suite-counts-9
           path: "*.tsv"
@@ -1379,7 +1379,7 @@ jobs:
   # the runner that apply there. Each system has only this job and
   # build-native-full in a full run, so each job compiles for itself.
       - uses: ./.github/actions/compile-report
-        if: always()
+        if: ${{ !cancelled() }}
 
   test-full:
     name: Test (${{ matrix.os }})
@@ -1479,7 +1479,7 @@ jobs:
   # ran those jobs. A run that a person cancels changes no issue.
   report:
     name: Report the state of main
-    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
+    if: ${{ !cancelled() }} && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
     needs: [plan, build-linux, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, doc-examples, test-full, build-native-full]
     runs-on: ubuntu-latest
     permissions:
@@ -1526,7 +1526,7 @@ jobs:
   # On a pull request it is advisory: the gate is the status qa/linux.
   linux-ok:
     name: Linux ok
-    if: always()
+    if: ${{ !cancelled() }}
     needs: [plan, build-linux, check-targets, test, cli, fuzz, sqlite, cext, cext-wasm, build-native, android, jit-arm64-linux, suite, wasm, wasm-aot, wasm-point, wasi, device-examples, size-cliffs, wasm-engine, docs, site, doc-examples]
     runs-on: ubuntu-latest
     steps:
@@ -1544,7 +1544,7 @@ jobs:
   # the artifact run-time, for the dev panel.
   run-time:
     name: Runner time
-    if: always()
+    if: ${{ !cancelled() }}
     needs: [plan, build-linux, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, doc-examples, test-full, build-native-full, linux-ok]
     runs-on: ubuntu-latest
     steps:
