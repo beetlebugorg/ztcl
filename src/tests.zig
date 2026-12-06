@@ -4805,3 +4805,25 @@ test "trace: a trace on an element makes the array, and unset runs the traces of
         got,
     );
 }
+
+test "file rename and file copy do not put a folder over a file, or a file over a folder, as tclsh 8.6 (#244)" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const root = try tmpFolder(&name, "overwrite");
+    defer removeFolder(root);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try tcl.fsroot.setRoot(&it, root);
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    const got = try it.str(try it.eval(
+        \\file mkdir td1 td2/tf1
+        \\close [open tf1 w]
+        \\close [open td3 w]
+        \\set r {}
+        \\lappend r [catch {file rename -force tf1 td2} m] $m [catch {file copy -force td1 td3} m] $m
+        \\lappend r [catch {file copy tf1 ""} m o] $m [dict get $o -errorcode] [catch {file rename ""  x} m] $m
+    ));
+    try std.testing.expectEqualStrings("1 {can't overwrite directory \"td2/tf1\" with file \"tf1\"} 1 {can't overwrite file \"td3\" with directory \"td1\"} 1 {error copying \"tf1\" to \"\": no such file or directory} {POSIX ENOENT {no such file or directory}} 1 {error renaming \"\": no such file or directory}", got);
+}

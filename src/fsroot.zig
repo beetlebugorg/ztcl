@@ -339,6 +339,7 @@ fn followName(a: std.mem.Allocator, cur: *std.ArrayList(u8), w: []const u8, link
 /// and in the jail `/` and the path below the root.
 pub fn shown(it: *Interp, rel: []const u8) Error![]const u8 {
     if (it.fs.host) return rel;
+    if (isNone(rel)) return "";
     return std.fmt.allocPrint(it.alloc(), "/{s}", .{rel});
 }
 
@@ -476,6 +477,15 @@ pub fn posixError(it: *Interp, e: sys.Errno, what: []const u8) Error {
     return it.failCode(code, "{s}{s}", .{ what, text });
 }
 
+/// The normal form of the empty path in the jail. The empty path names
+/// no file, as in Tcl, while the empty normal form is the root. No name
+/// holds a NUL, so no other path has this form.
+pub const none: []const u8 = "\x00";
+
+pub fn isNone(rel: []const u8) bool {
+    return rel.len == 1 and rel[0] == 0;
+}
+
 /// The normal form of a path: relative to the root, with no `.`, `..`,
 /// or empty parts. Gives null for a path above the root.
 pub fn normal(it: *Interp, path: []const u8) Error!?[]const u8 {
@@ -494,6 +504,7 @@ pub fn normal(it: *Interp, path: []const u8) Error!?[]const u8 {
         }
         return if (comptime on_win) try joinWindows(a, it.fs.cwd, p) else try joinPosix(a, it.fs.cwd, p);
     }
+    if (path.len == 0) return none;
     var parts: std.ArrayList([]const u8) = .empty;
     const absolute = path.len > 0 and path[0] == '/';
     if (!absolute and it.fs.cwd.len > 0) {
@@ -617,6 +628,7 @@ pub fn hostFlags(flags: sys.OpenFlags) linux.O {
 pub const OpenResult = union(enum) { fd: i32, err: sys.Errno };
 
 pub fn openRel(it: *Interp, rel: []const u8, flags: sys.OpenFlags, mode: u32) Error!OpenResult {
+    if (isNone(rel)) return .{ .err = .NOENT };
     if (inMem(it)) return memfs.openRel(it, rel, flags);
     if (it.fs.host) return hostOpen(it, rel, flags, mode);
     if (comptime ro_ok) if (it.fs.ro.len > 0) return roOpen(it, rel, flags, mode);
@@ -663,6 +675,7 @@ pub const Parent = struct { fd: i32, base: [:0]const u8 };
 pub const ParentResult = union(enum) { ok: Parent, err: sys.Errno };
 
 pub fn parentOf(it: *Interp, rel: []const u8) Error!ParentResult {
+    if (isNone(rel)) return .{ .err = .NOENT };
     if (it.fs.host) {
         if (comptime on_win) return win.hostParent(it, rel);
         // The full path from the current folder of the process: the calls
@@ -707,6 +720,7 @@ pub const StatResult = union(enum) { ok: Info, err: sys.Errno };
 
 /// The data of a path. A symlink is reported as a symlink.
 pub fn stat(it: *Interp, rel: []const u8) Error!StatResult {
+    if (isNone(rel)) return .{ .err = .NOENT };
     return @import("tape.zig").stat(it, rel, statHost);
 }
 
@@ -752,6 +766,7 @@ fn statxInfo(st: linux.Statx) Info {
 /// for `file type` and `file lstat`. The root folder follows none in
 /// each call.
 pub fn lstat(it: *Interp, rel: []const u8) Error!StatResult {
+    if (isNone(rel)) return .{ .err = .NOENT };
     return @import("tape.zig").stat(it, rel, lstatHost);
 }
 
@@ -827,6 +842,7 @@ pub const ListResult = union(enum) { ok: []const []const u8, err: sys.Errno };
 
 /// The names in a folder, with no `.` or `..`.
 pub fn listDir(it: *Interp, rel: []const u8) Error!ListResult {
+    if (isNone(rel)) return .{ .err = .NOENT };
     return @import("tape.zig").list(it, rel, listHost);
 }
 
