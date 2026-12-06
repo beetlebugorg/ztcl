@@ -1154,9 +1154,9 @@ does: Writes the tclIndex file of a folder for auto_load.
 syn: history ?SUBCOMMAND? ?ARG ...?
 does: Keeps a numbered list of commands, the events, and gives, changes, and runs them again.
 ex: history add {set a 1}; history nextid => 2
-ex: history event -1 => set b 2
-ex: history add {set a 1} => 
-ex: history add {set b 2} exec => 2
+ex: history event 0 => set b 2
+ex: history event -1 => set a 1
+ex: history ad {set c 3}; history nextid => 4
 sub: history add COMMAND ?exec? | Adds a command to the history list, and runs it with exec.
 sub: history change NEWVALUE ?EVENT? | Replaces the text of an event.
 sub: history clear | Removes each event from the history list.

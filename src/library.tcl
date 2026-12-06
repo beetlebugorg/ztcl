@@ -754,13 +754,14 @@ proc ::tcl::history::Find {{event -1}} {
             return -code error "event \"$event\" is too far in the past"
         }
         if {$n > $last} {
-            return -code error "event \"$event\" hasn't occured yet"
+            return -code error "event \"$event\" hasn't occurred yet"
         }
         return $n
     }
-    for {set n $last} {$n > $last - $keep && $n > 0} {incr n -1} {
-        if {![info exists events($n)]} continue
-        if {[string match $event $events($n)] || [string match $event* $events($n)]} {
+    # The search starts at the event before the newest, as in Tcl, where
+    # the newest event is the command that runs.
+    for {set n [expr {$last - 1}]} {[info exists events($n)]} {incr n -1} {
+        if {[string match $event* $events($n)] || [string match $event $events($n)]} {
             return $n
         }
     }
@@ -786,7 +787,9 @@ proc ::tcl::history::Prune {} {
 
 # The error of a wrong count of arguments, with the usage USAGE.
 proc ::tcl::history::Args {ok usage} {
-    if {!$ok} {return -code error "wrong # args: should be \"history $usage\""}
+    if {!$ok} {
+        return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"::tcl::history $usage\""
+    }
 }
 
 proc ::history {{option info} args} {
@@ -797,7 +800,7 @@ proc ::history {{option info} args} {
     }
     if {$option in $subs} {set match [list $option]}
     if {[llength $match] != 1} {
-        return -code error "unknown or ambiguous subcommand \"$option\": must be add, change, clear, event, info, keep, nextid, or redo"
+        return -code error -errorcode [list TCL LOOKUP SUBCOMMAND $option] "unknown or ambiguous subcommand \"$option\": must be add, change, clear, event, info, keep, nextid, or redo"
     }
     upvar #0 ::tcl::history::events events ::tcl::history::keep keep ::tcl::history::next next
     set n [llength $args]
@@ -823,8 +826,7 @@ proc ::history {{option info} args} {
         change {
             ::tcl::history::Args [expr {$n == 1 || $n == 2}] "change newValue ?event?"
             set id [::tcl::history::Find [expr {$n == 2 ? [lindex $args 1] : 0}]]
-            set events($id) [lindex $args 0]
-            return
+            return [set events($id) [lindex $args 0]]
         }
         clear {
             ::tcl::history::Args [expr {$n == 0}] "clear"
@@ -839,6 +841,9 @@ proc ::history {{option info} args} {
         info {
             ::tcl::history::Args [expr {$n <= 1}] "info ?count?"
             set count [expr {$n ? [lindex $args 0] : $keep}]
+            if {![string is integer -strict $count]} {
+                return -code error "bad integer \"$count\""
+            }
             set out {}
             for {set id [expr {$next - $count}]} {$id < $next} {incr id} {
                 if {![info exists events($id)]} continue
@@ -863,7 +868,15 @@ proc ::history {{option info} args} {
         }
         redo {
             ::tcl::history::Args [expr {$n <= 1}] "redo ?event?"
-            return [uplevel #0 [::tcl::history::Get [::tcl::history::Find {*}$args]]]
+            # The newest event is the command that runs, so it is not
+            # run again, and it takes the text of the event that runs.
+            set id [::tcl::history::Find {*}$args]
+            if {$id == $next - 1} {
+                return -code error "cannot redo the current event"
+            }
+            set cmd [::tcl::history::Get $id]
+            set events([::tcl::history::Find 0]) $cmd
+            return [uplevel #0 $cmd]
         }
     }
 }
