@@ -207,7 +207,23 @@ pub fn build(b: *std.Build) void {
     }
     // The unit tests as a program, for a run on another system, such as
     // an Android emulator through adb (docs/android.md).
-    b.step("test-bin", "Install the unit tests of the interpreter as zig-out/bin/ztcl-unit").dependOn(&b.addInstallArtifact(tests, .{ .dest_sub_path = "ztcl-unit" }).step);
+    const test_bin = b.step("test-bin", "Install the unit tests of the interpreter as zig-out/bin/ztcl-unit, and the host of the Tcl unit tests as zig-out/bin/ztcl-tcl-tests");
+    test_bin.dependOn(&b.addInstallArtifact(tests, .{ .dest_sub_path = "ztcl-unit" }).step);
+    // The host of the Tcl unit tests (src/testhost.zig). It reads the
+    // files of tests/unit/ at run time, so a change of a test needs no
+    // compile. The run has no output file, so each build runs it again.
+    const tcl_host = b.addExecutable(.{ .name = "ztcl-tcl-tests", .root_module = b.createModule(.{
+        .root_source_file = b.path("tools/tcl_tests.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "ztcl", .module = ztcl }},
+    }) });
+    test_bin.dependOn(&b.addInstallArtifact(tcl_host, .{}).step);
+    const tcl_run = b.addRunArtifact(tcl_host);
+    tcl_run.setCwd(b.path("."));
+    tcl_run.addArg("tests/unit");
+    b.step("tcl-tests", "Run the Tcl unit tests of tests/unit/").dependOn(&tcl_run.step);
+    test_step.dependOn(&tcl_run.step);
     // The TLS record layer and key schedule against RFC 8448, RFC 5869,
     // and RFC 8439. `zig build test` runs them too.
     const tls_run = b.addRunArtifact(b.addTest(.{ .root_module = withCrypto(b, b.createModule(.{

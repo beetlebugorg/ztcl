@@ -222,6 +222,7 @@ src/enclave_core.zig api
 
 # tests.
 src/tests.zig tests
+src/testhost.zig tests
 src/*_tests.zig tests
 src/*/tests.zig tests
 src/*/*_test.zig tests

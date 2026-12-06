@@ -73,76 +73,6 @@ test "an error message of text pieces equals the one of std.fmt" {
     try std.testing.expectEqualStrings("plain {}", it.result.str);
 }
 
-test "the parser: words, quotes, and braces" {
-    try check(&.{
-        .{ "list a b c", "a b c" },
-        .{ "list {a b} c", "{a b} c" },
-        .{ "list \"a b\" c", "{a b} c" },
-        .{ "set x 5; list \"x is $x\"", "{x is 5}" },
-        .{ "set x 5; list {x is $x}", "{x is $x}" },
-        .{ "list a{b}c", "a{b}c" },
-        .{ "list {a {b c} d}", "{a {b c} d}" },
-        .{ "llength {a {b c} d}", "3" },
-        .{ "list {a\\}b}", "{a\\}b}" },
-        .{ "list a;list b", "b" },
-        .{ "list a\\ b", "{a b}" },
-        .{ "list a \\\n   b", "a b" },
-        .{ "set x {a\\\n    b}", "a b" },
-        .{ "set x \"a\\\n    b\"", "a b" },
-        .{ "list {a}b", "!extra characters after close-brace" },
-        .{ "list \"a\"b", "!extra characters after close-quote" },
-        .{ "list {a", "!missing close-brace" },
-        .{ "list \"a", "!missing \"" },
-        .{ "list [list a", "!missing close-bracket" },
-        .{ "list a\"b\"c", "a\\\"b\\\"c" },
-        .{ "", "" },
-        .{ "  \n ; ;\n", "" },
-    });
-}
-
-test "the parser: substitutions" {
-    try check(&.{
-        .{ "set a 1; set b $a$a", "11" },
-        .{ "set a 1; set b ${a}x", "1x" },
-        .{ "set a(k) v; set b $a(k)", "v" },
-        .{ "set i k; set a(k) v; set b $a($i)", "v" },
-        .{ "set {a(x y)} v; set i {x y}; set b $a($i)", "v" },
-        .{ "set {a b} 3; set c ${a b}", "3" },
-        .{ "set x [list a b][list c]", "a bc" },
-        .{ "set x [set y 3; set z 4]", "4" },
-        .{ "set x a[]b", "ab" },
-        .{ "set x $", "$" },
-        .{ "set x a$", "a$" },
-        .{ "set x \"$ a\"", "$ a" },
-        .{ "set x \\$a", "$a" },
-        .{ "set x \\[a\\]", "[a]" },
-        .{ "set x \\x41\\u0042\\103\\n", "ABC\n" },
-        .{ "set x \\q", "q" },
-        .{ "set x \"a [list b c] d\"", "a b c d" },
-        .{ "set x \"[set y \"in]ner\"]\"", "in]ner" },
-        .{ "set x {[not run]}", "[not run]" },
-        .{ "set nope", "!can't read \"nope\": no such variable" },
-        .{ "set x $nope", "!can't read \"nope\": no such variable" },
-        .{ "namespace eval a {}; set a::b 4; set c $a::b", "4" },
-    });
-}
-
-test "the parser: expansion and comments" {
-    try check(&.{
-        .{ "set l {a b c}; list {*}$l", "a b c" },
-        .{ "set l {a b c}; llength [list {*}$l {*}$l x]", "7" },
-        .{ "list {*}{a b} {*}[list c d]", "a b c d" },
-        .{ "list {*}", "*" },
-        .{ "set l {}; list {*}$l", "" },
-        .{ "{*}{set x 9}", "9" },
-        .{ "# a comment\nset x 1", "1" },
-        .{ "set x 1 ;# a comment", "1" },
-        .{ "set x #no", "#no" },
-        .{ "# a comment \\\n continues\nset x 2", "2" },
-        .{ "set x {\n# in braces\n}", "\n# in braces\n" },
-    });
-}
-
 test "procedures and frames" {
     try check(&.{
         .{ "proc f {a b} {expr {$a + $b}}; f 1 2", "3" },
@@ -1254,13 +1184,6 @@ test "the bytecode: lset with several indexes" {
 test "the list instructions read a tensor by its string form" {
     try check(&.{
         .{ "package require ztcl::tensor; set t [ztcl::tensor of {1 2 3}]; proc p {t} {set r {}; foreach x $t y {a b c d e} {lappend r $x$y}; set m [list $t {p q}]; lappend r [lindex $t 3 0] [lindex $m 0 3 0] [lmap x $t y {1} {set x}]; set u $t; lset u 3 0 9; lappend r $u}; p $t; p $t", "tensora f32b 3c {1.0 2.0 3.0d} e 1.0 1.0 {tensor f32 3 {1.0 2.0 3.0}} {tensor f32 3 {9 2.0 3.0}}" },
-    });
-}
-
-test "a literal word with the text of a double keeps its string" {
-    try check(&.{
-        .{ "proc t {} {set l [lrepeat 2 0.0]; list $l [string length [lindex $l 0]] [string is double [lindex $l 0]] [catch {lindex {a b} 0.0} e] $e}; t; t", "{0.0 0.0} 3 1 1 {bad index \"0.0\": must be integer?[+-]integer? or end?[+-]integer?}" },
-        .{ "proc t {} {list 1.50 1e3 0.1 -0.0 2.5 [string length 2.5] [dict get [dict create 1.5 a] 1.5] [catch {incr x 1.0} e] $e}; t; t", "1.50 1e3 0.1 -0.0 2.5 3 a 1 {expected integer but got \"1.0\"}" },
     });
 }
 
@@ -5075,21 +4998,6 @@ test "dict set and dict unset take a key path of 100,000 keys" {
     try std.testing.expectEqualStrings("x 2 a {b {d 3}}", try it.str(try it.eval("dict unset e a b nope; set e")));
     try std.testing.expectEqualStrings("key \"nope\" not known in dictionary", try it.str(try it.eval("catch {dict unset e a nope c} m; set m")));
     try std.testing.expectEqualStrings("missing value to go with key", try it.str(try it.eval("catch {dict set e x y z 1} m; set m")));
-}
-
-test "a variable reference has a limit of 200 nested array indexes" {
-    var it: tcl.Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    // A call for each level ran off the native stack with 100,000 levels.
-    try std.testing.expectEqualStrings("too many nested array indexes", try it.str(try it.eval("catch {subst [string repeat {$a(} 100000]} r; set r")));
-    try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {eval \"set q \\\"[string repeat {$a(} 100000]\\\"\"} r")));
-    // 200 levels parse, and 201 do not.
-    _ = try it.eval("set a(x) x; set deep x; for {set i 0} {$i < 199} {incr i} {set deep \"\\$a($deep)\"}");
-    try std.testing.expectEqualStrings("x", try it.str(try it.eval("subst \"\\$a($deep)\"")));
-    try std.testing.expectEqualStrings("too many nested array indexes", try it.str(try it.eval("catch {subst \"\\$a(\\$a($deep))\"} r; set r")));
-    // The count goes back after each index: 300 indexes side by side.
-    try std.testing.expectEqualStrings("300", try it.str(try it.eval("string length [subst [string repeat {$a(x)} 300]]")));
 }
 
 test "oo::define mixin refuses a class that has the class as an ancestor" {

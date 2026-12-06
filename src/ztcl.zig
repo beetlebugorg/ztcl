@@ -34,6 +34,9 @@ comptime {
 }
 pub const version: []const u8 = if (@hasDecl(@import("build_options"), "version")) @import("build_options").version else "unknown";
 pub const interp = @import("interp.zig");
+/// The host of the Tcl unit tests of `tests/unit/` (test builds only:
+/// only `tools/tcl_tests.zig` and the unit tests use it).
+pub const testhost = @import("testhost.zig");
 pub const expr = @import("expr.zig");
 pub const noise = @import("noise.zig");
 pub const point = @import("point.zig");
@@ -196,6 +199,7 @@ test {
     _ = compact;
     _ = heap;
     _ = @import("tests.zig");
+    _ = @import("testhost.zig");
     if ((@hasDecl(@import("build_options"), "cext") and @import("build_options").cext)) {
         _ = @import("cext/cext.zig");
         _ = @import("cext/pkgs.zig");
