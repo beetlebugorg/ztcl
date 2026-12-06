@@ -170,7 +170,7 @@ CAP python3 -I tools/bench-stdlib.py --only json --check bench/stdlib/gates.tsv
 
 ```sh
 zig build bench                                 # the point procs
-python3 -I tools/bench.py --tclsh <path to tclsh>  # the scripts in bench/
+zig-out/bin/ztcl --allow file,channels,exec,clock --tclsh tools/bench.tcl --tclsh <path to tclsh>  # the scripts in bench/
 ```
 
 `--tclsh` selects the Tcl version. Give it more than once, as `--tclsh 8.6=PATH --tclsh 9.1=PATH`, for a column for each version. The thread scripts are left out; `tools/bench-site.py` runs them. [Tcl 8.6 and Tcl 9](tcl9.md) has the results for both versions and the suite totals of Tcl 9.1.0.
