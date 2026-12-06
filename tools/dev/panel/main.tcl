@@ -37,7 +37,8 @@ wm geometry . 1180x720
 wm minsize . 900 560
 
 # The marks of each state, so a state shows with no color too.
-array set mark {ok ✓ fail ✗ skip – run ● queued ○ none ""}
+# The word of each state in the list.
+array set word {ok passed fail failed skip skipped run running queued waiting none ""}
 
 # Makes a widget with its classes of app.css. The classes lay out the
 # window with flex: no widget is packed.
@@ -126,9 +127,34 @@ proc tokens {} {
     return $d
 }
 set tok [tokens]
-foreach {state fg} {ok ok fail bad skip muted run run queued faint none faint} {
-    if {[dict exists $tok $fg]} {$T tag configure $state -foreground [dict get $tok $fg]}
+
+# The mark of a state: a small picture beside the name, so the names
+# keep the color of the text. A dot for a result and for a run, a ring
+# for a check that waits, a bar for a skip, and an empty mark for a check
+# that did not run, so the names stay in one column.
+proc markImage {state} {
+    set img [image create photo mark-$state -width 14 -height 14]
+    set color [dict get $::tok [dict get {ok ok fail bad run run queued faint skip muted none faint} $state]]
+    for {set y 0} {$y < 14} {incr y} {
+        for {set x 0} {$x < 14} {incr x} {
+            set d [expr {hypot($x - 6.5, $y - 6.5)}]
+            set on [switch -- $state {
+                none {expr 0}
+                queued {expr {$d >= 3.2 && $d <= 4.6}}
+                skip {expr {$y >= 6 && $y <= 7 && $x >= 3 && $x <= 10}}
+                default {expr {$d <= 4.6}}
+            }]
+            if {$on} {$img put $color -to $x $y [expr {$x + 1}] [expr {$y + 1}]}
+        }
+    }
+    return $img
 }
+foreach state {ok fail run queued skip none} {markImage $state}
+# A row that runs or failed has a soft tint; a check that did not run
+# has the faint color.
+$T tag configure run -background [dict get $tok run-soft]
+$T tag configure fail -background [dict get $tok bad-soft]
+$T tag configure none -foreground [dict get $tok muted]
 
 # ---- The views -----------------------------------------------------------
 
@@ -202,12 +228,11 @@ proc renderChecks {open} {
             }
             set reason [expr {[llength $last] && $state in {fail skip} ? [dict get $last reason] : ""}]
             set m [expr {[dict exists $::marked $name] ? "▸ " : ""}]
-            $T insert $id end -id $name -text "$m$name" -tags [list $state] -values [list \
-                [expr {$state eq "none" ? "" : "$::mark($state) $state"}] $time \
-                [panel::trend [lmap r $past {dict get $r secs}]] $reason]
+            $T insert $id end -id $name -text "$m$name" -image mark-$state -tags [list $state] -values [list \
+                $::word($state) $time \
+                [expr {$state in {ok fail} ? [panel::trend [lmap r $past {dict get $r secs}]] : ""}] $reason]
         }
-        $T item $id -values [list [expr {$fails ? "$fails ✗" : ""}] "" "" "[llength $names] checks"]
-        if {$fails} {$T item $id -tags fail}
+        $T item $id -values [list [expr {$fails ? "$fails failed" : ""}] "" "" "[llength $names] checks"]
     }
 }
 
