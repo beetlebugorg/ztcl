@@ -165,6 +165,16 @@ foreach path [expr {[llength $only] ? $only : [scripts]}] {
         foreach l [dict get $ref stderr] {append got [encoding convertto utf-8 $l]\n}
         if {$got ne $want} {
             puts "DIFF $path: the interpreter differs from tclsh"
+            # The first line that differs shows the cause in a CI log.
+            set gl [split $got \n]
+            set wl [split $want \n]
+            for {set i 0} {$i < max([llength $gl], [llength $wl])} {incr i} {
+                if {[lindex $gl $i] ne [lindex $wl $i]} {
+                    puts "  line [expr {$i + 1}] got:  [show [lindex $gl $i]]"
+                    puts "  line [expr {$i + 1}] want: [show [lindex $wl $i]]"
+                    break
+                }
+            }
             incr bad
         }
     }
