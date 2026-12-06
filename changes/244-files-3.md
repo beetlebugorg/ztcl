@@ -1,0 +1,5 @@
+- **The empty path and the overwrite errors of `file` follow Tcl** (#244).
+  - In the root folder the empty path names no file, as in Tcl and as in host mode: `file exists ""` is 0, and `open ""`, `file size ""`, and the other commands give `no such file or directory`.
+  - `file rename -force` and `file copy -force` do not put a folder over a file or a file over a folder: the error is `can't overwrite file "T" with directory "S"`, or `can't overwrite directory "T" with file "S"`.
+  - A copy or rename to the empty path gives `error copying "S" to "": no such file or directory`.
+  - In the suite, `fileSystem.test` goes from 42 to 63 tests that pass, `fCmd.test` from 155 to 163, and `cmdAH.test` from 118 to 120.
