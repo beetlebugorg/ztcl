@@ -427,17 +427,32 @@ jobs:
 
   # The unit tests: the Debug build, the gc-precise build, and the build
   # with no JIT, and the format of the Zig files.
+  # The unit tests of the three builds, in three jobs at the same time:
+  # the debug build (with the format check and a script), gc-precise,
+  # and the build with no JIT. Each job takes only the groups of its
+  # build.
   test:
-    name: Test (ubuntu-latest)
+    name: Test (${{ matrix.build }})
     needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (needs.plan.outputs.test == 'true') }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {build: debug, configs: native utest, opts: ""}
+          # A gc-precise build uses the root rules of WebAssembly and has
+          # no JIT.
+          - {build: gc-precise, configs: gc, opts: -Dgc-precise=true}
+          # The JIT is on by default. A build with no JIT code is the
+          # other path.
+          - {build: no JIT, configs: nojit, opts: -Djit=false}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
         with:
           version: ${{ env.ZIG_VERSION }}
-          configs: ${{ needs.plan.outputs.cfg_test }}
+          configs: ${{ matrix.configs }}
       # The tests of isolate_linux_tests.zig need unprivileged user
       # namespaces with mounts, which the AppArmor of Ubuntu limits, and
       # a cgroup that the user owns with the cpu, memory, and pids
@@ -452,13 +467,16 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" /sys/fs/cgroup/ztcl-ci
           echo "ZTCL_TEST_ISO_LINUX=1" >> "$GITHUB_ENV"
       - name: Check the format
+        if: matrix.build == 'debug'
         run: zig fmt --check build.zig src
       - name: Build and test
+        if: matrix.build == 'debug'
         run: |
           echo $$ | sudo tee /sys/fs/cgroup/ztcl-ci/leaf/cgroup.procs
           ulimit -v 6000000
           zig build install test
       - name: Run a script
+        if: matrix.build == 'debug'
         run: |
           ulimit -v 6000000
           test "$(zig build run -- bench/sum.tcl | tr -d '\r')" = 499999500000
@@ -467,19 +485,14 @@ jobs:
           printf 'puts hello\n' > "$RUNNER_TEMP/h.tcl"
           { echo first; zig-out/bin/ztcl "$RUNNER_TEMP/h.tcl"; echo last; } > "$RUNNER_TEMP/h.out"
           test "$(tr -d '\r' < "$RUNNER_TEMP/h.out" | tr '\n' ' ')" = "first hello last "
-      # A gc-precise build uses the root rules of WebAssembly and has no JIT.
-      - name: Test the gc-precise build
+      - name: Test the ${{ matrix.build }} build
+        if: matrix.build != 'debug'
+        env:
+          OPTS: ${{ matrix.opts }}
         run: |
           echo $$ | sudo tee /sys/fs/cgroup/ztcl-ci/leaf/cgroup.procs
           ulimit -v 6000000
-          zig build test -Dgc-precise=true
-      # The JIT is on by default. A build with no JIT code is the other
-      # path.
-      - name: Test the build with no JIT
-        run: |
-          echo $$ | sudo tee /sys/fs/cgroup/ztcl-ci/leaf/cgroup.procs
-          ulimit -v 6000000
-          zig build test -Djit=false
+          zig build test $OPTS
 
   # The checks of the runner as a program: its command line, AOT code,
   # the boot images, the PDF output, the examples of the pages, and the
