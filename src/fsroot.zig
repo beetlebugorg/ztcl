@@ -504,9 +504,15 @@ fn isSelf(it: *Interp, name: []const u8) Error!bool {
 
 /// In Tcl 8.6 a path `~user` is the home folder of the user. ztcl has
 /// no lookup of users, so the path is an error, as for a user that does
-/// not exist. Tcl 9.1 has no tilde expansion.
+/// not exist. A path `~` with no $env(HOME) is an error too. Tcl 9.1 has
+/// no tilde expansion.
 pub fn noUser(it: *Interp, path: []const u8) Error!void {
-    if (it.tcl != .v8_6 or path.len < 2 or path[0] != '~' or path[1] == '/') return;
+    if (it.tcl != .v8_6 or path.len == 0 or path[0] != '~') return;
+    if (path.len == 1 or path[1] == '/') {
+        // `~` with no $env(HOME) has no folder, as in Tcl.
+        _ = it.getVar("::env(HOME)") catch return it.fail("couldn't find HOME environment variable to expand path", .{});
+        return;
+    }
     const end = std.mem.indexOfScalar(u8, path, '/') orelse path.len;
     if (try isSelf(it, path[1..end])) return;
     return it.fail("user \"{s}\" doesn't exist", .{path[1..end]});

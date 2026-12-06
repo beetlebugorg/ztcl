@@ -1044,6 +1044,25 @@ pub fn lookup(it: *Interp, name: []const u8) ?*Channel {
     return it.chans.table.get(name);
 }
 
+/// The names of the channels of `it` that match `pat`, for `chan names`
+/// and `file channels`. A child has the standard channels of the
+/// embedder without an entry in its table: they count as well. A name
+/// with a leading zero byte is a channel that no script can name.
+pub fn channelNames(it: *Interp, pat: ?[]const u8) Error!Value {
+    var out: std.ArrayList(Value) = .empty;
+    for ([_][]const u8{ "stderr", "stdin", "stdout" }) |n| {
+        if (it.chans.table.get(n) != null) continue;
+        if (pat) |q| if (!cmds.globMatch(q, n, false)) continue;
+        try out.append(it.alloc(), .{ .str = n });
+    }
+    for (it.chans.table.keys()) |k| {
+        if (k.len > 0 and k[0] == 0) continue;
+        if (pat) |q| if (!cmds.globMatch(q, k, false)) continue;
+        try out.append(it.alloc(), .{ .str = k });
+    }
+    return value.wrapList(it.alloc(), out.items);
+}
+
 /// What the event loop waits for on a channel, or null.
 pub fn wanted(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, read: bool, write: bool, ready: bool } {
     const c = it.chans.table.get(name) orelse return null;
@@ -2104,16 +2123,7 @@ fn chanSub(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (eql(sub, "puts")) return forward(it, cmds.cmdPuts, argv, cmd, sub);
     if (eql(sub, "names")) {
         if (argv.len > 3) return it.wrongArgs("chan names ?pattern?");
-        var out: std.ArrayList(Value) = .empty;
-        for ([_][]const u8{ "stderr", "stdin", "stdout" }) |n| {
-            if (it.chans.table.get(n) == null) try out.append(it.alloc(), .{ .str = n });
-        }
-        for (it.chans.table.keys()) |k| {
-            if (k.len > 0 and k[0] == 0) continue;
-            if (argv.len == 3 and !cmds.globMatch(try it.str(argv[2]), k, false)) continue;
-            try out.append(it.alloc(), .{ .str = k });
-        }
-        return value.wrapList(it.alloc(), out.items);
+        return channelNames(it, if (argv.len == 3) try it.str(argv[2]) else null);
     }
     unreachable;
 }
