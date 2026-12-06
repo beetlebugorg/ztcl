@@ -66,9 +66,9 @@ pub const table: []const Module = blk: {
     // The wasm engine is for native builds: it stays out of ztcl.wasm. Its
     // WASI host needs the files of `fsroot.zig` (not on aarch64 Windows).
     if (options.mod_wasmrt and @import("fsroot.zig").supported and !@import("builtin").cpu.arch.isWasm()) list = list ++ @import("wasmrt/cmd.zig").modules;
-    // The tensor commands are for native builds. The tensor value is in
-    // each build (`value.zig`).
-    if (options.mod_tensor and !@import("builtin").cpu.arch.isWasm()) list = list ++ @import("tensor/cmd.zig").modules;
+    // The tensor commands are in each build, wasm too: the kernels have
+    // no host call and give the same bits (`tensor/kernels.zig`).
+    if (options.mod_tensor) list = list ++ @import("tensor/cmd.zig").modules;
     break :blk list;
 };
 

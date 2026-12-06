@@ -604,3 +604,74 @@ test "rmsnorm and rope have the bits of the separate commands" {
         .{ "rope [zeros 2 i32] [zeros 2 i32] [zeros 2 i32]", "!tensor rope: the operation needs a float dtype" },
     });
 }
+
+test "layernorm, l2norm, dequant, and topk have the bits of the separate commands" {
+    if (!on) return;
+    try evalAll(&.{
+        .{
+            \\proc lref {x w b} {
+            \\    set c [sub $x [item [mean $x]]]
+            \\    set v [item [mean [square $c]]]
+            \\    add [mul [mul $c [expr {1.0 / sqrt($v + 1e-5)}]] $w] $b
+            \\}
+            \\proc nref {x} {
+            \\    mul $x [expr {1.0 / max(sqrt([item [sum [square $x]]]), 1e-12)}]
+            \\}
+            \\set out {}
+            \\foreach d {1 2 7 288} {
+            \\    foreach dt {f32 f64} {
+            \\        set x [randn [list 3 $d] -seed $d -dtype $dt -std 3]
+            \\        set w [randn [list $d] -seed 9 -dtype $dt]
+            \\        set b [randn [list $d] -seed 8 -dtype $dt]
+            \\        set ok 1
+            \\        set ln [layernorm $x $w $b 1e-5]
+            \\        set l2 [l2norm $x]
+            \\        foreach r {0 1 2} {
+            \\            set xr [rows $x $r $r]
+            \\            if {![equal [rows $ln $r $r] [lref $xr $w $b]]} {set ok 0}
+            \\            if {![equal [rows $l2 $r $r] [nref $xr]]} {set ok 0}
+            \\        }
+            \\        lappend out $ok
+            \\    }
+            \\}
+            \\set out
+            ,
+            "1 1 1 1 1 1 1 1",
+        },
+        .{ "flat [l2norm [of {{0 0}}]]", "0.0 0.0" },
+        .{
+            \\set q [binary format c* {-128 -1 0 1 127 5}]
+            \\set s [of {0.1 3.3}]
+            \\set want [mul [cast [of {-128 -1 0 1 127 5} -shape {2 3} -dtype i32] f32] [reshape $s {2 1}]]
+            \\list [equal [dequant $q {2 3} $s] $want] [dtype [dequant $q {2 3} $s f64]]
+            ,
+            "1 f64",
+        },
+        .{ "dequant abc {2 2} {tensor f32 2 {1 1}}", "!tensor dequant: the shape {2 2} needs 4 bytes" },
+        .{ "dequant abcd {2 2} {tensor i32 2 {1 1}}", "!tensor dequant: the scales need a float dtype" },
+        .{ "dequant abcd {2 2} {tensor f32 2 {1 1}} i32", "!tensor dequant: the result needs a float dtype" },
+        .{ "dequant {} {} {tensor f32 {} 1}", "!tensor dequant: the shape needs rank 1 or more" },
+        .{
+            \\set out {}
+            \\foreach n {0 1 5 16 17 100 3000} {
+            \\    set a [cast [rand $n -seed $n -lo 0 -hi 9] i32]
+            \\    set l [flat $a]
+            \\    lappend out [expr {[flat [argsort $a]] eq [lsort -integer -indices $l]}]
+            \\    lappend out [expr {[flat [argsort $a -decreasing]] eq [lsort -integer -decreasing -indices $l]}]
+            \\    foreach k {0 1 10 5000} {
+            \\        set m [expr {min($k, $n) - 1}]
+            \\        lappend out [expr {[flat [topk $a $k]] eq [lrange [flat [argsort $a -decreasing]] 0 $m]}]
+            \\        lappend out [expr {[flat [topk $a $k -smallest]] eq [lrange [flat [argsort $a]] 0 $m]}]
+            \\    }
+            \\}
+            \\lsort -unique $out
+            ,
+            "1",
+        },
+        .{ "flat [topk [of {1 NaN 3 3 -1}] 5]", "2 3 0 4 1" },
+        .{ "flat [topk [of {1 NaN 3 3 -1}] 5 -smallest]", "4 0 2 3 1" },
+        .{ "topk [of {1 2}] -1", "!tensor topk: K is -1, and it needs 0 or more" },
+        .{ "topk [of {1 2}] 1 -big", "!tensor topk: unknown option \"-big\"" },
+        .{ "layernorm [of {{1 2}}] [of {1 1}] [of {1 1}] 0 x", "!wrong # args: should be \"ztcl::tensor layernorm x w b eps\"" },
+    });
+}

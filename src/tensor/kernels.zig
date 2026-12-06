@@ -32,7 +32,8 @@
 //!   `exp` and `sigmoid` of f32 use it too.
 //! - `attention` runs the steps of the attention of one query row over a
 //!   cache with the operations of the separate commands in their order.
-//! - `argsort` is the stable block sort of the standard library.
+//! - `argsort` is a stable merge sort of the indices, with runs of 16
+//!   sorted by insertion. `topk` keeps a sorted list of K indices.
 //! - `sumFast` is the opt-in sum of `tensor sum -fast`: 16 accumulators in
 //!   f64 (two vectors of 8 lanes), lane i adds the elements i, i + 16,
 //!   i + 32, and so on, then the lanes add in a fixed tree. The order is
@@ -94,15 +95,31 @@ inline fn bin(comptime T: type, comptime op: BinOp, x: T, y: T) T {
     };
 }
 
+/// The wasm builds compile one `binopImpl` for each type, with the
+/// operator as a run-time value, in place of one for each operator. It
+/// keeps about 24 KB out of the module. The bits are the same.
+const small_binop = @import("builtin").cpu.arch.isWasm();
+
 pub fn binop(comptime T: type, op: BinOp, a: [*]const T, b: [*]const T, out: [*]T, rank: usize, ash: [*]const u32, bsh: [*]const u32, osh: [*]const u32) void {
+    if (small_binop) return binopImpl(T, null, op, a, b, out, rank, ash, bsh, osh);
     switch (op) {
-        inline else => |o| binopImpl(T, o, a, b, out, rank, ash, bsh, osh),
+        inline else => |o| binopImpl(T, o, o, a, b, out, rank, ash, bsh, osh),
     }
 }
 
-fn binopImpl(comptime T: type, comptime op: BinOp, a: [*]const T, b: [*]const T, out: [*]T, rank: usize, ash: [*]const u32, bsh: [*]const u32, osh: [*]const u32) void {
+/// `bin` with the operator `oc` when it is known at compile time, else
+/// with the run-time operator `op`.
+inline fn binAt(comptime T: type, comptime oc: ?BinOp, op: BinOp, x: T, y: T) T {
+    if (oc) |c| return bin(T, c, x, y);
+    return switch (op) {
+        inline else => |c| bin(T, c, x, y),
+    };
+}
+
+fn binopImpl(comptime T: type, comptime oc: ?BinOp, op_rt: BinOp, a: [*]const T, b: [*]const T, out: [*]T, rank: usize, ash: [*]const u32, bsh: [*]const u32, osh: [*]const u32) void {
+    const op = op_rt;
     if (rank == 0) {
-        out[0] = bin(T, op, a[0], b[0]);
+        out[0] = binAt(T, oc, op, a[0], b[0]);
         return;
     }
     var sa: [8]usize = undefined;
@@ -136,15 +153,15 @@ fn binopImpl(comptime T: type, comptime op: BinOp, a: [*]const T, b: [*]const T,
         const pa = a + oa;
         const pb = b + ob;
         if (ia == 1 and ib == 1) {
-            for (0..n) |j| po[j] = bin(T, op, pa[j], pb[j]);
+            for (0..n) |j| po[j] = binAt(T, oc, op, pa[j], pb[j]);
         } else if (ia == 1) {
             const y = pb[0];
-            for (0..n) |j| po[j] = bin(T, op, pa[j], y);
+            for (0..n) |j| po[j] = binAt(T, oc, op, pa[j], y);
         } else if (ib == 1) {
             const x = pa[0];
-            for (0..n) |j| po[j] = bin(T, op, x, pb[j]);
+            for (0..n) |j| po[j] = binAt(T, oc, op, x, pb[j]);
         } else {
-            const v = bin(T, op, pa[0], pb[0]);
+            const v = binAt(T, oc, op, pa[0], pb[0]);
             for (0..n) |j| po[j] = v;
         }
         o += n;
@@ -440,8 +457,9 @@ inline fn transposeV(comptime T: type, comptime vl: usize, r: [vl]@Vector(vl, T)
 }
 
 /// The indices 0..n-1 in the order of the elements of `a`: a stable
-/// sort (`std.sort.block`), rising or falling. A NaN goes last.
-pub fn argsort(comptime T: type, a: [*]const T, out: []i32, down: bool) void {
+/// sort, rising or falling. A NaN goes last. `tmp` has the length of
+/// `out`.
+pub fn argsort(comptime T: type, a: [*]const T, out: []i32, tmp: []i32, down: bool) void {
     for (out, 0..) |*o, i| o.* = @intCast(i);
     const Ctx = struct {
         a: [*]const T,
@@ -456,7 +474,57 @@ pub fn argsort(comptime T: type, a: [*]const T, out: []i32, down: bool) void {
             return if (c.down) u > v else u < v;
         }
     };
-    std.sort.block(i32, out, Ctx{ .a = a, .down = down }, Ctx.less);
+    const c = Ctx{ .a = a, .down = down };
+    // A bottom-up merge sort: stable, so it gives the order of
+    // `std.sort.block` with much less code. Runs of 16 are sorted by
+    // insertion first.
+    const n = out.len;
+    const run = 16;
+    var s0: usize = 0;
+    while (s0 < n) : (s0 += run) {
+        const e = @min(s0 + run, n);
+        var i = s0 + 1;
+        while (i < e) : (i += 1) {
+            const x = out[i];
+            var j = i;
+            while (j > s0 and c.less(x, out[j - 1])) : (j -= 1) out[j] = out[j - 1];
+            out[j] = x;
+        }
+    }
+    var src = out;
+    var dst = tmp;
+    var w: usize = run;
+    while (w < n) : (w *= 2) {
+        var lo: usize = 0;
+        while (lo < n) : (lo += 2 * w) {
+            const mid = @min(lo + w, n);
+            const hi = @min(lo + 2 * w, n);
+            var p = lo;
+            var q = mid;
+            var o = lo;
+            while (p < mid and q < hi) : (o += 1) {
+                if (c.less(src[q], src[p])) {
+                    dst[o] = src[q];
+                    q += 1;
+                } else {
+                    dst[o] = src[p];
+                    p += 1;
+                }
+            }
+            while (p < mid) : (p += 1) {
+                dst[o] = src[p];
+                o += 1;
+            }
+            while (q < hi) : (q += 1) {
+                dst[o] = src[q];
+                o += 1;
+            }
+        }
+        const t = src;
+        src = dst;
+        dst = t;
+    }
+    if (src.ptr != out.ptr) @memcpy(out, src);
 }
 
 /// The running sum of each row of `n` elements. The f32 sum adds in f64.
@@ -804,6 +872,98 @@ pub fn rmsnorm(comptime T: type, x: [*]const T, w: [*]const T, out: [*]T, rows: 
         const m: T = @floatCast(s / @as(f64, @floatFromInt(d)));
         const f: T = @floatCast(1.0 / @sqrt(@as(f64, m) + eps));
         for (0..d) |j| out[r * d + j] = bin(T, .mul, bin(T, .mul, xr[j], f), w[j]);
+    }
+}
+
+/// The layer norm of each row of `d` elements: mu is the mean of the row
+/// (the sum in f64 from the first element, rounded to T), each c = x - mu
+/// in T, v is the mean of the squares of c (each square in T, the sum in
+/// f64, rounded to T), f = 1 / sqrt(v + eps) in f64 rounded to T, and
+/// out = c * f * w + b, one operation at a time in T.
+pub fn layernorm(comptime T: type, x: [*]const T, w: [*]const T, b: [*]const T, out: [*]T, rows: usize, d: usize, eps: f64) void {
+    const dn: f64 = @floatFromInt(d);
+    for (0..rows) |r| {
+        const xr = x + r * d;
+        const o = out + r * d;
+        var s: f64 = 0;
+        for (0..d) |j| s += xr[j];
+        const mu: T = @floatCast(s / dn);
+        var q: f64 = 0;
+        for (0..d) |j| {
+            const c = bin(T, .sub, xr[j], mu);
+            o[j] = c;
+            q += bin(T, .mul, c, c);
+        }
+        const v: T = @floatCast(q / dn);
+        const f: T = @floatCast(1.0 / @sqrt(@as(f64, v) + eps));
+        for (0..d) |j| o[j] = bin(T, .add, bin(T, .mul, bin(T, .mul, o[j], f), w[j]), b[j]);
+    }
+}
+
+/// Each row of `d` elements over its L2 norm: s is the sum of the squares
+/// (each square in T, the sum in f64 from the first element, rounded to
+/// T), f = 1 / max(sqrt(s), eps) in f64 rounded to T, and out = x * f in
+/// T: the steps of `square`, `sum`, `item`, `expr`, and `mul`.
+pub fn l2norm(comptime T: type, x: [*]const T, out: [*]T, rows: usize, d: usize, eps: f64) void {
+    for (0..rows) |r| {
+        const xr = x + r * d;
+        var s: f64 = 0;
+        for (0..d) |j| s += bin(T, .mul, xr[j], xr[j]);
+        const st: T = @floatCast(s);
+        const f: T = @floatCast(1.0 / @max(@sqrt(@as(f64, st)), eps));
+        for (0..d) |j| out[r * d + j] = bin(T, .mul, xr[j], f);
+    }
+}
+
+/// The first `out.len` indices of `argsort` of `a` (n elements): the
+/// order of `argsort`, rising or falling, stable, with a NaN last. It
+/// keeps a sorted list of the best indices and puts each new index after
+/// the indices that are not after it (a binary search), so equal elements
+/// keep the order of their indices.
+pub fn topk(comptime T: type, a: [*]const T, n: usize, out: []i32, down: bool) void {
+    const kk = out.len;
+    if (kk == 0) return;
+    const Ctx = struct {
+        a: [*]const T,
+        down: bool,
+        fn before(c: @This(), x: usize, y: i32) bool {
+            const u = c.a[x];
+            const v = c.a[@intCast(y)];
+            if (comptime !isInt(T)) {
+                if (v != v) return u == u;
+                if (u != u) return false;
+            }
+            return if (c.down) u > v else u < v;
+        }
+    };
+    const c = Ctx{ .a = a, .down = down };
+    var cnt: usize = 0;
+    for (0..n) |i| {
+        if (cnt == kk and !c.before(i, out[kk - 1])) continue;
+        var lo: usize = 0;
+        var hi: usize = cnt;
+        while (lo < hi) {
+            const mid = (lo + hi) / 2;
+            if (c.before(i, out[mid])) hi = mid else lo = mid + 1;
+        }
+        const end = @min(cnt, kk - 1);
+        var j = end;
+        while (j > lo) : (j -= 1) out[j] = out[j - 1];
+        out[lo] = @intCast(i);
+        if (cnt < kk) cnt += 1;
+    }
+}
+
+/// out[i] = q[i] * scale[row], for signed bytes `q` in rows of `d`
+/// elements. The product is exact in f64 and rounds once to T, so it has
+/// the bits of the product of the two as numbers of T.
+pub fn dequant(comptime T: type, q: [*]const u8, scale: [*]const f64, out: [*]T, rows: usize, d: usize) void {
+    for (0..rows) |r| {
+        const sc = scale[r];
+        for (0..d) |j| {
+            const v: i8 = @bitCast(q[r * d + j]);
+            out[r * d + j] = @floatCast(@as(f64, @floatFromInt(v)) * sc);
+        }
     }
 }
 

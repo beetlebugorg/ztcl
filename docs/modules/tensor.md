@@ -11,7 +11,7 @@ puts [ztcl::tensor matmul $a [ztcl::tensor transpose $a]]
 puts [ztcl::tensor flat [ztcl::tensor sum $a -axis 0]]   ;# 5.0 7.0 9.0
 ```
 
-The module needs no capability. It is in each native build, and not in the WebAssembly builds. Each subcommand is also the command `ztcl::tensor::NAME`, such as `ztcl::tensor::add`.
+The module needs no capability. It is in each native build and in each WebAssembly build (`ztcl.wasm`, `ztcl-host.wasm`, `ztcl-shell.wasm`), with the same bits ("Reproducible bits" below). Each subcommand is also the command `ztcl::tensor::NAME`, such as `ztcl::tensor::add`.
 
 ## The value
 
@@ -35,6 +35,7 @@ ztcl::tensor rand SHAPE ?-seed N? ?-dtype DTYPE? ?-lo A? ?-hi B?
 ztcl::tensor randn SHAPE ?-seed N? ?-dtype DTYPE? ?-mean M? ?-std S?
 ztcl::tensor perm N SEED
 ztcl::tensor frombytes BYTES SHAPE ?SCALE? ?DTYPE?
+ztcl::tensor dequant BYTES SHAPE SCALES ?DTYPE?
 ztcl::tensor raw DTYPE SHAPE BYTES
 ztcl::tensor read CHANNEL DTYPE SHAPE
 ztcl::tensor bytes|shape|dtype|rank|size|item|flat|tolist|check TENSOR
@@ -57,8 +58,11 @@ ztcl::tensor matmul A B
 ztcl::tensor linear X W
 ztcl::tensor attention Q K V SCALE
 ztcl::tensor rmsnorm X W EPS
+ztcl::tensor layernorm X W B EPS
+ztcl::tensor l2norm X ?EPS?
 ztcl::tensor rope X COS SIN
 ztcl::tensor argsort TENSOR ?-decreasing?
+ztcl::tensor topk TENSOR K ?-smallest?
 ztcl::tensor cumsum|where TENSOR
 ztcl::tensor above TENSOR X
 ztcl::tensor softmax|logsoftmax TENSOR
@@ -77,6 +81,31 @@ The [command reference](../reference/ztcl-tensor.tcl) has each subcommand with i
 ## A model file
 
 `read` puts the bytes of a channel straight into a tensor, so a weight file of 60 MB needs 60 MB of memory, with no string of its bytes. It needs the capability `channels`, and a file also needs `file`. `linear` takes a weight matrix in the layout of the file, one row for each output, so a model needs no transposed copy. `reserve` gives a key-value cache room for its rows, and each `concat` of one row then copies only the new row. `rmsnorm` and `rope` are the norm and the rotary embedding of a transformer in one command each. `attention` computes the attention of all heads of one token over that cache in one command, with the bits of the separate commands. `argsort`, `cumsum`, `where`, and `above` do the top-p sampling of a language model on the tensor, with the uniform number of the random generator of the script.
+
+## A search in the browser
+
+A small model of text search runs in a page with `ztcl-host.wasm`. These commands do each step:
+
+1. `dequant` makes the embedding table of f32 from int8 bytes and one scale for each row. The file of the model is then a quarter of the size.
+2. `gather` takes the rows of the token ids of the query.
+3. `linear` or `matmul`, with `relu` or another function, runs each layer. `layernorm` is the norm between two layers.
+4. `mean X -axis 0 -keepdims` gives the mean of the token rows: one row for the query.
+5. `l2norm` gives the row a length of 1. Each row of the document table has a length of 1 too, so a dot product is the cosine.
+6. `linear Q DOCS` gives the cosine of the query with each document row in one command.
+7. `topk SCORES 10` gives the indices of the 10 best documents, the best first.
+
+```tcl
+proc query {ids} {
+    set T ::ztcl::tensor
+    set x [$T gather $::emb $ids]
+    set x [$T relu [$T linear $x $::w1]]
+    set x [$T linear $x $::w2]
+    set q [$T l2norm [$T mean $x -axis 0 -keepdims]]
+    $T topk [$T reshape [$T linear $q $::docs] [lindex [$T shape $::docs] 0]] 10
+}
+```
+
+The test `tests/web/wasm-tensor.mjs` runs such a query with 16 tokens, two layers of 64 by 64, and 4,096 documents of 64. It checks that each build gives the bits of the native program.
 
 ## Arithmetic
 
@@ -99,8 +128,8 @@ Each parameter is the element of its argument as a double, and the result rounds
 
 | Kind | Operations | Work for each element | Time on x86-64 (ReleaseFast) |
 |---|---|---|---|
-| copy | `zeros`, `full`, `cast`, `slice`, `rows`, `gather`, `concat`, `transpose`, `expand`, `pick`, `equal` | 128 bytes | 1.5 ns |
-| cheap | `add`, `sub`, `mul`, the compares, `maximum`, `minimum`, `neg`, `abs`, `relu`, a reduction | 256 bytes | 2.3 to 2.6 ns |
+| copy | `zeros`, `full`, `cast`, `frombytes`, `slice`, `rows`, `gather`, `concat`, `transpose`, `expand`, `pick`, `equal` | 128 bytes | 1.5 ns |
+| cheap | `add`, `sub`, `mul`, the compares, `maximum`, `minimum`, `neg`, `abs`, `relu`, a reduction, `dequant`; `l2norm` costs 3 of these, `rmsnorm` 4, and `layernorm` 7 | 256 bytes | 2.3 to 2.6 ns |
 | div | `div`, `sqrt`, `recip` | 256 bytes | 2.4 to 2.8 ns |
 | math | `exp`, `log`, `tanh`, `sigmoid`, `sin`, `cos`, `rand`, `randn` | 1,536 bytes | 6.4 to 16.8 ns |
 | pow | `pow` | 6,144 bytes | 59 ns |
@@ -115,6 +144,10 @@ Each kernel has one order of operations in each build:
 - A matmul adds the products of one output element in rising order, with a multiply and then an add. The vector code and the scalar code give the same bits. `linear X W` has the bits of `matmul X [transpose W]`.
 - `linear` splits its output columns between at most `--tensor-threads` threads (the field `tensor_threads` of the interpreter for an embedder, 1 by default). Each element is computed on one thread in the order above, so the bits and the compute units do not depend on the count of threads.
 - A sum goes from the first element to the last, in an f64 accumulator for f32 and f64. `sum -fast` adds in 16 lanes and then a fixed tree. Its order is fixed too, so its bits are the same in each build, but they can differ from the bits of the plain sum in the last place.
+- `layernorm` computes the mean of a row in f64 and rounds it to the dtype. Then each step (the difference, the mean of the squares, the factor, the multiplies, and the add) rounds to the dtype, in that order. `l2norm` adds the squares in f64, rounds the sum to the dtype, and rounds the factor 1 / max(norm, EPS) to the dtype.
+- `dequant` multiplies each byte by the scale of its row in f64. The product of a byte and an f32 scale is exact in f64, so the result has the bits of the product in f32.
+- `topk` gives the first K indices of `argsort`, with the same order for equal elements and for a NaN.
+- The WebAssembly builds run the scalar form of each kernel. The vector code and the scalar code add in the same order, so the bits are the same as in a native build. The math functions are the code of compiler-rt in both.
 - `rand`, `randn`, and `perm` use splitmix64 with the seed of the call, and no global state.
 
 [References](../references/tensor.md) lists the sources.
