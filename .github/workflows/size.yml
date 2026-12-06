@@ -47,6 +47,9 @@ jobs:
       - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
+      # The tools of the repository run in ztcl.
+      - name: Build the runner for the tools
+        run: zig build
       - name: Size report and check
         run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/size-report.tcl --check ${{ github.event_name == 'push' && '--quick' || '' }}
       - name: The check fails with a planted module of 7 MB

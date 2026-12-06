@@ -50,7 +50,7 @@ ztcl has its own TLS 1.3 code, for the client and for the server, on the primiti
 | `src/tls/messages.zig` | The vectors of the handshake messages: a reader with bounds checks, a builder, and the join of messages across records. |
 | `src/tls/client.zig` | The client handshake with no I/O of its own, and `Conn` on a `std.Io.Reader` and a `std.Io.Writer`. |
 | `src/tls/client_vectors.zig` | The client side of the RFC 8448 traces, and changed records of the server. |
-| `src/tls/interop.zig` | The test client of `tools/tls-interop.sh`. |
+| `src/tls/interop.zig` | The test client of `tools/tls-interop.tcl`. |
 
 Run the checks:
 
@@ -91,4 +91,4 @@ The client offers X25519, P-256, and P-384, the three suites, and the signature 
 
 `zig build test` replays the client side of RFC 8448 sections 3, 5, and 7. The test reads the options of the client from the first ClientHello of the trace, and each record of the client matches the trace byte for byte. The certificate of the RFC has an RSA key of 1024 bits, so the test skips the chain and the signature.
 
-`tools/tls-interop.sh client` runs the client against `openssl s_server -tls1_3` with a P-256, P-384, Ed25519, and RSA 2048 leaf, each suite, each group, ALPN, and a HelloRetryRequest. The client must refuse a wrong host name, an unknown CA, and an expired leaf. `--quick` runs a smaller set.
+`tools/tls-interop.tcl client` runs the client against `openssl s_server -tls1_3` with a P-256, P-384, Ed25519, and RSA 2048 leaf, each suite, each group, ALPN, and a HelloRetryRequest. The client must refuse a wrong host name, an unknown CA, and an expired leaf. `--quick` runs a smaller set.

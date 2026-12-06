@@ -1,6 +1,6 @@
 //! The words of `zig cc` for each instruction form of `a64.zig`.
 //!
-//! tools/jit-asm-golden.sh --arch aarch64 writes this file. Do not
+//! tools/jit-asm-golden.tcl --arch aarch64 writes this file. Do not
 //! change it by hand.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause

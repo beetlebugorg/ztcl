@@ -487,7 +487,7 @@ Measured on x86-64 Linux on 2026-11-24 on the branch of these tasks.
 | `zig build jit-fuzz -Doptimize=ReleaseSafe -- --seconds 3600` | 442 101 programs, 2 210 505 runs, no difference. This run had the code of task 23. |
 | The planted bug (`-Djit_bug=true`, `--expect-diff`) | A difference at the program of seed 3655. |
 | `zig build jit-fuzz -Doptimize=Debug -- --count 20000 --stress 31` | No difference. |
-| `tools/jit-asm-golden.sh --random 1000000` | No difference. |
+| `tools/jit-asm-golden.tcl --random 1000000` | No difference. |
 | `zig build jit-fuzz -Doptimize=ReleaseSafe -- --verify --count 1000000` | No crash. The verifier accepted 26.1 %: 0.44 % of the random Code values and 37.1 % of the changed ones. 260 979 compiled and ran. |
 | `tools/jit-scan.tcl` | Each check passes. A planted immediate operand in `litInt` makes check 1 fail. |
 

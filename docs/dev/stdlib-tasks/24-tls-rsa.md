@@ -18,7 +18,7 @@ RSA private keys for a server: PKCS#1 and PKCS#8 parse, and RSA-PSS sign with bl
 
 ```sh
 CAP zig build tls-vectors
-CAP tools/tls-interop.sh --keys rsa
+CAP tools/tls-interop.tcl --keys rsa
 CAP zig build tls-timing -- --only rsa
 ```
 

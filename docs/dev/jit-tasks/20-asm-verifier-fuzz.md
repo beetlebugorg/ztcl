@@ -7,11 +7,11 @@ Random tests of the two parts that turn data of a script into machine code.
 ## Files
 
 - `tools/jit-fuzz.zig`: the modes `--asm` and `--verify`.
-- `tools/jit-asm-golden.sh`: the option `--random N`.
+- `tools/jit-asm-golden.tcl`: the option `--random N`.
 
 ## The assembler
 
-`tools/jit-asm-golden.sh --random N` makes N random instructions from the forms of task 12 with random registers, displacements, and immediates, assembles them with `zig cc -c`, and compares each one with the bytes of `src/jit/x64.zig`. Task 26 adds the same for arm64.
+`tools/jit-asm-golden.tcl --random N` makes N random instructions from the forms of task 12 with random registers, displacements, and immediates, assembles them with `zig cc -c`, and compares each one with the bytes of `src/jit/x64.zig`. Task 26 adds the same for arm64.
 
 ## The verifier
 
@@ -25,7 +25,7 @@ A `Code` that the verifier accepts can still run a general command with strange 
 ## Acceptance
 
 ```sh
-CAP tools/jit-asm-golden.sh --random 1000000
+CAP tools/jit-asm-golden.tcl --random 1000000
 CAP zig build jit-fuzz -Doptimize=ReleaseSafe -- --verify --count 1000000
 ```
 

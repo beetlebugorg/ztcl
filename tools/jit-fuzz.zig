@@ -45,7 +45,7 @@
 //! the stress of that line. A difference prints the two results and ends
 //! with code 1. `tests/jit/replay/` has files of this form.
 //!
-//! `--asm FILE` reads rows of `tools/jit-asm-golden.sh --random N`. Each
+//! `--asm FILE` reads rows of `tools/jit-asm-golden.tcl --random N`. Each
 //! row has an instruction form, its operands, and the bytes of `zig cc`.
 //! The tool encodes each row with `src/jit/x64.zig` and compares.
 //! `--asm-a64 FILE` does the same for the rows of `--arch aarch64` and

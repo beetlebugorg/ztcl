@@ -1,4 +1,4 @@
-# The AArch64 part of tools/jit-asm-golden.sh.
+# The AArch64 part of tools/jit-asm-golden.tcl.
 #
 #   python3 -I tools/jit-asm-a64.py WORK table 0   writes WORK/a64_golden.zig
 #   python3 -I tools/jit-asm-a64.py WORK random N  writes WORK/rows.txt
@@ -236,7 +236,7 @@ if mode == "random":
 out = []
 out.append("//! The words of `zig cc` for each instruction form of `a64.zig`.\n")
 out.append("//!\n")
-out.append("//! tools/jit-asm-golden.sh --arch aarch64 writes this file. Do not\n")
+out.append("//! tools/jit-asm-golden.tcl --arch aarch64 writes this file. Do not\n")
 out.append("//! change it by hand.\n")
 out.append("//!\n")
 out.append("//! SPDX-License-Identifier: BSD-2-Clause\n\n")

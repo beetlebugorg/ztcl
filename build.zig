@@ -246,13 +246,13 @@ pub fn build(b: *std.Build) void {
     b.step("dns-fuzz", "Fuzz the reader of DNS answers and of resolv.conf: zig build dns-fuzz -- --seconds N").dependOn(&dns_fuzz.step);
     b.step("virtio-fuzz", "Fuzz the virtio devices of ztcl::vm as a hostile guest: zig build virtio-fuzz -- --seconds N").dependOn(&virtio_fuzz.step);
     b.step("x509-fuzz", "Fuzz the DER, X.509, PEM, and chain code: zig build x509-fuzz -- --seconds N").dependOn(&x509_fuzz.step);
-    // The test client of tools/tls-interop.sh.
+    // The test client of tools/tls-interop.tcl.
     const interop = b.addExecutable(.{ .name = "tls-interop", .root_module = withCrypto(b, b.createModule(.{
         .root_source_file = b.path("src/tls/interop.zig"),
         .target = target,
         .optimize = optimize,
     })) });
-    b.step("tls-interop", "Build the test client of tools/tls-interop.sh").dependOn(&b.addInstallArtifact(interop, .{}).step);
+    b.step("tls-interop", "Build the test client of tools/tls-interop.tcl").dependOn(&b.addInstallArtifact(interop, .{}).step);
     // The server side of RFC 8448 and the client of client.zig against
     // the server in memory. `zig build test` runs them too.
     b.step("tls-server-test", "Run the tests of the TLS server").dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = withCrypto(b, b.createModule(.{

@@ -129,7 +129,7 @@ The estimates are guesses from the measured std sizes above and from the size of
 | `http3` (QUIC, HTTP/3, QPACK) | 250 | estimate |
 | **Full build** | **5 424** | sum, under the budget of 6 000 |
 
-The package of SQLite: Zig unpacks the zip with no top folder, so `sqlite3.c` is at the root of the package, and the hash of `build.zig.zon` is the hash of that layout on each platform. `zig fetch URL` of Zig 0.17.0 puts an archive with the top folder in the cache, under the same hash, and a build that unpacks it gets another hash: a cache that `zig fetch` filled is no proof of the hash. `tools/sqlite-fresh.sh` (a CI step) builds the module with a new cache (ztcl#1247).
+The package of SQLite: Zig unpacks the zip with no top folder, so `sqlite3.c` is at the root of the package, and the hash of `build.zig.zon` is the hash of that layout on each platform. `zig fetch URL` of Zig 0.17.0 puts an archive with the top folder in the cache, under the same hash, and a build that unpacks it gets another hash: a cache that `zig fetch` filled is no proof of the hash. `tools/sqlite-fresh.tcl` (a CI step) builds the module with a new cache (ztcl#1247).
 
 The SQLite measure: SQLite 3.53.0 amalgamation, `zig cc -target x86_64-linux-musl -Os -c` with `SQLITE_OS_OTHER=1`, `SQLITE_THREADSAFE=0`, `SQLITE_OMIT_LOAD_EXTENSION`, `SQLITE_DQS=0`, `SQLITE_DEFAULT_MEMSTATUS=0`, `SQLITE_OMIT_DEPRECATED`, `SQLITE_OMIT_SHARED_CACHE`, and `SQLITE_OMIT_LOCALTIME`. `size` gave text 749 535, data 11 136, and bss 944. The compile used 26 s. The same flags without `SQLITE_OS_OTHER`, `SQLITE_OMIT_LOCALTIME`, and with the unix VFS gave 780 265 bytes. Task 39 picks the optimize mode of SQLite. The table assumes `-Os` for SQLite.
 

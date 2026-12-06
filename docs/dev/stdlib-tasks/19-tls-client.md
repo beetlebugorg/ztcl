@@ -21,7 +21,7 @@ The client state machine on the shared record layer and messages, the `ztcl::tls
 
 ```sh
 CAP zig build tls-vectors
-CAP tools/tls-interop.sh --quick client
+CAP tools/tls-interop.tcl --quick client
 ```
 
 Gates:
