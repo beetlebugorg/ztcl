@@ -406,7 +406,8 @@ fn findSearch(it: *Interp, m: *interp.ArrayMap, name: []const u8, id: []const u8
         if (!std.mem.startsWith(u8, id, "s-")) break :blk false;
         const dash = std.mem.indexOfScalarPos(u8, id, 2, '-') orelse break :blk false;
         _ = std.fmt.parseInt(u32, id[2..dash], 10) catch break :blk false;
-        break :blk eql(id[dash + 1 ..], name);
+        if (!eql(id[dash + 1 ..], name)) return it.failCode("TCL LOOKUP ARRAYSEARCH", "search identifier \"{s}\" isn't for variable \"{s}\"", .{ id, name });
+        break :blk true;
     };
     if (!good) return it.failCode("TCL LOOKUP ARRAYSEARCH", "illegal search identifier \"{s}\"", .{id});
     for (it.searches.items, 0..) |s, i| {
@@ -567,10 +568,16 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             const items = try it.list(argv[3]);
             if (items.len % 2 != 0) return it.failCode("TCL WRONGARGS", "list must have an even number of elements", .{});
             if (map == null) {
+                if (!it.parentNsExists(name)) return it.fail("can't set \"{s}\": parent namespace doesn't exist", .{name});
+                // An element cannot hold an array.
+                if (interp.Interp.splitName(name)[1] != null) return it.fail("can't set \"{s}\": variable isn't array", .{name});
                 const c = (try it.findVar(it.frame, name, true)).?;
-                if (c.v == .traced) {
-                    if (c.v.traced.inner == .val) return it.fail("can't array set \"{s}\": variable isn't array", .{name});
-                } else if (c.v != .undef) return it.fail("can't array set \"{s}\": variable isn't array", .{name});
+                const scalar = if (c.v == .traced) c.v.traced.inner == .val else c.v != .undef;
+                if (scalar) {
+                    // Tcl names the first element that it cannot set.
+                    if (items.len > 0) return it.fail("can't set \"{s}({s})\": variable isn't array", .{ name, try it.str(items[0]) });
+                    return it.fail("can't array set \"{s}\": variable isn't array", .{name});
+                }
                 const m = try interp.newArray(a);
                 if (c.v == .traced) {
                     c.v.traced.inner = .{ .arr = m };

@@ -126,13 +126,15 @@ fn cmdSet(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 fn cmdUnset(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var complain = true;
     var i: usize = 1;
+    // As in Tcl: an optional -nocomplain, then one optional --.
+    if (i < argv.len and eql(try it.str(argv[i]), "-nocomplain")) {
+        complain = false;
+        i += 1;
+    }
+    if (i < argv.len and eql(try it.str(argv[i]), "--")) i += 1;
     while (i < argv.len) : (i += 1) {
         const s = try it.str(argv[i]);
-        if (i == 1 and eql(s, "-nocomplain")) {
-            complain = false;
-        } else if (i <= 2 and eql(s, "--")) {
-            continue;
-        } else if (try trace.isConstant(it, s)) {
+        if (try trace.isConstant(it, s)) {
             if (complain) return it.failCode("TCL UNSET CONST", "can't unset \"{s}\": variable is a constant", .{s});
         } else if (!try it.unsetVar(s) and complain) {
             return unsetFail(it, s);
@@ -306,6 +308,9 @@ fn cmdUplevel(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (argv.len == 2) return it.wrongArgs("uplevel ?level? command ?arg ...?");
         frame = f;
         i = 2;
+    } else if (it.frame == &it.global) {
+        // The default level is 1, which the global scope does not have.
+        return it.failCode("TCL LOOKUP LEVEL 1", "bad level \"1\"", .{});
     }
     const saved = it.frame;
     const saved_ns = it.ns;
@@ -946,6 +951,7 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var ecode: ?Value = null;
     var einfo: ?Value = null;
     var estack: ?Value = null;
+    var code_v: ?Value = null;
     var i: usize = 1;
     // The pairs of the options. `-options` adds the pairs of its dict.
     var pairs: std.ArrayList(Value) = .empty;
@@ -953,15 +959,27 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const opt = try it.str(argv[i]);
         if (opt.len == 0 or opt[0] != '-') break;
         if (eql(opt, "-options")) {
-            const l = it.list(argv[i + 1]) catch |e| if (e == error.TclError) null else return e;
-            if (l == null or l.?.len % 2 != 0) {
-                // Tcl compiles `return -options X VALUE` and gives a
-                // shorter message there.
-                const text = try it.str(argv[i + 1]);
-                if (argv.len == 4) return it.failCode("TCL RESULT ILLEGAL_OPTIONS", "expected dict but got \"{s}\"", .{text});
-                return it.failCode("TCL RESULT ILLEGAL_OPTIONS", "bad -options value: expected dictionary but got \"{s}\"", .{text});
+            // The pairs of the dict go in first, then the pairs of an
+            // -options key inside it, as in Tcl.
+            var opts = argv[i + 1];
+            while (true) {
+                const l = it.list(opts) catch |e| if (e == error.TclError) null else return e;
+                if (l == null or l.?.len % 2 != 0) {
+                    // Tcl compiles `return -options X VALUE` and gives a
+                    // shorter message there.
+                    const text = try it.str(opts);
+                    if (argv.len == 4) return it.failCode("TCL RESULT ILLEGAL_OPTIONS", "expected dict but got \"{s}\"", .{text});
+                    return it.failCode("TCL RESULT ILLEGAL_OPTIONS", "bad -options value: expected dictionary but got \"{s}\"", .{text});
+                }
+                var nested: ?Value = null;
+                var q: usize = 0;
+                while (q < l.?.len) : (q += 2) {
+                    if (eql(try it.str(l.?[q]), "-options")) {
+                        nested = l.?[q + 1];
+                    } else try pairs.appendSlice(it.alloc(), l.?[q .. q + 2]);
+                }
+                opts = nested orelse break;
             }
-            try pairs.appendSlice(it.alloc(), l.?);
         } else try pairs.appendSlice(it.alloc(), argv[i .. i + 2]);
     }
     // The options other than -code and -level, as a dict: a key keeps
@@ -979,7 +997,8 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (j < extra.items.len) extra.items[j + 1] = v else try extra.appendSlice(it.alloc(), &.{ pairs.items[k], v });
         }
         if (eql(opt, "-code")) {
-            code = try codeOf(it, v);
+            // Only the last -code counts, as in a dict.
+            code_v = v;
         } else if (eql(opt, "-level")) {
             const n = v.asInt() orelse -1;
             if (n < 0) return it.fail("bad -level value: expected non-negative integer but got \"{s}\"", .{try it.str(v)});
@@ -994,6 +1013,7 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             estack = v;
         }
     }
+    if (code_v) |v| code = try codeOf(it, v);
     it.result = if (i < argv.len) argv[i] else Value.empty;
     if (code == .@"error") {
         it.error_code = ecode orelse .{ .str = "NONE" };
@@ -1003,6 +1023,7 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             it.error_stack = .empty;
             try it.error_stack.appendSlice(it.alloc(), try it.list(v));
             it.keep_stack = true;
+            it.stack_given = true;
             it.last_stack = v;
         }
     }
@@ -1152,6 +1173,8 @@ pub const Caught = struct {
                 it.error_stack = .empty;
                 try it.error_stack.appendSlice(it.alloc(), try it.list(v));
                 it.keep_stack = true;
+                it.stack_given = true;
+                it.stack_given = true;
                 it.last_stack = v;
             }
         }
@@ -1251,7 +1274,7 @@ fn runCaughtBody(it: *Interp, script: Error!*interp.Script, argv: []const Value,
         c.error_line = it.proc_line;
         // A catch in the frame of an `uplevel` ends the stack with the
         // count of levels up, as in Tcl.
-        if (it.up_from) |from| if (it.in_error and from.level > it.frame.level) {
+        if (it.up_from) |from| if (it.in_error and !it.stack_given and from.level > it.frame.level) {
             try it.error_stack.appendSlice(it.alloc(), &.{ .{ .str = "UP" }, .{ .int = @as(i64, from.level) - @as(i64, it.frame.level) } });
         };
         if (site) |s| if (it.in_error) {
