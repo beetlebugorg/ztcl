@@ -967,42 +967,159 @@ fn cmdCd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return Value.empty;
 }
 
-/// Expands `{a,b}` in a glob pattern.
+/// The error of an unbalanced brace in a glob pattern, as in Tcl.
+fn braceError(it: *Interp, open: bool) Error {
+    return it.failCode("TCL OPERATION GLOB BALANCE", "unmatched {s}-brace in file name", .{if (open) "open" else "close"});
+}
+
+/// Expands `{a,b}` in a glob pattern. A backslash quotes the next
+/// character, so `\{`, `\}`, and `\,` stay as they are.
 fn braces(it: *Interp, pat: []const u8, out: *std.ArrayList([]const u8)) Error!void {
     const a = it.alloc();
-    const open = std.mem.indexOfScalar(u8, pat, '{') orelse return out.append(a, pat);
+    // The first brace that is not quoted.
+    var open: ?usize = null;
+    var k: usize = 0;
+    while (k < pat.len) : (k += 1) {
+        if (pat[k] == '\\') {
+            k += 1;
+        } else if (pat[k] == '}') {
+            return braceError(it, false);
+        } else if (pat[k] == '{') {
+            open = k;
+            break;
+        }
+    }
+    const o = open orelse return out.append(a, pat);
+    // Its close, and the commas at its own depth.
+    var cuts: std.ArrayList(usize) = .empty;
+    try cuts.append(a, o);
     var depth: usize = 0;
     var close: ?usize = null;
-    var k = open;
+    k = o;
     while (k < pat.len) : (k += 1) {
-        if (pat[k] == '{') depth += 1;
-        if (pat[k] == '}') {
-            depth -= 1;
-            if (depth == 0) {
-                close = k;
-                break;
-            }
+        switch (pat[k]) {
+            '\\' => k += 1,
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if (depth == 0) {
+                    close = k;
+                    break;
+                }
+            },
+            ',' => if (depth == 1) try cuts.append(a, k),
+            else => {},
         }
     }
-    const c = close orelse return it.fail("unmatched open-brace in file name", .{});
-    var start = open + 1;
-    depth = 0;
-    k = open + 1;
-    while (k <= c) : (k += 1) {
-        if (pat[k] == '{') depth += 1;
-        if (pat[k] == '}' and k != c) depth -= 1;
-        if ((pat[k] == ',' and depth == 0) or k == c) {
-            try braces(it, try std.mem.concat(a, u8, &.{ pat[0..open], pat[start..k], pat[c + 1 ..] }), out);
-            start = k + 1;
-        }
+    const c = close orelse return braceError(it, true);
+    try cuts.append(a, c);
+    for (cuts.items[0 .. cuts.items.len - 1], cuts.items[1..]) |from, to| {
+        try braces(it, try std.mem.concat(a, u8, &.{ pat[0..o], pat[from + 1 .. to], pat[c + 1 ..] }), out);
     }
 }
 
+/// True when a word of a pattern has a wildcard that is not quoted.
 fn hasMeta(s: []const u8) bool {
-    return std.mem.indexOfAny(u8, s, "*?[\\") != null;
+    var k: usize = 0;
+    while (k < s.len) : (k += 1) {
+        switch (s[k]) {
+            '\\' => k += 1,
+            '*', '?', '[' => return true,
+            else => {},
+        }
+    }
+    return false;
 }
 
-fn globWalk(it: *Interp, base: []const u8, shown: []const u8, parts: []const []const u8, out: *std.ArrayList([]const u8)) Error!void {
+/// A word of a pattern with no wildcard, with its backslashes taken out.
+fn unquote(a: std.mem.Allocator, s: []const u8) ![]const u8 {
+    if (std.mem.indexOfScalar(u8, s, '\\') == null) return s;
+    var out: std.ArrayList(u8) = .empty;
+    var k: usize = 0;
+    while (k < s.len) : (k += 1) {
+        if (s[k] == '\\' and k + 1 < s.len) k += 1;
+        try out.append(a, s[k]);
+    }
+    return out.items;
+}
+
+/// A literal text as a glob pattern: each special character quoted.
+fn quoteGlob(a: std.mem.Allocator, s: []const u8) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    for (s) |ch| {
+        if (std.mem.indexOfScalar(u8, "*?[]{}\\", ch) != null) try out.append(a, '\\');
+        try out.append(a, ch);
+    }
+    return out.items;
+}
+
+/// The filter of `glob -types`.
+const GlobTypes = struct {
+    /// The file types that match, by the letters of Tcl: b c d f l p s.
+    kinds: []const u8 = "",
+    read: bool = false,
+    write: bool = false,
+    exec: bool = false,
+    readonly: bool = false,
+    hidden: bool = false,
+    /// A type or creator of the Mac: no file of ztcl has one.
+    mac: bool = false,
+
+    fn parse(it: *Interp, v: Value) Error!GlobTypes {
+        const a = it.alloc();
+        var t: GlobTypes = .{};
+        var kinds: std.ArrayList(u8) = .empty;
+        for (try it.list(v)) |item| {
+            const w = try it.str(item);
+            const sub = try it.list(item);
+            if (w.len == 1 and std.mem.indexOfScalar(u8, "bcdflps", w[0]) != null) {
+                try kinds.append(a, w[0]);
+            } else if (eql(w, "r")) {
+                t.read = true;
+            } else if (eql(w, "w")) {
+                t.write = true;
+            } else if (eql(w, "x")) {
+                t.exec = true;
+            } else if (eql(w, "readonly")) {
+                t.readonly = true;
+            } else if (eql(w, "hidden")) {
+                t.hidden = true;
+            } else if (w.len == 4 or (sub.len == 3 and eql(try it.str(sub[0]), "macintosh") and (eql(try it.str(sub[1]), "type") or eql(try it.str(sub[1]), "creator")))) {
+                if (t.mac) return it.failCode("TCL ARGUMENT BAD", "only one MacOS type or creator argument to \"-types\" allowed", .{});
+                t.mac = true;
+            } else return it.failCode("TCL ARGUMENT BAD", "bad argument to \"-types\": {s}", .{w});
+        }
+        t.kinds = kinds.items;
+        return t;
+    }
+
+    fn any(t: GlobTypes) bool {
+        return t.kinds.len > 0 or t.read or t.write or t.exec or t.readonly or t.hidden or t.mac;
+    }
+
+    fn ok(t: GlobTypes, mode: u32, name: []const u8) bool {
+        if (t.mac) return false;
+        if (t.hidden and (name.len == 0 or name[0] != '.')) return false;
+        if (t.read and mode & 0o444 == 0) return false;
+        if (t.write and mode & 0o222 == 0) return false;
+        if (t.exec and mode & 0o111 == 0) return false;
+        if (t.readonly and mode & 0o222 != 0) return false;
+        if (t.kinds.len == 0) return true;
+        const kind: u8 = switch (mode & 0o170000) {
+            0o060000 => 'b',
+            0o020000 => 'c',
+            0o040000 => 'd',
+            0o100000 => 'f',
+            0o120000 => 'l',
+            0o010000 => 'p',
+            0o140000 => 's',
+            else => 0,
+        };
+        return std.mem.indexOfScalar(u8, t.kinds, kind) != null;
+    }
+};
+
+fn globWalk(it: *Interp, base: []const u8, shown: []const u8, parts: []const []const u8, hidden: bool, out: *std.ArrayList([]const u8)) Error!void {
     const a = it.alloc();
     if (it.compute_limit == 0) try it.limitOut();
     it.compute_limit -= 1;
@@ -1019,41 +1136,29 @@ fn globWalk(it: *Interp, base: []const u8, shown: []const u8, parts: []const []c
     }
     const p = parts[0];
     if (!hasMeta(p)) {
-        const rel = try join(a, base, p);
+        const lit = try unquote(a, p);
+        const rel = try join(a, base, lit);
         // In host mode the joined path is a host path already.
         const norm = (try fsroot.normal(it, if (it.fs.host) rel else try std.fmt.allocPrint(a, "/{s}", .{rel}))) orelse return;
         switch (try fsroot.stat(it, norm)) {
-            .ok => try globWalk(it, norm, try join(a, shown, p), parts[1..], out),
+            .ok => try globWalk(it, norm, try join(a, shown, lit), parts[1..], hidden, out),
             .err => {},
         }
         return;
     }
-    const names = switch (try fsroot.listDir(it, base)) {
+    const listed = switch (try fsroot.listDir(it, base)) {
         .ok => |x| x,
         .err => return,
     };
-    for (names) |n| {
-        if (n[0] == '.' and p[0] != '.') continue;
+    // `.` and `..` match a pattern that starts with a dot, as in Tcl.
+    var names: std.ArrayList([]const u8) = .empty;
+    try names.appendSlice(a, &.{ ".", ".." });
+    try names.appendSlice(a, listed);
+    for (names.items) |n| {
+        if (n[0] == '.' and p[0] != '.' and !hidden) continue;
         if (!cmds.globMatch(p, n, false)) continue;
-        try globWalk(it, try join(a, base, n), try join(a, shown, n), parts[1..], out);
+        try globWalk(it, try join(a, base, n), try join(a, shown, n), parts[1..], hidden, out);
     }
-}
-
-fn typeOk(mode: u32, types: []const []const u8) bool {
-    if (types.len == 0) return true;
-    for (types) |t| {
-        const hit = switch (t[0]) {
-            'f' => fsroot.isFile(mode),
-            'd' => fsroot.isDir(mode),
-            'l' => mode & 0o170000 == 0o120000,
-            'r' => mode & 0o444 != 0,
-            'w' => mode & 0o222 != 0,
-            'x' => mode & 0o111 != 0,
-            else => false,
-        };
-        if (hit) return true;
-    }
-    return false;
 }
 
 fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -1062,82 +1167,142 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // In Tcl 9.1 a pattern with no match gives an empty list.
     var nocomplain = it.tcl9();
     var tails = false;
+    var join_words = false;
     var dir: ?[]const u8 = null;
-    var prefix: []const u8 = "";
-    var types: std.ArrayList([]const u8) = .empty;
+    var path: ?[]const u8 = null;
+    var types: GlobTypes = .{};
+    const options = [_][]const u8{ "-directory", "-join", "-nocomplain", "-path", "-tails", "-types", "--" };
+    const listed = "-directory, -join, -nocomplain, -path, -tails, -types, or --";
     while (i < argv.len) : (i += 1) {
         const given = try it.str(argv[i]);
         if (given.len == 0 or given[0] != '-') break;
         // A unique start of a switch names it, as in Tcl: -dir is -directory.
-        var o = given;
-        if (!eql(given, "--")) {
-            var hits: usize = 0;
-            for ([_][]const u8{ "-directory", "-join", "-nocomplain", "-path", "-tails", "-types" }) |n| {
-                if (given.len > 1 and std.mem.startsWith(u8, n, given)) {
-                    o = n;
-                    hits += 1;
-                }
+        var o: ?[]const u8 = null;
+        var hits: usize = 0;
+        for (options) |n| {
+            if (eql(n, given)) {
+                o = n;
+                hits = 1;
+                break;
             }
-            if (hits != 1) o = given;
+            if (std.mem.startsWith(u8, n, given)) {
+                o = n;
+                hits += 1;
+            }
         }
-        if (eql(o, "--")) {
+        if (hits > 1) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP INDEX option {s}", .{given}), "ambiguous option \"{s}\": must be {s}", .{ given, listed });
+        const opt = o orelse return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP INDEX option {s}", .{given}), "bad option \"{s}\": must be {s}", .{ given, listed });
+        if (eql(opt, "--")) {
             i += 1;
             break;
-        } else if (eql(o, "-nocomplain")) {
+        } else if (eql(opt, "-nocomplain")) {
             nocomplain = true;
-        } else if (eql(o, "-tails")) {
+        } else if (eql(opt, "-tails")) {
             tails = true;
-        } else if (eql(o, "-join")) {
-            continue;
-        } else if (eql(o, "-directory") or eql(o, "-path") or eql(o, "-types")) {
+        } else if (eql(opt, "-join")) {
+            join_words = true;
+        } else {
             i += 1;
-            if (i >= argv.len) return it.fail("missing argument to \"{s}\"", .{o});
-            if (eql(o, "-directory")) dir = try it.str(argv[i]);
-            if (eql(o, "-path")) prefix = try it.str(argv[i]);
-            if (eql(o, "-types")) for (try it.list(argv[i])) |t| try types.append(a, try it.str(t));
-        } else return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -directory, -join, -nocomplain, -path, -tails, -types, or --", .{o});
+            if (i >= argv.len) return it.failCode("TCL ARGUMENT MISSING", "missing argument to \"{s}\"", .{opt});
+            const bad = "TCL OPERATION GLOB BADOPTIONCOMBINATION";
+            if (eql(opt, "-directory")) {
+                if (dir != null) return it.failCode(bad, "\"-directory\" may only be used once", .{});
+                if (path != null) return it.failCode(bad, "\"-directory\" cannot be used with \"-path\"", .{});
+                dir = try it.str(argv[i]);
+            } else if (eql(opt, "-path")) {
+                if (path != null) return it.failCode(bad, "\"-path\" may only be used once", .{});
+                // The text of Tcl 8.6, with its slip.
+                if (dir != null) return it.failCode(bad, "\"-path\" cannot be used with \"-dictionary\"", .{});
+                path = try it.str(argv[i]);
+            } else types = try GlobTypes.parse(it, argv[i]);
+        }
     }
-    if (i >= argv.len) return it.wrongArgs("glob ?switches? name ?name ...?");
+    if (tails and dir == null and path == null) return it.failCode("TCL OPERATION GLOB BADOPTIONCOMBINATION", "\"-tails\" must be used with either \"-directory\" or \"-path\"", .{});
+    // `-path P`: the folder of P, and the rest of P as a literal start
+    // of each pattern.
+    var lead: []const u8 = "";
+    if (path) |p| {
+        if (std.mem.lastIndexOfScalar(u8, p, '/')) |k| {
+            dir = if (k == 0) "/" else p[0..k];
+            lead = try quoteGlob(a, p[k + 1 ..]);
+        } else lead = try quoteGlob(a, p);
+    }
+    var words: std.ArrayList([]const u8) = .empty;
+    for (argv[i..]) |v| try words.append(a, try it.str(v));
+    if (join_words and words.items.len > 0) {
+        const one = try std.mem.join(a, "/", words.items);
+        words.clearRetainingCapacity();
+        try words.append(a, one);
+    }
     var results: std.ArrayList([]const u8) = .empty;
-    for (argv[i..]) |v| {
+    for (words.items) |word| {
         var pats: std.ArrayList([]const u8) = .empty;
-        try braces(it, try std.mem.concat(a, u8, &.{ prefix, try it.str(v) }), &pats);
-        for (pats.items) |pat| {
+        try braces(it, try std.mem.concat(a, u8, &.{ lead, word }), &pats);
+        for (pats.items) |pat0| {
+            // A pattern that ends in a slash matches folders, and each
+            // result keeps the slash.
+            const slash = pat0.len > 1 and pat0[pat0.len - 1] == '/';
+            const pat = if (slash) pat0[0 .. pat0.len - 1] else pat0;
+            const first = results.items.len;
+            if (pat.len == 0 and !slash) {
+                // An empty pattern is the current folder, as in Tcl.
+                if (dir == null) try results.append(a, ".");
+                continue;
+            }
             const whole = if (dir) |d| try std.mem.concat(a, u8, &.{ d, "/", pat }) else pat;
             if (vfs.isOurs(whole)) {
                 try vfs.glob(it, whole, &results);
-                continue;
+            } else {
+                if (it.capabilities & @backingInt(interp.Capability.file) == 0) return it.failCode("POSIX EACCES {permission denied}", "couldn't read directory \"{s}\": permission denied", .{whole});
+                var parts: std.ArrayList([]const u8) = .empty;
+                // A drive or a share of Windows in host mode starts the walk there.
+                const drive: ?[]const u8 = if (dir == null) fsroot.hostPrefix(it, pat) else null;
+                var iter = std.mem.tokenizeScalar(u8, if (drive) |l| pat[l.len..] else pat, '/');
+                while (iter.next()) |w0| {
+                    // `a\/b` is `a/b`: the backslash quotes the slash.
+                    const w = if (w0.len > 0 and w0[w0.len - 1] == '\\' and (w0.len < 2 or w0[w0.len - 2] != '\\')) w0[0 .. w0.len - 1] else w0;
+                    if (w.len > 0) try parts.append(a, w);
+                }
+                const absolute = dir == null and (drive != null or (pat.len > 0 and pat[0] == '/'));
+                const top: []const u8 = if (drive) |l| try std.fmt.allocPrint(a, "{s}/", .{l}) else "/";
+                const from = if (absolute) top else (dir orelse ".");
+                const base = (try fsroot.normal(it, from)) orelse return it.failCode("POSIX EACCES {permission denied}", "couldn't read directory \"{s}\": permission denied", .{from});
+                const shown: []const u8 = if (absolute) top else (dir orelse "");
+                try globWalk(it, base, shown, parts.items, types.hidden, &results);
             }
-            if (it.capabilities & @backingInt(interp.Capability.file) == 0) return it.failCode("POSIX EACCES {permission denied}", "couldn't read directory \"{s}\": permission denied", .{whole});
-            var words: std.ArrayList([]const u8) = .empty;
-            // A drive or a share of Windows in host mode starts the walk there.
-            const lead: ?[]const u8 = if (dir == null) fsroot.hostPrefix(it, pat) else null;
-            var iter = std.mem.tokenizeScalar(u8, if (lead) |l| pat[l.len..] else pat, '/');
-            while (iter.next()) |w| try words.append(a, w);
-            const absolute = dir == null and (lead != null or (pat.len > 0 and pat[0] == '/'));
-            const top: []const u8 = if (lead) |l| try std.fmt.allocPrint(a, "{s}/", .{l}) else "/";
-            const from = if (absolute) top else (dir orelse ".");
-            const base = (try fsroot.normal(it, from)) orelse return it.failCode("POSIX EACCES {permission denied}", "couldn't read directory \"{s}\": permission denied", .{from});
-            const shown: []const u8 = if (absolute) top else (dir orelse "");
-            try globWalk(it, base, shown, words.items, &results);
+            if (slash) {
+                // Only folders, for a pattern with a wildcard at its end.
+                const last_meta = hasMeta(pat[(std.mem.lastIndexOfScalar(u8, pat, '/') orelse 0)..]);
+                var keep = first;
+                for (results.items[first..]) |r| {
+                    if (last_meta) {
+                        const st = (try statInfo(it, r)) orelse continue;
+                        if (!fsroot.isDir(st.mode)) continue;
+                    }
+                    results.items[keep] = try std.mem.concat(a, u8, &.{ r, "/" });
+                    keep += 1;
+                }
+                results.shrinkRetainingCapacity(keep);
+            }
         }
     }
     var out: std.ArrayList(Value) = .empty;
     for (results.items) |r| {
-        if (types.items.len > 0) {
+        if (types.any()) {
             const st = (try statInfo(it, r)) orelse continue;
-            if (!typeOk(st.mode, types.items)) continue;
+            if (!types.ok(st.mode, tailOf(r))) continue;
         }
         var shown = r;
         if (tails) {
             if (dir) |d| {
                 shown = std.mem.trimStart(u8, r[@min(d.len, r.len)..], "/");
-            } else shown = tailOf(r);
+            } else shown = r;
         }
         try out.append(a, .{ .str = shown });
     }
     if (out.items.len == 0 and !nocomplain) {
-        return it.failCode("TCL OPERATION GLOB NOMATCH", "no files matched glob pattern \"{s}\"", .{try it.str(argv[i])});
+        const all = try std.mem.join(a, " ", words.items);
+        return it.failCode("TCL OPERATION GLOB NOMATCH", "no files matched glob pattern{s} \"{s}\"", .{ if (words.items.len == 1) "" else "s", all });
     }
     return value.wrapList(a, out.items);
 }
