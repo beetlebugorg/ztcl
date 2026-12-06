@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # ./dev suite: runs the test files of the Tcl source on ztcl and prints
-# the counts.
+# the counts, and writes the pages of the results (suite/pages.tcl).
 #
 #   ./dev suite run                         the 37 core files of core-8-6-16
 #   ./dev suite run -all -j 0               all 152 files, one run per core
@@ -53,6 +53,11 @@ namespace eval dev::suite {
     variable limits {--compute 200000000 --mem 2147483648 --threads 16}
     variable programs cat,echo,sh,/bin/sh,sleep,ls,grep,fgrep,wc,id,groups,whoami,ps,kill,mknod,true,false
     variable timeLimit 1200
+}
+
+# The pages of the results (docs/dev/suite.md and docs/compatibility.md).
+foreach f {pages page compat chart table} {
+    source [file join [file dirname [info script]] suite $f.tcl]
 }
 
 # ---- One run ----------------------------------------------------------

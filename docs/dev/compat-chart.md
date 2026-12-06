@@ -12,16 +12,15 @@ A row above the chart gives the pass rate of the tests that apply. Another site,
 
 | File | What it does |
 |---|---|
-| `tools/compat-md.py` | Reads `docs/dev/suite-tests.tsv` and writes `docs/compatibility.md` and `docs/site/compat.json`. It is specific to the Tcl suite. |
-| `tools/compat-chart.py` | Reads a JSON file of the shape below and writes the chart into an HTML page. It has no data of the Tcl suite. |
+| `tools/dev/suite/compat.tcl` | Reads `docs/dev/suite-tests.tsv` and writes `docs/compatibility.md` and `docs/site/compat.json`. It is specific to the Tcl suite. |
+| `tools/dev/suite/chart.tcl` | Takes the data of the shape below and writes the chart into an HTML page. It has no data of the Tcl suite. |
 | `tools/suite-areas.tsv` | The area of each test file. |
 | `docs/site/site.css` | The styles of the chart: the rules under the comment "The compatibility chart". |
 
-`tools/suite-run.sh` runs the two scripts after a run of the suite. To run them by hand:
+`./dev suite pages` writes both after a run of the suite. To write them from the logs of an earlier run:
 
 ```sh
-python3 -I tools/compat-md.py
-python3 -I tools/compat-chart.py docs/site/compat.json docs/site/index.html
+./dev suite pages -dir DIR
 ```
 
 ## The JSON
@@ -61,7 +60,7 @@ python3 -I tools/compat-chart.py docs/site/compat.json docs/site/index.html
 
 ## The markup
 
-`tools/compat-chart.py` replaces the lines between `<!-- compat-chart:start -->` and `<!-- compat-chart:end -->`. Put the markers in the `<tbody>` of a `table.spec`. The script writes two rows:
+`tools/dev/suite/chart.tcl` replaces the lines between `<!-- compat-chart:start -->` and `<!-- compat-chart:end -->`. Put the markers in the `<tbody>` of a `table.spec`. The script writes two rows:
 
 ```html
 <tr><td class="val"><b>95.9 %</b><span class="meter"><i style="width:95.9%"></i></span></td>

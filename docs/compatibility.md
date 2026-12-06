@@ -228,4 +228,4 @@ zig build -Doptimize=ReleaseSafe suite-runner
 ./dev suite run -all -j 0
 ```
 
-To make this page again, run `tools/suite-run.sh`. It runs the suite with and without the JIT, and then runs `tools/suite-md.py` and `tools/compat-md.py`.
+To make this page again, run `./dev suite pages -run`. It runs the suite with and without the JIT, and then writes this page and the pages of the suite results.

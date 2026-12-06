@@ -1,6 +1,6 @@
 # Compatibility with the Tcl 8.6.16 tests
 
-This page lists each of the 152 test files of Tcl 8.6.16. `tools/suite-table.py` makes it from a run of `tools/suite.sh -a`. The repository has no copy of the tests.
+This page lists each of the 152 test files of Tcl 8.6.16. `./dev suite table` makes it from a run of `tools/suite.sh -a`. The repository has no copy of the tests.
 
 ## How to read the counts
 
