@@ -185,8 +185,10 @@ pub fn build(b: *std.Build) void {
     // one shard of the tests for each `--shard=K/N`. The run of each
     // shard is its own step, so the shards run at the same time.
     const tests = b.addTest(.{ .root_module = ztcl, .test_runner = .{ .path = b.path("tools/test_runner.zig"), .mode = .server } });
-    const shards = b.option(u32, "test-shards", "The count of processes of the unit tests (default: the count of cores, at most 8)") orelse
-        @as(u32, @intCast(@min(8, std.Thread.getCpuCount() catch 1)));
+    // The build runner runs at most one step less than the count of
+    // cores at a time, so a shard more waits for the end of another.
+    const shards = b.option(u32, "test-shards", "The count of processes of the unit tests (default: the count of cores less 1, at most 8)") orelse
+        @as(u32, @intCast(std.math.clamp((std.Thread.getCpuCount() catch 2) -| 1, 1, 8)));
     // The tests of the SQLite build: SQL in memory, a file below the root
     // folder, a path above it, and the memory limit.
     const sqlite_smoke = b.step("sqlite-smoke", "Run the tests of the SQLite build (needs -Dmod-sqlite=true)");
@@ -202,11 +204,6 @@ pub fn build(b: *std.Build) void {
     // them again. The unit tests of src/ztcl.zig leave them out.
     for ([_][]const u8{ "src/vm/pgp.zig", "src/image/verity.zig" }) |f| {
         test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{ .root_source_file = b.path(f), .target = target, .optimize = optimize }) })).step);
-    }
-    for (0..shards) |k| {
-        const run = b.addRunArtifact(tests);
-        run.addArg(b.fmt("--shard={d}/{d}", .{ k, shards }));
-        test_step.dependOn(&run.step);
     }
     // The unit tests as a program, for a run on another system, such as
     // an Android emulator through adb (docs/android.md).
@@ -711,6 +708,14 @@ pub fn build(b: *std.Build) void {
     ios_step.dependOn(&b.addInstallHeaderFile(b.path("include/ztcl.h"), "ztcl.h").step);
     const capi_mod = b.createModule(.{ .root_source_file = b.path("src/capi.zig"), .target = target, .optimize = optimize, .link_libc = true, .imports = &.{.{ .name = "ztcl", .module = ztcl }} });
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = capi_mod })).step);
+    // The shards of the unit tests go after the other tests of the step,
+    // so that the build runner starts the compile of the other tests
+    // before the runs of the shards fill the cores.
+    for (0..shards) |k| {
+        const run = b.addRunArtifact(tests);
+        run.addArg(b.fmt("--shard={d}/{d}", .{ k, shards }));
+        test_step.dependOn(&run.step);
+    }
 
     // `zig build app-runtime -Dapp-target=T -Ddrop=...`: the runtime of
     // `ztcl build --strip`, in bin/. It runs only a payload, so it has no
