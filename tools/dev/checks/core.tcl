@@ -27,6 +27,17 @@ check unit core {
     zigTests [zig build test --summary all]
 }
 
+# The cases of ztcl::template, in the runner and in tclsh 8.6 when the
+# host has one.
+check template core {
+    set exe [runner]
+    sh -cases $exe --allow file,channels,package --tclsh tests/template/run.tcl
+    if {[auto_execok tclsh8.6] ne ""} {
+        sh tclsh8.6 tests/template/run.tcl src/lib/template.tcl
+        case "tclsh 8.6" ok
+    }
+}
+
 # The unit tests with the precise GC.
 check unit-gc core {
     zigTests [zig build test -Dgc-precise=true --summary all]

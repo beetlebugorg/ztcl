@@ -1,0 +1,1 @@
+- **`ztcl::template`** fills text templates in the style of Handlebars with Tcl values: escaped and raw values, `#if` with `else if`, `#unless`, `#each` on lists and on dicts, `#with`, partials, helpers, comments, and the white-space rules of Handlebars (#1688).

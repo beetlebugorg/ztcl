@@ -18,6 +18,7 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [`ztcl::wasm`](wasm.md) | Runs WebAssembly modules, and WASI programs of C, Zig, Rust, or Go, in the limits of the interpreter. | none; `file`, `clock`, and `random` for WASI | each native target |
 | [`ztcl::wasm::host`](wasm-host.md) | Gives a WebAssembly module the import families of ztcl features: the Linux guests of `ztcl::vm` in this version. | the capability of each family: `vm` | each native target |
 | [The device APIs for WebAssembly](wasm-device.md) | The import families `info`, `location`, `motion`, and `audio` of `ztcl::wasm::host`: the APIs of a phone for a module, with the package `ztcl:device` of WIT. | `device`, `location`, `sensors`, `audio` | with a host callback: ztk on Android and iOS |
+| [`ztcl::template`](template.md) | Fills text templates in the style of Handlebars with Tcl values. | `package` | each target, and WebAssembly |
 | [`ztcl::tls`](tls.md) | Opens a TLS 1.3 connection to a server, as a channel. | `socket`, `channels` | Linux, macOS, x86-64 Windows |
 | [`ztcl::pty`](pty.md) | Runs a program on a pseudo-terminal, as a channel. | `exec` | Linux, macOS, x86-64 Windows |
 | [`ztcl::watch`](watch.md) | Gives the changes of the files below a folder. | `file` | Linux, macOS, x86-64 Windows |
