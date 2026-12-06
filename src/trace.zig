@@ -8,8 +8,10 @@
 //! A command with an execution trace has a wrapper as its function.
 //! A call of an untraced command has no added cost.
 //!
-//! Limits: `enterstep` and `leavestep` traces are stored and do not
-//! run. `Interp.compact` drops all traces.
+//! An `enterstep` or `leavestep` trace is a hook of the interp (see
+//! `ExecHook`) for the time of a call of its command: each command
+//! inside the call runs the trace before it and after it, at each
+//! level. `Interp.compact` drops all traces.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -164,7 +166,9 @@ fn runHook(it: *Interp, cmd: Value, words: []const []const u8) Error!?[]const u8
     return null;
 }
 
-/// Runs the traces of an operation, newest first.
+/// Runs the traces of an operation, newest first: the traces of the
+/// whole array, then those of the element, as in Tcl. An error of an
+/// unset trace does not stop the others.
 fn fire(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8) Error!?[]const u8 {
     it.dropElem();
     // The name of an element link applies to this event only. A script
@@ -178,8 +182,9 @@ fn fire(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8) Err
     const snapshot = try it.alloc().dupe(VarTrace, t.list.items);
     const changes = t.changes;
     var meter: cmds.Meter = .{};
-    for (snapshot) |tr| {
+    for ([_]bool{ false, true }) |elem_pass| for (snapshot) |tr| {
         if (tr.ops & op == 0) continue;
+        if ((tr.elem != null) != elem_pass) continue;
         if (tr.elem) |e| {
             const i = idx orelse continue;
             if (!eql(e, i)) continue;
@@ -201,8 +206,10 @@ fn fire(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8) Err
             continue;
         }
         const word = if (tr.old != null) oldLetter(op) else opName(op);
-        if (try runHook(it, tr.cmd, &.{ shown orelse name, if (shown != null) "" else idx orelse "", word })) |msg| return msg;
-    }
+        if (try runHook(it, tr.cmd, &.{ shown orelse name, if (shown != null) "" else idx orelse "", word })) |msg| {
+            if (op != op_unset) return msg;
+        }
+    };
     return null;
 }
 
@@ -751,15 +758,37 @@ fn execCall(it: *Interp, argv: []const Value, c: ?*Cmd) Error!Value {
     const snapshot = try a.dupe(ExecTrace, t.execs.items);
     t.busy = true;
     for (snapshot) |tr| {
-        if (tr.ops & 1 == 0) continue;
+        if (tr.ops & 1 == 0 or !try stillExec(it, t, tr)) continue;
         it.next_site = c;
-        if (try runHook(it, tr.cmd, &.{ text, "enter" })) |msg| {
+        if (try runQuiet(it, tr.cmd, &.{ text, "enter" })) |msg| {
             t.busy = false;
             return it.fail("{s}", .{msg});
         }
     }
     t.busy = false;
+    // An enter trace can delete the command.
+    if (it.findCommand(try it.str(argv[0])) != self) return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
     if (t.probes != 0) probe.fireCommand(it, self, argv, null);
+    // The step traces watch each command inside the call.
+    var steps: std.ArrayList(*ExecHook) = .empty;
+    const nested = stepping(it, t);
+    for (snapshot) |tr| {
+        if (nested or tr.ops & 12 == 0 or !try stillExec(it, t, tr)) continue;
+        const h = try a.create(ExecHook);
+        h.* = .{ .cmd = "", .level = std.math.maxInt(u32), .strict = true, .step = tr, .owner = t };
+        try it.exec_hooks.append(a, h);
+        it.exec_strict += 1;
+        try steps.append(a, h);
+    }
+    if (steps.items.len > 0) it.epoch += 1;
+    defer if (steps.items.len > 0) {
+        for (steps.items) |h| {
+            h.dead = true;
+            it.exec_strict -= 1;
+            if (std.mem.indexOfScalar(*ExecHook, it.exec_hooks.items, h)) |i| _ = it.exec_hooks.orderedRemove(i);
+        }
+        it.epoch += 1;
+    };
     var code: i64 = 0;
     var failure: ?Error = null;
     var out: Value = Value.empty;
@@ -781,10 +810,16 @@ fn execCall(it: *Interp, argv: []const Value, c: ?*Cmd) Error!Value {
     const res_text = try it.str(it.result);
     const code_text = try std.fmt.allocPrint(a, "{d}", .{code});
     t.busy = true;
-    for (snapshot) |tr| {
-        if (tr.ops & 2 == 0) continue;
+    // The leave traces run oldest first, and not after a delete of the
+    // command.
+    const gone = it.findCommand(try it.str(argv[0])) != self;
+    var li = snapshot.len;
+    while (li > 0 and !gone) {
+        li -= 1;
+        const tr = snapshot[li];
+        if (tr.ops & 2 == 0 or !try stillExec(it, t, tr)) continue;
         it.next_site = c;
-        if (try runHook(it, tr.cmd, &.{ text, code_text, res_text, "leave" })) |msg| {
+        if (try runQuiet(it, tr.cmd, &.{ text, code_text, res_text, "leave" })) |msg| {
             t.busy = false;
             return it.fail("{s}", .{msg});
         }
@@ -929,6 +964,7 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const text = try it.str(argv[5]);
         for (list.items, 0..) |tr, i| {
             if (tr.ops == ops and eql(try it.str(tr.cmd), text)) {
+                if (k == .execution and ops & 12 != 0) try stopSteps(it, t, text);
                 _ = list.orderedRemove(i);
                 break;
             }
@@ -960,7 +996,35 @@ pub const ExecHook = struct {
     strict: bool,
     busy: bool = false,
     dead: bool = false,
+    /// The trace of an `enterstep` (4) or `leavestep` (8) trace, for the
+    /// time of a call of its command. `cmd` is then not used.
+    step: ?ExecTrace = null,
+    /// The traces of the command of a step trace.
+    owner: ?*CmdTraces = null,
 };
+
+/// Whether trace `tr` is still on the command: a trace can remove a
+/// trace, and a removed trace does not run.
+fn stillExec(it: *Interp, t: *const CmdTraces, tr: ExecTrace) Error!bool {
+    const text = try it.str(tr.cmd);
+    for (t.execs.items) |x| if (x.ops == tr.ops and eql(try it.str(x.cmd), text)) return true;
+    return false;
+}
+
+/// Whether a step trace of `t` watches a call now: a recursive call
+/// adds no second one.
+fn stepping(it: *Interp, t: *const CmdTraces) bool {
+    for (it.exec_hooks.items) |h| if (h.owner == t and !h.dead) return true;
+    return false;
+}
+
+/// Stops the step traces of `t` that run `cmd` for the rest of the call.
+fn stopSteps(it: *Interp, t: *const CmdTraces, cmd: []const u8) Error!void {
+    for (it.exec_hooks.items) |h| {
+        if (h.owner != t or h.dead) continue;
+        if (eql(try it.str(h.step.?.cmd), cmd)) h.dead = true;
+    }
+}
 
 /// Adds a hook that runs command `cmd`. A strict hook also runs for
 /// the commands that the bytecode inlines.
@@ -995,8 +1059,69 @@ pub fn hookedCall(it: *Interp, argv: []const Value, c: ?*Cmd) Error!Value {
 /// Runs the hooks for the call of `command` with `argv`, then the call.
 /// An error or another code of a hook stops the call.
 pub fn callHooked(it: *Interp, command: *interp.Command, argv: []const Value, c: ?*Cmd) Error!Value {
-    if (command != &it.missing and it.exec_quiet == 0) try runExecHooks(it, command, argv, c);
-    return it.call(command, argv, c);
+    if (command == &it.missing or it.exec_quiet != 0) return it.call(command, argv, c);
+    try runExecHooks(it, command, argv, c);
+    if (!hasLeaveStep(it)) return it.call(command, argv, c);
+    var code: i64 = 0;
+    var failure: ?Error = null;
+    var out: Value = Value.empty;
+    if (it.call(command, argv, c)) |v| {
+        out = v;
+        it.result = v;
+    } else |e| {
+        failure = e;
+        code = switch (e) {
+            error.TclError => 1,
+            error.TclReturn => 2,
+            error.TclBreak => 3,
+            error.TclContinue => 4,
+            error.TclCustom => it.custom_code,
+            else => return e,
+        };
+    }
+    try runLeaveSteps(it, argv, code);
+    if (failure) |e| return e;
+    return out;
+}
+
+fn hasLeaveStep(it: *Interp) bool {
+    for (it.exec_hooks.items) |h| if (h.step) |st| if (st.ops & 8 != 0 and !h.dead and !h.busy) return true;
+    return false;
+}
+
+/// The text of a command for a step trace: its source text, or the
+/// list of its words.
+fn stepText(it: *Interp, argv: []const Value) Error![]const u8 {
+    return value.listToString(it.alloc(), argv);
+}
+
+/// Runs the script of a trace with the hooks of the interp quiet, so
+/// that no step trace watches the commands of a trace, as in Tcl.
+fn runQuiet(it: *Interp, cmd: Value, words: []const []const u8) Error!?[]const u8 {
+    it.exec_quiet += 1;
+    defer it.exec_quiet -= 1;
+    return runHook(it, cmd, words);
+}
+
+/// Runs the `leavestep` traces after a command with the code `code`.
+fn runLeaveSteps(it: *Interp, argv: []const Value, code: i64) Error!void {
+    const a = it.alloc();
+    const snapshot = try a.dupe(*ExecHook, it.exec_hooks.items);
+    const res = it.result;
+    const res_text = try it.str(res);
+    const code_text = try std.fmt.allocPrint(a, "{d}", .{code});
+    const text = try stepText(it, argv);
+    var i = snapshot.len;
+    while (i > 0) {
+        i -= 1;
+        const h = snapshot[i];
+        const st = h.step orelse continue;
+        if (h.dead or h.busy or st.ops & 8 == 0) continue;
+        h.busy = true;
+        defer h.busy = false;
+        if (try runQuiet(it, st.cmd, &.{ text, code_text, res_text, "leavestep" })) |msg| return it.fail("{s}", .{msg});
+    }
+    it.result = res;
 }
 
 /// Runs a command substitution while a hook exists. Tcl compiles a
@@ -1024,6 +1149,13 @@ fn runExecHooks(it: *Interp, command: *interp.Command, argv: []const Value, c: ?
     var words: ?[5]Value = null;
     for (snapshot) |h| {
         if (h.dead or h.busy or level > h.level) continue;
+        if (h.step) |st| {
+            if (st.ops & 4 == 0) continue;
+            h.busy = true;
+            defer h.busy = false;
+            if (try runQuiet(it, st.cmd, &.{ try stepText(it, argv), "enterstep" })) |msg| return it.fail("{s}", .{msg});
+            continue;
+        }
         const hook = it.findCommand(h.cmd) orelse continue;
         if (words == null) {
             const text: Value = if (c != null and c.?.text.len > 0) .{ .str = c.?.text } else try value.newList(a, argv);

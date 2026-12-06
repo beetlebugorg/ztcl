@@ -726,81 +726,144 @@ proc ::auto_mkindex_parser::slavehook {cmd} {
 }
 
 # ---- history ----
+#
+# The events are in the array `events`, by number. `next` is the number
+# of the next event, so the newest is next - 1. An event number may be
+# negative or 0: it counts back from the newest (-1 is the one before
+# it). The numbers newer than next - 1 - keep are in range; an event of
+# the range that is not kept is empty.
 
 namespace eval ::tcl::history {
-    variable list {}
+    variable events
+    array set events {}
     variable keep 20
     variable next 1
 }
 
-# The number of an event: a number, a negative offset from the next
-# event, or the newest event that starts with a text.
+# The number of an event: a number, an offset back from the newest, or
+# the newest event that the pattern matches (a glob pattern or the
+# start of the event).
 proc ::tcl::history::Find {{event -1}} {
-    variable list
+    variable events
+    variable keep
     variable next
+    set last [expr {$next - 1}]
     if {[string is integer -strict $event]} {
-        set n [expr {$event <= 0 ? $next + $event : $event}]
-    } else {
-        set n ""
-        for {set i [expr {[llength $list] - 1}]} {$i >= 0} {incr i -1} {
-            lassign [lindex $list $i] id cmd
-            if {[string match $event* $cmd]} {set n $id; break}
+        set n [expr {$event <= 0 ? $last + $event : $event}]
+        if {$n <= $last - $keep} {
+            return -code error "event \"$event\" is too far in the past"
         }
-        if {$n eq ""} {return -code error "no event matches \"$event\""}
+        if {$n > $last} {
+            return -code error "event \"$event\" hasn't occured yet"
+        }
+        return $n
     }
-    foreach e $list {
-        if {[lindex $e 0] == $n} {return $n}
+    for {set n $last} {$n > $last - $keep && $n > 0} {incr n -1} {
+        if {![info exists events($n)]} continue
+        if {[string match $event $events($n)] || [string match $event* $events($n)]} {
+            return $n
+        }
     }
-    return -code error "event \"$event\" is too far in the past"
+    return -code error "no event matches \"$event\""
 }
 
+# The text of event N, or empty for an event that is not kept.
 proc ::tcl::history::Get {n} {
-    variable list
-    foreach e $list {
-        if {[lindex $e 0] == $n} {return [lindex $e 1]}
+    variable events
+    if {[info exists events($n)]} {return $events($n)}
+    return ""
+}
+
+# Drops the events out of the range of `keep`.
+proc ::tcl::history::Prune {} {
+    variable events
+    variable keep
+    variable next
+    foreach n [array names events] {
+        if {$n <= $next - 1 - $keep} {unset events($n)}
     }
+}
+
+# The error of a wrong count of arguments, with the usage USAGE.
+proc ::tcl::history::Args {ok usage} {
+    if {!$ok} {return -code error "wrong # args: should be \"history $usage\""}
 }
 
 proc ::history {{option info} args} {
-    upvar #0 ::tcl::history::list list ::tcl::history::keep keep ::tcl::history::next next
-    switch -- $option {
+    set subs {add change clear event info keep nextid redo}
+    set match {}
+    foreach s $subs {
+        if {$option ne "" && [string first $option $s] == 0} {lappend match $s}
+    }
+    if {$option in $subs} {set match [list $option]}
+    if {[llength $match] != 1} {
+        return -code error "unknown or ambiguous subcommand \"$option\": must be add, change, clear, event, info, keep, nextid, or redo"
+    }
+    upvar #0 ::tcl::history::events events ::tcl::history::keep keep ::tcl::history::next next
+    set n [llength $args]
+    switch -- [lindex $match 0] {
         add {
+            ::tcl::history::Args [expr {$n == 1 || $n == 2}] "add event ?exec?"
+            set exec 0
+            if {$n == 2} {
+                set e [lindex $args 1]
+                if {$e eq "" || [string first $e exec] != 0} {
+                    return -code error "bad argument \"$e\": should be \"exec\""
+                }
+                set exec 1
+            }
             set cmd [string trim [lindex $args 0]]
             if {$cmd eq ""} return
-            lappend list [list $next $cmd]
+            set events($next) $cmd
             incr next
-            if {[llength $list] > $keep} {set list [lrange $list end-[expr {$keep - 1}] end]}
-            if {[lindex $args 1] eq "exec"} {return [uplevel #0 $cmd]}
+            ::tcl::history::Prune
+            if {$exec} {return [uplevel #0 $cmd]}
             return
         }
         change {
-            set n [::tcl::history::Find [expr {[llength $args] > 1 ? [lindex $args 1] : 0}]]
-            set i 0
-            foreach e $list {
-                if {[lindex $e 0] == $n} {lset list $i 1 [lindex $args 0]}
-                incr i
-            }
+            ::tcl::history::Args [expr {$n == 1 || $n == 2}] "change newValue ?event?"
+            set id [::tcl::history::Find [expr {$n == 2 ? [lindex $args 1] : 0}]]
+            set events($id) [lindex $args 0]
             return
         }
-        clear {set list {}; set next 1; return}
-        event {return [::tcl::history::Get [::tcl::history::Find {*}$args]]}
+        clear {
+            ::tcl::history::Args [expr {$n == 0}] "clear"
+            array unset events
+            set next 1
+            return
+        }
+        event {
+            ::tcl::history::Args [expr {$n <= 1}] "event ?event?"
+            return [::tcl::history::Get [::tcl::history::Find {*}$args]]
+        }
         info {
-            set count [expr {[llength $args] ? [lindex $args 0] : [llength $list]}]
+            ::tcl::history::Args [expr {$n <= 1}] "info ?count?"
+            set count [expr {$n ? [lindex $args 0] : $keep}]
             set out {}
-            foreach e [lrange $list end-[expr {$count - 1}] end] {
-                lappend out [format %6d [lindex $e 0]]\t[string map [list \n "\n\t"] [lindex $e 1]]
+            for {set id [expr {$next - $count}]} {$id < $next} {incr id} {
+                if {![info exists events($id)]} continue
+                lappend out "[format %6d $id]  [string map [list \n \n\t] $events($id)]"
             }
             return [join $out \n]
         }
         keep {
-            if {[llength $args] == 0} {return $keep}
-            set keep [lindex $args 0]
+            ::tcl::history::Args [expr {$n <= 1}] "keep ?count?"
+            if {$n == 0} {return $keep}
+            set k [lindex $args 0]
+            if {![string is integer -strict $k] || $k < 0} {
+                return -code error "illegal keep count \"$k\""
+            }
+            set keep $k
+            ::tcl::history::Prune
             return
         }
-        nextid {return $next}
-        redo {return [uplevel #0 [::tcl::history::Get [::tcl::history::Find {*}$args]]]}
-        default {
-            return -code error "unknown or ambiguous subcommand \"$option\": must be add, change, clear, event, info, keep, nextid, or redo"
+        nextid {
+            ::tcl::history::Args [expr {$n == 0}] "nextid"
+            return $next
+        }
+        redo {
+            ::tcl::history::Args [expr {$n <= 1}] "redo ?event?"
+            return [uplevel #0 [::tcl::history::Get [::tcl::history::Find {*}$args]]]
         }
     }
 }

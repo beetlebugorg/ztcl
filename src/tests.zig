@@ -6370,3 +6370,32 @@ test "channels: stdout and stderr write the line end of the platform, crlf on Wi
     const want = if (@import("builtin").os.tag == .windows) "crlf crlf" else "lf lf";
     try std.testing.expectEqualStrings(want, got);
 }
+
+test "trace: enterstep and leavestep traces run for each command of a call, and history follows tclsh 8.6.16 (#244)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // `history` comes with the capability `package`.
+    try it.allow(@backingInt(tcl.interp.Capability.package));
+    // The lines come from tclsh 8.6.16 (trace-21.5, 34.1, history-6.15).
+    const got = try it.str(try it.eval(
+        \\proc foo {a} {set b $a}
+        \\set log {}
+        \\proc t {args} {lappend ::log $args}
+        \\trace add execution foo {enter leave enterstep leavestep} t
+        \\foo 3
+        \\trace remove execution foo {enter leave enterstep leavestep} t
+        \\proc bar {} {lappend ::x bar}
+        \\proc once {args} {lappend ::x $args; trace remove execution bar enterstep once}
+        \\trace add execution bar enterstep once
+        \\bar
+        \\history clear
+        \\history add {set q 1}
+        \\history add {set q 2}
+        \\list $log $::x [history event -1] [catch {history keep -3} m] $m [history info 1]
+    ));
+    try std.testing.expectEqualStrings(
+        "{{{foo 3} enter} {{set b 3} enterstep} {{set b 3} 0 3 leavestep} {{foo 3} 0 3 leave}} {{{lappend ::x bar} enterstep} bar} {set q 1} 1 {illegal keep count \"-3\"} {     2  set q 2}",
+        got,
+    );
+}
