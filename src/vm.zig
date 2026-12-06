@@ -2866,6 +2866,19 @@ pub inline fn procDropped(it: *const Interp, command: *const interp.Command, i: 
     return i.x == 1 and command.traces == null and it.exec_hooks.items.len == 0;
 }
 
+/// True when the result of the instruction at `i` goes nowhere: a `pop`
+/// comes next, or `ret` of a body whose result the caller drops.
+inline fn appendDropped(f: *Frame, code: *const Code, i: *const Ins) bool {
+    const next: [*]const Ins = @ptrCast(i);
+    return next[1].op == .pop or tailDropped(f, code, i);
+}
+
+/// The cell at the end of the links of a slot, with no settle, or null.
+inline fn targetCell(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, slot: u32) ?*Var {
+    if (isNamed(named, code)) return it.slotTarget(code.names[slot], &code.hints[slot]);
+    return f.vars.items[slot].cell.target();
+}
+
 /// True for an `lset` whose result the proc returns at once (the next
 /// instruction is `ret` of the body) when the caller drops the result
 /// of the proc (`Frame.drop_code`). The cell can then keep its list
@@ -2990,11 +3003,31 @@ pub inline fn opIncrValue(comptime named: Named, it: *Interp, f: *Frame, code: *
 }
 
 pub inline fn opLappend(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+    // A list that the cell owns grows in place when the result goes
+    // nowhere: the next `lset` then needs no copy.
+    if (appendDropped(f, code, i)) if (targetCell(named, it, f, code, i.a)) |cell| {
+        if (cell.v == .owned and cell.v.owned == .list) {
+            const old = cell.v.owned.list.obj;
+            const l = try cell.v.owned.list.append(it.alloc(), stack[sp - 1]);
+            // A new buffer holds the same inner lists: it keeps the stamp.
+            l.obj.own_stamp = old.own_stamp;
+            cell.v = .{ .owned = .{ .list = l } };
+            stack[sp - 1] = .{ .list = l };
+            return;
+        }
+    };
     const found = readCell(named, it, f, code, i.a);
     if (found != null and found.?.v == .val and found.?.v.val == .list) {
         const cell = found.?;
+        const old = cell.v.val.list.obj;
         const out: Value = .{ .list = try cell.v.val.list.append(it.alloc(), stack[sp - 1]) };
-        cell.v = .{ .val = out };
+        // A new buffer has no other holder: the cell owns it when the
+        // result goes nowhere. A buffer that grew in place can have other
+        // views, so it stays shared.
+        if (out.list.obj != old and appendDropped(f, code, i)) {
+            out.list.obj.own_stamp = value.newOwnStamp();
+            cell.v = .{ .owned = out };
+        } else cell.v = .{ .val = out };
         stack[sp - 1] = out;
     } else {
         stack[sp - 1] = try slowLappend(it, code.names[i.a], stack[sp - 1]);

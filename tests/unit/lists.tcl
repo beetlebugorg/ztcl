@@ -561,3 +561,123 @@ proc t12 {} { set h {1 2 3}; lset h 0 a; set r [eval {l1 h 1 b}]; l1 h 2 c; list
 proc rec {hv n} { upvar 1 $hv h; if {$n > 0} { rec h [expr {$n - 1}] }; lset h $n $n }
 proc t13 {} { set h {a b c d}; lset h 0 x; set r [rec h 2]; rec h 3; list $h $r }
 t13} {{0 1 2 3} {0 1 2 d}}
+test {lappend keeps a list owned when its result goes nowhere/1} {proc a1 {} { set h {}; lappend h 1; lappend h 2; set k $h; lappend h 3; lset h 0 x; list $h $k }
+proc a2 {} { set h {1 2}; set k $h; lappend h 3; lset h 0 x; lappend h 4; lset h 1 y; list $h $k }
+proc a3 {} { set h {}; for {set i 0} {$i < 20} {incr i} { lappend h $i; lset h $i [expr {$i * 2}] }; set r [lappend h z]; lset h 0 Q; list [lrange $h 0 2] [lrange $r 0 2] [llength $h] }
+proc a4 {} { set h [list [list 1 2]]; lappend h 3; lset h 0 0 x; set in [lindex $h 0]; lappend h 4; lset h 0 1 y; list $h $in }
+proc ap {hv v} { upvar 1 $hv h; lappend h $v }
+proc a5 {} { set h {1}; ap h 2; lset h 0 x; set r [ap h 3]; lset h 1 y; list $h $r }
+proc a6 {} { set h {1 2}; set v [lrange $h 0 end]; lappend h 3; lappend h 4; lset h 0 x; list $h $v }
+proc a7 {} { set h {1 2 3}; set short [lrange $h 0 1]; lappend short q; lset short 0 z; lappend h r; list $h $short }
+proc a8 {} { set h {}; lappend h a; catch {lappend h b} r; lset h 0 z; list $h $r }
+proc a9 {} { set h {1 2}; trace add variable h write {apply {{a b c} {}}}; lappend h 3; lset h 0 x; set h }
+proc a10 {} { set h {}; foreach x {1 2 3} { lappend h $x }; set k [lmap y {1} { lappend h 4 }]; lset h 0 z; list $h $k }
+a1} {{x 2 3} {1 2}}
+test {lappend keeps a list owned when its result goes nowhere/2} {proc a1 {} { set h {}; lappend h 1; lappend h 2; set k $h; lappend h 3; lset h 0 x; list $h $k }
+proc a2 {} { set h {1 2}; set k $h; lappend h 3; lset h 0 x; lappend h 4; lset h 1 y; list $h $k }
+proc a3 {} { set h {}; for {set i 0} {$i < 20} {incr i} { lappend h $i; lset h $i [expr {$i * 2}] }; set r [lappend h z]; lset h 0 Q; list [lrange $h 0 2] [lrange $r 0 2] [llength $h] }
+proc a4 {} { set h [list [list 1 2]]; lappend h 3; lset h 0 0 x; set in [lindex $h 0]; lappend h 4; lset h 0 1 y; list $h $in }
+proc ap {hv v} { upvar 1 $hv h; lappend h $v }
+proc a5 {} { set h {1}; ap h 2; lset h 0 x; set r [ap h 3]; lset h 1 y; list $h $r }
+proc a6 {} { set h {1 2}; set v [lrange $h 0 end]; lappend h 3; lappend h 4; lset h 0 x; list $h $v }
+proc a7 {} { set h {1 2 3}; set short [lrange $h 0 1]; lappend short q; lset short 0 z; lappend h r; list $h $short }
+proc a8 {} { set h {}; lappend h a; catch {lappend h b} r; lset h 0 z; list $h $r }
+proc a9 {} { set h {1 2}; trace add variable h write {apply {{a b c} {}}}; lappend h 3; lset h 0 x; set h }
+proc a10 {} { set h {}; foreach x {1 2 3} { lappend h $x }; set k [lmap y {1} { lappend h 4 }]; lset h 0 z; list $h $k }
+a2} {{x y 3 4} {1 2}}
+test {lappend keeps a list owned when its result goes nowhere/3} {proc a1 {} { set h {}; lappend h 1; lappend h 2; set k $h; lappend h 3; lset h 0 x; list $h $k }
+proc a2 {} { set h {1 2}; set k $h; lappend h 3; lset h 0 x; lappend h 4; lset h 1 y; list $h $k }
+proc a3 {} { set h {}; for {set i 0} {$i < 20} {incr i} { lappend h $i; lset h $i [expr {$i * 2}] }; set r [lappend h z]; lset h 0 Q; list [lrange $h 0 2] [lrange $r 0 2] [llength $h] }
+proc a4 {} { set h [list [list 1 2]]; lappend h 3; lset h 0 0 x; set in [lindex $h 0]; lappend h 4; lset h 0 1 y; list $h $in }
+proc ap {hv v} { upvar 1 $hv h; lappend h $v }
+proc a5 {} { set h {1}; ap h 2; lset h 0 x; set r [ap h 3]; lset h 1 y; list $h $r }
+proc a6 {} { set h {1 2}; set v [lrange $h 0 end]; lappend h 3; lappend h 4; lset h 0 x; list $h $v }
+proc a7 {} { set h {1 2 3}; set short [lrange $h 0 1]; lappend short q; lset short 0 z; lappend h r; list $h $short }
+proc a8 {} { set h {}; lappend h a; catch {lappend h b} r; lset h 0 z; list $h $r }
+proc a9 {} { set h {1 2}; trace add variable h write {apply {{a b c} {}}}; lappend h 3; lset h 0 x; set h }
+proc a10 {} { set h {}; foreach x {1 2 3} { lappend h $x }; set k [lmap y {1} { lappend h 4 }]; lset h 0 z; list $h $k }
+a3} {{Q 2 4} {0 2 4} 21}
+test {lappend keeps a list owned when its result goes nowhere/4} {proc a1 {} { set h {}; lappend h 1; lappend h 2; set k $h; lappend h 3; lset h 0 x; list $h $k }
+proc a2 {} { set h {1 2}; set k $h; lappend h 3; lset h 0 x; lappend h 4; lset h 1 y; list $h $k }
+proc a3 {} { set h {}; for {set i 0} {$i < 20} {incr i} { lappend h $i; lset h $i [expr {$i * 2}] }; set r [lappend h z]; lset h 0 Q; list [lrange $h 0 2] [lrange $r 0 2] [llength $h] }
+proc a4 {} { set h [list [list 1 2]]; lappend h 3; lset h 0 0 x; set in [lindex $h 0]; lappend h 4; lset h 0 1 y; list $h $in }
+proc ap {hv v} { upvar 1 $hv h; lappend h $v }
+proc a5 {} { set h {1}; ap h 2; lset h 0 x; set r [ap h 3]; lset h 1 y; list $h $r }
+proc a6 {} { set h {1 2}; set v [lrange $h 0 end]; lappend h 3; lappend h 4; lset h 0 x; list $h $v }
+proc a7 {} { set h {1 2 3}; set short [lrange $h 0 1]; lappend short q; lset short 0 z; lappend h r; list $h $short }
+proc a8 {} { set h {}; lappend h a; catch {lappend h b} r; lset h 0 z; list $h $r }
+proc a9 {} { set h {1 2}; trace add variable h write {apply {{a b c} {}}}; lappend h 3; lset h 0 x; set h }
+proc a10 {} { set h {}; foreach x {1 2 3} { lappend h $x }; set k [lmap y {1} { lappend h 4 }]; lset h 0 z; list $h $k }
+a4} {{{x y} 3 4} {x 2}}
+test {lappend keeps a list owned when its result goes nowhere/5} {proc a1 {} { set h {}; lappend h 1; lappend h 2; set k $h; lappend h 3; lset h 0 x; list $h $k }
+proc a2 {} { set h {1 2}; set k $h; lappend h 3; lset h 0 x; lappend h 4; lset h 1 y; list $h $k }
+proc a3 {} { set h {}; for {set i 0} {$i < 20} {incr i} { lappend h $i; lset h $i [expr {$i * 2}] }; set r [lappend h z]; lset h 0 Q; list [lrange $h 0 2] [lrange $r 0 2] [llength $h] }
+proc a4 {} { set h [list [list 1 2]]; lappend h 3; lset h 0 0 x; set in [lindex $h 0]; lappend h 4; lset h 0 1 y; list $h $in }
+proc ap {hv v} { upvar 1 $hv h; lappend h $v }
+proc a5 {} { set h {1}; ap h 2; lset h 0 x; set r [ap h 3]; lset h 1 y; list $h $r }
+proc a6 {} { set h {1 2}; set v [lrange $h 0 end]; lappend h 3; lappend h 4; lset h 0 x; list $h $v }
+proc a7 {} { set h {1 2 3}; set short [lrange $h 0 1]; lappend short q; lset short 0 z; lappend h r; list $h $short }
+proc a8 {} { set h {}; lappend h a; catch {lappend h b} r; lset h 0 z; list $h $r }
+proc a9 {} { set h {1 2}; trace add variable h write {apply {{a b c} {}}}; lappend h 3; lset h 0 x; set h }
+proc a10 {} { set h {}; foreach x {1 2 3} { lappend h $x }; set k [lmap y {1} { lappend h 4 }]; lset h 0 z; list $h $k }
+a5} {{x y 3} {x 2 3}}
+test {lappend keeps a list owned when its result goes nowhere/6} {proc a1 {} { set h {}; lappend h 1; lappend h 2; set k $h; lappend h 3; lset h 0 x; list $h $k }
+proc a2 {} { set h {1 2}; set k $h; lappend h 3; lset h 0 x; lappend h 4; lset h 1 y; list $h $k }
+proc a3 {} { set h {}; for {set i 0} {$i < 20} {incr i} { lappend h $i; lset h $i [expr {$i * 2}] }; set r [lappend h z]; lset h 0 Q; list [lrange $h 0 2] [lrange $r 0 2] [llength $h] }
+proc a4 {} { set h [list [list 1 2]]; lappend h 3; lset h 0 0 x; set in [lindex $h 0]; lappend h 4; lset h 0 1 y; list $h $in }
+proc ap {hv v} { upvar 1 $hv h; lappend h $v }
+proc a5 {} { set h {1}; ap h 2; lset h 0 x; set r [ap h 3]; lset h 1 y; list $h $r }
+proc a6 {} { set h {1 2}; set v [lrange $h 0 end]; lappend h 3; lappend h 4; lset h 0 x; list $h $v }
+proc a7 {} { set h {1 2 3}; set short [lrange $h 0 1]; lappend short q; lset short 0 z; lappend h r; list $h $short }
+proc a8 {} { set h {}; lappend h a; catch {lappend h b} r; lset h 0 z; list $h $r }
+proc a9 {} { set h {1 2}; trace add variable h write {apply {{a b c} {}}}; lappend h 3; lset h 0 x; set h }
+proc a10 {} { set h {}; foreach x {1 2 3} { lappend h $x }; set k [lmap y {1} { lappend h 4 }]; lset h 0 z; list $h $k }
+a6} {{x 2 3 4} {1 2}}
+test {lappend keeps a list owned when its result goes nowhere/7} {proc a1 {} { set h {}; lappend h 1; lappend h 2; set k $h; lappend h 3; lset h 0 x; list $h $k }
+proc a2 {} { set h {1 2}; set k $h; lappend h 3; lset h 0 x; lappend h 4; lset h 1 y; list $h $k }
+proc a3 {} { set h {}; for {set i 0} {$i < 20} {incr i} { lappend h $i; lset h $i [expr {$i * 2}] }; set r [lappend h z]; lset h 0 Q; list [lrange $h 0 2] [lrange $r 0 2] [llength $h] }
+proc a4 {} { set h [list [list 1 2]]; lappend h 3; lset h 0 0 x; set in [lindex $h 0]; lappend h 4; lset h 0 1 y; list $h $in }
+proc ap {hv v} { upvar 1 $hv h; lappend h $v }
+proc a5 {} { set h {1}; ap h 2; lset h 0 x; set r [ap h 3]; lset h 1 y; list $h $r }
+proc a6 {} { set h {1 2}; set v [lrange $h 0 end]; lappend h 3; lappend h 4; lset h 0 x; list $h $v }
+proc a7 {} { set h {1 2 3}; set short [lrange $h 0 1]; lappend short q; lset short 0 z; lappend h r; list $h $short }
+proc a8 {} { set h {}; lappend h a; catch {lappend h b} r; lset h 0 z; list $h $r }
+proc a9 {} { set h {1 2}; trace add variable h write {apply {{a b c} {}}}; lappend h 3; lset h 0 x; set h }
+proc a10 {} { set h {}; foreach x {1 2 3} { lappend h $x }; set k [lmap y {1} { lappend h 4 }]; lset h 0 z; list $h $k }
+a7} {{1 2 3 r} {z 2 q}}
+test {lappend keeps a list owned when its result goes nowhere/8} {proc a1 {} { set h {}; lappend h 1; lappend h 2; set k $h; lappend h 3; lset h 0 x; list $h $k }
+proc a2 {} { set h {1 2}; set k $h; lappend h 3; lset h 0 x; lappend h 4; lset h 1 y; list $h $k }
+proc a3 {} { set h {}; for {set i 0} {$i < 20} {incr i} { lappend h $i; lset h $i [expr {$i * 2}] }; set r [lappend h z]; lset h 0 Q; list [lrange $h 0 2] [lrange $r 0 2] [llength $h] }
+proc a4 {} { set h [list [list 1 2]]; lappend h 3; lset h 0 0 x; set in [lindex $h 0]; lappend h 4; lset h 0 1 y; list $h $in }
+proc ap {hv v} { upvar 1 $hv h; lappend h $v }
+proc a5 {} { set h {1}; ap h 2; lset h 0 x; set r [ap h 3]; lset h 1 y; list $h $r }
+proc a6 {} { set h {1 2}; set v [lrange $h 0 end]; lappend h 3; lappend h 4; lset h 0 x; list $h $v }
+proc a7 {} { set h {1 2 3}; set short [lrange $h 0 1]; lappend short q; lset short 0 z; lappend h r; list $h $short }
+proc a8 {} { set h {}; lappend h a; catch {lappend h b} r; lset h 0 z; list $h $r }
+proc a9 {} { set h {1 2}; trace add variable h write {apply {{a b c} {}}}; lappend h 3; lset h 0 x; set h }
+proc a10 {} { set h {}; foreach x {1 2 3} { lappend h $x }; set k [lmap y {1} { lappend h 4 }]; lset h 0 z; list $h $k }
+a8} {{z b} {a b}}
+test {lappend keeps a list owned when its result goes nowhere/9} {proc a1 {} { set h {}; lappend h 1; lappend h 2; set k $h; lappend h 3; lset h 0 x; list $h $k }
+proc a2 {} { set h {1 2}; set k $h; lappend h 3; lset h 0 x; lappend h 4; lset h 1 y; list $h $k }
+proc a3 {} { set h {}; for {set i 0} {$i < 20} {incr i} { lappend h $i; lset h $i [expr {$i * 2}] }; set r [lappend h z]; lset h 0 Q; list [lrange $h 0 2] [lrange $r 0 2] [llength $h] }
+proc a4 {} { set h [list [list 1 2]]; lappend h 3; lset h 0 0 x; set in [lindex $h 0]; lappend h 4; lset h 0 1 y; list $h $in }
+proc ap {hv v} { upvar 1 $hv h; lappend h $v }
+proc a5 {} { set h {1}; ap h 2; lset h 0 x; set r [ap h 3]; lset h 1 y; list $h $r }
+proc a6 {} { set h {1 2}; set v [lrange $h 0 end]; lappend h 3; lappend h 4; lset h 0 x; list $h $v }
+proc a7 {} { set h {1 2 3}; set short [lrange $h 0 1]; lappend short q; lset short 0 z; lappend h r; list $h $short }
+proc a8 {} { set h {}; lappend h a; catch {lappend h b} r; lset h 0 z; list $h $r }
+proc a9 {} { set h {1 2}; trace add variable h write {apply {{a b c} {}}}; lappend h 3; lset h 0 x; set h }
+proc a10 {} { set h {}; foreach x {1 2 3} { lappend h $x }; set k [lmap y {1} { lappend h 4 }]; lset h 0 z; list $h $k }
+a9} {x 2 3}
+test {lappend keeps a list owned when its result goes nowhere/10} {proc a1 {} { set h {}; lappend h 1; lappend h 2; set k $h; lappend h 3; lset h 0 x; list $h $k }
+proc a2 {} { set h {1 2}; set k $h; lappend h 3; lset h 0 x; lappend h 4; lset h 1 y; list $h $k }
+proc a3 {} { set h {}; for {set i 0} {$i < 20} {incr i} { lappend h $i; lset h $i [expr {$i * 2}] }; set r [lappend h z]; lset h 0 Q; list [lrange $h 0 2] [lrange $r 0 2] [llength $h] }
+proc a4 {} { set h [list [list 1 2]]; lappend h 3; lset h 0 0 x; set in [lindex $h 0]; lappend h 4; lset h 0 1 y; list $h $in }
+proc ap {hv v} { upvar 1 $hv h; lappend h $v }
+proc a5 {} { set h {1}; ap h 2; lset h 0 x; set r [ap h 3]; lset h 1 y; list $h $r }
+proc a6 {} { set h {1 2}; set v [lrange $h 0 end]; lappend h 3; lappend h 4; lset h 0 x; list $h $v }
+proc a7 {} { set h {1 2 3}; set short [lrange $h 0 1]; lappend short q; lset short 0 z; lappend h r; list $h $short }
+proc a8 {} { set h {}; lappend h a; catch {lappend h b} r; lset h 0 z; list $h $r }
+proc a9 {} { set h {1 2}; trace add variable h write {apply {{a b c} {}}}; lappend h 3; lset h 0 x; set h }
+proc a10 {} { set h {}; foreach x {1 2 3} { lappend h $x }; set k [lmap y {1} { lappend h 4 }]; lset h 0 z; list $h $k }
+a10} {{z 2 3 4} {{1 2 3 4}}}

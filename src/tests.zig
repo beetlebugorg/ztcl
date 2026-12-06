@@ -4891,6 +4891,18 @@ test "an lset at the end of a proc whose result the caller drops writes in place
     try std.testing.expect(it.heap.allocatedBytes() - before < 64 << 20);
 }
 
+test "lappend then lset of the same list writes in place" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("proc r {} { set h {}; for {set i 0} {$i < 20000} {incr i} { lappend h $i; lset h $i x }; llength $h }");
+    const before = it.heap.allocatedBytes();
+    // `lappend` left the list shared, so each `lset` copied it.
+    try std.testing.expectEqualStrings("20000", try it.str(try it.eval("r")));
+    _ = try it.eval("set h {}; for {set i 0} {$i < 20000} {incr i} { lappend h $i; lset h $i x }");
+    try std.testing.expect(it.heap.allocatedBytes() - before < 64 << 20);
+}
+
 test "a foreach item that an operator reads as a number keeps the number in the list (#287)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
