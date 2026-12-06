@@ -1528,9 +1528,12 @@ test "a large string block of the page pool comes again with no charge while it 
     collect(&h);
     // The dead block is kept and is not charged.
     try std.testing.expectEqual(@as(usize, 0), charge.used);
-    // A block of the same size is the kept block, charged again.
+    // A block of the same size is the kept block, charged again. A build
+    // with safety checks fills a dead block and gives it back to the pool
+    // (freeLarge), so only the charge is the same there, and the address
+    // is the one of a new mapping: on arm64 Linux it differs.
     const again = try a.alloc(u8, 2 << 20);
-    try std.testing.expectEqual(first.ptr, again.ptr);
+    if (!fill_dead) try std.testing.expectEqual(first.ptr, again.ptr);
     try std.testing.expectEqual(@as(usize, 2 << 20), charge.used);
     try std.testing.expectEqual(h.bytes, charge.used);
     collect(&h);
@@ -1538,7 +1541,8 @@ test "a large string block of the page pool comes again with no charge while it 
     charge.limit = 0;
     try std.testing.expectError(error.OutOfMemory, a.alloc(u8, 2 << 20));
     charge.limit = std.math.maxInt(usize);
-    try std.testing.expectEqual(first.ptr, (try a.alloc(u8, 2 << 20)).ptr);
+    const last = try a.alloc(u8, 2 << 20);
+    if (!fill_dead) try std.testing.expectEqual(first.ptr, last.ptr);
 }
 
 var test_root: usize = 0;
