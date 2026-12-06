@@ -26,7 +26,7 @@ ztcl::template partial NAME TEXT
 ztcl::template helper NAME ?COMMAND?
 ```
 
-| Command | What it does |
+| Command | Description |
 |---|---|
 | `render TEXT DATA` | Gives the text of the template with the values of the dict `DATA`. |
 | `eval TEXT ?DATA?` | Same as `render`. With no `DATA`, the variables of the caller are the data, and an array is a dict. |
