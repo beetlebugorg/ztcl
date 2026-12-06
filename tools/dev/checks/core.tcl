@@ -38,6 +38,18 @@ check template core {
     }
 }
 
+# The cases of the Tcl unit tests (tests/unit/) in tclsh 8.6, when the
+# host has one. A case gives the result of tclsh, or has -ztcl or
+# -notclsh (src/testhost.zig).
+check unit-tclsh core {
+    if {[auto_execok tclsh8.6] eq ""} {
+        case "tclsh 8.6" skip
+        return
+    }
+    sh tclsh8.6 tools/unit-tclsh.tcl tests/unit
+    case "tclsh 8.6" ok
+}
+
 # The unit tests with the precise GC.
 check unit-gc core {
     zigTests [zig build test -Dgc-precise=true --summary all]

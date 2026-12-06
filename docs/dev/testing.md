@@ -18,6 +18,12 @@ A file with std code only and long tests, such as `src/vm/pgp.zig`, is the root 
 
 `zig build test-bin` installs the binary of the unit tests as `zig-out/bin/ztcl-unit`. With no argument it runs each test. `--shard=K/N` runs shard K of N.
 
+### Tests in Tcl
+
+A test that runs a script and compares its result or its error is a case in a file of `tests/unit/`. The test host `ztcl-tcl-tests` (`src/testhost.zig`) runs these files on a thread for each core, and `zig build test` runs it. The host reads the files at run time, so a change of a case needs no build: `zig build test-bin` installs the host, and `zig-out/bin/ztcl-tcl-tests tests/unit/lists.tcl` runs one file. `tools/unit-tclsh.tcl` runs the same cases in tclsh 8.6. [Tests in Tcl](tests-in-tcl.md) has the format of a case, the tests that moved from Zig, and the plan for the Zig tests that stay.
+
+Write a new test of a script as a case in `tests/unit/`. Write a test in Zig when it checks the API of an embedder, a limit or the memory, the JIT, or code with no interpreter.
+
 ## The Tcl suite
 
 The test files of the Tcl source measure compatibility. The repository has no copy of them. `tools/fetch-tcl.tcl` downloads a release into the ignored folder `.tcl-src/`.

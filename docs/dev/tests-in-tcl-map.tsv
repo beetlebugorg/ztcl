@@ -1,0 +1,111 @@
+zig_file	zig_test	tcl_file	cases
+src/tests.zig	the parser: words, quotes, and braces	tests/unit/parser.tcl	22
+src/tests.zig	the parser: substitutions	tests/unit/parser.tcl	22
+src/tests.zig	the parser: expansion and comments	tests/unit/parser.tcl	11
+src/tests.zig	a literal word with the text of a double keeps its string	tests/unit/parser.tcl	2
+src/tests.zig	a variable reference has a limit of 200 nested array indexes	tests/unit/parser.tcl	5
+src/tests.zig	expr: integers and doubles	tests/unit/expr.tcl	69
+src/tests.zig	expr: math functions	tests/unit/expr.tcl	28
+src/tests.zig	big integers follow the overflow of Tcl	tests/unit/expr.tcl	17
+src/tests.zig	the modulo of the smallest integer does not overflow	tests/unit/expr.tcl	1
+src/tests.zig	lists	tests/unit/lists.tcl	57
+src/tests.zig	eval of a list value runs its words	tests/unit/lists.tcl	6
+src/tests.zig	the list instructions read a tensor by its string form	tests/unit/lists.tcl	1
+src/tests.zig	lindex checks each index after an index out of the list, as tclsh does	tests/unit/lists.tcl	5
+src/tests.zig	lset in a proc does not change the list of the caller	tests/unit/lists.tcl	4
+src/tests.zig	lassign in a proc	tests/unit/lists.tcl	10
+src/tests.zig	lassign, foreach, and lmap keep their names when the list word compiles a loop of its own	tests/unit/lists.tcl	9
+src/tests.zig	lset in a proc	tests/unit/lists.tcl	11
+src/tests.zig	the string form of a list of 200,000 nested lists	tests/unit/lists.tcl	6
+src/tests.zig	set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)	tests/unit/lists.tcl	19
+src/tests.zig	a list read of text keeps the text as the string form of the list (#284)	tests/unit/lists.tcl	16
+src/tests.zig	dict	tests/unit/dict.tcl	21
+src/tests.zig	dict keys: integers and strings together	tests/unit/dict.tcl	3
+src/tests.zig	a large dict keeps the order and the value semantics	tests/unit/dict.tcl	9
+src/tests.zig	dict set and dict unset take a key path of 100,000 keys	tests/unit/dict.tcl	8
+src/tests.zig	strings and format	tests/unit/strings.tcl	70
+src/tests.zig	regexp, regsub, and the -regexp options	tests/unit/strings.tcl	71
+src/tests.zig	a glob match has a bounded time	tests/unit/strings.tcl	9
+src/tests.zig	string commands count characters	tests/unit/strings.tcl	12
+src/tests.zig	the count cache of long strings stays true	tests/unit/strings.tcl	3
+src/tests.zig	scan	tests/unit/strings.tcl	28
+src/tests.zig	the word commands read tcl_wordchars and tcl_nonwordchars, as tclsh (ztcl#979)	tests/unit/strings.tcl	1
+src/tests.zig	lset, lsort options, and binary	tests/unit/binary.tcl	22
+src/tests.zig	byte arrays: the string form, the compares, and the string commands	tests/unit/binary.tcl	22
+src/tests.zig	binary scan takes a count past the end of the value	tests/unit/binary.tcl	6
+src/tests.zig	more dict subcommands and binary encode	tests/unit/binary.tcl	24
+src/tests.zig	binary format writes at a cursor that X and @ move back	tests/unit/binary.tcl	6
+src/tests.zig	binary encode and decode base64	tests/unit/binary.tcl	18
+src/tests.zig	binary takes a unique prefix of a subcommand	tests/unit/binary.tcl	6
+src/tests.zig	namespaces	tests/unit/namespaces.tcl	64
+src/tests.zig	info default and info args in a namespace	tests/unit/namespaces.tcl	2
+src/tests.zig	recursion through subst, an ensemble, and unknown stays bounded	tests/unit/namespaces.tcl	3
+src/tests.zig	an ensemble with no map finds an exact subcommand with one lookup	tests/unit/namespaces.tcl	2
+src/tests.zig	ensembles: a wrong # args of the target has the words of the call	tests/unit/namespaces.tcl	6
+src/tests.zig	ensembles: the target runs in the namespace of the caller	tests/unit/namespaces.tcl	2
+src/tests.zig	ensembles: the unknown handler gets the full name of the ensemble	tests/unit/namespaces.tcl	2
+src/tests.zig	TclOO: classes, methods, next, mixins, and destructors	tests/unit/oo.tcl	7
+src/tests.zig	TclOO: the caches of a call see each change	tests/unit/oo.tcl	6
+src/tests.zig	oo::define mixin refuses a class that has the class as an ancestor	tests/unit/oo.tcl	6
+src/tests.zig	the end of an object removes its two commands, also after a rename	tests/unit/oo.tcl	1
+src/tests.zig	the bytecode: a changed core command takes the general path	tests/unit/bytecode.tcl	5
+src/tests.zig	the bytecode: loops and return codes	tests/unit/bytecode.tcl	7
+src/tests.zig	the bytecode: slots and other frames	tests/unit/bytecode.tcl	8
+src/tests.zig	the bytecode: a dict in place stays a value	tests/unit/bytecode.tcl	5
+src/tests.zig	the bytecode: append	tests/unit/bytecode.tcl	4
+src/tests.zig	the bytecode: foreach and lmap with two or more lists	tests/unit/bytecode.tcl	19
+src/tests.zig	the bytecode: an error in a compiled foreach, lmap, or dict for of a script outside a proc body has the lines of tclsh	tests/unit/bytecode.tcl	6
+src/tests.zig	the bytecode: lindex with several indexes	tests/unit/bytecode.tcl	9
+src/tests.zig	the bytecode: lset with several indexes	tests/unit/bytecode.tcl	8
+src/tests.zig	the inline list and string reads keep the command semantics	tests/unit/bytecode.tcl	8
+src/tests.zig	switch in a proc: the forms that compile	tests/unit/bytecode.tcl	9
+src/tests.zig	switch: the guard and the cases of the general path	tests/unit/bytecode.tcl	9
+src/tests.zig	a forged tail code runs no tail call	tests/unit/bytecode.tcl	2
+src/tests.zig	coroutines and tail calls	tests/unit/coro.tcl	18
+src/tests.zig	control flow	tests/unit/control.tcl	20
+src/tests.zig	procedures and frames	tests/unit/procs.tcl	23
+src/tests.zig	return codes	tests/unit/procs.tcl	16
+src/tests.zig	variables	tests/unit/procs.tcl	20
+src/tests.zig	try, throw, and the error code	tests/unit/procs.tcl	16
+src/tests.zig	return codes above 4	tests/unit/procs.tcl	4
+src/tests.zig	a script that runs itself is an error and no crash	tests/unit/procs.tcl	13
+src/tests.zig	traces, upvar to an element, and tcl_precision	tests/unit/procs.tcl	5
+src/tests.zig	messages of Tcl 8.6.16 from the suite	tests/unit/procs.tcl	30
+src/tests.zig	ztcl::probe add -line refuses a line above 32 bits	tests/unit/procs.tcl	1
+src/tests.zig	the file procs of 9.1 give an error of open with no capability	tests/unit/procs.tcl	3
+src/tests.zig	trace: an unset of an array runs its own traces, then each traced element in the order of its traces (#244)	tests/unit/procs.tcl	1
+src/tcl9_tests.zig	the release sets the version and the patch level	tests/unit/tcl9.tcl	12
+src/tcl9_tests.zig	a child interpreter follows the release of its parent	tests/unit/tcl9.tcl	12
+src/tcl9_tests.zig	subcommands of Tcl 9.1	tests/unit/tcl9.tcl	36
+src/tcl9_tests.zig	variable names in namespace eval	tests/unit/tcl9.tcl	10
+src/tcl9_tests.zig	numbers with a leading zero	tests/unit/tcl9.tcl	12
+src/tcl9_tests.zig	tcl_precision is absent in Tcl 9.1	tests/unit/tcl9.tcl	4
+src/tcl9_tests.zig	the forms of Unicode with no table (ztcl#1640)	tests/unit/tcl9.tcl	22
+src/tcl9_tests.zig	the fail index of convertto is a byte of the text (ztcl#1640)	tests/unit/tcl9.tcl	4
+src/tcl9_tests.zig	encoding profiles of Tcl 9.1	tests/unit/tcl9.tcl	20
+src/tcl9_tests.zig	switch -integer of Tcl 9.1	tests/unit/tcl9.tcl	20
+src/tcl9_tests.zig	the math functions and commands of Tcl 9.1	tests/unit/tcl9.tcl	28
+src/tcl9_tests.zig	the string order operators and the comments of expr in Tcl 9.1	tests/unit/tcl9.tcl	14
+src/tcl9_tests.zig	the number forms 0d10 and 1_000 of Tcl 9.1	tests/unit/tcl9.tcl	14
+src/tcl9_tests.zig	lsearch -subindices -inline gives the whole element in 8.6 with no -all	tests/unit/tcl9.tcl	8
+src/tcl9_tests.zig	lset: an index past the end in each release, and an add at each level	tests/unit/tcl9.tcl	14
+src/tcl9_tests.zig	string last and a bad regular expression: the messages of each release	tests/unit/tcl9.tcl	10
+src/tcl9_tests.zig	dict map, dict incr, and string map -nocase as in Tcl	tests/unit/tcl9.tcl	30
+src/tcl9_tests.zig	the messages of an operand of the wrong type name the value and the side in 9.1	tests/unit/tcl9.tcl	12
+src/tcl9_tests.zig	file pathtype of a path with a leading ~: Tcl 8.6 expands it, Tcl 9.1 does not	tests/unit/tcl9.tcl	2
+src/tcl9_tests.zig	the -errorcode of variable reads, lrepeat, lsearch, lsort, foreach, lmap, array, and encoding	tests/unit/tcl9.tcl	38
+src/tcl9_tests.zig	a number error says a list for a list of more than one element in Tcl 9	tests/unit/tcl9.tcl	10
+src/tcl9_tests.zig	namespace which -variable falls back to the global variable only in Tcl 8.6	tests/unit/tcl9.tcl	2
+src/tcl9_tests.zig	lseq in Tcl 9.1	tests/unit/tcl9.tcl	34
+src/tcl9_tests.zig	list commands of Tcl 9.1	tests/unit/tcl9.tcl	24
+src/tcl9_tests.zig	lsearch -stride of Tcl 9.1	tests/unit/tcl9.tcl	20
+src/tcl9_tests.zig	info cmdtype gives the kind of a command in Tcl 9	tests/unit/tcl9.tcl	16
+src/tcl9_tests.zig	lsort accepts a unique prefix of an option, as in Tcl	tests/unit/tcl9.tcl	16
+src/tests.zig	the opt package of the Tcl library	tests/unit/caps.tcl	1
+src/tests.zig	the safe package of the Tcl library	tests/unit/caps.tcl	1
+src/tests.zig	package provides Tcl at the patch level	tests/unit/caps.tcl	1
+src/tests.zig	a child that deletes itself through an alias stays safe	tests/unit/caps.tcl	2
+src/tests.zig	fileevent names an event by a unique prefix, as in Tcl	tests/unit/caps.tcl	1
+src/tests.zig	channels: line buffering writes a line that ends in cr, and keeps a part line after a full buffer (#244)	tests/unit/caps.tcl	1
+src/tests.zig	channels: a transform calls limit?, clear on a write, and drain and flush at a close (#244)	tests/unit/caps.tcl	1
+src/tests.zig	package: vsatisfies pads a stable bound with a0, prefer stays latest, and a:::b names a::b (#244)	tests/unit/caps.tcl	1

@@ -6,7 +6,7 @@
 # The cases are plain Tcl. A case with the option -ztcl shows a behavior
 # of ztcl only: tclsh must give another result, and the tool counts it
 # as "ztcl only". A case that tclsh cannot run is skipped: an option
-# -tcl 9.1 in tclsh 8.6, -needs, or -notclsh. Each case runs in a new child
+# -tcl 9.1 in tclsh 8.6, -needs module:NAME, or -notclsh. Each case runs in a new child
 # interpreter, or in the child of the case before with -interp same, as
 # in src/testhost.zig. A child has a time limit of 10 seconds. The tool
 # ignores -limit and -allow: tclsh has no compute units, and its child
@@ -59,7 +59,8 @@ proc test {name script args} {
             -setup { set setup $v }
             -interp { set same 1 }
             -tcl { if {$v ne [info tclversion]} { report skip $name ""; return } }
-            -needs - -notclsh { report skip $name ""; return }
+            -needs { if {$v ne "coro"} { report skip $name ""; return } }
+            -notclsh { report skip $name ""; return }
             -ztcl { set ztcl 1 }
             -errorcode { set code $v }
             -limit - -allow {}
