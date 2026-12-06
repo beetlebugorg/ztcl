@@ -287,7 +287,8 @@ jobs:
           fi
           v="${TAG#v}"
           git clone --depth 1 "https://x-access-token:$TAP_TOKEN@github.com/$OWNER/homebrew-tap" "$RUNNER_TEMP/tap"
-          sh packaging/homebrew/tap.sh "$v" dist "$RUNNER_TEMP/tap"
+          command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+          tclsh packaging/homebrew/tap.tcl "$v" dist "$RUNNER_TEMP/tap"
           cd "$RUNNER_TEMP/tap"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -321,7 +322,8 @@ jobs:
           fi
           v="${TAG#v}"
           git clone --depth 1 "https://x-access-token:$BUCKET_TOKEN@github.com/$OWNER/scoop-bucket" "$RUNNER_TEMP/bucket"
-          sh packaging/scoop/bucket.sh "$v" dist "$RUNNER_TEMP/bucket"
+          command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+          tclsh packaging/scoop/bucket.tcl "$v" dist "$RUNNER_TEMP/bucket"
           cd "$RUNNER_TEMP/bucket"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -347,7 +349,8 @@ jobs:
       - name: Write the manifests
         run: |
           set -eu
-          sh packaging/winget/manifests.sh "${TAG#v}" dist winget
+          command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+          tclsh packaging/winget/manifests.tcl "${TAG#v}" dist winget
           echo "::warning::The winget manifests are in the artifact winget-manifests: send them to microsoft/winget-pkgs by hand"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -1,4 +1,4 @@
-# The results of bench/compare/run.py. One row for each task and language.
+# The results of bench/compare/run.tcl. One row for each task and language.
 # date	2026-11-29 16:47 EST
 # cpu	Intel(R) Core(TM) i7-6700K CPU @ 4.00GHz, 8 logical CPUs
 # os	Linux 7.3.6-xps8910

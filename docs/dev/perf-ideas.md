@@ -9,15 +9,16 @@ This page ranks 12 changes that make ztcl faster. Each one has a measure, a caus
 - Date: 2026-11-26. Commit: `cb80459`. Machine: Intel Core i7-6700K, x86-64 Linux. Zig 0.17.0. `tclsh` is 8.6.16.
 - Build: `zig build -Doptimize=ReleaseFast`.
 - The scripts are in [`bench/ideas/`](../../bench/ideas). The output of each script is equal in ztcl and in `tclsh`.
-- Instruction counts are `perf stat -e instructions:u` of the whole process, in millions. `bench/ideas/count.sh` prints the count for the interpreter, for `--jit --jit-tier2`, and for `tclsh`. Instruction counts do not change with the load of the machine.
+- Instruction counts are `perf stat -e instructions:u` of the whole process, in millions. `bench/ideas/count.tcl` prints the count for the interpreter, for `--jit --jit-tier2`, and for `tclsh`. Instruction counts do not change with the load of the machine.
 - Wall times are from `clock microseconds` around one call, one run. Seven other jobs shared the machine, so a wall time can be wrong by 50 %. A decision uses a wall time only when the ratio is above 3.
 - Profiles are `perf record -e instructions:u` or `-e cycles:u` and `perf report --no-children`.
 - User time, system time, page faults, and the largest resident size are from `getrusage` of the child process.
 
 ```sh
-bench/ideas/count.sh bench/ideas/pq.tcl          # one script
-bench/ideas/count.sh -p m_dictlit                # one proc of micro.tcl
-bench/ideas/count.sh -c 'dict get $d b'          # 1,000,000 passes of one command
+C="zig-out/bin/ztcl --allow file,channels,exec,clock --tclsh bench/ideas/count.tcl"
+$C bench/ideas/pq.tcl          # one script
+$C -p m_dictlit                # one proc of micro.tcl
+$C -c 'dict get $d b'          # 1,000,000 passes of one command
 zig-out/bin/ztcl --allow clock bench/ideas/inplace.tcl
 ```
 

@@ -1,5 +1,5 @@
 {
-    "##": "The ztcl manifest. packaging/scoop/bucket.sh in the ztcl repository writes this file for each release.",
+    "##": "The ztcl manifest. packaging/scoop/bucket.tcl in the ztcl repository writes this file for each release.",
     "version": "@VERSION@",
     "description": "Experimental sandboxed Tcl interpreter written in Zig",
     "homepage": "https://github.com/beetlebugorg/ztcl",
