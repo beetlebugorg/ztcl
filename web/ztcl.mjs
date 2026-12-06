@@ -161,6 +161,269 @@ function commandProxy(run, prefix = []) {
   });
 }
 
+/// The host of the command `dom` of src/wasmdom.zig: the table of
+/// handles, the checks of each call, and the listeners of `dom on` with
+/// the queue of their events. Interp makes one for `allow: ["dom"]`. A
+/// page that runs another module that links ztcl, such as ztk.wasm,
+/// makes one too and gives `call` as the import `ztcl_host.dom`. Options:
+/// exports (the exports of the instance: `memory` and the global
+/// `ztcl_dom_reply`), alloc (a function that gives memory of the module
+/// for n bytes, which the module frees), root (the element of handle 0),
+/// html (true for the grant "dom-html"), and kick (a function that the
+/// host calls after an event goes into the queue).
+export class DomHost {
+  constructor({ exports, alloc, root, html = false, kick = () => {} }) {
+    this.x = exports;
+    this.alloc = alloc;
+    this.root = root;
+    this.html = html;
+    this._kick = kick;
+    this._handles = new Map();
+    this._ids = new Map();
+    this._nextHandle = 1;
+    // The elements of `dom create`. A tree of them that is not in the
+    // document yet is in scope, so a script can build it before
+    // `dom append`.
+    this._made = new WeakSet();
+    // The scripts of `dom on` by "handle:event", and the events that
+    // wait for take().
+    this._listeners = new Map();
+    this._queue = [];
+  }
+
+  /// Gives the events of the queue, { script, vals } each, in the order
+  /// of the page, and empties the queue. The page runs each script with
+  /// `ztcl_dom_event`, or with the export of its module that calls
+  /// `wasmdom.runPacked`, and `vals` joined by zero bytes.
+  take() {
+    const q = this._queue;
+    if (q.length) this._queue = [];
+    return q;
+  }
+
+  /// Removes each listener of `dom on`.
+  close() {
+    for (const l of this._listeners.values()) l.el.removeEventListener(l.type, l.fn);
+    this._listeners.clear();
+    this._queue = [];
+  }
+
+  _text(ptr, len) {
+    if (!len) return "";
+    return decoder.decode(new Uint8Array(this.x.memory.buffer, ptr >>> 0, len));
+  }
+
+  /// The import `ztcl_host.dom`. A handle is an index in a table, and 0
+  /// is the root. Each element must be the root or below it. The reply
+  /// text goes into the memory of the module.
+  call(op, h, a, aLen, b, bLen) {
+    const root = this.root;
+    const reply = (text) => {
+      const bytes = encoder.encode(text);
+      if (!bytes.length) return;
+      const p = this.alloc(bytes.length);
+      new Uint8Array(this.x.memory.buffer, p, bytes.length).set(bytes);
+      const slot = new Uint32Array(this.x.memory.buffer, this.x.ztcl_dom_reply.value, 2);
+      slot[0] = p;
+      slot[1] = bytes.length;
+    };
+    const fail = (msg) => {
+      reply(msg);
+      return -1;
+    };
+    // An element is in scope when it is the root or below it, or when
+    // the top of its tree is an element of `dom create` that is not in
+    // the document.
+    const inScope = (e) => {
+      if (e === root || root.contains(e)) return true;
+      let top = e;
+      while (top.parentNode) top = top.parentNode;
+      return this._made.has(top) && !top.isConnected;
+    };
+    let el = root;
+    if (h !== 0) {
+      el = this._handles.get(h);
+      if (!el || !inScope(el)) return fail(`invalid DOM handle "dom${h}"`);
+    }
+    const handle = (e) => {
+      let id = this._ids.get(e);
+      if (!id) {
+        id = this._nextHandle++;
+        this._handles.set(id, e);
+        this._ids.set(e, id);
+      }
+      return id;
+    };
+    const sa = this._text(a, aLen);
+    const sb = this._text(b, bLen);
+    // The window of the root, for go, location, and scroll.
+    const win = () => root.ownerDocument?.defaultView ?? globalThis;
+    // No command runs JavaScript: no element that loads or runs code,
+    // no event attribute, and no `javascript:` URL.
+    const badTags = ["script", "iframe", "frame", "frameset", "object", "embed", "base", "link", "meta", "template"];
+    const badAttr = (n, v) => {
+      n = n.toLowerCase();
+      if (n.startsWith("on") || n === "srcdoc" || n === "is") return true;
+      const url = String(v).replace(/[\s\x00-\x1f]/g, "").toLowerCase();
+      return url.startsWith("javascript:") || url.startsWith("vbscript:");
+    };
+    try {
+      switch (op) {
+        case 1: {
+          const e = el.querySelector(sa);
+          return e ? handle(e) : 0;
+        }
+        case 2:
+          reply(Array.from(el.querySelectorAll(sa), (e) => handle(e)).join(" "));
+          return 0;
+        case 3:
+          reply(el.textContent ?? "");
+          return 0;
+        case 4:
+          el.textContent = sa;
+          return 0;
+        case 5:
+          reply(el.getAttribute(sa) ?? "");
+          return 0;
+        case 6:
+          if (badAttr(sa, sb)) return fail(`dom attr: the attribute "${sa}" can run code`);
+          el.setAttribute(sa, sb);
+          return 0;
+        case 7: // class: `sa` is add, remove, toggle, or has.
+          if (sa === "add") el.classList.add(sb);
+          else if (sa === "remove") el.classList.remove(sb);
+          else if (sa === "toggle") return el.classList.toggle(sb) ? 1 : 0;
+          else return el.classList.contains(sb) ? 1 : 0;
+          return 0;
+        case 8:
+          reply(el.style.getPropertyValue(sa));
+          return 0;
+        case 9:
+          el.style.setProperty(sa, sb);
+          return 0;
+        case 10:
+          reply(String(el.type === "checkbox" || el.type === "radio" ? (el.checked ? 1 : 0) : (el.value ?? "")));
+          return 0;
+        case 11:
+          if (el.type === "checkbox" || el.type === "radio") el.checked = sa !== "" && sa !== "0";
+          else el.value = sa;
+          return 0;
+        case 12:
+          el.focus();
+          return 0;
+        case 13: {
+          const tag = sa.toLowerCase();
+          if (!/^[a-z][a-z0-9-]*$/.test(tag) || badTags.includes(tag)) return fail(`dom create: the element "${sa}" is not allowed`);
+          const e = (root.ownerDocument ?? document).createElement(tag);
+          this._made.add(e);
+          return handle(e);
+        }
+        case 14: {
+          // append: `b` is the handle of the child as text.
+          const kid = this._handles.get(Number(sb));
+          if (!kid || !inScope(kid)) return fail(`invalid DOM handle "dom${sb}"`);
+          if (kid === root || kid.contains(el)) return fail("dom append: an element cannot go below itself");
+          el.appendChild(kid);
+          return 0;
+        }
+        case 15:
+          if (el === root) return fail("dom remove: the root stays");
+          // The tree of the element leaves the scope with it.
+          el.remove();
+          for (const [k, l] of this._listeners) {
+            if (l.el !== el) continue;
+            el.removeEventListener(l.type, l.fn);
+            this._listeners.delete(k);
+          }
+          this._made.delete(el);
+          this._handles.delete(h);
+          this._ids.delete(el);
+          return 0;
+        case 16:
+          reply(el.innerHTML);
+          return 0;
+        case 17:
+          if (!this.html) return fail('dom html: setting HTML needs the grant "dom-html"');
+          el.innerHTML = sa;
+          return 0;
+        case 18: {
+          // on: `sa` is the event type and `sb` the script.
+          if (!/^[a-z][a-z0-9_-]*$/.test(sa)) return fail(`dom on: bad event "${sa}"`);
+          const key = `${h}:${sa}`;
+          const old = this._listeners.get(key);
+          if (old) el.removeEventListener(sa, old.fn);
+          const fn = (ev) => {
+            // An element that left the scope runs no script.
+            if (!inScope(el)) return;
+            // The keys of `-prevent`: the script runs later from the
+            // queue, so the listener stops the default action now.
+            // A key that the reader types in a text field below the
+            // element stays in the field.
+            const l = this._listeners.get(key);
+            const typed = ev.target !== el && isField(ev.target);
+            if (l?.prevent && !typed && l.prevent.some((k) => keyMatch(k, ev))) ev.preventDefault?.();
+            const t = ev.target;
+            const value = t && (t.type === "checkbox" || t.type === "radio") ? (t.checked ? "1" : "0") : String(t?.value ?? "");
+            const target = t && t.nodeType === 1 && inScope(t) ? `dom${handle(t)}` : "";
+            const num = (n) => (typeof n === "number" ? String(n) : "");
+            this._queue.push({ script: sb, vals: [num(ev.clientX), num(ev.clientY), String(ev.key ?? ""), value, target, mods(ev).join(" ")] });
+            this._kick();
+          };
+          el.addEventListener(sa, fn);
+          this._listeners.set(key, { el, type: sa, fn });
+          return 0;
+        }
+        case 19: {
+          const key = `${h}:${sa}`;
+          const old = this._listeners.get(key);
+          if (old) el.removeEventListener(sa, old.fn);
+          this._listeners.delete(key);
+          return 0;
+        }
+        case 20: {
+          // prevent: `sa` is the event type and `sb` the list of keys,
+          // each as `Ctrl+Shift+k`. Tcl checked that `sb` is a list.
+          const l = this._listeners.get(`${h}:${sa}`);
+          if (!l) return fail(`dom on: no script for "${sa}"`);
+          l.prevent = sb.split(/\s+/).filter(Boolean).map(parseKey);
+          return 0;
+        }
+        case 21: {
+          // go: a URL of the same origin as the page, http or https.
+          const loc = win().location;
+          if (!loc) return fail("dom go: the page has no location");
+          let u;
+          try { u = new URL(sa, loc.href); } catch { return fail(`dom go: bad URL "${sa}"`); }
+          if (u.origin !== new URL(loc.href).origin || !/^https?:$/.test(u.protocol)) return fail(`dom go: the URL "${sa}" is not of the origin of the page`);
+          loc.assign(u.href);
+          return 0;
+        }
+        case 22:
+          reply(String(win().location?.href ?? ""));
+          return 0;
+        case 23:
+          el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+          return 0;
+        case 24: {
+          // scroll by: pixels, or a percent of the size of the window.
+          const w = win();
+          const px = (v, size) => (v.endsWith("%") ? (Number(v.slice(0, -1)) * size) / 100 : Number(v));
+          w.scrollBy?.(px(sa, w.innerWidth ?? 0), px(sb, w.innerHeight ?? 0));
+          return 0;
+        }
+        case 25: {
+          const w = win();
+          w.scrollTo?.(0, sa === "top" ? 0 : (w.document?.documentElement?.scrollHeight ?? 0));
+          return 0;
+        }
+      }
+      return fail(`dom: unknown operation ${op}`);
+    } catch (e) {
+      return fail(String(e.message || e));
+    }
+  }
+}
+
 export class Interp {
   /// Makes an interpreter in a new instance of `module`. `module` is a
   /// source as for compile(), and it can be left out.
@@ -189,7 +452,7 @@ export class Interp {
     if (WebAssembly.Module.imports(mod).some((i) => i.module === "ztcl_host")) {
       imports.ztcl_host = {
         output: (ptr, len) => self._live(ptr, len),
-        dom: (op, h, a, aLen, b, bLen) => self._dom(op, h, a, aLen, b, bLen),
+        dom: (op, h, a, aLen, b, bLen) => self._domHost.call(op, h, a, aLen, b, bLen),
         web: (op, h, a, aLen, b, bLen) => self._web.call(op, h, a, aLen, b, bLen),
         now_ms: () => self._now(),
         zone: (ptr, len) => self._zone(ptr, len),
@@ -259,21 +522,11 @@ export class Interp {
     }
     if (allow.includes("dom")) {
       if (!this.x.ztcl_dom_allow) throw new Error("dom: this module has no DOM access (use ztcl-host.wasm)");
-      this._domRoot = domRoot ?? globalThis.document?.body;
-      if (!this._domRoot) throw new Error("dom: no domRoot and no document.body");
-      this._handles = new Map();
-      this._ids = new Map();
-      this._nextHandle = 1;
-      // The elements of `dom create`. A tree of them that is not in the
-      // document yet is in scope, so a script can build it before
-      // `dom append`.
-      this._made = new WeakSet();
-      this._domHtml = allow.includes("dom-html");
-      // The scripts of `dom on` by "handle:event", and the events that
-      // wait for runEvents. Each script has its own compute limit.
-      this._listeners = new Map();
-      this._domQueue = [];
+      const root = domRoot ?? globalThis.document?.body;
+      if (!root) throw new Error("dom: no domRoot and no document.body");
+      // Each script of `dom on` has its own compute limit.
       this.domComputeLimit = domComputeLimit;
+      this._domHost = new DomHost({ exports: this.x, alloc: (n) => this.x.ztcl_alloc(n), root, html: allow.includes("dom-html"), kick: () => this._kick() });
       allow = allow.filter((c) => c !== "dom-html");
       if (this.x.ztcl_dom_allow(this.h) !== 0) throw new Error("ztcl_dom_allow: out of memory");
       allow = allow.filter((c) => c !== "dom");
@@ -425,7 +678,7 @@ export class Interp {
   /// output }. A timer of setTimeout calls it for each due event, so a
   /// page calls it only to run the events at a time of its own.
   runEvents(now = this._now()) {
-    if (!this._events && !this._listeners && !this._web) throw new Error('runEvents: no allow: ["event"], ["dom"], or a group of "web:"');
+    if (!this._events && !this._domHost && !this._web) throw new Error('runEvents: no allow: ["event"], ["dom"], or a group of "web:"');
     const r = { ok: true, result: "", output: "" };
     const add = (one) => {
       if (!one.ok && r.ok) [r.ok, r.result] = [false, one.result];
@@ -433,9 +686,7 @@ export class Interp {
       r.output += one.output;
     };
     // The DOM events of `dom on`, in the order of the page.
-    const queue = this._domQueue ?? [];
-    if (queue.length) this._domQueue = [];
-    for (const ev of queue) add(this._domEvent(ev));
+    for (const ev of this._domHost?.take() ?? []) add(this._domEvent(ev));
     // The results of the promises of `web::call -command` and the events
     // of `web::on`, in their order.
     for (const ev of this._web?.take() ?? []) add(this._webEvent(ev));
@@ -599,216 +850,6 @@ export class Interp {
     slot[0] = p;
     slot[1] = bytes.length;
     return 0;
-  }
-
-  // The import `ztcl_host.dom` (src/wasmdom.zig). A handle is an index
-  // in a table, and 0 is the root. Each element must be the root or below
-  // it. The reply text goes into the memory of the module.
-  _dom(op, h, a, aLen, b, bLen) {
-    const root = this._domRoot;
-    const reply = (text) => {
-      const bytes = encoder.encode(text);
-      if (!bytes.length) return;
-      const p = this.x.ztcl_alloc(bytes.length);
-      new Uint8Array(this.x.memory.buffer, p, bytes.length).set(bytes);
-      const slot = new Uint32Array(this.x.memory.buffer, this.x.ztcl_dom_reply.value, 2);
-      slot[0] = p;
-      slot[1] = bytes.length;
-    };
-    const fail = (msg) => {
-      reply(msg);
-      return -1;
-    };
-    // An element is in scope when it is the root or below it, or when
-    // the top of its tree is an element of `dom create` that is not in
-    // the document.
-    const inScope = (e) => {
-      if (e === root || root.contains(e)) return true;
-      let top = e;
-      while (top.parentNode) top = top.parentNode;
-      return this._made.has(top) && !top.isConnected;
-    };
-    let el = root;
-    if (h !== 0) {
-      el = this._handles.get(h);
-      if (!el || !inScope(el)) return fail(`invalid DOM handle "dom${h}"`);
-    }
-    const handle = (e) => {
-      let id = this._ids.get(e);
-      if (!id) {
-        id = this._nextHandle++;
-        this._handles.set(id, e);
-        this._ids.set(e, id);
-      }
-      return id;
-    };
-    const sa = this._text(a, aLen);
-    const sb = this._text(b, bLen);
-    // The window of the root, for go, location, and scroll.
-    const win = () => root.ownerDocument?.defaultView ?? globalThis;
-    // No command runs JavaScript: no element that loads or runs code,
-    // no event attribute, and no `javascript:` URL.
-    const badTags = ["script", "iframe", "frame", "frameset", "object", "embed", "base", "link", "meta", "template"];
-    const badAttr = (n, v) => {
-      n = n.toLowerCase();
-      if (n.startsWith("on") || n === "srcdoc" || n === "is") return true;
-      const url = String(v).replace(/[\s\x00-\x1f]/g, "").toLowerCase();
-      return url.startsWith("javascript:") || url.startsWith("vbscript:");
-    };
-    try {
-      switch (op) {
-        case 1: {
-          const e = el.querySelector(sa);
-          return e ? handle(e) : 0;
-        }
-        case 2:
-          reply(Array.from(el.querySelectorAll(sa), (e) => handle(e)).join(" "));
-          return 0;
-        case 3:
-          reply(el.textContent ?? "");
-          return 0;
-        case 4:
-          el.textContent = sa;
-          return 0;
-        case 5:
-          reply(el.getAttribute(sa) ?? "");
-          return 0;
-        case 6:
-          if (badAttr(sa, sb)) return fail(`dom attr: the attribute "${sa}" can run code`);
-          el.setAttribute(sa, sb);
-          return 0;
-        case 7: // class: `sa` is add, remove, toggle, or has.
-          if (sa === "add") el.classList.add(sb);
-          else if (sa === "remove") el.classList.remove(sb);
-          else if (sa === "toggle") return el.classList.toggle(sb) ? 1 : 0;
-          else return el.classList.contains(sb) ? 1 : 0;
-          return 0;
-        case 8:
-          reply(el.style.getPropertyValue(sa));
-          return 0;
-        case 9:
-          el.style.setProperty(sa, sb);
-          return 0;
-        case 10:
-          reply(String(el.type === "checkbox" || el.type === "radio" ? (el.checked ? 1 : 0) : (el.value ?? "")));
-          return 0;
-        case 11:
-          if (el.type === "checkbox" || el.type === "radio") el.checked = sa !== "" && sa !== "0";
-          else el.value = sa;
-          return 0;
-        case 12:
-          el.focus();
-          return 0;
-        case 13: {
-          const tag = sa.toLowerCase();
-          if (!/^[a-z][a-z0-9-]*$/.test(tag) || badTags.includes(tag)) return fail(`dom create: the element "${sa}" is not allowed`);
-          const e = (root.ownerDocument ?? document).createElement(tag);
-          this._made.add(e);
-          return handle(e);
-        }
-        case 14: {
-          // append: `b` is the handle of the child as text.
-          const kid = this._handles.get(Number(sb));
-          if (!kid || !inScope(kid)) return fail(`invalid DOM handle "dom${sb}"`);
-          if (kid === root || kid.contains(el)) return fail("dom append: an element cannot go below itself");
-          el.appendChild(kid);
-          return 0;
-        }
-        case 15:
-          if (el === root) return fail("dom remove: the root stays");
-          // The tree of the element leaves the scope with it.
-          el.remove();
-          for (const [k, l] of this._listeners) {
-            if (l.el !== el) continue;
-            el.removeEventListener(l.type, l.fn);
-            this._listeners.delete(k);
-          }
-          this._made.delete(el);
-          this._handles.delete(h);
-          this._ids.delete(el);
-          return 0;
-        case 16:
-          reply(el.innerHTML);
-          return 0;
-        case 17:
-          if (!this._domHtml) return fail('dom html: setting HTML needs the grant "dom-html"');
-          el.innerHTML = sa;
-          return 0;
-        case 18: {
-          // on: `sa` is the event type and `sb` the script.
-          if (!/^[a-z][a-z0-9_-]*$/.test(sa)) return fail(`dom on: bad event "${sa}"`);
-          const key = `${h}:${sa}`;
-          const old = this._listeners.get(key);
-          if (old) el.removeEventListener(sa, old.fn);
-          const fn = (ev) => {
-            // An element that left the scope runs no script.
-            if (!inScope(el)) return;
-            // The keys of `-prevent`: the script runs later from the
-            // queue, so the listener stops the default action now.
-            // A key that the reader types in a text field below the
-            // element stays in the field.
-            const l = this._listeners.get(key);
-            const typed = ev.target !== el && isField(ev.target);
-            if (l?.prevent && !typed && l.prevent.some((k) => keyMatch(k, ev))) ev.preventDefault?.();
-            const t = ev.target;
-            const value = t && (t.type === "checkbox" || t.type === "radio") ? (t.checked ? "1" : "0") : String(t?.value ?? "");
-            const target = t && t.nodeType === 1 && inScope(t) ? `dom${handle(t)}` : "";
-            const num = (n) => (typeof n === "number" ? String(n) : "");
-            this._domQueue.push({ script: sb, vals: [num(ev.clientX), num(ev.clientY), String(ev.key ?? ""), value, target, mods(ev).join(" ")] });
-            this._kick();
-          };
-          el.addEventListener(sa, fn);
-          this._listeners.set(key, { el, type: sa, fn });
-          return 0;
-        }
-        case 19: {
-          const key = `${h}:${sa}`;
-          const old = this._listeners.get(key);
-          if (old) el.removeEventListener(sa, old.fn);
-          this._listeners.delete(key);
-          return 0;
-        }
-        case 20: {
-          // prevent: `sa` is the event type and `sb` the list of keys,
-          // each as `Ctrl+Shift+k`. Tcl checked that `sb` is a list.
-          const l = this._listeners.get(`${h}:${sa}`);
-          if (!l) return fail(`dom on: no script for "${sa}"`);
-          l.prevent = sb.split(/\s+/).filter(Boolean).map(parseKey);
-          return 0;
-        }
-        case 21: {
-          // go: a URL of the same origin as the page, http or https.
-          const loc = win().location;
-          if (!loc) return fail("dom go: the page has no location");
-          let u;
-          try { u = new URL(sa, loc.href); } catch { return fail(`dom go: bad URL "${sa}"`); }
-          if (u.origin !== new URL(loc.href).origin || !/^https?:$/.test(u.protocol)) return fail(`dom go: the URL "${sa}" is not of the origin of the page`);
-          loc.assign(u.href);
-          return 0;
-        }
-        case 22:
-          reply(String(win().location?.href ?? ""));
-          return 0;
-        case 23:
-          el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-          return 0;
-        case 24: {
-          // scroll by: pixels, or a percent of the size of the window.
-          const w = win();
-          const px = (v, size) => (v.endsWith("%") ? (Number(v.slice(0, -1)) * size) / 100 : Number(v));
-          w.scrollBy?.(px(sa, w.innerWidth ?? 0), px(sb, w.innerHeight ?? 0));
-          return 0;
-        }
-        case 25: {
-          const w = win();
-          w.scrollTo?.(0, sa === "top" ? 0 : (w.document?.documentElement?.scrollHeight ?? 0));
-          return 0;
-        }
-      }
-      return fail(`dom: unknown operation ${op}`);
-    } catch (e) {
-      return fail(String(e.message || e));
-    }
   }
 
   _call(f, limit = this.computeLimit) {
@@ -1009,8 +1050,7 @@ export class Interp {
     this._timer = null;
     if (this._kickTimer) clearTimeout(this._kickTimer);
     this._kickTimer = null;
-    for (const l of this._listeners?.values() ?? []) l.el.removeEventListener(l.type, l.fn);
-    this._listeners?.clear();
+    this._domHost?.close();
     // The interp of each package goes first, so the delete procs of its
     // assoc data run.
     for (const pkg of this._pkgs ?? []) if (pkg.ip) pkg.x.ztcl_cext_interp_free(pkg.ip);

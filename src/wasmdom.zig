@@ -51,6 +51,13 @@
 //! `{ArrowUp Enter Ctrl+k}`, and the host calls `preventDefault` in the
 //! listener for each key of the list.
 //!
+//!
+//! Another module that links ztcl, such as `ztk.wasm`, gets the same
+//! command and queue: `ztcl.wasmdom.allow` adds the command, and
+//! `runPacked` runs the script of one event. Such a module exports
+//! `ztcl_dom_reply` too, and its page gives the import `ztcl_host.dom`
+//! with `DomHost` of `web/ztcl.mjs`.
+//!
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
@@ -131,6 +138,23 @@ pub fn runEvent(it: *Interp, script: []const u8, vals: [subs.len][]const u8) Err
         it.setNs(ns);
     }
     return it.eval(text);
+}
+
+/// Runs the script of one event as `runEvent` does. `packed_vals` has
+/// the values of `subs` with a zero byte between them, as the host
+/// gives them.
+pub fn runPacked(it: *Interp, script: []const u8, packed_vals: []const u8) Error!Value {
+    var vals: [subs.len][]const u8 = @splat("");
+    var parts = std.mem.splitScalar(u8, packed_vals, 0);
+    for (&vals) |*v| v.* = parts.next() orelse "";
+    return runEvent(it, script, vals);
+}
+
+/// Adds the command `dom` to `it`, for the grant "dom" of a host. `gpa`
+/// is the allocator of the module export that the host calls to put a
+/// reply into memory (`ztcl_alloc`, `ztk_alloc`).
+pub fn allow(comptime gpa: std.mem.Allocator, it: *Interp) std.mem.Allocator.Error!void {
+    return Commands(gpa).register(it);
 }
 
 const host = struct {
