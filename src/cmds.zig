@@ -969,8 +969,10 @@ fn codeOf(it: *Interp, v: Value) Error!interp.ReturnCode {
     if (std.meta.stringToEnum(interp.ReturnCode, s)) |c| return c;
     // A code is a 32-bit int, as in Tcl, and reads as signed: -1 and
     // 4294967295 are the same code. Tcl takes each value of 32 bits
-    // with a sign, from -0xFFFFFFFF up, and wraps it.
-    if (v.asInt()) |n| if (n >= -@as(i64, std.math.maxInt(u32)) and n <= std.math.maxInt(u32)) return @fromBackingInt(@as(u32, @truncate(@as(u64, @bitCast(n)))));
+    // with a sign, from -0xFFFFFFFF up, and wraps it. Tcl 9.1 takes
+    // no code below -2147483648.
+    const low: i64 = if (it.tcl9()) std.math.minInt(i32) else -@as(i64, std.math.maxInt(u32));
+    if (v.asInt()) |n| if (n >= low and n <= std.math.maxInt(u32)) return @fromBackingInt(@as(u32, @truncate(@as(u64, @bitCast(n)))));
     return it.fail("bad completion code \"{s}\": must be ok, error, return, break, continue, or an integer", .{s});
 }
 
