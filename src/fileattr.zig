@@ -106,6 +106,21 @@ fn chmodAt(it: *Interp, p: fsroot.Parent, name: []const u8, mode: u32) Error!?sy
     return chmodByFd(it, p, name, mode);
 }
 
+/// Gives the owner read, write, and search on the folder `rel` before a
+/// `file delete -force` reads it, as DoRemoveDirectory of Tcl 8.6
+/// (unix/tclUnixFCmd.c). An error leaves the folder as it was: the
+/// read that follows gives it.
+pub fn openForDelete(it: *Interp, rel: []const u8, mode: u32) Error!void {
+    if (comptime !supported or on_windows) return;
+    if (mode & 0o700 == 0o700) return;
+    const p = switch (try fsroot.parentOf(it, rel)) {
+        .ok => |x| x,
+        .err => return,
+    };
+    defer sys.close(p.fd);
+    _ = try chmodAt(it, p, rel, (mode & 0o7777) | 0o700);
+}
+
 /// The path of `chmodAt` with no `fchmodat2`, on Linux.
 fn chmodByFd(it: *Interp, p: fsroot.Parent, name: []const u8, mode: u32) Error!?sys.Errno {
     const rc = os.openat(p.fd, p.base, .{ .PATH = true, .NOFOLLOW = true, .CLOEXEC = true }, 0);
@@ -164,14 +179,16 @@ pub fn link(it: *Interp, args: []const Value) Error!Value {
     const name = try it.str(args[at]);
     const target = try it.str(args[at + 1]);
     if (comptime !supported and !on_windows) return it.failCode("POSIX EACCES {permission denied}", "could not create new link \"{s}\": links are not available on this platform", .{name});
-    if (!it.fs.host) return it.failCode("POSIX EACCES {permission denied}", "could not create new link \"{s}\": links are not available in the root folder", .{name});
     const a = it.alloc();
-    // The name must not exist, and the target must, as in Tcl.
+    // The name must not exist, and the target must, as in Tcl. The root
+    // folder gives these errors first too: they tell only what a script
+    // there can see.
     if (try exists(it, name)) return it.failCode("POSIX EEXIST {file already exists}", "could not create new link \"{s}\": that path already exists", .{name});
+    if (!try exists(it, dirname(name))) return it.failCode("POSIX ENOENT {no such file or directory}", "could not create new link \"{s}\": no such file or directory", .{name});
     if (!try exists(it, target)) {
-        if (!try exists(it, dirname(name))) return it.failCode("POSIX ENOENT {no such file or directory}", "could not create new link \"{s}\": no such file or directory", .{name});
         return it.failCode("POSIX ENOENT {no such file or directory}", "could not create new link \"{s}\": target \"{s}\" doesn't exist", .{ name, target });
     }
+    if (!it.fs.host) return it.failCode("POSIX EACCES {permission denied}", "could not create new link \"{s}\": links are not available in the root folder", .{name});
     const what = try std.fmt.allocPrint(a, "could not create new link \"{s}\" pointing to \"{s}\": ", .{ name, target });
     if (comptime on_windows) {
         const t = try parent(it, target, what);

@@ -244,6 +244,19 @@ fn deleteTree(it: *Interp, rel: []const u8, force: bool, shown: []const u8) Erro
     if (!fsroot.isDir(st.mode)) return removeName(it, rel, false, fsroot.isLink(st.mode), shown);
     var meter: cmds.Meter = .{};
     try chargeEntry(it, &meter, rel.len);
+    // An empty folder goes with `rmdir` alone, as in Tcl: it needs no
+    // read of the folder, so a folder with no permissions goes too.
+    {
+        const p = switch (try fsroot.parentOf(it, rel)) {
+            .ok => |x| x,
+            .err => |e| return fsroot.posixError(it, e, what),
+        };
+        defer sys.close(p.fd);
+        const e = fsroot.removeAt(p, true) orelse return;
+        if (e != .NOTEMPTY and e != .EXIST) return fsroot.posixError(it, e, what);
+    }
+    if (!force) return it.failCode("POSIX EEXIST {file already exists}", "error deleting \"{s}\": directory not empty", .{shown});
+    try fileattr.openForDelete(it, rel, st.mode);
     const names = try listOrFail(it, rel, what);
     if (names.len > 0 and !force) {
         return it.failCode("POSIX EEXIST {file already exists}", "error deleting \"{s}\": directory not empty", .{shown});
@@ -272,7 +285,9 @@ fn deleteTree(it: *Interp, rel: []const u8, force: bool, shown: []const u8) Erro
             continue;
         }
         if (stack.items.len >= tree_depth_limit) return tooDeep(it, "deleting", shown);
-        try stack.append(a, .{ .rel = child, .names = try listOrFail(it, child, what) });
+        // A folder of the tree that gives no list: the error names it, as in Tcl.
+        const sub_what = try std.fmt.allocPrint(a, "error deleting \"{s}{s}\": ", .{ shown, child[rel.len..] });
+        try stack.append(a, .{ .rel = child, .names = try listOrFail(it, child, sub_what) });
     }
 }
 
@@ -549,6 +564,9 @@ fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
             };
             if (sdir and !fsroot.isDir(d.mode)) return it.fail("can't overwrite file \"{s}\" with directory \"{s}\"", .{ shown, src });
             if (!sdir and fsroot.isDir(d.mode)) return it.fail("can't overwrite directory \"{s}\" with file \"{s}\"", .{ shown, src });
+            // A copy puts no folder over a folder, also with -force and
+            // an empty folder, as tclsh: only a rename does.
+            if (sdir and !is_rename) return it.failCode("POSIX EEXIST {file already exists}", "error {s} \"{s}\" to \"{s}\": file already exists", .{ verb, src, shown });
         };
         // The empty target names no file.
         if (target.len == 0) return it.failCode("POSIX ENOENT {no such file or directory}", "error {s} \"{s}\" to \"\": no such file or directory", .{ verb, src });
@@ -882,15 +900,7 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (eql(s, "channels")) {
         if (args.len > 1) return it.wrongArgs("file channels ?pattern?");
-        const pat: ?[]const u8 = if (args.len == 1) try it.str(args[0]) else null;
-        var out: std.ArrayList(Value) = .empty;
-        for (it.chans.table.keys()) |k| {
-            // A name with a leading zero byte is a channel that no script can name.
-            if (k.len > 0 and k[0] == 0) continue;
-            if (pat) |q| if (!@import("cmds.zig").globMatch(q, k, false)) continue;
-            try out.append(a, .{ .str = k });
-        }
-        return value.wrapList(a, out.items);
+        return @import("chan.zig").channelNames(it, if (args.len == 1) try it.str(args[0]) else null);
     }
     if (try onMount(it, s, args)) |v| return v;
     if (eql(s, "normalize")) {

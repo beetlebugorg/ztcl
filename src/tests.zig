@@ -4912,3 +4912,40 @@ test "file rename and file copy do not put a folder over a file, or a file over 
     ));
     try std.testing.expectEqualStrings("1 {can't overwrite directory \"td2/tf1\" with file \"tf1\"} 1 {can't overwrite file \"td3\" with directory \"td1\"} 1 {error copying \"tf1\" to \"\": no such file or directory} {POSIX ENOENT {no such file or directory}} 1 {error renaming \"\": no such file or directory}", got);
 }
+
+test "file link, file copy, file delete, and ~ in the root folder give the errors of tclsh 8.6 (#244)" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const root = try tmpFolder(&name, "fcmd244");
+    defer removeFolder(root);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try tcl.fsroot.setRoot(&it, root);
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file) | @backingInt(cap.env) | @backingInt(cap.interp));
+    const got = try it.str(try it.eval(
+        \\file mkdir d1/x d2/d1 h/sub e
+        \\close [open f w]
+        \\set r {}
+        \\# The link errors of a name or a target come first.
+        \\lappend r [catch {file link f d1} m] $m [catch {file link l nope} m] $m [catch {file link no/l f} m] $m [catch {file link l f} m] $m
+        \\# A copy puts no folder over a folder.
+        \\lappend r [catch {file copy -force d1 d2} m] $m
+        \\# A folder with no permissions: rmdir alone for an empty one, and -force opens the top.
+        \\file attributes e -permissions 0
+        \\file mkdir p/q
+        \\file attributes p -permissions 0
+        \\lappend r [catch {file delete e}] [file exists e] [catch {file delete -force p}] [file exists p]
+        \\# ~ is $env(HOME), a path of the root; ~ with no HOME is an error.
+        \\set env(HOME) /h
+        \\lappend r [glob -tails -directory ~ *] [file normalize ~/sub]
+        \\unset env(HOME)
+        \\lappend r [catch {file mkdir ~/a} m] $m [file exists ~]
+        \\# A child has the standard channels in file channels, as in chan names.
+        \\interp create c
+        \\lappend r [lsort [c eval {file channels}]]
+    ));
+    try std.testing.expectEqualStrings("1 {could not create new link \"f\": that path already exists} 1 {could not create new link \"l\": target \"nope\" doesn't exist} 1 {could not create new link \"no/l\": no such file or directory} 1 {could not create new link \"l\": links are not available in the root folder} 1 {error copying \"d1\" to \"d2/d1\": file already exists} 0 0 0 0 sub /h/sub 1 {couldn't find HOME environment variable to expand path} 0 {stderr stdin stdout}", got);
+}

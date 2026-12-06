@@ -708,7 +708,7 @@ command file {
         description {
             With TARGET, makes LINK point at TARGET and gives TARGET: a symbolic link with `-symbolic`, a hard link with `-hard`, and else a symbolic link, or a hard link when the system makes no symbolic one. LINK must not exist, and TARGET must. With no TARGET, gives the target of the symbolic link LINK, as `file readlink` does.
 
-            Host mode makes links. The root folder makes none: each open there refuses a symbolic link, so a link has no use there.
+            Host mode makes links. The root folder makes none: each open there refuses a symbolic link, so a link has no use there. It checks LINK and TARGET first, as host mode does, and then refuses the link.
 
             On Windows the links are those of tclsh there. A TARGET that is a folder gets a junction, also with `-symbolic`, and `-hard` is `illegal operation on a directory` (`POSIX EISDIR`). A TARGET that is a file gets a hard link, or a symbolic link with `-symbolic`. Both links hold the absolute path of TARGET. A junction needs no privilege, and a symbolic link needs the privilege to make one or the developer mode of Windows.
         }
@@ -724,7 +724,8 @@ command file {
             summary {The path that the link points at.}
         }
         example {catch {file link -symbolic lnk n.txt}} 1
-        error {file link -symbolic lnk n.txt} {could not create new link "lnk": links are not available in the root folder} {POSIX EACCES {permission denied}}
+        error {file link -symbolic lnk n.txt} {could not create new link "lnk": target "n.txt" doesn't exist} {POSIX ENOENT {no such file or directory}}
+        error {close [open t.txt w]; file link -symbolic lnk t.txt} {could not create new link "lnk": links are not available in the root folder} {POSIX EACCES {permission denied}} -note {In the root folder.}
         error {file link -bogus a b} {bad option "-bogus": must be -symbolic or -hard} {TCL LOOKUP INDEX option -bogus}
         error {file link} {wrong # args: should be "file link ?-linktype? linkname ?target?"} {TCL WRONGARGS}
     }
