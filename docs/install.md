@@ -38,7 +38,7 @@ tar xzf ztcl-1.0.0-beta.10-x86_64-linux-musl.tar.gz
 
 ## Run as tclsh
 
-The program acts as tclsh when its name is `tclsh`, `tclsh9.1`, or `tclsh8.6`. Make a link with that name:
+The program acts as tclsh when its name is `tclsh`, `tclsh9.1`, or `tclsh8.6`, or a name that Tcl gives tclsh on Windows: `tclsh91`, `tclsh86t`, or `tclsh86`, with `.exe`. Make a link with that name:
 
 ```sh
 ln -s "$(command -v ztcl)" ~/bin/tclsh8.6
@@ -47,8 +47,8 @@ tclsh8.6 script.tcl arg1 arg2
 
 | Name | Tcl level |
 |---|---|
-| `tclsh`, `tclsh9.1` | 9.1 |
-| `tclsh8.6` | 8.6.16 |
+| `tclsh`, `tclsh9.1`, `tclsh91` | 9.1 |
+| `tclsh8.6`, `tclsh86t`, `tclsh86` | 8.6.16 |
 
 A name of tclsh gets the arguments of tclsh: a script file and its arguments, the commands of stdin, or the shell on a terminal. It turns on the capabilities `file`, channels, `exec`, `socket` to each address, `clock`, `env`, `package`, `interp`, and the event loop, with the files of the host. The array `env` has the environment, and each program of `exec` gets the array as it is at the time of the `exec`, as in tclsh. `tcl_platform` has the values of the host, such as `Linux` for `os`; with the name `ztcl`, it has the same fixed values on each system.
 
