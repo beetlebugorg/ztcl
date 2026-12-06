@@ -22,8 +22,8 @@ A call from compiled code to a compiled proc skips the general parts of the call
 CAP zig build test
 CAP tools/jit-diff.sh && CAP tools/jit-diff.sh --stress
 CAP tools/suite.sh -j -a -r zig-out/bin/ztcl-suite      # pass 37383, each file equal
-CAP tools/jit-perf.sh --check jit
-CAP tools/kostya.sh --jit
+CAP tools/jit-perf.tcl --check jit
+CAP tools/kostya.tcl --jit
 CAP zig build jit-fuzz -- --count 500000
 ```
 

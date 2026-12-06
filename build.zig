@@ -1099,7 +1099,7 @@ fn addWasmForm(b: *std.Build, name: []const u8, threads: WebThreads, gc_precise:
     // a shared memory, so the build with shared threads has no `ztcl::vt`.
     var mods_on = on;
     if (threads == .shared) mods_on[moduleIndex("vt")] = false;
-    // ztcl.wasm has a size limit (tools/size-report.sh), so `ztcl::probe`
+    // ztcl.wasm has a size limit (tools/size-report.tcl), so `ztcl::probe`
     // is only in the shell build of the site, which has the live examples.
     if (!shell) mods_on[moduleIndex("probe")] = false;
     if (!shell) mods_on[moduleIndex("disasm")] = false;

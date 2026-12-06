@@ -94,7 +94,7 @@ The reviewer runs the acceptance commands of the task again, under the memory ca
 - [ ] `tools/jit-diff.sh` passes, also with `--stress`.
 - [ ] The fuzzers ran for the count of the task, and each found program is in `tests/jit/found/`.
 - [ ] The planted bug test of the fuzzer still finds its bug.
-- [ ] `tools/jit-perf.sh --check off` passes: the interpreter did not slow down.
+- [ ] `tools/jit-perf.tcl --check off` passes: the interpreter did not slow down.
 - [ ] Each gate of the task passes, or the PR has the measured number and the cause. No gate changed without a recorded reason.
 - [ ] Each number in the docs is a number that someone measured. An estimate has the word "estimate".
 

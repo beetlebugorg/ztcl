@@ -29,8 +29,8 @@ At least one script for each row of the table "How the semantics of Tcl stay exa
 CAP tools/jit-diff.sh                               # exit code 0
 CAP tools/suite.sh -j                               # pass 19877, each file equal to the run without -j
 CAP tools/suite.sh -j -a -r zig-out/bin/ztcl-suite  # pass 37383, each file equal
-CAP tools/jit-perf.sh --check jit && CAP tools/jit-perf.sh --check off
-CAP tools/kostya.sh --jit                           # the outputs of tclsh. Report the ratios.
+CAP tools/jit-perf.tcl --check jit && CAP tools/jit-perf.tcl --check off
+CAP tools/kostya.tcl --jit                           # the outputs of tclsh. Report the ratios.
 CAP zig build test && CAP zig build test -Djit=false && CAP zig build wasm
 ```
 

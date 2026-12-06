@@ -50,8 +50,8 @@ Milestones 2 to 5 depend on the threads plan for the worker pool: task 13 starts
    CAP zig build test -Djit=false
    CAP zig build wasm && node tools/wasm-smoke.mjs
    CAP tools/suite.sh -a
-   CAP tools/jit-diff.sh
-   CAP tools/size-report.sh --check          # from task 02 on
+   CAP tools/jit-diff.tcl
+   CAP tools/size-report.tcl --check          # from task 02 on
    ```
 
    The pass count of each suite file must not drop.

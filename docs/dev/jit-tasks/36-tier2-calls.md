@@ -24,7 +24,7 @@ A loop with helper calls compiles. `nested.tcl` and `foreach.tcl` reach their ga
 CAP zig build test
 CAP tools/jit-diff.sh --tier2 --stress
 CAP tools/suite.sh -j2 -a -r zig-out/bin/ztcl-suite      # pass 37383, each file equal
-CAP tools/jit-perf.sh --check jit2
+CAP tools/jit-perf.tcl --check jit2
 CAP zig build jit-fuzz -- --tier2 --stress 32 --count 1000000
 CAP tools/suite.sh -j2 -g 64                              # the collector stress: pass 19877
 ```

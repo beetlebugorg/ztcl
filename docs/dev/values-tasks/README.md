@@ -29,7 +29,7 @@
 
 4. Speed gates are instruction counts of callgrind for one parse (`--toggle-collect=json.cmd.cmdParse`), and the best of 3 runs of `tools/bench-stdlib.py --only json`. No mode of `bench-stdlib.py` is slower than main by more than 3 %.
 5. Memory gates are the heap bytes per JSON byte of `--report --gc off` after one parse. No file is higher than main.
-6. The scripts of `bench/` keep their instruction counts within 1 % (`tools/jit-perf.sh --check off`).
+6. The scripts of `bench/` keep their instruction counts within 1 % (`tools/jit-perf.tcl --check off`).
 
 ## Tasks
 

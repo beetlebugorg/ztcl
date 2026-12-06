@@ -26,6 +26,6 @@ CAP zig build test -Dgc-precise=true
 Gates:
 
 - The pass count of `coroutine.test` on each target equals the count on x86-64 Linux.
-- No change on x86-64 Linux: `tools/jit-perf.sh --check off` passes.
+- No change on x86-64 Linux: `tools/jit-perf.tcl --check off` passes.
 
 The task runs on each target. The PR has the output of each one.

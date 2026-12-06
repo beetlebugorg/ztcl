@@ -35,7 +35,7 @@ fn hLoad(ctx: *EnterCtx, pc: u32, sp: u32) callconv(.c) u32
 ```sh
 CAP zig build test
 CAP tools/suite.sh                    # pass 19877
-CAP tools/jit-perf.sh --check off     # each count at most 1 % above the baseline
+CAP tools/jit-perf.tcl --check off     # each count at most 1 % above the baseline
 CAP zig build bench                   # same sum: true
 ```
 

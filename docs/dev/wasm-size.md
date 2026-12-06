@@ -127,7 +127,7 @@ Brotli at quality 11 is 25.1 % smaller than gzip. For `ztcl-shell.wasm` it gives
 
 1. The site build makes `ztcl.wasm.br` and `ztcl.wasm.gz` next to each `.wasm` file, at quality 11 and at level 9.
 2. The server sends the `.br` file with `Content-Encoding: br` and `Content-Type: application/wasm` when the request has `br` in `Accept-Encoding`. It sends the `.gz` file in the other case. `WebAssembly.instantiateStreaming` needs the content type.
-3. The size gate (`tools/size-report.sh --check`) keeps its gzip number, and gets a second number for Brotli.
+3. The size gate (`tools/size-report.tcl --check`) keeps its gzip number, and gets a second number for Brotli.
 4. The npm package has the plain file. The CDN of npm compresses it.
 
 I did not check which server the site uses and which compression it applies today. Check that first: a server that compresses at request time uses a low Brotli quality, and the table shows 434,893 bytes at quality 5.
@@ -140,7 +140,7 @@ Low. A browser with no Brotli gets gzip. Question for the user: the build needs 
 
 ### Evidence
 
-The groups `terminal` and `vt` have 288,142 bytes of code, 23.9 % of the code section. The modules together (`vt`, `json`, `hello`) cost 622,551 bytes: `ztcl.wasm` has 1,475,011 bytes and the core build has 852,460. They cost 198,157 bytes with gzip. `json` has 95,232 bytes of code. Estimate: `vt` has about 290,000 bytes of code and about 180,000 bytes of data. `tools/size-report.sh` gives the exact number for each module.
+The groups `terminal` and `vt` have 288,142 bytes of code, 23.9 % of the code section. The modules together (`vt`, `json`, `hello`) cost 622,551 bytes: `ztcl.wasm` has 1,475,011 bytes and the core build has 852,460. They cost 198,157 bytes with gzip. `json` has 95,232 bytes of code. Estimate: `vt` has about 290,000 bytes of code and about 180,000 bytes of data. `tools/size-report.tcl` gives the exact number for each module.
 
 ### Design
 
@@ -248,7 +248,7 @@ Low. Each message must stay byte for byte equal: the Tcl suite compares the mess
 
 1. A build option `-Dwasm-names` that sets `.strip = false` for the wasm libraries, so the tool can name the functions. The name section and the debug sections must not be in a release file: a module with them has 5,517,902 bytes.
 2. A CI step that builds with the option, runs the tool, and writes the group table to the job summary. A second step compares the code bytes of each group with a table in the repository (`tools/wasm-groups.tsv`) and fails when a group grows by more than 5 % with no change of the table.
-3. `tools/size-report.sh` prints the Brotli size next to the gzip size.
+3. `tools/size-report.tcl` prints the Brotli size next to the gzip size.
 
 The size of each wasm library is a measure, not a gate: a change of a size does not fail a check. The CI job `wasm` prints the sizes, and the measure `wasm-size` of `./dev check` records the raw size and the gzip size of each library for the graph of the sizes over the runs (docs/dev/dev-tool.md). The gate of ztcl#1306 (`tools/wasm-budget.py`) is gone: it failed main for a growth of 10.6 KB.
 

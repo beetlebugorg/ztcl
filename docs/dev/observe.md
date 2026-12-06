@@ -105,7 +105,7 @@ Three states of the interaction:
 - A child interpreter or thread never observes its parent. The service sees the whole tree. A script in the tree sees only what it sees today.
 - Off: the build option `-Dobserve=false` removes the code. With the code in and the service off, each hook is one load of a global pointer and one branch.
 - On: the service samples the counters at 10 Hz by default (1 to 60 Hz). An interpreter publishes its stack at the check of the compute limit, which it does now. Each stream has a ring with a cap (4 MiB in total by default). A full ring drops the oldest entry and counts the drop.
-- Budget: with the service on and one client at 10 Hz, `zig build bench` and `tools/jit-perf.sh --check off` slow by 2% or less. With the service off, the two show no change. Section 13 has the tests.
+- Budget: with the service on and one client at 10 Hz, `zig build bench` and `tools/jit-perf.tcl --check off` slow by 2% or less. With the service off, the two show no change. Section 13 has the tests.
 
 ## 4. Data model (version 1)
 
@@ -272,7 +272,7 @@ Checks: frame-time tests of the panel, a test with `ztk::inject` for each flow, 
 ## 13. Tests
 
 - A fake program with known activity: 3 threads, 2 timers, a loopback socket with 1 MiB each way, and an isolate. Its snapshot matches a golden file after the removal of times.
-- Cost: the bench and `tools/jit-perf.sh --check off`, with the service off and at 10 Hz with one client. Protocol golden files for each message and for the version rules.
+- Cost: the bench and `tools/jit-perf.tcl --check off`, with the service off and at 10 Hz with one client. Protocol golden files for each message and for the version rules.
 - The TUI renders into `ztcl::vt`, and a test compares the screen text at 80x24 in mono and in ASCII. The ztk panel runs headless, and screenshot tests compare each designed state.
 - Security: a wrong token, a second user, and a script in the program each fail to reach the service.
 

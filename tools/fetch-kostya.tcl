@@ -9,22 +9,4 @@
 # licensed and stay outside the repository.
 
 source [file join [file dirname [file normalize [info script]]] lib fetch.tcl]
-set commit 5bc68b3705fddd0fdb16b8748c4f2c73e1032a43
-set dest [file join [fetch::root [info script]] .kostya]
-set stamp [file join $dest COMMIT]
-set have ""
-if {[file isfile $stamp]} {
-    set f [open $stamp]
-    set have [string trimright [read $f] \n]
-    close $f
-}
-if {$have ne $commit} {
-    file delete -force $dest
-    file mkdir $dest
-    fetch::untar https://github.com/kostya/benchmarks/archive/$commit.tar.gz $dest \
-        --wildcards */brainfuck/* */base64/*
-    set f [open $stamp w]
-    puts $f $commit
-    close $f
-}
-puts $dest
+puts [fetch::kostya [fetch::root [info script]]]

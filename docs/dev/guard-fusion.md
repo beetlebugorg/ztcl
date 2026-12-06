@@ -95,8 +95,8 @@ The interpreter gains on each program. The gain is largest on `sum` and `nested`
 - `zig build test`: pass. New tests compare each compute limit of `guard_n` with the single checks, check a guard in a run, and check a rename by a limit command of a child interp between two checks.
 - Each compute limit from 0 to the total of each script of `tests/jit/sweep/`, and with no limit for `tests/jit/`: 870 runs, the same output, error, compute count, and memory count as the base, with the interpreter and with the JIT.
 - `tools/suite.sh -a` with the suite runner: 38,925 passes, the same as with `-j`. `tools/suite-check.tcl` finds no file with fewer passes than `docs/dev/suite-counts.tsv` (38,814).
-- `tools/jit-diff.sh` (ReleaseSafe): 0 scripts differ.
-- `tools/aot-check.sh`: 86 scripts, 1,208 functions, 0 failures.
-- `tools/jit-perf.sh --check off`: each program ok.
+- `tools/jit-diff.tcl` (ReleaseSafe): 0 scripts differ.
+- `tools/aot-check.tcl`: 86 scripts, 1,208 functions, 0 failures.
+- `tools/jit-perf.tcl --check off`: each program ok.
 - `zig build wasm` and `node tools/wasm-web.mjs`: ok.
 - `docs/debug/slow.md` shows the new disassembly, and `tests/debug-examples.sh` passes.
