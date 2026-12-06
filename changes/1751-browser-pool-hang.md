@@ -1,0 +1,1 @@
+- **A browser pool that grows under parallel tests no longer hangs** (#1751). The readable handler of the websocket handshake removes itself, and `ztcl::browser` takes page events with no `update`. A test `-timeout` also cuts a slow `Page.navigate` short and stops the load.
