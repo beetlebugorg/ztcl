@@ -220,6 +220,7 @@ pub fn cmdLrange(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 4) return it.wrongArgs("lrange list first last");
     const items = try it.list(argv[1]);
     const r = clampRange(try index(it, argv[2], items.len), try index(it, argv[3], items.len), items.len) orelse return Value.empty;
+    if (argv[1] == .list) return value.sublist(it.alloc(), argv[1].list, r[0], r[1] + 1);
     return value.newList(it.alloc(), items[r[0] .. r[1] + 1]);
 }
 

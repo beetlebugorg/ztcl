@@ -174,3 +174,9 @@ The function `ParseExpr` and the function `ParseLexeme` of `generic/tclCompExpr.
 **License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt).
 
 **How ztcl uses it:** `cmdLsearch` of `src/listcmd.zig` searches by halves for `-sorted` and `-bisect` with no `-all` and no `-not`, with the rules of this function: the bounds start one group below `-start` and at the end of the list, an equal item moves the search left for `-sorted` and right for `-bisect`, and `-bisect` with no equal item gives the lower bound. So a list out of order gives the index of tclsh. The Zig code has its own structure.
+
+### The view of a long range of a list
+
+`ListSpanMerited` of `generic/tclListObj.c` in Tcl 9.1.0: the rule of when a range of a list is a span of the same storage. `value.sublist` uses the same three limits: 101 items or more, at least half of the used items, and at least 3/8 of the buffer.
+
+**License:** Tcl/Tk License (BSD style), in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt).
