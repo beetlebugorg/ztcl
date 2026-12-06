@@ -1,0 +1,1 @@
+- **The kit of libztcl works on Windows** (#1626). `lib/tclConfig.sh` and the `.pc` files name `tcl86t.lib`, `tcl86t.dll`, and the stub library `tclstub86.lib`, as Tcl does on Windows, so an extension built with them loads in a program on libztcl, in the `ztcl` runner, and in Tcl 8.6. `tools/libztcl/kit.sh` runs on Windows.
