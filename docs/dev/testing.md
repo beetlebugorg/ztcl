@@ -12,6 +12,12 @@ systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -- <command>
 zig build test
 ```
 
+The unit tests of `src/ztcl.zig` are one test binary. Its test runner, `tools/test_runner.zig`, splits the tests into shards, and `zig build test` runs one process for each shard at the same time. The count of shards is the count of cores, at most 8. `-Dtest-shards=N` sets it. The runner puts each test on a shard by its cost: the table `slow` in the runner has the time of each test that takes more than 1 s in a Debug build. Add a test with a long run to the table, or make the test shorter.
+
+A file with std code only and long tests, such as `src/vm/pgp.zig`, is the root of its own test binary in `build.zig`. A change of the interpreter does not build or run that binary again.
+
+`zig build test-bin` installs the binary of the unit tests as `zig-out/bin/ztcl-unit`. With no argument it runs each test. `--shard=K/N` runs shard K of N.
+
 ## The Tcl suite
 
 The test files of the Tcl source measure compatibility. The repository has no copy of them. `tools/fetch-tcl.tcl` downloads a release into the ignored folder `.tcl-src/`.
