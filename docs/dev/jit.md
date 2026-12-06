@@ -268,7 +268,7 @@ The hot work of `bf_oo.tcl` is method calls, which go through helpers and the fr
 
 The tests of milestone 1:
 
-- `tools/jit-diff.sh`: 148 runs of 54 scripts of `tests/jit/`, 12 of `tests/mem/`, and 8 of `bench/` in modes 2 and 3 equal mode 1, also with `-x "--gc-stress 1"`. The compute limit sweep compared 682 compute limits. The interpreter output of 53 scripts equals the output of tclsh 8.6.16. `tests/jit/errors.tcl` has no `.out` file, because the `errorInfo` of ztcl has more lines than the one of tclsh.
+- `tools/jit-diff.tcl`: 148 runs of 54 scripts of `tests/jit/`, 12 of `tests/mem/`, and 8 of `bench/` in modes 2 and 3 equal mode 1, also with `-x "--gc-stress 1"`. The compute limit sweep compared 682 compute limits. The interpreter output of 53 scripts equals the output of tclsh 8.6.16. `tests/jit/errors.tcl` has no `.out` file, because the `errorInfo` of ztcl has more lines than the one of tclsh.
 - `tools/suite.sh -j`: 19 877 on the 37 core files and 37 383 on all 152 files with the suite runner, each file equal to the run without `-j`. A `ReleaseSafe` suite runner with `-g 64` gives 20 644 with and without `-j`, each file equal.
 - `tools/gc-fuzz.py -j -g 1` with a `ReleaseSafe` runner: 300 programs, no crash. One program differed because the JIT uses less native stack for one proc call level, so a recursion with no end stopped at a deeper level. The semantics table above names this case. One program differed with and without the collector at the memory limit, also without the JIT. The tool now counts the first case and does not compare it.
 - Three fixes were reversed one at a time, and a unit test failed each time: the overflow check of `+`, `-`, and `*`, the check of the integer tag of a cell, and the restore of the count of compute units before the slow path of the memory check.
@@ -372,12 +372,12 @@ Tier 2 used 1.4 % more on `bf.tcl` and 0.3 % more on `bf_oo.tcl`. The count of p
 The tests of tier 2:
 
 - `zig build test` passes in Debug, in `ReleaseSafe`, and with `-Djit=false`. `zig build bench` gives `same sum: true` for each row.
-- `tools/jit-diff.sh -t`: 154 runs of the scripts of `tests/jit/`, `tests/mem/`, and `bench/`, and 682 compute limits of the sweep, equal to the interpreter. The same with `-x "--jit-stress 32"` and with `-x "--gc-stress 1"`, and without `-t`.
+- `tools/jit-diff.tcl -t`: 154 runs of the scripts of `tests/jit/`, `tests/mem/`, and `bench/`, and 682 compute limits of the sweep, equal to the interpreter. The same with `-x "--jit-stress 32"` and with `-x "--gc-stress 1"`, and without `-t`.
 - `tools/suite.sh -a -J` and `tools/suite.sh -a -j`: 37 383 on all 152 files, each file equal.
 - `tools/gc-fuzz.py -j -T -g 1` with a `ReleaseSafe` runner: 300 programs, none differ. One run reached the time limit, and one stopped at another depth at the nesting limit, as in milestone 1.
-- One fix of each task was reversed, and a test failed each time. Task 36: the check of the cell tag in the entry block (the new test with a link whose bytes look like an integer), the checks after a call (two tests), and the write of the slots before a call (a test then loops until it is stopped). Task 37: the NaN check of a result, the NaN check of the entry block, the tag check of `incr_value` on a value from a helper, the write of the kept slots at an exit after a helper that runs no script, and the register of the result of `to_bool` (`tests/jit/tier2_calls.tcl` with `tools/jit-diff.sh`: the unit test does not find it in a Debug build). Task 38: the count of the compute units of a part.
+- One fix of each task was reversed, and a test failed each time. Task 36: the check of the cell tag in the entry block (the new test with a link whose bytes look like an integer), the checks after a call (two tests), and the write of the slots before a call (a test then loops until it is stopped). Task 37: the NaN check of a result, the NaN check of the entry block, the tag check of `incr_value` on a value from a helper, the write of the kept slots at an exit after a helper that runs no script, and the register of the result of `to_bool` (`tests/jit/tier2_calls.tcl` with `tools/jit-diff.tcl`: the unit test does not find it in a Debug build). Task 38: the count of the compute units of a part.
 - The fuzzer of task 19 (`zig build jit-fuzz`) is on the branch of tasks 19 to 23, so it did not run here, and its double constants of task 37 are not in it.
-- The suite runs, the fuzzer, and the tests in `ReleaseSafe` and with `-Djit=false` ran on the build before the count of passes. After it, `zig build test` in Debug and `tools/jit-diff.sh -t` with and without `-x "--jit-stress 32"` ran again and passed.
+- The suite runs, the fuzzer, and the tests in `ReleaseSafe` and with `-Djit=false` ran on the build before the count of passes. After it, `zig build test` in Debug and `tools/jit-diff.tcl -t` with and without `-x "--jit-stress 32"` ran again and passed.
 
 Tier 2 differs from the design above in these points:
 
@@ -419,7 +419,7 @@ On x86-64 Windows, `rsi`, `rdi`, and `xmm6` to `xmm15` are callee-saved. `tier2_
 
 ## Results on arm64 macOS (tasks 26, 27, and 38)
 
-Measured on 2026-11-24 on an Apple silicon Mac, with the runner in `ReleaseFast`. macOS has no `perf`, so each number is a wall time, the best of 11 runs of the whole process. The suite needs the macOS port of `ports3`, so the suite and `jit-diff.sh` ran on a local merge of these commits with `ports3`.
+Measured on 2026-11-24 on an Apple silicon Mac, with the runner in `ReleaseFast`. macOS has no `perf`, so each number is a wall time, the best of 11 runs of the whole process. The suite needs the macOS port of `ports3`, so the suite and `tools/jit-diff.tcl` ran on a local merge of these commits with `ports3`.
 
 | Script | Interpreter | `--jit` | `--jit --jit-tier2` | tclsh 8.5.9 |
 |---|---|---|---|---|
@@ -489,7 +489,7 @@ Measured on x86-64 Linux on 2026-11-24 on the branch of these tasks.
 | `zig build jit-fuzz -Doptimize=Debug -- --count 20000 --stress 31` | No difference. |
 | `tools/jit-asm-golden.sh --random 1000000` | No difference. |
 | `zig build jit-fuzz -Doptimize=ReleaseSafe -- --verify --count 1000000` | No crash. The verifier accepted 26.1 %: 0.44 % of the random Code values and 37.1 % of the changed ones. 260 979 compiled and ran. |
-| `tools/jit-scan.sh` | Each check passes. A planted immediate operand in `litInt` makes check 1 fail. |
+| `tools/jit-scan.tcl` | Each check passes. A planted immediate operand in `litInt` makes check 1 fail. |
 
 The share of sampled programs that ran each item of the grammar is above 5 % for each item except `coroutine` (1.2 %) and `namespace` (1.2 %). Those two run only at the top level.
 
@@ -550,7 +550,7 @@ Facts from the profile:
 | `Interp.list` reads a list value inline. Tier 1 has an inline `lassign_drop` and reads an owned cell inline for a load of an `access`. `str_eq_jump` compares inline. | `Value.asList` (7.2 %) and the helper of `lassign` (15.7 %) of `bf.tcl` with the JIT, after the changes above |
 | The list cache compares the text of an entry once after each collection. | `mem.eql` of `readloop.tcl` |
 
-The rule of an owned list is in [the design](design.md#the-bytecode): a list that a cell owns is in no other place, so no value that a script can see changes. `tests/jit/owned_lists.tcl`, `tests/jit/oo_cache.tcl`, and `tests/jit/op_lassign_drop.tcl` compare each case with tclsh 8.6.16 in each mode of `tools/jit-diff.sh`.
+The rule of an owned list is in [the design](design.md#the-bytecode): a list that a cell owns is in no other place, so no value that a script can see changes. `tests/jit/owned_lists.tcl`, `tests/jit/oo_cache.tcl`, and `tests/jit/op_lassign_drop.tcl` compare each case with tclsh 8.6.16 in each mode of `tools/jit-diff.tcl`.
 
 ### Results
 
@@ -598,7 +598,7 @@ Wall time, best of 5, each run on one processor with `taskset`, with `small.b` (
 | `fib.tcl` | `--jit` | 37 ms | 29 ms | 109 ms |
 | `readloop.tcl` | `--jit` | 32 ms | 23 ms | 46 ms |
 
-The tests: `zig build test` in Debug, in `ReleaseSafe`, and with `-Djit=false`; the wasm build with `tools/wasm-smoke.mjs` and `tools/wasm-mem.mjs`; `tools/suite.sh -a`, `-a -j`, and `-a -J` with the suite runner, each 37 383 with each of the 152 files equal to the run of `958d3dd`; `tools/jit-diff.sh` and `-t`; `zig build jit-fuzz -Doptimize=ReleaseSafe -- --tier2 --seconds 600` (38 000 programs, 266 000 runs, no difference); and `tools/gc-fuzz.py -j -T -g 1` with a `ReleaseSafe` suite runner (300 programs, no difference: one run reached the time limit, and one stopped at another depth at the nesting limit, as in milestone 1).
+The tests: `zig build test` in Debug, in `ReleaseSafe`, and with `-Djit=false`; the wasm build with `tools/wasm-smoke.mjs` and `tools/wasm-mem.mjs`; `tools/suite.sh -a`, `-a -j`, and `-a -J` with the suite runner, each 37 383 with each of the 152 files equal to the run of `958d3dd`; `tools/jit-diff.tcl` and `-t`; `zig build jit-fuzz -Doptimize=ReleaseSafe -- --tier2 --seconds 600` (38 000 programs, 266 000 runs, no difference); and `tools/gc-fuzz.py -j -T -g 1` with a `ReleaseSafe` suite runner (300 programs, no difference: one run reached the time limit, and one stopped at another depth at the nesting limit, as in milestone 1).
 
 These checks were reversed one at a time, and a test failed each time: the change of the OO epoch in a definition, the filter check and the export check of the chain cache, the namespace check of the link cache, the epoch check of the command site, the flag of the peek load, the use of an arm, the reset of the kept cells, the `Code` check of the kept cells, the length reset of a free frame, the list tag check and the end check of the inline `lassign_drop`, and the length check of the inline compare of `switch`. Two checks have no test that fails. The check of the name in `Interp.siteCommand` is not reachable from a script: each caller of a native command passes the name word of its own site. The count of collections in the list cache repeats a rule that holds already, because each collection clears the cache. The changes of the OO epoch at an object creation, an object end, and a copy were not reversed one at a time.
 
@@ -803,7 +803,7 @@ The order is x86-64 Linux, arm64 macOS, x86-64 macOS, x86-64 Windows, arm64 Linu
 | arm64 macOS | AAPCS64 with the Apple rules | `mmap` with `MAP_JIT`, `pthread_jit_write_protect_np` | `sys_icache_invalidate` | Frame pointers (`x29`). No table. | Tier 1 and tier 2 measured on an Apple silicon Mac. |
 | x86-64 macOS | System V | `mmap` read-write with `MAP_JIT`, then `mprotect` read-execute | no call needed | Frame pointers. No table. | Not tested. |
 | x86-64 Windows | System V between Zig and the machine code (below) | `VirtualAlloc` read-write, then `VirtualProtect` to `PAGE_EXECUTE_READ` | `FlushInstructionCache` | A growable function table with one unwind record for all functions | Tier 1 and tier 2 tested on an Intel Core i7-1165G7 (ztcl#263). |
-| arm64 Linux | AAPCS64 | `mmap` read-write, then `mprotect` read-execute | `dc cvau` and `ic ivau` over the written pages, with the line sizes of `CTR_EL0` (`src/jit/mem.zig`) | Frame pointers. No table. | Tier 1 and tier 2. Unit tests and `tools/jit-diff.sh` under qemu-aarch64, and CI on `ubuntu-24.04-arm`. |
+| arm64 Linux | AAPCS64 | `mmap` read-write, then `mprotect` read-execute | `dc cvau` and `ic ivau` over the written pages, with the line sizes of `CTR_EL0` (`src/jit/mem.zig`) | Frame pointers. No table. | Tier 1 and tier 2. Unit tests and `tools/jit-diff.tcl` under qemu-aarch64, and CI on `ubuntu-24.04-arm`. |
 | WebAssembly | | none | | | The interpreter only, with the collector at bytecode safe points. |
 
 ### Rules for each ABI
@@ -954,7 +954,7 @@ The runner flag can default to on for one target when all of these are true for 
 | Check | What it proves | Task |
 |---|---|---|
 | `zig build test` and `zig build test -Djit=false` | The unit tests pass with and without the JIT code. | each |
-| `tools/jit-diff.sh` | Each script of `tests/jit/` and `bench/` gives the same output, exit code, step count, and memory count in each mode. The memory count uses `--gc off`. | 18 |
+| `tools/jit-diff.tcl` | Each script of `tests/jit/` and `bench/` gives the same output, exit code, step count, and memory count in each mode. The memory count uses `--gc off`. | 18 |
 | `tools/suite.sh -j` | The suite with `--jit --jit-threshold 0`. Each file has the pass count of the interpreter: 19 877 for the 37 core files and 37 383 for all 152 files with the suite runner. | 18 |
 | The compute limit sweep | A script runs with each compute limit from 0 to its full count. Both modes stop with the same output. | 18 |
 | `zig build jit-fuzz` | See [Fuzzing](#fuzzing). | 19, 20 |

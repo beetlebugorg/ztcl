@@ -27,7 +27,7 @@
 //! The record of a run is the return code of `main`, its result or error
 //! message, and its `-errorcode`. The three modes must give the same
 //! record, the same compute units, and the same memory count (rule 10 of
-//! AGENTS.md). The collector is off, as in `tools/jit-diff.sh`.
+//! AGENTS.md). The collector is off, as in `tools/jit-diff.tcl`.
 //!
 //! When a tclsh is present (`tclsh9.1` on the PATH, or `--tclsh PATH`),
 //! the tool runs the programs in batches of 100 in one tclsh process and

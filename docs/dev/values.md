@@ -163,7 +163,7 @@ A test or a fuzzer checks each of these:
 
 1. No change in any behavior that a script can see: the same results, errors, error codes, and error messages.
 2. The `string` form of each value from a parse is byte-identical to the form on main. `tests/json` and `tools/json-fuzz.zig` compare the string form of a parse with a reference build of the pair list.
-3. The step count of each script is the same, so `tools/jit-diff.sh` and the compute limit sweeps give the same results.
+3. The step count of each script is the same, so `tools/jit-diff.tcl` and the compute limit sweeps give the same results.
 4. Each double of a parse is bit-identical to `std.fmt.parseFloat` of its text. A unit test compares random numbers and the edges of the exponent range.
 5. The memory count after a parse is equal to main or lower, and the memory limit stops a parse at the same chunk.
 6. The suite in all modes, the thread tests, the collector stress, and the wasm smoke test pass as on main.

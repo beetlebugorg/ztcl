@@ -68,7 +68,7 @@ A build needs the NDK in `ANDROID_NDK_HOME`. `ztcl build` has no Android target.
 | Target | Each pull request | The full run, every 6 hours on main |
 |---|---|---|
 | `x86_64-linux` | the unit tests, the Tcl suite, `ztcl build` and a run of the binary | the same |
-| `aarch64-linux` | `ztcl build` from Linux, and a run under qemu. On an arm64 Linux runner: the unit tests, `tools/jit-diff.sh`, and the JIT fuzzer | the same |
+| `aarch64-linux` | `ztcl build` from Linux, and a run under qemu. On an arm64 Linux runner: the unit tests, `tools/jit-diff.tcl`, and the JIT fuzzer | the same |
 | `x86_64-macos` | `ztcl build` from Linux, with no run | the unit tests on an Intel Mac |
 | `aarch64-macos` | `ztcl build` from Linux, with no run | the unit tests, the JIT tests, and `ztcl build` with a run and the signature |
 | `x86_64-windows` | `ztcl build` from Linux, with no run | the unit tests, and `ztcl build` with a run |

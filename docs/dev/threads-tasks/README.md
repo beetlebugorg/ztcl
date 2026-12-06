@@ -47,7 +47,7 @@ The user decides the three points of "Decisions for the user" in the design befo
    CAP zig build wasm && node tools/wasm-smoke.mjs
    CAP tools/suite.sh -a
    CAP tools/suite.sh -a -j
-   CAP tools/jit-diff.sh
+   CAP tools/jit-diff.tcl
    ```
 
    The pass count of each suite file must not drop. `thread.test` gains.

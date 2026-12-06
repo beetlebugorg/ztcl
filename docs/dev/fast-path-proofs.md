@@ -16,7 +16,7 @@ One script can run through five paths. Each must give the same output, errors, c
 
 1. **The plain path.** `Interp` runs the parsed words of each command and calls the command's Zig function. It has caches: the parse cache by text, the cache slot of each word for its compiled script, and the cached command of each call site, which is valid for one epoch.
 2. **The bytecode** (`src/vm.zig`). It compiles the bodies of procs and loops. About 20 core commands have an inline form (`compileInline`: `set`, `incr`, `lappend`, `lindex`, `lassign`, `lset`, `foreach`, `lmap`, `switch`, `dict`, `info exists`, and others). Each inline form has a guard and a cold block that calls the plain command when a guard fails. With a variable trace or a strict execution hook, the inline forms are off.
-3. **The JIT** (`src/jit/`), tiers 1 and 2. It compiles the bytecode. Before a `Code` compiles, `src/jit/verify.zig` proves the facts that machine code relies on: the indexes, the stack depth, and the loop marks. `tools/jit-diff.sh` compares it with the interpreter on the test scripts.
+3. **The JIT** (`src/jit/`), tiers 1 and 2. It compiles the bytecode. Before a `Code` compiles, `src/jit/verify.zig` proves the facts that machine code relies on: the indexes, the stack depth, and the loop marks. `tools/jit-diff.tcl` compares it with the interpreter on the test scripts.
 4. **AOT** (`src/jit/aot.zig`): the code of tier 1, built ahead of time.
 5. **Point procs**: a fast path and a slow path, which must be equal bit for bit (rule 6).
 

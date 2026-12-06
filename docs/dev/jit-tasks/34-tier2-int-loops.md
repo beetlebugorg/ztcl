@@ -35,7 +35,7 @@ Tier 2 compiles a loop with no call out. `sum.tcl` reaches its gate.
 
 ```sh
 CAP zig build test
-CAP tools/jit-diff.sh --tier2 && CAP tools/jit-diff.sh --tier2 --stress
+CAP tools/jit-diff.tcl --tier2 && CAP tools/jit-diff.tcl --tier2 --stress
 CAP tools/suite.sh -j2                # a new option: adds --jit-tier2 with a loop count of 2. pass 19877
 CAP tools/jit-perf.tcl --check jit2    # the tier 2 gates
 CAP zig build jit-fuzz -- --tier2 --count 500000

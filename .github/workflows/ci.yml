@@ -261,19 +261,19 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           ulimit -v 6000000
-          tools/aot-check.sh
+          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/aot-check.tcl
       # `ztcl build --aot` with the ELF form of the code region on x86-64
       # Linux (docs/dev/aot-tasks/, task 06). The runtime is a Debug build:
       # the x86 backend of Zig builds it, and that backend needs the
       # assembly file of the region. A Debug runner fails depth.tcl and
-      # direct_call.tcl in tools/jit-diff.sh too, so the step leaves them
+      # direct_call.tcl in tools/jit-diff.tcl too, so the step leaves them
       # out.
       - name: Build programs with AOT code
         if: runner.os == 'Linux'
         run: |
           ulimit -v 6000000
           zig build -Daot-region --prefix zig-out-aot
-          tools/aot-build.sh zig-out-aot/bin/ztcl $(ls tests/jit/*.tcl | grep -v -e /depth.tcl -e /direct_call.tcl)
+          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/aot-build.tcl zig-out-aot/bin/ztcl $(ls tests/jit/*.tcl | grep -v -e /depth.tcl -e /direct_call.tcl)
       # The runner with the name tclsh, tclsh9.1, or tclsh8.6 acts as tclsh.
       - name: Check the names of tclsh
         if: runner.os != 'Windows'
@@ -641,7 +641,7 @@ jobs:
 
   # The JIT on arm64 macOS: the suite with the JIT at threshold 0 and with
   # tier 2 must give the counts of each file without the JIT, and
-  # tools/jit-diff.sh -t must find no difference. socket.test is left out
+  # tools/jit-diff.tcl -t must find no difference. socket.test is left out
   # of the compare: its counts move between runs of one mode, from the
   # timing of its sockets. The counts of io.test and chanio.test move by
   # one or two in the same way (issue 73), so their pass counts must stay
@@ -696,9 +696,9 @@ jobs:
             done
           done
       - name: Differential test of the JIT
-        run: tools/jit-diff.sh -t
+        run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit-diff.tcl -t
       - name: Check the AOT code of tier 1
-        run: tools/aot-check.sh
+        run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/aot-check.tcl
       # Each program also runs at 4 random memory limits.
       - name: Fuzzer of the JIT
         run: |
@@ -737,9 +737,9 @@ jobs:
           zig build -Doptimize=ReleaseSafe
           zig build -Doptimize=ReleaseSafe suite-runner
           ulimit -v 6000000
-          tools/jit-diff.sh
-          tools/jit-diff.sh -t
-          tools/aot-check.sh
+          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit-diff.tcl
+          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit-diff.tcl -t
+          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/aot-check.tcl
       # Each program also runs at 4 random memory limits. A scheduled run
       # fuzzes for longer.
       - name: Fuzzer of the JIT

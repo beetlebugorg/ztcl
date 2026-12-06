@@ -60,11 +60,11 @@
 //! `--jit-stress-alloc K` is the allocation that the first compile
 //! fails in stress mode 1.
 //! `--jit-dump DIR` writes the bytes of each compiled function to a file
-//! of DIR, for `tools/jit-scan.sh`. `--jit-aot-check` makes the code of
+//! of DIR, for `tools/jit-scan.tcl`. `--jit-aot-check` makes the code of
 //! each function of tier 1 again with the AOT target
 //! (`src/jit/aot.zig`), and writes a line `aot-check: ...` to stderr for
 //! each function with other bytes and one with the counts at the end,
-//! for `tools/aot-check.sh`.
+//! for `tools/aot-check.tcl`.
 //! `--jit-layout` writes the layout record of the runner in hex and
 //! exits, for `ztcl build --aot`.
 //! `--threads N` sets the threads at the level interp that run at one
@@ -862,7 +862,7 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     }
     if (!m.jit) it.disableJit();
     // ZTCL_JIT_STATS gives the line of `--jit-stats` at exit, for
-    // tools/aot-build.sh. A script cannot read the counts.
+    // tools/aot-build.tcl. A script cannot read the counts.
     if (h.env("ZTCL_JIT_STATS") != null) jit_stats = true;
     // The table of `ztcl build --aot`. A table of another runtime or of
     // another layout gives no AOT code, and the program runs with the

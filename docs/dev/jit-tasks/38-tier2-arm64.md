@@ -21,7 +21,7 @@ On each arm64 target:
 
 ```sh
 zig build test
-tools/jit-diff.sh --tier2 --stress
+tools/jit-diff.tcl --tier2 --stress
 tools/suite.sh -j2
 zig build jit-fuzz -- --tier2 --stress 32 --count 500000
 zig build bench                            # same sum: true

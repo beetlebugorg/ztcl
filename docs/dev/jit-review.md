@@ -25,7 +25,7 @@ The reviewer runs the acceptance commands of the task again, under the memory ca
 - [ ] Each number in an instruction that a script can influence has a bound from the verifier limits.
 - [ ] The assembler returns an error for a value that does not fit its field. No encoder wraps or truncates a value.
 - [ ] Each label is bound, and each branch offset is checked against its range.
-- [ ] `tools/jit-scan.sh` passes.
+- [ ] `tools/jit-scan.tcl` passes.
 
 ### The verifier and the entry
 
@@ -91,7 +91,7 @@ The reviewer runs the acceptance commands of the task again, under the memory ca
 
 - [ ] `zig build test` and `zig build test -Djit=false` pass.
 - [ ] `tools/suite.sh` and `tools/suite.sh -j` give 19 877, and each file is equal. At the end of a milestone: 37 383 for all 152 files in both modes.
-- [ ] `tools/jit-diff.sh` passes, also with `--stress`.
+- [ ] `tools/jit-diff.tcl` passes, also with `--stress`.
 - [ ] The fuzzers ran for the count of the task, and each found program is in `tests/jit/found/`.
 - [ ] The planted bug test of the fuzzer still finds its bug.
 - [ ] `tools/jit-perf.tcl --check off` passes: the interpreter did not slow down.
