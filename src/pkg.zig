@@ -563,3 +563,37 @@ test "hintTk names ztk for a missing package Tk" {
     try std.testing.expect(hintTk("can't find package Tktable") == null);
     try std.testing.expect(hintTk("can't find package http") == null);
 }
+
+/// `unload ?-switch ...? fileName ?packageName? ?interp?`. ztcl unloads
+/// no library: a package of ztcl is a script or a built-in module, and
+/// a C package of `load` stays in the process. So the command checks
+/// its words as Tcl does and reports that no such library was loaded,
+/// or nothing with `-nocomplain`.
+pub fn cmdUnload(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    const usage = "unload ?-switch ...? fileName ?packageName? ?interp?";
+    var complain = true;
+    var i: usize = 1;
+    while (i < argv.len) : (i += 1) {
+        const s = try it.str(argv[i]);
+        if (s.len == 0 or s[0] != '-') break;
+        if (eql(s, "-nocomplain")) {
+            complain = false;
+        } else if (eql(s, "-keeplibrary")) {} else if (eql(s, "--")) {
+            i += 1;
+            break;
+        } else return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP INDEX option {s}", .{s}), "bad option \"{s}\": must be -nocomplain, -keeplibrary, or --", .{s});
+    }
+    const rest = argv[i..];
+    if (rest.len < 1 or rest.len > 3) return it.wrongArgs(usage);
+    const file = try it.str(rest[0]);
+    const name = if (rest.len >= 2) try it.str(rest[1]) else "";
+    if (rest.len == 3) {
+        if (comptime @import("features.zig").on("interp")) {
+            _ = try @import("child.zig").resolve(it, rest[2]);
+        } else return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP INTERP {s}", .{try it.str(rest[2])}), "could not find interpreter \"{s}\"", .{try it.str(rest[2])});
+    }
+    if (file.len == 0 and name.len == 0) return it.failCode("TCL OPERATION UNLOAD NOLIBRARY", "must specify either file name or package name", .{});
+    if (!complain) return Value.empty;
+    if (file.len == 0) return it.failCode("TCL OPERATION UNLOAD STATIC", "package \"{s}\" is loaded statically and cannot be unloaded", .{name});
+    return it.failCode("TCL OPERATION UNLOAD NEVERLOADED", "file \"{s}\" has never been loaded", .{file});
+}

@@ -1966,6 +1966,7 @@ pub const Interp = struct {
         }
         if (new & @backingInt(Capability.package) != 0) {
             try it.register("package", @import("pkg.zig").cmdPackage);
+            try it.register("unload", @import("pkg.zig").cmdUnload);
             // TclOO 1.1.0 of Tcl 8.6.16, and its version variables.
             _ = it.eval("package provide TclOO 1.1.0; namespace eval ::oo {variable patchlevel 1.1.0 version 1.1.0}") catch {};
             // auto_path, the pkgIndex.tcl search, auto_load, and history.
