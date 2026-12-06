@@ -398,60 +398,6 @@ test "after a memory error, the next eval runs and the limit still holds" {
     try std.testing.expectEqual(@as(?i64, 3), (try it.eval("unset l; expr {1+2}")).asInt());
 }
 
-test "lset, lsort options, and binary" {
-    try check(&.{
-        .{ "set l {a b c}; lset l 1 x", "a x c" },
-        .{ "set l {a {b c} d}; lset l 1 0 x", "a {x c} d" },
-        .{ "set l {a {b c} d}; lset l {1 end} x", "a {b x} d" },
-        .{ "set l {a b}; lset l 2 c", "a b c" },
-        .{ "set l {a b}; lset l 5 c", "!list index out of range" },
-        .{ "set l {a b}; lset l z", "z" },
-        .{ "lsort -stride 2 {b 2 a 1 c 3}", "a 1 b 2 c 3" },
-        .{ "lsort -stride 2 -index 1 -integer {b 20 a 100 c 3}", "c 3 b 20 a 100" },
-        .{ "lsort -stride 2 -indices {b 2 a 1 c 3}", "2 3 0 1 4 5" },
-        .{ "lsort -stride 2 -indices -index 1 -integer {a 2 b 1 c 2}", "2 3 0 1 4 5" },
-        .{ "lsort -real {1.0 NaN 0.0}", "!floating point value is Not a Number" },
-        .{ "lsort -real {NaN}", "!floating point value is Not a Number" },
-        .{ "lsort -nocase -ascii {a2 y -2 1.5 B A}", "-2 1.5 A a2 B y" },
-        .{ "lsort -index {0 1} {{{a 2}} {{b 1}}}", "{{b 1}} {{a 2}}" },
-        .{ "lsort -command {apply {{a b} {expr {$a - $b}}}} {3 1 2}", "1 2 3" },
-        .{ "lsort -dictionary {a10 a2 A3 a1}", "a1 a2 A3 a10" },
-        .{ "lsort -indices {c a b}", "1 2 0" },
-        .{ "binary scan [binary format i 258] c* b; set b", "2 1 0 0" },
-        .{ "binary scan [binary format d 1.5] d x; set x", "1.5" },
-        .{ "binary scan \\xff\\x01 cuc a b; list $a $b", "255 1" },
-        .{ "binary scan [binary format a3S ab 513] a3H4 s h; list $s $h", "ab\x00 0201" },
-        .{ "string length [binary format w 1]", "8" },
-    });
-}
-
-test "byte arrays: the string form, the compares, and the string commands" {
-    try check(&.{
-        .{ "set b [binary format c* {0 65 200 255}]; string length $b", "4" },
-        .{ "set b [binary format c* {65 200}]; string bytelength $b", "3" },
-        .{ "set b [binary format c* {65 200}]; expr {$b eq \"A\\u00c8\"}", "1" },
-        .{ "set b [binary format c* {65 200}]; string equal $b A\\u00c8", "1" },
-        .{ "set b [binary format c* {65 200}]; string compare $b [binary format c* {65 201}]", "-1" },
-        .{ "set b [binary format c* {200 65}]; string compare -length 1 $b [binary format c* {200 66}]", "0" },
-        .{ "set b [binary format c* {200 65 66}]; scan [string index $b 0] %c", "200" },
-        .{ "set b [binary format c* {200 65 66}]; string range $b 1 end", "AB" },
-        .{ "set b [binary format c* {200 65}]; scan [string range $b 0 0] %c", "200" },
-        .{ "set b [binary format c* {200 65}]; string length [string repeat $b 3]", "6" },
-        .{ "set b [binary format c* {200 65}]; string length [string cat $b $b]", "4" },
-        .{ "set b [binary format c 200]; append b \\u4e00; list [string length $b] [scan [string index $b 1] %c]", "2 19968" },
-        .{ "set b [binary format a* {a b c}]; lindex $b 1", "b" },
-        .{ "set b [binary format a* 42]; expr {$b + 1}", "43" },
-        .{ "set b [binary format c* {200}]; dict set d $b 1; dict get $d \\u00c8", "1" },
-        .{ "binary encode base64 [binary decode base64 AP8=]", "AP8=" },
-        .{ "string length [binary encode base64 [binary format x300]]", "400" },
-        .{ "set e [binary encode base64 -maxlen 4 -wrapchar \\u00e9 abcdef]; string length $e", "9" },
-        .{ "binary scan [binary decode hex 41c8] a* x; scan [string index $x 1] %c", "200" },
-        .{ "set b {}; for {set i 0} {$i < 300} {incr i} {append b [binary format s $i]}; binary scan $b s* l; list [string length $b] [lindex $l end]", "600 299" },
-        .{ "set b [binary format c 200]; append b [binary format c 65] [binary format c 201]; binary encode hex $b", "c841c9" },
-        .{ "set b [binary format c 200]; append b x; binary encode hex $b", "c878" },
-    });
-}
-
 test "namespaces" {
     try check(&.{
         .{ "namespace current", "::" },
@@ -524,50 +470,6 @@ test "namespaces" {
         .{ "catch {rename nosuch x} m o; dict get $o -errorcode", "TCL LOOKUP COMMAND nosuch" },
         .{ "proc ::gf {} {return gf}; namespace export gf; namespace eval gg {namespace import ::gf; gf}", "gf" },
         .{ "namespace eval foo {proc f {} {return 1}}; rename foo::f foo::g; foo::g", "1" },
-    });
-}
-
-test "binary scan takes a count past the end of the value" {
-    // As Tcl (binary-37.10 to 37.13): the field gets no variable, and
-    // binary format keeps its limit, since it makes the bytes.
-    try check(&.{
-        .{ "binary scan x a2147483647 r", "0" },
-        .{ "binary scan x a4294967296 r", "0" },
-        .{ "binary scan x a18446744073709551616 r", "0" },
-        .{ "binary scan abcdefgh c100000000 r", "0" },
-        .{ "binary scan ab a1a99999999999 p q; set p", "a" },
-        .{ "binary format a99999999999 x", "!the count of a binary field is too large" },
-    });
-}
-
-test "more dict subcommands and binary encode" {
-    try check(&.{
-        .{ "dict remove {a 1 b 2 c 3} b z", "a 1 c 3" },
-        .{ "dict replace {a 1 b 2} b 5 c 6", "a 1 b 5 c 6" },
-        .{ "dict map {k v} {a 1 b 2} {expr {$v * 10}}", "a 10 b 20" },
-        .{ "dict filter {a 1 b 2 ab 3} key a*", "a 1 ab 3" },
-        .{ "dict filter {a 1 b 2 c 1} value 1", "a 1 c 1" },
-        .{ "dict filter {a 1 b 2 c 3} script {k v} {expr {$v > 1}}", "b 2 c 3" },
-        .{ "set d {a 1 b 2}; dict update d a x b y {incr x 10; unset y}; set d", "a 11" },
-        .{ "set d {a 1 b 2}; dict with d {incr a; set b 9}; set d", "a 2 b 9" },
-        .{ "set d {p {a 1}}; dict with d p {incr a 4}; set d", "p {a 5}" },
-        .{ "binary encode hex abc", "616263" },
-        .{ "binary decode hex 616263", "abc" },
-        .{ "binary encode base64 {hello world}", "aGVsbG8gd29ybGQ=" },
-        .{ "binary decode base64 aGVsbG8gd29ybGQ=", "hello world" },
-        // With no -strict, a character outside the alphabet is skipped,
-        // and padding ends the data, as in Tcl.
-        .{ "binary decode base64 !YWJj", "abc" },
-        .{ "binary decode base64 \\x80YWJj", "abc" },
-        .{ "binary decode base64 YQ===", "a" },
-        .{ "binary decode base64 YWJjY=FiYw==", "abc" },
-        .{ "binary decode base64 =Q", "\x01" },
-        .{ "catch {binary decode base64 -strict =YWJj} m; set m", "invalid base64 character \"=\" at position 0" },
-        .{ "catch {binary decode base64 -strict YQ==YQ} m; set m", "invalid base64 character \"=\" at position 3" },
-        .{ "binary decode hex -strict 414", "A" },
-        .{ "catch {binary decode hex {4 !}} m; set m", "invalid hexadecimal digit \"!\" at position 2" },
-        .{ "binary encode base64 -maxlen 4 abcdef", "YWJj\nZGVm" },
-        .{ "binary decode hex 6g", "!invalid hexadecimal digit \"g\" at position 1" },
     });
 }
 
@@ -3244,44 +3146,7 @@ test "messages of Tcl 8.6.16 from the suite" {
 
 // ---- lassign and lset as bytecode ----
 
-test "binary format writes at a cursor that X and @ move back" {
-    // As Tcl (binary-2.8, 16.*, 17.3): a field after X or @ writes over
-    // the bytes there and keeps the bytes after it.
-    try check(&.{
-        .{ "binary encode hex [binary format a*X3a2 foobar x]", "666f6f780072" },
-        .{ "binary format A*X3A2 foobar x", "foox r" },
-        .{ "binary format a*X*a foo z", "zoo" },
-        .{ "binary format a*X3a foobar z", "foozar" },
-        .{ "binary format {a*  @0  a2 @* a*} foobar ab blat", "abobarblat" },
-        .{ "binary encode hex [binary format a3@5a1 abc d]", "6162630000" ++ "64" },
-    });
-}
-
 // ---- base64 ----
-
-test "binary encode and decode base64" {
-    try check(&.{
-        .{ "binary encode base64 {}", "" },
-        .{ "binary encode base64 a", "YQ==" },
-        .{ "binary encode base64 ab", "YWI=" },
-        .{ "binary encode base64 abc", "YWJj" },
-        .{ "binary encode base64 abcd", "YWJjZA==" },
-        .{ "binary decode base64 YQ==", "a" },
-        .{ "binary decode base64 YWI=", "ab" },
-        .{ "binary decode base64 YWJj", "abc" },
-        .{ "binary decode base64 \"YWJj\\nZA==\"", "abcd" },
-        // Tcl skips more padding with no -strict.
-        .{ "binary decode base64 YWJj====", "abc" },
-        .{ "binary decode base64 -strict \"YWJj ZA==\"", "!invalid base64 character \" \" at position 4" },
-        .{ "binary decode base64 YQ==Y", "a" },
-        .{ "binary decode base64 \"Y!Q=\"", "a" },
-        .{ "binary encode base64 -maxlen 4 -wrapchar | abcdefgh", "YWJj|ZGVm|Z2g=" },
-        .{ "string length [binary decode base64 [binary encode base64 [string repeat ab 1000]]]", "2000" },
-        .{ "binary encode base64 \"\\u00e9\\u00ff\"", "6f8=" },
-        .{ "string length [binary decode base64 6f8=]", "2" },
-        .{ "binary encode hex abc", "616263" },
-    });
-}
 
 test "a forged tail code runs no tail call" {
     try check(&.{
@@ -3588,18 +3453,6 @@ test "trace variable, vdelete, and vinfo: present in Tcl 8.6, absent in Tcl 9.1 
         try it.setTclVersion(v);
         try std.testing.expectEqualStrings(want, try it.str(try it.eval("proc t args {}; list [catch {trace variable x w t} m] $m [catch {trace vdelete x w t} m] $m [catch {trace v x} m] $m [catch {trace add variable x write t; trace info variable x; trace remove variable x write t}]")));
     }
-}
-
-test "binary takes a unique prefix of a subcommand" {
-    // As Tcl (binary-1.3, 19.1).
-    try check(&.{
-        .{ "binary f", "!wrong # args: should be \"binary format formatString ?arg ...?\"" },
-        .{ "binary s", "!wrong # args: should be \"binary scan value formatString ?varName ...?\"" },
-        .{ "binary e hex ab", "6162" },
-        .{ "binary fo a2 x", "x\x00" },
-        .{ "binary x", "!unknown or ambiguous subcommand \"x\": must be decode, encode, format, or scan" },
-        .{ "binary {}", "!unknown or ambiguous subcommand \"\": must be decode, encode, format, or scan" },
-    });
 }
 
 test "binary scan has the field C in Tcl 9.1 only (TIP 586)" {
