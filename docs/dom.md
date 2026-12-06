@@ -52,6 +52,7 @@ tcl.eval(script);
 | `domComputeLimit` | The compute units of each event script. The default is 1,000,000. |
 | `allow: ["event"]` | Adds `after`, `after idle`, and `update`, which run from timers of the page. |
 | `onEvents(r)` | Gets the `{ ok, result, output }` of each run of the events. |
+| `allow: ["interp"]` | Adds `interp`: child interpreters. A child never has more capabilities than its parent, and a child has no `dom`. A safe child (`interp create -safe`) with `interp limit` runs a script of the page, such as an example, with no access to the page or the host. |
 
 ## The commands
 

@@ -603,14 +603,18 @@ pub fn filesOf(it: *ztcl.Interp) *wasmfiles.State {
     return &h.files;
 }
 
-/// Turns on capabilities. This build has only `file`: the commands
-/// `source`, `open`, `read`, `gets`, `eof`, and `close` on the files of
-/// the bundle. Gives 0 on success, 1 when the memory ends, and 2 for
-/// another bit.
+/// Turns on capabilities. This build has `file`: the commands `source`,
+/// `open`, `read`, `gets`, `eof`, and `close` on the files of the bundle;
+/// and `interp`: child interpreters, which never have more capabilities
+/// than their parent, so a safe child reaches nothing of the host (the
+/// pane of the search panel of a docs site runs an example in one).
+/// Gives 0 on success, 1 when the memory ends, and 2 for another bit.
 fn ztcl_allow_plain(h: *Handle, bits: u32) callconv(.c) i32 {
     const file = @backingInt(Capability.file);
-    if (bits & ~file != 0) return 2;
-    if (bits == 0) return 0;
+    const interp = @backingInt(Capability.interp);
+    if (bits & ~(file | interp) != 0) return 2;
+    if (bits & interp != 0) h.it.allow(interp) catch return 1;
+    if (bits & file == 0) return 0;
     // The ports of Web Serial can turn the commands on first. The files
     // of `ztcl_files_set` stay in place of the bundle.
     if (h.host_files.len == 0) h.files.payload = payload();

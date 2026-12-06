@@ -407,5 +407,30 @@ ev6.close();
   dk.close();
 }
 
+// The capability interp: child interpreters, absent by default. A safe
+// child has no command of the host, and a child of an interpreter with
+// dom has no dom.
+{
+  const none = await Interp.create(host);
+  check(none.eval("info commands interp").result === "", "interp is absent by default in ztcl-host.wasm");
+  none.close();
+  const k = await Interp.create(host, { allow: ["dom", "interp"], domRoot: root });
+  check(k.eval("interp create -safe c; c eval {lsort {pear apple fig}}").result === "apple fig pear", "a safe child runs a script");
+  check(k.eval("c eval {}").ok && k.eval("c eval {}").result === "", "an empty result of a child");
+  check(k.eval("c eval {info commands dom}").result === "", "a safe child has no dom");
+  check(k.eval("interp create d; d eval {info commands dom}").result === "", "a child has no dom");
+  check(k.eval("c eval {info commands open}").result === "", "a safe child has no files");
+  const lim = k.eval("interp limit c commands -value 1000; catch {c eval {while 1 {}}} m; set m");
+  check(lim.result === "command count limit exceeded", `interp limit stops a child (got ${lim.result})`);
+  k.close();
+  let bad = false;
+  try {
+    await Interp.create(host, { allow: ["exec"] });
+  } catch {
+    bad = true;
+  }
+  check(bad, "ztcl-host.wasm has no exec");
+}
+
 if (failed) process.exit(1);
 console.log("wasm host ok");
