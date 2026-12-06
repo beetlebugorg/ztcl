@@ -14,7 +14,7 @@
 //! `plaintext` in raw HTML becomes `&lt;`.
 //!
 //! With the option `ids`, each heading gets an `id`: the slug of its text
-//! as the docs site makes it (`tools/build-docs.py`), with `-1`, `-2`,
+//! as the docs site makes it (Flight Manual), with `-1`, `-2`,
 //! ... after a slug that came before. The hooks of an embedder can
 //! replace the HTML of a fenced code block, the URL of a link or an
 //! image, and the id of a heading.
@@ -413,7 +413,7 @@ pub const Slugs = struct {
     }
 };
 
-/// The slug of the text of a heading, as `tools/build-docs.py` makes it:
+/// The slug of the text of a heading, as the docs site makes it:
 /// lower case, only word characters, `-`, and spaces, trimmed, and each
 /// run of spaces as one `-`.
 pub fn slug(a: Allocator, text: []const u8) ![]const u8 {

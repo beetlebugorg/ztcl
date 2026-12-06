@@ -5,7 +5,7 @@
 // that it writes: each SVG image inline and each PDF in a viewer.
 //
 //   zig build wasm wasm-threads wasm-shell wasm-host
-//   python3 tools/build-docs.py site
+//   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/site.tcl site
 //   node tools/docs-live.mjs site /usr/bin/chromium typesetting modules/typeset pdf
 //
 // With no page, it runs each page of the site that has a live example.

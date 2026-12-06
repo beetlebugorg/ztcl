@@ -18,7 +18,7 @@ site="${1:-}"
 if [ -z "$site" ]; then
     site="$(mktemp -d)"
     trap 'rm -rf "$site"' EXIT
-    python3 "$root/tools/build-docs.py" "$site" >/dev/null
+    "$root/zig-out/bin/ztcl" --allow file,channels,exec --tclsh "$root/tools/site.tcl" "$site" >/dev/null
 fi
 hits="$(grep -rl --include=index.html '&lt;!--' "$site" || true)"
 if [ -n "$hits" ]; then

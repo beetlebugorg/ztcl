@@ -8,7 +8,7 @@ Read [docs/dev/architecture.md](docs/dev/architecture.md) before you add or move
 
 An agent that reports a bug or asks for a feature in a GitHub Discussion follows [DISCUSSIONS.md](DISCUSSIONS.md). A discussion is a request: no work starts from it without the approval of the owner.
 
-Put plans, task lists, reviews, and results in `docs/dev/`. The docs site publishes only the user pages that `tools/build-docs.py` lists.
+Put plans, task lists, reviews, and results in `docs/dev/`. The docs site publishes only the user pages that `sites/ztcl/pages.fm` of [Flight Manual](https://github.com/beetlebugorg/flight-manual) lists. A new page goes in that list, and `tools/site.tcl` gets the new commit of Flight Manual.
 
 ## Commands
 
@@ -48,6 +48,7 @@ A tool `tools/NAME.tcl` runs in ztcl: `zig-out/bin/ztcl --allow file,channels,ex
 | `tests/debug-examples.sh [ztcl]` | Runs the examples of the debugging pages (`examples/debug/`, `docs/debug/`) and checks the lines that the pages show. |
 | `./dev check run -strict help tclsh-names stderr` | Checks `--help`, `-h`, and an unknown flag of each subcommand; the names `tclsh`, `tclsh9.1`, and `tclsh8.6` of the runner; and `puts stderr`. `./dev check list` gives each check. |
 | `zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/cli-doc.tcl zig-out/bin/ztcl > docs/cli.md` | Makes the page of the `ztcl` program again from its help texts. Run it after a change of a usage text. CI compares the two. |
+| `zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/site.tcl [-fm DIR] OUT` | Builds the docs site into OUT with Flight Manual at the commit of `tools/site.tcl`, and the book `ztcl.pdf`. `-fm DIR` uses a checkout of Flight Manual. Build with `zig build install wasm wasm-threads wasm-shell wasm-host` first. |
 | `tests/site.sh [site folder]` | Checks that no page of the built site shows a comment line of the Markdown, such as `<!-- run -->`, as text. |
 | `tests/usecases.sh` | Runs the examples of the use-case pages (`examples/usecases/`) and checks their output. |
 | `./dev suite run` | Runs the 37 core files of the Tcl test suite. `-all -j 0` runs all 152 files, one for each core. `-jit` runs them with the JIT at threshold 0. `./dev help suite` gives the options. |

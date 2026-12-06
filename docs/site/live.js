@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-// The live examples of the docs pages. tools/build-docs.py writes a
+// The live examples of the docs pages. The docs site build writes a
 // <figure class="live-demo"> for each `tcl` block after a line
 // `<!-- live -->`. This file makes the code an editor, with a text area
 // over a highlighted copy of the code, and runs it in a WorkerInterp of

@@ -17,6 +17,8 @@ Each site has its own generator:
 | ztk | `tools/build-docs.py`, 1,255 lines of Python | markdown-it-py |
 | Hangar Floor | `tools/build-site.tcl` | `lib/markdown.tcl`, a reader in Tcl of 7,240 bytes |
 
+Since 2026-12-06 Flight Manual builds the ztcl site (`tools/site.tcl`, flight-manual#19), and `tools/build-docs.py` of ztcl is gone.
+
 The two Python generators have the same core: a list of pages with their group in the menu, a check of each link and each anchor, a sitemap, `llms.txt` and `llms-full.txt`, and a check of each page (a title, a meta description, one h1, a canonical link). Each one also has parts of its own site: the live blocks and the shell of ztcl, the reference pages of `tools/refdoc.tcl`, and the web demos of ztk.
 
 ztk-outliner reads its Markdown with code of its own in Tcl. Its graph of test has 42 MB of Markdown in 10,730 pages, and a query on the whole graph parses each file.

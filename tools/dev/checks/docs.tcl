@@ -104,13 +104,14 @@ check doc-style docs {
     if {[regexp {(\d+) pages} $out - n]} {metric pages $n}
 }
 
-# The site builds, no page shows a comment of the Markdown as text, and
-# each page has its theme, its contrast, and its fonts.
-check site docs -needs markdown {
+# The site builds with Flight Manual (tools/site.tcl), no page shows a
+# comment of the Markdown as text, and each page has its theme, its
+# contrast, and its fonts.
+check site docs {
     set site [file join [env DEV_RUN] site]
     file delete -force $site
     step "build the site"
-    sh [python] tools/build-docs.py $site
+    sh [shellQuote [runner]] --allow file,channels,exec --tclsh tools/site.tcl [shellQuote $site]
     set pages [llength [split [string trim [sh "find [shellQuote $site] -name index.html"]] \n]]
     metric pages $pages "" -better high
     step "check the pages"

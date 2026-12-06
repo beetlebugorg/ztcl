@@ -113,7 +113,6 @@ dev::sub check run {
     -strict  flag    "a check that skips fails the run, as in CI"
     -ui      log     "the front end: log (one line for each check) or none"
     -cap     8G      "the memory cap of a heavy step; none for no cap"
-    -python  python3 "the Python of the site build, with markdown-it-py"
     -chrome  ""      "the Chrome or Chromium of the checks in a browser"
     names... ""      "the checks to run, such as unit fmt"
 } {
@@ -150,7 +149,7 @@ dev::sub check run {
             set capWords ""
         }
     }
-    set ctx [dict create logs $logs python $python cap $capWords chrome [dev::check::chromePath $chrome]]
+    set ctx [dict create logs $logs cap $capWords chrome [dev::check::chromePath $chrome]]
     cd [dev::path]
     set results [dict create]
     foreach n $skip {dict set results $n skip}

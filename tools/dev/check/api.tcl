@@ -19,7 +19,7 @@
 #
 # The parent gives the context in the environment: DEV_RUN (the folder of
 # the run), DEV_CHECK (the name), DEV_CAP (the words of the memory cap),
-# DEV_CHROME, and DEV_PYTHON.
+# and DEV_CHROME.
 
 namespace eval dev::ck {
     variable failed 0
@@ -245,7 +245,6 @@ proc dev::ck::tmp {name} {
 }
 
 proc dev::ck::chrome {} {env DEV_CHROME}
-proc dev::ck::python {} {env DEV_PYTHON python3}
 
 # Reads the counts of the test runner of zig from `zig build test
 # --summary all`: N passed; N skipped; N failed.

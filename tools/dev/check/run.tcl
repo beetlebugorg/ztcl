@@ -11,7 +11,6 @@ proc dev::check::missing {need ctx} {
     switch -- $need {
         linux {if {$::tcl_platform(os) ne "Linux"} {return "needs Linux"}}
         chrome {if {[dict get $ctx chrome] eq ""} {return "no Chrome: give -chrome PATH or set CHROME"}}
-        markdown {if {[shell "[dict get $ctx python] -c 'import markdown_it'"]} {return "no markdown_it in [dict get $ctx python]"}}
         perf {
             # jit-perf counts the user instructions with perf of Linux.
             if {[shell "perf stat -x, -e instructions:u true 2>&1 | grep -q '^\[0-9\]'"]} {
@@ -201,7 +200,7 @@ proc dev::check::runOne {name ctx results} {
     set logs [dict get $ctx logs]
     set log [file join $logs $name.log]
     set env [lmap {k v} [list DEV_RUN $logs DEV_CHECK $name DEV_CAP [dict get $ctx cap] \
-        DEV_CHROME [dict get $ctx chrome] DEV_PYTHON [dict get $ctx python]] {shellWord $k=$v}]
+        DEV_CHROME [dict get $ctx chrome]] {shellWord $k=$v}]
     dev::events::emit start $name $log
     set start [clock seconds]
     set r [timed $name $log [dict get $c limit] [join $env]]

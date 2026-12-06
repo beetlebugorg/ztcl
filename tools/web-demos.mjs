@@ -21,7 +21,7 @@ import path from "node:path";
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const browser = process.argv[2] || process.env.CHROME || "/usr/bin/chromium";
 
-// The file of a path of the site, as tools/build-docs.py puts it.
+// The file of a path of the site, as tools/site.tcl puts it.
 function fileOf(url) {
   const p = decodeURIComponent(new URL(url, "http://x").pathname);
   if (p.startsWith("/assets/")) return path.join(root, "docs/site", p.slice(8));

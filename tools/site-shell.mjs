@@ -4,7 +4,7 @@
 // that the poster and the canvas have the same height, so the page does
 // not move when the shell starts.
 //
-//     python3 -I tools/build-docs.py out && (cd out && python3 -m http.server 8123) &
+//     zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/site.tcl out && (cd out && python3 -m http.server 8123) &
 //     node tools/site-shell.mjs chromium http://127.0.0.1:8123/try/ [shot.png]
 //
 // The browser reads the messages of the protocol on fd 3 and writes on
