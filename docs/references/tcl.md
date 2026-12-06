@@ -180,3 +180,11 @@ The function `ParseExpr` and the function `ParseLexeme` of `generic/tclCompExpr.
 `ListSpanMerited` of `generic/tclListObj.c` in Tcl 9.1.0: the rule of when a range of a list is a span of the same storage. `value.sublist` uses the same three limits: 101 items or more, at least half of the used items, and at least 3/8 of the buffer.
 
 **License:** Tcl/Tk License (BSD style), in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt).
+
+### The encoding tables
+
+The `.enc` files of `library/encoding` of Tcl 9.1.0 (tag `core-9-1-0`), https://github.com/tcltk/tcl/tree/core-9-1-0/library/encoding.
+
+**License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt), which each release archive has.
+
+**How ztcl uses it:** `zig build encpack` packs the 83 files with no change into `src/encdata/encodings.bin` (one deflate stream, the format of `src/tzdata.zig`). `src/encdata.zig` puts that file in the build, and `src/enc.zig` reads a table from it when no folder of `encoding dirs` has the file of the encoding. The parser of the files is the code of ztcl.

@@ -38,6 +38,12 @@ pub fn build(b: *std.Build) void {
     const tzdata_on = b.option(bool, "tzdata", "Put the IANA zone data in the runner and libztcl: the zones of Windows, and the names that the zoneinfo of the system lacks") orelse true;
     gc_options.addOption(bool, "tzdata", tzdata_on);
     lib_options.addOption(bool, "tzdata", tzdata_on);
+    // `-Denc-tables=false` leaves the encoding tables of Tcl out of the
+    // runner and libztcl (src/encdata.zig): each table encoding then
+    // needs its `.enc` file in a folder of `encoding dirs`.
+    const enc_tables_on = b.option(bool, "enc-tables", "Put the encoding tables of Tcl in the runner and libztcl, such as shiftjis and cp1252") orelse true;
+    gc_options.addOption(bool, "enc_tables", enc_tables_on);
+    lib_options.addOption(bool, "enc_tables", enc_tables_on);
     const gc_precise = b.option(bool, "gc-precise", "Use the precise roots of WebAssembly") orelse false;
     // `-Dcheck-caches` checks each hit of a cache against a fresh
     // computation, and stops at a difference (method 2 of
@@ -788,6 +794,17 @@ pub fn build(b: *std.Build) void {
     const tzpack_run = b.addRunArtifact(tzpack_exe);
     tzpack_run.addPassthruArgs();
     b.step("tzpack", "Pack a folder of TZif files into the zone data: zig build tzpack -- DIR VERSION OUT").dependOn(&tzpack_run.step);
+
+    // The encoding tables of the build from library/encoding of Tcl.
+    const encpack_exe = b.addExecutable(.{ .name = "encpack", .root_module = b.createModule(.{
+        .root_source_file = b.path("tools/encpack.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "ztcl", .module = ztcl }},
+    }) });
+    const encpack_run = b.addRunArtifact(encpack_exe);
+    encpack_run.addPassthruArgs();
+    b.step("encpack", "Pack the .enc files of Tcl into the encoding tables: zig build encpack -- DIR VERSION OUT").dependOn(&encpack_run.step);
 
     // ztinit, the first process of a boot image: a static program with no
     // libc for x86-64 and arm64 Linux, with the settings file and the
