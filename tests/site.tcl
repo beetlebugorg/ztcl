@@ -5,16 +5,18 @@
 # the escaped form `&lt;!--` in the HTML. The check reads each page
 # except llms-full.txt, which has the Markdown on purpose.
 #
-# Then it checks the color theme in a headless browser (tests/theme.mjs),
-# the contrast of the text of a table head (tests/contrast.mjs),
-# and the fonts of each page (tests/pages.mjs): each page uses Inter as
-# the font of the body, and no request to the site fails.
+# Then it serves the site on the loopback address and checks it in a
+# headless Chromium with the test blocks of ztcl::browser: the color
+# theme, the contrast of the text of a table head, and the fonts of each
+# page. Each page uses Inter as the font of the body, and no request to
+# the site fails.
 #
-# Use: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/site.tcl [site folder]
+# Use: zig-out/bin/ztcl --allow file,channels,exec,env,socket,package,clock,event --tclsh tests/site.tcl [site folder]
 #      (default: build the site into a temp folder)
 # Exit status: 0 pass, 1 fail.
 
 source [file join [file dirname [file normalize [info script]]] .. tools lib run.tcl]
+source [file join [file dirname [file normalize [info script]]] .. tools lib serve.tcl]
 set root [file dirname [file dirname [file normalize [info script]]]]
 set site [lindex $argv 0]
 set own 0
@@ -22,18 +24,9 @@ if {$site eq ""} {
     set site [run::tmpdir ztcl-site]
     set own 1
 }
-set work ""
-set server ""
 proc finish {code} {
-    global site own work server
-    if {$server ne ""} {catch {exec kill $server}}
-    if {$work ne ""} {
-        # The browser can still write its profile when the first delete runs.
-        if {[catch {file delete -force $work}]} {
-            exec sleep 1
-            catch {file delete -force $work}
-        }
-    }
+    global site own
+    catch {ztcl::browser pool stop}
     if {$own} {file delete -force $site}
     run::cleanup
     exit $code
@@ -66,47 +59,170 @@ if {[llength $hits]} {
 }
 puts "ok: no page shows a comment of the Markdown as text ([llength $pages] pages)"
 
-# The color theme (tests/theme.mjs): the forced theme Dark on a light
-# system gives a dark page and the dark pictures. It needs node and a
-# headless Chromium, and is skipped without them.
-set browser ""
+# ---- The pages in a browser ----
+
+set chrome ""
 foreach b {chromium chromium-browser google-chrome} {
-    if {[auto_execok $b] ne ""} {set browser $b; break}
+    set path [auto_execok $b]
+    if {$path ne ""} {set chrome [lindex $path 0]; break}
 }
-if {$browser eq "" || [auto_execok node] eq ""} {
-    puts "skip: the theme check needs node and chromium"
+if {$chrome eq ""} {
+    puts "skip: the page checks need chromium"
     finish 0
 }
-set work [run::tmpdir ztcl-site-work]
-set port [exec python3 -c {import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])}]
-set server [lindex [exec python3 -m http.server $port --bind 127.0.0.1 --directory $site >/dev/null 2>/dev/null &] 0]
-exec sleep 1
-set base http://127.0.0.1:$port/
-set rc [run::inherit timeout 90 node $root/tests/theme.mjs $browser $work/profile $base]
-if {$rc != 0} {finish $rc}
-# The contrast of a code word, a link, and bold text in the head of a
-# table (tests/contrast.mjs), in the theme light and the theme dark, on a
-# page with the layout of the docs.
-set rc [run::inherit timeout 90 node $root/tests/contrast.mjs $browser $work/profile-contrast ${base}quickstart/]
-if {$rc != 0} {finish $rc}
-# The fonts: each page uses Inter, and no request to the site fails. A
-# redirect page has no body.
+package require ztcl::browser
+namespace import ztcl::browser
+browser configure -chromium $chrome -poolsize 4 -poolmax 4 \
+    -args {--no-sandbox --blink-settings=preferredColorScheme=1 --use-angle=swiftshader --enable-unsafe-swiftshader}
+
+set base [serve::start $site]/
+
+# The helpers use the page commands, so they are procs of the namespace
+# of the test language.
+namespace eval ::ztcl::browser::dsl {
+    proc must {ok detail} {if {!$ok} {error $detail}}
+    # Waits until the JavaScript expression JS is true, for MS ms.
+    proc until {js what {ms 10000}} {
+        for {set t 0} {$t < $ms} {incr t 100} {
+            if {[eval $js] eq "true"} return
+            wait 100
+        }
+        error "no $what in $ms ms"
+    }
+}
+
+# The state of the page: the lightness of the body background (0 to 255),
+# the pictures with a dark source, the count of them that show a light
+# picture, and the text of the button.
+set stateJs {(() => {
+  const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\d+/g).map(Number);
+  const pics = [...document.querySelectorAll("picture")].filter((p) => p.querySelector('source[srcset*="-dark."]'));
+  // A lazy picture has no currentSrc yet: the media of its dark source decides.
+  const light = pics.filter((p) => !matchMedia(p.querySelector('source[srcset*="-dark."]').media).matches);
+  const button = document.querySelector(".bb-theme");
+  return [Math.round(0.3 * r + 0.59 * g + 0.11 * b), pics.length, light.length, button ? button.querySelector(".tt-text").textContent : "none"].join(" ");
+})()}
+
+# The contrast of each item in a theme. A color is rgb(), rgba(), or
+# color(srgb R G B / A); a background with alpha is laid on the
+# background of its parent. It gives "name=ratio" words, or "none" when
+# the page has no .prose.
+set contrastJs {(() => {
+  document.documentElement.setAttribute("data-theme", "THEME");
+  const prose = document.querySelector(".prose");
+  if (!prose) return "none";
+  let t = document.getElementById("contrast-check");
+  if (!t) {
+    t = document.createElement("table");
+    t.id = "contrast-check";
+    t.innerHTML = '<thead><tr><th><code>ZTK_RENDERER</code></th><th><a href="#">link</a></th><th><a href="#"><code>linked</code></a></th><th><strong>bold</strong></th><th>plain</th></tr></thead><tbody><tr><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td></tr></tbody>';
+    prose.appendChild(t);
+  }
+  const parse = (c) => {
+    let m = c.match(/^rgba?\(([^)]*)\)/);
+    if (m) { const v = m[1].split(/[ ,\/]+/).filter(Boolean).map(Number); return [v[0], v[1], v[2], v.length > 3 ? v[3] : 1]; }
+    m = c.match(/^color\(srgb ([^)]*)\)/);
+    if (m) { const v = m[1].split(/[ \/]+/).filter(Boolean).map(Number); return [v[0] * 255, v[1] * 255, v[2] * 255, v.length > 3 ? v[3] : 1]; }
+    return [0, 0, 0, 0];
+  };
+  const over = (top, under) => top.slice(0, 3).map((x, i) => x * top[3] + under[i] * (1 - top[3])).concat(1);
+  const behind = (el) => {
+    const layers = [];
+    for (let e = el; e; e = e.parentElement) layers.push(parse(getComputedStyle(e).backgroundColor));
+    let bg = [255, 255, 255, 1];
+    for (const l of layers.reverse()) bg = over(l, bg);
+    return bg;
+  };
+  const lum = (c) => { const [r, g, b] = c.slice(0, 3).map((x) => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const items = [["code", "th > code"], ["link", "th > a"], ["code-in-a-link", "th > a > code"], ["bold", "th > strong"], ["plain", "th:last-child"]];
+  return items.map(([name, sel]) => {
+    const el = t.querySelector(sel);
+    const bg = behind(el);
+    return name + "=" + (Math.round(ratio(over(parse(getComputedStyle(el).color), bg), bg) * 100) / 100);
+  }).join(" ");
+})()}
+
+# The font of the body, and whether the face Inter is loaded, after the
+# fonts are ready. The script of the page sets a global in the end.
+set fontsJs {(() => {
+  if (window.__fonts === undefined) { window.__fonts = null; document.fonts.ready.then(() => { window.__fonts = getComputedStyle(document.body).fontFamily.split(",")[0].replace(/"/g, "").trim() + "|" + [...document.fonts].some((f) => f.family.replace(/"/g, "") === "Inter" && f.status === "loaded"); }); }
+  return window.__fonts;
+})()}
+
+# The paths of the pages to check for fonts: each HTML file, except a
+# redirect page, which has no body.
 set list {}
 foreach p [lsort [find $site *.html]] {
     if {[string first {http-equiv="refresh"} [run::readBinary $p]] < 0} {
         lappend list [string range $p [string length $site/] end]
     }
 }
-lassign [run::go timeout 3000 node $root/tests/pages.mjs $browser $work/profile-fonts $base fonts {*}$list] rc text
-if {$rc != 0} {
-    foreach l [split $text \n] {
-        if {![string match ok* $l]} {puts $l}
+
+set summary [browser suite -exit 0 {
+    # The forced theme Dark on a light system gives a dark page and the
+    # dark pictures. The button then goes to Auto, and the page is light.
+    page $base -size 1280x800 {
+        test "theme: Dark gives a dark page, Auto a light page" -timeout 60000 {
+            expect title *
+            eval {localStorage.setItem("beetlebug-theme", "dark")}
+            goto $base
+            until {document.readyState === "complete" && !!document.querySelector(".bb-theme")} "button of the theme"
+            wait 1500
+            lassign [eval $stateJs] bg pics light button
+            must [expr {$bg <= 80}] "the background is light ($bg)"
+            must [expr {$light == 0}] "$light of $pics pictures show the light picture"
+            must [expr {$button eq "Dark"}] "the button says $button"
+            eval {document.querySelector(".bb-theme").click()}
+            wait 1500
+            lassign [eval $stateJs] bg pics light button
+            must [expr {$bg >= 160}] "the background is dark on a light system ($bg)"
+            must [expr {!$pics || $light == $pics}] "[expr {$pics - $light}] of $pics pictures show the dark picture"
+            must [expr {[eval {localStorage.getItem("beetlebug-theme")}] in {null {}}}] "the choice stays in localStorage"
+        }
     }
-    finish 1
-}
-set n 0
-foreach l [split $text \n] {
-    if {[string match ok* $l]} {incr n}
-}
-puts "ok: $n pages use Inter and have no failed request"
-finish 0
+    # The contrast of a code word, a link, and bold text in the head of a
+    # table, in the theme light and the theme dark, on a page with the
+    # layout of the docs.
+    page ${base}quickstart/ -size 1280x800 {
+        foreach theme {light dark} {
+            test "contrast $theme: the text of a table head is 4.5 to 1 or more" -timeout 30000 {
+                until {document.readyState === "complete"} "the page"
+                set got [eval [string map [list THEME $theme] $contrastJs]]
+                must [expr {$got ne "none"}] "the page has no .prose"
+                set low {}
+                foreach w $got {
+                    lassign [split $w =] name r
+                    if {$r < 4.5} {lappend low "$name is $r to 1"}
+                }
+                must [expr {![llength $low]}] [join $low ", "]
+            }
+        }
+    }
+    # The fonts: each page uses Inter, and no request to the site fails.
+    set ::serve::failed {}
+    for {set i 0} {$i < [llength $list]} {incr i 8} {
+        set scripts {}
+        foreach path [lrange $list $i [expr {$i + 7}]] {
+            lappend scripts [list test "fonts $path" -timeout 30000 [list page $base$path -size 1280x800 {
+                set r ""
+                for {set t 0} {$t < 100 && $r in {"" null}} {incr t} {
+                    set r [eval $fontsJs]
+                    if {$r in {"" null}} {wait 100}
+                }
+                lassign [split $r |] font inter
+                must [expr {$font eq "Inter"}] "body font $font"
+                must [expr {$inter eq "true"}] "Inter not loaded"
+            }]]
+        }
+        parallel [join $scripts \n]
+    }
+    test "no request to the site fails" {
+        set bad {}
+        foreach f $::serve::failed {
+            if {![string match "404 /ztk/*" $f]} {lappend bad $f}
+        }
+        must [expr {![llength $bad]}] "failed requests: [join [lsort -unique $bad] {; }]"
+    }
+}]
+finish [expr {[dict get $summary fail] > 0}]
