@@ -86,7 +86,7 @@ For the native ztcl, the WebAssembly path needs a runtime of our own: an interpr
 
 ## The choice for the user
 
-1. **The WebAssembly path in the web forms first** (the default): the bridge of task 04 in Zig, `load pkg.wasm` in ztcl.wasm and ztcl-host.wasm, the slot groups above in order, and the shim generator of `tools/cext-spike/slots.py` as the build tool for a package. The native ztcl gets a WebAssembly runtime later, as a separate plan.
+1. **The WebAssembly path in the web forms first** (the default): the bridge of task 04 in Zig, `load pkg.wasm` in ztcl.wasm and ztcl-host.wasm, the slot groups above in order, and the shim generator of [`tools/cext-spike/slots.py`](https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike/slots.py) as the build tool for a package. The native ztcl gets a WebAssembly runtime later, as a separate plan.
 2. **The native path first**: `ztcl-cext`, a library with a stubs table in Zig, for the `ztcl` program on Linux, macOS, and Windows. Packages load with no rebuild, outside the sandbox.
 3. **Both**: the bridge with two call paths. The native library first for the `ztcl` program, and the WebAssembly loader for the web forms.
 

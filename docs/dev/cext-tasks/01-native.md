@@ -4,7 +4,7 @@ The Tcl binding of SQLite 3.54.1 (`tclsqlite3.c`, made by `make tclsqlite3.c` of
 
 ## The recording table
 
-`tools/cext-spike/slots.py` reads the four stubs tables from the output of the C preprocessor on the Tcl 8.6.16 headers. It writes one x86-64 trampoline for each slot. A trampoline adds 1 to the count of its slot with `lock incq` and jumps to the real function, so it works for each signature, the variadic ones too. `tools/cext-spike/recstub.c` gives the extension its own `Tcl_InitStubs`: it reads the real table of the interp and gives the extension a copy of each table with the trampolines in the slots. At exit, a destructor writes the counts to the file of `$RECSTUB_OUT`.
+[`tools/cext-spike/slots.py`](https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike/slots.py) reads the four stubs tables from the output of the C preprocessor on the Tcl 8.6.16 headers. It writes one x86-64 trampoline for each slot. A trampoline adds 1 to the count of its slot with `lock incq` and jumps to the real function, so it works for each signature, the variadic ones too. [`tools/cext-spike/recstub.c`](https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike/recstub.c) gives the extension its own `Tcl_InitStubs`: it reads the real table of the interp and gives the extension a copy of each table with the trampolines in the slots. At exit, a destructor writes the counts to the file of `$RECSTUB_OUT`.
 
 On Linux, the tables have these slots:
 
@@ -19,9 +19,9 @@ The counts of 636 public and 223 internal slots of issue #1 are the `declare` li
 
 ## The tests
 
-The test files of SQLite need `testfixture`, a tclsh with the test commands of SQLite in C. A plain tclsh does not have them. `tools/cext-spike/shim.tcl` gives each missing command a neutral result through `unknown`, and it sets `sqlite_options` to 1 for each feature, except the extensions that this build does not have. So a test that needs a command of `testfixture` fails or skips. The failures are failures of the harness, and they are the same in the native run and the wasm run of task 02.
+The test files of SQLite need `testfixture`, a tclsh with the test commands of SQLite in C. A plain tclsh does not have them. [`tools/cext-spike/shim.tcl`](https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike/shim.tcl) gives each missing command a neutral result through `unknown`, and it sets `sqlite_options` to 1 for each feature, except the extensions that this build does not have. So a test that needs a command of `testfixture` fails or skips. The failures are failures of the harness, and they are the same in the native run and the wasm run of task 02.
 
-`tools/cext-spike/native.sh` ran each of the 1,199 test files in its own folder, 6 at a time, with a time limit of 60 s:
+[`tools/cext-spike/native.sh`](https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike/native.sh) ran each of the 1,199 test files in its own folder, 6 at a time, with a time limit of 60 s:
 
 - 1,157 files loaded the binding.
 - 697 files ran to the end: 199,530 tests, 4,851 errors.
@@ -102,9 +102,6 @@ The calls are the sum over all files. The files are the count of files that call
 
 ## Reproduce
 
-```sh
-tools/cext-spike/fetch.sh
-tools/cext-spike/native.sh -j 6
-```
+The scripts `fetch.sh` and `native.sh` of [the folder of the spike](https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike) ran it, at the last commit that has the folder: `fetch.sh`, then `native.sh -j 6`.
 
 `fetch.sh` downloads the SQLite sources to `$SPIKE` (default `~/.cache/cext-spike`), checks the SHA3-256 hash of the archive, and makes `tclsqlite3.c`. It gets the Tcl sources with `tools/fetch-tcl.tcl`. The sources are data for the spike, and ztcl does not build them. The run used tclsh 8.6.16 and gcc on x86-64 Linux, on 2026-11-26.

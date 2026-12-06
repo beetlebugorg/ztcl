@@ -4,7 +4,7 @@ The same Tcl binding of SQLite 3.54.1 is built for `wasm32-wasi` with `zig cc`, 
 
 ## The module
 
-`tools/cext-spike/slots.py` writes `wshim.c`, the stubs table of the module. Each slot is a C function that adds 1 to its count in `shim_cnt` and calls the import `tcl.<name>`. The variadic slots (`Tcl_AppendResult`, `Tcl_SetErrorCode`, `Tcl_AppendStringsToObj`, `Tcl_VarEval`) give the import a pointer to the argument area of the call. `Tcl_Panic`, `Tcl_ObjPrintf`, and `Tcl_AppendPrintfToObj` format the text with `vsnprintf` in the module and give the import the text. `Tcl_InitStubs` of the shim sets `tclStubsPtr` to this table.
+[`tools/cext-spike/slots.py`](https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike/slots.py) writes `wshim.c`, the stubs table of the module. Each slot is a C function that adds 1 to its count in `shim_cnt` and calls the import `tcl.<name>`. The variadic slots (`Tcl_AppendResult`, `Tcl_SetErrorCode`, `Tcl_AppendStringsToObj`, `Tcl_VarEval`) give the import a pointer to the argument area of the call. `Tcl_Panic`, `Tcl_ObjPrintf`, and `Tcl_AppendPrintfToObj` format the text with `vsnprintf` in the module and give the import the text. `Tcl_InitStubs` of the shim sets `tclStubsPtr` to this table.
 
 | File | Bytes | Gzip |
 |---|---:|---:|
@@ -24,7 +24,7 @@ The module has 630 imports of the module `tcl` (one for each function slot) and 
 - **The non-recursive engine.** After the function of an NR command returns, the host runs the script of `Tcl_NREvalObj`, then the callbacks of `Tcl_NRAddCallback`, last in first, in one loop.
 - **The interp.** The `Tcl_Interp` of the module is 64 bytes of zeros. The host keeps the result object of the interp.
 
-The spike needs a hook in ztcl for commands of the host. `tools/cext-spike/ztcl-host-cext.patch` adds it to `ztcl-host.wasm` only, in a separate worktree. The patch is not part of ztcl: it is the shape of the API that the bridge needs.
+The spike needs a hook in ztcl for commands of the host. [`tools/cext-spike/ztcl-host-cext.patch`](https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike/ztcl-host-cext.patch) adds it to `ztcl-host.wasm` only, in a separate worktree. The patch is not part of ztcl: it is the shape of the API that the bridge needs.
 
 | Export or import | What it does |
 |---|---|
@@ -37,7 +37,7 @@ A test that runs for a long time needs the top-level eval of `ztcl_eval`, becaus
 
 ## The tests
 
-The run used the 696 test files that ran to the end in task 01, 6 at a time, with a time limit of 300 s. The test harness is the same `tools/cext-spike/shim.tcl`. ztcl-host.wasm has no `file`, `glob`, `open`, or `exec`, so `host.mjs` gives the test scripts a small `file`, `glob`, and `source` on the work folder.
+The run used the 696 test files that ran to the end in task 01, 6 at a time, with a time limit of 300 s. The test harness is the same [`tools/cext-spike/shim.tcl`](https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike/shim.tcl). ztcl-host.wasm has no `file`, `glob`, `open`, or `exec`, so `host.mjs` gives the test scripts a small `file`, `glob`, and `source` on the work folder.
 
 - 662 files ran to the end: 162,439 tests, 7,058 errors. The same 662 files have 199,200 tests and 4,847 errors in task 01.
 - 636 files have the same count of tests and of errors as in task 01: 156,924 tests.
@@ -121,7 +121,7 @@ The wasm run used 696 files and the native run 1,199, so the counts of files are
 
 ## Speed
 
-`tools/cext-spike/bench.tcl` uses a database in memory with 100,000 rows. The times are the median of 3 runs, in ms, on the same machine.
+[`tools/cext-spike/bench.tcl`](https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike/bench.tcl) uses a database in memory with 100,000 rows. The times are the median of 3 runs, in ms, on the same machine.
 
 | Part | Native | Wasm | Ratio |
 |---|---:|---:|---:|
@@ -134,9 +134,6 @@ The work of SQLite is 2 times slower in the module. The other time is in the bri
 
 ## Reproduce
 
-```sh
-tools/cext-spike/fetch.sh
-ZIG=zig tools/cext-spike/wasm.sh LIST -j 6
-```
+The scripts `fetch.sh` and `wasm.sh` of [the folder of the spike](https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike) ran it, at the last commit that has the folder: `fetch.sh`, then `ZIG=zig wasm.sh LIST -j 6`.
 
 `LIST` has one name of a test file on each line. `wasm.sh` builds `sqlite.wasm`, applies the patch in a worktree of ztcl at `$SPIKE/ztcl`, builds `ztcl-host.wasm` there, and runs the files. The run used Zig 0.17.0 and Node.js 26.12.0 on x86-64 Linux, on 2026-11-26.

@@ -18,7 +18,7 @@ The spike of task 02 kept the objects in JavaScript, so each slot was a call thr
 4. **Text.** Text crosses through one exchange buffer in each memory and one `memory.copy` in the JavaScript glue. In the wasm engine of #202, the engine copies the text and the glue is absent.
 5. **Compiled scripts.** `eval` of the same text again reuses the compiled script of ztcl. The cache key is the text, and the package gives the address of the object as a hint.
 
-The build of a package needs no generator: `libztclstubs.a` has the complete table, and `tclStubsPtr` points to it. `tools/cext-spike/slots.py` stays a tool of the spike.
+The build of a package needs no generator: `libztclstubs.a` has the complete table, and `tclStubsPtr` points to it. [`tools/cext-spike/slots.py`](https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike/slots.py) stays a tool of the spike.
 
 ## Steps
 
@@ -33,13 +33,13 @@ The build of a package needs no generator: `libztclstubs.a` has the complete tab
 
 ## Gate
 
-The `insert` part of `tools/cext-spike/bench.tcl` is within 3 times tclsh with the native binding. In task 02, tclsh took 81 ms and the spike took 3,253 ms. The gate is 243 ms on the same machine. Each step reports the 4 parts of `bench.tcl`.
+The `insert` part of [`tools/cext-spike/bench.tcl`](https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike/bench.tcl) is within 3 times tclsh with the native binding. In task 02, tclsh took 81 ms and the spike took 3,253 ms. The gate is 243 ms on the same machine. Each step reports the 4 parts of `bench.tcl`.
 
 ## State
 
 Steps 1 and 2 are in `src/cext/wasm_stubs.zig`, `src/wasm_cext.zig`, and `Interp.loadPackage` of `web/ztcl.mjs`. `zig build test-cext` runs the unit tests of the library with a fake ztcl.
 
-`tools/cext-spike/bridge.sh` builds the binding with `libztclstubs.a` and `ztcl-host.wasm` with `-Dcext-wasm`. `tools/cext-spike/bridge-bench.sh` runs `bench.tcl` 3 times on each side in turns and gives the medians. The run of 2026-11-26 was on a machine with a load average of 3, in ms:
+[`tools/cext-spike/bridge.sh`](https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike/bridge.sh) builds the binding with `libztclstubs.a` and `ztcl-host.wasm` with `-Dcext-wasm`. [`tools/cext-spike/bridge-bench.sh`](https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike/bridge-bench.sh) runs `bench.tcl` 3 times on each side in turns and gives the medians. The run of 2026-11-26 was on a machine with a load average of 3, in ms:
 
 | Part | tclsh | Bridge | Ratio | Ratio of the spike |
 |---|---:|---:|---:|---:|
@@ -52,7 +52,7 @@ The `insert` part is within the gate of 3 times. A profile of the `insert` loop 
 
 Step 3 is done. The table has 94 slots, with the 56 slots of the SQLite binding. The 4 channel slots make a channel record in the package, and the last `Tcl_UnregisterChannel` calls the close procedure of its type. Scripts do not see the channel yet: `read`, `puts`, and `close` of ztcl do not reach it.
 
-`Interp.defineCommand(name, fn)` of `web/ztcl.mjs` makes a command in JavaScript, and the option `packages` of `Interp.create` adds `load FILE ?PREFIX?` for the C packages. `tools/cext-spike/bridge-tests.sh` runs the test files with `load sqlite.wasm Sqlite3` and compares the counts of each file with task 02. The run of 2026-11-26 used the 696 files of task 02:
+`Interp.defineCommand(name, fn)` of `web/ztcl.mjs` makes a command in JavaScript, and the option `packages` of `Interp.create` adds `load FILE ?PREFIX?` for the C packages. [`tools/cext-spike/bridge-tests.sh`](https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike/bridge-tests.sh) runs the test files with `load sqlite.wasm Sqlite3` and compares the counts of each file with task 02. The run of 2026-11-26 used the 696 files of task 02:
 
 - 665 files ran to the end: 199,209 tests, 5,056 errors. Task 02 had 662 files, 162,439 tests, and 7,058 errors.
 - 688 files have the same counts as in task 02.
@@ -65,5 +65,5 @@ Next: step 4, the cost of a call, and the channel of a package in the scripts.
 
 ## Resume
 
-- The spike is in `tools/cext-spike/`. `wasm.sh` builds the module and runs the test files. `host.mjs` is the JavaScript bridge that step 3 replaces.
+- The spike is in [`tools/cext-spike/`](https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike). `wasm.sh` builds the module and runs the test files. `host.mjs` is the JavaScript bridge that step 3 replaces.
 - The spike data is in `$SPIKE`: the SQLite sources, `tclsqlite3.c`, and the counts of each run.

@@ -6,7 +6,7 @@
 #   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/corpus.tcl [DIR]
 #
 # The default DIR is ~/.cache/cext-corpus. The SQLite binding is the
-# tclsqlite3.c of tools/cext-spike/fetch.sh.
+# optional tclsqlite3.c of the spike (https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike).
 
 set here [file dirname [file normalize [info script]]]
 source $here/../lib/run.tcl
