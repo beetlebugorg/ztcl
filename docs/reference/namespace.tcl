@@ -297,7 +297,7 @@ command namespace {
         error {jot nope} {unknown or ambiguous subcommand "nope": must be add, or list2} {TCL LOOKUP SUBCOMMAND nope}
         error {jot} {wrong # args: should be "jot subcommand ?arg ...?"} {TCL WRONGARGS}
         error {namespace ensemble bogus} {bad subcommand "bogus": must be configure, create, or exists} {TCL LOOKUP INDEX subcommand}
-        error {namespace ensemble configure nope} {"nope" is not an ensemble command} {TCL LOOKUP ENSEMBLE nope}
+        error {namespace ensemble configure nope} {unknown command "nope"} {TCL LOOKUP COMMAND nope}
         error {namespace ensemble configure jot -bogus} {bad option "-bogus": must be -map, -namespace, -parameters, -prefixes, -subcommands, or -unknown} {TCL LOOKUP INDEX option -bogus}
         error {namespace ensemble exists} {wrong # args: should be "namespace ensemble exists cmdname"} {TCL WRONGARGS}
         option -command {
