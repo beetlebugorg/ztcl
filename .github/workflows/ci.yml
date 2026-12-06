@@ -614,11 +614,8 @@ jobs:
           version: ${{ env.ZIG_VERSION }}
           configs: ${{ needs.plan.outputs.cfg_site }}
       - run: zig build install wasm wasm-threads wasm-shell wasm-host
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: "3.12"
       # The forms of command text: docs/dev/reference.md#commands-in-the-docs.
-      - run: python -I tools/doc-style.py
+      - run: zig-out/bin/ztcl --allow file,channels --tclsh tools/doc-style.tcl
       # The site, with Flight Manual at the commit of tools/site.tcl.
       - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/site.tcl site
       # Each live example of the site runs in Chrome, and the files of

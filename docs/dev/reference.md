@@ -26,10 +26,10 @@ Write each `does`, `sub`, and `opt` from the behavior of ztcl and its tests, wit
 
 ## Commands in the docs
 
-Each kind of command text has one form on each page of ztcl and of ztk. The two sites follow the same rules. `tools/doc-style.py` checks the rules that a script can check, and the two repositories have the same copy of it. Run it before you push a change of a page:
+Each kind of command text has one form on each page of ztcl and of ztk. The two sites follow the same rules. `tools/doc-style.tcl` checks the rules that a script can check, and the two repositories have the same copy of it. Run it before you push a change of a page:
 
 ```sh
-python3 -I tools/doc-style.py
+zig-out/bin/ztcl --allow file,channels --tclsh tools/doc-style.tcl
 ```
 
 | Kind | Form |

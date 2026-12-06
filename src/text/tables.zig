@@ -1,5 +1,5 @@
 //! The break and width tables of ztcl::text, from the Unicode
-//! Character Database 18.0.0. tools/text-gen.py writes this file.
+//! Character Database 18.0.0. tools/text-gen.tcl writes this file.
 //! Do not edit it.
 //!
 //! `rows` has each distinct row of properties (`Props` of seg.zig).
