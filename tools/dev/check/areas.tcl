@@ -8,23 +8,46 @@
 # runs each area as one job. The paths of an area are its globs and each
 # file that one of its Zig roots reaches through @import and @embedFile.
 #
-#   area NAME -roots ZIG... -globs GLOB... -ci KEY...
+#   area NAME -roots ZIG... -globs GLOB... -skip GLOB... -ci KEY...
 #
-# -ci names the outputs of the job `changes` of ci.yml that the area
-# turns on, until the workflows call ./dev check themselves.
+# -ci names the keys of the job `plan` of ci.yml that the area turns on
+# (tools/dev/check/plan.tcl). A file that matches -skip is not in the
+# globs of the area: it can still be in its roots.
 #
 namespace eval dev::check {
     set runner src/cli/main.zig
 
-    area core -ci {quick test code native} \
+    area core -ci {test code native} \
         -roots [list $runner src/ztcl.zig src/shell_tests.zig src/capi.zig tools/boot/ztinit.zig] \
         -globs {src/**/*.zig src/**/*.tcl tools/**/*.zig tests/** packaging/**
-                tools/*.sh tools/*.tcl tools/size-* tools/sqlite-* tools/tls-* tools/fetch-*}
+                tools/*.sh tools/*.tcl tools/size-* tools/sqlite-* tools/tls-* tools/fetch-*} \
+        -skip {tests/theme.mjs tests/site.sh tools/markdown-* tools/tls-interop.tcl
+               tools/fetch-wycheproof.tcl tools/fetch-x509-limbo.tcl tools/sqlite-fresh.tcl}
     area docs -ci {docs doc_examples} \
         -roots [list $runner src/wasm.zig src/wasm_shell.zig] \
         -globs {docs/** *.md changes/** examples/** src/shell/reference.txt
                 tools/*.py tools/*.tcl tools/doc-* tools/ref* tools/site-* tools/docs-*
+                tests/site.sh} \
+        -skip {docs/site/** docs/references/** tools/build-docs.py tools/docs-* tools/site-*
+               tools/doc-style.py tests/site.sh}
+    # The website: the pages, the build of the site, and its checks in a
+    # browser. A change here runs no example of the pages.
+    area site -ci site \
+        -roots {src/wasm.zig src/wasm_shell.zig} \
+        -globs {docs/site/** docs/references/** docs/images/** tools/build-docs.py tools/docs-*
+                tools/site-* tools/doc-style.py tools/docs-requirements.txt tests/theme.mjs
                 tests/site.sh}
+    # The parts with a fuzzer or a test set of their own: their programs
+    # build and run only when a file that they reach changes.
+    area tls -ci tls \
+        -roots {src/tls/wycheproof.zig src/tls/limbo.zig src/tls/x509_fuzz.zig src/tls/interop.zig} \
+        -globs {tools/fetch-wycheproof.tcl tools/fetch-x509-limbo.tcl tools/tls-interop.tcl}
+    area virtio -ci fuzz_virtio -roots src/vm/virtio_fuzz.zig
+    area dns -ci fuzz_dns -roots src/dns_fuzz.zig
+    area markdown -ci markdown \
+        -roots {tools/markdown-spec.zig tools/markdown-fuzz.zig} \
+        -globs {tools/markdown-spec.tcl}
+    area sqlite -ci sqlite -globs {build.zig.zon src/sqlite/** tools/sqlite-fresh.tcl}
     area suite -ci suite \
         -roots [list $runner tools/suite_cmds.zig] \
         -globs {tools/dev/suite.tcl tools/tcltest*.tcl tools/fetch-tcl.tcl tests/tcl/**}

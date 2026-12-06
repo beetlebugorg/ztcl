@@ -99,7 +99,7 @@ check debug-examples docs {
 }
 
 # The style of the pages: the words, the length of a sentence, the links.
-check doc-style docs {
+check doc-style site {
     set out [sh -cases python3 tools/doc-style.py]
     if {[regexp {(\d+) pages} $out - n]} {metric pages $n}
 }
@@ -107,7 +107,7 @@ check doc-style docs {
 # The site builds with Flight Manual (tools/site.tcl), no page shows a
 # comment of the Markdown as text, and each page has its theme, its
 # contrast, and its fonts.
-check site docs {
+check site site -needs markdown {
     set site [file join [env DEV_RUN] site]
     file delete -force $site
     step "build the site"
@@ -120,7 +120,7 @@ check site docs {
 
 # The live examples of the pages run in a browser, with a picture of each
 # page.
-check docs-live docs -uses site -needs chrome {
+check docs-live site -uses site -needs chrome {
     set shots [tmp shots]
     sh -cases DEV_SHOTS=$shots node tools/docs-live.mjs [shellQuote [file join [env DEV_RUN] site]] [shellQuote [chrome]]
 }

@@ -15,17 +15,17 @@ check proc-fuzz core {
 }
 
 # The virtio devices of the VM take random input with no crash.
-check virtio-fuzz core -needs linux {
+check virtio-fuzz virtio -needs linux {
     inputs [zig build virtio-fuzz -- --seconds 30]
 }
 
 # The DNS parser takes random input with no crash.
-check dns-fuzz core {
+check dns-fuzz dns {
     inputs [zig build dns-fuzz -- --seconds 30]
 }
 
 # The crypto of TLS passes the Wycheproof vectors.
-check tls-wycheproof core {
+check tls-wycheproof tls {
     step "fetch the vectors"
     set dir [string trim [sh [shellQuote [info nameofexecutable]] tools/fetch-wycheproof.tcl]]
     set dir [lindex [split $dir \n] end]
@@ -35,7 +35,7 @@ check tls-wycheproof core {
 
 # The X.509 checks pass the x509-limbo tests, and the parser takes random
 # input with no crash.
-check tls-x509 core {
+check tls-x509 tls {
     step "fetch the limbo"
     set dir [lindex [split [string trim [sh [shellQuote [info nameofexecutable]] tools/fetch-x509-limbo.tcl]] \n] end]
     step "run the limbo"
@@ -45,7 +45,7 @@ check tls-x509 core {
 }
 
 # The TLS client talks to OpenSSL.
-check tls-interop core -needs openssl {
+check tls-interop tls -needs openssl {
     sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/tls-interop.tcl --quick client
 }
 
