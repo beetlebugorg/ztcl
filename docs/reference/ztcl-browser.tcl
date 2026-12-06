@@ -277,7 +277,7 @@ command ztcl::browser {
         synopsis {ztcl::browser goto PAGE URL ?-timeout MS?}
         summary {Loads a URL in a page and waits for its load event.}
         description {
-            Sends `Page.navigate` and waits for the event `Page.loadEventFired` of the page. An error text of the navigation, such as a name that does not resolve, gives `ZTCL BROWSER NAVIGATE`. A page that does not load in the time gives `ZTCL BROWSER TIMEOUT`.
+            Sends `Page.navigate` and waits for the event `Page.loadEventFired` of the page. An error text of the navigation, such as a name that does not resolve, gives `ZTCL BROWSER NAVIGATE`. The time limit covers the answer of the server to `Page.navigate` and the load event. A page that does not load in the time gives `ZTCL BROWSER TIMEOUT`, and the load stops.
         }
         returns {An empty string.}
         see {ztcl::browser::expect}

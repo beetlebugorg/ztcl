@@ -108,7 +108,8 @@ check browser core -needs chrome -limit 180 {
 # report) on a pool of three browsers: a pass, a fail with its
 # screenshot and console lines, the close of a page after an error,
 # parallel in source order, the time limit of a test, the JSON report,
-# and the exit code of suite (tests/browser-dsl.tcl).
+# a pool that grows under 8 tests at once, and the exit code of suite
+# (tests/browser-dsl.tcl).
 check browser-dsl core -needs chrome -limit 180 {
     set r [prog [runner] --allow file,channels,socket,package,clock,event,exec --tclsh tests/browser-dsl.tcl [tmp browser-dsl] [chrome]]
     want status [dict get $r code] 0
@@ -118,7 +119,7 @@ check browser-dsl core -needs chrome -limit 180 {
         incr n
         want $name $line "check $name 1"
     }
-    want count $n 17
+    want count $n 19
     want done [lindex [split [string trim [dict get $r out]] \n] end] done
 }
 
