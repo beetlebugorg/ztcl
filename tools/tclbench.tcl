@@ -219,7 +219,7 @@ proc run {argv} {
     # ztcl as tclsh9.1.
     file mkdir $work/bin
     if {$::tcl_platform(platform) eq "windows"} {
-        set zlink $work/bin/tclsh91.exe
+        set zlink $work/bin/tclsh9.1.exe
         file copy -force $ztcl $zlink
     } else {
         set zlink $work/bin/tclsh9.1
