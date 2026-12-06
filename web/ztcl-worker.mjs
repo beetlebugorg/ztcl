@@ -7,9 +7,19 @@ let module = null;
 // The capabilities and the files of the interpreter (WorkerInterp).
 let setup = {};
 let interp = null;
+// The id of the message that runs now. The text of each `puts` goes to
+// the page at once, as a message with `chunk`: with ztcl-host.wasm at
+// the time of the call, with ztcl.wasm when the script ends.
+let running = 0;
 
 async function current() {
-  if (!interp) interp = await Interp.create(await module, { allow: setup.allow ?? [], files: setup.files ?? null });
+  if (!interp) {
+    interp = await Interp.create(await module, {
+      allow: setup.allow ?? [],
+      files: setup.files ?? null,
+      onOutput: (text) => self.postMessage({ id: running, chunk: text }),
+    });
+  }
   return interp;
 }
 
@@ -32,6 +42,7 @@ async function handle(data) {
   }
   try {
     const it = await current();
+    running = data.id;
     it.computeLimit = data.computeLimit;
     if (data.memLimit != null) it.memLimit = data.memLimit;
     // A message with `words` is a call of Interp.call (ztcl#1516).

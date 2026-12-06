@@ -13,6 +13,24 @@ A compute unit is one command, one loop pass, or the work on 4,096 bytes of data
 
 CPU seconds change with the machine, the load, the cache, and the JIT. A bill in compute units is the same each time the customer runs the same job, and a customer can check it: the customer runs the script on their own machine and counts the same units.
 
+Run this job here two times: it uses the same count of units each time. Set the limit below that count, and the limit stops the job at that exact unit. The gauge runs in the same interpreter as the job, so its count includes the work of the gauge.
+
+<!-- run -->
+```tcl
+# A job that ends under the compute limit.
+set total 0
+foreach lamp {Elm Oak Mill Bridge Harbor} {
+    for {set i 1} {$i <= 20000} {incr i} {
+        incr total
+    }
+}
+puts "lamps lit: $total"
+```
+
+```text
+lamps lit: 100000
+```
+
 The meter also counts wall time, CPU time, and memory. Use them for a second price, such as a price for memory over time (`mem_byte_ms`), or to check the cost of a customer against the cost of the machine.
 
 ## A hosting example

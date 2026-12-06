@@ -104,6 +104,10 @@ try {
   check(e instanceof TclError && e.code === "TCL LOOKUP COMMAND nosuchcmd" && e.info.includes("while executing"), "WorkerInterp: the error has its code and its trace");
 }
 check((await wi.eval("set w")).result === hostile, "WorkerInterp: eval after call");
+let wout = "";
+wi.onOutput = (t) => (wout += t);
+const wr = await wi.eval("puts a; puts b");
+check(wr.output === "a\nb\n" && wout === "a\nb\n", "WorkerInterp: onOutput gets the text of puts one time");
 wi.stop();
 
 const here = path.dirname(fileURLToPath(import.meta.url));

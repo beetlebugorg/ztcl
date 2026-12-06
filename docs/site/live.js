@@ -34,6 +34,14 @@
 // page drops its scripts, event handlers, and links, and each PDF in a
 // viewer, with a link to open it in a tab and a link to download it.
 //
+// An example whose first line is a comment about the compute limit
+// ("# ... compute limit ...") gets a meter in its bar: a box with the
+// limit, which the reader can change, and a gauge of the compute units
+// of the run. The example runs in ztcl-host.wasm, which gives each
+// `puts` at the time of the call. METER_TCL below does the work in Tcl:
+// an execution trace reads `info cmdcount` and writes a line for the
+// gauge at each fiftieth of the limit. This file only moves the gauge.
+//
 // The editor and the highlighter come from docs/site/live.js of ztk
 // (github.com/beetlebugorg/ztk), BSD-2-Clause.
 
@@ -95,6 +103,47 @@ proc ::__term::enter {cmd op} { if {[lindex $cmd 1] eq "delete"} { catch {set ::
 proc ::__term::leave {cmd code result op} { if {$code == 0 && [lindex $cmd 1] eq "new"} { set ::__term::last $result; set ::__term::snap {} } }
 trace add execution ::ztcl::vt enter ::__term::enter
 trace add execution ::ztcl::vt leave ::__term::leave`;
+// The meter of the compute units, in the interpreter of the example.
+// `::__meter::run LIMIT CODE` runs CODE at the global level, and
+// `::__meter::end` runs after it. Each line for the gauge starts with
+// \x1e, then the percent, the state (run, done, or stop), and the text.
+// The trace runs in the same interpreter, so the count includes the
+// work of the meter. The compute limit stops the script and the trace
+// together, so `end` writes the last line of a script that it stopped.
+const METER_TCL = String.raw`namespace eval ::__meter { variable base 0 next 0 step 1 limit 1 done 0 }
+proc ::__meter::fmt {n} { regsub -all {\d(?=(\d{3})+$)} $n {&,} }
+proc ::__meter::show {used state} {
+    variable limit
+    set pct [expr {min(100, 100 * $used / $limit)}]
+    puts "\x1e$pct $state [fmt $used] of [fmt $limit] units"
+}
+proc ::__meter::tick {args} {
+    variable next
+    set used [expr {[info cmdcount] - $::__meter::base}]
+    if {$used < $next} return
+    set next [expr {$used + $::__meter::step}]
+    show $used run
+}
+proc ::__meter::body {code} { uplevel #0 $code }
+trace add execution ::__meter::body enterstep ::__meter::tick
+proc ::__meter::run {max code} {
+    variable base [info cmdcount]
+    variable limit $max
+    variable step [expr {max(1, $max / 50)}]
+    variable next 0
+    variable done 0
+    show 0 run
+    set rc [catch {body $code} r opts]
+    show [expr {[info cmdcount] - $base}] done
+    set done 1
+    return -options $opts $r
+}
+proc ::__meter::end {} {
+    variable done
+    variable limit
+    if {!$done} { show $limit stop }
+}`;
+const METER_LIMIT = 2_000_000;
 const TERM_CELLS = String.raw`if {$::__term::snap ne ""} { set ::__term::snap } elseif {$::__term::last eq "" || [catch {::__term::cells $::__term::last} v]} { list } else { set v }`;
 
 // The 256 colors of a terminal: the 16 colors from the tokens of
@@ -253,6 +302,49 @@ class Example {
     this.info.className = "ld-hud";
     this.info.textContent = `Compute limit ${LIMIT.toLocaleString("en-US")}`;
     bar.appendChild(this.info);
+    this.meter = !fig.dataset.wasm && !this.stage && !fig.dataset.term && /^#.*compute limit/i.test(this.original.split("\n")[0]);
+    if (this.meter) this.addMeter(bar);
+  }
+
+  // The meter: the limit box, the gauge, and the text of the count.
+  addMeter(bar) {
+    this.info.hidden = true;
+    const box = document.createElement("span");
+    box.className = "ld-meter";
+    const label = document.createElement("label");
+    label.textContent = "Limit ";
+    this.limit = document.createElement("input");
+    Object.assign(this.limit, { type: "number", min: 1000, max: LIMIT, step: 1000, value: METER_LIMIT });
+    this.limit.inputMode = "numeric";
+    label.append(this.limit);
+    this.gauge = document.createElement("span");
+    this.gauge.className = "ld-gauge";
+    this.gauge.setAttribute("role", "progressbar");
+    this.gauge.setAttribute("aria-label", "Compute units of the run");
+    this.gauge.setAttribute("aria-valuemin", "0");
+    this.gauge.setAttribute("aria-valuemax", "100");
+    this.fill = document.createElement("span");
+    this.gauge.append(this.fill);
+    this.units = document.createElement("span");
+    this.units.className = "ld-units";
+    this.units.textContent = "0 units";
+    box.append(label, this.gauge, this.units);
+    bar.appendChild(box);
+    let timer = 0;
+    this.limit.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => this.run(), 400);
+    });
+  }
+
+  // Moves the gauge for one line of METER_TCL: "PERCENT STATE TEXT".
+  gaugeLine(line) {
+    const [pct, state, ...text] = line.split(" ");
+    this.fill.style.width = `${pct}%`;
+    this.gauge.setAttribute("aria-valuenow", pct);
+    this.gauge.dataset.state = state;
+    this.fig.dataset.meter = state;
+    this.units.textContent = text.join(" ");
   }
 
   paint() {
@@ -285,22 +377,36 @@ class Example {
       }
     }
     const opts = files ? { computeLimit: LIMIT, allow: ["file"], files } : { computeLimit: LIMIT };
-    const tcl = (this.tcl = new m.WorkerInterp(new URL(wasm, base), opts));
-    let text = "";
-    tcl.onOutput = (t) => { text += t; };
+    const meter = this.meter;
+    const limit = meter ? Math.min(LIMIT, Math.max(1000, Math.floor(Number(this.limit.value)) || METER_LIMIT)) : LIMIT;
+    if (meter) opts.computeLimit = limit;
+    const tcl = (this.tcl = new m.WorkerInterp(new URL(meter ? "ztcl-host.wasm" : wasm, base), opts));
+    let text = "", part = "";
+    // The output of a meter example, less the lines for the gauge.
+    tcl.onOutput = (t) => {
+      if (!meter) { text += t; return; }
+      const lines = (part + t).split("\n");
+      part = lines.pop();
+      for (const l of lines) {
+        if (l.startsWith("\x1e")) { if (seq === this.seq) this.gaugeLine(l.slice(1)); } else text += l + "\n";
+      }
+    };
     this.stop.disabled = false;
     const term = this.screen && !this.screen.hidden;
     if (term) await tcl.eval(TERM_TRACE);
+    if (meter) await tcl.eval(METER_TCL);
     const t0 = performance.now();
-    const r = await tcl.eval(this.ta.value, { collect: !!files });
+    if (meter) await tcl.call("set", "::__meter::code", this.ta.value);
+    const r = await tcl.eval(meter ? `::__meter::run ${limit} $::__meter::code` : this.ta.value, { collect: !!files });
     const ms = performance.now() - t0;
+    if (meter) await tcl.eval("::__meter::end");
     const cells = term ? await tcl.eval(TERM_CELLS) : null;
     if (seq !== this.seq) return;
     this.stop.disabled = true;
     tcl.stop();
     this.fig.dataset.live = "1";
     this.fig.dataset.ok = String(r.ok);
-    const output = (r.output ?? "") || text;
+    const output = meter ? text + part : (r.output ?? "") || text;
     this.out.replaceChildren();
     if (output) this.out.append(output.endsWith("\n") ? output : output + "\n");
     if (r.result !== "" || !r.ok) {
@@ -408,7 +514,11 @@ if (params.has("snippettest")) {
     for (const e of examples) {
       const r = await e.run();
       const made = e.fig.dataset.outFiles ? `:files=${e.fig.dataset.outFiles}` : "";
-      out.live.push(`${e.fig.id}:${e.fig.dataset.live}:${r?.ok}:${e.out.textContent.slice(0, 40)}${made}`);
+      // A meter example passes when its gauge shows the end of the run:
+      // the end of the script, or the stop at the compute limit.
+      const ok = e.meter ? ["done", "stop"].includes(e.fig.dataset.meter) && / units$/.test(e.units.textContent) : r?.ok;
+      const gauge = e.meter ? `:meter=${e.fig.dataset.meter} ${e.units.textContent}` : "";
+      out.live.push(`${e.fig.id}:${e.fig.dataset.live}:${ok}:${e.out.textContent.slice(0, 40)}${made}${gauge}`);
     }
     const e = examples[0];
     if (e) {

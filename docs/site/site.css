@@ -798,3 +798,10 @@ a.path:hover .path-link { text-decoration: underline; }
 .page-pdf:hover { color: var(--text); background: var(--bg-soft); }
 .page-pdf:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media print { .page-pdf { display: none; } }
+/* The meter of the compute units of a live example (live.js). */
+.live-demo .ld-meter { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; font: 12px/1.6 var(--mono); }
+.live-demo .ld-meter input { width: 7.5em; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 6px; padding: 2px 6px; }
+.live-demo .ld-gauge { position: relative; width: 96px; height: 8px; border-radius: 4px; background: var(--bg-soft); box-shadow: inset 0 0 0 1px var(--line-strong); overflow: hidden; }
+.live-demo .ld-gauge > span { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--accent); }
+.live-demo .ld-gauge[data-state="stop"] > span { background: var(--warn); }
+.live-demo .ld-units { min-width: 22ch; font-variant-numeric: tabular-nums; }
