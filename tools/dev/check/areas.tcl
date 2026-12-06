@@ -36,6 +36,14 @@ namespace eval dev::check {
                 tests/site.tcl} \
         -skip {docs/site/** docs/references/** tools/build-docs.py tools/docs/docs-* tools/docs/site-* tools/site-*
                tools/doc-style.tcl tests/site.tcl}
+    # The pages, the site, and web/, with no roots: the checks of the site
+    # in Chrome (the live examples and the accessibility, job site-chrome)
+    # run for a change here, and not for each change of the runner. The
+    # full run of each night runs them too.
+    area pages -ci pages \
+        -globs {docs/** *.md examples/** web/** tools/docs/docs-* tools/docs/site-* tools/site-*
+                tools/doc-style.tcl tests/site.tcl} \
+        -skip {docs/references/**}
     # The website: the pages, the build of the site, and its checks in a
     # browser. A change here runs no example of the pages.
     area site -ci site \
