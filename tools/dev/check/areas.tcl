@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The areas of the checks of ztcl (./dev check, tools/dev/check.tcl). The
+# checks of each area are in tools/dev/checks/AREA*.tcl.
+#
+# An area is a group of checks with the paths that they test. A change
+# of a file in the paths of an area runs the checks of that area. CI
+# runs each area as one job. The paths of an area are its globs and each
+# file that one of its Zig roots reaches through @import and @embedFile.
+#
+#   area NAME -roots ZIG... -globs GLOB... -ci KEY...
+#
+# -ci names the outputs of the job `changes` of ci.yml that the area
+# turns on, until the workflows call ./dev check themselves.
+#
+namespace eval dev::check {
+    set runner src/cli/main.zig
+
+    area core -ci {quick test code native} \
+        -roots [list $runner src/ztcl.zig src/shell_tests.zig src/capi.zig tools/boot/ztinit.zig] \
+        -globs {src/**/*.zig src/**/*.tcl tools/**/*.zig tests/** packaging/**
+                tools/*.sh tools/*.tcl tools/size-* tools/sqlite-* tools/tls-* tools/fetch-*}
+    area docs -ci {docs doc_examples} \
+        -roots [list $runner src/wasm.zig src/wasm_shell.zig] \
+        -globs {docs/** *.md changes/** examples/** src/shell/reference.txt
+                tools/*.py tools/*.tcl tools/doc-* tools/ref* tools/site-* tools/docs-*
+                tests/site.sh}
+    area suite -ci suite \
+        -roots [list $runner tools/suite_cmds.zig] \
+        -globs {tools/dev/suite.tcl tools/tcltest*.tcl tools/fetch-tcl.sh tests/tcl/**}
+    area jit -ci {jit native} \
+        -roots [list $runner src/jit.zig tools/jit-fuzz.zig] \
+        -globs {src/jit/** src/vm.zig tests/jit/** tools/jit-* tools/aot-*}
+    area targets -ci code \
+        -roots [list $runner src/ztcl.zig src/capi.zig src/libztcl.zig] \
+        -globs {packaging/** tests/targets.sh tools/size-* tools/pe-*}
+    area wasm -ci {wasm wasm_compile} \
+        -roots {src/wasm.zig src/wasm_shell.zig src/enclave_core.zig src/point_rt.zig
+                tools/point-wasm-ref.zig tools/point-rt-ref.zig} \
+        -globs {web/** npm/** wit/** enclave/** examples/web/** tests/web/** tests/point/**
+                src/wasm_aot/** tools/wasm* tools/web* tools/point*}
+    area wasi -ci wasi \
+        -roots [list $runner src/cli/wasi_run.zig src/wasi/p3.zig] \
+        -globs {src/wasi/** wit/** tests/wasi* tools/wasi* tools/witgen/** examples/wasm/**
+                tests/device-examples.sh}
+    area cext -ci {cext cext_wasm wasm_engine} \
+        -roots [list $runner src/libztcl.zig src/tclstub.zig src/cext_stubs.zig src/wasm.zig src/wasm_spec.zig src/wasm_fuzz.zig] \
+        -globs {src/cext/** src/wasmrt/** tests/cext/** tests/libztcl/** tests/wasm/**
+                tests/wasm-spec.sh tools/cext/** tools/libztcl/** packaging/libztcl/**}
+}

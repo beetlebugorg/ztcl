@@ -11,6 +11,7 @@
 // zero byte.
 //
 // SPDX-License-Identifier: BSD-2-Clause
+import { devShot } from "./dev/shot.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -121,6 +122,7 @@ async function open(name, fake) {
   await send("Page.navigate", { url: `${base}/playground/${name}` });
   await waitJS(`(document.getElementById("support")?.textContent ?? "") !== ""`);
   await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: result.identifier });
+  await devShot(send, name);
   return evalJS(`document.getElementById("support").textContent`);
 }
 const text = (id) => evalJS(`document.getElementById(${JSON.stringify(id)}).textContent`);

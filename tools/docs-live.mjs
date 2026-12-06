@@ -16,6 +16,7 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+import { devShot } from "./dev/shot.mjs";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -153,5 +154,6 @@ for (const page of pages) {
   const head = await evalJS(`(async () => { const a = document.querySelector(".ld-file a[download]"); if (!a) return ""; const b = await (await fetch(a.href)).arrayBuffer(); return new TextDecoder().decode(new Uint8Array(b).slice(0, 8)) + " " + b.byteLength; })()`);
   if (head) check(`${page}: the PDF of the blob URL`, head.startsWith("%PDF-"), head);
   check(`${page}: no page errors`, pageErrors.length === 0, pageErrors.join("; "));
+  await devShot(send, page);
 }
 done(failed ? 1 : 0);

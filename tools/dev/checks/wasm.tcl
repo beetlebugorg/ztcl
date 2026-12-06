@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The checks of the area wasm: the WebAssembly libraries, their sizes,
+# the JavaScript of web/, the demos of the Web APIs in a browser, the npm
+# package, the AOT code of wasm, and the point procs (docs/dev/dev-tool.md).
+
+namespace eval dev::check {
+
+# The wasm libraries: the library, with threads, with the shell, with the
+# host APIs, and the core of the enclave.
+check wasm-build wasm {
+    zig build install wasm wasm-threads wasm-shell wasm-host enclave-core
+}
+
+# The size of each library, raw and with gzip: a graph over the runs.
+measure wasm-size wasm -uses wasm-build {
+    foreach f [lsort [glob zig-out/lib/*.wasm]] {
+        set name [file rootname [file tail $f]]
+        set data [dev::readBinary $f]
+        metric $name [expr {[string length $data] / 1024}] KiB
+        metric $name-gzip [expr {[string length [zlib gzip $data -level 9]] / 1024}] KiB
+    }
+}
+
+# The Node.js tests of the libraries: each one prints a line for each case.
+foreach {name limit about command} {
+    wasm-smoke 3600 "The library loads in Node.js and runs a script."
+        {node tools/wasm-smoke.mjs zig-out/lib/ztcl.wasm}
+    wasm-host 600 "The commands of the host library, with fake hosts."
+        {node tools/wasm-host.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm}
+    wasm-web 600 "web/ztcl.mjs and the Node.js example."
+        {node tools/wasm-web.mjs zig-out/lib/ztcl.wasm}
+    wasm-shell 600 "The shell of the site, through web/ztcl-shell.mjs."
+        {node tools/wasm-shell.mjs zig-out/lib/ztcl-shell.wasm}
+    wasm-typeset 3600 "The typesetter in wasm makes the PDFs of the native runner."
+        {node tools/wasm-typeset.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-shell.wasm}
+    web-api 3600 "The commands web:: of the host library with a fake navigator.serial."
+        {node tools/web-api.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm}
+    web-groups 3600 "The Tcl wrappers of the groups of web:: and the demo scripts, with fake device APIs."
+        {node tools/web-groups.mjs zig-out/lib/ztcl-host.wasm}
+    wasm-threads 3600 "The threads of the wasm library in Node.js."
+        {node tools/wasm-threads.mjs node}
+} {
+    check $name wasm -uses wasm-build -needs node -limit $limit -about $about "sh -cases $command"
+}
+
+# The demo pages of the Web APIs in a headless Chromium with fake device
+# APIs, with a picture of each page.
+check web-demos wasm -uses wasm-build -needs chrome {
+    zig build wasm-host
+    sh -cases DEV_SHOTS=[tmp shots] node tools/web-demos.mjs [shellQuote [chrome]]
+}
+
+# The threads of the wasm library in a browser.
+check wasm-threads-browser wasm -uses wasm-build -needs chrome {
+    sh -cases CHROME=[shellQuote [chrome]] node tools/wasm-threads.mjs browser
+}
+
+# The npm package builds, and its tests pass in Node.js, in a browser,
+# and from a CDN layout.
+check npm wasm -uses wasm-build -needs chrome {
+    sh node npm/build.mjs
+    sh -cases CHROME=[shellQuote [chrome]] node npm/test/run.mjs node browser cdn
+    set out [sh "cd zig-out/npm && npm pack --dry-run 2>&1"]
+    if {[regexp {package size:\s+([\d.]+) (\w+)} $out - n unit]} {metric package-size $n $unit}
+}
+
+# The AOT code of wasm: the bundle, a sweep of the compute limit, the GC
+# stress, the suite, and the fuzzer.
+check wasm-aot wasm -needs node {
+    zig build install wasm wasm-aot
+    step "the bundle"
+    sh node tools/wasm-bundle.mjs zig-out/bin/ztcl zig-out/lib/ztcl.wasm
+    set scripts [concat [glob tests/jit/*.tcl] [glob tests/mem/*.tcl]]
+    step "the sweep"
+    sh node tools/wasm-aot.mjs --quiet --sweep 4 {*}$scripts {*}[glob bench/*.tcl]
+    step "the GC stress"
+    sh node tools/wasm-aot.mjs --quiet --gc-stress 7 {*}$scripts
+    step "the suite"
+    sh -cases node tools/wasm-aot-suite.mjs
+    step "the fuzzer"
+    sh tools/wasm-aot-fuzz.sh -n 100 -k 2
+}
+
+# The point procs in wasm agree with the native Program.run, bit for bit.
+check wasm-point wasm -needs node {
+    zig build install point-rt wasm-simd
+    sh -cases tools/point-wasm-diff.sh
+    zig build point-wasm-fuzz -- --count 300
+    sh -cases node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
+}
+
+}

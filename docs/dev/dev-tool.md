@@ -64,6 +64,78 @@ run` as a child, and they read the events of the run (`.dev/runs/ID/
 events.tsv`, `tools/dev/lib/events.tcl`) as they come. So a run in a
 terminal shows in the GUI too, and the log of a run stays after it.
 
+## The contract of a check
+
+A check is a Tcl body in the file of its area (`tools/dev/checks/AREA.tcl`).
+The tool runs each body in a child process (`./dev check exec NAME`), with
+a time limit, and the output of the child goes to the log of the check. The
+body tells the run what it found with the procs of `tools/dev/check/api.tcl`:
+
+| Proc | Event | Description |
+|---|---|---|
+| `step TEXT` | step | A part of the check starts. The panel shows it as the state of the row. |
+| `metric NAME VALUE ?UNIT? ?-better low\|high?` | metric | A number: a count, a size, a time. The panel shows it with its trend. |
+| `case NAME ok\|fail\|skip ?DETAIL?` | case | One test case of the check. The panel shows the cases and their counts. |
+| `shot PATH ?TITLE?` | shot | A picture (PNG) that the check made. The panel shows it. |
+| `artifact PATH ?TITLE?` | artifact | Any other file that the check made, such as a report. |
+| `fail REASON` | | Ends the check as a failure with this reason. |
+
+Each proc writes one line `##dev KIND ...` to the output. The parent reads
+these lines as they come and records them as events (`events.tsv`). So a
+program in another language (sh, Node, Zig) gives the same records when it
+prints the same lines.
+
+The run adds these to each check, with no work in the body:
+
+- **time**: the seconds of the check.
+- **peak memory**: the largest sum of the resident memory of the processes
+  of the check, read from `/proc` each half second (Linux only).
+- **signature**: on a failure, a short hash of the reason and the names of
+  the failed cases, with the numbers, paths, and times taken out. The same
+  signature in two runs is the same failure. The panel marks a new failure,
+  a failure that repeats, and a check that passes and fails with no change
+  (a flaky check).
+- **hash of each shot**: the panel marks a picture that changed since the
+  last run.
+
+A **measure** (`measure NAME AREA BODY`) is a check that records metrics for
+the graphs, such as the size of each wasm library. It never fails: an
+error of its body is a note of the run.
+
+The comment above a check in its file is its description: `./dev check
+list`, the panel, and the report show it.
+
+The other procs of the API:
+
+| Proc | Description |
+|---|---|
+| `sh COMMAND` | Runs a shell command. A failure fails the check. |
+| `zig ARGS...` | Runs `zig` with the memory cap. |
+| `runner ?MODE?` | Builds the runner in MODE (`debug`, `safe`, or `fast`) into `.dev/out/MODE`, one time in each run, and gives its path. So the order of the checks does not matter. |
+| `ztcl ARGS...` | Runs the Debug runner as a tclsh, with `file`, `channels`, and `exec`. |
+| `expect A OP B MESSAGE` | Fails the check when `A OP B` is false. |
+| `same PATH TEXT` | Fails the check when the file does not have this text, and keeps the new text as an artifact. |
+| `tmp NAME` | A new folder of the check inside the folder of the run. |
+
+## The report
+
+`./dev report` draws the pictures of a run in ztk `--headless`, with the code
+of the panel, and writes a summary in Markdown:
+
+| File | Description |
+|---|---|
+| `panel.png` | The panel with the results of the run. |
+| `checks/NAME.png` | A card for each check: the state, the time, the peak memory, the bar of the cases, the reason and the signature of a failure, and a graph of each metric over the last 30 runs. |
+| `shots/NAME/` | The pictures that the checks took. |
+| `run/` | The events and the logs of the run. |
+| `summary.md` | The totals, the failures with their signatures, a table of the checks with a sparkline of each metric, and the cards of each area. |
+
+In CI, the summary goes to the summary of the job, with `-base` set to the
+URL where the pictures are.
+
+The detail pane of the panel shows the same records in four tabs: Log,
+Cases, Metrics (the graphs), and Shots.
+
 ## The layout
 
 ```
@@ -74,9 +146,16 @@ tools/
     lib/             The shared procs: base.tcl (files, git, run), paths.tcl
                      (the graph of imports and the globs).
     check.tcl        ./dev check: run, list, why, select.
-    check/table.tcl  The areas and the checks.
-    check/run.tcl    The run of one check: needs, time limit, result line.
+    check/areas.tcl  The areas and their paths.
+    check/api.tcl    The procs of a check body (the contract above).
+    check/run.tcl    The run of one check: needs, time limit, records.
+    checks/AREA.tcl  The checks of each area, as Tcl bodies.
     suite.tcl        ./dev suite run: the Tcl test suite.
+    gui.tcl          ./dev gui: the panel in a window.
+    report.tcl       ./dev report: the pictures and the summary of a run.
+    panel/           The panel (ztk): main.tcl, model.tcl, side.tcl (the
+                     detail pane), chart.tcl, report.tcl, and app.css.
+    shot.mjs         The pictures of the browser tests (DEV_SHOTS).
 ```
 
 ## The rules for each file

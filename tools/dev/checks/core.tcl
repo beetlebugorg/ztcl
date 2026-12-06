@@ -1,0 +1,114 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The checks of the area core: the runner, its unit tests, its command
+# line, and the parts of src/ with their own tests (docs/dev/dev-tool.md).
+#
+#   check NAME AREA ?-needs WORDS? ?-uses CHECKS? ?-limit SECS? BODY
+#
+# A body is Tcl with the procs of tools/dev/check/api.tcl. The CLI checks
+# of the runner are in core-cli.tcl, and the fuzzers and the protocol
+# checks in core-fuzz.tcl.
+
+namespace eval dev::check {
+
+# The Debug runner builds. Its size is a metric.
+check build core {
+    set exe [runner]
+    metric size [expr {[file size $exe] / 1024}] KiB
+}
+
+# The Zig files have the format of zig fmt.
+check fmt core -limit 600 {
+    zig fmt --check build.zig src
+}
+
+# The unit tests of the runner.
+check unit core {
+    zigTests [zig build test --summary all]
+}
+
+# The unit tests with the precise GC.
+check unit-gc core {
+    zigTests [zig build test -Dgc-precise=true --summary all]
+}
+
+# The unit tests in a build with no JIT.
+check unit-nojit core {
+    zigTests [zig build test -Djit=false --summary all]
+}
+
+# The module map of src/: its tests, and the counts of imports and of
+# cycles. The map is an artifact.
+check modmap core {
+    zig test tools/modmap.zig
+    set out [zig run tools/modmap.zig -- --only summary,areas,cycles]
+    set md [file join [tmp map] modmap.md]
+    dev::write $md $out
+    artifact $md "the module map"
+    if {[regexp {Imports between files[^|]*\| (\d+)} $out - n]} {metric imports $n}
+    if {[regexp {Cycles \(components[^|]*\| (\d+)} $out - n]} {metric cycles $n "" -better low}
+}
+
+# A script runs, and its output comes between the lines of the shell.
+check script core {
+    set z [runner]
+    want "bench/sum.tcl" [dict get [prog $z bench/sum.tcl] out] 499999500000
+    set h [file join [tmp h] h.tcl]
+    dev::write $h "puts hello\n"
+    want "the order of the output" [dict get [prog sh -c "echo first; '$z' '$h'; echo last"] out] "first\nhello\nlast"
+}
+
+# The runner with the JIT is not much slower than with no JIT in a
+# Debug build: a build in Debug must stay usable.
+check debug-jit-speed core {
+    set z [runner]
+    set f [file join [tmp alloc] alloc.tcl]
+    dev::write $f {
+        proc f {n} {
+            set l {}
+            for {set i 0} {$i < $n} {incr i} {
+                lappend l [string repeat x [expr {$i % 40}]]
+            }
+            llength $l
+        }
+        for {set k 0} {$k < 20} {incr k} { f 5000 }
+    }
+    set jit [ms {prog $z $f}]
+    set nojit [ms {prog $z --no-jit $f}]
+    metric jit $jit ms
+    metric nojit $nojit ms
+    expect $jit <= [expr {3 * $nojit}] "the run with the JIT lasts more than 3 times the run with no JIT"
+}
+
+# The TUIs: each tool drives a program on a pseudo-terminal through
+# ztcl::vt and prints a line for each case.
+foreach {name tool allow} {
+    observe-tui observe-tui.tcl file,channels,exec,event,clock
+    shell-tui shell-tui.tcl exec,channels,file,clock,env,event
+    allow-tui allow-tui.tcl exec,channels,file,clock,env,event
+} {
+    check $name core -about "The $name tool drives the program on a pseudo-terminal and checks the screens." [string map [list @TOOL@ $tool @ALLOW@ $allow] {
+        set z [file normalize [runner]]
+        sh -cases [shellQuote $z] --allow @ALLOW@ --tclsh tools/@TOOL@ [shellQuote $z]
+    }]
+}
+
+# The Markdown parser passes the CommonMark spec, and its fuzzer runs.
+check markdown-spec core {
+    sh -cases tools/markdown-spec.sh
+    zig build markdown-fuzz -- --count 50000
+    metric fuzz-cases 50000 "" -better high
+}
+
+# The SQLite package builds from a fresh cache, with sqlite3.c at the
+# root of the package.
+check sqlite-fresh core -limit 900 {
+    set tmp [tmp fresh]
+    set out [sh env ZIG_GLOBAL_CACHE_DIR=$tmp/cache ZIG_LOCAL_PKG_DIR=$tmp/pkg [env DEV_CAP] \
+        zig build sqlite-smoke -Dmod-sqlite=true --summary line]
+    regexp {\.sqlite = .*?\.hash = "([^"]+)"} [dev::read build.zig.zon] - hash
+    if {![file exists $tmp/pkg/$hash/sqlite3.c]} {fail "no sqlite3.c at the root of the package $hash"}
+    case "the package $hash" ok
+}
+
+}

@@ -168,3 +168,16 @@ Frame.list { display: flex; background-color: var(--card); border: 1px solid var
 Frame.list.grow { flex: 1 1 0; }
 Treeview { font-family: Inter; font-size: 12px; background-color: var(--card); border-width: 0; }
 Text.source { font-family: "JetBrains Mono"; font-size: 11px; background-color: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; }
+
+/* The detail pane: the tabs, the charts, and the pictures. */
+TNotebook { background-color: var(--bg); }
+TNotebook.grow { flex: 1 1 0; }
+TNotebook.Tab { font-family: Inter; font-size: 12px; padding: 4px 12px; background-color: var(--bg); color: var(--muted); }
+TNotebook.Tab:selected { color: var(--accent); background-color: var(--card); }
+Frame.tabpage { display: flex; padding: 8px 0 0 0; background-color: var(--bg); }
+Frame.tabpage.stack { flex-direction: column; gap: 8px; }
+Canvas.chartcanvas { background-color: var(--card); border: 1px solid var(--border); border-radius: 8px; }
+Label.chip { font-family: "JetBrains Mono"; font-size: 10px; color: var(--bad); border: 1px solid var(--bad); border-radius: 4px; padding: 0 4px; background-color: var(--bad-soft); }
+Label.shot { background-color: var(--card); color: var(--muted); }
+Treeview.shotlist { max-height: 96px; }
+Frame.side > Label.muted { flex-shrink: 0; }

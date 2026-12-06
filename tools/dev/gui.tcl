@@ -15,13 +15,13 @@ dev::sub gui "" {
 } {
     -ztk "" "the ztk program"
 } {
-    set main [dev::path tools dev panel main.tcl]
-    set candidates [list $ztk [lindex [auto_execok ztk] 0] [dev::path .. ztk zig-out bin ztk]]
-    foreach z $candidates {
-        if {$z ne "" && [file executable $z]} {
-            exec $z --allow exec,env,event $main 2>@stderr &
-            return
-        }
+    exec [dev::ztk $ztk] --allow exec,env,event [dev::path tools dev panel main.tcl] 2>@stderr &
+}
+
+# The ztk program: the given path, ztk on the PATH, or ../ztk.
+proc dev::ztk {given} {
+    foreach z [list $given [lindex [auto_execok ztk] 0] [dev::path .. ztk zig-out bin ztk]] {
+        if {$z ne "" && [file executable $z]} {return $z}
     }
     dev::fail "no ztk: install it (https://beetlebug.org/ztk/install/), or give -ztk PATH"
 }

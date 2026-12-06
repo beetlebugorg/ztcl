@@ -25,6 +25,8 @@ namespace eval ::dev {variable embedded 1}
 source [file join $here .. .. dev.tcl]
 dev::load
 source [file join $here model.tcl]
+source [file join $here chart.tcl]
+source [file join $here side.tcl]
 
 if {[info commands ztk::style] eq ""} {
     puts stderr "the dev panel needs ztk: https://beetlebug.org/ztk/install/"
@@ -101,11 +103,7 @@ ttk::scrollbar $M.list.y -orient vertical -command [list $T yview]
 $T configure -yscrollcommand [list $M.list.y set]
 
 set SIDE [w frame .app.body.pw.side side]
-w frame $SIDE.head panehead
-L $SIDE.head.t h2 "Log"
-w frame $SIDE.head.grow grow
-L $SIDE.head.s muted ""
-set LOG [w text $SIDE.text {source grow} -wrap none -height 10]
+side::build $SIDE
 .app.body.pw add $M -weight 3
 .app.body.pw add $SIDE -weight 2
 # The list gets 60 % of the width at the start; the sash moves it.
@@ -288,32 +286,6 @@ proc ago {ms} {
     clock format [expr {$ms / 1000}] -format "%b %d"
 }
 
-# ---- The log of the row at the cursor -------------------------------------
-
-proc showLog {} {
-    set T $::T
-    set row [lindex [$T selection] 0]
-    set L $::LOG
-    if {$::view ne "checks" || $row eq "" || [string match area:* $row]} {
-        .app.body.pw.side.head.s configure -text ""
-        $L delete 1.0 end
-        $L insert end "Pick a check to see its log. The log follows a check while it runs.\n\n"
-        $L insert end "a      run each check\nc      run the checks of the changed areas\n"
-        $L insert end "space  mark a check\nr      run the marked checks, or the checks at the cursor\n"
-        $L insert end "F      run the failed checks again\nx      stop the run\nCtrl-K run a command of ./dev\n"
-        $L insert end "1 2 3  the views: checks, history, commands\n"
-        return
-    }
-    set text [panel::logOf $row]
-    set follow [expr {[lindex [$L yview] 1] >= 0.999}]
-    .app.body.pw.side.head.s configure -text "$row  ·  [dict get [panel::checks] $row area]"
-    if {[$L get 1.0 end-1c] ne $text} {
-        $L delete 1.0 end
-        $L insert end $text
-        if {$follow} {$L see end}
-    }
-}
-
 # ---- The actions -----------------------------------------------------------
 
 proc runChecks {args} {
@@ -378,11 +350,11 @@ proc palette {} {
 proc tick {} {
     set new [panel::poll]
     if {[llength $new] || [panel::running]} {render}
-    showLog
+    side::show
     if {[panel::running]} {after 250 tick} else {render}
 }
 
-bind $T <<TreeviewSelect>> showLog
+bind $T <<TreeviewSelect>> {set side::shown ""; side::show}
 bind . <space> toggleMark
 foreach {key cmd} {a runChecks c runChanged r runMarked F runFailed x panel::stop
         1 {showView checks} 2 {showView runs} 3 {showView tools} q exit} {
