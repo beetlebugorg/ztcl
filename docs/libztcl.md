@@ -20,8 +20,8 @@ The release archives `libztcl-VERSION-TARGET.tar.gz` have the same files. Extrac
 
 | File | What it is |
 |---|---|
-| `lib/libtcl8.6.so` (Linux), `lib/libtcl8.6.dylib` (macOS) | The library. The SONAME is `libtcl8.6.so`. The install name is `@rpath/libtcl8.6.dylib`. |
-| `lib/libtclstub8.6.a` | The stub library for extensions built with `-DUSE_TCL_STUBS`. |
+| `lib/libtcl8.6.so` (Linux), `lib/libtcl8.6.dylib` (macOS), `bin/tcl86t.dll` with `lib/tcl86t.lib` (Windows) | The library. The SONAME is `libtcl8.6.so`. The install name is `@rpath/libtcl8.6.dylib`. On Windows the names are those of a Tcl 8.6 with threads: link `-ltcl86t`, and put `tcl86t.dll` next to the program or in `PATH`. |
+| `lib/libtclstub8.6.a`, `lib/tclstub86.lib` (Windows) | The stub library for extensions built with `-DUSE_TCL_STUBS`. |
 | `include/tcl8.6/` and `include/` | The public headers of Tcl 8.6.16: `tcl.h`, `tclDecls.h`, `tclPlatDecls.h`, `tclTomMath.h`, and `tclTomMathDecls.h`. Some systems put them in `include/tcl8.6` and others in `include`, so the kit has them in both. |
 | `lib/tclConfig.sh` | The variables of Tcl for TEA: `configure --with-tcl=PREFIX/lib`. |
 | `lib/pkgconfig/tcl.pc`, `lib/pkgconfig/ztcl.pc` | The files of `pkg-config`. The two give the same flags. |
@@ -62,6 +62,12 @@ A stubs extension links `libtclstub8.6.a` and calls `Tcl_InitStubs` in its init 
 
 ```sh
 cc -shared -fPIC -DUSE_TCL_STUBS -I"$HOME/ztcl/include/tcl8.6" ext.c -o ext.so -L"$HOME/ztcl/lib" -ltclstub8.6
+```
+
+On Windows, in Git Bash with `zig cc`, the extension is a `.dll` and the stub library is `tclstub86`:
+
+```sh
+zig cc -shared -DUSE_TCL_STUBS -I"$HOME/ztcl/include/tcl8.6" ext.c -o ext.dll -L"$HOME/ztcl/lib" -ltclstub86
 ```
 
 A TEA extension reads `lib/tclConfig.sh`: give `./configure --with-tcl="$HOME/ztcl/lib"`. The test `tools/libztcl/kit.sh` builds an extension with the variables of that file, as TEA does. The extension loads with `load` in a program on libztcl, in the `ztcl` runner (with the capability `cext`), and in the tclsh of Tcl 8.6. The stub library of the kit works with the libtcl8.6 of Tcl too.

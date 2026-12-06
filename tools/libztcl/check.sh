@@ -56,7 +56,7 @@ if [ -n "$win" ]; then
   cp "$lib/../bin/tcl86t.dll" "$out/ztcl/"
   # A C package built with the stub library of the kit, for `load`.
   # shellcheck disable=SC2086
-  $cc -O1 -Wall -shared -DUSE_TCL_STUBS $inc "$src/kit/kitext.c" -o "$out/kitext.dll" -L"$lib" -ltclstub8.6
+  $cc -O1 -Wall -shared -DUSE_TCL_STUBS $inc "$src/kit/kitext.c" -o "$out/kitext.dll" -L"$lib" -ltclstub86
   PATH="$bin:$PATH"
 else
   # shellcheck disable=SC2086

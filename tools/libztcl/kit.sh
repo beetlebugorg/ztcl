@@ -12,6 +12,8 @@
 # TCLSH names the tclsh (default tclsh); a missing tclsh skips its run.
 # SPDX-License-Identifier: BSD-2-Clause
 set -eu
+win=
+case $(uname -s) in MINGW* | MSYS*) win=1 ;; esac
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH= cd -- "$here/../.." && pwd)
 prefix=$(CDPATH= cd -- "$1" && pwd)
@@ -78,14 +80,28 @@ pkgflags() {
 flags=$(pkgflags tcl)
 [ -n "$flags" ] || { echo "tcl.pc gives no flags"; exit 1; }
 [ "$flags" = "$(pkgflags ztcl)" ] || { echo "tcl.pc and ztcl.pc differ"; exit 1; }
-# shellcheck disable=SC2086
-$CC $CFLAGS "$src/kitembed.c" -o "$out/kitembed" $flags -Wl,-rpath,"$prefix/lib"
-if command -v ldd > /dev/null; then
+# On Windows the program loads the tcl86t.dll next to it, and has no
+# rpath.
+if [ -n "$win" ]; then
+  # shellcheck disable=SC2086
+  $CC $CFLAGS "$src/kitembed.c" -o "$out/kitembed.exe" $flags
+  cp "$prefix/bin/tcl86t.dll" "$out/"
+else
+  # shellcheck disable=SC2086
+  $CC $CFLAGS "$src/kitembed.c" -o "$out/kitembed" $flags -Wl,-rpath,"$prefix/lib"
+fi
+if [ -z "$win" ] && command -v ldd > /dev/null; then
   ldd "$out/kitembed" | grep -q "$prefix/lib/libtcl8.6.so" || { echo "kitembed does not load $prefix/lib/libtcl8.6.so"; exit 1; }
 fi
 
+# The folder of the extension as the interpreters name it: a path of
+# Windows there, as Git Bash names it below /tmp.
+dir=$out
+[ -z "$win" ] || dir=$(cygpath -m "$out")
 fail=0
 check() {
+  # Tcl on Windows ends a line of stdout with CR LF.
+  [ -z "$win" ] || sed -i 's/\r$//' "$out/$1.got"
   if diff -u "$src/kit.want" "$out/$1.got" > "$out/$1.diff"; then
     echo "$1: ok"
   else
@@ -93,15 +109,15 @@ check() {
     fail=1
   fi
 }
-"$out/kitembed" "$out" "$src/kit.tcl" > "$out/libztcl.got" 2>&1 || true
+"$out/kitembed" "$dir" "$src/kit.tcl" > "$out/libztcl.got" 2>&1 || true
 check libztcl
 if [ -n "$ztcl" ]; then
-  { echo "set dir $out"; cat "$src/kit.tcl"; } > "$out/run.tcl"
+  { echo "set dir $dir"; cat "$src/kit.tcl"; } > "$out/run.tcl"
   "$ztcl" --allow cext,package,channels,file "$out/run.tcl" > "$out/ztcl.got" 2>&1 || true
   check ztcl
 fi
 if command -v "$tclsh" > /dev/null; then
-  { echo "set dir $out"; cat "$src/kit.tcl"; } > "$out/run.tcl"
+  { echo "set dir $dir"; cat "$src/kit.tcl"; } > "$out/run.tcl"
   "$tclsh" "$out/run.tcl" > "$out/tcl.got" 2>&1 || true
   check tcl
 else

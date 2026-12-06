@@ -1218,7 +1218,13 @@ fn androidLibc(b: *std.Build, c: *std.Build.Step.Compile) void {
 
 fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget) void {
     const os = target.result.os.tag;
-    const stub = b.addLibrary(.{ .name = "tclstub8.6", .linkage = .static, .root_module = b.createModule(.{
+    // The names of Tcl on Windows: tcl86t.lib, the import library of
+    // tcl86t.dll, and tclstub86.lib.
+    const win = os == .windows;
+    const stub_name = if (win) "tclstub86" else "tclstub8.6";
+    const stub_file = if (win) "tclstub86.lib" else "libtclstub8.6.a";
+    const lib_name = if (win) "tcl86t" else "tcl8.6";
+    const stub = b.addLibrary(.{ .name = stub_name, .linkage = .static, .root_module = b.createModule(.{
         .root_source_file = b.path("src/tclstub.zig"),
         .target = target,
         .optimize = .ReleaseSmall,
@@ -1240,7 +1246,7 @@ fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget
 
     const prefix = b.option([]const u8, "kit-prefix", "The prefix of libztcl that lib/tclConfig.sh names when TCL_BIN_DIR is not set (default /usr/local)") orelse "/usr/local";
     const mac = os == .macos;
-    const so = if (mac) ".dylib" else ".so";
+    const so = if (mac) ".dylib" else if (win) ".dll" else ".so";
     const cfg = b.fmt(
         \\# tclConfig.sh of libztcl: ztcl {[ztcl]s} with the C API of Tcl 8.6.
         \\# The build of ztcl writes this file (build.zig, addKit). TEA sets
@@ -1263,11 +1269,11 @@ fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget
         \\TCL_LDFLAGS_DEBUG=''
         \\TCL_LDFLAGS_OPTIMIZE=''
         \\TCL_SHARED_BUILD=1
-        \\TCL_LIB_FILE='libtcl8.6{[so]s}'
+        \\TCL_LIB_FILE='{[lib_file]s}'
         \\TCL_LIBS='{[libs]s}'
         \\TCL_PREFIX="${{ztcl_prefix}}"
         \\TCL_EXEC_PREFIX="${{ztcl_prefix}}"
-        \\TCL_SHLIB_CFLAGS='-fPIC'
+        \\TCL_SHLIB_CFLAGS='{[pic]s}'
         \\TCL_CFLAGS_WARNING='-Wall'
         \\TCL_EXTRA_CFLAGS=''
         \\TCL_SHLIB_LD='{[shlib_ld]s}'
@@ -1280,22 +1286,22 @@ fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget
         \\TCL_LD_SEARCH_FLAGS='{[search]s}'
         \\TCL_COMPAT_OBJS=''
         \\TCL_RANLIB='ranlib'
-        \\TCL_LIB_FLAG='-ltcl8.6'
-        \\TCL_BUILD_LIB_SPEC="-L${{ztcl_prefix}}/lib -ltcl8.6"
-        \\TCL_LIB_SPEC="-L${{ztcl_prefix}}/lib -ltcl8.6"
+        \\TCL_LIB_FLAG='-l{[lib]s}'
+        \\TCL_BUILD_LIB_SPEC="-L${{ztcl_prefix}}/lib -l{[lib]s}"
+        \\TCL_LIB_SPEC="-L${{ztcl_prefix}}/lib -l{[lib]s}"
         \\TCL_INCLUDE_SPEC="-I${{ztcl_prefix}}/include/tcl8.6"
         \\TCL_LIB_VERSIONS_OK='ok'
-        \\TCL_SHARED_LIB_SUFFIX='${{VERSION}}{[so]s}'
+        \\TCL_SHARED_LIB_SUFFIX='{[shared_suffix]s}'
         \\TCL_UNSHARED_LIB_SUFFIX='${{VERSION}}.a'
         \\TCL_SRC_DIR="${{ztcl_prefix}}/include/tcl8.6"
         \\TCL_PACKAGE_PATH="${{ztcl_prefix}}/lib"
         \\TCL_SUPPORTS_STUBS=1
-        \\TCL_STUB_LIB_FILE='libtclstub8.6.a'
-        \\TCL_STUB_LIB_FLAG='-ltclstub8.6'
-        \\TCL_BUILD_STUB_LIB_SPEC="-L${{ztcl_prefix}}/lib -ltclstub8.6"
-        \\TCL_STUB_LIB_SPEC="-L${{ztcl_prefix}}/lib -ltclstub8.6"
-        \\TCL_BUILD_STUB_LIB_PATH="${{ztcl_prefix}}/lib/libtclstub8.6.a"
-        \\TCL_STUB_LIB_PATH="${{ztcl_prefix}}/lib/libtclstub8.6.a"
+        \\TCL_STUB_LIB_FILE='{[stub_file]s}'
+        \\TCL_STUB_LIB_FLAG='-l{[stub]s}'
+        \\TCL_BUILD_STUB_LIB_SPEC="-L${{ztcl_prefix}}/lib -l{[stub]s}"
+        \\TCL_STUB_LIB_SPEC="-L${{ztcl_prefix}}/lib -l{[stub]s}"
+        \\TCL_BUILD_STUB_LIB_PATH="${{ztcl_prefix}}/lib/{[stub_file]s}"
+        \\TCL_STUB_LIB_PATH="${{ztcl_prefix}}/lib/{[stub_file]s}"
         \\TCL_THREADS=1
         \\TCL_BIN_DIR="${{ztcl_prefix}}/lib"
         \\
@@ -1303,9 +1309,15 @@ fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget
         .ztcl = ztcl_version,
         .so = so,
         .p = prefix,
-        .libs = if (mac) "" else "-lpthread -lm",
+        .libs = if (mac or win) "" else "-lpthread -lm",
         .shlib_ld = if (mac) "${CC} -dynamiclib ${CFLAGS} ${LDFLAGS} -Wl,-single_module" else "${CC} ${CFLAGS} ${LDFLAGS} -shared",
-        .search = if (mac) "" else "\"-Wl,-rpath,${LIB_RUNTIME_DIR}\"",
+        .lib = lib_name,
+        .lib_file = if (win) "tcl86t.lib" else b.fmt("libtcl8.6{s}", .{so}),
+        .stub = stub_name,
+        .stub_file = stub_file,
+        .pic = if (win) "" else "-fPIC",
+        .shared_suffix = if (win) "${NODOT_VERSION}.dll" else b.fmt("${{VERSION}}{s}", .{so}),
+        .search = if (mac or win) "" else "\"-Wl,-rpath,${LIB_RUNTIME_DIR}\"",
     });
     const wf = b.addWriteFiles();
     step.dependOn(&b.addInstallFileWithDir(wf.add("tclConfig.sh", cfg), .lib, "tclConfig.sh").step);
@@ -1315,16 +1327,16 @@ fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget
             \\exec_prefix=${{prefix}}
             \\libdir=${{prefix}}/lib
             \\includedir=${{prefix}}/include/tcl8.6
-            \\libfile=libtcl8.6{[so]s}
+            \\libfile={[libfile]s}
             \\
             \\Name: {[name]s}
             \\Description: {[desc]s}
             \\URL: https://github.com/beetlebugorg/ztcl
             \\Version: {[v]s}
-            \\Libs: -L${{libdir}} -ltcl8.6 -ltclstub8.6
+            \\Libs: -L${{libdir}} -l{[lib]s} -l{[stub]s}
             \\Cflags: -I${{includedir}}
             \\
-        , .{ .so = so, .name = pc[0], .desc = pc[1], .v = if (std.mem.eql(u8, pc[0], "tcl")) "8.6.16" else ztcl_version });
+        , .{ .libfile = if (win) "tcl86t.dll" else b.fmt("libtcl8.6{s}", .{so}), .lib = lib_name, .stub = stub_name, .name = pc[0], .desc = pc[1], .v = if (std.mem.eql(u8, pc[0], "tcl")) "8.6.16" else ztcl_version });
         step.dependOn(&b.addInstallFileWithDir(wf.add(b.fmt("{s}.pc", .{pc[0]}), text), .lib, b.fmt("pkgconfig/{s}.pc", .{pc[0]})).step);
     }
 }

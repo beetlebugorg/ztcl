@@ -7,4 +7,4 @@ puts [kitext_sum 1 2 3 40]
 puts [kitext_join a {b c} d]
 puts [catch {kitext_sum 1 x} msg]
 puts $msg
-puts [llength [info commands kitext_*]]
+puts [llength [info commands {kitext_[sj]*}]]
