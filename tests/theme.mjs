@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-// Checks the color theme of the docs site (docs/site/theme.js) in a
+// Checks the color theme of the docs site (docs/site/kit/bb.js) in a
 // headless Chromium with a light system scheme. It saves the theme "dark"
 // in localStorage, loads the page again, and checks three things: the
 // background of the body is dark, each <picture> with a dark source picks
@@ -54,7 +54,7 @@ const state = () => run(`(() => {
   const pics = [...document.querySelectorAll("picture")].filter((p) => p.querySelector('source[srcset*="-dark."]'));
   // A lazy picture has no currentSrc yet: the media of its dark source decides.
   const light = pics.filter((p) => !matchMedia(p.querySelector('source[srcset*="-dark."]').media).matches);
-  const button = document.querySelector(".theme-toggle");
+  const button = document.querySelector(".bb-theme");
   return { bg: Math.round(0.3 * r + 0.59 * g + 0.11 * b), pics: pics.length, light: light.length, button: button ? button.querySelector(".tt-text").textContent : null };
 })()`);
 
@@ -63,7 +63,7 @@ const dark = await state();
 if (dark.bg > 80) { console.log(`FAIL: theme dark: the background is light (${dark.bg})`); fail = 1; }
 if (dark.light > 0) { console.log(`FAIL: theme dark: ${dark.light} of ${dark.pics} pictures show the light picture`); fail = 1; }
 if (dark.button !== "Dark") { console.log(`FAIL: theme dark: the button says ${dark.button}`); fail = 1; }
-await run(`document.querySelector(".theme-toggle").click()`);
+await run(`document.querySelector(".bb-theme").click()`);
 await sleep(1500);
 const auto = await state();
 if (auto.bg < 160) { console.log(`FAIL: theme auto: the background is dark on a light system (${auto.bg})`); fail = 1; }

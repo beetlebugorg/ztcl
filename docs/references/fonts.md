@@ -1,6 +1,6 @@
 # The fonts of the site
 
-The docs site uses Inter for the text and the headings, and IBM Plex Mono for the code. `site.css` loads the files of `docs/site/fonts/` with `@font-face`, after a font of the same name on the computer. No page loads a font from another site.
+The docs site uses Inter for the text and the headings, and IBM Plex Mono for the code. `site.css` loads the files of `docs/site/fonts/` with `@font-face`, after a font of the same name on the computer. The header of each page uses `bb.css` of the beetlebug site kit, and `docs/site/kit/fonts/` has the same font files and licenses for it. No page loads a font from another site.
 
 Both fonts have the SIL Open Font License 1.1. The license permits the use, the bundling, and the serving of the fonts with the license text. It does not permit the sale of the fonts alone.
 

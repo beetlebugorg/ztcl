@@ -22,6 +22,7 @@ pre { margin: 0; padding: 14px 16px; font: 14px/1.55 var(--mono); background: va
 </style>
 </head>
 <body>
+<header class="bb-top" data-current="Playground"></header>
 <main class="wrap demo">
 <h1>Web Serial: M115 to a 3D printer</h1>
 <p>A Tcl script in this page opens a serial port with <code>web::serial::request</code>, sends the G-code <code>M115</code>, and shows each line of the reply up to <code>ok</code>. A printer with Marlin or Klipper gives its firmware name and its capabilities. The script runs in <code>ztcl-host.wasm</code> with the grants <code>dom</code>, <code>event</code>, and <code>web:serial</code>.</p>
