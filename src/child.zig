@@ -764,9 +764,14 @@ fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value, wh
     if (eql(sub, "recursionlimit")) {
         if (args.len > 1) return usage(it, who, sub, "?newlimit?");
         if (args.len == 1) {
-            const n = try it.int86(args[0]);
-            // Tcl 8.6 takes an int; Tcl 9.1 takes a 64-bit size.
-            if (!it.tcl9() and (n > std.math.maxInt(i32) or n < std.math.minInt(i32))) return it.failCode("ARITH IOVERFLOW {integer value too large to represent}", "integer value too large to represent", .{});
+            var n = try it.int86(args[0]);
+            // Tcl 8.6 takes an int of 32 bits, and wraps a value up to
+            // 4294967295: 2147483648 is negative there. Tcl 9.1 takes a
+            // 64-bit size.
+            if (!it.tcl9()) {
+                if (n > std.math.maxInt(u32) or n < -@as(i64, std.math.maxInt(u32))) return it.failCode("ARITH IOVERFLOW {integer value too large to represent}", "integer value too large to represent", .{});
+                n = @as(i32, @bitCast(@as(u32, @truncate(@as(u64, @bitCast(n))))));
+            }
             if (n <= 0) return it.failCode("TCL OPERATION INTERP BADLIMIT", "recursion limit must be > 0", .{});
             if (n > 600) return it.fail("the recursion limit of this interpreter is 600", .{});
             target.max_depth = @intCast(n);
