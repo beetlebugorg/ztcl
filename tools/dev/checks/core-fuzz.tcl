@@ -84,7 +84,10 @@ check image-writers core -needs {linux mksquashfs fsck.fat sfdisk mcopy unsquash
     sh diff -r $img.sqfs.files $d/root
     case "the files of the root" ok
     foreach {path mode} {bin/ztk 755 app/boot.conf 600 fonts 700} {
-        want "the mode of $path" [format %o [expr {[file attributes $d/root/$path -permissions] & 0777}]] $mode
+        # Tcl 9 reads 0777 and the 00755 of -permissions as decimal, so
+        # the mask is 0o777 and the mode comes from file stat.
+        file stat $d/root/$path st
+        want "the mode of $path" [format %o [expr {$st(mode) & 0o777}]] $mode
     }
     step "the verity tree"
     lassign [dev::read $img.verity.txt] root salt offset blocks
