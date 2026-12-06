@@ -107,4 +107,4 @@ tools/cext-spike/fetch.sh
 tools/cext-spike/native.sh -j 6
 ```
 
-`fetch.sh` downloads the SQLite sources to `$SPIKE` (default `~/.cache/cext-spike`), checks the SHA3-256 hash of the archive, and makes `tclsqlite3.c`. It gets the Tcl sources with `tools/fetch-tcl.sh`. The sources are data for the spike, and ztcl does not build them. The run used tclsh 8.6.16 and gcc on x86-64 Linux, on 2026-11-26.
+`fetch.sh` downloads the SQLite sources to `$SPIKE` (default `~/.cache/cext-spike`), checks the SHA3-256 hash of the archive, and makes `tclsqlite3.c`. It gets the Tcl sources with `tools/fetch-tcl.tcl`. The sources are data for the spike, and ztcl does not build them. The run used tclsh 8.6.16 and gcc on x86-64 Linux, on 2026-11-26.

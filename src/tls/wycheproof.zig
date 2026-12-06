@@ -1,6 +1,6 @@
 //! Runs the Wycheproof test sets of the primitives of TLS 1.3.
 //!
-//!   tools/fetch-wycheproof.sh DIR
+//!   tools/fetch-wycheproof.tcl DIR
 //!   zig build tls-wycheproof -- DIR
 //!
 //! The sets and the functions under test:
@@ -219,7 +219,7 @@ const Kind = union(enum) {
     verify: tcrypto.Scheme,
 };
 
-/// Each file of `tools/fetch-wycheproof.sh`.
+/// Each file of `tools/fetch-wycheproof.tcl`.
 const sets = [_]Set{
     .{ .file = "aes_gcm_test.json", .kind = .aes_gcm },
     .{ .file = "chacha20_poly1305_test.json", .kind = .chacha },

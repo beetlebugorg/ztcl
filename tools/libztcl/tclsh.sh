@@ -5,7 +5,7 @@
 #   tools/libztcl/tclsh.sh [LIBDIR] [SCRIPT...]
 # LIBDIR has libtcl8.6.so of `zig build libztcl` (default zig-out/lib).
 # The default scripts are tests/libztcl/*.tcl with no argument. The Tcl
-# source comes from tools/fetch-tcl.sh. TCLSH and CC are as in check.sh.
+# source comes from tools/fetch-tcl.tcl. TCLSH and CC are as in check.sh.
 # SPDX-License-Identifier: BSD-2-Clause
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -21,7 +21,7 @@ for c in "$cfg" /usr/lib/tclConfig.sh /usr/lib/tcl8.6/tclConfig.sh /usr/lib/x86_
   [ -f "$c" ] && { cfg=$c; break; }
 done
 . "$cfg"
-tcl=$("$root/tools/fetch-tcl.sh" core-8-6-16)
+tcl=$("$root/zig-out/bin/ztcl" --allow file,channels,exec --tclsh "$root/tools/fetch-tcl.tcl" core-8-6-16)
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 app=$tcl/unix/tclAppInit.c

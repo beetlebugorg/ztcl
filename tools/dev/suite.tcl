@@ -256,7 +256,7 @@ dev::sub suite run {
     if {$gc ne ""} {lappend opts --gc-stress $gc}
     lappend opts --tcl [expr {[string match core-9-* $tag] ? "9.1" : "8.6"}]
     if {$tests eq ""} {
-        set src [string trim [dev::run -quiet -log fetch-tcl sh [dev::path tools fetch-tcl.sh] $tag]]
+        set src [string trim [dev::run -quiet -log fetch-tcl [info nameofexecutable] [dev::path tools fetch-tcl.tcl] $tag]]
         set tests [file join [lindex [split $src \n] end] tests]
     }
     if {$all} {

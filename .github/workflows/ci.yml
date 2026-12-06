@@ -344,12 +344,12 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           ulimit -v 6000000
-          zig build tls-wycheproof -Doptimize=ReleaseSafe -- "$(tools/fetch-wycheproof.sh)"
+          zig build tls-wycheproof -Doptimize=ReleaseSafe -- "$(zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch-wycheproof.tcl)"
       - name: Run the x509-limbo cases and the fuzzer of the chain checks
         if: runner.os == 'Linux'
         run: |
           ulimit -v 6000000
-          zig build tls-x509-test -Doptimize=ReleaseSafe -- "$(tools/fetch-x509-limbo.sh)"
+          zig build tls-x509-test -Doptimize=ReleaseSafe -- "$(zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch-x509-limbo.tcl)"
           zig build x509-fuzz -- --seconds 60
       - name: Fuzz the virtio devices as a hostile guest
         if: runner.os == 'Linux'
@@ -1092,7 +1092,8 @@ jobs:
         run: |
           zig build -Doptimize=ReleaseSafe suite-runner
           r=$PWD/zig-out/bin/ztcl-suite
-          tools/fetch-tcl.sh core-8-6-16 > /dev/null
+          command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+          tclsh tools/fetch-tcl.tcl core-8-6-16 > /dev/null
           # -p keeps the result of each test in the artifact, so a drop
           # of a count names its tests (ztcl#1177).
           ./dev suite run -all -runner "$r" -out files.tsv -records tests.tsv | tail -1 &
@@ -1128,7 +1129,7 @@ jobs:
           # runner, with the test commands, as the job suite-full.
           zig build -Doptimize=ReleaseSafe suite-runner
           r=$PWD/zig-out/bin/ztcl-suite
-          tools/fetch-tcl.sh core-9-1-0 > /dev/null
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch-tcl.tcl core-9-1-0 > /dev/null
           ./dev suite run -runner "$r" -tag core-9-1-0 -out files-9.tsv | tail -1 &
           ./dev suite run -jit -runner "$r" -tag core-9-1-0 -out files-9-jit.tsv | tail -1 &
           wait

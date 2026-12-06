@@ -61,7 +61,7 @@ zig build tls-vectors
 Run the Wycheproof sets. The script downloads 20 files from a fixed commit of [Wycheproof](https://github.com/C2SP/wycheproof) and checks the SHA-256 of each file:
 
 ```sh
-zig build tls-wycheproof -Doptimize=ReleaseSafe -- "$(tools/fetch-wycheproof.sh)"
+zig build tls-wycheproof -Doptimize=ReleaseSafe -- "$(tools/fetch-wycheproof.tcl)"
 ```
 
 A "valid" case must pass and an "invalid" case must fail. The run counts the results of the "acceptable" cases. The runner skips the AES-GCM groups with a nonce of other than 12 bytes, a tag of other than 16 bytes, or a key of 192 bits, because TLS does not use them. A compressed point of P-256 or P-384 must fail, because RFC 8446 section 4.2.8.2 allows uncompressed points only.
@@ -79,7 +79,7 @@ The system store is the bundle file of the distribution on Linux, and `std.crypt
 Run the x509-limbo cases. The script downloads `limbo.json` from a fixed commit of [x509-limbo](https://github.com/C2SP/x509-limbo) and checks its SHA-256:
 
 ```sh
-zig build tls-x509-test -Doptimize=ReleaseSafe -- "$(tools/fetch-x509-limbo.sh)"
+zig build tls-x509-test -Doptimize=ReleaseSafe -- "$(tools/fetch-x509-limbo.tcl)"
 zig build x509-fuzz -- --seconds 600
 ```
 
