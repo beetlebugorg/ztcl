@@ -1,0 +1,1 @@
+- **The titles of the chapters and the parts follow `head_upper` and `head_bold`, and `opener_lines` sets the height of the opening of a chapter**. The style `manual` of Flight Manual sets its chapter titles in bold capitals, as its sections, with less space before the text.

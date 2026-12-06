@@ -85,10 +85,12 @@ pub const Style = struct {
     /// The color of the heading numbers and of the heading rules, or
     /// null for gray numbers.
     accent: ?Rgb = null,
-    /// The headings of level 2 and 3 in capitals.
+    /// The headings in capitals: the titles of the chapters and the parts too.
     head_upper: bool = false,
-    /// The headings of level 2 and 3 in the bold sans face.
+    /// The headings in the bold sans face.
     head_bold: bool = false,
+    /// The lines of the text grid that the opening of a chapter takes.
+    opener_lines: u32 = 8,
     /// The number of a heading goes before its text, not in the margin.
     number_inline: bool = false,
     /// A rule above each heading of level 2.
@@ -671,9 +673,10 @@ pub const Ctx = struct {
 
     fn headingLines(c: *Ctx, b: *const md.Block, size: f32, width: f32) ![]Line {
         var spans = b.spans;
-        if (b.level >= 2 and (c.st.head_upper or c.st.head_bold or (c.st.number_inline and b.number.len > 0))) {
+        const inline_number = c.st.number_inline and b.level >= 2 and b.number.len > 0;
+        if (c.st.head_upper or c.st.head_bold or inline_number) {
             var list: std.ArrayList(md.Span) = .empty;
-            if (c.st.number_inline and b.number.len > 0) {
+            if (inline_number) {
                 try list.append(c.a, .{ .text = try std.fmt.allocPrint(c.a, "{s}\u{00a0}\u{00a0}\u{00a0}", .{b.number}), .style = .{ .strong = true } });
             }
             for (b.spans) |sp| {
@@ -704,12 +707,13 @@ pub const Ctx = struct {
                 .heading => {
                     if (b.level == 1) {
                         const lines = try c.headingLines(b, c.st.h1_size, width);
-                        const h = 8 * c.L();
+                        const n_open = c.st.opener_lines;
+                        const h = @as(f32, @floatFromInt(n_open)) * c.L();
                         try c.addUnit(.{ .kind = .opener, .block = b, .chapter = chapter, .lines = lines, .height = h }, 0, .{ .page_break = c.items.items.len > 0, .chapter = chapter });
-                        // The opener has a fixed height of 8 lines.
+                        // The opener has a fixed height of opener_lines lines.
                         const last = &c.items.items[c.items.items.len - 1];
-                        last.k = 8;
-                        last.k_top = 8;
+                        last.k = @intCast(n_open);
+                        last.k_top = @intCast(n_open);
                     } else {
                         const size = if (b.level == 2) c.st.h2_size else c.st.h3_size;
                         const lines = try c.headingLines(b, size, width);
