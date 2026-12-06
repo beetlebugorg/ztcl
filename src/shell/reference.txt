@@ -1260,6 +1260,10 @@ syn: tclPkgSetup DIR NAME VERSION FILES
 syn: tclLog MESSAGE
 does: Reads the pkgIndex.tcl files of auto_path for package require.
 ex: tclPkgUnknown nosuch 1.0 => 
+== unload
+syn: unload ?-nocomplain? ?-keeplibrary? ?--? FILE ?PACKAGE? ?INTERP?
+does: Checks a request to unload a library, and unloads nothing.
+ex: unload -nocomplain {} Unknown => 
 == my
 syn: my METHOD ?ARG ...?
 does: In a method, calls a method of the same object, also one that is not exported.

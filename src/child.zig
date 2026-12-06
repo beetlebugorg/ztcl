@@ -155,7 +155,7 @@ fn cancelCmd(it: *Interp, args: []const Value) Error!Value {
 }
 
 /// Finds an interpreter by a path relative to `it`.
-fn resolve(it: *Interp, path: Value) Error!*Interp {
+pub fn resolve(it: *Interp, path: Value) Error!*Interp {
     var cur = it;
     for (try it.list(path)) |w| {
         const name = try it.str(w);
