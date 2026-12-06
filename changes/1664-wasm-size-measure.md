@@ -1,1 +1,0 @@
-- **The wasm size gate is gone.** The size of each wasm library is a measure for a graph, not a check that can fail. CI prints the sizes, and `tools/wasm-budget.py` with its table is deleted.
