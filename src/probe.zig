@@ -747,6 +747,13 @@ fn fire(it: *Interp, s: *State, pr: *Probe, fields: []const Field) void {
     const sv = Saved.take(it);
     defer sv.back(it);
     it.compute_limit = @min(sv.compute_limit, s.budget);
+    // A hit that the memory limit stops before its record counts in
+    // `dropped`, so the hits are the records, the drops, and the hits
+    // that the condition refused.
+    var counted = false;
+    defer if (!counted) {
+        pr.dropped += 1;
+    };
     var failed: ?[]const u8 = null;
     if (pr.cond_text) |t| {
         const ok = condition(it, t) catch |e| blk: {
@@ -754,7 +761,10 @@ fn fire(it: *Interp, s: *State, pr: *Probe, fields: []const Field) void {
             failed = it.str(it.result) catch "";
             break :blk true;
         };
-        if (!ok) return;
+        if (!ok) {
+            counted = true;
+            return;
+        }
     }
     const g = s.gpa;
     const vals = g.alloc(Field, pr.captures.len) catch return;
@@ -823,6 +833,7 @@ fn fire(it: *Interp, s: *State, pr: *Probe, fields: []const Field) void {
     pr.records += 1;
     pr.window_n += 1;
     ok = true;
+    counted = true;
     if (s.sink) |k| k.f(k.ctx, &rec);
     push(s, rec);
 }

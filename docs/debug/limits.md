@@ -116,7 +116,7 @@ records (the last 2 of 1000; --detail records), oldest first:
   #18244 p2 proc=lookup words=lookup item-18244 [array size ::cache]=18244
 ```
 
-The cache has one entry for each call, so it grows until the memory limit stops the script. The number of the last record is one less than the hits of the probe, for example 18,244 for 18,245 hits. Give the cache a limit of entries, or remove the entries that the script does not use again.
+The cache has one entry for each call, so it grows until the memory limit stops the script. Each hit of the probe is a call, so the hits count the calls until the limit. Near the limit, a hit whose capture runs out of memory makes no record, and it counts in `dropped` of the probe line. Give the cache a limit of entries, or remove the entries that the script does not use again.
 
 ## The report
 

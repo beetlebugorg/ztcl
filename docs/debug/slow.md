@@ -24,11 +24,11 @@ ztcl --time --report examples/debug/slow-proc-fixed.tcl
 ```
 
 ```text
-report compute=700011 mem=15010920 peak=16859768
+report compute=700009 mem=15010920 peak=16859768
 gc collections=2
 299995
 examples/debug/slow-proc.tcl: 303.2 ms
-report compute=700011 mem=6882008 peak=6882008
+report compute=700009 mem=6882008 peak=6882008
 gc collections=0
 299995
 examples/debug/slow-proc-fixed.tcl: 51.4 ms
