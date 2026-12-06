@@ -19,6 +19,6 @@ test {control flow/14} {switch z a {set r 1} default {set r 3}} 3
 test {control flow/15} {switch a {a - b {set r ab} c {set r c}}} ab
 test {control flow/16} {switch -glob abc {a* {set r glob} default {set r no}}} glob
 test {control flow/17} {switch x {a {set r 1}}} {}
-test {control flow/18} {while 1 {}} -error {compute limit reached} -notclsh {a compute limit}
-test {control flow/19} {catch {while 1 {}}} -error {compute limit reached} -notclsh {a compute limit}
-test {control flow/20} {proc f {} {f2}; proc f2 {} {catch {while 1 {}}}; f} -error {compute limit reached} -notclsh {a compute limit}
+test {control flow/18} {while 1 {}} -error {compute limit reached} -limit 100000 -notclsh {a compute limit}
+test {control flow/19} {catch {while 1 {}}} -error {compute limit reached} -limit 100000 -notclsh {a compute limit}
+test {control flow/20} {proc f {} {f2}; proc f2 {} {catch {while 1 {}}}; f} -error {compute limit reached} -limit 100000 -notclsh {a compute limit}

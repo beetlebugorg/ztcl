@@ -238,20 +238,35 @@ pub fn runSource(gpa: std.mem.Allocator, name: []const u8, source: []const u8, r
 }
 
 const Job = struct {
-    gpa: std.mem.Allocator,
     names: []const []const u8,
     texts: []const []const u8,
     reports: []Report,
+    /// The files in the order of the runs: the longest text first.
+    order: []const usize,
     next: std.atomic.Value(usize) = .init(0),
+    leaks: std.atomic.Value(usize) = .init(0),
 
+    /// Runs files until none is left. Each thread has an allocator of
+    /// its own with no lock, and checks it for leaks at the end. The
+    /// text of a report uses the page allocator, so that it outlives
+    /// the allocator of the thread.
     fn work(j: *Job) void {
+        var debug_alloc: std.heap.DebugAllocator(.{ .thread_safe = false }) = .init;
         while (true) {
-            const k = j.next.fetchAdd(1, .monotonic);
-            if (k >= j.names.len) return;
-            runSource(j.gpa, j.names[k], j.texts[k], &j.reports[k]) catch {
-                j.reports[k].fail += 1;
+            const at = j.next.fetchAdd(1, .monotonic);
+            if (at >= j.names.len) break;
+            const k = j.order[at];
+            var r: Report = .{};
+            runSource(debug_alloc.allocator(), j.names[k], j.texts[k], &r) catch {
+                r.fail += 1;
             };
+            j.reports[k].pass = r.pass;
+            j.reports[k].fail = r.fail;
+            j.reports[k].skip = r.skip;
+            j.reports[k].text.appendSlice(std.heap.page_allocator, r.text.items) catch {};
+            r.deinit(debug_alloc.allocator());
         }
+        if (debug_alloc.deinit() == .leak) _ = j.leaks.fetchAdd(1, .monotonic);
     }
 };
 
@@ -297,11 +312,16 @@ pub fn main(init: std.process.Init) !void {
     const texts = try arena.alloc([]const u8, names.items.len);
     for (names.items, texts) |n, *t| t.* = try std.Io.Dir.cwd().readFileAlloc(io, n, arena, .limited(64 << 20));
 
-    var debug_alloc: std.heap.DebugAllocator(.{}) = .init;
-    const gpa = debug_alloc.allocator();
     const reports = try arena.alloc(Report, names.items.len);
     for (reports) |*r| r.* = .{};
-    var job: Job = .{ .gpa = gpa, .names = names.items, .texts = texts, .reports = reports };
+    const order = try arena.alloc(usize, names.items.len);
+    for (order, 0..) |*o, k| o.* = k;
+    std.mem.sort(usize, order, texts, struct {
+        fn longer(t: []const []const u8, x: usize, y: usize) bool {
+            return t[x].len > t[y].len;
+        }
+    }.longer);
+    var job: Job = .{ .names = names.items, .texts = texts, .reports = reports, .order = order };
     const n = @min(threads, names.items.len);
     const pool = try arena.alloc(std.Thread, n);
     for (pool) |*t| t.* = try std.Thread.spawn(.{ .stack_size = 32 << 20 }, Job.work, .{&job});
@@ -313,9 +333,9 @@ pub fn main(init: std.process.Init) !void {
         total.fail += r.fail;
         total.skip += r.skip;
         if (r.text.items.len > 0) std.debug.print("{s}", .{r.text.items});
-        r.deinit(gpa);
+        r.deinit(std.heap.page_allocator);
     }
-    if (debug_alloc.deinit() == .leak) {
+    if (job.leaks.load(.monotonic) > 0) {
         std.debug.print("tcl-tests: memory leaked\n", .{});
         total.fail += 1;
     }
