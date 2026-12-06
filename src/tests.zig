@@ -6406,3 +6406,26 @@ test "trace: enterstep and leavestep traces run for each command of a call, and 
         got,
     );
 }
+
+test "vars: uplevel levels, return -options, upvar, unset --, and array set follow tclsh 8.6.16 (#244)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The results come from tclsh 8.6.16 (uplevel-4.x, cmdMZ-return-2.14,
+    // upvar-8.4, set-old-7.14, set-old-8.35, var-10.1).
+    const got = try it.str(try it.eval(
+        \\set r {}
+        \\lappend r [catch {uplevel {set y 1}} m] $m
+        \\lappend r [apply {{} {uplevel -0xffffffff {set q 1}}}] [catch {apply {{} {uplevel 0.2 {}}}} m] $m
+        \\lappend r [catch {return -level 0 -code error -options {-code foo -options {-code break}}}]
+        \\lappend r [catch {apply {{} {upvar 0 b b}}} m] $m
+        \\set -- abc
+        \\lappend r [catch {unset --}] [info exists --] [catch {unset -- --}] [info exists --]
+        \\set a 44
+        \\lappend r [catch {array set a {k v}} m] $m [catch {array set arr(x) {}} m] $m
+    ));
+    try std.testing.expectEqualStrings(
+        "1 {bad level \"1\"} 1 1 {bad level \"0.2\"} 3 1 {can't upvar from variable to itself} 0 1 0 0 1 {can't set \"a(k)\": variable isn't array} 1 {can't set \"arr(x)\": variable isn't array}",
+        got,
+    );
+}

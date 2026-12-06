@@ -902,6 +902,9 @@ pub const Interp = struct {
     last_stack: Value = Value.empty,
     /// True after `return -errorstack`: the next error keeps the stack.
     keep_stack: bool = false,
+    /// True while the stack of the current error is one that `return
+    /// -errorstack` gave: a catch adds no "UP" to it.
+    stack_given: bool = false,
     /// The frame of the last `catch` of an error, for the line of a
     /// later `error msg info` in the same frame.
     caught_frame: ?*Frame = null,
@@ -3082,7 +3085,10 @@ pub const Interp = struct {
     fn addErrorText(it: *Interp, text: []const u8) Allocator.Error!void {
         const a = it.alloc();
         defer it.logged_len = it.error_info.items.len;
-        if (!it.in_error and !it.keep_stack) it.error_stack = .empty;
+        if (!it.in_error and !it.keep_stack) {
+            it.error_stack = .empty;
+            it.stack_given = false;
+        }
         it.keep_stack = false;
         if (it.error_stack.items.len == 0) try it.error_stack.appendSlice(a, &.{ .{ .str = "INNER" }, .{ .str = text } });
         if (it.skip_info) {
@@ -3867,6 +3873,7 @@ pub const Interp = struct {
     /// Makes `name` in the current frame a link to `target`.
     pub fn linkVar(it: *Interp, name: []const u8, target: *Var) Error!void {
         if (splitName(name)[1] != null) return it.failCode("TCL UPVAR LOCAL_ELEMENT", "bad variable name \"{s}\": can't create a scalar variable that looks like an array element", .{name});
+        if (!it.parentNsExists(name)) return it.fail("can't create \"{s}\": parent namespace doesn't exist", .{name});
         // A `namespace eval` has no variables of its own: its names are
         // the variables of the namespace. So a link that `upvar`,
         // `namespace upvar`, or `global` makes there is a variable of the
@@ -3883,7 +3890,8 @@ pub const Interp = struct {
         }
         if (it.frame.find(it.alloc(), name)) |i| {
             const e = it.frame.vars.items[i];
-            if (e.cell == target) return;
+            if (e.cell == target) return it.fail("can't upvar from variable to itself", .{});
+            if (e.cell.v == .traced) return it.fail("variable \"{s}\" has traces: can't use for upvar", .{name});
             if (e.cell.v == .link or e.cell.v == .undef) {
                 e.cell.v = .{ .link = target };
                 return;
@@ -4136,6 +4144,15 @@ pub const Interp = struct {
     }
 
     /// The error of a level word that names no frame.
+    /// A level as Tcl reads an int: any form of `value.parseInt` within
+    /// 32 bits, signed or unsigned, taken as a signed 32-bit number, so
+    /// -0xffffffff is 1.
+    fn levelInt(text: []const u8) ?i64 {
+        const n = value.parseIntStrict(text) orelse return null;
+        if (n < -0xffffffff or n > 0xffffffff) return null;
+        return @as(i32, @bitCast(@as(u32, @truncate(@as(u64, @bitCast(n))))));
+    }
+
     fn badLevel(it: *Interp, spec: []const u8) Error {
         const code = try value.newList(it.alloc(), &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "LEVEL" }, .{ .str = spec } });
         return it.failCode(try it.str(code), "bad level \"{s}\"", .{spec});
@@ -4146,12 +4163,18 @@ pub const Interp = struct {
     pub fn frameAt(it: *Interp, spec: []const u8) Error!?*Frame {
         var target: u32 = undefined;
         if (spec.len > 0 and spec[0] == '#') {
-            target = std.fmt.parseInt(u32, spec[1..], 10) catch return it.badLevel(spec);
-            if (target > it.frame.level) return it.badLevel(spec);
-        } else if (spec.len > 0 and std.ascii.isDigit(spec[0])) {
-            const up = std.fmt.parseInt(u32, spec, 10) catch return it.badLevel(spec);
+            const n = levelInt(spec[1..]) orelse return it.badLevel(spec);
+            if (n < 0 or n > it.frame.level) return it.badLevel(spec);
+            target = @intCast(n);
+        } else if (levelInt(spec)) |up| {
+            // A negative number is not a level: it is the first word of
+            // the script, unless it starts with a digit (0xffffffff).
+            if (up < 0) return if (std.ascii.isDigit(spec[0])) it.badLevel(spec) else null;
             if (up > it.frame.level) return it.badLevel(spec);
-            target = it.frame.level - up;
+            target = it.frame.level - @as(u32, @intCast(up));
+        } else if (spec.len > 0 and std.ascii.isDigit(spec[0])) {
+            // A word that starts with a digit is a level, as in Tcl.
+            return it.badLevel(spec);
         } else return null;
         var f = it.frame;
         while (f.level > target) f = f.parent.?;
