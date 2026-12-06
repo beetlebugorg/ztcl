@@ -28,8 +28,7 @@
 # the fields `a b c i j k`: three register numbers (0 to 30, 31 for
 # `sp`, 32 for the zero register), an offset or an immediate, a shift,
 # and an operation, a size, or a condition. No row uses `x18`. The rows
-# of AArch64 come from tools/jit-asm-a64.py, which still runs with
-# python3.
+# of AArch64 come from tools/jit-asm-a64.tcl.
 
 source [file join [file dirname [file normalize [info script]]] lib run.tcl]
 set here [file dirname [file normalize [info script]]]
@@ -74,7 +73,7 @@ if {$arch eq "aarch64"} {
         if {[llength $argv] < 2} {puts stderr "--random needs a count"; finish 1}
         set n [lindex $argv 1]
     }
-    if {[run::inherit python3 -I [file join $here jit-asm-a64.py] $work $mode $n] != 0} {finish 1}
+    if {[run::inherit [info nameofexecutable] --allow file,channels,exec --tclsh [file join $here jit-asm-a64.tcl] $work $mode $n] != 0} {finish 1}
     if {$mode eq "random"} {
         cd $root
         finish [run::inherit zig build jit-fuzz -- --asm-a64 $work/rows.txt]

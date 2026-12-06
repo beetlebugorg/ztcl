@@ -84,7 +84,7 @@ The JSON parser of ztcl implements the simdjson algorithm in Zig. The code in `s
 
 - The AWS service models of botocore (`service-2.json`, `paginators-1.json`, and `waiters-2.json`), https://github.com/boto/botocore. **License:** Apache-2.0.
 
-**How ztcl uses it:** `tools/cloud-models.py` reads the model files that a caller gives and writes the table `ztcl-cloud-table 1` (`docs/dev/cloud-table.md`). The repository has only the small fixture in `tools/cloud-models/fixture/`; ztcl copies no code of botocore.
+**How ztcl uses it:** `tools/cloud-models.tcl` reads the model files that a caller gives and writes the table `ztcl-cloud-table 1` (`docs/dev/cloud-table.md`). The repository has only the small fixture in `tools/cloud-models/fixture/`; ztcl copies no code of botocore.
 
 ## Time
 
