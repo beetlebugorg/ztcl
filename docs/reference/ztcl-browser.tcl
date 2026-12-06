@@ -100,7 +100,7 @@ command ztcl::browser {
             With no argument, gives a dict of each option and its value. With one option, gives its value. With pairs, sets each option and gives an empty string. The pool uses a new value of `-poolsize`, `-poolmax`, `-maxreuse`, and `-idletimeout` at its next change. A new `-chromium` or `-args` applies to the browsers that start after it.
         }
         returns {A dict, a value, or an empty string.}
-        see {ztcl::browser::pool}
+        see {{ztcl::browser pool}}
         option -poolsize {
             type integer
             value N
@@ -201,7 +201,7 @@ command ztcl::browser {
             Before `open` gives an idle browser, the pool sends `Browser.getVersion` to it. A browser that does not answer is stopped and replaced. When `open` uses the last idle browser and no browser is starting, the pool starts one more in the background, up to `-poolmax`, so that the next `open` does not wait.
         }
         returns {The count of idle browsers for start, a dict for stats, a list for list, or an empty string.}
-        see {ztcl::browser::configure ztcl::browser::open}
+        see {{ztcl::browser configure} {ztcl::browser open}}
         option -size {
             type integer
             value N
@@ -228,7 +228,7 @@ command ztcl::browser {
             With no idle browser, `open` starts one when the pool has fewer than `-poolmax`, and else waits for a `close`, up to `-starttimeout` ms. A browser that cannot start gives the error `ZTCL BROWSER POOL`, with the cause.
         }
         returns {The token of the page.}
-        see {ztcl::browser::close ztcl::browser::pool ztcl::browser::parallel}
+        see {{ztcl::browser close} {ztcl::browser pool} {ztcl::browser parallel}}
         argument URL {
             type URL
             optional
@@ -261,7 +261,7 @@ command ztcl::browser {
             Disposes of the browser context of the page, so that its cookies and its storage go away, and makes the browser idle. A browser that does not answer, or that has had `-maxreuse` pages, is stopped and replaced.
         }
         returns {An empty string.}
-        see {ztcl::browser::open}
+        see {{ztcl::browser open}}
         argument PAGE {
             type token
             summary {The token that `open` gave.}
@@ -280,7 +280,7 @@ command ztcl::browser {
             Sends `Page.navigate` and waits for the event `Page.loadEventFired` of the page. An error text of the navigation, such as a name that does not resolve, gives `ZTCL BROWSER NAVIGATE`. The time limit covers the answer of the server to `Page.navigate` and the load event. A page that does not load in the time gives `ZTCL BROWSER TIMEOUT`, and the load stops.
         }
         returns {An empty string.}
-        see {ztcl::browser::expect}
+        see {{ztcl::browser expect}}
         argument PAGE {
             type token
             summary {The page.}
@@ -311,7 +311,7 @@ command ztcl::browser {
             Waits until the target is visible, scrolls it to the center of the viewport, and sends `mouseMoved`, `mousePressed`, and `mouseReleased` at its center with `Input.dispatchMouseEvent`. The page gets real events, so an element on top of the target gets the click. A target that is not visible in the time gives `ZTCL BROWSER TIMEOUT`.
         }
         returns {An empty string.}
-        see {ztcl::browser::type}
+        see {{ztcl::browser type}}
         argument PAGE {
             type token
             summary {The page.}
@@ -339,7 +339,7 @@ command ztcl::browser {
             Clicks the target as `click` does, then sends a key down and a key up with `Input.dispatchKeyEvent` for each character of TEXT. A newline is the key Enter. The text goes after the text that the field has.
         }
         returns {An empty string.}
-        see {ztcl::browser::key ztcl::browser::click}
+        see {{ztcl::browser key} {ztcl::browser click}}
         argument PAGE {
             type token
             summary {The page.}
@@ -371,7 +371,7 @@ command ztcl::browser {
             NAME is one character or the name of a key: Enter, Tab, Escape, Backspace, Delete, Space, ArrowLeft, ArrowUp, ArrowRight, ArrowDown, Home, End, PageUp, or PageDown. Modifiers come before it, each with a `+`: Alt, Control, Meta, and Shift, as in `Control+a` or `Shift+Tab`. A key with Alt, Control, or Meta gives no text. The key goes to the element with the focus, with `Input.dispatchKeyEvent`.
         }
         returns {An empty string.}
-        see {ztcl::browser::type}
+        see {{ztcl::browser type}}
         argument PAGE {
             type token
             summary {The page.}
@@ -402,7 +402,7 @@ command ztcl::browser {
             A pattern is a glob pattern by default, and matches any part of the value, as `*ARG*` does. With `-regexp`, it is a regular expression, and it also matches any part unless it has `^` or `$`. A failed wait gives `ZTCL BROWSER TIMEOUT` and the path of a screenshot as the fourth element of the error code. The message has the URL, the start of the text near the target (for `gone`, the text of the element), and the path of the screenshot.
         }
         returns {The matched value for text, title, url, and console, or an empty string.}
-        see {ztcl::browser::text ztcl::browser::console}
+        see {{ztcl::browser text} {ztcl::browser console}}
         argument PAGE {
             type token
             summary {The page.}
@@ -455,7 +455,7 @@ command ztcl::browser {
             Runs the expression with `Runtime.evaluate`, waits for a promise, and gives the value, as `ztcl::cdp eval` does. An object is a dict and an array is a list. An exception in the page gives `ZTCL BROWSER EXCEPTION`.
         }
         returns {The value of the expression.}
-        see {ztcl::cdp::eval}
+        see {{ztcl::cdp eval}}
         argument PAGE {
             type token
             summary {The page.}
@@ -475,7 +475,7 @@ command ztcl::browser {
             With no target, gives the `innerText` of the body. With a target, waits until it is visible and gives its text, or the value of a field.
         }
         returns {The text.}
-        see {ztcl::browser::expect}
+        see {{ztcl::browser expect}}
         argument PAGE {
             type token
             summary {The page.}
@@ -505,7 +505,7 @@ command ztcl::browser {
             With no target, writes the viewport. With a target, waits until it is visible and writes only its box.
         }
         returns {An empty string.}
-        see {ztcl::browser::viewport}
+        see {{ztcl::browser viewport}}
         argument PAGE {
             type token
             summary {The page.}
@@ -552,7 +552,7 @@ command ztcl::browser {
             Sends `Emulation.setDeviceMetricsOverride` with the width and the height in CSS pixels and the scale of the device, 1 by default. A screenshot has WIDTH times SCALE pixels in each row.
         }
         returns {An empty string.}
-        see {ztcl::browser::shot}
+        see {{ztcl::browser shot}}
         argument PAGE {
             type token
             summary {The page.}
@@ -583,7 +583,7 @@ command ztcl::browser {
             Gives each console message since the `open` of the page whose text matches the glob pattern PATTERN, `*` by default, as a list of pairs of the type and the text. The type is the type of the console call, such as `log` or `error`, or `exception` for an uncaught exception. The text is the arguments of the call, with a space between each two. `expect console` does not change this list.
         }
         returns {A list of pairs of a type and a text.}
-        see {ztcl::browser::expect}
+        see {{ztcl::browser expect}}
         argument PAGE {
             type token
             summary {The page.}
@@ -608,7 +608,7 @@ command ztcl::browser {
             Waits for MS milliseconds. In a script of `parallel`, the other scripts run during the wait.
         }
         returns {An empty string.}
-        see {ztcl::browser::parallel}
+        see {{ztcl::browser parallel}}
         argument MS {
             type integer
             summary {The time in milliseconds.}
@@ -628,7 +628,7 @@ command ztcl::browser {
             With one script whose commands are each `test`, the command runs the tests at the same time, each in its own coroutine. It prints the line of each test in the order of the script, adds the records in that order, and gives the list of 1 for each test that passed and 0 for each test that failed. Each test gets a copy of the variables of the script.
         }
         returns {The list of the results.}
-        see {ztcl::browser::open ztcl::browser::wait coroutine}
+        see {{ztcl::browser open} {ztcl::browser wait} coroutine}
         argument SCRIPT {
             type script
             repeats
@@ -655,7 +655,7 @@ command ztcl::browser {
             In the script of a `parallel` with only tests, `test` adds the test to a list, and `parallel` runs the tests of the list at the same time.
         }
         returns {1 when the test passed, 0 when it failed.}
-        see {ztcl::browser::page ztcl::browser::report ztcl::browser::suite ztcl::browser::parallel}
+        see {{ztcl::browser page} {ztcl::browser report} {ztcl::browser suite} {ztcl::browser parallel}}
         argument NAME {
             type string
             summary {The name of the test in its line and its record.}
@@ -689,7 +689,7 @@ command ztcl::browser {
             When BODY fails in a test, the command puts a screenshot and the console lines of the page in the record of the test before it closes the page. A failed wait has a screenshot already, and the record gets its path.
         }
         returns {The result of BODY.}
-        see {ztcl::browser::open ztcl::browser::test}
+        see {{ztcl::browser open} {ztcl::browser test}}
         argument URL {
             type URL
             summary {The first address of the page.}
@@ -725,7 +725,7 @@ command ztcl::browser {
             Counts the records of the tests since the start of the interp, or since the start of the last `suite`, and prints `N pass, M fail`. With `-exit` true, the command calls `exit` with the code 1 when a test failed, and 0 when no test failed. The trace on `exit` stops the pool first.
         }
         returns {A dict with the keys pass and fail, when the command does not exit.}
-        see {ztcl::browser::test ztcl::browser::suite}
+        see {{ztcl::browser test} {ztcl::browser suite}}
         option -json {
             type {file name}
             value FILE
@@ -768,7 +768,7 @@ command ztcl::browser {
             Clears the records of the tests, runs BODY, and calls `report` with the options. BODY runs as the body of `test` does, so `test`, `page`, and `parallel` in it need no prefix. An error of BODY outside a test is a failed record with the name `suite`. In a script file, the end of `suite` is the end of the script: `report` calls `exit`.
         }
         returns {A dict with the keys pass and fail, when the command does not exit.}
-        see {ztcl::browser::test ztcl::browser::report}
+        see {{ztcl::browser test} {ztcl::browser report}}
         argument BODY {
             type script
             summary {The tests.}
