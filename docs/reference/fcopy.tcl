@@ -48,7 +48,7 @@ command fcopy {
         value SIZE
         type integer
         summary {Copies at most SIZE characters.}
-        description {Stops the copy after SIZE characters, or at the end of the input when it comes first. A negative SIZE copies all of the data. The option has no prefix form.}
+        description {Stops the copy after SIZE characters, or at the end of the input when it comes first. A negative SIZE copies all of the data. A unique start of the option, such as `-s`, is the same option.}
         example {
             set in [open a.txt]; set out [open b.txt w]
             set n [fcopy $in $out -size 5]
@@ -63,7 +63,12 @@ command fcopy {
             set rest
         } " world\n" -note {The input stays at the place where the copy stopped.}
         error {set in [open a.txt]; catch {fcopy $in stdout -size x} m o; close $in; return -options $o $m} {expected integer but got "x"} {TCL VALUE NUMBER}
-        error {set in [open a.txt]; catch {fcopy $in stdout -s 3} m; close $in; error $m} {bad option "-s": must be -size or -command} NONE
+        example {
+            set in [open a.txt]; set out [open b.txt w]
+            set n [fcopy $in $out -s 3]
+            close $in; close $out
+            set n
+        } 3 -note {`-s` is a unique start of `-size`.}
     }
     option -command {
         value CALLBACK
