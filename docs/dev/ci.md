@@ -72,7 +72,7 @@ The incremental state gave a broken object file on a build with no change, and t
 
 Measured over the 278 CI runs of 2026-11-25 to 2026-11-27: a pull request run took 26.2 minutes from the push to the end of its last job (median; 52.9 at the 90th percentile). A job waited 7 minutes in the queue (median), because each run started about 13 jobs and many pull requests ran at the same time. The JIT job on arm64 Linux took 14.4 minutes, and it used the most job time (2,724 of 12,061 job-minutes).
 
-`tools/ci-changes.sh` put each changed file in an area, and each job ran for some areas. `tools/ci-paths.py` replaces it (2026-12-04, below).
+`tools/ci-changes.sh` put each changed file in an area, and each job ran for some areas. `tools/ci-paths.py` replaced it (2026-12-04), and `./dev ci` replaced that tool (below).
 
 The JIT job on arm64 also skips the times of the JIT on pull requests: that step checks nothing.
 
@@ -96,19 +96,20 @@ A push to main runs the Linux jobs that its files select. The scheduled run ever
 
 ## Job selection (2026-12-04, issue 1509)
 
-`tools/ci-paths.py` selects the gates of `ci.yml` from the changed files. It needs no build: it reads the `@import` and `@embedFile` lines of the Zig files. `python3 -I tools/ci-paths.py graph` prints the files that each root reaches and the deep files.
+`./dev ci select` (`tools/dev/ci.tcl`) selects the gates of `ci.yml` from the changed files. It needs no build: it reads the `@import` and `@embedFile` lines of the Zig files. `./dev ci why FILE` prints the gates of one file and the reason for each: the chain of imports from a root, or the glob. `./dev ci graph` prints the number of files that each root reaches, and the deep files.
 
 Each gate has its Zig roots and its globs. The paths of a gate are its globs and each file that its roots reach. The rules, in this order:
 
-1. A deep file selects each gate: `build.zig`, `build.zig.zon`, `.github/workflows/**`, `.github/actions/**`, `tools/ci-paths.py`, and each Zig file that more than 60% of the roots reach.
-2. A file in the paths of a gate selects that gate.
-3. A file in no map selects each gate, unless it is in the list `QUIET` (text for people, and the files of other workflows).
+1. A deep file selects each gate: `build.zig`, `build.zig.zon`, `.github/workflows/**`, `.github/actions/**`, the dev tool, and each Zig file that more than 60% of the roots reach.
+2. A quiet file selects no gate: text for people, the plans of `docs/dev/`, and the files of other workflows.
+3. A file in the paths of a gate selects that gate.
+4. A file in no path selects each gate.
 
 The Zig files of `src/` are one cycle of imports: `src/ztcl.zig` imports each command, and the commands import `src/interp.zig`. Each root of the runner and of the wasm library reaches about 450 files. Thus a change of `src/` selects each gate. A file that no root of the interpreter reaches, such as a test root of `src/tls/`, selects only its own gates.
 
 | Event | Base of the diff | Gates |
 |---|---|---|
-| Pull request | the base commit | `quick` and `docs` only |
+| Pull request | the base commit | each gate whose paths changed |
 | Push to main | the head of the last passed push run of main | each gate except `quick` |
 | Run by hand, `full=true` (the default) | none | each gate |
 | Run by hand, `full=false` | as a push | as a push |

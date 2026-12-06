@@ -1,0 +1,20 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The entry of the dev tool (docs/dev/dev-tool.md): ./dev help
+#
+# It runs tools/dev.tcl with the runner of this tree if it is built,
+# else with a tclsh 8.6 or later. With neither, it builds the runner.
+
+top=$(cd "$(dirname "$0")" && pwd)
+ztcl=$top/zig-out/bin/ztcl
+if [ ! -x "$ztcl" ]; then
+    for t in tclsh9.1 tclsh9.0 tclsh8.6 tclsh; do
+        if command -v "$t" > /dev/null 2>&1; then
+            exec "$t" "$top/tools/dev.tcl" "$@"
+        fi
+    done
+    echo "dev: no tclsh: building the runner first" >&2
+    (cd "$top" && zig build) || exit 1
+fi
+exec "$ztcl" --allow file,channels,exec,env,clock,event --tclsh "$top/tools/dev.tcl" "$@"

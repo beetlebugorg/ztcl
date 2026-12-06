@@ -18,6 +18,8 @@ Use Zig 0.17.0. Run each test, bench, and suite command under a memory cap:
 systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -- <command>
 ```
 
+The dev tool, `./dev` (`dev.cmd` on Windows), takes the place of the commands of `tools/`, one command at a time ([docs/dev/dev-tool.md](docs/dev/dev-tool.md)). `./dev help` lists its commands. A row below goes away when its command moves into the dev tool.
+
 | Command | What it does |
 |---|---|
 | `zig build` | Builds the runner in Debug: fast to compile, with every safety check. Use this for work and tests. |
