@@ -1,5 +1,5 @@
 # The area of each test file of the Tcl 8.6.16 suite: file, area.
-# tools/compat-md.py groups the tests by these areas.
+# `./dev suite pages` groups the tests by these areas.
 # SPDX-License-Identifier: BSD-2-Clause
 aaa_exit.test	Control flow and procs
 append.test	Commands and variables

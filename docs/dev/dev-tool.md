@@ -151,6 +151,8 @@ tools/
     check/run.tcl    The run of one check: needs, time limit, records.
     checks/AREA.tcl  The checks of each area, as Tcl bodies.
     suite.tcl        ./dev suite run: the Tcl test suite.
+    suite/           ./dev suite pages and table: the pages of the suite results
+                     (suite.md, compatibility.md, compat.json, the chart).
     gui.tcl          ./dev gui: the panel in a window.
     report.tcl       ./dev report: the pictures and the summary of a run.
     panel/           The panel (ztk): main.tcl, model.tcl, side.tcl (the

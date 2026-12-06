@@ -8,7 +8,7 @@ These files are the plans, the task lists, the reviews, and the test results of 
 | [architecture.md](architecture.md) | The module map of `src/` by area, the target layout by folder, the rules of the layers, file sizes, names, and the folder of a new feature (#537). |
 | [testing.md](testing.md) | The test commands, the Tcl suite, the size report, and the benchmark commands. |
 | [fast-path-proofs.md](fast-path-proofs.md) | Methods that prove a compiled or fast form cannot differ from its plain form, and their order of work (#1233). |
-| [compatibility.md](compatibility.md) | The result of each test file of Tcl 8.6.16. `tools/suite-table.py` writes it. |
+| [compatibility.md](compatibility.md) | The result of each test file of Tcl 8.6.16. `./dev suite table` writes it. |
 | [tcl9.md](tcl9.md) | The Tcl 9.1.0 baseline and the proposed choices. |
 | [tips.md](tips.md) | Each TIP of Tcl 8.7, 9.0, and 9.1, and its status in ztcl. |
 | [jit.md](jit.md), [jit-review.md](jit-review.md), [jit-tasks/](jit-tasks/README.md) | The JIT plan, its results, the review checklist, and the tasks. |

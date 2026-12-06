@@ -17,4 +17,4 @@ The docs give the state after tasks 01 to 12.
 
 ## Acceptance
 
-`python3 tools/suite-table.py` gives the same table as `docs/dev/compatibility.md`.
+`./dev suite table` gives the same table as `docs/dev/compatibility.md`.

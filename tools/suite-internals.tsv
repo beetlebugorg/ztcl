@@ -1,5 +1,5 @@
 # The test commands of the Tcl test binary that block the tests of the
-# bucket `internals`. tools/suite-md.py counts the tests of each one.
+# bucket `internals`. `./dev suite pages` counts the tests of each one.
 # Columns: command, path, what the tests check.
 # Paths: `C package` (Tcl's own test command, built as a C package on
 # the stubs of ztcl), `runner` (a stand-in in tools/suite_cmds.zig),
