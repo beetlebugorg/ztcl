@@ -19,7 +19,7 @@ A `Code` with `named` true compiles. Its variables use names, so each variable i
 
 ```sh
 CAP zig build test
-CAP tools/jit-diff.sh && CAP tools/jit-diff.sh --stress
+CAP tools/jit-diff.tcl && CAP tools/jit-diff.tcl --stress
 CAP tools/suite.sh -j -a -r zig-out/bin/ztcl-suite      # pass 37383, each file equal
 CAP zig build jit-fuzz -- --count 200000
 ```

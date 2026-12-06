@@ -19,5 +19,5 @@ Tier 1 on `riscv64-linux`, with the templates of `src/jit/tier1_x64.zig` and `sr
 Under `qemu-riscv64` (user mode), with the runner built for `riscv64-linux-musl`:
 
 - `zig build test -Dtarget=riscv64-linux-musl` with the test runner under qemu.
-- `tools/jit-diff.sh -r <runner under qemu>`: 0 differ.
+- `tools/jit-diff.tcl -r <runner under qemu>`: 0 differ.
 - `tools/suite.sh -j -t core-8-6-16`: the total equals the total without the JIT.

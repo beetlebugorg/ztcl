@@ -84,7 +84,7 @@ The JS host can compile a module at run time and add its functions to the table 
 
 - **The suite.** The Tcl suite runs in Node.js on `ztcl-aot.wasm` two times: first with the record mode, then on a module that has each recorded proc. The counts of each file must equal the counts of the interpreter on the same runtime.
 - **A differential fuzzer.** The generators of `tools/jit-fuzz.zig` make programs. Each program runs in the interpreter and in the compiled module, and the output, the error, and the count of compute units must be equal.
-- **The scripts of `tests/jit/` and `bench/`**, as in `tools/jit-diff.sh`.
+- **The scripts of `tests/jit/` and `bench/`**, as in `tools/jit-diff.tcl`.
 - **Speed.** Measured against the WebAssembly interpreter and native `tclsh` on `bench/` and the outside programs. No target is set before the measurement.
 
 ## State

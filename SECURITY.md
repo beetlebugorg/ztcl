@@ -135,7 +135,7 @@ The verifier checks each bytecode before a compile. No page is writable and exec
 
 Tests check each security rule of the JIT:
 
-- `tools/jit-scan.sh` searches the machine code for the constants of a script, checks the bounds and the JIT memory limit, and checks that no mapping is writable and executable after a test file.
+- `tools/jit-scan.tcl` searches the machine code for the constants of a script, checks the bounds and the JIT memory limit, and checks that no mapping is writable and executable after a test file.
 - Unit tests check the entry checks of `jit.enter`, the size of the JIT frame, code with no absolute address, and the free of the region.
 - `zig build jit-fuzz` compares random programs in the interpreter and in the JIT, and fuzzes the assembler and the verifier.
 - The stress modes of `--jit-stress` force the rare paths of the compiler.

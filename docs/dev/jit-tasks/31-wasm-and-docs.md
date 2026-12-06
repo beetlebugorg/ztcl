@@ -24,7 +24,7 @@ CAP zig build test
 
 A test (`tools/wasm-smoke.mjs`) checks that the module has no export whose name has `jit`.
 
-For each target of `docs/dev/jit.md`, the table has: tested or not, the machine, the date, and the result of `tools/jit-diff.sh`.
+For each target of `docs/dev/jit.md`, the table has: tested or not, the machine, the date, and the result of `tools/jit-diff.tcl`.
 
 ## Must not change
 

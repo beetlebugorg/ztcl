@@ -22,7 +22,7 @@ On an arm64 Linux machine, or under `qemu-aarch64` with a note that the cache fl
 
 ```sh
 CAP zig build test && CAP zig build test -Djit=false
-CAP tools/jit-diff.sh && CAP tools/jit-diff.sh --stress
+CAP tools/jit-diff.tcl && CAP tools/jit-diff.tcl --stress
 CAP tools/suite.sh -j
 CAP zig build jit-fuzz -- --count 200000
 CAP tools/jit-perf.tcl --record && CAP tools/jit-perf.tcl --check jit    # on real hardware

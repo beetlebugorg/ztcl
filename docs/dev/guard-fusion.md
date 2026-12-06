@@ -66,7 +66,7 @@ The tiers:
 |---|---|
 | Interpreter (`exec`) | The fast path and the slow path above. |
 | JIT tier 1, x86-64 and arm64 | The fast path in machine code: a compare of the epoch, a compare and a subtraction of the limit, a compare of the trip point, and a jump to the end of the run. The slow path is the code of the first check, with its helper and its cold block. |
-| AOT target | The same code as tier 1. `tools/aot-check.sh` compares the bytes. |
+| AOT target | The same code as tier 1. `tools/aot-check.tcl` compares the bytes. |
 | JIT tier 2 | Splits it back: `guard_n` is its first check, and the next checks of the run stay. Tier 2 counts each check, as before. |
 | wasm compiler (`src/wasm_aot/`) | Splits it back, as tier 2 does. |
 | Verifier | Accepts `guard_n` with `b` at least 2, a run of `b` checks in the code, and a cold block for `x` 1. |

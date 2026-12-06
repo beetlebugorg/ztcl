@@ -35,7 +35,7 @@ On the Mac:
 
 ```sh
 zig build test && zig build test -Djit=false
-tools/jit-diff.sh && tools/jit-diff.sh --stress
+tools/jit-diff.tcl && tools/jit-diff.tcl --stress
 tools/suite.sh -j           # each file equal to the run without -j on the same machine
 zig build jit-fuzz -- --count 200000
 ```

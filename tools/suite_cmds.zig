@@ -88,7 +88,7 @@ fn cmdTestNativeDepth(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 }
 
 /// `testjitmaps`: the count of the mappings of the process that are
-/// writable and executable. `tools/jit-scan.sh` runs it after a test
+/// writable and executable. `tools/jit-scan.tcl` runs it after a test
 /// file with the JIT. It is -1 when the mappings cannot be read.
 ///
 /// Linux reads the rights of each line of /proc/self/maps. macOS reads

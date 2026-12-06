@@ -50,9 +50,9 @@ The dev tool, `./dev` (`dev.cmd` on Windows), takes the place of the commands of
 | `tests/site.sh [site folder]` | Checks that no page of the built site shows a comment line of the Markdown, such as `<!-- run -->`, as text. |
 | `tests/usecases.sh` | Runs the examples of the use-case pages (`examples/usecases/`) and checks their output. |
 | `./dev suite run` | Runs the 37 core files of the Tcl test suite. `-all -j 0` runs all 152 files, one for each core. `-jit` runs them with the JIT at threshold 0. `./dev help suite` gives the options. |
-| `tools/jit-diff.sh` | Compares the JIT with the interpreter on the test scripts. Build the runner with `-Doptimize=ReleaseSafe` first: a Debug runner fails `depth.tcl` and `direct_call.tcl`. |
-| `tools/aot-check.sh` | Compares the tier 1 code of the AOT target (`src/jit/aot.zig`) with the code of the JIT on `tests/jit/`, and checks that two runs give the same code. |
-| `tools/aot-build.sh [--keep] [runner]` | Builds each script of `tests/jit/` with `ztcl build --aot` and compares its output with a build with no AOT code, and with a build with a changed layout record. Build the runner with `-Daot-region -Doptimize=ReleaseSafe` first. On macOS it also checks with vmmap that a program has no writable and executable page. It removes its temp folder of about 1 GB at the end; `--keep` keeps it. |
+| `tools/jit-diff.tcl` | Compares the JIT with the interpreter on the test scripts. Build the runner with `-Doptimize=ReleaseSafe` first: a Debug runner fails `depth.tcl` and `direct_call.tcl`. |
+| `tools/aot-check.tcl` | Compares the tier 1 code of the AOT target (`src/jit/aot.zig`) with the code of the JIT on `tests/jit/`, and checks that two runs give the same code. |
+| `tools/aot-build.tcl [--keep] [runner]` | Builds each script of `tests/jit/` with `ztcl build --aot` and compares its output with a build with no AOT code, and with a build with a changed layout record. Build the runner with `-Daot-region -Doptimize=ReleaseSafe` first. On macOS it also checks with vmmap that a program has no writable and executable page. It removes its temp folder of about 1 GB at the end; `--keep` keeps it. |
 | `node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm` | Compares the point procs of the wasm library with the native `Program.run`. Build with `zig build wasm-simd point-rt` first. |
 | `node tools/point-wasm-bench.mjs --check` | Compares the speed of compiled point procs with the native `Program.run`. Build with `zig build point-rt` first. |
 | `tools/jit-perf.tcl --check off` | Checks that the interpreter did not slow down. |
@@ -70,7 +70,7 @@ The dev tool, `./dev` (`dev.cmd` on Windows), takes the place of the commands of
 7. Add no dependency. The approved dependencies are libghostty-vt at the tag of `build.zig.zon`, built with `-Dsimd=false` and linked statically, and the amalgamation of SQLite (public domain) at the version and hash of `build.zig.zon`, compiled from source in a build with `-Dmod-sqlite=true` (ztcl#1218). Copy no code from a project with a copyleft license. Tcl has the Tcl/Tk license (BSD style, `licenses/tcl-license.txt`), so code can follow the C source of Tcl: read the function of Tcl at the `core-` tag, and write the same rules in the structure and the style of ztcl, with a comment that names the file and the function of Tcl. Do not translate the C code line by line. The public headers of Tcl 8.6.16 in `packaging/libztcl/include/` are copies, which the kit of libztcl installs with no change. Credit each source in `docs/references/`.
 8. Start each source file with a `//!` comment that explains its algorithm, and an SPDX line for BSD-2-Clause.
 9. Stop only your own processes, by PID.
-10. The JIT and the interpreter must agree: the same output, errors, compute units, and memory count for each script. Run `tools/jit-diff.sh` and `./dev suite run -jit` after a change to `src/vm.zig` or `src/jit/`.
+10. The JIT and the interpreter must agree: the same output, errors, compute units, and memory count for each script. Run `tools/jit-diff.tcl` and `./dev suite run -jit` after a change to `src/vm.zig` or `src/jit/`.
 
 ## Token use
 

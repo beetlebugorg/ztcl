@@ -26,7 +26,7 @@ check jit-bss jit -needs linux {
 # The AOT target makes the same tier 1 code as the JIT on tests/jit/,
 # and two runs make the same code.
 check aot-check jit {
-    set out [sh tools/aot-check.sh]
+    set out [sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/aot-check.tcl]
     if {[regexp {(\d+) scripts, (\d+) functions checked, (\d+) failures} $out - s f bad]} {
         metric functions $f "" -better high
         metric failures $bad
@@ -43,7 +43,7 @@ check aot-build jit {
         if {[file tail $f] in {depth.tcl direct_call.tcl}} continue
         set f
     }]
-    sh -cases tools/aot-build.sh $d/bin/ztcl {*}$scripts
+    sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/aot-build.tcl $d/bin/ztcl {*}$scripts
 }
 
 # The JIT and the interpreter give the same output, errors, compute
@@ -53,7 +53,7 @@ check jit-diff jit -limit 7200 {
     # The stack test needs the suite runner next to the runner.
     zig build -Doptimize=ReleaseSafe suite-runner -p [file dirname [file dirname $z]]
     step "compare the modes"
-    set out [sh -cases tools/jit-diff.sh -r [shellQuote $z]]
+    set out [sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/jit-diff.tcl -r [shellQuote $z]]
     if {[regexp {(\d+) scripts} $out - n]} {metric scripts $n "" -better high}
 }
 

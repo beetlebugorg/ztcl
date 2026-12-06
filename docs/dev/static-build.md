@@ -168,7 +168,7 @@ The binary is the runtime plus the payload. The runtime builds with `ReleaseSmal
 Phase 2, after step 4 ([the task list](aot-tasks/README.md)):
 
 5. An AOT target in the code generators: position-independent code, the helper table, and the relocations, with a test that compares AOT code with JIT code on `tests/jit/`.
-6. The reserved regions in the runtime, the table at start, and `ztcl build --aot` on Linux x86-64, checked with `tools/jit-diff.sh` against the interpreter.
+6. The reserved regions in the runtime, the table at start, and `ztcl build --aot` on Linux x86-64, checked with `tools/jit-diff.tcl` against the interpreter.
 7. arm64 Linux and macOS, then Win64 for Windows x86-64.
 8. The code generators and the build core in `ztcl.wasm`, and the build page of the docs site.
 

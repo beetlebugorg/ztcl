@@ -6,10 +6,10 @@ The proof that the JIT and the interpreter agree, as a tool that each later task
 
 ## Files
 
-- `tools/jit-diff.sh` (new), `tests/jit/*.tcl` (new).
+- `tools/jit-diff.tcl` (new), `tests/jit/*.tcl` (new).
 - `docs/dev/design.md` (a JIT section), `docs/dev/testing.md`, `docs/embedding.md` (`enableJit`), `README.md` (one row in the command table and one paragraph), `SECURITY.md`, `CHANGELOG.md`, `AGENTS.md` (the commands and one rule: the JIT and the interpreter must agree).
 
-## `tools/jit-diff.sh`
+## `tools/jit-diff.tcl`
 
 For each script of `tests/jit/`, `tests/mem/`, and `bench/`, the tool runs the runner in these modes with `--report --gc off` and compares stdout, stderr without the `jit` line, the exit code, and the `steps` and `mem` fields:
 
@@ -26,7 +26,7 @@ At least one script for each row of the table "How the semantics of Tcl stay exa
 ## Acceptance
 
 ```sh
-CAP tools/jit-diff.sh                               # exit code 0
+CAP tools/jit-diff.tcl                               # exit code 0
 CAP tools/suite.sh -j                               # pass 19877, each file equal to the run without -j
 CAP tools/suite.sh -j -a -r zig-out/bin/ztcl-suite  # pass 37383, each file equal
 CAP tools/jit-perf.tcl --check jit && CAP tools/jit-perf.tcl --check off

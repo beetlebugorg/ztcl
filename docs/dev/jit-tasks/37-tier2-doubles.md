@@ -22,7 +22,7 @@ A slot of kind `double` is in an SSE register, and `+`, `-`, `*`, `/`, and the c
 
 ```sh
 CAP zig build test
-CAP tools/jit-diff.sh --tier2 --stress
+CAP tools/jit-diff.tcl --tier2 --stress
 CAP zig build bench                        # same sum: true
 CAP zig build jit-fuzz -- --tier2 --stress 32 --count 1000000
 ```

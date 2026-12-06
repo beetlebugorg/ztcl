@@ -10,7 +10,7 @@ The JIT of ztcl specializes JSON work to the shapes and paths that a script uses
 
 1. The rules of [the JIT plan](../jit.md) apply: the verifier checks the generated code, no page is writable and executable at once, and no value of a script or of the data is an immediate operand. Key bytes, shape tables, and paths are in data memory that the code reads.
 2. Each specialized path falls back to the general parser of `src/json/build.zig` at the first mismatch, and the result is the same value, the same error, the same step count, and the same memory count as the interpreter.
-3. `tools/jit-diff.sh` and `zig build json-fuzz` run in each JIT mode. The fuzzer adds a mode that learns a shape and then sends mutated documents of that shape.
+3. `tools/jit-diff.tcl` and `zig build json-fuzz` run in each JIT mode. The fuzzer adds a mode that learns a shape and then sends mutated documents of that shape.
 4. Each item measures against the path without the JIT and against simdjson On-Demand on the same work, and reports where simdjson stays ahead and why.
 
 ## Items
@@ -26,7 +26,7 @@ The JIT of ztcl specializes JSON work to the shapes and paths that a script uses
 
 ```sh
 CAP zig build test
-CAP tools/jit-diff.sh
+CAP tools/jit-diff.tcl
 CAP zig build json-fuzz -- --seconds 600 --jit
 CAP python3 -I tools/bench-stdlib.py --only json --jit
 ```
