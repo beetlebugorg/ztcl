@@ -3394,7 +3394,11 @@ pub const Interp = struct {
         const f = it.frame;
         if (it.var_traces != 0) {
             @branchHint(.cold);
+            // The unset traces of the locals run in the frame of the
+            // caller, as in Tcl.
+            it.frame = f.parent.?;
             trace.frameGone(it, f);
+            it.frame = f;
         }
         for (f.vars.items[f.own..]) |e| {
             e.cell.next_free = it.free_vars;
