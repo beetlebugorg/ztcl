@@ -961,7 +961,10 @@ jobs:
           tar -xJf "$name.tar.xz"
           echo "$PWD/$name" >> "$GITHUB_PATH"
       - run: zig build -Dtarget=wasm32-wasi
-      - run: tools/wasi-smoke.sh
+      # The tools run with tclsh, because this job builds only the wasm module.
+      - run: |
+          command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+          tclsh tools/wasi-smoke.tcl
       - name: Install wasm-tools
         run: |
           name=wasm-tools-$WASM_TOOLS_VERSION-x86_64-linux
@@ -984,14 +987,14 @@ jobs:
           zig build wasi-bindings
           wasm-tools validate --features component-model,cm-async zig-out/bin/wasi-bindings.component.wasm
       # The command component of WASI 0.3.2 (docs/dev/wasi-tasks/06-native.md).
-      # The bundle tests of tools/wasi-component.sh run `ztcl build` of
+      # The bundle tests of tools/wasi-component.tcl run `ztcl build` of
       # the native zig-out/bin/ztcl.
       - name: WASI 0.3 command component
         run: |
           zig build
           zig build wasi-component
           wasm-tools validate --features component-model,cm-async zig-out/bin/ztcl.component.wasm
-          tools/wasi-component.sh
+          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/wasi-component.tcl
 
   # The Rust examples of the device APIs for WebAssembly
   # (docs/modules/wasm-device.md): each crate builds, and its module

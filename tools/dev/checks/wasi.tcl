@@ -16,7 +16,7 @@ check wasi wasi {
 
 # The WASI runner runs scripts in wasmtime.
 check wasi-smoke wasi -uses wasi -needs wasmtime {
-    sh -cases tools/wasi-smoke.sh
+    sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/wasi-smoke.tcl
 }
 
 # The WIT files of wit/ parse.
@@ -57,7 +57,7 @@ check wasi-component wasi -needs {wasm-tools wasmtime} {
     zig build wasi-component
     sh wasm-tools validate --features component-model,cm-async zig-out/bin/ztcl.component.wasm
     metric size [expr {[file size zig-out/bin/ztcl.component.wasm] / 1024}] KiB
-    sh -cases tools/wasi-component.sh
+    sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/wasi-component.tcl
 }
 
 # The device examples in Rust give the output of their expected.txt with
