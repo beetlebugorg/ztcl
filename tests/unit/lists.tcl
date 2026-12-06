@@ -202,3 +202,16 @@ test {a list read of text keeps the text as the string form of the list (#284)/1
 test {a list read of text keeps the text as the string form of the list (#284)/14} {proc f {} { set ::g "k1 v1 k2 v2"; upvar #0 g gg; dict get $gg k2; list $::g [dict get $::g k1] }; f} {{k1 v1 k2 v2} v1}
 test {a list read of text keeps the text as the string form of the list (#284)/15} {proc f {} { set l "a \{b"; llength $l }; f} -error {unmatched open brace in list}
 test {a list read of text keeps the text as the string form of the list (#284)/16} {proc f {} { set l {1 2 3}; llength $l; expr {[lindex $l 0] + [lindex $l end]} }; f} 4
+test {lset at the top level after lindex of the same list writes in place/1} {set a {1 2 3}; set b $a; set e [lindex $a 0]; lset a 0 9; list $a $b $e} {{9 2 3} {1 2 3} 1}
+test {lset at the top level after lindex of the same list writes in place/2} {set a [list [list 1 2] 3]; set e [lindex $a 0]; lset a 0 0 9; list $a $e} {{{9 2} 3} {1 2}}
+test {lset at the top level after lindex of the same list writes in place/3} {set a {1 2 3}; lset a 0 9; set e [lindex $a 0]; set b $a; lset a 0 8; list $a $b $e} {{8 2 3} {9 2 3} 9}
+test {lset at the top level after lindex of the same list writes in place/4} {set a {x y}; lset a 0 q; set n [llength $a]; set d [dict get [lset a 1 r] q]; list $a $n $d} {{q r} 2 r}
+test {lset at the top level after lindex of the same list writes in place/5} {set a {1 2 3}; lset a 0 9; trace add variable a read {apply {{n i o} {lset ::a 1 T}}}; set e [lindex $a 1]; list $e $a} {T {9 T 3}}
+test {lset at the top level after lindex of the same list writes in place/6} {set a {1 2 3}; lset a 0 9; proc g {} {global a; set e [lindex $a 0]; lset a 0 7; return $e}; list [g] $a} {9 {7 2 3}}
+test {lset at the top level after lindex of the same list writes in place/7} {namespace eval n {variable l {a b}; lset l 0 z; set e [lindex $l 0]; lset l 1 y}; list $n::l} {{z y}}
+test {lset at the top level after lindex of the same list writes in place/8} {set a {1 2 3}; lset a 0 9; set v 1; list [lindex $a [expr {$v + 1}]] [lindex $a [expr {$v > 0 ? 0 : 2}]]} {3 9}
+test {lset at the top level after lindex of the same list writes in place/9} {set a {1 2 3}; lset a 0 9; list [lindex $a [expr {[llength [set a {x}]] - 1}]] $a} {9 x}
+test {lset at the top level after lindex of the same list writes in place/10} {proc tcl::mathfunc::f {} {set ::a {q}; return 0}; set a {1 2}; lset a 0 9; list [lindex $a [expr {f()}]] $a} {9 q}
+test {lset at the top level after lindex of the same list writes in place/11} {proc g {} {set a {1 2 3}; lset a 0 9; list [lindex $a [expr {[llength [set a {x}]] - 1}]] $a}; g} {9 x}
+test {lset at the top level after lindex of the same list writes in place/12} {set a {1 2 3}; set b $a; for {set i 0} {$i < 2} {incr i} { if {$i} { lset a $i 9 } }; list $a $b} {{1 9 3} {1 2 3}}
+test {lset at the top level after lindex of the same list writes in place/13} {set a {1 2 3}; set r [if 1 { lset a 0 9 }]; lset a 1 8; list $r $a} {{9 2 3} {9 8 3}}

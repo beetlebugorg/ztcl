@@ -3021,6 +3021,17 @@ pub const Interp = struct {
         return cell.settle();
     }
 
+    /// `slotCell` with no settle: an owned list stays owned, for a peek
+    /// that does not keep the value (`vm.opLoad` with `x` 1).
+    pub fn slotTarget(it: *Interp, name: []const u8, hint: *u32) ?*Var {
+        const vars = it.frame.vars.items;
+        const h = hint.*;
+        if (h < vars.len and sameName(vars[h].name, name)) return vars[h].cell.target();
+        const i = it.frame.find(it.alloc(), name) orelse return null;
+        hint.* = @intCast(i);
+        return vars[i].cell.target();
+    }
+
     /// The command of a name. A leading "::" is allowed.
     pub fn findCommand(it: *Interp, name: []const u8) ?*Command {
         const key = it.commandKey(name) orelse return null;
