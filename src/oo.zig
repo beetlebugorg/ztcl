@@ -122,6 +122,9 @@ const Call = struct {
     name: []const u8,
     /// The level of the proc frame of the method.
     level: u32 = 0,
+    /// The words of a `next` or `nextto` call that reached this method,
+    /// for its usage error in place of the words of the object.
+    shown: ?[]const Value = null,
     /// The call runs the script of `eval`: `self` and `next` see it.
     eval_frame: bool = false,
     kind: enum { method, ctor, dtor } = .method,
@@ -204,8 +207,9 @@ fn state(it: *Interp) Error!*State {
     cls.cls.?.* = .{};
     try cls.cls.?.supers.append(a, obj);
     try obj.cls.?.subs.append(a, cls);
-    try obj.cls.?.instances.append(a, cls);
+    // Each root is an instance of oo::class.
     try cls.cls.?.instances.append(a, obj);
+    try cls.cls.?.instances.append(a, cls);
     st.object_class = obj;
     st.class_class = cls;
     try st.all.append(a, obj);
@@ -231,10 +235,11 @@ fn state(it: *Interp) Error!*State {
     cls.cls.?.ctor = ctor;
     _ = try it.internNs("oo::define");
     _ = try it.internNs("oo::objdefine");
-    inline for (.{ "constructor", "deletemethod", "destructor", "export", "filter", "forward", "method", "mixin", "renamemethod", "self", "superclass", "unexport", "variable" }) |n| {
+    // filter, mixin, superclass, and variable are slot objects (makeSlots).
+    inline for (.{ "constructor", "deletemethod", "destructor", "export", "forward", "method", "renamemethod", "self", "unexport" }) |n| {
         try it.register("oo::define::" ++ n, defineCmd);
     }
-    inline for (.{ "class", "deletemethod", "export", "filter", "forward", "method", "mixin", "renamemethod", "unexport", "variable" }) |n| {
+    inline for (.{ "class", "deletemethod", "export", "forward", "method", "renamemethod", "unexport" }) |n| {
         try it.register("oo::objdefine::" ++ n, defineCmd);
     }
     try it.register("oo::Link", cmdLink);
@@ -249,7 +254,143 @@ fn state(it: *Interp) Error!*State {
     try it.register("oo::Helpers::self", cmdSelf);
     try it.register("oo::Helpers::next", cmdNext);
     try it.register("oo::Helpers::nextto", cmdNextto);
+    try makeSlots(it, st);
     return st;
+}
+
+// ---- Slots (TIP 380) ----
+//
+// A slot is an object of the class oo::Slot that holds a list of a
+// definition: `oo::define::superclass` and its kin. A call such as
+// `superclass -append B` is a method call on it, and a plain word list
+// goes through `unknown` to the default operation. Each slot object has
+// the private methods Get and Set, which read and write the list of the
+// object of the current definition. The rules follow TclOODefineSlots of
+// tclOODefineCmds.c and the slot script of tclOO.c in Tcl 8.6.16: the
+// operations run Get and Set with `uplevel 1`, so a Get or a Set of a
+// script sees the level of the caller of the operation.
+
+const slot_methods = [_]struct { name: []const u8, params: []const u8, body: []const u8, exported: ?bool }{
+    .{ .name = "Get", .params = "", .body = "error unimplemented", .exported = null },
+    .{ .name = "Set", .params = "list", .body = "error unimplemented", .exported = null },
+    .{ .name = "-set", .params = "args", .body = "uplevel 1 [list [namespace which my] Set $args]", .exported = true },
+    .{ .name = "-append", .params = "args", .body =
+    \\set my [namespace which my]
+    \\uplevel 1 [list $my Set [list {*}[uplevel 1 [list $my Get]] {*}$args]]
+    , .exported = true },
+    .{ .name = "-clear", .params = "", .body = "uplevel 1 [list [namespace which my] Set {}]", .exported = true },
+    // No words, or a first word that is no option: the default operation.
+    .{ .name = "unknown", .params = "args", .body =
+    \\set my [namespace which my]
+    \\if {[llength $args] == 0} {
+    \\    return [uplevel 1 [list $my --default-operation]]
+    \\} elseif {![string match -* [lindex $args 0]]} {
+    \\    return [uplevel 1 [list $my --default-operation {*}$args]]
+    \\}
+    \\next {*}$args
+    , .exported = false },
+};
+
+const SlotKind = enum { filter, mixin, superclass, variable };
+
+fn makeSlots(it: *Interp, st: *State) Error!void {
+    const a = it.alloc();
+    // The commands that start the state give way to the objects.
+    for (slot_names) |n| {
+        if (it.commands.get(n[2..])) |c| if (c.impl == .native and c.impl.native == rootCmd) {
+            _ = it.commands.remove(n[2..]);
+        };
+    }
+    it.epoch += 1;
+    const slot = try newObject(it, st, st.class_class, "::oo::Slot", null);
+    const sm = &slot.cls.?.methods;
+    for (slot_methods) |d| {
+        const m = try a.create(Method);
+        m.* = .{ .name = d.name, .kind = .proc, .params = .{ .str = d.params }, .body = .{ .str = d.body }, .owner = slot, .exported = d.exported };
+        try sm.put(a, d.name, m);
+    }
+    try forwardTo(it, sm, slot, "--default-operation", "-append");
+    // `destroy` of a slot is not public.
+    const hide = try a.create(Method);
+    hide.* = .{ .name = "destroy", .owner = slot, .exported = false };
+    try sm.put(a, "destroy", hide);
+    inline for (.{
+        .{ "::oo::define::filter", SlotKind.filter, false },
+        .{ "::oo::define::mixin", SlotKind.mixin, false },
+        .{ "::oo::define::superclass", SlotKind.superclass, false },
+        .{ "::oo::define::variable", SlotKind.variable, false },
+        .{ "::oo::objdefine::filter", SlotKind.filter, true },
+        .{ "::oo::objdefine::mixin", SlotKind.mixin, true },
+        .{ "::oo::objdefine::variable", SlotKind.variable, true },
+    }) |d| {
+        const o = try newObject(it, st, slot, d[0], null);
+        try native(it, &o.methods, o, "Get", SlotAccess(d[1], d[2]).get, false);
+        try native(it, &o.methods, o, "Set", SlotAccess(d[1], d[2]).set, false);
+        // A mixin and a superclass replace their list by default.
+        if (d[1] == .mixin or d[1] == .superclass) try forwardTo(it, &o.methods, o, "--default-operation", "-set");
+    }
+}
+
+/// A method that forwards to `my OP`.
+fn forwardTo(it: *Interp, map: *Methods, owner: *Object, name: []const u8, op: []const u8) Error!void {
+    const a = it.alloc();
+    const m = try a.create(Method);
+    m.* = .{ .name = name, .kind = .forward, .forward = try a.dupe(Value, &.{ .{ .str = "my" }, .{ .str = op } }), .owner = owner };
+    try map.put(a, name, m);
+}
+
+/// The Get and Set methods of one slot object.
+fn SlotAccess(comptime kind: SlotKind, comptime on_object: bool) type {
+    return struct {
+        fn target(it: *Interp, st: *State) Error!*Object {
+            if (st.defs.items.len == 0) return it.failCode("TCL OO MONKEY_BUSINESS", "this command may only be called from within the context of an ::oo::define or ::oo::objdefine command", .{});
+            const o = st.defs.items[st.defs.items.len - 1].obj;
+            if (o.dead) return it.failCode("TCL OO MONKEY_BUSINESS", "this command cannot be called when the object has been deleted", .{});
+            if (!on_object and o.cls == null) return it.failCode("TCL OO MONKEY_BUSINESS", "attempt to misuse API", .{});
+            return o;
+        }
+
+        fn wrong(it: *Interp, call: *Call, extra: []const u8) Error {
+            const a = it.alloc();
+            var out: std.ArrayList(u8) = .empty;
+            try out.appendSlice(a, "wrong # args: should be \"");
+            for (call.argv[0..call.skip], 0..) |w, i| try ns_mod.addWord(a, &out, try it.str(w), i == 0);
+            try out.appendSlice(a, extra);
+            try out.append(a, '"');
+            it.result = .{ .str = out.items };
+            it.error_code = .{ .str = "TCL WRONGARGS" };
+            return error.TclError;
+        }
+
+        fn get(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Value {
+            if (args.len != 0) return wrong(it, call, "");
+            const o = try target(it, st);
+            const a = it.alloc();
+            var out: std.ArrayList(Value) = .empty;
+            switch (kind) {
+                .filter => for ((if (on_object) o.filters else o.cls.?.filters).items) |f| try out.append(a, .{ .str = f }),
+                .variable => for ((if (on_object) o.vars else o.cls.?.vars).items) |v| try out.append(a, .{ .str = v }),
+                .mixin => for ((if (on_object) o.mixins else o.cls.?.mixins).items) |m| try out.append(a, try fullV(it, m)),
+                .superclass => for (o.cls.?.supers.items) |c| try out.append(a, try fullV(it, c)),
+            }
+            return value.newList(a, out.items);
+        }
+
+        fn set(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Value {
+            if (args.len != 1) return wrong(it, call, " list");
+            const o = try target(it, st);
+            const a = it.alloc();
+            const items = try it.list(args[0]);
+            const words = try a.alloc(Value, items.len + 2);
+            words[0] = .{ .str = @tagName(kind) };
+            words[1] = .{ .str = "-set" };
+            @memcpy(words[2..], items);
+            const from = st.defs.items[st.defs.items.len - 1].from;
+            try st.defs.append(a, .{ .obj = o, .on_object = on_object, .from = from });
+            defer _ = st.defs.pop();
+            return defineOne(it, st, @tagName(kind), words);
+        }
+    };
 }
 
 fn command(it: *Interp, key: []const u8, f: interp.NativeFn, o: *Object) Error!void {
@@ -280,19 +421,23 @@ fn need(it: *Interp, v: Value) Error!*Object {
 
 fn needClass(it: *Interp, v: Value) Error!*Object {
     const word = try it.str(v);
-    var found = lookup(it, word);
-    if (found == null and !std.mem.startsWith(u8, word, "::")) {
-        // Inside a definition, a name resolves in the namespace of
-        // the caller of the definition.
-        const st: *State = @ptrCast(@alignCast(it.oo.?));
+    const st: *State = @ptrCast(@alignCast(it.oo.?));
+    var found: ?*Object = null;
+    if (st.defs.items.len > 0 and !std.mem.startsWith(u8, word, "::")) {
+        // Inside a definition, a name resolves in the namespace of the
+        // caller of the definition, then in the global namespace, as
+        // GetClassInOuterContext of Tcl: in ::oo::define, `mixin` is
+        // the slot, not a class of the caller.
         var i = st.defs.items.len;
         while (i > 0 and found == null) {
             i -= 1;
             const from = st.defs.items[i].from;
             found = lookup(it, try std.fmt.allocPrint(it.alloc(), "::{s}{s}{s}", .{ from, if (from.len > 0) "::" else "", word }));
         }
-    }
-    const o = found orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CLASS {s}", .{word}), "class \"{s}\" does not exist", .{word});
+        if (found == null) found = lookup(it, try std.fmt.allocPrint(it.alloc(), "::{s}", .{word}));
+    } else found = lookup(it, word);
+    // As Tcl, a name with no object is the error of an object.
+    const o = found orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP OBJECT {s}", .{word}), "{s} does not refer to an object", .{word});
     if (o.cls == null) return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CLASS {s}", .{word}), "\"{s}\" is not a class", .{word});
     return o;
 }
@@ -693,7 +838,7 @@ fn usage(it: *Interp, call: *const Call, p: *const interp.Proc) Error {
     const a = it.alloc();
     var out: std.ArrayList(u8) = .empty;
     try out.appendSlice(a, "wrong # args: should be \"");
-    for (call.argv[0..call.skip], 0..) |w, i| {
+    for (call.shown orelse call.argv[0..call.skip], 0..) |w, i| {
         if (i > 0) try out.append(a, ' ');
         try out.appendSlice(a, try it.str(w));
     }
@@ -923,10 +1068,10 @@ fn current(it: *Interp, st: *State) ?*Call {
 fn cmdNext(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const st = try state(it);
     const c = current(it, st) orelse return it.failCode("TCL OO CONTEXT_REQUIRED", "next may only be called from inside a method", .{});
-    return nextAt(it, st, c, c.at + 1, argv[1..]);
+    return nextAt(it, st, c, c.at + 1, argv[0..1], argv[1..]);
 }
 
-fn nextAt(it: *Interp, st: *State, c: *Call, at: usize, args: []const Value) Error!Value {
+fn nextAt(it: *Interp, st: *State, c: *Call, at: usize, head: []const Value, args: []const Value) Error!Value {
     if (at >= c.chain.len) {
         if (c.kind != .method) return Value.empty;
         return it.failCode("TCL OO NOTHING_NEXT", "no next {s} implementation", .{"method"});
@@ -935,7 +1080,7 @@ fn nextAt(it: *Interp, st: *State, c: *Call, at: usize, args: []const Value) Err
     const words = try a.alloc(Value, c.skip + args.len);
     @memcpy(words[0..c.skip], c.argv[0..c.skip]);
     @memcpy(words[c.skip..], args);
-    var call: Call = .{ .obj = c.obj, .chain = c.chain, .at = at, .argv = words, .skip = c.skip, .name = c.name, .kind = c.kind };
+    var call: Call = .{ .obj = c.obj, .chain = c.chain, .at = at, .argv = words, .skip = c.skip, .name = c.name, .kind = c.kind, .shown = head };
     // The next method runs at the level of this method, so `uplevel 1`
     // and `upvar 1` reach the caller of the first method.
     const frame = it.frame;
@@ -958,11 +1103,11 @@ fn cmdNextto(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const cls = try needClass(it, argv[1]);
     var i = c.at + 1;
     while (i < c.chain.len) : (i += 1) {
-        if (c.chain[i].m.owner == cls and !c.chain[i].filter) return nextAt(it, st, c, i, argv[2..]);
+        if (c.chain[i].m.owner == cls and !c.chain[i].filter) return nextAt(it, st, c, i, argv[0..2], argv[2..]);
     }
     i = 0;
     while (i <= c.at and i < c.chain.len) : (i += 1) {
-        if (c.chain[i].m.owner == cls) return it.failCode("TCL OO CLASS_NOT_REACHABLE", "method implementation by \"{s}\" not reachable from here", .{try it.str(argv[1])});
+        if (c.chain[i].m.owner == cls and !c.chain[i].filter) return it.failCode("TCL OO CLASS_NOT_REACHABLE", "method implementation by \"{s}\" not reachable from here", .{try it.str(argv[1])});
     }
     return it.failCode("TCL OO CLASS_NOT_THERE", "method has no non-filter implementation by \"{s}\"", .{try it.str(argv[1])});
 }
@@ -1027,7 +1172,7 @@ fn callList(it: *Interp, o: *Object, chain: []const Link, name: []const u8, unkn
     var out: std.ArrayList(Value) = .empty;
     for (chain) |l| {
         const m = l.m;
-        const of_class = if (m.owner.cls) |cl| cl.methods.get(m.name) == m else false;
+        const of_class = if (m.owner.cls) |cl| cl.methods.get(m.name) == m or cl.ctor == m or cl.dtor == m else false;
         const kind: []const u8 = if (l.filter) "filter" else if (unknown) "unknown" else "method";
         _ = name;
         const where: Value = if (of_class) try fullV(it, m.owner) else .{ .str = "object" };
@@ -1306,7 +1451,7 @@ fn cmdDefine(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return it.wrongArgs("oo::define className arg ?arg ...?");
     }
     const o = try need(it, argv[1]);
-    if (!on_object and o.cls == null) return it.failCode("TCL OO MONKEY_BUSINESS", "attempt to misuse API", .{});
+    if (!on_object and o.cls == null) return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CLASS {s}", .{try it.str(argv[1])}), "{s} does not refer to a class", .{try it.str(argv[1])});
     if (argv.len == 3) {
         return defineScript(it, st, o, on_object, argv[2]);
     }
@@ -1816,10 +1961,16 @@ pub fn infoObject(it: *Interp, argv: []const Value) Error!Value {
 pub fn infoClass(it: *Interp, argv: []const Value) Error!Value {
     _ = try state(it);
     const a = it.alloc();
-    if (argv.len < 4) return it.wrongArgs("info class subcommand ?arg ...?");
+    if (argv.len < 3) return it.wrongArgs("info class subcommand ?arg ...?");
     const subs = [_][]const u8{ "call", "constructor", "definition", "destructor", "filters", "forward", "instances", "methods", "methodtype", "mixins", "subclasses", "superclasses", "variables" };
+    // The words after the class name of each subcommand, for its usage.
+    const tails = [_][]const u8{ " methodName", "", " methodName", "", "", " methodName", " ?pattern?", " ?-option value ...?", " methodName", "", " ?pattern?", "", "" };
     const s = try pick(it, try it.str(argv[2]), &subs);
     const args = argv[3..];
+    const two = eql(s, "call") or eql(s, "definition") or eql(s, "methodtype") or eql(s, "forward");
+    if (args.len == 0 or (two and args.len != 2)) {
+        for (subs, tails) |n, t| if (eql(n, s)) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"info class {s} className{s}\"", .{ s, t });
+    }
     const o = lookup(it, try it.str(args[0])) orelse return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP OBJECT {s}", .{try it.str(args[0])}), "{s} does not refer to an object", .{try it.str(args[0])});
     const cls = o.cls orelse return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP CLASS {s}", .{try it.str(args[0])}), "\"{s}\" is not a class", .{try it.str(args[0])});
     if (eql(s, "superclasses")) return objNames(it, cls.supers.items);
@@ -1880,4 +2031,7 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("oo::define", cmdDefine);
     try it.register("oo::objdefine", cmdDefine);
     try it.register("oo::copy", cmdCopy);
+    for (slot_names) |n| try it.register(n[2..], rootCmd);
 }
+
+const slot_names = [_][]const u8{ "::oo::Slot", "::oo::define::filter", "::oo::define::mixin", "::oo::define::superclass", "::oo::define::variable", "::oo::objdefine::filter", "::oo::objdefine::mixin", "::oo::objdefine::variable" };
