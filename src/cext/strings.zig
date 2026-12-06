@@ -747,15 +747,19 @@ fn objPrintf(fmt: [*:0]const u8, ...) callconv(.c) *Obj {
     return o;
 }
 
-/// The bodies of the variadic entry points of aarch64 Linux (`va.zig`).
-fn appendPrintfToObjVA(o: *Obj, fmt: [*:0]const u8, ap: *obj.va.VaList) callconv(.c) void {
+/// The bodies of the variadic entry points of aarch64 Linux and x86-64
+/// Windows (`va.zig`). The list comes in the form of `obj.VaArg`: its
+/// address on aarch64 Linux, the list itself on Windows.
+fn appendPrintfToObjVA(o: *Obj, fmt: [*:0]const u8, list: obj.VaArg) callconv(.c) void {
     if (o.refCount > 1) panicText("Tcl_AppendPrintfToObj called with shared object");
-    appendPrintf(o, fmt, ap);
+    var arg = list;
+    appendPrintf(o, fmt, obj.vaList(&arg));
 }
 
-fn objPrintfVA(fmt: [*:0]const u8, ap: *obj.va.VaList) callconv(.c) *Obj {
+fn objPrintfVA(fmt: [*:0]const u8, list: obj.VaArg) callconv(.c) *Obj {
     const o = obj.Tcl_NewObj();
-    appendPrintf(o, fmt, ap);
+    var arg = list;
+    appendPrintf(o, fmt, obj.vaList(&arg));
     return o;
 }
 
