@@ -156,7 +156,7 @@ dev::sub check run {
     -changed ""      "run the checks of the areas that the changes since this commit select"
     -skip    ""      "do not run these checks, nor the checks that use their output"
     -stop    flag    "stop at the first failed check"
-    -logs    .dev/logs/check "the folder of the logs"
+    -ui      log     "the front end: log (one line for each check) or none"
     -cap     8G      "the memory cap of a heavy step; none for no cap"
     -python  python3 "the Python of the site build, with markdown-it-py"
     -chrome  ""      "the Chrome or Chromium of the checks in a browser"
@@ -173,7 +173,6 @@ dev::sub check run {
     set areas $area
     if {$changed ne ""} {
         set selected [dev::check::changedAreas $changed]
-        dict for {a why} $selected {puts "area  [format %-16s $a] $why"}
         lappend areas {*}[dict keys $selected]
         if {[llength $areas] == 0} {puts "check: no area changed"; return}
     }
@@ -182,14 +181,17 @@ dev::sub check run {
         if {[llength $areas] && [dict get $::dev::check::checks $n area] ni $areas} continue
         set n
     }]
-    # The context of each check.
-    set logs [file normalize [dev::path $logs]]
-    file mkdir $logs
+    # The record of the run: the events and the log of each check.
+    set logs [dev::events::start check [lrange $::argv 2 end] $ui]
+    if {$changed ne ""} {
+        dict for {a why} $selected {dev::events::emit note $a "area  [format %-16s $a] $why"}
+    }
+    foreach n $run {dev::events::emit plan $n [dict get $::dev::check::checks $n area]}
     set capWords ""
     if {$cap ne "none" && $::tcl_platform(os) eq "Linux"} {
         set capWords "systemd-run --user --scope -q -p MemoryMax=$cap -p MemorySwapMax=0 --"
         if {[dev::check::shell "$capWords true"]} {
-            puts "note: no memory cap: systemd-run cannot make a user scope here"
+            dev::events::emit note "" "note: no memory cap: systemd-run cannot make a user scope here"
             set capWords ""
         }
     }
@@ -205,7 +207,7 @@ dev::sub check run {
         dict set results $n $state
         foreach d [dict keys [dev::check::tmpDirs]] {
             if {[dict exists $before $d]} continue
-            puts [format "FAIL  %-16s %s left %s" tmp $n $d]
+            dev::events::emit note $n [format "FAIL  %-16s %s left %s" tmp $n $d]
             incr left
         }
         if {$state eq "fail" && $stop} break
@@ -214,7 +216,8 @@ dev::sub check run {
     set fail [expr {[llength [dict keys [dict filter $results value fail]]] + $left}]
     set skipped [lmap n [dict keys [dict filter $results value skip]] {if {$n in $skip} continue; set n}]
     set tail [expr {[llength $skipped] ? " ([join $skipped {, }])" : ""}]
-    puts "check: $ok ok, $fail failed, [llength $skipped] skipped$tail"
+    dev::events::emit note "" "check: $ok ok, $fail failed, [llength $skipped] skipped$tail"
+    dev::events::finish $ok $fail [llength $skipped]
     if {$fail} {exit 1}
 }
 
