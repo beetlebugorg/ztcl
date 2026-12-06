@@ -17,7 +17,7 @@ lrange $r 0 end} {{$p(:0:)} {$p(:1:)} 42 1 1 {not allowed to invoke subcommand e
 
 test {package provides Tcl at the patch level} {list [expr {[package require Tcl 8.6] eq $tcl_patchLevel}] [catch {package require Tcl 9}] [expr {"Tcl" in [package names]}]} {1 1 1} -allow package
 
-test {a child that deletes itself through an alias stays safe/1} {c eval {proc p {} {set x [k]; return $x}; p}} done -allow interp -setup {interp create c; proc kill {} {interp delete c; return done}; interp alias c k {} kill} -ztcl {tclsh gives an error for the eval in the deleted interpreter}
+test {a child that deletes itself through an alias stays safe/1} {c eval {proc p {} {set x [k]; return $x}; p}} -error {attempt to call eval in deleted interpreter} -allow interp -setup {interp create c; proc kill {} {interp delete c; return done}; interp alias c k {} kill}
 test {a child that deletes itself through an alias stays safe/2} {interp exists c} 0 -allow interp -interp same
 
 test {fileevent names an event by a unique prefix, as in Tcl} {lassign [chan pipe] r w
@@ -80,3 +80,39 @@ namespace eval a {proc b {} {return ok}}
 lappend r [a:::b] [namespace which a:::b]
 set auto_index(foo:::bar::blah) {namespace eval foo {namespace eval bar {proc blah {} {return 1}}}}
 lappend r [foo:::bar::blah]} {1 1 0 0 0 latest latest ok ::a::b 1} -allow package
+
+# The results come from tclsh 8.6.16.
+test {unload checks its words as tclsh 8.6 does and unloads nothing (#244)} {set r {}
+foreach c {unload {unload {}} {unload {} Unknown} {unload -nocomplain {} Unknown} {unload x.so}} {
+    lappend r [catch $c m] $m
+}
+set r} {1 {wrong # args: should be "unload ?-switch ...? fileName ?packageName? ?interp?"} 1 {must specify either file name or package name} 1 {package "Unknown" is loaded statically and cannot be unloaded} 0 {} 1 {file "x.so" has never been loaded}} -allow package
+
+test {interp: alias tokens, loops, rewritten usage, hide checks, and invokehidden options as in tclsh 8.6 (#244)} {set r {}
+interp create a
+lappend r [catch {interp alias {} l {} l} m] $m
+interp alias a foo a bar
+a eval {rename foo zop}
+lappend r [interp aliases a] [catch {interp alias a nosuch {}} m] $m
+proc setx x {set x}
+interp alias {} sx {} setx
+lappend r [catch {sx 1 2} m] $m
+a eval {namespace eval n {proc x {} {}}}
+lappend r [catch {interp hide a n::x} m] $m [catch {interp hide a n::x x} m] $m
+interp hide a set
+a invokehidden -namespace n set v 1
+lappend r [a eval {info exists n::v}] [catch {a aliases x} m] $m} {1 {cannot define or rename alias "l": would create a loop} foo 1 {alias "nosuch" not found} 1 {wrong # args: should be "sx x"} 1 {cannot use namespace qualifiers in hidden command token (rename)} 1 {can only hide global namespace commands (use rename then hide)} 1 1 {wrong # args: should be "a aliases"}} -allow interp
+
+test {interp eval passes return codes on, codes are signed, and interp debug only turns on (#244)} {set r {}
+interp create a
+for {set code -1} {$code <= 5} {incr code} {lappend r [catch {interp eval a return -code $code} m]}
+proc rneg {} {return -code 4294967295 hi}
+lappend r [catch rneg m] $m
+lappend r [catch {interp eval a {return -code return x}} m o] $m [dict get $o -level]
+lappend r [interp debug a] [interp debug a -frame 1] [interp debug a -frame 0]
+lappend r [catch {interp c} m] $m} {-1 0 1 2 3 4 5 -1 hi 2 x 1 {-frame 0} 1 1 1 {ambiguous option "c": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, slaves, or target}} -allow interp -ztcl {ztcl has no interp share or transfer}
+
+test {interp invokehidden -global runs at level 1, and the later of -global and -namespace wins (#244)/1} {list [interp invokehidden g -global info level] [interp invokehidden g -namespace foo info level]} {1 1} -allow interp -setup {interp create g; interp hide g namespace; interp hide g info; interp hide g set}
+
+test {interp invokehidden -global runs at level 1, and the later of -global and -namespace wins (#244)/2} {interp invokehidden g -global set gx 1; list [interp invokehidden g -namespace foo -global namespace current] [interp invokehidden g -global -namespace foo namespace current] [interp invokehidden g set ::gx]} {:: ::foo 1} -allow interp -interp same
+
