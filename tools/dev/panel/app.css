@@ -113,6 +113,9 @@
 
 Label { color: var(--fg); font-family: Inter; font-size: 12px; }
 Label.muted { color: var(--muted); }
+Label.value { font-size: 13px; font-weight: bold; }
+Label.h2 { font-size: 13px; font-weight: bold; }
+Frame.tile Label.muted { font-size: 11px; }
 Frame { background-color: var(--bg); }
 Frame.toolbar { background-color: var(--chrome); border-width: 0 0 1px 0; border-color: var(--border); }
 Frame.toolbar Label { background-color: var(--chrome); }
@@ -123,6 +126,7 @@ Frame.side { background-color: var(--side); border-width: 0 1px 0 0; border-colo
 Button { font-family: Inter; font-size: 12px; background-color: var(--card); border-color: var(--border-strong); padding: 4px 10px; }
 Button.primary { color: var(--accent-fg); background-color: var(--accent); border-color: var(--accent); }
 Button.primary:hover { background-color: var(--accent-hover); border-color: var(--accent-hover); }
+Button.ghost { background-color: transparent; border-color: var(--bad); color: var(--bad); }
 Frame.side Button { background-color: transparent; border-color: transparent; text-align: left; }
 Frame.side Button.current { background-color: var(--sel); color: var(--accent); }
 Text { font-family: "JetBrains Mono"; font-size: 11px; background-color: var(--field-bg); color: var(--fg); }

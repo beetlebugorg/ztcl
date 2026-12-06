@@ -69,6 +69,7 @@ proc panel::runs {} {
         }
         if {$first eq ""} continue
         dict set r when [clock format [expr {$first / 1000}] -format "%b %d %H:%M"]
+        dict set r start $first
         dict set r secs [expr {($last - $first) / 1000}]
         set r
     }
