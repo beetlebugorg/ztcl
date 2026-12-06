@@ -1,0 +1,128 @@
+/* The look of the dev panel (main.tcl). The tokens are those of the
+   observe panel of ztk and of the docs site: warm paper and ink blue in
+   light, warm dark and pale ink in dark. The two :root blocks are the
+   only place of the colors; main.tcl reads them for the colors of the
+   rows of the list. */
+:root {
+  --bg: #f8f4ea;
+  --fg: #2a2721;
+  --muted: #6b6559;
+  --faint: #a39a86;
+  --accent: #1f3a6e;
+  --accent-hover: #152a52;
+  --accent-fg: #f8f4ea;
+  --accent-soft: #e2e6ee;
+  --border: #e2dacb;
+  --border-strong: #cbc1ac;
+  --field-bg: #fbf8f1;
+  --focus-ring: #4a6aa8;
+  --tip-bg: #2a2721;
+  --tip-fg: #f8f4ea;
+  --shadow: rgba(42, 39, 33, 0.18);
+  --chrome: #efe9da;
+  --card: #fbf8f1;
+  --side: #f2ecdf;
+  --sel: #e2e6ee;
+  --hover: #efe9da;
+  --track: #e9e2d2;
+  --grid: #e7e0d0;
+  --cursor: #a32a1f;
+  --text: #2a2721;
+  --ok: #2e6b4f;
+  --ok-soft: #dcebdf;
+  --warn: #8a4600;
+  --warn-soft: #f6e6c8;
+  --bad: #a32a1f;
+  --bad-soft: #f5ddd5;
+  --run: #1f3a6e;
+  --run-soft: #e2e6ee;
+  --block: #6a4b8c;
+  --block-soft: #ebe3f2;
+  --idle: #a39a86;
+  --s1: #1f3a6e;
+  --s1-soft: #dfe4ee;
+  --s2: #b0702a;
+  --s2-soft: #f3e3cd;
+  --s3: #2e7d6b;
+  --s3-soft: #d9ebe5;
+  --s4: #8a5a9e;
+  --s4-soft: #ece0f1;
+  --s5: #c0563f;
+  --s5-soft: #f4dcd5;
+  --s6: #6b7f99;
+  --s6-soft: #e1e6ec;
+  --s7: #b8ae99;
+  --s7-soft: #ece6d9;
+  --scrim: rgba(42, 39, 33, 0.28);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1a1915;
+    --fg: #e4ddcd;
+    --muted: #9d9687;
+    --faint: #6b6558;
+    --accent: #a9c1ee;
+    --accent-hover: #c9d8f5;
+    --accent-fg: #14161b;
+    --accent-soft: #252e40;
+    --border: #332f28;
+    --border-strong: #555046;
+    --field-bg: #23211b;
+    --focus-ring: #a9c1ee;
+    --tip-bg: #ece6d8;
+    --tip-fg: #1a1915;
+    --shadow: rgba(0, 0, 0, 0.55);
+    --chrome: #23211b;
+    --card: #201e19;
+    --side: #161511;
+    --sel: #252e40;
+    --hover: #26241e;
+    --track: #2d2a23;
+    --grid: #2a2721;
+    --cursor: #f08a78;
+    --text: #e4ddcd;
+    --ok: #7fc29b;
+    --ok-soft: #1d3327;
+    --warn: #f0b867;
+    --warn-soft: #3a2c15;
+    --bad: #f08a78;
+    --bad-soft: #3d1f19;
+    --run: #a9c1ee;
+    --run-soft: #252e40;
+    --block: #c3a6e0;
+    --block-soft: #2f2639;
+    --idle: #6b6558;
+    --s1: #a9c1ee;
+    --s1-soft: #26304a;
+    --s2: #e0a868;
+    --s2-soft: #3b2d1b;
+    --s3: #6cc2ad;
+    --s3-soft: #1b3530;
+    --s4: #c8a2dc;
+    --s4-soft: #33263b;
+    --s5: #ee8f78;
+    --s5-soft: #3d241e;
+    --s6: #9fb0c8;
+    --s6-soft: #2a3038;
+    --s7: #6b6558;
+    --s7-soft: #2a2721;
+    --scrim: rgba(0, 0, 0, 0.5);
+  }
+}
+
+Label { color: var(--fg); font-family: Inter; font-size: 12px; }
+Label.muted { color: var(--muted); }
+Frame { background-color: var(--bg); }
+Frame.toolbar { background-color: var(--chrome); border-width: 0 0 1px 0; border-color: var(--border); }
+Frame.toolbar Label { background-color: var(--chrome); }
+Frame.tiles { background-color: var(--bg); }
+Frame.tile { background-color: var(--card); border: 1px solid var(--border); border-radius: 8px; }
+Frame.tile Label { background-color: var(--card); }
+Frame.side { background-color: var(--side); border-width: 0 1px 0 0; border-color: var(--border); }
+Button { font-family: Inter; font-size: 12px; background-color: var(--card); border-color: var(--border-strong); padding: 4px 10px; }
+Button.primary { color: var(--accent-fg); background-color: var(--accent); border-color: var(--accent); }
+Button.primary:hover { background-color: var(--accent-hover); border-color: var(--accent-hover); }
+Frame.side Button { background-color: transparent; border-color: transparent; text-align: left; }
+Frame.side Button.current { background-color: var(--sel); color: var(--accent); }
+Text { font-family: "JetBrains Mono"; font-size: 11px; background-color: var(--field-bg); color: var(--fg); }

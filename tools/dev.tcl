@@ -39,7 +39,9 @@ proc dev::command {name help} {
     dict set commands $name [string trim $help]
 }
 
-# Declares a subcommand: `dev::sub COMMAND SUB HELP OPTIONS BODY`.
+# Declares a subcommand: `dev::sub COMMAND SUB HELP OPTIONS BODY`. A
+# subcommand with the empty name is the default of its command: it runs
+# when the first argument names no subcommand.
 proc dev::sub {cmd name help options body} {
     variable subs
     if {[llength $options] % 3 != 0} {
@@ -148,7 +150,7 @@ proc dev::help {{cmd ""}} {
             if {[string index $opt 0] eq "-"} continue
             string toupper $opt
         }]
-        puts "  ./dev $cmd $name[expr {$words eq "" ? "" : " [join $words]"}]"
+        puts "  [join [concat ./dev $cmd $name $words]]"
         puts [wrap $line "      "]
         foreach {opt default h} $options {
             if {[string index $opt 0] ne "-"} continue
@@ -159,17 +161,21 @@ proc dev::help {{cmd ""}} {
     }
 }
 
-proc dev::main {argv} {
+# Loads the libraries of tools/dev/lib/, then each command file. The
+# files run at the global level, so that their names resolve from ::, as
+# in a script. The panel (tools/dev/panel/) loads the tool this way.
+proc dev::load {} {
     variable top
-    variable subs
-    # The files run at the global level, so that their names resolve
-    # from ::, as in a script.
-    # First the libraries of tools/dev/lib/, then each command file.
     foreach f [concat \
             [lsort [glob -directory [file join $top tools dev lib] *.tcl]] \
             [lsort [glob -directory [file join $top tools dev] *.tcl]]] {
         uplevel #0 [list source $f]
     }
+}
+
+proc dev::main {argv} {
+    variable subs
+    load
     set cmd [lindex $argv 0]
     set name [lindex $argv 1]
     if {$cmd in {"" help -h --help}} {
@@ -179,7 +185,13 @@ proc dev::main {argv} {
     if {![dict exists $subs $cmd]} {
         fail "no command $cmd (./dev help)"
     }
-    if {$name in {"" help -h --help}} {
+    set rest [lrange $argv 2 end]
+    if {![dict exists $subs $cmd $name] && [dict exists $subs $cmd ""]} {
+        # The default subcommand of the command takes each argument.
+        set name ""
+        set rest [lrange $argv 1 end]
+    }
+    if {$name in {help -h --help} || ($name eq "" && ![dict exists $subs $cmd ""])} {
         help $cmd
         return
     }
@@ -187,9 +199,12 @@ proc dev::main {argv} {
         fail "$cmd has no subcommand $name (./dev help $cmd)"
     }
     set options [lindex [dict get $subs $cmd $name] 1]
-    ::dev::cmd::${cmd}::$name [parse $cmd $name $options [lrange $argv 2 end]]
+    ::dev::cmd::${cmd}::$name [parse $cmd $name $options $rest]
 }
 
+# A script that sets ::dev::embedded before it sources this file gets the
+# procs and no run of a command.
+if {[info exists ::dev::embedded]} return
 if {[catch {dev::main $argv} msg opts]} {
     if {[lrange [dict get $opts -errorcode] 0 1] eq {POSIX EPIPE}} {
         # The reader of the output stopped, as `./dev ... | head` does.
