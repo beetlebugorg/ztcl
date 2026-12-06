@@ -1,6 +1,6 @@
 // Compares procs compiled to wasm with the interpreter of the same runtime.
 //
-//   node tools/wasm-aot.mjs [--runner zig-out/bin/ztcl] [--runtime FILE]
+//   node tests/web/wasm-aot.mjs [--runner zig-out/bin/ztcl] [--runtime FILE]
 //                           [--steps N] [--gc-stress N] [--sweep K]
 //                           [--keep DIR] [--quiet] script.tcl ...
 //

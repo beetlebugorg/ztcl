@@ -1,7 +1,7 @@
 // Runs the Tcl test suite on procs compiled to wasm, and compares the
 // counts with the interpreter of the same runtime.
 //
-//   node tools/wasm-aot-suite.mjs [--runner zig-out/bin/ztcl]
+//   node tests/web/wasm-aot-suite.mjs [--runner zig-out/bin/ztcl]
 //        [--runtime zig-out/lib/ztcl-aot.wasm] [--tests DIR] [-a]
 //        [-o FILE] [file.test ...]
 //
@@ -44,7 +44,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === "-o") log = args[++i];
   else files.push(a);
 }
-if (!tests) tests = execFileSync("zig-out/bin/ztcl", ["--allow", "file,channels,exec", "--tclsh", path.join(here, "fetch-tcl.tcl"), "core-8-6-16"], { encoding: "utf8" }).trim() + "/tests";
+if (!tests) tests = execFileSync("zig-out/bin/ztcl", ["--allow", "file,channels,exec", "--tclsh", path.join(here, "../../tools/fetch-tcl.tcl"), "core-8-6-16"], { encoding: "utf8" }).trim() + "/tests";
 if (all) files = fs.readdirSync(tests).filter((f) => f.endsWith(".test")).sort();
 if (files.length === 0) {
   files = "set incr if while for foreach proc uplevel upvar expr list lindex llength lrange linsert lreplace lsearch join split concat append string format switch eval parse lmap apply rename error lset namespace regexp binary info dict scan".split(" ").map((f) => f + ".test");
@@ -53,8 +53,8 @@ if (files.length === 0) {
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 const computeLimit = 200_000_000n;
-const tcltest = fs.readFileSync(path.join(here, "tcltest.tcl"), "utf8");
-const tcltestEnd = fs.readFileSync(path.join(here, "tcltest-end.tcl"), "utf8");
+const tcltest = fs.readFileSync(path.join(here, "../../tools/tcltest.tcl"), "utf8");
+const tcltestEnd = fs.readFileSync(path.join(here, "../../tools/tcltest-end.tcl"), "utf8");
 
 // A Tcl word in double quotes with the text of `s`.
 function quoted(s) {

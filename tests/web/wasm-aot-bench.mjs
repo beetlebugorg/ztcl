@@ -1,7 +1,7 @@
 // Times scripts on procs compiled to wasm, on the interpreter of the
 // same runtime, and on a native tclsh.
 //
-//   node tools/wasm-aot-bench.mjs [--runner zig-out/bin/ztcl]
+//   node tests/web/wasm-aot-bench.mjs [--runner zig-out/bin/ztcl]
 //        [--runtime zig-out/lib/ztcl-aot.wasm] [--tclsh tclsh] [--runs N]
 //        [--kostya] [script.tcl ...]
 //
@@ -43,7 +43,7 @@ for (let i = 0; i < args.length; i++) {
 const quoted = (s) => '"' + s.replace(/[\\[\]$"]/g, (c) => "\\" + c) + '"';
 const jobs = files.map((f) => ({ name: f, text: fs.readFileSync(f, "utf8"), native: [f], cwd: undefined, mask: null }));
 if (kostya) {
-  const k = execFileSync("zig-out/bin/ztcl", ["--allow", "file,channels,exec", "--tclsh", path.join(here, "fetch-kostya.tcl")], { encoding: "utf8" }).trim();
+  const k = execFileSync("zig-out/bin/ztcl", ["--allow", "file,channels,exec", "--tclsh", path.join(here, "../../tools/fetch-kostya.tcl")], { encoding: "utf8" }).trim();
   const shim = (files) => `proc notify {msg} {}
 proc pid {} { return 0 }
 proc clock {args} { return 0 }

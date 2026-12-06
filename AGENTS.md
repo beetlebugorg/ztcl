@@ -32,13 +32,13 @@ A tool `tools/NAME.tcl` runs in ztcl: `zig-out/bin/ztcl --allow file,channels,ex
 | `zig build bench` | Runs the point proc benchmark. |
 | `zig-out/bin/ztcl --allow file,channels,exec,clock --tclsh tools/bench.tcl --tclsh tclsh` | Compares the scripts in `bench/` with a tclsh. `--tclsh NAME=PATH`, given more than once, adds a column for each release. A time counts only when the output of ztcl equals the output of the tclsh. |
 | `zig build wasm` | Builds the WebAssembly library. |
-| `node tools/wasm-web.mjs zig-out/lib/ztcl.wasm` | Tests `web/ztcl.mjs` and the Node.js example. |
+| `node tests/web/wasm-web.mjs zig-out/lib/ztcl.wasm` | Tests `web/ztcl.mjs` and the Node.js example. |
 | `zig build webidl` | Writes `web/webidl-table.mjs` from the Web IDL files of `tools/webidl/idl/`. |
-| `node tools/web-api.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm` | Tests the commands `web::` of `ztcl-host.wasm` with a fake `navigator.serial`. |
-| `node tools/web-groups.mjs zig-out/lib/ztcl-host.wasm` | Tests the Tcl wrappers of the groups of `web::` (`src/web/`) and the demo scripts of the playground with fake device APIs. |
+| `node tests/web/web-api.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm` | Tests the commands `web::` of `ztcl-host.wasm` with a fake `navigator.serial`. |
+| `node tests/web/web-groups.mjs zig-out/lib/ztcl-host.wasm` | Tests the Tcl wrappers of the groups of `web::` (`src/web/`) and the demo scripts of the playground with fake device APIs. |
 | `node tools/web-demos.mjs /usr/bin/chromium` | Runs the demo pages of the Web APIs (`docs/site/playground/`) in a headless Chromium with fake device APIs. Build with `zig build wasm-host` first. |
 | `zig build wasm-shell` | Builds `zig-out/lib/ztcl-shell.wasm`: the library with the shell, for the site. |
-| `node tools/wasm-shell.mjs zig-out/lib/ztcl-shell.wasm` | Tests that shell through `web/ztcl-shell.mjs`. |
+| `node tests/web/wasm-shell.mjs zig-out/lib/ztcl-shell.wasm` | Tests that shell through `web/ztcl-shell.mjs`. |
 | `node tools/site-shell.mjs chromium URL` | Tests the shell of a page of the built site in a headless Chromium. |
 | `node tools/site-helper.mjs chromium URL` | Tests the helpers of a page of the built site and their shell in a headless Chromium. The server needs the site at `/ztcl/` and a ztk web build at `/ztk/play/`; the top of the file has the commands. |
 | `node tools/site-course.mjs chromium URL` | Tests the shell of a lesson of the Learn course in a headless Chromium: the Run links, the scroll position, the saved commands, and the sheet on a small screen. |
@@ -55,8 +55,8 @@ A tool `tools/NAME.tcl` runs in ztcl: `zig-out/bin/ztcl --allow file,channels,ex
 | `tools/jit-diff.tcl` | Compares the JIT with the interpreter on the test scripts. Build the runner with `-Doptimize=ReleaseSafe` first: a Debug runner fails `depth.tcl` and `direct_call.tcl`. |
 | `tools/aot-check.tcl` | Compares the tier 1 code of the AOT target (`src/jit/aot.zig`) with the code of the JIT on `tests/jit/`, and checks that two runs give the same code. |
 | `tools/aot-build.tcl [--keep] [runner]` | Builds each script of `tests/jit/` with `ztcl build --aot` and compares its output with a build with no AOT code, and with a build with a changed layout record. Build the runner with `-Daot-region -Doptimize=ReleaseSafe` first. On macOS it also checks with vmmap that a program has no writable and executable page. It removes its temp folder of about 1 GB at the end; `--keep` keeps it. |
-| `node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm` | Compares the point procs of the wasm library with the native `Program.run`. Build with `zig build wasm-simd point-rt` first. |
-| `node tools/point-wasm-bench.mjs --check` | Compares the speed of compiled point procs with the native `Program.run`. Build with `zig build point-rt` first. |
+| `node tests/web/wasm-point.mjs zig-out/lib/ztcl-simd.wasm` | Compares the point procs of the wasm library with the native `Program.run`. Build with `zig build wasm-simd point-rt` first. |
+| `node tests/web/point-wasm-bench.mjs --check` | Compares the speed of compiled point procs with the native `Program.run`. Build with `zig build point-rt` first. |
 | `tools/jit-perf.tcl --check off` | Checks that the interpreter did not slow down. |
 | `./dev check run` | Runs each check of `tools/dev/check/table.tcl`: the gate before a merge. `-changed origin/main` runs only the checks of the areas that a branch changes. `./dev check list` gives the checks, and `./dev check why FILE` gives the areas of a file. |
 | `zig run tools/modmap.zig` | Prints the module map of `src/`: the imports, the importers, and the tests of each file, the cycles, and the layering breaks (`docs/dev/architecture.md`). |

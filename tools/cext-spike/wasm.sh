@@ -35,7 +35,7 @@ out=$SPIKE/wasm/out; mkdir -p "$out" "$SPIKE/wasm/work"; : > "$out/status"
 xargs -P "$jobs" -I{} sh -c '
   n={}; d=$SPIKE/wasm/work/$n; mkdir -p $d; cd $d
   t0=$(date +%s%N)
-  timeout 300 node '"$here"'/host.mjs $SPIKE/ztcl/zig-out/lib/ztcl-host.wasm $SPIKE/rec/sqlite.wasm $d '"$out"'/$n.slots '"$here"'/wone.tcl $SPIKE/src/sqlite-src-3540100/test/$n.test > '"$out"'/$n.log 2>&1
+  timeout 300 node '"$here"/../../tests/web/cext-spike/host.mjs $SPIKE/ztcl/zig-out/lib/ztcl-host.wasm $SPIKE/rec/sqlite.wasm $d '"$out"'/$n.slots '"$here"'/wone.tcl $SPIKE/src/sqlite-src-3540100/test/$n.test > '"$out"'/$n.log 2>&1
   rc=$?; t1=$(date +%s%N)
   echo "$n $rc $(( (t1 - t0) / 1000000 ))" >> '"$out"'/status' < "$list"
 python3 -I "$here/report.py" "$rec/slots.tsv" "$out"

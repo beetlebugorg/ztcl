@@ -3,11 +3,11 @@
 // tools/cext/wasm-check.sh built. The text of each `puts` goes to
 // stdout, and an error of the script goes to stdout as tclsh prints it.
 //
-//   node tools/cext/wasm-check.mjs zig-out/lib/ztcl-host.wasm SCRIPT
+//   node tests/web/cext/wasm-check.mjs zig-out/lib/ztcl-host.wasm SCRIPT
 //
 // SPDX-License-Identifier: BSD-2-Clause
 import { existsSync, readFileSync } from "node:fs";
-import { Interp } from "../../web/ztcl.mjs";
+import { Interp } from "../../../web/ztcl.mjs";
 
 const [lib, script] = process.argv.slice(2);
 const tcl = await Interp.create(readFileSync(lib), {

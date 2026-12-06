@@ -2,7 +2,7 @@
 // web/ztcl.mjs) with the native Program.run, on the procs of
 // tests/point/.
 //
-//   zig build wasm-simd point-rt && node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
+//   zig build wasm-simd point-rt && node tests/web/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
 //
 // For each proc and each count of points, the script makes random
 // points with special values (NaN, -0, the infinities), runs the proc in
@@ -16,7 +16,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { compile, Interp } from "../web/ztcl.mjs";
+import { compile, Interp } from "../../web/ztcl.mjs";
 
 const FIELDS = ["x", "y", "z", "width", "height", "speed", "flow", "feature", "layer", "path", "dist"];
 const OUTS = ["offset", "move_x", "move_y", "width", "flow", "speed", "skip"];

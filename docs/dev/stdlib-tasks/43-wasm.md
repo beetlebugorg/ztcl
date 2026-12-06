@@ -24,7 +24,7 @@ The wasm build with the modules of the design table, the capability `fetch`, and
 ## Acceptance
 
 ```sh
-CAP zig build wasm && node tools/wasm-web.mjs zig-out/lib/ztcl.wasm
+CAP zig build wasm && node tests/web/wasm-web.mjs zig-out/lib/ztcl.wasm
 CAP node tools/wasm-modules.mjs
 ```
 

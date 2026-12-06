@@ -1,6 +1,6 @@
 // Runs the modules of one batch of tools/point-wasm-fuzz.zig.
 //
-//   node tools/point-wasm-fuzz.mjs BATCH.bin
+//   node tests/web/point-wasm-fuzz.mjs BATCH.bin
 //
 // BATCH.bin has a u32 count, then for each case: a u32 length and the
 // module, the u32 values n, seed, in_mask, and out_mask, the 11 input

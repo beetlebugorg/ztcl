@@ -43,4 +43,4 @@ Each API except Gamepad needs a secure context (HTTPS or `localhost`). A chooser
 
 ## Tests
 
-`tools/web-api.mjs` tests the bridge in Node.js with fake objects: the groups, the conversions, the promises, the events, `navigator.getGamepads`, and a Web Serial port. `tools/web-groups.mjs` tests the wrappers, such as `web::bluetooth::`, `web::gamepad::`, `web::midi::`, `web::usb::`, and `web::hid::`, and the scripts of the demos with fake devices.
+`tests/web/web-api.mjs` tests the bridge in Node.js with fake objects: the groups, the conversions, the promises, the events, `navigator.getGamepads`, and a Web Serial port. `tests/web/web-groups.mjs` tests the wrappers, such as `web::bluetooth::`, `web::gamepad::`, `web::midi::`, `web::usb::`, and `web::hid::`, and the scripts of the demos with fake devices.

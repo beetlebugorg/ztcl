@@ -208,7 +208,7 @@ tcl.close();
 - `read` and `gets` give the bytes of the file as UTF-8 text, with no end-of-line translation. A channel of `open name rb`, or one with `fconfigure -translation binary` in `ztcl-shell.wasm`, gives a character for each byte, as a binary channel of the native runner does, so `ztcl::typeset font load [read $f]` gets the bytes of a font. A write to a binary channel puts one byte for each character.
 - A non-JS host calls `ztcl_new`, then `ztcl_allow(h, 16)` for the files, then `ztcl_bundle_run(h)`.
 
-`node tools/wasm-bundle.mjs zig-out/bin/ztcl zig-out/lib/ztcl.wasm` checks that the output of each bundle equals the output of `ztcl`, the limits, and the files. The npm package tests run a bundle in Node.js and in headless Chromium.
+`node tests/web/wasm-bundle.mjs zig-out/bin/ztcl zig-out/lib/ztcl.wasm` checks that the output of each bundle equals the output of `ztcl`, the limits, and the files. The npm package tests run a bundle in Node.js and in headless Chromium.
 
 The bundle is level 1 of [issue #3](https://github.com/beetlebugorg/ztcl/issues/3) in a short form, for a browser and Node.js. The WASI component of the next section is the full level 1. The virtual file system of [#40](https://github.com/beetlebugorg/ztcl/issues/40), with `glob`, `file`, and zip archives, replaces the file table of the bundle.
 
@@ -268,7 +268,7 @@ Speed in Node.js 26 on an x86-64 Linux machine with other load, the best of 5 ru
 | kostya `bf.tcl bench.b`, one run | 207.58 s | 148.38 s | 0.71 | 257.33 s |
 | kostya `base64/test.tcl`, one run | 1.77 s | 1.80 s | 1.01 | 4.35 s |
 
-The gain is in the bytecode of the procs. Work in the builtins, such as `binary encode base64`, runs at the same speed in both modules. The rows of `dictgrow.tcl` and `base64/test.tcl` are after the faster base64 code and the XxHash32 hash of dict keys on wasm32. Before them, `base64/test.tcl` ran in 4.54 s and `dictgrow.tcl` in 136.6 ms compiled. On wasm, `dictgrow.tcl` is still slower than `tclsh`: its time is in the hash table, the text of each key, and the `dict` command, and the native build of ztcl runs it in 73 ms against 108 ms for `tclsh`. `node tools/wasm-aot-bench.mjs --kostya bench/*.tcl` makes this table. `tools/wasm-aot.mjs`, `tools/wasm-aot-suite.mjs`, and `tools/wasm-aot-fuzz.tcl` compare the compiled modules with the interpreter. [The design](dev/wasm-aot.md) has the details.
+The gain is in the bytecode of the procs. Work in the builtins, such as `binary encode base64`, runs at the same speed in both modules. The rows of `dictgrow.tcl` and `base64/test.tcl` are after the faster base64 code and the XxHash32 hash of dict keys on wasm32. Before them, `base64/test.tcl` ran in 4.54 s and `dictgrow.tcl` in 136.6 ms compiled. On wasm, `dictgrow.tcl` is still slower than `tclsh`: its time is in the hash table, the text of each key, and the `dict` command, and the native build of ztcl runs it in 73 ms against 108 ms for `tclsh`. `node tests/web/wasm-aot-bench.mjs --kostya bench/*.tcl` makes this table. `tests/web/wasm-aot.mjs`, `tests/web/wasm-aot-suite.mjs`, and `tools/wasm-aot-fuzz.tcl` compare the compiled modules with the interpreter. [The design](dev/wasm-aot.md) has the details.
 
 ## Compile a point proc
 
@@ -309,7 +309,7 @@ zig build wasm
 python3 -m http.server --bind 127.0.0.1 8000
 ```
 
-Then open `http://127.0.0.1:8000/examples/web/repl.html`, `rules.html`, or `worker.html`. `node tools/wasm-web.mjs zig-out/lib/ztcl.wasm` tests the JS module and the Node.js example.
+Then open `http://127.0.0.1:8000/examples/web/repl.html`, `rules.html`, or `worker.html`. `node tests/web/wasm-web.mjs zig-out/lib/ztcl.wasm` tests the JS module and the Node.js example.
 
 ### A REPL
 
@@ -382,7 +382,7 @@ const offset = new Float64Array(n);
 const units = fuzzy.run({ n, inputs: { x, y, z }, feature, outputs: { offset } });
 ```
 
-`inputs` maps the names `x y z width height speed flow layer path dist` to `Float64Array` columns, `feature` is a `Uint8Array` of feature numbers, and `outputs` maps the names `offset move_x move_y width flow speed skip` to `Float64Array` columns with the start values. `run` writes the new values into `outputs` and gives the compute units. The compute limit of the Interp applies to each call. The results equal the native `Program.run`, bit for bit: `node tools/wasm-point.mjs zig-out/lib/ztcl-simd.wasm` checks the procs of `tests/point/`. `ztcl-simd.wasm` is built with the SIMD instructions of wasm (`simd128`), so the compiler can use them in the loops of `Program.run`. [Point procs](embedding.md#point-procs) also work in a Zig program.
+`inputs` maps the names `x y z width height speed flow layer path dist` to `Float64Array` columns, `feature` is a `Uint8Array` of feature numbers, and `outputs` maps the names `offset move_x move_y width flow speed skip` to `Float64Array` columns with the start values. `run` writes the new values into `outputs` and gives the compute units. The compute limit of the Interp applies to each call. The results equal the native `Program.run`, bit for bit: `node tests/web/wasm-point.mjs zig-out/lib/ztcl-simd.wasm` checks the procs of `tests/point/`. `ztcl-simd.wasm` is built with the SIMD instructions of wasm (`simd128`), so the compiler can use them in the loops of `Program.run`. [Point procs](embedding.md#point-procs) also work in a Zig program.
 
 ## Threads
 
@@ -408,7 +408,7 @@ The host picks one of two modes:
 - In the `async` mode, each worker has its own memory. A message is a script, and a reply is the result in a byte form that keeps the kind of each value. The host routes them with `postMessage`. A worker runs a message only between scripts, so the variable of `thread::send -async id script var` gets its value after the current `eval` ends. Only the main interpreter can make threads and pools. Each command that waits gives an error that names the headers, for example `thread::send without -async needs a cross-origin isolated page (COOP and COEP headers)`. The commands of `tsv`, the mutexes, the conditions, `thread::join`, `thread::cancel`, and `tpool::wait` give the same error. `tpool::get` of a job that runs gives it too. Only the limits of one thread apply, and `max_threads` counts the threads of the main interpreter.
 - A page is cross-origin isolated when its server sends `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. [Embedding](embedding.md#threads-on-the-web) has a service worker for a host that cannot send these headers, such as GitHub Pages.
 
-`tools/wasm-threads.mjs` runs the 9 files of `tests/thread/` that need no channel in Node.js and in headless Chromium on a server with the headers. It also runs `tests/web/threads-async.tcl` in Chromium on a server with no such headers.
+`tests/web/wasm-threads.mjs` runs the 9 files of `tests/thread/` that need no channel in Node.js and in headless Chromium on a server with the headers. It also runs `tests/web/threads-async.tcl` in Chromium on a server with no such headers.
 
 ## More
 

@@ -72,4 +72,4 @@ Chrome 35 to 142, Firefox 29 to 88, and Safari 10.1 to 15.6 have the events only
 
 ## Tests
 
-`tools/web-groups.mjs` runs each command against a fake `navigator.getGamepads` in Node.js: the state, the poll, the events of a new pad, the rumble, the release of the handles, and a browser without the API. It runs the script of the demo against a fake pad. `tools/web-demos.mjs` runs the demo page in headless Chromium with a fake pad.
+`tests/web/web-groups.mjs` runs each command against a fake `navigator.getGamepads` in Node.js: the state, the poll, the events of a new pad, the rumble, the release of the handles, and a browser without the API. It runs the script of the demo against a fake pad. `tools/web-demos.mjs` runs the demo page in headless Chromium with a fake pad.

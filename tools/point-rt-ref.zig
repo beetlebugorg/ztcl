@@ -1,9 +1,9 @@
-//! The native side of `tools/point-rt-diff.mjs`.
+//! The native side of `tests/web/point-rt-diff.mjs`.
 //!
 //! It reads records of four f64 from stdin (x, y, z, and the seed in
 //! the low 32 bits of the fourth) and writes, for each record, the
 //! outputs of the runtime functions of point procs as f64, in the order
-//! of `tools/point-rt-diff.mjs`. It calls the functions of `point.zig`
+//! of `tests/web/point-rt-diff.mjs`. It calls the functions of `point.zig`
 //! and `noise.zig` that `src/point_rt.zig` calls.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause

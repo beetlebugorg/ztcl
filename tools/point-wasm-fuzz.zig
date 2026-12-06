@@ -6,7 +6,7 @@
 //! random points with special values, runs `Program.run` and
 //! `point.runSlow` (one point at a time), and compiles the proc in the
 //! SIMD form or the scalar form. A batch of cases goes to one run of
-//! `node tools/point-wasm-fuzz.mjs`, which runs each module and returns
+//! `node tests/web/point-wasm-fuzz.mjs`, which runs each module and returns
 //! its outputs and steps. The fuzzer compares the bits of each output
 //! with `Program.run`, the steps with `Program.steps(n)`, and
 //! `Program.run` with `runSlow` on the points where the slow path gives
@@ -182,7 +182,7 @@ pub fn main(init: std.process.Init) !u8 {
         std.mem.writeInt(u32, bytes.items[0..4], @intCast(cases.items.len), .little);
         try Io.Dir.cwd().createDirPath(io, "zig-out");
         try Io.Dir.cwd().writeFile(io, .{ .sub_path = "zig-out/point-wasm-fuzz.bin", .data = bytes.items });
-        const res = try std.process.run(gpa, io, .{ .argv = &.{ "node", "tools/point-wasm-fuzz.mjs", "zig-out/point-wasm-fuzz.bin" } });
+        const res = try std.process.run(gpa, io, .{ .argv = &.{ "node", "tests/web/point-wasm-fuzz.mjs", "zig-out/point-wasm-fuzz.bin" } });
         defer gpa.free(res.stdout);
         defer gpa.free(res.stderr);
         if (res.term != .exited or res.term.exited != 0) {

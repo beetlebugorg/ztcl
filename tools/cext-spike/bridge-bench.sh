@@ -13,7 +13,7 @@ out=$SPIKE/bridge; cd "$out"
 : > native.txt; : > wasm.txt
 for i in 1 2 3; do
   printf 'load %s Sqlite3\nsource %s\n' "$SPIKE/rec/librecsqlite.so" "$script" | RECSTUB_OUT=/dev/null tclsh | tr '\n' ' ' >> native.txt; echo >> native.txt
-  node --no-warnings "$here/bridge.mjs" "$root/zig-out/lib/ztcl-host.wasm" "$out/sqlite.wasm" "$script" | tr '\n' ' ' >> wasm.txt; echo >> wasm.txt
+  node --no-warnings "$here/../../tests/web/cext-spike/bridge.mjs" "$root/zig-out/lib/ztcl-host.wasm" "$out/sqlite.wasm" "$script" | tr '\n' ' ' >> wasm.txt; echo >> wasm.txt
 done
 python3 -I - native.txt wasm.txt <<'PY'
 import sys, statistics

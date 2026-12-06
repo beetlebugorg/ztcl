@@ -31,7 +31,7 @@ CAP zig build test            # new tests: each class, large blocks, the address
 CAP tools/suite.sh            # pass 19877
 CAP zig build && for f in bench/*.tcl; do CAP perf stat -e instructions:u zig-out/bin/ztcl $f; done
 CAP zig build bench           # the fast path stays at about 15 ns for each point, same sum: true
-CAP zig build wasm && node tools/wasm-smoke.mjs
+CAP zig build wasm && node tests/web/wasm-smoke.mjs
 ```
 
 Gate: each script of `bench/` uses at most 3 % more instructions than the baseline of task 01. The peak memory of each script of `bench/` is at most 1.25 times the peak of the arena.

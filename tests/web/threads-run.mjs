@@ -1,5 +1,5 @@
 // Runs one test file of tests/thread/ or tests/web/ in a ThreadInterp of
-// web/ztcl-threads.mjs. tools/wasm-threads.mjs uses it in Node.js and
+// web/ztcl-threads.mjs. tests/web/wasm-threads.mjs uses it in Node.js and
 // in the test page of Chromium.
 // SPDX-License-Identifier: BSD-2-Clause
 

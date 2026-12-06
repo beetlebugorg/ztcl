@@ -1,5 +1,5 @@
 # The tests of the async mode of web/ztcl-threads.mjs: a page without
-# cross-origin isolation. tools/wasm-threads.mjs runs the file in
+# cross-origin isolation. tests/web/wasm-threads.mjs runs the file in
 # Chromium. A line "# ---- wait: EXPR" ends a step: the host runs the
 # next step when EXPR is true, so the replies of the step can come.
 # SPDX-License-Identifier: BSD-2-Clause
@@ -26,7 +26,7 @@ set jobs {}
 foreach x {1 2 3 4 5} {lappend jobs [tpool::post $p "tw $x"]}
 test tpool-1 {llength $jobs} 5
 test tpool-2 {tpool::wait $p $jobs} {!tpool::wait needs a cross-origin isolated page (COOP and COEP headers)}
-# The limits of one thread: tools/wasm-threads.mjs sets a compute limit of
+# The limits of one thread: tests/web/wasm-threads.mjs sets a compute limit of
 # 1000000 and a memory limit of 32 MiB for each thread.
 set lim [thread::create {thread::wait}]
 thread::send -async $lim {while 1 {}} ::steps

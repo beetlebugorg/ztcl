@@ -1,12 +1,12 @@
 // Tests web/ztcl.mjs and the Node.js example on ztcl.wasm.
-//   node tools/wasm-web.mjs zig-out/lib/ztcl.wasm
+//   node tests/web/wasm-web.mjs zig-out/lib/ztcl.wasm
 // SPDX-License-Identifier: BSD-2-Clause
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Worker as NodeWorker } from "node:worker_threads";
-import { compile, Interp, TclError, WorkerInterp } from "../web/ztcl.mjs";
+import { compile, Interp, TclError, WorkerInterp } from "../../web/ztcl.mjs";
 
 const wasm = process.argv[2];
 let failed = 0;
@@ -108,12 +108,12 @@ wi.stop();
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const run = (...args) =>
-  spawnSync(process.execPath, [path.join(here, "../examples/web/run.mjs"), "--wasm", wasm, ...args], { encoding: "utf8" });
-let p = run(path.join(here, "../examples/web/scripts/fib.tcl"));
+  spawnSync(process.execPath, [path.join(here, "../../examples/web/run.mjs"), "--wasm", wasm, ...args], { encoding: "utf8" });
+let p = run(path.join(here, "../../examples/web/scripts/fib.tcl"));
 check(p.status === 0 && p.stdout === "6765\n", "run.mjs fib");
-p = run("--steps", "100000", path.join(here, "../examples/web/scripts/forever.tcl"));
+p = run("--steps", "100000", path.join(here, "../../examples/web/scripts/forever.tcl"));
 check(p.status === 1 && p.stderr.includes("error: compute limit reached"), "run.mjs compute limit");
-p = run("--mem", "16", path.join(here, "../examples/web/scripts/bomb.tcl"));
+p = run("--mem", "16", path.join(here, "../../examples/web/scripts/bomb.tcl"));
 check(p.status === 1 && p.stderr.includes("error: the script used too much memory"), "run.mjs memory limit");
 
 if (failed) process.exit(1);

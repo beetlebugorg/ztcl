@@ -82,4 +82,4 @@ The data says that Firefox asks for a site permission add-on before the access, 
 
 ## Tests
 
-`tools/web-groups.mjs` runs each command against a fake `navigator.requestMIDIAccess` in Node.js: the ports, the messages of an input, the bytes of `send` and `note`, a new port, a denied access, and a browser without the API. It runs the script of the demo against a fake keyboard and synthesizer. `tools/web-demos.mjs` runs the demo page in headless Chromium with the same fakes. No test uses a real device.
+`tests/web/web-groups.mjs` runs each command against a fake `navigator.requestMIDIAccess` in Node.js: the ports, the messages of an input, the bytes of `send` and `note`, a new port, a denied access, and a browser without the API. It runs the script of the demo against a fake keyboard and synthesizer. `tools/web-demos.mjs` runs the demo page in headless Chromium with the same fakes. No test uses a real device.

@@ -203,7 +203,7 @@ So 70,097 bytes come from the encoding alone. The probable cause: the linker wri
    - Write each LEB128 operand again in its shortest form.
    - Fix the size field of each body and of the section. No index changes, so no other section changes.
    - A second step merges identical bodies: hash each body, and for two equal bodies with equal types, point each `call` and each element entry of the second to the first. This step changes indexes, and it saves only 2,034 bytes, so leave it out of the first version.
-3. The build runs the pass after the link, and the tests of the wasm library (`tools/wasm-web.mjs`, `tools/wasm-shell.mjs`) run on its output.
+3. The build runs the pass after the link, and the tests of the wasm library (`tests/web/wasm-web.mjs`, `tests/web/wasm-shell.mjs`) run on its output.
 4. A check mode validates the output: each body ends with `end`, and the sizes add up.
 
 ### Expected gain

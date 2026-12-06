@@ -2,7 +2,7 @@
 #
 # Compiles each fixed point proc of tests/point/ to a module with SIMD
 # and to a scalar module, and compares each module with Program.run and
-# point.runSlow (tools/point-wasm-diff.mjs).
+# point.runSlow (tests/web/point-wasm-diff.mjs).
 #
 #   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/point-wasm-diff.tcl [--wasmtime]
 #
@@ -35,7 +35,7 @@ foreach f [lsort [glob tests/point/*.tcl]] {
         set out zig-out/point-wasm/$base-$simd.wasm
         run [file normalize zig-out/bin/ztcl] compile $f -proc $proc -o $out -simd $simd
         if {$haveTools} {run wasm-tools validate $out}
-        if {[catch {run node tools/point-wasm-diff.mjs $f $proc $out}]} {set status 1}
+        if {[catch {run node tests/web/point-wasm-diff.mjs $f $proc $out}]} {set status 1}
         if {$wasmtime} {
             set want [string trim [exec node -e $js $out]]
             catch {exec wasmtime run --invoke run $out 3000 1 2047 127 1000000 2>/dev/null} got

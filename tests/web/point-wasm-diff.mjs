@@ -1,6 +1,6 @@
 // Compares a compiled point proc with Program.run and point.runSlow.
 //
-//   node tools/point-wasm-diff.mjs FILE.tcl PROC MODULE.wasm [--seed S]
+//   node tests/web/point-wasm-diff.mjs FILE.tcl PROC MODULE.wasm [--seed S]
 //
 // For each case (a count of points and a set of present columns), the
 // script makes random points with special values (NaN, -0, the

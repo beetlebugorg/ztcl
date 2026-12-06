@@ -1,7 +1,7 @@
 # Sends M115 to a 3D printer on a serial port and keeps the lines of the
 # reply in ::reply up to the line "ok". The same script runs against a
 # PTY in the unit tests (src/serial_tests.zig) and against a fake Web
-# Serial port in Node.js (tools/web-api.mjs). The caller waits for
+# Serial port in Node.js (tests/web/web-api.mjs). The caller waits for
 # ::done: vwait in a native run, the events of the page in a browser.
 proc m115 {chan} {
     set ::reply {}

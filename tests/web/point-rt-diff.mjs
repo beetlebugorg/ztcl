@@ -1,6 +1,6 @@
 // Compares the runtime of compiled point procs with the native code.
 //
-//   node tools/point-rt-diff.mjs [--count N] [--seed S]
+//   node tests/web/point-rt-diff.mjs [--count N] [--seed S]
 //
 // Run `zig build point-rt` first. The script makes N records of random
 // f64 bits, random values in small ranges, and pairs of special values

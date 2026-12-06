@@ -3,16 +3,16 @@
 // and writes, and a PDF that the page reads back with readFile.
 //
 //     zig build wasm wasm-shell
-//     node tools/wasm-typeset.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-shell.wasm
+//     node tests/web/wasm-typeset.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-shell.wasm
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
-import { Interp } from "../web/ztcl.mjs";
+import { Interp } from "../../web/ztcl.mjs";
 import { readFileSync } from "node:fs";
 
 const core = new WebAssembly.Module(readFileSync(process.argv[2] ?? "zig-out/lib/ztcl.wasm"));
 const site = new WebAssembly.Module(readFileSync(process.argv[3] ?? "zig-out/lib/ztcl-shell.wasm"));
-const font = readFileSync(new URL("../book/fonts/SourceSerif4-Regular.ttf", import.meta.url));
+const font = readFileSync(new URL("../../book/fonts/SourceSerif4-Regular.ttf", import.meta.url));
 let failed = 0;
 let count = 0;
 

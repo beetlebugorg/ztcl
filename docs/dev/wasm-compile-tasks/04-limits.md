@@ -10,7 +10,7 @@ Platform: shared/web.
 
 - `src/point.zig`: one new pure function `Program.steps(n)`: the setup count plus the count of `ops` for each block. No other change.
 - `src/point_wasm.zig`: the step check before each block, and the results -1 and -2.
-- `tools/point-wasm-diff.mjs`: checks the count of compute units of each run against `Program.steps(n)`.
+- `tests/web/point-wasm-diff.mjs`: checks the count of compute units of each run against `Program.steps(n)`.
 
 ## Rules
 

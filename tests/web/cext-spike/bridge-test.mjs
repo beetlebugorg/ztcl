@@ -9,7 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { WASI } from "node:wasi";
-import { Interp } from "../../web/ztcl.mjs";
+import { Interp } from "../../../web/ztcl.mjs";
 
 const [lib, pkgPath, work, script, ...scriptArgs] = process.argv.slice(2);
 fs.mkdirSync(work, { recursive: true });

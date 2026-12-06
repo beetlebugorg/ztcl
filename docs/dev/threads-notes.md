@@ -39,7 +39,7 @@ Zig 0.16 has no `std.Thread.Mutex` or `std.Thread.Condition`. The locks are `std
 | macOS | 11 | Done on arm64. Each file of `tests/thread/` passes 3 runs in a row with the JIT off, with tier 1, with tier 2, and with `--gc-stress 1`. A thread gets the root folder of the main thread, and a pipe ends the poll of a thread at a new message, as the eventfd does on Linux. A thread recurses to the same depth as the main thread. x86-64 macOS builds and did not run. |
 | Windows | 12 | Not done. The CI job `Test (windows-latest)` builds the code and passes. The files of `tests/thread/` did not run on Windows yet. |
 | The counts and the docs | 13 | Done. |
-| WebAssembly with Web Workers | 14 | Done: `tools/wasm-threads.mjs` runs 9 files of `tests/thread/` in Node.js and in Chromium with cross-origin isolation, and the tests of the async mode in Chromium without it. |
+| WebAssembly with Web Workers | 14 | Done: `tests/web/wasm-threads.mjs` runs 9 files of `tests/thread/` in Node.js and in Chromium with cross-origin isolation, and the tests of the async mode in Chromium without it. |
 
 ## Decisions
 

@@ -1,7 +1,7 @@
 // Tests the capability `thread` of the WebAssembly builds. Run
 // `zig build wasm-threads` first.
 //
-//   node tools/wasm-threads.mjs [node] [browser]
+//   node tests/web/wasm-threads.mjs [node] [browser]
 //
 // node:    runs the files of tests/thread/ that need no channel with
 //          worker_threads, in the shared mode.
@@ -24,7 +24,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, "..");
+const root = path.resolve(here, "../..");
 const lib = path.join(root, "zig-out/lib");
 const testDir = path.join(root, "tests/thread");
 const modes = process.argv.slice(2).length ? process.argv.slice(2) : ["node", "browser"];

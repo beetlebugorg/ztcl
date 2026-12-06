@@ -63,7 +63,7 @@ for n in $names; do
     sed -E 's|^([0-9]+):dlopen\(([^,]*), 0x[0-9a-f]+\): tried: .*\(no such file\).*$|\1:couldn'"'"'t load file "\2": \2: cannot open shared object file: No such file or directory|' "$out/$n.want" > "$out/$n.w2"
     mv "$out/$n.w2" "$out/$n.want"
   fi
-  node "$root/tools/cext/wasm-check.mjs" "$root/zig-out/lib/ztcl-host.wasm" "$out/$n.tcl" > "$out/$n.got" 2>&1 || true
+  node "$root/tests/web/cext/wasm-check.mjs" "$root/zig-out/lib/ztcl-host.wasm" "$out/$n.tcl" > "$out/$n.got" 2>&1 || true
   if diff -u "$out/$n.want" "$out/$n.got" > "$out/$n.diff"; then
     echo "$n: ok ($(wc -l < "$out/$n.want") lines)"
   else

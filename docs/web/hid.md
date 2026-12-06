@@ -53,4 +53,4 @@ WebHID needs a secure context: HTTPS or `localhost`. A chooser opens only after 
 
 ## Tests
 
-`tools/web-groups.mjs` runs the commands against a fake `navigator.hid` in Node.js: the filter, `open`, input reports, the release of the handles of the events, output and feature reports, a disconnection, and a browser without the API. No test uses a real device, so this page has no live demo.
+`tests/web/web-groups.mjs` runs the commands against a fake `navigator.hid` in Node.js: the filter, `open`, input reports, the release of the handles of the events, output and feature reports, a disconnection, and a browser without the API. No test uses a real device, so this page has no live demo.

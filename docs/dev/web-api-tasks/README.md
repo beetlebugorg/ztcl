@@ -42,7 +42,7 @@ fetch, WebSocket, and the File System Access API go behind the HTTP client (#27)
 
 ## Wrappers
 
-The second part of #251 gives each group a namespace `web::GROUP` of Tcl-shaped commands: `-name value` options, `-command` scripts with `ok` or `error` appended, and channels for streams. A wrapper is a Tcl file of `src/web/`, and `ztcl_web_lib` of `src/wasm.zig` runs it (after `src/web/common.tcl`) for the grant of its group. Each wrapper has a reference page in `docs/modules/web-GROUP.md`, a guide in `docs/web/`, a demo in `docs/site/playground/` that starts only on a click, a support table from the MDN data, tests with fakes in `tools/web-groups.mjs`, and a run of the demo in Chromium in `tools/web-demos.mjs`.
+The second part of #251 gives each group a namespace `web::GROUP` of Tcl-shaped commands: `-name value` options, `-command` scripts with `ok` or `error` appended, and channels for streams. A wrapper is a Tcl file of `src/web/`, and `ztcl_web_lib` of `src/wasm.zig` runs it (after `src/web/common.tcl`) for the grant of its group. Each wrapper has a reference page in `docs/modules/web-GROUP.md`, a guide in `docs/web/`, a demo in `docs/site/playground/` that starts only on a click, a support table from the MDN data, tests with fakes in `tests/web/web-groups.mjs`, and a run of the demo in Chromium in `tools/web-demos.mjs`.
 
 Order: Bluetooth, Gamepad, MIDI, USB, HID, fetch and WebSocket, IndexedDB, File System Access, Clipboard, Web Crypto, Web Audio, getUserMedia, Speech, Geolocation and sensors, Wake Lock, Notifications, Share.
 

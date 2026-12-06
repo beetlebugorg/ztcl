@@ -5,7 +5,7 @@
 #   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/wasm-aot-fuzz.tcl [-s SEED] [-n COUNT] [-k SWEEP] [-g GC_STRESS]
 #
 # Writes COUNT programs of the generator of tools/jit-fuzz.zig, from
-# seed SEED, and runs them with tools/wasm-aot.mjs: each program runs in
+# seed SEED, and runs them with tests/web/wasm-aot.mjs: each program runs in
 # the interpreter of ztcl-aot.wasm and on a module with each of its
 # procs compiled, with SWEEP more compute limits. The result, the output,
 # the error, and the steps used must be equal. A difference prints the
@@ -33,7 +33,7 @@ if {[catch {exec zig build jit-fuzz -- --write $dir --seed $seed --count $count 
 # Each program in its own call, so the list of files stays short.
 set bad 0
 foreach f [lsort [glob -nocomplain -directory $dir prog-*.tcl]] {
-    if {[catch {exec node tools/wasm-aot.mjs --quiet --sweep $sweep {*}$gc $f 2>@1} out]} {
+    if {[catch {exec node tests/web/wasm-aot.mjs --quiet --sweep $sweep {*}$gc $f 2>@1} out]} {
         incr bad
         puts [string trimright $out \n]
     }
