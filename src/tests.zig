@@ -5120,14 +5120,16 @@ test "the pages of a ztcl::vt terminal count toward the memory limit" {
     defer it.deinit();
     _ = try it.eval("package require ztcl::vt");
     // A terminal has pages from its start, and `delete` gives them back.
+    // The time of a new line in a Debug build is about the same for each
+    // width, so the terminal is wide: each line has more bytes of pages.
     const before = it.memUsed();
-    _ = try it.eval("set t [ztcl::vt new -size {200 50} -scrollback 1000000]");
+    _ = try it.eval("set t [ztcl::vt new -size {2000 50} -scrollback 1000000]");
     const with_term = it.memUsed();
     try std.testing.expect(with_term > before + 100_000);
-    // 2,000 lines of 199 characters make scrollback pages, and the count
+    // 200 lines of 199 characters make scrollback pages, and the count
     // goes up with them.
-    _ = try it.eval("set s [string repeat \"[string repeat x 199]\n\" 2000]; ztcl::vt feed $t $s; ztcl::vt feed $t $s");
-    try std.testing.expectEqualStrings("1", try it.str(try it.eval("expr {[ztcl::vt scrollback $t] > 3000}")));
+    _ = try it.eval("set s [string repeat \"[string repeat x 199]\n\" 200]; ztcl::vt feed $t $s; ztcl::vt feed $t $s");
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("expr {[ztcl::vt scrollback $t] > 300}")));
     const with_pages = it.memUsed();
     try std.testing.expect(with_pages > with_term + 1_000_000);
     _ = try it.eval("ztcl::vt delete $t");
@@ -5135,7 +5137,7 @@ test "the pages of a ztcl::vt terminal count toward the memory limit" {
     // With a limit, the pages stop the script: before, the terminal went
     // on to gigabytes with a limit of 10 MB.
     it.mem_limit = it.memUsed() + (10 << 20);
-    try std.testing.expectError(error.TclError, it.eval("set t [ztcl::vt new -size {200 50} -scrollback 1000000]; set s [string repeat \"[string repeat x 199]\n\" 2000]; for {set i 0} {$i < 300} {incr i} {ztcl::vt feed $t $s}"));
+    try std.testing.expectError(error.TclError, it.eval("set t [ztcl::vt new -size {2000 50} -scrollback 1000000]; set s [string repeat \"[string repeat x 199]\n\" 200]; for {set i 0} {$i < 3000} {incr i} {ztcl::vt feed $t $s}"));
     try std.testing.expectEqualStrings("the script used too much memory", try it.str(it.result));
     try std.testing.expect(it.memUsed() < (64 << 20));
 }
@@ -5505,18 +5507,20 @@ test "ztcl::vt feed and resize pay compute units for the cells of the screen" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
-    // 20 scrolls of a screen of 512 by 512 cells: 256 units for each
-    // one. One compute unit paid for the full feed before.
+    // 20 scrolls of a screen of 4,096 by 64 cells: 256 units for each
+    // one. One compute unit paid for the full feed before. The time of a
+    // scroll in a Debug build grows with the rows, and the units grow
+    // with the cells, so the screen has few rows.
     _ = try it.eval(
         \\package require ztcl::vt
-        \\set t [ztcl::vt new -size {512 512} -scrollback 0]
+        \\set t [ztcl::vt new -size {4096 64} -scrollback 0]
         \\set s [string repeat "\x1b\[65535S" 20]
     );
     it.compute_limit = 2000;
     try std.testing.expectError(error.TclError, it.eval("ztcl::vt feed $t $s"));
     try std.testing.expectEqualStrings("compute limit reached", try it.str(it.result));
     it.compute_limit = 100_000;
-    _ = try it.eval("set t2 [ztcl::vt new -size {512 512} -scrollback 0]");
+    _ = try it.eval("set t2 [ztcl::vt new -size {4096 64} -scrollback 0]");
     it.compute_limit = 100_000;
     _ = try it.eval("ztcl::vt feed $t2 $s");
     try std.testing.expect(it.compute_limit < 100_000 - 20 * 256);

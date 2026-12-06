@@ -181,7 +181,12 @@ pub fn build(b: *std.Build) void {
     addVt(b, ztcl, target, optimize);
     if (aot_region) addAotRegion(b, ztcl, target);
 
-    const tests = b.addTest(.{ .root_module = ztcl });
+    // The unit tests use the runner of tools/test_runner.zig, which runs
+    // one shard of the tests for each `--shard=K/N`. The run of each
+    // shard is its own step, so the shards run at the same time.
+    const tests = b.addTest(.{ .root_module = ztcl, .test_runner = .{ .path = b.path("tools/test_runner.zig"), .mode = .server } });
+    const shards = b.option(u32, "test-shards", "The count of processes of the unit tests (default: the count of cores, at most 8)") orelse
+        @as(u32, @intCast(@min(8, std.Thread.getCpuCount() catch 1)));
     // The tests of the SQLite build: SQL in memory, a file below the root
     // folder, a path above it, and the memory limit.
     const sqlite_smoke = b.step("sqlite-smoke", "Run the tests of the SQLite build (needs -Dmod-sqlite=true)");
@@ -192,7 +197,17 @@ pub fn build(b: *std.Build) void {
     }
     if (target.result.abi.isAndroid()) androidPages(tests);
     const test_step = b.step("test", "Run the tests of the interpreter and the shell");
-    test_step.dependOn(&b.addRunArtifact(tests).step);
+    // Files of std code only with long tests: each is the root of its own
+    // test binary, so a change of the interpreter does not rebuild or run
+    // them again. The unit tests of src/ztcl.zig leave them out.
+    for ([_][]const u8{ "src/vm/pgp.zig", "src/image/verity.zig" }) |f| {
+        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{ .root_source_file = b.path(f), .target = target, .optimize = optimize }) })).step);
+    }
+    for (0..shards) |k| {
+        const run = b.addRunArtifact(tests);
+        run.addArg(b.fmt("--shard={d}/{d}", .{ k, shards }));
+        test_step.dependOn(&run.step);
+    }
     // The unit tests as a program, for a run on another system, such as
     // an Android emulator through adb (docs/android.md).
     b.step("test-bin", "Install the unit tests of the interpreter as zig-out/bin/ztcl-unit").dependOn(&b.addInstallArtifact(tests, .{ .dest_sub_path = "ztcl-unit" }).step);

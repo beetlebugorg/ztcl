@@ -235,7 +235,6 @@ test {
     _ = @import("vm/virtio/mmio.zig");
     _ = @import("vm/virtio/vsock.zig");
     _ = @import("vm/boot.zig");
-    _ = @import("vm/pgp.zig");
     if (@import("builtin").os.tag == .windows) _ = @import("whp.zig");
     if (@import("builtin").os.tag == .windows) _ = @import("sys_windows.zig");
     if (comptime @import("builtin").os.tag.isDarwin()) _ = @import("sys_darwin_dns.zig");
@@ -261,7 +260,6 @@ test {
     _ = image.mbr;
     _ = image.fat;
     _ = image.squashfs;
-    _ = image.verity;
     _ = image.bootconf;
     _ = image.cmdline;
     _ = device;

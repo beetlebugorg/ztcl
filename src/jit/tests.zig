@@ -2475,12 +2475,26 @@ fn cpuNow() i96 {
     return std.Io.Clock.cpu_thread.now(testing.io).toNanoseconds();
 }
 
-test "the compute limit bounds the CPU time of each step" {
+// The scripts go in three tests, so that the shards of the unit tests
+// (tools/test_runner.zig) run them at the same time.
+test "the compute limit bounds the CPU time of each step: scripts 1 to 8" {
+    try boundCpu(step_cost_scripts[0..8]);
+}
+
+test "the compute limit bounds the CPU time of each step: scripts 9 to 16" {
+    try boundCpu(step_cost_scripts[8..16]);
+}
+
+test "the compute limit bounds the CPU time of each step: scripts 17 and on" {
+    try boundCpu(step_cost_scripts[16..]);
+}
+
+fn boundCpu(scripts: []const @TypeOf(step_cost_scripts[0])) !void {
     // A generous bound: each script stops in under 0.5 s in a Debug
     // build. Before the charges, each script used far more.
     const bound: i96 = 4 * std.time.ns_per_s;
     const want = "error TclError: compute limit reached\n";
-    for (step_cost_scripts) |s| {
+    for (scripts) |s| {
         errdefer std.debug.print("script:\n{s}\n", .{s.script});
         const t0 = cpuNow();
         const ref = try runMode(s.script, false, s.limit, 0);

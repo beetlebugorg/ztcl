@@ -1,0 +1,261 @@
+//! The test runner of the unit tests of the interpreter: the default
+//! runner of Zig with one more argument, `--shard=K/N`.
+//!
+//! With `--shard=K/N`, the runner gives the build runner only the tests
+//! of shard K of N. `zig build test` runs N copies of one test binary at
+//! the same time, one for each shard, so the tests use all the cores in
+//! place of one. With no `--shard`, the runner runs each test, as the
+//! default runner does.
+//!
+//! Each copy makes the same split, from the list of tests alone. A test
+//! of the table `slow` costs its time in milliseconds, and each other
+//! test costs 100. The tests go in order of cost, the highest first, and
+//! each goes to the shard with the lowest sum, the first such shard on a
+//! tie. A test that the table does not name is only a test of cost 100.
+//!
+//! The rest follows the default runner of Zig 0.17 (lib/compiler/
+//! test_runner.zig): the messages of `std.zig.Server` with `--listen=-`,
+//! a new testing allocator and a new testing I/O for each test, and the
+//! count of leaks and of logged errors. A run with no `--listen=-`
+//! prints one line for each test and exits 1 when a test fails. The
+//! runner has no fuzz mode.
+//!
+//! SPDX-License-Identifier: BSD-2-Clause
+const builtin = @import("builtin");
+const std = @import("std");
+const Io = std.Io;
+const testing = std.testing;
+
+pub const std_options: std.Options = .{ .logFn = log };
+
+var log_err_count: usize = 0;
+var fba_buffer: [8192]u8 = undefined;
+var fba: std.heap.FixedBufferAllocator = .init(&fba_buffer);
+var stdin_buffer: [4096]u8 = undefined;
+var stdout_buffer: [4096]u8 = undefined;
+var stdin_reader: Io.File.Reader = undefined;
+var stdout_writer: Io.File.Writer = undefined;
+const runner_io: Io = Io.Threaded.global_single_threaded.io();
+
+/// The indexes in `builtin.test_functions` of the tests of this shard.
+var shard: []const u32 = &.{};
+
+pub fn main(init: std.process.Init.Minimal) void {
+    const args = init.args.toSlice(fba.allocator()) catch |err| std.debug.panic("unable to parse command line args: {t}", .{err});
+    var listen = false;
+    var k: u32 = 0;
+    var n: u32 = 1;
+    for (args[1..]) |arg| {
+        if (std.mem.eql(u8, arg, "--listen=-")) {
+            listen = true;
+        } else if (std.mem.startsWith(u8, arg, "--seed=")) {
+            testing.random_seed = std.fmt.parseUnsigned(u32, arg["--seed=".len..], 0) catch @panic("bad --seed");
+        } else if (std.mem.startsWith(u8, arg, "--shard=")) {
+            const v = arg["--shard=".len..];
+            const slash = std.mem.indexOfScalar(u8, v, '/') orelse @panic("bad --shard: give K/N");
+            k = std.fmt.parseUnsigned(u32, v[0..slash], 10) catch @panic("bad --shard");
+            n = std.fmt.parseUnsigned(u32, v[slash + 1 ..], 10) catch @panic("bad --shard");
+            if (n == 0 or k >= n) @panic("bad --shard: K must be below N");
+        } else if (std.mem.startsWith(u8, arg, "--cache-dir")) {
+            // The build runner gives it for fuzz tests only.
+        } else {
+            std.debug.panic("unrecognized command line argument: {s}", .{arg});
+        }
+    }
+    shard = split(std.heap.page_allocator, k, n) catch @panic("out of memory");
+    if (listen) {
+        mainServer(init) catch |err| std.debug.panic("internal test runner failure: {t}", .{err});
+    } else {
+        mainTerminal(init);
+    }
+}
+
+/// The tests that take more than 1 s in a Debug build on x86-64 Linux,
+/// with their time in milliseconds.
+const slow = [_]struct { []const u8, u32 }{
+    .{ "jit.tests.test.the compute limit bounds the CPU time of each step: scripts 1 to 8", 9997 },
+    .{ "jit.tests.test.the compute limit bounds the CPU time of each step: scripts 17 and on", 7624 },
+    .{ "tests.test.the body of each command at the top level reaches a collection", 5917 },
+    .{ "jit.a64_dis.test.a64_dis: each row of the golden table decodes to its own word", 5829 },
+    .{ "tests.test.control flow", 5572 },
+    .{ "cli.caphint.test.caphint: one command of each capability that has commands", 5314 },
+    .{ "jit.tests.test.a read of a guard page of the region faults", 5149 },
+    .{ "tests.test.ztcl::vt feed and resize pay compute units for the cells of the screen", 4322 },
+    .{ "jit.tests.test.one command that builds a large result stops below twice the memory limit", 3703 },
+    .{ "filesync_tests.test.ztcl::file sync flushes and syncs a file", 3409 },
+    .{ "dns_tests.test.dns: socket -async returns before the answer, and the channel gets its result", 3007 },
+    .{ "jit.tests.test.jit: compiled code with a collection at each allocation", 2815 },
+    .{ "jit.tests.test.the compute limit bounds the CPU time of each step: scripts 9 to 16", 2360 },
+    .{ "audio.cmd.test.audio pattern: each beat at 120 BPM is a multiple of 24,000 frames after 10 minutes", 2147 },
+    .{ "tests.test.the memory limit stops a script at the same point when the allocator grows a block in place or copies it", 2044 },
+    .{ "audio.cmd.test.audio pattern: a tempo change at a frame keeps the position, and the beats stay exact", 1960 },
+    .{ "tests.test.the pages of a ztcl::vt terminal count toward the memory limit", 1705 },
+    .{ "watch_tests.test.ztcl::watch gives the one pair of an overflow", 1630 },
+    .{ "observe_tests.test.observe: the output, units, memory, and collections are the same with the service on, with and without the JIT", 1578 },
+    .{ "dns_tests.test.dns: an answer for a name of a host rule cannot point at this machine or its network", 1507 },
+    .{ "jit.tests.test.jit: stress mode 1 fails the allocations of tier 2 compiles in turn", 1457 },
+    .{ "tests.test.a child that runs a coroutine keeps the values of each stack", 1342 },
+    .{ "zipread.test.zipread: malformed archives are errors", 1299 },
+    .{ "dns_tests.test.dns: rounds of the fuzz of the answer reader (dns_fuzz.zig)", 1244 },
+    .{ "jit.tests.test.jit: named code of events stays in its part of the JIT memory", 1091 },
+    .{ "tensor.tests.test.linear has the bits of matmul with the transpose, on each count of threads", 1027 },
+};
+
+fn cost(name: []const u8) u32 {
+    for (slow) |e| if (std.mem.eql(u8, e[0], name)) return e[1];
+    return 100;
+}
+
+/// The indexes of the tests of shard `k` of `n`, in the order of the
+/// list of tests.
+fn split(a: std.mem.Allocator, k: u32, n: u32) ![]const u32 {
+    const fns = builtin.test_functions;
+    const order = try a.alloc(u32, fns.len);
+    defer a.free(order);
+    for (order, 0..) |*o, i| o.* = @intCast(i);
+    std.sort.pdq(u32, order, {}, struct {
+        fn more(_: void, x: u32, y: u32) bool {
+            const cx = cost(builtin.test_functions[x].name);
+            const cy = cost(builtin.test_functions[y].name);
+            return cx > cy or (cx == cy and x < y);
+        }
+    }.more);
+    const load = try a.alloc(u64, n);
+    defer a.free(load);
+    @memset(load, 0);
+    const mine = try a.alloc(bool, fns.len);
+    defer a.free(mine);
+    @memset(mine, false);
+    for (order) |i| {
+        const s = std.mem.indexOfMin(u64, load);
+        load[s] += cost(fns[i].name);
+        if (s == k) mine[i] = true;
+    }
+    var list: std.ArrayList(u32) = .empty;
+    for (mine, 0..) |m, i| if (m) try list.append(a, @intCast(i));
+    return list.toOwnedSlice(a);
+}
+
+/// Sets up the testing allocator and the testing I/O for one test.
+fn begin(init: std.process.Init.Minimal) void {
+    testing.allocator_instance = .init(std.heap.page_allocator, .{
+        .canary = 0xc3a701ba,
+        .check_write_after_free = true,
+    });
+    testing.io_instance = .init(testing.allocator, .{
+        .argv0 = .init(init.args),
+        .environ = init.environ,
+    });
+    testing.environ = init.environ;
+    log_err_count = 0;
+}
+
+fn mainServer(init: std.process.Init.Minimal) !void {
+    stdin_reader = .initStreaming(.stdin(), runner_io, &stdin_buffer);
+    stdout_writer = .initStreaming(.stdout(), runner_io, &stdout_buffer);
+    var server: std.zig.Server = .{ .in = &stdin_reader.interface, .out = &stdout_writer.interface };
+    try server.serveStringMessage(.zig_version, builtin.zig_version_string);
+    while (true) {
+        const hdr = try server.receiveMessage();
+        switch (hdr.tag) {
+            .exit => std.process.exit(0),
+            .query_test_metadata => {
+                var sa: std.heap.SafeAllocator = .init(std.heap.page_allocator, .{});
+                defer if (sa.deinit() != 0) @panic("internal test runner memory leak");
+                const gpa = sa.allocator();
+                var string_bytes: std.ArrayList(u8) = .empty;
+                defer string_bytes.deinit(gpa);
+                try string_bytes.append(gpa, 0);
+                const names = try gpa.alloc(u32, shard.len);
+                defer gpa.free(names);
+                const panics = try gpa.alloc(u32, shard.len);
+                defer gpa.free(panics);
+                for (shard, names, panics) |i, *name, *p| {
+                    const t = builtin.test_functions[i];
+                    name.* = @intCast(string_bytes.items.len);
+                    try string_bytes.appendSlice(gpa, t.name);
+                    try string_bytes.append(gpa, 0);
+                    p.* = 0;
+                }
+                try server.serveTestMetadata(.{ .names = names, .expected_panic_msgs = panics, .string_bytes = string_bytes.items });
+            },
+            .run_test => {
+                begin(init);
+                const index = try server.receiveBody_u32();
+                const test_fn = builtin.test_functions[shard[index]];
+                try server.serveStringMessage(.test_started, &.{});
+                const TestResults = std.zig.Server.Message.TestResults;
+                const status: TestResults.Status = if (test_fn.func()) |_| .pass else |err| switch (err) {
+                    error.SkipZigTest => .skip,
+                    else => s: {
+                        if (@errorReturnTrace()) |trace| std.debug.dumpErrorReturnTrace(trace);
+                        break :s .fail;
+                    },
+                };
+                testing.io_instance.deinit();
+                const leak_count = testing.allocator_instance.deinit();
+                try server.serveTestResults(.{ .index = index, .flags = .{
+                    .status = status,
+                    .fuzz = false,
+                    .log_err_count = std.math.lossyCast(@FieldType(TestResults.Flags, "log_err_count"), log_err_count),
+                    .leak_count = std.math.lossyCast(@FieldType(TestResults.Flags, "leak_count"), leak_count),
+                } });
+            },
+            else => {
+                std.debug.print("unsupported message: {x}\n", .{@backingInt(hdr.tag)});
+                std.process.exit(1);
+            },
+        }
+    }
+}
+
+fn mainTerminal(init: std.process.Init.Minimal) void {
+    var ok: usize = 0;
+    var skipped: usize = 0;
+    var failed: usize = 0;
+    var leaks: usize = 0;
+    var logged: usize = 0;
+    for (shard, 1..) |i, num| {
+        const test_fn = builtin.test_functions[i];
+        begin(init);
+        testing.log_level = .warn;
+        std.debug.print("{d}/{d} {s}...", .{ num, shard.len, test_fn.name });
+        if (test_fn.func()) |_| {
+            ok += 1;
+            std.debug.print("OK\n", .{});
+        } else |err| switch (err) {
+            error.SkipZigTest => {
+                skipped += 1;
+                std.debug.print("SKIP\n", .{});
+            },
+            else => {
+                failed += 1;
+                std.debug.print("FAIL ({t})\n", .{err});
+                if (@errorReturnTrace()) |trace| std.debug.dumpErrorReturnTrace(trace);
+            },
+        }
+        logged += log_err_count;
+        testing.io_instance.deinit();
+        if (testing.allocator_instance.deinit() != 0) leaks += 1;
+    }
+    if (ok == shard.len) {
+        std.debug.print("All {d} tests passed.\n", .{ok});
+    } else {
+        std.debug.print("{d} passed; {d} skipped; {d} failed.\n", .{ ok, skipped, failed });
+    }
+    if (logged != 0) std.debug.print("{d} errors were logged.\n", .{logged});
+    if (leaks != 0) std.debug.print("{d} tests leaked memory.\n", .{leaks});
+    if (leaks != 0 or logged != 0 or failed != 0) std.process.exit(1);
+}
+
+pub fn log(
+    comptime level: std.log.Level,
+    comptime scope: @EnumLiteral(),
+    comptime format: []const u8,
+    args: anytype,
+) void {
+    if (@backingInt(level) <= @backingInt(std.log.Level.err)) log_err_count +|= 1;
+    if (@backingInt(level) <= @backingInt(testing.log_level)) {
+        std.debug.print("[" ++ @tagName(scope) ++ "] (" ++ @tagName(level) ++ "): " ++ format ++ "\n", args);
+    }
+}
