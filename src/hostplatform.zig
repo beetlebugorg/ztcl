@@ -1,0 +1,38 @@
+//! The array `tcl_platform` of the host, as tclsh gives it: the runner
+//! (`src/cli/main.zig`) and libztcl (`src/cext/app.zig`) set it for an
+//! interp of a tclsh. Each other interpreter has the fixed values of
+//! `startVars`.
+//!
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const builtin = @import("builtin");
+const Interp = @import("interp.zig").Interp;
+
+/// Sets the platform, the system, the machine, the path separator, and
+/// the version of the system of the host, and `user`.
+pub fn set(it: *Interp, user: []const u8) !void {
+    const tag = builtin.os.tag;
+    const arch = builtin.cpu.arch;
+    try it.setVar("::tcl_platform(platform)", .{ .str = if (tag == .windows) "windows" else "unix" });
+    try it.setVar("::tcl_platform(os)", .{ .str = switch (tag) {
+        .linux => "Linux",
+        .macos => "Darwin",
+        .windows => "Windows NT",
+        .freebsd => "FreeBSD",
+        .openbsd => "OpenBSD",
+        .netbsd => "NetBSD",
+        else => @tagName(tag),
+    } });
+    try it.setVar("::tcl_platform(machine)", .{ .str = switch (arch) {
+        .x86_64 => if (tag == .windows) "amd64" else "x86_64",
+        .aarch64 => if (tag == .linux) "aarch64" else "arm64",
+        else => @tagName(arch),
+    } });
+    try it.setVar("::tcl_platform(user)", .{ .str = user });
+    try it.setVar("::tcl_platform(pathSeparator)", .{ .str = if (tag == .windows) ";" else ":" });
+    if (comptime tag != .windows and tag != .wasi) {
+        const u = std.posix.uname();
+        try it.setVar("::tcl_platform(osVersion)", .{ .str = try it.alloc().dupe(u8, std.mem.sliceTo(&u.release, 0)) });
+    }
+}
