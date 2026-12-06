@@ -56,6 +56,7 @@ The jobs that changed their form:
 - Each fuzzer and test set runs when a file that its program reaches changes: `tls` (Wycheproof, x509-limbo, the x509 fuzzer, the interop test), `fuzz_virtio`, `fuzz_dns`, and `markdown`. The fuzzer of random procs runs with the unit tests.
 - `modmap` runs when the code changes. It ran on each run.
 - `check-targets`, `android`, and `ios` (the key `code`, area `targets`) run when a Zig file of `src/` that depends on the target changes: its text has a switch on the OS or the CPU, the system calls, C, or threads (`-match` in `tools/dev/check/areas.tcl`). `packaging/`, `build.zig`, and `build.zig.zon` turn them on too. Each other change leaves them to the full run of each night.
+- `jit-arm64-linux` (the key `native`) and the AOT steps of `cli` (the key `jit`) run when a file of the JIT or the VM changes: `src/jit/`, `src/jit.zig`, `src/vm.zig`, `tests/jit/`, and the JIT and AOT tools. The area `jit` has no roots, which reached all of `src/`. Each other change leaves them to the full run of each night.
 - A change of the website (`docs/site/`, `tools/docs/site.tcl`, `tools/site-*`) runs only `site`. It ran the examples of the pages too.
 
 The jobs that compile for themselves, and the reason:

@@ -57,9 +57,12 @@ namespace eval dev::check {
     area suite -ci suite \
         -roots [list $runner tools/build/suite_cmds.zig] \
         -globs {tools/dev/suite.tcl tools/suite/tcltest*.tcl tools/fetch/fetch-tcl.tcl tests/tcl/**}
+    # The JIT, the AOT code, and the job of arm64 Linux: only the files of
+    # the JIT and the VM (rule 10 of AGENTS.md), with no roots, which
+    # reach all of src/. The full run of each night runs them too.
     area jit -ci {jit native} \
-        -roots [list $runner src/jit.zig tools/fuzz/jit-fuzz.zig] \
-        -globs {src/jit/** src/vm.zig tests/jit/** tools/jit/jit-* tools/jit/aot-* tools/fuzz/jit-*}
+        -globs {src/jit/** src/jit.zig src/vm.zig tests/jit/** tools/jit/jit-* tools/jit/aot-*
+                tools/fuzz/jit-*}
     # The builds for other targets: Android, iOS, and the compile of each
     # target. A Zig file of src/ turns them on only when its code
     # depends on the target: a switch on the OS or the CPU, the system

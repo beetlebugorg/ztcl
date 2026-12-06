@@ -396,10 +396,12 @@ jobs:
       # The AOT target of tier 1 gives the bytes of the JIT, with no address
       # of the process, on x86-64 (docs/dev/aot-tasks/, task 05).
       - name: Check the AOT code of tier 1
-        if: needs.plan.outputs.test == 'true'
+        if: needs.plan.outputs.jit == 'true'
         run: |
           ulimit -v 6000000
           zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/aot-check.tcl
+      # The two AOT steps run on a change of the JIT or the VM (the key
+      # jit), and in the full run of each night.
       # `ztcl build --aot` with the ELF form of the code region on x86-64
       # Linux (docs/dev/aot-tasks/, task 06). The runtime is a Debug build:
       # the x86 backend of Zig builds it, and that backend needs the
@@ -407,7 +409,7 @@ jobs:
       # direct_call.tcl in tools/jit/jit-diff.tcl too, so the step leaves them
       # out.
       - name: Build programs with AOT code
-        if: needs.plan.outputs.test == 'true'
+        if: needs.plan.outputs.jit == 'true'
         run: |
           ulimit -v 6000000
           zig build -Daot-region --prefix zig-out-aot

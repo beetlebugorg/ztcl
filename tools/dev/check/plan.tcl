@@ -80,7 +80,7 @@ namespace eval dev::check {
     job modmap         {test {}} {{Module map}}
     job check-targets  {code {}} {{Check targets (Linux)}}
     job test           {test {linux debug {install test run} linux gc test linux nojit test}} {{Quick check} {Test (ubuntu-latest)}}
-    job cli            {test {linux debug {install image-sample ztinit} linux aot install}
+    job cli            {test {linux debug {install image-sample ztinit}} jit {linux aot install}
                         markdown {linux debug {markdown-spec markdown-fuzz}}} {{Test (ubuntu-latest)}}
     job fuzz           {full {linux debug proc-fuzz}
                         tls {linux safe {tls-wycheproof tls-x509-test} linux debug {install x509-fuzz tls-interop}}
