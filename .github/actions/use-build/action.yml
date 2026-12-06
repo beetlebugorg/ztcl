@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Sets up Zig for a job of ci.yml, and puts the Zig cache of the build job
+# of this run in .zig-cache (docs/dev/ci-plan.md). The `zig build`
+# commands of the job then find each compile step in the cache, and only
+# run the tests and the tools.
+#
+# ZTCL_CPU (build.zig) pins the CPU of a native build on each runner of a
+# platform, so the cache keys of the build job and of this job are equal.
+# The workspace path must be the same as in the build job, because the
+# Zig cache keeps absolute paths.
+name: Use the build of the run
+description: Zig, and the Zig cache of the build job for the configs of a job
+inputs:
+  version:
+    description: The version of Zig
+    required: true
+  configs:
+    description: The configs of the build job to download, such as "debug safe"; empty for none
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-zig
+      with:
+        version: ${{ inputs.version }}
+        use-cache: "false"
+    - name: Put the Zig cache in the workspace
+      shell: bash
+      run: |
+        echo "ZIG_GLOBAL_CACHE_DIR=$GITHUB_WORKSPACE/.zig-cache" >> "$GITHUB_ENV"
+        echo "ZIG_LOCAL_CACHE_DIR=$GITHUB_WORKSPACE/.zig-cache" >> "$GITHUB_ENV"
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) echo "ZTCL_CPU=x86_64_v3" >> "$GITHUB_ENV" ;;
+          macOS-ARM64) echo "ZTCL_CPU=apple_m1" >> "$GITHUB_ENV" ;;
+        esac
+        mkdir -p "$GITHUB_WORKSPACE/.zig-cache"
+    - name: Download the build of the run
+      if: inputs.configs != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CONFIGS: ${{ inputs.configs }}
+      run: |
+        set -eu
+        case "$RUNNER_OS" in Linux) p=linux ;; macOS) p=macos ;; *) p=windows ;; esac
+        for c in $CONFIGS; do
+          d="$RUNNER_TEMP/zc-$c"
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "zc-$p-$c" -D "$d"
+          zstd -dc "$d/zc.tar.zst" | tar -xf - -C "$GITHUB_WORKSPACE/.zig-cache"
+          rm -rf "$d"
+        done
+        du -sh "$GITHUB_WORKSPACE/.zig-cache"
