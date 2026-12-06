@@ -60,6 +60,9 @@ pub const Xform = struct {
     ppos: usize = 0,
     drained: bool = false,
     finalized: bool = false,
+    /// A method of the handler runs: a `chan pop` in it calls no other
+    /// method of this transform but `finalize`, as in Tcl.
+    busy: bool = false,
 
     fn has(x: *const Xform, m: Method) bool {
         return x.methods & bit(m) != 0;
@@ -78,6 +81,9 @@ pub const Xform = struct {
             // A copy: the buffers of the channel change after the call.
             words[x.prefix.len + 2] = try more.bytesValue(it, try it.alloc().dupe(u8, d));
         }
+        const was = x.busy;
+        x.busy = true;
+        defer x.busy = was;
         const got = try @import("chanrefl.zig").callMethod(it, words, @tagName(m));
         return more.bytesOf(it, got);
     }
@@ -101,18 +107,31 @@ pub const Xform = struct {
         if (x.c.writable) try x.writeBelow(out);
     }
 
+    /// `drain` at the close of a channel that reads, before `flush`: its
+    /// result goes.
+    fn drainAtClose(x: *Xform) void {
+        if (x.drained or x.finalized or !x.c.readable or !x.has(.drain)) return;
+        x.drained = true;
+        _ = x.call(.drain, null) catch {};
+    }
+
     fn finalize(x: *Xform) Error!void {
         if (x.finalized) return;
         x.finalized = true;
         _ = try x.call(.finalize, null);
     }
 
-    /// `clear` at a seek: the held bytes go.
+    /// `clear` at a seek and a write: the held bytes go. Tcl drops the
+    /// result and the error of `clear`.
     pub fn clear(x: *Xform) Error!void {
         x.pending.clearRetainingCapacity();
         x.ppos = 0;
         x.drained = false;
-        if (x.has(.clear)) _ = try x.call(.clear, null);
+        if (x.has(.clear)) _ = x.call(.clear, null) catch |e| {
+            if (e == error.OutOfMemory) return e;
+            x.it.in_error = false;
+            x.it.result = Value.empty;
+        };
     }
 };
 
@@ -132,32 +151,50 @@ fn fRead(f: *chan.Filter, it: *Interp, _: i32, buf: []u8) Error!usize {
         x.pending.clearRetainingCapacity();
         x.ppos = 0;
         if (x.drained) return 0;
+        // A read below takes the buffer size of the channel at most, or
+        // less when `limit?` gives a smaller count, as in Tcl.
         var tmp: [4096]u8 = undefined;
-        const n = try x.readBelow(&tmp);
+        var size: usize = @min(tmp.len, @as(usize, @intCast(@max(x.c.buffersize, 1))));
+        if (x.has(.@"limit?")) {
+            const got = try x.call(.@"limit?", null);
+            const lim = std.fmt.parseInt(i64, std.mem.trim(u8, got, " \t\n"), 10) catch 0;
+            if (lim > 0 and lim < size) size = @intCast(lim);
+        }
+        const n = try x.readBelow(tmp[0..size]);
         if (n == 0) {
             x.drained = true;
             if (x.has(.drain)) try x.pending.appendSlice(it.alloc(), try x.call(.drain, null));
             continue;
         }
         const out = if (x.has(.read)) try x.call(.read, tmp[0..n]) else tmp[0..n];
+        // A handler that popped its transform in `read` drops these
+        // bytes, and the read goes on through the new top of the stack.
+        if (x.finalized) {
+            if (x.c.filter) |nf| if (nf != f) return nf.read(nf, it, x.c.fd, buf);
+            return chan.rawRead(it, x.c, buf);
+        }
         try x.pending.appendSlice(it.alloc(), out);
     }
 }
 
 fn fWrite(f: *chan.Filter, _: *Interp, _: i32, data: []const u8) Error!void {
     const x = of(f);
+    // A write drops the read side, as a seek does.
+    x.clear() catch {};
     try x.writeBelow(if (x.has(.write)) try x.call(.write, data) else data);
 }
 
 /// The close of the write side: `flush`, then the layer below.
 fn fCloseWrite(f: *chan.Filter, it: *Interp, fd: i32) void {
     const x = of(f);
+    x.drainAtClose();
     x.flushLayer() catch {};
     if (x.below) |b| b.closeWrite(b, it, fd);
 }
 
 fn fDeinit(f: *chan.Filter, it: *Interp) void {
     const x = of(f);
+    x.drainAtClose();
     x.finalize() catch |e| {
         if (e == error.TclError) it.chans.close_error = .{ .result = it.result, .code = it.error_code };
     };
@@ -221,6 +258,15 @@ pub fn pop(it: *Interp, argv: []const Value) Error!Value {
     if (argv.len != 3) return it.wrongArgs("chan pop channel");
     const c = try chan.findChannel(it, argv[2]);
     const x = c.xform orelse return Value.empty;
+    if (x.busy) {
+        // A pop from a method of the transform: the output of the
+        // channel goes out, and of the methods only `finalize` runs.
+        try chan.flushChannel(it, c);
+        c.filter = x.below;
+        c.xform = x.under;
+        try x.finalize();
+        return Value.empty;
+    }
     try chan.flushChannel(it, c);
     try x.flushLayer();
     if (c.readable) {
@@ -235,8 +281,22 @@ pub fn pop(it: *Interp, argv: []const Value) Error!Value {
     return Value.empty;
 }
 
-/// `clear` of each transform of `c`, from the top, at a seek.
+/// A seek: each transform runs `flush`, whose result goes, then `clear`.
 pub fn clearAll(c: *Channel) Error!void {
     var x = c.xform;
-    while (x) |t| : (x = t.under) try t.clear();
+    while (x) |t| : (x = t.under) {
+        if (t.has(.flush)) _ = try t.call(.flush, null);
+        // A handler that popped its transform in `flush` ends the walk.
+        if (t.finalized) return;
+        try t.clear();
+    }
+}
+
+/// The end of the data was read: the next read asks the layers below
+/// again, so an end that goes away gives data again, as in Tcl.
+pub fn reopen(c: *Channel) void {
+    var x = c.xform;
+    while (x) |t| : (x = t.under) {
+        if (t.ppos >= t.pending.items.len) t.drained = false;
+    }
 }
