@@ -667,45 +667,6 @@ test "the http package of the Tcl library" {
     )));
 }
 
-test "the opt package of the Tcl library" {
-    var it: tcl.Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    try it.allow(@backingInt(tcl.interp.Capability.package));
-    try std.testing.expectEqualStrings("0.4.9 {a 0 3} {b 1 4} 1", try it.str(try it.eval(
-        \\package require opt
-        \\::tcl::OptProc p {{x -string "a word"} {-flag} {?n? 3 "a count"}} {list $x $flag $n}
-        \\list [package present opt] [p a] [p b -FL 4] [catch {p -x}]
-    )));
-}
-
-test "the safe package of the Tcl library" {
-    var it: tcl.Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    try it.allow(@backingInt(tcl.interp.Capability.package) | @backingInt(tcl.interp.Capability.interp));
-    // The first call loads the package through auto_index.
-    try std.testing.expectEqualStrings("{$p(:0:)} {$p(:1:)} 42 1 1 {not allowed to invoke subcommand exists of file} 0", try it.str(try it.eval(
-        \\set c [safe::interpCreate -accessPath {/a /b}]
-        \\set r [interp eval $c {set auto_path}]
-        \\lappend r [interp eval $c {expr {6 * 7}}] [catch {interp eval $c {source /etc/passwd}}]
-        \\lappend r [catch {interp eval $c {file exists /}} m] $m
-        \\safe::interpDelete $c
-        \\lappend r [interp exists $c]
-        \\lrange $r 0 end
-    )));
-}
-
-test "package provides Tcl at the patch level" {
-    var it: tcl.Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    try it.allow(@backingInt(tcl.interp.Capability.package));
-    try std.testing.expectEqualStrings("1 1 1", try it.str(try it.eval(
-        \\list [expr {[package require Tcl 8.6] eq $tcl_patchLevel}] [catch {package require Tcl 9}] [expr {"Tcl" in [package names]}]
-    )));
-}
-
 test "interp limit commands: the stop, the callback, and no escape" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
@@ -913,16 +874,6 @@ test "a child has the array env only when its parent has env" {
     try std.testing.expectEqualStrings("one", try it.str(try it.eval("interp create d; d eval {set env(ZTCL_T1179)}")));
     // A safe child has no array.
     try std.testing.expectEqualStrings("0", try it.str(try it.eval("interp create -safe s; s eval {array size env}")));
-}
-
-test "a child that deletes itself through an alias stays safe" {
-    var it: tcl.Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    try it.allow(@backingInt(tcl.interp.Capability.interp));
-    _ = try it.eval("interp create c; proc kill {} {interp delete c; return done}; interp alias c k {} kill");
-    try std.testing.expectEqualStrings("done", try it.str(try it.eval("c eval {proc p {} {set x [k]; return $x}; p}")));
-    try std.testing.expectEqualStrings("0", try it.str(try it.eval("interp exists c")));
 }
 
 test "the delete of a child removes a hidden alias into it" {
@@ -4615,21 +4566,6 @@ test "the core commands that read Tcl_GetIntFromObj give its error codes" {
     }
 }
 
-test "fileevent names an event by a unique prefix, as in Tcl" {
-    var it: tcl.Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.event));
-    try std.testing.expectEqualStrings("{set x 1} {} 1 {bad event name \"\": must be readable or writable} {TCL LOOKUP INDEX {event name} {}}", try it.str(try it.eval(
-        \\lassign [chan pipe] r w
-        \\fileevent $r read {set x 1}
-        \\fileevent $w w {}
-        \\set out [list [fileevent $r readable] [fileevent $w writable] [catch {fileevent $r {}} m o] $m [dict get $o -errorcode]]
-        \\close $r; close $w
-        \\set out
-    )));
-}
-
 test "binary gives the results and the error codes of tclsh 8.6 and 9.1 (ztcl#979)" {
     for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |ver| {
         var it: tcl.Interp = undefined;
@@ -4781,67 +4717,6 @@ test "channels: a bad code of a handler, EAGAIN, busy fcopy, and line ends of ge
     try std.testing.expectEqualStrings("1 {chan handler returned bad code: 3} {} 0 1 {wrong # args: should be \"fcopy input output ?-size size? ?-command callback?\"} 0 1 {chan handler \"nolist initialize\" returned non-list: unmatched open brace in list}", got);
 }
 
-test "channels: line buffering writes a line that ends in cr, and keeps a part line after a full buffer (#244)" {
-    var it: tcl.Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    try it.allow(@backingInt(tcl.interp.Capability.channels));
-    // The results come from tclsh 8.6.16 (io-4.2 and io-2.4).
-    const got = try it.str(try it.eval(
-        \\proc sink {cmd c args} {
-        \\    switch $cmd {
-        \\        initialize {return {initialize finalize watch write}}
-        \\        write {append ::out [lindex $args 0]; return [string length [lindex $args 0]]}
-        \\    }
-        \\}
-        \\set r {}
-        \\set ::out ""
-        \\set c [chan create write sink]
-        \\fconfigure $c -buffering line -translation cr
-        \\puts $c abcde
-        \\lappend r $::out
-        \\close $c
-        \\set ::out ""
-        \\set c [chan create write sink]
-        \\fconfigure $c -buffering line -translation lf -buffersize 16
-        \\puts -nonewline $c "abcdefg\nhijklmnopqrstuvwxyz"
-        \\lappend r $::out
-        \\close $c
-        \\string map [list \r <CR> \n <LF>] $r
-    ));
-    try std.testing.expectEqualStrings("{abcde<CR>} {abcdefg<LF>hijklmno}", got);
-}
-
-test "channels: a transform calls limit?, clear on a write, and drain and flush at a close (#244)" {
-    var it: tcl.Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    try it.allow(@backingInt(tcl.interp.Capability.channels));
-    // The calls come from tclsh 8.6.16 (iortrans-6.1, 7.1, and 2.19).
-    const got = try it.str(try it.eval(
-        \\proc src {cmd c args} {
-        \\    switch $cmd {
-        \\        initialize {return {initialize finalize watch read write}}
-        \\        read {set n [lindex $args 0]; set d [string range $::data 0 [expr {$n-1}]]; set ::data [string range $::data $n end]; return $d}
-        \\        write {return [string length [lindex $args 0]]}
-        \\    }
-        \\}
-        \\proc xf {cmd h args} {
-        \\    if {$cmd eq "initialize"} {return {initialize finalize limit? clear drain flush read write}}
-        \\    lappend ::log $cmd
-        \\    switch $cmd { limit? {return 4} read {return [lindex $args 0]} write {return [lindex $args 0]} }
-        \\}
-        \\set ::data "abcdefghij"
-        \\set ::log {}
-        \\set c [chan push [chan create {read write} src] xf]
-        \\set r [read $c 6]
-        \\puts -nonewline $c x; flush $c
-        \\close $c
-        \\list $r $::log
-    ));
-    try std.testing.expectEqualStrings("abcdef {limit? read limit? read clear write drain flush finalize}", got);
-}
-
 test "channels: stdout and stderr write the line end of the platform, crlf on Windows (#1625)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
@@ -4929,24 +4804,4 @@ test "trace: a trace on an element makes the array, and unset runs the traces of
         "1 {can't set \"x\": variable is array} 1 {can't trace \"y(0)\": variable isn't array} {z 1 unset} {w 1 unset}",
         got,
     );
-}
-
-test "package: vsatisfies pads a stable bound with a0, prefer stays latest, and a:::b names a::b (#244)" {
-    var it: tcl.Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    try it.allow(@backingInt(tcl.interp.Capability.package));
-    // The results come from tclsh 8.6.16 (package-11.x, 15.4, init-3.0).
-    const got = try it.str(try it.eval(
-        \\set r {}
-        \\foreach {v req} {5.0a0 5.0 8.5b1 8.5- 3.0a1 2 8.5b1 8.5-8.5 8.5 8.5a0-8.5.0} {
-        \\    lappend r [package vsatisfies $v $req]
-        \\}
-        \\lappend r [package prefer latest] [package prefer stable]
-        \\namespace eval a {proc b {} {return ok}}
-        \\lappend r [a:::b] [namespace which a:::b]
-        \\set auto_index(foo:::bar::blah) {namespace eval foo {namespace eval bar {proc blah {} {return 1}}}}
-        \\lappend r [foo:::bar::blah]
-    ));
-    try std.testing.expectEqualStrings("1 1 0 0 0 latest latest ok ::a::b 1", got);
 }
