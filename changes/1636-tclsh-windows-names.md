@@ -1,0 +1,1 @@
+- **The Windows names of tclsh** (#1636). The runner acts as tclsh with the names that Tcl gives tclsh on Windows: `tclsh91` for Tcl 9.1, and `tclsh86t` and `tclsh86` for Tcl 8.6, each with `.exe`.

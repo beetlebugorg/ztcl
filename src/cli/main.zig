@@ -226,21 +226,27 @@ fn soundOutput(it: *tcl.Interp, gpa: std.mem.Allocator) void {
 
 const tclsh_allow = "file,channels,exec,clock,socket,env,package,interp,event";
 
-/// The Tcl level of a program name: 9.1 for `tclsh` and `tclsh9.1`, 8.6
-/// for `tclsh8.6`, and null for each other name. The name can have a
+/// The Tcl level of a program name: 9.1 for `tclsh`, `tclsh9.1`, and
+/// `tclsh91`, 8.6 for `tclsh8.6`, `tclsh86t`, and `tclsh86`, and null for
+/// each other name. `tclsh91`, `tclsh86t`, and `tclsh86` are the names
+/// that win/makefile.vc of Tcl gives the program. The name can have a
 /// folder before it and `.exe` after it.
 fn tclshLevel(arg0: []const u8) ?[]const u8 {
     var name = std.fs.path.basename(arg0);
     if (std.ascii.endsWithIgnoreCase(name, ".exe")) name = name[0 .. name.len - 4];
-    if (std.mem.eql(u8, name, "tclsh") or std.mem.eql(u8, name, "tclsh9.1")) return "9.1";
-    if (std.mem.eql(u8, name, "tclsh8.6")) return "8.6";
+    for ([_][]const u8{ "tclsh", "tclsh9.1", "tclsh91" }) |n| if (std.mem.eql(u8, name, n)) return "9.1";
+    for ([_][]const u8{ "tclsh8.6", "tclsh86t", "tclsh86" }) |n| if (std.mem.eql(u8, name, n)) return "8.6";
     return null;
 }
 
 test tclshLevel {
     try std.testing.expectEqualStrings("9.1", tclshLevel("tclsh").?);
     try std.testing.expectEqualStrings("9.1", tclshLevel("/usr/local/bin/tclsh9.1").?);
+    try std.testing.expectEqualStrings("9.1", tclshLevel("C:\\Tcl\\bin\\tclsh91.exe").?);
     try std.testing.expectEqualStrings("8.6", tclshLevel("C:\\bin\\tclsh8.6.EXE").?);
+    try std.testing.expectEqualStrings("8.6", tclshLevel("C:\\Tcl\\bin\\tclsh86t.exe").?);
+    try std.testing.expectEqualStrings("8.6", tclshLevel("tclsh86").?);
+    try std.testing.expect(tclshLevel("tclsh90") == null);
     try std.testing.expect(tclshLevel("ztcl") == null);
     try std.testing.expect(tclshLevel("tclsh8.5") == null);
 }
@@ -616,11 +622,16 @@ fn leave(it: *tcl.Interp, code: u8) noreturn {
 }
 
 /// The state of a program with a name of tclsh: the array `env` with the
-/// environment of the runner, which each program of `exec` gets also,
-/// and the name of the program for `info nameofexecutable`. The array is
-/// a copy: a write to it does not change the environment of a child.
+/// environment of the runner, and the name of the program for `info
+/// nameofexecutable`. Each program of `exec` gets the array `env` as it
+/// is at its start, as in tclsh (`Interp.programEnv`, ztcl#1205): a write
+/// or an unset of an element reaches the next program (ztcl#1633).
 fn tclshSetup(it: *tcl.Interp) !void {
-    if (comptime exec_ok) it.exec_host.env = code_env;
+    if (comptime exec_ok) {
+        it.host_env = code_env;
+        it.exec_host.env = code_env;
+        it.exec_env_array = true;
+    }
     it.exe_name = tclsh_exe;
     var user: []const u8 = "";
     for (code_env) |pair| {
@@ -1376,7 +1387,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     // `ztcl code ...` is `ztcl --allow CAPS --code ...`: the options of
     // the runner, then the words of src/cli/codecmd.zig.
     const code = setup == null and args.len > 1 and std.mem.eql(u8, args[1], "code");
-    // A program with the name `tclsh`, `tclsh9.1`, or `tclsh8.6` is
+    // A program with a name of tclsh (`tclshLevel`), such as `tclsh8.6`, is
     // `ztcl --tcl LEVEL --allow CAPS --net any --tclsh FILE ARG...`: the
     // Tcl level of the name, and each capability of tclsh. With no file,
     // it is the shell on a terminal, and the commands of stdin otherwise.

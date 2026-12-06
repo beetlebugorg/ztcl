@@ -151,7 +151,7 @@ puts [llength [split $s "" -grapheme]]
 
 ## Speed
 
-The tables are 23,584 bytes, in three stages, and one lookup gives each property of a code point. A text of ASCII and Latin letters (U+0000 to U+02FF) goes 16 or 32 bytes at a time with vector instructions. A string of 256 bytes or more keeps a list of the byte offset of every 64th cluster until the next garbage collection, so a loop of `string index -grapheme` on one string does not walk from the start each time. [Performance](../performance.md#text) has the numbers.
+The tables are 23,584 bytes, in three stages, and one lookup gives each property of a code point. A text of ASCII and Latin letters (U+0000 to U+02FF) goes 16 or 32 bytes at a time with vector instructions. A string of 256 bytes or more keeps a list of the byte offset of every 64th cluster until the next garbage collection, so a loop of `string index -grapheme` on one string does not walk from the start each time.
 
 Each command uses one compute unit for each 4,096 bytes of its string.
 

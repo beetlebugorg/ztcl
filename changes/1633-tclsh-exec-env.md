@@ -1,0 +1,1 @@
+- **A runner with a tclsh name gives exec the array env** (#1633). With a link named `tclsh`, `tclsh9.1`, or `tclsh8.6`, a write or an unset of an element of `env` now reaches the next program of `exec`, as in tclsh. Before, each program got the environment of the start.
