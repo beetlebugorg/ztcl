@@ -1740,6 +1740,13 @@ pub const Interp = struct {
         const unwind = c.bits & cancel_bits.unwind != 0;
         const msg: []const u8 = c.text orelse if (unwind) "eval unwound" else "eval canceled";
         if (unwind) it.cancel_unwinding = true;
+        // A deleted interpreter gives the error code of Tcl.
+        if (it.doomed) {
+            var code: std.ArrayList(u8) = .empty;
+            try code.appendSlice(it.alloc(), "TCL IDELETE ");
+            try value.appendElement(it.alloc(), &code, msg, false);
+            return it.failCode(code.items, "{s}", .{msg});
+        }
         // The error code of Tcl 8.6 has the message as its last word.
         var code: std.ArrayList(u8) = .empty;
         try code.appendSlice(it.alloc(), if (unwind) "TCL CANCEL IUNWIND " else "TCL CANCEL ICANCEL ");

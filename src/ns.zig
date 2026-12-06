@@ -471,14 +471,14 @@ fn rewriteWrongArgs(it: *Interp, inserted: []const Value, name: Value, params: [
 
 /// Appends a word of a usage as a list element, after a space when it
 /// is not the first.
-fn addWord(a: std.mem.Allocator, out: *std.ArrayList(u8), s: []const u8, first: bool) std.mem.Allocator.Error!void {
+pub fn addWord(a: std.mem.Allocator, out: *std.ArrayList(u8), s: []const u8, first: bool) std.mem.Allocator.Error!void {
     if (!first) try out.append(a, ' ');
     try value.appendElement(a, out, s, first);
 }
 
 /// True when two names of a command are one command: the same name with
 /// no leading "::", or the same last part.
-fn sameCommand(x: []const u8, y: []const u8) bool {
+pub fn sameCommand(x: []const u8, y: []const u8) bool {
     const p = std.mem.trimStart(u8, x, ":");
     const q = std.mem.trimStart(u8, y, ":");
     if (eql(p, q)) return true;
