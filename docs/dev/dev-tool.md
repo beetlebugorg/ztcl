@@ -31,6 +31,39 @@ The rest comes from the table:
 | A CI job | `./dev check run -area NAME -changed BASE` |
 | Why a file runs an area | `./dev check why src/vm.zig` |
 
+## The panel
+
+`./dev` with no arguments on a terminal opens the panel: the `ztcl top` of
+our work. It shows the checks, the tests, the builds, and the tools of the
+tree, runs them, and shows each run live. `./dev gui` shows the same panel
+in a ztk window. With no terminal, `./dev` prints the help; `./dev panel
+--once` prints one table, and `--json` the data.
+
+| Part | Description |
+|---|---|
+| Top band | The branch, the head, the areas that the branch changes since `origin/main`, and the run: a meter, the time so far, and the time left from the times of past runs. |
+| 1 Checks | A tree of the areas and their checks. Each row has the mark of its state, the last result, the time, and a trend of the times of the last runs. |
+| 2 Runs | The past runs, the newest first: when, what, the result, and the time. Enter opens a run. |
+| 3 Tools | Each command of the dev tool with its subcommands. Enter runs one, and asks for its arguments. |
+| 4 Log | The log of the row at the cursor. It follows the end of the log while the task runs. |
+
+The keys are the keys of `ztcl top` (arrows and vim keys, `/` search, `f`
+filter, `?` help, the mouse), and these:
+
+| Key | Description |
+|---|---|
+| `space` | Mark or unmark the row at the cursor. |
+| `r` | Run the marked rows, or the row at the cursor. |
+| `a` | Run each check. |
+| `c` | Run the checks of the changed areas. |
+| `F` | Run the checks that failed in the last run again. |
+| `x` | Stop the run. |
+
+The panel and the GUI do not run tasks themselves. They start `./dev check
+run` as a child, and they read the events of the run (`.dev/runs/ID/
+events.tsv`, `tools/dev/lib/events.tcl`) as they come. So a run in a
+terminal shows in the GUI too, and the log of a run stays after it.
+
 ## The layout
 
 ```

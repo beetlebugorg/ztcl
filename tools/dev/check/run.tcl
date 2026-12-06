@@ -114,20 +114,21 @@ proc dev::check::runOne {name ctx results} {
         if {$why eq ""} {set why [missing $n $ctx]}
     }
     if {$why ne ""} {
-        puts [format "skip  %-16s %s" $name $why]
+        dev::events::emit end $name [list skip 0 $why]
         return skip
     }
     set logs [dict get $ctx logs]
     set command [string map [list %L $logs %P [dict get $ctx python] %C [dict get $ctx cap] \
         %B [dict get $ctx chrome] %Z {zig-out/bin/ztcl --allow file,channels,exec --tclsh}] [dict get $c command]]
     set log [file join $logs $name.log]
+    dev::events::emit start $name $log
     set start [clock seconds]
     set state [timed $command $log [dict get $c limit]]
     set secs [expr {[clock seconds] - $start}]
     switch -- $state {
-        ok {puts [format "ok    %-16s %d s" $name $secs]}
-        timeout {puts [format "FAIL  %-16s %d s   timeout after %d s" $name $secs [dict get $c limit]]}
-        fail {puts [format "FAIL  %-16s %d s   %s" $name $secs [lastLine $log]]}
+        ok {dev::events::emit end $name [list ok $secs]}
+        timeout {dev::events::emit end $name [list fail $secs "timeout after [dict get $c limit] s"]}
+        fail {dev::events::emit end $name [list fail $secs [lastLine $log]]}
     }
     expr {$state eq "ok" ? "ok" : "fail"}
 }
