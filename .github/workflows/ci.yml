@@ -227,11 +227,12 @@ jobs:
           list="$RUNNER_TEMP/used.txt"
           IFS=';' read -ra builds <<< "$ARGS"
           # The paths of .zig-cache in a strace log, one for each line. Zig
-          # opens a manifest of h/ and a folder of o/ by its bare hash from
-          # the folder h or o, so a bare hash gives both paths.
+          # opens a file of b/, c/, h/, o/, or z/ by its bare hash from its
+          # folder, so a bare hash gives the five paths, and keep drops the
+          # paths that do not exist. h/timestamp is opened the same way.
           paths() {
             grep -oE '"[^"]*"' "$1" | tr -d '"' | sed -E 's|^.*\.zig-cache/||' \
-              | sed -nE 's|^([bchopz]/[^/]+).*|\1|p; s|^([0-9a-f]{32})(/.*)?$|h/\1\no/\1|p'
+              | sed -nE 's|^([bchopz]/[^/]+).*|\1|p; s|^([0-9a-f]{32})(/.*)?$|b/\1\nc/\1\nh/\1\no/\1\nz/\1|p; s|^timestamp$|h/timestamp|p'
           }
           # The paths of the list that exist in the full cache.
           keep() {
