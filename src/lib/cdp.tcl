@@ -23,8 +23,8 @@ package require ztcl::json
 
 namespace eval ::ztcl::cdp {
     variable count 0
-    namespace export launch page call eval navigate wait events screenshot close
-    namespace ensemble create -subcommands {launch page call eval navigate wait events screenshot close}
+    namespace export launch page call eval navigate wait events screenshot close key mouse viewport sleep waitfor
+    namespace ensemble create -subcommands {launch page call eval navigate wait events screenshot close key mouse viewport sleep waitfor}
 }
 
 # A new empty folder: file tempdir is in Tcl 9 only.
@@ -239,14 +239,118 @@ proc ::ztcl::cdp::eval {page expr} {
     return {}
 }
 
-# ztcl::cdp screenshot PAGE FILE
-# Writes a PNG of the page to FILE.
-proc ::ztcl::cdp::screenshot {page file} {
-    set r [call $page Page.captureScreenshot {{"format":"png"}}]
+# ztcl::cdp screenshot PAGE FILE ?-clip {X Y WIDTH HEIGHT}?
+# Writes a PNG of the page to FILE, or of the clip rectangle, in CSS
+# pixels of the page.
+proc ::ztcl::cdp::screenshot {page file args} {
+    set params {{"format":"png"}}
+    if {[llength $args] == 2 && [lindex $args 0] eq "-clip" && [llength [lindex $args 1]] == 4} {
+        lassign [lindex $args 1] x y w h
+        set params [ztcl::json object format {"png"} \
+            clip [ztcl::json object x $x y $y width $w height $h scale 1]]
+    } elseif {[llength $args]} {
+        return -code error -errorcode {ZTCL CDP OPTION} "bad option \"[lindex $args 0]\": must be -clip with a list of 4 numbers"
+    }
+    set r [call $page Page.captureScreenshot $params]
     set h [open $file wb]
     puts -nonewline $h [binary decode base64 [dict get $r data]]
     ::close $h
     return
+}
+
+# ztcl::cdp key PAGE TYPE KEY ?-code CODE? ?-text TEXT? ?-modifiers N? ?-vk N?
+# Sends one key event. TYPE is keyDown, keyUp, rawKeyDown, or char.
+# Modifiers are the sum of 1 (Alt), 2 (Control), 4 (Meta), and 8 (Shift).
+# The default of -vk is 13, 9, or 27 for Enter, Tab, or Escape, and the
+# upper case code of a one-character KEY.
+proc ::ztcl::cdp::key {page type key args} {
+    if {[llength $args] & 1} {return -code error -errorcode {ZTCL CDP OPTION} "missing value for option \"[lindex $args end]\""}
+    set o [dict create -code {} -text {} -modifiers 0 -vk {}]
+    foreach {k v} $args {
+        if {![dict exists $o $k]} {return -code error -errorcode {ZTCL CDP OPTION} "bad option \"$k\": must be -code, -text, -modifiers, or -vk"}
+        dict set o $k $v
+    }
+    if {$type ni {keyDown keyUp rawKeyDown char}} {return -code error -errorcode {ZTCL CDP OPTION} "bad type \"$type\": must be keyDown, keyUp, rawKeyDown, or char"}
+    set msg [list type [ztcl::json encode -schema string $type] key [ztcl::json encode -schema string $key] modifiers [dict get $o -modifiers]]
+    if {[dict get $o -code] ne ""} {lappend msg code [ztcl::json encode -schema string [dict get $o -code]]}
+    if {[dict get $o -text] ne ""} {lappend msg text [ztcl::json encode -schema string [dict get $o -text]]}
+    set vk [dict get $o -vk]
+    if {$vk eq ""} {
+        switch -- $key {
+            Enter {set vk 13}
+            Tab {set vk 9}
+            Escape {set vk 27}
+            default {if {[string length $key] == 1} {scan [string toupper $key] %c vk}}
+        }
+    }
+    if {$vk ne ""} {lappend msg windowsVirtualKeyCode $vk}
+    call $page Input.dispatchKeyEvent [ztcl::json object {*}$msg]
+    return
+}
+
+# ztcl::cdp mouse PAGE TYPE X Y ?-button NAME? ?-buttons N? ?-clickcount N?
+# Sends one mouse event. TYPE is mousePressed, mouseReleased, or
+# mouseMoved. The default button is none for a move, and left.
+proc ::ztcl::cdp::mouse {page type x y args} {
+    if {[llength $args] & 1} {return -code error -errorcode {ZTCL CDP OPTION} "missing value for option \"[lindex $args end]\""}
+    set o [dict create -button left -buttons 0 -clickcount 1]
+    if {$type eq "mouseMoved"} {dict set o -button none}
+    foreach {k v} $args {
+        if {![dict exists $o $k]} {return -code error -errorcode {ZTCL CDP OPTION} "bad option \"$k\": must be -button, -buttons, or -clickcount"}
+        dict set o $k $v
+    }
+    if {$type ni {mousePressed mouseReleased mouseMoved}} {return -code error -errorcode {ZTCL CDP OPTION} "bad type \"$type\": must be mousePressed, mouseReleased, or mouseMoved"}
+    call $page Input.dispatchMouseEvent [ztcl::json object type [ztcl::json encode -schema string $type] x $x y $y \
+        button [ztcl::json encode -schema string [dict get $o -button]] buttons [dict get $o -buttons] clickCount [dict get $o -clickcount]]
+    return
+}
+
+# ztcl::cdp viewport PAGE WIDTH HEIGHT ?-mobile BOOL? ?-scale N?
+# Sets the size of the window of the page in CSS pixels.
+proc ::ztcl::cdp::viewport {page w h args} {
+    if {[llength $args] & 1} {return -code error -errorcode {ZTCL CDP OPTION} "missing value for option \"[lindex $args end]\""}
+    set o [dict create -mobile false -scale 1]
+    foreach {k v} $args {
+        if {![dict exists $o $k]} {return -code error -errorcode {ZTCL CDP OPTION} "bad option \"$k\": must be -mobile or -scale"}
+        dict set o $k $v
+    }
+    call $page Emulation.setDeviceMetricsOverride [ztcl::json object width $w height $h \
+        deviceScaleFactor [dict get $o -scale] mobile [expr {[dict get $o -mobile] ? "true" : "false"}]]
+    return
+}
+
+# ztcl::cdp sleep MS
+# Waits MS milliseconds in the event loop, so that the events of the
+# browser come in.
+proc ::ztcl::cdp::sleep {ms} {
+    variable slept
+    set slept 0
+    after $ms [list set ::ztcl::cdp::slept 1]
+    vwait ::ztcl::cdp::slept
+    return
+}
+
+# ztcl::cdp waitfor PAGE EXPRESSION ?-timeout MS? ?-interval MS?
+# Evaluates the JavaScript EXPRESSION each INTERVAL (50 by default)
+# until its value is true. Gives 1 at that time, or 0 after TIMEOUT
+# (10000 by default). A JavaScript exception counts as false.
+proc ::ztcl::cdp::waitfor {page expr args} {
+    if {[llength $args] & 1} {return -code error -errorcode {ZTCL CDP OPTION} "missing value for option \"[lindex $args end]\""}
+    set o [dict create -timeout 10000 -interval 50]
+    foreach {k v} $args {
+        if {![dict exists $o $k]} {return -code error -errorcode {ZTCL CDP OPTION} "bad option \"$k\": must be -timeout or -interval"}
+        dict set o $k $v
+    }
+    set end [expr {[clock milliseconds] + [dict get $o -timeout]}]
+    while 1 {
+        if {[catch {eval $page $expr} v opts]} {
+            if {[dict get $opts -errorcode] ne {ZTCL CDP EXCEPTION}} {return -options $opts $v}
+        } elseif {$v ni {{} 0 false null undefined}} {
+            return 1
+        }
+        if {[clock milliseconds] >= $end} {return 0}
+        sleep [dict get $o -interval]
+    }
 }
 
 # ztcl::cdp close BROWSER

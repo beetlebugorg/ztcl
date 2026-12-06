@@ -623,10 +623,10 @@ jobs:
       - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/site.tcl site
       # Each live example of the site runs in Chrome, and the files of
       # the examples of ztcl::typeset and ztcl::pdf show in the page.
-      - run: node tools/docs-live.mjs site /usr/bin/google-chrome
+      - run: zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs-live.tcl site /usr/bin/google-chrome
       # The contrast, the names of the controls, the language, and the
       # alt texts of each page, in the light and the dark theme.
-      - run: node tools/site-a11y.mjs site /usr/bin/google-chrome
+      - run: zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/site-a11y.tcl site /usr/bin/google-chrome
         timeout-minutes: 20
       - run: ./dev check run -strict targets
 
@@ -1054,7 +1054,8 @@ jobs:
       - run: node tests/web/web-api.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm
       - run: node tests/web/web-groups.mjs zig-out/lib/ztcl-host.wasm
       # The demo pages of the Web APIs in Chromium, with fake devices.
-      - run: node tools/web-demos.mjs /usr/bin/google-chrome
+      - run: zig build
+      - run: zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/web-demos.tcl /usr/bin/google-chrome
       # The threads in Node.js and in Chromium, with and without
       # cross-origin isolation. The browser test uses the Chrome of the
       # runner.

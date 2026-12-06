@@ -79,11 +79,11 @@ check modmap core {
 }
 
 # ztcl::cdp drives a headless Chrome or Chromium: a page, JavaScript, the
-# events of the console, a screenshot, and a close (tests/cdp-smoke.tcl).
+# events of the console, a screenshot, the input events, the window size, the waits, and a close (tests/cdp-smoke.tcl).
 check cdp core -needs chrome -limit 120 {
     set r [prog [runner] --allow file,channels,socket,package,clock,event,exec --tclsh tests/cdp-smoke.tcl [tmp cdp] [chrome]]
     want status [dict get $r code] 0
-    set want {{eval Hi hello} {promise 42} {exception 1 ZTCL CDP EXCEPTION} {console 1} {png 1} {protocol 1 ZTCL CDP ERROR} done}
+    set want {{eval Hi hello} {promise 42} {exception 1 ZTCL CDP EXCEPTION} {console 1} {png 1} {key ab} {mouse 1} {viewport 321x222} {clip 1} {waitfor 1 0 0} {protocol 1 ZTCL CDP ERROR} done}
     foreach line [split [string trim [dict get $r out]] \n] w $want {
         want $line $line $w
     }

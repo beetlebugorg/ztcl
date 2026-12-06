@@ -27,7 +27,12 @@ ztcl::cdp navigate PAGE URL
 ztcl::cdp eval PAGE EXPRESSION
 ztcl::cdp wait TARGET EVENT ?-timeout MS?
 ztcl::cdp events TARGET ?PATTERN?
-ztcl::cdp screenshot PAGE FILE
+ztcl::cdp screenshot PAGE FILE ?-clip RECT?
+ztcl::cdp key PAGE TYPE KEY ?-code CODE? ?-text TEXT? ?-modifiers N? ?-vk N?
+ztcl::cdp mouse PAGE TYPE X Y ?-button NAME? ?-buttons N? ?-clickcount N?
+ztcl::cdp viewport PAGE WIDTH HEIGHT ?-mobile BOOL? ?-scale N?
+ztcl::cdp sleep MS
+ztcl::cdp waitfor PAGE EXPRESSION ?-timeout MS? ?-interval MS?
 ztcl::cdp close BROWSER
 ```
 
@@ -50,6 +55,12 @@ ztcl::cdp call $p Emulation.setDeviceMetricsOverride {{"width":400,"height":300,
 Each event goes to the queue of its session. `wait` removes the first event of a name, and waits for it if it has not come. `events` removes each event whose name matches a glob pattern. `navigate` clears the old load events, sends `Page.navigate`, and waits for `Page.loadEventFired`. `page` turns on the events of the domains `Page` and `Runtime`.
 
 `eval` runs `Runtime.evaluate` with `awaitPromise` and `returnByValue`. An exception in the page is an error with the code `ZTCL CDP EXCEPTION`.
+
+## Input, size, and waits
+
+`key` and `mouse` send one input event each, as `Input.dispatchKeyEvent` and `Input.dispatchMouseEvent`. A key press is a `keyDown` and a `keyUp`. `viewport` sets the size of the window, with `-mobile true` for a phone. `screenshot -clip {X Y WIDTH HEIGHT}` writes one part of the page.
+
+`sleep` waits in the event loop, so that events come in. `waitfor` runs a JavaScript expression until it is true, and gives 1, or 0 after the timeout. A JavaScript exception in the expression counts as false.
 
 ## Close
 

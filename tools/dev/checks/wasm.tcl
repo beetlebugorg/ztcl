@@ -48,7 +48,7 @@ foreach {name limit about command} {
 # APIs, with a picture of each page.
 check web-demos wasm -uses wasm-build -needs chrome {
     zig build wasm-host
-    sh -cases DEV_SHOTS=[tmp shots] node tools/web-demos.mjs [shellQuote [chrome]]
+    sh -cases DEV_SHOTS=[tmp shots] [shellQuote [runner]] --allow file,channels,socket,package,clock,event,exec --tclsh tools/web-demos.tcl [shellQuote [chrome]]
 }
 
 # The threads of the wasm library in a browser.

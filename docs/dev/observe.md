@@ -194,7 +194,7 @@ The browser cannot give some data. A field with no source in the browser shows t
 | JIT | The build has no native JIT. The panel shows the interpreter and the compiled point procs of the wasm library. |
 | Frame stages of ztk | The same as native, and the time of the draw of the renderer of the page. |
 
-Acceptance of the browser build, with tests in a headless Chromium (as `tools/site-shell.mjs` of ztcl):
+Acceptance of the browser build, with tests in a headless Chromium (as `tools/site-shell.tcl` of ztcl):
 
 1. Each screen of the mock-up and each designed state of section 9 has a picture of the browser build in light and dark. A check compares each one with the native picture of the same state, with a tolerance for the text.
 2. The flows F1 to F6 pass with the same `ztk::inject` scripts as native. F5 uses a request of `web::fetch`.
