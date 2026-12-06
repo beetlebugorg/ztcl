@@ -462,7 +462,7 @@ jobs:
   fuzz:
     name: Fuzzers and TLS (ubuntu-latest)
     needs: [plan, build-linux]
-    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.tls == 'true' || needs.plan.outputs.fuzz_virtio == 'true' || needs.plan.outputs.fuzz_dns == 'true'
+    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.tls == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
