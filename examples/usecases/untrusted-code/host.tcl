@@ -6,7 +6,7 @@
 #! The table `plugins` gives the capabilities and the compute limit of
 #! each plugin. The thread gets only these capabilities, and never
 #! `thread`, so it cannot send a script back to the host. The memory
-#! limit of each thread is --thread-mem of the runner. The meter of each
+#! limit of each thread is --thread-mem of the `ztcl` program. The meter of each
 #! run counts its compute units.
 #!
 #! A plugin defines `run TEXT`. The host loads the plugin with one

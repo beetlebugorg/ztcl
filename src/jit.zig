@@ -113,7 +113,7 @@ pub const Options = struct {
     fail_from: u32 = 1,
     /// Gets the bytes of each new function, for a test of the code, with
     /// its `Code` for tier 1 and null for tier 2. The library does no file
-    /// I/O: the runner writes the files.
+    /// I/O: the `ztcl` program writes the files.
     on_code: ?*const fn (ctx: ?*anyopaque, code: ?*const vm.Code, bytes: []const u8) void = null,
     on_code_ctx: ?*anyopaque = null,
 };

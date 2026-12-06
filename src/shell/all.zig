@@ -1,4 +1,4 @@
-//! The tests of the interactive shell of the runner. `zig build test`
+//! The tests of the interactive shell of the `ztcl` program. `zig build test`
 //! runs them with the tests of the interpreter.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause

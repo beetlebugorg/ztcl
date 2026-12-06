@@ -204,7 +204,7 @@ proc cext::runIn {dir prog in out args} {
     set old [pwd]
     cd $dir
     set code 0
-    # The runner looks for a relative program name in the folder that it
+    # The `ztcl` program looks for a relative program name in the folder that it
     # started in, so the proc gives a full path.
     if {[string match ./* $prog]} {set prog [file join $dir $prog]}
     if {[catch {exec $prog {*}$args < $in >& $out} - opts]} {

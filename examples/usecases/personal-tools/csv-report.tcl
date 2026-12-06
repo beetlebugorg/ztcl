@@ -8,7 +8,7 @@
 #!       one file; with --tclsh the scripts must be below DIR
 #!
 #! With a root folder, `source` reads below the root only, so the first
-#! form gives csvlib.tcl to the runner as a script of its own. The
+#! form gives csvlib.tcl to the `ztcl` program as a script of its own. The
 #! scripts of one command line share one interpreter.
 #!
 #! The tool reads and writes only below DIR. It has no network, no clock,
@@ -46,7 +46,7 @@ if {[info exists argv]} {
     if {[set i [lsearch $argv -json]] >= 0} { set json [lindex $argv $i+1] }
     run_one [lindex $argv 0] $json
 } else {
-    # No argv: the runner ran the script without --tclsh. Each CSV at the
+    # No argv: the `ztcl` program ran the script without --tclsh. Each CSV at the
     # top of the root folder gets its report.
     foreach in [lsort [glob -nocomplain -types f /*.csv]] {
         puts "== [file tail $in]"

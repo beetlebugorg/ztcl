@@ -2,7 +2,7 @@
 
 ztcl follows Tcl 9.1 by default, and it can follow Tcl 8.6. An interpreter follows one release. The commands that differ between the releases read the release of the interpreter.
 
-The default is 9.1 for the `ztcl` runner, the programs of `ztcl build`, the WebAssembly builds, and the hosts of `ztcl::wasm package`. libztcl, the drop-in `libtcl8.6`, stays at 8.6: a C program built for the API of 8.6, such as NaviServer or Python `_tkinter`, gets an interpreter of 8.6 from `Tcl_CreateInterp`.
+The default is 9.1 for the `ztcl` program, the programs of `ztcl build`, the WebAssembly builds, and the hosts of `ztcl::wasm package`. libztcl, the drop-in `libtcl8.6`, stays at 8.6: a C program built for the API of 8.6, such as NaviServer or Python `_tkinter`, gets an interpreter of 8.6 from `Tcl_CreateInterp`.
 
 ## Run 8.6 code
 
@@ -10,7 +10,7 @@ Much published Tcl code targets 8.6: tcllib, tklib, and the packages with C modu
 
 | Where | How |
 |---|---|
-| The runner | `ztcl --tcl 8.6 script.tcl` |
+| The `ztcl` program | `ztcl --tcl 8.6 script.tcl` |
 | The environment | `ZTCL_TCL=8.6 ztcl script.tcl`. `--tcl` wins over it. |
 | A program of `ztcl build` | `ztcl build --tcl 8.6 -o app script.tcl`, also with `--wasm` and `--strip` |
 | Zig | `try it.setTclVersion(.v8_6);` before the first script. `Interp.init` gives 8.6. |

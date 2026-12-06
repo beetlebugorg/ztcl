@@ -16,7 +16,7 @@ Tier 1 on `riscv64-linux`, with the templates of `src/jit/tier1_x64.zig` and `sr
 
 ## Acceptance
 
-Under `qemu-riscv64` (user mode), with the runner built for `riscv64-linux-musl`:
+Under `qemu-riscv64` (user mode), with the `ztcl` program built for `riscv64-linux-musl`:
 
 - `zig build test -Dtarget=riscv64-linux-musl` with the test runner under qemu.
 - `tools/jit/jit-diff.tcl -r <runner under qemu>`: 0 differ.

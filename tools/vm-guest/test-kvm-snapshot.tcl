@@ -57,8 +57,8 @@ proc stats {l} {
     return "best [lindex $l 0] median [lindex $l [expr {[llength $l] / 2}]] ms"
 }
 set restore {}; set first {}; set ready {}
-# The wait before each restore lets the runner prepare a spare machine
-# (the pool of the runner has one), as a pool of a server does between
+# The wait before each restore lets the `ztcl` program prepare a spare machine
+# (the pool of the `ztcl` program has one), as a pool of a server does between
 # requests.
 for {set i 0} {$i < 10} {incr i} {
     after 100

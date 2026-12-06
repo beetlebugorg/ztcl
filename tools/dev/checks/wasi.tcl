@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# The checks of the area wasi: the runner as a WASI program and as a
+# The checks of the area wasi: the `ztcl` program as a WASI program and as a
 # component, the WIT files, the bindings that witgen makes, and the device
 # examples in Rust (docs/dev/dev-tool.md).
 
 namespace eval dev::check {
 
-# The runner builds for wasm32-wasi.
+# The `ztcl` program builds for wasm32-wasi.
 check wasi wasi {
     # zig-out/bin/ztcl.wasm: the smoke tests read it there, and it
-    # replaces no file of the native runner.
+    # replaces no file of the native `ztcl` program.
     zig build -Dtarget=wasm32-wasi
     metric size [expr {[file size zig-out/bin/ztcl.wasm] / 1024}] KiB
 }
@@ -52,7 +52,7 @@ check wasi-p3 wasi -needs {wasmtime wasm-tools} {
     }
 }
 
-# The runner as a WASI component: valid, and it runs scripts in wasmtime.
+# The `ztcl` program as a WASI component: valid, and it runs scripts in wasmtime.
 check wasi-component wasi -needs {wasm-tools wasmtime} {
     zig build wasi-component
     sh wasm-tools validate --features component-model,cm-async zig-out/bin/ztcl.component.wasm

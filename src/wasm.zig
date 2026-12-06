@@ -556,7 +556,7 @@ export fn ztcl_output_clear(h: *Handle) void {
     if (web_threads == .none) h.out.clearRetainingCapacity() else h.taken.clearRetainingCapacity();
 }
 
-// The shell of the runner on a terminal of `ztcl::vt`, in
+// The shell of the `ztcl` program on a terminal of `ztcl::vt`, in
 // ztcl-shell.wasm. See src/wasm_shell.zig.
 comptime {
     if (web_threads == .none and build_options.mod_vt and build_options.shell) _ = @import("wasm_shell.zig");

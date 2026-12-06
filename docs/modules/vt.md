@@ -291,7 +291,7 @@ puts [list [catch {ztcl::vt size vt9} m o] $m [dict get $o -errorcode]]
 
 ## Platforms
 
-- The module is in each build with the `std` preset: the runner and the library on Linux, macOS, and Windows, x86-64 and arm64, `ztcl.wasm`, `ztcl-async.wasm`, and `wasm32-wasi`. `-Dmod-vt=false` leaves it out.
+- The module is in each build with the `std` preset: the `ztcl` program and the library on Linux, macOS, and Windows, x86-64 and arm64, `ztcl.wasm`, `ztcl-async.wasm`, and `wasm32-wasi`. `-Dmod-vt=false` leaves it out.
 - The WebAssembly build with shared threads (`ztcl-threads.wasm`) has no `ztcl::vt`, since libghostty-vt uses the allocator of a single-threaded WebAssembly memory.
 - The build compiles libghostty-vt with `-Dsimd=false`, so it has no libc and no C++ code, and the Kitty graphics protocol is off.
 

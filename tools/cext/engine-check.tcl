@@ -51,7 +51,7 @@ foreach n [cext::names $argv] {
     cext::runTo $out/$n.want $cext::tclsh $out/$n.tcl
     cext::darwinFix $out/$n.want
     cext::write $out/$n.ztcl "package require ztcl::wasm\n$loadProc\n[run::read $out/$n.tcl]"
-    # The tclsh of the comparison is Tcl 8.6, and the runner follows 9.1
+    # The tclsh of the comparison is Tcl 8.6, and the `ztcl` program follows 9.1
     # by default.
     cext::runTo $out/$n.got $ztcl --tcl 8.6 --allow file,channels,event $out/$n.ztcl
     if {[cext::compare $n $out 40]} {set fail 1}

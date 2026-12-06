@@ -1,4 +1,4 @@
-//! The runner of the WebAssembly spec tests for the engine.
+//! The `ztcl` program of the WebAssembly spec tests for the engine.
 //!
 //! `wasm-tools json-from-wast` turns each `.wast` file of the spec tests
 //! into a JSON file of commands and the `.wasm` files of its modules.

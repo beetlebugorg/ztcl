@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# Counts the user instructions of the runner on `puts hi` and on each
+# Counts the user instructions of the `ztcl` program on `puts hi` and on each
 # script of bench/, and compares the counts with a baseline or the gates.
 #
 #   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/bench/jit-perf.tcl --record
@@ -14,7 +14,7 @@
 #                                         bench/jit-gates2.tsv
 #   ... tools/bench/jit-perf.tcl --show [flags] prints the counts with the flags
 #
-# `-r runner` sets the runner. The default is zig-out/bin/ztcl. `-l N`
+# `-r runner` sets the `ztcl` program. The default is zig-out/bin/ztcl. `-l N`
 # sets the limit of `--check off` in tenths of a percent (default 10).
 # The limit of `puts hi` is 5000 instructions above the baseline.
 # Each count is `perf stat -x, -e instructions:u` of the whole process.

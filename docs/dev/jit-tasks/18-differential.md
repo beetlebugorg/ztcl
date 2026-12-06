@@ -11,7 +11,7 @@ The proof that the JIT and the interpreter agree, as a tool that each later task
 
 ## `tools/jit/jit-diff.tcl`
 
-For each script of `tests/jit/`, `tests/mem/`, and `bench/`, the tool runs the runner in these modes with `--report --gc off` and compares stdout, stderr without the `jit` line, the exit code, and the `steps` and `mem` fields:
+For each script of `tests/jit/`, `tests/mem/`, and `bench/`, the tool runs the `ztcl` program in these modes with `--report --gc off` and compares stdout, stderr without the `jit` line, the exit code, and the `steps` and `mem` fields:
 
 1. no flag (the reference)
 2. `--jit --jit-threshold 0`
@@ -38,4 +38,4 @@ A test measures the native stack: a proc that calls itself 500 levels deep repor
 
 ## Must not change
 
-Each count. The default of the JIT: off in the library, off in the runner.
+Each count. The default of the JIT: off in the library, off in the `ztcl` program.

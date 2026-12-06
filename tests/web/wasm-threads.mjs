@@ -38,7 +38,7 @@ const skip = new Set(["lib.tcl", "chan.tcl", "collect.tcl", "meter.tcl", "agent.
 const webDir = path.join(root, "tests/web");
 
 // The limits and capabilities of the line `# thread-tests-flags:`, as
-// tools/suite/thread-tests.tcl gives them to the runner.
+// tools/suite/thread-tests.tcl gives them to the `ztcl` program.
 function plan(file) {
   const text = fs.readFileSync(path.join(testDir, file), "utf8");
   const flags = (text.match(/^# thread-tests-flags: (.*)$/m)?.[1] ?? "").split(/\s+/).filter(Boolean);

@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# Checks the security rules of the JIT that need the runner.
+# Checks the security rules of the JIT that need the `ztcl` program.
 #
 #   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/jit-scan.tcl [-r runner]
 #
 # 1. No script constant in code. A script uses the integers 0x13371337
-#    and 0x0BADC0DE in `expr`, `incr`, `set`, and compares. The runner
+#    and 0x0BADC0DE in `expr`, `incr`, `set`, and compares. The `ztcl` program
 #    compiles each proc with `--jit-dump`. No dump file has the four
 #    bytes of either number, in either byte order. A second run adds
 #    tier 2, and at least one loop must compile to tier 2.
@@ -44,7 +44,7 @@ set suite [file join [file dirname $runner] ztcl-suite]
 set bad 0
 set limit [expr {16 << 20}]
 
-# Runs a script with the runner. It gives a list of the stdout, the exit
+# Runs a script with the `ztcl` program. It gives a list of the stdout, the exit
 # status, and a dict of the fields of the `jit` line of the standard error.
 proc runScript {flags script} {
     set f [open $::work/s.tcl w]

@@ -127,7 +127,7 @@ pub const Script = struct {
         part,
         /// A command substitution in an expression.
         expr,
-        /// The text of a file of `source` or of the runner.
+        /// The text of a file of `source` or of the `ztcl` program.
         file,
     };
 

@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Makes iso.cpio, the initramfs of the guest of `thread::create -isolation
-# vm` (ztcl#468): the ztcl runner as /sbin/ztcl, the first process of the
+# vm` (ztcl#468): the `ztcl` program as /sbin/ztcl, the first process of the
 # guest, and an empty /dev.
 #
 #   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/vm-guest/pack-iso.tcl
 #
-# RUNNER is a static ztcl runner for the guest (default zig-out/bin/ztcl
-# of an x86-64 Linux build), and OUT the folder of iso.cpio. The runner
+# RUNNER is a static `ztcl` program for the guest (default zig-out/bin/ztcl
+# of an x86-64 Linux build), and OUT the folder of iso.cpio. The `ztcl` program
 # of the host then gets the guest with
 #   ZTCL_VM_ISO_KERNEL=bzImage ZTCL_VM_ISO_INITRD=OUT/iso.cpio
 

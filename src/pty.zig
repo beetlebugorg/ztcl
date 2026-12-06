@@ -252,11 +252,11 @@ fn spawn(it: *Interp, argv: []const Value) Error!Value {
     return .{ .str = c.name };
 }
 
-/// The mode of the terminal of the runner before `tty raw`.
+/// The mode of the terminal of the `ztcl` program before `tty raw`.
 var tty_saved: ?std.posix.termios = null;
 
 /// `ztcl::pty tty raw|restore|size`: the terminal on the standard
-/// input and output of the runner.
+/// input and output of the `ztcl` program.
 fn tty(it: *Interp, argv: []const Value) Error!Value {
     if (argv.len != 3) return it.wrongArgs("ztcl::pty tty raw|restore|size");
     const sub = try it.str(argv[2]);

@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# The checks of the area core: the runner, its unit tests, its command
+# The checks of the area core: the `ztcl` program, its unit tests, its command
 # line, and the parts of src/ with their own tests (docs/dev/dev-tool.md).
 #
 #   check NAME AREA ?-needs WORDS? ?-uses CHECKS? ?-limit SECS? BODY
 #
 # A body is Tcl with the procs of tools/dev/check/api.tcl. The CLI checks
-# of the runner are in core-cli.tcl, and the fuzzers and the protocol
+# of the `ztcl` program are in core-cli.tcl, and the fuzzers and the protocol
 # checks in core-fuzz.tcl.
 
 namespace eval dev::check {
 
-# The Debug runner builds. Its size is a metric.
+# The Debug `ztcl` program builds. Its size is a metric.
 check build core {
     set exe [runner]
     metric size [expr {[file size $exe] / 1024}] KiB
@@ -22,12 +22,12 @@ check fmt core -limit 600 {
     zig fmt --check build.zig src
 }
 
-# The unit tests of the runner.
+# The unit tests of the `ztcl` program.
 check unit core {
     zigTests [zig build test --summary all]
 }
 
-# The cases of ztcl::template, in the runner and in tclsh 8.6 when the
+# The cases of ztcl::template, in the `ztcl` program and in tclsh 8.6 when the
 # host has one: with render, compile, and build, and in a standalone
 # file of build with no ztcl::template.
 check template core {
@@ -132,7 +132,7 @@ check script core {
     want "the order of the output" [dict get [prog sh -c "echo first; '$z' '$h'; echo last"] out] "first\nhello\nlast"
 }
 
-# The runner with the JIT is not much slower than with no JIT in a
+# The `ztcl` program with the JIT is not much slower than with no JIT in a
 # Debug build: a build in Debug must stay usable.
 check debug-jit-speed core {
     set z [runner]

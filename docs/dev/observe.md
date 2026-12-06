@@ -10,7 +10,7 @@ Non-goals: a profiler UI for programs in other languages, remote monitoring of a
 
 ## 2. User view
 
-The service is off by default. Three ways turn it on, for the runner only:
+The service is off by default. Three ways turn it on, for the `ztcl` program only:
 
 - The flag `ztcl --observe[=SOCKET] app.tcl` or `ztk --observe app.tcl`.
 - The environment variable `ZTCL_OBSERVE=1` or `ZTCL_OBSERVE=SOCKET`.

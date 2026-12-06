@@ -103,7 +103,7 @@ pub const passes_fds = builtin.os.tag == .macos or builtin.os.tag == .linux;
 
 /// The control message of `sendmsg` and `recvmsg`. macOS has 32-bit
 /// lengths and a 12-byte header. Linux has `size_t` lengths and a
-/// 16-byte header, and the ztcl runner calls the system calls with no C
+/// 16-byte header, and the `ztcl` program calls the system calls with no C
 /// library.
 const Cm = if (builtin.os.tag == .linux) Lnx else Mac;
 

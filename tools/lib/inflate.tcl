@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Inflate (RFC 1951) in Tcl, for the tools that read a gzip or zlib stream
-# in a runner with no zlib command: ztcl has none. Load it with `source`.
+# in a `ztcl` program with no zlib command: ztcl has none. Load it with `source`.
 # It runs in ztcl and in tclsh 8.6. It is slow (about 1 MB of output in a
 # second), and made for the small files of the tools.
 #

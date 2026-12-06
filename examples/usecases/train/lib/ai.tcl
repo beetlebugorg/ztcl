@@ -1,6 +1,6 @@
 # Loads the AI package: the tensor value, the graph DSL, and the training DSL.
-# Use: source lib/ai.tcl. The runner needs --allow file,channels to read the
-# files. With no capability, give the three files to the runner before
+# Use: source lib/ai.tcl. The `ztcl` program needs --allow file,channels to read the
+# files. With no capability, give the three files to the `ztcl` program before
 # the script: ztcl lib/tensor.tcl lib/graph.tcl lib/train.tcl SCRIPT.
 # SPDX-License-Identifier: BSD-2-Clause
 

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Counts the user instructions, in millions, of ztcl with no JIT, of
-# ztcl with both JIT tiers (the default of the runner), and of tclsh.
+# ztcl with both JIT tiers (the default of the `ztcl` program), and of tclsh.
 #
 #   ztcl --allow file,channels,exec --tclsh count.tcl ?options? FILE.tcl
 #   ztcl --allow file,channels,exec --tclsh count.tcl ?options? -p PROC

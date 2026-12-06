@@ -365,7 +365,7 @@ command ztcl::tensor {
         description {
             Gives X (n by m) times the transpose of W (k by m), of one dtype. W has one row for each output, the layout of the weight matrices of most model files, so the product needs no transposed copy of W. Each output element adds its m products in rising order, with a multiply and then an add, so the result has the bits of `matmul X [transpose W]` in each build.
 
-            The command splits the output columns between at most the count of threads that the embedder sets (`--tensor-threads` of the runner). Each element is computed on one thread in the same order, so the bits and the compute units do not depend on the count of threads. The cost is n * m * k operations, as for `matmul`.
+            The command splits the output columns between at most the count of threads that the embedder sets (`--tensor-threads` of the `ztcl` program). Each element is computed on one thread in the same order, so the bits and the compute units do not depend on the count of threads. The cost is n * m * k operations, as for `matmul`.
         }
         returns {A tensor of n by k.}
         example {ztcl::tensor linear [ztcl::tensor of {{1 1}}] [ztcl::tensor of {{1 2} {3 4} {5 6}}]} {tensor f32 {1 3} {3.0 7.0 11.0}}

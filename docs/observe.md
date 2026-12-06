@@ -202,4 +202,4 @@ A node has the fields `id`, `kind`, `name`, `parent` (the id of the parent inter
 ## See also
 
 - [Debugging](debugging.md): probes, `ztcl debug`, record and replay, and a debugger for an editor.
-- [The `ztcl` program](cli.md): each flag of the runner.
+- [The `ztcl` program](cli.md): each flag of the `ztcl` program.

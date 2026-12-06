@@ -23,12 +23,12 @@ ztcl build --wasm -o app.wasm main.tcl          # the form of today
 | `--embed PATH` | Adds a file, or each file below a folder, under the mount `//zipfs:/app/`. The option can repeat. |
 | `--runtime FILE` | The runtime binary to use in place of the one that ships with ztcl. |
 | `--allow LIST` | The capabilities of the program, with the names of `ztcl --allow`. The default is `embedded`: the program reads its own files and has no access to the host. |
-| `--root PATH` | Puts `file` and channels in the jail at run time, with `PATH` as the root folder. Without it, a program with `file` is in host mode (#122), as the `ztcl` runner is. |
+| `--root PATH` | Puts `file` and channels in the jail at run time, with `PATH` as the root folder. Without it, a program with `file` is in host mode (#122), as the `ztcl` program is. |
 | `--jit` | Turns on the JIT in the program, on a target with a JIT. |
 | `--compress` | Stores each file with deflate. The default is stored entries, which the runtime reads with no copy. |
 | `--wasm` | The form of today (`src/cli/buildcmd.zig`), with no change. |
 
-The scripts run in order, as `ztcl a.tcl b.tcl` does. Each script is also a file under the mount, so `source [file join [file dirname [info script]] util.tcl]` works. The words after the program name go to `$argv`. The binary reads no option of the runner, so a program has all of its words.
+The scripts run in order, as `ztcl a.tcl b.tcl` does. Each script is also a file under the mount, so `source [file join [file dirname [info script]] util.tcl]` works. The words after the program name go to `$argv`. The binary reads no option of the `ztcl` program, so a program has all of its words.
 
 ## The binary layout
 
@@ -40,7 +40,7 @@ The output is a copy of the runtime binary with one more part: a zip archive, th
 | PE (Windows) | At the end of the file, as an overlay. A later Authenticode signature covers it. |
 | Mach-O (macOS) | At the end of `__LINKEDIT`, before a new code signature. The command moves the old signature out, makes `__LINKEDIT` larger by the payload, and writes a new ad hoc signature (see "Signing"). |
 
-At start the runtime reads the slot. With a zero length it is the plain `ztcl` runner. With a length it opens its own file (`std.process.executablePath`), maps the payload read-only, and mounts it. The runner with a payload is the program, so the `ztcl` binary of each target is also its runtime binary.
+At start the runtime reads the slot. With a zero length it is the plain `ztcl` program. With a length it opens its own file (`std.process.executablePath`), maps the payload read-only, and mounts it. The `ztcl` program with a payload is the program, so the `ztcl` binary of each target is also its runtime binary.
 
 The zip has one entry the build makes, `.ztcl/manifest`, with one line for each setting:
 
@@ -70,7 +70,7 @@ The table gets each path first. The jail of `fsroot.zig`, or the host in host mo
 
 ### The jail and host mode
 
-The `file` capability has two modes: the jail of `fsroot.zig` (a root folder seen as `/`) and host mode of #122 (real host paths, as in tclsh). Embedders get the jail by default. The `ztcl` runner and a binary of `ztcl build` are programs, so they get host mode by default, and `--root` turns the jail on. The embedded mounts of a binary are visible in both modes. The mount table is outside both modes. The lookup runs on the path of the script before the jail or the host gets it, so a mount is at the same path in either mode. A mount prefix of the form `//zipfs:/...` is not a valid path in the jail or on a host, so a mount never hides a real file. In host mode a program can also mount a zip at a host folder path, such as `zipfs mount data.zip /opt/app/data`, and the files of the mount then hide the real files below that path for that interpreter. The mount table does not depend on the code of `fsroot*.zig`, so host mode and the VFS can merge in either order.
+The `file` capability has two modes: the jail of `fsroot.zig` (a root folder seen as `/`) and host mode of #122 (real host paths, as in tclsh). Embedders get the jail by default. The `ztcl` program and a binary of `ztcl build` are programs, so they get host mode by default, and `--root` turns the jail on. The embedded mounts of a binary are visible in both modes. The mount table is outside both modes. The lookup runs on the path of the script before the jail or the host gets it, so a mount is at the same path in either mode. A mount prefix of the form `//zipfs:/...` is not a valid path in the jail or on a host, so a mount never hides a real file. In host mode a program can also mount a zip at a host folder path, such as `zipfs mount data.zip /opt/app/data`, and the files of the mount then hide the real files below that path for that interpreter. The mount table does not depend on the code of `fsroot*.zig`, so host mode and the VFS can merge in either order.
 
 The `zipfs` command follows Tcl 9: `zipfs mount ?zipfile? ?mountpoint?`, `zipfs unmount mountpoint`, `zipfs list ?pattern?`, `zipfs info file`, `zipfs exists file`, and `zipfs root`. A mount of a zip file at run time reads the file through the jail, so the archive is a file inside the root. `zipfs mkzip`, scripted mounts, and overlays on a real folder are later steps of #40.
 
@@ -93,7 +93,7 @@ The release archive of ztcl gets a folder `lib/ztcl/runtime/` with one runtime b
 3. `../lib/ztcl/runtime/T/` next to the folder of the program.
 4. For the host target only: the program itself.
 
-A source checkout makes the runtimes with `zig build runtimes` (a new step), which cross-compiles the runner for each target into `zig-out/lib/ztcl/runtime/`. A missing runtime is an error that names the path and the `zig build` command. A Zig backend that compiles the program at build time comes with the AOT phase of #40, when the build makes machine code.
+A source checkout makes the runtimes with `zig build runtimes` (a new step), which cross-compiles the `ztcl` program for each target into `zig-out/lib/ztcl/runtime/`. A missing runtime is an error that names the path and the `zig build` command. A Zig backend that compiles the program at build time comes with the AOT phase of #40, when the build makes machine code.
 
 The patch reads only the file formats, so the output depends only on the runtime binary and the input. CI builds each target on Linux, compares the hash of a build on macOS with it, runs the Linux x86-64 output, runs the Linux arm64 output under qemu where the runner has it, and runs the macOS and Windows output on those runners.
 

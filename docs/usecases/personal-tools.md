@@ -29,7 +29,7 @@ proc sort_all {} {
 }
 
 sort_all
-# The default runner has no exit command: return ends the script.
+# The default `ztcl` program has no exit command: return ends the script.
 if {[info commands vwait] eq ""} { return }
 
 set w [ztcl::watch add /]
@@ -68,7 +68,7 @@ ztcl --root sample --allow file,channels csvlib.tcl csv-report.tcl
 ztk csv-window.tcl
 ```
 
-A script can also name what it needs in its first lines, so it runs as a program with no flags: the runner shows the request on the terminal before the script runs, and stores an answer of "always" for that text of the file ([Limits](../limits.md#a-script-names-its-capabilities)).
+A script can also name what it needs in its first lines, so it runs as a program with no flags: the `ztcl` program shows the request on the terminal before the script runs, and stores an answer of "always" for that text of the file ([Limits](../limits.md#a-script-names-its-capabilities)).
 
 ```tcl
 #!/usr/bin/env ztcl

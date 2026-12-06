@@ -85,7 +85,7 @@ The module takes the terminal on its first frame: raw mode, the alternate screen
 
 ## 7. Sandbox
 
-- The capability `tui` turns the module on. It is off by default and only an embedder turns it on (rule 3): the module reads the keys and writes the terminal of the process. The runner has `--allow tui`, and `ztcl top` turns it on for its own panel. A child interp has it only when its parent has it. The event loop needs the capability `event`.
+- The capability `tui` turns the module on. It is off by default and only an embedder turns it on (rule 3): the module reads the keys and writes the terminal of the process. The `ztcl` program has `--allow tui`, and `ztcl top` turns it on for its own panel. A child interp has it only when its parent has it. The event loop needs the capability `event`.
 - With no terminal (no TTY, or a library embed), `package require ztcl::tui` works, and the first frame goes to the test backend of section 8 until the embedder gives an output: an embedder can draw into its own grid of cells.
 - Limits (rule 5): the grid is at most 1,000 by 1,000 cells; the widgets, their text, and the grid count as memory of the interpreter; a frame costs compute units for each cell that changed; a script that never enters the event loop draws nothing. A frame never blocks on a slow terminal for longer than its write: the module drops frames, not input.
 - Determinism (rule 4): with the test backend, the output depends only on the script and on the keys of `tui::send`.
@@ -109,7 +109,7 @@ The test backend has no terminal. `tui::send {Down Down Return}` feeds keys and 
 | 0 | The observe panel of `ztcl top` in Zig on `src/tui/` (PR (c)): the grid, the diff, the depths, ASCII, SVG, the term fixes for Windows | The panel runs on a PTY in the tests, and its pictures are in docs/observe.md |
 | 1 | `ztcl::tui` core: capability, terminal take and give back, test backend, `frame`, `labelframe`, `label`, `button`, `entry`, `listbox`, `scrollbar`, `pack`, `grid`, `bind`, `focus`, `event`, `tk windowingsystem`, `tui::install` | The scripts of the page run under the test backend and on a PTY; pictures in light and dark |
 | 2 | The rest of section 3, `flex` with the shared solver, the mouse, `tui::theme auto` | A script of the common subset runs under ztk and under `ztcl::tui`, with a test that runs both |
-| 3 | `ztcl top` in Tcl on `ztcl::tui`, built into the runner | The pictures of docs/observe.md stay the same |
+| 3 | `ztcl top` in Tcl on `ztcl::tui`, built into the `ztcl` program | The pictures of docs/observe.md stay the same |
 
 ## 11. Open questions
 

@@ -16,7 +16,7 @@ A small stand-in for the tcltest package, for the test files of Tcl. `tcltest.tc
 ztcl --keep-going tools/suite/tcltest.tcl path/to/tcl/tests/set.test tools/suite/tcltest-end.tcl
 ```
 
-The end of a run of `set.test` of core-8-6-16 with the default runner:
+The end of a run of `set.test` of core-8-6-16 with the default `ztcl` program:
 
 ```text
 skipped	testset2	1

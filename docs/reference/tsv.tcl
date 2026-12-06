@@ -11,7 +11,7 @@ command tsv {
     description {
         The commands of `tsv` keep arrays of the thread group. Each thread of the group sees the same arrays, and each command runs under the lock of its array, so one command is one step that no other thread splits. Two threads that use two arrays do not wait for each other.
 
-        Each command is a command of its own in the namespace `tsv`, such as `tsv::set`. There is no ensemble `tsv`: this reference gives each command a page under `tsv`. The commands exist only with the capability `thread`. The runner flag is `--allow thread`.
+        Each command is a command of its own in the namespace `tsv`, such as `tsv::set`. There is no ensemble `tsv`: this reference gives each command a page under `tsv`. The commands exist only with the capability `thread`. The `ztcl` program flag is `--allow thread`.
 
         A value crosses into an array as a copy that keeps its kind: a list stays a list and a number stays a number, so the list commands change a list in place with no parse. `tsv::lappend`, `tsv::lpush` at the end, and `tsv::lpop` at the end take amortized constant time. An array comes into being at the first command that sets an element of it, and goes with `tsv::unset`.
 

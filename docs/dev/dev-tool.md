@@ -112,8 +112,8 @@ The other procs of the API:
 |---|---|
 | `sh COMMAND` | Runs a shell command. A failure fails the check. |
 | `zig ARGS...` | Runs `zig` with the memory cap. |
-| `runner ?MODE?` | Builds the runner in MODE (`debug`, `safe`, or `fast`) into `.dev/out/MODE`, one time in each run, and gives its path. So the order of the checks does not matter. |
-| `ztcl ARGS...` | Runs the Debug runner as a tclsh, with `file`, `channels`, and `exec`. |
+| `runner ?MODE?` | Builds the `ztcl` program in MODE (`debug`, `safe`, or `fast`) into `.dev/out/MODE`, one time in each run, and gives its path. So the order of the checks does not matter. |
+| `ztcl ARGS...` | Runs the Debug `ztcl` program as a tclsh, with `file`, `channels`, and `exec`. |
 | `expect A OP B MESSAGE` | Fails the check when `A OP B` is false. |
 | `same PATH TEXT` | Fails the check when the file does not have this text, and keeps the new text as an artifact. |
 | `tmp NAME` | A new folder of the check inside the folder of the run. |

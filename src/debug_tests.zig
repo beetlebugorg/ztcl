@@ -536,7 +536,7 @@ fn dapThreads(level: []const u8) !void {
     try it.init(a);
     defer it.deinit();
     if (level.len > 0) {
-        // The runner of the child, from a host interpreter with files.
+        // The `ztcl` program of the child, from a host interpreter with files.
         var h: tcl.Interp = undefined;
         try h.init(a);
         defer h.deinit();

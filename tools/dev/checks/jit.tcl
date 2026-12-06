@@ -3,7 +3,7 @@
 # The checks of the area jit: the JIT agrees with the interpreter, the
 # AOT target makes the code of the JIT, and the interpreter did not slow
 # down (docs/dev/dev-tool.md). The checks of a release build use the
-# runner of .dev/out/MODE, so no build replaces the Debug runner.
+# runner of .dev/out/MODE, so no build replaces the Debug `ztcl` program.
 
 namespace eval dev::check {
 
@@ -12,7 +12,7 @@ check jit-probe jit {
     zig build jit-probe
 }
 
-# The code region of the JIT in the Debug runner is at least 256 MiB.
+# The code region of the JIT in the Debug `ztcl` program is at least 256 MiB.
 check jit-bss jit -needs linux {
     set z [runner]
     set size 0
@@ -47,7 +47,7 @@ check aot-build jit {
 }
 
 # The JIT and the interpreter give the same output, errors, compute
-# units, and memory on each test script, in the ReleaseSafe runner.
+# units, and memory on each test script, in the ReleaseSafe `ztcl` program.
 check jit-diff jit -limit 7200 {
     set z [runner safe]
     # The stack test needs the suite runner next to the runner.
@@ -57,7 +57,7 @@ check jit-diff jit -limit 7200 {
     if {[regexp {(\d+) scripts} $out - n]} {metric scripts $n "" -better high}
 }
 
-# The count of user instructions of the ReleaseFast runner with no JIT on
+# The count of user instructions of the ReleaseFast `ztcl` program with no JIT on
 # puts hi and on each script of bench/: at most 1% above the baseline.
 check jit-perf jit -needs perf {
     set z [runner fast]

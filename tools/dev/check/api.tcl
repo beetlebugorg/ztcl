@@ -112,8 +112,8 @@ proc dev::ck::shellQuote {word} {
     return '[string map {' '\\''} $word]'
 }
 
-# Builds the runner in a mode, one time in each run, and gives its path.
-# debug is the runner of zig-out; safe and fast go to .dev/out/MODE, so a
+# Builds the `ztcl` program in a mode, one time in each run, and gives its path.
+# debug is the `ztcl` program of zig-out; safe and fast go to .dev/out/MODE, so a
 # release build replaces no file that another check reads.
 proc dev::ck::runner {{mode debug}} {
     set exe [expr {$::tcl_platform(platform) eq "windows" ? "ztcl.exe" : "ztcl"}]
@@ -125,14 +125,14 @@ proc dev::ck::runner {{mode debug}} {
         default {error "runner: no mode $mode (debug, safe, fast)"}
     }
     if {![file exists $stamp]} {
-        step "build the $mode runner"
+        step "build the $mode `ztcl` program"
         zig build {*}$opt -p $prefix
         dev::write $stamp ""
     }
     file join $prefix bin $exe
 }
 
-# Runs the Debug runner as a tclsh with files, channels, and exec.
+# Runs the Debug `ztcl` program as a tclsh with files, channels, and exec.
 proc dev::ck::ztcl {args} {
     sh [shellQuote [runner]] --allow file,channels,exec --tclsh {*}[lmap a $args {shellQuote $a}]
 }

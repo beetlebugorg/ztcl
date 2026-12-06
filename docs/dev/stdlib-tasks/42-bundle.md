@@ -8,7 +8,7 @@ Decision 10 of the user.
 
 ## Goal
 
-`ztcl build` of the design: the archive at the end of the runner, the read-only folder of the bundle, the recorded capabilities, and the runners of other targets.
+`ztcl build` of the design: the archive at the end of the `ztcl` program, the read-only folder of the bundle, the recorded capabilities, and the `ztcl` programs of other targets.
 
 ## Files
 

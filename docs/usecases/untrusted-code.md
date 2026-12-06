@@ -24,7 +24,7 @@ set units [dict get [ztcl::meter get m] units]
 
 - `-caps` gives the capabilities of the thread. A plugin with `-caps {}` has no file, socket, clock, or program commands. A call of `open` gives the error `invalid command name "open"`.
 - `-compute` is the compute limit of the thread. The plugin `spin` stops with "compute limit reached".
-- The memory limit of each thread is `--thread-mem` of the runner. The plugin `hog` stops with "the script used too much memory".
+- The memory limit of each thread is `--thread-mem` of the `ztcl` program. The plugin `hog` stops with "the script used too much memory".
 - The thread never gets the capability `thread`, so it cannot send a script back to the host.
 - The meter counts the compute units of the run. The count is the same at each level.
 

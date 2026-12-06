@@ -11,7 +11,7 @@ puts [dict get $r stdout]    ;# x86_64 or aarch64
 ztcl::vm delete $vm
 ```
 
-The runner needs the capability `vm`, and `file` for the paths of the image: `ztcl --allow vm,file,channels script.tcl`. [`ztcl::vm`](modules/vm.md) has each command, each option, and each error.
+The `ztcl` program needs the capability `vm`, and `file` for the paths of the image: `ztcl --allow vm,file,channels script.tcl`. [`ztcl::vm`](modules/vm.md) has each command, each option, and each error.
 
 ## The hypervisor of each system
 

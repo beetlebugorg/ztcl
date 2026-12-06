@@ -25,12 +25,12 @@ The value of `--jit-stress` is a bit set:
 ```sh
 CAP tools/jit/jit-diff.tcl --stress        # each mode alone and all together: exit code 0
 CAP zig build test -Doptimize=ReleaseSafe
-CAP zig build -Doptimize=ReleaseSafe && CAP tools/suite.sh -j -r zig-out/bin/ztcl    # needs a build option for the runner mode
+CAP zig build -Doptimize=ReleaseSafe && CAP tools/suite.sh -j -r zig-out/bin/ztcl    # needs a build option for the `ztcl` program mode
 CAP zig build jit-fuzz -Doptimize=Debug -- --count 20000 --stress 31
 CAP tools/suite.sh -j -g 64           # the collector stress with the JIT: pass 19877
 ```
 
-`build.zig` builds the runner in `ReleaseFast` always. Add the option `-Drunner-mode=<mode>` for this task.
+`build.zig` builds the `ztcl` program in `ReleaseFast` always. Add the option `-Drunner-mode=<mode>` for this task.
 
 - Mode 8 needs the `sp` check of `enter` to pass at each reachable address. If an address fails, the verifier depth and the compiler depth differ. Fix the cause.
 - The last command proves the rule of `docs/dev/jit.md`: no pointer to a heap block is only in a register of machine code across a helper call.

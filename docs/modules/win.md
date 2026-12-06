@@ -15,7 +15,7 @@ ztcl --allow registry --registry-allow HKCU/Software/MyApp app.tcl
 
 ## Capability and the allow list
 
-The command needs the capability `registry` (`--allow registry` in the runner, `Capability.registry` for an embedder). It reaches only the keys of the allow list and the keys below them:
+The command needs the capability `registry` (`--allow registry` in the `ztcl` program, `Capability.registry` for an embedder). It reaches only the keys of the allow list and the keys below them:
 
 | Embedder | Runner |
 |---|---|

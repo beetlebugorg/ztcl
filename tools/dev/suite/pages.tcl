@@ -286,7 +286,7 @@ dev::sub suite pages {
     docs/dev/suite-tests.tsv, docs/dev/suite-counts.tsv,
     docs/compatibility.md, docs/site/compat.json, and the chart of
     docs/site/index.html. With -run, run the suite first, with and without
-    the JIT. Build the runner first: zig build -Doptimize=ReleaseSafe
+    the JIT. Build the `ztcl` program first: zig build -Doptimize=ReleaseSafe
     suite-runner.
 } {
     -dir      ""            "the folder of the logs (default with -run: a new folder in the temp folder)"

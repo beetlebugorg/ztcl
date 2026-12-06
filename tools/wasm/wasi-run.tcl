@@ -8,7 +8,7 @@
 #
 # The current folder is the preopen `/`. Each argument that is the
 # absolute path of a file or a folder gets a preopen of its folder at
-# the same path, so the runner opens it by its absolute path. The
+# the same path, so the `ztcl` program opens it by its absolute path. The
 # runner picks the preopen with the longest prefix of the path.
 #
 # Wasmtime limits the native stack of wasm code to 512 KiB by default.

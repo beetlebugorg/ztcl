@@ -42,7 +42,7 @@ A read of `src/jit/` on main of 2026-11-26 gives these facts. Each task starts f
 
 ## The state of task 06
 
-- `zig build -Daot-region` gives the AOT runtime: the runner with the code region of 1 MiB in its text segment (`src/jit/aotregion.zig`). No data region is needed, because the code reaches the helpers through the context of `enter`.
+- `zig build -Daot-region` gives the AOT runtime: the `ztcl` program with the code region of 1 MiB in its text segment (`src/jit/aotregion.zig`). No data region is needed, because the code reaches the helpers through the context of `enter`.
 - `ztcl build --aot` (`src/cli/buildaot.zig`) compiles each top-level `proc` with literal words of the scripts and of the embedded `.tcl` files, writes the code into the region, adds the table `.ztcl/aot` to the payload (`src/jit/aot.zig`), and signs the Mach-O file again. The build gets the layout record from `RUNTIME --jit-layout`, or from the file of `--aot-layout`.
 - At start the runtime keeps the table when its layout record is the record of the probe and the hash of the code in the region is the hash of the table. `jit.prepare` gives a proc body its function of the table at its first call. The state of the JIT for the table maps no executable memory, so it works when `mem.selfTest` fails.
 - With `--aot` the JIT is off for the other code of the program. AOT code and the JIT in one program is a later step: that program maps a JIT region.

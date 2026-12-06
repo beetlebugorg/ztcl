@@ -1,4 +1,4 @@
-// The shell of the runner in a page: the line editor of ztcl on a
+// The shell of the `ztcl` program in a page: the line editor of ztcl on a
 // terminal of ztcl::vt, both in ztcl-shell.wasm (src/wasm_shell.zig).
 // `zig build wasm-shell` builds that file.
 //

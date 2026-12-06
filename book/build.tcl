@@ -3,7 +3,7 @@
 #   ztcl --allow channels,file,exec --exec-allow sh --tclsh book/build.tcl ZTCL OUT.pdf
 #
 # ZTCL is the ztcl binary that runs the examples. `zig build book` runs
-# this script with the runner of the same build. Each code block with the
+# this script with the `ztcl` program of the same build. Each code block with the
 # flag `run` runs at build time: a `sh` block runs each `$ ` line in
 # book/examples with ZTCL first in PATH, and a `tcl` block runs as a
 # script. The build fails when an output differs from the text.

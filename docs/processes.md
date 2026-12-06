@@ -32,14 +32,14 @@ exec sort data.txt    ;# sort runs with LANG=C and with no TMPDIR
 
 > A script that uses the global name `env` for its own variable, such as `set env [list TERM xterm]`, stops with `can't set "env": variable is array` when it gets `exec` or `env`, as in tclsh. Give the variable another name, or make it local to a proc.
 
-The embedder sets `Interp.exec_host`. The runner has a flag for each field:
+The embedder sets `Interp.exec_host`. The `ztcl` program has a flag for each field:
 
 | Field | Runner | Meaning |
 |---|---|---|
 | `allow` | `--exec-allow a,b` | The programs that a script can run. An entry with no path separator is a bare name: the word of the script must be that name, and the program is the first match in the `PATH`. Another entry is a full host path, and it matches each word that resolves to the same file. Null (no flag) allows each host program. |
 | `allow_root` | `--exec-allow-root /a,/b` | The files below the root folder that a script can run, by their path in the root. A script with `file` can write these files, so each entry lets the script run its own code. |
 | `timeout_ms` | `--exec-timeout MS` | The longest run time of a pipeline. At the end of it, each process of the tree of the pipeline ends. 0 is no limit. |
-| `env` | `--exec-env NAME=value` (again for each name) | The whole environment of each program, in place of the environment of the user. A program gets no other variable of the embedder. With no flag, the runner gives the environment of the user (`Interp.host_env`). |
+| `env` | `--exec-env NAME=value` (again for each name) | The whole environment of each program, in place of the environment of the user. A program gets no other variable of the embedder. With no flag, the `ztcl` program gives the environment of the user (`Interp.host_env`). |
 
 The output that `exec` reads counts against the memory limit of the interpreter: at the limit, the pipeline ends. The programs themselves count against no limit of the interpreter.
 
@@ -70,7 +70,7 @@ The pipeline fails, and `exec` gives an error with the output as the result, whe
 
 With no other text, the result is `child process exited abnormally`.
 
-With `-ignorestderr`, the text of the error output goes where `puts -nonewline stderr` writes: the standard error of the runner, or the error output of the embedder.
+With `-ignorestderr`, the text of the error output goes where `puts -nonewline stderr` writes: the standard error of the `ztcl` program, or the error output of the embedder.
 
 ## open "|cmd"
 

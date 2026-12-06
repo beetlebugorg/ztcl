@@ -29,7 +29,7 @@ The guest pages come from the page cache of the file on their first touch, and t
 
 With the device, the guest of c303719, and the prefault, the same loop of 20 restores as in the prefault section (three runs, a load of 11 to 13): `start` (the resume and the transport reset, with no `RESUME`) is 0.79 ms to 0.92 ms best and 1.7 ms to 3.0 ms median, against 2.0 ms to 2.3 ms best with `RESUME`. The first `exec` after it is 3.3 ms to 3.9 ms best, against 2.2 ms to 2.3 ms, because the first connection to the agent now comes after the start: `start` and the first `exec` together are 4.1 ms to 4.8 ms best with the device and 4.3 ms to 4.6 ms with `RESUME`.
 
-The pools (`create -image` and the vm threads) take their snapshot 100 ms after the agent or the runner answers, so the guest kernel of c303719 reports the free pages of its boot (50 ms after a free) first. A 128 MB guest of that kernel: 17.5 MB of snapshot memory at once, 16.1 MB to 16.2 MB after 100 ms (three runs each).
+The pools (`create -image` and the vm threads) take their snapshot 100 ms after the agent or the `ztcl` program answers, so the guest kernel of c303719 reports the free pages of its boot (50 ms after a free) first. A 128 MB guest of that kernel: 17.5 MB of snapshot memory at once, 16.1 MB to 16.2 MB after 100 ms (three runs each).
 
 ### Free page reporting
 
@@ -96,15 +96,15 @@ The start of a vm thread from a clone is as fast as the start of a process threa
 
 A pool of `create -image` keeps the kernel and the initramfs of its image once, in a memfd with the seals `F_SEAL_WRITE`, `F_SEAL_SHRINK`, `F_SEAL_GROW`, and `F_SEAL_SEAL`. Each guest of the pool maps it read only with `MAP_PRIVATE`, so the guests share its pages. Before, each guest of the pool had its own heap copy of the two. The seals keep the bytes that the image store checked: a mapping of the store file itself gets the changes of a later write to the file.
 
-The runner with `ZTCL_VM_POOL=4` and the test image of the vm-guest workflow (a kernel of 2.8 MB, no initramfs), 20 s after the first `create -image`, three runs: the growth of `VmRSS` for each guest of the pool is 9.9 MB to 10.8 MB before (`RssAnon` 9.8 MB to 10.7 MB) and 7.8 MB to 9.2 MB after (`RssAnon` 7.0 MB to 8.3 MB, and 3.1 MB of `RssShmem` for the four mappings of one memfd).
+The `ztcl` program with `ZTCL_VM_POOL=4` and the test image of the vm-guest workflow (a kernel of 2.8 MB, no initramfs), 20 s after the first `create -image`, three runs: the growth of `VmRSS` for each guest of the pool is 9.9 MB to 10.8 MB before (`RssAnon` 9.8 MB to 10.7 MB) and 7.8 MB to 9.2 MB after (`RssAnon` 7.0 MB to 8.3 MB, and 3.1 MB of `RssShmem` for the four mappings of one memfd).
 
 ## 2. Tcl in a VM: `thread::create -isolation vm`
 
 The plan:
 
-1. The guest program: a static `ztcl` runner (musl target, no libc start code beyond the Zig start) as `rdinit=/sbin/ztcl`. With `--vm-child` it mounts the minimal file systems, listens on vsock port 1026, and for each connection runs `isothread.childMain` on the socket: the same frames of `isoproto.zig` as a process-level thread, over vsock in place of a pipe.
-2. The host: the bridge of `isothread.zig` gets a transport for vm: a guest from the snapshot pool (paused after the runner listens), `start`, one vsock connection, then the handshake, `START`, and `READY` as today.
-3. The pool: one snapshot of the runner guest per configuration, `prepare`d machines ahead, and a restore for each `thread::create`. The start cost is the fast part of a restore and one vsock connection.
+1. The guest program: a static `ztcl` program (musl target, no libc start code beyond the Zig start) as `rdinit=/sbin/ztcl`. With `--vm-child` it mounts the minimal file systems, listens on vsock port 1026, and for each connection runs `isothread.childMain` on the socket: the same frames of `isoproto.zig` as a process-level thread, over vsock in place of a pipe.
+2. The host: the bridge of `isothread.zig` gets a transport for vm: a guest from the snapshot pool (paused after the `ztcl` program listens), `start`, one vsock connection, then the handshake, `START`, and `READY` as today.
+3. The pool: one snapshot of the `ztcl` program guest per configuration, `prepare`d machines ahead, and a restore for each `thread::create`. The start cost is the fast part of a restore and one vsock connection.
 4. Compute: the JIT on (`START` has the flag), 2 MB pages for guest memory where the host gives them (the boot mapping asks for THP today), one vCPU thread pinned to a host CPU with `sched_setaffinity` when the host allows it, and a guest command line for compute (questions to the kernel agent: `nohz_full`, no preemption, no RCU callbacks on the CPU).
 
 ## 3. A ztcl unikernel (a later stage)

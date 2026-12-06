@@ -8,7 +8,7 @@ Tests that show the capability and its limits hold under load.
 
 ## Files
 
-- `tests/thread/` and a runner for them in `build.zig` or `tools/`.
+- `tests/thread/` and a `ztcl` program for them in `build.zig` or `tools/`.
 
 ## Tests
 

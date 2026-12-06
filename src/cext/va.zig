@@ -52,7 +52,7 @@ pub const own = aapcs64 or win64;
 
 /// True where the bodies of the stubs get their exported symbols: on
 /// aarch64 Linux and x86-64 Windows in a build that links libc (libztcl,
-/// a runner with `-Dcext`). The plain runner has no C package code, and
+/// a `ztcl` program with `-Dcext`). The plain `ztcl` program has no C package code, and
 /// a comptime export of a body there pulls the code of `obj.zig`, which
 /// needs libc.
 pub const exports = own and builtin.link_libc;

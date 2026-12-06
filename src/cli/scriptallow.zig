@@ -13,7 +13,7 @@
 //!
 //! This file has the parts with no I/O: the parse of the lines, the text
 //! of the question, the answer, and the lines of the store of the answers
-//! "always". The runner (`main.zig`) reads the file, the terminal, and
+//! "always". The `ztcl` program (`main.zig`) reads the file, the terminal, and
 //! the store. An embedder and the WebAssembly build do not read the lines.
 //!
 //! The question shows each capability that the user gives, and the store

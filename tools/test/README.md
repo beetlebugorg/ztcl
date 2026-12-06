@@ -1,10 +1,10 @@
 # Test drivers
 
-Tests that drive the runner from the outside: on a pseudo-terminal, against OpenSSL, against outside spec files, or with a fresh cache. Most drivers print one line for each case, `ok` or `FAIL`. Each one exits with 1 when a case fails. A check of `./dev check` with the same name runs the tool, where one exists.
+Tests that drive the `ztcl` program from the outside: on a pseudo-terminal, against OpenSSL, against outside spec files, or with a fresh cache. Most drivers print one line for each case, `ok` or `FAIL`. Each one exits with 1 when a case fails. A check of `./dev check` with the same name runs the tool, where one exists.
 
 ## shell-tui.tcl, allow-tui.tcl, and observe-tui.tcl
 
-Each tool starts the runner on a pseudo-terminal, sends keys, and checks the cells of the screen through `ztcl::vt`.
+Each tool starts the `ztcl` program on a pseudo-terminal, sends keys, and checks the cells of the screen through `ztcl::vt`.
 
 | Tool | What it tests |
 |---|---|
@@ -28,7 +28,7 @@ ok   yes: the script runs with the capabilities
 
 ## shell-pty.tcl
 
-Tests the interactive shell of the runner in a pseudo-terminal. Each case starts the runner with a new HOME, sends keys, and checks the text of the screen with the escape sequences removed.
+Tests the interactive shell of the `ztcl` program in a pseudo-terminal. Each case starts the `ztcl` program with a new HOME, sends keys, and checks the text of the screen with the escape sequences removed.
 
 ```sh
 zig-out/bin/ztcl --allow exec,channels,file,clock,env,event --tclsh tools/test/shell-pty.tcl [runner]
@@ -44,7 +44,7 @@ The last line is `failed: N` when a case fails.
 
 ## markdown-spec.tcl and markdown-spec.zig
 
-Runs the examples of the CommonMark spec and of the GFM spec on the Markdown reader. The tool fetches each spec file at a pinned version into a cache folder and checks its SHA-256. `markdown-spec.zig` is the runner of the examples (`zig build markdown-spec`).
+Runs the examples of the CommonMark spec and of the GFM spec on the Markdown reader. The tool fetches each spec file at a pinned version into a cache folder and checks its SHA-256. `markdown-spec.zig` is the `ztcl` program of the examples (`zig build markdown-spec`).
 
 ```sh
 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/test/markdown-spec.tcl [-v]

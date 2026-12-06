@@ -32,7 +32,7 @@ ztcl code 'run -ask "Which tests failed?" {zig build test}'
 {"mcpServers": {"ztcl": {"command": "ztcl", "args": ["debug", "--mcp"]}}}
 ```
 
-The runner options after `--mcp` set the capabilities and the limits of each run.
+The options of `ztcl` after `--mcp` set the capabilities and the limits of each run.
 
 ## Claude Code in a harness
 

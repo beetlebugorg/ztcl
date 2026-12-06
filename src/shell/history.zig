@@ -9,7 +9,7 @@
 //! command is written as `\n` or `\\`. Each session appends its new
 //! commands at its end, so two sessions share one file: `save` reads the
 //! file again, adds the commands of this session that it does not have
-//! yet, and writes the file with the size limit. The runner gives the folder of the file.
+//! yet, and writes the file with the size limit. The `ztcl` program gives the folder of the file.
 //!
 //! Two searches serve the editor. `prefix` finds the next older or newer
 //! command that starts with a text. `fuzzy` scores each command for a

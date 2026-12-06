@@ -49,7 +49,7 @@ A Zig test can run Tcl cases through the same host: `testhost.runSource(gpa, nam
 
 ### Test-only commands
 
-The next step gives the host test-only commands in the namespace `ztcl::test`. The host registers them in the interpreter of each case. Only `src/testhost.zig` registers them, and only the host program and the unit tests import that file. The runner, the library, and the wasm build do not have them. The section [The Zig tests that stay](#the-zig-tests-that-stay) lists the commands for each group of tests.
+The next step gives the host test-only commands in the namespace `ztcl::test`. The host registers them in the interpreter of each case. Only `src/testhost.zig` registers them, and only the host program and the unit tests import that file. The `ztcl` program, the library, and the wasm build do not have them. The section [The Zig tests that stay](#the-zig-tests-that-stay) lists the commands for each group of tests.
 
 ### The check in tclsh
 

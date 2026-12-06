@@ -1,6 +1,6 @@
 # The boot test of `thread::create -isolation vm` on Linux with KVM
 # (run-kvm.tcl runs it, ztcl#613): the first vm thread boots the guest of
-# the runner (iso.cpio of pack-iso.tcl) and takes its snapshot, and the
+# the `ztcl` program (iso.cpio of pack-iso.tcl) and takes its snapshot, and the
 # later ones are clones. Each thread answers a send. run-kvm.tcl stops
 # the run after 120 s, so a guest that does not start fails the test.
 proc check {what got want} {

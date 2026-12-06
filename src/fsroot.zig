@@ -19,7 +19,7 @@
 //! last name, with no symlink followed. `fsroot_windows.zig` has the
 //! Windows form.
 //!
-//! Read-only folders (`setReadOnly`, `--read-only` of the runner): the
+//! Read-only folders (`setReadOnly`, `--read-only` of the `ztcl` program): the
 //! jail has no root, and a list of host folders, such as /proc and /sys,
 //! keeps the host paths. Each folder is a descriptor. A path below one
 //! opens with `openat2` from that descriptor with RESOLVE_BENEATH and
@@ -433,7 +433,7 @@ fn roStat(it: *Interp, rel: []const u8, follow: bool) Error!StatResult {
     return .{ .ok = statxInfo(st) };
 }
 
-/// Opens the root. The runner calls it. Later paths stay below it.
+/// Opens the root. The `ztcl` program calls it. Later paths stay below it.
 pub fn setRoot(it: *Interp, path: []const u8) !void {
     // A root ends host mode, and the current folder is the root.
     it.fs.host = false;

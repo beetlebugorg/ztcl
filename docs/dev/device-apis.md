@@ -84,7 +84,7 @@ The same on both platforms; each host converts:
 ztcl has no JNI and no Objective-C. It defines `Host.device`, a table of functions that the embedder fills, as with `Host.clock`: `locate`, `watch`, `cancel`, `motion`, `session`, `play`, `stop`, `vibrate`, `haptic`, `battery`, `network`. Each posts its result to the event host of the interpreter. ztcl owns the commands, the options, the checks, the handles, and the dicts.
 
 - Android: ztk's platform fills the table: JNI for `LocationManager`, `Vibrator`, `BatteryManager`, and `ConnectivityManager`; the NDK for `ASensorManager` and AAudio.
-- iOS and macOS: ztk's platform and the `ztcl` runner fill it with CoreLocation, CoreMotion, AVAudioPlayer, Core Haptics, IOKit or UIDevice, and `nw_path_monitor`.
+- iOS and macOS: ztk's platform and the `ztcl` program fill it with CoreLocation, CoreMotion, AVAudioPlayer, Core Haptics, IOKit or UIDevice, and `nw_path_monitor`.
 - An app of libztcl gives its own table, or none.
 
 ## 7. The same APIs in WIT

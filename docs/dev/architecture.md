@@ -49,7 +49,7 @@ Measured with `zig run tools/build/modmap.zig` on main at `ad53887` (2026-11-27)
 | cext | 28 | 15,365 | C packages: the stubs table, the C API of Tcl 8.6, libztcl, and the bridge in WebAssembly. |
 | debug | 5 | 3,767 | Probes, record and replay, `ztcl debug`, DAP, and MCP. |
 | registry | 1 | 152 | The table of built-in modules (`modules.zig`). |
-| cli | 20 | 7,192 | The runner, its shell, `ztcl build`, `ztcl compile`, and `ztcl build --strip`. |
+| cli | 20 | 7,192 | The `ztcl` program, its shell, `ztcl build`, `ztcl compile`, and `ztcl build --strip`. |
 | api | 3 | 878 | The roots that embedders import: `ztcl.zig`, `wasm.zig`, `capi.zig`, and `enclave_core.zig`. |
 | tests | 20 | 10,870 | `tests.zig` and the `*_tests.zig` files. |
 
@@ -102,7 +102,7 @@ The draft of #537 had one area `stdlib` for the batteries. The graph gives two l
 8. No import cycle between two areas. A cycle inside one area is allowed only between an interface and its OS forms.
 9. Each module keeps its tests in its own `test` blocks or in `NAME_tests.zig` beside it. A `tests.zig` file only imports test files.
 
-The capability table is the one place where the rules need new code. Today `interp.zig` turns on each capability and registers each command family. Phase 3 of #537 moves that table to a registry above all areas (`src/caps.zig`), which `ztcl.zig` and the runners give to `Interp`. The probes and the record and replay of `debug/` get a hook interface in `core/`, so `core/` and `os/` call the hooks with no import of `debug/`.
+The capability table is the one place where the rules need new code. Today `interp.zig` turns on each capability and registers each command family. Phase 3 of #537 moves that table to a registry above all areas (`src/caps.zig`), which `ztcl.zig` and the `ztcl` programs give to `Interp`. The probes and the record and replay of `debug/` get a hook interface in `core/`, so `core/` and `os/` call the hooks with no import of `debug/`.
 
 ## File size
 

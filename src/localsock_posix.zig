@@ -60,7 +60,7 @@ pub const Listener = struct {
         const fd: i32 = @intCast(rc);
         errdefer _ = os.close(fd);
         // The mask makes the file 0600 at its birth, so no other user can
-        // connect before the chmod. The mask is of the process: the runner
+        // connect before the chmod. The mask is of the process: the `ztcl` program
         // starts the service before the first script, with one thread.
         const old = umask(0o177);
         const bound = os.bind(fd, @ptrCast(&sa), @sizeOf(Un));
@@ -216,7 +216,7 @@ pub fn checkDir(dir: []const u8) Error!void {
 }
 
 /// Checks the file `path`: a regular file and no symlink, of the user,
-/// with no write for the group or the others. The runner reads its store
+/// with no write for the group or the others. The `ztcl` program reads its store
 /// of answers only from such a file.
 pub fn checkFile(path: []const u8) Error!void {
     var buf: [512]u8 = undefined;

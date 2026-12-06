@@ -5,7 +5,7 @@
 #   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/bench/kostya.tcl [--only bf|bf_oo|base64] [--mem BYTES] [--no-jit] [--no-jit-tier2] [-r ztcl] [-t [NAME=]tclsh ...]
 #
 # Programs: `bf.tcl bench.b`, `bf_oo.tcl bench.b`, and `base64/test.tcl`.
-# For each one and each runner, the tool prints the output, the user
+# For each one and each `ztcl` program, the tool prints the output, the user
 # instruction count (`perf stat -e instructions:u`), and the peak resident
 # memory (`/usr/bin/time -f %M`; 0 when that program is absent). Then, for
 # each tclsh, it prints the ratio of the counts (ztcl over the tclsh) and
@@ -22,7 +22,7 @@
 # The files come from tools/fetch/fetch-kostya.tcl. Each run happens in a
 # temporary folder that holds a copy of the files and a wrapper script.
 # The wrapper sets `::env(QUIET)`, so `bf.tcl` prints its checksum. It
-# sets the variable the same way for each runner and changes no file. In
+# sets the variable the same way for each `ztcl` program and changes no file. In
 # Tcl 9 it also lets the `package require Tcl 8.6` of each program pass.
 # ztcl runs with the capability list of the programs, the root folder of
 # the temporary folder, and the default network policy `loopback`. The

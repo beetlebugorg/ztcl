@@ -1,6 +1,6 @@
-//! The hint of the runner for a command of a capability that is off
+//! The hint of the `ztcl` program for a command of a capability that is off
 //! (ztcl#1122). A script that calls such a command gets the message of
-//! Tcl, `invalid command name "thread::create"`, and the runner adds one
+//! Tcl, `invalid command name "thread::create"`, and the `ztcl` program adds one
 //! line to its report:
 //!
 //!     invalid command name "thread::create"
@@ -19,7 +19,7 @@
 //! capability, with only that one on, and a look for the command. So the
 //! hint follows the commands that each capability registers in this build
 //! and on this system, with no list to keep. It runs only after the error
-//! of a script, when the runner ends.
+//! of a script, when the `ztcl` program ends.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 

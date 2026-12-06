@@ -3,9 +3,9 @@
 #
 # The entry of the dev tool (docs/dev/dev-tool.md): ./dev help
 #
-# It runs tools/dev.tcl with the runner of this tree if it is built,
-# else with a tclsh 8.6 or later. With neither, it builds the runner.
-# The checks need the environment (PATH, HOME), so the runner runs as
+# It runs tools/dev.tcl with the `ztcl` program of this tree if it is built,
+# else with a tclsh 8.6 or later. With neither, it builds the `ztcl` program.
+# The checks need the environment (PATH, HOME), so the `ztcl` program runs as
 # zig-out/bin/tclsh, a link to ztcl.
 
 top=$(cd "$(dirname "$0")" && pwd)
@@ -19,7 +19,7 @@ if [ ! -x "$ztcl" ]; then
     echo "dev: no tclsh: building the runner first" >&2
     (cd "$top" && zig build) || exit 1
 fi
-# Under the name tclsh, the runner has the capabilities of tclsh, and
+# Under the name tclsh, the `ztcl` program has the capabilities of tclsh, and
 # each program that it starts gets the environment of this shell.
 ln -sf ztcl "$top/zig-out/bin/tclsh"
 exec "$top/zig-out/bin/tclsh" "$top/tools/dev.tcl" "$@"

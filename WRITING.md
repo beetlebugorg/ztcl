@@ -24,6 +24,8 @@ Use US English. Write a number of five or more digits with commas between the gr
 
 The limit of CPU work is the compute limit, and it counts compute units. Use these two terms in code, docs, and messages. Do not call the limit a step limit or fuel, and do not call a unit a step. [Limits](docs/limits.md#the-compute-limit) defines a compute unit.
 
+The binary `zig-out/bin/ztcl` is the `ztcl` program. Write `ztcl` alone where the sentence is clear. A runner is only a CI runner of GitHub Actions. The runtime is the base binary that `ztcl build` puts a script into (`zig build runtimes`). Do not call the `ztcl` program a runner, and do not call it a runtime.
+
 ## Commit messages
 
 Keep the subject under 72 characters. Wrap the body at 72. Give what changed and the one fact a reviewer needs. Add no attribution trailers or session links, and no references to ignored paths.

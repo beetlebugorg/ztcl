@@ -36,7 +36,7 @@ proc write {path text} {
     puts -nonewline $f $text
     close $f
 }
-# The output of the runner with the standard error mixed in.
+# The output of the `ztcl` program with the standard error mixed in.
 proc t {args} {
     set in {}
     if {[lindex $args 0] eq "-in"} {set args [lassign $args - in]}

@@ -1,5 +1,5 @@
 //! The limit flags of threads, for each program that embeds ztcl
-//! (ztcl#1269): the runner `ztcl`, `ztk`, and a built program. `parse`
+//! (ztcl#1269): the `ztcl` program, `ztk`, and a built program. `parse`
 //! reads one flag and its value into `thread.Limits`, with the same
 //! names, ranges, and errors in each program. `usage` is the lines of
 //! the help, and `flags` the names, for the list of the flags that read

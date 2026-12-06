@@ -1,8 +1,8 @@
-# The test of the shell of the runner on a pseudo terminal, with the
+# The test of the shell of the `ztcl` program on a pseudo terminal, with the
 # cells of ztcl::vt: the fixed region under the prompt and the editor of
 # commands of many lines (docs/dev/shell-design.md).
 #   ztcl --allow exec,channels,file,clock,env,event --tclsh tools/test/shell-tui.tcl RUNNER
-# Windows: give the runner LOCALAPPDATA and USERPROFILE with --exec-env,
+# Windows: give the `ztcl` program LOCALAPPDATA and USERPROFILE with --exec-env,
 # since the pseudo console starts the child with no environment.
 package require ztcl::vt
 set runner [lindex $argv 0]

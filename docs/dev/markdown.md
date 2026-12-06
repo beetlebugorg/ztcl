@@ -180,7 +180,7 @@ plugins  {tools/site-live.tcl tools/site-reference.tcl}
 allow    {file channels exec}
 ```
 
-`allow` gives the capabilities of the plugins. A plugin runs in a child interpreter with only these capabilities. The runner of ztcl that `refdoc.tcl` needs is an `exec` that the site file shows. The core of Flight Manual needs `file` and `channels` for the folders of the site and the output.
+`allow` gives the capabilities of the plugins. A plugin runs in a child interpreter with only these capabilities. The `ztcl` program of ztcl that `refdoc.tcl` needs is an `exec` that the site file shows. The core of Flight Manual needs `file` and `channels` for the folders of the site and the output.
 
 ### 5.2 The themes
 

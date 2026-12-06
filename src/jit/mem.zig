@@ -203,9 +203,9 @@ pub fn checkClosed() void {
 /// The allocators of a Debug build, of a test and of a program, record a
 /// stack trace for each allocation, and a trace through JIT code at an
 /// address of no module made std.debug load the unwind tables again each
-/// time: a Debug program was 13 times slower with no slots. The runner of
+/// time: a Debug program was 13 times slower with no slots. The `ztcl` program of
 /// a guest image builds with `-Djit-space=false`: as the init of a guest
-/// of 256 MB, the kernel refused a runner with 268 MB of .bss (execve
+/// of 256 MB, the kernel refused a `ztcl` program with 268 MB of .bss (execve
 /// gave ENOMEM).
 const space_option = if (@hasDecl(@import("build_options"), "jit_space")) @import("build_options").jit_space else true;
 const space_on = space_option and builtin.mode == .debug and builtin.os.tag == .linux and !on_uk;

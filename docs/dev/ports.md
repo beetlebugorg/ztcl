@@ -35,7 +35,7 @@ Tests: `zig build test` (the test "coroutine..." must run, not skip), and `tools
 - Unchanged: `read`, `write`, `close`, `seek`, `setBlocking`, `ignorePipeSignal`, `poll`, `connectError`, `accept`, `sockName`, `peerName`, `shutdown`, and `failOf`.
 - New: `Addr { v6: bool, bytes: [16]u8, port: u16 }`, `parseAddr(text) ?Addr` (portable, no system call), `resolve(allocator, host, *ArrayList(Addr))`, `listenAt(addr, reuse) SockResult`, and `connectTo(addr, mine: ?Addr, wait) SockResult`.
 
-The network policy is not platform code. It is in `src/sock.zig` and needs no port. `Interp.net` is `loopback` (the default), `allow` (rules: a host name or an address range, plus a port range), or `any`. The runner flag is `--net loopback|any|allow=LIST`. `sock.zig` resolves each host, drops each address that the policy refuses, connects or listens, then checks `sys.peerName` of the new connection again. A server checks each accepted peer, and closes one that fails. A child interp gets a copy of the policy of its parent, and no script command changes it.
+The network policy is not platform code. It is in `src/sock.zig` and needs no port. `Interp.net` is `loopback` (the default), `allow` (rules: a host name or an address range, plus a port range), or `any`. The `ztcl` program flag is `--net loopback|any|allow=LIST`. `sock.zig` resolves each host, drops each address that the policy refuses, connects or listens, then checks `sys.peerName` of the new connection again. A server checks each accepted peer, and closes one that fails. A child interp gets a copy of the policy of its parent, and no script command changes it.
 
 Rules for a port:
 

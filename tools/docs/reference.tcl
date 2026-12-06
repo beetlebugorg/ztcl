@@ -17,9 +17,9 @@
 # with `== NAME`, and each other line is `key: value`. A command can
 # instead have its own file in the Tcl format of tools/refdoc.tcl
 # (docs/reference/NAME.tcl). `reference::parse` runs `refdoc.tcl legacy`
-# with the runner of zig-out/bin, so it needs the capability exec, and
+# with the `ztcl` program of zig-out/bin, so it needs the capability exec, and
 # gives each such entry in the same shape, with `format 2`, before the
-# entries of the text file of its area. Build the runner with `zig build`
+# entries of the text file of its area. Build the `ztcl` program with `zig build`
 # first.
 #
 # An entry is a dict. The keys syn, sub, opt, ex, err, names, and diff
@@ -63,7 +63,7 @@ proc reference::readfile {path} {
     return $text
 }
 
-# The ztcl runner of zig-out/bin.
+# The `ztcl` program of zig-out/bin.
 proc reference::runner {} {
     variable root
     # On Windows the folder can have both names, and only ztcl.exe runs.
@@ -305,7 +305,7 @@ proc reference::markdown {e {check 0}} {
     return [join $out \n]
 }
 
-# Runs tools/refdoc.tcl with the runner of zig-out/bin, in the root
+# Runs tools/refdoc.tcl with the `ztcl` program of zig-out/bin, in the root
 # folder. Gives a list of its exit code and its output.
 proc reference::refdoc {args} {
     variable root
@@ -354,7 +354,7 @@ proc reference::shell_table {entries} {
     return "[join $out \n]\n"
 }
 
-# The program: only when this file is the script of the runner.
+# The program: only when this file is the script of the `ztcl` program.
 if {[info exists ::argv0] && [file normalize $::argv0] eq [file normalize [info script]]} {
     if {$::argv ne "shell-table"} {
         puts stderr "usage: ztcl --allow file,channels,exec --tclsh tools/docs/reference.tcl shell-table"

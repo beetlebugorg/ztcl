@@ -1,7 +1,7 @@
 //! Tests of the sandbox of the `process` level on Windows
-//! (`isolate_windows.zig`). Each test starts the ztcl runner of
+//! (`isolate_windows.zig`). Each test starts the `ztcl` program of
 //! `zig-out/bin/ztcl.exe` (or `ZTCL_RUNNER`) in an AppContainer and a
-//! Job Object, and skips when the runner is not built. The files of a
+//! Job Object, and skips when the `ztcl` program is not built. The files of a
 //! test are in `.zig-cache`, and no test opens a window or a network
 //! connection.
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -32,7 +32,7 @@ fn start(exe: []const u8, s: iso.Spawn) !iso.Child {
     };
 }
 
-/// The full path of the runner, or null when it is not built.
+/// The full path of the `ztcl` program, or null when it is not built.
 fn runner(it: *tcl.Interp) !?[]const u8 {
     const v = try ev(it, "expr {[info exists ::env(ZTCL_RUNNER)] ? $::env(ZTCL_RUNNER) : [file normalize zig-out/bin/ztcl.exe]}");
     if (!std.mem.eql(u8, try ev(it, try testkit.own(it.alloc(), try std.fmt.allocPrint(it.alloc(), "file exists {{{s}}}", .{v}))), "1")) return null;
@@ -384,7 +384,7 @@ test "the JIT falls back to the interpreter under Arbitrary Code Guard" {
     if (!try f.init("jit-acg")) return error.SkipZigTest;
     defer f.deinit();
     const a = f.it.alloc();
-    // The runner, with the policy of Windows that refuses each page of
+    // The `ztcl` program, with the policy of Windows that refuses each page of
     // new code (PROCESS_CREATION_MITIGATION_POLICY_PROHIBIT_DYNAMIC_CODE_ALWAYS_ON).
     const policy: u64 = 1 << 36;
     var size: usize = 0;

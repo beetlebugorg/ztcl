@@ -68,10 +68,10 @@ extern "kernel32" fn GetConsoleMode(h: HANDLE, mode: *u32) callconv(.winapi) i32
 extern "kernel32" fn SetConsoleMode(h: HANDLE, mode: u32) callconv(.winapi) i32;
 extern "kernel32" fn GetConsoleScreenBufferInfo(h: HANDLE, info: *ConsoleInfo) callconv(.winapi) i32;
 
-/// The modes of the console of the runner before `tty raw`: input, output.
+/// The modes of the console of the `ztcl` program before `tty raw`: input, output.
 var tty_saved: ?[2]u32 = null;
 
-/// `ztcl::pty tty raw|restore|size`: the console of the runner. Raw mode
+/// `ztcl::pty tty raw|restore|size`: the console of the `ztcl` program. Raw mode
 /// turns off line input, echo, and the keys of signals, and turns on the
 /// virtual terminal input and output, so the keys come as the sequences
 /// of a terminal of Unix.

@@ -1,6 +1,6 @@
 # The same scripts on the host, in a thread of each isolation level
 # (interp, process, vm), and the start cost of each level (ztcl#468).
-# Run with the runner of the host and the guest of the level vm:
+# Run with the `ztcl` program of the host and the guest of the level vm:
 #   ZTCL_VM_ISO_KERNEL=bzImage ZTCL_VM_ISO_INITRD=iso.cpio \
 #     ztcl --allow vm,clock,thread bench-iso.tcl
 # Each number is the best of 5 runs, in ms.

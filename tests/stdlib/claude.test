@@ -8,7 +8,7 @@
 
 package require ztcl::code::claude
 package require ztcl::json
-# The runner gives no environment, and `start` reads HOME and PATH.
+# The `ztcl` program gives no environment, and `start` reads HOME and PATH.
 # The kit goes into the cache folder of HOME, so HOME is a new folder.
 set ::env(HOME) /tmp/ztcl-claude-test-[pid]
 file delete -force $::env(HOME)

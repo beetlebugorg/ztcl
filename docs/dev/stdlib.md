@@ -28,7 +28,7 @@ Issue 27 has four decisions of 2026-11-24. They bind this plan.
 
 These facts are from `main` at the commit of this plan.
 
-- The runner `ztcl` is 2 343 816 bytes after `strip`, built with `ReleaseFast` for x86-64 Linux from commit `05e7669`. Issue 27 gives 2.5 MB as the size of today. The budget uses the measured number.
+- The `ztcl` program is 2 343 816 bytes after `strip`, built with `ReleaseFast` for x86-64 Linux from commit `05e7669`. Issue 27 gives 2.5 MB as the size of today. The budget uses the measured number.
 - `zig build wasm` makes `ztcl.wasm` of 825 KB (`docs/webassembly.md`).
 - The core has `binary encode` and `binary decode` for base64 and hex, `regexp`, `format`, `scan`, `coroutine`, TclOO, and `clock` with zones from TZif data of the embedder.
 - The capabilities are `package`, `interp`, `clock`, `channels`, `file`, `event`, `socket`, and `exec` (`Interp.Capability` in `src/interp.zig`). Each is off by default.
@@ -88,7 +88,7 @@ pub const module = ztcl.Module{
 | `-Dbatteries=std` (default) | All modules except `sqlite` and `http3`. |
 | `-Dbatteries=full` | All modules. |
 | `-Dmod-NAME=false` or `=true` | Leaves one module out or puts it in, after the preset. |
-| `-Dtls=off`, `experimental`, `on` | TLS is `experimental` until task 27 (the review). `experimental` builds TLS, and the runner needs `--allow-experimental-tls` to use it. |
+| `-Dtls=off`, `experimental`, `on` | TLS is `experimental` until task 27 (the review). `experimental` builds TLS, and the `ztcl` program needs `--allow-experimental-tls` to use it. |
 | `-Dtzdata=embed` (default), `host`, `none` | Where the zone data comes from. |
 
 A module that another module needs is put in with it, and the build prints the reason. `http` needs `aio`. `https` needs `tls` and `http`. `h2` needs `http`.
@@ -124,7 +124,7 @@ The estimates are guesses from the measured std sizes above and from the size of
 | `tmpl` | 30 | estimate |
 | `tooling` (test runner, bench, profiler) | 60 | estimate |
 | `build` (the bundle reader) | 30 | estimate |
-| `sqlite` | 950 | 942 120 bytes measured for SQLite 3.54.1 with FTS5 in the runner (787 976 without FTS5, see below), and the binding. The owner set the row on 2026-12-02, with FTS5 on by default. |
+| `sqlite` | 950 | 942 120 bytes measured for SQLite 3.54.1 with FTS5 in the `ztcl` program (787 976 without FTS5, see below), and the binding. The owner set the row on 2026-12-02, with FTS5 on by default. |
 | **Full build without `http3`** | **5 174** | sum |
 | `http3` (QUIC, HTTP/3, QPACK) | 250 | estimate |
 | **Full build** | **5 424** | sum, under the budget of 6 000 |
@@ -425,7 +425,7 @@ All primitives are `std.crypto`. The hashes are SHA-1, SHA-2, SHA-3, BLAKE2b, BL
 - `ztcl::fs walk`, `ztcl::fs read`, `ztcl::fs write -atomic`, `ztcl::fs tempfile`, and `ztcl::fs watch $path $cmd` (inotify on Linux, kqueue on macOS, `ReadDirectoryChangesW` on Windows). All under the root folder and the capability `file`.
 - `ztcl::path join`, `split`, `normalize`, `rel`, `ext`, and `stem`. Pure string functions, with no capability.
 - `ztcl::proc run ?-timeout ms? ?-memory bytes? ?-env dict? ?-stdin data? cmd args`: one process with no shell, and a result dict (`code`, `stdout`, `stderr`, `time`). It uses the program list of `exec` and the capability `exec`. The memory limit uses `setrlimit` on Linux and macOS and a job object on Windows. `exec` stays unsandboxed, and the manual says so.
-- `ztcl::sys env ?name?` (capability `env`), `ztcl::sys platform`, `ztcl::sys cpus`, and `ztcl::sys signal $name $cmd` (the runner only).
+- `ztcl::sys env ?name?` (capability `env`), `ztcl::sys platform`, `ztcl::sys cpus`, and `ztcl::sys signal $name $cmd` (the `ztcl` program only).
 - `ztcl::args parse $spec $argv`: a spec of options, types, defaults, and help text. It gives a dict and prints the usage for `--help`. The tcllib `cmdline` commands wrap it.
 - `ztcl::dns resolve ?-type A|AAAA|TXT|MX|SRV? $name`: a stub resolver over UDP and TCP to the name servers of the embedder, with the policy on the name server address and on each result. `sys.resolve` stays the only path from a name to a socket address, and it calls this resolver when the module is present. The roadmap lists this gap.
 
@@ -560,7 +560,7 @@ The commands of `ztcl::http` for the server:
 | `reply sse SCRIPT` | Server-Sent Events: `sse send ?-event e? ?-id i? DATA`, `sse retry ms`, and a comment line as a keep-alive each 15 s. `req header last-event-id` gives the resume point. |
 | `websocket PATH ?-protocols p? BODY` | A WebSocket route. The body runs in a coroutine for the connection: `ws recv ?-timeout t?` gives `{text DATA}`, `{binary DATA}`, or `{close CODE}`, and `ws send`, `ws ping`, and `ws close` write. HTTP/2 WebSockets (RFC 8441) are later. |
 | `serve ?options?` | Starts the server. In the main interpreter, it starts the I/O threads and the workers and runs the event loop until a stop. In a worker, it returns at once. |
-| `stop ?-grace 10s?` | Graceful shutdown: close the listeners, send GOAWAY on HTTP/2 and `Connection: close` on HTTP/1.1, wait for the requests in flight up to the grace time, then end the workers. The runner calls it on SIGTERM and SIGINT. |
+| `stop ?-grace 10s?` | Graceful shutdown: close the listeners, send GOAWAY on HTTP/2 and `Connection: close` on HTTP/1.1, wait for the requests in flight up to the grace time, then end the workers. The `ztcl` program calls it on SIGTERM and SIGINT. |
 | `config` | The settings as a dict. |
 
 The options of `serve`, also in a file of `-config app.toml`:
@@ -946,11 +946,11 @@ ztcl build app.tcl -o app.exe --target x86_64-windows
 ztcl build app.tcl --include templates/ --include public/ --allow socket,event,thread
 ```
 
-- A bundle is the runner plus a zip archive of the scripts and files at the end of the file, with an index. The runner reads the index at its start, mounts the archive as a read-only folder for `source`, `ztcl::tmpl load`, and `reply file`, and runs the main script.
-- The bundle records the capabilities, the limits, and the network policy of the app. The runner applies them at the start. A flag at the command line of the bundle cannot add a capability that the bundle does not list.
-- Cross builds need no compiler. `ztcl build --target T` reads the runner of target T from a cache, or downloads the release asset of the same version and checks its checksum (with the capability `socket` of the build tool, and only with `--fetch`). `ztcl build --runner PATH` uses a local runner.
+- A bundle is the `ztcl` program plus a zip archive of the scripts and files at the end of the file, with an index. The `ztcl` program reads the index at its start, mounts the archive as a read-only folder for `source`, `ztcl::tmpl load`, and `reply file`, and runs the main script.
+- The bundle records the capabilities, the limits, and the network policy of the app. The `ztcl` program applies them at the start. A flag at the command line of the bundle cannot add a capability that the bundle does not list.
+- Cross builds need no compiler. `ztcl build --target T` reads the `ztcl` program of target T from a cache, or downloads the release asset of the same version and checks its checksum (with the capability `socket` of the build tool, and only with `--fetch`). `ztcl build --runner PATH` uses a local runner.
 - The targets: x86-64 and arm64 Linux, arm64 and x86-64 macOS, x86-64 Windows. A macOS bundle needs a new ad hoc signature after the archive is added. The plan uses `codesign` when it is present and prints a step when it is not. **Decision for the user (10):** a Zig code signer for ad hoc signatures, or `codesign` only.
-- The archive can be compressed with zstd. The runner then needs the `compress` module.
+- The archive can be compressed with zstd. The `ztcl` program then needs the `compress` module.
 
 ## Performance targets
 

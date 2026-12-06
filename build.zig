@@ -18,7 +18,7 @@ fn checkDrop(drop: []const u8) void {
 
 pub fn build(b: *std.Build) void {
     // ZTCL_CPU names the CPU of a native build when -Dcpu is not given. CI
-    // sets it, so each runner of a platform makes the same Zig cache keys,
+    // sets it, so each `ztcl` program of a platform makes the same Zig cache keys,
     // and a job reuses the compile of the build job (docs/dev/ci-plan.md).
     const target = b.standardTargetOptions(.{ .default_target = cpuQuery(b) });
     const optimize = b.standardOptimizeOption(.{});
@@ -35,14 +35,14 @@ pub fn build(b: *std.Build) void {
     const memfs_on = b.option(bool, "memfs", "Give wasm32-freestanding the files and channels of a root folder in memory") orelse false;
     gc_options.addOption(bool, "memfs", memfs_on);
     lib_options.addOption(bool, "memfs", memfs_on);
-    // `-Dtzdata=false` leaves the IANA zone data out of the runner and
+    // `-Dtzdata=false` leaves the IANA zone data out of the `ztcl` program and
     // libztcl (src/winzone.zig): the zones of Windows, and on Linux and
     // macOS the names that the zoneinfo of the system lacks.
     const tzdata_on = b.option(bool, "tzdata", "Put the IANA zone data in the runner and libztcl: the zones of Windows, and the names that the zoneinfo of the system lacks") orelse true;
     gc_options.addOption(bool, "tzdata", tzdata_on);
     lib_options.addOption(bool, "tzdata", tzdata_on);
     // `-Denc-tables` puts the encoding tables of Tcl in the build
-    // (src/encdata.zig). The runner and libztcl have them by default.
+    // (src/encdata.zig). The `ztcl` program and libztcl have them by default.
     // A wasm build leaves them out by default, as they add about 416 KB
     // that a web page loads each time; there each table encoding needs
     // its `.enc` file in a folder of `encoding dirs`, or `-Denc-tables`.
@@ -111,7 +111,7 @@ pub fn build(b: *std.Build) void {
     const jit_bug = b.option(bool, "jit_bug", "Plant a known bug in tier 1 for the fuzzer test") orelse false;
     gc_options.addOption(bool, "jit_bug", jit_bug);
     lib_options.addOption(bool, "jit_bug", jit_bug);
-    // `-Daot-region` gives the runtime of `ztcl build --aot`: the runner
+    // `-Daot-region` gives the runtime of `ztcl build --aot`: the `ztcl` program
     // with the code region of 1 MiB (src/jit/aotregion.zig).
     const aot_region = b.option(bool, "aot-region", "Add the code region of ztcl build --aot to the runner") orelse false;
     gc_options.addOption(bool, "aot_region", aot_region);
@@ -129,7 +129,7 @@ pub fn build(b: *std.Build) void {
     const size_plant = b.option(usize, "size-plant", "Add bytes to the test module hello") orelse 0;
     gc_options.addOption(usize, "size_plant", size_plant);
     lib_options.addOption(usize, "size_plant", size_plant);
-    // `-Dstrip=true` strips the runner, for the size report.
+    // `-Dstrip=true` strips the `ztcl` program, for the size report.
     const strip = b.option(bool, "strip", "Strip the runner") orelse false;
     // `-Drunner-optimize` sets the mode of the runner and the suite runner.
     // It follows `-Doptimize` (Debug by default), so a plain `zig build`
@@ -156,8 +156,8 @@ pub fn build(b: *std.Build) void {
     }
     gc_options.addOption(bool, "vm_test_key", vm_test_key);
     lib_options.addOption(bool, "vm_test_key", vm_test_key);
-    // The download of `ztcl::vm image fetch` in the runner: std.http and
-    // its TLS add about 650 KB, past the size budget of the full runner,
+    // The download of `ztcl::vm image fetch` in the `ztcl` program: std.http and
+    // its TLS add about 650 KB, past the size budget of the full `ztcl` program,
     // so it is off until the TLS of src/tls (ztcl#312).
     const vm_fetch = b.option(bool, "vm-fetch", "Give the runner the download of ztcl::vm image fetch (std.http)") orelse false;
     gc_options.addOption(bool, "vm_fetch", vm_fetch);
@@ -184,7 +184,7 @@ pub fn build(b: *std.Build) void {
     addVt(b, ztcl, target, optimize);
     if (aot_region) addAotRegion(b, ztcl, target);
 
-    // The unit tests use the runner of tools/build/test_runner.zig, which runs
+    // The unit tests use the test runner of tools/build/test_runner.zig, which runs
     // one shard of the tests for each `--shard=K/N`. The run of each
     // shard is its own step, so the shards run at the same time.
     const tests = b.addTest(.{ .root_module = ztcl, .test_runner = .{ .path = b.path("tools/build/test_runner.zig"), .mode = .server } });
@@ -458,7 +458,7 @@ pub fn build(b: *std.Build) void {
     const lib_step = b.step("libztcl", "Build libztcl, the drop-in library for libtcl8.6");
     lib_step.dependOn(&b.addInstallArtifact(libztcl, .{}).step);
     addKit(b, lib_step, target);
-    // The interactive shell of the runner.
+    // The interactive shell of the `ztcl` program.
     const shell_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/shell_tests.zig"),
         .target = target,
@@ -620,7 +620,7 @@ pub fn build(b: *std.Build) void {
     const wasi_abi = b.option(enum { p1, p3 }, "wasi", "The WASI of -Dtarget=wasm32-wasi: p1 (default, zig-out/bin/ztcl.wasm) or p3 (zig-out/bin/ztcl.component.wasm, needs wasm-tools)") orelse .p1;
     const p3_default = t.os.tag == .wasi and wasi_abi == .p3;
 
-    // The runner and the benchmark always build in ReleaseFast.
+    // The `ztcl` program and the benchmark always build in ReleaseFast.
     const fast = b.createModule(.{
         .root_source_file = b.path("src/ztcl.zig"),
         .target = target,
@@ -665,7 +665,7 @@ pub fn build(b: *std.Build) void {
     } else b.installArtifact(exe);
 
     // `zig build book`: the PDF of the book, from book/ with the commands
-    // ztcl::pdf and ztcl::typeset of this runner. The build runs each
+    // ztcl::pdf and ztcl::typeset of this `ztcl` program. The build runs each
     // example with the flag `run` and fails when its output differs.
     {
         const book = b.addRunArtifact(exe);
@@ -677,7 +677,7 @@ pub fn build(b: *std.Build) void {
         b.step("book", "Build zig-out/book/ztcl-book.pdf from book/ and check its examples").dependOn(&b.addInstallFileWithDir(pdf_out, .{ .custom = "book" }, "ztcl-book.pdf").step);
     }
 
-    // `zig build runtimes`: the runner of each target of `ztcl build`,
+    // `zig build runtimes`: the `ztcl` program of each target of `ztcl build`,
     // in ReleaseSmall and stripped, in lib/ztcl/runtime/TARGET/.
     const runtimes = b.step("runtimes", "Build the runtime binary of each target of ztcl build");
     var rt_mods: [runtime_targets.len]*std.Build.Module = undefined;
@@ -949,7 +949,7 @@ pub fn build(b: *std.Build) void {
     const wasm = addWasm(b, "ztcl", .none, gc_precise, size_plant, on, false, false);
     b.step("wasm", "Build the WebAssembly library").dependOn(installWasm(b, wasm));
 
-    // The library with the shell of the runner (src/wasm_shell.zig):
+    // The library with the shell of the `ztcl` program (src/wasm_shell.zig):
     // zig-out/lib/ztcl-shell.wasm, for the shell of the site.
     const wasm_shell = addWasm(b, "ztcl-shell", .none, gc_precise, size_plant, on, false, true);
     b.step("wasm-shell", "Build the WebAssembly library with the shell").dependOn(installWasm(b, wasm_shell));
@@ -1728,7 +1728,7 @@ fn addEnclaveCore(b: *std.Build, size_plant: usize) *std.Build.Step.Compile {
 /// system, at the address of src/uk/link.ld, with the JIT. Interrupts come on the
 /// stack of the code that runs, so the code has no red zone.
 fn addUnikernel(b: *std.Build, size_plant: usize, host: std.Build.ResolvedTarget) *std.Build.Step.Compile {
-    // The CPU of the runner, so the guest code is the same code as the
+    // The CPU of the `ztcl` program, so the guest code is the same code as the
     // code of the host.
     var query: std.Target.Query = .{ .cpu_arch = .x86_64, .os_tag = .freestanding, .abi = .none };
     if (host.result.cpu.arch == .x86_64) {

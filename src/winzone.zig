@@ -1,5 +1,5 @@
 //! The time zones of `clock` on Windows (docs/dev/zones-windows.md, step
-//! 2), for the runner (`cli/main.zig`) and libztcl (`cext/app.zig`).
+//! 2), for the `ztcl` program (`cli/main.zig`) and libztcl (`cext/app.zig`).
 //!
 //! - `zone`: the TZif bytes of a zone name: the file `TZDIR/NAME` when
 //!   `TZDIR` names a folder, else the IANA data of the build

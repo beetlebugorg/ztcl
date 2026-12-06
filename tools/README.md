@@ -21,7 +21,7 @@ The tools of the ztcl repository: checks, benchmarks, generators, and test drive
 | [libztcl/](libztcl/README.md) | The checks and benchmarks of libztcl, the C library. |
 | [vm-guest/](vm-guest/README.md) | The guest of `ztcl::vm`: the kernel, the agent, the image, and the KVM tests. |
 | [boot/](boot/README.md) | `ztinit`, the first process of a boot image. |
-| [macho-sign/](macho-sign/README.md) | The ad hoc signer of the macOS runner. |
+| [macho-sign/](macho-sign/README.md) | The ad hoc signer of the macOS `ztcl` program. |
 | [vm-image-verify/](vm-image-verify/README.md) | The check of a signed guest image release. |
 | [dev/](dev/README.md) | The dev tool: `./dev check`, `./dev suite`, `./dev ci`, and the panel. |
 | [lib/](lib/README.md) | Shared Tcl helpers that the tools load with `source`. |
@@ -40,30 +40,30 @@ These four files stay at the top of `tools/`. ztk checks each copy against the f
 
 ## How to run a tool
 
-Build the runner first:
+Build the `ztcl` program first:
 
 ```sh
 zig build
 ```
 
-Run a Tcl tool from the root of the repository with the runner and the capabilities that it needs:
+Run a Tcl tool from the root of the repository with the `ztcl` program and the capabilities that it needs:
 
 ```sh
 zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/ref-coverage.tcl zig-out/bin/ztcl
 ```
 
-The runner gives a script no host access by default. `--allow` turns on each capability that the tool uses:
+The `ztcl` program gives a script no host access by default. `--allow` turns on each capability that the tool uses:
 
 | Capability | The tool uses it to |
 |---|---|
 | `file`, `channels` | Read and write files. |
-| `exec` | Start programs: the runner, `zig`, `git`, a browser. |
+| `exec` | Start programs: the `ztcl` program, `zig`, `git`, a browser. |
 | `env` | Read environment variables, and make temp folders. |
 | `clock` | Measure time. |
 | `socket`, `event` | Serve pages or talk to a browser or a server. |
 | `package` | Load modules such as `ztcl::cdp`. |
 
-The top of each tool gives its usage line with its capabilities. Many tools also run in tclsh 8.6. A runner with the name `tclsh` turns on the capabilities of tclsh:
+The top of each tool gives its usage line with its capabilities. Many tools also run in tclsh 8.6. A `ztcl` program with the name `tclsh` turns on the capabilities of tclsh:
 
 ```sh
 ln -sf ztcl zig-out/bin/tclsh

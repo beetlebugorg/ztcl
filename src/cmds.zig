@@ -2157,7 +2157,7 @@ pub fn cmdPuts(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (args.len != 1) return it.wrongArgs("puts ?-nonewline? ?channelId? string");
     if (comptime @import("sys.zig").channels) {
-        // A runner that acts as `tclsh` has real standard channels.
+        // A `ztcl` program that acts as `tclsh` has real standard channels.
         if (it.chans.table.count() > 0) {
             if (try @import("chan.zig").putsValue(it, std_name, args[0], newline)) return Value.empty;
         }

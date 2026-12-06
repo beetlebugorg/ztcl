@@ -12,7 +12,7 @@ const std = @import("std");
 /// The Tcl release whose behavior an interpreter follows. Each command
 /// whose behavior differs between the releases reads `Interp.tcl`.
 /// `Interp.init` gives 8.6, the release of the C API of libztcl
-/// (`Tcl_CreateInterp`). The hosts of ztcl (the runner, the programs of
+/// (`Tcl_CreateInterp`). The hosts of ztcl (the `ztcl` program, the programs of
 /// `ztcl build`, and the wasm builds) start at `host_default`.
 pub const TclVersion = enum {
     v8_6,

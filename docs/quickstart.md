@@ -38,7 +38,7 @@ $ ztcl --mem 67108864 hog.tcl
 hog.tcl:1: the script used too much memory
 ```
 
-`catch` and `try` cannot catch the compute limit. The default memory limit of the runner is 2 GiB.
+`catch` and `try` cannot catch the compute limit. The default memory limit of the `ztcl` program is 2 GiB.
 
 ## Turn on host access
 

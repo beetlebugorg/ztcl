@@ -13,7 +13,7 @@ const ev = @import("testkit.zig").eval;
 /// delivers a change some milliseconds after it, so this polls until a
 /// poll after the first change brings no more, for at most 2 seconds.
 fn nap() void {
-    // Linux and Windows have the sleep of the runner; macOS has no
+    // Linux and Windows have the sleep of the `ztcl` program; macOS has no
     // poll of a null list, so it uses nanosleep.
     if (@import("builtin").os.tag != .macos) return tcl.proc.sleepMs(20);
     const ts: std.c.timespec = .{ .sec = 0, .nsec = 20 * std.time.ns_per_ms };

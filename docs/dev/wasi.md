@@ -59,7 +59,7 @@ A module with these imports, embedded with `wasm-tools component embed` and made
 
 ## The capabilities
 
-Each capability stays off by default, as on the other targets (AGENTS.md rule 3). The runner turns them on from its flags, as on Linux.
+Each capability stays off by default, as on the other targets (AGENTS.md rule 3). The `ztcl` program turns them on from its flags, as on Linux.
 
 | Capability | Preview 1 | WASI 0.3.2 |
 |---|---|---|
@@ -74,7 +74,7 @@ Each capability stays off by default, as on the other targets (AGENTS.md rule 3)
 
 ### Files and the root folder
 
-The root folder jail maps to one preopened directory. The runner gives `--root DIR`, and the host preopens DIR (for wasmtime: `--dir DIR::/`). `fsroot` opens each path relative to the descriptor of that preopen, with the same checks as on Linux: no `..` above the root, and no symlink that leaves it. WASI also limits paths to the preopen, so there are two checks. The ztcl check stays the one that the tests prove.
+The root folder jail maps to one preopened directory. The `ztcl` program gives `--root DIR`, and the host preopens DIR (for wasmtime: `--dir DIR::/`). `fsroot` opens each path relative to the descriptor of that preopen, with the same checks as on Linux: no `..` above the root, and no symlink that leaves it. WASI also limits paths to the preopen, so there are two checks. The ztcl check stays the one that the tests prove.
 
 ### Sockets
 

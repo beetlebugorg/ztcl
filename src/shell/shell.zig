@@ -1,8 +1,8 @@
-//! The interactive shell of the runner: the loop that reads a command
+//! The interactive shell of the `ztcl` program: the loop that reads a command
 //! with the line editor, runs it, and prints its result.
 //!
-//! The shell starts when the runner gets no file and standard input and
-//! output are a terminal. With TERM=dumb or no terminal, the runner keeps
+//! The shell starts when the `ztcl` program gets no file and standard input and
+//! output are a terminal. With TERM=dumb or no terminal, the `ztcl` program keeps
 //! its plain line input. At the start the shell reads `~/.ztclrc` in the
 //! interpreter (with the command `shell` below) and the history file
 //! `~/.ztcl_history`. After each command it adds the command to the
@@ -41,7 +41,7 @@
 //!
 //! The environment variable NO_COLOR turns the colors off.
 //!
-//! The runner calls `loop`, which reads the terminal and gives each read
+//! The `ztcl` program calls `loop`, which reads the terminal and gives each read
 //! to `feed`. The WebAssembly build has no terminal: the embedder calls
 //! `begin`, gives each key to `feed`, and gets the output from the
 //! terminal of `term_web.zig`. An embedder with a terminal of its own,
@@ -78,7 +78,7 @@ pub const Options = struct {
     home: ?[]const u8 = null,
     no_color: bool = false,
     /// The color depth of the terminal, and true on a light background
-    /// (the runner reads COLORTERM, TERM, and COLORFGBG).
+    /// (the `ztcl` program reads COLORTERM, TERM, and COLORFGBG).
     depth: render.Depth = .c16,
     light: bool = false,
     editor_cmd: ?[]const u8 = null,

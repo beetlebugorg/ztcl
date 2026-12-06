@@ -1,9 +1,9 @@
-//! The usage text of the `ztcl` runner, for `--help`, `-h`, and an
+//! The usage text of the `ztcl` program, for `--help`, `-h`, and an
 //! unknown flag.
 //!
 //! `main` holds the forms of the command line and one line for each
-//! flag of the runner loop of `main.zig`. `value_flags` are the flags
-//! that read the next word, so the runner can say that a value is
+//! flag of the `ztcl` program loop of `main.zig`. `value_flags` are the flags
+//! that read the next word, so the `ztcl` program can say that a value is
 //! missing. `isHelp` is the test of a help word. A subcommand prints
 //! its own text for `ztcl SUBCOMMAND --help`.
 //!
@@ -76,7 +76,7 @@ pub const main =
     \\  --jit-stress-alloc N  the number of the allocation of the compiler that fails first, for its tests
     \\
     \\A script can request capabilities and a root folder in lines "#: allow NAME ..." and
-    \\"#: root DIR" before its first command: the runner then reads the answer of the user.
+    \\"#: root DIR" before its first command: `ztcl` then reads the answer of the user.
     \\
     \\  --help, -h            print this text
     \\  --version             print the version
@@ -95,7 +95,7 @@ pub const code =
     \\
 ;
 
-/// The flags of the runner that read the next word.
+/// The flags of the `ztcl` program that read the next word.
 pub const value_flags = [_][]const u8{
     "--allow",            "--root",            "--net",            "--compute",          "--mem",
     "--exec-allow",       "--exec-allow-root", "--exec-env",       "--exec-timeout",     "--registry-allow",
@@ -118,7 +118,7 @@ pub fn takesValue(word: []const u8) bool {
 
 test "each flag with a value has a line in the usage, and the help words" {
     for (value_flags) |f| {
-        // Two flags are for the tests of the runner and have no line.
+        // Two flags are for the tests of the `ztcl` program and have no line.
         if (std.mem.eql(u8, f, "--iso-handle") or std.mem.eql(u8, f, "--exe-name")) continue;
         errdefer std.debug.print("flag: {s}\n", .{f});
         const needle = try std.fmt.allocPrint(std.testing.allocator, "\n  {s} ", .{f});

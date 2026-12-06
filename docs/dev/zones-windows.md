@@ -9,9 +9,9 @@ On Windows `clock` has no zone data of the host, so a named zone such as `:Europ
 - `zone(name)` gives the TZif bytes of a name such as `Europe/Berlin`. `safeZoneName` checks the name first: letters, digits, `_`, `+`, `-`, and `/`, with no `..` and no `/` at the start.
 - `local()` gives the TZif bytes of the zone of the system.
 
-The runner (`src/cli/main.zig`) reads `/usr/share/zoneinfo/NAME` for `zone`, and for `local` the zone of `TZ`, then `/etc/localtime`. On Windows `local` gives null, so the local zone is UTC, and `zone` finds no file.
+The `ztcl` program (`src/cli/main.zig`) reads `/usr/share/zoneinfo/NAME` for `zone`, and for `local` the zone of `TZ`, then `/etc/localtime`. On Windows `local` gives null, so the local zone is UTC, and `zone` finds no file.
 
-This plan changes the two functions of the runner on Windows only. `clock`, the WebAssembly build, and the embedders keep the interface.
+This plan changes the two functions of the `ztcl` program on Windows only. `clock`, the WebAssembly build, and the embedders keep the interface.
 
 ## The choice of the data
 
@@ -32,7 +32,7 @@ The data of tzdata is in the public domain, and so are the TZif files that `zic`
 - `tools/fetch/tzdata-update.tcl` (Linux): fetches `tzdata-VERSION.tar.gz` and its `.asc` from IANA, checks the signature with the key of the tz project, runs `zic -b slim`, and packs the result with `tools/gen/tzpack.zig` into `src/tzdata/zones.bin`. The script records the version in `src/tzdata/VERSION`. A new release of tzdata is one run of the script and one commit.
 - `zones.bin`: a header with the version, a table of the 598 names sorted by name, each with the index of its file, and the 345 distinct files in one deflate stream. A link such as `US/Eastern` has the index of its target.
 - `src/tzdata.zig`: `lookup(a, name) ?[]u8` finds the name with a binary search and gives a copy of its TZif bytes. The first call inflates the stream (207,069 bytes) once for the process, under a `std.once`, with the allocator of the process. The interpreter gets a copy in its own allocator, as it gets the bytes of a file today, so the memory limit counts only the zones that a script uses.
-- `build.zig` embeds `zones.bin` with `@embedFile` in the runner and in libztcl for Windows. The other targets read the zone data of the host, so its updates follow the system. An option `-Dtzdata=embed` turns the data on for another target, such as WebAssembly, later.
+- `build.zig` embeds `zones.bin` with `@embedFile` in the `ztcl` program and in libztcl for Windows. The other targets read the zone data of the host, so its updates follow the system. An option `-Dtzdata=embed` turns the data on for another target, such as WebAssembly, later.
 
 ## `zone` on Windows
 
@@ -44,8 +44,8 @@ The name passes `safeZoneName` before either step, as today.
 ## `local` on Windows
 
 1. A `TZ` that names a zone (`:America/Detroit` or `America/Detroit`) comes first, as on Linux, so a run with a fixed `TZ` gives the same times on each machine.
-2. `GetDynamicTimeZoneInformation` gives the key of the zone of Windows, such as `Eastern Standard Time`. `ucal_getTimeZoneIDForWindowsID` of `icu.dll` maps it to the IANA name (`America/New_York`), and `zone` gives its data. The runner loads `icu.dll` with `LoadLibraryExW` and `LOAD_LIBRARY_SEARCH_SYSTEM32` at the first use, so a program on a Windows with no `icu.dll` still starts. The ICU of the host was checked: `Eastern Standard Time` gives `America/New_York`.
-3. With no `icu.dll`, or a key that ICU does not map, the runner makes a POSIX rule from the `Bias`, `StandardBias`, `DaylightBias`, `StandardDate`, and `DaylightDate` of the same answer: a date with a year of 0 is the day `wDayOfWeek` of week `wDay` of month `wMonth` (week 5 is the last), the form `Mm.w.d/h`. The names are numeric in angle brackets, such as `<-05>5<-04>,M3.2.0,M11.1.0`, since the names of Windows are long names.
+2. `GetDynamicTimeZoneInformation` gives the key of the zone of Windows, such as `Eastern Standard Time`. `ucal_getTimeZoneIDForWindowsID` of `icu.dll` maps it to the IANA name (`America/New_York`), and `zone` gives its data. The `ztcl` program loads `icu.dll` with `LoadLibraryExW` and `LOAD_LIBRARY_SEARCH_SYSTEM32` at the first use, so a program on a Windows with no `icu.dll` still starts. The ICU of the host was checked: `Eastern Standard Time` gives `America/New_York`.
+3. With no `icu.dll`, or a key that ICU does not map, the `ztcl` program makes a POSIX rule from the `Bias`, `StandardBias`, `DaylightBias`, `StandardDate`, and `DaylightDate` of the same answer: a date with a year of 0 is the day `wDayOfWeek` of week `wDay` of month `wMonth` (week 5 is the last), the form `Mm.w.d/h`. The names are numeric in angle brackets, such as `<-05>5<-04>,M3.2.0,M11.1.0`, since the names of Windows are long names.
 4. With `DynamicDaylightTimeDisabled` set (the user turned off the change of the clock), the zone is the fixed offset of `Bias`.
 
 The child of an isolated thread runs in an AppContainer that can read the files of Windows, so it loads `icu.dll` too. A `TZDIR` under the folder of a user is out of its reach, and it gets the data of the build.
@@ -66,13 +66,13 @@ The child of an isolated thread runs in an AppContainer that can read the files 
 
 ## The order of the work
 
-Steps 1 and 2 are done: the data and `src/tzdata.zig` (#1182), and `src/winzone.zig` with the runner and libztcl.
+Steps 1 and 2 are done: the data and `src/tzdata.zig` (#1182), and `src/winzone.zig` with the `ztcl` program and libztcl.
 
 1. `tools/fetch/tzdata-update.tcl`, `tools/gen/tzpack.zig`, `src/tzdata/zones.bin`, `src/tzdata.zig`, and its unit test, with the slim test of `clock`.
-2. `zone` and `local` of the runner on Windows, and the POSIX rule with its test.
+2. `zone` and `local` of the `ztcl` program on Windows, and the POSIX rule with its test.
 3. `tools/zone-compare.tcl` and the docs.
 
 ## Open points
 
-- The size of the data in libztcl: 50,641 bytes, the same as in the runner.
+- The size of the data in libztcl: 50,641 bytes, the same as in the `ztcl` program.
 - The update of the data: a release of tzdata comes a few times a year, and each release of ztcl names the version of its data.

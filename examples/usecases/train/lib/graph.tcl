@@ -186,7 +186,7 @@ proc ::ai::simplify {G} {
     Finish $G
 }
 
-# ---- Code generation and the runner
+# ---- Code generation and the `ztcl` program
 
 # The Tcl script of a graph: one command for each node.
 proc ::ai::Script {G} {

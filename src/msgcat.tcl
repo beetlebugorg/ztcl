@@ -474,7 +474,7 @@ proc ::msgcat::mcforgetpackage {} {
 }
 
 # Sets the locale to the first locale of the environment, else c, as
-# the start of msgcat in Tcl. The runner calls it again after it fills
+# the start of msgcat in Tcl. The `ztcl` program calls it again after it fills
 # the array env (a program with a name of tclsh), since the capability
 # clock loads this file before.
 proc ::msgcat::InitLocale {} {

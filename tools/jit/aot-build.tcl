@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Checks `ztcl build --aot` (docs/dev/aot-tasks/ task 06) on each script
-# of tests/jit/. The runner must be a build of `zig build -Daot-region`.
+# of tests/jit/. The `ztcl` program must be a build of `zig build -Daot-region`.
 # For each script:
 #
 # 1. `ztcl build --aot` gives a program with the tier 1 code of its procs
@@ -38,7 +38,7 @@ set paths [lrange $argv 1 end]
 set runner [file normalize $runner]
 cd $root
 if {![llength $paths]} {set paths [lsort [glob tests/jit/*.tcl]]}
-# A runner with no code region (a plain build, or a target with no
+# A `ztcl` program with no code region (a plain build, or a target with no
 # region form yet) has no marker, and the check skips it.
 if {[string first ztcl.aot.code.v1 [run::readBinary $runner]] < 0} {
     puts "aot-build.tcl: skipped: $runner has no code region (zig build -Daot-region, on arm64 macOS, x86-64 Linux, or arm64 Linux)"
@@ -96,7 +96,7 @@ proc build {path out extra} {
     return [list [expr {!$rc}] $msg]
 }
 
-# The layout record of the runner with its last byte changed.
+# The layout record of the `ztcl` program with its last byte changed.
 set rec [string trim [exec $runner --jit-layout]]
 set skew $tmp/skew.hex
 set f [open $skew w]

@@ -27,7 +27,7 @@ The records show that `n` goes back to 0 at the negative item, so the line 6 is 
 
 ## ztcl debug
 
-Give the options of `ztcl debug` first, then the options of the runner, then the script.
+Give the options of `ztcl debug` first, then the options of the `ztcl` program, then the script.
 
 ```sh
 ztcl debug --explain average.tcl

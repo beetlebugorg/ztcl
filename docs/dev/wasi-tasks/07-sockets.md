@@ -9,8 +9,8 @@ Platform: shared/wasi.
 ## Files
 
 - `src/sys_wasi.zig`: `listenAt`, `connectTo`, `accept`, `sockName`, `peerName`, `shutdown`, and `connectError` on `wasi:sockets/types`. WASI 0.3 has two socket interfaces, `types` and `ip-name-lookup`, in place of the seven of 0.2. A connection is a pair of `stream<u8>`, and `accept` gives a stream of sockets. `resolve` uses `wasi:sockets/ip-name-lookup`.
-- `wit/ztcl.wit`: the runner world imports `wasi:sockets`.
-- `tools/wasm/wasi-run.tcl`: gives wasmtime the socket flags only when the runner gets the socket capability.
+- `wit/ztcl.wit`: the `ztcl` program world imports `wasi:sockets`.
+- `tools/wasm/wasi-run.tcl`: gives wasmtime the socket flags only when the `ztcl` program gets the socket capability.
 
 ## Rules
 

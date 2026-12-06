@@ -118,7 +118,7 @@ fn measureTsc() u64 {
 /// to it. Gives the guest and its socket.
 pub fn start(a: std.mem.Allocator, path: []const u8, mem: u64) ?*Guest {
     const img = readImage(path) orelse {
-        why = "no ztcl unikernel image next to the runner: build it with zig build unikernel";
+        why = "no ztcl unikernel image next to the `ztcl` program: build it with zig build unikernel";
         return null;
     };
     const want_mb: u64 = (if (mem >= @as(u64, max_mb) << 19) max_mb else 2 * @as(u32, @intCast((mem + (1 << 20) - 1) >> 20))) + runtime_mb;

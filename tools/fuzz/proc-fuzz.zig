@@ -21,7 +21,7 @@
 //!
 //! In modes 2 and 3 a hook of the JIT makes the AOT code of each tier 1
 //! function (`jit/aot.zig`) and compares its bytes with the bytes of the
-//! JIT, as `--jit-aot-check` of the runner does. The same bytes run the
+//! JIT, as `--jit-aot-check` of the `ztcl` program does. The same bytes run the
 //! same way, so this compares the AOT code with the interpreter.
 //!
 //! The record of a run is the return code of `main`, its result or error

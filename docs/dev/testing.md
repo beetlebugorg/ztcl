@@ -41,7 +41,7 @@ tools/suite.sh set.test expr.test     # some files
 
 `tools/suite/suite-count.tcl` counts the tests of a file with a real `tclsh`, in a safe interpreter. `tools/suite/suite-scope.tsv` has the count and the scope of each file.
 
-`zig build suite-runner` builds `zig-out/bin/ztcl-suite`, the runner with the test commands of `tools/build/suite_cmds.zig`: `testregexp`, `testevalex`, and the `testexpr` commands. Each one calls real ztcl code. The library, the default runner, and the WebAssembly build do not have them.
+`zig build suite-runner` builds `zig-out/bin/ztcl-suite`, the `ztcl` program with the test commands of `tools/build/suite_cmds.zig`: `testregexp`, `testevalex`, and the `testexpr` commands. Each one calls real ztcl code. The library, the default `ztcl` program, and the WebAssembly build do not have them.
 
 `tools/suite.sh` gives each test file a fresh root folder with a copy of the support scripts of the Tcl tests, and it deletes that folder after the file. It turns on each capability: `package`, `interp`, `clock`, `channels`, `file`, `event`, `socket`, and `exec`. The suite stays offline and inside the root folder:
 
@@ -130,11 +130,11 @@ The largest groups of tests that still fail in scope: `info frame`, step traces,
 | `node tests/web/wasm-mem.mjs zig-out/lib/ztcl.wasm` | The same check on WebAssembly. `--browser <path>` runs it in Chromium or Firefox. `--stress` compares a run with a collection at each safe point. |
 | `tools/suite.sh -g N` | The suite with a collection at each Nth safe point and allocation. A freed block is poisoned. |
 | `tools/gc-fuzz.py -r <runner>` | Random programs with a collection at each safe point and allocation, compared with `--gc off`. |
-| `zig build suite-runner -Dgc-precise=true -Drunner-optimize=ReleaseSafe` | A runner with the root rules of WebAssembly and safety checks, for the two commands above. |
+| `zig build suite-runner -Dgc-precise=true -Drunner-optimize=ReleaseSafe` | A `ztcl` program with the root rules of WebAssembly and safety checks, for the two commands above. |
 | `tools/bench/kostya.tcl` | The outside programs against `tclsh`. The table is in [the JIT plan](jit.md#results-of-milestones-0-and-b). |
-| `ztcl --allow file,channels,exec --tclsh tools/suite/diff-tclsh.tcl -r <runner> -t <tclsh>` | Generated scripts of the core commands with a compiled form, with nested commands as arguments, in loops at the top level, in procs, lambdas, coroutines, namespaces, procs with upvar, and bodies of uplevel, with traces that change the value, against `tclsh`. When `tclsh` has the package Thread, the cases also use `thread::send` and run bodies in a thread (`--thread auto`). The laws of the manual pages are cases too (method 5 of [fast-path-proofs.md](fast-path-proofs.md)), and `--no-inline` is a mode when the runner has it, in the interpreter and the JIT (#1232). Each difference is reduced to a smallest case. The faults with an open issue are counted under it. The gate runs the 200 scripts of the seeds from 1 against `tclsh8.6` (the check `diff-tclsh`, at most 60 s), and skips the check on a machine with no `tclsh8.6`. |
+| `ztcl --allow file,channels,exec --tclsh tools/suite/diff-tclsh.tcl -r <runner> -t <tclsh>` | Generated scripts of the core commands with a compiled form, with nested commands as arguments, in loops at the top level, in procs, lambdas, coroutines, namespaces, procs with upvar, and bodies of uplevel, with traces that change the value, against `tclsh`. When `tclsh` has the package Thread, the cases also use `thread::send` and run bodies in a thread (`--thread auto`). The laws of the manual pages are cases too (method 5 of [fast-path-proofs.md](fast-path-proofs.md)), and `--no-inline` is a mode when the `ztcl` program has it, in the interpreter and the JIT (#1232). Each difference is reduced to a smallest case. The faults with an open issue are counted under it. The gate runs the 200 scripts of the seeds from 1 against `tclsh8.6` (the check `diff-tclsh`, at most 60 s), and skips the check on a machine with no `tclsh8.6`. |
 
-`cmdMZ-6.6` compares wall-clock times of `timerate`. It fails with `-g 64` on a native runner, because the stress mode slows each allocation. It passes without stress and with the precise runner at `-g 64`.
+`cmdMZ-6.6` compares wall-clock times of `timerate`. It fails with `-g 64` on a native `ztcl` program, because the stress mode slows each allocation. It passes without stress and with the precise runner at `-g 64`.
 
 ## JIT tests
 
@@ -143,7 +143,7 @@ The largest groups of tests that still fail in scope: `info frame`, step traces,
 | `zig build test` and `zig build test -Djit=false` | The unit tests with and without the JIT code. `src/jit/tests.zig` runs scripts in both modes and compares the output, the error, `errorInfo`, the steps, and the memory count. |
 | `tools/jit/jit-diff.tcl` | Each script of `tests/jit/`, `tests/mem/`, and `bench/` in three modes (`--no-jit`, `--jit-threshold 0 --no-jit-tier2`, `--no-jit-tier2`) with `--gc off`: the output, the exit code, the steps, and the memory count. The interpreter output of `tests/jit/` equals the `.out` file from tclsh. Then the compute limit sweep of `tests/jit/sweep/`, and the native stack of 500 proc calls with the suite runner. `-x "--gc-stress 1"` adds the stress mode. |
 | `tools/suite.sh -j` and `-n` | The suite with `--jit-threshold 0 --no-jit-tier2`, and with `--no-jit`. Each file has the pass count of the default run. |
-| `tools/inline-diff.sh [runner]`, `tools/suite.sh -i`, and `zig build test -Dno-inline` | The inline forms against the plain path (#1241, [fast-path-proofs.md](fast-path-proofs.md)). `--no-inline` runs each command in its plain form. The tool runs each script of `tests/jit/` and `tests/mem/` with the inline forms on, off, and with the JIT at threshold 0, and compares the output and the errors. With `-i` the suite has the pass count of the default run in each file. With `-Dno-inline` the unit tests pass, except the tests that check the compiled forms themselves: `src/jit/tests.zig` and the test of the inline forms in `src/thread_tests.zig`. Use a ReleaseSafe runner: a Debug runner fails `depth.tcl` on the native stack. |
+| `tools/inline-diff.sh [runner]`, `tools/suite.sh -i`, and `zig build test -Dno-inline` | The inline forms against the plain path (#1241, [fast-path-proofs.md](fast-path-proofs.md)). `--no-inline` runs each command in its plain form. The tool runs each script of `tests/jit/` and `tests/mem/` with the inline forms on, off, and with the JIT at threshold 0, and compares the output and the errors. With `-i` the suite has the pass count of the default run in each file. With `-Dno-inline` the unit tests pass, except the tests that check the compiled forms themselves: `src/jit/tests.zig` and the test of the inline forms in `src/thread_tests.zig`. Use a ReleaseSafe `ztcl` program: a Debug `ztcl` program fails `depth.tcl` on the native stack. |
 | `tools/bench/jit-perf.tcl --check off` and `--check jit` | The instruction counts of `puts hi` and `bench/` against `bench/jit-baseline.tsv` (at most 1 % above) and `bench/jit-gates.tsv`. |
 | `tools/jit/jit-asm-golden.tcl --check` | The golden table of the assembler is the output of `zig cc` today. |
 | `tools/gc-fuzz.py -r <runner> -j` | The collector fuzzer with the JIT at threshold 0 in the stress run. |
@@ -151,14 +151,14 @@ The largest groups of tests that still fail in scope: `info frame`, step traces,
 
 ## The size report
 
-`tools/bench/size-report.tcl` builds the runner with `-Dbatteries=core`, with `full`, and with `full` and each module off. Each build uses `-Dstrip=true`. The size of a module is the full size minus the size without it. The row `table` is the rest: the module table and the small `package`. The script also builds `ztcl.wasm` with the modules and with `-Dbatteries=core`.
+`tools/bench/size-report.tcl` builds the `ztcl` program with `-Dbatteries=core`, with `full`, and with `full` and each module off. Each build uses `-Dstrip=true`. The size of a module is the full size minus the size without it. The row `table` is the rest: the module table and the small `package`. The script also builds `ztcl.wasm` with the modules and with `-Dbatteries=core`.
 
 ```sh
 CAP tools/bench/size-report.tcl            # writes zig-out/size/size.md and size.tsv
 CAP tools/bench/size-report.tcl --check    # fails above the budget
 ```
 
-`--check` compares the numbers with `tools/bench/size-budget.tsv`, the rows of the size table of [the plan](stdlib.md#the-size-budget). It fails when the full runner of x86-64 Linux is above 6,600,000 bytes, when a module is more than 10 % above its row, when `ztcl.wasm` with modules is above 1,600,000 bytes, or when the wasm build with no module is above 1 000 000 bytes. A PR that makes a module larger changes its row and gives the reason. `--plant BYTES` adds data to the test module `hello`, and the size workflow uses it to show that the check fails.
+`--check` compares the numbers with `tools/bench/size-budget.tsv`, the rows of the size table of [the plan](stdlib.md#the-size-budget). It fails when the full `ztcl` program of x86-64 Linux is above 6,600,000 bytes, when a module is more than 10 % above its row, when `ztcl.wasm` with modules is above 1,600,000 bytes, or when the wasm build with no module is above 1 000 000 bytes. A PR that makes a module larger changes its row and gives the reason. `--plant BYTES` adds data to the test module `hello`, and the size workflow uses it to show that the check fails.
 
 The workflow `size.yml` runs the report on x86-64 Linux, arm64 macOS, and x86-64 Windows and puts the table in the summary of the job. The gate of the full size applies to x86-64 Linux only.
 

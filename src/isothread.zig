@@ -58,8 +58,8 @@ const Allocator = std.mem.Allocator;
 const on_win = builtin.os.tag == .windows;
 
 pub const supported = thread.supported and !thread.web and (builtin.os.tag == .linux or builtin.os.tag == .macos or (on_win and isow.supported));
-/// The platforms where the bridge starts the runner itself. On Windows
-/// the runner starts in the sandbox of `isolate_windows.zig`, and on
+/// The platforms where the bridge starts the `ztcl` program itself. On Windows
+/// the `ztcl` program starts in the sandbox of `isolate_windows.zig`, and on
 /// Linux in the namespaces of `isolate_linux.zig`.
 pub const spawns_runner = builtin.os.tag == .macos or on_win or (on_linux and isol.supported);
 const isow = @import("isolate_windows.zig");
@@ -639,7 +639,7 @@ fn rootOf(it: *Interp) *Interp {
 
 /// Makes the bridge of a new isolated thread. The caller holds the
 /// group lock, so this only allocates.
-/// With `vm`, the child is the runner in a guest of `ztcl::vm`
+/// With `vm`, the child is the `ztcl` program in a guest of `ztcl::vm`
 /// (`isovm.zig`, Linux with KVM): the thread gets no capability that
 /// reaches the host (`vm_masked`), since the guest has no files, sockets,
 /// or processes of the host. With `guest` unikernel, the child is the
@@ -654,13 +654,13 @@ pub fn prepare(it: *Interp, w: *Worker, st: anytype, host_files: bool, write: []
         if (guest == .unikernel) return prepareVm(it, w, st);
         vm_spawner = @import("microvm.zig").isoSpawner(root) orelse {
             const why = @import("microvm.zig").isoWhy();
-            return it.failCode("ZTCL ISOLATION LEVEL", "the level vm needs ztcl::vm on Linux with KVM and a guest of the runner (Host.iso_kernel and iso_initrd){s}{s}", .{ if (why.len > 0) ": " else "", why });
+            return it.failCode("ZTCL ISOLATION LEVEL", "the level vm needs ztcl::vm on Linux with KVM and a guest of the `ztcl` program (Host.iso_kernel and iso_initrd){s}{s}", .{ if (why.len > 0) ": " else "", why });
         };
     }
     if (!vm and root.iso_spawn == null and !spawns_runner)
         return it.failCode("ZTCL ISOLATION LEVEL", "the level process is not available on this platform yet", .{});
     if (!vm and root.iso_runner == null and root.iso_spawn == null)
-        return it.failCode("ZTCL ISOLATION RUNNER", "the embedder gives no runner for isolated threads", .{});
+        return it.failCode("ZTCL ISOLATION RUNNER", "the embedder gives no `ztcl` program for isolated threads", .{});
     // The sandbox of a child gives it no folder of the user, so host mode
     // with no `-files host` gives it only errors of access later. A
     // creator with a root folder has no files of the host to give.
@@ -716,12 +716,12 @@ pub fn prepare(it: *Interp, w: *Worker, st: anytype, host_files: bool, write: []
 }
 
 /// The bridge of a thread at the level vm: the ztcl unikernel next to
-/// the runner, on KVM (`isouk.zig`). The guest has no files and no
+/// the `ztcl` program, on KVM (`isouk.zig`). The guest has no files and no
 /// sockets, so the child gets only the capabilities of `uk_caps`.
 fn prepareVm(it: *Interp, w: *Worker, st: anytype) Error!*Bridge {
     if (comptime !isouk.supported) return it.failCode("ZTCL ISOLATION LEVEL", "the level vm is not available on this platform yet", .{});
     const root = rootOf(it);
-    const runner = root.iso_runner orelse return it.failCode("ZTCL ISOLATION RUNNER", "the embedder gives no runner for isolated threads", .{});
+    const runner = root.iso_runner orelse return it.failCode("ZTCL ISOLATION RUNNER", "the embedder gives no `ztcl` program for isolated threads", .{});
     const g = w.group;
     const dir = std.fs.path.dirname(runner) orelse ".";
     const path = std.fs.path.join(g.gpa, &.{ dir, "ztcl-unikernel" }) catch return error.OutOfMemory;
@@ -869,7 +869,7 @@ fn spawnLinux(b: *Bridge, runner: []const u8) ?Fd {
 }
 
 /// The memory of the runtime of a child past the limit of its thread:
-/// the runner, its stacks, and the free space of its heap.
+/// the `ztcl` program, its stacks, and the free space of its heap.
 pub const runtime_mem: u64 = 64 << 20;
 
 /// The memory limit of the system for a child: the limit of the thread
@@ -1371,7 +1371,7 @@ fn endBridge(w: *Worker, b: *Bridge, reader: ?std.Thread) void {
 
 // ---- The child ----
 
-/// The clock and the event loop of the runner, for a child whose parent
+/// The clock and the event loop of the `ztcl` program, for a child whose parent
 /// thread had them.
 pub const Hosts = struct {
     clock: ?@import("clock.zig").Host = null,
@@ -1766,7 +1766,7 @@ fn ukPump() void {
     if (!childFrame(c)) childEnd(c);
 }
 
-/// The entry of the runner for `--iso-fd N`, or `--iso-handle 0x...` on
+/// The entry of the `ztcl` program for `--iso-fd N`, or `--iso-handle 0x...` on
 /// Windows.
 pub fn childProcess(a: Allocator, fd: Fd, hosts: Hosts) u8 {
     if (comptime !supported) return 2;

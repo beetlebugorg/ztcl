@@ -155,7 +155,7 @@ pub const jit_verify = @import("jit/verify.zig");
 pub const jit_tier2 = @import("jit/tier2.zig");
 /// The bundle of `ztcl build --wasm`.
 pub const wasmbundle = @import("wasmbundle.zig");
-/// The interactive shell of the runner and its terminal, for the runner
+/// The interactive shell of the `ztcl` program and its terminal, for the `ztcl` program
 /// and for the WebAssembly builds with a shell.
 /// The command table of the reference, for `ztcl doc`.
 pub const reftable = @import("shell/reftable.zig");

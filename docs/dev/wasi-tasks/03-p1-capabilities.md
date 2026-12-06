@@ -4,7 +4,7 @@ Platform: shared/wasi.
 
 ## Goal
 
-The runner turns on `file`, channels, `clock`, `random`, `env`, and the event loop (`after`, `vwait`, `update`, `fileevent`) with the same `--allow` flags as on Linux. Each one uses preview 1 imports.
+The `ztcl` program turns on `file`, channels, `clock`, `random`, `env`, and the event loop (`after`, `vwait`, `update`, `fileevent`) with the same `--allow` flags as on Linux. Each one uses preview 1 imports.
 
 ## Files
 

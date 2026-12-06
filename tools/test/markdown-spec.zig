@@ -1,4 +1,4 @@
-//! The runner of the spec examples of the Markdown reader. It reads a
+//! The `ztcl` program of the spec examples of the Markdown reader. It reads a
 //! spec file in the form of the CommonMark spec: each example sits
 //! between a line of 32 backticks and the word `example` (with the names
 //! of extensions after it in the GFM spec) and a line of 32 backticks,

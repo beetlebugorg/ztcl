@@ -1,4 +1,4 @@
-//! The array `tcl_platform` of the host, as tclsh gives it: the runner
+//! The array `tcl_platform` of the host, as tclsh gives it: the `ztcl` program
 //! (`src/cli/main.zig`) and libztcl (`src/cext/app.zig`) set it for an
 //! interp of a tclsh. Each other interpreter has the fixed values of
 //! `startVars`.

@@ -13,7 +13,7 @@
 //!
 //! An ELF runtime loses its DWARF sections (`.debug_*`) that are past
 //! each segment (`dropDebug`): a release runner of ztcl has 44 MB of
-//! them, so a program of `ztcl build` from the runner itself was 62 MB
+//! them, so a program of `ztcl build` from the `ztcl` program itself was 62 MB
 //! (ztcl#1456). The loader never maps them, and the runtimes of `zig
 //! build runtimes` are stripped already. The other sections stay, with
 //! their headers, so the slot search below still works.

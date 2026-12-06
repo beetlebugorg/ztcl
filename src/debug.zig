@@ -45,7 +45,7 @@ pub const Options = struct {
     mcp: bool = false,
     /// Serve the debugger over the Debug Adapter Protocol (`dap.zig`).
     dap: bool = false,
-    /// The file of `--record` or `--replay`. The runner reads and
+    /// The file of `--record` or `--replay`. The `ztcl` program reads and
     /// writes it, and gives the tape in `tape`.
     record_path: ?[]const u8 = null,
     replay_path: ?[]const u8 = null,
@@ -546,7 +546,7 @@ pub fn writeJson(a: Allocator, rep: *const Report, opts: Options) Allocator.Erro
 }
 
 /// Parses the options of `ztcl debug` from `args`. `rest` gets the index
-/// of each word that is not an option of `ztcl debug`, for the runner.
+/// of each word that is not an option of `ztcl debug`, for the `ztcl` program.
 pub fn parseArgs(a: Allocator, args: anytype, opts: *Options, rest: *std.ArrayList(usize)) (Allocator.Error || error{BadOption})!void {
     var probes: std.ArrayList([]const u8) = .empty;
     var qs: std.ArrayList(Question) = .empty;
@@ -593,9 +593,9 @@ pub fn parseArgs(a: Allocator, args: anytype, opts: *Options, rest: *std.ArrayLi
 }
 
 pub const help =
-    \\Use: ztcl debug [options] [runner options] script.tcl
-    \\     ztcl debug --mcp [runner options]
-    \\     ztcl debug --dap [runner options] [script.tcl]
+    \\Use: ztcl debug [options] [ztcl options] script.tcl
+    \\     ztcl debug --mcp [ztcl options]
+    \\     ztcl debug --dap [ztcl options] [script.tcl]
     \\
     \\Runs the script with probes and writes a report: the status, the
     \\error with the stack and the locals, the probes, and the records.
