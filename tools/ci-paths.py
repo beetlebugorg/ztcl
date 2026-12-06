@@ -23,8 +23,8 @@ The output has one line for each job: "run" with the file that selected
 it, or "skip". With --github, the tool also writes NAME=true or
 NAME=false for each job to FILE, in the format of $GITHUB_OUTPUT.
 With --full, each job runs (the schedule and a full run by hand).
-With --pr, only the quick gates of a pull request can run. Without
---pr, a gate with "pr_only" skips.
+With --pr, the run is a pull request: each gate whose paths changed
+runs, no more and no less. Without --pr, a gate with "pr_only" skips.
 """
 
 import os
@@ -130,21 +130,18 @@ NATIVE_TESTS = [
 RUNNER = "src/cli/main.zig"
 
 # The gates of ci.yml: each gate has its jobs, its Zig roots, and its globs.
-# "pr" marks the quick gates that a pull request runs. A pull request
-# skips the other gates: they run on a push to main and on the schedule.
-# "pr_only" marks a gate that a push to main skips, because a bigger job
+# A pull request runs each gate whose paths changed, as a push to main
+# does. "pr_only" marks a gate that a push to main skips, because a bigger job
 # of main tests the same.
 JOBS = {
     "quick": {
         "jobs": "Quick check (format, build, unit tests)",
-        "pr": True,
         "pr_only": True,
         "roots": [RUNNER, "src/ztcl.zig", "src/shell_tests.zig", "src/capi.zig"],
         "globs": ["src/**/*.zig", "tools/**/*.zig", "tests/**"],
     },
     "docs": {
         "jobs": "docs (the site, the reference checks)",
-        "pr": True,
         "roots": [RUNNER, "src/wasm.zig", "src/wasm_shell.zig"],
         "globs": DOCS + WEB + ["tools/*.tcl"],
     },
@@ -357,9 +354,6 @@ def main(argv):
         run = name in why
         if not run:
             state = "skip  (no change in its paths)"
-        elif pr and not job.get("pr"):
-            run = False
-            state = f"skip  (main and the schedule only; {why[name]})"
         elif not pr and not full and job.get("pr_only"):
             run = False
             state = "skip  (pull requests only)"
