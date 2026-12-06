@@ -47,9 +47,20 @@ pub fn known(name: []const u8) bool {
     return false;
 }
 
+/// The encodings that Tcl 9 added: tclsh 8.6 knows none of them.
+const only9 = [_][]const u8{ "cesu-8", "cp165", "ucs-2", "ucs-2be", "ucs-2le", "utf-16", "utf-16be", "utf-16le", "utf-32", "utf-32be", "utf-32le" };
+
+/// Whether `name` is an encoding of the other version of Tcl: tclsh 9
+/// has no `identity`, and tclsh 8.6 has none of `only9`.
+pub fn hidden(it: *Interp, name: []const u8) bool {
+    if (it.tcl9()) return eql(name, "identity");
+    for (only9) |n| if (eql(n, name)) return true;
+    return false;
+}
+
 /// An error for a name of no encoding: `unknown encoding "NAME"`.
 pub fn need(it: *Interp, name: []const u8) Error!void {
-    if (!known(name) and try lookup(it, name) == null) return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ENCODING {s}", .{name}), "unknown encoding \"{s}\"", .{name});
+    if (hidden(it, name) or (!known(name) and try lookup(it, name) == null)) return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ENCODING {s}", .{name}), "unknown encoding \"{s}\"", .{name});
 }
 
 /// Appends one character as UTF-8.
@@ -254,11 +265,13 @@ pub fn cmdEncoding(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             var out: std.ArrayList(Value) = .empty;
             // Tcl does not list `binary`.
             for (names) |n| {
-                if (!eql(n, "binary")) try out.append(a, .{ .str = n });
+                if (!eql(n, "binary") and !hidden(it, n)) try out.append(a, .{ .str = n });
             }
             // The encoding files of the folders, and the loaded encodings.
+            // An encoding of the other version of Tcl is not listed.
             var seen: std.StringHashMapUnmanaged(void) = .empty;
             for (names) |n| try seen.put(a, n, {});
+            for (only9) |n| if (hidden(it, n)) try seen.put(a, n, {});
             for (try folders(it)) |d| {
                 const rel = (fsroot.normal(it, d) catch continue) orelse continue;
                 const files = switch (fsroot.listDir(it, rel) catch continue) {
@@ -684,6 +697,7 @@ fn subTable(it: *Interp, x: *Escape, k: usize) Error!*const Table {
 /// a channel converts with no table: `utf-8`, `identity`, `binary`, and
 /// `iso8859-1`. `unicode` is `utf16`.
 pub fn forChannel(it: *Interp, name: []const u8) Error!?Encoding {
+    if (hidden(it, name)) return null;
     if (eql(name, "unicode") or eql(name, "utf-16") or eql(name, "utf-16le")) return .utf16;
     if (eql(name, "ascii")) {
         if (it.enc_tables.get(name)) |e| return e;

@@ -184,20 +184,27 @@ test "the encoding tables of the build work with no file (ztcl#1640)" {
         .{ "binary encode hex [encoding convertto cp1252 \"\\u20ac\"]", "80", "80" },
         .{ "encoding convertfrom koi8-r \\xc1", "\u{430}", "\u{430}" },
         .{ "expr {\"shiftjis\" in [encoding names]}", "1", "1" },
+        // cp165 is a table of Tcl 9 only.
+        .{ "expr {\"cp165\" in [encoding names]}", "0", "1" },
+        .{ "llength [encoding names]", "85", "95" },
     });
 }
 
 test "the forms of Unicode with no table (ztcl#1640)" {
     const caps = @backingInt(cap.channels);
     try check(caps, &.{
-        .{ "binary encode hex [encoding convertto utf-16be \"A\\U0001F600\"]", "0041d83dde00", "0041d83dde00" },
-        .{ "binary encode hex [encoding convertto utf-32 \"A\\u3042\"]", "4100000042300000", "4100000042300000" },
-        .{ "binary encode hex [encoding convertto cesu-8 \"\\U0001F600\"]", "eda0bdedb880", "eda0bdedb880" },
-        .{ "binary encode hex [encoding convertto ucs-2 \"\\U0001F600\"]", "fdff", "!unexpected character at index 0: 'U+01F600'" },
-        .{ "encoding convertfrom utf-16le \"\\x3d\\xd8\\x00\\xde\"", "\u{1F600}", "\u{1F600}" },
-        .{ "binary encode hex [encoding convertto utf-16 \"\\u3042\\udc00\"]", "423000dc", "!unexpected character at index 1: 'U+00DC00'" },
-        .{ "catch {encoding convertto utf-16 \"\\u3042\\udc00\"} m o; dict get $o -errorcode", "!key \"-errorcode\" not known in dictionary", "TCL ENCODING ILLEGALSEQUENCE 3" },
-        .{ "scan [encoding convertfrom utf-16 \"\\x41\\x00\\x00\"] %c%c", "65 65533", "!unexpected byte sequence starting at index 2: '\\x00'" },
+        // Tcl 8.6 has none of these encodings, and Tcl 9.1 has no
+        // `identity`, as in each tclsh.
+        .{ "binary encode hex [encoding convertto utf-16be \"A\\U0001F600\"]", "!unknown encoding \"utf-16be\"", "0041d83dde00" },
+        .{ "binary encode hex [encoding convertto utf-32 \"A\\u3042\"]", "!unknown encoding \"utf-32\"", "4100000042300000" },
+        .{ "binary encode hex [encoding convertto cesu-8 \"\\U0001F600\"]", "!unknown encoding \"cesu-8\"", "eda0bdedb880" },
+        .{ "binary encode hex [encoding convertto ucs-2 \"\\U0001F600\"]", "!unknown encoding \"ucs-2\"", "!unexpected character at index 0: 'U+01F600'" },
+        .{ "encoding convertfrom utf-16le \"\\x3d\\xd8\\x00\\xde\"", "!unknown encoding \"utf-16le\"", "\u{1F600}" },
+        .{ "binary encode hex [encoding convertto utf-16 \"\\u3042\\udc00\"]", "!unknown encoding \"utf-16\"", "!unexpected character at index 1: 'U+00DC00'" },
+        .{ "catch {encoding convertto utf-16 \"\\u3042\\udc00\"} m o; dict get $o -errorcode", "TCL LOOKUP ENCODING utf-16", "TCL ENCODING ILLEGALSEQUENCE 3" },
+        .{ "scan [encoding convertfrom utf-16 \"\\x41\\x00\\x00\"] %c%c", "!unknown encoding \"utf-16\"", "!unexpected byte sequence starting at index 2: '\\x00'" },
+        .{ "encoding convertto identity A", "A", "!unknown encoding \"identity\"" },
+        .{ "list [expr {\"utf-16\" in [encoding names]}] [expr {\"identity\" in [encoding names]}]", "0 1", "1 0" },
         .{ "binary encode hex [encoding convertto iso8859-1 \"\\u00e9\\U0001F600\"]", "e93f", "!unexpected character at index 1: 'U+01F600'" },
     });
 }
