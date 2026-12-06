@@ -139,6 +139,11 @@ const subs = [_]Sub{
     .{ .name = "prod", .f = Red(.prod, "prod") },
     .{ .name = "matmul", .f = cmdMatmul },
     .{ .name = "linear", .f = cmdLinear },
+    .{ .name = "tmatmul", .f = cmdTmatmul },
+    .{ .name = "ungather", .f = cmdUngather },
+    .{ .name = "scatter", .f = cmdScatter },
+    .{ .name = "window", .f = cmdWindow },
+    .{ .name = "unwindow", .f = cmdUnwindow },
     .{ .name = "attention", .f = cmdAttention },
     .{ .name = "rmsnorm", .f = cmdRmsnorm },
     .{ .name = "layernorm", .f = cmdLayernorm },
@@ -177,7 +182,8 @@ const modules_list = [_]mods.Module{.{
     \\    uplevel 1 [list proc $name args "tailcall $call {*}\$args"]
     \\    return $name
     \\}
-    ,
+    \\
+    ++ @embedFile("grad.tcl"),
 }};
 
 pub const modules: []const mods.Module = &modules_list;
@@ -1151,6 +1157,30 @@ fn cmdMatmul(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return ret(o);
 }
 
+/// tensor tmatmul A B: the transpose of A (n by m) times B (n by k), with
+/// the bits of `matmul [transpose A] B` and no transposed copy. It is the
+/// gradient of the weight of `matmul` and `linear`.
+fn cmdTmatmul(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    try arity(it, argv, 2, "tmatmul a b");
+    const a = try tensorOf(it, argv[1]);
+    const b = try tensorOf(it, argv[2]);
+    if (a.dtype != b.dtype) return fail(it, "tensor tmatmul: the dtypes {s} and {s} differ", .{ a.dtype.name(), b.dtype.name() });
+    if (a.rank != 2 or b.rank != 2 or a.shape[0] != b.shape[0]) {
+        return fail(it, "tensor tmatmul: the shapes {{{s}}} and {{{s}}} do not match", .{ try dimsText(it, a.dims()), try dimsText(it, b.dims()) });
+    }
+    const n = a.shape[0];
+    const m = a.shape[1];
+    const kk = b.shape[1];
+    const o = try newT(it, a.dtype, &.{ m, kk });
+    try charge(it, @as(usize, n) *| m *| kk, W.madd);
+    try charge(it, o.count, W.copy);
+    if (o.count > 0) switch (a.dtype) {
+        inline else => |d| k.tmatmul(d.Elem(), P(d.Elem(), a), P(d.Elem(), b), P(d.Elem(), o), n, m, kk, 0, m),
+    };
+    o.plainNans();
+    return ret(o);
+}
+
 /// The work of one thread part of `linear`: the columns c0..c1.
 const LinearJob = struct {
     x: *const Tensor,
@@ -1587,6 +1617,97 @@ fn cmdUnpick(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     switch (g.dtype) {
         inline else => |d| _ = k.unpick(d.Elem(), P(d.Elem(), g), idx.ptr, P(d.Elem(), o), r, c),
     }
+    return ret(o);
+}
+
+/// tensor ungather G INDEX N: N rows, each the sum of the rows of G whose
+/// index is its number, added in the order of INDEX. It is the adjoint of
+/// `gather`: the gradient of the rows of an embedding.
+fn cmdUngather(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    try arity(it, argv, 3, "ungather g index n");
+    const g = try tensorOf(it, argv[1]);
+    const idx = try indices(it, argv[2], "ungather");
+    const n = try it.int(argv[3]);
+    if (g.rank == 0 or g.shape[0] != idx.len) return fail(it, "tensor ungather: the index has {d} rows, and the tensor {d}", .{ idx.len, if (g.rank == 0) 0 else g.shape[0] });
+    if (n < 0 or n > std.math.maxInt(u32)) return fail(it, "tensor ungather: the count {d} is out of range", .{n});
+    for (idx) |r| {
+        if (r < 0 or r >= n) return fail(it, "tensor ungather: row {d} is outside 0..{d}", .{ r, n - 1 });
+    }
+    var dims: Dims = .{ .n = g.rank };
+    @memcpy(dims.d[0..g.rank], g.dims());
+    dims.d[0] = @intCast(n);
+    const o = try newT(it, g.dtype, dims.slice());
+    try charge(it, o.count, W.copy);
+    try charge(it, g.count, W.cheap);
+    const cols = if (g.shape[0] == 0) 0 else g.count / g.shape[0];
+    switch (g.dtype) {
+        inline else => |d| _ = k.ungather(d.Elem(), P(d.Elem(), g), idx.ptr, P(d.Elem(), o), idx.len, cols, @intCast(n)),
+    }
+    o.plainNans();
+    return ret(o);
+}
+
+/// tensor scatter T INDEX ROWS: a copy of T with row INDEX[i] set to row i
+/// of ROWS, in the order of INDEX, so the last of two equal indices wins.
+fn cmdScatter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    try arity(it, argv, 3, "scatter tensor index rows");
+    const t = try tensorOf(it, argv[1]);
+    const idx = try indices(it, argv[2], "scatter");
+    const rs = try tensorOf(it, argv[3]);
+    if (t.rank == 0) return fail(it, "tensor scatter: the tensor has rank 0", .{});
+    if (rs.dtype != t.dtype) return fail(it, "tensor scatter: the dtypes {s} and {s} differ", .{ t.dtype.name(), rs.dtype.name() });
+    if (rs.rank != t.rank or rs.shape[0] != idx.len or !std.mem.eql(u32, rs.dims()[1..], t.dims()[1..])) {
+        return fail(it, "tensor scatter: the rows {{{s}}} do not match the tensor {{{s}}} and an index of {d}", .{ try dimsText(it, rs.dims()), try dimsText(it, t.dims()), idx.len });
+    }
+    const n = t.shape[0];
+    for (idx) |r| {
+        if (r < 0 or r >= n) return fail(it, "tensor scatter: row {d} is outside 0..{d}", .{ r, @as(i64, n) - 1 });
+    }
+    const o = try newT(it, t.dtype, t.dims());
+    try charge(it, t.count +| rs.count, W.copy);
+    const rb = try rowBytes(it, t);
+    @memcpy(o.bytes(), t.bytes());
+    for (idx, 0..) |r, i| @memcpy(o.data[@as(usize, @intCast(r)) * rb ..][0..rb], rs.data[i * rb ..][0..rb]);
+    return ret(o);
+}
+
+/// tensor window X W: the rows r..r+W-1 of the matrix X side by side in
+/// row r of the result, (n - W + 1) by W cols. A convolution of width W
+/// over the rows of X is `matmul [window X W] K`.
+fn cmdWindow(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    try arity(it, argv, 2, "window x w");
+    const x = try tensorOf(it, argv[1]);
+    const w = try it.int(argv[2]);
+    if (x.rank != 2) return fail(it, "tensor window: the tensor needs rank 2", .{});
+    if (w < 1 or w > x.shape[0]) return fail(it, "tensor window: the width {d} is outside 1..{d}", .{ w, x.shape[0] });
+    const wu: usize = @intCast(w);
+    const cols = std.math.mul(u32, x.shape[1], @intCast(wu)) catch return fail(it, "tensor window: the result is too large", .{});
+    const o = try newT(it, x.dtype, &.{ x.shape[0] - @as(u32, @intCast(wu)) + 1, cols });
+    try charge(it, o.count, W.copy);
+    switch (x.dtype) {
+        inline else => |d| k.window(d.Elem(), P(d.Elem(), x), P(d.Elem(), o), x.shape[0], x.shape[1], wu),
+    }
+    return ret(o);
+}
+
+/// tensor unwindow G W: the adjoint of `window`. G is (n - W + 1) by W
+/// cols, and the result n by cols.
+fn cmdUnwindow(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    try arity(it, argv, 2, "unwindow g w");
+    const g = try tensorOf(it, argv[1]);
+    const w = try it.int(argv[2]);
+    if (g.rank != 2) return fail(it, "tensor unwindow: the tensor needs rank 2", .{});
+    if (w < 1 or g.shape[1] % @as(u32, @intCast(@min(w, std.math.maxInt(u32)))) != 0) return fail(it, "tensor unwindow: the width {d} does not divide the {d} columns", .{ w, g.shape[1] });
+    const wu: usize = @intCast(w);
+    const cols: u32 = @intCast(g.shape[1] / wu);
+    const n = std.math.add(u32, g.shape[0], @intCast(wu - 1)) catch return fail(it, "tensor unwindow: the result is too large", .{});
+    const o = try newT(it, g.dtype, &.{ n, cols });
+    try charge(it, o.count, W.copy);
+    try charge(it, g.count, W.cheap);
+    switch (g.dtype) {
+        inline else => |d| k.unwindow(d.Elem(), P(d.Elem(), g), P(d.Elem(), o), n, cols, wu),
+    }
+    o.plainNans();
     return ret(o);
 }
 

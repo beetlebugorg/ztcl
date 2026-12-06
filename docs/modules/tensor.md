@@ -57,6 +57,11 @@ ztcl::tensor sum TENSOR ?-axis N? ?-keepdims? ?-fast?
 ztcl::tensor mean|max|min|argmax|prod TENSOR ?-axis N? ?-keepdims?
 ztcl::tensor matmul A B
 ztcl::tensor linear X W
+ztcl::tensor tmatmul A B
+ztcl::tensor ungather G INDEX N
+ztcl::tensor scatter TENSOR INDEX ROWS
+ztcl::tensor window X W
+ztcl::tensor unwindow G W
 ztcl::tensor attention Q K V SCALE
 ztcl::tensor rmsnorm X W EPS
 ztcl::tensor layernorm X W B EPS
@@ -75,6 +80,7 @@ ztcl::tensor expand TENSOR SHAPE
 ztcl::tensor axpby A X B Y
 ztcl::tensor map ?-interp|-compiled? ?-dtype DTYPE? PARAMS EXPR ?ARG ...?
 ztcl::tensor kernel NAME PARAMS EXPR ?OPTION ...?
+ztcl::tensor tape
 ```
 
 The [command reference](../reference/ztcl-tensor.tcl) has each subcommand with its examples and errors.
@@ -125,6 +131,34 @@ set y [swish [ztcl::tensor randn 1000 -seed 1]]
 
 Each parameter is the element of its argument as a double, and the result rounds once to the dtype of the first tensor argument, or to `-dtype`. The interpreter is the reference: `-interp` calls `apply {PARAMS {expr {EXPR}}}` for each element, so the expression can use each command. The compiled path runs the expression as the vector program of a point proc over blocks of 1,024 elements, with the same bits. It accepts the operators, the math functions, and at most 10 parameters. With no option, `map` uses the compiled path when its check accepts the expression. When the compiled program makes a NaN, or divides integers by zero, the reference path runs, so a domain error gives the error of Tcl on each path. For an expression that the check accepts, both paths charge the same compute units: the count of elements times the cost of the operations of the expression. An expression that the check refuses charges the units of the commands of each call.
 
+## Training
+
+A tape records the ops of a forward pass and gives the gradients of a loss with respect to each parameter (reverse-mode automatic differentiation). So a model needs no backward pass by hand:
+
+```tcl
+package require ztcl::tensor
+namespace path ::ztcl::tensor
+set x [randn {64 8} -seed 1]
+set y [argmax [matmul $x [randn {8 3} -seed 9]] -axis 1]
+set p [dict create w1 [randn {8 16} -seed 2 -std 0.3] b1 [zeros 16] w2 [randn {16 3} -seed 3 -std 0.3]]
+for {set step 0} {$step < 100} {incr step} {
+    set t [tape]
+    set n [$t params $p]
+    set h [$t relu [$t add [$t matmul [$t const $x] [dict get $n w1]] [dict get $n b1]]]
+    set loss [$t xent [$t matmul $h [dict get $n w2]] $y]
+    $t backward $loss
+    dict for {k i} $n { dict set p $k [sub [dict get $p $k] [mul [$t grad $i] 0.1]] }
+    $t destroy
+}
+```
+
+- **The tape.** `tape` gives a command. `$t param` and `$t const` make the leaf nodes, and each op of the tape (`$t matmul`, `$t relu`, `$t xent`, ...) records a node. `$t backward LOSS` walks the nodes from the last to the first. The [reference](../reference/ztcl-tensor.tcl) lists the ops.
+- **The losses.** `xent` is the cross-entropy of the softmax of each row, in one node, with optional weights for each row (for example a mask). `cosine` is the cosine of each pair of rows.
+- **A convolution.** `window` puts each run of W rows side by side, so a convolution over the rows of a sequence is one `matmul`. Its gradient is `unwindow`.
+- **An embedding.** `$t gather` takes rows of a table, and its gradient is `ungather`: the sum of the gradient rows at their index. To step only the rows of a batch, gather the rows of the batch as a param, step them, and write them back with `scatter`.
+- **The bits.** Each gradient comes from the tensor commands in one order: a rule adds the gradient of each input in the order of the inputs, and a node that two ops read adds the two parts in the order of the nodes. So two runs of a training script give the same bits, in each build and with each count of threads, and a native build and the WebAssembly build give the same bits.
+- **The limits.** Each op of the tape is a tensor command, so it charges the compute limit, and the tape holds its values in the heap of the interpreter, so the memory limit counts them. Destroy each tape after its step.
+
 ## The compute cost
 
 | Kind | Operations | Work for each element | Time on x86-64 (ReleaseFast) |
@@ -134,7 +168,7 @@ Each parameter is the element of its argument as a double, and the result rounds
 | div | `div`, `sqrt`, `recip` | 256 bytes | 2.4 to 2.8 ns |
 | math | `exp`, `log`, `tanh`, `sigmoid`, `sin`, `cos`, `rand`, `randn` | 1,536 bytes | 6.4 to 16.8 ns |
 | pow | `pow` | 6,144 bytes | 59 ns |
-| madd | one multiply-add of `matmul` and `linear` | 16 bytes | 0.16 ns |
+| madd | one multiply-add of `matmul`, `tmatmul`, and `linear` | 16 bytes | 0.16 ns |
 
 One compute unit is 4,096 bytes of work. So one compute unit of a tensor command takes about the time of one compute unit of plain Tcl code, 40 to 50 ns. `map` adds the cost of each operation of its program, and `noise2` and `noise3` cost 1,024 bytes.
 
@@ -143,6 +177,7 @@ One compute unit is 4,096 bytes of work. So one compute unit of a tensor command
 Each kernel has one order of operations in each build:
 
 - A matmul adds the products of one output element in rising order, with a multiply and then an add. The vector code and the scalar code give the same bits. `linear X W` has the bits of `matmul X [transpose W]`.
+- `tmatmul A B` has the bits of `matmul [transpose A] B`.
 - `linear` splits its output columns between at most `--tensor-threads` threads (the field `tensor_threads` of the interpreter for an embedder, 1 by default). Each element is computed on one thread in the order above, so the bits and the compute units do not depend on the count of threads.
 - A sum goes from the first element to the last, in an f64 accumulator for f32 and f64. `sum -fast` adds in 16 lanes and then a fixed tree. Its order is fixed too, so its bits are the same in each build, but they can differ from the bits of the plain sum in the last place.
 - `layernorm` computes the mean of a row in f64 and rounds it to the dtype. Then each step (the difference, the mean of the squares, the factor, the multiplies, and the add) rounds to the dtype, in that order. `l2norm` adds the squares in f64, rounds the sum to the dtype, and rounds the factor 1 / max(norm, EPS) to the dtype.
