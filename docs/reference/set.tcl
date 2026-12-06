@@ -41,7 +41,7 @@ command set {
     error {set nope} {can't read "nope": no such variable} {TCL LOOKUP VARNAME nope}
     error {set arr} {can't read "arr": variable is array} {TCL READ VARNAME}
     error {set arr(none)} {can't read "arr(none)": no such element in array} {TCL READ VARNAME}
-    error {set note(x) 1} {can't set "note(x)": variable isn't array} NONE
+    error {set note(x) 1} {can't set "note(x)": variable isn't array} {TCL LOOKUP VARNAME note}
     error {set arr 5} {can't set "arr": variable is array} NONE
     error {set nons::v 1} {can't set "nons::v": parent namespace doesn't exist} NONE
     error {set a b c} {wrong # args: should be "set varName ?newValue?"} {TCL WRONGARGS}

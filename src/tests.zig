@@ -4986,3 +4986,29 @@ test "file link, file copy, file delete, and ~ in the root folder give the error
     ));
     try std.testing.expectEqualStrings("1 {could not create new link \"f\": that path already exists} 1 {could not create new link \"l\": target \"nope\" doesn't exist} 1 {could not create new link \"no/l\": no such file or directory} 1 {could not create new link \"l\": links are not available in the root folder} 1 {error copying \"d1\" to \"d2/d1\": file already exists} 0 0 0 0 sub /h/sub 1 {couldn't find HOME environment variable to expand path} 0 {stderr stdin stdout}", got);
 }
+
+test "file rename of the root, a copy into a missing folder, glob of an empty pattern, and ~user in the root folder follow tclsh 8.6 (#244)" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const root = try tmpFolder(&name, "fcmd244b");
+    defer removeFolder(root);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try tcl.fsroot.setRoot(&it, root);
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    const got = try it.str(try it.eval(
+        \\file mkdir td1 h
+        \\close [open f w]
+        \\close [open ./~nobodyhere w]
+        \\set r {}
+        \\lappend r [catch {file rename / td1} m] $m [catch {file rename -force / tf1} m] $m
+        \\lappend r [catch {file copy f no/such/g} m] $m [file exists no]
+        \\lappend r [glob -dir h {{}}] [glob -dir h -tails {{}}] [catch {glob -dir nope {{}}}]
+        \\lappend r [file exists ~nobodyhere] [file exists ./~nobodyhere] [file owned f]
+        \\lappend r [catch {open "f\x00"} m] [string map {\x00 @} $m]
+    ));
+    try std.testing.expectEqualStrings("1 {error renaming \"/\" to \"td1\": file already exists} 1 {error renaming \"/\" to \"tf1\": trying to rename a volume or move a directory into itself} 1 {error copying \"f\" to \"no/such/g\": no such file or directory} 0 h/ . 1 0 1 1 1 {couldn't open \"f@\": filename is invalid on this platform}", got);
+}

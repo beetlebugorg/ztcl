@@ -312,7 +312,7 @@ pub fn write(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, v: Val
                 t.inner = .{ .arr = m };
             },
             .arr => {},
-            .val => return it.fail("can't set \"{s}({s})\": variable isn't array", .{ name, i }),
+            .val => return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", name }, "can't set \"{s}({s})\": variable isn't array", .{ name, i }),
         }
         const gop = try t.inner.arr.getOrPut(it.alloc(), i);
         if (!gop.found_existing) gop.key_ptr.* = try it.alloc().dupe(u8, i);

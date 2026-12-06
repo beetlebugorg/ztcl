@@ -251,7 +251,7 @@ pub fn decode(it: *Interp, name: []const u8, input: []const u8, profile: Profile
 }
 
 pub fn cmdEncoding(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    if (argv.len < 2) return it.wrongArgs("encoding option ?arg ...?");
+    if (argv.len < 2) return it.wrongArgs("encoding subcommand ?arg ...?");
     const a = it.alloc();
     const word = try it.str(argv[1]);
     const Sub = enum { convertfrom, convertto, dirs, names, profiles, system, user };

@@ -191,6 +191,7 @@ command file {
         example {file separator} /
         example {file separator a/b} /
         error {file separator a b} {wrong # args: should be "file separator ?name?"} {TCL WRONGARGS}
+        error {file separator ""} {unrecognised path} {TCL LOOKUP FILESYSTEM {}} -note {The empty path is in no file system.}
     }
 
     subcommand mkdir {
@@ -885,6 +886,7 @@ command file {
         }
         example {file system n.txt} {native root}
         error {file system a b} {wrong # args: should be "file system name"} {TCL WRONGARGS}
+        error {file system ""} {unrecognised path} {TCL LOOKUP FILESYSTEM {}} -note {The empty path is in no file system.}
     }
 
     subcommand volumes {

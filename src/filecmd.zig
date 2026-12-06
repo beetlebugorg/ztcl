@@ -141,6 +141,12 @@ fn extOf(p: []const u8) []const u8 {
 
 fn statInfo(it: *Interp, p: []const u8) Error!?fsroot.Info {
     if (try vfs.gate(it, p, .file, "could not read")) |h| return vfs.stat(it, h);
+    // In Tcl 8.6 `~user` is the home of a user, and ztcl knows no user:
+    // no file, also when the folder holds a file of that name.
+    fsroot.noUser(it, p) catch |e| {
+        if (e != error.TclError) return e;
+        return null;
+    };
     const rel = (try fsroot.normal(it, p)) orelse return null;
     return switch (try fsroot.stat(it, rel)) {
         .ok => |x| x,
@@ -216,6 +222,15 @@ fn removeName(it: *Interp, rel: []const u8, dir: bool, link: bool, shown: []cons
     defer sys.close(p.fd);
     const err = if (link and it.fs.host) fsroot.removeLinkAt(p) else fsroot.removeAt(p, dir);
     if (err) |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(it.alloc(), "error deleting \"{s}\": ", .{shown}));
+}
+
+/// `file owned`: the file belongs to the effective user of the process,
+/// as in Tcl. Windows and the targets with no users own each file.
+fn ownedByUs(st: fsroot.Info) bool {
+    const tag = @import("builtin").os.tag;
+    if (comptime tag == .linux) return st.uid == std.os.linux.geteuid();
+    if (comptime tag.isDarwin()) return st.uid == sys.os.geteuid();
+    return true;
 }
 
 fn listOrFail(it: *Interp, rel: []const u8, what: []const u8) Error![]const []const u8 {
@@ -544,7 +559,7 @@ fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
             .err => |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(a, "error {s} \"{s}\": ", .{ verb, src })),
         }
         var drel = trel;
-        if (into_dir) drel = if (trel.len == 0) tailOf(srel) else try std.fmt.allocPrint(a, "{s}/{s}", .{ trel, tailOf(srel) });
+        if (into_dir and tailOf(srel).len > 0) drel = if (trel.len == 0) tailOf(srel) else try std.fmt.allocPrint(a, "{s}/{s}", .{ trel, tailOf(srel) });
         const dinfo: ?fsroot.Info = switch (try fsroot.stat(it, drel)) {
             .ok => |x| x,
             .err => null,
@@ -552,10 +567,12 @@ fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
         const exists = dinfo != null;
         // The name of the destination, as in tclsh: the target, or the
         // path in the target folder.
-        const shown = if (!into_dir) target else if (std.mem.endsWith(u8, target, "/")) try std.fmt.allocPrint(a, "{s}{s}", .{ target, tailOf(src) }) else try std.fmt.allocPrint(a, "{s}/{s}", .{ target, tailOf(src) });
+        const shown = if (!into_dir or tailOf(src).len == 0) target else if (std.mem.endsWith(u8, target, "/")) try std.fmt.allocPrint(a, "{s}{s}", .{ target, tailOf(src) }) else try std.fmt.allocPrint(a, "{s}/{s}", .{ target, tailOf(src) });
         if (exists and !force) {
             return it.failCode("POSIX EEXIST {file already exists}", "error {s} \"{s}\" to \"{s}\": file already exists", .{ verb, src, shown });
         }
+        // The root moves nowhere, as tclsh words the rename of `/`.
+        if (is_rename and hit == null and srel.len == 0) return it.failCode("POSIX EINVAL {invalid argument}", "error renaming \"{s}\" to \"{s}\": trying to rename a volume or move a directory into itself", .{ src, shown });
         // A folder over a file, or a file over a folder, as tclsh words it.
         if (dinfo) |d| if (hit == null) {
             const sdir = switch (try fsroot.stat(it, srel)) {
@@ -575,6 +592,15 @@ fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
             continue;
         }
         if (!is_rename) {
+            // The folder of the copy must exist, as in tclsh: a copy makes
+            // no folder above its target.
+            if (std.mem.lastIndexOfScalar(u8, drel, '/')) |k| {
+                const up_ok = switch (try fsroot.stat(it, drel[0..k])) {
+                    .ok => |x| fsroot.isDir(x.mode),
+                    .err => false,
+                };
+                if (!up_ok) return it.failCode("POSIX ENOENT {no such file or directory}", "error copying \"{s}\" to \"{s}\": no such file or directory", .{ src, shown });
+            }
             try copyTree(it, srel, drel, src, target);
             continue;
         }
@@ -892,6 +918,8 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (eql(s, "separator") and args.len > 1) return it.wrongArgs("file separator ?name?");
     if (eql(s, "volumes") and args.len > 0) return it.wrongArgs("file volumes");
     if (eql(s, "system") and args.len > 1) return it.wrongArgs("file system name");
+    // The empty path is in no file system, as in Tcl.
+    if ((eql(s, "separator") or eql(s, "system")) and args.len == 1 and (try it.str(args[0])).len == 0) return it.failCode("TCL LOOKUP FILESYSTEM {}", "unrecognised path", .{});
     if (eql(s, "separator")) return .{ .str = if (it.fs.host and @import("builtin").os.tag == .windows) "\\" else "/" };
     if (eql(s, "volumes")) return .{ .str = (try fsroot.hostVolumes(it)) orelse "/" };
     if (eql(s, "system")) {
@@ -913,7 +941,7 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (eql(s, "attributes")) return fileattr.attributes(it, args);
     if (eql(s, "exists") or eql(s, "isfile") or eql(s, "isdirectory") or eql(s, "readable") or eql(s, "writable") or eql(s, "executable") or eql(s, "owned")) {
         const st = (try statInfo(it, try one(it, s, args))) orelse return .{ .int = 0 };
-        const b = if (eql(s, "isfile")) fsroot.isFile(st.mode) else if (eql(s, "isdirectory")) fsroot.isDir(st.mode) else if (eql(s, "readable")) st.mode & 0o444 != 0 else if (eql(s, "writable")) st.mode & 0o222 != 0 else if (eql(s, "executable")) st.mode & 0o111 != 0 else true;
+        const b = if (eql(s, "isfile")) fsroot.isFile(st.mode) else if (eql(s, "isdirectory")) fsroot.isDir(st.mode) else if (eql(s, "readable")) st.mode & 0o444 != 0 else if (eql(s, "writable")) st.mode & 0o222 != 0 else if (eql(s, "executable")) st.mode & 0o111 != 0 else if (eql(s, "owned")) ownedByUs(st) else true;
         return .{ .int = @intFromBool(b) };
     }
     if (eql(s, "size")) return .{ .int = @intCast((try needInfo(it, try one(it, s, args), "read")).size) };
@@ -1328,8 +1356,13 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             }
             const first = results.items.len;
             if (pat.len == 0 and !slash) {
-                // An empty pattern is the current folder, as in Tcl.
-                if (dir == null) try results.append(a, ".");
+                // An empty pattern is the current folder, or with -directory
+                // that folder with a slash, as in Tcl.
+                if (dir) |d| {
+                    const st = (try statInfo(it, d)) orelse continue;
+                    if (!fsroot.isDir(st.mode)) continue;
+                    try results.append(a, if (std.mem.endsWith(u8, d, "/")) d else try std.mem.concat(a, u8, &.{ d, "/" }));
+                } else try results.append(a, ".");
                 continue;
             }
             const whole = if (dir) |d| try std.mem.concat(a, u8, &.{ d, "/", pat }) else pat;
@@ -1379,6 +1412,8 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (tails) {
             if (dir) |d| {
                 shown = std.mem.trimStart(u8, r[@min(d.len, r.len)..], "/");
+                // The folder itself, from an empty pattern.
+                if (shown.len == 0) shown = ".";
             } else shown = r;
         }
         try out.append(a, .{ .str = shown });

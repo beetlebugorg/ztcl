@@ -27,7 +27,7 @@ command encoding {
     example {encoding system} utf-8
     error {encoding bogus} {unknown or ambiguous subcommand "bogus": must be convertfrom, convertto, dirs, names, profiles, system, or user} {TCL LOOKUP SUBCOMMAND bogus} -tcl 9.1
     error {encoding bogus} {unknown or ambiguous subcommand "bogus": must be convertfrom, convertto, dirs, names, or system} {TCL LOOKUP SUBCOMMAND bogus} -tcl 8.6
-    error {encoding} {wrong # args: should be "encoding option ?arg ...?"} {TCL WRONGARGS}
+    error {encoding} {wrong # args: should be "encoding subcommand ?arg ...?"} {TCL WRONGARGS}
 
     subcommand convertto {
         synopsis {encoding convertto ?-profile PROFILE? ?-failindex VAR? ENCODING STRING}
