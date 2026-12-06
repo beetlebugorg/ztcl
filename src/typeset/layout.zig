@@ -38,7 +38,7 @@ const hyph = @import("hyph.zig");
 const fontmod = @import("font.zig");
 
 const Glyph = fontmod.Glyph;
-const Rgb = pdf.Rgb;
+pub const Rgb = pdf.Rgb;
 const Allocator = std.mem.Allocator;
 
 pub const Fonts = struct {
@@ -80,6 +80,29 @@ pub const Style = struct {
     code_bg: Rgb = .{ 0.955, 0.955, 0.95 },
     aside_bg: Rgb = .{ 0.95, 0.96, 0.975 },
     rule: Rgb = .{ 0.75, 0.75, 0.75 },
+    /// The bar at the left of an aside.
+    aside_bar: Rgb = .{ 0.45, 0.55, 0.7 },
+    /// The color of the heading numbers and of the heading rules, or
+    /// null for gray numbers.
+    accent: ?Rgb = null,
+    /// The headings of level 2 and 3 in capitals.
+    head_upper: bool = false,
+    /// The headings of level 2 and 3 in the bold sans face.
+    head_bold: bool = false,
+    /// The number of a heading goes before its text, not in the margin.
+    number_inline: bool = false,
+    /// A rule above each heading of level 2.
+    head_rule: bool = false,
+    /// A table has a rule around each cell, as a form does.
+    table_grid: bool = false,
+    /// A label "Table N.M" above each table.
+    table_label: bool = false,
+    /// A thin frame around each code block.
+    code_frame: bool = false,
+    /// The folio of a page of a numbered chapter is the chapter and the
+    /// page in it, such as "3-2", after `folio_word`.
+    folio_chapter: bool = false,
+    folio_word: []const u8 = "",
     chapter_word: []const u8 = "Chapter",
     /// The depth of the table of contents: 0 for none, 1 for the
     /// chapters, 2 and 3 for the headings of those levels too.
@@ -210,6 +233,10 @@ const Unit = struct {
     /// The left edge and the width of the table of a row.
     table_x: f32 = 0,
     table_w: f32 = 0,
+    /// The width of each column of the table of a row, and the space at
+    /// each side of a cell, for the rules of `table_grid`.
+    cols: []const f32 = &.{},
+    pad: f32 = 0,
     /// Where a chapter opener or a heading went: the PDF page, the folio,
     /// and the y of its link target, for the table of contents.
     page: u32 = 0,
@@ -256,6 +283,10 @@ pub const Ctx = struct {
     cur_images: []const ImageFile = &.{},
     /// The number of the last figure of the chapter.
     cur_figure: u32 = 0,
+    /// The number of the last table of the chapter.
+    cur_table: u32 = 0,
+    /// The first folio of each numbered chapter, for `folio_chapter`.
+    chapter_first: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     cur_folio: u32 = 0,
     /// 1 when the book has parts: the chapters and the headings go one
     /// level down in the bookmarks.
@@ -639,7 +670,21 @@ pub const Ctx = struct {
     }
 
     fn headingLines(c: *Ctx, b: *const md.Block, size: f32, width: f32) ![]Line {
-        const p = try c.buildPara(b.spans, .{ .size = size, .sans = true, .color = c.st.text });
+        var spans = b.spans;
+        if (b.level >= 2 and (c.st.head_upper or c.st.head_bold or (c.st.number_inline and b.number.len > 0))) {
+            var list: std.ArrayList(md.Span) = .empty;
+            if (c.st.number_inline and b.number.len > 0) {
+                try list.append(c.a, .{ .text = try std.fmt.allocPrint(c.a, "{s}\u{00a0}\u{00a0}\u{00a0}", .{b.number}), .style = .{ .strong = true } });
+            }
+            for (b.spans) |sp| {
+                var t = sp;
+                if (c.st.head_upper and sp.kind == .text and !sp.style.code) t.text = try upper(c.a, sp.text);
+                if (c.st.head_bold) t.style.strong = true;
+                try list.append(c.a, t);
+            }
+            spans = list.items;
+        }
+        const p = try c.buildPara(spans, .{ .size = size, .sans = true, .color = c.st.text });
         const id: u32 = @intCast(c.paras.items.len);
         try c.paras.append(c.gpa, p);
         var tmp: std.ArrayList(Line) = .empty;
@@ -826,6 +871,26 @@ pub const Ctx = struct {
     /// Sets a table. Its type is 92 % of the text, or smaller, down to
     /// 76 %, when the widest words of its columns do not fit.
     fn addTable(c: *Ctx, b: *const md.Block, chapter: u32, x: f32, width: f32) !void {
+        c.cur_table += 1;
+        if (c.st.table_label) {
+            // "Table N.M" in sans bold, on its own line above the table.
+            const label = if (chapter > 0) try std.fmt.allocPrint(c.a, "Table {d}.{d}", .{ chapter, c.cur_table }) else try std.fmt.allocPrint(c.a, "Table {d}", .{c.cur_table});
+            const spans = [_]md.Span{.{ .text = label, .style = .{ .strong = true } }};
+            const p = try c.buildPara(&spans, .{ .size = c.st.size * 0.85, .sans = true, .color = c.st.text });
+            const id: u32 = @intCast(c.paras.items.len);
+            try c.paras.append(c.gpa, p);
+            var tmp: std.ArrayList(Line) = .empty;
+            try c.greedy(p, id, x, width, c.st.text, &tmp);
+            for (tmp.items) |ln| {
+                var l = ln;
+                l.ratio = 0;
+                l.ragged = true;
+                const li: u32 = @intCast(c.lines.items.len);
+                try c.lines.append(c.gpa, l);
+                c.stats.lines += 1;
+                try c.items.append(c.gpa, .{ .kind = .line, .ref = li, .k = 1, .k_top = 1, .chapter = chapter });
+            }
+        }
         var scale: f32 = 0.92;
         while (scale > 0.76 + 0.001) : (scale -= 0.04) {
             if (try c.tableMinWidth(b, scale) <= width) break;
@@ -950,7 +1015,7 @@ pub const Ctx = struct {
             const last = ri == b.rows.len - 1;
             const nl: f32 = @floatFromInt(most);
             if (ri == 0) head = @intCast(c.units.items.len);
-            try c.addUnit(.{ .kind = .row, .block = b, .chapter = chapter, .cells = cells, .row = @intCast(ri), .last_row = last, .table_x = x, .table_w = table_w, .height = nl * c.L(), .head = head }, 0, .{ .no_break_before = ri == 1, .chapter = chapter });
+            try c.addUnit(.{ .kind = .row, .block = b, .chapter = chapter, .cells = cells, .row = @intCast(ri), .last_row = last, .table_x = x, .table_w = table_w, .cols = cols, .pad = pad, .height = nl * c.L(), .head = head }, 0, .{ .no_break_before = ri == 1 or (ri == 0 and c.st.table_label), .chapter = chapter });
             // The lines sit on the grid; the header row and the last row
             // take one more line for the space around the table.
             const item = &c.items.items[c.items.items.len - 1];
@@ -1460,6 +1525,7 @@ pub const Ctx = struct {
             c.cur_page = p;
             const folio: u32 = c.st.first_folio + @as(u32, @intCast(pi));
             c.cur_folio = folio;
+            if (pg.chapter > 0 and !c.chapter_first.contains(pg.chapter)) try c.chapter_first.put(c.a, pg.chapter, folio);
             const x0 = c.leftX(folio);
             var used: i32 = 0;
             var opener = false;
@@ -1493,9 +1559,20 @@ pub const Ctx = struct {
         c.stats.pages = @intCast(pages.len);
     }
 
+    /// The text of the folio FOLIO of a page of CHAPTER: the number, or
+    /// with `folio_chapter` the chapter and the page in it, such as "3-2".
+    fn folioText(c: *Ctx, folio: u32, chapter: u32) ![]const u8 {
+        if (c.st.folio_chapter and chapter > 0) {
+            if (c.chapter_first.get(chapter)) |first| {
+                return std.fmt.allocPrint(c.a, "{s}{d}-{d}", .{ c.st.folio_word, chapter, folio - first + 1 });
+            }
+        }
+        return std.fmt.allocPrint(c.a, "{s}{d}", .{ c.st.folio_word, folio });
+    }
+
     fn renderHead(c: *Ctx, p: u32, folio: u32, x0: f32, opener: bool, chapter_title: []const u8, section: []const u8, chapter: u32) !void {
         const size = c.st.head_size;
-        const num = try std.fmt.allocPrint(c.a, "{d}", .{folio});
+        const num = try c.folioText(folio, chapter);
         const y_foot = c.gridY(@floatFromInt(c.st.lines - 1)) - 2.6 * c.L();
         if (opener) {
             const w = try c.textWidth(c.f.sans, size + 0.5, num);
@@ -1729,9 +1806,13 @@ pub const Ctx = struct {
                 const after: f32 = if (b.level == 2) 1.45 * L_ else 1.3 * L_;
                 var y = c.gridY(@floatFromInt(used + k)) + after + (nl - 1) * size * 1.2;
                 if (at_top) y = @min(y, c.gridY(0));
-                if (b.number.len > 0) {
+                if (b.number.len > 0 and !c.st.number_inline) {
                     const nw = try c.textWidth(c.f.sans, size, b.number);
-                    _ = try c.doc.text(page, c.f.sans, size, x0 - nw - 8, y, b.number, c.st.gray, false);
+                    _ = try c.doc.text(page, c.f.sans, size, x0 - nw - 8, y, b.number, c.st.accent orelse c.st.gray, false);
+                }
+                if (c.st.head_rule and b.level == 2) {
+                    const ry = y + size * 1.25;
+                    try c.doc.line(page, x0, ry, x0 + c.measure(), ry, 0.8, c.st.accent orelse c.st.text);
                 }
                 const ytop = y;
                 for (u.lines) |l| {
@@ -1752,6 +1833,13 @@ pub const Ctx = struct {
                 const box_w = c.measure();
                 try c.doc.rect(page, x0, box_top - h, box_w, h, if (b.output) .{ 1, 1, 1 } else c.st.code_bg);
                 if (b.output) try c.doc.rect(page, x0, box_top - h, 1.2, h, c.st.rule);
+                if (c.st.code_frame) {
+                    const yb = box_top - h;
+                    try c.doc.line(page, x0, box_top, x0 + box_w, box_top, 0.5, c.st.text);
+                    try c.doc.line(page, x0, yb, x0 + box_w, yb, 0.5, c.st.text);
+                    try c.doc.line(page, x0 + box_w, yb, x0 + box_w, box_top, 0.5, c.st.text);
+                    try c.doc.rect(page, x0, yb, 2.5, h, c.st.text);
+                }
                 var y = box_top - c.st.code_pad - c.st.code_size * 0.78;
                 var it = std.mem.splitScalar(u8, b.text, '\n');
                 var n: u32 = 0;
@@ -1802,7 +1890,19 @@ pub const Ctx = struct {
                     try c.doc.line(page, x1, top, x2, top, 0.8, c.st.text);
                 }
                 const bot = last_base - c.bodyDesc() - half;
-                if (u.row == 0 or u.last_row) {
+                if (c.st.table_grid) {
+                    // A form: a rule under each row, and a rule at each side
+                    // of each column, with a heavier frame.
+                    const top = first_base + c.bodyAsc() + half;
+                    const heavy = u.row == 0 or u.last_row;
+                    try c.doc.line(page, x1, bot, x2, bot, if (heavy) 0.9 else 0.4, c.st.text);
+                    var cx = x1;
+                    for (u.cols, 0..) |w, ci| {
+                        try c.doc.line(page, cx, top, cx, bot, if (ci == 0) 0.9 else 0.4, c.st.text);
+                        cx += w + 2 * u.pad;
+                    }
+                    try c.doc.line(page, x2, top, x2, bot, 0.9, c.st.text);
+                } else if (u.row == 0 or u.last_row) {
                     try c.doc.line(page, x1, bot, x2, bot, if (u.last_row) 0.8 else 0.5, if (u.last_row) c.st.text else c.st.rule);
                 } else if (u.rules) {
                     // A hairline between rows of more than one line.
@@ -1819,7 +1919,7 @@ pub const Ctx = struct {
                 const box_bot = last_base - c.bodyDesc() - pad;
                 const missing = std.mem.eql(u8, b.aside, "MISSING");
                 try c.doc.rect(page, x0, box_bot, c.measure(), box_top - box_bot, if (missing) .{ 0.985, 0.96, 0.92 } else c.st.aside_bg);
-                try c.doc.rect(page, x0, box_bot, 2, box_top - box_bot, if (missing) .{ 0.8, 0.55, 0.2 } else .{ 0.45, 0.55, 0.7 });
+                try c.doc.rect(page, x0, box_bot, 2, box_top - box_bot, if (missing) .{ 0.8, 0.55, 0.2 } else c.st.accent orelse c.st.aside_bar);
                 var y = first_base;
                 for (u.lines) |l| {
                     try c.renderLine(l, x0, y);
@@ -2061,7 +2161,7 @@ pub const Ctx = struct {
                     try std.fmt.allocPrint(c.a, "{s}  {s}", .{ u.block.number, u.title })
                 else
                     u.title;
-                const folio = try std.fmt.allocPrint(c.a, "{d}", .{u.folio});
+                const folio = try c.folioText(u.folio, u.chapter);
                 const fw = try c.textWidth(font, size, folio);
                 // A long entry ends with an ellipsis before the folio.
                 var text = label;
@@ -2345,6 +2445,7 @@ pub fn typeset(gpa: Allocator, arena: Allocator, doc: *pdf.Doc, fonts: Fonts, st
         const start_units = c.units.items.len;
         c.cur_images = ch.images;
         c.cur_figure = 0;
+        c.cur_table = 0;
         try c.addBlocks(parsed[i], ch.number, 0, m);
         for (c.units.items[start_units..]) |*u| {
             if (u.kind == .heading or u.kind == .opener) u.title = try plainText(arena, u.block.spans);
