@@ -116,6 +116,25 @@ A key is the `key` of the event, such as `Enter`, `ArrowDown`, `k`, or `?`, with
 - `dom go` gives an error for a URL of another origin, and for a URL that is not `http` or `https`, such as `javascript:`.
 - `dom html` sets HTML only with the grant `dom-html`. Give it only to a script that you trust as much as the code of your page.
 
+## In another module
+
+A WebAssembly module that links ztcl as a Zig module, such as `ztk.wasm` of ztk, can have the same command. Its Zig code calls `ztcl.wasmdom.allow` for the grant, and `ztcl.wasmdom.runPacked` for the script of each event. The module exports `ztcl_dom_reply`, and its page gives the import `ztcl_host.dom` with the class `DomHost` of `web/ztcl.mjs`:
+
+```js
+import { DomHost } from "./ztcl.mjs";
+
+const dom = new DomHost({
+  exports: instance.exports,         // memory and ztcl_dom_reply
+  alloc: (n) => instance.exports.my_alloc(n),
+  root: document.querySelector("#app"),
+  html: false,                       // true: the grant dom-html
+  kick: () => setTimeout(runQueue),  // an event is in the queue
+});
+// imports.ztcl_host.dom = (...a) => dom.call(...a)
+```
+
+`dom.take()` gives the events of the queue, each `{ script, vals }`. The page runs each script with `vals.join("\0")` through `runPacked`. `dom.close()` removes the listeners of `dom on`. The checks of the section Safety are in `DomHost`, so each module has them.
+
 ## Coming
 
 - `fetch` with a list of allowed origins, as a capability of its own.

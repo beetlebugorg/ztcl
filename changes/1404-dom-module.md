@@ -1,0 +1,1 @@
+- **Another WebAssembly module can have the command `dom`** (ztk#1404). `ztcl.wasmdom` is public: `allow` adds the command, and `runPacked` runs the script of an event. `web/ztcl.mjs` exports `DomHost`, the table of handles, the checks, and the queue of events, so the page of such a module gives the import `ztcl_host.dom` with the same checks as `ztcl-host.wasm`.

@@ -4,7 +4,7 @@
 //   node tests/web/wasm-host.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm
 //
 // SPDX-License-Identifier: BSD-2-Clause
-import { compile, Interp } from "../../web/ztcl.mjs";
+import { compile, Interp, DomHost } from "../../web/ztcl.mjs";
 
 const [strictPath, hostPath] = process.argv.slice(2);
 let failed = 0;
@@ -14,6 +14,7 @@ const check = (ok, what) => {
     failed++;
   }
 };
+check(typeof DomHost === "function", "ztcl.mjs exports DomHost");
 const strict = await compile(strictPath);
 const host = await compile(hostPath);
 check(WebAssembly.Module.imports(strict).length === 0, "ztcl.wasm has no imports");

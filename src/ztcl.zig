@@ -153,6 +153,10 @@ pub const wasm_aot = @import("wasm_aot/aot.zig");
 pub const vm = @import("vm.zig");
 pub const jit_verify = @import("jit/verify.zig");
 pub const jit_tier2 = @import("jit/tier2.zig");
+/// The command `dom` and the queue of its events, for a WebAssembly
+/// module that links ztcl and gives the import `ztcl_host.dom`, such as
+/// `ztk.wasm`. Only a module that calls `wasmdom.allow` has the command.
+pub const wasmdom = @import("wasmdom.zig");
 /// The bundle of `ztcl build --wasm`.
 pub const wasmbundle = @import("wasmbundle.zig");
 /// The interactive shell of the `ztcl` program and its terminal, for the `ztcl` program

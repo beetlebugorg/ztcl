@@ -291,7 +291,7 @@ export fn ztcl_error_get(h: *Handle, which: i32) i32 {
 /// Adds `dom` to the interpreter, in `ztcl-host.wasm` only. The host
 /// calls it for `allow: ["dom"]`. Gives 0, or 1 when the memory is full.
 fn ztcl_dom_allow(h: *Handle) callconv(.c) i32 {
-    @import("wasmdom.zig").Commands(gpa).register(&h.it) catch return 1;
+    @import("wasmdom.zig").allow(gpa, &h.it) catch return 1;
     return 0;
 }
 
@@ -299,11 +299,7 @@ fn ztcl_dom_allow(h: *Handle) callconv(.c) i32 {
 /// of `%x`, `%y`, `%key`, `%value`, and `%target`, each one followed by
 /// a zero byte. Gives 0, or 1 with the error in the result.
 fn ztcl_dom_event(h: *Handle, sptr: [*]const u8, slen: usize, vptr: [*]const u8, vlen: usize) callconv(.c) i32 {
-    const dom = @import("wasmdom.zig");
-    var vals: [dom.subs.len][]const u8 = @splat("");
-    var parts = std.mem.splitScalar(u8, vptr[0..vlen], 0);
-    for (&vals) |*v| v.* = parts.next() orelse "";
-    if (dom.runEvent(&h.it, sptr[0..slen], vals)) |v| {
+    if (@import("wasmdom.zig").runPacked(&h.it, sptr[0..slen], vptr[0..vlen])) |v| {
         h.result = h.it.str(v) catch "out of memory";
         return 0;
     } else |e| {
