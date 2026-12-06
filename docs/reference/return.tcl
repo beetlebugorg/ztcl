@@ -34,7 +34,7 @@ command return {
     example {catch {return x}} 2 -note {At the global scope, return gives the code 2.}
     example {return -level 0 hi} hi -note {-level 0 gives VALUE with the code of -code, here ok.}
     error {check -1} negative NEG
-    error {return -code bogus} {bad completion code "bogus": must be ok, error, return, break, continue, or an integer} NONE
+    error {return -code bogus} {bad completion code "bogus": must be ok, error, return, break, continue, or an integer} {TCL RESULT ILLEGAL_CODE}
     error {return -level x} {bad -level value: expected non-negative integer but got "x"} NONE
 
     option -code {
@@ -69,7 +69,7 @@ command return {
             proc outer {} {rr2; return no}
             outer
         } v
-        error {return -code bogus} {bad completion code "bogus": must be ok, error, return, break, continue, or an integer} NONE
+        error {return -code bogus} {bad completion code "bogus": must be ok, error, return, break, continue, or an integer} {TCL RESULT ILLEGAL_CODE}
     }
     option -errorcode {
         value LIST

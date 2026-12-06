@@ -56,7 +56,7 @@ command try {
     } "second {first\n    while executing\n\"error first\"}"
     example {catch {try {throw {A B} hi} trap {A C} {} {set r no}} msg} 1 -note {No handler matches, so the error goes on.}
     example {for {set i 0} {$i < 5} {incr i} { try { break } on break {} { set r stopped } }; set i} 5 -note {The on break handler stops the break, so the loop goes on.}
-    error {try {error a} on bogus {m} {}} {bad completion code "bogus": must be ok, error, return, break, continue, or an integer} NONE
+    error {try {error a} on bogus {m} {}} {bad completion code "bogus": must be ok, error, return, break, continue, or an integer} {TCL RESULT ILLEGAL_CODE}
     error {try {error a} on error} {wrong # args to on clause: must be "... on code variableList script"} NONE
     error {try {error a} trap} {wrong # args to trap clause: must be "... trap pattern variableList script"} NONE
     error {try {error a} on error {a b c} {}} {wrong # args to on clause: must be "... on code variableList script"} NONE -note {VARS has more than two names.}
