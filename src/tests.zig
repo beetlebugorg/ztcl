@@ -4852,4 +4852,28 @@ test "lset at the top level after lindex of the same list writes in place" {
     try std.testing.expectEqualStrings("{c a 9999 c b} c 20000", try it.str(try it.eval("list [lindex $adj 9999] [lindex $adj 10000] [llength $adj]")));
     // The cases of the values of the other holders of the list are in
     // tests/unit/lists.tcl.
+
+test "a foreach item that an operator reads as a number keeps the number in the list (#287)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The templates of the JIT store no item yet: this is the interpreter.
+    it.disableJit();
+    const r = try it.eval(
+        \\proc f {} {
+        \\    set l [split "12 7 2.5 05 -0 1e3 x" " "]
+        \\    set m $l
+        \\    foreach x $l { if {[string is double $x]} { set y [expr {$x + 1}] } }
+        \\    set ::l $l
+        \\    list $l [lmap x $m {string length $x}] [lsort $m]
+        \\}
+        \\f
+    );
+    try std.testing.expectEqualStrings("{12 7 2.5 05 -0 1e3 x} {2 1 3 2 2 3 1} {-0 05 12 1e3 2.5 7 x}", try it.str(r));
+    const items = (try it.getVarPlain("::l")).list.items();
+    // The canonical text of an integer gets the number. The rest stays
+    // text, also 2.5: in 8.6 `tcl_precision` can change the text of a double.
+    try std.testing.expectEqual(@as(i64, 12), items[0].int);
+    try std.testing.expectEqual(@as(i64, 7), items[1].int);
+    for (items[2..]) |v| try std.testing.expect(v == .str);
 }

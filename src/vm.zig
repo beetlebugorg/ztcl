@@ -1886,9 +1886,20 @@ fn shimmer(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, slo
         var buf: [24]u8 = undefined;
         if (!std.mem.eql(u8, value.writeInt(&buf, n), text)) return;
         cell.v = .{ .val = .{ .int = n } };
+        loopItem(it, text, .{ .int = n });
         return;
     }
     shimmerDouble(it, cell, text);
+}
+
+/// The number of a `shimmer` goes to the item of the last `foreach`
+/// pass too, when the item still has the same text: the same bytes at
+/// the same address. The text is canonical, so each view of the list
+/// keeps the same string form (#287).
+inline fn loopItem(it: *Interp, text: []const u8, n: Value) void {
+    const item = it.loop_item orelse return;
+    if (item.* != .str or item.str.ptr != text.ptr or item.str.len != text.len) return;
+    item.* = n;
 }
 
 /// The double part of `shimmer`, out of line: most text is no number.
@@ -1930,6 +1941,7 @@ noinline fn listShimmer(it: *Interp, cell: anytype) Error!void {
 noinline fn shimmerDouble(it: *Interp, cell: anytype, text: []const u8) void {
     const d = canonicalDouble(it, text) orelse return;
     cell.v = .{ .val = .{ .double = d } };
+    loopItem(it, text, .{ .double = d });
 }
 
 /// The double of a text of 1 to 24 bytes that is what the double prints
@@ -3105,6 +3117,7 @@ pub inline fn foreachAdvance(comptime named: Named, it: *Interp, f: *Frame, code
     const at: usize = @intCast(stack[sp - 1].int);
     if (at >= items.len) return true;
     try step(it);
+    if (table.len == 1) it.loop_item = @constCast(&items[at]);
     for (table, 0..) |slot, k| {
         const cell = try writeCell(named, it, f, code, slot);
         const src: *const Value = if (at + k < items.len) &items[at + k] else &Value.empty;

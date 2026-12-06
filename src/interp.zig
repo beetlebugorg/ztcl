@@ -1001,6 +1001,14 @@ pub const Interp = struct {
     /// seed of `srand(1)`: it reads no clock, where Tcl seeds from the
     /// clock.
     rand_state: u64 = 1,
+    /// The list item that the last pass of a `foreach` with one variable
+    /// stored (`vm.foreachAdvance`). When an operator turns the text of
+    /// the variable into a number (`vm.shimmer`) and the item still has
+    /// the same text, the item gets the number too, so a second loop
+    /// over the list needs no parse (#287). The items of a list that
+    /// a loop reads do not change, and the scan of this struct keeps
+    /// the buffer alive. The string form of the item stays the same.
+    loop_item: ?*Value = null,
     /// The seed of `noise2` and `noise3`. The embedder sets it.
     noise_seed: u32 = @import("noise.zig").default_seed,
     /// Data of the embedder (for example the point of a point proc).
