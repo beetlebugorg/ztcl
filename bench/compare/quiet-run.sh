@@ -21,7 +21,7 @@
 #   3. chart.py: the SVG charts in docs/site/bench/.
 #   4. chart.py --markdown: the table of docs/performance.md and the
 #      summary lines, in bench/compare/.work/summary.md.
-#   5. tools/bench-site.py: the micro benchmark tables, in
+#   5. tools/bench-site.tcl: the micro benchmark tables, in
 #      bench/compare/.work/site-tables.md.
 # SPDX-License-Identifier: BSD-2-Clause
 set -eu
@@ -53,7 +53,7 @@ eval "python3 -I bench/compare/run.py --check --ztcl \"\$ztcl\" $tflags $deps"
 eval "python3 -I bench/compare/run.py --ztcl \"\$ztcl\" $tflags $deps \"\$@\""
 python3 -I bench/compare/chart.py
 python3 -I bench/compare/chart.py --markdown > "$work/summary.md"
-eval "python3 -I tools/bench-site.py --ztcl \"\$ztcl\" $tflags --out \"\$work/site-tables.md\""
+eval "\"\$ztcl\" --allow file,channels,exec,clock --tclsh tools/bench-site.tcl --ztcl \"\$ztcl\" $tflags --out \"\$work/site-tables.md\""
 end=$(date +%s)
 
 cat "$work/summary.md"

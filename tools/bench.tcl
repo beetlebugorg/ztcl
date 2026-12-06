@@ -1,6 +1,6 @@
 # Runs the scripts of bench/ on ztcl and on one or more reference
 # tclsh, and prints a Markdown table of the times. The thread scripts
-# are left out: tools/bench-site.py runs them with the capabilities
+# are left out: tools/bench-site.tcl runs them with the capabilities
 # that they need.
 #
 #   zig-out/bin/ztcl --allow file,channels,exec,clock --tclsh tools/bench.tcl ?--ztcl PATH? ?--ztcl-arg ARG ...? ?--tclsh ?NAME=?PATH ...? ?--runs N? ?SCRIPT ...?

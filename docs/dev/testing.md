@@ -185,7 +185,7 @@ zig build bench                                 # the point procs
 zig-out/bin/ztcl --allow file,channels,exec,clock --tclsh tools/bench.tcl --tclsh <path to tclsh>  # the scripts in bench/
 ```
 
-`--tclsh` selects the Tcl version. Give it more than once, as `--tclsh 8.6=PATH --tclsh 9.1=PATH`, for a column for each version. The thread scripts are left out; `tools/bench-site.py` runs them. [Tcl 8.6 and Tcl 9](tcl9.md) has the results for both versions and the suite totals of Tcl 9.1.0.
+`--tclsh` selects the Tcl version. Give it more than once, as `--tclsh 8.6=PATH --tclsh 9.1=PATH`, for a column for each version. The thread scripts are left out; `tools/bench-site.tcl` runs them. [Tcl 8.6 and Tcl 9](tcl9.md) has the results for both versions and the suite totals of Tcl 9.1.0.
 
 Measured on an Intel Core i7-6700K (4.0 GHz, AVX2), one thread, `ReleaseFast`, 2026-11-23. Each time is the best of 11 runs of the whole process, in CPU milliseconds (user and system). The machine had other load, and CPU time stays stable under that load.
 

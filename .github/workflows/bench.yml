@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       site:
-        description: "Also measure the numbers of the site (tools/bench-site.py)"
+        description: "Also measure the numbers of the site (tools/bench-site.tcl)"
         type: boolean
         default: false
   schedule:
@@ -70,7 +70,7 @@ jobs:
         run: |
           zig build -Doptimize=ReleaseFast -Dstrip=true
           nproc; lscpu | grep -E "Model name|^CPU\(s\)" || true
-          python3 -I tools/bench-site.py --tclsh 8.6.16="$HOME/tcl8.6.16/bin/tclsh8.6" --tclsh 9.0.5="$HOME/tcl9.0.5/bin/tclsh9.0" --tclsh 9.1.0="$HOME/tcl9.1.0/bin/tclsh9.1" --out zig-out/bench/site.md
+          zig-out/bin/ztcl --allow file,channels,exec,clock --tclsh tools/bench-site.tcl --tclsh 8.6.16="$HOME/tcl8.6.16/bin/tclsh8.6" --tclsh 9.0.5="$HOME/tcl9.0.5/bin/tclsh9.0" --tclsh 9.1.0="$HOME/tcl9.1.0/bin/tclsh9.1" --out zig-out/bench/site.md
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch-kostya.tcl && for f in --no-jit --no-jit-tier2 ""; do zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/kostya.tcl $f -t 8.6.16="$HOME/tcl8.6.16/bin/tclsh8.6" -t 9.0.5="$HOME/tcl9.0.5/bin/tclsh9.0" -t 9.1.0="$HOME/tcl9.1.0/bin/tclsh9.1" | tee -a zig-out/bench/kostya.txt; done || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
