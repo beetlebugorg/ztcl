@@ -57,7 +57,7 @@ namespace eval ::ztcl::browser {
     variable sig
     array set sig {}
     variable calltimeout 30000
-    variable subcommands {configure pool open close goto click type key expect eval text shot viewport console wait parallel}
+    variable subcommands {configure pool open close goto click type key expect eval text shot viewport console wait parallel test page suite report}
     namespace export {*}$subcommands
     namespace ensemble create -subcommands $subcommands
 
@@ -635,9 +635,14 @@ proc ::ztcl::browser::Locate {p target ms} {
     }] 0
 }
 
+# Gives the time limit of a wait: its -timeout, or -timeout of
+# configure, and no more than the time to the deadline of its test.
 proc ::ztcl::browser::Timeout {cmd arglist} {
     variable cfg
-    Ms [dict get [Opts $cmd [list -timeout [dict get $cfg -timeout]] $arglist] -timeout]
+    set ms [Ms [dict get [Opts $cmd [list -timeout [dict get $cfg -timeout]] $arglist] -timeout]]
+    set end [Deadline]
+    if {$end ne ""} {set ms [expr {max(0, min($ms, $end - [clock milliseconds]))}]}
+    return $ms
 }
 
 proc ::ztcl::browser::Mouse {p type x y} {
@@ -957,6 +962,12 @@ proc ::ztcl::browser::wait {ms} {
 # the error of the first script that failed.
 proc ::ztcl::browser::parallel {args} {
     variable seq
+    if {[llength $args] == 1} {
+        set heads [Heads [lindex $args 0]]
+        if {[llength $heads] && ![llength [lsearch -all -not -exact $heads test]]} {
+            tailcall ::ztcl::browser::ParallelTests [lindex $args 0]
+        }
+    }
     set key par[incr seq]
     upvar #0 ::ztcl::browser::$key st
     set st [dict create left [llength $args]]
@@ -987,6 +998,323 @@ proc ::ztcl::browser::Worker {key i script} {
     dict set st $i [list $code $r $o]
     dict incr st left -1
     Notify $key
+}
+
+# ---- The test language ----
+#
+# test, page, parallel, suite, and report make a block language on the
+# page commands. The bodies of test, page, and suite run in a new frame
+# whose namespace is ::ztcl::browser::dsl. There, goto, click, type, key,
+# expect, eval, text, shot, viewport, console, and wait are procs with no
+# PAGE argument: each one finds the current page of its coroutine, the
+# top of dslpage([info coroutine]). Commands that are not in that
+# namespace resolve in the global namespace. The new frame has a link to
+# each variable of the caller (upvar), so a body reads and sets the
+# variables of its caller. A page in a body of the namespace runs its
+# body in the same frame (uplevel). A test of parallel runs in its own
+# coroutine, so it gets a copy of the variables of the script of
+# parallel.
+#
+# Each test makes a record: name, status (pass or fail), ms, message,
+# shot, and console. A failed page block puts a screenshot and its
+# console lines in the record of the test of its coroutine before it
+# closes the page. report counts the records.
+
+namespace eval ::ztcl::browser {
+    # results: the list of the records, in order.
+    variable results {}
+    # dslpage(CO): the stack of the pages of coroutine CO.
+    variable dslpage
+    array set dslpage {}
+    # dsltest(CO): the stack of the tests of coroutine CO. Each element
+    # is a dict: name, deadline, timeout, shot, console.
+    variable dsltest
+    array set dsltest {}
+    # collect(CO): the tests that test adds in place of a run, while
+    # parallel reads its script in coroutine CO.
+    variable collect
+    array set collect {}
+}
+
+namespace eval ::ztcl::browser::dsl {
+    foreach c {goto click type key expect eval text shot viewport console} {
+        proc $c {args} "tailcall ::ztcl::browser::$c \[::ztcl::browser::Cur $c\] {*}\$args"
+    }
+    foreach c {wait test page parallel suite report configure pool} {
+        proc $c {args} "tailcall ::ztcl::browser::$c {*}\$args"
+    }
+    unset c
+}
+
+# So that "namespace import ztcl::browser" makes the command browser.
+namespace eval ::ztcl {namespace export browser}
+
+# Gives the current page of the coroutine, or an error for a page
+# command outside a page block.
+proc ::ztcl::browser::Cur {cmd} {
+    variable dslpage
+    set co [info coroutine]
+    if {![info exists dslpage($co)] || ![llength $dslpage($co)]} {
+        return -code error -errorcode {ZTCL BROWSER PAGE} "$cmd: no page: use $cmd in the body of page"
+    }
+    lindex $dslpage($co) end
+}
+
+# Gives the deadline of the innermost test of the coroutine with a
+# -timeout, or an empty string.
+proc ::ztcl::browser::Deadline {} {
+    variable dsltest
+    set co [info coroutine]
+    if {![info exists dsltest($co)]} {return ""}
+    foreach t [lreverse $dsltest($co)] {
+        if {[dict get $t deadline] ne ""} {return [dict get $t deadline]}
+    }
+    return ""
+}
+
+# Gives the variables of the caller of the caller of Vars, for Link: the
+# list "global NAME QUALIFIED ..." at level 0, else "up NAME ..." for
+# MODE up and "copy NAME {s VALUE}|{a LIST} ..." for MODE copy.
+proc ::ztcl::browser::Vars {mode} {
+    set names [uplevel 2 {info vars}]
+    if {[uplevel 2 {info level}] == 0} {
+        set out {}
+        foreach n $names {lappend out $n [uplevel 2 [list namespace which -variable $n]]}
+        return [list global $out]
+    }
+    if {$mode eq "up"} {return [list up $names]}
+    set out {}
+    foreach n $names {
+        if {[uplevel 2 [list array exists $n]]} {
+            lappend out $n [list a [uplevel 2 [list array get $n]]]
+        } elseif {[uplevel 2 [list info exists $n]]} {
+            lappend out $n [list s [uplevel 2 [list set $n]]]
+        }
+    }
+    return [list copy $out]
+}
+
+# The first command of each body: makes the variables of VARS in the
+# frame of the body. LEVEL is the count of frames from the body up to the
+# caller, for the mode up.
+proc ::ztcl::browser::Link {vars level} {
+    lassign $vars mode data
+    switch -- $mode {
+        global {foreach {n q} $data {uplevel 1 [list upvar #0 $q $n]}}
+        up {foreach n $data {uplevel 1 [list upvar $level $n $n]}}
+        copy {
+            foreach {n v} $data {
+                lassign $v kind value
+                if {$kind eq "a"} {uplevel 1 [list array set $n $value]} else {uplevel 1 [list set $n $value]}
+            }
+        }
+    }
+}
+
+# The lambda of a body. Link is on the first line of the body, so the
+# line numbers of an error are the line numbers of the body.
+proc ::ztcl::browser::Lambda {body} {
+    list {__vars __level} "::ztcl::browser::Link \$__vars \$__level;unset __vars __level;$body" ::ztcl::browser::dsl
+}
+
+# Splits a script into its commands and gives the first word of each,
+# with no empty command and no comment.
+proc ::ztcl::browser::Heads {script} {
+    set out {}
+    set cmd ""
+    foreach piece [split $script "\n;"] {
+        append cmd $piece
+        if {![info complete $cmd]} {
+            append cmd "\n"
+            continue
+        }
+        if {[regexp {^\s*([^\s#]\S*)} $cmd - head]} {lappend out $head}
+        set cmd ""
+    }
+    return $out
+}
+
+proc ::ztcl::browser::Line {r} {
+    set msg [dict get $r message]
+    if {[dict get $r status] eq "pass"} {return "ok [dict get $r name] ([dict get $r ms] ms)"}
+    set lines [split $msg \n]
+    set out "FAIL [dict get $r name]: [lindex $lines 0]"
+    foreach l [lrange $lines 1 end] {append out "\n    $l"}
+    if {[dict get $r shot] ne "" && [string first [dict get $r shot] $msg] < 0} {
+        append out "\n    screenshot: [dict get $r shot]"
+    }
+    foreach m [lrange [dict get $r console] end-9 end] {append out "\n    console: [join $m { }]"}
+    return $out
+}
+
+# Runs one test and gives its record. LEVEL is the count of frames from
+# RunTest up to the caller of test.
+proc ::ztcl::browser::RunTest {name opts body vars level} {
+    variable dsltest
+    set co [info coroutine]
+    set ms [dict get $opts -timeout]
+    set t0 [clock milliseconds]
+    lappend dsltest($co) [dict create name $name timeout $ms \
+        deadline [expr {$ms eq "" ? "" : $t0 + $ms}] shot "" console {}]
+    set code [catch {apply [Lambda $body] $vars [expr {$level + 1}]} r o]
+    set took [expr {[clock milliseconds] - $t0}]
+    set top [lindex $dsltest($co) end]
+    set dsltest($co) [lrange $dsltest($co) 0 end-1]
+    if {![llength $dsltest($co)]} {unset dsltest($co)}
+    set rec [dict create name $name status pass ms $took message "" shot "" console {}]
+    if {$code == 1} {
+        if {$ms ne "" && $took >= $ms} {set r "over the time limit of $ms ms: $r"}
+        dict set rec status fail
+        dict set rec message $r
+        dict set rec shot [dict get $top shot]
+        dict set rec console [dict get $top console]
+    } elseif {$ms ne "" && $took > $ms} {
+        dict set rec status fail
+        dict set rec message "over the time limit of $ms ms: $took ms"
+    }
+    return $rec
+}
+
+# ztcl::browser test NAME ?-timeout MS? BODY
+proc ::ztcl::browser::test {name args} {
+    variable collect
+    variable results
+    if {![llength $args]} {
+        return -code error -errorcode {TCL WRONGARGS} {wrong # args: should be "ztcl::browser test name ?-timeout ms? body"}
+    }
+    set body [lindex $args end]
+    set opts [Opts test {-timeout {}} [lrange $args 0 end-1]]
+    if {[dict get $opts -timeout] ne ""} {Ms [dict get $opts -timeout]}
+    set co [info coroutine]
+    if {[info exists collect($co)]} {
+        lappend collect($co) [list $name $opts $body [Vars copy]]
+        return
+    }
+    set rec [RunTest $name $opts $body [Vars up] 2]
+    lappend results $rec
+    puts [Line $rec]
+    expr {[dict get $rec status] eq "pass"}
+}
+
+# ztcl::browser page URL ?-size WxH? BODY
+proc ::ztcl::browser::page {url args} {
+    variable dslpage
+    variable dsltest
+    variable cfg
+    variable seq
+    if {![llength $args]} {
+        return -code error -errorcode {TCL WRONGARGS} {wrong # args: should be "ztcl::browser page url ?-size WIDTHxHEIGHT? body"}
+    }
+    set body [lindex $args end]
+    set o [Opts page {-size 1280x800} [lrange $args 0 end-1]]
+    set p [open $url -size [dict get $o -size]]
+    set co [info coroutine]
+    lappend dslpage($co) $p
+    if {[uplevel 1 {namespace current}] eq "::ztcl::browser::dsl"} {
+        set code [catch {uplevel 1 $body} r o]
+    } else {
+        set code [catch {apply [Lambda $body] [Vars up] 2} r o]
+    }
+    if {$code == 1 && [info exists dsltest($co)] && [dict get [lindex $dsltest($co) end] shot] eq ""} {
+        set ec [dict get $o -errorcode]
+        set shot ""
+        if {[lrange $ec 0 2] eq {ZTCL BROWSER TIMEOUT}} {
+            set shot [lindex $ec 3]
+        } else {
+            catch {
+                if {[dict get $cfg -shotdir] eq ""} {dict set cfg -shotdir [::ztcl::cdp::TempDir]}
+                set path [file join [dict get $cfg -shotdir] fail-[incr seq].png]
+                Png $p $path {{"format":"png"}}
+                set shot $path
+            }
+        }
+        set lines {}
+        catch {set lines [console $p]}
+        set top [lindex $dsltest($co) end]
+        dict set top shot $shot
+        dict set top console $lines
+        lset dsltest($co) end $top
+    }
+    set dslpage($co) [lrange $dslpage($co) 0 end-1]
+    if {![llength $dslpage($co)]} {unset dslpage($co)}
+    if {[catch {close $p} cr co2] && $code != 1} {return -options $co2 $cr}
+    if {$code == 1} {return -options [dict remove $o -level] $r}
+    dict incr o -level
+    return -options $o $r
+}
+
+# parallel with one script whose commands are each test: runs the tests
+# at the same time and gives the list of 1 (pass) and 0 (fail).
+proc ::ztcl::browser::ParallelTests {script} {
+    variable collect
+    variable results
+    set co [info coroutine]
+    set collect($co) {}
+    set code [catch {apply [Lambda $script] [Vars up] 2} r o]
+    set tests $collect($co)
+    unset collect($co)
+    if {$code == 1} {return -options [dict remove $o -level] $r}
+    set scripts {}
+    foreach t $tests {
+        lassign $t name opts body vars
+        lappend scripts [list ::ztcl::browser::RunTest $name $opts $body $vars 1]
+    }
+    set out {}
+    foreach rec [parallel {*}$scripts] {
+        lappend results $rec
+        puts [Line $rec]
+        lappend out [expr {[dict get $rec status] eq "pass"}]
+    }
+    return $out
+}
+
+# ztcl::browser report ?-json FILE? ?-exit BOOLEAN?
+proc ::ztcl::browser::report {args} {
+    variable results
+    set o [Opts report [list -json {} -exit [expr {[info script] ne ""}]] $args]
+    if {![string is boolean -strict [dict get $o -exit]]} {
+        return -code error -errorcode {ZTCL BROWSER OPTION} "expected a boolean for -exit but got \"[dict get $o -exit]\""
+    }
+    set pass 0
+    set fail 0
+    set items {}
+    foreach r $results {
+        if {[dict get $r status] eq "pass"} {incr pass} else {incr fail}
+        set lines [lmap m [dict get $r console] {ztcl::json array [Str [lindex $m 0]] [Str [lindex $m 1]]}]
+        lappend items [ztcl::json object name [Str [dict get $r name]] status [Str [dict get $r status]] \
+            ms [dict get $r ms] message [Str [dict get $r message]] screenshot [Str [dict get $r shot]] \
+            console [ztcl::json array {*}$lines]]
+    }
+    puts "$pass pass, $fail fail"
+    if {[dict get $o -json] ne ""} {
+        set f [::open [dict get $o -json] w]
+        fconfigure $f -encoding utf-8
+        puts $f [ztcl::json object pass $pass fail $fail tests [ztcl::json array {*}$items]]
+        ::close $f
+    }
+    if {[dict get $o -exit]} {
+        # The trace on exit stops the pool.
+        exit [expr {$fail > 0}]
+    }
+    return [dict create pass $pass fail $fail]
+}
+
+# ztcl::browser suite ?-json FILE? ?-exit BOOLEAN? BODY
+proc ::ztcl::browser::suite {args} {
+    variable results
+    if {![llength $args]} {
+        return -code error -errorcode {TCL WRONGARGS} {wrong # args: should be "ztcl::browser suite ?-json file? ?-exit boolean? body"}
+    }
+    set rest [lrange $args 0 end-1]
+    Opts suite {-json {} -exit 0} $rest
+    set results {}
+    set t0 [clock milliseconds]
+    if {[catch {apply [Lambda [lindex $args end]] [Vars up] 2} r]} {
+        set rec [dict create name suite status fail ms [expr {[clock milliseconds] - $t0}] message $r shot "" console {}]
+        lappend results $rec
+        puts [Line $rec]
+    }
+    report {*}$rest
 }
 
 # A script that ends with exit stops the pool, so that no browser stays.
