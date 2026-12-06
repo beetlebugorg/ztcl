@@ -1996,6 +1996,21 @@ fn allowCaps(it: *tcl.Interp, h: *const Host, bits: u32, root: ?[]const u8) !voi
     // --root after this turns the jail on.
     const fs_bits = @backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels);
     if (root == null and bits & fs_bits != 0 and !it.fs.host and it.fs.ro.len == 0) tcl.fsroot.setHost(it) catch {};
+    if (it.fs.host) hostInfo(it, h);
+}
+
+/// Host mode gives the real path of the runner and the real values of
+/// `tcl_platform`, as tclsh does (#1692). A tclsh name did it already.
+/// The sandboxed default keeps the fixed values.
+fn hostInfo(it: *tcl.Interp, h: *const Host) void {
+    if (tclsh_name) return;
+    if (it.exe_name.len == 0) {
+        if (h.io) |io| if (std.process.executablePathAlloc(io, it.alloc())) |p| {
+            it.exe_name = p;
+        } else |_| {};
+    }
+    const user = if (h.env("USER")) |u| u else h.env("USERNAME") orelse "";
+    tcl.hostplatform.set(it, user) catch {};
 }
 
 /// The question of the consent of the user (`consent.zig`) on the

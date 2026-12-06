@@ -2923,6 +2923,40 @@ test "binary scan has the field C in Tcl 9.1 only (TIP 586)" {
     }
 }
 
+test "format %llu is an error in Tcl 8.6, and wide values keep 64 bits (#1691)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    const script =
+        \\set r {}
+        \\foreach s {
+        \\    {format %d 2147483648} {format %d -2147483649} {format %x 4294967296}
+        \\    {format %u -1} {format %o 4294967296} {format %llu 5} {format %llx 4294967296}
+        \\} {
+        \\    catch $s m
+        \\    lappend r $m
+        \\}
+        \\join $r |
+    ;
+    try std.testing.expectEqualStrings(
+        "2147483648|-2147483649|100000000|18446744073709551615|40000000000|unsigned bignum format is invalid|100000000",
+        try it.str(try it.eval(script)),
+    );
+}
+
+test "tcl_platform has fixed values in the sandbox and real values after hostplatform.set (#1692)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try std.testing.expectEqualStrings("ztcl", try it.str(try it.eval("set tcl_platform(os)")));
+    try std.testing.expectEqualStrings("0", try it.str(try it.eval("set tcl_platform(osVersion)")));
+    try std.testing.expectEqualStrings("", try it.str(try it.eval("info nameofexecutable")));
+    try tcl.hostplatform.set(&it, "me");
+    try std.testing.expect(!std.mem.eql(u8, "ztcl", try it.str(try it.eval("set tcl_platform(os)"))));
+    try std.testing.expectEqualStrings("me", try it.str(try it.eval("set tcl_platform(user)")));
+}
+
 test "format and scan keep 32 bits with no size in Tcl 9.1 only (TIP 697)" {
     const script =
         \\set r {}

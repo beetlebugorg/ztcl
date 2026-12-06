@@ -72,6 +72,16 @@ puts [list [info tclversion] $argv [string trim [exec cat out.txt]] [info exists
     want "the exit code of an error" [dict get $r code] 1
     want "the trace of an error" [lindex [split [dict get $r err] \n] end] {    (file "e.tcl" line 2)}
     want "the name ztcl has no capability" [dict get [prog {*}$in $z t.tcl] code] 1
+    # Host mode gives the real executable and platform, and the sandbox
+    # keeps its fixed values (#1692).
+    dev::write $d/host.tcl {puts [list [file tail [info nameofexecutable]] $tcl_platform(os) [expr {$tcl_platform(osVersion) ne "0"}]]}
+    dev::write $d/box.tcl {puts [list [info nameofexecutable] $tcl_platform(os) $tcl_platform(osVersion)]}
+    if {$::tcl_platform(platform) eq "unix"} {
+        set os [exec uname -s]
+        want "host mode gives the real executable and platform" [dict get [prog {*}$in $z --allow file host.tcl] out] "ztcl $os 1"
+        want "host mode of --tclsh" [dict get [prog {*}$in $z --allow file,channels --tclsh host.tcl] out] "ztcl $os 1"
+    }
+    want "the sandbox keeps the fixed values" [dict get [prog {*}$in $z box.tcl] out] "{} ztcl 0"
 }
 
 # stdout and stderr of the runner stay apart, with each capability.
