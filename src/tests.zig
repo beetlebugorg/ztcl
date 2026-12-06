@@ -6541,3 +6541,27 @@ test "package: vsatisfies pads a stable bound with a0, prefer stays latest, and 
     ));
     try std.testing.expectEqualStrings("1 1 0 0 0 latest latest ok ::a::b 1", got);
 }
+
+test "a list read of text keeps the text as the string form of the list (#284)" {
+    // The results of tclsh 8.6.16; tclsh 9.1.0 gives the same, but for
+    // the message of the `{5}` case. Each proc compiles at the first
+    // call, so the reads run the op `list_shimmer`.
+    try check(&.{
+        .{ "proc f {} { set l \"a  b\"; llength $l; return $l }; f", "a  b" },
+        .{ "proc f {} { set s {set ::r1 [list a b]; set ::r2 c}; llength $s; eval $s; list $::r1 $::r2 $s }; f", "{a b} c {set ::r1 [list a b]; set ::r2 c}" },
+        .{ "proc f {} { set s {set ::u1 x; set ::u2 y}; lindex $s 0; uplevel #0 $s; list $::u1 $::u2 }; f", "x y" },
+        .{ "proc f {} { set x {{5}}; llength $x; list [catch {expr {$x + 1}} m] $m }; f", "1 {can't use non-numeric string as operand of \"+\"}" },
+        .{ "proc f {} { set x \"   \"; llength $x; list [string length $x] [expr {$x eq \"\"}] }; f", "3 0" },
+        .{ "proc f {} { set d {a 1 b 2 a 3}; set v [dict get $d a]; list $v $d [dict size $d] }; f", "3 {a 1 b 2 a 3} 2" },
+        .{ "proc f {} { set l {x  y z}; lindex $l end; lappend l w; list $l [llength $l] }; f", "{x y z w} 4" },
+        .{ "proc f {} { set l {x  y z}; llength $l; lset l 1 Q; set l }; f", "x Q z" },
+        .{ "proc f {} { set l {p q  r s}; lindex $l end-1; list [lindex $l end] [lindex $l end-3] [lindex $l end-4] [lindex $l 1+1] [lrange $l 1 end] $l }; f", "s p {} r {q r s} {p q  r s}" },
+        .{ "proc f {} { set l {a b c}; llength $l; set m $l; lappend m d; list $l $m }; f", "{a b c} {a b c d}" },
+        .{ "proc f {} { set l \"a {b c} d\"; dict exists $l a; list [lindex $l 1] $l }; f", "{b c} {a {b c} d}" },
+        .{ "proc f {} { set l {a b c}; llength $l; foreach v $l { append o $v }; list $o $l }; f", "abc {a b c}" },
+        .{ "proc f {} { set l \"a b\\t c\"; llength $l; string length $l }; f", "6" },
+        .{ "proc f {} { set ::g \"k1 v1 k2 v2\"; upvar #0 g gg; dict get $gg k2; list $::g [dict get $::g k1] }; f", "{k1 v1 k2 v2} v1" },
+        .{ "proc f {} { set l \"a \\{b\"; llength $l }; f", "!unmatched open brace in list" },
+        .{ "proc f {} { set l {1 2 3}; llength $l; expr {[lindex $l 0] + [lindex $l end]} }; f", "4" },
+    });
+}

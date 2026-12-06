@@ -1,0 +1,16 @@
+c1: a  b
+c2: {a b} c {set ::r1 [list a b]; set ::r2 c}
+c3: x y
+c4: 1 {can't use non-numeric string as operand of "+"}
+c5: 3 0
+c6: 3 {a 1 b 2 a 3} 2
+c7: {x y z w} 4
+c8: x Q z
+c9: s p {} r {q r s} {p q  r s}
+c10: {a b c} {a b c d}
+c11: {b c} {a {b c} d}
+c12: abc {a b c}
+c13: 6
+c14: {k1 v1 k2 v2} v1
+c15: ERR: unmatched open brace in list
+c16: 4

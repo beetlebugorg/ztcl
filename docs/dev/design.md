@@ -147,7 +147,7 @@ The instructions:
 |---|---|
 | Stack | `push`, `push_empty`, `pop`, `concat` |
 | Reads | `access`, `lindex_multi`, `lindex_slots`, `lassign`, `lassign_drop` |
-| Variables | `load`, `store`, `store_pop`, `incr`, `incr_drop`, `incr_value`, `append`, `lappend`, `dict_update`, `dict_update_drop`, `lset`, `lset_drop`, `lsplice`, `lsplice_drop`, `store_elem`, `var_exists` |
+| Variables | `load`, `store`, `store_pop`, `incr`, `incr_drop`, `incr_value`, `append`, `lappend`, `dict_update`, `dict_update_drop`, `lset`, `lset_drop`, `lsplice`, `lsplice_drop`, `list_shimmer`, `store_elem`, `var_exists` |
 | Operators | `binary`, `unary`, `to_bool`, `number_form`, `bin_vv`, `bin_vi` |
 | Control | `guard`, `step`, `guard_n`, `jump`, `jump_false`, `jump_true`, `jf_vv`, `jf_vi`, `str_eq_jump`, `foreach_init`, `foreach_next`, `foreach_init_lists`, `foreach_next_lists`, `ret` |
 | General path | `invoke`, `eval_cmd`, `word`, `node` |
@@ -163,6 +163,8 @@ A cell that holds the canonical text of an integer gets the integer when a compa
 `lassign` writes each item to a slot with the store rules of `foreach_next` and pushes the list of the items that are left. `lassign_drop` pushes nothing. `lset` and `lset_drop` with one index word call `more.lsetOwned`, and with more index words `more.lsetOwnedPath`, as the general command does: the first call on a cell copies the list and the cell owns the copy, and each later call writes in place. An index outside the list, a cell that is not plain, or an error goes to the general command. A result that the script uses ends the ownership.
 
 `lsplice` is `set x [lreplace $x ...]` or `set x [linsert $x ...]`, also with `[K $x [set x {}]]` in place of `$x` (#1657). In Tcl the list has no other holder there, and the command changes it in place; ztcl has no reference counts, so the cell owns the list, as for `lset`, and the op changes its buffer in place: the items after the part move, and the buffer grows by doubling. The words after the list must be literals, reads of a scalar, or `lindex` and `llength` of such words, and with `K` they do not read `x`. The op evaluates them itself, after it reads `x` and, with `K`, empties it, so each error leaves `x` as Tcl leaves it. It checks at each run that `K` is a proc that gives its first argument. Each other case runs the general `set` command before any word.
+
+`list_shimmer` runs before an inline `llength`, `lindex`, `dict get`, `dict exists`, or `dict size` reads a local variable (#284). When the cell holds text that is a list of two or more items, the cell gets the list, and the list keeps the text as its string form, as a Tcl object keeps both forms: `{a  b}` keeps its two spaces. The next read needs no parse. A list of one item or of none stays text, because such a list reads as the number of its item or as empty, and the text `{5}` is no number and `"   "` is not empty. As in Tcl, `eval` and `uplevel` run the items of a list as one command only for a pure list, with no string form; a list with a string runs its string as a script, so the text `puts a; puts b` stays two commands.
 
 `store_elem` is `set name(index) value` for a literal plain name. It writes the element in the map of the array with no full name. A cell with a trace, a link to an element, or a scalar value goes to `setVar` with the full name.
 

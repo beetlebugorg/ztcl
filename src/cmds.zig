@@ -331,7 +331,7 @@ fn cmdUplevel(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
 }
 
 fn upRun(it: *Interp, argv: []const Value, cmd: ?*Cmd, i: usize, keep: []const usize) Error!Value {
-    if (i == argv.len - 1 and argv[i] == .list and it.nest != 0) return it.evalWordsAt(argv[i].list.items(), cmd);
+    if (i == argv.len - 1 and isPureList(argv[i]) and it.nest != 0) return it.evalWordsAt(argv[i].list.items(), cmd);
     if (i == argv.len - 1) return it.evalBody(try it.scriptOf(argv, i, cmd), argv, keep);
     if (it.nest != 0) if (try joinWords(it, argv[i..])) |words| return it.evalWordsAt(words, cmd);
     const s = try it.scriptOfValue(.{ .str = try concat(it, argv[i..]) }, null);
@@ -1483,9 +1483,18 @@ pub fn evalContext(it: *Interp, r: Error!Value, comptime name: []const u8) Error
     };
 }
 
+/// A list that runs as one command with its items as the words, with
+/// no parse: a pure list, with no string form, as in Tcl. A list with a
+/// string, such as the text of a script that `list_shimmer` gave a list
+/// (#284), runs its string: the text `puts a; puts b` is two commands
+/// but one list.
+fn isPureList(v: Value) bool {
+    return v == .list and v.list.obj.str_for != v.list.len;
+}
+
 fn evalRun(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     // A list value has its words already, as in Tcl: no text, no parse.
-    if (argv.len == 2 and argv[1] == .list and it.nest != 0) return it.evalWordsAt(argv[1].list.items(), cmd);
+    if (argv.len == 2 and isPureList(argv[1]) and it.nest != 0) return it.evalWordsAt(argv[1].list.items(), cmd);
     if (argv.len == 2) return it.evalBody(try it.scriptOf(argv, 1, cmd), argv, &.{});
     if (it.nest != 0) if (try joinWords(it, argv[1..])) |words| return it.evalWordsAt(words, cmd);
     const s = try it.scriptOfValue(.{ .str = try concat(it, argv[1..]) }, null);

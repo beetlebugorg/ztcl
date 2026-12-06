@@ -1073,6 +1073,13 @@ fn nestedToString(a: Allocator, items: []const Value) Allocator.Error![]const u8
             .tensor => |t| try appendElement(a, &cur.out, try t.text(a), cur.n == 0),
             .bytes => |b| try appendElement(a, &cur.out, try b.text(a), cur.n == 0),
             .list => |l| {
+                // A list that has its string uses it, as `toStr` does:
+                // the text of a script stays as it was (#284).
+                if (l.obj.str_for == l.len and l.obj.own_stamp == 0) {
+                    try appendElement(a, &cur.out, l.obj.str, cur.n == 0);
+                    cur.n += 1;
+                    continue;
+                }
                 // The append can move the records, so `cur` is read again.
                 try stack.append(a, .{ .items = l.items() });
                 cur = &stack.items[stack.items.len - 1];

@@ -2232,7 +2232,14 @@ pub const Interp = struct {
         return it.failCode("TCL WRONGARGS", "wrong # args: should be \"" ++ usage ++ "\"", .{});
     }
 
-    pub fn str(it: *Interp, v: Value) Allocator.Error![]const u8 {
+    /// The string form of `v`. A string needs no call: the readers of
+    /// keys and words call this in their loops.
+    pub inline fn str(it: *Interp, v: Value) Allocator.Error![]const u8 {
+        if (v == .str) return v.str;
+        return it.strSlow(v);
+    }
+
+    fn strSlow(it: *Interp, v: Value) Allocator.Error![]const u8 {
         if (v == .list) return it.listStr(v.list);
         return v.toStr(it.alloc());
     }

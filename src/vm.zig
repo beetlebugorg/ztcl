@@ -127,6 +127,11 @@ pub const Op = enum(u8) {
     lsplice,
     /// `lsplice` with no result. The cell then owns the list.
     lsplice_drop,
+    /// Before a list read of slot `a` (`llength`, `lindex`, `dict get`,
+    /// `dict exists`, `dict size`): a plain cell with text that is a list
+    /// gets the list, with the text as its string form (`opListShimmer`,
+    /// #284). No stack change.
+    list_shimmer,
     /// Pops a value and appends it to the list of `lmap` below the
     /// `foreach` state.
     lmap_add,
@@ -900,6 +905,7 @@ const Compiler = struct {
             // the inline forms off while a variable has a trace, so the
             // load of a plain index or key runs no script.
             const v = cmd.words[first].kind.single.variable;
+            _ = try c.emit(.{ .op = .list_shimmer, .a = try c.slot(v.name) });
             _ = try c.emit(.{ .op = .load, .x = 1, .a = try c.slot(v.name) });
             c.push(1);
             for (cmd.words[first + 1 ..]) |*w| try c.compileWord(w);
@@ -938,6 +944,7 @@ const Compiler = struct {
         };
         if (peek) {
             const v = cmd.words[1].kind.single.variable;
+            _ = try c.emit(.{ .op = .list_shimmer, .a = try c.slot(v.name) });
             _ = try c.emit(.{ .op = .load, .x = 1, .a = try c.slot(v.name) });
             c.push(1);
             for (cmd.words[2..]) |*w| try c.compileWord(w);
@@ -1864,6 +1871,35 @@ fn shimmer(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, slo
 /// ` 2.5` stay text. In 8.6, `tcl_precision` changes what a double
 /// prints as, at any later time, so the cell stays text there. 9.1 has
 /// no `tcl_precision`.
+/// `list_shimmer`: a plain cell of slot `i.a` that holds text gets the
+/// list of the text, with the text as its string form, as a Tcl object
+/// keeps both forms (#284). The string form stays the exact text, so
+/// `{a  b}` keeps its two spaces. The next list read needs no parse,
+/// and `lindex $l end` takes the fast path. Text that is no list stays
+/// text, for the error of the command. The JIT calls this function too.
+pub inline fn opListShimmer(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+    _ = .{ stack, sp };
+    const cell = readCell(named, it, f, code, i.a) orelse return;
+    if (cell.v != .val or cell.v.val != .str) return;
+    return listShimmer(it, cell);
+}
+
+noinline fn listShimmer(it: *Interp, cell: anytype) Error!void {
+    const text = cell.v.val.str;
+    const items = value.Value.asList(.{ .str = text }, it.alloc()) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.BadList => return,
+    };
+    // A list of one item reads as the number of its item, and one of no
+    // items as empty (`Value.asInt`, `isEmpty`), but the text `{5}` is
+    // no number and `" "` is not empty. Such text stays text.
+    if (items.len < 2) return;
+    const l = try value.wrapList(it.alloc(), @constCast(items));
+    l.list.obj.str = text;
+    l.list.obj.str_for = items.len;
+    cell.v = .{ .val = l };
+}
+
 noinline fn shimmerDouble(it: *Interp, cell: anytype, text: []const u8) void {
     const d = canonicalDouble(it, text) orelse return;
     cell.v = .{ .val = .{ .double = d } };
@@ -2262,12 +2298,29 @@ pub inline fn opLindex(comptime named: Named, it: *Interp, f: *Frame, code: *con
     if (at == .int and (it.tcl9() or (at.int >= 0 and at.int < (try it.list(l)).len))) {
         const items = try it.list(l);
         stack[sp - 2] = if (at.int >= 0 and at.int < items.len) items[@intCast(at.int)] else Value.empty;
+    } else if (try lindexText(it, l, at)) |item| {
+        stack[sp - 2] = item;
     } else {
         const argv = [_]Value{ .{ .str = "lindex" }, l, at };
         stack[sp - 2] = try cmds.cmdLindex(it, &argv, null);
     }
     // The item now has a second holder.
     value.dropStamp(stack[sp - 2]);
+}
+
+/// The item of a list value `l` at an index text `at`, such as `end` or
+/// `end-1`, as `lindex` reads it. Null for each other case: an index
+/// out of the list, a text that is no index, or a value that is no list
+/// yet. The general command then gives the empty result of 8.6 or 9.1,
+/// or the error.
+fn lindexText(it: *Interp, l: Value, at: Value) Error!?Value {
+    if (l != .list or at != .str) return null;
+    const n = listcmd.index(it, at, l.list.len) catch |e| switch (e) {
+        error.TclError => return null,
+        else => return e,
+    };
+    if (n < 0 or n >= l.list.len) return null;
+    return l.list.items()[@intCast(n)];
 }
 
 /// `lindex` with `i.a` indexes. Integer indexes inside lists walk the
@@ -3288,6 +3341,12 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
             },
             .lsplice_drop => {
                 try outOfLine(opLspliceDrop, named, it, f, code, stack, sp, i);
+                pc += 1;
+                i = &ins[pc];
+                continue :sw i.op;
+            },
+            .list_shimmer => {
+                try opListShimmer(named, it, f, code, stack, sp, i);
                 pc += 1;
                 i = &ins[pc];
                 continue :sw i.op;
