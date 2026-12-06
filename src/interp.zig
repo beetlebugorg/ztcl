@@ -226,6 +226,11 @@ pub const Frame = struct {
     /// fast call of the same Code uses the entries again.
     own: u32 = 0,
     own_code: ?*const vm.Code = null,
+    /// The body of a proc whose result the caller drops, or null. An
+    /// `lset` that is the last instruction of this body before `ret`
+    /// keeps the list of its cell owned, as an `lset` whose result the
+    /// bytecode drops does (`vm.lsetOp`).
+    drop_code: ?*const vm.Code = null,
     /// The level of `info frame` of a proc frame. `lv.next` is the list
     /// of levels at the push of each frame, and the pop sets it back.
     lv: Level = .{},
@@ -1063,6 +1068,10 @@ pub const Interp = struct {
     /// reads it with `takeDropped` and can then keep the ownership of
     /// the cell that it writes.
     drop_argv: usize = 0,
+    /// The address of the words of a call of a proc whose result the
+    /// bytecode drops, or 0. `takeFrame` reads it and clears it, and
+    /// `runProcFast` gives the frame `drop_code`.
+    drop_proc: usize = 0,
     /// The one array element that owns its list (see `ElemPlace`), or
     /// null. Each read and each other write of an element of any array
     /// sets it to null (`dropElem`).
@@ -3470,6 +3479,8 @@ pub const Interp = struct {
         if (f.indexed != 0) f.dropIndex();
         f.argv = argv;
         f.parent = it.frame;
+        f.drop_code = null;
+        it.drop_proc = 0;
         f.ns = null;
         f.level = it.frame.level + 1;
         f.lv.next = it.levels;
@@ -3532,7 +3543,9 @@ pub const Interp = struct {
     }
 
     inline fn runProcFast(it: *Interp, p: *Proc, bc: *vm.Code, argv: []const Value, site: ?*const Cmd) Error!Value {
+        const dropped = it.drop_proc == @intFromPtr(argv.ptr);
         const f = try it.takeFrame(argv);
+        if (dropped) f.drop_code = bc;
         defer it.popFrame();
         it.linkLevel(f, p, site, .proc);
         const saved_ns = it.ns;

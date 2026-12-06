@@ -327,3 +327,237 @@ proc r6 {} { ns::n1; set c $::ns::nv; ns::n1; list $::ns::nv $c }
 proc r7 {} { set h {1 2 3}; trace add variable h write {apply {{a b c} {}}}; lset h 0 t; l1 h 1 u; set h }
 proc r8 {} { array set A {k {1 2}}; lset A(k) 0 q; set c $A(k); upvar 0 A(k) e; lset e 1 w; list $A(k) $c }
 r8} {{q w} {q 2}}
+test {an lset at the end of a proc whose result the caller drops keeps the list owned/1} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v }
+proc l2 {hv i v} { upvar 1 $hv h; return [lset h $i $v] }
+proc l3 {hv v} { upvar 1 $hv h; lset h 0 0 $v }
+proc t1 {} { set h {1 2 3}; lset h 0 a; set r [l1 h 1 b]; l1 h 2 c; list $h $r }
+proc t2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; l1 h 2 c; set h }
+proc t3 {} { set h {1 2 3}; lset h 0 a; catch {l1 h 1 b} r; l1 h 2 c; list $h $r }
+proc t4 {} { set h {1 2 3}; lset h 0 a; set r [l2 h 1 b]; l1 h 2 c; list $h $r }
+proc t5 {} { set h {{1 2} 3}; lset h 1 x; l3 h y; set in [lindex $h 0]; l3 h z; list $h $in }
+proc t6 {} { set h {1 2 3}; lset h 0 a; set k [list [l1 h 1 b]]; l1 h 2 c; list $h $k }
+proc t7 {} { set h {1 2 3}; lset h 0 a; if 1 { l1 h 1 b }; l1 h 2 c; set h }
+proc t8 {} { set h {1 2 3}; lset h 0 a; set r [if 1 { l1 h 1 b }]; l1 h 2 c; list $h $r }
+proc t9 {} { set h {1 2 3}; lset h 0 a; foreach x {1} { l1 h 1 b }; set r [lmap x {1} { l1 h 2 c }]; l1 h 0 d; list $h $r }
+proc t10 {} { global L; set L {1 2 3}; lset L 0 a; trace add execution l1 leave {apply {{c code r op} {set ::seen $r}}}; l1 L 1 b; l1 L 2 c; trace remove execution l1 leave {apply {{c code r op} {set ::seen $r}}}; list $L $::seen }
+proc t11 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set r [uplevel 0 {l1 h 2 c}]; l1 h 0 d; list $h $r }
+proc t12 {} { set h {1 2 3}; lset h 0 a; set r [eval {l1 h 1 b}]; l1 h 2 c; list $h $r }
+proc rec {hv n} { upvar 1 $hv h; if {$n > 0} { rec h [expr {$n - 1}] }; lset h $n $n }
+proc t13 {} { set h {a b c d}; lset h 0 x; set r [rec h 2]; rec h 3; list $h $r }
+t1} {{a b c} {a b 3}}
+test {an lset at the end of a proc whose result the caller drops keeps the list owned/2} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v }
+proc l2 {hv i v} { upvar 1 $hv h; return [lset h $i $v] }
+proc l3 {hv v} { upvar 1 $hv h; lset h 0 0 $v }
+proc t1 {} { set h {1 2 3}; lset h 0 a; set r [l1 h 1 b]; l1 h 2 c; list $h $r }
+proc t2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; l1 h 2 c; set h }
+proc t3 {} { set h {1 2 3}; lset h 0 a; catch {l1 h 1 b} r; l1 h 2 c; list $h $r }
+proc t4 {} { set h {1 2 3}; lset h 0 a; set r [l2 h 1 b]; l1 h 2 c; list $h $r }
+proc t5 {} { set h {{1 2} 3}; lset h 1 x; l3 h y; set in [lindex $h 0]; l3 h z; list $h $in }
+proc t6 {} { set h {1 2 3}; lset h 0 a; set k [list [l1 h 1 b]]; l1 h 2 c; list $h $k }
+proc t7 {} { set h {1 2 3}; lset h 0 a; if 1 { l1 h 1 b }; l1 h 2 c; set h }
+proc t8 {} { set h {1 2 3}; lset h 0 a; set r [if 1 { l1 h 1 b }]; l1 h 2 c; list $h $r }
+proc t9 {} { set h {1 2 3}; lset h 0 a; foreach x {1} { l1 h 1 b }; set r [lmap x {1} { l1 h 2 c }]; l1 h 0 d; list $h $r }
+proc t10 {} { global L; set L {1 2 3}; lset L 0 a; trace add execution l1 leave {apply {{c code r op} {set ::seen $r}}}; l1 L 1 b; l1 L 2 c; trace remove execution l1 leave {apply {{c code r op} {set ::seen $r}}}; list $L $::seen }
+proc t11 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set r [uplevel 0 {l1 h 2 c}]; l1 h 0 d; list $h $r }
+proc t12 {} { set h {1 2 3}; lset h 0 a; set r [eval {l1 h 1 b}]; l1 h 2 c; list $h $r }
+proc rec {hv n} { upvar 1 $hv h; if {$n > 0} { rec h [expr {$n - 1}] }; lset h $n $n }
+proc t13 {} { set h {a b c d}; lset h 0 x; set r [rec h 2]; rec h 3; list $h $r }
+t2} {a b c}
+test {an lset at the end of a proc whose result the caller drops keeps the list owned/3} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v }
+proc l2 {hv i v} { upvar 1 $hv h; return [lset h $i $v] }
+proc l3 {hv v} { upvar 1 $hv h; lset h 0 0 $v }
+proc t1 {} { set h {1 2 3}; lset h 0 a; set r [l1 h 1 b]; l1 h 2 c; list $h $r }
+proc t2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; l1 h 2 c; set h }
+proc t3 {} { set h {1 2 3}; lset h 0 a; catch {l1 h 1 b} r; l1 h 2 c; list $h $r }
+proc t4 {} { set h {1 2 3}; lset h 0 a; set r [l2 h 1 b]; l1 h 2 c; list $h $r }
+proc t5 {} { set h {{1 2} 3}; lset h 1 x; l3 h y; set in [lindex $h 0]; l3 h z; list $h $in }
+proc t6 {} { set h {1 2 3}; lset h 0 a; set k [list [l1 h 1 b]]; l1 h 2 c; list $h $k }
+proc t7 {} { set h {1 2 3}; lset h 0 a; if 1 { l1 h 1 b }; l1 h 2 c; set h }
+proc t8 {} { set h {1 2 3}; lset h 0 a; set r [if 1 { l1 h 1 b }]; l1 h 2 c; list $h $r }
+proc t9 {} { set h {1 2 3}; lset h 0 a; foreach x {1} { l1 h 1 b }; set r [lmap x {1} { l1 h 2 c }]; l1 h 0 d; list $h $r }
+proc t10 {} { global L; set L {1 2 3}; lset L 0 a; trace add execution l1 leave {apply {{c code r op} {set ::seen $r}}}; l1 L 1 b; l1 L 2 c; trace remove execution l1 leave {apply {{c code r op} {set ::seen $r}}}; list $L $::seen }
+proc t11 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set r [uplevel 0 {l1 h 2 c}]; l1 h 0 d; list $h $r }
+proc t12 {} { set h {1 2 3}; lset h 0 a; set r [eval {l1 h 1 b}]; l1 h 2 c; list $h $r }
+proc rec {hv n} { upvar 1 $hv h; if {$n > 0} { rec h [expr {$n - 1}] }; lset h $n $n }
+proc t13 {} { set h {a b c d}; lset h 0 x; set r [rec h 2]; rec h 3; list $h $r }
+t3} {{a b c} {a b 3}}
+test {an lset at the end of a proc whose result the caller drops keeps the list owned/4} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v }
+proc l2 {hv i v} { upvar 1 $hv h; return [lset h $i $v] }
+proc l3 {hv v} { upvar 1 $hv h; lset h 0 0 $v }
+proc t1 {} { set h {1 2 3}; lset h 0 a; set r [l1 h 1 b]; l1 h 2 c; list $h $r }
+proc t2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; l1 h 2 c; set h }
+proc t3 {} { set h {1 2 3}; lset h 0 a; catch {l1 h 1 b} r; l1 h 2 c; list $h $r }
+proc t4 {} { set h {1 2 3}; lset h 0 a; set r [l2 h 1 b]; l1 h 2 c; list $h $r }
+proc t5 {} { set h {{1 2} 3}; lset h 1 x; l3 h y; set in [lindex $h 0]; l3 h z; list $h $in }
+proc t6 {} { set h {1 2 3}; lset h 0 a; set k [list [l1 h 1 b]]; l1 h 2 c; list $h $k }
+proc t7 {} { set h {1 2 3}; lset h 0 a; if 1 { l1 h 1 b }; l1 h 2 c; set h }
+proc t8 {} { set h {1 2 3}; lset h 0 a; set r [if 1 { l1 h 1 b }]; l1 h 2 c; list $h $r }
+proc t9 {} { set h {1 2 3}; lset h 0 a; foreach x {1} { l1 h 1 b }; set r [lmap x {1} { l1 h 2 c }]; l1 h 0 d; list $h $r }
+proc t10 {} { global L; set L {1 2 3}; lset L 0 a; trace add execution l1 leave {apply {{c code r op} {set ::seen $r}}}; l1 L 1 b; l1 L 2 c; trace remove execution l1 leave {apply {{c code r op} {set ::seen $r}}}; list $L $::seen }
+proc t11 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set r [uplevel 0 {l1 h 2 c}]; l1 h 0 d; list $h $r }
+proc t12 {} { set h {1 2 3}; lset h 0 a; set r [eval {l1 h 1 b}]; l1 h 2 c; list $h $r }
+proc rec {hv n} { upvar 1 $hv h; if {$n > 0} { rec h [expr {$n - 1}] }; lset h $n $n }
+proc t13 {} { set h {a b c d}; lset h 0 x; set r [rec h 2]; rec h 3; list $h $r }
+t4} {{a b c} {a b 3}}
+test {an lset at the end of a proc whose result the caller drops keeps the list owned/5} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v }
+proc l2 {hv i v} { upvar 1 $hv h; return [lset h $i $v] }
+proc l3 {hv v} { upvar 1 $hv h; lset h 0 0 $v }
+proc t1 {} { set h {1 2 3}; lset h 0 a; set r [l1 h 1 b]; l1 h 2 c; list $h $r }
+proc t2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; l1 h 2 c; set h }
+proc t3 {} { set h {1 2 3}; lset h 0 a; catch {l1 h 1 b} r; l1 h 2 c; list $h $r }
+proc t4 {} { set h {1 2 3}; lset h 0 a; set r [l2 h 1 b]; l1 h 2 c; list $h $r }
+proc t5 {} { set h {{1 2} 3}; lset h 1 x; l3 h y; set in [lindex $h 0]; l3 h z; list $h $in }
+proc t6 {} { set h {1 2 3}; lset h 0 a; set k [list [l1 h 1 b]]; l1 h 2 c; list $h $k }
+proc t7 {} { set h {1 2 3}; lset h 0 a; if 1 { l1 h 1 b }; l1 h 2 c; set h }
+proc t8 {} { set h {1 2 3}; lset h 0 a; set r [if 1 { l1 h 1 b }]; l1 h 2 c; list $h $r }
+proc t9 {} { set h {1 2 3}; lset h 0 a; foreach x {1} { l1 h 1 b }; set r [lmap x {1} { l1 h 2 c }]; l1 h 0 d; list $h $r }
+proc t10 {} { global L; set L {1 2 3}; lset L 0 a; trace add execution l1 leave {apply {{c code r op} {set ::seen $r}}}; l1 L 1 b; l1 L 2 c; trace remove execution l1 leave {apply {{c code r op} {set ::seen $r}}}; list $L $::seen }
+proc t11 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set r [uplevel 0 {l1 h 2 c}]; l1 h 0 d; list $h $r }
+proc t12 {} { set h {1 2 3}; lset h 0 a; set r [eval {l1 h 1 b}]; l1 h 2 c; list $h $r }
+proc rec {hv n} { upvar 1 $hv h; if {$n > 0} { rec h [expr {$n - 1}] }; lset h $n $n }
+proc t13 {} { set h {a b c d}; lset h 0 x; set r [rec h 2]; rec h 3; list $h $r }
+t5} {{{z 2} x} {y 2}}
+test {an lset at the end of a proc whose result the caller drops keeps the list owned/6} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v }
+proc l2 {hv i v} { upvar 1 $hv h; return [lset h $i $v] }
+proc l3 {hv v} { upvar 1 $hv h; lset h 0 0 $v }
+proc t1 {} { set h {1 2 3}; lset h 0 a; set r [l1 h 1 b]; l1 h 2 c; list $h $r }
+proc t2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; l1 h 2 c; set h }
+proc t3 {} { set h {1 2 3}; lset h 0 a; catch {l1 h 1 b} r; l1 h 2 c; list $h $r }
+proc t4 {} { set h {1 2 3}; lset h 0 a; set r [l2 h 1 b]; l1 h 2 c; list $h $r }
+proc t5 {} { set h {{1 2} 3}; lset h 1 x; l3 h y; set in [lindex $h 0]; l3 h z; list $h $in }
+proc t6 {} { set h {1 2 3}; lset h 0 a; set k [list [l1 h 1 b]]; l1 h 2 c; list $h $k }
+proc t7 {} { set h {1 2 3}; lset h 0 a; if 1 { l1 h 1 b }; l1 h 2 c; set h }
+proc t8 {} { set h {1 2 3}; lset h 0 a; set r [if 1 { l1 h 1 b }]; l1 h 2 c; list $h $r }
+proc t9 {} { set h {1 2 3}; lset h 0 a; foreach x {1} { l1 h 1 b }; set r [lmap x {1} { l1 h 2 c }]; l1 h 0 d; list $h $r }
+proc t10 {} { global L; set L {1 2 3}; lset L 0 a; trace add execution l1 leave {apply {{c code r op} {set ::seen $r}}}; l1 L 1 b; l1 L 2 c; trace remove execution l1 leave {apply {{c code r op} {set ::seen $r}}}; list $L $::seen }
+proc t11 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set r [uplevel 0 {l1 h 2 c}]; l1 h 0 d; list $h $r }
+proc t12 {} { set h {1 2 3}; lset h 0 a; set r [eval {l1 h 1 b}]; l1 h 2 c; list $h $r }
+proc rec {hv n} { upvar 1 $hv h; if {$n > 0} { rec h [expr {$n - 1}] }; lset h $n $n }
+proc t13 {} { set h {a b c d}; lset h 0 x; set r [rec h 2]; rec h 3; list $h $r }
+t6} {{a b c} {{a b 3}}}
+test {an lset at the end of a proc whose result the caller drops keeps the list owned/7} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v }
+proc l2 {hv i v} { upvar 1 $hv h; return [lset h $i $v] }
+proc l3 {hv v} { upvar 1 $hv h; lset h 0 0 $v }
+proc t1 {} { set h {1 2 3}; lset h 0 a; set r [l1 h 1 b]; l1 h 2 c; list $h $r }
+proc t2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; l1 h 2 c; set h }
+proc t3 {} { set h {1 2 3}; lset h 0 a; catch {l1 h 1 b} r; l1 h 2 c; list $h $r }
+proc t4 {} { set h {1 2 3}; lset h 0 a; set r [l2 h 1 b]; l1 h 2 c; list $h $r }
+proc t5 {} { set h {{1 2} 3}; lset h 1 x; l3 h y; set in [lindex $h 0]; l3 h z; list $h $in }
+proc t6 {} { set h {1 2 3}; lset h 0 a; set k [list [l1 h 1 b]]; l1 h 2 c; list $h $k }
+proc t7 {} { set h {1 2 3}; lset h 0 a; if 1 { l1 h 1 b }; l1 h 2 c; set h }
+proc t8 {} { set h {1 2 3}; lset h 0 a; set r [if 1 { l1 h 1 b }]; l1 h 2 c; list $h $r }
+proc t9 {} { set h {1 2 3}; lset h 0 a; foreach x {1} { l1 h 1 b }; set r [lmap x {1} { l1 h 2 c }]; l1 h 0 d; list $h $r }
+proc t10 {} { global L; set L {1 2 3}; lset L 0 a; trace add execution l1 leave {apply {{c code r op} {set ::seen $r}}}; l1 L 1 b; l1 L 2 c; trace remove execution l1 leave {apply {{c code r op} {set ::seen $r}}}; list $L $::seen }
+proc t11 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set r [uplevel 0 {l1 h 2 c}]; l1 h 0 d; list $h $r }
+proc t12 {} { set h {1 2 3}; lset h 0 a; set r [eval {l1 h 1 b}]; l1 h 2 c; list $h $r }
+proc rec {hv n} { upvar 1 $hv h; if {$n > 0} { rec h [expr {$n - 1}] }; lset h $n $n }
+proc t13 {} { set h {a b c d}; lset h 0 x; set r [rec h 2]; rec h 3; list $h $r }
+t7} {a b c}
+test {an lset at the end of a proc whose result the caller drops keeps the list owned/8} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v }
+proc l2 {hv i v} { upvar 1 $hv h; return [lset h $i $v] }
+proc l3 {hv v} { upvar 1 $hv h; lset h 0 0 $v }
+proc t1 {} { set h {1 2 3}; lset h 0 a; set r [l1 h 1 b]; l1 h 2 c; list $h $r }
+proc t2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; l1 h 2 c; set h }
+proc t3 {} { set h {1 2 3}; lset h 0 a; catch {l1 h 1 b} r; l1 h 2 c; list $h $r }
+proc t4 {} { set h {1 2 3}; lset h 0 a; set r [l2 h 1 b]; l1 h 2 c; list $h $r }
+proc t5 {} { set h {{1 2} 3}; lset h 1 x; l3 h y; set in [lindex $h 0]; l3 h z; list $h $in }
+proc t6 {} { set h {1 2 3}; lset h 0 a; set k [list [l1 h 1 b]]; l1 h 2 c; list $h $k }
+proc t7 {} { set h {1 2 3}; lset h 0 a; if 1 { l1 h 1 b }; l1 h 2 c; set h }
+proc t8 {} { set h {1 2 3}; lset h 0 a; set r [if 1 { l1 h 1 b }]; l1 h 2 c; list $h $r }
+proc t9 {} { set h {1 2 3}; lset h 0 a; foreach x {1} { l1 h 1 b }; set r [lmap x {1} { l1 h 2 c }]; l1 h 0 d; list $h $r }
+proc t10 {} { global L; set L {1 2 3}; lset L 0 a; trace add execution l1 leave {apply {{c code r op} {set ::seen $r}}}; l1 L 1 b; l1 L 2 c; trace remove execution l1 leave {apply {{c code r op} {set ::seen $r}}}; list $L $::seen }
+proc t11 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set r [uplevel 0 {l1 h 2 c}]; l1 h 0 d; list $h $r }
+proc t12 {} { set h {1 2 3}; lset h 0 a; set r [eval {l1 h 1 b}]; l1 h 2 c; list $h $r }
+proc rec {hv n} { upvar 1 $hv h; if {$n > 0} { rec h [expr {$n - 1}] }; lset h $n $n }
+proc t13 {} { set h {a b c d}; lset h 0 x; set r [rec h 2]; rec h 3; list $h $r }
+t8} {{a b c} {a b 3}}
+test {an lset at the end of a proc whose result the caller drops keeps the list owned/9} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v }
+proc l2 {hv i v} { upvar 1 $hv h; return [lset h $i $v] }
+proc l3 {hv v} { upvar 1 $hv h; lset h 0 0 $v }
+proc t1 {} { set h {1 2 3}; lset h 0 a; set r [l1 h 1 b]; l1 h 2 c; list $h $r }
+proc t2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; l1 h 2 c; set h }
+proc t3 {} { set h {1 2 3}; lset h 0 a; catch {l1 h 1 b} r; l1 h 2 c; list $h $r }
+proc t4 {} { set h {1 2 3}; lset h 0 a; set r [l2 h 1 b]; l1 h 2 c; list $h $r }
+proc t5 {} { set h {{1 2} 3}; lset h 1 x; l3 h y; set in [lindex $h 0]; l3 h z; list $h $in }
+proc t6 {} { set h {1 2 3}; lset h 0 a; set k [list [l1 h 1 b]]; l1 h 2 c; list $h $k }
+proc t7 {} { set h {1 2 3}; lset h 0 a; if 1 { l1 h 1 b }; l1 h 2 c; set h }
+proc t8 {} { set h {1 2 3}; lset h 0 a; set r [if 1 { l1 h 1 b }]; l1 h 2 c; list $h $r }
+proc t9 {} { set h {1 2 3}; lset h 0 a; foreach x {1} { l1 h 1 b }; set r [lmap x {1} { l1 h 2 c }]; l1 h 0 d; list $h $r }
+proc t10 {} { global L; set L {1 2 3}; lset L 0 a; trace add execution l1 leave {apply {{c code r op} {set ::seen $r}}}; l1 L 1 b; l1 L 2 c; trace remove execution l1 leave {apply {{c code r op} {set ::seen $r}}}; list $L $::seen }
+proc t11 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set r [uplevel 0 {l1 h 2 c}]; l1 h 0 d; list $h $r }
+proc t12 {} { set h {1 2 3}; lset h 0 a; set r [eval {l1 h 1 b}]; l1 h 2 c; list $h $r }
+proc rec {hv n} { upvar 1 $hv h; if {$n > 0} { rec h [expr {$n - 1}] }; lset h $n $n }
+proc t13 {} { set h {a b c d}; lset h 0 x; set r [rec h 2]; rec h 3; list $h $r }
+t9} {{d b c} {{a b c}}}
+test {an lset at the end of a proc whose result the caller drops keeps the list owned/10} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v }
+proc l2 {hv i v} { upvar 1 $hv h; return [lset h $i $v] }
+proc l3 {hv v} { upvar 1 $hv h; lset h 0 0 $v }
+proc t1 {} { set h {1 2 3}; lset h 0 a; set r [l1 h 1 b]; l1 h 2 c; list $h $r }
+proc t2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; l1 h 2 c; set h }
+proc t3 {} { set h {1 2 3}; lset h 0 a; catch {l1 h 1 b} r; l1 h 2 c; list $h $r }
+proc t4 {} { set h {1 2 3}; lset h 0 a; set r [l2 h 1 b]; l1 h 2 c; list $h $r }
+proc t5 {} { set h {{1 2} 3}; lset h 1 x; l3 h y; set in [lindex $h 0]; l3 h z; list $h $in }
+proc t6 {} { set h {1 2 3}; lset h 0 a; set k [list [l1 h 1 b]]; l1 h 2 c; list $h $k }
+proc t7 {} { set h {1 2 3}; lset h 0 a; if 1 { l1 h 1 b }; l1 h 2 c; set h }
+proc t8 {} { set h {1 2 3}; lset h 0 a; set r [if 1 { l1 h 1 b }]; l1 h 2 c; list $h $r }
+proc t9 {} { set h {1 2 3}; lset h 0 a; foreach x {1} { l1 h 1 b }; set r [lmap x {1} { l1 h 2 c }]; l1 h 0 d; list $h $r }
+proc t10 {} { global L; set L {1 2 3}; lset L 0 a; trace add execution l1 leave {apply {{c code r op} {set ::seen $r}}}; l1 L 1 b; l1 L 2 c; trace remove execution l1 leave {apply {{c code r op} {set ::seen $r}}}; list $L $::seen }
+proc t11 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set r [uplevel 0 {l1 h 2 c}]; l1 h 0 d; list $h $r }
+proc t12 {} { set h {1 2 3}; lset h 0 a; set r [eval {l1 h 1 b}]; l1 h 2 c; list $h $r }
+proc rec {hv n} { upvar 1 $hv h; if {$n > 0} { rec h [expr {$n - 1}] }; lset h $n $n }
+proc t13 {} { set h {a b c d}; lset h 0 x; set r [rec h 2]; rec h 3; list $h $r }
+t10} {{a b c} {a b c}}
+test {an lset at the end of a proc whose result the caller drops keeps the list owned/11} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v }
+proc l2 {hv i v} { upvar 1 $hv h; return [lset h $i $v] }
+proc l3 {hv v} { upvar 1 $hv h; lset h 0 0 $v }
+proc t1 {} { set h {1 2 3}; lset h 0 a; set r [l1 h 1 b]; l1 h 2 c; list $h $r }
+proc t2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; l1 h 2 c; set h }
+proc t3 {} { set h {1 2 3}; lset h 0 a; catch {l1 h 1 b} r; l1 h 2 c; list $h $r }
+proc t4 {} { set h {1 2 3}; lset h 0 a; set r [l2 h 1 b]; l1 h 2 c; list $h $r }
+proc t5 {} { set h {{1 2} 3}; lset h 1 x; l3 h y; set in [lindex $h 0]; l3 h z; list $h $in }
+proc t6 {} { set h {1 2 3}; lset h 0 a; set k [list [l1 h 1 b]]; l1 h 2 c; list $h $k }
+proc t7 {} { set h {1 2 3}; lset h 0 a; if 1 { l1 h 1 b }; l1 h 2 c; set h }
+proc t8 {} { set h {1 2 3}; lset h 0 a; set r [if 1 { l1 h 1 b }]; l1 h 2 c; list $h $r }
+proc t9 {} { set h {1 2 3}; lset h 0 a; foreach x {1} { l1 h 1 b }; set r [lmap x {1} { l1 h 2 c }]; l1 h 0 d; list $h $r }
+proc t10 {} { global L; set L {1 2 3}; lset L 0 a; trace add execution l1 leave {apply {{c code r op} {set ::seen $r}}}; l1 L 1 b; l1 L 2 c; trace remove execution l1 leave {apply {{c code r op} {set ::seen $r}}}; list $L $::seen }
+proc t11 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set r [uplevel 0 {l1 h 2 c}]; l1 h 0 d; list $h $r }
+proc t12 {} { set h {1 2 3}; lset h 0 a; set r [eval {l1 h 1 b}]; l1 h 2 c; list $h $r }
+proc rec {hv n} { upvar 1 $hv h; if {$n > 0} { rec h [expr {$n - 1}] }; lset h $n $n }
+proc t13 {} { set h {a b c d}; lset h 0 x; set r [rec h 2]; rec h 3; list $h $r }
+t11} {{d b c} {a b c}}
+test {an lset at the end of a proc whose result the caller drops keeps the list owned/12} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v }
+proc l2 {hv i v} { upvar 1 $hv h; return [lset h $i $v] }
+proc l3 {hv v} { upvar 1 $hv h; lset h 0 0 $v }
+proc t1 {} { set h {1 2 3}; lset h 0 a; set r [l1 h 1 b]; l1 h 2 c; list $h $r }
+proc t2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; l1 h 2 c; set h }
+proc t3 {} { set h {1 2 3}; lset h 0 a; catch {l1 h 1 b} r; l1 h 2 c; list $h $r }
+proc t4 {} { set h {1 2 3}; lset h 0 a; set r [l2 h 1 b]; l1 h 2 c; list $h $r }
+proc t5 {} { set h {{1 2} 3}; lset h 1 x; l3 h y; set in [lindex $h 0]; l3 h z; list $h $in }
+proc t6 {} { set h {1 2 3}; lset h 0 a; set k [list [l1 h 1 b]]; l1 h 2 c; list $h $k }
+proc t7 {} { set h {1 2 3}; lset h 0 a; if 1 { l1 h 1 b }; l1 h 2 c; set h }
+proc t8 {} { set h {1 2 3}; lset h 0 a; set r [if 1 { l1 h 1 b }]; l1 h 2 c; list $h $r }
+proc t9 {} { set h {1 2 3}; lset h 0 a; foreach x {1} { l1 h 1 b }; set r [lmap x {1} { l1 h 2 c }]; l1 h 0 d; list $h $r }
+proc t10 {} { global L; set L {1 2 3}; lset L 0 a; trace add execution l1 leave {apply {{c code r op} {set ::seen $r}}}; l1 L 1 b; l1 L 2 c; trace remove execution l1 leave {apply {{c code r op} {set ::seen $r}}}; list $L $::seen }
+proc t11 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set r [uplevel 0 {l1 h 2 c}]; l1 h 0 d; list $h $r }
+proc t12 {} { set h {1 2 3}; lset h 0 a; set r [eval {l1 h 1 b}]; l1 h 2 c; list $h $r }
+proc rec {hv n} { upvar 1 $hv h; if {$n > 0} { rec h [expr {$n - 1}] }; lset h $n $n }
+proc t13 {} { set h {a b c d}; lset h 0 x; set r [rec h 2]; rec h 3; list $h $r }
+t12} {{a b c} {a b 3}}
+test {an lset at the end of a proc whose result the caller drops keeps the list owned/13} {proc l1 {hv i v} { upvar 1 $hv h; lset h $i $v }
+proc l2 {hv i v} { upvar 1 $hv h; return [lset h $i $v] }
+proc l3 {hv v} { upvar 1 $hv h; lset h 0 0 $v }
+proc t1 {} { set h {1 2 3}; lset h 0 a; set r [l1 h 1 b]; l1 h 2 c; list $h $r }
+proc t2 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; l1 h 2 c; set h }
+proc t3 {} { set h {1 2 3}; lset h 0 a; catch {l1 h 1 b} r; l1 h 2 c; list $h $r }
+proc t4 {} { set h {1 2 3}; lset h 0 a; set r [l2 h 1 b]; l1 h 2 c; list $h $r }
+proc t5 {} { set h {{1 2} 3}; lset h 1 x; l3 h y; set in [lindex $h 0]; l3 h z; list $h $in }
+proc t6 {} { set h {1 2 3}; lset h 0 a; set k [list [l1 h 1 b]]; l1 h 2 c; list $h $k }
+proc t7 {} { set h {1 2 3}; lset h 0 a; if 1 { l1 h 1 b }; l1 h 2 c; set h }
+proc t8 {} { set h {1 2 3}; lset h 0 a; set r [if 1 { l1 h 1 b }]; l1 h 2 c; list $h $r }
+proc t9 {} { set h {1 2 3}; lset h 0 a; foreach x {1} { l1 h 1 b }; set r [lmap x {1} { l1 h 2 c }]; l1 h 0 d; list $h $r }
+proc t10 {} { global L; set L {1 2 3}; lset L 0 a; trace add execution l1 leave {apply {{c code r op} {set ::seen $r}}}; l1 L 1 b; l1 L 2 c; trace remove execution l1 leave {apply {{c code r op} {set ::seen $r}}}; list $L $::seen }
+proc t11 {} { set h {1 2 3}; lset h 0 a; l1 h 1 b; set r [uplevel 0 {l1 h 2 c}]; l1 h 0 d; list $h $r }
+proc t12 {} { set h {1 2 3}; lset h 0 a; set r [eval {l1 h 1 b}]; l1 h 2 c; list $h $r }
+proc rec {hv n} { upvar 1 $hv h; if {$n > 0} { rec h [expr {$n - 1}] }; lset h $n $n }
+proc t13 {} { set h {a b c d}; lset h 0 x; set r [rec h 2]; rec h 3; list $h $r }
+t13} {{0 1 2 3} {0 1 2 d}}

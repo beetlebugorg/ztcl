@@ -60,6 +60,8 @@ pub fn direct(ctx: *EnterCtx, pc: u32, sp: u32) callconv(jit.cc) u32 {
     const argv = ctx.stack[sp - i.b .. sp];
     vm.step(it) catch |e| return fail(ctx, e);
     const saved_ns = it.enterProcDirect(p, bc, argv, code.sites[i.a]) catch |e| return fail(ctx, e);
+    // The frame of the body, as `vm.dropHint` and `runProcFast` give it.
+    if (vm.procDropped(it, code.sites[i.a].resolved.?, i)) it.frame.drop_code = bc;
     // The part of `vm.runReady` before the entry.
     const slot = &ctx.stack[sp - i.b];
     it.checkNative() catch |e| return finish(ctx, slot, argv, saved_ns, e);
