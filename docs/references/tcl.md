@@ -188,3 +188,11 @@ The `.enc` files of `library/encoding` of Tcl 9.1.0 (tag `core-9-1-0`), https://
 **License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt), which each release archive has.
 
 **How ztcl uses it:** `zig build encpack` packs the 83 files with no change into `src/encdata/encodings.bin` (one deflate stream, the format of `src/tzdata.zig`). `src/encdata.zig` puts that file in the build, and `src/enc.zig` reads a table from it when no folder of `encoding dirs` has the file of the encoding. The parser of the files is the code of ztcl.
+
+### The generator of rand
+
+`TclRand` and `ExprSrandFunc` of `generic/tclBasic.c`, Tcl 9.1.0 (tag `core-9-1-0`), https://github.com/tcltk/tcl/blob/core-9-1-0/generic/tclBasic.c: the minimal standard generator of Park and Miller, with the constants 16807, 2147483647, 127773, and 2836, and the seed rules of `srand`.
+
+**License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt), which each release archive has.
+
+**How ztcl uses it:** `nextRand` and `srandOf` of `src/expr.zig` follow the two functions, so `srand(N)` and `rand()` give the numbers of tclsh (#1673). A new interpreter has the seed 1, not a seed from the clock.

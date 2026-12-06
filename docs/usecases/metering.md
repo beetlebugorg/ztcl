@@ -31,7 +31,7 @@ The host prints one line for each job and the totals of each tenant:
 acme     acme-primes.tcl      ok               195808 units ...  2262
 globex   globex-report.tcl    ok                22016 units ...  {"north":124000,"south":124500,"east":125
 initech  initech-memory.tcl   memory-limit      ...              the script used too much memory
-acme     acme-sort.tcl        ok               212509 units ...  13 999991
+acme     acme-sort.tcl        ok               212509 units ...  1 999999
 globex   globex-strings.tcl   ok                   57 units ...  40000
 initech  initech-forever.tcl  compute-limit    750000 units ...  compute limit reached
 initech  initech-small.tcl    refused   cap    200000, left ...

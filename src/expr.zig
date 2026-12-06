@@ -1014,14 +1014,58 @@ fn orderOf(it: *Interp, x: Value, y: Value) Error!?std.math.Order {
     return std.math.order(fx, fy);
 }
 
-/// One step of the seeded generator of `rand()`.
+/// One step of the generator of `rand()`: the minimal standard generator
+/// of Park and Miller, as `TclRand` of `generic/tclBasic.c` in Tcl 9.1.0
+/// has it, so a seed gives the numbers of tclsh (#1673). The seed stays
+/// from 1 to 2^31 - 2.
 pub fn nextRand(it: *Interp) f64 {
-    var s = it.rand_state;
-    s ^= s << 13;
-    s ^= s >> 7;
-    s ^= s << 17;
-    it.rand_state = s;
-    return @as(f64, @floatFromInt(s >> 11)) / 9007199254740992.0;
+    const s: i64 = @intCast(it.rand_state);
+    const tmp = @divTrunc(s, rand_iq);
+    var n = rand_ia * (s - tmp * rand_iq) - rand_ir * tmp;
+    if (n < 0) n += rand_im;
+    it.rand_state = @intCast(n);
+    return @as(f64, @floatFromInt(n)) * (1.0 / @as(f64, rand_im));
+}
+
+const rand_ia = 16807;
+const rand_im = 2147483647;
+const rand_iq = 127773;
+const rand_ir = 2836;
+const rand_mask = 123459876;
+
+/// `srand(SEED)`, as `ExprSrandFunc` of `generic/tclBasic.c`: the seed
+/// is the low 31 bits of an integer of any size, a seed of 0 or
+/// 0x7FFFFFFF changes by `rand_mask`, and the result is the first
+/// `rand()` of the new seed. A seed that is no integer, such as 1.5, is
+/// an error: in Tcl 8.6 the one of `Tcl_GetWideIntFromObj`, and in Tcl
+/// 9.1 an error with no message and the code NONE, as tclsh 9.1.0 gives
+/// it (it reads the seed with no interp).
+fn srandOf(it: *Interp, v: Value) Error!Value {
+    const n = (try seedBits(it, v)) orelse {
+        if (it.tcl9()) return it.failCode("NONE", "", .{});
+        const t = try it.str(v);
+        const code = if (v == .double or value.parseDouble(value.trimSpace(t)) != null) "TCL VALUE INTEGER" else "TCL VALUE NUMBER";
+        return it.failCode(code, "expected integer but got \"{s}\"", .{t});
+    };
+    var seed: u64 = @as(u64, @bitCast(n)) & 0x7FFFFFFF;
+    if (seed == 0 or seed == 0x7FFFFFFF) seed ^= rand_mask;
+    it.rand_state = seed;
+    return .{ .double = nextRand(it) };
+}
+
+/// The low 64 bits of an integer of any size, or null when `v` is no
+/// integer.
+fn seedBits(it: *Interp, v: Value) Error!?i64 {
+    switch (v) {
+        .int => |i| return i,
+        .double => return null,
+        else => {
+            const t = value.trimSpace(try it.str(v));
+            if (value.parseInt(t)) |i| return i;
+            if (bigint.isIntegerText(t)) return try bigint.low64(it, .{ .str = t });
+            return null;
+        },
+    }
 }
 
 pub fn callFunc(it: *Interp, f: Func, args: []const *Node) Error!Value {
@@ -1057,6 +1101,9 @@ pub fn applyFunc(it: *Interp, f: Func, vals: []const Value) Error!Value {
         return best;
     }
     if (f == .bool) return b2v(try truthy(it, vals[0]));
+    // A seed must be an integer, with the errors of Tcl, before the
+    // check of a number.
+    if (f == .srand) return srandOf(it, vals[0]);
     const args = vals;
     for (vals, 0..) |a, i| buf[i] = try numOf(it, a, f);
     const x = if (args.len > 0) buf[0] else Value{ .int = 0 };
@@ -1083,10 +1130,7 @@ pub fn applyFunc(it: *Interp, f: Func, vals: []const Value) Error!Value {
             if (fx < 0) return it.fail("square root of negative argument", .{});
             return bigint.isqrt(it, try toEntier(it, x));
         },
-        .srand => {
-            it.rand_state = @as(u64, @bitCast(try bigint.low64(it, try toEntier(it, x)))) *% 0x9e3779b97f4a7c15 | 1;
-            return .{ .double = nextRand(it) };
-        },
+        .srand => unreachable,
         .rand => nextRand(it),
         .double => blk: {
             if (x == .str and std.math.isInf(fx)) return it.fail("floating-point value too large to represent", .{});

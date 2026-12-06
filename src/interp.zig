@@ -997,7 +997,10 @@ pub const Interp = struct {
     chunks: std.ArrayList([]Value) = .empty,
     chunk: usize = 0,
     top: usize = 0,
-    rand_state: u64 = 0x9e3779b97f4a7c15,
+    /// The seed of `rand()` (`expr.nextRand`). A new interpreter has the
+    /// seed of `srand(1)`: it reads no clock, where Tcl seeds from the
+    /// clock.
+    rand_state: u64 = 1,
     /// The seed of `noise2` and `noise3`. The embedder sets it.
     noise_seed: u32 = @import("noise.zig").default_seed,
     /// Data of the embedder (for example the point of a point proc).
