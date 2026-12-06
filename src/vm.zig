@@ -2562,7 +2562,7 @@ inline fn lsetOp(comptime drop: bool, it: *Interp, f: *Frame, code: *const Code,
     if (try more.lsetOwned(it, cell, stack[sp - 2], stack[sp - 1])) {
         if (!drop) {
             const out = cell.v.owned;
-            cell.v = .{ .val = out };
+            if (!tailDropped(f, code, i)) cell.v = .{ .val = out };
             stack[sp - 2] = out;
         }
     } else {
@@ -2587,7 +2587,7 @@ noinline fn lsetPath(comptime drop: bool, it: *Interp, f: *Frame, code: *const C
     if (try more.lsetOwnedPath(it, cell, vals[0..n], vals[n])) {
         if (!drop) {
             const out = cell.v.owned;
-            cell.v = .{ .val = out };
+            if (!tailDropped(f, code, i)) cell.v = .{ .val = out };
             vals[0] = out;
         }
     } else {
@@ -2838,6 +2838,7 @@ pub inline fn opInvoke(comptime named: Named, it: *Interp, f: *Frame, code: *con
     dropHint(it, command, argv, i);
     const called = it.call(command, argv, c);
     it.drop_argv = 0;
+    it.drop_proc = 0;
     if (gc.precise) it.clearDirect();
     stack[sp - i.b] = try called;
 }
@@ -2846,9 +2847,33 @@ pub inline fn opInvoke(comptime named: Named, it: *Interp, f: *Frame, code: *con
 /// call (`x` 1 on `invoke`). A command with traces gets no hint, because
 /// a trace runs a script before the command.
 inline fn dropHint(it: *Interp, command: *const interp.Command, argv: []const Value, i: *const Ins) void {
-    if (i.x != 1 or command.traces != null or command.impl != .native) return;
-    const f = command.impl.native;
-    if (f == &dict.cmdDict or f == &more.cmdLset) it.drop_argv = @intFromPtr(argv.ptr);
+    if (i.x != 1 or command.traces != null) return;
+    switch (command.impl) {
+        .native => |f| if (f == &dict.cmdDict or f == &more.cmdLset) {
+            it.drop_argv = @intFromPtr(argv.ptr);
+        },
+        .proc => if (procDropped(it, command, i)) {
+            it.drop_proc = @intFromPtr(argv.ptr);
+        },
+    }
+}
+
+/// True when the bytecode drops the result of the call of a proc at
+/// `i`, so its body can keep an owned list owned (`tailDropped`). A
+/// command trace or a step trace sees the result. The direct call of
+/// the JIT (src/jit/call.zig) uses the same rule.
+pub inline fn procDropped(it: *const Interp, command: *const interp.Command, i: *const Ins) bool {
+    return i.x == 1 and command.traces == null and it.exec_hooks.items.len == 0;
+}
+
+/// True for an `lset` whose result the proc returns at once (the next
+/// instruction is `ret` of the body) when the caller drops the result
+/// of the proc (`Frame.drop_code`). The cell can then keep its list
+/// owned: the list on the stack goes to the caller, which pops it.
+inline fn tailDropped(f: *Frame, code: *const Code, i: *const Ins) bool {
+    if (f.drop_code != code) return false;
+    const next: [*]const Ins = @ptrCast(i);
+    return next[1].op == .ret;
 }
 
 /// `opInvoke` for a site whose cached command is valid: the JIT checks
@@ -2870,6 +2895,7 @@ pub fn opInvokeCached(it: *Interp, code: *const Code, stack: [*]Value, sp: u32, 
         .native => |f| f(it, argv, c),
     };
     it.drop_argv = 0;
+    it.drop_proc = 0;
     stack[sp - i.b] = try called;
 }
 
