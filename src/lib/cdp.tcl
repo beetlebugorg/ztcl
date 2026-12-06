@@ -80,7 +80,9 @@ proc ::ztcl::cdp::launch {args} {
         after 50
     }
     if {$port eq ""} {
-        catch {if {$::tcl_platform(platform) eq "windows"} {exec taskkill /F /T /PID $pid} else {exec kill $pid}}
+        if {[string is integer -strict $pid] && $pid > 0} {
+            catch {if {$::tcl_platform(platform) eq "windows"} {exec taskkill /F /T /PID $pid} else {exec kill $pid}}
+        }
         catch {file delete -force $profile}
         return -code error -errorcode {ZTCL CDP TIMEOUT} "the browser gave no debug port in [dict get $o -timeout] ms"
     }
@@ -363,7 +365,8 @@ proc ::ztcl::cdp::close {tok} {
     set end [expr {[clock milliseconds] + 5000}]
     while {![info exists b(closed)] && [clock milliseconds] < $end} {catch {Wait $tok $end "close"}}
     catch {ztcl::websocket close $b(ws)}
-    if {![info exists b(closed)]} {
+    # A pid of 0 or less names a process group, not the browser.
+    if {![info exists b(closed)] && [string is integer -strict $b(pid)] && $b(pid) > 0} {
         if {$::tcl_platform(platform) eq "windows"} {
             catch {exec taskkill /F /T /PID $b(pid)}
         } else {
