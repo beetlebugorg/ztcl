@@ -80,6 +80,7 @@ pub const zipread = @import("zipread.zig");
 pub const zipwrite = @import("zipwrite.zig");
 pub const tzdata = @import("tzdata.zig");
 pub const encdata = @import("encdata.zig");
+pub const encuni = @import("encuni.zig");
 pub const winzone = @import("winzone.zig");
 /// The writers of a boot image: the MBR, FAT32, squashfs, and the
 /// `dm-verity` tree, and the parts of its first process: the file
@@ -255,6 +256,7 @@ test {
     _ = zipwrite;
     _ = tzdata;
     _ = encdata;
+    _ = encuni;
     _ = winzone;
     _ = image.mbr;
     _ = image.fat;
