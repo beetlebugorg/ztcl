@@ -1,6 +1,6 @@
 # References
 
-ztcl is a Tcl interpreter in Zig. It has no code of Tcl or of another Tcl implementation. It follows the language rules and the command behavior of Tcl, and the test files of Tcl measure it.
+ztcl is a Tcl interpreter in Zig. It follows the language rules and the command behavior of Tcl, and the test files of Tcl measure it. Where a rule of Tcl is in its C source and not in a manual page, the code of ztcl follows that source under the Tcl/Tk license, in its own structure, and this page names the file and the function of Tcl. It has no code of another Tcl implementation.
 
 ## The language and its tests
 
@@ -166,3 +166,11 @@ The function `ParseExpr` and the function `ParseLexeme` of `generic/tclCompExpr.
 ## The fonts of the docs site
 
 [The fonts of the site](fonts.md) lists the Inter and IBM Plex Mono files of `docs/site/fonts/`, their releases, their SHA-256, and their license, the SIL Open Font License 1.1.
+
+### The search by halves of lsearch
+
+`Tcl_LsearchObjCmd` of `generic/tclCmdIL.c`, Tcl 9.1.0 (tag `core-9-1-0`).
+
+**License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt).
+
+**How ztcl uses it:** `cmdLsearch` of `src/listcmd.zig` searches by halves for `-sorted` and `-bisect` with no `-all` and no `-not`, with the rules of this function: the bounds start one group below `-start` and at the end of the list, an equal item moves the search left for `-sorted` and right for `-bisect`, and `-bisect` with no equal item gives the lower bound. So a list out of order gives the index of tclsh. The Zig code has its own structure.

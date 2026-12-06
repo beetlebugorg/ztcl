@@ -849,6 +849,17 @@ test "regexp, regsub, and the -regexp options" {
         .{ "lsearch -start 2 {a b a b} a", "2" },
         .{ "lsearch -sorted -integer {1 3 5 7} 5", "2" },
         .{ "lsearch -bisect -integer {1 3 5 7} 4", "1" },
+        // A search by halves gives the index of tclsh 9.1.0 also on a
+        // list out of order (ztcl#1642).
+        .{ "set L {}; for {set i 0} {$i < 200} {incr i} {lappend L $i}; lsearch -sorted $L 100", "-1" },
+        .{ "lsearch -sorted -integer {1 1 1 2 2 2} 2", "3" },
+        .{ "lsearch -bisect -integer {1 1 1 2 2 2} 1", "2" },
+        .{ "lsearch -ascii -bisect {9 6 3 2 2 14 12 1 1 1} 14", "-1" },
+        .{ "lsearch -real -bisect -start 2 {2 7 8 14 9 2 4 5 1 9 8} 0", "1" },
+        .{ "lsearch -dictionary -bisect {8 1 2 3 14 4 6 7 12 13 6} 8", "7" },
+        .{ "lsearch -integer -sorted -decreasing -inline {9 7 5 3} 5", "5" },
+        .{ "lsearch -bisect -start 5 {5} 2", "-1" },
+        .{ "lsearch -sorted -inline -start 9 {1 2} 2", "" },
         .{ "lsearch -nocase -exact {A B} b", "1" },
     });
 }

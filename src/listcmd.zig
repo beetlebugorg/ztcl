@@ -274,6 +274,19 @@ pub fn cmdLrepeat(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return value.wrapList(it.alloc(), out);
 }
 
+/// The key of `lsearch` in the item at `at`: the item, or with `-index`
+/// the element of the item at each index of `path`.
+fn searchKey(it: *Interp, items: []const Value, at: usize, path: ?[]const Value) Error!Value {
+    var key = items[at];
+    if (path) |p| for (p) |ix| {
+        const sub = try it.list(key);
+        const n = try index(it, ix, sub.len);
+        if (n < 0 or n >= sub.len) return it.fail("element {d} missing from sublist \"{s}\"", .{ n, try it.str(key) });
+        key = sub[@intCast(n)];
+    };
+    return key;
+}
+
 pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const Match = enum { exact, glob, regexp, sorted };
     const Kind = enum { ascii, dictionary, integer, real };
@@ -384,15 +397,55 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     var out: std.ArrayList(Value) = .empty;
     var best: i64 = -1;
+    var end = items.len;
+    // -sorted and -bisect with no -all and no -not search by halves, as
+    // Tcl_LsearchObjCmd of generic/tclCmdIL.c does (ztcl#1642), so a list
+    // out of order gives the index of tclsh. An equal item moves the
+    // search left for the first one, or right for -bisect, for the last
+    // one. The search ends on one group, and the loop below runs on that
+    // group only.
+    if (match == .sorted and !all and !not) {
+        // A start at or past the end finds nothing, as in Tcl.
+        if (first >= items.len) return if (inl) Value.empty else .{ .int = -1 };
+        // `lo` and `hi` are group indexes: the answer is above `lo` and
+        // below `hi`.
+        var lo: isize = @divTrunc(@as(isize, @intCast(first)), @as(isize, @intCast(stride))) - 1;
+        var hi: isize = @intCast(items.len / stride);
+        var found: isize = -1;
+        while (lo + 1 != hi) {
+            const g = @divTrunc(lo + hi, 2);
+            const key = try searchKey(it, items, @as(usize, @intCast(g)) * stride + lead, path);
+            // The order of the pattern against the item.
+            var o: std.math.Order = switch (kind) {
+                .integer => std.math.order(want_i, try it.int(key)),
+                .real => std.math.order(want_f, try it.real(key)),
+                .dictionary => more.dictOrder(pat, try it.str(key)),
+                .ascii => if (nocase) std.ascii.orderIgnoreCase(pat, try it.str(key)) else std.mem.order(u8, pat, try it.str(key)),
+            };
+            if (desc) o = o.invert();
+            switch (o) {
+                .eq => {
+                    found = g;
+                    if (bisect) lo = g else hi = g;
+                },
+                .gt => lo = g,
+                .lt => hi = g,
+            }
+        }
+        if (bisect) {
+            const at = if (found >= 0) found else lo;
+            best = if (at < 0) -1 else at * @as(isize, @intCast(stride));
+            end = 0;
+        } else if (found < 0) {
+            return if (inl) Value.empty else .{ .int = -1 };
+        } else {
+            first = @as(usize, @intCast(found)) * stride;
+            end = first + stride;
+        }
+    }
     var i = first;
-    while (i < items.len) : (i += stride) {
-        var key = items[i + lead];
-        if (path) |p| for (p) |ix| {
-            const sub = try it.list(key);
-            const n = try index(it, ix, sub.len);
-            if (n < 0 or n >= sub.len) return it.fail("element {d} missing from sublist \"{s}\"", .{ n, try it.str(key) });
-            key = sub[@intCast(n)];
-        };
+    while (i < end) : (i += stride) {
+        const key = try searchKey(it, items, i + lead, path);
         var order: std.math.Order = .eq;
         const hit = switch (match) {
             .glob => try globSteps(it, pat, try it.str(key), nocase),
