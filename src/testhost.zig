@@ -20,7 +20,7 @@
 //!   error in it fails the case.
 //! - `-interp same`: runs in the interpreter of the case before.
 //! - `-limit N`: the compute limit of SCRIPT, in compute units (default
-//!   10,000,000). The setup has the default limit.
+//!   10,000,000), or `none`. The setup has the default limit.
 //! - `-tcl 8.6`, `-tcl 9.1`: the Tcl release of the interpreter.
 //! - `-allow NAMES`: the capabilities of the interpreter, such as
 //!   `package,interp`.
@@ -141,7 +141,7 @@ fn testCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (!std.mem.eql(u8, v, "same")) return it.fail("test: bad -interp \"{s}\": must be same", .{v});
             o.same = true;
         } else if (std.mem.eql(u8, k, "-limit")) {
-            o.limit = std.fmt.parseInt(u64, v, 10) catch return it.fail("test: bad -limit \"{s}\"", .{v});
+            o.limit = if (std.mem.eql(u8, v, "none")) std.math.maxInt(u64) else std.fmt.parseInt(u64, v, 10) catch return it.fail("test: bad -limit \"{s}\"", .{v});
         } else if (std.mem.eql(u8, k, "-tcl")) {
             o.tcl = interp_mod.TclVersion.parse(v) orelse return it.fail("test: bad -tcl \"{s}\": must be 8.6 or 9.1", .{v});
         } else if (std.mem.eql(u8, k, "-allow")) {
