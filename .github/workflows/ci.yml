@@ -213,9 +213,10 @@ jobs:
       # this group use: the restored cache of main also has each older
       # build (9 GB for native), and each job downloads the artifact. A
       # second pass of each build is a cache hit, and strace lists the
-      # files of .zig-cache that it opens: the manifests of h/ (opened by
-      # name from the folder h), the folders of o/ (also by name from the
-      # folder o), and the packages of p/.
+      # files of .zig-cache that it opens: the manifests of h/, the folders
+      # of o/, and the packages of p/. Zig opens a manifest or a folder of
+      # o/ by its bare hash from the folder h or o, so a bare hash gives
+      # both paths, and the check of each path keeps the one that exists.
       # With no list, the artifact has the whole cache.
       - name: Pack the Zig cache
         run: |
@@ -228,7 +229,7 @@ jobs:
             for a in "${builds[@]}"; do
               strace -f -qq -e trace=%file,%desc -o "$RUNNER_TEMP/st.txt" zig build $a -p "$RUNNER_TEMP/out" --summary none
               grep -oE '"[^"]*"' "$RUNNER_TEMP/st.txt" | tr -d '"' | sed -E 's|^.*\.zig-cache/||' \
-                | sed -nE 's|^([ohpz]/[^/]+).*|\1|p; s|^([0-9a-f]{32}\.txt)$|h/\1|p; s|^([0-9a-f]{32})(/.*)?$|o/\1|p' >> "$list"
+                | sed -nE 's|^([bchopz]/[^/]+).*|\1|p; s|^([0-9a-f]{32})(/.*)?$|h/\1\no/\1|p' >> "$list"
             done
             sort -u -o "$list" "$list"
             ( cd .zig-cache && grep -vxF '' "$list" | while read -r f; do [ -e "$f" ] && echo "$f"; done ) > "$list.ok" || true
