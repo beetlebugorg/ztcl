@@ -37,6 +37,10 @@ The action `compile-report` ends each job on the build of the run. It prints a w
 
 A copy of the tree and its cache in another folder compiled again. The build jobs and the other jobs have the same work directory on the runners of GitHub. The container of our own runner has another work directory, so `ci.yml` no longer uses that runner.
 
+### The cloud runners
+
+Each Linux job that builds or tests runs on an EC2 Spot instance (#1718): the label `ztcl-cloud` for x86_64 and `ztcl-cloud-arm` for arm64. Each instance runs one job and stops. Its work directory is `/home/runner/work` and its HOME is `/home/runner`, as on GitHub, so a cache from a runner of GitHub is a hit on a cloud runner, and the other way. Each label has one CPU family (AMD Zen 4, Graviton3), so the programs that Zig builds for the host also hit the cache. The small jobs that compile nothing (`plan`, `modmap`, `report`, `linux-ok`, `run-time`) run on `ztcl-cloud-small` (2 vCPU). The dispatcher keeps one idle runner of that label, so `plan` starts at once. A pull request from a fork runs on GitHub. The repository variable `CLOUD_CI=off` moves each job back to GitHub. The dispatcher sets it when the spend of a day reaches its cap.
+
 ## The changes of the jobs
 
 Each check of the old `ci.yml` is in the new one, with the same command. A script compared each command line of the old file with the new file. The lines that differ:
