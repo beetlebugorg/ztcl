@@ -1,0 +1,1 @@
+- **The menu of the beetlebug projects comes from the site kit at run time.** Each page loads `menu.js` from beetlebug.org/kit/, which puts the one menu of the kit in the header. The header keeps a short menu, the home link and the link of ztcl, for a page with no script. Flight Manual is pinned at the commit that does this, which also has the search drop-down of the site.
