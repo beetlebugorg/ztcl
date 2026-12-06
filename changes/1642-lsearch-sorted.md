@@ -1,0 +1,2 @@
+- **lsearch -sorted and -bisect search by halves** (#1642). With no `-all` and no `-not`, they compare O(log n) items, as in Tcl, and give the index of tclsh also on a list out of order. `lsearch -sorted` of 100 in the integers 0 to 199, which are out of order as strings, gives -1 as in tclsh, and gave 100.
+- **AGENTS.md: code can follow the C source of Tcl** under its license, in the structure of ztcl, with a credit in docs/references/tcl.md.

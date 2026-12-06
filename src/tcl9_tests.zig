@@ -100,6 +100,7 @@ test "lseq in Tcl 9.1" {
 
 test "list commands of Tcl 9.1" {
     try check(0, &.{
+        .{ "lsearch -sorted -stride 2 -index 1 -integer {a 1 b 3 c 5} 3", "!bad option \"-stride\": must be -all, -ascii, -bisect, -decreasing, -dictionary, -exact, -glob, -increasing, -index, -inline, -integer, -nocase, -not, -real, -regexp, -sorted, -start, or -subindices", "2" },
         .{ "set l {a b c}; list [lpop l] $l", no86 ++ "lpop\"", "c {a b}" },
         .{ "set l {{a b} c}; list [lpop l 0 1] $l", no86 ++ "lpop\"", "b {a c}" },
         .{ "set l {}; lpop l", no86 ++ "lpop\"", "!index \"end\" out of range" },
