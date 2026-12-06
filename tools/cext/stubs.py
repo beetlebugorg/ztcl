@@ -1,20 +1,26 @@
 # Writes src/cext/slots.zig: the slots of the four stubs tables of Tcl 8.6
 # and the area of each public slot. The layout comes from the C
 # preprocessor on the Tcl 8.6 headers, so the slot numbers are the
-# numbers of the Unix build. Only the slot numbers and the field names go
-# into the output.
+# numbers of the Unix build. The two platform tables of Windows differ:
+# a second pass with the headers of win/ gives `plat_win` and
+# `int_plat_win`. Only the slot numbers and the field names go into the
+# output.
 #   python3 -I stubs.py TCL_SRC > src/cext/slots.zig
+# CC names the C compiler of the Unix pass (default cc), and WIN_CC the
+# one of the Windows pass (default zig cc -target x86_64-windows-gnu).
 # SPDX-License-Identifier: BSD-2-Clause
 import re, subprocess, sys, tempfile, os
 tcl = sys.argv[1]
 d = tempfile.mkdtemp()
 open(d + '/h.c', 'w').write('#include <tclInt.h>\n#include <tclIntPlatDecls.h>\n#include <tclPlatDecls.h>\n')
-s = subprocess.run(['cc', '-E', '-P', '-DHAVE_UNISTD_H', '-DHAVE_SYS_PARAM_H', '-DHAVE_STDINT_H',
+s = subprocess.run(os.environ.get('CC', 'cc').split() + ['-E', '-P', '-DHAVE_UNISTD_H', '-DHAVE_SYS_PARAM_H', '-DHAVE_STDINT_H',
     '-DHAVE_INTTYPES_H', '-DHAVE_LIMITS_H', '-DHAVE_STDLIB_H', '-DHAVE_STRING_H',
     '-I' + tcl + '/generic', '-I' + tcl + '/unix', d + '/h.c'], check=True, capture_output=True, text=True).stdout
+win = subprocess.run(os.environ.get('WIN_CC', 'zig cc -target x86_64-windows-gnu').split() + ['-E', '-P',
+    '-I' + tcl + '/generic', '-I' + tcl + '/win', d + '/h.c'], check=True, capture_output=True, text=True).stdout
 
-def fields(t):
-    body = re.search(r'typedef struct ' + t + r' \{(.*?)\} ' + t + ';', s, re.S).group(1)
+def fields(t, src=s):
+    body = re.search(r'typedef struct ' + t + r' \{(.*?)\} ' + t + ';', src, re.S).group(1)
     out = []
     for x in [x for x in body.split(';') if x.strip()][2:]:
         m = re.search(r'\(\*\s*(\w+)\)', x)
@@ -49,7 +55,8 @@ def area(n):
     for a, r in rules:
         if re.fullmatch(r, b): return a
 pub = fields('TclStubs')
-print('//! The slots of the four stubs tables of Tcl 8.6, from the Unix headers.')
+print('//! The slots of the four stubs tables of Tcl 8.6, from the Unix headers,')
+print('//! and the two platform tables of Windows (`plat_win`, `int_plat_win`).')
 print('//! `tools/cext/stubs.py` writes this file. A null slot is reserved.')
 print('//! Each public slot has the area of its group of the build-out.')
 print('//!')
@@ -71,9 +78,10 @@ print('pub const public = [_]?Slot{')
 for n in pub:
     print('    null,' if n is None else f'    .{{ .name = "{n}", .area = .{area(n).replace(" ", "_")} }},')
 print('};')
-for t, k in [('TclIntStubs', 'internal'), ('TclPlatStubs', 'plat'), ('TclIntPlatStubs', 'int_plat')]:
+for t, k, src in [('TclIntStubs', 'internal', s), ('TclPlatStubs', 'plat', s), ('TclIntPlatStubs', 'int_plat', s),
+        ('TclPlatStubs', 'plat_win', win), ('TclIntPlatStubs', 'int_plat_win', win)]:
     print()
-    fs = fields(t)
+    fs = fields(t, src)
     if not fs:
         print(f'pub const {k} = [_]?[]const u8{{}};')
         continue

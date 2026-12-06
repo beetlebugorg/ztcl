@@ -73,6 +73,7 @@ pub fn spareInterp() ?*@import("cext/obj.zig").Interp {
 comptime {
     exportTable(.public);
     exportTable(.internal);
+    exportTable(.plat);
     exportTable(.int_plat);
     for (.{ "Tcl_Main", "Tcl_MainEx", "Tcl_PkgInitStubsCheck", "Tcl_GetMemoryInfo" }) |nm| {
         @export(&@field(app.extra, nm), .{ .name = nm });

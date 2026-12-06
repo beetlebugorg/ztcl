@@ -51,6 +51,68 @@ RevCmd(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
     return TCL_OK;
 }
 
+/*
+ * vargs: the variadic functions of tcl.h, called from C with an int, a
+ * long, a wide int, a double, and strings. The result is a list of their
+ * results.
+ */
+static int
+VargsCmd(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
+{
+    Tcl_Obj *out = Tcl_NewListObj(0, NULL), *o, *code_obj = NULL;
+    int code;
+    (void)cd;
+    (void)objc;
+    (void)objv;
+    Tcl_ListObjAppendElement(interp, out, Tcl_ObjPrintf("%d %ld %lld %.2f %s %c %%", -7, 40L, (Tcl_WideInt)-5, 2.5, "str", 'A'));
+    o = Tcl_NewStringObj("p", -1);
+    Tcl_AppendPrintfToObj(o, "%s=%d", "x", 9);
+    Tcl_AppendStringsToObj(o, " a", " b", " c", " d", " e", NULL);
+    Tcl_ListObjAppendElement(interp, out, o);
+    Tcl_SetErrorCode(interp, "ONE", "TWO", "THREE", "FOUR", "FIVE", NULL);
+    o = Tcl_GetReturnOptions(interp, TCL_ERROR);
+    Tcl_IncrRefCount(o);
+    Tcl_DictObjGet(NULL, o, Tcl_NewStringObj("-errorcode", -1), &code_obj);
+    Tcl_ListObjAppendElement(interp, out, code_obj);
+    Tcl_DecrRefCount(o);
+    code = Tcl_VarEval(interp, "set", " vv", " {1 2}", NULL);
+    Tcl_ListObjAppendElement(interp, out, Tcl_ObjPrintf("%d %s", code, Tcl_GetStringResult(interp)));
+    Tcl_ResetResult(interp);
+    Tcl_AppendResult(interp, "r1", "r2", "r3", "r4", "r5", "r6", NULL);
+    Tcl_ListObjAppendElement(interp, out, Tcl_NewStringObj(Tcl_GetStringResult(interp), -1));
+    Tcl_SetObjResult(interp, out);
+    return TCL_OK;
+}
+
+#ifdef _WIN32
+/*
+ * wide string ?bytes?: the length in bytes of the string as TCHAR, and the
+ * text it gives back, from Tcl_WinUtfToTChar and Tcl_WinTCharToUtf of
+ * Windows. With bytes, only that many bytes of the TCHAR text go back.
+ */
+static int
+WideCmd(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
+{
+    Tcl_DString w, u;
+    TCHAR *t;
+    int len = -1;
+    (void)cd;
+    if (objc != 2 && objc != 3) {
+	Tcl_WrongNumArgs(interp, 1, objv, "string ?bytes?");
+	return TCL_ERROR;
+    }
+    if (objc == 3 && Tcl_GetIntFromObj(interp, objv[2], &len) != TCL_OK) {
+	return TCL_ERROR;
+    }
+    t = Tcl_WinUtfToTChar(Tcl_GetString(objv[1]), -1, &w);
+    Tcl_WinTCharToUtf(t, len, &u);
+    Tcl_SetObjResult(interp, Tcl_ObjPrintf("%d {%s}", Tcl_DStringLength(&w), Tcl_DStringValue(&u)));
+    Tcl_DStringFree(&w);
+    Tcl_DStringFree(&u);
+    return TCL_OK;
+}
+#endif
+
 static int
 AppInit(Tcl_Interp *interp)
 {
@@ -59,6 +121,10 @@ AppInit(Tcl_Interp *interp)
     }
     Tcl_CreateObjCommand(interp, "sum", SumCmd, NULL, NULL);
     Tcl_CreateObjCommand(interp, "rev", RevCmd, NULL, NULL);
+    Tcl_CreateObjCommand(interp, "vargs", VargsCmd, NULL, NULL);
+#ifdef _WIN32
+    Tcl_CreateObjCommand(interp, "wide", WideCmd, NULL, NULL);
+#endif
     Tcl_SetVar(interp, "embed", "main", TCL_GLOBAL_ONLY);
     return TCL_OK;
 }

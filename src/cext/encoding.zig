@@ -498,3 +498,31 @@ pub fn Tcl_ExternalToUtfDString(h: ?*anyopaque, src: ?[*]const u8, len: c_int, d
 pub fn Tcl_UtfToExternalDString(h: ?*anyopaque, src: ?[*]const u8, len: c_int, ds: *DString) callconv(.c) [*:0]u8 {
     return convertAll(h, false, src, len, ds);
 }
+
+/// `Tcl_WinUtfToTChar` of Encoding.3: UTF-8 to the TCHAR of Windows (UTF-16
+/// with UNICODE), in `ds`. A negative `len` means up to
+/// the zero byte.
+pub fn Tcl_WinUtfToTChar(src: ?[*]const u8, len: c_int, ds: *DString) callconv(.c) [*:0]u8 {
+    return convertAll(&unicode, false, src, len, ds);
+}
+
+/// `Tcl_WinTCharToUtf` of Encoding.3: the TCHAR text `src` of `len`
+/// bytes to UTF-8 in `ds`. A negative `len` means up to the zero TCHAR.
+pub fn Tcl_WinTCharToUtf(src: ?[*]const u8, len: c_int, ds: *DString) callconv(.c) [*:0]u8 {
+    return convertAll(&unicode, true, src, len, ds);
+}
+
+test "Tcl_WinUtfToTChar and Tcl_WinTCharToUtf go between UTF-8 and UTF-16" {
+    var ds: DString = undefined;
+    const w = Tcl_WinUtfToTChar("h\xc3\xa9\xf0\x9f\x98\x80", -1, &ds);
+    try std.testing.expectEqual(@as(c_int, 8), ds.length);
+    const want = [_]u16{ 'h', 0xe9, 0xd83d, 0xde00, 0 };
+    try std.testing.expectEqualSlices(u8, std.mem.sliceAsBytes(&want), w[0..10]);
+    var back: DString = undefined;
+    const u = Tcl_WinTCharToUtf(w, -1, &back);
+    try std.testing.expectEqualStrings("h\xc3\xa9\xf0\x9f\x98\x80", std.mem.span(u));
+    const part = Tcl_WinTCharToUtf(w, 4, &back);
+    try std.testing.expectEqualStrings("h\xc3\xa9", std.mem.span(part));
+    obj.Tcl_DStringFree(&ds);
+    obj.Tcl_DStringFree(&back);
+}

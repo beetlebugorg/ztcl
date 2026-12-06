@@ -1,4 +1,5 @@
-//! The slots of the four stubs tables of Tcl 8.6, from the Unix headers.
+//! The slots of the four stubs tables of Tcl 8.6, from the Unix headers,
+//! and the two platform tables of Windows (`plat_win`, `int_plat_win`).
 //! `tools/cext/stubs.py` writes this file. A null slot is reserved.
 //! Each public slot has the area of its group of the build-out.
 //!
@@ -1037,6 +1038,47 @@ pub const int_plat = [_]?[]const u8{
     null,
     null,
     null,
+    "TclWinCPUID",
+    "TclUnixOpenTemporaryFile",
+};
+
+pub const plat_win = [_]?[]const u8{
+    "Tcl_WinUtfToTChar",
+    "Tcl_WinTCharToUtf",
+    null,
+    "TclWinConvertError_",
+};
+
+pub const int_plat_win = [_]?[]const u8{
+    "TclWinConvertError",
+    "TclWinConvertWSAError",
+    "TclWinGetServByName",
+    "TclWinGetSockOpt",
+    "TclWinGetTclInstance",
+    "TclUnixWaitForFile",
+    "TclWinNToHS",
+    "TclWinSetSockOpt",
+    "TclpGetPid",
+    "TclWinGetPlatformId",
+    "TclpReaddir",
+    "TclGetAndDetachPids",
+    "TclpCloseFile",
+    "TclpCreateCommandChannel",
+    "TclpCreatePipe",
+    "TclpCreateProcess",
+    "TclpIsAtty",
+    "TclUnixCopyFile",
+    "TclpMakeFile",
+    "TclpOpenFile",
+    "TclWinAddProcess",
+    "TclpInetNtoa",
+    "TclpCreateTempFile",
+    null,
+    "TclWinNoBackslash",
+    null,
+    "TclWinSetInterfaces",
+    "TclWinFlushDirtyChannels",
+    "TclWinResetInterfaces",
     "TclWinCPUID",
     "TclUnixOpenTemporaryFile",
 };

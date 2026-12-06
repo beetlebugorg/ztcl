@@ -89,9 +89,10 @@ fn isTty(fd: c_int) bool {
     return std.c.isatty(fd) != 0;
 }
 
-/// The environment of the process as `NAME=value` strings, for `exec`.
+/// The environment of the process as `NAME=value` strings, for the
+/// array `env` and `exec`.
 fn processEnv() []const [:0]const u8 {
-    if (comptime builtin.os.tag == .windows) return &.{};
+    if (comptime builtin.os.tag == .windows) return windowsEnv();
     var list: std.ArrayList([:0]const u8) = .empty;
     var p: [*:null]const ?[*:0]const u8 = @ptrCast(std.c.environ);
     var i: usize = 0;
@@ -99,6 +100,26 @@ fn processEnv() []const [:0]const u8 {
     _ = &p;
     return list.items;
 }
+
+/// The environment of the process on Windows: the block of
+/// GetEnvironmentStringsW, one UTF-16 `NAME=VALUE` after the other, in
+/// UTF-8. A name such as `=C:` starts with `=`.
+fn windowsEnv() []const [:0]const u8 {
+    var list: std.ArrayList([:0]const u8) = .empty;
+    const block = GetEnvironmentStringsW() orelse return &.{};
+    defer _ = FreeEnvironmentStringsW(block);
+    var p = block;
+    while (p[0] != 0) {
+        const e = std.mem.span(p);
+        p += e.len + 1;
+        const u = std.unicode.utf16LeToUtf8AllocZ(gpa, e) catch continue;
+        list.append(gpa, u) catch break;
+    }
+    return list.items;
+}
+
+extern "kernel32" fn GetEnvironmentStringsW() callconv(.winapi) ?[*:0]u16;
+extern "kernel32" fn FreeEnvironmentStringsW(block: [*:0]u16) callconv(.winapi) i32;
 
 /// A ztcl interp with the capabilities of tclsh in host mode.
 fn newInterp() !*Interp {
@@ -112,7 +133,9 @@ fn newInterp() !*Interp {
     it.clock_host = .{ .now = hostNow, .zone = hostZone, .local = hostLocal, .names = if (builtin.os.tag == .windows) .tcl else .data };
     it.event_host = .{ .now = hostTicks, .sleep = hostSleep };
     it.net = .any;
-    if (comptime @import("../proc.zig").supported) it.exec_host.env = processEnv();
+    // The array `env` and the programs of `exec` get the environment of
+    // the process, as in tclsh.
+    it.host_env = processEnv();
     @import("../sys.zig").ignorePipeSignal();
     try it.allow(interp_mod.Capability.parse(caps).?);
     if (it.chans.table.get("stdin") == null) try @import("../chan.zig").useStdio(it);

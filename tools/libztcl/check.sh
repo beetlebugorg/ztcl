@@ -99,10 +99,19 @@ run exit embed.tcl exit 3
 run error fail.tcl
 run eval -eval 'set out [rev [list [sum 1 2] x]]; string length $out'
 run eval-error -eval 'sum 1 two'
+run vargs -eval 'set out [vargs]'
 run eval-code -eval 'catch {error boom {} {MY CODE}} m o; set out [list $m [dict get $o -errorcode] $::errorCode]'
 if [ -n "$win" ]; then
-  run load -eval 'load ./kitext.dll Kitext; set out [list [kitext_sum 1 2 40] [kitext_join a {b c}] [catch {kitext_sum x} m] $m]'
+  run load -eval 'load ./kitext.dll Kitext; set out [list [kitext_sum 1 2 40] [kitext_join a {b c}] [catch {kitext_sum x} m] $m [kitext_wide h\u00e9\u4e2d]]'
+  run wide -eval 'set out [list [wide h\u00e9\u4e2d] [wide abc 4] [wide {}]]'
 fi
+# The array env has the environment of the process, and exec passes it
+# to the program with the changes of the script.
+ZT_CHECK_ENV=from-env
+export ZT_CHECK_ENV
+echo_env='sh -c {echo $ZT_CHECK_ENV $ZT_SET}'
+[ -n "$win" ] && echo_env='cmd.exe /c echo %ZT_CHECK_ENV% %ZT_SET%'
+run env -eval "set env(ZT_SET) set; set out [list \$::env(ZT_CHECK_ENV) [string trim [exec $echo_env]]]"
 cp "$out/stdin.txt" "$out/in"
 run stdin
 exit $fail

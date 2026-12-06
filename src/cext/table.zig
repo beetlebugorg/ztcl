@@ -12,6 +12,10 @@
 
 const slots = @import("slots.zig");
 
+/// The two platform tables of the target: Windows has its own layout.
+pub const plat = if (@import("builtin").os.tag == .windows) slots.plat_win else slots.plat;
+pub const int_plat = if (@import("builtin").os.tag == .windows) slots.int_plat_win else slots.int_plat;
+
 /// The value of `TCL_STUB_MAGIC` of `tcl.h`.
 pub const magic: c_int = @bitCast(@as(u32, 0xFCA3BACF));
 
@@ -45,8 +49,8 @@ pub fn name(k: Kind, i: usize) ?[]const u8 {
     return switch (k) {
         .public => if (slots.public[i]) |s| s.name else null,
         .internal => slots.internal[i],
-        .plat => if (comptime slots.plat.len == 0) null else slots.plat[i],
-        .int_plat => slots.int_plat[i],
+        .plat => if (comptime plat.len == 0) null else plat[i],
+        .int_plat => int_plat[i],
     };
 }
 
@@ -54,8 +58,8 @@ pub fn len(k: Kind) usize {
     return switch (k) {
         .public => slots.public.len,
         .internal => slots.internal.len,
-        .plat => slots.plat.len,
-        .int_plat => slots.int_plat.len,
+        .plat => plat.len,
+        .int_plat => int_plat.len,
     };
 }
 

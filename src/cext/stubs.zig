@@ -49,9 +49,9 @@ pub const groups = .{
 
 /// `TclStubHooks` of `tclDecls.h`.
 pub const Hooks = extern struct {
-    plat: *const Table(slots.plat.len),
+    plat: *const Table(table.plat.len),
     internal: *const Table(slots.internal.len),
-    int_plat: *const Table(slots.int_plat.len),
+    int_plat: *const Table(table.int_plat.len),
 };
 
 fn find(comptime nm: []const u8) ?*const anyopaque {
@@ -78,9 +78,9 @@ fn fill(comptime k: Kind) [len(k)]?*const anyopaque {
     return table.fill(groups, k, missingFn);
 }
 
-const plat_table: Table(slots.plat.len) = .{ .magic = magic, .hooks = null, .slots = fill(.plat) };
+const plat_table: Table(table.plat.len) = .{ .magic = magic, .hooks = null, .slots = fill(.plat) };
 const int_table: Table(slots.internal.len) = .{ .magic = magic, .hooks = null, .slots = fill(.internal) };
-const int_plat_table: Table(slots.int_plat.len) = .{ .magic = magic, .hooks = null, .slots = fill(.int_plat) };
+const int_plat_table: Table(table.int_plat.len) = .{ .magic = magic, .hooks = null, .slots = fill(.int_plat) };
 const hooks: Hooks = .{ .plat = &plat_table, .internal = &int_table, .int_plat = &int_plat_table };
 
 /// The public table: `tclStubsPtr` of a package after `Tcl_InitStubs`.
