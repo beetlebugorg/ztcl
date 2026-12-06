@@ -2,8 +2,10 @@ The files of src/libm/ are copies of code of other projects, changed
 for ztcl (#1444). Each copy keeps its license; this file has the
 notices that those licenses require.
 
-- libm.zig: exp, log, log10, sin, cos, tan of compiler_rt/*.zig of Zig
-  0.17.0, ports of musl (MIT); cosh, sinh, and expo2 of std/math/*.zig
+- libm.zig: exp of src/math/exp.c and exp_data.c of musl (MIT,
+  Copyright (c) 2018, Arm Limited), from the musl source in the lib
+  folder of TinyGo 0.44.0 (#1607); log, log10, sin, cos, tan of
+  compiler_rt/*.zig of Zig 0.17.0, ports of musl (MIT); cosh, sinh, and expo2 of std/math/*.zig
   of Zig (MIT), ports of musl (MIT); pow of std/math/pow.zig of Zig
   (MIT), a port of Go (BSD 3-Clause).
 - trig.zig, rem_pio2.zig, rem_pio2_large.zig: compiler_rt/*.zig of Zig

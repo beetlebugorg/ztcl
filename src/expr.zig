@@ -501,15 +501,21 @@ fn parse(it: *Interp, text: []const u8) Error!*Node {
 // ---- The evaluator ----
 
 /// The truth of a value: a number, or a word such as "true" or "off".
+/// The error of Tcl for NaN as a boolean, such as the condition of `?:`
+/// after `sqrt(-1)` (#1610).
+fn notANumber(it: *Interp) Error {
+    return it.failCode("TCL VALUE DOUBLE NAN", "floating point value is Not a Number", .{});
+}
+
 pub fn truthy(it: *Interp, v: Value) Error!bool {
     switch (v) {
         .int => |i| return i != 0,
-        .double => |d| return d != 0,
+        .double => |d| return if (std.math.isNan(d)) notANumber(it) else d != 0,
         else => {
             const s = try it.str(v);
             if (value.parseIntStrict(s)) |i| return i != 0;
             if (bigint.isIntegerText(s)) return true;
-            if (value.parseDouble(s)) |d| return d != 0;
+            if (value.parseDouble(s)) |d| return if (std.math.isNan(d)) notANumber(it) else d != 0;
             if (boolWord(s)) |b| return b;
             return it.failCode("TCL VALUE NUMBER", "expected boolean value but got \"{s}\"", .{s});
         },
@@ -572,6 +578,43 @@ pub fn incrArg(it: *Interp, v: Value) Error!Value {
     const n = try numberOf(it, v);
     if (n) |x| if (x != .double) return x;
     return it.failCode(if (n != null) "TCL VALUE INTEGER" else "TCL VALUE NUMBER", "expected integer but got {s}", .{try it.gotText(v)});
+}
+
+/// The part of `incr` that failed in `incrSum`.
+pub const IncrFault = enum { none, value, increment };
+
+/// The sum of `incr` and `dict incr`, with the checks in the order of
+/// Tcl: the value is a number, the increment is a number, the value is
+/// an integer, the increment is an integer (#1609). Tcl 8.6 gives the
+/// code TCL VALUE INTEGER for each of them. `fault` gets the failed part.
+pub fn incrSum(it: *Interp, cur: Value, by: Value, fault: *IncrFault) Error!Value {
+    if (cur == .int and by == .int) return intOp(it, .add, cur.int, by.int);
+    const x = try numberOf(it, cur);
+    if (x == null) return incrFail(it, cur, .value, fault);
+    const y = try numberOf(it, by);
+    if (y == null) return incrFail(it, by, .increment, fault);
+    if (x.? == .double) return incrFail(it, cur, .value, fault);
+    if (y.? == .double) return incrFail(it, by, .increment, fault);
+    return addInts(it, x.?, y.?);
+}
+
+fn incrFail(it: *Interp, v: Value, part: IncrFault, fault: *IncrFault) Error {
+    fault.* = part;
+    // Tcl 8.6 reads NaN as an integer that is too large.
+    if (!it.tcl9()) if (try numberOf(it, v)) |n| if (n == .double and std.math.isNan(n.double)) {
+        const msg = "integer value too large to represent";
+        return it.failCode("ARITH IOVERFLOW {" ++ msg ++ "}", msg, .{});
+    };
+    // Tcl 9.1 keeps the code TCL VALUE NUMBER for a value that is no number.
+    if (it.tcl9()) _ = try incrArg(it, v);
+    return it.failCode("TCL VALUE INTEGER", "expected integer but got {s}", .{try it.gotText(v)});
+}
+
+/// The increment of `incr` as an integer, or null when it is no integer.
+pub fn incrQuiet(it: *Interp, v: Value) Error!?Value {
+    if (v == .int) return v;
+    const n = try numberOf(it, v) orelse return null;
+    return if (n == .double) null else n;
 }
 
 /// The sum of two integer arguments.
@@ -1000,7 +1043,7 @@ pub fn binaryOp(it: *Interp, op: BinOp, x: Value, y: Value) Error!Value {
 fn toEntier(it: *Interp, x: Value) Error!Value {
     if (x != .double) return x;
     const d = x.double;
-    if (std.math.isNan(d) or std.math.isInf(d)) return it.fail("integer value too large to represent", .{});
+    if (std.math.isNan(d) or std.math.isInf(d)) return it.failCode("ARITH IOVERFLOW {integer value too large to represent}", "integer value too large to represent", .{});
     return bigint.fromDouble(it, d);
 }
 
@@ -1083,6 +1126,12 @@ inline fn numOf(it: *Interp, v: Value, f: Func) Error!Value {
         .double => |d| if (!std.math.isNan(d)) return v,
         else => {},
     }
+    // Tcl 8.6 reads an argument with `Tcl_GetDoubleFromObj`, which
+    // rejects NaN. `min` and `max` are procs there, with no code.
+    if (!it.tcl9()) if (try numberOf(it, v)) |n| if (n == .double and std.math.isNan(n.double)) {
+        if (f == .max or f == .min) return it.fail("floating point value is Not a Number", .{});
+        return notANumber(it);
+    };
     return num(it, v, @tagName(f));
 }
 
@@ -1127,7 +1176,7 @@ pub fn applyFunc(it: *Interp, f: Func, vals: []const Value) Error!Value {
             return toEntier(it, .{ .double = @round(fx) });
         },
         .isqrt => {
-            if (fx < 0) return it.fail("square root of negative argument", .{});
+            if (fx < 0) return it.failCode("ARITH DOMAIN {domain error: argument not in valid range}", "square root of negative argument", .{});
             return bigint.isqrt(it, try toEntier(it, x));
         },
         .srand => unreachable,
@@ -1161,7 +1210,10 @@ pub fn applyFunc(it: *Interp, f: Func, vals: []const Value) Error!Value {
         .noise3 => noise.noise3Seed(it.noise_seed, fx, toF(buf[1]), toF(buf[2])),
         .max, .min, .bool => unreachable,
     };
-    if (std.math.isNan(d)) return domainError(it);
+    // `sqrt` of a negative number gives NaN to the next operator, as in
+    // Tcl (#1610). NaN as the result of the whole expression or as an
+    // operand of arithmetic is then the error.
+    if (std.math.isNan(d) and f != .sqrt) return domainError(it);
     return .{ .double = d };
 }
 

@@ -389,7 +389,7 @@ pub fn formatFloat(a: std.mem.Allocator, x: f64, conv: u8, prec_in: ?usize, alt:
         'e', 'E' => return sci(a, buf, x, prec, upper),
         else => {
             if (prec == 0) prec = 1;
-            if (x != 0 and prec > short_digits) {
+            if (x != 0 and (prec > short_digits or isSubnormal(x))) {
                 const exp = value.exactDigits(x, prec, buf);
                 const body = if (exp < -4 or exp >= prec)
                     try sciExact(a, x, prec - 1, upper)
@@ -430,6 +430,14 @@ fn trimFraction(a: std.mem.Allocator, body: []const u8) std.mem.Allocator.Error!
 /// decimal value of the double (`value.exactDigits`), as Tcl does. The
 /// other conversions round the shortest digits that read back.
 const short_digits = 15;
+
+/// True for a positive subnormal double. Its shortest digits can be as
+/// few as one (`5e-324`), so a conversion pads them with zeros where the
+/// exact value has other digits (#1606). These conversions use the exact
+/// decimal value.
+fn isSubnormal(x: f64) bool {
+    return x < std.math.floatMin(f64);
+}
 
 /// True when %f of the positive double `x` with `prec` decimals has more
 /// than `short_digits` significant digits. The estimate of the exponent
@@ -525,7 +533,7 @@ fn orderExact(x: f64, dec: []const u8) std.math.Order {
 /// Fixed form with `prec` decimals, rounded as C does: by the exact
 /// value of the double, and to the even digit at an exact half.
 fn fixed(a: std.mem.Allocator, buf: []u8, x: f64, prec: usize) std.mem.Allocator.Error![]const u8 {
-    if (x != 0 and fixedIsLong(x, prec)) return fixedExact(a, x, prec);
+    if (x != 0 and (fixedIsLong(x, prec) or isSubnormal(x))) return fixedExact(a, x, prec);
     // The shortest digits that read back to `x`.
     const short = std.fmt.float.render(buf, x, .{ .mode = .decimal }) catch return error.OutOfMemory;
     const dot = std.mem.indexOfScalar(u8, short, '.');
@@ -562,7 +570,7 @@ fn fixed(a: std.mem.Allocator, buf: []u8, x: f64, prec: usize) std.mem.Allocator
 
 /// Scientific form with a sign and two digits in the exponent.
 fn sci(a: std.mem.Allocator, buf: []u8, x: f64, prec: usize, upper: bool) std.mem.Allocator.Error![]const u8 {
-    if (x != 0 and prec >= short_digits) return sciExact(a, x, prec, upper);
+    if (x != 0 and (prec >= short_digits or isSubnormal(x))) return sciExact(a, x, prec, upper);
     const s = std.fmt.float.render(buf, x, .{ .mode = .scientific, .precision = prec }) catch return error.OutOfMemory;
     const epos = std.mem.indexOfScalar(u8, s, 'e').?;
     const exp = std.fmt.parseInt(i32, s[epos + 1 ..], 10) catch 0;

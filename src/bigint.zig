@@ -332,7 +332,7 @@ pub fn binary(it: *Interp, op: expr.BinOp, x: Value, y: Value) Error!Value {
             r.mul(&a, &b) catch |e| return mem(e);
         },
         .div, .mod => {
-            if (b.eqlZero()) return it.fail("divide by zero", .{});
+            if (b.eqlZero()) return it.failCode("ARITH DIVZERO {divide by zero}", "divide by zero", .{});
             var q = Big.init(gpa(it)) catch |e| return mem(e);
             defer q.deinit();
             var m = Big.init(gpa(it)) catch |e| return mem(e);
@@ -421,7 +421,7 @@ fn bitOp(it: *Interp, op: expr.BinOp, a: *const Big, b: *const Big, r: *Big) !vo
 fn power(it: *Interp, a: *Big, b: *Big, r: *Big) Error!Value {
     const odd = !b.eqlZero() and b.toConst().limbs[0] & 1 == 1;
     if (a.eqlZero()) {
-        if (!b.isPositive() and !b.eqlZero()) return it.fail("exponentiation of zero by negative power", .{});
+        if (!b.isPositive() and !b.eqlZero()) return it.failCode("ARITH DOMAIN {exponentiation of zero by negative power}", "exponentiation of zero by negative power", .{});
         return .{ .int = @intFromBool(b.eqlZero()) };
     }
     if (a.toConst().orderAgainstScalar(1) == .eq) return .{ .int = 1 };
@@ -478,6 +478,18 @@ pub fn low64(it: *Interp, v: Value) Error!i64 {
     defer r.deinit();
     r.truncate(&a, .signed, 64) catch |e| return mem(e);
     return r.toInt(i64) catch unreachable;
+}
+
+/// The integer that `Tcl_GetWideIntFromObj` of Tcl 8.6 reads: each
+/// integer with a magnitude below 2^64, as its low 64 bits (#1608).
+/// Null for another value.
+pub fn wide86(it: *Interp, v: Value) Error!?i64 {
+    if (v.asInt()) |n| return n;
+    if (v == .double or !isIntegerText(try it.str(v))) return null;
+    const hi = try compare(it, v, .{ .str = "18446744073709551615" });
+    const lo = try compare(it, v, .{ .str = "-18446744073709551615" });
+    if (hi == .gt or lo == .lt) return null;
+    return try low64(it, v);
 }
 
 /// The floor of the square root of an integer that is not negative.

@@ -178,12 +178,13 @@ fn unsetFail(it: *Interp, full: []const u8) Error {
 pub fn cmdIncr(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2 and argv.len != 3) return it.wrongArgs("incr varName ?increment?");
     const name = try it.str(argv[1]);
-    const by: Value = if (argv.len == 3) expr.incrArg(it, argv[2]) catch |e| {
-        if (e == error.TclError) it.startContext("\n    (reading increment)", .{});
+    const by: Value = if (argv.len == 3) argv[2] else .{ .int = 1 };
+    const cur: Value = (try it.getVarOpt(name)) orelse .{ .int = 0 };
+    var fault: expr.IncrFault = .none;
+    const out = expr.incrSum(it, cur, by, &fault) catch |e| {
+        if (e == error.TclError and fault == .increment) it.startContext("\n    (reading increment)", .{});
         return e;
-    } else .{ .int = 1 };
-    const cur: Value = if (try it.getVarOpt(name)) |v| try expr.incrArg(it, v) else .{ .int = 0 };
-    const out = try expr.addInts(it, cur, by);
+    };
     if (try trace.isConstant(it, name)) return it.failCode("TCL WRITE CONST", "can't incr \"{s}\": variable is a constant", .{name});
     try it.setVar(name, out);
     return out;

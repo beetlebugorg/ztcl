@@ -10,6 +10,7 @@ const std = @import("std");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
 const expr = @import("expr.zig");
+const bigint = @import("bigint.zig");
 const more = @import("more.zig");
 const ucd = @import("ucd.zig");
 const cmds = @import("cmds.zig");
@@ -401,6 +402,13 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         .range => {
             if (args.len == 4 and try isGrapheme(it, args[0])) return text_cmd.range(it, try it.str(args[1]), args[2], args[3]);
             if (args.len != 3) return it.wrongArgs("string range string first last");
+            // A first index of end+1 or more gives an empty string with no
+            // read of the last index, as the compiled `string range` of Tcl
+            // does (#1610).
+            if (args[1] == .str and std.mem.startsWith(u8, args[1].str, "end")) {
+                const k = index(it, args[1], 0) catch |e| if (e == error.TclError) -1 else return e;
+                if (k >= 0) return Value.empty;
+            }
             if (args[0] == .bytes) {
                 const d = args[0].bytes.data;
                 const r = clampRange(try index(it, args[1], d.len), try index(it, args[2], d.len), d.len) orelse return Value.empty;
@@ -822,7 +830,7 @@ fn stringIs(it: *Interp, args: []const Value) Error!Value {
         ok = n != null;
         // In Tcl 9, `integer` has each size, as `entier`.
         if (ok and !eql(cl, "entier") and !(eql(cl, "integer") and it.tcl9())) {
-            if (n.? != .int) ok = false;
+            if (n.? != .int) ok = eql(cl, "wideinteger") and it.tcl == .v8_6 and (try bigint.wide86(it, n.?)) != null;
             if (ok and eql(cl, "integer") and (n.?.int > 0xFFFFFFFF or n.?.int < -0x80000000)) ok = false;
         }
         if (!ok) {

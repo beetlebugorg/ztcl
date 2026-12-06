@@ -1106,10 +1106,19 @@ pub fn cmdDict(it: *Interp, argv: []const Value, cmd: ?*interp.Cmd) Error!Value 
                 .incr => {
                     // Tcl reads the step as a number when the key has a value
                     // to add it to, and as an integer when the key is new.
-                    const by: Value = if (args.len != 3) .{ .int = 1 } else if (at != null) try expr.incrArg(it, args[2]) else try expr.intArg(it, args[2]);
+                    // Tcl reads the step as an integer when the key is new.
+                    const by: Value = if (args.len != 3) .{ .int = 1 } else args[2];
+                    if (at == null and args.len == 3) _ = expr.intArg(it, by) catch |e| {
+                        if (e == error.TclError) it.startContext("\n    (reading increment)", .{});
+                        return e;
+                    };
                     // A new key gets the increment as written, as in Tcl:
                     // `dict incr d k 0x10` stores `0x10`.
-                    new = if (at) |_| try expr.addInts(it, try expr.incrArg(it, old), by) else if (args.len == 3) args[2] else by;
+                    var fault: expr.IncrFault = .none;
+                    new = if (at) |_| expr.incrSum(it, old, by, &fault) catch |e| {
+                        if (e == error.TclError and fault == .increment) it.startContext("\n    (reading increment)", .{});
+                        return e;
+                    } else by;
                 },
                 .lappend => {
                     var l = old.toList(a) catch |e| switch (e) {

@@ -136,3 +136,24 @@ test {big integers follow the overflow of Tcl/17} {catch {expr {1 << 18446744073
 
 # The values of tclsh 8.6.16.
 test {the modulo of the smallest integer does not overflow} {set m -9223372036854775808; list [expr {$m % 3}] [expr {$m % -3}] [expr {$m % 7}] [expr {$m % 9223372036854775807}] [expr {7 % -3}] [expr {-7 % 3}]} {1 -2 6 9223372036854775806 -2 2}
+
+# The values of tclsh 8.6.16 (#1605 to #1610).
+test {arithmetic errors of bignums, isqrt, and entier have ARITH codes/1} {expr {36893488147419103232 % 0}} -error {divide by zero} -errorcode {ARITH DIVZERO {divide by zero}} -tcl 8.6
+test {arithmetic errors of bignums, isqrt, and entier have ARITH codes/2} {expr {isqrt(-1)}} -error {square root of negative argument} -errorcode {ARITH DOMAIN {domain error: argument not in valid range}} -tcl 8.6
+test {arithmetic errors of bignums, isqrt, and entier have ARITH codes/3} {expr {entier(3 / 4.9e-324)}} -error {integer value too large to represent} -errorcode {ARITH IOVERFLOW {integer value too large to represent}} -tcl 8.6
+test {arithmetic errors of bignums, isqrt, and entier have ARITH codes/4} {expr {0 ** -36893488147419103232}} -error {exponentiation of zero by negative power} -errorcode {ARITH DOMAIN {exponentiation of zero by negative power}} -tcl 8.6
+test {exp gives the nearest double/1} {list [expr {exp(1)}] [expr {exp(1) == 2.718281828459045}] [expr {exp(0.7900751946509565)}]} {2.718281828459045 1 2.2035621161105454}
+test {format of a subnormal double has its exact digits/1} {list [format %e 4.9e-324] [format %g 4.9e-324] [format %.3e 1e-320] [format %.10g 2.2250738585072009e-308]} {4.940656e-324 4.94066e-324 1.000e-320 2.225073859e-308}
+test {wide integers of 64 bits in Tcl 8.6/1} {list [string is wide -strict 9223372036854775808] [string is wide 18446744073709551615] [string is wide -strict -9223372036854775809] [string is wide 18446744073709551616]} {1 1 1 0} -tcl 8.6
+test {wide integers of 64 bits in Tcl 8.6/2} {lsort -integer {18446744073709551615 1}} {18446744073709551615 1} -tcl 8.6
+test {wide integers of 64 bits in Tcl 8.6/3} {lsort -integer {18446744073709551616 1}} -error {integer value too large to represent} -errorcode {ARITH IOVERFLOW {integer value too large to represent}} -tcl 8.6
+test {incr checks the value before the increment/1} {set b k1; incr b 1.5} -error {expected integer but got "k1"} -errorcode {TCL VALUE INTEGER} -tcl 8.6
+test {incr checks the value before the increment/2} {proc p {} {set c 1; incr c x}; p} -error {expected integer but got "x"} -errorcode {TCL VALUE INTEGER} -tcl 8.6
+test {incr checks the value before the increment/3} {set D {k2 abc}; dict incr D k2} -error {expected integer but got "abc"} -errorcode {TCL VALUE INTEGER} -tcl 8.6
+test {incr checks the value before the increment/4} {set b 1.5; incr b x} -error {expected integer but got "x"} -errorcode {TCL VALUE INTEGER} -tcl 8.6
+test {sqrt of a negative number gives NaN to the next operator/1} {proc p1 {} {set f -2.5; expr {sqrt($f) ne 1}}; p1} 1
+test {sqrt of a negative number gives NaN to the next operator/2} {expr {sqrt(-2.5)}} -error {domain error: argument not in valid range} -errorcode {ARITH DOMAIN {domain error: argument not in valid range}}
+test {sqrt of a negative number gives NaN to the next operator/3} {expr {sqrt(-1) ? 1 : 0}} -error {floating point value is Not a Number} -errorcode {TCL VALUE DOUBLE NAN}
+test {sqrt of a negative number gives NaN to the next operator/4} {expr {abs(sqrt(-1))}} -error {floating point value is Not a Number} -errorcode {TCL VALUE DOUBLE NAN} -tcl 8.6
+test {string range past the end reads no last index/1} {proc p2 {} {set s abc; string range $s end+1 x}; p2} {}
+test {string range past the end reads no last index/2} {string range abc 3 x} -error {bad index "x": must be integer?[+-]integer? or end?[+-]integer?}

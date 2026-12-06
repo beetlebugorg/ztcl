@@ -3057,10 +3057,10 @@ pub inline fn opIncrDrop(comptime named: Named, it: *Interp, f: *Frame, code: *c
 
 pub inline fn opIncrValue(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     const found = readCell(named, it, f, code, i.a);
-    // A string step, such as an item of `split`, gets its integer here
-    // with the parse of `cmdIncr`, so a plain cell needs no lookup by
-    // name. `cmdIncr` reads the step first too, so an error is the same.
-    const by = if (stack[sp - 1] == .str) try @call(.never_inline, expr.incrArg, .{ it, stack[sp - 1] }) else stack[sp - 1];
+    // A string step, such as an item of `split`, gets its integer here,
+    // so a plain cell needs no lookup by name. A step that is no integer
+    // goes to `cmdIncr`, which gives the error of Tcl.
+    const by = if (stack[sp - 1] == .str) (try @call(.never_inline, expr.incrQuiet, .{ it, stack[sp - 1] })) orelse stack[sp - 1] else stack[sp - 1];
     if (by == .int and found != null and found.?.v == .val and found.?.v.val == .int and addFits(found.?.v.val.int, by.int)) {
         const cell = found.?;
         const out: Value = .{ .int = cell.v.val.int + by.int };
