@@ -1248,6 +1248,9 @@ pub const Interp = struct {
     hooked: Command = .{ .name = "", .impl = .{ .native = trace.hookedCall } },
     /// The local name of an element link while its trace runs. A trace
     /// callback gets this name with an empty index, as in Tcl.
+    /// The error trace of the last trace script that failed, for the
+    /// error trace of the command that ran the trace.
+    trace_info: ?[]const u8 = null,
     trace_shown: ?[]const u8 = null,
     /// The active searches of `array startsearch`.
     searches: std.ArrayList(@import("extra.zig").Search) = .empty,
@@ -3154,7 +3157,9 @@ pub const Interp = struct {
             return;
         }
         const saved = it.result;
-        trace.write(it, cell, name, null, v) catch |e| {
+        // Tcl names the variable with its namespace in the trace.
+        const full = try std.mem.concat(it.alloc(), u8, &.{ "::", name });
+        trace.write(it, cell, full, null, v) catch |e| {
             if (e == error.OutOfMemory) return error.OutOfMemory;
         };
         it.result = saved;

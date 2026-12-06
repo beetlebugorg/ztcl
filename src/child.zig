@@ -363,6 +363,17 @@ pub fn aliasCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const words = try it.alloc().alloc(Value, al.words.len + argv.len - 1);
         @memcpy(words[0..al.words.len], al.words);
         @memcpy(words[al.words.len..], argv[1..]);
+        // The target of an alias is a name of the global namespace, as
+        // in Tcl, also when the alias runs in another namespace.
+        const tname = try it.str(words[0]);
+        if (!std.mem.startsWith(u8, tname, "::")) {
+            const full = try std.mem.concat(it.alloc(), u8, &.{ "::", tname });
+            if (it.findCommand(full)) |c| {
+                // A command with traces finds itself by its name.
+                if (c.traces != null) words[0] = .{ .str = full };
+                return it.call(c, words, null);
+            }
+        }
         return it.callWords(words);
     }
     const t = al.target;
