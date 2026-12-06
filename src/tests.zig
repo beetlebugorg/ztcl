@@ -4852,6 +4852,7 @@ test "lset at the top level after lindex of the same list writes in place" {
     try std.testing.expectEqualStrings("{c a 9999 c b} c 20000", try it.str(try it.eval("list [lindex $adj 9999] [lindex $adj 10000] [llength $adj]")));
     // The cases of the values of the other holders of the list are in
     // tests/unit/lists.tcl.
+}
 
 test "a foreach item that an operator reads as a number keeps the number in the list (#287)" {
     var it: tcl.Interp = undefined;
