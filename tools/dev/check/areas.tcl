@@ -8,8 +8,10 @@
 # runs each area as one job. The paths of an area are its globs and each
 # file that one of its Zig roots reaches through @import and @embedFile.
 #
-#   area NAME -roots ZIG... -globs GLOB... -skip GLOB... -ci KEY...
+#   area NAME -roots ZIG... -globs GLOB... -skip GLOB... -match {GLOB RE ...} -ci KEY...
 #
+# -match selects the area for a file of GLOB whose text matches the
+# regular expression RE, or that the change deletes.
 # -ci names the keys of the job `plan` of ci.yml that the area turns on
 # (tools/dev/check/plan.tcl). A file that matches -skip is not in the
 # globs of the area: it can still be in its roots.
@@ -17,7 +19,7 @@
 namespace eval dev::check {
     set runner src/cli/main.zig
 
-    area core -ci {test code native} \
+    area core -ci test \
         -roots [list $runner src/ztcl.zig src/shell_tests.zig src/capi.zig tools/boot/ztinit.zig] \
         -globs {src/**/*.zig src/**/*.tcl tools/**/*.zig tests/** packaging/**
                 tools/*.tcl tools/bench/*.tcl tools/bench/size-* tools/docs/*.tcl tools/fetch/*
@@ -58,9 +60,14 @@ namespace eval dev::check {
     area jit -ci {jit native} \
         -roots [list $runner src/jit.zig tools/fuzz/jit-fuzz.zig] \
         -globs {src/jit/** src/vm.zig tests/jit/** tools/jit/jit-* tools/jit/aot-* tools/fuzz/jit-*}
+    # The builds for other targets: Android, iOS, and the compile of each
+    # target. A Zig file of src/ turns them on only when its code
+    # depends on the target: a switch on the OS or the CPU, the system
+    # calls, C, or threads. build.zig and build.zig.zon are deep paths,
+    # which select each area. The full run of each night runs them too.
     area targets -ci code \
-        -roots [list $runner src/ztcl.zig src/capi.zig src/libztcl.zig] \
-        -globs {packaging/** tests/targets.sh tools/bench/size-* tools/pe-*}
+        -globs {packaging/** tests/targets.sh tools/bench/size-* tools/pe-*} \
+        -match {src/**/*.zig {builtin\.(os|cpu|abi|target|link_libc)|\.os\.tag|\.cpu\.arch|native_(os|arch)|std\.(posix|os|c|Thread)\.|@cImport|extern "|callconv|asm volatile}}
     area wasm -ci {wasm wasm_compile} \
         -roots {src/wasm.zig src/wasm_shell.zig src/enclave_core.zig src/point_rt.zig
                 tools/jit/point-wasm-ref.zig tools/jit/point-rt-ref.zig} \

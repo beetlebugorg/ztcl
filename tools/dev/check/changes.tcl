@@ -34,6 +34,15 @@ proc dev::check::areasOf {file} {
                 && [dev::paths::matchGlob [dict get $a skip] $file] eq ""} {
             dict set out $name "glob $g"
         }
+        if {![dict exists $out $name]} {
+            foreach {g re} [dict get $a match] {
+                if {[dev::paths::matchGlob [list $g] $file] eq ""} continue
+                if {[catch {dev::read [dev::path $file]} text] || [regexp -- $re $text]} {
+                    dict set out $name "match $g"
+                    break
+                }
+            }
+        }
     }
     if {[dict size $out] == 0} {
         return [dict map {name a} $areas {string cat "in no path"}]

@@ -56,7 +56,7 @@ namespace eval dev::check {
 # Declares an area of the table.
 proc dev::check::area {name args} {
     variable areas
-    set a [dict create roots {} globs {} skip {} ci {}]
+    set a [dict create roots {} globs {} skip {} match {} ci {}]
     foreach {opt value} $args {dict set a [string range $opt 1 end] $value}
     dict set areas $name $a
 }
