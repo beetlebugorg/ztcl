@@ -164,3 +164,11 @@ test {the empty path names no file (#244)} {set r {}
 foreach s {exists isfile isdirectory readable writable executable} {lappend r [file $s ""]}
 lappend r [catch {file size ""} m] $m [catch {file type ""} m] $m [catch {open ""} m] $m [catch {file delete ""}]
 set r} {0 0 0 0 0 0 1 {could not read "": no such file or directory} 1 {could not read "": no such file or directory} 1 {couldn't open "": no such file or directory} 0} -allow file,channels
+
+test {a name that starts with ~ is ./~name after the first part of a path in Tcl 8.6 (#244)} {list [file split iso/~t] [file split ~a/~b/c] [file join iso ~t] [file join iso ./~t] [file join a ~b c] [file tail iso/~t] [file tail ./~x] [file dirname ~/~x]} {{iso ./~t} {~a ./~b c} ~t iso/~t ~b/c ./~t ./~x ~} -tcl 8.6 -allow file
+test {a name that starts with ~ is a name in Tcl 9.1 (#244)} {list [file split iso/~t] [file join iso ~t] [file tail iso/~t]} {{iso ~t} iso/~t ~t} -tcl 9.1 -allow file
+test {~ alone is the home folder for file tail and file dirname in Tcl 8.6 (#244)} {set env(HOME) /u/h; list [file tail ~] [file tail ~/] [file dirname ~] [catch {file tail ~xyqrszzz} m] $m [catch {file dirname ~xyqrszzz} m] $m [catch {file normalize ~xyqrszzz/a} m] $m} {h h /u 1 {user "xyqrszzz" doesn't exist} 1 {user "xyqrszzz" doesn't exist} 1 {user "xyqrszzz" doesn't exist}} -tcl 8.6 -allow file,env
+test {glob of ~user is an error in Tcl 8.6, also with -nocomplain (#244)} {list [catch {glob ~xyqrszzz/*} m] $m [catch {glob -nocomplain ~xyqrszzz} m] $m} {1 {user "xyqrszzz" doesn't exist} 1 {user "xyqrszzz" doesn't exist}} -tcl 8.6 -allow file
+test {a path ~user is an error of cd, open, source, and file in Tcl 8.6 (#244)} {set r {}
+foreach s {{cd ~~} {file nativename ~xyqrszzz} {open ~xyqrszzz/a} {source ~xyqrszzz} {file mkdir ~xyqrszzz} {file size ~xyqrszzz}} {lappend r [catch $s m] $m}
+set r} {1 {user "~" doesn't exist} 1 {user "xyqrszzz" doesn't exist} 1 {user "xyqrszzz" doesn't exist} 1 {user "xyqrszzz" doesn't exist} 1 {user "xyqrszzz" doesn't exist} 1 {user "xyqrszzz" doesn't exist}} -tcl 8.6 -allow file,channels

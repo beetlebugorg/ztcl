@@ -69,7 +69,12 @@ fn splitPath(it: *Interp, p: []const u8) Error![]Value {
         try out.append(a, .{ .str = if (abs) try std.mem.concat(a, u8, &.{ p[0..dl], "/" }) else p[0..dl] });
     } else if (p.len > 0 and std.mem.indexOfScalar(u8, seps, p[0]) != null) try out.append(a, .{ .str = "/" });
     var iter = std.mem.tokenizeAny(u8, if (zip) p["//zipfs:".len..] else p[dl..], seps);
-    while (iter.next()) |w| try out.append(a, .{ .str = w });
+    while (iter.next()) |w| {
+        // Tcl 8.6 gives a name that starts with `~`, after the first
+        // part, as `./~name`: alone, `~name` would be a home folder.
+        const tilde = !it.tcl9() and out.items.len > 0 and w[0] == '~';
+        try out.append(a, .{ .str = if (tilde) try std.mem.concat(a, u8, &.{ "./", w }) else w });
+    }
     return out.items;
 }
 
@@ -77,13 +82,18 @@ fn joinPath(it: *Interp, parts: []const Value) Error![]const u8 {
     const a = it.alloc();
     var out: std.ArrayList(u8) = .empty;
     for (parts) |v| {
-        const s = try it.str(v);
+        var s = try it.str(v);
         if (s.len == 0) continue;
+        // `./~name` from `file split` needs no `./` after another part.
+        const dot_tilde = out.items.len > 0 and !it.tcl9() and std.mem.startsWith(u8, s, "./~");
+        if (dot_tilde) s = s[2..];
         // A part from the top starts again: `/a`, and in host mode on
         // Windows a drive or a share, such as `C:/a`.
-        if (s[0] == '/' or fsroot.hostPrefix(it, s) != null) out.clearRetainingCapacity();
+        // In Tcl 8.6 a part `~` or `~user` is a home folder: from the top too.
+        if (s[0] == '/' or (s[0] == '~' and !it.tcl9() and !dot_tilde) or fsroot.hostPrefix(it, s) != null) out.clearRetainingCapacity();
         for (try splitPath(it, s)) |w| {
-            const t = try it.str(w);
+            var t = try it.str(w);
+            if (out.items.len > 0 and std.mem.startsWith(u8, t, "./~")) t = t[2..];
             if (eql(t, "/") or eql(t, vfs.root)) {
                 try out.appendSlice(a, t);
                 continue;
@@ -93,6 +103,17 @@ fn joinPath(it: *Interp, parts: []const Value) Error![]const u8 {
         }
     }
     return out.items;
+}
+
+/// In Tcl 8.6, a path that is only `~` is the home folder for `file
+/// tail` and `file dirname`, and one that is only `~user` is an error:
+/// no user lookup exists.
+fn loneHome(it: *Interp, p: []const u8) Error![]const u8 {
+    if (it.tcl9() or p.len == 0 or p[0] != '~') return p;
+    const t = std.mem.trimEnd(u8, p, seps);
+    if (std.mem.indexOfAny(u8, t, seps) != null) return p;
+    try fsroot.noUser(it, t);
+    return fsroot.homeOf(it, t);
 }
 
 fn dirname(p: []const u8) []const u8 {
@@ -671,8 +692,12 @@ fn tildeExpand(it: *Interp, path: []const u8) Error![]const u8 {
 /// template, or else `$env(TMPDIR)` or `/tmp` in host mode and `/tmp` in
 /// the root folder, holds it. The root folder gets `/tmp` when it is not
 /// there.
-fn tempDir(it: *Interp, template: []const u8) Error![]const u8 {
-    const a = it.alloc();
+/// The folder of a temporary file or folder, and the start of its name,
+/// from a template of `file tempdir` or `file tempfile`: the folder of the
+/// template, else $env(TMPDIR) in host mode, else `/tmp`, made if needed.
+const TempPlace = struct { dir: []const u8, base: []const u8 };
+
+fn tempPlace(it: *Interp, template: []const u8) Error!TempPlace {
     var dir: []const u8 = "";
     var base: []const u8 = "tcl";
     if (template.len > 0) {
@@ -704,17 +729,27 @@ fn tempDir(it: *Interp, template: []const u8) Error![]const u8 {
             try mkdirAll(it, rel, dir);
         }
     }
+    return .{ .dir = dir, .base = base };
+}
+
+/// A random name in `dir`: `dir/base_XXXXXX` and then `ext`.
+fn tempName(it: *Interp, dir: []const u8, base: []const u8, ext: []const u8) Error![]const u8 {
     const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    var raw: [6]u8 = undefined;
+    randomBytes(it, &raw);
+    var suffix: [6]u8 = undefined;
+    for (raw, &suffix) |r, *c| c.* = chars[r % chars.len];
+    const sep: []const u8 = if (std.mem.endsWith(u8, dir, "/")) "" else "/";
+    return std.fmt.allocPrint(it.alloc(), "{s}{s}{s}_{s}{s}", .{ dir, sep, base, &suffix, ext });
+}
+
+fn tempDir(it: *Interp, template: []const u8) Error![]const u8 {
+    const place = try tempPlace(it, template);
+    const dir = place.dir;
+    const base = place.base;
     var tries: u32 = 0;
     while (tries < 100) : (tries += 1) {
-        var raw: [6]u8 = undefined;
-        randomBytes(it, &raw);
-        var suffix: [6]u8 = undefined;
-        for (raw, &suffix) |r, *c| c.* = chars[r % chars.len];
-        const name = if (std.mem.endsWith(u8, dir, "/"))
-            try std.fmt.allocPrint(a, "{s}{s}_{s}", .{ dir, base, &suffix })
-        else
-            try std.fmt.allocPrint(a, "{s}/{s}_{s}", .{ dir, base, &suffix });
+        const name = try tempName(it, dir, base, "");
         const rel = try fsroot.need(it, name);
         const p = switch (try fsroot.parentOf(it, rel)) {
             .ok => |x| x,
@@ -799,8 +834,14 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return .{ .str = try joinPath(it, args) };
     }
     if (eql(s, "split")) return value.wrapList(a, try splitPath(it, try one(it, s, args)));
-    if (eql(s, "dirname")) return .{ .str = try dirnameText(a, try one(it, s, args)) };
-    if (eql(s, "tail")) return .{ .str = tailOf(try one(it, s, args)) };
+    if (eql(s, "dirname")) return .{ .str = try dirnameText(a, try loneHome(it, try one(it, s, args))) };
+    if (eql(s, "tail")) {
+        const p = try loneHome(it, try one(it, s, args));
+        const t = tailOf(p);
+        // As `file split` of Tcl 8.6: `./~name` after another part.
+        if (!it.tcl9() and t.len > 0 and t[0] == '~' and t.ptr != p.ptr) return .{ .str = try std.mem.concat(a, u8, &.{ "./", t }) };
+        return .{ .str = t };
+    }
     if (eql(s, "extension")) return .{ .str = extOf(try one(it, s, args)) };
     if (eql(s, "rootname")) {
         const p = try one(it, s, args);
@@ -808,6 +849,7 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (eql(s, "nativename")) {
         const p = try one(it, s, args);
+        try fsroot.noUser(it, p);
         // In host mode on Windows the native separator is `\`, as in
         // tclsh. In the root folder the names are the names of a script.
         if (!(it.fs.host and @import("builtin").os.tag == .windows)) return .{ .str = p };
@@ -919,17 +961,23 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (eql(s, "copy")) return renameOrCopy(it, args, false);
     if (eql(s, "tempfile")) {
         if (args.len > 2) return it.wrongArgs("file tempfile ?nameVar? ?template?");
+        // As TclpOpenTemporaryFile of Tcl 8.6 (unix/tclUnixFCmd.c): the
+        // folder of the template or the temp folder, and the name
+        // `base_XXXXXX` with the extension of the template.
+        const template = if (args.len == 2) try it.str(args[1]) else "";
+        const place = try tempPlace(it, template);
+        const ext = if (template.len > 0) extOf(template) else "";
+        const base = if (ext.len > 0 and std.mem.endsWith(u8, place.base, ext)) place.base[0 .. place.base.len - ext.len] else place.base;
         var n: u32 = 0;
         while (n < 1000) : (n += 1) {
-            const name = try std.fmt.allocPrint(a, "tcl_tmp{d}", .{it.temp_next});
-            it.temp_next += 1;
+            const name = try tempName(it, place.dir, if (base.len == 0) "tcl" else base, ext);
             const rel = try fsroot.need(it, name);
             switch (try fsroot.openRel(it, rel, .{ .access = .read_write, .create = true, .exclusive = true }, 0o600)) {
                 .fd => |fd| {
                     sys.close(fd);
                     const argv2 = [_]Value{ .{ .str = "open" }, .{ .str = name }, .{ .str = "r+" } };
                     const ch = try it.callWords(&argv2);
-                    if (args.len >= 1) try it.setVar(try it.str(args[0]), .{ .str = try fsroot.shown(it, rel) });
+                    if (args.len >= 1) try it.setVar(try it.str(args[0]), .{ .str = name });
                     return ch;
                 },
                 .err => |e| if (e != .EXIST) return fsroot.posixError(it, e, "couldn't create temporary file: "),
@@ -975,6 +1023,7 @@ fn cmdPwd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 fn cmdCd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len > 2) return it.wrongArgs("cd ?dirName?");
     const p = if (argv.len == 2) try it.str(argv[1]) else "/";
+    try fsroot.noUser(it, p);
     const rel = (try fsroot.normal(it, p)) orelse return it.failCode("POSIX EACCES {permission denied}", "couldn't change working directory to \"{s}\": permission denied", .{p});
     const st = switch (try fsroot.stat(it, rel)) {
         .ok => |x| x,
@@ -1260,7 +1309,13 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             // A pattern that ends in a slash matches folders, and each
             // result keeps the slash.
             const slash = pat0.len > 1 and pat0[pat0.len - 1] == '/';
-            const pat = if (slash) pat0[0 .. pat0.len - 1] else pat0;
+            var pat = if (slash) pat0[0 .. pat0.len - 1] else pat0;
+            if (dir == null and !it.tcl9() and pat.len > 0 and pat[0] == '~') {
+                // Tcl 8.6 expands ~ to $env(HOME), and has no lookup of
+                // `~user`: an error, even with -nocomplain.
+                try fsroot.noUser(it, pat);
+                pat = try fsroot.homeOf(it, pat);
+            }
             const first = results.items.len;
             if (pat.len == 0 and !slash) {
                 // An empty pattern is the current folder, as in Tcl.

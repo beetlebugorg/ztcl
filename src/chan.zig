@@ -860,6 +860,7 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const win_port = if (comptime builtin.os.tag == .windows) serial.winPortPath(path) else null;
     if (win_port != null and !it.fs.host) return it.failCode("POSIX EACCES {permission denied}", "couldn't open \"{s}\": permission denied", .{path});
     const fd = if (win_port) |p| try serial.openWin(it, p, m.read, m.write) else blk: {
+        try fsroot.noUser(it, path);
         const rel = (try fsroot.normal(it, path)) orelse return it.failCode("POSIX EACCES {permission denied}", "couldn't open \"{s}\": permission denied", .{path});
         break :blk switch (try fsroot.openRel(it, rel, m.flags, perm)) {
             .fd => |x| x,
@@ -1926,6 +1927,7 @@ pub fn cmdSource(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     }
     const path = try it.str(argv[argv.len - 1]);
     if (try vfs.gate(it, path, .channels, "couldn't read file")) |h| return sourceText(it, argv, path, try sourceDecode(it, e_name, try vfs.read(it, h, "couldn't read file", path)));
+    try fsroot.noUser(it, path);
     const rel = (try fsroot.normal(it, path)) orelse return it.failCode("POSIX EACCES {permission denied}", "couldn't read file \"{s}\": permission denied", .{path});
     const fd = switch (try fsroot.openRel(it, rel, .{}, 0)) {
         .fd => |x| x,

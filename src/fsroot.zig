@@ -233,12 +233,7 @@ pub fn physical(it: *Interp, raw: []const u8, text: []const u8) Error![]const u8
     if (comptime on_win or on_wasi or on_free or !supported) return text;
     if (!it.fs.host or text.len == 0) return text;
     const a = it.alloc();
-    var p = raw;
-    if (it.tcl == .v8_6 and p.len > 0 and p[0] == '~' and (p.len == 1 or p[1] == '/')) {
-        if (it.getVar("::env(HOME)")) |home| {
-            p = try std.mem.concat(a, u8, &.{ try it.str(home), p[1..] });
-        } else |_| {}
-    }
+    var p = try homeOf(it, raw);
     if (p.len == 0 or p[0] != '/') p = try std.mem.concat(a, u8, &.{ it.fs.cwd, "/", p });
     var flat: std.ArrayList(u8) = .empty;
     var depth: u32 = 0;
@@ -486,25 +481,52 @@ pub fn isNone(rel: []const u8) bool {
     return rel.len == 1 and rel[0] == 0;
 }
 
+/// In Tcl 8.6, `~` at the start of a path, alone or before a slash, is
+/// the folder of $env(HOME), and so is `~` with the name of the user of
+/// $tcl_platform(user). With no HOME the path stays as it is. Tcl 9.1
+/// has no tilde expansion: `~` is a character of the name. A path
+/// `~user` of another user stays too: `noUser` gives its error.
+pub fn homeOf(it: *Interp, path: []const u8) Error![]const u8 {
+    if (it.tcl != .v8_6 or path.len == 0 or path[0] != '~') return path;
+    const end = std.mem.indexOfScalar(u8, path, '/') orelse path.len;
+    if (end > 1 and !try isSelf(it, path[1..end])) return path;
+    const home = it.getVar("::env(HOME)") catch return path;
+    return std.mem.concat(it.alloc(), u8, &.{ try it.str(home), path[end..] });
+}
+
+/// Whether `name` is the user of $tcl_platform(user): `~name` is then
+/// the home folder, as `~`.
+fn isSelf(it: *Interp, name: []const u8) Error!bool {
+    const v = it.getVar("::tcl_platform(user)") catch return false;
+    const user = try it.str(v);
+    return user.len > 0 and std.mem.eql(u8, user, name);
+}
+
+/// In Tcl 8.6 a path `~user` is the home folder of the user. ztcl has
+/// no lookup of users, so the path is an error, as for a user that does
+/// not exist. Tcl 9.1 has no tilde expansion.
+pub fn noUser(it: *Interp, path: []const u8) Error!void {
+    if (it.tcl != .v8_6 or path.len < 2 or path[0] != '~' or path[1] == '/') return;
+    const end = std.mem.indexOfScalar(u8, path, '/') orelse path.len;
+    if (try isSelf(it, path[1..end])) return;
+    return it.fail("user \"{s}\" doesn't exist", .{path[1..end]});
+}
+
 /// The normal form of a path: relative to the root, with no `.`, `..`,
 /// or empty parts. Gives null for a path above the root.
-pub fn normal(it: *Interp, path: []const u8) Error!?[]const u8 {
+pub fn normal(it: *Interp, path0: []const u8) Error!?[]const u8 {
     const a = it.alloc();
     // In host mode the normal form is the absolute path of the host.
     if (it.fs.host) {
+        const path = path0;
         // An empty path names no file, as in Tcl: it is not the current folder.
         if (path.len == 0) return "";
-        // In Tcl 8.6, ~ at the start is the folder of $env(HOME). Tcl
-        // 9.1 has no tilde expansion: ~ is a character of the name.
-        var p = path;
-        if (it.tcl == .v8_6 and p.len > 0 and p[0] == '~' and (p.len == 1 or p[1] == '/')) {
-            if (it.getVar("::env(HOME)")) |home| {
-                p = try std.mem.concat(a, u8, &.{ try it.str(home), p[1..] });
-            } else |_| {}
-        }
+        const p = try homeOf(it, path);
         return if (comptime on_win) try joinWindows(a, it.fs.cwd, p) else try joinPosix(a, it.fs.cwd, p);
     }
-    if (path.len == 0) return none;
+    if (path0.len == 0) return none;
+    // In the jail, $env(HOME) is a path of the jail too.
+    const path = try homeOf(it, path0);
     var parts: std.ArrayList([]const u8) = .empty;
     const absolute = path.len > 0 and path[0] == '/';
     if (!absolute and it.fs.cwd.len > 0) {
@@ -991,5 +1013,6 @@ pub fn renameAt(p: Parent, q: Parent) ?sys.Errno {
 
 /// Normalizes a path or gives the error of an escape.
 pub fn need(it: *Interp, path: []const u8) Error![]const u8 {
+    try noUser(it, path);
     return (try normal(it, path)) orelse escaped(it, path);
 }
