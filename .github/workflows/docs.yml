@@ -46,6 +46,14 @@ jobs:
       # The playground loads the WebAssembly build, and tools/docs/site.tcl
       # runs tools/refdoc.tcl and Flight Manual on the runner of zig-out/bin.
       - run: zig build install wasm wasm-threads wasm-shell wasm-host
+      # The model of the ranking by meaning of the search, by the hash of
+      # its inputs (.fm-cache/ of Flight Manual): a build with the same
+      # text does not train it again.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .fm-cache
+          key: fm-cache-${{ github.sha }}
+          restore-keys: fm-cache-
       # The site, with Flight Manual at the commit of tools/docs/site.tcl.
       - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl site
       # tests/site.tcl checks the site in the job site of ci.yml, before the
