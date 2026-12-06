@@ -17,10 +17,14 @@
 #    paths (a.b, this, ../a, @index, @root.a), strings, numbers,
 #    sub-expressions in parentheses, hash pairs key=value, and the block
 #    parameters of "as |a b|".
-# 3. Compile. The tree becomes the body of a Tcl proc that appends to a
-#    string. A path becomes a call of Value, which reads the stack of
-#    contexts at run time. The proc is made once for each text, so a
-#    second render of a template costs only the run of its proc.
+# 3. Compile. The tree becomes the body of a plain Tcl proc that
+#    appends to a string: constant text is a literal, a path is a
+#    "dict get" of a local variable, and a block is an if or a foreach.
+#    The proc has no parse and no eval at run time, so the bytecode
+#    compiler and the JIT run it as any proc. The proc is made once for
+#    each text, so a second render costs only the run of its proc.
+#    "build" writes the same procs to a Tcl file, which needs only the
+#    small runtime of src/lib/template-rt.tcl.
 #
 # Tcl values have no type: a dict and a list of an even length can be
 # the same string. So the template says which one it reads: a path step
@@ -30,16 +34,20 @@
 # and the tag says "pairs": {{#each pairs x as |value key|}}. A value is
 # false in {{#if}} when it is empty, 0, or false.
 
+# The runtime: in ztcl a package of the program, in tclsh the file
+# template-rt.tcl next to this file.
+if {[catch {package require ztcl::template::rt 1.0}]} {
+    source [file join [file dirname [info script]] template-rt.tcl]
+}
+
 namespace eval ::ztcl::template {
     variable count 0
     variable cache
     variable partials
-    variable helpers
     array set cache {}
     array set partials {}
-    array set helpers {}
-    namespace export compile render eval partial helper
-    namespace ensemble create -subcommands {compile render eval partial helper}
+    namespace export build compile render eval partial helper
+    namespace ensemble create -subcommands {build compile render eval partial helper}
 }
 
 # ---- Scan -------------------------------------------------------------
@@ -303,19 +311,89 @@ proc ::ztcl::template::Parse {tokens} {
 
 # ---- Compile ----------------------------------------------------------
 
+# The generator knows at each place of the template what the code can
+# see, so a path compiles to a read of a local variable, not to a walk
+# of a stack at run time. The state of one template:
+#
+# - env is a dict. "stack" is the list of the Tcl words of the
+#   contexts, and its last element is "this". "params" maps each block
+#   parameter to a Tcl word. "index" and "n" are the names of the
+#   variables of the index and the count of the inner #each, or empty.
+#   "key" is the Tcl word of the key of the inner #each pairs.
+# - n counts the blocks, for the names of their variables.
+# - ns is empty for a proc in memory, or the namespace of a built file.
+# - useroot is 1 when the code reads @root or calls a partial.
+
+namespace eval ::ztcl::template {
+    variable esc {& &amp; < &lt; > &gt; {"} &quot; ' &#x27; ` &#x60; = &#x3D;}
+    variable ns ""
+}
+
+# The Tcl code of the value of a path.
+proc ::ztcl::template::PathCode {spec} {
+    variable env
+    variable useroot
+    lassign $spec kind depth steps
+    switch -- $kind {
+        root {
+            set useroot 1
+            set src {$root}
+        }
+        data {
+            set first [lindex $steps 0]
+            set steps [lrange $steps 1 end]
+            set i [dict get $env index]
+            set src {{}}
+            if {$first eq "key"} {
+                set src [dict get $env key]
+            } elseif {$i ne ""} {
+                switch -- $first {
+                    index {set src "\$$i"}
+                    first {set src "\[expr {\$$i == 0}\]"}
+                    last {set src "\[expr {\$$i == \$[dict get $env n] - 1}\]"}
+                }
+            }
+        }
+        ctx {
+            set stack [dict get $env stack]
+            if {$depth >= [llength $stack]} {return {{}}}
+            set src [lindex $stack end-$depth]
+            set first [lindex $steps 0]
+            if {$depth == 0 && $first ne "" && [dict exists $env params $first]} {
+                set src [dict get $env params $first]
+                set steps [lrange $steps 1 end]
+            }
+        }
+    }
+    if {$src eq "{}" || ![llength $steps]} {return $src}
+    foreach s $steps {
+        if {[string is integer -strict $s]} {return "\[::ztcl::template::rt::Get $src [list $steps]\]"}
+    }
+    set keys [join [lmap s $steps {list $s}]]
+    return "\[if {\[dict exists $src $keys\]} {dict get $src $keys}\]"
+}
+
 # The Tcl code of a word, as one command substitution or one literal.
 proc ::ztcl::template::Code {w} {
     switch -- [lindex $w 0] {
         lit {return [list [lindex $w 1]]}
-        path {return "\[::ztcl::template::Value \$ctx \$vars \$root [list [lindex $w 1]]\]"}
+        path {return [PathCode [lindex $w 1]]}
         sub {return [Call [lindex $w 1]]}
         hash {Fail "a hash pair is only for a helper"}
     }
 }
 
+# The word that reads the command of a helper.
+proc ::ztcl::template::HelperRef {name} {
+    if {[regexp {^[\w.-]+$} $name]} {return "\$::ztcl::template::rt::helpers($name)"}
+    return "\[set [list ::ztcl::template::rt::helpers($name)]\]"
+}
+
 # The code of an expression: a helper call when the first word names
-# a helper or has arguments, else a path.
+# a helper or has arguments, else a path. A helper that exists when the
+# template compiles is a direct call of its command.
 proc ::ztcl::template::Call {words} {
+    variable env
     set head [lindex $words 0]
     set args {}
     set hash {}
@@ -331,43 +409,65 @@ proc ::ztcl::template::Call {words} {
     if {[lindex $head 0] eq "path" && [lindex $head 1 0] eq "ctx" && [lindex $head 1 1] == 0
             && [llength [lindex $head 1 2]] == 1} {
         set name [lindex $head 1 2 0]
+        set known [info exists ::ztcl::template::rt::helpers($name)]
         if {[llength $args] || [llength $hash]} {
+            if {$known} {
+                set h [expr {[llength $hash] ? " \[list [join $hash]\]" : ""}]
+                return "\[{*}[HelperRef $name] [join $args]$h\]"
+            }
             set h [expr {[llength $hash] ? "\[list [join $hash]\]" : "{}"}]
-            return "\[::ztcl::template::Helper [list $name] $h [join $args]\]"
+            return "\[::ztcl::template::rt::Helper [list $name] $h [join $args]\]"
         }
-        return "\[::ztcl::template::Lookup \$ctx \$vars \$root [list $name] [list [lindex $head 1]]\]"
+        if {$known && ![dict exists $env params $name]} {return "\[{*}[HelperRef $name]\]"}
+        return [PathCode [lindex $head 1]]
     }
     if {[llength $args] || [llength $hash]} {Fail "only a helper takes arguments"}
     return [Code $head]
 }
 
+# The code of a list of nodes. Text and values that follow each other
+# go in one append.
 proc ::ztcl::template::Gen {nodes} {
-    variable n
+    variable env
+    variable esc
+    variable ns
+    variable useroot
     set code ""
+    set words {}
     foreach node $nodes {
         switch -- [lindex $node 0] {
-            text {append code "append out [list [lindex $node 1]]\n"}
+            text {lappend words [list [lindex $node 1]]}
             expr {
                 set e [Call [lindex $node 2]]
-                if {[lindex $node 1]} {set e "\[::ztcl::template::Escape $e\]"}
-                append code "append out $e\n"
+                if {[lindex $node 1]} {set e "\[string map [list $esc] $e\]"}
+                lappend words $e
             }
             partial {
-                set words [lindex $node 1]
-                set name [lindex $words 0]
+                set pw [lindex $node 1]
+                set name [lindex $pw 0]
                 if {[lindex $name 0] eq "lit"} {set name [lindex $name 1]} else {set name [join [lindex $name 1 2] .]}
-                set c {[lindex $ctx end]}
-                if {[llength $words] > 1} {set c [Code [lindex $words 1]]}
-                append code "append out \[::ztcl::template::Partial [list $name] $c \$vars \$root\]\n"
+                set c [lindex [dict get $env stack] end]
+                if {[llength $pw] > 1} {set c [Code [lindex $pw 1]]}
+                set useroot 1
+                if {$ns eq ""} {
+                    lappend words "\[::ztcl::template::Partial [list $name] $c \$root\]"
+                } else {
+                    lappend words "\[[list ${ns}::$name] $c \$root\]"
+                }
             }
-            block {append code [Block {*}[lrange $node 1 end]]}
+            block {
+                if {[llength $words]} {append code "append out [join $words]\n"; set words {}}
+                append code [Block {*}[lrange $node 1 end]]
+            }
         }
     }
+    if {[llength $words]} {append code "append out [join $words]\n"}
     return $code
 }
 
 proc ::ztcl::template::Block {name words body inv} {
     variable n
+    variable env
     set k [incr n]
     set params {}
     if {[lindex $words end 0] eq "params"} {
@@ -381,99 +481,76 @@ proc ::ztcl::template::Block {name words body inv} {
     }
     if {![llength $words]} {Fail "the block $name needs a value"}
     set v [Call $words]
-    set b [Gen $body]
-    set e [Gen $inv]
+    set outer $env
+    set b "\$_b$k"
+    set t "$b ne \"\" && $b ne \"0\" && $b ne \"false\""
     switch -- $name {
-        if {return "if {\[::ztcl::template::True $v\]} {\n$b} else {\n$e}\n"}
-        unless - ^ {return "if {!\[::ztcl::template::True $v\]} {\n$b} else {\n$e}\n"}
+        if - unless - ^ {
+            set yes [Gen $body]
+            set no [Gen $inv]
+            if {$name ne "if"} {set t "!($t)"}
+            return "set _b$k $v\nif {$t} {\n$yes}[Else $no]\n"
+        }
         with {
-            set bp ""
-            if {[llength $params]} {set bp "dict set vars [list =[lindex $params 0]] \$_w$k\n"}
-            return "set _w$k $v\nif {\[::ztcl::template::True \$_w$k\]} {\nset _c$k \$ctx\nset _d$k \$vars\nlappend ctx \$_w$k\n${bp}$b\nset ctx \$_c$k\nset vars \$_d$k\n} else {\n$e}\n"
+            dict lappend env stack $b
+            if {[llength $params]} {dict set env params [lindex $params 0] $b}
+            set yes [Gen $body]
+            set env $outer
+            set no [Gen $inv]
+            return "set _b$k $v\nif {$t} {\n$yes}[Else $no]\n"
         }
         each {
+            dict lappend env stack "\$_v$k"
+            dict set env index _i$k
+            dict set env n _n$k
             set p1 [lindex $params 0]
             set p2 [lindex $params 1]
-            set bp ""
-            if {$p1 ne ""} {append bp "dict set vars [list =$p1] \$_v$k\n"}
+            if {$p1 ne ""} {dict set env params $p1 "\$_v$k"}
             if {$pairs} {
-                if {$p2 ne ""} {append bp "dict set vars [list =$p2] \$_k$k\n"}
-                set loop "foreach {_k$k _v$k} \$_l$k"
-                set n2 "\[dict size \$_l$k\]"
-                set key "dict set vars key \$_k$k\n"
+                dict set env key "\$_k$k"
+                if {$p2 ne ""} {dict set env params $p2 "\$_k$k"}
+                set loop "foreach {_k$k _v$k} $b"
+                set count "\[dict size $b\]"
             } else {
-                if {$p2 ne ""} {append bp "dict set vars [list =$p2] \$_i$k\n"}
-                set loop "foreach _v$k \$_l$k"
-                set n2 "\[llength \$_l$k\]"
-                set key ""
+                if {$p2 ne ""} {dict set env params $p2 "\$_i$k"}
+                set loop "foreach _v$k $b"
+                set count "\[llength $b\]"
             }
-            return "set _l$k $v\nset _n$k $n2\nset _i$k 0\nset _c$k \$ctx\nset _d$k \$vars\n$loop {\nset ctx \$_c$k\nlappend ctx \$_v$k\nset vars \$_d$k\ndict set vars index \$_i$k\ndict set vars first \[expr {\$_i$k == 0}\]\ndict set vars last \[expr {\$_i$k == \$_n$k - 1}\]\n$key$bp$b\nincr _i$k\n}\nset ctx \$_c$k\nset vars \$_d$k\nif {\$_n$k == 0} {\n$e}\n"
+            set yes [Gen $body]
+            set env $outer
+            set no [Gen $inv]
+            set code "set _b$k $v\nset _n$k $count\nset _i$k 0\n$loop {\n${yes}incr _i$k\n}\n"
+            if {$no ne ""} {append code "if {\$_n$k == 0} {\n$no}\n"}
+            return $code
         }
-        default {Fail "no block helper \"$name\": the blocks are if, unless, each, and with"}
+        default {
+            Gen $body
+            Gen $inv
+            Fail "no block helper \"$name\": the blocks are if, unless, each, and with"
+        }
     }
+}
+
+proc ::ztcl::template::Else {code} {
+    if {$code eq ""} {return ""}
+    return " else {\n$code}"
+}
+
+# The body of the proc of a template. The proc takes the data, and the
+# data of @root as an optional second argument.
+proc ::ztcl::template::Body {text} {
+    variable env [dict create stack {{$data}} params {} index {} n {} key {{}}]
+    variable n 0
+    variable useroot 0
+    set code [Gen [Parse [Scan $text]]]
+    set pre ""
+    if {$useroot} {set pre "if {\[llength \$args\]} {set root \[lindex \$args 0\]} else {set root \$data}\n"}
+    return "${pre}set out {}\n${code}return \$out"
 }
 
 # ---- Run --------------------------------------------------------------
 
-# The value of a path in the stack of contexts.
-proc ::ztcl::template::Value {ctx vars root spec} {
-    lassign $spec kind depth steps
-    switch -- $kind {
-        root {set v $root}
-        data {
-            set first [lindex $steps 0]
-            if {![dict exists $vars $first]} {return ""}
-            set v [dict get $vars $first]
-            set steps [lrange $steps 1 end]
-        }
-        ctx {
-            if {$depth >= [llength $ctx]} {return ""}
-            set v [lindex $ctx end-$depth]
-            # A block parameter hides a key of the context.
-            set first [lindex $steps 0]
-            if {$depth == 0 && $first ne "" && [dict exists $vars =$first]} {
-                set v [dict get $vars =$first]
-                set steps [lrange $steps 1 end]
-            }
-        }
-    }
-    foreach s $steps {
-        if {![catch {dict exists $v $s} has] && $has} {
-            set v [dict get $v $s]
-        } elseif {[string is integer -strict $s] && ![catch {llength $v} len] && $s >= 0 && $s < $len} {
-            set v [lindex $v $s]
-        } else {
-            return ""
-        }
-    }
-    return $v
-}
-
-# A name with no arguments: a helper of that name, else a path.
-proc ::ztcl::template::Lookup {ctx vars root name spec} {
-    variable helpers
-    if {[info exists helpers($name)] && ![dict exists $vars =$name]} {
-        return [{*}$helpers($name)]
-    }
-    return [Value $ctx $vars $root $spec]
-}
-
-proc ::ztcl::template::Helper {name hash args} {
-    variable helpers
-    if {![info exists helpers($name)]} {Fail "no helper \"$name\""}
-    if {[llength $hash]} {return [{*}$helpers($name) {*}$args $hash]}
-    return [{*}$helpers($name) {*}$args]
-}
-
-proc ::ztcl::template::True {v} {
-    return [expr {$v ne "" && $v ne "0" && $v ne "false"}]
-}
-
-proc ::ztcl::template::Escape {s} {
-    string map {& &amp; < &lt; > &gt; \" &quot; ' &#x27; ` &#x60; = &#x3D;} $s
-}
-
-proc ::ztcl::template::Partial {name data vars root} {
+proc ::ztcl::template::Partial {name data root} {
     variable partials
     if {![info exists partials($name)]} {Fail "no partial \"$name\""}
     return [$partials($name) $data $root]
@@ -486,11 +563,11 @@ proc ::ztcl::template::Partial {name data vars root} {
 proc ::ztcl::template::compile {text} {
     variable cache
     variable count
-    variable n 0
+    variable ns ""
     if {[info exists cache($text)]} {return $cache($text)}
-    set body [Gen [Parse [Scan $text]]]
+    set body [Body $text]
     set name ::ztcl::template::t[incr count]
-    proc $name {data {root \0}} "if {\$root eq \"\\0\"} {set root \$data}\nset ctx \[list \$data\]\nset vars {}\nset out {}\n${body}return \$out"
+    proc $name {data args} $body
     set cache($text) $name
     return $name
 }
@@ -526,37 +603,60 @@ proc ::ztcl::template::partial {name text} {
 # as a last argument when the call has some. With no COMMAND, gives it.
 # An empty COMMAND removes the helper.
 proc ::ztcl::template::helper {name args} {
-    variable helpers
-    if {![llength $args]} {
-        if {![info exists helpers($name)]} {Fail "no helper \"$name\""}
-        return $helpers($name)
-    }
-    set cmd [lindex $args 0]
-    if {$cmd eq ""} {unset -nocomplain helpers($name)} else {set helpers($name) $cmd}
-    return
+    if {[llength $args] > 1} {return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"ztcl::template helper name ?command?\""}
+    return [::ztcl::template::rt::helper $name {*}$args]
 }
 
-# The built-in helpers.
-namespace eval ::ztcl::template::h {
-    proc eq {a b} {expr {$a eq $b}}
-    proc ne {a b} {expr {$a ne $b}}
-    proc lt {a b} {expr {$a < $b}}
-    proc gt {a b} {expr {$a > $b}}
-    proc le {a b} {expr {$a <= $b}}
-    proc ge {a b} {expr {$a >= $b}}
-    proc not {a} {expr {![::ztcl::template::True $a]}}
-    proc and {args} {foreach a $args {if {![::ztcl::template::True $a]} {return 0}}; return 1}
-    proc or {args} {foreach a $args {if {[::ztcl::template::True $a]} {return 1}}; return 0}
-    proc len {v} {llength $v}
-    proc join {v {sep ", "}} {::join $v $sep}
-    proc lookup {v key} {if {![catch {dict get $v $key} r]} {return $r}; return ""}
-    proc default {v d} {expr {$v eq "" ? $d : $v}}
-    proc format {f args} {::format $f {*}$args}
-    proc add {a b} {expr {$a + $b}}
+# ztcl::template build ?-namespace NS? ?-standalone? ?-o FILE? NAME TEXT ?NAME TEXT ...?
+# ztcl::template build ?-namespace NS? ?-standalone? ?-o FILE? FOLDER
+# Gives the text of a Tcl file with a proc NS::NAME for each template,
+# or writes it to FILE. A FOLDER gives a template for each file NAME.hbs.
+proc ::ztcl::template::build {args} {
+    variable ns "::tpl"
+    set usage "wrong # args: should be \"ztcl::template build ?-namespace ns? ?-standalone? ?-o file? name text ?name text ...?\""
+    set file ""
+    set standalone 0
+    while {[llength $args] && [string match -* [lindex $args 0]]} {
+        set args [lassign $args opt]
+        switch -- $opt {
+            -namespace - -o {
+                if {![llength $args]} {return -code error -errorcode {TCL WRONGARGS} $usage}
+                set args [lassign $args val]
+                if {$opt eq "-o"} {set file $val} else {set ns ::[string trim $val :]}
+            }
+            -standalone {set standalone 1}
+            -- break
+            default {Fail "bad option \"$opt\": must be -namespace, -o, or -standalone"}
+        }
+    }
+    if {[llength $args] == 1} {
+        set dir [lindex $args 0]
+        set args {}
+        foreach f [lsort [glob -nocomplain -directory $dir -types f *.hbs]] {
+            set ch [open $f r]
+            lappend args [file rootname [file tail $f]] [read $ch]
+            close $ch
+        }
+        if {![llength $args]} {Fail "no file *.hbs in \"$dir\""}
+    } elseif {![llength $args] || [llength $args] % 2} {
+        return -code error -errorcode {TCL WRONGARGS} $usage
+    }
+    set out "# The procs of templates, from ztcl::template build. A new build\n# replaces this file.\n"
+    if {$standalone} {
+        append out "if {!\[namespace exists ::ztcl::template::rt\]} {$::ztcl::template::rt::script}\n"
+    } else {
+        append out "package require ztcl::template::rt 1.0\n"
+    }
+    append out "namespace eval [list $ns] {}\n"
+    foreach {name text} $args {
+        if {[catch {Body $text} body]} {Fail "template \"$name\": $body"}
+        append out "\nproc [list ${ns}::$name] {data args} [list \n$body\n]\n"
+    }
+    if {$file eq ""} {return $out}
+    set ch [open $file w]
+    puts -nonewline $ch $out
+    close $ch
+    return
 }
-foreach ::ztcl::template::_h {eq ne lt gt le ge not and or len join lookup default format add} {
-    set ::ztcl::template::helpers($::ztcl::template::_h) ::ztcl::template::h::$::ztcl::template::_h
-}
-unset ::ztcl::template::_h
 
 package provide ztcl::template 1.0
