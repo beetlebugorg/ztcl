@@ -169,3 +169,49 @@ foreach e {a b c} {set x($e) 1; trace add variable x($e) unset t}
 trace add variable x unset t
 unset x
 set r} {{x {} unset} {x a unset} {x b unset} {x c unset}}
+test {lappend in a proc runs the read traces of tclsh/1} {proc trd {args} { incr ::r }
+proc tw {args} { incr ::w }
+proc q1 {} { set ::r 0; set ::w 0; set h {1 2}; trace add variable h read trd; trace add variable h write tw; lappend h 3; lappend h 4; list $::r $::w }
+proc q2 {} { set ::r 0; set ::w 0; set h {}; lappend h 1; lset h 0 x; trace add variable h read trd; trace add variable h write tw; for {set i 0} {$i < 3} {incr i} { lappend h $i; lset h $i y }; list $::r $::w $h }
+proc ap {hv v} { upvar 1 $hv h; lappend h $v }
+proc q3 {} { set ::r 0; set ::w 0; set h {}; trace add variable h read trd; trace add variable h write tw; ap h 1; ap h 2; list $::r $::w $h }
+proc q4 {} { set ::r 0; set ::w 0; set h {1}; trace add variable h {read write} tw; lappend h 2; set x $h; list $::w $x }
+proc q5 {} { set ::r 0; set h {1}; trace add variable h read trd; lappend h 2 3; lappend h; list $::r $h }
+q1} {0 2}
+test {lappend in a proc runs the read traces of tclsh/2} {proc trd {args} { incr ::r }
+proc tw {args} { incr ::w }
+proc q1 {} { set ::r 0; set ::w 0; set h {1 2}; trace add variable h read trd; trace add variable h write tw; lappend h 3; lappend h 4; list $::r $::w }
+proc q2 {} { set ::r 0; set ::w 0; set h {}; lappend h 1; lset h 0 x; trace add variable h read trd; trace add variable h write tw; for {set i 0} {$i < 3} {incr i} { lappend h $i; lset h $i y }; list $::r $::w $h }
+proc ap {hv v} { upvar 1 $hv h; lappend h $v }
+proc q3 {} { set ::r 0; set ::w 0; set h {}; trace add variable h read trd; trace add variable h write tw; ap h 1; ap h 2; list $::r $::w $h }
+proc q4 {} { set ::r 0; set ::w 0; set h {1}; trace add variable h {read write} tw; lappend h 2; set x $h; list $::w $x }
+proc q5 {} { set ::r 0; set h {1}; trace add variable h read trd; lappend h 2 3; lappend h; list $::r $h }
+q2} {3 6 {y y y 2}}
+test {lappend in a proc runs the read traces of tclsh/3} {proc trd {args} { incr ::r }
+proc tw {args} { incr ::w }
+proc q1 {} { set ::r 0; set ::w 0; set h {1 2}; trace add variable h read trd; trace add variable h write tw; lappend h 3; lappend h 4; list $::r $::w }
+proc q2 {} { set ::r 0; set ::w 0; set h {}; lappend h 1; lset h 0 x; trace add variable h read trd; trace add variable h write tw; for {set i 0} {$i < 3} {incr i} { lappend h $i; lset h $i y }; list $::r $::w $h }
+proc ap {hv v} { upvar 1 $hv h; lappend h $v }
+proc q3 {} { set ::r 0; set ::w 0; set h {}; trace add variable h read trd; trace add variable h write tw; ap h 1; ap h 2; list $::r $::w $h }
+proc q4 {} { set ::r 0; set ::w 0; set h {1}; trace add variable h {read write} tw; lappend h 2; set x $h; list $::w $x }
+proc q5 {} { set ::r 0; set h {1}; trace add variable h read trd; lappend h 2 3; lappend h; list $::r $h }
+q3} {0 2 {1 2}}
+test {lappend in a proc runs the read traces of tclsh/4} {proc trd {args} { incr ::r }
+proc tw {args} { incr ::w }
+proc q1 {} { set ::r 0; set ::w 0; set h {1 2}; trace add variable h read trd; trace add variable h write tw; lappend h 3; lappend h 4; list $::r $::w }
+proc q2 {} { set ::r 0; set ::w 0; set h {}; lappend h 1; lset h 0 x; trace add variable h read trd; trace add variable h write tw; for {set i 0} {$i < 3} {incr i} { lappend h $i; lset h $i y }; list $::r $::w $h }
+proc ap {hv v} { upvar 1 $hv h; lappend h $v }
+proc q3 {} { set ::r 0; set ::w 0; set h {}; trace add variable h read trd; trace add variable h write tw; ap h 1; ap h 2; list $::r $::w $h }
+proc q4 {} { set ::r 0; set ::w 0; set h {1}; trace add variable h {read write} tw; lappend h 2; set x $h; list $::w $x }
+proc q5 {} { set ::r 0; set h {1}; trace add variable h read trd; lappend h 2 3; lappend h; list $::r $h }
+q4} {2 {1 2}}
+test {lappend in a proc runs the read traces of tclsh/5} {proc trd {args} { incr ::r }
+proc tw {args} { incr ::w }
+proc q1 {} { set ::r 0; set ::w 0; set h {1 2}; trace add variable h read trd; trace add variable h write tw; lappend h 3; lappend h 4; list $::r $::w }
+proc q2 {} { set ::r 0; set ::w 0; set h {}; lappend h 1; lset h 0 x; trace add variable h read trd; trace add variable h write tw; for {set i 0} {$i < 3} {incr i} { lappend h $i; lset h $i y }; list $::r $::w $h }
+proc ap {hv v} { upvar 1 $hv h; lappend h $v }
+proc q3 {} { set ::r 0; set ::w 0; set h {}; trace add variable h read trd; trace add variable h write tw; ap h 1; ap h 2; list $::r $::w $h }
+proc q4 {} { set ::r 0; set ::w 0; set h {1}; trace add variable h {read write} tw; lappend h 2; set x $h; list $::w $x }
+proc q5 {} { set ::r 0; set h {1}; trace add variable h read trd; lappend h 2 3; lappend h; list $::r $h }
+q5} {2 {1 2 3}}
+test {lappend in a proc runs the read traces of tclsh/6} {proc trd {args} { incr ::r }; set ::r 0; set g {1}; trace add variable g read trd; lappend g 2; list $::r $g} {1 {1 2}}

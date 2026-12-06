@@ -181,10 +181,25 @@ pub fn cmdLlength(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return .{ .int = @intCast((try it.list(argv[1])).len) };
 }
 
-pub fn cmdLappend(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+pub fn cmdLappend(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
+    // In a proc, Tcl compiles `lappend name value` with a literal name,
+    // and the compiled form reads the variable with no read trace. The
+    // inline form of ztcl goes to this command when the variable has a
+    // trace.
+    if (site) |s| if (argv.len == 3 and s.words.len == 3 and s.words[1].kind == .lit and cmds.inProc(it)) return lappendWith(it, argv, true);
+    return lappendWith(it, argv, false);
+}
+
+/// `lappend` with no read trace on the variable: the compiled form in a
+/// proc, as Tcl reads the variable there. The write traces run.
+pub fn lappendQuiet(it: *Interp, argv: []const Value) Error!Value {
+    return lappendWith(it, argv, true);
+}
+
+fn lappendWith(it: *Interp, argv: []const Value, comptime quiet: bool) Error!Value {
     if (argv.len < 2) return it.wrongArgs("lappend varName ?value ...?");
     const name = try it.str(argv[1]);
-    const old = try it.getVarOpt(name);
+    const old = if (quiet) try it.getVarQuiet(name) else try it.getVarOpt(name);
     if (argv.len == 2) {
         // With no values, as in Tcl: the value stays as it is, after a
         // check that it is a list. A missing variable is set to "".
