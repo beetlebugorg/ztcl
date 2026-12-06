@@ -1,5 +1,5 @@
 # The commands of the tcllib test harness (devtools/testutilities.tcl)
-# for tools/tcllib-tests.sh. Each package comes from the built-in modules
+# for tools/tcllib-tests.tcl. Each package comes from the built-in modules
 # of ztcl, so a test file runs against the native code.
 # SPDX-License-Identifier: BSD-2-Clause
 

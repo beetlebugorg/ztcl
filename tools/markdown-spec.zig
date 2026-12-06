@@ -10,7 +10,7 @@
 //! an extension, with GFM on. It prints each failure and a count, and
 //! exits with 1 when an example fails. The events of each example must
 //! also pass `markdown.checkEvents`. The spec files are not in the
-//! repository: tools/markdown-spec.sh fetches them.
+//! repository: tools/markdown-spec.tcl fetches them.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 

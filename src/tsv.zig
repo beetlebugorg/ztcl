@@ -355,7 +355,7 @@ fn opMove(it: *Interp, x: Args) Error!Value {
     return Value.empty;
 }
 
-/// The word of the planted race of `-Dtsan-plant=true`. `tools/tsan.sh`
+/// The word of the planted race of `-Dtsan-plant=true`. `tools/tsan.tcl`
 /// checks that ThreadSanitizer reports it.
 var plant_word: usize = 0;
 

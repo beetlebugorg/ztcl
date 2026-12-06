@@ -19,8 +19,8 @@
    CAP zig build test -Djit=false
    CAP tools/suite.sh                       # pass 19877, no file lower
    CAP tools/suite.sh -j
-   CAP tools/jit-diff.sh
-   CAP tools/thread-tests.sh
+   CAP tools/jit-diff.tcl
+   CAP tools/thread-tests.tcl
    CAP python3 -I tools/gc-fuzz.py -r zig-out/bin/ztcl
    CAP zig build json-fuzz
    CAP zig build wasm && node tools/wasm-smoke.mjs zig-out/lib/ztcl.wasm

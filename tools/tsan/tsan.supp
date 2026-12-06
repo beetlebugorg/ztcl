@@ -1,4 +1,4 @@
-# Suppressions of ThreadSanitizer for the thread tests. tools/tsan.sh
+# Suppressions of ThreadSanitizer for the thread tests. tools/tsan.tcl
 # uses this file.
 #
 # The stop flag of a thread: stopWorker stores zero in mem_limit of the

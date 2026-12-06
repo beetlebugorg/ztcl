@@ -19,7 +19,7 @@ Platform: shared.
 
 ```sh
 CAP zig-out/bin/ztcl tests/stdlib/system.test
-CAP tools/tcllib-tests.sh cmdline fileutil
+CAP tools/tcllib-tests.tcl cmdline fileutil
 CAP zig build dns-fuzz -- --seconds 600
 ```
 
