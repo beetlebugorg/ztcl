@@ -98,9 +98,9 @@ On 2026-11-26 the user chose both paths, with the complete stubs API of Tcl 8.6 
 
 ### The areas
 
-`tools/cext/stubs.py` reads the slots from the Tcl 8.6 headers and gives each public slot one area by its name. The use of a corpus of packages gives the order of the areas. The memory and package slots go first, because `Tcl_InitStubs` and each package need them.
+`tools/cext/stubs.tcl` reads the slots from the Tcl 8.6 headers and gives each public slot one area by its name. The use of a corpus of packages gives the order of the areas. The memory and package slots go first, because `Tcl_InitStubs` and each package need them.
 
-`tools/cext/corpus.py` reads the output of the C preprocessor with `USE_TCL_STUBS` for each C file of a package. Each call of the C API is then a field of a stubs table, so the scan counts the slots that each package names. A slot in a branch that does not run counts too. So the counts are an upper bound of the slots that a package calls. These are the packages of the corpus, from `tools/cext/corpus.tcl`:
+`tools/cext/corpus-count.tcl` reads the output of the C preprocessor with `USE_TCL_STUBS` for each C file of a package. Each call of the C API is then a field of a stubs table, so the scan counts the slots that each package names. A slot in a branch that does not run counts too. So the counts are an upper bound of the slots that a package calls. These are the packages of the corpus, from `tools/cext/corpus.tcl`:
 
 | Package | C files read | Public and internal slots |
 |---|---:|---:|
@@ -138,7 +138,7 @@ The preprocessor stops at a file that needs a header of its configure step, so t
 
 ### Coverage of the complete table
 
-`tools/cext/coverage.py` writes this table from the group files of `src/cext/stubs.zig` (native) and `src/cext/wasm_stubs.zig` (WebAssembly). A slot is done in a path when a group of the path has its function. The internal and platform tables follow the public table.
+`tools/cext/coverage.tcl` writes this table from the group files of `src/cext/stubs.zig` (native) and `src/cext/wasm_stubs.zig` (WebAssembly). A slot is done in a path when a group of the path has its function. The internal and platform tables follow the public table.
 
 <!-- coverage -->
 | Area | Slots | Native | WebAssembly | Missing in native |

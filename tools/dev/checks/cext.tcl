@@ -13,7 +13,7 @@ check cext cext -needs tclsh8.6 {
     set d [file join [env DEV_RUN] cext]
     zig build install test-cext-native -Dcext=true -p $d
     sh -cases TCLSH=tclsh8.6 [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/cext/check.tcl $d/bin/ztcl
-    set out [sh python3 -I tools/cext/coverage.py --check]
+    set out [ztcl tools/cext/coverage.tcl --check]
     if {[regexp {native (\d+) of (\d+), WebAssembly (\d+)} $out - n all w]} {
         metric native $n "" -better high
         metric wasm $w "" -better high

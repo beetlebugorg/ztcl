@@ -1,6 +1,6 @@
 //! The slots of the four stubs tables of Tcl 8.6, from the Unix headers,
 //! and the two platform tables of Windows (`plat_win`, `int_plat_win`).
-//! `tools/cext/stubs.py` writes this file. A null slot is reserved.
+//! `tools/cext/stubs.tcl` writes this file. A null slot is reserved.
 //! Each public slot has the area of its group of the build-out.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
