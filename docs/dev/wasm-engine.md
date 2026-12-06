@@ -78,7 +78,7 @@ WASI 0.2 and 0.3 (the component model) come after the JIT tier. The canonical AB
 | 2. Interpreter | Done: the instructions of 2.0 with no SIMD. The spec suite of 2.0 (tag `wg-2.0` of WebAssembly/spec): 27,412 commands pass, 0 fail; 585 text-format commands are skipped. |
 | 3. Tcl API and the module page | Done: `ztcl::wasm`, `docs/modules/wasm.md`. |
 | 4. WASI preview 1 | Done: programs of C (`zig cc`), Zig, and TinyGo run with the same output as wasmtime. Rust: no `wasm32-wasip1` target in the local toolchain. |
-| 5. C packages | Done: `ztcl::wasm package FILE ?prefix?` (`src/wasmrt/cext.zig`). The 12 test packages of `tests/cext` that `tools/cext/wasm-check.sh` runs give the output of tclsh (`tools/cext/engine-check.sh`). The SQLite package of the spike loads and runs: 20,000 inserts in one transaction took 2,397 ms with the interpreter. Next: `load FILE.wasm` in the `package` capability calls the same code. |
+| 5. C packages | Done: `ztcl::wasm package FILE ?prefix?` (`src/wasmrt/cext.zig`). The 12 test packages of `tests/cext` that `tools/cext/wasm-check.tcl` runs give the output of tclsh (`tools/cext/engine-check.tcl`). The SQLite package of the spike loads and runs: 20,000 inserts in one transaction took 2,397 ms with the interpreter. Next: `load FILE.wasm` in the `package` capability calls the same code. |
 | 6. JIT tier | The baseline JIT on x86-64 Linux and Windows and on arm64 macOS and Linux, on by default. Next: the floats inline on arm64, register caching, guard pages, SIMD. |
 | 7. Component model, WASI 0.3 | Later. |
 

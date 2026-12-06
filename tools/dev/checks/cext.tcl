@@ -12,7 +12,7 @@ namespace eval dev::check {
 check cext cext -needs tclsh8.6 {
     set d [file join [env DEV_RUN] cext]
     zig build install test-cext-native -Dcext=true -p $d
-    sh -cases TCLSH=tclsh8.6 tools/cext/check.sh $d/bin/ztcl
+    sh -cases TCLSH=tclsh8.6 [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/cext/check.tcl $d/bin/ztcl
     set out [sh python3 -I tools/cext/coverage.py --check]
     if {[regexp {native (\d+) of (\d+), WebAssembly (\d+)} $out - n all w]} {
         metric native $n "" -better high
@@ -69,13 +69,13 @@ check wasm-spec cext -needs wasm-tools {
 # The C engine of the stubs: the C packages run in the engine of ztcl.
 check cext-engine cext -needs tclsh8.6 {
     zig build cext-stubs
-    sh -cases TCLSH=tclsh8.6 tools/cext/engine-check.sh
+    sh -cases TCLSH=tclsh8.6 [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/cext/engine-check.tcl
 }
 
 # The C packages in wasm, in the host library.
 check cext-wasm cext -needs tclsh8.6 {
     zig build cext-stubs wasm-host -Dcext-wasm=true
-    sh -cases TCLSH=tclsh8.6 tools/cext/wasm-check.sh
+    sh -cases TCLSH=tclsh8.6 [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/cext/wasm-check.tcl
 }
 
 }

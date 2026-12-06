@@ -659,7 +659,7 @@ jobs:
           ulimit -v 6000000
           zig build install test-cext-native -Dcext=true
       - name: Compare the test packages with tclsh
-        run: TCLSH=tclsh8.6 tools/cext/check.sh zig-out/bin/ztcl
+        run: TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/check.tcl zig-out/bin/ztcl
       - name: Check the coverage table
         run: python3 -I tools/cext/coverage.py --check
       - name: Build libztcl and compare embedders with libtcl8.6
@@ -695,11 +695,11 @@ jobs:
       - name: Build and test with -Dcext
         run: zig build install test-cext-native -Dcext=true
       - name: Compare the test packages with tclsh
-        run: TCLSH=tclsh8.6 tools/cext/check.sh zig-out/bin/ztcl
+        run: TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/check.tcl zig-out/bin/ztcl
       - name: Compare the packages of the WebAssembly path with tclsh
         run: |
           zig build cext-stubs
-          TCLSH=tclsh8.6 tools/cext/engine-check.sh
+          TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/engine-check.tcl
 
   # C packages in WebAssembly: the test packages of tests/cext built for
   # wasm32-wasi and run on ztcl-host.wasm in Node.js, each one compared
@@ -732,7 +732,7 @@ jobs:
       - name: Build the stub library and ztcl-host.wasm
         run: zig build cext-stubs wasm-host -Dcext-wasm=true
       - name: Compare the test packages with tclsh
-        run: TCLSH=tclsh8.6 tools/cext/wasm-check.sh
+        run: TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/wasm-check.tcl
 
   # ztcl build: each runtime of `zig build runtimes`, and a binary for
   # each target with a payload. Linux builds each other target and runs
@@ -1296,7 +1296,7 @@ jobs:
           sudo ldconfig
           echo 'puts [info patchlevel]' | tclsh8.6 | grep -x 8.6.16
       - name: C packages in WebAssembly through the engine
-        run: zig build cext-stubs && TCLSH=tclsh8.6 tools/cext/engine-check.sh
+        run: zig build cext-stubs && TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/engine-check.tcl
 
   # The scheduled run: all 152 files with the suite runner, without and
   # with the JIT. tools/suite-check.tcl fails the job when the pass count
