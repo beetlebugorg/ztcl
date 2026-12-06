@@ -10,6 +10,8 @@ Zig 0.16.0, `lib/std`: `std.json`, `std.http`, `std.crypto` (the TLS client, `Ce
 
 **How ztcl uses it:** ztcl calls these parts as its one dependency. The sizes and the gaps in the design come from the source of 0.16.0 and from small programs that reference each part.
 
+The test runner of the unit tests (`tools/test_runner.zig`) follows the default test runner of Zig 0.17 (`lib/compiler/test_runner.zig`): the messages of `std.zig.Server`, a new testing allocator for each test, and the count of leaks. It adds the split of the tests into shards. [licenses/zig-MIT.txt](../../licenses/zig-MIT.txt) has the notice.
+
 ## The aio loop
 
 - The io_uring manual pages of liburing (`io_uring_setup(2)`, `io_uring_enter(2)`), the epoll pages of the Linux man-pages project, and the `kqueue(2)` page of macOS. Read as documentation only.

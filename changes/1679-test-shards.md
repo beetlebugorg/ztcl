@@ -1,0 +1,1 @@
+- **`zig build test` runs the unit tests in shards at the same time** (#1679). The tests of the interpreter run in one process for each core but one (at most 8), so the run takes under a minute in place of about 3.5 minutes. `-Dtest-shards=N` sets the count. The tests of OpenPGP and of verity have their own test binaries, so a change of the interpreter does not run them again.
