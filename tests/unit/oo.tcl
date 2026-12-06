@@ -69,3 +69,15 @@ lappend r [$o]
 C destroy
 lappend r [llength [info commands named]] [llength [info commands $c]] [llength $log]
 set r} {hi 1 1 0 0 0 0 hi 0 0 0 0 0 0 0 0 0 0 2 1 hi 7 proc 0 0 10}
+test {oo/244 forward wrong args names the object and method} {oo::class create F244 {forward test my handler; method handler {a b c} {}}; F244 create ::f244; catch {f244 test} m; F244 destroy; set m} {wrong # args: should be "f244 test a b c"}
+test {oo/244 unknown method of a class is public} {oo::class create U244 {method dummy {} {}; method unknown args {next {*}$args}}; catch {[U244 new] foo} m; U244 destroy; set m} {unknown method "foo": must be destroy, dummy or unknown}
+test {oo/244 rename gives the object its name} {oo::class create R244; rename R244 S244; set r [info object class [S244 new]]; S244 destroy; set r} ::S244
+test {oo/244 define with words starts the trace there} {list [catch {oo::define oo::object error foo} m] $m $::errorInfo} {1 foo {foo
+    while executing
+"oo::define oo::object error foo"}}
+test {oo/244 info commands in a namespace gives plain names} {namespace eval q244 {proc lce {} {}; info commands lce}} lce
+test {oo/244 copy into a namespace keeps the name} {oo::class create C244; set r [list [oo::copy C244 D244 ::dns244] [info object namespace D244]]; C244 destroy; D244 destroy; set r} {::D244 ::dns244}
+test {oo/244 a mixin class takes its users with it} {oo::class create M244; oo::class create N244 {mixin M244}; N244 create i244; M244 destroy; list [info object isa object i244] [info object isa object N244]} {0 0}
+test {oo/244 my variable of an element} {oo::class create V244 {method bar {} {my variable a(b)}}; catch {[V244 new] bar} m; V244 destroy; set m} {can't define "a(b)": name refers to an element in an array}
+test {oo/244 self in eval} {oo::class create E244 {export eval}; E244 create ::e244; set r [e244 eval self]; E244 destroy; set r} ::e244
+test {oo/244 varname makes the variable} {oo::class create W244 {export varname}; set o [W244 new]; set v [$o varname foo]; set r [list [expr {[namespace which -variable $v] eq $v}] [info exists $v]]; W244 destroy; set r} {1 0}

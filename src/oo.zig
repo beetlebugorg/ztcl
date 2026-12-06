@@ -122,6 +122,8 @@ const Call = struct {
     name: []const u8,
     /// The level of the proc frame of the method.
     level: u32 = 0,
+    /// The call runs the script of `eval`: `self` and `next` see it.
+    eval_frame: bool = false,
     kind: enum { method, ctor, dtor } = .method,
     /// The record of the caller, for `self caller`.
     from: ?*Call = null,
@@ -394,11 +396,19 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
             try destroy(it, st, x, true);
         }
         for (c.supers.items) |s| if (s.cls) |sc| drop(&sc.subs, o);
-        // The objects that mix the class in lose it.
+        // The classes and the objects that mix the class in end too, as
+        // ReleaseClassContents of Tcl.
         var k: usize = 0;
         while (k < st.all.items.len) {
             const x = st.all.items[k];
-            if (x.cls) |xc| drop(&xc.mixins, o);
+            if (x.cls) |xc| if (has(xc.mixins.items, o)) {
+                drop(&xc.mixins, o);
+                if (!x.dead and !x.in_dtor and x != st.object_class and x != st.class_class) {
+                    try destroy(it, st, x, true);
+                    k = 0;
+                    continue;
+                }
+            };
             if (has(x.mixins.items, o) and !x.dead and !x.in_dtor) {
                 drop(&x.mixins, o);
                 try destroy(it, st, x, true);
@@ -473,6 +483,14 @@ pub fn namespaceGone(it: *Interp, space: []const u8, prefix: []const u8) Error!v
 }
 
 /// Called when a command of an object goes away through `rename`.
+/// A rename of the command of an object gives the object its new name,
+/// as in Tcl: `info object class`, `self`, and the traces name it.
+pub fn commandRenamed(c: *interp.Command, key: []const u8) void {
+    if (c.impl != .native or c.impl.native != objCmd) return;
+    const o: *Object = @ptrCast(@alignCast(c.ctx.?));
+    o.name = key;
+}
+
 pub fn commandGone(it: *Interp, c: *interp.Command) void {
     if (c.impl != .native or c.impl.native != objCmd) return;
     const st: *State = @ptrCast(@alignCast(it.oo orelse return));
@@ -567,15 +585,30 @@ fn exportedClass(c: *Object, name: []const u8, depth: u32) ?bool {
     const cls = c.cls orelse return null;
     if (depth > 64) return null;
     for (cls.mixins.items) |m| if (exportedClass(m, name, depth + 1)) |b| return b;
-    if (cls.methods.get(name)) |m| if (m.exported) |b| return b;
+    if (cls.methods.get(name)) |m| {
+        if (m.exported) |b| return b;
+        // A method has its own flag, as in Tcl: a name with a lower-case
+        // first letter is public, also over a private method of a
+        // superclass, such as `unknown` of oo::object.
+        if (m.kind != .none) return byName(name);
+    }
     for (cls.supers.items) |s| if (exportedClass(s, name, depth + 1)) |b| return b;
     return null;
 }
 
 fn isPublic(o: *Object, name: []const u8) bool {
-    if (o.methods.get(name)) |m| if (m.exported) |b| return b;
+    if (o.methods.get(name)) |m| {
+        if (m.exported) |b| return b;
+        if (m.kind != .none) return byName(name);
+    }
     for (o.mixins.items) |m| if (exportedClass(m, name, 0)) |b| return b;
     if (exportedClass(o.class, name, 0)) |b| return b;
+    return byName(name);
+}
+
+/// The default of a new method: public when its name starts with a
+/// lower-case letter.
+fn byName(name: []const u8) bool {
     return name.len > 0 and std.ascii.isLower(name[0]);
 }
 
@@ -707,7 +740,10 @@ fn run(it: *Interp, st: *State, call: *Call) Error!Value {
             const saved = it.ns;
             it.setNs(call.obj.ns);
             defer it.setNs(saved);
-            return it.callWords(words);
+            return it.callWords(words) catch |e| {
+                if (e == error.TclError) try forwardWrongArgs(it, call, m.forward);
+                return e;
+            };
         },
         .proc => {
             const p = try procOf(it, st, m);
@@ -733,6 +769,36 @@ fn run(it: *Interp, st: *State, call: *Call) Error!Value {
                 return e;
             };
         },
+    }
+}
+
+/// A usage error of the target of a forward names the object and the
+/// method in place of the words of the forward, as the ensemble rewrite of
+/// Tcl (TclInitRewriteEnsemble): `forward test my handler` with `handler
+/// {a b c}` gives `wrong # args: should be "foo test a b c"`. As in Tcl,
+/// the words are counted, and only the first is compared.
+fn forwardWrongArgs(it: *Interp, call: *const Call, prefix: []const Value) Error!void {
+    if (prefix.len == 0) return;
+    const code = it.str(it.error_code) catch return;
+    if (!std.mem.eql(u8, code, "TCL WRONGARGS")) return;
+    const head = "wrong # args: should be \"";
+    const msg = it.str(it.result) catch return;
+    if (!std.mem.startsWith(u8, msg, head) or msg.len < head.len + 1 or msg[msg.len - 1] != '"') return;
+    const shown = it.list(.{ .str = msg[head.len .. msg.len - 1] }) catch return;
+    if (shown.len < prefix.len) return;
+    if (!ns_mod.sameCommand(try it.str(shown[0]), try it.str(prefix[0]))) return;
+    const a = it.alloc();
+    var out: std.ArrayList(u8) = .empty;
+    try out.appendSlice(a, head);
+    for (call.argv[0..call.skip], 0..) |w, i| try ns_mod.addWord(a, &out, try it.str(w), i == 0);
+    for (shown[prefix.len..]) |w| try ns_mod.addWord(a, &out, try it.str(w), false);
+    try out.append(a, '"');
+    it.result = .{ .str = out.items };
+    if (std.mem.startsWith(u8, it.error_info.items, msg)) {
+        var info: std.ArrayList(u8) = .empty;
+        try info.appendSlice(a, out.items);
+        try info.appendSlice(a, it.error_info.items[msg.len..]);
+        it.error_info = info;
     }
 }
 
@@ -847,7 +913,8 @@ fn current(it: *Interp, st: *State) ?*Call {
     while (i > 0) {
         i -= 1;
         const c = st.stack.items[i];
-        if (c.level == it.frame.level and c.chain[c.at].m.kind == .proc) return c;
+        // The script of `eval` runs in a frame of its method.
+        if (c.level == it.frame.level and (c.eval_frame or c.chain[c.at].m.kind == .proc)) return c;
         if (c.level != 0 and c.level < it.frame.level) return null;
     }
     return null;
@@ -1030,6 +1097,11 @@ fn mEval(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
     words[1] = .{ .str = "eval" };
     words[2] = .{ .str = try std.fmt.allocPrint(a, "::{s}", .{call.obj.ns}) };
     @memcpy(words[3..], args);
+    // The script runs in a frame of the method, as in Tcl: `self` works
+    // there.
+    call.level = it.frame.level + 1;
+    call.eval_frame = true;
+    defer call.eval_frame = false;
     return it.callWords(words) catch |e| {
         if (e == error.TclError and it.in_error) retitle(it, "in \"{s} eval\" script", .{try it.str(call.argv[0])});
         return e;
@@ -1066,6 +1138,8 @@ fn mVariable(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Val
     for (args) |v| {
         const name = try it.str(v);
         if (std.mem.indexOf(u8, name, "::") != null) return it.failCode("TCL LOOKUP UNKNOWN_VAR", "variable name \"{s}\" illegal: must not contain namespace separator", .{name});
+        // The local name is an element: the error of TclPtrMakeUpvar.
+        if (name.len > 0 and name[name.len - 1] == ')' and std.mem.indexOfScalar(u8, name, '(') != null) return it.failCode("TCL UPVAR LOCAL_ELEMENT", "can't define \"{s}\": name refers to an element in an array", .{name});
         const target = try it.globalVar(try std.fmt.allocPrint(a, "{s}::{s}", .{ call.obj.ns, name }));
         try it.linkVar(name, target);
     }
@@ -1074,7 +1148,12 @@ fn mVariable(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Val
 
 fn mVarname(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
     if (args.len != 1) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} varname varName\"", .{try it.str(call.argv[0])});
-    return .{ .str = try std.fmt.allocPrint(it.alloc(), "::{s}::{s}", .{ call.obj.ns, try it.str(args[0]) }) };
+    const name = try std.fmt.allocPrint(it.alloc(), "{s}::{s}", .{ call.obj.ns, try it.str(args[0]) });
+    // The variable exists from here on, with no value, as in Tcl:
+    // `namespace which -variable` finds it.
+    const cell = try it.globalVar(name);
+    if (cell.v == .undef and std.mem.indexOfScalar(u8, name, '(') == null) try it.declared.put(it.alloc(), name, {});
+    return .{ .str = try std.fmt.allocPrint(it.alloc(), "::{s}", .{name}) };
 }
 
 /// `<cloned> source`: copies the variables and the procs of the
@@ -1198,6 +1277,14 @@ fn retitle(it: *Interp, comptime fmt: []const u8, args: anytype) void {
     it.error_info = out;
 }
 
+/// The full name of an object for a line of a trace: at most 30
+/// characters and `...`, as ELLIPSIFY of Tcl (OBJNAME_LENGTH_IN_ERRORINFO_LIMIT).
+fn shortName(it: *Interp, o: *const Object) Error![]const u8 {
+    const name = try full(it, o);
+    if (name.len <= 30) return name;
+    return std.fmt.allocPrint(it.alloc(), "{s}...", .{name[0..30]});
+}
+
 fn defineScript(it: *Interp, st: *State, o: *Object, on_object: bool, script: Value) Error!Value {
     const a = it.alloc();
     const from = if (std.mem.startsWith(u8, it.ns, "oo::define") or std.mem.startsWith(u8, it.ns, "oo::objdefine") or std.mem.startsWith(u8, it.ns, "oo::Obj")) ns_mod.qualifiers(o.name) else it.ns;
@@ -1206,7 +1293,7 @@ fn defineScript(it: *Interp, st: *State, o: *Object, on_object: bool, script: Va
     const space: []const u8 = if (on_object) "::oo::objdefine" else "::oo::define";
     const words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = space }, script });
     return it.callWords(words) catch |e| {
-        if (e == error.TclError and it.in_error) retitle(it, "in definition script for {s} \"{s}\"", .{ if (on_object) "object" else "class", try full(it, o) });
+        if (e == error.TclError and it.in_error) retitle(it, "in definition script for {s} \"{s}\"", .{ if (on_object) "object" else "class", try shortName(it, o) });
         return e;
     };
 }
@@ -1235,7 +1322,15 @@ fn cmdDefine(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (!known) {
         const a = it.alloc();
         const run_words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = if (on_object) "::oo::objdefine" else "::oo::define" }, try value.newList(a, argv[2..]) });
-        return it.callWords(run_words);
+        // As in Tcl, the trace starts at this call: the command runs
+        // as a word of oo::define, with no script of its own.
+        return it.callWords(run_words) catch |e| {
+            if (e == error.TclError) {
+                it.in_error = false;
+                it.error_info = .empty;
+            }
+            return e;
+        };
     }
     // The usage text of an error starts with the words of this call.
     const words = try it.alloc().dupe(Value, argv[2..]);
@@ -1249,6 +1344,8 @@ fn defineCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const word = try it.str(argv[0]);
     const on_object = st.defs.items[st.defs.items.len - 1].on_object;
     if (std.mem.indexOf(u8, word, if (on_object) "oo::define::" else "oo::objdefine::") != null) return it.failCode("TCL OO MONKEY_BUSINESS", "attempt to misuse API", .{});
+    // The object of the definition can end inside its script (TclOOGetDefineCmdContext).
+    if (st.defs.items[st.defs.items.len - 1].obj.dead) return it.failCode("TCL OO MONKEY_BUSINESS", "this command cannot be called when the object has been deleted", .{});
     return defineOne(it, st, tail(word), argv);
 }
 
@@ -1458,7 +1555,10 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         defer _ = st.defs.pop();
         if (args.len == 1) {
             const words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = "::oo::objdefine" }, args[0] });
-            return it.callWords(words);
+            return it.callWords(words) catch |e| {
+                if (e == error.TclError and it.in_error) retitle(it, "in definition script for class object \"{s}\"", .{try shortName(it, o)});
+                return e;
+            };
         }
         return defineOne(it, st, try it.str(args[0]), args);
     }
@@ -1501,7 +1601,7 @@ fn cmdCopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const src = try need(it, argv[1]);
     if (src == st.object_class or src == st.class_class) return it.failCode("TCL OO BAD_COPY", "may not clone the class of {s}", .{if (src == st.class_class) "classes" else "objects"});
     var name: ?[]const u8 = null;
-    if (argv.len == 3 and (try it.str(argv[2])).len > 0) name = try it.str(argv[2]);
+    if (argv.len >= 3 and (try it.str(argv[2])).len > 0) name = try it.str(argv[2]);
     var space: ?[]const u8 = null;
     if (argv.len == 4 and (try it.str(argv[3])).len > 0) {
         space = try it.str(argv[3]);
