@@ -1,0 +1,1 @@
+- **Docs site fonts:** the kit loads one woff2 file for each Inter and IBM Plex Mono weight. The site style sheet no longer declares fonts, so each font file loads once and no TTF loads. The preload links point to `assets/kit/fonts/`. A page saves about 760 KB of fonts.
