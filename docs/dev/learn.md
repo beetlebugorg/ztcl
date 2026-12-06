@@ -102,7 +102,7 @@ The issue "Command reference" is a separate job, with its own design. A lesson l
 
 ## Order of the work
 
-1. The shell does not move the page (done on a branch): a shell out of view docks in the window, and a "Keep in view" button docks it. `tools/site-helper.mjs` checks that `scrollY` stays the same after "Put in the shell".
+1. The shell does not move the page (done on a branch): a shell out of view docks in the window, and a "Keep in view" button docks it. `tools/site-helper.tcl` checks that `scrollY` stays the same after "Put in the shell".
 2. This design, for review.
 3. Lessons 1 to 4 ("Read Tcl in 15 minutes") and the course shell. "Start here" on the landing page.
 4. Lessons 5 to 15, then "Write a package".

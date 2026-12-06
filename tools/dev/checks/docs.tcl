@@ -122,7 +122,7 @@ check site site -needs markdown {
 # page.
 check docs-live site -uses site -needs chrome {
     set shots [tmp shots]
-    sh -cases DEV_SHOTS=$shots node tools/docs-live.mjs [shellQuote [file join [env DEV_RUN] site]] [shellQuote [chrome]]
+    sh -cases DEV_SHOTS=$shots [shellQuote [runner]] --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs-live.tcl [shellQuote [file join [env DEV_RUN] site]] [shellQuote [chrome]]
 }
 
 }

@@ -159,7 +159,7 @@ tools/
     report.tcl       ./dev report: the pictures and the summary of a run.
     panel/           The panel (ztk): main.tcl, model.tcl, side.tcl (the
                      detail pane), chart.tcl, report.tcl, and app.css.
-    shot.mjs         The pictures of the browser tests (DEV_SHOTS).
+    shot.tcl         The pictures of the browser tests (DEV_SHOTS).
 ```
 
 ## The rules for each file

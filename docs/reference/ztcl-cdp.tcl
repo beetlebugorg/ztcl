@@ -28,7 +28,7 @@ command ztcl::cdp {
             switch -- $method {
                 Target.createTarget {reply $tok $id {{"targetId":"T1"}}}
                 Target.attachToTarget {reply $tok $id {{"sessionId":"S1"}}}
-                Page.enable - Runtime.enable {reply $tok $id {{}} $session}
+                Page.enable - Runtime.enable - Input.dispatchKeyEvent - Input.dispatchMouseEvent - Emulation.setDeviceMetricsOverride {reply $tok $id {{}} $session}
                 Page.navigate {
                     reply $tok $id {{"frameId":"F1"}} $session
                     event $tok Runtime.consoleAPICalled {{"type":"log"}} $session
@@ -80,7 +80,7 @@ command ztcl::cdp {
         ztcl::cdp eval $p {document.title}
     } {value of document.title}
     error {ztcl::cdp} {wrong # args: should be "ztcl::cdp subcommand ?arg ...?"} {TCL WRONGARGS}
-    error {ztcl::cdp bogus} {unknown or ambiguous subcommand "bogus": must be call, close, eval, events, launch, navigate, page, screenshot, or wait} {TCL LOOKUP SUBCOMMAND bogus}
+    error {ztcl::cdp bogus} {unknown or ambiguous subcommand "bogus": must be call, close, eval, events, key, launch, mouse, navigate, page, screenshot, sleep, viewport, wait, or waitfor} {TCL LOOKUP SUBCOMMAND bogus}
 
     subcommand launch {
         synopsis {ztcl::cdp launch ?-chrome PATH? ?-args LIST? ?-timeout MS?}
@@ -301,10 +301,10 @@ command ztcl::cdp {
     }
 
     subcommand screenshot {
-        synopsis {ztcl::cdp screenshot PAGE FILE}
+        synopsis {ztcl::cdp screenshot PAGE FILE ?-clip RECT?}
         summary {Writes a PNG of a page to a file.}
         description {
-            Sends `Page.captureScreenshot` with the format `png`, decodes the data, and writes the bytes to FILE. The command needs the capability `file`.
+            Sends `Page.captureScreenshot` with the format `png`, decodes the data, and writes the bytes to FILE. With `-clip`, the picture has only the rectangle RECT, a list of X, Y, WIDTH, and HEIGHT in CSS pixels of the page. The command needs the capability `file`.
         }
         returns {An empty string.}
         see {{ztcl::cdp call}}
@@ -324,7 +324,286 @@ command ztcl::cdp {
             file delete $f
             set n
         } 6
+        option -clip {
+            type list
+            value RECT
+            summary {The part of the page to write.}
+            description {A list of 4 numbers: X, Y, WIDTH, and HEIGHT in CSS pixels. Y counts from the top of the page, not of the window.}
+            example {
+                set p [ztcl::cdp page $b]
+                close [file tempfile f]
+                ztcl::cdp screenshot $p $f -clip {0 0 100 50}
+                set n [file size $f]
+                file delete $f
+                set n
+            } 6
+            error {ztcl::cdp screenshot nosuch x.png -clip {0 0 1 1}} {no browser or page "nosuch"} {ZTCL CDP TOKEN}
+        }
         error {ztcl::cdp screenshot nosuch x.png} {no browser or page "nosuch"} {ZTCL CDP TOKEN}
+        error {ztcl::cdp screenshot nosuch x.png -bogus} {bad option "-bogus": must be -clip with a list of 4 numbers} {ZTCL CDP OPTION}
+    }
+
+    subcommand key {
+        synopsis {ztcl::cdp key PAGE TYPE KEY ?-code CODE? ?-text TEXT? ?-modifiers N? ?-vk N?}
+        summary {Sends one key event to a page.}
+        description {
+            Sends `Input.dispatchKeyEvent`. A key press is two calls: `keyDown` with the TEXT of the key, and `keyUp`. TYPE `rawKeyDown` sends a key with no text, such as Alt and a letter, and `char` sends a character only. The default of `-vk`, the virtual key code, is 13 for `Enter`, 9 for `Tab`, 27 for `Escape`, and the code of the upper case letter for a KEY of one character.
+        }
+        returns {An empty string.}
+        see {{ztcl::cdp mouse} {ztcl::cdp call}}
+        argument PAGE {
+            type token
+            summary {The page.}
+        }
+        argument TYPE {
+            type choice
+            values {keyDown keyUp rawKeyDown char}
+            summary {The kind of event.}
+        }
+        argument KEY {
+            type string
+            summary {The `key` of the event: `Enter`, `Tab`, `a`.}
+        }
+        option -code {
+            type string
+            value CODE
+            summary {The `code` of the event, such as `KeyI`.}
+            description {The `code` field names the physical key, as `KeyI` for the key I. A page reads it as `event.code`.}
+            example {
+                set p [ztcl::cdp page $b]
+                ztcl::cdp key $p keyDown i -code KeyI
+            } {}
+            error {ztcl::cdp key nosuch keyDown a -code} {missing value for option "-code"} {ZTCL CDP OPTION}
+        }
+        option -text {
+            type string
+            value TEXT
+            summary {The text that the key types.}
+            description {The text that the key types into a focused field. A `keyDown` with no text does not type.}
+            example {
+                set p [ztcl::cdp page $b]
+                ztcl::cdp key $p keyDown a -text a
+            } {}
+            error {ztcl::cdp key nosuch keyDown a -text} {missing value for option "-text"} {ZTCL CDP OPTION}
+        }
+        option -modifiers {
+            type integer
+            value N
+            default 0
+            summary {The sum of 1 (Alt), 2 (Control), 4 (Meta), and 8 (Shift).}
+            description {The sum of the flags: 1 is Alt, 2 is Control, 4 is Meta, and 8 is Shift.}
+            example {
+                set p [ztcl::cdp page $b]
+                ztcl::cdp key $p rawKeyDown i -code KeyI -modifiers 1
+            } {}
+            error {ztcl::cdp key nosuch keyDown a -modifiers} {missing value for option "-modifiers"} {ZTCL CDP OPTION}
+        }
+        option -vk {
+            type integer
+            value N
+            summary {The virtual key code.}
+            description {The `windowsVirtualKeyCode` of the event. A key of one letter, `Enter`, `Tab`, and `Escape` have a default, so give `-vk` for other keys.}
+            example {
+                set p [ztcl::cdp page $b]
+                ztcl::cdp key $p keyDown F5 -vk 116
+            } {}
+            error {ztcl::cdp key nosuch keyDown a -vk} {missing value for option "-vk"} {ZTCL CDP OPTION}
+        }
+        example {
+            set p [ztcl::cdp page $b]
+            ztcl::cdp key $p keyDown Enter
+            ztcl::cdp key $p keyUp Enter
+        } {}
+        error {ztcl::cdp key nosuch keyDown a} {no browser or page "nosuch"} {ZTCL CDP TOKEN}
+        error {ztcl::cdp key nosuch bogus a} {bad type "bogus": must be keyDown, keyUp, rawKeyDown, or char} {ZTCL CDP OPTION}
+        error {ztcl::cdp key nosuch keyDown a -bogus 1} {bad option "-bogus": must be -code, -text, -modifiers, or -vk} {ZTCL CDP OPTION}
+    }
+
+    subcommand mouse {
+        synopsis {ztcl::cdp mouse PAGE TYPE X Y ?-button NAME? ?-buttons N? ?-clickcount N?}
+        summary {Sends one mouse event to a page.}
+        description {
+            Sends `Input.dispatchMouseEvent` at the point X, Y of the window, in CSS pixels. A click is `mousePressed` and `mouseReleased`. A drag is `mousePressed`, some `mouseMoved` with `-buttons 1`, and `mouseReleased`.
+        }
+        returns {An empty string.}
+        see {{ztcl::cdp key} {ztcl::cdp call}}
+        argument PAGE {
+            type token
+            summary {The page.}
+        }
+        argument TYPE {
+            type choice
+            values {mousePressed mouseReleased mouseMoved}
+            summary {The kind of event.}
+        }
+        argument X {
+            type number
+            summary {The distance from the left edge of the window.}
+        }
+        argument Y {
+            type number
+            summary {The distance from the top edge of the window.}
+        }
+        option -button {
+            type string
+            value NAME
+            default left
+            summary {The button of the event.}
+            description {The button that changes. The value `none` is for a move with no button down.}
+            example {
+                set p [ztcl::cdp page $b]
+                ztcl::cdp mouse $p mousePressed 5 5 -button right
+            } {}
+            error {ztcl::cdp mouse nosuch mouseMoved 1 1 -button} {missing value for option "-button"} {ZTCL CDP OPTION}
+        }
+        option -buttons {
+            type integer
+            value N
+            default 0
+            summary {The mask of the buttons that are down: 1 is left.}
+            description {The mask of the buttons that are down during the event. Give 1 for each move of a drag with the left button.}
+            example {
+                set p [ztcl::cdp page $b]
+                ztcl::cdp mouse $p mouseMoved 5 5 -buttons 1
+            } {}
+            error {ztcl::cdp mouse nosuch mouseMoved 1 1 -buttons} {missing value for option "-buttons"} {ZTCL CDP OPTION}
+        }
+        option -clickcount {
+            type integer
+            value N
+            default 1
+            summary {The count of clicks.}
+            description {The count of clicks in a row. A double click has 2 on its second press.}
+            example {
+                set p [ztcl::cdp page $b]
+                ztcl::cdp mouse $p mousePressed 5 5 -clickcount 2
+            } {}
+            error {ztcl::cdp mouse nosuch mouseMoved 1 1 -clickcount} {missing value for option "-clickcount"} {ZTCL CDP OPTION}
+        }
+        example {
+            set p [ztcl::cdp page $b]
+            ztcl::cdp mouse $p mousePressed 10 20
+            ztcl::cdp mouse $p mouseReleased 10 20
+        } {}
+        error {ztcl::cdp mouse nosuch mousePressed 1 1} {no browser or page "nosuch"} {ZTCL CDP TOKEN}
+        error {ztcl::cdp mouse nosuch bogus 1 1} {bad type "bogus": must be mousePressed, mouseReleased, or mouseMoved} {ZTCL CDP OPTION}
+        error {ztcl::cdp mouse nosuch mouseMoved 1 1 -bogus 1} {bad option "-bogus": must be -button, -buttons, or -clickcount} {ZTCL CDP OPTION}
+    }
+
+    subcommand viewport {
+        synopsis {ztcl::cdp viewport PAGE WIDTH HEIGHT ?-mobile BOOL? ?-scale N?}
+        summary {Sets the size of the window of a page.}
+        description {
+            Sends `Emulation.setDeviceMetricsOverride`. With `-mobile true`, the page gets the layout and the touch of a phone. `-scale` is the device pixel ratio.
+        }
+        returns {An empty string.}
+        see {{ztcl::cdp call}}
+        argument PAGE {
+            type token
+            summary {The page.}
+        }
+        argument WIDTH {
+            type integer
+            summary {The width in CSS pixels.}
+        }
+        argument HEIGHT {
+            type integer
+            summary {The height in CSS pixels.}
+        }
+        option -mobile {
+            type boolean
+            value BOOL
+            default false
+            summary {Emulate a phone.}
+            description {A true value gives the page the layout and the touch events of a phone.}
+            example {
+                set p [ztcl::cdp page $b]
+                ztcl::cdp viewport $p 390 800 -mobile true
+            } {}
+            error {ztcl::cdp viewport nosuch 1 1 -mobile} {missing value for option "-mobile"} {ZTCL CDP OPTION}
+        }
+        option -scale {
+            type number
+            value N
+            default 1
+            summary {The device pixel ratio.}
+            description {The ratio of device pixels to CSS pixels. A screenshot has the size of the window times this ratio.}
+            example {
+                set p [ztcl::cdp page $b]
+                ztcl::cdp viewport $p 400 300 -scale 2
+            } {}
+            error {ztcl::cdp viewport nosuch 1 1 -scale} {missing value for option "-scale"} {ZTCL CDP OPTION}
+        }
+        example {
+            set p [ztcl::cdp page $b]
+            ztcl::cdp viewport $p 390 800 -mobile true
+        } {}
+        error {ztcl::cdp viewport nosuch 1 1} {no browser or page "nosuch"} {ZTCL CDP TOKEN}
+        error {ztcl::cdp viewport nosuch 1 1 -bogus 1} {bad option "-bogus": must be -mobile or -scale} {ZTCL CDP OPTION}
+    }
+
+    subcommand sleep {
+        synopsis {ztcl::cdp sleep MS}
+        summary {Waits in the event loop.}
+        description {
+            Waits MS milliseconds with `vwait`, so that the events of the browser come in during the wait. `after MS` does not do this.
+        }
+        returns {An empty string.}
+        see {{ztcl::cdp waitfor}}
+        argument MS {
+            type integer
+            summary {The time in milliseconds.}
+        }
+        example {ztcl::cdp sleep 10} {}
+        error {ztcl::cdp sleep x} {bad argument "x": must be cancel, idle, info, or an integer} {TCL LOOKUP INDEX argument}
+    }
+
+    subcommand waitfor {
+        synopsis {ztcl::cdp waitfor PAGE EXPRESSION ?-timeout MS? ?-interval MS?}
+        summary {Waits until a JavaScript expression is true in a page.}
+        description {
+            Runs `eval` with EXPRESSION each INTERVAL until the value is not empty, `0`, `false`, `null`, or `undefined`. A JavaScript exception counts as false, so an expression can use an element that the page has not made yet.
+        }
+        returns {1 when the expression became true, 0 after the timeout.}
+        see {{ztcl::cdp eval} {ztcl::cdp sleep}}
+        argument PAGE {
+            type token
+            summary {The page.}
+        }
+        argument EXPRESSION {
+            type string
+            summary {JavaScript.}
+        }
+        option -timeout {
+            type integer
+            value MS
+            default 10000
+            summary {The time in milliseconds to wait.}
+            description {The time to wait in milliseconds. After it, `waitfor` gives 0.}
+            example {
+                set p [ztcl::cdp page $b]
+                ztcl::cdp waitfor $p {document.readyState} -timeout 500
+            } 1
+            error {ztcl::cdp waitfor nosuch x -timeout} {missing value for option "-timeout"} {ZTCL CDP OPTION}
+        }
+        option -interval {
+            type integer
+            value MS
+            default 50
+            summary {The time in milliseconds between two tries.}
+            description {The pause between two evaluations in milliseconds.}
+            example {
+                set p [ztcl::cdp page $b]
+                ztcl::cdp waitfor $p {document.readyState} -interval 10
+            } 1
+            error {ztcl::cdp waitfor nosuch x -interval} {missing value for option "-interval"} {ZTCL CDP OPTION}
+        }
+        example {
+            set p [ztcl::cdp page $b]
+            ztcl::cdp waitfor $p {document.readyState} -timeout 500
+        } 1
+        error {ztcl::cdp waitfor nosuch x} {no browser or page "nosuch"} {ZTCL CDP TOKEN}
+        error {ztcl::cdp waitfor nosuch x -bogus 1} {bad option "-bogus": must be -timeout or -interval} {ZTCL CDP OPTION}
     }
 
     subcommand close {
