@@ -964,7 +964,9 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 fn codeOf(it: *Interp, v: Value) Error!interp.ReturnCode {
     const s = try it.str(v);
     if (std.meta.stringToEnum(interp.ReturnCode, s)) |c| return c;
-    if (v.asInt()) |n| if (n >= 0 and n <= std.math.maxInt(u32)) return @fromBackingInt(@intCast(@as(u32, @intCast(n))));
+    // A code is a 32-bit int, as in Tcl, and reads as signed: -1 and
+    // 4294967295 are the same code.
+    if (v.asInt()) |n| if (n >= std.math.minInt(i32) and n <= std.math.maxInt(u32)) return @fromBackingInt(@as(u32, @truncate(@as(u64, @bitCast(n)))));
     return it.fail("bad completion code \"{s}\": must be ok, error, return, break, continue, or an integer", .{s});
 }
 
@@ -1144,7 +1146,7 @@ pub const Caught = struct {
         }
         var o: [14]Value = undefined;
         o[0] = .{ .str = "-code" };
-        o[1] = .{ .int = if (c.code == 2) @backingInt(c.ret_code) else c.code };
+        o[1] = .{ .int = if (c.code == 2) @as(i32, @bitCast(@backingInt(c.ret_code))) else c.code };
         o[2] = .{ .str = "-level" };
         o[3] = .{ .int = if (c.code == 2) c.ret_level else 0 };
         if (c.code != 1) return value.newList(it.alloc(), o[0..4]);
@@ -1172,7 +1174,7 @@ pub const Caught = struct {
         const a = it.alloc();
         var o: std.ArrayList(Value) = .empty;
         try o.appendSlice(a, c.ret_opts);
-        try o.appendSlice(a, &.{ .{ .str = "-code" }, .{ .int = @backingInt(c.ret_code) }, .{ .str = "-level" }, .{ .int = c.ret_level } });
+        try o.appendSlice(a, &.{ .{ .str = "-code" }, .{ .int = @as(i32, @bitCast(@backingInt(c.ret_code))) }, .{ .str = "-level" }, .{ .int = c.ret_level } });
         if (c.ret_code == .@"error") {
             if (!try hasKey(it, c.ret_opts, "-errorcode")) try o.appendSlice(a, &.{ .{ .str = "-errorcode" }, .{ .str = "NONE" } });
         }
@@ -1242,7 +1244,7 @@ pub const Caught = struct {
             3 => return error.TclBreak,
             4 => return error.TclContinue,
             else => {
-                it.custom_code = @intCast(c.code);
+                it.custom_code = @truncate(@as(u64, @bitCast(c.code)));
                 return error.TclCustom;
             },
         }
@@ -1275,7 +1277,7 @@ fn runCaughtBody(it: *Interp, script: Error!*interp.Script, argv: []const Value,
             error.TclReturn => 2,
             error.TclBreak => 3,
             error.TclContinue => 4,
-            error.TclCustom => it.custom_code,
+            error.TclCustom => it.customCode(),
         };
         // `break` and `continue` leave an empty result, and
         // `return -level 0 -code break VALUE` leaves VALUE.

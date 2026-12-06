@@ -1189,6 +1189,12 @@ pub const Interp = struct {
     active: u32 = 0,
     /// Deleted while it ran. The last call out of it frees it.
     doomed: bool = false,
+    /// The flag `-frame` of `interp debug`, which only goes on, as in
+    /// Tcl. ztcl keeps the frames of `info frame` with it off too.
+    debug_frame: bool = false,
+    /// The next top-level eval passes `break`, `continue`, and other
+    /// codes on in place of an error, for `interp eval`.
+    allow_exceptions: bool = false,
     hidden: std.StringHashMapUnmanaged(*Command) = .empty,
     /// The handler of `namespace unknown` for each namespace.
     ns_unknown: std.StringHashMapUnmanaged(Value) = .empty,
@@ -2415,6 +2421,12 @@ pub const Interp = struct {
     }
 
     /// Runs a script at the top level: a `return` ends it with a value.
+    /// The code of `error.TclCustom` as a script sees it: a signed
+    /// 32-bit int, as in Tcl.
+    pub fn customCode(it: *const Interp) i64 {
+        return @as(i32, @bitCast(it.custom_code));
+    }
+
     pub fn evalTop(it: *Interp, s: *Script) Error!Value {
         value.precision = it.precision;
         // A child of the other release can run inside this call, so the
@@ -2485,7 +2497,39 @@ pub const Interp = struct {
         return &root.counter;
     }
 
+    /// The top-level eval of `interp eval`, which passes codes on as with
+    /// `Tcl_AllowExceptions` in Tcl. It has its own frame, so the frame
+    /// of `evalTopInner` stays as it was.
+    noinline fn evalAllowing(it: *Interp, s: *Script) Error!Value {
+        it.allow_exceptions = false;
+        return it.evalScript(s) catch |e| switch (e) {
+            // A return at the top level gives its code, as with
+            // `Tcl_AllowExceptions` in Tcl. The top level takes one
+            // level off, and a return with levels left stays a
+            // return.
+            error.TclReturn => {
+                if (it.ret_level > 1) {
+                    it.ret_level -= 1;
+                    return error.TclReturn;
+                }
+                switch (it.ret_code) {
+                    .ok => return it.result,
+                    .@"error" => return error.TclError,
+                    .@"break" => return error.TclBreak,
+                    .@"continue" => return error.TclContinue,
+                    .@"return" => return error.TclReturn,
+                    else => {
+                        it.custom_code = @backingInt(it.ret_code);
+                        return error.TclCustom;
+                    },
+                }
+            },
+            else => e,
+        };
+    }
+
     fn evalTopInner(it: *Interp, s: *Script) Error!Value {
+        if (it.allow_exceptions) return it.evalAllowing(s);
         return it.evalScript(s) catch |e| switch (e) {
             error.TclReturn => {
                 if (it.ret_code == .ok) return it.result;
@@ -2494,7 +2538,7 @@ pub const Interp = struct {
                     return it.fail("invoked \"{s}\" outside of a loop", .{@tagName(it.ret_code)});
                 return it.fail("command returned bad code: {d}", .{@backingInt(it.ret_code)});
             },
-            error.TclCustom => it.fail("command returned bad code: {d}", .{it.custom_code}),
+            error.TclCustom => it.fail("command returned bad code: {d}", .{it.customCode()}),
             error.TclBreak => it.fail("invoked \"break\" outside of a loop", .{}),
             error.TclContinue => it.fail("invoked \"continue\" outside of a loop", .{}),
             else => e,
@@ -3871,6 +3915,7 @@ pub const Interp = struct {
         if (f.ns) |space| {
             // A frame of `namespace eval`: the variable of the namespace,
             // then, in Tcl 8.6, the global variable.
+            // The global namespace has the plain name.
             const full = try std.fmt.allocPrint(it.alloc(), "{s}::{s}", .{ space, name });
             var target = it.liveGlobal(keep, full);
             if (target == null and !it.tcl9()) target = it.liveGlobal(keep, name);
@@ -3878,7 +3923,8 @@ pub const Interp = struct {
             if (target == null) {
                 // The entry of the namespace variable, or a new one. The
                 // entry of an unset variable is used again.
-                const e = try it.globalEntry(full);
+                // A variable of the global namespace has the plain name.
+                const e = try it.globalEntry(if (space.len == 0) name else full);
                 target = if (keep) e.target() else e.settle();
             }
             const link = try it.newCell();

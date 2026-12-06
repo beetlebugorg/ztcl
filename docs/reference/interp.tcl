@@ -21,14 +21,14 @@ command interp {
     }
     returns {The result of the subcommand.}
     see {{interp create} {interp eval} {interp alias} safe::interpCreate thread}
-    difference {`interp share`, `interp transfer`, and `interp debug` are not in ztcl. The command limit of `interp limit` counts compute units in place of commands, so its counts differ from the counts of Tcl: see [Limits](limits/).}
+    difference {`interp share` and `interp transfer` are not in ztcl. The command limit of `interp limit` counts compute units in place of commands, so its counts differ from the counts of Tcl: see [Limits](limits/).}
     example {set c [interp create]; interp eval $c {expr {6 * 7}}} 42
     example {interp alias $c double {} apply {{x} {expr {$x * 2}}}; interp eval $c {double 4}} 8
     example {interp eval $c {set secret 1}; info exists secret} 0 -note {The variables of a child are its own.}
     example {interp children} interp0
     example {interp cr box} box -note {A unique prefix of a subcommand is the subcommand.}
-    error {interp bogus} {bad option "bogus": must be alias, aliases, cancel, children, create, delete, eval, exists, expose, hide, hidden, invokehidden, issafe, limit, marktrusted, recursionlimit, slaves, or target} {TCL LOOKUP INDEX option}
-    error {interp c} {bad option "c": must be alias, aliases, cancel, children, create, delete, eval, exists, expose, hide, hidden, invokehidden, issafe, limit, marktrusted, recursionlimit, slaves, or target} {TCL LOOKUP INDEX option} -note {The prefix c is the start of more than one subcommand.}
+    error {interp bogus} {bad option "bogus": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, slaves, or target} {TCL LOOKUP INDEX option bogus}
+    error {interp c} {ambiguous option "c": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, slaves, or target} {TCL LOOKUP INDEX option c} -note {The prefix c is the start of more than one subcommand.}
     error {interp} {wrong # args: should be "interp cmd ?arg ...?"} {TCL WRONGARGS}
 
     subcommand create {
@@ -390,7 +390,7 @@ command interp {
     subcommand invokehidden {
         synopsis {interp invokehidden PATH ?-namespace NS? ?-global? ?--? NAME ?ARG ...?}
         summary {Runs a hidden command of an interpreter.}
-        description {Runs the hidden command NAME of the interpreter of PATH with the ARG words, and gives its result. The command runs in that interpreter, so a `set` sets a variable of the child. It runs in the current frame of that interpreter, at the global level with `-global`, or in the namespace NS with `-namespace`, as with `namespace eval`, which makes NS when it does not exist. `--` ends the options.}
+        description {Runs the hidden command NAME of the interpreter of PATH with the ARG words, and gives its result. The command runs in that interpreter, so a `set` sets a variable of the child. It runs in the current frame of that interpreter. With `-namespace` it runs in the namespace NS, as with `namespace eval`, which makes NS when it does not exist, and with `-global` in the global namespace. Both run in a frame on top of the global frame, so `info level` gives 1. The later of `-global` and `-namespace` wins. `--` ends the options.}
         returns {The result of the hidden command.}
         see {{interp hide} {interp hidden}}
         argument PATH {
@@ -499,6 +499,59 @@ command interp {
         example {interp create -safe s; interp marktrusted s; interp issafe s} 0
         example {interp eval s {info commands interp}} {} -note {The interpreter has no new command.}
         error {interp marktrusted nope} {could not find interpreter "nope"} {TCL LOOKUP INTERP nope}
+    }
+
+    subcommand bgerror {
+        synopsis {interp bgerror PATH ?PREFIX?}
+        summary {Reads or sets the handler of background errors of an interpreter.}
+        description {
+            With no PREFIX, gives the command prefix that the interpreter of PATH runs for an error of a script of the event loop, such as an `after` script. The default is `::tcl::Bgerror`, which calls the procedure `bgerror` when it exists. With PREFIX, sets the prefix and gives it. The handler gets two more words: the message and the dict of options of the error.
+
+            PREFIX is a list of one word or more. The command of a child gives the same as `CHILD bgerror ?PREFIX?`.
+        }
+        returns {The command prefix of the handler.}
+        see {after {interp create}}
+        argument PATH {
+            type {interpreter path}
+            summary {The interpreter, `{}` for the current one.}
+        }
+        argument PREFIX {
+            type list
+            optional
+            summary {The new command prefix of the handler.}
+        }
+        example {set c [interp create]; interp bgerror $c} ::tcl::Bgerror
+        example {interp bgerror $c {puts hi}} {puts hi}
+        example {interp bgerror $c} {puts hi}
+        error {interp bgerror $c {}} {cmdPrefix must be list of length >= 1} {TCL OPERATION INTERP BGERRORFORMAT}
+        error {interp bgerror $c 1 2} {wrong # args: should be "interp bgerror path ?cmdPrefix?"} {TCL WRONGARGS}
+    }
+
+    subcommand debug {
+        synopsis {interp debug PATH ?-frame ?BOOL??}
+        summary {Reads or turns on the debug flag of frames of an interpreter.}
+        description {
+            With no option, gives the dict `-frame BOOL` of the interpreter of PATH. With `-frame`, gives the flag, and with BOOL true, turns it on. The flag only goes on, as in Tcl: `-frame 0` after `-frame 1` keeps 1. A new interpreter has it on when the environment variable `TCL_INTERP_DEBUG_FRAME` exists in its parent.
+
+            In Tcl the flag makes `info frame` keep the place of each command of a script that runs through `eval` and its kin.
+        }
+        difference {ztcl keeps the flag, and `info frame` does not change with it.}
+        returns {The dict `-frame BOOL`, or the flag.}
+        see {info}
+        argument PATH {
+            type {interpreter path}
+            summary {The interpreter, `{}` for the current one.}
+        }
+        argument BOOL {
+            type boolean
+            optional
+            summary {With a true value, turns the flag on.}
+        }
+        example {set c [interp create]; interp debug $c} {-frame 0}
+        example {interp debug $c -frame 1} 1
+        example {interp debug $c -frame 0} 1 -note {The flag only goes on.}
+        error {interp debug $c -bogus} {bad debug option "-bogus": must be -frame} {TCL LOOKUP INDEX {debug option} -bogus}
+        error {interp debug $c -frame 1 x} {wrong # args: should be "interp debug path ?-frame ?bool??"} {TCL WRONGARGS}
     }
 
     subcommand recursionlimit {

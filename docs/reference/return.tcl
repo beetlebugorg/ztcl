@@ -43,7 +43,7 @@ command return {
         default ok
         summary {The code that the caller sees.}
         description {
-            CODE is `ok` (0), `error` (1), `return` (2), `break` (3), `continue` (4), or an integer. With `ok`, the call gives VALUE as its result. With `error`, the call is an error with VALUE as its message. With `break` or `continue`, the call acts as `break` or `continue` in the caller. Another integer is the code of the call, and `catch` gives it.
+            CODE is `ok` (0), `error` (1), `return` (2), `break` (3), `continue` (4), or an integer. With `ok`, the call gives VALUE as its result. With `error`, the call is an error with VALUE as its message. With `break` or `continue`, the call acts as `break` or `continue` in the caller. Another integer is the code of the call, and `catch` gives it. The integer is a 32-bit code, read as signed, as in Tcl: `-1` and `4294967295` are the same code.
         }
         choice ok {The call gives VALUE.}
         choice error {The call is an error with VALUE as its message.}
@@ -60,6 +60,10 @@ command return {
             proc r7 {} {return -code 7 hi}
             list [catch r7 m] $m
         } {7 hi}
+        example {
+            proc rneg {} {return -code 4294967295 hi}
+            list [catch rneg m] $m
+        } {-1 hi} -note {A code reads as a signed 32-bit integer.}
         example {
             proc rr2 {} {return -code return v}
             proc outer {} {rr2; return no}
