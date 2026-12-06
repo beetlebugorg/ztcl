@@ -48,8 +48,8 @@ jobs:
       - run: zig build install wasm wasm-threads wasm-shell wasm-host
       # The site, with Flight Manual at the commit of tools/docs/site.tcl.
       - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl site
-      # No page shows a comment line of the Markdown as text.
-      - run: zig-out/bin/ztcl --allow file,channels,exec,env,socket,package,clock,event --tclsh tests/site.tcl site
+      # tests/site.tcl checks the site in the job site of ci.yml, before the
+      # merge, so the deploy does not run it again.
       - name: Add the 404 page of the lamplighter
         run: cp "$GITHUB_WORKSPACE/.github/pages-404.html" "$GITHUB_WORKSPACE/site/404.html"
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
