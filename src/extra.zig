@@ -570,13 +570,13 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             if (map == null) {
                 if (!it.parentNsExists(name)) return it.fail("can't set \"{s}\": parent namespace doesn't exist", .{name});
                 // An element cannot hold an array.
-                if (interp.Interp.splitName(name)[1] != null) return it.fail("can't set \"{s}\": variable isn't array", .{name});
+                if (interp.Interp.splitName(name)[1] != null) return it.failCode(try it.str(try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "VARNAME" }, .{ .str = name } })), "can't set \"{s}\": variable isn't array", .{name});
                 const c = (try it.findVar(it.frame, name, true)).?;
                 const scalar = if (c.v == .traced) c.v.traced.inner == .val else c.v != .undef;
                 if (scalar) {
                     // Tcl names the first element that it cannot set.
-                    if (items.len > 0) return it.fail("can't set \"{s}({s})\": variable isn't array", .{ name, try it.str(items[0]) });
-                    return it.fail("can't array set \"{s}\": variable isn't array", .{name});
+                    if (items.len > 0) return it.failCode(try it.str(try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "VARNAME" }, .{ .str = name } })), "can't set \"{s}({s})\": variable isn't array", .{ name, try it.str(items[0]) });
+                    return it.failCode("TCL WRITE ARRAY", "can't array set \"{s}\": variable isn't array", .{name});
                 }
                 const m = try interp.newArray(a);
                 if (c.v == .traced) {
