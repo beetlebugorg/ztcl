@@ -1006,7 +1006,17 @@ fn cpuQuery(b: *std.Build) std.Target.Query {
     // The cache of the configuration does not see the environment: each
     // run with ZTCL_CPU configures again.
     b.graph.poisonCache();
-    const query = std.Target.Query.parse(.{ .cpu_features = cpu }) catch std.debug.panic("ZTCL_CPU={s}: not a CPU of this host", .{cpu});
+    var query = std.Target.Query.parse(.{ .cpu_features = cpu }) catch std.debug.panic("ZTCL_CPU={s}: not a CPU of this host", .{cpu});
+    // A native target has the kernel version and the glibc version of
+    // the host, and each compile hash has them. The runners of CI have
+    // other kernels, so a job missed each compile of the build job. On
+    // Linux the OS and the ABI are named, so the build has the default
+    // versions of Zig on each runner.
+    if (@import("builtin").os.tag == .linux) {
+        query.cpu_arch = @import("builtin").cpu.arch;
+        query.os_tag = .linux;
+        query.abi = @import("builtin").abi;
+    }
     // The tools that run in the build, such as the generators of the
     // ghostty package, are built for the host. A generator of another CPU
     // writes its output to another cache path, and each compile that reads
