@@ -1438,7 +1438,8 @@ fn cmdTry(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
 fn tryCode(it: *Interp, v: Value) Error!i64 {
     const s = try it.str(v);
     if (std.meta.stringToEnum(interp.ReturnCode, s)) |c| return @backingInt(c);
-    if (v.asInt()) |n| return n;
+    // A code is a 32-bit int, as in Tcl.
+    if (v.asInt()) |n| if (n >= std.math.minInt(i32) and n <= std.math.maxInt(i32)) return n;
     return it.fail("bad completion code \"{s}\": must be ok, error, return, break, continue, or an integer", .{s});
 }
 

@@ -613,6 +613,8 @@ fn parseDoubleRaw(text: []const u8) ?f64 {
     if (s.len == 0) return null;
     var t = s;
     if (t[0] == '-' or t[0] == '+') t = t[1..];
+    // One sign only: "++1.0" and "+-1.0" are no numbers.
+    if (t.len > 0 and (t[0] == '-' or t[0] == '+')) return null;
     if (std.ascii.eqlIgnoreCase(t, "inf") or std.ascii.eqlIgnoreCase(t, "infinity")) {
         return if (s[0] == '-') -std.math.inf(f64) else std.math.inf(f64);
     }
