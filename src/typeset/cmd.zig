@@ -867,6 +867,10 @@ fn cmdBook(it: *Interp, argv: []const Value, comptime usage: []const u8) Error!V
                 const n = try it.int(sitems[k + 1]);
                 if (n < 4 or n > 200) return badValue(it, "lines is from 4 to 200", .{});
                 st.lines = @intCast(n);
+            } else if (std.mem.eql(u8, key, "opener_lines")) {
+                const n = try it.int(sitems[k + 1]);
+                if (n < 5 or n > 20) return badValue(it, "opener_lines is from 5 to 20", .{});
+                st.opener_lines = @intCast(n);
             } else if (std.mem.eql(u8, key, "first_folio")) {
                 const n = try it.int(sitems[k + 1]);
                 if (n < 1 or n > 1_000_000) return badValue(it, "first_folio is from 1 to 1,000,000", .{});
@@ -1083,11 +1087,12 @@ test "ztcl::typeset: book takes the keys of the look of a manual: colors, flags,
     // in capitals with a rule, and folios such as "Page 1-1".
     try t.expectEqualStrings("1", try outcome(&it,
         \\set one "# One\n\n## Part\n\n| A | B |\n| :-- | --: |\n| x | 1 |\n\n```\ncode\n```\n"
-        \\set st {head_upper 1 head_bold 1 number_inline 1 head_rule 1 table_grid 1 table_label 1 code_frame 1 folio_chapter 1 folio_word {Page } accent #9e2a1b text #1e1c18 gray #575146 link #9e2a1b code_bg #f5f2ea aside_bg #f5f2ea aside_bar #9e2a1b rule #8a836f}
+        \\set st {head_upper 1 head_bold 1 number_inline 1 head_rule 1 table_grid 1 table_label 1 code_frame 1 folio_chapter 1 opener_lines 6 folio_word {Page } accent #9e2a1b text #1e1c18 gray #575146 link #9e2a1b code_bg #f5f2ea aside_bg #f5f2ea aside_bar #9e2a1b rule #8a836f}
         \\dict get [ztcl::typeset book $d [list [list one 1 $one]] -fonts [list serif $f] -style $st] pages
     ));
     try t.expectEqualStrings("a color is #rrggbb: \"red\" | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {accent red}"));
     try t.expectEqualStrings("a color is #rrggbb: \"#12345g\" | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {rule #12345g}"));
+    try t.expectEqualStrings("opener_lines is from 5 to 20 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {opener_lines 4}"));
     try t.expectEqualStrings("table_grid is 0 or 1 | ZTCL TYPESET VALUE", try outcome(&it, "ztcl::typeset book $d {} -fonts [list serif $f] -style {table_grid 2}"));
 }
 

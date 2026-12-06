@@ -141,7 +141,7 @@ The Markdown has headings, paragraphs, emphasis, code, links, lists, code blocks
 | Headings | `h1_size`, `h2_size`, `h3_size`, `head_size` |
 | Folios | `first_folio`, `chapter_word`, `folio_word` (text before each folio, such as `Page `), `folio_chapter` (1 gives the folios of a chapter as "3-2": the chapter, then the page in it; `book` only) |
 | Colors | `text`, `gray` (running heads, captions, and the margin numbers), `link`, `code_bg`, `aside_bg`, `aside_bar`, `rule`, `accent` (the margin numbers, the rule of a heading, and the bar of an aside). Each is `#rrggbb`. |
-| Heading form | `head_upper` (1 sets the headings of level 2 and 3 in capitals), `head_bold` (1 sets them in the bold sans face), `number_inline` (1 puts the number before the heading, not in the margin), `head_rule` (1 draws a rule above each heading of level 2) |
+| Heading form | `head_upper` (1 sets each heading in capitals, with the titles of the chapters and the parts), `head_bold` (1 sets each heading in the bold sans face), `opener_lines` (the lines of the text that the opening of a chapter takes: 5 to 20, default 8), `number_inline` (1 puts the number before the heading, not in the margin), `head_rule` (1 draws a rule above each heading of level 2) |
 | Tables and code | `table_grid` (1 rules each row and column, as a form), `table_label` (1 puts "Table N.M" above each table), `code_frame` (1 draws a frame and a bar on the left of each code block) |
 | Book | `recto` (1 starts each part and chapter on a right-hand page; `book` only) |
 | Contents | `toc` (the depth: 0 for none, the default, 1 for the chapters, 2 and 3 for the headings of those levels too), `toc_title` (default `Contents`) |
