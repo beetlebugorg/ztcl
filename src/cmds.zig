@@ -958,6 +958,7 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         it.epoch += 1;
     }
     if (eql(kv.value.name, old)) kv.value.name = new_key;
+    if (comptime features.on("oo")) @import("oo.zig").commandRenamed(kv.value, new_key);
     // A proc runs in the namespace of its new name, as in Tcl.
     if (kv.value.impl == .proc) kv.value.impl.proc.ns = try it.internNs(ns.qualifiers(new_key));
     try ns.renameImportKey(it, old, new_key);
@@ -2038,7 +2039,8 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             if (qualified) {
                 shown = try std.fmt.allocPrint(a, "::{s}", .{key});
             } else if (local and it.ns.len > 0) {
-                shown = if (only_procs) ns.tail(key) else try std.fmt.allocPrint(a, "::{s}", .{key});
+                // A plain pattern gives plain names, as InfoCommandsCmd of Tcl.
+                shown = ns.tail(key);
             }
             try out.append(a, .{ .str = shown });
         }
