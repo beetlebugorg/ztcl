@@ -1,0 +1,3 @@
+# The reference pages with no description or no section Examples, for
+# tests/ref-panes.tcl: the name of the command, a tab, and the reason.
+# Each line is a debt: give the page its parts, and remove the line.

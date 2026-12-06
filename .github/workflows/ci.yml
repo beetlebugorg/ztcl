@@ -877,6 +877,9 @@ jobs:
       - run: ./dev check run -strict targets
       # No page shows a comment line of the Markdown as text.
       - run: zig-out/bin/ztcl --allow file,channels,exec,env,socket,package,clock,event --tclsh tests/site.tcl site
+      # Each command page has a description and examples, for the pane of
+      # the search panel (tests/ref-panes-allow.txt lists the exceptions).
+      - run: zig-out/bin/ztcl --allow file,channels --tclsh tests/ref-panes.tcl site
 
   # The checks of the site in Chrome, in shards that run at the same
   # time: the live examples of the pages (live, tools/docs/docs-live.tcl)
