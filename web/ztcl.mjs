@@ -302,9 +302,12 @@ export class Interp {
     }
     if (files) this.setFiles(files);
     if (allow.length) {
-      const bad = allow.filter((c) => c !== "file");
-      if (bad.length || !this.x.ztcl_allow) throw new Error(`ztcl_allow: this module has no capability ${bad.join(", ") || "file"}`);
-      const rc = this.x.ztcl_allow(this.h, 16);
+      // The bits of src/caps.zig: interp 2, file 16.
+      const bits = { interp: 2, file: 16 };
+      const bad = allow.filter((c) => !(c in bits));
+      if (bad.length || !this.x.ztcl_allow) throw new Error(`ztcl_allow: this module has no capability ${bad.join(", ") || allow.join(", ")}`);
+      const rc = this.x.ztcl_allow(this.h, allow.reduce((m, c) => m | bits[c], 0));
+      if (rc === 2) throw new Error(`ztcl_allow: this module has no capability ${allow.join(", ")}`);
       if (rc !== 0) throw new Error("ztcl_allow: out of memory");
     }
     if (packages) this._addLoad(packages);
@@ -1187,7 +1190,10 @@ export class Interp {
   }
 
   _text(ptr, len) {
-    return decoder.decode(new Uint8Array(this.x.memory.buffer, ptr, len));
+    // An empty slice of Zig can have any address, such as the -1 of an
+    // empty result of a child interpreter.
+    if (!len) return "";
+    return decoder.decode(new Uint8Array(this.x.memory.buffer, ptr >>> 0, len));
   }
 
   /// Gives the scripts the files of `files`, an object of names and
