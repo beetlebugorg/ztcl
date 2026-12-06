@@ -255,27 +255,95 @@ const inline_names = [_][]const u8{
 const Access = enum(u8) { llength, lindex, string_length, string_index, dict_get, dict_exists, dict_size };
 
 /// True when each inlined name is the original core command, in the
-/// global namespace, and no namespace has a command of the same name.
-/// Runs one time for each change of the epoch. The command table counts
-/// the keys in a namespace with an inlined name, so the check does one
-/// lookup for each inlined name. Its cost does not grow with the count
-/// of commands, except at the first check, which counts the keys.
+/// global namespace, and the current namespace reaches no other command
+/// of the same name. Runs one time for each change of the epoch, and
+/// one time after each change of the namespace while a namespace has a
+/// command with an inlined name (`Interp.setNs`).
+///
+/// The check has two parts. The global part does one lookup for each
+/// inlined name, and runs one time for each epoch (`base_epoch`). The
+/// part of the namespace runs only when the command table has a key in
+/// a namespace with an inlined name. It looks up each inlined name in
+/// the current namespace and in each namespace of its path, the same
+/// places as the lookup of a command (`Interp.resolveKey`). A command
+/// such as `::foo::string` thus turns off the inline forms only for code
+/// that runs in `::foo`, or in a namespace with `::foo` in its path.
 fn recheck(it: *Interp) bool {
-    if (it.unsafe_epoch == it.epoch) return false;
-    if (it.var_traces != 0 or it.exec_strict != 0 or it.no_inline or it.commands.shadowCount() != 0) {
-        it.unsafe_epoch = it.epoch;
-        return false;
-    }
-    inline for (inline_names) |name| {
-        const c = it.commands.get(name);
-        const original = c != null and c.?.impl == .native and c.?.impl.native == comptime cmds.coreFn(name).?;
-        if (!original) {
+    if (it.unsafe_epoch == it.epoch or it.ns_unsafe_epoch == it.epoch) return false;
+    if (it.base_epoch != it.epoch) {
+        if (!baseSafe(it)) {
             it.unsafe_epoch = it.epoch;
             return false;
         }
+        it.base_epoch = it.epoch;
+    }
+    if (it.commands.shadowCount() != 0 and shadowReached(it)) {
+        it.ns_unsafe_epoch = it.epoch;
+        return false;
     }
     it.safe_epoch = it.epoch;
     return true;
+}
+
+/// The global part of `recheck`.
+fn baseSafe(it: *Interp) bool {
+    if (it.var_traces != 0 or it.exec_strict != 0 or it.no_inline) return false;
+    inline for (inline_names) |name| {
+        const c = it.commands.get(name);
+        const original = c != null and c.?.impl == .native and c.?.impl.native == comptime cmds.coreFn(name).?;
+        if (!original) return false;
+    }
+    return true;
+}
+
+/// True when the current namespace, or a namespace of its path, has a
+/// command with an inlined name. The interpreter keeps the last two
+/// results (`Interp.shadow_seen`).
+fn shadowReached(it: *Interp) bool {
+    if (it.ns.len == 0 and it.ns_paths.count() == 0) return false;
+    for (&it.shadow_seen) |*e| {
+        if (e.epoch == it.epoch and e.len == it.ns.len and e.ns == it.ns.ptr) return e.reached;
+    }
+    const reached = findShadow(it);
+    it.shadow_seen[it.shadow_next] = .{ .ns = it.ns.ptr, .len = it.ns.len, .epoch = it.epoch, .reached = reached };
+    it.shadow_next +%= 1;
+    return reached;
+}
+
+/// `shadowReached` with no cache.
+fn findShadow(it: *Interp) bool {
+    if (it.ns.len != 0 and spaceShadows(it, it.ns)) return true;
+    if (it.ns_paths.count() != 0) {
+        if (it.ns_paths.get(it.ns)) |path| {
+            for (path) |space| if (space.len != 0 and spaceShadows(it, space)) return true;
+        }
+    }
+    return false;
+}
+
+const longest_inline = blk: {
+    var n: usize = 0;
+    for (inline_names) |name| n = @max(n, name.len);
+    break :blk n;
+};
+
+/// True when the namespace `space` has a command with an inlined name.
+/// A name too long for the buffer counts as a shadow.
+fn spaceShadows(it: *Interp, space: []const u8) bool {
+    var buf: [256]u8 = undefined;
+    if (space.len + 2 + longest_inline > buf.len) return true;
+    @memcpy(buf[0..space.len], space);
+    buf[space.len] = ':';
+    buf[space.len + 1] = ':';
+    const at = space.len + 2;
+    inline for (inline_names) |name| {
+        @memcpy(buf[at..][0..name.len], name);
+        const key = buf[0 .. at + name.len];
+        if (it.commands.get(key)) |c| {
+            if (interp.Commands.shadowOf(key, c)) return true;
+        }
+    }
+    return false;
 }
 
 /// The inlined names as a table that compares only the names of the
@@ -2478,12 +2546,8 @@ pub inline fn guardJumps(it: *Interp) bool {
 
 /// `-Dcheck-caches`: the condition of `recheck` with no epoch.
 fn freshSafe(it: *Interp) bool {
-    if (it.var_traces != 0 or it.exec_strict != 0 or it.commands.shadowCount() != 0) return false;
-    inline for (inline_names) |name| {
-        const c = it.commands.get(name);
-        if (!(c != null and c.?.impl == .native and c.?.impl.native == comptime cmds.coreFn(name).?)) return false;
-    }
-    return true;
+    if (!baseSafe(it)) return false;
+    return !(it.commands.shadowCount() != 0 and findShadow(it));
 }
 
 /// True: a core command changed, so the general path runs. `exec` runs

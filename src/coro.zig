@@ -284,6 +284,7 @@ fn entry(c: *Coro) callconv(.c) noreturn {
 fn exchange(it: *Interp, s: *Saved) void {
     std.mem.swap(*interp.Frame, &it.frame, &s.frame);
     std.mem.swap([]const u8, &it.ns, &s.ns);
+    it.nsMoved();
     std.mem.swap(std.ArrayList([]Value), &it.chunks, &s.chunks);
     std.mem.swap(usize, &it.chunk, &s.chunk);
     std.mem.swap(usize, &it.top, &s.top);

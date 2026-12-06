@@ -316,10 +316,10 @@ fn cmdUplevel(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const saved = it.frame;
     const saved_ns = it.ns;
     it.frame = frame;
-    it.ns = frame.space;
+    it.setNs(frame.space);
     defer {
         it.frame = saved;
-        it.ns = saved_ns;
+        it.setNs(saved_ns);
     }
     // The frame of the caller is not in the chain of `frame`.
     const keep = [_]usize{ @intFromPtr(saved), @intFromPtr(saved_ns.ptr) };

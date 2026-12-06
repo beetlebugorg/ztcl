@@ -450,7 +450,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     it.in_error = false;
     it.skip_info = false;
     it.endEvaluation();
-    it.ns = "";
+    it.setNs("");
     it.global.argv = &.{};
     it.free_vars = null;
     it.free_frames = null;

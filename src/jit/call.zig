@@ -99,7 +99,7 @@ pub fn direct(ctx: *EnterCtx, pc: u32, sp: u32) callconv(jit.cc) u32 {
     const v = stack[c.sp - 1];
     it.stackRelease(mark);
     it.nest -= 1;
-    it.ns = saved_ns;
+    it.setNs(saved_ns);
     it.popFrame();
     slot.* = v;
     return helpers.done;

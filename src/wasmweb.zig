@@ -342,10 +342,10 @@ pub fn runEvent(it: *Interp, script: []const u8, vals: []const u8, subst: bool) 
     const frame = it.frame;
     const ns = it.ns;
     it.frame = &it.global;
-    it.ns = "";
+    it.setNs("");
     defer {
         it.frame = frame;
-        it.ns = ns;
+        it.setNs(ns);
     }
     return it.eval(text);
 }

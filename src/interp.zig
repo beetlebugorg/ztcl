@@ -354,7 +354,7 @@ pub const Commands = struct {
     /// as `tsv::set` is no shadow while its key is in the namespace
     /// `tsv`, so the inline forms stay on. Compiled code in the
     /// namespace `tsv` runs the core command.
-    fn shadowOf(key: []const u8, c: *const Command) bool {
+    pub fn shadowOf(key: []const u8, c: *const Command) bool {
         if (!shadow(key)) return false;
         return !(c.tsv_op and std.mem.startsWith(u8, key, "tsv::"));
     }
@@ -427,6 +427,16 @@ pub const Commands = struct {
         if (t.counted and !gop.found_existing and shadow(key)) t.shadows += 1;
         return gop;
     }
+};
+
+/// One result of `vm.shadowReached`: the namespace, the epoch of the
+/// check, and the result. A change of a command or of a namespace path
+/// changes the epoch.
+pub const ShadowSeen = struct {
+    ns: [*]const u8 = undefined,
+    len: usize = 0,
+    epoch: u32 = 0,
+    reached: bool = false,
 };
 
 /// Where `puts` writes.
@@ -850,6 +860,17 @@ pub const Interp = struct {
     safe_epoch: u32 = 0,
     /// The last epoch where a check found a changed core command.
     unsafe_epoch: u32 = 0,
+    /// The last epoch where the inlined names in the global namespace
+    /// were the original core commands. `safe_epoch` also needs a
+    /// current namespace that reaches no shadow of an inlined name.
+    base_epoch: u32 = 0,
+    /// The last epoch where the current namespace, or its path, had a
+    /// command with an inlined name. `setNs` clears it.
+    ns_unsafe_epoch: u32 = 0,
+    /// The last results of `vm.shadowReached`, so a call between two
+    /// namespaces does not look up each inlined name again.
+    shadow_seen: [2]ShadowSeen = @splat(.{}),
+    shadow_next: u1 = 0,
     global: Frame = .{},
     frame: *Frame = undefined,
     free_vars: ?*Var = null,
@@ -1022,6 +1043,7 @@ pub const Interp = struct {
     points: ?*@import("point.zig").State = null,
     /// The current namespace: its full name with no leading "::". The
     /// global namespace is "". Each name has one address (`internNs`).
+    /// Change it only with `setNs`.
     ns: []const u8 = "",
     namespaces: std.StringArrayHashMapUnmanaged(void) = .empty,
     /// The full names that `variable` declared with no value. An unset
@@ -3107,6 +3129,22 @@ pub const Interp = struct {
         return it.builtinTarget(name);
     }
 
+    /// Makes `space` the current namespace. The result of the guard of
+    /// the inline forms (`vm.recheck`) depends on the namespace while a
+    /// namespace has a command with an inlined name, so a change of the
+    /// namespace then clears that result.
+    pub inline fn setNs(it: *Interp, space: []const u8) void {
+        if ((it.commands.shadows != 0 or !it.commands.counted) and (space.ptr != it.ns.ptr or space.len != it.ns.len)) it.nsMoved();
+        it.ns = space;
+    }
+
+    /// Clears the result of the guard for the namespace. The next guard
+    /// checks the current namespace again.
+    pub fn nsMoved(it: *Interp) void {
+        it.safe_epoch = it.epoch -% 1;
+        it.ns_unsafe_epoch = it.epoch -% 1;
+    }
+
     /// The commands of the maps of the built-in ensembles, such as
     /// ::tcl::dict::get, come at the first miss of such a name
     /// (`builtinens.zig`).
@@ -3549,9 +3587,9 @@ pub const Interp = struct {
         defer it.popFrame();
         it.linkLevel(f, p, site, .proc);
         const saved_ns = it.ns;
-        it.ns = p.ns;
+        it.setNs(p.ns);
         f.space = p.ns;
-        defer it.ns = saved_ns;
+        defer it.setNs(saved_ns);
         try it.bindFast(f, bc, argv);
         return vm.runStart(it, bc) catch |e| it.procEnd(e, argv, null);
     }
@@ -3591,9 +3629,9 @@ pub const Interp = struct {
         errdefer it.popFrame();
         it.linkLevel(f, p, site, .proc);
         const saved_ns = it.ns;
-        it.ns = p.ns;
+        it.setNs(p.ns);
         f.space = p.ns;
-        errdefer it.ns = saved_ns;
+        errdefer it.setNs(saved_ns);
         try it.bindFast(f, bc, argv);
         return saved_ns;
     }
@@ -3603,7 +3641,7 @@ pub const Interp = struct {
     /// pending tail call, in the order of `callProcFast`.
     pub inline fn leaveProcDirect(it: *Interp, saved_ns: []const u8, argv: []const Value, r: Error!Value) Error!Value {
         const v = r catch |e| it.procEnd(e, argv, null);
-        it.ns = saved_ns;
+        it.setNs(saved_ns);
         const site = it.frame.lv.site;
         it.popFrame();
         return v catch |e| it.procTail(e, site);
@@ -3669,9 +3707,9 @@ pub const Interp = struct {
         it.linkLevel(f, p, site, if (lambda != null) .lambda else if (method != null) .method else .proc);
         f.lv.method = method;
         const saved_ns = it.ns;
-        it.ns = p.ns;
+        it.setNs(p.ns);
         it.frame.space = p.ns;
-        defer it.ns = saved_ns;
+        defer it.setNs(saved_ns);
         // A clean frame holds the name of the old namespace only here.
         const pinned = gc.precise and it.gc_token;
         const pin_mark = if (gc.precise) it.pins.items.len else 0;

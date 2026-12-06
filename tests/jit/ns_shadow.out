@@ -1,0 +1,22 @@
+1 10/22222
+2 other ns: 10/22222
+3 after: 11
+4 same ns: SS
+5 path: SS
+6 baz before path: 11
+7 baz after path: SS
+8 baz path cleared: 11
+9 mix: SS11SS11
+10 deleted: 11 11
+11 q: L2 L2
+12 top: b b
+13 eval in q: L
+14 mathfunc: 7
+15 mathfunc w: 9
+16 ns mathfunc: A 3
+17 cross: 2R2R
+18 global rename: GG
+19 restored: 11
+20 coro: R 2
+21 uplevel: R 4
+22 import: I

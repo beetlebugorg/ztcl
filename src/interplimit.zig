@@ -225,10 +225,10 @@ fn runHandler(it: *Interp, in: *Interp, script: []const u8) Error!void {
     const frame = in.frame;
     const ns = in.ns;
     in.frame = &in.global;
-    in.ns = "";
+    in.setNs("");
     defer {
         in.frame = frame;
-        in.ns = ns;
+        in.setNs(ns);
     }
     if (in == it) {
         _ = it.eval(text) catch |e| if (e == error.OutOfMemory) return e;

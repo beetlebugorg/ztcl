@@ -705,8 +705,8 @@ fn run(it: *Interp, st: *State, call: *Call) Error!Value {
             @memcpy(words[m.forward.len..], args);
             // The target of a forward resolves in the namespace of the object.
             const saved = it.ns;
-            it.ns = call.obj.ns;
-            defer it.ns = saved;
+            it.setNs(call.obj.ns);
+            defer it.setNs(saved);
             return it.callWords(words);
         },
         .proc => {
@@ -875,11 +875,11 @@ fn nextAt(it: *Interp, st: *State, c: *Call, at: usize, args: []const Value) Err
     const space = it.ns;
     if (frame.parent) |p| {
         it.frame = p;
-        it.ns = p.space;
+        it.setNs(p.space);
     }
     defer {
         it.frame = frame;
-        it.ns = space;
+        it.setNs(space);
     }
     return run(it, st, &call);
 }

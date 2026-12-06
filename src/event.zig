@@ -183,18 +183,18 @@ fn runGlobal(cur: *Interp, x: *Interp, text: []const u8) Error!?cmds.Caught {
     const frame = x.frame;
     const ns = x.ns;
     x.frame = &x.global;
-    x.ns = "";
+    x.setNs("");
     if (x == cur) {
         defer {
             x.frame = frame;
-            x.ns = ns;
+            x.setNs(ns);
         }
         return try cmds.runCaught(x, x.scriptOfText(text));
     }
     const s = child.enter(cur, x);
     const r = cmds.runCaught(x, x.scriptOfText(text));
     x.frame = frame;
-    x.ns = ns;
+    x.setNs(ns);
     // `leave` frees a deleted interpreter when its last call ends.
     var gone = false;
     var up: ?*Interp = x;
@@ -296,10 +296,10 @@ fn cmdBgerror(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const frame = it.frame;
     const ns = it.ns;
     it.frame = &it.global;
-    it.ns = "";
+    it.setNs("");
     defer {
         it.frame = frame;
-        it.ns = ns;
+        it.setNs(ns);
     }
     try it.setVar("errorInfo", info);
     try it.setVar("errorCode", ecode);
@@ -617,19 +617,19 @@ fn cmdVwait(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const frame = it.frame;
     const ns = it.ns;
     it.frame = &it.global;
-    it.ns = "";
+    it.setNs("");
     const added = trace.addFlag(it, name, &done);
     it.frame = frame;
-    it.ns = ns;
+    it.setNs(ns);
     try added;
     defer {
         const f = it.frame;
         const n = it.ns;
         it.frame = &it.global;
-        it.ns = "";
+        it.setNs("");
         trace.removeFlag(it, name, &done);
         it.frame = f;
-        it.ns = n;
+        it.setNs(n);
     }
     while (!done) {
         if (it.compute_limit == 0) try it.limitOut();

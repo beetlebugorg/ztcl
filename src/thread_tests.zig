@@ -227,9 +227,13 @@ test "the tsv commands keep the inline forms of the core commands" {
     defer it.deinit();
     _ = try it.eval("proc f {} {set x 1; incr x; lappend l a; llength $l}; f");
     try testing.expect(it.unsafe_epoch != it.epoch);
-    // A proc of the same name in another namespace turns them off.
+    try testing.expect(it.safe_epoch == it.epoch);
+    // A proc of the same name in another namespace turns them off only
+    // for the code of that namespace.
     _ = try it.eval("namespace eval other {proc set {args} {}}; f");
-    try testing.expect(it.unsafe_epoch == it.epoch);
+    try testing.expect(it.safe_epoch == it.epoch);
+    const v = try it.eval("namespace eval other {proc g {} {set y 5}}; other::g");
+    try testing.expectEqualStrings("", try it.str(v));
 }
 
 test "deinit of the host ends the pools and their jobs" {
