@@ -2849,7 +2849,8 @@ noinline fn lspliceOp(comptime drop: bool, it: *Interp, f: *Frame, code: *const 
     if (drop) {
         cell.v = .{ .owned = out };
     } else {
-        cell.v = .{ .val = out };
+        // The result of a body whose caller drops it goes nowhere too.
+        cell.v = if (tailDropped(f, code, i)) .{ .owned = out } else .{ .val = out };
         stack[sp] = out;
     }
     if (it.counter.trip >= it.mem_limit) try it.memPoint(true);
