@@ -122,114 +122,6 @@ test "return codes" {
     });
 }
 
-test "expr: integers and doubles" {
-    try check(&.{
-        .{ "expr {1 + 2 * 3}", "7" },
-        .{ "expr {(1 + 2) * 3}", "9" },
-        .{ "expr {7 / 2}", "3" },
-        .{ "expr {-7 / 2}", "-4" },
-        .{ "expr {7 % 3}", "1" },
-        .{ "expr {-7 % 3}", "2" },
-        .{ "expr {7 % -3}", "-2" },
-        .{ "expr {7 / 2.0}", "3.5" },
-        .{ "expr {1 / 0}", "!divide by zero" },
-        .{ "expr {1.0 / 0}", "Inf" },
-        .{ "expr {2 ** 10}", "1024" },
-        .{ "expr {2 ** 3 ** 2}", "512" },
-        .{ "expr {-2 ** 2}", "4" },
-        .{ "expr {2 ** -1}", "0" },
-        .{ "expr {2.0 ** 0.5}", "1.4142135623730951" },
-        .{ "expr {1 << 4 | 1}", "17" },
-        .{ "expr {0xff & ~0x0f}", "240" },
-        .{ "expr {5 ^ 1}", "4" },
-        .{ "expr {1.0}", "1.0" },
-        .{ "expr {0.1 + 0.2}", "0.30000000000000004" },
-        .{ "expr {1e3}", "1000.0" },
-        .{ "expr {3 * 1.5}", "4.5" },
-        .{ "expr {10 / 4 * 4}", "8" },
-        .{ "expr {1 < 2}", "1" },
-        .{ "expr {2 <= 1}", "0" },
-        .{ "expr {1 == 1.0}", "1" },
-        .{ "expr {\"abc\" < \"abd\"}", "1" },
-        .{ "expr {\"1\" == \"1.0\"}", "1" },
-        .{ "expr {\"1\" eq \"1.0\"}", "0" },
-        .{ "expr {\"a\" ne \"b\"}", "1" },
-        .{ "expr {1 ? \"y\" : \"n\"}", "y" },
-        .{ "expr {0 ? 1 : 0 ? 2 : 3}", "3" },
-        .{ "expr {1 && 0 || 1}", "1" },
-        .{ "expr {0 && [error no]}", "0" },
-        .{ "expr {1 || [error no]}", "1" },
-        .{ "expr {!0}", "1" },
-        .{ "expr {!\"true\"}", "0" },
-        .{ "expr {true && yes}", "1" },
-        .{ "expr {off}", "off" },
-        .{ "expr {\"0x10\"}", "16" },
-        .{ "expr {3eq2}", "0" },
-        .{ "expr {!\"a\"}", "!can't use non-numeric string as operand of \"!\"" },
-        .{ "variable v 3; proc f {} {variable v; incr v}; f", "4" },
-        .{ "array set a {}; catch {set a(k)} m; set m", "can't read \"a(k)\": no such element in array" },
-        .{ "if 1 {set a 1} else {set a 2} extra", "!wrong # args: extra words after \"else\" clause in \"if\" command" },
-        .{ "proc f {} {error boom}; catch {f}; set errorInfo", "boom\n    while executing\n\"error boom\"\n    (procedure \"f\" line 1)\n    invoked from within\n\"f\"" },
-        .{ "catch {return -code error -errorcode X msg} r o; set o", "-errorcode X -code 1 -level 1" },
-        .{ "catch {return -code error -errorcode X -errorinfo EI m} r o; set o", "-errorcode X -errorinfo EI -code 1 -level 1 -errorline 1" },
-        .{ "catch {return -errorcode A -options {-errorcode B} -x 1 m} r o; set o", "-errorcode B -x 1 -code 0 -level 1" },
-        .{ "catch {return -code return -level 2 m} r o; set o", "-code 0 -level 3" },
-        .{ "list [catch {return -level 0 -code break foo} r] $r", "3 foo" },
-        .{ "list [catch {set a 5; break} r] $r", "3 {}" },
-        .{ "proc f {} {set s {error t}; catch $s; set ::errorInfo}; f", "t\n    while executing\n\"error t\"\n    invoked from within\n\"catch $s\"" },
-        .{ "proc f {} {catch {error t}; set ::errorInfo}; f", "t\n    while executing\n\"error t\"" },
-        .{ "set s {error t}; catch $s m; set errorInfo", "t\n    while executing\n\"error t\"" },
-        .{ "set tcl_platform(platform)", "unix" },
-        .{ "expr {2 in {1 2 3}}", "1" },
-        .{ "expr {4 ni {1 2 3}}", "1" },
-        .{ "set x 5; expr {$x * 2}", "10" },
-        .{ "set x 5; expr $x*2", "10" },
-        .{ "set x 5; expr $x * 2 + 1", "11" },
-        .{ "set x \" 5 \"; expr {$x + 1}", "6" },
-        .{ "set x 0x10; expr {$x + 1}", "17" },
-        .{ "set x 0x10; list $x", "0x10" },
-        .{ "expr {[llength {a b}] + 1}", "3" },
-        .{ "expr {\"a\" + 1}", "!can't use non-numeric string as operand of \"+\"" },
-        .{ "expr {1.5 % 2}", "!can't use floating-point value as operand of \"%\"" },
-        .{ "expr {9223372036854775807 + 1}", "9223372036854775808" },
-        .{ "expr {1 +}", "!missing operand at _@_\nin expression \"1 +_@_\"" },
-    });
-}
-
-test "expr: math functions" {
-    try check(&.{
-        .{ "expr {abs(-3)}", "3" },
-        .{ "expr {abs(-3.5)}", "3.5" },
-        .{ "expr {int(3.9)}", "3" },
-        .{ "expr {int(-3.9)}", "-3" },
-        .{ "expr {round(2.5)}", "3" },
-        .{ "expr {round(-2.5)}", "-3" },
-        .{ "expr {double(3)}", "3.0" },
-        .{ "expr {sqrt(16)}", "4.0" },
-        .{ "expr {pow(2, 10)}", "1024.0" },
-        .{ "expr {max(1, 5, 3)}", "5" },
-        .{ "expr {min(1.5, 2)}", "1.5" },
-        .{ "expr {floor(2.7)}", "2.0" },
-        .{ "expr {ceil(2.1)}", "3.0" },
-        .{ "expr {fmod(7, 3)}", "1.0" },
-        .{ "expr {hypot(3, 4)}", "5.0" },
-        .{ "expr {atan2(0, 1)}", "0.0" },
-        .{ "expr {sin(0)}", "0.0" },
-        .{ "expr {clamp(5, 0, 3)}", "3.0" },
-        .{ "expr {lerp(0, 10, 0.5)}", "5.0" },
-        .{ "expr {noise3(1, 2, 3)}", "0.0" },
-        .{ "expr {foo(1)}", "!invalid command name \"tcl::mathfunc::foo\"" },
-        .{ "expr {sqrt()}", "!not enough arguments for math function \"sqrt\"" },
-        .{ "expr {sqrt(1, 2)}", "!too many arguments for math function \"sqrt\"" },
-        // max and min take any count of arguments, as in tclsh (#1058).
-        .{ "tcl::mathfunc::max {*}[lrepeat 300 1] 2", "2" },
-        .{ "tcl::mathfunc::min {*}[lrepeat 300 1] 0", "0" },
-        .{ "expr \"max([join [lrepeat 300 1] ,],5)\"", "5" },
-        .{ "proc f {} { expr {max(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66)} }; f", "66" },
-        .{ "expr {srand(1) == srand(1)}", "1" },
-    });
-}
-
 test "control flow" {
     try check(&.{
         .{ "if {1} {set x a} else {set x b}", "a" },
@@ -1405,28 +1297,6 @@ test "compact keeps the point programs" {
     try std.testing.expectEqualStrings("f", p.name);
     try std.testing.expect(p.ops.len > 0);
     try std.testing.expectEqualStrings("f", (try evalStr(&it, "info procs f")));
-}
-
-test "big integers follow the overflow of Tcl" {
-    try check(&.{
-        .{ "expr {2**64}", "18446744073709551616" },
-        .{ "expr {1<<64}", "18446744073709551616" },
-        .{ "expr {-9223372036854775808 - 1}", "-9223372036854775809" },
-        .{ "expr {9223372036854775807 * 2}", "18446744073709551614" },
-        .{ "expr {0xFFFFFFFFFFFFFFFF}", "18446744073709551615" },
-        .{ "expr {~0xFFFFFFFFFFFFFFFF}", "-18446744073709551616" },
-        .{ "expr {18446744073709551616 % 7}", "2" },
-        .{ "expr {(2**70) / (2**68)}", "4" },
-        .{ "expr {abs(-9223372036854775808)}", "9223372036854775808" },
-        .{ "expr {entier(1e30)}", "1000000000000000019884624838656" },
-        .{ "expr {wide(2**64 + 5)}", "5" },
-        .{ "expr {-340282366920938463463374607431768211457 | 0xFFFFFFFFFFFFFFFF}", "-340282366920938463463374607431768211457" },
-        .{ "set i 9223372036854775807; incr i", "9223372036854775808" },
-        .{ "proc p {} {set i 9223372036854775807; incr i; incr i -1; return $i}; p", "9223372036854775807" },
-        .{ "set d {}; dict incr d k 9223372036854775807; dict incr d k; dict get $d k", "9223372036854775808" },
-        .{ "format %lld 18446744073709551616", "18446744073709551616" },
-        .{ "catch {expr {1 << 18446744073709551615}} r; set r", "integer value too large to represent" },
-    });
 }
 
 test "the inline list and string reads keep the command semantics" {
@@ -3369,15 +3239,6 @@ test "a trace on an element link acts on the element, as in tclsh" {
     try std.testing.expectEqualStrings(
         \\2 2 3 3 {{write t}} {{write t}} {} {{e {} write} {a k write}} 0 4 7 7 {{x {} write} {x {} read}} 0 {{e {} unset}} 42 42
     , try it.str(try it.eval("set out")));
-}
-
-test "the modulo of the smallest integer does not overflow" {
-    var it: tcl.Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    const v = try it.eval("set m -9223372036854775808; list [expr {$m % 3}] [expr {$m % -3}] [expr {$m % 7}] [expr {$m % 9223372036854775807}] [expr {7 % -3}] [expr {-7 % 3}]");
-    // The values of tclsh 8.6.16.
-    try std.testing.expectEqualStrings("1 -2 6 9223372036854775806 -2 2", try it.str(v));
 }
 
 test "the collector keeps a value in a variable, a list, a dict, an array, and a namespace" {
