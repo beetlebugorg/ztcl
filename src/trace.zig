@@ -155,6 +155,7 @@ fn runHook(it: *Interp, cmd: Value, words: []const []const u8) Error!?[]const u8
         error.TclError => {
             const msg = try it.str(it.result);
             if (it.uncatchable()) return e;
+            it.trace_info = try a.dupe(u8, it.error_info.items);
             it.result = saved;
             it.error_code = saved_code;
             return msg;
@@ -247,7 +248,7 @@ pub fn read(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!V
     // An element of a variable that is not an array has no trace to run.
     if (idx != null and t.inner != .arr) return peek(it, cell, name, idx);
     if (try fire(it, t, name, idx, op_read)) |msg| {
-        return it.fail("can't read \"{s}\": {s}", .{ try fullName(it, name, idx), msg });
+        return traceFail(it, "read", "can't read", name, idx, msg);
     }
     return peek(it, cell, name, idx);
 }
@@ -290,7 +291,7 @@ pub fn readOpt(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Erro
     it.dropElem();
     const t = cell.v.traced;
     if (try fire(it, t, name, idx, op_read)) |msg| {
-        return it.fail("can't read \"{s}\": {s}", .{ try fullName(it, name, idx), msg });
+        return traceFail(it, "read", "can't read", name, idx, msg);
     }
     if (cell.v != .traced) return null;
     return switch (t.inner) {
@@ -323,7 +324,7 @@ pub fn write(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, v: Val
         if (t.precision) try setPrecision(it, t, old, v);
     }
     if (try fire(it, t, name, idx, op_write)) |msg| {
-        return it.fail("can't set \"{s}\": {s}", .{ try fullName(it, name, idx), msg });
+        return traceFail(it, "write", "can't set", name, idx, msg);
     }
 }
 
@@ -442,6 +443,25 @@ pub fn frameGone(it: *Interp, f: *interp.Frame) void {
         }
         drop(it, e.cell);
     }
+}
+
+/// The error of a read or a write that a trace stopped. The error trace
+/// starts with the one of the trace script and the line `(write trace on
+/// "x")`, as in Tcl.
+fn traceFail(it: *Interp, op: []const u8, what: []const u8, name: []const u8, idx: ?[]const u8, msg: []const u8) Error {
+    const full = try fullName(it, name, idx);
+    const info = it.trace_info;
+    it.trace_info = null;
+    const e = it.fail("{s} \"{s}\": {s}", .{ what, full, msg });
+    if (info) |text| if (text.len > 0 and !it.in_error) {
+        const a = it.alloc();
+        it.error_info = .empty;
+        try it.error_info.appendSlice(a, text);
+        try it.error_info.print(a, "\n    ({s} trace on \"{s}\")", .{ op, full });
+        it.in_error = true;
+        it.endEvaluation();
+    };
+    return e;
 }
 
 /// Runs the `array` traces of a variable.
@@ -814,7 +834,11 @@ fn execCall(it: *Interp, argv: []const Value, c: ?*Cmd) Error!Value {
     }
     t.busy = false;
     // An enter trace can delete the command.
-    if (it.findCommand(try it.str(argv[0])) != self) return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
+    // An enter trace can also put a new command in its place, which
+    // then runs, as in Tcl.
+    if (it.findCommand(try it.str(argv[0]))) |now| {
+        if (now != self) return it.call(now, argv, c);
+    } else return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
     if (t.probes != 0) probe.fireCommand(it, self, argv, null);
     // The step traces watch each command inside the call.
     var steps: std.ArrayList(*ExecHook) = .empty;
