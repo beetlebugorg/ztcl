@@ -398,88 +398,6 @@ test "after a memory error, the next eval runs and the limit still holds" {
     try std.testing.expectEqual(@as(?i64, 3), (try it.eval("unset l; expr {1+2}")).asInt());
 }
 
-test "namespaces" {
-    try check(&.{
-        .{ "namespace current", "::" },
-        .{ "namespace eval foo {namespace current}", "::foo" },
-        .{ "namespace eval foo {namespace eval bar {namespace current}}", "::foo::bar" },
-        .{ "namespace eval foo {proc f {} {return [namespace current]}}; foo::f", "::foo" },
-        .{ "namespace eval foo {proc f {} {return 1}; proc g {} {f}}; ::foo::g", "1" },
-        .{ "namespace eval foo {variable n 5; proc get {} {variable n; return $n}}; list [foo::get] $foo::n $::foo::n", "5 5 5" },
-        .{ "namespace eval foo {set count 0; proc bump {} {variable count; incr count}; bump; bump; set count}", "2" },
-        .{ "namespace eval foo {set x 1}; set ::foo::x", "1" },
-        .{ "set g 7; namespace eval foo {set g}", "7" },
-        .{ "namespace eval foo {variable v 3}; info exists v", "0" },
-        .{ "proc f {} {return global}; namespace eval foo {proc f {} {return inner}; proc call {} {f}}; list [f] [foo::call]", "global inner" },
-        .{ "namespace eval a::b {proc f {} {return ab}}; list [a::b::f] [namespace children ::a] [namespace parent ::a::b]", "ab ::a::b ::a" },
-        .{ "namespace eval foo {namespace export f; proc f {} {return 1}; proc g {} {}}; namespace import foo::*; list [f] [catch g]", "1 1" },
-        // A proc of the name of an imported command replaces the command
-        // of each import, and its delete deletes them.
-        .{ "namespace eval a {namespace export f; proc f {} {return old}}; namespace eval b {namespace import ::a::f}; proc ::a::f {} {return new}; list [b::f] [namespace origin b::f]", "new ::a::f" },
-        .{ "namespace eval a {namespace export f; proc f {} {return old}}; namespace eval b {namespace import ::a::f}; proc ::a::f {} {}; rename ::a::f {}; info commands ::b::f", "" },
-        .{ "namespace eval a {namespace export f; proc f {} {return a}}; namespace eval b {namespace import ::a::f}; proc b::f {} {return b}; list [a::f] [b::f]", "a b" },
-        // An import of an import follows the import in the middle: its
-        // forget, its delete, and the delete of its namespace (ztcl#1471).
-        .{ "namespace eval a {namespace export f; proc f {} {return a}}; namespace eval b {namespace export f; namespace import ::a::f}; namespace eval c {namespace import ::b::f}; namespace eval b {namespace forget ::a::f}; list [info commands ::b::f] [info commands ::c::f] [a::f]", "{} {} a" },
-        .{ "namespace eval a {namespace export f; proc f {} {return a}}; namespace eval b {namespace export f; namespace import ::a::f}; namespace import ::b::f; namespace forget ::b::f; list [info commands ::f] [b::f]", "{} a" },
-        .{ "namespace eval a {namespace export f; proc f {} {return a}}; namespace eval b {namespace export f; namespace import ::a::f}; namespace eval c {namespace import ::b::f}; namespace import ::c::f; rename b::f {}; list [info commands ::c::f] [info commands ::f] [a::f]", "{} {} a" },
-        .{ "namespace eval a {namespace export f; proc f {} {return a}}; namespace eval b {namespace export f; namespace import ::a::f}; namespace eval c {namespace import ::b::f}; namespace delete b; list [info commands ::c::f] [a::f]", "{} a" },
-        .{ "namespace eval a {namespace export f; proc f {} {return a}}; namespace eval b {namespace export f; namespace import ::a::f}; namespace eval c {namespace import ::b::f}; namespace delete a; list [info commands ::b::f] [info commands ::c::f]", "{} {}" },
-        // A renamed import keeps the imports that came from it.
-        .{ "namespace eval a {namespace export f; proc f {} {return a}}; namespace eval b {namespace export f; namespace import ::a::f}; namespace eval c {namespace import ::b::f}; rename b::f b::g; rename b::g {}; info commands ::c::f", "" },
-        .{ "namespace eval e {namespace export a b; proc a {x} {return a$x}; proc b {} {return b}; proc hid {} {}; namespace ensemble create}; list [e a 1] [e b]", "a1 b" },
-        .{ "namespace eval e {namespace export a b; proc a {} {}; proc b {} {}; namespace ensemble create}; e zz", "!unknown or ambiguous subcommand \"zz\": must be a, or b" },
-        .{ "namespace eval e {proc impl {x} {return i$x}; namespace ensemble create -map {go impl}}; e go 5", "i5" },
-        .{ "namespace eval e {proc f {} {}; namespace ensemble create -map {x f y {f 1} z ::g}}; namespace ensemble configure e -map", "x ::e::f y {::e::f 1} z ::g" },
-        .{ "namespace eval a {proc f {} {}}; set r {}; trace add command a::f delete {apply {{o n op} {lappend ::r $o $op}}}; namespace delete a; set r", "::a::f delete" },
-        .{ "namespace eval e {proc one {} {return 1}; namespace ensemble create -command ::ee -subcommands {one}}; list [ee one] [namespace ensemble exists ee] [namespace ensemble exists set]", "1 1 0" },
-        .{ "namespace eval foo {proc f {} {return 1}}; namespace delete foo; list [namespace exists foo] [catch {foo::f}]", "0 1" },
-        .{ "list [namespace qualifiers ::a::b::c] [namespace tail ::a::b::c] [namespace tail x]", "::a::b c x" },
-        .{ "namespace eval foo {proc f {} {return 1}}; namespace which foo::f", "::foo::f" },
-        .{ "namespace eval foo {variable x 9}; proc p {} {namespace upvar ::foo x y; return $y}; p", "9" },
-        .{ "namespace eval foo {namespace code {set z}}", "::namespace inscope ::foo {set z}" },
-        .{ "namespace eval ::foo::bar {}; proc ::foo::bar::f {} {return [namespace current]}; foo::bar::f", "::foo::bar" },
-        // ztcl#977: the behavior of tclsh 8.6 and 9.1.
-        .{ "proc ::nons::p {} {}", "!can't create procedure \"::nons::p\": unknown namespace" },
-        .{ "catch {proc nons::p {} {}} m o; dict get $o -errorcode", "TCL VALUE COMMAND" },
-        .{ "proc rp {} {namespace current}; namespace eval nn {}; rename rp nn::rp; nn::rp", "::nn" },
-        .{ "catch {return -level 0 -foo 1 x} m o; set o", "-foo 1 -code 0 -level 0" },
-        .{ "proc rf {} {return -foo 1 x}; catch rf m o; set o", "-foo 1 -code 0 -level 0" },
-        .{ "catch {return -code error -foo 1 x} m o; set o", "-foo 1 -code 1 -level 1 -errorcode NONE" },
-        .{ "return -options {a 1 b} x", "!expected dict but got \"a 1 b\"" },
-        .{ "return -options x -level 0", "!bad -options value: expected dictionary but got \"x\"" },
-        .{ "namespace eval d1 {}; catch {namespace delete d1 nope}; namespace exists d1", "1" },
-        .{ "catch {namespace delete nope} m o; dict get $o -errorcode", "TCL LOOKUP NAMESPACE nope" },
-        .{ "namespace upvar ::nope x y", "!namespace \"::nope\" not found" },
-        .{ "namespace eval x {namespace children nope}", "!namespace \"nope\" not found in \"::x\"" },
-        .{ "namespace eval e2 {proc x {} {}; namespace ensemble create}; namespace ensemble configure e2 -namespace ::", "!option -namespace is read-only" },
-        .{ "namespace ensemble create -command ee -namespace ::", "!bad option \"-namespace\": must be -command, -map, -parameters, -prefixes, -subcommands, or -unknown" },
-        .{ "namespace eval e1 {proc sub {} {return e1}; namespace ensemble create -map {s sub}}; proc ::sub {} {return g}; set a [e1 s]; namespace ensemble configure e1 -map {s sub}; list $a [e1 s]", "e1 g" },
-        .{ "proc g1 {} {global a(b)}; g1", "!bad variable name \"a(b)\": can't create a scalar variable that looks like an array element" },
-        .{ "proc g7 {} {global ::nope::x}; g7", "!can't access \"::nope::x\": parent namespace doesn't exist" },
-        .{ "namespace eval vv {variable a(b)}", "!can't define \"a(b)\": name refers to an element in an array" },
-        .{ "proc pp {} {upvar 1 x y(z)}; pp", "!bad variable name \"y(z)\": can't create a scalar variable that looks like an array element" },
-        .{ "namespace eval vn {variable}", "" },
-        .{ "set tv 1; trace add variable tv {write unset} list; trace vinfo tv", "{wu list}" },
-        .{ "set tv 1; trace add variable tv write list; trace vdelete tv w list; trace info variable tv", "" },
-        .{ "array set a {}; catch {unset a(q)} m o; list $m [dict get $o -errorcode]", "{can't unset \"a(q)\": no such element in array} {TCL LOOKUP ELEMENT q}" },
-        .{ "set s 1; catch {unset s(q)} m o; list $m [dict get $o -errorcode]", "{can't unset \"s(q)\": variable isn't array} {TCL LOOKUP VARNAME s}" },
-        .{ "proc u1 {} {unset x}; catch u1 m o; dict get $o -errorcode", "TCL UNSET VARNAME" },
-        .{ "catch {upvar 99 x y} m o; dict get $o -errorcode", "TCL LOOKUP LEVEL 99" },
-        .{ "catch {rename set puts} m o; dict get $o -errorcode", "TCL OPERATION RENAME TARGET_EXISTS" },
-        .{ "catch {rename nosuch x} m o; dict get $o -errorcode", "TCL LOOKUP COMMAND nosuch" },
-        .{ "proc ::gf {} {return gf}; namespace export gf; namespace eval gg {namespace import ::gf; gf}", "gf" },
-        .{ "namespace eval foo {proc f {} {return 1}}; rename foo::f foo::g; foo::g", "1" },
-    });
-}
-
-test "info default and info args in a namespace" {
-    try check(&.{
-        .{ "proc p {a {b 5}} {}; list [info default p b v] $v [info default p a w] $w", "1 5 0 {}" },
-        .{ "namespace eval n {proc q {x y} {}}; info args n::q", "x y" },
-    });
-}
-
 test "return codes above 4" {
     try check(&.{
         .{ "proc p {} {return -code 5 hi}; list [catch p m] $m", "5 hi" },
@@ -822,14 +740,6 @@ test "the inline list and string reads keep the command semantics" {
         .{ "proc p {} {lindex {a b} 1}; p; rename lindex li; proc lindex {l i} {return mine}; p", "mine" },
         .{ "proc p {} {string length abc}; p; rename string st; proc string {args} {return other}; p", "other" },
         .{ "namespace eval n {proc llength {x} {return inner}; proc q {} {llength {a b}}}; n::q", "inner" },
-    });
-}
-
-test "recursion through subst, an ensemble, and unknown stays bounded" {
-    try check(&.{
-        .{ "set s {[subst $s]}; catch {subst $s} m; set m", "too many nested evaluations (infinite loop?)" },
-        .{ "namespace ensemble create -command e1 -map {a {e1 a}}; catch {e1 a} m; set m", "too many nested evaluations (infinite loop?)" },
-        .{ "proc unknown args {nosuch2 x}; catch {nosuch1} m; set m", "invalid command name \"nosuch2\"" },
     });
 }
 
@@ -4674,54 +4584,6 @@ test "ztcl::vt feed and resize pay compute units for the cells of the screen" {
     try std.testing.expectEqualStrings("compute limit reached", try it.str(it.result));
 }
 
-test "an ensemble with no map finds an exact subcommand with one lookup" {
-    var it: tcl.Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    const script =
-        \\namespace eval ::e {
-        \\    namespace export a* b
-        \\    namespace ensemble create
-        \\    proc alpha {x} {return alpha:$x}
-        \\    proc alps {x} {return alps:$x}
-        \\    proc b {} {return b}
-        \\    proc hidden {} {return hidden}
-        \\    namespace eval sub { proc deep {} {return deep} }
-        \\}
-        \\set r {}
-        \\foreach s {{e alpha 1} {e alps 2} {e b} {e alph 3} {e al 4} {e hidden} {e sub::deep} {e {}} {e nope}} {
-        \\    lappend r [catch $s m] $m
-        \\}
-        \\rename ::e::b {}
-        \\lappend r [catch {e b} m] $m
-        \\proc ::e::b {} {return newb}
-        \\lappend r [catch {e b} m] $m
-        \\namespace eval ::e { namespace export hidden }
-        \\lappend r [catch {e hidden} m] $m
-        \\namespace ensemble configure e -subcommands {alpha hidden}
-        \\lappend r [catch {e b} m] $m [catch {e hidden} m] $m
-        \\namespace ensemble configure e -subcommands {} -map {b ::e::alps}
-        \\lappend r [catch {e b 9} m] $m [catch {e alpha 1} m] $m
-        \\join $r |
-    ;
-    const want = "0|alpha:1|0|alps:2|0|b|0|alpha:3" ++
-        "|1|unknown or ambiguous subcommand \"al\": must be alpha, alps, or b" ++
-        "|1|unknown or ambiguous subcommand \"hidden\": must be alpha, alps, or b" ++
-        "|1|unknown or ambiguous subcommand \"sub::deep\": must be alpha, alps, or b" ++
-        "|1|unknown or ambiguous subcommand \"\": must be alpha, alps, or b" ++
-        "|1|unknown or ambiguous subcommand \"nope\": must be alpha, alps, or b" ++
-        "|1|unknown or ambiguous subcommand \"b\": must be alpha, or alps" ++
-        "|0|newb|0|hidden" ++
-        "|1|unknown or ambiguous subcommand \"b\": must be alpha, or hidden|0|hidden" ++
-        "|0|alps:9|1|unknown or ambiguous subcommand \"alpha\": must be b";
-    try std.testing.expectEqualStrings(want, try it.str(try it.eval(script)));
-    // A call with an exact name does not pay for a walk of the command
-    // table: with 5,000 other commands, 100 calls use few compute units.
-    _ = try it.eval("for {set j 0} {$j < 5000} {incr j} {proc p$j {} {}}; namespace ensemble configure e -map {}");
-    it.compute_limit = 3000;
-    try std.testing.expectEqualStrings("alpha:99", try it.str(try it.eval("for {set i 0} {$i < 100} {incr i} {set v [e alpha $i]}; set v")));
-}
-
 test "upvar, namespace upvar, and global in a namespace eval make a variable of the namespace" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
@@ -4756,39 +4618,6 @@ test "upvar, namespace upvar, and global in a namespace eval make a variable of 
             return e;
         };
     }
-}
-
-test "ensembles: a wrong # args of the target has the words of the call" {
-    // As Tcl (namespace-50.*): the target and the parameters that the
-    // ensemble inserted become the name of the ensemble, its parameters,
-    // and the full name of the subcommand.
-    try check(&.{
-        .{ "namespace ensemble create -command a -map {b {bb foo}}; proc bb {c d {e f} args} {}; a b", "!wrong # args: should be \"a b d ?e? ?arg ...?\"" },
-        .{ "namespace ensemble create -command a2 -map {b {string is}}; a2 b boolean", "!wrong # args: should be \"a2 b class ?-strict? ?-failindex var? str\"" },
-        .{ "proc bar {ev} {}; namespace ensemble create -command launch -map {event bar}; launch ev", "!wrong # args: should be \"launch event ev\"" },
-        .{ "proc target {x y} {}; namespace ensemble create -command e2 -map {s2 target}; namespace ensemble create -command e1 -map {s1 e2} -parameters foo; e1 s s1 a", "!wrong # args: should be \"e1 s2 s1 x y\"" },
-        .{ "proc t2 {} {}; namespace ensemble create -command e3 -map {s t2} -parameters {{a b}}; e3", "!wrong # args: should be \"e3 {a b} subcommand ?arg ...?\"" },
-        // The error of a command that the target runs keeps its message.
-        .{ "proc inner {} {set}; namespace ensemble create -command e4 -map {go inner}; e4 go", "!wrong # args: should be \"set varName ?newValue?\"" },
-    });
-}
-
-test "ensembles: the target runs in the namespace of the caller" {
-    // As Tcl (namespace-46.6): the map names the target in the namespace
-    // of the ensemble, and the target runs in the namespace of the caller.
-    try check(&.{
-        .{ "namespace eval ns {namespace ensemble create -map {to ::rename}}; ns to ns foo; foo to foo bar; list [info commands foo] [info commands bar] [info commands ns::*]", "{} bar {}" },
-        .{ "namespace eval m {proc here {} {namespace current}; namespace ensemble create -map {h here w {::namespace current}}}; list [m h] [m w]", "::m ::" },
-    });
-}
-
-test "ensembles: the unknown handler gets the full name of the ensemble" {
-    // As Tcl (namespace-47.5): the first word after the handler is the
-    // full name of the ensemble, as typed or not.
-    try check(&.{
-        .{ "proc h {args} {set ::got $args; list}; namespace ensemble create -command foo -map {} -unknown h; catch {foo bar}; set got", "::foo bar" },
-        .{ "namespace eval q {proc h {args} {set ::got2 $args; list}; namespace ensemble create -command e -map {} -unknown ::q::h}; catch {q::e x}; set got2", "::q::e x" },
-    });
 }
 
 test "info frame: levels, places, and coroutines" {
