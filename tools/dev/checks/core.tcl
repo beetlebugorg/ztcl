@@ -28,13 +28,19 @@ check unit core {
 }
 
 # The cases of ztcl::template, in the runner and in tclsh 8.6 when the
-# host has one.
+# host has one: with render, compile, and build, and in a standalone
+# file of build with no ztcl::template.
 check template core {
     set exe [runner]
-    sh -cases $exe --allow file,channels,package --tclsh tests/template/run.tcl
+    set f [file join [tmp template] cases.tcl]
+    sh -cases $exe --allow file,channels,package --tclsh tests/template/run.tcl -emit $f
+    sh $exe $f
+    case "standalone file" ok
     if {[auto_execok tclsh8.6] ne ""} {
         sh tclsh8.6 tests/template/run.tcl src/lib/template.tcl
         case "tclsh 8.6" ok
+        sh tclsh8.6 $f
+        case "standalone file in tclsh 8.6" ok
     }
 }
 

@@ -12,7 +12,7 @@ command ztcl::template {
     synopsis {ztcl::template SUBCOMMAND ?ARG ...?}
     summary {Fills text templates in the style of Handlebars with Tcl values.}
     description {
-        Fills a text template with the values of a dict. The tags follow Handlebars: `{{name}}` puts a value in the text with its HTML characters escaped, `{{{name}}}` puts it with no escapes, and the blocks `#if`, `#unless`, `#each`, and `#with` choose or repeat parts of the text. A template compiles one time to a Tcl proc.
+        Fills a text template with the values of a dict. The tags follow Handlebars: `{{name}}` puts a value in the text with its HTML characters escaped, `{{{name}}}` puts it with no escapes, and the blocks `#if`, `#unless`, `#each`, and `#with` choose or repeat parts of the text. A template compiles one time to a plain Tcl proc, which the bytecode compiler and the JIT run as any proc. `build` writes these procs to a Tcl file ahead of time.
 
         A path step reads a key of a dict, or with a number, an element of a list. `#each` walks a list, and `#each pairs` walks a dict, because a Tcl value has no type. A value is false when it is empty, `0`, or `false`. A block tag that is alone on its line takes the line with it.
 
@@ -22,7 +22,7 @@ command ztcl::template {
     page modules/template/
     see {format subst string}
     example {ztcl::template render {Hi {{name}}!} {name Ann}} {Hi Ann!}
-    error {ztcl::template nosuch} {unknown or ambiguous subcommand "nosuch": must be compile, eval, helper, partial, or render} {TCL LOOKUP SUBCOMMAND nosuch}
+    error {ztcl::template nosuch} {unknown or ambiguous subcommand "nosuch": must be build, compile, eval, helper, partial, or render} {TCL LOOKUP SUBCOMMAND nosuch}
 
     subcommand render {
         synopsis {ztcl::template render TEXT DATA}
@@ -73,6 +73,58 @@ command ztcl::template {
         }
         example {set t [ztcl::template compile {[{{x}}]}]; $t {x 1}} {[1]}
         error {ztcl::template compile {{{#if x}}{{/each}}}} {{{/each}} closes the block if} {ZTCL TEMPLATE}
+    }
+
+    subcommand build {
+        synopsis {ztcl::template build ?-namespace NS? ?-standalone? ?-o FILE? NAME TEXT ?NAME TEXT ...?}
+        synopsis {ztcl::template build ?-namespace NS? ?-standalone? ?-o FILE? FOLDER}
+        summary {Compiles templates ahead of time to a Tcl file of procs.}
+        flags {--allow package,file,channels}
+        description {
+            Compiles each template TEXT to a proc `NS::NAME` and gives the text of a Tcl file with these procs. The code of a proc is the code that `compile` makes: plain Tcl with `append`, `if`, `foreach`, and `dict get`, with no parse at run time and no `eval` of strings. A source of the file defines the procs, and `NS::NAME DATA` gives the text of the template.
+
+            With FOLDER in place of the pairs, each file `NAME.hbs` of the folder is a template. A partial `{{> NAME}}` is a call of the proc `NS::NAME`. A helper is a call of the command of the helper, and a name with no arguments is a helper only when the helper exists at the build. The file does a `package require ztcl::template::rt` of the small runtime, and `ztcl::template::rt::helper NAME COMMAND` adds a helper in a program with no `ztcl::template`.
+        }
+        returns {The text of the file, or an empty string with `-o`.}
+        argument NAME {
+            type string
+            summary {The name of the proc of the template.}
+        }
+        argument TEXT {
+            type string
+            summary {The template.}
+        }
+        argument FOLDER {
+            type {folder name}
+            summary {A folder with a file NAME.hbs for each template.}
+        }
+        option -namespace {
+            value NS
+            type {namespace name}
+            default ::tpl
+            summary {Sets the namespace of the procs.}
+            description {The file makes the namespace NS, and each proc is `NS::NAME`. A partial is a call of a proc of the same namespace.}
+            example {eval [ztcl::template build -namespace ::page hi {Hi {{name}}!}]; ::page::hi {name Ann}} {Hi Ann!}
+            error {ztcl::template build -namespace} {wrong # args: should be "ztcl::template build ?-namespace ns? ?-standalone? ?-o file? name text ?name text ...?"} {TCL WRONGARGS}
+        }
+        option -standalone {
+            type flag
+            summary {Puts a copy of the runtime in the file.}
+            description {With `-standalone`, the file has no `package require`. It runs in a program with no `ztcl::template`, and in tclsh 8.6 and 9.}
+            example {eval [ztcl::template build -standalone -namespace ::s row {<td>{{this}}</td>} list {{{#each l}}{{> row}}{{/each}}}]; ::s::list {l {1 2}}} {<td>1</td><td>2</td>}
+            noerrors {A flag has no value to check.}
+        }
+        option -o {
+            value FILE
+            type {file name}
+            summary {Writes the file to FILE in place of the result.}
+            description {With `-o`, the command needs the capabilities `file` and `channels`.}
+            example {close [file tempfile f]; ztcl::template build -namespace ::o -o $f hi {Hi {{name}}!}; source $f; set r [::o::hi {name Cy}]; file delete $f; set r} {Hi Cy!}
+            error {ztcl::template build -o} {wrong # args: should be "ztcl::template build ?-namespace ns? ?-standalone? ?-o file? name text ?name text ...?"} {TCL WRONGARGS}
+        }
+        example {eval [ztcl::template build -namespace ::b item {<li>{{name}}</li>}]; ::b::item {name Bo}} {<li>Bo</li>}
+        error {ztcl::template build t {{{#if x}}}} {template "t": the block if has no {{/if}}} {ZTCL TEMPLATE}
+        error {ztcl::template build -x a b} {bad option "-x": must be -namespace, -o, or -standalone} {ZTCL TEMPLATE}
     }
 
     subcommand partial {

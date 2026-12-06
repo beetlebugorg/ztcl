@@ -1,6 +1,6 @@
 # Module `ztcl::template`
 
-`ztcl::template` fills a text template with Tcl values. The tags follow Handlebars: `{{name}}` puts a value in the text with its HTML characters escaped, and blocks such as `{{#each}}` and `{{#if}}` repeat or choose parts of the text. A template compiles one time to a Tcl proc, so the next renders cost only the run of that proc.
+`ztcl::template` fills a text template with Tcl values. The tags follow Handlebars: `{{name}}` puts a value in the text with its HTML characters escaped, and blocks such as `{{#each}}` and `{{#if}}` repeat or choose parts of the text. A template compiles one time to a plain Tcl proc, so the next renders cost only the run of that proc. The bytecode compiler and the JIT run that proc as any proc. `build` writes the procs to a Tcl file ahead of time.
 
 ```tcl
 package require ztcl::template
@@ -22,6 +22,8 @@ The module is Tcl code in the program, and it needs the capability `package`. It
 ztcl::template render TEXT DATA
 ztcl::template eval TEXT ?DATA?
 ztcl::template compile TEXT
+ztcl::template build ?-namespace NS? ?-standalone? ?-o FILE? NAME TEXT ?NAME TEXT ...?
+ztcl::template build ?-namespace NS? ?-standalone? ?-o FILE? FOLDER
 ztcl::template partial NAME TEXT
 ztcl::template helper NAME ?COMMAND?
 ```
@@ -31,6 +33,7 @@ ztcl::template helper NAME ?COMMAND?
 | `render TEXT DATA` | Gives the text of the template with the values of the dict `DATA`. |
 | `eval TEXT ?DATA?` | Same as `render`. With no `DATA`, the variables of the caller are the data, and an array is a dict. |
 | `compile TEXT` | Gives a command that renders the template: `CMD DATA`. The same text gives the same command. |
+| `build ?OPTION ...? NAME TEXT ...` | Gives the text of a Tcl file with a proc `NS::NAME DATA` for each template. With a `FOLDER`, each file `NAME.hbs` of the folder is a template. See [Build ahead of time](#build-ahead-of-time). |
 | `partial NAME TEXT` | Makes the template `TEXT` available as `{{> NAME}}`. |
 | `helper NAME ?COMMAND?` | Makes `COMMAND` available as `{{NAME ARG ...}}`. The command gets the values of the arguments, and a dict of the pairs `key=value` as a last argument when the call has some. With no `COMMAND`, gives the command. An empty `COMMAND` removes the helper. |
 
@@ -68,10 +71,39 @@ A Tcl value has no type: a dict and a list of an even length can be the same str
 
 `eq`, `ne`, `lt`, `gt`, `le`, and `ge` compare two values. `not`, `and`, and `or` combine values. `len` gives the length of a list, and `join LIST ?SEP?` joins it. `lookup DICT KEY` reads a key with a name from a value. `default X Y` gives `Y` when `X` is empty. `format FMT ARG ...` calls `format`, and `add A B` adds two numbers.
 
+## Build ahead of time
+
+`build` compiles templates to a Tcl file of plain procs. The program sources the file and calls the procs, with no parse of the templates at run time:
+
+```tcl
+package require ztcl::template
+ztcl::template build -namespace ::page -o page.tcl \
+    row {<li>{{name}}</li>} \
+    list {<ul>{{#each people}}{{> row}}{{/each}}</ul>}
+
+# In the program:
+source page.tcl
+puts [page::list {people {{name Ann} {name Bo}}}]
+```
+
+The body of each proc is straight Tcl: `append` of literal text, `dict exists` and `dict get` on local variables, `if`, `foreach`, and `string map` for the escapes. It has no `eval` of strings and no `uplevel`. `compile` makes the same code in memory, so `render` and a built file give the same text.
+
+| Option | Description |
+|---|---|
+| `-namespace NS` | The namespace of the procs. The default is `::tpl`. |
+| `-standalone` | Puts a copy of the runtime in the file. The file then runs with no `ztcl::template`, in ztcl and in tclsh 8.6 and 9. |
+| `-o FILE` | Writes the file to `FILE` in place of the result. This needs the capabilities `file` and `channels`. |
+
+- A partial `{{> NAME}}` is a call of the proc `NS::NAME` of the same file, or of a file with the same namespace.
+- A helper is a call of the command of the helper. A file with no `-standalone` does a `package require ztcl::template::rt`, a small runtime. In a program with no `ztcl::template`, `ztcl::template::rt::helper NAME COMMAND` adds a helper.
+- A name with no arguments, such as `{{now}}`, is a helper only when a helper of that name exists at the build or the compile. Add the helpers before the build.
+
+`bench/stdlib/template/bench.tcl` measures one render of a page of 15 KB with each way.
+
 ## Errors
 
 A template with a block that has no close, a close of the wrong block, an `else` outside a block, a tag with no end, or an unknown helper or partial gives an error with the code `ZTCL TEMPLATE`.
 
 ## Tests
 
-`tests/template/cases.txt` has the cases. `tests/template/run.tcl` runs them in ztcl, and in tclsh 8.6 with the file of the package as its argument.
+`tests/template/cases.txt` has the cases. `tests/template/run.tcl` runs each case with `render`, with `compile`, and with a built file, in ztcl, and in tclsh 8.6 with the file of the package as its argument. With `-emit FILE`, it also writes a standalone file of all the cases, which checks itself in ztcl and in tclsh.
