@@ -194,6 +194,8 @@ const Level = struct {
     to: []const u8 = "",
     names: []const []const u8,
     next: usize = 0,
+    /// The mode of the source folder of a copy.
+    mode: u32 = 0,
 };
 
 fn tooDeep(it: *Interp, verb: []const u8, shown: []const u8) Error {
@@ -446,7 +448,8 @@ fn copyTree(it: *Interp, from: []const u8, to: []const u8, shown: []const u8, ta
     };
     if (!fsroot.isDir(st.mode)) {
         if (!fsroot.isFile(st.mode)) return it.failCode("POSIX EACCES {permission denied}", "error copying \"{s}\": permission denied", .{shown});
-        return copyFile(it, from, to, shown);
+        try copyFile(it, from, to, shown);
+        return fileattr.copyMode(it, to, st.mode);
     }
     // A copy into the source or below it does not end.
     if (try insideSource(it, st, to)) return it.failCode("POSIX EINVAL {invalid argument}", "error copying \"{s}\" to \"{s}\": trying to copy a directory into itself", .{ shown, target });
@@ -454,10 +457,13 @@ fn copyTree(it: *Interp, from: []const u8, to: []const u8, shown: []const u8, ta
     var meter: cmds.Meter = .{};
     try chargeEntry(it, &meter, from.len + to.len);
     var stack: std.ArrayList(Level) = .empty;
-    try stack.append(a, .{ .rel = from, .to = to, .names = try listOrFail(it, from, "error copying: ") });
+    try stack.append(a, .{ .rel = from, .to = to, .names = try listOrFail(it, from, what), .mode = st.mode });
     while (stack.items.len > 0) {
         const top = &stack.items[stack.items.len - 1];
         if (top.next == top.names.len) {
+            // The folder gets the bits of its source when its files are
+            // in, so a folder with no write bit takes its copy first.
+            try fileattr.copyMode(it, top.to, top.mode);
             stack.items.len -= 1;
             continue;
         }
@@ -479,11 +485,12 @@ fn copyTree(it: *Interp, from: []const u8, to: []const u8, shown: []const u8, ta
         if (fsroot.isDir(cst.mode)) {
             if (stack.items.len >= tree_depth_limit) return tooDeep(it, "copying", shown);
             try mkdirOne(it, cto, shown);
-            try stack.append(a, .{ .rel = cfrom, .to = cto, .names = try listOrFail(it, cfrom, "error copying: ") });
+            try stack.append(a, .{ .rel = cfrom, .to = cto, .names = try listOrFail(it, cfrom, what), .mode = cst.mode });
             continue;
         }
         if (!fsroot.isFile(cst.mode)) return it.failCode("POSIX EACCES {permission denied}", "error copying \"{s}\": permission denied", .{shown});
         try copyFile(it, cfrom, cto, shown);
+        try fileattr.copyMode(it, cto, cst.mode);
     }
 }
 
@@ -1343,7 +1350,11 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     for (words.items) |word| {
         var pats: std.ArrayList([]const u8) = .empty;
         try braces(it, try std.mem.concat(a, u8, &.{ lead, word }), &pats);
-        for (pats.items) |pat0| {
+        for (pats.items) |pat_in| {
+            // In Tcl 8.6 `~\/` is `~/`: the backslash quotes the slash.
+            // `~/` alone is the home folder itself, with no slash, as in tclsh.
+            const tilde = dir == null and !it.tcl9();
+            const pat0 = if (tilde and eql(pat_in, "~/")) "~" else if (tilde and std.mem.startsWith(u8, pat_in, "~\\/")) try std.mem.concat(a, u8, &.{ "~", pat_in[2..] }) else pat_in;
             // A pattern that ends in a slash matches folders, and each
             // result keeps the slash.
             const slash = pat0.len > 1 and pat0[pat0.len - 1] == '/';
@@ -1352,7 +1363,11 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 // Tcl 8.6 expands ~ to $env(HOME), and has no lookup of
                 // `~user`: an error, even with -nocomplain.
                 try fsroot.noUser(it, pat);
-                pat = try fsroot.homeOf(it, pat);
+                // The home folder is a name, not a pattern: its
+                // characters such as `*` and `[` match only themselves.
+                const end = std.mem.indexOfScalar(u8, pat, '/') orelse pat.len;
+                const home = try fsroot.homeOf(it, pat[0..end]);
+                if (home.ptr != pat.ptr) pat = try std.mem.concat(a, u8, &.{ try quoteGlob(a, home), pat[end..] });
             }
             const first = results.items.len;
             if (pat.len == 0 and !slash) {

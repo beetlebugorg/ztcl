@@ -106,6 +106,19 @@ fn chmodAt(it: *Interp, p: fsroot.Parent, name: []const u8, mode: u32) Error!?sy
     return chmodByFd(it, p, name, mode);
 }
 
+/// Gives the copy `rel` the permission bits `mode` of its source, as
+/// CopyFileAtts of Tcl 8.6 (unix/tclUnixFCmd.c). A failure leaves the
+/// bits of the new file.
+pub fn copyMode(it: *Interp, rel: []const u8, mode: u32) Error!void {
+    if (comptime !supported or on_windows) return;
+    const p = switch (try fsroot.parentOf(it, rel)) {
+        .ok => |x| x,
+        .err => return,
+    };
+    defer sys.close(p.fd);
+    _ = try chmodAt(it, p, rel, mode & 0o7777);
+}
+
 /// Gives the owner read, write, and search on the folder `rel` before a
 /// `file delete -force` reads it, as DoRemoveDirectory of Tcl 8.6
 /// (unix/tclUnixFCmd.c). An error leaves the folder as it was: the
@@ -277,9 +290,9 @@ pub fn attributes(it: *Interp, args: []const Value) Error!Value {
     const name = try it.str(args[0]);
     if (comptime on_windows) return attributesWin(it, name, args[1..]);
     if (comptime !supported) return it.fail("file attributes is not available on this platform", .{});
-    const st = try info(it, name);
     const a = it.alloc();
     if (args.len == 1) {
+        const st = try info(it, name);
         var out: [6]Value = undefined;
         for (attr_names, 0..) |n, k| {
             out[2 * k] = .{ .str = n };
@@ -287,12 +300,14 @@ pub fn attributes(it: *Interp, args: []const Value) Error!Value {
         }
         return value.newList(a, &out);
     }
-    if (args.len == 2) return get(it, try option(it, args[1]), st);
+    if (args.len == 2) return get(it, try option(it, args[1]), try info(it, name));
     if (args.len % 2 == 0) return it.fail("wrong # args: must be \"file attributes name ?-option value ...?\"", .{});
     var k: usize = 1;
     while (k < args.len) : (k += 2) _ = try option(it, args[k]);
     k = 1;
-    while (k < args.len) : (k += 2) try set(it, name, try option(it, args[k]), try it.str(args[k + 1]), st);
+    // A change reads the file only for a symbolic mode: the errors of a
+    // missing file are those of the change, as in Tcl.
+    while (k < args.len) : (k += 2) try set(it, name, try option(it, args[k]), try it.str(args[k + 1]));
     return Value.empty;
 }
 
@@ -314,15 +329,18 @@ fn get(it: *Interp, k: usize, st: fsroot.Info) Error!Value {
         0 => .{ .str = try nameOf(it, "/etc/group", st.gid) },
         1 => .{ .str = try nameOf(it, "/etc/passwd", st.uid) },
         else => blk: {
-            // The form of `%0#5lo` in Tcl: a leading 0, at least 5 digits.
-            const o = try std.fmt.allocPrint(a, "0{o}", .{st.mode & 0o7777});
+            // The form of `%0#5lo` in Tcl: a leading 0, at least 5 digits,
+            // of the mode masked with 0x7FFF, as GetPermissionsAttribute
+            // of Tcl (unix/tclUnixFCmd.c): a folder keeps its type bit,
+            // 040755.
+            const o = try std.fmt.allocPrint(a, "0{o}", .{st.mode & 0o77777});
             if (o.len >= 5) break :blk .{ .str = o };
             break :blk .{ .str = try std.mem.concat(a, u8, &.{ "00000"[0 .. 5 - o.len], o }) };
         },
     };
 }
 
-fn set(it: *Interp, name: []const u8, k: usize, v: []const u8, st: fsroot.Info) Error!void {
+fn set(it: *Interp, name: []const u8, k: usize, v: []const u8) Error!void {
     const a = it.alloc();
     switch (k) {
         0, 1 => {
@@ -339,7 +357,8 @@ fn set(it: *Interp, name: []const u8, k: usize, v: []const u8, st: fsroot.Info) 
             if (errnoOf(rc)) |e| return fsroot.posixError(it, e, what);
         },
         else => {
-            const mode = permissions(v, st.mode & 0o7777) orelse return it.failCode("TCL VALUE PERMISSION", "unknown permission string format \"{s}\"", .{v});
+            const base: u32 = if (v.len > 0 and std.ascii.isDigit(v[0])) 0 else (try info(it, name)).mode & 0o7777;
+            const mode = permissions(v, base) orelse return it.failCode("TCL VALUE PERMISSION", "unknown permission string format \"{s}\"", .{v});
             const what = try std.fmt.allocPrint(a, "could not set permissions for file \"{s}\": ", .{name});
             const p = try parent(it, name, what);
             defer sys.close(p.fd);

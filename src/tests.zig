@@ -5022,3 +5022,45 @@ test "file rename of the root, a copy into a missing folder, glob of an empty pa
     ));
     try std.testing.expectEqualStrings("1 {error renaming \"/\" to \"td1\": file already exists} 1 {error renaming \"/\" to \"tf1\": trying to rename a volume or move a directory into itself} 1 {error copying \"f\" to \"no/such/g\": no such file or directory} 0 h/ . 1 0 1 1 1 {couldn't open \"f@\": filename is invalid on this platform}", got);
 }
+
+test "source applies the code of a return, file attributes checks the value first, and file copy keeps the mode, as tclsh 8.6 (#244)" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const root = try tmpFolder(&name, "fcmd244c");
+    defer removeFolder(root);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try tcl.fsroot.setRoot(&it, root);
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file) | @backingInt(cap.env));
+    const got = try it.str(try it.eval(
+        \\proc put {f text} {set c [open $f w]; puts -nonewline $c $text; close $c}
+        \\put s1 {return -code break "Silly result"}
+        \\put s2 {return -code error -errorinfo "Simulated stuff" -errorcode {a b c}}
+        \\put s3 {return -level 2 up}
+        \\set r {}
+        \\lappend r [catch {source s1} m] $m
+        \\lappend r [catch {source s2} m] $m $::errorInfo $::errorCode
+        \\proc p {} {source s3; return no}
+        \\lappend r [p]
+        \\# A change checks its value before the file.
+        \\lappend r [catch {file attributes nope -group foozzz} m] $m [catch {file attributes nope -permissions 0o000} m] $m
+        \\# A copy keeps the bits of the mode; a folder shows its type bit.
+        \\put f x
+        \\file attributes f -permissions 0o472
+        \\file mkdir d
+        \\file attributes d -permissions 0o751
+        \\file copy f g
+        \\file copy d e
+        \\lappend r [file attributes g -permissions] [file attributes e -permissions]
+        \\file attributes f -permissions 0o644
+        \\file attributes g -permissions 0o644
+        \\# The home folder in glob is a name, not a pattern.
+        \\file mkdir {h/a*b}
+        \\set env(HOME) {/h/a*b}
+        \\lappend r [glob ~] [glob ~\\/]
+    ));
+    try std.testing.expectEqualStrings("3 {Silly result} 1 {} {Simulated stuff\n    invoked from within\n\"source s2\"} {a b c} up 1 {could not set group for file \"nope\": group \"foozzz\" does not exist} 1 {could not set permissions for file \"nope\": no such file or directory} 00472 040751 /h/a*b /h/a*b/", got);
+}
