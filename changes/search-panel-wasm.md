@@ -1,0 +1,1 @@
+- **The search panel of the docs site runs a ztcl from main.** Its ranking by meaning uses the tensor commands of the WebAssembly build. A command that matches by the text of its page shows the text of the match.
