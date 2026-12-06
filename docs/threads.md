@@ -24,7 +24,7 @@ $ ztcl --allow thread threads.tcl
 
 ## Speed
 
-Each benchmark of `bench/` is as fast as `tclsh` 8.6.16 with Thread 2.8.11, or faster. Wall time in milliseconds, best of 5 runs, on a 4-core Intel Core i7-6700K. [Performance](performance.md#threads) has the method.
+Each benchmark of `bench/` is as fast as `tclsh` 8.6.16 with Thread 2.8.11, or faster. Wall time in milliseconds, best of 5 runs, on a 4-core Intel Core i7-6700K.
 
 | Benchmark | ztcl | tclsh 8.6.16 |
 |---|---|---|

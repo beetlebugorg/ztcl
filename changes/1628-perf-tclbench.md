@@ -1,0 +1,1 @@
+- **The performance page is tclbench only** (#1628). docs/performance.md has the results of tools/tclbench.tcl for each machine, with a time only for each benchmark that gives the result of tclsh 9.1.0. The sections and the charts of bench/compare, the JIT, threads, JSON, text, point procs, `ztcl::tensor`, and size are gone from the page and from the front page of the site.

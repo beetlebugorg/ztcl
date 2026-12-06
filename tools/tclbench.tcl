@@ -9,6 +9,7 @@
 #   zig-out/bin/tclsh tools/tclbench.tcl build ?--prefix DIR?
 #   zig-out/bin/tclsh tools/tclbench.tcl run --ztcl PATH --tclsh NAME=PATH ...
 #       ?--work DIR? ?--match GLOB? ?--machine TEXT?
+#   zig-out/bin/tclsh tools/tclbench.tcl report ?--work DIR?
 #
 # build: downloads the source of each Tcl release of `releases` at its
 # core- tag from https://github.com/tcltk/tcl, and builds it in unix/
@@ -40,8 +41,14 @@
 # "differs" (both ran, another result), "fails" (ztcl gave an error or
 # no result, and the reference ran), and "not in the reference" (the
 # reference gave an error, such as for a command that Tcl 9 removed).
-# The summary is the geometric mean of the ratio of the time of the
-# reference to the time of ztcl over the matched benchmarks.
+# The ratios are the time of each tclsh divided by the time of ztcl,
+# as geometric means over the matched benchmarks, in all and for each
+# .bench file.
+#
+# run keeps its data in WORK: run.txt (the machine, the date, and the
+# versions), data-NAME.txt (a line {file benchmark microseconds} for
+# each time), and results-NAME.txt (the records). report prints the
+# section of docs/performance.md again from that data, with no run.
 
 set releases {8.6.16 9.0.5 9.1.0}
 set tclbench_url https://github.com/tcltk/tclbench
@@ -61,6 +68,7 @@ set recorder {	if {[info exists ::env(TCLBENCH_RESULTS)]} {
 proc usage {} {
     puts stderr "usage: tclbench.tcl build ?--prefix DIR?"
     puts stderr "       tclbench.tcl run --ztcl PATH --tclsh NAME=PATH ... ?--work DIR? ?--match GLOB? ?--machine TEXT?"
+    puts stderr "       tclbench.tcl report ?--work DIR?"
     exit 2
 }
 
@@ -110,12 +118,14 @@ proc records {file} {
     return $got
 }
 
-# Runs each .bench file in one interpreter. Gives name -> microseconds,
-# and writes the records of the results into RESULTS.
-proc runOne {interp lib files results log match} {
-    file delete $results
+# Runs each .bench file in one interpreter, and writes DATA: a line
+# {file name microseconds} for each benchmark with a time. The recorder
+# writes the records of the results into RESULTS.
+proc runOne {interp lib files results data log match} {
+    file delete $results $data
     set ::env(TCLBENCH_RESULTS) $results
-    set times [dict create]
+    set d [open $data w]
+    fconfigure $d -encoding utf-8
     foreach file $files {
         set cmd [list $interp $lib -match $match -rmatch {} -autos 1 \
             -iters 5000 -interp $interp -errors 0 -threads 0 $file]
@@ -127,11 +137,13 @@ proc runOne {interp lib files results log match} {
         }
         if {[catch {dict size $out}]} continue
         dict for {name t} $out {
-            if {[string is double -strict $t]} { dict set times $name $t }
+            if {[string is double -strict $t]} {
+                puts $d [list [file rootname [file tail $file]] $name $t]
+            }
         }
     }
+    close $d
     unset ::env(TCLBENCH_RESULTS)
-    return $times
 }
 
 proc machine {} {
@@ -207,18 +219,65 @@ proc run {argv} {
         file link -symbolic $zlink $ztcl
     }
 
+    # The facts of the run, for the report.
+    set f [open $work/run.txt w]
+    fconfigure $f -encoding utf-8
+    puts $f [list machine $machine date [clock format [clock seconds] -format %Y-%m-%d] \
+        tclsh [dict keys $tclshs] ztcl [exec $ztcl --version]]
+    close $f
+
     set here [pwd]
     cd $src
-    set interps [list ztcl $zlink {*}$tclshs]
-    foreach {name path} $interps {
+    foreach {name path} [list ztcl $zlink {*}$tclshs] {
         puts stderr "running $name: $path"
-        dict set times $name [runOne $path $lib $files $work/results-$name.txt $work/errors-$name.txt $match]
-        dict set recs $name [records $work/results-$name.txt]
+        runOne $path $lib $files $work/results-$name.txt $work/data-$name.txt $work/errors-$name.txt $match
     }
     cd $here
+    report [list --work $work]
+}
+
+# The time of each benchmark of a data file: name -> {file microseconds}.
+proc data {file} {
+    set got [dict create]
+    if {![file exists $file]} { return $got }
+    set f [open $file]
+    fconfigure $f -encoding utf-8
+    while {[gets $f line] >= 0} {
+        lassign $line bench name t
+        dict set got $name [list $bench $t]
+    }
+    close $f
+    return $got
+}
+
+# The geometric mean of a list of ratios, or "-" for an empty list.
+proc gmean {list} {
+    if {![llength $list]} { return - }
+    set sum 0.0
+    foreach q $list { set sum [expr {$sum + log($q)}] }
+    return [format %.2f [expr {exp($sum / [llength $list])}]]
+}
+
+proc report {argv} {
+    set work [file normalize tclbench-work]
+    foreach {k v} $argv {
+        switch -- $k {
+            --work { set work [file normalize $v] }
+            default { usage }
+        }
+    }
+    set f [open $work/run.txt]
+    fconfigure $f -encoding utf-8
+    set facts [read $f]
+    close $f
+    set tclshs [dict get $facts tclsh]
+    set ref [lindex $tclshs end]
+    foreach name [list ztcl {*}$tclshs] {
+        dict set recs $name [records $work/results-$name.txt]
+        dict set times $name [data $work/data-$name.txt]
+    }
 
     # The comparison with the reference.
-    set ref [lindex $tclshs end-1]
     set refrecs [dict get $recs $ref]
     set zrecs [dict get $recs ztcl]
     set matched {}
@@ -242,40 +301,63 @@ proc run {argv} {
         if {![dict exists $refrecs $name]} { lappend notref $name }
     }
 
-    # The page section.
-    set vers [lmap {name path} $tclshs {string cat "tclsh $name"}]
-    puts "Machine: $machine. Date: [clock format [clock seconds] -format %Y-%m-%d]. tclbench [string range $::tclbench_commit 0 7]."
-    puts ""
-    puts "Of [expr {[llength $matched] + [llength $differs] + [llength $fails]}] benchmarks that the reference ([lindex $vers end]) runs, [llength $matched] match, [llength $differs] differ, and [llength $fails] fail in ztcl. [llength $notref] more give an error in the reference."
-    puts ""
-    set logsum 0.0
+    # The ratio of the time of each tclsh to the time of ztcl for each
+    # matched benchmark, in all and for each .bench file.
+    set ratios [dict create]
+    set benches [dict create]
     foreach name $matched {
-        set logsum [expr {$logsum + log([dict get $times $ref $name] / max([dict get $times ztcl $name], 1e-9))}]
+        lassign [dict get $times ztcl $name] bench zt
+        set zt [expr {max($zt, 1e-9)}]
+        dict lappend benches $bench $name
+        foreach v $tclshs {
+            if {![dict exists $times $v $name]} continue
+            set q [expr {[lindex [dict get $times $v $name] 1] / $zt}]
+            dict lappend ratios all,$v $q
+            dict lappend ratios $bench,$v $q
+        }
     }
-    if {[llength $matched]} {
-        puts [format "Geometric mean of the time of %s divided by the time of ztcl over the matched benchmarks: %.2f." [lindex $vers end] [expr {exp($logsum / [llength $matched])}]]
-        puts ""
+    set get {apply {{d k} {expr {[dict exists $d $k] ? [dict get $d $k] : {}}}}}
+
+    set vers [lmap v $tclshs {string cat "tclsh $v"}]
+    puts "[dict get $facts machine]. [dict get $facts ztcl], [join $vers {, }]. tclbench [string range $::tclbench_commit 0 7], [dict get $facts date]."
+    puts ""
+    set total [expr {[llength $matched] + [llength $differs] + [llength $fails]}]
+    puts "Of the $total benchmarks that tclsh $ref runs with no error, ztcl gives the same result in [llength $matched], another result in [llength $differs], and an error or no time in [llength $fails]. [llength $notref] more give an error in tclsh $ref."
+    puts ""
+    puts "Each number is the time of tclsh divided by the time of ztcl: above 1, ztcl is faster. It is the geometric mean over the benchmarks with the same result."
+    puts ""
+    puts "| File | Benchmarks | [join $vers { | }] |"
+    puts "|---|---:|[string repeat ---:| [llength $vers]]"
+    puts "| **All** | [llength $matched] | [join [lmap v $tclshs {gmean [{*}$get $ratios all,$v]}] { | }] |"
+    foreach bench [lsort [dict keys $benches]] {
+        puts "| $bench | [llength [dict get $benches $bench]] | [join [lmap v $tclshs {gmean [{*}$get $ratios $bench,$v]}] { | }] |"
     }
-    foreach {title list} [list Differ $differs Fail $fails "Not in the reference" $notref] {
+    puts ""
+    foreach {title list} [list "Another result" $differs "An error or no time in ztcl" $fails "An error in tclsh $ref" $notref] {
         if {![llength $list]} continue
         puts "$title: [join [lmap n $list {string cat `$n`}] {, }]."
         puts ""
     }
+    puts "<details><summary>The time of each benchmark</summary>"
+    puts ""
     puts "Microseconds for each iteration. Lower is faster."
     puts ""
     puts "| Benchmark | ztcl | [join $vers { | }] |"
-    puts "|---|---|[string repeat ---| [llength $vers]]"
+    puts "|---|---:|[string repeat ---:| [llength $vers]]"
     foreach name $matched {
-        set row [list [format %.2f [dict get $times ztcl $name]]]
-        foreach {tname path} $tclshs {
-            lappend row [expr {[dict exists $times $tname $name] ? [format %.2f [dict get $times $tname $name]] : "-"}]
+        set row [list [format %.2f [lindex [dict get $times ztcl $name] 1]]]
+        foreach v $tclshs {
+            lappend row [expr {[dict exists $times $v $name] ? [format %.2f [lindex [dict get $times $v $name] 1]] : "-"}]
         }
         puts "| `$name` | [join $row { | }] |"
     }
+    puts ""
+    puts "</details>"
 }
 
 switch -- [lindex $argv 0] {
     build { build [lrange $argv 1 end] }
     run { run [lrange $argv 1 end] }
+    report { report [lrange $argv 1 end] }
     default { usage }
 }

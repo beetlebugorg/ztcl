@@ -84,8 +84,6 @@ Wall time of the whole process, the best of 5 runs, on the `ubuntu-24.04-arm` ru
 | `foreach.tcl` | 17 ms | 11 ms | 8 ms |
 | `fib.tcl` | 15 ms | 11 ms | 10 ms |
 
-[Performance](performance.md#the-jit) has all scripts and the larger programs.
-
 ## Safety
 
 - Code memory is never writable and executable at once.

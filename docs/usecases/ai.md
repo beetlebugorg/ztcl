@@ -60,7 +60,7 @@ while {![dict get $g done]} {
 
 `llm step` runs one forward pass. So the window of the picture runs one step for each event, and stays live while the model writes.
 
-On an Intel Core i7-6700K, the example on `main` gives these tokens per second, best of 3 runs. The text of each row is the same as the text of `run.c`. [Performance](../performance.md#ztcltensor) has the method and the numbers of `v1.0.0-beta.4`.
+On an Intel Core i7-6700K, the example on `main` gives these tokens per second, best of 3 runs. The text of each row is the same as the text of `run.c`.
 
 | Runner | Greedy | Sampled |
 |---|---:|---:|
