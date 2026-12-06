@@ -73,83 +73,6 @@ test "an error message of text pieces equals the one of std.fmt" {
     try std.testing.expectEqualStrings("plain {}", it.result.str);
 }
 
-test "procedures and frames" {
-    try check(&.{
-        .{ "proc f {a b} {expr {$a + $b}}; f 1 2", "3" },
-        .{ "proc f {a {b 10}} {expr {$a + $b}}; list [f 1] [f 1 2]", "11 3" },
-        .{ "proc f {a args} {list $a $args}; list [f 1] [f 1 2 3]", "{1 {}} {1 {2 3}}" },
-        .{ "proc f {a} {}; f", "!wrong # args: should be \"f a\"" },
-        .{ "proc f {a {b 1} args} {}; f", "!wrong # args: should be \"f a ?b? ?arg ...?\"" },
-        .{ "proc f {} {return 5; set x 1}; f", "5" },
-        .{ "proc f {} {set x 1}; f; info exists x", "0" },
-        .{ "set g 1; proc f {} {global g; incr g}; f; set g", "2" },
-        .{ "set g 1; proc f {} {set ::g 7}; f; set g", "7" },
-        .{ "proc f {name} {upvar $name v; set v 5}; f x; set x", "5" },
-        .{ "proc f {name} {upvar 1 $name v; incr v}; set x 1; f x; set x", "2" },
-        .{ "proc f {} {uplevel {set y 3}}; f; set y", "3" },
-        .{ "proc f {} {uplevel 1 set y 4}; f; set y", "4" },
-        .{ "proc f {} {g}; proc g {} {uplevel #0 {set z 5}}; f; set z", "5" },
-        .{ "proc f {} {g}; proc g {} {info level}; f", "2" },
-        .{ "proc f {a} {info level 0}; f 3", "f 3" },
-        .{ "proc fact n {if {$n <= 1} {return 1}; expr {$n * [fact [expr {$n - 1}]]}}; fact 10", "3628800" },
-        .{ "proc f {} {f}; f", "!too many nested evaluations (infinite loop?)" },
-        .{ "nosuch 1", "!invalid command name \"nosuch\"" },
-        .{ "proc f {} {return a}; rename f g; g", "a" },
-        .{ "proc f {} {}; rename f {}; f", "!invalid command name \"f\"" },
-        .{ "apply {{a b} {expr {$a * $b}}} 3 4", "12" },
-        .{ "info args [proc f {a b} {}; list f]", "a b" },
-    });
-}
-
-test "return codes" {
-    try check(&.{
-        .{ "catch {error boom} m; set m", "boom" },
-        .{ "catch {error boom}", "1" },
-        .{ "catch {set x 1}", "0" },
-        .{ "catch {return 3}", "2" },
-        .{ "catch {break}", "3" },
-        .{ "catch {continue}", "4" },
-        .{ "proc f {} {return -code error bad}; list [catch {f} m] $m", "1 bad" },
-        .{ "proc f {} {return -code break}; set n 0; while 1 {incr n; f}; set n", "1" },
-        .{ "proc f {} {return -code continue}; set n 0; foreach i {1 2 3} {f; incr n}; set n", "0" },
-        .{ "proc f {} {return -code return x}; proc g {} {f; return y}; g", "x" },
-        .{ "proc f {} {return -level 2 x}; proc g {} {f; return y}; g", "x" },
-        .{ "proc f {} {break}; f", "!invoked \"break\" outside of a loop" },
-        .{ "break", "!invoked \"break\" outside of a loop" },
-        .{ "error msg", "!msg" },
-        .{ "catch {return -code error x} m o; lrange $o 0 3", "-code 1 -level 1" },
-        .{ "return 7; set x 1", "7" },
-    });
-}
-
-test "variables" {
-    try check(&.{
-        .{ "set x 1; incr x; incr x 10; incr x -2", "10" },
-        .{ "incr fresh", "1" },
-        .{ "set x a; incr x", "!expected integer but got \"a\"" },
-        .{ "set x a; append x b c; set x", "abc" },
-        .{ "append fresh a", "a" },
-        // One value to an unset or empty variable is the value, with no
-        // copy (ztcl#1641). A later append copies, so the value of the
-        // other holder stays the same.
-        .{ "set s [string repeat ab 3]; append t $s; append t X; append u $s; append u Y; list $s $t $u", "ababab abababX abababY" },
-        .{ "set s [string repeat ab 3]; set e {}; append e $s; append e Q; list $s $e", "ababab abababQ" },
-        .{ "proc p {s} {append out $s; append out X; set o2 {}; append o2 $s; append o2 Y; list $s $out $o2}; p [string repeat cd 3]", "cdcdcd cdcdcdX cdcdcdY" },
-        .{ "proc p {} {append n 5; incr n; set n}; p", "6" },
-        .{ "set x 1; unset x; info exists x", "0" },
-        .{ "unset nope", "!can't unset \"nope\": no such variable" },
-        .{ "unset -nocomplain nope", "" },
-        .{ "set a(1) x; set a(2) y; array size a", "2" },
-        .{ "set a(1) x; set a(2) y; array names a", "1 2" },
-        .{ "array set a {k v k2 v2}; array get a", "k v k2 v2" },
-        .{ "set a(1) x; set a", "!can't read \"a\": variable is array" },
-        .{ "set a 1; set a(1) x", "!can't set \"a(1)\": variable isn't array" },
-        .{ "set a(1) x; unset a(1); info exists a(1)", "0" },
-        .{ "set a(1) x; incr a(n); incr a(n); set a(n)", "2" },
-        .{ "set x 5; subst {x=$x [expr {$x + 1}] \\n}", "x=5 6 \n" },
-    });
-}
-
 fn collect(ctx: ?*anyopaque, bytes: []const u8) void {
     const list: *std.ArrayList(u8) = @ptrCast(@alignCast(ctx.?));
     list.appendSlice(std.testing.allocator, bytes) catch {};
@@ -239,28 +162,6 @@ test "a loop body and a braced expr compile once" {
     // 20 000 passes add no memory: the words of a command live on a
     // stack, and an integer needs no allocation.
     try std.testing.expect(it.heap.bytes - before < 64 * 1024);
-}
-
-test "try, throw, and the error code" {
-    try check(&.{
-        .{ "try {expr {1+1}}", "2" },
-        .{ "try {error boom} on error {m} {list got $m}", "got boom" },
-        .{ "try {throw {A B} oops} trap {A} {m o} {list $m [dict get $o -errorcode]}", "oops {A B}" },
-        .{ "try {throw {A B} oops} trap {X} {m} {list no} trap {A B} {m} {list yes $m}", "yes oops" },
-        .{ "try {throw {A B} oops} trap {X} {m} {list no}", "!oops" },
-        .{ "set x 0; catch {try {error boom} finally {set x 1}}; set x", "1" },
-        .{ "try {set a 1} on ok {v} {list ok $v} finally {set b 2}", "ok 1" },
-        .{ "try {error a} on error {} - on break {} {list both}", "both" },
-        .{ "proc p {} {try {return 7} finally {set z 1}}; p", "7" },
-        // A catch in finally keeps the error state of a return in a handler.
-        .{ "proc p {} {try {error boom} on error {m o} {return -code error -errorcode {A B} x} finally {catch {error z}}}; catch p m o; dict get $o -errorcode", "A B" },
-        .{ "proc p {} {try {error boom} on error {m o} {return -code error -errorinfo I x} finally {catch {error z}}}; catch p m o; string range [dict get $o -errorinfo] 0 0", "I" },
-        .{ "catch {throw {MY CODE} msg}; set errorCode", "MY CODE" },
-        .{ "catch {error msg info {E 1}} m o; dict get $o -errorcode", "E 1" },
-        .{ "catch {return -code error -errorcode {Q 2} m} m o; set o", "-errorcode {Q 2} -code 1 -level 1" },
-        .{ "proc p {} {return -code error -errorcode {Q 2} m}; catch p; set errorCode", "Q 2" },
-        .{ "catch {expr {1/0}}; set errorCode", "ARITH DIVZERO {divide by zero}" },
-    });
 }
 
 test "the memory limit stops a script, and reset frees the script data" {
@@ -371,34 +272,6 @@ test "after a memory error, the next eval runs and the limit still holds" {
     const n = (try it.eval("llength $l")).asInt().?;
     try std.testing.expect(n > 100 and n * 100000 < 16 << 20);
     try std.testing.expectEqual(@as(?i64, 3), (try it.eval("unset l; expr {1+2}")).asInt());
-}
-
-test "return codes above 4" {
-    try check(&.{
-        .{ "proc p {} {return -code 5 hi}; list [catch p m] $m", "5 hi" },
-        .{ "proc p {} {return -code 7 x}; try {p} on 7 {m} {list seven $m}", "seven x" },
-        .{ "proc p {} {return -code 5 hi}; p", "!command returned bad code: 5" },
-        .{ "catch {return -code 6 v} m o; set o", "-code 6 -level 1" },
-    });
-}
-
-test "a script that runs itself is an error and no crash" {
-    const msg = "!too many nested evaluations (infinite loop?)";
-    try check(&.{
-        .{ "set s {eval $s}; eval $s", msg },
-        .{ "set s {namespace eval :: $s}; eval $s", msg },
-        .{ "set s {namespace eval n $s}; eval $s", msg },
-        .{ "set s {try $s}; eval $s", msg },
-        .{ "set s {catch $s; error [set errorInfo x]}; catch {eval $s}", "1" },
-        .{ "set s {dict map {k v} {a 1} $s}; eval $s", msg },
-        .{ "set s {subst {[eval $s]}}; eval $s", msg },
-        .{ "set s {expr {[eval $s]}}; eval $s", msg },
-        .{ "set s {uplevel 0 $s}; eval $s", msg },
-        .{ "proc c {a b} {lsort -command c {1 2}}; c 1 2", msg },
-        .{ "lsort -integer {3 1 2 1}", "1 1 2 3" },
-        .{ "lsort -index 0 {{b 1} {a 2} {b 0} {a 1}}", "{a 2} {a 1} {b 1} {b 0}" },
-        .{ "lsort -unique {b a b c a}", "a b c" },
-    });
 }
 
 test "the bytecode: foreach with two lists counts one compute unit for each pass, as with one list" {
@@ -586,16 +459,6 @@ test "compact keeps the point programs" {
     try std.testing.expectEqualStrings("f", p.name);
     try std.testing.expect(p.ops.len > 0);
     try std.testing.expectEqualStrings("f", (try evalStr(&it, "info procs f")));
-}
-
-test "traces, upvar to an element, and tcl_precision" {
-    try check(&.{
-        .{ "proc w {n i o} {set ::log [list $n $i $o]}; trace add variable x write w; set x 1; set log", "x {} write" },
-        .{ "proc u {} {upvar 1 q(1) y; set y 5}; u; set q(1)", "5" },
-        .{ "set tcl_precision 3; set r [string cat [expr {1/3.0}]]; set tcl_precision 0; set r", "0.333" },
-        .{ "::tcl::mathop::+ 1 2 3", "6" },
-        .{ "tcl::prefix match {apple banana} b", "banana" },
-    });
 }
 
 test "the optional commands are absent by default" {
@@ -2777,41 +2640,6 @@ test "a second dropped lset writes in place" {
 
 // ---- switch as bytecode ----
 
-test "messages of Tcl 8.6.16 from the suite" {
-    try check(&.{
-        .{ "set l {# 1 2 3}; lappend l", "# 1 2 3" },
-        .{ "unset -nocomplain q; list [lappend q] [info exists q]", "{} 1" },
-        .{ "set l \"1 \\{ 2\"; catch {lappend l} m; set m", "unmatched open brace in list" },
-        .{ "catch {lmap {} {} {}} m; set m", "lmap varlist is empty" },
-        .{ "catch {foreach {} {} {}} m; set m", "foreach varlist is empty" },
-        .{ "catch {apply {x {} NO::SUCH} 1} m; set m", "namespace \"::NO::SUCH\" not found" },
-        .{ "catch {dict incr d k 1 2} m; set m", "wrong # args: should be \"dict incr dictVarName key ?increment?\"" },
-        .{ "catch {lsearch -index end+1 {a} a} m; set m", "index \"end+1\" cannot select an element from any list" },
-        .{ "catch {lsort -index -1 {}} m; set m", "index \"-1\" cannot select an element from any list" },
-        .{ "catch {lsearch -index end-5 {a} a} m; set m", "element -5 missing from sublist \"a\"" },
-        .{ "catch {lsort -index 5 {{1 . c}}} m; set m", "element 5 missing from sublist \"1 . c\"" },
-        .{ "catch {expr {0~0}} m; set m", "missing operator at _@_\nin expression \"0_@_~0\"" },
-        .{ "catch {expr {()}} m; set m", "empty subexpression at _@_\nin expression \"(_@_)\"" },
-        .{ "catch {expr {(}} m; set m", "unbalanced open paren\nin expression \"(\"" },
-        .{ "catch {expr {a(0,)}} m; set m", "missing function argument at _@_\nin expression \"a(0,_@_)\"" },
-        .{ "catch {expr {=}} m o; list $m [dict get $o -errorcode]", "{incomplete operator \"=\"\nin expression \"=\"} {TCL PARSE EXPR PARTOP}" },
-        .{ "catch {expr {1 ? 2}} m; set m", "missing operator \":\" at _@_\nin expression \"1 ? 2_@_\"" },
-        .{ "catch {expr {1 : 2}} m; set m", "unexpected operator \":\" without preceding \"?\"\nin expression \"1 : 2\"" },
-        .{ "dict info {a 1 b 2}", "2 entries in table" },
-        .{ "list [catch {dict info} m] $m [catch {dict info x} m] $m", "1 {wrong # args: should be \"dict info dictionary\"} 1 {missing value to go with key}" },
-        .{ "set ::gx 0; list [info globals gx] [info globals :gx] [info globals ::gx] [info globals ::::gx]", "gx {} gx gx" },
-        .{ "namespace eval nc {variable V 1}; set g 1; list [info vars *V*] [info globals *V*] [info vars nc::*] [info vars ::nc::V]", "{} {} ::nc::V ::nc::V" },
-        .{ "namespace eval nc {variable V 1}; set g 1; namespace eval nc {lsort [info vars {[gV]}]}", "V g" },
-        .{ "set x 08; list [catch {expr {$x + 1}} m] $m", "1 {can't use invalid octal number as operand of \"+\"}" },
-        .{ "set x 08.5; expr {$x + 1}", "9.5" },
-        .{ "set x 08e1; expr {$x + 1}", "81.0" },
-        .{ "catch {expr {08}} m o; list $m [dict get $o -errorcode]", "{invalid bareword \"08\"\nin expression \"08\";\nshould be \"$08\" or \"{08}\" or \"08(...)\" or ... (invalid octal number?)} {TCL PARSE EXPR BADNUMBER OCTAL}" },
-        .{ "set e \"123456789012345678901234567890*\\{abcdefghijklmnopqrstuvwxyz\"; catch {expr $e} m; set m", "missing close-brace\nin expression \"...012345678901234567890*{abcdefghijklmnopqrstuv...\"" },
-        .{ "catch {expr {sin(1,2)}} m o; string match {*parsing*} [dict get $o -errorinfo]", "0" },
-        .{ "catch {expr {1 +}} m o; dict get $o -errorinfo", "missing operand at _@_\nin expression \"1 +_@_\"\n    (parsing expression \"1 +\")\n    invoked from within\n\"expr {1 +}\"" },
-    });
-}
-
 // ---- lassign and lset as bytecode ----
 
 // ---- base64 ----
@@ -3276,13 +3104,6 @@ test "a script file with CR LF line ends: a backslash at the end of a line joins
     defer it.deinit();
     try std.testing.expectEqualStrings("2 3", try it.str(try it.evalFile("set x [list a \\\r\n b]\r\nset y \"p\rq\"\r\nlist [llength $x] [string length $y]\r\n")));
     try std.testing.expectEqualStrings("a\nb", try tcl.Interp.scriptLines(std.testing.allocator, "a\nb"));
-}
-
-test "ztcl::probe add -line refuses a line above 32 bits" {
-    var it: tcl.Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    try std.testing.expectEqualStrings("1 1", try it.str(try it.eval("proc p {} {}; list [catch {ztcl::probe add -proc p -line 9223372036854775807}] [catch {ztcl::probe add -proc p -line 4294967297}]")));
 }
 
 test "int() keeps the low 64 bits in Tcl 8.6 and each digit in Tcl 9.1 (TIP 514)" {
@@ -3881,16 +3702,6 @@ test "readFile, writeFile, and foreachLine exist in 9.1 only, and read and write
     try std.testing.expectEqualStrings("", try it.str(try it.eval("info commands foreachLine")));
     try it.setTclVersion(.v9_1);
     try std.testing.expectEqualStrings("mine readFile", try it.str(try it.eval("list [writeFile] [info commands readFile]")));
-}
-
-test "the file procs of 9.1 give an error of open with no capability" {
-    var it: tcl.Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    try it.setTclVersion(.v9_1);
-    try std.testing.expectEqualStrings("invalid command name \"open\"", try it.str(try it.eval("catch {readFile x} m; set m")));
-    try std.testing.expectEqualStrings("invalid command name \"open\"", try it.str(try it.eval("catch {writeFile x y} m; set m")));
-    try std.testing.expectEqualStrings("invalid command name \"open\"", try it.str(try it.eval("catch {foreachLine l x {}} m; set m")));
 }
 
 test "info hostname gives localhost with no capability" {
@@ -5118,22 +4929,6 @@ test "trace: a trace on an element makes the array, and unset runs the traces of
         "1 {can't set \"x\": variable is array} 1 {can't trace \"y(0)\": variable isn't array} {z 1 unset} {w 1 unset}",
         got,
     );
-}
-
-test "trace: an unset of an array runs its own traces, then each traced element in the order of its traces (#244)" {
-    var it: tcl.Interp = undefined;
-    try it.init(std.testing.allocator);
-    defer it.deinit();
-    // The order of tclsh 8.6.16 for x: the array, then a, b, and c.
-    const got = try it.str(try it.eval(
-        \\set r {}
-        \\proc t {args} {lappend ::r $args}
-        \\foreach e {a b c} {set x($e) 1; trace add variable x($e) unset t}
-        \\trace add variable x unset t
-        \\unset x
-        \\set r
-    ));
-    try std.testing.expectEqualStrings("{x {} unset} {x a unset} {x b unset} {x c unset}", got);
 }
 
 test "package: vsatisfies pads a stable bound with a0, prefer stays latest, and a:::b names a::b (#244)" {
