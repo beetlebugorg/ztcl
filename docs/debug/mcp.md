@@ -78,4 +78,4 @@ In the file, each request is on one line.
 
 4. `ztcl_eval` calls `average {4 -2 8}` in the interpreter of the last run. The answer is `10`, and the right average is 3. Line 6 sets `n` to 0 at a negative item, so the count is wrong also when the run has no error.
 
-`tests/debug-examples.sh` runs this session and checks these answers.
+`tests/debug-examples.tcl` runs this session and checks these answers.

@@ -90,12 +90,12 @@ check typeset docs {
 
 # The examples of the use-case pages (examples/usecases/).
 check usecases docs {
-    sh -cases tests/usecases.sh [shellQuote [file normalize [runner]]]
+    sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/usecases.tcl [shellQuote [file normalize [runner]]]
 }
 
 # The examples of the debugging pages, and the lines that the pages show.
 check debug-examples docs {
-    sh -cases tests/debug-examples.sh [shellQuote [file normalize [runner]]]
+    sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/debug-examples.tcl [shellQuote [file normalize [runner]]]
 }
 
 # The style of the pages: the words, the length of a sentence, the links.
@@ -115,7 +115,7 @@ check site site -needs markdown {
     set pages [llength [split [string trim [sh "find [shellQuote $site] -name index.html"]] \n]]
     metric pages $pages "" -better high
     step "check the pages"
-    sh -cases tests/site.sh $site
+    sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/site.tcl $site
 }
 
 # The live examples of the pages run in a browser, with a picture of each

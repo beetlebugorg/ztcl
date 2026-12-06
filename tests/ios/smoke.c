@@ -1,4 +1,4 @@
-/* The check of libztcl-embed.a in the iOS Simulator (tests/ios-sim.sh).
+/* The check of libztcl-embed.a in the iOS Simulator (tests/ios-sim.tcl).
  * It runs scripts through include/ztcl.h and prints one line for each
  * check, then "ok" or the count of the failures.
  *

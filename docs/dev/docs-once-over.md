@@ -4,7 +4,7 @@ This file is the plan and the state of the once-over. It is not on the site.
 
 ## Done
 
-- #196: the build drops the comment lines of the Markdown. A `<!-- run -->` block is a live example, and its `text` block shows until it runs. A live example of `ztcl::vt` has a Screen button. `tests/site.sh` fails on a page that shows `&lt;!--`.
+- #196: the build drops the comment lines of the Markdown. A `<!-- run -->` block is a live example, and its `text` block shows until it runs. A live example of `ztcl::vt` has a Screen button. `tests/site.tcl` fails on a page that shows `&lt;!--`.
 
 ## The design (user, 2026-11-26)
 
@@ -37,4 +37,4 @@ Each docs page gets the shell of the page (`docs/site/shell.js`, `ztcl-shell.was
 1. A helper for `clock format` when the page shell has a clock (see the questions file).
 2. A pass over each page for accuracy against main (#173).
 
-Resume: build with `zig build wasm wasm-threads wasm-shell` (own ZIG_LOCAL_CACHE_DIR and ZIG_GLOBAL_CACHE_DIR, memory cap), then `zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/site.tcl site && sh tests/site.sh site`. For the helpers, serve the site at `/ztcl/` and a ztk web build at `/ztk/play/`, and run `zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/site-helper.tcl chromium URL` (see the top of that file).
+Resume: build with `zig build wasm wasm-threads wasm-shell` (own ZIG_LOCAL_CACHE_DIR and ZIG_GLOBAL_CACHE_DIR, memory cap), then `zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/site.tcl site && zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/site.tcl site`. For the helpers, serve the site at `/ztcl/` and a ztk web build at `/ztk/play/`, and run `zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/site-helper.tcl chromium URL` (see the top of that file).

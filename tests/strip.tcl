@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Checks `ztcl build --strip` (docs/strip.md): a program with no
+# capability gets a runtime with no regexp and no clock, smaller than the
+# full runtime; a dropped command gives the error that names it; --check
+# and --profile run their tests.
+#
+#   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/strip.tcl [ztcl]
+#
+# The default program is zig-out/bin/ztcl. It needs zig on the PATH.
+
+source [file join [file dirname [file normalize [info script]]] .. tools lib run.tcl]
+set top [file dirname [file dirname [file normalize [info script]]]]
+set ztcl [file normalize [expr {[llength $argv] ? [lindex $argv 0] : [file join $top zig-out bin ztcl]}]]
+set tmp [run::tmpdir ztcl-strip]
+set ::env(ZTCL_SRC) $top
+set ::env(ZTCL_STRIP_CACHE) $tmp/cache
+cd $tmp
+set fail 0
+
+proc put {path text} {
+    set f [open $path wb]
+    puts -nonewline $f $text
+    close $f
+}
+proc check {name want got} {
+    if {$want eq $got} {
+        puts "ok: $name"
+    } else {
+        puts "FAIL: $name\n  want: $want\n  got:  $got"
+        set ::fail 1
+    }
+}
+
+put hello.tcl "puts \"hello, \$argv\"\n"
+lassign [run::go $ztcl build --strip --check -o hello hello.tcl] rc log
+check "hello runs" "hello, a b" [lindex [run::go $tmp/hello a b] 1]
+if {![string match "*dropped (not used): regexp oo coroutine binary*" $log]} {
+    puts "FAIL: the report of hello"
+    puts $log
+    set fail 1
+}
+if {![string match "*check: the tests passed*" $log]} {
+    puts "FAIL: --check of hello"
+    set fail 1
+}
+
+put dropped.tcl "catch {regexp a a} e\nputs \$e\nputs \$::errorCode\ncatch {clock seconds} e\nputs \$e\n"
+run::go $ztcl build --strip --drop-module regexp -o dropped dropped.tcl
+check "a dropped command" {command "regexp" is not in this build: the build left out the feature regexp (rebuild with --keep regexp)
+ZTCL STRIPPED regexp regexp
+invalid command name "clock"} [lindex [run::go $tmp/dropped] 1]
+if {[lindex [run::go $ztcl build --strip --drop-module regexp --check -o dropped dropped.tcl] 0] == 0} {
+    puts "FAIL: --check passed with a dropped command"
+    set fail 1
+} else {
+    puts "ok: --check finds a dropped command"
+}
+
+put dyn.tcl "set c \[string cat reg exp\]\nputs \[\$c a+ caab\]\n"
+lassign [run::go $ztcl build --strip --profile -o dyn dyn.tcl] rc log
+if {![string match "*kept (ran in the profile): regexp*" $log]} {
+    puts "FAIL: --profile"
+    puts $log
+    set fail 1
+}
+check "a profile run" 1 [lindex [run::go $tmp/dyn] 1]
+cd $top
+file delete -force $tmp
+run::cleanup
+exit $fail

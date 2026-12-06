@@ -26,4 +26,4 @@ The lesson [Debug a script](learn/91-debug-a-script.md) finds two bugs with a pr
 - `ztcl top` shows the interpreters and the threads of a program that runs with `--observe`: their state, compute units, and memory ([Observe a running program](observe.md)).
 - `ztcl code` has tools with short output for an agent that works on a source tree: search, read, edit, and run ([module page](modules/code.md)).
 
-The examples of these pages are in `examples/debug/` of the repository. `tests/debug-examples.sh` runs each one and checks the lines that the pages show.
+The examples of these pages are in `examples/debug/` of the repository. `tests/debug-examples.tcl` runs each one and checks the lines that the pages show.

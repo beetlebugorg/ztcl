@@ -32,7 +32,7 @@ check build-native targets {
 # ztcl build --strip leaves out the features that a script does not use,
 # and --check and --profile find the ones that it needs.
 check strip targets {
-    sh -cases tests/strip.sh [shellQuote [file normalize [runner]]]
+    sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/strip.tcl [shellQuote [file normalize [runner]]]
 }
 
 # docs/targets.md has a row for each runtime target of build.zig, and the
