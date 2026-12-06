@@ -681,3 +681,43 @@ proc a8 {} { set h {}; lappend h a; catch {lappend h b} r; lset h 0 z; list $h $
 proc a9 {} { set h {1 2}; trace add variable h write {apply {{a b c} {}}}; lappend h 3; lset h 0 x; set h }
 proc a10 {} { set h {}; foreach x {1 2 3} { lappend h $x }; set k [lmap y {1} { lappend h 4 }]; lset h 0 z; list $h $k }
 a10} {{z 2 3 4} {{1 2 3 4}}}
+test {a splice of a list at the end of a proc whose result the caller drops keeps the list owned/1} {proc tr {hv} { upvar 1 $hv h; set h [lreplace $h end end] }
+proc ti {hv v} { upvar 1 $hv h; set h [linsert $h 0 $v] }
+proc s1 {} { set h {1 2 3 4}; lset h 0 a; tr h; lset h 1 b; set h }
+proc s2 {} { set h {1 2 3 4}; lset h 0 a; set r [tr h]; lset h 1 b; list $h $r }
+proc s3 {} { set h {1 2 3}; lset h 0 a; ti h z; lset h 1 b; set r [ti h y]; lset h 0 Y; list $h $r }
+proc s4 {} { set h {1 2 3 4}; lset h 0 a; catch {tr h} r; lset h 0 c; list $h $r }
+proc s5 {} { set h {{1 2} 3 4}; lset h 0 0 x; tr h; set in [lindex $h 0]; lset h 0 1 y; list $h $in }
+s1} {a b 3}
+test {a splice of a list at the end of a proc whose result the caller drops keeps the list owned/2} {proc tr {hv} { upvar 1 $hv h; set h [lreplace $h end end] }
+proc ti {hv v} { upvar 1 $hv h; set h [linsert $h 0 $v] }
+proc s1 {} { set h {1 2 3 4}; lset h 0 a; tr h; lset h 1 b; set h }
+proc s2 {} { set h {1 2 3 4}; lset h 0 a; set r [tr h]; lset h 1 b; list $h $r }
+proc s3 {} { set h {1 2 3}; lset h 0 a; ti h z; lset h 1 b; set r [ti h y]; lset h 0 Y; list $h $r }
+proc s4 {} { set h {1 2 3 4}; lset h 0 a; catch {tr h} r; lset h 0 c; list $h $r }
+proc s5 {} { set h {{1 2} 3 4}; lset h 0 0 x; tr h; set in [lindex $h 0]; lset h 0 1 y; list $h $in }
+s2} {{a b 3} {a 2 3}}
+test {a splice of a list at the end of a proc whose result the caller drops keeps the list owned/3} {proc tr {hv} { upvar 1 $hv h; set h [lreplace $h end end] }
+proc ti {hv v} { upvar 1 $hv h; set h [linsert $h 0 $v] }
+proc s1 {} { set h {1 2 3 4}; lset h 0 a; tr h; lset h 1 b; set h }
+proc s2 {} { set h {1 2 3 4}; lset h 0 a; set r [tr h]; lset h 1 b; list $h $r }
+proc s3 {} { set h {1 2 3}; lset h 0 a; ti h z; lset h 1 b; set r [ti h y]; lset h 0 Y; list $h $r }
+proc s4 {} { set h {1 2 3 4}; lset h 0 a; catch {tr h} r; lset h 0 c; list $h $r }
+proc s5 {} { set h {{1 2} 3 4}; lset h 0 0 x; tr h; set in [lindex $h 0]; lset h 0 1 y; list $h $in }
+s3} {{Y z b 2 3} {y z b 2 3}}
+test {a splice of a list at the end of a proc whose result the caller drops keeps the list owned/4} {proc tr {hv} { upvar 1 $hv h; set h [lreplace $h end end] }
+proc ti {hv v} { upvar 1 $hv h; set h [linsert $h 0 $v] }
+proc s1 {} { set h {1 2 3 4}; lset h 0 a; tr h; lset h 1 b; set h }
+proc s2 {} { set h {1 2 3 4}; lset h 0 a; set r [tr h]; lset h 1 b; list $h $r }
+proc s3 {} { set h {1 2 3}; lset h 0 a; ti h z; lset h 1 b; set r [ti h y]; lset h 0 Y; list $h $r }
+proc s4 {} { set h {1 2 3 4}; lset h 0 a; catch {tr h} r; lset h 0 c; list $h $r }
+proc s5 {} { set h {{1 2} 3 4}; lset h 0 0 x; tr h; set in [lindex $h 0]; lset h 0 1 y; list $h $in }
+s4} {{c 2 3} {a 2 3}}
+test {a splice of a list at the end of a proc whose result the caller drops keeps the list owned/5} {proc tr {hv} { upvar 1 $hv h; set h [lreplace $h end end] }
+proc ti {hv v} { upvar 1 $hv h; set h [linsert $h 0 $v] }
+proc s1 {} { set h {1 2 3 4}; lset h 0 a; tr h; lset h 1 b; set h }
+proc s2 {} { set h {1 2 3 4}; lset h 0 a; set r [tr h]; lset h 1 b; list $h $r }
+proc s3 {} { set h {1 2 3}; lset h 0 a; ti h z; lset h 1 b; set r [ti h y]; lset h 0 Y; list $h $r }
+proc s4 {} { set h {1 2 3 4}; lset h 0 a; catch {tr h} r; lset h 0 c; list $h $r }
+proc s5 {} { set h {{1 2} 3 4}; lset h 0 0 x; tr h; set in [lindex $h 0]; lset h 0 1 y; list $h $in }
+s5} {{{x y} 3} {x 2}}
