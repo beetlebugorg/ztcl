@@ -1,0 +1,1 @@
+- **`lset` through `upvar` or `global` writes in place**: the link kept the list of the caller owned no more, so each `lset` in a proc that took a list by name copied the whole list. `bench/real/graph.tcl` goes from 2.06 s to 1.70 s on a Raspberry Pi 5.

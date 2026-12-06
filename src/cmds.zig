@@ -238,7 +238,7 @@ fn cmdGlobal(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const base = Interp.splitName(name)[0];
         const space = stripNs(ns.qualifiers(base));
         if (space.len > 0 and !it.namespaces.contains(space)) return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "VARNAME", base }), "can't access \"{s}\": parent namespace doesn't exist", .{name});
-        const target = (try it.findVar(&it.global, name, true)).?;
+        const target = try it.linkTarget(&it.global, name);
         try it.linkVar(ns.tail(name), target);
     }
     return Value.empty;
@@ -292,7 +292,7 @@ fn cmdUpvar(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             try it.linkVar(try it.str(argv[i + 1]), try it.elemCell(array, base, at));
             continue;
         }
-        const target = (try it.findVar(frame, other, true)).?;
+        const target = try it.linkTarget(frame, other);
         try it.linkVar(try it.str(argv[i + 1]), target);
     }
     return Value.empty;
