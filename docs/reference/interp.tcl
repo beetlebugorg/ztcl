@@ -482,7 +482,7 @@ command interp {
         example {set c [interp create]; interp limit $c commands} {-command {} -granularity 1 -value {}}
         example {interp limit $c commands -value 1000; catch {interp eval $c {while 1 {}}} m; set m} {command count limit exceeded}
         example {interp limit $c commands -value {}; interp eval $c {set a 1}} 1
-        error {interp limit {} commands -value 10} {limits on current interpreter inaccessible} NONE
+        error {interp limit {} commands -value 10} {limits on current interpreter inaccessible} {TCL OPERATION INTERP SELF}
         error {interp limit $c foo} {bad limit type "foo": must be commands or time} {TCL LOOKUP INDEX {limit type}}
     }
 
@@ -576,7 +576,7 @@ command interp {
         example {set c [interp create]; interp recursionlimit $c} 600
         example {interp recursionlimit $c 20} 20
         example {interp eval $c {proc f {n} {f [incr n]}; catch {f 0} m; set m}} {too many nested evaluations (infinite loop?)}
-        error {interp recursionlimit $c 0} {recursion limit must be > 0} NONE
+        error {interp recursionlimit $c 0} {recursion limit must be > 0} {TCL OPERATION INTERP BADLIMIT}
         error {interp recursionlimit $c x} {expected integer but got "x"} {TCL VALUE NUMBER} -tcl 9.1
         error {interp recursionlimit $c x} {expected integer but got "x"} {TCL VALUE INTEGER} -tcl 8.6
         error {interp recursionlimit $c 700} {the recursion limit of this interpreter is 600} NONE -note {A child cannot go deeper than its parent.}
@@ -586,7 +586,7 @@ command interp {
     subcommand target {
         synopsis {interp target PATH ALIAS}
         summary {Gives the interpreter of the target of an alias.}
-        description {Gives the path of the interpreter that runs the target of the alias ALIAS in the interpreter of PATH. In ztcl the result is an empty string for a target in the current interpreter or in one of its children, and a target in an interpreter that is not the current one or below it is an error.}
+        description {Gives the path of the interpreter that runs the target of the alias ALIAS in the interpreter of PATH, from the current interpreter: an empty string for the current one, and `a` for its child `a`. A target that is not the current interpreter or below it is an error. ALIAS is the name that the alias was made with, also after a `rename`.}
         returns {An interpreter path.}
         see {{interp alias} {interp aliases}}
         argument PATH {
@@ -598,9 +598,9 @@ command interp {
             summary {The name of the alias.}
         }
         example {set c [interp create]; interp alias $c up {} string toupper; interp target $c up} {}
-        error {interp target $c nope} {alias "nope" in path "interp0" not found} NONE
-        error {interp create a; interp create b; interp alias a x b set; interp target a x} {target interpreter for alias "x" in path "a" is not my descendant} NONE
+        example {interp create a; interp create b; interp alias a x b set; interp target a x} b
+        error {interp alias a y {} set; interp eval a {interp target {} y}} {target interpreter for alias "y" in path "" is not my descendant} {TCL OPERATION INTERP TARGETSHROUDED} -note {The path counts from the interpreter that runs `interp target`, and the target here is its parent.}
+        error {interp target $c nope} {alias "nope" in path "interp0" not found} {TCL LOOKUP ALIAS nope}
         error {interp target $c} {wrong # args: should be "interp target path alias"} {TCL WRONGARGS}
-        difference {Tcl gives the path of the target interpreter from the current one, such as `a` for a target in the child `a`. ztcl gives an empty string for each target in the current interpreter or below it.}
     }
 }

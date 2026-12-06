@@ -197,7 +197,12 @@ fn create(it: *Interp, name: []const u8, safe: bool, ver: interp.TclVersion) Err
             _ = child.callWords(&words) catch {};
         } else |_| {}
         it.result = saved;
+    } else {
+        // A safe child knows less of the host, as in Tcl.
+        _ = child.eval("unset -nocomplain ::tcl_platform(machine) ::tcl_platform(os) ::tcl_platform(osVersion) ::tcl_platform(user)") catch {};
     }
+    // A child runs no interactive shell.
+    try child.setVar("::tcl_interactive", .{ .int = 0 });
     // TCL_INTERP_DEBUG_FRAME in the environment turns on `interp debug
     // -frame` in a new interpreter, as in Tcl.
     if (it.getVarQuiet("::env(TCL_INTERP_DEBUG_FRAME)") catch null) |_| child.debug_frame = true;
@@ -237,7 +242,7 @@ fn create(it: *Interp, name: []const u8, safe: bool, ver: interp.TclVersion) Err
     c.* = .{ .name = try a.dupe(u8, name), .it = child };
     try it.children.put(a, c.name, c);
     const cmd = try a.create(interp.Command);
-    cmd.* = .{ .name = c.name, .impl = .{ .native = childCmd }, .ctx = c };
+    cmd.* = .{ .name = c.name, .impl = .{ .native = childCmd }, .ctx = c, .on_delete = childCmdGone };
     try it.commands.put(a, c.name, cmd);
     it.epoch += 1;
     return child;
@@ -335,9 +340,29 @@ fn doom(x: *Interp) void {
 
 /// Removes a child and frees it, or frees it later when it is running.
 pub fn destroy(it: *Interp, name: []const u8) void {
+    if (it.children.get(name)) |c| {
+        // The command of the child goes, under the name it has now.
+        var iter = it.commands.iterator();
+        while (iter.next()) |e| {
+            if (e.value_ptr.*.impl == .native and e.value_ptr.*.impl.native == &childCmd and e.value_ptr.*.ctx == @as(?*anyopaque, @ptrCast(c))) {
+                _ = it.commands.remove(e.key_ptr.*);
+                break;
+            }
+        }
+    }
+    destroyOnly(it, name);
+}
+
+/// The delete of the command of a child deletes the child, as in Tcl.
+fn childCmdGone(it: *Interp, cmd: *interp.Command) void {
+    const c: *Child = @ptrCast(@alignCast(cmd.ctx.?));
+    destroyOnly(it, c.name);
+}
+
+/// Removes a child and frees it, but not its command.
+fn destroyOnly(it: *Interp, name: []const u8) void {
     const kv = it.children.fetchRemove(name) orelse return;
     const child = kv.value.it;
-    _ = it.commands.remove(name);
     it.epoch += 1;
     var root = it;
     while (root.parent) |p| root = p;
@@ -415,6 +440,14 @@ fn rewriteWrongArgs(it: *Interp, al: *const Alias, name: Value) Error!void {
     for (shown[al.words.len..]) |w| try ns.addWord(a, &out, try it.str(w), false);
     try out.append(a, '"');
     it.result = .{ .str = out.items };
+    // The trace of an alias into another interpreter starts with the
+    // message of the target: it gets the new message too.
+    if (std.mem.startsWith(u8, it.error_info.items, msg)) {
+        var info: std.ArrayList(u8) = .empty;
+        try info.appendSlice(a, out.items);
+        try info.appendSlice(a, it.error_info.items[msg.len..]);
+        it.error_info = info;
+    }
 }
 
 fn aliasRun(it: *Interp, argv: []const Value, al: *const Alias) Error!Value {
@@ -470,6 +503,16 @@ pub fn makeAlias(it: *Interp, src: *Interp, src_name: []const u8, target: *Inter
         for (words, tmp) |v, *o| o.* = try carry(it, src, v);
         break :blk tmp;
     }) };
+    // An alias over the command of a child deletes the child, as in Tcl.
+    // When the target was in it, the alias has no target.
+    if (src.commands.get(name)) |old| if (old.impl == .native and old.impl.native == &childCmd) {
+        const gone: *Child = @ptrCast(@alignCast(old.ctx.?));
+        const lost = inTree(gone.it, target);
+        _ = src.commands.remove(name);
+        destroyOnly(src, gone.name);
+        src.epoch += 1;
+        if (lost) return it.failCode("TCL OPERATION INTERP ALIAS", "cannot define or rename alias \"{s}\": interpreter deleted", .{src_name});
+    };
     const cmd = try a.create(interp.Command);
     cmd.* = .{ .name = name, .impl = .{ .native = aliasCall }, .ctx = al };
     try src.commands.put(a, name, cmd);
@@ -518,14 +561,17 @@ fn aliasInfo(it: *Interp, src: *Interp, name: []const u8) Error!Value {
 /// The alias of `src` with the token `token`, and its key in the table
 /// of commands. `skip` is a key to leave out: the command that a new
 /// alias replaces.
-fn findAlias(src: *Interp, token: []const u8, skip: ?[]const u8) ?struct { key: []const u8, al: *Alias } {
-    var iter = src.commands.iterator();
-    while (iter.next()) |e| {
-        const c = e.value_ptr.*;
-        if (c.impl != .native or c.impl.native != &aliasCall) continue;
-        if (skip) |k| if (eql(e.key_ptr.*, std.mem.trimStart(u8, k, ":"))) continue;
-        const al: *Alias = @ptrCast(@alignCast(c.ctx.?));
-        if (eql(al.token, token)) return .{ .key = e.key_ptr.*, .al = al };
+fn findAlias(src: *Interp, token: []const u8, skip: ?[]const u8) ?struct { key: []const u8, al: *Alias, hidden: bool } {
+    // A hidden alias is still an alias of the interpreter, as in Tcl.
+    for ([_]bool{ false, true }) |in_hidden| {
+        var iter = if (in_hidden) src.hidden.iterator() else src.commands.iterator();
+        while (iter.next()) |e| {
+            const c = e.value_ptr.*;
+            if (c.impl != .native or c.impl.native != &aliasCall) continue;
+            if (!in_hidden) if (skip) |k| if (eql(e.key_ptr.*, std.mem.trimStart(u8, k, ":"))) continue;
+            const al: *Alias = @ptrCast(@alignCast(c.ctx.?));
+            if (eql(al.token, token)) return .{ .key = e.key_ptr.*, .al = al, .hidden = in_hidden };
+        }
     }
     return null;
 }
@@ -534,7 +580,7 @@ fn findAlias(src: *Interp, token: []const u8, skip: ?[]const u8) ?struct { key: 
 /// that token, also after a rename.
 fn deleteAlias(it: *Interp, src: *Interp, token: []const u8) Error!Value {
     const found = findAlias(src, token, null) orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ALIAS {s}", .{token}), "alias \"{s}\" not found", .{token});
-    _ = src.commands.remove(found.key);
+    if (found.hidden) _ = src.hidden.remove(found.key) else _ = src.commands.remove(found.key);
     src.epoch += 1;
     return Value.empty;
 }
@@ -554,6 +600,13 @@ fn aliasNames(it: *Interp, src: *Interp) Error!Value {
     try cmds.chargeEntries(it, src.commands.count());
     var iter = src.commands.iterator();
     while (iter.next()) |e| {
+        if (e.value_ptr.*.impl == .native and e.value_ptr.*.impl.native == &aliasCall) {
+            const al: *Alias = @ptrCast(@alignCast(e.value_ptr.*.ctx.?));
+            try out.append(it.alloc(), .{ .str = try it.alloc().dupe(u8, al.token) });
+        }
+    }
+    var hid = src.hidden.iterator();
+    while (hid.next()) |e| {
         if (e.value_ptr.*.impl == .native and e.value_ptr.*.impl.native == &aliasCall) {
             const al: *Alias = @ptrCast(@alignCast(e.value_ptr.*.ctx.?));
             try out.append(it.alloc(), .{ .str = try it.alloc().dupe(u8, al.token) });
@@ -671,6 +724,15 @@ fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value, wh
         if (args.len < 1) return usage(it, who, sub, "arg ?arg ...?");
         return try evalIn(it, target, args);
     }
+    // What a safe interpreter may not do, as in Tcl. A safe child of
+    // ztcl has no `interp`, but an embedder can give one `interp`.
+    if (it.is_safe) {
+        if (eql(sub, "hide")) return it.failCode("TCL OPERATION INTERP UNSAFE", "permission denied: safe interpreter cannot hide commands", .{});
+        if (eql(sub, "expose")) return it.failCode("TCL OPERATION INTERP UNSAFE", "permission denied: safe interpreter cannot expose commands", .{});
+        if (eql(sub, "invokehidden")) return it.failCode("TCL OPERATION INTERP UNSAFE", "not allowed to invoke hidden commands from safe interpreter", .{});
+        if (eql(sub, "marktrusted") and args.len == 0) return it.failCode("TCL OPERATION INTERP UNSAFE", "permission denied: safe interpreter cannot mark trusted", .{});
+        if (eql(sub, "recursionlimit") and args.len == 1) return it.failCode("TCL OPERATION INTERP UNSAFE", "permission denied: safe interpreters cannot change recursion limit", .{});
+    }
     // These take no word after the path; `interp` checks its own form.
     if (args.len != 0 and (eql(sub, "issafe") or eql(sub, "aliases") or eql(sub, "hidden") or eql(sub, "marktrusted"))) return usage(it, who, sub, "");
     if (eql(sub, "issafe")) return .{ .int = @intFromBool(target.is_safe) };
@@ -703,7 +765,8 @@ fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value, wh
         if (args.len > 1) return usage(it, who, sub, "?newlimit?");
         if (args.len == 1) {
             const n = try it.int86(args[0]);
-            if (n <= 0) return it.fail("recursion limit must be > 0", .{});
+            if (n > std.math.maxInt(i32) or n < std.math.minInt(i32)) return it.failCode("ARITH IOVERFLOW {integer value too large to represent}", "integer value too large to represent", .{});
+            if (n <= 0) return it.failCode("TCL OPERATION INTERP BADLIMIT", "recursion limit must be > 0", .{});
             if (n > 600) return it.fail("the recursion limit of this interpreter is 600", .{});
             target.max_depth = @intCast(n);
         }
@@ -735,7 +798,7 @@ fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value, wh
         return try limit.cmd(it, target, args, "interp limit path limitType ?-option value ...?");
     }
     if (eql(sub, "marktrusted")) {
-        if (it.is_safe) return it.fail("permission denied: safe interpreter cannot mark trusted", .{});
+        if (it.is_safe) return it.failCode("TCL OPERATION INTERP UNSAFE", "permission denied: safe interpreter cannot mark trusted", .{});
         target.is_safe = false;
         return Value.empty;
     }
@@ -905,21 +968,27 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (args.len != 2) return it.wrongArgs("interp target path alias");
         const src = try resolve(it, args[0]);
         const name = try it.str(args[1]);
-        const c = src.findCommand(name) orelse return it.fail("alias \"{s}\" in path \"{s}\" not found", .{ name, try it.str(args[0]) });
-        if (c.impl != .native or c.impl.native != &aliasCall) return it.fail("alias \"{s}\" in path \"{s}\" not found", .{ name, try it.str(args[0]) });
-        const al: *Alias = @ptrCast(@alignCast(c.ctx.?));
-        if (al.target == src) return Value.empty;
-        var cur = src.parent;
-        var path: std.ArrayList(Value) = .empty;
-        _ = &path;
-        while (cur) |p| : (cur = p.parent) {
-            if (p == al.target) return Value.empty;
+        const found = findAlias(src, name, null) orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ALIAS {s}", .{name}), "alias \"{s}\" in path \"{s}\" not found", .{ name, try it.str(args[0]) });
+        // The path of the target from the current interpreter, as in
+        // Tcl: the hops from the target up to the current one.
+        var hops: std.ArrayList(Value) = .empty;
+        var cur: *Interp = found.al.target;
+        while (cur != it) {
+            const up = cur.parent orelse return it.failCode("TCL OPERATION INTERP TARGETSHROUDED", "target interpreter for alias \"{s}\" in path \"{s}\" is not my descendant", .{ name, try it.str(args[0]) });
+            var kids = up.children.valueIterator();
+            const own = while (kids.next()) |k| {
+                if (k.*.it == cur) break k.*.name;
+            } else return it.fail("interpreter not found", .{});
+            try hops.append(it.alloc(), .{ .str = own });
+            cur = up;
         }
-        return it.fail("target interpreter for alias \"{s}\" in path \"{s}\" is not my descendant", .{ name, try it.str(args[0]) });
+        std.mem.reverse(Value, hops.items);
+        return value.wrapList(it.alloc(), hops.items);
     }
     const path = if (args.len > 0) args[0] else Value.empty;
     const rest = if (args.len > 0) args[1..] else args;
     if (eql(sub, "marktrusted") and args.len != 1) return it.wrongArgs("interp marktrusted path");
+    if (eql(sub, "recursionlimit") and args.len > 2) return it.wrongArgs("interp recursionlimit path ?newlimit?");
     // These need a path, as in Tcl.
     if (args.len == 0) {
         if (eql(sub, "bgerror")) return it.wrongArgs("interp bgerror path ?cmdPrefix?");
