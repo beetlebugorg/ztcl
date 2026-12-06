@@ -146,6 +146,7 @@ PAGES = [
     ("docs/modules/tui.md", "modules/tui/", "Modules/System", "ztcl::tui"),
     ("docs/modules/pty.md", "modules/pty/", "Modules/System", "ztcl::pty"),
     ("docs/modules/vt.md", "modules/vt/", "Modules/System", "ztcl::vt"),
+    ("docs/modules/template.md", "modules/template/", "Modules/Text and PDF", "ztcl::template"),
     ("docs/modules/tls.md", "modules/tls/", "Modules/System", "ztcl::tls"),
     ("docs/modules/vm.md", "modules/vm/", "Modules/System", "ztcl::vm"),
     ("docs/modules/sysinfo.md", "modules/sysinfo/", "Modules/System", "ztcl::sysinfo"),

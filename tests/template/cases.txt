@@ -1,0 +1,215 @@
+Hi {{name}}!
+--
+name Ann
+--
+Hi Ann!
+%%
+{{a}} {{{a}}} {{& a}}
+--
+a {<b>&"'`=}
+--
+&lt;b&gt;&amp;&quot;&#x27;&#x60;&#x3D; <b>&"'`= <b>&"'`=
+%%
+{{a.b.c}}
+--
+a {b {c deep}}
+--
+deep
+%%
+[{{missing.x}}]
+--
+--
+[]
+%%
+{{#if x}}yes{{else}}no{{/if}}
+--
+x 1
+--
+yes
+%%
+{{#if x}}yes{{else}}no{{/if}}
+--
+x 0
+--
+no
+%%
+{{#if x}}yes{{else}}no{{/if}}
+--
+x {}
+--
+no
+%%
+{{#unless x}}u{{/unless}}
+--
+x false
+--
+u
+%%
+{{#each l}}{{@index}}={{this}}{{#unless @last}},{{/unless}}{{/each}}
+--
+l {a b c}
+--
+0=a,1=b,2=c
+%%
+{{#each l}}x{{else}}empty{{/each}}
+--
+l {}
+--
+empty
+%%
+{{#each people}}{{name}} is {{age}}; {{/each}}
+--
+people {{name A age 1} {name B age 2}}
+--
+A is 1; B is 2; 
+%%
+{{#each pairs d as |v k|}}{{k}}:{{v}} {{/each}}
+--
+d {x 1 y 2}
+--
+x:1 y:2 
+%%
+{{#each pairs d}}{{@key}}={{this}} {{/each}}
+--
+d {x 1 y 2}
+--
+x=1 y=2 
+%%
+{{#each l as |item i|}}{{i}}{{item}}{{/each}}
+--
+l {a b}
+--
+0a1b
+%%
+{{#with p}}{{n}}/{{../top}}{{/with}}
+--
+p {n 5} top T
+--
+5/T
+%%
+{{#each l}}{{@root.t}}{{../t}}{{/each}}
+--
+t R l {1 2}
+--
+RRRR
+%%
+{{!-- a }} comment --}}x{{! short }}y
+--
+--
+xy
+%%
+a
+{{#if x}}
+  b
+{{/if}}
+c
+--
+x 1
+--
+a
+  b
+c
+%%
+<ul>
+  {{#each l}}
+  <li>{{this}}</li>
+  {{/each}}
+</ul>
+--
+l {1 2}
+--
+<ul>
+  <li>1</li>
+  <li>2</li>
+</ul>
+%%
+a  {{~x~}}  b
+--
+x X
+--
+aXb
+%%
+{{eq a "x"}} {{#if (eq a "x")}}same{{/if}}
+--
+a x
+--
+1 same
+%%
+{{#if a}}A{{else if b}}B{{else}}C{{/if}}
+--
+a 0 b 1
+--
+B
+%%
+{{#if a}}A{{else if b}}B{{else}}C{{/if}}
+--
+a 0 b 0
+--
+C
+%%
+{{join l "-"}} {{len l}} {{default x "none"}}
+--
+l {a b}
+--
+a-b 2 none
+%%
+{{l.1}}
+--
+l {a b c}
+--
+b
+%%
+\{{x}}
+--
+x 1
+--
+{{x}}
+%%
+{{^x}}none{{/x}}
+--
+x {}
+--
+none
+%%
+{{#each l}}{{> row}}{{/each}}
+--
+l {1 2}
+--
+<td>1</td><td>2</td>
+%%
+{{up name}} {{up "a"}}
+--
+name ann
+--
+ANN A
+%%
+{{h2 x sep="/"}}
+--
+x 1
+--
+1:/
+%%
+{{#if x}}open
+--
+--
+ERR: the block if has no {{/if}}
+%%
+{{#if x}}{{/each}}
+--
+--
+ERR: {{/each}} closes the block if
+%%
+{{/if}}
+--
+--
+ERR: {{/if}} with no open block
+%%
+{{x} y
+--
+--
+ERR: a tag with no end at line 1
+%%
+{{nohelper 1}}
+--
+--
+ERR: no helper "nohelper"
