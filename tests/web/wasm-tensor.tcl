@@ -89,3 +89,23 @@ proc query {ids} {
     $T topk [$T reshape [$T linear $v $docs] 4096] 10
 }
 out query-top [query $ids]
+
+# Training: the gradients of a tape and the kernels of the gradients. Each line has the bits of the native build.
+out tmatmul [$T tmatmul [$T randn {37 19} -seed 31] [$T randn {37 21} -seed 32]]
+out ungather [$T ungather [$T randn {6 5} -seed 33] {3 0 3 1 3 0} 4]
+out scatter [$T scatter [$T zeros {4 5}] {2 0 2} [$T randn {3 5} -seed 34]]
+out window [$T window [$T randn {9 4} -seed 38] 3]
+out unwindow [$T unwindow [$T randn {7 12} -seed 39] 3]
+set t [$T tape]
+set p [$t params [dict create e [$T randn {12 8} -seed 35] w [$T randn {8 6} -seed 36] b [$T zeros 6] g [$T ones 6] q [$T randn {4 6} -seed 37]]]
+set x [$t gather [dict get $p e] {1 5 5 11 0 7 3 3}]
+set h [$t gelu [$t add [$t matmul $x [dict get $p w]] [dict get $p b]]]
+set h [$t layernorm $h [dict get $p g] [dict get $p b] 1e-5]
+set h [$t tanh [$t sigmoid $h]]
+set l1 [$t xent $h {0 5 2 2 1 4 3 0} -weights {1 1 0 1 1 1 1 0.5}]
+set l3 [$t mean [$t cosine [$t rows $h 4 7] [dict get $p q]]]
+set loss [$t add $l1 [$t mul $l3 [$t const 0.5]]]
+$t backward $loss
+out tape-loss [$t value $loss]
+foreach k {e w b g q} { out tape-grad-$k [$t grad [dict get $p $k]] }
+$t destroy

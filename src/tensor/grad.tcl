@@ -1,0 +1,550 @@
+# The tape of reverse-mode autograd of ztcl::tensor. The
+# module script of src/tensor/cmd.zig adds this file after the native
+# commands.
+#
+# The tape. `ztcl::tensor tape` makes a tape: a command and a namespace
+# of the same name. Each op of the tape computes its value with the
+# tensor commands and records a node: the value, the op, and its input
+# nodes. A node is an integer. `param` and `const` make the leaf nodes.
+# `backward` walks the nodes from the last to the first and calls the
+# rule of each op that has a gradient. A rule adds the gradient of each
+# input in the order of the inputs, so each gradient has one order of
+# adds and the bits do not depend on the build. A node that two ops read
+# gets the sum of the two parts in the order of the nodes, from the
+# last.
+
+#
+# SPDX-License-Identifier: BSD-2-Clause
+
+namespace eval ::ztcl::tensor::tape {
+    variable count 0
+    variable free {}
+    # The methods of a tape, for the message of an unknown method.
+    variable methods {
+        param const value grad grads params backward size destroy
+        add sub mul div neg matmul linear tmatmul relu tanh sigmoid gelu
+        exp log sqrt square sum mean reshape transpose rows concat gather
+        window pick softmax logsoftmax layernorm l2norm cosine xent
+    }
+}
+
+# tape: a new tape. Gives its command name. A destroyed tape goes to a
+# free list, and a later `tape` takes it again: its namespace and its
+# command stay, so a loop of many steps makes no new namespace or proc.
+proc ::ztcl::tensor::tape {} {
+    variable tape::free
+    if {[llength $free]} {
+        set T [lindex $free end]
+        set free [lrange $free 0 end-1]
+    } else {
+        set T ::ztcl::tensor::tape::t[incr tape::count]
+        namespace eval $T {
+            variable n 0
+            variable live 0
+            variable V
+            variable O
+            variable A
+            variable X
+            variable R
+            variable G
+        }
+        proc $T {{method ""} args} [string map [list %T $T] {
+            if {![set %T::live]} {
+                return -code error -errorcode {ZTCL TENSOR} "tape: the tape %T was destroyed"
+            }
+            if {[info commands ::ztcl::tensor::tape::m_$method] eq ""} {
+                return -code error -errorcode {ZTCL TENSOR} "tape: unknown method \"$method\": must be [join [lsort $::ztcl::tensor::tape::methods] {, }]"
+            }
+            tailcall ::ztcl::tensor::tape::m_$method %T {*}$args
+        }]
+    }
+    set ${T}::live 1
+    return $T
+}
+
+namespace eval ::ztcl::tensor::tape {
+    namespace path ::ztcl::tensor
+}
+
+# The value of node I of tape T, with a check.
+proc ::ztcl::tensor::tape::v {T i} {
+    namespace upvar $T V V
+    if {![info exists V($i)]} {
+        return -code error -level 2 -errorcode {ZTCL TENSOR} "tape: \"$i\" is not a node of the tape"
+    }
+    return $V($i)
+}
+
+# A new node of tape T: the op, its value, its input nodes, and the
+# extra values of its rule. Gives the node.
+proc ::ztcl::tensor::tape::push {T op value ins {extra {}}} {
+    namespace upvar $T n n V V O O A A X X R R
+    set r 0
+    foreach i $ins {
+        if {![info exists R($i)]} {
+            return -code error -level 2 -errorcode {ZTCL TENSOR} "tape: \"$i\" is not a node of the tape"
+        }
+        if {$R($i)} { set r 1; break }
+    }
+    set i [incr n]
+    set V($i) $value
+    set O($i) $op
+    set A($i) $ins
+    set X($i) $extra
+    set R($i) $r
+    return $i
+}
+
+# Adds G to the gradient of node I, when the node needs one.
+proc ::ztcl::tensor::tape::acc {T i g} {
+    namespace upvar $T R R G G
+    if {!$R($i)} return
+    if {[info exists G($i)]} { set G($i) [add $G($i) $g] } else { set G($i) $g }
+}
+
+# ---- Leaves and results ----
+
+proc ::ztcl::tensor::tape::m_param {T value} {
+    namespace upvar $T n n V V O O A A X X R R
+    set i [incr n]
+    set V($i) [check $value]
+    set O($i) param
+    set A($i) {}
+    set X($i) {}
+    set R($i) 1
+    return $i
+}
+
+proc ::ztcl::tensor::tape::m_const {T value} {
+    namespace upvar $T n n V V O O A A X X R R
+    set i [incr n]
+    set V($i) $value
+    set O($i) const
+    set A($i) {}
+    set X($i) {}
+    set R($i) 0
+    return $i
+}
+
+proc ::ztcl::tensor::tape::m_value {T i} { v $T $i }
+
+# The gradient of node I after `backward`: zeros of its shape when no
+# path reaches it.
+proc ::ztcl::tensor::tape::m_grad {T i} {
+    namespace upvar $T G G
+    set x [v $T $i]
+    if {[info exists G($i)]} { return $G($i) }
+    zeros [shape $x] [dtype $x]
+}
+
+# params DICT: a param node for each value of a dict. grads DICT: the
+# gradient of each node of a dict of nodes.
+proc ::ztcl::tensor::tape::m_params {T d} {
+    dict map {k x} $d { m_param $T $x }
+}
+
+proc ::ztcl::tensor::tape::m_grads {T d} {
+    dict map {k i} $d { m_grad $T $i }
+}
+
+proc ::ztcl::tensor::tape::m_size {T} {
+    namespace upvar $T n n
+    return $n
+}
+
+proc ::ztcl::tensor::tape::m_destroy {T} {
+    namespace upvar $T n n live live V V O O A A X X R R G G
+    foreach a {V O A X R G} { array unset $a }
+    set n 0
+    set live 0
+    lappend ::ztcl::tensor::tape::free $T
+    return
+}
+
+# backward NODE ?SEED?: the gradients of each node with respect to NODE.
+# NODE has one element, or SEED is the gradient of NODE.
+proc ::ztcl::tensor::tape::m_backward {T y {seed ""}} {
+    namespace upvar $T n n O O R R G G X X A A
+    set vy [v $T $y]
+    array unset G
+    if {$seed eq ""} {
+        if {[size $vy] != 1} {
+            return -code error -errorcode {ZTCL TENSOR} "tape backward: the node has [size $vy] elements: give the seed of its gradient"
+        }
+        set seed [ones [shape $vy] [dtype $vy]]
+    }
+    if {!$R($y)} return
+    set G($y) $seed
+    for {set i $y} {$i > 0} {incr i -1} {
+        if {![info exists G($i)]} continue
+        set op $O($i)
+        if {$op eq "param" || $op eq "const"} continue
+        b_$op $T $i $G($i)
+    }
+}
+
+# ---- Ops ----
+
+# The binary ops broadcast, so the gradient of an operand is the sum of
+# the gradient down to its shape.
+apply {{} {
+    foreach op {add sub mul div} {
+        proc ::ztcl::tensor::tape::m_$op {T a b} [string map [list %OP $op] {
+            push $T %OP [%OP [v $T $a] [v $T $b]] [list $a $b]
+        }]
+    }
+}}
+
+proc ::ztcl::tensor::tape::shp {T i} { shape [v $T $i] }
+
+proc ::ztcl::tensor::tape::b_add {T i g} {
+    namespace upvar $T A A R R
+    lassign $A($i) a b
+    if {$R($a)} { acc $T $a [sumto $g [shp $T $a]] }
+    if {$R($b)} { acc $T $b [sumto $g [shp $T $b]] }
+}
+
+proc ::ztcl::tensor::tape::b_sub {T i g} {
+    namespace upvar $T A A R R
+    lassign $A($i) a b
+    if {$R($a)} { acc $T $a [sumto $g [shp $T $a]] }
+    if {$R($b)} { acc $T $b [sumto [neg $g] [shp $T $b]] }
+}
+
+proc ::ztcl::tensor::tape::b_mul {T i g} {
+    namespace upvar $T A A R R
+    lassign $A($i) a b
+    if {$R($a)} { acc $T $a [sumto [mul $g [v $T $b]] [shp $T $a]] }
+    if {$R($b)} { acc $T $b [sumto [mul $g [v $T $a]] [shp $T $b]] }
+}
+
+proc ::ztcl::tensor::tape::b_div {T i g} {
+    namespace upvar $T A A R R V V
+    lassign $A($i) a b
+    set gb [div $g [v $T $b]]
+    if {$R($a)} { acc $T $a [sumto $gb [shp $T $a]] }
+    if {$R($b)} { acc $T $b [sumto [neg [mul $gb $V($i)]] [shp $T $b]] }
+}
+
+proc ::ztcl::tensor::tape::m_neg {T a} { push $T neg [neg [v $T $a]] [list $a] }
+proc ::ztcl::tensor::tape::b_neg {T i g} {
+    namespace upvar $T A A
+    acc $T [lindex $A($i) 0] [neg $g]
+}
+
+# matmul A B: A (n by m) times B (m by k). linear X W: X times the
+# transpose of W. tmatmul A B: the transpose of A times B.
+proc ::ztcl::tensor::tape::m_matmul {T a b} { push $T matmul [matmul [v $T $a] [v $T $b]] [list $a $b] }
+proc ::ztcl::tensor::tape::b_matmul {T i g} {
+    namespace upvar $T A A R R
+    lassign $A($i) a b
+    if {$R($a)} { acc $T $a [linear $g [v $T $b]] }
+    if {$R($b)} { acc $T $b [tmatmul [v $T $a] $g] }
+}
+
+proc ::ztcl::tensor::tape::m_linear {T x w} { push $T linear [linear [v $T $x] [v $T $w]] [list $x $w] }
+proc ::ztcl::tensor::tape::b_linear {T i g} {
+    namespace upvar $T A A R R
+    lassign $A($i) x w
+    if {$R($x)} { acc $T $x [matmul $g [v $T $w]] }
+    if {$R($w)} { acc $T $w [tmatmul $g [v $T $x]] }
+}
+
+proc ::ztcl::tensor::tape::m_tmatmul {T a b} { push $T tmatmul [tmatmul [v $T $a] [v $T $b]] [list $a $b] }
+proc ::ztcl::tensor::tape::b_tmatmul {T i g} {
+    namespace upvar $T A A R R
+    lassign $A($i) a b
+    if {$R($a)} { acc $T $a [linear [v $T $b] $g] }
+    if {$R($b)} { acc $T $b [matmul [v $T $a] $g] }
+}
+
+# The functions of one element.
+proc ::ztcl::tensor::tape::m_relu {T a} { push $T relu [relu [v $T $a]] [list $a] }
+proc ::ztcl::tensor::tape::b_relu {T i g} {
+    namespace upvar $T A A
+    set a [lindex $A($i) 0]
+    acc $T $a [mul $g [step [v $T $a]]]
+}
+
+proc ::ztcl::tensor::tape::m_tanh {T a} { push $T tanh [tanh [v $T $a]] [list $a] }
+proc ::ztcl::tensor::tape::b_tanh {T i g} {
+    namespace upvar $T A A V V
+    acc $T [lindex $A($i) 0] [mul $g [sub 1 [square $V($i)]]]
+}
+
+proc ::ztcl::tensor::tape::m_sigmoid {T a} { push $T sigmoid [sigmoid [v $T $a]] [list $a] }
+proc ::ztcl::tensor::tape::b_sigmoid {T i g} {
+    namespace upvar $T A A V V
+    acc $T [lindex $A($i) 0] [mul $g [mul $V($i) [sub 1 $V($i)]]]
+}
+
+proc ::ztcl::tensor::tape::m_exp {T a} { push $T exp [exp [v $T $a]] [list $a] }
+proc ::ztcl::tensor::tape::b_exp {T i g} {
+    namespace upvar $T A A V V
+    acc $T [lindex $A($i) 0] [mul $g $V($i)]
+}
+
+proc ::ztcl::tensor::tape::m_log {T a} { push $T log [log [v $T $a]] [list $a] }
+proc ::ztcl::tensor::tape::b_log {T i g} {
+    namespace upvar $T A A
+    set a [lindex $A($i) 0]
+    acc $T $a [div $g [v $T $a]]
+}
+
+proc ::ztcl::tensor::tape::m_sqrt {T a} { push $T sqrt [sqrt [v $T $a]] [list $a] }
+proc ::ztcl::tensor::tape::b_sqrt {T i g} {
+    namespace upvar $T A A V V
+    acc $T [lindex $A($i) 0] [div $g [mul $V($i) 2]]
+}
+
+proc ::ztcl::tensor::tape::m_square {T a} { push $T square [square [v $T $a]] [list $a] }
+proc ::ztcl::tensor::tape::b_square {T i g} {
+    namespace upvar $T A A
+    set a [lindex $A($i) 0]
+    acc $T $a [mul $g [mul [v $T $a] 2]]
+}
+
+# gelu: the form with tanh, 0.5 x (1 + tanh(c (x + 0.044715 x^3))) with
+# c = sqrt(2 / pi).
+proc ::ztcl::tensor::tape::m_gelu {T a} {
+    push $T gelu [map {x} {0.5 * $x * (1.0 + tanh(0.7978845608028654 * ($x + 0.044715 * $x * $x * $x)))} [v $T $a]] [list $a]
+}
+proc ::ztcl::tensor::tape::b_gelu {T i g} {
+    namespace upvar $T A A
+    set a [lindex $A($i) 0]
+    acc $T $a [map {g x} {$g * (0.5 * (1.0 + tanh(0.7978845608028654 * ($x + 0.044715 * $x * $x * $x))) + 0.5 * $x * (1.0 - tanh(0.7978845608028654 * ($x + 0.044715 * $x * $x * $x)) ** 2) * 0.7978845608028654 * (1.0 + 0.134145 * $x * $x))} $g [v $T $a]]
+}
+
+# sum and mean: of all elements, or over one axis.
+proc ::ztcl::tensor::tape::reduceArgs {args} {
+    set axis ""
+    set keep 0
+    for {set j 0} {$j < [llength $args]} {incr j} {
+        switch -- [lindex $args $j] {
+            -axis { set axis [lindex $args [incr j]] }
+            -keepdims { set keep 1 }
+            default {
+                return -code error -level 2 -errorcode {ZTCL TENSOR} "tape: unknown option \"[lindex $args $j]\": must be -axis or -keepdims"
+            }
+        }
+    }
+    list $axis $keep
+}
+
+apply {{} {
+    foreach op {sum mean} {
+        proc ::ztcl::tensor::tape::m_$op {T a args} [string map [list %OP $op] {
+            lassign [reduceArgs {*}$args] axis keep
+            set o [list]
+            if {$axis ne ""} { lappend o -axis $axis }
+            if {$keep} { lappend o -keepdims }
+            push $T %OP [%OP [v $T $a] {*}$o] [list $a] [list $axis $keep]
+        }]
+    }
+}}
+
+# The gradient of a reduction, with the shape of the input.
+proc ::ztcl::tensor::tape::spreadBack {T i g mean} {
+    namespace upvar $T A A X X
+    set a [lindex $A($i) 0]
+    lassign $X($i) axis keep
+    set sh [shp $T $a]
+    set n [size [v $T $a]]
+    if {$axis ne ""} {
+        if {$axis < 0} { set axis [expr {$axis + [llength $sh]}] }
+        set n [lindex $sh $axis]
+        if {!$keep} { set g [reshape $g [lreplace $sh $axis $axis 1]] }
+    }
+    set g [expand $g $sh]
+    if {$mean && $n > 0} { set g [div $g $n] }
+    acc $T $a $g
+}
+proc ::ztcl::tensor::tape::b_sum {T i g} { spreadBack $T $i $g 0 }
+proc ::ztcl::tensor::tape::b_mean {T i g} { spreadBack $T $i $g 1 }
+
+# The ops of shape.
+proc ::ztcl::tensor::tape::m_reshape {T a sh} { push $T reshape [reshape [v $T $a] $sh] [list $a] }
+proc ::ztcl::tensor::tape::b_reshape {T i g} {
+    namespace upvar $T A A
+    set a [lindex $A($i) 0]
+    acc $T $a [reshape $g [shp $T $a]]
+}
+
+proc ::ztcl::tensor::tape::m_transpose {T a} { push $T transpose [transpose [v $T $a]] [list $a] }
+proc ::ztcl::tensor::tape::b_transpose {T i g} {
+    namespace upvar $T A A
+    acc $T [lindex $A($i) 0] [transpose $g]
+}
+
+# rows A FIRST LAST: the rows FIRST to LAST. The gradient has zero rows
+# around the rows of the result.
+proc ::ztcl::tensor::tape::m_rows {T a first last} {
+    push $T rows [rows [v $T $a] $first $last] [list $a] [list $first $last]
+}
+proc ::ztcl::tensor::tape::b_rows {T i g} {
+    namespace upvar $T A A X X
+    set a [lindex $A($i) 0]
+    lassign $X($i) first last
+    set x [v $T $a]
+    set sh [shape $x]
+    set parts {}
+    if {$first > 0} { lappend parts [zeros [lreplace $sh 0 0 $first] [dtype $x]] }
+    lappend parts $g
+    set after [expr {[lindex $sh 0] - $last - 1}]
+    if {$after > 0} { lappend parts [zeros [lreplace $sh 0 0 $after] [dtype $x]] }
+    acc $T $a [concat {*}$parts]
+}
+
+proc ::ztcl::tensor::tape::m_concat {T args} {
+    set vs [lmap a $args { v $T $a }]
+    push $T concat [concat {*}$vs] $args [lmap x $vs { lindex [shape $x] 0 }]
+}
+proc ::ztcl::tensor::tape::b_concat {T i g} {
+    namespace upvar $T A A X X R R
+    set at 0
+    foreach a $A($i) n $X($i) {
+        if {$R($a) && $n > 0} { acc $T $a [rows $g $at [expr {$at + $n - 1}]] }
+        incr at $n
+    }
+}
+
+# window X W: the rows r..r+W-1 of X side by side in row r. The gradient
+# is `unwindow`.
+proc ::ztcl::tensor::tape::m_window {T a w} {
+    push $T window [window [v $T $a] $w] [list $a] [list $w]
+}
+proc ::ztcl::tensor::tape::b_window {T i g} {
+    namespace upvar $T A A X X
+    acc $T [lindex $A($i) 0] [unwindow $g [lindex $X($i) 0]]
+}
+
+# gather E INDEX: the rows of E. The gradient of E adds the rows of the
+# gradient at their index, in the order of the index (`ungather`).
+proc ::ztcl::tensor::tape::m_gather {T a idx} {
+    push $T gather [gather [v $T $a] $idx] [list $a] [list $idx]
+}
+proc ::ztcl::tensor::tape::b_gather {T i g} {
+    namespace upvar $T A A X X
+    set a [lindex $A($i) 0]
+    acc $T $a [ungather $g [lindex $X($i) 0] [lindex [shp $T $a] 0]]
+}
+
+proc ::ztcl::tensor::tape::m_pick {T a idx} {
+    push $T pick [pick [v $T $a] $idx] [list $a] [list $idx]
+}
+proc ::ztcl::tensor::tape::b_pick {T i g} {
+    namespace upvar $T A A X X
+    set a [lindex $A($i) 0]
+    acc $T $a [unpick $g [lindex $X($i) 0] [shp $T $a]]
+}
+
+# softmax and logsoftmax over the last axis.
+proc ::ztcl::tensor::tape::lastAxis {x} { expr {[rank $x] - 1} }
+
+proc ::ztcl::tensor::tape::m_softmax {T a} { push $T softmax [softmax [v $T $a]] [list $a] }
+proc ::ztcl::tensor::tape::b_softmax {T i g} {
+    namespace upvar $T A A V V
+    set y $V($i)
+    set s [sum [mul $g $y] -axis [lastAxis $y] -keepdims]
+    acc $T [lindex $A($i) 0] [mul $y [sub $g $s]]
+}
+
+proc ::ztcl::tensor::tape::m_logsoftmax {T a} { push $T logsoftmax [logsoftmax [v $T $a]] [list $a] }
+proc ::ztcl::tensor::tape::b_logsoftmax {T i g} {
+    namespace upvar $T A A V V
+    set y $V($i)
+    set s [sum $g -axis [lastAxis $y] -keepdims]
+    acc $T [lindex $A($i) 0] [sub $g [mul [exp $y] $s]]
+}
+
+# layernorm X W B EPS over the last axis. The rule computes the mean and
+# the scale of each row again with the tensor commands.
+proc ::ztcl::tensor::tape::m_layernorm {T x w b eps} {
+    push $T layernorm [layernorm [v $T $x] [v $T $w] [v $T $b] $eps] [list $x $w $b] [list $eps]
+}
+proc ::ztcl::tensor::tape::b_layernorm {T i g} {
+    namespace upvar $T A A X X R R
+    lassign $A($i) xn wn bn
+    set eps [lindex $X($i) 0]
+    set x [v $T $xn]
+    set w [v $T $wn]
+    set ax [lastAxis $x]
+    set c [sub $x [mean $x -axis $ax -keepdims]]
+    set rs [recip [sqrt [add [mean [square $c] -axis $ax -keepdims] $eps]]]
+    set xh [mul $c $rs]
+    set d [lindex [shape $x] end]
+    if {$R($xn)} {
+        set gh [mul $g $w]
+        set m1 [mean $gh -axis $ax -keepdims]
+        set m2 [mean [mul $gh $xh] -axis $ax -keepdims]
+        acc $T $xn [mul $rs [sub [sub $gh $m1] [mul $xh $m2]]]
+    }
+    if {$R($wn)} { acc $T $wn [sumto [mul $g $xh] [list $d]] }
+    if {$R($bn)} { acc $T $bn [sumto $g [list $d]] }
+}
+
+# l2norm X ?EPS?: each row over its norm. The gradient is
+# f (g - y sum(g y)) with f = 1 / norm, and f g for a row whose norm is
+# below EPS.
+proc ::ztcl::tensor::tape::m_l2norm {T x {eps 1e-12}} {
+    push $T l2norm [l2norm [v $T $x] $eps] [list $x] [list $eps]
+}
+proc ::ztcl::tensor::tape::b_l2norm {T i g} {
+    namespace upvar $T A A X X V V
+    set xn [lindex $A($i) 0]
+    set eps [lindex $X($i) 0]
+    set x [v $T $xn]
+    set y $V($i)
+    set ax [lastAxis $x]
+    set nrm [sqrt [sum [square $x] -axis $ax -keepdims]]
+    set f [recip [maximum $nrm $eps]]
+    set on [gt $nrm $eps]
+    set s [mul [sum [mul $g $y] -axis $ax -keepdims] $on]
+    acc $T $xn [mul $f [sub $g [mul $y $s]]]
+}
+
+# cosine A B: the cosine of each pair of rows, a tensor of one less
+# axis.
+proc ::ztcl::tensor::tape::m_cosine {T a b} {
+    set ua [m_l2norm $T $a]
+    set ub [m_l2norm $T $b]
+    m_sum $T [m_mul $T $ua $ub] -axis [lastAxis [v $T $a]]
+}
+
+# xent Z LABELS ?-weights W?: the cross-entropy of the softmax of each
+# row of Z (n by c) with the class of LABELS, as a scalar: the mean over
+# the rows, or with W (n weights) the sum of w times the loss of each row
+# over the sum of the weights. One node does the softmax, the pick, and
+# the mean, so its gradient is (softmax(Z) - onehot) w / sum(w).
+proc ::ztcl::tensor::tape::m_xent {T z labels args} {
+    set w ""
+    foreach {k val} $args {
+        if {$k ne "-weights"} {
+            return -code error -errorcode {ZTCL TENSOR} "tape xent: unknown option \"$k\": must be -weights"
+        }
+        set w $val
+    }
+    set zv [v $T $z]
+    lassign [shape $zv] n c
+    set dt [dtype $zv]
+    set lsm [logsoftmax $zv]
+    set l [neg [pick $lsm $labels]]
+    if {$w eq ""} {
+        set w [full [list $n] 1 $dt]
+        set ws $n
+    } else {
+        if {[catch {check $w} wt]} { set wt [of $w -dtype $dt] }
+        set w [reshape [cast $wt $dt] [list $n]]
+        set ws [item [sum $w]]
+    }
+    set loss [div [sum [mul $l $w]] $ws]
+    push $T xent $loss [list $z] [list $lsm $labels $w $ws]
+}
+proc ::ztcl::tensor::tape::b_xent {T i g} {
+    namespace upvar $T A A X X
+    lassign $X($i) lsm labels w ws
+    lassign [shape $lsm] n c
+    set gz [sub [exp $lsm] [onehot $labels $c [dtype $lsm]]]
+    set s [mul [reshape $w [list $n 1]] [div $g $ws]]
+    acc $T [lindex $A($i) 0] [mul $gz $s]
+}

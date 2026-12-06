@@ -20,6 +20,12 @@
 //!   adds the products of one output in rising order. It has the bits of
 //!   `matmul` with the transposed matrix. A part of the output columns can
 //!   run on each thread (`pool.zig`).
+//! - `tmatmul` is the transpose of a times b with no transposed copy: for
+//!   each row r it adds a[r, i] times row r of b to row i of the output,
+//!   so each element gets its products in rising order of r, the order of
+//!   `matmul` of the transposed matrix.
+//! - `ungather` adds the rows of g at their index in the order of the
+//!   index.
 //! - `reduce` works on the view (outer, n, inner): it reduces the middle
 //!   axis. A sum of f32 values uses an f64 accumulator, from the first
 //!   element to the last. A sum with inner > 1 walks the rows of the
@@ -345,6 +351,135 @@ pub fn matmul(comptime T: type, noalias a: [*]const T, noalias b: [*]const T, no
                     for (0..kn) |c| po[c] = bin(T, .add, po[c], bin(T, .mul, x, pb[c]));
                 }
             }
+        }
+    }
+}
+
+/// out (m by k) = the transpose of a (n by m) times b (n by k), the rows
+/// r0..r1 of out: out[i, c] is the sum of a[r, i] * b[r, c] for r in
+/// rising order, with a multiply and then an add, from 0. So each element
+/// has the bits of `matmul` of the transpose of a and b. The loop takes
+/// blocks of `tile_j` output rows by `tile_k` columns, and for each row r
+/// of a and b it adds the products to each row of the block, `vl` columns
+/// at a time.
+pub fn tmatmul(comptime T: type, noalias a: [*]const T, noalias b: [*]const T, noalias out: [*]T, n: usize, m: usize, k: usize, r0: usize, r1: usize) void {
+    for (r0 * k..r1 * k) |i| out[i] = 0;
+    var k0: usize = 0;
+    while (k0 < k) : (k0 += tile_k) {
+        const kn = @min(k0 + tile_k, k) - k0;
+        var b0 = r0;
+        while (b0 < r1) : (b0 += tile_j) {
+            const b1 = @min(b0 + tile_j, r1);
+            tmatmulBlock(T, a, b, out, n, m, k, k0, kn, b0, b1);
+        }
+    }
+}
+
+/// The output rows b0..b1 and columns k0..k0+kn of `tmatmul`: a block that
+/// stays in the cache while the rows r of a and b go by.
+inline fn tmatmulBlock(comptime T: type, noalias a: [*]const T, noalias b: [*]const T, noalias out: [*]T, n: usize, m: usize, k: usize, k0: usize, kn: usize, b0: usize, b1: usize) void {
+    const int = comptime isInt(T);
+    const vl = if (@sizeOf(T) == 8) 4 else 8;
+    const V = @Vector(vl, T);
+    var r: usize = 0;
+    // Four rows of a and b at a time: each output vector gets the four
+    // products one by one in rising order of r, with one load and one
+    // store.
+    while (r + 4 <= n) : (r += 4) {
+        const q0 = b + r * k + k0;
+        const q1 = q0 + k;
+        const q2 = q1 + k;
+        const q3 = q2 + k;
+        const pa = a + r * m;
+        for (b0..b1) |i| {
+            const x0 = pa[i];
+            const x1 = pa[m + i];
+            const x2 = pa[2 * m + i];
+            const x3 = pa[3 * m + i];
+            const v0: V = @splat(x0);
+            const v1: V = @splat(x1);
+            const v2: V = @splat(x2);
+            const v3: V = @splat(x3);
+            const po = out + i * k + k0;
+            var c: usize = 0;
+            while (c + vl <= kn) : (c += vl) {
+                var v: V = po[c..][0..vl].*;
+                if (int) {
+                    v +%= v0 *% @as(V, q0[c..][0..vl].*);
+                    v +%= v1 *% @as(V, q1[c..][0..vl].*);
+                    v +%= v2 *% @as(V, q2[c..][0..vl].*);
+                    v +%= v3 *% @as(V, q3[c..][0..vl].*);
+                } else {
+                    v += v0 * @as(V, q0[c..][0..vl].*);
+                    v += v1 * @as(V, q1[c..][0..vl].*);
+                    v += v2 * @as(V, q2[c..][0..vl].*);
+                    v += v3 * @as(V, q3[c..][0..vl].*);
+                }
+                po[c..][0..vl].* = v;
+            }
+            while (c < kn) : (c += 1) {
+                var t = po[c];
+                t = bin(T, .add, t, bin(T, .mul, x0, q0[c]));
+                t = bin(T, .add, t, bin(T, .mul, x1, q1[c]));
+                t = bin(T, .add, t, bin(T, .mul, x2, q2[c]));
+                t = bin(T, .add, t, bin(T, .mul, x3, q3[c]));
+                po[c] = t;
+            }
+        }
+    }
+    while (r < n) : (r += 1) {
+        const pb = b + r * k + k0;
+        const pa = a + r * m;
+        for (b0..b1) |i| {
+            const x = pa[i];
+            const po = out + i * k + k0;
+            const xv: V = @splat(x);
+            var c: usize = 0;
+            while (c + vl <= kn) : (c += vl) {
+                var v: V = po[c..][0..vl].*;
+                if (int) v +%= xv *% @as(V, pb[c..][0..vl].*) else v += xv * @as(V, pb[c..][0..vl].*);
+                po[c..][0..vl].* = v;
+            }
+            while (c < kn) : (c += 1) po[c] = bin(T, .add, po[c], bin(T, .mul, x, pb[c]));
+        }
+    }
+}
+
+/// out (nrows by cols) is zero, and row idx[i] of out adds row i of g, for
+/// i in rising order. It is the adjoint of `gather`. Gives false for an
+/// index out of range, before a write.
+pub fn ungather(comptime T: type, g: [*]const T, idx: [*]const i32, out: [*]T, nidx: usize, cols: usize, nrows: usize) bool {
+    for (0..nidx) |i| {
+        if (idx[i] < 0 or @as(usize, @intCast(idx[i])) >= nrows) return false;
+    }
+    for (0..nrows * cols) |i| out[i] = 0;
+    for (0..nidx) |i| {
+        const po = out + @as(usize, @intCast(idx[i])) * cols;
+        const pg = g + i * cols;
+        for (0..cols) |c| po[c] = bin(T, .add, po[c], pg[c]);
+    }
+    return true;
+}
+
+/// out (n - w + 1 by w cols) has the rows r..r+w-1 of x (n by cols) side by
+/// side in row r: the input of a convolution of width w as one matmul.
+pub fn window(comptime T: type, x: [*]const T, out: [*]T, n: usize, cols: usize, w: usize) void {
+    const rows = n - w + 1;
+    for (0..rows) |r| {
+        for (0..w) |j| @memcpy(out[(r * w + j) * cols ..][0..cols], x[(r + j) * cols ..][0..cols]);
+    }
+}
+
+/// The adjoint of `window`: out (n by cols) is zero, and part j of row r
+/// of g adds to row r + j of out, for r in rising order and then j.
+pub fn unwindow(comptime T: type, g: [*]const T, out: [*]T, n: usize, cols: usize, w: usize) void {
+    for (0..n * cols) |i| out[i] = 0;
+    const rows = n - w + 1;
+    for (0..rows) |r| {
+        for (0..w) |j| {
+            const po = out + (r + j) * cols;
+            const pg = g + (r * w + j) * cols;
+            for (0..cols) |c| po[c] = bin(T, .add, po[c], pg[c]);
         }
     }
 }
