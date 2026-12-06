@@ -60,9 +60,9 @@ A slot with no interp argument, such as `Tcl_OpenFileChannel(NULL, ...)` or `Tcl
 
 | Command | What it checks |
 |---|---|
-| `tools/libztcl/check.sh` | Builds `tests/libztcl/embed.c` against the libtcl8.6 of the host and against libztcl, and compares the output and the exit code of 10 cases: `Tcl_Main` with a script, `exit`, a script error, the commands of the standard input, `Tcl_CreateInterp` and `Tcl_Eval` with no `Tcl_Main`, the variadic functions of `tcl.h` called from C, the path slots (`tests/libztcl/paths.tcl`, with drive letters and `\` on Windows), and the array `env` with `exec`. On Windows (`TCLSH=/mingw64/bin/tclsh86` in Git Bash) it builds both programs with `zig cc`, compares the outputs with no CR, and adds 2 cases: `load` of `kitext.c` built with the stub library, and `Tcl_WinUtfToTChar` with `Tcl_WinTCharToUtf`. |
-| `tools/libztcl/tclsh.sh` | Builds the tclsh of `unix/tclAppInit.c` of Tcl 8.6.16 against both libraries and compares `tests/libztcl/tclsh-*.tcl` and the commands of the standard input. |
-| `tools/libztcl/kit.sh PREFIX [ZTCL]` | Builds `tests/libztcl/kit/kitext.c` with the variables of `PREFIX/lib/tclConfig.sh` and the stub library, as TEA does, and `kitembed.c` with `pkg-config --cflags --libs tcl`. It runs `kit.tcl` in `kitembed` on libztcl, in the runner `ZTCL`, and in the tclsh of the host, and compares each output with `kit.want`. On Windows (Git Bash, `TCLSH=/mingw64/bin/tclsh86`) it builds `kitembed.exe` with the `tcl86t.dll` of the kit next to it and compares the outputs with no CR. |
+| `tools/libztcl/check.tcl` | Builds `tests/libztcl/embed.c` against the libtcl8.6 of the host and against libztcl, and compares the output and the exit code of 10 cases: `Tcl_Main` with a script, `exit`, a script error, the commands of the standard input, `Tcl_CreateInterp` and `Tcl_Eval` with no `Tcl_Main`, the variadic functions of `tcl.h` called from C, the path slots (`tests/libztcl/paths.tcl`, with drive letters and `\` on Windows), and the array `env` with `exec`. On Windows (`TCLSH=/mingw64/bin/tclsh86` in Git Bash) it builds both programs with `zig cc`, compares the outputs with no CR, and adds 2 cases: `load` of `kitext.c` built with the stub library, and `Tcl_WinUtfToTChar` with `Tcl_WinTCharToUtf`. |
+| `tools/libztcl/tclsh.tcl` | Builds the tclsh of `unix/tclAppInit.c` of Tcl 8.6.16 against both libraries and compares `tests/libztcl/tclsh-*.tcl` and the commands of the standard input. |
+| `zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/kit.tcl PREFIX [ZTCL]` | Builds `tests/libztcl/kit/kitext.c` with the variables of `PREFIX/lib/tclConfig.sh` and the stub library, as TEA does, and `kitembed.c` with `pkg-config --cflags --libs tcl`. It runs `kit.tcl` in `kitembed` on libztcl, in the runner `ZTCL`, and in the tclsh of the host, and compares each output with `kit.want`. On Windows (Git Bash, `TCLSH=/mingw64/bin/tclsh86`) it builds `kitembed.exe` with the `tcl86t.dll` of the kit next to it and compares the outputs with no CR. |
 | `python3 -I tools/libztcl/needs.py FILE...` | Lists the Tcl functions that a program or a library imports and that libztcl does not have, and ranks them by the count of files that need them. |
 
 `embed.c` is a test program of ztcl. It uses the public API only: `Tcl_FindExecutable`, `Tcl_Main`, `Tcl_CreateInterp`, `Tcl_Init`, `Tcl_CreateObjCommand`, `Tcl_Eval`, the result slots, the variable slots, the list and number slots, and `Tcl_DeleteInterp`.
@@ -84,7 +84,7 @@ The results of 2026-11-27 on x86-64 Linux. A subject runs; its source is not rea
 
 ## The page-load benchmark
 
-`tools/libztcl/naviserver.sh build TARBALL KIT OUT` builds NaviServer twice from its release tarball with no change: against the kit of `zig build libztcl --prefix KIT` and against the Tcl of the host. `tools/libztcl/naviserver.sh bench KIT OUT` runs `tools/libztcl/httpload.zig`, a small load generator in Zig (the host has no `wrk` or `ab`), on four cases with keep-alive connections. The config is `simple-config.tcl` of NaviServer with a new port.
+`zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/naviserver.tcl build TARBALL KIT OUT` builds NaviServer twice from its release tarball with no change: against the kit of `zig build libztcl --prefix KIT` and against the Tcl of the host. `tools/libztcl/naviserver.tcl bench KIT OUT` runs `tools/libztcl/httpload.zig`, a small load generator in Zig (the host has no `wrk` or `ab`), on four cases with keep-alive connections. The config is `simple-config.tcl` of NaviServer with a new port.
 
 To run on libztcl, NaviServer needed these changes in libztcl (PR #502):
 
@@ -136,5 +136,5 @@ None of the subjects above imports a missing function now. The slots that Expect
 - The memory of an interp: NaviServer on libztcl uses 9 times the memory of NaviServer on Tcl (issue #526).
 - The JIT in interps of `Tcl_CreateInterp`, and compiled code shared across the interps of the threads.
 - The legacy fields of `Tcl_Interp` other than the first four: `result` is an empty string, and a program that reads `interp->result` gets no text.
-- On Windows: `tools/libztcl/tclsh.sh` is not run there. A run on macOS. The macOS library builds (`-Dtarget=aarch64-macos`) and is not run yet.
+- On Windows: `tools/libztcl/tclsh.tcl` is not run there. A run on macOS. The macOS library builds (`-Dtarget=aarch64-macos`) and is not run yet.
 - libztk, the library of Tk 8.6 for Python's `_tkinter` (ztk #223).

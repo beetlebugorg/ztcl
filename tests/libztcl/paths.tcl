@@ -1,5 +1,5 @@
 # The path slots of tcl.h, called from C by the commands of embed.c, for
-# tools/libztcl/check.sh. The output is the same on libtcl8.6.
+# tools/libztcl/check.tcl. The output is the same on libtcl8.6.
 # SPDX-License-Identifier: BSD-2-Clause
 set paths {a a/b /a/b /a//b/ ~ ~/a a/~b ./~b {} . ../a}
 set joins {{a b} {a /b} {/a b c} {a ~b} {a ./~b} {a {} b} {a/ b/} {/ a} {}}

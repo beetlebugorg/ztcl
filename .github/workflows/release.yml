@@ -150,7 +150,9 @@ jobs:
           tar -C pkg -czf "dist/$name.tar.gz" "$name"
       - name: Check the kit
         if: matrix.target == 'x86_64-linux-gnu'
-        run: sh tools/libztcl/kit.sh "pkg/libztcl-${TAG#v}-x86_64-linux-gnu"
+        run: |
+          command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+          tclsh tools/libztcl/kit.tcl "pkg/libztcl-${TAG#v}-x86_64-linux-gnu"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-libztcl-${{ matrix.target }}

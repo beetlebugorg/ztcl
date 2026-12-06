@@ -1,5 +1,5 @@
 /*
- * A test program that embeds Tcl, for tools/libztcl/check.sh. It links
+ * A test program that embeds Tcl, for tools/libztcl/check.tcl. It links
  * libtcl8.6 or libztcl and uses only the public API of tcl.h.
  *
  *   embed ?script? ?arg ...?   Tcl_Main with an init function

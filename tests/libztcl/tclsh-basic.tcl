@@ -1,4 +1,4 @@
-# A script of tools/libztcl/tclsh.sh: the tclsh of tclAppInit.c on
+# A script of tools/libztcl/tclsh.tcl: the tclsh of tclAppInit.c on
 # libtcl8.6 and on libztcl gives the same output.
 # SPDX-License-Identifier: BSD-2-Clause
 puts "argc $argc argv {$argv} interactive $tcl_interactive"

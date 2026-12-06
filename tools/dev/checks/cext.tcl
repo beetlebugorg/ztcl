@@ -26,10 +26,10 @@ check libztcl cext -needs tclsh8.6 {
     set run [env DEV_RUN]
     zig build install -Dcext=true -p $run/kit-ztcl
     zig build libztcl
-    sh -cases TCLSH=tclsh8.6 tools/libztcl/check.sh
-    sh -cases TCLSH=tclsh8.6 tools/libztcl/tclsh.sh
+    sh -cases TCLSH=tclsh8.6 [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/libztcl/check.tcl
+    sh -cases TCLSH=tclsh8.6 [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/libztcl/tclsh.tcl
     zig build libztcl --prefix $run/kit
-    sh -cases TCLSH=tclsh8.6 tools/libztcl/kit.sh $run/kit $run/kit-ztcl/bin/ztcl
+    sh -cases TCLSH=tclsh8.6 [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/libztcl/kit.tcl $run/kit $run/kit-ztcl/bin/ztcl
     foreach f [glob -nocomplain $run/kit/lib/*] {
         if {[file isfile $f]} {metric size-[file tail $f] [expr {[file size $f] / 1024}] KiB}
     }
