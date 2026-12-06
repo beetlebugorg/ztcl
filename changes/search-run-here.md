@@ -1,0 +1,1 @@
+- **Search page**: the pane of a command has the box "Run it here", with the first example of the command to change and run in the page. A query that reads as a question has an answer card with the best section by meaning. The site moves to Flight Manual 5ab612fc.
