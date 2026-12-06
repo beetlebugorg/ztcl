@@ -116,3 +116,45 @@ test {interp invokehidden -global runs at level 1, and the later of -global and 
 
 test {interp invokehidden -global runs at level 1, and the later of -global and -namespace wins (#244)/2} {interp invokehidden g -global set gx 1; list [interp invokehidden g -namespace foo -global namespace current] [interp invokehidden g -global -namespace foo namespace current] [interp invokehidden g set ::gx]} {:: ::foo 1} -allow interp -interp same
 
+
+# The results come from tclsh 8.6.16, and from Tcl 9.1 for the cases of -tcl 9.1.
+test {return takes each code of 32 bits with a sign and wraps it, as tclsh 8.6 does (#244)} {proc r c {return -code $c x}
+set out {}
+foreach c {-2147483649 -4294967295 -4294967296 4294967296} {lappend out [catch {r $c} m]}
+set out} {2147483647 1 1 1} -tcl 8.6
+
+test {interp target, hidden aliases, and the delete of the command of a child follow tclsh (#244)} {set out {}
+interp create x1; x1 eval interp create x2
+interp create y1; y1 eval interp create y2
+interp alias {x1 x2} xc {y1 y2} yc
+lappend out [interp target {x1 x2} xc]
+interp create a
+a alias bar bar
+a hide bar
+lappend out [interp aliases a] [interp hidden a]
+a alias bar {}
+lappend out [interp aliases a] [interp hidden a]
+rename a {}
+lappend out [interp exists a]
+interp create b
+proc b {} {}
+lappend out [interp exists b]
+interp create c
+lappend out [catch {interp alias {} c c eval} m] $m [interp exists c]
+lappend out [catch {interp recursionlimit x1 [expr {wide(1)<<32}]} m] $m
+lappend out [catch {interp recursionlimit x1 1 2} m] $m
+lappend out [interp eval x1 {lsort [array names tcl_platform]}] [interp eval x1 {set tcl_interactive}]
+set s [interp create -safe]
+lappend out [lsort [interp eval $s {array names tcl_platform}]]} {{y1 y2} bar bar {} {} 0 0 1 {cannot define or rename alias "c": interpreter deleted} 0 1 {integer value too large to represent} 1 {wrong # args: should be "interp recursionlimit path ?newlimit?"} {byteOrder engine machine os osVersion pathSeparator platform pointerSize user wordSize} 0 {byteOrder engine pathSeparator platform pointerSize wordSize}} -allow interp -ztcl {a threaded tclsh has tcl_platform(threaded)}
+
+test {Tcl 9.1 takes no return code below -2147483648, and a recursion limit past 32 bits (#244)} {proc r c {return -code $c x}
+interp create m
+list [catch {r -2147483648}] [catch {r -2147483649} m] $m [catch {interp recursionlimit m 99999999999} m] $m [catch {r 2147483648}] [catch {r 4294967295}] [catch {r 4294967296} m] $m} {-2147483648 1 {bad completion code "-2147483649": must be ok, error, return, break, continue, or an integer} 1 {the recursion limit of this interpreter is 600} -2147483648 -1 1 {bad completion code "4294967296": must be ok, error, return, break, continue, or an integer}} -tcl 9.1 -allow interp
+
+test {the error code of a bad completion code, and the 32-bit recursion limit of Tcl 8.6 (#244)} {proc r c {return -code $c x}
+interp create m
+catch {r 4294967296} m o
+set out [list [dict get $o -errorcode]]
+foreach v {2147483648 4294967296} {catch {interp recursionlimit m $v} m o; lappend out $m [dict get $o -errorcode]}
+set out} {{TCL RESULT ILLEGAL_CODE} {recursion limit must be > 0} {TCL OPERATION INTERP BADLIMIT} {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}} -tcl 8.6 -allow interp
+
