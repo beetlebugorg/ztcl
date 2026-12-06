@@ -494,8 +494,8 @@ test {lsort accepts a unique prefix of an option, as in Tcl/7 9.1} {catch {lsort
 test {lsort accepts a unique prefix of an option, as in Tcl/8 8.6} {catch {lsort -comm {b a}} m o; list $m [dict get $o -errorcode]} {{"-command" option must be followed by comparison command} {TCL ARGUMENT MISSING}} -tcl 8.6
 test {lsort accepts a unique prefix of an option, as in Tcl/8 9.1} {catch {lsort -comm {b a}} m o; list $m [dict get $o -errorcode]} {{"-command" option must be followed by comparison command} {TCL ARGUMENT MISSING}} -tcl 9.1
 
-test {rand and srand give the numbers of tclsh/1 8.6} {expr {rand()}} 7.826369259425611e-6 -tcl 8.6
-test {rand and srand give the numbers of tclsh/1 9.1} {expr {rand()}} 7.826369259425611e-6 -tcl 9.1
+test {rand and srand give the numbers of tclsh/1 8.6} {expr {rand()}} 7.826369259425611e-6 -tcl 8.6 -notclsh {the fixed seed: tclsh seeds rand() from the clock}
+test {rand and srand give the numbers of tclsh/1 9.1} {expr {rand()}} 7.826369259425611e-6 -tcl 9.1 -notclsh {the fixed seed: tclsh seeds rand() from the clock}
 test {rand and srand give the numbers of tclsh/2 8.6} {list [expr {srand(2)}] [expr {rand()}]} {1.5652738518851222e-5 0.2630755762863325} -tcl 8.6
 test {rand and srand give the numbers of tclsh/2 9.1} {list [expr {srand(2)}] [expr {rand()}]} {1.5652738518851222e-5 0.2630755762863325} -tcl 9.1
 test {rand and srand give the numbers of tclsh/3 8.6} {list [expr {srand(42)}] [expr {rand()}]} {0.00032870750889587566 0.5245871020129822} -tcl 8.6
