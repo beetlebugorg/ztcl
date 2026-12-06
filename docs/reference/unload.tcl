@@ -15,7 +15,7 @@ command unload {
     }
     returns {An empty string with `-nocomplain`; else an error.}
     difference {ztcl unloads no library. In Tcl, `unload` runs the unload function of a library of `load`.}
-    see {load package}
+    see {package}
     argument FILE {
         type {file name}
         summary {The file of the library, or an empty string.}
