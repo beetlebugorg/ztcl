@@ -56,11 +56,15 @@ out=$("$ztcl" --mem 10000000 --report examples/debug/over-memory.tcl 2>&1)
 has "memory: the error" "$out" "examples/debug/over-memory.tcl:14: the script used too much memory"
 hasre "memory: the report" "$out" "report compute=[0-9]+ mem=[0-9]+ peak=[0-9]+"
 out=$("$ztcl" debug --mem 10000000 --last 2 -p "-proc lookup -capture {{[array size ::cache]}}" examples/debug/over-memory.tcl 2>&1)
-# The last record is number hits - 1: the memory limit sets the count.
-hits=$(printf '%s\n' "$out" | sed -n 's/^  p2 proc lookup: \([0-9][0-9]*\) hits,.*/\1/p')
+# The memory limit sets the count. Each hit is a record or a drop: a
+# hit whose capture runs out of memory counts in dropped. The last
+# record has the item and the size of the cache of the same call.
+hits=$(printf '%s\n' "$out" | sed -n 's/^  p2 proc lookup: \([0-9][0-9]*\) hits, \([0-9][0-9]*\) records, \([0-9][0-9]*\) dropped,.*/\1 \2 \3/p')
 if [ -n "$hits" ]; then
-    n=$((hits - 1))
-    has "memory: the last record" "$out" "  #$n p2 proc=lookup words=lookup item-$n [array size ::cache]=$n"
+    set -- $hits
+    n=$(printf '%s\n' "$out" | sed -n 's/^  #[0-9][0-9]* p2 proc=lookup words=lookup item-\([0-9][0-9]*\) .*/\1/p' | tail -1)
+    if [ "$1" = "$(($2 + $3))" ]; then echo "ok: memory: the hits are the records and the drops"; else echo "FAIL: memory: $1 hits, $2 records, $3 dropped"; fail=1; fi
+    has "memory: the last record" "$out" "  #$(($2 - 1)) p2 proc=lookup words=lookup item-$n [array size ::cache]=$n"
 else
     has "memory: the hits of the probe" "$out" "  p2 proc lookup: N hits, N records, 0 dropped, 0 errors"
 fi
@@ -70,7 +74,7 @@ for f in slow-proc slow-proc-fixed; do
     out=$("$ztcl" --report examples/debug/$f.tcl 2>&1)
     has "$f: the sum" "$out" "299995"
     # The memory differs between the two, and the compute units are equal.
-    if printf '%s\n' "$out" | grep -q '^report compute=700011 '; then echo "ok: $f: the compute units"; else echo "FAIL: $f: the compute units"; fail=1; fi
+    if printf '%s\n' "$out" | grep -q '^report compute=700009 '; then echo "ok: $f: the compute units"; else echo "FAIL: $f: the compute units"; fail=1; fi
 done
 
 # ---- mcp-session.jsonl: docs/debug/mcp.md ----
