@@ -49,7 +49,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import reference  # noqa: E402  (tools/reference.py: the table of the command reference)
 
 # The script in the head of each page that applies the saved color theme
-# (docs/site/theme.js) before the first paint.
+# before the first paint: bb-head.html of the beetlebug site kit.
 THEME_HEAD = ('<script>try{var t=localStorage.getItem("beetlebug-theme");'
               'if(t=="light"||t=="dark")document.documentElement.dataset.theme=t}catch(e){}</script>')
 ROOT = Path(__file__).resolve().parent.parent
@@ -202,6 +202,30 @@ PLAYGROUND = SITE_DIR / "playground"
 WEB_FILES = ["ztcl.mjs", "ztcl-worker.mjs", "ztcl-threads.mjs", "ztcl-thread-worker.mjs", "ztcl-shell.mjs", "ztcl-web.mjs", "webidl-table.mjs"]
 WASM_FILES = ["ztcl.wasm", "ztcl-threads.wasm", "ztcl-async.wasm", "ztcl-shell.wasm", "ztcl-host.wasm"]
 # The HTML pages of docs/site and the page folder of each.
+# The header of each page: bb-header.html of the beetlebug site kit
+# (docs/site/kit/, a copy of https://beetlebug.org/kit/). The site fills
+# its links, and ztk is the close site. A static page of docs/site has
+# <header class="bb-top" data-current="NAME"></header>, and the build puts
+# the header there, with the link NAME marked.
+KIT_DIR = SITE_DIR / "kit"
+KIT_HEADER = (KIT_DIR / "bb-header.html").read_text(encoding="utf-8").strip()
+HEADER_LINKS = [("try/", "Shell", ""), ("playground/", "Playground", ""), ("reference/", "Reference", ' title="Command reference"'),
+                (REPO, "GitHub", ""), ("overview/", "Docs", ' class="bb-keep"')]
+
+
+def header(root, current):
+    """Returns the header of the kit for a page at root ("../" for each
+    level), with the link named current marked as the page."""
+    mark = ' aria-current="page"'
+    links = "".join(
+        f'<a href="{href if href.startswith("https:") else root + href}"{attr}{mark if name == current else ""}>{name}</a>'
+        for href, name, attr in HEADER_LINKS)
+    here = 'href="https://beetlebug.org/ztcl/"'
+    return (KIT_HEADER.replace(here, here + mark, 1)
+            .replace("{{HERE_URL}}", root or "./").replace("{{GLYPH}}", "tcl").replace("{{HERE_NAME}}", "ztcl")
+            .replace("{{LINKS}}", links).replace("{{SIBS}}", '<a class="bb-sib" href="https://beetlebug.org/ztk/">ztk</a>'))
+
+
 HTML_PAGES = [(SITE_DIR / "index.html", ""), (PLAYGROUND / "index.html", "playground/"), (SITE_DIR / "try" / "index.html", "try/")]
 
 
@@ -704,8 +728,7 @@ class Build:
 <link rel="icon" href="{root}assets/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="{root}assets/fonts/Inter-Regular-Latin1.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="{root}assets/fonts/Inter-Bold-Latin1.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="{root}assets/site.css"><link rel="stylesheet" href="{root}assets/reference.css">{script}{meta.get("head", "")}</head>
 <body{' class="course"' if course else ''}><a class="skip" href="#content">Skip to the content</a>
-<header class="top docs-top"><div class="wrap"><details class="bb-switch"><summary aria-label="beetlebug projects"><svg width="18" height="18" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 6.5 8.5 3.5M21 6.5l2.5-3"/><circle cx="16" cy="9" r="4"/><path d="M16 13c-5.5 0-8.5 4-8.5 8.5S11 29 16 29s8.5-3 8.5-7.5S21.5 13 16 13Z"/><path d="M16 13v16"/><path d="M7.5 18 4 16.5M7.6 23.5 4 25M24.5 18l3.5-1.5M24.4 23.5 28 25"/></svg><span>beetlebug</span><span class="bb-caret">▾</span></summary><div class="bb-menu" role="menu"><a class="bb-home" href="https://beetlebug.org/"><span class="bb-glyph"><svg width="16" height="16" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 6.5 8.5 3.5M21 6.5l2.5-3"/><circle cx="16" cy="9" r="4"/><path d="M16 13c-5.5 0-8.5 4-8.5 8.5S11 29 16 29s8.5-3 8.5-7.5S21.5 13 16 13Z"/><path d="M16 13v16"/><path d="M7.5 18 4 16.5M7.6 23.5 4 25M24.5 18l3.5-1.5M24.4 23.5 28 25"/></svg></span><span class="bb-name">beetlebug.org</span><small>All projects and builds</small></a><p>Toolkit</p><a href="https://beetlebug.org/ztcl/" aria-current="page"><span class="bb-glyph">tcl</span><span class="bb-name">ztcl</span><small>Tcl in Zig</small></a><a href="https://beetlebug.org/ztk/"><span class="bb-glyph">tk</span><span class="bb-name">ztk</span><small>Tk in Zig</small></a><a href="https://beetlebug.org/flight-manual/"><span class="bb-glyph">fm</span><span class="bb-name">Flight Manual</span><small>Docs sites in ztcl</small></a><a href="https://beetlebug.org/hangar-floor/"><span class="bb-glyph">hf</span><span class="bb-name">Hangar Floor</span><small>Projects run by AI</small></a><p>Desktop</p><a href="https://beetlebug.org/boxedin/"><span class="bb-glyph">bx</span><span class="bb-name">BoxedIn</span><small>Tiling for macOS</small></a><p>Printing</p><a href="https://zslice.beetlebug.org/docs.html"><span class="bb-glyph">zs</span><span class="bb-name">zslice</span><small>FDM slicer in Zig</small></a><a href="https://beetlebug.org/printdeck/"><span class="bb-glyph">pd</span><span class="bb-name">printdeck</span><small>Klipper touch deck</small></a><a href="https://printdeck.beetlebug.org/"><span class="bb-glyph">pd</span><span class="bb-name">printdeck cloud</span><small>Prints from anywhere</small></a><p>Marine</p><a href="https://beetlebug.org/lookout-marine/"><span class="bb-glyph">lm</span><span class="bb-name">lookout marine</span><small>ENC chartplotter</small></a></div></details><span class="bb-sep">/</span><nav class="sites" aria-label="Sites"><a href="{root}" aria-current="true">ztcl</a><a href="https://beetlebug.org/ztk/">ztk</a></nav><script>addEventListener("DOMContentLoaded",function(){{var c=document.querySelector(".sites a[aria-current]"),o=document.querySelector(".sites a:not([aria-current])");if(!c||!o)return;var r=c.href,h=location.href.split(/[?#]/)[0];if(h.indexOf(r)!=0)return;var s=h.slice(r.length).split("/")[0];if(!s||s=="index.html")return;var p={{"reference":"reference/","playground":"play/","try":"play/"}}[s];o.href=o.href+(o.href.slice(-1)=="/"?"":"/")+(p===undefined?"overview/":p);}});</script>
-<nav class="toplinks" aria-label="Site"><a href="{root}try/">Shell</a><a href="{root}playground/">Playground</a><a href="{root}reference/" title="Command reference">Reference</a><a href="{REPO}">GitHub</a><a href="{root}overview/" aria-current="page">Docs</a></nav></div></header>
+{header(root, 'Reference' if page.startswith('reference/') else 'Docs')}
 <div class="docs"><input class="toc-toggle" type="checkbox" id="toc"><label class="toc-button" for="toc">Contents</label>
 <aside class="sidebar"><nav aria-label="Documentation">{self.nav(page)}</nav></aside>
 <script>
@@ -909,17 +932,24 @@ class Build:
 
     @staticmethod
     def theme(out):
-        """Puts the color theme into each page with a head: a script that
+        """Puts the site kit into each page with a head: the script that
         sets data-theme on <html> from localStorage before the first paint,
-        and assets/theme.js, which adds the button of the header."""
+        assets/kit/bb.css before the CSS of the site (whose color tokens
+        win), and assets/kit/bb.js, which runs the theme button and the
+        menu. It also puts the header into a static page of docs/site."""
         for path in out.rglob("*.html"):
             text = path.read_text(encoding="utf-8")
-            if "</head>" not in text or "assets/theme.js" in text:
+            if "</head>" not in text or "assets/kit/bb.js" in text:
                 continue
             up = os.path.relpath(out, path.parent).replace(os.sep, "/")
             root = "" if up == "." else up + "/"
-            head = (THEME_HEAD + f'<script src="{root}assets/theme.js" defer></script>\n')
-            path.write_text(text.replace("</head>", head + "</head>", 1), encoding="utf-8")
+            head = (THEME_HEAD + f'<link rel="stylesheet" href="{root}assets/kit/bb.css">'
+                    f'<script src="{root}assets/kit/bb.js" defer></script>\n')
+            m = re.search(r'<link rel="stylesheet"|<style|</head>', text)
+            text = text[:m.start()] + head + text[m.start():]
+            text = re.sub(r'<header class="bb-top" data-current="([^"]*)"></header>',
+                          lambda m: header(root, m.group(1)), text)
+            path.write_text(text, encoding="utf-8")
 
     def check_site_links(self, out):
         """Checks each link to a URL of the site against the output folder:
@@ -1019,7 +1049,7 @@ class Build:
             (folder / "index.html").write_text(self.document(page, title, body), encoding="utf-8")
         shutil.copy(SITE_DIR / "index.html", out / "index.html")
         (out / "assets").mkdir()
-        for name in ("site.css", "reference.css", "favicon.svg", "theme.js", "live.js", "shell.js", "helper.js", "compat.json", "social.png"):
+        for name in ("site.css", "reference.css", "favicon.svg", "live.js", "shell.js", "helper.js", "compat.json", "social.png"):
             shutil.copy(SITE_DIR / name, out / "assets" / name)
         if (ROOT / "docs" / "images").is_dir():
             shutil.copytree(ROOT / "docs" / "images", out / "images")
@@ -1031,6 +1061,8 @@ class Build:
                 shutil.copy(f, out / "book" / "fonts" / f.name)
         # The IBM Plex fonts of site.css, with their license.
         shutil.copytree(SITE_DIR / "fonts", out / "assets" / "fonts")
+        # The beetlebug site kit, without the template of the header.
+        shutil.copytree(KIT_DIR, out / "assets" / "kit", ignore=shutil.ignore_patterns("*.html"))
         # The charts of bench/compare/chart.py.
         if (SITE_DIR / "bench").is_dir():
             shutil.copytree(SITE_DIR / "bench", out / "assets" / "bench")
