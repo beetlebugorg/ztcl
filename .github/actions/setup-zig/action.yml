@@ -26,6 +26,23 @@ runs:
       with:
         version: ${{ inputs.version }}
         use-cache: false
+    # Zig puts its own path in the arguments of some steps, such as a
+    # run of `zig ar` in the build of ghostty, and those arguments are in
+    # the cache keys. mlugg/setup-zig unpacks Zig in a new folder of
+    # RUNNER_TEMP in each job, so each job missed the cache of the build
+    # job and compiled the runner again. The copy in HOME has one path on
+    # each runner.
+    - name: Put Zig at a fixed path
+      shell: bash
+      run: |
+        set -eu
+        src=$(dirname "$(readlink -f "$(command -v zig)")")
+        dst="$HOME/zig-${{ inputs.version }}"
+        if [ "$src" != "$dst" ]; then
+          rm -rf "$dst"
+          cp -al "$src" "$dst" 2> /dev/null || cp -a "$src" "$dst"
+        fi
+        echo "$dst" >> "$GITHUB_PATH"
     - name: Keep the core file of a crash of zig
       # Only on hosted runners: the setting of core_pattern is global, and
       # a self-hosted runner is a shared machine.
