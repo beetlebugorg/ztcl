@@ -20,6 +20,7 @@ const value = @import("value.zig");
 const cmds = @import("cmds.zig");
 const dict = @import("dict.zig");
 const more = @import("more.zig");
+const listcmd = @import("listcmd.zig");
 const jit = @import("jit.zig");
 const aot = @import("wasm_aot/rt.zig");
 
@@ -118,6 +119,14 @@ pub const Op = enum(u8) {
     lset,
     /// `lset` with no result. The cell then owns the list.
     lset_drop,
+    /// `set x [lreplace $x ...]` or `set x [linsert $x ...]` on slot `a`,
+    /// also with `[K $x [set x {}]]` in place of `$x`: the `x` words
+    /// after the list are on the stack. `b` is the site of the inner
+    /// command and `c` the site of `set`. The result is the new list
+    /// (`opLsplice`, #1657).
+    lsplice,
+    /// `lsplice` with no result. The cell then owns the list.
+    lsplice_drop,
     /// Pops a value and appends it to the list of `lmap` below the
     /// `foreach` state.
     lmap_add,
@@ -231,10 +240,10 @@ pub const Code = struct {
 // ---- The guard ----
 
 const inline_names = [_][]const u8{
-    "set",     "incr",   "expr",    "if",       "while",   "for",
-    "foreach", "return", "break",   "continue", "lappend", "dict",
-    "append",  "lindex", "llength", "string",   "switch",  "lassign",
-    "lset",    "lmap",
+    "set",     "incr",   "expr",     "if",       "while",   "for",
+    "foreach", "return", "break",    "continue", "lappend", "dict",
+    "append",  "lindex", "llength",  "string",   "switch",  "lassign",
+    "lset",    "lmap",   "lreplace", "linsert",
 };
 
 /// The read forms of the `access` instruction.
@@ -296,6 +305,9 @@ pub const max_lists = 64;
 pub const max_indexes = 16;
 /// The most index words of a compiled `lset`.
 pub const max_lset = 8;
+/// The most words after the list of a compiled `set x [lreplace $x ...]`
+/// or `set x [linsert $x ...]` (`lsplice`).
+pub const max_splice = 16;
 
 const Loop = struct {
     body_depth: u32,
@@ -408,12 +420,13 @@ const Compiler = struct {
         if (n > 0 and c.label != c.here() and c.colds.items.len > 0) {
             const cold = &c.colds.items[c.colds.items.len - 1];
             const last = &c.ins.items[n - 1];
-            if (cold.back == c.here() and (last.op == .store or last.op == .incr or last.op == .dict_update or last.op == .lassign or last.op == .lset)) {
+            if (cold.back == c.here() and (last.op == .store or last.op == .incr or last.op == .dict_update or last.op == .lassign or last.op == .lset or last.op == .lsplice)) {
                 last.op = switch (last.op) {
                     .store => .store_pop,
                     .incr => .incr_drop,
                     .lassign => .lassign_drop,
                     .lset => .lset_drop,
+                    .lsplice => .lsplice_drop,
                     else => .dict_update_drop,
                 };
                 cold.drop = true;
@@ -1015,6 +1028,7 @@ const Compiler = struct {
         const n = cmd.words.len;
         const eql = std.mem.eql;
         if (eql(u8, name, "set")) {
+            if (n == 3 and try c.compileSplice(cmd)) return true;
             if (n == 3 and nameWord(cmd, 1) == null) return c.compileSetElem(cmd);
             if ((n != 2 and n != 3) or nameWord(cmd, 1) == null) return false;
         } else if (eql(u8, name, "incr")) {
@@ -1164,6 +1178,85 @@ const Compiler = struct {
         try c.colds.append(c.a, .{ .guard = g, .site = try c.site(cmd), .back = c.here() });
         c.depth = base;
         c.push(1);
+    }
+
+    /// `set x [lreplace LIST ...]` or `set x [linsert LIST ...]` on a
+    /// slot of a proc, where LIST is `$x` or `[K $x [set x {}]]` (#1657):
+    /// one `lsplice` op, which changes the list of the cell in place.
+    /// The words after the list must be `spliceWord`s. The op evaluates
+    /// them and writes its own trace, so no range holds it.
+    fn compileSplice(c: *Compiler, cmd: *Cmd) Error!bool {
+        if (c.named) return false;
+        const name = nameWord(cmd, 1) orelse return false;
+        const inner = onlyCmd(cmd.words[2]) orelse return false;
+        if (inner.has_expand or inner.words.len < 3 or inner.words.len - 2 > max_splice) return false;
+        const cname = nameWord(inner, 0) orelse return false;
+        const insert = std.mem.eql(u8, cname, "linsert");
+        if (!insert and !std.mem.eql(u8, cname, "lreplace")) return false;
+        if (!insert and inner.words.len < 4) return false;
+        const k = spliceSource(inner.words[1], name) orelse return false;
+        for (inner.words[2..]) |w| if (!spliceWord(w, if (k) name else null)) return false;
+        const drop = c.arm_drop;
+        const base = c.depth;
+        const g = try c.emit(.{ .op = .guard });
+        const s = try c.slot(name);
+        _ = try c.emit(.{ .op = if (drop) .lsplice_drop else .lsplice, .a = s, .b = try c.site(inner), .c = try c.site(cmd) });
+        try c.colds.append(c.a, .{ .guard = g, .site = try c.site(cmd), .back = c.here() });
+        c.depth = base;
+        c.push(1);
+        if (drop) try c.armDropped();
+        return true;
+    }
+
+    /// The one command of a word that is one command substitution.
+    fn onlyCmd(w: Word) ?*Cmd {
+        if (w.expand or w.kind != .single or w.kind.single != .script) return null;
+        const s = w.kind.single.script;
+        if (s.cmds.len != 1) return null;
+        return &s.cmds[0];
+    }
+
+    /// True for the word `$name`.
+    fn readOf(w: Word, name: []const u8) bool {
+        if (w.expand or w.kind != .single or w.kind.single != .variable) return false;
+        const v = w.kind.single.variable;
+        return v.index == null and std.mem.eql(u8, v.name, name);
+    }
+
+    /// The form of the list word of a splice: false for `$name`, true for
+    /// `[K $name [set name {}]]` with any plain name in place of `K`
+    /// (the op checks at each run that it is the identity), null else.
+    fn spliceSource(w: Word, name: []const u8) ?bool {
+        if (readOf(w, name)) return false;
+        const k = onlyCmd(w) orelse return null;
+        if (k.has_expand or k.words.len != 3 or nameWord(k, 0) == null or !readOf(k.words[1], name)) return null;
+        const clear = onlyCmd(k.words[2]) orelse return null;
+        if (clear.has_expand or clear.words.len != 3 or !isWord(clear.words[0], "set") or !isWord(clear.words[1], name)) return null;
+        const e = clear.words[2];
+        if (e.expand or e.kind != .lit or e.kind.lit != .str or e.kind.lit.str.len != 0) return null;
+        return true;
+    }
+
+    /// True for a word that changes no variable: a literal, a read of a
+    /// scalar, or `[lindex ...]` or `[llength ...]` of such words. With
+    /// `not`, the word must not read that variable.
+    fn spliceWord(w: Word, not: ?[]const u8) bool {
+        if (w.expand) return false;
+        switch (w.kind) {
+            .lit => return true,
+            .single => |p| switch (p) {
+                .lit => return true,
+                .variable => |v| return v.index == null and !(not != null and std.mem.eql(u8, v.name, not.?)),
+                .script => {
+                    const cmd = onlyCmd(w) orelse return false;
+                    if (cmd.has_expand or cmd.words.len < 2) return false;
+                    if (!isWord(cmd.words[0], "lindex") and !isWord(cmd.words[0], "llength")) return false;
+                    for (cmd.words[1..]) |x| if (!spliceWord(x, not)) return false;
+                    return true;
+                },
+            },
+            .multi => return false,
+        }
     }
 
     /// The script of the text of a body, or null when it does not compile.
@@ -2442,6 +2535,147 @@ pub inline fn opLsetDrop(comptime named: Named, it: *Interp, f: *Frame, code: *c
     return lsetOp(true, it, f, code, stack, sp, i);
 }
 
+pub inline fn opLsplice(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+    _ = named;
+    return lspliceOp(false, it, f, code, stack, sp, i);
+}
+
+pub inline fn opLspliceDrop(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+    _ = named;
+    return lspliceOp(true, it, f, code, stack, sp, i);
+}
+
+/// True when the inner command of an `lsplice` site reads its list as
+/// `[K $x [set x {}]]` (the compiler checked the form of the words).
+fn spliceK(site: *const Cmd) bool {
+    const w = site.words[1].kind;
+    return w == .single and w.single == .script;
+}
+
+/// True when the proc `name` returns its first argument and does
+/// nothing more: `proc K {x y} {set x}`, or a body of `return $x` or
+/// `return -level 0 $x`, with two arguments and no defaults. Then
+/// `[K $x [set x {}]]` gives the value of `x` and leaves `x` empty.
+fn isK(it: *Interp, name: []const u8) bool {
+    const c = it.findCommand(name) orelse return false;
+    if (c.impl != .proc) return false;
+    const p = c.impl.proc;
+    if (p.has_args or p.params.len != 2 or p.params[0].default != null or p.params[1].default != null) return false;
+    if (p.body != .str) return false;
+    const body = std.mem.trim(u8, p.body.str, " \t\r\n;");
+    const a = p.params[0].name;
+    for ([_][]const u8{ "set ", "return $", "return -level 0 $" }) |head| {
+        if (body.len == head.len + a.len and std.mem.startsWith(u8, body, head) and std.mem.eql(u8, body[head.len..], a)) return true;
+    }
+    return false;
+}
+
+/// The compute units of the general form of an `lsplice` site past the
+/// guard (one for `set`): one for the inner command, and with `K`, one
+/// for each of `K`, its body, and `set x {}`.
+fn spliceUnits(k: bool) u32 {
+    return if (k) 4 else 1;
+}
+
+/// `set x [lreplace $x first last ?v ...?]` and `set x [linsert $x at
+/// ?v ...?]`, and their forms with `[K $x [set x {}]]` (#1657). In Tcl
+/// the list has no other holder there, and the command changes it in
+/// place. Here the cell owns the list (`Interp.ownList`: one copy when
+/// it does not), and the change goes in place in its buffer: the items
+/// after the part move, and the buffer grows by doubling.
+///
+/// The op runs the steps of Tcl in their order. It reads `x`; with `K`,
+/// it empties `x`, as `[set x {}]` does. Then it evaluates the words
+/// after the list. The compiler checked that they are literals, plain
+/// reads, and `lindex` or `llength` of such words, so they change no
+/// variable, and with `K` they do not read `x`. An error of a word
+/// leaves `x` as Tcl leaves it, and the op writes the lines of the
+/// trace of the inner command and of `set` itself, as the range of a
+/// command does: no range holds the op.
+///
+/// Each other case (no list in `x`, an index that does not parse, a `K`
+/// that is not the identity, too few compute units) gives back the unit
+/// of the guard and runs the `set` command of site `c` by the general
+/// path before any word, so each error and side effect is that of Tcl.
+noinline fn lspliceOp(comptime drop: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+    const site = code.sites[i.b];
+    const outer = code.sites[i.c];
+    const insert = site.words[0].kind.lit.str[1] == 'i';
+    const k = spliceK(site);
+    const first_cell = f.vars.items[i.a].cell.target();
+    const units = spliceUnits(k);
+    const cur: ?Value = blk: {
+        if (it.compute_limit < units) break :blk null;
+        if (k and !isK(it, site.words[1].kind.single.script.cmds[0].words[0].kind.lit.str)) break :blk null;
+        const v = switch (first_cell.v) {
+            .val => |v| v,
+            .owned => |v| v,
+            else => break :blk null,
+        };
+        if (v != .list) _ = it.list(v) catch break :blk null;
+        break :blk v;
+    };
+    if (cur == null) {
+        // The general path charges the unit of `set` again.
+        it.compute_limit += 1;
+        const r = try it.evalCmd(outer);
+        if (!drop) stack[sp] = r;
+        return;
+    }
+    const was_owned = first_cell.v == .owned;
+    it.compute_limit -= units;
+    if (k) first_cell.v = .{ .val = Value.empty };
+    // The words after the list.
+    const words = site.words[2..];
+    var args: [max_splice]Value = undefined;
+    for (words, 0..) |*w, n| {
+        args[n] = it.evalWord(w) catch |e| return it.noteLine(outer, it.noteLine(site, e));
+    }
+    const list = cur.?;
+    // A word can add a variable to the frame, which moves the cells.
+    const cell = f.vars.items[i.a].cell.target();
+    const items = try it.list(list);
+    const s = listcmd.spliceOf(it, insert, items.len, args[0..words.len]) catch |e| return it.noteLine(outer, it.noteLine(site, e));
+    const vals = args[s.vals..words.len];
+    // With `K`, the cell is empty now. Its list goes back, owned when no
+    // other place holds it.
+    if (k) cell.v = if (was_owned) .{ .owned = list } else .{ .val = list };
+    const own = (try it.ownList(cell)).?;
+    var obj = cell.v.owned.list.obj;
+    const len = own.len;
+    const new_len = len - (s.after - s.first) + vals.len;
+    if (new_len <= obj.buf.len) {
+        const tail = len - s.after;
+        const to = s.first + vals.len;
+        if (to < s.after) {
+            std.mem.copyForwards(Value, obj.buf[to .. to + tail], obj.buf[s.after .. s.after + tail]);
+        } else if (to > s.after) {
+            std.mem.copyBackwards(Value, obj.buf[to .. to + tail], obj.buf[s.after .. s.after + tail]);
+        }
+        @memcpy(obj.buf[s.first..to], vals);
+        obj.used = new_len;
+    } else {
+        const l = try value.allocList(it.alloc(), @max(new_len, 2 * len));
+        @memcpy(l.obj.buf[0..s.first], own[0..s.first]);
+        @memcpy(l.obj.buf[s.first .. s.first + vals.len], vals);
+        @memcpy(l.obj.buf[s.first + vals.len .. new_len], own[s.after..]);
+        l.obj.used = new_len;
+        l.obj.own_stamp = value.newOwnStamp();
+        obj = l.obj;
+    }
+    // The keys of a dict changed.
+    obj.dict_len = 0;
+    obj.index = null;
+    const out: Value = .{ .list = .{ .obj = obj, .len = new_len } };
+    if (drop) {
+        cell.v = .{ .owned = out };
+    } else {
+        cell.v = .{ .val = out };
+        stack[sp] = out;
+    }
+    if (it.counter.trip >= it.mem_limit) try it.memPoint(true);
+}
+
 /// True: the string form of the top equals literal `i.a`.
 pub inline fn opStrEqJump(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!bool {
     _ = .{ named, f };
@@ -3041,6 +3275,19 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
             .lset_drop => {
                 try outOfLine(opLsetDrop, named, it, f, code, stack, sp, i);
                 sp -= 2 + @as(u32, i.x);
+                pc += 1;
+                i = &ins[pc];
+                continue :sw i.op;
+            },
+            .lsplice => {
+                try outOfLine(opLsplice, named, it, f, code, stack, sp, i);
+                sp += 1;
+                pc += 1;
+                i = &ins[pc];
+                continue :sw i.op;
+            },
+            .lsplice_drop => {
+                try outOfLine(opLspliceDrop, named, it, f, code, stack, sp, i);
                 pc += 1;
                 i = &ins[pc];
                 continue :sw i.op;

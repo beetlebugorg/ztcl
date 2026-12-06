@@ -1,0 +1,39 @@
+t1 | A B C D E
+t2 | 20 19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1
+t3 | a e y q z
+t4 | {X b c} {a b c}
+t5 | {a Y c} {a Y c Z}
+t6 | a a 3 c
+t7 | ERR | can't read "nosuch": no such variable | can't read "nosuch": no such variable
+    while executing
+"lreplace [K $l [set l {}]] 0 0 $nosuch"
+    (procedure "t7" line 1)
+    invoked from within
+"$p"
+t8 | 1 {}
+t9 | ERR | bad index "x": must be integer?[+-]integer? or end?[+-]integer? | bad index "x": must be integer?[+-]integer? or end?[+-]integer?
+    while executing
+"lreplace $l x 0 Q"
+    (procedure "t9" line 1)
+    invoked from within
+"$p"
+t10 | 
+t11 | ERR | unmatched open brace in list | unmatched open brace in list
+    while executing
+"lreplace $l 0 0 x"
+    (procedure "t11" line 1)
+    invoked from within
+"$p"
+t12 | ERR | can't read "nolist": no such variable | can't read "nolist": no such variable
+    while executing
+"lreplace $nolist 0 0 x"
+    (procedure "t12" line 1)
+    invoked from within
+"$p"
+t13 | z y 1 2 3 x w
+t14 | 1 1
+t15 | n
+t16 | X y
+tk-other-K | X
+tk-level0 | X b c
+tk-noK | invalid command name "K"

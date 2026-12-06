@@ -230,24 +230,40 @@ pub fn cmdLreverse(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return value.wrapList(it.alloc(), out);
 }
 
+/// The part of a list of `len` items that `linsert` or `lreplace`
+/// replaces: the items `first` to `after` (one past the last) go, and
+/// the words from `vals` on go in their place. `args` are the words
+/// after the list. The compiled form of `set x [lreplace $x ...]`
+/// (`vm.opLsplice`) uses the same function.
+pub const Splice = struct { first: usize, after: usize, vals: usize };
+
+pub fn spliceOf(it: *Interp, insert: bool, len: usize, args: []const Value) Error!Splice {
+    const n: i64 = @intCast(len);
+    if (insert) {
+        var i = try index(it, args[0], len);
+        if (std.mem.startsWith(u8, try it.str(args[0]), "end")) i +|= 1;
+        const at: usize = @intCast(std.math.clamp(i, 0, n));
+        return .{ .first = at, .after = at, .vals = 1 };
+    }
+    const first: usize = @intCast(std.math.clamp(try index(it, args[0], len), 0, n));
+    const last = try index(it, args[1], len);
+    const after: usize = @intCast(std.math.clamp(last +| 1, @as(i64, @intCast(first)), n));
+    return .{ .first = first, .after = after, .vals = 2 };
+}
+
 pub fn cmdLinsert(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 3) return it.wrongArgs("linsert list index ?element ...?");
     const items = try it.list(argv[1]);
-    var i = try index(it, argv[2], items.len);
-    if (std.mem.startsWith(u8, try it.str(argv[2]), "end")) i +|= 1;
-    const at: usize = @intCast(std.math.clamp(i, 0, @as(i64, @intCast(items.len))));
-    const out = try std.mem.concat(it.alloc(), Value, &.{ items[0..at], argv[3..], items[at..] });
+    const s = try spliceOf(it, true, items.len, argv[2..]);
+    const out = try std.mem.concat(it.alloc(), Value, &.{ items[0..s.first], argv[2 + s.vals ..], items[s.after..] });
     return value.wrapList(it.alloc(), out);
 }
 
 pub fn cmdLreplace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 4) return it.wrongArgs("lreplace list first last ?element ...?");
     const items = try it.list(argv[1]);
-    const n: i64 = @intCast(items.len);
-    const first: usize = @intCast(std.math.clamp(try index(it, argv[2], items.len), 0, n));
-    const last = try index(it, argv[3], items.len);
-    const after: usize = @intCast(std.math.clamp(last +| 1, @as(i64, @intCast(first)), n));
-    const out = try std.mem.concat(it.alloc(), Value, &.{ items[0..first], argv[4..], items[after..] });
+    const s = try spliceOf(it, false, items.len, argv[2..]);
+    const out = try std.mem.concat(it.alloc(), Value, &.{ items[0..s.first], argv[2 + s.vals ..], items[s.after..] });
     return value.wrapList(it.alloc(), out);
 }
 

@@ -6489,3 +6489,29 @@ test "trace: an unset of an array runs its own traces, then each traced element 
     ));
     try std.testing.expectEqualStrings("{x {} unset} {x a unset} {x b unset} {x c unset}", got);
 }
+
+test "set x [lreplace $x ...] and [linsert] change the list in place, as Tcl gives it (#1657)" {
+    // The results of tclsh 8.6.16 and 9.1.0. The procs compile at the
+    // first call, so each splice runs the op `lsplice`.
+    try check(&.{
+        .{ "proc K {x y} {set x}; proc f {} { set l {a b c d e}; for {set i 0} {$i < 5} {incr i} { set j [expr {4 - $i}]; set a [lindex $l $j]; set l [lreplace [K $l [set l {}]] $j $j [string toupper $a]] }; set l }; f", "A B C D E" },
+        .{ "proc K {x y} {set x}; proc f {} { set l {}; foreach x {1 2 3 4 5 6 7 8 9 10 11 12} { set l [linsert [K $l [set l {}]] 0 $x] }; set l }; f", "12 11 10 9 8 7 6 5 4 3 2 1" },
+        .{ "proc f {} { set l {a b c d e f}; set l [lreplace $l 1 3]; set l [lreplace $l end end]; set l [linsert $l end y z]; set l [linsert $l end-1 q]; set l }; f", "a e y q z" },
+        .{ "proc f {} { set l {a b c}; set m $l; set l [lreplace $l 0 0 X]; list $l $m }; f", "{X b c} {a b c}" },
+        .{ "proc K {x y} {set x}; proc f {} { set l {a b c}; set r [set l [lreplace [K $l [set l {}]] 1 1 Y]]; lappend l Z; list $r $l }; f", "{a Y c} {a Y c Z}" },
+        .{ "proc f {} { set l {a b c}; set l [lreplace $l 1 1 [lindex $l 0] [llength $l]]; set l }; f", "a a 3 c" },
+        .{ "proc K {x y} {set x}; proc f {} { set l {a b c}; catch {set l [lreplace [K $l [set l {}]] 0 0 $nosuch]}; list [info exists l] $l }; f", "1 {}" },
+        .{ "proc K {x y} {set x}; proc f {} { set l {a b c}; set l [lreplace [K $l [set l {}]] 0 0 $nosuch] }; catch f m o; dict get $o -errorinfo", "can't read \"nosuch\": no such variable\n    while executing\n\"lreplace [K $l [set l {}]] 0 0 $nosuch\"\n    (procedure \"f\" line 1)\n    invoked from within\n\"f\"" },
+        .{ "proc f {} { set l {a b c}; set l [lreplace $l x 0 Q] }; catch f m o; dict get $o -errorinfo", "bad index \"x\": must be integer?[+-]integer? or end?[+-]integer?\n    while executing\n\"lreplace $l x 0 Q\"\n    (procedure \"f\" line 1)\n    invoked from within\n\"f\"" },
+        .{ "proc K {x y} {set x}; proc f {} { set l {a b c}; catch {set l [lreplace [K $l [set l {}]] bad 0]}; set l }; f", "" },
+        .{ "proc f {} { set l \"a \\{b\"; set l [lreplace $l 0 0 x] }; catch f m o; dict get $o -errorinfo", "unmatched open brace in list\n    while executing\n\"lreplace $l 0 0 x\"\n    (procedure \"f\" line 1)\n    invoked from within\n\"f\"" },
+        .{ "proc f {} { set l [lreplace $nolist 0 0 x] }; catch f m o; dict get $o -errorinfo", "can't read \"nolist\": no such variable\n    while executing\n\"lreplace $nolist 0 0 x\"\n    (procedure \"f\" line 1)\n    invoked from within\n\"f\"" },
+        .{ "proc f {} { set l {1 2 3}; set l [lreplace $l 10 12 x]; set l [lreplace $l -5 -1 y]; set l [linsert $l -3 z]; set l [linsert $l 99 w]; set l }; f", "z y 1 2 3 x w" },
+        .{ "proc f {} { set d {a 1 b 2}; dict get $d a; set d [lreplace $d 0 0 c]; list [dict get $d c] [catch {dict get $d a}] }; f", "1 1" },
+        .{ "proc K {x y} {set x}; proc f {} { set l {a b}; set l [lreplace [K $l [set l {}]] 0 0]; set l [lreplace [K $l [set l {}]] 0 0]; set l [linsert [K $l [set l {}]] 0 n]; set l }; f", "n" },
+        .{ "proc f {} { global G; set G {x y}; set G [lreplace $G 0 0 X]; set G }; f", "X y" },
+        .{ "proc K {x y} {return $y}; proc f {} { set l {a b c}; set l [lreplace [K $l [set l {}]] 0 0 X]; set l }; f", "X" },
+        .{ "proc K {x y} {return -level 0 $x}; proc f {} { set l {a b c}; set l [lreplace [K $l [set l {}]] 0 0 X]; set l }; f", "X b c" },
+        .{ "proc f {} { set l {a b c}; set l [lreplace [K $l [set l {}]] 0 0 X]; set l }; catch f m; set m", "invalid command name \"K\"" },
+    });
+}
