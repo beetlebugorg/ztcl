@@ -2,8 +2,8 @@
 //! shell: the synopsis, the subcommands, and the options of each
 //! command, with the first sentence of each description.
 //!
-//! `tools/reference.tcl shell-table` writes `reference.txt` (run it with
-//! `ztcl --allow file,channels,exec --tclsh tools/reference.tcl shell-table`),
+//! `tools/docs/reference.tcl shell-table` writes `reference.txt` (run it with
+//! `ztcl --allow file,channels,exec --tclsh tools/docs/reference.tcl shell-table`),
 //! and CI checks that the file is current. An entry starts with a line
 //! `== NAME ALIAS...`. The lines after it are `syn: TEXT`, `does:
 //! SENTENCE`, `ex: CODE => RESULT`, `sub: SYNTAX | TEXT`, and `opt:

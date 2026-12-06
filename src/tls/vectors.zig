@@ -3,7 +3,7 @@
 //! `testdata/rfc8448.txt` has each step of the five traces of the RFC:
 //! the simple 1-RTT handshake (section 3), the resumed 0-RTT handshake
 //! (4), the HelloRetryRequest (5), the client authentication (6), and
-//! the compatibility mode (7). `tools/rfc8448-vectors.tcl` makes it from
+//! the compatibility mode (7). `tools/gen/rfc8448-vectors.tcl` makes it from
 //! the text of the RFC. The test replays each trace:
 //!
 //! - Each HKDF-Extract and each HKDF-Expand-Label: the `HkdfLabel`

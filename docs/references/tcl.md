@@ -18,7 +18,7 @@ The `tests/*.test` files of the Tcl source. https://github.com/tcltk/tcl/tree/co
 
 **License:** Tcl/Tk License (BSD style)
 
-**How ztcl uses it:** `./dev suite run` runs the test files on the Zig interpreter and prints the counts for each file. The files are not in the ztcl repository; the script reads them from a copy of the Tcl source. `tools/tcltest.tcl` is a new, small stand-in for the `tcltest` package (the `test`, `testConstraint`, `customMatch`, and `cleanupTests` commands). It has no code of the package. `tools/suite-count.tcl` counts the tests of each file with a `tclsh`.
+**How ztcl uses it:** `./dev suite run` runs the test files on the Zig interpreter and prints the counts for each file. The files are not in the ztcl repository; the script reads them from a copy of the Tcl source. `tools/suite/tcltest.tcl` is a new, small stand-in for the `tcltest` package (the `test`, `testConstraint`, `customMatch`, and `cleanupTests` commands). It has no code of the package. `tools/suite/suite-count.tcl` counts the tests of each file with a `tclsh`.
 
 ### The commands added for the test files
 
@@ -34,7 +34,7 @@ The Unicode Character Database 17.0.0. https://www.unicode.org/Public/17.0.0/ucd
 
 **License:** the Unicode License V3, [licenses/unicode-license.txt](../../licenses/unicode-license.txt).
 
-**How ztcl uses it:** `tools/ucd-case.tcl` reads `UnicodeData.txt` (the general category and the simple uppercase, lowercase, and titlecase maps) and writes `src/ucd_case.zig`, the case maps and the classes upper, lower, and title of `src/ucd.zig`. It leaves out each map to a longer UTF-8 form, as Tcl does. A test of `src/ucd.zig` checks each code point from 0 to 0x1FFFF against the output of `tools/case-check.tcl` in tclsh 9.0.4. The other classes of `src/ucd.zig` are a small hand-written model of the common blocks.
+**How ztcl uses it:** `tools/gen/ucd-case.tcl` reads `UnicodeData.txt` (the general category and the simple uppercase, lowercase, and titlecase maps) and writes `src/ucd_case.zig`, the case maps and the classes upper, lower, and title of `src/ucd.zig`. It leaves out each map to a longer UTF-8 form, as Tcl does. A test of `src/ucd.zig` checks each code point from 0 to 0x1FFFF against the output of `tools/suite/case-check.tcl` in tclsh 9.0.4. The other classes of `src/ucd.zig` are a small hand-written model of the common blocks.
 
 ## Methods
 

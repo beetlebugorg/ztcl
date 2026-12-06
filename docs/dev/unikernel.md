@@ -59,7 +59,7 @@ A cancel reaches a script that computes: the interrupt of a frame stores zero in
 
 ## Tests
 
-`tools/thread-tests.tcl -p prelude/vm.tcl` runs the thread tests with each `thread::create` at the level vm (`tests/thread/prelude/vm.tcl`). `tools/unikernel-test.tcl` runs the files that need no channels, sockets, or processes, and the workflow Unikernel runs it on KVM. The results on the host below:
+`tools/suite/thread-tests.tcl -p prelude/vm.tcl` runs the thread tests with each `thread::create` at the level vm (`tests/thread/prelude/vm.tcl`). `tools/suite/unikernel-test.tcl` runs the files that need no channels, sockets, or processes, and the workflow Unikernel runs it on KVM. The results on the host below:
 
 | File | Result | Note |
 |---|---|---|

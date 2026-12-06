@@ -10,8 +10,8 @@ on:
       - "CONTRIBUTING.md"
       - "SECURITY.md"
       - "docs/**"
-      - "tools/site.tcl"
-      - "tools/site-pdf.tcl"
+      - "tools/docs/site.tcl"
+      - "tools/docs/site-pdf.tcl"
       - "tools/refdoc.tcl"
       - "web/**"
       - "src/**"
@@ -36,11 +36,11 @@ jobs:
       - uses: ./.github/actions/setup-zig
         with:
           version: "0.17.0"
-      # The playground loads the WebAssembly build, and tools/site.tcl
+      # The playground loads the WebAssembly build, and tools/docs/site.tcl
       # runs tools/refdoc.tcl and Flight Manual on the runner of zig-out/bin.
       - run: zig build install wasm wasm-threads wasm-shell wasm-host
-      # The site, with Flight Manual at the commit of tools/site.tcl.
-      - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/site.tcl site
+      # The site, with Flight Manual at the commit of tools/docs/site.tcl.
+      - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl site
       # No page shows a comment line of the Markdown as text.
       - run: zig-out/bin/ztcl --allow file,channels,exec,env,socket,package,clock,event --tclsh tests/site.tcl site
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3

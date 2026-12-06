@@ -15,7 +15,7 @@ The embedded zone data of decision 4, `ztcl::time`, `ztcl::log`, and the tcllib 
 - `src/tz.zig` (new): the zone data and, for `tzdata.zi`, the rule compiler to TZif.
 - `src/time.zig`, `src/log.zig` (new).
 - `build.zig`: `-Dtzdata`.
-- `tools/tzdata-update.tcl` (new): fetches a tz release, checks its signature, and makes the embedded file.
+- `tools/fetch/tzdata-update.tcl` (new): fetches a tz release, checks its signature, and makes the embedded file.
 
 ## Test sources
 

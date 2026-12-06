@@ -104,4 +104,4 @@ The calls are the sum over all files. The files are the count of files that call
 
 The scripts `fetch.sh` and `native.sh` of [the folder of the spike](https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike) ran it, at the last commit that has the folder: `fetch.sh`, then `native.sh -j 6`.
 
-`fetch.sh` downloads the SQLite sources to `$SPIKE` (default `~/.cache/cext-spike`), checks the SHA3-256 hash of the archive, and makes `tclsqlite3.c`. It gets the Tcl sources with `tools/fetch-tcl.tcl`. The sources are data for the spike, and ztcl does not build them. The run used tclsh 8.6.16 and gcc on x86-64 Linux, on 2026-11-26.
+`fetch.sh` downloads the SQLite sources to `$SPIKE` (default `~/.cache/cext-spike`), checks the SHA3-256 hash of the archive, and makes `tclsqlite3.c`. It gets the Tcl sources with `tools/fetch/fetch-tcl.tcl`. The sources are data for the spike, and ztcl does not build them. The run used tclsh 8.6.16 and gcc on x86-64 Linux, on 2026-11-26.

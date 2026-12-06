@@ -2,7 +2,7 @@
 # The direct call of a compiled proc (jit/call.zig): -errorline, info
 # level, and errorInfo of an error deep in a call chain. The lines of
 # ztcl differ from tclsh in some cases, so this file has no .out file,
-# and tools/jit-diff.tcl compares the modes of ztcl.
+# and tools/jit/jit-diff.tcl compares the modes of ztcl.
 
 proc d0 {x} {
     set z [expr {$x + 1}]

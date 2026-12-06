@@ -95,7 +95,7 @@ A module that another module needs is put in with it, and the build prints the r
 
 ### The size report
 
-`tools/size-report.tcl` builds the runner once with `-Dbatteries=core`, once with `full`, and once with `full` and each module off. It strips each binary and writes a table: the size of each module (the full size minus the size without it), the full size, and the change from `main`. CI runs it on x86-64 Linux, arm64 macOS, and x86-64 Windows, and fails when:
+`tools/bench/size-report.tcl` builds the runner once with `-Dbatteries=core`, once with `full`, and once with `full` and each module off. It strips each binary and writes a table: the size of each module (the full size minus the size without it), the full size, and the change from `main`. CI runs it on x86-64 Linux, arm64 macOS, and x86-64 Windows, and fails when:
 
 - the full build of x86-64 Linux passes 6,600,000 bytes after `strip` (6,000,000 before `ztcl::tls`, 6,500,000 until 2026-11-27), or
 - a module grows more than 10 % above its budget in the table below without a change of the table in the same PR.
@@ -129,7 +129,7 @@ The estimates are guesses from the measured std sizes above and from the size of
 | `http3` (QUIC, HTTP/3, QPACK) | 250 | estimate |
 | **Full build** | **5 424** | sum, under the budget of 6 000 |
 
-The package of SQLite: Zig unpacks the zip with no top folder, so `sqlite3.c` is at the root of the package, and the hash of `build.zig.zon` is the hash of that layout on each platform. `zig fetch URL` of Zig 0.17.0 puts an archive with the top folder in the cache, under the same hash, and a build that unpacks it gets another hash: a cache that `zig fetch` filled is no proof of the hash. `tools/sqlite-fresh.tcl` (a CI step) builds the module with a new cache (ztcl#1247).
+The package of SQLite: Zig unpacks the zip with no top folder, so `sqlite3.c` is at the root of the package, and the hash of `build.zig.zon` is the hash of that layout on each platform. `zig fetch URL` of Zig 0.17.0 puts an archive with the top folder in the cache, under the same hash, and a build that unpacks it gets another hash: a cache that `zig fetch` filled is no proof of the hash. `tools/test/sqlite-fresh.tcl` (a CI step) builds the module with a new cache (ztcl#1247).
 
 The SQLite measure: SQLite 3.53.0 amalgamation, `zig cc -target x86_64-linux-musl -Os -c` with `SQLITE_OS_OTHER=1`, `SQLITE_THREADSAFE=0`, `SQLITE_OMIT_LOAD_EXTENSION`, `SQLITE_DQS=0`, `SQLITE_DEFAULT_MEMSTATUS=0`, `SQLITE_OMIT_DEPRECATED`, `SQLITE_OMIT_SHARED_CACHE`, and `SQLITE_OMIT_LOCALTIME`. `size` gave text 749 535, data 11 136, and bss 944. The compile used 26 s. The same flags without `SQLITE_OS_OTHER`, `SQLITE_OMIT_LOCALTIME`, and with the unix VFS gave 780 265 bytes. Task 39 picks the optimize mode of SQLite. The table assumes `-Os` for SQLite.
 
@@ -435,7 +435,7 @@ All primitives are `std.crypto`. The hashes are SHA-1, SHA-2, SHA-3, BLAKE2b, BL
 
 ## Tooling
 
-- `ztcl test ?files?`: runs `.test` files with the `tcltest` package of Tcl. It uses the stand-in of `tools/tcltest.tcl` until a full `tcltest` passes its own test file. It has `-j N` with one worker thread for each file, a filter, and a JUnit XML report.
+- `ztcl test ?files?`: runs `.test` files with the `tcltest` package of Tcl. It uses the stand-in of `tools/suite/tcltest.tcl` until a full `tcltest` passes its own test file. It has `-j N` with one worker thread for each file, a filter, and a JUnit XML report.
 - `ztcl::bench`: `ztcl::bench run -iterations N -warmup M {script}` gives the time and the compute units of each pass, the mean, and the spread. `ztcl bench file.tcl` runs the `bench` blocks of a file and compares with a saved result.
 - `ztcl prof script.tcl`: samples the stack of procs at each N steps (a step count, so the result is deterministic) and writes the folded format of flame graphs. A JIT frame reports its proc name.
 
@@ -767,7 +767,7 @@ The parts of a TLS stack that go wrong are the state machine, the parsers, the v
 
 ### HPACK (task 28)
 
-`src/h2/hpack.zig` has the integers, the strings, the Huffman code, the static table, the dynamic table, a decoder, and an encoder. `tools/hpack-tables.tcl` makes `src/h2/hpack_tables.zig` from the text of RFC 7541: the static table of appendix A, the Huffman code of appendix B (it checks that the code is canonical), and the 12 examples of appendix C.3 to C.6 with the dynamic table after each block.
+`src/h2/hpack.zig` has the integers, the strings, the Huffman code, the static table, the dynamic table, a decoder, and an encoder. `tools/gen/hpack-tables.tcl` makes `src/h2/hpack_tables.zig` from the text of RFC 7541: the static table of appendix A, the Huffman code of appendix B (it checks that the code is canonical), and the 12 examples of appendix C.3 to C.6 with the dynamic table after each block.
 
 - The decoder gives one field at a time. A plain string is a slice of the header block, an indexed field is a slice of a table, and a Huffman string goes into a scratch buffer of the caller. The fields stay valid until the next call. The decoder allocates its dynamic table once, and a field past the limit of the header list gives an error before the caller copies it.
 - The dynamic table keeps the bytes of its entries in one buffer, oldest first. An add that does not fit at the end moves the live bytes to the start, so each name and value is one slice. A literal with incremental indexing whose name comes from the dynamic table copies the name to the scratch buffer before the add, because the add can move or evict it.
@@ -958,7 +958,7 @@ ztcl build app.tcl --include templates/ --include public/ --allow socket,event,t
 
 - One job on a fixed machine type runs the outside benchmarks. Each run of an outside program is the best of 5 runs of the same job, and each gate is a ratio of ztcl to another runtime in the same job. A ratio holds on a busy machine better than a time.
 - The benchmarks of the interpreter itself stay instruction counts (`perf stat -e instructions:u`), as in the JIT plan.
-- `bench/stdlib/` has the scripts and the data. `tools/bench-stdlib.tcl` runs each program and writes a table to the job summary and a TSV file to the artifacts.
+- `bench/stdlib/` has the scripts and the data. `tools/bench/bench-stdlib.tcl` runs each program and writes a table to the job summary and a TSV file to the artifacts.
 - The first numbers come from task 03 (the baselines). Each gate below is a target. The task of the module measures it, and the user sets the final number.
 
 ### JSON stage 1 on the baseline CPU

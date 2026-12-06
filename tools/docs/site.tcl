@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Builds the docs site with Flight Manual (beetlebugorg/flight-manual).
+# The list of pages, the page template, and the plugin of the site are in
+# sites/ztcl/ of Flight Manual. The tool:
+#
+# 1. gets Flight Manual at the commit of `pin` below into
+#    zig-out/flight-manual, or uses the checkout of -fm DIR;
+# 2. writes the JSON files of the command reference (zig-out/fm/) with
+#    tools/refdoc.tcl, for the plugin of the site;
+# 3. builds the site into OUT with the runner of zig-out/bin;
+# 4. sets the pages of the menu as one book, OUT/ztcl.pdf, with
+#    tools/docs/site-pdf.tcl.
+#
+#   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl ?-fm DIR? OUT
+#
+# Build the runner and the playground first:
+# `zig build install wasm wasm-threads wasm-shell wasm-host`.
+
+# The commit of Flight Manual that builds the site. A change of the site
+# in Flight Manual goes in with a change of this pin.
+set pin fb07bc627582eecf8101356bf21a92b52f58787b
+set repo https://github.com/beetlebugorg/flight-manual
+
+set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
+# The runner of zig-out/bin. On Windows only ztcl.exe runs.
+set runner ""
+foreach name {ztcl.exe ztcl} {
+    set path [file join $root zig-out bin $name]
+    if {[file isfile $path]} { set runner $path; break }
+}
+if {$runner eq ""} {
+    puts stderr "site: zig-out/bin/ztcl is missing: run `zig build` first"
+    exit 1
+}
+
+set fm ""
+set out ""
+for {set i 0} {$i < [llength $argv]} {incr i} {
+    set a [lindex $argv $i]
+    if {$a eq "-fm"} {
+        set fm [file normalize [lindex $argv [incr i]]]
+    } elseif {$out eq "" && ![string match -* $a]} {
+        set out [file normalize $a]
+    } else {
+        puts stderr "usage: site.tcl ?-fm DIR? OUT"
+        exit 2
+    }
+}
+if {$out eq ""} {
+    puts stderr "usage: site.tcl ?-fm DIR? OUT"
+    exit 2
+}
+
+proc fail {message} {
+    puts stderr "site: $message"
+    exit 1
+}
+
+# Runs a program and gives its output. An error ends the tool.
+proc run {args} {
+    if {[catch {exec {*}$args 2>@1} text]} {
+        fail "[lindex $args 0] failed:\n$text"
+    }
+    return $text
+}
+
+# Flight Manual at the commit of the pin, with git.
+if {$fm eq ""} {
+    set fm [file join $root zig-out flight-manual]
+    set have ""
+    if {[file isdirectory [file join $fm .git]]} {
+        catch {exec git -C $fm rev-parse HEAD 2>@1} have
+    }
+    if {$have ne $pin} {
+        file delete -force $fm
+        file mkdir $fm
+        run git -C $fm init -q
+        run git -C $fm fetch -q --depth 1 $repo $pin
+        run git -C $fm checkout -q FETCH_HEAD
+    }
+}
+if {![file exists [file join $fm sites ztcl site.fm]]} {
+    fail "no sites/ztcl/site.fm in $fm"
+}
+
+# The JSON files of the command reference.
+file mkdir [file join $root zig-out fm]
+foreach kind {pages legacy} {
+    run $runner --allow interp,file,channels,exec --tclsh [file join $root tools refdoc.tcl] \
+        $kind [file join $root zig-out fm $kind.json]
+}
+
+# The site. The plugin of the site gets the capability file of its site
+# file, so Flight Manual needs no exec.
+puts [run $runner --allow interp,file,channels --tclsh [file join $fm main.tcl] \
+    build -site [file join $fm sites ztcl site.fm] -root $root $out]
+
+# The book: the Markdown files of pdf-pages.txt, which the plugin writes.
+set list [file join $out pdf-pages.txt]
+if {![file exists $list]} { fail "the build wrote no pdf-pages.txt" }
+set text [run $runner --allow file,channels --tclsh [file join $root tools docs site-pdf.tcl] \
+    $root $list [file join $out ztcl.pdf]]
+file delete $list
+puts "ztcl.pdf: [lindex [split $text \n] 0]"

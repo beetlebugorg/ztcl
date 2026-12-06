@@ -4,12 +4,12 @@ Platform: shared.
 
 ## Goal
 
-`tools/size-report.tcl` and a CI job that reports the size of each module and fails above the budget.
+`tools/bench/size-report.tcl` and a CI job that reports the size of each module and fails above the budget.
 
 ## Files
 
-- `tools/size-report.tcl` (new): the builds of the design (core, full, full without each module), `strip`, and a table in Markdown and TSV.
-- `tools/size-budget.tsv` (new): the rows of the size table of the design, in bytes.
+- `tools/bench/size-report.tcl` (new): the builds of the design (core, full, full without each module), `strip`, and a table in Markdown and TSV.
+- `tools/bench/size-budget.tsv` (new): the rows of the size table of the design, in bytes.
 - `.github/workflows/size.yml` (new): x86-64 Linux, arm64 macOS, and x86-64 Windows. The summary of the job has the table.
 - `docs/dev/testing.md`: a section for the report.
 
@@ -20,8 +20,8 @@ Platform: shared.
 ## Acceptance
 
 ```sh
-CAP tools/size-report.tcl
-CAP tools/size-report.tcl --check
+CAP tools/bench/size-report.tcl
+CAP tools/bench/size-report.tcl --check
 ```
 
 Gates:

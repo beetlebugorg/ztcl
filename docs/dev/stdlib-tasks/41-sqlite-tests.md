@@ -19,7 +19,7 @@ The subset of the SQLite test files that uses only the commands of the design, a
 
 ```sh
 CAP tools/sqlite-tests.sh
-CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench-stdlib.tcl --only sqlite --check bench/stdlib/gates.tsv
+CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench/bench-stdlib.tcl --only sqlite --check bench/stdlib/gates.tsv
 ```
 
 Gates:

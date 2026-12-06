@@ -11,7 +11,7 @@ A test is applicable when it is outside the buckets `design`, `platform`, `inter
 | Interpreter | 47,133 | 38,814 | 1,869 | 6,326 | 124 |
 | JIT (`-j`) | 47,133 | 38,814 | 1,869 | 6,326 | 124 |
 
-Unreached is the test count of `tools/suite-scope.tsv` minus the tests that ran: the file stopped before them.
+Unreached is the test count of `tools/suite/suite-scope.tsv` minus the tests that ran: the file stopped before them.
 
 ## Tcl 9.1.0
 
@@ -41,7 +41,7 @@ Applicable tests: 40,458. Pass rate of the applicable tests: 95.9 %.
 
 ## Reasons
 
-The tests of the buckets `bug`, `feature`, `message`, and `untriaged`, by the reason of their rule in `tools/suite-buckets.tsv`.
+The tests of the buckets `bug`, `feature`, `message`, and `untriaged`, by the reason of their rule in `tools/suite/suite-buckets.tsv`.
 
 | Bucket | Reason | Tests |
 |---|---|---|
@@ -82,7 +82,7 @@ The tests of the buckets `bug`, `feature`, `message`, and `untriaged`, by the re
 
 ## Internals by test command
 
-The tests of the bucket `internals`, by the command of the Tcl test binary that blocks them (issue 480). The path is from `tools/suite-internals.tsv`: `C package` is Tcl's own test command, built as a C package on the stubs of ztcl; `runner` is a stand-in in `tools/suite_cmds.zig`; `design` tests check the internal layout of Tcl. The other commands are in one line, and a test with no command name is in the line of its file.
+The tests of the bucket `internals`, by the command of the Tcl test binary that blocks them (issue 480). The path is from `tools/suite/suite-internals.tsv`: `C package` is Tcl's own test command, built as a C package on the stubs of ztcl; `runner` is a stand-in in `tools/build/suite_cmds.zig`; `design` tests check the internal layout of Tcl. The other commands are in one line, and a test with no command name is in the line of its file.
 
 | Command | Tests | Path | What the tests check |
 |---|---|---|---|
@@ -108,7 +108,7 @@ The tests of the bucket `internals`, by the command of the Tcl test binary that 
 | `testmathfunctions` | 21 | C package | Math functions that C code makes with Tcl_CreateMathFunc. |
 | `pkgua.soRequired` | 20 | C package | The C test package pkgua for 'load' and 'unload'. |
 | `testfevent` | 18 | C package | Events that run in a second interpreter. |
-| `testregexp` | 16 | runner | 'testregexp' exists in tools/suite_cmds.zig. The flag REG_EXPECT, the place where a partial match ends, has no stand-in. |
+| `testregexp` | 16 | runner | 'testregexp' exists in tools/build/suite_cmds.zig. The flag REG_EXPECT, the place where a partial match ends, has no stand-in. |
 | other, clock.test | 4 | C package | Tests of the C API in a file of the bucket. |
 | other, result.test | 3 | C package | Tests of the C API in a file of the bucket. |
 | other, utf.test | 1 | C package | Tests of the C API in a file of the bucket. |

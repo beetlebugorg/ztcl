@@ -1,5 +1,5 @@
 //! The simple case maps and the case classes of the Unicode Character
-//! Database 17.0.0, from UnicodeData.txt. Made by tools/ucd-case.tcl.
+//! Database 17.0.0, from UnicodeData.txt. Made by tools/gen/ucd-case.tcl.
 //! Do not edit.
 //!
 //! The data: Copyright © 1991-2026 Unicode, Inc., under the Unicode

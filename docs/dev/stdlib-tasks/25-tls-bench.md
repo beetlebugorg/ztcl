@@ -17,7 +17,7 @@ The TLS gates of the design against Go and OpenSSL.
 ## Acceptance
 
 ```sh
-CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench-stdlib.tcl --only tls --check bench/stdlib/gates.tsv
+CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench/bench-stdlib.tcl --only tls --check bench/stdlib/gates.tsv
 ```
 
 Gates:

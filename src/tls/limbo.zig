@@ -1,6 +1,6 @@
 //! Runs the path validation cases of x509-limbo against `chain.zig`.
 //!
-//!   tools/fetch-x509-limbo.tcl DIR
+//!   tools/fetch/fetch-x509-limbo.tcl DIR
 //!   zig build tls-x509-test -- DIR/limbo.json
 //!
 //! Each case has trusted certificates, untrusted intermediates, a peer

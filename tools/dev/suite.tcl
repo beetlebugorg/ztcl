@@ -126,7 +126,7 @@ proc dev::suite::prepare {cfg file} {
         lappend env MSYS2_ARG_CONV_EXCL=/ztclsh\;/usr/lib/tcl8.6
     }
     set cmd [concat $env [timeLimit] [list $runner] $options --keep-going [dict get $cfg extra] \
-        [list [dev::path tools tcltest.tcl] $file [dev::path tools tcltest-end.tcl]]]
+        [list [dev::path tools suite tcltest.tcl] $file [dev::path tools suite tcltest-end.tcl]]]
     list $root $cmd
 }
 
@@ -269,7 +269,7 @@ dev::sub suite run {
     if {$gc ne ""} {lappend opts --gc-stress $gc}
     lappend opts --tcl [expr {[string match core-9-* $tag] ? "9.1" : "8.6"}]
     if {$tests eq ""} {
-        set src [string trim [dev::run -quiet -log fetch-tcl [info nameofexecutable] [dev::path tools fetch-tcl.tcl] $tag]]
+        set src [string trim [dev::run -quiet -log fetch-tcl [info nameofexecutable] [dev::path tools fetch fetch-tcl.tcl] $tag]]
         set tests [file join [lindex [split $src \n] end] tests]
     }
     if {$all} {
@@ -289,7 +289,7 @@ dev::sub suite run {
         lappend extra [file join $tmp record.tcl]
     }
     if {$::tcl_platform(platform) eq "windows"} {
-        # The list of tests that hang on the host (tt_hangs of tools/tcltest.tcl).
+        # The list of tests that hang on the host (tt_hangs of tools/suite/tcltest.tcl).
         dev::write [file join $tmp host.tcl] "set tt_host windows\n"
         lappend extra [file join $tmp host.tcl]
     }

@@ -62,7 +62,7 @@ Each section names its source:
 
 - "The interpreter", "A 10-million-pass integer loop", and "Threads" come from one run of the workflow `bench.yml` with `site` set on the tag `v1.0.0-beta.10`, on 2026-12-05, on a GitHub `ubuntu-latest` runner (4 vCPU, AMD EPYC 9V74). The build is `ReleaseFast` for the CPU of the runner. The workflow builds `tclsh` 8.6.16, 9.0.5, and 9.1.0 from their source releases, each with its Thread package.
 - "JSON" and "Size" come from a GitHub `ubuntu-latest` runner (4 vCPU, AMD EPYC). They are the median of 3 runs of the workflow `bench.yml` with `site` set, on 2026-11-27. The three runs had three CPU models: AMD EPYC 9V45, 9V74, and 7763. Each build is `ReleaseFast` for the CPU of the runner, and `tclsh` 8.6.16 with Thread 2.8.11 is a build of the source release.
-- "The JIT" comes from `tools/bench-site.tcl` on an Intel Core i7-6700K (4 cores, 8 hardware threads, 4.0 GHz, AVX2) with Linux 7.3, on 2026-11-29, with a `ReleaseFast` build of `v1.0.0-beta.4`. The runner has no hardware counter for `perf`.
+- "The JIT" comes from `tools/bench/bench-site.tcl` on an Intel Core i7-6700K (4 cores, 8 hardware threads, 4.0 GHz, AVX2) with Linux 7.3, on 2026-11-29, with a `ReleaseFast` build of `v1.0.0-beta.4`. The runner has no hardware counter for `perf`.
 - "Larger programs", "Text", and "Point procs" come from the same Intel machine, on the date of each section.
 - "`ztcl::tensor`" comes from the same Intel machine, with a build of `main`.
 
@@ -70,7 +70,7 @@ The scripts are in [`bench/`](../bench). Run them yourself:
 
 ```sh
 zig build -Doptimize=ReleaseFast
-zig-out/bin/ztcl --allow file,channels,exec,clock --tclsh tools/bench-site.tcl --tclsh 8.6.16=PATH --tclsh 9.0.5=PATH --tclsh 9.1.0=PATH
+zig-out/bin/ztcl --allow file,channels,exec,clock --tclsh tools/bench/bench-site.tcl --tclsh 8.6.16=PATH --tclsh 9.0.5=PATH --tclsh 9.1.0=PATH
 gh workflow run bench.yml -f site=true
 ```
 
@@ -149,7 +149,7 @@ tclsh bench/thread_pipe.tcl
 
 ## JSON
 
-MB/s of the input text, best of 5 runs, from `tools/bench-stdlib.tcl` on the three standard files of the simdjson benchmarks. Each program times its own work, so the process start and the file read are not in the number. Higher is faster. The C libraries simdjson and yyjson are in the TSV file of the workflow.
+MB/s of the input text, best of 5 runs, from `tools/bench/bench-stdlib.tcl` on the three standard files of the simdjson benchmarks. Each program times its own work, so the process start and the file read are not in the number. Higher is faster. The C libraries simdjson and yyjson are in the TSV file of the workflow.
 
 `parse` makes the native value of each runtime: a Tcl dict, a JS object, a Python dict, or a Go `interface{}`.
 
@@ -214,4 +214,4 @@ With 1 thread, ztcl loads the model in 38 ms and has a peak RSS of 113 MB. `run.
 
 ## Size
 
-ztcl is one static binary and links no library. A CI gate (`tools/size-report.tcl --check`) keeps the stripped x86-64 Linux runner with all modules under 6 MB, and `ztcl.wasm` with its modules under 1.5 MB. On the runner, the stripped `ReleaseFast` runner is 5,180,328 bytes (2,143,942 with gzip -9), and `ztcl hi.tcl` with one `puts` starts in 0.63 ms, the median of 50 runs (`tclsh` 8.6.16: 2.17 ms). `ztcl.wasm` is 1,488,640 bytes, and 507,742 with gzip -9.
+ztcl is one static binary and links no library. A CI gate (`tools/bench/size-report.tcl --check`) keeps the stripped x86-64 Linux runner with all modules under 6 MB, and `ztcl.wasm` with its modules under 1.5 MB. On the runner, the stripped `ReleaseFast` runner is 5,180,328 bytes (2,143,942 with gzip -9), and `ztcl hi.tcl` with one `puts` starts in 0.63 ms, the median of 50 runs (`tclsh` 8.6.16: 2.17 ms). `ztcl.wasm` is 1,488,640 bytes, and 507,742 with gzip -9.

@@ -20,7 +20,7 @@ Fix each finding of the review, and change `-Dtls` to `on` by default.
 
 ```sh
 CAP zig build tls-vectors
-CAP tools/tls-interop.tcl
+CAP tools/test/tls-interop.tcl
 CAP zig build tls-fuzz -- --target all --seconds 3600
 CAP zig build tls-timing
 ```

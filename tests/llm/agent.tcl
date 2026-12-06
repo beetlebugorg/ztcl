@@ -1,5 +1,5 @@
 # ztcl::agent against a real local model with the chat completions API,
-# such as llama-server. tools/agent-llm.tcl runs it. CI does not: CI uses
+# such as llama-server. tools/test/agent-llm.tcl runs it. CI does not: CI uses
 # the fake model server of tests/thread/agent.tcl.
 #
 #   ztcl --allow thread,event,socket,channels,meter --tclsh tests/llm/agent.tcl URL MODEL

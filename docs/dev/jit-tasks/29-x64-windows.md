@@ -38,7 +38,7 @@ On Windows:
 
 ```sh
 zig build test && zig build test -Djit=false
-tools/jit-diff.tcl && tools/jit-diff.tcl --stress     # with a POSIX shell, or a port of the tool
+tools/jit/jit-diff.tcl && tools/jit/jit-diff.tcl --stress     # with a POSIX shell, or a port of the tool
 zig build jit-fuzz -- --count 200000
 ```
 

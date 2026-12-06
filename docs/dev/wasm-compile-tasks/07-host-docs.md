@@ -19,7 +19,7 @@ An embedder can load a compiled point proc from the docs alone. `ztcl compile -m
 ```sh
 CAP zig build && zig-out/bin/ztcl compile tests/point/fuzzy.tcl -proc fuzzy -o zig-out/fuzzy.wasm -manifest zig-out/fuzzy.json
 node examples/point-wasm/run.mjs zig-out/fuzzy.wasm
-CAP tools/point-wasm-diff.tcl
+CAP tools/jit/point-wasm-diff.tcl
 ```
 
 This task does not change zslice.

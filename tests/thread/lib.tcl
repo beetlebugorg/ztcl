@@ -1,4 +1,4 @@
-# The helper of the thread tests. tools/thread-tests.tcl runs it before
+# The helper of the thread tests. tools/suite/thread-tests.tcl runs it before
 # each test file in the same interpreter.
 #
 # `test name script want` runs the script at the global level. An error

@@ -19,17 +19,17 @@
    CAP zig build test -Djit=false
    CAP tools/suite.sh                       # pass 19877, no file lower
    CAP tools/suite.sh -j
-   CAP tools/jit-diff.tcl
-   CAP tools/thread-tests.tcl
+   CAP tools/jit/jit-diff.tcl
+   CAP tools/suite/thread-tests.tcl
    CAP python3 -I tools/gc-fuzz.py -r zig-out/bin/ztcl
    CAP zig build json-fuzz
    CAP zig build wasm && zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-smoke.tcl zig-out/lib/ztcl.wasm
-   CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench-stdlib.tcl --only json
+   CAP zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench/bench-stdlib.tcl --only json
    ```
 
-4. Speed gates are instruction counts of callgrind for one parse (`--toggle-collect=json.cmd.cmdParse`), and the best of 3 runs of `tools/bench-stdlib.tcl --only json`. No mode of `bench-stdlib.tcl` is slower than main by more than 3 %.
+4. Speed gates are instruction counts of callgrind for one parse (`--toggle-collect=json.cmd.cmdParse`), and the best of 3 runs of `tools/bench/bench-stdlib.tcl --only json`. No mode of `bench-stdlib.tcl` is slower than main by more than 3 %.
 5. Memory gates are the heap bytes per JSON byte of `--report --gc off` after one parse. No file is higher than main.
-6. The scripts of `bench/` keep their instruction counts within 1 % (`tools/jit-perf.tcl --check off`).
+6. The scripts of `bench/` keep their instruction counts within 1 % (`tools/bench/jit-perf.tcl --check off`).
 
 ## Tasks
 

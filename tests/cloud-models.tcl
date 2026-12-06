@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# Checks tools/cloud-models.tcl (issue #1341): the table of the fixture
-# equals tools/cloud-models/fixture/ec2.tbl, two runs give the same bytes,
+# Checks tools/gen/cloud-models.tcl (issue #1341): the table of the fixture
+# equals tools/gen/cloud-models/fixture/ec2.tbl, two runs give the same bytes,
 # the exit codes of a wrong command line and bad files, the root= and the
 # escapes of a value, and that a folder with only service-2.json gives no
 # page and no wait record.
@@ -15,9 +15,9 @@
 
 source [file join [file dirname [file normalize [info script]]] .. tools lib run.tcl]
 set root [file dirname [file dirname [file normalize [info script]]]]
-set tool $root/tools/cloud-models.tcl
+set tool $root/tools/gen/cloud-models.tcl
 set ztcl [expr {[info exists ::env(ZTCL)] ? $::env(ZTCL) : "$root/zig-out/bin/ztcl"}]
-set fixture $root/tools/cloud-models/fixture
+set fixture $root/tools/gen/cloud-models/fixture
 set tmp [run::tmpdir ztcl-cloud-models]
 set fail 0
 

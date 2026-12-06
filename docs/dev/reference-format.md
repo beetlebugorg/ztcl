@@ -52,15 +52,15 @@ An example is plain Tcl in braces with no escapes: the code of `example {string 
 | `... refdoc.tcl check zig-out/bin/ztcl ?NAME ...?` | Runs the examples and the errors of each entry, or of the named entries, in each Tcl release. |
 | `... refdoc.tcl selftest` | Checks that a file that calls `exec`, `open`, `source`, `set`, `puts`, a command of a namespace, or `file` stops. |
 | `... refdoc.tcl convert zig-out/bin/ztcl NAME -remove` | Converts the text entry NAME to `docs/reference/SLUG.tcl` and removes it from its text file. |
-| `... refdoc.tcl pages FILE` | Writes the pages of the entries as JSON for the plugin of the site (`tools/site.tcl`). |
+| `... refdoc.tcl pages FILE` | Writes the pages of the entries as JSON for the plugin of the site (`tools/docs/site.tcl`). |
 | `... refdoc.tcl looks FILE` | Writes one line for each picture of a widget entry (`look`): the file name, the widget, the option, the value, and the options of `-with`. ztk draws them with `tools/ref-looks.tcl`. |
 | `... refdoc.tcl widgets FILE` | Writes each widget entry with the names of its options. `tools/ref-coverage.tcl` of ztk compares them with the options of the real widget. |
-| `... refdoc.tcl legacy FILE` | Writes each entry as JSON in the shape of a text entry, for `tools/reference.tcl` and the plugin of the site. |
-| `zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl zig-out/bin/ztcl --reference` | Runs the examples of the text entries, and `refdoc.tcl check` for each Tcl entry. |
+| `... refdoc.tcl legacy FILE` | Writes each entry as JSON in the shape of a text entry, for `tools/docs/reference.tcl` and the plugin of the site. |
+| `zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/doc-examples.tcl zig-out/bin/ztcl --reference` | Runs the examples of the text entries, and `refdoc.tcl check` for each Tcl entry. |
 
 `--tclsh` must be the last flag: the words after it are the script and its arguments. ztk runs the same script with `zig-out/bin/ztk --headless --allow interp,exec tools/refdoc.tcl ...`.
 
-`tools/reference.tcl` and the plugin of the site run or read `refdoc.tcl legacy` and give each Tcl entry to the index, `api.json`, the table of the shell (`src/shell/reference.txt`), and `tools/ref-coverage.tcl` in the shape of a text entry. A Tcl entry replaces the text entry of its command.
+`tools/docs/reference.tcl` and the plugin of the site run or read `refdoc.tcl legacy` and give each Tcl entry to the index, `api.json`, the table of the shell (`src/shell/reference.txt`), and `tools/docs/ref-coverage.tcl` in the shape of a text entry. A Tcl entry replaces the text entry of its command.
 
 ## Settings
 
@@ -146,7 +146,7 @@ For each example the check compares the result and the text that the code printe
 
 ## The pages
 
-`tools/site.tcl` runs `refdoc.tcl pages`, which renders each entry as static HTML that needs no JavaScript to read:
+`tools/docs/site.tcl` runs `refdoc.tcl pages`, which renders each entry as static HTML that needs no JavaScript to read:
 
 - a page for the command at `reference/NAME/`, and a page for each subcommand at `reference/NAME/SUB/`, such as `reference/string/map/`;
 - an `h1` with the name, the summary as the lead and as the meta description, the synopsis as text, the description, and tables of the subcommands, the arguments, and the options;
@@ -175,7 +175,7 @@ Then a person fills the rest by hand to the coverage rules, from the behavior of
 
 ## The port of the rest to Tcl
 
-The tools of the reference and the site build are in Tcl now. `tools/reference.tcl` has the parser of the text table, the index of the reference, and the table of the shell. Flight Manual builds the site, with `ztcl::markdown` (`tools/site.tcl`). The rest of the port:
+The tools of the reference and the site build are in Tcl now. `tools/docs/reference.tcl` has the parser of the text table, the index of the reference, and the table of the shell. Flight Manual builds the site, with `ztcl::markdown` (`tools/docs/site.tcl`). The rest of the port:
 
-1. `tools/reference.tcl` goes into `refdoc.tcl` when the text entries are all converted, and then the text table goes away.
-2. `tools/ref-coverage.tcl` and the reference part of `tools/doc-examples.tcl`: `refdoc.tcl` gets a `coverage` subcommand with the probe script of `ref-coverage.tcl`.
+1. `tools/docs/reference.tcl` goes into `refdoc.tcl` when the text entries are all converted, and then the text table goes away.
+2. `tools/docs/ref-coverage.tcl` and the reference part of `tools/docs/doc-examples.tcl`: `refdoc.tcl` gets a `coverage` subcommand with the probe script of `ref-coverage.tcl`.

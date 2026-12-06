@@ -12,7 +12,7 @@
 // equal, or the line says so.
 //
 // `--kostya` adds `brainfuck/bf.tcl bench.b` and `base64/test.tcl` of
-// tools/fetch-kostya.tcl. The wasm build has no files, sockets, or
+// tools/fetch/fetch-kostya.tcl. The wasm build has no files, sockets, or
 // clock, so a prelude gives `open`, `read`, `close`, `flush`, `pid`, `notify`,
 // and `clock milliseconds` with fixed results, and the time fields of
 // base64 are not compared. tclsh runs the files as they are.
@@ -43,7 +43,7 @@ for (let i = 0; i < args.length; i++) {
 const quoted = (s) => '"' + s.replace(/[\\[\]$"]/g, (c) => "\\" + c) + '"';
 const jobs = files.map((f) => ({ name: f, text: fs.readFileSync(f, "utf8"), native: [f], cwd: undefined, mask: null }));
 if (kostya) {
-  const k = execFileSync("zig-out/bin/ztcl", ["--allow", "file,channels,exec", "--tclsh", path.join(here, "../../tools/fetch-kostya.tcl")], { encoding: "utf8" }).trim();
+  const k = execFileSync("zig-out/bin/ztcl", ["--allow", "file,channels,exec", "--tclsh", path.join(here, "../../tools/fetch/fetch-kostya.tcl")], { encoding: "utf8" }).trim();
   const shim = (files) => `proc notify {msg} {}
 proc pid {} { return 0 }
 proc clock {args} { return 0 }

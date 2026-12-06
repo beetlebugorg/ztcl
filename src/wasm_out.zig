@@ -865,7 +865,7 @@ test "a SIMD module and a module with memory, globals, and loops validate" {
 }
 
 /// Writes a module of a test to `zig-out/wasm-out/` for
-/// `tools/wasm-validate.tcl`.
+/// `tools/wasm/wasm-validate.tcl`.
 fn writeTestModule(base: []const u8, bytes: []const u8) !void {
     const io = testing.io;
     const dir = std.Io.Dir.cwd();

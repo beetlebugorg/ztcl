@@ -5,15 +5,15 @@ This page shows where the bytes of `ztcl.wasm` are, and ranks 8 changes that mak
 ## Method
 
 - Date: 2026-11-26. Commit: `cb80459`. Zig 0.17.0, `zig build wasm` (ReleaseSmall, wasm32-freestanding).
-- `tools/wasm-size.tcl` reads a module and prints the sections, the exports, the code bytes for each group of functions, the largest functions, and the data segments. It is in this change. A group is the first part of a function name: the source file for the code of ztcl (`cmds` is `src/cmds.zig`), or the first namespace of a library (`terminal` is libghostty-vt, `fmt` is `std.fmt`).
+- `tools/bench/wasm-size.tcl` reads a module and prints the sections, the exports, the code bytes for each group of functions, the largest functions, and the data segments. It is in this change. A group is the first part of a function name: the source file for the code of ztcl (`cmds` is `src/cmds.zig`), or the first namespace of a library (`terminal` is libghostty-vt, `fmt` is `std.fmt`).
 - The build strips the name section. For the tables below, the module was built one time with `.strip = false` in `addWasmForm` of `build.zig`. The code section of that build has 80 bytes fewer than the code of the stripped build.
 - Compressed sizes: `gzip -9`, `brotli -q 11`, and `zstd -19`.
 - `wasm-opt` 133 of Binaryen measured what a post-link pass can save. It is a reference for the measure only. ztcl does not use it in a build.
 
 ```sh
 zig build wasm
-zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/wasm-size.tcl zig-out/lib/ztcl.wasm
-zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/wasm-size.tcl zig-out/lib/ztcl.wasm --match fmt.
+zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/bench/wasm-size.tcl zig-out/lib/ztcl.wasm
+zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/bench/wasm-size.tcl zig-out/lib/ztcl.wasm --match fmt.
 ```
 
 ## The baseline
@@ -127,7 +127,7 @@ Brotli at quality 11 is 25.1 % smaller than gzip. For `ztcl-shell.wasm` it gives
 
 1. The site build makes `ztcl.wasm.br` and `ztcl.wasm.gz` next to each `.wasm` file, at quality 11 and at level 9.
 2. The server sends the `.br` file with `Content-Encoding: br` and `Content-Type: application/wasm` when the request has `br` in `Accept-Encoding`. It sends the `.gz` file in the other case. `WebAssembly.instantiateStreaming` needs the content type.
-3. The size gate (`tools/size-report.tcl --check`) keeps its gzip number, and gets a second number for Brotli.
+3. The size gate (`tools/bench/size-report.tcl --check`) keeps its gzip number, and gets a second number for Brotli.
 4. The npm package has the plain file. The CDN of npm compresses it.
 
 I did not check which server the site uses and which compression it applies today. Check that first: a server that compresses at request time uses a low Brotli quality, and the table shows 434,893 bytes at quality 5.
@@ -140,7 +140,7 @@ Low. A browser with no Brotli gets gzip. Question for the user: the build needs 
 
 ### Evidence
 
-The groups `terminal` and `vt` have 288,142 bytes of code, 23.9 % of the code section. The modules together (`vt`, `json`, `hello`) cost 622,551 bytes: `ztcl.wasm` has 1,475,011 bytes and the core build has 852,460. They cost 198,157 bytes with gzip. `json` has 95,232 bytes of code. Estimate: `vt` has about 290,000 bytes of code and about 180,000 bytes of data. `tools/size-report.tcl` gives the exact number for each module.
+The groups `terminal` and `vt` have 288,142 bytes of code, 23.9 % of the code section. The modules together (`vt`, `json`, `hello`) cost 622,551 bytes: `ztcl.wasm` has 1,475,011 bytes and the core build has 852,460. They cost 198,157 bytes with gzip. `json` has 95,232 bytes of code. Estimate: `vt` has about 290,000 bytes of code and about 180,000 bytes of data. `tools/bench/size-report.tcl` gives the exact number for each module.
 
 ### Design
 
@@ -172,7 +172,7 @@ Make the choice at compile time: a constant `has_vectors` that is false for `was
 
 ### Expected gain
 
-Estimate: about 40,000 bytes of code. The scalar form must give the same values, the same errors, and the same compute units as the vector form: `tools/json-fuzz.zig` and `tools/json-test.zig` compare them today. The speed of `ztcl::json parse` in `ztcl.wasm` can change. Measure it with `tools/bench-stdlib.tcl --only json` on the wasm build before and after.
+Estimate: about 40,000 bytes of code. The scalar form must give the same values, the same errors, and the same compute units as the vector form: `tools/fuzz/json-fuzz.zig` and `tools/test/json-test.zig` compare them today. The speed of `ztcl::json parse` in `ztcl.wasm` can change. Measure it with `tools/bench/bench-stdlib.tcl --only json` on the wasm build before and after.
 
 ### Risk
 
@@ -198,7 +198,7 @@ So 70,097 bytes come from the encoding alone. The probable cause: the linker wri
 ### Design
 
 1. First check for a linker option. The LLVM linker has an option that compresses the relocated numbers. If `zig build` can pass it, or if the linker of Zig has the same switch, use it and write no pass.
-2. If no option exists, write `tools/wasm-pack.zig`: a pass over the code section.
+2. If no option exists, write `tools/wasm/wasm-pack.zig`: a pass over the code section.
    - Read each function body. Walk the instructions with a table of the operand kinds of each opcode (the table is the hard part: about 200 opcodes and the prefix groups `0xFC` and `0xFD`).
    - Write each LEB128 operand again in its shortest form.
    - Fix the size field of each body and of the section. No index changes, so no other section changes.
@@ -216,7 +216,7 @@ Medium for a pass of our own: a wrong operand table makes a module that does not
 
 ### Status
 
-Done in #294. Zig 0.17.0 has no option for the linker that compresses the relocated numbers, so `tools/wasm-pack.zig` is the pass. `installWasm` in `build.zig` runs it on each library of `zig-out/lib`, and `-Dwasm-pack=false` installs the output of the linker. The pass also writes the size of each section and of each body in the shortest form. Each build packs the output a second time and compares the bytes. An opcode that is not in the table fails the build.
+Done in #294. Zig 0.17.0 has no option for the linker that compresses the relocated numbers, so `tools/wasm/wasm-pack.zig` is the pass. `installWasm` in `build.zig` runs it on each library of `zig-out/lib`, and `-Dwasm-pack=false` installs the output of the linker. The pass also writes the size of each section and of each body in the shortest form. Each build packs the output a second time and compares the bytes. An opcode that is not in the table fails the build.
 
 Measured on commit `43cda77`, 2026-11-27:
 
@@ -233,7 +233,7 @@ Five command functions have 110,000 bytes: `cmdInfo` 32,627, `cmdNamespace` 23,8
 
 ### Design
 
-1. Measure first: change the error calls of `cmdInfo` only, build, and read the size of `cmdInfo` with `tools/wasm-size.tcl --match cmdInfo`.
+1. Measure first: change the error calls of `cmdInfo` only, build, and read the size of `cmdInfo` with `tools/bench/wasm-size.tcl --match cmdInfo`.
 2. The change: a function `failParts(it, parts: []const []const u8)` that is not generic and not inlined. A call with only `{s}` arguments becomes `it.failParts(&.{ "bad option \"", name, "\": must be ..." })`. The message bytes are equal.
 3. Idea 5 of `perf-ideas.md` changes the dispatch of `cmdInfo` to one `switch`. Do both in one change of `cmdInfo`, then measure.
 4. If the gain is above 5,000 bytes for `cmdInfo`, do the same in the other four functions and in `oo.zig`.
@@ -244,11 +244,11 @@ Low. Each message must stay byte for byte equal: the Tcl suite compares the mess
 
 ## 6. The size tool in CI
 
-`tools/wasm-size.tcl` is in this change. The work that is left:
+`tools/bench/wasm-size.tcl` is in this change. The work that is left:
 
 1. A build option `-Dwasm-names` that sets `.strip = false` for the wasm libraries, so the tool can name the functions. The name section and the debug sections must not be in a release file: a module with them has 5,517,902 bytes.
 2. A CI step that builds with the option, runs the tool, and writes the group table to the job summary. A second step compares the code bytes of each group with a table in the repository (`tools/wasm-groups.tsv`) and fails when a group grows by more than 5 % with no change of the table.
-3. `tools/size-report.tcl` prints the Brotli size next to the gzip size.
+3. `tools/bench/size-report.tcl` prints the Brotli size next to the gzip size.
 
 The size of each wasm library is a measure, not a gate: a change of a size does not fail a check. The CI job `wasm` prints the sizes, and the measure `wasm-size` of `./dev check` records the raw size and the gzip size of each library for the graph of the sizes over the runs (docs/dev/dev-tool.md). The gate of ztcl#1306 (`tools/wasm-budget.py`) is gone: it failed main for a growth of 10.6 KB.
 
@@ -288,14 +288,14 @@ The first step of #1261: the size of each part of `ztcl-host.wasm`, the library 
 
 - Date: 2026-12-02. Commit: `7024a771`. Zig 0.17.0, `zig build wasm-host` (ReleaseSmall, wasm32-freestanding). The shipped file has 2,590,700 bytes, 887,187 with `gzip -9`.
 - `zig build wasm-host -Dwasm-names=true` builds the same library with its name section. It has the same 2,671 functions and the same data segments. Ten bodies differ by a few bytes (89 bytes in all), and 1,447 bytes of the data differ.
-- `tools/wasm-size.tcl FILE --parts --same STRIPPED` prints the tables below. `--same` checks the two builds first.
+- `tools/bench/wasm-size.tcl FILE --parts --same STRIPPED` prints the tables below. `--same` checks the two builds first.
 - A part is a list of groups (the first part of a function name: the source file of ztcl, or the first namespace of a library), in `PARTS` of the tool.
 - The data is one segment of 753,832 bytes. Its parts are an estimate. The tool decodes each function and uses each address of the segment that the code uses (an `i32.const`, or the offset of a load or a store) as a start. A slice in the data (an address and a length) is a start too. The bytes from a start to the next go to the part of the code that uses the start. A range of 512 bytes or more that is mostly printable goes to the row of texts.
 
 ```sh
 zig build wasm-host
 zig build wasm-host -Dwasm-names=true --prefix zig-out-names
-zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/wasm-size.tcl zig-out-names/lib/ztcl-host.wasm --parts --same zig-out/lib/ztcl-host.wasm
+zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/bench/wasm-size.tcl zig-out-names/lib/ztcl-host.wasm --parts --same zig-out/lib/ztcl-host.wasm
 ```
 
 ### Code and data of each part

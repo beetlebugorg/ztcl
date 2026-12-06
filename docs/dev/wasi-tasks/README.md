@@ -37,7 +37,7 @@
    CAP zig build wasm && zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-smoke.tcl zig-out/lib/ztcl.wasm
    CAP tools/suite.sh                       # total: pass 19877
    CAP zig build -Dtarget=wasm32-wasi       # from task 01 on
-   CAP tools/wasi-smoke.tcl                  # from task 02 on
+   CAP tools/wasm/wasi-smoke.tcl                  # from task 02 on
    ```
 
    The pass count of each native suite file must not drop.

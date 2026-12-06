@@ -6,7 +6,7 @@
 //!
 //! In ztcl each of these commands stays one native command, so the
 //! bytecode inlines `dict get` and the others. `builtinens_table.zig`
-//! has the ensembles of Tcl 8.6 and 9.1, as `tools/ensembles.tcl` reads
+//! has the ensembles of Tcl 8.6 and 9.1, as `tools/gen/ensembles.tcl` reads
 //! them from tclsh: the name, the namespace, the map, and the words of
 //! ztcl that each one stands for (`dict`, or `binary encode` for
 //! `::tcl::binary::encode`).
@@ -41,7 +41,7 @@ pub const Ens = table.Ens;
 pub const Target = table.Target;
 
 /// The commands of ztcl whose ensembles the table has, as
-/// `tools/ensembles.tcl` lists them.
+/// `tools/gen/ensembles.tcl` lists them.
 pub const bases = [_][]const u8{ "array", "binary", "chan", "clock", "dict", "encoding", "file", "info", "namespace", "string", "tcl::prefix", "zipfs" };
 
 const base_map = std.StaticStringMap(u8).initComptime(blk: {

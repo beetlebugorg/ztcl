@@ -27,7 +27,7 @@ check dns-fuzz dns {
 # The crypto of TLS passes the Wycheproof vectors.
 check tls-wycheproof tls {
     step "fetch the vectors"
-    set dir [string trim [sh [shellQuote [info nameofexecutable]] tools/fetch-wycheproof.tcl]]
+    set dir [string trim [sh [shellQuote [info nameofexecutable]] tools/fetch/fetch-wycheproof.tcl]]
     set dir [lindex [split $dir \n] end]
     step "run the vectors"
     vectors [zig build tls-wycheproof -Doptimize=ReleaseSafe -- $dir]
@@ -37,7 +37,7 @@ check tls-wycheproof tls {
 # input with no crash.
 check tls-x509 tls {
     step "fetch the limbo"
-    set dir [lindex [split [string trim [sh [shellQuote [info nameofexecutable]] tools/fetch-x509-limbo.tcl]] \n] end]
+    set dir [lindex [split [string trim [sh [shellQuote [info nameofexecutable]] tools/fetch/fetch-x509-limbo.tcl]] \n] end]
     step "run the limbo"
     vectors [zig build tls-x509-test -Doptimize=ReleaseSafe -- $dir]
     step "fuzz"
@@ -46,7 +46,7 @@ check tls-x509 tls {
 
 # The TLS client talks to OpenSSL.
 check tls-interop tls -needs openssl {
-    sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/tls-interop.tcl --quick client
+    sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/test/tls-interop.tcl --quick client
 }
 
 # The writers of a boot image: the partition table, the FAT partition,

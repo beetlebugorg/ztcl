@@ -133,7 +133,7 @@ Each interface of the table is in a group. The page grants a group with `allow`,
 
 The roots `navigator` and `window` have no group. Each of their members has the group of its spec, so `web::call [web::root navigator] getGamepads` needs `web:gamepad`.
 
-The table is `web/webidl-table.mjs`. The generator `tools/webidl/` writes it from the IDL blocks of the specs in `tools/webidl/idl/`, one file for each group, with the URL of the spec in the header. `zig build webidl` writes the table again, and `zig build test` checks that the file is the output of the generator. A new API needs a new file of IDL and no new code. The generator leaves out constructors, constants, static members, iterables, and callbacks, so the commands cannot call them. A `maplike` gives `size`, `get`, `has`, `keys`, and `values`, where `keys` and `values` give a list.
+The table is `web/webidl-table.mjs`. The generator `tools/wasm/webidl/` writes it from the IDL blocks of the specs in `tools/wasm/webidl/idl/`, one file for each group, with the URL of the spec in the header. `zig build webidl` writes the table again, and `zig build test` checks that the file is the output of the generator. A new API needs a new file of IDL and no new code. The generator leaves out constructors, constants, static members, iterables, and callbacks, so the commands cannot call them. A `maplike` gives `size`, `get`, `has`, `keys`, and `values`, where `keys` and `values` give a list.
 
 ## Errors
 

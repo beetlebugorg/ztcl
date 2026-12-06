@@ -256,7 +256,7 @@ Other measured costs:
 | Interpreter counts with the JIT in the build and off | at most 1 % above the baseline | at most 0.3 % above, except `foreach.tcl` at 1.9 % above |
 | Startup (`puts hi`), JIT off | 5000 instructions above the baseline | 141 above |
 
-The outside programs with `tools/kostya.tcl --jit`, against `tclsh` 8.6.16 in the same session. Each output equals the output of `tclsh`.
+The outside programs with `tools/bench/kostya.tcl --jit`, against `tclsh` 8.6.16 in the same session. Each output equals the output of `tclsh`.
 
 | Program | ztcl `--jit` instructions | `tclsh` instructions | Ratio | Ratio without the JIT (milestone B) |
 |---|---|---|---|---|
@@ -268,7 +268,7 @@ The hot work of `bf_oo.tcl` is method calls, which go through helpers and the fr
 
 The tests of milestone 1:
 
-- `tools/jit-diff.tcl`: 148 runs of 54 scripts of `tests/jit/`, 12 of `tests/mem/`, and 8 of `bench/` in modes 2 and 3 equal mode 1, also with `-x "--gc-stress 1"`. The compute limit sweep compared 682 compute limits. The interpreter output of 53 scripts equals the output of tclsh 8.6.16. `tests/jit/errors.tcl` has no `.out` file, because the `errorInfo` of ztcl has more lines than the one of tclsh.
+- `tools/jit/jit-diff.tcl`: 148 runs of 54 scripts of `tests/jit/`, 12 of `tests/mem/`, and 8 of `bench/` in modes 2 and 3 equal mode 1, also with `-x "--gc-stress 1"`. The compute limit sweep compared 682 compute limits. The interpreter output of 53 scripts equals the output of tclsh 8.6.16. `tests/jit/errors.tcl` has no `.out` file, because the `errorInfo` of ztcl has more lines than the one of tclsh.
 - `tools/suite.sh -j`: 19 877 on the 37 core files and 37 383 on all 152 files with the suite runner, each file equal to the run without `-j`. A `ReleaseSafe` suite runner with `-g 64` gives 20 644 with and without `-j`, each file equal.
 - `tools/gc-fuzz.py -j -g 1` with a `ReleaseSafe` runner: 300 programs, no crash. One program differed because the JIT uses less native stack for one proc call level, so a recursion with no end stopped at a deeper level. The semantics table above names this case. One program differed with and without the collector at the memory limit, also without the JIT. The tool now counts the first case and does not compare it.
 - Three fixes were reversed one at a time, and a unit test failed each time: the overflow check of `+`, `-`, and `*`, the check of the integer tag of a cell, and the restore of the count of compute units before the slow path of the memory check.
@@ -304,7 +304,7 @@ Other costs:
 
 `dictgrow.tcl` with the JIT off moved between 645.6 M and 658.0 M between builds. With `--gc off` the counts of the builds are equal within 0.01 %, so the change is the work of the collector, which depends on the words that the native stack holds.
 
-The outside programs with `tools/kostya.tcl --jit` on the commit of task 25, against `tclsh` 8.6.16 in the same session. Each output equals the output of `tclsh`.
+The outside programs with `tools/bench/kostya.tcl --jit` on the commit of task 25, against `tclsh` 8.6.16 in the same session. Each output equals the output of `tclsh`.
 
 | Program | Ratio, milestone 1 | Ratio, milestone 2 | Gate |
 |---|---|---|---|
@@ -359,7 +359,7 @@ Wall time, best of 5 runs, on a machine that another job shared, so each number 
 | `strbuild.tcl` | 27 ms | 22 ms | 22 ms |
 | `fib.tcl` | 16 ms | 14 ms | 14 ms |
 
-The outside programs with `tools/kostya.tcl --jit` and `--jit-tier2`, against `tclsh` 8.6.16 in the same session, on the build before the count of passes. Each output equals the output of `tclsh`.
+The outside programs with `tools/bench/kostya.tcl --jit` and `--jit-tier2`, against `tclsh` 8.6.16 in the same session, on the build before the count of passes. Each output equals the output of `tclsh`.
 
 | Program | `--jit` | `--jit --jit-tier2` | Ratio with tier 2 |
 |---|---|---|---|
@@ -372,12 +372,12 @@ Tier 2 used 1.4 % more on `bf.tcl` and 0.3 % more on `bf_oo.tcl`. The count of p
 The tests of tier 2:
 
 - `zig build test` passes in Debug, in `ReleaseSafe`, and with `-Djit=false`. `zig build bench` gives `same sum: true` for each row.
-- `tools/jit-diff.tcl -t`: 154 runs of the scripts of `tests/jit/`, `tests/mem/`, and `bench/`, and 682 compute limits of the sweep, equal to the interpreter. The same with `-x "--jit-stress 32"` and with `-x "--gc-stress 1"`, and without `-t`.
+- `tools/jit/jit-diff.tcl -t`: 154 runs of the scripts of `tests/jit/`, `tests/mem/`, and `bench/`, and 682 compute limits of the sweep, equal to the interpreter. The same with `-x "--jit-stress 32"` and with `-x "--gc-stress 1"`, and without `-t`.
 - `tools/suite.sh -a -J` and `tools/suite.sh -a -j`: 37 383 on all 152 files, each file equal.
 - `tools/gc-fuzz.py -j -T -g 1` with a `ReleaseSafe` runner: 300 programs, none differ. One run reached the time limit, and one stopped at another depth at the nesting limit, as in milestone 1.
-- One fix of each task was reversed, and a test failed each time. Task 36: the check of the cell tag in the entry block (the new test with a link whose bytes look like an integer), the checks after a call (two tests), and the write of the slots before a call (a test then loops until it is stopped). Task 37: the NaN check of a result, the NaN check of the entry block, the tag check of `incr_value` on a value from a helper, the write of the kept slots at an exit after a helper that runs no script, and the register of the result of `to_bool` (`tests/jit/tier2_calls.tcl` with `tools/jit-diff.tcl`: the unit test does not find it in a Debug build). Task 38: the count of the compute units of a part.
+- One fix of each task was reversed, and a test failed each time. Task 36: the check of the cell tag in the entry block (the new test with a link whose bytes look like an integer), the checks after a call (two tests), and the write of the slots before a call (a test then loops until it is stopped). Task 37: the NaN check of a result, the NaN check of the entry block, the tag check of `incr_value` on a value from a helper, the write of the kept slots at an exit after a helper that runs no script, and the register of the result of `to_bool` (`tests/jit/tier2_calls.tcl` with `tools/jit/jit-diff.tcl`: the unit test does not find it in a Debug build). Task 38: the count of the compute units of a part.
 - The fuzzer of task 19 (`zig build jit-fuzz`) is on the branch of tasks 19 to 23, so it did not run here, and its double constants of task 37 are not in it.
-- The suite runs, the fuzzer, and the tests in `ReleaseSafe` and with `-Djit=false` ran on the build before the count of passes. After it, `zig build test` in Debug and `tools/jit-diff.tcl -t` with and without `-x "--jit-stress 32"` ran again and passed.
+- The suite runs, the fuzzer, and the tests in `ReleaseSafe` and with `-Djit=false` ran on the build before the count of passes. After it, `zig build test` in Debug and `tools/jit/jit-diff.tcl -t` with and without `-x "--jit-stress 32"` ran again and passed.
 
 Tier 2 differs from the design above in these points:
 
@@ -387,7 +387,7 @@ Tier 2 differs from the design above in these points:
 - A `guard` is no branch in tier 2. The entry block and each call that can run a script check the epoch, so each `guard` of the loop passes.
 - A NaN result of an operation on doubles is valid in Tcl. Its check exits after the instruction with the result in its place, so no register holds a NaN and the interpreter raises the error at the next use.
 - A compiled loop enters tier 2 again at the next pass of its head in tier 1. A loop that does not compile runs in tier 1 with no more calls of `tier_up`.
-- `--jit-stress 32` fails each guard of tier 2 on the schedule 3, 7, 13, and the same schedule forces exits after calls. `tools/suite.sh -J` runs the suite with tier 2 at a loop count of 2, `tools/jit-diff.tcl -t` adds tier 2 to the JIT modes, `tools/gc-fuzz.py -j -T` adds tier 2 to the fuzzer, and `tools/kostya.tcl --jit-tier2` runs the outside programs with tier 2.
+- `--jit-stress 32` fails each guard of tier 2 on the schedule 3, 7, 13, and the same schedule forces exits after calls. `tools/suite.sh -J` runs the suite with tier 2 at a loop count of 2, `tools/jit/jit-diff.tcl -t` adds tier 2 to the JIT modes, `tools/gc-fuzz.py -j -T` adds tier 2 to the fuzzer, and `tools/bench/kostya.tcl --jit-tier2` runs the outside programs with tier 2.
 - On x86-64, tier 2 uses `rsi`, `rdi`, and `xmm6` to `xmm15` for places and constants. They are callee-saved on Windows.
 
 ### Tier 2 on arm64: the hand-off (task 38)
@@ -419,7 +419,7 @@ On x86-64 Windows, `rsi`, `rdi`, and `xmm6` to `xmm15` are callee-saved. `tier2_
 
 ## Results on arm64 macOS (tasks 26, 27, and 38)
 
-Measured on 2026-11-24 on an Apple silicon Mac, with the runner in `ReleaseFast`. macOS has no `perf`, so each number is a wall time, the best of 11 runs of the whole process. The suite needs the macOS port of `ports3`, so the suite and `tools/jit-diff.tcl` ran on a local merge of these commits with `ports3`.
+Measured on 2026-11-24 on an Apple silicon Mac, with the runner in `ReleaseFast`. macOS has no `perf`, so each number is a wall time, the best of 11 runs of the whole process. The suite needs the macOS port of `ports3`, so the suite and `tools/jit/jit-diff.tcl` ran on a local merge of these commits with `ports3`.
 
 | Script | Interpreter | `--jit` | `--jit --jit-tier2` | tclsh 8.5.9 |
 |---|---|---|---|---|
@@ -435,7 +435,7 @@ Measured on 2026-11-24 on an Apple silicon Mac, with the runner in `ReleaseFast`
 
 The output of each mode is equal. No script uses more time with `--jit` than with the interpreter. `fib.tcl` compiles no loop to tier 2, and the best of 31 runs of it is 11.33 to 11.40 ms in both JIT modes. The tclsh of the system is 8.5.9.
 
-The outside programs of `tools/kostya.tcl`, one wall time each, against a tclsh 8.6.16 built from source on the same Mac. They need `exec` and the macOS port, so they ran on a local merge with `ports3` and its `exec` commits. Each output equals the output of tclsh.
+The outside programs of `tools/bench/kostya.tcl`, one wall time each, against a tclsh 8.6.16 built from source on the same Mac. They need `exec` and the macOS port, so they ran on a local merge with `ports3` and its `exec` commits. Each output equals the output of tclsh.
 
 | Program | `--jit` | `--jit --jit-tier2` | tclsh 8.6.16 |
 |---|---|---|---|
@@ -446,13 +446,13 @@ The outside programs of `tools/kostya.tcl`, one wall time each, against a tclsh 
 | Check | Result |
 |---|---|
 | `zig build test` | Pass in Debug, `ReleaseSafe`, and `-Djit=false`. |
-| `tools/jit-asm-golden.tcl --arch aarch64 --check` and `--random 1000000` | Same, and no difference in 1 000 000 rows. |
+| `tools/jit/jit-asm-golden.tcl --arch aarch64 --check` and `--random 1000000` | Same, and no difference in 1 000 000 rows. |
 | `tools/suite.sh -a`, `-a -j`, `-a -J` | 35 387 passes in each mode, and each of the 152 files is equal. The Mac has fewer passes than Linux (37 383), also with no JIT. |
-| `tools/jit-diff.tcl` with no flag, `-t`, `--stress -t`, `-t -x "--jit-stress 32"`, and `-t -x "--gc-stress 1"` | No difference. |
+| `tools/jit/jit-diff.tcl` with no flag, `-t`, `--stress -t`, `-t -x "--jit-stress 32"`, and `-t -x "--gc-stress 1"` | No difference. |
 | `zig build jit-fuzz -Doptimize=ReleaseSafe -- --tier2 --stress 32 --seconds 1800` | 442 000 programs, 3 093 982 runs, no difference. 301 206 loops compiled to tier 2. |
 | `zig build jit-fuzz -- --count 200000` (Debug) | Stopped after 33 000 programs with no difference: about 4 programs a second. |
 | `zig build jit-fuzz -Doptimize=ReleaseSafe -- --verify --seconds 600` | 6 090 242 codes, 1 612 791 accepted, no crash, until the memory cap of 4 GB stopped the run at 288 s. |
-| `tools/jit-scan.tcl` | Each check passes. On macOS, `testjitmaps` of check 4 reads the rights of each region with `mach_vm_region`, and writes one byte to each region with write and execute: the write must fault on the calling thread. |
+| `tools/jit/jit-scan.tcl` | Each check passes. On macOS, `testjitmaps` of check 4 reads the rights of each region with `mach_vm_region`, and writes one byte to each region with write and execute: the write must fault on the calling thread. |
 | Reversed fixes | Without the `b.vs` check of `+` in tier 1, three tests fail. Without the NaN check of the entry of tier 2, its test fails. |
 
 ## The tier 2 model and census (task 32)
@@ -487,9 +487,9 @@ Measured on x86-64 Linux on 2026-11-24 on the branch of these tasks.
 | `zig build jit-fuzz -Doptimize=ReleaseSafe -- --seconds 3600` | 442 101 programs, 2 210 505 runs, no difference. This run had the code of task 23. |
 | The planted bug (`-Djit_bug=true`, `--expect-diff`) | A difference at the program of seed 3655. |
 | `zig build jit-fuzz -Doptimize=Debug -- --count 20000 --stress 31` | No difference. |
-| `tools/jit-asm-golden.tcl --random 1000000` | No difference. |
+| `tools/jit/jit-asm-golden.tcl --random 1000000` | No difference. |
 | `zig build jit-fuzz -Doptimize=ReleaseSafe -- --verify --count 1000000` | No crash. The verifier accepted 26.1 %: 0.44 % of the random Code values and 37.1 % of the changed ones. 260 979 compiled and ran. |
-| `tools/jit-scan.tcl` | Each check passes. A planted immediate operand in `litInt` makes check 1 fail. |
+| `tools/jit/jit-scan.tcl` | Each check passes. A planted immediate operand in `litInt` makes check 1 fail. |
 
 The share of sampled programs that ran each item of the grammar is above 5 % for each item except `coroutine` (1.2 %) and `namespace` (1.2 %). Those two run only at the top level.
 
@@ -550,7 +550,7 @@ Facts from the profile:
 | `Interp.list` reads a list value inline. Tier 1 has an inline `lassign_drop` and reads an owned cell inline for a load of an `access`. `str_eq_jump` compares inline. | `Value.asList` (7.2 %) and the helper of `lassign` (15.7 %) of `bf.tcl` with the JIT, after the changes above |
 | The list cache compares the text of an entry once after each collection. | `mem.eql` of `readloop.tcl` |
 
-The rule of an owned list is in [the design](design.md#the-bytecode): a list that a cell owns is in no other place, so no value that a script can see changes. `tests/jit/owned_lists.tcl`, `tests/jit/oo_cache.tcl`, and `tests/jit/op_lassign_drop.tcl` compare each case with tclsh 8.6.16 in each mode of `tools/jit-diff.tcl`.
+The rule of an owned list is in [the design](design.md#the-bytecode): a list that a cell owns is in no other place, so no value that a script can see changes. `tests/jit/owned_lists.tcl`, `tests/jit/oo_cache.tcl`, and `tests/jit/op_lassign_drop.tcl` compare each case with tclsh 8.6.16 in each mode of `tools/jit/jit-diff.tcl`.
 
 ### Results
 
@@ -569,9 +569,9 @@ Measured on 2026-11-24, `ReleaseFast`, x86-64 Linux, with `perf stat -e instruct
 | `dsum.tcl` | 700.8 M | 688.8 M | 558.0 M | 556.0 M | 16.6 M | 16.6 M |
 | `readloop.tcl` | 208.9 M | 145.3 M | 154.7 M | 93.3 M | 146.9 M | 85.3 M |
 
-`tools/jit-perf.tcl --check off`, `--check jit`, and `--check jit2` pass. The two gates that failed before pass now: `fib.tcl` 107.0 M (gate 112 M) and `readloop.tcl` 93.3 M (gate 150 M). `puts hi` is 3017 instructions above the baseline, and the limit is 5000.
+`tools/bench/jit-perf.tcl --check off`, `--check jit`, and `--check jit2` pass. The two gates that failed before pass now: `fib.tcl` 107.0 M (gate 112 M) and `readloop.tcl` 93.3 M (gate 150 M). `puts hi` is 3017 instructions above the baseline, and the limit is 5000.
 
-The outside programs with `tools/kostya.tcl` and `bench.b`, against `tclsh` 8.6.16 in the same session. Each output equals the output of `tclsh`. The ratio is the instructions of ztcl over the instructions of `tclsh`.
+The outside programs with `tools/bench/kostya.tcl` and `bench.b`, against `tclsh` 8.6.16 in the same session. Each output equals the output of `tclsh`. The ratio is the instructions of ztcl over the instructions of `tclsh`.
 
 | Program | Mode | ztcl before | ztcl after | Ratio before | Ratio after |
 |---|---|---|---|---|---|
@@ -598,7 +598,7 @@ Wall time, best of 5, each run on one processor with `taskset`, with `small.b` (
 | `fib.tcl` | `--jit` | 37 ms | 29 ms | 109 ms |
 | `readloop.tcl` | `--jit` | 32 ms | 23 ms | 46 ms |
 
-The tests: `zig build test` in Debug, in `ReleaseSafe`, and with `-Djit=false`; the wasm build with `tests/web/wasm-smoke.tcl` and `tests/web/wasm-mem.mjs`; `tools/suite.sh -a`, `-a -j`, and `-a -J` with the suite runner, each 37 383 with each of the 152 files equal to the run of `958d3dd`; `tools/jit-diff.tcl` and `-t`; `zig build jit-fuzz -Doptimize=ReleaseSafe -- --tier2 --seconds 600` (38 000 programs, 266 000 runs, no difference); and `tools/gc-fuzz.py -j -T -g 1` with a `ReleaseSafe` suite runner (300 programs, no difference: one run reached the time limit, and one stopped at another depth at the nesting limit, as in milestone 1).
+The tests: `zig build test` in Debug, in `ReleaseSafe`, and with `-Djit=false`; the wasm build with `tests/web/wasm-smoke.tcl` and `tests/web/wasm-mem.mjs`; `tools/suite.sh -a`, `-a -j`, and `-a -J` with the suite runner, each 37 383 with each of the 152 files equal to the run of `958d3dd`; `tools/jit/jit-diff.tcl` and `-t`; `zig build jit-fuzz -Doptimize=ReleaseSafe -- --tier2 --seconds 600` (38 000 programs, 266 000 runs, no difference); and `tools/gc-fuzz.py -j -T -g 1` with a `ReleaseSafe` suite runner (300 programs, no difference: one run reached the time limit, and one stopped at another depth at the nesting limit, as in milestone 1).
 
 These checks were reversed one at a time, and a test failed each time: the change of the OO epoch in a definition, the filter check and the export check of the chain cache, the namespace check of the link cache, the epoch check of the command site, the flag of the peek load, the use of an arm, the reset of the kept cells, the `Code` check of the kept cells, the length reset of a free frame, the list tag check and the end check of the inline `lassign_drop`, and the length check of the inline compare of `switch`. Two checks have no test that fails. The check of the name in `Interp.siteCommand` is not reachable from a script: each caller of a native command passes the name word of its own site. The count of collections in the list cache repeats a rule that holds already, because each collection clears the cache. The changes of the OO epoch at an object creation, an object end, and a copy were not reversed one at a time.
 
@@ -621,9 +621,9 @@ The work was rebased onto main at `a3264ca`, after threads, the hard memory cap,
 
 `dictgrow.tcl` changes by about 1 % between two runs of one build: the branch gave 588.3 M and 595.7 M with tier 2.
 
-`tools/jit-perf.tcl --check off`, `--check jit`, and `--check jit2` fail on main and on the branch at the same rows: `puts hi` is 8768 instructions above the baseline on main and 10 252 on the branch (limit 5000), and `dictgrow.tcl` is about 2 % above its gates of `jit` and `jit2`. Each other row passes on the branch. On main, `fib.tcl`, `foreach.tcl`, and `readloop.tcl` also fail.
+`tools/bench/jit-perf.tcl --check off`, `--check jit`, and `--check jit2` fail on main and on the branch at the same rows: `puts hi` is 8768 instructions above the baseline on main and 10 252 on the branch (limit 5000), and `dictgrow.tcl` is about 2 % above its gates of `jit` and `jit2`. Each other row passes on the branch. On main, `fib.tcl`, `foreach.tcl`, and `readloop.tcl` also fail.
 
-`tools/kostya.tcl --jit` with `bench.b`. The ratio is the instructions of ztcl over the instructions of `tclsh` 8.6.16 (2774.0 G for `bf.tcl`, 5371.9 G for `bf_oo.tcl`, and 72.4 G for `base64/test.tcl`). Each output of the branch equals the output of `tclsh`.
+`tools/bench/kostya.tcl --jit` with `bench.b`. The ratio is the instructions of ztcl over the instructions of `tclsh` 8.6.16 (2774.0 G for `bf.tcl`, 5371.9 G for `bf_oo.tcl`, and 72.4 G for `base64/test.tcl`). Each output of the branch equals the output of `tclsh`.
 
 | Program | main | branch | Ratio, main | Ratio, branch |
 |---|---|---|---|---|
@@ -789,7 +789,7 @@ All new code is in new files. The JIT changes no line of `src/coro.zig`, `src/sy
 | `src/jit/unwind_win.zig` | The unwind tables for Windows. |
 | `src/jit/tests.zig` | The unit tests. |
 | `tests/jit/` | The scripts of the differential tests. |
-| `tools/jit-diff.tcl`, `tools/jit-perf.tcl`, `tools/jit-fuzz.zig`, `tools/jit-asm-golden.tcl` | The test tools. |
+| `tools/jit/jit-diff.tcl`, `tools/bench/jit-perf.tcl`, `tools/fuzz/jit-fuzz.zig`, `tools/jit/jit-asm-golden.tcl` | The test tools. |
 
 Small changes go in `build.zig`, `src/ztcl.zig`, `src/vm.zig`, `src/interp.zig`, `src/compact.zig`, `src/child.zig`, `src/cli/main.zig`, and `tools/suite.sh`. `ports3` also changes `interp.zig`, `main.zig`, and `ztcl.zig`. Each task names its hunks, and they rebase by hand.
 
@@ -803,7 +803,7 @@ The order is x86-64 Linux, arm64 macOS, x86-64 macOS, x86-64 Windows, arm64 Linu
 | arm64 macOS | AAPCS64 with the Apple rules | `mmap` with `MAP_JIT`, `pthread_jit_write_protect_np` | `sys_icache_invalidate` | Frame pointers (`x29`). No table. | Tier 1 and tier 2 measured on an Apple silicon Mac. |
 | x86-64 macOS | System V | `mmap` read-write with `MAP_JIT`, then `mprotect` read-execute | no call needed | Frame pointers. No table. | Not tested. |
 | x86-64 Windows | System V between Zig and the machine code (below) | `VirtualAlloc` read-write, then `VirtualProtect` to `PAGE_EXECUTE_READ` | `FlushInstructionCache` | A growable function table with one unwind record for all functions | Tier 1 and tier 2 tested on an Intel Core i7-1165G7 (ztcl#263). |
-| arm64 Linux | AAPCS64 | `mmap` read-write, then `mprotect` read-execute | `dc cvau` and `ic ivau` over the written pages, with the line sizes of `CTR_EL0` (`src/jit/mem.zig`) | Frame pointers. No table. | Tier 1 and tier 2. Unit tests and `tools/jit-diff.tcl` under qemu-aarch64, and CI on `ubuntu-24.04-arm`. |
+| arm64 Linux | AAPCS64 | `mmap` read-write, then `mprotect` read-execute | `dc cvau` and `ic ivau` over the written pages, with the line sizes of `CTR_EL0` (`src/jit/mem.zig`) | Frame pointers. No table. | Tier 1 and tier 2. Unit tests and `tools/jit/jit-diff.tcl` under qemu-aarch64, and CI on `ubuntu-24.04-arm`. |
 | WebAssembly | | none | | | The interpreter only, with the collector at bytecode safe points. |
 
 ### Rules for each ABI
@@ -925,7 +925,7 @@ Other limits on the attacker:
 
 ### Fuzzing
 
-- **Differential fuzzing.** `tools/jit-fuzz.zig` makes random Tcl programs from a grammar: procs, loops, `expr`, lists, dicts, strings, `upvar`, `uplevel`, `catch`, `rename`, traces, and errors. It runs each program in the interpreter and in each JIT mode, with a random compute limit, a random memory limit, and the collector off (`--gc off`). The output, the result, `errorInfo`, `errorCode`, the steps used, and the memory count must be equal.
+- **Differential fuzzing.** `tools/fuzz/jit-fuzz.zig` makes random Tcl programs from a grammar: procs, loops, `expr`, lists, dicts, strings, `upvar`, `uplevel`, `catch`, `rename`, traces, and errors. It runs each program in the interpreter and in each JIT mode, with a random compute limit, a random memory limit, and the collector off (`--gc off`). The output, the result, `errorInfo`, `errorCode`, the steps used, and the memory count must be equal.
 - **Assembler fuzzing.** Each instruction form of each assembler is checked against the assembler of `zig cc` for each register and for the edge values of each operand.
 - **Verifier fuzzing.** Random and mutated bytecode goes to the verifier. Each `Code` that passes then compiles and runs under a compute limit in a build with safety checks, in one interpreter with the JIT and in one without it, with the same history. The process must not crash, and the result, `errorInfo`, the steps used, the memory count, and the output must be equal. Some runs have a compute limit below 64 or a small memory limit.
 - **Stress modes.** One mode compiles each `Code` at once. One mode forces each tier 2 guard to fail on a schedule. One mode makes each allocation of the compiler fail in turn.
@@ -954,14 +954,14 @@ The runner flag can default to on for one target when all of these are true for 
 | Check | What it proves | Task |
 |---|---|---|
 | `zig build test` and `zig build test -Djit=false` | The unit tests pass with and without the JIT code. | each |
-| `tools/jit-diff.tcl` | Each script of `tests/jit/` and `bench/` gives the same output, exit code, step count, and memory count in each mode. The memory count uses `--gc off`. | 18 |
+| `tools/jit/jit-diff.tcl` | Each script of `tests/jit/` and `bench/` gives the same output, exit code, step count, and memory count in each mode. The memory count uses `--gc off`. | 18 |
 | `tools/suite.sh -j` | The suite with `--jit --jit-threshold 0`. Each file has the pass count of the interpreter: 19 877 for the 37 core files and 37 383 for all 152 files with the suite runner. | 18 |
 | The compute limit sweep | A script runs with each compute limit from 0 to its full count. Both modes stop with the same output. | 18 |
 | `zig build jit-fuzz` | See [Fuzzing](#fuzzing). | 19, 20 |
 | The stress modes | Compile failures, the tier 2 exit schedule, and the checksum of the code. | 21, 35 |
 | `Debug` and `ReleaseSafe` runs | The Zig safety checks find a bad index or a bad union read in the helpers and in the compiler. | 21 |
-| `tools/jit-perf.tcl` | The instruction count of each benchmark is at or below its gate. | 17, 24, 25, 36 |
-| `tools/kostya.tcl` | The outside programs end with the output of `tclsh`, and each ratio is at or below its gate. | 6, 9, 25 |
+| `tools/bench/jit-perf.tcl` | The instruction count of each benchmark is at or below its gate. | 17, 24, 25, 36 |
+| `tools/bench/kostya.tcl` | The outside programs end with the output of `tclsh`, and each ratio is at or below its gate. | 6, 9, 25 |
 
 ### Performance gates
 

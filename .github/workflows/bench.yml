@@ -1,12 +1,12 @@
 name: Outside benchmarks
 
-# Runs tools/bench-stdlib.tcl: the JSON, HTTP, TLS, and SQLite numbers of
+# Runs tools/bench/bench-stdlib.tcl: the JSON, HTTP, TLS, and SQLite numbers of
 # ztcl and of the other runtimes, in one job. The TSV file is an artifact.
 on:
   workflow_dispatch:
     inputs:
       site:
-        description: "Also measure the numbers of the site (tools/bench-site.tcl)"
+        description: "Also measure the numbers of the site (tools/bench/bench-site.tcl)"
         type: boolean
         default: false
   schedule:
@@ -43,9 +43,9 @@ jobs:
       - name: Build the runner
         run: zig build -Doptimize=ReleaseFast
       - name: Run the benchmarks
-        run: zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench-stdlib.tcl
+        run: zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench/bench-stdlib.tcl
       - name: Check the gates
-        run: zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench-stdlib.tcl --check bench/stdlib/gates.tsv --dry-run
+        run: zig-out/bin/ztcl --allow file,channels,exec,socket,env,clock --tclsh tools/bench/bench-stdlib.tcl --check bench/stdlib/gates.tsv --dry-run
       # The site quotes the newest source release of each line of Tcl:
       # 8.6.16 with Thread 2.8.11, and 9.0.5 and 9.1.0 with Thread 3.0.7.
       # Each source release has its Thread package in pkgs/, and make
@@ -70,8 +70,8 @@ jobs:
         run: |
           zig build -Doptimize=ReleaseFast -Dstrip=true
           nproc; lscpu | grep -E "Model name|^CPU\(s\)" || true
-          zig-out/bin/ztcl --allow file,channels,exec,clock --tclsh tools/bench-site.tcl --tclsh 8.6.16="$HOME/tcl8.6.16/bin/tclsh8.6" --tclsh 9.0.5="$HOME/tcl9.0.5/bin/tclsh9.0" --tclsh 9.1.0="$HOME/tcl9.1.0/bin/tclsh9.1" --out zig-out/bench/site.md
-          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch-kostya.tcl && for f in --no-jit --no-jit-tier2 ""; do zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/kostya.tcl $f -t 8.6.16="$HOME/tcl8.6.16/bin/tclsh8.6" -t 9.0.5="$HOME/tcl9.0.5/bin/tclsh9.0" -t 9.1.0="$HOME/tcl9.1.0/bin/tclsh9.1" | tee -a zig-out/bench/kostya.txt; done || true
+          zig-out/bin/ztcl --allow file,channels,exec,clock --tclsh tools/bench/bench-site.tcl --tclsh 8.6.16="$HOME/tcl8.6.16/bin/tclsh8.6" --tclsh 9.0.5="$HOME/tcl9.0.5/bin/tclsh9.0" --tclsh 9.1.0="$HOME/tcl9.1.0/bin/tclsh9.1" --out zig-out/bench/site.md
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch/fetch-kostya.tcl && for f in --no-jit --no-jit-tier2 ""; do zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/bench/kostya.tcl $f -t 8.6.16="$HOME/tcl8.6.16/bin/tclsh8.6" -t 9.0.5="$HOME/tcl9.0.5/bin/tclsh9.0" -t 9.1.0="$HOME/tcl9.1.0/bin/tclsh9.1" | tee -a zig-out/bench/kostya.txt; done || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bench

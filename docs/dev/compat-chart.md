@@ -14,7 +14,7 @@ A row above the chart gives the pass rate of the tests that apply. Another site,
 |---|---|
 | `tools/dev/suite/compat.tcl` | Reads `docs/dev/suite-tests.tsv` and writes `docs/compatibility.md` and `docs/site/compat.json`. It is specific to the Tcl suite. |
 | `tools/dev/suite/chart.tcl` | Takes the data of the shape below and writes the chart into an HTML page. It has no data of the Tcl suite. |
-| `tools/suite-areas.tsv` | The area of each test file. |
+| `tools/suite/suite-areas.tsv` | The area of each test file. |
 | `docs/site/site.css` | The styles of the chart: the rules under the comment "The compatibility chart". |
 
 `./dev suite pages` writes both after a run of the suite. To write them from the logs of an earlier run:

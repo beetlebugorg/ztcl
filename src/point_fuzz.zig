@@ -1,5 +1,5 @@
 //! A generator of random point procs for the differential fuzzer of
-//! compiled point procs (`tools/point-wasm-fuzz.zig`).
+//! compiled point procs (`tools/fuzz/point-wasm-fuzz.zig`).
 //!
 //! `proc` writes the Tcl text of one proc from a seed. The text uses
 //! each part of the subset of the check: parameters that are point

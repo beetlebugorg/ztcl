@@ -45,7 +45,7 @@ proc find {dir pattern} {
 }
 
 if {$own} {
-    set rc [run::inherit $root/zig-out/bin/ztcl --allow file,channels,exec --tclsh $root/tools/site.tcl $site]
+    set rc [run::inherit $root/zig-out/bin/ztcl --allow file,channels,exec --tclsh $root/tools/docs/site.tcl $site]
 }
 set pages [lsort [find $site index.html]]
 set hits {}

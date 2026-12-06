@@ -66,7 +66,7 @@ The tiers:
 |---|---|
 | Interpreter (`exec`) | The fast path and the slow path above. |
 | JIT tier 1, x86-64 and arm64 | The fast path in machine code: a compare of the epoch, a compare and a subtraction of the limit, a compare of the trip point, and a jump to the end of the run. The slow path is the code of the first check, with its helper and its cold block. |
-| AOT target | The same code as tier 1. `tools/aot-check.tcl` compares the bytes. |
+| AOT target | The same code as tier 1. `tools/jit/aot-check.tcl` compares the bytes. |
 | JIT tier 2 | Splits it back: `guard_n` is its first check, and the next checks of the run stay. Tier 2 counts each check, as before. |
 | wasm compiler (`src/wasm_aot/`) | Splits it back, as tier 2 does. |
 | Verifier | Accepts `guard_n` with `b` at least 2, a run of `b` checks in the code, and a cold block for `x` 1. |
@@ -94,9 +94,9 @@ The interpreter gains on each program. The gain is largest on `sum` and `nested`
 
 - `zig build test`: pass. New tests compare each compute limit of `guard_n` with the single checks, check a guard in a run, and check a rename by a limit command of a child interp between two checks.
 - Each compute limit from 0 to the total of each script of `tests/jit/sweep/`, and with no limit for `tests/jit/`: 870 runs, the same output, error, compute count, and memory count as the base, with the interpreter and with the JIT.
-- `tools/suite.sh -a` with the suite runner: 38,925 passes, the same as with `-j`. `tools/suite-check.tcl` finds no file with fewer passes than `docs/dev/suite-counts.tsv` (38,814).
-- `tools/jit-diff.tcl` (ReleaseSafe): 0 scripts differ.
-- `tools/aot-check.tcl`: 86 scripts, 1,208 functions, 0 failures.
-- `tools/jit-perf.tcl --check off`: each program ok.
+- `tools/suite.sh -a` with the suite runner: 38,925 passes, the same as with `-j`. `tools/suite/suite-check.tcl` finds no file with fewer passes than `docs/dev/suite-counts.tsv` (38,814).
+- `tools/jit/jit-diff.tcl` (ReleaseSafe): 0 scripts differ.
+- `tools/jit/aot-check.tcl`: 86 scripts, 1,208 functions, 0 failures.
+- `tools/bench/jit-perf.tcl --check off`: each program ok.
 - `zig build wasm` and `node tests/web/wasm-web.mjs`: ok.
 - `docs/debug/slow.md` shows the new disassembly, and `tests/debug-examples.tcl` passes.

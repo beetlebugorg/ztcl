@@ -19,7 +19,7 @@ PSK resumption with `psk_dhe_ke`, sealed tickets with a key that rotates, the an
 
 ```sh
 CAP zig build tls-vectors
-CAP tools/tls-interop.tcl --quick resume
+CAP tools/test/tls-interop.tcl --quick resume
 ```
 
 Gates:

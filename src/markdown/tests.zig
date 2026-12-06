@@ -1,5 +1,5 @@
 //! Our own examples of the Markdown reader. They run offline in `zig
-//! build test`; the spec examples run with tools/markdown-spec.tcl. Each
+//! build test`; the spec examples run with tools/test/markdown-spec.tcl. Each
 //! case gives the Markdown, the options, and the HTML that it must give.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause

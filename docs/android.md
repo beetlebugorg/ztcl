@@ -57,12 +57,12 @@ zig build suite-runner -Doptimize=ReleaseSafe -Dtarget=x86_64-linux-android --pr
 adb shell mkdir -p /data/local/tmp/s/tools /data/local/tmp/s/zig-out/bin /data/local/tmp/s/tcl/library
 adb push .tcl-src/core-8-6-16/tests /data/local/tmp/s/tcl/
 adb push .tcl-src/core-8-6-16/library/encoding /data/local/tmp/s/tcl/library/
-adb push dev tools/dev.tcl tools/dev tools/tcltest.tcl tools/tcltest-end.tcl /data/local/tmp/s/tools/
+adb push dev tools/dev.tcl tools/dev tools/suite/tcltest.tcl tools/suite/tcltest-end.tcl /data/local/tmp/s/tools/
 adb push out/x86_64/bin/ztcl-suite /data/local/tmp/s/zig-out/bin/
 adb shell 'cd /data/local/tmp/s && ln -sf ztcl-suite zig-out/bin/tclsh && TMPDIR=/data/local/tmp zig-out/bin/tclsh tools/dev.tcl suite run -runner zig-out/bin/ztcl-suite -tests tcl/tests'
 ```
 
-`tools/fetch-tcl.tcl` downloads the Tcl sources into `.tcl-src/`. Android has `timeout` and `mktemp` in toybox, so `./dev suite run` runs there.
+`tools/fetch/fetch-tcl.tcl` downloads the Tcl sources into `.tcl-src/`. Android has `timeout` and `mktemp` in toybox, so `./dev suite run` runs there.
 
 ## Pages of 16 KiB on x86-64
 

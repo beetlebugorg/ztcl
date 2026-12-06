@@ -15,9 +15,9 @@
 # feature, message, untriaged), or one of the buckets that do not apply
 # (internals, tcl, platform, design). A test that did not run because its
 # file stopped early has no line in suite-tests.tsv. Its count is the test
-# count of tools/suite-scope.tsv minus the lines of the file, and the first
-# rule of kind `unreached` or `*` in tools/suite-buckets.tsv, with no
-# regular expression, gives its bucket. tools/suite-areas.tsv gives the
+# count of tools/suite/suite-scope.tsv minus the lines of the file, and the first
+# rule of kind `unreached` or `*` in tools/suite/suite-buckets.tsv, with no
+# regular expression, gives its bucket. tools/suite/suite-areas.tsv gives the
 # area of each file.
 
 namespace eval dev::pages {
@@ -27,7 +27,7 @@ namespace eval dev::pages {
         bug "Bug" open "A bug in ztcl."
         feature "Missing feature" open "ztcl does not have the command or the option yet."
         message "Message differs" open "The error message or the `-errorcode` differs from Tcl."
-        untriaged "Not triaged" open "No rule of `tools/suite-buckets.tsv` matches the test yet."
+        untriaged "Not triaged" open "No rule of `tools/suite/suite-buckets.tsv` matches the test yet."
         internals "Tcl internals" na "The test needs a C test command or the memory debugger of the Tcl test binary."
         tcl "Skipped by tclsh too" na "tclsh 8.6.16 on Linux skips the test too, for example `knownBug` and `emptyTest`."
         platform "Other platform" na "The test is for Windows or macOS, or needs a property of the host."
@@ -95,14 +95,14 @@ proc dev::pages::json {v {depth 0}} {
 # Counts the tests of each file by result: file -> result -> count.
 proc dev::pages::countResults {} {
     variable results
-    set rules [lmap c [rows [dev::path tools suite-buckets.tsv]] {
+    set rules [lmap c [rows [dev::path tools suite suite-buckets.tsv]] {
         if {[llength $c] != 5} continue
         set c
     }]
     set zero [dict create]
     foreach {k l g m} $results {dict set zero $k 0}
     set scope [dict create]
-    foreach c [rows [dev::path tools suite-scope.tsv]] {dict set scope [lindex $c 0] [int [lindex $c 2]]}
+    foreach c [rows [dev::path tools suite suite-scope.tsv]] {dict set scope [lindex $c 0] [int [lindex $c 2]]}
     set per [dict create]
     dict for {f n} $scope {dict set per $f $zero}
     foreach c [rows [dev::path docs dev suite-tests.tsv]] {
@@ -135,10 +135,10 @@ proc dev::pages::compatMd {} {
     variable results
     variable issues
     set area [dict create]
-    foreach c [rows [dev::path tools suite-areas.tsv]] {dict set area [lindex $c 0] [lindex $c 1]}
+    foreach c [rows [dev::path tools suite suite-areas.tsv]] {dict set area [lindex $c 0] [lindex $c 1]}
     set per [countResults]
     set missing [lsort [lmap f [dict keys $per] {if {[dict exists $area $f]} continue; set f}]]
-    if {[llength $missing]} {dev::fail "tools/suite-areas.tsv has no area for [join $missing {, }]"}
+    if {[llength $missing]} {dev::fail "tools/suite/suite-areas.tsv has no area for [join $missing {, }]"}
     set open {bug feature message untriaged}
     set na {internals tcl platform design}
     set label [dict create]
@@ -223,7 +223,7 @@ proc dev::pages::compatMd {} {
     set heads [join [lmap k $used {dict get $label $k}] " | "]
     set dashes [string repeat "--:|" [llength $used]]
     lappend out "" "## Open tests by area" ""
-    lappend out "Each test file has one area in `tools/suite-areas.tsv`. The table has the areas with the most open tests first." ""
+    lappend out "Each test file has one area in `tools/suite/suite-areas.tsv`. The table has the areas with the most open tests first." ""
     lappend out "| Area | Files | Apply | Pass | $heads | Pass % |" "|---|--:|--:|--:|${dashes}--:|"
     foreach r $areaRows {
         set n [lindex $r 0]

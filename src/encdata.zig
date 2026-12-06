@@ -1,6 +1,6 @@
 //! The encoding tables of Tcl in the build: the `.enc` files of
 //! `library/encoding` of Tcl 9.1.0 (tag `core-9-1-0`), packed in
-//! `encdata/encodings.bin` by `tools/encpack.zig` in the format of
+//! `encdata/encodings.bin` by `tools/gen/encpack.zig` in the format of
 //! `tzdata.zig` (a name and its bytes, one deflate stream). The name of
 //! an encoding is the name of its file with no `.enc`.
 //!

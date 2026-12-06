@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # ./dev suite table: writes docs/dev/compatibility.md, one row for each test
-# file of tools/suite-scope.tsv, from two logs of `./dev suite run -all -out`.
+# file of tools/suite/suite-scope.tsv, from two logs of `./dev suite run -all -out`.
 #
 # The full log is a run with zig-out/bin/ztcl-suite, which has the test
-# commands of tools/suite_cmds.zig. The plain log is a run with the default
+# commands of tools/build/suite_cmds.zig. The plain log is a run with the default
 # runner. The column "Stand-in" is the difference in passes.
 #
-# tools/suite-scope.tsv has the scope, the reason, and the test count of
+# tools/suite/suite-scope.tsv has the scope, the reason, and the test count of
 # each file. The total of a file is the larger of that count and the tests
 # that ran. A test that did not pass or fail is blocked: a false constraint
 # stopped it, or the file stopped before it.
@@ -32,9 +32,9 @@ This page lists each of the 152 test files of Tcl 8.6.16. `./dev suite table` ma
 
 ## How to read the counts
 
-- **Total** is the number of tests in the file. `tools/suite-count.tcl` counts the `test` calls in a safe tclsh, and a text search counts the test lines. The table uses the larger count, or the count of tests that ran if that is larger.
-- **Pass** and **Fail** are results of ztcl with the stand-in `tools/tcltest.tcl`, on the suite runner.
-- **Stand-in** is the part of Pass that needs a test command of `tools/suite_cmds.zig`. These commands call real ztcl code. They are only in the suite runner, and the library and the default runner do not have them.
+- **Total** is the number of tests in the file. `tools/suite/suite-count.tcl` counts the `test` calls in a safe tclsh, and a text search counts the test lines. The table uses the larger count, or the count of tests that ran if that is larger.
+- **Pass** and **Fail** are results of ztcl with the stand-in `tools/suite/tcltest.tcl`, on the suite runner.
+- **Stand-in** is the part of Pass that needs a test command of `tools/build/suite_cmds.zig`. These commands call real ztcl code. They are only in the suite runner, and the library and the default runner do not have them.
 - **Blocked** is Total minus Pass minus Fail. A blocked test did not run, so it is not a pass. A false constraint blocked it, or the file stopped before it (`unreached`).
 - **Blocked by** gives the largest constraints and their counts. Tcl also skips some of these, for example `knownBug` and `emptyTest`.
 
@@ -56,7 +56,7 @@ proc dev::pages::table {full plain} {
     variable scopeNames
     variable tableHead
     set scope [dict create]
-    foreach c [rows [dev::path tools suite-scope.tsv]] {
+    foreach c [rows [dev::path tools suite suite-scope.tsv]] {
         lassign $c name sc count why
         dict set scope $name [list $sc [int $count] $why]
     }

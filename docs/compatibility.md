@@ -29,7 +29,7 @@ A test is open when it applies and does not pass. Each open test is a bug, a mis
 
 ## Open tests by area
 
-Each test file has one area in `tools/suite-areas.tsv`. The table has the areas with the most open tests first.
+Each test file has one area in `tools/suite/suite-areas.tsv`. The table has the areas with the most open tests first.
 
 | Area | Files | Apply | Pass | Bug | Missing feature | Message differs | Pass % |
 |---|--:|--:|--:|--:|--:|--:|--:|

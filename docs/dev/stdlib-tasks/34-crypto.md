@@ -19,7 +19,7 @@ Platform: shared.
 
 ```sh
 CAP zig build crypto-vectors
-CAP tools/tcllib-tests.tcl sha1 sha256 md5 crc32 uuid
+CAP tools/suite/tcllib-tests.tcl sha1 sha256 md5 crc32 uuid
 CAP zig-out/bin/ztcl tests/stdlib/crypto.test
 ```
 

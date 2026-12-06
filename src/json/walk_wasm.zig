@@ -8,7 +8,7 @@
 //! `align` on a function of a wasm target. `walk_wasm.zig` is this file
 //! without the `align(hot_align)` of each function, and the wasm builds
 //! use it. Edit this file only, then make the copy again with
-//! `tools/json-walk-wasm.tcl`. A unit test checks that the two files
+//! `tools/gen/json-walk-wasm.tcl`. A unit test checks that the two files
 //! agree.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause

@@ -19,7 +19,7 @@ A cell can own a list, and a write of one item to an owned list is in place. Tod
 - After `lset` copies the buffer of a list in a plain cell (`.val` or `.owned`, no trace, no link to an element), the new buffer has one holder: the cell. The cell gets the form `.owned`.
 - The next `lset` on an `.owned` cell writes the item in place. It makes no copy.
 - The result of `lset` is the new list value, and the caller can keep it. So the general command `lset` ends the ownership after its write: it gives the cell the form `.val` again before it returns the value. Only a form with a dropped result keeps the ownership. That form is the bytecode instruction `lset_drop` of task 08.
-- In this task, add the ownership code and a test command `testlsetdrop name index value` in `tools/suite_cmds.zig` that runs the dropped form. The unit tests use the same function directly.
+- In this task, add the ownership code and a test command `testlsetdrop name index value` in `tools/build/suite_cmds.zig` that runs the dropped form. The unit tests use the same function directly.
 - Each read through `settle` ends the ownership, as for a dict. `lappend` on an owned list keeps the ownership when it writes in place.
 - A nested index (`lset var 1 2 value`) and `end` forms copy as today.
 

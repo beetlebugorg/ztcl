@@ -1,6 +1,6 @@
 # The cloud table
 
-`tools/cloud-models.tcl` reads the published API models of one service of a
+`tools/gen/cloud-models.tcl` reads the published API models of one service of a
 provider and writes the table of that service in the format
 `ztcl-cloud-table 1`. For AWS the models are `service-2.json`,
 `paginators-1.json`, and `waiters-2.json` in the botocore format. The tool
@@ -8,7 +8,7 @@ is a build tool: it uses only the standard library of Python and runs
 offline on the files that the caller gives.
 
 ```
-zig-out/bin/ztcl --allow file,channels --tclsh tools/cloud-models.tcl FOLDER SERVICE > OUT.tbl
+zig-out/bin/ztcl --allow file,channels --tclsh tools/gen/cloud-models.tcl FOLDER SERVICE > OUT.tbl
 ```
 
 `FOLDER` has `service-2.json` and, when the service has them,

@@ -35,7 +35,7 @@ comptime {
 pub const version: []const u8 = if (@hasDecl(@import("build_options"), "version")) @import("build_options").version else "unknown";
 pub const interp = @import("interp.zig");
 /// The host of the Tcl unit tests of `tests/unit/` (test builds only:
-/// only `tools/tcl_tests.zig` and the unit tests use it).
+/// only `tools/build/tcl_tests.zig` and the unit tests use it).
 pub const testhost = @import("testhost.zig");
 pub const expr = @import("expr.zig");
 pub const noise = @import("noise.zig");
@@ -66,8 +66,8 @@ pub const vt = @import("vt.zig");
 /// Grapheme clusters, words, sentences, and display width (UAX #29,
 /// UAX #11). `ztk` uses it for the cursor, selection, and wrap.
 pub const text = @import("text/seg.zig");
-/// The Markdown reader (src/markdown/), for tools/markdown-spec.zig and
-/// tools/markdown-fuzz.zig.
+/// The Markdown reader (src/markdown/), for tools/test/markdown-spec.zig and
+/// tools/fuzz/markdown-fuzz.zig.
 pub const markdown = @import("markdown/markdown.zig");
 pub const notify = @import("notify.zig");
 pub const watch = @import("watch.zig");

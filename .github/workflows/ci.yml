@@ -270,12 +270,12 @@ jobs:
           version: ${{ env.ZIG_VERSION }}
           use-cache: false
       - name: Test the tool
-        run: zig test tools/modmap.zig
+        run: zig test tools/build/modmap.zig
       - name: Write the report
         run: |
           mkdir -p modmap
-          zig run tools/modmap.zig -- --dot modmap/modmap.dot --area-dot modmap/areas.dot > modmap/modmap.md
-          zig run tools/modmap.zig -- --only summary,areas,cycles >> "$GITHUB_STEP_SUMMARY"
+          zig run tools/build/modmap.zig -- --dot modmap/modmap.dot --area-dot modmap/areas.dot > modmap/modmap.md
+          zig run tools/build/modmap.zig -- --only summary,areas,cycles >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: modmap
@@ -398,19 +398,19 @@ jobs:
         if: needs.plan.outputs.test == 'true'
         run: |
           ulimit -v 6000000
-          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/aot-check.tcl
+          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/aot-check.tcl
       # `ztcl build --aot` with the ELF form of the code region on x86-64
       # Linux (docs/dev/aot-tasks/, task 06). The runtime is a Debug build:
       # the x86 backend of Zig builds it, and that backend needs the
       # assembly file of the region. A Debug runner fails depth.tcl and
-      # direct_call.tcl in tools/jit-diff.tcl too, so the step leaves them
+      # direct_call.tcl in tools/jit/jit-diff.tcl too, so the step leaves them
       # out.
       - name: Build programs with AOT code
         if: needs.plan.outputs.test == 'true'
         run: |
           ulimit -v 6000000
           zig build -Daot-region --prefix zig-out-aot
-          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/aot-build.tcl zig-out-aot/bin/ztcl $(ls tests/jit/*.tcl | grep -v -e /depth.tcl -e /direct_call.tcl)
+          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/aot-build.tcl zig-out-aot/bin/ztcl $(ls tests/jit/*.tcl | grep -v -e /depth.tcl -e /direct_call.tcl)
       # The runner with the name tclsh, tclsh9.1, or tclsh8.6 acts as tclsh.
       # puts stderr goes to file descriptor 2 (ztcl#1224).
       - name: Check the names of tclsh and the standard error of the runner
@@ -431,7 +431,7 @@ jobs:
       # other checks of the pages run in the job docs.
       - name: Check the capability question on a PTY
         if: needs.plan.outputs.test == 'true'
-        run: zig-out/bin/ztcl --allow exec,channels,file,clock,env,event --tclsh tools/allow-tui.tcl "$PWD/zig-out/bin/ztcl"
+        run: zig-out/bin/ztcl --allow exec,channels,file,clock,env,event --tclsh tools/test/allow-tui.tcl "$PWD/zig-out/bin/ztcl"
       - name: Check the PDF output of ztcl::pdf and the book
         if: needs.plan.outputs.test == 'true'
         run: ./dev check run -strict typeset
@@ -442,7 +442,7 @@ jobs:
         if: needs.plan.outputs.test == 'true' || needs.plan.outputs.markdown == 'true'
         run: |
           zig build install
-          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/markdown-spec.tcl
+          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/test/markdown-spec.tcl
           [ "${{ needs.plan.outputs.full }}" != true ] || zig build markdown-fuzz -- --count 50000
       - name: The commands of a project
         if: needs.plan.outputs.test == 'true'
@@ -477,12 +477,12 @@ jobs:
         if: needs.plan.outputs.tls == 'true'
         run: |
           ulimit -v 6000000
-          zig build tls-wycheproof -Doptimize=ReleaseSafe -- "$(zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch-wycheproof.tcl)"
+          zig build tls-wycheproof -Doptimize=ReleaseSafe -- "$(zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch/fetch-wycheproof.tcl)"
       - name: Run the x509-limbo cases and the fuzzer of the chain checks
         if: needs.plan.outputs.tls == 'true'
         run: |
           ulimit -v 6000000
-          zig build tls-x509-test -Doptimize=ReleaseSafe -- "$(zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch-x509-limbo.tcl)"
+          zig build tls-x509-test -Doptimize=ReleaseSafe -- "$(zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch/fetch-x509-limbo.tcl)"
           [ "${{ needs.plan.outputs.full }}" != true ] || zig build x509-fuzz -- --seconds 60
       - name: Fuzz the virtio devices as a hostile guest
         if: needs.plan.outputs.full == 'true' && (needs.plan.outputs.fuzz_virtio == 'true')
@@ -504,7 +504,7 @@ jobs:
         if: needs.plan.outputs.tls == 'true'
         run: |
           ulimit -v 6000000
-          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/tls-interop.tcl --quick client
+          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/test/tls-interop.tcl --quick client
 
   # The SQLite package fetched as on a clean machine: its hash in
   # build.zig.zon, and the smoke test of the module (ztcl#1247). The
@@ -526,12 +526,12 @@ jobs:
           configs: ${{ needs.plan.outputs.cfg_sqlite }}
       - run: zig build install
       - name: Build SQLite with a new package cache
-        run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/sqlite-fresh.tcl
+        run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/test/sqlite-fresh.tcl
 
   # The examples of the module pages, the Learn course, and the command
   # reference: about 10,000 runs of the runner, each in its own process.
   # Two jobs run four parts each at the same time (`--shard I/8` of
-  # tools/doc-examples.tcl), so the 8 parts run each example once.
+  # tools/docs/doc-examples.tcl), so the 8 parts run each example once.
       - uses: ./.github/actions/compile-report
         if: ${{ !cancelled() }}
 
@@ -559,7 +559,7 @@ jobs:
           pids=""
           for k in 0 1 2 3; do
             i=$((PART + 2 * k))
-            zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/doc-examples.tcl zig-out/bin/ztcl --shard "$i/8" --reference docs/modules/vt.md docs/modules/watch.md docs/modules/device.md docs/modules/location.md docs/modules/motion.md docs/i18n.md docs/debug/slow.md docs/learn/*.md > "doc-$i.log" 2>&1 &
+            zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/doc-examples.tcl zig-out/bin/ztcl --shard "$i/8" --reference docs/modules/vt.md docs/modules/watch.md docs/modules/device.md docs/modules/location.md docs/modules/motion.md docs/i18n.md docs/debug/slow.md docs/learn/*.md > "doc-$i.log" 2>&1 &
             pids="$pids $!"
           done
           fail=0
@@ -588,17 +588,17 @@ jobs:
       # The examples themselves run in the job doc-examples.
       - name: Check the reference and the pages of the commands
         run: |
-          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/ref-coverage.tcl zig-out/bin/ztcl
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/ref-coverage.tcl zig-out/bin/ztcl
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl lint
           zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/refdoc.tcl selftest
-          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/reference.tcl shell-table | diff - src/shell/reference.txt
-          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/cli-doc.tcl zig-out/bin/ztcl | diff - docs/cli.md
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/reference.tcl shell-table | diff - src/shell/reference.txt
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/cli-doc.tcl zig-out/bin/ztcl | diff - docs/cli.md
           # The pictures of docs/observe.md come from the panel of ztcl top.
           rm -rf obs-shots && zig-out/bin/ztcl top --shots obs-shots && diff -r obs-shots docs/images/observe
           # The panel on a PTY, read through ztcl::vt.
-          zig-out/bin/ztcl --allow file,channels,exec,event,clock --tclsh tools/observe-tui.tcl "$PWD/zig-out/bin/ztcl"
-          zig-out/bin/ztcl --allow file,channels --tclsh tools/wit-doc.tcl --check
-          zig-out/bin/ztcl --allow file,channels --tclsh tools/doc-coverage.tcl
+          zig-out/bin/ztcl --allow file,channels,exec,event,clock --tclsh tools/test/observe-tui.tcl "$PWD/zig-out/bin/ztcl"
+          zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/wit-doc.tcl --check
+          zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/doc-coverage.tcl
 
   # The website: a pull request that changes the pages or the code of the
   # WebAssembly libraries builds the site, so a broken page shows before
@@ -620,11 +620,11 @@ jobs:
       - run: zig build install wasm wasm-threads wasm-shell wasm-host
       # The forms of command text: docs/dev/reference.md#commands-in-the-docs.
       - run: zig-out/bin/ztcl --allow file,channels --tclsh tools/doc-style.tcl
-      # The site, with Flight Manual at the commit of tools/site.tcl.
-      - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/site.tcl site
+      # The site, with Flight Manual at the commit of tools/docs/site.tcl.
+      - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl site
       # Each live example of the site runs in Chrome, and the files of
       # the examples of ztcl::typeset and ztcl::pdf show in the page.
-      - run: zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs-live.tcl site /usr/bin/google-chrome
+      - run: zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs/docs-live.tcl site /usr/bin/google-chrome
       # The contrast, the names of the controls, the language, and the
       # alt texts of each page, in the light and the dark theme.
       - run: zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/site-a11y.tcl site /usr/bin/google-chrome
@@ -845,7 +845,7 @@ jobs:
 
   # The JIT on arm64 macOS: the suite with the JIT at threshold 0 and with
   # tier 2 must give the counts of each file without the JIT, and
-  # tools/jit-diff.tcl -t must find no difference. socket.test is left out
+  # tools/jit/jit-diff.tcl -t must find no difference. socket.test is left out
   # of the compare: its counts move between runs of one mode, from the
   # timing of its sockets. The counts of io.test and chanio.test move by
   # one or two in the same way (issue 73), so their pass counts must stay
@@ -884,9 +884,9 @@ jobs:
             done
           done
       - name: Differential test of the JIT
-        run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit-diff.tcl -t
+        run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/jit-diff.tcl -t
       - name: Check the AOT code of tier 1
-        run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/aot-check.tcl
+        run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/aot-check.tcl
       # Each program also runs at 4 random memory limits.
       - name: Fuzzer of the JIT
         if: needs.plan.outputs.full == 'true'
@@ -937,9 +937,9 @@ jobs:
           zig build -Doptimize=ReleaseSafe
           zig build -Doptimize=ReleaseSafe suite-runner
           ulimit -v 6000000
-          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit-diff.tcl
-          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit-diff.tcl -t
-          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/aot-check.tcl
+          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/jit-diff.tcl
+          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/jit-diff.tcl -t
+          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/aot-check.tcl
       # Each program also runs at 4 random memory limits. A scheduled run
       # fuzzes for longer.
       - name: Fuzzer of the JIT
@@ -1059,7 +1059,7 @@ jobs:
       - run: node tests/web/web-groups.mjs zig-out/lib/ztcl-host.wasm
       # The demo pages of the Web APIs in Chromium, with fake devices.
       - run: zig build
-      - run: zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/web-demos.tcl /usr/bin/google-chrome
+      - run: zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs/web-demos.tcl /usr/bin/google-chrome
       # The threads in Node.js and in Chromium, with and without
       # cross-origin isolation. The browser test uses the Chrome of the
       # runner.
@@ -1094,7 +1094,7 @@ jobs:
           node tests/web/wasm-aot.mjs --quiet --sweep 4 tests/jit/*.tcl tests/mem/*.tcl bench/*.tcl
           node tests/web/wasm-aot.mjs --quiet --gc-stress 7 tests/jit/*.tcl tests/mem/*.tcl
           node tests/web/wasm-aot-suite.mjs
-          [ "${{ needs.plan.outputs.full }}" != true ] || zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/wasm-aot-fuzz.tcl -n 100 -k 2
+          [ "${{ needs.plan.outputs.full }}" != true ] || zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fuzz/wasm-aot-fuzz.tcl -n 100 -k 2
       - uses: ./.github/actions/compile-report
         if: ${{ !cancelled() }}
 
@@ -1112,14 +1112,14 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      # tools/point-wasm-diff.tcl runs `zig build` and `zig build point-rt`
+      # tools/jit/point-wasm-diff.tcl runs `zig build` and `zig build point-rt`
       # again. Both find their files in the cache of the build job.
       - run: zig build install point-rt wasm-simd
       # Point procs compiled to wasm (docs/dev/wasm-compile.md) against
       # Program.run and point.runSlow, and the random proc fuzzer.
       - name: Point procs compiled to wasm
         run: |
-          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/point-wasm-diff.tcl
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/jit/point-wasm-diff.tcl
           [ "${{ needs.plan.outputs.full }}" != true ] || zig build point-wasm-fuzz -- --count 300
           node tests/web/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
 
@@ -1145,7 +1145,7 @@ jobs:
       - run: zig build install point-rt wasm-simd
       - name: Point procs compiled to wasm
         run: |
-          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/point-wasm-diff.tcl
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/jit/point-wasm-diff.tcl
           [ "${{ needs.plan.outputs.full }}" != true ] || zig build point-wasm-fuzz -- --count 300
           node tests/web/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
       - uses: ./.github/actions/compile-report
@@ -1178,7 +1178,7 @@ jobs:
       # The tools run with tclsh, because this step has only the wasm module.
       - run: |
           command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
-          tclsh tools/wasi-smoke.tcl
+          tclsh tools/wasm/wasi-smoke.tcl
       - name: Install wasm-tools
         run: |
           name=wasm-tools-$WASM_TOOLS_VERSION-x86_64-linux
@@ -1201,14 +1201,14 @@ jobs:
           zig build wasi-bindings
           wasm-tools validate --features component-model,cm-async zig-out/bin/wasi-bindings.component.wasm
       # The command component of WASI 0.3.2 (docs/dev/wasi-tasks/06-native.md).
-      # The bundle tests of tools/wasi-component.tcl run `ztcl build` of
+      # The bundle tests of tools/wasm/wasi-component.tcl run `ztcl build` of
       # the native zig-out/bin/ztcl.
       - name: WASI 0.3 command component
         run: |
           zig build
           zig build wasi-component
           wasm-tools validate --features component-model,cm-async zig-out/bin/ztcl.component.wasm
-          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/wasi-component.tcl
+          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/wasm/wasi-component.tcl
 
   # A string, a list, a dict, and a byte array of many megabytes, each
   # built by small steps: a cost that grows with the square of the size
@@ -1304,7 +1304,7 @@ jobs:
         run: zig build cext-stubs && TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/engine-check.tcl
 
   # The scheduled run: all 152 files with the suite runner, without and
-  # with the JIT. tools/suite-check.tcl fails the job when the pass count
+  # with the JIT. tools/suite/suite-check.tcl fails the job when the pass count
   # of a file drops below docs/dev/suite-counts.tsv.
       - uses: ./.github/actions/compile-report
         if: ${{ !cancelled() }}
@@ -1325,7 +1325,7 @@ jobs:
           zig build -Doptimize=ReleaseSafe suite-runner
           r=$PWD/zig-out/bin/ztcl-suite
           command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
-          tclsh tools/fetch-tcl.tcl core-8-6-16 > /dev/null
+          tclsh tools/fetch/fetch-tcl.tcl core-8-6-16 > /dev/null
           # -p keeps the result of each test in the artifact, so a drop
           # of a count names its tests (ztcl#1177).
           ./dev suite run -all -runner "$r" -out files.tsv -records tests.tsv | tail -1 &
@@ -1333,7 +1333,7 @@ jobs:
           wait
           # The check is a Tcl script: it needs the runner.
           zig build
-          zig-out/bin/ztcl --allow file,channels --tclsh tools/suite-check.tcl files.tsv files-jit.tsv | tee -a "$GITHUB_STEP_SUMMARY"
+          zig-out/bin/ztcl --allow file,channels --tclsh tools/suite/suite-check.tcl files.tsv files-jit.tsv | tee -a "$GITHUB_STEP_SUMMARY"
           exit "${PIPESTATUS[0]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
@@ -1342,7 +1342,7 @@ jobs:
           path: "*.tsv"
 
   # The scheduled run of the 37 core files of Tcl 9.1.0 with --tcl 9.1,
-  # without and with the JIT. tools/suite-check.tcl fails the job when the
+  # without and with the JIT. tools/suite/suite-check.tcl fails the job when the
   # pass count of a file drops below docs/dev/suite-counts-9.tsv.
       - uses: ./.github/actions/compile-report
         if: ${{ !cancelled() }}
@@ -1366,11 +1366,11 @@ jobs:
           # runner, with the test commands, as the job suite-full.
           zig build -Doptimize=ReleaseSafe suite-runner
           r=$PWD/zig-out/bin/ztcl-suite
-          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch-tcl.tcl core-9-1-0 > /dev/null
+          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch/fetch-tcl.tcl core-9-1-0 > /dev/null
           ./dev suite run -runner "$r" -tag core-9-1-0 -out files-9.tsv | tail -1 &
           ./dev suite run -jit -runner "$r" -tag core-9-1-0 -out files-9-jit.tsv | tail -1 &
           wait
-          zig-out/bin/ztcl --allow file,channels --tclsh tools/suite-check.tcl files-9.tsv files-9-jit.tsv docs/dev/suite-counts-9.tsv | tee -a "$GITHUB_STEP_SUMMARY"
+          zig-out/bin/ztcl --allow file,channels --tclsh tools/suite/suite-check.tcl files-9.tsv files-9-jit.tsv docs/dev/suite-counts-9.tsv | tee -a "$GITHUB_STEP_SUMMARY"
           exit "${PIPESTATUS[0]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
@@ -1432,7 +1432,7 @@ jobs:
         run: ./dev check run -strict tclsh-names stderr
       # The SQLite package fetched as on a clean machine (ztcl#1247).
       - name: Build SQLite with a new package cache
-        run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/sqlite-fresh.tcl
+        run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/test/sqlite-fresh.tcl
 
   # ztcl build on macOS and Windows in a full run. On arm64 macOS the
   # kernel runs only a binary with a valid signature, so the run checks

@@ -8,7 +8,7 @@
 // zig-out/lib/point_rt.wasm and zig-out/lib/point_rt_scalar.wasm on
 // each record, runs zig-out/bin/point-rt-ref on the same records, and
 // compares the bits. The order of the outputs is the order of
-// tools/point-rt-ref.zig.
+// tools/jit/point-rt-ref.zig.
 //
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";

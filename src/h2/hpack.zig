@@ -18,7 +18,7 @@
 //! The Huffman decoder reads 12 bits at a time from a 64-bit window: a
 //! table of 4,096 entries gives up to 2 symbols for each lookup. A
 //! longer code uses the canonical form of the code (appendix B is
-//! canonical, and tools/hpack-tables.tcl checks it): for each length,
+//! canonical, and tools/gen/hpack-tables.tcl checks it): for each length,
 //! the first code and the place of its symbol in the list of symbols
 //! sorted by length.
 //!

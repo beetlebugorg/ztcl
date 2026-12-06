@@ -9,7 +9,7 @@ namespace eval dev::check {
 # Each registered command and each subcommand of an ensemble has an
 # entry in the command reference.
 check ref-coverage docs {
-    set out [ztcl tools/ref-coverage.tcl [runner]]
+    set out [ztcl tools/docs/ref-coverage.tcl [runner]]
     if {[regexp {(\d+) commands} $out - n]} {metric commands $n "" -better high}
 }
 
@@ -19,19 +19,19 @@ check doc-examples docs {
     set pages [concat {docs/modules/vt.md docs/modules/watch.md docs/modules/device.md
         docs/modules/location.md docs/modules/motion.md docs/i18n.md docs/debug/slow.md} \
         [lsort [glob docs/learn/*.md]]]
-    set out [ztcl tools/doc-examples.tcl [runner] --reference {*}$pages]
+    set out [ztcl tools/docs/doc-examples.tcl [runner] --reference {*}$pages]
     if {[regexp {(\d+) examples} $out - n]} {metric examples $n "" -better high}
 }
 
 # Each page of docs/ is in the list of the site, or says why not.
 check doc-coverage docs {
-    ztcl tools/doc-coverage.tcl [runner]
+    ztcl tools/docs/doc-coverage.tcl [runner]
 }
 
 # The table of the shell (src/shell/reference.txt) is the table that the
 # reference makes.
 check shell-table docs {
-    same src/shell/reference.txt [dict get [prog [runner] --allow file,channels,exec --tclsh tools/reference.tcl shell-table] out]\n
+    same src/shell/reference.txt [dict get [prog [runner] --allow file,channels,exec --tclsh tools/docs/reference.tcl shell-table] out]\n
 }
 
 # The lint of the command reference.
@@ -46,12 +46,12 @@ check refdoc-selftest docs {
 
 # docs/cli.md is the page that the help texts of the runner make.
 check cli-doc docs {
-    same docs/cli.md [dict get [prog [runner] --allow file,channels,exec --tclsh tools/cli-doc.tcl [runner]] out]\n
+    same docs/cli.md [dict get [prog [runner] --allow file,channels,exec --tclsh tools/docs/cli-doc.tcl [runner]] out]\n
 }
 
 # The pages of the WIT interfaces are the pages that the WIT files make.
 check wit-doc docs {
-    sh [shellQuote [runner]] --allow file,channels --tclsh tools/wit-doc.tcl --check
+    sh [shellQuote [runner]] --allow file,channels --tclsh tools/docs/wit-doc.tcl --check
 }
 
 # The screens of `ztcl top` in docs/images/observe are the screens that
@@ -68,7 +68,7 @@ check top-shots docs {
 # terminal fits in 48 columns.
 check typeset docs {
     set z [file normalize [runner]]
-    ztcl tools/doc-examples.tcl $z docs/modules/typeset.md
+    ztcl tools/docs/doc-examples.tcl $z docs/modules/typeset.md
     set d [tmp pdf]
     foreach e {invoice report letter manual labels} {
         step "examples/pdf/$e.tcl"
@@ -77,7 +77,7 @@ check typeset docs {
     sh [shellQuote $z] --allow channels,file --tclsh examples/typeset/compare.tcl $d/compare.pdf
     step "the book"
     sh [shellQuote $z] --allow channels,file,exec --exec-allow sh --tclsh book/build.tcl [shellQuote $z] $d/book.pdf
-    sh -cases [shellQuote $z] --allow file,channels,exec --tclsh tools/pdf-check.tcl {*}[lsort [glob $d/*.pdf]]
+    sh -cases [shellQuote $z] --allow file,channels,exec --tclsh tools/docs/pdf-check.tcl {*}[lsort [glob $d/*.pdf]]
     foreach f [lsort [glob $d/*.pdf]] {artifact $f [file tail $f]}
     metric book-size [expr {[file size $d/book.pdf] / 1024}] KiB
     set wide 0
@@ -104,14 +104,14 @@ check doc-style site {
     if {[regexp {(\d+) pages} $out - n]} {metric pages $n}
 }
 
-# The site builds with Flight Manual (tools/site.tcl), no page shows a
+# The site builds with Flight Manual (tools/docs/site.tcl), no page shows a
 # comment of the Markdown as text, and each page has its theme, its
 # contrast, and its fonts.
 check site site -needs markdown {
     set site [file join [env DEV_RUN] site]
     file delete -force $site
     step "build the site"
-    sh [shellQuote [runner]] --allow file,channels,exec --tclsh tools/site.tcl [shellQuote $site]
+    sh [shellQuote [runner]] --allow file,channels,exec --tclsh tools/docs/site.tcl [shellQuote $site]
     set pages [llength [split [string trim [sh "find [shellQuote $site] -name index.html"]] \n]]
     metric pages $pages "" -better high
     step "check the pages"
@@ -122,7 +122,7 @@ check site site -needs markdown {
 # page.
 check docs-live site -uses site -needs chrome {
     set shots [tmp shots]
-    sh -cases DEV_SHOTS=$shots [shellQuote [runner]] --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs-live.tcl [shellQuote [file join [env DEV_RUN] site]] [shellQuote [chrome]]
+    sh -cases DEV_SHOTS=$shots [shellQuote [runner]] --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs/docs-live.tcl [shellQuote [file join [env DEV_RUN] site]] [shellQuote [chrome]]
 }
 
 }

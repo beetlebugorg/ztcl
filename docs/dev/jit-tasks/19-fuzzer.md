@@ -6,7 +6,7 @@ A tool that makes random Tcl programs and compares the interpreter with each JIT
 
 ## Files
 
-- `tools/jit-fuzz.zig` (new), `build.zig` (the step `jit-fuzz`), `tests/jit/found/` (new: each program that found a bug).
+- `tools/fuzz/jit-fuzz.zig` (new), `build.zig` (the step `jit-fuzz`), `tests/jit/found/` (new: each program that found a bug).
 
 ## The generator
 

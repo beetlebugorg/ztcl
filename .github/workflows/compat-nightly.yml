@@ -3,7 +3,7 @@ name: Nightly compat
 # Runs the Tcl suites of the newest release of each line, 8.6, 9.0, and
 # 9.1, each night: each .test file of the release, with the suite
 # runner, with the JIT at its default and with `-j` (each proc compiled
-# before its first run). tools/compat-nightly.tcl writes the counts of
+# before its first run). tools/suite/compat-nightly.tcl writes the counts of
 # each file in one TSV file, an artifact and a file of the branch
 # bench-data as compat/YYYY-MM-DD.tsv, so each count has a trend.
 #
@@ -84,13 +84,13 @@ jobs:
             wait
             specs="$specs $tag:interp:files-$tag-interp.tsv $tag:jit:files-$tag-jit.tsv"
           done < tags.txt
-          tclsh8.6 tools/compat-nightly.tcl collect --out compat.tsv $specs | tee -a "$GITHUB_STEP_SUMMARY"
+          tclsh8.6 tools/suite/compat-nightly.tcl collect --out compat.tsv $specs | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: compat-nightly
           path: "*.tsv"
       - name: Add the night to the branch bench-data
-        run: tclsh8.6 tools/data-branch.tcl compat compat.tsv "Nightly compat"
+        run: tclsh8.6 tools/bench/data-branch.tcl compat compat.tsv "Nightly compat"
 
   report:
     name: The issue
@@ -113,7 +113,7 @@ jobs:
           git fetch -q origin bench-data
           git worktree add -q data FETCH_HEAD
           title="Nightly compat: fewer tests pass"
-          count=$(tclsh8.6 tools/compat-nightly.tcl compare --dir data/compat --out body.md)
+          count=$(tclsh8.6 tools/suite/compat-nightly.tcl compare --dir data/compat --out body.md)
           issue=$(gh issue list -R "$REPO" --state open --search "in:title \"$title\"" --json number,title \
             --jq "[.[] | select(.title == \"$title\")][0].number // empty")
           if [ "$count" -gt 0 ]; then

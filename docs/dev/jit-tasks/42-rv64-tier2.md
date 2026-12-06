@@ -11,5 +11,5 @@ Tier 2 on RV64: the lowering of `src/jit/tier2_lower.zig` to RV64 in `src/jit/ti
 
 ## Acceptance
 
-- `tools/jit-diff.tcl -t` under qemu: 0 differ.
+- `tools/jit/jit-diff.tcl -t` under qemu: 0 differ.
 - `tools/suite.sh -J -t core-8-6-16` under qemu: the total equals the total without the JIT.

@@ -1,5 +1,5 @@
 //! The built-in ensembles of Tcl 8.6 and 9.1 (ztcl#1492), from
-//! `tools/ensembles.tcl` run with tclsh 8.6.16 and 9.1.0. Do not edit:
+//! `tools/gen/ensembles.tcl` run with tclsh 8.6.16 and 9.1.0. Do not edit:
 //! run the tool again. `builtinens.zig` has the algorithm.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause

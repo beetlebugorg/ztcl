@@ -165,7 +165,7 @@ async function start(fig) {
   };
   box.querySelector(".zhelper-poster")?.remove();
   app = await mount(box, { script: PRELUDE + code, size: "fill", log });
-  // tools/site-helper.tcl drives the app through this property.
+  // tools/docs/site-helper.tcl drives the app through this property.
   fig.ztkApp = app;
   fig.classList.add("zhelper-live");
 }

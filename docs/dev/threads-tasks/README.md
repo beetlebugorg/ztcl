@@ -47,7 +47,7 @@ The user decides the three points of "Decisions for the user" in the design befo
    CAP zig build wasm && zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-smoke.tcl
    CAP tools/suite.sh -a
    CAP tools/suite.sh -a -j
-   CAP tools/jit-diff.tcl
+   CAP tools/jit/jit-diff.tcl
    ```
 
    The pass count of each suite file must not drop. `thread.test` gains.

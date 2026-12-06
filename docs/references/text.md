@@ -14,7 +14,7 @@ The segmenters and the width of `src/text/` are new code, written from the Unico
 
 https://www.unicode.org/Public/18.0.0/ucd/. **License:** the Unicode License V3, [licenses/unicode-license.txt](../../licenses/unicode-license.txt).
 
-- `tools/text-gen.tcl` reads `auxiliary/GraphemeBreakProperty.txt`, `auxiliary/WordBreakProperty.txt`, `auxiliary/SentenceBreakProperty.txt`, `DerivedCoreProperties.txt` (Indic_Conjunct_Break and Default_Ignorable_Code_Point), `emoji/emoji-data.txt`, `EastAsianWidth.txt`, and `extracted/DerivedGeneralCategory.txt`, and writes `src/text/tables.zig`.
+- `tools/gen/text-gen.tcl` reads `auxiliary/GraphemeBreakProperty.txt`, `auxiliary/WordBreakProperty.txt`, `auxiliary/SentenceBreakProperty.txt`, `DerivedCoreProperties.txt` (Indic_Conjunct_Break and Default_Ignorable_Code_Point), `emoji/emoji-data.txt`, `EastAsianWidth.txt`, and `extracted/DerivedGeneralCategory.txt`, and writes `src/text/tables.zig`.
 - `src/testdata/unicode/` has copies of `auxiliary/GraphemeBreakTest.txt`, `auxiliary/WordBreakTest.txt`, and `auxiliary/SentenceBreakTest.txt`. `zig build test` runs each line of the three files.
 
 ## ICU

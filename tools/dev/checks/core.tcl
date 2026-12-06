@@ -52,7 +52,7 @@ check unit-tclsh core {
         case "tclsh 8.6" skip
         return
     }
-    sh tclsh8.6 tools/unit-tclsh.tcl tests/unit
+    sh tclsh8.6 tools/suite/unit-tclsh.tcl tests/unit
     case "tclsh 8.6" ok
 }
 
@@ -69,8 +69,8 @@ check unit-nojit core {
 # The module map of src/: its tests, and the counts of imports and of
 # cycles. The map is an artifact.
 check modmap core {
-    zig test tools/modmap.zig
-    set out [zig run tools/modmap.zig -- --only summary,areas,cycles]
+    zig test tools/build/modmap.zig
+    set out [zig run tools/build/modmap.zig -- --only summary,areas,cycles]
     set md [file join [tmp map] modmap.md]
     dev::write $md $out
     artifact $md "the module map"
@@ -162,13 +162,13 @@ foreach {name tool allow} {
 } {
     check $name core -about "The $name tool drives the program on a pseudo-terminal and checks the screens." [string map [list @TOOL@ $tool @ALLOW@ $allow] {
         set z [file normalize [runner]]
-        sh -cases [shellQuote $z] --allow @ALLOW@ --tclsh tools/@TOOL@ [shellQuote $z]
+        sh -cases [shellQuote $z] --allow @ALLOW@ --tclsh tools/test/@TOOL@ [shellQuote $z]
     }]
 }
 
 # The Markdown parser passes the CommonMark spec, and its fuzzer runs.
 check markdown-spec markdown {
-    sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/markdown-spec.tcl
+    sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/test/markdown-spec.tcl
     zig build markdown-fuzz -- --count 50000
     metric fuzz-cases 50000 "" -better high
 }

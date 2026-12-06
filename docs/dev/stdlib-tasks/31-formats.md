@@ -19,7 +19,7 @@ Platform: shared.
 
 ```sh
 CAP zig-out/bin/ztcl tests/stdlib/formats.test
-CAP tools/tcllib-tests.tcl csv uri base64 base32 uuencode
+CAP tools/suite/tcllib-tests.tcl csv uri base64 base32 uuencode
 ```
 
 Gates:

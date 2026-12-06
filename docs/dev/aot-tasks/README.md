@@ -23,7 +23,7 @@ A read of `src/jit/` on main of 2026-11-26 gives these facts. Each task starts f
 | Task | Platform | Title | State |
 |---|---|---|---|
 | 05 | shared | The AOT target of the code generators: tier 1 code with no address of the build, the layout record, and a test that compares AOT code with JIT code on `tests/jit/` | done on the CPU of the host; the other CPU is in task 08 |
-| 06 | macos, linux | The code region and the table in the runtime, the check of the layout record at start, and `ztcl build --aot`, checked with `tools/aot-build.tcl` | done on arm64 macOS; on x86-64 Linux the ELF form links and CI runs `tools/aot-build.tcl`; arm64 Linux links, with no run yet |
+| 06 | macos, linux | The code region and the table in the runtime, the check of the layout record at start, and `ztcl build --aot`, checked with `tools/jit/aot-build.tcl` | done on arm64 macOS; on x86-64 Linux the ELF form links and CI runs `tools/jit/aot-build.tcl`; arm64 Linux links, with no run yet |
 | 07 | shared | Tier 2 at build time from a profile, with the guards and the exits of the JIT | open |
 | 08 | linux, macos, windows | arm64 Linux and macOS, then the Win64 calling convention for Windows x86-64, and the code generators in `ztcl.wasm` | open |
 
@@ -31,7 +31,7 @@ A read of `src/jit/` on main of 2026-11-26 gives these facts. Each task starts f
 
 - `src/jit/aot.zig` makes the tier 1 code of a `Code` into a buffer. `tier1.zig` has one step, `generate`, for the JIT and for the AOT target, so the two give the same bytes.
 - `layout.encode` and `layout.decode` give the layout record: the marker `ZTCLLAY`, a version byte, and each field of `Layout` in little endian.
-- `tools/aot-check.tcl` runs each script of `tests/jit/` with `--jit-aot-check`, tier 2 on and off, and compares the AOT code of each function with the code of the JIT. Then two runs of the script, each with the addresses of its own process, must give the same bytes for each function of tier 1 and tier 2. CI runs it on x86-64 Linux, arm64 Linux, and arm64 macOS.
+- `tools/jit/aot-check.tcl` runs each script of `tests/jit/` with `--jit-aot-check`, tier 2 on and off, and compares the AOT code of each function with the code of the JIT. Then two runs of the script, each with the addresses of its own process, must give the same bytes for each function of tier 1 and tier 2. CI runs it on x86-64 Linux, arm64 Linux, and arm64 macOS.
 - On 2026-11-29, 84 scripts and 1,154 functions gave no difference on arm64 macOS and on x86-64 Linux. Tier 1 with no tier 2 gives 14,317 bytecode instructions:
 
   | CPU | Bytes of code | Bytes for each instruction |
@@ -46,10 +46,10 @@ A read of `src/jit/` on main of 2026-11-26 gives these facts. Each task starts f
 - `ztcl build --aot` (`src/cli/buildaot.zig`) compiles each top-level `proc` with literal words of the scripts and of the embedded `.tcl` files, writes the code into the region, adds the table `.ztcl/aot` to the payload (`src/jit/aot.zig`), and signs the Mach-O file again. The build gets the layout record from `RUNTIME --jit-layout`, or from the file of `--aot-layout`.
 - At start the runtime keeps the table when its layout record is the record of the probe and the hash of the code in the region is the hash of the table. `jit.prepare` gives a proc body its function of the table at its first call. The state of the JIT for the table maps no executable memory, so it works when `mem.selfTest` fails.
 - With `--aot` the JIT is off for the other code of the program. AOT code and the JIT in one program is a later step: that program maps a JIT region.
-- On 2026-11-29 on arm64 macOS, `tools/aot-build.tcl` built the 84 scripts of `tests/jit/` with a ReleaseSafe runtime. Each program gave the output of the same program with no AOT code, and the programs used 284 AOT functions. A build with a changed layout record gave the same output with no AOT function. vmmap showed no page that is writable and executable in a program of `--aot`.
+- On 2026-11-29 on arm64 macOS, `tools/jit/aot-build.tcl` built the 84 scripts of `tests/jit/` with a ReleaseSafe runtime. Each program gave the output of the same program with no AOT code, and the programs used 284 AOT functions. A build with a changed layout record gave the same output with no AOT function. vmmap showed no page that is writable and executable in a program of `--aot`.
 - The code of the 84 programs is 740,308 bytes, and the largest program uses 109,528 bytes of the 1,048,512 bytes of the region.
 - The start time of the hello world of `docs/build.md`, the median of 200 runs: 3.63 ms without `--aot` and 3.61 ms with it.
-- The Zig linker of arm64 macOS puts the section `__TEXT,__ztcl_aot` into `__TEXT,__text`. On x86-64 Linux the link of a runtime with the region failed in QA: the symbol `ztcl_aot_region` stayed undefined, because the x86 backend of Zig, which builds Debug code, does not emit global assembly. The ELF form is now the assembly file `src/jit/aotregion_elf.S`, which build.zig adds to the module. On 2026-11-30 a cross build on a Mac linked the runtime for x86-64 Linux in Debug and ReleaseSafe, and for arm64 Linux in Debug. In each one the region is in the segment that is read and execute (`r-x`), and the marker is in the file once. CI runs `tools/aot-build.tcl` on x86-64 Linux with a Debug runtime, and it checks the map of the process (`/proc/PID/maps`).
+- The Zig linker of arm64 macOS puts the section `__TEXT,__ztcl_aot` into `__TEXT,__text`. On x86-64 Linux the link of a runtime with the region failed in QA: the symbol `ztcl_aot_region` stayed undefined, because the x86 backend of Zig, which builds Debug code, does not emit global assembly. The ELF form is now the assembly file `src/jit/aotregion_elf.S`, which build.zig adds to the module. On 2026-11-30 a cross build on a Mac linked the runtime for x86-64 Linux in Debug and ReleaseSafe, and for arm64 Linux in Debug. In each one the region is in the segment that is read and execute (`r-x`), and the marker is in the file once. CI runs `tools/jit/aot-build.tcl` on x86-64 Linux with a Debug runtime, and it checks the map of the process (`/proc/PID/maps`).
 
 ## Acceptance of the phase
 

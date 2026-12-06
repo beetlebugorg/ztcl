@@ -4,7 +4,7 @@ This page has the design of the Tcl unit tests, the tests that moved from Zig, a
 
 ## The test host
 
-The test host is the program `ztcl-tcl-tests`. Its code is in `src/testhost.zig`, and its root is `tools/tcl_tests.zig`.
+The test host is the program `ztcl-tcl-tests`. Its code is in `src/testhost.zig`, and its root is `tools/build/tcl_tests.zig`.
 
 - The host reads the `.tcl` files of `tests/unit/` at run time. A change of a test needs no compile. Only a change of the Zig code builds the host again.
 - Each file runs in an interpreter of its own, with the command `test`.
@@ -20,7 +20,7 @@ The commands:
 | `zig build tcl-tests` | Runs the host on `tests/unit/` only. |
 | `zig build test-bin` | Installs the host as `zig-out/bin/ztcl-tcl-tests`. |
 | `zig-out/bin/ztcl-tcl-tests ?-j N? PATH...` | Runs the files or folders that you give. Edit a file and run it again with no build. |
-| `tclsh8.6 tools/unit-tclsh.tcl ?-v? PATH...` | Runs the same files in tclsh. The dev check `unit-tclsh` runs it on `tests/unit/`. |
+| `tclsh8.6 tools/suite/unit-tclsh.tcl ?-v? PATH...` | Runs the same files in tclsh. The dev check `unit-tclsh` runs it on `tests/unit/`. |
 
 ### The format of a case
 
@@ -53,7 +53,7 @@ The next step gives the host test-only commands in the namespace `ztcl::test`. T
 
 ### The check in tclsh
 
-`tools/unit-tclsh.tcl` runs each case in a child interpreter of tclsh 8.6, with a time limit of 10 seconds. It skips the cases with `-tcl 9.1`, `-needs module:NAME`, or `-notclsh`. It ignores `-limit` and `-allow`. It fails when a case without `-ztcl` gives another result, or when a case with `-ztcl` gives the expected result.
+`tools/suite/unit-tclsh.tcl` runs each case in a child interpreter of tclsh 8.6, with a time limit of 10 seconds. It skips the cases with `-tcl 9.1`, `-needs module:NAME`, or `-notclsh`. It ignores `-limit` and `-allow`. It fails when a case without `-ztcl` gives another result, or when a case with `-ztcl` gives the expected result.
 
 On 2026-12-06 tclsh 8.6.16 gives the expected result for 1,207 cases. 22 cases have `-ztcl`, and tclsh skips 254 cases: 29 with `-notclsh`, and the others with `-tcl 9.1`. The reason of each mark is in its case. The groups of the marks:
 
