@@ -1,1 +1,0 @@
-- The size rows of the wasm files are written again: the shell library grew by 47 KB, as it holds the command reference, and the reference of the typesetter grew (#1617).

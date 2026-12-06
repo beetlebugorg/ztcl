@@ -1,1 +1,0 @@
-- **The header of the site matches the one of ztk** (owner request). The shared links keep one place, the switch of the two sites opens the same part of the other site, and the font of the header loads before the first paint.

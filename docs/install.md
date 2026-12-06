@@ -29,12 +29,12 @@ The package is not on the AUR yet ([#169](https://github.com/beetlebugorg/ztcl/i
 Each release has an archive for Linux (x86-64 and arm64, static with musl), macOS (x86-64 and arm64), and Windows (x86-64), and a WebAssembly archive. `SHA256SUMS` has the checksum of each file.
 
 ```sh
-curl -LO https://github.com/beetlebugorg/ztcl/releases/download/v1.0.0-beta.10/ztcl-1.0.0-beta.10-x86_64-linux-musl.tar.gz
-tar xzf ztcl-1.0.0-beta.10-x86_64-linux-musl.tar.gz
-./ztcl-1.0.0-beta.10-x86_64-linux-musl/ztcl script.tcl
+curl -LO https://github.com/beetlebugorg/ztcl/releases/download/v1.0.0-beta.11/ztcl-1.0.0-beta.11-x86_64-linux-musl.tar.gz
+tar xzf ztcl-1.0.0-beta.11-x86_64-linux-musl.tar.gz
+./ztcl-1.0.0-beta.11-x86_64-linux-musl/ztcl script.tcl
 ```
 
-`ztcl version` (or `ztcl --version`) prints one line: the version, the Tcl release that a script gets by default, the target, the build mode, and the commit of a release build, such as `ztcl 1.0.0-beta.10 (9.1.0) x86_64-linux-musl fast abc1234`. `ztcl version -m FILE` prints the manifest of a program of `ztcl build`: its Tcl release, its capabilities, the JIT state, and its scripts.
+`ztcl version` (or `ztcl --version`) prints one line: the version, the Tcl release that a script gets by default, the target, the build mode, and the commit of a release build, such as `ztcl 1.0.0-beta.11 (9.1.0) x86_64-linux-musl fast abc1234`. `ztcl version -m FILE` prints the manifest of a program of `ztcl build`: its Tcl release, its capabilities, the JIT state, and its scripts.
 
 ## Run as tclsh
 

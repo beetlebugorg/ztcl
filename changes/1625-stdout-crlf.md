@@ -1,1 +1,0 @@
-- **stdout and stderr write CR LF on Windows** (#1625). The standard channels of a runner and of libztcl write the line end of the platform, as Tcl does: `crlf` on Windows, `lf` elsewhere.

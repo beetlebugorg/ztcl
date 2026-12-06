@@ -1,1 +1,0 @@
-- **A background write to a pipe of more than 4 KiB goes on Windows** (#1501). A parent that wrote much to a child in the background with `fcopy` or `puts` no longer waits for good. The pipes of `exec` and `chan pipe` hold 64 KiB, as on Linux.

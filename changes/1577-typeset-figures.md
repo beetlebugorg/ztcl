@@ -1,1 +1,0 @@
-- **The typesetter sets figures** (#1577). A chapter of `ztcl::typeset book` takes a dict of its figure files: PNG and JPEG go in as images, and SVG is drawn as vectors (`rect`, `line`, `circle`, `path`, `text`, and `g`). Each figure has the caption "Figure N.M" and its text. The 44 figures of the website are in its PDF.

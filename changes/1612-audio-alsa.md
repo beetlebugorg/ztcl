@@ -1,1 +1,0 @@
-- **The audio engine plays on ALSA on Linux** (#1612). The device `default` of `ztcl::audio` opens the PCM `default` of ALSA, and `-device NAME` opens another PCM, such as `hdmi:CARD=vc4hdmi0` on a Raspberry Pi 5. ALSA loads with `dlopen` in a program with libc, such as ztk; the static `ztcl` release for Linux still gives `ZTCL AUDIO UNAVAILABLE`.
