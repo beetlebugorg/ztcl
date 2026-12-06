@@ -67,6 +67,9 @@ jobs:
       # The site, with Flight Manual at the commit of tools/docs/site.tcl.
       - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl -runner zig-out/safe/bin/ztcl site
         timeout-minutes: 20
+      # Each page has the search field of the header: a page with no field
+      # stops the deploy.
+      - run: zig-out/bin/ztcl --allow file,channels --tclsh tests/site-field.tcl site
       # tests/site.tcl checks the site in the job site of ci.yml, before the
       # merge, so the deploy does not run it again.
       - name: Add the 404 page of the lamplighter
