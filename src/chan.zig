@@ -626,6 +626,8 @@ fn setEncoding(it: *Interp, c: *Channel, e: []const u8) Error!void {
     var bin = false;
     if (eql(e, "binary") or eql(e, "iso8859-1") or e.len == 0) {
         bin = true;
+    } else if (enc.hidden(it, e)) {
+        return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP ENCODING {s}", .{e}), "unknown encoding \"{s}\"", .{e});
     } else if (!eql(e, "utf-8") and !eql(e, "identity")) {
         table = (try enc.forChannel(it, e)) orelse return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP ENCODING {s}", .{e}), "unknown encoding \"{s}\"", .{e});
     }
