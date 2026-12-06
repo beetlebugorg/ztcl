@@ -1,8 +1,13 @@
 name: Docs
 
-# The job site of ci.yml builds and deploys the site on each push to
-# main. This workflow is for a manual build and deploy only.
+# Builds and deploys the site on each push to main, and by hand. The job
+# site of ci.yml builds and checks the site of each pull request. A run
+# of CI on main is often replaced or cancelled by the next merge, so the
+# deploy is here. The build starts from the Zig caches that
+# the build jobs of main save, so it compiles only the changes since then.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -10,18 +15,34 @@ permissions:
   pages: write
   id-token: write
 
+# A run in progress ends and deploys, and the newest waiting run takes
+# the place of the older ones, so the site of the newest push deploys.
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: ./.github/actions/setup-zig
+      # Zig, and ZTCL_CPU, so the cache keys of the build jobs of ci.yml
+      # match.
+      - uses: ./.github/actions/use-build
         with:
           version: "0.17.0"
+      # The newest caches of main of the runner (native) and of the
+      # WebAssembly libraries (wasm), from the build jobs of ci.yml.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .zig-cache
+          key: zc-${{ runner.os }}-0.17.0-native-none
+          restore-keys: zc-${{ runner.os }}-0.17.0-native-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .zig-cache
+          key: zc-${{ runner.os }}-0.17.0-wasm-none
+          restore-keys: zc-${{ runner.os }}-0.17.0-wasm-
       # The playground loads the WebAssembly build, and tools/docs/site.tcl
       # runs tools/refdoc.tcl and Flight Manual on the runner of zig-out/bin.
       - run: zig build install wasm wasm-threads wasm-shell wasm-host
