@@ -1,0 +1,22 @@
+# Stops the CI run of a pull request when the pull request closes or
+# merges. The run then gives its runners to the next run at once.
+# Concurrency groups are shared by all the workflows of the repository:
+# this job takes the group of the CI run of the pull request, and
+# cancel-in-progress stops that run.
+name: Stop the CI run of a closed PR
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stop:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "The CI run of ${{ github.ref }} stops."
