@@ -79,7 +79,9 @@ if {[catch {
     check "a result prints" [expr {[string first "\n4\n" [string map [list "\n\n" "\n"] [text $s]]] >= 0}] [text $s]
     send $s "proc f \{a b\} \{\r"
     send $s "expr \{\$a + \$b\}\r"
-    check "an open brace continues the command" [has $s "> "] [text $s]
+    # The second line of the command has the continuation mark of
+    # src/shell/shell.zig, and the panel says which brace is open.
+    check "an open brace continues the command" [expr {[has $s "\u2502 "] && [has $s "of line 1 has no close yet"]}] [text $s]
     send $s "\}\r"
     clear $s
     send $s "f 2 "
