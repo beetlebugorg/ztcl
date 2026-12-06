@@ -687,11 +687,11 @@ fn callHidden(t: *Interp, c: *interp.Command, argv: []const Value, global: bool,
     const saved_ns = t.ns;
     defer {
         t.frame = saved;
-        t.ns = saved_ns;
+        t.setNs(saved_ns);
     }
     if (space) |text| {
         const name = std.mem.trimStart(u8, text, ":");
-        t.ns = try t.internNs(if (std.mem.startsWith(u8, text, "::") or saved_ns.len == 0) name else try std.fmt.allocPrint(t.alloc(), "{s}::{s}", .{ saved_ns, name }));
+        t.setNs(try t.internNs(if (std.mem.startsWith(u8, text, "::") or saved_ns.len == 0) name else try std.fmt.allocPrint(t.alloc(), "{s}::{s}", .{ saved_ns, name })));
         t.frame = &t.global;
         const f = try t.pushFrame(argv);
         defer t.popFrame();

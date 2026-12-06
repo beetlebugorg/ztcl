@@ -166,7 +166,7 @@ puts [thread::send $t {sq 12}]   ;# 144, from another process
 
 A proc goes to a thread as its text in a script. Each thread compiles its own bytecode and its own JIT code.
 
-The bytecode compiler inlines core commands such as `set` and `incr`. A command of the same name in another namespace stops the inline forms in the whole interpreter, because a call in that namespace finds that command first. The commands of `tsv` (`tsv::set`, `tsv::incr`, and the others) do not stop them. The cost of that rule: compiled code in the namespace `tsv`, for example a proc `tsv::helper` that calls `set`, runs the core `set` and not `tsv::set`. Tcl runs `tsv::set` there. Code outside the namespace `tsv` gets the same command as in Tcl. Without this rule, the commands of `tsv` stop the inline forms in each interpreter with the capability.
+The bytecode compiler inlines core commands such as `set` and `incr`. A command of the same name in a namespace stops the inline forms for the code that runs in that namespace, or in a namespace with that namespace in its path, because a call there finds that command first. The commands of `tsv` (`tsv::set`, `tsv::incr`, and the others) do not stop them. The cost of that rule: compiled code in the namespace `tsv`, for example a proc `tsv::helper` that calls `set`, runs the core `set` and not `tsv::set`. Tcl runs `tsv::set` there. Code outside the namespace `tsv` gets the same command as in Tcl. Without this rule, the commands of `tsv` stop the inline forms in the namespace `tsv`.
 
 ## Platforms
 

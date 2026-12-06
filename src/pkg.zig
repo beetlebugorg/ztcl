@@ -200,12 +200,12 @@ fn require(it: *Interp, name: []const u8, reqs: []const Value, exact: bool) Erro
             const saved_frame = it.frame;
             const saved_ns = it.ns;
             it.frame = &it.global;
-            it.ns = "";
+            it.setNs("");
             const saved_loading = p.loading;
             p.loading = try it.str(b[0]);
             defer {
                 it.frame = saved_frame;
-                it.ns = saved_ns;
+                it.setNs(saved_ns);
                 p.loading = saved_loading;
             }
             const had = p.version != null;
@@ -307,10 +307,10 @@ fn runUnknown(it: *Interp, name: []const u8, words: []const Value) Error!void {
     const saved_frame = it.frame;
     const saved_ns = it.ns;
     it.frame = &it.global;
-    it.ns = "";
+    it.setNs("");
     defer {
         it.frame = saved_frame;
-        it.ns = saved_ns;
+        it.setNs(saved_ns);
     }
     _ = it.evalScript(script) catch |e| {
         const code: u32 = switch (e) {

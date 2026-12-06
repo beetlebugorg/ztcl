@@ -1818,10 +1818,10 @@ pub fn atGlobal(it: *Interp, comptime f: anytype, args: anytype) @typeInfo(@Type
     const frame = it.frame;
     const ns = it.ns;
     it.frame = &it.global;
-    it.ns = "";
+    it.setNs("");
     defer {
         it.frame = frame;
-        it.ns = ns;
+        it.setNs(ns);
     }
     return @call(.auto, f, args);
 }

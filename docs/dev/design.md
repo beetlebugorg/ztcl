@@ -113,7 +113,7 @@ Each cache, what keeps an entry valid, and the check of a build with `-Dcheck-ca
 | The command of a site with a literal name (`Cmd.resolved`) | the same epoch and namespace | a fresh `findCommand` in `resolve`, `siteCommand`, and `opInvokeCached` of the JIT |
 | The command of a dynamic name (`Cmd.dyn`) | the same epoch and namespace, and a name string at the same address with the same length | a fresh `findCommand` in `resolve` and `siteCommand` |
 | The direct form of a site (`Cmd.fast`) | the same epoch and namespace, and no variable trace when the form was chosen | a fresh `findCommand`, and a fresh `cmds.classify`, in `evalCmd` |
-| The inline forms of the bytecode (`safe_epoch`) | each inlined name is the core command, with no variable trace, no strict `exec`, and no command of the same name in a namespace | `guardJumps` checks the condition of `recheck` again with no epoch |
+| The inline forms of the bytecode (`safe_epoch`) | each inlined name is the core command, with no variable trace, no strict `exec`, and no command of the same name in the current namespace or its path | `guardJumps` checks the condition of `recheck` again with no epoch |
 | A slot hint | the name of the slot is the name of the reference | — (each use compares the name) |
 | The cache slot of a word, and the text cache of scripts | the text of the word | — |
 | The TclOO call chains, and the cells of `::oo::Link` | the number of the OO state, and the namespace of the object | — |
@@ -179,7 +179,7 @@ Each other load of an owned cell ends the ownership first. A cell, a frame, and 
 
 The semantics of Tcl stay:
 
-- A guard starts each inline form. It checks that each inlined name is the original core command and that no namespace has a command of that name. The check runs one time for each change of the command epoch. The command table counts its keys in a namespace with an inlined name, so the check is one lookup for each inlined name. Its cost does not grow with the count of commands.
+- A guard starts each inline form. It checks that each inlined name is the original core command and that the current namespace and its path have no command of that name. The check runs one time for each change of the command epoch. The command table counts its keys in a namespace with an inlined name. While that count is not zero, a change of the current namespace (`Interp.setNs`) also starts the check again, and the check looks up each inlined name in the current namespace and its path. The interpreter keeps the last two results of that part. A command such as `::foo::string` thus slows only the code that runs in `::foo`. The cost of the check does not grow with the count of commands.
 - When the guard fails, it jumps to a cold block after the end of the code. The cold block runs the command on the general path, so `rename set foo` and a proc named `incr` work.
 - `upvar`, `global`, `variable`, `uplevel`, and `info locals` use the same cells in `Frame.vars`. A slot can hold a link to a cell of another frame.
 - A table of ranges maps an address to its commands and loops. An error adds each enclosing command to `errorInfo`. A `break` or a `continue` from a general command goes to the innermost loop.

@@ -421,9 +421,9 @@ pub fn ensembleCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // as in Tcl: `-map {to ::rename}` with `ns to ns foo` makes the
         // command ::foo from the global namespace.
         const saved_ns = it.ns;
-        it.ns = try it.internNs(e.ns);
+        it.setNs(try it.internNs(e.ns));
         const key = it.commandKey(try it.str(words.items[0]));
-        it.ns = saved_ns;
+        it.setNs(saved_ns);
         if (key) |full| words.items[0] = .{ .str = try std.fmt.allocPrint(a, "::{s}", .{full}) };
         const inserted = words.items.len - rest.len;
         return it.callWords(words.items) catch |err| {
@@ -534,8 +534,8 @@ pub fn dispatchUnknown(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// Runs a script in a namespace.
 fn evalIn(it: *Interp, space: []const u8, script: *interp.Script, argv: []const Value) Error!Value {
     const saved_ns = it.ns;
-    it.ns = try it.internNs(space);
-    defer it.ns = saved_ns;
+    it.setNs(try it.internNs(space));
+    defer it.setNs(saved_ns);
     if (space.len == 0) {
         const saved = it.frame;
         it.frame = &it.global;
