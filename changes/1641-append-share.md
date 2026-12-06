@@ -1,1 +1,0 @@
-- **append to an unset variable makes no copy** (#1641). `append var value` with one value to an unset or empty variable gives the variable the value, as in Tcl. A string of 1 MB took 544 µs to copy, and now takes 0.8 µs on a Raspberry Pi 5.
