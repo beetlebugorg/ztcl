@@ -138,7 +138,7 @@ test "ztcl::vm on Windows: create -image boots the signed test release with its 
     const builtin = @import("builtin");
     if (comptime !(builtin.os.tag == .windows and builtin.cpu.arch == .x86_64)) return error.SkipZigTest;
     @import("whp.zig").probe() catch return error.SkipZigTest;
-    // The release of tools/vm-guest/fetch-test-image.sh in
+    // The release of tools/vm-guest/fetch-test-image.tcl in
     // zig-out/vm-image-test, signed with the test key that a test build
     // trusts.
     std.Io.Dir.cwd().access(std.testing.io, "zig-out/vm-image-test/manifest.json", .{}) catch return error.SkipZigTest;

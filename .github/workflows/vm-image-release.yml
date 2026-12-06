@@ -47,8 +47,10 @@ jobs:
       # The sources and the license texts of the parts, and their section
       # of the notes (docs/dev/vm-image-sources.md). A source that does not
       # match its pin stops the release.
+      - name: Install Tcl
+        run: command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
       - name: Collect the sources of the parts
-        run: tools/vm-guest/release-sources.sh src
+        run: tclsh tools/vm-guest/release-sources.tcl src
       - name: Write the notes
         run: |
           set -eu

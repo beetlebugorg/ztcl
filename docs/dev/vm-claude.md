@@ -57,7 +57,7 @@ The credentials are `.credentials.json` in that folder. A guest with a share of 
 
 ## Results
 
-Measured on x86-64 Linux 7.3.6 with KVM, Claude Code 2.1.332, the kernel `bzImage` of the artifact `vm-guest-x86_64` of the workflow VM guest, and the initramfs of `pack.sh` with the agent of this branch. A Debug build of `ztcl`.
+Measured on x86-64 Linux 7.3.6 with KVM, Claude Code 2.1.332, the kernel `bzImage` of the artifact `vm-guest-x86_64` of the workflow VM guest, and the initramfs of `pack.tcl` with the agent of this branch. A Debug build of `ztcl`.
 
 | Check | Result |
 |---|---|
@@ -77,7 +77,7 @@ The run did not log in: the folder of the state was empty, so Claude Code showed
 
 ## Limits
 
-- The signed image `ztcl-guest` has the agent of its release. An agent with no feature `pty` gives `ZTCL VM AGENT`, so the level `vm` needs an image release with this agent, or `-kernel` and `-initrd` of `pack.sh`.
+- The signed image `ztcl-guest` has the agent of its release. An agent with no feature `pty` gives `ZTCL VM AGENT`, so the level `vm` needs an image release with this agent, or `-kernel` and `-initrd` of `pack.tcl`.
 - The guest reads `/usr` and the program of 402 MB through 9p with no cache, page by page. A start of `claude` is under 1 s.
 - The program runs as root of the guest. The files that it writes on a share have the owner of the host user.
 - The kernel of the guest has no namespaces and no overlay file system, so the root is a `chroot` and the shares give the only files of the host.

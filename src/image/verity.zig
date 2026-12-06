@@ -3,7 +3,7 @@
 //! --no-superblock` with 4,096-byte blocks and SHA-256: format version 1,
 //! the salt before each block in the hash, and the tree after the data on
 //! the same device. The tools of the signed guest images of `ztcl::vm`
-//! (tools/vm-guest/image.sh) make the same form, and the kernel checks
+//! (tools/vm-guest/image.tcl) make the same form, and the kernel checks
 //! each block of the root against the root hash of the command line.
 //!
 //! The tree: level 0 has the hash of each data block, 128 hashes in each

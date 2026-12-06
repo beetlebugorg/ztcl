@@ -1,4 +1,4 @@
-# The boot test of ztcl::vm on Linux with KVM (test-kvm.sh runs it): the
+# The boot test of ztcl::vm on Linux with KVM (run-kvm.tcl runs it): the
 # x86-64 guest of tools/vm-guest boots, the probe of the agent echoes over vsock (port 1025), the
 # agent runs programs, the guest reads a disk, a stopped guest starts again, and a warm guest
 # answers after start. Then the times of a start, best of 10.
@@ -6,7 +6,7 @@ proc check {what got want} {
     if {$got ne $want} { error "$what: got \"$got\", want \"$want\"" }
     puts "ok: $what"
 }
-# test-kvm.sh writes the name of the kernel (KERNEL) to kernel.name.
+# run-kvm.tcl writes the name of the kernel (KERNEL) to kernel.name.
 set kernel bzImage
 if {[file exists kernel.name]} {
     set f [open kernel.name]; set kernel [read $f]; close $f

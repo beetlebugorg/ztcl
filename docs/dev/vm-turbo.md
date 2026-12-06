@@ -81,7 +81,7 @@ With the default order, the guest kernel reports no free page of its boot, only 
 
 ### Tcl at each level
 
-`tools/vm-guest/bench-iso.tcl`: the same scripts on the host and in a thread of each level, best of 5 in ms, and the best start of 5 threads (from `thread::create` to the answer of a first `thread::send`). The guest of the level vm is the 7.3.6 kernel of ztcl-guest-kernel run 45991768972 and `pack-iso.sh`, 256 MB, 1 vCPU. The host load was 12 on 8 threads, so the numbers vary by about 20%.
+`tools/vm-guest/bench-iso.tcl`: the same scripts on the host and in a thread of each level, best of 5 in ms, and the best start of 5 threads (from `thread::create` to the answer of a first `thread::send`). The guest of the level vm is the 7.3.6 kernel of ztcl-guest-kernel run 45991768972 and `pack-iso.tcl`, 256 MB, 1 vCPU. The host load was 12 on 8 threads, so the numbers vary by about 20%.
 
 | Level | Start | fib 24 | loop 1,000,000 | strs 100,000 | dicts 100,000 |
 |---|---|---|---|---|---|

@@ -1491,7 +1491,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
     // ZTCL_VM_POOL says another count (0: none).
     it.vm_host.pool_size = if (h.env("ZTCL_VM_POOL")) |v| std.fmt.parseInt(u32, v, 10) catch 1 else 1;
     // The guest of `thread::create -isolation vm`: a kernel and an
-    // initramfs with this runner as /sbin/ztcl (tools/vm-guest/pack-iso.sh).
+    // initramfs with this runner as /sbin/ztcl (tools/vm-guest/pack-iso.tcl).
     it.vm_host.iso_kernel = h.env("ZTCL_VM_ISO_KERNEL") orelse "";
     it.vm_host.iso_initrd = h.env("ZTCL_VM_ISO_INITRD") orelse "";
     // The console of each guest of a vm thread to stderr, to find why one

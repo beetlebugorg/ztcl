@@ -1,4 +1,4 @@
-# The boot test of ztcl::vm on a Mac with the hypervisor (test.sh runs
+# The boot test of ztcl::vm on a Mac with the hypervisor (run-test.tcl runs
 # it): the guest of tools/vm-guest boots, the probe of the agent echoes
 # over vsock, the agent runs programs and mounts a share, a stopped guest
 # starts again, and a warm guest answers after start.

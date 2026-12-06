@@ -2,7 +2,7 @@
 # (`ztcl::pty spawn -isolation vm`), the path of `ztcl code claude
 # -isolation vm`: the files, the environment, the network, the limits,
 # and the stop. Run it in a folder with the kernel of the guest
-# (bzImage, with virtio-net) and the initramfs of pack.sh (agent.cpio):
+# (bzImage, with virtio-net) and the initramfs of pack.tcl (agent.cpio):
 #   ztcl --allow vm,socket,file,channels,clock,event,exec \
 #        --exec-timeout 20000 test-vm-safety.tcl
 # It runs on KVM and on the Windows Hypervisor Platform.

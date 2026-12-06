@@ -1,5 +1,5 @@
 # The test of `ztcl::pty spawn -isolation vm` on KVM and on the Windows
-# Hypervisor Platform (test-kvm.sh runs it in GUESTDIR, with the root
+# Hypervisor Platform (run-kvm.tcl runs it in GUESTDIR, with the root
 # folder there; on Windows, run it in a folder with bzImage and
 # agent.cpio, docs/dev/vm-claude.md): a shell on a PTY of a
 # new guest echoes its input, sees its size, gets SIGWINCH from

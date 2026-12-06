@@ -15,7 +15,7 @@
 //!       Boots one time, saves the state of the booted guest, then
 //!       restores it N times and prints the time of each phase.
 //!
-//! The tools/vm-guest/spike.sh script builds, signs, and runs it.
+//! The tools/vm-guest/spike.tcl script builds, signs, and runs it.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
