@@ -100,7 +100,7 @@ proc build {path out extra} {
 set rec [string trim [exec $runner --jit-layout]]
 set skew $tmp/skew.hex
 set f [open $skew w]
-puts $f "[string range $rec 0 end-2][format %02x [expr {(0x[string range $rec end-1 end] + 1) & 0xff}]]"
+puts $f "[string range $rec 0 end-2][format %02x [expr {([scan [string range $rec end-1 end] %x] + 1) & 0xff}]]"
 close $f
 
 set bad 0
