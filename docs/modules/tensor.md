@@ -168,6 +168,10 @@ for {set step 0} {$step < 100} {incr step} {
 - **The bits.** Each gradient comes from the tensor commands in one order: a rule adds the gradient of each input in the order of the inputs, and a node that two ops read adds the two parts in the order of the nodes. The optimizers compute each element in f64 and round once. So two runs of a training script give the same bits, in each build and with each count of threads, and a native build and the WebAssembly build give the same bits.
 - **The limits.** Each op of the tape is a tensor command, so it charges the compute limit, and the tape holds its values in the heap of the interpreter, so the memory limit counts them. Destroy each tape after its step.
 
+## Threads
+
+`matmul`, `tmatmul`, `linear`, and the element ops of one shape split their work between at most `--tensor-threads` threads (the field `tensor_threads` of the interpreter for an embedder, 1 by default). `matmul` and `tmatmul` split the output rows, `linear` the output columns, and an element op the elements, in fixed parts. Each output element is computed on one thread in the order of the kernel, so the bits and the compute units do not depend on the count of threads. A small op stays on one thread.
+
 ## The compute cost
 
 | Kind | Operations | Work for each element | Time on x86-64 (ReleaseFast) |
@@ -187,7 +191,7 @@ Each kernel has one order of operations in each build:
 
 - A matmul adds the products of one output element in rising order, with a multiply and then an add. The vector code and the scalar code give the same bits. `linear X W` has the bits of `matmul X [transpose W]`.
 - `tmatmul A B` has the bits of `matmul [transpose A] B`.
-- `linear` splits its output columns between at most `--tensor-threads` threads (the field `tensor_threads` of the interpreter for an embedder, 1 by default). Each element is computed on one thread in the order above, so the bits and the compute units do not depend on the count of threads.
+- The threads of a kernel do not change its bits (the section Threads).
 - A sum goes from the first element to the last, in an f64 accumulator for f32 and f64. `sum -fast` adds in 16 lanes and then a fixed tree. Its order is fixed too, so its bits are the same in each build, but they can differ from the bits of the plain sum in the last place.
 - `layernorm` computes the mean of a row in f64 and rounds it to the dtype. Then each step (the difference, the mean of the squares, the factor, the multiplies, and the add) rounds to the dtype, in that order. `l2norm` adds the squares in f64, rounds the sum to the dtype, and rounds the factor 1 / max(norm, EPS) to the dtype.
 - `dequant` multiplies each byte by the scale of its row in f64. The product of a byte and an f32 scale is exact in f64, so the result has the bits of the product in f32.
