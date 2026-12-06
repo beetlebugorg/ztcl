@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Downloads the corpus of Tcl C packages of docs/dev/cext.md, checks the
-# SHA-256 hash of each archive, and runs corpus.py on it.
+# SHA-256 hash of each archive, and runs corpus-count.tcl on it.
 #
 #   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/corpus.tcl [DIR]
 #
@@ -34,6 +34,6 @@ if {[file exists $spike/bld/tclsqlite3.c]} {
     file copy -force $spike/bld/tclsqlite3.c $spike/bld/sqlite3.h sqlite
 }
 set p tcl8.6.16/pkgs
-exec python3 -I $here/corpus.py tcl8.6.16 sqlite $p/itcl4.3.2 $p/tdbc1.1.10 $p/tdbcmysql1.1.10 \
+exec [info nameofexecutable] --allow file,channels,exec --tclsh $here/corpus-count.tcl tcl8.6.16 sqlite $p/itcl4.3.2 $p/tdbc1.1.10 $p/tdbcmysql1.1.10 \
     $p/tdbcodbc1.1.10 $p/tdbcpostgres1.1.10 $p/thread2.8.11 tcltls-1.7.22 Memchan2.3 tclx8.4 > counts.tsv 2>@stderr
 puts "$dir/counts.tsv"

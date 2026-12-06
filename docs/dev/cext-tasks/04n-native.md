@@ -5,13 +5,13 @@ The user chose both paths on 2026-11-26 (issue #1). This file has the steps of t
 ## The shape
 
 - `-Dcext=true` builds `src/cext/` and links the C library. The default build has no code of it. The capability `cext` registers `load`, and only an embedder or `--allow cext` turns it on. A package runs with the rights of the process, outside each limit and the root folder. `cext` is not sandboxed.
-- `src/cext/slots.zig` has the slot names of the four tables, from `tools/cext/stubs.py`. `src/cext/stubs.zig` builds the tables at compile time. A slot gets the function of its name from a group file, or a function that records the call. The call into C then ends with the error "the C package called NAME (slot N of the public stubs table), which ztcl does not have".
+- `src/cext/slots.zig` has the slot names of the four tables, from `tools/cext/stubs.tcl`. `src/cext/stubs.zig` builds the tables at compile time. A slot gets the function of its name from a group file, or a function that records the call. The call into C then ends with the error "the C package called NAME (slot N of the public stubs table), which ztcl does not have".
 - The `Tcl_Interp` of a package is a shadow (`cext.Shadow`). Its first fields have the layout of the start of `struct Interp` of Tcl 8.6, so `Tcl_InitStubs` reads `stubTable`, and a package can read `result` and `errorLine`.
 - A group file has no dependency on `Interp` when its area has no need of one (memory, objects, lists and dicts, strings, hash tables). The WebAssembly path can then build the same file for wasm32.
 
 ## Steps
 
-One step is one PR. Each group PR adds C test packages in `tests/cext/` and runs them with `tools/cext/check.tcl`, which compares the output of tclsh and ztcl. Each PR updates the coverage table with `tools/cext/coverage.py`.
+One step is one PR. Each group PR adds C test packages in `tests/cext/` and runs them with `tools/cext/check.tcl`, which compares the output of tclsh and ztcl. Each PR updates the coverage table with `tools/cext/coverage.tcl`.
 
 | Step | Result |
 |---|---|
@@ -27,13 +27,13 @@ One step is one PR. Each group PR adds C test packages in `tests/cext/` and runs
 
 ## Platforms
 
-Linux on x86-64 is first. macOS uses the same `dlopen` and the same table. The platform table has 3 slots on macOS, and 4 slots with 3 functions on Windows. Windows needs `LoadLibraryW` and the Windows layout of the public table, where some slots are reserved. `stubs.py` reads the Unix headers today. The platform sessions test their builds later.
+Linux on x86-64 is first. macOS uses the same `dlopen` and the same table. The platform table has 3 slots on macOS, and 4 slots with 3 functions on Windows. Windows needs `LoadLibraryW` and the Windows layout of the public table, where some slots are reserved. `stubs.tcl` reads the Unix headers today. The platform sessions test their builds later.
 
 ## Resume
 
 - `zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/check.tcl [ZTCL] [NAME...]` builds `tests/cext/NAME.c` with the headers and the stub library of the tclsh of the host, and compares the outputs of `NAME.tcl`. Build the runner with `zig build -Dcext=true` first.
 - `tools/cext/corpus.tcl` downloads the corpus and writes the slot counts of each package.
-- `python3 -I tools/cext/coverage.py` writes the coverage table, and `--check` fails when the table is old.
+- `zig-out/bin/ztcl --allow file,channels --tclsh tools/cext/coverage.tcl` writes the coverage table, and `--check` fails when the table is old.
 
 ## Notes for step 3
 

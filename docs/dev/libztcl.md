@@ -63,7 +63,7 @@ A slot with no interp argument, such as `Tcl_OpenFileChannel(NULL, ...)` or `Tcl
 | `tools/libztcl/check.tcl` | Builds `tests/libztcl/embed.c` against the libtcl8.6 of the host and against libztcl, and compares the output and the exit code of 10 cases: `Tcl_Main` with a script, `exit`, a script error, the commands of the standard input, `Tcl_CreateInterp` and `Tcl_Eval` with no `Tcl_Main`, the variadic functions of `tcl.h` called from C, the path slots (`tests/libztcl/paths.tcl`, with drive letters and `\` on Windows), and the array `env` with `exec`. On Windows (`TCLSH=/mingw64/bin/tclsh86` in Git Bash) it builds both programs with `zig cc`, compares the outputs with no CR, and adds 2 cases: `load` of `kitext.c` built with the stub library, and `Tcl_WinUtfToTChar` with `Tcl_WinTCharToUtf`. |
 | `tools/libztcl/tclsh.tcl` | Builds the tclsh of `unix/tclAppInit.c` of Tcl 8.6.16 against both libraries and compares `tests/libztcl/tclsh-*.tcl` and the commands of the standard input. |
 | `zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/kit.tcl PREFIX [ZTCL]` | Builds `tests/libztcl/kit/kitext.c` with the variables of `PREFIX/lib/tclConfig.sh` and the stub library, as TEA does, and `kitembed.c` with `pkg-config --cflags --libs tcl`. It runs `kit.tcl` in `kitembed` on libztcl, in the runner `ZTCL`, and in the tclsh of the host, and compares each output with `kit.want`. On Windows (Git Bash, `TCLSH=/mingw64/bin/tclsh86`) it builds `kitembed.exe` with the `tcl86t.dll` of the kit next to it and compares the outputs with no CR. |
-| `python3 -I tools/libztcl/needs.py FILE...` | Lists the Tcl functions that a program or a library imports and that libztcl does not have, and ranks them by the count of files that need them. |
+| `zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/libztcl/needs.tcl FILE...` | Lists the Tcl functions that a program or a library imports and that libztcl does not have, and ranks them by the count of files that need them. |
 
 `embed.c` is a test program of ztcl. It uses the public API only: `Tcl_FindExecutable`, `Tcl_Main`, `Tcl_CreateInterp`, `Tcl_Init`, `Tcl_CreateObjCommand`, `Tcl_Eval`, the result slots, the variable slots, the list and number slots, and `Tcl_DeleteInterp`.
 
@@ -124,7 +124,7 @@ The resident memory of `nsd` after a round is 27 MB to 28 MB on Tcl and 248 MB t
 
 ## Missing functions by programs blocked
 
-From `tools/libztcl/needs.py` on the subjects above. This list goes to the agent of the stubs tables (#1).
+From `tools/libztcl/needs.tcl` on the subjects above. This list goes to the agent of the stubs tables (#1).
 
 None of the subjects above imports a missing function now. The slots that Expect and NaviServer reach through the stubs table are in the table of the subjects.
 

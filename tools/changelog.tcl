@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Reads the changelog entries of changes/ (one file for each pull request,
+# changes/README.md), in the order of their issue numbers.
+#
+#   zig-out/bin/ztcl --allow file,channels --tclsh tools/changelog.tcl
+#       prints the entries
+#   zig-out/bin/ztcl --allow file,channels --tclsh tools/changelog.tcl --release
+#       moves them into the section "## Unreleased" of CHANGELOG.md
+#       and deletes their files
+
+set root [file dirname [file dirname [file normalize [info script]]]]
+
+proc readfile {path} {
+    set f [open $path rb]
+    fconfigure $f -encoding utf-8
+    set d [read $f]
+    close $f
+    return $d
+}
+
+# The text of each entry file, in the order of the number at the start of
+# its name, then of its name. Returns {path text} pairs.
+proc entries {root} {
+    set rows {}
+    foreach p [glob -nocomplain -directory [file join $root changes] *.md] {
+        set n [file tail $p]
+        if {$n eq "README.md"} continue
+        if {[regexp {^(\d+)} $n - num]} {
+            scan $num %d num
+        } else {
+            set num [expr {1 << 30}]
+        }
+        lappend rows [list $num $n $p]
+    }
+    set out {}
+    foreach r [lsort -integer -index 0 [lsort -index 1 $rows]] {
+        set text [string trim [readfile [lindex $r 2]]]
+        if {$text ne ""} {lappend out [list [lindex $r 2] $text]}
+    }
+    return $out
+}
+
+# CHANGELOG.md with the entries at the end of the list of its section
+# "## Unreleased".
+proc with_entries {changelog texts} {
+    set head "## Unreleased\n"
+    set i [string first $head $changelog]
+    if {$i < 0} {
+        puts stderr "CHANGELOG.md has no section \"## Unreleased\""
+        exit 1
+    }
+    set j [string first "\n## " $changelog [expr {$i + [string length $head]}]]
+    set end [expr {$j < 0 ? [string length $changelog] : $j + 1}]
+    set body [string trimright [string range $changelog [expr {$i + [string length $head]}] $end-1] "\n"]
+    set add [join $texts "\n"]
+    if {[string trim $body] ne ""} {
+        set body "$body\n$add\n\n"
+    } else {
+        set body "\n$add\n\n"
+    }
+    return [string range $changelog 0 $i-1]$head$body[string range $changelog $end end]
+}
+
+set found [entries $root]
+if {$argv eq "--release"} {
+    set path [file join $root CHANGELOG.md]
+    set texts {}
+    foreach e $found {lappend texts [lindex $e 1]}
+    set new [with_entries [readfile $path] $texts]
+    set f [open $path wb]
+    fconfigure $f -encoding utf-8
+    puts -nonewline $f $new
+    close $f
+    foreach e $found {file delete [lindex $e 0]}
+    puts "changelog: [llength $found] entries moved into CHANGELOG.md"
+} elseif {[llength $argv]} {
+    puts stderr "usage: tools/changelog.tcl \[--release\]"
+    exit 1
+} else {
+    foreach e $found {puts [lindex $e 1]}
+}

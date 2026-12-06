@@ -12,4 +12,4 @@ GitHub Flavored Markdown Spec, the file `test/spec.txt` of cmark-gfm at the tag 
 
 ## The named character references of HTML
 
-The HTML Standard, section 13.5, https://html.spec.whatwg.org/multipage/named-characters.html, and its file https://html.spec.whatwg.org/entities.json. **License:** CC BY 4.0. **What ztcl takes:** the names and the code points. `tools/markdown-entities.py` reads `entities.json` and writes `src/markdown/entities.zig`: each name that ends with `;`, without the `&` and the `;`, in sorted order.
+The HTML Standard, section 13.5, https://html.spec.whatwg.org/multipage/named-characters.html, and its file https://html.spec.whatwg.org/entities.json. **License:** CC BY 4.0. **What ztcl takes:** the names and the code points. `tools/markdown-entities.tcl` reads `entities.json` and writes `src/markdown/entities.zig`: each name that ends with `;`, without the `&` and the `;`, in sorted order.

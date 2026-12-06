@@ -661,7 +661,7 @@ jobs:
       - name: Compare the test packages with tclsh
         run: TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/check.tcl zig-out/bin/ztcl
       - name: Check the coverage table
-        run: python3 -I tools/cext/coverage.py --check
+        run: zig-out/bin/ztcl --allow file,channels --tclsh tools/cext/coverage.tcl --check
       - name: Build libztcl and compare embedders with libtcl8.6
         run: |
           ulimit -v 6000000
