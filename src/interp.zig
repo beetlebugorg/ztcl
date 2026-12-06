@@ -3702,6 +3702,8 @@ pub const Interp = struct {
     inline fn runProc(it: *Interp, p: *Proc, argv: []const Value, args: []const Value, lambda: ?Value, site: ?*const Cmd, method: ?*const anyopaque) Error!Value {
         const np = p.params.len;
         if (args.len > np and !p.has_args) return it.usageOf(p, argv, lambda);
+        // The same rule as `runProcFast`: `takeFrame` clears the hint.
+        const dropped = it.drop_proc == @intFromPtr(argv.ptr) and lambda == null and method == null;
         const f = try it.pushFrame(argv);
         defer it.popFrame();
         it.linkLevel(f, p, site, if (lambda != null) .lambda else if (method != null) .method else .proc);
@@ -3737,6 +3739,7 @@ pub const Interp = struct {
             if (aot.built) aot.noteProc(it, p);
         }
         const bc = p.code.?;
+        if (dropped) f.drop_code = bc;
         // The other locals of the body start with no value.
         for (bc.names[it.frame.vars.items.len..]) |name| {
             const cell = try it.newCell();
