@@ -41,12 +41,12 @@ GitHub Pages cannot set the headers COOP and COEP. A service worker can add them
 
 1. The native code paths of tasks 01 to 08 do not change.
 2. No value crosses workers by pointer. A message is bytes.
-3. The wasm build with the capability off has the same size class and the same exports as before. `node tests/web/wasm-smoke.mjs` passes.
+3. The wasm build with the capability off has the same size class and the same exports as before. `zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-smoke.tcl` passes.
 4. The error of mode b names cross-origin isolation, for example: `thread::send without -async needs a cross-origin isolated page (COOP and COEP headers)`.
 
 ## Acceptance
 
-- `CAP zig build wasm && node tests/web/wasm-smoke.mjs zig-out/lib/ztcl.wasm`.
+- `CAP zig build wasm && zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-smoke.tcl zig-out/lib/ztcl.wasm`.
 - The files of `tests/thread/` that need no channel run in Node.js with `worker_threads` (mode a) and pass. CI runs them.
 - The same files run in headless Chromium on a test server with the headers COOP and COEP (mode a).
 - The tests of mode b run in headless Chromium on a test server with no such headers. Each command that waits gives the error of rule 4, and the async subset works.

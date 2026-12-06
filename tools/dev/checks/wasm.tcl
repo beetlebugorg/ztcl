@@ -25,15 +25,15 @@ measure wasm-size wasm -uses wasm-build {
 # The Node.js tests of the libraries: each one prints a line for each case.
 foreach {name limit about command} {
     wasm-smoke 3600 "The library loads in Node.js and runs a script."
-        {node tests/web/wasm-smoke.mjs zig-out/lib/ztcl.wasm}
+        {zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-smoke.tcl zig-out/lib/ztcl.wasm}
     wasm-host 600 "The commands of the host library, with fake hosts."
         {node tests/web/wasm-host.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm}
     wasm-web 600 "web/ztcl.mjs and the Node.js example."
         {node tests/web/wasm-web.mjs zig-out/lib/ztcl.wasm}
     wasm-shell 600 "The shell of the site, through web/ztcl-shell.mjs."
-        {node tests/web/wasm-shell.mjs zig-out/lib/ztcl-shell.wasm}
+        {zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-shell.tcl zig-out/lib/ztcl-shell.wasm}
     wasm-typeset 3600 "The typesetter in wasm makes the PDFs of the native runner."
-        {node tests/web/wasm-typeset.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-shell.wasm}
+        {zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-typeset.tcl zig-out/lib/ztcl.wasm zig-out/lib/ztcl-shell.wasm}
     web-api 3600 "The commands web:: of the host library with a fake navigator.serial."
         {node tests/web/web-api.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm}
     web-groups 3600 "The Tcl wrappers of the groups of web:: and the demo scripts, with fake device APIs."

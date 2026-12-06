@@ -38,7 +38,7 @@ A tool `tools/NAME.tcl` runs in ztcl: `zig-out/bin/ztcl --allow file,channels,ex
 | `node tests/web/web-groups.mjs zig-out/lib/ztcl-host.wasm` | Tests the Tcl wrappers of the groups of `web::` (`src/web/`) and the demo scripts of the playground with fake device APIs. |
 | `zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/web-demos.tcl /usr/bin/chromium` | Runs the demo pages of the Web APIs (`docs/site/playground/`) in a headless Chromium with fake device APIs. Build with `zig build wasm-host` first. |
 | `zig build wasm-shell` | Builds `zig-out/lib/ztcl-shell.wasm`: the library with the shell, for the site. |
-| `node tests/web/wasm-shell.mjs zig-out/lib/ztcl-shell.wasm` | Tests that shell through `web/ztcl-shell.mjs`. |
+| `zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-shell.tcl zig-out/lib/ztcl-shell.wasm` | Tests that shell through `web/ztcl-shell.mjs`. |
 | `ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/site-shell.tcl chromium URL` | Tests the shell of a page of the built site in a headless Chromium. |
 | `ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/site-helper.tcl chromium URL` | Tests the helpers of a page of the built site and their shell in a headless Chromium. The server needs the site at `/ztcl/` and a ztk web build at `/ztk/play/`; the top of the file has the commands. |
 | `ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/site-course.tcl chromium URL` | Tests the shell of a lesson of the Learn course in a headless Chromium: the Run links, the scroll position, the saved commands, and the sheet on a small screen. |

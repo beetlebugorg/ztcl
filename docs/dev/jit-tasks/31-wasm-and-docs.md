@@ -17,12 +17,12 @@ Prove that the WebAssembly build has no JIT code, and record the state of each t
 ## Acceptance
 
 ```sh
-CAP zig build wasm && node tests/web/wasm-smoke.mjs
+CAP zig build wasm && zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-smoke.tcl
 ls -l zig-out/lib/ztcl.wasm         # at most 1 % larger than before task 10
 CAP zig build test
 ```
 
-A test (`tests/web/wasm-smoke.mjs`) checks that the module has no export whose name has `jit`.
+A test (`tests/web/wasm-smoke.tcl`) checks that the module has no export whose name has `jit`.
 
 For each target of `docs/dev/jit.md`, the table has: tested or not, the machine, the date, and the result of `tools/jit-diff.tcl`.
 
