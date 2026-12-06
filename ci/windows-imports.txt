@@ -1,6 +1,6 @@
 # The DLLs that a Windows program of ztcl may import: each one loads at
 # the start of the program, so each one is in every supported Windows (10
-# and 11, x86-64 and arm64). tools/pe-imports.py checks the import table
+# and 11, x86-64 and arm64). tools/pe-imports.tcl checks the import table
 # against this list. A DLL of an optional feature of Windows does not go
 # here: it loads at its first use from the folder of the system (whp.zig).
 advapi32.dll

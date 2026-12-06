@@ -24,7 +24,7 @@ test "$(./hello a b)" = "$(printf 'hello from main.tcl a b\na file in the payloa
 for t in x86_64-linux aarch64-linux x86_64-macos aarch64-macos x86_64-windows aarch64-windows; do
     "$z" build --target $t -o hello-$t --embed lib.tcl --embed data main.tcl
 done
-python3 -I "$root/tools/pe-imports.py" hello-x86_64-windows hello-aarch64-windows
+"$root/zig-out/bin/ztcl" --allow file,channels --tclsh "$root/tools/pe-imports.tcl" hello-x86_64-windows hello-aarch64-windows
 if command -v qemu-aarch64 > /dev/null; then
     test "$(qemu-aarch64 ./hello-aarch64-linux x | head -1)" = "hello from main.tcl x"
 fi

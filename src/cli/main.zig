@@ -132,7 +132,7 @@ var flush_each = false;
 /// libraries of the hypervisor, `whp.zig`) and each DLL that a library of
 /// the system loads by name then never come from the current folder, the
 /// folder of the program, or PATH. The DLLs of the import table load
-/// before `main`, and each one is in each Windows (tools/pe-imports.py
+/// before `main`, and each one is in each Windows (tools/pe-imports.tcl
 /// checks the list in CI).
 extern "kernel32" fn SetDefaultDllDirectories(flags: u32) callconv(.winapi) i32;
 

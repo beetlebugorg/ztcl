@@ -1,0 +1,1 @@
+- **`tools/pe-imports.tcl` checks the DLLs of a Windows program**, in place of `tools/pe-imports.py`. ztcl and ztk share the file. It runs in tclsh 8.6 and in ztcl, and the release job, CI, and the checks `build-native` and `windows` use it.
