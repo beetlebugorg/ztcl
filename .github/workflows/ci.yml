@@ -20,9 +20,10 @@ on:
         description: Run each job (false runs the jobs of the files since the last passed run of main)
         type: boolean
         default: true
-  # The full matrix (macOS, Windows) runs every 6 hours on main.
+  # The full matrix (macOS, Windows), the fuzzers, the size checks, and
+  # the benchmarks run each night on main.
   schedule:
-    - cron: "23 */6 * * *"
+    - cron: "23 3 * * *"
 
 permissions:
   contents: read
@@ -441,7 +442,7 @@ jobs:
         run: |
           zig build install
           zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/markdown-spec.tcl
-          zig build markdown-fuzz -- --count 50000
+          [ "${{ needs.plan.outputs.full }}" != true ] || zig build markdown-fuzz -- --count 50000
       - name: The commands of a project
         if: needs.plan.outputs.test == 'true'
         run: ./dev check run -strict project
@@ -457,7 +458,7 @@ jobs:
   fuzz:
     name: Fuzzers and TLS (ubuntu-latest)
     needs: [plan, build-linux]
-    if: needs.plan.outputs.test == 'true' || needs.plan.outputs.tls == 'true' || needs.plan.outputs.fuzz_virtio == 'true' || needs.plan.outputs.fuzz_dns == 'true'
+    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.tls == 'true' || needs.plan.outputs.fuzz_virtio == 'true' || needs.plan.outputs.fuzz_dns == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -466,7 +467,7 @@ jobs:
           version: ${{ env.ZIG_VERSION }}
           configs: ${{ needs.plan.outputs.cfg_fuzz }}
       - name: Fuzz random procs in the interpreter, the JIT, and AOT code
-        if: needs.plan.outputs.test == 'true'
+        if: needs.plan.outputs.full == 'true' && (needs.plan.outputs.test == 'true')
         run: zig build proc-fuzz -- --seconds 60 --seed "$(date -u +%Y%m%d)" --no-tclsh
       - name: Install the runner
         if: needs.plan.outputs.tls == 'true'
@@ -481,9 +482,9 @@ jobs:
         run: |
           ulimit -v 6000000
           zig build tls-x509-test -Doptimize=ReleaseSafe -- "$(zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch-x509-limbo.tcl)"
-          zig build x509-fuzz -- --seconds 60
+          [ "${{ needs.plan.outputs.full }}" != true ] || zig build x509-fuzz -- --seconds 60
       - name: Fuzz the virtio devices as a hostile guest
-        if: needs.plan.outputs.fuzz_virtio == 'true'
+        if: needs.plan.outputs.full == 'true' && (needs.plan.outputs.fuzz_virtio == 'true')
         run: |
           ulimit -v 6000000
           # A scheduled or manual run fuzzes for 15 minutes.
@@ -491,7 +492,7 @@ jobs:
           if [ "${{ github.event_name }}" = schedule ] || [ "${{ github.event_name }}" = workflow_dispatch ]; then secs=900; fi
           zig build virtio-fuzz -- --seconds "$secs" --seed "$GITHUB_RUN_ID"
       - name: Fuzz the reader of DNS answers and of resolv.conf
-        if: needs.plan.outputs.fuzz_dns == 'true'
+        if: needs.plan.outputs.full == 'true' && (needs.plan.outputs.fuzz_dns == 'true')
         run: |
           ulimit -v 6000000
           # A scheduled or manual run fuzzes for 15 minutes.
@@ -887,6 +888,7 @@ jobs:
         run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/aot-check.tcl
       # Each program also runs at 4 random memory limits.
       - name: Fuzzer of the JIT
+        if: needs.plan.outputs.full == 'true'
         run: |
           for f in tests/jit/replay/*.tcl; do zig build jit-fuzz -- --replay "$f"; done
           zig build jit-fuzz -- --seconds 600 --mem-runs 4
@@ -940,7 +942,7 @@ jobs:
       # Each program also runs at 4 random memory limits. A scheduled run
       # fuzzes for longer.
       - name: Fuzzer of the JIT
-        if: needs.plan.outputs.jit == 'true'
+        if: needs.plan.outputs.full == 'true' && (needs.plan.outputs.jit == 'true')
         env:
           FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && '120' || '900' }}
         run: |
@@ -973,12 +975,12 @@ jobs:
             wasm-tools json-from-wast "$f" -o "json/$n/$n.json" --wasm-dir "json/$n" > /dev/null; done
           cd .. && zig build wasm-spec -- spec/json/*/*.json
           zig build wasm-spec -- -nojit spec/json/*/*.json
-          zig build wasm-fuzz -- -seed "$GITHUB_RUN_NUMBER" -count 300
+          [ "${{ needs.plan.outputs.full }}" != true ] || zig build wasm-fuzz -- -seed "$GITHUB_RUN_NUMBER" -count 300
           zig build && tests/wasm/run.sh
       # The wall times for docs/jit.md: the best of 5 runs of each script.
       # The step checks nothing, so pull requests skip it.
       - name: Time the JIT
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'schedule'
         run: |
           zig build -Doptimize=ReleaseFast -p rel
           for f in bench/sum.tcl bench/dsum.tcl bench/nested.tcl bench/foreach.tcl bench/fib.tcl; do
@@ -1089,7 +1091,7 @@ jobs:
           node tests/web/wasm-aot.mjs --quiet --sweep 4 tests/jit/*.tcl tests/mem/*.tcl bench/*.tcl
           node tests/web/wasm-aot.mjs --quiet --gc-stress 7 tests/jit/*.tcl tests/mem/*.tcl
           node tests/web/wasm-aot-suite.mjs
-          zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/wasm-aot-fuzz.tcl -n 100 -k 2
+          [ "${{ needs.plan.outputs.full }}" != true ] || zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/wasm-aot-fuzz.tcl -n 100 -k 2
       - uses: ./.github/actions/compile-report
         if: always()
 
@@ -1115,7 +1117,7 @@ jobs:
       - name: Point procs compiled to wasm
         run: |
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/point-wasm-diff.tcl
-          zig build point-wasm-fuzz -- --count 300
+          [ "${{ needs.plan.outputs.full }}" != true ] || zig build point-wasm-fuzz -- --count 300
           node tests/web/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
 
   # The same checks on macOS arm64, where the native build links the
@@ -1141,7 +1143,7 @@ jobs:
       - name: Point procs compiled to wasm
         run: |
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/point-wasm-diff.tcl
-          zig build point-wasm-fuzz -- --count 300
+          [ "${{ needs.plan.outputs.full }}" != true ] || zig build point-wasm-fuzz -- --count 300
           node tests/web/wasm-point.mjs zig-out/lib/ztcl-simd.wasm
       - uses: ./.github/actions/compile-report
         if: always()
@@ -1214,7 +1216,7 @@ jobs:
   size-cliffs:
     name: Size cliffs
     needs: [plan, build-linux]
-    if: needs.plan.outputs.test == 'true'
+    if: needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -1283,7 +1285,8 @@ jobs:
       - name: The spec tests of WebAssembly 2.0
         run: ./dev check run -strict wasm-spec
       - name: The JIT against the interpreter on random modules
-        run: zig build wasm-fuzz -- -seed "$GITHUB_RUN_NUMBER" -count 300
+        run: |
+          [ "${{ needs.plan.outputs.full }}" != true ] || zig build wasm-fuzz -- -seed "$GITHUB_RUN_NUMBER" -count 300
       - name: WASI programs
         run: zig build && tests/wasm/run.sh
       # Tcl 8.6.16 from its source release, as in the CI image
