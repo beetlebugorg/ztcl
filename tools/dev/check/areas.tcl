@@ -81,8 +81,11 @@ namespace eval dev::check {
         -roots [list $runner src/cli/wasi_run.zig src/wasi/p3.zig] \
         -globs {src/wasi/** wit/** tests/wasi* tools/wasm/wasi* tools/wasm/witgen/** examples/wasm/**
                 tests/device-examples.sh}
+    # The C packages, libztcl, and the wasm engine: only their own files.
+    # Each root reached all of src/, so the area has none. The full run
+    # of each night runs them too.
     area cext -ci {cext cext_wasm wasm_engine} \
-        -roots [list $runner src/libztcl.zig src/tclstub.zig src/cext_stubs.zig src/wasm.zig src/wasm_spec.zig src/wasm_fuzz.zig] \
-        -globs {src/cext/** src/wasmrt/** tests/cext/** tests/libztcl/** tests/wasm/**
+        -globs {src/cext/** src/wasmrt/** src/wasm_spec.zig src/wasm_fuzz.zig src/capi.zig src/libztcl.zig
+                src/tclstub.zig src/cext_stubs.zig tests/cext/** tests/libztcl/** tests/wasm/**
                 tests/wasm-spec.sh tools/cext/** tools/libztcl/** packaging/libztcl/**}
 }
