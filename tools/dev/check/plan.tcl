@@ -28,6 +28,7 @@ namespace eval dev::check {
         debug    {}
         dtest    {}
         prt      {}
+        fz       {}
         web      {}
         rt       {}
         safe     -Doptimize=ReleaseSafe
@@ -59,10 +60,11 @@ namespace eval dev::check {
     # compile has a group of its own, so that the jobs that do not use it
     # do not wait for it: the runner of the Tcl suite (safe), the release
     # runner (fast), the runtime of point procs (prt: two ReleaseFast
-    # programs), and the runners with the AOT region and C packages. On
+    # programs), the fuzzers of the full run (fz: some are release
+    # builds), and the runners with the AOT region and C packages. On
     # macOS each config is in one group.
     variable groups {
-        debug native  aot aot  cext cext  prt point
+        debug native  aot aot  cext cext  prt point  fz fuzz
         dtest utest  gc gc  nojit nojit
         safe safe  fast fast
         web wasm  cwasm cwasm  wasi wasi  sync wasi  callback wasi
@@ -72,7 +74,7 @@ namespace eval dev::check {
     # starts when the groups that it needs are built. The unit tests of
     # the three builds compile in their own jobs, at the same time as the
     # runner. dtest is the debug build with only the unit tests.
-    variable linuxGroups {native utest gc nojit safe fast point aot cext wasm cwasm wasi rt}
+    variable linuxGroups {native utest gc nojit safe fast point aot cext fuzz wasm cwasm wasi rt}
     # job -> {key -> builds}, in the order of ci.yml. A fuzzer runs only
     # in the full run of each night, so its build has the key full.
     variable jobs [dict create]
@@ -95,8 +97,8 @@ namespace eval dev::check {
     job test           {test {linux debug {install run} linux dtest test linux gc test linux nojit test}} {{Quick check} {Test (ubuntu-latest)}}
     job cli            {test {linux debug {install image-sample ztinit}} jit {linux aot install}
                         markdown {linux debug markdown-spec}
-                        full {linux debug markdown-fuzz}} {{Test (ubuntu-latest)}}
-    job fuzz           {full {linux debug {proc-fuzz x509-fuzz virtio-fuzz dns-fuzz}}
+                        full {linux fz markdown-fuzz}} {{Test (ubuntu-latest)}}
+    job fuzz           {full {linux fz {proc-fuzz x509-fuzz virtio-fuzz dns-fuzz}}
                         tls {linux safe {tls-wycheproof tls-x509-test} linux debug {install tls-interop}}} {{Test (ubuntu-latest)}}
     job sqlite         {sqlite {linux debug install}} {}
     job doc-examples   {doc_examples {linux debug install}} {{Doc examples 0} {Doc examples 1}}
@@ -115,14 +117,14 @@ namespace eval dev::check {
     job jit-arm64-linux {native {}} {{JIT (ubuntu-24.04-arm)}}
     job suite          {suite {linux safe install}} {{Tcl 8.6.16 suite}}
     job wasm           {wasm {linux web {wasm wasm-shell wasm-host enclave-core wasm-threads} linux debug install}} {WebAssembly}
-    job wasm-aot       {wasm_compile {linux debug install linux web {wasm wasm-aot}} full {linux debug jit-fuzz}} {{WebAssembly, compiled procs}}
-    job wasm-point     {wasm_compile {linux debug install linux prt point-rt linux web wasm-simd} full {linux debug point-wasm-fuzz}} {{WebAssembly, point procs}}
+    job wasm-aot       {wasm_compile {linux debug install linux web {wasm wasm-aot}} full {linux fz jit-fuzz}} {{WebAssembly, compiled procs}}
+    job wasm-point     {wasm_compile {linux debug install linux prt point-rt linux web wasm-simd} full {linux fz point-wasm-fuzz}} {{WebAssembly, point procs}}
     job wasm-point-macos {wasm_compile {macos debug {install point-rt} macos web wasm-simd} full {macos debug point-wasm-fuzz}} {{WebAssembly, point procs (macOS)}}
     job wasi           {wasi {linux wasi install linux debug {install witgen} linux web {wasi-bindings wasi-component}
                               linux sync wasi-spike linux callback wasi-spike}} {WASI}
     job size-cliffs    {full {linux fast install linux debug install}} {{Size cliffs}}
     job device-examples {wasi {linux debug install}} {{Device examples}}
-    job wasm-engine    {wasm_engine {linux debug {install wasm-spec} linux web cext-stubs} full {linux debug wasm-fuzz}} {{wasm engine}}
+    job wasm-engine    {wasm_engine {linux debug {install wasm-spec} linux web cext-stubs} full {linux fz wasm-fuzz}} {{wasm engine}}
     job suite-full     {full {linux safe suite-runner linux debug install}} {{Tcl 8.6.16 suite, all files}}
     job suite-9        {full {linux debug install linux safe suite-runner}} {{Tcl 9.1.0 suite}}
     job test-full      {full {}} {}
