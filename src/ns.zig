@@ -783,13 +783,33 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                 // The imports of the key in other namespaces go too.
                 try dropImportsOf(it, k);
             }
-            for (it.global.vars.items) |e| if (std.mem.startsWith(u8, e.name, prefix)) {
-                // The global namespace keeps errorInfo and errorCode, so
-                // an error that runs the delete keeps its report, as
-                // TclTeardownNamespace of Tcl.
-                if (space.len == 0 and (eql(e.name, "errorInfo") or eql(e.name, "errorCode"))) continue;
-                e.cell.v = .undef;
-            };
+            // The entries of the variables go from the global frame, so
+            // the table does not grow with each namespace that a script
+            // makes and deletes (#1840). A link to a cell keeps the cell,
+            // which stays unset, as a variable of a deleted namespace in
+            // Tcl. A new variable of the same name gets a new cell.
+            const g = &it.global;
+            var kept: usize = 0;
+            for (g.vars.items) |e| {
+                if (std.mem.startsWith(u8, e.name, prefix)) {
+                    // The global namespace keeps errorInfo and errorCode, so
+                    // an error that runs the delete keeps its report, as
+                    // TclTeardownNamespace of Tcl.
+                    if (space.len == 0 and (eql(e.name, "errorInfo") or eql(e.name, "errorCode"))) {
+                        g.vars.items[kept] = e;
+                        kept += 1;
+                        continue;
+                    }
+                    e.cell.v = .undef;
+                    if (space.len > 0 and kept >= g.own) continue;
+                }
+                g.vars.items[kept] = e;
+                kept += 1;
+            }
+            if (kept != g.vars.items.len) {
+                g.vars.shrinkRetainingCapacity(kept);
+                g.resetIndex();
+            }
             it.epoch += 1;
         }
         return Value.empty;

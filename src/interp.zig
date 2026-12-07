@@ -261,6 +261,12 @@ pub const Frame = struct {
         return if (f.index.get(name)) |i| i else null;
     }
 
+    /// Drops the hash index after entries left `vars`. The next search
+    /// makes it again.
+    pub fn resetIndex(f: *Frame) void {
+        f.dropIndex();
+    }
+
     noinline fn dropIndex(f: *Frame) void {
         @branchHint(.cold);
         f.index.clearRetainingCapacity();
