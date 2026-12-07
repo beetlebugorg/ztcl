@@ -830,6 +830,24 @@ proc z::kitpages {} {
 # line has a name, the path in the ztcl site, the path in the ztk site,
 # and the attributes of the link. A path "-" is a link of the other site
 # only. A ztcl checkout with no such file has the old links.
+# The link of the sub-bar to mark on the page P: the link whose path is
+# the longest start of P, as Learn on a lesson of learn/, or Docs.
+proc z::section {p} {
+    set best Docs
+    set len 0
+    if {[fm::kind docs/site/kit/links.tsv] ne "file"} { return [expr {[string match reference/* $p] ? "Reference" : "Docs"}] }
+    foreach line [split [fm::read docs/site/kit/links.tsv] \n] {
+        if {$line eq "" || [string match #* $line]} continue
+        lassign [split $line \t] name href
+        if {$href eq "-" || [string match https:* $href]} continue
+        if {[string match $href* $p] && [string length $href] > $len} {
+            set best $name
+            set len [string length $href]
+        }
+    }
+    return $best
+}
+
 proc z::links {root current} {
     set rows {}
     if {[fm::kind docs/site/kit/links.tsv] eq "file"} {
@@ -893,11 +911,10 @@ proc z::kitpage {src path} {
 }
 
 # The sub-bar of page.html gets the links of z::links. A page of the
-# command reference marks the link Reference, and each other page marks
-# the link Docs, as tools/build-docs.py of ztcl did.
+# page marks the link of its section (z::section).
 proc z::page {page html} {
     set root [string repeat ../ [regexp -all / [dict get $page page]]]
-    set cur [expr {[string match reference/* [dict get $page page]] ? "Reference" : "Docs"}]
+    set cur [section [dict get $page page]]
     if {[regexp -indices {<nav class="bb-links" aria-label="Site">(.*?)</nav>} $html - in]} {
         set html [string replace $html {*}$in [links $root $cur]]
     }
