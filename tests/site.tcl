@@ -65,18 +65,19 @@ puts "ok: no page shows a comment of the Markdown as text ([llength $pages] page
 
 # The sub-bar of each page has the links of docs/site/kit/links.tsv for
 # ztcl, in the order of the file. ztk has the same file, so the links of
-# both sites stay in the same order. In the file, the links of both sites
-# come before the links of one site.
+# both sites stay in the same order. In the file, the links of one site
+# come before the links of both sites: the sub-bar is aligned to the
+# right, so the links of both sites keep their place.
 set want {}
-set shared 1
+set shared 0
 foreach line [split [run::readBinary $root/docs/site/kit/links.tsv] \n] {
     if {$line eq "" || [string match #* $line]} continue
     lassign [split $line \t] name ztcl ztk
-    if {$ztcl ne "-" && $ztk ne "-" && !$shared} {
-        puts "FAIL: docs/site/kit/links.tsv: the link $name of both sites comes after a link of one site"
+    if {($ztcl eq "-" || $ztk eq "-") && $shared} {
+        puts "FAIL: docs/site/kit/links.tsv: the link $name of one site comes after a link of both sites"
         finish 1
     }
-    if {$ztcl eq "-" || $ztk eq "-"} {set shared 0}
+    if {$ztcl ne "-" && $ztk ne "-"} {set shared 1}
     if {$ztcl ne "-"} {lappend want $name $ztcl}
 }
 set bad {}

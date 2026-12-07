@@ -161,7 +161,7 @@ h1, h2, h3, h4 { font-family: var(--head); }
 .bb-sib { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; color: var(--text-2); text-decoration: none; padding: 8px 9px; font: 600 17px/1 var(--head); font-variant-caps: all-small-caps; letter-spacing: .06em; }
 .bb-sib:hover { color: var(--text); background: var(--bg-soft); }
 .bb-sib::before { content: ""; width: 7px; height: 7px; background: currentColor; }
-.bb-links { display: flex; justify-content: center; align-items: stretch; gap: 4px; height: 34px; padding: 0 24px; border-top: 1px solid var(--line-strong); overflow-x: auto; scrollbar-width: none; }
+.bb-links { display: flex; justify-content: flex-end; align-items: stretch; gap: 4px; height: 34px; padding: 0 24px; border-top: 1px solid var(--line-strong); overflow-x: auto; scrollbar-width: none; }
 .bb-links a { display: inline-flex; align-items: center; white-space: nowrap; color: var(--text-2); text-decoration: none; padding: 0 10px; border-radius: 0; font: 600 14px/1 var(--head); font-variant-caps: all-small-caps; letter-spacing: .07em; }
 .bb-links a:hover { color: var(--text); background: var(--bg-soft); }
 .bb-links a[aria-current] { color: var(--text); background: none; box-shadow: inset 0 -2px var(--text); }
