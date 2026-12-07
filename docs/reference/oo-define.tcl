@@ -14,7 +14,7 @@ command oo::define {
 
         The definition words are `constructor`, `destructor`, `method`, `forward`, `variable`, `superclass`, `mixin`, `filter`, `export`, `unexport`, `deletemethod`, `renamemethod`, and `self`. A definition word exists only in a definition script, so a command such as `method` at the top level is an unknown command. An error in a definition script stops the script, and the changes before the error stay.
 
-        `superclass`, `mixin`, and `filter` replace their list, and `variable` adds to its list. The words `-append`, `-set`, and `-clear` before the values choose the change: `-append` adds the values at the end, `-set` replaces the list, and `-clear` empties it.
+        `superclass`, `mixin`, `filter`, and `variable` are slots: objects of the class `oo::Slot`, such as `oo::define::superclass`. `superclass` and `mixin` replace their list, and `filter` and `variable` add to their list. The words `-append`, `-set`, and `-clear` before the values choose the change: `-append` adds the values at the end, `-set` replaces the list, and `-clear` empties it. A class of a script can have `oo::Slot` as its superclass, with the methods `Get` and `Set` of its own list.
 
         The examples of each page run in order in one interpreter.
     }
@@ -22,11 +22,7 @@ command oo::define {
     names {oo::define::constructor oo::define::deletemethod oo::define::destructor oo::define::export oo::define::filter oo::define::forward oo::define::method oo::define::mixin oo::define::renamemethod oo::define::self oo::define::superclass oo::define::unexport oo::define::variable}
     see {oo::class oo::objdefine my next self}
     difference {Tcl 9.1 has the definition words `private`, `classmethod`, `initialise`, and `definitionnamespace`, and the slot operations `-prepend` and `-remove`. ztcl has the words and the slot operations of Tcl 8.6 in each release.}
-    difference {Tcl 8.6 gives the error `unknown method "-remove": must be -append, -clear or -set` for an unknown slot operation. In ztcl such a word is a plain value for `filter` and `variable`, and an unknown class for `superclass` and `mixin`.}
-    difference {For a class name that is not an object, Tcl 8.6 gives `NAME does not refer to an object` with the code `TCL LOOKUP OBJECT NAME`. ztcl gives `class "NAME" does not exist` with the code `TCL LOOKUP CLASS NAME`.}
-    difference {A CLASS that is an object and not a class gives the error `attempt to misuse API` with the code `TCL OO MONKEY_BUSINESS`. Tcl gives `does not refer to a class`.}
     difference {The `-errorcode` of an unknown definition word is `TCL LOOKUP COMMAND`, with no name at its end.}
-    difference {The definition words are not commands of the namespace `oo::define` in ztcl, so `info commands oo::define::*` is empty.}
     example {
         oo::class create A
         oo::define A method hi {} {return hi}
@@ -50,7 +46,7 @@ command oo::define {
     error {
         oo::object create plain
         oo::define plain method x {} {}
-    } {attempt to misuse API} {TCL OO MONKEY_BUSINESS} -note {plain is an object and not a class: use oo::objdefine.}
+    } {plain does not refer to a class} {TCL LOOKUP CLASS plain} -note {plain is an object and not a class: use oo::objdefine.}
 
     subcommand constructor {
         synopsis {oo::define CLASS constructor ARGS BODY}
@@ -332,7 +328,7 @@ command oo::define {
         } ::oo::object
         error {oo::define Dog superclass Dog} {attempt to form circular dependency graph} {TCL OO CIRCULARITY}
         error {oo::define Dog superclass Pet Pet} {class should only be a direct superclass once} {TCL OO REPETITIOUS}
-        error {oo::define Dog superclass nope} {class "nope" does not exist} {TCL LOOKUP CLASS nope}
+        error {oo::define Dog superclass nope} {nope does not refer to an object} {TCL LOOKUP OBJECT nope}
         option -append {
             type flag
             summary {Adds the classes after the superclasses of the class.}
@@ -404,7 +400,7 @@ command oo::define {
             [Dog new] speak
         } woof
         error {oo::define Dog mixin Dog} {may not mix a class into itself} {TCL OO SELF_MIXIN}
-        error {oo::define Dog mixin nope} {class "nope" does not exist} {TCL LOOKUP CLASS nope}
+        error {oo::define Dog mixin nope} {nope does not refer to an object} {TCL LOOKUP OBJECT nope}
         option -append {
             type flag
             summary {Adds the classes after the mixins of the class.}
@@ -433,7 +429,7 @@ command oo::define {
             error {
                 oo::class create MT
                 oo::define MT mixin -set nope
-            } {class "nope" does not exist} {TCL LOOKUP CLASS nope}
+            } {nope does not refer to an object} {TCL LOOKUP OBJECT nope}
         }
         option -clear {
             type flag
@@ -454,11 +450,10 @@ command oo::define {
         description {
             Sets the filters of CLASS to the METHOD names. A filter is a method of the object that runs in place of each method that a script calls on an instance, before that method. The filter calls `next` to run the method of the call, and can change its arguments and its result. `self target` in a filter gives the class and the name of the method of the call, and `self filter` gives the filter.
 
-            With no option the list is replaced, and with no METHOD the class has no filter. `-append` adds METHOD names after the ones of CLASS, and `-clear` removes each filter. A METHOD that does not exist is in the list, and the call of a method skips it.
+            With no option the METHOD names go at the end of the list, and with no METHOD the list stays. `-set` replaces the list, and `-clear` removes each filter. A METHOD that does not exist is in the list, and the call of a method skips it.
         }
         returns {An empty string.}
         see {{oo::objdefine filter} next self}
-        difference {In Tcl 8.6, `filter` with no option adds to the list, as `variable` does, and `filter` with no METHOD does not change the list.}
         argument METHOD {
             type {method name}
             optional
@@ -475,7 +470,7 @@ command oo::define {
         } {<bought milk>}
         example {info class filters Shop} Log
         example {
-            oo::define Shop filter
+            oo::define Shop filter -clear
             [Shop new] buy milk
         } {bought milk}
         error {

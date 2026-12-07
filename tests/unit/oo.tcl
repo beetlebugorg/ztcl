@@ -88,3 +88,7 @@ test {oo/244 slots: Get outside a definition} {catch {oo::define::filter Get} m;
 test {oo/244 slots: a name resolves outside the definition} {namespace eval sn244 {oo::class create mixin; oo::class create b {mixin mixin}; info class mixins b}} ::sn244::mixin
 test {oo/244 next names itself in a usage error} {oo::class create NA244 {method x y {}}; oo::class create NB244 {superclass NA244; method x y {next $y $y}}; catch {[NB244 new] x 1} m; NA244 destroy; set m} {wrong # args: should be "next y"}
 test {oo/244 info class usage} {catch {info class call a} m; set m} {wrong # args: should be "info class call className methodName"}
+test {oo/244 a command logs its trailing blanks} {proc p244 {} {error x   }; catch p244; lindex [split $::errorInfo \n] 2} {"error x   "}
+test {oo/244 eval names the object in full} {oo::class create EV244 {export eval}; EV244 create ev244; catch {ev244 eval {error bar}}; set r [lindex [split $::errorInfo \n] 3]; EV244 destroy; set r} {    (in "::ev244 eval" script line 1)}
+test {oo/244 empty superclass of a metaclass} {oo::class create M244 {superclass oo::class}; oo::define M244 superclass; set r [info class superclasses M244]; M244 destroy; set r} ::oo::class
+test {oo/244 delete in a destructor and next after the end} {oo::class create D1 {method m {} {lappend ::r d1}}; oo::class create D2 {superclass D1; destructor {lappend ::r dtor [catch {rename [self] {}}]}; method m {} {rename [self] {}; lappend ::r [catch next m] $m}}; set ::r {}; [D2 new] m; D1 destroy; set ::r} {dtor 0 1 {no next method implementation}}

@@ -289,6 +289,10 @@ pub const Parser = struct {
             var text_end = p.pos;
             while (true) {
                 p.skipSpace();
+                // The text of a command runs to its end, with the blanks
+                // before its terminator, as the command of Tcl_ParseCommand:
+                // the trace of an error shows `"error x   "`.
+                if (words.items.len > 0) text_end = p.pos;
                 if (p.pos >= p.src.len) break;
                 const c = p.src[p.pos];
                 if (c == '\n' or c == ';') {
