@@ -69,7 +69,7 @@ const exp_c5: f64 = 0x1.1111167a4d017p-7;
 // 2^(k/N) ~= H[k]*(1 + T[k]): exp_tab[2k] has the bits of T[k], and
 // exp_tab[2k+1] has the bits of H[k] - (k << 52)/N.
 const exp_tab = [2 * exp_n]u64{
-    0x0, 0x3ff0000000000000,
+    0x0,                0x3ff0000000000000,
     0x3c9b3b4f1a88bf6e, 0x3feff63da9fb3335,
     0xbc7160139cd8dc5d, 0x3fefec9a3e778061,
     0xbc905e7a108766d1, 0x3fefe315e86e7f85,
