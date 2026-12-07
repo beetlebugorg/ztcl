@@ -7,12 +7,13 @@
 # site, the path in the ztk site, and the attributes of the link. A path
 # "-" marks a link that only the other site has.
 #
-# The links of both sites come first, so each has the same place and name
-# on both sites. The links of one site come after them, in fixed slots.
-Playground	playground/	play/
-Reference	reference/	reference/	title="Command reference"
-Docs	overview/	overview/	class="bb-keep"
-Performance	performance/	performance/
+# The sub-bar is aligned to the right. The links of one site come first,
+# and the links of both sites come last, so each of those has the same
+# place and name on both sites, with Docs and Playground at the right end.
 Learn	learn/	-
 Widgets	-	widgets/
 Games	-	toys/
+Performance	performance/	performance/
+Reference	reference/	reference/	title="Command reference"
+Docs	overview/	overview/	class="bb-keep"
+Playground	playground/	play/
