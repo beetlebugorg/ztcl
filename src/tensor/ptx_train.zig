@@ -27,6 +27,8 @@
 //!   index kernels. The host checks each index first. `ungather` adds
 //!   the rows of each output row in the order of the index, from a list
 //!   that the host sorts, so its bits are the bits of the CPU.
+//! - `unwindow_DT` adds the parts of the windows of each output row in
+//!   the order of the CPU. `scatter_DT` writes the rows of a scatter.
 //! - `adam_DT`, `sgd_DT`: the steps of `kernels.adam` and `kernels.sgd`
 //!   in f64 with `.rn` ops, rounded once: the bits of the CPU.
 //!
@@ -64,6 +66,8 @@ pub fn write(o: *Writer) Writer.Error!void {
         try onehot(o, dt);
         try gather(o, dt);
         try ungather(o, dt);
+        try unwindow(o, dt);
+        try scatter(o, dt);
     }
 }
 
@@ -823,5 +827,72 @@ fn sgd(o: *Writer, dt: DT) Writer.Error!void {
         \\    st.global.{s} [%rd6], %x5;
         \\
     , .{ m, m });
+    try ptx.loopTail(o);
+}
+
+/// unwindow: o[i, c] = the sum in the dtype, from 0, of g[r, (i - r) cols
+/// + c] for r from max(0, i - w + 1) up to min(i, rows - 1): the order
+/// of `kernels.unwindow`.
+fn unwindow(o: *Writer, dt: DT) Writer.Error!void {
+    const t = ptx.ty(dt);
+    const m = ptx.mem(dt);
+    const es = ptx.size(dt);
+    const int = dt == .i32;
+    try o.print(".visible .entry unwindow_{s}(.param .u64 pg, .param .u64 po, .param .u32 pn, .param .u32 pcols, .param .u32 pw, .param .u32 prows)\n{{\n", .{@tagName(dt)});
+    try regs(o, dt);
+    try o.writeAll("    ld.param.u64 %rd1, [pg];\n    ld.param.u64 %rd3, [po];\n    ld.param.u32 %r3, [pn];\n    ld.param.u32 %r9, [pcols];\n    ld.param.u32 %r10, [pw];\n    ld.param.u32 %r11, [prows];\n");
+    try ptx.loopHead(o);
+    // %r12 = i, %r13 = c, %r14 = r (first), %r15 = the end of r.
+    try o.writeAll(
+        \\    div.u32 %r12, %r1, %r9;
+        \\    rem.u32 %r13, %r1, %r9;
+        \\    add.u32 %r14, %r12, 1;
+        \\    sub.u32 %r14, %r14, %r10;
+        \\    setp.lt.u32 %p4, %r12, %r10;
+        \\    selp.u32 %r14, 0, %r14, %p4;
+        \\    add.u32 %r15, %r12, 1;
+        \\    min.u32 %r15, %r15, %r11;
+        \\    mul.lo.u32 %r16, %r10, %r9;
+        \\
+    );
+    try o.print("    mov.{s} %x1, {s};\n", .{ t, ptx.imm(dt, 0) });
+    try o.writeAll(
+        \\UW:
+        \\    setp.ge.u32 %p5, %r14, %r15;
+        \\    @%p5 bra UW_END;
+        \\    sub.u32 %r17, %r12, %r14;
+        \\    mul.lo.u32 %r17, %r17, %r9;
+        \\    add.u32 %r17, %r17, %r13;
+        \\    mad.lo.u32 %r17, %r14, %r16, %r17;
+        \\
+    );
+    try at(o, 7, 1, "%r17", es);
+    try o.print("    ld.global.{s} %x2, [%rd7];\n    add{s}.{s} %x1, %x1, %x2;\n", .{ m, if (int) "" else ".rn", t });
+    try o.writeAll("    add.u32 %r14, %r14, 1;\n    bra.uni UW;\nUW_END:\n");
+    try ptx.plainNan(o, dt, "%x1");
+    try at(o, 8, 3, "%r1", es);
+    try o.print("    st.global.{s} [%rd8], %x1;\n", .{m});
+    try ptx.loopTail(o);
+}
+
+/// scatter on a copy of the tensor: row dst[k] of o gets row src[k] of
+/// the rows. The host keeps the last row of each index, so no two
+/// threads write one element.
+fn scatter(o: *Writer, dt: DT) Writer.Error!void {
+    const m = ptx.mem(dt);
+    const es = ptx.size(dt);
+    try o.print(".visible .entry scatter_{s}(.param .u64 pr, .param .u64 pd, .param .u64 ps, .param .u64 po, .param .u32 pn, .param .u32 pcols)\n{{\n", .{@tagName(dt)});
+    try regs(o, dt);
+    try o.writeAll("    ld.param.u64 %rd1, [pr];\n    ld.param.u64 %rd2, [pd];\n    ld.param.u64 %rd4, [ps];\n    ld.param.u64 %rd3, [po];\n    ld.param.u32 %r3, [pn];\n    ld.param.u32 %r9, [pcols];\n");
+    try ptx.loopHead(o);
+    try o.writeAll("    div.u32 %r12, %r1, %r9;\n    rem.u32 %r13, %r1, %r9;\n");
+    try at(o, 5, 2, "%r12", 4);
+    try o.writeAll("    ld.global.u32 %r14, [%rd5];\n    mad.lo.u32 %r15, %r14, %r9, %r13;\n");
+    try at(o, 6, 4, "%r12", 4);
+    try o.writeAll("    ld.global.u32 %r16, [%rd6];\n    mad.lo.u32 %r17, %r16, %r9, %r13;\n");
+    try at(o, 7, 1, "%r17", es);
+    try o.print("    ld.global.{s} %x1, [%rd7];\n", .{m});
+    try at(o, 8, 3, "%r15", es);
+    try o.print("    st.global.{s} [%rd8], %x1;\n", .{m});
     try ptx.loopTail(o);
 }

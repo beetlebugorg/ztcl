@@ -197,9 +197,9 @@ puts [shape [to cpu $c]]
 - **No GPU.** When the build has no backend, `libcuda.so.1` is missing, or the driver finds no GPU, `gpu available` is 0, `gpu info` gives the reason, `to gpu` gives an error with the reason, and `to auto` stays on the CPU. A command never moves a tensor between the devices by itself.
 - **The commands on the GPU.** A command with its tensors on the GPU gives a tensor on the GPU. These commands have a GPU kernel:
   - The element ops: `add`, `sub`, `mul`, `div`, `maximum`, `minimum`, `gt`, `lt`, `ge`, `le`, `eq` (with broadcast and a plain number as a scalar), `neg`, `abs`, `relu`, `step`, `square`, `sign`, `sqrt`, `recip`, `exp`, `log`, `tanh`, `sigmoid`, `gelu`, and `gelugrad`.
-  - The matrix ops: `matmul`, `linear`, and `tmatmul`.
+  - The matrix ops: `matmul`, `linear`, and `tmatmul`, also on a batch of matrices (rank 3).
   - The reductions: `sum`, `mean`, `max`, and `min` (each with `-axis` and `-keepdims`), and `sumto`.
-  - The rows and the shape: `reshape`, `transpose`, `expand`, `rows`, `concat`, `gather`, `ungather`, `pick`, `unpick`, and `onehot`. An index can be a list, a tensor on the CPU, or a tensor on the GPU.
+  - The rows and the shape: `reshape`, `transpose`, `expand`, `rows`, `concat`, `gather`, `ungather`, `scatter`, `pick`, `unpick`, `onehot`, `window`, and `unwindow`. An index can be a list, a tensor on the CPU, or a tensor on the GPU.
   - The training ops: `softmax`, `logsoftmax`, `layernorm`, `adam`, and `sgd`.
 
   So a tape (the section Training) runs on the GPU when its params are on the GPU. Each rule makes its new tensors on the device of its node, and `update` keeps the moments of the optimizer on the device of each parameter. `shape`, `dtype`, `rank`, `size`, `device`, and `check` read only the facts. `flat`, `item`, `tolist`, `bytes`, `equal`, and the string form copy the elements to the host. Each other command gives the error `tensor: the command has no GPU kernel`, and a command with tensors on both devices gives the error `the tensors are on cpu and gpu`.

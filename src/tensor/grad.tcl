@@ -249,28 +249,45 @@ proc ::ztcl::tensor::tape::b_neg {T i g} {
 
 # matmul A B: A (n by m) times B (m by k). linear X W: X times the
 # transpose of W. tmatmul A B: the transpose of A times B.
+# The ops of matrices take a batch (rank 3) too. FIT gives the gradient
+# G of node I in its rank: the sum over the batch when I is a matrix and
+# G a batch. ROWS2 gives the value of node X, or the tensor G when it is
+# given, as one matrix of the rows of the batch when X is a batch and W
+# a matrix, so the gradient of the matrix W is one tmatmul.
+proc ::ztcl::tensor::tape::fit {T i g} {
+    if {[rank $g] > [llength [shp $T $i]]} { return [sum $g -axis 0] }
+    return $g
+}
+proc ::ztcl::tensor::tape::rows2 {T x w {g ""}} {
+    set t [expr {$g eq "" ? [v $T $x] : $g}]
+    if {[rank [v $T $x]] == 3 && [llength [shp $T $w]] == 2} {
+        return [reshape $t [list -1 [lindex [shape $t] end]]]
+    }
+    return $t
+}
+
 proc ::ztcl::tensor::tape::m_matmul {T a b} { push $T matmul [matmul [v $T $a] [v $T $b]] [list $a $b] }
 proc ::ztcl::tensor::tape::b_matmul {T i g} {
     namespace upvar $T A A R R
     lassign $A($i) a b
-    if {$R($a)} { acc $T $a [linear $g [v $T $b]] }
-    if {$R($b)} { acc $T $b [tmatmul [v $T $a] $g] }
+    if {$R($a)} { acc $T $a [fit $T $a [linear $g [v $T $b]]] }
+    if {$R($b)} { acc $T $b [fit $T $b [tmatmul [rows2 $T $a $b] [rows2 $T $a $b $g]]] }
 }
 
 proc ::ztcl::tensor::tape::m_linear {T x w} { push $T linear [linear [v $T $x] [v $T $w]] [list $x $w] }
 proc ::ztcl::tensor::tape::b_linear {T i g} {
     namespace upvar $T A A R R
     lassign $A($i) x w
-    if {$R($x)} { acc $T $x [matmul $g [v $T $w]] }
-    if {$R($w)} { acc $T $w [tmatmul $g [v $T $x]] }
+    if {$R($x)} { acc $T $x [fit $T $x [matmul $g [v $T $w]]] }
+    if {$R($w)} { acc $T $w [fit $T $w [tmatmul [rows2 $T $x $w $g] [rows2 $T $x $w]]] }
 }
 
 proc ::ztcl::tensor::tape::m_tmatmul {T a b} { push $T tmatmul [tmatmul [v $T $a] [v $T $b]] [list $a $b] }
 proc ::ztcl::tensor::tape::b_tmatmul {T i g} {
     namespace upvar $T A A R R
     lassign $A($i) a b
-    if {$R($a)} { acc $T $a [linear [v $T $b] $g] }
-    if {$R($b)} { acc $T $b [matmul [v $T $a] $g] }
+    if {$R($a)} { acc $T $a [fit $T $a [linear [v $T $b] $g]] }
+    if {$R($b)} { acc $T $b [fit $T $b [matmul [v $T $a] $g]] }
 }
 
 # The functions of one element.

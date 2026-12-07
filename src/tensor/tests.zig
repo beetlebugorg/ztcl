@@ -125,7 +125,7 @@ test "each entry point checks its shapes, indices, and dtypes" {
         .{ "raw f32 2 abc", "!tensor raw: the shape {2} of f32 needs 8 bytes, and the value has 3" },
         .{ "frombytes abc 4", "!tensor frombytes: the shape {4} needs 4 bytes" },
         .{ "fromrows f32 3 {abc}", "!tensor fromrows: row 0 has 3 bytes, and a row needs 12" },
-        .{ "softmax [ones 3]", "!tensor softmax: the command needs rank 2" },
+        .{ "softmax [ones 3]", "!tensor softmax: the command needs rank 2 or more" },
         .{ "softmax [ones {2 0}]", "!tensor softmax: the rows are empty" },
         .{ "item $a", "!tensor item: the tensor has 6 elements" },
         .{ "perm -1 0", "!tensor perm: the count -1 is out of range" },
@@ -888,6 +888,59 @@ test "the training commands on the gpu agree with the cpu" {
         .{ "set i [to gpu [of {1 2 3 -4} -dtype i32]]; list [sum $i] [mean $i] [max $i]", "{tensor i32 {} 2} {tensor i32 {} 0} {tensor i32 {} 3}" },
         .{ "pick [to gpu [of {{1 2}}]] {2}", "!tensor pick: index out of range" },
         .{ "layernorm [to gpu [of {{1 2}}]] [of {1 1}] [of {0 0}] 1e-5", "!tensor layernorm: the tensors are on cpu and gpu" },
+    }, 1 << 30, null);
+}
+
+test "matmul, linear, and tmatmul take a batch of matrices, and the tape too" {
+    try evalAll(&.{
+        .{ "set a [randn {3 5 6} -seed 5]; set b [randn {3 6 4} -seed 6]; set m [randn {6 4} -seed 7]; shape [matmul $a $b]", "3 5 4" },
+        .{ "equal [reshape [rows [matmul $a $b] 1 1] {5 4}] [matmul [reshape [rows $a 1 1] {5 6}] [reshape [rows $b 1 1] {6 4}]]", "1" },
+        .{ "equal [reshape [matmul $a $m] {15 4}] [matmul [reshape $a {15 6}] $m]", "1" },
+        .{ "list [shape [linear $a [randn {3 4 6}]]] [shape [linear $a [randn {4 6}]]] [shape [tmatmul $a [randn {3 5 2}]]] [shape [matmul [randn {2 5}] $a]]", "{3 5 4} {3 5 4} {3 6 2} {3 2 6}" },
+        .{ "matmul $a [randn {2 6 4}]", "!tensor matmul: the shapes {3 5 6} and {2 6 4} do not match" },
+        .{ "equal [reshape [softmax $a] {15 6}] [softmax [reshape $a {15 6}]]", "1" },
+        .{
+            \\proc f {H W} { item [sum [square [softmax [linear [matmul $H $W] $H]]]] }
+            \\set H [randn {3 5 6} -seed 11 -dtype f64]
+            \\set W [randn {6 6} -seed 12 -dtype f64]
+            \\set T [tape]
+            \\set h [$T param $H]
+            \\set w [$T param $W]
+            \\$T backward [$T sum [$T square [$T softmax [$T linear [$T matmul $h $w] $h]]]]
+            \\set e 1e-6
+            \\set dw [expr {([f $H [add $W [reshape [mul [onehot {7} 36 f64] $e] {6 6}]]] - [f $H $W]) / $e}]
+            \\set dh [expr {([f [add $H [reshape [mul [onehot {40} 90 f64] $e] {3 5 6}]] $W] - [f $H $W]) / $e}]
+            \\list [expr {abs($dw - [lindex [flat [$T grad $w]] 7]) < 1e-5}] [expr {abs($dh - [lindex [flat [$T grad $h]] 40]) < 1e-5}] [shape [$T grad $w]]
+            ,
+            "1 1 {6 6}",
+        },
+    });
+}
+
+test "window, unwindow, scatter, and the batches on the gpu agree with the cpu" {
+    if (!try haveGpu()) return;
+    try evalGpu(&.{
+        .{
+            \\set out {}
+            \\set x [randn {40 7} -seed 1]
+            \\lappend out [equal [window $x 3] [to cpu [window [to gpu $x] 3]]]
+            \\set w [randn {38 21} -seed 2]
+            \\lappend out [equal [unwindow $w 3] [to cpu [unwindow [to gpu $w] 3]]]
+            \\set t [randn {10 4} -seed 3]
+            \\set r [randn {5 4} -seed 4]
+            \\lappend out [equal [scatter $t {2 7 2 0 9} $r] [to cpu [scatter [to gpu $t] {2 7 2 0 9} [to gpu $r]]]]
+            \\set a [randn {3 5 6} -seed 5]
+            \\set b [randn {3 6 4} -seed 6]
+            \\set m [randn {6 4} -seed 7]
+            \\lappend out [equal [matmul $a $b] [to cpu [matmul [to gpu $a] [to gpu $b]]]]
+            \\lappend out [equal [matmul $a $m] [to cpu [matmul [to gpu $a] [to gpu $m]]]]
+            \\lappend out [equal [linear $a [randn {3 4 6}]] [to cpu [linear [to gpu $a] [to gpu [randn {3 4 6}]]]]]
+            \\lappend out [equal [tmatmul $a [randn {3 5 2}]] [to cpu [tmatmul [to gpu $a] [to gpu [randn {3 5 2}]]]]]
+            \\lappend out [expr {[item [max [abs [sub [softmax $a] [to cpu [softmax [to gpu $a]]]]]]] < 1e-6}]
+            \\lsort -unique $out
+            ,
+            "1",
+        },
     }, 1 << 30, null);
 }
 
