@@ -184,7 +184,10 @@ jobs:
           mkdir -p dist "pkg/$name"
           zig build wasm
           zig build
-          zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-smoke.tcl zig-out/lib/ztcl.wasm
+          # The browser test of the library runs in CI on the same commit.
+          # Here Node.js loads the library: a release must not wait on a
+          # browser that does not start on the runner.
+          node tests/web/wasm-web.mjs zig-out/lib/ztcl.wasm
           cp zig-out/lib/ztcl.wasm LICENSE "pkg/$name/"
           cp -r licenses "pkg/$name/"
           tar -C pkg -czf "dist/$name.tar.gz" "$name"
