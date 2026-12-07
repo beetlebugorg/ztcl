@@ -193,7 +193,54 @@ fn close(it: *Interp, p: *anyopaque) void {
 
 fn freeSound(a: std.mem.Allocator, snd: *Sound) void {
     a.free(snd.pcm);
+    freeLayers(a, snd.layers);
     a.destroy(snd);
+}
+
+fn freeLayers(a: std.mem.Allocator, layers: []engine_mod.Layer) void {
+    for (layers) |l| {
+        for (l.takes) |t| a.free(t);
+        a.free(l.takes);
+    }
+    a.free(layers);
+}
+
+/// The layers of `load -layers {TOP {FILE ...} ...}`: each TOP is the
+/// highest gain of its layer, above the TOP before it, and at most 1.
+/// Each FILE is a WAV file, read as `load FILE` reads it.
+fn loadLayers(it: *Interp, rate: u32, spec: Value, readFile: *const fn (*Interp, Value) Error![]const u8) Error![]engine_mod.Layer {
+    const a = gpa(it);
+    const items = try it.list(spec);
+    if (items.len == 0 or items.len % 2 != 0) return it.fail("bad layers: must be a list of a top gain and its files, for each layer", .{});
+    // Check the whole list before a file is read.
+    var last: f64 = 0;
+    var k: usize = 0;
+    while (k < items.len) : (k += 2) {
+        const top = try real(it, items[k], "layer gain", 0, 1);
+        if (top <= last) return it.fail("bad layers: each top gain must be above the one before it and above 0", .{});
+        last = top;
+        if ((try it.list(items[k + 1])).len == 0) return it.fail("bad layers: a layer needs one file at least", .{});
+    }
+    const layers = try a.alloc(engine_mod.Layer, items.len / 2);
+    var done: usize = 0;
+    errdefer freeLayers(a, layers[0..done]);
+    while (done < layers.len) {
+        const top = try real(it, items[2 * done], "layer gain", 0, 1);
+        const files = try it.list(items[2 * done + 1]);
+        const takes = try a.alloc([]f32, files.len);
+        var n: usize = 0;
+        errdefer {
+            for (takes[0..n]) |t| a.free(t);
+            a.free(takes);
+        }
+        while (n < files.len) : (n += 1) {
+            const bytes = try readFile(it, files[n]);
+            takes[n] = sound.fromWav(a, bytes, rate) catch |err| return soundError(it, err);
+        }
+        layers[done] = .{ .top = @floatCast(top), .takes = takes };
+        done += 1;
+    }
+    return layers;
 }
 
 // ---- Values and errors ----
@@ -400,17 +447,18 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
 // ---- Sounds ----
 
 fn load(it: *Interp, s: *State, args: []const Value, readFile: *const fn (*Interp, Value) Error![]const u8) Error!Value {
-    const usage = "ztcl::audio load file|-data bytes|-wave shape ?option value ...?";
+    const usage = "ztcl::audio load file|-data bytes|-wave shape|-layers layers ?option value ...?";
     if (args.len == 0) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s}\"", .{usage});
     const e = try running(it, s);
     const eql = std.mem.eql;
     var i: usize = 1;
     var data: ?Value = null;
     var wave: ?sound.Wave = null;
+    var layers: ?Value = null;
     const first = try it.str(args[0]);
-    if (eql(u8, first, "-data") or eql(u8, first, "-wave")) {
+    if (eql(u8, first, "-data") or eql(u8, first, "-wave") or eql(u8, first, "-layers")) {
         if (args.len < 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s}\"", .{usage});
-        if (eql(u8, first, "-data")) data = args[1] else {
+        if (eql(u8, first, "-data")) data = args[1] else if (eql(u8, first, "-layers")) layers = args[1] else {
             const t = try it.str(args[1]);
             wave = .{ .shape = std.meta.stringToEnum(sound.Shape, t) orelse return it.fail("bad wave \"{s}\": must be noise, saw, sine, or square", .{t}) };
         }
@@ -429,6 +477,15 @@ fn load(it: *Interp, s: *State, args: []const Value, readFile: *const fn (*Inter
         if (eql(u8, name, "-freq")) w.freq = try real(it, v, "frequency", 1, 24000) else if (eql(u8, name, "-length")) w.length = try real(it, v, "length", 0, 600_000) else if (eql(u8, name, "-attack")) w.attack = try real(it, v, "attack", 0, 60_000) else if (eql(u8, name, "-decay")) w.decay = try real(it, v, "decay", 0, 60_000) else if (eql(u8, name, "-sustain")) w.sustain = try real(it, v, "sustain", 0, 1) else if (eql(u8, name, "-release")) w.release = try real(it, v, "release", 0, 60_000) else return it.fail("bad option \"{s}\": must be -attack, -decay, -freq, -gain, -length, -release, or -sustain", .{name});
     }
     const a = gpa(it);
+    if (layers) |spec| {
+        const ls = try loadLayers(it, e.rate, spec, readFile);
+        const snd = a.create(Sound) catch |err| {
+            freeLayers(a, ls);
+            return err;
+        };
+        snd.* = .{ .pcm = &.{}, .gain = @floatCast(g), .layers = ls };
+        return try addSound(it, s, snd);
+    }
     const pcm = if (wave) |w| sound.fromWave(a, w, e.rate) catch |err| return soundError(it, err) else blk: {
         const bytes = if (data) |d| try @import("../more.zig").bytesOf(it, d) else try readFile(it, args[0]);
         break :blk sound.fromWav(a, bytes, e.rate) catch |err| return soundError(it, err);
@@ -438,7 +495,12 @@ fn load(it: *Interp, s: *State, args: []const Value, readFile: *const fn (*Inter
         return err;
     };
     snd.* = .{ .pcm = pcm, .gain = @floatCast(g) };
-    // The memory limit sees the PCM at once.
+    return try addSound(it, s, snd);
+}
+
+/// Gives a new sound its id. The memory limit sees the PCM at once.
+fn addSound(it: *Interp, s: *State, snd: *Sound) Error!Value {
+    const a = gpa(it);
     it.checkMem() catch |err| {
         freeSound(a, snd);
         return err;
@@ -1288,6 +1350,19 @@ test "audio engine: a WAV file, unload, and info" {
         \\list [ztcl::audio cget $s -frames] [ztcl::audio info $s]
     , "8 {type sound frames 8 gain 0.5 length 0.16666666666666666}");
     try expectEval(&it, "ztcl::audio unload $s; ztcl::audio info", "");
+}
+
+test "audio engine: the errors of load -layers" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    _ = try it.eval("ztcl::audio configure -device offline");
+    try expectError(&it, "ztcl::audio load -layers {}", "bad layers: must be a list of a top gain and its files, for each layer", "NONE");
+    try expectError(&it, "ztcl::audio load -layers {0.5}", "bad layers: must be a list of a top gain and its files, for each layer", "NONE");
+    try expectError(&it, "ztcl::audio load -layers {0.5 {}}", "bad layers: a layer needs one file at least", "NONE");
+    try expectError(&it, "ztcl::audio load -layers {0.5 a.wav 0.5 b.wav}", "bad layers: each top gain must be above the one before it and above 0", "NONE");
+    try expectError(&it, "ztcl::audio load -layers {0 a.wav}", "bad layers: each top gain must be above the one before it and above 0", "NONE");
+    try expectError(&it, "ztcl::audio load -layers {0.5 a.wav} -freq 3", "bad option \"-freq\": must be -gain", "NONE");
 }
 
 test "audio engine: the errors" {
