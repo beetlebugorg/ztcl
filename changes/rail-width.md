@@ -1,0 +1,1 @@
+- **Changed:** the rail of the docs grows with the window, from 250 px to 340 px. A drag of its right edge, or the arrow keys on that edge, sets its width, and the browser keeps it; a double-click gives the default back. A name that is too long wraps.
