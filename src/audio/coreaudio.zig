@@ -16,10 +16,16 @@
 //! The session of iOS (the category, interruptions, and routes) is stage
 //! 4 of the design: this file plays in the session that the app has.
 //!
+//! `HostOutput` puts the device in the host table of an interpreter
+//! (`device.Host.audio_open` and the rest, section 9 of the design), as
+//! `wasapi.HostOutput` and `alsa.HostOutput` do: the `ztcl` program
+//! fills it on macOS, and ztk on macOS and iOS.
+//!
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
 const builtin = @import("builtin");
+const device = @import("../device.zig");
 
 pub const supported = builtin.os.tag == .macos or builtin.os.tag == .ios;
 const is_ios = builtin.os.tag == .ios;
@@ -237,6 +243,72 @@ pub fn open(gpa: std.mem.Allocator, stream: Stream, rate: u32, latency_ms: u32) 
     return d;
 }
 
+/// Stops the output for a while: the callback runs no more until
+/// `resume`.
+pub fn pause(d: *Device) void {
+    if (comptime !supported) return;
+    if (d.unit) |u| _ = api.?.stop(u);
+}
+
+/// Starts the output of `pause` again. False when CoreAudio refuses.
+pub fn @"resume"(d: *Device) bool {
+    if (comptime !supported) return false;
+    const u = d.unit orelse return false;
+    return api.?.start(u) == 0;
+}
+
+/// The sound output of the host table of an interpreter for
+/// `ztcl::audio configure -device default`: `fill` sets `audio_open`,
+/// `audio_close`, `audio_pause`, and `audio_resume`, with one device at a
+/// time. Another system keeps the table as it is.
+pub const HostOutput = struct {
+    gpa: std.mem.Allocator,
+    dev: ?*Device = null,
+
+    pub fn fill(o: *HostOutput, host: *device.Host) void {
+        if (comptime !supported) return;
+        host.ctx = o;
+        host.audio_open = hostOpen;
+        host.audio_close = hostClose;
+        host.audio_pause = hostPause;
+        host.audio_resume = hostResume;
+    }
+
+    fn of(ctx: ?*anyopaque) *HostOutput {
+        return @ptrCast(@alignCast(ctx.?));
+    }
+
+    fn hostOpen(ctx: ?*anyopaque, stream: *const device.AudioStream, rate: u32, latency_ms: u32) ?device.AudioInfo {
+        const o = of(ctx);
+        if (o.dev) |d| close(d);
+        o.dev = null;
+        const s: Stream = .{ .engine = @constCast(stream), .render = hostRender };
+        const d = open(o.gpa, s, rate, latency_ms) catch return null;
+        o.dev = d;
+        return .{ .rate = d.info.rate, .buffer = d.info.buffer, .latency_ms = d.info.latency_ms };
+    }
+
+    fn hostClose(ctx: ?*anyopaque) void {
+        const o = of(ctx);
+        if (o.dev) |d| close(d);
+        o.dev = null;
+    }
+
+    fn hostPause(ctx: ?*anyopaque) void {
+        if (of(ctx).dev) |d| pause(d);
+    }
+
+    fn hostResume(ctx: ?*anyopaque) bool {
+        const d = of(ctx).dev orelse return false;
+        return @"resume"(d);
+    }
+
+    fn hostRender(p: *anyopaque, out: []f32, host_ns: u64) void {
+        const st: *const device.AudioStream = @ptrCast(@alignCast(p));
+        st.render(st.engine, out, host_ns);
+    }
+};
+
 /// Stops the device and frees `d`. After `close` the callback runs no more.
 pub fn close(d: *Device) void {
     if (comptime !supported) return;
@@ -288,4 +360,40 @@ test "the CoreAudio device renders silence on the default output" {
     try std.testing.expectEqual(@as(u32, 0), late);
     // The host time of each buffer comes after the one before.
     try std.testing.expectEqual(@as(u32, 0), c.back.load(.monotonic));
+}
+
+test "HostOutput opens, pauses, resumes, and closes the default output" {
+    if (comptime !supported) return error.SkipZigTest;
+    const Count = struct {
+        frames: std.atomic.Value(u64) = .init(0),
+        fn render(p: *anyopaque, out: []f32, _: u64) void {
+            const c: *@This() = @ptrCast(@alignCast(p));
+            @memset(out, 0);
+            _ = c.frames.fetchAdd(out.len / 2, .monotonic);
+        }
+        fn wait(ms: u64) void {
+            var ts: std.c.timespec = .{ .sec = 0, .nsec = @intCast(ms * std.time.ns_per_ms) };
+            _ = std.c.nanosleep(&ts, null);
+        }
+    };
+    var c: Count = .{};
+    var sink: device.Sink = undefined;
+    const stream: device.AudioStream = .{ .engine = &c, .render = Count.render, .sink = &sink };
+    var o: HostOutput = .{ .gpa = std.testing.allocator };
+    var host: device.Host = .{};
+    o.fill(&host);
+    // A machine with no output, such as a server of CI, skips the test.
+    const info = host.audio_open.?(host.ctx, &stream, 48_000, 20) orelse return error.SkipZigTest;
+    defer host.audio_close.?(host.ctx);
+    try std.testing.expectEqual(@as(u32, 48_000), info.rate);
+    Count.wait(200);
+    try std.testing.expect(c.frames.load(.monotonic) > 0);
+    host.audio_pause.?(host.ctx);
+    Count.wait(50);
+    const paused = c.frames.load(.monotonic);
+    Count.wait(150);
+    try std.testing.expectEqual(paused, c.frames.load(.monotonic));
+    try std.testing.expect(host.audio_resume.?(host.ctx));
+    Count.wait(200);
+    try std.testing.expect(c.frames.load(.monotonic) > paused);
 }

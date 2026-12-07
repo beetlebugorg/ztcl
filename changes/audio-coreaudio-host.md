@@ -1,0 +1,1 @@
+- **`ztcl::audio configure -device default` plays on macOS** (ztcl#1140). `coreaudio.HostOutput` puts the default output of CoreAudio in the host table of an interpreter, with `audio_open`, `audio_close`, `audio_pause`, and `audio_resume`, as `wasapi.HostOutput` and `alsa.HostOutput` do. The `ztcl` program fills it on macOS, and an embedder such as ztk fills it on macOS and iOS.
