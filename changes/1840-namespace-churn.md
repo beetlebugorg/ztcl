@@ -1,0 +1,1 @@
+- **A loop that makes and deletes namespaces keeps its speed** (#1840). `namespace delete` takes the variables of the namespace out of the table of global variables, so the table and the time of each delete do not grow with each namespace that a script made before.
