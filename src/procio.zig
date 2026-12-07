@@ -44,6 +44,12 @@ const ios_vtable: Io.VTable = v: {
     t.operate = operate;
     t.dirOpenFile = dirOpenFile;
     t.fileClose = fileClose;
+    t.dirClose = dirClose;
+    // The defaults of Io.failing for these are unreachable: a call ended
+    // an iOS app at launch (ztk#1571).
+    t.fileIsTty = fileIsTty;
+    t.fileSupportsAnsiEscapeCodes = fileIsTty;
+    t.fileEnableAnsiEscapeCodes = fileEnableAnsiEscapeCodes;
     t.fileStat = fileStat;
     t.fileLength = fileLength;
     t.fileReadPositional = fileReadPositional;
@@ -209,6 +215,18 @@ fn fileClose(_: ?*anyopaque, files: []const Io.File) void {
     for (files) |f| _ = std.c.close(f.handle);
 }
 
+fn dirClose(_: ?*anyopaque, dirs: []const Io.Dir) void {
+    for (dirs) |d| _ = std.c.close(d.handle);
+}
+
+fn fileIsTty(_: ?*anyopaque, file: Io.File) Io.Cancelable!bool {
+    return std.c.isatty(file.handle) == 1;
+}
+
+fn fileEnableAnsiEscapeCodes(_: ?*anyopaque, file: Io.File) Io.File.EnableAnsiEscapeCodesError!void {
+    if (std.c.isatty(file.handle) != 1) return error.NotTerminalDevice;
+}
+
 fn fileStat(_: ?*anyopaque, file: Io.File) Io.File.StatError!Io.File.Stat {
     var st: std.c.Stat = undefined;
     if (std.c.fstat(file.handle, &st) != 0) return error.Unexpected;
@@ -280,6 +298,23 @@ fn processExecutableOpen(userdata: ?*anyopaque, options: Io.Dir.OpenFileOptions)
     var buf: [std.posix.PATH_MAX]u8 = undefined;
     const n = try processExecutablePath(userdata, &buf);
     return dirOpenFile(userdata, Io.Dir.cwd(), buf[0..n], options);
+}
+
+test "procio: the libc Io answers isTty" {
+    if (comptime !builtin.os.tag.isDarwin()) return error.SkipZigTest;
+    // A file is no terminal; the call must not reach the unreachable
+    // default of Io.failing.
+    var name_buf: [64]u8 = undefined;
+    const name = try std.fmt.bufPrint(&name_buf, "/tmp/procio-tty-{d}.txt", .{std.c.getpid()});
+    var z: [64:0]u8 = @splat(0);
+    @memcpy(z[0..name.len], name);
+    const fd = std.c.open(&z, .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true }, @as(std.c.mode_t, 0o600));
+    try std.testing.expect(fd >= 0);
+    defer _ = std.c.unlink(&z);
+    const f: Io.File = .{ .handle = fd, .flags = .{ .nonblocking = false } };
+    defer f.close(libc_io);
+    try std.testing.expect(!try f.isTty(libc_io));
+    try std.testing.expect(!try f.supportsAnsiEscapeCodes(libc_io));
 }
 
 test "procio: the clock moves forward" {

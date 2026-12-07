@@ -1,0 +1,1 @@
+- **Fixed: the Io of iOS ends the app on `isTty`.** `procio.libc_io` now has `fileIsTty`, `fileSupportsAnsiEscapeCodes`, `fileEnableAnsiEscapeCodes`, and `dirClose`. Before, it took the defaults of `Io.failing`, which are `unreachable`, so an embedder that asked whether stderr is a terminal stopped at launch (ztk#1571).
