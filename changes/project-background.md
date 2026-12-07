@@ -1,0 +1,1 @@
+- **The key `background` of an iOS or Android target in `ztcl.project`** (ztcl#1141): `targets {ios {background audio}}` asks for the sound of `ztcl::audio` to go on with the app in the background. Each other value is an error. `ztk bundle` writes `UIBackgroundModes` `audio` from it.
