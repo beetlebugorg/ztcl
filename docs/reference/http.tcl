@@ -59,7 +59,6 @@ command http {
     see {socket package ztcl::tls vwait}
     names {http::config http::geturl http::formatQuery http::quoteString http::reset http::wait http::status http::size http::code http::ncode http::meta http::data http::error http::cleanup http::register http::registerError http::unregister}
     difference {The requests on one persistent socket go one after the other, so `-pipeline` does not change the order on the socket.}
-    difference {The codings gzip, deflate, and compress need the `zlib` command, which ztcl does not have, so the header Accept-Encoding of a request is `identity`.}
     release {The user agent of `http::config` ends with `Tcl/9.1.0` in Tcl 9.1 and with `Tcl/8.6.16` in Tcl 8.6.}
     example {package require http} 2.9.8
     example {
@@ -399,8 +398,8 @@ command http {
             type boolean
             default 1
             summary {Asks for a compressed body when the zlib command exists.}
-            description {With `-zip 1` and a `zlib` command, a request asks for gzip and deflate. ztcl has no `zlib` command, so a request asks for `identity` for each value.}
-            example {dict get [http::meta [http::geturl $url]] X-Echo-Accept-Encoding} identity
+            description {With `-zip 1`, a request asks for gzip, deflate, and compress, and `http::data` gives the decoded body. With `-zip 0`, it asks for `identity`.}
+            example {dict get [http::meta [http::geturl $url]] X-Echo-Accept-Encoding} gzip,deflate,compress
             error {http::config -zip x} {Option -zip must be a boolean, got "x"} NONE
         }
         option -pipeline {
