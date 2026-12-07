@@ -1013,7 +1013,7 @@ test "clock scan -validate of Tcl 9.1" {
         .{ "p {2026-03-08 03:30} -format {%Y-%m-%d %H:%M} -timezone EST5EDT,M3.2.0,M11.1.0", "1772955000" },
     };
     // Tcl 8.6 has no -validate: each scan gives a time.
-    try std.testing.expectEqualStrings("{bad option \"-valid\": must be -base, -format, -gmt, -locale or -timezone} {CLOCK badOption}", try it.str(try it.eval("p 1 -valid 1")));
+    try std.testing.expectEqualStrings("{bad option \"-valid\", must be -base, -format, -gmt, -locale or -timezone} {CLOCK badOption -valid}", try it.str(try it.eval("p 1 -valid 1")));
     try std.testing.expectEqualStrings("1456790400", try it.str(try it.eval("p 2016-02-30 -format %Y-%m-%d -gmt 1")));
     it.tcl = .v9_1;
     for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));

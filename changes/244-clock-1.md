@@ -1,0 +1,7 @@
+- **`clock scan` follows Tcl 8.6** (#244).
+  - The free form, a text with no `-format`, reads the grammar of `clock scan` of Tcl 8.6 (tclGetDate.y): zones such as `CEST` and `-0800`, weekdays such as `2 monday`, `next june`, ISO forms such as `19921023T235959`, a bare number as a time, stardates, and comments in parentheses. A text with two dates, two times, two zones, or two weekdays is an error, and a syntax error names its columns, as in Tcl 8.6.
+  - With a `-format` in Tcl 8.6, the date comes from one group of fields, chosen as clock.tcl chooses it: `%J` before a year, month, and day, and a year alone does not change the date.
+  - Tcl 8.6 checks the ranges of `%s`, `%J`, and `%u`, and of the seconds of `clock format`, and reads the era names `B.C.E.`, `C.E.`, `B.C.`, and `A.D.`.
+  - A POSIX zone with no rules, such as `MET-1METDST`, changes to daylight time by the rules of the EU when it is east of UTC, as in Tcl.
+  - The errors of an unknown option of Tcl 8.6 have the words of clock.tcl, and their error codes name the option.
+  - In the suite, `clock.test` goes from 111 failures to 15.

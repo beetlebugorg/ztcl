@@ -96,11 +96,11 @@ command clock {
             summary {Counts microseconds.}
             description {Gives the count of microseconds since the epoch, as `clock microseconds` does.}
             example {expr {abs([clock clicks -microseconds] - [clock microseconds]) < 1000000}} 1
-            error {clock clicks -bogus} {bad option "-bogus": must be -milliseconds or -microseconds} {TCL LOOKUP INDEX option}
+            error {clock clicks -bogus} {bad option "-bogus": must be -milliseconds or -microseconds} {TCL LOOKUP INDEX option -bogus}
         }
         example {set t [clock clicks]; expr {[clock clicks] >= $t}} 1
         example {expr {abs([clock clicks] - [clock microseconds]) < 1000000}} 1
-        error {clock clicks -bogus} {bad option "-bogus": must be -milliseconds or -microseconds} {TCL LOOKUP INDEX option}
+        error {clock clicks -bogus} {bad option "-bogus": must be -milliseconds or -microseconds} {TCL LOOKUP INDEX option -bogus}
         error {clock clicks a b} {wrong # args: should be "clock clicks ?-switch?"} {TCL WRONGARGS}
     }
 
@@ -142,7 +142,7 @@ command clock {
         error {clock format 1.5 -gmt 1} {expected integer but got "1.5"} {TCL VALUE INTEGER}
         error {clock format} {wrong # args: should be "clock format clockval ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?"} {CLOCK wrongNumArgs}
         error {clock format 0 -bogus 1} {bad option "-bogus": must be -format, -gmt, -locale, or -timezone} {CLOCK badOption} -tcl 9.1
-        error {clock format 0 -bogus 1} {bad option "-bogus": must be -format, -gmt, -locale or -timezone} {CLOCK badOption} -tcl 8.6
+        error {clock format 0 -bogus 1} {bad option "-bogus": must be -format, -gmt, -locale, or -timezone} {CLOCK badOption -bogus} -tcl 8.6
         option -format {
             value FORMAT
             type {format text}
@@ -206,7 +206,9 @@ command clock {
 
             With `-format`, TEXT must match FORMAT, with the fields of `clock format`. A space of FORMAT matches any run of white space, also none. A part of the date that FORMAT does not have comes from the time `-base`: with `%H:%M` only, the date is the date of `-base`. A format with a date and no time gives the start of the day.
 
-            With no `-format`, the free form reads the common forms of a date and a time, such as `2024-03-01`, `01/02/1970`, `Jan 2 1970`, `02 Jan 1970`, `1970-01-02T03:04:05`, `12:00`, `1:00 pm`, and `Sat, 01 Jan 2000 00:00:00`, and the relative words `now`, `today`, `yesterday`, `tomorrow`, `+1 week`, and `3 days ago` from the time `-base`. A text of the free form that it cannot read is the error `unable to convert date-time string`.
+            With no `-format`, the free form reads the grammar of `clock scan` of Tcl 8.6: dates such as `2024-03-01`, `01/02/1970`, `Jan 2, 1970`, `02 Jan 1970`, `19700102`, and `epoch`; times such as `12:00`, `1:00 pm`, `1970-01-02T03:04:05`, and a bare number such as `1230`; zones such as `GMT`, `CEST`, and `-0800`; weekdays such as `monday` and `2 monday`; `next june`; and the relative words `now`, `today`, `yesterday`, `tomorrow`, `+1 week`, `next month`, and `3 days ago` from the time `-base`. A text of the free form that it cannot read, or one with two dates, two times, two zones, or two weekdays, is the error `unable to convert date-time string`.
+
+            With a `-format`, Tcl 8.6 makes the date of one group of fields and ignores the others: first `%s`, then `%J`, then a year with a month and a day or a day of the year, then an ISO year, week, and weekday, then the fields with no year, which take the year of `-base`. A year alone does not change the date, and a time needs its hour.
 
             In Tcl 9.1 each field must be in its range, such as a month from 1 to 12, unless `-validate 0`. In Tcl 8.6 a field out of its range rolls over: day 30 of February is a day of March.
         }
@@ -224,12 +226,13 @@ command clock {
         example {clock scan "Sat, 01 Jan 2000 00:00:00" -gmt 1} 946684800
         example {clock scan "1970-02-30" -format %Y-%m-%d -gmt 1} 5184000 -tcl 8.6 -note {Day 30 of February rolls over to March 2.}
         error {clock scan "1970-02-30" -format %Y-%m-%d -gmt 1} {unable to convert input string: invalid day} {CLOCK invInpStr day} -tcl 9.1
-        error {clock scan "bogus words" -gmt 1} {unable to convert date-time string "bogus words": syntax error} {CLOCK badInputString}
+        error {clock scan "bogus words" -gmt 1} {unable to convert date-time string "bogus words": syntax error} {CLOCK badInputString} -tcl 9.1
+        error {clock scan "bogus words" -gmt 1} {unable to convert date-time string "bogus words": syntax error (characters 0-4)} NONE -tcl 8.6 -note {The numbers are the columns of the first word that the grammar does not accept.}
         error {clock scan abc -format %Y -gmt 1} {input string does not match supplied format} {CLOCK badInputString}
         error {clock scan x -format %Q -gmt 1} {bad format field %Q} {CLOCK badFormat}
         error {clock scan} {wrong # args: should be "clock scan string ?-base seconds? ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?"} {CLOCK wrongNumArgs}
         error {clock scan 1970-01-02 -bogus 1} {bad option "-bogus": must be -base, -format, -gmt, -locale, -timezone, or -validate} {CLOCK badOption} -tcl 9.1
-        error {clock scan 1970-01-02 -bogus 1} {bad option "-bogus": must be -base, -format, -gmt, -locale or -timezone} {CLOCK badOption} -tcl 8.6
+        error {clock scan 1970-01-02 -bogus 1} {bad option "-bogus", must be -base, -format, -gmt, -locale or -timezone} {CLOCK badOption -bogus} -tcl 8.6
         option -format {
             value FORMAT
             type {format text}
@@ -238,7 +241,7 @@ command clock {
             example {clock scan 15/01/2024 -format %d/%m/%Y -gmt 1} 1705276800
             example {clock scan 1700000000 -format %s} 1700000000
             example {clock scan 2440589 -format %J -gmt 1} 86400
-            example {clock scan "  2024 " -format %Y -gmt 1} 1704067200 -note {White space at the ends matches.}
+            example {clock scan "  2024-01-01 " -format %Y-%m-%d -gmt 1} 1704067200 -note {White space at the ends matches.}
             error {clock scan 2024-01-15x -format %Y-%m-%d -gmt 1} {input string does not match supplied format} {CLOCK badInputString}
         }
         option -gmt {
@@ -350,7 +353,7 @@ command clock {
         error {clock add 0 1 -gmt 1} {wrong # args: should be "clock add clockval ?number units?... ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?"} {CLOCK wrongNumArgs}
         error {clock add x 1 day} {expected integer but got "x"} {TCL VALUE INTEGER}
         error {clock add 0 1 day -bogus 1} {bad option "-bogus": must be -gmt, -locale, or -timezone} {CLOCK badOption} -tcl 9.1
-        error {clock add 0 1 day -bogus 1} {bad option "-bogus": must be -gmt, -locale or -timezone} {CLOCK badOption} -tcl 8.6
+        error {clock add 0 1 day -bogus 1} {bad option "-bogus", must be -gmt, -locale or -timezone} {CLOCK badOption -bogus} -tcl 8.6
         option -gmt {
             value BOOLEAN
             type boolean
