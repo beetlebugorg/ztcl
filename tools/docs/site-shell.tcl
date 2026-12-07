@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Tests the shell of the site (docs/site/shell.js) in a headless
-# Chromium. It opens a page, waits for the canvas, sends keys, and checks
-# the live region and the meter. It checks that the poster and the
-# canvas have the same height, so the page does not move when the shell
-# starts.
+# Chromium. It opens a page, such as playground/, waits for the canvas,
+# sends keys, and checks the live region and the meter. It checks that
+# the poster and the canvas have the same height, so the page does not
+# move when the shell starts.
 #
-#     python3 -I tools/build-docs.py out && (cd out && python3 -m http.server 8123) &
-#     ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs/site-shell.tcl chromium http://127.0.0.1:8123/try/ [shot.png]
+#     zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl out && (cd out && python3 -m http.server 8123) &
+#     ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs/site-shell.tcl chromium http://127.0.0.1:8123/playground/ [shot.png]
 #
 # It uses the test language of ztcl::browser (docs/modules/browser.md).
 # Each check is a test on the one page of the shell, and the tests run in
@@ -35,6 +35,16 @@ namespace eval ::ztcl::browser::dsl {
 browser suite {
     page $url -size 1200x900 {
         set posterH 0
+        # The playground reloads one time after its service worker
+        # starts (playground/coi.js), and a shell starts when it comes
+        # into view.
+        test "the page is ready and the shell is in view" -timeout 20000 {
+            for {set t 0} {$t < 150} {incr t} {
+                if {[catch {eval {document.readyState === "complete" && (crossOriginIsolated || !document.querySelector("script[src$='playground.mjs']") || !navigator.serviceWorker)}} ok] == 0 && $ok eq "true"} break
+                wait 100
+            }
+            eval {document.querySelector(".zshell").scrollIntoView({ block: "center" })}
+        }
         test "the canvas replaces the poster" -timeout 30000 {
             expect visible .zshell-poster -timeout 10000
             set posterH [eval {document.querySelector(".zshell-poster").offsetHeight}]

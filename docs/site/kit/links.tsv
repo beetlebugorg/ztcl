@@ -1,0 +1,16 @@
+# The links of the sub-bar of the beetlebug sites ztcl and ztk, in order.
+# ztcl and ztk have the same copy of this file, docs/site/kit/links.tsv.
+# The build of each site reads it, and a check of each repo compares the
+# links of the built pages with it.
+#
+# A tab separates the fields of a line: the name, the path in the ztcl
+# site, the path in the ztk site, and the attributes of the link. A path
+# "-" marks a link that only the other site has.
+#
+# The links of both sites come first, so each has the same place and name
+# on both sites. The links of one site come after them, in fixed slots.
+Playground	playground/	play/
+Reference	reference/	reference/	title="Command reference"
+Docs	overview/	overview/	class="bb-keep"
+Widgets	-	widgets/
+Games	-	toys/

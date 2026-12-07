@@ -5,6 +5,9 @@
 # the escaped form `&lt;!--` in the HTML. The check reads each page
 # except llms-full.txt, which has the Markdown on purpose.
 #
+# It checks that the sub-bar of each page has the links of
+# docs/site/kit/links.tsv, in order. ztk has the same file.
+#
 # Then it serves the site on the loopback address and checks it in a
 # headless Chromium with the test blocks of ztcl::browser: the color
 # theme, the contrast of the text of a table head, and the fonts of the
@@ -59,6 +62,46 @@ if {[llength $hits]} {
     finish 1
 }
 puts "ok: no page shows a comment of the Markdown as text ([llength $pages] pages)"
+
+# The sub-bar of each page has the links of docs/site/kit/links.tsv for
+# ztcl, in the order of the file. ztk has the same file, so the links of
+# both sites stay in the same order. In the file, the links of both sites
+# come before the links of one site.
+set want {}
+set shared 1
+foreach line [split [run::readBinary $root/docs/site/kit/links.tsv] \n] {
+    if {$line eq "" || [string match #* $line]} continue
+    lassign [split $line \t] name ztcl ztk
+    if {$ztcl ne "-" && $ztk ne "-" && !$shared} {
+        puts "FAIL: docs/site/kit/links.tsv: the link $name of both sites comes after a link of one site"
+        finish 1
+    }
+    if {$ztcl eq "-" || $ztk eq "-"} {set shared 0}
+    if {$ztcl ne "-"} {lappend want $name $ztcl}
+}
+set bad {}
+set barred 0
+foreach p [lsort [find $site *.html]] {
+    set html [run::readBinary $p]
+    if {![regexp {<nav class="bb-links"[^>]*?>(.*?)</nav>} $html - nav]} continue
+    incr barred
+    set got {}
+    foreach {- href name} [regexp -all -inline {<a href="([^"]*)"[^>]*>([^<]*)</a>} $nav] {
+        regsub {^(\./|\.\./)*} $href {} href
+        lappend got $name $href
+    }
+    if {$got ne $want} {lappend bad "[string range $p [string length $site/] end]: $got"}
+}
+if {[llength $bad]} {
+    puts "FAIL: the sub-bar of these pages differs from docs/site/kit/links.tsv ($want):"
+    foreach b [lrange $bad 0 9] {puts $b}
+    finish 1
+}
+if {!$barred} {
+    puts "FAIL: no page has the sub-bar"
+    finish 1
+}
+puts "ok: the sub-bar of $barred pages has the links of docs/site/kit/links.tsv"
 
 # ---- The pages in a browser ----
 
