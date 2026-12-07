@@ -1,0 +1,1 @@
+- **Fixed:** the Windows jobs of CI fetch the packages again: they skip the lazy package ghostty-themes, whose archive does not unpack on Windows.
