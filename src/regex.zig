@@ -377,6 +377,8 @@ fn faultText(code: []const u8) []const u8 {
     if (eql_(u8, code, Fault.collate)) return "invalid collating element";
     if (eql_(u8, code, Fault.badopt)) return "invalid embedded option";
     if (eql_(u8, code, Fault.toobig)) return "regular expression is too big";
+    // regerrs.h of Tcl.
+    if (eql_(u8, code, Fault.badpat)) return "invalid regexp (reg version 0.8)";
     return "invalid regular expression";
 }
 
@@ -386,6 +388,10 @@ const Parser = struct {
     pos: usize = 0,
     opts: Options,
     ncap: u16 = 1,
+    /// In a BRE, the atom follows the leading `^`.
+    after_caret: bool = false,
+    /// The last item of bracketChar was an equivalence class [=x=].
+    last_equiv: bool = false,
     /// The count of the lookaheads that the parse is in. A group in a
     /// lookahead has no capture and no number, as in Tcl.
     look_depth: u16 = 0,
@@ -436,10 +442,20 @@ const Parser = struct {
 
     /// Skips white space and comments in expanded mode.
     fn skip(p: *Parser) void {
+        while (p.are() and p.more() and p.peek() == '(' and p.at(1) == '?' and p.at(2) == '#') {
+            // A comment (?#...) of an ARE.
+            var k = p.pos + 3;
+            while (k < p.src.len and p.src[k] != ')') k += 1;
+            p.pos = @min(k + 1, p.src.len);
+        }
         if (!p.opts.expanded) return;
         while (p.more()) {
             const c = p.peek();
-            if (c == ' ' or (c >= 9 and c <= 13)) {
+            if (c == '(' and p.are() and p.at(1) == '?' and p.at(2) == '#') {
+                var k = p.pos + 3;
+                while (k < p.src.len and p.src[k] != ')') k += 1;
+                p.pos = @min(k + 1, p.src.len);
+            } else if (c == ' ' or (c >= 9 and c <= 13)) {
                 p.pos += 1;
             } else if (c == '#') {
                 while (p.more() and p.peek() != '\n') p.pos += 1;
@@ -491,14 +507,19 @@ const Parser = struct {
         var items: std.ArrayList(*Node) = .empty;
         var pref: Pref = .none;
         var first = true;
+        var first_item = true;
         while (true) {
             p.skip();
             if (p.atClose(depth_open)) break;
+            p.after_caret = p.bre() and !first_item and first;
             var a = try p.parseAtom(first, depth_open);
-            // In a BRE, a `*` after a leading `^` is a plain character.
-            first = p.bre() and first and a.kind == .assert;
+            // In a BRE, a `*` after a leading `^` is a plain character,
+            // and the `^` takes no quantifier.
+            const caret = p.bre() and first and a.kind == .assert and (a.kind.assert == .bol or a.kind.assert == .line_bol);
+            first = caret;
+            first_item = false;
             p.skip();
-            a = try p.quantify(a);
+            if (!caret) a = try p.quantify(a);
             if (pref == .none) pref = a.pref;
             try items.append(p.it.alloc(), a);
         }
@@ -520,6 +541,16 @@ const Parser = struct {
         var n: u32 = 0;
         while (p.more() and p.peek() >= '0' and p.peek() <= '9') : (p.pos += 1) n = n *| 10 +| (p.peek() - '0');
         return n;
+    }
+
+    /// A `{` at the position starts a bound: a digit follows, after the
+    /// blanks of expanded mode.
+    fn boundStarts(p: *Parser) bool {
+        const save = p.pos;
+        defer p.pos = save;
+        p.pos += 1;
+        p.skip();
+        return p.more() and p.peek() >= '0' and p.peek() <= '9';
     }
 
     fn quantify(p: *Parser, atom: *Node) Error!*Node {
@@ -552,14 +583,20 @@ const Parser = struct {
         } else if (q == '?') {
             max = 1;
             p.pos += 1;
-        } else if (q == '{' and p.at(1) != null and p.at(1).? >= '0' and p.at(1).? <= '9') {
+        } else if (q == '{' and p.boundStarts()) {
+            // In expanded mode the blanks in a bound do not count, as the
+            // lexer of Tcl skips them: `{ 1 , 2 }`.
             p.pos += 1;
+            p.skip();
             is_bound = true;
             min = p.number().?;
             max = min;
+            p.skip();
             if (p.more() and p.peek() == ',') {
                 p.pos += 1;
+                p.skip();
                 max = p.number() orelse inf;
+                p.skip();
             }
             if (!p.more()) return p.fail(Fault.brace);
             if (p.peek() != '}') return p.fail(Fault.badbr);
@@ -579,7 +616,7 @@ const Parser = struct {
         p.skip();
         if (p.more() and !p.bre()) {
             const c = p.peek();
-            if (c == '*' or c == '+' or c == '?' or (c == '{' and p.at(1) != null and p.at(1).? >= '0' and p.at(1).? <= '9')) return p.fail(Fault.badrpt);
+            if (c == '*' or c == '+' or c == '?' or (c == '{' and p.boundStarts())) return p.fail(Fault.badrpt);
         }
         // A fixed count keeps the preference of the atom.
         const fixed = min == max;
@@ -669,7 +706,10 @@ const Parser = struct {
             },
             '*', '+', '?' => return p.fail(Fault.badrpt),
             '{' => {
-                if (p.more() and p.peek() >= '0' and p.peek() <= '9') return p.fail(Fault.badrpt);
+                p.pos -= 1;
+                const bound = p.boundStarts();
+                p.pos += 1;
+                if (bound) return p.fail(Fault.badrpt);
                 p.info |= Info.braces | Info.unspec;
                 return p.charNode('{');
             },
@@ -699,7 +739,8 @@ const Parser = struct {
             '.' => return p.anyNode(),
             '[' => return p.parseBracket(),
             '^' => {
-                if (first) {
+                // Only the first `^` is an anchor: `^^` matches a `^`.
+                if (first and !p.after_caret) {
                     if (p.depth > 1) p.info |= Info.unspec;
                     return p.assertNode(if (p.opts.lineanchor) .line_bol else .bol);
                 }
@@ -749,10 +790,12 @@ const Parser = struct {
         return p.node(.{ .kind = .{ .backref = @intCast(k) } });
     }
 
+    /// lexdigits of Tcl: at most MAXN digits, and no digit more once the
+    /// value is past 0x10FFF.
     fn hexDigits(p: *Parser, maxn: usize) ?u32 {
         var n: u32 = 0;
         var k: usize = 0;
-        while (k < maxn and p.more()) : (k += 1) {
+        while (k < maxn and p.more() and n <= 0x10FFF) : (k += 1) {
             const c = p.peek();
             if (c >= 128 or !std.ascii.isHex(@intCast(c))) break;
             n = n *% 16 +% (std.fmt.charToDigit(@intCast(c), 16) catch 0);
@@ -789,6 +832,12 @@ const Parser = struct {
                 return @intCast(n);
             },
             'x' => {
+                // Tcl 8.6 reads at most two digits (lexescape of
+                // regc_lex.c).
+                if (!p.it.tcl9()) {
+                    const v = p.hexDigits(2) orelse return p.fail(Fault.escape);
+                    return @intCast(v);
+                }
                 // All hex digits count, and the last two give the value.
                 var n: u32 = 0;
                 var k: usize = 0;
@@ -855,6 +904,11 @@ const Parser = struct {
                     o = o * 8 + (p.peek() - '0');
                     p.pos += 1;
                 }
+                // Past 0377 the last digit is no part of it, as in Tcl.
+                if (o > 0xFF) {
+                    p.pos -= 1;
+                    o >>= 3;
+                }
                 return p.charNode(@intCast(o));
             },
             else => {},
@@ -868,6 +922,7 @@ const Parser = struct {
 
     /// One character of a bracket, or a collating element.
     fn bracketChar(p: *Parser) Error!u21 {
+        p.last_equiv = false;
         if (!p.more()) return p.fail(Fault.brack);
         var c = p.peek();
         p.pos += 1;
@@ -880,6 +935,7 @@ const Parser = struct {
             const name = p.src[start..p.pos];
             p.pos += 2;
             if (name.len == 0) return p.fail(Fault.collate);
+            p.last_equiv = kind == '=';
             if (name.len == 1) return name[0];
             return collateName(name) orelse p.fail(Fault.collate);
         }
@@ -949,11 +1005,19 @@ const Parser = struct {
                 if (e == 'D' or e == 'S' or e == 'W') return p.fail(Fault.range);
             }
             const lo = try p.bracketChar();
+            const lo_equiv = p.last_equiv;
             var hi = lo;
             if (p.more() and p.peek() == '-' and p.at(1) != null and p.at(1).? != ']') {
+                // As brackpart of Tcl: an equivalence class or a
+                // character class cannot end a range, nor start one.
+                if (lo_equiv) return p.fail(Fault.range);
                 p.pos += 1;
+                if (p.peek() == '[' and (p.at(1) == ':' or p.at(1) == '=')) return p.fail(Fault.range);
                 hi = try p.bracketChar();
+                if (p.last_equiv) return p.fail(Fault.range);
                 if (hi < lo) return p.fail(Fault.range);
+                // A range is no end of another one: [a-b-c].
+                if (p.more() and p.peek() == '-' and p.at(1) != null and p.at(1).? != ']') return p.fail(Fault.range);
             }
             try s.addRange(a, lo, hi);
         }
@@ -969,13 +1033,103 @@ fn collateName(name: []const u21) ?u21 {
         if (x >= 128) return null;
         buf[i] = @intCast(x);
     }
+    // cnames of regc_locale.c of Tcl.
     const table = [_]struct { []const u8, u21 }{
-        .{ "NUL", 0 },                   .{ "tab", 9 },                    .{ "newline", 10 },     .{ "space", ' ' },
-        .{ "hyphen", '-' },              .{ "hyphen-minus", '-' },         .{ "period", '.' },     .{ "full-stop", '.' },
-        .{ "slash", '/' },               .{ "solidus", '/' },              .{ "comma", ',' },      .{ "colon", ':' },
-        .{ "semicolon", ';' },           .{ "equals-sign", '=' },          .{ "asterisk", '*' },   .{ "plus-sign", '+' },
-        .{ "left-square-bracket", '[' }, .{ "right-square-bracket", ']' }, .{ "backslash", '\\' }, .{ "circumflex", '^' },
-        .{ "underscore", '_' },          .{ "tilde", '~' },
+        .{ "NUL", 0 },
+        .{ "SOH", 1 },
+        .{ "STX", 2 },
+        .{ "ETX", 3 },
+        .{ "EOT", 4 },
+        .{ "ENQ", 5 },
+        .{ "ACK", 6 },
+        .{ "BEL", 7 },
+        .{ "alert", 7 },
+        .{ "BS", 8 },
+        .{ "backspace", 8 },
+        .{ "HT", 9 },
+        .{ "tab", 9 },
+        .{ "LF", 10 },
+        .{ "newline", 10 },
+        .{ "VT", 11 },
+        .{ "vertical-tab", 11 },
+        .{ "FF", 12 },
+        .{ "form-feed", 12 },
+        .{ "CR", 13 },
+        .{ "carriage-return", 13 },
+        .{ "SO", 14 },
+        .{ "SI", 15 },
+        .{ "DLE", 16 },
+        .{ "DC1", 17 },
+        .{ "DC2", 18 },
+        .{ "DC3", 19 },
+        .{ "DC4", 20 },
+        .{ "NAK", 21 },
+        .{ "SYN", 22 },
+        .{ "ETB", 23 },
+        .{ "CAN", 24 },
+        .{ "EM", 25 },
+        .{ "SUB", 26 },
+        .{ "ESC", 27 },
+        .{ "IS4", 28 },
+        .{ "FS", 28 },
+        .{ "IS3", 29 },
+        .{ "GS", 29 },
+        .{ "IS2", 30 },
+        .{ "RS", 30 },
+        .{ "IS1", 31 },
+        .{ "US", 31 },
+        .{ "space", 32 },
+        .{ "exclamation-mark", 33 },
+        .{ "quotation-mark", 34 },
+        .{ "number-sign", 35 },
+        .{ "dollar-sign", 36 },
+        .{ "percent-sign", 37 },
+        .{ "ampersand", 38 },
+        .{ "apostrophe", 39 },
+        .{ "left-parenthesis", 40 },
+        .{ "right-parenthesis", 41 },
+        .{ "asterisk", 42 },
+        .{ "plus-sign", 43 },
+        .{ "comma", 44 },
+        .{ "hyphen", 45 },
+        .{ "hyphen-minus", 45 },
+        .{ "period", 46 },
+        .{ "full-stop", 46 },
+        .{ "slash", 47 },
+        .{ "solidus", 47 },
+        .{ "zero", 48 },
+        .{ "one", 49 },
+        .{ "two", 50 },
+        .{ "three", 51 },
+        .{ "four", 52 },
+        .{ "five", 53 },
+        .{ "six", 54 },
+        .{ "seven", 55 },
+        .{ "eight", 56 },
+        .{ "nine", 57 },
+        .{ "colon", 58 },
+        .{ "semicolon", 59 },
+        .{ "less-than-sign", 60 },
+        .{ "equals-sign", 61 },
+        .{ "greater-than-sign", 62 },
+        .{ "question-mark", 63 },
+        .{ "commercial-at", 64 },
+        .{ "left-square-bracket", 91 },
+        .{ "backslash", 92 },
+        .{ "reverse-solidus", 92 },
+        .{ "right-square-bracket", 93 },
+        .{ "circumflex", 94 },
+        .{ "circumflex-accent", 94 },
+        .{ "underscore", 95 },
+        .{ "low-line", 95 },
+        .{ "grave-accent", 96 },
+        .{ "left-brace", 123 },
+        .{ "left-curly-bracket", 123 },
+        .{ "vertical-line", 124 },
+        .{ "right-brace", 125 },
+        .{ "right-curly-bracket", 125 },
+        .{ "tilde", 126 },
+        .{ "DEL", 127 },
     };
     for (table) |t| if (std.mem.eql(u8, t[0], buf[0..name.len])) return t[1];
     return null;
@@ -1123,16 +1277,25 @@ fn decodeAll(it: *Interp, s: []const u8) Error![]u21 {
 /// Reads the director and the embedded options at the start.
 fn readDirector(p: *Parser) Error!void {
     const src = p.src;
-    if (p.opts.syntax == .are and src.len >= 4 and src[0] == '*' and src[1] == '*' and src[2] == '*') {
-        if (src[3] == '=') {
-            p.opts.syntax = .literal;
-            p.pos = 4;
-            return;
+    // prefixes of regc_lex.c: a director in each syntax but a literal.
+    if (p.opts.syntax != .literal and src.len >= 4 and src[0] == '*' and src[1] == '*' and src[2] == '*') {
+        switch (src[3]) {
+            '?' => return p.fail(Fault.badpat),
+            '=' => {
+                p.opts.syntax = .literal;
+                p.opts.expanded = false;
+                p.opts.linestop = false;
+                p.opts.lineanchor = false;
+                p.pos = 4;
+                p.info |= Info.nonposix;
+                return;
+            },
+            ':' => {
+                p.opts.syntax = .are;
+                p.pos = 4;
+            },
+            else => return p.fail(Fault.badrpt),
         }
-        if (src[3] != ':') return p.fail(Fault.badrpt);
-        p.pos = 4;
-    } else if (p.opts.syntax == .are and src.len >= 3 and src[0] == '*' and src[1] == '*' and src[2] == '*') {
-        return p.fail(Fault.badrpt);
     }
     if (p.pos > 0) p.info |= Info.nonposix;
     if (p.opts.syntax != .are) return;
@@ -2172,6 +2335,29 @@ pub fn cmdRegsub(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const re = try compile(it, try it.str(argv[i]), opts);
     var s = try it.str(argv[i + 1]);
     const spec = try it.str(argv[i + 2]);
+    // Tcl_RegsubObjCmd takes a plain string map for `-all` with no
+    // special character in the pattern and the spec. Only the empty
+    // pattern gives another result there: the spec goes before each
+    // character, and not at the end.
+    if (all and !command and (try it.str(argv[i])).len == 0 and std.mem.indexOfAny(u8, spec, "&\\") == null and
+        (if (start_word) |w| (try startOffset(it, w, s)) == 0 else true))
+    {
+        var out: std.ArrayList(u8) = .empty;
+        var count: i64 = 0;
+        var view = std.unicode.Utf8View.initUnchecked(s);
+        var iter = view.iterator();
+        while (iter.nextCodepointSlice()) |ch| {
+            try out.appendSlice(a, spec);
+            try out.appendSlice(a, ch);
+            count += 1;
+        }
+        const res: Value = if (count == 0) argv[i + 1] else .{ .str = out.items };
+        if (argv.len == i + 4) {
+            try it.setVar(try it.str(argv[i + 3]), res);
+            return .{ .int = count };
+        }
+        return res;
+    }
     // With `-command`, subSpec is a command prefix. Each match runs it
     // with the match and each group as added words, and the result
     // replaces the match. The command can change the values of the
