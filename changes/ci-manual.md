@@ -1,0 +1,1 @@
+- **Changed:** CI runs only on request. A release agent starts a full run of main each hour and turns each failure into a fix or a ticket.

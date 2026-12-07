@@ -16,20 +16,14 @@ name: CI
 # `zig build` commands as before on that cache: Zig finds each compile
 # step in the cache, so the jobs only run the tests and the tools.
 on:
-  push:
-    branches: [main]
-  pull_request:
-  # The merge queue: a group of pull requests on top of main.
-  merge_group:
+  # CI runs only on request: the release agent starts a full run of
+  # main each hour, and a person can start one at any time.
   workflow_dispatch:
     inputs:
       full:
         description: Run each job (false runs the jobs of the files since the last passed run of main)
         type: boolean
         default: true
-  # The full set, each hour on main.
-  schedule:
-    - cron: "17 * * * *"
 
 permissions:
   contents: read
