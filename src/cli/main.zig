@@ -438,7 +438,13 @@ fn benchFile(it: *tcl.Interp, h: *const Host, out: *Io.Writer, a: std.mem.Alloca
         while (left > 0) {
             const units = it.compute_limit;
             const start = h.nanos();
-            _ = try it.evalWords(&.{ .{ .str = "::ztcl::bench::Loop" }, .{ .str = name }, .{ .int = @intCast(n) } });
+            // A host call runs with no collection unless it opens a host
+            // scope: with none, the garbage of a long loop stays until the
+            // memory limit stops it (ztcl#1914).
+            it.enterHost();
+            const ran = it.evalWords(&.{ .{ .str = "::ztcl::bench::Loop" }, .{ .str = name }, .{ .int = @intCast(n) } });
+            it.leaveHost();
+            _ = try ran;
             const took: u64 = @intCast(@max(h.nanos() - start, 1));
             const used = units - it.compute_limit;
             if (left == b.opts.count and took < b.opts.time_ns and n < 1_000_000_000) {
