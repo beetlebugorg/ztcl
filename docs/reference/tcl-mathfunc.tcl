@@ -206,7 +206,7 @@ command tcl::mathfunc {
             summary {Any number.}
         }
         example {expr {cosh(0)}} 1.0
-        example {expr {cosh(1)}} 1.543080634815244
+        example {expr {cosh(1)}} 1.5430806348152437
         example {expr {cosh(-1000)}} Inf
         error {expr {cosh("x")}} {cannot use non-numeric string "x" as operand of "cosh"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
         error {expr {cosh("x")}} {can't use non-numeric string as operand of "cosh"} {ARITH DOMAIN {non-numeric string}} -tcl 8.6
@@ -246,7 +246,7 @@ command tcl::mathfunc {
         example {expr {entier(3.9)}} 3
         example {expr {entier(-3.9)}} -3
         example {expr {entier(1e20)}} 100000000000000000000
-        error {expr {entier(Inf)}} {integer value too large to represent} NONE
+        error {expr {entier(Inf)}} {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}
         error {expr {entier("x")}} {cannot use non-numeric string "x" as operand of "entier"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
         error {expr {entier("x")}} {can't use non-numeric string as operand of "entier"} {ARITH DOMAIN {non-numeric string}} -tcl 8.6
     }
@@ -263,7 +263,7 @@ command tcl::mathfunc {
             summary {The exponent.}
         }
         example {expr {exp(0)}} 1.0
-        example {expr {exp(1)}} 2.7182818284590455
+        example {expr {exp(1)}} 2.718281828459045
         example {expr {exp(1000)}} Inf
         example {expr {exp(-1000)}} 0.0
         error {expr {exp("x")}} {cannot use non-numeric string "x" as operand of "exp"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
@@ -354,7 +354,7 @@ command tcl::mathfunc {
         example {expr {int(-3.9)}} -3
         example {expr {int(1e20)}} 100000000000000000000 -tcl 9.1
         example {expr {int(1e20)}} 7766279631452241920 -tcl 8.6
-        error {expr {int(Inf)}} {integer value too large to represent} NONE
+        error {expr {int(Inf)}} {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}
         error {expr {int("x")}} {cannot use non-numeric string "x" as operand of "int"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
         error {expr {int("x")}} {can't use non-numeric string as operand of "int"} {ARITH DOMAIN {non-numeric string}} -tcl 8.6
         release {Tcl 9.1 gives an integer of any size, and Tcl 8.6 keeps the low 64 bits.}
@@ -375,7 +375,7 @@ command tcl::mathfunc {
         example {expr {isqrt(99)}} 9
         example {expr {isqrt(10**40)}} 100000000000000000000
         example {expr {isqrt(16.9)}} 4
-        error {expr {isqrt(-1)}} {square root of negative argument} NONE
+        error {expr {isqrt(-1)}} {square root of negative argument} {ARITH DOMAIN {domain error: argument not in valid range}}
         error {expr {isqrt("x")}} {cannot use non-numeric string "x" as operand of "isqrt"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
         error {expr {isqrt("x")}} {can't use non-numeric string as operand of "isqrt"} {ARITH DOMAIN {non-numeric string}} -tcl 8.6
     }
@@ -454,7 +454,7 @@ command tcl::mathfunc {
         example {expr {min(1.0, 1)}} 1.0
         error {expr {min()}} {not enough arguments to math function "min"} NONE
         error {expr {min(NaN, 1)}} {cannot use non-numeric floating-point value "NaN" as operand of "min"} {ARITH DOMAIN {non-numeric floating-point value}} -tcl 9.1
-        error {expr {min(NaN, 1)}} {can't use non-numeric floating-point value as operand of "min"} {ARITH DOMAIN {non-numeric floating-point value}} -tcl 8.6
+        error {expr {min(NaN, 1)}} {floating point value is Not a Number} NONE -tcl 8.6
     }
 
     subcommand pow {
@@ -513,7 +513,7 @@ command tcl::mathfunc {
         example {expr {round(-2.5)}} -3
         example {expr {round(1.4)}} 1
         example {expr {round(1e20)}} 100000000000000000000
-        error {expr {round(Inf)}} {integer value too large to represent} NONE
+        error {expr {round(Inf)}} {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}
         error {expr {round("x")}} {cannot use non-numeric string "x" as operand of "round"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
         error {expr {round("x")}} {can't use non-numeric string as operand of "round"} {ARITH DOMAIN {non-numeric string}} -tcl 8.6
     }
@@ -571,7 +571,7 @@ command tcl::mathfunc {
         example {expr {sqrt(10**400)}} Inf
         error {expr {sqrt(-1)}} {domain error: argument not in valid range} {ARITH DOMAIN {domain error: argument not in valid range}}
         error {expr {sqrt(NaN)}} {cannot use non-numeric floating-point value "NaN" as operand of "sqrt"} {ARITH DOMAIN {non-numeric floating-point value}} -tcl 9.1
-        error {expr {sqrt(NaN)}} {can't use non-numeric floating-point value as operand of "sqrt"} {ARITH DOMAIN {non-numeric floating-point value}} -tcl 8.6
+        error {expr {sqrt(NaN)}} {floating point value is Not a Number} {TCL VALUE DOUBLE NAN} -tcl 8.6
     }
 
     subcommand srand {

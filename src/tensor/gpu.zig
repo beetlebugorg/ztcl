@@ -387,7 +387,7 @@ pub fn deinit(root: *Interp) void {
 
 fn function(it: *Interp, st: *State, which: ptx.Mod, name: [:0]const u8) Error!cuda.Function {
     const d = try device(it, st, "gpu");
-    const i = @intFromEnum(which);
+    const i = @backingInt(which);
     if (st.mods[i] == null) {
         if (which == .mma and d.cc < 80) return fail(it, "ztcl::tensor: the precisions bf16 and fp16 need a GPU of compute capability 8.0 or more", .{});
         const text = ptx.module(ca, which) catch return error.OutOfMemory;
