@@ -122,7 +122,7 @@ A new `ztcl::` command goes in with its page in `docs/modules/` and a row in `do
 - Add no attribution lines, co-author lines, or session links.
 - Merge by rebase only. Keep merge commits out of PR branches.
 - Write the changelog entry of a PR as a new file in `changes/` ([changes/README.md](changes/README.md)), not in `CHANGELOG.md`.
-- Merge with `gh pr merge N --rebase` when the local tests pass. CI does not run on a PR or a push. The release agent starts a full run of main each hour. It fixes a small failure, and writes a ticket for each other failure. Do not rebase a PR only to bring it up to date; rebase only for a conflict.
+- Each agent merges its own PR with `gh pr merge N --rebase` when its local tests pass. CI does not run on a PR or a push. The release agent starts a full run of main each hour. It fixes a small failure, and writes a ticket for each other failure. Do not rebase a PR only to bring it up to date; rebase only for a conflict.
 
 
 Build jobs: `zig build` runs as many steps at once as the CPU has cores. With few agents on a host, use the default (no `-j`). Lower `-j` only when memory is short (each LLVM compile of the `ztcl` program uses 3 to 4 GB).
