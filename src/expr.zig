@@ -197,6 +197,9 @@ const ExprParser = struct {
     /// of the tree, so a limit on the nodes is a limit on its depth.
     nodes: u32 = 0,
     depth: u32 = 0,
+    /// The number literals whose text is not their canonical form, as
+    /// 01 or 0x10, with that text.
+    num_texts: std.ArrayList(struct { *Node, []const u8, Value }) = .empty,
 
     const max_nodes = 2000;
     const max_depth = 200;
@@ -235,10 +238,14 @@ const ExprParser = struct {
             .{ "==", .eq },    .{ "!=", .ne },  .{ "&&", .land }, .{ "||", .lor }, .{ "eq", .streq },
             .{ "ne", .strne }, .{ "in", .in },  .{ "ni", .ni },
         };
+        // ParseLexeme of Tcl: a word operator is no operator when a
+        // letter follows it, as in `eqfalse`.
+        const word_end = s.len <= 2 or s[2] >= 0x80 or !std.ascii.isAlphabetic(s[2]);
         for (table2) |t| if (std.mem.eql(u8, two, t[0])) {
+            if (std.ascii.isAlphabetic(two[0]) and !word_end) return null;
             return .{ t[1], 2 };
         };
-        if (e.it.tcl9()) {
+        if (e.it.tcl9() and word_end) {
             const table9 = [_]struct { []const u8, BinOp }{
                 .{ "lt", .strlt }, .{ "gt", .strgt }, .{ "le", .strle }, .{ "ge", .strge },
             };
@@ -277,6 +284,30 @@ const ExprParser = struct {
         return c;
     }
 
+    fn literalText(e: *ExprParser, n: *Node) void {
+        for (e.num_texts.items) |t| if (t[0] == n) {
+            // A fold such as the unary minus can reuse the node: the text
+            // stands only for the value of the literal.
+            if (n.* == .constant and std.meta.eql(n.constant, t[2])) n.* = .{ .constant = .{ .str = t[1] } };
+            return;
+        };
+    }
+
+    /// Notes the text of a number literal when its value prints another way.
+    fn numLiteral(e: *ExprParser, v: Value, text: []const u8) Error!*Node {
+        const n = try e.node(.{ .constant = v });
+        const same = switch (v) {
+            .int => |i| blk: {
+                var buf: [24]u8 = undefined;
+                break :blk std.mem.eql(u8, std.fmt.bufPrint(&buf, "{d}", .{i}) catch "", text);
+            },
+            .double => std.mem.eql(u8, try e.it.str(v), text),
+            else => false,
+        };
+        if (!same) try e.num_texts.append(e.it.alloc(), .{ n, text, v });
+        return n;
+    }
+
     fn binary(e: *ExprParser, min_prec: u8) Error!*Node {
         var left = try e.unary();
         while (true) {
@@ -287,6 +318,15 @@ const ExprParser = struct {
             e.p.pos += len;
             // ** groups from right to left.
             const right = try e.binary(if (op == .pow) pr else pr + 1);
+            switch (op) {
+                .streq, .strne, .in, .ni, .strlt, .strgt, .strle, .strge, .lt, .gt, .le, .ge => {
+                    // A string operator sees the text of a literal, as
+                    // in Tcl, where the literal keeps it: `01 eq 1` is 0.
+                    e.literalText(left);
+                    e.literalText(right);
+                },
+                else => {},
+            }
             left = try e.node(.{ .binary = .{ .op = op, .a = left, .b = right } });
         }
         return left;
@@ -380,7 +420,22 @@ const ExprParser = struct {
             const t9 = e.it.tcl9();
             if (c == '0' and i + 1 < s.len and (s[i + 1] == 'x' or s[i + 1] == 'X' or s[i + 1] == 'b' or s[i + 1] == 'B' or s[i + 1] == 'o' or s[i + 1] == 'O' or (t9 and (s[i + 1] == 'd' or s[i + 1] == 'D')))) {
                 i += 2;
+                const start = i;
                 while (i < s.len and (std.ascii.isHex(s[i]) or (t9 and s[i] == '_'))) i += 1;
+                // ParseLexeme of Tcl: the number is its longest prefix,
+                // and an operator word after it ends it: `0b11eq3`.
+                const base = std.ascii.toLower(s[e.p.pos + 1]);
+                if (base == 'b' or base == 'o') {
+                    var k = start;
+                    while (k < i and ((s[k] >= '0' and s[k] <= (if (base == 'b') @as(u8, '1') else '7')) or (t9 and s[k] == '_'))) k += 1;
+                    if (k < i and k > start) {
+                        const save = e.p.pos;
+                        e.p.pos = k;
+                        const op = e.peekBinOp();
+                        e.p.pos = save;
+                        if (op != null and std.ascii.isAlphabetic(s[k])) i = k;
+                    }
+                }
             } else {
                 while (i < s.len and (std.ascii.isDigit(s[i]) or (t9 and s[i] == '_'))) i += 1;
                 if (i < s.len and s[i] == '.') {
@@ -401,12 +456,12 @@ const ExprParser = struct {
             const text = s[e.p.pos..i];
             e.p.pos = i;
             if (is_int) {
-                if (value.parseIntStrict(text)) |n| return e.node(.{ .constant = .{ .int = n } });
-                if (try bigint.canonical(e.it, text)) |v| return e.node(.{ .constant = v });
+                if (value.parseIntStrict(text)) |n| return e.numLiteral(.{ .int = n }, text);
+                if (try bigint.canonical(e.it, text)) |v| return e.numLiteral(v, text);
                 // An integer such as 08 is a bad octal number in Tcl 8.6.
                 return e.fail("invalid number \"{s}\"", .{text});
             }
-            if (value.parseDouble(text)) |d| return e.node(.{ .constant = .{ .double = d } });
+            if (value.parseDouble(text)) |d| return e.numLiteral(.{ .double = d }, text);
             return e.fail("invalid number \"{s}\"", .{text});
         }
         if (std.ascii.isAlphabetic(c) or c == '_') {
@@ -443,6 +498,8 @@ const ExprParser = struct {
                     }
                 }
                 try checkArity(e.it, f, args.items.len);
+                // These give back the argument itself in Tcl, with its text.
+                if (f == .abs or f == .entier or f == .round) for (args.items) |a| e.literalText(a);
                 return e.node(.{ .func = .{ .f = f, .args = args.items } });
             }
             e.p.pos = i;
@@ -517,7 +574,9 @@ pub fn truthy(it: *Interp, v: Value) Error!bool {
             if (bigint.isIntegerText(s)) return true;
             if (value.parseDouble(s)) |d| return if (std.math.isNan(d)) notANumber(it) else d != 0;
             if (boolWord(s)) |b| return b;
-            return it.failCode("TCL VALUE NUMBER", "expected boolean value but got \"{s}\"", .{s});
+            // TclParseNumber of Tcl 8.6 names a bad octal number.
+            const octal = if (!it.tcl9() and badOctal(s)) " (looks like invalid octal number)" else "";
+            return it.failCode("TCL VALUE NUMBER", "expected boolean value but got \"{s}\"{s}", .{ s, octal });
         },
     }
 }
@@ -1132,7 +1191,23 @@ inline fn numOf(it: *Interp, v: Value, f: Func) Error!Value {
         if (f == .max or f == .min) return it.fail("floating point value is Not a Number", .{});
         return notANumber(it);
     };
+    if (!it.tcl9()) if (try numberOf(it, v) == null) return funcArgError(it, v, f);
     return num(it, v, @tagName(f));
+}
+
+/// The error of Tcl 8.6 for an argument of `f` that is no number. The
+/// functions of tclBasic.c read it with Tcl_GetDoubleFromObj or
+/// Tcl_GetNumberFromObj, and not as an operand. `min` and `max` are
+/// procs of tcl::mathfunc there, so the code stays NONE.
+fn funcArgError(it: *Interp, v: Value, f: Func) Error {
+    const s = try it.str(v);
+    const what = switch (f) {
+        .abs, .entier, .int, .isqrt, .round, .wide => "number",
+        else => "floating-point number",
+    };
+    const octal = if (badOctal(value.trimSpace(s))) " (looks like invalid octal number)" else "";
+    if (f == .max or f == .min) return it.fail("expected {s} but got \"{s}\"{s}", .{ what, s, octal });
+    return it.failCode("TCL VALUE NUMBER", "expected {s} but got \"{s}\"{s}", .{ what, s, octal });
 }
 
 /// The built-in function `f` of `expr` on the values of its arguments,
@@ -1159,8 +1234,11 @@ pub fn applyFunc(it: *Interp, f: Func, vals: []const Value) Error!Value {
     const fx = toF(x);
     const d: f64 = switch (f) {
         .abs => return switch (x) {
-            .int => |i| if (i == std.math.minInt(i64)) bigint.negate(it, x) else .{ .int = if (i < 0) -i else i },
-            .double => .{ .double = @abs(fx) },
+            // ExprAbsFunc of Tcl gives back the argument itself when it is
+            // not negative, so `abs { 0x0}` keeps its text. The integer 0
+            // written as -0 gives 0.
+            .int => |i| if (i == std.math.minInt(i64)) bigint.negate(it, x) else if (i > 0 or (i == 0 and std.mem.indexOfScalar(u8, try it.str(vals[0]), '-') == null)) vals[0] else .{ .int = if (i < 0) -i else i },
+            .double => |dv| if (dv > 0 or (dv == 0 and !std.math.signbit(dv))) vals[0] else .{ .double = @abs(fx) },
             else => bigint.abs(it, x),
         },
         // In Tcl 9, int() keeps each digit, as entier() does (TIP 514).
@@ -1170,9 +1248,11 @@ pub fn applyFunc(it: *Interp, f: Func, vals: []const Value) Error!Value {
             if (f == .int and it.tcl9()) return whole;
             return .{ .int = try bigint.low64(it, whole) };
         },
-        .entier => return toEntier(it, x),
+        // ExprEntierFunc gives back an integer argument itself.
+        .entier => return if (x == .double) toEntier(it, x) else vals[0],
         .round => {
-            if (x != .double) return x;
+            // ExprRoundFunc of Tcl gives back an integer argument itself.
+            if (x != .double) return vals[0];
             return toEntier(it, .{ .double = @round(fx) });
         },
         .isqrt => {
@@ -1201,7 +1281,9 @@ pub fn applyFunc(it: *Interp, f: Func, vals: []const Value) Error!Value {
         .pow => libm.pow(f64, fx, toF(buf[1])),
         .sin => libm.sin(fx),
         .sinh => libm.sinh(fx),
-        .sqrt => @sqrt(fx),
+        // ExprSqrtFunc of Tcl: an integer too big for a double takes the
+        // integer root, as `sqrt(1e616 as an integer)` is 1e308.
+        .sqrt => if (std.math.isPositiveInf(fx) and x != .int and x != .double) toF(try bigint.isqrt(it, x)) else @sqrt(fx),
         .tan => libm.tan(fx),
         .tanh => std.math.tanh(fx),
         .clamp => clamp(fx, toF(buf[1]), toF(buf[2])),
