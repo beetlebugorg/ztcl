@@ -626,7 +626,8 @@ fn tclshSetup(it: *tcl.Interp) !void {
         it.exec_env_array = true;
         // A tclsh name is the choice of tclsh: `exec ./configure` runs
         // from the current folder in host mode (proc.relativeAllowed).
-        it.exec_host.relative = true;
+        // The exec of Windows (proc_windows.zig) has no such choice yet.
+        if (@hasField(@TypeOf(it.exec_host), "relative")) it.exec_host.relative = true;
     }
     it.exe_name = tclsh_exe;
     var user: []const u8 = "";
