@@ -174,31 +174,34 @@ const subs = [_]Sub{
     .{ .name = "device", .f = cmdDevice },
 };
 
-const modules_list = [_]mods.Module{.{
-    .name = "ztcl::tensor",
-    .version = "0.1",
-    .install = install,
-    .script =
-    \\namespace eval ::ztcl::tensor {
-    \\    namespace export *
-    \\    namespace ensemble create
-    \\}
-    \\# kernel NAME PARAMS EXPR ?OPTION ...?: a command NAME that runs
-    \\# `map` with the options, the parameters, and the expression.
-    \\proc ::ztcl::tensor::kernel {name params body args} {
-    \\    set call [list ::ztcl::tensor::map {*}$args $params $body]
-    \\    uplevel 1 [list proc $name args "tailcall $call {*}\$args"]
-    \\    return $name
-    \\}
-    \\
-    ++ @embedFile("grad.tcl"),
-}, .{
-    // ztcl::train is Tcl code on the commands of ztcl::tensor: the
-    // transformer, the tokenizer, and the trainer (`train.tcl`).
-    .name = "ztcl::train",
-    .version = "0.1",
-    .script = @embedFile("train.tcl"),
-}};
+const modules_list = [_]mods.Module{
+    .{
+        .name = "ztcl::tensor",
+        .version = "0.1",
+        .install = install,
+        .script =
+        \\namespace eval ::ztcl::tensor {
+        \\    namespace export *
+        \\    namespace ensemble create
+        \\}
+        \\# kernel NAME PARAMS EXPR ?OPTION ...?: a command NAME that runs
+        \\# `map` with the options, the parameters, and the expression.
+        \\proc ::ztcl::tensor::kernel {name params body args} {
+        \\    set call [list ::ztcl::tensor::map {*}$args $params $body]
+        \\    uplevel 1 [list proc $name args "tailcall $call {*}\$args"]
+        \\    return $name
+        \\}
+        \\
+        ++ @embedFile("grad.tcl"),
+    },
+    .{
+        // ztcl::train is Tcl code on the commands of ztcl::tensor: the
+        // transformer, the tokenizer, and the trainer (`train.tcl`).
+        .name = "ztcl::train",
+        .version = "0.1",
+        .script = @embedFile("train.tcl"),
+    },
+};
 
 pub const modules: []const mods.Module = &modules_list;
 
