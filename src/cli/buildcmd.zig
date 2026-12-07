@@ -46,6 +46,7 @@ const has_aot = !@import("builtin").cpu.arch.isWasm();
 const std = @import("std");
 const Io = std.Io;
 const tcl = @import("ztcl");
+const project = tcl.project;
 const wb = tcl.wasmbundle;
 const runcmd = tcl.runcmd;
 
@@ -150,9 +151,29 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
                 try out.writeAll("ztcl build: ztcl.project has no key main\n");
                 return 2;
             };
-            if (proj.requires.len > 0 or proj.net != null or proj.limits.len > 0) {
-                try out.writeAll("ztcl build: ztcl build does not yet apply the keys requires, net, and limits\n");
+            if (proj.requires.len > 0 or proj.net != null) {
+                try out.writeAll("ztcl build: ztcl build does not yet apply the keys requires and net\n");
                 return 2;
+            }
+            // The limits of the threads go into the program, as the
+            // limit flags of the command line do. A flag of the command
+            // line comes after them, so it wins.
+            var from_project: std.ArrayList(u8) = .empty;
+            for (proj.limits) |l| {
+                if (!project.isThreadLimit(l.key)) {
+                    try out.print("ztcl build: ztcl build does not yet apply the key {s} of limits: only the limits of the threads\n", .{l.key});
+                    return 2;
+                }
+                if (from_project.items.len > 0) try from_project.append(a, ' ');
+                try from_project.print(a, "--{s} {s}", .{ l.key, l.value });
+            }
+            if (from_project.items.len > 0) {
+                var check: tcl.limitflags.Limits = .{};
+                tcl.limitflags.parseText(&check, from_project.items) catch {
+                    try out.print("ztcl build: a bad value in limits of ztcl.project: \"{s}\"\n", .{from_project.items});
+                    return 2;
+                };
+                nat.limits = if (nat.limits.len == 0) from_project.items else try std.fmt.allocPrint(a, "{s} {s}", .{ from_project.items, nat.limits });
             }
             try scripts.append(a, main);
             for ([_][]const []const u8{ proj.files, proj.data }) |list| for (list) |path| try embeds.append(a, path);

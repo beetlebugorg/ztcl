@@ -83,6 +83,16 @@ pub const Result = union(enum) {
 };
 
 /// The keys of format 1 and the kinds that take each one.
+/// The keys of `limits` that set a limit of the threads: each one is a
+/// flag of `ztcl` with no `--` (`src/limitflags.zig`), and `ztcl build`
+/// writes it into the program (ztcl#1915).
+pub const thread_limits = [_][]const u8{ "threads", "threads-process", "thread-compute", "thread-mem", "threads-compute", "threads-mem" };
+
+pub fn isThreadLimit(key: []const u8) bool {
+    for (thread_limits) |k| if (std.mem.eql(u8, k, key)) return true;
+    return false;
+}
+
 const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, targets, requires, replace, license, @"made-by", read_only };
 
 fn kindsOf(k: Key) []const Kind {
@@ -321,8 +331,8 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
             },
             .limits => {
                 p.limits = try r.dict(key, v);
-                for (p.limits) |l| if (!std.mem.eql(u8, l.key, "compute") and !std.mem.eql(u8, l.key, "mem") and !std.mem.eql(u8, l.key, "threads"))
-                    return r.fail("unknown key \"{s}\" of limits: must be compute, mem, or threads", .{l.key});
+                for (p.limits) |l| if (!std.mem.eql(u8, l.key, "compute") and !std.mem.eql(u8, l.key, "mem") and !isThreadLimit(l.key))
+                    return r.fail("unknown key \"{s}\" of limits: must be compute, mem, threads, threads-process, thread-compute, thread-mem, threads-compute, or threads-mem", .{l.key});
             },
             .tests => p.tests = v,
             .icon => p.icon = v,
@@ -445,7 +455,13 @@ test "project: the errors of the reader, with their lines" {
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\ntcl 8.5", 5, "bad tcl \"8.5\": must be 8.6 or 9.1");
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nallow {file disk}", 5, "unknown capability \"disk\" in allow");
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nrequires {x}", 5, "the value of requires is not a dict: it has an odd count of elements");
-    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nlimits {cpu 1}", 5, "unknown key \"cpu\" of limits: must be compute, mem, or threads");
+    // The limits of the threads (ztcl#1915).
+    var tl_arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer tl_arena.deinit();
+    const tl = (try read(tl_arena.allocator(), "format 1\nkind tool\nname a\nmain m.tcl\nlimits {thread-mem 1073741824 threads 8}")).ok;
+    try testing.expect(isThreadLimit(tl.limits[0].key) and isThreadLimit(tl.limits[1].key));
+    try testing.expect(!isThreadLimit("mem"));
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nlimits {cpu 1}", 5, "unknown key \"cpu\" of limits: must be compute, mem, threads, threads-process, thread-compute, thread-mem, threads-compute, or threads-mem");
     try expectErr("format 1\nkind app\nname a\nmain m.tcl\ntargets {ios {console 1}}", 5, "the key console is not for the target ios");
     try expectErr("format 1\nkind app\nname a\nmain m.tcl\ntargets {tv {}}", 5, "bad platform \"tv\" of targets: must be android, ios, linux, macos, web, or windows");
     try expectErr("format 1\nkind tool\nname a", 1, "a project of the kind tool has no key main");

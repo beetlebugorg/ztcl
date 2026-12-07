@@ -1,0 +1,2 @@
+- **Added:** the key `limits` of `ztcl.project` sets the limits of the threads of a built program, such as `thread-mem`. A program takes no `ztcl` flags, so before this only its author could raise the memory limit of a thread.
+- **Changed:** a `regexp` or `regsub` pattern anchored with `\A`, or with `^` with no `-line`, tries only the start position. With `-start` on a long text, a call took time in proportion to the rest of the text.
