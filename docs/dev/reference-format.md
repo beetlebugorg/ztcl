@@ -104,6 +104,7 @@ A word with a block runs that block with the node of the block as the place of t
 | `dbname TEXT`, `dbclass TEXT` | option | The option database name and class of a widget option. |
 | `tcl RELEASE` | command, subcommand, option | The one Tcl release that has it, such as `9.1`. Its examples run only in that release. |
 | `capability NAME` | command, subcommand | The capability that it needs. |
+| `module NAME` | command | The optional module of the build that has it, such as `sqlite` for `-Dmod-sqlite=true`. `refdoc.tcl check` skips the entry with a runner that has no such command. |
 | `flags LIST` | command, subcommand | The flags of the `ztcl` program for the checks, such as `{--allow clock}`. |
 | `cost TEXT` | command, subcommand | The compute cost when it is not one compute unit for the call. |
 | `names LIST` | command | Other command names that the page covers. |

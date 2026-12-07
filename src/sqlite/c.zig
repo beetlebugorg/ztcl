@@ -115,3 +115,71 @@ pub extern fn sqlite3_column_text(stmt: *sqlite3_stmt, col: c_int) ?[*:0]const u
 pub extern fn sqlite3_bind_int64(stmt: *sqlite3_stmt, idx: c_int, v: i64) c_int;
 pub extern fn sqlite3_free(p: ?*anyopaque) void;
 pub extern fn sqlite3_libversion() [*:0]const u8;
+
+// The functions of the `sqlite3` command (cmd.zig).
+pub const INTEGER: c_int = 1;
+pub const FLOAT: c_int = 2;
+pub const TEXT: c_int = 3;
+pub const BLOB: c_int = 4;
+pub const NULL: c_int = 5;
+pub const UTF8: c_int = 1;
+pub const DETERMINISTIC: c_int = 0x800;
+pub const INTERRUPT: c_int = 9;
+pub const LIMIT_LENGTH: c_int = 0;
+pub const LIMIT_SQL_LENGTH: c_int = 1;
+pub const LIMIT_COLUMN: c_int = 2;
+pub const LIMIT_EXPR_DEPTH: c_int = 3;
+pub const LIMIT_ATTACHED: c_int = 7;
+/// SQLITE_TRANSIENT: SQLite copies the bytes before the bind returns.
+pub const TRANSIENT: ?*const fn (?*anyopaque) callconv(.c) void = @ptrFromInt(~@as(usize, 0));
+
+pub const sqlite3_context = opaque {};
+pub const sqlite3_value = opaque {};
+
+pub extern fn sqlite3_reset(stmt: *sqlite3_stmt) c_int;
+pub extern fn sqlite3_clear_bindings(stmt: *sqlite3_stmt) c_int;
+pub extern fn sqlite3_column_count(stmt: *sqlite3_stmt) c_int;
+pub extern fn sqlite3_column_name(stmt: *sqlite3_stmt, col: c_int) ?[*:0]const u8;
+pub extern fn sqlite3_column_type(stmt: *sqlite3_stmt, col: c_int) c_int;
+pub extern fn sqlite3_column_double(stmt: *sqlite3_stmt, col: c_int) f64;
+pub extern fn sqlite3_column_blob(stmt: *sqlite3_stmt, col: c_int) ?*const anyopaque;
+pub extern fn sqlite3_column_bytes(stmt: *sqlite3_stmt, col: c_int) c_int;
+pub extern fn sqlite3_bind_parameter_count(stmt: *sqlite3_stmt) c_int;
+pub extern fn sqlite3_bind_parameter_name(stmt: *sqlite3_stmt, idx: c_int) ?[*:0]const u8;
+pub extern fn sqlite3_bind_double(stmt: *sqlite3_stmt, idx: c_int, v: f64) c_int;
+pub extern fn sqlite3_bind_text(stmt: *sqlite3_stmt, idx: c_int, s: [*]const u8, n: c_int, d: ?*const fn (?*anyopaque) callconv(.c) void) c_int;
+pub extern fn sqlite3_bind_blob(stmt: *sqlite3_stmt, idx: c_int, s: ?*const anyopaque, n: c_int, d: ?*const fn (?*anyopaque) callconv(.c) void) c_int;
+pub extern fn sqlite3_bind_null(stmt: *sqlite3_stmt, idx: c_int) c_int;
+pub extern fn sqlite3_changes64(db: *sqlite3) i64;
+pub extern fn sqlite3_total_changes64(db: *sqlite3) i64;
+pub extern fn sqlite3_last_insert_rowid(db: *sqlite3) i64;
+pub extern fn sqlite3_get_autocommit(db: *sqlite3) c_int;
+pub extern fn sqlite3_busy_timeout(db: *sqlite3, ms: c_int) c_int;
+pub extern fn sqlite3_interrupt(db: *sqlite3) void;
+pub extern fn sqlite3_errcode(db: *sqlite3) c_int;
+pub extern fn sqlite3_limit(db: *sqlite3, id: c_int, v: c_int) c_int;
+pub extern fn sqlite3_progress_handler(db: *sqlite3, n: c_int, f: ?*const fn (?*anyopaque) callconv(.c) c_int, ctx: ?*anyopaque) void;
+pub extern fn sqlite3_create_function_v2(
+    db: *sqlite3,
+    name: [*:0]const u8,
+    nargs: c_int,
+    flags: c_int,
+    ctx: ?*anyopaque,
+    f: ?*const fn (*sqlite3_context, c_int, [*]?*sqlite3_value) callconv(.c) void,
+    step: ?*const anyopaque,
+    final: ?*const anyopaque,
+    destroy: ?*const fn (?*anyopaque) callconv(.c) void,
+) c_int;
+pub extern fn sqlite3_user_data(ctx: *sqlite3_context) ?*anyopaque;
+pub extern fn sqlite3_value_type(v: ?*sqlite3_value) c_int;
+pub extern fn sqlite3_value_int64(v: ?*sqlite3_value) i64;
+pub extern fn sqlite3_value_double(v: ?*sqlite3_value) f64;
+pub extern fn sqlite3_value_text(v: ?*sqlite3_value) ?[*:0]const u8;
+pub extern fn sqlite3_value_blob(v: ?*sqlite3_value) ?*const anyopaque;
+pub extern fn sqlite3_value_bytes(v: ?*sqlite3_value) c_int;
+pub extern fn sqlite3_result_int64(ctx: *sqlite3_context, v: i64) void;
+pub extern fn sqlite3_result_double(ctx: *sqlite3_context, v: f64) void;
+pub extern fn sqlite3_result_text(ctx: *sqlite3_context, s: [*]const u8, n: c_int, d: ?*const fn (?*anyopaque) callconv(.c) void) void;
+pub extern fn sqlite3_result_blob(ctx: *sqlite3_context, s: ?*const anyopaque, n: c_int, d: ?*const fn (?*anyopaque) callconv(.c) void) void;
+pub extern fn sqlite3_result_null(ctx: *sqlite3_context) void;
+pub extern fn sqlite3_result_error(ctx: *sqlite3_context, s: [*]const u8, n: c_int) void;

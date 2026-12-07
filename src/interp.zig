@@ -712,6 +712,9 @@ pub const Capability = caps_mod.Capability;
 // channels and the file commands for the root in memory of `memfs.zig`.
 const on_free = @import("builtin").os.tag == .freestanding;
 const chan_supported = @import("sys.zig").channels;
+/// True with the module sqlite (`-Dmod-sqlite=true`), on a target with
+/// a file system: the command `sqlite3` (src/sqlite/cmd.zig).
+const sqlite_on = @hasDecl(@import("build_options"), "mod_sqlite") and @import("build_options").mod_sqlite and !@import("builtin").cpu.arch.isWasm();
 const fs_supported = @import("fsroot.zig").files;
 const exec_supported = proc_mod.supported;
 // The loader of C packages is only in a build with `-Dcext`.
@@ -1276,6 +1279,8 @@ pub const Interp = struct {
     vt_state: ?*anyopaque = null,
     /// The widgets and the bindings of `tui::` (`tui/cmd.zig`), or null.
     tui_state: ?*anyopaque = null,
+    /// The connections of `sqlite3` (src/sqlite/cmd.zig).
+    sqlite_state: ?*anyopaque = null,
     /// The store of `ztcl::wasm` (`wasmrt/cmd.zig`), or null.
     wasm_state: ?*anyopaque = null,
     /// The documents of `ztcl::pdf` (`typeset/cmd.zig`), or null.
@@ -1665,6 +1670,7 @@ pub const Interp = struct {
         @import("device.zig").closeAll(it);
         if (comptime @import("build_options").mod_vt) @import("vt.zig").closeAll(it);
         if (comptime features.on("tui")) @import("tui/cmd.zig").closeAll(it);
+        if (comptime sqlite_on) @import("sqlite/cmd.zig").closeAll(it);
         if (comptime @import("build_options").mod_typeset and !@import("builtin").cpu.arch.isWasm()) @import("typeset/cmd.zig").closeAll(it);
         if (comptime @import("build_options").mod_wasmrt and @import("fsroot.zig").supported and !@import("builtin").cpu.arch.isWasm()) @import("wasmrt/cmd.zig").closeAll(it);
         @import("microvm.zig").closeAll(it);
@@ -2054,6 +2060,7 @@ pub const Interp = struct {
         if ((comptime features.on("notify")) and (new & @backingInt(Capability.notify) != 0)) try @import("notify.zig").register(it);
         if ((comptime features.on("device")) and (new & @backingInt(Capability.device) != 0)) try @import("device.zig").register(it);
         if ((comptime features.on("tui")) and (new & @backingInt(Capability.tui) != 0)) try @import("tui/cmd.zig").register(it);
+        if ((comptime sqlite_on) and (new & @backingInt(Capability.sqlite) != 0)) try @import("sqlite/cmd.zig").register(it);
         if ((comptime features.on("sysinfo")) and (new & @backingInt(Capability.sysinfo) != 0)) try @import("sysinfo.zig").register(it);
         if ((comptime features.on("signal")) and (new & @backingInt(Capability.signal) != 0)) try @import("sysinfo_signal.zig").register(it);
         if ((comptime features.on("location")) and (new & @backingInt(Capability.location) != 0)) try @import("location.zig").register(it);
@@ -2130,6 +2137,7 @@ pub const Interp = struct {
         @import("device.zig").closeAll(it);
         if (comptime @import("build_options").mod_vt) @import("vt.zig").closeAll(it);
         if (comptime features.on("tui")) @import("tui/cmd.zig").closeAll(it);
+        if (comptime sqlite_on) @import("sqlite/cmd.zig").closeAll(it);
         if (comptime @import("build_options").mod_typeset and !@import("builtin").cpu.arch.isWasm()) @import("typeset/cmd.zig").closeAll(it);
         if (comptime @import("build_options").mod_wasmrt and @import("fsroot.zig").supported and !@import("builtin").cpu.arch.isWasm()) @import("wasmrt/cmd.zig").closeAll(it);
         @import("microvm.zig").closeAll(it);

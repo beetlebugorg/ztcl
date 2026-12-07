@@ -121,3 +121,68 @@ test "sqlite: the memory limit stops a query that builds a large result" {
     it.counter.clearRefused();
     try t.expectEqual(c.OK, c.sqlite3_close_v2(db));
 }
+
+/// Runs `script` in an interp with `sqlite` and gives the result.
+fn tcl(it: *Interp, script: []const u8) ![]const u8 {
+    const r = it.eval(script) catch |e| {
+        std.debug.print("tcl error: {s}\n", .{it.str(it.result) catch "?"});
+        return e;
+    };
+    return it.str(r);
+}
+
+fn sqlInterp(it: *Interp) !void {
+    try it.init(t.allocator);
+    try it.allow(@backingInt(interp.Capability.sqlite));
+}
+
+test "sqlite: sqlite3 eval in its three forms, with bound variables" {
+    var it: Interp = undefined;
+    try sqlInterp(&it);
+    defer it.deinit();
+    _ = try tcl(&it,
+        \\sqlite3 db :memory:
+        \\db eval {CREATE TABLE t(a INTEGER, b TEXT, c REAL, d BLOB)}
+        \\foreach {a b} {1 one 2 two 3 {three 3}} { db eval {INSERT INTO t(a, b, c) VALUES ($a, :b, $a * 1.5)} }
+    );
+    try t.expectEqualStrings("1 one 2 two 3 {three 3}", try tcl(&it, "db eval {SELECT a, b FROM t ORDER BY a}"));
+    try t.expectEqualStrings("one|two|three 3|", try tcl(&it, "set s {}; db eval {SELECT b FROM t ORDER BY a} { append s $b | }; set s"));
+    try t.expectEqualStrings("a b|1 one 2 two 3 three 3 ", try tcl(&it, "set s {}; db eval {SELECT a, b FROM t ORDER BY a} r { append s \"$r(a) $r(b) \" }; return \"$r(*)|$s\""));
+    try t.expectEqualStrings("4.5", try tcl(&it, "db onecolumn {SELECT c FROM t WHERE a = 3}"));
+    try t.expectEqualStrings("1 0", try tcl(&it, "list [db exists {SELECT 1}] [db exists {SELECT 1 WHERE 0}]"));
+    try t.expectEqualStrings("1 0", try tcl(&it, "set x 2; list [db exists {SELECT 1 FROM t WHERE a = $x}] [db exists {SELECT 1 FROM t WHERE a = 99}]"));
+    // A value with a quote binds as data, never as SQL.
+    try t.expectEqualStrings("1", try tcl(&it, "set evil {x'); DROP TABLE t; --}; db eval {INSERT INTO t(a, b) VALUES (4, $evil)}; db onecolumn {SELECT count(*) FROM t WHERE b = $evil}"));
+    try t.expectEqualStrings("1 2", try tcl(&it, "set s {}; db eval {SELECT a FROM t ORDER BY a} { if {$a == 3} break; lappend s $a }; set s"));
+    try t.expectEqualStrings("5 1 5", try tcl(&it, "db eval {INSERT INTO t(a) VALUES (5)}; list [db last_insert_rowid] [db changes] [db total_changes]"));
+    try t.expectEqualStrings("NULL", try tcl(&it, "db nullvalue NULL; db onecolumn {SELECT b FROM t WHERE a = 5}"));
+    try t.expectEqualStrings("3", try tcl(&it, "set blob [binary format c3 {1 2 3}]; db eval {UPDATE t SET d = @blob WHERE a = 1}; string length [db onecolumn {SELECT d FROM t WHERE a = 1}]"));
+    try t.expectEqualStrings("1", try tcl(&it, "db close; expr {[info commands db] eq {}}"));
+}
+
+test "sqlite: transaction, function, errors, and the compute limit" {
+    var it: Interp = undefined;
+    try sqlInterp(&it);
+    defer it.deinit();
+    _ = try tcl(&it, "sqlite3 db {}; db eval {CREATE TABLE t(x)}");
+    try t.expectEqualStrings("1", try tcl(&it, "db transaction { db eval {INSERT INTO t VALUES (1)} }; db onecolumn {SELECT count(*) FROM t}"));
+    try t.expectEqualStrings("1 1", try tcl(&it, "set r [catch {db transaction { db eval {INSERT INTO t VALUES (2)}; error boom }}]; list $r [db onecolumn {SELECT count(*) FROM t}]"));
+    try t.expectEqualStrings("2", try tcl(&it, "db transaction { db transaction { db eval {INSERT INTO t VALUES (3)} } }; db onecolumn {SELECT count(*) FROM t}"));
+    try t.expectEqualStrings("HELLO 7", try tcl(&it, "db function up {string toupper}; db function plus -argcount 2 -deterministic {::tcl::mathop::+}; db eval {SELECT up('hello'), plus(3, 4)}"));
+    try t.expectEqualStrings("1 {no such table: nope}", try tcl(&it, "list [catch {db eval {SELECT * FROM nope}} m] $m"));
+    try t.expectEqualStrings("1", try tcl(&it, "string match {*syntax error*} [catch {db eval {SELEC 1}} m; set m]"));
+    // An endless recursive CTE stops at the compute limit.
+    it.compute_limit = 50;
+    try t.expectError(error.TclError, it.eval("db eval {WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n}"));
+}
+
+test "sqlite: no sqlite3 without the capability, and no file without file" {
+    var it: Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try t.expect(it.findCommand("sqlite3") == null);
+    try it.allow(@backingInt(interp.Capability.sqlite));
+    try t.expectError(error.TclError, it.eval("sqlite3 db data.db"));
+    _ = try tcl(&it, "sqlite3 db :memory:");
+    try t.expectError(error.TclError, it.eval("db eval {ATTACH 'x.db' AS x}"));
+}
