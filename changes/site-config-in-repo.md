@@ -1,0 +1,1 @@
+- **Changed:** the list of pages, the style, and the plugin of the docs site are in `docs/site/fm/` of this repository, not in Flight Manual. A new page now needs no change of Flight Manual. The page of `sqlite3` is in the list.
