@@ -1,0 +1,128 @@
+# The pages of the ztcl site, in the order of the menu. A new page of
+# ztcl goes in this list. A line is the Markdown file, the page path,
+# and the label in the menu. The plugin ztcl.tcl adds the lessons of the
+# Learn course before docs/language.md and after docs/i18n.md.
+group Start
+README.md overview/ Overview
+docs/install.md install/ Install
+docs/quickstart.md quickstart/ "Quick start"
+docs/cli.md cli/ "The ztcl program"
+group "Build a program"
+docs/projects.md projects/ "Projects and libraries"
+docs/build.md build/ "Build a program"
+docs/targets.md targets/ Targets
+docs/strip.md strip/ "Strip a program"
+docs/android.md android/ Android
+group Learn
+docs/language.md language/ "Coming from tclsh"
+docs/compatibility.md compatibility/ Compatibility
+docs/tcl91.md tcl91/ "Tcl 9.1"
+docs/i18n.md i18n/ Translations
+group Sandbox
+SECURITY.md security/ "Security model"
+docs/limits.md limits/ "Limits and capabilities"
+docs/threads.md threads/ Threads
+docs/isolation.md isolation/ "Isolated threads"
+docs/metering.md metering/ Metering
+docs/agents.md agents/ "Sandboxed agents"
+docs/vm.md vm/ "Linux guests"
+docs/processes.md processes/ "Run programs"
+group "Web APIs"
+docs/web/README.md web/ "All Web APIs"
+docs/web/serial.md web/serial/ "Serial ports"
+docs/web/usb.md web/usb/ "USB devices"
+docs/web/bluetooth.md web/bluetooth/ "Bluetooth devices"
+docs/web/hid.md web/hid/ "HID devices"
+docs/web/midi.md web/midi/ "MIDI ports"
+docs/web/gamepad.md web/gamepad/ Gamepads
+group Embed
+docs/embedding.md embedding/ "Embed in Zig"
+docs/libztcl.md libztcl/ "The C library (libztcl)"
+docs/webassembly.md webassembly/ WebAssembly
+docs/dom.md dom/ "Tcl in a web page"
+group Tools
+docs/shell.md shell/ "The shell"
+docs/debugging.md debugging/ Debugging
+docs/debug/probes.md debugging/probes/ "Probes and ztcl debug"
+docs/debug/replay.md debugging/replay/ "Record and replay"
+docs/debug/limits.md debugging/limits/ "Over a limit"
+docs/debug/slow.md debugging/slow/ "A slow proc"
+docs/debug/mcp.md debugging/mcp/ "MCP tools"
+docs/debug/editor.md debugging/editor/ "A debugger in the editor"
+docs/observe.md observe/ "Observe a running program"
+docs/jit.md jit/ "The JIT"
+docs/typesetting.md typesetting/ "Typesetting in Tcl"
+docs/pdf.md pdf/ "PDF documents"
+group Reference
+docs/reference/README.md reference/ Commands
+group Modules
+docs/modules/README.md modules/ "All modules"
+group Modules/Data
+docs/modules/json.md modules/json/ ztcl::json
+docs/modules/tensor.md modules/tensor/ ztcl::tensor
+docs/modules/train.md modules/train/ ztcl::train
+docs/modules/crypto.md modules/crypto/ ztcl::crypto
+docs/modules/sqlite.md modules/sqlite/ sqlite3
+group "Modules/Text and PDF"
+docs/modules/text.md modules/text/ ztcl::text
+docs/modules/markdown.md modules/markdown/ ztcl::markdown
+docs/modules/typeset.md modules/typeset/ ztcl::typeset
+docs/modules/pdf.md modules/pdf/ ztcl::pdf
+docs/modules/template.md modules/template/ ztcl::template
+group Modules/System
+docs/modules/open.md modules/open/ ztcl::open
+docs/modules/notify.md modules/notify/ ztcl::notify
+docs/modules/watch.md modules/watch/ ztcl::watch
+docs/modules/appdata.md modules/appdata/ ztcl::appdata
+docs/modules/file.md modules/file/ ztcl::file
+docs/modules/tui.md modules/tui/ ztcl::tui
+docs/modules/pty.md modules/pty/ ztcl::pty
+docs/modules/vt.md modules/vt/ ztcl::vt
+docs/modules/tls.md modules/tls/ ztcl::tls
+docs/modules/websocket.md modules/websocket/ ztcl::websocket
+docs/modules/cdp.md modules/cdp/ ztcl::cdp
+docs/modules/browser.md modules/browser/ ztcl::browser
+docs/modules/vm.md modules/vm/ ztcl::vm
+docs/modules/sysinfo.md modules/sysinfo/ ztcl::sysinfo
+docs/modules/win.md modules/win/ ztcl::win
+docs/modules/mac.md modules/mac/ ztcl::mac
+group Modules/Devices
+docs/modules/device.md modules/device/ ztcl::device
+docs/modules/location.md modules/location/ ztcl::location
+docs/modules/motion.md modules/motion/ ztcl::motion
+docs/modules/audio.md modules/audio/ ztcl::audio
+docs/modules/wasm-device.md modules/wasm-device/ "ztcl::device (WebAssembly)"
+group Modules/WebAssembly
+docs/modules/wasm.md modules/wasm/ ztcl::wasm
+docs/modules/wasm-host.md modules/wasm-host/ ztcl::wasm::host
+group "Modules/Web APIs"
+docs/modules/web.md modules/web/ web
+docs/modules/web-bluetooth.md modules/web-bluetooth/ web::bluetooth
+docs/modules/web-gamepad.md modules/web-gamepad/ web::gamepad
+docs/modules/web-midi.md modules/web-midi/ web::midi
+docs/modules/web-usb.md modules/web-usb/ web::usb
+docs/modules/web-hid.md modules/web-hid/ web::hid
+group Modules/Debugging
+docs/modules/probe.md modules/probe/ ztcl::probe
+docs/modules/disasm.md modules/disasm/ ztcl::disasm
+docs/modules/code.md modules/code/ ztcl::code
+group "Modules/Agents and metering"
+docs/modules/agent.md modules/agent/ ztcl::agent
+docs/modules/meter.md modules/meter/ ztcl::meter
+docs/modules/gc.md modules/gc/ ztcl::gc
+group "Use cases"
+docs/usecases/README.md usecases/ "All use cases"
+docs/usecases/untrusted-code.md usecases/untrusted-code/ "Run untrusted code"
+docs/usecases/metering.md usecases/metering/ "Meter and bill scripts"
+docs/usecases/personal-tools.md usecases/personal-tools/ "Scripts and personal tools"
+docs/usecases/ai.md usecases/ai/ "AI and numeric work"
+docs/usecases/embed.md usecases/embed/ "Embed in another program"
+docs/usecases/agents.md usecases/agents/ Agents
+group Project
+docs/performance.md performance/ Performance
+docs/tls.md tls/ "TLS 1.3"
+docs/faq.md faq/ FAQ
+CHANGELOG.md changelog/ Changelog
+CONTRIBUTING.md contributing/ Contributing
+docs/hangar-floor.md hangar-floor/ "How the project is run"
+docs/references/tcl.md references/tcl/ References

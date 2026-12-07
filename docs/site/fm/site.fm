@@ -1,0 +1,87 @@
+# The ztcl docs site, built by Flight Manual (tools/docs/site.tcl):
+#
+#   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl OUT
+#
+# The pages and the assets are in this repository (-root). The list of
+# pages, the style, and the plugin are in this folder.
+format  1
+title   ztcl
+url     https://beetlebug.org/ztcl/
+description {A sandboxed Tcl interpreter in Zig, with a bytecode VM and a JIT.}
+summary {A Tcl interpreter in Zig with a bytecode VM and a JIT. A new interpreter has no host access: the host turns on each capability by name, and sets a compute limit and a memory limit before it runs a script that it did not write. It runs as a CLI, as a library in Zig, and in a browser as WebAssembly.}
+repo    https://github.com/beetlebugorg/ztcl
+image   assets/social.png
+style   style
+pages   pages.fm
+search  1
+panel   1
+wasm    playground
+# Fonts of the first view: Inter Regular (text) and Inter Bold (headings)
+# load on every page. IBM Plex Mono loads late, from the style sheet.
+preload {assets/kit/fonts/Inter-Regular-Latin1.woff2 assets/kit/fonts/Inter-Bold-Latin1.woff2}
+synonyms {regex regexp}
+reference docs/reference
+meaning {
+    sources {docs src/lib}
+    weight  0.9
+    synonyms {
+        {the current time}             reference/clock/seconds/
+        {files in a folder}            reference/glob/
+        {files of a directory}         reference/glob/
+        {remove duplicates}            reference/lsort/
+        {a substring}                  reference/string/range/
+        {insert into a list}           reference/linsert/
+        {lower case}                   reference/string/tolower/
+        {raise an exception}           reference/error/
+        {throw an exception}           reference/throw/
+        {quit the program}             reference/exit/
+        {evaluate a string}            reference/eval/
+        {the extension of a file name} reference/file/extension/
+        {a global variable}            reference/global/
+        {delete a variable}            reference/unset/
+        {a range of numbers}           reference/lseq/
+        {a case statement}             reference/switch/
+        {a new dictionary}             reference/dict/create/
+        {find a substring}             reference/string/first/
+        {does a variable exist}        reference/info/exists/
+    }
+}
+plugins {ztcl.tcl}
+allow   {file}
+assets {
+    docs/site/playground/coi.js          playground
+    docs/site/playground/demo.css        playground
+    docs/site/playground/demo.mjs        playground
+    docs/site/playground/playground.mjs  playground
+    docs/site/playground/presets.mjs     playground
+    docs/site/playground/bluetooth.tcl   playground
+    docs/site/playground/gamepad.tcl     playground
+    docs/site/playground/midi.tcl        playground
+    web/ztcl.mjs                playground
+    web/ztcl-worker.mjs         playground
+    web/ztcl-threads.mjs        playground
+    web/ztcl-thread-worker.mjs  playground
+    web/ztcl-shell.mjs          playground
+    web/ztcl-web.mjs            playground
+    web/webidl-table.mjs        playground
+    zig-out/lib/ztcl.wasm         playground
+    zig-out/lib/ztcl-threads.wasm playground
+    zig-out/lib/ztcl-async.wasm   playground
+    zig-out/lib/ztcl-shell.wasm   playground
+    zig-out/lib/ztcl-host.wasm    playground
+    docs/site/site.css          assets
+    docs/site/reference.css     assets
+    docs/site/favicon.svg       assets
+    docs/site/kit/bb.css        assets/kit
+    docs/site/kit/bb.js         assets/kit
+    docs/site/kit/fonts         assets/kit/fonts
+    docs/site/live.js           assets
+    docs/site/shell.js          assets
+    docs/site/helper.js         assets
+    docs/site/compat.json       assets
+    docs/site/social.png        assets
+    docs/site/fonts             assets/fonts
+    docs/site/bench             assets/bench
+    docs/images                 images
+    book/fonts                  book/fonts
+}
