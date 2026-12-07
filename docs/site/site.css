@@ -273,7 +273,7 @@ img, svg { max-width: 100%; }
 
 /* The docs pages. */
 .docs { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 56px; max-width: var(--wrap); margin: 0 auto; padding: 0 var(--gutter); }
-.sidebar { position: sticky; top: 60px; align-self: start; max-height: calc(100vh - 60px); overflow: auto; padding: 32px 4px 48px 0; font-size: 15px; }
+.sidebar { position: sticky; top: var(--header-h); align-self: start; max-height: calc(100vh - var(--header-h)); overflow: auto; padding: 32px 4px 48px 0; font-size: 15px; }
 .sidebar h2, .sidebar summary { font: 600 12px/1 var(--sans); letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); margin: 24px 0 8px; }
 .sidebar h2:first-child { margin-top: 0; }
 .sidebar summary { cursor: pointer; list-style-position: outside; }
