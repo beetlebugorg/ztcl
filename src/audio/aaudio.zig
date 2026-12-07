@@ -77,7 +77,7 @@ const DataCallback = *const fn (s: *AStream, user: ?*anyopaque, data: *anyopaque
 const ErrorCallback = *const fn (s: *AStream, user: ?*anyopaque, err: Result) callconv(.c) void;
 
 const Api = struct {
-    createStreamBuilder: *const fn (out: *?*Builder) callconv(.c) Result,
+    _createStreamBuilder: *const fn (out: *?*Builder) callconv(.c) Result,
     StreamBuilder_setDirection: *const fn (b: *Builder, d: i32) callconv(.c) void,
     StreamBuilder_setFormat: *const fn (b: *Builder, f: i32) callconv(.c) void,
     StreamBuilder_setChannelCount: *const fn (b: *Builder, n: i32) callconv(.c) void,
@@ -119,7 +119,7 @@ fn loadApi() void {
     const h = std.c.dlopen("libaaudio.so", .{ .NOW = true }) orelse return;
     var a: Api = undefined;
     inline for (@typeInfo(Api).@"struct".field_names) |fname| {
-        const p = std.c.dlsym(h, "AAudio" ++ (if (std.mem.eql(u8, fname, "createStreamBuilder")) "_" else "") ++ fname) orelse {
+        const p = std.c.dlsym(h, "AAudio" ++ fname) orelse {
             _ = std.c.dlclose(h);
             return;
         };
@@ -167,7 +167,7 @@ pub fn open(gpa: std.mem.Allocator, stream: Stream, rate: u32, latency_ms: u32) 
     if (rate < 8_000 or rate > 192_000) return error.Unavailable;
     const a = load() orelse return error.Unavailable;
     var b: ?*Builder = null;
-    if (a.createStreamBuilder(&b) != 0 or b == null) return error.Unavailable;
+    if (a._createStreamBuilder(&b) != 0 or b == null) return error.Unavailable;
     defer _ = a.StreamBuilder_delete(b.?);
     const d = try gpa.create(Device);
     errdefer gpa.destroy(d);
