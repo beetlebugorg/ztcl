@@ -11,6 +11,14 @@ start=$(date +%s)
 "$ZIG_REAL" "$@"
 rc=$?
 [ "$rc" -gt 128 ] || exit "$rc"
+# A crash of zig itself is random (issue 1119): run the same command one
+# more time. The cache keeps the steps that passed, so the second run is
+# short. A second crash prints the stacks and fails the job.
+echo "::warning title=zig crashed::zig $* stopped on signal $((rc - 128)); one more run (issue 1119)" >&2
+rm -f "$RUNNER_TEMP"/zig-cores/core.* 2> /dev/null || true
+"$ZIG_REAL" "$@"
+rc=$?
+[ "$rc" -gt 128 ] || exit "$rc"
 dir="$RUNNER_TEMP/zig-cores"
 echo "::error title=zig crashed::zig $* stopped on signal $((rc - 128)) after $(( $(date +%s) - start )) s (issue 1119)" >&2
 command -v gdb > /dev/null || { sudo apt-get -qq update && sudo apt-get -qq install -y gdb > /dev/null; } >&2 || true
