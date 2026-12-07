@@ -446,6 +446,19 @@ test "compact refuses to run inside a script, and clears variables on request" {
     try std.testing.expectEqualStrings("0 0 ok 8.6", try evalStr(&it, "list [info exists v] [info exists n::w] [q] $tcl_version"));
 }
 
+test "register takes a name from the global namespace, with or without the leading ::" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.register("::app::api::cb1", callCompact);
+    try it.register("app::api::cb2", callCompact);
+    try std.testing.expectEqualStrings("::app::api::cb1 ::app::api::cb2", try evalStr(&it, "lsort [info commands app::api::*]"));
+    try std.testing.expect(it.findCommand("::app::api::cb1") != null);
+    try std.testing.expect(it.findCommand("app::api::cb2") != null);
+    try std.testing.expectEqualStrings("busy", try evalStr(&it, "proc p {} {::app::api::cb1}; p"));
+    try std.testing.expectEqualStrings("busy", try evalStr(&it, "proc q {} {app::api::cb2}; q"));
+}
+
 test "compact keeps the point programs" {
     var state: tcl.point.State = .{};
     var it: tcl.Interp = undefined;

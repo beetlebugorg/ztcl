@@ -1,0 +1,1 @@
+- **`Interp.register` takes a name with a leading `::`.** The name of a native command is from the global namespace: `::app::cmd` and `app::cmd` give the same command. Before, a name with the leading `::` went into the table under a key that no lookup found.
