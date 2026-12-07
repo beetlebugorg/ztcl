@@ -41,7 +41,11 @@
   --wrap: 1180px;                         /* the frame, with the gutters */
   --gutter: clamp(16px, 4vw, 24px);       /* the side margin of the frame */
   --measure: 41rem;                       /* the width of a column of text */
-  --header-h: 61px;                       /* the header, with its border */
+  --header-h: 96px;                       /* the top bar and the sub-bar, with their borders */
+  /* The width of the search field of the top bar. It is the same on each
+     site, so the field has the same place on each site: the center of
+     the page. Below 1200 px the field gets narrower first. */
+  --bb-search-w: clamp(200px, 100vw - 760px, 440px);
   --fs-body: 16px;
   --lh-body: 1.6;
   --fs-h1: clamp(2rem, 5vw, 3.2rem);
@@ -112,7 +116,7 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; scroll-padding-top: calc(var(--header-h) + 16px); }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: calc(var(--header-h) + 16px); scrollbar-gutter: stable; }
 body {
   margin: 0;
   background: var(--bg);
@@ -127,7 +131,12 @@ a:hover { color: var(--accent-strong); }
 code, pre, kbd { font-family: var(--mono); }
 h1, h2, h3, h4 { font-family: var(--head); }
 
-/* The header. */
+/* The header: the top bar and the sub-bar under it. The top bar has
+   three columns: the brand at the left, the search field in the center
+   of the page, and the site flip and the theme button at the right. The
+   side columns have the same width, so the field stays at the center
+   whatever the width of the brand. The sub-bar has the links of the
+   site, in the center. The header is sticky with its two bars. */
 .bb-top {
   position: sticky; top: 0; z-index: 50;
   background: var(--bg);
@@ -135,17 +144,26 @@ h1, h2, h3, h4 { font-family: var(--head); }
   /* The header has its own font and size, whatever the body of the page uses. */
   font: 16px/1.4 var(--sans);
 }
-.bb-wrap { display: flex; align-items: center; gap: 16px; height: 60px; max-width: var(--wrap); margin: 0 auto; padding: 0 24px; }
+.bb-wrap { display: grid; grid-template-columns: minmax(0, 1fr) var(--bb-search-w) minmax(0, 1fr); align-items: center; column-gap: 16px; height: 60px; max-width: var(--wrap); margin: 0 auto; padding: 0 24px; }
+.bb-brand { grid-column: 1; display: flex; align-items: center; gap: 16px; min-width: 0; }
+.bb-wrap > form.search { grid-column: 2; width: 100%; min-width: 0; max-width: none; margin: 0; }
+.bb-end { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 4px; }
 .bb-sep { color: var(--text-3); font-size: 13px; margin-left: -4px; }
 .bb-logo { display: inline-flex; align-items: center; gap: 10px; min-width: 0; white-space: nowrap; color: var(--text); text-decoration: none; font: 700 22px/1 var(--head); }
 .bb-logo:hover { color: var(--text); }
+.bb-logo .bb-glyph { flex: none; }
+/* The name clips a long text at its end. Its line is higher than the
+   font, so the clip keeps the descenders (g, j, p, q, y). */
+.bb-logo-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
 .bb-glyph { width: 34px; height: 26px; border-radius: 0; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font: 600 13px/1 var(--mono); }
-.bb-links { margin-left: auto; display: flex; gap: 4px; align-items: center; }
-.bb-links a { white-space: nowrap; color: var(--text-2); text-decoration: none; padding: 8px 9px; border-radius: 0; font: 600 17px/1 var(--head); font-variant-caps: all-small-caps; letter-spacing: .06em; }
+.bb-sib { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; color: var(--text-2); text-decoration: none; padding: 8px 9px; font: 600 17px/1 var(--head); font-variant-caps: all-small-caps; letter-spacing: .06em; }
+.bb-sib:hover { color: var(--text); background: var(--bg-soft); }
+.bb-sib::before { content: ""; width: 7px; height: 7px; background: currentColor; }
+.bb-links { display: flex; justify-content: center; align-items: stretch; gap: 4px; height: 34px; padding: 0 24px; border-top: 1px solid var(--line-strong); overflow-x: auto; scrollbar-width: none; }
+.bb-links a { display: inline-flex; align-items: center; white-space: nowrap; color: var(--text-2); text-decoration: none; padding: 0 10px; border-radius: 0; font: 600 14px/1 var(--head); font-variant-caps: all-small-caps; letter-spacing: .07em; }
 .bb-links a:hover { color: var(--text); background: var(--bg-soft); }
 .bb-links a[aria-current] { color: var(--text); background: none; box-shadow: inset 0 -2px var(--text); }
-.bb-links .bb-sib { display: inline-flex; gap: 6px; align-items: center; }
-.bb-links .bb-sib::before { content: ""; width: 7px; height: 7px; background: currentColor; }
+.bb-links a:focus-visible, .bb-sib:focus-visible, .bb-logo:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .bb-theme { flex: none; display: inline-flex; align-items: center; gap: 6px; min-width: 5.2em; margin-left: 8px; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); color: var(--text-2); font: 600 15px/1 var(--head); font-variant-caps: all-small-caps; letter-spacing: .06em; cursor: pointer; }
 .bb-theme:hover { color: var(--text); background: var(--bg-soft); }
 .bb-theme:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -172,14 +190,22 @@ h1, h2, h3, h4 { font-family: var(--head); }
 .bb-switch .bb-caret { display: inline-block; transition: transform .15s; }
 .bb-switch[open] .bb-caret { transform: rotate(180deg); }
 
+/* A medium screen: the switcher shows only its icon, so the brand fits
+   beside the narrower field. */
+@media (max-width: 1100px) {
+  .bb-switch summary > span:not(.bb-caret) { display: none; }
+}
+/* A phone: one bar, as before the sub-bar. The brand, the search button,
+   the theme button, and the link bb-keep are in a row. The search field
+   opens over the bar (web/panel.css), and the other links are hidden. */
 @media (max-width: 720px) {
-  .bb-links a:not(.bb-keep) { display: none; }
-  .bb-wrap { gap: 12px; padding: 0 16px; }
+  :root { --header-h: 61px; }
+  .bb-top { display: flex; align-items: center; gap: 12px; height: 61px; padding: 0 16px; }
+  .bb-wrap, .bb-end, .bb-links { display: contents; }
+  .bb-brand { flex: 0 1 auto; gap: 12px; margin-right: auto; }
+  .bb-sib, .bb-links a:not(.bb-keep) { display: none; }
+  .bb-links a.bb-keep { padding: 8px 9px; font-size: 17px; letter-spacing: .06em; }
   .bb-theme { min-width: 0; margin-left: 4px; padding: 5px 7px; }
   .bb-theme .tt-text { display: none; }
-  /* A long site name shrinks and ends in an ellipsis, so the theme button stays on the screen. */
-  .bb-switch summary > span:not(.bb-caret) { display: none; }
-  .bb-logo { min-width: 0; font-size: 18px; gap: 8px; }
-  .bb-logo .bb-glyph { flex: none; }
-  .bb-logo-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .bb-logo { font-size: 18px; gap: 8px; }
 }
