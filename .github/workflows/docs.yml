@@ -3,12 +3,24 @@ name: Docs
 # Builds and deploys the site on each push to main, and by hand. The job
 # site of ci.yml builds and checks the site of each pull request. A run
 # of CI on main is often replaced or cancelled by the next merge, so the
-# deploy is here. The build starts from the Zig caches that
-# the build jobs of main save, so it compiles only the changes since then.
+# deploy is here.
+#
+# The run compiles nothing, so it takes less than a minute. It uses
+# released programs only:
+#
+# - ztcl of the release ZTCL_VERSION, for the JSON of the command
+#   reference and the PDF book;
+# - the WebAssembly files of the playground from the npm package
+#   @beetlebug/ztcl at the same version;
+# - Flight Manual from its action, at the release of the `uses` line.
 on:
   push:
     branches: [main]
   workflow_dispatch:
+
+env:
+  # The release of ztcl and of its npm package. Move it with each release.
+  ZTCL_VERSION: 1.0.0-beta.13
 
 permissions:
   contents: read
@@ -23,39 +35,37 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      # Zig, and ZTCL_CPU, so the cache keys of the build jobs of ci.yml
-      # match.
-      - uses: ./.github/actions/use-build
-        with:
-          version: "0.17.0"
-      # The newest caches of main of the runner (native), of the ReleaseSafe
-      # runner (safe), and of the WebAssembly libraries (wasm), from the
-      # build jobs of ci.yml.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .zig-cache
-          key: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-0.17.0-native-none
-          restore-keys: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-0.17.0-native-
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .zig-cache
-          key: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-0.17.0-safe-none
-          restore-keys: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-0.17.0-safe-
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .zig-cache
-          key: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-0.17.0-wasm-none
-          restore-keys: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-0.17.0-wasm-
-      # The playground loads the WebAssembly build, and tools/docs/site.tcl
-      # runs tools/refdoc.tcl and Flight Manual on the runner of zig-out/bin.
-      - run: zig build install wasm wasm-threads wasm-shell wasm-host
-      # The ReleaseSafe runner builds the site: Flight Manual trains the
-      # model of the search by meaning in it, much faster than in the
-      # Debug runner.
-      - run: zig build -Doptimize=ReleaseSafe install -p zig-out/safe
+      # The ztcl program of the release, checked against SHA256SUMS.
+      - name: Get ztcl ${{ env.ZTCL_VERSION }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          d="$RUNNER_TEMP/ztcl"
+          mkdir -p "$d"
+          gh release download "v$ZTCL_VERSION" -R beetlebugorg/ztcl -D "$d" \
+            -p "ztcl-$ZTCL_VERSION-x86_64-linux-musl.tar.gz" -p SHA256SUMS
+          (cd "$d" && sha256sum -c --ignore-missing SHA256SUMS)
+          tar -xzf "$d/ztcl-$ZTCL_VERSION-x86_64-linux-musl.tar.gz" -C "$d" --strip-components 1
+          echo "ZTCL=$d/ztcl" >> "$GITHUB_ENV"
+      # The WebAssembly files of the playground, from npm. npm checks the
+      # integrity of the tarball.
+      - name: Get the WebAssembly files from npm
+        run: |
+          d="$RUNNER_TEMP/npm"
+          mkdir -p "$d" zig-out/lib
+          (cd "$d" && npm pack -q "@beetlebug/ztcl@$ZTCL_VERSION")
+          tar -xzf "$d"/beetlebug-ztcl-*.tgz -C "$d"
+          cp "$d"/package/*.wasm zig-out/lib/
+      # The JSON files of the command reference, for the plugin of the site.
+      - run: |
+          mkdir -p zig-out/fm .zig-cache
+          for kind in pages legacy; do
+            "$ZTCL" --allow interp,file,channels,exec --tclsh tools/refdoc.tcl "$kind" "zig-out/fm/$kind.json"
+          done
       # The model of the ranking by meaning of the search, by the hash of
       # its inputs (.fm-cache/ of Flight Manual): a build with the same
       # text does not train it again.
@@ -64,16 +74,20 @@ jobs:
           path: .fm-cache
           key: fm-cache-${{ github.sha }}
           restore-keys: fm-cache-
-      # The site, with Flight Manual at the commit of tools/docs/site.tcl.
-      - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl -runner zig-out/safe/bin/ztcl site
-        timeout-minutes: 20
+      - uses: beetlebugorg/flight-manual@v1.0.0-alpha.5
+        with:
+          site: docs/site/fm
+          out: site
+          args: -root ${{ github.workspace }}
+      # The book: the Markdown files of pdf-pages.txt, which the plugin writes.
+      - run: |
+          "$ZTCL" --allow file,channels --tclsh tools/docs/site-pdf.tcl . site/pdf-pages.txt site/ztcl.pdf
+          rm site/pdf-pages.txt
       # Each page has the search field of the header: a page with no field
       # stops the deploy.
-      - run: zig-out/bin/ztcl --allow file,channels --tclsh tests/site-field.tcl site
-      # tests/site.tcl checks the site in the job site of ci.yml, before the
-      # merge, so the deploy does not run it again.
+      - run: '"$ZTCL" --allow file,channels --tclsh tests/site-field.tcl site'
       - name: Add the 404 page of the lamplighter
-        run: cp "$GITHUB_WORKSPACE/.github/pages-404.html" "$GITHUB_WORKSPACE/site/404.html"
+        run: cp .github/pages-404.html site/404.html
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: site

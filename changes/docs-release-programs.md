@@ -1,0 +1,1 @@
+- **Changed:** the docs deploy builds the site with the release programs only: ztcl of the release, the WebAssembly files of the npm package, and the Flight Manual action at its release. It compiles nothing.
