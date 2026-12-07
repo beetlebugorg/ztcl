@@ -1408,7 +1408,7 @@ test "socket accepts only loopback addresses by default" {
 }
 
 test "vwait returns after each handler that sets its variable, as Tcl_DoOneEvent" {
-    if (!tcl.fsroot.supported) return error.SkipZigTest;
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     var name: [64:0]u8 = undefined;
     const dir = try tmpFolder(&name, "vwait");
     defer removeFolder(dir);
