@@ -251,8 +251,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .zig-cache
-          key: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ env.GROUP }}-${{ needs.plan.outputs.inputs }}
-          restore-keys: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ env.GROUP }}-
+          key: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-${{ env.ZIG_VERSION }}-${{ env.GROUP }}-${{ needs.plan.outputs.inputs }}
+          restore-keys: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-${{ env.ZIG_VERSION }}-${{ env.GROUP }}-
       # A restored cache keeps the files of each older build. Past 12 GB
       # the build starts with no cache, so the cache does not grow with
       # no end.
@@ -352,7 +352,7 @@ jobs:
         if: steps.c.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
         with:
           path: .zig-cache
-          key: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ env.GROUP }}-${{ needs.plan.outputs.inputs }}
+          key: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-${{ env.ZIG_VERSION }}-${{ env.GROUP }}-${{ needs.plan.outputs.inputs }}
 
   build-linux-utest:
     name: Build (Linux, utest)
@@ -503,8 +503,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .zig-cache
-          key: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ matrix.group }}-${{ needs.plan.outputs.inputs }}
-          restore-keys: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ matrix.group }}-
+          key: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-${{ env.ZIG_VERSION }}-${{ matrix.group }}-${{ needs.plan.outputs.inputs }}
+          restore-keys: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-${{ env.ZIG_VERSION }}-${{ matrix.group }}-
       - name: Compile
         if: steps.c.outputs.cache-hit != 'true'
         env:
@@ -534,7 +534,7 @@ jobs:
         if: steps.c.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
         with:
           path: .zig-cache
-          key: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ matrix.group }}-${{ needs.plan.outputs.inputs }}
+          key: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-${{ env.ZIG_VERSION }}-${{ matrix.group }}-${{ needs.plan.outputs.inputs }}
 
   # The module map of src/ (docs/dev/architecture.md): a report of the
   # imports, the cycles, and the layering breaks. The job is a report:
@@ -579,15 +579,15 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .zig-cache
-          key: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-targets-${{ needs.plan.outputs.inputs }}
-          restore-keys: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-targets-
+          key: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-${{ env.ZIG_VERSION }}-targets-${{ needs.plan.outputs.inputs }}
+          restore-keys: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-${{ env.ZIG_VERSION }}-targets-
       - name: Compile each artifact of each target
         run: zig build check-targets --summary line
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         with:
           path: .zig-cache
-          key: zc-${{ runner.os }}-${{ env.ZIG_VERSION }}-targets-${{ needs.plan.outputs.inputs }}
+          key: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-${{ env.ZIG_VERSION }}-targets-${{ needs.plan.outputs.inputs }}
 
   # The unit tests: the Debug build, the gc-precise build, and the build
   # with no JIT, and the format of the Zig files.
@@ -1311,8 +1311,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .zig-cache
-          key: zc-${{ runner.os }}-arm64-${{ env.ZIG_VERSION }}-${{ needs.plan.outputs.inputs }}
-          restore-keys: zc-${{ runner.os }}-arm64-${{ env.ZIG_VERSION }}-
+          key: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-arm64-${{ env.ZIG_VERSION }}-${{ needs.plan.outputs.inputs }}
+          restore-keys: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-arm64-${{ env.ZIG_VERSION }}-
       - name: Build and test
         run: |
           ulimit -v 6000000
@@ -1393,7 +1393,7 @@ jobs:
         if: steps.c.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
         with:
           path: .zig-cache
-          key: zc-${{ runner.os }}-arm64-${{ env.ZIG_VERSION }}-${{ needs.plan.outputs.inputs }}
+          key: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-arm64-${{ env.ZIG_VERSION }}-${{ needs.plan.outputs.inputs }}
 
   suite:
     name: Tcl 8.6.16 suite
