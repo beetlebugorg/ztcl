@@ -218,8 +218,15 @@ pub fn codeOf(it: *Interp, e: Error, out: *Arg) i32 {
 }
 
 /// Makes command `name` with the function `f` and the data `ctx`.
-pub fn command(it: *Interp, name: []const u8, f: interp_mod.NativeFn, ctx: ?*anyopaque) Error!*interp_mod.Command {
+/// Makes the C command `name`. A name is from the global namespace, as
+/// in `Tcl_CreateObjCommand` of Tcl (tclBasic.c): "::a::b" and "a::b" are
+/// the same command, and the namespace `a` is made when it is new. The
+/// table keeps the name without the leading `::`, the key of
+/// `commandKey`.
+pub fn command(it: *Interp, qualified: []const u8, f: interp_mod.NativeFn, ctx: ?*anyopaque) Error!*interp_mod.Command {
     const a = it.alloc();
+    const name = std.mem.trimStart(u8, qualified, ":");
+    if (std.mem.lastIndexOf(u8, name, "::")) |i| _ = try it.internNs(name[0..i]);
     const n = try a.dupe(u8, name);
     const c = try a.create(interp_mod.Command);
     c.* = .{ .name = n, .impl = .{ .native = f }, .ctx = ctx };
