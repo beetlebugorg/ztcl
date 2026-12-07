@@ -1559,6 +1559,31 @@ sub: tls::protocols | Gives the protocols of the client.
 sub: tls::version | Gives the name of the TLS code.
 sub: tls::init ?OPTIONS? | Sets the default options of the next tls::socket and tls::import.
 sub: tls::unimport CHANNEL | Not supported: a TLS channel stays TLS until it closes.
+== sqlite3
+syn: sqlite3 DB ?FILE? ?-readonly BOOLEAN? ?-create BOOLEAN?
+syn: sqlite3 -version
+does: Opens an SQLite database and makes a command for it.
+ex: sqlite3 db :memory:; db eval {SELECT 1 + 2} => 3
+ex: regexp {^3\.\d+\.\d+$} [sqlite3 -version] => 1
+ex: sqlite3 db {}; info commands db => db
+ex: sqlite3 db :memory:; db onecolumn {SELECT 'a', 'b'} => a
+sub: DB eval SQL ?ARRAY? ?SCRIPT? | Runs SQL, and gives the rows or runs a script for each row.
+sub: DB onecolumn SQL | Gives the first column of the first row, or an empty string.
+sub: DB exists SQL | Gives 1 when SQL gives a row, else 0.
+sub: DB transaction ?deferred|immediate|exclusive? SCRIPT | Runs SCRIPT in a transaction: a commit at the end, or a rollback at an error.
+sub: DB function NAME ?-argcount N? ?-deterministic? SCRIPT | Makes an SQL function that calls the command prefix SCRIPT.
+sub: DB changes | Gives the count of rows that the last statement changed.
+sub: DB total_changes | Gives the count of rows that changed since the open.
+sub: DB last_insert_rowid | Gives the rowid of the last insert.
+sub: DB nullvalue ?TEXT? | Sets or gives the text of a NULL value, by default an empty string.
+sub: DB timeout MS | Sets the time that a statement waits for a lock of another connection.
+sub: DB cache flush | Empties the cache of prepared statements, or sets its size (10 by default).
+sub: DB cache size N | Empties the cache of prepared statements, or sets its size (10 by default).
+sub: DB progress N SCRIPT | Runs SCRIPT each N steps of the virtual machine, and stops the query at a true result.
+sub: DB interrupt | Stops the query that runs, from a callback of the query.
+sub: DB errorcode | Gives the code of SQLite of the last error, or 0.
+sub: DB version | Gives the version of SQLite.
+sub: DB close | Closes the database and deletes the command DB.
 == tui::bind
 syn: tui::bind TAG ?SEQUENCE? ?SCRIPT?
 does: Binds a script to an event of a widget, of a class, of the toplevel, or of all.
