@@ -46,10 +46,42 @@ const tempo = @import("tempo.zig");
 pub const Sound = struct {
     pcm: []f32,
     gain: f32 = 1,
+    /// The velocity layers of `load -layers`, by their highest gain, low
+    /// to high. A sound with layers has no `pcm` of its own.
+    layers: []Layer = &.{},
 
+    /// The frames of the sound: of its longest recording when it has layers.
     pub fn frames(s: *const Sound) u64 {
-        return s.pcm.len / 2;
+        var n: u64 = s.pcm.len / 2;
+        for (s.layers) |l| for (l.takes) |t| {
+            n = @max(n, t.len / 2);
+        };
+        return n;
     }
+
+    /// The frames that a hit of `gain` plays. With layers: the first layer
+    /// whose top is at or above the gain (the last one above every top),
+    /// and the recordings of that layer in turn. Only the audio thread
+    /// calls it, so the turn needs no atomic.
+    pub fn pick(s: *Sound, gain: f32) []const f32 {
+        if (s.layers.len == 0) return s.pcm;
+        var l = &s.layers[s.layers.len - 1];
+        for (s.layers) |*x| if (gain <= x.top) {
+            l = x;
+            break;
+        };
+        const t = l.takes[l.next];
+        l.next = if (l.next + 1 >= l.takes.len) 0 else l.next + 1;
+        return t;
+    }
+};
+
+/// One velocity layer: its highest gain, and its recordings of one hit.
+pub const Layer = struct {
+    top: f32,
+    takes: [][]f32,
+    /// The recording of the next hit.
+    next: u32 = 0,
 };
 
 pub const max_voices = 64;
@@ -265,6 +297,9 @@ pub fn Ring(comptime T: type, comptime n: u32) type {
 const Voice = struct {
     id: u32,
     sound: *Sound,
+    /// The frames that the voice plays: the sound, or one recording of
+    /// a layer of it.
+    pcm: []const f32,
     /// The frame of the engine of the first frame of the sound.
     at: u64,
     /// The next frame of the sound.
@@ -335,14 +370,16 @@ pub const Engine = struct {
         if (!e.events.push(ev)) e.dropped +|= 1;
     }
 
-    fn startVoice(e: *Engine, id: u32, snd: *Sound, at: u64, gain: f32, pan: f32, choke: u16) void {
+    /// `vel` is the velocity of the hit, 0 to 1: the gain of the step or of
+    /// `play`, before the gain of the track. It picks the layer.
+    fn startVoice(e: *Engine, id: u32, snd: *Sound, at: u64, vel: f32, gain: f32, pan: f32, choke: u16) void {
         if (choke != 0) for (&e.voices) |*slot| {
             if (slot.*) |*v| if (v.choke == choke and v.stop_at == null) {
                 v.stop_at = @max(at, e.frame);
             };
         };
         const slot = e.freeSlot();
-        slot.* = .{ .id = id, .sound = snd, .at = at, .gain = gain, .pan = pan, .choke = choke };
+        slot.* = .{ .id = id, .sound = snd, .pcm = snd.pick(vel), .at = at, .gain = gain, .pan = pan, .choke = choke };
     }
 
     /// The pattern of a command, when it still plays.
@@ -407,7 +444,7 @@ pub const Engine = struct {
                 if (first and q.tracks.tracks.len > 0) if (q.tracks.tracks[0].sound) |snd| {
                     const t = q.tracks.tracks[0];
                     accent = q.step == 0;
-                    e.startVoice(quiet, snd, gf, (if (accent) 1 else o.accent) * t.gain, t.pan, t.choke);
+                    e.startVoice(quiet, snd, gf, if (accent) 1 else o.accent, (if (accent) 1 else o.accent) * t.gain, t.pan, t.choke);
                 };
             } else if (!muted) {
                 const swing: u64 = if (q.step % 2 == 1) o.swingTicks() else 0;
@@ -423,7 +460,7 @@ pub const Engine = struct {
                     const snd = t.sound orelse continue;
                     if (g <= 0) continue;
                     const at = q.map.frameAt(q.tick + swing + st.offset);
-                    e.startVoice(quiet, snd, at, g * t.gain, t.pan, t.choke);
+                    e.startVoice(quiet, snd, at, g, g * t.gain, t.pan, t.choke);
                 }
             }
             const pos: Position = .{ .bar = @intCast(q.bar), .beat = @intCast(q.step / o.sub + 1), .step = @intCast(q.step + 1), .muted = muted };
@@ -447,7 +484,7 @@ pub const Engine = struct {
 
     fn apply(e: *Engine, c: Cmd) void {
         switch (c) {
-            .play => |p| e.startVoice(p.id, p.sound, p.at, p.gain, p.pan, p.choke),
+            .play => |p| e.startVoice(p.id, p.sound, p.at, p.gain, p.gain, p.pan, p.choke),
             .stop => |s| for (&e.voices) |*slot| {
                 if (slot.*) |*v| if (v.id == s.id and v.stop_at == null) {
                     v.stop_at = @max(s.at, e.frame);
@@ -548,12 +585,12 @@ pub const Engine = struct {
         const end = e.frame + n;
         if (v.at >= end) return null;
         var k: u64 = if (v.at > e.frame) v.at - e.frame else 0;
-        const total = v.sound.frames();
+        const total = v.pcm.len / 2;
         const g = v.gain * v.sound.gain;
         // The pan law: the far side goes down in a line to 0 at -1 or 1.
         const gl = g * (if (v.pan > 0) 1 - v.pan else 1);
         const gr = g * (if (v.pan < 0) 1 + v.pan else 1);
-        const pcm = v.sound.pcm;
+        const pcm = v.pcm;
         while (k < n) : (k += 1) {
             if (v.pos >= total) return .{ .id = v.id, .frame = e.frame + k, .stopped = false };
             var f: f32 = 1;
@@ -647,4 +684,29 @@ test "engine: a pattern starts its hits at the frames of its steps, and posts it
 test "engine: the position of a pattern in one word" {
     const p: Position = .{ .bar = -2, .beat = 3, .step = 11, .muted = true };
     try std.testing.expectEqual(p, Position.unpack(p.pack()));
+}
+
+test "engine: a hit plays the layer of its gain, and the takes of a layer in turn" {
+    var soft1 = [_]f32{ 0.1, 0.1 };
+    var soft2 = [_]f32{ 0.2, 0.2 };
+    var hard1 = [_]f32{ 0.7, 0.7 };
+    var hard2 = [_]f32{ 0.8, 0.8, 0.8, 0.8 };
+    var soft = [_][]f32{ &soft1, &soft2 };
+    var hard = [_][]f32{ &hard1, &hard2 };
+    var layers = [_]Layer{ .{ .top = 0.5, .takes = &soft }, .{ .top = 1, .takes = &hard } };
+    var snd: Sound = .{ .pcm = &.{}, .layers = &layers };
+    try std.testing.expectEqual(@as(u64, 2), snd.frames());
+    // Soft hits take turns; a hard hit has its own turn.
+    try std.testing.expectEqual(@as(f32, 0.1), snd.pick(0.3)[0]);
+    try std.testing.expectEqual(@as(f32, 0.7), snd.pick(0.9)[0]);
+    try std.testing.expectEqual(@as(f32, 0.2), snd.pick(0.5)[0]);
+    try std.testing.expectEqual(@as(f32, 0.1), snd.pick(0.01)[0]);
+    try std.testing.expectEqual(@as(f32, 0.8), snd.pick(1)[0]);
+    try std.testing.expectEqual(@as(f32, 0.7), snd.pick(1)[0]);
+    // The engine plays the take at the gain of the hit.
+    var e = Engine.init(48000);
+    _ = e.cmds.push(.{ .play = .{ .id = 1, .sound = &snd, .at = 0, .gain = 0.5, .pan = 0, .choke = 0 } });
+    var out: [4]f32 = undefined;
+    e.render(&out);
+    try std.testing.expectEqualSlices(f32, &.{ 0.1, 0.1, 0, 0 }, &out);
 }

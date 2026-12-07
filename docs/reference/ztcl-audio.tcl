@@ -268,16 +268,20 @@ command ztcl::audio {
         synopsis {ztcl::audio load FILE ?-gain G?}
         synopsis {ztcl::audio load -data BYTES ?-gain G?}
         synopsis {ztcl::audio load -wave sine|square|saw|noise ?OPTION VALUE ...?}
+        synopsis {ztcl::audio load -layers {TOP {FILE ...} ...} ?-gain G?}
         summary {Makes a sound of the audio engine.}
         description {
             Decodes a WAV file one time and resamples it to the rate of the engine, or makes a wave, and gives the id of the sound, such as `sound1`. The sound is stereo f32 in the memory of the interpreter, so it counts in its memory limit. WAV files have PCM of 8, 16, 24, or 32 bits, or 32-bit float, with 1 or 2 channels; other formats come with the host of stage 3. FILE follows the root folder and needs the capability `channels`, as `play FILE`.
 
             The options of `-wave`: `-freq` (Hz, 1000 by default), `-length` (ms, 100), and an envelope: `-attack` (ms, 1), `-decay` (ms, 0), `-sustain` (0 to 1, 1), and `-release` (ms, 5). `-gain` (0 to 1) scales the sound. A sound is at most 20 minutes long.
+
+            `-layers` makes one sound from velocity layers, as a drum has: each layer is several recordings of one hit. Each TOP is the highest gain of its layer, from low to high, and at most 1. A hit plays the first layer whose TOP is at or above the gain of the hit (the gain of the step of a pattern, or the `-gain` of `play`), and the last layer above each TOP. The recordings of a layer play in turn (round-robin), so a fast roll does not repeat one recording. The `-gain` of a track scales the sound and does not pick the layer. `cget -frames` gives the frames of the longest recording.
         }
         returns {The id of the sound.}
         see {{ztcl::audio play} {ztcl::audio unload}}
         example {ztcl::audio configure -device offline; ztcl::audio load -wave square -freq 1500 -length 30 -decay 25 -sustain 0} {sound1}
         error {ztcl::audio configure -device none; ztcl::audio load -wave sine} {no audio device: use ztcl::audio configure -device} {ZTCL AUDIO DEVICE}
+        error {ztcl::audio configure -device offline; ztcl::audio load -layers {0.5 a.wav 0.5 b.wav}} {bad layers: each top gain must be above the one before it and above 0} NONE
     }
 
     subcommand unload {
