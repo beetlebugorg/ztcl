@@ -1,6 +1,6 @@
 # npm package
 
-The npm package `@beetlebug/ztcl` has `ztcl.wasm`, the ES module `web/ztcl.mjs`, the worker `web/ztcl-worker.mjs`, and the TypeScript types. The name of the package is in `npm/package.json`. The README of the package is [`npm/README.md`](../../npm/README.md).
+The npm package `@beetlebug/ztcl` has `ztcl.wasm`, the ES module `web/ztcl.mjs`, the worker `web/ztcl-worker.mjs`, and the TypeScript types. It also has `ztcl-host.wasm` with the module of the host `web/ztcl-web.mjs` (the `web::` commands), and `ztcl-shell.wasm` with `web/ztcl-shell.mjs` (the shell). A site, such as a site of Flight Manual, loads these files from npm and keeps no copy. The name of the package is in `npm/package.json`. The README of the package is [`npm/README.md`](../../npm/README.md).
 
 ## Use the package
 
@@ -32,7 +32,7 @@ The same import works in a bundler, in Node.js 22.3 or later, and from a CDN wit
 ## Build and test
 
 ```sh
-zig build wasm
+zig build wasm wasm-threads wasm-host wasm-shell
 node npm/build.mjs
 node npm/test/run.mjs
 ```

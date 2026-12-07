@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Puts the files of the npm package in zig-out/npm. Run `zig build wasm`
-// and `zig build wasm-threads` first. The name of the package is in
+// Puts the files of the npm package in zig-out/npm. Run
+// `zig build wasm wasm-threads wasm-host wasm-shell` first. The name of the package is in
 // npm/package.json only.
 //
 //   node npm/build.mjs [--version 0.2.0] [--out dir]
@@ -50,6 +50,13 @@ const copies = [
   ["ztcl-threads.d.ts", "npm/ztcl-threads.d.ts"],
   ["ztcl.d.ts", "npm/ztcl.d.ts"],
   ["ztcl-worker.d.ts", "npm/ztcl-worker.d.ts"],
+  // The library with the web:: commands, and its module of the host.
+  ["ztcl-host.wasm", "zig-out/lib/ztcl-host.wasm"],
+  ["ztcl-web.mjs", "web/ztcl-web.mjs"],
+  ["webidl-table.mjs", "web/webidl-table.mjs"],
+  // The shell of the ztcl program in a page.
+  ["ztcl-shell.wasm", "zig-out/lib/ztcl-shell.wasm"],
+  ["ztcl-shell.mjs", "web/ztcl-shell.mjs"],
   ["NOTICE", "npm/NOTICE"],
   ["LICENSE", "LICENSE"],
 ];
@@ -59,7 +66,7 @@ fs.mkdirSync(path.join(out, "licenses"), { recursive: true });
 for (const [to, from] of copies) {
   const src = path.join(root, from);
   if (!fs.existsSync(src)) {
-    console.error(`error: ${from} is missing${from.endsWith(".wasm") ? ". Run zig build wasm and zig build wasm-threads." : ""}`);
+    console.error(`error: ${from} is missing${from.endsWith(".wasm") ? ". Run zig build wasm wasm-threads wasm-host wasm-shell." : ""}`);
     process.exit(1);
   }
   fs.copyFileSync(src, path.join(out, to));
