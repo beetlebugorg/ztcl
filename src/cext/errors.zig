@@ -14,6 +14,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const abi = @import("abi.zig");
 const builtin = @import("builtin");
 const obj = @import("obj.zig");
 const host = @import("host.zig");
@@ -46,7 +47,7 @@ pub fn takeError(ip: *Interp) void {
     const l = host.objOf(host.reply);
     obj.incr(l);
     defer obj.decr(l);
-    var n: c_int = 0;
+    var n: abi.Size = 0;
     var v: [*]*Obj = undefined;
     if (obj.Tcl_ListObjGetElements(null, l, &n, &v) != OK or n != 3) return;
     setCode(ip, v[0]);
@@ -161,7 +162,7 @@ pub fn Tcl_SetErrorLine(ip: *Interp, line: c_int) callconv(.c) void {
 /// Adds the text of the command that failed to the error info, as the
 /// evaluator of Tcl does: "while executing" at the start, else "invoked
 /// from within", with the first 150 bytes of the command.
-pub fn Tcl_LogCommandInfo(ip: *Interp, _: [*]const u8, command: [*]const u8, length: c_int) callconv(.c) void {
+pub fn Tcl_LogCommandInfo(ip: *Interp, _: [*]const u8, command: [*]const u8, length: abi.Size) callconv(.c) void {
     const first = ip.err_info == null;
     const n: usize = if (length < 0) std.mem.len(@as([*:0]const u8, @ptrCast(command))) else @intCast(length);
     const cut = @min(n, 150);
@@ -212,7 +213,7 @@ fn fail(ip: *Interp, code: []const u8, msg: []const u8) c_int {
 pub fn Tcl_SetReturnOptions(ip: *Interp, opts: *Obj) callconv(.c) c_int {
     obj.incr(opts);
     defer obj.decr(opts);
-    var n: c_int = 0;
+    var n: abi.Size = 0;
     var v: [*]*Obj = undefined;
     if (obj.Tcl_ListObjGetElements(ip, opts, &n, &v) != OK) return ERROR;
     if (@rem(n, 2) != 0) return fail(ip, "TCL RESULT ILLEGAL_OPTIONS", "missing value in return options dictionary");

@@ -17,6 +17,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const abi = @import("abi.zig");
 const builtin = @import("builtin");
 const obj = @import("obj.zig");
 
@@ -126,7 +127,7 @@ threadlocal var blocks: std.ArrayList(?[*]u8) = .empty;
 
 /// The block of `key` for this thread, `size` bytes of zeros on the
 /// first call. The key holds its number plus 1.
-pub fn Tcl_GetThreadData(key: *usize, size: c_int) callconv(.c) ?*anyopaque {
+pub fn Tcl_GetThreadData(key: *usize, size: abi.Size) callconv(.c) ?*anyopaque {
     var n = @atomicLoad(usize, key, .acquire);
     if (n == 0) {
         _ = c.pthread_mutex_lock(&init_lock);

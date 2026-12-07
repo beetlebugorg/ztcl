@@ -26,6 +26,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const abi = @import("abi.zig");
 const obj = @import("obj.zig");
 const mem = @import("mem.zig").slots;
 
@@ -151,7 +152,7 @@ fn allocWords(t: *Table, key: ?*anyopaque) callconv(.c) ?*Entry {
 }
 
 fn objText(key: ?*anyopaque) []const u8 {
-    var n: c_int = 0;
+    var n: abi.Size = 0;
     const s = obj.Tcl_GetStringFromObj(@ptrCast(@alignCast(key.?)), &n);
     return s[0..@intCast(n)];
 }

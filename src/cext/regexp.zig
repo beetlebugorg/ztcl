@@ -19,6 +19,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const abi = @import("abi.zig");
 const obj = @import("obj.zig");
 const host = @import("host.zig");
 
@@ -167,7 +168,7 @@ fn exec(ip0: ?*Interp, re: *Re, text: []const u8, start: usize) c_int {
     if (run(ip, &list, &r) != OK) return -1;
     defer obj.decr(r.?);
     re.matches.clearRetainingCapacity();
-    var objc: c_int = 0;
+    var objc: abi.Size = 0;
     var objv: [*]*Obj = undefined;
     if (obj.Tcl_ListObjGetElements(null, r.?, &objc, &objv) != OK) return -1;
     if (objc == 0) return 0;
@@ -215,7 +216,7 @@ pub fn Tcl_RegExpExec(ip: ?*Interp, h: *anyopaque, text: [*:0]const u8, start: [
     return rc;
 }
 
-pub fn Tcl_RegExpRange(h: *anyopaque, index: c_int, start: *?[*]const u8, end: *?[*]const u8) callconv(.c) void {
+pub fn Tcl_RegExpRange(h: *anyopaque, index: abi.Size, start: *?[*]const u8, end: *?[*]const u8) callconv(.c) void {
     const re: *Re = @ptrCast(@alignCast(h));
     start.* = null;
     end.* = null;
@@ -233,7 +234,7 @@ pub fn Tcl_RegExpMatch(ip: *Interp, text: [*:0]const u8, pattern: [*:0]const u8)
     return Tcl_RegExpExec(ip, re, text, text);
 }
 
-pub fn Tcl_RegExpExecObj(ip: ?*Interp, h: *anyopaque, text: *Obj, offset: c_int, _: c_int, flags: c_int) callconv(.c) c_int {
+pub fn Tcl_RegExpExecObj(ip: ?*Interp, h: *anyopaque, text: *Obj, offset: abi.Size, _: abi.Size, flags: c_int) callconv(.c) c_int {
     const re: *Re = @ptrCast(@alignCast(h));
     re.text = null;
     const s = obj.text(text);

@@ -22,6 +22,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const abi = @import("abi.zig");
 const builtin = @import("builtin");
 const obj = @import("obj.zig");
 const host = @import("host.zig");
@@ -748,7 +749,7 @@ fn writeText(st: *State, t: []const u8) c_int {
     return writeBytes(st, b.items);
 }
 
-fn span(p: [*]const u8, len: c_int) []const u8 {
+fn span(p: [*]const u8, len: abi.Size) []const u8 {
     return if (len < 0) std.mem.span(@as([*:0]const u8, @ptrCast(p))) else p[0..@intCast(len)];
 }
 
@@ -774,12 +775,12 @@ pub fn Tcl_GetChannelMode(c: *Channel) callconv(.c) c_int {
     return c.state.mask;
 }
 
-pub fn Tcl_GetChannelBufferSize(c: *Channel) callconv(.c) c_int {
+pub fn Tcl_GetChannelBufferSize(c: *Channel) callconv(.c) abi.Size {
     return c.state.buffer_size;
 }
 
-pub fn Tcl_SetChannelBufferSize(c: *Channel, n: c_int) callconv(.c) void {
-    c.state.buffer_size = std.math.clamp(n, 1, max_buffer);
+pub fn Tcl_SetChannelBufferSize(c: *Channel, n: abi.Size) callconv(.c) void {
+    c.state.buffer_size = @intCast(std.math.clamp(n, 1, max_buffer));
 }
 
 pub fn Tcl_GetChannelHandle(c: *Channel, dir: c_int, out: *?*anyopaque) callconv(.c) c_int {
@@ -933,22 +934,22 @@ pub fn Tcl_CloseEx(ip: ?*Interp, c: *Channel, flags: c_int) callconv(.c) c_int {
     return ERROR;
 }
 
-pub fn Tcl_Write(c: *Channel, bytes: [*]const u8, len: c_int) callconv(.c) c_int {
+pub fn Tcl_Write(c: *Channel, bytes: [*]const u8, len: abi.Size) callconv(.c) abi.Size {
     const st = c.state;
     if (direct(st) != null) return writeText(st, span(bytes, len));
     return writeBytes(st, span(bytes, len));
 }
 
-pub fn Tcl_WriteChars(c: *Channel, t: [*]const u8, len: c_int) callconv(.c) c_int {
+pub fn Tcl_WriteChars(c: *Channel, t: [*]const u8, len: abi.Size) callconv(.c) abi.Size {
     return writeText(c.state, span(t, len));
 }
 
-pub fn Tcl_WriteObj(c: *Channel, o: *Obj) callconv(.c) c_int {
+pub fn Tcl_WriteObj(c: *Channel, o: *Obj) callconv(.c) abi.Size {
     return writeText(c.state, obj.text(o));
 }
 
 /// Writes bytes with the output proc of channel `c`, below the buffers.
-pub fn Tcl_WriteRaw(c: *Channel, bytes: [*]const u8, len: c_int) callconv(.c) c_int {
+pub fn Tcl_WriteRaw(c: *Channel, bytes: [*]const u8, len: abi.Size) callconv(.c) abi.Size {
     const output = c.type.output orelse return -1;
     var err: c_int = 0;
     const b = span(bytes, len);
@@ -958,7 +959,7 @@ pub fn Tcl_WriteRaw(c: *Channel, bytes: [*]const u8, len: c_int) callconv(.c) c_
 }
 
 /// Reads bytes with the input proc of channel `c`, below the buffers.
-pub fn Tcl_ReadRaw(c: *Channel, buf: [*]u8, len: c_int) callconv(.c) c_int {
+pub fn Tcl_ReadRaw(c: *Channel, buf: [*]u8, len: abi.Size) callconv(.c) abi.Size {
     const st = c.state;
     // Input in the buffer of the stack goes first, for the top only.
     if (c == st.top and st.rpos < st.rbuf.items.len) {
@@ -969,7 +970,7 @@ pub fn Tcl_ReadRaw(c: *Channel, buf: [*]u8, len: c_int) callconv(.c) c_int {
     }
     const input = c.type.input orelse return -1;
     var err: c_int = 0;
-    const n = input(c.data, buf, len, &err);
+    const n = input(c.data, buf, @intCast(len), &err);
     if (n < 0) {
         if (err == EAGAIN and c == st.top) st.blocked = true;
         setErrno(err);
@@ -977,7 +978,7 @@ pub fn Tcl_ReadRaw(c: *Channel, buf: [*]u8, len: c_int) callconv(.c) c_int {
     return n;
 }
 
-pub fn Tcl_Read(c: *Channel, buf: [*]u8, len: c_int) callconv(.c) c_int {
+pub fn Tcl_Read(c: *Channel, buf: [*]u8, len: abi.Size) callconv(.c) abi.Size {
     const st = c.state;
     if (!canRead(st)) return -1;
     if (direct(st) != null) {
@@ -998,7 +999,7 @@ pub fn Tcl_Read(c: *Channel, buf: [*]u8, len: c_int) callconv(.c) c_int {
     return @intCast(out.items.len);
 }
 
-pub fn Tcl_ReadChars(c: *Channel, o: *Obj, n: c_int, append: c_int) callconv(.c) c_int {
+pub fn Tcl_ReadChars(c: *Channel, o: *Obj, n: abi.Size, append: c_int) callconv(.c) abi.Size {
     const st = c.state;
     if (!canRead(st)) return -1;
     if (direct(st)) |l| {
@@ -1037,7 +1038,7 @@ fn gets(c: *Channel, out: *std.ArrayList(u8)) c_int {
         obj.incr(r);
         defer obj.decr(r);
         var items: [*]*Obj = undefined;
-        var k: c_int = 0;
+        var k: abi.Size = 0;
         if (obj.Tcl_ListObjGetElements(null, r, &k, &items) != OK or k != 2) return -1;
         var count: c_long = 0;
         _ = obj.Tcl_GetLongFromObj(null, items[0], &count);
@@ -1056,7 +1057,7 @@ fn gets(c: *Channel, out: *std.ArrayList(u8)) c_int {
     return @intCast(obj.charCount(out.items[start..]));
 }
 
-pub fn Tcl_Gets(c: *Channel, ds: *DString) callconv(.c) c_int {
+pub fn Tcl_Gets(c: *Channel, ds: *DString) callconv(.c) abi.Size {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     const n = gets(c, &out);
@@ -1064,7 +1065,7 @@ pub fn Tcl_Gets(c: *Channel, ds: *DString) callconv(.c) c_int {
     return n;
 }
 
-pub fn Tcl_GetsObj(c: *Channel, o: *Obj) callconv(.c) c_int {
+pub fn Tcl_GetsObj(c: *Channel, o: *Obj) callconv(.c) abi.Size {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     const n = gets(c, &out);
@@ -1075,7 +1076,7 @@ pub fn Tcl_GetsObj(c: *Channel, o: *Obj) callconv(.c) c_int {
     return n;
 }
 
-pub fn Tcl_Ungets(c: *Channel, s: [*]const u8, len: c_int, at_end: c_int) callconv(.c) c_int {
+pub fn Tcl_Ungets(c: *Channel, s: [*]const u8, len: abi.Size, at_end: c_int) callconv(.c) abi.Size {
     const st = c.state;
     if (!canRead(st)) return -1;
     const b = span(s, len);
@@ -1352,7 +1353,7 @@ fn twoWords(s: [*:0]const u8, out: *[2][]const u8) ?usize {
     obj.incr(o);
     defer obj.decr(o);
     var items: [*]*Obj = undefined;
-    var k: c_int = 0;
+    var k: abi.Size = 0;
     if (obj.Tcl_ListObjGetElements(null, o, &k, &items) != OK or k > 2) return null;
     for (0..@intCast(k)) |i| out[i] = gpa.dupe(u8, obj.text(items[i])) catch oom();
     return @intCast(k);
@@ -1765,7 +1766,7 @@ pub fn Tcl_OpenTcpClient(ip: *Interp, port: c_int, h: [*:0]const u8, my_addr: ?[
     return opened(ip, words.items);
 }
 
-pub fn Tcl_OpenCommandChannel(ip: *Interp, argc: c_int, argv: [*]const [*:0]const u8, flags: c_int) callconv(.c) ?*Channel {
+pub fn Tcl_OpenCommandChannel(ip: *Interp, argc: abi.Size, argv: [*]const [*:0]const u8, flags: c_int) callconv(.c) ?*Channel {
     var cmd: DString = undefined;
     obj.Tcl_DStringInit(&cmd);
     defer obj.Tcl_DStringFree(&cmd);
@@ -1852,7 +1853,7 @@ const can_wait = builtin.os.tag == .linux or builtin.os.tag == .macos;
 /// The processes of `Tcl_DetachPids` that no call has reaped yet.
 threadlocal var detached: std.ArrayList(c_int) = .empty;
 
-pub fn Tcl_DetachPids(n: c_int, pids: [*]const c_int) callconv(.c) void {
+pub fn Tcl_DetachPids(n: abi.Size, pids: [*]const c_int) callconv(.c) void {
     detached.appendSlice(gpa, pids[0..@intCast(n)]) catch oom();
 }
 

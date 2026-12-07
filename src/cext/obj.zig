@@ -21,6 +21,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const abi = @import("abi.zig");
 
 /// A `va_list` argument of a slot, as C passes it. Where `va_list` is a
 /// pointer (wasm32, Windows, macOS on arm64), C passes it by value. Where
@@ -294,7 +295,7 @@ pub fn Tcl_NewObj() callconv(.c) *Obj {
     return newObj();
 }
 
-pub fn Tcl_NewStringObj(bytes: ?[*]const u8, length: c_int) callconv(.c) *Obj {
+pub fn Tcl_NewStringObj(bytes: ?[*]const u8, length: abi.Size) callconv(.c) *Obj {
     const o = newObj();
     if (bytes) |b| setText(o, if (length < 0) std.mem.span(@as([*:0]const u8, @ptrCast(b))) else b[0..@intCast(length)]);
     return o;
@@ -328,7 +329,7 @@ pub fn Tcl_NewDoubleObj(d: f64) callconv(.c) *Obj {
     return o;
 }
 
-pub fn Tcl_NewByteArrayObj(bytes: ?[*]const u8, length: c_int) callconv(.c) *Obj {
+pub fn Tcl_NewByteArrayObj(bytes: ?[*]const u8, length: abi.Size) callconv(.c) *Obj {
     const o = newObj();
     o.bytes = null;
     setByteRep(o, if (bytes) |b| b[0..@intCast(@max(length, 0))] else &.{});
@@ -344,7 +345,7 @@ pub fn newListRep(o: *Obj) *ListRep {
     return l;
 }
 
-pub fn Tcl_NewListObj(objc: c_int, objv: ?[*]const *Obj) callconv(.c) *Obj {
+pub fn Tcl_NewListObj(objc: abi.Size, objv: ?[*]const *Obj) callconv(.c) *Obj {
     const o = newObj();
     const l = newListRep(o);
     if (objc > 0) {
@@ -385,7 +386,7 @@ pub fn Tcl_GetString(o: *Obj) callconv(.c) [*:0]u8 {
     return @ptrCast(o.bytes.?);
 }
 
-pub fn Tcl_GetStringFromObj(o: *Obj, len: ?*c_int) callconv(.c) [*:0]u8 {
+pub fn Tcl_GetStringFromObj(o: *Obj, len: ?*abi.Size) callconv(.c) [*:0]u8 {
     const s = text(o);
     if (len) |l| l.* = @intCast(s.len);
     return @ptrCast(o.bytes.?);
@@ -395,7 +396,7 @@ pub fn Tcl_InvalidateStringRep(o: *Obj) callconv(.c) void {
     invalidate(o);
 }
 
-pub fn Tcl_GetCharLength(o: *Obj) callconv(.c) c_int {
+pub fn Tcl_GetCharLength(o: *Obj) callconv(.c) abi.Size {
     if (o.typePtr == &bytes_type and o.bytes == null) return @intCast(byteRep(o).data.items.len);
     return @intCast(charCount(text(o)));
 }
@@ -567,7 +568,7 @@ pub fn Tcl_GetBooleanFromObj(interp: ?*Interp, o: *Obj, out: *c_int) callconv(.c
     return expected(interp, "boolean value", o);
 }
 
-pub fn Tcl_GetByteArrayFromObj(o: *Obj, len: ?*c_int) callconv(.c) [*]u8 {
+pub fn Tcl_GetByteArrayFromObj(o: *Obj, len: ?*abi.Size) callconv(.c) [*]u8 {
     if (o.typePtr != &bytes_type) {
         // Each character gives its low 8 bits.
         const s = text(o);
@@ -622,13 +623,13 @@ pub fn Tcl_SetDoubleObj(o: *Obj, d: f64) callconv(.c) void {
     o.rep = .{ .double = d };
 }
 
-pub fn Tcl_SetStringObj(o: *Obj, bytes: ?[*]const u8, length: c_int) callconv(.c) void {
+pub fn Tcl_SetStringObj(o: *Obj, bytes: ?[*]const u8, length: abi.Size) callconv(.c) void {
     freeIntRep(o);
     const b = bytes orelse return setText(o, "");
     setText(o, if (length < 0) std.mem.span(@as([*:0]const u8, @ptrCast(b))) else b[0..@intCast(length)]);
 }
 
-pub fn Tcl_SetByteArrayObj(o: *Obj, bytes: ?[*]const u8, length: c_int) callconv(.c) void {
+pub fn Tcl_SetByteArrayObj(o: *Obj, bytes: ?[*]const u8, length: abi.Size) callconv(.c) void {
     freeIntRep(o);
     invalidate(o);
     setByteRep(o, if (bytes) |b| b[0..@intCast(@max(length, 0))] else &.{});
@@ -688,26 +689,26 @@ pub fn Tcl_ListObjAppendList(interp: ?*Interp, o: *Obj, other: *Obj) callconv(.c
     return OK;
 }
 
-pub fn Tcl_ListObjGetElements(interp: ?*Interp, o: *Obj, objc: *c_int, objv: *[*]*Obj) callconv(.c) c_int {
+pub fn Tcl_ListObjGetElements(interp: ?*Interp, o: *Obj, objc: *abi.Size, objv: *[*]*Obj) callconv(.c) c_int {
     const l = toList(interp, o) orelse return ERROR;
     objc.* = @intCast(l.items.items.len);
     objv.* = l.items.items.ptr;
     return OK;
 }
 
-pub fn Tcl_ListObjIndex(interp: ?*Interp, o: *Obj, index: c_int, out: *?*Obj) callconv(.c) c_int {
+pub fn Tcl_ListObjIndex(interp: ?*Interp, o: *Obj, index: abi.Size, out: *?*Obj) callconv(.c) c_int {
     const l = toList(interp, o) orelse return ERROR;
     out.* = if (index >= 0 and index < l.items.items.len) l.items.items[@intCast(index)] else null;
     return OK;
 }
 
-pub fn Tcl_ListObjLength(interp: ?*Interp, o: *Obj, len: *c_int) callconv(.c) c_int {
+pub fn Tcl_ListObjLength(interp: ?*Interp, o: *Obj, len: *abi.Size) callconv(.c) c_int {
     const l = toList(interp, o) orelse return ERROR;
     len.* = @intCast(l.items.items.len);
     return OK;
 }
 
-pub fn Tcl_ListObjReplace(interp: ?*Interp, o: *Obj, first0: c_int, count0: c_int, objc: c_int, objv: ?[*]const *Obj) callconv(.c) c_int {
+pub fn Tcl_ListObjReplace(interp: ?*Interp, o: *Obj, first0: abi.Size, count0: abi.Size, objc: abi.Size, objv: ?[*]const *Obj) callconv(.c) c_int {
     const l = toList(interp, o) orelse return ERROR;
     const n = l.items.items.len;
     const first: usize = @intCast(std.math.clamp(first0, 0, @as(c_int, @intCast(n))));
@@ -720,7 +721,7 @@ pub fn Tcl_ListObjReplace(interp: ?*Interp, o: *Obj, first0: c_int, count0: c_in
     return OK;
 }
 
-pub fn Tcl_SetListObj(o: *Obj, objc: c_int, objv: ?[*]const *Obj) callconv(.c) void {
+pub fn Tcl_SetListObj(o: *Obj, objc: abi.Size, objv: ?[*]const *Obj) callconv(.c) void {
     freeIntRep(o);
     invalidate(o);
     const l = newListRep(o);
@@ -741,7 +742,7 @@ pub fn appendText(o: *Obj, s: []const u8) void {
     setText(o, out);
 }
 
-pub fn Tcl_AppendToObj(o: *Obj, bytes: [*]const u8, length: c_int) callconv(.c) void {
+pub fn Tcl_AppendToObj(o: *Obj, bytes: [*]const u8, length: abi.Size) callconv(.c) void {
     appendText(o, if (length < 0) std.mem.span(@as([*:0]const u8, @ptrCast(bytes))) else bytes[0..@intCast(length)]);
 }
 
@@ -913,7 +914,7 @@ pub fn Tcl_AppendElement(ip: *Interp, s: [*:0]const u8) callconv(.c) void {
     setText(r, out.items);
 }
 
-pub fn Tcl_WrongNumArgs(ip: *Interp, objc: c_int, objv: ?[*]const *Obj, message: ?[*:0]const u8) callconv(.c) void {
+pub fn Tcl_WrongNumArgs(ip: *Interp, objc: abi.Size, objv: ?[*]const *Obj, message: ?[*:0]const u8) callconv(.c) void {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     out.appendSlice(gpa, "wrong # args: should be \"") catch panicText("out of memory");
@@ -965,7 +966,7 @@ pub fn dsAppend(ds: *DString, s: []const u8) void {
     ds.string[len + s.len] = 0;
 }
 
-pub fn Tcl_DStringAppend(ds: *DString, bytes: [*]const u8, length: c_int) callconv(.c) [*]u8 {
+pub fn Tcl_DStringAppend(ds: *DString, bytes: [*]const u8, length: abi.Size) callconv(.c) [*]u8 {
     dsAppend(ds, if (length < 0) std.mem.span(@as([*:0]const u8, @ptrCast(bytes))) else bytes[0..@intCast(length)]);
     return ds.string;
 }
@@ -988,7 +989,7 @@ pub fn Tcl_DStringFree(ds: *DString) callconv(.c) void {
     Tcl_DStringInit(ds);
 }
 
-pub fn Tcl_DStringSetLength(ds: *DString, length: c_int) callconv(.c) void {
+pub fn Tcl_DStringSetLength(ds: *DString, length: abi.Size) callconv(.c) void {
     const n: usize = @intCast(@max(length, 0));
     dsReserve(ds, n);
     ds.length = @intCast(n);
@@ -1026,7 +1027,7 @@ pub fn Tcl_GetVersion(major: ?*c_int, minor: ?*c_int, patch: ?*c_int, kind: ?*c_
 
 const TCL_EXACT: c_int = 1;
 
-pub fn Tcl_GetIndexFromObjStruct(ip: ?*Interp, o: *Obj, tbl: *const anyopaque, offset: c_int, msg: [*:0]const u8, flags: c_int, out: *c_int) callconv(.c) c_int {
+pub fn Tcl_GetIndexFromObjStruct(ip: ?*Interp, o: *Obj, tbl: *const anyopaque, offset: abi.Size, msg: [*:0]const u8, flags: c_int, out: *c_int) callconv(.c) c_int {
     const base: [*]const u8 = @ptrCast(tbl);
     const stride: usize = @intCast(offset);
     const entry = struct {
@@ -1096,7 +1097,7 @@ pub fn Tcl_DbNewBooleanObj(b: c_int, _: ?[*:0]const u8, _: c_int) callconv(.c) *
     return Tcl_NewBooleanObj(b);
 }
 
-pub fn Tcl_DbNewByteArrayObj(bytes: ?[*]const u8, length: c_int, _: ?[*:0]const u8, _: c_int) callconv(.c) *Obj {
+pub fn Tcl_DbNewByteArrayObj(bytes: ?[*]const u8, length: abi.Size, _: ?[*:0]const u8, _: c_int) callconv(.c) *Obj {
     return Tcl_NewByteArrayObj(bytes, length);
 }
 
@@ -1112,11 +1113,11 @@ pub fn Tcl_DbNewWideIntObj(w: i64, _: ?[*:0]const u8, _: c_int) callconv(.c) *Ob
     return Tcl_NewWideIntObj(w);
 }
 
-pub fn Tcl_DbNewStringObj(bytes: ?[*]const u8, length: c_int, _: ?[*:0]const u8, _: c_int) callconv(.c) *Obj {
+pub fn Tcl_DbNewStringObj(bytes: ?[*]const u8, length: abi.Size, _: ?[*:0]const u8, _: c_int) callconv(.c) *Obj {
     return Tcl_NewStringObj(bytes, length);
 }
 
-pub fn Tcl_DbNewListObj(objc: c_int, objv: ?[*]const *Obj, _: ?[*:0]const u8, _: c_int) callconv(.c) *Obj {
+pub fn Tcl_DbNewListObj(objc: abi.Size, objv: ?[*]const *Obj, _: ?[*:0]const u8, _: c_int) callconv(.c) *Obj {
     return Tcl_NewListObj(objc, objv);
 }
 
@@ -1153,11 +1154,11 @@ pub fn Tcl_GetIndexFromObj(ip: ?*Interp, o: *Obj, tbl: *const anyopaque, msg: [*
 
 /// Sets the length of the text form. The new bytes have no set value,
 /// as in Tcl, and the internal form is freed.
-pub fn Tcl_SetObjLength(o: *Obj, length: c_int) callconv(.c) void {
+pub fn Tcl_SetObjLength(o: *Obj, length: abi.Size) callconv(.c) void {
     if (Tcl_AttemptSetObjLength(o, length) == 0) panicText("out of memory");
 }
 
-pub fn Tcl_AttemptSetObjLength(o: *Obj, length: c_int) callconv(.c) c_int {
+pub fn Tcl_AttemptSetObjLength(o: *Obj, length: abi.Size) callconv(.c) c_int {
     const n: usize = @intCast(@max(length, 0));
     const old = text(o);
     const p: [*]u8 = @ptrCast(std.c.malloc(n + 1) orelse return 0);
@@ -1174,7 +1175,7 @@ pub fn Tcl_AttemptSetObjLength(o: *Obj, length: c_int) callconv(.c) c_int {
 
 /// Sets the length of a byte array. Tcl leaves the new bytes unset, and
 /// here they are 0.
-pub fn Tcl_SetByteArrayLength(o: *Obj, length: c_int) callconv(.c) [*]u8 {
+pub fn Tcl_SetByteArrayLength(o: *Obj, length: abi.Size) callconv(.c) [*]u8 {
     _ = Tcl_GetByteArrayFromObj(o, null);
     const r = byteRep(o);
     const n: usize = @intCast(@max(length, 0));

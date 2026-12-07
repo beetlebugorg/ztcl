@@ -87,6 +87,11 @@ pub fn build(b: *std.Build) void {
     const cext = b.option(bool, "cext", "Build load of Tcl C packages (not sandboxed)") orelse false;
     gc_options.addOption(bool, "cext", cext);
     lib_options.addOption(bool, "cext", true);
+    // `-Dtcl-abi=9.0` or `9.1` gives libztcl and `load` the C ABI of that
+    // Tcl release, in place of 8.6 (src/cext/abi.zig, ztcl#1904).
+    const tcl_abi = b.option([]const u8, "tcl-abi", "The C ABI of libztcl and of load: 8.6 (the default), 9.0, or 9.1") orelse "8.6";
+    gc_options.addOption([]const u8, "tcl_abi", tcl_abi);
+    lib_options.addOption([]const u8, "tcl_abi", tcl_abi);
     const jit_backend = (t.cpu.arch == .x86_64 and (t.os.tag == .linux or t.os.tag == .windows)) or (t.cpu.arch == .aarch64 and (t.os.tag == .linux or t.os.tag == .macos));
     // `-Ddrop=a,b` leaves out the features of src/features_table.zig:
     // groups of commands, capabilities, modules, and the JIT. It is the
@@ -1273,6 +1278,10 @@ fn addCextStubs(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .optimize = optimize,
         .link_libc = true,
     });
+    // The C packages in WebAssembly have the ABI of Tcl 8.6.
+    const opts = b.addOptions();
+    opts.addOption([]const u8, "tcl_abi", "8.6");
+    m.addOptions("build_options", opts);
     return m;
 }
 
