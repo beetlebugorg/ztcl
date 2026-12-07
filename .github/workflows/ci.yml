@@ -1152,6 +1152,8 @@ jobs:
       # the script, so this step compiles.
       - name: Build a stripped binary
         run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tests/strip.tcl
+      - name: ztcl bench collects the garbage of a long run
+        run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tests/bench.tcl
       - name: Build each target from Linux
         run: |
           cd app

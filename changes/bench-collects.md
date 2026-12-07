@@ -1,0 +1,1 @@
+- **Fixed:** `ztcl bench` collects the garbage of its loop. A proc that allocated, such as one with `lsort`, stopped with "the script used too much memory" in a long run, and each call was slower.
