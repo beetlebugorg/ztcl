@@ -1,0 +1,1 @@
+- **A `regexp` with a capture group over a long match no longer slows the next ones** (#1859). Each search cleared the whole memo of the interpreter, which kept the size of the largest match before. A new search now frees a large memo and skips the clear of an empty one.

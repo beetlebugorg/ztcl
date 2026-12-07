@@ -36,6 +36,8 @@ const Error = interp.Error;
 const inf = std.math.maxInt(u32);
 const max_prog = 40000;
 const max_memo = 1 << 20;
+/// The capacity of `it.re_memo` that a new search keeps.
+const memo_keep = 1 << 12;
 /// The most bits of the bit table of the failed spans. The count of
 /// entries of the table stays under `max_memo`, so the table and the
 /// hash map keep the same spans.
@@ -1917,6 +1919,20 @@ pub const Matcher = struct {
         return false;
     }
 
+    /// Empties `it.re_memo` for a new search. The clear of a hash map
+    /// writes all of its metadata, so a map that a long match made large
+    /// goes back to the allocator, and an empty map needs no clear: each
+    /// later search then costs no time for the largest memo of the past
+    /// (#1859).
+    fn clearMemo(m: *Matcher) void {
+        const memo = &m.it.re_memo;
+        if (memo.capacity() > memo_keep) {
+            memo.clearAndFree(m.it.alloc());
+        } else if (memo.count() != 0) {
+            memo.clearRetainingCapacity();
+        }
+    }
+
     /// Finds the first match that starts at byte offset `from` or later.
     pub fn search(m: *Matcher, from_byte: usize) Error!bool {
         const from = m.charAt(from_byte);
@@ -1927,7 +1943,7 @@ pub const Matcher = struct {
         @memset(m.spans, null);
         @memset(m.caps, null);
         m.run_node = inf;
-        m.it.re_memo.clearRetainingCapacity();
+        m.clearMemo();
         var span: ?[2]usize = null;
         if (!m.re.has_backref) {
             span = try m.simulate(from);
