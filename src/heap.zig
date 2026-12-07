@@ -1047,9 +1047,26 @@ const par = struct {
         queued: std.atomic.Value(usize) = .init(0),
         ok: std.atomic.Value(bool) = .init(true),
         state: std.atomic.Value(u64) = .init(0),
+        /// A new value tells the threads that wait in `run` that the queue
+        /// has ranges or that the mark is over. `sleepers` counts the
+        /// threads that wait on it, so a signal with none makes no call.
+        wake: std.atomic.Value(u32) = .init(0),
+        sleepers: std.atomic.Value(u32) = .init(0),
 
+        /// Takes the lock: a short spin, then a yield, so a thread does
+        /// not use a processor while the holder waits for one (#1852).
         fn grab(sh: *Shared) void {
-            while (!sh.lock.tryLock()) std.atomic.spinLoopHint();
+            var spins: u32 = 0;
+            while (!sh.lock.tryLock()) {
+                spins += 1;
+                if (spins < 64) std.atomic.spinLoopHint() else std.Thread.yield() catch {};
+            }
+        }
+
+        /// Wakes the threads that wait in `run`.
+        fn signal(sh: *Shared) void {
+            _ = sh.wake.fetchAdd(1, .seq_cst);
+            if (sh.sleepers.load(.seq_cst) > 0) io().futexWake(u32, &sh.wake.raw, std.math.maxInt(u32));
         }
 
         /// Moves the older half of the ranges of `m` to the queue, when the
@@ -1061,6 +1078,7 @@ const par = struct {
             defer sh.lock.unlock();
             sh.queue.appendSlice(ga, m.work.items[0..half]) catch return;
             sh.queued.store(sh.queue.items.len, .release);
+            sh.signal();
             const rest = m.work.items.len - half;
             std.mem.copyForwards(Heap.Range, m.work.items[0..rest], m.work.items[half..]);
             m.work.items.len = rest;
@@ -1206,13 +1224,29 @@ const par = struct {
                     continue;
                 }
                 if (idleOf(s) == joinedOf(s)) {
-                    s = sh.state.cmpxchgWeak(s, s | done_bit, .acq_rel, .acquire) orelse return;
+                    s = sh.state.cmpxchgWeak(s, s | done_bit, .acq_rel, .acquire) orelse {
+                        sh.signal();
+                        return;
+                    };
                     continue;
                 }
-                // A short spin, then a yield: a waiting thread does not keep a
-                // processor from a thread with work on a busy host.
+                // A short spin, a few yields, then a wait on `wake`: on a
+                // host with more runnable threads than processors, a thread
+                // with work can wait long for a processor, and a loop of
+                // yields used the CPU time of a whole mark (#1852).
                 spins += 1;
-                if (spins < 64) std.atomic.spinLoopHint() else std.Thread.yield() catch {};
+                if (spins < 64) {
+                    std.atomic.spinLoopHint();
+                } else if (spins < 80) {
+                    std.Thread.yield() catch {};
+                } else {
+                    const seen = sh.wake.load(.seq_cst);
+                    _ = sh.sleepers.fetchAdd(1, .seq_cst);
+                    s = sh.state.load(.seq_cst);
+                    const idle = genOf(s) == gen and s & done_bit == 0 and sh.queued.load(.seq_cst) == 0 and idleOf(s) != joinedOf(s);
+                    if (idle) io().futexWaitTimeout(u32, &sh.wake.raw, seen, .{ .duration = .{ .raw = .fromNanoseconds(std.time.ns_per_ms), .clock = .awake } }) catch {};
+                    _ = sh.sleepers.fetchSub(1, .seq_cst);
+                }
                 s = sh.state.load(.acquire);
             }
         }
