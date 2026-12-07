@@ -297,7 +297,11 @@ pub const Gen = struct {
             .text => |t| try words.append(g.a, try g.quote(t)),
             .expr => |e| {
                 const c = try g.call(e.words);
-                try words.append(g.a, if (e.esc) try std.fmt.allocPrint(g.a, "[string map {s} {s}]", .{ try g.quote(esc_list), c }) else c);
+                const escd = if (g.direct)
+                    try std.fmt.allocPrint(g.a, "[::ztcl::template::esc {s}]", .{c})
+                else
+                    try std.fmt.allocPrint(g.a, "[string map {s} {s}]", .{ try g.quote(esc_list), c });
+                try words.append(g.a, if (e.esc) escd else c);
             },
             .partial => |pw| {
                 const name = switch (pw[0]) {

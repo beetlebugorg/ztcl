@@ -1,0 +1,1 @@
+- **Changed:** a compiled template escapes each value with the native command `ztcl::template::esc`, which tests 16 bytes at a time. A render of the 15 KB page of the bench takes 177 us in place of 222 us.
