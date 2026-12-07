@@ -157,3 +157,8 @@ test {sqrt of a negative number gives NaN to the next operator/3} {expr {sqrt(-1
 test {sqrt of a negative number gives NaN to the next operator/4} {expr {abs(sqrt(-1))}} -error {floating point value is Not a Number} -errorcode {TCL VALUE DOUBLE NAN} -tcl 8.6
 test {string range past the end reads no last index/1} {proc p2 {} {set s abc; string range $s end+1 x}; p2} {}
 test {string range past the end reads no last index/2} {string range abc 3 x} -error {bad index "x": must be integer?[+-]integer? or end?[+-]integer?}
+test {expr/244 a word operator ends at a letter} {list [catch {expr {false eqfalse}} m] [lindex [split $m \n] 0] [expr {1eq1}] [expr {0b11eq3}]} {1 {invalid bareword "eqfalse"} 1 0}
+test {expr/244 a string operator sees the text of a number literal} {list [expr {01 eq 1}] [expr {0x10 ne 16}] [expr {1e2 eq 100.0}] [expr {{1 01} > 0x10}] [expr {abs(0x10) in 16}] [expr {entier(0x10) eq "0x10"}]} {0 1 0 1 0 1}
+test {expr/244 abs gives back its argument when it is not negative} {list [::tcl::mathfunc::abs { 0x0}] [::tcl::mathfunc::abs -0] [::tcl::mathfunc::abs -0.0] [::tcl::mathfunc::abs +3]} {{ 0x0} 0 0.0 +3}
+test {expr/244 sqrt of an integer too big for a double} {expr {sqrt("1[string repeat 0 616]") == 1e308}} 1
+test {expr/244 the errors of Tcl 8.6 for the argument of a function} {lmap e {abs("x") sin("") wide("08") max(1,"x") !"08"} {catch {expr $e} m; list $m $::errorCode}} {{{expected number but got "x"} {TCL VALUE NUMBER}} {{expected floating-point number but got ""} {TCL VALUE NUMBER}} {{expected number but got "08" (looks like invalid octal number)} {TCL VALUE NUMBER}} {{expected floating-point number but got "x"} NONE} {{can't use invalid octal number as operand of "!"} {ARITH DOMAIN {invalid octal number}}}} -tcl 8.6
