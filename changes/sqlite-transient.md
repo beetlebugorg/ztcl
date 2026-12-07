@@ -1,0 +1,1 @@
+- **Fixed:** the build with `-Dmod-sqlite=true` compiles on aarch64 macOS again: the destructor argument of a bind is an integer, not a function pointer with an unaligned address.

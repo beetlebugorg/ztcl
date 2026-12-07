@@ -130,8 +130,14 @@ pub const LIMIT_SQL_LENGTH: c_int = 1;
 pub const LIMIT_COLUMN: c_int = 2;
 pub const LIMIT_EXPR_DEPTH: c_int = 3;
 pub const LIMIT_ATTACHED: c_int = 7;
+/// The destructor argument of a bind or a result. In C it is a pointer
+/// to a function, or one of two special values. It is an integer of the
+/// size of a pointer here: a pointer to a function with the value -1 has
+/// an address with no alignment, which Zig refuses on aarch64. The C ABI
+/// passes both kinds the same way.
+pub const Destructor = isize;
 /// SQLITE_TRANSIENT: SQLite copies the bytes before the bind returns.
-pub const TRANSIENT: ?*const fn (?*anyopaque) callconv(.c) void = @ptrFromInt(~@as(usize, 0));
+pub const TRANSIENT: Destructor = -1;
 
 pub const sqlite3_context = opaque {};
 pub const sqlite3_value = opaque {};
@@ -147,8 +153,8 @@ pub extern fn sqlite3_column_bytes(stmt: *sqlite3_stmt, col: c_int) c_int;
 pub extern fn sqlite3_bind_parameter_count(stmt: *sqlite3_stmt) c_int;
 pub extern fn sqlite3_bind_parameter_name(stmt: *sqlite3_stmt, idx: c_int) ?[*:0]const u8;
 pub extern fn sqlite3_bind_double(stmt: *sqlite3_stmt, idx: c_int, v: f64) c_int;
-pub extern fn sqlite3_bind_text(stmt: *sqlite3_stmt, idx: c_int, s: [*]const u8, n: c_int, d: ?*const fn (?*anyopaque) callconv(.c) void) c_int;
-pub extern fn sqlite3_bind_blob(stmt: *sqlite3_stmt, idx: c_int, s: ?*const anyopaque, n: c_int, d: ?*const fn (?*anyopaque) callconv(.c) void) c_int;
+pub extern fn sqlite3_bind_text(stmt: *sqlite3_stmt, idx: c_int, s: [*]const u8, n: c_int, d: Destructor) c_int;
+pub extern fn sqlite3_bind_blob(stmt: *sqlite3_stmt, idx: c_int, s: ?*const anyopaque, n: c_int, d: Destructor) c_int;
 pub extern fn sqlite3_bind_null(stmt: *sqlite3_stmt, idx: c_int) c_int;
 pub extern fn sqlite3_changes64(db: *sqlite3) i64;
 pub extern fn sqlite3_total_changes64(db: *sqlite3) i64;
@@ -179,7 +185,7 @@ pub extern fn sqlite3_value_blob(v: ?*sqlite3_value) ?*const anyopaque;
 pub extern fn sqlite3_value_bytes(v: ?*sqlite3_value) c_int;
 pub extern fn sqlite3_result_int64(ctx: *sqlite3_context, v: i64) void;
 pub extern fn sqlite3_result_double(ctx: *sqlite3_context, v: f64) void;
-pub extern fn sqlite3_result_text(ctx: *sqlite3_context, s: [*]const u8, n: c_int, d: ?*const fn (?*anyopaque) callconv(.c) void) void;
-pub extern fn sqlite3_result_blob(ctx: *sqlite3_context, s: ?*const anyopaque, n: c_int, d: ?*const fn (?*anyopaque) callconv(.c) void) void;
+pub extern fn sqlite3_result_text(ctx: *sqlite3_context, s: [*]const u8, n: c_int, d: Destructor) void;
+pub extern fn sqlite3_result_blob(ctx: *sqlite3_context, s: ?*const anyopaque, n: c_int, d: Destructor) void;
 pub extern fn sqlite3_result_null(ctx: *sqlite3_context) void;
 pub extern fn sqlite3_result_error(ctx: *sqlite3_context, s: [*]const u8, n: c_int) void;
