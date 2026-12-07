@@ -1,0 +1,1 @@
+- **Fixed:** CI fetches the packages of `build.zig.zon` before the first build, and keeps the global Zig cache in its own folder. Zig 0.17.0 stopped with a general protection fault when its build runner fetched a package in the middle of a build, so each job with an empty cache crashed.
