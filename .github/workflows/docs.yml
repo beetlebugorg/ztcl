@@ -37,18 +37,18 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .zig-cache
-          key: zc-${{ runner.os }}-0.17.0-native-none
-          restore-keys: zc-${{ runner.os }}-0.17.0-native-
+          key: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-0.17.0-native-none
+          restore-keys: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-0.17.0-native-
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .zig-cache
-          key: zc-${{ runner.os }}-0.17.0-safe-none
-          restore-keys: zc-${{ runner.os }}-0.17.0-safe-
+          key: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-0.17.0-safe-none
+          restore-keys: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-0.17.0-safe-
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .zig-cache
-          key: zc-${{ runner.os }}-0.17.0-wasm-none
-          restore-keys: zc-${{ runner.os }}-0.17.0-wasm-
+          key: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-0.17.0-wasm-none
+          restore-keys: zc-${{ runner.os }}-${{ env.ZIG_CPU_KEY }}-0.17.0-wasm-
       # The playground loads the WebAssembly build, and tools/docs/site.tcl
       # runs tools/refdoc.tcl and Flight Manual on the runner of zig-out/bin.
       - run: zig build install wasm wasm-threads wasm-shell wasm-host

@@ -14,6 +14,26 @@ inputs:
 runs:
   using: composite
   steps:
+    # The build runner of zig and each build for the native CPU are made
+    # for the CPU of the runner. A cache from a runner with other CPU
+    # features makes the build runner stop with a general protection
+    # fault (ztcl#1119). So each cache key has a hash of the CPU: its
+    # model and its feature flags. ZIG_CPU_KEY is for the keys of
+    # actions/cache in the workflows.
+    - id: cpu
+      shell: bash
+      run: |
+        set -eu
+        case "$RUNNER_OS" in
+          Linux) id=$(grep -m2 -E '^(model name|flags)' /proc/cpuinfo) ;;
+          macOS) id="$(sysctl -n machdep.cpu.brand_string) $(sysctl -n machdep.cpu.features 2> /dev/null || true)" ;;
+          *) id="${PROCESSOR_IDENTIFIER:-unknown}" ;;
+        esac
+        if command -v sha256sum > /dev/null; then h=$(printf '%s' "$id" | sha256sum); else h=$(printf '%s' "$id" | shasum -a 256); fi
+        key="cpu-${h:0:12}"
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+        echo "ZIG_CPU_KEY=$key" >> "$GITHUB_ENV"
+        echo "CPU: $id" | head -c 200; echo
     # The post step of an action in a composite action reads no input of
     # the composite action, so use-cache is a literal in each of two steps.
     - if: inputs.use-cache == 'true'
@@ -21,6 +41,7 @@ runs:
       with:
         version: ${{ inputs.version }}
         use-cache: true
+        cache-key: ${{ steps.cpu.outputs.key }}
     - if: inputs.use-cache != 'true'
       uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
       with:

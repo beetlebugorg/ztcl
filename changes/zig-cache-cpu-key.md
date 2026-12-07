@@ -1,0 +1,1 @@
+- **Changed:** each Zig cache of CI has a hash of the CPU of the runner in its key. A cache from a runner with other CPU features made the build runner of zig stop with a general protection fault (#1119).
