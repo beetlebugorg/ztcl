@@ -1,0 +1,1 @@
+- **The website has the search field in the center of the top bar, and the GitHub mark.** The links of the site are in a sub-bar under the top bar. The GitHub mark is a link to the repository, between the ztk link and the theme button. Flight Manual is at f2f164fc.
