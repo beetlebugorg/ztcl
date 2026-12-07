@@ -10,10 +10,10 @@ Each ratio is the time of tclsh divided by the time of ztcl. Above 1, ztcl is fa
 |---|---:|---:|---:|---:|
 | Raspberry Pi 5, Linux, arm64 | 474 of 516 | 1.26 | 1.28 | 1.33 |
 | Intel Core i7-6700K, Linux, x86-64 | To come | | | |
-| Apple silicon, macOS, arm64 | To come | | | |
+| Apple M1, macOS, arm64 | 479 of 516 | 1.49 | 1.53 | 1.56 |
 | Windows, x86-64 | To come | | | |
 
-The Raspberry Pi 5 is the only machine with numbers now. The other machines get a section of their own when their runs are done.
+The Raspberry Pi 5 and the Apple M1 have numbers now. The other machines get a section of their own when their runs are done.
 
 ## Run it
 
@@ -566,9 +566,534 @@ Microseconds for each iteration. Lower is faster.
 
 To come.
 
-## Apple silicon, macOS, arm64
+## Apple M1, macOS, arm64
 
-To come.
+Apple M1, Darwin 27.0.0 arm64. ztcl 1.0.0-beta.12 (9.1.0) aarch64-macos-none fast, tclsh 8.6.16, tclsh 9.0.5, tclsh 9.1.0. tclbench dda1bacf, 2026-12-07.
+
+Of the 516 benchmarks that tclsh 9.1.0 runs with no error and times, ztcl gives the same result in 479, another result in 37, and an error or no time in 0. 3 more give an error or no time in tclsh 9.1.0.
+
+Each number is the time of tclsh divided by the time of ztcl: above 1, ztcl is faster. It is the geometric mean over the benchmarks with the same result.
+
+| File | Benchmarks | tclsh 8.6.16 | tclsh 9.0.5 | tclsh 9.1.0 |
+|---|---:|---:|---:|---:|
+| **All** | 479 | 1.49 | 1.53 | 1.56 |
+| array | 3 | 3.56 | 3.82 | 3.90 |
+| catch | 5 | 3.54 | 3.89 | 3.85 |
+| conditional | 20 | 2.29 | 2.43 | 2.46 |
+| data | 4 | 2.08 | 2.47 | 2.46 |
+| eval | 7 | 4.34 | 4.40 | 4.81 |
+| expr | 33 | 2.34 | 2.48 | 2.47 |
+| fcopy | 2 | 0.68 | 0.96 | 0.63 |
+| file | 24 | 1.17 | 1.39 | 1.36 |
+| format | 1 | 4.28 | 4.59 | 4.63 |
+| heapsort | 6 | 1.37 | 1.64 | 1.61 |
+| klist | 9 | 1.25 | 1.28 | 1.27 |
+| list | 71 | 0.97 | 0.98 | 0.94 |
+| loops | 7 | 5.56 | 6.73 | 6.59 |
+| map | 25 | 1.79 | 1.83 | 2.00 |
+| matrix | 4 | 2.00 | 2.29 | 2.19 |
+| methods | 11 | 2.06 | 2.27 | 2.18 |
+| namespace | 1 | 1.75 | 1.91 | 1.76 |
+| proc | 14 | 1.86 | 2.01 | 1.83 |
+| read | 32 | 1.81 | 2.16 | 1.66 |
+| regexp | 55 | 1.09 | 1.14 | 1.13 |
+| split | 16 | 1.72 | 1.99 | 1.96 |
+| string | 103 | 1.20 | 1.04 | 1.29 |
+| unset | 7 | 2.58 | 2.66 | 2.63 |
+| vars | 16 | 1.79 | 1.94 | 1.93 |
+| wordcount | 3 | 2.24 | 2.36 | 2.30 |
+
+Another result: `EXPR rand range`, `FILE glob  tmpdir (60 entries)`, `KLIST shuffle0 llength 10`, `KLIST shuffle0 llength 100`, `KLIST shuffle0 llength 1000`, `KLIST shuffle0 llength 10000`, `KLIST shuffle1-s llength 10`, `KLIST shuffle1-s llength 100`, `KLIST shuffle1-s llength 1000`, `KLIST shuffle1a llength 10`, `KLIST shuffle1a llength 100`, `KLIST shuffle1a llength 1000`, `KLIST shuffle1a llength 10000`, `KLIST shuffle2 llength 10`, `KLIST shuffle2 llength 100`, `KLIST shuffle2 llength 1000`, `KLIST shuffle2 llength 10000`, `KLIST shuffle3 llength 10`, `KLIST shuffle3 llength 100`, `KLIST shuffle3 llength 1000`, `KLIST shuffle3 llength 10000`, `KLIST shuffle4 llength 10`, `KLIST shuffle4 llength 100`, `KLIST shuffle4 llength 1000`, `KLIST shuffle4 llength 10000`, `KLIST shuffle5-s llength 10`, `KLIST shuffle5-s llength 100`, `KLIST shuffle5-s llength 1000`, `KLIST shuffle5a llength 10`, `KLIST shuffle5a llength 100`, `KLIST shuffle5a llength 1000`, `KLIST shuffle5a llength 10000`, `KLIST shuffle6 llength 10`, `KLIST shuffle6 llength 100`, `KLIST shuffle6 llength 1000`, `KLIST shuffle6 llength 10000`, `MATRIX transposition-0`.
+
+An error or no time in tclsh 9.1.0: `FCOPY binary: 160K`, `MAP http mapReply`, `TRACE no trace set`.
+
+<details><summary>The time of each benchmark</summary>
+
+Microseconds for each iteration. Lower is faster.
+
+| Benchmark | ztcl | tclsh 8.6.16 | tclsh 9.0.5 | tclsh 9.1.0 |
+|---|---:|---:|---:|---:|
+| `ARRAY format genKeys 50` | 3.73 | 17.77 | 19.48 | 19.87 |
+| `ARRAY format genKeys 500` | 37.05 | 160.79 | 163.4 | 171.11 |
+| `ARRAY makeHash 500 50` | 1973.12 | 4310.48 | 4777.22 | 4770.76 |
+| `CATCH error, complex` | 0.23 | 1.25 | 1.48 | 1.49 |
+| `CATCH no catch used` | 0.12 | 0.41 | 0.43 | 0.42 |
+| `CATCH return error` | 0.29 | 1.24 | 1.47 | 1.47 |
+| `CATCH return except` | 0.16 | 0.44 | 0.45 | 0.46 |
+| `CATCH return ok` | 0.17 | 0.43 | 0.46 | 0.44 |
+| `DATA access in a list` | 7.66 | 19.95 | 25.17 | 24.11 |
+| `DATA access in an array` | 31.48 | 32.35 | 40.93 | 40.2 |
+| `DATA create in a list` | 6.47 | 24.95 | 28.11 | 29.09 |
+| `DATA create in an array` | 29.38 | 52.81 | 59.11 | 59.9 |
+| `EVAL cmd and mixed lists` | 13.87 | 185.21 | 180.54 | 179.94 |
+| `EVAL cmd eval as list` | 0.11 | 0.3 | 0.32 | 0.31 |
+| `EVAL cmd eval as string` | 0.22 | 1.16 | 1.06 | 1.11 |
+| `EVAL cmd eval in list obj var` | 0.21 | 0.56 | 0.6 | 0.59 |
+| `EVAL cmd eval in list obj {*}` | 0.32 | 0.44 | 0.42 | 0.43 |
+| `EVAL list cmd and mixed lists` | 2.81 | 178.94 | 180.85 | 284.25 |
+| `EVAL list cmd and pure lists` | 2.79 | 1.85 | 2.0 | 2.34 |
+| `EXPR $a != $b dbl` | 0.15 | 0.21 | 0.23 | 0.23 |
+| `EXPR $a != $b int` | 0.04 | 0.2 | 0.22 | 0.22 |
+| `EXPR $a != $b str (!= len)` | 0.38 | 0.32 | 0.36 | 0.36 |
+| `EXPR $a != $b str (== len)` | 0.41 | 0.32 | 0.36 | 0.36 |
+| `EXPR $a == $b dbl` | 0.15 | 0.21 | 0.22 | 0.23 |
+| `EXPR $a == $b int` | 0.04 | 0.2 | 0.22 | 0.22 |
+| `EXPR $a == $b str (!= len)` | 0.38 | 0.32 | 0.36 | 0.36 |
+| `EXPR $a == $b str (== len)` | 0.38 | 0.32 | 0.36 | 0.36 |
+| `EXPR abs as expr` | 0.09 | 0.17 | 0.18 | 0.17 |
+| `EXPR abs builtin` | 0.07 | 0.2 | 0.21 | 0.21 |
+| `EXPR braced` | 0.18 | 0.54 | 0.55 | 0.54 |
+| `EXPR builtin dyn` | 0.76 | 1.46 | 1.56 | 1.72 |
+| `EXPR builtin sin` | 0.08 | 0.25 | 0.26 | 0.25 |
+| `EXPR cast double` | 0.06 | 0.25 | 0.25 | 0.25 |
+| `EXPR cast int` | 0.07 | 0.28 | 0.26 | 0.25 |
+| `EXPR fifty operands` | 0.11 | 0.53 | 0.59 | 0.58 |
+| `EXPR incr with expr` | 0.04 | 0.14 | 0.14 | 0.14 |
+| `EXPR incr with incr` | 0.04 | 0.13 | 0.14 | 0.13 |
+| `EXPR inline` | 0.13 | 0.51 | 0.52 | 0.51 |
+| `EXPR one operand` | 0.04 | 0.13 | 0.14 | 0.13 |
+| `EXPR rand range func` | 0.13 | 0.48 | 0.46 | 0.44 |
+| `EXPR ten operands` | 0.05 | 0.21 | 0.22 | 0.21 |
+| `EXPR unbraced` | 1.91 | 3.01 | 3.35 | 3.63 |
+| `EXPR unbraced long` | 10.01 | 9.26 | 10.37 | 10.6 |
+| `EXPR UpdStrOfDbl+1.23 prec0` | 0.16 | 0.28 | 0.3 | 0.3 |
+| `EXPR UpdStrOfDbl+1.23 prec12` | 0.16 | 0.33 | 0.3 | 0.3 |
+| `EXPR UpdStrOfDbl+1.23 prec17` | 0.16 | 0.33 | 0.31 | 0.3 |
+| `EXPR UpdStrOfDbl+1e-4 prec0` | 0.16 | 0.39 | 0.41 | 0.4 |
+| `EXPR UpdStrOfDbl+1e-4 prec12` | 0.16 | 0.34 | 0.41 | 0.4 |
+| `EXPR UpdStrOfDbl+1e-4 prec17` | 0.16 | 0.41 | 0.41 | 0.41 |
+| `EXPR UpdStrOfDbl+1e27 prec0` | 0.25 | 0.62 | 0.63 | 0.61 |
+| `EXPR UpdStrOfDbl+1e27 prec12` | 0.16 | 0.33 | 0.62 | 0.61 |
+| `EXPR UpdStrOfDbl+1e27 prec17` | 0.16 | 0.69 | 0.62 | 0.61 |
+| `FCOPY encoding: 160K` | 952.84 | 750.58 | 741.78 | 588.84 |
+| `FCOPY std: 160K` | 586.23 | 342.02 | 688.92 | 379.88 |
+| `FILE exec interp` | 3181.53 | 8438.68 | 13331.44 | 12939.19 |
+| `FILE exec interp: pkg require` | 3367.83 | 11075.67 | 16156.72 | 16134.63 |
+| `FILE exists tmpfile (obj)` | 1.51 | 1.17 | 1.21 | 1.16 |
+| `FILE exists ~` | 1.07 | 0.51 | 0.55 | 0.52 |
+| `FILE exists! tmpfile (obj)` | 1.48 | 1.21 | 1.24 | 1.18 |
+| `FILE exists! tmpfile (str)` | 1.50 | 1.43 | 1.65 | 1.56 |
+| `FILE glob / all subcommands` | 4153.09 | 3268.43 | 3649.25 | 3693.14 |
+| `FILE glob / atime` | 164.24 | 172.52 | 198.18 | 194.45 |
+| `FILE glob / attributes` | 2708.55 | 1071.56 | 1112.1 | 1112.37 |
+| `FILE glob / dirname` | 49.77 | 56.98 | 58.65 | 56.37 |
+| `FILE glob / executable` | 162.91 | 244.39 | 278.5 | 277.89 |
+| `FILE glob / exists` | 162.81 | 142.54 | 176.09 | 171.45 |
+| `FILE glob / extension` | 49.73 | 58.16 | 61.24 | 58.73 |
+| `FILE glob / isdirectory` | 162.92 | 163.94 | 198.35 | 194.01 |
+| `FILE glob / isfile` | 163.93 | 163.9 | 204.18 | 193.99 |
+| `FILE glob / mtime` | 165.84 | 163.32 | 242.92 | 195.6 |
+| `FILE glob / owned` | 173.51 | 170.65 | 437.58 | 412.34 |
+| `FILE glob / readable` | 164.87 | 592.21 | 622.38 | 623.66 |
+| `FILE glob / rootname` | 53.41 | 60.93 | 63.31 | 64.64 |
+| `FILE glob / size` | 167.26 | 163.53 | 198.58 | 203.84 |
+| `FILE glob / tail` | 54.58 | 55.85 | 58.23 | 59.66 |
+| `FILE glob / writable` | 167.42 | 574.29 | 603.68 | 597.77 |
+| `FILE recurse / -dir` | 1106.66 | 1010.0 | 1196.7 | 1207.71 |
+| `FILE recurse / cd` | 1216.51 | 2896.11 | 3122.83 | 3202.56 |
+| `FORMAT gen` | 0.08 | 0.34 | 0.37 | 0.37 |
+| `HEAPSORT size 10` | 8.82 | 8.17 | 9.8 | 9.72 |
+| `HEAPSORT size 50` | 81.00 | 71.49 | 86.09 | 84.95 |
+| `HEAPSORT size 100` | 196.95 | 175.15 | 210.64 | 208.39 |
+| `HEAPSORT2 size 10` | 3.28 | 7.09 | 8.47 | 8.31 |
+| `HEAPSORT2 size 50` | 29.13 | 59.25 | 71.28 | 69.87 |
+| `HEAPSORT2 size 100` | 69.82 | 143.21 | 167.79 | 165.0 |
+| `IF 1/0 check` | 0.05 | 0.15 | 0.15 | 0.15 |
+| `IF else true al` | 0.48 | 0.32 | 0.36 | 0.38 |
+| `IF else true numeric` | 0.05 | 0.23 | 0.24 | 0.25 |
+| `IF elseif true al` | 0.50 | 0.32 | 0.35 | 0.37 |
+| `IF elseif true numeric` | 0.05 | 0.25 | 0.27 | 0.27 |
+| `IF if false al/al` | 0.34 | 0.25 | 0.28 | 0.28 |
+| `IF if false al/num` | 0.32 | 0.25 | 0.28 | 0.28 |
+| `IF if false num/num` | 0.05 | 0.2 | 0.21 | 0.21 |
+| `IF if true al` | 0.26 | 0.24 | 0.25 | 0.25 |
+| `IF if true al/al` | 0.34 | 0.24 | 0.26 | 0.26 |
+| `IF if true num/num` | 0.05 | 0.23 | 0.24 | 0.24 |
+| `IF if true numeric` | 0.05 | 0.21 | 0.22 | 0.23 |
+| `IF multi 1st true` | 0.05 | 0.21 | 0.22 | 0.23 |
+| `IF multi 2nd true` | 0.05 | 0.24 | 0.26 | 0.26 |
+| `IF multi 9th true` | 0.06 | 0.43 | 0.46 | 0.47 |
+| `IF multi default true` | 0.06 | 0.41 | 0.45 | 0.46 |
+| `KLIST shuffle0 llength 1` | 0.56 | 0.92 | 0.99 | 0.96 |
+| `KLIST shuffle1-s llength 1` | 0.77 | 0.66 | 0.63 | 0.63 |
+| `KLIST shuffle1a llength 1` | 0.48 | 0.86 | 0.84 | 0.82 |
+| `KLIST shuffle2 llength 1` | 0.94 | 0.78 | 0.84 | 0.81 |
+| `KLIST shuffle3 llength 1` | 0.82 | 0.67 | 0.68 | 0.68 |
+| `KLIST shuffle4 llength 1` | 0.64 | 0.7 | 0.71 | 0.71 |
+| `KLIST shuffle5-s llength 1` | 0.43 | 0.54 | 0.53 | 0.52 |
+| `KLIST shuffle5a llength 1` | 0.38 | 0.64 | 0.63 | 0.62 |
+| `KLIST shuffle6 llength 1` | 0.09 | 0.17 | 0.2 | 0.2 |
+| `LIST append to list` | 0.11 | 0.19 | 0.21 | 0.2 |
+| `LIST concat APPEND 2x10` | 0.39 | 1.27 | 1.3 | 1.26 |
+| `LIST concat APPEND 2x100` | 1.66 | 8.81 | 8.19 | 8.33 |
+| `LIST concat APPEND 2x1000` | 14.29 | 90.36 | 86.41 | 86.95 |
+| `LIST concat APPEND 2x10000` | 166.09 | 917.21 | 875.18 | 1218.77 |
+| `LIST concat CONCAT 2x10` | 0.27 | 0.32 | 0.33 | 0.33 |
+| `LIST concat CONCAT 2x100` | 1.45 | 1.07 | 1.05 | 1.05 |
+| `LIST concat CONCAT 2x1000` | 13.61 | 9.03 | 8.64 | 8.63 |
+| `LIST concat CONCAT 2x10000` | 153.85 | 89.14 | 85.17 | 84.8 |
+| `LIST concat EVAL/LAPPEND 2x10` | 0.28 | 0.51 | 0.52 | 0.52 |
+| `LIST concat EVAL/LAPPEND 2x100` | 0.85 | 1.65 | 1.61 | 1.61 |
+| `LIST concat EVAL/LAPPEND 2x1000` | 7.65 | 13.69 | 12.98 | 12.96 |
+| `LIST concat EVAL/LAPPEND 2x10000` | 81.46 | 134.24 | 127.77 | 127.29 |
+| `LIST concat FOREACH/LAPPEND 2x10` | 0.25 | 0.5 | 0.59 | 0.6 |
+| `LIST concat FOREACH/LAPPEND 2x100` | 1.36 | 2.59 | 3.13 | 3.17 |
+| `LIST concat FOREACH/LAPPEND 2x1000` | 12.72 | 24.63 | 28.85 | 29.23 |
+| `LIST concat FOREACH/LAPPEND 2x10000` | 137.37 | 250.36 | 284.32 | 287.4 |
+| `LIST concat SET 2x10` | 0.35 | 1.06 | 1.04 | 1.08 |
+| `LIST concat SET 2x100` | 1.52 | 7.73 | 7.27 | 7.46 |
+| `LIST concat SET 2x1000` | 13.58 | 83.56 | 78.36 | 79.51 |
+| `LIST concat SET 2x10000` | 151.12 | 844.02 | 797.84 | 805.19 |
+| `LIST exact search, first item` | 0.10 | 0.23 | 0.24 | 0.24 |
+| `LIST exact search, last item` | 2.93 | 0.99 | 1.05 | 1.05 |
+| `LIST exact search, middle item` | 1.44 | 0.43 | 0.47 | 0.47 |
+| `LIST exact search, non-item` | 7.57 | 2.23 | 2.4 | 2.4 |
+| `LIST exact search, typed item` | 1.04 | 0.64 | 0.69 | 0.69 |
+| `LIST exact search, untyped item` | 3.00 | 1.01 | 1.05 | 1.05 |
+| `LIST index first element` | 0.05 | 0.18 | 0.18 | 0.18 |
+| `LIST index last element` | 0.05 | 0.17 | 0.18 | 0.18 |
+| `LIST index middle element` | 0.05 | 0.18 | 0.18 | 0.18 |
+| `LIST insert an item at "end"` | 3.15 | 1.3 | 1.0 | 0.98 |
+| `LIST insert an item at middle` | 3.07 | 1.78 | 0.99 | 0.97 |
+| `LIST insert an item at start` | 3.03 | 1.1 | 0.98 | 0.99 |
+| `LIST iterate list` | 12.76 | 44.82 | 52.8 | 50.21 |
+| `LIST join list` | 18.69 | 17.55 | 25.75 | 25.79 |
+| `LIST large, early range` | 0.54 | 0.39 | 0.39 | 0.39 |
+| `LIST large, late range` | 0.57 | 0.38 | 0.39 | 0.39 |
+| `LIST length, pure list` | 0.05 | 0.17 | 0.18 | 0.18 |
+| `LIST list` | 0.19 | 0.37 | 0.4 | 0.39 |
+| `LIST lset foreach  l` | 25.32 | 50.27 | 55.78 | 53.22 |
+| `LIST lset foreach  list` | 25.33 | 50.27 | 53.55 | 53.25 |
+| `LIST lset foreach ""s l` | 9.86 | 8.35 | 10.69 | 10.13 |
+| `LIST lset foreach ""s list` | 9.75 | 8.35 | 10.67 | 10.12 |
+| `LIST regexp search, first item` | 0.30 | 0.26 | 0.26 | 0.26 |
+| `LIST regexp search, last item` | 27.38 | 4.1 | 4.03 | 4.32 |
+| `LIST regexp search, non-item` | 66.31 | 8.22 | 7.82 | 8.33 |
+| `LIST remove first element` | 3.28 | 1.14 | 0.21 | 0.2 |
+| `LIST remove in mixed list` | 3.08 | 1.07 | 1.05 | 1.11 |
+| `LIST remove last element` | 3.34 | 1.04 | 0.98 | 0.97 |
+| `LIST remove middle element` | 3.27 | 1.05 | 0.98 | 0.97 |
+| `LIST replace first el with multiple` | 3.03 | 1.09 | 1.08 | 1.04 |
+| `LIST replace first element` | 3.40 | 1.05 | 0.98 | 0.97 |
+| `LIST replace in mixed list` | 3.27 | 1.08 | 1.05 | 1.11 |
+| `LIST replace last el with multiple` | 3.25 | 1.11 | 1.09 | 1.07 |
+| `LIST replace last element` | 3.33 | 1.04 | 1.58 | 0.98 |
+| `LIST replace middle el with multiple` | 3.28 | 1.11 | 1.07 | 1.04 |
+| `LIST replace middle element` | 3.55 | 1.05 | 1.53 | 0.98 |
+| `LIST replace range` | 0.61 | 0.44 | 0.38 | 0.4 |
+| `LIST reverse core` | 3.97 | 0.99 | 1.04 | 0.2 |
+| `LIST reverse lappend` | 19.33 | 38.53 | 49.25 | 48.17 |
+| `LIST small, early range` | 0.15 | 0.26 | 0.27 | 0.26 |
+| `LIST small, late range` | 0.12 | 0.26 | 0.27 | 0.26 |
+| `LIST sort` | 40.51 | 33.54 | 37.61 | 37.65 |
+| `LIST sorted search, first item` | 0.34 | 0.26 | 0.28 | 0.26 |
+| `LIST sorted search, last item` | 0.29 | 0.27 | 0.29 | 0.28 |
+| `LIST sorted search, middle item` | 0.25 | 0.27 | 0.27 | 0.27 |
+| `LIST sorted search, non-item` | 0.26 | 0.26 | 0.28 | 0.27 |
+| `LIST sorted search, typed item` | 0.14 | 0.26 | 0.27 | 0.26 |
+| `LIST typed sort` | 19.16 | 21.31 | 17.46 | 17.54 |
+| `LOOP for (to 1000)` | 2.43 | 26.13 | 31.65 | 31.65 |
+| `LOOP for, iterate list` | 8.47 | 33.84 | 43.77 | 42.42 |
+| `LOOP for, iterate string` | 21.39 | 51.5 | 58.7 | 56.89 |
+| `LOOP foreach, iterate list` | 2.20 | 11.7 | 13.98 | 14.08 |
+| `LOOP foreach, iterate string` | 14.91 | 22.16 | 31.17 | 28.07 |
+| `LOOP while (to 1000)` | 2.51 | 26.96 | 31.57 | 30.92 |
+| `LOOP while 1 (to 1000)` | 1.49 | 27.86 | 30.27 | 31.22 |
+| `MAP ([chars])-case regsub` | 0.49 | 4.88 | 2.24 | 5.49 |
+| `MAP regsub -nocase, no match` | 14.36 | 36.98 | 35.27 | 44.31 |
+| `MAP regsub 1 val` | 14.24 | 9.2 | 9.88 | 9.75 |
+| `MAP regsub 1 val -nocase` | 14.50 | 23.88 | 22.45 | 26.03 |
+| `MAP regsub 2 val` | 40.44 | 21.64 | 23.37 | 22.51 |
+| `MAP regsub 2 val -nocase` | 40.76 | 46.12 | 45.11 | 53.3 |
+| `MAP regsub 3 val` | 55.06 | 30.94 | 32.62 | 31.89 |
+| `MAP regsub 3 val -nocase` | 54.86 | 63.17 | 63.97 | 76.33 |
+| `MAP regsub 4 val` | 69.36 | 39.6 | 41.24 | 40.62 |
+| `MAP regsub 4 val -nocase` | 69.24 | 80.96 | 81.34 | 98.16 |
+| `MAP regsub short` | 0.47 | 0.46 | 0.54 | 0.54 |
+| `MAP regsub, no match` | 14.37 | 11.12 | 11.15 | 11.11 |
+| `MAP string -nocase, no match` | 9.06 | 44.13 | 41.75 | 55.33 |
+| `MAP string 1 val` | 6.83 | 9.0 | 9.78 | 9.41 |
+| `MAP string 1 val -nocase` | 7.05 | 22.73 | 23.85 | 26.04 |
+| `MAP string 2 val` | 12.49 | 27.05 | 28.65 | 27.27 |
+| `MAP string 2 val -nocase` | 13.62 | 44.19 | 43.48 | 54.68 |
+| `MAP string 3 val` | 13.09 | 31.18 | 34.05 | 32.07 |
+| `MAP string 3 val -nocase` | 14.84 | 54.47 | 54.33 | 67.16 |
+| `MAP string 4 val` | 18.44 | 36.2 | 40.75 | 38.09 |
+| `MAP string 4 val -nocase` | 19.94 | 65.63 | 67.0 | 83.9 |
+| `MAP string short` | 0.20 | 0.37 | 0.44 | 0.42 |
+| `MAP string, no match` | 8.58 | 22.35 | 23.28 | 23.23 |
+| `MAP |-case regsub` | 0.40 | 1.83 | 2.21 | 2.07 |
+| `MAP |-case strmap` | 0.18 | 0.39 | 0.5 | 0.41 |
+| `MATRIX mult 5x5` | 5.48 | 11.57 | 12.71 | 12.37 |
+| `MATRIX mult 10x10` | 36.89 | 69.48 | 78.23 | 74.48 |
+| `MATRIX mult 15x15` | 109.84 | 213.32 | 240.88 | 229.34 |
+| `MATRIX transposition-1` | 30.87 | 63.81 | 78.2 | 74.58 |
+| `MTHD array stored proc call` | 0.11 | 0.2 | 0.22 | 0.2 |
+| `MTHD call absolute` | 0.11 | 0.39 | 0.44 | 0.41 |
+| `MTHD call relative` | 0.11 | 0.44 | 0.48 | 0.45 |
+| `MTHD direct ns proc call` | 0.06 | 0.14 | 0.14 | 0.15 |
+| `MTHD imported ns proc call` | 0.06 | 0.16 | 0.16 | 0.16 |
+| `MTHD indirect proc eval` | 0.23 | 0.38 | 0.47 | 0.43 |
+| `MTHD indirect proc eval #2` | 0.18 | 0.39 | 0.45 | 0.43 |
+| `MTHD inline call` | 0.02 | 0.06 | 0.07 | 0.06 |
+| `MTHD interp alias proc call` | 0.15 | 0.23 | 0.26 | 0.25 |
+| `MTHD ns lookup call` | 1.30 | 0.97 | 1.13 | 1.07 |
+| `MTHD switch method call` | 0.30 | 0.41 | 0.48 | 0.45 |
+| `NS alternating` | 6.30 | 11.0 | 12.05 | 11.09 |
+| `PROC do-nothing, no args` | 0.03 | 0.12 | 0.13 | 0.12 |
+| `PROC do-nothing, one arg` | 0.04 | 0.13 | 0.13 | 0.13 |
+| `PROC empty, no args` | 0.06 | 0.04 | 0.04 | 0.04 |
+| `PROC empty, use args` | 0.07 | 0.04 | 0.04 | 0.04 |
+| `PROC explicit return` | 0.04 | 0.13 | 0.14 | 0.13 |
+| `PROC explicit return (2)` | 0.04 | 0.13 | 0.13 | 0.13 |
+| `PROC explicit return (3)` | 0.04 | 0.13 | 0.13 | 0.13 |
+| `PROC heavily commented` | 0.04 | 0.13 | 0.13 | 0.13 |
+| `PROC implicit return` | 0.06 | 0.14 | 0.15 | 0.14 |
+| `PROC implicit return (2)` | 0.04 | 0.13 | 0.14 | 0.13 |
+| `PROC implicit return (3)` | 0.04 | 0.13 | 0.13 | 0.13 |
+| `PROC local links with global` | 7.26 | 5.79 | 6.84 | 6.16 |
+| `PROC local links with upvar` | 7.12 | 5.63 | 8.29 | 6.02 |
+| `PROC local links with variable` | 7.40 | 5.44 | 6.52 | 5.85 |
+| `RE 1-char long-end` | 0.86 | 2.34 | 2.38 | 2.48 |
+| `RE 1-char long-end catching` | 0.96 | 3.2 | 3.42 | 3.29 |
+| `RE 1-char long-middle` | 0.69 | 1.34 | 1.39 | 1.37 |
+| `RE 1-char long-middle catching` | 0.80 | 2.25 | 2.4 | 2.3 |
+| `RE 1-char long-start` | 0.52 | 0.34 | 0.38 | 0.36 |
+| `RE 1-char long-start catching` | 0.63 | 1.25 | 1.33 | 1.3 |
+| `RE 1-char short` | 0.16 | 0.34 | 0.38 | 0.36 |
+| `RE 1-char short catching` | 0.27 | 1.25 | 1.31 | 1.28 |
+| `RE basic` | 0.24 | 0.3 | 0.33 | 0.33 |
+| `RE basic catching` | 0.34 | 1.42 | 1.49 | 1.52 |
+| `RE c-comment long` | 9.63 | 2.48 | 2.57 | 2.51 |
+| `RE c-comment long catching` | 10.02 | 7.37 | 7.75 | 7.56 |
+| `RE c-comment long nomatch` | 1.48 | 4.47 | 4.32 | 4.31 |
+| `RE c-comment long nomatch catching` | 1.56 | 4.37 | 4.4 | 4.39 |
+| `RE c-comment long pmatch` | 13.30 | 4.63 | 4.77 | 4.7 |
+| `RE c-comment long pmatch catching` | 14.01 | 4.71 | 4.85 | 4.76 |
+| `RE c-comment many *s` | 21.10 | 4.96 | 4.86 | 4.76 |
+| `RE c-comment many *s catching` | 22.33 | 13.95 | 14.42 | 14.18 |
+| `RE c-comment nomatch` | 0.18 | 0.35 | 0.39 | 0.37 |
+| `RE c-comment nomatch catching` | 0.18 | 0.43 | 0.46 | 0.46 |
+| `RE c-comment simple` | 10.31 | 0.62 | 0.68 | 0.7 |
+| `RE c-comment simple catching` | 10.44 | 2.41 | 2.62 | 2.69 |
+| `RE count all matches` | 0.43 | 2.16 | 2.53 | 2.47 |
+| `RE extract all matches` | 0.45 | 2.5 | 2.88 | 2.84 |
+| `RE ini file` | 52.65 | 3938.76 | 3925.26 | 3960.45 |
+| `RE ini file ng` | 25.08 | 25.49 | 25.64 | 25.8 |
+| `RE literal regexp` | 1.32 | 0.45 | 0.5 | 0.49 |
+| `RE n-char long-end` | 1.28 | 2.36 | 2.4 | 2.51 |
+| `RE n-char long-end catching` | 1.38 | 3.42 | 3.49 | 3.54 |
+| `RE n-char long-middle` | 1.11 | 1.36 | 1.4 | 1.46 |
+| `RE n-char long-middle catching` | 1.23 | 2.42 | 2.5 | 2.54 |
+| `RE n-char long-start` | 0.94 | 0.35 | 0.4 | 0.4 |
+| `RE n-char long-start catching` | 1.05 | 1.41 | 1.51 | 1.53 |
+| `RE n-char short` | 0.27 | 0.35 | 0.39 | 0.4 |
+| `RE n-char short catching` | 0.38 | 1.36 | 1.51 | 1.48 |
+| `RE static anchored match` | 0.24 | 0.14 | 0.14 | 0.14 |
+| `RE static anchored match dot` | 0.21 | 0.14 | 0.15 | 0.15 |
+| `RE static anchored nomatch` | 0.20 | 0.14 | 0.15 | 0.15 |
+| `RE static anchored nomatch dot` | 0.20 | 0.14 | 0.14 | 0.14 |
+| `RE static l-anchored match` | 0.19 | 0.14 | 0.15 | 0.14 |
+| `RE static l-anchored nomatch` | 0.20 | 0.14 | 0.14 | 0.14 |
+| `RE static long match` | 0.82 | 0.52 | 0.49 | 0.47 |
+| `RE static long nomatch` | 0.99 | 0.75 | 0.66 | 0.65 |
+| `RE static r-anchored match` | 0.19 | 0.15 | 0.15 | 0.15 |
+| `RE static r-anchored nomatch` | 0.16 | 0.16 | 0.16 | 0.16 |
+| `RE static short match` | 0.18 | 0.15 | 0.15 | 0.15 |
+| `RE static short nomatch` | 0.15 | 0.14 | 0.15 | 0.15 |
+| `RE var ***= directive match` | 0.40 | 0.36 | 0.35 | 0.34 |
+| `RE var ***= directive nomatch` | 0.38 | 0.36 | 0.35 | 0.34 |
+| `RE var . match` | 0.29 | 0.22 | 0.24 | 0.23 |
+| `RE var [0-9] match` | 0.26 | 0.54 | 0.6 | 0.58 |
+| `RE var \d match` | 0.25 | 0.54 | 0.6 | 0.58 |
+| `RE var ^$ nomatch` | 3.22 | 0.21 | 0.23 | 0.22 |
+| `RE var backtrack case` | 1.43 | 0.77 | 0.82 | 0.8 |
+| `RE var-based regexp` | 1.36 | 0.49 | 0.53 | 0.52 |
+| `READ 595K, cat` | 2955.71 | 5312.57 | 7439.54 | 4130.49 |
+| `READ 595K, gets` | 1328.77 | 3640.05 | 4692.84 | 2630.91 |
+| `READ 595K, glob-grep match` | 1758.09 | 4614.14 | 5924.3 | 3699.3 |
+| `READ 595K, glob-grep nomatch` | 3281.00 | 4592.86 | 5883.82 | 3677.5 |
+| `READ 595K, read` | 289.67 | 712.27 | 973.64 | 325.99 |
+| `READ 595K, read & size` | 1935.32 | 714.75 | 968.37 | 331.32 |
+| `READ 595K, read dyn buf` | 291.81 | 717.12 | 969.98 | 330.14 |
+| `READ 595K, read small buf` | 371.09 | 30981.23 | 33641.42 | 29243.14 |
+| `READ 3050b, cat` | 44.50 | 52.11 | 60.96 | 47.07 |
+| `READ 3050b, gets` | 22.31 | 31.51 | 35.3 | 26.38 |
+| `READ 3050b, glob-grep match` | 25.94 | 39.42 | 43.69 | 32.16 |
+| `READ 3050b, glob-grep nomatch` | 34.13 | 39.09 | 43.61 | 31.9 |
+| `READ 3050b, read` | 18.57 | 16.67 | 17.73 | 14.74 |
+| `READ 3050b, read & size` | 24.85 | 17.76 | 18.99 | 15.91 |
+| `READ 3050b, read dyn buf` | 18.89 | 18.7 | 19.88 | 15.92 |
+| `READ 3050b, read small buf` | 18.72 | 163.33 | 169.41 | 160.44 |
+| `READ bin 595K, cat` | 2585.95 | 2879.95 | 4860.49 | 3883.42 |
+| `READ bin 595K, gets` | 956.54 | 1844.39 | 2449.98 | 1955.15 |
+| `READ bin 595K, glob-grep match` | 1442.49 | 2260.86 | 3221.0 | 3309.77 |
+| `READ bin 595K, glob-grep nomatch` | 2966.89 | 2122.96 | 3433.9 | 3773.7 |
+| `READ bin 595K, read` | 46.09 | 119.57 | 130.28 | 116.66 |
+| `READ bin 595K, read & size` | 1275.50 | 119.4 | 131.99 | 117.69 |
+| `READ bin 595K, read dyn buf` | 54.12 | 118.96 | 128.42 | 120.06 |
+| `READ bin 595K, read small buf` | 44.47 | 27220.0 | 29286.08 | 27401.46 |
+| `READ bin 3050b, cat` | 44.07 | 40.63 | 51.94 | 46.52 |
+| `READ bin 3050b, gets` | 21.44 | 22.56 | 26.8 | 23.26 |
+| `READ bin 3050b, glob-grep match` | 23.11 | 30.31 | 33.03 | 30.74 |
+| `READ bin 3050b, glob-grep nomatch` | 30.76 | 30.43 | 32.42 | 30.82 |
+| `READ bin 3050b, read` | 18.01 | 13.99 | 15.31 | 14.86 |
+| `READ bin 3050b, read & size` | 24.48 | 15.18 | 16.74 | 16.35 |
+| `READ bin 3050b, read dyn buf` | 17.94 | 14.97 | 15.32 | 15.39 |
+| `READ bin 3050b, read small buf` | 17.63 | 150.35 | 156.31 | 159.14 |
+| `SPLIT iter, 4000 uchars` | 61.71 | 89.88 | 118.84 | 119.11 |
+| `SPLIT iter, 4010 chars` | 59.09 | 90.75 | 117.48 | 117.04 |
+| `SPLIT iter, rand 100 c` | 1.74 | 6.69 | 7.18 | 6.72 |
+| `SPLIT iter, rand 1000 c` | 18.40 | 38.89 | 47.03 | 45.86 |
+| `SPLIT iter, rand 10000 c` | 226.46 | 313.88 | 369.35 | 369.89 |
+| `SPLIT on 'c', 4000 uchars` | 5.68 | 6.21 | 6.52 | 6.37 |
+| `SPLIT on 'c', 4010 chars` | 5.18 | 6.07 | 6.35 | 6.25 |
+| `SPLIT on 'cz', 4000 uchars` | 7.55 | 20.81 | 22.99 | 22.2 |
+| `SPLIT on 'cz', 4010 chars` | 7.00 | 20.13 | 20.93 | 20.41 |
+| `SPLIT on 'cû', 4000 uchars` | 27.97 | 23.97 | 24.53 | 22.51 |
+| `SPLIT on 'cû', 4010 chars` | 21.65 | 17.66 | 17.71 | 16.49 |
+| `SPLIT, 4000 uchars` | 29.45 | 35.22 | 52.68 | 56.55 |
+| `SPLIT, 4010 chars` | 24.69 | 35.88 | 52.09 | 54.25 |
+| `SPLIT, rand 100 c` | 0.93 | 5.26 | 5.44 | 5.11 |
+| `SPLIT, rand 1000 c` | 9.66 | 25.03 | 30.61 | 30.22 |
+| `SPLIT, rand 10000 c` | 138.66 | 175.33 | 205.78 | 212.69 |
+| `STR append` | 0.63 | 0.6 | 0.84 | 0.85 |
+| `STR append (1KB + 1KB)` | 0.47 | 0.39 | 0.41 | 0.42 |
+| `STR append (1MB + (1b+1K+1b)*100)` | 159.76 | 63.26 | 29.27 | 31.02 |
+| `STR append (1MB + 1KB)` | 131.01 | 52.35 | 19.95 | 22.08 |
+| `STR append (1MB + 1KB*20)` | 146.24 | 55.67 | 21.2 | 23.01 |
+| `STR append (1MB + 1KB*1000)` | 245.86 | 106.81 | 115.7 | 117.9 |
+| `STR append (1MB + 1MB*3)` | 415.95 | 113.21 | 105.11 | 111.09 |
+| `STR append (1MB + 1MB*5)` | 2104.03 | 429.01 | 125.0 | 135.64 |
+| `STR append (1MB + 2b*1000)` | 102.45 | 89.0 | 68.23 | 70.93 |
+| `STR append (10KB + 1KB)` | 2.44 | 0.65 | 0.67 | 0.67 |
+| `STR first (failure)` | 7.11 | 1.72 | 1.7 | 1.7 |
+| `STR first (failure) utf` | 4.33 | 1.68 | 1.69 | 1.69 |
+| `STR first (success)` | 0.15 | 0.19 | 0.2 | 0.2 |
+| `STR first (success) utf` | 0.16 | 0.19 | 0.2 | 0.2 |
+| `STR first (total failure)` | 7.10 | 1.53 | 1.48 | 1.48 |
+| `STR first (total failure) utf` | 8.14 | 1.53 | 1.48 | 1.48 |
+| `STR index 0` | 0.08 | 0.21 | 0.22 | 0.22 |
+| `STR index 100` | 0.08 | 0.21 | 0.22 | 0.22 |
+| `STR index 500` | 0.08 | 0.21 | 0.22 | 0.22 |
+| `STR info locals match` | 10.24 | 9.41 | 10.06 | 10.19 |
+| `STR last (failure)` | 7.10 | 1.72 | 1.96 | 1.95 |
+| `STR last (success)` | 0.10 | 0.19 | 0.2 | 0.2 |
+| `STR last (total failure)` | 7.10 | 1.49 | 1.72 | 1.72 |
+| `STR length (==4010)` | 0.05 | 0.17 | 0.17 | 0.17 |
+| `STR length growing (1000)` | 15.32 | 27.63 | 37.54 | 38.52 |
+| `STR length growing uc (1000)` | 15.78 | 27.9 | 36.63 | 37.6 |
+| `STR length of a LIST` | 11.81 | 0.16 | 0.17 | 0.17 |
+| `STR length static str` | 0.06 | 0.13 | 0.13 | 0.13 |
+| `STR match, complex (failure)` | 12.30 | 2.25 | 2.12 | 2.05 |
+| `STR match, complex (success early)` | 0.18 | 0.2 | 0.21 | 0.2 |
+| `STR match, complex (success late)` | 13.03 | 2.63 | 2.76 | 2.63 |
+| `STR match, complex (total failure)` | 11.57 | 2.01 | 1.49 | 1.53 |
+| `STR match, exact (failure)` | 0.05 | 0.14 | 0.15 | 0.15 |
+| `STR match, exact (success)` | 0.08 | 0.14 | 0.14 | 0.14 |
+| `STR match, exact -nocase (failure)` | 0.07 | 0.14 | 0.14 | 0.14 |
+| `STR match, exact -nocase (success)` | 0.09 | 0.18 | 0.18 | 0.2 |
+| `STR match, recurse (fail backtrack)` | 0.80 | 17.14 | 0.86 | 10.62 |
+| `STR match, recurse (fail bt1)` | 0.78 | 17.78 | 0.86 | 10.92 |
+| `STR match, recurse (fail bt2)` | 0.77 | 17.29 | 0.86 | 10.7 |
+| `STR match, recurse (fail ranchor)` | 11.58 | 3758.94 | 1.5 | 2381.28 |
+| `STR match, recurse (success bt2)` | 1.64 | 1.94 | 1.74 | 1.73 |
+| `STR match, recurse2 (fail)` | 12.30 | 3628.94 | 2.13 | 3678.02 |
+| `STR match, recurse2 (success)` | 12.31 | 2.33 | 2.14 | 2.07 |
+| `STR match, simple (failure)` | 0.06 | 0.15 | 0.15 | 0.15 |
+| `STR match, simple (success)` | 0.06 | 0.15 | 0.15 | 0.15 |
+| `STR range, index 100..200 of 4010` | 0.07 | 0.21 | 0.21 | 0.21 |
+| `STR repeat, 4010 chars * 10` | 2.63 | 0.89 | 62.49 | 62.69 |
+| `STR repeat, 4010 chars * 100` | 11.41 | 8.34 | 576.05 | 567.42 |
+| `STR repeat, abcdefghij * 10` | 0.09 | 0.22 | 0.29 | 0.29 |
+| `STR repeat, abcdefghij * 100` | 0.16 | 0.43 | 0.34 | 0.33 |
+| `STR repeat, abcdefghij * 1000` | 1.70 | 2.45 | 0.5 | 0.48 |
+| `STR replace, equal replacement` | 0.36 | 0.37 | 0.5 | 0.49 |
+| `STR replace, longer replacement` | 0.33 | 0.37 | 0.49 | 0.5 |
+| `STR replace, no replacement` | 0.39 | 0.34 | 0.47 | 0.46 |
+| `STR reverse core, 10 c` | 0.09 | 0.28 | 0.3 | 0.28 |
+| `STR reverse core, 10 uc` | 0.09 | 0.28 | 0.3 | 0.28 |
+| `STR reverse core, 100 c` | 0.23 | 0.34 | 0.33 | 0.31 |
+| `STR reverse core, 100 uc` | 0.23 | 0.33 | 0.33 | 0.31 |
+| `STR reverse core, 400 c` | 0.69 | 0.45 | 0.43 | 0.41 |
+| `STR reverse core, 400 uc` | 0.72 | 0.45 | 0.44 | 0.41 |
+| `STR reverse iter/append, 10 c` | 0.45 | 0.85 | 0.98 | 1.01 |
+| `STR reverse iter/append, 10 uc` | 0.46 | 0.85 | 0.98 | 1.02 |
+| `STR reverse iter/append, 100 c` | 4.14 | 5.88 | 6.95 | 6.9 |
+| `STR reverse iter/append, 100 uc` | 10.89 | 5.98 | 7.09 | 7.06 |
+| `STR reverse iter/append, 400 c` | 14.11 | 22.4 | 26.55 | 26.31 |
+| `STR reverse iter/append, 400 uc` | 18.50 | 23.63 | 27.59 | 26.81 |
+| `STR reverse iter/set, 10 c` | 0.54 | 1.03 | 1.38 | 1.44 |
+| `STR reverse iter/set, 10 uc` | 0.54 | 1.03 | 1.37 | 1.45 |
+| `STR reverse iter/set, 100 c` | 5.45 | 8.82 | 12.64 | 11.94 |
+| `STR reverse iter/set, 100 uc` | 11.97 | 8.92 | 12.57 | 12.2 |
+| `STR reverse iter/set, 400 c` | 25.89 | 35.42 | 51.15 | 47.32 |
+| `STR reverse iter/set, 400 uc` | 32.21 | 34.61 | 49.89 | 48.89 |
+| `STR reverse recursive, 10 c` | 0.98 | 2.36 | 2.59 | 2.67 |
+| `STR reverse recursive, 10 uc` | 0.99 | 2.36 | 2.6 | 2.58 |
+| `STR reverse recursive, 100 c` | 11.85 | 21.65 | 24.26 | 23.97 |
+| `STR reverse recursive, 100 uc` | 12.25 | 21.73 | 24.42 | 24.17 |
+| `STR reverse recursive, 400 c` | 73.22 | 92.76 | 107.26 | 106.79 |
+| `STR reverse recursive, 400 uc` | 87.83 | 93.31 | 107.76 | 107.66 |
+| `STR str $a eq $b` | 0.21 | 0.29 | 0.31 | 0.31 |
+| `STR str $a eq $b (same obj)` | 0.20 | 0.28 | 0.3 | 0.3 |
+| `STR str $a equal ""` | 0.14 | 0.22 | 0.23 | 0.2 |
+| `STR str $a ne $b` | 0.21 | 0.31 | 0.34 | 0.34 |
+| `STR str $a ne $b (same obj)` | 0.20 | 0.27 | 0.28 | 0.28 |
+| `STR str num == ""` | 0.28 | 0.22 | 0.25 | 0.2 |
+| `STR strcmp bin long eq` | 3.78 | 1.8 | 1.83 | 1.83 |
+| `STR strcmp bin long neq` | 3.54 | 1.82 | 1.84 | 1.86 |
+| `STR strcmp bin long neqS` | 2.15 | 0.77 | 0.79 | 0.8 |
+| `STR strcmp bin short eq` | 0.32 | 0.5 | 0.53 | 0.51 |
+| `STR streq bin long eq` | 3.73 | 1.85 | 1.88 | 1.88 |
+| `STR streq bin long neq` | 3.46 | 1.85 | 1.89 | 1.88 |
+| `STR streq bin long neqS` | 2.20 | 0.77 | 0.8 | 0.78 |
+| `STR streq bin short eq` | 0.31 | 0.54 | 0.57 | 0.56 |
+| `STR string compare` | 0.13 | 0.32 | 0.32 | 0.32 |
+| `STR string compare ""` | 0.22 | 0.26 | 0.28 | 0.28 |
+| `STR string compare long` | 5.42 | 0.81 | 0.76 | 0.76 |
+| `STR string compare long (same obj)` | 0.12 | 0.25 | 0.26 | 0.26 |
+| `STR string compare mixed long` | 5.70 | 10.65 | 2.93 | 2.93 |
+| `STR string compare uni long` | 6.14 | 5.47 | 5.48 | 5.49 |
+| `STR string equal ""` | 0.18 | 0.24 | 0.25 | 0.23 |
+| `STR string equal long (!= len)` | 0.93 | 0.84 | 2.93 | 2.93 |
+| `STR string equal long (== len)` | 0.67 | 0.78 | 0.81 | 0.81 |
+| `STR string equal long (same obj)` | 0.64 | 0.29 | 0.3 | 0.31 |
+| `STR string equal mixed long` | 0.66 | 0.76 | 0.78 | 0.79 |
+| `STR string equal uni long` | 0.74 | 1.2 | 2.05 | 2.05 |
+| `STR/LIST length, obj shimmer` | 23.58 | 47.41 | 44.72 | 45.44 |
+| `SWITCH 1st true` | 0.06 | 0.18 | 0.18 | 0.18 |
+| `SWITCH 2nd true` | 0.07 | 0.18 | 0.18 | 0.18 |
+| `SWITCH 9th true` | 0.12 | 0.18 | 0.18 | 0.18 |
+| `SWITCH default true` | 0.11 | 0.18 | 0.18 | 0.17 |
+| `UNSET catch var !exist` | 0.21 | 1.44 | 1.65 | 1.65 |
+| `UNSET catch var exists` | 0.12 | 0.15 | 0.16 | 0.16 |
+| `UNSET info check var !exist` | 0.04 | 0.15 | 0.15 | 0.15 |
+| `UNSET info check var exists` | 0.07 | 0.15 | 0.15 | 0.15 |
+| `UNSET nocomplain var !exist` | 0.06 | 0.15 | 0.14 | 0.14 |
+| `UNSET nocomplain var exists` | 0.07 | 0.14 | 0.14 | 0.14 |
+| `UNSET var exists` | 0.06 | 0.14 | 0.14 | 0.14 |
+| `VAR 'array set' of 100 elems` | 8.77 | 3.65 | 4.16 | 4.15 |
+| `VAR 100 'set's in array` | 1.72 | 1.72 | 1.84 | 1.86 |
+| `VAR access global` | 0.09 | 0.21 | 0.22 | 0.22 |
+| `VAR access local proc arg` | 0.08 | 0.16 | 0.17 | 0.17 |
+| `VAR access locally set` | 0.06 | 0.16 | 0.17 | 0.17 |
+| `VAR access upvar` | 0.11 | 0.22 | 0.23 | 0.23 |
+| `VAR incr global var 1000x` | 56.87 | 56.51 | 62.22 | 62.52 |
+| `VAR incr local var 1000x` | 56.64 | 51.73 | 57.12 | 59.04 |
+| `VAR incr upvar var 1000x` | 51.17 | 57.14 | 62.31 | 63.86 |
+| `VAR mset` | 0.21 | 0.23 | 0.26 | 0.25 |
+| `VAR mset (foreach)` | 0.10 | 0.22 | 0.23 | 0.23 |
+| `VAR ref absolute` | 6.17 | 12.21 | 12.78 | 12.6 |
+| `VAR ref local` | 0.08 | 1.15 | 1.39 | 1.37 |
+| `VAR ref variable` | 0.70 | 1.34 | 1.56 | 1.57 |
+| `VAR set array element` | 0.08 | 0.18 | 0.19 | 0.19 |
+| `VAR set scalar` | 0.04 | 0.14 | 0.14 | 0.14 |
+| `WORDCOUNT wc1` | 30.74 | 61.7 | 70.66 | 69.5 |
+| `WORDCOUNT wc2` | 7.84 | 20.18 | 20.55 | 20.01 |
+| `WORDCOUNT wc3` | 8.66 | 18.86 | 18.87 | 18.32 |
+
+</details>
 
 ## Windows, x86-64
 

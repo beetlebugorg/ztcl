@@ -123,7 +123,7 @@ Each command can use 10,000,000 compute units.
     <div class="specs">
       <section class="spec-group"><h3>Speed</h3>
         <table class="spec"><tbody>
-          <tr><td class="val"><b>1.33×</b></td><td class="what">Speed against tclsh 9.1.0<small>tclbench on a Raspberry Pi 5, geometric mean. <a href="performance/">Performance</a></small></td></tr>
+          <tr><td class="val"><b>1.33×</b></td><td class="what">Speed against tclsh 9.1.0<small>tclbench on a Raspberry Pi 5, geometric mean. 1.56× on an Apple M1. <a href="performance/">Performance</a></small></td></tr>
           <tr><td class="val"><b>9 of 9</b><span class="meter"><i style="width:100%"></i></span></td><td class="what">Real tasks faster than tclsh 8.6.16<small>Up to 10.5 times, on CSV with the same script</small></td></tr>
           <tr><td class="val"><b>6 of 11</b><span class="meter"><i style="width:55%"></i></span></td><td class="what">Real tasks faster than Python 3.14<small>JSON 2.0 times, the HTTP server 4.0 times</small></td></tr>
           <tr><td class="val"><b>88.9 ms</b></td><td class="what">Recursive fib(30) with the JIT<small>160 ms with no JIT. <a href="jit/">The JIT</a></small></td></tr>
@@ -187,7 +187,7 @@ Each command can use 10,000,000 compute units.
     <div class="feat-row">
       <div class="feat-text">
         <h2>A JIT, and one static binary for your program.</h2>
-        <p>The JIT compiles bytecode to machine code on x86-64 and arm64. On tclbench, the benchmark suite of the Tcl core, ztcl is 1.33 times as fast as tclsh 9.1.0 on a Raspberry Pi 5, over the 474 benchmarks that give the same result.</p>
+        <p>The JIT compiles bytecode to machine code on x86-64 and arm64. On tclbench, the benchmark suite of the Tcl core, ztcl is 1.33 times as fast as tclsh 9.1.0 on a Raspberry Pi 5, over the 474 benchmarks that give the same result, and 1.56 times as fast on an Apple M1, over 479.</p>
         <p>Real tasks spend most of their time in built-in commands. The JIT cuts recursive fib(30) from 160 ms to 88.9 ms.</p>
         <p><code>ztcl build</code> puts the runtime and your scripts in one static binary for Linux, macOS, or Windows.</p>
         <p class="feat-links"><a href="performance/">Performance</a> · <a href="jit/">The JIT</a> · <a href="build/">Build a program</a> · <a href="https://github.com/tcltk/tclbench">tclbench</a></p>
