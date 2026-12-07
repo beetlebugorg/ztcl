@@ -102,7 +102,17 @@ const Api = struct {
 };
 
 var api: ?Api = null;
-var load_once = std.once(loadApi);
+var tried = false;
+
+/// Loads the library at the first call. `open` runs on the thread of the
+/// interpreter, so no lock guards it.
+fn load() ?Api {
+    if (!tried) {
+        tried = true;
+        loadApi();
+    }
+    return api;
+}
 
 fn loadApi() void {
     if (comptime !supported) return;
@@ -116,11 +126,6 @@ fn loadApi() void {
         @field(a, fname) = @ptrCast(@alignCast(p));
     }
     api = a;
-}
-
-fn load() ?Api {
-    load_once.call();
-    return api;
 }
 
 fn monotonicNs() u64 {
