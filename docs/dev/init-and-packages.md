@@ -404,6 +404,7 @@ The keys of each target:
 | `display-name` | ios, android | The name under the icon. Default `name`. |
 | `menu-bar-only` | macos | `1` for an app with no Dock icon. |
 | `console` | windows | `1` for a program with a console window. |
+| `background` | ios, android | `audio`: the sound of `ztcl::audio` goes on with the app in the background. It needs the capability `audio`. On iOS, `ztk bundle` writes `UIBackgroundModes` `audio` into `Info.plist`; App Review rejects that key for an app that plays no sound in the background. |
 
 The flags of `ztk bundle` and `ztcl build` stay. A flag on the command line has precedence over the key of the file. `ztk bundle` with no file argument reads `ztcl.project` in the current folder, as the native UI design says for `ztk.app`. Signing identities, keys, and profiles are never keys of the file. They stay flags and environment variables, so no secret goes into version control.
 

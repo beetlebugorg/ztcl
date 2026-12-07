@@ -45,6 +45,9 @@ pub const Target = struct {
     display_name: ?[]const u8 = null,
     menu_bar_only: ?bool = null,
     console: ?bool = null,
+    /// The work that goes on with the app in the background: `audio`,
+    /// with the capability `audio`. iOS gets `UIBackgroundModes`.
+    background: []const []const u8 = &.{},
 };
 
 pub const Project = struct {
@@ -105,14 +108,14 @@ fn kindsOf(k: Key) []const Kind {
 }
 
 /// The keys of a target and the platforms that take each one.
-const TargetKey = enum { files, allow, desktop, devices, orientations, usage, schemes, documents, permissions, @"version-code", @"display-name", @"menu-bar-only", console };
+const TargetKey = enum { files, allow, desktop, devices, orientations, usage, schemes, documents, permissions, @"version-code", @"display-name", @"menu-bar-only", console, background };
 
 fn platformsOf(k: TargetKey) []const Platform {
     return switch (k) {
         .files, .allow => &.{ .macos, .windows, .linux, .web, .ios, .android },
         .desktop => &.{.linux},
         .devices, .usage => &.{.ios},
-        .orientations, .schemes, .documents, .@"display-name" => &.{ .ios, .android },
+        .orientations, .schemes, .documents, .@"display-name", .background => &.{ .ios, .android },
         .permissions, .@"version-code" => &.{.android},
         .@"menu-bar-only" => &.{.macos},
         .console => &.{.windows},
@@ -187,6 +190,11 @@ const Reader = struct {
                 .@"display-name" => t.display_name = p.value,
                 .@"menu-bar-only" => t.menu_bar_only = try r.flag(p.key, p.value),
                 .console => t.console = try r.flag(p.key, p.value),
+                .background => {
+                    t.background = try r.list(p.key, p.value);
+                    for (t.background) |w| if (!std.mem.eql(u8, w, "audio"))
+                        return r.fail("bad background \"{s}\" of the target {s}: must be audio", .{ w, platform_name });
+                },
             }
         }
         return t;
@@ -497,4 +505,19 @@ test "project: read_only is a list of absolute folders" {
     try testing.expectEqualStrings("/sys", p.read_only[1]);
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nread_only proc", 5, "bad folder \"proc\" in read_only: must be an absolute path with no comma");
     try expectErr("format 1\nkind library\nread_only /proc", 3, "the key read_only is not for a project of the kind library");
+}
+
+test "project: the background of a target is audio, on iOS and Android" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const p = switch (try read(a, "format 1\nkind app\nname a\nmain m.tcl\nallow audio\ntargets {ios {background audio}}")) {
+        .ok => |p| p,
+        .err => |e| return std.debug.panic("{s}", .{e.message}),
+    };
+    try testing.expectEqualStrings("audio", p.targets[0].background[0]);
+    const bad = try read(a, "format 1\nkind app\nname a\nmain m.tcl\ntargets {ios {background fetch}}");
+    try testing.expectEqualStrings("bad background \"fetch\" of the target ios: must be audio", bad.err.message);
+    const mac = try read(a, "format 1\nkind app\nname a\nmain m.tcl\ntargets {macos {background audio}}");
+    try testing.expectEqualStrings("the key background is not for the target macos", mac.err.message);
 }
