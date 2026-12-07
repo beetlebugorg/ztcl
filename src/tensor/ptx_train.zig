@@ -1,0 +1,827 @@
+//! The PTX text of the training kernels of `ztcl::tensor` on the GPU
+//! (docs/dev/tensor-gpu.md, step 3).
+//!
+//! - `exp64`, `log64`, and `tanh64` are device functions in f64. `exp64`
+//!   reduces x by n ln 2 (n the nearest integer of x / ln 2, ln 2 in two
+//!   parts), sums the Taylor series of e^r to r^13 (|r| <= 0.347, so the
+//!   error is below 1e-17), and scales by 2^n in two steps. `log64`
+//!   splits x into m 2^e with m in [sqrt(1/2), sqrt(2)), and sums the
+//!   series of 2 atanh(f) with f = (m - 1) / (m + 1) to f^23. `tanh64`
+//!   is (e^2a - 1) / (e^2a + 1) with the sign of x, x itself below
+//!   1e-8, and 1 above 22. The f32 commands compute in f64 and round
+//!   once, so a result is within 1 ulp of the exact value, and within 2
+//!   ulp of the CPU, whose functions are within 1 ulp too.
+//! - `un_OP_DT`: exp, log, tanh, sigmoid, gelu; `gelugrad_DT` (the
+//!   derivative of gelu times g). The formulas are the formulas of the
+//!   CPU commands.
+//! - `red_KIND_DT`: one thread for each output, which adds its inputs in
+//!   the order of the CPU kernel: the reduced axes in row-major order.
+//!   `sumt` adds in the dtype (`sumto`), `sum` and `mean` in f64 (`sum`
+//!   and `mean`), and `max` and `min` keep the first of equal elements.
+//!   So the bits are the bits of the CPU.
+//! - `softmax_DT`, `logsoftmax_DT`, `layernorm_DT`: one block of 256
+//!   threads for each row, with the sums of the row in f64 in a fixed
+//!   tree. The steps round as the CPU steps, and only the order of the f64
+//!   sums differs.
+//! - `pick_DT`, `unpick_DT`, `onehot_DT`, `gather_DT`, `ungather_DT`:
+//!   index kernels. The host checks each index first. `ungather` adds
+//!   the rows of each output row in the order of the index, from a list
+//!   that the host sorts, so its bits are the bits of the CPU.
+//! - `adam_DT`, `sgd_DT`: the steps of `kernels.adam` and `kernels.sgd`
+//!   in f64 with `.rn` ops, rounded once: the bits of the CPU.
+//!
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const ptx = @import("ptx.zig");
+const Writer = std.Io.Writer;
+const DT = ptx.DT;
+
+fn hex(x: f64) [18]u8 {
+    var b: [18]u8 = undefined;
+    _ = std.fmt.bufPrint(&b, "0d{X:0>16}", .{@as(u64, @bitCast(x))}) catch unreachable;
+    return b;
+}
+
+pub fn write(o: *Writer) Writer.Error!void {
+    try ptx.header(o, "sm_52");
+    try mathFuncs(o);
+    inline for (.{ DT.f32, DT.f64 }) |dt| {
+        inline for (.{ "exp", "log", "tanh", "sigmoid", "gelu" }) |op| try unMath(o, dt, op);
+        try geluGrad(o, dt);
+        try rowKernel(o, dt, .softmax);
+        try rowKernel(o, dt, .logsoftmax);
+        try rowKernel(o, dt, .layernorm);
+        try rowKernel(o, dt, .sum);
+        try rowKernel(o, dt, .mean);
+        try adam(o, dt);
+        try sgd(o, dt);
+    }
+    inline for (.{ DT.f32, DT.f64, DT.i32 }) |dt| {
+        inline for (.{ Red.sumt, Red.sum, Red.mean, Red.max, Red.min, Red.copy }) |k| try reduce(o, dt, k);
+        try pick(o, dt);
+        try unpick(o, dt);
+        try onehot(o, dt);
+        try gather(o, dt);
+        try ungather(o, dt);
+    }
+}
+
+// ---- The functions in f64 ----
+
+fn mathFuncs(o: *Writer) Writer.Error!void {
+    // exp64
+    try o.print(
+        \\.func (.reg .f64 %ret) exp64(.reg .f64 %x)
+        \\{{
+        \\    .reg .f64 %d<12>;
+        \\    .reg .b64 %l<4>;
+        \\    .reg .b32 %r<6>;
+        \\    .reg .pred %p<4>;
+        \\    mul.rn.f64 %d1, %x, {s};
+        \\    cvt.rni.f64.f64 %d2, %d1;
+        \\    max.f64 %d2, %d2, 0dC091300000000000;
+        \\    min.f64 %d2, %d2, 0d4091300000000000;
+        \\    fma.rn.f64 %d3, %d2, 0dBFE62E42FEE00000, %x;
+        \\    fma.rn.f64 %d3, %d2, 0dBDEA39EF35793C76, %d3;
+        \\    mov.f64 %d4, {s};
+        \\
+    , .{ hex(1.0 / std.math.ln2), hex(1.0 / 6227020800.0) });
+    var f: f64 = 6227020800.0; // 13!
+    var k: u32 = 13;
+    while (k > 0) {
+        f /= @floatFromInt(k);
+        k -= 1;
+        try o.print("    fma.rn.f64 %d4, %d4, %d3, {s};\n", .{hex(1.0 / f)});
+    }
+    try o.writeAll(
+        \\    cvt.rzi.s32.f64 %r1, %d2;
+        \\    shr.s32 %r2, %r1, 1;
+        \\    sub.s32 %r3, %r1, %r2;
+        \\    add.s32 %r2, %r2, 1023;
+        \\    add.s32 %r3, %r3, 1023;
+        \\    cvt.s64.s32 %l1, %r2;
+        \\    shl.b64 %l1, %l1, 52;
+        \\    mov.b64 %d5, %l1;
+        \\    cvt.s64.s32 %l2, %r3;
+        \\    shl.b64 %l2, %l2, 52;
+        \\    mov.b64 %d6, %l2;
+        \\    mul.rn.f64 %d4, %d4, %d5;
+        \\    mul.rn.f64 %d4, %d4, %d6;
+        \\    setp.gt.f64 %p1, %x, 0d40862E42FEFA39EF;
+        \\    selp.f64 %d4, 0d7FF0000000000000, %d4, %p1;
+        \\    setp.lt.f64 %p2, %x, 0dC0874910D52D3052;
+        \\    selp.f64 %d4, 0d0000000000000000, %d4, %p2;
+        \\    testp.notanumber.f64 %p3, %x;
+        \\    selp.f64 %ret, %x, %d4, %p3;
+        \\    ret;
+        \\}
+        \\
+        \\
+    );
+    // log64
+    try o.writeAll(
+        \\.func (.reg .f64 %ret) log64(.reg .f64 %x)
+        \\{
+        \\    .reg .f64 %d<16>;
+        \\    .reg .b64 %l<6>;
+        \\    .reg .b32 %r<6>;
+        \\    .reg .pred %p<6>;
+        \\    setp.lt.f64 %p1, %x, 0d0010000000000000;
+        \\    mul.rn.f64 %d1, %x, 0d4350000000000000;
+        \\    selp.f64 %d1, %d1, %x, %p1;
+        \\    selp.s32 %r1, -1077, -1023, %p1;
+        \\    mov.b64 %l1, %d1;
+        \\    shr.u64 %l2, %l1, 52;
+        \\    cvt.u32.u64 %r2, %l2;
+        \\    and.b32 %r2, %r2, 2047;
+        \\    add.s32 %r1, %r1, %r2;
+        \\    and.b64 %l3, %l1, 0x000FFFFFFFFFFFFF;
+        \\    or.b64 %l3, %l3, 0x3FF0000000000000;
+        \\    mov.b64 %d2, %l3;
+        \\    setp.gt.f64 %p2, %d2, 0d3FF6A09E667F3BCD;
+        \\    mul.rn.f64 %d3, %d2, 0d3FE0000000000000;
+        \\    selp.f64 %d2, %d3, %d2, %p2;
+        \\    selp.s32 %r3, 1, 0, %p2;
+        \\    add.s32 %r1, %r1, %r3;
+        \\    sub.rn.f64 %d4, %d2, 0d3FF0000000000000;
+        \\    add.rn.f64 %d5, %d2, 0d3FF0000000000000;
+        \\    div.rn.f64 %d6, %d4, %d5;
+        \\    mul.rn.f64 %d7, %d6, %d6;
+        \\
+    );
+    // poly = sum s^k / (2k + 1), k = 0..11, by Horner from k = 11.
+    try o.print("    mov.f64 %d8, {s};\n", .{hex(1.0 / 23.0)});
+    var j: i32 = 10;
+    while (j >= 0) : (j -= 1) {
+        try o.print("    fma.rn.f64 %d8, %d8, %d7, {s};\n", .{hex(1.0 / @as(f64, @floatFromInt(2 * j + 1)))});
+    }
+    try o.writeAll(
+        \\    add.rn.f64 %d9, %d6, %d6;
+        \\    mul.rn.f64 %d9, %d9, %d8;
+        \\    cvt.rn.f64.s32 %d10, %r1;
+        \\    fma.rn.f64 %d9, %d10, 0d3DEA39EF35793C76, %d9;
+        \\    fma.rn.f64 %d9, %d10, 0d3FE62E42FEE00000, %d9;
+        \\    setp.eq.f64 %p3, %x, 0d0000000000000000;
+        \\    selp.f64 %d9, 0dFFF0000000000000, %d9, %p3;
+        \\    setp.eq.f64 %p4, %x, 0d7FF0000000000000;
+        \\    selp.f64 %d9, %x, %d9, %p4;
+        \\    setp.lt.f64 %p5, %x, 0d0000000000000000;
+        \\    selp.f64 %d9, 0d7FF8000000000000, %d9, %p5;
+        \\    testp.notanumber.f64 %p5, %x;
+        \\    selp.f64 %ret, %x, %d9, %p5;
+        \\    ret;
+        \\}
+        \\
+        \\.func (.reg .f64 %ret) tanh64(.reg .f64 %x)
+        \\{
+        \\    .reg .f64 %d<12>;
+        \\    .reg .pred %p<4>;
+        \\    abs.f64 %d1, %x;
+        \\    add.rn.f64 %d2, %d1, %d1;
+        \\    call (%d3), exp64, (%d2);
+        \\    sub.rn.f64 %d4, %d3, 0d3FF0000000000000;
+        \\    add.rn.f64 %d5, %d3, 0d3FF0000000000000;
+        \\    div.rn.f64 %d6, %d4, %d5;
+        \\
+    );
+    // Below 0.17, e^2a - 1 = t (1 + t/2! + ... + t^12/13!) with t = 2a,
+    // and tanh = (e^2a - 1) / (e^2a - 1 + 2), with no cancellation.
+    var f2: f64 = 6227020800.0; // 13!
+    try o.print("    mov.f64 %d8, {s};\n", .{hex(1.0 / f2)});
+    var k2: u32 = 13;
+    while (k2 > 1) {
+        f2 /= @floatFromInt(k2);
+        k2 -= 1;
+        try o.print("    fma.rn.f64 %d8, %d8, %d2, {s};\n", .{hex(1.0 / f2)});
+    }
+    try o.writeAll(
+        \\    mul.rn.f64 %d8, %d8, %d2;
+        \\    add.rn.f64 %d9, %d8, 0d4000000000000000;
+        \\    div.rn.f64 %d9, %d8, %d9;
+        \\    setp.lt.f64 %p1, %d1, 0d3FC5C28F5C28F5C3;
+        \\    selp.f64 %d6, %d9, %d6, %p1;
+        \\    setp.gt.f64 %p1, %d1, 0d4036000000000000;
+        \\    selp.f64 %d6, 0d3FF0000000000000, %d6, %p1;
+        \\    setp.lt.f64 %p2, %x, 0d0000000000000000;
+        \\    neg.f64 %d7, %d6;
+        \\    selp.f64 %d6, %d7, %d6, %p2;
+        \\    setp.lt.f64 %p3, %d1, 0d3E45798EE2308C3A;
+        \\    selp.f64 %ret, %x, %d6, %p3;
+        \\    ret;
+        \\}
+        \\
+        \\
+    );
+}
+
+/// %dD = the value of %xS as f64.
+fn toD(o: *Writer, dt: DT, d: []const u8, s: []const u8) Writer.Error!void {
+    if (dt == .f32) try o.print("    cvt.f64.f32 {s}, {s};\n", .{ d, s }) else try o.print("    mov.f64 {s}, {s};\n", .{ d, s });
+}
+
+/// %xD = %dS rounded to the dtype, with the plain NaN.
+fn fromD(o: *Writer, dt: DT, d: []const u8, s: []const u8) Writer.Error!void {
+    if (dt == .f32) try o.print("    cvt.rn.f32.f64 {s}, {s};\n", .{ d, s }) else try o.print("    mov.f64 {s}, {s};\n", .{ d, s });
+    try ptx.plainNan(o, dt, d);
+}
+
+fn regs(o: *Writer, dt: DT) Writer.Error!void {
+    try o.print(
+        \\    .reg .pred %p<16>;
+        \\    .reg .pred %pn;
+        \\    .reg .b32 %r<64>;
+        \\    .reg .b64 %rd<32>;
+        \\    .reg .f64 %d<32>;
+        \\    .reg .{s} %x<16>;
+        \\
+    , .{ptx.ty(dt)});
+}
+
+/// %rd(n) = %rd(base) + %r(idx) * size.
+fn at(o: *Writer, dst: u32, base: u32, idx: []const u8, esize: u32) Writer.Error!void {
+    try o.print("    mul.wide.u32 %rd{d}, {s}, {d};\n    add.u64 %rd{d}, %rd{d}, %rd{d};\n", .{ dst, idx, esize, dst, dst, base });
+}
+
+fn unMath(o: *Writer, dt: DT, comptime op: []const u8) Writer.Error!void {
+    const m = ptx.mem(dt);
+    const es = ptx.size(dt);
+    try o.print(".visible .entry un_{s}_{s}(.param .u64 pa, .param .u64 po, .param .u32 pn)\n{{\n", .{ op, @tagName(dt) });
+    try regs(o, dt);
+    try o.writeAll("    ld.param.u64 %rd1, [pa];\n    ld.param.u64 %rd3, [po];\n    ld.param.u32 %r3, [pn];\n");
+    try ptx.loopHead(o);
+    try at(o, 5, 1, "%r1", es);
+    try o.print("    ld.global.{s} %x1, [%rd5];\n", .{m});
+    try toD(o, dt, "%d1", "%x1");
+    if (std.mem.eql(u8, op, "exp")) {
+        try o.writeAll("    call (%d2), exp64, (%d1);\n");
+    } else if (std.mem.eql(u8, op, "log")) {
+        try o.writeAll("    call (%d2), log64, (%d1);\n");
+    } else if (std.mem.eql(u8, op, "tanh")) {
+        try o.writeAll("    call (%d2), tanh64, (%d1);\n");
+    } else if (std.mem.eql(u8, op, "sigmoid")) {
+        try o.writeAll("    neg.f64 %d3, %d1;\n    call (%d4), exp64, (%d3);\n    add.rn.f64 %d4, %d4, 0d3FF0000000000000;\n    rcp.rn.f64 %d2, %d4;\n");
+    } else {
+        // gelu: 0.5 * x * (1.0 + tanh(0.7978845608028654 * (x + 0.044715 * x * x * x)))
+        try geluCore(o);
+        try o.writeAll("    add.rn.f64 %d7, %d6, 0d3FF0000000000000;\n    mul.rn.f64 %d8, %d1, 0d3FE0000000000000;\n    mul.rn.f64 %d2, %d8, %d7;\n");
+    }
+    try fromD(o, dt, "%x2", "%d2");
+    try at(o, 6, 3, "%r1", es);
+    try o.print("    st.global.{s} [%rd6], %x2;\n", .{m});
+    try ptx.loopTail(o);
+}
+
+/// %d6 = tanh(0.7978845608028654 * (x + 0.044715 * x * x * x)) for x in %d1.
+fn geluCore(o: *Writer) Writer.Error!void {
+    try o.print(
+        \\    mul.rn.f64 %d3, %d1, {s};
+        \\    mul.rn.f64 %d3, %d3, %d1;
+        \\    mul.rn.f64 %d3, %d3, %d1;
+        \\    add.rn.f64 %d4, %d1, %d3;
+        \\    mul.rn.f64 %d5, %d4, {s};
+        \\    call (%d6), tanh64, (%d5);
+        \\
+    , .{ hex(0.044715), hex(0.7978845608028654) });
+}
+
+/// g * (0.5 * (1 + th) + 0.5 * x * (1 - th ** 2) * 0.7978845608028654 * (1 + 0.134145 * x * x)).
+fn geluGrad(o: *Writer, dt: DT) Writer.Error!void {
+    const m = ptx.mem(dt);
+    const es = ptx.size(dt);
+    try o.print(".visible .entry gelugrad_{s}(.param .u64 pg, .param .u64 pa, .param .u64 po, .param .u32 pn)\n{{\n", .{@tagName(dt)});
+    try regs(o, dt);
+    try o.writeAll("    ld.param.u64 %rd2, [pg];\n    ld.param.u64 %rd1, [pa];\n    ld.param.u64 %rd3, [po];\n    ld.param.u32 %r3, [pn];\n");
+    try ptx.loopHead(o);
+    try at(o, 5, 1, "%r1", es);
+    try o.print("    ld.global.{s} %x1, [%rd5];\n", .{m});
+    try at(o, 7, 2, "%r1", es);
+    try o.print("    ld.global.{s} %x3, [%rd7];\n", .{m});
+    try toD(o, dt, "%d1", "%x1");
+    try toD(o, dt, "%d20", "%x3");
+    try geluCore(o);
+    try o.print(
+        \\    add.rn.f64 %d7, %d6, 0d3FF0000000000000;
+        \\    mul.rn.f64 %d7, %d7, 0d3FE0000000000000;
+        \\    mul.rn.f64 %d8, %d1, 0d3FE0000000000000;
+        \\    mul.rn.f64 %d9, %d6, %d6;
+        \\    sub.rn.f64 %d9, 0d3FF0000000000000, %d9;
+        \\    mul.rn.f64 %d8, %d8, %d9;
+        \\    mul.rn.f64 %d8, %d8, {s};
+        \\    mul.rn.f64 %d10, %d1, {s};
+        \\    mul.rn.f64 %d10, %d10, %d1;
+        \\    add.rn.f64 %d10, %d10, 0d3FF0000000000000;
+        \\    mul.rn.f64 %d8, %d8, %d10;
+        \\    add.rn.f64 %d7, %d7, %d8;
+        \\    mul.rn.f64 %d2, %d20, %d7;
+        \\
+    , .{ hex(0.7978845608028654), hex(0.134145) });
+    try fromD(o, dt, "%x2", "%d2");
+    try at(o, 6, 3, "%r1", es);
+    try o.print("    st.global.{s} [%rd6], %x2;\n", .{m});
+    try ptx.loopTail(o);
+}
+
+/// `copy` reads the one input of each output (a count of 1): a strided
+/// copy for `expand`, `transpose`, and the boxes of `slice`.
+pub const Red = enum { sumt, sum, mean, max, min, copy };
+
+/// The shape parameters of `red`: the kept axes (the output, row-major)
+/// and the reduced axes, each with its size and its input stride.
+pub const RedParams = extern struct {
+    kd: [8]u32 = @splat(1),
+    ks: [8]u32 = @splat(0),
+    rd: [8]u32 = @splat(1),
+    rs: [8]u32 = @splat(0),
+};
+
+fn reduce(o: *Writer, dt: DT, k: Red) Writer.Error!void {
+    const t = ptx.ty(dt);
+    const m = ptx.mem(dt);
+    const es = ptx.size(dt);
+    const int = dt == .i32;
+    try o.print(
+        \\.visible .entry red_{s}_{s}(.param .u64 pa, .param .u64 po, .param .u32 pn, .param .u32 pnk, .param .u32 pnr, .param .u32 pcount,
+        \\    .param .align 4 .b8 pp[128])
+        \\{{
+        \\
+    , .{ @tagName(k), @tagName(dt) });
+    try regs(o, dt);
+    try o.writeAll(
+        \\    ld.param.u64 %rd1, [pa];
+        \\    ld.param.u64 %rd3, [po];
+        \\    ld.param.u32 %r3, [pn];
+        \\    ld.param.u32 %r8, [pnk];
+        \\    ld.param.u32 %r9, [pnr];
+        \\    ld.param.u32 %r10, [pcount];
+        \\
+    );
+    try ptx.loopHead(o);
+    // %r11 = the input offset of the output %r1.
+    try o.writeAll("    mov.u32 %r12, %r1;\n    mov.u32 %r11, 0;\n");
+    var d: u32 = 8;
+    while (d > 0) {
+        d -= 1;
+        try o.print(
+            \\    setp.gt.u32 %p3, %r8, {d};
+            \\    @%p3 ld.param.u32 %r13, [pp+{d}];
+            \\    @%p3 ld.param.u32 %r14, [pp+{d}];
+            \\    @%p3 rem.u32 %r16, %r12, %r13;
+            \\    @%p3 div.u32 %r12, %r12, %r13;
+            \\    @%p3 mad.lo.u32 %r11, %r16, %r14, %r11;
+            \\
+        , .{ d, d * 4, 32 + d * 4 });
+    }
+    // The accumulator: %d1 (f64), or %x1 (the dtype).
+    const acc_d = !int and (k == .sum or k == .mean);
+    if (acc_d) try o.writeAll("    mov.f64 %d1, 0d0000000000000000;\n") else try o.print("    mov.{s} %x1, {s};\n", .{ t, ptx.imm(dt, 0) });
+    try o.writeAll("    mov.u32 %r20, 0;\nRLOOP:\n    setp.ge.u32 %p4, %r20, %r10;\n    @%p4 bra RDONE;\n    mov.u32 %r12, %r20;\n    mov.u32 %r21, %r11;\n");
+    d = 8;
+    while (d > 0) {
+        d -= 1;
+        try o.print(
+            \\    setp.gt.u32 %p3, %r9, {d};
+            \\    @%p3 ld.param.u32 %r13, [pp+{d}];
+            \\    @%p3 ld.param.u32 %r14, [pp+{d}];
+            \\    @%p3 rem.u32 %r16, %r12, %r13;
+            \\    @%p3 div.u32 %r12, %r12, %r13;
+            \\    @%p3 mad.lo.u32 %r21, %r16, %r14, %r21;
+            \\
+        , .{ d, 64 + d * 4, 96 + d * 4 });
+    }
+    try at(o, 5, 1, "%r21", es);
+    try o.print("    ld.global.{s} %x2, [%rd5];\n", .{m});
+    switch (k) {
+        .sumt => try o.print("    add{s}.{s} %x1, %x1, %x2;\n", .{ if (int) "" else ".rn", t }),
+        .sum, .mean => if (int) try o.writeAll("    add.s32 %x1, %x1, %x2;\n") else {
+            try toD(o, dt, "%d2", "%x2");
+            try o.writeAll("    add.rn.f64 %d1, %d1, %d2;\n");
+        },
+        .copy => try o.print("    mov.{s} %x1, %x2;\n", .{t}),
+        .max, .min => try o.print(
+            \\    setp.eq.u32 %p5, %r20, 0;
+            \\    setp.{s}.{s} %p6, %x2, %x1;
+            \\    or.pred %p6, %p6, %p5;
+            \\    selp.{s} %x1, %x2, %x1, %p6;
+            \\
+        , .{ if (k == .max) "gt" else "lt", t, t }),
+    }
+    try o.writeAll("    add.u32 %r20, %r20, 1;\n    bra.uni RLOOP;\nRDONE:\n");
+    if (k == .mean) {
+        if (int) {
+            try o.writeAll(
+                \\    setp.eq.u32 %p7, %r10, 0;
+                \\    @!%p7 cvt.s64.s32 %rd10, %x1;
+                \\    @!%p7 cvt.u64.u32 %rd11, %r10;
+                \\    @!%p7 div.s64 %rd10, %rd10, %rd11;
+                \\    @!%p7 cvt.s32.s64 %x1, %rd10;
+                \\
+            );
+        } else try o.writeAll("    setp.eq.u32 %p7, %r10, 0;\n    cvt.rn.f64.u32 %d3, %r10;\n    @!%p7 div.rn.f64 %d1, %d1, %d3;\n");
+    }
+    if (acc_d) try fromD(o, dt, "%x1", "%d1") else if (k != .copy) try ptx.plainNan(o, dt, "%x1");
+    try at(o, 6, 3, "%r1", es);
+    try o.print("    st.global.{s} [%rd6], %x1;\n", .{m});
+    try ptx.loopTail(o);
+}
+
+const Row = enum { softmax, logsoftmax, layernorm, sum, mean };
+
+/// A tree sum of %d(v) over the 256 threads of the block in `sd`. The
+/// result is in %d(v) of each thread.
+fn blockSum(o: *Writer, v: u32) Writer.Error!void {
+    try o.print("    shl.b32 %r30, %r8, 3;\n    add.u32 %r31, %r30, %r40;\n    st.shared.f64 [%r31], %d{d};\n    bar.sync 0;\n", .{v});
+    var s: u32 = 128;
+    while (s > 0) : (s /= 2) {
+        try o.print(
+            \\    setp.lt.u32 %p10, %r8, {d};
+            \\    @%p10 ld.shared.f64 %d30, [%r31];
+            \\    @%p10 ld.shared.f64 %d31, [%r31+{d}];
+            \\    @%p10 add.rn.f64 %d30, %d30, %d31;
+            \\    @%p10 st.shared.f64 [%r31], %d30;
+            \\    bar.sync 0;
+            \\
+        , .{ s, s * 8 });
+    }
+    try o.print("    ld.shared.f64 %d{d}, [%r40];\n    bar.sync 0;\n", .{v});
+}
+
+/// softmax, logsoftmax, and layernorm: block %ctaid.x has row r. The
+/// threads stride the row by 256.
+fn rowKernel(o: *Writer, dt: DT, comptime k: Row) Writer.Error!void {
+    const t = ptx.ty(dt);
+    const m = ptx.mem(dt);
+    const es = ptx.size(dt);
+    if (k == .layernorm) {
+        try o.print(".visible .entry layernorm_{s}(.param .u64 pa, .param .u64 pw, .param .u64 pb, .param .u64 po, .param .u32 pcols, .param .f64 peps)\n{{\n", .{@tagName(dt)});
+    } else if (k == .sum or k == .mean) {
+        try o.print(".visible .entry row{s}_{s}(.param .u64 pa, .param .u64 po, .param .u32 pcols)\n{{\n", .{ @tagName(k), @tagName(dt) });
+    } else {
+        try o.print(".visible .entry {s}_{s}(.param .u64 pa, .param .u64 po, .param .u32 pcols)\n{{\n", .{ @tagName(k), @tagName(dt) });
+    }
+    try regs(o, dt);
+    try o.writeAll(
+        \\    .shared .align 8 .b8 sd[2048];
+        \\    ld.param.u64 %rd1, [pa];
+        \\    ld.param.u64 %rd3, [po];
+        \\    ld.param.u32 %r3, [pcols];
+        \\    mov.u32 %r8, %tid.x;
+        \\    mov.u32 %r40, sd;
+        \\    mov.u32 %r9, %ctaid.x;
+        \\    mul.wide.u32 %rd10, %r9, %r3;
+        \\
+    );
+    try o.print("    shl.b64 %rd10, %rd10, {d};\n    add.u64 %rd1, %rd1, %rd10;\n", .{std.math.log2_int(u32, es)});
+    if (k == .sum or k == .mean) {
+        try o.print("    mul.wide.u32 %rd11, %r9, {d};\n    add.u64 %rd3, %rd3, %rd11;\n", .{es});
+    } else try o.writeAll("    add.u64 %rd3, %rd3, %rd10;\n");
+    // A loop over the columns of this thread: label L, body, with %r1 the column.
+    const Loop = struct {
+        fn head(out: *Writer, comptime name: []const u8) Writer.Error!void {
+            try out.writeAll("    mov.u32 %r1, %r8;\n" ++ name ++ ":\n    setp.ge.u32 %p1, %r1, %r3;\n    @%p1 bra " ++ name ++ "_END;\n");
+        }
+        fn tail(out: *Writer, comptime name: []const u8) Writer.Error!void {
+            try out.writeAll("    add.u32 %r1, %r1, 256;\n    bra.uni " ++ name ++ ";\n" ++ name ++ "_END:\n");
+        }
+    };
+    if (k == .sum or k == .mean) {
+        try o.writeAll("    mov.f64 %d1, 0d0000000000000000;\n");
+        try Loop.head(o, "LA");
+        try at(o, 5, 1, "%r1", es);
+        try o.print("    ld.global.{s} %x1, [%rd5];\n", .{m});
+        try toD(o, dt, "%d2", "%x1");
+        try o.writeAll("    add.rn.f64 %d1, %d1, %d2;\n");
+        try Loop.tail(o, "LA");
+        try blockSum(o, 1);
+        if (k == .mean) try o.writeAll("    cvt.rn.f64.u32 %d21, %r3;\n    div.rn.f64 %d1, %d1, %d21;\n");
+        try fromD(o, dt, "%x1", "%d1");
+        try o.print("    setp.eq.u32 %p2, %r8, 0;\n    @%p2 st.global.{s} [%rd3], %x1;\n    ret;\n}}\n\n", .{m});
+        return;
+    }
+    if (k == .layernorm) {
+        try o.writeAll("    ld.param.u64 %rd2, [pw];\n    ld.param.u64 %rd4, [pb];\n    ld.param.f64 %d20, [peps];\n    cvt.rn.f64.u32 %d21, %r3;\n");
+        // mu = T(sum x / d)
+        try o.writeAll("    mov.f64 %d1, 0d0000000000000000;\n");
+        try Loop.head(o, "LA");
+        try at(o, 5, 1, "%r1", es);
+        try o.print("    ld.global.{s} %x1, [%rd5];\n", .{m});
+        try toD(o, dt, "%d2", "%x1");
+        try o.writeAll("    add.rn.f64 %d1, %d1, %d2;\n");
+        try Loop.tail(o, "LA");
+        try blockSum(o, 1);
+        try o.writeAll("    div.rn.f64 %d1, %d1, %d21;\n");
+        try fromD(o, dt, "%x5", "%d1");
+        // c = x - mu (stored), q = sum T(c * c) in f64
+        try o.writeAll("    mov.f64 %d3, 0d0000000000000000;\n");
+        try Loop.head(o, "LB");
+        try at(o, 5, 1, "%r1", es);
+        try o.print("    ld.global.{s} %x1, [%rd5];\n    sub.rn.{s} %x2, %x1, %x5;\n", .{ m, t });
+        try at(o, 6, 3, "%r1", es);
+        try o.print("    st.global.{s} [%rd6], %x2;\n    mul.rn.{s} %x3, %x2, %x2;\n", .{ m, t });
+        try toD(o, dt, "%d2", "%x3");
+        try o.writeAll("    add.rn.f64 %d3, %d3, %d2;\n");
+        try Loop.tail(o, "LB");
+        try blockSum(o, 3);
+        // v = T(q / d), f = T(1 / sqrt(v + eps))
+        try o.writeAll("    div.rn.f64 %d3, %d3, %d21;\n");
+        try fromD(o, dt, "%x6", "%d3");
+        try toD(o, dt, "%d4", "%x6");
+        try o.writeAll("    add.rn.f64 %d4, %d4, %d20;\n    sqrt.rn.f64 %d4, %d4;\n    rcp.rn.f64 %d4, %d4;\n");
+        try fromD(o, dt, "%x7", "%d4");
+        try Loop.head(o, "LC");
+        try at(o, 6, 3, "%r1", es);
+        try at(o, 7, 2, "%r1", es);
+        try at(o, 8, 4, "%r1", es);
+        try o.print(
+            \\    ld.global.{s} %x2, [%rd6];
+            \\    ld.global.{s} %x3, [%rd7];
+            \\    ld.global.{s} %x4, [%rd8];
+            \\    mul.rn.{s} %x2, %x2, %x7;
+            \\    mul.rn.{s} %x2, %x2, %x3;
+            \\    add.rn.{s} %x2, %x2, %x4;
+            \\
+        , .{ m, m, m, t, t, t });
+        try ptx.plainNan(o, dt, "%x2");
+        try o.print("    st.global.{s} [%rd6], %x2;\n", .{m});
+        try Loop.tail(o, "LC");
+        try o.writeAll("    ret;\n}\n\n");
+        return;
+    }
+    // The max of the row: each thread from its first column, then a tree.
+    try o.writeAll("    mov.f64 %d1, 0dFFF0000000000000;\n");
+    try Loop.head(o, "LA");
+    try at(o, 5, 1, "%r1", es);
+    try o.print("    ld.global.{s} %x1, [%rd5];\n", .{m});
+    try toD(o, dt, "%d2", "%x1");
+    try o.writeAll("    setp.gt.f64 %p2, %d2, %d1;\n    selp.f64 %d1, %d2, %d1, %p2;\n");
+    try Loop.tail(o, "LA");
+    try o.writeAll("    shl.b32 %r30, %r8, 3;\n    add.u32 %r31, %r30, %r40;\n    st.shared.f64 [%r31], %d1;\n    bar.sync 0;\n");
+    var s: u32 = 128;
+    while (s > 0) : (s /= 2) {
+        try o.print(
+            \\    setp.lt.u32 %p10, %r8, {d};
+            \\    @%p10 ld.shared.f64 %d30, [%r31];
+            \\    @%p10 ld.shared.f64 %d31, [%r31+{d}];
+            \\    @%p10 max.f64 %d30, %d30, %d31;
+            \\    @%p10 st.shared.f64 [%r31], %d30;
+            \\    bar.sync 0;
+            \\
+        , .{ s, s * 8 });
+    }
+    try o.writeAll("    ld.shared.f64 %d1, [%r40];\n    bar.sync 0;\n");
+    try fromD(o, dt, "%x5", "%d1");
+    // e = T(exp(T(x - m))) to the output, s = sum e in f64.
+    try o.writeAll("    mov.f64 %d3, 0d0000000000000000;\n");
+    try Loop.head(o, "LB");
+    try at(o, 5, 1, "%r1", es);
+    try o.print("    ld.global.{s} %x1, [%rd5];\n    sub.rn.{s} %x2, %x1, %x5;\n", .{ m, t });
+    try toD(o, dt, "%d2", "%x2");
+    try o.writeAll("    call (%d4), exp64, (%d2);\n");
+    try fromD(o, dt, "%x3", "%d4");
+    try toD(o, dt, "%d4", "%x3");
+    try o.writeAll("    add.rn.f64 %d3, %d3, %d4;\n");
+    if (k == .softmax) {
+        try at(o, 6, 3, "%r1", es);
+        try o.print("    st.global.{s} [%rd6], %x3;\n", .{m});
+    }
+    try Loop.tail(o, "LB");
+    try blockSum(o, 3);
+    try fromD(o, dt, "%x6", "%d3");
+    if (k == .logsoftmax) {
+        try toD(o, dt, "%d5", "%x6");
+        try o.writeAll("    call (%d6), log64, (%d5);\n");
+        try fromD(o, dt, "%x7", "%d6");
+    }
+    try Loop.head(o, "LC");
+    try at(o, 6, 3, "%r1", es);
+    if (k == .softmax) {
+        try o.print("    ld.global.{s} %x2, [%rd6];\n    div.rn.{s} %x2, %x2, %x6;\n", .{ m, t });
+    } else {
+        try at(o, 5, 1, "%r1", es);
+        try o.print("    ld.global.{s} %x1, [%rd5];\n    sub.rn.{s} %x2, %x1, %x5;\n    sub.rn.{s} %x2, %x2, %x7;\n", .{ m, t, t });
+    }
+    try ptx.plainNan(o, dt, "%x2");
+    try o.print("    st.global.{s} [%rd6], %x2;\n", .{m});
+    try Loop.tail(o, "LC");
+    try o.writeAll("    ret;\n}\n\n");
+}
+
+/// pick: o[r] = a[r * cols + idx[r]].
+fn pick(o: *Writer, dt: DT) Writer.Error!void {
+    const m = ptx.mem(dt);
+    const es = ptx.size(dt);
+    try o.print(".visible .entry pick_{s}(.param .u64 pa, .param .u64 pi, .param .u64 po, .param .u32 pn, .param .u32 pcols)\n{{\n", .{@tagName(dt)});
+    try regs(o, dt);
+    try o.writeAll("    ld.param.u64 %rd1, [pa];\n    ld.param.u64 %rd2, [pi];\n    ld.param.u64 %rd3, [po];\n    ld.param.u32 %r3, [pn];\n    ld.param.u32 %r9, [pcols];\n");
+    try ptx.loopHead(o);
+    try at(o, 5, 2, "%r1", 4);
+    try o.writeAll("    ld.global.u32 %r10, [%rd5];\n    mad.lo.u32 %r11, %r1, %r9, %r10;\n");
+    try at(o, 6, 1, "%r11", es);
+    try o.print("    ld.global.{s} %x1, [%rd6];\n", .{m});
+    try at(o, 7, 3, "%r1", es);
+    try o.print("    st.global.{s} [%rd7], %x1;\n", .{m});
+    try ptx.loopTail(o);
+}
+
+/// unpick on a zero output: o[r * cols + idx[r]] = g[r].
+fn unpick(o: *Writer, dt: DT) Writer.Error!void {
+    const m = ptx.mem(dt);
+    const es = ptx.size(dt);
+    try o.print(".visible .entry unpick_{s}(.param .u64 pa, .param .u64 pi, .param .u64 po, .param .u32 pn, .param .u32 pcols)\n{{\n", .{@tagName(dt)});
+    try regs(o, dt);
+    try o.writeAll("    ld.param.u64 %rd1, [pa];\n    ld.param.u64 %rd2, [pi];\n    ld.param.u64 %rd3, [po];\n    ld.param.u32 %r3, [pn];\n    ld.param.u32 %r9, [pcols];\n");
+    try ptx.loopHead(o);
+    try at(o, 5, 2, "%r1", 4);
+    try o.writeAll("    ld.global.u32 %r10, [%rd5];\n    mad.lo.u32 %r11, %r1, %r9, %r10;\n");
+    try at(o, 6, 1, "%r1", es);
+    try o.print("    ld.global.{s} %x1, [%rd6];\n", .{m});
+    try at(o, 7, 3, "%r11", es);
+    try o.print("    st.global.{s} [%rd7], %x1;\n", .{m});
+    try ptx.loopTail(o);
+}
+
+/// onehot on a zero output: o[r * classes + idx[r]] = 1.
+fn onehot(o: *Writer, dt: DT) Writer.Error!void {
+    const m = ptx.mem(dt);
+    const es = ptx.size(dt);
+    try o.print(".visible .entry onehot_{s}(.param .u64 pi, .param .u64 po, .param .u32 pn, .param .u32 pcols)\n{{\n", .{@tagName(dt)});
+    try regs(o, dt);
+    try o.writeAll("    ld.param.u64 %rd2, [pi];\n    ld.param.u64 %rd3, [po];\n    ld.param.u32 %r3, [pn];\n    ld.param.u32 %r9, [pcols];\n");
+    try ptx.loopHead(o);
+    try at(o, 5, 2, "%r1", 4);
+    try o.writeAll("    ld.global.u32 %r10, [%rd5];\n    mad.lo.u32 %r11, %r1, %r9, %r10;\n");
+    try at(o, 7, 3, "%r11", es);
+    try o.print("    mov.{s} %x1, {s};\n    st.global.{s} [%rd7], %x1;\n", .{ ptx.ty(dt), ptx.imm(dt, 1), m });
+    try ptx.loopTail(o);
+}
+
+/// gather: o[e] = a[idx[e / cols] * cols + e % cols].
+fn gather(o: *Writer, dt: DT) Writer.Error!void {
+    const m = ptx.mem(dt);
+    const es = ptx.size(dt);
+    try o.print(".visible .entry gather_{s}(.param .u64 pa, .param .u64 pi, .param .u64 po, .param .u32 pn, .param .u32 pcols)\n{{\n", .{@tagName(dt)});
+    try regs(o, dt);
+    try o.writeAll("    ld.param.u64 %rd1, [pa];\n    ld.param.u64 %rd2, [pi];\n    ld.param.u64 %rd3, [po];\n    ld.param.u32 %r3, [pn];\n    ld.param.u32 %r9, [pcols];\n");
+    try ptx.loopHead(o);
+    try o.writeAll("    div.u32 %r12, %r1, %r9;\n    rem.u32 %r13, %r1, %r9;\n");
+    try at(o, 5, 2, "%r12", 4);
+    try o.writeAll("    ld.global.u32 %r10, [%rd5];\n    mul.wide.u32 %rd8, %r10, %r9;\n    cvt.u64.u32 %rd9, %r13;\n    add.u64 %rd8, %rd8, %rd9;\n");
+    try o.print("    shl.b64 %rd8, %rd8, {d};\n    add.u64 %rd8, %rd8, %rd1;\n    ld.global.{s} %x1, [%rd8];\n", .{ std.math.log2_int(u32, es), m });
+    try at(o, 7, 3, "%r1", es);
+    try o.print("    st.global.{s} [%rd7], %x1;\n", .{m});
+    try ptx.loopTail(o);
+}
+
+/// ungather: o[r, c] = the sum in the dtype, from 0, of g[list[k], c]
+/// for k in start[r] .. start[r + 1].
+fn ungather(o: *Writer, dt: DT) Writer.Error!void {
+    const t = ptx.ty(dt);
+    const m = ptx.mem(dt);
+    const es = ptx.size(dt);
+    const int = dt == .i32;
+    try o.print(".visible .entry ungather_{s}(.param .u64 pg, .param .u64 ps, .param .u64 pl, .param .u64 po, .param .u32 pn, .param .u32 pcols)\n{{\n", .{@tagName(dt)});
+    try regs(o, dt);
+    try o.writeAll("    ld.param.u64 %rd1, [pg];\n    ld.param.u64 %rd2, [ps];\n    ld.param.u64 %rd4, [pl];\n    ld.param.u64 %rd3, [po];\n    ld.param.u32 %r3, [pn];\n    ld.param.u32 %r9, [pcols];\n");
+    try ptx.loopHead(o);
+    try o.writeAll("    div.u32 %r12, %r1, %r9;\n    rem.u32 %r13, %r1, %r9;\n");
+    try at(o, 5, 2, "%r12", 4);
+    try o.print("    ld.global.u32 %r14, [%rd5];\n    ld.global.u32 %r15, [%rd5+4];\n    mov.{s} %x1, {s};\n", .{ t, ptx.imm(dt, 0) });
+    try o.writeAll("UG:\n    setp.ge.u32 %p4, %r14, %r15;\n    @%p4 bra UG_END;\n");
+    try at(o, 6, 4, "%r14", 4);
+    try o.writeAll("    ld.global.u32 %r16, [%rd6];\n    mad.lo.u32 %r17, %r16, %r9, %r13;\n");
+    try at(o, 7, 1, "%r17", es);
+    try o.print("    ld.global.{s} %x2, [%rd7];\n    add{s}.{s} %x1, %x1, %x2;\n", .{ m, if (int) "" else ".rn", t });
+    try o.writeAll("    add.u32 %r14, %r14, 1;\n    bra.uni UG;\nUG_END:\n");
+    try ptx.plainNan(o, dt, "%x1");
+    try at(o, 8, 3, "%r1", es);
+    try o.print("    st.global.{s} [%rd8], %x1;\n", .{m});
+    try ptx.loopTail(o);
+}
+
+/// The f64 options of `adam`: lr, b1, b2, eps, decay, c1, c2.
+fn adam(o: *Writer, dt: DT) Writer.Error!void {
+    const m = ptx.mem(dt);
+    const es = ptx.size(dt);
+    try o.print(".visible .entry adam_{s}(.param .u64 pp, .param .u64 pg, .param .u64 pm, .param .u64 pv, .param .u64 ppo, .param .u64 pmo, .param .u64 pvo, .param .u32 pn, .param .align 8 .b8 pf[56])\n{{\n", .{@tagName(dt)});
+    try regs(o, dt);
+    try o.writeAll(
+        \\    ld.param.u64 %rd10, [pp];
+        \\    ld.param.u64 %rd11, [pg];
+        \\    ld.param.u64 %rd12, [pm];
+        \\    ld.param.u64 %rd13, [pv];
+        \\    ld.param.u64 %rd14, [ppo];
+        \\    ld.param.u64 %rd15, [pmo];
+        \\    ld.param.u64 %rd16, [pvo];
+        \\    ld.param.u32 %r3, [pn];
+        \\    ld.param.f64 %d20, [pf];
+        \\    ld.param.f64 %d21, [pf+8];
+        \\    ld.param.f64 %d22, [pf+16];
+        \\    ld.param.f64 %d23, [pf+24];
+        \\    ld.param.f64 %d24, [pf+32];
+        \\    ld.param.f64 %d25, [pf+40];
+        \\    ld.param.f64 %d26, [pf+48];
+        \\    sub.rn.f64 %d27, 0d3FF0000000000000, %d21;
+        \\    sub.rn.f64 %d28, 0d3FF0000000000000, %d22;
+        \\    mul.rn.f64 %d29, %d20, %d24;
+        \\
+    );
+    try ptx.loopHead(o);
+    try o.print("    mul.wide.u32 %rd5, %r1, {d};\n", .{es});
+    inline for (.{ .{ 10, 1 }, .{ 11, 2 }, .{ 12, 3 }, .{ 13, 4 } }) |pr| {
+        try o.print("    add.u64 %rd6, %rd{d}, %rd5;\n    ld.global.{s} %x{d}, [%rd6];\n", .{ pr[0], m, pr[1] });
+        try toD(o, dt, std.fmt.comptimePrint("%d{d}", .{pr[1]}), std.fmt.comptimePrint("%x{d}", .{pr[1]}));
+    }
+    // d1 p, d2 g, d3 m, d4 v
+    try o.writeAll(
+        \\    mul.rn.f64 %d5, %d21, %d3;
+        \\    mul.rn.f64 %d6, %d27, %d2;
+        \\    add.rn.f64 %d5, %d5, %d6;
+        \\    mul.rn.f64 %d7, %d22, %d4;
+        \\    mul.rn.f64 %d8, %d2, %d2;
+        \\    mul.rn.f64 %d8, %d28, %d8;
+        \\    add.rn.f64 %d7, %d7, %d8;
+        \\
+    );
+    try fromD(o, dt, "%x5", "%d5");
+    try fromD(o, dt, "%x6", "%d7");
+    try toD(o, dt, "%d5", "%x5");
+    try toD(o, dt, "%d7", "%x6");
+    try o.writeAll(
+        \\    mul.rn.f64 %d9, %d5, %d25;
+        \\    mul.rn.f64 %d9, %d20, %d9;
+        \\    mul.rn.f64 %d10, %d7, %d26;
+        \\    sqrt.rn.f64 %d10, %d10;
+        \\    add.rn.f64 %d10, %d10, %d23;
+        \\    div.rn.f64 %d9, %d9, %d10;
+        \\    mul.rn.f64 %d11, %d29, %d1;
+        \\    sub.rn.f64 %d11, %d1, %d11;
+        \\    sub.rn.f64 %d11, %d11, %d9;
+        \\
+    );
+    try fromD(o, dt, "%x7", "%d11");
+    try o.print(
+        \\    add.u64 %rd6, %rd14, %rd5;
+        \\    st.global.{s} [%rd6], %x7;
+        \\    add.u64 %rd6, %rd15, %rd5;
+        \\    st.global.{s} [%rd6], %x5;
+        \\    add.u64 %rd6, %rd16, %rd5;
+        \\    st.global.{s} [%rd6], %x6;
+        \\
+    , .{ m, m, m });
+    try ptx.loopTail(o);
+}
+
+/// The f64 options of `sgd`: lr, mu, decay, nesterov (0 or 1).
+fn sgd(o: *Writer, dt: DT) Writer.Error!void {
+    const m = ptx.mem(dt);
+    const es = ptx.size(dt);
+    try o.print(".visible .entry sgd_{s}(.param .u64 pp, .param .u64 pg, .param .u64 pm, .param .u64 ppo, .param .u64 pmo, .param .u32 pn, .param .align 8 .b8 pf[32])\n{{\n", .{@tagName(dt)});
+    try regs(o, dt);
+    try o.writeAll(
+        \\    ld.param.u64 %rd10, [pp];
+        \\    ld.param.u64 %rd11, [pg];
+        \\    ld.param.u64 %rd12, [pm];
+        \\    ld.param.u64 %rd14, [ppo];
+        \\    ld.param.u64 %rd15, [pmo];
+        \\    ld.param.u32 %r3, [pn];
+        \\    ld.param.f64 %d20, [pf];
+        \\    ld.param.f64 %d21, [pf+8];
+        \\    ld.param.f64 %d22, [pf+16];
+        \\    ld.param.f64 %d23, [pf+24];
+        \\    setp.ne.f64 %p8, %d23, 0d0000000000000000;
+        \\
+    );
+    try ptx.loopHead(o);
+    try o.print("    mul.wide.u32 %rd5, %r1, {d};\n", .{es});
+    inline for (.{ .{ 10, 1 }, .{ 11, 2 }, .{ 12, 3 } }) |pr| {
+        try o.print("    add.u64 %rd6, %rd{d}, %rd5;\n    ld.global.{s} %x{d}, [%rd6];\n", .{ pr[0], m, pr[1] });
+        try toD(o, dt, std.fmt.comptimePrint("%d{d}", .{pr[1]}), std.fmt.comptimePrint("%x{d}", .{pr[1]}));
+    }
+    // d = g + decay p; m' = T(mu m + d); u = nesterov ? d + mu m' : m'; p' = T(p - lr u)
+    try o.writeAll(
+        \\    mul.rn.f64 %d4, %d22, %d1;
+        \\    add.rn.f64 %d4, %d2, %d4;
+        \\    mul.rn.f64 %d5, %d21, %d3;
+        \\    add.rn.f64 %d5, %d5, %d4;
+        \\
+    );
+    try fromD(o, dt, "%x5", "%d5");
+    try toD(o, dt, "%d5", "%x5");
+    try o.writeAll(
+        \\    mul.rn.f64 %d6, %d21, %d5;
+        \\    add.rn.f64 %d6, %d4, %d6;
+        \\    selp.f64 %d6, %d6, %d5, %p8;
+        \\    mul.rn.f64 %d7, %d20, %d6;
+        \\    sub.rn.f64 %d7, %d1, %d7;
+        \\
+    );
+    try fromD(o, dt, "%x7", "%d7");
+    try o.print(
+        \\    add.u64 %rd6, %rd14, %rd5;
+        \\    st.global.{s} [%rd6], %x7;
+        \\    add.u64 %rd6, %rd15, %rd5;
+        \\    st.global.{s} [%rd6], %x5;
+        \\
+    , .{ m, m });
+    try ptx.loopTail(o);
+}

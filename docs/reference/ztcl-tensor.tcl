@@ -17,10 +17,10 @@ command ztcl::tensor {
     returns {The result of the subcommand.}
     cost {A cost for each element operation by its kind (a copy, an add, a division, a math function, a multiply-add of a matmul), set so that one compute unit takes about the time of one unit of plain Tcl. docs/modules/tensor.md has the table.}
     page modules/tensor/
-    names {ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::dequant ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::read ztcl::tensor::reserve ztcl::tensor::matmul ztcl::tensor::linear ztcl::tensor::tmatmul ztcl::tensor::ungather ztcl::tensor::scatter ztcl::tensor::window ztcl::tensor::unwindow ztcl::tensor::tape ztcl::tensor::adam ztcl::tensor::sgd ztcl::tensor::optimizer ztcl::tensor::update ztcl::tensor::clip ztcl::tensor::init ztcl::tensor::attention ztcl::tensor::rmsnorm ztcl::tensor::layernorm ztcl::tensor::l2norm ztcl::tensor::rope ztcl::tensor::argsort ztcl::tensor::topk ztcl::tensor::cumsum ztcl::tensor::where ztcl::tensor::above ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::map ztcl::tensor::kernel ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod ztcl::tensor::to ztcl::tensor::device ztcl::tensor::gpu}
+    names {ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::dequant ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::read ztcl::tensor::reserve ztcl::tensor::matmul ztcl::tensor::linear ztcl::tensor::tmatmul ztcl::tensor::ungather ztcl::tensor::scatter ztcl::tensor::window ztcl::tensor::unwindow ztcl::tensor::tape ztcl::tensor::adam ztcl::tensor::sgd ztcl::tensor::optimizer ztcl::tensor::update ztcl::tensor::clip ztcl::tensor::init ztcl::tensor::attention ztcl::tensor::rmsnorm ztcl::tensor::layernorm ztcl::tensor::l2norm ztcl::tensor::rope ztcl::tensor::argsort ztcl::tensor::topk ztcl::tensor::cumsum ztcl::tensor::where ztcl::tensor::above ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::gelu ztcl::tensor::gelugrad ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::map ztcl::tensor::kernel ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod ztcl::tensor::to ztcl::tensor::device ztcl::tensor::gpu}
     example {ztcl::tensor of {{1 2} {3 4}}} {tensor f32 {2 2} {1.0 2.0 3.0 4.0}}
     example {ztcl::tensor add [ztcl::tensor of {1 2}] 0.5} {tensor f32 2 {1.5 2.5}}
-    error {ztcl::tensor bogus} {unknown or ambiguous subcommand "bogus": must be above, abs, adam, add, arange, argmax, argsort, attention, axpby, bytes, cast, check, clip, concat, cos, cumsum, dequant, device, div, dtype, eq, equal, exp, expand, flat, frombytes, fromrows, full, gather, ge, gt, init, item, kernel, l2norm, layernorm, le, linear, log, logsoftmax, lt, map, matmul, max, maximum, mean, min, minimum, mul, neg, of, onehot, ones, optimizer, perm, pick, pow, prod, rand, randn, rank, raw, read, recip, relu, reserve, reshape, rmsnorm, rope, rowbytes, rows, scalar, scatter, sgd, shape, sigmoid, sign, sin, size, slice, softmax, sqrt, square, step, sub, sum, sumto, tanh, tape, tmatmul, to, tolist, topk, transpose, ungather, unpick, unwindow, update, where, window, or zeros} {TCL LOOKUP SUBCOMMAND bogus}
+    error {ztcl::tensor bogus} {unknown or ambiguous subcommand "bogus": must be above, abs, adam, add, arange, argmax, argsort, attention, axpby, bytes, cast, check, clip, concat, cos, cumsum, dequant, device, div, dtype, eq, equal, exp, expand, flat, frombytes, fromrows, full, gather, ge, gelu, gelugrad, gt, init, item, kernel, l2norm, layernorm, le, linear, log, logsoftmax, lt, map, matmul, max, maximum, mean, min, minimum, mul, neg, of, onehot, ones, optimizer, perm, pick, pow, prod, rand, randn, rank, raw, read, recip, relu, reserve, reshape, rmsnorm, rope, rowbytes, rows, scalar, scatter, sgd, shape, sigmoid, sign, sin, size, slice, softmax, sqrt, square, step, sub, sum, sumto, tanh, tape, tmatmul, to, tolist, topk, transpose, ungather, unpick, unwindow, update, where, window, or zeros} {TCL LOOKUP SUBCOMMAND bogus}
 
     subcommand of {
         synopsis {ztcl::tensor of LIST ?-dtype DTYPE? ?-shape SHAPE?}
@@ -495,6 +495,24 @@ command ztcl::tensor {
         error {ztcl::tensor logsoftmax [ztcl::tensor ones {2 2} i32]} {tensor logsoftmax: the operation needs a float dtype} {ZTCL TENSOR}
     }
 
+    subcommand gelu {
+        synopsis {ztcl::tensor gelu TENSOR}
+        summary {Gives the gelu of each element of a float tensor.}
+        description {Gives 0.5 x (1 + tanh(0.7978845608028654 (x + 0.044715 x^3))) for each element x: the form of gelu with tanh. Each element is computed in f64 and rounded once to the dtype, so the result has the bits of `map` with the same expression. The tape op `gelu` uses this command.}
+        returns {A tensor.}
+        example {ztcl::tensor gelu [ztcl::tensor of {-1 0 1} -dtype f64]} {tensor f64 3 {-0.15880800939172324 0.0 0.8411919906082768}}
+        error {ztcl::tensor gelu [ztcl::tensor of {1 2} -dtype i32]} {tensor gelu: the operation needs a float dtype} {ZTCL TENSOR}
+    }
+
+    subcommand gelugrad {
+        synopsis {ztcl::tensor gelugrad G X}
+        summary {Gives G times the derivative of gelu at X.}
+        description {Gives g (0.5 (1 + t) + 0.5 x (1 - t^2) 0.7978845608028654 (1 + 0.134145 x^2)) for each pair of elements of G and X, with t = tanh(0.7978845608028654 (x + 0.044715 x^3)). Each element is computed in f64 and rounded once. G and X need one float dtype and one shape. The tape uses it for the gradient of `gelu`.}
+        returns {A tensor.}
+        example {ztcl::tensor gelugrad [ztcl::tensor of {1 1 1} -dtype f64] [ztcl::tensor of {-1 0 1} -dtype f64]} {tensor f64 3 {-0.08296408384578255 0.5 1.0829640838457826}}
+        error {ztcl::tensor gelugrad [ztcl::tensor of {1 2}] [ztcl::tensor of {1}]} {tensor gelugrad: the tensors differ in dtype or shape} {ZTCL TENSOR}
+    }
+
     subcommand pick {
         synopsis {ztcl::tensor pick TENSOR INDEX}
         summary {Gives one element of each row of a matrix.}
@@ -945,11 +963,13 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
             - `$t gelu X`: the gelu of the form with tanh, 0.5 x (1 + tanh(sqrt(2 / pi) (x + 0.044715 x^3))).
             - `$t cosine A B`: the cosine of each pair of rows. `$t mse A B`: the mean of the squares of A - B.
             - `$t xent Z LABELS ?-weights W?`: the cross-entropy of the softmax of each row of Z with the class of LABELS, a scalar: the mean over the rows, or the sum of the losses times the weights W over the sum of W. One node does the softmax and the pick, so its gradient is (softmax(Z) - onehot) w / sum(w).
+            - `$t causal Q K V`: the causal self-attention of one head, softmax(Q K^T / sqrt(d) + M) V, with Q and K each n by d and V with n rows. M is 0 on and below the diagonal and -Inf above it, so row i reads only the rows 0 to i of K and V. The op records nodes of `linear`, `mul`, `add`, `softmax`, and `matmul`, so it runs on the device of Q. A model with H heads uses one `causal` for each head.
             - `$t infonce Q K ?-tau T?`: the contrastive loss with in-batch negatives: row i of K is the pair of row i of Q, and each other row of K is a negative. It is `xent` of Q K^T / T with the labels 0 to n - 1. The default T is 0.07.
         }
         returns {The command name of the tape.}
         example {set t [ztcl::tensor tape]; set w [$t param [ztcl::tensor of {1.0 2.0}]]; $t backward [$t sum [$t square $w]]; $t grad $w} {tensor f32 2 {2.0 4.0}}
         example {set t [ztcl::tensor tape]; set z [$t param [ztcl::tensor of {{0 0}}]]; $t value [$t xent $z {1}]} {tensor f32 {} 0.6931472}
+        example {set t [ztcl::tensor tape]; set q [$t param [ztcl::tensor of {{1 0} {0 1}}]]; $t value [$t causal $q $q $q]} {tensor f32 {2 2} {1.0 0.0 0.33023846 0.66976154}}
         error {set t [ztcl::tensor tape]; $t relu 7} {tape: "7" is not a node of the tape} {ZTCL TENSOR}
     }
 

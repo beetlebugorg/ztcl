@@ -70,12 +70,12 @@ pub const UnOp = enum { neg, abs, relu, step, square, sign, sqrt, recip };
 pub const Prec = enum { bf16, f16 };
 
 /// The bytes of one element.
-fn size(dt: DT) u32 {
+pub fn size(dt: DT) u32 {
     return if (dt == .f64) 8 else 4;
 }
 
 /// The PTX type of a value register and of a load.
-fn ty(dt: DT) []const u8 {
+pub fn ty(dt: DT) []const u8 {
     return switch (dt) {
         .f32 => "f32",
         .f64 => "f64",
@@ -84,7 +84,7 @@ fn ty(dt: DT) []const u8 {
 }
 
 /// The PTX type of a memory access of one element.
-fn mem(dt: DT) []const u8 {
+pub fn mem(dt: DT) []const u8 {
     return switch (dt) {
         .f32 => "f32",
         .f64 => "f64",
@@ -92,7 +92,7 @@ fn mem(dt: DT) []const u8 {
     };
 }
 
-fn imm(dt: DT, x: i32) []const u8 {
+pub fn imm(dt: DT, x: i32) []const u8 {
     return switch (dt) {
         .f32 => switch (x) {
             0 => "0f00000000",
@@ -116,7 +116,7 @@ fn imm(dt: DT, x: i32) []const u8 {
 }
 
 /// Makes the register `r` the plain NaN when it is a NaN.
-fn plainNan(o: *Writer, dt: DT, r: []const u8) Writer.Error!void {
+pub fn plainNan(o: *Writer, dt: DT, r: []const u8) Writer.Error!void {
     switch (dt) {
         .f32 => try o.print("\ttestp.notanumber.f32 %pn, {s};\n\t@%pn mov.f32 {s}, 0f7FC00000;\n", .{ r, r }),
         .f64 => try o.print("\ttestp.notanumber.f64 %pn, {s};\n\t@%pn mov.f64 {s}, 0d7FF8000000000000;\n", .{ r, r }),
@@ -124,12 +124,12 @@ fn plainNan(o: *Writer, dt: DT, r: []const u8) Writer.Error!void {
     }
 }
 
-fn header(o: *Writer, target: []const u8) Writer.Error!void {
+pub fn header(o: *Writer, target: []const u8) Writer.Error!void {
     try o.print(".version 7.0\n.target {s}\n.address_size 64\n\n", .{target});
 }
 
 /// The modules. The backend loads each one at its first use.
-pub const Mod = enum { elem, gemm_f32, gemm_f64, gemm_i32, mma };
+pub const Mod = enum { elem, gemm_f32, gemm_f64, gemm_i32, mma, train };
 
 /// The text of a module.
 pub fn module(a: Allocator, which: Mod) Allocator.Error![:0]u8 {
@@ -165,6 +165,7 @@ fn write(o: *Writer, which: Mod) Writer.Error!void {
             try header(o, "sm_52");
             inline for (layouts) |l| try gemmKernel(o, .i32, l, false);
         },
+        .train => try @import("ptx_train.zig").write(o),
         .mma => {
             try header(o, "sm_80");
             inline for (.{ Prec.bf16, Prec.f16 }) |p| {
@@ -185,7 +186,7 @@ pub const BroadcastParams = extern struct {
 
 /// The loop head of an element kernel: %r1 is the index, %r2 the stride,
 /// %r3 the count.
-fn loopHead(o: *Writer) Writer.Error!void {
+pub fn loopHead(o: *Writer) Writer.Error!void {
     try o.writeAll(
         \\    mov.u32 %r4, %ctaid.x;
         \\    mov.u32 %r5, %ntid.x;
@@ -200,7 +201,7 @@ fn loopHead(o: *Writer) Writer.Error!void {
     );
 }
 
-fn loopTail(o: *Writer) Writer.Error!void {
+pub fn loopTail(o: *Writer) Writer.Error!void {
     try o.writeAll(
         \\    add.u32 %r1, %r1, %r2;
         \\    bra.uni LOOP;

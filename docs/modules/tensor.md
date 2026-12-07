@@ -71,7 +71,8 @@ ztcl::tensor argsort TENSOR ?-decreasing?
 ztcl::tensor topk TENSOR K ?-smallest?
 ztcl::tensor cumsum|where TENSOR
 ztcl::tensor above TENSOR X
-ztcl::tensor softmax|logsoftmax TENSOR
+ztcl::tensor softmax|logsoftmax|gelu TENSOR
+ztcl::tensor gelugrad G X
 ztcl::tensor pick TENSOR INDEX
 ztcl::tensor unpick G INDEX SHAPE
 ztcl::tensor onehot INDEX CLASSES ?DTYPE?
@@ -163,6 +164,7 @@ for {set step 0} {$step < 100} {incr step} {
 ```
 
 - **The tape.** `tape` gives a command. `$t param` and `$t const` make the leaf nodes, and each op of the tape (`$t matmul`, `$t relu`, `$t xent`, ...) records a node. `$t backward LOSS` walks the nodes from the last to the first. The [reference](../reference/ztcl-tensor.tcl) lists the ops.
+- **Attention.** `$t causal Q K V` is the causal self-attention of one head. A model with H heads uses one `causal` for each head, each with its own weights.
 - **The losses.** `xent` is the cross-entropy of the softmax of each row, in one node, with optional weights for each row (for example a mask). `infonce` is the contrastive loss with in-batch negatives. `mse` is the mean square error, and `cosine` the cosine of each pair of rows.
 - **The optimizers.** `optimizer` makes the state of SGD with momentum, Adam, or AdamW, and `update` steps a dict of parameters. `adam` and `sgd` are the native kernels of one tensor, and `clip` scales a dict of gradients to a largest norm.
 - **A convolution.** `window` puts each run of W rows side by side, so a convolution over the rows of a sequence is one `matmul`. Its gradient is `unwindow`.
@@ -193,8 +195,16 @@ puts [shape [to cpu $c]]
 
 - **Placement.** `to gpu T` copies T to the GPU, and `to cpu T` copies it back. `to auto T` goes to the GPU when the capability is on and a GPU is usable, and else gives T on the CPU, so one script runs on each host. `device` gives the device of a tensor.
 - **No GPU.** When the build has no backend, `libcuda.so.1` is missing, or the driver finds no GPU, `gpu available` is 0, `gpu info` gives the reason, `to gpu` gives an error with the reason, and `to auto` stays on the CPU. A command never moves a tensor between the devices by itself.
-- **The commands on the GPU.** A command with its tensors on the GPU gives a tensor on the GPU. These commands have a GPU kernel: `add`, `sub`, `mul`, `div`, `maximum`, `minimum`, `gt`, `lt`, `ge`, `le`, `eq` (with broadcast and a plain number as a scalar), `neg`, `abs`, `relu`, `step`, `square`, `sign`, `sqrt`, `recip`, `matmul`, `linear`, `tmatmul`, and `reshape`. `shape`, `dtype`, `rank`, `size`, `device`, and `check` read only the facts. `flat`, `item`, `tolist`, `bytes`, `equal`, and the string form copy the elements to the host. Each other command gives the error `tensor: the command has no GPU kernel`, and a command with tensors on both devices gives the error `the tensors are on cpu and gpu`.
+- **The commands on the GPU.** A command with its tensors on the GPU gives a tensor on the GPU. These commands have a GPU kernel:
+  - The element ops: `add`, `sub`, `mul`, `div`, `maximum`, `minimum`, `gt`, `lt`, `ge`, `le`, `eq` (with broadcast and a plain number as a scalar), `neg`, `abs`, `relu`, `step`, `square`, `sign`, `sqrt`, `recip`, `exp`, `log`, `tanh`, `sigmoid`, `gelu`, and `gelugrad`.
+  - The matrix ops: `matmul`, `linear`, and `tmatmul`.
+  - The reductions: `sum`, `mean`, `max`, and `min` (each with `-axis` and `-keepdims`), and `sumto`.
+  - The rows and the shape: `reshape`, `transpose`, `expand`, `rows`, `concat`, `gather`, `ungather`, `pick`, `unpick`, and `onehot`. An index can be a list, a tensor on the CPU, or a tensor on the GPU.
+  - The training ops: `softmax`, `logsoftmax`, `layernorm`, `adam`, and `sgd`.
+
+  So a tape (the section Training) runs on the GPU when its params are on the GPU. Each rule makes its new tensors on the device of its node, and `update` keeps the moments of the optimizer on the device of each parameter. `shape`, `dtype`, `rank`, `size`, `device`, and `check` read only the facts. `flat`, `item`, `tolist`, `bytes`, `equal`, and the string form copy the elements to the host. Each other command gives the error `tensor: the command has no GPU kernel`, and a command with tensors on both devices gives the error `the tensors are on cpu and gpu`.
 - **The bits.** The element ops and `matmul`, `linear`, and `tmatmul` in the precision `fp32` give the same bits as on the CPU: each output adds its products in the order of the CPU kernel, with a multiply and then an add. `gpu configure -matmul` sets another precision for f32 tensors: `fma` uses fused multiply-adds, within 2 K u (|A| |B|) of the CPU for an inner size K and u = 2^-24. `bf16` and `fp16` round each input to 16 bits and use the tensor cores with an f32 sum, within (2 r + 2 K u) (|A| |B|), with r = 2^-8 for bf16 and 2^-11 for fp16. They need a GPU of compute capability 8.0 or more. Two runs on one GPU give the same bits.
+- **The bits of the training ops.** These ops give the bits of the CPU: the reductions with an axis, `sumto`, the copies, the index ops, `adam`, `sgd`, and `gelu` and `gelugrad` in f32. `sum` and `mean` of 1,024 or more elements in a row add in a tree of f64 sums in place of one chain, so an f64 result can differ in the last places (an f32 result rounds the f64 sum, so it almost always has the bits of the CPU). `exp`, `log`, `tanh`, and `sigmoid` compute in f64 with the code of ztcl and round once: within 4 ulp of the CPU. `gelu` and `gelugrad` in f64 are within 4 ulp of the size of x. `softmax` and `logsoftmax` add each row in f64 in a tree, and the CPU adds an f32 row in f32: within 32 ulp. `layernorm` adds in a tree of f64 sums too. The tests check each bound.
 - **The limits.** A command on the GPU charges the same compute units as on the CPU. The GPU memory of the tensors counts against the GPU memory limit, and not against the memory limit of the interpreter. The collector frees the GPU memory of a tensor that no value holds. A tensor on the GPU stays in its interpreter: `thread::send` and the pools copy it to the host.
 - **The driver.** The driver of NVIDIA compiles the kernels at the first use (a few seconds) and keeps the code in `~/.nv/ComputeCache`. ztcl does not control that cache.
 
