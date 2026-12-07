@@ -164,6 +164,11 @@ h1, h2, h3, h4 { font-family: var(--head); }
 .bb-links a:hover { color: var(--text); background: var(--bg-soft); }
 .bb-links a[aria-current] { color: var(--text); background: none; box-shadow: inset 0 -2px var(--text); }
 .bb-links a:focus-visible, .bb-sib:focus-visible, .bb-logo:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* The GitHub mark: a link to the repository of the site (the slot
+   {{repo}} of Flight Manual), in the color of the text of the bar. */
+.bb-end .repo { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; color: var(--text-2); }
+.bb-end .repo:hover { color: var(--text); background: var(--bg-soft); }
+.bb-end .repo:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .bb-theme { flex: none; display: inline-flex; align-items: center; gap: 6px; min-width: 5.2em; margin-left: 8px; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); color: var(--text-2); font: 600 15px/1 var(--head); font-variant-caps: all-small-caps; letter-spacing: .06em; cursor: pointer; }
 .bb-theme:hover { color: var(--text); background: var(--bg-soft); }
 .bb-theme:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -203,7 +208,7 @@ h1, h2, h3, h4 { font-family: var(--head); }
   .bb-top { display: flex; align-items: center; gap: 12px; height: 61px; padding: 0 16px; }
   .bb-wrap, .bb-end, .bb-links { display: contents; }
   .bb-brand { flex: 0 1 auto; gap: 12px; margin-right: auto; }
-  .bb-sib, .bb-links a:not(.bb-keep) { display: none; }
+  .bb-sib, .bb-end .repo, .bb-links a:not(.bb-keep) { display: none; }
   .bb-links a.bb-keep { padding: 8px 9px; font-size: 17px; letter-spacing: .06em; }
   .bb-theme { min-width: 0; margin-left: 4px; padding: 5px 7px; }
   .bb-theme .tt-text { display: none; }
