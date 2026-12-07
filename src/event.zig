@@ -83,7 +83,21 @@ pub fn later(it: *Interp, ms: i64, step: *const fn (it: *Interp, ctx: *anyopaque
 /// A channel with a handler: the interpreter and the channel name.
 pub const Watch = struct { it: *Interp, name: []const u8 };
 
+/// One event of the queue of the loop, as an event of Tcl_QueueEvent: the
+/// timers that were due at one time, or one channel with a handler to run.
+const Queued = union(enum) {
+    timers: []*Timer,
+    chan: struct { w: Watch, read: bool, write: bool },
+    soft: Watch,
+    ext: Watch,
+    device,
+};
+
 pub const State = struct {
+    /// The events that a check of the sources found and that did not run
+    /// yet. `doOne` runs one of them for each call, as Tcl_DoOneEvent
+    /// does, so `vwait` sees its variable after each handler.
+    queue: std.ArrayList(Queued) = .empty,
     timers: std.ArrayList(*Timer) = .empty,
     idles: std.ArrayList(*Timer) = .empty,
     watches: std.ArrayList(Watch) = .empty,
@@ -345,6 +359,8 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
     const s = try state(it);
     const a = it.alloc();
     const src = source(s, it);
+    // An event that an earlier check queued runs first, with no new check.
+    if (!idle_only and try serveQueued(it, s)) return true;
     while (true) {
         var ran = false;
         if (src) |x| {
@@ -434,52 +450,26 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
             // The timers that are due, oldest due time first.
             var due: std.ArrayList(*Timer) = .empty;
             for (s.timers.items) |t| {
-                if (t.at <= t_now) try due.append(a, t);
+                if (t.at <= t_now) try due.append(s.a, t);
             }
             std.mem.sort(*Timer, due.items, {}, struct {
                 fn f(_: void, x: *Timer, y: *Timer) bool {
                     return if (x.at != y.at) x.at < y.at else x.id < y.id;
                 }
             }.f);
-            for (due.items) |t| {
-                const k = has(s.timers.items, t) orelse continue;
-                _ = s.timers.orderedRemove(k);
-                ran = true;
-                if (t.step) |f| try f(t.it, t.ctx) else try runEvent(it, t.it, t.script);
-            }
+            // Tcl_DoOneEvent queues the due timers as one event, and one
+            // event for each ready channel, in this order.
+            if (due.items.len > 0) try s.queue.append(s.a, .{ .timers = try due.toOwnedSlice(s.a) });
             if (comptime chan_ok) {
-                const chan = @import("chan.zig");
                 for (wants.items, owners.items) |w, o| {
                     if (!w.can_read and !w.can_write) continue;
-                    // An earlier handler can close the channel.
-                    var live = false;
-                    for (s.watches.items) |x| {
-                        if (x.it == o.it and eql(x.name, o.name)) live = true;
-                    }
-                    if (!live) continue;
-                    if (try chan.serve(it, o.it, o.name, w.can_read, w.can_write)) ran = true;
+                    try s.queue.append(s.a, .{ .chan = .{ .w = try ownWatch(s, o), .read = w.can_read, .write = w.can_write } });
                 }
             }
-            for (soft_ready.items) |o| {
-                // An earlier handler can close the channel.
-                var live = false;
-                for (s.watches.items) |x| {
-                    if (x.it == o.it and eql(x.name, o.name)) live = true;
-                }
-                if (!live) continue;
-                if (try o.it.soft_chans.?.serve(it, o.it, o.name)) ran = true;
-            }
-            if (try @import("device.zig").serve(it, it)) ran = true;
-            if (comptime chan_ok) {
-                for (ext_ready.items) |o| {
-                    var live = false;
-                    for (s.watches.items) |x| {
-                        if (x.it == o.it and eql(x.name, o.name)) live = true;
-                    }
-                    if (!live) continue;
-                    if (try @import("chan.zig").extServe(it, o.it, o.name)) ran = true;
-                }
-            }
+            for (soft_ready.items) |o| try s.queue.append(s.a, .{ .soft = try ownWatch(s, o) });
+            if (device.pending(it) or device.active(it)) try s.queue.append(s.a, .device);
+            for (ext_ready.items) |o| try s.queue.append(s.a, .{ .ext = try ownWatch(s, o) });
+            if (try serveQueued(it, s)) ran = true;
         }
         if (!ran and s.idles.items.len > 0) {
             const snapshot = try a.dupe(*Timer, s.idles.items);
@@ -492,6 +482,56 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
         }
         if (ran or !wait or idle_only) return ran;
     }
+}
+
+/// A copy of a watch for the queue: the name of the channel stays
+/// valid after its handler is gone.
+fn ownWatch(s: *State, w: Watch) !Watch {
+    return .{ .it = w.it, .name = try s.a.dupe(u8, w.name) };
+}
+
+fn liveWatch(s: *State, o: Watch) bool {
+    for (s.watches.items) |x| {
+        if (x.it == o.it and eql(x.name, o.name)) return true;
+    }
+    return false;
+}
+
+/// Runs queued events until one of them runs a handler. True when one ran.
+fn serveQueued(it: *Interp, s: *State) Error!bool {
+    while (s.queue.items.len > 0) {
+        const q = s.queue.orderedRemove(0);
+        defer switch (q) {
+            .timers => |l| s.a.free(l),
+            .chan => |c| s.a.free(c.w.name),
+            .soft, .ext => |w| s.a.free(w.name),
+            .device => {},
+        };
+        var ran = false;
+        switch (q) {
+            .timers => |l| for (l) |t| {
+                const k = has(s.timers.items, t) orelse continue;
+                _ = s.timers.orderedRemove(k);
+                ran = true;
+                if (t.step) |f| try f(t.it, t.ctx) else try runEvent(it, t.it, t.script);
+            },
+            .chan => |c| if (comptime chan_ok) {
+                // An earlier handler can close the channel.
+                if (liveWatch(s, c.w) and try @import("chan.zig").serve(it, c.w.it, c.w.name, c.read, c.write)) ran = true;
+            },
+            .soft => |o| if (liveWatch(s, o)) {
+                if (try o.it.soft_chans.?.serve(it, o.it, o.name)) ran = true;
+            },
+            .device => if (try @import("device.zig").serve(it, it)) {
+                ran = true;
+            },
+            .ext => |o| if (comptime chan_ok) {
+                if (liveWatch(s, o) and try @import("chan.zig").extServe(it, o.it, o.name)) ran = true;
+            },
+        }
+        if (ran) return true;
+    }
+    return false;
 }
 
 pub const Ran = enum { ok, failed, gone };
