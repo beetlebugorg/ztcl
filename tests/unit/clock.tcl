@@ -1,0 +1,14 @@
+# Tests of `clock scan` and `clock format` (capability clock), with the
+# rules of clock.tcl and tclGetDate.y of Tcl 8.6 (ztcl#244).
+# The format and the options of `test` are at the top of src/testhost.zig.
+
+test {clock/244 a Julian day comes before a year, month, and day} {list [clock scan {2440588 20000101} -format {%J %Y%m%d} -gmt 1 -base 0] [clock scan {20000101 2440588} -format {%Y%m%d %J} -gmt 1 -base 0]} {0 0} -allow clock -tcl 8.6
+test {clock/244 an empty format gives midnight of the base} {clock scan {} -format {} -gmt 1 -base 1234567890} 1234483200 -allow clock -tcl 8.6
+test {clock/244 a minute with no hour has no effect} {clock scan 30 -format %M -gmt 1 -base 0} 0 -allow clock -tcl 8.6
+test {clock/244 the free form} {list [clock scan "Feb 14, 1992 12:20 PM" -gmt 1 -base 0] [clock scan "19921023T235959" -gmt 1 -base 0] [clock scan "next june" -gmt 1 -base 978307200] [clock scan "2 monday" -gmt 1 -base 0] [clock scan "1230 1 day" -gmt 1 -base 0] [clock scan "00:00:30-0800" -gmt 1 -base 0]} {698070000 719884799 991353600 950400 4514400 28830} -allow clock -tcl 8.6
+test {clock/244 the errors of the free form} {lmap s {"10:00 11:00" "jan" "this" "10: EST"} {catch {clock scan $s -gmt 1 -base 0} m; set m}} {{unable to convert date-time string "10:00 11:00": more than one time of day in string} {unable to convert date-time string "jan": syntax error (characters 3-3)} {unable to convert date-time string "this": syntax error (characters 0-3)} {unable to convert date-time string "10: EST": syntax error (characters 3-6)}} -allow clock -tcl 8.6
+test {clock/244 a huge number does not crash} {catch {clock scan "tues 235959235959235959" -gmt 1 -base 0}} 0 -allow clock -tcl 8.6
+test {clock/244 the ranges} {lmap c {{clock scan 9223372036854775808 -format %s -gmt 1 -base 0} {clock scan 5373485 -format %J -gmt 1 -base 0} {clock scan 2000W018 -format %GW%V%u -gmt 1 -base 0} {clock format 0x8000000000000000 -gmt 1}} {catch $c m; set m}} {{integer value too large to represent} {requested date too large to represent} {day of week is greater than 7} {integer value too large to represent}} -allow clock -tcl 8.6
+test {clock/244 the option errors of Tcl 8.6} {lmap c {{clock format 0 -oops x} {clock scan x -bad y} {clock clicks -}} {catch $c m; list $m $::errorCode}} {{{bad option "-oops": must be -format, -gmt, -locale, or -timezone} {CLOCK badOption -oops}} {{bad option "-bad", must be -base, -format, -gmt, -locale or -timezone} {CLOCK badOption -bad}} {{ambiguous option "-": must be -milliseconds or -microseconds} {TCL LOOKUP INDEX option -}}} -allow clock -tcl 8.6
+test {clock/244 a POSIX zone with no rules east of UTC} {lmap t {1206838799 1206838800 1224982799 1224982800} {clock format $t -format %H:%M:%S -timezone MET-1METDST}} {01:59:59 03:00:00 02:59:59 02:00:00} -allow clock -tcl 8.6
+test {clock/244 era names} {clock scan {31 12 0001 B.C.E.} -gmt 1 -base 0 -format {%d %m %Y %EE}} -62135856000 -allow clock -tcl 8.6

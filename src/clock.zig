@@ -339,8 +339,17 @@ fn parsePosix(a: std.mem.Allocator, s: []const u8) !?*Zone {
     const dname = parseName(s, &i) orelse return null;
     var doff = z.offset + 3600;
     if (i < s.len and s[i] != ',') doff = -(parseOffset(s, &i) orelse return null);
+    // With no rules, ProcessPosixTimeZone of clock.tcl takes the rules
+    // of the EU for a zone 0 to 12 hours east, and else the ones of the
+    // US.
+    const east_hours = @divTrunc(-std_west, 3600);
+    const std_hours: i64 = @intCast(@abs(@divTrunc(std_west, 3600)));
     var start: Rule = .{ .month = 3, .week = 2, .dow = 0, .time = 7200 };
     var end: Rule = .{ .month = 11, .week = 1, .dow = 0, .time = 7200 };
+    if (east_hours >= 0 and east_hours <= 12) {
+        start = .{ .month = 3, .week = 5, .dow = 0, .time = (if (std_hours > 2) 2 else std_hours + 1) * 3600 };
+        end = .{ .month = 10, .week = 5, .dow = 0, .time = (if (std_hours > 2) 3 else std_hours + 2) * 3600 };
+    }
     if (i < s.len) {
         if (s[i] != ',') return null;
         i += 1;
@@ -836,6 +845,12 @@ const Opts = struct {
 };
 
 fn seconds(it: *Interp, v: Value) Error!i64 {
+    if (v == .int) return v.int;
+    const t = try it.str(v);
+    // An integer out of 64 bits, such as 0x8000000000000000, is too
+    // large, as Tcl_GetWideIntFromObj gives it.
+    if (value.parseIntStrict(t)) |n| return n;
+    if (@import("bigint.zig").isIntegerText(t)) return it.failCode("ARITH IOVERFLOW {integer value too large to represent}", "integer value too large to represent", .{});
     return v.asInt() orelse it.failCode("TCL VALUE INTEGER", "expected integer but got {s}", .{try it.gotText(v)});
 }
 
@@ -862,15 +877,28 @@ fn parseOpts(it: *Interp, args: []const Value, usage: []const u8, allow_format: 
         } else if (allow_base and it.tcl9() and w.len > 1 and std.mem.startsWith(u8, "-validate", w)) {
             o.validate = try @import("expr.zig").truthy(it, v);
         } else {
-            const list: []const u8 = if (it.tcl9())
-                (if (allow_base) "-base, -format, -gmt, -locale, -timezone, or -validate" else if (allow_format) "-format, -gmt, -locale, or -timezone" else "-gmt, -locale, or -timezone")
-            else if (allow_base) "-base, -format, -gmt, -locale or -timezone" else if (allow_format) "-format, -gmt, -locale or -timezone" else "-gmt, -locale or -timezone";
-            return it.failCode("CLOCK badOption", "bad option \"{s}\": must be {s}", .{ w, list });
+            if (it.tcl9()) {
+                const list: []const u8 = if (allow_base) "-base, -format, -gmt, -locale, -timezone, or -validate" else if (allow_format) "-format, -gmt, -locale, or -timezone" else "-gmt, -locale, or -timezone";
+                return it.failCode("CLOCK badOption", "bad option \"{s}\": must be {s}", .{ w, list });
+            }
+            const code = try codeWord(it, "CLOCK badOption", w);
+            // The words of clock.tcl of Tcl 8.6, which differ by
+            // subcommand: ParseFormatArgs, and the scan and add procs.
+            if (allow_format and !allow_base) return it.failCode(code, "bad option \"{s}\": must be -format, -gmt, -locale, or -timezone", .{w});
+            return it.failCode(code, "bad option \"{s}\", must be {s}", .{ w, if (allow_base) "-base, -format, -gmt, -locale or -timezone" else "-gmt, -locale or -timezone" });
         }
     }
     if (gmt and zone_given) return it.failCode("CLOCK gmtWithTimezone", "cannot use -gmt and -timezone in same call", .{});
     if (gmt) o.zone = ":GMT";
     return o;
+}
+
+/// An error code with WORD as its last element, in braces when the word
+/// needs them.
+fn codeWord(it: *Interp, code: []const u8, word: []const u8) Error![]const u8 {
+    const plain = word.len > 0 and std.mem.indexOfAny(u8, word, " \t\n{}[]$\"\\;") == null;
+    if (plain) return std.fmt.allocPrint(it.alloc(), "{s} {s}", .{ code, word });
+    return std.fmt.allocPrint(it.alloc(), "{s} {{{s}}}", .{ code, word });
 }
 
 fn ctxAt(it: *Interp, secs: i64, z: *const Zone, locale: []const u8) Ctx {
@@ -914,12 +942,172 @@ const Fields = struct {
     secs: ?i64 = null,
     bce: bool = false,
     offset: ?i64 = null,
+    era: bool = false,
+    // The position in the format of each date and time field, by `Fd`,
+    // for the choice of a group of fields as Tcl makes it.
+    pos: [@typeInfo(Fd).@"enum".field_names.len]usize = @splat(0),
     // The positions of the groups in the format; the rightmost wins.
     pos_jd: usize = 0,
     pos_md: usize = 0,
     pos_yd: usize = 0,
     pos_wk: usize = 0,
 };
+
+/// The fields of a scan that the groups of Tcl name.
+const Fd = enum { era, century, yy, month, day, yday, jd, iso_century, iso_yy, iso_week, dow, hour, hour12, minute, second, ampm };
+
+/// Marks the fields that one format group set with the position `seq`.
+/// A field that an inner group, such as `%D`, set keeps its own position.
+fn markFields(f: *Fields, prev: *const Fields, seq: usize) void {
+    const pairs = .{
+        .{ "year", .century },         .{ "year", .yy },         .{ "century", .century }, .{ "yy", .yy },
+        .{ "month", .month },          .{ "day", .day },         .{ "yday", .yday },       .{ "jd", .jd },
+        .{ "iso_year", .iso_century }, .{ "iso_year", .iso_yy }, .{ "iso_yy", .iso_yy },   .{ "iso_week", .iso_week },
+        .{ "dow", .dow },              .{ "hour", .hour },       .{ "hour12", .hour12 },   .{ "minute", .minute },
+        .{ "second", .second },        .{ "pm", .ampm },
+    };
+    inline for (pairs) |pr| {
+        const now = @field(f, pr[0]);
+        const was = @field(prev, pr[0]);
+        if (now != null and (was == null or now.? != was.?)) {
+            const k = @backingInt(@as(Fd, pr[1]));
+            if (f.pos[k] < seq) f.pos[k] = seq;
+        }
+    }
+    if (f.era and !prev.era and f.pos[@backingInt(Fd.era)] < seq) f.pos[@backingInt(Fd.era)] = seq;
+}
+
+/// The group of fields that a scan with a format uses, as
+/// MakeParseCodeFromFields of clock.tcl chooses it: the lowest priority
+/// whose fields are all there, and of two of one priority the one with
+/// its fields later in the format. Gives the index into `groups`.
+fn chooseGroup(f: *const Fields, groups: []const Group) usize {
+    var best: ?usize = null;
+    var best_pos: [6]usize = @splat(0);
+    var best_len: usize = 0;
+    for (groups, 0..) |g, gi| {
+        if (best) |b| if (g.prio > groups[b].prio) break;
+        var ps: [6]usize = @splat(0);
+        var ok = true;
+        for (g.fields, 0..) |fd, k| {
+            const v = f.pos[@backingInt(fd)];
+            if (v == 0) {
+                ok = false;
+                break;
+            }
+            ps[k] = v;
+        }
+        if (!ok) continue;
+        std.mem.sort(usize, ps[0..g.fields.len], {}, std.sort.desc(usize));
+        if (best) |b| if (g.prio == groups[b].prio) {
+            var k: usize = 0;
+            while (k < @min(g.fields.len, best_len)) : (k += 1) {
+                if (ps[k] > best_pos[k]) break;
+                if (ps[k] < best_pos[k]) {
+                    ok = false;
+                    break;
+                }
+            }
+        };
+        if (!ok) continue;
+        best = gi;
+        best_pos = ps;
+        best_len = g.fields.len;
+    }
+    return best orelse groups.len - 1;
+}
+
+const Group = struct { fields: []const Fd, prio: u8 };
+
+/// DateParseActions of clock.tcl, with no `seconds` group: `%s` comes
+/// first in subScan.
+const date_groups = [_]Group{
+    .{ .fields = &.{.jd}, .prio = 1 },
+    .{ .fields = &.{ .era, .century, .yy, .month, .day }, .prio = 2 },
+    .{ .fields = &.{ .era, .century, .yy, .yday }, .prio = 2 },
+    .{ .fields = &.{ .century, .yy, .month, .day }, .prio = 3 },
+    .{ .fields = &.{ .century, .yy, .yday }, .prio = 3 },
+    .{ .fields = &.{ .iso_century, .iso_yy, .iso_week, .dow }, .prio = 3 },
+    .{ .fields = &.{ .yy, .month, .day }, .prio = 4 },
+    .{ .fields = &.{ .yy, .yday }, .prio = 4 },
+    .{ .fields = &.{ .iso_yy, .iso_week, .dow }, .prio = 4 },
+    .{ .fields = &.{ .month, .day }, .prio = 5 },
+    .{ .fields = &.{.yday}, .prio = 5 },
+    .{ .fields = &.{ .iso_week, .dow }, .prio = 5 },
+    .{ .fields = &.{.day}, .prio = 6 },
+    .{ .fields = &.{.dow}, .prio = 7 },
+    .{ .fields = &.{}, .prio = 8 },
+};
+
+/// TimeParseActions of clock.tcl.
+const time_groups = [_]Group{
+    .{ .fields = &.{ .hour12, .minute, .second, .ampm }, .prio = 2 },
+    .{ .fields = &.{ .hour, .minute, .second }, .prio = 2 },
+    .{ .fields = &.{ .hour12, .minute, .ampm }, .prio = 3 },
+    .{ .fields = &.{ .hour, .minute }, .prio = 3 },
+    .{ .fields = &.{ .hour12, .ampm }, .prio = 4 },
+    .{ .fields = &.{.hour}, .prio = 4 },
+    .{ .fields = &.{}, .prio = 5 },
+};
+
+/// The Julian day of an ISO year, week, and day of the week (0 or 7 is
+/// Sunday).
+fn isoJd(iy: i64, week: i64, dow: i64, change: i64) i64 {
+    const iso_dow = if (dow == 0) 7 else dow;
+    // January 4 is always in week 1.
+    const jan4 = toJd(iy, 1, 4, change);
+    const jan4_dow = @mod(jan4 + 1, 7);
+    const monday = jan4 - (if (jan4_dow == 0) @as(i64, 6) else jan4_dow - 1);
+    return monday + (week - 1) * 7 + iso_dow - 1;
+}
+
+fn twoDigit(yy: i64) i64 {
+    return if (yy <= 37) 2000 + yy else 1900 + yy;
+}
+
+/// The Julian day and the second of the day of a scan with a format, by
+/// the groups of Tcl. Fields out of the chosen groups have no effect.
+fn formatDate(f: *const Fields, b: Date, change: i64) struct { jd: i64, tod: i64 } {
+    const g = date_groups[chooseGroup(f, &date_groups)];
+    const fs = g.fields;
+    const full_year = if (f.year) |y| y else (f.century orelse 0) * 100 + (f.yy orelse 0);
+    var jd: i64 = b.jd;
+    if (fs.len == 1 and fs[0] == .jd) {
+        jd = f.jd.?;
+    } else if (fs.len > 0 and fs[0] == .era) {
+        const y = if (f.bce) 1 - full_year else full_year;
+        jd = if (fs[fs.len - 1] == .yday) toJd(y, 1, 1, change) + f.yday.? - 1 else toJd(y, f.month.?, f.day.?, change);
+    } else if (fs.len > 0 and fs[0] == .century) {
+        jd = if (fs[fs.len - 1] == .yday) toJd(full_year, 1, 1, change) + f.yday.? - 1 else toJd(full_year, f.month.?, f.day.?, change);
+    } else if (fs.len > 0 and fs[0] == .iso_century) {
+        jd = isoJd(f.iso_year orelse 0, f.iso_week.?, f.dow.?, change);
+    } else if (fs.len > 0 and fs[0] == .yy) {
+        const y = twoDigit(f.yy.?);
+        jd = if (fs[fs.len - 1] == .yday) toJd(y, 1, 1, change) + f.yday.? - 1 else toJd(y, f.month.?, f.day.?, change);
+    } else if (fs.len > 0 and fs[0] == .iso_yy) {
+        jd = isoJd(twoDigit(f.iso_yy.?), f.iso_week.?, f.dow.?, change);
+    } else if (fs.len == 2 and fs[0] == .month) {
+        jd = toJd(b.year, f.month.?, f.day.?, change);
+    } else if (fs.len == 1 and fs[0] == .yday) {
+        jd = toJd(b.year, 1, 1, change) + f.yday.? - 1;
+    } else if (fs.len == 2 and fs[0] == .iso_week) {
+        jd = isoJd(b.iso_year, f.iso_week.?, f.dow.?, change);
+    } else if (fs.len == 1 and fs[0] == .day) {
+        jd = toJd(b.year, b.month, f.day.?, change);
+    } else if (fs.len == 1 and fs[0] == .dow) {
+        jd = isoJd(b.iso_year, b.iso_week, f.dow.?, change);
+    }
+    const t = time_groups[chooseGroup(f, &time_groups)].fields;
+    var tod: i64 = 0;
+    if (t.len > 0) {
+        var h: i64 = if (t[0] == .hour12) @mod(f.hour12.?, 12) + (if (f.pm.?) @as(i64, 12) else 0) else f.hour.?;
+        _ = &h;
+        const m: i64 = if (t.len >= 3 or (t.len == 2 and t[1] == .minute)) f.minute.? else 0;
+        const sec: i64 = if ((t.len == 4) or (t.len == 3 and t[2] == .second)) f.second.? else 0;
+        tod = h * 3600 + m * 60 + sec;
+    }
+    return .{ .jd = jd, .tod = tod };
+}
 
 const Scan = struct {
     it: *Interp,
@@ -987,6 +1175,8 @@ const Scan = struct {
             p.seq += 1;
             const seq = p.seq;
             if (c != 'n' and c != 't' and c != '%') p.ws();
+            const prev = p.f;
+            defer markFields(&p.f, &prev, seq);
             const f = &p.f;
             var n: ?i64 = null;
             if (mod == 'O') {
@@ -1060,12 +1250,24 @@ const Scan = struct {
                         neg = p.s[p.i] == '-';
                         p.i += 1;
                     }
-                    const v = p.num(19) orelse return false;
-                    f.secs = if (neg) -v else v;
+                    // ScanWide of clock.tcl: any count of digits, in the
+                    // range of a wide integer.
+                    const st = p.i;
+                    while (p.i < p.s.len and std.ascii.isDigit(p.s[p.i])) p.i += 1;
+                    if (p.i == st) return false;
+                    var big: i128 = 0;
+                    for (p.s[st..p.i]) |d| {
+                        big = big * 10 + (d - '0');
+                        if (big > 1 << 64) break;
+                    }
+                    if (neg) big = -big;
+                    if (big > std.math.maxInt(i64) or big < std.math.minInt(i64)) return p.it.failCode("CLOCK integervalueTooLarge", "integer value too large to represent", .{});
+                    f.secs = @intCast(big);
                 },
                 'S' => f.second = n orelse (p.num(2) orelse return false),
                 'u', 'w' => {
                     const v = n orelse (p.num(1) orelse return false);
+                    if (v > 7) return p.it.failCode("CLOCK badDayOfWeek", "day of week is greater than 7", .{});
                     f.dow = @mod(v, 7);
                     f.pos_wk = seq;
                 },
@@ -1111,12 +1313,20 @@ const Scan = struct {
                     if (mod != 'E') return false;
                     const bce = try p.it.str(msg(p.it, L, "BCE"));
                     const ce = try p.it.str(msg(p.it, L, "CE"));
-                    if (p.i + bce.len <= p.s.len and std.ascii.eqlIgnoreCase(p.s[p.i .. p.i + bce.len], bce)) {
-                        f.bce = true;
-                        p.i += bce.len;
-                    } else if (p.i + ce.len <= p.s.len and std.ascii.eqlIgnoreCase(p.s[p.i .. p.i + ce.len], ce)) {
-                        p.i += ce.len;
-                    } else return false;
+                    f.era = true;
+                    // The era names of clock.tcl: the ones of the locale,
+                    // and B.C.E., C.E., B.C., and A.D.; the longest that
+                    // matches wins.
+                    const names = [_]struct { []const u8, bool }{ .{ bce, true }, .{ ce, false }, .{ "b.c.e.", true }, .{ "c.e.", false }, .{ "b.c.", true }, .{ "a.d.", false } };
+                    var best: ?usize = null;
+                    for (names, 0..) |e, ei| {
+                        const t = e[0];
+                        if (t.len == 0 or p.i + t.len > p.s.len or !std.ascii.eqlIgnoreCase(p.s[p.i .. p.i + t.len], t)) continue;
+                        if (best == null or t.len > names[best.?][0].len) best = ei;
+                    }
+                    const hit = best orelse return false;
+                    f.bce = names[hit][1];
+                    p.i += names[hit][0].len;
                 },
                 else => return p.it.failCode("CLOCK badFormat", "bad format field %{c}", .{c}),
             }
@@ -1173,26 +1383,7 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
     const z = try zoneOf(it, o.zone);
     const base = o.base orelse @divFloor(try nowMicros(it), 1000000);
     const change = changeDate(it, o.locale);
-    // Relative items of the free form: "+1 month -1 day", "2 weeks ago",
-    // "tomorrow". They move the date of the rest of the text, or the base.
-    if (o.format == null) if (try relative(it, text)) |rel| {
-        var t: i64 = base;
-        if (rel.rest.len > 0) {
-            const again = try it.alloc().dupe(Value, args);
-            again[0] = .{ .str = rel.rest };
-            t = (try subScan(it, again)).asInt() orelse base;
-        }
-        var add: std.ArrayList(Value) = .empty;
-        try add.append(it.alloc(), .{ .int = t });
-        try add.appendSlice(it.alloc(), rel.items);
-        var k: usize = 1;
-        while (k + 1 < args.len) : (k += 2) {
-            const name = try it.str(args[k]);
-            if (eql(name, "-base") or eql(name, "-format")) continue;
-            try add.appendSlice(it.alloc(), args[k .. k + 2]);
-        }
-        return subAdd(it, add.items);
-    };
+    if (o.format == null) return freeScan(it, text, base, o, z);
     var f: Fields = .{};
     if (o.format) |fmt| {
         var p: Scan = .{ .it = it, .s = text, .locale = o.locale };
@@ -1200,11 +1391,27 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
         p.ws();
         if (!ok or p.i != text.len) return it.failCode("CLOCK badInputString", "input string does not match supplied format", .{});
         f = p.f;
-    } else f = try freeForm(it, text);
+    }
     if (f.secs) |s| return .{ .int = s };
     const b = baseFields(it, base, z, o.locale);
     const check = it.tcl9() and o.validate;
     if (check) try validFields(it, &f, b.year, change);
+    // The groups of fields of clock.tcl of Tcl 8.6. Tcl 9.1 keeps the
+    // rule below: the rightmost group of fields.
+    if (o.format != null and !it.tcl9()) {
+        const r = formatDate(&f, b, change);
+        if (r.jd > 5373484) return it.failCode("CLOCK dateTooLarge", "requested date too large to represent", .{});
+        const local = (r.jd - epoch_jd) * 86400 + r.tod;
+        if (f.offset) |off| return .{ .int = local - off };
+        const utc = localToUtc(z, local);
+        if (check) {
+            // A local time that a change to daylight time skips.
+            if (utc + at(z, utc).offset != local) return invalid(it, "invalid time (does not exist in this time-zone)", "out-of-time");
+            // A day of the week that the chosen date does not have.
+            if (f.dow != null and f.pos[@backingInt(Fd.iso_week)] == 0 and @mod(r.jd + 1, 7) != @mod(f.dow.?, 7)) return invalid(it, "invalid day of week", "day of week");
+        }
+        return .{ .int = utc };
+    }
     const has_date = f.jd != null or f.year != null or f.yy != null or f.century != null or f.month != null or f.day != null or f.yday != null or f.iso_year != null or f.iso_yy != null or f.iso_week != null or f.dow != null;
     var jd = b.jd;
     if (has_date) {
@@ -1289,99 +1496,106 @@ fn validFields(it: *Interp, f: *const Fields, base_year: i64, change: i64) Error
     }
 }
 
-/// The common forms with no format: an ISO date, a US date, a time.
-const Relative = struct { rest: []const u8, items: []const Value };
-
-/// Splits the relative items off a free-form text: a signed count and a
-/// unit, with "ago" after it to go back, and the words tomorrow,
-/// yesterday, today, and now. Gives null when the text has none.
-fn relative(it: *Interp, text: []const u8) Error!?Relative {
+/// FreeScan of clock.tcl: a text with no format, by the grammar of
+/// tclGetDate.y (`clockfree.zig`). The date, the time, and the zone of
+/// the text replace the ones of the base; then the relative units, the
+/// weekday, and the ordinal month move the time. The calendar changes
+/// on the Julian day 2361222, as in Tcl, whatever the locale.
+fn freeScan(it: *Interp, text: []const u8, base: i64, o: Opts, given: *const Zone) Error!Value {
     const a = it.alloc();
-    var words: std.ArrayList([]const u8) = .empty;
-    var tok = std.mem.tokenizeAny(u8, text, " \t\n");
-    while (tok.next()) |w| try words.append(a, w);
-    const units = [_][2][]const u8{
-        .{ "year", "years" },     .{ "month", "months" }, .{ "fortnight", "fortnight" }, .{ "week", "weeks" },
-        .{ "day", "days" },       .{ "hour", "hours" },   .{ "minute", "minutes" },      .{ "min", "minutes" },
-        .{ "second", "seconds" }, .{ "sec", "seconds" },
+    const change: i64 = 2361222;
+    const b = ctxAt(it, base, given, o.locale);
+    const r = switch (try @import("clockfree.zig").scan(a, text, .{ b.d.year, b.d.month, b.d.day })) {
+        .ok => |r| r,
+        .fail => |e| {
+            // Tcl 8.6 names the columns of a syntax error; the text of
+            // Tcl 9.1 here has no columns.
+            var m = e.message;
+            if (it.tcl9()) if (std.mem.indexOf(u8, m, " (characters ")) |k| {
+                m = m[0..k];
+            };
+            return it.failCode(if (it.tcl9()) "CLOCK badInputString" else "NONE", "unable to convert date-time string \"{s}\": {s}", .{ text, m });
+        },
     };
-    var items: std.ArrayList(Value) = .empty;
-    var rest: std.ArrayList(u8) = .empty;
-    var i: usize = 0;
-    while (i < words.items.len) : (i += 1) {
-        const w = try std.ascii.allocLowerString(a, words.items[i]);
-        if (eql(w, "tomorrow") or eql(w, "yesterday")) {
-            try items.appendSlice(a, &.{ .{ .int = if (w[0] == 't') 1 else -1 }, .{ .str = "days" } });
-            continue;
-        }
-        if (eql(w, "today") or eql(w, "now")) {
-            try items.appendSlice(a, &.{ .{ .int = 0 }, .{ .str = "days" } });
-            continue;
-        }
-        // A count with a sign or a plain count, then a unit.
-        var count: ?i64 = null;
-        var unit_at = i + 1;
-        if (std.fmt.parseInt(i64, w, 10)) |n| {
-            count = n;
-        } else |_| {
-            if ((w[0] == '+' or w[0] == '-') and w.len == 1 and i + 1 < words.items.len) {
-                if (std.fmt.parseInt(i64, words.items[i + 1], 10)) |n| {
-                    count = if (w[0] == '-') -n else n;
-                    unit_at = i + 2;
-                } else |_| {}
-            }
-        }
-        if (count != null and unit_at < words.items.len) {
-            const u = try std.ascii.allocLowerString(a, words.items[unit_at]);
-            const found: ?[]const u8 = for (units) |pair| {
-                if (eql(u, pair[0]) or (u.len > pair[0].len and std.mem.startsWith(u8, u, pair[0]) and u[u.len - 1] == 's')) break pair[1];
-            } else null;
-            if (found) |unit| {
-                var n = count.?;
-                var next = unit_at + 1;
-                if (next < words.items.len and std.ascii.eqlIgnoreCase(words.items[next], "ago")) {
-                    n = -n;
-                    next += 1;
-                }
-                if (eql(unit, "fortnight")) {
-                    try items.appendSlice(a, &.{ .{ .int = n * 14 }, .{ .str = "days" } });
-                } else try items.appendSlice(a, &.{ .{ .int = n }, .{ .str = unit } });
-                i = next - 1;
-                continue;
-            }
-        }
-        if (rest.items.len > 0) try rest.append(a, ' ');
-        try rest.appendSlice(a, words.items[i]);
+    var spec = o.zone;
+    var z = given;
+    var y = b.d.year;
+    var m = b.d.month;
+    var d = b.d.day;
+    var sod: i64 = @mod(base + b.here.offset, 86400);
+    if (r.date) |dt| {
+        y = dt[0];
+        if (y < 100) y += if (y >= 39) @as(i64, 1900) else 2000;
+        m = dt[1];
+        d = dt[2];
+        if (r.time == null) sod = 0;
     }
-    if (items.items.len == 0) return null;
-    return .{ .rest = rest.items, .items = items.items };
-}
-
-fn freeForm(it: *Interp, text: []const u8) Error!Fields {
-    var f: Fields = .{};
-    const t = std.mem.trim(u8, text, " \t\n");
-    var p: Scan = .{ .it = it, .s = t, .locale = "c" };
-    // The common forms of the free-form scan of Tcl: ISO dates, US
-    // dates, a day and a month name ("1 january 2004", "Jan 1, 2004"),
-    // each with an optional time, and a time alone.
-    const forms = [_][]const u8{
-        "%Y-%m-%d %H:%M:%S",    "%Y-%m-%d %H:%M",        "%Y-%m-%d",           "%Y-%m-%dT%H:%M:%S",
-        "%m/%d/%Y %H:%M:%S",    "%m/%d/%Y %H:%M",        "%m/%d/%Y",           "%d %b %Y %H:%M:%S",
-        "%d %b %Y %H:%M",       "%d %b %Y",              "%b %d, %Y %H:%M:%S", "%b %d, %Y %H:%M",
-        "%b %d, %Y",            "%b %d %Y %H:%M:%S",     "%b %d %Y %H:%M",     "%b %d %Y",
-        "%a %b %d %H:%M:%S %Y", "%H:%M:%S",              "%H:%M",              "%H:%M:%S %p",
-        "%H:%M %p",             "%a, %d %b %Y %H:%M:%S", "%a, %d %b %Y %H:%M", "%a, %d %b %Y",
-    };
-    for (forms) |fm| {
-        p = .{ .it = it, .s = t, .locale = "c" };
-        if (try p.apply(fm, 0)) {
-            if (p.i == t.len) {
-                f = p.f;
-                return f;
-            }
-        }
+    if (r.zone) |zn| {
+        // FormatNumericTimeZone of clock.tcl.
+        const off = 60 * zn[0] + 3600 * zn[1];
+        var buf: std.ArrayList(u8) = .empty;
+        try buf.append(a, if (off < 0) '-' else '+');
+        const u: u64 = @abs(off);
+        try buf.print(a, "{d:0>2}{d:0>2}", .{ u / 3600, u % 3600 / 60 });
+        if (u % 60 != 0) try buf.print(a, "{d:0>2}", .{u % 60});
+        spec = buf.items;
+        z = try zoneOf(it, spec);
     }
-    return it.failCode("CLOCK badInputString", "unable to convert date-time string \"{s}\": syntax error", .{text});
+    const check = it.tcl9() and o.validate;
+    if (check) {
+        // -validate of Tcl 9.1: the fields of the text in their range.
+        var f: Fields = .{};
+        if (r.date != null) {
+            f.year = y;
+            f.month = m;
+            f.day = d;
+        }
+        if (r.hms) |t| {
+            if (t[3] == 0) f.hour = t[0] else {
+                f.hour12 = t[0];
+                f.pm = t[3] == 2;
+            }
+            f.minute = t[1];
+            f.second = t[2];
+        }
+        try validFields(it, &f, y, change);
+    }
+    const jd = toJd(y, m, 1, change) + d - 1;
+    if (check and r.date != null) if (r.dow) |w| if (@mod(jd + 1, 7) != @mod(w, 7)) return invalid(it, "invalid day of week", "day of week");
+    if (r.time) |t| {
+        sod = t;
+    } else if (r.weekday != null or r.ord_month != null or (r.rel != null and (r.rel.?[0] != 0 or r.rel.?[1] != 0))) sod = 0;
+    var secs = localToUtc(z, (jd - epoch_jd) * 86400 + sod);
+    const tz_args = [_]Value{ .{ .str = "-timezone" }, .{ .str = spec }, .{ .str = "-locale" }, .{ .str = o.locale } };
+    if (r.rel) |rel| {
+        const args = [_]Value{ .{ .int = secs }, .{ .int = rel[0] }, .{ .str = "months" }, .{ .int = rel[1] }, .{ .str = "days" }, .{ .int = rel[2] }, .{ .str = "seconds" } } ++ tz_args;
+        secs = (try subAdd(it, &args)).asInt() orelse secs;
+    }
+    if (r.weekday) |wd| {
+        const d2 = ctxAt(it, secs, z, o.locale).d;
+        // WeekdayOnOrBefore of clock.tcl.
+        const j = d2.jd + 6;
+        const k = @mod(wd[1] + 6, 7);
+        var jw = j - @mod(j - k, 7) + 7 * wd[0];
+        if (wd[0] > 0) jw -= 7;
+        secs = localToUtc(z, (jw - epoch_jd) * 86400 + sod);
+    }
+    if (r.ord_month) |om| {
+        var ord = om[0];
+        var diff: i64 = undefined;
+        if (ord > 0) {
+            diff = om[1] - m;
+            if (diff <= 0) diff += 12;
+            ord -= 1;
+        } else {
+            diff = m - om[1];
+            if (diff >= 0) diff -= 12;
+            ord += 1;
+        }
+        const args = [_]Value{ .{ .int = secs }, .{ .int = ord }, .{ .str = "years" }, .{ .int = diff }, .{ .str = "months" } } ++ tz_args;
+        secs = (try subAdd(it, &args)).asInt() orelse secs;
+    }
+    return .{ .int = secs };
 }
 
 // ---- add ----
@@ -1473,10 +1687,14 @@ pub fn cmdClock(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         var div: i64 = 1;
         if (args.len == 1) {
             const o = try it.str(args[0]);
-            if (o.len > 1 and std.mem.startsWith(u8, "-milliseconds", o)) {
+            const milli = o.len > 0 and std.mem.startsWith(u8, "-milliseconds", o);
+            const micro = o.len > 0 and std.mem.startsWith(u8, "-microseconds", o);
+            // Tcl_GetIndexFromObj: a prefix of both is ambiguous.
+            if (milli and micro) return it.failCode(try codeWord(it, "TCL LOOKUP INDEX option", o), "ambiguous option \"{s}\": must be -milliseconds or -microseconds", .{o});
+            if (milli) {
                 div = 1000;
-            } else if (!(o.len > 1 and std.mem.startsWith(u8, "-microseconds", o))) {
-                return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -milliseconds or -microseconds", .{o});
+            } else if (!micro) {
+                return it.failCode(try codeWord(it, "TCL LOOKUP INDEX option", o), "bad option \"{s}\": must be -milliseconds or -microseconds", .{o});
             }
         }
         return .{ .int = @divFloor(try nowMicros(it), div) };

@@ -184,6 +184,7 @@ pub const Output = interp.Output;
 
 test {
     _ = @import("notify_windows.zig");
+    _ = @import("clockfree.zig");
     _ = value;
     _ = limitflags;
     _ = dns;
