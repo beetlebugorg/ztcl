@@ -1,0 +1,1 @@
+- **The command `sqlite3`.** In a build with `-Dmod-sqlite=true`, the capability `sqlite` turns on `sqlite3`, with the methods of the Tcl binding of SQLite: `eval`, `onecolumn`, `exists`, `transaction`, `function`, and others. Variables bind as values, the work of SQLite counts in the compute limit, and a file of a database needs the capability `file` (ztcl#1218).

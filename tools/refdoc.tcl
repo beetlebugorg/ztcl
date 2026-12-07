@@ -67,7 +67,7 @@ namespace eval refdoc {
     variable KEYS {
         command block subcommand block option block argument block
         summary prose description prose returns prose noerrors prose
-        since text tcl text capability text cost text page text area text kind text setup text
+        since text tcl text capability text module text cost text page text area text kind text setup text
         type text default text value text dbname text dbclass text
         synopsis repeat release repeat difference repeat
         see list names list flags list values list
@@ -78,7 +78,7 @@ namespace eval refdoc {
     # The keys of each kind of node. A key in REQUIRED must be there.
     variable ALLOWED
     array set ALLOWED {
-        command {area kind since setup synopsis summary description returns tcl capability flags cost names page see release difference noerrors argument option example error subcommand look binding event state}
+        command {area kind since setup synopsis summary description returns tcl capability module flags cost names page see release difference noerrors argument option example error subcommand look binding event state}
         subcommand {since synopsis summary description returns tcl capability flags cost see release difference noerrors argument option example error}
         option {value type default values choice summary description since tcl see noerrors dbname dbclass example error look}
         argument {type summary description default optional repeats values choice}
@@ -525,6 +525,16 @@ proc refdoc::run {runner flags release items {setup {}}} {
     return [list $out $got]
 }
 
+# True when RUNNER with FLAGS has the command NAME.
+proc refdoc::hasCommand {runner flags name} {
+    variable root
+    set path [file join $root zig-out refdoc-probe-[pid].tcl]
+    writefile $path "puts \[llength \[info commands [list $name]\]\]"
+    set ok [expr {![catch {exec $runner {*}[dict get [settings] flags] {*}$flags $path} out] && [string trim $out] eq "1"}]
+    file delete $path
+    return $ok
+}
+
 proc refdoc::check {runner {only {}}} {
     set entries [loadall $only]
     set rels [dict get [settings] release]
@@ -532,6 +542,12 @@ proc refdoc::check {runner {only {}}} {
     set count 0
     set fails {}
     foreach e $entries {
+        # A command of an optional module, such as `module sqlite`, runs
+        # only in a runner with that module.
+        if {[has $e module] && ![hasCommand $runner [get $e flags] [get $e name]]} {
+            puts "skip [get $e file]: no module [get $e module] in $runner"
+            continue
+        }
         foreach group [groups $e] {
             lassign $group label tcl flags items
             foreach r $rels {

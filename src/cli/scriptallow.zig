@@ -157,7 +157,7 @@ fn about(c: Capability) []const u8 {
         .exec => "run programs, with the full power and the environment of your user account",
         .random => "entropy of the system",
         .env => "read the environment variables, the host name, and the folders of the user",
-        .sqlite => "no command yet (kept for SQLite)",
+        .sqlite => "SQLite databases with sqlite3, in a build with the module sqlite",
         .thread => "threads: thread::*, tsv::*, and tpool::*",
         .embedded => "the files of the zip mounts of the program",
         .launch => "open URLs and files in other apps, with the full power of your user account",

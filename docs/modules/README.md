@@ -9,6 +9,7 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [`ztcl::tui`](tui.md) | Draws widgets of Tk in a grid of cells: frames, labels, and buttons, the packer, bindings, and the focus, with a test backend. | `tui` | each target |
 | [`ztcl::crypto`](crypto.md) | Gives MD5, SHA-1, SHA-256, SHA-384, and SHA-512 hashes and HMACs of bytes, checks Ed25519 and ECDSA P-256 signatures, and signs bytes with an Ed25519 seed. | none | each target |
 | [`ztcl::text`](text.md) | Cuts text into grapheme clusters, words, and sentences (Unicode 18), and gives its display width. | none | each target, and WebAssembly |
+| [`sqlite3`](sqlite.md) | Opens SQLite databases and runs SQL, with the Tcl binding of SQLite. | `sqlite` (a file also needs `file`) | each native target, in a build with `-Dmod-sqlite=true` |
 | [`ztcl::markdown`](markdown.md) | Reads Markdown (CommonMark 0.31.2 and GFM) and gives its HTML, its events with their ranges in the source, or its tree. | none | each target, and WebAssembly |
 | [`ztcl::tensor`](tensor.md) | Typed tensors of f32, f64, or i32 with broadcast arithmetic, matmul, reductions, and softmax, bit-exact in each build. | none (`read` needs `channels`) | each target, WebAssembly too |
 | [`ztcl::train`](train.md) | Trains a decoder-only transformer (GPT style) with a byte-level BPE tokenizer, AdamW, a warmup and a cosine schedule, checkpoints, distillation, and int8 export, on the CPU or the GPU. | none (the GPU needs `gpu`) | each target, WebAssembly too |
