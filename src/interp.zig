@@ -1141,6 +1141,8 @@ pub const Interp = struct {
     /// state of its watches.
     device_host: ?@import("device.zig").Host = null,
     device: ?*@import("device.zig").State = null,
+    /// The templates and the partials of `ztcl::template` (template/render.zig).
+    template: ?*@import("template/render.zig").State = null,
     /// The limits of the guests of `ztcl::vm`.
     vm_host: @import("microvm.zig").Host = .{},
     vm_state: ?*anyopaque = null,
@@ -2133,6 +2135,7 @@ pub const Interp = struct {
         @import("interplimit.zig").free(it);
         if (comptime chan_supported) @import("chan.zig").closeAll(it);
         it.dns_cache.deinit(it.heap.backing);
+        if (it.template) |t| t.deinit(it.heap.backing);
         @import("watch.zig").closeAll(it);
         @import("device.zig").closeAll(it);
         if (comptime @import("build_options").mod_vt) @import("vt.zig").closeAll(it);
