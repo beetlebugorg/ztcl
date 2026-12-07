@@ -1,0 +1,1 @@
+- **Fixed:** the search page of the site has the links of the sub-bar in the order of `links.tsv`: Flight Manual 1.0.0-alpha.5 gives the search page to the hook of the plugin.
