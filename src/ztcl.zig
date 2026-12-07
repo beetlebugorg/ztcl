@@ -183,6 +183,7 @@ pub const Error = interp.Error;
 pub const Output = interp.Output;
 
 test {
+    _ = @import("template/cmd.zig");
     _ = @import("notify_windows.zig");
     _ = @import("clockfree.zig");
     _ = value;
