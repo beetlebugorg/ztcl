@@ -192,6 +192,11 @@ jobs:
     if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Docs check runs the runner of this job on another runner, which can
+    # have an older CPU: the build uses the fixed CPU of the action
+    # use-build, not the CPU of this runner.
+    env:
+      ZTCL_CPU: x86_64_v3
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/setup-zig
