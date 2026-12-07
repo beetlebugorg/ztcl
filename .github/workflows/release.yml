@@ -152,6 +152,10 @@ jobs:
         if: matrix.target == 'x86_64-linux-gnu'
         run: |
           command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+          # The check uses the test tools of the commit of this run, so a
+          # fix to a tool reaches a tag that exists. The build uses the tag.
+          git fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q "$GITHUB_SHA" -- tools/libztcl tools/lib tests/libztcl
           tclsh tools/libztcl/kit.tcl "pkg/libztcl-${TAG#v}-x86_64-linux-gnu"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
