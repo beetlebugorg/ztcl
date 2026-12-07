@@ -1,0 +1,1 @@
+- **Added:** the npm package `@beetlebug/ztcl` has `ztcl-host.wasm` with the module `web` (the `web::` commands), and `ztcl-shell.wasm` with the module `shell`. A site loads them from npm and keeps no copy.
