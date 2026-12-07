@@ -1,0 +1,1 @@
+- **A C command with a name such as `::a::b` works.** `Tcl_CreateObjCommand` drops the leading `::` and makes the namespace `a` when it is new, as Tcl does. Before, the command was there but no call found it: `invalid command name`.

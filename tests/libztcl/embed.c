@@ -153,6 +153,8 @@ AppInit(Tcl_Interp *interp)
     Tcl_CreateObjCommand(interp, "fsplit", PathCmd, (ClientData)"s", NULL);
     Tcl_CreateObjCommand(interp, "fjoin", PathCmd, (ClientData)"j", NULL);
     Tcl_CreateObjCommand(interp, "fcwd", PathCmd, (ClientData)"c", NULL);
+    /* A name from the global namespace, in a namespace that is new. */
+    Tcl_CreateObjCommand(interp, "::embed::ns::sum", SumCmd, NULL, NULL);
 #ifdef _WIN32
     Tcl_CreateObjCommand(interp, "wide", WideCmd, NULL, NULL);
 #endif

@@ -5,6 +5,7 @@ puts "embed $embed argc $argc argv {$argv}"
 puts "argv0 [file tail $argv0] interactive $tcl_interactive"
 puts "sum [sum 1 2 3 40]"
 puts "rev [rev {a b {c d} e}]"
+puts "ns [::embed::ns::sum 1 2] [embed::ns::sum 3] [namespace exists ::embed::ns] [info commands ::embed::ns::*]"
 puts "catch [catch {sum 1 x} msg] $msg"
 puts "catch [catch {rev} msg] $msg"
 proc fib n { expr {$n < 2 ? $n : [fib [expr {$n - 1}]] + [fib [expr {$n - 2}]]} }
