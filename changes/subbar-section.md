@@ -1,0 +1,1 @@
+- **Fixed:** the link of the sub-bar of the section of a page stays lit on each page of the section: Learn on a lesson, Performance, Playground, Reference, and Docs.
