@@ -145,6 +145,8 @@ h1, h2, h3, h4 { font-family: var(--head); }
   font: 16px/1.4 var(--sans);
 }
 .bb-wrap { display: grid; grid-template-columns: minmax(0, 1fr) var(--bb-search-w) minmax(0, 1fr); align-items: center; column-gap: 16px; height: 60px; max-width: var(--wrap); margin: 0 auto; padding: 0 24px; }
+/* A site with no search field gives the center column to the brand. */
+.bb-wrap:not(:has(> form.search)) { grid-template-columns: minmax(0, 1fr) 0 auto; }
 .bb-brand { grid-column: 1; display: flex; align-items: center; gap: 16px; min-width: 0; }
 .bb-wrap > form.search { grid-column: 2; width: 100%; min-width: 0; max-width: none; margin: 0; }
 .bb-end { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 4px; }
