@@ -2174,7 +2174,12 @@ pub const Interp = struct {
         return it.heap.allocator();
     }
 
-    pub fn register(it: *Interp, name: []const u8, f: NativeFn) Allocator.Error!void {
+    /// Registers the native command `name`. A name is from the global
+    /// namespace: `::ztk::photo` and `ztk::photo` are the same command.
+    /// The table keeps the name without the leading `::`, the key of
+    /// `commandKey`.
+    pub fn register(it: *Interp, qualified: []const u8, f: NativeFn) Allocator.Error!void {
+        const name = std.mem.trimStart(u8, qualified, ":");
         // The native command of a built-in ensemble of Tcl.
         if (builtinens.baseIndex(name)) |i| it.ens_base[i] = f;
         const c = try it.alloc().create(Command);
