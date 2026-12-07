@@ -3,17 +3,15 @@
 # The package ztcl::template 1.0: templates in the style of Handlebars
 # for Tcl values. src/template/cmd.zig has this file.
 #
-# This file is the thin Tcl layer. The parse of a template and the Tcl
-# code of its proc come from the native command
-# ztcl::template::_body TEXT HELPERS ?NS? (src/template/parse.zig and
-# gen.zig). HELPERS is the list of the names of the helpers that exist
-# when the template compiles, and NS is the namespace of a built file.
+# This file is the thin Tcl layer. The work is native:
 #
-# "compile" makes a plain Tcl proc from that code, once for each text.
-# The proc has no parse and no eval at run time, so the bytecode
-# compiler and the JIT run it as any proc. "build" writes the same procs
-# to a Tcl file, which needs only the small runtime of
-# src/template/rt.tcl, so it runs in tclsh 8.6 and 9 too.
+# - "compile" parses the text once with ztcl::template::_compile
+#   (src/template/render.zig), and makes a proc that renders the tree
+#   with ztcl::template::_run, with no Tcl code in between. The helpers
+#   and the partials resolve at the time of the render.
+# - "build" writes Tcl procs from ztcl::template::_body TEXT HELPERS NS
+#   (src/template/gen.zig). A built file needs only the small runtime
+#   of src/template/rt.tcl, so it runs in tclsh 8.6 and 9 too.
 #
 # Tcl values have no type: a dict and a list of an even length can be
 # the same string. So the template says which one it reads: a path step
@@ -28,11 +26,7 @@ package require ztcl::template::rt 1.0
 namespace eval ::ztcl::template {
     variable count 0
     variable cache
-    variable partials
-    variable texts
     array set cache {}
-    array set partials {}
-    array set texts {}
     namespace export build compile render eval partial helper
     namespace ensemble create -subcommands {build compile render eval partial helper}
 }
@@ -41,36 +35,16 @@ proc ::ztcl::template::Fail {msg} {
     return -code error -errorcode {ZTCL TEMPLATE} $msg
 }
 
-# The Tcl code of the body of the proc of TEXT, from the native parser.
-# In a proc in memory (ns empty), the code calls the helpers and the
-# partials of now directly.
+# The Tcl code of the body of the proc of TEXT for "build", in the
+# namespace ns of the built file.
 proc ::ztcl::template::Body {text} {
     variable ns
-    variable partials
-    if {$ns ne ""} {return [_body $text [array get ::ztcl::template::rt::helpers] $ns]}
-    return [_body $text [array get ::ztcl::template::rt::helpers] "" [array names partials]]
-}
-
-# Compiles each cached template and each partial again, under the same
-# names, after a change of the helpers or of a partial.
-proc ::ztcl::template::Again {} {
-    variable cache
-    variable texts
-    variable ns ""
-    foreach {name text} [array get texts] {proc ::ztcl::template::p::$name {data args} [Body $text]}
-    foreach {text cmd} [array get cache] {proc $cmd {data args} [Body $text]}
+    return [_body $text [array get ::ztcl::template::rt::helpers] $ns]
 }
 
 namespace eval ::ztcl::template {variable ns ""}
-namespace eval ::ztcl::template::p {}
 
 # ---- Run --------------------------------------------------------------
-
-proc ::ztcl::template::Partial {name data root} {
-    variable partials
-    if {![info exists partials($name)]} {Fail "no partial \"$name\""}
-    return [$partials($name) $data $root]
-}
 
 # ---- Commands ---------------------------------------------------------
 
@@ -79,11 +53,10 @@ proc ::ztcl::template::Partial {name data root} {
 proc ::ztcl::template::compile {text} {
     variable cache
     variable count
-    variable ns ""
     if {[info exists cache($text)]} {return $cache($text)}
-    set body [Body $text]
+    set id [_compile $text]
     set name ::ztcl::template::t[incr count]
-    proc $name {data args} $body
+    proc $name {data args} "::ztcl::template::_run $id \$data {*}\[lrange \$args 0 0\]"
     set cache($text) $name
     return $name
 }
@@ -108,23 +81,10 @@ proc ::ztcl::template::eval {text args} {
 }
 
 # ztcl::template partial NAME TEXT
-# A partial is the proc ::ztcl::template::p::NAME, so a template that
-# calls it directly gets the new text of the partial.
+# The partial NAME is the tree of TEXT. A template finds its partials
+# by name at the time of the render, so a new text applies at once.
 proc ::ztcl::template::partial {name text} {
-    variable partials
-    variable texts
-    variable ns ""
-    set new [expr {![info exists partials($name)]}]
-    if {[regexp {^[A-Za-z0-9_.-]+$} $name]} {
-        set texts($name) $text
-        set partials($name) ::ztcl::template::p::$name
-        proc ::ztcl::template::p::$name {data args} [Body $text]
-    } else {
-        set partials($name) [compile $text]
-    }
-    # A new partial: the templates that called it by its name call it
-    # directly now.
-    if {$new} Again
+    _partial $name [_compile $text]
     return
 }
 
@@ -134,9 +94,7 @@ proc ::ztcl::template::partial {name text} {
 # An empty COMMAND removes the helper.
 proc ::ztcl::template::helper {name args} {
     if {[llength $args] > 1} {return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"ztcl::template helper name ?command?\""}
-    set r [::ztcl::template::rt::helper $name {*}$args]
-    if {[llength $args]} Again
-    return $r
+    return [::ztcl::template::rt::helper $name {*}$args]
 }
 
 # ztcl::template build ?-namespace NS? ?-standalone? ?-o FILE? NAME TEXT ?NAME TEXT ...?
