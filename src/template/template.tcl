@@ -29,8 +29,10 @@ namespace eval ::ztcl::template {
     variable count 0
     variable cache
     variable partials
+    variable texts
     array set cache {}
     array set partials {}
+    array set texts {}
     namespace export build compile render eval partial helper
     namespace ensemble create -subcommands {build compile render eval partial helper}
 }
@@ -40,12 +42,27 @@ proc ::ztcl::template::Fail {msg} {
 }
 
 # The Tcl code of the body of the proc of TEXT, from the native parser.
+# In a proc in memory (ns empty), the code calls the helpers and the
+# partials of now directly.
 proc ::ztcl::template::Body {text} {
     variable ns
-    return [_body $text [array names ::ztcl::template::rt::helpers] $ns]
+    variable partials
+    if {$ns ne ""} {return [_body $text [array get ::ztcl::template::rt::helpers] $ns]}
+    return [_body $text [array get ::ztcl::template::rt::helpers] "" [array names partials]]
+}
+
+# Compiles each cached template and each partial again, under the same
+# names, after a change of the helpers or of a partial.
+proc ::ztcl::template::Again {} {
+    variable cache
+    variable texts
+    variable ns ""
+    foreach {name text} [array get texts] {proc ::ztcl::template::p::$name {data args} [Body $text]}
+    foreach {text cmd} [array get cache] {proc $cmd {data args} [Body $text]}
 }
 
 namespace eval ::ztcl::template {variable ns ""}
+namespace eval ::ztcl::template::p {}
 
 # ---- Run --------------------------------------------------------------
 
@@ -91,9 +108,23 @@ proc ::ztcl::template::eval {text args} {
 }
 
 # ztcl::template partial NAME TEXT
+# A partial is the proc ::ztcl::template::p::NAME, so a template that
+# calls it directly gets the new text of the partial.
 proc ::ztcl::template::partial {name text} {
     variable partials
-    set partials($name) [compile $text]
+    variable texts
+    variable ns ""
+    set new [expr {![info exists partials($name)]}]
+    if {[regexp {^[A-Za-z0-9_.-]+$} $name]} {
+        set texts($name) $text
+        set partials($name) ::ztcl::template::p::$name
+        proc ::ztcl::template::p::$name {data args} [Body $text]
+    } else {
+        set partials($name) [compile $text]
+    }
+    # A new partial: the templates that called it by its name call it
+    # directly now.
+    if {$new} Again
     return
 }
 
@@ -103,7 +134,9 @@ proc ::ztcl::template::partial {name text} {
 # An empty COMMAND removes the helper.
 proc ::ztcl::template::helper {name args} {
     if {[llength $args] > 1} {return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"ztcl::template helper name ?command?\""}
-    return [::ztcl::template::rt::helper $name {*}$args]
+    set r [::ztcl::template::rt::helper $name {*}$args]
+    if {[llength $args]} Again
+    return $r
 }
 
 # ztcl::template build ?-namespace NS? ?-standalone? ?-o FILE? NAME TEXT ?NAME TEXT ...?
