@@ -78,6 +78,14 @@ pub const Copier = struct {
     fn tensor(c: *Copier, old: *value.Tensor) Allocator.Error!*value.Tensor {
         const gop = try c.tensors.getOrPut(c.temp, old);
         if (gop.found_existing) return gop.value_ptr.*;
+        if (old.dev != null) {
+            // A tensor on the GPU comes to the new arena as a tensor on
+            // the host. The sweep then frees its buffer.
+            const n = value.tensor.create(c.a, old.dtype, old.dims()) catch return error.OutOfMemory;
+            @memcpy(n.bytes(), try value.tensor.hostBytes(old, c.a));
+            gop.value_ptr.* = n;
+            return n;
+        }
         const dop = try c.tensor_data.getOrPut(c.temp, old.data);
         var n: *value.Tensor = undefined;
         // Two tensors on one block of `tv.Room` have one data address and

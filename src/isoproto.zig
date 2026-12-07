@@ -770,7 +770,7 @@ pub fn encodeValue(a: Allocator, out: *std.ArrayList(u8), v: Value, depth: u32, 
             try out.appendSlice(a, &std.mem.toBytes(std.mem.nativeToLittle(u64, @bitCast(d))));
         },
         .str => |s| try encodeStr(a, out, s),
-        .tensor => |t| try encodeTensor(a, out, t.dtype, t.dims(), t.bytes()),
+        .tensor => |t| try encodeTensor(a, out, t.dtype, t.dims(), try value.tensor.hostBytes(t, a)),
         // The protocol has no byte arrays: the string form crosses.
         .bytes => try encodeStr(a, out, try strOf(ctx, v)),
         .list => |l| {

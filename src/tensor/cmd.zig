@@ -44,6 +44,8 @@ const k = @import("kernels.zig");
 const point = @import("../point.zig");
 const chan = @import("../chan.zig");
 const pool = @import("pool.zig");
+const gpu = @import("gpu.zig");
+const ptx = @import("ptx.zig");
 const Interp = interp.Interp;
 const Error = interp.Error;
 const Cmd = interp.Cmd;
@@ -166,6 +168,8 @@ const subs = [_]Sub{
     .{ .name = "expand", .f = cmdExpand },
     .{ .name = "axpby", .f = cmdAxpby },
     .{ .name = "map", .f = cmdMap },
+    .{ .name = "to", .f = cmdTo },
+    .{ .name = "device", .f = cmdDevice },
 };
 
 const modules_list = [_]mods.Module{.{
@@ -300,8 +304,38 @@ fn number(it: *Interp, v: Value) Error!f64 {
 /// The tensor of a value: the value itself, or the parse of its string
 /// form.
 pub fn tensorOf(it: *Interp, v: Value) Error!*Tensor {
+    if (v == .tensor) {
+        if (v.tensor.dev != null) return noKernel(it);
+        return v.tensor;
+    }
+    return parse(it, v);
+}
+
+fn noKernel(it: *Interp) Error {
+    return fail(it, "tensor: the command has no GPU kernel: move the tensor with \"ztcl::tensor to cpu\"", .{});
+}
+
+/// The tensor of a value on either device, for a command that reads
+/// only the dtype and the shape.
+fn anyOf(it: *Interp, v: Value) Error!*Tensor {
     if (v == .tensor) return v.tensor;
     return parse(it, v);
+}
+
+/// The tensor of a value with its elements on the host: a tensor on the
+/// GPU gets a copy of its elements (`gpu.hostOf`).
+fn hostOf(it: *Interp, v: Value) Error!*Tensor {
+    const t = try anyOf(it, v);
+    if (comptime gpu.enabled) {
+        if (t.dev != null) try gpu.hostOf(it, t);
+    }
+    return t;
+}
+
+/// True when `v` is a tensor on the GPU.
+fn onDev(v: Value) bool {
+    if (comptime !gpu.enabled) return false;
+    return v == .tensor and v.tensor.dev != null;
 }
 
 fn parse(it: *Interp, v: Value) Error!*Tensor {
@@ -600,7 +634,7 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 fn cmdBytes(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 1, "bytes tensor");
-    const t = try tensorOf(it, argv[1]);
+    const t = try hostOf(it, argv[1]);
     try cmds.chargeWork(it, t.bytes().len * 2);
     return more.bytesValue(it, t.bytes());
 }
@@ -615,22 +649,22 @@ fn shapeValue(it: *Interp, dims: []const u32) Error!Value {
 
 fn cmdShape(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 1, "shape tensor");
-    return shapeValue(it, (try tensorOf(it, argv[1])).dims());
+    return shapeValue(it, (try anyOf(it, argv[1])).dims());
 }
 
 fn cmdDtype(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 1, "dtype tensor");
-    return .{ .str = (try tensorOf(it, argv[1])).dtype.name() };
+    return .{ .str = (try anyOf(it, argv[1])).dtype.name() };
 }
 
 fn cmdRank(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 1, "rank tensor");
-    return .{ .int = (try tensorOf(it, argv[1])).rank };
+    return .{ .int = (try anyOf(it, argv[1])).rank };
 }
 
 fn cmdSize(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 1, "size tensor");
-    return .{ .int = @intCast((try tensorOf(it, argv[1])).count) };
+    return .{ .int = @intCast((try anyOf(it, argv[1])).count) };
 }
 
 fn elemValue(t: *const Tensor, i: usize) Value {
@@ -643,14 +677,14 @@ fn elemValue(t: *const Tensor, i: usize) Value {
 
 fn cmdItem(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 1, "item tensor");
-    const t = try tensorOf(it, argv[1]);
+    const t = try hostOf(it, argv[1]);
     if (t.count != 1) return fail(it, "tensor item: the tensor has {d} elements", .{t.count});
     return elemValue(t, 0);
 }
 
 fn cmdFlat(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 1, "flat tensor");
-    const t = try tensorOf(it, argv[1]);
+    const t = try hostOf(it, argv[1]);
     try cmds.chargeEntries(it, t.count);
     const l = try value.allocList(it.alloc(), t.count);
     for (l.obj.buf, 0..) |*o, i| o.* = elemValue(t, i);
@@ -671,7 +705,7 @@ fn nest(it: *Interp, t: *const Tensor, axis: usize, at: *usize) Error!Value {
 
 fn cmdTolist(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 1, "tolist tensor");
-    const t = try tensorOf(it, argv[1]);
+    const t = try hostOf(it, argv[1]);
     if (t.rank == 0) return elemValue(t, 0);
     // Each list of each level is an entry, also for a shape with a 0.
     var nodes: usize = 0;
@@ -687,15 +721,15 @@ fn cmdTolist(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 fn cmdEqual(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 2, "equal a b");
-    const a = try tensorOf(it, argv[1]);
-    const b = try tensorOf(it, argv[2]);
+    const a = try hostOf(it, argv[1]);
+    const b = try hostOf(it, argv[2]);
     try charge(it, a.count, W.copy);
     return .{ .int = @intFromBool(a.eql(b)) };
 }
 
 fn cmdCheck(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 1, "check tensor");
-    return ret(try tensorOf(it, argv[1]));
+    return ret(try anyOf(it, argv[1]));
 }
 
 // ---- Shape commands ----
@@ -707,7 +741,7 @@ fn view(it: *Interp, t: *const Tensor, dims: []const u32) Error!*Tensor {
 
 fn cmdReshape(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 2, "reshape tensor shape");
-    const t = try tensorOf(it, argv[1]);
+    const t = try anyOf(it, argv[1]);
     const items = try it.list(argv[2]);
     if (items.len > tv.max_rank) return fail(it, "tensor: the rank limit is 8", .{});
     var dims: Dims = .{ .n = items.len };
@@ -728,6 +762,9 @@ fn cmdReshape(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         rest = t.count;
     }
     if (rest != t.count) return fail(it, "tensor reshape: {{{s}}} has {d} elements, and {{{s}}} has {d}", .{ try dimsText(it, t.dims()), t.count, try dimsText(it, dims.slice()), rest });
+    if (comptime gpu.enabled) {
+        if (t.dev != null) return ret(try gpu.view(it, t, dims.slice()));
+    }
     return ret(try view(it, t, dims.slice()));
 }
 
@@ -1100,6 +1137,7 @@ fn Bin(comptime op: k.BinOp, comptime who: []const u8) interp.NativeFn {
     return struct {
         fn f(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             try arity(it, argv, 2, who ++ " a b");
+            if (onDev(argv[1]) or onDev(argv[2])) return devBin(it, op, argv[1], argv[2], who);
             const ab = try operands(it, argv[1], argv[2], who);
             return ret(try binop(it, op, ab[0], ab[1], who));
         }
@@ -1110,11 +1148,12 @@ fn Un(comptime op: k.UnOp, comptime who: []const u8) interp.NativeFn {
     return struct {
         fn f(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             try arity(it, argv, 1, who ++ " tensor");
-            const t = try tensorOf(it, argv[1]);
+            const t = try anyOf(it, argv[1]);
             if (t.dtype == .i32) switch (op) {
                 .neg, .abs, .relu, .step, .square, .sign => {},
                 else => return fail(it, "tensor " ++ who ++ ": the operation needs a float dtype", .{}),
             };
+            if (t.dev != null) return devUn(it, op, t, who);
             const o = try newT(it, t.dtype, t.dims());
             try charge(it, t.count, unWork(op));
             if (t.count > 0) {
@@ -1191,6 +1230,7 @@ fn cmdExpand(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 fn cmdMatmul(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 2, "matmul a b");
+    if (onDev(argv[1]) or onDev(argv[2])) return devGemm(it, .nn, argv[1], argv[2], "matmul");
     const a = try tensorOf(it, argv[1]);
     const b = try tensorOf(it, argv[2]);
     if (a.dtype != b.dtype) return fail(it, "tensor matmul: the dtypes {s} and {s} differ", .{ a.dtype.name(), b.dtype.name() });
@@ -1249,6 +1289,7 @@ const RowJob = struct {
 /// gradient of the weight of `matmul` and `linear`.
 fn cmdTmatmul(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 2, "tmatmul a b");
+    if (onDev(argv[1]) or onDev(argv[2])) return devGemm(it, .tn, argv[1], argv[2], "tmatmul");
     const a = try tensorOf(it, argv[1]);
     const b = try tensorOf(it, argv[2]);
     if (a.dtype != b.dtype) return fail(it, "tensor tmatmul: the dtypes {s} and {s} differ", .{ a.dtype.name(), b.dtype.name() });
@@ -1307,6 +1348,7 @@ fn partsOf(it: *Interp, madds: usize) usize {
 /// model files, so the product needs no transposed copy.
 fn cmdLinear(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 2, "linear x w");
+    if (onDev(argv[1]) or onDev(argv[2])) return devGemm(it, .nt, argv[1], argv[2], "linear");
     const x = try tensorOf(it, argv[1]);
     const w = try tensorOf(it, argv[2]);
     if (x.dtype != w.dtype) return fail(it, "tensor linear: the dtypes {s} and {s} differ", .{ x.dtype.name(), w.dtype.name() });
@@ -2046,5 +2088,178 @@ fn cmdMap(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     switch (out_dt) {
         inline else => |d| k.cast(f64, d.Elem(), P(f64, res), P(d.Elem(), o), n),
     }
+    return ret(o);
+}
+
+// ---- The GPU (docs/dev/tensor-gpu.md) ----
+
+const gpu_bit = @backingInt(interp.Capability.gpu);
+
+/// The device of `to auto` and `device`: gpu with the capability and a
+/// usable GPU.
+fn autoDevice(it: *Interp) Error![]const u8 {
+    if (comptime !gpu.enabled) return "cpu";
+    if (it.capabilities & gpu_bit == 0) return "cpu";
+    return if (try gpu.available(it)) "gpu" else "cpu";
+}
+
+/// tensor to cpu|gpu|auto TENSOR: the tensor on the device. A tensor
+/// that is already there comes back with no copy.
+fn cmdTo(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    try arity(it, argv, 2, "to cpu|gpu|auto tensor");
+    var where = try it.str(argv[1]);
+    const t = try anyOf(it, argv[2]);
+    if (eql(where, "auto")) {
+        where = try autoDevice(it);
+    } else if (!eql(where, "cpu") and !eql(where, "gpu")) {
+        return fail(it, "tensor to: unknown device \"{s}\": must be cpu, gpu, or auto", .{where});
+    }
+    if (eql(where, "cpu")) {
+        if (t.dev == null) return argv[2];
+        if (comptime !gpu.enabled) unreachable;
+        try charge(it, t.count, W.copy);
+        return ret(try gpu.download(it, t));
+    }
+    if (it.capabilities & gpu_bit == 0) return fail(it, "tensor to: the capability gpu is off", .{});
+    if (comptime !gpu.enabled) return fail(it, "tensor to: no GPU: this build has no GPU backend: build with -Dgpu=true", .{});
+    if (t.dev != null) return argv[2];
+    if (!try gpu.available(it)) {
+        const st = try gpu.stateOf(it);
+        if (st.dev == null) return fail(it, "tensor to: no GPU: {s}", .{st.none});
+        return fail(it, "tensor to: the GPU context was lost", .{});
+    }
+    try charge(it, t.count, W.copy);
+    return ret(try gpu.upload(it, t));
+}
+
+/// tensor device ?TENSOR?: the device of TENSOR, or the device of `to
+/// auto`.
+fn cmdDevice(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len == 1) return .{ .str = try autoDevice(it) };
+    try arity(it, argv, 1, "device ?tensor?");
+    const t = try anyOf(it, argv[1]);
+    return .{ .str = if (t.dev != null) "gpu" else "cpu" };
+}
+
+fn mixed(it: *Interp, comptime who: []const u8) Error {
+    return fail(it, "tensor " ++ who ++ ": the tensors are on cpu and gpu", .{});
+}
+
+/// The tensor on the GPU of an operand: a tensor on the GPU, or a plain
+/// number as a scalar of the dtype `dt` on the GPU.
+fn devOperand(it: *Interp, v: Value, dt: ?DType, comptime who: []const u8) Error!*Tensor {
+    if (isNumber(v)) return gpu.upload(it, try scalarOf(it, dt.?, v));
+    const t = try anyOf(it, v);
+    if (t.dev == null) return mixed(it, who);
+    return t;
+}
+
+fn devCount(it: *Interp, n: usize) Error!void {
+    if (n > std.math.maxInt(u32)) return fail(it, "tensor: a tensor on the GPU has at most 4294967295 elements", .{});
+}
+
+fn devBin(it: *Interp, op: k.BinOp, x: Value, y: Value, comptime who: []const u8) Error!Value {
+    if (comptime !gpu.enabled) unreachable;
+    const pop: ptx.BinOp = switch (op) {
+        .add => .add,
+        .sub => .sub,
+        .mul => .mul,
+        .div => .div,
+        .max => .max,
+        .min => .min,
+        .gt => .gt,
+        .lt => .lt,
+        .ge => .ge,
+        .le => .le,
+        .eq => .eq,
+        .pow, .first => return fail(it, "tensor " ++ who ++ ": no GPU kernel", .{}),
+    };
+    if (isNumber(x) and isNumber(y)) return fail(it, "tensor " ++ who ++ ": one operand must be a tensor", .{});
+    const first = if (isNumber(x)) y else x;
+    const dt0 = (try anyOf(it, first)).dtype;
+    const a = try devOperand(it, x, dt0, who);
+    const b = try devOperand(it, y, dt0, who);
+    if (a.dtype != b.dtype) return fail(it, "tensor " ++ who ++ ": the dtypes {s} and {s} differ", .{ a.dtype.name(), b.dtype.name() });
+    var pa: Dims = .{};
+    var pb: Dims = .{};
+    var po: Dims = .{};
+    const same = std.mem.eql(u32, a.dims(), b.dims());
+    if (!same and !broadcast(a.dims(), b.dims(), &pa, &pb, &po)) {
+        return fail(it, "tensor: the shapes {{{s}}} and {{{s}}} do not broadcast", .{ try dimsText(it, a.dims()), try dimsText(it, b.dims()) });
+    }
+    const dims = if (same) a.dims() else po.slice();
+    const n = tv.countOf(dims) orelse return fail(it, "tensor: the shape {{{s}}} is too large", .{try dimsText(it, dims)});
+    try devCount(it, n);
+    try charge(it, n, binWork(op));
+    const o = try gpu.newDev(it, a.dtype, dims);
+    if (n == 0) return ret(o);
+    var bp: ptx.BroadcastParams = .{};
+    var rank: u32 = 0;
+    if (!same) {
+        rank = @intCast(po.n);
+        var sa: u32 = 1;
+        var sb: u32 = 1;
+        var i = po.n;
+        while (i > 0) {
+            i -= 1;
+            bp.dims[i] = po.d[i];
+            bp.as[i] = if (pa.d[i] == 1) 0 else sa;
+            bp.bs[i] = if (pb.d[i] == 1) 0 else sb;
+            sa *%= pa.d[i];
+            sb *%= pb.d[i];
+        }
+    }
+    try gpu.binop(it, pop, a, b, o, rank, &bp);
+    return ret(o);
+}
+
+fn devUn(it: *Interp, op: k.UnOp, t: *Tensor, comptime who: []const u8) Error!Value {
+    if (comptime !gpu.enabled) unreachable;
+    const pop: ptx.UnOp = switch (op) {
+        .neg => .neg,
+        .abs => .abs,
+        .relu => .relu,
+        .step => .step,
+        .square => .square,
+        .sign => .sign,
+        .sqrt => .sqrt,
+        .recip => .recip,
+        else => return fail(it, "tensor " ++ who ++ ": no GPU kernel", .{}),
+    };
+    try devCount(it, t.count);
+    try charge(it, t.count, unWork(op));
+    const o = try gpu.newDev(it, t.dtype, t.dims());
+    if (t.count > 0) try gpu.unop(it, pop, t, o);
+    return ret(o);
+}
+
+/// matmul (nn), linear (nt), and tmatmul (tn) on the GPU, with the
+/// checks and the charge of the CPU commands.
+fn devGemm(it: *Interp, comptime l: ptx.Layout, x: Value, y: Value, comptime who: []const u8) Error!Value {
+    if (comptime !gpu.enabled) unreachable;
+    const a = try anyOf(it, x);
+    const b = try anyOf(it, y);
+    if (a.dev == null or b.dev == null) return mixed(it, who);
+    if (a.dtype != b.dtype) return fail(it, "tensor " ++ who ++ ": the dtypes {s} and {s} differ", .{ a.dtype.name(), b.dtype.name() });
+    const ok = a.rank == 2 and b.rank == 2 and switch (l) {
+        .nn => a.shape[1] == b.shape[0],
+        .nt => a.shape[1] == b.shape[1],
+        .tn => a.shape[0] == b.shape[0],
+    };
+    if (!ok) return fail(it, "tensor " ++ who ++ ": the shapes {{{s}}} and {{{s}}} do not match", .{ try dimsText(it, a.dims()), try dimsText(it, b.dims()) });
+    // C (m by n) = A (m by kk) B (kk by n), with the strides of the
+    // layout.
+    var ga: ptx.GemmArgs = switch (l) {
+        .nn => .{ .a = 0, .b = 0, .c = 0, .m = a.shape[0], .n = b.shape[1], .k = a.shape[1], .sai = a.shape[1], .sak = 1, .sbk = b.shape[1], .sbj = 1 },
+        .nt => .{ .a = 0, .b = 0, .c = 0, .m = a.shape[0], .n = b.shape[0], .k = a.shape[1], .sai = a.shape[1], .sak = 1, .sbk = 1, .sbj = b.shape[1] },
+        .tn => .{ .a = 0, .b = 0, .c = 0, .m = a.shape[1], .n = b.shape[1], .k = a.shape[0], .sai = 1, .sak = a.shape[1], .sbk = b.shape[1], .sbj = 1 },
+    };
+    if (ga.m / 128 >= 65535) return fail(it, "tensor " ++ who ++ ": the GPU kernel has at most 8388480 output rows", .{});
+    const n = @as(usize, ga.m) * ga.n;
+    try devCount(it, n);
+    try charge(it, @as(usize, ga.m) *| ga.k *| ga.n, W.madd);
+    try charge(it, n, W.copy);
+    const o = try gpu.newDev(it, a.dtype, &.{ ga.m, ga.n });
+    if (n > 0) try gpu.gemm(it, l, a, b, o, &ga);
     return ret(o);
 }

@@ -306,7 +306,7 @@ pub fn start(it: *Interp, connect: vmexec.Connect, vm: []const u8, p: *const pro
     };
     j.pids[0] = link.pid;
     if (p.timeout_ms > 0) j.deadline = vmexec.nowMs() + p.timeout_ms;
-    j.thread = std.Thread.spawn(.{ .stack_size = 256 << 10 }, threadMain, .{j}) catch
+    j.thread = std.Thread.spawn(.{ .stack_size = sys.small_stack }, threadMain, .{j}) catch
         return it.fail("couldn't start a thread for the pty", .{});
     return .{ .job = .{ .ctx = j, .pids = &j.pids, .vt = &vtable, .pty = &ops }, .fd = sp[0] };
 }

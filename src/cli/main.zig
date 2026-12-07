@@ -1482,6 +1482,8 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
     defer report(&it);
     it.output = outputOf(h, out);
     it.mem_limit = tcl.envcmd.default_mem;
+    // The GPU memory of `--allow gpu` (docs/modules/tensor.md).
+    it.gpu_memory_limit = 2 << 30;
     // The path lives as long as the process, so it is in the arena: in
     // `h.gpa` the leak check at exit found it, and in a sandbox child of
     // Windows with no console the report of the leak raised
@@ -1812,6 +1814,11 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         if (std.mem.eql(u8, arg, "--mem") and i + 1 < args.len) {
             i += 1;
             it.mem_limit = try std.fmt.parseInt(usize, args[i], 10);
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--gpu-memory") and i + 1 < args.len) {
+            i += 1;
+            it.gpu_memory_limit = try std.fmt.parseInt(usize, args[i], 10);
             continue;
         }
         if (std.mem.eql(u8, arg, "--tensor-threads") and i + 1 < args.len) {

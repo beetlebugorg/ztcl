@@ -104,6 +104,12 @@ pub const Tensor = struct {
     /// The spare room of the block after the elements, or null for a
     /// block with no room (see `Room`).
     room: ?*Room = null,
+    /// The buffer of a tensor on the GPU (`gpu.Buf`), or null for a
+    /// tensor on the host.
+    dev: ?*anyopaque = null,
+    /// True when a tensor on the GPU has a copy of its elements in
+    /// `data` (`DevHooks.fetch`).
+    host: bool = false,
 
     pub fn dims(t: *const Tensor) []const u32 {
         return t.shape[0..t.rank];
@@ -145,6 +151,18 @@ pub const Tensor = struct {
     const Built = struct { s: []const u8, shape_at: [2]u32, values_at: [2]usize };
 
     fn build(t: *Tensor, a: Allocator) Allocator.Error!Built {
+        if (t.dev != null and !t.host) {
+            const hb = try dev_hooks.?.fetch(t, a);
+            if (!t.host) {
+                // The bytes are in `a` and not in the tensor: a copy of
+                // the tensor on them makes the text, and keeps no text.
+                var tmp = t.*;
+                tmp.data = hb.ptr;
+                tmp.dev = null;
+                tmp.owner = null;
+                return tmp.build(a);
+            }
+        }
         var out: std.ArrayList(u8) = .empty;
         try out.appendSlice(a, "tensor ");
         try out.appendSlice(a, t.dtype.name());
@@ -218,6 +236,31 @@ pub const Room = struct {
 };
 
 pub const Error = error{ OutOfMemory, TooLarge };
+
+/// The functions of the GPU backend that the value needs
+/// (`tensor/gpu.zig`). The backend sets `dev_hooks` before it makes the
+/// first tensor on the GPU.
+pub const DevHooks = struct {
+    /// The elements of a tensor on the GPU in a block of `a`. When `a`
+    /// is the allocator of the tensor, the block becomes its `data`.
+    fetch: *const fn (*Tensor, Allocator) Allocator.Error![]u8,
+};
+
+pub var dev_hooks: ?*const DevHooks = null;
+
+/// The elements of `t` on the host: `bytes`, or a copy from the GPU.
+pub fn hostBytes(t: *Tensor, a: Allocator) Allocator.Error![]u8 {
+    if (t.dev != null and !t.host) return dev_hooks.?.fetch(t, a);
+    return t.bytes();
+}
+
+/// A block of `nb` bytes for elements: at a multiple of 8, in a block of
+/// alignment 4 that a scan of the collector does not read (see the top
+/// of the file).
+pub fn allocData(a: Allocator, nb: usize) Allocator.Error![*]u8 {
+    const block = try a.alignedAlloc(u8, .@"4", nb +| 4);
+    return @ptrFromInt(std.mem.alignForward(usize, @intFromPtr(block.ptr), 8));
+}
 
 /// The count of elements of a shape, or null when the shape is too
 /// large. The product of the sizes other than 0, times 8 bytes, must fit

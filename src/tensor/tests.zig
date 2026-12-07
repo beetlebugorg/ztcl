@@ -708,3 +708,142 @@ test "layernorm, l2norm, dequant, and topk have the bits of the separate command
         .{ "layernorm [of {{1 2}}] [of {1 1}] [of {1 1}] 0 x", "!wrong # args: should be \"ztcl::tensor layernorm x w b eps\"" },
     });
 }
+
+// ---- The GPU (docs/dev/tensor-gpu.md) ----
+
+const gpu = @import("gpu.zig");
+
+/// Runs the cases in an interpreter with the capability `gpu` and a GPU
+/// memory limit of `limit` bytes. With `none`, the state has no GPU.
+fn evalGpu(cases: []const [2][]const u8, limit: usize, none: ?[]const u8) !void {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.compute_limit = 500_000_000;
+    it.gpu_memory_limit = limit;
+    try it.allow(@backingInt(tcl.interp.Capability.gpu));
+    if (none) |r| try gpu.fakeNone(&it, r);
+    _ = try it.eval("package require ztcl::tensor");
+    for (cases) |c| {
+        var text: std.ArrayList(u8) = .empty;
+        try text.appendSlice(it.alloc(), "namespace eval ::ztcl::tensor ");
+        try value.appendElement(it.alloc(), &text, c[0], false);
+        const got = try run(&it, text.items);
+        std.testing.expectEqualStrings(c[1], got) catch |e| {
+            std.debug.print("script: {s}\n", .{c[0]});
+            return e;
+        };
+    }
+}
+
+/// True when this build has the backend and the host has a usable GPU.
+fn haveGpu() !bool {
+    if (!on or !gpu.enabled) return false;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    return gpu.available(&it) catch false;
+}
+
+test "the capability gpu is off by default" {
+    if (!on) return;
+    try evalAll(&.{
+        .{ "info commands ::ztcl::tensor::gpu", "" },
+        .{ "to gpu [of {1 2}]", "!tensor to: the capability gpu is off" },
+        .{ "device [to auto [of {1 2}]]", "cpu" },
+        .{ "device", "cpu" },
+        .{ "to cpu [of {1 2}]", "tensor f32 2 {1.0 2.0}" },
+        .{ "to tpu [of {1 2}]", "!tensor to: unknown device \"tpu\": must be cpu, gpu, or auto" },
+    });
+}
+
+test "with no GPU, to gpu gives the reason and to auto stays on the cpu" {
+    if (!on) return;
+    const msg = if (gpu.enabled) "!tensor to: no GPU: a test with no GPU" else "!tensor to: no GPU: this build has no GPU backend: build with -Dgpu=true";
+    try evalGpu(&.{
+        .{ "info commands ::ztcl::tensor::gpu", "::ztcl::tensor::gpu" },
+        .{ "gpu available", "0" },
+        .{ "dict get [gpu info] available", "0" },
+        .{ "to gpu [of {1 2}]", msg },
+        .{ "device [to auto [of {1 2}]]", "cpu" },
+        .{ "device", "cpu" },
+    }, 1 << 20, "a test with no GPU");
+}
+
+test "the commands on the gpu give the bits of the cpu" {
+    if (!try haveGpu()) return;
+    try evalGpu(&.{
+        .{ "set a [randn {67 45} -seed 1]; set b [randn {45 133} -seed 2]; set ga [to gpu $a]; set gb [to gpu $b]; device $ga", "gpu" },
+        .{ "set c [matmul $ga $gb]; list [device $c] [shape $c]", "gpu {67 133}" },
+        .{ "equal [matmul $a $b] [to cpu $c]", "1" },
+        .{ "set w [randn {29 45} -seed 3]; equal [linear $a $w] [to cpu [linear $ga [to gpu $w]]]", "1" },
+        .{ "set x [randn {67 29} -seed 4]; equal [tmatmul $a $x] [to cpu [tmatmul $ga [to gpu $x]]]", "1" },
+        .{ "set d [randn {300 300} -seed 5 -dtype f64]; set e [randn {300 7} -seed 6 -dtype f64]; equal [matmul $d $e] [to cpu [matmul [to gpu $d] [to gpu $e]]]", "1" },
+        .{ "set i [of {{1 -2 3} {4 5 -6}} -dtype i32]; equal [matmul $i [transpose $i]] [to cpu [matmul [to gpu $i] [to gpu [transpose $i]]]]", "1" },
+        .{
+            \\set out {}
+            \\set p [randn {5 1 7} -seed 7]
+            \\set q [randn {3 7} -seed 8]
+            \\set q [div $q [of 0.0]]
+            \\foreach op {add sub mul div maximum minimum gt lt ge le eq} {
+            \\    lappend out [equal [$op $p $q] [to cpu [$op [to gpu $p] [to gpu $q]]]]
+            \\    lappend out [equal [$op $p 0.5] [to cpu [$op [to gpu $p] 0.5]]]
+            \\    lappend out [equal [$op 2 $q] [to cpu [$op 2 [to gpu $q]]]]
+            \\}
+            \\foreach op {neg abs relu step square sign sqrt recip} {
+            \\    lappend out [equal [$op $q] [to cpu [$op [to gpu $q]]]]
+            \\}
+            \\lsort -unique $out
+            ,
+            "1",
+        },
+        .{
+            \\set out {}
+            \\set p [of {7 -7 0 -2147483648 5} -dtype i32]
+            \\set q [of {2 0 -1 -1 -3} -dtype i32]
+            \\foreach op {add sub mul div maximum minimum gt eq} {
+            \\    lappend out [equal [$op $p $q] [to cpu [$op [to gpu $p] [to gpu $q]]]]
+            \\}
+            \\foreach op {neg abs relu step square sign} {
+            \\    lappend out [equal [$op $p] [to cpu [$op [to gpu $p]]]]
+            \\}
+            \\lsort -unique $out
+            ,
+            "1",
+        },
+        .{ "set t [to gpu [of {{1 2} {3 4}}]]; list $t [flat $t] [shape [reshape $t {4}]] [item [reshape [to gpu [of 5]] {}]]", "{tensor f32 {2 2} {1.0 2.0 3.0 4.0}} {1.0 2.0 3.0 4.0} 4 5.0" },
+        .{ "exp [to gpu [of {1 2}]]", "!tensor exp: no GPU kernel" },
+        .{ "add [to gpu [of {1 2}]] [of {1 2}]", "!tensor add: the tensors are on cpu and gpu" },
+        .{ "sum [to gpu [of {1 2}]]", "!tensor: the command has no GPU kernel: move the tensor with \"ztcl::tensor to cpu\"" },
+    }, 1 << 30, null);
+}
+
+test "the precisions fma, bf16, and fp16 stay within their bounds" {
+    if (!try haveGpu()) return;
+    // |gpu - cpu| <= (2 r + 2 K u) (|A| |B|), with K = 300 and u = 2^-24.
+    try evalGpu(&.{
+        .{ "set a [randn {150 300} -seed 1]; set b [randn {300 70} -seed 2]; set c [matmul $a $b]; set ab [matmul [abs $a] [abs $b]]; llength $ab", "4" },
+        .{
+            \\set out {}
+            \\foreach {p r} {fma 0 bf16 0.00390625 fp16 0.00048828125} {
+            \\    gpu configure -matmul $p
+            \\    set g [to cpu [matmul [to gpu $a] [to gpu $b]]]
+            \\    set bound [mul $ab [expr {2 * $r + 2 * 300 * pow(2, -24)}]]
+            \\    lappend out [expr {[item [max [sub [abs [sub $g $c]] $bound]]] <= 0}]
+            \\}
+            \\lsort -unique $out
+            ,
+            "1",
+        },
+    }, 1 << 30, null);
+}
+
+test "the GPU memory limit holds and the collector frees GPU memory" {
+    if (!try haveGpu()) return;
+    try evalGpu(&.{
+        .{ "to gpu [zeros {1200000}]", "!ztcl::tensor: GPU memory limit of 4194304 bytes" },
+        .{ "set h [zeros {100000}]; for {set i 0} {$i < 300} {incr i} { set g [to gpu $h]; set g [add $g 1] }; lindex [flat [to cpu $g]] 0", "1.0" },
+        .{ "expr {[dict get [gpu stats] peak] <= 4194304}", "1" },
+        .{ "gpu configure -memory 1000; to gpu [zeros {1000}]", "!ztcl::tensor: GPU memory limit of 1000 bytes" },
+    }, 4 << 20, null);
+}

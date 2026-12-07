@@ -87,6 +87,9 @@ ztcl::tensor optimizer KIND ?OPTION VALUE ...?
 ztcl::tensor update OPT PARAMS GRADS
 ztcl::tensor clip GRADS MAXNORM
 ztcl::tensor init KIND SHAPE ?-seed N? ?-dtype DTYPE? ?-fanin N? ?-fanout N? ?-std S?
+ztcl::tensor to cpu|gpu|auto TENSOR
+ztcl::tensor device ?TENSOR?
+ztcl::tensor gpu available|info|configure|sync|stats ?ARG ...?
 ```
 
 The [command reference](../reference/ztcl-tensor.tcl) has each subcommand with its examples and errors.
@@ -171,6 +174,31 @@ for {set step 0} {$step < 100} {incr step} {
 ## Threads
 
 `matmul`, `tmatmul`, `linear`, and the element ops of one shape split their work between at most `--tensor-threads` threads (the field `tensor_threads` of the interpreter for an embedder, 1 by default). `matmul` and `tmatmul` split the output rows, `linear` the output columns, and an element op the elements, in fixed parts. Each output element is computed on one thread in the order of the kernel, so the bits and the compute units do not depend on the count of threads. A small op stays on one thread.
+
+## The GPU
+
+A build with `-Dgpu=true` has a backend on an NVIDIA GPU. It loads the driver library `libcuda.so.1` at run time and runs kernels that ztcl has in its source, so the build needs no CUDA toolkit. `-Dgpu=true` links the C library of the host (glibc, dynamic), because the load needs `dlopen`. The default runner of Linux and the release runner stay static and have no GPU code. A `-Dgpu=true` build is for a host that trains models. The WebAssembly builds never have the backend. The first steps support Linux only.
+
+The backend is the capability `gpu`. It is off by default. An embedder turns it on with `Interp.allow` and gives the GPU memory limit in `Interp.gpu_memory_limit` (0 by default, so no GPU memory). The runner turns it on with `--allow gpu` and gives 2 GiB, and `--gpu-memory BYTES` changes the limit. With the capability off, the command `ztcl::tensor gpu` does not exist and `to gpu` gives an error.
+
+```tcl
+package require ztcl::tensor
+namespace path ::ztcl::tensor
+set a [to auto [randn {1024 1024} -seed 1]]
+set b [to auto [randn {1024 1024} -seed 2]]
+set c [matmul $a $b]             ;# on the GPU when `device` is gpu
+puts [device $c]
+puts [shape [to cpu $c]]
+```
+
+- **Placement.** `to gpu T` copies T to the GPU, and `to cpu T` copies it back. `to auto T` goes to the GPU when the capability is on and a GPU is usable, and else gives T on the CPU, so one script runs on each host. `device` gives the device of a tensor.
+- **No GPU.** When the build has no backend, `libcuda.so.1` is missing, or the driver finds no GPU, `gpu available` is 0, `gpu info` gives the reason, `to gpu` gives an error with the reason, and `to auto` stays on the CPU. A command never moves a tensor between the devices by itself.
+- **The commands on the GPU.** A command with its tensors on the GPU gives a tensor on the GPU. These commands have a GPU kernel: `add`, `sub`, `mul`, `div`, `maximum`, `minimum`, `gt`, `lt`, `ge`, `le`, `eq` (with broadcast and a plain number as a scalar), `neg`, `abs`, `relu`, `step`, `square`, `sign`, `sqrt`, `recip`, `matmul`, `linear`, `tmatmul`, and `reshape`. `shape`, `dtype`, `rank`, `size`, `device`, and `check` read only the facts. `flat`, `item`, `tolist`, `bytes`, `equal`, and the string form copy the elements to the host. Each other command gives the error `tensor: the command has no GPU kernel`, and a command with tensors on both devices gives the error `the tensors are on cpu and gpu`.
+- **The bits.** The element ops and `matmul`, `linear`, and `tmatmul` in the precision `fp32` give the same bits as on the CPU: each output adds its products in the order of the CPU kernel, with a multiply and then an add. `gpu configure -matmul` sets another precision for f32 tensors: `fma` uses fused multiply-adds, within 2 K u (|A| |B|) of the CPU for an inner size K and u = 2^-24. `bf16` and `fp16` round each input to 16 bits and use the tensor cores with an f32 sum, within (2 r + 2 K u) (|A| |B|), with r = 2^-8 for bf16 and 2^-11 for fp16. They need a GPU of compute capability 8.0 or more. Two runs on one GPU give the same bits.
+- **The limits.** A command on the GPU charges the same compute units as on the CPU. The GPU memory of the tensors counts against the GPU memory limit, and not against the memory limit of the interpreter. The collector frees the GPU memory of a tensor that no value holds. A tensor on the GPU stays in its interpreter: `thread::send` and the pools copy it to the host.
+- **The driver.** The driver of NVIDIA compiles the kernels at the first use (a few seconds) and keeps the code in `~/.nv/ComputeCache`. ztcl does not control that cache.
+
+`gpu stats` gives the counts of the backend, and `bench/tensor-gpu.tcl` measures the matmul of each precision. [The design](../dev/tensor-gpu.md) has the kernels and the plan.
 
 ## The compute cost
 

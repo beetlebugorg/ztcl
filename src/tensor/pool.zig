@@ -66,6 +66,9 @@ var epoch: std.atomic.Value(u32) = .init(0);
 var sleepers: std.atomic.Value(u32) = .init(0);
 var busy: std.atomic.Value(bool) = .init(false);
 var start_lock: std.atomic.Mutex = .unlocked;
+/// The stack of a worker: `sys.small_stack`, with room for the TLS of a
+/// build with libc.
+const worker_stack: usize = @import("../sys.zig").small_stack;
 var nworkers: std.atomic.Value(u32) = .init(0);
 
 fn io() std.Io {
@@ -82,7 +85,7 @@ fn grow(want: u32) void {
     const top = @min(want, @min(max_workers, cpus -| 1));
     var n = nworkers.load(.acquire);
     while (n < top) : (n += 1) {
-        const t = std.Thread.spawn(.{ .stack_size = 256 * 1024 }, workerMain, .{epoch.load(.acquire)}) catch break;
+        const t = std.Thread.spawn(.{ .stack_size = worker_stack }, workerMain, .{epoch.load(.acquire)}) catch break;
         t.detach();
     }
     nworkers.store(n, .release);

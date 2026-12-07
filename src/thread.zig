@@ -330,7 +330,8 @@ fn shareDepth(a: Allocator, it: *Interp, v: Value, depth: u32) ShareError!Shared
         .double => |d| return .{ .double = d },
         .str => |s| return .{ .str = a.dupe(u8, s) catch return error.GroupFull },
         .bytes => |b| return .{ .bytes = a.dupe(u8, b.data) catch return error.GroupFull },
-        .tensor => |t| return .{ .tensor = .{ .dtype = t.dtype, .rank = t.rank, .shape = t.shape, .bytes = a.dupe(u8, t.bytes()) catch return error.GroupFull } },
+        // A tensor on the GPU crosses with a copy of its elements.
+        .tensor => |t| return .{ .tensor = .{ .dtype = t.dtype, .rank = t.rank, .shape = t.shape, .bytes = a.dupe(u8, try value.tensor.hostBytes(t, it.alloc())) catch return error.GroupFull } },
         .list => |l| {
             if (depth >= max_share_depth) {
                 const s = try it.str(v);

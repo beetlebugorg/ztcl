@@ -17,10 +17,10 @@ command ztcl::tensor {
     returns {The result of the subcommand.}
     cost {A cost for each element operation by its kind (a copy, an add, a division, a math function, a multiply-add of a matmul), set so that one compute unit takes about the time of one unit of plain Tcl. docs/modules/tensor.md has the table.}
     page modules/tensor/
-    names {ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::dequant ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::read ztcl::tensor::reserve ztcl::tensor::matmul ztcl::tensor::linear ztcl::tensor::tmatmul ztcl::tensor::ungather ztcl::tensor::scatter ztcl::tensor::window ztcl::tensor::unwindow ztcl::tensor::tape ztcl::tensor::adam ztcl::tensor::sgd ztcl::tensor::optimizer ztcl::tensor::update ztcl::tensor::clip ztcl::tensor::init ztcl::tensor::attention ztcl::tensor::rmsnorm ztcl::tensor::layernorm ztcl::tensor::l2norm ztcl::tensor::rope ztcl::tensor::argsort ztcl::tensor::topk ztcl::tensor::cumsum ztcl::tensor::where ztcl::tensor::above ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::map ztcl::tensor::kernel ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod}
+    names {ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::dequant ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::read ztcl::tensor::reserve ztcl::tensor::matmul ztcl::tensor::linear ztcl::tensor::tmatmul ztcl::tensor::ungather ztcl::tensor::scatter ztcl::tensor::window ztcl::tensor::unwindow ztcl::tensor::tape ztcl::tensor::adam ztcl::tensor::sgd ztcl::tensor::optimizer ztcl::tensor::update ztcl::tensor::clip ztcl::tensor::init ztcl::tensor::attention ztcl::tensor::rmsnorm ztcl::tensor::layernorm ztcl::tensor::l2norm ztcl::tensor::rope ztcl::tensor::argsort ztcl::tensor::topk ztcl::tensor::cumsum ztcl::tensor::where ztcl::tensor::above ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::map ztcl::tensor::kernel ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod ztcl::tensor::to ztcl::tensor::device ztcl::tensor::gpu}
     example {ztcl::tensor of {{1 2} {3 4}}} {tensor f32 {2 2} {1.0 2.0 3.0 4.0}}
     example {ztcl::tensor add [ztcl::tensor of {1 2}] 0.5} {tensor f32 2 {1.5 2.5}}
-    error {ztcl::tensor bogus} {unknown or ambiguous subcommand "bogus": must be above, abs, adam, add, arange, argmax, argsort, attention, axpby, bytes, cast, check, clip, concat, cos, cumsum, dequant, div, dtype, eq, equal, exp, expand, flat, frombytes, fromrows, full, gather, ge, gt, init, item, kernel, l2norm, layernorm, le, linear, log, logsoftmax, lt, map, matmul, max, maximum, mean, min, minimum, mul, neg, of, onehot, ones, optimizer, perm, pick, pow, prod, rand, randn, rank, raw, read, recip, relu, reserve, reshape, rmsnorm, rope, rowbytes, rows, scalar, scatter, sgd, shape, sigmoid, sign, sin, size, slice, softmax, sqrt, square, step, sub, sum, sumto, tanh, tape, tmatmul, tolist, topk, transpose, ungather, unpick, unwindow, update, where, window, or zeros} {TCL LOOKUP SUBCOMMAND bogus}
+    error {ztcl::tensor bogus} {unknown or ambiguous subcommand "bogus": must be above, abs, adam, add, arange, argmax, argsort, attention, axpby, bytes, cast, check, clip, concat, cos, cumsum, dequant, device, div, dtype, eq, equal, exp, expand, flat, frombytes, fromrows, full, gather, ge, gt, init, item, kernel, l2norm, layernorm, le, linear, log, logsoftmax, lt, map, matmul, max, maximum, mean, min, minimum, mul, neg, of, onehot, ones, optimizer, perm, pick, pow, prod, rand, randn, rank, raw, read, recip, relu, reserve, reshape, rmsnorm, rope, rowbytes, rows, scalar, scatter, sgd, shape, sigmoid, sign, sin, size, slice, softmax, sqrt, square, step, sub, sum, sumto, tanh, tape, tmatmul, to, tolist, topk, transpose, ungather, unpick, unwindow, update, where, window, or zeros} {TCL LOOKUP SUBCOMMAND bogus}
 
     subcommand of {
         synopsis {ztcl::tensor of LIST ?-dtype DTYPE? ?-shape SHAPE?}
@@ -1003,5 +1003,38 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
         returns {A tensor.}
         example {ztcl::tensor shape [ztcl::tensor init he {64 32} -seed 7]} {64 32}
         error {ztcl::tensor init xavier {2 2}} {tensor init: unknown kind "xavier": must be glorot, he, or normal} {ZTCL TENSOR}
+    }
+
+    subcommand to {
+        synopsis {ztcl::tensor to DEVICE TENSOR}
+        summary {Gives a tensor on the CPU or on the GPU.}
+        description {Gives TENSOR on DEVICE: `cpu`, `gpu`, or `auto`. A tensor that is already on DEVICE comes back with no copy. `auto` is `gpu` when the capability `gpu` is on and a GPU is usable, else `cpu`, so a script with `auto` runs on each host. `gpu` needs the capability `gpu`, a build with `-Dgpu=true`, and a GPU: else it gives an error with the reason. A tensor on the GPU keeps the dtype, the shape, and the bits. docs/modules/tensor.md lists the commands that run on the GPU.}
+        returns {A tensor.}
+        cost {One copy for each element when the tensor moves.}
+        example {ztcl::tensor to cpu [ztcl::tensor of {1 2}]} {tensor f32 2 {1.0 2.0}}
+        example {ztcl::tensor device [ztcl::tensor to auto [ztcl::tensor of {1 2}]]} cpu
+        error {ztcl::tensor to gpu [ztcl::tensor of {1 2}]} {tensor to: the capability gpu is off} {ZTCL TENSOR}
+        error {ztcl::tensor to tpu [ztcl::tensor of {1 2}]} {tensor to: unknown device "tpu": must be cpu, gpu, or auto} {ZTCL TENSOR}
+    }
+
+    subcommand device {
+        synopsis {ztcl::tensor device ?TENSOR?}
+        summary {Gives the device of a tensor, or the device of `to auto`.}
+        description {Gives `cpu` or `gpu`: the device of the elements of TENSOR. With no argument, it gives the device that `to auto` uses.}
+        returns {The text `cpu` or `gpu`.}
+        example {ztcl::tensor device [ztcl::tensor of {1 2}]} cpu
+        example {ztcl::tensor device} cpu
+        error {ztcl::tensor device a b} {wrong # args: should be "ztcl::tensor device ?tensor?"} {TCL WRONGARGS}
+    }
+
+    subcommand gpu {
+        synopsis {ztcl::tensor gpu available|info|configure|sync|stats ?ARG ...?}
+        summary {Gives the facts and the settings of the GPU backend.}
+        description {`available` gives 1 when a GPU is usable, else 0. `info` gives a dict: `available`, then `name`, `cc` (the compute capability), `sms`, `memory` (the bytes of the device), `driver`, `limit` (the GPU memory limit of the interpreter), and `matmul`, or `reason` when there is no GPU. `configure ?-matmul fp32|fma|bf16|fp16? ?-memory BYTES?` sets the precision of each `matmul`, `linear`, and `tmatmul` of f32 tensors on the GPU and lowers the GPU memory limit. With no option it gives the settings. `fp32` has the bits of the CPU, `fma` uses fused multiply-adds, and `bf16` and `fp16` round the inputs and use the tensor cores with an f32 sum. `sync` waits for the kernels of the interpreter. `stats` gives a dict of the counts: `tensors`, `bytes`, `cached`, `peak`, `launches`, and `copies`. The command exists only with the capability `gpu`.}
+        capability gpu
+        flags {--allow gpu}
+        returns {A number, a dict, or an empty string.}
+        example {dict exists [ztcl::tensor gpu info] available} 1
+        error {ztcl::tensor gpu bogus} {ztcl::tensor gpu: unknown subcommand "bogus": must be available, configure, info, stats, or sync} {ZTCL TENSOR}
     }
 }
