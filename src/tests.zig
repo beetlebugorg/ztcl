@@ -1394,6 +1394,34 @@ test "socket accepts only loopback addresses by default" {
     try std.testing.expectEqualStrings("127.0.0.1 {got hello} stdout", try it.str(try it.eval(script)));
 }
 
+test "vwait returns after each handler that sets its variable, as Tcl_DoOneEvent" {
+    if (!tcl.fsroot.supported) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const dir = try tmpFolder(&name, "vwait");
+    defer removeFolder(dir);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file) | @backingInt(cap.event));
+    try tcl.fsroot.setHost(&it);
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
+    // A file is always readable, so the three handlers are ready at the
+    // first check: each vwait ends after one of them.
+    const script = try std.fmt.allocPrint(it.alloc(),
+        \\set p {{{s}/data}}
+        \\close [open $p w]
+        \\proc hit i {{fileevent $::f($i) readable {{}}; set ::x $i}}
+        \\foreach i {{1 2 3}} {{set f($i) [open $p]; fileevent $f($i) readable [list hit $i]}}
+        \\set r {{}}
+        \\foreach i {{1 2 3}} {{vwait x; lappend r $x}}
+        \\foreach i {{1 2 3}} {{close $f($i)}}
+        \\set r
+    , .{dir});
+    try std.testing.expectEqualStrings("1 2 3", try it.str(try it.eval(script)));
+}
+
 test "a redirection of an isolated exec needs the file capability, also with a root" {
     // The vm capability needs the KVM monitor, which is x86-64 only
     // (kvm.zig): on arm64, exec gives ZTCL EXEC NOVM before the check.

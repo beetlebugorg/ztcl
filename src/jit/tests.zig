@@ -488,7 +488,6 @@ fn checkDarwinRegion(pages: bool) !void {
     const free = try rightsAt(@intFromPtr(r.base) + 2 * step);
     const before = try rightsAt(@intFromPtr(r.base) - page);
     const after = try rightsAt(@intFromPtr(r.base) + r.limit);
-    std.debug.print("arm64 region rights ({s}): code cur={d} max={d}, free cur={d}, guard before cur={d}, guard after cur={d}\n", .{ if (r.pages) "pages" else "write protection", code.cur, code.max, free.cur, before.cur, after.cur });
     try testing.expectEqual(@as(i32, 0), before.cur);
     try testing.expectEqual(@as(i32, 0), after.cur);
     if (r.pages) {
