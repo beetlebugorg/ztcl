@@ -1,1 +1,0 @@
-- **The reference of `tcl::mathfunc` gives the results of tclsh**: `cosh(1)`, `exp(1)`, and the error codes of `entier`, `int`, `round`, `isqrt`, `min`, and `sqrt`.

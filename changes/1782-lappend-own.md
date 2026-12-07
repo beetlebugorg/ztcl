@@ -1,1 +1,0 @@
-- **`lappend` then `lset` of the same list writes in place**: `lappend` left the list shared, so the next `lset` copied the whole list. A loop that adds an item and then changes one, as a heap push does, ran in quadratic time. `bench/real/graph.tcl` goes from 1.5 s to 0.51 s on a Raspberry Pi 5; tclsh 9.1 takes 1.0 s.

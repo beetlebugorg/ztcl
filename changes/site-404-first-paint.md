@@ -1,1 +1,0 @@
-- **The 404 page paints dark from the first frame.** The stub page of each project site uses the colors of the real 404 page, and loads its style sheets before it shows the page, so no white flash shows.

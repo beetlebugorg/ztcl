@@ -1,7 +1,0 @@
-- **`file link`, `file copy`, `file delete`, and `~` follow more of Tcl 8.6** (#244).
-  - `file link` gives the errors of tclsh for its paths first: `that path already exists`, `no such file or directory` for a link in a folder that does not exist, and `target "T" doesn't exist`. In the root folder the refusal of the link comes after these checks.
-  - `file copy` of a folder onto a folder that exists gives `file already exists`, also with `-force` and an empty folder, as tclsh does. `file rename -force` still replaces an empty folder.
-  - `file delete` removes an empty folder with `rmdir` alone, so an empty folder with no permissions goes too. With `-force`, it gives the owner read, write, and search on the folder first, as Tcl does. An error in a folder of the tree names that folder.
-  - In 8.6 mode, a path `~` with no `$env(HOME)` gives `couldn't find HOME environment variable to expand path`. Before, `file mkdir ~/a` made a folder named `~`.
-  - `file channels` in a child lists the standard channels, as `chan names` does.
-  - In the suite, `fCmd.test` goes from 168 to 179 tests that pass, `cmdAH.test` from 127 to 128, and `io.test` and `chanio.test` gain one each.

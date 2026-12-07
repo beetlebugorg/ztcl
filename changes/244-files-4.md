@@ -1,8 +1,0 @@
-- **The `~` paths and `file tempfile` follow Tcl 8.6** (#244).
-  - In 8.6 mode, `~` and `~/x` are the folder of `$env(HOME)` in the root folder too, as in host mode: `cd ~`, `open ~/x`, and `glob ~/*` work there, and the path stays inside the root.
-  - `glob` expands `~` in a pattern. A path `~user` gives the error `user "user" doesn't exist` in `glob` (also with `-nocomplain`), `cd`, `open`, `source`, and the subcommands of `file`, as in tclsh for a user that does not exist: ztcl has no lookup of users.
-  - `file split` gives a name that starts with `~` after the first part as `./~name`, and `file tail` the same. `file join` drops that `./` after another part, and a part `~` or `~user` starts the path again. `file tail` and `file dirname` of `~` alone are those of the home folder.
-  - `file tempfile` takes its template: the file goes in the folder of the template, else in the temp folder, with the name `base_XXXXXX` and the extension of the template. Before, the file was `tcl_tmpN` in the working folder.
-  - `~` with the name of `$tcl_platform(user)` is the home folder as well, from `$env(HOME)`.
-  - In the suite, `fileName.test` goes from 93 to 103 tests that pass, `cmdAH.test` from 120 to 127, `fCmd.test` from 163 to 168, and `fileSystem.test` from 63 to 66.
-  - 9.1 mode has no tilde expansion and does not change.

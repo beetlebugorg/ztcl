@@ -1,1 +1,0 @@
-- **A second loop over a list of number text parses no number** (#287): when an operator reads the variable of a `foreach` with one variable as a number, the list item gets the number too, with the same string form. A second `foreach` over 300,000 integers with `expr` goes from 227 ms to 84 ms in the interpreter on a Raspberry Pi 5.

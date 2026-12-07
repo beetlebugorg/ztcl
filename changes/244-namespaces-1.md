@@ -1,9 +1,0 @@
-- **Namespaces follow more of Tcl 8.6** (#244).
-  - A run of two or more colons in a namespace name is one separator: `namespace eval a:::::b` is `::a::b`.
-  - `namespace delete` takes the ensembles of the namespace, wherever their commands are, and its exports, its path, and its unknown handler. The paths of other namespaces drop it.
-  - `namespace delete ::` deletes each command, child, and variable of an interpreter, but keeps `errorInfo` and `errorCode`.
-  - `namespace eval {}` in a namespace other than the global one is an error, as in Tcl.
-  - A namespace with no unknown handler uses the handler of the global namespace.
-  - An ensemble unknown handler can change the ensemble, such as its `-parameters`, and the call starts again. Its errors get the lines of Tcl in `errorInfo`.
-  - `namespace ensemble configure` of a name with no command gives `unknown command "NAME"`.
-  - In the suite, `namespace.test` goes from 267 to 300 tests that pass.

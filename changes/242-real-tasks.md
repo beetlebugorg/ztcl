@@ -1,1 +1,0 @@
-- **Four real-world tasks in `bench/real/`** (#242): a Forth interpreter, a shortest-path search on a graph with a heap, markdown to HTML, and SHA-256 with a URI parser, in pure Tcl with no input file. `tools/bench.tcl` runs them on ztcl and on each tclsh, and gives a time only when the outputs are the same.

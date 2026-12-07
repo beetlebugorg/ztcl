@@ -1,1 +1,0 @@
-- **`set x [lreplace $x ...]` and `set x [linsert $x ...]` change the list in place** (#1657). In a proc, the bytecode changes the list of the variable in its buffer, as Tcl does for a list with no other holder, also with the idiom `[K $x [set x {}]]`. A loop that replaces or inserts one item of a list of n items is no longer O(n) at each step.
