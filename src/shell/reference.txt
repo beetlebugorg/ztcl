@@ -1273,6 +1273,10 @@ does: In a method, calls a method of the same object, also one that is not expor
 syn: next ?ARG ...?
 syn: nextto CLASS ?ARG ...?
 does: In a method, calls the next method of the same name in the chain, such as the one of the parent class.
+== oo::Slot
+syn: oo::Slot create NAME
+does: The class of the slots of a definition, such as the superclasses of a class.
+ex: info object class oo::define::superclass => ::oo::Slot
 == oo::class oo::object
 syn: oo::class create NAME ?DEFINITION?
 syn: oo::class new ?DEFINITION?
@@ -1900,7 +1904,7 @@ sub: ztcl::template build ?-namespace NS? ?-standalone? ?-o FILE? NAME TEXT ?NAM
 sub: ztcl::template build ?-namespace NS? ?-standalone? ?-o FILE? FOLDER | Compiles templates ahead of time to a Tcl file of procs.
 sub: ztcl::template partial NAME TEXT | Makes a template available as a partial.
 sub: ztcl::template helper NAME ?COMMAND? | Adds, gives, or removes a helper.
-== ztcl::tensor ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::dequant ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::read ztcl::tensor::reserve ztcl::tensor::matmul ztcl::tensor::linear ztcl::tensor::attention ztcl::tensor::rmsnorm ztcl::tensor::layernorm ztcl::tensor::l2norm ztcl::tensor::rope ztcl::tensor::argsort ztcl::tensor::topk ztcl::tensor::cumsum ztcl::tensor::where ztcl::tensor::above ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::map ztcl::tensor::kernel ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod
+== ztcl::tensor ztcl::tensor::of ztcl::tensor::full ztcl::tensor::zeros ztcl::tensor::ones ztcl::tensor::scalar ztcl::tensor::arange ztcl::tensor::rand ztcl::tensor::randn ztcl::tensor::perm ztcl::tensor::frombytes ztcl::tensor::dequant ztcl::tensor::raw ztcl::tensor::bytes ztcl::tensor::shape ztcl::tensor::dtype ztcl::tensor::rank ztcl::tensor::size ztcl::tensor::item ztcl::tensor::flat ztcl::tensor::tolist ztcl::tensor::equal ztcl::tensor::check ztcl::tensor::reshape ztcl::tensor::slice ztcl::tensor::rows ztcl::tensor::gather ztcl::tensor::concat ztcl::tensor::cast ztcl::tensor::transpose ztcl::tensor::rowbytes ztcl::tensor::fromrows ztcl::tensor::read ztcl::tensor::reserve ztcl::tensor::matmul ztcl::tensor::linear ztcl::tensor::tmatmul ztcl::tensor::ungather ztcl::tensor::scatter ztcl::tensor::window ztcl::tensor::unwindow ztcl::tensor::tape ztcl::tensor::adam ztcl::tensor::sgd ztcl::tensor::optimizer ztcl::tensor::update ztcl::tensor::clip ztcl::tensor::init ztcl::tensor::attention ztcl::tensor::rmsnorm ztcl::tensor::layernorm ztcl::tensor::l2norm ztcl::tensor::rope ztcl::tensor::argsort ztcl::tensor::topk ztcl::tensor::cumsum ztcl::tensor::where ztcl::tensor::above ztcl::tensor::softmax ztcl::tensor::logsoftmax ztcl::tensor::pick ztcl::tensor::unpick ztcl::tensor::onehot ztcl::tensor::sumto ztcl::tensor::expand ztcl::tensor::axpby ztcl::tensor::map ztcl::tensor::kernel ztcl::tensor::add ztcl::tensor::sub ztcl::tensor::mul ztcl::tensor::div ztcl::tensor::pow ztcl::tensor::maximum ztcl::tensor::minimum ztcl::tensor::gt ztcl::tensor::lt ztcl::tensor::ge ztcl::tensor::le ztcl::tensor::eq ztcl::tensor::neg ztcl::tensor::abs ztcl::tensor::exp ztcl::tensor::log ztcl::tensor::sqrt ztcl::tensor::tanh ztcl::tensor::sigmoid ztcl::tensor::relu ztcl::tensor::step ztcl::tensor::square ztcl::tensor::sign ztcl::tensor::sin ztcl::tensor::cos ztcl::tensor::recip ztcl::tensor::sum ztcl::tensor::mean ztcl::tensor::max ztcl::tensor::min ztcl::tensor::argmax ztcl::tensor::prod ztcl::tensor::to ztcl::tensor::device ztcl::tensor::gpu
 syn: ztcl::tensor SUBCOMMAND ?ARG ...?
 does: Makes and computes typed tensors of f32, f64, or i32 with bit-exact kernels.
 ex: ztcl::tensor of {{1 2} {3 4}} => tensor f32 {2 2} {1.0 2.0 3.0 4.0}
@@ -1994,6 +1998,21 @@ sub: ztcl::tensor max TENSOR ?-axis N? ?-keepdims? | Gives the largest element o
 sub: ztcl::tensor min TENSOR ?-axis N? ?-keepdims? | Gives the smallest element of a tensor or of one axis.
 sub: ztcl::tensor argmax TENSOR ?-axis N? ?-keepdims? | Gives the index of the largest element of a tensor or of one axis.
 sub: ztcl::tensor prod TENSOR ?-axis N? ?-keepdims? | Gives the product of a tensor or of one axis.
+sub: ztcl::tensor tmatmul A B | Multiplies the transpose of a matrix by a matrix, with no transposed copy.
+sub: ztcl::tensor ungather G INDEX N | Adds rows into a zero tensor at a list of row numbers.
+sub: ztcl::tensor scatter TENSOR INDEX ROWS | Gives a copy of a tensor with some rows replaced.
+sub: ztcl::tensor window X W | Puts each run of W rows of a matrix side by side.
+sub: ztcl::tensor unwindow G W | Adds the parts of each row back to the rows of a window.
+sub: ztcl::tensor tape | Makes a tape of reverse-mode automatic differentiation.
+sub: ztcl::tensor adam P G M V STEP ?-lr LR? ?-beta1 B1? ?-beta2 B2? ?-eps EPS? ?-decay WD? | Does one step of Adam on one parameter tensor.
+sub: ztcl::tensor sgd P G M ?-lr LR? ?-momentum MU? ?-decay WD? ?-nesterov BOOL? | Does one step of SGD with momentum on one parameter tensor.
+sub: ztcl::tensor optimizer KIND ?OPTION VALUE ...? | Makes the state of an optimizer for update.
+sub: ztcl::tensor update OPT PARAMS GRADS | Does one step of an optimizer on a dict of parameters.
+sub: ztcl::tensor clip GRADS MAXNORM | Scales a dict of gradients to a largest norm.
+sub: ztcl::tensor init KIND SHAPE ?-seed N? ?-dtype DTYPE? ?-fanin N? ?-fanout N? ?-std S? | Makes the start values of a weight from a seed.
+sub: ztcl::tensor to DEVICE TENSOR | Gives a tensor on the CPU or on the GPU.
+sub: ztcl::tensor device ?TENSOR? | Gives the device of a tensor, or the device of to auto.
+sub: ztcl::tensor gpu available|info|configure|sync|stats ?ARG ...? | Gives the facts and the settings of the GPU backend.
 == ztcl::text ztcl::text::graphemes ztcl::text::words ztcl::text::sentences ztcl::text::width ztcl::text::bounds
 syn: ztcl::text SUBCOMMAND ?ARG ...?
 does: Cuts a string into grapheme clusters, words, or sentences, and gives its display width in columns.
