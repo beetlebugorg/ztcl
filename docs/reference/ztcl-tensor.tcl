@@ -986,6 +986,7 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
         description {Steps each tensor of the dict PARAMS with its gradient in the dict GRADS, in the order of PARAMS, with `adam` or `sgd`, and gives the list {OPT PARAMS} with the new state and the new values. OPT comes from `optimizer` or from the update before. A parameter with no gradient stays as it is. With -clip, the gradients first go through `clip`.}
         returns {A list of the state and a dict.}
         example {set o [ztcl::tensor optimizer sgd -lr 0.5]; lassign [ztcl::tensor update $o [dict create w [ztcl::tensor of {1.0 2.0}]] [dict create w [ztcl::tensor of {1.0 1.0}]]] o p; dict get $p w} {tensor f32 2 {0.5 1.5}}
+        error {ztcl::tensor update} {wrong # args: should be "ztcl::tensor update opt params grads"} {TCL WRONGARGS}
     }
 
     subcommand clip {
@@ -994,6 +995,7 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
         description {Gives the list {GRADS NORM}. NORM is the L2 norm of all the tensors of the dict GRADS: the sum of the squares of each tensor, then the sum of the tensors in the order of the dict. When NORM is above MAXNORM, each tensor is times MAXNORM / NORM.}
         returns {A list of a dict and a number.}
         example {lindex [ztcl::tensor clip [dict create a [ztcl::tensor of {3.0 4.0}]] 1.0] 1} 5.0
+        error {ztcl::tensor clip} {wrong # args: should be "ztcl::tensor clip grads maxnorm"} {TCL WRONGARGS}
     }
 
     subcommand init {
