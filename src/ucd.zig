@@ -31,7 +31,7 @@ pub fn classOf(c: u21) Class {
     }
     const block: usize = cat.blocks[c >> 7];
     const byte = cat.items[(block << 6) | ((c & 127) >> 1)];
-    return @enumFromInt(if (c & 1 == 0) byte & 15 else byte >> 4);
+    return @fromBackingInt(@intCast(if (c & 1 == 0) byte & 15 else byte >> 4));
 }
 
 /// The symbols of ASCII, such as `$`, `+`, and `^`, are not punctuation.
