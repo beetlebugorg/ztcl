@@ -1,0 +1,1 @@
+- **Changed:** a render of `ztcl::template` is about 40% faster: a compiled template calls the commands of its helpers and the procs of its partials directly, and the comparisons `eq`, `ne`, `lt`, `gt`, `le`, and `ge` are one `expr`. A change of a helper or of a partial compiles the cached templates again.

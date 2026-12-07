@@ -39,6 +39,15 @@ const esc_list = "& &amp; < &lt; > &gt; {\"} &quot; ' &#x27; ` &#x60; = &#x3D;";
 
 const Param = struct { name: []const u8, word: []const u8 };
 
+pub const Helper = struct { name: []const u8, cmd: []const u8 };
+
+/// The built-in helpers that compile to one `expr` of two values.
+const compares = [_][2][]const u8{
+    .{ "::ztcl::template::rt::h::eq", "eq" }, .{ "::ztcl::template::rt::h::ne", "ne" },
+    .{ "::ztcl::template::rt::h::lt", "<" },  .{ "::ztcl::template::rt::h::gt", ">" },
+    .{ "::ztcl::template::rt::h::le", "<=" }, .{ "::ztcl::template::rt::h::ge", ">=" },
+};
+
 const Env = struct {
     stack: []const []const u8,
     params: []const Param = &.{},
@@ -61,12 +70,50 @@ pub const Gen = struct {
     d: *Diag,
     /// The namespace of a built file, or empty for a proc in memory.
     ns: []const u8 = "",
-    /// True when a helper of this name exists when the template compiles.
-    known: *const fn (ctx: ?*anyopaque, name: []const u8) bool,
-    known_ctx: ?*anyopaque = null,
+    /// The helpers that exist when the template compiles: the name and
+    /// the command, as a canonical Tcl list.
+    helpers: []const Helper = &.{},
+    /// The partials that exist when the template compiles.
+    partials: []const []const u8 = &.{},
+    /// True for a proc in memory (`compile`, `render`): the code calls
+    /// the command of each helper and the proc of each partial that
+    /// exist now, with no lookup at run time. `helper` and `partial`
+    /// compile the cached templates again. A built file keeps the
+    /// lookups, so its helpers can come from the program that loads it.
+    direct: bool = false,
     env: Env = .{ .stack = &.{"$data"} },
     n: u32 = 0,
     useroot: bool = false,
+
+    fn helperCmd(g: *Gen, name: []const u8) ?[]const u8 {
+        for (g.helpers) |h| if (std.mem.eql(u8, h.name, name)) return h.cmd;
+        return null;
+    }
+
+    fn hasPartial(g: *Gen, name: []const u8) bool {
+        for (g.partials) |p| if (std.mem.eql(u8, p, name)) return true;
+        return false;
+    }
+
+    /// True when `s` is a word with no character that needs a quote.
+    fn plain(s: []const u8) bool {
+        if (s.len == 0) return false;
+        for (s) |c| if (!(std.ascii.isAlphanumeric(c) or c == '_' or c == '.' or c == '-')) return false;
+        return true;
+    }
+
+    /// The operand of an `expr` for the word `w`, or null when the word
+    /// has no simple form there.
+    fn operand(g: *Gen, w: Word) Error!?[]const u8 {
+        switch (w) {
+            .lit => |s| {
+                if (s.len > 0 and std.mem.indexOfAny(u8, s, "{}\\") == null) return try std.fmt.allocPrint(g.a, "{{{s}}}", .{s});
+                return null;
+            },
+            .path, .sub => return try g.code(w),
+            else => return null,
+        }
+    }
 
     fn fail(g: *Gen, comptime fmt: []const u8, args: anytype) Error {
         g.d.msg = try std.fmt.allocPrint(g.a, fmt, args);
@@ -201,7 +248,20 @@ pub const Gen = struct {
         const has_hash = hash.items.len > 0;
         if (head == .path and head.path.kind == .ctx and head.path.depth == 0 and head.path.steps.len == 1) {
             const name = head.path.steps[0];
-            const known = g.known(g.known_ctx, name);
+            const cmd = g.helperCmd(name);
+            const known = cmd != null;
+            if (g.direct and known and g.env.param(name) == null or g.direct and known and (nargs > 0 or has_hash)) {
+                if (!has_hash and nargs == 2) {
+                    for (compares) |c| if (std.mem.eql(u8, cmd.?, c[0])) {
+                        const x = try g.operand(ws[1]);
+                        const y = try g.operand(ws[2]);
+                        if (x != null and y != null) return std.fmt.allocPrint(g.a, "[expr {{{s} {s} {s}}}]", .{ x.?, c[1], y.? });
+                    };
+                }
+                const h = if (has_hash) try std.fmt.allocPrint(g.a, " [list {s}]", .{hash.items}) else "";
+                const sep: []const u8 = if (nargs > 0) " " else "";
+                return std.fmt.allocPrint(g.a, "[{s}{s}{s}{s}]", .{ cmd.?, sep, args.items, h });
+            }
             if (nargs > 0 or has_hash) {
                 if (known) {
                     const h = if (has_hash) try std.fmt.allocPrint(g.a, " [list {s}]", .{hash.items}) else "";
@@ -248,7 +308,9 @@ pub const Gen = struct {
                 var c = g.env.stack[g.env.stack.len - 1];
                 if (pw.len > 1) c = try g.code(pw[1]);
                 g.useroot = true;
-                if (g.ns.len == 0) {
+                if (g.direct and plain(name) and g.hasPartial(name)) {
+                    try words.append(g.a, try std.fmt.allocPrint(g.a, "[::ztcl::template::p::{s} {s} $root]", .{ name, c }));
+                } else if (g.ns.len == 0) {
                     try words.append(g.a, try std.fmt.allocPrint(g.a, "[::ztcl::template::Partial {s} {s} $root]", .{ try g.quote(name), c }));
                 } else {
                     try words.append(g.a, try std.fmt.allocPrint(g.a, "[{s} {s} $root]", .{ try g.quote(try std.fmt.allocPrint(g.a, "{s}::{s}", .{ g.ns, name })), c }));

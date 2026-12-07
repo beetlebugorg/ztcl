@@ -83,4 +83,28 @@ if {$emit ne ""} {
     puts -nonewline $f "$head$file\nset checks [list $checks]\n$check"
     close $f
 }
+
+# A change of a helper or of a partial reaches the templates that are
+# already compiled, and the commands that compile gave out.
+proc same {what got want} {
+    global ok bad
+    if {$got eq $want} {incr ok} else {incr bad; puts "FAIL $what\n  got  [list $got]\n  want [list $want]"}
+}
+ztcl::template helper twice {string repeat}
+set cmd [ztcl::template compile {[{{twice a 2}}]}]
+same "helper before" [$cmd {a x}] {[xx]}
+ztcl::template helper twice {string cat}
+same "helper after" [$cmd {a x}] {[x2]}
+ztcl::template helper twice {}
+same "helper gone" [catch {$cmd {a x}} m] 1
+set cmd [ztcl::template compile {<{{> later this}}>}]
+same "partial missing" [catch {$cmd x} m] 1
+ztcl::template partial later {L{{this}}}
+same "partial later" [$cmd x] {<Lx>}
+ztcl::template partial later {M{{this}}}
+same "partial changed" [$cmd x] {<Mx>}
+ztcl::template partial {a b} {S{{this}}}
+same "partial with a space" [ztcl::template render {{{> "a b" this}}} y] {Sy}
+same "compare" [ztcl::template render {{{#if (lt n 10)}}a{{else}}b{{/if}}{{#if (eq s "x y")}}c{{/if}}} {n 9 s {x y}}] {ac}
+puts "ok $ok bad $bad"
 if {$bad} {exit 1}
