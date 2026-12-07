@@ -1,1 +1,0 @@
-- **Search filters**: the search field takes filters such as `command:lsort`, `opt:-nocase`, and `in:reference`. A filter becomes a pill in the field, and the field completes the text from the filter. The site moves to Flight Manual 8bfb47bd.

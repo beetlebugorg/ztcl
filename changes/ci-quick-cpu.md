@@ -1,1 +1,0 @@
-- **CI: the runner of the job Build and unit tests has a fixed CPU** (`x86_64_v3`), so Docs check can run it on a runner with an older CPU. A Docs check failed with "Illegal instruction" before.

@@ -1,1 +1,0 @@
-- **An `lset` at the end of a proc writes in place when the caller drops the result**: the proc returned the list, so the cell shared it, and the next `lset` copied the whole list. A heap push through `upvar` no longer copies the heap. `bench/real/graph.tcl` goes from 1.75 s to 1.5 s on a Raspberry Pi 5.

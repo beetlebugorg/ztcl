@@ -1,1 +1,0 @@
-- **Docs site:** the home page, the shell, and the playground have the search field of the docs pages in the header, in the same place and size. `tests/site-field.tcl` checks that each built page has the field, in the job Site and before each deploy.

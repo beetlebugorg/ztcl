@@ -1,7 +1,0 @@
-- **`source`, `file attributes`, `file copy`, and `glob ~` follow more of Tcl 8.6** (#244).
-  - A `return` in a file of `source` applies its `-code` and `-level` as at the end of a proc: `return -code break` in the file is a break of the `source` command, and a given `-errorinfo` gets the line `invoked from within`. Before, the file gave the code of a return.
-  - `file attributes NAME -option VALUE` checks the value before the file, as in Tcl: a group or a user that does not exist is the error, else the change gives `no such file or directory`.
-  - `file copy` gives the copy the permission bits of its source, for files and folders.
-  - `file attributes -permissions` of a folder keeps its type bit, as in Tcl: `040755`.
-  - `glob ~` treats the home folder as a name: a home with `*` or `[` in its name matches only itself. `glob ~\/x` is `glob ~/x`, and `glob ~/` gives the home with no slash.
-  - In the suite, `source.test` goes from 19 to 23 tests that pass, `unixFCmd.test` from 19 to 23, `fileName.test` from 103 to 105, and `fCmd.test` from 182 to 183.

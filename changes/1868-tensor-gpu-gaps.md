@@ -1,1 +1,0 @@
-- **Batches of matrices and more GPU kernels in `ztcl::tensor`**: `matmul`, `linear`, and `tmatmul` take a batch of matrices (rank 3), also on the tape, and `softmax` and `logsoftmax` take a tensor of rank 2 or more. `window`, `unwindow`, and `scatter` run on the GPU.

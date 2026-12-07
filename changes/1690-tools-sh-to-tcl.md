@@ -1,1 +1,0 @@
-- **Tools in Tcl** (#848): The top-level shell tools of `tools/` are Tcl scripts. They run with `zig-out/bin/ztcl --allow ... --tclsh tools/NAME.tcl`, and they give the same output and exit codes as before.

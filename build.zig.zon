@@ -1,6 +1,6 @@
 .{
     .name = .ztcl,
-    .version = "1.0.0-beta.11",
+    .version = "1.0.0-beta.12",
     .fingerprint = 0x7cea4a7ffecd135a,
     .minimum_zig_version = "0.17.0",
     .dependencies = .{

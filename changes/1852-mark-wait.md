@@ -1,1 +1,0 @@
-- **The threads of the parallel mark wait with no spin on a busy host** (#1852). A mark thread with no work waits on a futex after a short spin, and the lock of the shared queue yields after a short spin. On a host with more runnable threads than processors, the threads no longer use CPU time in a loop of yields while one thread with work waits for a processor.

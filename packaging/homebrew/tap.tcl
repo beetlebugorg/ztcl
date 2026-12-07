@@ -6,7 +6,7 @@
 #
 #   tclsh packaging/homebrew/tap.tcl <version> <dist folder> <tap folder>
 #
-# The version is the tag with no v (1.0.0-beta.11). The dist folder has
+# The version is the tag with no v (1.0.0-beta.12). The dist folder has
 # the archives of the release.
 
 if {[llength $argv] != 3} {

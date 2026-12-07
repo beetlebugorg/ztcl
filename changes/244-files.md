@@ -1,5 +1,0 @@
-- **`file` follows Tcl more closely** (#244).
-  - `file attributes -permissions` takes an integer as Tcl does: `493`, `0o755`, `0x1ed`, and `0b111101101` are the mode 0755, and a leading 0 is octal.
-  - `file rename` gives the path in the target folder in its errors, and `trying to rename a volume or move a directory into itself` for a folder moved into itself.
-  - `file mkdir ""` gives `no such file or directory`.
-  - In the suite, `fCmd.test` goes from 143 to 155 tests that pass, `unixFCmd.test` from 15 to 19, `cmdAH.test` from 116 to 118, and `fileSystem.test` from 41 to 42.

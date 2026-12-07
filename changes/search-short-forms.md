@@ -1,1 +1,0 @@
-- **The search finds short forms and typos of name parts.** The docs site takes Flight Manual at its newest commit: `lsrch` finds `lsearch`.

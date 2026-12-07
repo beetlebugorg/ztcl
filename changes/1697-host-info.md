@@ -1,1 +1,0 @@
-- **format and the host info of the runner** (#1691, #1692): `format %llu` is an error in the 8.6 mode, as in Tcl 8.6. The runner in host mode (`--allow file` or `channels`, and `--tclsh`) gives the real path in `info nameofexecutable` and the real `tcl_platform` values. The sandbox keeps the fixed values.

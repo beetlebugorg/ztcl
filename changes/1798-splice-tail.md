@@ -1,1 +1,0 @@
-- **`set x [lreplace $x ...]` or `linsert` at the end of a proc writes in place when the caller drops the result**, as `lset` does since #1778: the list stays owned, and the next write needs no copy.
