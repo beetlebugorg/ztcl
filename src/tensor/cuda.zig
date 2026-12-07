@@ -126,7 +126,7 @@ fn load() State {
     var api: Api = undefined;
     inline for (@typeInfo(Api).@"struct".field_names) |fname| {
         const p = std.c.dlsym(h, fname) orelse return .{ .failed = "libcuda.so.1 has no function " ++ fname };
-        @field(api, fname) = @ptrCast(p);
+        @field(api, fname) = @ptrCast(@alignCast(p));
     }
     if (api.cuInit(0) != 0) return .{ .failed = "cuInit failed: no usable NVIDIA GPU or driver" };
     var count: c_int = 0;
