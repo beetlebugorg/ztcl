@@ -25,7 +25,8 @@ runs:
       run: |
         set -eu
         case "$RUNNER_OS" in
-          Linux) id=$(grep -m2 -E '^(model name|flags)' /proc/cpuinfo) ;;
+          # x86 has "model name" and "flags"; arm has "CPU part" and "Features".
+          Linux) id=$(grep -E '^(model name|flags|CPU implementer|CPU part|Features)' /proc/cpuinfo | sort -u || true) ;;
           macOS) id="$(sysctl -n machdep.cpu.brand_string) $(sysctl -n machdep.cpu.features 2> /dev/null || true)" ;;
           *) id="${PROCESSOR_IDENTIFIER:-unknown}" ;;
         esac
@@ -33,7 +34,7 @@ runs:
         key="cpu-${h:0:12}"
         echo "key=$key" >> "$GITHUB_OUTPUT"
         echo "ZIG_CPU_KEY=$key" >> "$GITHUB_ENV"
-        echo "CPU: $id" | head -c 200; echo
+        printf 'CPU: %.200s\n' "$(grep -m1 -E '^(model name|CPU part)' /proc/cpuinfo 2> /dev/null || printf '%s' "$id")"
     # The post step of an action in a composite action reads no input of
     # the composite action, so use-cache is a literal in each of two steps.
     - if: inputs.use-cache == 'true'
