@@ -906,6 +906,10 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const old = it.commandKey(try it.str(argv[1])) orelse stripNs(try it.str(argv[1]));
     const new_given = try it.str(argv[2]);
     const new = if (new_given.len == 0) new_given else try it.qualify(new_given);
+    // An object that ends keeps its command until its destructor is done,
+    // as Tcl keeps a command while it deletes it: a delete of it then does
+    // nothing.
+    if (comptime features.on("oo")) if (new.len == 0) if (it.commands.get(old)) |c| if (@import("oo.zig").ending(c)) return Value.empty;
     const kv = it.commands.fetchRemove(old) orelse
         return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "COMMAND", old }), "can't {s} \"{s}\": command doesn't exist", .{ if (new.len == 0) "delete" else "rename", old });
     it.epoch += 1;
@@ -913,7 +917,13 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         try trace.commandEvent(it, kv.value, old, "", 2);
         if (kv.value.on_delete) |f| f(it, kv.value);
         coro.commandGone(it, kv.value);
-        if (comptime features.on("oo")) @import("oo.zig").commandGone(it, kv.value);
+        if (comptime features.on("oo")) {
+            // The command of an object stays while its destructor runs.
+            const is_obj = @import("oo.zig").isObjectCommand(kv.value);
+            if (is_obj) try it.commands.put(it.alloc(), kv.key, kv.value);
+            @import("oo.zig").commandGone(it, kv.value);
+            if (is_obj and it.commands.get(kv.key) == kv.value) _ = it.commands.remove(kv.key);
+        }
         // The imports of a deleted command go away.
         if (eql(kv.value.name, old)) {
             var gone: std.ArrayList([]const u8) = .empty;

@@ -636,6 +636,19 @@ pub fn commandRenamed(c: *interp.Command, key: []const u8) void {
     o.name = key;
 }
 
+/// True when `c` is the command of an object whose destructor runs or
+/// that ended: a delete of it does nothing, as a delete of a command
+/// that Tcl deletes already.
+pub fn ending(c: *interp.Command) bool {
+    if (c.impl != .native or c.impl.native != objCmd) return false;
+    const o: *Object = @ptrCast(@alignCast(c.ctx.?));
+    return o.in_dtor or o.dead;
+}
+
+pub fn isObjectCommand(c: *interp.Command) bool {
+    return c.impl == .native and c.impl.native == objCmd;
+}
+
 pub fn commandGone(it: *Interp, c: *interp.Command) void {
     if (c.impl != .native or c.impl.native != objCmd) return;
     const st: *State = @ptrCast(@alignCast(it.oo orelse return));
@@ -1072,7 +1085,8 @@ fn cmdNext(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 }
 
 fn nextAt(it: *Interp, st: *State, c: *Call, at: usize, head: []const Value, args: []const Value) Error!Value {
-    if (at >= c.chain.len) {
+    // An object that ended has no next method, as in Tcl (bug 135804138e).
+    if (at >= c.chain.len or (c.obj.dead and c.kind == .method)) {
         if (c.kind != .method) return Value.empty;
         return it.failCode("TCL OO NOTHING_NEXT", "no next {s} implementation", .{"method"});
     }
@@ -1248,7 +1262,12 @@ fn mEval(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
     call.eval_frame = true;
     defer call.eval_frame = false;
     return it.callWords(words) catch |e| {
-        if (e == error.TclError and it.in_error) retitle(it, "in \"{s} eval\" script", .{try it.str(call.argv[0])});
+        // `my eval` keeps its word; a call by the object names it in full,
+        // as in Tcl.
+        if (e == error.TclError and it.in_error) {
+            const w = try it.str(call.argv[0]);
+            retitle(it, "in \"{s} eval\" script", .{if (eql(tail(w), "my")) w else try full(it, call.obj)});
+        }
         return e;
     };
 }
@@ -1477,6 +1496,7 @@ fn cmdDefine(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             return e;
         };
     }
+    if (try slotCall(it, st, on_object, try it.str(argv[2]), argv[3..])) |v| return v;
     // The usage text of an error starts with the words of this call.
     const words = try it.alloc().dupe(Value, argv[2..]);
     words[0] = .{ .str = try std.fmt.allocPrint(it.alloc(), "{s} {s} {s}", .{ try it.str(argv[0]), try it.str(argv[1]), try it.str(argv[2]) }) };
@@ -1499,7 +1519,37 @@ fn cmdUnknownDef(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("oo::UnknownDefinition what ?arg ...?");
     const word = try it.str(argv[1]);
     if (st.defs.items.len == 0) return it.failCode("TCL LOOKUP COMMAND", "invalid command name \"{s}\"", .{word});
+    if (try slotCall(it, st, st.defs.items[st.defs.items.len - 1].on_object, word, argv[2..])) |v| return v;
     return defineOne(it, st, word, argv[1..]);
+}
+
+/// A definition word that names a slot, also as a short form, runs as a
+/// call of the slot object, as in Tcl: `oo::define C filter f` appends
+/// to the list, as `filter f` in a script does. Null for another word.
+fn slotCall(it: *Interp, st: *State, on_object: bool, word: []const u8, args: []const Value) Error!?Value {
+    if (word.len == 0) return null;
+    const table: []const []const u8 = if (on_object) &objdefine_subs else &define_subs;
+    var hit: ?[]const u8 = null;
+    for (table) |n| {
+        if (eql(n, word)) {
+            hit = n;
+            break;
+        }
+        if (std.mem.startsWith(u8, n, word)) {
+            if (hit != null) return null;
+            hit = n;
+        }
+    }
+    const name = hit orelse return null;
+    if (!(eql(name, "filter") or eql(name, "mixin") or eql(name, "superclass") or eql(name, "variable"))) return null;
+    const a = it.alloc();
+    const words = try a.alloc(Value, args.len + 1);
+    words[0] = .{ .str = try std.fmt.allocPrint(a, "::oo::{s}::{s}", .{ if (on_object) "objdefine" else "define", name }) };
+    @memcpy(words[1..], args);
+    // The slot runs in the context of the definition, as a word of a
+    // script does.
+    if (st.defs.items.len == 0 or st.defs.items[st.defs.items.len - 1].on_object != on_object) return null;
+    return try it.callWords(words);
 }
 
 const define_subs = [_][]const u8{ "constructor", "deletemethod", "destructor", "export", "filter", "forward", "method", "mixin", "renamemethod", "self", "superclass", "unexport", "variable" };
@@ -1678,6 +1728,9 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         }
         const cls = o.cls.?;
         if (o == st.object_class) return it.failCode("TCL OO MONKEY_BUSINESS", "may not modify the superclass of the root object", .{});
+        // An empty list is oo::object, or oo::class for a metaclass, as
+        // ClassSuperSet of Tcl.
+        const root = if (inherits(o, st.class_class)) st.class_class else st.object_class;
         if (op == 'a') {
             for (cls.supers.items) |x| {
                 if (has(found.items, x)) return it.failCode("TCL OO REPETITIOUS", "class should only be a direct superclass once", .{});
@@ -1686,7 +1739,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
             for (cls.supers.items) |x| if (x.cls) |xc| drop(&xc.subs, o);
             cls.supers = .empty;
         }
-        if (found.items.len == 0 and op != 'a') try found.append(a, st.object_class);
+        if (found.items.len == 0 and op != 'a') try found.append(a, root);
         for (found.items) |c| {
             try cls.supers.append(a, c);
             try c.cls.?.subs.append(a, o);

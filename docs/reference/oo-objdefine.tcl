@@ -22,9 +22,8 @@ command oo::objdefine {
     names {oo::objdefine::class oo::objdefine::deletemethod oo::objdefine::export oo::objdefine::filter oo::objdefine::forward oo::objdefine::method oo::objdefine::mixin oo::objdefine::renamemethod oo::objdefine::unexport oo::objdefine::variable}
     see {oo::define oo::class {oo::define self} my next}
     difference {Tcl 9.1 has the definition word `private`, and the slot operations `-prepend` and `-remove`. ztcl has the words and the slot operations of Tcl 8.6 in each release.}
-    difference {The differences of the words of `oo::define` from Tcl 8.6 are also the ones of `oo::objdefine`: `filter` replaces its list, `export` and `unexport` accept no METHOD, and an unknown class gives `class "NAME" does not exist`.}
+    difference {The differences of the words of `oo::define` from Tcl 8.6 are also the ones of `oo::objdefine`: `export` and `unexport` accept no METHOD.}
     difference {The `-errorcode` of an unknown definition word is `TCL LOOKUP COMMAND`, with no name at its end.}
-    difference {The definition words are not commands of the namespace `oo::objdefine` in ztcl, so `info commands oo::objdefine::*` is empty.}
     example {
         oo::class create Pet {method speak {} {return "..."}}
         Pet create rex
@@ -188,7 +187,7 @@ command oo::objdefine {
             oo::objdefine rex mixin -clear
             rex speak
         } woof
-        error {oo::objdefine rex mixin nope} {class "nope" does not exist} {TCL LOOKUP CLASS nope}
+        error {oo::objdefine rex mixin nope} {nope does not refer to an object} {TCL LOOKUP OBJECT nope}
     }
 
     subcommand filter {
@@ -197,7 +196,7 @@ command oo::objdefine {
         description {
             Sets the filters of OBJECT to the METHOD names. A filter runs in place of each method that a script calls on the object, and calls `next` to run the method of the call, as for `oo::define filter`.
 
-            With no option the list is replaced, and with no METHOD the object has no filter. `-append` adds METHOD names, and `-clear` removes each filter.
+            With no option the METHOD names go at the end of the list, and with no METHOD the list stays. `-set` replaces the list, and `-clear` removes each filter.
         }
         returns {An empty string.}
         see {{oo::define filter} next self}
@@ -218,7 +217,7 @@ command oo::objdefine {
         } {<bought milk>}
         example {info object filters s} Log
         example {
-            oo::objdefine s filter
+            oo::objdefine s filter -clear
             s buy milk
         } {bought milk}
         error {
@@ -346,7 +345,7 @@ command oo::objdefine {
             oo::objdefine pet class Dog
             list [pet speak] [info object class pet]
         } {woof ::Dog}
-        error {oo::objdefine pet class nope} {class "nope" does not exist} {TCL LOOKUP CLASS nope}
+        error {oo::objdefine pet class nope} {nope does not refer to an object} {TCL LOOKUP OBJECT nope}
         error {oo::objdefine pet class} {wrong # args: should be "class className"} {TCL WRONGARGS}
     }
 }

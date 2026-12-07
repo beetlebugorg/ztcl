@@ -2030,7 +2030,9 @@ pub const Interp = struct {
             try it.register("package", @import("pkg.zig").cmdPackage);
             try it.register("unload", @import("pkg.zig").cmdUnload);
             // TclOO 1.1.0 of Tcl 8.6.16, and its version variables.
-            _ = it.eval("package provide TclOO 1.1.0; namespace eval ::oo {variable patchlevel 1.1.0 version 1.1.0}") catch {};
+            // As tclOO.c, `package ifneeded` knows it too, so `package
+            // versions TclOO` lists it.
+            _ = it.eval("package provide TclOO 1.1.0; package ifneeded TclOO 1.1.0 {# Already present, OK?}; namespace eval ::oo {variable patchlevel 1.1.0 version 1.1.0}") catch {};
             // auto_path, the pkgIndex.tcl search, auto_load, and history.
             _ = it.eval(@embedFile("library.tcl")) catch {};
         }

@@ -20,7 +20,6 @@ command next {
     names {nextto oo::Helpers::next oo::Helpers::nextto}
     see {self my {oo::define superclass} {oo::define mixin} {oo::define filter}}
     difference {Outside a method, Tcl gives `invalid command name "next"` or `invalid command name "nextto"`.}
-    difference {When the next method gets a wrong count of arguments, the usage of the error is the call of the method, such as `d speak x`. Tcl 8.6 gives the usage as a call of `next`: `next x`.}
     difference {For a CLASS of `nextto` that is not an object, Tcl 8.6 gives `NAME does not refer to an object`.}
     argument CLASS {
         type {class name}
@@ -81,7 +80,7 @@ command next {
     error {
         oo::define Dog method speak {x} {nextto nope}
         d speak hi
-    } {class "nope" does not exist} {TCL LOOKUP CLASS nope}
+    } {nope does not refer to an object} {TCL LOOKUP OBJECT nope}
     error {
         oo::define Dog method speak {x} {nextto}
         d speak hi
@@ -90,5 +89,5 @@ command next {
         oo::define Dog method speak {x} {next}
         oo::define Animal method speak {x} {return $x}
         d speak hi
-    } {wrong # args: should be "d speak x"} {TCL WRONGARGS} -note {next gives the next method no argument of its own call.}
+    } {wrong # args: should be "next x"} {TCL WRONGARGS} -note {next gives the next method no argument of its own call.}
 }
