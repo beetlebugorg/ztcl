@@ -1,0 +1,1 @@
+- **Fixed:** the rail of the command reference puts the commands of an area one step in below the heading of the area, in the mono font, with less space between them.
