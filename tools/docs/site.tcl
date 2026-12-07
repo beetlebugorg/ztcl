@@ -2,7 +2,7 @@
 #
 # Builds the docs site with Flight Manual (beetlebugorg/flight-manual).
 # The list of pages, the page template, and the plugin of the site are in
-# sites/ztcl/ of Flight Manual. The tool:
+# docs/site/fm/ of this repository. The tool:
 #
 # 1. gets Flight Manual at the commit of `pin` below into
 #    zig-out/flight-manual, or uses the checkout of -fm DIR;
@@ -89,9 +89,10 @@ if {$fm eq ""} {
         run git -C $fm checkout -q FETCH_HEAD
     }
 }
-if {![file exists [file join $fm sites ztcl site.fm]]} {
-    fail "no sites/ztcl/site.fm in $fm"
-}
+# The site file, the list of pages, the style, and the plugin of the
+# site are in docs/site/fm/ of this repository: Flight Manual knows no
+# project.
+set sitefile [file join $root docs site fm site.fm]
 
 # The JSON files of the command reference.
 file mkdir [file join $root zig-out fm]
@@ -103,7 +104,7 @@ foreach kind {pages legacy} {
 # The site. The plugin of the site gets the capability file of its site
 # file, so Flight Manual needs no exec.
 puts [run $runner --allow interp,file,channels --tclsh [file join $fm main.tcl] \
-    build -site [file join $fm sites ztcl site.fm] -root $root $out]
+    build -site $sitefile -root $root $out]
 
 # The book: the Markdown files of pdf-pages.txt, which the plugin writes.
 set list [file join $out pdf-pages.txt]
