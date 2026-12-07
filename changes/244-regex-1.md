@@ -1,0 +1,8 @@
+- **The parser of regular expressions follows Tcl 8.6 in more places** (#244).
+  - An ARE skips a comment `(?#...)`, and in expanded mode a bound can have blanks: `{ 1 , 2 }`.
+  - A bracket knows each collating name of Tcl, such as `[[.zero.]]`, and a range that ends in a class, as in `[0-[:digit:]]`, or a range after a range, as in `[a-b-c]`, is an error.
+  - The director `***:` works in each syntax, `***?` is the error `invalid regexp (reg version 0.8)`, and another `***x` is a quantifier error.
+  - An octal escape past 0377 gives back its last digit (`\701` is `8` and `1`), `\U` stops after 0x10FFF, and in Tcl 8.6 `\x` reads at most two digits.
+  - In a BRE, `^*` and `^^` match a `*` and a `^`.
+  - `regsub -all ""` puts the substitution before each character, and not at the end, as Tcl does.
+  - In the suite, `reg.test` and `regexpComp.test` gain 31 tests that pass.

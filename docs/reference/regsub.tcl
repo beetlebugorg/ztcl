@@ -45,7 +45,8 @@ command regsub {
     example {regsub -all a banana A v} 3
     example {regsub -all a banana A v; set v} bAnAnA
     example {regsub -all x banana A v; set v} banana -note {With no match, the variable gets STRING.}
-    example {regsub -all {} abc -} -a-b-c- -note {An empty match at each place between characters.}
+    example {regsub -all {} abc -} -a-b-c -note {An empty pattern with -all puts SUBSPEC before each character, and not at the end, as Tcl does.}
+    example {regsub -all {x*} abc -} -a-b-c- -note {An empty match at each place between characters and at the end.}
     error {regsub ( a b} {cannot compile regular expression pattern: parentheses () not balanced} {REGEXP REG_EPAREN {parentheses () not balanced}} -tcl 9.1
     error {regsub ( a b} {couldn't compile regular expression pattern: parentheses () not balanced} {REGEXP REG_EPAREN {parentheses () not balanced}} -tcl 8.6
     error {regsub -bogus a b c} {bad option "-bogus": must be -all, -command, -expanded, -line, -linestop, -lineanchor, -nocase, -start, or --} {TCL LOOKUP INDEX switch} -tcl 9.1
