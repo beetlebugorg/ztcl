@@ -319,21 +319,34 @@ fn enter(it: *Interp, c: *Coro) void {
     c.running = false;
 }
 
-fn finish(it: *Interp, c: *Coro) void {
+/// Ends a coroutine; gives its command when the end removed it, for the
+/// delete traces of that command.
+fn finish(it: *Interp, c: *Coro) ?*interp.Command {
+    var gone: ?*interp.Command = null;
     if (!c.deleted) {
         if (it.commands.get(c.name)) |cmd| {
-            if (cmd.ctx == @as(?*anyopaque, c)) _ = it.commands.remove(c.name);
+            if (cmd.ctx == @as(?*anyopaque, c)) {
+                _ = it.commands.remove(c.name);
+                gone = cmd;
+            }
         }
         it.epoch += 1;
     }
     it.coro_count -= 1;
     it.coro_stacks.append(it.alloc(), c.stack) catch {};
+    return gone;
 }
 
 /// Gives the outcome of a switch to the resumer.
 fn outcome(it: *Interp, c: *Coro) Error!Value {
     if (c.done) {
-        finish(it, c);
+        // A coroutine that returns deletes its command, and the delete
+        // traces of the command run, as in Tcl (bug 0b809cd3fc).
+        if (finish(it, c)) |cmd| if (cmd.traces != null) {
+            const saved = .{ it.result, it.in_error, it.error_info };
+            try @import("trace.zig").commandEvent(it, cmd, c.name, "", 2);
+            it.result, it.in_error, it.error_info = saved;
+        };
         const out = c.transfer;
         if (c.failure) |e| {
             it.result = out;
@@ -372,7 +385,7 @@ pub fn commandGone(it: *Interp, command: *interp.Command) void {
     const saved = it.result;
     c.killing = true;
     enter(it, c);
-    if (c.done) finish(it, c);
+    if (c.done) _ = finish(it, c);
     it.in_error = false;
     it.error_info = .empty;
     it.result = saved;
