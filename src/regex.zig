@@ -253,6 +253,9 @@ pub const Regex = struct {
     info: u16,
     /// The characters that can start a match, or null.
     start: ?*const Start = null,
+    /// True when a match can start only at the start position
+    /// (`anchoredOf`).
+    anchored: bool = false,
     /// True when the program has no lookahead and only the asserts of
     /// the start and the end of the text, so the simulation can use a
     /// DFA (`Dfa`).
@@ -312,6 +315,46 @@ const Start = struct {
 
 /// The `Start` of a program, or null when the first threads depend on
 /// the position or can match the empty string.
+/// True when `s` has only ASCII bytes. It reads 32 bytes at a time: a
+/// search with -start on a long text pays this scan on each call.
+fn isAscii(s: []const u8) bool {
+    const V = @Vector(32, u8);
+    var i: usize = 0;
+    while (i + 32 <= s.len) : (i += 32) {
+        const v: V = s[i..][0..32].*;
+        if (@reduce(.Or, v) >= 0x80) return false;
+    }
+    for (s[i..]) |c| if (c >= 0x80) return false;
+    return true;
+}
+
+/// True when each path from the start of the program begins with an
+/// assert that holds only at the start position of the search (`\A`, or
+/// `^` with no -line). Then a match can start only there, and a search
+/// tries that one position (ztcl#1912).
+fn anchoredOf(a: std.mem.Allocator, prog: []const Inst) std.mem.Allocator.Error!bool {
+    const seen = try a.alloc(bool, prog.len);
+    defer a.free(seen);
+    @memset(seen, false);
+    var work: std.ArrayList(u32) = .empty;
+    defer work.deinit(a);
+    try work.append(a, 0);
+    while (work.pop()) |pc| {
+        if (seen[pc]) continue;
+        seen[pc] = true;
+        switch (prog[pc]) {
+            .jmp => |t| try work.append(a, t),
+            .split => |sp| {
+                try work.append(a, sp.second);
+                try work.append(a, sp.first);
+            },
+            .assert => |x| if (x != .text_start and x != .bol) return false,
+            else => return false,
+        }
+    }
+    return true;
+}
+
 fn startOf(a: std.mem.Allocator, prog: []const Inst) std.mem.Allocator.Error!?*const Start {
     const seen = try a.alloc(bool, prog.len);
     @memset(seen, false);
@@ -1363,7 +1406,7 @@ fn compileNew(it: *Interp, pat: []const u8, opts: Options) Error!*Regex {
     if (root.pref == .lazy) info |= Info.shortest;
     if (canBeEmpty(root)) info |= Info.emptymatch;
     const re = try it.alloc().create(Regex);
-    re.* = .{ .prog = e.prog.items, .root = root, .ncap = p.ncap, .nodes = p.nodes, .opts = p.opts, .shortest = root.pref == .lazy, .has_backref = p.has_backref, .info = info, .start = try startOf(it.alloc(), e.prog.items), .dfa = dfaOk(e.prog.items), .dfa_end = hasEndAssert(e.prog.items), .empty = canBeEmpty(root) };
+    re.* = .{ .prog = e.prog.items, .root = root, .ncap = p.ncap, .nodes = p.nodes, .opts = p.opts, .shortest = root.pref == .lazy, .has_backref = p.has_backref, .info = info, .start = try startOf(it.alloc(), e.prog.items), .anchored = try anchoredOf(it.alloc(), e.prog.items), .dfa = dfaOk(e.prog.items), .dfa_end = hasEndAssert(e.prog.items), .empty = canBeEmpty(root) };
     return re;
 }
 
@@ -1450,13 +1493,7 @@ pub const Matcher = struct {
 
     pub fn init(it: *Interp, re: *Regex, s: []const u8) Error!Matcher {
         const a = it.alloc();
-        var ascii = true;
-        for (s) |c| {
-            if (c >= 0x80) {
-                ascii = false;
-                break;
-            }
-        }
+        const ascii = isAscii(s);
         var text: ?[]const u21 = null;
         var offs: []usize = &.{};
         var n = s.len;
@@ -1806,7 +1843,10 @@ pub const Matcher = struct {
         var i = from;
         // True when `cur` has the threads of the new start at `i`.
         var added = false;
-        if (m.re.dfa and (m.re.start != null or !m.re.empty)) {
+        // An anchored pattern has one start: at `from`. With no live
+        // thread after it, no match can come.
+        const one = m.re.anchored;
+        if (m.re.dfa and !one and (m.re.start != null or !m.re.empty)) {
             const h = (try m.runDfa(from)) orelse return null;
             i = h.i;
             ncur = h.n;
@@ -1817,7 +1857,7 @@ pub const Matcher = struct {
         while (true) : (i += 1) {
             // The threads that step into position `i` are in `cur`. Add
             // a new start until a match exists.
-            if (best == null and !added) {
+            if (best == null and !added and (!one or i == from)) {
                 if (i == from) m.nextGen();
                 if (ncur == 0) if (m.re.start) |st| {
                     // No thread is live, so each position up to the next
@@ -1834,7 +1874,7 @@ pub const Matcher = struct {
                 }
             }
             added = false;
-            if (ncur == 0 and (best != null or i >= m.n)) break;
+            if (ncur == 0 and (best != null or i >= m.n or one)) break;
             if (i >= m.n) break;
             const c = m.ch(i);
             m.nextGen();
@@ -2121,7 +2161,8 @@ pub const Matcher = struct {
                 }
             }
         } else {
-            outer: for (from..m.n + 1) |lo| {
+            const last = if (m.re.anchored) from + 1 else m.n + 1;
+            outer: for (from..last) |lo| {
                 var e: usize = if (m.re.shortest) lo else m.n;
                 while (true) {
                     @memset(m.spans, null);
@@ -2434,4 +2475,38 @@ pub fn cmdRegsub(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return .{ .int = count };
     }
     return res;
+}
+
+/// The compute units that `script` costs.
+fn unitsOf(script: []const u8) !u64 {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.compute_limit = 1 << 40;
+    _ = try it.eval("set text [string repeat abcdefghij 20000]");
+    const before = it.compute_limit;
+    _ = try it.eval(script);
+    return before - it.compute_limit;
+}
+
+test "regexp: an anchored pattern tries only the start position (ztcl#1912)" {
+    // A search with \A or ^ costs as much on a long rest of the string
+    // as on a short one: it does not try each later position.
+    for ([_][]const u8{ "\\A", "^" }) |anchor| {
+        var buf: [160]u8 = undefined;
+        const near = try std.fmt.bufPrint(&buf, "regexp -indices -start 10 {{{s}[ \\t]+}} $text m", .{anchor});
+        const long = try unitsOf(near);
+        const far = try std.fmt.bufPrint(buf[80..], "regexp -indices -start 199990 {{{s}[ \\t]+}} $text m", .{anchor});
+        const short = try unitsOf(far);
+        try std.testing.expect(long <= short + 4);
+    }
+    // The results are those of tclsh 8.6.
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const v = try it.eval(
+        \\set s "ab  cd"
+        \\list [regexp -indices -start 2 {\A[ ]+} $s m] $m [regexp -start 1 {\A[ ]+} $s] [regexp {^a|^b} b] [regexp -inline -all {\A.} abc] [regsub -all {^.} abc X]
+    );
+    try std.testing.expectEqualStrings("1 {2 3} 0 1 {a b c} Xbc", try it.str(v));
 }

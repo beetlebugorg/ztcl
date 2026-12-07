@@ -69,7 +69,15 @@ ztcl build --target x86_64-linux-musl
 ./build/hello               # prints what `ztcl run` prints
 ```
 
-`--target`, `--aot`, `--allow`, and `--tcl` work as in the full form; `--allow` and `--tcl` replace the values of the project file. A library has no program to build, and `requires`, `net`, and `limits` are errors here too.
+`--target`, `--aot`, `--allow`, and `--tcl` work as in the full form; `--allow` and `--tcl` replace the values of the project file. A library has no program to build, and `requires` and `net` are errors here too.
+
+The key `limits` of an app or a tool can set the limits of its threads. `ztcl build` writes them into the program, as the limit flags of `ztcl build` do. A program takes no `ztcl` flags, so this is the way to raise the memory limit of a thread (256 MiB by default):
+
+```
+limits {thread-mem 1073741824 threads 8}
+```
+
+The keys are `threads`, `threads-process`, `thread-compute`, `thread-mem`, `threads-compute`, and `threads-mem`, with the meaning of the `ztcl` flags of the same names ([Threads](threads.md)). A limit flag of the command line of `ztcl build` wins over the project. The keys `compute` and `mem` of `limits` are still errors of `ztcl build`.
 
 ## A library
 
