@@ -27,8 +27,6 @@ pub const table = [_]Lib{
     .{ .name = "safe", .version = "0.10", .script = @embedFile("lib/safe.tcl") },
     .{ .name = "platform", .version = "1.0.19", .script = @embedFile("lib/platform.tcl") },
     .{ .name = "tls", .version = "1.7.22", .script = @embedFile("lib/tls.tcl") },
-    .{ .name = "ztcl::template", .version = "1.0", .script = @embedFile("lib/template.tcl") },
-    .{ .name = "ztcl::template::rt", .version = "1.0", .script = @embedFile("lib/template-rt.tcl") },
     .{ .name = "ztcl::websocket", .version = "1.0", .script = @embedFile("lib/websocket.tcl") },
     .{ .name = "ztcl::cdp", .version = "1.0", .script = @embedFile("lib/cdp.tcl") },
     .{ .name = "ztcl::browser", .version = "1.0", .script = @embedFile("lib/browser.tcl") },
