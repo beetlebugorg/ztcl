@@ -3,9 +3,12 @@
 //! The case maps and the classes upper, lower, and title come from the
 //! tables of `ucd_case.zig` (Unicode 17.0.0, made by tools/gen/ucd-case.tcl),
 //! with the rule of Tcl: a map to a longer UTF-8 form is left out. The
-//! other classes cover ASCII, Latin-1, the space characters, and the
-//! common punctuation blocks. A character outside those ranges counts as
-//! a letter when it is in a block of letters.
+//! classes alpha, digit, punct, control, graph, and print come from the
+//! general category of each code point (`ucd_category.zig`, made by
+//! tools/gen/ucd-category.tcl), with the rules of Tcl: alpha is L, digit
+//! is Nd, punct is P, a word character is L, Nd, or Pc, control is Cc
+//! and Cf, graph is L, M, N, P, and S, and print is graph and Z (#1879).
+//! The space characters are the list of Tcl.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -18,10 +21,23 @@ pub fn isSpace(c: u21) bool {
     };
 }
 
+const cat = @import("ucd_category.zig");
+pub const Class = cat.Class;
+
+/// The class of a code point: its general category (`ucd_category.zig`).
+pub fn classOf(c: u21) Class {
+    if (c >= cat.end) {
+        return if ((c >= 0xF0000 and c <= 0xFFFFD) or (c >= 0x100000 and c <= 0x10FFFD)) .co else .cn;
+    }
+    const block: usize = cat.blocks[c >> 7];
+    const byte = cat.items[(block << 6) | ((c & 127) >> 1)];
+    return @enumFromInt(if (c & 1 == 0) byte & 15 else byte >> 4);
+}
+
+/// The symbols of ASCII, such as `$`, `+`, and `^`, are not punctuation.
 pub fn isPunct(c: u21) bool {
-    if (c < 128) return std.ascii.isPunctuation(@intCast(c));
-    return switch (c) {
-        0xA1, 0xA7, 0xAB, 0xB6, 0xB7, 0xBB, 0xBF, 0x37E, 0x387, 0x55A...0x55F, 0x589, 0x58A, 0x1361...0x1368, 0x2010...0x2027, 0x2030...0x205E, 0x3001...0x3003, 0x3008...0x3011 => true,
+    return switch (classOf(c)) {
+        .pc, .punct => true,
         else => false,
     };
 }
@@ -37,37 +53,48 @@ pub fn isLower(c: u21) bool {
 }
 
 pub fn isDigit(c: u21) bool {
-    return switch (c) {
-        '0'...'9', 0x660...0x669, 0x6F0...0x6F9, 0x966...0x96F, 0xFF10...0xFF19 => true,
-        else => false,
-    };
+    if (c < 128) return c >= '0' and c <= '9';
+    return classOf(c) == .nd;
 }
 
 pub fn isAlpha(c: u21) bool {
     if (c < 128) return std.ascii.isAlphabetic(@intCast(c));
-    if (c < 0xC0) return c == 0xAA or c == 0xB5 or c == 0xBA;
-    if (c == 0xD7 or c == 0xF7) return false;
-    if (isSpace(c) or isPunct(c) or isDigit(c)) return false;
-    return switch (c) {
-        0x300...0x36F, 0x2000...0x2BFF, 0x3000...0x303F, 0xD800...0xF8FF, 0xFE00...0xFE6F, 0xFFF0...0xFFFF => false,
-        else => true,
+    return switch (classOf(c)) {
+        .lu, .ll, .lt, .lm, .lo => true,
+        else => false,
     };
 }
 
 pub fn isWordChar(c: u21) bool {
-    return isAlpha(c) or isDigit(c) or c == '_' or (c >= 0x203F and c <= 0x2040);
+    if (c < 128) return std.ascii.isAlphanumeric(@intCast(c)) or c == '_';
+    return switch (classOf(c)) {
+        .lu, .ll, .lt, .lm, .lo, .nd, .pc => true,
+        else => false,
+    };
 }
 
 pub fn isControl(c: u21) bool {
-    return c < 32 or (c >= 127 and c < 160);
+    if (c < 128) return c < 32 or c == 127;
+    return switch (classOf(c)) {
+        .cc, .cf => true,
+        else => false,
+    };
 }
 
 pub fn isGraph(c: u21) bool {
-    return !isControl(c) and !isSpace(c);
+    if (c < 128) return c > 32 and c < 127;
+    return switch (classOf(c)) {
+        .cn, .cc, .cf, .co, .cs, .zs, .sep => false,
+        else => true,
+    };
 }
 
 pub fn isPrint(c: u21) bool {
-    return !isControl(c) and (c == ' ' or !isSpace(c) or c >= 128);
+    if (c < 128) return c >= 32 and c < 127;
+    return switch (classOf(c)) {
+        .cn, .cc, .cf, .co, .cs => false,
+        else => true,
+    };
 }
 
 const case_table = @import("ucd_case.zig");
