@@ -735,6 +735,27 @@ proc refdoc::session {x kind} {
     return $out
 }
 
+# The setup of the examples of a page. A short setup of one line stays
+# in the sentence. A longer setup is a block of code in a closed
+# <details>, so that it does not run through the text as one long line.
+proc refdoc::setup_html {e} {
+    if {![has $e setup]} { return "" }
+    # Remove the indent that all the lines share.
+    set lines [split [string trim [get $e setup] "\n"] "\n"]
+    set cut ""
+    foreach l $lines {
+        if {[string trim $l] eq ""} { continue }
+        set n [expr {[string length $l] - [string length [string trimleft $l " "]]}]
+        if {$cut eq "" || $n < $cut} { set cut $n }
+    }
+    if {$cut eq ""} { set cut 0 }
+    set code [join [lmap l $lines { string range $l $cut end }] "\n"]
+    if {[string first "\n" $code] < 0 && [string length $code] <= 60} {
+        return "<p class=\"ref-setup\">Each example of this page runs after <code>[esc $code]</code>.</p>"
+    }
+    return "<details class=\"ref-setup\"><summary>Each example of this page runs after a setup script</summary><pre class=\"ref-ex\"><code>[esc $code]</code></pre></details>"
+}
+
 proc refdoc::examples_html {items kind} {
     if {![llength $items]} { return "" }
     set parts {}
@@ -990,7 +1011,7 @@ proc refdoc::pages {} {
             lappend body [arguments_html $t] [options_html $t [expr {$kind eq "widget" && !$sub}]]
             if {$kind eq "widget" && !$sub} { lappend body [widget_html $e] }
             if {[has $t returns]} { lappend body "<h2 id=\"returns\">Returns</h2>[blocks [get $t returns]]" }
-            set pre [expr {[has $e setup] ? "<p class=\"ref-setup\">Each example of this page runs after <code>[esc [get $e setup]]</code>.</p>" : ""}]
+            set pre [setup_html $e]
             if {[llength [get $t examples]]} { lappend body "<h2 id=\"examples\">Examples</h2>$pre[examples_html [get $t examples] example]" }
             if {[llength [get $t errors]]} {
                 lappend body "<h2 id=\"errors\">Errors</h2>[examples_html [get $t errors] error]"
