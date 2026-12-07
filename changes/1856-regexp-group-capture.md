@@ -1,0 +1,1 @@
+- **Fixed:** `regexp` gives the text of a group that holds a quantified `(?:...)` when a later part of the pattern has the same quantified group (#1856). `{^((?:=)+)\s*(.+?)\s*(?:=)+$}` on `== AB ==` gives `==` for the first group, as in tclsh 8.6.
