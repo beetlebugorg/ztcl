@@ -205,6 +205,12 @@ fn dynamic(s: *State) Error!void {
 /// Decodes the raw deflate stream `in` into `out`. Gives the count of
 /// bytes written. More output than `out` holds is `error.TooLong`.
 pub fn inflate(out: []u8, in: []const u8) Error!usize {
+    return (try inflateUsed(out, in))[0];
+}
+
+/// `inflate`, and the count of bytes of `in` that the stream used: a
+/// trailer of the zlib or gzip form comes after them.
+pub fn inflateUsed(out: []u8, in: []const u8) Error![2]usize {
     var s: State = .{ .in = in, .out = out };
     while (true) {
         const last = try s.bits(1);
@@ -214,7 +220,7 @@ pub fn inflate(out: []u8, in: []const u8) Error!usize {
             2 => try dynamic(&s),
             else => return error.BadData,
         }
-        if (last == 1) return s.n;
+        if (last == 1) return .{ s.n, s.pos };
     }
 }
 

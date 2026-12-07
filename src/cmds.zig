@@ -48,6 +48,7 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     };
     inline for (table) |t| try it.register(t[0], t[1]);
     if (comptime features.on("binary")) try it.register("binary", more.cmdBinary);
+    if (comptime features.on("zlib")) try it.register("zlib", @import("zlib.zig").cmdZlib);
     if (comptime features.on("regexp")) {
         try it.register("regexp", regex.cmdRegexp);
         try it.register("regsub", regex.cmdRegsub);

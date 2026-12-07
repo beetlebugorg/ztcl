@@ -1,0 +1,1 @@
+- **Added:** the `zlib` command of Tcl 8.6: `compress`, `decompress`, `deflate`, `inflate`, `gzip`, `gunzip`, `crc32`, and `adler32`. It needs no capability. `zlib push` and `zlib stream` give an error for now.
