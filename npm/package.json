@@ -27,9 +27,13 @@
       "types": "./ztcl-threads.d.ts",
       "default": "./ztcl-threads.mjs"
     },
+    "./web": "./ztcl-web.mjs",
+    "./shell": "./ztcl-shell.mjs",
     "./ztcl.wasm": "./ztcl.wasm",
     "./ztcl-threads.wasm": "./ztcl-threads.wasm",
     "./ztcl-async.wasm": "./ztcl-async.wasm",
+    "./ztcl-host.wasm": "./ztcl-host.wasm",
+    "./ztcl-shell.wasm": "./ztcl-shell.wasm",
     "./package.json": "./package.json"
   },
   "files": [
@@ -43,6 +47,11 @@
     "ztcl-threads.wasm",
     "ztcl-async.wasm",
     "ztcl-threads.d.ts",
+    "ztcl-host.wasm",
+    "ztcl-web.mjs",
+    "webidl-table.mjs",
+    "ztcl-shell.wasm",
+    "ztcl-shell.mjs",
     "NOTICE",
     "licenses/"
   ],

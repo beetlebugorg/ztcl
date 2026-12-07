@@ -134,6 +134,24 @@ const r = await t.eval("thread::send [thread::create] {expr {6 * 7}}");
 t.close();
 ```
 
+## The Web APIs of the page
+
+`ztcl-host.wasm` is the library with the `web::` commands: a script calls the Web APIs of the page, such as Serial or Bluetooth, for each group that the page grants. Import the module of the host from `{{name}}/web` and give it as the option `web`:
+
+```js
+import { Interp } from "{{name}}";
+import * as web from "{{name}}/web";
+
+const tcl = await Interp.create(new URL("ztcl-host.wasm", import.meta.resolve("{{name}}")), {
+  allow: ["web:serial"],
+  web,
+});
+```
+
+## The shell in a page
+
+`{{name}}/shell` is the shell of the `ztcl` program in a page: the line editor of ztcl on a terminal, in `ztcl-shell.wasm`. The page sends the keys to the shell and draws the cells of its screen.
+
 ## Limits and capabilities
 
 - **Compute units.** Each command and each loop pass uses one compute unit. At the limit, the script stops with the error `compute limit reached`. `catch` and `try` cannot catch it. The same script stops at the same point in each browser and in Node.js.
