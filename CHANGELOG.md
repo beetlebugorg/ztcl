@@ -2,6 +2,57 @@
 
 ## Unreleased
 
+## v1.0.0-beta.13 (2026-12-07)
+
+The `zlib` command and the command `sqlite3`, `clock scan`, `expr`, and regular expressions that follow more of Tcl 8.6, `ztcl::template` in Zig with a faster compile and render, the host library and the shell in the npm package, and a docs site that keeps its configuration in this repository
+
+- **`clock scan` follows Tcl 8.6** (#244).
+  - The free form, a text with no `-format`, reads the grammar of `clock scan` of Tcl 8.6 (tclGetDate.y): zones such as `CEST` and `-0800`, weekdays such as `2 monday`, `next june`, ISO forms such as `19921023T235959`, a bare number as a time, stardates, and comments in parentheses. A text with two dates, two times, two zones, or two weekdays is an error, and a syntax error names its columns, as in Tcl 8.6.
+  - With a `-format` in Tcl 8.6, the date comes from one group of fields, chosen as clock.tcl chooses it: `%J` before a year, month, and day, and a year alone does not change the date.
+  - Tcl 8.6 checks the ranges of `%s`, `%J`, and `%u`, and of the seconds of `clock format`, and reads the era names `B.C.E.`, `C.E.`, `B.C.`, and `A.D.`.
+  - A POSIX zone with no rules, such as `MET-1METDST`, changes to daylight time by the rules of the EU when it is east of UTC, as in Tcl.
+  - The errors of an unknown option of Tcl 8.6 have the words of clock.tcl, and their error codes name the option.
+  - In the suite, `clock.test` goes from 111 failures to 13.
+- **`expr` follows Tcl 8.6 in more places** (#244).
+  - A word operator such as `eq` is no operator when a letter follows it, so `false eqfalse` is an invalid bareword, and `0b11eq3` reads as `0b11 eq 3`.
+  - A string operator, and `<`, `>`, `<=`, and `>=`, see the text of a number literal: `01 eq 1` is 0.
+  - `abs`, `entier`, and `round` give back their argument itself when it needs no change, as Tcl does.
+  - `sqrt` of an integer too big for a double takes the integer square root: `sqrt(10**400)` is `1e+200`.
+  - In Tcl 8.6, a function whose argument is no number gives `expected number but got "x"` or `expected floating-point number but got "x"`, and a bad octal number adds `(looks like invalid octal number)`.
+- **The parser of regular expressions follows Tcl 8.6 in more places** (#244).
+  - An ARE skips a comment `(?#...)`, and in expanded mode a bound can have blanks: `{ 1 , 2 }`.
+  - A bracket knows each collating name of Tcl, such as `[[.zero.]]`, and a range that ends in a class, as in `[0-[:digit:]]`, or a range after a range, as in `[a-b-c]`, is an error.
+  - The director `***:` works in each syntax, `***?` is the error `invalid regexp (reg version 0.8)`, and another `***x` is a quantifier error.
+  - An octal escape past 0377 gives back its last digit (`\701` is `8` and `1`), `\U` stops after 0x10FFF, and in Tcl 8.6 `\x` reads at most two digits.
+  - In a BRE, `^*` and `^^` match a `*` and a `^`.
+  - `regsub -all ""` puts the substitution before each character, and not at the end, as Tcl does.
+  - In the suite, `reg.test` and `regexpComp.test` gain 31 tests that pass.
+- **Fixed:** `regexp` gives the text of a group that holds a quantified `(?:...)` when a later part of the pattern has the same quantified group (#1856). `{^((?:=)+)\s*(.+?)\s*(?:=)+$}` on `== AB ==` gives `==` for the first group, as in tclsh 8.6.
+- **Fixed:** `string is` and the classes of `regexp` take the class of a character from its Unicode category, as Tcl does (#1879). A symbol outside the BMP, such as U+1F510, is no longer alpha, a word character, or `[[:alpha:]]`. Each digit of category Nd is a digit, a format character such as U+00AD is control, and the ASCII symbols `$`, `+`, `<`, `=`, `>`, `^`, `` ` ``, `|`, and `~` are not punct. In the BMP, each class gives the result of tclsh 8.6.16 for each character of Unicode 16. Above the BMP, the classes follow Tcl 9: U+1D400 is alpha, and tclsh 8.6 gives no class there.
+- **Fixed:** `ztcl bench` collects the garbage of its loop. A proc that allocated, such as one with `lsort`, stopped with "the script used too much memory" in a long run, and each call was slower.
+- **A C command with a name such as `::a::b` works.** `Tcl_CreateObjCommand` drops the leading `::` and makes the namespace `a` when it is new, as Tcl does. Before, the command was there but no call found it: `invalid command name`.
+- **Changed:** CI runs only on request. A release agent starts a full run of main each hour and turns each failure into a fix or a ticket.
+- **A runner with a tclsh name runs `exec ./configure`** (#1636). A relative program path runs from the current folder, as in tclsh, when the runner has the name `tclsh`, `tclsh8.6`, or `tclsh9.1`, on Linux and macOS. With a root folder or a list of allowed programs, it is still an error, and the `ztcl` name still refuses it. The path becomes one full path, so the check and the program use the same file.
+- **`vwait` returns after each event that sets its variable, as in Tcl** (#244). The loop queued the ready channels and the due timers, and ran all of them in one pass, so two handlers that set the variable of `vwait` in one pass ended only one `vwait`, and the next one waited for its timeout. The loop now runs one queued event for each pass, as Tcl_DoOneEvent does. socket_inet-3.2, socket_inet6-3.2, socket_inet-4.1, and socket_inet6-4.1 pass each time, where 4.1 failed in some runs.
+- A test of the JIT region no longer prints to the standard error, which made `zig build test` print `failed command` for a shard that passed.
+- **Fixed:** the search page of the site has the links of the sub-bar in the order of `links.tsv`: Flight Manual 1.0.0-alpha.5 gives the search page to the hook of the plugin.
+- **Fixed:** the search panel of the site closes when the field loses the focus, or on a click outside it (Flight Manual e4ff7313).
+- **Fixed:** the reference of `http` says that a request asks for gzip, deflate, and compress, now that ztcl has the `zlib` command.
+- **Added:** the npm package `@beetlebug/ztcl` has `ztcl-host.wasm` with the module `web` (the `web::` commands), and `ztcl-shell.wasm` with the module `shell`. A site loads them from npm and keeps no copy.
+- **Added:** the key `limits` of `ztcl.project` sets the limits of the threads of a built program, such as `thread-mem`. A program takes no `ztcl` flags, so before this only its author could raise the memory limit of a thread.
+- **Changed:** a `regexp` or `regsub` pattern anchored with `\A`, or with `^` with no `-line`, tries only the start position. With `-start` on a long text, a call took time in proportion to the rest of the text.
+- **`Interp.register` takes a name with a leading `::`.** The name of a native command is from the global namespace: `::app::cmd` and `app::cmd` give the same command. Before, a name with the leading `::` went into the table under a key that no lookup found.
+- **Changed:** the list of pages, the style, and the plugin of the docs site are in `docs/site/fm/` of this repository, not in Flight Manual. A new page now needs no change of Flight Manual. The page of `sqlite3` is in the list.
+- **Fixed:** the build with `-Dmod-sqlite=true` compiles on aarch64 macOS again: the destructor argument of a bind is an integer, not a function pointer with an unaligned address.
+- **The command `sqlite3`.** In a build with `-Dmod-sqlite=true`, the capability `sqlite` turns on `sqlite3`, with the methods of the Tcl binding of SQLite: `eval`, `onecolumn`, `exists`, `transaction`, `function`, and others. Variables bind as values, the work of SQLite counts in the compute limit, and a file of a database needs the capability `file` (ztcl#1218).
+- **The links of the sub-bar line up on the ztcl and ztk sites.** Both sites show the same seven links in the same order, in the center of the sub-bar. A link that only one site has goes to that site.
+- **Website:** the sub-bar is aligned to the right. The links of one site come first, and the links of both sites come last, so Performance, Reference, Docs, and Playground have the same place on the ztcl and ztk sites.
+- **Fixed:** the link of the sub-bar of the section of a page stays lit on each page of the section: Learn on a lesson, Performance, Playground, Reference, and Docs.
+- **Changed:** a compiled template escapes each value with the native command `ztcl::template::esc`, which tests 16 bytes at a time. A render of the 15 KB page of the bench takes 177 us in place of 222 us.
+- **Changed:** `ztcl::template` parses a template and writes its Tcl code in Zig. A compile is 6 to 11 times faster, and the code is the same. The package is a built-in module that needs no capability, and a file of `build` still runs in tclsh 8.6 and 9.
+- **Changed:** a render of `ztcl::template` is about 40% faster: a compiled template calls the commands of its helpers and the procs of its partials directly, and the comparisons `eq`, `ne`, `lt`, `gt`, `le`, and `ge` are one `expr`. A change of a helper or of a partial compiles the cached templates again.
+- **Added:** the `zlib` command of Tcl 8.6: `compress`, `decompress`, `deflate`, `inflate`, `gzip`, `gunzip`, `crc32`, and `adler32`. It needs no capability. `zlib push` and `zlib stream` give an error for now.
+
 ## v1.0.0-beta.12 (2026-12-06)
 
 `file`, `glob`, `interp`, namespaces, TclOO with slots, packages, and the encodings that follow more of Tcl 8.6, lists that change in place in more loops, `ztcl::tensor` with autograd, optimizers, and a GPU backend, the module `ztcl::train`, `ztcl::template`, browser automation in Tcl, and a docs site that Flight Manual builds, with a search in Tcl
