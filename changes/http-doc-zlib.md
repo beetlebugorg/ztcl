@@ -1,0 +1,1 @@
+- **Fixed:** the reference of `http` says that a request asks for gzip, deflate, and compress, now that ztcl has the `zlib` command.
