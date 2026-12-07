@@ -1531,6 +1531,44 @@ fn execJail(it: *tcl.Interp, root: []const u8) !void {
     try it.allow(@backingInt(cap.channels) | @backingInt(cap.file) | @backingInt(cap.exec));
 }
 
+test "a relative program path runs only in the tclsh mode, with no sandbox" {
+    if (!tcl.proc.supported or !tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const dir = try tmpFolder(&name, "relexec");
+    defer removeFolder(dir);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file) | @backingInt(cap.exec));
+    try tcl.fsroot.setHost(&it);
+    const setup = try std.fmt.allocPrint(it.alloc(), "cd {{{s}}}; set f [open prog {{WRONLY CREAT}} 0755]; puts $f {{#!/bin/sh}}; puts $f {{printf ran}}; close $f", .{dir});
+    _ = try it.eval(setup);
+    const refused = "1 {couldn't execute \"./prog\": a program path must be a full path or a bare name}";
+    // ztcl with no tclsh name refuses it.
+    it.exec_host = .{ .timeout_ms = 5000, .env = &.{"PATH=/usr/bin:/bin"} };
+    try std.testing.expectEqualStrings(refused, try it.str(try it.eval("list [catch {exec ./prog} m] $m")));
+    // The tclsh mode runs it from the current folder.
+    it.exec_host.relative = true;
+    try std.testing.expectEqualStrings("ran ran", try it.str(try it.eval("list [exec ./prog] [exec ../[file tail [pwd]]/prog]")));
+    // An allowlist of programs still refuses it, also in the tclsh mode.
+    it.exec_host.allow = &.{"/bin/echo"};
+    try std.testing.expectEqualStrings(refused, try it.str(try it.eval("list [catch {exec ./prog} m] $m")));
+}
+
+test "a relative program path stays refused in a root folder, also in the tclsh mode" {
+    if (!tcl.proc.supported or !tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const root = try tmpFolder(&name, "relroot");
+    defer removeFolder(root);
+    var it: tcl.Interp = undefined;
+    try execJail(&it, root);
+    defer it.deinit();
+    it.exec_host = .{ .timeout_ms = 2000, .env = &.{"PATH=/usr/bin:/bin"}, .relative = true };
+    _ = try it.eval("set f [open /prog {WRONLY CREAT} 0755]; puts $f {#!/bin/sh}; puts $f {printf planted}; close $f");
+    try std.testing.expectEqualStrings("1 {couldn't execute \"./prog\": a program path must be a full path or a bare name}", try it.str(try it.eval("list [catch {exec ./prog} m] $m")));
+}
+
 test "the exec allowlist checks the file that runs" {
     if (!tcl.proc.supported or !tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     var name: [64:0]u8 = undefined;

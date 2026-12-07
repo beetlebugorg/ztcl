@@ -152,7 +152,7 @@ puts $msg    ;# couldn't execute "C:/tools/build.bat": a .bat or .cmd file runs 
 | Error text | `-errorcode` |
 |---|---|
 | `couldn't execute "W": the embedder does not allow this program` | `ZTCL EXEC DENIED` |
-| `couldn't execute "W": a program path must be a full path or a bare name` | `ZTCL EXEC DENIED` |
+| `couldn't execute "W": a program path must be a full path or a bare name` (a relative path such as `./configure`; a runner with a tclsh name runs it from the current folder when it has no root folder and no allowlist) | `ZTCL EXEC DENIED` |
 | `couldn't execute "W": the program is in the root folder` | `ZTCL EXEC DENIED` |
 | `couldn't execute "W": the host path of the root folder changed` (Linux and macOS) | `ZTCL EXEC DENIED` |
 | `couldn't execute "W": a .bat or .cmd file runs through cmd.exe with other rules for its arguments; run cmd.exe /c` (Windows) | `ZTCL EXEC DENIED` |

@@ -40,6 +40,7 @@ command exec {
     }
     returns {The standard output of the last program, with the last newline removed, or the list of the process ids with `&`.}
     see {open pid auto_execok ztcl::pty}
+    difference {ztcl gives an error for a relative program path such as `./configure`, because the path depends on the current folder. A runner with the name `tclsh`, `tclsh8.6`, or `tclsh9.1`, which a user picks to run a script of tclsh, runs the path from the current folder on Linux and macOS, as tclsh does. It does so only with no root folder and no list of allowed programs: a sandbox still gives the error.}
     difference {On Windows, Tcl looks for a program in the current folder and runs a `.bat` file. ztcl gives an error for a relative path and for a `.bat` or `.cmd` file.}
     difference {The options `-vm` and `-isolation` are from ztcl.}
     difference {The `-errorcode` of a bad option is `TCL LOOKUP INDEX option`, with no name of the option after it.}
