@@ -54,6 +54,23 @@ runs:
     # RUNNER_TEMP in each job, so each job missed the cache of the build
     # job and compiled the runner again. The copy in HOME has one path on
     # each runner.
+    # The global cache of zig gets its own folder. Zig 0.17.0 stops with a
+    # general protection fault (a segfault on Windows) when the global and
+    # the local cache are the same folder: the maker reads an unset path of
+    # a fetched package in Maker/Fetch.zig (ztcl#1119). mlugg/setup-zig sets
+    # both to .zig-cache, so this step moves the global one, and the next
+    # step keeps it between runs.
+    - name: Give the global Zig cache its own folder
+      shell: bash
+      run: |
+        set -eu
+        mkdir -p "$GITHUB_WORKSPACE/.zig-global-cache"
+        echo "ZIG_GLOBAL_CACHE_DIR=$GITHUB_WORKSPACE/.zig-global-cache" >> "$GITHUB_ENV"
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .zig-global-cache
+        key: zg-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-${{ steps.cpu.outputs.key }}-${{ hashFiles('build.zig.zon') }}
+        restore-keys: zg-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-${{ steps.cpu.outputs.key }}-
     - name: Put Zig at a fixed path
       shell: bash
       run: |
@@ -79,3 +96,12 @@ runs:
         echo "ZIG_REAL=$(command -v zig)" >> "$GITHUB_ENV"
         cp "$WRAP" "$RUNNER_TEMP/zig-wrap/zig"
         echo "$RUNNER_TEMP/zig-wrap" >> "$GITHUB_PATH"
+    # Fetch each package of build.zig.zon before the first build. Zig 0.17.0
+    # stops with a general protection fault (a segfault on Windows) when its
+    # build runner fetches a package in the middle of a build: it reads the
+    # unset path of the package in Maker/Fetch.zig (ztcl#1119). With an
+    # empty cache each build crashed; after a fetch none does.
+    - name: Fetch the packages of build.zig.zon
+      if: hashFiles('build.zig.zon') != ''
+      shell: bash
+      run: zig build --fetch=all || zig build --fetch=all
