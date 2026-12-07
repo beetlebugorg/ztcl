@@ -1,0 +1,1 @@
+- **A loop of a proc stays in tier 2 of the JIT after its 8th call** (#1596). A guard of the loop fails one time in each call, and the count of failed checks dropped the loop to tier 1 after 8 calls. A loop that runs to its end in tier 2 now sets the count back to 0. The read of the issue keeps the speed of its first calls, about 3 times faster than before.
