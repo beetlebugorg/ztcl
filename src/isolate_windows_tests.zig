@@ -93,7 +93,10 @@ const Fixture = struct {
 
     fn deinit(f: *Fixture) void {
         _ = CloseHandle(f.log);
-        _ = f.it.eval("file delete -force [file dirname $base]") catch {};
+        // Only the folder of this test: the shards of the tests run at
+        // the same time, and the parent folder holds the folders of the
+        // tests of the other shards.
+        _ = f.it.eval("file delete -force $base") catch {};
         f.it.deinit();
     }
 
