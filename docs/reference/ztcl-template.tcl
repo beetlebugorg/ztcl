@@ -12,7 +12,7 @@ command ztcl::template {
     synopsis {ztcl::template SUBCOMMAND ?ARG ...?}
     summary {Fills text templates in the style of Handlebars with Tcl values.}
     description {
-        Fills a text template with the values of a dict. The tags follow Handlebars: `{{name}}` puts a value in the text with its HTML characters escaped, `{{{name}}}` puts it with no escapes, and the blocks `#if`, `#unless`, `#each`, and `#with` choose or repeat parts of the text. A template compiles one time to a plain Tcl proc, which the bytecode compiler and the JIT run as any proc. `build` writes these procs to a Tcl file ahead of time.
+        Fills a text template with the values of a dict. The tags follow Handlebars: `{{name}}` puts a value in the text with its HTML characters escaped, `{{{name}}}` puts it with no escapes, and the blocks `#if`, `#unless`, `#each`, and `#with` choose or repeat parts of the text. A template parses one time to a tree, and a native renderer walks the tree for each render. `build` writes Tcl procs to a file ahead of time, for a program with no ztcl::template.
 
         A path step reads a key of a dict, or with a number, an element of a list. `#each` walks a list, and `#each pairs` walks a dict, because a Tcl value has no type. A value is false when it is empty, `0`, or `false`. A block tag that is alone on its line takes the line with it.
 

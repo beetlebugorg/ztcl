@@ -1,6 +1,6 @@
 # Module `ztcl::template`
 
-`ztcl::template` fills a text template with Tcl values. The tags follow Handlebars: `{{name}}` puts a value in the text with its HTML characters escaped, and blocks such as `{{#each}}` and `{{#if}}` repeat or choose parts of the text. A template compiles one time to a plain Tcl proc, so the next renders cost only the run of that proc. The bytecode compiler and the JIT run that proc as any proc. `build` writes the procs to a Tcl file ahead of time.
+`ztcl::template` fills a text template with Tcl values. The tags follow Handlebars: `{{name}}` puts a value in the text with its HTML characters escaped, and blocks such as `{{#each}}` and `{{#if}}` repeat or choose parts of the text. A template parses one time to a tree, so the next renders cost only a walk of that tree in native code. `build` writes Tcl procs to a file ahead of time, for a program or a tclsh with no ztcl::template.
 
 ```tcl
 package require ztcl::template

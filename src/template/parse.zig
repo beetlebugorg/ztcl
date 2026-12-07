@@ -1,6 +1,7 @@
 //! The parser of `ztcl::template`: Handlebars text to a tree of nodes.
 //!
-//! 1. Scan. The text becomes a list of tokens: text, and tags between
+//! 1. Scan. One pass of an Aho-Corasick automaton (`ac.zig`) finds each
+//!    `{{`, `}}`, `}}}`, and `--`. The text becomes a list of tokens: text, and tags between
 //!    `{{` and `}}`. A tag is an expression (`{{x}}`), a raw expression
 //!    (`{{{x}}}` or `{{& x}}`), a block open (`{{#x}}`), an inverse open
 //!    (`{{^x}}`), `{{else}}`, a block close (`{{/x}}`), a partial
@@ -16,8 +17,8 @@
 //!    `as |a b|`. The tags become a tree of blocks.
 //!
 //! The tree is the input of the two back ends: `gen.zig` writes Tcl code
-//! for `compile` and `build`, and `render.zig` renders the tree directly
-//! for a Zig program. Each error has a message for the error code
+//! for `build`, and `render.zig` renders the tree directly for
+//! `compile` and `render`. Each error has a message for the error code
 //! `ZTCL TEMPLATE`, the same text as the Tcl form of the package had.
 //!
 //! The tree holds slices of the text of the template and of an arena:
@@ -26,6 +27,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const ac = @import("ac.zig");
 const Allocator = std.mem.Allocator;
 
 pub const Error = error{ Template, OutOfMemory };
@@ -95,8 +97,9 @@ fn scan(a: Allocator, d: *Diag, text: []const u8) Error![]Token {
     var out: std.ArrayList(Token) = .empty;
     var at: usize = 0;
     const n = text.len;
+    var dl = try ac.Delims.find(a, text);
     while (at < n) {
-        const i = std.mem.indexOfPos(u8, text, at, "{{") orelse {
+        const i = dl.next(.open, at) orelse {
             try out.append(a, .{ .text = text[at..] });
             break;
         };
@@ -119,12 +122,12 @@ fn scan(a: Allocator, d: *Diag, text: []const u8) Error![]Token {
             j += 1;
         }
         if (std.mem.startsWith(u8, text[j..], "!--")) {
-            var e = std.mem.indexOfPos(u8, text, j + 3, "--");
+            var e = dl.next(.dashes, j + 3);
             while (e) |ev| {
                 const k = ev + 2;
                 const rest = text[k..];
                 if (std.mem.startsWith(u8, rest, "}}") or std.mem.startsWith(u8, rest, "~}}")) break;
-                e = std.mem.indexOfPos(u8, text, ev + 1, "--");
+                e = dl.next(.dashes, ev + 1);
             }
             const ev = e orelse return fail(a, d, "a comment with no end at line {d}", .{where(text, i)});
             var k = ev + 2;
@@ -138,7 +141,7 @@ fn scan(a: Allocator, d: *Diag, text: []const u8) Error![]Token {
             continue;
         }
         const close: []const u8 = if (raw) "}}}" else "}}";
-        const e = std.mem.indexOfPos(u8, text, j, close) orelse return fail(a, d, "a tag with no end at line {d}", .{where(text, i)});
+        const e = dl.next(if (raw) .close3 else .close, j) orelse return fail(a, d, "a tag with no end at line {d}", .{where(text, i)});
         var body = text[j..e];
         var sr = false;
         if (body.len > 0 and body[body.len - 1] == '~') {
@@ -419,4 +422,8 @@ pub fn parse(a: Allocator, d: *Diag, text: []const u8) Error![]const Node {
         return fail(a, d, "the block {s} has no {{{{/{s}}}}}", .{ name, name });
     }
     return cur.items;
+}
+
+test {
+    _ = ac;
 }

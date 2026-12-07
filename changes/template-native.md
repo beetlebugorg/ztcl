@@ -1,0 +1,1 @@
+- **Changed:** `ztcl::template compile` and `render` parse a template one time to a tree, and a native renderer walks the tree. A render of the benchmark page takes 189 µs, the same output as before. The parser finds the delimiters in one pass of an Aho-Corasick automaton with a vector skip. `build` still writes Tcl procs.
