@@ -4,4 +4,4 @@
   - Tcl 8.6 checks the ranges of `%s`, `%J`, and `%u`, and of the seconds of `clock format`, and reads the era names `B.C.E.`, `C.E.`, `B.C.`, and `A.D.`.
   - A POSIX zone with no rules, such as `MET-1METDST`, changes to daylight time by the rules of the EU when it is east of UTC, as in Tcl.
   - The errors of an unknown option of Tcl 8.6 have the words of clock.tcl, and their error codes name the option.
-  - In the suite, `clock.test` goes from 111 failures to 15.
+  - In the suite, `clock.test` goes from 111 failures to 13.
