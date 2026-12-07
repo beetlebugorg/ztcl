@@ -27,7 +27,6 @@ runs:
     - name: Put the Zig cache in the workspace
       shell: bash
       run: |
-        echo "ZIG_GLOBAL_CACHE_DIR=$GITHUB_WORKSPACE/.zig-cache" >> "$GITHUB_ENV"
         echo "ZIG_LOCAL_CACHE_DIR=$GITHUB_WORKSPACE/.zig-cache" >> "$GITHUB_ENV"
         case "$RUNNER_OS-$RUNNER_ARCH" in
           Linux-X64) echo "ZTCL_CPU=x86_64_v3" >> "$GITHUB_ENV" ;;
