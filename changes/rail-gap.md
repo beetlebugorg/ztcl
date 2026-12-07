@@ -1,0 +1,1 @@
+- **Fixed:** the rail of the command reference gives each heading of an area more space above and below.
