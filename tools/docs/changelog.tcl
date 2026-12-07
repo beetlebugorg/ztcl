@@ -50,8 +50,11 @@ proc with_entries {changelog texts} {
     set head "## Unreleased\n"
     set i [string first $head $changelog]
     if {$i < 0} {
-        puts stderr "CHANGELOG.md has no section \"## Unreleased\""
-        exit 1
+        # After a release, the section of the last release is the first
+        # one: the new section goes before it.
+        set i [string first "\n## " $changelog]
+        set i [expr {$i < 0 ? [string length $changelog] : $i + 1}]
+        set changelog "[string range $changelog 0 $i-1]$head\n[string range $changelog $i end]"
     }
     set j [string first "\n## " $changelog [expr {$i + [string length $head]}]]
     set end [expr {$j < 0 ? [string length $changelog] : $j + 1}]
