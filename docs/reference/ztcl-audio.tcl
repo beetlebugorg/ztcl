@@ -241,9 +241,9 @@ command ztcl::audio {
         }
         returns {The options, a value, or an empty string.}
         see {{ztcl::audio cget}}
-        example {ztcl::audio configure -device offline -rate 44100; ztcl::audio configure} {-command {} -device offline -interruption pause -latency 0 -nowplaying {} -rate 44100}
+        example {ztcl::audio configure -device offline -rate 44100; ztcl::audio configure} {-command {} -device offline -interruption pause -latency 0 -lead 0 -nowplaying {} -rate 44100}
         error {ztcl::audio configure -device loud} {bad device "loud": must be default, none, or offline} NONE
-        error {ztcl::audio configure -fast 1} {bad option "-fast": must be -command, -device, -interruption, -latency, -nowplaying, or -rate} NONE
+        error {ztcl::audio configure -fast 1} {bad option "-fast": must be -command, -device, -interruption, -latency, -lead, -nowplaying, or -rate} NONE
         error {ztcl::audio configure -interruption later} {bad interruption "later": must be pause or resume} NONE
         error {ztcl::audio configure -nowplaying {cover x}} {bad key "cover": must be album, artist, duration, or title} NONE
         error {ztcl::audio configure voice7 -gain 1} {voice "voice7" doesn't exist} {TCL LOOKUP AUDIO voice7}
@@ -254,10 +254,11 @@ command ztcl::audio {
         synopsis {ztcl::audio cget OPTION}
         synopsis {ztcl::audio cget ID OPTION}
         summary {Gives an option of the audio engine or of an id.}
-        description {Gives the value of OPTION of the engine, or of the sound, voice, or pattern ID, as `configure` with one option does.}
+        description {Gives the value of OPTION of the engine, or of the sound, voice, or pattern ID, as `configure` with one option does. The engine also has `-lead`, which `configure` cannot set: the render lead in ms, the time from a frame in `render` to the ear. The device `offline` gives 0. A live output gives the lead of the last event `route`, else the latency that the host gave when it opened. `position -heard` subtracts it.}
         returns {The value.}
         see {{ztcl::audio configure}}
         example {ztcl::audio cget -device} {none}
+        example {ztcl::audio configure -device offline; ztcl::audio cget -lead} {0}
         example {ztcl::audio configure -device offline; set s [ztcl::audio load -wave sine -length 10]; ztcl::audio cget $s -frames} {480}
         example {set m [ztcl::audio pattern [list $s {X x x}] -meter 3/4]; ztcl::audio configure $m -gap {4 2}; list [ztcl::audio cget $m -meter] [ztcl::audio cget $m -gap]} {3/4 {4 2}}
         error {ztcl::audio cget sound4 -gain} {sound "sound4" doesn't exist} {TCL LOOKUP AUDIO sound4}
@@ -297,7 +298,7 @@ command ztcl::audio {
 
             With PATTERN, gives a dict of its last step before the clock: `bar` (0 or less in a count-in), `beat`, `step` (the step in the bar, from 1), and `muted` (1 in a muted bar of `-gap`). Before its start, a pattern gives its first step.
 
-            `-heard` gives the position that the ear hears now: the clock less the output latency of the device. The device `offline` has no latency, so `-heard` gives the same position.
+            `-heard` gives the position that the ear hears now: the clock less the render lead of `cget -lead`. The device `offline` has no lead, so `-heard` gives the same position.
         }
         returns {A dict with the keys `frame`, `ms`, and `time`, or `bar`, `beat`, `step`, and `muted`.}
         see {{ztcl::audio render} {ztcl::audio pattern}}

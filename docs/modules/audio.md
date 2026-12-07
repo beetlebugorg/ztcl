@@ -107,7 +107,7 @@ set bytes [ztcl::audio render 2000]   ;# 2 s at 120 BPM: 4 clicks, 16-bit stereo
 | `ztcl::audio tempo PATTERN BPM ?-bar N\|-at FRAME?` | Changes the tempo at once, on the first step of bar N, or at a frame. |
 | `ztcl::audio stop VOICE\|PATTERN ?-in MS\|-at FRAME?` | Stops a voice with a short fade, or a pattern. An id that ended is no error, as for `after cancel`. |
 | `ztcl::audio configure ID ?OPTION VALUE ...?`, `cget ID OPTION` | The options of a sound (`-gain`, `-frames`, `-length`), of a voice (`-gain`, `-pan`, `-sound`), or of a pattern (the options of `pattern`, and `-tracks`). |
-| `ztcl::audio position ?-heard? ?PATTERN?` | The clock: `frame`, `ms`, and `time` (ns). With PATTERN: `bar`, `beat`, `step`, and `muted`. |
+| `ztcl::audio position ?-heard? ?PATTERN?` | The clock: `frame`, `ms`, and `time` (ns). With PATTERN: `bar`, `beat`, `step`, and `muted`. `-heard` subtracts the render lead of `cget -lead`. |
 | `ztcl::audio render MS ?-format s16\|f32?` | With the device `offline`: mixes MS milliseconds and gives the bytes. |
 | `ztcl::audio info ?ID?` | The live ids, as `after info`, or the facts of one id. |
 
