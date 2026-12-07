@@ -30,7 +30,10 @@ namespace eval ::ztcl::tensor::tape {
         add sub mul div neg matmul linear tmatmul relu tanh sigmoid gelu
         exp log sqrt square sum mean reshape transpose rows concat gather
         window pick softmax logsoftmax layernorm l2norm cosine xent infonce mse
+        causal
     }
+    # The causal masks of `causal`, by size, dtype, and device.
+    variable masks [dict create]
 }
 
 # tape: a new tape. Gives its command name. A destroyed tape goes to a
@@ -100,6 +103,13 @@ proc ::ztcl::tensor::tape::push {T op value ins {extra {}}} {
     return $i
 }
 
+# T on the device of the tensor X: a new tensor of a rule on the CPU goes
+# to the GPU when X is on the GPU.
+proc ::ztcl::tensor::tape::on {x t} {
+    if {[device $x] eq "gpu" && [device $t] eq "cpu"} { return [to gpu $t] }
+    return $t
+}
+
 # Adds G to the gradient of node I, when the node needs one.
 proc ::ztcl::tensor::tape::acc {T i g} {
     namespace upvar $T R R G G
@@ -139,7 +149,7 @@ proc ::ztcl::tensor::tape::m_grad {T i} {
     namespace upvar $T G G
     set x [v $T $i]
     if {[info exists G($i)]} { return $G($i) }
-    zeros [shape $x] [dtype $x]
+    on $x [zeros [shape $x] [dtype $x]]
 }
 
 # params DICT: a param node for each value of a dict. grads DICT: the
@@ -176,7 +186,7 @@ proc ::ztcl::tensor::tape::m_backward {T y {seed ""}} {
         if {[size $vy] != 1} {
             return -code error -errorcode {ZTCL TENSOR} "tape backward: the node has [size $vy] elements: give the seed of its gradient"
         }
-        set seed [ones [shape $vy] [dtype $vy]]
+        set seed [on $vy [ones [shape $vy] [dtype $vy]]]
     }
     if {!$R($y)} return
     set G($y) $seed
@@ -311,13 +321,11 @@ proc ::ztcl::tensor::tape::b_square {T i g} {
 
 # gelu: the form with tanh, 0.5 x (1 + tanh(c (x + 0.044715 x^3))) with
 # c = sqrt(2 / pi).
-proc ::ztcl::tensor::tape::m_gelu {T a} {
-    push $T gelu [map {x} {0.5 * $x * (1.0 + tanh(0.7978845608028654 * ($x + 0.044715 * $x * $x * $x)))} [v $T $a]] [list $a]
-}
+proc ::ztcl::tensor::tape::m_gelu {T a} { push $T gelu [gelu [v $T $a]] [list $a] }
 proc ::ztcl::tensor::tape::b_gelu {T i g} {
     namespace upvar $T A A
     set a [lindex $A($i) 0]
-    acc $T $a [map {g x} {$g * (0.5 * (1.0 + tanh(0.7978845608028654 * ($x + 0.044715 * $x * $x * $x))) + 0.5 * $x * (1.0 - tanh(0.7978845608028654 * ($x + 0.044715 * $x * $x * $x)) ** 2) * 0.7978845608028654 * (1.0 + 0.134145 * $x * $x))} $g [v $T $a]]
+    acc $T $a [gelugrad $g [v $T $a]]
 }
 
 # sum and mean: of all elements, or over one axis.
@@ -393,10 +401,10 @@ proc ::ztcl::tensor::tape::b_rows {T i g} {
     set x [v $T $a]
     set sh [shape $x]
     set parts {}
-    if {$first > 0} { lappend parts [zeros [lreplace $sh 0 0 $first] [dtype $x]] }
+    if {$first > 0} { lappend parts [on $x [zeros [lreplace $sh 0 0 $first] [dtype $x]]] }
     lappend parts $g
     set after [expr {[lindex $sh 0] - $last - 1}]
-    if {$after > 0} { lappend parts [zeros [lreplace $sh 0 0 $after] [dtype $x]] }
+    if {$after > 0} { lappend parts [on $x [zeros [lreplace $sh 0 0 $after] [dtype $x]]] }
     acc $T $a [concat {*}$parts]
 }
 
@@ -539,11 +547,11 @@ proc ::ztcl::tensor::tape::m_xent {T z labels args} {
     set lsm [logsoftmax $zv]
     set l [neg [pick $lsm $labels]]
     if {$w eq ""} {
-        set w [full [list $n] 1 $dt]
+        set w [on $zv [full [list $n] 1 $dt]]
         set ws $n
     } else {
         if {[catch {check $w} wt]} { set wt [of $w -dtype $dt] }
-        set w [reshape [cast $wt $dt] [list $n]]
+        set w [on $zv [reshape [cast $wt $dt] [list $n]]]
         set ws [item [sum $w]]
     }
     set loss [div [sum [mul $l $w]] $ws]
@@ -553,9 +561,38 @@ proc ::ztcl::tensor::tape::b_xent {T i g} {
     namespace upvar $T A A X X
     lassign $X($i) lsm labels w ws
     lassign [shape $lsm] n c
+    if {[device $lsm] eq "gpu"} {
+        if {[catch {check $labels} lt]} { set lt [of $labels -dtype i32] }
+        set labels [to gpu $lt]
+    }
     set gz [sub [exp $lsm] [onehot $labels $c [dtype $lsm]]]
     set s [mul [reshape $w [list $n 1]] [div $g $ws]]
     acc $T [lindex $A($i) 0] [mul $gz $s]
+}
+
+# causal Q K V: the causal self-attention of one head, softmax(Q K^T /
+# sqrt(d) + M) V, with Q, K, and V each n by d. M is 0 on and below the
+# diagonal and -Inf above it, so row i reads only the rows 0..i of K and
+# V. Each step is a node of the tape, so the rules of linear, mul, add,
+# softmax, and matmul give the gradients.
+proc ::ztcl::tensor::tape::m_causal {T q k v} {
+    variable masks
+    set qv [v $T $q]
+    lassign [shape $qv] n d
+    if {[llength [shape $qv]] != 2 || [shp $T $k] ne [shape $qv] || [lindex [shp $T $v] 0] != $n} {
+        return -code error -errorcode {ZTCL TENSOR} "tape causal: Q and K need the same shape {n d}, and V needs n rows"
+    }
+    set dt [dtype $qv]
+    set key [list $n $dt [device $qv]]
+    if {![dict exists $masks $key]} {
+        set i [arange $n $dt]
+        set up [cast [gt [reshape $i [list 1 $n]] [reshape $i [list $n 1]]] $dt]
+        dict set masks $key [on $qv [log [sub 1 $up]]]
+    }
+    set s [m_linear $T $q $k]
+    set s [m_mul $T $s [m_const $T [expr {1.0 / sqrt($d)}]]]
+    set s [m_add $T $s [m_const $T [dict get $masks $key]]]
+    m_matmul $T [m_softmax $T $s] $v
 }
 
 # infonce Q K ?-tau T?: the contrastive loss with in-batch negatives.
@@ -624,7 +661,7 @@ proc ::ztcl::tensor::update {opt params grads} {
         }
         set g [dict get $grads $name]
         if {$kind eq "sgd"} {
-            set m [expr {[dict exists $st $name] ? [lindex [dict get $st $name] 0] : [zeros [shape $p] [dtype $p]]}]
+            set m [expr {[dict exists $st $name] ? [lindex [dict get $st $name] 0] : [tape::on $p [zeros [shape $p] [dtype $p]]]}]
             lassign [sgd $p $g $m -lr [dict get $o -lr] -momentum [dict get $o -momentum] \
                 -decay [dict get $o -decay] -nesterov [dict get $o -nesterov]] p m
             dict set st $name [list $m]
@@ -632,7 +669,7 @@ proc ::ztcl::tensor::update {opt params grads} {
             if {[dict exists $st $name]} {
                 lassign [dict get $st $name] m v
             } else {
-                set m [zeros [shape $p] [dtype $p]]
+                set m [tape::on $p [zeros [shape $p] [dtype $p]]]
                 set v $m
             }
             set decay [dict get $o -decay]

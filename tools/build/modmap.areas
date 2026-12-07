@@ -40,6 +40,7 @@ src/image/ stdlib
 src/tensor/kernels.zig stdlib
 src/tensor/pool.zig stdlib
 src/tensor/ptx.zig stdlib
+src/tensor/ptx_train.zig stdlib
 src/tensor/cuda.zig os
 src/tensor/gpu.zig stdcmd
 src/wasm_out.zig stdlib

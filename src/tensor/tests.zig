@@ -812,9 +812,126 @@ test "the commands on the gpu give the bits of the cpu" {
             "1",
         },
         .{ "set t [to gpu [of {{1 2} {3 4}}]]; list $t [flat $t] [shape [reshape $t {4}]] [item [reshape [to gpu [of 5]] {}]]", "{tensor f32 {2 2} {1.0 2.0 3.0 4.0}} {1.0 2.0 3.0 4.0} 4 5.0" },
-        .{ "exp [to gpu [of {1 2}]]", "!tensor exp: no GPU kernel" },
+        .{ "sin [to gpu [of {1 2}]]", "!tensor sin: no GPU kernel" },
         .{ "add [to gpu [of {1 2}]] [of {1 2}]", "!tensor add: the tensors are on cpu and gpu" },
-        .{ "sum [to gpu [of {1 2}]]", "!tensor: the command has no GPU kernel: move the tensor with \"ztcl::tensor to cpu\"" },
+        .{ "argmax [to gpu [of {1 2}]]", "!tensor: the command has no GPU kernel: move the tensor with \"ztcl::tensor to cpu\"" },
+    }, 1 << 30, null);
+}
+
+test "the training commands on the gpu agree with the cpu" {
+    if (!try haveGpu()) return;
+    try evalGpu(&.{
+        .{
+            \\set out {}
+            \\foreach dt {f32 f64} {
+            \\    set x [randn {67 1029} -seed 1 -dtype $dt]
+            \\    set y [randn {67 1029} -seed 2 -dtype $dt]
+            \\    set w [randn {1029} -seed 3 -dtype $dt]
+            \\    set gx [to gpu $x]
+            \\    set gy [to gpu $y]
+            \\    set gw [to gpu $w]
+            \\    set lab [cast [mul [rand {67} -seed 5] 1029] i32]
+            \\    set gi [cast [mul [rand {300} -seed 6] 67] i32]
+            \\    set gg [randn {300 1029} -seed 7 -dtype $dt]
+            \\    set m [randn {67 1029} -seed 8 -dtype $dt]
+            \\    set v [abs $y]
+            \\    foreach {c g} [list \
+            \\        [sum $x -axis 0] [sum $gx -axis 0] \
+            \\        [max $x -axis 0] [max $gx -axis 0] \
+            \\        [min $x] [min $gx] \
+            \\        [sumto $x {1029}] [sumto $gx {1029}] \
+            \\        [sumto $x {67 1}] [sumto $gx {67 1}] \
+            \\        [expand $w {5 1029}] [expand $gw {5 1029}] \
+            \\        [transpose $x] [transpose $gx] \
+            \\        [rows $x 3 9] [rows $gx 3 9] \
+            \\        [concat $x [rows $x 1 2]] [concat $gx [rows $gx 1 2]] \
+            \\        [gather $x {5 0 66 5}] [gather $gx {5 0 66 5}] \
+            \\        [pick $x $lab] [pick $gx $lab] \
+            \\        [unpick [rows $w 0 66] $lab {67 1029}] [unpick [to gpu [rows $w 0 66]] $lab {67 1029}] \
+            \\        [onehot $lab 1029 $dt] [onehot [to gpu $lab] 1029 $dt] \
+            \\        [ungather $gg $gi 67] [ungather [to gpu $gg] $gi 67] \
+            \\        [lindex [adam $x $y $m $v 3 -lr 0.01 -decay 0.1] 0] [lindex [adam $gx $gy [to gpu $m] [to gpu $v] 3 -lr 0.01 -decay 0.1] 0] \
+            \\        [lindex [sgd $x $y $m -momentum 0.9 -nesterov 1] 0] [lindex [sgd $gx $gy [to gpu $m] -momentum 0.9 -nesterov 1] 0] \
+            \\    ] {
+            \\        lappend out [equal $c [to cpu $g]]
+            \\    }
+            \\    if {$dt eq "f32"} {
+            \\        foreach {c g} [list [sum $x] [sum $gx] [mean $x -axis 1] [mean $gx -axis 1] \
+            \\            [layernorm $x $w $w 1e-5] [layernorm $gx $gw $gw 1e-5] [gelu $x] [gelu $gx] \
+            \\            [gelugrad $y $x] [gelugrad $gy $gx]] {
+            \\            lappend out [equal $c [to cpu $g]]
+            \\        }
+            \\    }
+            \\}
+            \\lsort -unique $out
+            ,
+            "1",
+        },
+        .{
+            \\set out {}
+            \\foreach {dt u} {f32 1.2e-7 f64 2.3e-16} {
+            \\    set x [randn {67 1029} -seed 1 -dtype $dt]
+            \\    set gx [to gpu $x]
+            \\    foreach {op r} {exp 4 tanh 4 sigmoid 4 gelu 4 softmax 32 logsoftmax 32 log 4} {
+            \\        set a [expr {$op eq "log" ? [abs $x] : $x}]
+            \\        set c [$op $a]
+            \\        set d [sub [to cpu [$op [to gpu $a]]] $c]
+            \\        set s [expr {$op eq "gelu" ? [add [abs $c] [abs $x]] : [abs $c]}]
+            \\        lappend out [expr {[item [max [sub [abs $d] [mul $s [expr {$r * $u}]]]]] <= 0}]
+            \\    }
+            \\}
+            \\lsort -unique $out
+            ,
+            "1",
+        },
+        .{ "list [exp [to gpu [of {-Inf Inf NaN 0 -800 800}]]] [log [to gpu [of {0 -1 Inf}]]]", "{tensor f32 6 {0.0 Inf NaN 1.0 0.0 Inf}} {tensor f32 3 {-Inf NaN Inf}}" },
+        .{ "set i [to gpu [of {1 2 3 -4} -dtype i32]]; list [sum $i] [mean $i] [max $i]", "{tensor i32 {} 2} {tensor i32 {} 0} {tensor i32 {} 3}" },
+        .{ "pick [to gpu [of {{1 2}}]] {2}", "!tensor pick: index out of range" },
+        .{ "layernorm [to gpu [of {{1 2}}]] [of {1 1}] [of {0 0}] 1e-5", "!tensor layernorm: the tensors are on cpu and gpu" },
+    }, 1 << 30, null);
+}
+
+test "a tape trains a causal transformer on the gpu as on the cpu" {
+    if (!try haveGpu()) return;
+    try evalGpu(&.{
+        .{
+            \\proc run {dev} {
+            \\    set P [dict create]
+            \\    set s 0
+            \\    foreach {name sh} {emb {37 16} pos {12 16} wq {16 16} wk {16 16} wv {16 16} w1 {16 64} w2 {64 16} out {37 16}} {
+            \\        dict set P $name [mul [randn $sh -seed [incr s]] 0.1]
+            \\    }
+            \\    dict set P g [ones {16}]
+            \\    dict set P b [zeros {16}]
+            \\    if {$dev eq "gpu"} { set P [dict map {k x} $P { to gpu $x }] }
+            \\    set opt [optimizer adamw -lr 0.01 -clip 1.0]
+            \\    set toks [cast [mul [rand {13} -seed 99] 37] i32]
+            \\    set x [rows $toks 0 11]
+            \\    set y [rows $toks 1 12]
+            \\    set losses {}
+            \\    for {set i 0} {$i < 5} {incr i} {
+            \\        set t [tape]
+            \\        set p [$t params $P]
+            \\        set h [$t add [$t gather [dict get $p emb] $x] [dict get $p pos]]
+            \\        set a [$t layernorm $h [dict get $p g] [dict get $p b] 1e-5]
+            \\        set h [$t add $h [$t causal [$t matmul $a [dict get $p wq]] [$t matmul $a [dict get $p wk]] [$t matmul $a [dict get $p wv]]]]
+            \\        set h [$t add $h [$t matmul [$t gelu [$t matmul $h [dict get $p w1]]] [dict get $p w2]]]
+            \\        set loss [$t xent [$t linear $h [dict get $p out]] $y]
+            \\        $t backward $loss
+            \\        lappend losses [item [$t value $loss]]
+            \\        lassign [update $opt $P [$t grads $p]] opt P
+            \\        $t destroy
+            \\    }
+            \\    list $losses [dict get $P out]
+            \\}
+            \\lassign [run cpu] lc pc
+            \\lassign [run gpu] lg pg
+            \\set ok [expr {[lindex $lc end] < [lindex $lc 0]}]
+            \\foreach a $lc b $lg { if {abs($a - $b) > 1e-5} { set ok 0 } }
+            \\list $ok [expr {[item [max [abs [sub [to cpu $pg] $pc]]]] < 1e-5}] [device $pg]
+            ,
+            "1 1 gpu",
+        },
     }, 1 << 30, null);
 }
 

@@ -250,6 +250,7 @@ var no_data: u64 = 0;
 
 /// A new tensor on the GPU with the elements not yet written.
 pub fn newDev(it: *Interp, dt: DType, dims: []const u32) Error!*Tensor {
+    if (comptime !enabled) unreachable;
     const st = try stateOf(it);
     const n = tv.countOf(dims) orelse return fail(it, "tensor: the shape is too large", .{});
     const b = try allocBuf(it, st, n * dt.size());
@@ -280,6 +281,7 @@ fn bufOf(t: *const Tensor) *Buf {
 
 /// A copy of the host tensor `t` on the GPU.
 pub fn upload(it: *Interp, t: *const Tensor) Error!*Tensor {
+    if (comptime !enabled) unreachable;
     const st = try stateOf(it);
     const d = try device(it, st, "to");
     const o = try newDev(it, t.dtype, t.dims());
@@ -453,6 +455,47 @@ pub fn unop(it: *Interp, op: ptx.UnOp, a: *const Tensor, o: *Tensor) Error!void 
     var n: u32 = @intCast(o.count);
     var params = [_]?*anyopaque{ &pa, &po, &n };
     try launch(it, st, f, .{ elemGrid(st, o.count), 1 }, 256, &params);
+}
+
+/// The device address of the elements of a tensor on the GPU.
+pub fn ptrOf(t: *const Tensor) u64 {
+    return bufOf(t).ptr;
+}
+
+/// The grid of an element kernel of n elements.
+pub fn gridOf(it: *Interp, n: usize) Error!u32 {
+    if (comptime !enabled) unreachable;
+    const st = try stateOf(it);
+    _ = try device(it, st, "gpu");
+    return elemGrid(st, n);
+}
+
+/// Runs the kernel `name` of the module of the training kernels
+/// (`ptx_train.zig`) on `grid` blocks of `threads` threads.
+pub fn run(it: *Interp, name: [:0]const u8, grid: u32, threads: u32, params: []?*anyopaque) Error!void {
+    if (comptime !enabled) unreachable;
+    const st = try stateOf(it);
+    _ = try device(it, st, "gpu");
+    const f = try function(it, st, .train, name);
+    try launch(it, st, f, .{ grid, 1 }, threads, params);
+}
+
+/// Sets the elements of a tensor on the GPU to zero bits.
+pub fn zero(it: *Interp, t: *const Tensor) Error!void {
+    if (comptime !enabled) unreachable;
+    const st = try stateOf(it);
+    const d = try device(it, st, "gpu");
+    const nb = t.count * t.dtype.size();
+    if (nb > 0) try check(it, st, d.api.cuMemsetD32Async(bufOf(t).ptr, 0, nb / 4, st.stream), "cuMemsetD32");
+}
+
+/// Copies `n` bytes on the GPU from the address `src` to `dst`.
+pub fn copy(it: *Interp, dst: u64, src: u64, n: usize) Error!void {
+    if (comptime !enabled) unreachable;
+    const st = try stateOf(it);
+    const d = try device(it, st, "gpu");
+    if (n > 0) try check(it, st, d.api.cuMemcpyDtoDAsync_v2(dst, src, n, st.stream), "cuMemcpyDtoD");
+    st.copies += 1;
 }
 
 /// C (m by n) = A B with the layout `l` and the strides of `ga` (see

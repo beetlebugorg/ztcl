@@ -81,12 +81,14 @@ ztcl::tensor gpu sync
 ztcl::tensor gpu stats                    ;# dict: buffers, bytes, peak, launches, copies
 ztcl::tensor to cpu|gpu|auto TENSOR       ;# a copy on the device, or TENSOR when it is there
 ztcl::tensor device ?TENSOR?              ;# the device of TENSOR, or the device of auto
-ztcl::tensor causal Q K V SCALE           ;# step 3: causal attention of a sequence, on each device
+ztcl::tensor gelu X                       ;# step 3: gelu, on each device
+ztcl::tensor gelugrad G X                 ;# step 3: G times the derivative of gelu
+$tape causal Q K V                        ;# step 3: causal attention of one head
 ```
 
-`to`, `device`, and `causal` are in each build, so a script runs on each device with the same code. `causal` has a CPU kernel and a GPU kernel, and a rule of the tape. `-matmul` of `configure` gives the precision of each `matmul`, `linear`, and `tmatmul` of f32 tensors of the interpreter on the GPU. The default is `fp32`, which has the bits of the CPU. A tf32 precision (`m16n8k8`) can come later. `-memory` can only lower the limit of the embedder.
+`to`, `device`, `gelu`, and `gelugrad` are in each build, so a script runs on each device with the same code. `$tape causal` records the nodes of `linear`, `mul`, `add`, `softmax`, and `matmul` with a cached mask, so it needs no kernel of its own and runs on the device of Q. `-matmul` of `configure` gives the precision of each `matmul`, `linear`, and `tmatmul` of f32 tensors of the interpreter on the GPU. The default is `fp32`, which has the bits of the CPU. A tf32 precision (`m16n8k8`) can come later. `-memory` can only lower the limit of the embedder.
 
-The tape ops for a transformer that the tape does not have yet: `gelu` exists, and `layernorm`, `softmax`, `xent`, and `gather` exist. Step 3 adds `causal` and a fused `xent` over a vocabulary, with a GPU rule for each.
+Step 3 gives each command of the rules of a transformer a GPU kernel (the module `train`, `src/tensor/ptx_train.zig`): `exp`, `log`, `tanh`, `sigmoid`, `gelu`, `gelugrad`, `sum`, `mean`, `max`, `min`, `sumto`, `expand`, `transpose`, `rows`, `concat`, `gather`, `ungather`, `pick`, `unpick`, `onehot`, `softmax`, `logsoftmax`, `layernorm`, `adam`, and `sgd`. The rules of the tape make each new tensor on the device of its node. A fused `xent` and a fused `causal` kernel can come later, when a profile shows the need.
 
 ## The data layout
 
@@ -101,11 +103,14 @@ The tests compare each GPU command with the CPU command on random inputs of many
 | The copies, `add`, `sub`, `mul`, `div`, `sqrt`, `neg`, `abs`, `relu`, `maximum`, `minimum`, the compares, `cast`, `gather`, `ungather`, `scatter` | The same bits. PTX has `add.rn`, `mul.rn`, `div.rn`, and `sqrt.rn` with the rounding of IEEE 754. |
 | `matmul`, `linear`, `tmatmul` with `fp32` | The same bits (the order of `gemm32` above). |
 | `adam`, `sgd` | The same bits. The kernels compute each element in f64 with `.rn` ops and round once, as the CPU does. |
-| `exp`, `log`, `tanh`, `sigmoid`, `gelu`, `sin`, `cos` | At most 2 ulp of the dtype. The GPU computes them in f64 and rounds once. |
-| `sum`, `mean`, `softmax`, `logsoftmax`, `layernorm`, `rmsnorm`, `l2norm`, `xent` | At most 2 ulp of the dtype for rows of at most 2^20 elements. The GPU adds in f64 in a fixed tree, and the CPU adds in f64 in order. Only the f64 rounding differs. |
+| `exp`, `log`, `tanh`, `sigmoid` | At most 4 ulp of the dtype. The GPU computes them in f64 with the functions of `ptx_train.zig` and rounds once. |
+| `gelu`, `gelugrad` | The same bits in f32. In f64, at most 4 ulp of \|x\|. |
+| `sum`, `mean` with an axis, `max`, `min`, `sumto` | The same bits: one thread for each output adds in the order of the CPU. |
+| `sum`, `mean` of 1,024 or more elements in a row, `layernorm` | The GPU adds in f64 in a fixed tree, and the CPU adds in f64 in order. Only the f64 rounding differs, so an f32 result almost always has the same bits. |
+| `softmax`, `logsoftmax` | At most 32 ulp. The CPU adds an f32 row in f32, and the GPU in f64. |
 | `matmul` with `fma` | \|gpu - cpu\| <= 2 K u (\|A\| \|B\|)ij, with u = 2^-24. |
 | `matmul` with `tf32`, `bf16`, `fp16` | \|gpu - cpu\| <= (2 r + 2 K u) (\|A\| \|B\|)ij, with r = 2^-11 for tf32 and fp16 and 2^-8 for bf16. The test also checks that the result is exact for inputs that the format holds with no rounding. |
-| `causal` | The bound of the `softmax` row and the two matmuls of its precision. |
+| `$tape causal` | The bounds of its nodes. A test trains a small transformer for 5 steps on each device: the losses agree within 1e-5. |
 
 The test computes the bound of each element from the inputs, so a test does not pass by a loose fixed number.
 
