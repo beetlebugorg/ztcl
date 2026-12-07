@@ -2537,6 +2537,18 @@ test "tier 2: a loop that exits in each pass is dropped after 8 exits" {
     try testing.expectEqual(@as(u64, jit.max_exits), last_exits);
 }
 
+test "tier 2: a loop of a proc stays in tier 2 after more than 8 calls" {
+    // A guard of the loop fails one time in each call. The loop then ends
+    // in tier 2, so the count of failed guards goes back to 0, and each
+    // call enters tier 2 again (#1596).
+    try sameT2(
+        \\proc f {v} { set s 0.0; foreach a $v { set s [expr {$s + $a}] }; return $s }
+        \\set v {}; for {set i 0} {$i < 50} {incr i} { lappend v [expr {$i * 1.0}] }
+        \\set r {}; for {set n 0} {$n < 20} {incr n} { lappend r [f $v] }; lsort -unique $r
+    , 1);
+    try testing.expect(last_exits > jit.max_exits);
+}
+
 test "tier 2: forced exits at each guard write each register and stack place" {
     test_stress = jit.stress_guards;
     defer test_stress = 0;

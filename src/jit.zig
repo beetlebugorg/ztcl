@@ -860,6 +860,12 @@ pub fn resumeAt(ctx: *EnterCtx, pc: u32, sp: u32, kind: u32) callconv(cc) usize 
                 rec.code = null;
                 f.counters[k] = std.math.maxInt(u32);
             }
+        } else if (std.mem.indexOfScalar(u32, f.heads, pc) == null) {
+            // The loop ran to its end in tier 2: only failed guards in a
+            // row drop it. A loop of a proc can fail a guard one time in
+            // each call, so a count of all failed guards dropped such a
+            // loop after `max_exits` calls (#1596).
+            f.loops[k].exits = 0;
         }
         // An exit at a loop head resumes at the pass counter of tier 1,
         // which comes before the step check of the head. With a counter
