@@ -655,6 +655,10 @@ const Parser = struct {
     }
 
     fn parseGroup(p: *Parser, cap: ?u16) Error!*Node {
+        // The first group that can open inside this group. A group with
+        // no capture covers only the groups that open inside it, not a
+        // group before it (a character node gives cap_lo 0).
+        const first = p.ncap;
         const sub = try p.parseAlt(true);
         if (p.bre()) {
             if (!(p.more() and p.peek() == '\\' and p.at(1) == ')')) return p.fail(Fault.paren);
@@ -667,7 +671,7 @@ const Parser = struct {
             if (k < 1024) p.closed.set(k);
         }
         const n = try p.node(.{ .kind = .{ .group = .{ .cap = cap, .sub = sub } }, .pref = sub.pref });
-        n.cap_lo = if (cap) |k| k else sub.cap_lo;
+        n.cap_lo = if (cap) |k| k else first;
         n.cap_hi = p.ncap;
         return n;
     }
