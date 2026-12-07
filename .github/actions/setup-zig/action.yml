@@ -101,7 +101,17 @@ runs:
     # build runner fetches a package in the middle of a build: it reads the
     # unset path of the package in Maker/Fetch.zig (ztcl#1119). With an
     # empty cache each build crashed; after a fetch none does.
+    #
+    # On Windows the archive of the lazy package ghostty-themes does not
+    # unpack: two of its files differ only in case (PathAlreadyExists).
+    # No Windows build needs it, so there the fetch falls back to the
+    # packages that the build asks for (--fetch=needed).
     - name: Fetch the packages of build.zig.zon
       if: hashFiles('build.zig.zon') != ''
       shell: bash
-      run: zig build --fetch=all || zig build --fetch=all
+      run: |
+        if [ "$RUNNER_OS" = Windows ]; then
+          zig build --fetch=all || zig build --fetch=needed
+        else
+          zig build --fetch=all || zig build --fetch=all
+        fi
