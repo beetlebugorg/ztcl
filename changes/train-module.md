@@ -1,0 +1,1 @@
+- **The module `ztcl::train`**: trains a decoder-only transformer (GPT style) on the CPU or the GPU, with a byte-level BPE tokenizer, AdamW with a warmup and a cosine schedule, the clip of the gradient, the accumulation of gradients over a batch, bf16 matmuls on the GPU, the eval loss, checkpoints, losses of a script (such as a contrastive loss), distillation, and int8 export.

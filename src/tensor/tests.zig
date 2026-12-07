@@ -988,6 +988,35 @@ test "a tape trains a causal transformer on the gpu as on the cpu" {
     }, 1 << 30, null);
 }
 
+test "ztcl::train trains on the gpu as on the cpu" {
+    if (!try haveGpu()) return;
+    try evalGpu(&.{
+        .{
+            \\package require ztcl::train
+            \\namespace path ::ztcl::train
+            \\set text [string repeat "the cat sat on the mat. the dog sat on the log. " 6]
+            \\set ids [bpe encode [bpe learn $text -vocab 280] $text]
+            \\proc run {ids dev prec} {
+            \\    set tr [trainer create [model create -vocab 280 -ctx 8 -dim 16 -heads 2 -layers 2 -device $dev] -lr 0.01 -warmup 1 -precision $prec]
+            \\    set ls {}
+            \\    for {set s 0} {$s < 4} {incr s} {
+            \\        lassign [trainer step $tr [sample $ids 8 2 $s]] tr l
+            \\        lappend ls $l
+            \\    }
+            \\    list $ls [model device [trainer model $tr]] [model loss [trainer model $tr] [sample $ids 8 2 9]]
+            \\}
+            \\lassign [run $ids cpu fp32] lc dc ec
+            \\lassign [run $ids gpu fp32] lg dg eg
+            \\lassign [run $ids gpu bf16] lb db eb
+            \\set ok 1
+            \\foreach a $lc b $lg { if {abs($a - $b) > 1e-5} { set ok 0 } }
+            \\list $ok [expr {abs($ec - $eg) < 1e-5}] [expr {abs($ec - $eb) < 0.05}] $dc $dg
+            ,
+            "1 1 1 cpu gpu",
+        },
+    }, 1 << 30, null);
+}
+
 test "the precisions fma, bf16, and fp16 stay within their bounds" {
     if (!try haveGpu()) return;
     // |gpu - cpu| <= (2 r + 2 K u) (|A| |B|), with K = 300 and u = 2^-24.
