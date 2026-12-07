@@ -203,7 +203,8 @@ var tclsh_exe: []const u8 = "";
 /// The capabilities of a program with a name of tclsh: those of tclsh.
 /// The name is no sandbox: it has `exec`, the files of the host, and
 /// each network address.
-/// The sound output of Windows (WASAPI) and of Linux (ALSA) for
+/// The sound output of Windows (WASAPI), of macOS (CoreAudio), and of
+/// Linux (ALSA) for
 /// `ztcl::audio configure -device default`, in the host table of the
 /// interpreter. ALSA loads with `dlopen`, so a Linux `ztcl` program with no
 /// libc, as the static release, has no output. With no output the
@@ -211,12 +212,16 @@ var tclsh_exe: []const u8 = "";
 /// replaces the table.
 var audio_out: tcl.wasapi.HostOutput = undefined;
 var alsa_out: tcl.alsa.HostOutput = undefined;
+var coreaudio_out: tcl.coreaudio.HostOutput = undefined;
 
 fn soundOutput(it: *tcl.Interp, gpa: std.mem.Allocator) void {
     var table: tcl.device.Host = .{};
     if (comptime tcl.wasapi.supported) {
         audio_out = .{ .gpa = gpa };
         audio_out.fill(&table);
+    } else if (comptime tcl.coreaudio.supported) {
+        coreaudio_out = .{ .gpa = gpa };
+        coreaudio_out.fill(&table);
     } else if (comptime tcl.alsa.loadable) {
         alsa_out = .{ .gpa = gpa };
         alsa_out.fill(&table);
