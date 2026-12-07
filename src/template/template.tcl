@@ -94,7 +94,9 @@ proc ::ztcl::template::partial {name text} {
 # An empty COMMAND removes the helper.
 proc ::ztcl::template::helper {name args} {
     if {[llength $args] > 1} {return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"ztcl::template helper name ?command?\""}
-    return [::ztcl::template::rt::helper $name {*}$args]
+    set r [::ztcl::template::rt::helper $name {*}$args]
+    if {[llength $args]} _helpers
+    return $r
 }
 
 # ztcl::template build ?-namespace NS? ?-standalone? ?-o FILE? NAME TEXT ?NAME TEXT ...?
