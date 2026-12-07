@@ -5,9 +5,12 @@
 #
 #   zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/changelog.tcl
 #       prints the entries
-#   zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/changelog.tcl --release
-#       moves them into the section "## Unreleased" of CHANGELOG.md
-#       and deletes their files
+#   zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/changelog.tcl --release VERSION
+#       copies them into the section "## Unreleased" of CHANGELOG.md, and
+#       moves their files into changes/VERSION/, the folder of the tag
+#
+# The entries of a release stay in the folder of its tag, such as
+# changes/1.0.0-beta.13/, so the files of each release stay together.
 
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
 
@@ -63,7 +66,17 @@ proc with_entries {changelog texts} {
 }
 
 set found [entries $root]
-if {$argv eq "--release"} {
+if {[lindex $argv 0] eq "--release" && [llength $argv] == 2} {
+    set version [lindex $argv 1]
+    if {![regexp {^\d+\.\d+\.\d+(-[a-z]+\.\d+)?$} $version]} {
+        puts stderr "changelog: \"$version\" is not a version, such as 1.0.0-beta.13"
+        exit 1
+    }
+    set dir [file join $root changes $version]
+    if {[file exists $dir]} {
+        puts stderr "changelog: $dir exists: the release $version has its entries"
+        exit 1
+    }
     set path [file join $root CHANGELOG.md]
     set texts {}
     foreach e $found {lappend texts [lindex $e 1]}
@@ -72,10 +85,11 @@ if {$argv eq "--release"} {
     fconfigure $f -encoding utf-8
     puts -nonewline $f $new
     close $f
-    foreach e $found {file delete [lindex $e 0]}
-    puts "changelog: [llength $found] entries moved into CHANGELOG.md"
+    file mkdir $dir
+    foreach e $found {file rename [lindex $e 0] [file join $dir [file tail [lindex $e 0]]]}
+    puts "changelog: [llength $found] entries in CHANGELOG.md and in changes/$version/"
 } elseif {[llength $argv]} {
-    puts stderr "usage: tools/docs/changelog.tcl \[--release\]"
+    puts stderr "usage: tools/docs/changelog.tcl ?--release VERSION?"
     exit 1
 } else {
     foreach e $found {puts [lindex $e 1]}
