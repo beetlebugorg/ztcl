@@ -14,7 +14,7 @@ set page {
 puts [ztcl::template render $page {people {{name Ann age 31} {name Bo age 7}}}]
 ```
 
-The module is Tcl code in the program, and it needs the capability `package`. It also runs in tclsh 8.6 and 9 when a script sources `src/lib/template.tcl`.
+The module is in the program, and it needs no capability: `package require ztcl::template` loads it. The parser and the code generator are Zig. A thin Tcl layer keeps the cache, the partials, and the files. A file of `build` runs in tclsh 8.6 and 9 too.
 
 ## Commands
 

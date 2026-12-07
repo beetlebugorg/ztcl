@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # The package ztcl::template::rt 1.0: the runtime of the templates of
-# ztcl::template. src/tcllib.zig has this file.
+# ztcl::template. The module ztcl::template::rt of src/template/cmd.zig
+# has this file.
 #
 # A compiled template is a plain Tcl proc. Most of its code is inline:
 # it appends constant text, reads a dict with "dict exists" and

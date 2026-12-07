@@ -1,0 +1,1 @@
+- **Changed:** `ztcl::template` parses a template and writes its Tcl code in Zig. A compile is 6 to 11 times faster, and the code is the same. The package is a built-in module that needs no capability, and a file of `build` still runs in tclsh 8.6 and 9.

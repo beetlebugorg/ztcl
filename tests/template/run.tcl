@@ -10,17 +10,13 @@
 # a check of each output. That file runs with no ztcl::template, so a run
 # of it in tclsh 8.6 checks the built files there.
 #
-# With a file argument, the test sources that file in place of the
-# package, so the same cases run in tclsh 8.6.
-#
 #   zig-out/bin/ztcl --allow file,channels,package --tclsh tests/template/run.tcl
-#   tclsh8.6 tests/template/run.tcl src/lib/template.tcl
 #   zig-out/bin/ztcl --allow file,channels,package --tclsh tests/template/run.tcl -emit F
 #   tclsh8.6 F
 
 set emit ""
 if {[lindex $argv 0] eq "-emit"} {set emit [lindex $argv 1]; set argv [lrange $argv 2 end]}
-if {[llength $argv]} {source [lindex $argv 0]} else {package require ztcl::template}
+package require ztcl::template
 set f [open [file join [file dirname [info script]] cases.txt]]; set all [read $f]; close $f
 set row {<td>{{this}}</td>}
 ztcl::template partial row $row
