@@ -648,6 +648,17 @@ pub fn existsOne(it: *Interp, d: Value, key: Value) Error!Value {
     return .{ .int = @intFromBool(try lookup(it, d, items, key) != null) };
 }
 
+/// `dict exists $d $key` and then `dict get $d $key`, with one lookup:
+/// the value, or null when `d` is no dict or has no such key.
+pub fn getIfExists(it: *Interp, d: Value, key: Value) Error!?Value {
+    const items = readPairs(it, d) catch |e| {
+        if (e != error.TclError) return e;
+        return null;
+    };
+    const at = try lookup(it, d, items, key) orelse return null;
+    return items[at + 1];
+}
+
 /// `dict size $d`.
 pub fn sizeOf(it: *Interp, d: Value) Error!Value {
     return .{ .int = @intCast((try readPairs(it, d)).len / 2) };

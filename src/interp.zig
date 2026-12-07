@@ -3485,6 +3485,12 @@ pub const Interp = struct {
     }
 
     pub fn evalWords(it: *Interp, items: []const Value) Error!Value {
+        return it.evalWordsOf(items, null);
+    }
+
+    /// `evalWords` with the command of the first word found before, as
+    /// `findCommand` gives it in the same epoch and namespace.
+    pub fn evalWordsOf(it: *Interp, items: []const Value, found: ?*Command) Error!Value {
         try it.checkNative();
         if (it.nest >= it.max_nest) return it.fail("too many nested evaluations (infinite loop?)", .{});
         it.nest += 1;
@@ -3501,8 +3507,10 @@ pub const Interp = struct {
         try it.checkMem();
         const argv = try it.stackAlloc(items.len);
         @memcpy(argv, items);
-        const name = it.str(argv[0]) catch |e| return it.noteWords(argv, e);
-        const command = it.findCommand(name) orelse &it.missing;
+        const command = found orelse blk: {
+            const name = it.str(argv[0]) catch |e| return it.noteWords(argv, e);
+            break :blk it.findCommand(name) orelse &it.missing;
+        };
         if (it.exec_hooks.items.len != 0) return trace.callHooked(it, command, argv, null) catch |e| it.noteWords(argv, e);
         return it.call(command, argv, null) catch |e| it.noteWords(argv, e);
     }
