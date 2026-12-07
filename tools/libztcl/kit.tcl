@@ -38,7 +38,9 @@ if {[catch {exec sh -c {command -v cc}}]} {
 }
 
 # TEA sets TCL_BIN_DIR to the folder of tclConfig.sh and sources it.
+# Without it, tclConfig.sh names the prefix /usr/local.
 set cfg $prefix/lib/tclConfig.sh
+set ::env(TCL_BIN_DIR) $prefix/lib
 set v [cext::config $cfg {TCL_CC TCL_SHLIB_CFLAGS TCL_INCLUDE_SPEC TCL_SHLIB_SUFFIX TCL_STUB_LIB_SPEC}]
 set cc [expr {[info exists ::env(CC)] && $::env(CC) ne "" ? $::env(CC) : [dict get $v TCL_CC]}]
 set ccWords [run::words $cc]
