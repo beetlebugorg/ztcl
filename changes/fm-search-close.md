@@ -1,0 +1,1 @@
+- **Fixed:** the search panel of the site closes when the field loses the focus, or on a click outside it (Flight Manual e4ff7313).
