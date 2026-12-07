@@ -38,6 +38,7 @@ pub const main =
     \\  --compute N           the compute limit, in compute units
     \\  --mem BYTES           the memory limit
     \\  --tensor-threads N    the most threads of one ztcl::tensor kernel (default: 1)
+    \\  --gpu-memory BYTES    the GPU memory of ztcl::tensor with --allow gpu (default: 2 GiB)
     \\  --exec-allow A,B      the programs that exec can run
     \\  --exec-allow-root A,B the files below the root folder that exec can run
     \\  --exec-env NAME=VALUE one variable of the environment of each program, in place of yours (give it again for more)
@@ -102,7 +103,7 @@ pub const value_flags = [_][]const u8{
     "--credential-allow", "--keychain-allow",  "--defaults-allow", "--tcl",              "--cwd",
     "--library",          "--repeat",          "--gc",             "--gc-stress",        "--jit-threshold",
     "--jit-tier2-count",  "--jit-dump",        "--jit-stress",     "--jit-stress-alloc", "--iso-handle",
-    "--exe-name",         "--tensor-threads",  "--read-only",
+    "--exe-name",         "--tensor-threads",  "--read-only",      "--gpu-memory",
 } ++ limitflags.flags;
 
 /// True for `--help` and `-h`.

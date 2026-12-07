@@ -216,7 +216,7 @@ pub const Service = struct {
             if (slot.thread) |t| t.join();
             slot.thread = null;
             slot.done.store(false, .release);
-            slot.thread = std.Thread.spawn(.{ .allocator = s.gpa, .stack_size = 256 << 10 }, clientMain, .{ s, conn, slot }) catch {
+            slot.thread = std.Thread.spawn(.{ .allocator = s.gpa, .stack_size = @import("sys.zig").small_stack }, clientMain, .{ s, conn, slot }) catch {
                 slot.done.store(true, .release);
                 return false;
             };
@@ -609,7 +609,7 @@ pub fn start(gpa: Allocator, opts: Options, main: *Interp) Error!*Service {
     }
     hook.hooks.store(&table, .release);
     errdefer hook.hooks.store(null, .release);
-    s.thread = try std.Thread.spawn(.{ .allocator = gpa, .stack_size = 256 << 10 }, Service.loop, .{s});
+    s.thread = try std.Thread.spawn(.{ .allocator = gpa, .stack_size = @import("sys.zig").small_stack }, Service.loop, .{s});
     return s;
 }
 

@@ -573,7 +573,7 @@ fn job(ctx: *anyopaque) *Job {
 
 fn detach(ctx: *anyopaque) bool {
     const j = job(ctx);
-    j.thread = std.Thread.spawn(.{ .stack_size = 256 << 10 }, Job.threadMain, .{j}) catch return false;
+    j.thread = std.Thread.spawn(.{ .stack_size = sys.small_stack }, Job.threadMain, .{j}) catch return false;
     return true;
 }
 

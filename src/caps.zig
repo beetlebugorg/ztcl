@@ -147,6 +147,12 @@ pub const Capability = enum(u32) {
     /// which processes the user can reach, so a script can end each
     /// program of the user.
     signal = 536870912,
+    /// The GPU backend of `ztcl::tensor` (docs/dev/tensor-gpu.md): the
+    /// command `ztcl::tensor gpu` and the device `gpu` of `ztcl::tensor
+    /// to`, in a build with `-Dgpu=true`. The kernels run on the GPU of
+    /// the host within `Interp.gpu_memory_limit`. The driver of NVIDIA
+    /// keeps a cache of compiled code in the home folder of the user.
+    gpu = 1073741824,
 
     /// The bits of a list of names such as "package,interp".
     pub fn parse(text: []const u8) ?u32 {

@@ -132,7 +132,7 @@ pub fn start(host: []const u8, source: Source, timeout_ms: u32, port: u16, local
     j.* = .{ .write_fd = fds[1], .source = source, .timeout_ms = timeout_ms, .port = port, .local = local, .my_addr = my_addr };
     @memcpy(j.host.buf[0..host.len], host);
     j.host.len = host.len;
-    const th = std.Thread.spawn(.{ .stack_size = 256 << 10 }, Job.run, .{j}) catch {
+    const th = std.Thread.spawn(.{ .stack_size = sys.small_stack }, Job.run, .{j}) catch {
         sys.close(fds[0]);
         sys.close(fds[1]);
         std.heap.page_allocator.destroy(j);

@@ -177,6 +177,7 @@ fn about(c: Capability) []const u8 {
         .audio => "sounds and the audio session",
         .device => "vibration, battery, and network state of the device",
         .tui => "the terminal: raw keys and the screen",
+        .gpu => "run ztcl::tensor kernels on the NVIDIA GPU",
     };
 }
 

@@ -945,6 +945,13 @@ pub const Interp = struct {
     /// of the interpreter (`tensor/pool.zig`). The embedder sets it. The
     /// result bits and the compute units do not depend on it.
     tensor_threads: u32 = 1,
+    /// The most bytes of GPU memory of the tensors of the tree, with the
+    /// capability `gpu` (docs/dev/tensor-gpu.md). The embedder sets it on
+    /// the root. 0 gives no GPU memory.
+    gpu_memory_limit: usize = 0,
+    /// The state of the GPU backend of the tree (`tensor/gpu.zig`), on
+    /// the root, or null.
+    gpu: ?*anyopaque = null,
     /// The meter of the interpreter (`meter.zig`), or null. A sync adds
     /// `meter_mark - compute_limit` to it and sets the mark again.
     meter: ?*@import("meter.zig").Meter = null,
@@ -2045,6 +2052,7 @@ pub const Interp = struct {
         if ((comptime features.on("motion")) and (new & @backingInt(Capability.sensors) != 0)) try @import("motion.zig").register(it);
         if ((comptime features.on("audio")) and (new & @backingInt(Capability.audio) != 0)) try @import("audio.zig").register(it);
         if ((comptime features.on("vm")) and (new & @backingInt(Capability.vm) != 0)) try @import("microvm.zig").register(it);
+        if ((comptime @import("build_options").mod_tensor) and (new & @backingInt(Capability.gpu) != 0)) try @import("tensor/gpu.zig").register(it);
         if ((comptime features.on("meter")) and (new & @backingInt(Capability.meter) != 0)) try it.register("ztcl::meter", @import("metercmd.zig").cmdMeter);
         if ((comptime features.on("meter")) and (new & @backingInt(Capability.meter) != 0)) try it.register("ztcl::gc", @import("gccmd.zig").cmdGc);
         if (comptime cext_mod.supported) {
@@ -2095,6 +2103,9 @@ pub const Interp = struct {
 
     pub fn deinit(it: *Interp) void {
         @import("observehook.zig").removed(it);
+        if (comptime @import("build_options").mod_tensor) {
+            if (it.isRoot()) @import("tensor/gpu.zig").deinit(it);
+        }
         @import("probe.zig").dropAll(it);
         @import("meter.zig").deinitInterp(it);
         if (comptime thread_mod.supported) thread_mod.endGroup(it);

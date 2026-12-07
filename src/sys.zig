@@ -38,6 +38,13 @@ pub const page_size_max: ?usize = if (builtin.abi.isAndroid() and builtin.cpu.ar
 /// the segfault handler of std uses it, and a build with no runtime
 /// safety (ReleaseFast) has no such handler: there it is null. Debug
 /// and ReleaseSafe keep the size of std, for the stack trace of a crash.
+/// The stack of a small helper thread (a DNS job, the observe service,
+/// a pipe of a guest). glibc puts the static TLS of the program on the
+/// stack of each thread, and `pthread_create` fails when it does not
+/// fit: the TLS of a Debug runner with libc (`-Dgpu`, `-Dcext`) is about
+/// 270 KB.
+pub const small_stack: usize = if (@import("builtin").link_libc) 2 << 20 else 256 << 10;
+
 pub const signal_stack_size: ?u64 = if (std.debug.default_enable_segfault_handler) 1 << 18 else null;
 
 /// The calls of this file on macOS, in the shape of `std.os.linux`: a

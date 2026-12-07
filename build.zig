@@ -170,7 +170,12 @@ pub fn build(b: *std.Build) void {
     const tsan_plant = b.option(bool, "tsan-plant", "Plant a race for the ThreadSanitizer check") orelse false;
     gc_options.addOption(bool, "tsan_plant", tsan_plant);
     lib_options.addOption(bool, "tsan_plant", tsan_plant);
-    const libc: ?bool = if (tsan or cext) true else null;
+    // `-Dgpu=true` links the C library, so the GPU backend of
+    // `ztcl::tensor` can load libcuda.so.1 with dlopen
+    // (docs/dev/tensor-gpu.md). The default runner stays static and has
+    // no GPU code.
+    const gpu_on = b.option(bool, "gpu", "Build the GPU backend of ztcl::tensor (links libc)") orelse false;
+    const libc: ?bool = if (tsan or cext or gpu_on) true else null;
 
     // The module that other packages import.
     const ztcl = b.addModule("ztcl", .{

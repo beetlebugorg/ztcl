@@ -11,7 +11,7 @@ A training script of `ztcl::tensor` (the tape, the losses, and the optimizers of
 ## The capability and the build
 
 - **The capability `gpu`.** It is a bit of `Capability` in `src/caps.zig` (1073741824). It is off by default. An embedder turns it on with `Interp.allow`, and the runner turns it on with `--allow gpu`. With the capability off, the command `ztcl::tensor::gpu` does not exist, and `ztcl::tensor to gpu T` gives the error `ztcl::tensor to: the capability gpu is off`. A unit test proves both. A child interp gets the capability only from its parent, as each other capability.
-- **The library.** On Linux the backend calls `dlopen("libcuda.so.1")`. `dlopen` needs libc. The default runner of Linux is static with no libc, as `src/audio/alsa.zig` says, so the backend is in a build with libc only. The build option `-Dgpu=true` links libc on Linux, as `-Dcext` does, and compiles the backend. A build with no backend has `gpu available` equal to 0, and `gpu info` gives the reason `this build has no GPU backend`. On Windows the backend calls `LoadLibraryW("nvcuda.dll")`, which needs no libc. The first steps test Linux only.
+- **The library.** On Linux the backend calls `dlopen("libcuda.so.1")`. `dlopen` needs libc. The default runner of Linux is static with no libc, as `src/audio/alsa.zig` says, so the backend is in a build with libc only. The build option `-Dgpu=true` links libc on Linux (glibc, dynamic), as `-Dcext` does, and compiles the backend. The default runner and the release runner stay static and have no GPU code. A `-Dgpu=true` build is for a host that trains models (the decision of the owner, 2026-12-06). A build with no backend has `gpu available` equal to 0, and `gpu info` gives the reason `this build has no GPU backend`. On Windows the backend calls `LoadLibraryW("nvcuda.dll")`, which needs no libc. The first steps test Linux only.
 - **No WebAssembly.** The backend is not in a wasm build. The file of the backend checks `builtin.cpu.arch.isWasm()` at comptime and gives an empty backend, so a wasm build has no code of it and no symbol of it.
 - **No GPU at run time.** When the library or a device is missing, `cuInit` fails, or the device has a compute capability below 5.2, the backend is absent for the process. Then `gpu available` is 0, `gpu info` gives the reason, `to gpu` gives the error `ztcl::tensor to: no GPU: REASON`, and `to auto` gives the tensor on the CPU. So a script that wants a fallback to the CPU uses `auto`, and a script that needs the GPU uses `gpu` and gets a clear error. The backend never falls back to the CPU in the middle of a computation.
 
@@ -62,7 +62,7 @@ A dimension that is not a multiple of the tile goes through a guarded edge path 
 
 A tensor on the GPU is a value of the tensor kind with its elements in device memory. `Tensor` gets one field `dev: ?*DevBuf`. When `dev` is set, `data` is null until a read on the host copies the elements back.
 
-- **The commands.** Each command of `ztcl::tensor` that gets tensors on the GPU runs its GPU kernel and gives a tensor on the GPU. So the tape of `grad.tcl` runs on the GPU with no change: its ops call the same commands. A command with tensors on the CPU and on the GPU gives the error `ztcl::tensor OP: the tensors are on cpu and gpu`. A plain number is a scalar and goes to each device. A command that has no GPU kernel yet gives the error `ztcl::tensor OP: no GPU kernel`. `docs/modules/tensor.md` lists the commands with a GPU kernel.
+- **The commands.** Each command of `ztcl::tensor` that gets tensors on the GPU runs its GPU kernel and gives a tensor on the GPU. So the tape of `grad.tcl` runs on the GPU with no change: its ops call the same commands. A command with tensors on the CPU and on the GPU gives the error `tensor OP: the tensors are on cpu and gpu`. A plain number is a scalar and goes to each device. An op of the element commands with no GPU kernel yet gives the error `tensor OP: no GPU kernel`, and each other command gives `tensor: the command has no GPU kernel`. `docs/modules/tensor.md` lists the commands with a GPU kernel.
 - **The string form.** The string form of a tensor on the GPU copies the elements to the host and has the same text as on the CPU. The device is not in the text, so a read of the text gives a tensor on the CPU. `ztcl::tensor device T` gives `cpu` or `gpu`.
 - **Value semantics.** No command changes a tensor on the GPU that it gets. The optimizers give new tensors, as on the CPU.
 - **The lifetime.** The collector frees the host block of a dead tensor. The backend has a table of each device buffer and the address of its `Tensor`. The table is outside the heap, so it keeps no block live. The sweep (`sweepCaches` in `gc.zig`) frees each device buffer whose `Tensor` is not marked. A tensor that `reshape` makes shares the `DevBuf` of its argument, and a count of the tensors on a `DevBuf` frees it after the last one.
@@ -76,16 +76,15 @@ The capability adds the ensemble `ztcl::tensor gpu` and the device `gpu` of `to`
 ```tcl
 ztcl::tensor gpu available                ;# 1 or 0
 ztcl::tensor gpu info                     ;# dict: name, cc, memory, driver, limit, used, peak, reason
-ztcl::tensor gpu configure ?-matmul fp32|fma|tf32|bf16|fp16? ?-memory BYTES?
+ztcl::tensor gpu configure ?-matmul fp32|fma|bf16|fp16? ?-memory BYTES?
 ztcl::tensor gpu sync
 ztcl::tensor gpu stats                    ;# dict: buffers, bytes, peak, launches, copies
 ztcl::tensor to cpu|gpu|auto TENSOR       ;# a copy on the device, or TENSOR when it is there
 ztcl::tensor device ?TENSOR?              ;# the device of TENSOR, or the device of auto
-ztcl::tensor matmul A B ?-precision P?    ;# also linear and tmatmul
-ztcl::tensor causal Q K V SCALE           ;# causal attention of a sequence, on each device
+ztcl::tensor causal Q K V SCALE           ;# step 3: causal attention of a sequence, on each device
 ```
 
-`to`, `device`, and `causal` are in each build, so a script runs on each device with the same code. `causal` has a CPU kernel and a GPU kernel, and a rule of the tape. `-matmul` of `configure` gives the precision of each `matmul`, `linear`, and `tmatmul` of the interpreter on the GPU. `-precision` of one call overrides it. The default is `fp32`, which has the bits of the CPU. `-memory` can only lower the limit of the embedder.
+`to`, `device`, and `causal` are in each build, so a script runs on each device with the same code. `causal` has a CPU kernel and a GPU kernel, and a rule of the tape. `-matmul` of `configure` gives the precision of each `matmul`, `linear`, and `tmatmul` of f32 tensors of the interpreter on the GPU. The default is `fp32`, which has the bits of the CPU. A tf32 precision (`m16n8k8`) can come later. `-memory` can only lower the limit of the embedder.
 
 The tape ops for a transformer that the tape does not have yet: `gelu` exists, and `layernorm`, `softmax`, `xent`, and `gather` exist. Step 3 adds `causal` and a fused `xent` over a vocabulary, with a GPU rule for each.
 
@@ -143,7 +142,7 @@ Each step is one pull request on main.
 3. The kernels of the tape: the backward of each op of `grad.tcl` that a transformer uses, `causal` on each device, the fused `xent`, `adam` and `clip`. The agreement tests.
 4. A decoder-only transformer trainer in Tcl in Flight Manual, with the owners of its two models: a BPE tokenizer on the corpus, causal LM pretraining, warmup and a cosine schedule of the learning rate, the gradient clip, bf16 matmuls with f32 master weights, the accumulation of gradients, and the loss on a held-out split. Then the heads for the search (embeddings) and for text to UI. The browser gets only small distilled int8 models.
 
-## Open decisions
+## Decisions
 
-- The release runner of Linux is static. A runner with the backend needs libc. The release can have a second runner for Linux on x86-64 with `-Dgpu=true`, or the default runner can link libc. The owner decides.
+- The owner chose `-Dgpu=true` with glibc linked dynamically (2026-12-06). The default runner and the release runner stay static with no GPU code. `-Dgpu=true` builds are for the hosts that train.
 - Windows (`nvcuda.dll`) comes after the steps on Linux.
