@@ -85,6 +85,9 @@ pub const State = struct {
     stream: device.AudioStream = undefined,
     info: device.AudioInfo = .{ .rate = 0, .buffer = 0, .latency_ms = 0 },
     live: bool = false,
+    /// The lead of the last event `route` of the host, in ms; null
+    /// until one comes. It wins over the latency of `info`.
+    route_lead: ?u32 = null,
     /// True while an interruption or a lost output holds the output.
     paused: bool = false,
     interruption: Policy = .pause,
@@ -137,7 +140,10 @@ fn event(it: *Interp, p: *anyopaque, ev: device.AudioEvent) Error![]const u8 {
         .interruption_ended => |x| if (x.may_resume and s.interruption == .@"resume") {
             _ = resumeDevice(it, s);
         },
-        .route => |r| if (r.reason == .old) pauseDevice(it, s),
+        .route => |r| {
+            if (r.lead_ms > 0) s.route_lead = r.lead_ms;
+            if (r.reason == .old) pauseDevice(it, s);
+        },
         .remote => {},
     }
     return s.command;
@@ -247,13 +253,22 @@ fn engineOption(it: *Interp, s: *State, name: []const u8) Error!Value {
     if (eql(u8, name, "-device")) return .{ .str = if (s.device == .default and s.name.len > 0) s.name else @tagName(s.device) };
     if (eql(u8, name, "-rate")) return .{ .int = s.rate };
     if (eql(u8, name, "-latency")) return num(it, if (s.device == .offline) 0 else if (s.live) @floatFromInt(s.info.latency_ms) else s.latency);
+    if (eql(u8, name, "-lead")) return num(it, @floatFromInt(leadMs(s)));
     if (eql(u8, name, "-command")) return .{ .str = s.command };
     if (eql(u8, name, "-interruption")) return .{ .str = @tagName(s.interruption) };
     if (eql(u8, name, "-nowplaying")) return .{ .str = s.nowplaying };
-    return it.fail("bad option \"{s}\": must be -command, -device, -interruption, -latency, -nowplaying, or -rate", .{name});
+    return it.fail("bad option \"{s}\": must be -command, -device, -interruption, -latency, -lead, -nowplaying, or -rate", .{name});
 }
 
-const engine_options = [_][]const u8{ "-command", "-device", "-interruption", "-latency", "-nowplaying", "-rate" };
+/// The render lead in ms: the time from a frame in `render` to the ear.
+/// The device offline has none. A live output gives the lead of the last
+/// event `route`, else the latency that the host gave at the open.
+fn leadMs(s: *const State) u32 {
+    if (s.device == .offline or !s.live) return 0;
+    return s.route_lead orelse s.info.latency_ms;
+}
+
+const engine_options = [_][]const u8{ "-command", "-device", "-interruption", "-latency", "-lead", "-nowplaying", "-rate" };
 
 /// The dict of `-nowplaying`: the keys `title`, `artist`, `album`, and
 /// `duration` in seconds. The strings stay in the dict of the script.
@@ -314,6 +329,8 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
         } else if (std.mem.eql(u8, name, "-nowplaying")) {
             np = try nowPlaying(it, v);
             np_text = try it.str(v);
+        } else if (std.mem.eql(u8, name, "-lead")) {
+            return it.fail("option \"-lead\" is read-only", .{});
         } else _ = try engineOption(it, s, name);
     }
     if (rate != s.rate and s.sounds.count() > 0) return it.failCode("ZTCL AUDIO BUSY", "can't change -rate with sounds loaded: unload them first", .{});
@@ -341,6 +358,7 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
             const lat: u32 = @intFromFloat(@round(latency));
             const named = if (h.audio_name) |f| f(h.ctx, if (dev_name.len == 0) null else dev_name) else true;
             const got = if (named) open_fn.?(h.ctx, &s.stream, rate, lat) else null;
+            s.route_lead = null;
             s.info = got orelse {
                 gpa(it).destroy(s.engine.?);
                 s.engine = null;
@@ -1005,14 +1023,18 @@ fn patternPosition(it: *Interp, s: *State, text: []const u8) Error!Value {
 
 // ---- The clock, render, and info ----
 
-fn position(it: *Interp, s: *State) Error!Value {
+/// The position of the clock. With `heard`, the frame that the ear hears
+/// now: the frame of the clock less the render lead, at least 0.
+fn position(it: *Interp, s: *State, heard: bool) Error!Value {
     const e = try running(it, s);
+    const lead: u64 = if (heard) @as(u64, leadMs(s)) * e.rate / 1000 else 0;
+    const frame: u64 = e.frame -| lead;
     const r: f64 = @floatFromInt(e.rate);
-    const f: f64 = @floatFromInt(e.frame);
+    const f: f64 = @floatFromInt(frame);
     return value.newList(it.alloc(), &.{
-        .{ .str = "frame" }, .{ .int = @intCast(e.frame) },
+        .{ .str = "frame" }, .{ .int = @intCast(frame) },
         .{ .str = "ms" },    try num(it, f * 1000 / r),
-        .{ .str = "time" },  .{ .int = @intCast(e.frame * 1_000_000_000 / e.rate) },
+        .{ .str = "time" },  .{ .int = @intCast(frame * 1_000_000_000 / e.rate) },
     });
 }
 
@@ -1142,14 +1164,18 @@ pub fn dispatch(it: *Interp, sub: []const u8, args: []const Value, readFile: *co
         return try unload(it, try state(it), try it.str(args[0]));
     }
     if (eql(u8, sub, "position")) {
-        // -heard: the device offline has no lead, so the ear hears the
-        // frame of the clock.
+        // -heard: the frame of the clock less the render lead. The device
+        // offline has no lead, so there the two are the same.
         var rest = args;
-        if (rest.len > 0 and eql(u8, try it.str(rest[0]), "-heard")) rest = rest[1..];
+        var heard = false;
+        if (rest.len > 0 and eql(u8, try it.str(rest[0]), "-heard")) {
+            rest = rest[1..];
+            heard = true;
+        }
         if (rest.len > 1) return it.wrongArgs("ztcl::audio position ?-heard? ?pattern?");
         const s = try state(it);
         if (rest.len == 1) return try patternPosition(it, s, try it.str(rest[0]));
-        return try position(it, s);
+        return try position(it, s, heard);
     }
     if (eql(u8, sub, "pattern")) return try pattern(it, try state(it), args);
     if (eql(u8, sub, "tempo")) return try tempoCmd(it, try state(it), args);
@@ -1192,6 +1218,8 @@ test "audio engine: a voice starts at its exact frame, and render is the same ea
     try testInterp(&it);
     defer it.deinit();
     try expectEval(&it, "ztcl::audio configure -device offline -rate 48000; ztcl::audio cget -device", "offline");
+    try expectEval(&it, "ztcl::audio cget -lead", "0");
+    try expectError(&it, "ztcl::audio configure -lead 5", "option \"-lead\" is read-only", "NONE");
     try expectEval(&it, "set click [ztcl::audio load -wave square -freq 1000 -length 5 -attack 0 -release 0]", "sound1");
     try expectEval(&it, "ztcl::audio cget $click -frames", "240");
     try expectEval(&it, "set v [ztcl::audio play $click -at 1000 -gain 0.5]", "voice2");
@@ -1269,7 +1297,7 @@ test "audio engine: the errors" {
     try expectError(&it, "ztcl::audio load -wave sine", "no audio device: use ztcl::audio configure -device", "ZTCL AUDIO DEVICE");
     try expectError(&it, "ztcl::audio configure -device default", "the audio device is not available on this platform", "ZTCL AUDIO UNAVAILABLE");
     try expectError(&it, "ztcl::audio configure -device loud", "bad device \"loud\": must be default, none, or offline", "NONE");
-    try expectError(&it, "ztcl::audio configure -fast 1", "bad option \"-fast\": must be -command, -device, -interruption, -latency, -nowplaying, or -rate", "NONE");
+    try expectError(&it, "ztcl::audio configure -fast 1", "bad option \"-fast\": must be -command, -device, -interruption, -latency, -lead, -nowplaying, or -rate", "NONE");
     _ = try it.eval("ztcl::audio configure -device offline; set s [ztcl::audio load -wave sine]");
     try expectError(&it, "ztcl::audio play sound9", "sound \"sound9\" doesn't exist", "TCL LOOKUP AUDIO sound9");
     try expectError(&it, "ztcl::audio cget voice7 -gain", "voice \"voice7\" doesn't exist", "TCL LOOKUP AUDIO voice7");
@@ -1843,12 +1871,16 @@ test "audio engine: headphones out pause the output, and the events of a route a
     var f: FakeOutput = .{};
     it.device_host = f.table();
     _ = try it.eval("ztcl::audio configure -device default -interruption resume -command {lappend ::ev}");
+    // Before an event route, the lead is the latency of the open.
+    try expectEval(&it, "ztcl::audio cget -lead", "12");
     f.post(.{ .route = .{ .output = .headphones, .reason = .new, .lead_ms = 9 } });
     _ = try it.eval("update");
     try std.testing.expect(!f.paused);
     f.post(.{ .route = .{ .output = .speaker, .reason = .old, .lead_ms = 12 } });
     f.post(.{ .remote = .toggle });
     try expectEval(&it, "update; set ::ev", "{route headphones reason new lead 9} {route speaker reason old lead 12} {remote toggle}");
+    // The lead follows the last event route.
+    try expectEval(&it, "ztcl::audio cget -lead", "12");
     try std.testing.expect(f.paused);
     // The voices wait while no thread renders.
     try std.testing.expect(f.pull(480) < 0);
