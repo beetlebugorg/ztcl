@@ -362,7 +362,7 @@ command ztcl::tensor {
     subcommand matmul {
         synopsis {ztcl::tensor matmul A B}
         summary {Gives the matrix product of two matrices.}
-        description {Gives the product of A (n by m) and B (m by k), of one dtype. Each output element adds its m products in rising order, with a multiply and then an add, so the bits are the same in each build. The cost is n * m * k operations.}
+        description {Gives the product of A (n by m) and B (m by k), of one dtype. Each output element adds its m products in rising order, with a multiply and then an add, so the bits are the same in each build. The cost is n * m * k operations. An operand can be a batch of matrices (rank 3): two batches need one batch size, and a matrix goes with each matrix of the batch. The result is a batch.}
         returns {A tensor of n by k.}
         example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor matmul $a [ztcl::tensor transpose $a]} {tensor f32 {2 2} {14.0 32.0 32.0 77.0}}
         error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor matmul $a $a} {tensor matmul: the shapes {2 3} and {2 3} do not match} {ZTCL TENSOR}
@@ -375,6 +375,8 @@ command ztcl::tensor {
             Gives X (n by m) times the transpose of W (k by m), of one dtype. W has one row for each output, the layout of the weight matrices of most model files, so the product needs no transposed copy of W. Each output element adds its m products in rising order, with a multiply and then an add, so the result has the bits of `matmul X [transpose W]` in each build.
 
             The command splits the output columns between at most the count of threads that the embedder sets (`--tensor-threads` of the `ztcl` program). Each element is computed on one thread in the same order, so the bits and the compute units do not depend on the count of threads. The cost is n * m * k operations, as for `matmul`.
+
+            X or W can be a batch of matrices (rank 3): two batches need one batch size, and a matrix goes with each matrix of the batch. The result is a batch.
         }
         returns {A tensor of n by k.}
         example {ztcl::tensor linear [ztcl::tensor of {{1 1}}] [ztcl::tensor of {{1 2} {3 4} {5 6}}]} {tensor f32 {1 3} {3.0 7.0 11.0}}
@@ -480,16 +482,16 @@ command ztcl::tensor {
     subcommand softmax {
         synopsis {ztcl::tensor softmax TENSOR}
         summary {Gives the softmax of each row of a matrix.}
-        description {Gives exp(x - max) divided by the sum of the row, for each row of a float matrix.}
+        description {Gives exp(x - max) divided by the sum of the row, for each row of the last axis of a float tensor of rank 2 or more.}
         returns {A tensor.}
         example {ztcl::tensor softmax [ztcl::tensor of {{1 2 3}} -dtype f64]} {tensor f64 {1 3} {0.09003057317038046 0.24472847105479764 0.6652409557748218}}
-        error {ztcl::tensor softmax [ztcl::tensor ones 3]} {tensor softmax: the command needs rank 2} {ZTCL TENSOR}
+        error {ztcl::tensor softmax [ztcl::tensor ones 3]} {tensor softmax: the command needs rank 2 or more} {ZTCL TENSOR}
     }
 
     subcommand logsoftmax {
         synopsis {ztcl::tensor logsoftmax TENSOR}
         summary {Gives the log of the softmax of each row of a matrix.}
-        description {Gives x - max - log(sum(exp(x - max))) for each row of a float matrix. The shift by the maximum keeps it finite for large values.}
+        description {Gives x - max - log(sum(exp(x - max))) for each row of the last axis of a float tensor of rank 2 or more. The shift by the maximum keeps it finite for large values.}
         returns {A tensor.}
         example {ztcl::tensor logsoftmax [ztcl::tensor of {{1 2}} -dtype f64]} {tensor f64 {1 2} {-1.3132616875182228 -0.31326168751822286}}
         error {ztcl::tensor logsoftmax [ztcl::tensor ones {2 2} i32]} {tensor logsoftmax: the operation needs a float dtype} {ZTCL TENSOR}
@@ -903,7 +905,7 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
     subcommand tmatmul {
         synopsis {ztcl::tensor tmatmul A B}
         summary {Multiplies the transpose of a matrix by a matrix, with no transposed copy.}
-        description {Gives the transpose of A (n by m) times B (n by k), an m by k matrix, with the bits of `matmul [transpose A] B`. It is the gradient of the weight of `matmul` and of `linear`. With `--tensor-threads`, the output rows go to several threads, and the bits and the compute units do not depend on the count of threads.}
+        description {Gives the transpose of A (n by m) times B (n by k), an m by k matrix, with the bits of `matmul [transpose A] B`. It is the gradient of the weight of `matmul` and of `linear`. With `--tensor-threads`, the output rows go to several threads, and the bits and the compute units do not depend on the count of threads. An operand can be a batch of matrices (rank 3): two batches need one batch size, and a matrix goes with each matrix of the batch. The result is a batch.}
         returns {A tensor.}
         cost {One multiply-add for each product, as `matmul`.}
         example {ztcl::tensor tmatmul [ztcl::tensor of {{1 2} {3 4}}] [ztcl::tensor of {{1 0} {0 1}}]} {tensor f32 {2 2} {1.0 3.0 2.0 4.0}}

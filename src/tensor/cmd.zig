@@ -1238,6 +1238,7 @@ fn cmdExpand(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 fn cmdMatmul(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 2, "matmul a b");
+    if (try anyRank3(it, argv)) return batched(it, .nn, argv, "matmul", cmdMatmul);
     if (onDev(argv[1]) or onDev(argv[2])) return devGemm(it, .nn, argv[1], argv[2], "matmul");
     const a = try tensorOf(it, argv[1]);
     const b = try tensorOf(it, argv[2]);
@@ -1297,6 +1298,7 @@ const RowJob = struct {
 /// gradient of the weight of `matmul` and `linear`.
 fn cmdTmatmul(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 2, "tmatmul a b");
+    if (try anyRank3(it, argv)) return batched(it, .tn, argv, "tmatmul", cmdTmatmul);
     if (onDev(argv[1]) or onDev(argv[2])) return devGemm(it, .tn, argv[1], argv[2], "tmatmul");
     const a = try tensorOf(it, argv[1]);
     const b = try tensorOf(it, argv[2]);
@@ -1356,6 +1358,7 @@ fn partsOf(it: *Interp, madds: usize) usize {
 /// model files, so the product needs no transposed copy.
 fn cmdLinear(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 2, "linear x w");
+    if (try anyRank3(it, argv)) return batched(it, .nt, argv, "linear", cmdLinear);
     if (onDev(argv[1]) or onDev(argv[2])) return devGemm(it, .nt, argv[1], argv[2], "linear");
     const x = try tensorOf(it, argv[1]);
     const w = try tensorOf(it, argv[2]);
@@ -1704,14 +1707,15 @@ fn Soft(comptime plain: bool, comptime who: []const u8) interp.NativeFn {
             try arity(it, argv, 1, who ++ " tensor");
             if (onDev(argv[1])) return devSoft(it, plain, argv[1].tensor, who);
             const t = try tensorOf(it, argv[1]);
-            if (t.rank != 2) return fail(it, "tensor softmax: the command needs rank 2", .{});
+            if (t.rank < 2) return fail(it, "tensor " ++ who ++ ": the command needs rank 2 or more", .{});
             if (t.dtype == .i32) return fail(it, "tensor " ++ who ++ ": the operation needs a float dtype", .{});
-            if (t.shape[1] == 0) return fail(it, "tensor " ++ who ++ ": the rows are empty", .{});
+            const cols = t.shape[t.rank - 1];
+            if (cols == 0) return fail(it, "tensor " ++ who ++ ": the rows are empty", .{});
             const o = try newT(it, t.dtype, t.dims());
             try charge(it, t.count *| 2, W.math);
             switch (t.dtype) {
-                .f32 => k.logsoftmax(f32, P(f32, t), P(f32, o), t.shape[0], t.shape[1], plain),
-                .f64 => k.logsoftmax(f64, P(f64, t), P(f64, o), t.shape[0], t.shape[1], plain),
+                .f32 => k.logsoftmax(f32, P(f32, t), P(f32, o), t.count / cols, cols, plain),
+                .f64 => k.logsoftmax(f64, P(f64, t), P(f64, o), t.count / cols, cols, plain),
                 .i32 => unreachable,
             }
             o.plainNans();
@@ -1796,6 +1800,7 @@ fn cmdUngather(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// of ROWS, in the order of INDEX, so the last of two equal indices wins.
 fn cmdScatter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 3, "scatter tensor index rows");
+    if (onDev(argv[1]) or onDev(argv[3])) return devScatter(it, argv);
     const t = try tensorOf(it, argv[1]);
     const idx = try indices(it, argv[2], "scatter");
     const rs = try tensorOf(it, argv[3]);
@@ -1821,6 +1826,7 @@ fn cmdScatter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// over the rows of X is `matmul [window X W] K`.
 fn cmdWindow(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 2, "window x w");
+    if (onDev(argv[1])) return devWindow(it, argv[1].tensor, argv[2]);
     const x = try tensorOf(it, argv[1]);
     const w = try it.int(argv[2]);
     if (x.rank != 2) return fail(it, "tensor window: the tensor needs rank 2", .{});
@@ -1839,6 +1845,7 @@ fn cmdWindow(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// cols, and the result n by cols.
 fn cmdUnwindow(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 2, "unwindow g w");
+    if (onDev(argv[1])) return devUnwindow(it, argv[1].tensor, argv[2]);
     const g = try tensorOf(it, argv[1]);
     const w = try it.int(argv[2]);
     if (g.rank != 2) return fail(it, "tensor unwindow: the tensor needs rank 2", .{});
@@ -2683,9 +2690,9 @@ fn devUngather(it: *Interp, g: *Tensor, argv: []const Value) Error!Value {
 
 fn devSoft(it: *Interp, comptime plain: bool, t: *Tensor, comptime who: []const u8) Error!Value {
     if (comptime !gpu.enabled) unreachable;
-    if (t.rank != 2) return fail(it, "tensor softmax: the command needs rank 2", .{});
+    if (t.rank < 2) return fail(it, "tensor " ++ who ++ ": the command needs rank 2 or more", .{});
     if (t.dtype == .i32) return fail(it, "tensor " ++ who ++ ": the operation needs a float dtype", .{});
-    if (t.shape[1] == 0) return fail(it, "tensor " ++ who ++ ": the rows are empty", .{});
+    if (t.shape[t.rank - 1] == 0) return fail(it, "tensor " ++ who ++ ": the rows are empty", .{});
     try devCount(it, t.count);
     const o = try gpu.newDev(it, t.dtype, t.dims());
     try charge(it, t.count *| 2, W.math);
@@ -2693,9 +2700,9 @@ fn devSoft(it: *Interp, comptime plain: bool, t: *Tensor, comptime who: []const 
     var nb: [48]u8 = undefined;
     var pa = gpu.ptrOf(t);
     var po = gpu.ptrOf(o);
-    var cols: u32 = t.shape[1];
+    var cols: u32 = t.shape[t.rank - 1];
     var params = [_]?*anyopaque{ &pa, &po, &cols };
-    try gpu.run(it, kname(&nb, "{s}_{s}", .{ if (plain) "softmax" else "logsoftmax", @tagName(t.dtype) }), t.shape[0], 256, &params);
+    try gpu.run(it, kname(&nb, "{s}_{s}", .{ if (plain) "softmax" else "logsoftmax", @tagName(t.dtype) }), @intCast(t.count / cols), 256, &params);
     return ret(o);
 }
 
@@ -2865,5 +2872,192 @@ fn cmdGelugrad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         .i32 => unreachable,
     }
     o.plainNans();
+    return ret(o);
+}
+
+// ---- Batches of matrices, and the windows on the GPU ----
+
+/// True when an operand of matmul, linear, or tmatmul has rank 3.
+fn anyRank3(it: *Interp, argv: []const Value) Error!bool {
+    return (try anyOf(it, argv[1])).rank == 3 or (try anyOf(it, argv[2])).rank == 3;
+}
+
+/// A tensor with the shape `dims` and the elements of `t`, on its device.
+fn reshapeAny(it: *Interp, t: *const Tensor, dims: []const u32) Error!*Tensor {
+    if (comptime gpu.enabled) {
+        if (t.dev != null) return gpu.view(it, t, dims);
+    }
+    return view(it, t, dims);
+}
+
+/// A copy of matrix i of the batch `t` (rank 3), on its device.
+fn batchAt(it: *Interp, t: *const Tensor, i: usize) Error!*Tensor {
+    const dims = [2]u32{ t.shape[1], t.shape[2] };
+    const n = @as(usize, dims[0]) * dims[1];
+    const nb = n * t.dtype.size();
+    try charge(it, n, W.copy);
+    if (comptime gpu.enabled) {
+        if (t.dev != null) {
+            const o = try gpu.newDev(it, t.dtype, &dims);
+            try gpu.copy(it, gpu.ptrOf(o), gpu.ptrOf(t) + i * nb, nb);
+            return o;
+        }
+    }
+    const o = try newT(it, t.dtype, &dims);
+    @memcpy(o.data[0..nb], t.data[i * nb ..][0..nb]);
+    return o;
+}
+
+/// matmul, linear, and tmatmul with an operand of rank 3: a batch of
+/// matrices along axis 0. Two batches need one batch size, and a matrix
+/// goes with each matrix of the other batch. A batch times a matrix in
+/// matmul and linear is one call on the rows of the batch, so it has the
+/// bits of the call on each matrix. Else the command runs on each pair
+/// of matrices, with the checks and the charge of each call.
+fn batched(it: *Interp, comptime l: ptx.Layout, argv: []const Value, comptime who: []const u8, f: interp.NativeFn) Error!Value {
+    const a = try anyOf(it, argv[1]);
+    const b = try anyOf(it, argv[2]);
+    if (a.rank < 2 or b.rank < 2 or a.rank > 3 or b.rank > 3 or (a.rank == 3 and b.rank == 3 and a.shape[0] != b.shape[0])) {
+        return fail(it, "tensor " ++ who ++ ": the shapes {{{s}}} and {{{s}}} do not match", .{ try dimsText(it, a.dims()), try dimsText(it, b.dims()) });
+    }
+    if (l != .tn and a.rank == 3 and b.rank == 2) {
+        const rows = std.math.mul(u32, a.shape[0], a.shape[1]) catch return fail(it, "tensor " ++ who ++ ": the batch is too large", .{});
+        const a2 = try reshapeAny(it, a, &.{ rows, a.shape[2] });
+        const r = (try f(it, &.{ argv[0], ret(a2), argv[2] }, null)).tensor;
+        return ret(try reshapeAny(it, r, &.{ a.shape[0], a.shape[1], r.shape[1] }));
+    }
+    const nb: u32 = if (a.rank == 3) a.shape[0] else b.shape[0];
+    const ar = a.shape[a.rank - 2];
+    const ac = a.shape[a.rank - 1];
+    const br = b.shape[b.rank - 2];
+    const bc = b.shape[b.rank - 1];
+    const ok = switch (l) {
+        .nn => ac == br,
+        .nt => ac == bc,
+        .tn => ar == br,
+    };
+    if (!ok) return fail(it, "tensor " ++ who ++ ": the shapes {{{s}}} and {{{s}}} do not match", .{ try dimsText(it, a.dims()), try dimsText(it, b.dims()) });
+    const dims = [3]u32{ nb, if (l == .tn) ac else ar, if (l == .nt) br else bc };
+    const total = tv.countOf(&dims) orelse return fail(it, "tensor: the shape {{{s}}} is too large", .{try dimsText(it, &dims)});
+    const dev = a.dev != null or b.dev != null;
+    if (dev) try devCount(it, total);
+    const o = if (comptime gpu.enabled) (if (dev) try gpu.newDev(it, a.dtype, &dims) else try newT(it, a.dtype, &dims)) else try newT(it, a.dtype, &dims);
+    const per = @as(usize, dims[1]) * dims[2] * a.dtype.size();
+    for (0..nb) |i| {
+        const sa = if (a.rank == 3) try batchAt(it, a, i) else a;
+        const sb = if (b.rank == 3) try batchAt(it, b, i) else b;
+        const r = (try f(it, &.{ argv[0], ret(sa), ret(sb) }, null)).tensor;
+        if (comptime gpu.enabled) {
+            if (dev) {
+                try gpu.copy(it, gpu.ptrOf(o) + i * per, gpu.ptrOf(r), per);
+                continue;
+            }
+        }
+        @memcpy(o.data[i * per ..][0..per], r.data[0..per]);
+    }
+    return ret(o);
+}
+
+/// window on the GPU: row r of the result is the rows r..r+W-1 of X, side
+/// by side, so it is a copy with the strides {cols 1}.
+fn devWindow(it: *Interp, x: *Tensor, wv: Value) Error!Value {
+    if (comptime !gpu.enabled) unreachable;
+    const w = try it.int(wv);
+    if (x.rank != 2) return fail(it, "tensor window: the tensor needs rank 2", .{});
+    if (w < 1 or w > x.shape[0]) return fail(it, "tensor window: the width {d} is outside 1..{d}", .{ w, x.shape[0] });
+    const wu: u32 = @intCast(w);
+    const cols = std.math.mul(u32, x.shape[1], wu) catch return fail(it, "tensor window: the result is too large", .{});
+    const dims = [2]u32{ x.shape[0] - wu + 1, cols };
+    const n = tv.countOf(&dims) orelse return fail(it, "tensor window: the result is too large", .{});
+    try devCount(it, n);
+    const o = try gpu.newDev(it, x.dtype, &dims);
+    try charge(it, o.count, W.copy);
+    if (o.count == 0) return ret(o);
+    var rp: ptr_.RedParams = .{};
+    rp.kd[0] = dims[0];
+    rp.ks[0] = x.shape[1];
+    rp.kd[1] = cols;
+    rp.ks[1] = 1;
+    try devRedRun(it, .copy, x, o, &rp, 2, 0, 1);
+    return ret(o);
+}
+
+fn devUnwindow(it: *Interp, g: *Tensor, wv: Value) Error!Value {
+    if (comptime !gpu.enabled) unreachable;
+    const w = try it.int(wv);
+    if (g.rank != 2) return fail(it, "tensor unwindow: the tensor needs rank 2", .{});
+    if (w < 1 or g.shape[1] % @as(u32, @intCast(@min(w, std.math.maxInt(u32)))) != 0) return fail(it, "tensor unwindow: the width {d} does not divide the {d} columns", .{ w, g.shape[1] });
+    const wu: u32 = @intCast(w);
+    const cols: u32 = g.shape[1] / wu;
+    const n = std.math.add(u32, g.shape[0], wu - 1) catch return fail(it, "tensor unwindow: the result is too large", .{});
+    const dims = [2]u32{ n, cols };
+    const total = tv.countOf(&dims) orelse return fail(it, "tensor unwindow: the result is too large", .{});
+    try devCount(it, total);
+    const o = try gpu.newDev(it, g.dtype, &dims);
+    try charge(it, o.count, W.copy);
+    try charge(it, g.count, W.cheap);
+    if (o.count == 0) return ret(o);
+    var nb: [48]u8 = undefined;
+    var pg = gpu.ptrOf(g);
+    var po = gpu.ptrOf(o);
+    var cnt: u32 = @intCast(o.count);
+    var c = cols;
+    var ww = wu;
+    var rows = g.shape[0];
+    var params = [_]?*anyopaque{ &pg, &po, &cnt, &c, &ww, &rows };
+    try gpu.run(it, kname(&nb, "unwindow_{s}", .{@tagName(g.dtype)}), try gpu.gridOf(it, o.count), 256, &params);
+    return ret(o);
+}
+
+/// scatter on the GPU: a copy of T, then the rows. The host keeps the
+/// last row of each index, as the last write wins on the CPU.
+fn devScatter(it: *Interp, argv: []const Value) Error!Value {
+    if (comptime !gpu.enabled) unreachable;
+    const t = try devArg(it, argv[1], "scatter");
+    const idx = try indices(it, argv[2], "scatter");
+    const rs = try devArg(it, argv[3], "scatter");
+    if (t.rank == 0) return fail(it, "tensor scatter: the tensor has rank 0", .{});
+    if (rs.dtype != t.dtype) return fail(it, "tensor scatter: the dtypes {s} and {s} differ", .{ t.dtype.name(), rs.dtype.name() });
+    if (rs.rank != t.rank or rs.shape[0] != idx.len or !std.mem.eql(u32, rs.dims()[1..], t.dims()[1..])) {
+        return fail(it, "tensor scatter: the rows {{{s}}} do not match the tensor {{{s}}} and an index of {d}", .{ try dimsText(it, rs.dims()), try dimsText(it, t.dims()), idx.len });
+    }
+    const n = t.shape[0];
+    for (idx) |r| {
+        if (r < 0 or r >= n) return fail(it, "tensor scatter: row {d} is outside 0..{d}", .{ r, @as(i64, n) - 1 });
+    }
+    try devCount(it, t.count);
+    const o = try gpu.newDev(it, t.dtype, t.dims());
+    try charge(it, t.count +| rs.count, W.copy);
+    try gpu.copy(it, gpu.ptrOf(o), gpu.ptrOf(t), t.count * t.dtype.size());
+    if (idx.len == 0 or n == 0) return ret(o);
+    const cols: u32 = @intCast(t.count / n);
+    if (cols == 0) return ret(o);
+    // The last source of each row: a mark for each row, from the end.
+    const seen = try it.alloc().alloc(bool, n);
+    @memset(seen, false);
+    var dst: std.ArrayList(i32) = .empty;
+    var src: std.ArrayList(i32) = .empty;
+    var i = idx.len;
+    while (i > 0) {
+        i -= 1;
+        const r: usize = @intCast(idx[i]);
+        if (seen[r]) continue;
+        seen[r] = true;
+        try dst.append(it.alloc(), idx[i]);
+        try src.append(it.alloc(), @intCast(i));
+    }
+    const dd = try devIdx(it, dst.items);
+    const ds = try devIdx(it, src.items);
+    var nb: [48]u8 = undefined;
+    var pr = gpu.ptrOf(rs);
+    var pd = gpu.ptrOf(dd);
+    var ps = gpu.ptrOf(ds);
+    var po = gpu.ptrOf(o);
+    const work = dst.items.len * cols;
+    try devCount(it, work);
+    var cnt: u32 = @intCast(work);
+    var c = cols;
+    var params = [_]?*anyopaque{ &pr, &pd, &ps, &po, &cnt, &c };
+    try gpu.run(it, kname(&nb, "scatter_{s}", .{@tagName(t.dtype)}), try gpu.gridOf(it, work), 256, &params);
     return ret(o);
 }
