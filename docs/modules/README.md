@@ -11,6 +11,7 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [`ztcl::text`](text.md) | Cuts text into grapheme clusters, words, and sentences (Unicode 18), and gives its display width. | none | each target, and WebAssembly |
 | [`ztcl::markdown`](markdown.md) | Reads Markdown (CommonMark 0.31.2 and GFM) and gives its HTML, its events with their ranges in the source, or its tree. | none | each target, and WebAssembly |
 | [`ztcl::tensor`](tensor.md) | Typed tensors of f32, f64, or i32 with broadcast arithmetic, matmul, reductions, and softmax, bit-exact in each build. | none (`read` needs `channels`) | each target, WebAssembly too |
+| [`ztcl::train`](train.md) | Trains a decoder-only transformer (GPT style) with a byte-level BPE tokenizer, AdamW, a warmup and a cosine schedule, checkpoints, distillation, and int8 export, on the CPU or the GPU. | none (the GPU needs `gpu`) | each target, WebAssembly too |
 | [`ztcl::pdf`](pdf.md) | Writes PDF files: pages, text in embedded TrueType fonts, images, links, and the outline. | none | each native target |
 | [`ztcl::typeset`](typeset.md) | Breaks paragraphs into lines with the algorithm of Knuth and Plass, hyphenates words, and lays out Markdown into PDF pages. | none | each native target |
 | [`ztcl::probe`](probe.md) | Records the values of a running script at a proc, a line, a command, a variable, or an error, with no change to the script. | none | each target, and the WebAssembly shell (`ztcl-shell.wasm`) |

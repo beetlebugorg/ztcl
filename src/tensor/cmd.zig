@@ -192,6 +192,12 @@ const modules_list = [_]mods.Module{.{
     \\}
     \\
     ++ @embedFile("grad.tcl"),
+}, .{
+    // ztcl::train is Tcl code on the commands of ztcl::tensor: the
+    // transformer, the tokenizer, and the trainer (`train.tcl`).
+    .name = "ztcl::train",
+    .version = "0.1",
+    .script = @embedFile("train.tcl"),
 }};
 
 pub const modules: []const mods.Module = &modules_list;
