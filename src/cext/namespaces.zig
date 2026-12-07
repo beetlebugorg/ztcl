@@ -16,6 +16,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const abi = @import("abi.zig");
 const obj = @import("obj.zig");
 const host = @import("host.zig");
 const regexp = @import("regexp.zig");
@@ -229,7 +230,7 @@ pub fn Tcl_AppendExportList(ip: *Interp, ns: ?*Namespace, out: *Obj) callconv(.c
     word(&list, "export");
     const r = run(ip, ns, &list, true) orelse return ERROR;
     defer obj.decr(r);
-    var n: c_int = 0;
+    var n: abi.Size = 0;
     var items: [*]*Obj = undefined;
     if (obj.Tcl_ListObjGetElements(ip, r, &n, &items) != OK) return ERROR;
     for (items[0..@intCast(n)]) |e| {

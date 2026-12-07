@@ -6,9 +6,10 @@
 //!
 //! The text of Tcl is modified UTF-8: U+0000 is C0 80, and a byte that
 //! does not start a whole sequence is one character with the value of
-//! the byte. A `Tcl_UniChar` has 16 bits (`TCL_UTF_MAX` 3), so a
-//! character above U+FFFF is a pair of surrogates in a `Tcl_UniChar`
-//! array. `format` of ztcl (`render` of `src/format.zig`) makes the text
+//! the byte. In Tcl 8.6 a `Tcl_UniChar` has 16 bits (`TCL_UTF_MAX` 3),
+//! so a character above U+FFFF is a pair of surrogates in a
+//! `Tcl_UniChar` array. In Tcl 9 a `Tcl_UniChar` is an `int` with the
+//! whole code point (`abi.zig`). `format` of ztcl (`render` of `src/format.zig`) makes the text
 //! of Tcl_Format, with the objects of the package as its arguments.
 //! Tcl_ObjPrintf reads its C arguments by the conversions of the format
 //! string, makes an object of each one, and gives them to the same
@@ -18,6 +19,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const abi = @import("abi.zig");
 const obj = @import("obj.zig");
 const value = @import("../value.zig");
 const format = @import("../format.zig");
@@ -34,13 +36,20 @@ const ERROR = obj.ERROR;
 const gpa = std.heap.c_allocator;
 const panicText = obj.panicText;
 
-/// `Tcl_UniChar`.
-pub const UniChar = u16;
+/// `Tcl_UniChar`: 16 bits in Tcl 8.6, an `int` in Tcl 9.
+pub const UniChar = if (wide) c_int else u16;
+/// True when a `Tcl_UniChar` holds each code point, with no surrogates.
+const wide = abi.version != .@"8.6";
+
+/// The code point of a `Tcl_UniChar`: U+FFFD for a value out of range.
+fn uniCp(c: UniChar) u21 {
+    return if (c < 0 or c > 0x10FFFF) 0xFFFD else @intCast(c);
+}
 
 /// The slots of this file for the table builder of `table.zig`.
 pub const slots = @This();
 
-fn span(p: [*]const u8, length: c_int) []const u8 {
+fn span(p: [*]const u8, length: abi.Size) []const u8 {
     return if (length < 0) std.mem.span(@as([*:0]const u8, @ptrCast(p))) else p[0..@intCast(length)];
 }
 
@@ -111,7 +120,7 @@ fn toUni(out: *std.ArrayList(UniChar), s: []const u8) void {
     while (i < s.len) {
         const d = decode(s[i..]);
         i += d.len;
-        if (d.cp > 0xFFFF) {
+        if (d.cp > 0xFFFF and !wide) {
             const v = d.cp - 0x10000;
             out.appendSlice(gpa, &.{ @intCast(0xD800 + (v >> 10)), @intCast(0xDC00 + (v & 0x3FF)) }) catch panicText("out of memory");
         } else out.append(gpa, @intCast(d.cp)) catch panicText("out of memory");
@@ -122,9 +131,9 @@ fn toUni(out: *std.ArrayList(UniChar), s: []const u8) void {
 fn fromUni(out: *std.ArrayList(u8), u: []const UniChar) void {
     var i: usize = 0;
     while (i < u.len) : (i += 1) {
-        var cp: u21 = u[i];
-        if (cp >= 0xD800 and cp < 0xDC00 and i + 1 < u.len and u[i + 1] >= 0xDC00 and u[i + 1] < 0xE000) {
-            cp = 0x10000 + ((cp - 0xD800) << 10) + (u[i + 1] - 0xDC00);
+        var cp: u21 = uniCp(u[i]);
+        if (!wide and cp >= 0xD800 and cp < 0xDC00 and i + 1 < u.len and u[i + 1] >= 0xDC00 and u[i + 1] < 0xE000) {
+            cp = 0x10000 + ((cp - 0xD800) << 10) + @as(u21, @intCast(u[i + 1] - 0xDC00));
             i += 1;
         }
         var b: [4]u8 = undefined;
@@ -132,22 +141,22 @@ fn fromUni(out: *std.ArrayList(u8), u: []const UniChar) void {
     }
 }
 
-fn uniSpan(u: [*]const UniChar, length: c_int) []const UniChar {
+fn uniSpan(u: [*]const UniChar, length: abi.Size) []const UniChar {
     if (length >= 0) return u[0..@intCast(length)];
     var n: usize = 0;
     while (u[n] != 0) n += 1;
     return u[0..n];
 }
 
-pub fn Tcl_NumUtfChars(src: [*]const u8, length: c_int) callconv(.c) c_int {
+pub fn Tcl_NumUtfChars(src: [*]const u8, length: abi.Size) callconv(.c) abi.Size {
     return @intCast(obj.charCount(span(src, length)));
 }
 
-pub fn Tcl_UtfToUniChar(src: [*]const u8, ch: *UniChar) callconv(.c) c_int {
+pub fn Tcl_UtfToUniChar(src: [*]const u8, ch: *UniChar) callconv(.c) abi.Size {
     const d = decodeAt(src);
-    if (d.cp > 0xFFFF) {
-        // A character above U+FFFF has no one `Tcl_UniChar`: the first
-        // byte stands for itself.
+    if (d.cp > 0xFFFF and !wide) {
+        // A character above U+FFFF has no one `Tcl_UniChar` of 16 bits:
+        // the first byte stands for itself.
         ch.* = src[0];
         return 1;
     }
@@ -155,7 +164,7 @@ pub fn Tcl_UtfToUniChar(src: [*]const u8, ch: *UniChar) callconv(.c) c_int {
     return @intCast(d.len);
 }
 
-pub fn Tcl_UniCharToUtf(ch: c_int, buf: [*]u8) callconv(.c) c_int {
+pub fn Tcl_UniCharToUtf(ch: c_int, buf: [*]u8) callconv(.c) abi.Size {
     const cp: u21 = if (ch < 0 or ch > 0x10FFFF) 0xFFFD else @intCast(ch);
     var b: [4]u8 = undefined;
     const n = encode(cp, &b);
@@ -163,7 +172,7 @@ pub fn Tcl_UniCharToUtf(ch: c_int, buf: [*]u8) callconv(.c) c_int {
     return @intCast(n);
 }
 
-pub fn Tcl_UniCharToUtfDString(u: [*]const UniChar, length: c_int, ds: *DString) callconv(.c) [*:0]u8 {
+pub fn Tcl_UniCharToUtfDString(u: [*]const UniChar, length: abi.Size, ds: *DString) callconv(.c) [*:0]u8 {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     fromUni(&out, uniSpan(u, length));
@@ -171,7 +180,7 @@ pub fn Tcl_UniCharToUtfDString(u: [*]const UniChar, length: c_int, ds: *DString)
     return @ptrCast(ds.string);
 }
 
-pub fn Tcl_UtfToUniCharDString(src: [*]const u8, length: c_int, ds: *DString) callconv(.c) [*:0]UniChar {
+pub fn Tcl_UtfToUniCharDString(src: [*]const u8, length: abi.Size, ds: *DString) callconv(.c) [*:0]UniChar {
     var u: std.ArrayList(UniChar) = .empty;
     defer u.deinit(gpa);
     toUni(&u, span(src, length));
@@ -187,7 +196,7 @@ pub fn Tcl_UtfToUniCharDString(src: [*]const u8, length: c_int, ds: *DString) ca
     return @ptrCast(@alignCast(ds.string + at));
 }
 
-pub fn Tcl_UniCharLen(u: [*]const UniChar) callconv(.c) c_int {
+pub fn Tcl_UniCharLen(u: [*]const UniChar) callconv(.c) abi.Size {
     return @intCast(uniSpan(u, -1).len);
 }
 
@@ -199,32 +208,32 @@ pub fn Tcl_UniCharNcmp(a: [*]const UniChar, b: [*]const UniChar, n: c_ulong) cal
 pub fn Tcl_UniCharNcasecmp(a: [*]const UniChar, b: [*]const UniChar, n: c_ulong) callconv(.c) c_int {
     for (0..n) |i| {
         if (a[i] == b[i]) continue;
-        const x: c_int = ucd.toLower(a[i]);
-        const y: c_int = ucd.toLower(b[i]);
+        const x: c_int = ucd.toLower(uniCp(a[i]));
+        const y: c_int = ucd.toLower(uniCp(b[i]));
         if (x != y) return x - y;
     }
     return 0;
 }
 
 /// The address of character `index` of the text at `src`.
-fn atIndex(src: [*]const u8, index: c_int) [*]const u8 {
+fn atIndex(src: [*]const u8, index: abi.Size) [*]const u8 {
     var p = src;
     var k: c_int = 0;
     while (k < index) : (k += 1) p += decodeAt(p).len;
     return p;
 }
 
-pub fn Tcl_UtfAtIndex(src: [*]const u8, index: c_int) callconv(.c) [*]const u8 {
+pub fn Tcl_UtfAtIndex(src: [*]const u8, index: abi.Size) callconv(.c) [*]const u8 {
     return atIndex(src, index);
 }
 
-pub fn Tcl_UniCharAtIndex(src: [*]const u8, index: c_int) callconv(.c) UniChar {
+pub fn Tcl_UniCharAtIndex(src: [*]const u8, index: abi.Size) callconv(.c) UniChar {
     var ch: UniChar = 0;
     _ = Tcl_UtfToUniChar(atIndex(src, index), &ch);
     return ch;
 }
 
-pub fn Tcl_UtfCharComplete(src: [*]const u8, length: c_int) callconv(.c) c_int {
+pub fn Tcl_UtfCharComplete(src: [*]const u8, length: abi.Size) callconv(.c) c_int {
     if (length <= 0) return 0;
     const c = src[0];
     const need: c_int = if (c < 0xC0) 1 else if (c < 0xE0) 2 else if (c < 0xF0) 3 else if (c < 0xF8) 4 else 1;
@@ -308,15 +317,15 @@ fn lowerAfterTitle(c: u21) u21 {
     return ucd.toLowerAfterTitle(c);
 }
 
-pub fn Tcl_UtfToLower(src: [*]u8) callconv(.c) c_int {
+pub fn Tcl_UtfToLower(src: [*]u8) callconv(.c) abi.Size {
     return mapCase(src, lower, null);
 }
 
-pub fn Tcl_UtfToUpper(src: [*]u8) callconv(.c) c_int {
+pub fn Tcl_UtfToUpper(src: [*]u8) callconv(.c) abi.Size {
     return mapCase(src, upper, null);
 }
 
-pub fn Tcl_UtfToTitle(src: [*]u8) callconv(.c) c_int {
+pub fn Tcl_UtfToTitle(src: [*]u8) callconv(.c) abi.Size {
     return mapCase(src, lowerAfterTitle, title);
 }
 
@@ -354,7 +363,10 @@ pub fn Tcl_UtfNcasecmp(a: [*]const u8, b: [*]const u8, n: c_ulong) callconv(.c) 
 
 // ---- Classes and case maps ----
 
+/// The code point of the `int` of a class or case function: 16 bits in
+/// Tcl 8.6, as its `Tcl_UniChar`, and each code point in Tcl 9.
 fn cpOf(ch: c_int) u21 {
+    if (wide) return if (ch < 0 or ch > 0x10FFFF) 0xFFFD else @intCast(ch);
     return @intCast(ch & 0xFFFF);
 }
 
@@ -421,7 +433,7 @@ pub fn Tcl_UniCharCaseMatch(s: [*]const UniChar, pattern: [*]const UniChar, noca
     return @intFromBool(cmds.globMatch(b.items, a.items, nocase != 0));
 }
 
-pub fn Tcl_UtfBackslash(src: [*]const u8, read: ?*c_int, dst: [*]u8) callconv(.c) c_int {
+pub fn Tcl_UtfBackslash(src: [*]const u8, read: ?*c_int, dst: [*]u8) callconv(.c) abi.Size {
     var n: usize = 0;
     var buf: [4]u8 = undefined;
     const len = parse.parseBackslash(src, cLen(src, 16), &n, &buf);
@@ -435,7 +447,7 @@ pub fn Tcl_Backslash(src: [*]const u8, read: ?*c_int) callconv(.c) u8 {
     const len: usize = @intCast(Tcl_UtfBackslash(src, read, &buf));
     var ch: UniChar = 0;
     _ = Tcl_UtfToUniChar(buf[0..len].ptr, &ch);
-    return @truncate(ch);
+    return @truncate(@as(u32, @intCast(ch)));
 }
 
 /// `TCL_DOUBLE_SPACE` of `tcl.h`.
@@ -510,18 +522,18 @@ fn setUni(o: *Obj, u: []const UniChar) void {
     o.rep = .{ .two = .{ .p1 = r, .p2 = null } };
 }
 
-pub fn Tcl_NewUnicodeObj(u: [*]const UniChar, n: c_int) callconv(.c) *Obj {
+pub fn Tcl_NewUnicodeObj(u: [*]const UniChar, n: abi.Size) callconv(.c) *Obj {
     const o = obj.newObj();
     setUni(o, uniSpan(u, n));
     return o;
 }
 
-pub fn Tcl_SetUnicodeObj(o: *Obj, u: [*]const UniChar, n: c_int) callconv(.c) void {
+pub fn Tcl_SetUnicodeObj(o: *Obj, u: [*]const UniChar, n: abi.Size) callconv(.c) void {
     if (o.refCount > 1) panicText("Tcl_SetUnicodeObj called with shared object");
     setUni(o, uniSpan(u, n));
 }
 
-pub fn Tcl_GetUnicodeFromObj(o: *Obj, len: ?*c_int) callconv(.c) [*:0]UniChar {
+pub fn Tcl_GetUnicodeFromObj(o: *Obj, len: ?*abi.Size) callconv(.c) [*:0]UniChar {
     const u = uniOf(o);
     if (len) |l| l.* = @intCast(u.len);
     return @ptrCast(u.ptr);
@@ -531,13 +543,13 @@ pub fn Tcl_GetUnicode(o: *Obj) callconv(.c) [*:0]UniChar {
     return Tcl_GetUnicodeFromObj(o, null);
 }
 
-pub fn Tcl_GetUniChar(o: *Obj, index: c_int) callconv(.c) UniChar {
+pub fn Tcl_GetUniChar(o: *Obj, index: abi.Size) callconv(.c) UniChar {
     const u = uniOf(o);
     if (index < 0 or index >= u.len) return 0;
     return u[@intCast(index)];
 }
 
-pub fn Tcl_GetRange(o: *Obj, first: c_int, last: c_int) callconv(.c) *Obj {
+pub fn Tcl_GetRange(o: *Obj, first: abi.Size, last: abi.Size) callconv(.c) *Obj {
     const u = uniOf(o);
     const f: usize = @intCast(@max(first, 0));
     const l: isize = @min(@as(isize, last), @as(isize, @intCast(u.len)) - 1);
@@ -547,7 +559,7 @@ pub fn Tcl_GetRange(o: *Obj, first: c_int, last: c_int) callconv(.c) *Obj {
     return r;
 }
 
-pub fn Tcl_AppendUnicodeToObj(o: *Obj, u: [*]const UniChar, n: c_int) callconv(.c) void {
+pub fn Tcl_AppendUnicodeToObj(o: *Obj, u: [*]const UniChar, n: abi.Size) callconv(.c) void {
     if (o.refCount > 1) panicText("Tcl_AppendUnicodeToObj called with shared object");
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
@@ -604,7 +616,7 @@ const ObjArgs = struct {
     }
 };
 
-pub fn Tcl_AppendFormatToObj(ip: ?*Interp, o: *Obj, fmt: [*:0]const u8, objc: c_int, objv: ?[*]const *Obj) callconv(.c) c_int {
+pub fn Tcl_AppendFormatToObj(ip: ?*Interp, o: *Obj, fmt: [*:0]const u8, objc: abi.Size, objv: ?[*]const *Obj) callconv(.c) c_int {
     if (o.refCount > 1) panicText("Tcl_AppendFormatToObj called with shared object");
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
@@ -620,7 +632,7 @@ pub fn Tcl_AppendFormatToObj(ip: ?*Interp, o: *Obj, fmt: [*:0]const u8, objc: c_
     return OK;
 }
 
-pub fn Tcl_Format(ip: ?*Interp, fmt: [*:0]const u8, objc: c_int, objv: ?[*]const *Obj) callconv(.c) ?*Obj {
+pub fn Tcl_Format(ip: ?*Interp, fmt: [*:0]const u8, objc: abi.Size, objv: ?[*]const *Obj) callconv(.c) ?*Obj {
     const o = obj.Tcl_NewObj();
     if (Tcl_AppendFormatToObj(ip, o, fmt, objc, objv) != OK) {
         obj.incr(o);
@@ -770,7 +782,7 @@ comptime {
     }
 }
 
-pub fn Tcl_AppendLimitedToObj(o: *Obj, bytes: ?[*]const u8, length: c_int, limit: c_int, ellipsis: ?[*:0]const u8) callconv(.c) void {
+pub fn Tcl_AppendLimitedToObj(o: *Obj, bytes: ?[*]const u8, length: abi.Size, limit: abi.Size, ellipsis: ?[*:0]const u8) callconv(.c) void {
     if (o.refCount > 1) panicText("Tcl_AppendLimitedToObj called with shared object");
     const s = if (bytes) |b| span(b, length) else "";
     const lim: usize = @intCast(@max(limit, 0));

@@ -15,6 +15,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const abi = @import("abi.zig");
 const builtin = @import("builtin");
 const value = @import("../value.zig");
 const obj = @import("obj.zig");
@@ -420,10 +421,10 @@ pub fn Tcl_NRAddCallback(_: *Interp, proc: NRPostProc, d0: ?*anyopaque, d1: ?*an
     f.callbacks.append(gpa, .{ .proc = proc, .data = .{ d0, d1, d2, d3 } }) catch panicText("out of memory");
 }
 
-pub fn Tcl_NRCallObjProc(ip: *Interp, proc: ObjCmdProc, cd: ?*anyopaque, objc: c_int, objv: [*]const *Obj) callconv(.c) c_int {
+pub fn Tcl_NRCallObjProc(ip: *Interp, proc: ObjCmdProc, cd: ?*anyopaque, objc: abi.Size, objv: [*]const *Obj) callconv(.c) c_int {
     pushFrame();
     defer popFrame();
-    return runNR(ip, proc(cd, ip, objc, objv));
+    return runNR(ip, proc(cd, ip, @intCast(objc), objv));
 }
 
 // The objects of short text arguments are kept in a table by their
@@ -570,7 +571,7 @@ pub fn Tcl_Eval(ip: *Interp, script: [*:0]const u8) callconv(.c) c_int {
     return evalText(ip, std.mem.span(script), 0);
 }
 
-pub fn Tcl_EvalEx(ip: *Interp, script: [*]const u8, len: c_int, flags: c_int) callconv(.c) c_int {
+pub fn Tcl_EvalEx(ip: *Interp, script: [*]const u8, len: abi.Size, flags: c_int) callconv(.c) c_int {
     return evalText(ip, if (len < 0) std.mem.span(@as([*:0]const u8, @ptrCast(script))) else script[0..@intCast(len)], flags);
 }
 
@@ -864,14 +865,14 @@ fn wordsText(out: *std.ArrayList(u8), objv: []const *Obj) void {
     }
 }
 
-pub fn Tcl_EvalObjv(ip: *Interp, objc: c_int, objv: [*]const *Obj, flags: c_int) callconv(.c) c_int {
+pub fn Tcl_EvalObjv(ip: *Interp, objc: abi.Size, objv: [*]const *Obj, flags: c_int) callconv(.c) c_int {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     wordsText(&out, objv[0..@intCast(objc)]);
     return evalText(ip, out.items, flags);
 }
 
-pub fn Tcl_NREvalObjv(ip: *Interp, objc: c_int, objv: [*]const *Obj, flags: c_int) callconv(.c) c_int {
+pub fn Tcl_NREvalObjv(ip: *Interp, objc: abi.Size, objv: [*]const *Obj, flags: c_int) callconv(.c) c_int {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     wordsText(&out, objv[0..@intCast(objc)]);
@@ -1070,7 +1071,7 @@ pub fn Tcl_Canceled(ip: *Interp, flags: c_int) callconv(.c) c_int {
 }
 
 /// Runs the command of token `c` with the words `objv`.
-pub fn Tcl_NRCmdSwap(ip: *Interp, c: *Command, objc: c_int, objv: [*]const *Obj, _: c_int) callconv(.c) c_int {
+pub fn Tcl_NRCmdSwap(ip: *Interp, c: *Command, objc: abi.Size, objv: [*]const *Obj, _: c_int) callconv(.c) c_int {
     const proc = c.nre orelse c.proc orelse return ERROR;
     return Tcl_NRCallObjProc(ip, proc, c.cd, objc, objv);
 }

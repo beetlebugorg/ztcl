@@ -22,6 +22,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const abi = @import("abi.zig");
 const builtin = @import("builtin");
 const obj = @import("obj.zig");
 
@@ -422,7 +423,7 @@ fn externalLen(src: [*]const u8, size: usize) usize {
     }
 }
 
-fn convert(ip: ?*Interp, h: ?*anyopaque, to: bool, src0: ?[*]const u8, len: c_int, flags0: c_int, state: ?*?*anyopaque, dst: [*]u8, dst_len: c_int, read: ?*c_int, wrote: ?*c_int, chars: ?*c_int) c_int {
+fn convert(ip: ?*Interp, h: ?*anyopaque, to: bool, src0: ?[*]const u8, len: abi.Size, flags0: c_int, state: ?*?*anyopaque, dst: [*]u8, dst_len: abi.Size, read: ?*c_int, wrote: ?*c_int, chars: ?*c_int) c_int {
     _ = ip;
     const e = encOf(h);
     var flags = flags0;
@@ -454,17 +455,17 @@ fn convert(ip: ?*Interp, h: ?*anyopaque, to: bool, src0: ?[*]const u8, len: c_in
     return g.rc;
 }
 
-pub fn Tcl_ExternalToUtf(ip: ?*Interp, h: ?*anyopaque, src: ?[*]const u8, len: c_int, flags: c_int, state: ?*?*anyopaque, dst: [*]u8, dst_len: c_int, read: ?*c_int, wrote: ?*c_int, chars: ?*c_int) callconv(.c) c_int {
+pub fn Tcl_ExternalToUtf(ip: ?*Interp, h: ?*anyopaque, src: ?[*]const u8, len: abi.Size, flags: c_int, state: ?*?*anyopaque, dst: [*]u8, dst_len: abi.Size, read: ?*c_int, wrote: ?*c_int, chars: ?*c_int) callconv(.c) c_int {
     return convert(ip, h, true, src, len, flags, state, dst, dst_len, read, wrote, chars);
 }
 
-pub fn Tcl_UtfToExternal(ip: ?*Interp, h: ?*anyopaque, src: ?[*]const u8, len: c_int, flags: c_int, state: ?*?*anyopaque, dst: [*]u8, dst_len: c_int, read: ?*c_int, wrote: ?*c_int, chars: ?*c_int) callconv(.c) c_int {
+pub fn Tcl_UtfToExternal(ip: ?*Interp, h: ?*anyopaque, src: ?[*]const u8, len: abi.Size, flags: c_int, state: ?*?*anyopaque, dst: [*]u8, dst_len: abi.Size, read: ?*c_int, wrote: ?*c_int, chars: ?*c_int) callconv(.c) c_int {
     return convert(ip, h, false, src, len, flags, state, dst, dst_len, read, wrote, chars);
 }
 
 /// The whole conversion of `src` into `ds`, in steps of the free space
 /// of the DString.
-fn convertAll(h: ?*anyopaque, to: bool, src0: ?[*]const u8, len: c_int, ds: *DString) [*:0]u8 {
+fn convertAll(h: ?*anyopaque, to: bool, src0: ?[*]const u8, len: abi.Size, ds: *DString) [*:0]u8 {
     obj.Tcl_DStringInit(ds);
     const e = encOf(h);
     const src: [*]const u8 = src0 orelse "";
@@ -491,11 +492,11 @@ fn convertAll(h: ?*anyopaque, to: bool, src0: ?[*]const u8, len: c_int, ds: *DSt
     return @ptrCast(ds.string);
 }
 
-pub fn Tcl_ExternalToUtfDString(h: ?*anyopaque, src: ?[*]const u8, len: c_int, ds: *DString) callconv(.c) [*:0]u8 {
+pub fn Tcl_ExternalToUtfDString(h: ?*anyopaque, src: ?[*]const u8, len: abi.Size, ds: *DString) callconv(.c) [*:0]u8 {
     return convertAll(h, true, src, len, ds);
 }
 
-pub fn Tcl_UtfToExternalDString(h: ?*anyopaque, src: ?[*]const u8, len: c_int, ds: *DString) callconv(.c) [*:0]u8 {
+pub fn Tcl_UtfToExternalDString(h: ?*anyopaque, src: ?[*]const u8, len: abi.Size, ds: *DString) callconv(.c) [*:0]u8 {
     return convertAll(h, false, src, len, ds);
 }
 

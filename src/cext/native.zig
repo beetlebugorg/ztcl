@@ -9,6 +9,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const abi = @import("abi.zig");
 const cext = @import("cext.zig");
 const host = @import("host.zig");
 const zside = @import("zside.zig");
@@ -345,7 +346,7 @@ fn extOp(it: *Interp, zc: *zchan.Channel, op: []const u8, args: []const Value) E
         if (!wr) return it.fail("channel \"{s}\" wasn't opened for writing", .{name});
         var t = try zside.toModified(it, try it.str(args[0]));
         if (eql(op, "putsnl")) t = try std.mem.concat(it.alloc(), u8, &.{ t, "\n" });
-        if (try cext.callC(sh, c_int, cchan.Tcl_WriteChars, .{ ch, t.ptr, @as(c_int, @intCast(t.len)) }) < 0) return posixFail(it, "error writing", name);
+        if (try cext.callC(sh, abi.Size, cchan.Tcl_WriteChars, .{ ch, t.ptr, @as(abi.Size, @intCast(t.len)) }) < 0) return posixFail(it, "error writing", name);
         return Value.empty;
     }
     if (eql(op, "read") or eql(op, "read-nonewline")) {
@@ -358,7 +359,7 @@ fn extOp(it: *Interp, zc: *zchan.Channel, op: []const u8, args: []const Value) E
         }
         const o = obj.Tcl_NewObj();
         obj.incr(o);
-        if (try cext.callC(sh, c_int, cchan.Tcl_ReadChars, .{ ch, o, n, @as(c_int, 0) }) < 0) {
+        if (try cext.callC(sh, abi.Size, cchan.Tcl_ReadChars, .{ ch, o, n, @as(c_int, 0) }) < 0) {
             obj.decr(o);
             return posixFail(it, "error reading", name);
         }
@@ -370,7 +371,7 @@ fn extOp(it: *Interp, zc: *zchan.Channel, op: []const u8, args: []const Value) E
         if (!rd) return it.fail("channel \"{s}\" wasn't opened for reading", .{name});
         const o = obj.Tcl_NewObj();
         obj.incr(o);
-        const n = try cext.callC(sh, c_int, cchan.Tcl_GetsObj, .{ ch, o });
+        const n = try cext.callC(sh, abi.Size, cchan.Tcl_GetsObj, .{ ch, o });
         const line = try objText(it, o);
         if (n < 0 and cchan.Tcl_Eof(ch) == 0 and cchan.Tcl_InputBlocked(ch) == 0) return posixFail(it, "error reading", name);
         if (args.len == 1) {

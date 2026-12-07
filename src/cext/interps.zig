@@ -29,6 +29,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const abi = @import("abi.zig");
 const builtin = @import("builtin");
 const obj = @import("obj.zig");
 const host = @import("host.zig");
@@ -428,7 +429,7 @@ pub fn Tcl_GetMathFuncInfo(ip: *Interp, name: [*:0]const u8, n: ?*c_int, types: 
     const all = Tcl_ListMathFuncs(ip, null) orelse return ERROR;
     obj.incr(all);
     defer obj.decr(all);
-    var count: c_int = 0;
+    var count: abi.Size = 0;
     var items: [*]*Obj = undefined;
     if (obj.Tcl_ListObjGetElements(null, all, &count, &items) != OK) return ERROR;
     for (items[0..@intCast(count)]) |e| {
@@ -510,7 +511,7 @@ pub fn Tcl_GetHostName() callconv(.c) [*:0]const u8 {
     return &host_name;
 }
 
-pub fn Tcl_ProcObjCmd(_: ?*anyopaque, ip: *Interp, objc: c_int, objv: [*]const *Obj) callconv(.c) c_int {
+pub fn Tcl_ProcObjCmd(_: ?*anyopaque, ip: *Interp, objc: abi.Size, objv: [*]const *Obj) callconv(.c) c_int {
     var list: std.ArrayList(*Obj) = .empty;
     defer {
         for (list.items) |o| obj.decr(o);
@@ -579,7 +580,7 @@ fn execTraceCmd(cd: ?*anyopaque, ip: *Interp, objc: c_int, objv: [*]const *Obj) 
     if (!t.live or objc < 5) return OK;
     var level: c_int = 0;
     if (obj.Tcl_GetIntFromObj(null, objv[1], &level) != OK) return OK;
-    var n: c_int = 0;
+    var n: abi.Size = 0;
     var words: [*]*Obj = undefined;
     if (obj.Tcl_ListObjGetElements(null, objv[4], &n, &words) != OK) return OK;
     const text = gpa.dupeSentinel(u8, obj.text(objv[2]), 0) catch oom();
@@ -587,15 +588,15 @@ fn execTraceCmd(cd: ?*anyopaque, ip: *Interp, objc: c_int, objv: [*]const *Obj) 
     const token = tokenOf(ip, obj.text(objv[3]));
     t.busy = true;
     defer t.busy = false;
-    if (t.obj_proc) |f| return f(t.cd, ip, level, text.ptr, token, n, words);
+    if (t.obj_proc) |f| return f(t.cd, ip, level, text.ptr, token, @intCast(n), words);
     const argv = gpa.alloc([*:0]const u8, @intCast(n)) catch oom();
     defer gpa.free(argv);
     for (argv, words[0..@intCast(n)]) |*a, w| a.* = obj.Tcl_GetString(w);
-    t.str_proc.?(t.cd, ip, level, text.ptr, &invokeWords, token.cd, n, argv.ptr);
+    t.str_proc.?(t.cd, ip, level, text.ptr, &invokeWords, token.cd, @intCast(n), argv.ptr);
     return OK;
 }
 
-fn newExecTrace(ip: *Interp, level: c_int, strict: bool, t: ExecTrace) ?*ExecTrace {
+fn newExecTrace(ip: *Interp, level: abi.Size, strict: bool, t: ExecTrace) ?*ExecTrace {
     sweepExec();
     const rec = gpa.create(ExecTrace) catch oom();
     rec.* = t;
@@ -617,12 +618,12 @@ fn newExecTrace(ip: *Interp, level: c_int, strict: bool, t: ExecTrace) ?*ExecTra
     return rec;
 }
 
-pub fn Tcl_CreateObjTrace(ip: *Interp, level: c_int, flags: c_int, proc: CmdObjTraceProc, cd: ?*anyopaque, delete: ?host.DeleteProc) callconv(.c) ?*anyopaque {
+pub fn Tcl_CreateObjTrace(ip: *Interp, level: abi.Size, flags: c_int, proc: CmdObjTraceProc, cd: ?*anyopaque, delete: ?host.DeleteProc) callconv(.c) ?*anyopaque {
     const strict = flags & ALLOW_INLINE_COMPILATION == 0;
     return newExecTrace(ip, level, strict, .{ .ip = ip, .obj_proc = proc, .str_proc = null, .cd = cd, .delete = delete, .cmd = undefined });
 }
 
-pub fn Tcl_CreateTrace(ip: *Interp, level: c_int, proc: CmdTraceProc, cd: ?*anyopaque) callconv(.c) ?*anyopaque {
+pub fn Tcl_CreateTrace(ip: *Interp, level: abi.Size, proc: CmdTraceProc, cd: ?*anyopaque) callconv(.c) ?*anyopaque {
     return newExecTrace(ip, level, true, .{ .ip = ip, .obj_proc = null, .str_proc = proc, .cd = cd, .delete = null, .cmd = undefined });
 }
 
@@ -741,7 +742,7 @@ pub fn Tcl_InterpActive(ip: *Interp) callconv(.c) c_int {
     return @intCast(replyInt());
 }
 
-pub fn Tcl_SetRecursionLimit(ip: *Interp, depth: c_int) callconv(.c) c_int {
+pub fn Tcl_SetRecursionLimit(ip: *Interp, depth: abi.Size) callconv(.c) abi.Size {
     var list: std.ArrayList(*Obj) = .empty;
     push(&list, obj.Tcl_NewWideIntObj(depth));
     if (op(ip, .recursion, &list) != OK) return 0;
@@ -779,7 +780,7 @@ fn aliasOp(child: *Interp, cmd: [*:0]const u8, target: *Interp, tcmd: [*:0]const
     return if (rc == OK) OK else ERROR;
 }
 
-pub fn Tcl_CreateAlias(child: *Interp, cmd: [*:0]const u8, target: *Interp, tcmd: [*:0]const u8, argc: c_int, argv: ?[*]const [*:0]const u8) callconv(.c) c_int {
+pub fn Tcl_CreateAlias(child: *Interp, cmd: [*:0]const u8, target: *Interp, tcmd: [*:0]const u8, argc: abi.Size, argv: ?[*]const [*:0]const u8) callconv(.c) c_int {
     const n: usize = @intCast(@max(argc, 0));
     const objs = gpa.alloc(*Obj, n) catch oom();
     defer {
@@ -794,7 +795,7 @@ pub fn Tcl_CreateAlias(child: *Interp, cmd: [*:0]const u8, target: *Interp, tcmd
     return aliasOp(child, cmd, target, tcmd, objs);
 }
 
-pub fn Tcl_CreateAliasObj(child: *Interp, cmd: [*:0]const u8, target: *Interp, tcmd: [*:0]const u8, objc: c_int, objv: ?[*]const *Obj) callconv(.c) c_int {
+pub fn Tcl_CreateAliasObj(child: *Interp, cmd: [*:0]const u8, target: *Interp, tcmd: [*:0]const u8, objc: abi.Size, objv: ?[*]const *Obj) callconv(.c) c_int {
     const n: usize = @intCast(@max(objc, 0));
     return aliasOp(child, cmd, target, tcmd, if (n == 0) &.{} else objv.?[0..n]);
 }
@@ -829,7 +830,7 @@ fn aliasInfo(ip: *Interp, name: [*:0]const u8, target: ?*?*Interp) ?*AliasInfo {
     const l = host.objOf(host.reply);
     obj.incr(l);
     defer obj.decr(l);
-    var count: c_int = 0;
+    var count: abi.Size = 0;
     var items: [*]*Obj = undefined;
     if (obj.Tcl_ListObjGetElements(null, l, &count, &items) != OK or count < 2) return null;
     var h: i64 = 0;
@@ -863,7 +864,7 @@ pub fn Tcl_GetAlias(ip: *Interp, name: [*:0]const u8, target: ?*?*Interp, tcmd: 
     return OK;
 }
 
-pub fn Tcl_GetAliasObj(ip: *Interp, name: [*:0]const u8, target: ?*?*Interp, tcmd: ?*[*:0]const u8, objc: ?*c_int, objv: ?*[*]*Obj) callconv(.c) c_int {
+pub fn Tcl_GetAliasObj(ip: *Interp, name: [*:0]const u8, target: ?*?*Interp, tcmd: ?*[*:0]const u8, objc: ?*abi.Size, objv: ?*[*]*Obj) callconv(.c) c_int {
     const a = aliasInfo(ip, name, target) orelse return ERROR;
     if (tcmd) |p| p.* = a.argv[0];
     if (objc) |p| p.* = @intCast(a.words.len - 1);
@@ -1099,13 +1100,13 @@ pub fn Tcl_LimitExceeded(ip: *Interp) callconv(.c) c_int {
     return @intFromBool(limitOf(ip).exceeded != 0);
 }
 
-pub fn Tcl_LimitSetCommands(ip: *Interp, n: c_int) callconv(.c) void {
+pub fn Tcl_LimitSetCommands(ip: *Interp, n: abi.Size) callconv(.c) void {
     const l = limitOf(ip);
-    l.commands = n;
+    l.commands = @intCast(n);
     l.exceeded &= ~LIMIT_COMMANDS;
 }
 
-pub fn Tcl_LimitGetCommands(ip: *Interp) callconv(.c) c_int {
+pub fn Tcl_LimitGetCommands(ip: *Interp) callconv(.c) abi.Size {
     return limitOf(ip).commands;
 }
 

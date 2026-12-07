@@ -14,6 +14,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const abi = @import("abi.zig");
 const obj = @import("obj.zig");
 const value = @import("../value.zig");
 
@@ -45,13 +46,13 @@ fn quoted(out: *std.ArrayList(u8), s: []const u8, first: bool) void {
     value.appendElement(gpa, out, s, first) catch oom();
 }
 
-fn span(p: [*]const u8, length: c_int) []const u8 {
+fn span(p: [*]const u8, length: abi.Size) []const u8 {
     return if (length < 0) std.mem.span(@as([*:0]const u8, @ptrCast(p))) else p[0..@intCast(length)];
 }
 
 // ---- List text ----
 
-pub fn Tcl_ScanCountedElement(src: [*]const u8, length: c_int, flags: *c_int) callconv(.c) c_int {
+pub fn Tcl_ScanCountedElement(src: [*]const u8, length: abi.Size, flags: *c_int) callconv(.c) abi.Size {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     quoted(&out, span(src, length), true);
@@ -59,11 +60,11 @@ pub fn Tcl_ScanCountedElement(src: [*]const u8, length: c_int, flags: *c_int) ca
     return @intCast(out.items.len);
 }
 
-pub fn Tcl_ScanElement(src: [*:0]const u8, flags: *c_int) callconv(.c) c_int {
+pub fn Tcl_ScanElement(src: [*:0]const u8, flags: *c_int) callconv(.c) abi.Size {
     return Tcl_ScanCountedElement(src, -1, flags);
 }
 
-pub fn Tcl_ConvertCountedElement(src: [*]const u8, length: c_int, dst: [*]u8, flags: c_int) callconv(.c) c_int {
+pub fn Tcl_ConvertCountedElement(src: [*]const u8, length: abi.Size, dst: [*]u8, flags: c_int) callconv(.c) abi.Size {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     quoted(&out, span(src, length), flags & DONT_QUOTE_HASH == 0);
@@ -72,11 +73,11 @@ pub fn Tcl_ConvertCountedElement(src: [*]const u8, length: c_int, dst: [*]u8, fl
     return @intCast(out.items.len);
 }
 
-pub fn Tcl_ConvertElement(src: [*:0]const u8, dst: [*]u8, flags: c_int) callconv(.c) c_int {
+pub fn Tcl_ConvertElement(src: [*:0]const u8, dst: [*]u8, flags: c_int) callconv(.c) abi.Size {
     return Tcl_ConvertCountedElement(src, -1, dst, flags);
 }
 
-pub fn Tcl_Merge(argc: c_int, argv: ?[*]const [*:0]const u8) callconv(.c) [*:0]u8 {
+pub fn Tcl_Merge(argc: abi.Size, argv: ?[*]const [*:0]const u8) callconv(.c) [*:0]u8 {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     const n: usize = @intCast(@max(argc, 0));
@@ -87,7 +88,7 @@ pub fn Tcl_Merge(argc: c_int, argv: ?[*]const [*:0]const u8) callconv(.c) [*:0]u
     return cString(out.items);
 }
 
-pub fn Tcl_SplitList(ip: ?*Interp, list: [*:0]const u8, argc: *c_int, argv: *?[*]?[*:0]u8) callconv(.c) c_int {
+pub fn Tcl_SplitList(ip: ?*Interp, list: [*:0]const u8, argc: *abi.Size, argv: *?[*]?[*:0]u8) callconv(.c) c_int {
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     const s = std.mem.span(list);
@@ -123,14 +124,14 @@ fn concatText(out: *std.ArrayList(u8), part: []const u8) void {
     out.appendSlice(gpa, t) catch oom();
 }
 
-pub fn Tcl_Concat(argc: c_int, argv: ?[*]const [*:0]const u8) callconv(.c) [*:0]u8 {
+pub fn Tcl_Concat(argc: abi.Size, argv: ?[*]const [*:0]const u8) callconv(.c) [*:0]u8 {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     for (0..@intCast(@max(argc, 0))) |i| concatText(&out, std.mem.span(argv.?[i]));
     return cString(out.items);
 }
 
-pub fn Tcl_ConcatObj(objc: c_int, objv: ?[*]const *Obj) callconv(.c) *Obj {
+pub fn Tcl_ConcatObj(objc: abi.Size, objv: ?[*]const *Obj) callconv(.c) *Obj {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     for (0..@intCast(@max(objc, 0))) |i| concatText(&out, obj.text(objv.?[i]));
@@ -290,7 +291,7 @@ pub fn Tcl_DictObjRemove(ip: ?*Interp, o: *Obj, k: *Obj) callconv(.c) c_int {
     return OK;
 }
 
-pub fn Tcl_DictObjSize(ip: ?*Interp, o: *Obj, size: *c_int) callconv(.c) c_int {
+pub fn Tcl_DictObjSize(ip: ?*Interp, o: *Obj, size: *abi.Size) callconv(.c) c_int {
     const d = toDict(ip, o) orelse return ERROR;
     size.* = @intCast(d.keys.items.len);
     return OK;
@@ -385,7 +386,7 @@ fn path(ip: ?*Interp, o: *Obj, keyv: []const *Obj, make: bool) ?*Obj {
     return cur;
 }
 
-pub fn Tcl_DictObjPutKeyList(ip: ?*Interp, o: *Obj, keyc: c_int, keyv: [*]const *Obj, v: *Obj) callconv(.c) c_int {
+pub fn Tcl_DictObjPutKeyList(ip: ?*Interp, o: *Obj, keyc: abi.Size, keyv: [*]const *Obj, v: *Obj) callconv(.c) c_int {
     unshared(o, "Tcl_DictObjPutKeyList");
     if (keyc < 1) {
         if (ip) |x| obj.setResultText(x, "missing keys to put");
@@ -401,7 +402,7 @@ pub fn Tcl_DictObjPutKeyList(ip: ?*Interp, o: *Obj, keyc: c_int, keyv: [*]const 
     return OK;
 }
 
-pub fn Tcl_DictObjRemoveKeyList(ip: ?*Interp, o: *Obj, keyc: c_int, keyv: [*]const *Obj) callconv(.c) c_int {
+pub fn Tcl_DictObjRemoveKeyList(ip: ?*Interp, o: *Obj, keyc: abi.Size, keyv: [*]const *Obj) callconv(.c) c_int {
     unshared(o, "Tcl_DictObjRemoveKeyList");
     if (keyc < 1) {
         if (ip) |x| obj.setResultText(x, "missing keys to remove");

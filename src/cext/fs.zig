@@ -15,6 +15,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const abi = @import("abi.zig");
 const builtin = @import("builtin");
 const obj = @import("obj.zig");
 const host = @import("host.zig");
@@ -262,7 +263,7 @@ fn splitParts(a: std.mem.Allocator, p: []const u8, dot_tilde: bool) error{OutOfM
 }
 
 /// The parts of the path, as `file split` gives them, in a new list.
-pub fn Tcl_FSSplitPath(path: *Obj, len: ?*c_int) callconv(.c) *Obj {
+pub fn Tcl_FSSplitPath(path: *Obj, len: ?*abi.Size) callconv(.c) *Obj {
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     const parts = splitParts(arena.allocator(), span(path), true) catch panicText("out of memory");
@@ -276,8 +277,8 @@ pub fn Tcl_FSSplitPath(path: *Obj, len: ?*c_int) callconv(.c) *Obj {
 /// below 0), as `file join` does: "/" between the parts, and a part from
 /// the top (`/a`, `~a`, and on Windows `C:/a` or `C:a`) starts the path
 /// again.
-pub fn Tcl_FSJoinPath(list: *Obj, n: c_int) callconv(.c) ?*Obj {
-    var count: c_int = 0;
+pub fn Tcl_FSJoinPath(list: *Obj, n: abi.Size) callconv(.c) ?*Obj {
+    var count: abi.Size = 0;
     var elems: [*]*Obj = undefined;
     if (obj.Tcl_ListObjGetElements(null, list, &count, &elems) != OK) return null;
     const k: usize = @intCast(if (n < 0 or n > count) count else n);
@@ -454,7 +455,7 @@ pub fn Tcl_FSMatchInDirectory(ip: *Interp, result: *Obj, path: *Obj, pattern: ?[
     const found = obj.result(ip);
     obj.incr(found);
     defer obj.decr(found);
-    var count: c_int = 0;
+    var count: abi.Size = 0;
     var elems: [*]*Obj = undefined;
     if (obj.Tcl_ListObjGetElements(ip, found, &count, &elems) != OK) return ERROR;
     for (elems[0..@intCast(count)]) |e| {

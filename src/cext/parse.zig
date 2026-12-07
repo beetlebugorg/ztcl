@@ -20,6 +20,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const abi = @import("abi.zig");
 const obj = @import("obj.zig");
 const host = @import("host.zig");
 
@@ -585,7 +586,7 @@ fn findElement(s: []const u8, elem: *usize, next: *usize, size: *usize, literal:
     return true;
 }
 
-pub fn Tcl_ParseCommand(ip: ?*Interp, start0: ?[*]const u8, len: c_int, nested: c_int, p: *Parse) callconv(.c) c_int {
+pub fn Tcl_ParseCommand(ip: ?*Interp, start0: ?[*]const u8, len: abi.Size, nested: c_int, p: *Parse) callconv(.c) c_int {
     const start: [*]const u8 = start0 orelse "";
     var n: usize = if (len < 0) (if (start0) |s| std.mem.len(@as([*:0]const u8, @ptrCast(s))) else 0) else @intCast(len);
     initParse(ip, start, n, p);
@@ -746,7 +747,7 @@ fn expandWord(p: *Parse, wi: c_int) void {
     }
 }
 
-pub fn Tcl_ParseVarName(ip: ?*Interp, start0: ?[*]const u8, len: c_int, p: *Parse, append: c_int) callconv(.c) c_int {
+pub fn Tcl_ParseVarName(ip: ?*Interp, start0: ?[*]const u8, len: abi.Size, p: *Parse, append: c_int) callconv(.c) c_int {
     const start: [*]const u8 = start0 orelse "";
     var n: usize = if (len < 0) (if (start0) |s| std.mem.len(@as([*:0]const u8, @ptrCast(s))) else 0) else @intCast(len);
     if (append == 0) initParse(ip, start, n, p);
@@ -847,7 +848,7 @@ pub fn Tcl_ParseVar(ip: *Interp, start: [*:0]const u8, term: ?*[*]const u8) call
     return obj.Tcl_GetString(o);
 }
 
-pub fn Tcl_ParseBraces(ip: ?*Interp, start0: ?[*]const u8, len: c_int, p: *Parse, append: c_int, term: ?*[*]const u8) callconv(.c) c_int {
+pub fn Tcl_ParseBraces(ip: ?*Interp, start0: ?[*]const u8, len: abi.Size, p: *Parse, append: c_int, term: ?*[*]const u8) callconv(.c) c_int {
     const start: [*]const u8 = start0 orelse "";
     var n: usize = if (len < 0) (if (start0) |s| std.mem.len(@as([*:0]const u8, @ptrCast(s))) else 0) else @intCast(len);
     if (append == 0) initParse(ip, start, n, p);
@@ -927,7 +928,7 @@ pub fn Tcl_ParseBraces(ip: ?*Interp, start0: ?[*]const u8, len: c_int, p: *Parse
     return ERROR;
 }
 
-pub fn Tcl_ParseQuotedString(ip: ?*Interp, start0: ?[*]const u8, len: c_int, p: *Parse, append: c_int, term: ?*[*]const u8) callconv(.c) c_int {
+pub fn Tcl_ParseQuotedString(ip: ?*Interp, start0: ?[*]const u8, len: abi.Size, p: *Parse, append: c_int, term: ?*[*]const u8) callconv(.c) c_int {
     const start: [*]const u8 = start0 orelse "";
     const n: usize = if (len < 0) (if (start0) |s| std.mem.len(@as([*:0]const u8, @ptrCast(s))) else 0) else @intCast(len);
     if (append == 0) initParse(ip, start, n, p);
@@ -951,7 +952,7 @@ pub fn Tcl_ParseQuotedString(ip: ?*Interp, start0: ?[*]const u8, len: c_int, p: 
 // ---- Substitution of tokens ----
 
 /// `TclSubstTokens`: the text of `count` tokens in the interp result.
-fn substTokens(ip: *Interp, toks: [*]Token, count0: c_int) c_int {
+fn substTokens(ip: *Interp, toks: [*]Token, count0: abi.Size) c_int {
     var code: c_int = OK;
     var res: ?*Obj = null;
     var count = count0;
@@ -1013,7 +1014,7 @@ fn substTokens(ip: *Interp, toks: [*]Token, count0: c_int) c_int {
     return code;
 }
 
-pub fn Tcl_EvalTokensStandard(ip: *Interp, toks: [*]Token, count: c_int) callconv(.c) c_int {
+pub fn Tcl_EvalTokensStandard(ip: *Interp, toks: [*]Token, count: abi.Size) callconv(.c) c_int {
     return substTokens(ip, toks, count);
 }
 
@@ -1870,7 +1871,7 @@ fn convertTree(start0: [*]const u8, n0: usize, nodes: []OpNode, in: [*]Token, p:
     }
 }
 
-pub fn Tcl_ParseExpr(ip: ?*Interp, start0: ?[*]const u8, len: c_int, p: *Parse) callconv(.c) c_int {
+pub fn Tcl_ParseExpr(ip: ?*Interp, start0: ?[*]const u8, len: abi.Size, p: *Parse) callconv(.c) c_int {
     const start: [*]const u8 = start0 orelse "";
     const n: usize = if (len < 0) (if (start0) |s| std.mem.len(@as([*:0]const u8, @ptrCast(s))) else 0) else @intCast(len);
     var nodes: Nodes = .empty;
@@ -1920,7 +1921,7 @@ fn setMsgf(ip: *Interp, comptime fmt: []const u8, args: anytype) void {
     obj.setResultText(ip, b.items);
 }
 
-pub fn Tcl_ParseArgsObjv(ip: *Interp, table: [*]const ArgvInfo, objc_ptr: *c_int, objv: [*]const *Obj, rem: ?*[*]*Obj) callconv(.c) c_int {
+pub fn Tcl_ParseArgsObjv(ip: *Interp, table: [*]const ArgvInfo, objc_ptr: *abi.Size, objv: [*]const *Obj, rem: ?*[*]*Obj) callconv(.c) c_int {
     const total: usize = @intCast(objc_ptr.*);
     var left: ?[*]*Obj = null;
     var nrem: usize = 0;

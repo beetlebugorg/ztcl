@@ -429,3 +429,10 @@ test "cext: the tables have the layout of Tcl 8.6" {
     try std.testing.expectEqual(stubs.magic, stubs.public.magic);
     try std.testing.expectEqual(@as(usize, 16), @offsetOf(obj.Interp, "stub_table") - 8);
 }
+
+test "cext: each function of a slot has the integer types of its Tcl release" {
+    const abi = @import("abi.zig");
+    const bad = comptime abi.mismatches(stubs.groups, abi.version);
+    for (bad) |n| std.debug.print("{s} slot of another type: {s}\n", .{ @tagName(abi.version), n });
+    try std.testing.expectEqual(@as(usize, 0), bad.len);
+}
