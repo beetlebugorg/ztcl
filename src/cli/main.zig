@@ -624,6 +624,9 @@ fn tclshSetup(it: *tcl.Interp) !void {
         it.host_env = code_env;
         it.exec_host.env = code_env;
         it.exec_env_array = true;
+        // A tclsh name is the choice of tclsh: `exec ./configure` runs
+        // from the current folder in host mode (proc.relativeAllowed).
+        it.exec_host.relative = true;
     }
     it.exe_name = tclsh_exe;
     var user: []const u8 = "";

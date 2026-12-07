@@ -82,6 +82,11 @@ pub const Host = struct {
     timeout_ms: u32 = 0,
     /// The environment of each program: `NAME=value` strings.
     env: []const [:0]const u8 = &.{},
+    /// A program path such as `./configure` runs from the current folder,
+    /// as in tclsh. Only a runner with a tclsh name turns it on, and it
+    /// counts only in host mode with no allowlist: a sandbox still
+    /// refuses each relative path.
+    relative: bool = false,
 };
 
 pub const State = struct {
@@ -667,6 +672,13 @@ fn checked(it: *Interp, word: []const u8, path: [:0]const u8) Error![:0]const u8
     return denied(it, word, "the embedder does not allow this program");
 }
 
+/// A relative program path runs only as the user chose: in the tclsh
+/// mode, in host mode, and with no allowlist of programs.
+fn relativeAllowed(it: *Interp) bool {
+    return it.exec_host.relative and it.fs.host and it.fs.cwd.len > 0 and it.fs.cwd[0] == '/' and
+        it.exec_host.allow == null and it.exec_host.allow_root.len == 0;
+}
+
 /// The one full host path that a program word runs. A word with a `/`
 /// is a host path, or a file of `allow_root`. A bare name goes through
 /// the `PATH` of the embedder.
@@ -674,7 +686,16 @@ pub fn resolve(it: *Interp, word: []const u8) Error![:0]const u8 {
     const a = it.alloc();
     if (std.mem.indexOfScalar(u8, word, '/') != null) {
         if (try rootProgram(it, word)) |p| return p;
-        if (word[0] != '/') return denied(it, word, "a program path must be a full path or a bare name");
+        if (word[0] != '/') {
+            if (!relativeAllowed(it)) return denied(it, word, "a program path must be a full path or a bare name");
+            // One full path from the current folder: the check and the
+            // child use the same file.
+            const full = try std.fs.path.join(a, &.{ it.fs.cwd, word });
+            return switch (try canonical(a, full)) {
+                .ok => |p| checked(it, word, p),
+                .err => |e| cannotRun(it, word, e),
+            };
+        }
         return switch (try canonical(a, word)) {
             .ok => |p| checked(it, word, p),
             .err => |e| cannotRun(it, word, e),
