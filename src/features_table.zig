@@ -46,6 +46,7 @@ pub const table = [_]Feature{
     .{ .name = "oo", .kind = .commands, .commands = &.{ "oo::", "self", "next", "nextto", "my", "info object", "info class" } },
     .{ .name = "coroutine", .kind = .commands, .commands = &.{ "coroutine", "yield", "yieldto" } },
     .{ .name = "binary", .kind = .commands, .commands = &.{"binary"} },
+    .{ .name = "zlib", .kind = .commands, .commands = &.{"zlib"} },
     .{ .name = "clock", .kind = .capability, .capability = "clock", .commands = &.{ "clock", "time", "timerate", "msgcat::" } },
     .{ .name = "interp", .kind = .capability, .capability = "interp", .commands = &.{"interp"} },
     .{ .name = "event", .kind = .capability, .capability = "event", .commands = &.{ "after", "vwait", "update", "fileevent", "tcl::Bgerror" } },
