@@ -272,7 +272,7 @@ img, svg { max-width: 100%; }
 .family .btn.sib-btn { background: var(--accent); color: var(--accent-ink); }
 
 /* The docs pages. */
-.docs { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 56px; max-width: var(--wrap); margin: 0 auto; padding: 0 var(--gutter); }
+.docs { display: grid; grid-template-columns: var(--side-w, clamp(250px, 21vw, 340px)) minmax(0, 1fr); gap: 56px; max-width: var(--wrap); margin: 0 auto; padding: 0 var(--gutter); }
 .sidebar { position: sticky; top: var(--header-h); align-self: start; max-height: calc(100vh - var(--header-h)); overflow: auto; padding: 32px 4px 48px 0; font-size: 15px; }
 .sidebar h2, .sidebar summary { font: 600 12px/1 var(--sans); letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); margin: 24px 0 8px; }
 .sidebar h2:first-child { margin-top: 0; }
@@ -804,3 +804,12 @@ a.path:hover .path-link { text-decoration: underline; }
 .live-demo .ld-gauge > span { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--accent); }
 .live-demo .ld-gauge[data-state="stop"] > span { background: var(--warn); }
 .live-demo .ld-units { min-width: 22ch; font-variant-numeric: tabular-nums; }
+
+/* The width of the rail: by default it grows with the window from 250 px
+   to 340 px. The handle on its right edge (head.html) sets --side-w with
+   a drag or the arrow keys; a double-click gives the default back. A
+   name that is still too long wraps, so no name is cut off. */
+.side-grip { position: absolute; top: 0; right: 0; width: 6px; height: 100%; cursor: col-resize; touch-action: none; outline: none; }
+.side-grip:hover, .side-grip:focus-visible, .side-grip.drag { box-shadow: inset -2px 0 var(--accent); }
+.sidebar nav li > a { overflow-wrap: anywhere; }
+@media (max-width: 960px) { .side-grip { display: none; } }
