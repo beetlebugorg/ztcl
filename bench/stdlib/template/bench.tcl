@@ -4,10 +4,9 @@
 #
 #   ztcl --allow file,channels,package,clock --tclsh bench.tcl ?TEMPLATE.TCL?
 #   ztcl --no-jit --allow file,channels,package,clock --tclsh bench.tcl
-#   tclsh8.6 bench.tcl src/lib/template.tcl
 #
 # With a file argument, the benchmark sources that file in place of the
-# package. It prints the time of one render of the page in microseconds
+# package, for example the Tcl form of an older release. It prints the time of one render of the page in microseconds
 # for each way: "render" (ztcl::template render), "compile" (the command
 # of ztcl::template compile), and "build" (the proc of a file of
 # ztcl::template build). A package with no build gives "skip" for build.

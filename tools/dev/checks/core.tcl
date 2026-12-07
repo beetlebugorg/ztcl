@@ -37,8 +37,6 @@ check template core {
     sh $exe $f
     case "standalone file" ok
     if {[auto_execok tclsh8.6] ne ""} {
-        sh tclsh8.6 tests/template/run.tcl src/lib/template.tcl
-        case "tclsh 8.6" ok
         sh tclsh8.6 $f
         case "standalone file in tclsh 8.6" ok
     }
