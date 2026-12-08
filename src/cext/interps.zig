@@ -1148,3 +1148,14 @@ pub fn Tcl_LimitTypeReset(ip: *Interp, ty: c_int) callconv(.c) void {
     l.active &= ~ty;
     l.exceeded &= ~ty;
 }
+
+/// `TclZipfs_Mount` of Tcl 9 (ztcl#1362). libztcl has no zipfs: the
+/// scripts of Tk come from the library of ztcl.
+pub fn TclZipfs_Mount(ip: ?*Interp, zipname: ?[*:0]const u8, mount_point: ?[*:0]const u8, passwd: ?[*:0]const u8) callconv(.c) c_int {
+    _ = .{ zipname, mount_point, passwd };
+    if (ip) |i| {
+        obj.setResultText(i, "zipfs is not available in libztcl");
+        obj.setCodeWords(i, &.{ "ZTCL", "ZIPFS" });
+    }
+    return obj.ERROR;
+}
