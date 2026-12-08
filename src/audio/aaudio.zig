@@ -67,6 +67,7 @@ const Builder = opaque {};
 const Result = i32;
 
 const direction_output: i32 = 0;
+const direction_input: i32 = 1;
 const format_pcm_float: i32 = 2;
 const sharing_shared: i32 = 1;
 const performance_low_latency: i32 = 12;
@@ -234,9 +235,80 @@ pub fn close(d: *Device) void {
 /// `ztcl::audio configure -device default`: `fill` sets `audio_open`,
 /// `audio_close`, `audio_pause`, and `audio_resume`, with one device at a
 /// time. Another system keeps the table as it is.
+// ---- The input of `ztcl::audio listen` (mic.zig) ----
+
+/// An AAudio input stream: mono f32, shared, low latency. The data
+/// callback pushes each buffer into the ring of the interpreter. Android
+/// asks the user for RECORD_AUDIO first; the app declares it.
+const Capture = struct { stream: *AStream, ring: *device.MicRing };
+
+fn onInput(_: *AStream, user: ?*anyopaque, data: *anyopaque, frames: i32) callconv(.c) i32 {
+    const c: *Capture = @ptrCast(@alignCast(user.?));
+    const n: usize = @intCast(@max(frames, 0));
+    c.ring.push(@as([*]const f32, @ptrCast(@alignCast(data)))[0..n]);
+    return callback_continue;
+}
+
+fn openInput(gpa: std.mem.Allocator, ring: *device.MicRing, rate: u32) ?*Capture {
+    if (comptime !supported) return null;
+    const a = load() orelse return null;
+    var b: ?*Builder = null;
+    if (a._createStreamBuilder(&b) != 0 or b == null) return null;
+    defer _ = a.StreamBuilder_delete(b.?);
+    const c = gpa.create(Capture) catch return null;
+    c.* = .{ .stream = undefined, .ring = ring };
+    a.StreamBuilder_setDirection(b.?, direction_input);
+    a.StreamBuilder_setFormat(b.?, format_pcm_float);
+    a.StreamBuilder_setChannelCount(b.?, 1);
+    a.StreamBuilder_setSampleRate(b.?, @intCast(rate));
+    a.StreamBuilder_setSharingMode(b.?, sharing_shared);
+    a.StreamBuilder_setPerformanceMode(b.?, performance_low_latency);
+    a.StreamBuilder_setDataCallback(b.?, onInput, c);
+    var s: ?*AStream = null;
+    if (a.StreamBuilder_openStream(b.?, &s) != 0 or s == null) {
+        gpa.destroy(c);
+        return null;
+    }
+    c.stream = s.?;
+    if (a.Stream_getFormat(c.stream) != format_pcm_float or a.Stream_getChannelCount(c.stream) != 1 or a.Stream_requestStart(c.stream) != 0) {
+        _ = a.Stream_close(c.stream);
+        gpa.destroy(c);
+        return null;
+    }
+    return c;
+}
+
+fn closeInput(gpa: std.mem.Allocator, c: *Capture) void {
+    const a = api.?;
+    _ = a.Stream_requestStop(c.stream);
+    _ = a.Stream_close(c.stream);
+    gpa.destroy(c);
+}
+
 pub const HostOutput = struct {
     gpa: std.mem.Allocator,
     dev: ?*Device = null,
+    mic: ?*Capture = null,
+
+    fn micOpen(ctx: ?*anyopaque, ring: *device.MicRing, rate: u32, name: ?[]const u8) u32 {
+        const o = of(ctx);
+        if (name != null) return 0;
+        if (o.mic) |c| closeInput(o.gpa, c);
+        o.mic = openInput(o.gpa, ring, rate);
+        const c = o.mic orelse return 0;
+        return @intCast(@max(api.?.Stream_getSampleRate(c.stream), 0));
+    }
+
+    fn micClose(ctx: ?*anyopaque) void {
+        const o = of(ctx);
+        if (o.mic) |c| closeInput(o.gpa, c);
+        o.mic = null;
+    }
+
+    fn micInputs(_: ?*anyopaque, gpa: std.mem.Allocator, out: *std.ArrayList(u8)) bool {
+        out.appendSlice(gpa, "default\n") catch return false;
+        return true;
+    }
 
     pub fn fill(o: *HostOutput, host: *device.Host) void {
         if (comptime !supported) return;
@@ -245,6 +317,9 @@ pub const HostOutput = struct {
         host.audio_close = hostClose;
         host.audio_pause = hostPause;
         host.audio_resume = hostResume;
+        host.mic_open = micOpen;
+        host.mic_close = micClose;
+        host.mic_inputs = micInputs;
     }
 
     fn of(ctx: ?*anyopaque) *HostOutput {

@@ -1,0 +1,1 @@
+- **Sound input for `ztcl::audio`**: `ztcl::audio listen ?-rate HZ? ?-device NAME? ?-block MS? -command SCRIPT` gives blocks of mono samples of a microphone to the event loop, `ztcl::audio inputs` lists the inputs, and `ztcl::audio stop micN` closes it. The new capability `mic` is off by default. Linux uses ALSA (and so PipeWire or PulseAudio), and Android uses AAudio.

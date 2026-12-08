@@ -291,6 +291,8 @@ test {
     _ = @import("audio/coreaudio.zig");
     _ = @import("audio/aaudio.zig");
     _ = @import("audio/alsa.zig");
+    _ = @import("audio/alsa_in.zig");
+    _ = @import("audio/mic.zig");
     _ = device_fake;
     _ = buildnative;
     _ = project;
