@@ -25,6 +25,7 @@ const std = @import("std");
 const Font = @import("font.zig").Font;
 const Glyph = @import("font.zig").Glyph;
 const subset = @import("subset.zig");
+const crypt = @import("pdf").crypt;
 
 const Allocator = std.mem.Allocator;
 
@@ -314,9 +315,26 @@ pub const Doc = struct {
 
     /// The bytes of the PDF file. The caller frees them.
     pub fn write(d: *Doc) Error![]u8 {
+        return d.writeWith(null);
+    }
+
+    /// The bytes of the PDF file, encrypted with `enc` when it is set.
+    pub fn writeWith(d: *Doc, enc: ?Encrypt) Error![]u8 {
         var w: Writer = .{ .gpa = d.gpa, .compress = d.compress };
         defer w.offsets.deinit(d.gpa);
         errdefer w.buf.deinit(d.gpa);
+        // An encrypted file has a random /ID, known before the objects:
+        // the key of revision 4 depends on it.
+        var made: ?crypt.Made = null;
+        var csprng: std.Random.DefaultCsprng = undefined;
+        var id: [16]u8 = undefined;
+        if (enc) |e| {
+            csprng = .init(e.seed[64..96].*);
+            csprng.random().bytes(&id);
+            made = crypt.create(e.revision, e.user, e.owner, crypt.permissionBits(e.permissions), &id, e.seed[0..64]);
+            w.sec = &made.?.security;
+            w.rng = csprng.random();
+        }
         try w.raw("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n");
 
         // Fixed numbers: 1 catalog, 2 page tree, 3 info.
@@ -338,6 +356,8 @@ pub const Doc = struct {
         try w.raw("<< /Type /Catalog /Pages 2 0 R");
         if (d.outline.items.len > 0) try w.print(" /Outlines {d} 0 R /PageMode /UseOutlines", .{outline_root});
         try d.writeLabels(&w);
+        // Revision 6 is of PDF 2.0, or of PDF 1.7 with this extension.
+        if (enc) |e| if (e.revision == 6) try w.raw(" /Extensions << /ADBE << /BaseVersion /1.7 /ExtensionLevel 8 >> >>");
         try w.raw(" >>\n");
         try w.end();
 
@@ -348,7 +368,8 @@ pub const Doc = struct {
         try w.end();
 
         try w.begin(3);
-        try w.raw("<< /Producer (ztcl::pdf)");
+        try w.raw("<< /Producer ");
+        try w.literal("ztcl::pdf");
         for (d.info, 0..) |v, k| if (v) |s| {
             try w.print(" /{s} ", .{info_keys[k]});
             try w.textString(s);
@@ -399,6 +420,20 @@ pub const Doc = struct {
 
         if (d.outline.items.len > 0) try d.writeOutline(&w, outline_root, outline_base, page_base);
 
+        // The encryption dictionary, itself with no encryption.
+        const encrypt_num = annot_next;
+        if (made) |m| {
+            w.sec = null;
+            try w.begin(encrypt_num);
+            const r6 = m.ou_len == 48;
+            try w.print("<< /Filter /Standard /V {d} /R {d} /Length {d} /CF << /StdCF << /AuthEvent /DocOpen /CFM /{s} /Length {d} >> >> /StmF /StdCF /StrF /StdCF /P {d} /O <{x}> /U <{x}>", .{
+                @as(u8, if (r6) 5 else 4), @as(u8, if (r6) 6 else 4), @as(u16, if (r6) 256 else 128), if (r6) "AESV3" else "AESV2", @as(u8, if (r6) 32 else 16), m.security.p, m.o[0..m.ou_len], m.u[0..m.ou_len],
+            });
+            if (r6) try w.print(" /OE <{x}> /UE <{x}> /Perms <{x}>", .{ &m.oe, &m.ue, &m.perms });
+            try w.raw(" >>\n");
+            try w.end();
+            annot_next += 1;
+        }
         const xref = w.buf.items.len;
         const count = annot_next;
         try w.print("xref\n0 {d}\n0000000000 65535 f \n", .{count});
@@ -407,9 +442,10 @@ pub const Doc = struct {
             // A number with no object (an outline root with no outline) is free.
             if (off == 0) try w.raw("0000000000 65535 f \n") else try w.print("{d:0>10} 00000 n \n", .{off});
         }
-        var id: [16]u8 = undefined;
-        std.crypto.hash.Md5.hash(w.buf.items, &id, .{});
-        try w.print("trailer\n<< /Size {d} /Root 1 0 R /Info 3 0 R /ID [<{x}> <{x}>] >>\nstartxref\n{d}\n%%EOF\n", .{ count, &id, &id, xref });
+        if (made == null) std.crypto.hash.Md5.hash(w.buf.items, &id, .{});
+        try w.print("trailer\n<< /Size {d} /Root 1 0 R /Info 3 0 R /ID [<{x}> <{x}>]", .{ count, &id, &id });
+        if (made != null) try w.print(" /Encrypt {d} 0 R", .{encrypt_num});
+        try w.print(" >>\nstartxref\n{d}\n%%EOF\n", .{xref});
         return w.buf.toOwnedSlice(d.gpa);
     }
 
@@ -530,7 +566,11 @@ pub const Doc = struct {
         try w.end();
         // CID font with the widths.
         try w.begin(num + 1);
-        try w.print("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{s}+{s} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {d} 0 R /CIDToGIDMap /Identity /DW 0 /W [", .{ &tag, ft.psName(), num + 2 });
+        try w.print("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{s}+{s} /CIDSystemInfo << /Registry ", .{ &tag, ft.psName() });
+        try w.literal("Adobe");
+        try w.raw(" /Ordering ");
+        try w.literal("Identity");
+        try w.print(" /Supplement 0 >> /FontDescriptor {d} 0 R /CIDToGIDMap /Identity /DW 0 /W [", .{num + 2});
         var g: usize = 0;
         while (g < f.used.len) {
             if (!f.used[g]) {
@@ -641,11 +681,27 @@ fn writeImage(w: *Writer, im: Image, num: u32) Error!void {
     }
 }
 
+/// The encryption of a file of `writeWith`.
+pub const Encrypt = struct {
+    /// 4: AES with a 128-bit key. 6: AES with a 256-bit key.
+    revision: u8 = 6,
+    user: []const u8 = "",
+    owner: []const u8,
+    permissions: []const crypt.Permission,
+    /// Random bytes: 64 for the keys and 32 for the IVs and the /ID.
+    seed: [96]u8,
+};
+
 const Writer = struct {
     gpa: Allocator,
     buf: std.ArrayList(u8) = .empty,
     offsets: std.ArrayList(usize) = .empty,
     compress: bool,
+    /// The keys of an encrypted file, the number of the object that is
+    /// being written, and the source of the IVs.
+    sec: ?*const crypt.Security = null,
+    num: u32 = 0,
+    rng: ?std.Random = null,
 
     fn raw(w: *Writer, s: []const u8) Error!void {
         try w.buf.appendSlice(w.gpa, s);
@@ -658,6 +714,7 @@ const Writer = struct {
     fn begin(w: *Writer, num: u32) Error!void {
         while (w.offsets.items.len <= num) try w.offsets.append(w.gpa, 0);
         w.offsets.items[num] = w.buf.items.len;
+        w.num = num;
         try w.print("{d} 0 obj\n", .{num});
     }
 
@@ -669,39 +726,32 @@ const Writer = struct {
     /// the data goes in compressed (when the doc compresses).
     fn stream(w: *Writer, num: u32, extra: []const u8, data: []const u8, deflate: bool) Error!void {
         try w.begin(num);
-        if (deflate and w.compress) {
-            const z = try zlib(w.gpa, data);
-            defer w.gpa.free(z);
-            try w.print("<<{s} /Length {d} /Filter /FlateDecode >>\nstream\n", .{ extra, z.len });
-            try w.raw(z);
-        } else {
-            try w.print("<<{s} /Length {d} >>\nstream\n", .{ extra, data.len });
-            try w.raw(data);
-        }
+        const z: ?[]u8 = if (deflate and w.compress) try zlib(w.gpa, data) else null;
+        defer if (z) |x| w.gpa.free(x);
+        const plain = z orelse data;
+        const out = if (w.sec) |s| try s.encrypt(w.gpa, s.stm, num, 0, plain, w.iv()) else plain;
+        defer if (w.sec != null) w.gpa.free(out);
+        try w.print("<<{s} /Length {d}{s} >>\nstream\n", .{ extra, out.len, if (z != null) " /Filter /FlateDecode" else "" });
+        try w.raw(out);
         try w.raw("\nendstream\n");
         try w.end();
     }
 
-    /// A text string: PDFDocEncoding for ASCII, else UTF-16BE with a BOM.
-    fn textString(w: *Writer, s: []const u8) Error!void {
-        var ascii = true;
-        for (s) |c| if (c >= 0x80) {
-            ascii = false;
-        };
-        if (ascii) return w.literal(s);
-        try w.raw("<FEFF");
-        var view = std.unicode.Utf8View.init(s) catch std.unicode.Utf8View.initUnchecked("");
-        var it = view.iterator();
-        while (it.nextCodepoint()) |cp| {
-            if (cp >= 0x10000) {
-                const v = cp - 0x10000;
-                try w.print("{X:0>4}{X:0>4}", .{ 0xd800 + (v >> 10), 0xdc00 + (v & 0x3ff) });
-            } else try w.print("{X:0>4}", .{cp});
-        }
-        try w.raw(">");
+    fn iv(w: *Writer) [16]u8 {
+        var b: [16]u8 = undefined;
+        w.rng.?.bytes(&b);
+        return b;
     }
 
-    fn literal(w: *Writer, s: []const u8) Error!void {
+    /// The bytes of a string: encrypted in hex, else in hex for a
+    /// string of UTF-16, else literal.
+    fn stringBytes(w: *Writer, s: []const u8, hex: bool) Error!void {
+        if (w.sec) |sec| {
+            const e = try sec.encrypt(w.gpa, sec.str, w.num, 0, s, w.iv());
+            defer w.gpa.free(e);
+            return w.print("<{x}>", .{e});
+        }
+        if (hex) return w.print("<{X}>", .{s});
         try w.raw("(");
         for (s) |c| switch (c) {
             '(', ')', '\\' => {
@@ -712,6 +762,31 @@ const Writer = struct {
             else => try w.buf.append(w.gpa, c),
         };
         try w.raw(")");
+    }
+
+    /// A text string: PDFDocEncoding for ASCII, else UTF-16BE with a BOM.
+    fn textString(w: *Writer, s: []const u8) Error!void {
+        var ascii = true;
+        for (s) |c| if (c >= 0x80) {
+            ascii = false;
+        };
+        if (ascii) return w.literal(s);
+        var u: std.ArrayList(u8) = .empty;
+        defer u.deinit(w.gpa);
+        try u.appendSlice(w.gpa, "\xfe\xff");
+        var view = std.unicode.Utf8View.init(s) catch std.unicode.Utf8View.initUnchecked("");
+        var it = view.iterator();
+        while (it.nextCodepoint()) |cp| {
+            if (cp >= 0x10000) {
+                const v = cp - 0x10000;
+                for ([2]u21{ 0xd800 + (v >> 10), 0xdc00 + (v & 0x3ff) }) |unit| try u.appendSlice(w.gpa, &.{ @intCast(unit >> 8), @truncate(unit) });
+            } else try u.appendSlice(w.gpa, &.{ @intCast(cp >> 8), @truncate(cp) });
+        }
+        try w.stringBytes(u.items, true);
+    }
+
+    fn literal(w: *Writer, s: []const u8) Error!void {
+        try w.stringBytes(s, false);
     }
 };
 

@@ -35,17 +35,62 @@ fn openError(it: *Interp, e: pdf.doc.Error) Error {
         error.NotPdf => it.failCode("ZTCL PDF FORMAT", "the data is not a PDF file: it has no %PDF- header", .{}),
         error.Damaged => it.failCode("ZTCL PDF DAMAGED", "the PDF file is damaged: it has no document catalog", .{}),
         error.TooLarge => it.failCode("ZTCL PDF SIZE", "a stream of the PDF file is larger than the limit", .{}),
-        error.Encrypted => it.failCode("ZTCL PDF ENCRYPTED", "the PDF file is encrypted", .{}),
+        error.Encrypted => it.failCode("ZTCL PDF ENCRYPTED", "the PDF file is encrypted with a security handler that is not supported", .{}),
+        error.Password => it.failCode("ZTCL PDF PASSWORD", "the password does not open the PDF file", .{}),
     };
 }
 
-/// `ztcl::pdf open bytes`: gives the document.
+/// `ztcl::pdf open bytes ?-password text?`: gives the document.
 pub fn open(it: *Interp, gpa: std.mem.Allocator, argv: []const Value) Error!*Document {
-    if (argv.len != 3) return it.wrongArgs("ztcl::pdf open bytes");
+    const usage = "ztcl::pdf open bytes ?-password text?";
+    if (argv.len != 3 and argv.len != 5) return it.wrongArgs(usage);
+    var password: []const u8 = "";
+    if (argv.len == 5) {
+        const o = try it.str(argv[3]);
+        if (!std.mem.eql(u8, o, "-password")) return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -password", .{o});
+        password = try it.str(argv[4]);
+    }
     const b = try more.bytesOf(it, argv[2]);
     if (b.len > max_file) return it.failCode("ZTCL PDF SIZE", "the data has more than 2 GiB", .{});
     try charge(it, b.len);
-    return Document.open(gpa, b, .{}) catch |e| return openError(it, e);
+    return Document.open(gpa, b, .{ .password = password }) catch |e| return openError(it, e);
+}
+
+/// The security of an encrypted file for `status`.
+fn security(it: *Interp, d: *Document) Error!Value {
+    const a = it.alloc();
+    if (!d.encrypted) return Value.empty;
+    var items: std.ArrayList(Value) = .empty;
+    try items.appendSlice(a, &.{ .{ .str = "handler" }, try nameValue(it, d.handler) });
+    if (d.security) |s| {
+        const method: []const u8 = switch (s.stm) {
+            .none => "none",
+            .rc4 => "rc4",
+            .aesv2 => "aes128",
+            .aesv3 => "aes256",
+        };
+        try items.appendSlice(a, &.{
+            .{ .str = "revision" }, .{ .int = s.r },
+            .{ .str = "method" },   .{ .str = method },
+            .{ .str = "bits" },     .{ .int = if (s.stm == .aesv3) 256 else @intCast(s.key_len * 8) },
+            .{ .str = "owner" },    .{ .int = @intFromBool(s.owner) },
+            .{ .str = "locked" },   .{ .int = @intFromBool(s.locked) },
+        });
+    }
+    return value.wrapList(a, items.items);
+}
+
+/// The permissions of a file: each one for a file with no encryption
+/// or opened with the owner password.
+fn permissions(it: *Interp, d: *Document) Error!Value {
+    const a = it.alloc();
+    const crypt = pdf.crypt;
+    var items: std.ArrayList(Value) = .empty;
+    for (std.enums.values(crypt.Permission)) |p| {
+        const ok = if (d.security) |s| s.owner or crypt.allows(s.p, p) else !d.encrypted;
+        if (ok) try items.append(a, .{ .str = @tagName(p) });
+    }
+    return value.wrapList(a, items.items);
 }
 
 /// `ztcl::pdf status doc`.
@@ -60,13 +105,15 @@ pub fn status(it: *Interp, d: *Document) Error!Value {
     var warns: std.ArrayList(Value) = .empty;
     for (d.warnings.items) |w| try warns.append(a, .{ .str = try a.dupe(u8, w) });
     return list(it, &.{
-        .{ .str = "version" },   .{ .str = try a.dupe(u8, &d.version) },
-        .{ .str = "pages" },     .{ .int = @intCast(pages.len) },
-        .{ .str = "objects" },   .{ .int = @intCast(d.objectCount()) },
-        .{ .str = "encrypted" }, .{ .int = @intFromBool(d.encrypted) },
-        .{ .str = "repaired" },  .{ .int = @intFromBool(d.repaired) },
-        .{ .str = "tagged" },    .{ .int = @intFromBool(tagged) },
-        .{ .str = "warnings" },  try value.wrapList(a, warns.items),
+        .{ .str = "version" },     .{ .str = try a.dupe(u8, &d.version) },
+        .{ .str = "pages" },       .{ .int = @intCast(pages.len) },
+        .{ .str = "objects" },     .{ .int = @intCast(d.objectCount()) },
+        .{ .str = "encrypted" },   .{ .int = @intFromBool(d.encrypted) },
+        .{ .str = "security" },    try security(it, d),
+        .{ .str = "permissions" }, try permissions(it, d),
+        .{ .str = "repaired" },    .{ .int = @intFromBool(d.repaired) },
+        .{ .str = "tagged" },      .{ .int = @intFromBool(tagged) },
+        .{ .str = "warnings" },    try value.wrapList(a, warns.items),
     });
 }
 
@@ -414,4 +461,47 @@ test "ztcl::pdf open: a file cut at each length opens or gives an error" {
         \\}
     );
     try tt.expect((try it.int(try it.eval("set ok"))) > 0);
+}
+
+test "ztcl::pdf bytes -encrypt: a file opens with each password and has its permissions" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // The keys need the entropy of the system.
+    try tt.expectEqualStrings("an encrypted file needs the capability random for its keys | ZTCL PDF CAPABILITY", try outcome(&it, "ztcl::pdf bytes $w -encrypt aes256"));
+    try it.allow(@backingInt(interp.Capability.random));
+    for ([_][]const u8{ "aes256", "aes128" }) |m| {
+        try it.setVar("m", .{ .str = m });
+        _ = try it.eval("set e [ztcl::pdf bytes $w -encrypt $m -password u -ownerpassword o -permissions {print copy}]");
+        try tt.expectEqualStrings("the password does not open the PDF file | ZTCL PDF PASSWORD", try outcome(&it, "ztcl::pdf open $e"));
+        try tt.expectEqualStrings("the password does not open the PDF file | ZTCL PDF PASSWORD", try outcome(&it, "ztcl::pdf open $e -password x"));
+        _ = try it.eval("set r [ztcl::pdf open $e -password u]; set s [ztcl::pdf status $r]");
+        try tt.expectEqualStrings(if (std.mem.eql(u8, m, "aes256")) "6 aes256 256 0" else "4 aes128 128 0", try it.str(try it.eval("lmap k {revision method bits owner} {dict get [dict get $s security] $k}")));
+        try tt.expectEqualStrings("print copy accessibility", try it.str(try it.eval("dict get $s permissions")));
+        // The strings and the streams read as in the plain file.
+        try tt.expectEqualStrings("Café’s notes", try it.str(try it.eval("ztcl::pdf info $r Title")));
+        try tt.expectEqualStrings("1", try it.str(try it.eval("set pr [dict get [ztcl::pdf pageinfo $r 1] ref]; expr {[string first { re} [ztcl::pdf stream $r [list $pr Contents]]] > 0}")));
+        try tt.expectEqualStrings("https://example.com/", try it.str(try it.eval("ztcl::pdf get $r [list $pr Annots 0 A URI] -plain 1")));
+        // The owner password gives each permission.
+        try tt.expectEqualStrings("1 8", try it.str(try it.eval("set s [ztcl::pdf status [ztcl::pdf open $e -password o]]; list [dict get [dict get $s security] owner] [llength [dict get $s permissions]]")));
+    }
+    // No password: anyone opens the file, and the random owner password
+    // keeps the permissions.
+    try tt.expectEqualStrings("0 print accessibility", try it.str(try it.eval("set s [ztcl::pdf status [ztcl::pdf open [ztcl::pdf bytes $w -permissions print]]]; list [dict get [dict get $s security] owner] {*}[dict get $s permissions]")));
+    // Two files differ: each has its own keys.
+    try tt.expectEqualStrings("0", try it.str(try it.eval("string equal [ztcl::pdf bytes $w -encrypt aes256] [ztcl::pdf bytes $w -encrypt aes256]")));
+    // The plain file stays the same bytes.
+    try tt.expectEqualStrings("1", try it.str(try it.eval("string equal [ztcl::pdf bytes $w] $bytes")));
+    try tt.expectEqualStrings("bad method \"rc4\": must be aes256 or aes128 | TCL LOOKUP INDEX method rc4", try outcome(&it, "ztcl::pdf bytes $w -encrypt rc4"));
+    try tt.expectEqualStrings("bad permission \"read\": must be print, print-high, modify, copy, annotate, fill, assemble, or accessibility | TCL LOOKUP INDEX permission read", try outcome(&it, "ztcl::pdf bytes $w -permissions {print read}"));
+    try tt.expectEqualStrings("bad option \"-x\": must be -encrypt, -password, -ownerpassword, or -permissions | TCL LOOKUP INDEX option -x", try outcome(&it, "ztcl::pdf bytes $w -x 1"));
+    try tt.expectEqualStrings("wrong # args: should be \"ztcl::pdf bytes doc ?-encrypt aes256|aes128? ?-password text? ?-ownerpassword text? ?-permissions list?\" | TCL WRONGARGS", try outcome(&it, "ztcl::pdf bytes $w -password"));
+    try tt.expectEqualStrings("bad option \"-pw\": must be -password | TCL LOOKUP INDEX option -pw", try outcome(&it, "ztcl::pdf open $bytes -pw x"));
+}
+
+test "ztcl::pdf status: a file with no encryption" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    try tt.expectEqualStrings("0 {} 8", try it.str(try it.eval("set s [ztcl::pdf status $d]; list [dict get $s encrypted] [dict get $s security] [llength [dict get $s permissions]]")));
 }

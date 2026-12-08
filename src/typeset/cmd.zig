@@ -401,8 +401,10 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         return it.failWord("TCL LOOKUP INDEX key", k, "unknown key \"{s}\": the keys are Title, Author, Subject, and Keywords", .{k});
     }
     if (std.mem.eql(u8, sub, "bytes")) {
-        if (argv.len != 3) return it.wrongArgs("ztcl::pdf bytes doc");
-        const b = d.write() catch |e| return docError(it, e);
+        const usage = "ztcl::pdf bytes doc ?-encrypt aes256|aes128? ?-password text? ?-ownerpassword text? ?-permissions list?";
+        if (argv.len % 2 == 0) return it.wrongArgs(usage);
+        const enc = try encryptOptions(it, argv[3..]);
+        const b = d.writeWith(enc) catch |e| return docError(it, e);
         defer gpa.free(b);
         try charge(it, b.len / 4096);
         return more.bytesValue(it, try it.alloc().dupe(u8, b));
@@ -1201,4 +1203,57 @@ test "ztcl::typeset: book wraps long code lines and splits a long table row and 
         \\set r [ztcl::typeset book $d [list [list t 1 "# T\n\n$rows"]] -fonts [list serif $f]]
         \\list [dict get $r short_pages] [dict get $r overfull]
     ));
+}
+
+/// The options of `bytes` that encrypt the file, or null for none.
+fn encryptOptions(it: *Interp, opts: []const Value) Error!?pdf.Encrypt {
+    if (opts.len == 0) return null;
+    var revision: u8 = 6;
+    var user: []const u8 = "";
+    var owner: ?[]const u8 = null;
+    var perms: std.ArrayList(reader.crypt.Permission) = .empty;
+    var all = true;
+    var i: usize = 0;
+    while (i < opts.len) : (i += 2) {
+        const o = try it.str(opts[i]);
+        const v = opts[i + 1];
+        if (std.mem.eql(u8, o, "-encrypt")) {
+            const m = try it.str(v);
+            if (std.mem.eql(u8, m, "aes256")) {
+                revision = 6;
+            } else if (std.mem.eql(u8, m, "aes128")) {
+                revision = 4;
+            } else return it.failWord("TCL LOOKUP INDEX method", m, "bad method \"{s}\": must be aes256 or aes128", .{m});
+        } else if (std.mem.eql(u8, o, "-password")) {
+            user = try it.str(v);
+        } else if (std.mem.eql(u8, o, "-ownerpassword")) {
+            owner = try it.str(v);
+        } else if (std.mem.eql(u8, o, "-permissions")) {
+            all = false;
+            perms.clearRetainingCapacity();
+            for (try it.list(v)) |pv| {
+                const name = try it.str(pv);
+                const p = std.meta.stringToEnum(reader.crypt.Permission, name) orelse
+                    return it.failWord("TCL LOOKUP INDEX permission", name, "bad permission \"{s}\": must be print, print-high, modify, copy, annotate, fill, assemble, or accessibility", .{name});
+                try perms.append(it.alloc(), p);
+            }
+        } else return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -encrypt, -password, -ownerpassword, or -permissions", .{o});
+    }
+    if (it.capabilities & @backingInt(interp.Capability.random) == 0)
+        return it.failCode("ZTCL PDF CAPABILITY", "an encrypted file needs the capability random for its keys", .{});
+    // The keys and IVs, and a random owner password when none is given,
+    // so that the permissions hold for each reader.
+    var seed: [96 + 16]u8 = undefined;
+    // A WebAssembly build has no entropy of the system.
+    if (comptime @import("builtin").cpu.arch.isWasm())
+        return it.failCode("ZTCL PDF CAPABILITY", "an encrypted file needs the entropy of the system, which a WebAssembly build has not", .{});
+    @import("../isoproto.zig").entropy(&seed);
+    const owner_pw = owner orelse try std.fmt.allocPrint(it.alloc(), "{x}", .{seed[96..112]});
+    if (all) {
+        try perms.appendSlice(it.alloc(), std.enums.values(reader.crypt.Permission));
+    } else {
+        // A screen reader may always read the text (PDF 2.0, 7.6.4.2).
+        try perms.append(it.alloc(), .accessibility);
+    }
+    return .{ .revision = revision, .user = user, .owner = owner_pw, .permissions = perms.items, .seed = seed[0..96].* };
 }
