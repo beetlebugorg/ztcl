@@ -97,3 +97,10 @@
 .btn.primary:hover { background: var(--safe-strong); color: var(--safe-ink); }
 button#run { background: var(--safe); color: var(--safe-ink); }
 button#run:hover { background: var(--safe-strong); }
+:root { --frame-r: 3px; --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; }
+.card, .codecard, .feature, .stage, .install, .shot img { border-radius: var(--frame-r); box-shadow: none; }
+.hg-tabs { justify-content: flex-start; gap: 4px; margin: 0 0 0 24px; position: relative; z-index: 1; }
+.hg-tabs label { padding: 4px 12px; border: 1px solid var(--line); border-color: transparent; border-bottom: 0; border-radius: 3px 3px 0 0; font: 700 13px/1 var(--sans); color: var(--text-3); }
+.hg-tabs label:hover { color: var(--text); }
+#hg-w:checked ~ .hg-tabs label[for="hg-w"], #hg-d:checked ~ .hg-tabs label[for="hg-d"], #hg-i:checked ~ .hg-tabs label[for="hg-i"], #hg-a:checked ~ .hg-tabs label[for="hg-a"] { background: var(--surface); color: var(--text); border-color: var(--line); margin-bottom: -1px; }
+.hg-slide { background: var(--surface); border: 1px solid var(--line); border-radius: 3px; }
