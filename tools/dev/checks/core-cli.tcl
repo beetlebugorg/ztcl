@@ -84,6 +84,22 @@ puts [list [info tclversion] $argv [string trim [exec cat out.txt]] [info exists
     want "the sandbox keeps the fixed values" [dict get [prog {*}$in $z box.tcl] out] "{} ztcl 0"
 }
 
+# The arguments of a script of the `ztcl` program, as in tclsh
+# (ztcl#1862): the words after the script are its ::argv, unless one is a
+# flag of ztcl or another script.
+check script-argv core {
+    set z [file normalize [runner]]
+    set d [tmp argv]
+    dev::write $d/a.tcl {puts [list $argv $argc [lindex [split $argv0 /] end] $tcl_interactive]}
+    dev::write $d/b.tcl {puts b}
+    set in [list -dir $d]
+    want "the words after the script" [dict get [prog {*}$in $z a.tcl x {y z}] out] "{x {y z}} 2 a.tcl 0"
+    want "a script with no words" [dict get [prog {*}$in $z a.tcl] out] "{} 0 a.tcl 0"
+    want "a dash word is an argument" [dict get [prog {*}$in $z a.tcl file.txt -v] out] "{file.txt -v} 2 a.tcl 0"
+    want "two scripts" [dict get [prog {*}$in $z a.tcl b.tcl] out] "{} 0 a.tcl 0\nb"
+    want "a flag after the script" [dict get [prog {*}$in $z a.tcl --allow clock] out] "{} 0 a.tcl 0"
+}
+
 # stdout and stderr of the `ztcl` program stay apart, with each capability.
 check stderr core {
     set z [file normalize [runner]]

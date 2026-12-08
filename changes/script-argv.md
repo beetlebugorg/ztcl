@@ -1,0 +1,1 @@
+- **Fixed:** `ztcl script.tcl a b` gives the script `::argv` `{a b}`, `::argc`, `::argv0`, and `::tcl_interactive`, as tclsh does. Before, the script had no `::argv`, and `a` and `b` ran as more scripts. The words after the script are still more scripts when one of them is a flag of ztcl or a file `NAME.tcl` (ztcl#1862).
