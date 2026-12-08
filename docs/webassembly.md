@@ -84,6 +84,7 @@ tcl.close();
 | `options.webRoot` | The global object of the paths of `web::root`, `globalThis` by default. |
 | `interp.runEvents(now)` | With `ztcl-host.wasm` and `allow: ["event"]`: runs the events (`after`, `after idle`) that are due at `now`, as `update` runs them. `now` is in milliseconds on the clock of `options.now` (`Date.now` by default), and it can be left out. Returns `{ ok, result, output }`. After each `eval` and each run, a timer of `setTimeout` calls it at the time of the next event. `vwait` and `after ms` with no script give an error, because a call into wasm cannot wait for the page. |
 | `options.onEvents(r)` | Gets the `{ ok, result, output }` of each run of the events from the timer. |
+| `options.media` | With `ztcl-host.wasm` and `allow: ["mic"]`: the object with `navigator`, `AudioContext`, `AudioWorkletNode`, `Blob`, and `URL` for the microphone of `ztcl::audio listen`. The default is `globalThis`. `mic` turns on `event` too. The page asks for the microphone at the first `listen`, and an error of the page, such as no permission, goes to `onEvents`. |
 | `options.now()` | With `ztcl-host.wasm` and `allow: ["clock"]`: the time of `clock` in milliseconds since 1970. The default is `Date.now`. |
 | `options.zone(name)` | With `allow: ["clock"]`: the TZif bytes of a zone name, such as `America/New_York`, as a `Uint8Array`, or `null`. With no `zone`, each zone but UTC and the fixed offsets is an error, and the local zone is UTC. |
 | `options.localZone` | The name of the local zone of `clock`. The default is the zone of the browser of the person at the page, from `Intl.DateTimeFormat().resolvedOptions().timeZone`; `zone` gives its bytes. |
@@ -149,6 +150,9 @@ try {
 | `ztcl_files_set(h, ptr, len)` | Gives the interpreter a bundle payload (the form of `src/wasmbundle.zig`) in place of the bundle of the module. The interpreter keeps a copy. Returns 0, or 1 when the memory ends. |
 | `ztcl_file_names(h)` and `ztcl_file_get(h, name, len)` | Set the result to the names of the files that the scripts wrote in memory, or to the bytes of one. `ztcl_file_get` returns 1 for no such file. |
 | `ztcl_events_allow(h)` | In `ztcl-host.wasm` only: turns on `event` with the clock of the host. Returns 0, or 1 when the memory ends. |
+| `ztcl_mic_allow(h)` | In `ztcl-host.wasm` only: turns on `audio` and `mic`. Returns 0, or 1 when the memory ends. |
+| `ztcl_mic_rate(h)` | The rate in Hz of the input of `ztcl::audio listen`, or 0 when no input is open. The host reads it after each call, and starts or stops the microphone. |
+| `ztcl_mic_push(h, ptr, n)` | Adds `n` mono samples (`f32` at `ptr`) at that rate to the ring of the input. Returns 0, or 1 when no input is open. Run the events after it. |
 | `ztcl_run_events(h, now_ms)` | In `ztcl-host.wasm` only: runs the events that are due at `now_ms` (an `f64`). Returns 0 on success and 1 on an error. |
 | `ztcl_next_event(h, now_ms)` | In `ztcl-host.wasm` only: the milliseconds from `now_ms` to the next event (an `f64`), 0 for a due event, and -1 for no event. |
 | `memory` | The linear memory. |
