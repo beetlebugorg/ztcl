@@ -1691,6 +1691,7 @@ sub: ztcl::audio cget ID OPTION | Gives an option of the audio engine or of an i
 sub: ztcl::audio load FILE ?-gain G? | Makes a sound of the audio engine.
 sub: ztcl::audio load -data BYTES ?-gain G? | Makes a sound of the audio engine.
 sub: ztcl::audio load -wave sine|square|saw|noise ?OPTION VALUE ...? | Makes a sound of the audio engine.
+sub: ztcl::audio load -layers {TOP {FILE ...} ...} ?-gain G? | Makes a sound of the audio engine.
 sub: ztcl::audio unload SOUND | Frees a sound of the audio engine.
 sub: ztcl::audio position ?-heard? ?PATTERN? | Gives the clock of the audio engine, or the position of a pattern.
 sub: ztcl::audio render MS ?-format s16|f32? | Renders the sound of the device offline.
