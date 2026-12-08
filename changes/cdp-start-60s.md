@@ -1,0 +1,1 @@
+- `ztcl::cdp launch` waits 60 seconds for the browser to start by default, up from 20: a shared CI host can be slow to start Chrome.

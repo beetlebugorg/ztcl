@@ -43,7 +43,7 @@ proc ::ztcl::cdp::TempDir {} {
 # PATH).
 proc ::ztcl::cdp::launch {args} {
     variable count
-    set o [dict create -chrome {} -args {} -timeout 20000]
+    set o [dict create -chrome {} -args {} -timeout 60000]
     if {[llength $args] & 1} {return -code error -errorcode {ZTCL CDP OPTION} "missing value for option \"[lindex $args end]\""}
     foreach {k v} $args {
         if {![dict exists $o $k]} {return -code error -errorcode {ZTCL CDP OPTION} "bad option \"$k\": must be -chrome, -args, or -timeout"}
