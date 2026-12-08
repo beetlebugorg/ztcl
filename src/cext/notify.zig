@@ -27,11 +27,17 @@
 //!    of the thread: its `after` timers, its `fileevent` handlers, and
 //!    its idle scripts. With `TCL_IDLE_EVENTS` alone, only the idle
 //!    scripts.
+//! 5. One pass of each event source of the thread (`Source`): an
+//!    embedder with a loop of its own, such as libztk with the windows of
+//!    its Apps (ztk#1680). libztk calls `addSource` and keeps no notifier
+//!    of its own.
 //!
 //! When no step ran and `TCL_DONT_WAIT` is not set, the thread waits on
 //! the condition of its queue until the next timer, a `Tcl_ThreadAlert`,
 //! or a `Tcl_QueueEvent` of its own thread. With a file handler or an
-//! interp, the wait is at most 20 ms, and then the steps run again.
+//! interp, the wait is at most 20 ms, and then the steps run again. A
+//! source with a `wait` waits in its place, also at most 20 ms, so a
+//! `Tcl_ThreadAlert` ends it in that time.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -295,6 +301,53 @@ fn runInterps(flags: c_int) bool {
     return false;
 }
 
+/// An event source of an embedder on this thread: a library with a loop
+/// of its own, such as libztk with the windows of its Apps (ztk#1680).
+pub const Source = struct {
+    ctx: ?*anyopaque,
+    /// One pass with the flags of `Tcl_DoOneEvent`. Gives true when a
+    /// callback ran.
+    run: *const fn (ctx: ?*anyopaque, flags: c_int) bool,
+    /// The microseconds until the next event of the source, or null.
+    next: ?*const fn (ctx: ?*anyopaque) ?i64 = null,
+    /// Waits at most `us` microseconds for an event of the source, such
+    /// as a message of a window. Null for a source with no wait.
+    wait: ?*const fn (ctx: ?*anyopaque, us: i64) void = null,
+};
+
+threadlocal var sources: std.ArrayList(Source) = .empty;
+
+/// Adds an event source of this thread. Its `run` gets each
+/// `Tcl_DoOneEvent` of the thread after the interps.
+pub fn addSource(s: Source) void {
+    sources.append(gpa, s) catch panicText("out of memory");
+}
+
+/// Removes the source of `ctx` from this thread.
+pub fn removeSource(ctx: ?*anyopaque) void {
+    for (sources.items, 0..) |s, i| {
+        if (s.ctx == ctx) {
+            _ = sources.orderedRemove(i);
+            return;
+        }
+    }
+}
+
+/// Step 5: one pass of each source. A callback can remove a source, so
+/// the pass reads a copy of the list and skips a source that is gone.
+fn runSources(flags: c_int) bool {
+    if (sources.items.len == 0) return false;
+    const all = gpa.dupe(Source, sources.items) catch return false;
+    defer gpa.free(all);
+    for (all) |s| {
+        const live = for (sources.items) |x| {
+            if (x.ctx == s.ctx) break true;
+        } else false;
+        if (live and s.run(s.ctx, flags)) return true;
+    }
+    return false;
+}
+
 /// Waits until `us` microseconds pass, an alert, or an event of this
 /// thread. Null waits with no limit.
 fn wait(q: *Queue, us: ?i64) void {
@@ -310,6 +363,17 @@ fn wait(q: *Queue, us: ?i64) void {
     q.added = false;
 }
 
+/// True when an alert or an event of this thread came since the last
+/// wait. It clears the two flags.
+fn pending(q: *Queue) bool {
+    threads.Tcl_MutexLock(&q.lock);
+    defer threads.Tcl_MutexUnlock(&q.lock);
+    const p = q.alerted or q.added;
+    q.alerted = false;
+    q.added = false;
+    return p;
+}
+
 fn doOne(flags_in: c_int) c_int {
     var flags = flags_in;
     if (flags & ANY == 0) flags |= ANY;
@@ -319,6 +383,7 @@ fn doOne(flags_in: c_int) c_int {
         if (flags & TIMER_EVENTS != 0 and runTimers()) return 1;
         if (flags & FILE_EVENTS != 0 and runFiles()) return 1;
         if (flags & (TIMER_EVENTS | FILE_EVENTS | IDLE_EVENTS) != 0 and runInterps(flags)) return 1;
+        if (runSources(flags)) return 1;
         if (flags & DONT_WAIT != 0) return 0;
         const now = nowUs();
         var next: ?i64 = if (flags & TIMER_EVENTS != 0) nextTimer() else null;
@@ -327,8 +392,17 @@ fn doOne(flags_in: c_int) c_int {
             next = if (next) |n| @min(n, due) else due;
         }
         var us: ?i64 = if (next) |n| @max(n - now, 0) else null;
-        if (files.items.len > 0 or interps.items.len > 0) us = @min(us orelse poll_us, poll_us);
-        wait(q, us);
+        var source_wait: ?Source = null;
+        for (sources.items) |s| {
+            if (s.next) |f| if (f(s.ctx)) |n| {
+                us = @min(us orelse n, @max(n, 0));
+            };
+            if (s.wait != null and source_wait == null) source_wait = s;
+        }
+        if (files.items.len > 0 or interps.items.len > 0 or source_wait != null) us = @min(us orelse poll_us, poll_us);
+        if (source_wait) |s| {
+            if (!pending(q)) s.wait.?(s.ctx, us.?);
+        } else wait(q, us);
     }
 }
 
@@ -356,6 +430,7 @@ pub fn finalizeThread() void {
     for (timers.items) |t| gpa.destroy(t);
     timers.deinit(gpa);
     files.deinit(gpa);
+    sources.deinit(gpa);
 }
 
 pub const slots = struct {
@@ -425,3 +500,26 @@ pub const file_slots = if (windows) struct {} else struct {
         }
     }
 };
+
+test "cext: notify: a source runs in Tcl_DoOneEvent until it is removed" {
+    const S = struct {
+        var runs: u32 = 0;
+        var left: u32 = 2;
+        fn run(_: ?*anyopaque, _: c_int) bool {
+            runs += 1;
+            if (left == 0) return false;
+            left -= 1;
+            return true;
+        }
+    };
+    var tag: u8 = 0;
+    addSource(.{ .ctx = &tag, .run = &S.run });
+    try std.testing.expectEqual(@as(c_int, 1), doOne(DONT_WAIT));
+    try std.testing.expectEqual(@as(c_int, 1), doOne(DONT_WAIT));
+    try std.testing.expectEqual(@as(c_int, 0), doOne(DONT_WAIT));
+    try std.testing.expectEqual(@as(u32, 3), S.runs);
+    removeSource(&tag);
+    try std.testing.expectEqual(@as(c_int, 0), doOne(DONT_WAIT));
+    try std.testing.expectEqual(@as(u32, 3), S.runs);
+    finalizeThread();
+}

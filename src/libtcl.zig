@@ -22,6 +22,8 @@ pub const table = @import("cext/table.zig");
 pub const app = @import("cext/app.zig");
 pub const cext = @import("cext/cext.zig");
 pub const obj = @import("cext/obj.zig");
+/// The notifier of the C API: `Tcl_DoOneEvent` and its event sources.
+pub const notify = @import("cext/notify.zig");
 
 fn missingFn(comptime k: table.Kind, comptime i: usize) *const fn () callconv(.c) noreturn {
     const S = struct {
