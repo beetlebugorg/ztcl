@@ -1,0 +1,1 @@
+- `ztcl build` reads a runtime of up to 1 GiB. A Debug runtime with the AOT region was past the old limit of 256 MiB, and the build failed with `StreamTooLong`.

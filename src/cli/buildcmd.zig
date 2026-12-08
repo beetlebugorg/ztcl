@@ -410,7 +410,7 @@ fn componentApp(io: Io, a: std.mem.Allocator, env: anytype, base: ?[]const u8, n
         const dir = try std.process.executableDirPathAlloc(io, a);
         break :blk try std.fs.path.join(a, &.{ dir, "..", "lib", "ztcl.component.wasm" });
     };
-    const base_bytes = cwd.readFileAlloc(io, base_path, a, .limited(256 << 20)) catch |e| {
+    const base_bytes = cwd.readFileAlloc(io, base_path, a, .limited(max_runtime)) catch |e| {
         try out.print("ztcl build: {s}: {s}. Pass --base with the path of ztcl.component.wasm.\n", .{ base_path, @errorName(e) });
         return 1;
     };
@@ -433,6 +433,11 @@ fn componentApp(io: Io, a: std.mem.Allocator, env: anytype, base: ?[]const u8, n
     return 0;
 }
 
+/// The largest runtime that `ztcl build` reads: a Debug runtime with
+/// debug info and the modules is past 256 MiB (the AOT build of the
+/// full CI, ztcl Q345).
+const max_runtime = 1 << 30;
+
 fn native(io: Io, a: std.mem.Allocator, env: anytype, nat: Native, entries: []const wb.Entry, output: []const u8, out: *Io.Writer) !u8 {
     const target = nat.target orelse bn.hostTarget();
     var file: ?[]const u8 = null;
@@ -451,7 +456,7 @@ fn native(io: Io, a: std.mem.Allocator, env: anytype, nat: Native, entries: []co
     }
     const cwd = Io.Dir.cwd();
     const rt_path = (try runtimePath(io, a, env, nat, target)).?;
-    const runtime = cwd.readFileAlloc(io, rt_path, a, .limited(256 << 20)) catch |e| {
+    const runtime = cwd.readFileAlloc(io, rt_path, a, .limited(max_runtime)) catch |e| {
         try out.print("ztcl build: the runtime of {s}: {s}: {s}. Make it with `zig build runtimes`, or pass --runtime.\n", .{ target, rt_path, @errorName(e) });
         return 1;
     };
