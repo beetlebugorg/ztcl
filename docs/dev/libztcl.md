@@ -31,6 +31,8 @@ The other public structs of `tcl.h` with another layout at 9 (ztcl#1362): `Tcl_D
 
 The bignum functions of Tcl 9 (ztcl#1363, `src/cext/tommath.zig`): at 9.0 and 9.1 libztcl exports the 54 `mp_` functions of `tclTomMathStubs` with the names `TclBN_mp_*` and the names of libtommath (`mp_init`, `mp_to_ubin`, and the others), as Tcl 9 exports them for a `_tkinter` built with `TCL_WITH_EXTERNAL_TOMMATH`. On Windows the build also makes `libtommath.dll` (`src/libtommath.zig`), whose `mp_*` exports jump to the `TclBN_mp_*` functions of `tcl90.dll` or `tcl91.dll`. An `mp_int` has the layout of `tclTomMath.h`, with 60-bit digits on a 64-bit target and 28-bit digits on a 32-bit one. Each function reads its operands into `std.math.big.int.Managed` and writes the digits of the result. `Tcl_NewBignumObj`, `Tcl_SetBignumObj`, `Tcl_GetBignumFromObj`, `Tcl_TakeBignumFromObj`, and `Tcl_InitBignumFromDouble` of the public table use the same `mp_int`. A big value of a script is its decimal text, so `Tcl_NewBignumObj` gives an int when the value fits in 64 bits. At 8.6 libztcl has none of these functions.
 
+The packages of the C API (ztcl#1363): `Tcl_PkgRequireEx` of `Tcl` gives the patch level of the level (8.6.16, 9.0.4, or 9.1.0) and the stubs table. At 9 it also gives the same for `tcl`, the name that the stub library of Tcl 9 asks for, and `tcl::tommath` gives the table `tclTomMathStubs`, so `Tcl_InitStubs(interp, "9.0", 0)` and `Tcl_TomMath_InitStubs` of a package built with the stub libraries of Tcl 9 work. With `TCL9_SRC` set to the folder of a Tcl 9.0 source release, `tools/libztcl/size9.sh` builds `tests/libztcl/stubs9ext.c` with `tclStubLib.c`, `tclTomMathStubLib.c`, and the headers of that release, and `tests/libztcl/stubhost9.c` loads it and calls its bignum command.
+
 On x86-64 Windows the variadic slots have the entry points of `src/cext/va.zig` (ztcl#1367), the thread slots use an SRWLOCK, a CONDITION_VARIABLE, and CreateThread (`src/cext/pthread_windows.zig`), and `load` uses LoadLibraryW (`src/cext/dl.zig`). A program with `wmain` gets `Tcl_MainExW`, and the platform stubs tables have the layout of Windows there (`Tcl_WinUtfToTChar`, `Tcl_WinTCharToUtf`). The library has the cext code of `-Dcext=true` in it, so `load` of C packages works in each interp.
 
 A program that links libtcl8.6 dynamically uses libztcl with `LD_LIBRARY_PATH`:
@@ -153,7 +155,6 @@ None of the subjects above imports a missing function now. The slots that Expect
 
 ## Not done
 
-- The package `tcl::tommath` with the table `tclTomMathStubs`, so `Tcl_TomMath_InitStubs` gives an error. The bignum functions are exports of the 9 levels only.
 - The Unix helpers outside the four tables.
 - `Tcl_ThreadQueueEvent` and `Tcl_ThreadAlert`: they need the event queue of the C API.
 - ztcl does not call `Tcl_AsyncInvoke` between commands yet.
