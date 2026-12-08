@@ -31,17 +31,17 @@ command ztcl::speech {
     }
 
     subcommand load {
-        synopsis {ztcl::speech load PATH}
+        synopsis {ztcl::speech load PATH ?-weights file|int8?}
         summary {Loads a speech model from a folder and gives a model command.}
         description {
-            PATH is a folder with `config.json`, `tokenizer.json`, and `model.safetensors`, or the path of a `.safetensors` file in such a folder. The weights stay in a read-only map of the file where the platform has one. Each file is checked before use: a header, an offset, or a shape that does not match gives an error.
+            PATH is a folder with `config.json`, `tokenizer.json`, and `model.safetensors`, or the path of a `.safetensors` file in such a folder. The weights stay in a read-only map of the file where the platform has one. Each file is checked before use: a header, an offset, or a shape that does not match gives an error. `-weights int8` turns the big weight matrices into int8 in memory, with one scale for each output channel. The matmul is faster, and the text changes little. `-weights file`, the default, uses the weights of the file as they are.
 
             The result is the name of a new command MODEL:
 
             - `MODEL transcribe FILE ?OPTION VALUE ...?` gives the text of the WAV file FILE (PCM of 8 to 32 bits or float, mono or stereo, any rate).
             - `MODEL transcribe -samples DATA ?OPTION VALUE ...?` gives the text of the mono samples DATA: a tensor of f32 or f64 of rank 1, or a list of numbers from -1 to 1.
             - `-rate HZ` is the rate of DATA (16000 by default). `-language LANG` is a language of `MODEL info`, or `auto` (the default) to detect it. `-mode verbatim` (the default) keeps the words as spoken, and `-mode clean` removes fillers (Cohere Transcribe 2 only). A Whisper model works on chunks of at most 30 seconds. `-threads N` sets the threads (the default is the thread count of `ztcl::tensor`). `-segments 1` gives a list of dicts with the keys `start`, `end`, and `text`, one for each chunk of at most 35 seconds. `-words 1` gives a list of dicts with the keys `word`, `start`, and `end` (Cohere Transcribe 2 with its alignment tokenizer; with `-segments 1`, each segment gets a key `words`).
-            - `MODEL info` gives a dict with the keys `family`, `path`, `parameters`, `languages`, `rate`, `mapped`, and `words` (1 when the model can time words).
+            - `MODEL info` gives a dict with the keys `family`, `path`, `parameters`, `languages`, `rate`, `mapped`, `words` (1 when the model can time words), and `weights` (`file`, or `int8` after `load -weights int8`).
             - `MODEL stream ?OPTION VALUE ...?` gives a stream command STREAM for live text of a microphone or other source of samples. The options are `-rate`, `-language`, `-mode`, and `-threads` as for `transcribe`, `-step MS` (600 by default) for the new audio between two passes, `-silence MS` (400 by default) for the silence that ends an utterance, and `-partial SCRIPT` and `-final SCRIPT` for the results. A worker thread decodes the audio.
             - `STREAM feed DATA` adds mono samples at the rate of `-rate`, as a tensor or a list. It does not wait for the worker.
             - The event loop runs `-partial` and `-final` with a dict appended: the keys `text`, `start`, and `end` (seconds of the stream). A partial text is the end of the utterance that can still change. A final text does not change: the words that two passes in a row agree on, and the rest of the utterance after an endpoint.
@@ -51,6 +51,6 @@ command ztcl::speech {
         }
         returns {The name of the model command.}
         capability file
-        error {ztcl::speech load} {wrong # args: should be "ztcl::speech load path"} {TCL WRONGARGS}
+        error {ztcl::speech load} {wrong # args: should be "ztcl::speech load path ?-weights file|int8?"} {TCL WRONGARGS}
     }
 }
