@@ -19,15 +19,32 @@
 
 source [file join [file dirname [file dirname [file normalize [info script]]]] lib run.tcl]
 set zig [expr {[info exists ::env(ZIG)] && $::env(ZIG) ne "" ? $::env(ZIG) : "zig"}]
-set tmp [run::tmpdir sqlite-fresh]
-set ::env(ZIG_GLOBAL_CACHE_DIR) $tmp
 set ::env(ZIG_LOCAL_PKG_DIR) zig-pkg-fresh
 proc finish {tmp code {msg {}}} {
     file delete -force $tmp zig-pkg-fresh
     if {$msg ne ""} {puts $msg}
     exit $code
 }
-set rc [run::inherit $zig build sqlite-smoke -Dmod-sqlite=true --summary line]
+# The build runner of Zig 0.17.0 (maker.exe) at times stops on Windows
+# with "Segmentation fault at address 0xffffffffffffffff" and the exit
+# status 3, with no stack trace, in 2 of 25 full CI runs (Q260). build.zig
+# has no code of its own in the runner on this path, so the fault is in
+# Zig. On that fault the build starts again, once, with a new cache and a
+# new folder of packages, so the second build is a fresh one too.
+proc build {zig} {
+    set tmp [run::tmpdir sqlite-fresh]
+    set ::env(ZIG_GLOBAL_CACHE_DIR) $tmp
+    lassign [run::capture $zig build sqlite-smoke -Dmod-sqlite=true --summary line] rc out
+    if {$out ne ""} {puts $out}
+    return [list $rc $out $tmp]
+}
+lassign [build $zig] rc out tmp
+if {$rc != 0 && [string match "*Segmentation fault at address*" $out] &&
+        [string match "*exited with code 3:*maker*" $out]} {
+    puts "the build runner of Zig stopped with a segmentation fault: one more fresh build"
+    file delete -force $tmp zig-pkg-fresh
+    lassign [build $zig] rc out tmp
+}
 if {$rc != 0} {finish $tmp $rc}
 # The hash of the package sqlite in build.zig.zon.
 set hash ""
