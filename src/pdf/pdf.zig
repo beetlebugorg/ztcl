@@ -12,6 +12,7 @@ pub const lex = @import("lex.zig");
 pub const parse = @import("parse.zig");
 pub const filter = @import("filter.zig");
 pub const doc = @import("doc.zig");
+pub const crypt = @import("crypt.zig");
 pub const text = @import("text.zig");
 pub const labels = @import("labels.zig");
 
@@ -26,6 +27,7 @@ test {
     _ = parse;
     _ = filter;
     _ = doc;
+    _ = crypt;
     _ = text;
     _ = labels;
     _ = @import("fuzz.zig");
