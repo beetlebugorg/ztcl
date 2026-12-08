@@ -516,6 +516,17 @@ pub fn build(b: *std.Build) void {
         run.addArg(dylib[0 .. dylib.len - ".dylib".len]);
         lib_step.dependOn(&b.addInstallLibFile(signed, dylib).step);
     } else lib_step.dependOn(&b.addInstallArtifact(libztcl, .{}).step);
+    // libtommath.dll of the 9 levels on Windows (ztcl#1363): the bignum
+    // functions with the names of libtommath, as jumps to the Tcl DLL.
+    if (t.os.tag == .windows and api_level.compat[0] == '9') {
+        const tm = b.addLibrary(.{ .name = "libtommath", .linkage = .dynamic, .root_module = b.createModule(.{
+            .root_source_file = b.path("src/libtommath.zig"),
+            .target = target,
+            .optimize = runner_optimize,
+        }) });
+        tm.root_module.linkLibrary(libztcl);
+        lib_step.dependOn(&b.addInstallArtifact(tm, .{}).step);
+    }
     // The kit has the headers and the files of Tcl 8.6. The kits of 9.0
     // and 9.1 come with their slot tables (ztcl#1904).
     if (api_level.compat[0] == '8') addKit(b, lib_step, target);

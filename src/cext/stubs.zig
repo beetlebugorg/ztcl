@@ -45,6 +45,7 @@ pub const groups = .{
     @import("cmds.zig").slots,
     @import("threads.zig").slots,
     @import("fs.zig").slots,
+    @import("tommath.zig").slots,
 };
 
 /// `TclStubHooks` of `tclDecls.h`.

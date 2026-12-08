@@ -83,5 +83,13 @@ pub fn exportAll(comptime first: anytype, comptime last: anytype) void {
         for (.{ "Tcl_InitSubsystems", "Tcl_FindExecutable", "Tcl_SetPanicProc", "Tcl_StaticLibrary" }) |nm| {
             @export(&@field(app.extra9, nm), .{ .name = nm });
         }
+        // The bignum functions, with the names of Tcl and of libtommath
+        // (ztcl#1363): a _tkinter built with TCL_WITH_EXTERNAL_TOMMATH
+        // imports mp_init and the others.
+        const tm = @import("cext/tommath.zig");
+        for (tm.names) |n| if (n) |nm| {
+            @export(&@field(tm.slots, nm), .{ .name = nm });
+            if (std.mem.startsWith(u8, nm, "TclBN_mp_")) @export(&@field(tm.slots, nm), .{ .name = nm["TclBN_".len..] });
+        };
     }
 }

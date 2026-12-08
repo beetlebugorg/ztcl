@@ -1,0 +1,1 @@
+- **libztcl at Tcl 9 has the bignum functions** (#1363). The 9.0 and 9.1 libraries export the `mp_` functions of `tclTomMath.h` as `TclBN_mp_*` and as `mp_*`, and `Tcl_NewBignumObj`, `Tcl_GetBignumFromObj`, and the other slots that take an `mp_int`. On Windows the build also makes `libtommath.dll`. A `_tkinter` built for Tcl 9 with `TCL_WITH_EXTERNAL_TOMMATH` needs them.
