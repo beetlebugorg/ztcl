@@ -2,6 +2,7 @@
 //!
 //!   zig build search-bench -- gen FILE MB article|caption SEED
 //!   zig build search-bench -- tok FILE [THREADS]
+//!   zig build search-bench -- index FILE OUT VOCAB SEED QUERIES [DICT_BLOCK]
 //!
 //! gen writes a synthetic corpus (corpus.zig) with 64 bytes of zero at the
 //! end. tok maps the file and tokenizes it, the best of 3 runs, and prints
@@ -9,12 +10,20 @@
 //! thread tokenizes the whole file and the bench prints the total GB/s of
 //! the wall clock.
 //!
+//! index tokenizes FILE into the postings builder, writes the segment to
+//! OUT, and prints the CPU time of each phase and the peak memory. Then it
+//! maps OUT and runs QUERIES random queries of 1 to 3 terms of the
+//! vocabulary of gen (VOCAB words, SEED), with no cache and with a cache
+//! for the session, and prints the bytes and the round trips.
+//!
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
 const buf = @import("buf.zig");
 const corpus = @import("corpus.zig");
 const tokenize = @import("tokenize.zig");
+const seg = @import("segment.zig");
+const query = @import("query.zig");
 
 const Count = struct {
     n: u64 = 0,
@@ -49,7 +58,10 @@ fn tokOnce(s: []const u8, out: *Count) u64 {
 }
 
 fn tokThread(s: []const u8, out: *Count) void {
-    _ = tokOnce(s, out);
+    // A local sink: the sinks of two threads in one cache line slow both.
+    var c: Count = .{};
+    _ = tokOnce(s, &c);
+    out.* = c;
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -86,5 +98,102 @@ pub fn main(init: std.process.Init) !void {
             const dt = buf.wall() - t0;
             std.debug.print("tok\tthreads={d}\tGB/s total={d:.3}\tGB/s/thread={d:.3}\n", .{ threads, gbs(s.len * threads, dt), gbs(s.len, dt) });
         }
+    } else if (std.mem.eql(u8, cmd, "index")) {
+        try index(arena, args);
     } else return error.Usage;
+}
+
+fn ms(ns: u64) f64 {
+    return @as(f64, @floatFromInt(ns)) / 1e6;
+}
+
+fn index(arena: std.mem.Allocator, args: []const [:0]const u8) !void {
+    const s = text(args[2]);
+    const out_path = args[3];
+    const vocab_n = try std.fmt.parseInt(usize, args[4], 10);
+    const seed = try std.fmt.parseInt(u64, args[5], 10);
+    const nq = try std.fmt.parseInt(usize, args[6], 10);
+    const dict_target = if (args.len > 7) try std.fmt.parseInt(usize, args[7], 10) else 4096;
+
+    const tk = try arena.create(tokenize.Tokenizer);
+    tk.* = .{};
+    var b = seg.Builder.init(s, 24, s.len / 32 + 16);
+    const t0 = buf.now();
+    const ndocs = tk.run(s, &b);
+    const t_tok = buf.now() - t0;
+    const out = seg.write(&b, ndocs, dict_target);
+    var total = t_tok;
+    std.debug.print("index\tbytes={d}\tdocs={d}\tterms={d}\tpairs={d}\n", .{ s.len, ndocs, out.nterms, out.npostings });
+    std.debug.print("phase\ttokenize+table\tms={d:.0}\tGB/s={d:.3}\n", .{ ms(t_tok), gbs(s.len, t_tok) });
+    for (out.phases[0..out.nphase]) |p| {
+        total += p.ns;
+        std.debug.print("phase\t{s}\tms={d:.0}\n", .{ p.name, ms(p.ns) });
+    }
+    std.debug.print("total\tms={d:.0}\tGB/s/core={d:.3}\tpeak_mb={d}\n", .{ ms(total), gbs(s.len, total), buf.peakKb() / 1024 });
+    std.debug.print("size\tfile={d}\tpostings={d}\tdict={d}\ttitles={d}\thead={d}\tdict_blocks={d}\n", .{ out.len, out.post_bytes, out.dict_bytes, out.title_bytes, out.head_bytes, out.nblocks });
+    buf.writeFile(out_path, out.bytes[0..out.len]);
+    if (nq == 0) return;
+
+    // The query simulation on the file as written.
+    const m = buf.mapFile(out_path);
+    const file = m;
+    const gpa = std.heap.page_allocator;
+    const head = try query.Head.open(gpa, file);
+    const v = try corpus.Vocab.init(gpa, vocab_n, seed);
+    var sc = query.Scratch{ .acc = buf.alloc(f32, head.ndocs), .docs = buf.alloc(u32, head.ndocs + 1), .imps = buf.alloc(u32, head.ndocs + 1) };
+    var cache = std.AutoHashMap(u64, void).init(gpa);
+    var rng = corpus.Rng{ .s = seed ^ 0xA11CE };
+    const bytes_cold = try arena.alloc(u64, nq);
+    var rounds_hist: [8]u64 = @splat(0);
+    var exact: usize = 0;
+    var agree: usize = 0;
+    var warm_bytes: u64 = 0;
+    var warm_reqs: u64 = 0;
+    var cold_reqs: u64 = 0;
+    var fb: u64 = 0;
+    var tq: u64 = 0;
+    for (0..nq) |qi| {
+        var terms: [3][]const u8 = undefined;
+        const nt: usize = 1 + @as(usize, @intCast(rng.below(3)));
+        for (0..nt) |i| {
+            var r = v.sample(&rng);
+            while (r < 50) r = v.sample(&rng);
+            terms[i] = v.word(r);
+        }
+        var fc = query.Fetch{ .file = file };
+        const t1 = buf.now();
+        const res = query.tiered(gpa, &head, &fc, &sc, terms[0..nt]);
+        tq += buf.now() - t1;
+        bytes_cold[qi] = res.bytes;
+        cold_reqs += res.reqs;
+        rounds_hist[@min(res.rounds, 7)] += 1;
+        if (res.exact) exact += 1 else fb += res.fallback_bytes;
+        var fw = query.Fetch{ .file = file, .cache = &cache };
+        const rw = query.tiered(gpa, &head, &fw, &sc, terms[0..nt]);
+        warm_bytes += rw.bytes;
+        warm_reqs += rw.reqs;
+        var fx = query.Fetch{ .file = file };
+        const ref = query.exhaustive(gpa, &head, &fx, &sc, terms[0..nt]);
+        if (res.exact) {
+            var same = res.n == ref.n;
+            for (res.top[0..res.n]) |a| {
+                var found = false;
+                for (ref.top[0..ref.n]) |bb| found = found or (a.doc == bb.doc);
+                same = same and found;
+            }
+            // A tie at the 10th score can swap a document; count it as
+            // agreement when the 10th scores are equal.
+            if (!same and res.n == 10 and ref.n == 10 and @abs(res.top[9].score - ref.top[9].score) < 1e-4) same = true;
+            if (same) agree += 1;
+        }
+    }
+    std.mem.sort(u64, bytes_cold, {}, std.sort.asc(u64));
+    var sum: u64 = 0;
+    for (bytes_cold) |x| sum += x;
+    std.debug.print("head\tbytes={d}\trequests={d}\n", .{ head.head_bytes, head.head_reqs });
+    std.debug.print("query\tn={d}\tcold_mean_bytes={d}\tp50={d}\tp90={d}\tp99={d}\tmax={d}\treqs/query={d:.2}\n", .{ nq, sum / nq, bytes_cold[nq / 2], bytes_cold[nq * 9 / 10], bytes_cold[nq * 99 / 100], bytes_cold[nq - 1], @as(f64, @floatFromInt(cold_reqs)) / @as(f64, @floatFromInt(nq)) });
+    std.debug.print("query\twarm_mean_bytes={d}\twarm_reqs/query={d:.2}\texact={d}/{d}\tagree_with_full={d}/{d}\tfallback_mean_bytes={d}\tcpu_us/query={d:.1}\n", .{ warm_bytes / nq, @as(f64, @floatFromInt(warm_reqs)) / @as(f64, @floatFromInt(nq)), exact, nq, agree, exact, if (nq > exact) fb / (nq - exact) else 0, @as(f64, @floatFromInt(tq)) / 1e3 / @as(f64, @floatFromInt(nq)) });
+    std.debug.print("rounds", .{});
+    for (rounds_hist, 0..) |c, i| if (c > 0) std.debug.print("\t{d}:{d}", .{ i, c });
+    std.debug.print("\n", .{});
 }
