@@ -441,3 +441,29 @@ test "cext: each function of a slot has the integer types of its Tcl release" {
     for (bad) |n| std.debug.print("{s} slot of another type: {s}\n", .{ @tagName(abi.version), n });
     try std.testing.expectEqual(@as(usize, 0), bad.len);
 }
+
+test "cext: a function with int in place of Tcl_Size gives its slot and argument" {
+    const Bad = struct {
+        pub fn Tcl_AppendToObj(o: ?*anyopaque, b: [*c]const u8, n: c_int) callconv(.c) void {
+            _ = .{ o, b, n };
+        }
+        pub fn Tcl_GetCharLength(o: ?*anyopaque) callconv(.c) c_int {
+            _ = o;
+            return 0;
+        }
+        pub fn Tcl_NewStringObj(b: [*c]const u8, n: isize) callconv(.c) ?*anyopaque {
+            _ = .{ b, n };
+            return null;
+        }
+    };
+    const abi = @import("abi.zig");
+    const pub90 = &abi.Version.@"9.0".slots().public;
+    const bad = comptime abi.check(.{Bad}, pub90, isize);
+    try std.testing.expectEqual(@as(usize, 2), bad.len);
+    try std.testing.expectEqualStrings("Tcl_AppendToObj: argument 3", bad[0]);
+    try std.testing.expectEqualStrings("Tcl_GetCharLength: the result", bad[1]);
+    // The same functions have the types of 8.6 except Tcl_NewStringObj.
+    const bad86 = comptime abi.check(.{Bad}, &abi.Version.@"8.6".slots().public, c_int);
+    try std.testing.expectEqual(@as(usize, 1), bad86.len);
+    try std.testing.expectEqualStrings("Tcl_NewStringObj: argument 2", bad86[0]);
+}
