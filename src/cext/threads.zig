@@ -42,8 +42,8 @@ const ERROR: c_int = 1;
 /// Guards the first use of each mutex, condition, and data key.
 var init_lock: c.pthread_mutex_t = .{};
 
-const Mutex = c.pthread_mutex_t;
-const Cond = c.pthread_cond_t;
+pub const Mutex = c.pthread_mutex_t;
+pub const Cond = c.pthread_cond_t;
 
 fn mutexOf(p: *?*Mutex) *Mutex {
     if (@atomicLoad(?*Mutex, p, .acquire)) |m| return m;
@@ -168,6 +168,7 @@ pub fn Tcl_DeleteThreadExitHandler(proc: ExitProc, cd: ?*anyopaque) callconv(.c)
 /// Runs the exit handlers of this thread, last in first, and frees its
 /// thread data.
 pub fn Tcl_FinalizeThread() callconv(.c) void {
+    @import("notify.zig").finalizeThread();
     while (exit_handlers.pop()) |h| h.proc(h.cd);
     exit_handlers.deinit(gpa);
     for (blocks.items) |b| if (b) |p| c.free(p);

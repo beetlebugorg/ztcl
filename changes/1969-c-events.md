@@ -1,0 +1,1 @@
+- **libztcl has the event functions of the C API** (#1969): `Tcl_DoOneEvent`, `Tcl_CreateTimerHandler`, `Tcl_DeleteTimerHandler`, `Tcl_QueueEvent`, `Tcl_ThreadQueueEvent`, `Tcl_ThreadAlert`, and on Unix the file handlers. `Tcl_DoOneEvent` also runs the `after` timers, `fileevent` handlers, and idle scripts of the interps of its thread.
