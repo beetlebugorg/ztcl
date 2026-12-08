@@ -86,6 +86,8 @@ pub const Model = struct {
     net: Net,
     params: u64,
     languages: []const []const u8,
+    /// True after `quantize`.
+    int8: bool = false,
 
     /// `config` and `tokenizer` are the texts of the files. `weights`
     /// must stay alive until `deinit`.
@@ -131,6 +133,7 @@ pub const Model = struct {
         }
         errdefer m.freeNet();
         m.params = 0;
+        m.int8 = false;
         var ti = m.file.tensors.valueIterator();
         while (ti.next()) |t| m.params += t.count();
         const vocab = switch (m.net) {
@@ -140,6 +143,17 @@ pub const Model = struct {
         if (m.tokens.pieces.len > vocab or m.tokens.id("<|startoftranscript|>") == null) return error.BadTokenizer;
         if (fam == .cohere_asr_v2 and m.tokens.id("\u{2581}") == null) return error.BadTokenizer;
         return m;
+    }
+
+    /// Turns the big weight matrices into int8 with a scale for each row
+    /// (`kernels.quantizeAll`). The int8 copies live in the arena of the
+    /// net. The small matrices still point into the weights.
+    pub fn quantize(m: *Model) error{OutOfMemory}!void {
+        switch (m.net) {
+            .cohere_asr_v2 => |*c| try k.quantizeAll(c.net.arena.allocator(), &c.net),
+            .whisper => |*w| try k.quantizeAll(w.arena.allocator(), w),
+        }
+        m.int8 = true;
     }
 
     fn freeNet(m: *Model) void {

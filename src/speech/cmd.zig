@@ -167,9 +167,16 @@ fn unmap(h: *const Handle, gpa: std.mem.Allocator) void {
     } else gpa.free(h.weights);
 }
 
-/// `ztcl::speech load PATH`.
+/// `ztcl::speech load PATH ?-weights file|int8?`.
 fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    if (argv.len != 2) return it.wrongArgs("ztcl::speech load path");
+    const load_usage = "ztcl::speech load path ?-weights file|int8?";
+    if (argv.len != 2 and argv.len != 4) return it.wrongArgs(load_usage);
+    var int8 = false;
+    if (argv.len == 4) {
+        if (!std.mem.eql(u8, try it.str(argv[2]), "-weights")) return fail(it, "bad option \"{s}\": must be -weights", .{try it.str(argv[2])});
+        const wv = try it.str(argv[3]);
+        if (std.mem.eql(u8, wv, "int8")) int8 = true else if (!std.mem.eql(u8, wv, "file")) return fail(it, "bad weights \"{s}\": must be file or int8", .{wv});
+    }
     try needFile(it, "load");
     const path = try it.str(argv[1]);
     const gpa = it.heap.backing;
@@ -192,6 +199,11 @@ fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             error.BadTokenizer => fail(it, "ztcl::speech load: the file tokenizer.json of \"{s}\" is not valid", .{path}),
             else => fail(it, "ztcl::speech load: the weights \"{s}\" are not valid for the config", .{weights_path}),
         };
+    };
+    if (int8) h.model.quantize() catch |e| {
+        h.model.deinit();
+        unmap(&h, gpa);
+        return e;
     };
     // The alignment tokenizer of the word times, when the folder has one.
     const al = readOptional(it, gpa, try std.fmt.allocPrint(it.alloc(), "{s}/alignment_tokenizer/tokenizer.json", .{dir})) catch |e| {
@@ -289,6 +301,7 @@ fn modelCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             .{ .str = "rate" },       .{ .int = speech.rate },
             .{ .str = "mapped" },     .{ .int = @intFromBool(h.mapped) },
             .{ .str = "words" },      .{ .int = @intFromBool(m.canTimeWords()) },
+            .{ .str = "weights" },    .{ .str = if (m.int8) "int8" else "file" },
         };
         return value.newList(it.alloc(), &items);
     }

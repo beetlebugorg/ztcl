@@ -11,6 +11,11 @@
 //!   threads does not change the bits. The input rows go in blocks of 32
 //!   that stay in the cache, and each step reads 2 weight rows and 4
 //!   input rows for 8 vector multiply-adds.
+//! - With `-weights int8` of `load`, `quantizeAll` turns each big matrix
+//!   into int8 with one scale for each row (each output channel): the
+//!   largest absolute value of the row maps to 127. The matmul widens 16
+//!   int8 values to f32, sums them as for BF16, and multiplies the sum of
+//!   the row by its scale at the end.
 //! - The activations are f32, row by row.
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
@@ -19,7 +24,7 @@ const pool = @import("../tensor/pool.zig");
 pub const lanes = 16;
 const V = @Vector(lanes, f32);
 
-pub const WType = enum { bf16, f32 };
+pub const WType = enum { bf16, f32, i8 };
 
 /// A weight matrix of `rows` x `cols`, row by row, in the bytes of a file.
 pub const Mat = struct {
@@ -27,6 +32,13 @@ pub const Mat = struct {
     data: []const u8,
     rows: usize,
     cols: usize,
+    /// The scale of each row, for `.i8`.
+    scale: []const f32 = &.{},
+
+    fn rowI8(m: Mat, r: usize) []const i8 {
+        const p: [*]const i8 = @ptrCast(m.data.ptr);
+        return p[r * m.cols ..][0..m.cols];
+    }
 
     fn rowBf16(m: Mat, r: usize) []align(1) const u16 {
         const p: [*]align(1) const u16 = @ptrCast(m.data.ptr);
@@ -43,6 +55,7 @@ pub const Mat = struct {
         return switch (m.dtype) {
             .bf16 => bf16(m.rowBf16(r)[c]),
             .f32 => m.rowF32(r)[c],
+            .i8 => @as(f32, @floatFromInt(m.rowI8(r)[c])) * m.scale[r],
         };
     }
 
@@ -58,6 +71,11 @@ pub inline fn bf16(x: u16) f32 {
 
 inline fn loadW(comptime dt: WType, w: anytype, i: usize) V {
     if (dt == .f32) return w[i..][0..lanes].*;
+    if (dt == .i8) {
+        const q: @Vector(lanes, i8) = w[i..][0..lanes].*;
+        const wide: @Vector(lanes, i32) = q;
+        return @floatFromInt(wide);
+    }
     const u: @Vector(lanes, u16) = w[i..][0..lanes].*;
     const wide: @Vector(lanes, u32) = u;
     return @bitCast(wide << @splat(16));
@@ -104,10 +122,18 @@ const LinearJob = struct {
         const K = j.w.cols;
         const N = j.w.rows;
         const kv = K - K % lanes;
-        var w: [nc]if (dt == .bf16) []align(1) const u16 else []align(1) const f32 = undefined;
+        var w: [nc]switch (dt) {
+            .bf16 => []align(1) const u16,
+            .f32 => []align(1) const f32,
+            .i8 => []const i8,
+        } = undefined;
         var b: [nc]f32 = undefined;
         inline for (0..nc) |c| {
-            w[c] = if (dt == .bf16) j.w.rowBf16(n + c) else j.w.rowF32(n + c);
+            w[c] = switch (dt) {
+                .bf16 => j.w.rowBf16(n + c),
+                .f32 => j.w.rowF32(n + c),
+                .i8 => j.w.rowI8(n + c),
+            };
             b[c] = if (j.bias) |bb| bb[n + c] else 0;
         }
         var t = t0;
@@ -129,9 +155,14 @@ const LinearJob = struct {
                         var s = @reduce(.Add, acc[q][c]);
                         var ii = kv;
                         while (ii < K) : (ii += 1) {
-                            const wf: f32 = if (dt == .bf16) bf16(w[c][ii]) else w[c][ii];
+                            const wf: f32 = switch (dt) {
+                                .bf16 => bf16(w[c][ii]),
+                                .f32 => w[c][ii],
+                                .i8 => @floatFromInt(w[c][ii]),
+                            };
                             s += j.x[(t + q) * K + ii] * wf;
                         }
+                        if (dt == .i8) s *= j.w.scale[n + c];
                         j.out[(t + q) * N + n + c] = s + b[c];
                     };
                     t += r;
@@ -149,6 +180,50 @@ pub fn linear(ctx: Ctx, out: []f32, x: []const f32, T: usize, w: Mat, bias: ?[]c
     const per = (w.rows + parts - 1) / parts;
     const job: LinearJob = .{ .out = out, .x = x, .t = T, .w = w, .bias = bias, .per = per };
     pool.run(ctx.threads, (w.rows + per - 1) / per, &job, LinearJob.part);
+}
+
+/// The matrix `m` in int8 with one scale for each row, in memory of `a`.
+pub fn quantize(a: std.mem.Allocator, m: Mat) std.mem.Allocator.Error!Mat {
+    const q = try a.alloc(i8, m.rows * m.cols);
+    const scale = try a.alloc(f32, m.rows);
+    for (0..m.rows) |r| {
+        var big: f32 = 0;
+        for (0..m.cols) |c| big = @max(big, @abs(m.at(r, c)));
+        scale[r] = if (big > 0) big / 127 else 1;
+        const inv = 1 / scale[r];
+        for (q[r * m.cols ..][0..m.cols], 0..) |*o, c| o.* = @intFromFloat(@round(std.math.clamp(m.at(r, c) * inv, -127, 127)));
+    }
+    return .{ .dtype = .i8, .data = std.mem.sliceAsBytes(q), .rows = m.rows, .cols = m.cols, .scale = scale };
+}
+
+/// Turns each matrix of the weights `p` (a pointer to a model struct)
+/// into int8: the fields of type `Mat` and `?Mat`, and the slices of
+/// `Mat` and of structs with them, 3 levels deep. A field with a name
+/// that ends in `_pos` (a table of positions, not a matmul) and a matrix
+/// of fewer than 64 columns stay as they are.
+pub fn quantizeAll(a: std.mem.Allocator, p: anytype) std.mem.Allocator.Error!void {
+    return walk(a, p, 3);
+}
+
+fn walk(a: std.mem.Allocator, p: anytype, comptime depth: u32) std.mem.Allocator.Error!void {
+    const T = @TypeOf(p.*);
+    if (T == Mat) {
+        if (p.dtype != .i8 and p.cols >= 64) p.* = try quantize(a, p.*);
+        return;
+    }
+    if (depth == 0) return;
+    switch (@typeInfo(T)) {
+        .@"struct" => |info| inline for (info.field_names) |name| {
+            if (comptime !std.mem.endsWith(u8, name, "_pos")) try walk(a, &@field(p.*, name), depth - 1);
+        },
+        .optional => |o| if (o.child == Mat) {
+            if (p.*) |*v| try walk(a, v, depth - 1);
+        },
+        .pointer => |pi| if (pi.size == .slice and !pi.attrs.@"const" and (pi.child == Mat or @typeInfo(pi.child) == .@"struct")) {
+            for (p.*) |*e| try walk(a, e, depth - 1);
+        },
+        else => {},
+    }
 }
 
 /// RMSNorm of each row of `width` values: x / sqrt(mean(x^2) + eps) * g.
@@ -330,4 +405,24 @@ test "kernels: attention of one key gives its value" {
     const a: Attn = .{ .q = &q, .k = &k, .v = &v, .out = &out, .tq = 1, .tk = 1, .heads = 2, .kv_heads = 1, .dim = 2, .scratch = &scratch };
     a.run(.{});
     try std.testing.expectEqualSlices(f32, &.{ 3, 4, 3, 4 }, &out);
+}
+
+test "kernels: linear with int8 weights is near the BF16 result" {
+    const gpa = std.testing.allocator;
+    const N = 5;
+    const K = 70;
+    var w: [N * K]f32 = undefined;
+    var x: [3 * K]f32 = undefined;
+    for (&w, 0..) |*v, i| v.* = @sin(@as(f32, @floatFromInt(i)) * 0.37);
+    for (&x, 0..) |*v, i| v.* = @cos(@as(f32, @floatFromInt(i)) * 0.11);
+    const m: Mat = .{ .dtype = .f32, .data = std.mem.sliceAsBytes(&w), .rows = N, .cols = K };
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const q = try quantize(arena.allocator(), m);
+    var y0: [3 * N]f32 = undefined;
+    var y1: [3 * N]f32 = undefined;
+    linear(.{}, &y0, &x, 3, m, null);
+    linear(.{}, &y1, &x, 3, q, null);
+    for (y0, y1) |a, b| try std.testing.expectApproxEqAbs(a, b, 0.05);
+    try std.testing.expectApproxEqAbs(m.at(2, 9), q.at(2, 9), 0.01);
 }
