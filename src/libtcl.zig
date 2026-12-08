@@ -72,7 +72,9 @@ pub fn exportAll(comptime first: anytype, comptime last: anytype) void {
     exportTable(.public, first, last);
     exportTable(.internal, first, last);
     exportTable(.int_plat, first, last);
-    for (.{ "Tcl_Main", "Tcl_MainEx", "Tcl_PkgInitStubsCheck", "Tcl_GetMemoryInfo" }) |nm| {
+    for (.{ "Tcl_MainEx", "Tcl_PkgInitStubsCheck", "Tcl_GetMemoryInfo" }) |nm| {
         @export(&@field(app.extra, nm), .{ .name = nm });
     }
+    // Tcl 9 has Tcl_Main as a macro of Tcl_MainEx.
+    if (@import("cext/abi.zig").version == .@"8.6") @export(&app.extra.Tcl_Main, .{ .name = "Tcl_Main" });
 }

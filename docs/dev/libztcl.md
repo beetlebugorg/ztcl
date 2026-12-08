@@ -12,6 +12,19 @@ The step writes `zig-out/lib/libtcl8.6.so` on Linux (the SONAME is `libtcl8.6.so
 
 `-Dtcl-api=9.0` or `-Dtcl-api=9.1` builds the C API level of that Tcl in place of 8.6 (ztcl#1359, `src/cext/api.zig`): `libtcl9.0.so`, `libtcl9.0.dylib`, or `tcl90.dll` (and `9.1`, `tcl91.dll`). The SONAME is the file name. On macOS the install name is `@rpath/FILE`, and the compatibility version and the current version are 8.6.0 and 8.6.16, 9.0.0 and 9.0.4, or 9.1.0 and 9.1.0: the linker of Zig writes no compatibility version, so `tools/macho-sign` writes both into `LC_ID_DYLIB` and signs the library again. An interp of `Tcl_CreateInterp` follows the release of the level (`info patchlevel` gives `8.6.16`, `9.0.4`, or `9.1.0`). Another value stops the build with `-Dtcl-api must be 8.6, 9.0, or 9.1`. The slot tables and the kit of 9.0 and 9.1 are ztcl#1904: a 9 build has the C ABI checks of `src/cext/abi.zig` and installs no kit yet.
 
+
+### API levels
+
+Each level has its own stubs tables (ztcl#1360): `src/cext/table.zig` uses the slot file of `api.level` (`slots.zig`, `slots_9_0.zig`, or `slots_9_1.zig`, from `tools/cext/stubs.tcl`). The library exports the names of those tables, so a name of one level only is an export of that level only, and the table that `Tcl_InitStubs` gives a package has the magic of the level.
+
+| | 8.6 | 9.0 | 9.1 |
+|---|---|---|---|
+| `TCL_STUB_MAGIC` | `0xFCA3BACF` | `0xFCA3BAD3` on a 64-bit target (`0xFCA3BACB` plus the size of a pointer) | the same as 9.0 |
+| Exports on x86-64 Windows (`dumpbin -exports`, 2026-12-08) | 825 | 794 | 812 |
+| Only at this level, for example | `Tcl_Eval`, `Tcl_StaticPackage`, `Tcl_Main` | `Tcl_GetBoolFromObj`, `TclZipfs_Mount` (also 9.1), `Tcl_GetString`, `Tcl_GetBoolean` (also 8.6) | `Tcl_GetMonotonicTime`, `Tcl_IsEmpty` |
+
+`tools/libztcl/exports.sh [zig]` builds the three levels and checks these names with `nm` (Linux, macOS) or `dumpbin` (Windows, `DUMPBIN`). In Tcl 9, `Tcl_Main` is a macro of `Tcl_MainEx`, so the 9 levels do not export it.
+
 On x86-64 Windows the variadic slots have the entry points of `src/cext/va.zig` (ztcl#1367), the thread slots use an SRWLOCK, a CONDITION_VARIABLE, and CreateThread (`src/cext/pthread_windows.zig`), and `load` uses LoadLibraryW (`src/cext/dl.zig`). A program with `wmain` gets `Tcl_MainExW`, and the platform stubs tables have the layout of Windows there (`Tcl_WinUtfToTChar`, `Tcl_WinTCharToUtf`). The library has the cext code of `-Dcext=true` in it, so `load` of C packages works in each interp.
 
 A program that links libtcl8.6 dynamically uses libztcl with `LD_LIBRARY_PATH`:
