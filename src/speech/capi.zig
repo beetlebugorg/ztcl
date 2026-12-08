@@ -48,7 +48,7 @@ fn statusOf(e: anyerror) c_int {
         error.TooLong => .too_long,
         else => .io,
     };
-    return @intFromEnum(s);
+    return @backingInt(s);
 }
 
 fn closeFd(fd: std.posix.fd_t) void {
@@ -92,12 +92,12 @@ fn bytes(p: ?*const anyopaque, n: usize) []const u8 {
 }
 
 export fn ztcl_speech_load(config: ?*const anyopaque, config_len: usize, tokenizer: ?*const anyopaque, tokenizer_len: usize, weights: ?*const anyopaque, weights_len: usize, out: ?*?*Model) c_int {
-    const o = out orelse return @intFromEnum(Status.bad_argument);
+    const o = out orelse return @backingInt(Status.bad_argument);
     o.* = null;
     const m = speech.Model.load(gpa, bytes(config, config_len), bytes(tokenizer, tokenizer_len), bytes(weights, weights_len)) catch |e| return statusOf(e);
     const h = gpa.create(Model) catch {
         m.deinit();
-        return @intFromEnum(Status.out_of_memory);
+        return @backingInt(Status.out_of_memory);
     };
     h.* = .{ .m = m, .map = null };
     o.* = h;
@@ -120,23 +120,23 @@ fn readAll(dir: std.posix.fd_t, name: [*:0]const u8) ![]u8 {
 }
 
 export fn ztcl_speech_load_dir(path: ?[*:0]const u8, out: ?*?*Model) c_int {
-    const o = out orelse return @intFromEnum(Status.bad_argument);
+    const o = out orelse return @backingInt(Status.bad_argument);
     o.* = null;
-    const p = path orelse return @intFromEnum(Status.bad_argument);
-    if (comptime !can_map) return @intFromEnum(Status.unsupported);
-    const dir = std.posix.openatZ(std.posix.AT.FDCWD, p, .{ .DIRECTORY = true, .CLOEXEC = true }, 0) catch return @intFromEnum(Status.io);
+    const p = path orelse return @backingInt(Status.bad_argument);
+    if (comptime !can_map) return @backingInt(Status.unsupported);
+    const dir = std.posix.openatZ(std.posix.AT.FDCWD, p, .{ .DIRECTORY = true, .CLOEXEC = true }, 0) catch return @backingInt(Status.io);
     defer closeFd(dir);
     const config = readAll(dir, "config.json") catch |e| return statusOf(e);
     defer gpa.free(config);
     const tok = readAll(dir, "tokenizer.json") catch |e| return statusOf(e);
     defer gpa.free(tok);
-    const wfd = std.posix.openatZ(dir, "model.safetensors", .{ .CLOEXEC = true }, 0) catch return @intFromEnum(Status.io);
+    const wfd = std.posix.openatZ(dir, "model.safetensors", .{ .CLOEXEC = true }, 0) catch return @backingInt(Status.io);
     defer closeFd(wfd);
     const rc = std.posix.system.lseek(wfd, 0, std.posix.SEEK.END);
-    if (std.posix.errno(rc) != .SUCCESS) return @intFromEnum(Status.io);
+    if (std.posix.errno(rc) != .SUCCESS) return @backingInt(Status.io);
     const end: u64 = @intCast(rc);
-    if (end == 0 or end > std.math.maxInt(usize)) return @intFromEnum(Status.bad_weights);
-    const map = std.posix.mmap(null, @intCast(end), .{ .READ = true }, .{ .TYPE = .PRIVATE }, wfd, 0) catch return @intFromEnum(Status.io);
+    if (end == 0 or end > std.math.maxInt(usize)) return @backingInt(Status.bad_weights);
+    const map = std.posix.mmap(null, @intCast(end), .{ .READ = true }, .{ .TYPE = .PRIVATE }, wfd, 0) catch return @backingInt(Status.io);
     const m = speech.Model.load(gpa, config, tok, map) catch |e| {
         std.posix.munmap(map);
         return statusOf(e);
@@ -144,7 +144,7 @@ export fn ztcl_speech_load_dir(path: ?[*:0]const u8, out: ?*?*Model) c_int {
     const h = gpa.create(Model) catch {
         m.deinit();
         std.posix.munmap(map);
-        return @intFromEnum(Status.out_of_memory);
+        return @backingInt(Status.out_of_memory);
     };
     h.* = .{ .m = m, .map = map };
     // The alignment tokenizer of the word times, when the folder has one.
@@ -162,7 +162,7 @@ export fn ztcl_speech_load_dir(path: ?[*:0]const u8, out: ?*?*Model) c_int {
 /// Sets the alignment tokenizer (the bytes of
 /// `alignment_tokenizer/tokenizer.json`) of a model of `ztcl_speech_load`.
 export fn ztcl_speech_set_aligner(h: ?*Model, text: ?*const anyopaque, len: usize) c_int {
-    const m = h orelse return @intFromEnum(Status.bad_argument);
+    const m = h orelse return @backingInt(Status.bad_argument);
     m.m.setAligner(bytes(text, len)) catch |e| return statusOf(e);
     return 0;
 }
@@ -175,10 +175,10 @@ export fn ztcl_speech_can_time_words(h: ?*Model) c_int {
 
 /// The timed words of the samples, as segments of one word each.
 export fn ztcl_speech_words(h: ?*Model, samples: ?[*]const f32, n: usize, rate: u32, o: ?*const Options, out: ?*[*]Segment, count: ?*usize) c_int {
-    const m = h orelse return @intFromEnum(Status.bad_argument);
-    const p = out orelse return @intFromEnum(Status.bad_argument);
-    const c = count orelse return @intFromEnum(Status.bad_argument);
-    if (!m.m.canTimeWords()) return @intFromEnum(Status.unsupported);
+    const m = h orelse return @backingInt(Status.bad_argument);
+    const p = out orelse return @backingInt(Status.bad_argument);
+    const c = count orelse return @backingInt(Status.bad_argument);
+    if (!m.m.canTimeWords()) return @backingInt(Status.unsupported);
     const x: []const f32 = if (samples) |s| s[0..n] else &.{};
     var opts = optsOf(o);
     opts.words = true;
@@ -187,7 +187,7 @@ export fn ztcl_speech_words(h: ?*Model, samples: ?[*]const f32, n: usize, rate: 
     defer speech.freeSegments(gpa, segs);
     var total: usize = 0;
     for (segs) |sg| total += sg.words.len;
-    const list = gpa.alloc(Segment, total) catch return @intFromEnum(Status.out_of_memory);
+    const list = gpa.alloc(Segment, total) catch return @backingInt(Status.out_of_memory);
     var i: usize = 0;
     for (segs) |*sg| {
         for (sg.words) |*w| {
@@ -236,9 +236,9 @@ fn joined(segs: []speech.Segment, text: *[*]u8, len: *usize) !void {
 }
 
 export fn ztcl_speech_transcribe(h: ?*Model, samples: ?[*]const f32, n: usize, rate: u32, o: ?*const Options, text: ?*[*]u8, len: ?*usize) c_int {
-    const m = h orelse return @intFromEnum(Status.bad_argument);
-    const t = text orelse return @intFromEnum(Status.bad_argument);
-    const l = len orelse return @intFromEnum(Status.bad_argument);
+    const m = h orelse return @backingInt(Status.bad_argument);
+    const t = text orelse return @backingInt(Status.bad_argument);
+    const l = len orelse return @backingInt(Status.bad_argument);
     const x: []const f32 = if (samples) |s| s[0..n] else &.{};
     const segs = run(m, x, rate, o) catch |e| return statusOf(e);
     joined(segs, t, l) catch |e| return statusOf(e);
@@ -246,9 +246,9 @@ export fn ztcl_speech_transcribe(h: ?*Model, samples: ?[*]const f32, n: usize, r
 }
 
 export fn ztcl_speech_transcribe_wav(h: ?*Model, wav: ?*const anyopaque, wav_len: usize, o: ?*const Options, text: ?*[*]u8, len: ?*usize) c_int {
-    const m = h orelse return @intFromEnum(Status.bad_argument);
-    const t = text orelse return @intFromEnum(Status.bad_argument);
-    const l = len orelse return @intFromEnum(Status.bad_argument);
+    const m = h orelse return @backingInt(Status.bad_argument);
+    const t = text orelse return @backingInt(Status.bad_argument);
+    const l = len orelse return @backingInt(Status.bad_argument);
     const segs = runWav(m, bytes(wav, wav_len), o) catch |e| return statusOf(e);
     joined(segs, t, l) catch |e| return statusOf(e);
     return 0;
@@ -268,9 +268,9 @@ fn segList(segs: []speech.Segment, out: *[*]Segment, count: *usize) !void {
 }
 
 export fn ztcl_speech_segments(h: ?*Model, samples: ?[*]const f32, n: usize, rate: u32, o: ?*const Options, out: ?*[*]Segment, count: ?*usize) c_int {
-    const m = h orelse return @intFromEnum(Status.bad_argument);
-    const p = out orelse return @intFromEnum(Status.bad_argument);
-    const c = count orelse return @intFromEnum(Status.bad_argument);
+    const m = h orelse return @backingInt(Status.bad_argument);
+    const p = out orelse return @backingInt(Status.bad_argument);
+    const c = count orelse return @backingInt(Status.bad_argument);
     const x: []const f32 = if (samples) |s| s[0..n] else &.{};
     const segs = run(m, x, rate, o) catch |e| return statusOf(e);
     segList(segs, p, c) catch |e| return statusOf(e);
@@ -318,9 +318,9 @@ const Stream = struct {
 };
 
 export fn ztcl_speech_stream_open(h: ?*Model, c: ?*const StreamConfig, o: ?*const Options, out: ?*?*Stream) c_int {
-    const m = h orelse return @intFromEnum(Status.bad_argument);
-    const res = out orelse return @intFromEnum(Status.bad_argument);
-    const x = gpa.create(Stream) catch return @intFromEnum(Status.out_of_memory);
+    const m = h orelse return @backingInt(Status.bad_argument);
+    const res = out orelse return @backingInt(Status.bad_argument);
+    const x = gpa.create(Stream) catch return @backingInt(Status.out_of_memory);
     x.* = .{ .s = undefined };
     var cfg: stream.Config = .{ .opts = .{ .threads = 1 } };
     if (o) |op| {
@@ -337,11 +337,11 @@ export fn ztcl_speech_stream_open(h: ?*Model, c: ?*const StreamConfig, o: ?*cons
     }
     if (cfg.rate < 1000 or cfg.rate > 384000) {
         freeStream(x);
-        return @intFromEnum(Status.bad_argument);
+        return @backingInt(Status.bad_argument);
     }
     x.s = stream.Stream.open(gpa, m.m, cfg) catch {
         freeStream(x);
-        return @intFromEnum(Status.out_of_memory);
+        return @backingInt(Status.out_of_memory);
     };
     res.* = x;
     return 0;
@@ -357,15 +357,15 @@ fn freeStream(x: *Stream) void {
 
 /// Adds mono samples. It does not wait for the worker.
 export fn ztcl_speech_stream_feed(h: ?*Stream, samples: ?[*]const f32, n: usize) c_int {
-    const x = h orelse return @intFromEnum(Status.bad_argument);
-    const p = samples orelse return if (n == 0) 0 else @intFromEnum(Status.bad_argument);
+    const x = h orelse return @backingInt(Status.bad_argument);
+    const p = samples orelse return if (n == 0) 0 else @backingInt(Status.bad_argument);
     x.s.feed(p[0..n]) catch |e| return statusOf(e);
     return 0;
 }
 
 /// Ends the utterance at the end of the samples, and waits for its text.
 export fn ztcl_speech_stream_flush(h: ?*Stream) c_int {
-    const x = h orelse return @intFromEnum(Status.bad_argument);
+    const x = h orelse return @backingInt(Status.bad_argument);
     x.s.flush() catch |e| return statusOf(e);
     return 0;
 }
@@ -373,15 +373,15 @@ export fn ztcl_speech_stream_flush(h: ?*Stream) c_int {
 /// The next result, after a wait of at most `timeout_ms`. `*got` is 1
 /// with a result, else 0. Free the text with ztcl_speech_free_text.
 export fn ztcl_speech_stream_next(h: ?*Stream, timeout_ms: u32, out: ?*StreamResult, got: ?*c_int) c_int {
-    const x = h orelse return @intFromEnum(Status.bad_argument);
-    const r = out orelse return @intFromEnum(Status.bad_argument);
-    const g = got orelse return @intFromEnum(Status.bad_argument);
+    const x = h orelse return @backingInt(Status.bad_argument);
+    const r = out orelse return @backingInt(Status.bad_argument);
+    const g = got orelse return @backingInt(Status.bad_argument);
     g.* = 0;
     if (x.head == x.queue.items.len) {
         x.queue.clearRetainingCapacity();
         x.head = 0;
         if (!x.s.ready() and timeout_ms > 0) x.s.wait(@as(u64, timeout_ms) * std.time.ns_per_ms);
-        x.s.take(&x.queue) catch return @intFromEnum(Status.out_of_memory);
+        x.s.take(&x.queue) catch return @backingInt(Status.out_of_memory);
         if (x.queue.items.len == 0) return 0;
     }
     const item = x.queue.items[x.head];

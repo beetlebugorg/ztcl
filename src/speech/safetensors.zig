@@ -43,9 +43,9 @@ pub const DType = enum {
 
     fn of(name: []const u8) ?DType {
         const table = .{
-            .{ "BF16", DType.bf16 }, .{ "F16", DType.f16 },   .{ "F32", DType.f32 },
-            .{ "F64", DType.f64 },   .{ "I64", DType.i64 },   .{ "I32", DType.i32 },
-            .{ "I8", DType.i8 },     .{ "U8", DType.u8 },     .{ "F8_E4M3", DType.f8_e4m3 },
+            .{ "BF16", DType.bf16 }, .{ "F16", DType.f16 }, .{ "F32", DType.f32 },
+            .{ "F64", DType.f64 },   .{ "I64", DType.i64 }, .{ "I32", DType.i32 },
+            .{ "I8", DType.i8 },     .{ "U8", DType.u8 },   .{ "F8_E4M3", DType.f8_e4m3 },
             .{ "BOOL", DType.bool },
         };
         inline for (table) |e| if (std.mem.eql(u8, name, e[0])) return e[1];
