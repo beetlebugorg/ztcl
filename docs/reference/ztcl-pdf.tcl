@@ -15,15 +15,27 @@ command ztcl::pdf {
         set doc [ztcl::pdf create]
         set font [ztcl::pdf font $doc $serif]
         set page [ztcl::pdf page $doc]
+        # A file to read: two pages, a link, and a title.
+        set w [ztcl::pdf create]
+        set p0 [ztcl::pdf page $w 300 200]
+        ztcl::pdf page $w
+        ztcl::pdf link $w $p0 10 10 60 30 -uri https://example.com/
+        ztcl::pdf info $w Title "Field notes"
+        set file [ztcl::pdf bytes $w]
+        set rd [ztcl::pdf open $file]
     }
     synopsis {ztcl::pdf SUBCOMMAND ?ARG ...?}
-    summary {Makes a PDF document with pages, text in embedded TrueType fonts, rectangles, lines, images, links, an outline, and the document information.}
+    summary {Makes a PDF document with pages, text in embedded TrueType fonts, rectangles, lines, images, links, an outline, and the document information, and reads the objects, pages, and streams of a PDF file.}
     description {
         Makes PDF 1.7 files in memory. A script makes a document with `create`, adds fonts, pages, and images, draws on the pages, and gets the bytes of the file with `bytes`. Load the module with `package require ztcl::pdf`.
 
+        Reads PDF files of each version from 1.0 to 2.0 with `open`. A script gets the facts of the file with `status`, the size and the boxes of a page with `pageinfo`, any object with `get`, and the data of a stream with `stream`. The reader repairs a file with a damaged table of cross references, as other readers do. An encrypted file opens, and its streams give an error. A document of `open` can not be changed yet.
+
+        The reader is made for files from anywhere. It runs no script of a file and opens no other file. Each document keeps its objects until `delete`, a stream has at most 1 GiB once decoded, and the nesting of arrays and dictionaries has a limit. A damaged file gives a document or an error, never a crash: the reader is fuzzed with damaged files.
+
         The module needs no capability and reads or writes no file: a script gives it the bytes of each font and image, and writes the bytes of the PDF to a channel of its own. The native builds and `ztcl-shell.wasm` have the module, and `ztcl.wasm` does not.
 
-        A document has a handle such as `pdf0`. A page, a font, and an image have a number in their document, from 0. The coordinates are in points (1/72 inch) from the lower-left corner of the page. A text position is the left end of the baseline. A color is a list of three numbers from 0 to 1, red, green, and blue: `{0.1 0.2 0.5}`.
+        A document has a handle such as `pdf0`, of `create` or of `open`. A page, a font, and an image have a number in their document, from 0. The coordinates are in points (1/72 inch) from the lower-left corner of the page. A text position is the left end of the baseline. A color is a list of three numbers from 0 to 1, red, green, and blue: `{0.1 0.2 0.5}`.
 
         Each font goes into the file as a subset with only the glyphs that the document uses, with the widths and a map back to Unicode, so a reader can copy and search the text. The streams are compressed with Flate unless `create -compress 0`. The same calls give the same bytes.
 
@@ -38,9 +50,12 @@ command ztcl::pdf {
     example {ztcl::pdf text $doc $page $font 24 72 760 "Hello, PDF"} 124.056
     example {string range [ztcl::pdf bytes $doc] 0 7} %PDF-1.7
     example {ztcl::pdf pages $doc} 1
-    error {ztcl::pdf crea} {unknown subcommand "crea": must be bytes, create, delete, dest, font, image, info, line, link, measure, outline, page, pages, place, rect, or text} {TCL LOOKUP SUBCOMMAND crea} -note {A subcommand has no short form.}
-    error {ztcl::pdf} {wrong # args: should be "ztcl::pdf create|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|delete ?arg ...?"} {TCL WRONGARGS}
+    example {ztcl::pdf pages $rd} 2
+    error {ztcl::pdf crea} {unknown subcommand "crea": must be bytes, create, delete, dest, font, get, image, info, line, link, measure, open, outline, page, pageinfo, pages, place, rect, status, stream, or text} {TCL LOOKUP SUBCOMMAND crea} -note {A subcommand has no short form.}
+    error {ztcl::pdf} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|delete ?arg ...?"} {TCL WRONGARGS}
     error {ztcl::pdf pages nodoc} {can not find document "nodoc"} {ZTCL PDF HANDLE}
+    error {ztcl::pdf rect $rd 0 0 0 1 1} {the document "pdf2" was opened from a file and can not be changed yet} {ZTCL PDF READONLY}
+    error {ztcl::pdf status $doc} {the document "pdf0" was made by create and has no file to read yet} {ZTCL PDF WRITEONLY}
 
     subcommand create {
         synopsis {ztcl::pdf create ?-compress BOOLEAN?}
@@ -517,16 +532,18 @@ command ztcl::pdf {
     }
 
     subcommand info {
-        synopsis {ztcl::pdf info DOC KEY VALUE}
-        summary {Sets the title, the author, the subject, or the keywords of a document.}
+        synopsis {ztcl::pdf info DOC ?KEY? ?VALUE?}
+        summary {Sets the title, the author, the subject, or the keywords of a document of `create`, or gives the document information of a file.}
         description {
-            Sets one field of the document information, which a reader shows in the properties of the file. KEY is `Title`, `Author`, `Subject`, or `Keywords`, in any case of the letters.
+            Of a document of `create`, sets one field of the document information, which a reader shows in the properties of the file. KEY is `Title`, `Author`, `Subject`, or `Keywords`, in any case of the letters.
+
+            Of a document of `open`, gives the document information as a dict of its keys and their text, or with KEY the text of one key. A key that the file has not set gives an empty string. A key is in the case of the file, such as `Title` or `CreationDate`.
         }
-        returns {An empty string.}
-        see {{ztcl::pdf outline}}
+        returns {An empty string, a dict, or the text of a key.}
+        see {{ztcl::pdf outline} {ztcl::pdf get}}
         argument DOC {
             type handle
-            summary {A document of `create`.}
+            summary {A document of `create` or of `open`.}
         }
         argument KEY {
             type string
@@ -542,6 +559,9 @@ command ztcl::pdf {
         }
         example {ztcl::pdf info $doc Title "A report"} {}
         example {ztcl::pdf info $doc author "A. Writer"} {}
+        example {ztcl::pdf info $rd Title} {Field notes}
+        example {dict get [ztcl::pdf info $rd] Title} {Field notes}
+        example {ztcl::pdf info $rd Author} {}
         error {ztcl::pdf info $doc Creator K} {unknown key "Creator": the keys are Title, Author, Subject, and Keywords} {TCL LOOKUP INDEX key Creator}
         error {ztcl::pdf info $doc Title} {wrong # args: should be "ztcl::pdf info doc key value"} {TCL WRONGARGS}
     }
@@ -571,15 +591,16 @@ command ztcl::pdf {
         synopsis {ztcl::pdf pages DOC}
         summary {Gives the count of pages of a document.}
         description {
-            Gives the count of pages. A new document has 0, and the number of the next page of `page` is this count.
+            Gives the count of pages. A new document has 0, and the number of the next page of `page` is this count. Of a document of `open`, gives the count of pages of the file.
         }
         returns {A non-negative integer.}
-        see {{ztcl::pdf page}}
+        see {{ztcl::pdf page} {ztcl::pdf pageinfo}}
         argument DOC {
             type handle
-            summary {A document of `create`.}
+            summary {A document of `create` or of `open`.}
         }
         example {ztcl::pdf pages $doc} 1
+        example {ztcl::pdf pages $rd} 2
         example {ztcl::pdf pages [ztcl::pdf create]} 0
         error {ztcl::pdf pages $doc x} {wrong # args: should be "ztcl::pdf pages doc"} {TCL WRONGARGS}
     }
@@ -588,17 +609,185 @@ command ztcl::pdf {
         synopsis {ztcl::pdf delete DOC}
         summary {Frees a document and its handle.}
         description {
-            Frees the document, its fonts, its images, and its pages. A later use of the handle is an error.
+            Frees the document, its fonts, its images, and its pages, or the file and the objects of a document of `open`. A later use of the handle is an error, and the interpreter never gives the same handle again.
         }
         returns {An empty string.}
-        see {{ztcl::pdf create}}
+        see {{ztcl::pdf create} {ztcl::pdf open}}
         argument DOC {
             type handle
-            summary {A document of `create`.}
+            summary {A document of `create` or of `open`.}
         }
         example {set d [ztcl::pdf create]; ztcl::pdf delete $d} {}
         example {catch {ztcl::pdf pages $d}} 1
         error {ztcl::pdf delete nodoc} {can not find document "nodoc"} {ZTCL PDF HANDLE}
-        error {ztcl::pdf delete} {wrong # args: should be "ztcl::pdf create|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|delete ?arg ...?"} {TCL WRONGARGS}
+        error {ztcl::pdf delete} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|delete ?arg ...?"} {TCL WRONGARGS}
+    }
+
+    subcommand open {
+        synopsis {ztcl::pdf open BYTES}
+        summary {Reads a PDF file and gives the handle of its document.}
+        description {
+            Reads the bytes of a PDF file, as `read` of a channel in binary mode gives them, and gives a document to read with `status`, `pages`, `pageinfo`, `info`, `get`, and `stream`. The document keeps a copy of the bytes.
+
+            The reader finds the objects with the table of cross references, the cross-reference streams and object streams of PDF 1.5, and the updates that a file adds at its end. When the table is damaged or missing, or an object is not where the table says, the reader finds the objects by a scan of the file, and `status` says `repaired 1`.
+
+            A file with no `%PDF-` header in its first 1,024 bytes is not a PDF file. A file with no document catalog, after the repair, is damaged.
+        }
+        returns {The handle of the document, such as `pdf2`.}
+        see {{ztcl::pdf status} {ztcl::pdf delete} {ztcl::pdf bytes}}
+        argument BYTES {
+            type bytes
+            summary {The bytes of a PDF file, at most 2 GiB.}
+        }
+        example {set r [ztcl::pdf open $file]; ztcl::pdf pages $r} 2
+        example {ztcl::pdf pages [ztcl::pdf open [string map {xref XREF} $file]]} 2
+        error {ztcl::pdf open hello} {the data is not a PDF file: it has no %PDF- header} {ZTCL PDF FORMAT}
+        error {ztcl::pdf open "%PDF-1.4 1 0 obj"} {the PDF file is damaged: it has no document catalog} {ZTCL PDF DAMAGED}
+        error {ztcl::pdf open} {wrong # args: should be "ztcl::pdf open bytes"} {TCL WRONGARGS}
+    }
+
+    subcommand status {
+        synopsis {ztcl::pdf status DOC}
+        summary {Gives the facts of a file of `open`: its version, its count of pages and of objects, and how it was read.}
+        description {
+            Gives a dict with these keys:
+
+            - `version`: the version of PDF, such as `1.7`, from the header or from the catalog when that is later.
+            - `pages`: the count of pages.
+            - `objects`: the count of objects in the cross references.
+            - `encrypted`: 1 when the file is encrypted. Its streams give an error.
+            - `repaired`: 1 when the reader found the objects by a scan of the file.
+            - `tagged`: 1 when the catalog says that the file is a tagged PDF, with the structure of its content for a screen reader.
+            - `warnings`: a list of the problems that the reader went past, at most 100.
+        }
+        returns {A dict.}
+        see {{ztcl::pdf open} {ztcl::pdf pageinfo}}
+        argument DOC {
+            type handle
+            summary {A document of `open`.}
+        }
+        example {dict get [ztcl::pdf status $rd] version} 1.7
+        example {dict get [ztcl::pdf status $rd] repaired} 0
+        example {dict get [ztcl::pdf status [ztcl::pdf open [string map {xref XREF} $file]]] repaired} 1
+        error {ztcl::pdf status $rd x} {wrong # args: should be "ztcl::pdf status doc"} {TCL WRONGARGS}
+    }
+
+    subcommand pageinfo {
+        synopsis {ztcl::pdf pageinfo DOC PAGE}
+        summary {Gives the size, the rotation, the boxes, and the label of a page of a file of `open`.}
+        description {
+            Gives a dict with these keys:
+
+            - `size`: the width and the height of the page as a reader shows it, in points: the crop box, turned by the rotation.
+            - `rotate`: the turn of the page clockwise, 0, 90, 180, or 270.
+            - `mediabox`, `cropbox`, `bleedbox`, `trimbox`, `artbox`: the boxes of the page as four numbers, the lower-left and the upper-right corner. A box that the page does not set is the crop box, and the crop box is the media box. Each box is cut to the media box.
+            - `label`: the label of the page, such as `iv` or `A-3`, from the page labels of the file, or else the number of the page.
+            - `ref`: the reference of the page object, such as `4 0 R`, for `get`.
+
+            A page has the media box, the crop box, the rotation, and the resources of its parents in the page tree when it does not set them.
+        }
+        returns {A dict.}
+        see {{ztcl::pdf pages} {ztcl::pdf get}}
+        argument DOC {
+            type handle
+            summary {A document of `open`.}
+        }
+        argument PAGE {
+            type integer
+            summary {The number of the page, from 1.}
+        }
+        example {dict get [ztcl::pdf pageinfo $rd 1] size} {300.0 200.0}
+        example {dict get [ztcl::pdf pageinfo $rd 1] mediabox} {0.0 0.0 300.0 200.0}
+        example {dict get [ztcl::pdf pageinfo $rd 2] rotate} 0
+        example {dict get [ztcl::pdf pageinfo $rd 2] label} 2
+        error {ztcl::pdf pageinfo $rd 3} {there is no page 3: the document has 2 pages} {ZTCL PDF INDEX}
+        error {ztcl::pdf pageinfo $rd} {wrong # args: should be "ztcl::pdf pageinfo doc page"} {TCL WRONGARGS}
+    }
+
+    subcommand get {
+        synopsis {ztcl::pdf get DOC PATH ?-plain BOOLEAN? ?-resolve BOOLEAN?}
+        summary {Gives an object of a file of `open`, by its path from the trailer or from a reference.}
+        description {
+            PATH is a list of keys of dictionaries and indexes of arrays, from the trailer of the file: `{Root Pages Kids 0}` is the first kid of the page tree. A path that starts with a reference such as `{4 0 R}` starts at that object: the `ref` of `pageinfo` is the start of a path to a page. Each step follows a reference. An empty path is the trailer.
+
+            The object is a typed list, so that a script can tell each type of PDF from the others:
+
+            - `null`, `{bool true}`, `{int 3}`, `{real 0.5}`
+            - `{name Page}`, `{string BYTES}`
+            - `{array {ITEM ...}}`, with each item typed
+            - `{dict {KEY ITEM ...}}`, with each item typed
+            - `{stream {KEY ITEM ...}}`, the dictionary of a stream, whose data `stream` gives
+            - `{ref 4 0}`, a reference to an object
+        }
+        returns {A typed object, or a plain value with `-plain 1`.}
+        see {{ztcl::pdf stream} {ztcl::pdf pageinfo}}
+        argument DOC {
+            type handle
+            summary {A document of `open`.}
+        }
+        argument PATH {
+            type list
+            summary {The keys and the indexes from the trailer, or from a first reference.}
+        }
+        example {ztcl::pdf get $rd {Root Type}} {name Catalog}
+        example {lindex [ztcl::pdf get $rd {Root Pages}] 0} ref
+        example {ztcl::pdf get $rd {Root Pages Count}} {int 2}
+        example {set r [dict get [ztcl::pdf pageinfo $rd 1] ref]; ztcl::pdf get $rd [list $r Annots 0 A URI] -plain 1} https://example.com/
+        error {ztcl::pdf get $rd {Root Nope}} {the dictionary at {Root} has no key "Nope"} {ZTCL PDF PATH}
+        error {ztcl::pdf get $rd {Root Pages Kids 5}} {the array at {Root Pages Kids} has 2 elements: there is no element 5} {ZTCL PDF PATH}
+        error {ztcl::pdf get $rd {Root Type x}} {the object at {Root Type} is not a dictionary or an array} {ZTCL PDF PATH}
+        error {ztcl::pdf get $rd {} -x 1} {bad option "-x": must be -plain or -resolve} {TCL LOOKUP INDEX option -x}
+        option -plain {
+            value BOOLEAN
+            type boolean
+            default 0
+            summary {Gives the object as plain Tcl values with no types.}
+            description {
+                A number is a number, a name is its text, a string is its text as Unicode, an array is a list, a dictionary or the dictionary of a stream is a dict, a null is an empty string, and a reference is `N G R`. A text string of PDF is UTF-16 with its mark, UTF-8 with its mark, or PDFDocEncoding, and each gives the same text.
+            }
+            example {ztcl::pdf get $rd {Root Pages Count} -plain 1} 2
+            example {ztcl::pdf get $rd {Info Title} -plain 1} {Field notes}
+        }
+        option -resolve {
+            value BOOLEAN
+            type boolean
+            default 0
+            summary {Gives the object that a reference at the end of the path is to.}
+            description {
+                With a false value a reference at the end of the path stays a reference, so a script can see which objects are shared.
+            }
+            example {lindex [ztcl::pdf get $rd {Root Pages} -resolve 1] 0} dict
+        }
+    }
+
+    subcommand stream {
+        synopsis {ztcl::pdf stream DOC PATH ?-raw BOOLEAN?}
+        summary {Gives the decoded data of a stream of a file of `open`.}
+        description {
+            PATH is a path as for `get`, to a stream. The data is decoded by the filters of the stream: FlateDecode, LZWDecode, ASCII85Decode, ASCIIHexDecode, and RunLengthDecode, with the predictors of PNG and of TIFF. An image filter ends the decoding: the data of a stream in DCTDecode is a JPEG file, and of JPXDecode a JPEG 2000 file. CCITTFaxDecode and JBIG2Decode give their data too.
+
+            Damaged compressed data gives the data up to the damage. A stream has at most 1 GiB once decoded.
+        }
+        returns {A byte string.}
+        see {{ztcl::pdf get}}
+        argument DOC {
+            type handle
+            summary {A document of `open`.}
+        }
+        argument PATH {
+            type list
+            summary {The path of the stream.}
+        }
+        example {set r [dict get [ztcl::pdf pageinfo $rd 1] ref]; string is ascii [ztcl::pdf stream $rd [list $r Contents]]} 1
+        error {ztcl::pdf stream $rd Root} {the object at {Root} is not a stream} {ZTCL PDF TYPE}
+        error {ztcl::pdf stream $rd} {wrong # args: should be "ztcl::pdf stream doc path ?-raw bool?"} {TCL WRONGARGS}
+        error {ztcl::pdf stream nodoc Root} {can not find document "nodoc"} {ZTCL PDF HANDLE}
+        option -raw {
+            value BOOLEAN
+            type boolean
+            default 0
+            summary {Gives the data of the stream as the file has it, with no decoding.}
+            example {set r [dict get [ztcl::pdf pageinfo $rd 1] ref]; expr {[string length [ztcl::pdf stream $rd [list $r Contents] -raw 1]] > 0}} 1
+        }
     }
 }

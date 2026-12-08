@@ -105,7 +105,7 @@ pub const Archive = struct {
                 const n = std.math.cast(usize, e.size) orelse return error.OutOfMemory;
                 const out = try a.alloc(u8, n);
                 errdefer a.free(out);
-                const got = @import("inflate.zig").inflate(out, raw) catch return error.BadData;
+                const got = @import("inflate").inflate(out, raw) catch return error.BadData;
                 if (got != n) return error.BadData;
                 if (std.hash.Crc32.hash(out) != e.crc) return error.BadData;
                 return out;

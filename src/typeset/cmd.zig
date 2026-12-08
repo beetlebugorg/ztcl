@@ -23,6 +23,8 @@ const mods = @import("../modules.zig");
 const value = @import("../value.zig");
 const more = @import("../more.zig");
 const pdf = @import("pdf.zig");
+const reader = @import("pdf");
+const readcmd = @import("../pdf/cmd.zig");
 const hyph = @import("hyph.zig");
 const knuth = @import("knuth.zig");
 const layout = @import("layout.zig");
@@ -45,8 +47,18 @@ pub const modules: []const mods.Module = &modules_list;
 
 const FontRec = struct { data: []u8, font: Font };
 
+/// A document of `ztcl::pdf`: one that the commands write, or one that
+/// `open` read from a file (`src/pdf/cmd.zig`).
+const Handle = union(enum) {
+    write: *pdf.Doc,
+    read: *reader.Document,
+};
+
 const State = struct {
-    docs: std.ArrayList(?*pdf.Doc) = .empty,
+    /// The documents by the number of their handle `pdfN`. A deleted
+    /// document leaves null, and a number is never used again, so an
+    /// old handle gives an error.
+    docs: std.ArrayList(?Handle) = .empty,
     fonts: std.ArrayList(FontRec) = .empty,
     hy: ?hyph.Hyphenator = null,
 };
@@ -63,9 +75,12 @@ fn installTypeset(it: *Interp) Error!void {
 pub fn closeAll(it: *Interp) void {
     const s: *State = @ptrCast(@alignCast(it.typeset_state orelse return));
     const gpa = it.heap.backing;
-    for (s.docs.items) |d| if (d) |p| {
-        p.deinit();
-        gpa.destroy(p);
+    for (s.docs.items) |d| if (d) |h| switch (h) {
+        .write => |p| {
+            p.deinit();
+            gpa.destroy(p);
+        },
+        .read => |p| p.deinit(),
     };
     s.docs.deinit(gpa);
     for (s.fonts.items) |f| gpa.free(f.data);
@@ -94,15 +109,31 @@ fn charge(it: *Interp, units: u64) Error!void {
     try it.spendUnits(units);
 }
 
-fn lookup(it: *Interp, v: Value) Error!*pdf.Doc {
+fn lookupHandle(it: *Interp, v: Value) Error!struct { h: Handle, index: usize } {
     const name = try it.str(v);
     const s = try state(it);
     if (std.mem.startsWith(u8, name, "pdf")) {
         if (std.fmt.parseInt(usize, name[3..], 10)) |i| {
-            if (i < s.docs.items.len) if (s.docs.items[i]) |d| return d;
+            if (i < s.docs.items.len) if (s.docs.items[i]) |h| return .{ .h = h, .index = i };
         } else |_| {}
     }
     return it.failCode("ZTCL PDF HANDLE", "can not find document \"{s}\"", .{name});
+}
+
+/// A document that the commands write.
+fn lookup(it: *Interp, v: Value) Error!*pdf.Doc {
+    return switch ((try lookupHandle(it, v)).h) {
+        .write => |d| d,
+        .read => it.failCode("ZTCL PDF READONLY", "the document \"{s}\" was opened from a file and can not be changed yet", .{try it.str(v)}),
+    };
+}
+
+/// A document that `open` read.
+fn lookupRead(it: *Interp, v: Value) Error!*reader.Document {
+    return switch ((try lookupHandle(it, v)).h) {
+        .read => |d| d,
+        .write => it.failCode("ZTCL PDF WRITEONLY", "the document \"{s}\" was made by create and has no file to read yet", .{try it.str(v)}),
+    };
 }
 
 fn num(it: *Interp, v: Value) Error!f32 {
@@ -191,11 +222,11 @@ fn options(it: *Interp, argv: []const Value, comptime names: []const []const u8,
     return out;
 }
 
-const pdf_usage = "ztcl::pdf create|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|delete ?arg ...?";
+const pdf_usage = "ztcl::pdf create|open|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|delete ?arg ...?";
 
 /// The subcommands of `ztcl::pdf`, in the order of the message of an
 /// unknown one.
-const pdf_subs = [_][]const u8{ "bytes", "create", "delete", "dest", "font", "image", "info", "line", "link", "measure", "outline", "page", "pages", "place", "rect", "text" };
+const pdf_subs = [_][]const u8{ "bytes", "create", "delete", "dest", "font", "get", "image", "info", "line", "link", "measure", "open", "outline", "page", "pageinfo", "pages", "place", "rect", "status", "stream", "text" };
 
 fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs(pdf_usage);
@@ -217,10 +248,48 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         const d = try gpa.create(pdf.Doc);
         d.* = pdf.Doc.init(gpa);
         d.compress = compress;
-        try s.docs.append(gpa, d);
+        try s.docs.append(gpa, .{ .write = d });
+        return .{ .str = try std.fmt.allocPrint(it.alloc(), "pdf{d}", .{s.docs.items.len - 1}) };
+    }
+    if (std.mem.eql(u8, sub, "open")) {
+        const d = try readcmd.open(it, gpa, argv);
+        s.docs.append(gpa, .{ .read = d }) catch |e| {
+            d.deinit();
+            return e;
+        };
         return .{ .str = try std.fmt.allocPrint(it.alloc(), "pdf{d}", .{s.docs.items.len - 1}) };
     }
     if (argv.len < 3) return it.wrongArgs(pdf_usage);
+    const found = try lookupHandle(it, argv[2]);
+    if (std.mem.eql(u8, sub, "delete")) {
+        if (argv.len != 3) return it.wrongArgs("ztcl::pdf delete doc");
+        switch (found.h) {
+            .write => |p| {
+                p.deinit();
+                gpa.destroy(p);
+            },
+            .read => |p| p.deinit(),
+        }
+        s.docs.items[found.index] = null;
+        return Value.empty;
+    }
+    if (found.h == .read) {
+        const rd = found.h.read;
+        if (std.mem.eql(u8, sub, "status")) {
+            if (argv.len != 3) return it.wrongArgs("ztcl::pdf status doc");
+            return readcmd.status(it, rd);
+        }
+        if (std.mem.eql(u8, sub, "get")) return readcmd.get(it, rd, argv);
+        if (std.mem.eql(u8, sub, "stream")) return readcmd.stream(it, rd, argv);
+        if (std.mem.eql(u8, sub, "pageinfo")) return readcmd.pageinfo(it, rd, argv);
+        if (std.mem.eql(u8, sub, "pages")) {
+            if (argv.len != 3) return it.wrongArgs("ztcl::pdf pages doc");
+            return readcmd.pageCount(it, rd);
+        }
+        if (std.mem.eql(u8, sub, "info")) return readcmd.info(it, rd, argv);
+    } else if (std.mem.eql(u8, sub, "status") or std.mem.eql(u8, sub, "get") or std.mem.eql(u8, sub, "stream") or std.mem.eql(u8, sub, "pageinfo")) {
+        _ = try lookupRead(it, argv[2]);
+    }
     const d = try lookup(it, argv[2]);
     if (std.mem.eql(u8, sub, "font")) {
         if (argv.len != 4) return it.wrongArgs("ztcl::pdf font doc bytes");
@@ -342,15 +411,6 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         if (argv.len != 3) return it.wrongArgs("ztcl::pdf pages doc");
         return .{ .int = @intCast(d.pages.items.len) };
     }
-    if (std.mem.eql(u8, sub, "delete")) {
-        if (argv.len != 3) return it.wrongArgs("ztcl::pdf delete doc");
-        const name = try it.str(argv[2]);
-        const i = std.fmt.parseInt(usize, name[3..], 10) catch unreachable;
-        d.deinit();
-        gpa.destroy(d);
-        s.docs.items[i] = null;
-        return Value.empty;
-    }
     unreachable;
 }
 
@@ -407,7 +467,7 @@ test "ztcl::pdf: the subcommand is checked before the handle, and each lookup ha
     var it: Interp = undefined;
     try pdfTestInterp(&it);
     defer it.deinit();
-    const sub = "unknown subcommand \"{s}\": must be bytes, create, delete, dest, font, image, info, line, link, measure, outline, page, pages, place, rect, or text | TCL LOOKUP SUBCOMMAND {s}";
+    const sub = "unknown subcommand \"{s}\": must be bytes, create, delete, dest, font, get, image, info, line, link, measure, open, outline, page, pageinfo, pages, place, rect, status, stream, or text | TCL LOOKUP SUBCOMMAND {s}";
     try std.testing.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try pdfOutcome(&it, "ztcl::pdf bogus"));
     try std.testing.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try pdfOutcome(&it, "ztcl::pdf bogus x"));
     try std.testing.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try pdfOutcome(&it, "ztcl::pdf bogus $d"));

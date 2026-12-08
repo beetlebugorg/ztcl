@@ -232,7 +232,6 @@ test {
     _ = @import("procmem.zig");
     _ = @import("pagepool.zig");
     _ = @import("zipread.zig");
-    _ = @import("inflate.zig");
     _ = @import("zlib.zig");
     _ = @import("vfs_tests.zig");
     _ = @import("tcl9_tests.zig");

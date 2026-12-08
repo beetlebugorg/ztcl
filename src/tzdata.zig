@@ -108,7 +108,7 @@ pub fn lookup(a: Allocator, bytes: []const u8, name: []const u8) Allocator.Error
     if (@as(u64, off) + len > h.raw) return null;
     const all = try a.alloc(u8, h.raw);
     defer a.free(all);
-    const got = @import("inflate.zig").inflate(all, bytes[stream .. stream + h.packed_len]) catch return null;
+    const got = @import("inflate").inflate(all, bytes[stream .. stream + h.packed_len]) catch return null;
     if (got != h.raw) return null;
     return try a.dupe(u8, all[off .. off + len]);
 }

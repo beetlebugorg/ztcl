@@ -1877,11 +1877,11 @@ does: Opens a URL or a file in the default app of the system.
 ex: info commands ztcl::open => ::ztcl::open
 == ztcl::pdf
 syn: ztcl::pdf SUBCOMMAND ?ARG ...?
-does: Makes a PDF document with pages, text in embedded TrueType fonts, rectangles, lines, images, links, an outline, and the document information.
+does: Makes a PDF document with pages, text in embedded TrueType fonts, rectangles, lines, images, links, an outline, and the document information, and reads the objects, pages, and streams of a PDF file.
 ex: ztcl::pdf text $doc $page $font 24 72 760 "Hello, PDF" => 124.056
 ex: string range [ztcl::pdf bytes $doc] 0 7 => %PDF-1.7
 ex: ztcl::pdf pages $doc => 1
-ex: set d [ztcl::pdf create]; ztcl::pdf pages $d => 0
+ex: ztcl::pdf pages $rd => 2
 sub: ztcl::pdf create ?-compress BOOLEAN? | Makes a new empty document and gives its handle.
 sub: ztcl::pdf font DOC BYTES | Adds a TrueType font to a document and gives its number.
 sub: ztcl::pdf page DOC ?WIDTH HEIGHT? | Adds a page to a document and gives its number.
@@ -1895,10 +1895,15 @@ sub: ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -uri URL | Makes a rectangle of a page 
 sub: ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -dest NAME | Links the rectangle to a place of the document that dest names.
 sub: ztcl::pdf dest DOC NAME PAGE X Y | Names a place of a document, for a link with -dest.
 sub: ztcl::pdf outline DOC TITLE LEVEL PAGE Y | Adds an entry to the outline of a document: the bookmarks of a reader.
-sub: ztcl::pdf info DOC KEY VALUE | Sets the title, the author, the subject, or the keywords of a document.
+sub: ztcl::pdf info DOC ?KEY? ?VALUE? | Sets the title, the author, the subject, or the keywords of a document of create, or gives the document information of a file.
 sub: ztcl::pdf bytes DOC | Gives the bytes of the PDF file of a document.
 sub: ztcl::pdf pages DOC | Gives the count of pages of a document.
 sub: ztcl::pdf delete DOC | Frees a document and its handle.
+sub: ztcl::pdf open BYTES | Reads a PDF file and gives the handle of its document.
+sub: ztcl::pdf status DOC | Gives the facts of a file of open: its version, its count of pages and of objects, and how it was read.
+sub: ztcl::pdf pageinfo DOC PAGE | Gives the size, the rotation, the boxes, and the label of a page of a file of open.
+sub: ztcl::pdf get DOC PATH ?-plain BOOLEAN? ?-resolve BOOLEAN? | Gives an object of a file of open, by its path from the trailer or from a reference.
+sub: ztcl::pdf stream DOC PATH ?-raw BOOLEAN? | Gives the decoded data of a stream of a file of open.
 == ztcl::probe
 syn: ztcl::probe SUBCOMMAND ?ARG ...?
 does: Records the values of a running script at a proc, a line, a command, a variable, or an error.
@@ -1923,6 +1928,13 @@ sub: ztcl::pty status CHANNEL | Gives whether the program runs, or how it ended.
 sub: ztcl::pty pid CHANNEL | Gives the process id of the program.
 sub: ztcl::pty tty raw|restore|size | Sets raw mode on the terminal of the program of the interpreter, or gives its size.
 sub: ztcl::pty kill CHANNEL ?SIGNAL? | Sends a signal to the program.
+== ztcl::speech ztcl::speech::load ztcl::speech::families
+syn: ztcl::speech SUBCOMMAND ?ARG ...?
+does: Loads a speech model and gives the text of an audio file or of samples.
+ex: ztcl::speech families => cohere_asr_v2 whisper
+ex: ztcl::speech families => cohere_asr_v2 whisper
+sub: ztcl::speech families | Gives the names of the model families that the build can run.
+sub: ztcl::speech load PATH | Loads a speech model from a folder and gives a model command.
 == ztcl::sysinfo
 syn: ztcl::sysinfo SUBCOMMAND ?ARG ...?
 does: Reads the processors, the memory, the processes, the disks, the network, the GPUs, and the battery of the host.

@@ -33,14 +33,31 @@ The specification is ISO 32000-2 (PDF 2.0), with ISO 32000-1 (PDF 1.7) for the o
 
 Each layer reads only the layers above it in the table. Layers 1 to 4 have no Tcl and no allocation outside the allocator of the document, so the C API and the WebAssembly library can use them.
 
-## Robustness
+## Security and robustness
 
-A PDF file from outside is untrusted input. The rules for each parser:
+The owner (2026-12-08): the reader must be the most secure PDF reader there is. A PDF file is a common route of attacks on readers, for these reasons:
+
+- Memory errors in readers in C and C++: a use after free of an annotation, a form field, or a cached object that a script or an update frees while a pointer to it stays; a heap overflow from an image size whose product overflows, or from a length in the file that a decoder trusts.
+- Formats inside the format: fonts (the bytecode of TrueType hints, the charstrings of Type 1 and CFF), images (JBIG2, JPEG 2000, CCITT, JPEG), and CMaps, each with its own parser. The FORCEDENTRY exploit of 2021 was a bug of a JBIG2 decoder, reached through a PDF file.
+- Amplification: a small stream that decodes to gigabytes, a reference that reaches itself, a page tree with a loop, a form XObject that draws itself, and two cross-reference tables that disagree.
+- Active content: JavaScript, launch actions, and fetches of URLs.
+- Signatures: an incremental update that changes what a signed file shows.
+
+The rules of the design against them:
+
+1. No use after free by design. Each object, each decoded stream, and each cache entry of a document is in the arena of the document, and the arena is freed only by `ztcl::pdf delete` or at the end of the interpreter. No part of the reader frees one object while the document is open. The number of a handle is never used again in an interpreter, so a handle of a deleted document gives an error and never reaches freed memory.
+2. The checks of Zig stay on. The reader is the module `pdf` (`src/pdf/pdf.zig`), and `build.zig` builds it and the deflate decoder with the runtime safety checks (bounds, integer overflow, casts) in each build mode. Only the Tcl commands of `src/pdf/cmd.zig` are in the main module. so a missed check is a clean stop and never a write out of bounds. A size from the file is checked in 64 bits before any allocation or multiplication.
+3. No active content. The reader runs no JavaScript and follows no action: it reports actions and URLs to the script, which decides.
+4. Limits on each amplification: the decoded size, the depth, the count of objects, and the compute units (below).
+5. Signatures report the byte range that each signature covers and each change after it (P14).
+6. Fuzzing (below) is the test of each rule.
+
+The rules for each parser:
 
 1. A bad file gives an error with the byte offset, or a repaired document. It never crashes, never loops without end, and never reads outside its buffer.
 2. Limits: the depth of nested objects (256), the count of objects (8,388,607, the largest object number), the size of a decoded stream (a limit of the document, 1 GB by default), the depth of the page tree, of a form XObject in another, and of a pattern in another (64 each). The compute limit of the interpreter counts the operators of a content stream.
 3. Repair: a file with a bad or missing cross-reference table opens by a scan for `N G obj` and the trailer dictionaries, as most readers do. `ztcl::pdf open` reports that it repaired the file.
-4. A fuzz target for the lexer and the parser, the cross-reference reader, each filter, the content stream reader, the CMap reader, and each font program reader, in the form of the fuzz targets of `src/cloud/`.
+4. A fuzz target for the lexer and the parser, the cross-reference reader, each filter, the content stream reader, the CMap reader, and each font program reader, in the form of the fuzz targets of `src/cloud/`: mutations of a set of seed files, a fixed seed in `zig build test`, and long runs (`zig build pdf-fuzz -- --seconds N`) on the test host. A crash that a run finds becomes a test. A ticket of the plan is done only when its fuzz targets ran for an hour with no crash.
 5. A test corpus: generated files for each feature, files of each producer that we can redistribute, and broken forms of them (cut, with bytes changed, with a bad table).
 6. Differential tests on the host: the text of `pdftotext` and the pixels of `pdftoppm` against ours, for each file of the corpus.
 
