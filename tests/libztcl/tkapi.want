@@ -9,6 +9,7 @@ ok expr {2**70} gives the type bignum
 ok a double
 ok Tcl_ExprLong, Tcl_GetInt, and wide ints
 ok Tcl_ExprString
+ok tcl_platform(threaded) as _tkinter reads it
 ok Tcl_ExprBoolean of 1 < 2
 ok Tcl_GetBoolean and Tcl_GetBooleanFromObj
 ok a byte array

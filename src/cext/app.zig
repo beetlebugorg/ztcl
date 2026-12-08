@@ -157,6 +157,12 @@ fn newInterp() !*Interp {
     if (exe_name.*) |e| it.exe_name = std.mem.span(e);
     // The release of the C API level of the library (`-Dtcl-api`).
     if (@import("api.zig").release != .v8_6) try it.setTclVersion(@import("api.zig").release);
+    // A Tcl 8.6 with threads, as `tcl86t` and the libtcl8.6 of the
+    // systems, has `tcl_platform(threaded)`, and `_tkinter` sends the
+    // calls of other threads to the thread of the interp only then. A
+    // call from another thread then runs on the thread of the interp
+    // (ztk#1699). Tcl 9 always has threads and has no such element.
+    if (@import("api.zig").release == .v8_6) try it.setVar("::tcl_platform(threaded)", .{ .str = "1" });
     // A program of libztcl can have many interps, such as one for each
     // thread of a server, and an interp of Tcl frees its garbage at
     // once. So the first collection starts at a small heap, and the free
