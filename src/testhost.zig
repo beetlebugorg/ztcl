@@ -21,7 +21,7 @@
 //! - `-interp same`: runs in the interpreter of the case before.
 //! - `-limit N`: the compute limit of SCRIPT, in compute units (default
 //!   10,000,000), or `none`. The setup has the default limit.
-//! - `-tcl 8.6`, `-tcl 9.1`: the Tcl release of the interpreter.
+//! - `-tcl 8.6`, `-tcl 9.0`, `-tcl 9.1`: the Tcl release of the interpreter.
 //! - `-allow NAMES`: the capabilities of the interpreter, such as
 //!   `package,interp`.
 //! - `-errorcode CODE`: the expected error code of an error case.
@@ -143,7 +143,7 @@ fn testCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         } else if (std.mem.eql(u8, k, "-limit")) {
             o.limit = if (std.mem.eql(u8, v, "none")) std.math.maxInt(u64) else std.fmt.parseInt(u64, v, 10) catch return it.fail("test: bad -limit \"{s}\"", .{v});
         } else if (std.mem.eql(u8, k, "-tcl")) {
-            o.tcl = interp_mod.TclVersion.parse(v) orelse return it.fail("test: bad -tcl \"{s}\": must be 8.6 or 9.1", .{v});
+            o.tcl = interp_mod.TclVersion.parse(v) orelse return it.fail("test: bad -tcl \"{s}\": must be 8.6, 9.0, or 9.1", .{v});
         } else if (std.mem.eql(u8, k, "-allow")) {
             o.allow = @import("caps.zig").Capability.parse(v) orelse return it.fail("test: bad -allow \"{s}\"", .{v});
         } else if (std.mem.eql(u8, k, "-errorcode")) {

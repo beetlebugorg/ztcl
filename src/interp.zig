@@ -1912,9 +1912,9 @@ pub const Interp = struct {
     pub fn setTclVersion(it: *Interp, v: TclVersion) Allocator.Error!void {
         it.tcl = v;
         try it.setVersionVars();
-        // Tcl 9.1 has no `tcl_precision`: a double has the shortest form.
+        // Tcl 9 has no `tcl_precision`: a double has the shortest form.
         const prec = it.lookup(&it.global, "tcl_precision");
-        if (v == .v9_1) {
+        if (v != .v8_6) {
             if (prec) |c| if (c.v == .traced and c.v.traced.precision) {
                 c.v = .undef;
             };
@@ -1929,9 +1929,9 @@ pub const Interp = struct {
         };
     }
 
-    /// True when the interpreter follows Tcl 9.1.
+    /// True when the interpreter follows Tcl 9.0 or 9.1.
     pub fn tcl9(it: *const Interp) bool {
-        return it.tcl == .v9_1;
+        return it.tcl != .v8_6;
     }
 
     fn setVersionVars(it: *Interp) Allocator.Error!void {

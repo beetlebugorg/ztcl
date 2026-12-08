@@ -27,7 +27,7 @@ void ztcl_delete(ztcl *h);
 void ztcl_set_output(ztcl *h, ztcl_output_fn f, void *ctx);
 /* puts stderr; with no function it goes to the one of ztcl_set_output. */
 void ztcl_set_error_output(ztcl *h, ztcl_output_fn f, void *ctx);
-/* "8.6" or "9.1": 0, 1 for other text, 2 when the memory is full. */
+/* "8.6", "9.0", or "9.1": 0, 1 for other text, 2 when the memory is full. */
 int ztcl_set_tcl_version(ztcl *h, const char *v, size_t len);
 void ztcl_set_compute_limit(ztcl *h, uint64_t units);
 uint64_t ztcl_compute_left(ztcl *h);

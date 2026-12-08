@@ -868,13 +868,13 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     end_opts = true;
                     continue;
                 }
-                // `-tcl 8.6|9.1` is an option of ztcl: the release that
+                // `-tcl 8.6|9.0|9.1` is an option of ztcl: the release that
                 // the child follows. The default is the release of the
                 // parent. The error message stays the message of Tcl.
                 if (eql(o, "-tcl") and k + 1 < args.len) {
                     k += 1;
                     const t = try it.str(args[k]);
-                    ver = interp.TclVersion.parse(t) orelse return it.failCode("TCL VALUE TCLVERSION", "bad Tcl version \"{s}\": must be 8.6 or 9.1", .{t});
+                    ver = interp.TclVersion.parse(t) orelse return it.failCode("TCL VALUE TCLVERSION", "bad Tcl version \"{s}\": must be 8.6, 9.0, or 9.1", .{t});
                     continue;
                 }
                 // `-meter NAME` is an option of ztcl#243, with the

@@ -11,17 +11,23 @@ const std = @import("std");
 
 /// The Tcl release whose behavior an interpreter follows. Each command
 /// whose behavior differs between the releases reads `Interp.tcl`.
-/// `Interp.init` gives 8.6, the release of the C API of libztcl
-/// (`Tcl_CreateInterp`). The hosts of ztcl (the `ztcl` program, the programs of
-/// `ztcl build`, and the wasm builds) start at `host_default`.
+/// `Interp.init` gives 8.6. `Tcl_CreateInterp` of libztcl gives the
+/// release of its C API level (`-Dtcl-api`, src/cext/api.zig). The hosts
+/// of ztcl (the `ztcl` program, the programs of `ztcl build`, and the
+/// wasm builds) start at `host_default`.
 pub const TclVersion = enum {
     v8_6,
+    /// Tcl 9.0 (ztcl#1359): the commands follow 9.1, and `info
+    /// patchlevel` gives 9.0.4, the release of the C API level 9.0 of
+    /// libztcl.
+    v9_0,
     v9_1,
 
     /// The version of a `--tcl` option or of `interp create -tcl`:
-    /// "8.6" or "9.1". Null for other text.
+    /// "8.6", "9.0", or "9.1". Null for other text.
     pub fn parse(text: []const u8) ?TclVersion {
         if (std.mem.eql(u8, text, "8.6")) return .v8_6;
+        if (std.mem.eql(u8, text, "9.0")) return .v9_0;
         if (std.mem.eql(u8, text, "9.1")) return .v9_1;
         return null;
     }
@@ -34,6 +40,7 @@ pub const TclVersion = enum {
     pub fn version(v: TclVersion) []const u8 {
         return switch (v) {
             .v8_6 => "8.6",
+            .v9_0 => "9.0",
             .v9_1 => "9.1",
         };
     }
@@ -42,10 +49,18 @@ pub const TclVersion = enum {
     pub fn patchLevel(v: TclVersion) []const u8 {
         return switch (v) {
             .v8_6 => "8.6.16",
+            .v9_0 => "9.0.4",
             .v9_1 => "9.1.0",
         };
     }
 };
+
+test "caps: the release 9.0" {
+    try std.testing.expectEqual(TclVersion.v9_0, TclVersion.parse("9.0").?);
+    try std.testing.expectEqualStrings("9.0", TclVersion.v9_0.version());
+    try std.testing.expectEqualStrings("9.0.4", TclVersion.v9_0.patchLevel());
+    try std.testing.expect(TclVersion.parse("9.2") == null);
+}
 
 /// An optional group of commands. The default interpreter has none.
 /// The embedder turns one on with `Interp.allow`.

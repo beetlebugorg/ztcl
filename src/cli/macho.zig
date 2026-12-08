@@ -33,6 +33,8 @@ pub const Error = error{ BadMachO, NoRoom } || Allocator.Error;
 
 const lc_segment_64 = 0x19;
 const lc_code_signature = 0x1d;
+const lc_id_dylib = 0xd;
+const mh_execute = 2;
 const page = 4096;
 
 fn rd32(b: []const u8, i: usize) u32 {
@@ -178,6 +180,40 @@ pub fn bundleEnts(a: Allocator, bin: []const u8, payload: []const u8, slot_at: u
 
 /// A copy of the Mach-O file `bin` with a new ad hoc signature and the
 /// entitlements `ents`, and no payload.
+/// The version `X.Y.Z` of a Mach-O load command: X in the high 16 bits,
+/// then Y and Z in a byte each. Null for other text.
+pub fn parseVersion(text: []const u8) ?u32 {
+    var parts = std.mem.splitScalar(u8, text, '.');
+    var v: u32 = 0;
+    for ([_]u5{ 16, 8, 0 }, [_]u32{ 0xffff, 0xff, 0xff }) |shift, max| {
+        const p = parts.next() orelse return null;
+        const n = std.fmt.parseInt(u32, p, 10) catch return null;
+        if (n > max) return null;
+        v |= n << shift;
+    }
+    if (parts.next() != null) return null;
+    return v;
+}
+
+/// Writes the compatibility version and the current version into the
+/// `LC_ID_DYLIB` of the library `bin`. The signature no longer covers the
+/// file, so `sign` must follow.
+pub fn setDylibVersions(bin: []u8, compat: u32, current: u32) Error!void {
+    const l = try layout(bin);
+    var o: usize = 32;
+    for (0..l.ncmds) |_| {
+        const cs = rd32(bin, o + 4);
+        if (rd32(bin, o) == lc_id_dylib) {
+            if (cs < 24) return error.BadMachO;
+            wr32(bin, o + 16, current);
+            wr32(bin, o + 20, compat);
+            return;
+        }
+        o += cs;
+    }
+    return error.BadMachO;
+}
+
 pub fn sign(a: Allocator, bin: []const u8, ident: []const u8, ents: []const []const u8) Error![]u8 {
     return build(a, bin, "", null, ident, ents);
 }
@@ -270,7 +306,8 @@ fn build(a: Allocator, bin: []const u8, payload: []const u8, slot: ?usize, ident
     // spare2, scatterOffset, teamOffset, spare3, and codeLimit64 are 0.
     std.mem.writeInt(u64, cd[64..72], l.text_off, be); // execSegBase
     std.mem.writeInt(u64, cd[72..80], l.text_size, be); // execSegLimit
-    std.mem.writeInt(u64, cd[80..88], 1, be); // CS_EXECSEG_MAIN_BINARY
+    // CS_EXECSEG_MAIN_BINARY for a program; a library has no flag.
+    std.mem.writeInt(u64, cd[80..88], if (rd32(bin, 12) == mh_execute) 1 else 0, be);
     @memcpy(cd[88..][0..ident.len], ident);
     if (with_ents) {
         // The blobs after the code directory, each with its index entry
