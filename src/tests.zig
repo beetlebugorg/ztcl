@@ -838,6 +838,13 @@ test "exec includes env, and each program gets the array env as it is" {
         try std.testing.expectEqualStrings("two new", try it.str(try it.eval(script)));
         _ = try it.eval("unset env(ZTCL_T1205)");
         try std.testing.expectEqualStrings(if (windows) "two %ZTCL_T1205%" else "two unset", try it.str(try it.eval(script)));
+        // auto_execok searches the PATH of the array, as exec does.
+        const prog = if (windows) "cmd" else "sh";
+        try std.testing.expectEqualStrings("1", try it.str(try it.eval("llength [auto_execok " ++ prog ++ "]")));
+        _ = try it.eval("set path $env(PATH); set env(PATH) " ++ (if (windows) "C:/ztcl-no-such-folder" else "/ztcl-no-such-folder"));
+        try std.testing.expectEqualStrings("", try it.str(try it.eval("auto_execok " ++ prog)));
+        _ = try it.eval("set env(PATH) $path");
+        try std.testing.expectEqualStrings("1", try it.str(try it.eval("llength [auto_execok " ++ prog ++ "]")));
     }
     // The environment of the host stays the same.
     try std.testing.expectEqualStrings("ZTCL_T1179=one", it.host_env[0]);

@@ -1,0 +1,1 @@
+- **Fixed:** `auto_execok` searches the `PATH` that `exec` gives its program: the array `env` as it is at the call. After `set env(PATH) ...`, `auto_execok` still found the programs of the old `PATH`, while `exec` searched the new one.
