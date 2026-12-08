@@ -118,7 +118,7 @@ command ztcl::cdp {
         option -timeout {
             type integer
             value MS
-            default 20000
+            default 60000
             summary {The time in milliseconds for the start, and for each later command.}
             description {The time of a command applies to `call`, and so to each command that uses it, and to `wait`, unless `wait` has its own `-timeout`.}
             example {
