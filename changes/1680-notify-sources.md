@@ -1,0 +1,1 @@
+- **Event sources for embedders of libztcl** (ztk#1680): `notify.addSource` adds a loop of an embedder, such as the windows of libztk, to `Tcl_DoOneEvent`, so libztk needs no notifier of its own.
