@@ -512,8 +512,9 @@ pub fn build(b: *std.Build) void {
             .target = target,
             .optimize = runner_optimize,
             .pic = true,
-            // The system calls of macOS go through its libc.
-            .link_libc = t.os.tag == .macos,
+            // A shared library has no start code of Zig, so a thread needs the
+            // TLS setup of libc (pthread) on Linux and macOS.
+            .link_libc = t.os.tag != .windows,
         }) });
         const sp_step = b.step("libspeech", "Build libztcl-speech, the C ABI of ztcl::speech (bindings/c/ztcl/speech.h)");
         sp_step.dependOn(&b.addInstallArtifact(sp, .{}).step);
