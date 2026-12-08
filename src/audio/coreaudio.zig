@@ -17,7 +17,9 @@
 //! 4 of the design: this file plays in the session that the app has.
 //!
 //! `HostOutput` puts the device in the host table of an interpreter
-//! (`device.Host.audio_open` and the rest, section 9 of the design), as
+//! (`device.Host.audio_open` and the rest, section 9 of the design), and
+//! the input of `coreaudio_in.zig` (`mic_open`, `mic_close`, and
+//! `mic_inputs`), as
 //! `wasapi.HostOutput` and `alsa.HostOutput` do: the `ztcl` program
 //! fills it on macOS, and ztk on macOS and iOS.
 //!
@@ -26,6 +28,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const device = @import("../device.zig");
+const coreaudio_in = @import("coreaudio_in.zig");
 
 pub const supported = builtin.os.tag == .macos or builtin.os.tag == .ios;
 const is_ios = builtin.os.tag == .ios;
@@ -62,9 +65,9 @@ pub const Device = struct {
 
 // ---- AudioToolbox, through dlopen ----
 
-const OSStatus = i32;
+pub const OSStatus = i32;
 
-const ComponentDescription = extern struct {
+pub const ComponentDescription = extern struct {
     type: u32,
     subtype: u32,
     manufacturer: u32,
@@ -72,7 +75,7 @@ const ComponentDescription = extern struct {
     flags_mask: u32 = 0,
 };
 
-const StreamDescription = extern struct {
+pub const StreamDescription = extern struct {
     sample_rate: f64,
     format_id: u32,
     format_flags: u32,
@@ -84,7 +87,7 @@ const StreamDescription = extern struct {
     reserved: u32 = 0,
 };
 
-const TimeStamp = extern struct {
+pub const TimeStamp = extern struct {
     sample_time: f64,
     host_time: u64,
     rate_scalar: f64,
@@ -94,36 +97,37 @@ const TimeStamp = extern struct {
     reserved: u32,
 };
 
-const Buffer = extern struct {
+pub const Buffer = extern struct {
     channels: u32,
     bytes: u32,
     data: ?*anyopaque,
 };
 
-const BufferList = extern struct {
+pub const BufferList = extern struct {
     count: u32,
     buffers: [1]Buffer,
 };
 
-const RenderFn = *const fn (ctx: ?*anyopaque, flags: *u32, ts: *const TimeStamp, bus: u32, frames: u32, data: ?*BufferList) callconv(.c) OSStatus;
-const RenderCallback = extern struct { proc: RenderFn, ctx: ?*anyopaque };
+pub const RenderFn = *const fn (ctx: ?*anyopaque, flags: *u32, ts: *const TimeStamp, bus: u32, frames: u32, data: ?*BufferList) callconv(.c) OSStatus;
+pub const RenderCallback = extern struct { proc: RenderFn, ctx: ?*anyopaque };
 
-fn fourcc(s: *const [4]u8) u32 {
+pub fn fourcc(s: *const [4]u8) u32 {
     return std.mem.readInt(u32, s, .big);
 }
 
-const prop_stream_format: u32 = 8;
+pub const prop_stream_format: u32 = 8;
 const prop_set_render_callback: u32 = 23;
 const prop_latency: u32 = 12;
 /// `kAudioDevicePropertyBufferFrameSize` ('fsiz'), on the HAL unit of macOS.
 const prop_buffer_frames: u32 = 0x6673697a;
 /// `kAudioUnitProperty_MaximumFramesPerSlice`.
 const prop_max_frames: u32 = 14;
-const scope_global: u32 = 0;
-const scope_input: u32 = 1;
-const format_float_packed: u32 = 1 | 8;
+pub const scope_global: u32 = 0;
+pub const scope_input: u32 = 1;
+pub const scope_output: u32 = 2;
+pub const format_float_packed: u32 = 1 | 8;
 
-const Api = struct {
+pub const Api = struct {
     find_next: *const fn (?*anyopaque, *const ComponentDescription) callconv(.c) ?*anyopaque,
     instance_new: *const fn (*anyopaque, *?*anyopaque) callconv(.c) OSStatus,
     dispose: *const fn (*anyopaque) callconv(.c) OSStatus,
@@ -133,17 +137,20 @@ const Api = struct {
     uninitialize: *const fn (*anyopaque) callconv(.c) OSStatus,
     start: *const fn (*anyopaque) callconv(.c) OSStatus,
     stop: *const fn (*anyopaque) callconv(.c) OSStatus,
+    render: *const fn (*anyopaque, *u32, *const TimeStamp, u32, u32, *BufferList) callconv(.c) OSStatus,
 };
 
-extern "c" fn dlopen(path: [*:0]const u8, mode: c_int) ?*anyopaque;
-extern "c" fn dlsym(handle: ?*anyopaque, name: [*:0]const u8) ?*anyopaque;
+pub extern "c" fn dlopen(path: [*:0]const u8, mode: c_int) ?*anyopaque;
+pub extern "c" fn dlsym(handle: ?*anyopaque, name: [*:0]const u8) ?*anyopaque;
 const MachTimebase = extern struct { numer: u32, denom: u32 };
 extern "c" fn mach_timebase_info(info: *MachTimebase) c_int;
 
 var api: ?Api = null;
 var timebase: MachTimebase = .{ .numer = 1, .denom = 1 };
 
-fn load() ?Api {
+/// AudioToolbox, loaded at the first call; null on failure. The input
+/// of `coreaudio_in.zig` uses it too.
+pub fn load() ?Api {
     if (api) |a| return a;
     const lib = dlopen("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox", 1) orelse return null;
     var a: Api = undefined;
@@ -157,6 +164,7 @@ fn load() ?Api {
         .{ "uninitialize", "AudioUnitUninitialize" },
         .{ "start", "AudioOutputUnitStart" },
         .{ "stop", "AudioOutputUnitStop" },
+        .{ "render", "AudioUnitRender" },
     }) |p| {
         @field(a, p[0]) = @ptrCast(@alignCast(dlsym(lib, p[1]) orelse return null));
     }
@@ -264,6 +272,8 @@ pub fn @"resume"(d: *Device) bool {
 pub const HostOutput = struct {
     gpa: std.mem.Allocator,
     dev: ?*Device = null,
+    /// The input of `ztcl::audio listen` (`coreaudio_in.zig`).
+    mic: ?*coreaudio_in.Capture = null,
 
     pub fn fill(o: *HostOutput, host: *device.Host) void {
         if (comptime !supported) return;
@@ -272,6 +282,26 @@ pub const HostOutput = struct {
         host.audio_close = hostClose;
         host.audio_pause = hostPause;
         host.audio_resume = hostResume;
+        host.mic_open = micOpen;
+        host.mic_close = micClose;
+        host.mic_inputs = micInputs;
+    }
+
+    fn micOpen(ctx: ?*anyopaque, ring: *device.MicRing, rate: u32, name: ?[]const u8) u32 {
+        const o = of(ctx);
+        if (o.mic) |c| coreaudio_in.close(c);
+        o.mic = coreaudio_in.open(o.gpa, ring, rate, name);
+        return if (o.mic) |c| c.rate else 0;
+    }
+
+    fn micClose(ctx: ?*anyopaque) void {
+        const o = of(ctx);
+        if (o.mic) |c| coreaudio_in.close(c);
+        o.mic = null;
+    }
+
+    fn micInputs(_: ?*anyopaque, gpa: std.mem.Allocator, out: *std.ArrayList(u8)) bool {
+        return coreaudio_in.inputs(gpa, out);
     }
 
     fn of(ctx: ?*anyopaque) *HostOutput {
