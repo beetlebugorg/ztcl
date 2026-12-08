@@ -75,8 +75,10 @@ comptime {
     exportTable(.internal);
     exportTable(.plat);
     exportTable(.int_plat);
-    for (.{ "Tcl_Main", "Tcl_MainEx", "Tcl_PkgInitStubsCheck", "Tcl_GetMemoryInfo" }) |nm| {
+    for (.{ "Tcl_MainEx", "Tcl_PkgInitStubsCheck", "Tcl_GetMemoryInfo" }) |nm| {
         @export(&@field(app.extra, nm), .{ .name = nm });
     }
+    // Tcl 9 has Tcl_Main as a macro of Tcl_MainEx.
+    if (@import("cext/abi.zig").version == .@"8.6") @export(&app.extra.Tcl_Main, .{ .name = "Tcl_Main" });
     if (@import("builtin").os.tag == .windows) @export(&app.extra.Tcl_MainExW, .{ .name = "Tcl_MainExW" });
 }
