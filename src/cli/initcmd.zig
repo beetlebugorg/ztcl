@@ -21,7 +21,7 @@ const std = @import("std");
 const Io = std.Io;
 const project = @import("project.zig");
 
-pub const usage = "usage: ztcl init ?--library? ?--tcl 8.6|9.1? ?--force? NAME|PATH\n";
+pub const usage = "usage: ztcl init ?--library? ?--tcl 8.6|9.0|9.1? ?--force? NAME|PATH\n";
 
 pub const File = struct { path: []const u8, text: []const u8 };
 
@@ -168,7 +168,7 @@ pub fn run(io: Io, a: std.mem.Allocator, args: []const []const u8, out: *Io.Writ
             i += 1;
             if (i >= args.len) return usageError(err);
             if (!std.mem.eql(u8, args[i], "8.6") and !std.mem.eql(u8, args[i], "9.1")) {
-                try err.print("ztcl init: bad tcl \"{s}\": must be 8.6 or 9.1\n", .{args[i]});
+                try err.print("ztcl init: bad tcl \"{s}\": must be 8.6, 9.0, or 9.1\n", .{args[i]});
                 return 64;
             }
             tcl = args[i];

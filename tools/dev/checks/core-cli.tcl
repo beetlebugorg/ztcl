@@ -15,7 +15,7 @@ check help core -limit 600 {
         version {usage: ztcl version}
         env {usage: ztcl env ?-json | NAME ...?}
         bug {usage: ztcl bug ?--print?}
-        init {usage: ztcl init ?--library? ?--tcl 8.6|9.1? ?--force? NAME|PATH}
+        init {usage: ztcl init ?--library? ?--tcl 8.6|9.0|9.1? ?--force? NAME|PATH}
         run {usage: ztcl run ?--allow LIST? ?--net POLICY? ?ARG ...?}
         test {usage: ztcl test ?FILE ...?}
         build {usage: ztcl build ?--target T? ?--runtime FILE? ?--allow LIST? ?--root PATH? ?--read-only A,B? ?--no-jit? ?--aot? ?--threads N ...?}

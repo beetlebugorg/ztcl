@@ -326,7 +326,7 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
                 if (!validVersion(v)) return r.fail("bad version \"{s}\": must be MAJOR.MINOR.PATCH", .{v});
                 p.version = v;
             },
-            .tcl => p.tcl = interp.TclVersion.parse(v) orelse return r.fail("bad tcl \"{s}\": must be 8.6 or 9.1", .{v}),
+            .tcl => p.tcl = interp.TclVersion.parse(v) orelse return r.fail("bad tcl \"{s}\": must be 8.6, 9.0, or 9.1", .{v}),
             .main => p.main = v,
             .files => p.files = try r.list(key, v),
             .data => p.data = try r.list(key, v),
@@ -460,7 +460,7 @@ test "project: the errors of the reader, with their lines" {
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nid org.x", 5, "the key id is not for a project of the kind tool");
     try expectErr("format 1\nkind tool\nname Foo\nmain m.tcl", 3, "bad name \"Foo\": a name has only a-z, 0-9, - and _, and starts with a letter");
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nversion 1.0", 5, "bad version \"1.0\": must be MAJOR.MINOR.PATCH");
-    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\ntcl 8.5", 5, "bad tcl \"8.5\": must be 8.6 or 9.1");
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\ntcl 8.5", 5, "bad tcl \"8.5\": must be 8.6, 9.0, or 9.1");
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nallow {file disk}", 5, "unknown capability \"disk\" in allow");
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nrequires {x}", 5, "the value of requires is not a dict: it has an odd count of elements");
     // The limits of the threads (ztcl#1915).

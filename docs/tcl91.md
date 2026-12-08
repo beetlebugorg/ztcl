@@ -17,7 +17,7 @@ Much published Tcl code targets 8.6: tcllib, tklib, and the packages with C modu
 | WebAssembly | `Interp.create(module, { tcl: "8.6" })` in `web/ztcl.mjs`, or `ztcl_set_tcl_version` |
 | A child interpreter | `interp create -tcl 8.6 child` |
 
-`--tcl 9.1` and `-tcl 9.1` still work. A child interpreter and a thread start with the release of their parent, and so does an isolated thread. `info tclversion`, `info patchlevel`, `$tcl_version`, `$tcl_patchLevel`, and `package provide Tcl` give `9.1` and `9.1.0`, or `8.6` and `8.6.16`.
+`--tcl 9.0` and `-tcl 9.0` give the release 9.0: the commands of 9.1, with the version values `9.0` and `9.0.4` of Tcl 9.0, the release of the libztcl of `-Dtcl-api=9.0`. `--tcl 9.1` and `-tcl 9.1` still work. A child interpreter and a thread start with the release of their parent, and so does an isolated thread. `info tclversion`, `info patchlevel`, `$tcl_version`, `$tcl_patchLevel`, and `package provide Tcl` give `9.1` and `9.1.0`, or `8.6` and `8.6.16`.
 
 <!-- run -->
 ```tcl

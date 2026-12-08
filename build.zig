@@ -5,6 +5,34 @@ const std = @import("std");
 pub const features_table = @import("src/features_table.zig");
 
 /// Exits with a message when `-Ddrop` names an unknown feature.
+/// The files of a Tcl C API level of libztcl (ztcl#1359): the name of
+/// the Windows DLL, and the compatibility version and the current
+/// version of the macOS library.
+const ApiLevel = struct { dll: []const u8, compat: []const u8, current: []const u8 };
+
+fn apiLevel(text: []const u8) ?ApiLevel {
+    if (std.mem.eql(u8, text, "8.6")) return .{ .dll = "tcl86t", .compat = "8.6.0", .current = "8.6.16" };
+    if (std.mem.eql(u8, text, "9.0")) return .{ .dll = "tcl90", .compat = "9.0.0", .current = "9.0.4" };
+    if (std.mem.eql(u8, text, "9.1")) return .{ .dll = "tcl91", .compat = "9.1.0", .current = "9.1.0" };
+    return null;
+}
+
+var macho_signer: ?*std.Build.Step.Compile = null;
+
+/// `tools/macho-sign`, built once for the host: the ad hoc signer of
+/// `ztcl build` (src/cli/macho.zig).
+fn machoSigner(b: *std.Build) *std.Build.Step.Compile {
+    if (macho_signer) |s| return s;
+    const s = b.addExecutable(.{ .name = "macho-sign", .root_module = b.createModule(.{
+        .root_source_file = b.path("tools/macho-sign/main.zig"),
+        .target = b.graph.host,
+        .optimize = .ReleaseSafe,
+        .imports = &.{.{ .name = "macho", .module = b.createModule(.{ .root_source_file = b.path("src/cli/macho.zig"), .target = b.graph.host }) }},
+    }) });
+    macho_signer = s;
+    return s;
+}
+
 fn checkDrop(drop: []const u8) void {
     var parts = std.mem.splitScalar(u8, drop, ',');
     while (parts.next()) |p| {
@@ -87,11 +115,17 @@ pub fn build(b: *std.Build) void {
     const cext = b.option(bool, "cext", "Build load of Tcl C packages (not sandboxed)") orelse false;
     gc_options.addOption(bool, "cext", cext);
     lib_options.addOption(bool, "cext", true);
-    // `-Dtcl-abi=9.0` or `9.1` gives libztcl and `load` the C ABI of that
-    // Tcl release, in place of 8.6 (src/cext/abi.zig, ztcl#1904).
-    const tcl_abi = b.option([]const u8, "tcl-abi", "The C ABI of libztcl and of load: 8.6 (the default), 9.0, or 9.1") orelse "8.6";
-    gc_options.addOption([]const u8, "tcl_abi", tcl_abi);
-    lib_options.addOption([]const u8, "tcl_abi", tcl_abi);
+    // `-Dtcl-api=9.0` or `9.1` gives libztcl the Tcl C API level of that
+    // release, in place of 8.6: its file name, the C ABI of its slots and
+    // of `load`, and the release of `Tcl_CreateInterp` (src/cext/api.zig,
+    // ztcl#1359, ztcl#1904).
+    const tcl_api = b.option([]const u8, "tcl-api", "The Tcl C API level of libztcl and of load: 8.6 (the default), 9.0, or 9.1") orelse "8.6";
+    const api_level = apiLevel(tcl_api) orelse {
+        std.debug.print("-Dtcl-api must be 8.6, 9.0, or 9.1\n", .{});
+        std.process.exit(1);
+    };
+    gc_options.addOption([]const u8, "tcl_api", tcl_api);
+    lib_options.addOption([]const u8, "tcl_api", tcl_api);
     const jit_backend = (t.cpu.arch == .x86_64 and (t.os.tag == .linux or t.os.tag == .windows)) or (t.cpu.arch == .aarch64 and (t.os.tag == .linux or t.os.tag == .macos));
     // `-Ddrop=a,b` leaves out the features of src/features_table.zig:
     // groups of commands, capabilities, modules, and the JIT. It is the
@@ -441,10 +475,11 @@ pub fn build(b: *std.Build) void {
     const cext_tests = b.addTest(.{ .root_module = ztcl, .filters = &.{"cext:"} });
     b.step("test-cext-native", "Run the tests of the native loader of C packages").dependOn(&b.addRunArtifact(cext_tests).step);
 
-    // libztcl (ztcl#246): a shared library with the C API of Tcl 8.6 and
-    // the file name of libtcl8.6: libtcl8.6.so (also the SONAME),
-    // libtcl8.6.dylib, or tcl86t.dll (the name of a Tcl 8.6 with threads
-    // on Windows). docs/dev/libztcl.md has the steps.
+    // libztcl (ztcl#246): a shared library with the C API of the Tcl of
+    // `-Dtcl-api` and the file name of that libtcl (ztcl#1359): for 8.6,
+    // libtcl8.6.so (also the SONAME), libtcl8.6.dylib, or tcl86t.dll (the
+    // name of a Tcl 8.6 with threads on Windows); for 9.0, libtcl9.0.so,
+    // libtcl9.0.dylib, or tcl90.dll. docs/dev/libztcl.md has the steps.
     const lib_mod = b.createModule(.{
         .root_source_file = b.path("src/libztcl.zig"),
         .target = target,
@@ -456,18 +491,34 @@ pub fn build(b: *std.Build) void {
     addVt(b, lib_mod, target, runner_optimize);
     if (aot_region) addAotRegion(b, lib_mod, target);
     const libztcl = b.addLibrary(.{
-        .name = if (t.os.tag == .windows) "tcl86t" else "tcl8.6",
+        .name = if (t.os.tag == .windows) api_level.dll else b.fmt("tcl{s}", .{tcl_api}),
         .linkage = .dynamic,
         .root_module = lib_mod,
     });
-    if (t.os.tag == .macos) libztcl.install_name = "@rpath/libtcl8.6.dylib";
+    const dylib = b.fmt("libtcl{s}.dylib", .{tcl_api});
+    if (t.os.tag == .macos) {
+        libztcl.install_name = b.fmt("@rpath/{s}", .{dylib});
+        libztcl.headerpad_size = 0x1000;
+    }
     if (t.abi.isAndroid()) {
         androidPages(libztcl);
         androidLibc(b, libztcl);
     }
-    const lib_step = b.step("libztcl", "Build libztcl, the drop-in library for libtcl8.6");
-    lib_step.dependOn(&b.addInstallArtifact(libztcl, .{}).step);
-    addKit(b, lib_step, target);
+    const lib_step = b.step("libztcl", "Build libztcl, the drop-in library for the libtcl of -Dtcl-api");
+    if (t.os.tag == .macos) {
+        // The linker of Zig writes no compatibility version, so the signer
+        // of src/cli/macho.zig writes both versions of the level into
+        // LC_ID_DYLIB and signs the library again.
+        const run = b.addRunArtifact(machoSigner(b));
+        run.addArgs(&.{ "--dylib-versions", api_level.compat, api_level.current });
+        run.addArtifactArg(libztcl);
+        const signed = run.addOutputFileArg(dylib);
+        run.addArg(dylib[0 .. dylib.len - ".dylib".len]);
+        lib_step.dependOn(&b.addInstallLibFile(signed, dylib).step);
+    } else lib_step.dependOn(&b.addInstallArtifact(libztcl, .{}).step);
+    // The kit has the headers and the files of Tcl 8.6. The kits of 9.0
+    // and 9.1 come with their slot tables (ztcl#1904).
+    if (api_level.compat[0] == '8') addKit(b, lib_step, target);
     // The interactive shell of the `ztcl` program.
     const shell_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/shell_tests.zig"),
@@ -659,13 +710,7 @@ pub fn build(b: *std.Build) void {
     if (t.os.tag == .macos) {
         // The macOS ztcl gets a new ad hoc signature with the entitlement
         // of `ztcl::vm`, from the signer of `ztcl build` (src/cli/macho.zig).
-        const signer = b.addExecutable(.{ .name = "macho-sign", .root_module = b.createModule(.{
-            .root_source_file = b.path("tools/macho-sign/main.zig"),
-            .target = b.graph.host,
-            .optimize = .ReleaseSafe,
-            .imports = &.{.{ .name = "macho", .module = b.createModule(.{ .root_source_file = b.path("src/cli/macho.zig"), .target = b.graph.host }) }},
-        }) });
-        const run = b.addRunArtifact(signer);
+        const run = b.addRunArtifact(machoSigner(b));
         run.addArtifactArg(exe);
         const signed = run.addOutputFileArg("ztcl");
         run.addArgs(&.{ "ztcl", "com.apple.security.virtualization", "com.apple.security.cs.allow-jit" });
@@ -1281,7 +1326,7 @@ fn addCextStubs(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     });
     // The C packages in WebAssembly have the ABI of Tcl 8.6.
     const opts = b.addOptions();
-    opts.addOption([]const u8, "tcl_abi", "8.6");
+    opts.addOption([]const u8, "tcl_api", "8.6");
     m.addOptions("build_options", opts);
     return m;
 }

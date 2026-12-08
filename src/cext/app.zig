@@ -154,6 +154,8 @@ fn newInterp() !*Interp {
     try it.register("exit", cmdExit);
     try @import("../hostplatform.zig").set(it, userOf(it.host_env));
     if (exe_name.*) |e| it.exe_name = std.mem.span(e);
+    // The release of the C API level of the library (`-Dtcl-api`).
+    if (@import("api.zig").release != .v8_6) try it.setTclVersion(@import("api.zig").release);
     // A program of libztcl can have many interps, such as one for each
     // thread of a server, and an interp of Tcl frees its garbage at
     // once. So the first collection starts at a small heap, and the free

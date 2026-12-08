@@ -209,8 +209,10 @@ test {
     _ = heap;
     _ = @import("tests.zig");
     _ = @import("testhost.zig");
+    _ = @import("caps.zig");
     if ((@hasDecl(@import("build_options"), "cext") and @import("build_options").cext)) {
         _ = @import("cext/cext.zig");
+        _ = @import("cext/api.zig");
         _ = @import("cext/pkgs.zig");
     }
     _ = @import("pty_tests.zig");

@@ -1,6 +1,6 @@
 //! The C ABI of the Tcl release that libztcl exports: 8.6, 9.0, or 9.1
-//! (ztcl#1904, `-Dtcl-abi`). The default and the `load` of the runner
-//! are 8.6.
+//! (ztcl#1904), the level of `-Dtcl-api` (`api.zig`). The default and
+//! the `load` of the runner are 8.6.
 //!
 //! Tcl 9 changed the type of each length and each index from `int` to
 //! `Tcl_Size` (`ptrdiff_t`), the layout of `Tcl_Obj`, and the slots of
@@ -19,7 +19,6 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
-const opts = @import("build_options");
 
 pub const Version = enum {
     @"8.6",
@@ -40,10 +39,11 @@ pub const Version = enum {
 };
 
 /// The release of this build.
-pub const version: Version = if (@hasDecl(opts, "tcl_abi"))
-    std.meta.stringToEnum(Version, opts.tcl_abi) orelse @compileError("bad -Dtcl-abi: " ++ opts.tcl_abi)
-else
-    .@"8.6";
+pub const version: Version = switch (@import("api.zig").level) {
+    .v8_6 => .@"8.6",
+    .v9_0 => .@"9.0",
+    .v9_1 => .@"9.1",
+};
 
 /// `Tcl_Size`: a length or an index.
 pub const Size = version.SizeOf();

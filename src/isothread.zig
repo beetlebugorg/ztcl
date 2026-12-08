@@ -100,6 +100,9 @@ const hosts_debug: u8 = 4;
 /// The parent follows Tcl 9.1, so the child does too. Without the bit,
 /// the child follows 8.6.
 const hosts_tcl91: u8 = 8;
+/// With `hosts_tcl91`: the parent follows Tcl 9.0, so the child does
+/// too. An older child ignores the bit and follows 9.1.
+const hosts_tcl90: u8 = 16;
 
 // ---- Payloads ----
 
@@ -703,7 +706,7 @@ pub fn prepare(it: *Interp, w: *Worker, st: anytype, host_files: bool, write: []
         .w = w,
         .runner = root.iso_runner,
         .spawner = if (vm) vm_spawner else root.iso_spawn,
-        .hosts = (if (st.clock_host != null) hosts_clock else 0) | (if (st.event_host != null) hosts_event else 0) | (if (st.tcl == .v9_1) hosts_tcl91 else 0),
+        .hosts = (if (st.clock_host != null) hosts_clock else 0) | (if (st.event_host != null) hosts_event else 0) | (if (st.tcl != .v8_6) hosts_tcl91 else 0) | (if (st.tcl == .v9_0) hosts_tcl90 else 0),
         .caps = if (vm) st.caps & ~vm_masked else st.caps,
         .root = if (vm) "" else st.fs_path,
         .cwd = if (vm) "" else st.fs_cwd,
@@ -1635,7 +1638,7 @@ pub fn childMain(a: Allocator, t: iso.Transport, hosts: Hosts) u8 {
     // `Interp.init` turns the JIT on. The jit byte of START turns it on
     // again after the sandbox.
     x.disableJit();
-    if (st.hosts & hosts_tcl91 != 0) x.setTclVersion(.v9_1) catch return startFault(&link, a, "out of memory");
+    if (st.hosts & hosts_tcl91 != 0) x.setTclVersion(if (st.hosts & hosts_tcl90 != 0) .v9_0 else .v9_1) catch return startFault(&link, a, "out of memory");
     x.compute_limit = st.compute;
     x.mem_limit = @intCast(@min(st.mem, std.math.maxInt(usize)));
     x.output = .{ .ctx = &c, .write = Child.outWrite };

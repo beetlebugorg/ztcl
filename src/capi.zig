@@ -100,7 +100,7 @@ export fn ztcl_set_error_output(h: *Handle, f: ?OutputFn, ctx: ?*anyopaque) void
     h.err_ctx = ctx;
 }
 
-/// Sets the Tcl release of the commands: "8.6" or "9.1". Gives 0, 1 for
+/// Sets the Tcl release of the commands: "8.6", "9.0", or "9.1". Gives 0, 1 for
 /// other text, or 2 when the memory is full. Call it before the first
 /// script.
 export fn ztcl_set_tcl_version(h: *Handle, ptr: [*]const u8, len: usize) c_int {
