@@ -81,7 +81,6 @@ Tcl_GetInt Tcl_GetDouble Tcl_GetDoubleFromObj Tcl_GetWideIntFromObj Tcl_NewDoubl
 Tcl_GetBignumFromObj Tcl_NewBignumObj Tcl_GetObjType TclFreeObj
 Tcl_GetCurrentThread Tcl_MutexLock Tcl_MutexUnlock Tcl_ConditionWait Tcl_ConditionNotify Tcl_ConditionFinalize
 Tcl_ThreadQueueEvent Tcl_ThreadAlert Tcl_CreateTimerHandler Tcl_DeleteTimerHandler Tcl_DoOneEvent
-Tcl_DStringInit Tcl_DStringFree
 Tcl_NewStringObj Tcl_GetStringFromObj Tcl_NewUnicodeObj Tcl_GetUnicodeFromObj Tcl_NewByteArrayObj
 Tcl_NewListObj Tcl_ListObjLength Tcl_ListObjIndex Tcl_ListObjGetElements Tcl_SplitList Tcl_EvalObjv Tcl_GetThreadData
 TclBN_mp_init TclBN_mp_clear TclBN_mp_read_radix Tcl_AttemptAlloc Tcl_Free"
@@ -92,7 +91,7 @@ Tcl_GetByteArrayFromObj Tcl_NewIntObj Tcl_NewLongObj Tcl_StaticPackage TclBN_mp_
 else
     want="$want Tcl_EvalEx Tcl_AppendObjToErrorInfo Tcl_GetBool Tcl_GetBoolFromObj Tcl_GetBytesFromObj Tcl_StaticLibrary
 TclBN_mp_to_ubin TclBN_mp_ubin_size"
-    [ $win = 1 ] && want="$want TclZipfs_Mount Tcl_Char16ToUtfDString"
+    [ $win = 1 ] && want="$want TclZipfs_Mount Tcl_Char16ToUtfDString Tcl_DStringInit Tcl_DStringFree"
 fi
 printf '%s\n' $want | sort -u >"$tmp/want.txt"
 
