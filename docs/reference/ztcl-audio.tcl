@@ -220,7 +220,7 @@ command ztcl::audio {
     subcommand inputs {
         synopsis {ztcl::audio inputs}
         summary {Gives the names of the sound inputs.}
-        description {Gives the names that `-device` of `ztcl::audio listen` accepts. On Linux these are the ALSA PCMs with an input, such as `default` and `hw:CARD=PCH,DEV=0`. It needs the capability `mic`.}
+        description {Gives the names that `-device` of `ztcl::audio listen` accepts. On Linux these are the ALSA PCMs with an input, such as `default` and `hw:CARD=PCH,DEV=0`. On Windows these are the names of the active capture endpoints of the Sound settings, the default first, such as `Microphone Array (Realtek(R) Audio)`; `-device` also accepts the id of an endpoint. It needs the capability `mic`.}
         returns {A list of names.}
         flags {--allow audio,mic,event}
         capability mic
