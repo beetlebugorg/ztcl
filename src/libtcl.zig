@@ -66,6 +66,14 @@ fn exportTable(comptime k: table.Kind, comptime first: anytype, comptime last: a
 }
 
 /// Exports the three tables and the functions of `tcl.h` outside them.
+/// The function `nm` of the first group of `first` that has it, or null.
+/// A program such as libztk of ztk exports its own bignum functions, so
+/// this library leaves their names to it.
+fn firstFn(comptime first: anytype, comptime nm: []const u8) ?*const anyopaque {
+    inline for (first) |g| if (@hasDecl(g, nm)) return @ptrCast(&@field(g, nm));
+    return null;
+}
+
 /// `first` and `last` are tuples of structs of `callconv(.c)` functions.
 /// A slot gets the function of `first`, then of ztcl, then of `last`.
 pub fn exportAll(comptime first: anytype, comptime last: anytype) void {
@@ -78,6 +86,9 @@ pub fn exportAll(comptime first: anytype, comptime last: anytype) void {
     // Tcl 9 has Tcl_Main as a macro of Tcl_MainEx.
     if (@import("cext/abi.zig").version == .@"8.6") {
         @export(&app.extra.Tcl_Main, .{ .name = "Tcl_Main" });
+        // The bignum functions that a _tkinter of 8.6 imports (ztcl#1968).
+        const tm = @import("cext/tommath.zig");
+        for (tm.names86) |nm| if (comptime firstFn(first, nm) == null) @export(&@field(tm.slots, nm), .{ .name = nm });
     } else {
         // Tcl 9 declares these in tcl.h, outside the stubs table.
         for (.{ "Tcl_InitSubsystems", "Tcl_FindExecutable", "Tcl_SetPanicProc", "Tcl_StaticLibrary" }) |nm| {
@@ -88,8 +99,11 @@ pub fn exportAll(comptime first: anytype, comptime last: anytype) void {
         // imports mp_init and the others.
         const tm = @import("cext/tommath.zig");
         for (tm.names) |n| if (n) |nm| {
-            @export(&@field(tm.slots, nm), .{ .name = nm });
-            if (std.mem.startsWith(u8, nm, "TclBN_mp_")) @export(&@field(tm.slots, nm), .{ .name = nm["TclBN_".len..] });
+            // A bignum function of `first` is an export of the caller, and
+            // its libtommath name goes to the same function.
+            const own = comptime firstFn(first, nm);
+            if (own == null) @export(&@field(tm.slots, nm), .{ .name = nm });
+            if (std.mem.startsWith(u8, nm, "TclBN_mp_")) @export(own orelse &@field(tm.slots, nm), .{ .name = nm["TclBN_".len..] });
         };
     }
 }

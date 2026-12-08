@@ -81,6 +81,9 @@ comptime {
     // Tcl 9 has Tcl_Main as a macro of Tcl_MainEx.
     if (@import("cext/abi.zig").version == .@"8.6") {
         @export(&app.extra.Tcl_Main, .{ .name = "Tcl_Main" });
+        // The bignum functions that a _tkinter of 8.6 imports (ztcl#1968).
+        const tm = @import("cext/tommath.zig");
+        for (tm.names86) |nm| @export(&@field(tm.slots, nm), .{ .name = nm });
     } else {
         // Tcl 9 declares these in tcl.h, outside the stubs table.
         for (.{ "Tcl_InitSubsystems", "Tcl_FindExecutable", "Tcl_SetPanicProc", "Tcl_StaticLibrary" }) |nm| {

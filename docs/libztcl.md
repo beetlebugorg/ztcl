@@ -83,7 +83,7 @@ NaviServer 5.0.3, the maintained fork of AOLserver, builds against the kit with 
 The headers of Tcl describe the ABI of libztcl, with these differences:
 
 - The fields `result` and `freeProc` of `Tcl_Interp` are legacy fields. libztcl sets `result` to an empty string. Use `Tcl_GetStringResult`.
-- The bignum functions of `tclTomMath.h` are in the libraries of Tcl 9.0 and 9.1 only, with the names `TclBN_mp_*` and `mp_*`. On Windows they also come in `libtommath.dll`. A package built with the stub libraries of Tcl 9 can call `Tcl_InitStubs` and `Tcl_TomMath_InitStubs` at those levels.
+- The bignum functions of `tclTomMath.h` are in the libraries of Tcl 9.0 and 9.1, with the names `TclBN_mp_*` and `mp_*`. The library of 8.6 has only `TclBN_mp_init`, `TclBN_mp_clear`, `TclBN_mp_read_radix`, `TclBN_mp_to_unsigned_bin_n`, and `TclBN_mp_unsigned_bin_size`, the ones that `_tkinter` calls. On Windows they also come in `libtommath.dll`. A package built with the stub libraries of Tcl 9 can call `Tcl_InitStubs` and `Tcl_TomMath_InitStubs` at those levels.
 - The functions of TclOO (`tclOO.h`) and the private headers (`tclInt.h`, `tclPort.h`) are not in the kit.
 - `Tcl_ThreadQueueEvent` and `Tcl_ThreadAlert` are not in libztcl yet.
 - There is no Windows build yet: Zig 0.17 has no `VaList` with LLVM on x86-64 Windows. On arm64 Linux, where Zig 0.17 has no C variadic functions, the variadic functions of the API (`Tcl_AppendResult`, `Tcl_Panic`, `Tcl_ObjPrintf`, and the others) are entry points of ztcl with the `va_list` of AAPCS64 (`src/cext/va.zig`).
