@@ -147,6 +147,25 @@ At 96 BPM a bar is 120,000 frames at 48 kHz, and bar 2 plays at 120 BPM. The swi
 
 The ids behave as the ids of `after`. A `-command` gets one dict appended, as `fileevent` and `trace` do: `{status done}` or `{status stopped}` for a voice, and `{bar B beat N step S accent 0|1 muted 0|1 frame F}` at each beat of a pattern. The `-command` of the engine gets the events of the audio session of the device `default`: `{interruption began}`, `{interruption ended resume 1}`, `{route headphones reason old lead 12}` when an output goes away, and `{remote toggle}` from the lock screen. An interruption and a lost output pause the output, and `-interruption resume` starts it again at the end of an interruption. The errors are those of Tcl: `sound "sound9" doesn't exist`, with the errorCode `TCL LOOKUP AUDIO sound9`. The PCM of each sound counts in the memory limit of the interpreter, and `render` spends compute units.
 
+## Sound input
+
+`ztcl::audio listen` gives the samples of a microphone or other sound input, about each 20 ms. It needs the capability `mic`, which is off by default, and the event loop.
+
+```tcl
+set mic [ztcl::audio listen -rate 16000 -command {apply {block {
+    # block is a list of mono samples from -1 to 1.
+    $::stream feed $block
+}}}]
+...
+ztcl::audio stop $mic
+```
+
+- `ztcl::audio inputs` lists the names of the inputs for `-device`.
+- The host thread of the input pushes the samples into a ring of 2 seconds with no lock. A ring that is full drops new samples.
+- The platforms: ALSA on Linux (the PCM `default` is the input of PipeWire or PulseAudio on a desktop), loaded with `dlopen`, and AAudio on Android. CoreAudio, WASAPI, and the web are not done yet.
+- The OS can ask for permission: macOS and iOS show a prompt, Android needs RECORD_AUDIO, and Windows has a privacy setting for the microphone.
+- With `ztcl::speech`, `MODEL stream` turns the blocks into live text ([speech](speech.md#live-text)).
+
 ## The host
 
 An embedder gives the functions `session`, `play`, `volume`, and `stop` of `Interp.device_host`. `play` gets a `Sink`, a handle, and the bytes, the volume, and the count of plays; it posts the end of the sound to the sink as a `sound` reading, from any thread. A sound is a handle of the same table as the watches of `ztcl::device`, `ztcl::location`, and `ztcl::motion`. After `stop` of a handle, the interpreter ignores its end.

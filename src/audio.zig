@@ -71,6 +71,18 @@ fn volumeText(it: *Interp, x: f32) Error!Value {
 fn cmdAudio(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("ztcl::audio subcommand ?arg ...?");
     const sub = try it.str(argv[1]);
+    // The sound input: the capability `mic` registers its commands.
+    if (std.mem.eql(u8, sub, "listen") or std.mem.eql(u8, sub, "inputs")) {
+        const name = if (sub[0] == 'l') "ztcl::audio::listen" else "ztcl::audio::inputs";
+        if (it.findCommand(name) == null) return it.failCode("ZTCL AUDIO CAPABILITY", "a sound input needs the capability \"mic\"", .{});
+        var words = try it.alloc().alloc(Value, argv.len - 1);
+        words[0] = .{ .str = name };
+        @memcpy(words[1..], argv[2..]);
+        return it.callWords(words);
+    }
+    if (std.mem.eql(u8, sub, "stop") and argv.len == 3) {
+        if (try @import("audio/mic.zig").stop(it, try it.str(argv[2]))) |v| return v;
+    }
     // The audio engine: its subcommands, and `play` of a sound and
     // `stop` of a voice of it.
     if (try @import("audio/cmd.zig").dispatch(it, sub, argv[2..], readFile)) |v| return v;
@@ -144,7 +156,7 @@ fn cmdAudio(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         p.volume = x;
         return volumeText(it, x);
     }
-    return it.failCode("TCL LOOKUP SUBCOMMAND", "unknown or ambiguous subcommand \"{s}\": must be cget, configure, info, load, pattern, play, position, render, session, stop, tempo, unload, or volume", .{sub});
+    return it.failCode("TCL LOOKUP SUBCOMMAND", "unknown or ambiguous subcommand \"{s}\": must be cget, configure, info, inputs, listen, load, pattern, play, position, render, session, stop, tempo, unload, or volume", .{sub});
 }
 
 // ---- Tests, with a fake host ----
@@ -239,7 +251,7 @@ test "audio: the errors of the arguments and of a host with no service" {
         .{ "ztcl::audio play -data x -speed 2", "bad option \"-speed\": must be -command, -loop, or -volume" },
         .{ "ztcl::audio stop x1", "bad handle \"x1\"" },
         .{ "ztcl::audio volume audio4", "no sound \"audio4\"" },
-        .{ "ztcl::audio bogus", "unknown or ambiguous subcommand \"bogus\": must be cget, configure, info, load, pattern, play, position, render, session, stop, tempo, unload, or volume" },
+        .{ "ztcl::audio bogus", "unknown or ambiguous subcommand \"bogus\": must be cget, configure, info, inputs, listen, load, pattern, play, position, render, session, stop, tempo, unload, or volume" },
     };
     for (cases) |c| {
         const got = it.eval(c[0]) catch it.result;

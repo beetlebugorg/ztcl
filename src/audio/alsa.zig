@@ -39,6 +39,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const device = @import("../device.zig");
+const alsa_in = @import("alsa_in.zig");
 const linux = std.os.linux;
 
 /// The logic of the device compiles and runs on Linux. Android has
@@ -353,6 +354,8 @@ pub const HostOutput = struct {
     /// The PCM of the next `audio_open`. Empty for `default`.
     name: [max_name]u8 = undefined,
     name_len: usize = 0,
+    /// The input of `ztcl::audio listen` (`alsa_in.zig`).
+    mic: ?*alsa_in.Capture = null,
 
     pub fn fill(o: *HostOutput, host: *device.Host) void {
         if (comptime !loadable) return;
@@ -366,8 +369,28 @@ pub const HostOutput = struct {
         host.audio_pause = hostPause;
         host.audio_resume = hostResume;
         host.audio_name = hostName;
+        host.mic_open = micOpen;
+        host.mic_close = micClose;
+        host.mic_inputs = micInputs;
     }
 };
+
+fn micOpen(ctx: ?*anyopaque, ring: *device.MicRing, rate: u32, name: ?[]const u8) u32 {
+    const o: *HostOutput = @ptrCast(@alignCast(ctx.?));
+    if (o.mic) |c| alsa_in.close(c);
+    o.mic = alsa_in.open(o.gpa, ring, rate, name);
+    return if (o.mic) |c| c.rate else 0;
+}
+
+fn micClose(ctx: ?*anyopaque) void {
+    const o: *HostOutput = @ptrCast(@alignCast(ctx.?));
+    if (o.mic) |c| alsa_in.close(c);
+    o.mic = null;
+}
+
+fn micInputs(_: ?*anyopaque, gpa: std.mem.Allocator, out: *std.ArrayList(u8)) bool {
+    return alsa_in.inputs(gpa, out);
+}
 
 /// The table of the fakes for the tests of `HostOutput`.
 var test_api: ?Api = null;

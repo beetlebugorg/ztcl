@@ -168,6 +168,10 @@ pub const Capability = enum(u32) {
     /// the host within `Interp.gpu_memory_limit`. The driver of NVIDIA
     /// keeps a cache of compiled code in the home folder of the user.
     gpu = 1073741824,
+    /// `ztcl::audio listen` and `inputs`: the samples of a microphone or
+    /// other sound input, within `Interp.device_host` (`audio/mic.zig`).
+    /// The OS can ask the user for permission first.
+    mic = 2147483648,
 
     /// The bits of a list of names such as "package,interp".
     pub fn parse(text: []const u8) ?u32 {

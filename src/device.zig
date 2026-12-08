@@ -254,6 +254,54 @@ pub const Host = struct {
     audio_resume: ?*const fn (ctx: ?*anyopaque) bool = null,
     /// Shows `info` on the lock screen, or nothing for an empty title.
     audio_nowplaying: ?*const fn (ctx: ?*anyopaque, info: *const NowPlaying) bool = null,
+    /// Opens the sound input `name` (null for the default input) at about
+    /// `rate` Hz, and starts a thread of the host that pushes mono
+    /// samples into `ring`. Gives the rate of the samples, or 0 when the
+    /// input cannot open: no input, or no permission of the user. The
+    /// capability `mic` guards each call (`audio/mic.zig`).
+    mic_open: ?*const fn (ctx: ?*anyopaque, ring: *MicRing, rate: u32, name: ?[]const u8) u32 = null,
+    /// Stops the input of `mic_open`. After it returns, no thread pushes
+    /// into the ring.
+    mic_close: ?*const fn (ctx: ?*anyopaque) void = null,
+    /// Appends the names of the sound inputs to `out`, one on each line.
+    /// False when the host cannot list them.
+    mic_inputs: ?*const fn (ctx: ?*anyopaque, gpa: std.mem.Allocator, out: *std.ArrayList(u8)) bool = null,
+};
+
+/// The samples of a sound input, from the thread of the host to the
+/// interpreter: a ring with one writer and one reader, and no lock. The
+/// writer drops the samples that do not fit and counts them.
+pub const MicRing = struct {
+    buf: []f32,
+    /// The counts of samples written and read.
+    written: std.atomic.Value(u64) = .init(0),
+    read: std.atomic.Value(u64) = .init(0),
+    dropped: std.atomic.Value(u64) = .init(0),
+
+    /// Adds samples. Safe from one thread of the host; it allocates no
+    /// memory and waits on no lock.
+    pub fn push(r: *MicRing, x: []const f32) void {
+        const w = r.written.load(.monotonic);
+        const free = r.buf.len - @as(usize, @intCast(w - r.read.load(.acquire)));
+        const n = @min(free, x.len);
+        for (x[0..n], 0..) |v, i| r.buf[@intCast((w + i) % r.buf.len)] = v;
+        r.written.store(w + n, .release);
+        if (n < x.len) _ = r.dropped.fetchAdd(x.len - n, .monotonic);
+    }
+
+    /// The count of samples that wait.
+    pub fn count(r: *MicRing) usize {
+        return @intCast(r.written.load(.acquire) - r.read.load(.monotonic));
+    }
+
+    /// Moves `out.len` samples into `out`; false when fewer wait.
+    pub fn pop(r: *MicRing, out: []f32) bool {
+        if (r.count() < out.len) return false;
+        const at = r.read.load(.monotonic);
+        for (out, 0..) |*o, i| o.* = r.buf[@intCast((at + i) % r.buf.len)];
+        r.read.store(at + out.len, .release);
+        return true;
+    }
 };
 
 /// The longest wait of the event loop while a watch is active.

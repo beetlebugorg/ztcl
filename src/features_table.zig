@@ -61,6 +61,7 @@ pub const table = [_]Feature{
     .{ .name = "location", .kind = .capability, .capability = "location", .commands = &.{"ztcl::location"} },
     .{ .name = "motion", .kind = .capability, .capability = "sensors", .commands = &.{"ztcl::motion"} },
     .{ .name = "audio", .kind = .capability, .capability = "audio", .commands = &.{"ztcl::audio"} },
+    .{ .name = "mic", .kind = .capability, .capability = "mic", .commands = &.{ "ztcl::audio::listen", "ztcl::audio::inputs" } },
     .{ .name = "tui", .kind = .capability, .capability = "tui", .commands = &.{"tui::"} },
     .{ .name = "sysinfo", .kind = .capability, .capability = "sysinfo", .commands = &.{"ztcl::sysinfo"} },
     .{ .name = "signal", .kind = .capability, .capability = "signal", .commands = &.{ "ztcl::sysinfo::signal", "ztcl::sysinfo::nice" }, .needs = &.{"sysinfo"} },
