@@ -25,11 +25,11 @@ A model folder has `config.json`, `tokenizer.json`, and `model.safetensors`. ztc
 
 ## The commands
 
-- `ztcl::speech load PATH` gives a model command, such as `speech1`. PATH is the folder or its `.safetensors` file.
+- `ztcl::speech load PATH ?-weights file|int8?` gives a model command, such as `speech1`. PATH is the folder or its `.safetensors` file. `-weights int8` turns the big weight matrices into int8 with one scale for each output channel. The matmul reads a quarter of the bytes of f32 and half of the bytes of BF16, and the text changes little. `-weights file` (the default) uses the weights of the file as they are.
 - `MODEL transcribe FILE ?OPTION VALUE ...?` gives the text of a WAV file.
 - `MODEL transcribe -samples DATA ?-rate HZ? ...` gives the text of mono samples: a tensor of `ztcl::tensor` (f32 or f64, rank 1) or a list of numbers.
 - The options: `-language LANG` (or `auto`, the default), `-mode verbatim|clean`, `-threads N`, `-segments 1` for a list of dicts `{start S end S text T}`, and `-words 1` for the timed words.
-- `MODEL info` gives the family, the path, the count of parameters, the languages, the sample rate, whether the weights are a map of the file, and whether the model can time words.
+- `MODEL info` gives the family, the path, the count of parameters, the languages, the sample rate, whether the weights are a map of the file, whether the model can time words, and the form of the weights (`file` or `int8`).
 - `MODEL stream ?OPTION VALUE ...?` gives a stream command for live text. The section [Live text](#live-text) has its methods.
 - `MODEL close` frees the model.
 

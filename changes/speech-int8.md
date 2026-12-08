@@ -1,0 +1,1 @@
+- **int8 weights for `ztcl::speech`**: `ztcl::speech load PATH -weights int8` turns the big weight matrices into int8 with one scale for each output channel, and the matmul reads them directly. `MODEL info` has the new key `weights`.

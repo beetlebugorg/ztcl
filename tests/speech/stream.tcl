@@ -3,13 +3,14 @@
 # speed of the audio, and prints each final text with the time from the
 # end of its audio to the text. One second of silence follows the sample.
 #
-#   zig-out/bin/ztcl --allow file,channels,clock,event --tclsh tests/speech/stream.tcl MODEL_DIR ?THREADS?
+#   zig-out/bin/ztcl --allow file,channels,clock,event --tclsh tests/speech/stream.tcl MODEL_DIR ?THREADS? ?WEIGHTS?
 #
 # Build the ztcl program with -Doptimize=ReleaseFast for a real number.
 package require ztcl::speech
-lassign $argv dir threads
+lassign $argv dir threads weights
 if {$threads eq ""} {set threads 8}
-set m [ztcl::speech load $dir]
+if {$weights eq ""} {set weights file}
+set m [ztcl::speech load $dir -weights $weights]
 set f [open $dir/sample.wav rb]
 set wav [read $f]
 close $f
@@ -26,8 +27,10 @@ proc final {d} {
     set lat [expr {round(($now - [dict get $d end]) * 1000)}]
     puts [format "final %6.2f-%6.2f  %5d ms  %s" [dict get $d start] [dict get $d end] $lat [dict get $d text]]
     lappend ::lat $lat
+    lappend ::text [dict get $d text]
 }
 set lat {}
+set ::text {}
 set s [$m stream -language en -threads $threads -final final]
 set t0 [clock milliseconds]
 set i 0
@@ -51,5 +54,6 @@ $s flush
 puts "passes [dict get [$s info] passes], last pass [format %.0f [dict get [$s info] pass]] ms"
 set sorted [lsort -integer $lat]
 puts "latency from the end of the audio of a text: median [lindex $sorted [expr {[llength $sorted] / 2}]] ms, max [lindex $sorted end] ms"
+puts "text: [join $::text]"
 $s close
 $m close

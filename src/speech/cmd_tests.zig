@@ -22,5 +22,5 @@ test "speech: families, and load needs the capability file" {
     _ = try it.eval("package require ztcl::speech");
     try std.testing.expectEqualStrings("cohere_asr_v2 whisper", try run(&it, "ztcl::speech families"));
     try std.testing.expectEqualStrings("!ztcl::speech load: a file needs the capability \"file\"", try run(&it, "ztcl::speech load /x"));
-    try std.testing.expectEqualStrings("!wrong # args: should be \"ztcl::speech load path\"", try run(&it, "ztcl::speech load"));
+    try std.testing.expectEqualStrings("!wrong # args: should be \"ztcl::speech load path ?-weights file|int8?\"", try run(&it, "ztcl::speech load"));
 }
