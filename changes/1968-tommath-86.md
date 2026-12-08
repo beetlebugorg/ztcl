@@ -1,0 +1,1 @@
+- **libztcl at 8.6 has the bignum functions of `_tkinter`** (#1968). The 8.6 library exports `TclBN_mp_init`, `TclBN_mp_clear`, `TclBN_mp_read_radix`, `TclBN_mp_to_unsigned_bin_n`, and `TclBN_mp_unsigned_bin_size` with the `mp_int` of the Tcl 8.6 headers, and `Tcl_NewBignumObj` and `Tcl_GetBignumFromObj` work there.

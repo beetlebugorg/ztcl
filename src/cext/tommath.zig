@@ -7,7 +7,8 @@
 //! `used`, `alloc`, and `sign` (each an `int`), then `dp`, an array of
 //! `mp_digit` (a `size_t`). Each digit holds 60 bits on a 64-bit target
 //! and 28 on a 32-bit one, as in libtommath with `MP_64BIT` and
-//! `MP_32BIT`. The digits are ours: a caller reads `sign`, and `used` for
+//! `MP_32BIT`. At 8.6 a digit is an `unsigned int` with 28 bits on each
+//! target, as `tclTomMath.h` of 8.6 has it (ztcl#1968). The digits are ours: a caller reads `sign`, and `used` for
 //! zero, and calls the functions for the rest.
 //!
 //! Each operation reads its operands into `std.math.big.int.Managed`,
@@ -17,7 +18,9 @@
 //! bits, and its decimal text when it does not.
 //!
 //! The names and the slot numbers come from `tclTomMath.decls` of Tcl
-//! 9.0.5, the same in 9.1.0. At 8.6 libztcl has none of this file.
+//! 9.0.5, the same in 9.1.0. At 8.6 libztcl exports only the five
+//! functions of `names86`, the ones that a `_tkinter` of 8.6 imports, and
+//! the slots of the public table (ztcl#1968).
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -34,10 +37,11 @@ const Limb = std.math.big.Limb;
 const limb_bits = @bitSizeOf(Limb);
 const gpa = std.heap.c_allocator;
 
-/// `mp_digit` with `TCL_NO_TOMMATH_H`.
-pub const Digit = usize;
+/// `mp_digit`: at 9 a `size_t` (`TCL_NO_TOMMATH_H`), at 8.6 an
+/// `unsigned int` on each target (`MP_28BIT` of `tclTomMath.h` of 8.6).
+pub const Digit = if (abi.version == .@"8.6") c_uint else usize;
 /// `MP_DIGIT_BIT`.
-pub const digit_bits: u6 = if (@sizeOf(usize) == 8) 60 else 28;
+pub const digit_bits: std.math.Log2Int(Digit) = if (@bitSizeOf(Digit) == 64) 60 else 28;
 const digit_mask: Digit = (@as(Digit, 1) << digit_bits) - 1;
 
 /// `mp_int`.
@@ -190,7 +194,7 @@ fn lowBits(r: *Big, x: *const Big, b: usize) !void {
 
 // ---- The table ----
 
-pub const slots = if (abi.version == .@"8.6") struct {} else struct {
+pub const slots = struct {
     pub fn TclBN_epoch() callconv(.c) c_int {
         return 0;
     }
@@ -635,6 +639,21 @@ pub const slots = if (abi.version == .@"8.6") struct {} else struct {
         return (bits + per - 1) / per;
     }
 
+    /// `mp_unsigned_bin_size` of 8.6: `mp_ubin_size`.
+    pub fn TclBN_mp_unsigned_bin_size(a: *const MpInt) callconv(.c) usize {
+        return TclBN_mp_ubin_size(a);
+    }
+
+    /// `mp_to_unsigned_bin_n` of 8.6: `MP_VAL` when `outlen` is less than
+    /// the size, as in `tclStubInit.c` of 8.6.16, else the bytes and their
+    /// count in `outlen`.
+    pub fn TclBN_mp_to_unsigned_bin_n(a: *const MpInt, b: [*]u8, outlen: *c_ulong) callconv(.c) c_int {
+        const n = TclBN_mp_ubin_size(a);
+        if (outlen.* < n) return VAL;
+        outlen.* = @intCast(n);
+        return TclBN_mp_to_ubin(a, b, n, null);
+    }
+
     /// The magnitude of `a` in big-endian bytes.
     pub fn TclBN_mp_to_ubin(a: *const MpInt, buf: [*]u8, maxlen: usize, written: ?*usize) callconv(.c) c_int {
         const n = TclBN_mp_ubin_size(a);
@@ -909,6 +928,10 @@ comptime {
 }
 
 pub const names = @import("tommath_names.zig").names;
+
+/// The bignum functions of the table of 8.6 that `_tkinter` imports, the
+/// exports of libztcl at 8.6 (ztcl#1968).
+pub const names86 = [_][]const u8{ "TclBN_mp_init", "TclBN_mp_clear", "TclBN_mp_read_radix", "TclBN_mp_to_unsigned_bin_n", "TclBN_mp_unsigned_bin_size" };
 /// `tclTomMathStubs`: the client data of the package `tcl::tommath`.
 pub const table: if (abi.version == .@"8.6") void else extern struct {
     magic: c_int,
