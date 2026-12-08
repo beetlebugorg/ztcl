@@ -1,0 +1,1 @@
+- Fix a wrong result of tier 2 of the JIT for `sqrt`, `double`, `abs`, and a list index at the end of a branch of `?:`, `&&`, or `||` in a loop. The code used the kind at the join, not the kind that the instruction makes. A Debug build panicked there.
