@@ -18,6 +18,7 @@ const tok = @import("tokenizer.zig");
 const feat = @import("features.zig");
 const k = @import("kernels.zig");
 const cohere = @import("cohere.zig");
+const sound = @import("../audio/sound.zig");
 
 pub const Error = error{ BadConfig, BadWeights, BadTokenizer, UnknownFamily, UnknownLanguage, TooShort, TooLong } || std.mem.Allocator.Error;
 
@@ -225,6 +226,51 @@ pub const Model = struct {
 pub fn freeSegments(gpa: std.mem.Allocator, segs: []Segment) void {
     for (segs) |s| gpa.free(s.text);
     gpa.free(segs);
+}
+
+/// The bytes of a WAV file as mono samples at 16 kHz. The decoder and
+/// the resampler are the ones of `ztcl::audio` (`audio/sound.zig`).
+pub fn monoOfWav(gpa: std.mem.Allocator, bytes: []const u8) ![]f32 {
+    const stereo = try sound.fromWav(gpa, bytes, rate);
+    defer gpa.free(stereo);
+    const mono = try gpa.alloc(f32, stereo.len / 2);
+    for (mono, 0..) |*s, i| s.* = (stereo[2 * i] + stereo[2 * i + 1]) / 2;
+    return mono;
+}
+
+/// Mono samples at `from` Hz to 16 kHz, with the resampler of the WAV
+/// decoder (a mono WAV of f32 in memory).
+pub fn resample(gpa: std.mem.Allocator, x: []const f32, from: u32) ![]f32 {
+    const data = std.math.mul(usize, x.len, 4) catch return error.TooLong;
+    if (data > std.math.maxInt(u32) - 36) return error.TooLong;
+    const b = try gpa.alloc(u8, 44 + data);
+    defer gpa.free(b);
+    @memcpy(b[0..4], "RIFF");
+    std.mem.writeInt(u32, b[4..8], @intCast(36 + data), .little);
+    @memcpy(b[8..16], "WAVEfmt ");
+    std.mem.writeInt(u32, b[16..20], 16, .little);
+    std.mem.writeInt(u16, b[20..22], 3, .little);
+    std.mem.writeInt(u16, b[22..24], 1, .little);
+    std.mem.writeInt(u32, b[24..28], from, .little);
+    std.mem.writeInt(u32, b[28..32], from *% 4, .little);
+    std.mem.writeInt(u16, b[32..34], 4, .little);
+    std.mem.writeInt(u16, b[34..36], 32, .little);
+    @memcpy(b[36..40], "data");
+    std.mem.writeInt(u32, b[40..44], @intCast(data), .little);
+    @memcpy(b[44..], std.mem.sliceAsBytes(x));
+    return monoOfWav(gpa, b);
+}
+
+/// The texts of the segments, joined with a space.
+pub fn join(gpa: std.mem.Allocator, segs: []const Segment) ![]u8 {
+    var text: std.ArrayList(u8) = .empty;
+    errdefer text.deinit(gpa);
+    for (segs) |s| {
+        if (s.text.len == 0) continue;
+        if (text.items.len > 0) try text.append(gpa, ' ');
+        try text.appendSlice(gpa, s.text);
+    }
+    return text.toOwnedSlice(gpa);
 }
 
 const cohere_languages = [_][]const u8{ "ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh" };

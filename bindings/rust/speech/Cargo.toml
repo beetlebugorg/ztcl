@@ -1,0 +1,9 @@
+[package]
+name = "ztcl-speech"
+version = "0.1.0"
+edition = "2021"
+license = "BSD-2-Clause"
+description = "The Rust binding of ztcl::speech: speech to text through the C ABI of libztcl-speech"
+
+[lib]
+name = "ztcl_speech"

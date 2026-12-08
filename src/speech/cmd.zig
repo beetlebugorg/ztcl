@@ -27,7 +27,6 @@ const fsroot = @import("../fsroot.zig");
 const sys = @import("../sys.zig");
 const tcmd = @import("../tensor/cmd.zig");
 const tv = value.tensor;
-const sound = @import("../audio/sound.zig");
 const speech = @import("speech.zig");
 const Interp = interp.Interp;
 const Error = interp.Error;
@@ -283,44 +282,22 @@ fn samplesOf(it: *Interp, v: Value, rate: u32) Error![]f32 {
     }
     if (rate == speech.rate) return src;
     defer gpa.free(src);
-    // Resample with the code of the WAV reader: a mono WAV of f32.
-    const bytes = try floatWav(gpa, rate, src);
-    defer gpa.free(bytes);
-    return monoOf(it, bytes);
+    try cmds.chargeWork(it, src.len *| 64);
+    return speech.resample(gpa, src, rate) catch |e| audioError(it, e);
 }
 
-fn floatWav(gpa: std.mem.Allocator, rate: u32, x: []const f32) ![]u8 {
-    const data = x.len * 4;
-    const b = try gpa.alloc(u8, 44 + data);
-    @memcpy(b[0..4], "RIFF");
-    std.mem.writeInt(u32, b[4..8], @intCast(36 + data), .little);
-    @memcpy(b[8..16], "WAVEfmt ");
-    std.mem.writeInt(u32, b[16..20], 16, .little);
-    std.mem.writeInt(u16, b[20..22], 3, .little);
-    std.mem.writeInt(u16, b[22..24], 1, .little);
-    std.mem.writeInt(u32, b[24..28], rate, .little);
-    std.mem.writeInt(u32, b[28..32], rate * 4, .little);
-    std.mem.writeInt(u16, b[32..34], 4, .little);
-    std.mem.writeInt(u16, b[34..36], 32, .little);
-    @memcpy(b[36..40], "data");
-    std.mem.writeInt(u32, b[40..44], @intCast(data), .little);
-    @memcpy(b[44..], std.mem.sliceAsBytes(x));
-    return b;
+fn audioError(it: *Interp, e: anyerror) Error {
+    return switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.TooLong => fail(it, "ztcl::speech: the audio is longer than 20 minutes", .{}),
+        else => fail(it, "ztcl::speech: the audio is not a WAV file of PCM or float", .{}),
+    };
 }
 
 /// The WAV bytes as mono f32 at 16 kHz.
 fn monoOf(it: *Interp, bytes: []const u8) Error![]f32 {
-    const gpa = it.heap.backing;
     try cmds.chargeWork(it, bytes.len *| 64);
-    const stereo = sound.fromWav(gpa, bytes, speech.rate) catch |e| switch (e) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.BadWav => return fail(it, "ztcl::speech: the audio is not a WAV file of PCM or float", .{}),
-        error.TooLong => return fail(it, "ztcl::speech: the audio is longer than 20 minutes", .{}),
-    };
-    defer gpa.free(stereo);
-    const mono = try gpa.alloc(f32, stereo.len / 2);
-    for (mono, 0..) |*s, i| s.* = (stereo[2 * i] + stereo[2 * i + 1]) / 2;
-    return mono;
+    return speech.monoOfWav(it.heap.backing, bytes) catch |e| audioError(it, e);
 }
 
 const usage = "MODEL transcribe FILE|-samples DATA ?-rate HZ? ?-language LANG? ?-mode verbatim|clean? ?-segments BOOLEAN? ?-threads N?";
@@ -384,12 +361,9 @@ fn transcribe(it: *Interp, h: *Handle, args: []const Value) Error!Value {
     };
     defer speech.freeSegments(gpa, segs);
     if (!segments) {
-        var text: std.ArrayList(u8) = .empty;
-        for (segs, 0..) |s, j| {
-            if (j > 0 and s.text.len > 0 and text.items.len > 0) try text.append(it.alloc(), ' ');
-            try text.appendSlice(it.alloc(), s.text);
-        }
-        return .{ .str = text.items };
+        const text = try speech.join(gpa, segs);
+        defer gpa.free(text);
+        return .{ .str = try it.alloc().dupe(u8, text) };
     }
     const out = try it.alloc().alloc(Value, segs.len);
     for (out, segs) |*v, s| {

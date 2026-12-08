@@ -504,6 +504,20 @@ pub fn build(b: *std.Build) void {
         androidPages(libztcl);
         androidLibc(b, libztcl);
     }
+    // libztcl-speech: the C ABI of the speech core (src/speech/capi.zig,
+    // bindings/c/ztcl/speech.h) for the C, Go, and Rust bindings.
+    {
+        const sp = b.addLibrary(.{ .name = "ztcl-speech", .linkage = .dynamic, .root_module = b.createModule(.{
+            .root_source_file = b.path("src/libspeech.zig"),
+            .target = target,
+            .optimize = runner_optimize,
+            .pic = true,
+            // The system calls of macOS go through its libc.
+            .link_libc = t.os.tag == .macos,
+        }) });
+        const sp_step = b.step("libspeech", "Build libztcl-speech, the C ABI of ztcl::speech (bindings/c/ztcl/speech.h)");
+        sp_step.dependOn(&b.addInstallArtifact(sp, .{}).step);
+    }
     const lib_step = b.step("libztcl", "Build libztcl, the drop-in library for the libtcl of -Dtcl-api");
     if (t.os.tag == .macos) {
         // The linker of Zig writes no compatibility version, so the signer
