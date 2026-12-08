@@ -424,8 +424,13 @@ test "cext: a slot with no function makes the call an error" {
     try std.testing.expectEqualStrings(want, try it.str(it.result));
 }
 
-test "cext: the tables have the layout of Tcl 8.6" {
-    try std.testing.expectEqual(@as(usize, 16 + 8 * 691), @sizeOf(@TypeOf(stubs.public)));
+test "cext: the tables have the layout of their Tcl release" {
+    // 691 public slots at 8.6 and 9.0, and 703 at 9.1.
+    const n: usize = switch (@import("abi.zig").version) {
+        .@"8.6", .@"9.0" => 691,
+        .@"9.1" => 703,
+    };
+    try std.testing.expectEqual(@as(usize, 16 + 8 * n), @sizeOf(@TypeOf(stubs.public)));
     try std.testing.expectEqual(stubs.magic, stubs.public.magic);
     try std.testing.expectEqual(@as(usize, 16), @offsetOf(obj.Interp, "stub_table") - 8);
 }
