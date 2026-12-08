@@ -1,0 +1,1 @@
+- **Added:** `ztcl::speech` runs OpenAI Whisper models (`model_type` `whisper`) in the safetensors layout of `transformers`, with the language detected from the first token when `-language` is `auto`. The tokenizer decodes the byte-level BPE of GPT-2 (docs/modules/speech.md).
