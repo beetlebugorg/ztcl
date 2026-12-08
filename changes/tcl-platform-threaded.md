@@ -1,0 +1,1 @@
+- **Fixed:** libztcl at the C API level 8.6 sets `tcl_platform(threaded)` to 1, as a Tcl 8.6 with threads. `_tkinter` of Python sends a call from another thread to the thread of the interp only when this element exists, so the call ran on the wrong thread before (ztk#1699).

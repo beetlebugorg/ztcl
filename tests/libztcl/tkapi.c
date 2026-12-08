@@ -214,6 +214,15 @@ int main(int argc, char **argv) {
               Tcl_GetWideIntFromObj(in, Tcl_NewIntObj(7), &wv) == TCL_OK && wv == 7 &&
               Tcl_GetWideIntFromObj(in, Tcl_NewLongObj(8), &wv) == TCL_OK && wv == 8);
     check("Tcl_ExprString", Tcl_ExprString(in, "1+1") == TCL_OK && strcmp(Tcl_GetStringResult(in), "2") == 0);
+    /* _tkinter sends the calls of other threads to the thread of the
+     * interp only when Tcl has threads: tcl_platform(threaded) at 8.6.
+     * Tcl 9 always has threads and has no such element. */
+    Tcl_Obj *thr = Tcl_GetVar2Ex(in, "tcl_platform", "threaded", TCL_GLOBAL_ONLY);
+#if TCL_MAJOR_VERSION < 9
+    check("tcl_platform(threaded) as _tkinter reads it", thr && strcmp(Tcl_GetString(thr), "1") == 0);
+#else
+    check("tcl_platform(threaded) as _tkinter reads it", thr == NULL);
+#endif
     iv = 0;
     check("Tcl_ExprBoolean of 1 < 2", Tcl_ExprBoolean(in, "1 < 2", &iv) == TCL_OK && iv == 1);
     int bv = -1, bv2 = -1;
