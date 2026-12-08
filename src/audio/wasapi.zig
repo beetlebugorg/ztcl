@@ -20,11 +20,13 @@
 //! state, so a new `open` starts again on the new default output.
 //!
 //! `HostOutput` gives the device to the host table of the interpreter
-//! (`device.Host.audio_open` and `audio_close`, section 9).
+//! (`device.Host.audio_open` and `audio_close`, section 9), and the sound
+//! input of `wasapi_in.zig` (`mic_open`, `mic_close`, and `mic_inputs`).
 
 const std = @import("std");
 const builtin = @import("builtin");
 const device = @import("../device.zig");
+const wasapi_in = @import("wasapi_in.zig");
 
 pub const supported = builtin.os.tag == .windows;
 
@@ -203,6 +205,8 @@ fn run(d: *Device) void {
 pub const HostOutput = struct {
     gpa: std.mem.Allocator,
     dev: ?*Device = null,
+    /// The input of `ztcl::audio listen` (`wasapi_in.zig`).
+    mic: ?*wasapi_in.Capture = null,
 
     pub fn fill(o: *HostOutput, host: *device.Host) void {
         if (comptime !supported) return;
@@ -211,8 +215,28 @@ pub const HostOutput = struct {
         host.audio_close = hostClose;
         host.audio_pause = hostPause;
         host.audio_resume = hostResume;
+        host.mic_open = micOpen;
+        host.mic_close = micClose;
+        host.mic_inputs = micInputs;
     }
 };
+
+fn micOpen(ctx: ?*anyopaque, ring: *device.MicRing, rate: u32, name: ?[]const u8) u32 {
+    const o: *HostOutput = @ptrCast(@alignCast(ctx.?));
+    if (o.mic) |c| wasapi_in.close(c);
+    o.mic = wasapi_in.open(o.gpa, ring, rate, name);
+    return if (o.mic) |c| c.rate else 0;
+}
+
+fn micClose(ctx: ?*anyopaque) void {
+    const o: *HostOutput = @ptrCast(@alignCast(ctx.?));
+    if (o.mic) |c| wasapi_in.close(c);
+    o.mic = null;
+}
+
+fn micInputs(_: ?*anyopaque, gpa: std.mem.Allocator, out: *std.ArrayList(u8)) bool {
+    return wasapi_in.inputs(gpa, out);
+}
 
 fn hostOpen(ctx: ?*anyopaque, stream: *const device.AudioStream, rate: u32, latency_ms: u32) ?device.AudioInfo {
     const o: *HostOutput = @ptrCast(@alignCast(ctx.?));
@@ -369,16 +393,16 @@ fn proAudio() void {
 
 // ---- WASAPI and COM, from audioclient.h and mmdeviceapi.h ----
 
-const Handle = ?*anyopaque;
-const HResult = i32;
+pub const Handle = ?*anyopaque;
+pub const HResult = i32;
 
-const Guid = extern struct {
+pub const Guid = extern struct {
     a: u32,
     b: u16,
     c: u16,
     d: [8]u8,
 
-    fn parse(comptime s: []const u8) Guid {
+    pub fn parse(comptime s: []const u8) Guid {
         @setEvalBranchQuota(10_000);
         const hex = struct {
             fn n(comptime T: type, comptime t: []const u8) T {
@@ -393,27 +417,27 @@ const Guid = extern struct {
     }
 };
 
-const clsid_enumerator = Guid.parse("BCDE0395-E52F-467C-8E3D-C4579291692E");
-const iid_enumerator = Guid.parse("A95664D2-9614-4F35-A746-DE8DB63617E6");
-const iid_client = Guid.parse("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2");
+pub const clsid_enumerator = Guid.parse("BCDE0395-E52F-467C-8E3D-C4579291692E");
+pub const iid_enumerator = Guid.parse("A95664D2-9614-4F35-A746-DE8DB63617E6");
+pub const iid_client = Guid.parse("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2");
 const iid_render = Guid.parse("F294ACFC-3146-4483-A7BF-ADDCA7C260E2");
 const iid_clock = Guid.parse("CD63314F-3FBA-4A1B-812C-EF96358728E7");
 
-const clsctx_all: u32 = 0x17;
-const coinit_multithreaded: u32 = 0;
+pub const clsctx_all: u32 = 0x17;
+pub const coinit_multithreaded: u32 = 0;
 const e_render: u32 = 0;
-const e_console: u32 = 0;
-const sharemode_shared: u32 = 0;
-const streamflags_eventcallback: u32 = 0x0004_0000;
-const streamflags_src_default_quality: u32 = 0x0800_0000;
-const streamflags_autoconvertpcm: u32 = 0x8000_0000;
-const wave_format_ieee_float: u16 = 3;
-const infinite: u32 = 0xFFFF_FFFF;
-const wait_object_0: u32 = 0;
+pub const e_console: u32 = 0;
+pub const sharemode_shared: u32 = 0;
+pub const streamflags_eventcallback: u32 = 0x0004_0000;
+pub const streamflags_src_default_quality: u32 = 0x0800_0000;
+pub const streamflags_autoconvertpcm: u32 = 0x8000_0000;
+pub const wave_format_ieee_float: u16 = 3;
+pub const infinite: u32 = 0xFFFF_FFFF;
+pub const wait_object_0: u32 = 0;
 const load_library_search_system32: u32 = 0x0000_0800;
 
 /// WAVEFORMATEX.
-const WaveFormat = extern struct {
+pub const WaveFormat = extern struct {
     tag: u16,
     channels: u16,
     rate: u32,
@@ -423,12 +447,12 @@ const WaveFormat = extern struct {
     extra: u16,
 };
 
-fn Object(comptime Vt: type) type {
+pub fn Object(comptime Vt: type) type {
     return extern struct { vt: *const Vt };
 }
 
 /// The slots of IUnknown.
-fn Unknown(comptime Self: type) type {
+pub fn Unknown(comptime Self: type) type {
     return extern struct {
         query: *const fn (self: *Self, iid: *const Guid, out: *?*anyopaque) callconv(.winapi) HResult,
         add_ref: *const fn (self: *Self) callconv(.winapi) u32,
@@ -436,20 +460,49 @@ fn Unknown(comptime Self: type) type {
     };
 }
 
-const Enumerator = Object(EnumeratorVt);
+pub const Enumerator = Object(EnumeratorVt);
 const EnumeratorVt = extern struct {
     base: Unknown(Enumerator),
-    enum_endpoints: *const anyopaque,
+    enum_endpoints: *const fn (self: *Enumerator, flow: u32, mask: u32, out: *?*Collection) callconv(.winapi) HResult,
     default_endpoint: *const fn (self: *Enumerator, flow: u32, role: u32, out: *?*MMDevice) callconv(.winapi) HResult,
 };
 
-const MMDevice = Object(MMDeviceVt);
+pub const MMDevice = Object(MMDeviceVt);
 const MMDeviceVt = extern struct {
     base: Unknown(MMDevice),
     activate: *const fn (self: *MMDevice, iid: *const Guid, ctx: u32, params: ?*anyopaque, out: *?*anyopaque) callconv(.winapi) HResult,
+    open_property_store: *const fn (self: *MMDevice, access: u32, out: *?*PropertyStore) callconv(.winapi) HResult,
+    get_id: *const fn (self: *MMDevice, out: *?[*:0]u16) callconv(.winapi) HResult,
 };
 
-const AudioClient = Object(AudioClientVt);
+/// IMMDeviceCollection.
+pub const Collection = Object(CollectionVt);
+const CollectionVt = extern struct {
+    base: Unknown(Collection),
+    get_count: *const fn (self: *Collection, n: *u32) callconv(.winapi) HResult,
+    item: *const fn (self: *Collection, i: u32, out: *?*MMDevice) callconv(.winapi) HResult,
+};
+
+/// IPropertyStore.
+pub const PropertyStore = Object(PropertyStoreVt);
+const PropertyStoreVt = extern struct {
+    base: Unknown(PropertyStore),
+    get_count: *const anyopaque,
+    get_at: *const anyopaque,
+    get_value: *const fn (self: *PropertyStore, key: *const PropertyKey, out: *PropVariant) callconv(.winapi) HResult,
+};
+
+/// PROPERTYKEY.
+pub const PropertyKey = extern struct { fmtid: Guid, pid: u32 };
+
+/// PROPVARIANT, with the one case that the inputs read: VT_LPWSTR.
+pub const PropVariant = extern struct {
+    vt: u16 = 0,
+    reserved: [3]u16 = .{ 0, 0, 0 },
+    value: extern union { wide: ?[*:0]u16, words: [2]u64 } = .{ .words = .{ 0, 0 } },
+};
+
+pub const AudioClient = Object(AudioClientVt);
 const AudioClientVt = extern struct {
     base: Unknown(AudioClient),
     initialize: *const fn (self: *AudioClient, mode: u32, flags: u32, duration: i64, period: i64, format: *const WaveFormat, session: ?*const Guid) callconv(.winapi) HResult,
@@ -480,14 +533,14 @@ const AudioClockVt = extern struct {
     get_position: *const fn (self: *AudioClock, pos: *u64, qpc: ?*u64) callconv(.winapi) HResult,
 };
 
-extern "ole32" fn CoInitializeEx(reserved: ?*anyopaque, flags: u32) callconv(.winapi) HResult;
-extern "ole32" fn CoUninitialize() callconv(.winapi) void;
-extern "ole32" fn CoCreateInstance(clsid: *const Guid, outer: ?*anyopaque, ctx: u32, iid: *const Guid, out: *?*anyopaque) callconv(.winapi) HResult;
-extern "kernel32" fn CreateEventW(attributes: ?*anyopaque, manual: i32, initial: i32, name: ?[*:0]const u16) callconv(.winapi) Handle;
-extern "kernel32" fn SetEvent(h: Handle) callconv(.winapi) i32;
-extern "kernel32" fn CloseHandle(h: Handle) callconv(.winapi) i32;
-extern "kernel32" fn WaitForSingleObject(h: Handle, ms: u32) callconv(.winapi) u32;
-extern "kernel32" fn WaitForMultipleObjects(n: u32, handles: [*]const Handle, all: i32, ms: u32) callconv(.winapi) u32;
+pub extern "ole32" fn CoInitializeEx(reserved: ?*anyopaque, flags: u32) callconv(.winapi) HResult;
+pub extern "ole32" fn CoUninitialize() callconv(.winapi) void;
+pub extern "ole32" fn CoCreateInstance(clsid: *const Guid, outer: ?*anyopaque, ctx: u32, iid: *const Guid, out: *?*anyopaque) callconv(.winapi) HResult;
+pub extern "kernel32" fn CreateEventW(attributes: ?*anyopaque, manual: i32, initial: i32, name: ?[*:0]const u16) callconv(.winapi) Handle;
+pub extern "kernel32" fn SetEvent(h: Handle) callconv(.winapi) i32;
+pub extern "kernel32" fn CloseHandle(h: Handle) callconv(.winapi) i32;
+pub extern "kernel32" fn WaitForSingleObject(h: Handle, ms: u32) callconv(.winapi) u32;
+pub extern "kernel32" fn WaitForMultipleObjects(n: u32, handles: [*]const Handle, all: i32, ms: u32) callconv(.winapi) u32;
 extern "kernel32" fn QueryPerformanceCounter(count: *i64) callconv(.winapi) i32;
 extern "kernel32" fn QueryPerformanceFrequency(hz: *i64) callconv(.winapi) i32;
 extern "kernel32" fn LoadLibraryExW(name: [*:0]const u16, file: Handle, flags: u32) callconv(.winapi) Handle;

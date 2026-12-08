@@ -1,0 +1,1 @@
+- **Sound input on Windows**: `ztcl::audio listen` reads the default capture endpoint of WASAPI in shared mode, or the endpoint of `-device` by its name or id, as mono samples at `-rate` (Windows converts the rate and the channels). `ztcl::audio inputs` lists the names of the active capture endpoints, the default first.
