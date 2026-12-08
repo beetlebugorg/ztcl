@@ -104,6 +104,15 @@ pub const LoopPlan = struct {
         return if (k < ks.len) ks[k] else .any;
     }
 
+    /// The kind of stack place `k` after instruction `pc`: the kind that
+    /// the instruction makes. `kindAt(pc + 1, k)` is the merge of each
+    /// path into `pc + 1`, so it can differ at the join of `?:`, `&&`,
+    /// or `||`. `any` past the places that the plan knows.
+    pub fn outKind(p: *const LoopPlan, pc: u32, k: u32) Kind {
+        const ks = p.outs[pc - p.head];
+        return if (k < ks.len) ks[k] else .any;
+    }
+
     /// True when instruction `pc` is in the loop.
     pub fn contains(p: *const LoopPlan, pc: u32) bool {
         return pc >= p.head and pc <= p.back;

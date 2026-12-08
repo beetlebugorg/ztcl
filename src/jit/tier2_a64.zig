@@ -747,7 +747,7 @@ const Emitter = struct {
             .mathfunc => {
                 // `sqrt`, `double`, and `abs` with a result in a double
                 // register. The kinds said that the argument is a number.
-                if (i.a != 1 or e.p.kindAt(pc + 1, d - 1) != .double) return false;
+                if (i.a != 1 or e.p.outKind(pc, d - 1) != .double) return false;
                 const f: expr.Func = @fromBackingInt(@intCast(i.x));
                 const k = d - 1;
                 const a = e.placeOperand(pc, k);
@@ -1161,7 +1161,7 @@ const Emitter = struct {
         const i = e.code.ins[pc];
         const d = e.depth(pc);
         const list = if (i.x == 0) d - 1 else d - 2;
-        if (e.p.kindAt(pc, list) != .any or (i.x == 0 and e.p.kindAt(pc + 1, d - 1) != .int)) {
+        if (e.p.kindAt(pc, list) != .any or (i.x == 0 and e.p.outKind(pc, d - 1) != .int)) {
             try e.callOut(pc, helpers.helperOf(i), true);
             return false;
         }
