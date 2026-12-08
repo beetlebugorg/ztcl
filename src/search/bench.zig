@@ -1,0 +1,90 @@
+//! The bench of the search prototype.
+//!
+//!   zig build search-bench -- gen FILE MB article|caption SEED
+//!   zig build search-bench -- tok FILE [THREADS]
+//!
+//! gen writes a synthetic corpus (corpus.zig) with 64 bytes of zero at the
+//! end. tok maps the file and tokenizes it, the best of 3 runs, and prints
+//! the GB/s of one core (CPU time of the thread). With THREADS > 1, each
+//! thread tokenizes the whole file and the bench prints the total GB/s of
+//! the wall clock.
+//!
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const buf = @import("buf.zig");
+const corpus = @import("corpus.zig");
+const tokenize = @import("tokenize.zig");
+
+const Count = struct {
+    n: u64 = 0,
+    x: u64 = 0,
+    bytes: u64 = 0,
+    pub inline fn add(c: *Count, h: u64, doc: u32, pos: usize, len: u32) void {
+        _ = pos;
+        c.n += 1;
+        c.x ^= h +% doc;
+        c.bytes += len;
+    }
+};
+
+fn gbs(bytes: usize, ns: u64) f64 {
+    return @as(f64, @floatFromInt(bytes)) / @as(f64, @floatFromInt(@max(ns, 1)));
+}
+
+fn text(path: [:0]const u8) []const u8 {
+    const m = buf.mapFile(path);
+    return m[0 .. m.len - 64];
+}
+
+fn tokOnce(s: []const u8, out: *Count) u64 {
+    const tk = std.heap.page_allocator.create(tokenize.Tokenizer) catch unreachable;
+    defer std.heap.page_allocator.destroy(tk);
+    tk.* = .{};
+    const t0 = buf.now();
+    out.* = .{};
+    const docs = tk.run(s, out);
+    std.mem.doNotOptimizeAway(docs);
+    return buf.now() - t0;
+}
+
+fn tokThread(s: []const u8, out: *Count) void {
+    _ = tokOnce(s, out);
+}
+
+pub fn main(init: std.process.Init) !void {
+    const arena = init.arena.allocator();
+    const args = try init.minimal.args.toSlice(arena);
+    if (args.len < 3) return error.Usage;
+    const cmd = args[1];
+    if (std.mem.eql(u8, cmd, "gen")) {
+        const mb = try std.fmt.parseInt(usize, args[3], 10);
+        const kind: corpus.Kind = if (std.mem.eql(u8, args[4], "caption")) .caption else .article;
+        const seed = try std.fmt.parseInt(u64, args[5], 10);
+        const vocab_n: usize = if (kind == .article) 4_000_000 else 1_000_000;
+        const t0 = buf.wall();
+        const v = try corpus.Vocab.init(std.heap.page_allocator, vocab_n, seed);
+        const out = buf.alloc(u8, mb << 20);
+        var ndocs: usize = 0;
+        const n = corpus.generate(out, &v, kind, seed, &ndocs);
+        buf.writeFile(args[2], out[0 .. n + 64]);
+        std.debug.print("gen\t{s}\tbytes={d}\tdocs={d}\tsec={d:.2}\n", .{ args[2], n, ndocs, @as(f64, @floatFromInt(buf.wall() - t0)) / 1e9 });
+    } else if (std.mem.eql(u8, cmd, "tok")) {
+        const s = text(args[2]);
+        const threads = if (args.len > 3) try std.fmt.parseInt(usize, args[3], 10) else 1;
+        if (threads == 1) {
+            var best: u64 = std.math.maxInt(u64);
+            var c: Count = .{};
+            for (0..3) |_| best = @min(best, tokOnce(s, &c));
+            std.debug.print("tok\tbytes={d}\ttokens={d}\tavg_len={d:.2}\tGB/s/core={d:.3}\tns/token={d:.2}\tpeak_mb={d}\n", .{ s.len, c.n, @as(f64, @floatFromInt(c.bytes)) / @as(f64, @floatFromInt(c.n)), gbs(s.len, best), @as(f64, @floatFromInt(best)) / @as(f64, @floatFromInt(c.n)), buf.peakKb() / 1024 });
+        } else {
+            const cs = try arena.alloc(Count, threads);
+            const ts = try arena.alloc(std.Thread, threads);
+            const t0 = buf.wall();
+            for (0..threads) |i| ts[i] = try std.Thread.spawn(.{}, tokThread, .{ s, &cs[i] });
+            for (ts) |t| t.join();
+            const dt = buf.wall() - t0;
+            std.debug.print("tok\tthreads={d}\tGB/s total={d:.3}\tGB/s/thread={d:.3}\n", .{ threads, gbs(s.len * threads, dt), gbs(s.len, dt) });
+        }
+    } else return error.Usage;
+}

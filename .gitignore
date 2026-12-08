@@ -24,3 +24,6 @@ gate-logs/
 /.dev/
 .fm-cache/
 .zig-global-cache/
+
+# The corpora and indexes of the search prototype.
+scratch/
