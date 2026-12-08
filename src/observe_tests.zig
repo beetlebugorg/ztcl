@@ -184,6 +184,15 @@ test "observe: a wrong token gets no answer, and a bad request an error" {
     c.consume(l3);
 }
 
+/// Waits 50 ms, so the service sends its updates. Linux and Windows have
+/// the sleep of the `ztcl` program; macOS has no poll of a null list, so it
+/// uses nanosleep.
+fn nap() void {
+    if (@import("builtin").os.tag != .macos) return tcl.proc.sleepMs(50);
+    const ts: std.c.timespec = .{ .sec = 0, .nsec = 50 * std.time.ns_per_ms };
+    _ = std.c.nanosleep(&ts, null);
+}
+
 test "observe: a subscription gives the rows that changed and the ids that ended" {
     if (!observe.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
@@ -205,13 +214,19 @@ test "observe: a subscription gives the rows that changed and the ids that ended
     try testing.expect(std.mem.indexOf(u8, first, "\"name\":\"main\"") != null);
     c.consume(first);
     // A child interpreter comes and goes: a row, then its id in `gone`.
+    // The child changes after its first row, so the socket can hold more
+    // than one update with its row before the test reads them, as on a slow
+    // machine that samples it in the middle of `interp create`.
     _ = try it.eval("interp create k");
+    nap();
+    _ = try it.eval("k eval {set x [string repeat a 100000]}");
+    nap();
     var seen_row = false;
     var seen_gone = false;
     var n: usize = 0;
     while (n < 50 and !(seen_row and seen_gone)) : (n += 1) {
         const l = (try c.next()) orelse break;
-        if (std.mem.indexOf(u8, l, "\"kind\":\"child\"") != null) {
+        if (!seen_row and std.mem.indexOf(u8, l, "\"kind\":\"child\"") != null) {
             seen_row = true;
             _ = try it.eval("interp delete k");
         }
