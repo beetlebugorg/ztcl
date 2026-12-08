@@ -301,6 +301,13 @@ pub fn toObj(it: *Interp, v: Value) Error!*obj.Obj {
         },
         .tensor, .bytes => toObj(it, .{ .str = try it.str(v) }),
         .str => |s| blk: {
+            // An integer outside 64 bits is text in ztcl, and a bignum
+            // in C (ztcl#1974).
+            if (obj.isBignumText(s)) {
+                const o = obj.Tcl_NewObj();
+                obj.setBignumText(o, s);
+                break :blk o;
+            }
             if (std.mem.indexOfScalar(u8, s, 0) == null) break :blk obj.Tcl_NewStringObj(s.ptr, @intCast(s.len));
             var out: std.ArrayList(u8) = .empty;
             defer out.deinit(gpa);

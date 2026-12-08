@@ -883,7 +883,7 @@ fn setObj(o: *Obj, v: *MpInt) void {
     } else |_| {}
     const t = b.toString(gpa, 10, .lower) catch obj.panicText("out of memory");
     defer gpa.free(t);
-    obj.Tcl_SetStringObj(o, t.ptr, @intCast(t.len));
+    obj.setBignumText(o, t);
 }
 
 fn clearMulti(a: *MpInt, ...) callconv(.c) void {
