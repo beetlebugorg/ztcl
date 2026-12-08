@@ -50,13 +50,31 @@ pub const DupProc = *const fn (*Obj, *Obj) callconv(.c) void;
 pub const UpdateProc = *const fn (*Obj) callconv(.c) void;
 pub const SetProc = *const fn (?*Interp, *Obj) callconv(.c) c_int;
 
-/// `Tcl_ObjType`.
-pub const ObjType = extern struct {
+/// `Tcl_ObjType`. At 9 it has `version` and 8 more function pointers
+/// after `set_from_any` (112 bytes on a 64-bit target). Each type of
+/// ztcl has version 0 and null in them, and ztcl reads only the first 5
+/// fields of a type that a package registers (ztcl#1361).
+pub const ObjType = if (abi.version == .@"8.6") extern struct {
     name: [*:0]const u8,
     free: ?FreeProc,
     dup: ?DupProc,
     update: ?UpdateProc,
     set_from_any: ?SetProc,
+} else extern struct {
+    name: [*:0]const u8,
+    free: ?FreeProc,
+    dup: ?DupProc,
+    update: ?UpdateProc,
+    set_from_any: ?SetProc,
+    version: usize = 0,
+    length_proc: ?*const anyopaque = null,
+    index_proc: ?*const anyopaque = null,
+    slice_proc: ?*const anyopaque = null,
+    reverse_proc: ?*const anyopaque = null,
+    get_elements_proc: ?*const anyopaque = null,
+    set_element_proc: ?*const anyopaque = null,
+    replace_proc: ?*const anyopaque = null,
+    in_oper_proc: ?*const anyopaque = null,
 };
 
 /// The internal form of `Tcl_Obj`: 8 bytes on wasm32 and 16 on x86-64.
@@ -68,13 +86,26 @@ pub const Rep = extern union {
 };
 
 /// `Tcl_Obj`.
+/// `Tcl_Obj`. `refCount` and `length` are `Tcl_Size`: `int` at 8.6 and
+/// `ptrdiff_t` at 9, at the same offsets on a 64-bit target.
 pub const Obj = extern struct {
-    refCount: c_int,
+    refCount: abi.Size,
     bytes: ?[*]u8,
-    length: c_int,
+    length: abi.Size,
     typePtr: ?*const ObjType,
     rep: Rep,
 };
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        std.debug.assert(@offsetOf(Obj, "refCount") == 0);
+        std.debug.assert(@offsetOf(Obj, "bytes") == 8);
+        std.debug.assert(@offsetOf(Obj, "length") == 16);
+        std.debug.assert(@offsetOf(Obj, "typePtr") == 24);
+        std.debug.assert(@offsetOf(Obj, "rep") == 32);
+        std.debug.assert(@sizeOf(ObjType) == if (abi.version == .@"8.6") 40 else 112);
+    }
+}
 
 /// The start of `struct Interp` of Tcl 8.6, then the result object.
 /// A path puts its own fields after it.
@@ -190,13 +221,18 @@ pub const wide_type: ObjType = .{ .name = "int", .free = null, .dup = null, .upd
 const long_is_wide = @sizeOf(c_long) == 8;
 pub const big_type: ObjType = .{ .name = "wideInt", .free = null, .dup = null, .update = &updateWide, .set_from_any = null };
 
+/// At 9 an int that fits 64 bits has the type "wideInt", and
+/// `Tcl_GetObjType` gives null for "int" and "bytearray" (ztcl#1361).
+const tcl9 = abi.version != .@"8.6";
+
 /// True when `o` has an int type of this file.
 pub fn isInt(o: *const Obj) bool {
-    return o.typePtr == &wide_type or (!long_is_wide and o.typePtr == &big_type);
+    return o.typePtr == &wide_type or ((tcl9 or !long_is_wide) and o.typePtr == &big_type);
 }
 
-/// The int type of Tcl 8.6 for the value `w`.
+/// The int type of the level for the value `w`.
 fn intType(w: i64) *const ObjType {
+    if (tcl9) return &big_type;
     if (long_is_wide or (w >= std.math.minInt(c_long) and w <= std.math.maxInt(c_long))) return &wide_type;
     return &big_type;
 }
@@ -1211,8 +1247,11 @@ fn lockTypes() void {
 }
 
 const builtin_types = [_]*const ObjType{ &wide_type, &double_type, &list_type, &bytes_type, &big_type };
+const builtin_types_9 = [_]*const ObjType{ &double_type, &list_type, &big_type };
 
+/// The types that `Tcl_GetObjType` finds with no registration.
 fn builtinTypes() []const *const ObjType {
+    if (tcl9) return &builtin_types_9;
     return if (long_is_wide) builtin_types[0..4] else &builtin_types;
 }
 

@@ -85,8 +85,9 @@ fn condOf(p: *?*Cond) *Cond {
     return k;
 }
 
-/// `Tcl_Time` of tcl.h.
-pub const Time = extern struct { sec: c_long, usec: c_long };
+/// `Tcl_Time` of tcl.h. At 9 `sec` is a `long long`, so on Windows,
+/// where a `long` has 32 bits, the struct has another layout (ztcl#1361).
+pub const Time = if (abi.version == .@"8.6") extern struct { sec: c_long, usec: c_long } else extern struct { sec: c_longlong, usec: c_long };
 
 /// Waits on the condition with the mutex locked. A time is the longest
 /// wait; null waits until a notify.
