@@ -40,6 +40,7 @@ const std = @import("std");
 const buf = @import("buf.zig");
 const pack = @import("pack.zig");
 const corpus = @import("corpus.zig");
+const tok = @import("tokenize.zig");
 
 pub const block_n = 128;
 pub const tier_n = 256;
@@ -61,7 +62,10 @@ const part_slots_log2 = 15;
 /// The text of one batch. Phase 1 holds the tokens of one batch only.
 pub const batch_bytes = 64 << 20;
 
-const Tok = extern struct { lo: u32, hi: u32, pos: u32 };
+// A routed token: bits 0-47 of the hash, its offset in the document
+// (65,535 for an offset past that), and its document. With the 8 bits of
+// the partition, a term has a key of 56 bits.
+const Tok = extern struct { lo: u32, hi_rel: u32, doc: u32 };
 
 const ChunkList = struct {
     ids: std.ArrayList(u32) = .empty,
@@ -90,6 +94,7 @@ pub const Builder = struct {
     doclen: []u32,
     docstart: []u32,
     last_doc: u32 = std.math.maxInt(u32),
+    cur_start: usize = 0,
     t_route: u64 = 0,
     t_count: u64 = 0,
 
@@ -120,8 +125,7 @@ pub const Builder = struct {
 
     /// Phase 1: routes each token to the partition of its top 8 bits of
     /// hash. The writes go to 256 streams of chunks of 2048 tokens of 12
-    /// bytes. The document of a token comes back in phase 2 from its
-    /// position and the start of each document.
+    /// bytes.
     pub inline fn add(b: *Builder, h: u64, doc: u32, pos: usize, len: u32) void {
         _ = len;
         b.doclen[doc] += 1;
@@ -129,7 +133,8 @@ pub const Builder = struct {
         const p = &b.parts[h >> 56];
         const c = &p.toks;
         if (c.n == tok_chunk) next(&b.tok_next, c, tok_chunk);
-        b.tok_pool[c.base + c.n] = .{ .lo = @truncate(h), .hi = @truncate(h >> 32), .pos = @intCast(pos) };
+        const rel: u32 = @intCast(@min(pos - b.cur_start, 0xFFFF));
+        b.tok_pool[c.base + c.n] = .{ .lo = @truncate(h), .hi_rel = @as(u32, @as(u16, @truncate(h >> 32))) | rel << 16, .doc = doc };
         c.n += 1;
     }
 
@@ -137,6 +142,7 @@ pub const Builder = struct {
         var d = b.last_doc +% 1;
         while (d <= doc) : (d += 1) b.docstart[d] = @intCast(pos);
         b.last_doc = doc;
+        b.cur_start = pos;
     }
 
     /// Tokenizes the text in batches. After each batch, phase 2 runs on
@@ -154,8 +160,6 @@ pub const Builder = struct {
             const t1 = buf.now();
             b.t_route += t1 - t0;
             doc += n;
-            // A sentinel after the last document of the batch.
-            b.docstart[b.last_doc + 1] = std.math.maxInt(u32);
             for (b.parts, 0..) |*p, pi| b.count(p, @intCast(pi));
             b.tok_next = 0;
             b.t_count += buf.now() - t1;
@@ -191,14 +195,12 @@ pub const Builder = struct {
     fn count(b: *Builder, p: *Part, pi: u8) void {
         const mask: u64 = (1 << part_slots_log2) - 1;
         const ids = p.toks.ids.items;
-        var doc: u32 = 0;
         for (ids, 0..) |cid, k| {
             const n: usize = if (k + 1 == ids.len) p.toks.n else tok_chunk;
             const toks = b.tok_pool[@as(usize, cid) * tok_chunk ..][0..n];
-            if (k == 0 and n > 0) doc = b.docOf(toks[0].pos, 0);
             for (toks) |t| {
-                const h = @as(u64, t.hi) << 32 | t.lo;
-                if (t.pos >= b.docstart[doc + 1]) doc = b.docOf(t.pos, doc);
+                const h = @as(u64, t.hi_rel & 0xFFFF) << 32 | t.lo;
+                const doc = t.doc;
                 var i = (h >> 20) & mask;
                 var e = &p.slots[i];
                 while (e.key != h) {
@@ -206,7 +208,7 @@ pub const Builder = struct {
                         if (p.nterms * 10 > 7 << part_slots_log2) @panic("partition table full");
                         if (b.nterms >= 1 << 24) @panic("too many terms");
                         e.* = .{ .key = h, .last_doc = doc, .tidtf = b.nterms << 8 };
-                        b.tpos[b.nterms] = t.pos;
+                        b.tpos[b.nterms] = b.firstPos(doc, t.hi_rel >> 16, h, pi);
                         b.tpart[b.nterms] = pi;
                         b.nterms += 1;
                         p.nterms += 1;
@@ -228,22 +230,28 @@ pub const Builder = struct {
         p.toks.n = tok_chunk;
     }
 
-    /// The document of the token at pos: a galloping search forward from
-    /// doc in docstart.
-    fn docOf(b: *Builder, pos: u32, from: u32) u32 {
-        const end = b.last_doc + 1; // docstart[end] is the sentinel
-        var lo = from;
-        var step: u32 = 1;
-        while (lo + step < end and b.docstart[lo + step] <= pos) {
-            lo += step;
-            step *= 2;
+    /// The position of a new term in the text. An offset of 65,535 or
+    /// more in its document needs a scan of the rest of the document for
+    /// a token with the same key.
+    fn firstPos(b: *Builder, doc: u32, rel: u32, key: u64, pi: u8) u64 {
+        const d0: usize = b.docstart[doc];
+        if (rel < 0xFFFF) return d0 + rel;
+        var p = d0 + 0xFFFF;
+        while (p > d0 and isWord(b.text, p - 1)) p -= 1;
+        var tmp: [1024]u8 = undefined;
+        while (p < b.text.len and b.text[p] != corpus.doc_sep) {
+            if (!isWord(b.text, p)) {
+                p += 1;
+                continue;
+            }
+            var e = p;
+            while (e < b.text.len and isWord(b.text, e)) e += 1;
+            const n = fold(b.text[p..@min(e, p + tmp.len)], &tmp);
+            const h = tok.termHash(tmp[0..n]);
+            if (h >> 56 == pi and h & 0xFFFF_FFFF_FFFF == key) return p;
+            p = e;
         }
-        var hi = @min(lo + step, end); // docstart[hi] > pos
-        while (hi - lo > 1) {
-            const mid = lo + (hi - lo) / 2;
-            if (b.docstart[mid] <= pos) lo = mid else hi = mid;
-        }
-        return lo;
+        return d0;
     }
 
     fn flush(b: *Builder, p: *Part) void {
