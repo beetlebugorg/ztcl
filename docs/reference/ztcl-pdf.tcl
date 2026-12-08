@@ -612,6 +612,7 @@ command ztcl::pdf {
                 An empty password opens the file with no question, and the file keeps its permissions.
             }
             example {catch {ztcl::pdf open [ztcl::pdf bytes $doc -password pw] -password nope}} 1
+            noerrors {Each string is a valid password; a wrong one is no error here, since the file is written, not read.}
         }
         option -ownerpassword {
             value TEXT
@@ -621,6 +622,7 @@ command ztcl::pdf {
                 With no owner password the file has a random one that no one knows, so that each reader keeps the permissions.
             }
             example {dict get [dict get [ztcl::pdf status [ztcl::pdf open [ztcl::pdf bytes $doc -ownerpassword boss] -password boss]] security] owner} 1
+            noerrors {Each string is a valid password.}
         }
         option -permissions {
             value LIST
@@ -717,6 +719,7 @@ command ztcl::pdf {
                 The reader tries the text as the user password, then as the owner password. The owner password gives each permission in `status`. A password of AES-256 goes through SASLprep, as PDF 2.0 says, so a password with a space or a character of another form still opens the file.
             }
             example {dict get [dict get [ztcl::pdf status [ztcl::pdf open [ztcl::pdf bytes $doc -password u -ownerpassword o] -password o]] security] owner} 1
+            noerrors {A wrong password is an error of `ztcl::pdf open`, not of this option.}
         }
     }
 
@@ -823,6 +826,7 @@ command ztcl::pdf {
             }
             example {ztcl::pdf get $rd {Root Pages Count} -plain 1} 2
             example {ztcl::pdf get $rd {Info Title} -plain 1} {Field notes}
+            noerrors {Each boolean value is valid.}
         }
         option -resolve {
             value BOOLEAN
@@ -833,6 +837,7 @@ command ztcl::pdf {
                 With a false value a reference at the end of the path stays a reference, so a script can see which objects are shared.
             }
             example {lindex [ztcl::pdf get $rd {Root Pages} -resolve 1] 0} dict
+            noerrors {Each boolean value is valid.}
         }
     }
 
@@ -863,6 +868,8 @@ command ztcl::pdf {
             type boolean
             default 0
             summary {Gives the data of the stream as the file has it, with no decoding.}
+            description {With a false value the data goes through the filters of the stream, such as FlateDecode. With a true value it is the bytes of the file.}
+            noerrors {Each boolean value is valid.}
             example {set r [dict get [ztcl::pdf pageinfo $rd 1] ref]; expr {[string length [ztcl::pdf stream $rd [list $r Contents] -raw 1]] > 0}} 1
         }
     }
