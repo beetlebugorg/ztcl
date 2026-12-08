@@ -495,7 +495,10 @@ test "normalize" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    try std.testing.expectEqualStrings("/", try normalize(a, "/"));
-    try std.testing.expectEqualStrings("/", try normalize(a, "/.."));
-    try std.testing.expectEqualStrings("/nosuch/b", try normalize(a, "/nosuch/./a/../b"));
+    // On Windows a path from the root is on the drive of the working
+    // folder, as in Tcl: `file normalize /` gives `C:/` there.
+    const drive = if (comptime windows) (try normalize(a, "."))[0..2] else "";
+    try std.testing.expectEqualStrings(try std.mem.concat(a, u8, &.{ drive, "/" }), try normalize(a, "/"));
+    try std.testing.expectEqualStrings(try std.mem.concat(a, u8, &.{ drive, "/" }), try normalize(a, "/.."));
+    try std.testing.expectEqualStrings(try std.mem.concat(a, u8, &.{ drive, "/nosuch/b" }), try normalize(a, "/nosuch/./a/../b"));
 }
