@@ -153,6 +153,11 @@ fn index(arena: std.mem.Allocator, args: []const [:0]const u8) !void {
     var cold_reqs: u64 = 0;
     var fb: u64 = 0;
     var tq: u64 = 0;
+    var recall_sum: f64 = 0;
+    var bm_recall: f64 = 0;
+    const bm_bytes = try arena.alloc(u64, nq);
+    var bm_reqs: u64 = 0;
+    var bm_rounds: [8]u64 = @splat(0);
     for (0..nq) |qi| {
         var terms: [3][]const u8 = undefined;
         const nt: usize = 1 + @as(usize, @intCast(rng.below(3)));
@@ -169,12 +174,29 @@ fn index(arena: std.mem.Allocator, args: []const [:0]const u8) !void {
         cold_reqs += res.reqs;
         rounds_hist[@min(res.rounds, 7)] += 1;
         if (res.exact) exact += 1 else fb += res.fallback_bytes;
+        var fbm = query.Fetch{ .file = file };
+        const rbm = query.blockmax(gpa, &head, &fbm, &sc, terms[0..nt]);
+        bm_bytes[qi] = rbm.bytes;
+        bm_reqs += rbm.reqs;
+        bm_rounds[@min(rbm.rounds, 7)] += 1;
         var fw = query.Fetch{ .file = file, .cache = &cache };
         const rw = query.tiered(gpa, &head, &fw, &sc, terms[0..nt]);
         warm_bytes += rw.bytes;
         warm_reqs += rw.reqs;
         var fx = query.Fetch{ .file = file };
         const ref = query.exhaustive(gpa, &head, &fx, &sc, terms[0..nt]);
+        {
+            var hit: usize = 0;
+            for (res.top[0..res.n]) |a| {
+                for (ref.top[0..ref.n]) |bb| hit += @intFromBool(a.doc == bb.doc);
+            }
+            var hb: usize = 0;
+            for (rbm.top[0..rbm.n]) |a| {
+                for (ref.top[0..ref.n]) |bb| hb += @intFromBool(a.doc == bb.doc);
+            }
+            bm_recall += if (ref.n == 0) 1.0 else @as(f64, @floatFromInt(hb)) / @as(f64, @floatFromInt(ref.n));
+            recall_sum += if (ref.n == 0) 1.0 else @as(f64, @floatFromInt(hit)) / @as(f64, @floatFromInt(ref.n));
+        }
         if (res.exact) {
             var same = res.n == ref.n;
             for (res.top[0..res.n]) |a| {
@@ -194,7 +216,15 @@ fn index(arena: std.mem.Allocator, args: []const [:0]const u8) !void {
     std.debug.print("head\tbytes={d}\trequests={d}\n", .{ head.head_bytes, head.head_reqs });
     std.debug.print("query\tn={d}\tcold_mean_bytes={d}\tp50={d}\tp90={d}\tp99={d}\tmax={d}\treqs/query={d:.2}\n", .{ nq, sum / nq, bytes_cold[nq / 2], bytes_cold[nq * 9 / 10], bytes_cold[nq * 99 / 100], bytes_cold[nq - 1], @as(f64, @floatFromInt(cold_reqs)) / @as(f64, @floatFromInt(nq)) });
     std.debug.print("query\twarm_mean_bytes={d}\twarm_reqs/query={d:.2}\texact={d}/{d}\tagree_with_full={d}/{d}\tfallback_mean_bytes={d}\tcpu_us/query={d:.1}\n", .{ warm_bytes / nq, @as(f64, @floatFromInt(warm_reqs)) / @as(f64, @floatFromInt(nq)), exact, nq, agree, exact, if (nq > exact) fb / (nq - exact) else 0, @as(f64, @floatFromInt(tq)) / 1e3 / @as(f64, @floatFromInt(nq)) });
+    std.debug.print("query\trecall@10 of the tiers alone={d:.3}\n", .{recall_sum / @as(f64, @floatFromInt(nq))});
     std.debug.print("rounds", .{});
     for (rounds_hist, 0..) |c, i| if (c > 0) std.debug.print("\t{d}:{d}", .{ i, c });
+    std.debug.print("\n", .{});
+    std.mem.sort(u64, bm_bytes, {}, std.sort.asc(u64));
+    var bsum: u64 = 0;
+    for (bm_bytes) |x| bsum += x;
+    std.debug.print("blockmax\tmean_bytes={d}\tp50={d}\tp90={d}\tp99={d}\tmax={d}\treqs/query={d:.2}\trecall@10={d:.4}\n", .{ bsum / nq, bm_bytes[nq / 2], bm_bytes[nq * 9 / 10], bm_bytes[nq * 99 / 100], bm_bytes[nq - 1], @as(f64, @floatFromInt(bm_reqs)) / @as(f64, @floatFromInt(nq)), bm_recall / @as(f64, @floatFromInt(nq)) });
+    std.debug.print("blockmax rounds", .{});
+    for (bm_rounds, 0..) |c, i| if (c > 0) std.debug.print("\t{d}:{d}", .{ i, c });
     std.debug.print("\n", .{});
 }
