@@ -28,6 +28,7 @@ const sys = @import("../sys.zig");
 const tcmd = @import("../tensor/cmd.zig");
 const tv = value.tensor;
 const speech = @import("speech.zig");
+const fold = @import("fold.zig");
 const Interp = interp.Interp;
 const Error = interp.Error;
 const Cmd = interp.Cmd;
@@ -121,6 +122,20 @@ fn readPath(it: *Interp, a: std.mem.Allocator, path: []const u8, most: usize) Er
     return readAll(it, a, fd, path, most);
 }
 
+/// The bytes of PATH, or null when PATH does not exist.
+fn readOptional(it: *Interp, a: std.mem.Allocator, path: []const u8) Error!?[]u8 {
+    const rel = try fsroot.need(it, path);
+    const fd = switch (try fsroot.openRel(it, rel, .{}, 0)) {
+        .fd => |fd| fd,
+        .err => |e| {
+            if (e == .NOENT) return null;
+            return fsroot.posixError(it, e, try std.fmt.allocPrint(it.alloc(), "couldn't open \"{s}\": ", .{path}));
+        },
+    };
+    defer sys.close(fd);
+    return try readAll(it, a, fd, path, max_text);
+}
+
 /// The weights: a read-only map of the file, or a copy in memory.
 fn weightsOf(it: *Interp, path: []const u8, mapped: *bool) Error![]const u8 {
     const fd = try open(it, path);
@@ -174,6 +189,23 @@ fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             else => fail(it, "ztcl::speech load: the weights \"{s}\" are not valid for the config", .{weights_path}),
         };
     };
+    // The alignment tokenizer of the word times, when the folder has one.
+    const al = readOptional(it, gpa, try std.fmt.allocPrint(it.alloc(), "{s}/alignment_tokenizer/tokenizer.json", .{dir})) catch |e| {
+        h.model.deinit();
+        unmap(&h, gpa);
+        return e;
+    };
+    if (al) |text| {
+        defer gpa.free(text);
+        h.model.setAligner(text) catch |e| {
+            h.model.deinit();
+            unmap(&h, gpa);
+            return switch (e) {
+                error.OutOfMemory => error.OutOfMemory,
+                else => fail(it, "ztcl::speech load: the file alignment_tokenizer/tokenizer.json of \"{s}\" is not valid", .{path}),
+            };
+        };
+    }
     const hp = gpa.create(Handle) catch |e| {
         h.model.deinit();
         unmap(&h, gpa);
@@ -247,6 +279,7 @@ fn modelCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             .{ .str = "languages" },  try value.newList(it.alloc(), langs),
             .{ .str = "rate" },       .{ .int = speech.rate },
             .{ .str = "mapped" },     .{ .int = @intFromBool(h.mapped) },
+            .{ .str = "words" },      .{ .int = @intFromBool(m.canTimeWords()) },
         };
         return value.newList(it.alloc(), &items);
     }
@@ -300,7 +333,16 @@ fn monoOf(it: *Interp, bytes: []const u8) Error![]f32 {
     return speech.monoOfWav(it.heap.backing, bytes) catch |e| audioError(it, e);
 }
 
-const usage = "MODEL transcribe FILE|-samples DATA ?-rate HZ? ?-language LANG? ?-mode verbatim|clean? ?-segments BOOLEAN? ?-threads N?";
+fn wordValue(it: *Interp, w: speech.Word) Error!Value {
+    const d = [_]Value{
+        .{ .str = "word" },  .{ .str = try it.alloc().dupe(u8, w.text) },
+        .{ .str = "start" }, .{ .double = w.start },
+        .{ .str = "end" },   .{ .double = w.end },
+    };
+    return value.newList(it.alloc(), &d);
+}
+
+const usage = "MODEL transcribe FILE|-samples DATA ?-rate HZ? ?-language LANG? ?-mode verbatim|clean? ?-segments BOOLEAN? ?-words BOOLEAN? ?-threads N?";
 
 fn transcribe(it: *Interp, h: *Handle, args: []const Value) Error!Value {
     if (args.len == 0) return it.wrongArgs(usage);
@@ -331,15 +373,19 @@ fn transcribe(it: *Interp, h: *Handle, args: []const Value) Error!Value {
         } else if (eql(opt, "-mode")) {
             o.mode = try it.str(v);
             if (!eql(o.mode, "verbatim") and !eql(o.mode, "clean")) return fail(it, "ztcl::speech: -mode must be verbatim or clean", .{});
+        } else if (eql(opt, "-words")) {
+            o.words = try @import("../expr.zig").truthy(it, v);
         } else if (eql(opt, "-segments")) {
             segments = try @import("../expr.zig").truthy(it, v);
         } else if (eql(opt, "-threads")) {
             const n = try it.int(v);
             if (n < 1 or n > 64) return fail(it, "ztcl::speech: -threads must be from 1 to 64", .{});
             o.threads = @intCast(n);
-        } else return fail(it, "bad option \"{s}\": must be -language, -mode, -rate, -samples, -segments, or -threads", .{opt});
+        } else return fail(it, "bad option \"{s}\": must be -language, -mode, -rate, -samples, -segments, -threads, or -words", .{opt});
     }
     if ((file == null) == (samples == null)) return it.wrongArgs(usage);
+    if (o.words and !h.model.canTimeWords()) return fail(it, "ztcl::speech: the model has no word head or no alignment tokenizer, so -words is not available", .{});
+    o.fold = fold.word;
     const mono = if (samples) |v| try samplesOf(it, v, rate) else blk: {
         try needFile(it, "transcribe");
         const bytes = try readPath(it, gpa, file.?, 1 << 30);
@@ -360,6 +406,17 @@ fn transcribe(it: *Interp, h: *Handle, args: []const Value) Error!Value {
         };
     };
     defer speech.freeSegments(gpa, segs);
+    if (o.words and !segments) {
+        var n: usize = 0;
+        for (segs) |sg| n += sg.words.len;
+        const out = try it.alloc().alloc(Value, n);
+        var wi: usize = 0;
+        for (segs) |sg| for (sg.words) |w| {
+            out[wi] = try wordValue(it, w);
+            wi += 1;
+        };
+        return value.newList(it.alloc(), out);
+    }
     if (!segments) {
         const text = try speech.join(gpa, segs);
         defer gpa.free(text);
@@ -371,8 +428,17 @@ fn transcribe(it: *Interp, h: *Handle, args: []const Value) Error!Value {
             .{ .str = "start" }, .{ .double = s.start },
             .{ .str = "end" },   .{ .double = s.end },
             .{ .str = "text" },  .{ .str = try it.alloc().dupe(u8, s.text) },
+            .{ .str = "words" }, .empty,
         };
-        v.* = try value.newList(it.alloc(), &d);
+        if (!o.words) {
+            v.* = try value.newList(it.alloc(), d[0..6]);
+            continue;
+        }
+        var dw = d;
+        const ws = try it.alloc().alloc(Value, s.words.len);
+        for (ws, s.words) |*x, w| x.* = try wordValue(it, w);
+        dw[7] = try value.newList(it.alloc(), ws);
+        v.* = try value.newList(it.alloc(), &dw);
     }
     return value.newList(it.alloc(), out);
 }

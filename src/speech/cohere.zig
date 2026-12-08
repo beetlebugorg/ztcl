@@ -68,6 +68,10 @@ pub const Config = struct {
     enc: Enc,
     dec: Dec,
     eos: u32,
+    /// The encoder block of the CTC head of the word times, and the size
+    /// of its vocabulary; null with no `alignment_head_config`.
+    ctc_layer: ?usize = null,
+    ctc_vocab: usize = 0,
 };
 
 const J = std.json.Value;
@@ -138,7 +142,17 @@ pub fn configOf(root: J) Error!Config {
     if (c.enc.conv_kernel % 2 != 1) return error.BadConfig;
     if ((c.enc.mels >> @intCast(c.enc.sub_layers)) == 0) return error.BadConfig;
     if (c.eos >= c.dec.vocab) return error.BadConfig;
-    return c;
+    var out = c;
+    if (root.object.get("alignment_head_config")) |h| {
+        if (h != .object) return error.BadConfig;
+        const layer = try int(h, "word_timestamp_layer", 0, 255);
+        // `hidden_states[layer + 1]` of the reference: the output of
+        // block `layer`.
+        if (layer >= c.enc.layers) return error.BadConfig;
+        out.ctc_layer = layer;
+        out.ctc_vocab = try int(h, "vocab_size", 2, 1 << 20);
+    }
+    return out;
 }
 
 const EncLayer = struct {
@@ -208,6 +222,10 @@ pub const Model = struct {
     embed: Mat,
     dec: []DecLayer,
     dec_norm: []f32,
+    /// The CTC head of the word times (a conv of kernel 1), if the file
+    /// has it.
+    ctc: ?Mat = null,
+    ctc_b: []f32 = &.{},
 
     pub fn deinit(m: *Model) void {
         m.arena.deinit();
@@ -375,6 +393,14 @@ pub fn load(gpa: std.mem.Allocator, cfg: Config, f: *const st.File) Error!Model 
     m.bridge = try l.mat(D, H, dp ++ ".encoder_bridge.weight", .{});
     m.embed = try l.mat(d.vocab, D, dp ++ ".embedding.token_embedding.weight", .{});
     m.dec_norm = try l.vec(D, dp ++ ".final_norm.weight", .{});
+    m.ctc = null;
+    m.ctc_b = &.{};
+    if (cfg.ctc_layer) |layer| {
+        if (f.get(try std.fmt.allocPrint(a, "aux_ctc.heads.{d}.net.1.weight", .{layer})) != null) {
+            m.ctc = try l.mat(cfg.ctc_vocab, H, "aux_ctc.heads.{d}.net.1.weight", .{layer});
+            m.ctc_b = try l.vec(cfg.ctc_vocab, "aux_ctc.heads.{d}.net.1.bias", .{layer});
+        }
+    }
     const qd = d.heads * d.head_dim;
     const kvd = d.kv_heads * d.head_dim;
     m.dec = try a.alloc(DecLayer, d.layers);
@@ -418,7 +444,9 @@ fn swiglu(ctx: k.Ctx, f: FF, out: []f32, x: []const f32, T: usize, g: []f32, u: 
 
 /// The encoder: `frames` x mels features to S x decoder-width memory
 /// (after the bridge). Gives S in `s_out`.
-pub fn encode(m: *const Model, gpa: std.mem.Allocator, ctx: k.Ctx, feats: []const f32, frames: usize, s_out: *usize) ![]f32 {
+/// With `ctc`, also gives the log-probabilities of the CTC head
+/// (S x ctc_vocab) in `ctc.*`.
+pub fn encode(m: *const Model, gpa: std.mem.Allocator, ctx: k.Ctx, feats: []const f32, frames: usize, s_out: *usize, ctc: ?*?[]f32) ![]f32 {
     const e = m.cfg.enc;
     const C = e.channels;
     // Subsampling, channel-last.
@@ -498,7 +526,10 @@ pub fn encode(m: *const Model, gpa: std.mem.Allocator, ctx: k.Ctx, feats: []cons
     defer gpa.free(att);
     const scratch = try gpa.alloc(f32, e.heads * 8 * S);
     defer gpa.free(scratch);
-    for (m.enc) |*L| {
+    for (m.enc, 0..) |*L, li| {
+        defer if (ctc) |out| if (m.ctc != null and li == m.cfg.ctc_layer.?) {
+            out.* = ctcLogProbs(m, gpa, ctx, x, S) catch null;
+        };
         // Feed-forward 1.
         k.rmsnorm(n, x, H, L.norm_ff[0], e.eps);
         swiglu(ctx, L.ff[0], y, n, S, g, u);
@@ -547,6 +578,14 @@ pub fn encode(m: *const Model, gpa: std.mem.Allocator, ctx: k.Ctx, feats: []cons
     const mem = try gpa.alloc(f32, S * m.cfg.dec.hidden);
     k.linear(ctx, mem, n, S, m.bridge, null);
     return mem;
+}
+
+fn ctcLogProbs(m: *const Model, gpa: std.mem.Allocator, ctx: k.Ctx, x: []const f32, S: usize) ![]f32 {
+    const w = m.ctc.?;
+    const out = try gpa.alloc(f32, S * w.rows);
+    k.linear(ctx, out, x, S, w, m.ctc_b);
+    @import("align.zig").logSoftmax(out, w.rows);
+    return out;
 }
 
 /// The state of a decode: the key-value cache of each layer and the

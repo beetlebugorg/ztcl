@@ -1,0 +1,1 @@
+- `ztcl::speech`: `MODEL transcribe -words 1` gives the time of each word for Cohere Transcribe 2, from its CTC head and alignment tokenizer. The C ABI has `ztcl_speech_words`, and the Go and Rust packages have `Words`. `tools/bench/speech.tcl` measures the real-time factor.
