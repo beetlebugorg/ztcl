@@ -318,16 +318,25 @@ test "threads: two threads with Tcl_MutexLock, a timed Tcl_ConditionWait, and Tc
             Tcl_ExitThread(5);
         }
     };
-    // A wait with a time limit and no notify ends at its time.
+    // A wait with a time limit and no notify ends at its time. A wait
+    // may also end early with no notify (Thread.3), so the test waits
+    // again until 30 ms have passed. A wait that ends at once needs
+    // thousands of calls for that, and a wait that keeps to its time
+    // needs one or two.
     var t0: Time = undefined;
     Tcl_GetTime(&t0);
+    var calls: usize = 0;
+    var us: i64 = 0;
     Tcl_MutexLock(&Shared.m);
-    Tcl_ConditionWait(&Shared.k, &Shared.m, &.{ .sec = 0, .usec = 30_000 });
+    while (us < 30_000 and calls < 1000) : (calls += 1) {
+        Tcl_ConditionWait(&Shared.k, &Shared.m, &.{ .sec = 0, .usec = 30_000 });
+        var t1: Time = undefined;
+        Tcl_GetTime(&t1);
+        us = (t1.sec - t0.sec) * 1_000_000 + (t1.usec - t0.usec);
+    }
     Tcl_MutexUnlock(&Shared.m);
-    var t1: Time = undefined;
-    Tcl_GetTime(&t1);
-    const us = (t1.sec - t0.sec) * 1_000_000 + (t1.usec - t0.usec);
-    try std.testing.expect(us >= 20_000 and us < 5_000_000);
+    try std.testing.expect(calls <= 10);
+    try std.testing.expect(us < 5_000_000);
     // A second thread sets the flag and notifies.
     var id: ?*anyopaque = null;
     try std.testing.expectEqual(OK, Tcl_CreateThread(&id, &Shared.run, null, 0, TCL_THREAD_JOINABLE));
