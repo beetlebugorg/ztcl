@@ -91,6 +91,7 @@ docs/modules/device.md modules/device/ ztcl::device
 docs/modules/location.md modules/location/ ztcl::location
 docs/modules/motion.md modules/motion/ ztcl::motion
 docs/modules/audio.md modules/audio/ ztcl::audio
+docs/modules/speech.md modules/speech/ ztcl::speech
 docs/modules/wasm-device.md modules/wasm-device/ "ztcl::device (WebAssembly)"
 group Modules/WebAssembly
 docs/modules/wasm.md modules/wasm/ ztcl::wasm
