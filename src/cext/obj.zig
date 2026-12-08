@@ -239,6 +239,49 @@ fn intType(w: i64) *const ObjType {
 }
 pub const double_type: ObjType = .{ .name = "double", .free = null, .dup = null, .update = &updateDouble, .set_from_any = null };
 
+/// An integer outside 64 bits (ztcl#1974). ztcl keeps such an integer
+/// as text, and the internal form is a copy of that text, so the text
+/// comes back after `Tcl_InvalidateStringRep`. `_tkinter` makes a Python
+/// int of an object of this type, which it knows by the name: as in Tcl,
+/// `Tcl_GetObjType("bignum")` gives null.
+pub const bignum_type: ObjType = .{ .name = "bignum", .free = &freeBignum, .dup = &dupBignum, .update = &updateBignum, .set_from_any = null };
+
+fn freeBignum(o: *Obj) callconv(.c) void {
+    std.c.free(o.rep.two.p1);
+    o.rep = .{ .wide = 0 };
+}
+
+fn dupBignum(src: *Obj, dst: *Obj) callconv(.c) void {
+    dst.rep = .{ .two = .{ .p1 = dupText(std.mem.span(@as([*:0]const u8, @ptrCast(src.rep.two.p1.?)))), .p2 = null } };
+    dst.typePtr = &bignum_type;
+}
+
+fn updateBignum(o: *Obj) callconv(.c) void {
+    setText(o, std.mem.span(@as([*:0]const u8, @ptrCast(o.rep.two.p1.?))));
+}
+
+fn dupText(s: []const u8) *anyopaque {
+    const p: [*]u8 = @ptrCast(std.c.malloc(s.len + 1) orelse panicText("out of memory"));
+    @memcpy(p[0..s.len], s);
+    p[s.len] = 0;
+    return p;
+}
+
+/// True when `s` is the text of an integer that does not fit 64 bits.
+pub fn isBignumText(s: []const u8) bool {
+    if (!bigint.isIntegerText(s)) return false;
+    _ = std.fmt.parseInt(i64, std.mem.trim(u8, s, " \t\n\r\x0b\x0c"), 0) catch |e| return e == error.Overflow;
+    return false;
+}
+
+/// Makes `o` the bignum of the integer text `s`.
+pub fn setBignumText(o: *Obj, s: []const u8) void {
+    freeIntRep(o);
+    setText(o, s);
+    o.rep = .{ .two = .{ .p1 = dupText(s), .p2 = null } };
+    o.typePtr = &bignum_type;
+}
+
 // A list keeps an array of objects, each with one reference of the list.
 
 pub const ListRep = struct {

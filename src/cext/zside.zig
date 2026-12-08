@@ -267,6 +267,39 @@ pub fn eval(it: *Interp, text: []const u8, flags: c_int, out: *Arg) i32 {
     } else |e| return codeOf(it, e, out);
 }
 
+/// `eval` of `text`, the words of one command, where each word of
+/// `words` that is not text keeps its value: an int, a double, or a list
+/// (`Tcl_EvalObjv`, ztcl#1974). The text gives the other words and the
+/// trace of an error. `TCL_EVAL_GLOBAL` inside a running script runs
+/// `uplevel #0` with the list of the words, as `_tkinter` asks in a
+/// callback; at the top level the frame is the global one.
+pub fn evalWords(it: *Interp, text: []const u8, words: *const Arg, flags: c_int, out: *Arg) i32 {
+    const run = struct {
+        fn f(i: *Interp, t0: []const u8, w: Arg, global: bool) Error!Value {
+            if (global and i.heap.scopes != 0) {
+                const g = try i.compile(try i.alloc().dupe(u8, "uplevel #0 {}"));
+                g.cmds[0].words[2].kind = .{ .lit = try valueOf(i, w) };
+                return i.evalScript(g);
+            }
+            // A script of its own: the cache of text can have a script of
+            // the same text, and this one gets other words.
+            const s = try i.compile(try i.alloc().dupe(u8, try fromModified(i, t0, false)));
+            if (s.cmds.len == 1 and !s.cmds[0].has_expand and s.cmds[0].words.len == w.len) {
+                const p: [*]const Arg = @ptrFromInt(@as(usize, @intCast(w.bits)));
+                for (s.cmds[0].words, p[0..w.len]) |*word, a| {
+                    if (a.kind != 0 and word.kind == .lit) word.kind = .{ .lit = try valueOf(i, a) };
+                }
+            }
+            if (i.heap.scopes == 0) return i.evalTop(s);
+            return i.evalScript(s);
+        }
+    }.f;
+    if (run(it, text, words.*, flags & TCL_EVAL_GLOBAL != 0)) |v| {
+        put(it, v, out);
+        return 0;
+    } else |e| return codeOf(it, e, out);
+}
+
 /// Reads a variable of the current frame.
 pub fn varGet(it: *Interp, name: []const u8, out: *Arg) i32 {
     if (it.getVar(name)) |v| {

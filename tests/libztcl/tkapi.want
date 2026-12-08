@@ -4,6 +4,8 @@ ok Tcl_SplitList
 ok a dict as a list
 ok a bignum of 2**70 through mp_to_ubin
 ok Tcl_NewBignumObj of mp_read_radix
+ok Tcl_NewBignumObj gives the type bignum
+ok expr {2**70} gives the type bignum
 ok a double
 ok Tcl_ExprLong, Tcl_GetInt, and wide ints
 ok Tcl_ExprString
@@ -14,6 +16,8 @@ ok Tcl_GetObjType of list and double
 ok a variable set and read
 ok an object command called from a script
 ok Tcl_EvalObjv with an error and Tcl_AddErrorInfo
+ok Tcl_EvalObjv of set with a double word gives a double
+ok a global Tcl_EvalObjv in a proc keeps a double word
 ok Tcl_DeleteCommand
 ok Tcl_RecordAndEval
 ok Tcl_EvalFile
