@@ -1,8 +1,11 @@
-//! The builder of the stubs tables of Tcl 8.6, for the native path
-//! (`stubs.zig`) and the WebAssembly path (`wasm_stubs.zig`).
+//! The builder of the stubs tables of the Tcl C API level of the build
+//! (`api.zig`: 8.6, 9.0, or 9.1), for the native path (`stubs.zig`) and
+//! the WebAssembly path (`wasm_stubs.zig`, always 8.6).
 //!
 //! A table is the magic number, the hooks, and one pointer for each slot
-//! of `slots.zig`. A slot gets the function of the same name from the
+//! of the slot file of the level (`slots.zig`, `slots_9_0.zig`, or
+//! `slots_9_1.zig`), so a name that only one level has is in the tables
+//! and the exports of that level only (ztcl#1360). A slot gets the function of the same name from the
 //! first group of a list that declares it as a public function. A slot
 //! with no function gets the function of `missing` for its number, and
 //! a reserved slot is null. Each path has its own list of groups, and
@@ -10,14 +13,31 @@
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
-const slots = @import("slots.zig");
+const abi = @import("abi.zig");
+
+/// The slot file of the level.
+pub const slots = abi.version.slots();
 
 /// The two platform tables of the target: Windows has its own layout.
 pub const plat = if (@import("builtin").os.tag == .windows) slots.plat_win else slots.plat;
 pub const int_plat = if (@import("builtin").os.tag == .windows) slots.int_plat_win else slots.int_plat;
 
-/// The value of `TCL_STUB_MAGIC` of `tcl.h`.
-pub const magic: c_int = @bitCast(@as(u32, 0xFCA3BACF));
+/// The value of `TCL_STUB_MAGIC` of `tcl.h`: 0xFCA3BACF at 8.6, and
+/// 0xFCA3BACB plus the size of a pointer at 9 (0xFCA3BAD3 on a 64-bit
+/// target).
+pub const magic: c_int = magicOf(abi.version, @sizeOf(usize));
+
+pub fn magicOf(v: abi.Version, ptr_size: u32) c_int {
+    return @bitCast(if (v == .@"8.6") @as(u32, 0xFCA3BACF) else 0xFCA3BACB + ptr_size);
+}
+
+test "cext: the stubs magic of each level" {
+    const t = @import("std").testing;
+    try t.expectEqual(@as(c_int, @bitCast(@as(u32, 0xFCA3BACF))), magicOf(.@"8.6", 8));
+    try t.expectEqual(@as(c_int, @bitCast(@as(u32, 0xFCA3BAD3))), magicOf(.@"9.0", 8));
+    try t.expectEqual(@as(c_int, @bitCast(@as(u32, 0xFCA3BAD3))), magicOf(.@"9.1", 8));
+    try t.expectEqual(@as(c_int, @bitCast(@as(u32, 0xFCA3BACF))), magicOf(.@"9.0", 4));
+}
 
 pub const Kind = enum {
     public,

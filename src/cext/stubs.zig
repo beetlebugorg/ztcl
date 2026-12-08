@@ -4,7 +4,7 @@
 //! C API through a pointer in a table. `Tcl_InitStubs`, in the stub
 //! library of the package, reads the public table from the interp and
 //! the three other tables from its hooks. This file builds the four
-//! tables at compile time from the slot lists of `slots.zig`. A slot
+//! tables at compile time from the slot lists of the level (`table.zig`). A slot
 //! gets the function of the same name from the first group of `groups`
 //! that declares it. A slot with no function gets its own small function
 //! that records the call (`cext.missing`) and returns 0.
@@ -12,7 +12,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
-const slots = @import("slots.zig");
+const slots = @import("table.zig").slots;
 const cext = @import("cext.zig");
 
 const table = @import("table.zig");
