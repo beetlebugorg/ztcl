@@ -170,8 +170,8 @@ pub const Delims = struct {
 
     /// The first start of the pattern `p` at or after `from`.
     pub fn next(d: *Delims, p: Pat, from: usize) ?usize {
-        const l = d.pos[@intFromEnum(p)].items;
-        var k = d.at[@intFromEnum(p)];
+        const l = d.pos[@backingInt(p)].items;
+        var k = d.at[@backingInt(p)];
         if (k > 0 and k <= l.len and l[k - 1] >= from) {
             k = std.sort.lowerBound(usize, l, from, struct {
                 fn cmp(f: usize, x: usize) std.math.Order {
@@ -181,7 +181,7 @@ pub const Delims = struct {
         } else {
             while (k < l.len and l[k] < from) k += 1;
         }
-        d.at[@intFromEnum(p)] = k;
+        d.at[@backingInt(p)] = k;
         return if (k < l.len) l[k] else null;
     }
 };
@@ -199,13 +199,13 @@ test "template ac: next equals indexOfPos for each delimiter" {
         defer arena.deinit();
         var d = try Delims.find(arena.allocator(), buf[0..n]);
         for (0..n + 1) |from| for (pats, 0..) |p, pi| {
-            try std.testing.expectEqual(std.mem.indexOfPos(u8, buf[0..n], from, p), d.next(@enumFromInt(pi), from));
+            try std.testing.expectEqual(std.mem.indexOfPos(u8, buf[0..n], from, p), d.next(@fromBackingInt(@intCast(pi)), from));
         };
         // Queries in a random order, backward too.
         for (0..50) |_| {
             const from = r.uintLessThan(usize, n + 1);
             const pi = r.uintLessThan(usize, pats.len);
-            try std.testing.expectEqual(std.mem.indexOfPos(u8, buf[0..n], from, pats[pi]), d.next(@enumFromInt(pi), from));
+            try std.testing.expectEqual(std.mem.indexOfPos(u8, buf[0..n], from, pats[pi]), d.next(@fromBackingInt(@intCast(pi)), from));
         }
     }
 }
