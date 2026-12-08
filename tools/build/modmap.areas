@@ -43,6 +43,7 @@ src/tensor/ptx.zig stdlib
 src/tensor/ptx_train.zig stdlib
 src/tensor/cuda.zig os
 src/tensor/gpu.zig stdcmd
+src/speech/ stdlib
 src/wasm_out.zig stdlib
 src/wasm_link.zig stdlib
 # stdcmd: the commands of the batteries, on stdlib.
@@ -55,6 +56,9 @@ src/tensor/cmd.zig stdcmd
 src/crypto/cmd.zig stdcmd
 src/crypto/tests.zig tests
 src/tensor/tests.zig tests
+src/speech/cmd.zig stdcmd
+src/speech/model_tests.zig tests
+src/speech/cmd_tests.zig tests
 src/tls/cmd.zig stdcmd
 src/vt.zig stdcmd
 

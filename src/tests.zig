@@ -23,6 +23,12 @@ test {
     _ = @import("tensor/tests.zig");
     _ = @import("tensor/value.zig");
     _ = @import("tensor/kernels.zig");
+    _ = @import("speech/safetensors.zig");
+    _ = @import("speech/tokenizer.zig");
+    _ = @import("speech/features.zig");
+    _ = @import("speech/kernels.zig");
+    _ = @import("speech/speech.zig");
+    _ = @import("speech/model_tests.zig");
     if (@import("build_options").mod_typeset and !@import("builtin").cpu.arch.isWasm()) _ = @import("typeset/root.zig");
     if (@import("build_options").mod_sqlite and !@import("builtin").cpu.arch.isWasm()) _ = @import("sqlite/sqlite.zig");
 }

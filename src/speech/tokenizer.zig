@@ -1,0 +1,172 @@
+//! The tokens of a speech model to text, from a `tokenizer.json` of
+//! Hugging Face (the BPE model of SentencePiece with byte fallback).
+//!
+//! `parse` reads `model.vocab` (a piece for each id) and `added_tokens`
+//! (the special tokens). `decode` skips each special token, writes the
+//! byte of each piece `<0xNN>`, changes the mark `▁` (U+2581) to a
+//! space, and removes the first space, as the decoder chain `Replace`,
+//! `ByteFallback`, `Fuse`, `Strip` of the file does. The model only
+//! decodes, so the merges are not read.
+//!
+//! The file is hostile input: each id has a bound, each piece a length
+//! bound, and an id with no piece decodes to nothing.
+//! SPDX-License-Identifier: BSD-2-Clause
+const std = @import("std");
+
+pub const Error = error{BadTokenizer} || std.mem.Allocator.Error;
+
+/// The largest vocabulary: 1,048,576 ids.
+pub const max_vocab = 1 << 20;
+
+pub const Tokenizer = struct {
+    arena: std.heap.ArenaAllocator,
+    pieces: [][]const u8,
+    special: []bool,
+    ids: std.StringHashMapUnmanaged(u32) = .empty,
+
+    pub fn deinit(t: *Tokenizer) void {
+        t.arena.deinit();
+    }
+
+    /// The id of a piece or a special token, such as `<|en|>`.
+    pub fn id(t: *const Tokenizer, piece: []const u8) ?u32 {
+        return t.ids.get(piece);
+    }
+
+    pub fn isSpecial(t: *const Tokenizer, i: u32) bool {
+        return i < t.special.len and t.special[i];
+    }
+
+    /// Appends the text of `tokens` to `out`.
+    pub fn decode(t: *const Tokenizer, gpa: std.mem.Allocator, tokens: []const u32, out: *std.ArrayList(u8)) !void {
+        const start = out.items.len;
+        for (tokens) |i| {
+            if (i >= t.pieces.len or t.special[i]) continue;
+            const p = t.pieces[i];
+            if (byteOf(p)) |b| {
+                try out.append(gpa, b);
+                continue;
+            }
+            var rest = p;
+            while (rest.len > 0) {
+                if (std.mem.startsWith(u8, rest, "\u{2581}")) {
+                    try out.append(gpa, ' ');
+                    rest = rest[3..];
+                } else {
+                    try out.append(gpa, rest[0]);
+                    rest = rest[1..];
+                }
+            }
+        }
+        if (out.items.len > start and out.items[start] == ' ') _ = out.orderedRemove(start);
+    }
+};
+
+/// The byte of a piece `<0xNN>`.
+fn byteOf(p: []const u8) ?u8 {
+    if (p.len != 6 or !std.mem.startsWith(u8, p, "<0x") or p[5] != '>') return null;
+    return std.fmt.parseInt(u8, p[3..5], 16) catch null;
+}
+
+fn bad() Error {
+    return error.BadTokenizer;
+}
+
+fn idOf(v: std.json.Value) Error!u32 {
+    if (v != .integer or v.integer < 0 or v.integer >= max_vocab) return bad();
+    return @intCast(v.integer);
+}
+
+pub fn parse(gpa: std.mem.Allocator, text: []const u8) Error!Tokenizer {
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    errdefer arena.deinit();
+    const a = arena.allocator();
+    const root = std.json.parseFromSliceLeaky(std.json.Value, a, text, .{}) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return bad(),
+    };
+    if (root != .object) return bad();
+    const model = root.object.get("model") orelse return bad();
+    if (model != .object) return bad();
+    const vocab = model.object.get("vocab") orelse return bad();
+    if (vocab != .object) return bad();
+    const added: []const std.json.Value = if (root.object.get("added_tokens")) |x| (if (x == .array) x.array.items else return bad()) else &.{};
+
+    var n: usize = 0;
+    var vi = vocab.object.iterator();
+    while (vi.next()) |kv| n = @max(n, @as(usize, try idOf(kv.value_ptr.*)) + 1);
+    for (added) |x| {
+        if (x != .object) return bad();
+        n = @max(n, @as(usize, try idOf(x.object.get("id") orelse return bad())) + 1);
+    }
+    var t: Tokenizer = .{ .arena = undefined, .pieces = try a.alloc([]const u8, n), .special = try a.alloc(bool, n) };
+    @memset(t.pieces, "");
+    @memset(t.special, false);
+    vi = vocab.object.iterator();
+    while (vi.next()) |kv| {
+        const i = try idOf(kv.value_ptr.*);
+        t.pieces[i] = kv.key_ptr.*;
+        try t.ids.put(a, kv.key_ptr.*, i);
+    }
+    for (added) |x| {
+        const i = try idOf(x.object.get("id").?);
+        const c = x.object.get("content") orelse return bad();
+        if (c != .string) return bad();
+        t.pieces[i] = c.string;
+        const sp = x.object.get("special");
+        t.special[i] = if (sp) |s| (s == .bool and s.bool) else false;
+        try t.ids.put(a, c.string, i);
+    }
+    t.arena = arena;
+    return t;
+}
+
+test "tokenizer: decode skips special tokens and joins bytes" {
+    const gpa = std.testing.allocator;
+    var t = try parse(gpa,
+        \\{"added_tokens":[{"id":0,"content":"<|end|>","special":true}],
+        \\ "model":{"type":"BPE","vocab":{"<|end|>":0,"▁Hello":1,"▁wor":2,"ld":3,"<0xC3>":4,"<0xA9>":5}}}
+    );
+    defer t.deinit();
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(gpa);
+    try t.decode(gpa, &.{ 1, 2, 3, 4, 5, 0, 99 }, &out);
+    try std.testing.expectEqualStrings("Hello world\u{e9}", out.items);
+    try std.testing.expectEqual(@as(?u32, 0), t.id("<|end|>"));
+}
+
+test "tokenizer: bad files give an error" {
+    const gpa = std.testing.allocator;
+    const cases = [_][]const u8{
+        "{}",
+        \\{"model":{"vocab":{"a":-1}}}
+        ,
+        \\{"model":{"vocab":{"a":99999999999}}}
+        ,
+        \\{"model":{"vocab":[]}}
+        ,
+        \\{"model":{"vocab":{}},"added_tokens":[{"id":1}]}
+        ,
+        "[",
+    };
+    for (cases) |c| try std.testing.expectError(error.BadTokenizer, parse(gpa, c));
+}
+
+test "tokenizer: fuzz of mutated files" {
+    const gpa = std.testing.allocator;
+    const good =
+        \\{"added_tokens":[{"id":0,"content":"<|end|>","special":true}],"model":{"vocab":{"<|end|>":0,"a":1,"<0x41>":2}}}
+    ;
+    var prng = std.Random.DefaultPrng.init(7);
+    const r = prng.random();
+    var buf: [good.len]u8 = undefined;
+    for (0..3000) |_| {
+        @memcpy(&buf, good);
+        for (0..r.intRangeAtMost(usize, 1, 3)) |_| buf[r.uintLessThan(usize, buf.len)] = r.int(u8);
+        var t = parse(gpa, &buf) catch continue;
+        defer t.deinit();
+        var out: std.ArrayList(u8) = .empty;
+        defer out.deinit(gpa);
+        try t.decode(gpa, &.{ 0, 1, 2, 3, 1000 }, &out);
+    }
+}
