@@ -38,7 +38,9 @@ proc webtest::start {} {
         puts "skip: this test needs chromium"
         exit 0
     }
-    browser configure -chromium $chrome -poolsize 1 -poolmax 1 -args {--no-sandbox}
+    # A first start of Chromium on a cold CI runner can take more than the
+    # 20 s of the default.
+    browser configure -chromium $chrome -poolsize 1 -poolmax 1 -args {--no-sandbox} -starttimeout 60000
     return [serve::start $root -virtual {/blank.html {<!doctype html><title>test</title><body></body>}}]/blank.html
 }
 
