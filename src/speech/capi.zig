@@ -15,6 +15,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const speech = @import("speech.zig");
+const fold = @import("fold.zig");
 
 const gpa = std.heap.smp_allocator;
 const can_map = builtin.os.tag == .linux or builtin.os.tag == .macos;
@@ -145,7 +146,58 @@ export fn ztcl_speech_load_dir(path: ?[*:0]const u8, out: ?*?*Model) c_int {
         return @intFromEnum(Status.out_of_memory);
     };
     h.* = .{ .m = m, .map = map };
+    // The alignment tokenizer of the word times, when the folder has one.
+    if (readAll(dir, "alignment_tokenizer/tokenizer.json")) |al| {
+        defer gpa.free(al);
+        m.setAligner(al) catch |e| {
+            ztcl_speech_close(h);
+            return statusOf(e);
+        };
+    } else |_| {}
     o.* = h;
+    return 0;
+}
+
+/// Sets the alignment tokenizer (the bytes of
+/// `alignment_tokenizer/tokenizer.json`) of a model of `ztcl_speech_load`.
+export fn ztcl_speech_set_aligner(h: ?*Model, text: ?*const anyopaque, len: usize) c_int {
+    const m = h orelse return @intFromEnum(Status.bad_argument);
+    m.m.setAligner(bytes(text, len)) catch |e| return statusOf(e);
+    return 0;
+}
+
+/// 1 when the model can time words.
+export fn ztcl_speech_can_time_words(h: ?*Model) c_int {
+    const m = h orelse return 0;
+    return @intFromBool(m.m.canTimeWords());
+}
+
+/// The timed words of the samples, as segments of one word each.
+export fn ztcl_speech_words(h: ?*Model, samples: ?[*]const f32, n: usize, rate: u32, o: ?*const Options, out: ?*[*]Segment, count: ?*usize) c_int {
+    const m = h orelse return @intFromEnum(Status.bad_argument);
+    const p = out orelse return @intFromEnum(Status.bad_argument);
+    const c = count orelse return @intFromEnum(Status.bad_argument);
+    if (!m.m.canTimeWords()) return @intFromEnum(Status.unsupported);
+    const x: []const f32 = if (samples) |s| s[0..n] else &.{};
+    var opts = optsOf(o);
+    opts.words = true;
+    opts.fold = fold.word;
+    const segs = runOpts(m, x, rate, opts) catch |e| return statusOf(e);
+    defer speech.freeSegments(gpa, segs);
+    var total: usize = 0;
+    for (segs) |sg| total += sg.words.len;
+    const list = gpa.alloc(Segment, total) catch return @intFromEnum(Status.out_of_memory);
+    var i: usize = 0;
+    for (segs) |*sg| {
+        for (sg.words) |*w| {
+            // The text moves to the list.
+            list[i] = .{ .start = w.start, .end = w.end, .text = w.text.ptr, .len = w.text.len };
+            w.text = &.{};
+            i += 1;
+        }
+    }
+    p.* = list.ptr;
+    c.* = list.len;
     return 0;
 }
 
@@ -158,11 +210,15 @@ export fn ztcl_speech_close(h: ?*Model) void {
 
 /// Mono samples at `rate` (0 means 16000) to segments.
 fn run(h: *Model, x: []const f32, rate: u32, o: ?*const Options) ![]speech.Segment {
+    return runOpts(h, x, rate, optsOf(o));
+}
+
+fn runOpts(h: *Model, x: []const f32, rate: u32, o: speech.Options) ![]speech.Segment {
     const r = if (rate == 0) speech.rate else rate;
-    if (r == speech.rate) return h.m.transcribe(gpa, x, optsOf(o));
+    if (r == speech.rate) return h.m.transcribe(gpa, x, o);
     const y = try speech.resample(gpa, x, r);
     defer gpa.free(y);
-    return h.m.transcribe(gpa, y, optsOf(o));
+    return h.m.transcribe(gpa, y, o);
 }
 
 fn runWav(h: *Model, wav: []const u8, o: ?*const Options) ![]speech.Segment {
@@ -199,6 +255,11 @@ export fn ztcl_speech_transcribe_wav(h: ?*Model, wav: ?*const anyopaque, wav_len
 
 fn segList(segs: []speech.Segment, out: *[*]Segment, count: *usize) !void {
     defer gpa.free(segs);
+    defer for (segs) |sg| {
+        for (sg.words) |w| gpa.free(w.text);
+        gpa.free(sg.words);
+    };
+    errdefer for (segs) |sg| gpa.free(sg.text);
     const list = try gpa.alloc(Segment, segs.len);
     for (list, segs) |*d, s| d.* = .{ .start = s.start, .end = s.end, .text = s.text.ptr, .len = s.text.len };
     out.* = list.ptr;
@@ -211,10 +272,7 @@ export fn ztcl_speech_segments(h: ?*Model, samples: ?[*]const f32, n: usize, rat
     const c = count orelse return @intFromEnum(Status.bad_argument);
     const x: []const f32 = if (samples) |s| s[0..n] else &.{};
     const segs = run(m, x, rate, o) catch |e| return statusOf(e);
-    segList(segs, p, c) catch |e| {
-        speech.freeSegments(gpa, segs);
-        return statusOf(e);
-    };
+    segList(segs, p, c) catch |e| return statusOf(e);
     return 0;
 }
 

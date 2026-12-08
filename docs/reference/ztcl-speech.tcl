@@ -39,8 +39,8 @@ command ztcl::speech {
 
             - `MODEL transcribe FILE ?OPTION VALUE ...?` gives the text of the WAV file FILE (PCM of 8 to 32 bits or float, mono or stereo, any rate).
             - `MODEL transcribe -samples DATA ?OPTION VALUE ...?` gives the text of the mono samples DATA: a tensor of f32 or f64 of rank 1, or a list of numbers from -1 to 1.
-            - `-rate HZ` is the rate of DATA (16000 by default). `-language LANG` is a language of `MODEL info`, or `auto` (the default) to detect it. `-mode verbatim` (the default) keeps the words as spoken, and `-mode clean` removes fillers (Cohere Transcribe 2 only). A Whisper model works on chunks of at most 30 seconds. `-threads N` sets the threads (the default is the thread count of `ztcl::tensor`). `-segments 1` gives a list of dicts with the keys `start`, `end`, and `text`, one for each chunk of at most 35 seconds.
-            - `MODEL info` gives a dict with the keys `family`, `path`, `parameters`, `languages`, `rate`, and `mapped`.
+            - `-rate HZ` is the rate of DATA (16000 by default). `-language LANG` is a language of `MODEL info`, or `auto` (the default) to detect it. `-mode verbatim` (the default) keeps the words as spoken, and `-mode clean` removes fillers (Cohere Transcribe 2 only). A Whisper model works on chunks of at most 30 seconds. `-threads N` sets the threads (the default is the thread count of `ztcl::tensor`). `-segments 1` gives a list of dicts with the keys `start`, `end`, and `text`, one for each chunk of at most 35 seconds. `-words 1` gives a list of dicts with the keys `word`, `start`, and `end` (Cohere Transcribe 2 with its alignment tokenizer; with `-segments 1`, each segment gets a key `words`).
+            - `MODEL info` gives a dict with the keys `family`, `path`, `parameters`, `languages`, `rate`, `mapped`, and `words` (1 when the model can time words).
             - `MODEL close` frees the model. `rename MODEL {}` does the same.
         }
         returns {The name of the model command.}

@@ -166,8 +166,20 @@ func (m *Model) Transcribe(samples []float32, rate int, o *Options) (string, err
 	return takeText(text, n), nil
 }
 
+// CanTimeWords reports whether Words works on the model.
+func (m *Model) CanTimeWords() bool { return m.m != nil && C.ztcl_speech_can_time_words(m.m) != 0 }
+
+// Words gives each word of the samples with its start and end.
+func (m *Model) Words(samples []float32, rate int, o *Options) ([]Segment, error) {
+	return m.segs(samples, rate, o, true)
+}
+
 // Segments gives one segment for each chunk of the samples.
 func (m *Model) Segments(samples []float32, rate int, o *Options) ([]Segment, error) {
+	return m.segs(samples, rate, o, false)
+}
+
+func (m *Model) segs(samples []float32, rate int, o *Options, words bool) ([]Segment, error) {
 	if m.m == nil {
 		return nil, ErrClosed
 	}
@@ -179,7 +191,13 @@ func (m *Model) Segments(samples []float32, rate int, o *Options) ([]Segment, er
 	if len(samples) > 0 {
 		p = (*C.float)(unsafe.Pointer(&samples[0]))
 	}
-	err := check(C.ztcl_speech_segments(m.m, p, C.size_t(len(samples)), C.uint32_t(rate), &co.o, &list, &count))
+	var rc C.int
+	if words {
+		rc = C.ztcl_speech_words(m.m, p, C.size_t(len(samples)), C.uint32_t(rate), &co.o, &list, &count)
+	} else {
+		rc = C.ztcl_speech_segments(m.m, p, C.size_t(len(samples)), C.uint32_t(rate), &co.o, &list, &count)
+	}
+	err := check(rc)
 	runtime.KeepAlive(samples)
 	runtime.KeepAlive(m)
 	if err != nil {

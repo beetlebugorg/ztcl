@@ -32,6 +32,8 @@ extern "C" {
     fn ztcl_speech_transcribe(m: *mut RawModel, samples: *const f32, n: usize, rate: u32, o: *const RawOptions, text: *mut *mut c_char, len: *mut usize) -> c_int;
     fn ztcl_speech_transcribe_wav(m: *mut RawModel, wav: *const c_void, len: usize, o: *const RawOptions, text: *mut *mut c_char, text_len: *mut usize) -> c_int;
     fn ztcl_speech_segments(m: *mut RawModel, samples: *const f32, n: usize, rate: u32, o: *const RawOptions, out: *mut *mut RawSegment, count: *mut usize) -> c_int;
+    fn ztcl_speech_words(m: *mut RawModel, samples: *const f32, n: usize, rate: u32, o: *const RawOptions, out: *mut *mut RawSegment, count: *mut usize) -> c_int;
+    fn ztcl_speech_can_time_words(m: *mut RawModel) -> c_int;
     fn ztcl_speech_free_text(text: *mut c_char, len: usize);
     fn ztcl_speech_free_segments(segs: *mut RawSegment, count: usize);
     fn ztcl_speech_family(m: *mut RawModel) -> *const c_char;
@@ -157,12 +159,33 @@ impl Model {
         Ok(unsafe { take_text(text, len) })
     }
 
+    /// True when `words` works on the model.
+    pub fn can_time_words(&self) -> bool {
+        unsafe { ztcl_speech_can_time_words(self.raw) != 0 }
+    }
+
+    /// Each word of the samples with its start and end, as a segment.
+    pub fn words(&self, samples: &[f32], rate: u32, o: &Options) -> Result<Vec<Segment>, Error> {
+        self.segs(samples, rate, o, true)
+    }
+
     /// One segment for each chunk of the samples.
     pub fn segments(&self, samples: &[f32], rate: u32, o: &Options) -> Result<Vec<Segment>, Error> {
+        self.segs(samples, rate, o, false)
+    }
+
+    fn segs(&self, samples: &[f32], rate: u32, o: &Options, words: bool) -> Result<Vec<Segment>, Error> {
         let co = c_options(o)?;
         let mut list = std::ptr::null_mut();
         let mut count = 0;
-        check(unsafe { ztcl_speech_segments(self.raw, samples.as_ptr(), samples.len(), rate, &co.raw, &mut list, &mut count) })?;
+        let rc = unsafe {
+            if words {
+                ztcl_speech_words(self.raw, samples.as_ptr(), samples.len(), rate, &co.raw, &mut list, &mut count)
+            } else {
+                ztcl_speech_segments(self.raw, samples.as_ptr(), samples.len(), rate, &co.raw, &mut list, &mut count)
+            }
+        };
+        check(rc)?;
         let out = unsafe {
             let segs = std::slice::from_raw_parts(list, count);
             let v = segs

@@ -68,6 +68,16 @@ int ztcl_speech_transcribe_wav(ztcl_speech *m, const void *wav, size_t len,
 int ztcl_speech_segments(ztcl_speech *m, const float *samples, size_t n,
                          uint32_t rate, const ztcl_speech_options *opts,
                          ztcl_speech_segment **out, size_t *count);
+/* The timed words: one segment for each word, with its start and end.
+ * It needs a model with a word head and an alignment tokenizer
+ * (ztcl_speech_can_time_words); else ZTCL_SPEECH_UNSUPPORTED. */
+int ztcl_speech_words(ztcl_speech *m, const float *samples, size_t n,
+                      uint32_t rate, const ztcl_speech_options *opts,
+                      ztcl_speech_segment **out, size_t *count);
+int ztcl_speech_can_time_words(ztcl_speech *m);
+/* The bytes of alignment_tokenizer/tokenizer.json, for a model of
+ * ztcl_speech_load; ztcl_speech_load_dir reads it from the folder. */
+int ztcl_speech_set_aligner(ztcl_speech *m, const void *text, size_t len);
 void ztcl_speech_free_text(char *text, size_t len);
 void ztcl_speech_free_segments(ztcl_speech_segment *segs, size_t count);
 
