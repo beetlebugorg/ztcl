@@ -28,6 +28,8 @@ const sys = @import("../sys.zig");
 const tcmd = @import("../tensor/cmd.zig");
 const tv = value.tensor;
 const speech = @import("speech.zig");
+const stream_mod = @import("stream.zig");
+const device = @import("../device.zig");
 const fold = @import("fold.zig");
 const Interp = interp.Interp;
 const Error = interp.Error;
@@ -44,6 +46,8 @@ const Handle = struct {
     weights: []const u8,
     mapped: bool,
     path: []const u8,
+    /// The model command and each open stream hold the handle.
+    refs: u32 = 1,
 };
 
 const subs = [_]struct { name: []const u8, f: interp.NativeFn }{
@@ -235,12 +239,17 @@ fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 fn gone(it: *Interp, c: *interp.Command) void {
     const h: *Handle = @ptrCast(@alignCast(c.ctx orelse return));
-    const gpa = it.heap.backing;
+    release(h, it.heap.backing);
+    c.ctx = null;
+}
+
+fn release(h: *Handle, gpa: std.mem.Allocator) void {
+    h.refs -= 1;
+    if (h.refs > 0) return;
     h.model.deinit();
     unmap(h, gpa);
     gpa.free(h.path);
     gpa.destroy(h);
-    c.ctx = null;
 }
 
 const Charge = struct {
@@ -259,7 +268,7 @@ const Charge = struct {
 fn modelCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const self = it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name", .{});
     const h: *Handle = @ptrCast(@alignCast(self.ctx orelse return it.fail("invalid command name", .{})));
-    if (argv.len < 2) return it.wrongArgs("MODEL transcribe|info|close ?arg ...?");
+    if (argv.len < 2) return it.wrongArgs("MODEL transcribe|stream|info|close ?arg ...?");
     const sub = try it.str(argv[1]);
     if (eql(sub, "close")) {
         if (argv.len != 2) return it.wrongArgs("MODEL close");
@@ -284,11 +293,23 @@ fn modelCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return value.newList(it.alloc(), &items);
     }
     if (eql(sub, "transcribe")) return transcribe(it, h, argv[2..]);
-    return fail(it, "bad option \"{s}\": must be close, info, or transcribe", .{sub});
+    if (eql(sub, "stream")) return openStream(it, h, argv[2..]);
+    return fail(it, "bad option \"{s}\": must be close, info, stream, or transcribe", .{sub});
 }
 
 /// Mono samples at 16 kHz from a tensor or a list at `rate`.
 fn samplesOf(it: *Interp, v: Value, rate: u32) Error![]f32 {
+    const gpa = it.heap.backing;
+    const src = try floatsOf(it, v);
+    if (rate == speech.rate) return src;
+    defer gpa.free(src);
+    try cmds.chargeWork(it, src.len *| 64);
+    return speech.resample(gpa, src, rate) catch |e| audioError(it, e);
+}
+
+/// The numbers of a tensor of rank 1 or of a list, in memory of
+/// `it.heap.backing`.
+fn floatsOf(it: *Interp, v: Value) Error![]f32 {
     const gpa = it.heap.backing;
     var src: []f32 = undefined;
     if (v == .tensor or (v == .str and std.mem.startsWith(u8, v.str, "tensor "))) {
@@ -313,10 +334,7 @@ fn samplesOf(it: *Interp, v: Value, rate: u32) Error![]f32 {
         errdefer gpa.free(src);
         for (src, items) |*o, x| o.* = @floatCast(try it.real(x));
     }
-    if (rate == speech.rate) return src;
-    defer gpa.free(src);
-    try cmds.chargeWork(it, src.len *| 64);
-    return speech.resample(gpa, src, rate) catch |e| audioError(it, e);
+    return src;
 }
 
 fn audioError(it: *Interp, e: anyerror) Error {
@@ -441,4 +459,207 @@ fn transcribe(it: *Interp, h: *Handle, args: []const Value) Error!Value {
         v.* = try value.newList(it.alloc(), &dw);
     }
     return value.newList(it.alloc(), out);
+}
+
+// ---- Live text: MODEL stream (stream.zig) ----
+
+/// A stream command: the stream, the model it holds, and its scripts.
+/// The texts of the options are copies, since the worker reads them.
+const StreamH = struct {
+    stream: ?*stream_mod.Stream,
+    model: *Handle,
+    it: *Interp,
+    partial: []u8,
+    final: []u8,
+    language: ?[]u8,
+    mode: []u8,
+};
+
+const stream_usage = "MODEL stream ?-rate HZ? ?-language LANG? ?-mode verbatim|clean? ?-threads N? ?-step MS? ?-silence MS? ?-partial SCRIPT? ?-final SCRIPT?";
+
+fn openStream(it: *Interp, h: *Handle, args: []const Value) Error!Value {
+    const gpa = it.heap.backing;
+    var cfg: stream_mod.Config = .{ .opts = .{ .threads = @max(1, it.tensor_threads) } };
+    var partial: []const u8 = "";
+    var final: []const u8 = "";
+    var language: ?[]const u8 = null;
+    var mode: []const u8 = "verbatim";
+    if (args.len % 2 != 0) return it.wrongArgs(stream_usage);
+    var i: usize = 0;
+    while (i < args.len) : (i += 2) {
+        const opt = try it.str(args[i]);
+        const v = args[i + 1];
+        if (eql(opt, "-rate")) {
+            const r = try it.int(v);
+            if (r < 1000 or r > 384000) return fail(it, "ztcl::speech: -rate must be from 1000 to 384000", .{});
+            cfg.rate = @intCast(r);
+        } else if (eql(opt, "-language")) {
+            const l = try it.str(v);
+            language = if (eql(l, "auto")) null else l;
+        } else if (eql(opt, "-mode")) {
+            mode = try it.str(v);
+            if (!eql(mode, "verbatim") and !eql(mode, "clean")) return fail(it, "ztcl::speech: -mode must be verbatim or clean", .{});
+        } else if (eql(opt, "-threads")) {
+            const n = try it.int(v);
+            if (n < 1 or n > 64) return fail(it, "ztcl::speech: -threads must be from 1 to 64", .{});
+            cfg.opts.threads = @intCast(n);
+        } else if (eql(opt, "-step")) {
+            const n = try it.int(v);
+            if (n < 100 or n > 10_000) return fail(it, "ztcl::speech: -step must be from 100 to 10000", .{});
+            cfg.step_ms = @intCast(n);
+        } else if (eql(opt, "-silence")) {
+            const n = try it.int(v);
+            if (n < 100 or n > 10_000) return fail(it, "ztcl::speech: -silence must be from 100 to 10000", .{});
+            cfg.silence_ms = @intCast(n);
+        } else if (eql(opt, "-partial")) {
+            partial = try it.str(v);
+        } else if (eql(opt, "-final")) {
+            final = try it.str(v);
+        } else return fail(it, "bad option \"{s}\": must be -final, -language, -mode, -partial, -rate, -silence, -step, or -threads", .{opt});
+    }
+    if (language) |l| {
+        var known = false;
+        for (h.model.languages) |x| known = known or eql(x, l);
+        if (!known) return fail(it, "ztcl::speech: unknown language \"{s}\": must be auto or one of the list of \"MODEL info\"", .{l});
+    }
+    const sh = try gpa.create(StreamH);
+    errdefer gpa.destroy(sh);
+    sh.* = .{ .stream = null, .model = h, .it = it, .partial = try gpa.dupe(u8, partial), .final = try gpa.dupe(u8, final), .language = if (language) |l| try gpa.dupe(u8, l) else null, .mode = try gpa.dupe(u8, mode) };
+    cfg.opts.language = sh.language;
+    cfg.opts.mode = sh.mode;
+    sh.stream = stream_mod.Stream.open(std.heap.smp_allocator, h.model, cfg) catch {
+        freeStreamH(sh, gpa);
+        return error.OutOfMemory;
+    };
+    h.refs += 1;
+    device.addPoller(it, .{ .ctx = sh, .poll = pollStream, .close = closeStream }) catch |e| {
+        stopStream(sh, gpa);
+        freeStreamH(sh, gpa);
+        return e;
+    };
+    var n: usize = 1;
+    var name: []const u8 = undefined;
+    while (true) : (n += 1) {
+        name = try std.fmt.allocPrint(it.alloc(), "stream{d}", .{n});
+        if (it.findCommand(name) == null) break;
+    }
+    const full = try it.qualify(name);
+    const a = it.alloc();
+    const c = try a.create(interp.Command);
+    c.* = .{ .name = full, .impl = .{ .native = streamCmd }, .ctx = sh, .on_delete = streamGone };
+    try it.commands.put(a, full, c);
+    it.epoch += 1;
+    return .{ .str = name };
+}
+
+fn freeStreamH(sh: *StreamH, gpa: std.mem.Allocator) void {
+    gpa.free(sh.partial);
+    gpa.free(sh.final);
+    if (sh.language) |l| gpa.free(l);
+    gpa.free(sh.mode);
+    gpa.destroy(sh);
+}
+
+/// Stops the worker, and gives back the model.
+fn stopStream(sh: *StreamH, gpa: std.mem.Allocator) void {
+    const s = sh.stream orelse return;
+    s.close();
+    sh.stream = null;
+    release(sh.model, gpa);
+}
+
+/// The interpreter ends: `device.closeAll`. The command stays, with no
+/// stream.
+fn closeStream(it: *Interp, ctx: *anyopaque) void {
+    stopStream(@ptrCast(@alignCast(ctx)), it.heap.backing);
+}
+
+fn streamGone(it: *Interp, c: *interp.Command) void {
+    const sh: *StreamH = @ptrCast(@alignCast(c.ctx orelse return));
+    device.removePoller(it, sh);
+    stopStream(sh, it.heap.backing);
+    freeStreamH(sh, it.heap.backing);
+    c.ctx = null;
+}
+
+fn streamError(it: *Interp, e: anyerror) Error {
+    return switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.TooLong => fail(it, "ztcl::speech: the stream has more than 10 minutes of audio that waits", .{}),
+        else => fail(it, "ztcl::speech: the stream stopped: {s}", .{@errorName(e)}),
+    };
+}
+
+/// Charges the work of the worker, and runs the script of each result.
+/// `cur` is null for `flush`, which runs the scripts at once.
+fn deliver(cur: ?*Interp, it: *Interp, sh: *StreamH) Error!bool {
+    const s = sh.stream orelse return false;
+    try cmds.chargeWork(it, s.takeMadds() *| tv.work.madd);
+    var list: std.ArrayList(stream_mod.Result) = .empty;
+    const sa = std.heap.smp_allocator;
+    defer {
+        for (list.items) |r| sa.free(r.text);
+        list.deinit(sa);
+    }
+    s.take(&list) catch return error.OutOfMemory;
+    var ran = false;
+    for (list.items) |r| {
+        const script = if (r.kind == .final) sh.final else sh.partial;
+        if (script.len == 0) continue;
+        const d = [_]Value{
+            .{ .str = "text" },  .{ .str = try it.alloc().dupe(u8, r.text) },
+            .{ .str = "start" }, .{ .double = r.start },
+            .{ .str = "end" },   .{ .double = r.end },
+        };
+        var text: std.ArrayList(u8) = .empty;
+        try text.appendSlice(it.alloc(), script);
+        try text.append(it.alloc(), ' ');
+        try value.appendElement(it.alloc(), &text, try it.str(try value.newList(it.alloc(), &d)), false);
+        if (cur) |c| try @import("../event.zig").runEvent(c, it, text.items) else _ = try it.callWords(&.{ .{ .str = "uplevel" }, .{ .str = "#0" }, .{ .str = text.items } });
+        ran = true;
+        // A script can close the stream.
+        if (sh.stream == null) break;
+    }
+    return ran;
+}
+
+fn pollStream(cur: *Interp, it: *Interp, ctx: *anyopaque) Error!bool {
+    return deliver(cur, it, @ptrCast(@alignCast(ctx)));
+}
+
+fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    const self = it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name", .{});
+    const sh: *StreamH = @ptrCast(@alignCast(self.ctx orelse return it.fail("invalid command name", .{})));
+    if (argv.len < 2) return it.wrongArgs("STREAM feed|flush|info|close ?arg ...?");
+    const sub = try it.str(argv[1]);
+    if (eql(sub, "close")) {
+        if (argv.len != 2) return it.wrongArgs("STREAM close");
+        _ = try it.callWords(&.{ .{ .str = "rename" }, argv[0], .{ .str = "" } });
+        return Value.empty;
+    }
+    const s = sh.stream orelse return fail(it, "ztcl::speech: the stream is closed", .{});
+    if (eql(sub, "feed")) {
+        if (argv.len != 3) return it.wrongArgs("STREAM feed SAMPLES");
+        const x = try floatsOf(it, argv[2]);
+        defer it.heap.backing.free(x);
+        s.feed(x) catch |e| return streamError(it, e);
+        return Value.empty;
+    }
+    if (eql(sub, "flush")) {
+        if (argv.len != 2) return it.wrongArgs("STREAM flush");
+        s.flush() catch |e| return streamError(it, e);
+        _ = try deliver(null, it, sh);
+        return Value.empty;
+    }
+    if (eql(sub, "info")) {
+        if (argv.len != 2) return it.wrongArgs("STREAM info");
+        const f = s.info();
+        const items = [_]Value{
+            .{ .str = "seconds" }, .{ .double = f.seconds },
+            .{ .str = "passes" },  .{ .int = f.passes },
+            .{ .str = "pass" },    .{ .double = @as(f64, @floatFromInt(f.pass_ns)) / 1e6 },
+        };
+        return value.newList(it.alloc(), &items);
+    }
+    return fail(it, "bad option \"{s}\": must be close, feed, flush, or info", .{sub});
 }

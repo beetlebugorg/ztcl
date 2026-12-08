@@ -10,7 +10,7 @@ command ztcl::speech {
     description {
         Loads the weights of a speech-to-text model from its files and runs the model on the CPU with native code. The family of the model comes from the file `config.json`. The families are Cohere Transcribe 2 (`cohere_asr_v2`) and OpenAI Whisper (`whisper`).
 
-        A model is a command, such as `speech1`, with the methods `transcribe`, `info`, and `close`. `MODEL transcribe FILE` gives the text of a WAV file, and `MODEL transcribe -samples DATA` gives the text of mono samples in a tensor or a list.
+        A model is a command, such as `speech1`, with the methods `transcribe`, `stream`, `info`, and `close`. `MODEL transcribe FILE` gives the text of a WAV file, and `MODEL transcribe -samples DATA` gives the text of mono samples in a tensor or a list.
 
         Load the module with `package require ztcl::speech`. `load` and a FILE of `transcribe` need the capability `file`. `-samples` needs no capability. Each subcommand is also the command `ztcl::speech::NAME`.
     }
@@ -41,6 +41,11 @@ command ztcl::speech {
             - `MODEL transcribe -samples DATA ?OPTION VALUE ...?` gives the text of the mono samples DATA: a tensor of f32 or f64 of rank 1, or a list of numbers from -1 to 1.
             - `-rate HZ` is the rate of DATA (16000 by default). `-language LANG` is a language of `MODEL info`, or `auto` (the default) to detect it. `-mode verbatim` (the default) keeps the words as spoken, and `-mode clean` removes fillers (Cohere Transcribe 2 only). A Whisper model works on chunks of at most 30 seconds. `-threads N` sets the threads (the default is the thread count of `ztcl::tensor`). `-segments 1` gives a list of dicts with the keys `start`, `end`, and `text`, one for each chunk of at most 35 seconds. `-words 1` gives a list of dicts with the keys `word`, `start`, and `end` (Cohere Transcribe 2 with its alignment tokenizer; with `-segments 1`, each segment gets a key `words`).
             - `MODEL info` gives a dict with the keys `family`, `path`, `parameters`, `languages`, `rate`, `mapped`, and `words` (1 when the model can time words).
+            - `MODEL stream ?OPTION VALUE ...?` gives a stream command STREAM for live text of a microphone or other source of samples. The options are `-rate`, `-language`, `-mode`, and `-threads` as for `transcribe`, `-step MS` (600 by default) for the new audio between two passes, `-silence MS` (400 by default) for the silence that ends an utterance, and `-partial SCRIPT` and `-final SCRIPT` for the results. A worker thread decodes the audio.
+            - `STREAM feed DATA` adds mono samples at the rate of `-rate`, as a tensor or a list. It does not wait for the worker.
+            - The event loop runs `-partial` and `-final` with a dict appended: the keys `text`, `start`, and `end` (seconds of the stream). A partial text is the end of the utterance that can still change. A final text does not change: the words that two passes in a row agree on, and the rest of the utterance after an endpoint.
+            - `STREAM flush` ends the utterance at the end of the samples, waits for the worker, and runs the scripts of the results at once, with no event loop.
+            - `STREAM info` gives a dict with the keys `seconds` (of audio fed), `passes`, and `pass` (the time of the last pass in milliseconds). `STREAM close` stops the worker. Close the streams of a model before the end of the program; a model stays in memory until its last stream closes.
             - `MODEL close` frees the model. `rename MODEL {}` does the same.
         }
         returns {The name of the model command.}

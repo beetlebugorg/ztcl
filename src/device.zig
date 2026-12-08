@@ -340,7 +340,35 @@ pub const State = struct {
     /// Applies an event of the audio session to the engine, and gives the
     /// script to run with it: the `-command` of the engine.
     audio_event: ?*const fn (it: *Interp, audio: *anyopaque, ev: AudioEvent) Error![]const u8 = null,
+    /// The sources of a module with a thread of its own, such as a live
+    /// transcript of `ztcl::speech`: the event loop polls while one is
+    /// open, and calls `poll` of each one.
+    pollers: std.ArrayListUnmanaged(Poller) = .empty,
 };
+
+/// A source of events with a thread of its own. `poll` runs the scripts
+/// of its results and gives true when one ran. `close` stops it when the
+/// interpreter ends.
+pub const Poller = struct {
+    ctx: *anyopaque,
+    poll: *const fn (cur: *Interp, it: *Interp, ctx: *anyopaque) Error!bool,
+    close: *const fn (it: *Interp, ctx: *anyopaque) void,
+};
+
+/// Adds a poller to the event loop of `it`.
+pub fn addPoller(it: *Interp, p: Poller) Error!void {
+    const s = try state(it);
+    try s.pollers.append(it.alloc(), p);
+}
+
+/// Removes the poller with the context `ctx`, if it is there.
+pub fn removePoller(it: *Interp, ctx: *anyopaque) void {
+    const s = it.device orelse return;
+    for (s.pollers.items, 0..) |p, i| if (p.ctx == ctx) {
+        _ = s.pollers.orderedRemove(i);
+        return;
+    };
+}
 
 pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("ztcl::device", cmdDevice);
@@ -357,7 +385,7 @@ pub fn state(it: *Interp) Error!*State {
 /// True while a watch is active, so the event loop polls.
 pub fn active(it: *Interp) bool {
     const s = it.device orelse return false;
-    return s.scripts.count() > 0 or s.audio_live;
+    return s.scripts.count() > 0 or s.audio_live or s.pollers.items.len > 0;
 }
 
 /// True when readings wait for the event loop.
@@ -377,6 +405,13 @@ pub fn serve(cur: *Interp, it: *Interp) Error!bool {
     if (s.audio_live) if (s.audio_poll) |poll| if (s.audio) |a| {
         if (try poll(it, a)) ran = true;
     };
+    // A script can close a poller, so each one is looked up again.
+    var pi: usize = 0;
+    while (pi < s.pollers.items.len) {
+        const p = s.pollers.items[pi];
+        if (try p.poll(cur, it, p.ctx)) ran = true;
+        if (pi < s.pollers.items.len and s.pollers.items[pi].ctx == p.ctx) pi += 1;
+    }
     while (true) {
         const n = s.sink.take(&buf);
         if (n == 0) break;
@@ -495,6 +530,7 @@ pub fn closeAll(it: *Interp) void {
         while (keys.next()) |k| stop(h.ctx, k.*);
     };
     if (s.audio) |a| if (s.audio_close) |f| f(it, a);
+    while (s.pollers.pop()) |p| p.close(it, p.ctx);
     it.device = null;
 }
 
