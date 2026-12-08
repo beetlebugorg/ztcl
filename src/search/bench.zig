@@ -117,14 +117,15 @@ fn index(arena: std.mem.Allocator, args: []const [:0]const u8) !void {
 
     const tk = try arena.create(tokenize.Tokenizer);
     tk.* = .{};
-    var b = seg.Builder.init(s, 24, s.len / 32 + 16);
+    var b = seg.Builder.init(s, 8 << 20, s.len / 32 + 16);
     const t0 = buf.now();
-    const ndocs = tk.run(s, &b);
+    const ndocs = b.run(tk);
     const t_tok = buf.now() - t0;
     const out = seg.write(&b, ndocs, dict_target);
     var total = t_tok;
     std.debug.print("index\tbytes={d}\tdocs={d}\tterms={d}\tpairs={d}\n", .{ s.len, ndocs, out.nterms, out.npostings });
-    std.debug.print("phase\ttokenize+table\tms={d:.0}\tGB/s={d:.3}\n", .{ ms(t_tok), gbs(s.len, t_tok) });
+    std.debug.print("phase\ttokenize+route\tms={d:.0}\tGB/s={d:.3}\n", .{ ms(b.t_route), gbs(s.len, b.t_route) });
+    std.debug.print("phase\tcount (tables)\tms={d:.0}\n", .{ms(b.t_count)});
     for (out.phases[0..out.nphase]) |p| {
         total += p.ns;
         std.debug.print("phase\t{s}\tms={d:.0}\n", .{ p.name, ms(p.ns) });
