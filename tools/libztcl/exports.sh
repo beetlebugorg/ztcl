@@ -48,7 +48,7 @@ for level in 8.6 9.0 9.1; do
     echo "$level: $(wc -l <"$tmp/names-$level" | tr -d ' ') names"
 done
 f="$tmp/names-8.6"
-[ -s "$f" ] && expect 8.6 "$f" has Tcl_Eval Tcl_StaticPackage && expect 8.6 "$f" lacks Tcl_GetBoolFromObj mp_init TclBN_mp_init
+[ -s "$f" ] && expect 8.6 "$f" has Tcl_Eval Tcl_StaticPackage && expect 8.6 "$f" lacks Tcl_GetBoolFromObj mp_init TclBN_mp_to_ubin && expect 8.6 "$f" has TclBN_mp_init TclBN_mp_to_unsigned_bin_n TclBN_mp_unsigned_bin_size
 f="$tmp/names-9.0"
 [ -s "$f" ] && expect 9.0 "$f" has Tcl_EvalEx Tcl_GetBoolFromObj Tcl_GetString TclZipfs_Mount mp_init TclBN_mp_to_ubin && expect 9.0 "$f" lacks Tcl_Eval Tcl_StaticPackage Tcl_GetMonotonicTime
 f="$tmp/names-9.1"

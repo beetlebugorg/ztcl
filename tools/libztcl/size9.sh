@@ -1,12 +1,14 @@
 #!/bin/sh
 # SPDX-License-Identifier: BSD-2-Clause
-# Builds libztcl at the levels 9.0 and 9.1 and runs these tests on each:
+# Builds libztcl at the levels 8.6, 9.0, and 9.1. At 9.0 and 9.1 it runs:
 # tests/libztcl/size9.c, the Tcl_Size slots that _tkinter calls
 # (ztcl#1361), tests/libztcl/new9.c, the entry points that only Tcl 9
 # has (ztcl#1362), and tests/libztcl/tommath9.c, the bignum functions
 # (ztcl#1363), through libtommath.dll on Windows. With TCL9_SRC, the
 # folder of a Tcl 9.0 source release, it also builds a package with the
-# stub libraries of Tcl 9 (tests/libztcl/stubs9ext.c) and loads it.
+# stub libraries of Tcl 9 (tests/libztcl/stubs9ext.c) and loads it. At
+# 8.6 it runs tests/libztcl/tommath86.c, the bignum functions of a
+# _tkinter of 8.6 (ztcl#1968), with the headers of the kit.
 # Use: tools/libztcl/size9.sh [zig]
 # CC is the C compiler: cc by default, `zig cc` on Windows.
 # Exit status: 0 passed, 1 failed.
@@ -16,7 +18,7 @@ zig="${1:-zig}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 fail=0
-for level in 9.0 9.1; do
+for level in 8.6 9.0 9.1; do
     out="$tmp/$level"
     if ! (cd "$root" && "$zig" build libztcl -Dtcl-api="$level" -p "$out" >"$tmp/build.log" 2>&1); then
         echo "FAIL: $level does not build"
@@ -24,18 +26,26 @@ for level in 9.0 9.1; do
         fail=1
         continue
     fi
-    for t in size9 new9 tommath9; do
+    # At 8.6, the bignum functions that a _tkinter of 8.6 imports.
+    tests="size9 new9 tommath9"
+    [ "$level" = 8.6 ] && tests=tommath86
+    for t in $tests; do
+        # tommath86 uses the headers of Tcl 8.6.16 of the kit.
+        hdr=""
+        [ "$t" = tommath86 ] && hdr="-I$root/packaging/libztcl/include"
         case "$(uname)" in
         MINGW* | MSYS* | CYGWIN*)
+            # The DLL of 8.6 is tcl86t, the name of a Tcl with threads.
             dll="tcl$(echo "$level" | tr -d .)"
+            [ "$level" = 8.6 ] && dll=tcl86t
             # tommath9 gets its mp_ functions from libtommath.dll, as a
             # _tkinter with TCL_WITH_EXTERNAL_TOMMATH does.
             tm=""
             [ "$t" = tommath9 ] && tm="$out/lib/libtommath.lib"
-            ${CC:-$zig cc} -o "$out/bin/$t.exe" "$root/tests/libztcl/$t.c" $tm "$out/lib/$dll.lib" 2>"$tmp/cc.log" &&
+            ${CC:-$zig cc} -o "$out/bin/$t.exe" $hdr "$root/tests/libztcl/$t.c" $tm "$out/lib/$dll.lib" 2>"$tmp/cc.log" &&
                 got="$(cd "$out/bin" && ./$t.exe 2>&1)" ;;
         *)
-            ${CC:-cc} -o "$tmp/$t" "$root/tests/libztcl/$t.c" "$out/lib/libtcl$level".* -Wl,-rpath,"$out/lib" 2>"$tmp/cc.log" &&
+            ${CC:-cc} -o "$tmp/$t" $hdr "$root/tests/libztcl/$t.c" "$out/lib/libtcl$level".* -Wl,-rpath,"$out/lib" 2>"$tmp/cc.log" &&
                 got="$("$tmp/$t" 2>&1)" ;;
         esac
         status=$?
@@ -52,6 +62,7 @@ for level in 9.0 9.1; do
         got=
         : >"$tmp/cc.log"
     done
+    [ "$level" = 8.6 ] && continue
     # A package built with the stub libraries and the headers of Tcl 9
     # (tests/libztcl/stubs9ext.c), loaded by tests/libztcl/stubhost9.c.
     src="${TCL9_SRC:-}"
