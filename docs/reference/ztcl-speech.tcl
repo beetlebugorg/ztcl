@@ -8,7 +8,7 @@ command ztcl::speech {
     synopsis {ztcl::speech SUBCOMMAND ?ARG ...?}
     summary {Loads a speech model and gives the text of an audio file or of samples.}
     description {
-        Loads the weights of a speech-to-text model from its files and runs the model on the CPU with native code. The family of the model comes from the file `config.json`. The first family is Cohere Transcribe 2 (`cohere_asr_v2`).
+        Loads the weights of a speech-to-text model from its files and runs the model on the CPU with native code. The family of the model comes from the file `config.json`. The families are Cohere Transcribe 2 (`cohere_asr_v2`) and OpenAI Whisper (`whisper`).
 
         A model is a command, such as `speech1`, with the methods `transcribe`, `info`, and `close`. `MODEL transcribe FILE` gives the text of a WAV file, and `MODEL transcribe -samples DATA` gives the text of mono samples in a tensor or a list.
 
@@ -18,14 +18,14 @@ command ztcl::speech {
     cost {Each stage charges the compute limit by its count of multiply-adds, at the cost of a multiply-add of `ztcl::tensor matmul`.}
     page modules/speech/
     names {ztcl::speech::load ztcl::speech::families}
-    example {ztcl::speech families} cohere_asr_v2
+    example {ztcl::speech families} {cohere_asr_v2 whisper}
 
     subcommand families {
         synopsis {ztcl::speech families}
         summary {Gives the names of the model families that the build can run.}
         description {Gives the values of `model_type` of `config.json` that `load` accepts.}
         returns {A list of family names.}
-        example {ztcl::speech families} cohere_asr_v2
+        example {ztcl::speech families} {cohere_asr_v2 whisper}
         error {ztcl::speech families x} {wrong # args: should be "ztcl::speech families"} {TCL WRONGARGS}
     }
 
@@ -39,7 +39,7 @@ command ztcl::speech {
 
             - `MODEL transcribe FILE ?OPTION VALUE ...?` gives the text of the WAV file FILE (PCM of 8 to 32 bits or float, mono or stereo, any rate).
             - `MODEL transcribe -samples DATA ?OPTION VALUE ...?` gives the text of the mono samples DATA: a tensor of f32 or f64 of rank 1, or a list of numbers from -1 to 1.
-            - `-rate HZ` is the rate of DATA (16000 by default). `-language LANG` is a language of `MODEL info`, or `auto` (the default) to detect it. `-mode verbatim` (the default) keeps the words as spoken, and `-mode clean` removes fillers. `-threads N` sets the threads (the default is the thread count of `ztcl::tensor`). `-segments 1` gives a list of dicts with the keys `start`, `end`, and `text`, one for each chunk of at most 35 seconds.
+            - `-rate HZ` is the rate of DATA (16000 by default). `-language LANG` is a language of `MODEL info`, or `auto` (the default) to detect it. `-mode verbatim` (the default) keeps the words as spoken, and `-mode clean` removes fillers (Cohere Transcribe 2 only). A Whisper model works on chunks of at most 30 seconds. `-threads N` sets the threads (the default is the thread count of `ztcl::tensor`). `-segments 1` gives a list of dicts with the keys `start`, `end`, and `text`, one for each chunk of at most 35 seconds.
             - `MODEL info` gives a dict with the keys `family`, `path`, `parameters`, `languages`, `rate`, and `mapped`.
             - `MODEL close` frees the model. `rename MODEL {}` does the same.
         }

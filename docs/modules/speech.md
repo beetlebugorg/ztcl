@@ -19,6 +19,7 @@ The family of a model comes from `model_type` in its `config.json`. `ztcl::speec
 | Family | `model_type` | Models |
 |---|---|---|
 | Cohere Transcribe 2 | `cohere_asr_v2` | `CohereLabs/cohere-transcribe-2.0-nano` (450M parameters) and `CohereLabs/cohere-transcribe-2.0` (2B parameters) on Hugging Face, Apache 2.0 |
+| OpenAI Whisper | `whisper` | `openai/whisper-tiny` to `openai/whisper-large-v3` in the safetensors layout of `transformers` on Hugging Face |
 
 A model folder has `config.json`, `tokenizer.json`, and `model.safetensors`. ztcl does not download a model. Get the files from Hugging Face with a tool of your choice.
 
@@ -36,7 +37,7 @@ The [reference](../reference/ztcl-speech.tcl) has each option.
 ## How it runs
 
 1. The audio goes to 16 kHz mono. A WAV file uses the decoder and the resampler of `ztcl::audio`.
-2. Audio over 35 seconds goes into chunks. A cut goes at the quietest 0.1 second in the last 5 seconds of a chunk.
+2. Audio over 35 seconds (30 seconds for Whisper) goes into chunks. A cut goes at the quietest 0.1 second in the last 5 seconds of a chunk.
 3. Each chunk gets its log-mel features, one pass of the encoder, and a greedy decode of the tokens.
 4. The text of the chunks joins with a space.
 

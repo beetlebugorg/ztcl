@@ -54,7 +54,7 @@ ztcl::speech families
 | model_type | Family | State |
 |---|---|---|
 | `cohere_asr_v2` | Cohere Transcribe 2 | first |
-| `whisper` | OpenAI Whisper (encoder-decoder, 80 or 128 mel bins, GPT-2 BPE) | next |
+| `whisper` | OpenAI Whisper (encoder-decoder, 80 or 128 mel bins, GPT-2 BPE) | done (`whisper.zig`); `whisper-base` gives the sample |
 | Parakeet and Canary (`.nemo`) | FastConformer with CTC, RNN-T, or AED | later |
 
 The parts that the families share: the safetensors loader, the audio, the STFT and the mel bank, the matmul and attention kernels, RMSNorm and LayerNorm, RoPE, and the BPE decode.

@@ -18,21 +18,22 @@ const tok = @import("tokenizer.zig");
 const feat = @import("features.zig");
 const k = @import("kernels.zig");
 const cohere = @import("cohere.zig");
+const whisper = @import("whisper.zig");
 const sound = @import("../audio/sound.zig");
 
 pub const Error = error{ BadConfig, BadWeights, BadTokenizer, UnknownFamily, UnknownLanguage, TooShort, TooLong } || std.mem.Allocator.Error;
 
 pub const Family = enum {
     cohere_asr_v2,
+    whisper,
 
     pub fn of(model_type: []const u8) ?Family {
-        if (std.mem.eql(u8, model_type, "cohere_asr_v2")) return .cohere_asr_v2;
-        return null;
+        return std.meta.stringToEnum(Family, model_type);
     }
 };
 
 /// The names of the families, for `ztcl::speech families`.
-pub const families = [_][]const u8{"cohere_asr_v2"};
+pub const families = [_][]const u8{ "cohere_asr_v2", "whisper" };
 
 pub const rate = 16000;
 
@@ -54,13 +55,17 @@ pub const Segment = struct {
     text: []u8,
 };
 
+const Net = union(Family) {
+    cohere_asr_v2: struct { net: cohere.Model, mel: feat.Mel },
+    whisper: whisper.Model,
+};
+
 pub const Model = struct {
     gpa: std.mem.Allocator,
     family: Family,
     file: st.File,
     tokens: tok.Tokenizer,
-    mel: feat.Mel,
-    net: cohere.Model,
+    net: Net,
     params: u64,
     languages: []const []const u8,
 
@@ -77,51 +82,66 @@ pub const Model = struct {
         const mt = root.object.get("model_type") orelse return error.BadConfig;
         if (mt != .string) return error.BadConfig;
         const fam = Family.of(mt.string) orelse return error.UnknownFamily;
-        const cfg = try cohere.configOf(root);
 
         const m = try gpa.create(Model);
         errdefer gpa.destroy(m);
         m.gpa = gpa;
         m.family = fam;
+        // Check the config before the weights.
+        switch (fam) {
+            .cohere_asr_v2 => _ = try cohere.configOf(root),
+            .whisper => _ = try whisper.configOf(root),
+        }
         m.file = try st.parse(gpa, weights);
         errdefer m.file.deinit();
         m.tokens = try tok.parse(gpa, tokenizer);
         errdefer m.tokens.deinit();
-        m.mel = try feat.Mel.init(gpa, .{ .mels = @intCast(cfg.enc.mels) });
-        errdefer m.mel.deinit(gpa);
-        m.net = try cohere.load(gpa, cfg, &m.file);
+        switch (fam) {
+            .cohere_asr_v2 => {
+                const cfg = try cohere.configOf(root);
+                var mel = try feat.Mel.init(gpa, .{ .mels = @intCast(cfg.enc.mels) });
+                errdefer mel.deinit(gpa);
+                m.net = .{ .cohere_asr_v2 = .{ .net = try cohere.load(gpa, cfg, &m.file), .mel = mel } };
+                m.languages = &cohere_languages;
+            },
+            .whisper => {
+                const cfg = try whisper.configOf(root);
+                m.net = .{ .whisper = try whisper.load(gpa, cfg, &m.file) };
+                m.languages = try whisperLanguages(&m.tokens);
+            },
+        }
+        errdefer m.freeNet();
         m.params = 0;
         var ti = m.file.tensors.valueIterator();
         while (ti.next()) |t| m.params += t.count();
-        if (m.tokens.pieces.len > cfg.dec.vocab or m.tokens.id("\u{2581}") == null or m.tokens.id("<|startoftranscript|>") == null) {
-            m.net.deinit();
-            return error.BadTokenizer;
-        }
-        m.languages = &cohere_languages;
+        const vocab = switch (m.net) {
+            .cohere_asr_v2 => |*c| c.net.cfg.dec.vocab,
+            .whisper => |*w| w.cfg.vocab,
+        };
+        if (m.tokens.pieces.len > vocab or m.tokens.id("<|startoftranscript|>") == null) return error.BadTokenizer;
+        if (fam == .cohere_asr_v2 and m.tokens.id("\u{2581}") == null) return error.BadTokenizer;
         return m;
+    }
+
+    fn freeNet(m: *Model) void {
+        switch (m.net) {
+            .cohere_asr_v2 => |*c| {
+                c.net.deinit();
+                c.mel.deinit(m.gpa);
+            },
+            .whisper => |*w| {
+                if (m.languages.len > 0) m.gpa.free(m.languages);
+                w.deinit();
+            },
+        }
     }
 
     pub fn deinit(m: *Model) void {
         const gpa = m.gpa;
-        m.net.deinit();
-        m.mel.deinit(gpa);
+        m.freeNet();
         m.tokens.deinit();
         m.file.deinit();
         gpa.destroy(m);
-    }
-
-    fn prompt(m: *const Model, buf: []u32, o: Options) Error![]u32 {
-        var lang_buf: [32]u8 = undefined;
-        const lang = if (o.language) |l| blk: {
-            for (m.languages) |x| if (std.mem.eql(u8, x, l)) break :blk std.fmt.bufPrint(&lang_buf, "<|{s}|>", .{l}) catch unreachable;
-            return error.UnknownLanguage;
-        } else "<|unklang|>";
-        var mode_buf: [32]u8 = undefined;
-        if (!std.mem.eql(u8, o.mode, "verbatim") and !std.mem.eql(u8, o.mode, "clean")) return error.BadConfig;
-        const mode = std.fmt.bufPrint(&mode_buf, "<|{s}|>", .{o.mode}) catch unreachable;
-        const names = [_][]const u8{ "\u{2581}", "<|startofcontext|>", "<|startoftranscript|>", "<|pnc|>", mode, lang };
-        for (names, 0..) |n, i| buf[i] = m.tokens.id(n) orelse return error.BadTokenizer;
-        return buf[0..names.len];
     }
 
     fn charge(o: Options, madds: usize) !void {
@@ -130,42 +150,113 @@ pub const Model = struct {
 
     /// The text of one chunk of samples at 16 kHz.
     fn chunk(m: *const Model, gpa: std.mem.Allocator, x: []const f32, o: Options, out: *std.ArrayList(u8)) !void {
-        const ctx: k.Ctx = .{ .threads = o.threads };
-        const frames = m.mel.frames(x.len);
-        try charge(o, frames * 300 * 128);
-        const f = try m.mel.compute(gpa, x);
-        defer gpa.free(f);
-        try charge(o, m.net.encoderWork(frames));
-        var S: usize = 0;
-        const mem = try cohere.encode(&m.net, gpa, ctx, f, frames, &S);
-        defer gpa.free(mem);
-        var pbuf: [8]u32 = undefined;
-        const p = try m.prompt(&pbuf, o);
-        // A bound on the tokens: 12 for each second, and the positions of
-        // the model.
-        const secs = x.len / rate + 1;
-        const max = @min(m.net.cfg.dec.max_pos, p.len + 12 * secs + 16);
-        var dec = try cohere.Decoder.init(&m.net, gpa, ctx, mem, S, max);
-        defer dec.deinit();
         var got: std.ArrayList(u32) = .empty;
         defer got.deinit(gpa);
-        var next: ?u32 = null;
-        for (p, 0..) |t, i| {
-            try charge(o, m.net.stepWork(S, i));
-            next = dec.step(t, i + 1 == p.len);
-        }
-        while (next) |t| {
-            if (t == m.net.cfg.eos or dec.pos >= max) break;
-            try got.append(gpa, t);
-            try charge(o, m.net.stepWork(S, dec.pos));
-            next = dec.step(t, true);
+        switch (m.net) {
+            .cohere_asr_v2 => |*c| try m.cohereChunk(&c.net, &c.mel, gpa, x, o, &got),
+            .whisper => |*w| try m.whisperChunk(w, gpa, x, o, &got),
         }
         try m.tokens.decode(gpa, got.items, out);
     }
 
+    fn cohereChunk(m: *const Model, net: *const cohere.Model, mel: *const feat.Mel, gpa: std.mem.Allocator, x: []const f32, o: Options, got: *std.ArrayList(u32)) !void {
+        const ctx: k.Ctx = .{ .threads = o.threads };
+        if (x.len < 2 * mel.cfg.hop) return;
+        const frames = mel.frames(x.len);
+        try charge(o, frames * 300 * 128);
+        const f = try mel.compute(gpa, x);
+        defer gpa.free(f);
+        try charge(o, net.encoderWork(frames));
+        var S: usize = 0;
+        const mem = try cohere.encode(net, gpa, ctx, f, frames, &S);
+        defer gpa.free(mem);
+        var pbuf: [8]u32 = undefined;
+        const p = try m.coherePrompt(&pbuf, o);
+        // A bound on the tokens: 12 for each second, and the positions of
+        // the model.
+        const secs = x.len / rate + 1;
+        const max = @min(net.cfg.dec.max_pos, p.len + 12 * secs + 16);
+        var dec = try cohere.Decoder.init(net, gpa, ctx, mem, S, max);
+        defer dec.deinit();
+        var next: ?u32 = null;
+        for (p, 0..) |t, i| {
+            try charge(o, net.stepWork(S, i));
+            next = dec.step(t, i + 1 == p.len);
+        }
+        while (next) |t| {
+            if (t == net.cfg.eos or dec.pos >= max) break;
+            try got.append(gpa, t);
+            try charge(o, net.stepWork(S, dec.pos));
+            next = dec.step(t, true);
+        }
+    }
+
+    fn coherePrompt(m: *const Model, buf: []u32, o: Options) Error![]u32 {
+        var lang_buf: [32]u8 = undefined;
+        const lang = if (o.language) |l| try m.langToken(&lang_buf, l) else "<|unklang|>";
+        var mode_buf: [32]u8 = undefined;
+        if (!std.mem.eql(u8, o.mode, "verbatim") and !std.mem.eql(u8, o.mode, "clean")) return error.BadConfig;
+        const mode = std.fmt.bufPrint(&mode_buf, "<|{s}|>", .{o.mode}) catch unreachable;
+        const names = [_][]const u8{ "\u{2581}", "<|startofcontext|>", "<|startoftranscript|>", "<|pnc|>", mode, lang };
+        for (names, 0..) |n, i| buf[i] = m.tokens.id(n) orelse return error.BadTokenizer;
+        return buf[0..names.len];
+    }
+
+    fn langToken(m: *const Model, buf: []u8, l: []const u8) Error![]const u8 {
+        for (m.languages) |x| if (std.mem.eql(u8, x, l)) return std.fmt.bufPrint(buf, "<|{s}|>", .{l}) catch error.UnknownLanguage;
+        return error.UnknownLanguage;
+    }
+
+    fn whisperChunk(m: *const Model, net: *const whisper.Model, gpa: std.mem.Allocator, x: []const f32, o: Options, got: *std.ArrayList(u32)) !void {
+        const ctx: k.Ctx = .{ .threads = o.threads };
+        if (x.len < 1600) return;
+        try charge(o, net.encoderWork());
+        const f = try whisper.features(net, gpa, x);
+        defer gpa.free(f);
+        const mem = try whisper.encode(net, gpa, ctx, f);
+        defer gpa.free(mem);
+        const tk = &m.tokens;
+        const sot = tk.id("<|startoftranscript|>").?;
+        const eos = net.cfg.eos;
+        const first_lang = tk.id("<|en|>") orelse return error.BadTokenizer;
+        const transcribe_id = tk.id("<|transcribe|>") orelse return error.BadTokenizer;
+        const no_ts = tk.id("<|notimestamps|>") orelse return error.BadTokenizer;
+        const secs = x.len / rate + 1;
+        var dec = try whisper.Decoder.init(net, gpa, ctx, mem, 4 + 12 * secs + 16);
+        defer dec.deinit();
+        try charge(o, net.stepWork(0));
+        var lang: u32 = undefined;
+        if (o.language) |l| {
+            var buf: [32]u8 = undefined;
+            lang = tk.id(try m.langToken(&buf, l)) orelse return error.UnknownLanguage;
+            dec.step(sot, false);
+        } else {
+            // The language with the largest logit after the start token.
+            dec.step(sot, true);
+            lang = dec.best(first_lang, transcribe_id - 1, null);
+        }
+        for ([_]u32{ lang, transcribe_id, no_ts }, 0..) |t, i| {
+            try charge(o, net.stepWork(dec.pos));
+            dec.step(t, i == 2);
+        }
+        while (dec.pos < dec.max) {
+            const t = dec.best(0, eos, eos);
+            if (t == eos) break;
+            try got.append(gpa, t);
+            try charge(o, net.stepWork(dec.pos));
+            dec.step(t, true);
+        }
+    }
+
+    fn chunkSize(m: *const Model) usize {
+        return switch (m.net) {
+            .cohere_asr_v2 => 35 * rate,
+            .whisper => whisper.chunk_samples,
+        };
+    }
+
     /// The chunks of `x`, as [start, end) sample ranges.
-    pub fn chunks(gpa: std.mem.Allocator, x: []const f32) ![][2]usize {
-        const size = 35 * rate;
+    pub fn chunks(gpa: std.mem.Allocator, x: []const f32, size: usize) ![][2]usize {
         const ctx = 5 * rate;
         const win = rate / 10;
         var list: std.ArrayList([2]usize) = .empty;
@@ -201,7 +292,7 @@ pub const Model = struct {
     /// The segments of mono samples at 16 kHz: one for each chunk.
     pub fn transcribe(m: *const Model, gpa: std.mem.Allocator, x: []const f32, o: Options) ![]Segment {
         if (x.len > feat.max_samples) return error.TooLong;
-        const cs = try chunks(gpa, x);
+        const cs = try chunks(gpa, x, m.chunkSize());
         defer gpa.free(cs);
         var segs: std.ArrayList(Segment) = .empty;
         errdefer {
@@ -211,8 +302,7 @@ pub const Model = struct {
         for (cs) |c| {
             var text: std.ArrayList(u8) = .empty;
             errdefer text.deinit(gpa);
-            // A chunk under two frames has no features.
-            if (c[1] - c[0] >= 2 * m.mel.cfg.hop) try m.chunk(gpa, x[c[0]..c[1]], o, &text);
+            try m.chunk(gpa, x[c[0]..c[1]], o, &text);
             try segs.append(gpa, .{
                 .start = @as(f64, @floatFromInt(c[0])) / rate,
                 .end = @as(f64, @floatFromInt(c[1])) / rate,
@@ -273,6 +363,24 @@ pub fn join(gpa: std.mem.Allocator, segs: []const Segment) ![]u8 {
     return text.toOwnedSlice(gpa);
 }
 
+/// The language codes of the tokens `<|xx|>` from `<|en|>` to the token
+/// before `<|transcribe|>`, the order of Whisper.
+fn whisperLanguages(t: *const tok.Tokenizer) Error![]const []const u8 {
+    const lo = t.id("<|en|>") orelse return error.BadTokenizer;
+    const hi = t.id("<|transcribe|>") orelse return error.BadTokenizer;
+    if (hi <= lo + 1 or hi - lo > 1000) return error.BadTokenizer;
+    // `<|translate|>` is before `<|transcribe|>`.
+    var list: std.ArrayList([]const u8) = .empty;
+    errdefer list.deinit(t.arena.child_allocator);
+    for (lo..hi) |i| {
+        const p = t.pieces[i];
+        if (p.len < 5 or p.len > 12 or !std.mem.startsWith(u8, p, "<|") or !std.mem.endsWith(u8, p, "|>")) continue;
+        if (std.mem.eql(u8, p, "<|translate|>")) continue;
+        try list.append(t.arena.child_allocator, p[2 .. p.len - 2]);
+    }
+    return list.toOwnedSlice(t.arena.child_allocator);
+}
+
 const cohere_languages = [_][]const u8{ "ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh" };
 
 test "speech: chunks cover the samples with no gap" {
@@ -280,7 +388,7 @@ test "speech: chunks cover the samples with no gap" {
     const x = try gpa.alloc(f32, 100 * rate);
     defer gpa.free(x);
     for (x, 0..) |*s, i| s.* = if ((i / rate) % 7 == 6) 0 else 0.3;
-    const cs = try Model.chunks(gpa, x);
+    const cs = try Model.chunks(gpa, x, 35 * rate);
     defer gpa.free(cs);
     try std.testing.expect(cs.len >= 3);
     var at: usize = 0;

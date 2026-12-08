@@ -10,6 +10,11 @@
 //!
 //! The file is hostile input: each id has a bound, each piece a length
 //! bound, and an id with no piece decodes to nothing.
+//!
+//! A file with the decoder `ByteLevel` (the BPE of GPT-2, as in Whisper)
+//! decodes each character of a piece to one byte by the inverse of the
+//! table `bytes_to_unicode` of GPT-2: the printable bytes are their own
+//! character, and the other bytes are U+0100 and on, in byte order.
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 
@@ -23,6 +28,7 @@ pub const Tokenizer = struct {
     pieces: [][]const u8,
     special: []bool,
     ids: std.StringHashMapUnmanaged(u32) = .empty,
+    byte_level: bool = false,
 
     pub fn deinit(t: *Tokenizer) void {
         t.arena.deinit();
@@ -43,6 +49,12 @@ pub const Tokenizer = struct {
         for (tokens) |i| {
             if (i >= t.pieces.len or t.special[i]) continue;
             const p = t.pieces[i];
+            if (t.byte_level) {
+                const view = std.unicode.Utf8View.init(p) catch continue;
+                var cps = view.iterator();
+                while (cps.nextCodepoint()) |cp| if (gpt2Byte(cp)) |b| try out.append(gpa, b);
+                continue;
+            }
             if (byteOf(p)) |b| {
                 try out.append(gpa, b);
                 continue;
@@ -61,6 +73,22 @@ pub const Tokenizer = struct {
         if (out.items.len > start and out.items[start] == ' ') _ = out.orderedRemove(start);
     }
 };
+
+fn printable(b: u8) bool {
+    return (b >= 33 and b <= 126) or (b >= 161 and b <= 172) or b >= 174;
+}
+
+/// The byte of a character of a piece of the byte-level BPE.
+fn gpt2Byte(cp: u21) ?u8 {
+    if (cp < 256) return if (printable(@intCast(cp))) @intCast(cp) else null;
+    var n: u21 = 256;
+    for (0..256) |b| {
+        if (printable(@intCast(b))) continue;
+        if (n == cp) return @intCast(b);
+        n += 1;
+    }
+    return null;
+}
 
 /// The byte of a piece `<0xNN>`.
 fn byteOf(p: []const u8) ?u8 {
@@ -117,6 +145,11 @@ pub fn parse(gpa: std.mem.Allocator, text: []const u8) Error!Tokenizer {
         t.special[i] = if (sp) |s| (s == .bool and s.bool) else false;
         try t.ids.put(a, c.string, i);
     }
+    if (root.object.get("decoder")) |d| {
+        if (d == .object) if (d.object.get("type")) |ty| {
+            t.byte_level = ty == .string and std.mem.eql(u8, ty.string, "ByteLevel");
+        };
+    }
     t.arena = arena;
     return t;
 }
@@ -133,6 +166,18 @@ test "tokenizer: decode skips special tokens and joins bytes" {
     try t.decode(gpa, &.{ 1, 2, 3, 4, 5, 0, 99 }, &out);
     try std.testing.expectEqualStrings("Hello world\u{e9}", out.items);
     try std.testing.expectEqual(@as(?u32, 0), t.id("<|end|>"));
+}
+
+test "tokenizer: byte-level pieces decode to their bytes" {
+    const gpa = std.testing.allocator;
+    var t = try parse(gpa,
+        \\{"decoder":{"type":"ByteLevel"},"model":{"vocab":{"\u0120Hello":0,"\u00c3\u00a9":1,"\u010a":2}}}
+    );
+    defer t.deinit();
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(gpa);
+    try t.decode(gpa, &.{ 0, 1, 2 }, &out);
+    try std.testing.expectEqualStrings("Hello\u{e9}\n", out.items);
 }
 
 test "tokenizer: bad files give an error" {

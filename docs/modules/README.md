@@ -12,7 +12,7 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [`sqlite3`](sqlite.md) | Opens SQLite databases and runs SQL, with the Tcl binding of SQLite. | `sqlite` (a file also needs `file`) | each native target, in a build with `-Dmod-sqlite=true` |
 | [`ztcl::markdown`](markdown.md) | Reads Markdown (CommonMark 0.31.2 and GFM) and gives its HTML, its events with their ranges in the source, or its tree. | none | each target, and WebAssembly |
 | [`ztcl::tensor`](tensor.md) | Typed tensors of f32, f64, or i32 with broadcast arithmetic, matmul, reductions, and softmax, bit-exact in each build. | none (`read` needs `channels`) | each target, WebAssembly too |
-| [`ztcl::speech`](speech.md) | Loads a speech-to-text model (Cohere Transcribe 2) and gives the text of a WAV file or of samples, with native code on the CPU. | none (`load` and a file need `file`) | each native target |
+| [`ztcl::speech`](speech.md) | Loads a speech-to-text model (Cohere Transcribe 2 or Whisper) and gives the text of a WAV file or of samples, with native code on the CPU. | none (`load` and a file need `file`) | each native target |
 | [`ztcl::train`](train.md) | Trains a decoder-only transformer (GPT style) with a byte-level BPE tokenizer, AdamW, a warmup and a cosine schedule, checkpoints, distillation, and int8 export, on the CPU or the GPU. | none (the GPU needs `gpu`) | each target, WebAssembly too |
 | [`ztcl::pdf`](pdf.md) | Writes PDF files: pages, text in embedded TrueType fonts, images, links, and the outline. | none | each native target |
 | [`ztcl::typeset`](typeset.md) | Breaks paragraphs into lines with the algorithm of Knuth and Plass, hyphenates words, and lays out Markdown into PDF pages. | none | each native target |
