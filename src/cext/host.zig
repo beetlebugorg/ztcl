@@ -111,6 +111,11 @@ pub const Host = struct {
     cmd_delete: *const fn (handle: u32, name: [*]const u8, len: usize) callconv(.c) i32,
     /// Runs a script. Gives the code of Tcl, and the result in the reply.
     eval: *const fn (handle: u32, script: [*]const u8, len: usize, flags: c_int) callconv(.c) i32,
+    /// Runs `script`, the text of the words of one command, as `eval`
+    /// does, and each word of `words` (an `Arg` of kind 3) that is not
+    /// text keeps its value (ztcl#1974). Null when the path has none:
+    /// the text runs.
+    eval_words: ?*const fn (handle: u32, script: [*]const u8, len: usize, words: *const Arg, flags: c_int) callconv(.c) i32 = null,
     /// Reads a variable. Gives 0 with the value in the reply, or 1 with
     /// the error in the reply.
     var_get: *const fn (handle: u32, name: [*]const u8, len: usize, flags: c_int) callconv(.c) i32,
@@ -239,6 +244,13 @@ pub fn objOf(a: Arg) *Obj {
         },
         else => blk: {
             const p: [*]const u8 = @ptrFromInt(@as(usize, @intCast(a.bits)));
+            // An integer outside 64 bits is text in ztcl, and a bignum
+            // in C (ztcl#1974).
+            if (obj.isBignumText(p[0..a.len])) {
+                const o = obj.Tcl_NewObj();
+                obj.setBignumText(o, p[0..a.len]);
+                break :blk o;
+            }
             break :blk Tcl_NewStringObj(p, @intCast(a.len));
         },
     };
@@ -899,11 +911,43 @@ fn wordsText(out: *std.ArrayList(u8), objv: []const *Obj) void {
     }
 }
 
+/// True when a word of `objv` is an int, a double, or a list, whose
+/// value the text of the word loses.
+fn hasKinds(objv: []const *Obj) bool {
+    for (objv) |o| if (obj.isInt(o) or o.typePtr == &obj.double_type or o.typePtr == &obj.list_type) return true;
+    return false;
+}
+
+/// The words `objv` as an `Arg` of kind 3, with the elements of each
+/// list, in the area of `argOf`.
+fn wordsArg(objv: []const *Obj) Arg {
+    var n: usize = objv.len;
+    for (objv) |o| if (o.typePtr == &obj.list_type) {
+        n += elementCount(o);
+    };
+    list_area.clearRetainingCapacity();
+    list_area.ensureTotalCapacity(gpa, @max(n, 1)) catch panicText("out of memory");
+    list_area.items.len = objv.len;
+    const out = list_area.items[0..objv.len];
+    for (objv, out) |o, *a| a.* = if (o.typePtr == &obj.list_type) listOf(o) else leafOf(o);
+    return .{ .kind = 3, .len = @intCast(objv.len), .bits = @intFromPtr(out.ptr) };
+}
+
+/// Runs the words `objv` as one command. A word that is an int, a
+/// double, or a list reaches the command with that value, as in Tcl
+/// (ztcl#1974); `_tkinter` makes each call this way.
 pub fn Tcl_EvalObjv(ip: *Interp, objc: abi.Size, objv: [*]const *Obj, flags: c_int) callconv(.c) c_int {
+    const words = objv[0..@intCast(objc)];
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
-    wordsText(&out, objv[0..@intCast(objc)]);
-    return evalText(ip, out.items, flags);
+    wordsText(&out, words);
+    const run = host.eval_words orelse return evalText(ip, out.items, flags);
+    if (!hasKinds(words)) return evalText(ip, out.items, flags);
+    const a = wordsArg(words);
+    const code = run(ip.handle, out.items.ptr, out.items.len, &a, flags);
+    takeReply(ip);
+    if (code == 1) @import("errors.zig").takeError(ip);
+    return code;
 }
 
 pub fn Tcl_NREvalObjv(ip: *Interp, objc: abi.Size, objv: [*]const *Obj, flags: c_int) callconv(.c) c_int {

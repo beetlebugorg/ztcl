@@ -32,6 +32,7 @@ pub fn register(sh: *cext.Shadow) Error!u32 {
         .cmd_create = &cmdCreate,
         .cmd_delete = &cmdDelete,
         .eval = &eval,
+        .eval_words = &evalWords,
         .var_get = &varGet,
         .var_set = &varSet,
         .pkg_provide = &pkgProvide,
@@ -105,6 +106,10 @@ fn cmdDelete(handle: u32, name: [*]const u8, len: usize) callconv(.c) i32 {
 
 fn eval(handle: u32, script: [*]const u8, len: usize, flags: c_int) callconv(.c) i32 {
     return zside.eval(interpOf(handle), script[0..len], flags, &host.reply);
+}
+
+fn evalWords(handle: u32, script: [*]const u8, len: usize, words: *const Arg, flags: c_int) callconv(.c) i32 {
+    return zside.evalWords(interpOf(handle), script[0..len], words, flags, &host.reply);
 }
 
 fn varGet(handle: u32, name: [*]const u8, len: usize, _: c_int) callconv(.c) i32 {

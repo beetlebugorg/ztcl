@@ -55,6 +55,21 @@ static int sumCmd(ClientData cd, Tcl_Interp *ip, int objc, Tcl_Obj *const objv[]
     return TCL_OK;
 }
 
+/* As a callback of _tkinter that calls Tcl: a global Tcl_EvalObjv with
+ * a double word, inside a running script (ztcl#1974). */
+static int globalDouble;
+static int dblCmd(ClientData cd, Tcl_Interp *ip, int objc, Tcl_Obj *const objv[]) {
+    (void)cd;
+    (void)objc;
+    (void)objv;
+    Tcl_Obj *w[3] = {Tcl_NewStringObj("set", -1), Tcl_NewStringObj("y", -1), Tcl_NewDoubleObj(0.25)};
+    for (int i = 0; i < 3; i++) Tcl_IncrRefCount(w[i]);
+    int code = Tcl_EvalObjv(ip, 3, w, TCL_EVAL_DIRECT | TCL_EVAL_GLOBAL);
+    globalDouble = code == TCL_OK && Tcl_GetObjResult(ip)->typePtr == Tcl_GetObjType("double");
+    for (int i = 0; i < 3; i++) Tcl_DecrRefCount(w[i]);
+    return code;
+}
+
 static int Mypkg_Init(Tcl_Interp *ip) {
     return Tcl_EvalObjEx(ip, Tcl_NewStringObj("set ::mypkg 1", -1), TCL_EVAL_DIRECT);
 }
@@ -177,6 +192,13 @@ int main(int argc, char **argv) {
     int b2Ok = mp_init(&b2) == MP_OKAY && mp_read_radix(&b2, "-1180591620717411303424", 10) == MP_OKAY;
     Tcl_Obj *bo = b2Ok ? Tcl_NewBignumObj(&b2) : NULL;
     check("Tcl_NewBignumObj of mp_read_radix", bo && strcmp(Tcl_GetString(bo), "-1180591620717411303424") == 0);
+    /* _tkinter makes a Python int of an object whose type has the name
+     * "bignum": Tcl does not register that type (ztcl#1974). */
+    check("Tcl_NewBignumObj gives the type bignum",
+          bo && bo->typePtr && strcmp(bo->typePtr->name, "bignum") == 0 && Tcl_GetObjType("bignum") == NULL);
+    check("expr {2**70} gives the type bignum",
+          Tcl_EvalObjEx(in, Tcl_NewStringObj("expr {2**70}", -1), 0) == TCL_OK && Tcl_GetObjResult(in)->typePtr &&
+              strcmp(Tcl_GetObjResult(in)->typePtr->name, "bignum") == 0);
 
     /* A double, and the other numbers. */
     double d = 0;
@@ -226,6 +248,17 @@ int main(int argc, char **argv) {
     check("Tcl_EvalObjv with an error and Tcl_AddErrorInfo",
           code == TCL_ERROR && info && strstr(Tcl_GetString(info), "(in sum)") != NULL);
     for (int i = 0; i < 3; i++) Tcl_DecrRefCount(cv[i]);
+    /* As _tkinter's call: a double word stays a double (ztcl#1974). */
+    Tcl_Obj *sv[3] = {Tcl_NewStringObj("set", -1), Tcl_NewStringObj("y", -1), Tcl_NewDoubleObj(2.5)};
+    for (int i = 0; i < 3; i++) Tcl_IncrRefCount(sv[i]);
+    check("Tcl_EvalObjv of set with a double word gives a double",
+          Tcl_EvalObjv(in, 3, sv, 0) == TCL_OK && Tcl_GetObjResult(in)->typePtr == Tcl_GetObjType("double") &&
+              Tcl_GetDoubleFromObj(in, Tcl_GetObjResult(in), &d) == TCL_OK && d == 2.5);
+    for (int i = 0; i < 3; i++) Tcl_DecrRefCount(sv[i]);
+    Tcl_CreateObjCommand(in, "dbl", dblCmd, NULL, NULL);
+    check("a global Tcl_EvalObjv in a proc keeps a double word",
+          Tcl_Eval(in, "proc p {} {dbl; info exists y}; p") == TCL_OK && strcmp(Tcl_GetStringResult(in), "0") == 0 &&
+              globalDouble && strcmp(Tcl_GetVar2(in, "y", NULL, TCL_GLOBAL_ONLY), "0.25") == 0);
     check("Tcl_DeleteCommand", Tcl_DeleteCommand(in, "sum") == 0 && Tcl_Eval(in, "sum") == TCL_ERROR);
     check("Tcl_RecordAndEval", Tcl_RecordAndEval(in, "set r 5", 0) == TCL_OK &&
                                    strcmp(Tcl_GetVar2(in, "r", NULL, 0), "5") == 0);
