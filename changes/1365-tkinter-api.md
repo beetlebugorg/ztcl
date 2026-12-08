@@ -1,0 +1,1 @@
+- **A test of the C API that Python's `_tkinter` imports** (#1365): `tools/libztcl/api.sh LEVEL [TCLSRC]` builds `tests/libztcl/tkapi.c` against the headers of the Tcl release of the level, checks its imports against the table of the level, and runs it on libztcl and, at 8.6, on the libtcl of the host. CI runs it at 8.6, 9.0, and 9.1 on Linux.
