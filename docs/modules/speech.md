@@ -30,6 +30,7 @@ A model folder has `config.json`, `tokenizer.json`, and `model.safetensors`. ztc
 - `MODEL transcribe -samples DATA ?-rate HZ? ...` gives the text of mono samples: a tensor of `ztcl::tensor` (f32 or f64, rank 1) or a list of numbers.
 - The options: `-language LANG` (or `auto`, the default), `-mode verbatim|clean`, `-threads N`, `-segments 1` for a list of dicts `{start S end S text T}`, and `-words 1` for the timed words.
 - `MODEL info` gives the family, the path, the count of parameters, the languages, the sample rate, whether the weights are a map of the file, and whether the model can time words.
+- `MODEL stream ?OPTION VALUE ...?` gives a stream command for live text. The section [Live text](#live-text) has its methods.
 - `MODEL close` frees the model.
 
 The [reference](../reference/ztcl-speech.tcl) has each option.
@@ -54,6 +55,39 @@ A Cohere Transcribe 2 model has a CTC head on block 8 of its encoder (`aux_ctc.h
 4. The text of the chunks joins with a space.
 
 The matmul reads the BF16 weights from the map of the file and widens them to f32 in vector registers. It splits each matmul over the threads of `ztcl::tensor`. The count of threads does not change the result.
+
+## Live text
+
+`MODEL stream` gives the text of a stream of samples while it comes in, such as the audio of a microphone. A worker thread decodes the audio, so `feed` does not wait, and the event loop runs the scripts of the results.
+
+```tcl
+set s [$m stream -rate 48000 -language en \
+    -partial {apply {d {puts -nonewline "\r[dict get $d text]"}}} \
+    -final {apply {d {puts "\r[dict get $d text]"}}}]
+# Each block of samples, for example each 20 ms of a microphone:
+$s feed $block
+# At the end:
+$s flush
+$s close
+```
+
+- `-rate HZ` is the rate of the samples of `feed` (16000 by default). A resampler in the stream takes them to 16 kHz.
+- `-language`, `-mode`, and `-threads` are the same as for `transcribe`.
+- `-step MS` (600 by default) is the new audio between two passes. `-silence MS` (400 by default) is the silence that ends an utterance.
+- `-partial SCRIPT` and `-final SCRIPT` run with a dict appended: `text`, and `start` and `end` in seconds of the stream. A partial text can still change. A final text does not change.
+- `STREAM feed DATA` adds samples: a tensor of f32 or f64 of rank 1, or a list of numbers.
+- `STREAM flush` ends the utterance at the end of the samples, waits for its text, and runs the scripts at once. It needs no event loop.
+- `STREAM info` gives `seconds`, `passes`, and `pass` (the time of the last pass in milliseconds).
+- `STREAM close` stops the worker.
+
+How the stream works:
+
+1. A voice detector looks at each 20 ms of audio: its energy against a floor of the noise, and its count of sign changes for the sounds of "s" and "f". Two frames with voice start an utterance. The utterance keeps the 300 ms before it.
+2. After each step of new audio, the worker decodes all of the utterance again. It skips a pass when the last pass, scaled to the new length, takes more than 2 steps. So a slow machine gets fewer partial texts and no queue.
+3. Local agreement: the words that two passes in a row agree on, from the start, go out as final text. The other words go out as partial text.
+4. An endpoint comes after the silence of `-silence`, or when an utterance is 25 seconds long. The worker decodes the utterance one more time, and the words after the final words go out as final text. The `end` of that text is the end of the last frame with voice.
+
+The event loop wakes at most once each 20 ms while a stream is open. The latency from the end of the speech to its final text is the silence of `-silence` and one pass over the utterance. `tests/speech/stream.tcl` measures it with the sample of a model folder, fed at the speed of the audio. A pass of Whisper always reads 30 seconds of audio, so a Cohere Transcribe 2 model is the better choice for live text.
 
 ## The API in each language
 
@@ -126,11 +160,14 @@ let text = m.transcribe_wav(&std::fs::read("talk.wav")?, &o)?;
 let words = m.words(&samples, 16000, &o)?;
 ```
 
+Live text has the same shape in each language: open a stream on a model, feed samples, take the next text with a wait, flush, and close. C has `ztcl_speech_stream_open`, `_feed`, `_flush`, `_next`, and `_close`. Go has `Model.Stream` with `Feed`, `Flush`, `Next`, and `Close`. Rust has `Model::stream`, whose `Stream` borrows the model, with `feed`, `flush`, and `next`. Close each stream of a model before the model.
+
 The C ABI has no folder jail: the caller picks the paths. `ztcl_speech_load` takes the bytes of the three files for a caller that reads the files itself, and `ztcl_speech_set_aligner` adds the alignment tokenizer.
 
 ## Limits and capabilities
 
-- `load` and `transcribe FILE` need the capability `file`, and each path stays inside the root folder. `transcribe -samples` needs no capability.
+- `load` and `transcribe FILE` need the capability `file`, and each path stays inside the root folder. `transcribe -samples` and `stream` need no capability. The scripts of a stream run from the event loop, or at `flush` with no event loop.
+- The worker of a stream has its buffers outside the memory limit: at most 10 minutes of audio that waits, and one utterance of at most 25 seconds. The stream charges the compute limit of the work of the worker when the event loop or `flush` runs its scripts.
 - The buffers of the model and of each run count against the memory limit. The map of the weights is a read-only map of the file and does not count.
 - Each stage charges the compute limit before it runs, by its count of multiply-adds.
 - The weights file, the config, the tokenizer, and the audio are checked as hostile input: each header, offset, and shape has a bound before a read.

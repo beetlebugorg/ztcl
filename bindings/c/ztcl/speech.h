@@ -81,6 +81,33 @@ int ztcl_speech_set_aligner(ztcl_speech *m, const void *text, size_t len);
 void ztcl_speech_free_text(char *text, size_t len);
 void ztcl_speech_free_segments(ztcl_speech_segment *segs, size_t count);
 
+/* Live text: a stream of samples, as from a microphone. A worker thread
+ * decodes the audio; feed does not wait for it. A partial text can
+ * change; a final text does not. Close each stream of a model before
+ * ztcl_speech_close of the model. */
+typedef struct ztcl_speech_stream ztcl_speech_stream;
+typedef struct {
+    uint32_t rate;       /* of the samples of feed; 0 means 16000 */
+    uint32_t step_ms;    /* between two passes; 0 means 600 */
+    uint32_t silence_ms; /* that ends an utterance; 0 means 400 */
+} ztcl_speech_stream_config;
+typedef struct {
+    int final;           /* 1 for a final text, 0 for a partial text */
+    double start, end;   /* seconds of the stream */
+    char *text;          /* free with ztcl_speech_free_text */
+    size_t len;
+} ztcl_speech_stream_result;
+int ztcl_speech_stream_open(ztcl_speech *m, const ztcl_speech_stream_config *cfg,
+                            const ztcl_speech_options *opts,
+                            ztcl_speech_stream **out);
+int ztcl_speech_stream_feed(ztcl_speech_stream *s, const float *samples, size_t n);
+/* Ends the utterance at the end of the samples, and waits for its text. */
+int ztcl_speech_stream_flush(ztcl_speech_stream *s);
+/* *got is 1 with a result, else 0 after a wait of at most timeout_ms. */
+int ztcl_speech_stream_next(ztcl_speech_stream *s, uint32_t timeout_ms,
+                            ztcl_speech_stream_result *out, int *got);
+void ztcl_speech_stream_close(ztcl_speech_stream *s);
+
 const char *ztcl_speech_family(ztcl_speech *m);
 uint64_t ztcl_speech_parameters(ztcl_speech *m);
 const char *ztcl_speech_status_text(int status);

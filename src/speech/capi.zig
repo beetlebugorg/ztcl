@@ -16,6 +16,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const speech = @import("speech.zig");
 const fold = @import("fold.zig");
+const stream = @import("stream.zig");
 
 const gpa = std.heap.smp_allocator;
 const can_map = builtin.os.tag == .linux or builtin.os.tag == .macos;
@@ -284,6 +285,118 @@ export fn ztcl_speech_free_segments(segs: ?[*]Segment, count: usize) void {
     const s = segs orelse return;
     for (s[0..count]) |x| gpa.free(x.text[0..x.len]);
     gpa.free(s[0..count]);
+}
+
+// ---- Live text (stream.zig) ----
+
+pub const StreamConfig = extern struct {
+    /// The rate of the samples of feed; 0 means 16000.
+    rate: u32 = 0,
+    /// The time between two passes, and the silence of an endpoint, in
+    /// milliseconds; 0 means the default (600 and 400).
+    step_ms: u32 = 0,
+    silence_ms: u32 = 0,
+};
+
+pub const StreamResult = extern struct {
+    /// 1 for a final text, 0 for a partial text.
+    final: c_int,
+    start: f64,
+    end: f64,
+    text: [*]u8,
+    len: usize,
+};
+
+/// A stream, its results that wait for `next`, and the copies of the
+/// texts of the options, which the worker reads.
+const Stream = struct {
+    s: *stream.Stream,
+    queue: std.ArrayList(stream.Result) = .empty,
+    head: usize = 0,
+    language: ?[]u8 = null,
+    mode: ?[]u8 = null,
+};
+
+export fn ztcl_speech_stream_open(h: ?*Model, c: ?*const StreamConfig, o: ?*const Options, out: ?*?*Stream) c_int {
+    const m = h orelse return @intFromEnum(Status.bad_argument);
+    const res = out orelse return @intFromEnum(Status.bad_argument);
+    const x = gpa.create(Stream) catch return @intFromEnum(Status.out_of_memory);
+    x.* = .{ .s = undefined };
+    var cfg: stream.Config = .{ .opts = .{ .threads = 1 } };
+    if (o) |op| {
+        cfg.opts.threads = @max(1, op.threads);
+        if (op.language) |l| x.language = gpa.dupe(u8, std.mem.span(l)) catch null;
+        if (op.mode) |md| x.mode = gpa.dupe(u8, std.mem.span(md)) catch null;
+    }
+    cfg.opts.language = x.language;
+    if (x.mode) |md| cfg.opts.mode = md;
+    if (c) |cc| {
+        if (cc.rate != 0) cfg.rate = cc.rate;
+        if (cc.step_ms != 0) cfg.step_ms = cc.step_ms;
+        if (cc.silence_ms != 0) cfg.silence_ms = cc.silence_ms;
+    }
+    if (cfg.rate < 1000 or cfg.rate > 384000) {
+        freeStream(x);
+        return @intFromEnum(Status.bad_argument);
+    }
+    x.s = stream.Stream.open(gpa, m.m, cfg) catch {
+        freeStream(x);
+        return @intFromEnum(Status.out_of_memory);
+    };
+    res.* = x;
+    return 0;
+}
+
+fn freeStream(x: *Stream) void {
+    for (x.queue.items[x.head..]) |r| gpa.free(r.text);
+    x.queue.deinit(gpa);
+    if (x.language) |l| gpa.free(l);
+    if (x.mode) |md| gpa.free(md);
+    gpa.destroy(x);
+}
+
+/// Adds mono samples. It does not wait for the worker.
+export fn ztcl_speech_stream_feed(h: ?*Stream, samples: ?[*]const f32, n: usize) c_int {
+    const x = h orelse return @intFromEnum(Status.bad_argument);
+    const p = samples orelse return if (n == 0) 0 else @intFromEnum(Status.bad_argument);
+    x.s.feed(p[0..n]) catch |e| return statusOf(e);
+    return 0;
+}
+
+/// Ends the utterance at the end of the samples, and waits for its text.
+export fn ztcl_speech_stream_flush(h: ?*Stream) c_int {
+    const x = h orelse return @intFromEnum(Status.bad_argument);
+    x.s.flush() catch |e| return statusOf(e);
+    return 0;
+}
+
+/// The next result, after a wait of at most `timeout_ms`. `*got` is 1
+/// with a result, else 0. Free the text with ztcl_speech_free_text.
+export fn ztcl_speech_stream_next(h: ?*Stream, timeout_ms: u32, out: ?*StreamResult, got: ?*c_int) c_int {
+    const x = h orelse return @intFromEnum(Status.bad_argument);
+    const r = out orelse return @intFromEnum(Status.bad_argument);
+    const g = got orelse return @intFromEnum(Status.bad_argument);
+    g.* = 0;
+    if (x.head == x.queue.items.len) {
+        x.queue.clearRetainingCapacity();
+        x.head = 0;
+        if (!x.s.ready() and timeout_ms > 0) x.s.wait(@as(u64, timeout_ms) * std.time.ns_per_ms);
+        x.s.take(&x.queue) catch return @intFromEnum(Status.out_of_memory);
+        if (x.queue.items.len == 0) return 0;
+    }
+    const item = x.queue.items[x.head];
+    x.head += 1;
+    r.* = .{ .final = @intFromBool(item.kind == .final), .start = item.start, .end = item.end, .text = item.text.ptr, .len = item.text.len };
+    g.* = 1;
+    return 0;
+}
+
+/// Stops the worker and frees the stream. Close each stream of a model
+/// before ztcl_speech_close of the model.
+export fn ztcl_speech_stream_close(h: ?*Stream) void {
+    const x = h orelse return;
+    x.s.close();
+    freeStream(x);
 }
 
 /// The family of the model, as a static string.

@@ -28,6 +28,7 @@ test {
     _ = @import("speech/features.zig");
     _ = @import("speech/kernels.zig");
     _ = @import("speech/speech.zig");
+    _ = @import("speech/stream.zig");
     _ = @import("speech/whisper.zig");
     _ = @import("speech/model_tests.zig");
     _ = @import("speech/cmd_tests.zig");
