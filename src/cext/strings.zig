@@ -180,6 +180,29 @@ pub fn Tcl_UniCharToUtfDString(u: [*]const UniChar, length: abi.Size, ds: *DStri
     return @ptrCast(ds.string);
 }
 
+/// `Tcl_Char16ToUtfDString` of Tcl 9 (ztcl#1362): UTF-16, with its
+/// surrogate pairs, to UTF-8. A length of -1 is up to a zero unit.
+pub fn Tcl_Char16ToUtfDString(u: ?[*]const u16, length: abi.Size, ds: *DString) callconv(.c) ?[*:0]u8 {
+    const p = u orelse return null;
+    var n: usize = 0;
+    if (length >= 0) n = @intCast(length) else while (p[n] != 0) n += 1;
+    const old: usize = @intCast(ds.length);
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(gpa);
+    var i: usize = 0;
+    while (i < n) : (i += 1) {
+        var cp: u21 = p[i];
+        if (cp >= 0xD800 and cp < 0xDC00 and i + 1 < n and p[i + 1] >= 0xDC00 and p[i + 1] < 0xE000) {
+            cp = 0x10000 + ((cp - 0xD800) << 10) + (p[i + 1] - 0xDC00);
+            i += 1;
+        }
+        var b: [4]u8 = undefined;
+        out.appendSlice(gpa, b[0..encode(cp, &b)]) catch panicText("out of memory");
+    }
+    obj.dsAppend(ds, out.items);
+    return @ptrCast(ds.string + old);
+}
+
 pub fn Tcl_UtfToUniCharDString(src: [*]const u8, length: abi.Size, ds: *DString) callconv(.c) [*:0]UniChar {
     var u: std.ArrayList(UniChar) = .empty;
     defer u.deinit(gpa);

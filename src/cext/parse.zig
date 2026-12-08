@@ -71,12 +71,13 @@ pub const NUM_STATIC_TOKENS = 20;
 pub const Token = extern struct {
     type: c_int,
     start: [*]const u8,
-    size: c_int,
-    numComponents: c_int,
+    size: abi.Size,
+    numComponents: abi.Size,
 };
 
-/// `Tcl_Parse`.
-pub const Parse = extern struct {
+/// `Tcl_Parse`. At 9 the counts are `Tcl_Size`, and `incomplete` comes
+/// after `errorType` (ztcl#1362).
+pub const Parse = if (abi.version == .@"8.6") extern struct {
     commentStart: ?[*]const u8,
     commentSize: c_int,
     commandStart: ?[*]const u8,
@@ -91,6 +92,22 @@ pub const Parse = extern struct {
     interp: ?*Interp,
     term: [*]const u8,
     incomplete: c_int,
+    staticTokens: [NUM_STATIC_TOKENS]Token,
+} else extern struct {
+    commentStart: ?[*]const u8,
+    commentSize: abi.Size,
+    commandStart: ?[*]const u8,
+    commandSize: abi.Size,
+    numWords: abi.Size,
+    tokenPtr: [*]Token,
+    numTokens: abi.Size,
+    tokensAvailable: abi.Size,
+    errorType: c_int,
+    incomplete: c_int,
+    string: [*]const u8,
+    end: [*]const u8,
+    interp: ?*Interp,
+    term: [*]const u8,
     staticTokens: [NUM_STATIC_TOKENS]Token,
 };
 
@@ -504,7 +521,7 @@ fn parseTokens(src0: [*]const u8, n0: usize, mask: u8, flags: c_int, p: *Parse) 
     return OK;
 }
 
-fn textOne(p: *Parse, ti: c_int) void {
+fn textOne(p: *Parse, ti: abi.Size) void {
     tok(p, ti).type = TOKEN_TEXT;
     tok(p, ti).size = 1;
     p.numTokens += 1;
@@ -697,10 +714,10 @@ fn parseError(p: *Parse) c_int {
 
 /// The word of `{*}` at token `wi`. A word of literal text becomes one
 /// simple word for each element of its list.
-fn expandWord(p: *Parse, wi: c_int) void {
+fn expandWord(p: *Parse, wi: abi.Size) void {
     const w = tok(p, wi);
     const nc = w.numComponents;
-    var i: c_int = 1;
+    var i: abi.Size = 1;
     while (i <= nc) : (i += 1) {
         if (tok(p, wi + i).type != TOKEN_TEXT) {
             tok(p, wi).type = TOKEN_EXPAND_WORD;
@@ -710,7 +727,7 @@ fn expandWord(p: *Parse, wi: c_int) void {
     const last = tok(p, wi + nc);
     const list_start = tok(p, wi + 1).start;
     const list = list_start[0..diff(last.start + @as(usize, @intCast(last.size)), list_start)];
-    var count: c_int = 0;
+    var count: abi.Size = 0;
     var at: usize = 0;
     var elem: usize = 0;
     var next: usize = 0;
@@ -826,7 +843,7 @@ pub fn Tcl_ParseVarName(ip: ?*Interp, start0: ?[*]const u8, len: abi.Size, p: *P
     return OK;
 }
 
-fn dollar(p: *Parse, vi: c_int) c_int {
+fn dollar(p: *Parse, vi: abi.Size) c_int {
     const v = tok(p, vi);
     v.type = TOKEN_TEXT;
     v.size = 1;
@@ -1759,7 +1776,7 @@ fn convertTree(start0: [*]const u8, n0: usize, nodes: []OpNode, in: [*]Token, p:
     var start = start0;
     var n = n0;
     var t = in;
-    var sub: c_int = 0;
+    var sub: abi.Size = 0;
     var node: *OpNode = &nodes[0];
     var next = node.right;
     var lexeme: u8 = 0;
@@ -2081,4 +2098,20 @@ fn usage(ip: *Interp, table: [*]const ArgvInfo) void {
         }
     }
     obj.setResultText(ip, b.items);
+}
+
+comptime {
+    // The sizes of tcl.h of 8.6.16, 9.0.5, and 9.1.0 on a 64-bit target
+    // (ztcl#1362).
+    if (@sizeOf(usize) == 8) {
+        const nine = abi.version != .@"8.6";
+        std.debug.assert(@sizeOf(Token) == if (nine) 32 else 24);
+        std.debug.assert(@sizeOf(Parse) == if (nine) 744 else 576);
+        std.debug.assert(@offsetOf(Parse, "string") == if (nine) 72 else 56);
+        std.debug.assert(@sizeOf(@import("hash.zig").Table) == if (nine) 104 else 88);
+        std.debug.assert(@sizeOf(@import("hash.zig").Search) == 24);
+        std.debug.assert(@sizeOf(@import("obj.zig").DString) == if (nine) 224 else 216);
+        std.debug.assert(@sizeOf(@import("cmds.zig").CmdInfo) == if (nine) 80 else 64);
+        std.debug.assert(@sizeOf(@import("regexp.zig").Indices) == if (nine) 16 else 2 * @sizeOf(c_long));
+    }
 }

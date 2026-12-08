@@ -21,6 +21,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const builtin = @import("builtin");
 const abi = @import("abi.zig");
 
 /// A `va_list` argument of a slot, as C passes it. Where `va_list` is a
@@ -604,6 +605,87 @@ pub fn Tcl_GetBooleanFromObj(interp: ?*Interp, o: *Obj, out: *c_int) callconv(.c
     return expected(interp, "boolean value", o);
 }
 
+/// `TCL_NULL_OK` of tcl.h of Tcl 9: a null object or an empty string is
+/// a valid value of `Tcl_GetBoolFromObj`, and gives -1.
+const NULL_OK: c_int = 32;
+
+/// Writes `v` in the variable of `Tcl_GetBoolFromObj`, whose size the
+/// macros of Tcl 9 put in bits 1 and 2 of `flags`: 0 is a `char`.
+fn storeBool(flags: c_int, out: [*]u8, v: i8) void {
+    switch (flags & (NULL_OK - 2)) {
+        0 => out[0] = @bitCast(v),
+        2 => std.mem.writeInt(i16, out[0..2], v, builtin.cpu.arch.endian()),
+        4 => std.mem.writeInt(i32, out[0..4], v, builtin.cpu.arch.endian()),
+        else => panicText("Wrong bool var for Tcl_GetBoolFromObj"),
+    }
+}
+
+/// `Tcl_GetBoolFromObj` of Tcl 9 (ztcl#1362).
+pub fn Tcl_GetBoolFromObj(interp: ?*Interp, o: ?*Obj, flags: c_int, out: ?[*]u8) callconv(.c) c_int {
+    const null_ok = flags & NULL_OK != 0;
+    const what = if (null_ok) "boolean value or \"\"" else "boolean value";
+    var b: c_int = undefined;
+    if (o) |v| {
+        if (null_ok and text(v).len == 0) {
+            if (out) |p| storeBool(flags, p, -1);
+            return OK;
+        }
+        if (Tcl_GetBooleanFromObj(null, v, &b) != OK) return expected(interp, what, v);
+    } else {
+        if (null_ok) {
+            if (out) |p| storeBool(flags, p, -1);
+            return OK;
+        }
+        const e = newObj();
+        incr(e);
+        defer decr(e);
+        return expected(interp, what, e);
+    }
+    if (out) |p| storeBool(flags, p, @intCast(b));
+    return OK;
+}
+
+/// `Tcl_GetBool` of Tcl 9 (ztcl#1362).
+pub fn Tcl_GetBool(interp: ?*Interp, src: ?[*:0]const u8, flags: c_int, out: ?[*]u8) callconv(.c) c_int {
+    const s = src orelse return Tcl_GetBoolFromObj(interp, null, flags, out);
+    if (s[0] == 0) return Tcl_GetBoolFromObj(interp, null, flags, out);
+    const o = Tcl_NewStringObj(s, -1);
+    incr(o);
+    defer decr(o);
+    return Tcl_GetBoolFromObj(interp, o, flags, out);
+}
+
+/// `Tcl_GetBytesFromObj` of Tcl 9 (ztcl#1362): the bytes of a byte
+/// array, or null and an error for a string with a character above
+/// U+00FF.
+pub fn Tcl_GetBytesFromObj(interp: ?*Interp, o: *Obj, len: ?*abi.Size) callconv(.c) ?[*]u8 {
+    if (o.typePtr != &bytes_type) {
+        const s = text(o);
+        var i: usize = 0;
+        var at: usize = 0;
+        while (i < s.len) : (at += 1) {
+            if (s[i] == 0xC0 and i + 1 < s.len and s[i + 1] == 0x80) {
+                i += 2;
+                continue;
+            }
+            const n = std.unicode.utf8ByteSequenceLength(s[i]) catch 1;
+            const cp: ?u21 = if (i + n <= s.len) (std.unicode.utf8Decode(s[i..][0..n]) catch null) else null;
+            if (cp) |c| if (c > 0xFF) {
+                if (interp) |ip| {
+                    var msg: std.ArrayList(u8) = .empty;
+                    defer msg.deinit(gpa);
+                    msg.print(gpa, "expected code point values below 0xff but value at byte offset {d} was 0x{x}", .{ at, c }) catch panicText("out of memory");
+                    setResultText(ip, msg.items);
+                    setCodeWords(ip, &.{ "TCL", "VALUE", "BYTES" });
+                }
+                return null;
+            };
+            i += if (cp != null) n else 1;
+        }
+    }
+    return Tcl_GetByteArrayFromObj(o, len);
+}
+
 pub fn Tcl_GetByteArrayFromObj(o: *Obj, len: ?*abi.Size) callconv(.c) [*]u8 {
     if (o.typePtr != &bytes_type) {
         // Each character gives its low 8 bits.
@@ -969,11 +1051,11 @@ pub fn Tcl_WrongNumArgs(ip: *Interp, objc: abi.Size, objv: ?[*]const *Obj, messa
 
 // ---- Dynamic strings ----
 
-/// `Tcl_DString` of Tcl 8.6.
+/// `Tcl_DString`: the lengths are `Tcl_Size` (ztcl#1362).
 pub const DString = extern struct {
     string: [*]u8,
-    length: c_int,
-    space: c_int,
+    length: abi.Size,
+    space: abi.Size,
     static_space: [200]u8,
 };
 

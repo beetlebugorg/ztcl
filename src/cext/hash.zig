@@ -38,7 +38,9 @@ pub const slots = @This();
 
 // ---- The layouts of tcl.h ----
 
-pub const KeyProc = *const fn (*Table, ?*anyopaque) callconv(.c) c_uint;
+/// `TCL_HASH_TYPE`: the result of a hash key proc, `size_t` at 9.
+pub const HashType = if (abi.version == .@"8.6") c_uint else usize;
+pub const KeyProc = *const fn (*Table, ?*anyopaque) callconv(.c) HashType;
 pub const CompareProc = *const fn (?*anyopaque, *Entry) callconv(.c) c_int;
 pub const AllocProc = *const fn (*Table, ?*anyopaque) callconv(.c) ?*Entry;
 pub const FreeProc = *const fn (*Entry) callconv(.c) void;
@@ -70,8 +72,9 @@ pub const CreateFn = *const fn (*Table, ?*const anyopaque, ?*c_int) callconv(.c)
 /// `TCL_SMALL_HASH_TABLE`.
 const small = 4;
 
-/// `Tcl_HashTable`.
-pub const Table = extern struct {
+/// `Tcl_HashTable`. At 9 the counts are `Tcl_Size`, and `mask` is a
+/// `size_t` before `downShift` (ztcl#1362).
+pub const Table = if (abi.version == .@"8.6") extern struct {
     buckets: [*]?*Entry,
     static_buckets: [small]?*Entry,
     num_buckets: c_int,
@@ -83,12 +86,24 @@ pub const Table = extern struct {
     find: FindFn,
     create: CreateFn,
     type: *const KeyType,
+} else extern struct {
+    buckets: [*]?*Entry,
+    static_buckets: [small]?*Entry,
+    num_buckets: abi.Size,
+    num_entries: abi.Size,
+    rebuild_size: abi.Size,
+    mask: usize,
+    down_shift: c_int,
+    key_type: c_int,
+    find: FindFn,
+    create: CreateFn,
+    type: *const KeyType,
 };
 
 /// `Tcl_HashSearch`.
 pub const Search = extern struct {
     table: *Table,
-    next_index: c_int,
+    next_index: abi.Size,
     next_entry: ?*Entry,
 };
 
@@ -111,7 +126,7 @@ fn cstr(p: ?*anyopaque) [*:0]const u8 {
     return @ptrCast(p.?);
 }
 
-fn hashString(_: *Table, key: ?*anyopaque) callconv(.c) c_uint {
+fn hashString(_: *Table, key: ?*anyopaque) callconv(.c) HashType {
     return fnv(std.mem.span(cstr(key)));
 }
 
@@ -133,7 +148,7 @@ fn words(t: *const Table, key: ?*anyopaque) []const c_int {
     return p[0..@intCast(t.key_type)];
 }
 
-fn hashWords(t: *Table, key: ?*anyopaque) callconv(.c) c_uint {
+fn hashWords(t: *Table, key: ?*anyopaque) callconv(.c) HashType {
     return fnv(std.mem.sliceAsBytes(words(t, key)));
 }
 
@@ -157,7 +172,7 @@ fn objText(key: ?*anyopaque) []const u8 {
     return s[0..@intCast(n)];
 }
 
-fn hashObj(_: *Table, key: ?*anyopaque) callconv(.c) c_uint {
+fn hashObj(_: *Table, key: ?*anyopaque) callconv(.c) HashType {
     return fnv(objText(key));
 }
 
@@ -484,8 +499,8 @@ test "string keys, growth, search, and delete" {
         try std.testing.expectEqual(@as(c_int, 1), new);
         e.client_data = @ptrFromInt(i + 1);
     }
-    try std.testing.expectEqual(@as(c_int, 100), t.num_entries);
-    try std.testing.expectEqual(@as(c_int, 64), t.num_buckets);
+    try std.testing.expectEqual(@as(@TypeOf(t.num_entries), 100), t.num_entries);
+    try std.testing.expectEqual(@as(@TypeOf(t.num_buckets), 64), t.num_buckets);
     _ = Tcl_CreateHashEntry(&t, "k7", &new);
     try std.testing.expectEqual(@as(c_int, 0), new);
     try std.testing.expectEqual(@as(usize, 8), @intFromPtr(t.find(&t, "k7").?.client_data));
@@ -498,7 +513,7 @@ test "string keys, growth, search, and delete" {
         if (@intFromPtr(x.client_data) % 2 == 0) Tcl_DeleteHashEntry(x);
     }
     try std.testing.expectEqual(@as(usize, 100), n);
-    try std.testing.expectEqual(@as(c_int, 50), t.num_entries);
+    try std.testing.expectEqual(@as(@TypeOf(t.num_entries), 50), t.num_entries);
     try std.testing.expect(t.find(&t, "k1") == null);
     try std.testing.expect(t.find(&t, "k0") != null);
     const st = Tcl_HashStats(&t);

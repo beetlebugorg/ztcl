@@ -19,6 +19,7 @@ const cext = @import("cext.zig");
 const host = @import("host.zig");
 const native = @import("native.zig");
 const obj = @import("obj.zig");
+const abi = @import("abi.zig");
 const interp_mod = @import("../interp.zig");
 
 pub const slots = @This();
@@ -33,8 +34,12 @@ const panicText = obj.panicText;
 
 pub const CmdProc = *const fn (?*anyopaque, *Interp, c_int, [*]?[*:0]const u8) callconv(.c) c_int;
 
-/// `Tcl_CmdInfo` of tcl.h.
-pub const CmdInfo = extern struct {
+/// `Tcl_ObjCmdProc2` of Tcl 9: `objc` is a `Tcl_Size`.
+pub const ObjCmdProc2 = *const fn (?*anyopaque, *Interp, abi.Size, [*]const *Obj) callconv(.c) c_int;
+
+/// `Tcl_CmdInfo` of tcl.h. At 9 it ends with `objProc2` and
+/// `objClientData2` (ztcl#1362).
+pub const CmdInfo = if (abi.version == .@"8.6") extern struct {
     is_native_object_proc: c_int,
     obj_proc: ?ObjCmdProc,
     obj_client_data: ?*anyopaque,
@@ -43,7 +48,29 @@ pub const CmdInfo = extern struct {
     delete_proc: ?DeleteProc,
     delete_data: ?*anyopaque,
     namespace: ?*anyopaque,
+} else extern struct {
+    is_native_object_proc: c_int,
+    obj_proc: ?ObjCmdProc,
+    obj_client_data: ?*anyopaque,
+    proc: ?CmdProc,
+    client_data: ?*anyopaque,
+    delete_proc: ?DeleteProc,
+    delete_data: ?*anyopaque,
+    namespace: ?*anyopaque,
+    obj_proc2: ?ObjCmdProc2 = null,
+    obj_client_data2: ?*anyopaque = null,
 };
+
+/// The `objProc2` of a command of C at 9: its client data is the command.
+fn viaCommand(cd: ?*anyopaque, ip: *Interp, objc: abi.Size, objv: [*]const *Obj) callconv(.c) c_int {
+    const c: *Command = @ptrCast(@alignCast(cd.?));
+    return c.proc.?(c.cd, ip, @intCast(objc), objv);
+}
+
+/// The `objProc2` of a command of ztcl at 9.
+fn viaBuiltin(cd: ?*anyopaque, ip: *Interp, objc: abi.Size, objv: [*]const *Obj) callconv(.c) c_int {
+    return builtinObj(cd, ip, @intCast(objc), objv);
+}
 
 /// The data of a command with a string function.
 const StrCmd = struct {
@@ -188,6 +215,10 @@ fn copyOf(ip: *Interp, zc: *interp_mod.Command) *Builtin {
 }
 
 fn infoOf(c: *Command, info: *CmdInfo) void {
+    defer if (abi.version != .@"8.6") {
+        info.obj_proc2 = &viaCommand;
+        info.obj_client_data2 = c;
+    };
     if (c.proc == &objToStr) {
         const sc: *StrCmd = @ptrCast(@alignCast(c.cd.?));
         info.* = .{
@@ -229,6 +260,10 @@ pub fn Tcl_GetCommandInfo(ip: *Interp, name: [*:0]const u8, info: *CmdInfo) call
                 .delete_data = null,
                 .namespace = null,
             };
+            if (abi.version != .@"8.6") {
+                info.obj_proc2 = &viaBuiltin;
+                info.obj_client_data2 = b;
+            }
         },
     }
     return 1;

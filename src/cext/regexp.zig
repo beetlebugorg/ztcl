@@ -41,8 +41,8 @@ const NLSTOP: c_int = 0o100;
 const NLANCH: c_int = 0o200;
 const NOTBOL: c_int = 0o1;
 
-/// `Tcl_RegExpIndices`.
-pub const Indices = extern struct { start: c_long, end: c_long };
+/// `Tcl_RegExpIndices`: `long` at 8.6, `Tcl_Size` at 9 (ztcl#1362).
+pub const Indices = if (abi.version == .@"8.6") extern struct { start: c_long, end: c_long } else extern struct { start: abi.Size, end: abi.Size };
 
 /// `Tcl_RegExpInfo`.
 pub const Info = extern struct {
