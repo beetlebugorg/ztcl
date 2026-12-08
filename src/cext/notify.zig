@@ -502,6 +502,8 @@ pub const file_slots = if (windows) struct {} else struct {
 };
 
 test "cext: notify: a source runs in Tcl_DoOneEvent until it is removed" {
+    // The stub library of packages (`cext_stubs.zig`) has no interpreter.
+    if (comptime !@hasDecl(@import("build_options"), "cext")) return error.SkipZigTest;
     const S = struct {
         var runs: u32 = 0;
         var left: u32 = 2;
