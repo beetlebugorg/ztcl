@@ -24,16 +24,16 @@ const obj = @import("obj.zig");
 const Document = doc_mod.Document;
 
 const tokens = [_][]const u8{
-    " 0 0 R ",                  " 1 0 R ",            " 99999999 0 R ",          " -1 ",
-    " 4294967296 ",              " 9223372036854775807 ", " 1e400 ",              " << ",
-    " >> ",                      " [ ",                " ] ",                     " ( ",
-    " ) ",                       " < ",                " > ",                     " /Length 0 ",
-    " /Length 99999999 ",        " /Length 6 0 R ",    " /Prev 0 ",               " /Prev 9 ",
-    " stream\n",                 "\nendstream ",       " endobj ",                " obj ",
-    " /Kids [1 0 R 2 0 R] ",     " /Type /Pages ",     " /Type /ObjStm /N 9999 /First 0 ", " /W [8 8 8] ",
-    " /Filter /FlateDecode ",    " /Filter [/AHx /A85 /LZW /RL /Fl] ", " /DecodeParms << /Predictor 15 /Columns 99999999 /Colors 64 /BitsPerComponent 16 >> ", " /Index [0 99999999] ",
-    " xref\n0 1\n",              " trailer ",          " startxref\n0\n",         " %%EOF ",
-    " /XRefStm 0 ",              "#",                  "\\",                      " /Rotate 45 ",
+    " 0 0 R ",                " 1 0 R ",                            " 99999999 0 R ",                                                                       " -1 ",
+    " 4294967296 ",           " 9223372036854775807 ",              " 1e400 ",                                                                              " << ",
+    " >> ",                   " [ ",                                " ] ",                                                                                  " ( ",
+    " ) ",                    " < ",                                " > ",                                                                                  " /Length 0 ",
+    " /Length 99999999 ",     " /Length 6 0 R ",                    " /Prev 0 ",                                                                            " /Prev 9 ",
+    " stream\n",              "\nendstream ",                       " endobj ",                                                                             " obj ",
+    " /Kids [1 0 R 2 0 R] ",  " /Type /Pages ",                     " /Type /ObjStm /N 9999 /First 0 ",                                                     " /W [8 8 8] ",
+    " /Filter /FlateDecode ", " /Filter [/AHx /A85 /LZW /RL /Fl] ", " /DecodeParms << /Predictor 15 /Columns 99999999 /Colors 64 /BitsPerComponent 16 >> ", " /Index [0 99999999] ",
+    " xref\n0 1\n",           " trailer ",                          " startxref\n0\n",                                                                      " %%EOF ",
+    " /XRefStm 0 ",           "#",                                  "\\",                                                                                   " /Rotate 45 ",
 };
 
 fn mutate(r: std.Random, buf: *std.ArrayList(u8), gpa: std.mem.Allocator) !void {
@@ -184,7 +184,7 @@ pub fn seeds(gpa: std.mem.Allocator) ![3][]u8 {
         var b: std.ArrayList(u8) = .empty;
         try b.appendSlice(gpa, out[0]);
         const prev = std.mem.lastIndexOf(u8, out[0], "startxref\n").? + "startxref\n".len;
-        const prev_off = std.fmt.parseInt(usize, std.mem.trim(u8, out[0][prev .. std.mem.indexOfPos(u8, out[0], prev, "\n").?], " "), 10) catch 0;
+        const prev_off = std.fmt.parseInt(usize, std.mem.trim(u8, out[0][prev..std.mem.indexOfPos(u8, out[0], prev, "\n").?], " "), 10) catch 0;
         const off7 = b.items.len;
         try b.appendSlice(gpa, "7 0 obj << /Length 9 /Filter /LZWDecode >> stream\n\x80\x0b\x60\x50\x22\x0c\x0c\x85\x01\nendstream endobj\n");
         const off8 = b.items.len;

@@ -36,15 +36,14 @@ pub const Kind = enum { flate, lzw, ascii85, asciihex, runlength, dct, jpx, ccit
 
 pub fn kindOf(name: []const u8) Kind {
     const map = [_]struct { []const u8, Kind }{
-        .{ "FlateDecode", .flate },     .{ "Fl", .flate },
-        .{ "LZWDecode", .lzw },         .{ "LZW", .lzw },
-        .{ "ASCII85Decode", .ascii85 }, .{ "A85", .ascii85 },
-        .{ "ASCIIHexDecode", .asciihex }, .{ "AHx", .asciihex },
+        .{ "FlateDecode", .flate },         .{ "Fl", .flate },
+        .{ "LZWDecode", .lzw },             .{ "LZW", .lzw },
+        .{ "ASCII85Decode", .ascii85 },     .{ "A85", .ascii85 },
+        .{ "ASCIIHexDecode", .asciihex },   .{ "AHx", .asciihex },
         .{ "RunLengthDecode", .runlength }, .{ "RL", .runlength },
-        .{ "DCTDecode", .dct },         .{ "DCT", .dct },
-        .{ "JPXDecode", .jpx },
-        .{ "CCITTFaxDecode", .ccitt },  .{ "CCF", .ccitt },
-        .{ "JBIG2Decode", .jbig2 },
+        .{ "DCTDecode", .dct },             .{ "DCT", .dct },
+        .{ "JPXDecode", .jpx },             .{ "CCITTFaxDecode", .ccitt },
+        .{ "CCF", .ccitt },                 .{ "JBIG2Decode", .jbig2 },
         .{ "Crypt", .crypt },
     };
     for (map) |m| if (std.mem.eql(u8, m[0], name)) return m[1];

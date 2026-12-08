@@ -519,15 +519,19 @@ pub fn build(b: *std.Build) void {
     // libztcl-speech: the C ABI of the speech core (src/speech/capi.zig,
     // bindings/c/ztcl/speech.h) for the C, Go, and Rust bindings.
     {
-        const sp = b.addLibrary(.{ .name = "ztcl-speech", .linkage = .dynamic, .root_module = b.createModule(.{
-            .root_source_file = b.path("src/libspeech.zig"),
-            .target = target,
-            .optimize = runner_optimize,
-            .pic = true,
-            // A shared library has no start code of Zig, so a thread needs the
-            // TLS setup of libc (pthread) on Linux and macOS.
-            .link_libc = t.os.tag != .windows,
-        }) });
+        const sp = b.addLibrary(.{
+            .name = "ztcl-speech",
+            .linkage = .dynamic,
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("src/libspeech.zig"),
+                .target = target,
+                .optimize = runner_optimize,
+                .pic = true,
+                // A shared library has no start code of Zig, so a thread needs the
+                // TLS setup of libc (pthread) on Linux and macOS.
+                .link_libc = t.os.tag != .windows,
+            }),
+        });
         const sp_step = b.step("libspeech", "Build libztcl-speech, the C ABI of ztcl::speech (bindings/c/ztcl/speech.h)");
         sp_step.dependOn(&b.addInstallArtifact(sp, .{}).step);
     }

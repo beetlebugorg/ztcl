@@ -16,6 +16,7 @@ command ztcl::speech {
     }
     returns {The result of the subcommand.}
     cost {Each stage charges the compute limit by its count of multiply-adds, at the cost of a multiply-add of `ztcl::tensor matmul`.}
+    noerrors {The command is an ensemble. Each error belongs to a subcommand.}
     page modules/speech/
     names {ztcl::speech::load ztcl::speech::families}
     example {ztcl::speech families} {cohere_asr_v2 whisper}
