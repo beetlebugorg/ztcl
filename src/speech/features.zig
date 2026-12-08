@@ -186,7 +186,7 @@ fn melToHz(m: f64) f64 {
 
 /// The triangular filters of Slaney from 0 Hz to rate / 2, with the
 /// area norm 2 / (f[m+2] - f[m]).
-fn slaneyBank(bank: []f32, mels: u32, bins: u32, rate: f64) void {
+pub fn slaneyBank(bank: []f32, mels: u32, bins: u32, rate: f64) void {
     const top = hzToMel(rate / 2);
     for (0..mels) |m| {
         const pt = struct {
