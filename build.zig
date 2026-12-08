@@ -400,6 +400,13 @@ pub fn build(b: *std.Build) void {
         }) }));
         text_bench.addPassthruArgs();
         b.step("text-bench", "Print the speed of the segmenters of ztcl::text: zig build text-bench -- FILE ...").dependOn(&text_bench.step);
+        const search_bench = b.addRunArtifact(b.addExecutable(.{ .name = "search-bench", .root_module = b.createModule(.{
+            .root_source_file = b.path("src/search/bench.zig"),
+            .target = target,
+            .optimize = .fast,
+        }) }));
+        search_bench.addPassthruArgs();
+        b.step("search-bench", "Print the speed of the search prototype: zig build search-bench -- tok FILE").dependOn(&search_bench.step);
     }
     // The I/O loop of task 10 on IOCP (Windows). `aio-test-exe` installs
     // the test program, for a cross build that runs on a Windows host.
