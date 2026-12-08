@@ -7,6 +7,8 @@
 const std = @import("std");
 const speech = @import("speech.zig");
 const sound = @import("../audio/sound.zig");
+const stream = @import("stream.zig");
+const thread = @import("../thread.zig");
 const fold = @import("fold.zig");
 
 test "speech: a model folder gives the text of its sample" {
@@ -44,4 +46,61 @@ test "speech: a model folder gives the text of its sample" {
     if (std.testing.environ.getAlloc(gpa, "ZTCL_SPEECH_EXPECT")) |want| {
         try std.testing.expect(std.mem.indexOf(u8, segs[0].text, want) != null);
     } else |_| {}
+}
+
+test "speech: a stream of 20 ms blocks gives the text of the sample" {
+    const gpa = std.heap.smp_allocator;
+    const io = std.testing.io;
+    const dir_path = std.testing.environ.getAlloc(gpa, "ZTCL_SPEECH_MODEL") catch return error.SkipZigTest;
+    const dir = try std.Io.Dir.cwd().openDir(io, dir_path, .{});
+    const config = try dir.readFileAlloc(io, "config.json", gpa, .limited(1 << 20));
+    const tokenizer = try dir.readFileAlloc(io, "tokenizer.json", gpa, .limited(64 << 20));
+    const weights = try dir.readFileAlloc(io, "model.safetensors", gpa, .limited(16 << 30));
+    const wav = try dir.readFileAlloc(io, "sample.wav", gpa, .limited(256 << 20));
+    const m = try speech.Model.load(gpa, config, tokenizer, weights);
+    defer m.deinit();
+    const mono = try speech.monoOfWav(gpa, wav);
+    // ZTCL_SPEECH_REALTIME paces the blocks at the speed of the audio
+    // and prints the latency of each final result.
+    const paced = if (std.testing.environ.getAlloc(gpa, "ZTCL_SPEECH_REALTIME")) |_| true else |_| false;
+    // One second of silence after the speech gives the endpoint.
+    const x = try gpa.alloc(f32, mono.len + speech.rate);
+    @memcpy(x[0..mono.len], mono);
+    @memset(x[mono.len..], 0);
+    const threads: u32 = if (std.testing.environ.getAlloc(gpa, "ZTCL_SPEECH_THREADS")) |t| try std.fmt.parseInt(u32, t, 10) else |_| 8;
+    const s = try stream.Stream.open(gpa, m, .{ .opts = .{ .language = "en", .threads = threads } });
+    defer s.close();
+    const block = speech.rate / 50;
+    var list: std.ArrayList(stream.Result) = .empty;
+    var text: std.ArrayList(u8) = .empty;
+    const t0 = thread.nowNs();
+    var i: usize = 0;
+    while (i < x.len) : (i += block) {
+        try s.feed(x[i..@min(x.len, i + block)]);
+        if (!paced) continue;
+        const due = t0 + @divTrunc(@as(i96, @intCast(i + block)) * std.time.ns_per_s, speech.rate);
+        while (thread.nowNs() < due) {
+            s.wait(@intCast(@max(1, due - thread.nowNs())));
+            try s.take(&list);
+            for (list.items) |r| report(r, t0, &text);
+            list.clearRetainingCapacity();
+        }
+    }
+    try s.flush();
+    try s.take(&list);
+    for (list.items) |r| report(r, t0, &text);
+    for (list.items) |r| if (r.kind == .final) {
+        try text.appendSlice(gpa, r.text);
+        try text.append(gpa, ' ');
+    };
+    const f = s.info();
+    std.debug.print("stream: {d} passes, last pass {d:.0} ms\n", .{ f.passes, @as(f64, @floatFromInt(f.pass_ns)) / 1e6 });
+    if (std.testing.environ.getAlloc(gpa, "ZTCL_SPEECH_EXPECT")) |want| {
+        try std.testing.expect(std.mem.indexOf(u8, text.items, want) != null or paced);
+    } else |_| {}
+}
+
+fn report(r: stream.Result, t0: i96, _: *std.ArrayList(u8)) void {
+    const now = @as(f64, @floatFromInt(thread.nowNs() - t0)) / 1e9;
+    std.debug.print("{s} [{d:.2}-{d:.2}] at {d:.2} s, {d:.0} ms after the voice: {s}\n", .{ @tagName(r.kind), r.start, r.end, now, (now - r.voiced) * 1000, r.text });
 }

@@ -12,6 +12,27 @@ struct RawModel {
 }
 
 #[repr(C)]
+struct RawStream {
+    _private: [u8; 0],
+}
+
+#[repr(C)]
+struct RawStreamConfig {
+    rate: u32,
+    step_ms: u32,
+    silence_ms: u32,
+}
+
+#[repr(C)]
+struct RawResult {
+    fin: c_int,
+    start: f64,
+    end: f64,
+    text: *mut c_char,
+    len: usize,
+}
+
+#[repr(C)]
 struct RawOptions {
     language: *const c_char,
     mode: *const c_char,
@@ -39,6 +60,11 @@ extern "C" {
     fn ztcl_speech_family(m: *mut RawModel) -> *const c_char;
     fn ztcl_speech_parameters(m: *mut RawModel) -> u64;
     fn ztcl_speech_status_text(status: c_int) -> *const c_char;
+    fn ztcl_speech_stream_open(m: *mut RawModel, cfg: *const RawStreamConfig, o: *const RawOptions, out: *mut *mut RawStream) -> c_int;
+    fn ztcl_speech_stream_feed(s: *mut RawStream, samples: *const f32, n: usize) -> c_int;
+    fn ztcl_speech_stream_flush(s: *mut RawStream) -> c_int;
+    fn ztcl_speech_stream_next(s: *mut RawStream, timeout_ms: u32, out: *mut RawResult, got: *mut c_int) -> c_int;
+    fn ztcl_speech_stream_close(s: *mut RawStream);
 }
 
 /// A status of the C ABI that is not OK.
@@ -206,5 +232,71 @@ impl Model {
 impl Drop for Model {
     fn drop(&mut self) {
         unsafe { ztcl_speech_close(self.raw) }
+    }
+}
+
+/// The settings of a live stream. A zero field has its default: 16000
+/// Hz, a pass each 600 ms, and an endpoint after 400 ms of silence.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StreamConfig {
+    pub rate: u32,
+    pub step_ms: u32,
+    pub silence_ms: u32,
+}
+
+/// A text of a stream. A partial text can change; a final text does not.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StreamText {
+    pub fin: bool,
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+}
+
+/// A live transcript of samples, as from a microphone. A worker thread
+/// decodes the audio, so `feed` does not wait for it. Drop stops it.
+pub struct Stream<'a> {
+    raw: *mut RawStream,
+    _model: &'a Model,
+}
+
+impl Model {
+    /// Opens a live stream on the model.
+    pub fn stream(&self, c: &StreamConfig, o: &Options) -> Result<Stream<'_>, Error> {
+        let co = c_options(o)?;
+        let rc = RawStreamConfig { rate: c.rate, step_ms: c.step_ms, silence_ms: c.silence_ms };
+        let mut raw = std::ptr::null_mut();
+        check(unsafe { ztcl_speech_stream_open(self.raw, &rc, &co.raw, &mut raw) })?;
+        Ok(Stream { raw, _model: self })
+    }
+}
+
+impl Stream<'_> {
+    /// Adds mono samples at the rate of the config.
+    pub fn feed(&mut self, samples: &[f32]) -> Result<(), Error> {
+        check(unsafe { ztcl_speech_stream_feed(self.raw, samples.as_ptr(), samples.len()) })
+    }
+
+    /// Ends the utterance at the end of the samples, and waits for its text.
+    pub fn flush(&mut self) -> Result<(), Error> {
+        check(unsafe { ztcl_speech_stream_flush(self.raw) })
+    }
+
+    /// The next text, after a wait of at most `timeout_ms`.
+    pub fn next(&mut self, timeout_ms: u32) -> Result<Option<StreamText>, Error> {
+        let mut r = RawResult { fin: 0, start: 0.0, end: 0.0, text: std::ptr::null_mut(), len: 0 };
+        let mut got = 0;
+        check(unsafe { ztcl_speech_stream_next(self.raw, timeout_ms, &mut r, &mut got) })?;
+        if got == 0 {
+            return Ok(None);
+        }
+        let text = unsafe { take_text(r.text, r.len) };
+        Ok(Some(StreamText { fin: r.fin != 0, start: r.start, end: r.end, text }))
+    }
+}
+
+impl Drop for Stream<'_> {
+    fn drop(&mut self) {
+        unsafe { ztcl_speech_stream_close(self.raw) }
     }
 }

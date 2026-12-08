@@ -211,3 +211,80 @@ func (m *Model) segs(samples []float32, rate int, o *Options, words bool) ([]Seg
 	}
 	return out, nil
 }
+
+// StreamConfig sets a live stream. A zero field has its default: 16000
+// Hz, a pass each 600 ms, and an endpoint after 400 ms of silence.
+type StreamConfig struct {
+	Rate      int
+	StepMs    int
+	SilenceMs int
+}
+
+// Result is a text of a stream. A partial text can change; a final text
+// does not.
+type Result struct {
+	Final      bool
+	Start, End float64 // seconds of the stream
+	Text       string
+}
+
+// Stream is a live transcript of samples, as from a microphone. A worker
+// thread decodes the audio, so Feed does not wait for it.
+type Stream struct {
+	s *C.ztcl_speech_stream
+}
+
+// Stream opens a live stream on the model. Close each stream before the
+// model.
+func (m *Model) Stream(c *StreamConfig, o *Options) (*Stream, error) {
+	if m.m == nil {
+		return nil, ErrClosed
+	}
+	var cc C.ztcl_speech_stream_config
+	if c != nil {
+		cc.rate = C.uint32_t(c.Rate)
+		cc.step_ms = C.uint32_t(c.StepMs)
+		cc.silence_ms = C.uint32_t(c.SilenceMs)
+	}
+	co := newOptions(o)
+	defer co.free()
+	var s *C.ztcl_speech_stream
+	if err := check(C.ztcl_speech_stream_open(m.m, &cc, &co.o, &s)); err != nil {
+		return nil, err
+	}
+	return &Stream{s: s}, nil
+}
+
+// Feed adds mono samples at the rate of the config.
+func (s *Stream) Feed(samples []float32) error {
+	if len(samples) == 0 {
+		return nil
+	}
+	rc := C.ztcl_speech_stream_feed(s.s, (*C.float)(unsafe.Pointer(&samples[0])), C.size_t(len(samples)))
+	runtime.KeepAlive(samples)
+	return check(rc)
+}
+
+// Flush ends the utterance at the end of the samples, and waits for its
+// text.
+func (s *Stream) Flush() error { return check(C.ztcl_speech_stream_flush(s.s)) }
+
+// Next gives the next result, after a wait of at most timeoutMs. ok is
+// false when no result came.
+func (s *Stream) Next(timeoutMs int) (r Result, ok bool, err error) {
+	var cr C.ztcl_speech_stream_result
+	var got C.int
+	if err = check(C.ztcl_speech_stream_next(s.s, C.uint32_t(timeoutMs), &cr, &got)); err != nil || got == 0 {
+		return
+	}
+	r = Result{Final: cr.final != 0, Start: float64(cr.start), End: float64(cr.end), Text: takeText(cr.text, cr.len)}
+	return r, true, nil
+}
+
+// Close stops the worker and frees the stream.
+func (s *Stream) Close() {
+	if s.s != nil {
+		C.ztcl_speech_stream_close(s.s)
+		s.s = nil
+	}
+}
