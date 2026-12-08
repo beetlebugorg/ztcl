@@ -1,0 +1,1 @@
+- The docs site has the look of Ember: warm paper, ink text, the ember accent, and a green main action, in light and dark. `docs/site/ember.css` comes from the style guide of ztk and loads after `site.css`.

@@ -70,6 +70,7 @@ assets {
     zig-out/lib/ztcl-shell.wasm   playground
     zig-out/lib/ztcl-host.wasm    playground
     docs/site/site.css          assets
+    docs/site/ember.css         assets
     docs/site/reference.css     assets
     docs/site/favicon.svg       assets
     docs/site/kit/bb.css        assets/kit
