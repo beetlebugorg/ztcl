@@ -70,6 +70,8 @@ pub const table: []const Module = blk: {
     // The tensor commands are in each build, wasm too: the kernels have
     // no host call and give the same bits (`tensor/kernels.zig`).
     if (options.mod_tensor) list = list ++ @import("tensor/cmd.zig").modules;
+    // Speech to text reads tensors for `-samples`, so it needs tensor.
+    if (options.mod_speech and options.mod_tensor and !@import("builtin").cpu.arch.isWasm()) list = list ++ @import("speech/cmd.zig").modules;
     break :blk list;
 };
 
