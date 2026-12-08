@@ -3,6 +3,7 @@
 //!   zig build search-bench -- gen FILE MB article|caption SEED
 //!   zig build search-bench -- tok FILE [THREADS]
 //!   zig build search-bench -- index FILE OUT VOCAB SEED QUERIES [DICT_BLOCK]
+//!   zig build search-bench -- sqlpages DB TABLE COLUMN
 //!
 //! gen writes a synthetic corpus (corpus.zig) with 64 bytes of zero at the
 //! end. tok maps the file and tokenizes it, the best of 3 runs, and prints
@@ -16,6 +17,11 @@
 //! vocabulary of gen (VOCAB words, SEED), with no cache and with a cache
 //! for the session, and prints the bytes and the round trips.
 //!
+//! sqlpages reads the column COLUMN of each row of TABLE with the page
+//! reader of sqlite_pages.zig: once alone, and once with a copy of each
+//! value into one text with a separator after each row, then the
+//! tokenizer on that text.
+//!
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
@@ -24,6 +30,7 @@ const corpus = @import("corpus.zig");
 const tokenize = @import("tokenize.zig");
 const seg = @import("segment.zig");
 const query = @import("query.zig");
+const sqlp = @import("sqlite_pages.zig");
 
 const Count = struct {
     n: u64 = 0,
@@ -98,6 +105,8 @@ pub fn main(init: std.process.Init) !void {
             const dt = buf.wall() - t0;
             std.debug.print("tok\tthreads={d}\tGB/s total={d:.3}\tGB/s/thread={d:.3}\n", .{ threads, gbs(s.len * threads, dt), gbs(s.len, dt) });
         }
+    } else if (std.mem.eql(u8, cmd, "sqlpages")) {
+        try sqlPages(args);
     } else if (std.mem.eql(u8, cmd, "index")) {
         try index(arena, args);
     } else return error.Usage;
@@ -227,4 +236,61 @@ fn index(arena: std.mem.Allocator, args: []const [:0]const u8) !void {
     std.debug.print("blockmax rounds", .{});
     for (bm_rounds, 0..) |c, i| if (c > 0) std.debug.print("\t{d}:{d}", .{ i, c });
     std.debug.print("\n", .{});
+}
+
+const SumSink = struct {
+    col: usize,
+    rows: u64 = 0,
+    bytes: u64 = 0,
+    x: u64 = 0,
+    pub fn row(s: *SumSink, rowid: i64, rec: []const u8) void {
+        var r = sqlp.Record.init(rec);
+        const v = r.column(s.col);
+        s.rows += 1;
+        s.bytes += v.len;
+        if (v.len > 0) s.x +%= v[v.len - 1] +% @as(u64, @bitCast(rowid));
+    }
+};
+
+const CopySink = struct {
+    col: usize,
+    out: []u8,
+    n: usize = 0,
+    pub fn row(s: *CopySink, rowid: i64, rec: []const u8) void {
+        _ = rowid;
+        var r = sqlp.Record.init(rec);
+        const v = r.column(s.col);
+        @memcpy(s.out[s.n..][0..v.len], v);
+        s.out[s.n + v.len] = corpus.doc_sep;
+        s.n += v.len + 1;
+    }
+};
+
+fn sqlPages(args: []const [:0]const u8) !void {
+    const file = buf.mapFile(args[2]);
+    const db = try sqlp.Db.open(file);
+    const root = try db.rootOf(args[3]);
+    const col = try std.fmt.parseInt(usize, args[4], 10);
+    const big = buf.alloc(u8, 1 << 24);
+    var best: u64 = std.math.maxInt(u64);
+    var sum = SumSink{ .col = col };
+    for (0..3) |_| {
+        sum = .{ .col = col };
+        const t0 = buf.now();
+        try db.scan(root, big, &sum);
+        best = @min(best, buf.now() - t0);
+    }
+    std.debug.print("sqlpages\tpage_size={d}\tfile={d}\trows={d}\tvalue_bytes={d}\tms={d:.0}\tGB/s(values)={d:.3}\tGB/s(file)={d:.3}\tMrows/s={d:.2}\n", .{ db.page_size, file.len, sum.rows, sum.bytes, ms(best), gbs(sum.bytes, best), gbs(file.len, best), @as(f64, @floatFromInt(sum.rows)) / @as(f64, @floatFromInt(best)) * 1e3 });
+    const out = buf.alloc(u8, sum.bytes + sum.rows + 128);
+    var cp = CopySink{ .col = col, .out = out };
+    const t0 = buf.now();
+    try db.scan(root, big, &cp);
+    const t1 = buf.now();
+    @memset(out[cp.n..][0..64], 0);
+    const tk = try std.heap.page_allocator.create(tokenize.Tokenizer);
+    tk.* = .{};
+    var c: Count = .{};
+    const docs = tk.run(out[0..cp.n], &c);
+    const t2 = buf.now();
+    std.debug.print("sqlpages+tok\tdocs={d}\ttokens={d}\tscan+copy ms={d:.0}\ttokenize ms={d:.0}\tGB/s(values) end to end={d:.3}\n", .{ docs, c.n, ms(t1 - t0), ms(t2 - t1), gbs(sum.bytes, t2 - t0) });
 }
