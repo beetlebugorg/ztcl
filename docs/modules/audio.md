@@ -161,8 +161,8 @@ ztcl::audio stop $mic
 ```
 
 - `ztcl::audio inputs` lists the names of the inputs for `-device`.
-- The host thread of the input pushes the samples into a ring of 2 seconds with no lock. A ring that is full drops new samples.
-- The platforms: ALSA on Linux (the PCM `default` is the input of PipeWire or PulseAudio on a desktop), loaded with `dlopen`, and AAudio on Android. CoreAudio, WASAPI, and the web are not done yet.
+- The host thread of the input pushes the samples into a ring of 2^19 samples (11 seconds at 48000 Hz) with no lock. A ring that is full drops new samples.
+- The platforms: ALSA on Linux (the PCM `default` is the input of PipeWire or PulseAudio on a desktop), loaded with `dlopen`, AAudio on Android, and the web: in `ztcl-host.wasm`, `web/ztcl.mjs` asks the page for the microphone with `getUserMedia`, and an AudioWorklet sends blocks of 20 ms at the rate of `-rate` ([webassembly](../webassembly.md)). The [microphone demo](https://beetlebug.org/ztcl/playground/mic.html) shows the level of the sound. CoreAudio and WASAPI are not done yet.
 - The OS can ask for permission: macOS and iOS show a prompt, Android needs RECORD_AUDIO, and Windows has a privacy setting for the microphone.
 - With `ztcl::speech`, `MODEL stream` turns the blocks into live text ([speech](speech.md#live-text)).
 

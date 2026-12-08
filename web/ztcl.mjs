@@ -424,16 +424,86 @@ export class DomHost {
   }
 }
 
+/// The code of the AudioWorklet of the microphone. It turns the samples
+/// of the AudioContext into mono samples at the rate of `ztcl::audio
+/// listen` (a linear resample), and posts a Float32Array each 20 ms.
+export const micWorklet = `
+class ZtclMic extends AudioWorkletProcessor {
+  constructor(o) {
+    super();
+    const rate = o.processorOptions.rate;
+    this.step = sampleRate / rate;
+    this.pos = 0;
+    this.last = 0;
+    this.buf = new Float32Array(Math.max(1, Math.round(rate / 50)));
+    this.k = 0;
+  }
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0];
+    if (!ch || !ch.length) return true;
+    const n = ch.length;
+    for (;;) {
+      const i = Math.floor(this.pos);
+      if (i + 1 >= n) break;
+      const a = i < 0 ? this.last : ch[i];
+      this.buf[this.k++] = a + (this.pos - i) * (ch[i + 1] - a);
+      if (this.k === this.buf.length) {
+        this.port.postMessage(this.buf.slice());
+        this.k = 0;
+      }
+      this.pos += this.step;
+    }
+    this.pos -= n;
+    this.last = ch[n - 1];
+    return true;
+  }
+}
+registerProcessor("ztcl-mic", ZtclMic);
+`;
+
+// Asks the page for the microphone, and calls onBlock with each block
+// of mono samples at `rate` Hz. `media` has navigator, AudioContext,
+// AudioWorkletNode, Blob, and URL (globalThis, or fakes in a test).
+// Gives a function that stops the input.
+async function startMic(rate, media, onBlock) {
+  const devices = media.navigator?.mediaDevices;
+  if (!devices?.getUserMedia || !media.AudioContext) throw new Error("this page has no microphone");
+  const stream = await devices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  const ctx = new media.AudioContext();
+  const url = media.URL.createObjectURL(new media.Blob([micWorklet], { type: "text/javascript" }));
+  try {
+    await ctx.audioWorklet.addModule(url);
+  } finally {
+    media.URL.revokeObjectURL(url);
+  }
+  const src = ctx.createMediaStreamSource(stream);
+  const node = new media.AudioWorkletNode(ctx, "ztcl-mic", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit", processorOptions: { rate } });
+  node.port.onmessage = (e) => onBlock(e.data);
+  src.connect(node);
+  // The node gives silence; it goes to the output so that the context runs it.
+  node.connect(ctx.destination);
+  if (ctx.state === "suspended") await ctx.resume?.();
+  return () => {
+    node.port.onmessage = null;
+    src.disconnect();
+    node.disconnect();
+    for (const t of stream.getTracks()) t.stop();
+    ctx.close();
+  };
+}
+
 export class Interp {
   /// Makes an interpreter in a new instance of `module`. `module` is a
   /// source as for compile(), and it can be left out.
   /// Options: computeLimit (compute units for each eval, null for no limit),
   /// memLimit (bytes), onOutput (a function that gets the `puts` text),
   /// allow (a list of capabilities: "file" for the files of a bundle;
-  /// "clock", "event", "dom", "dom-html", and the groups of the Web
+  /// "clock", "event", "mic", "dom", "dom-html", and the groups of the Web
   /// APIs, for example "web:serial", with ztcl-host.wasm), webRoot (the
   /// global object of `web::root`, globalThis by default), web (the
   /// module web/ztcl-web.mjs, which a page imports for a group of `web:`),
+  /// media (the object with navigator, AudioContext, AudioWorkletNode,
+  /// Blob, and URL for "mic", globalThis by default),
   /// webComputeLimit (the compute units of each script of a result or
   /// an event of `web::`),
   /// onEvents (a function that gets the result of each run of the
@@ -474,7 +544,7 @@ export class Interp {
     return self;
   }
 
-  constructor(instance, { computeLimit = null, memLimit = null, onOutput = null, allow = [], point = false, domRoot = null, now = null, zone = null, localZone = null, packages = null, tcl = null, files = null, onEvents = null, domComputeLimit = 1000000, webComputeLimit = 1000000, webRoot = globalThis, web = null } = {}) {
+  constructor(instance, { computeLimit = null, memLimit = null, onOutput = null, allow = [], point = false, domRoot = null, now = null, zone = null, localZone = null, packages = null, tcl = null, files = null, onEvents = null, domComputeLimit = 1000000, webComputeLimit = 1000000, webRoot = globalThis, web = null, media = null } = {}) {
     this.x = instance.exports;
     this.h = this.x.ztcl_new();
     if (!this.h) throw new Error("ztcl_new: out of memory");
@@ -514,6 +584,17 @@ export class Interp {
     this.onEvents = onEvents;
     this._timer = null;
     this._kickTimer = null;
+    // `mic` (`ztcl::audio listen`) in ztcl-host.wasm. The blocks of
+    // samples go to the scripts in the run of the events, so `mic` turns
+    // on `event` too.
+    this._media = media;
+    this._mic = null;
+    if (allow.includes("mic")) {
+      if (!this.x.ztcl_mic_allow) throw new Error("mic: this module has no sound input (use ztcl-host.wasm)");
+      if (this.x.ztcl_mic_allow(this.h) !== 0) throw new Error("ztcl_mic_allow: out of memory");
+      allow = allow.filter((c) => c !== "mic");
+      if (!allow.includes("event")) allow = [...allow, "event"];
+    }
     if (allow.includes("event")) {
       if (!this.x.ztcl_events_allow) throw new Error("event: this module has no event loop (use ztcl-host.wasm)");
       if (this.x.ztcl_events_allow(this.h) !== 0) throw new Error("ztcl_events_allow: out of memory");
@@ -863,7 +944,42 @@ export class Interp {
     const kept = this._text(x.ztcl_output_ptr(this.h), x.ztcl_output_len(this.h));
     x.ztcl_output_clear(this.h);
     if (kept && this.onOutput) this.onOutput(kept);
+    if (x.ztcl_mic_rate) this._micSync();
     return { ok: rc === 0, result, output: this._liveOut + kept };
+  }
+
+  // Starts or stops the microphone when the rate of `ztcl::audio
+  // listen` changes (src/wasm.zig, micOpen). The samples of each block
+  // go into the ring of the module, and a run of the events gives them
+  // to the script.
+  _micSync() {
+    const rate = this.h ? this.x.ztcl_mic_rate(this.h) : 0;
+    if ((this._mic?.rate ?? 0) === rate) return;
+    this._mic?.stop();
+    this._mic = null;
+    if (!rate) return;
+    const mic = { rate, stop: () => { mic.stopped = true; }, stopped: false };
+    this._mic = mic;
+    startMic(rate, this._media ?? globalThis, (block) => this._micPush(mic, block)).then(
+      (stop) => { if (mic.stopped) stop(); else mic.stop = stop; },
+      (e) => { if (this._mic === mic && this.onEvents) this.onEvents({ ok: false, result: `mic: ${e?.message ?? e}`, output: "" }); },
+    );
+  }
+
+  // Copies one block of samples (a Float32Array) into the ring.
+  _micPush(mic, block) {
+    if (mic.stopped || this._mic !== mic || !this.h) return;
+    const x = this.x;
+    const bytes = block.length * 4;
+    if (!this._micBuf || this._micBuf.len < bytes) {
+      if (this._micBuf) x.ztcl_free(this._micBuf.ptr, this._micBuf.len);
+      const ptr = x.ztcl_alloc(bytes);
+      if (!ptr) return;
+      this._micBuf = { ptr, len: bytes };
+    }
+    new Float32Array(x.memory.buffer, this._micBuf.ptr, block.length).set(block);
+    x.ztcl_mic_push(this.h, this._micBuf.ptr, block.length);
+    this._kick();
   }
 
   /// Loads a C package that `zig cc -target wasm32-wasi` built with
@@ -1046,6 +1162,8 @@ export class Interp {
 
   /// Frees the interpreter. Drop the Interp after this call.
   close() {
+    this._mic?.stop();
+    this._mic = null;
     if (this._timer !== null) clearTimeout(this._timer);
     this._timer = null;
     if (this._kickTimer) clearTimeout(this._kickTimer);

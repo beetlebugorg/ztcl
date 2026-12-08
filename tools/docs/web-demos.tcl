@@ -126,7 +126,8 @@ proc is {v} {expr {$v eq "true"}}
 proc text {id} {evalJS "document.getElementById([jstr $id]).textContent"}
 
 after 120000 {puts "FAIL: timeout"; done 1}
-set b [ztcl::cdp launch -args --no-sandbox -chrome $browser]
+# The fake media flags give a microphone with a beep, with no prompt.
+set b [ztcl::cdp launch -args {--no-sandbox --use-fake-device-for-media-stream --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required} -chrome $browser]
 set p [ztcl::cdp page $b]
 
 # Opens a demo page with `fake`, a script that runs before the scripts of
@@ -254,5 +255,21 @@ set lit [waitJS {document.getElementById("k67").classList.contains("on")}]
 check "midi: a note of the keyboard lights its key" $lit
 set errs [pageErrors]
 check "midi: no page errors" [expr {![llength $errs]}] [join $errs "; "]
+
+# ---- Microphone: the fake device of Chromium ----
+
+set say [open_page mic.html {}]
+check "mic: the page is ready" [regexp {^Ready\.} $say] $say
+evalJS {document.getElementById("go").click()}
+set heard [waitJS {parseFloat(document.getElementById("bar").style.width) > 0}]
+check "mic: the bar shows the level of the fake microphone" $heard [text level]
+check "mic: the output" [string match "listen: mic1 at default*" [text out]] [jstr [text out]]
+evalJS {document.getElementById("stop").click()}
+pause 100
+set lvl [text level]
+pause 200
+check "mic: stop ends the blocks" [expr {[text level] eq $lvl}] [text level]
+set errs [pageErrors]
+check "mic: no page errors" [expr {![llength $errs]}] [join $errs "; "]
 
 done [expr {$failed ? 1 : 0}]

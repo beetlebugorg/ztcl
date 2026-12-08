@@ -272,34 +272,36 @@ pub const Host = struct {
 /// interpreter: a ring with one writer and one reader, and no lock. The
 /// writer drops the samples that do not fit and counts them.
 pub const MicRing = struct {
+    /// The length is a power of 2, so an index stays right when a count
+    /// wraps (after 2^32 samples on wasm32, which has no 64-bit atomics).
     buf: []f32,
-    /// The counts of samples written and read.
-    written: std.atomic.Value(u64) = .init(0),
-    read: std.atomic.Value(u64) = .init(0),
-    dropped: std.atomic.Value(u64) = .init(0),
+    /// The counts of samples written and read, modulo 2^bits of usize.
+    written: std.atomic.Value(usize) = .init(0),
+    read: std.atomic.Value(usize) = .init(0),
+    dropped: std.atomic.Value(usize) = .init(0),
 
     /// Adds samples. Safe from one thread of the host; it allocates no
     /// memory and waits on no lock.
     pub fn push(r: *MicRing, x: []const f32) void {
         const w = r.written.load(.monotonic);
-        const free = r.buf.len - @as(usize, @intCast(w - r.read.load(.acquire)));
+        const free = r.buf.len - (w -% r.read.load(.acquire));
         const n = @min(free, x.len);
-        for (x[0..n], 0..) |v, i| r.buf[@intCast((w + i) % r.buf.len)] = v;
-        r.written.store(w + n, .release);
+        for (x[0..n], 0..) |v, i| r.buf[(w +% i) & (r.buf.len - 1)] = v;
+        r.written.store(w +% n, .release);
         if (n < x.len) _ = r.dropped.fetchAdd(x.len - n, .monotonic);
     }
 
     /// The count of samples that wait.
     pub fn count(r: *MicRing) usize {
-        return @intCast(r.written.load(.acquire) - r.read.load(.monotonic));
+        return r.written.load(.acquire) -% r.read.load(.monotonic);
     }
 
     /// Moves `out.len` samples into `out`; false when fewer wait.
     pub fn pop(r: *MicRing, out: []f32) bool {
         if (r.count() < out.len) return false;
         const at = r.read.load(.monotonic);
-        for (out, 0..) |*o, i| o.* = r.buf[@intCast((at + i) % r.buf.len)];
-        r.read.store(at + out.len, .release);
+        for (out, 0..) |*o, i| o.* = r.buf[(at +% i) & (r.buf.len - 1)];
+        r.read.store(at +% out.len, .release);
         return true;
     }
 };

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Microphone · ztcl</title>
+<meta name="description" content="A Tcl script in the page reads the microphone with ztcl::audio listen and shows the level of the sound.">
+<link rel="canonical" href="https://beetlebug.org/ztcl/playground/mic.html">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/site.css"><link rel="stylesheet" href="../assets/ember.css">
+<link rel="stylesheet" href="demo.css">
+<style>
+.meter { height: 24px; background: var(--surface); border: 1px solid var(--line); margin-bottom: 16px; }
+#bar { height: 100%; width: 0; background: var(--accent); }
+</style>
+</head>
+<body>
+<header class="bb-top" data-current="Playground"></header>
+<main class="wrap demo">
+<h1>Microphone: the level of the sound</h1>
+<p>A Tcl script in this page reads the microphone with <code>ztcl::audio listen</code>. Each 20 ms, the script gets a block of samples at 16000 Hz and shows the level of the block. The script runs in <code>ztcl-host.wasm</code> with the grants <code>dom</code>, <code>event</code>, and <code>mic</code>.</p>
+<p id="support" class="note"></p>
+<div id="app">
+  <div class="row">
+    <button id="go" type="button">Start</button>
+    <button id="stop" class="second" type="button">Stop</button>
+  </div>
+  <div class="meter"><div id="bar"></div></div>
+  <p class="note">Level: <span id="level">none</span></p>
+  <pre id="out"></pre>
+</div>
+<p class="note">The browser asks for permission at the first Start. The samples stay in the page. The script is below, and the <a href="../modules/audio/#sound-input">page of ztcl::audio</a> tells how it works.</p>
+<pre id="src"></pre>
+</main>
+<script type="module">
+import { runDemo } from "./demo.mjs";
+await runDemo({
+  script: "mic.tcl",
+  allow: ["mic"],
+  supported: () => !!navigator.mediaDevices?.getUserMedia && typeof AudioWorkletNode === "function",
+  missing: "This browser has no microphone API.",
+  ready: "Ready. Press Start, then speak.",
+});
+</script>
+</body>
+</html>

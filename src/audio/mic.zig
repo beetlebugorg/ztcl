@@ -12,7 +12,7 @@
 //! ztcl has no code of a platform here. The host table of the embedder
 //! (`device.Host.mic_open`, `mic_close`, and `mic_inputs`) opens the
 //! input. Its thread pushes mono samples into a ring (`device.MicRing`)
-//! of 2 seconds, with no lock and no allocation. The interpreter has one
+//! of 2^19 samples, with no lock and no allocation. The interpreter has one
 //! input at a time. While it is open, the event loop polls at most each
 //! 20 ms (`device.poll_us`), cuts the samples into blocks of `-block`
 //! milliseconds (20 by default), and runs SCRIPT for each block with the
@@ -91,7 +91,8 @@ fn cmdListen(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     const gpa = it.heap.backing;
     const m = try gpa.create(Mic);
     errdefer gpa.destroy(m);
-    const buf = try gpa.alloc(f32, 2 * 192000);
+    // A power of 2 (`device.MicRing`): 2.7 seconds at 192000 Hz.
+    const buf = try gpa.alloc(f32, 1 << 19);
     errdefer gpa.free(buf);
     m.* = .{ .ring = .{ .buf = buf }, .rate = 0, .block = 0, .script = try gpa.dupe(u8, cmd), .id = 0, .host = host };
     errdefer gpa.free(m.script);

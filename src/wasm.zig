@@ -39,6 +39,11 @@ pub const Handle = struct {
     point_names: std.ArrayList([]u8) = .empty,
     /// The time of `ztcl_run_events` in microseconds, during the run.
     event_us: ?i64 = null,
+    /// The ring of the open sound input of `ztcl::audio listen`, and its
+    /// rate (0 for no input). The host reads the rate with
+    /// `ztcl_mic_rate` and pushes samples with `ztcl_mic_push`.
+    mic_ring: ?*@import("device.zig").MicRing = null,
+    mic_rate: u32 = 0,
 };
 
 const wasmbundle = @import("wasmbundle.zig");
@@ -125,6 +130,58 @@ fn eventNow(ctx: ?*anyopaque) i64 {
 fn ztcl_events_allow(h: *Handle) callconv(.c) i32 {
     h.it.event_host = .{ .ctx = h, .now = eventNow, .sleep = null };
     h.it.allow(@backingInt(Capability.event)) catch return 1;
+    return 0;
+}
+
+/// The sound input of `ztcl-host.wasm`. The module has no import for it:
+/// `mic_open` keeps the ring and the rate, and the host reads the rate
+/// with `ztcl_mic_rate` after each call. The host then asks the page for
+/// the microphone, and pushes blocks of mono samples at that rate with
+/// `ztcl_mic_push`. A rate of 0 tells the host to stop.
+fn micOpen(ctx: ?*anyopaque, ring: *@import("device.zig").MicRing, rate: u32, name: ?[]const u8) u32 {
+    const h: *Handle = @ptrCast(@alignCast(ctx.?));
+    if (name != null) return 0;
+    h.mic_ring = ring;
+    h.mic_rate = rate;
+    return rate;
+}
+
+fn micClose(ctx: ?*anyopaque) void {
+    const h: *Handle = @ptrCast(@alignCast(ctx.?));
+    h.mic_ring = null;
+    h.mic_rate = 0;
+}
+
+fn micInputs(_: ?*anyopaque, a: std.mem.Allocator, out: *std.ArrayList(u8)) bool {
+    out.appendSlice(a, "default\n") catch return false;
+    return true;
+}
+
+/// Turns on `mic` (`ztcl::audio listen`) and `audio` in
+/// `ztcl-host.wasm`. The samples go to the scripts in the run of the
+/// events, so the host turns on `event` too. Gives 0, or 1 when the
+/// memory is full.
+fn ztcl_mic_allow(h: *Handle) callconv(.c) i32 {
+    var dh = h.it.device_host orelse @import("device.zig").Host{};
+    dh.ctx = h;
+    dh.mic_open = micOpen;
+    dh.mic_close = micClose;
+    dh.mic_inputs = micInputs;
+    h.it.device_host = dh;
+    h.it.allow(@backingInt(Capability.audio) | @backingInt(Capability.mic)) catch return 1;
+    return 0;
+}
+
+/// The rate of the open sound input in Hz, or 0 for no input.
+fn ztcl_mic_rate(h: *Handle) callconv(.c) u32 {
+    return h.mic_rate;
+}
+
+/// Adds `n` samples at `ptr` to the ring of the open input. Gives 0, or
+/// 1 when no input is open.
+fn ztcl_mic_push(h: *Handle, ptr: [*]const f32, n: usize) callconv(.c) i32 {
+    const r = h.mic_ring orelse return 1;
+    r.push(ptr[0..n]);
     return 0;
 }
 
@@ -436,6 +493,9 @@ comptime {
         @export(&ztcl_run_events, .{ .name = "ztcl_run_events" });
         @export(&ztcl_next_event, .{ .name = "ztcl_next_event" });
         @export(&ztcl_zone_reply, .{ .name = "ztcl_zone_reply" });
+        @export(&ztcl_mic_allow, .{ .name = "ztcl_mic_allow" });
+        @export(&ztcl_mic_rate, .{ .name = "ztcl_mic_rate" });
+        @export(&ztcl_mic_push, .{ .name = "ztcl_mic_push" });
     }
 }
 

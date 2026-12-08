@@ -57,6 +57,7 @@ assets {
     docs/site/playground/bluetooth.tcl   playground
     docs/site/playground/gamepad.tcl     playground
     docs/site/playground/midi.tcl        playground
+    docs/site/playground/mic.tcl         playground
     web/ztcl.mjs                playground
     web/ztcl-worker.mjs         playground
     web/ztcl-threads.mjs        playground

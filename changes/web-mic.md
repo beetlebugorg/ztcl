@@ -1,0 +1,1 @@
+- **Sound input on the web**: `ztcl::audio listen` works in `ztcl-host.wasm`. With `allow: ["mic"]`, `web/ztcl.mjs` asks the page for the microphone, and an AudioWorklet sends blocks of 20 ms at the rate of `-rate`. `mic` stays off by default. The playground has a new demo page with a level meter.
