@@ -51,6 +51,7 @@ command ztcl::speech {
         }
         returns {The name of the model command.}
         capability file
+        example {catch {ztcl::speech load} msg; set msg} {wrong # args: should be "ztcl::speech load path ?-weights file|int8?"} -note {A real load needs a model folder; the page of ztcl::speech has a full example.}
         error {ztcl::speech load} {wrong # args: should be "ztcl::speech load path ?-weights file|int8?"} {TCL WRONGARGS}
     }
 }

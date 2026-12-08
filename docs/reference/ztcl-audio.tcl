@@ -208,9 +208,13 @@ command ztcl::audio {
             It needs the capability `mic`, which registers `ztcl::audio::listen` and `ztcl::audio::inputs`, and the event loop. The OS can ask the user for permission before the first input: macOS and iOS show a prompt, Android needs the permission RECORD_AUDIO, and Windows has a privacy setting for the microphone. A denied permission gives the error `ZTCL AUDIO INPUT`.
         }
         returns {The handle of the input.}
+        flags {--allow audio,mic,event}
         capability mic
         see {{ztcl::audio inputs} {ztcl::audio stop}}
+        example {catch {ztcl::audio listen -rate 5 -command {}} msg; set msg} {bad rate "5": must be 8000 to 192000} -note {The rate is checked before the input opens.}
         error {ztcl::audio listen} {wrong # args: should be "ztcl::audio listen ?-rate HZ? ?-device NAME? ?-block MS? -command SCRIPT"} {TCL WRONGARGS}
+        error {ztcl::audio listen -block 1 -command {}} {bad block "1": must be 5 to 1000 milliseconds} {ZTCL AUDIO VALUE}
+        error {ztcl::audio listen -x 1 -command {}} {bad option "-x": must be -block, -command, -device, or -rate} {ZTCL AUDIO OPTION}
     }
 
     subcommand inputs {
@@ -218,22 +222,25 @@ command ztcl::audio {
         summary {Gives the names of the sound inputs.}
         description {Gives the names that `-device` of `ztcl::audio listen` accepts. On Linux these are the ALSA PCMs with an input, such as `default` and `hw:CARD=PCH,DEV=0`. It needs the capability `mic`.}
         returns {A list of names.}
+        flags {--allow audio,mic,event}
         capability mic
+        example {set names [expr {[catch {ztcl::audio inputs} r] ? {} : $r}]; string is list $names} 1 -note {The names depend on the machine.}
+        noerrors {A build with no sound input for the platform gives the error `a sound input is not available on this platform`, with the code `ZTCL AUDIO UNAVAILABLE`.}
     }
 
     subcommand stop {
         synopsis {ztcl::audio stop HANDLE}
+        synopsis {ztcl::audio stop MIC}
         synopsis {ztcl::audio stop VOICE ?-in MS|-at FRAME?}
         synopsis {ztcl::audio stop PATTERN ?-in MS|-at FRAME?}
         summary {Stops a sound or a pattern.}
-        description {Stops the sound of HANDLE. Its `-command` runs with `{status stopped}` from the event loop, and a later end from the host runs no script. A handle that ended is no error. A VOICE of the engine stops at once, or `-in MS` from now, or `-at FRAME`, with a fade of 64 frames; a voice that ended is no error, as for `after cancel`. A PATTERN plays no step at or after the frame of the stop; the voices of its hits play to their end. A pattern that ended is no error.}
+        description {Stops the sound of HANDLE. Its `-command` runs with `{status stopped}` from the event loop, and a later end from the host runs no script. A handle that ended is no error. A VOICE of the engine stops at once, or `-in MS` from now, or `-at FRAME`, with a fade of 64 frames; a voice that ended is no error, as for `after cancel`. A PATTERN plays no step at or after the frame of the stop; the voices of its hits play to their end. A pattern that ended is no error. A handle `micN` of `ztcl::audio listen` closes the sound input.}
         returns {An empty string.}
         see {{ztcl::audio play} {ztcl::audio pattern}}
         example {ztcl::audio stop audio7} {}
         example {ztcl::audio stop voice7} {}
         example {ztcl::audio stop pattern7} {}
         error {ztcl::audio stop x1} {bad handle "x1"} {ZTCL AUDIO HANDLE}
-        description {A handle `micN` of `ztcl::audio listen` closes the sound input.}
     }
 
     subcommand volume {
