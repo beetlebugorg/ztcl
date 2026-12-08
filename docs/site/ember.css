@@ -95,3 +95,5 @@
 }
 .btn.primary { background: var(--safe); color: var(--safe-ink); }
 .btn.primary:hover { background: var(--safe-strong); color: var(--safe-ink); }
+button#run { background: var(--safe); color: var(--safe-ink); }
+button#run:hover { background: var(--safe-strong); }
