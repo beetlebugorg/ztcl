@@ -252,6 +252,12 @@ pub fn build(b: *std.Build) void {
     for ([_][]const u8{ "src/vm/pgp.zig", "src/image/verity.zig" }) |f| {
         test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{ .root_source_file = b.path(f), .target = target, .optimize = optimize }) })).step);
     }
+    // The PDF reader and the deflate decoder are modules of their own
+    // (`pdfModules`), so their tests have their own binaries.
+    const pdf_mods = pdfModules(b, target, optimize);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .name = "pdf-test", .root_module = pdf_mods.pdf })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .name = "inflate-test", .root_module = pdf_mods.inflate })).step);
+    b.step("pdf-test", "Run the tests of the PDF reader").dependOn(&b.addRunArtifact(b.addTest(.{ .name = "pdf-test", .root_module = pdf_mods.pdf })).step);
     // The unit tests as a program, for a run on another system, such as
     // an Android emulator through adb (docs/android.md).
     const test_bin = b.step("test-bin", "Install the unit tests of the interpreter as zig-out/bin/ztcl-unit, and the host of the Tcl unit tests as zig-out/bin/ztcl-tcl-tests");
@@ -319,6 +325,12 @@ pub fn build(b: *std.Build) void {
     }) }));
     dns_fuzz.addPassthruArgs();
     b.step("dns-fuzz", "Fuzz the reader of DNS answers and of resolv.conf: zig build dns-fuzz -- --seconds N").dependOn(&dns_fuzz.step);
+    // The PDF fuzzer, with the runtime safety checks as in each build.
+    const pdf_fuzz_mod = b.createModule(.{ .root_source_file = b.path("src/pdf/fuzz.zig"), .target = target, .optimize = .ReleaseSafe });
+    pdf_fuzz_mod.addImport("inflate", b.createModule(.{ .root_source_file = b.path("src/inflate.zig"), .target = target, .optimize = .ReleaseSafe }));
+    const pdf_fuzz = b.addRunArtifact(b.addExecutable(.{ .name = "pdf-fuzz", .root_module = pdf_fuzz_mod }));
+    pdf_fuzz.addPassthruArgs();
+    b.step("pdf-fuzz", "Fuzz the PDF reader: zig build pdf-fuzz -- --seconds N").dependOn(&pdf_fuzz.step);
     b.step("virtio-fuzz", "Fuzz the virtio devices of ztcl::vm as a hostile guest: zig build virtio-fuzz -- --seconds N").dependOn(&virtio_fuzz.step);
     b.step("x509-fuzz", "Fuzz the DER, X.509, PEM, and chain code: zig build x509-fuzz -- --seconds N").dependOn(&x509_fuzz.step);
     // The test client of tools/test/tls-interop.tcl.
@@ -1647,9 +1659,37 @@ fn addCrypto(b: *std.Build, m: *std.Build.Module) void {
 /// (src/tls/aead.zig and src/more.zig check the CPU at run time), and
 /// stage 1 of the JSON parser. `addShared` gives them to each module of
 /// src/ in the build, so a new one goes here and in `sharedModule`.
-const shared_names = [_][]const u8{ "crypto_x86_avx2", "crypto_arm_aes", "json_index", "b64_simd" };
+/// `inflate` and `pdf` are the deflate decoder and the PDF reader
+/// (`pdfModules`).
+const shared_names = [_][]const u8{ "crypto_x86_avx2", "crypto_arm_aes", "json_index", "b64_simd", "inflate", "pdf" };
+
+/// The modules of the PDF reader and of the deflate decoder for each
+/// target and mode: one of each, as a file is in one module of a
+/// compile. Both have the runtime safety checks in each mode, as they
+/// read untrusted files (docs/dev/pdf.md, "Security and robustness").
+const PdfModules = struct { t: std.Build.ResolvedTarget, opt: ?std.builtin.OptimizeMode, inflate: *std.Build.Module, pdf: *std.Build.Module };
+var pdf_modules: std.ArrayList(PdfModules) = .empty;
+
+fn pdfModules(b: *std.Build, t: std.Build.ResolvedTarget, opt: ?std.builtin.OptimizeMode) PdfModules {
+    for (pdf_modules.items) |m| {
+        if (m.opt == opt and std.meta.eql(m.t.query, t.query)) return m;
+    }
+    // Debug and ReleaseSafe keep their mode; the others are ReleaseSafe.
+    const safe: ?std.builtin.OptimizeMode = if (opt) |o| switch (o) {
+        .Debug, .ReleaseSafe => o,
+        .ReleaseFast, .ReleaseSmall => .ReleaseSafe,
+    } else null;
+    const inflate = b.createModule(.{ .root_source_file = b.path("src/inflate.zig"), .target = t, .optimize = safe });
+    const pdf = b.createModule(.{ .root_source_file = b.path("src/pdf/pdf.zig"), .target = t, .optimize = safe });
+    pdf.addImport("inflate", inflate);
+    const m: PdfModules = .{ .t = t, .opt = opt, .inflate = inflate, .pdf = pdf };
+    pdf_modules.append(b.allocator, m) catch @panic("OOM");
+    return m;
+}
 
 fn sharedModule(b: *std.Build, comptime name: []const u8, t: std.Build.ResolvedTarget, opt: ?std.builtin.OptimizeMode) *std.Build.Module {
+    if (comptime std.mem.eql(u8, name, "inflate")) return pdfModules(b, t, opt).inflate;
+    if (comptime std.mem.eql(u8, name, "pdf")) return pdfModules(b, t, opt).pdf;
     const kt = kernelTarget(b, t);
     if (comptime std.mem.eql(u8, name, "json_index")) return jsonIndex(b, t, kt, opt);
     const file = comptime if (std.mem.eql(u8, name, "crypto_x86_avx2"))
@@ -1680,7 +1720,8 @@ fn isSrcModule(b: *std.Build, m: *std.Build.Module) bool {
     const p = b.allocator.dupe(u8, raw) catch @panic("OOM");
     std.mem.replaceScalar(u8, p, '\\', '/');
     if (!std.mem.startsWith(u8, p, "src/")) return false;
-    return !std.mem.startsWith(u8, p, "src/crypto/") and !std.mem.eql(u8, p, "src/json/index.zig");
+    return !std.mem.startsWith(u8, p, "src/crypto/") and !std.mem.eql(u8, p, "src/json/index.zig") and
+        !std.mem.startsWith(u8, p, "src/pdf/") and !std.mem.eql(u8, p, "src/inflate.zig");
 }
 
 /// Gives each module of src/ in each compile step of the build each

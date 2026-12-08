@@ -23,7 +23,7 @@ const std = @import("std");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
 const more = @import("more.zig");
-const inflate = @import("inflate.zig");
+const inflate = @import("inflate");
 const flate = std.compress.flate;
 
 const Interp = interp.Interp;
