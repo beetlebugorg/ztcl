@@ -962,8 +962,8 @@ pub fn dropInterp(ip: *Interp) void {
 const LIMIT_COMMANDS: c_int = 1;
 const LIMIT_TIME: c_int = 2;
 
-/// `Tcl_Time` of tcl.h.
-const Time = extern struct { sec: c_long, usec: c_long };
+/// `Tcl_Time` of tcl.h, with the layout of the level.
+const Time = @import("threads.zig").Time;
 
 pub const LimitHandlerProc = *const fn (?*anyopaque, *Interp) callconv(.c) void;
 pub const LimitDeleteProc = *const fn (?*anyopaque) callconv(.c) void;
@@ -1049,9 +1049,9 @@ fn commandCount(ip: *Interp) i64 {
 }
 
 fn now() Time {
-    var t: @import("threads.zig").Time = undefined;
+    var t: Time = undefined;
     @import("threads.zig").Tcl_GetTime(&t);
-    return .{ .sec = t.sec, .usec = t.usec };
+    return t;
 }
 
 fn timeOver(l: *Limit) bool {

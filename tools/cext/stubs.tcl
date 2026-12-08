@@ -38,6 +38,25 @@ set s [exec {*}$cc -E -P -DHAVE_UNISTD_H -DHAVE_SYS_PARAM_H -DHAVE_STDINT_H \
     -I$tcl/generic -I$tcl/unix -x c - << $hc]
 set win [exec {*}$wincc -E -P -I$tcl/generic -I$tcl/win -x c - << $hc]
 
+# The text x with each `__attribute__ ((...))`, with its nested
+# parentheses, removed. Tcl 9 puts one before a slot (TCL_NORETURN) and
+# one after it (the printf format), as in `Tcl_Panic`.
+proc noattr {x} {
+    while {[set at [string first __attribute__ $x]] >= 0} {
+        set i [string first ( $x $at]
+        if {$i < 0} break
+        set depth 0
+        for {set j $i} {$j < [string length $x]} {incr j} {
+            switch -- [string index $x $j] {
+                ( {incr depth}
+                ) {if {[incr depth -1] == 0} break}
+            }
+        }
+        set x [string replace $x $at $j]
+    }
+    return [string trim [regsub -all {\s+} $x " "]]
+}
+
 # The field names of the struct T, with null for a reserved slot.
 proc fields {t src} {
     if {![regexp "typedef struct $t \\{(.*?)\\} $t;" $src - body]} {
@@ -49,8 +68,10 @@ proc fields {t src} {
         if {[string trim $x] eq ""} continue
         if {[incr n] <= 2} continue
         set x [regsub -all {\s+} [string trim $x] " "]
-        set x [string trim [regsub {__attribute__\s*\(\(.*\)\)$} $x ""]]
-        regexp {^(.*?)\(\s*\*\s*(\w+)\)\s*\((.*)\)$} $x - ret name plist
+        set x [noattr $x]
+        if {![regexp {^(.*?)\(\s*\*\s*(\w+)\)\s*\((.*)\)$} $x - ret name plist]} {
+            error "slot [expr {$n - 3}] of $t: no function pointer in \"$x\""
+        }
         if {[string match reserved* $name]} {
             lappend out null
         } else {
