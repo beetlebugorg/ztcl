@@ -22,7 +22,7 @@ command ztcl::audio {
     see {ztcl::device}
     example {catch {ztcl::audio play -data RIFF} msg opts; list $msg [dict get $opts -errorcode]} {{audio is not available on this platform} {ZTCL AUDIO UNAVAILABLE}}
     error {ztcl::audio} {wrong # args: should be "ztcl::audio subcommand ?arg ...?"} {TCL WRONGARGS}
-    error {ztcl::audio bogus} {unknown or ambiguous subcommand "bogus": must be cget, configure, info, load, pattern, play, position, render, session, stop, tempo, unload, or volume} {TCL LOOKUP SUBCOMMAND}
+    error {ztcl::audio bogus} {unknown or ambiguous subcommand "bogus": must be cget, configure, info, inputs, listen, load, pattern, play, position, render, session, stop, tempo, unload, or volume} {TCL LOOKUP SUBCOMMAND}
 
     subcommand session {
         synopsis {ztcl::audio session ?KIND?}
@@ -199,6 +199,28 @@ command ztcl::audio {
         error {ztcl::audio tempo $m} {wrong # args: should be "ztcl::audio tempo pattern bpm ?-bar n|-at frame?"} {TCL WRONGARGS}
     }
 
+    subcommand listen {
+        synopsis {ztcl::audio listen ?-rate HZ? ?-device NAME? ?-block MS? -command SCRIPT}
+        summary {Opens a sound input, such as a microphone, and gives its samples to a script.}
+        description {
+            Opens the input NAME of `ztcl::audio inputs`, or the default input, and gives a handle such as `mic3`. `-rate` is the rate to ask for, from 8000 to 192000 (48000 by default); the system can give another. SCRIPT runs from the event loop for each block of `-block` milliseconds (20 by default, 5 to 1000), with the list of its mono samples from -1 to 1 appended. An interpreter has one input at a time. `ztcl::audio stop HANDLE` closes it.
+
+            It needs the capability `mic`, which registers `ztcl::audio::listen` and `ztcl::audio::inputs`, and the event loop. The OS can ask the user for permission before the first input: macOS and iOS show a prompt, Android needs the permission RECORD_AUDIO, and Windows has a privacy setting for the microphone. A denied permission gives the error `ZTCL AUDIO INPUT`.
+        }
+        returns {The handle of the input.}
+        capability mic
+        see {{ztcl::audio inputs} {ztcl::audio stop}}
+        error {ztcl::audio listen} {wrong # args: should be "ztcl::audio listen ?-rate HZ? ?-device NAME? ?-block MS? -command SCRIPT"} {TCL WRONGARGS}
+    }
+
+    subcommand inputs {
+        synopsis {ztcl::audio inputs}
+        summary {Gives the names of the sound inputs.}
+        description {Gives the names that `-device` of `ztcl::audio listen` accepts. On Linux these are the ALSA PCMs with an input, such as `default` and `hw:CARD=PCH,DEV=0`. It needs the capability `mic`.}
+        returns {A list of names.}
+        capability mic
+    }
+
     subcommand stop {
         synopsis {ztcl::audio stop HANDLE}
         synopsis {ztcl::audio stop VOICE ?-in MS|-at FRAME?}
@@ -211,6 +233,7 @@ command ztcl::audio {
         example {ztcl::audio stop voice7} {}
         example {ztcl::audio stop pattern7} {}
         error {ztcl::audio stop x1} {bad handle "x1"} {ZTCL AUDIO HANDLE}
+        description {A handle `micN` of `ztcl::audio listen` closes the sound input.}
     }
 
     subcommand volume {

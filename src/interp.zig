@@ -2068,6 +2068,7 @@ pub const Interp = struct {
         if ((comptime features.on("location")) and (new & @backingInt(Capability.location) != 0)) try @import("location.zig").register(it);
         if ((comptime features.on("motion")) and (new & @backingInt(Capability.sensors) != 0)) try @import("motion.zig").register(it);
         if ((comptime features.on("audio")) and (new & @backingInt(Capability.audio) != 0)) try @import("audio.zig").register(it);
+        if ((comptime features.on("mic")) and (new & @backingInt(Capability.mic) != 0)) try @import("audio/mic.zig").register(it);
         if ((comptime features.on("vm")) and (new & @backingInt(Capability.vm) != 0)) try @import("microvm.zig").register(it);
         if ((comptime @import("build_options").mod_tensor) and (new & @backingInt(Capability.gpu) != 0)) try @import("tensor/gpu.zig").register(it);
         if ((comptime features.on("meter")) and (new & @backingInt(Capability.meter) != 0)) try it.register("ztcl::meter", @import("metercmd.zig").cmdMeter);
