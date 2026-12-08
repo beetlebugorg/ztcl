@@ -1313,6 +1313,8 @@ const all_modules = [_]Mod{
     .{ .name = "markdown", .std = true },
     .{ .name = "typeset", .std = true },
     .{ .name = "tensor", .std = true },
+    // Speech to text (docs/modules/speech.md): native code only.
+    .{ .name = "speech", .std = true, .needs = &.{"tensor"} },
     .{ .name = "template", .std = true },
     // SQLite (ztcl#1218): the amalgamation, compiled with no C library.
     // Off by default, and never in the WebAssembly builds.
