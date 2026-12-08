@@ -1050,6 +1050,12 @@ jobs:
           TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/tclsh.tcl
           zig build libztcl --prefix "$RUNNER_TEMP/kit"
           TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/kit.tcl "$RUNNER_TEMP/kit" zig-out/bin/ztcl
+      # The import table of _tkinter at each level (ztcl#1365): at 8.6
+      # also on the Tcl 8.6.16 of the step above.
+      - name: Check the import table of _tkinter
+        run: |
+          ulimit -v 6000000
+          for level in 8.6 9.0 9.1; do tools/libztcl/api.sh "$level" || exit 1; done
 
   # The checks of the cext job on macOS, with the Tcl 8.6 of Homebrew:
   # the loader of dyld, its text of a failed load, and the BSD tools of

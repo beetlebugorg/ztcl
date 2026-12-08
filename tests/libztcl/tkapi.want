@@ -1,0 +1,23 @@
+ok a string of 3 characters
+ok a list of 3
+ok Tcl_SplitList
+ok a dict as a list
+ok a bignum of 2**70 through mp_to_ubin
+ok Tcl_NewBignumObj of mp_read_radix
+ok a double
+ok Tcl_ExprLong, Tcl_GetInt, and wide ints
+ok Tcl_ExprString
+ok Tcl_ExprBoolean of 1 < 2
+ok Tcl_GetBoolean and Tcl_GetBooleanFromObj
+ok a byte array
+ok Tcl_GetObjType of list and double
+ok a variable set and read
+ok an object command called from a script
+ok Tcl_EvalObjv with an error and Tcl_AddErrorInfo
+ok Tcl_DeleteCommand
+ok Tcl_RecordAndEval
+ok Tcl_EvalFile
+ok Tcl_StaticPackage and load
+ok Tcl_GetThreadData gives a zeroed block
+ok a timer that fires in Tcl_DoOneEvent
+ok an event queued with Tcl_ThreadQueueEvent from a second thread
