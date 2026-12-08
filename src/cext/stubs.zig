@@ -16,6 +16,7 @@ const slots = @import("table.zig").slots;
 const cext = @import("cext.zig");
 
 const table = @import("table.zig");
+const abi = @import("abi.zig");
 
 pub const magic = table.magic;
 pub const Kind = table.Kind;
@@ -77,6 +78,13 @@ fn missingFn(comptime k: Kind, comptime i: usize) *const anyopaque {
 
 fn fill(comptime k: Kind) [len(k)]?*const anyopaque {
     return table.fill(groups, k, missingFn);
+}
+
+// The builds of 9.0 and 9.1 stop when the function of a public slot has
+// the integer types of another release (ztcl#1364). At 8.6 the test of
+// cext.zig checks the same.
+comptime {
+    if (abi.version != .@"8.6") abi.requireSizes(groups);
 }
 
 const plat_table: Table(table.plat.len) = .{ .magic = magic, .hooks = null, .slots = fill(.plat) };

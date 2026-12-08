@@ -12,13 +12,17 @@
 //! types of each public slot of each release (`slots*.zig`). `mismatches`
 //! compares the type of each Zig function of a slot with it, at compile
 //! time: the result, the count of parameters, and each parameter that is
-//! an `int`, a `Tcl_Size`, or a pointer to one of them. A slot of the
-//! wrong type reads the wrong bytes of a 64-bit argument, so a build for
-//! a release fails when one slot differs.
+//! an `int`, a `Tcl_Size`, or a pointer to one of them, and gives the
+//! first place that differs ("argument 3"). A slot of the wrong type
+//! reads the wrong bytes of a 64-bit argument. So a build of 9.0 or 9.1
+//! stops with a compile error that lists each such slot
+//! (`requireSizes`, ztcl#1364), and at 8.6 a test of `cext.zig` checks
+//! the same.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const Slot = @import("slots.zig").Slot;
 
 pub const Version = enum {
     @"8.6",
@@ -79,43 +83,69 @@ fn want(comptime c: u8, comptime S: type) u8 {
     return c;
 }
 
-fn matches(comptime F: type, comptime sig: []const u8, comptime S: type) bool {
+/// The first place where the type of function `F` differs from the
+/// signature `sig` of the headers with Size `S`, or null when it has the
+/// same integer types: "the result", "argument N" (from 1), "the count
+/// of arguments", or "the `...`".
+pub fn firstMismatch(comptime F: type, comptime sig: []const u8, comptime S: type) ?[]const u8 {
     const f = @typeInfo(F).@"fn";
     const fixed = if (std.mem.indexOfScalar(u8, sig, '.')) |i| i else sig.len;
-    if (f.param_types.len != fixed - 1) return false;
-    if (f.attrs.varargs != (fixed != sig.len)) return false;
+    // A variadic slot on x86-64 Windows is a naked entry point of
+    // `va.zig` with no parameter types. The tests of `va.zig` check it.
+    if (fixed != sig.len and std.meta.activeTag(f.attrs.@"callconv") == .naked) return null;
+    if (f.param_types.len != fixed - 1) return "the count of arguments";
+    if (f.attrs.varargs != (fixed != sig.len)) return "the `...`";
     const strict = "izIZ";
-    const r = f.return_type orelse return false;
+    const r = f.return_type orelse return "the result";
     const rw = want(sig[0], S);
-    if (std.mem.indexOfScalar(u8, strict, rw) != null and letter(r, S) != rw) return false;
-    if (rw == 'v' and letter(r, S) != 'v') return false;
+    if (std.mem.indexOfScalar(u8, strict, rw) != null and letter(r, S) != rw) return "the result";
+    if (rw == 'v' and letter(r, S) != 'v') return "the result";
     inline for (f.param_types, 1..) |pt, i| {
         const w = want(sig[i], S);
-        const T = pt orelse return false;
+        const at = std.fmt.comptimePrint("argument {d}", .{i});
+        const T = pt orelse return at;
         const got = letter(T, S);
-        if (std.mem.indexOfScalar(u8, strict, w) != null and got != w) return false;
+        if (std.mem.indexOfScalar(u8, strict, w) != null and got != w) return at;
         // A Zig `c_int` or `isize` where the C type is another one, such
         // as `unsigned` or `long`, is a fault of the same kind.
-        if (w == 'o' and (got == 'z' or got == 'Z')) return false;
+        if (w == 'o' and (got == 'z' or got == 'Z')) return at;
     }
-    return true;
+    return null;
 }
 
-/// The names of the public slots of release `v` whose function in
-/// `groups` has other integer types than the headers of `v`.
-pub fn mismatches(comptime groups: anytype, comptime v: Version) []const []const u8 {
+/// The slots of `public` whose function in `groups` has other integer
+/// types than its signature with Size `S`, each as "NAME: PLACE".
+pub fn check(comptime groups: anytype, comptime public: []const ?Slot, comptime S: type) []const []const u8 {
     @setEvalBranchQuota(2_000_000);
     comptime {
         var out: []const []const u8 = &.{};
-        for (v.slots().public) |slot| {
+        for (public) |slot| {
             const s = slot orelse continue;
             for (groups) |g| {
                 if (@hasDecl(g, s.name)) {
-                    if (!matches(@TypeOf(@field(g, s.name)), s.sig, v.SizeOf())) out = out ++ .{s.name};
+                    if (firstMismatch(@TypeOf(@field(g, s.name)), s.sig, S)) |at| out = out ++ .{s.name ++ ": " ++ at};
                     break;
                 }
             }
         }
         return out;
+    }
+}
+
+/// The slots of release `v` whose function in `groups` has other integer
+/// types than the headers of `v`, each as "NAME: PLACE".
+pub fn mismatches(comptime groups: anytype, comptime v: Version) []const []const u8 {
+    return check(groups, &v.slots().public, v.SizeOf());
+}
+
+/// A compile error that lists each slot of `mismatches` for the release
+/// of this build. The builds of 9.0 and 9.1 call it (ztcl#1364).
+pub fn requireSizes(comptime groups: anytype) void {
+    comptime {
+        const bad = mismatches(groups, version);
+        if (bad.len == 0) return;
+        var msg: []const u8 = "slots with the integer types of another Tcl release than " ++ @tagName(version) ++ ":";
+        for (bad) |b| msg = msg ++ "\n  " ++ b;
+        @compileError(msg);
     }
 }
