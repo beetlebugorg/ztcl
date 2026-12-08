@@ -259,3 +259,38 @@ test "inflate: a stored block and bad input" {
         _ = inflate(&big, &in) catch {};
     }
 }
+
+/// The result of `inflatePartial`: the bytes written, the bytes of the
+/// input used, and the error that stopped the decode, if one did.
+pub const Partial = struct { n: usize, used: usize, err: ?Error };
+
+/// `inflateUsed` that keeps the output before an error: a cut or
+/// broken stream (common in PDF files) gives the bytes decoded up to
+/// the error. `error.TooLong` means that `out` was full.
+pub fn inflatePartial(out: []u8, in: []const u8) Partial {
+    var s: State = .{ .in = in, .out = out };
+    while (true) {
+        const last = s.bits(1) catch |e| return .{ .n = s.n, .used = s.pos, .err = e };
+        const kind = s.bits(2) catch |e| return .{ .n = s.n, .used = s.pos, .err = e };
+        (switch (kind) {
+            0 => stored(&s),
+            1 => fixed(&s),
+            2 => dynamic(&s),
+            else => error.BadData,
+        }) catch |e| return .{ .n = s.n, .used = s.pos, .err = e };
+        if (last == 1) return .{ .n = s.n, .used = s.pos, .err = null };
+    }
+}
+
+test "inflatePartial keeps the output before a cut" {
+    // "hello hello hello" as raw deflate, from gzip -9.
+    const full = [_]u8{ 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x57, 0xc8, 0x40, 0x90, 0x00 };
+    var out: [64]u8 = undefined;
+    const r = inflatePartial(&out, &full);
+    try std.testing.expect(r.err == null);
+    try std.testing.expectEqualStrings("hello hello hello", out[0..r.n]);
+    const cut = inflatePartial(&out, full[0..5]);
+    try std.testing.expect(cut.err != null);
+    try std.testing.expect(cut.n > 0 and cut.n < 17);
+    try std.testing.expectEqualStrings("hello hello hello"[0..cut.n], out[0..cut.n]);
+}
