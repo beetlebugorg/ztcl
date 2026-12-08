@@ -19,9 +19,9 @@ Each release also has an archive for Linux on x86-64 and arm64, macOS on x86-64 
 
 ```sh
 $ R=https://github.com/beetlebugorg/ztcl/releases/download
-$ A=ztcl-1.0.0-beta.13-x86_64-linux-musl.tar.gz
-$ curl -LO $R/v1.0.0-beta.13/$A             # the archive
-$ curl -LO $R/v1.0.0-beta.13/SHA256SUMS     # the checksums
+$ A=ztcl-1.0.0-beta.14-x86_64-linux-musl.tar.gz
+$ curl -LO $R/v1.0.0-beta.14/$A             # the archive
+$ curl -LO $R/v1.0.0-beta.14/SHA256SUMS     # the checksums
 $ sha256sum -c SHA256SUMS --ignore-missing
 $ tar xzf $A
 ```
@@ -120,7 +120,7 @@ The version of the Tcl language is the only version that a script can read. `ztc
 
 ```sh
 $ ztcl version
-ztcl 1.0.0-beta.13 (9.1.0) x86_64-linux-musl fast abc1234
+ztcl 1.0.0-beta.14 (9.1.0) x86_64-linux-musl fast abc1234
 ```
 
 `ztcl --version` prints the same line. A build with no `-Dcommit` has no commit at the end of the line.
@@ -163,7 +163,7 @@ You still need the facts of the host and of the build when you report a bug or c
 
 ```sh
 $ ztcl env
-ZTCL_VERSION=1.0.0-beta.13
+ZTCL_VERSION=1.0.0-beta.14
 ZTCL_COMMIT=abc1234
 ZTCL_TARGET=x86_64-linux-musl
 ZTCL_MODE=fast
@@ -183,7 +183,7 @@ $ ztcl env ZTCL_TARGET ZTCL_JIT
 x86_64-linux-musl
 on
 $ ztcl env -json
-{"ZTCL_VERSION":"1.0.0-beta.13","ZTCL_COMMIT":"abc1234", ...}
+{"ZTCL_VERSION":"1.0.0-beta.14","ZTCL_COMMIT":"abc1234", ...}
 ```
 
 > [!HINT]
