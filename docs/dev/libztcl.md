@@ -23,7 +23,9 @@ Each level has its own stubs tables (ztcl#1360): `src/cext/table.zig` uses the s
 | Exports on x86-64 Windows (`dumpbin -exports`, 2026-12-08) | 825 | 794 | 812 |
 | Only at this level, for example | `Tcl_Eval`, `Tcl_StaticPackage`, `Tcl_Main` | `Tcl_GetBoolFromObj`, `TclZipfs_Mount` (also 9.1), `Tcl_GetString`, `Tcl_GetBoolean` (also 8.6) | `Tcl_GetMonotonicTime`, `Tcl_IsEmpty` |
 
-`tools/libztcl/exports.sh [zig]` builds the three levels and checks these names with `nm` (Linux, macOS) or `dumpbin` (Windows, `DUMPBIN`). In Tcl 9, `Tcl_Main` is a macro of `Tcl_MainEx`, so the 9 levels do not export it.
+`tools/libztcl/exports.sh [zig]` builds the three levels and checks these names with `nm` (Linux, macOS) or `dumpbin` (Windows, `DUMPBIN`). In Tcl 9, `Tcl_Main` is a macro of `Tcl_MainEx`, so the 9 levels do not export it. Tcl 9 declares `Tcl_InitSubsystems`, `Tcl_FindExecutable`, `Tcl_SetPanicProc`, and `Tcl_StaticLibrary` in `tcl.h` outside the stubs table, so the 9 levels export them from `app.extra9`; the first three give the patch level of the level.
+
+At 9 (ztcl#1361) `Tcl_Obj.refCount` and `Tcl_Obj.length` are `Tcl_Size`, at the offsets of 8.6 on a 64-bit target (0, 8, 16, 24, and 32, checked at compile time), `Tcl_ObjType` has `version` and the 8 function pointers of Tcl 9 (112 bytes, each null in a type of ztcl), and `Tcl_Time.sec` is a `long long`. `Tcl_GetObjType` gives null for `int` and `bytearray`, and an int has the type `wideInt`. `tools/libztcl/size9.sh [zig]` builds the 9.0 and 9.1 libraries and runs `tests/libztcl/size9.c` on each: the `Tcl_Size` slots that `_tkinter` calls, with each output variable filled with ones first.
 
 On x86-64 Windows the variadic slots have the entry points of `src/cext/va.zig` (ztcl#1367), the thread slots use an SRWLOCK, a CONDITION_VARIABLE, and CreateThread (`src/cext/pthread_windows.zig`), and `load` uses LoadLibraryW (`src/cext/dl.zig`). A program with `wmain` gets `Tcl_MainExW`, and the platform stubs tables have the layout of Windows there (`Tcl_WinUtfToTChar`, `Tcl_WinTCharToUtf`). The library has the cext code of `-Dcext=true` in it, so `load` of C packages works in each interp.
 

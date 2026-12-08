@@ -22,6 +22,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const cext = @import("cext.zig");
+const abi = @import("abi.zig");
 const obj = @import("obj.zig");
 const interp_mod = @import("../interp.zig");
 const value = @import("../value.zig");
@@ -296,9 +297,42 @@ pub const slots = struct {
 
 pub const AppInitFn = *const fn (*Shadow) callconv(.c) c_int;
 
+/// The patch level of the C API level, as the 9 forms of `extra9` give it.
+const patch_level: [*:0]const u8 = switch (@import("api.zig").level) {
+    .v8_6 => "8.6.16",
+    .v9_0 => "9.0.4",
+    .v9_1 => "9.1.0",
+};
+
+/// The functions that `tcl.h` of Tcl 9 declares outside the stubs table
+/// (ztcl#1361). At 8.6 the first three are slots with no result, and
+/// `Tcl_StaticPackage` is the slot of `Tcl_StaticLibrary`. At 9
+/// `Tcl_InitSubsystems`, `Tcl_FindExecutable`, and `Tcl_SetPanicProc`
+/// give the patch level, as Tcl gives its version text.
+pub const extra9 = struct {
+    pub fn Tcl_InitSubsystems() callconv(.c) [*:0]const u8 {
+        return patch_level;
+    }
+
+    pub fn Tcl_FindExecutable(argv0: ?[*:0]const u8) callconv(.c) [*:0]const u8 {
+        @import("pkgs.zig").slots.Tcl_FindExecutable(argv0);
+        return patch_level;
+    }
+
+    pub fn Tcl_SetPanicProc(p: ?@import("mem.zig").PanicProc) callconv(.c) [*:0]const u8 {
+        @import("mem.zig").slots.Tcl_SetPanicProc(p);
+        return patch_level;
+    }
+
+    pub fn Tcl_StaticLibrary(sh: ?*Shadow, prefix: [*:0]const u8, init: ?cext.InitFn, safe_init: ?cext.InitFn) callconv(.c) void {
+        @import("pkgs.zig").slots.Tcl_StaticPackage(sh, prefix, init, safe_init);
+    }
+};
+
 /// The functions of `tcl.h` outside the stubs table.
 pub const extra = struct {
-    pub fn Tcl_MainEx(argc: c_int, argv: [*]const [*:0]const u8, app_init: ?AppInitFn, sh_in: ?*Shadow) callconv(.c) noreturn {
+    /// `argc` is a `Tcl_Size`: `int` at 8.6 and `ptrdiff_t` at 9.
+    pub fn Tcl_MainEx(argc: abi.Size, argv: [*]const [*:0]const u8, app_init: ?AppInitFn, sh_in: ?*Shadow) callconv(.c) noreturn {
         const sh = sh_in orelse {
             _ = @import("../sys.zig").write(2, "libztcl: Tcl_CreateInterp failed\n");
             std.c.exit(1);
@@ -309,7 +343,7 @@ pub const extra = struct {
 
     /// `Tcl_MainEx` of a program with the arguments in UTF-16 on Windows
     /// (`wmain`): with UNICODE, tclDecls.h names `Tcl_MainEx` so there.
-    pub fn Tcl_MainExW(argc: c_int, argv: [*]const [*:0]const u16, app_init: ?AppInitFn, sh_in: ?*Shadow) callconv(.c) noreturn {
+    pub fn Tcl_MainExW(argc: abi.Size, argv: [*]const [*:0]const u16, app_init: ?AppInitFn, sh_in: ?*Shadow) callconv(.c) noreturn {
         const n: usize = @intCast(argc);
         const list = gpa.alloc([*:0]const u8, n) catch std.c.exit(1);
         for (list, argv[0..n]) |*d, w| {

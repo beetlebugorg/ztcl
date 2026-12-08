@@ -79,6 +79,13 @@ comptime {
         @export(&@field(app.extra, nm), .{ .name = nm });
     }
     // Tcl 9 has Tcl_Main as a macro of Tcl_MainEx.
-    if (@import("cext/abi.zig").version == .@"8.6") @export(&app.extra.Tcl_Main, .{ .name = "Tcl_Main" });
+    if (@import("cext/abi.zig").version == .@"8.6") {
+        @export(&app.extra.Tcl_Main, .{ .name = "Tcl_Main" });
+    } else {
+        // Tcl 9 declares these in tcl.h, outside the stubs table.
+        for (.{ "Tcl_InitSubsystems", "Tcl_FindExecutable", "Tcl_SetPanicProc", "Tcl_StaticLibrary" }) |nm| {
+            @export(&@field(app.extra9, nm), .{ .name = nm });
+        }
+    }
     if (@import("builtin").os.tag == .windows) @export(&app.extra.Tcl_MainExW, .{ .name = "Tcl_MainExW" });
 }
