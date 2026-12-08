@@ -333,3 +333,161 @@ pub fn tiered(gpa: std.mem.Allocator, h: *const Head, f: *Fetch, sc: *Scratch, t
     r.reqs = f.reqs - q0;
     return r;
 }
+
+/// Decodes block bi of the list at off with n postings into docs and
+/// imps, and returns the count. prev is the last document of block bi - 1
+/// (or maxInt(u32) for block 0).
+fn decodeBlock(file: []const u8, off: u64, n: usize, bi: usize, docs: []u32, imps: []u32) usize {
+    const nb = (n + seg.block_n - 1) / seg.block_n;
+    const skip = file[off..];
+    const data = file.ptr + off + nb * 12;
+    const start: u32 = if (bi == 0) 0 else std.mem.readInt(u32, skip[(bi - 1) * 12 + 4 ..][0..4], .little);
+    var prev: u32 = if (bi == 0) std.math.maxInt(u32) else std.mem.readInt(u32, skip[(bi - 1) * 12 ..][0..4], .little);
+    const sk = skip[bi * 12 ..][0..12];
+    const cnt: usize = @as(usize, sk[11]) + 1;
+    pack.unpack(data + start, cnt, sk[9], docs[0..cnt]);
+    pack.unpack(data + start + pack.packedLen(cnt, sk[9]), cnt, sk[10], imps[0..cnt]);
+    for (docs[0..cnt]) |*d| {
+        d.* = prev +% d.* +% 1;
+        prev = d.*;
+    }
+    return cnt;
+}
+
+fn blockBytes(file: []const u8, off: u64, n: usize, bi: usize) u64 {
+    const skip = file[off..];
+    const start: u32 = if (bi == 0) 0 else std.mem.readInt(u32, skip[(bi - 1) * 12 + 4 ..][0..4], .little);
+    const end = std.mem.readInt(u32, skip[bi * 12 + 4 ..][0..4], .little);
+    _ = n;
+    return end - start;
+}
+
+/// The block-max path. Round trip 1: the dictionary blocks. Round trip 2:
+/// for each term with a tier, the tier and the skip table of the full
+/// list in one range (they are adjacent); for each other term, its full
+/// list. The 10th lower bound of the tiers is the threshold. The doc
+/// space splits at each block end of each term; the upper bound of an
+/// interval is the sum of the largest impact of the block of each term
+/// that covers it. Round trip 3: the blocks of each interval with an upper
+/// bound >= the threshold. The scores of the documents in those intervals
+/// are exact, and no other document can score above the threshold. Round
+/// trip 4: the titles.
+pub fn blockmax(gpa: std.mem.Allocator, h: *const Head, f: *Fetch, sc: *Scratch, terms: []const []const u8) Result {
+    var r = Result{};
+    const b0 = f.bytes;
+    const q0 = f.reqs;
+    var info: [8]Term = undefined;
+    for (terms, 0..) |term, i| info[i] = lookup(h, f, term);
+    r.rounds += f.round();
+
+    var w: [8]f32 = @splat(0);
+    var nb: [8]usize = @splat(0);
+    for (terms, 0..) |_, i| {
+        const t = info[i];
+        if (!t.found) continue;
+        w[i] = idf(h, t.df);
+        if (t.ninline > 0) {
+            var ii: [2]u32 = undefined;
+            for (0..t.ninline) |j| ii[j] = t.iimps[j];
+            addList(gpa, sc, t.idocs[0..t.ninline], ii[0..t.ninline], w[i]);
+        } else if (t.tier_bytes == 0) {
+            decode(f, t.list_off, t.list_bytes, t.df, sc.docs, sc.imps);
+            addList(gpa, sc, sc.docs[0..t.df], sc.imps[0..t.df], w[i]);
+        } else {
+            nb[i] = (t.df + seg.block_n - 1) / seg.block_n;
+            _ = f.get(t.tier_off, t.tier_bytes + nb[i] * 12);
+            decode(f, t.tier_off, t.tier_bytes, seg.tier_n, sc.docs, sc.imps);
+            addList(gpa, sc, sc.docs[0..seg.tier_n], sc.imps[0..seg.tier_n], w[i]);
+        }
+    }
+    r.rounds += f.round();
+    topk(gpa, sc, &r);
+    const theta: f32 = if (r.n == 10) r.top[9].score else 0;
+    reset(sc);
+
+    // The upper bound of each interval. The cursor of each tiered term
+    // walks its skip table; the terms with exact lists add their exact
+    // scores later, so the bound adds their largest impact.
+    var exact_max: f32 = 0;
+    for (terms, 0..) |_, i| {
+        const t = info[i];
+        if (t.found and nb[i] == 0) exact_max += scale(w[i], if (t.ninline > 0) @max(t.iimps[0], t.iimps[t.ninline - 1]) else t.maxi);
+    }
+    var need = std.AutoHashMap(u64, void).init(gpa); // (term << 32 | block)
+    defer need.deinit();
+    var cur: [8]usize = @splat(0);
+    var lo: u64 = 0;
+    while (true) {
+        // The interval starts at lo and ends at the smallest block end.
+        var hi: u64 = std.math.maxInt(u64);
+        var ub = exact_max;
+        var any = false;
+        for (terms, 0..) |_, i| {
+            if (nb[i] == 0 or cur[i] >= nb[i]) continue;
+            any = true;
+            const sk = f.file[info[i].list_off + cur[i] * 12 ..][0..12];
+            hi = @min(hi, std.mem.readInt(u32, sk[0..4], .little));
+            ub += scale(w[i], sk[8]);
+        }
+        if (!any) break;
+        if (ub >= theta) {
+            for (terms, 0..) |_, i| {
+                if (nb[i] > 0 and cur[i] < nb[i]) need.put(@as(u64, i) << 32 | cur[i], {}) catch unreachable;
+            }
+        }
+        for (terms, 0..) |_, i| {
+            if (nb[i] == 0 or cur[i] >= nb[i]) continue;
+            const sk = f.file[info[i].list_off + cur[i] * 12 ..][0..12];
+            if (std.mem.readInt(u32, sk[0..4], .little) == hi) cur[i] += 1;
+        }
+        lo = hi + 1;
+    }
+
+    // Round trip 3: the needed blocks; a run of adjacent blocks is one
+    // range. Then the exact scores.
+    var hot = std.AutoHashMap(u32, void).init(gpa);
+    defer hot.deinit();
+    for (terms, 0..) |_, i| {
+        if (nb[i] == 0) continue;
+        var prev_needed = false;
+        for (0..nb[i]) |bi| {
+            const needed = need.contains(@as(u64, i) << 32 | bi);
+            if (needed) {
+                const bytes = blockBytes(f.file, info[i].list_off, info[i].df, bi);
+                f.bytes += bytes;
+                if (!prev_needed) f.reqs += 1;
+                f.round_used = true;
+                const cnt = decodeBlock(f.file, info[i].list_off, info[i].df, bi, sc.docs, sc.imps);
+                addList(gpa, sc, sc.docs[0..cnt], sc.imps[0..cnt], w[i]);
+                for (sc.docs[0..cnt]) |d| hot.put(d, {}) catch unreachable;
+            }
+            prev_needed = needed;
+        }
+    }
+    r.rounds += f.round();
+    // Add the exact lists again for the hot documents only: a document
+    // outside each needed block of the tiered terms has an upper bound
+    // below the threshold, unless no term has a tier.
+    var has_tier = false;
+    for (nb[0..terms.len]) |x| has_tier = has_tier or x > 0;
+    for (terms, 0..) |_, i| {
+        const t = info[i];
+        if (!t.found or nb[i] > 0) continue;
+        if (t.ninline > 0) {
+            var ii: [2]u32 = undefined;
+            for (0..t.ninline) |j| ii[j] = t.iimps[j];
+            addList(gpa, sc, t.idocs[0..t.ninline], ii[0..t.ninline], w[i]);
+        } else {
+            decode(f, t.list_off, t.list_bytes, t.df, sc.docs, sc.imps);
+            addList(gpa, sc, sc.docs[0..t.df], sc.imps[0..t.df], w[i]);
+        }
+    }
+    _ = f.round();
+    topk(gpa, sc, &r);
+    reset(sc);
+    for (r.top[0..r.n]) |hh| _ = f.get(h.title_off + @as(u64, hh.doc) * h.title_w, h.title_w);
+    r.rounds += f.round();
+    r.bytes = f.bytes - b0;
+    r.reqs = f.reqs - q0;
+    return r;
+}
