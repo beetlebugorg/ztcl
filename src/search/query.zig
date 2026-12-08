@@ -121,8 +121,7 @@ pub fn lookup(h: *const Head, f: *Fetch, term: []const u8) Term {
     const b0 = h.blockOff(lo);
     const b1 = if (lo + 1 < h.nblocks) h.blockOff(lo + 1) else h.dict_len;
     const blk = f.get(h.dict_off + b0, b1 - b0);
-    var p: usize = 8;
-    var post = std.mem.readInt(u64, blk[0..8], .little);
+    var p: usize = 0;
     var cur: [512]u8 = undefined;
     var cl: usize = 0;
     while (p < blk.len) {
@@ -145,11 +144,10 @@ pub fn lookup(h: *const Head, f: *Fetch, term: []const u8) Term {
             t.maxi = blk[p];
             t.thr = blk[p + 1];
             p += 2;
+            t.tier_off = pack.getVar(blk, &p);
             t.tier_bytes = pack.getVar(blk, &p);
             t.list_bytes = pack.getVar(blk, &p);
-            t.tier_off = post;
-            t.list_off = post + t.tier_bytes;
-            post += t.tier_bytes + t.list_bytes;
+            t.list_off = t.tier_off + t.tier_bytes;
         }
         const o = std.mem.order(u8, cur[0..cl], term);
         if (o == .eq) {

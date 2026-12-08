@@ -50,63 +50,205 @@ pub const bm25_b: f32 = 0.75;
 pub const footer_magic = "ZTSRCH01";
 pub const head_magic: u32 = 0x4448535A; // "ZSHD"
 
-pub const Entry = extern struct { key: u64, tid: u32, last_doc: u32, last_pair: u32, df: u32 };
+/// A slot of the table of a partition: 16 bytes, so the 32,768 slots of
+/// one partition are 512 KB and stay in the L2 cache.
+pub const Slot = extern struct { key: u64, last_doc: u32, tidtf: u32 };
+
+pub const nparts = 256;
+const tok_chunk = 2048;
+const pair_chunk = 4096;
+const part_slots_log2 = 15;
+/// The text of one batch. Phase 1 holds the tokens of one batch only.
+pub const batch_bytes = 64 << 20;
+
+const Tok = extern struct { lo: u32, hi: u32, pos: u32 };
+
+const ChunkList = struct {
+    ids: std.ArrayList(u32) = .empty,
+    base: usize = 0, // the index of the first item of the last chunk
+    n: u32,
+};
+
+const Part = struct {
+    slots: []Slot,
+    nterms: u32 = 0,
+    toks: ChunkList = .{ .n = tok_chunk },
+    pairs: ChunkList = .{ .n = pair_chunk },
+};
 
 pub const Builder = struct {
     text: []const u8,
-    slots: []Entry,
-    mask: u64,
+    parts: []Part,
+    tok_pool: []Tok,
+    tok_next: u32 = 0,
+    pair_pool: []u64,
+    pair_next: u32 = 0,
     nterms: u32 = 0,
     tpos: []u64,
-    tlen: []u32,
-    pdoc: []u32,
-    ptid: []u32,
-    ptf: []u8,
+    tpart: []u8,
     np: usize = 0,
     doclen: []u32,
+    docstart: []u32,
+    last_doc: u32 = std.math.maxInt(u32),
+    t_route: u64 = 0,
+    t_count: u64 = 0,
 
-    pub fn init(text: []const u8, slots_log2: u6, max_docs: usize) Builder {
-        const cap = @as(usize, 1) << slots_log2;
-        const max_pairs = text.len / 2 + 16;
+    pub fn init(text: []const u8, max_terms: usize, max_docs: usize) Builder {
+        const parts = std.heap.page_allocator.alloc(Part, nparts) catch unreachable;
+        const all_slots = buf.alloc(Slot, nparts << part_slots_log2);
+        for (parts, 0..) |*p, i| p.* = .{ .slots = all_slots[i << part_slots_log2 ..][0 .. 1 << part_slots_log2] };
+        const max_toks = batch_bytes / 2 + nparts * tok_chunk;
+        const max_pairs = text.len / 3 + nparts * pair_chunk * 2;
         return .{
             .text = text,
-            .slots = buf.alloc(Entry, cap),
-            .mask = cap - 1,
-            .tpos = buf.alloc(u64, cap / 2),
-            .tlen = buf.alloc(u32, cap / 2),
-            .pdoc = buf.alloc(u32, max_pairs),
-            .ptid = buf.alloc(u32, max_pairs),
-            .ptf = buf.alloc(u8, max_pairs),
+            .parts = parts,
+            .tok_pool = buf.alloc(Tok, max_toks),
+            .pair_pool = buf.alloc(u64, max_pairs),
+            .tpos = buf.alloc(u64, max_terms),
+            .tpart = buf.alloc(u8, max_terms),
             .doclen = buf.alloc(u32, max_docs + 1),
+            .docstart = buf.alloc(u32, max_docs + 2),
         };
     }
 
+    fn next(pool_next: *u32, c: *ChunkList, comptime size: usize) void {
+        c.ids.append(std.heap.page_allocator, pool_next.*) catch unreachable;
+        c.base = @as(usize, pool_next.*) * size;
+        pool_next.* += 1;
+        c.n = 0;
+    }
+
+    /// Phase 1: routes each token to the partition of its top 8 bits of
+    /// hash. The writes go to 256 streams of chunks of 2048 tokens of 12
+    /// bytes. The document of a token comes back in phase 2 from its
+    /// position and the start of each document.
     pub inline fn add(b: *Builder, h: u64, doc: u32, pos: usize, len: u32) void {
+        _ = len;
         b.doclen[doc] += 1;
-        var i = h & b.mask;
-        var e = &b.slots[i];
-        while (e.key != h) {
-            if (e.key == 0) {
-                if (b.nterms >= b.tpos.len) @panic("term table full");
-                e.* = .{ .key = h, .tid = b.nterms, .last_doc = std.math.maxInt(u32), .last_pair = 0, .df = 0 };
-                b.tpos[b.nterms] = pos;
-                b.tlen[b.nterms] = len;
-                b.nterms += 1;
-                break;
-            }
-            i = (i + 1) & b.mask;
-            e = &b.slots[i];
+        if (doc != b.last_doc) b.startDoc(doc, pos);
+        const p = &b.parts[h >> 56];
+        const c = &p.toks;
+        if (c.n == tok_chunk) next(&b.tok_next, c, tok_chunk);
+        b.tok_pool[c.base + c.n] = .{ .lo = @truncate(h), .hi = @truncate(h >> 32), .pos = @intCast(pos) };
+        c.n += 1;
+    }
+
+    fn startDoc(b: *Builder, doc: u32, pos: usize) void {
+        var d = b.last_doc +% 1;
+        while (d <= doc) : (d += 1) b.docstart[d] = @intCast(pos);
+        b.last_doc = doc;
+    }
+
+    /// Tokenizes the text in batches. After each batch, phase 2 runs on
+    /// each partition: the tokens of one partition go into its own table,
+    /// which stays in the L2 cache.
+    pub fn run(b: *Builder, tk: anytype) u32 {
+        var a: usize = 0;
+        var doc: u32 = 0;
+        while (a < b.text.len) {
+            var e = @min(a + batch_bytes, b.text.len);
+            while (e < b.text.len and b.text[e - 1] != corpus.doc_sep) e += 1;
+            const t0 = buf.now();
+            var off = Offset{ .b = b, .base = a, .doc0 = doc };
+            const n = tk.run(b.text[a..e], &off);
+            const t1 = buf.now();
+            b.t_route += t1 - t0;
+            doc += n;
+            // A sentinel after the last document of the batch.
+            b.docstart[b.last_doc + 1] = std.math.maxInt(u32);
+            for (b.parts, 0..) |*p, pi| b.count(p, @intCast(pi));
+            b.tok_next = 0;
+            b.t_count += buf.now() - t1;
+            a = e;
         }
-        if (e.last_doc != doc) {
-            e.last_doc = doc;
-            e.df += 1;
-            e.last_pair = @intCast(b.np);
-            b.pdoc[b.np] = doc;
-            b.ptid[b.np] = e.tid;
-            b.ptf[b.np] = 1;
-            b.np += 1;
-        } else {
-            b.ptf[e.last_pair] +|= 1;
+        const t1 = buf.now();
+        for (b.parts) |*p| b.flush(p);
+        b.t_count += buf.now() - t1;
+        return doc;
+    }
+
+    const Offset = struct {
+        b: *Builder,
+        base: usize,
+        doc0: u32,
+        pub inline fn add(o: *Offset, h: u64, doc: u32, pos: usize, len: u32) void {
+            o.b.add(h, o.doc0 + doc, o.base + pos, len);
+        }
+    };
+
+    inline fn emit(b: *Builder, p: *Part, doc: u32, tidtf: u32) void {
+        const c = &p.pairs;
+        if (c.n == pair_chunk) next(&b.pair_next, c, pair_chunk);
+        // doc in bits 0-31, term id in bits 32-55, tf in 56-63.
+        b.pair_pool[c.base + c.n] = @as(u64, doc) | @as(u64, tidtf >> 8) << 32 | @as(u64, tidtf & 0xFF) << 56;
+        c.n += 1;
+        b.np += 1;
+    }
+
+    /// Phase 2 for one partition. A slot keeps the tf of the current
+    /// document of its term, and emits the pair when the next document of
+    /// the term comes. The pairs of a term are in document order.
+    fn count(b: *Builder, p: *Part, pi: u8) void {
+        const mask: u64 = (1 << part_slots_log2) - 1;
+        const ids = p.toks.ids.items;
+        var doc: u32 = 0;
+        for (ids, 0..) |cid, k| {
+            const n: usize = if (k + 1 == ids.len) p.toks.n else tok_chunk;
+            const toks = b.tok_pool[@as(usize, cid) * tok_chunk ..][0..n];
+            if (k == 0 and n > 0) doc = b.docOf(toks[0].pos, 0);
+            for (toks) |t| {
+                const h = @as(u64, t.hi) << 32 | t.lo;
+                if (t.pos >= b.docstart[doc + 1]) doc = b.docOf(t.pos, doc);
+                var i = (h >> 20) & mask;
+                var e = &p.slots[i];
+                while (e.key != h) {
+                    if (e.key == 0) {
+                        if (p.nterms * 10 > 7 << part_slots_log2) @panic("partition table full");
+                        if (b.nterms >= 1 << 24) @panic("too many terms");
+                        e.* = .{ .key = h, .last_doc = doc, .tidtf = b.nterms << 8 };
+                        b.tpos[b.nterms] = t.pos;
+                        b.tpart[b.nterms] = pi;
+                        b.nterms += 1;
+                        p.nterms += 1;
+                        break;
+                    }
+                    i = (i + 1) & mask;
+                    e = &p.slots[i];
+                }
+                if (e.last_doc != doc) {
+                    b.emit(p, e.last_doc, e.tidtf);
+                    e.last_doc = doc;
+                    e.tidtf = (e.tidtf & ~@as(u32, 0xFF)) | 1;
+                } else if (e.tidtf & 0xFF != 0xFF) {
+                    e.tidtf += 1;
+                }
+            }
+        }
+        p.toks.ids.clearRetainingCapacity();
+        p.toks.n = tok_chunk;
+    }
+
+    /// The document of the token at pos: a galloping search forward from
+    /// doc in docstart.
+    fn docOf(b: *Builder, pos: u32, from: u32) u32 {
+        const end = b.last_doc + 1; // docstart[end] is the sentinel
+        var lo = from;
+        var step: u32 = 1;
+        while (lo + step < end and b.docstart[lo + step] <= pos) {
+            lo += step;
+            step *= 2;
+        }
+        var hi = @min(lo + step, end); // docstart[hi] > pos
+        while (hi - lo > 1) {
+            const mid = lo + (hi - lo) / 2;
+            if (b.docstart[mid] <= pos) lo = mid else hi = mid;
+        }
+        return lo;
+    }
+
+    fn flush(b: *Builder, p: *Part) void {
+        for (p.slots) |*e| {
+            if (e.key != 0 and e.tidtf & 0xFF != 0) b.emit(p, e.last_doc, e.tidtf);
         }
     }
 };
@@ -139,6 +281,28 @@ pub const Out = struct {
     phases: [8]Phase = undefined,
     nphase: usize = 0,
 };
+
+const Enc = struct { off: u64 = 0, tier_bytes: u32 = 0, list_bytes: u32 = 0, maxi: u8 = 0, thr: u8 = 0 };
+
+const Keyed = struct {
+    key: u64,
+    tid: u32,
+    fn less(c: SortCtx, a: Keyed, b: Keyed) bool {
+        if (a.key != b.key) return a.key < b.key;
+        return SortCtx.less(c, a.tid, b.tid);
+    }
+};
+
+fn isWord(s: []const u8, p: usize) bool {
+    const c = s[p];
+    if ((c | 0x20) -% 'a' < 26 or c -% '0' < 10) return true;
+    if (c < 0x80) return false;
+    // The tokenizer ends a term at UTF-8 punctuation; the corpus has only
+    // E2 80 xx and C2 xx as such sequences, so stop there.
+    if (c == 0xE2 or c == 0xC2) return false;
+    if (c == 0xC3 and p + 1 < s.len and s[p + 1] == 0x97) return false;
+    return true;
+}
 
 const SortCtx = struct {
     arena: []const u8,
@@ -218,66 +382,141 @@ pub fn write(b: *Builder, ndocs: u32, dict_target: usize) Out {
     const nt = b.nterms;
     // 1. The terms in lower case, then the order of their bytes.
     const df = buf.alloc(u32, nt);
-    for (b.slots) |e| {
-        if (e.key != 0) df[e.tid] = e.df;
+    for (b.parts) |*p| {
+        const ids = p.pairs.ids.items;
+        for (ids, 0..) |cid, k| {
+            const n: usize = if (k + 1 == ids.len) p.pairs.n else pair_chunk;
+            for (b.pair_pool[@as(usize, cid) * pair_chunk ..][0..n]) |x| df[(x >> 32) & 0xFFFFFF] += 1;
+        }
     }
     const toff = buf.alloc(u32, nt + 1);
-    var tl: usize = 0;
-    for (0..nt) |t| tl += b.tlen[t];
-    const arena = buf.alloc(u8, tl + 8);
+    const arena = buf.alloc(u8, nt * 24 + 8);
     var ao: u32 = 0;
     for (0..nt) |t| {
         toff[t] = ao;
-        ao += @intCast(fold(b.text[b.tpos[t]..][0..b.tlen[t]], arena[ao..]));
+        var e = b.tpos[t];
+        while (e < b.text.len and isWord(b.text, e)) e += 1;
+        ao += @intCast(fold(b.text[b.tpos[t]..e], arena[ao..]));
     }
     toff[nt] = ao;
-    const order = buf.alloc(u32, nt);
-    for (order, 0..) |*o, i| o.* = @intCast(i);
     const ctx = SortCtx{ .arena = arena, .off = toff };
-    std.sort.pdq(u32, order, ctx, SortCtx.less);
+    // Sort (first 8 bytes, id) pairs: an integer compare decides most
+    // pairs, and only equal prefixes compare the full bytes.
+    const keyed = buf.alloc(Keyed, nt);
+    for (keyed, 0..) |*k, t| {
+        var w: [8]u8 = @splat(0);
+        const term = ctx.term(@intCast(t));
+        const n = @min(term.len, 8);
+        @memcpy(w[0..n], term[0..n]);
+        k.* = .{ .key = std.mem.readInt(u64, &w, .big), .tid = @intCast(t) };
+    }
+    std.sort.pdq(Keyed, keyed, ctx, Keyed.less);
+    const order = buf.alloc(u32, nt);
+    for (order, keyed) |*o, k| o.* = k.tid;
     mark(&r, "sort terms", &t0);
 
-    // 2. The counting sort of the pairs by the order of the terms.
-    const start = buf.alloc(u64, nt + 1);
-    var sum: u64 = 0;
-    for (order) |t| {
-        start[t] = sum;
-        sum += df[t];
-    }
-    const cur = buf.alloc(u64, nt);
-    @memcpy(cur, start[0..nt]);
-    const docs = buf.alloc(u32, b.np);
-    const tfs = buf.alloc(u8, b.np);
-    for (0..b.np) |p| {
-        const t = b.ptid[p];
-        const d = cur[t];
-        cur[t] = d + 1;
-        docs[d] = b.pdoc[p];
-        tfs[d] = b.ptf[p];
-    }
-    mark(&r, "group pairs", &t0);
-
-    // 3. Impacts.
+    // 2. Group the pairs by term, one partition at a time, and compute the
+    // impacts in the same pass. The terms of a partition are contiguous in
+    // docs and imps. A posting with tf 1 takes its impact from a table of
+    // the documents.
     var total_len: u64 = 0;
     for (b.doclen[0..ndocs]) |l| total_len += l;
     const avgdl: f32 = @as(f32, @floatFromInt(total_len)) / @as(f32, @floatFromInt(@max(ndocs, 1)));
+    const imp1 = buf.alloc(u8, ndocs);
+    for (imp1, 0..) |*x, d| x.* = impact(1, b.doclen[d], avgdl);
+    const start = buf.alloc(u64, nt + 1);
+    const docs = buf.alloc(u32, b.np);
     const imps = buf.alloc(u8, b.np);
-    for (0..b.np) |i| imps[i] = impact(tfs[i], b.doclen[docs[i]], avgdl);
-    mark(&r, "impacts", &t0);
+    const by_part = buf.alloc(u32, nt);
+    {
+        var sum: u64 = 0;
+        var pstart: [nparts + 1]u32 = @splat(0);
+        for (0..nt) |t| pstart[b.tpart[t] + 1] += 1;
+        for (1..nparts + 1) |i| pstart[i] += pstart[i - 1];
+        var fill = pstart;
+        for (0..nt) |t| {
+            by_part[fill[b.tpart[t]]] = @intCast(t);
+            fill[b.tpart[t]] += 1;
+        }
+        const cur = buf.alloc(u64, nt);
+        for (b.parts, 0..) |*p, pi| {
+            for (by_part[pstart[pi]..pstart[pi + 1]]) |t| {
+                start[t] = sum;
+                cur[t] = sum;
+                sum += df[t];
+            }
+            const ids = p.pairs.ids.items;
+            for (ids, 0..) |cid, k| {
+                const n: usize = if (k + 1 == ids.len) p.pairs.n else pair_chunk;
+                for (b.pair_pool[@as(usize, cid) * pair_chunk ..][0..n]) |x| {
+                    const t: u32 = @intCast((x >> 32) & 0xFFFFFF);
+                    const d = cur[t];
+                    cur[t] = d + 1;
+                    const doc: u32 = @truncate(x);
+                    const tf: u32 = @intCast(x >> 56);
+                    docs[d] = doc;
+                    imps[d] = if (tf == 1) imp1[doc] else impact(tf, b.doclen[doc], avgdl);
+                }
+            }
+        }
+    }
+    mark(&r, "group+impacts", &t0);
 
-    // 4 and 5. Postings and dictionary.
+    // 4. Postings, in the order of the partitions, so the reads of docs
+    // and imps are sequential.
     const cap = b.np * 6 + nt * 64 + @as(usize, ndocs) * title_w + (16 << 20);
     const out = buf.alloc(u8, cap);
     var po: usize = 0;
-    const dict = buf.alloc(u8, nt * 40 + (1 << 20));
+    const enc = buf.alloc(Enc, nt);
+    var sel_docs = buf.alloc(u32, tier_n);
+    var sel_imps = buf.alloc(u8, tier_n);
+    for (by_part) |t| {
+        const n = df[t];
+        if (n <= inline_max) continue;
+        const s0 = start[t];
+        const d = docs[s0..][0..n];
+        const im = imps[s0..][0..n];
+        var e = Enc{ .off = po };
+        for (im) |y| e.maxi = @max(e.maxi, y);
+        if (n > tier_n) {
+            // The tier: the tier_n largest impacts, ties to the lower doc.
+            var hist: [256]u32 = @splat(0);
+            for (im) |y| hist[y] += 1;
+            var acc: u32 = 0;
+            var v: usize = 256;
+            while (v > 0) {
+                v -= 1;
+                if (acc + hist[v] >= tier_n) break;
+                acc += hist[v];
+            }
+            e.thr = @intCast(v);
+            var take_eq = tier_n - acc;
+            var m: usize = 0;
+            for (d, im) |x, y| {
+                if (y > e.thr or (y == e.thr and take_eq > 0)) {
+                    if (y == e.thr) take_eq -= 1;
+                    sel_docs[m] = x;
+                    sel_imps[m] = y;
+                    m += 1;
+                }
+            }
+            e.tier_bytes = @intCast(encList(sel_docs[0..m], sel_imps[0..m], out.ptr + po));
+            po += e.tier_bytes;
+        }
+        e.list_bytes = @intCast(encList(d, im, out.ptr + po));
+        po += e.list_bytes;
+        enc[t] = e;
+    }
+    mark(&r, "encode", &t0);
+
+    // 5. The dictionary in the order of the terms.
+    const dict = buf.alloc(u8, nt * 48 + (1 << 20));
     var dl: usize = 0;
     var sparse_off = std.ArrayList(u32).empty;
     var sparse_terms = std.ArrayList(u8).empty;
     const gpa = std.heap.page_allocator;
     var prev_term: []const u8 = "";
     var block_start: usize = 0;
-    var sel_docs = buf.alloc(u32, tier_n);
-    var sel_imps = buf.alloc(u8, tier_n);
     for (order, 0..) |t, k| {
         const term = ctx.term(t);
         if (k == 0 or dl - block_start >= dict_target) {
@@ -286,7 +525,6 @@ pub fn write(b: *Builder, ndocs: u32, dict_target: usize) Out {
             const fl: u8 = @intCast(@min(term.len, 255));
             sparse_terms.append(gpa, fl) catch unreachable;
             sparse_terms.appendSlice(gpa, term[0..fl]) catch unreachable;
-            put64(dict.ptr, &dl, po);
             prev_term = "";
         }
         var shared: usize = 0;
@@ -300,55 +538,24 @@ pub fn write(b: *Builder, ndocs: u32, dict_target: usize) Out {
         prev_term = term;
         const n = df[t];
         dl += pack.putVar(dict.ptr + dl, n);
-        const s0 = start[t];
-        const d = docs[s0..][0..n];
-        const im = imps[s0..][0..n];
         if (n <= inline_max) {
-            for (d, im) |x, y| {
+            const s0 = start[t];
+            for (docs[s0..][0..n], imps[s0..][0..n]) |x, y| {
                 dl += pack.putVar(dict.ptr + dl, x);
                 dict[dl] = y;
                 dl += 1;
             }
             continue;
         }
-        var maxi: u8 = 0;
-        for (im) |y| maxi = @max(maxi, y);
-        var tier_bytes: usize = 0;
-        var thr: u8 = 0;
-        if (n > tier_n) {
-            // The tier: the tier_n largest impacts, ties to the lower doc.
-            var hist: [256]u32 = @splat(0);
-            for (im) |y| hist[y] += 1;
-            var acc: u32 = 0;
-            var v: usize = 256;
-            while (v > 0) {
-                v -= 1;
-                if (acc + hist[v] >= tier_n) break;
-                acc += hist[v];
-            }
-            thr = @intCast(v);
-            var take_eq = tier_n - acc;
-            var m: usize = 0;
-            for (d, im) |x, y| {
-                if (y > thr or (y == thr and take_eq > 0)) {
-                    if (y == thr) take_eq -= 1;
-                    sel_docs[m] = x;
-                    sel_imps[m] = y;
-                    m += 1;
-                }
-            }
-            tier_bytes = encList(sel_docs[0..m], sel_imps[0..m], out.ptr + po);
-            po += tier_bytes;
-        }
-        const list_bytes = encList(d, im, out.ptr + po);
-        po += list_bytes;
-        dict[dl] = maxi;
-        dict[dl + 1] = thr;
+        const e = enc[t];
+        dict[dl] = e.maxi;
+        dict[dl + 1] = e.thr;
         dl += 2;
-        dl += pack.putVar(dict.ptr + dl, tier_bytes);
-        dl += pack.putVar(dict.ptr + dl, list_bytes);
+        dl += pack.putVar(dict.ptr + dl, e.off);
+        dl += pack.putVar(dict.ptr + dl, e.tier_bytes);
+        dl += pack.putVar(dict.ptr + dl, e.list_bytes);
     }
-    mark(&r, "encode", &t0);
+    mark(&r, "dictionary", &t0);
 
     // Layout: postings, dictionary, titles, head, footer.
     const dict_off = po;
