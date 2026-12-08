@@ -16,12 +16,13 @@ const obj = @import("obj.zig");
 const lex = @import("lex.zig");
 const parse = @import("parse.zig");
 const filter = @import("filter.zig");
+const crypt = @import("crypt.zig");
 
 const Object = obj.Object;
 const Dict = obj.Dict;
 const Ref = obj.Ref;
 
-pub const Error = error{ OutOfMemory, TooLarge, NotPdf, Encrypted, Damaged };
+pub const Error = error{ OutOfMemory, TooLarge, NotPdf, Encrypted, Damaged, Password };
 
 /// The largest object number of PDF.
 pub const max_object = 8_388_607;
@@ -35,6 +36,8 @@ pub const max_pages = 1 << 20;
 pub const Options = struct {
     /// The largest decoded stream.
     max_stream: usize = 1 << 30,
+    /// The user or the owner password of an encrypted file.
+    password: []const u8 = "",
 };
 
 const Entry = union(enum) {
@@ -74,6 +77,17 @@ pub const Document = struct {
     repaired: bool = false,
     scanned: bool = false,
     encrypted: bool = false,
+    /// The keys of an encrypted file of the standard security handler.
+    /// An encrypted file of another handler has none, and its streams
+    /// give `error.Encrypted`.
+    security: ?crypt.Security = null,
+    /// The `/Filter` of the encryption dictionary, such as `Standard`.
+    handler: []const u8 = "",
+    /// `/V` and `/Length` of the encryption dictionary.
+    crypt_v: i64 = 0,
+    crypt_bits: i64 = 0,
+    /// The number of the encryption dictionary, which has no encryption.
+    encrypt_num: ?u32 = null,
     warnings: std.ArrayList([]const u8) = .empty,
     pages: ?[]const Page = null,
     opts: Options,
@@ -92,12 +106,13 @@ pub const Document = struct {
         d.base = head;
         if (head + 8 <= d.bytes.len) @memcpy(&d.version, d.bytes[head + 5 .. head + 8]);
         if (!d.readXref()) try d.repair();
+        // Before the catalog, which can be in an encrypted object stream.
+        try d.setupSecurity();
         if (d.catalog() == null) {
             if (!d.scanned) try d.repair();
             if (d.catalog() == null) try d.findCatalog();
         }
         if (d.catalog() == null) return error.Damaged;
-        d.encrypted = d.trailer.get("Encrypt") != null;
         if (d.catalog().?.get("Version")) |v| if (v == .name and v.name.len == 3 and v.name[1] == '.') {
             // The catalog version wins when it is later.
             if (std.mem.order(u8, v.name, &d.version) == .gt) @memcpy(&d.version, v.name[0..3]);
@@ -109,6 +124,134 @@ pub const Document = struct {
         const gpa = d.arena_state.child_allocator;
         d.arena_state.deinit();
         gpa.destroy(d);
+    }
+
+    // ---- Encryption ----
+
+    /// Reads the encryption dictionary and opens it with the password.
+    fn setupSecurity(d: *Document) Error!void {
+        const ev = d.trailer.get("Encrypt") orelse return;
+        d.encrypted = true;
+        if (ev == .ref) d.encrypt_num = ev.ref.num;
+        const e = d.resolve(ev);
+        if (e != .dict) {
+            d.warn("the encryption dictionary is missing", .{});
+            return;
+        }
+        const ed = e.dict;
+        const f = d.resolve(ed.get("Filter") orelse Object.null);
+        d.handler = if (f == .name) f.name else "";
+        const int = struct {
+            fn of(dd: *Document, x: Dict, k: []const u8, def: i64) i64 {
+                return dd.resolve(x.get(k) orelse return def).integer() orelse def;
+            }
+        }.of;
+        const str = struct {
+            fn of(dd: *Document, x: Dict, k: []const u8) []const u8 {
+                const v = dd.resolve(x.get(k) orelse return "");
+                return if (v == .string) v.string else "";
+            }
+        }.of;
+        d.crypt_v = int(d, ed, "V", 0);
+        d.crypt_bits = int(d, ed, "Length", 40);
+        if (!std.mem.eql(u8, d.handler, "Standard")) {
+            d.warn("the security handler {s} is not supported", .{d.handler});
+            return;
+        }
+        var p: crypt.Params = .{
+            .v = d.crypt_v,
+            .r = int(d, ed, "R", 0),
+            .length = d.crypt_bits,
+            .o = str(d, ed, "O"),
+            .u = str(d, ed, "U"),
+            .oe = str(d, ed, "OE"),
+            .ue = str(d, ed, "UE"),
+            .perms = str(d, ed, "Perms"),
+            .p = int(d, ed, "P", -1),
+        };
+        if (ed.get("EncryptMetadata")) |m| p.encrypt_metadata = !(m == .boolean and !m.boolean);
+        if (p.v >= 4) {
+            const cfo = d.resolve(ed.get("CF") orelse Object.null);
+            const cf: ?Dict = if (cfo == .dict) cfo.dict else null;
+            p.stm = cryptMethod(d, cf, ed.get("StmF"));
+            p.str = cryptMethod(d, cf, ed.get("StrF"));
+            if (ed.get("EFF")) |eff| p.eff = cryptMethod(d, cf, eff);
+            if (p.v == 5 and d.crypt_bits == 40) d.crypt_bits = 256;
+        }
+        if (d.trailer.get("ID")) |idv| {
+            const id = d.resolve(idv);
+            if (id == .array and id.array.len > 0) {
+                const first = d.resolve(id.array[0]);
+                if (first == .string) p.id0 = first.string;
+            }
+        }
+        d.security = crypt.open(p, d.opts.password) catch |err| switch (err) {
+            // A file that encrypts only its embedded files opens, and
+            // they stay encrypted.
+            error.Password => if (p.v >= 4 and p.stm == .none and p.str == .none) blk: {
+                d.warn("the password does not open the embedded files", .{});
+                break :blk crypt.Security{ .r = @intCast(std.math.clamp(p.r, 0, 255)), .key_len = 0, .stm = .none, .str = .none, .p = @truncate(p.p), .encrypt_metadata = p.encrypt_metadata, .locked = true };
+            } else return error.Password,
+            error.Unsupported => {
+                d.warn("revision {d} of the standard security handler is not supported", .{p.r});
+                return;
+            },
+            error.OutOfMemory => return error.OutOfMemory,
+        };
+        if (d.security.?.perms_bad) d.warn("the permissions of the encryption dictionary do not match its key", .{});
+        // The objects read before the keys stay out of the cache.
+        d.cache.clearRetainingCapacity();
+        d.objstms.clearRetainingCapacity();
+    }
+
+    /// The object `num gen` of the file with its strings and stream data
+    /// decrypted.
+    fn decryptObject(d: *Document, o: Object, num: u32, gen: u16) Object {
+        const s = &(d.security orelse return o);
+        if (d.encrypt_num == num) return o;
+        return d.decryptIn(s, o, num, gen);
+    }
+
+    fn decryptIn(d: *Document, s: *const crypt.Security, o: Object, num: u32, gen: u16) Object {
+        const a = d.arena();
+        switch (o) {
+            .string => |str| return .{ .string = s.decrypt(a, s.str, num, gen, str) catch str },
+            .array => |arr| {
+                const out = a.alloc(Object, arr.len) catch return o;
+                for (arr, out) |x, *y| y.* = d.decryptIn(s, x, num, gen);
+                return .{ .array = out };
+            },
+            .dict => |dd| return .{ .dict = d.decryptDict(s, dd, num, gen) },
+            .stream => |st| {
+                const dd = d.decryptDict(s, st.dict, num, gen);
+                var m = s.stm;
+                if (st.dict.get("Type")) |ty| if (ty.isName("EmbeddedFile")) {
+                    m = s.eff;
+                };
+                if (isXrefStream(st.dict) or s.locked) m = .none;
+                if (!s.encrypt_metadata) if (st.dict.get("Type")) |ty| if (ty.isName("Metadata")) {
+                    m = .none;
+                };
+                // A stream with its own crypt filter: Identity is none.
+                const fl = d.resolve(st.dict.get("Filter") orelse Object.null);
+                const first = if (fl == .array and fl.array.len > 0) d.resolve(fl.array[0]) else fl;
+                if (first.isName("Crypt")) m = .none;
+                const raw = if (m == .none) st.raw else s.decrypt(a, m, num, gen, st.raw) catch st.raw;
+                return .{ .stream = .{ .dict = dd, .raw = raw } };
+            },
+            else => return o,
+        }
+    }
+
+    fn decryptDict(d: *Document, s: *const crypt.Security, dd: Dict, num: u32, gen: u16) Dict {
+        const a = d.arena();
+        // The /Contents of a signature has no encryption (7.6.2).
+        const sig = dd.get("ByteRange") != null;
+        const vals = a.alloc(Object, dd.vals.len) catch return dd;
+        for (dd.keys, dd.vals, vals) |k, v, *w| {
+            w.* = if (sig and std.mem.eql(u8, k, "Contents")) v else d.decryptIn(s, v, num, gen);
+        }
+        return .{ .keys = dd.keys, .vals = vals };
     }
 
     fn warn(d: *Document, comptime fmt: []const u8, args: anytype) void {
@@ -144,9 +287,9 @@ pub const Document = struct {
         switch (e) {
             .free => return @as(?Object, null),
             .offset => |o| {
-                if (d.parseAt(o.at, ref.num)) |v| return v;
-                if (d.base > 0) if (d.parseAt(o.at +| d.base, ref.num)) |v| return v;
-                return null;
+                const v = d.parseAt(o.at, ref.num) orelse
+                    (if (d.base > 0) d.parseAt(o.at +| d.base, ref.num) else null) orelse return null;
+                return d.decryptObject(v, ref.num, o.gen);
             },
             .compressed => |c| {
                 const stm = d.objStm(c.stm) orelse return @as(?Object, null);
@@ -261,7 +404,7 @@ pub const Document = struct {
     }
 
     pub fn streamDecode(d: *Document, s: obj.Stream) Error!filter.Result {
-        if (d.encrypted and !isXrefStream(s.dict)) return error.Encrypted;
+        if (d.encrypted and d.security == null and !isXrefStream(s.dict)) return error.Encrypted;
         var fs: std.ArrayList(filter.Filter) = .empty;
         const fv = d.resolve(s.dict.get("Filter") orelse s.dict.get("F") orelse Object.null);
         const pv = d.resolve(s.dict.get("DecodeParms") orelse s.dict.get("DP") orelse Object.null);
@@ -645,6 +788,20 @@ pub const Document = struct {
         return .{ @min(r[0], r[2]), @min(r[1], r[3]), @max(r[0], r[2]), @max(r[1], r[3]) };
     }
 };
+
+/// The method of a crypt filter by its name in `/CF` (7.6.6).
+fn cryptMethod(d: *Document, cf: ?Dict, name: ?Object) crypt.Method {
+    const n = name orelse return .none;
+    if (n != .name or std.mem.eql(u8, n.name, "Identity")) return .none;
+    const c = cf orelse return .none;
+    const f = d.resolve(c.get(n.name) orelse return .none);
+    if (f != .dict) return .none;
+    const m = d.resolve(f.dict.get("CFM") orelse return .none);
+    if (m.isName("V2")) return .rc4;
+    if (m.isName("AESV2")) return .aesv2;
+    if (m.isName("AESV3")) return .aesv3;
+    return .none;
+}
 
 fn isXrefStream(dict: Dict) bool {
     const t = dict.get("Type") orelse return false;

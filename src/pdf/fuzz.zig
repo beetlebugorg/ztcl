@@ -19,6 +19,7 @@ const std = @import("std");
 const Io = std.Io;
 const doc_mod = @import("doc.zig");
 const filter = @import("filter.zig");
+const crypt = @import("crypt.zig");
 const obj = @import("obj.zig");
 
 const Document = doc_mod.Document;
@@ -34,6 +35,12 @@ const tokens = [_][]const u8{
     " /Filter /FlateDecode ", " /Filter [/AHx /A85 /LZW /RL /Fl] ", " /DecodeParms << /Predictor 15 /Columns 99999999 /Colors 64 /BitsPerComponent 16 >> ", " /Index [0 99999999] ",
     " xref\n0 1\n",           " trailer ",                          " startxref\n0\n",                                                                      " %%EOF ",
     " /XRefStm 0 ",           "#",                                  "\\",                                                                                   " /Rotate 45 ",
+    // The encryption dictionary: revisions, crypt filters, and lengths.
+    " /R 2 ",                 " /R 6 ",                             " /R 99 ",                                                                              " /V 4 ",
+    " /Length 40 ",           " /Length 7 ",                        " /CF << /StdCF << /CFM /AESV2 >> >> ",                                                 " /StmF /Identity ",
+    " /StrF /StdCF ",         " /CFM /AESV3 ",                      " /CFM /V2 ",                                                                           " /EFF /StdCF ",
+    " /Encrypt 6 0 R ",       " /Encrypt << >> ",                   " /Filter /Crypt ",                                                                     " /EncryptMetadata false ",
+    " /U <00> ",              " /O () ",                            " /ByteRange [0 1 2 3] ",                                                               " /Type /EmbeddedFile ",
 };
 
 fn mutate(r: std.Random, buf: *std.ArrayList(u8), gpa: std.mem.Allocator) !void {
@@ -110,8 +117,55 @@ fn stored(gpa: std.mem.Allocator, out: *std.ArrayList(u8), data: []const u8) !vo
 
 /// The seed files: a table, a cross-reference stream with an object
 /// stream, and a hybrid file.
-pub fn seeds(gpa: std.mem.Allocator) ![3][]u8 {
-    var out: [3][]u8 = undefined;
+/// A file encrypted with revision `r` and an empty user password: an
+/// encrypted title, a content stream, and an object stream for r 4.
+fn encryptedSeed(gpa: std.mem.Allocator, r: u8) ![]u8 {
+    var rand: [64]u8 = undefined;
+    for (&rand, 0..) |*x, i| x.* = @intCast((i * 31 + r) % 256);
+    const id0 = "0123456789abcdef";
+    const m = crypt.create(r, "", "owner", crypt.permissionBits(&.{ .print, .copy }), id0, &rand);
+    const s = &m.security;
+    var b: std.ArrayList(u8) = .empty;
+    errdefer b.deinit(gpa);
+    try b.appendSlice(gpa, "%PDF-1.7\n");
+    var offs: [7]usize = @splat(0);
+    offs[1] = b.items.len;
+    try b.appendSlice(gpa, "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n");
+    offs[2] = b.items.len;
+    try b.appendSlice(gpa, "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 100] >> endobj\n");
+    offs[3] = b.items.len;
+    try b.appendSlice(gpa, "3 0 obj << /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >> endobj\n");
+    offs[4] = b.items.len;
+    const content = try s.encrypt(gpa, s.stm, 4, 0, "BT /F1 12 Tf 10 50 Td (Hidden text) Tj ET", @splat(5));
+    defer gpa.free(content);
+    try b.print(gpa, "4 0 obj << /Length {d} >> stream\n", .{content.len});
+    try b.appendSlice(gpa, content);
+    try b.appendSlice(gpa, "\nendstream endobj\n");
+    offs[5] = b.items.len;
+    const title = try s.encrypt(gpa, s.str, 5, 0, "A locked seed", @splat(6));
+    defer gpa.free(title);
+    try b.print(gpa, "5 0 obj << /Title <{x}> >> endobj\n", .{title});
+    offs[6] = b.items.len;
+    const r6 = m.ou_len == 48;
+    try b.print(gpa, "6 0 obj << /Filter /Standard /V {d} /R {d} /Length {d} /P {d} /O <{x}> /U <{x}>", .{
+        @as(u8, if (r6) 5 else if (r == 4) 4 else if (r == 3) 2 else 1), r, @as(u16, if (r6) 256 else if (r == 2) 40 else 128), s.p, m.o[0..m.ou_len], m.u[0..m.ou_len],
+    });
+    if (r >= 4) try b.print(gpa, " /CF << /StdCF << /CFM /{s} >> >> /StmF /StdCF /StrF /StdCF", .{if (r6) "AESV3" else "AESV2"});
+    if (r6) try b.print(gpa, " /OE <{x}> /UE <{x}> /Perms <{x}>", .{ &m.oe, &m.ue, &m.perms });
+    try b.appendSlice(gpa, " >> endobj\n");
+    const xref = b.items.len;
+    try b.appendSlice(gpa, "xref\n0 7\n0000000000 65535 f \n");
+    for (1..7) |i| try b.print(gpa, "{d:0>10} 00000 n \n", .{offs[i]});
+    try b.print(gpa, "trailer << /Size 7 /Root 1 0 R /Info 5 0 R /Encrypt 6 0 R /ID [<{x}> <{x}>] >>\nstartxref\n{d}\n%%EOF\n", .{ id0, id0, xref });
+    return b.toOwnedSlice(gpa);
+}
+
+pub fn seeds(gpa: std.mem.Allocator) ![7][]u8 {
+    var out: [7][]u8 = undefined;
+    out[6] = try encryptedSeed(gpa, 2);
+    out[3] = try encryptedSeed(gpa, 3);
+    out[4] = try encryptedSeed(gpa, 4);
+    out[5] = try encryptedSeed(gpa, 6);
     // 1: a table.
     {
         var b: std.ArrayList(u8) = .empty;
@@ -247,7 +301,21 @@ test "the seeds open, with their pages and streams" {
         defer d.deinit();
         try t.expect(!d.repaired);
         const pages = try d.pageList();
-        try t.expectEqual(@as(usize, if (i == 1) 1 else 2), pages.len);
+        try t.expectEqual(@as(usize, if (i == 0 or i == 2) 2 else 1), pages.len);
+    }
+    // The encrypted seeds: RC4 of revisions 3 and 2, and AES-128 and
+    // AES-256, with an empty user password and "owner".
+    for ([_]usize{ 3, 4, 5, 6 }) |i| {
+        for ([_][]const u8{ "", "owner" }) |pw| {
+            const e = try Document.open(t.allocator, ss[i], .{ .password = pw });
+            defer e.deinit();
+            try t.expectEqual(pw.len > 0, e.security.?.owner);
+            const info = e.resolve(e.trailer.get("Info").?).dict;
+            try t.expectEqualStrings("A locked seed", info.get("Title").?.string);
+            const c = e.load(.{ .num = 4, .gen = 0 }).?.stream;
+            try t.expectEqualStrings("BT /F1 12 Tf 10 50 Td (Hidden text) Tj ET", try e.streamData(c));
+        }
+        try t.expectError(error.Password, Document.open(t.allocator, ss[i], .{ .password = "wrong" }));
     }
     // The object stream and the predictor of seed 2.
     const d = try Document.open(t.allocator, ss[1], .{});

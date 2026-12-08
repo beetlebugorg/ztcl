@@ -1896,10 +1896,10 @@ sub: ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -dest NAME | Links the rectangle to a p
 sub: ztcl::pdf dest DOC NAME PAGE X Y | Names a place of a document, for a link with -dest.
 sub: ztcl::pdf outline DOC TITLE LEVEL PAGE Y | Adds an entry to the outline of a document: the bookmarks of a reader.
 sub: ztcl::pdf info DOC ?KEY? ?VALUE? | Sets the title, the author, the subject, or the keywords of a document of create, or gives the document information of a file.
-sub: ztcl::pdf bytes DOC | Gives the bytes of the PDF file of a document.
+sub: ztcl::pdf bytes DOC ?-encrypt METHOD? ?-password TEXT? ?-ownerpassword TEXT? ?-permissions LIST? | Gives the bytes of the PDF file of a document, encrypted with a password when an option asks for it.
 sub: ztcl::pdf pages DOC | Gives the count of pages of a document.
 sub: ztcl::pdf delete DOC | Frees a document and its handle.
-sub: ztcl::pdf open BYTES | Reads a PDF file and gives the handle of its document.
+sub: ztcl::pdf open BYTES ?-password TEXT? | Reads a PDF file and gives the handle of its document.
 sub: ztcl::pdf status DOC | Gives the facts of a file of open: its version, its count of pages and of objects, and how it was read.
 sub: ztcl::pdf pageinfo DOC PAGE | Gives the size, the rotation, the boxes, and the label of a page of a file of open.
 sub: ztcl::pdf get DOC PATH ?-plain BOOLEAN? ?-resolve BOOLEAN? | Gives an object of a file of open, by its path from the trailer or from a reference.

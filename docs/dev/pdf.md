@@ -15,8 +15,8 @@ The specification is ISO 32000-2 (PDF 2.0), with ISO 32000-1 (PDF 1.7) for the o
 | Graphics | `rect` with a fill, `line` with a width and a color. No paths, transforms, clips, opacity, or gradients. |
 | Images | PNG (8 bits, with the alpha as a soft mask) and JPEG, with `image` and `place`. |
 | Navigation | `link` to a URI or a destination, `dest`, `outline`. |
-| Output | `bytes`: PDF 1.7, Flate streams, one cross-reference table. `info` for the document information. |
-| Reading | None. A script cannot open a PDF file. |
+| Output | `bytes`: PDF 1.7, Flate streams, one cross-reference table, and AES-256 or AES-128 encryption with `-encrypt` (P2). `info` for the document information. |
+| Reading | `open` with `-password`, `status`, `pageinfo`, `get`, `stream`, `info`, and `pages` (P1, P2). The reader is the module `pdf` in `src/pdf/`. |
 
 `ztcl::typeset` writes its books through this writer. ztk has no PDF code. Poppler (`pdftotext`, `pdftoppm`, `pdfinfo`) is on the Pi test host. qpdf, MuPDF, Ghostscript, and veraPDF are not.
 
@@ -78,10 +78,17 @@ The commands of today stay. A document is a handle, as today, and it is the firs
 ```tcl
 set doc [ztcl::pdf open $bytes ?-password PASSWORD? ?-repair BOOLEAN?]
 ztcl::pdf create ?-compress BOOLEAN?          ;# today
-ztcl::pdf bytes $doc ?-incremental BOOLEAN? ?-objectstreams BOOLEAN? ?-encrypt OPTIONS? ?-pdfa 2b? ?-linearize BOOLEAN?
+ztcl::pdf bytes $doc ?-incremental BOOLEAN? ?-objectstreams BOOLEAN? ?-encrypt aes256|aes128? ?-password TEXT? ?-ownerpassword TEXT? ?-permissions LIST? ?-pdfa 2b? ?-linearize BOOLEAN?
 ztcl::pdf delete $doc                          ;# today
 ztcl::pdf status $doc                          ;# dict: version, encrypted, permissions, repaired, tagged, pdfa, warnings
 ```
+
+The choices of P2 for encryption:
+
+- The writer makes AES only. RC4 is broken, so the reader opens it and the writer never makes it.
+- With no `-ownerpassword`, the owner password is random, so that the permissions hold for each reader.
+- Each encrypted file allows `accessibility`, as PDF 2.0 says: a screen reader may always read the text.
+- The keys and the IVs come from the entropy of the system, behind the capability `random`. The core (`src/pdf/crypt.zig`) gets the random bytes from its caller, so that its tests and fuzz seeds are the same each run.
 
 ### The document
 

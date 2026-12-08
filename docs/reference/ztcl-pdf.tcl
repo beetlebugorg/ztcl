@@ -4,7 +4,7 @@
 command ztcl::pdf {
     area ztcl
     since 1.0.0-beta.1
-    flags {--allow file,channels}
+    flags {--allow file,channels,random}
     setup {
         package require ztcl::pdf
         # The check runs in a folder zig-out/refdoc-run/N of the repository,
@@ -29,11 +29,11 @@ command ztcl::pdf {
     description {
         Makes PDF 1.7 files in memory. A script makes a document with `create`, adds fonts, pages, and images, draws on the pages, and gets the bytes of the file with `bytes`. Load the module with `package require ztcl::pdf`.
 
-        Reads PDF files of each version from 1.0 to 2.0 with `open`. A script gets the facts of the file with `status`, the size and the boxes of a page with `pageinfo`, any object with `get`, and the data of a stream with `stream`. The reader repairs a file with a damaged table of cross references, as other readers do. An encrypted file opens, and its streams give an error. A document of `open` can not be changed yet.
+        Reads PDF files of each version from 1.0 to 2.0 with `open`. A script gets the facts of the file with `status`, the size and the boxes of a page with `pageinfo`, any object with `get`, and the data of a stream with `stream`. The reader repairs a file with a damaged table of cross references, as other readers do. An encrypted file of the standard security handler opens with its password: RC4 of 40 to 128 bits, AES-128, and AES-256. A document of `open` can not be changed yet.
 
         The reader is made for files from anywhere. It runs no script of a file and opens no other file. Each document keeps its objects until `delete`, a stream has at most 1 GiB once decoded, and the nesting of arrays and dictionaries has a limit. A damaged file gives a document or an error, never a crash: the reader is fuzzed with damaged files.
 
-        The module needs no capability and reads or writes no file: a script gives it the bytes of each font and image, and writes the bytes of the PDF to a channel of its own. The native builds and `ztcl-shell.wasm` have the module, and `ztcl.wasm` does not.
+        The module needs no capability, except `random` for the keys of an encrypted file of `bytes`, and reads or writes no file: a script gives it the bytes of each font and image, and writes the bytes of the PDF to a channel of its own. The native builds and `ztcl-shell.wasm` have the module, and `ztcl.wasm` does not.
 
         A document has a handle such as `pdf0`, of `create` or of `open`. A page, a font, and an image have a number in their document, from 0. The coordinates are in points (1/72 inch) from the lower-left corner of the page. A text position is the left end of the baseline. A color is a list of three numbers from 0 to 1, red, green, and blue: `{0.1 0.2 0.5}`.
 
@@ -41,7 +41,7 @@ command ztcl::pdf {
 
         A font or an image has at most 64 MiB, and a document has at most 100,000 pages. A subcommand name has no short form.
 
-        The examples of this page run with `--allow file,channels`. The setup reads a font and an image of the repository, and makes the document `$doc` with the font `$font` and the page `$page`.
+        The examples of this page run with `--allow file,channels,random`. The setup reads a font and an image of the repository, and makes the document `$doc` with the font `$font` and the page `$page`.
     }
     returns {The result of the subcommand.}
     cost {One compute unit for each 4,096 bytes of a font, an image, or the output, and one for each 256 bytes of text.}
@@ -567,10 +567,12 @@ command ztcl::pdf {
     }
 
     subcommand bytes {
-        synopsis {ztcl::pdf bytes DOC}
-        summary {Gives the bytes of the PDF file of a document.}
+        synopsis {ztcl::pdf bytes DOC ?-encrypt METHOD? ?-password TEXT? ?-ownerpassword TEXT? ?-permissions LIST?}
+        summary {Gives the bytes of the PDF file of a document, encrypted with a password when an option asks for it.}
         description {
             Gives the whole file as a byte string, from `%PDF-1.7` to `%%EOF`. The document stays, so a script can add more pages and call `bytes` again. Write the bytes to a channel in binary mode, such as `open $path wb`.
+
+            Any of the four options encrypts the file with the standard security handler: each string and stream of the file has the encryption, and a reader asks for the password. An encrypted file needs the capability `random` for its keys, and two calls give different bytes. `ztcl-shell.wasm` has no entropy of the system, so an option of encryption gives an error there. A file with no option has no encryption, and the same document gives the same bytes.
 
             A link to a name with no `dest` is an error here.
         }
@@ -584,7 +586,64 @@ command ztcl::pdf {
         example {string trim [string range [ztcl::pdf bytes $doc] end-5 end]} %%EOF
         example {string equal [ztcl::pdf bytes $doc] [ztcl::pdf bytes $doc]} 1
         error {ztcl::pdf bytes nodoc} {can not find document "nodoc"} {ZTCL PDF HANDLE}
-        error {ztcl::pdf bytes $doc x} {wrong # args: should be "ztcl::pdf bytes doc"} {TCL WRONGARGS}
+        example {set e [ztcl::pdf bytes $doc -password secret]; catch {ztcl::pdf open $e}} 1
+        example {ztcl::pdf pages [ztcl::pdf open $e -password secret]} 1
+        error {ztcl::pdf bytes $doc x} {wrong # args: should be "ztcl::pdf bytes doc ?-encrypt aes256|aes128? ?-password text? ?-ownerpassword text? ?-permissions list?"} {TCL WRONGARGS}
+        error {ztcl::pdf bytes $doc -x 1} {bad option "-x": must be -encrypt, -password, -ownerpassword, or -permissions} {TCL LOOKUP INDEX option -x}
+        option -encrypt {
+            value METHOD
+            type string
+            default aes256
+            summary {The cipher of the file.}
+            choice aes256 {AES with a 256-bit key, revision 6 of PDF 2.0. Readers from Acrobat 9 on open it.}
+            choice aes128 {AES with a 128-bit key, revision 4 of PDF 1.6, for older readers.}
+            description {
+                RC4 is not a choice: it is broken, and the reader opens a file with RC4 but the writer does not make one.
+            }
+            example {dict get [dict get [ztcl::pdf status [ztcl::pdf open [ztcl::pdf bytes $doc -encrypt aes128]]] security] method} aes128
+            error {ztcl::pdf bytes $doc -encrypt rc4} {bad method "rc4": must be aes256 or aes128} {TCL LOOKUP INDEX method rc4}
+        }
+        option -password {
+            value TEXT
+            type string
+            default {}
+            summary {The user password, which a reader asks for to open the file.}
+            description {
+                An empty password opens the file with no question, and the file keeps its permissions.
+            }
+            example {catch {ztcl::pdf open [ztcl::pdf bytes $doc -password pw] -password nope}} 1
+        }
+        option -ownerpassword {
+            value TEXT
+            type string
+            summary {The owner password, which opens the file with each permission.}
+            description {
+                With no owner password the file has a random one that no one knows, so that each reader keeps the permissions.
+            }
+            example {dict get [dict get [ztcl::pdf status [ztcl::pdf open [ztcl::pdf bytes $doc -ownerpassword boss] -password boss]] security] owner} 1
+        }
+        option -permissions {
+            value LIST
+            type list
+            default {each permission}
+            summary {What a reader with the user password may do.}
+            description {
+                A list of these names:
+
+                - `print`: print the pages.
+                - `print-high`: print at full quality, and not only as a picture of low quality.
+                - `modify`: change the content.
+                - `copy`: copy the text and the images.
+                - `annotate`: add comments and fill the form fields.
+                - `fill`: fill the form fields.
+                - `assemble`: insert, turn, and delete pages, and make bookmarks.
+                - `accessibility`: read the text for a screen reader. Each file has it, as PDF 2.0 says.
+
+                A reader keeps the permissions of its own will: they are a request to the reader, and the user password is what keeps the content secret.
+            }
+            example {dict get [ztcl::pdf status [ztcl::pdf open [ztcl::pdf bytes $doc -permissions {print copy}]]] permissions} {print copy accessibility}
+            error {ztcl::pdf bytes $doc -permissions read} {bad permission "read": must be print, print-high, modify, copy, annotate, fill, assemble, or accessibility} {TCL LOOKUP INDEX permission read}
+        }
     }
 
     subcommand pages {
@@ -624,7 +683,7 @@ command ztcl::pdf {
     }
 
     subcommand open {
-        synopsis {ztcl::pdf open BYTES}
+        synopsis {ztcl::pdf open BYTES ?-password TEXT?}
         summary {Reads a PDF file and gives the handle of its document.}
         description {
             Reads the bytes of a PDF file, as `read` of a channel in binary mode gives them, and gives a document to read with `status`, `pages`, `pageinfo`, `info`, `get`, and `stream`. The document keeps a copy of the bytes.
@@ -632,6 +691,8 @@ command ztcl::pdf {
             The reader finds the objects with the table of cross references, the cross-reference streams and object streams of PDF 1.5, and the updates that a file adds at its end. When the table is damaged or missing, or an object is not where the table says, the reader finds the objects by a scan of the file, and `status` says `repaired 1`.
 
             A file with no `%PDF-` header in its first 1,024 bytes is not a PDF file. A file with no document catalog, after the repair, is damaged.
+
+            An encrypted file of the standard security handler opens with its user password or its owner password, and its strings and streams read as in a plain file. A file with no user password opens with no `-password`. A file that encrypts only its attached files opens with no password, and `status` says `locked 1`. A file of another security handler, such as one of certificates, opens, and its streams give an error.
         }
         returns {The handle of the document, such as `pdf2`.}
         see {{ztcl::pdf status} {ztcl::pdf delete} {ztcl::pdf bytes}}
@@ -643,7 +704,20 @@ command ztcl::pdf {
         example {ztcl::pdf pages [ztcl::pdf open [string map {xref XREF} $file]]} 2
         error {ztcl::pdf open hello} {the data is not a PDF file: it has no %PDF- header} {ZTCL PDF FORMAT}
         error {ztcl::pdf open "%PDF-1.4 1 0 obj"} {the PDF file is damaged: it has no document catalog} {ZTCL PDF DAMAGED}
-        error {ztcl::pdf open} {wrong # args: should be "ztcl::pdf open bytes"} {TCL WRONGARGS}
+        example {ztcl::pdf pages [ztcl::pdf open [ztcl::pdf bytes $doc -password pw] -password pw]} 1
+        error {ztcl::pdf open [ztcl::pdf bytes $doc -password pw]} {the password does not open the PDF file} {ZTCL PDF PASSWORD}
+        error {ztcl::pdf open} {wrong # args: should be "ztcl::pdf open bytes ?-password text?"} {TCL WRONGARGS}
+        error {ztcl::pdf open $file -pw x} {bad option "-pw": must be -password} {TCL LOOKUP INDEX option -pw}
+        option -password {
+            value TEXT
+            type string
+            default {}
+            summary {The user password or the owner password of an encrypted file.}
+            description {
+                The reader tries the text as the user password, then as the owner password. The owner password gives each permission in `status`. A password of AES-256 goes through SASLprep, as PDF 2.0 says, so a password with a space or a character of another form still opens the file.
+            }
+            example {dict get [dict get [ztcl::pdf status [ztcl::pdf open [ztcl::pdf bytes $doc -password u -ownerpassword o] -password o]] security] owner} 1
+        }
     }
 
     subcommand status {
@@ -655,7 +729,9 @@ command ztcl::pdf {
             - `version`: the version of PDF, such as `1.7`, from the header or from the catalog when that is later.
             - `pages`: the count of pages.
             - `objects`: the count of objects in the cross references.
-            - `encrypted`: 1 when the file is encrypted. Its streams give an error.
+            - `encrypted`: 1 when the file is encrypted.
+            - `security`: for an encrypted file, a dict: `handler` (`Standard`, or the name of another handler), and for the standard handler `revision` (2 to 6), `method` (`rc4`, `aes128`, `aes256`, or `none`), `bits` (the length of the key), `owner` (1 when the password was the owner password), and `locked` (1 when the password did not open the attached files). Empty for a plain file.
+            - `permissions`: what the file allows a reader with the password it opened with: a list of `print`, `modify`, `copy`, `annotate`, `fill`, `accessibility`, `assemble`, and `print-high`. A plain file and the owner password have each one.
             - `repaired`: 1 when the reader found the objects by a scan of the file.
             - `tagged`: 1 when the catalog says that the file is a tagged PDF, with the structure of its content for a screen reader.
             - `warnings`: a list of the problems that the reader went past, at most 100.
