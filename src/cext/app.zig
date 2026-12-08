@@ -205,6 +205,7 @@ fn finalize() void {
 /// descriptors 0, 1, and 2 stay open for the program, as in Tcl. Then
 /// frees the interp.
 fn free(it: *Interp) void {
+    @import("notify.zig").removeInterp(it);
     _ = it.eval("foreach c {stdout stderr} {catch {flush $c}}") catch {};
     for ([_][]const u8{ "stdin", "stdout", "stderr" }) |n| _ = it.chans.table.orderedRemove(n);
     it.deinit();
@@ -236,6 +237,7 @@ pub const slots = struct {
         grab();
         defer live_lock.unlock();
         live.append(gpa, it) catch {};
+        @import("notify.zig").addInterp(it);
         return sh;
     }
 
