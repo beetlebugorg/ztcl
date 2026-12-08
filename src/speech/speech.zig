@@ -19,6 +19,7 @@ const feat = @import("features.zig");
 const k = @import("kernels.zig");
 const cohere = @import("cohere.zig");
 const whisper = @import("whisper.zig");
+const align_mod = @import("align.zig");
 const sound = @import("../audio/sound.zig");
 
 pub const Error = error{ BadConfig, BadWeights, BadTokenizer, UnknownFamily, UnknownLanguage, TooShort, TooLong } || std.mem.Allocator.Error;
@@ -47,12 +48,28 @@ pub const Options = struct {
     /// error stops the work (the compute limit).
     charge: ?*const fn (ctx: ?*anyopaque, madds: usize) anyerror!void = null,
     charge_ctx: ?*anyopaque = null,
+    /// Time each word. It needs a model with a word head and an
+    /// alignment tokenizer (`Model.setAligner`), and `fold`.
+    words: bool = false,
+    /// Writes the normalized form of one word into `out` (the case fold
+    /// and the removal of punctuation of the alignment tokenizer), or
+    /// nothing for a word of punctuation only. The core has no Unicode
+    /// tables, so the caller gives this (`fold.zig`).
+    fold: ?*const fn (gpa: std.mem.Allocator, word: []const u8, out: *std.ArrayList(u8)) anyerror!void = null,
+};
+
+pub const Word = struct {
+    start: f64,
+    end: f64,
+    text: []u8,
 };
 
 pub const Segment = struct {
     start: f64,
     end: f64,
     text: []u8,
+    /// The timed words, with `Options.words`; else empty.
+    words: []Word = &.{},
 };
 
 const Net = union(Family) {
@@ -65,6 +82,7 @@ pub const Model = struct {
     family: Family,
     file: st.File,
     tokens: tok.Tokenizer,
+    aligner: ?tok.Tokenizer,
     net: Net,
     params: u64,
     languages: []const []const u8,
@@ -96,6 +114,7 @@ pub const Model = struct {
         errdefer m.file.deinit();
         m.tokens = try tok.parse(gpa, tokenizer);
         errdefer m.tokens.deinit();
+        m.aligner = null;
         switch (fam) {
             .cohere_asr_v2 => {
                 const cfg = try cohere.configOf(root);
@@ -136,8 +155,26 @@ pub const Model = struct {
         }
     }
 
+    /// Sets the alignment tokenizer (the text of
+    /// `alignment_tokenizer/tokenizer.json`) for the word times.
+    pub fn setAligner(m: *Model, text: []const u8) Error!void {
+        const t = try tok.parse(m.gpa, text);
+        if (m.aligner) |*old| old.deinit();
+        m.aligner = t;
+    }
+
+    /// True when the model can time words.
+    pub fn canTimeWords(m: *const Model) bool {
+        if (m.aligner == null) return false;
+        return switch (m.net) {
+            .cohere_asr_v2 => |*c| c.net.ctc != null,
+            .whisper => false,
+        };
+    }
+
     pub fn deinit(m: *Model) void {
         const gpa = m.gpa;
+        if (m.aligner) |*a| a.deinit();
         m.freeNet();
         m.tokens.deinit();
         m.file.deinit();
@@ -149,17 +186,94 @@ pub const Model = struct {
     }
 
     /// The text of one chunk of samples at 16 kHz.
-    fn chunk(m: *const Model, gpa: std.mem.Allocator, x: []const f32, o: Options, out: *std.ArrayList(u8)) !void {
+    fn chunk(m: *const Model, gpa: std.mem.Allocator, x: []const f32, o: Options, out: *std.ArrayList(u8), words: *std.ArrayList(Word)) !void {
         var got: std.ArrayList(u32) = .empty;
         defer got.deinit(gpa);
+        var lp: ?[]f32 = null;
+        defer if (lp) |b| gpa.free(b);
         switch (m.net) {
-            .cohere_asr_v2 => |*c| try m.cohereChunk(&c.net, &c.mel, gpa, x, o, &got),
+            .cohere_asr_v2 => |*c| try m.cohereChunk(&c.net, &c.mel, gpa, x, o, &got, if (o.words) &lp else null),
             .whisper => |*w| try m.whisperChunk(w, gpa, x, o, &got),
         }
+        const start = out.items.len;
         try m.tokens.decode(gpa, got.items, out);
+        if (o.words) if (lp) |p| try m.timeWords(gpa, out.items[start..], p, x.len, o, words);
     }
 
-    fn cohereChunk(m: *const Model, net: *const cohere.Model, mel: *const feat.Mel, gpa: std.mem.Allocator, x: []const f32, o: Options, got: *std.ArrayList(u32)) !void {
+    /// The words of `text` with their times in seconds from the start of
+    /// the chunk, from the CTC log-probabilities `lp` (S x V).
+    fn timeWords(m: *const Model, gpa: std.mem.Allocator, text: []const u8, lp: []const f32, samples: usize, o: Options, words: *std.ArrayList(Word)) !void {
+        const fold = o.fold orelse return;
+        const al = &(m.aligner orelse return);
+        const net = &m.net.cohere_asr_v2.net;
+        const V = net.cfg.ctc_vocab;
+        const S = lp.len / V;
+        const blank = al.id("\u{2581}") orelse return;
+        // The labels of each word, in order.
+        var labels: std.ArrayList(u32) = .empty;
+        defer labels.deinit(gpa);
+        var bounds: std.ArrayList([3]usize) = .empty; // word start, end in text, label count
+        defer bounds.deinit(gpa);
+        var norm: std.ArrayList(u8) = .empty;
+        defer norm.deinit(gpa);
+        var it = std.mem.tokenizeAny(u8, text, " \t\n");
+        while (it.next()) |w| {
+            norm.clearRetainingCapacity();
+            try norm.appendSlice(gpa, "\u{2581}");
+            try fold(gpa, w, &norm);
+            if (norm.items.len == 3) continue;
+            const before = labels.items.len;
+            try al.encode(gpa, norm.items, &labels);
+            var j = before;
+            while (j < labels.items.len) {
+                if (labels.items[j] == blank or labels.items[j] >= V) _ = labels.orderedRemove(j) else j += 1;
+            }
+            const n = labels.items.len - before;
+            if (n == 0) continue;
+            const at = @intFromPtr(w.ptr) - @intFromPtr(text.ptr);
+            try bounds.append(gpa, .{ at, at + w.len, n });
+        }
+        if (labels.items.len == 0) return;
+        // Each frame two times when the frames are too few.
+        var repeats: usize = 0;
+        for (1..labels.items.len) |i| {
+            if (labels.items[i] == labels.items[i - 1]) repeats += 1;
+        }
+        const split: usize = if (S >= labels.items.len + repeats) 1 else if (2 * S >= labels.items.len + repeats) 2 else return;
+        var probs = lp;
+        var owned: ?[]f32 = null;
+        defer if (owned) |b| gpa.free(b);
+        if (split == 2) {
+            const b = try gpa.alloc(f32, 2 * lp.len);
+            for (0..S) |t| {
+                @memcpy(b[2 * t * V ..][0..V], lp[t * V ..][0..V]);
+                @memcpy(b[(2 * t + 1) * V ..][0..V], lp[t * V ..][0..V]);
+            }
+            owned = b;
+            probs = b;
+        }
+        try charge(o, S * split * labels.items.len * 6);
+        const spans = try align_mod.forced(gpa, probs, S * split, V, labels.items, blank);
+        defer gpa.free(spans);
+        // A CTC frame is `sub / split` feature frames of 10 ms.
+        const sub: usize = @as(usize, 1) << @intCast(net.cfg.enc.sub_layers);
+        const step = sub / split;
+        const hop = 160.0 / @as(f64, rate);
+        const last = samples / 160;
+        var li: usize = 0;
+        for (bounds.items) |b| {
+            const first = spans[li];
+            const end = spans[li + b[2] - 1];
+            li += b[2];
+            try words.append(gpa, .{
+                .start = @as(f64, @floatFromInt(first[0] * step)) * hop,
+                .end = @as(f64, @floatFromInt(@min(end[1] * step, last))) * hop,
+                .text = try gpa.dupe(u8, text[b[0]..b[1]]),
+            });
+        }
+    }
+
+    fn cohereChunk(m: *const Model, net: *const cohere.Model, mel: *const feat.Mel, gpa: std.mem.Allocator, x: []const f32, o: Options, got: *std.ArrayList(u32), ctc: ?*?[]f32) !void {
         const ctx: k.Ctx = .{ .threads = o.threads };
         if (x.len < 2 * mel.cfg.hop) return;
         const frames = mel.frames(x.len);
@@ -168,7 +282,8 @@ pub const Model = struct {
         defer gpa.free(f);
         try charge(o, net.encoderWork(frames));
         var S: usize = 0;
-        const mem = try cohere.encode(net, gpa, ctx, f, frames, &S);
+        if (ctc != null and net.ctc != null) try charge(o, (frames >> @intCast(net.cfg.enc.sub_layers)) * net.cfg.ctc_vocab * net.cfg.enc.hidden);
+        const mem = try cohere.encode(net, gpa, ctx, f, frames, &S, ctc);
         defer gpa.free(mem);
         var pbuf: [8]u32 = undefined;
         const p = try m.coherePrompt(&pbuf, o);
@@ -296,25 +411,49 @@ pub const Model = struct {
         defer gpa.free(cs);
         var segs: std.ArrayList(Segment) = .empty;
         errdefer {
-            for (segs.items) |s| gpa.free(s.text);
+            freeList(gpa, segs.items);
             segs.deinit(gpa);
         }
         for (cs) |c| {
             var text: std.ArrayList(u8) = .empty;
             errdefer text.deinit(gpa);
-            try m.chunk(gpa, x[c[0]..c[1]], o, &text);
-            try segs.append(gpa, .{
-                .start = @as(f64, @floatFromInt(c[0])) / rate,
+            var words: std.ArrayList(Word) = .empty;
+            errdefer {
+                for (words.items) |w| gpa.free(w.text);
+                words.deinit(gpa);
+            }
+            try m.chunk(gpa, x[c[0]..c[1]], o, &text, &words);
+            const off = @as(f64, @floatFromInt(c[0])) / rate;
+            for (words.items) |*w| {
+                w.start += off;
+                w.end += off;
+            }
+            try segs.ensureUnusedCapacity(gpa, 1);
+            const t = try text.toOwnedSlice(gpa);
+            segs.appendAssumeCapacity(.{
+                .start = off,
                 .end = @as(f64, @floatFromInt(c[1])) / rate,
-                .text = try text.toOwnedSlice(gpa),
+                .text = t,
+                .words = words.toOwnedSlice(gpa) catch |e| {
+                    gpa.free(t);
+                    return e;
+                },
             });
         }
         return segs.toOwnedSlice(gpa);
     }
 };
 
+fn freeList(gpa: std.mem.Allocator, segs: []Segment) void {
+    for (segs) |s| {
+        gpa.free(s.text);
+        for (s.words) |w| gpa.free(w.text);
+        gpa.free(s.words);
+    }
+}
+
 pub fn freeSegments(gpa: std.mem.Allocator, segs: []Segment) void {
-    for (segs) |s| gpa.free(s.text);
+    freeList(gpa, segs);
     gpa.free(segs);
 }
 

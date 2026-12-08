@@ -29,6 +29,8 @@ pub const Tokenizer = struct {
     special: []bool,
     ids: std.StringHashMapUnmanaged(u32) = .empty,
     byte_level: bool = false,
+    /// The rank of each merge "A\x00B" of `model.merges`, for `encode`.
+    ranks: std.StringHashMapUnmanaged(u32) = .empty,
 
     pub fn deinit(t: *Tokenizer) void {
         t.arena.deinit();
@@ -37,6 +39,56 @@ pub const Tokenizer = struct {
     /// The id of a piece or a special token, such as `<|en|>`.
     pub fn id(t: *const Tokenizer, piece: []const u8) ?u32 {
         return t.ids.get(piece);
+    }
+
+    /// The ids of one word (already normalized, with its `▁`) by the BPE
+    /// merges, from the characters up, the lowest rank first. A piece
+    /// that is not in the vocabulary goes to its bytes `<0xNN>`; a byte
+    /// with no piece is dropped. The longest word is 256 bytes.
+    pub fn encode(t: *const Tokenizer, gpa: std.mem.Allocator, word: []const u8, out: *std.ArrayList(u32)) !void {
+        if (word.len == 0 or word.len > 256) return;
+        var syms: std.ArrayList([]const u8) = .empty;
+        defer syms.deinit(gpa);
+        var i: usize = 0;
+        while (i < word.len) {
+            const n = std.unicode.utf8ByteSequenceLength(word[i]) catch 1;
+            const end = @min(word.len, i + n);
+            try syms.append(gpa, word[i..end]);
+            i = end;
+        }
+        var key: std.ArrayList(u8) = .empty;
+        defer key.deinit(gpa);
+        while (syms.items.len > 1) {
+            var best: ?usize = null;
+            var best_rank: u32 = std.math.maxInt(u32);
+            for (0..syms.items.len - 1) |j| {
+                key.clearRetainingCapacity();
+                try key.appendSlice(gpa, syms.items[j]);
+                try key.append(gpa, 0);
+                try key.appendSlice(gpa, syms.items[j + 1]);
+                if (t.ranks.get(key.items)) |r| if (r < best_rank) {
+                    best_rank = r;
+                    best = j;
+                };
+            }
+            const j = best orelse break;
+            // The two pieces are next to each other in `word`.
+            const a = syms.items[j];
+            const b = syms.items[j + 1];
+            syms.items[j] = a.ptr[0 .. a.len + b.len];
+            _ = syms.orderedRemove(j + 1);
+        }
+        for (syms.items) |p| {
+            if (t.ids.get(p)) |id_| {
+                try out.append(gpa, id_);
+                continue;
+            }
+            for (p) |b| {
+                var buf: [6]u8 = undefined;
+                const name = std.fmt.bufPrint(&buf, "<0x{X:0>2}>", .{b}) catch unreachable;
+                if (t.ids.get(name)) |id_| try out.append(gpa, id_);
+            }
+        }
     }
 
     pub fn isSpecial(t: *const Tokenizer, i: u32) bool {
@@ -150,6 +202,29 @@ pub fn parse(gpa: std.mem.Allocator, text: []const u8) Error!Tokenizer {
             t.byte_level = ty == .string and std.mem.eql(u8, ty.string, "ByteLevel");
         };
     }
+    if (model.object.get("merges")) |ms| {
+        if (ms != .array) return bad();
+        for (ms.array.items, 0..) |x, r| {
+            var pa: []const u8 = undefined;
+            var pb: []const u8 = undefined;
+            switch (x) {
+                .array => |pair| {
+                    if (pair.items.len != 2 or pair.items[0] != .string or pair.items[1] != .string) return bad();
+                    pa = pair.items[0].string;
+                    pb = pair.items[1].string;
+                },
+                .string => |str| {
+                    const sp = std.mem.indexOfScalar(u8, str, ' ') orelse return bad();
+                    pa = str[0..sp];
+                    pb = str[sp + 1 ..];
+                },
+                else => return bad(),
+            }
+            const key = try std.mem.concat(a, u8, &.{ pa, "\x00", pb });
+            const gop = try t.ranks.getOrPut(a, key);
+            if (!gop.found_existing) gop.value_ptr.* = @intCast(r);
+        }
+    }
     t.arena = arena;
     return t;
 }
@@ -178,6 +253,18 @@ test "tokenizer: byte-level pieces decode to their bytes" {
     defer out.deinit(gpa);
     try t.decode(gpa, &.{ 0, 1, 2 }, &out);
     try std.testing.expectEqualStrings("Hello\u{e9}\n", out.items);
+}
+
+test "tokenizer: encode merges by rank and falls back to bytes" {
+    const gpa = std.testing.allocator;
+    var t = try parse(gpa,
+        \\{"model":{"vocab":{"a":0,"b":1,"ab":2,"abb":3,"<0x7A>":4},"merges":[["a","b"],"ab b"]}}
+    );
+    defer t.deinit();
+    var out: std.ArrayList(u32) = .empty;
+    defer out.deinit(gpa);
+    try t.encode(gpa, "abbaz", &out);
+    try std.testing.expectEqualSlices(u32, &.{ 3, 0, 4 }, out.items);
 }
 
 test "tokenizer: bad files give an error" {
