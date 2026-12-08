@@ -50,7 +50,7 @@ Capabilities and limits:
   --defaults-allow D,D  the domains of ztcl::mac::defaults (macOS)
 
 The run:
-  --tcl 8.6|9.1         the Tcl release that the script follows (default 9.1, or ZTCL_TCL)
+  --tcl 8.6|9.0|9.1     the Tcl release that the script follows (default 9.1, or ZTCL_TCL)
   --tclsh               the next word is the script, and the words after it are its arguments
   --cwd DIR             with --tclsh and --root: the current folder, a folder below the root
   --library DIR         the value of tcl_library

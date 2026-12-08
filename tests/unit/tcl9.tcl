@@ -1,7 +1,8 @@
-# Tests of the Tcl release switch (-tcl 8.6 and -tcl 9.1), moved from
+# Tests of the Tcl release switch (-tcl 8.6, 9.0, and 9.1), moved from
 # src/tcl9_tests.zig (ztcl#1682). Each script has a case for each
 # release: NAME 8.6 has the result of tclsh 8.6.16, and NAME 9.1 has
-# the result of tclsh 9.1.0.
+# the result of tclsh 9.1.0. NAME 9.0 follows 9.1, with the version
+# values of Tcl 9.0.4 (ztcl#1359).
 
 test {the release sets the version and the patch level/1 8.6} {info tclversion} 8.6 -tcl 8.6
 test {the release sets the version and the patch level/1 9.1} {info tclversion} 9.1 -tcl 9.1
@@ -22,10 +23,15 @@ test {a child interpreter follows the release of its parent/2 8.6} {interp creat
 test {a child interpreter follows the release of its parent/2 9.1} {interp create c -tcl 9.1; c eval info patchlevel} 9.1.0 -tcl 9.1 -allow interp
 test {a child interpreter follows the release of its parent/3 8.6} {interp create -tcl 8.6 c; c eval info patchlevel} 8.6.16 -tcl 8.6 -allow interp -ztcl {interp create -tcl is an option of ztcl}
 test {a child interpreter follows the release of its parent/3 9.1} {interp create -tcl 8.6 c; c eval info patchlevel} 8.6.16 -tcl 9.1 -allow interp
+test {the release 9.0 sets the version and the patch level/1 9.0} {list [info tclversion] [info patchlevel] $tcl_version $tcl_patchLevel} {9.0 9.0.4 9.0 9.0.4} -tcl 9.0
+test {the release 9.0 sets the version and the patch level/2 9.0} {package provide Tcl} 9.0.4 -tcl 9.0 -allow package
+test {a child interpreter follows the release of its parent/8 9.0} {interp create c; c eval info patchlevel} 9.0.4 -tcl 9.0 -allow interp
+test {a child interpreter follows the release of its parent/9 9.1} {interp create c -tcl 9.0; list [c eval info tclversion] [c eval info patchlevel]} {9.0 9.0.4} -tcl 9.1 -allow interp
+test {the release 9.0 follows the commands of 9.1/1 9.0} {string insert abc 1 X} aXbc -tcl 9.0
 test {a child interpreter follows the release of its parent/4 8.6} {interp create -safe -tcl 9.1 -- c; list [interp issafe c] [c eval info tclversion]} {1 9.1} -tcl 8.6 -allow interp -ztcl {interp create -tcl is an option of ztcl}
 test {a child interpreter follows the release of its parent/4 9.1} {interp create -safe -tcl 9.1 -- c; list [interp issafe c] [c eval info tclversion]} {1 9.1} -tcl 9.1 -allow interp
-test {a child interpreter follows the release of its parent/5 8.6} {interp create -tcl 9.0 c} -error {bad Tcl version "9.0": must be 8.6 or 9.1} -tcl 8.6 -allow interp -ztcl {interp create -tcl is an option of ztcl}
-test {a child interpreter follows the release of its parent/5 9.1} {interp create -tcl 9.0 c} -error {bad Tcl version "9.0": must be 8.6 or 9.1} -tcl 9.1 -allow interp
+test {a child interpreter follows the release of its parent/5 8.6} {interp create -tcl 9.2 c} -error {bad Tcl version "9.2": must be 8.6, 9.0, or 9.1} -tcl 8.6 -allow interp -ztcl {interp create -tcl is an option of ztcl}
+test {a child interpreter follows the release of its parent/5 9.1} {interp create -tcl 9.2 c} -error {bad Tcl version "9.2": must be 8.6, 9.0, or 9.1} -tcl 9.1 -allow interp
 test {a child interpreter follows the release of its parent/6 8.6} {interp create -bad c} -error {bad option "-bad": must be -safe or --} -tcl 8.6 -allow interp
 test {a child interpreter follows the release of its parent/6 9.1} {interp create -bad c} -error {bad option "-bad": must be -safe or --} -tcl 9.1 -allow interp
 

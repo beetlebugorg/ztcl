@@ -51,7 +51,7 @@ These facts are from `main` at the commit of this page, checked with the `ztcl` 
 ### The commands
 
 ```text
-ztcl init [--library] [--id ID] [--tcl 8.6|9.1] [--force] NAME|PATH
+ztcl init [--library] [--id ID] [--tcl 8.6|9.0|9.1] [--force] NAME|PATH
 ztk  init [--platforms LIST] [--library] [--id ID] [--tcl 8.6|9.1] [--force] NAME|PATH
 ```
 

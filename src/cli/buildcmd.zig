@@ -125,7 +125,7 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
             i += 1;
             tcl_given = true;
             nat.tcl = tcl.interp.TclVersion.parse(args[i]) orelse {
-                try out.writeAll("ztcl build: --tcl needs 8.6 or 9.1\n");
+                try out.writeAll("ztcl build: --tcl needs 8.6, 9.0, or 9.1\n");
                 return 2;
             };
         } else if (std.mem.eql(u8, arg, "--compress")) {

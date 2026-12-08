@@ -12,7 +12,9 @@ export PKG_CONFIG_PATH="$HOME/ztcl/lib/pkgconfig"
 cc app.c $(pkg-config --cflags --libs tcl) -Wl,-rpath,"$HOME/ztcl/lib"
 ```
 
-The release archives `libztcl-VERSION-TARGET.tar.gz` have the same files. Extract an archive and use its folder as the prefix.
+The release archives `libztcl-VERSION-TARGET.tar.gz` have the same files.
+
+`-Dtcl-api=9.0` or `-Dtcl-api=9.1` builds the library of that Tcl in place of 8.6: `libtcl9.0.so`, `libtcl9.0.dylib`, or `tcl90.dll`, and an interp of `Tcl_CreateInterp` follows that release. The C API of Tcl 9 and its kit are not complete yet (ztcl#1904). Extract an archive and use its folder as the prefix.
 
 ## The development kit
 
