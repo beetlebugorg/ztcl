@@ -243,20 +243,20 @@ int main(int argc, char **argv) {
     check("Tcl_StaticPackage and load", Tcl_Eval(in, "load {} Mypkg") == TCL_OK &&
                                             strcmp(Tcl_GetVar2(in, "mypkg", NULL, TCL_GLOBAL_ONLY), "1") == 0);
 
-    /* Thread data, and a DString. */
+    /* Thread data. */
     int *td = (int *)Tcl_GetThreadData(&dataKey, (Tcl_Size)sizeof(int));
     check("Tcl_GetThreadData gives a zeroed block", td && *td == 0 && Tcl_GetThreadData(&dataKey, (Tcl_Size)sizeof(int)) == td);
+#if defined(_WIN32) && TCL_MAJOR_VERSION >= 9
+    /* As Tkinter_TkInit of _tkinter 3.14 on Windows, the one user of
+     * a DString: the path of the zip archive of the Tk DLL. No line when
+     * it passes, so the output is the same on each platform and level. */
     Tcl_DString ds;
     Tcl_DStringInit(&ds);
-#if defined(_WIN32) && TCL_MAJOR_VERSION >= 9
-    /* _tkinter converts the path of zipfs with Tcl_WCharToUtfDString. */
-    /* No line when it passes: only Windows at 9 has it, and the output
-     * is the same on each platform and level. */
     Tcl_WCharToUtfDString(L"ab", -1, &ds);
     if (strcmp(Tcl_DStringValue(&ds), "ab") != 0) check("Tcl_WCharToUtfDString", 0);
     (void)TclZipfs_Mount(NULL, Tcl_DStringValue(&ds), "//zipfs:/lib/tk", NULL);
-#endif
     Tcl_DStringFree(&ds);
+#endif
 
     /* A timer that fires in Tcl_DoOneEvent. */
     Tcl_TimerToken gone = Tcl_CreateTimerHandler(5, onTimer, &fired);
