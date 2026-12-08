@@ -162,7 +162,8 @@ ztcl::audio stop $mic
 
 - `ztcl::audio inputs` lists the names of the inputs for `-device`.
 - The host thread of the input pushes the samples into a ring of 2^19 samples (11 seconds at 48000 Hz) with no lock. A ring that is full drops new samples.
-- The platforms: ALSA on Linux (the PCM `default` is the input of PipeWire or PulseAudio on a desktop), loaded with `dlopen`, AAudio on Android, and the web: in `ztcl-host.wasm`, `web/ztcl.mjs` asks the page for the microphone with `getUserMedia`, and an AudioWorklet sends blocks of 20 ms at the rate of `-rate` ([webassembly](../webassembly.md)). The [microphone demo](https://beetlebug.org/ztcl/playground/mic.html) shows the level of the sound. CoreAudio and WASAPI are not done yet.
+- The platforms: ALSA on Linux (the PCM `default` is the input of PipeWire or PulseAudio on a desktop), loaded with `dlopen`; AAudio on Android; CoreAudio on macOS and iOS; and the web: in `ztcl-host.wasm`, `web/ztcl.mjs` asks the page for the microphone with `getUserMedia`, and an AudioWorklet sends blocks of 20 ms at the rate of `-rate` ([webassembly](../webassembly.md)). The [microphone demo](https://beetlebug.org/ztcl/playground/mic.html) shows the level of the sound. WASAPI is not done yet.
+- On macOS `-device NAME` opens the CoreAudio input device of that name, as `inputs` lists it, such as `MacBook Pro Microphone`. iOS has the input `default` of its audio session, which `listen` sets to the category PlayAndRecord with the output on the speaker. The device gives the samples at its own rate, and ztcl converts them to `-rate`.
 - The OS can ask for permission: macOS and iOS show a prompt, Android needs RECORD_AUDIO, and Windows has a privacy setting for the microphone.
 - With `ztcl::speech`, `MODEL stream` turns the blocks into live text ([speech](speech.md#live-text)).
 
