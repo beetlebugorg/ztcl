@@ -1553,7 +1553,9 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
     var repeat: usize = 1;
     var jit_opts: tcl.jit.Options = .{};
     var i: usize = 1;
-    while (i < args.len) : (i += 1) {
+    // The words after a script that has arguments are not scripts.
+    var stop = false;
+    while (i < args.len and !stop) : (i += 1) {
         const arg: []const u8 = args[i];
         // After `--tclsh`, the script and its arguments end the options.
         if (tclsh and !std.mem.eql(u8, arg, "--cwd")) return runTclsh(&it, out, args[i..], root, cwd);
@@ -1859,6 +1861,24 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             }
             out.flush() catch {};
             host.exit(2);
+        }
+        // The first script gets ::argv, ::argc, and ::argv0, as in
+        // tclsh. When no word after it is a flag of ztcl or a script
+        // (NAME.tcl), the words after it are its arguments (ztcl#1862);
+        // else they are more scripts, and ::argv is empty.
+        if (!ran) {
+            const after = args[i + 1 ..];
+            const more = for (after) |w| {
+                if (std.mem.startsWith(u8, w, "--") or std.mem.endsWith(u8, w, ".tcl")) break true;
+            } else false;
+            const words = if (more) after[0..0] else after;
+            var list: std.ArrayList(tcl.Value) = .empty;
+            for (words) |w| try list.append(arena, .{ .str = w });
+            try it.setVar("argv", try tcl.value.wrapList(it.alloc(), list.items));
+            try it.setVar("argc", .{ .int = @intCast(list.items.len) });
+            try it.setVar("argv0", .{ .str = arg });
+            try it.setVar("tcl_interactive", .{ .int = 0 });
+            stop = !more;
         }
         ran = true;
         const text = h.read(arg, arena) catch |e| {
