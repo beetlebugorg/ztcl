@@ -57,6 +57,7 @@ src/crypto/cmd.zig stdcmd
 src/crypto/tests.zig tests
 src/tensor/tests.zig tests
 src/speech/cmd.zig stdcmd
+src/libspeech.zig api
 src/speech/model_tests.zig tests
 src/speech/cmd_tests.zig tests
 src/tls/cmd.zig stdcmd

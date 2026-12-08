@@ -42,6 +42,46 @@ The [reference](../reference/ztcl-speech.tcl) has each option.
 
 The matmul reads the BF16 weights from the map of the file and widens them to f32 in vector registers. It splits each matmul over the threads of `ztcl::tensor`. The count of threads does not change the result.
 
+## Other languages
+
+The same native core has a C ABI in the library `libztcl-speech` (`zig build libspeech`, in `zig-out/lib`). The Tcl commands, the C ABI, and the Go and Rust packages call the same Zig functions, and the calls have the same shape: load a folder, transcribe a WAV file or samples, get the segments, and close.
+
+C (`bindings/c/ztcl/speech.h`):
+
+```c
+ztcl_speech *m;
+if (ztcl_speech_load_dir("cohere-transcribe-2.0-nano", &m) == ZTCL_SPEECH_OK) {
+    ztcl_speech_options o = { .language = "en", .threads = 8 };
+    char *text; size_t len;
+    if (ztcl_speech_transcribe_wav(m, wav, wav_len, &o, &text, &len) == ZTCL_SPEECH_OK) {
+        printf("%.*s\n", (int)len, text);
+        ztcl_speech_free_text(text, len);
+    }
+    ztcl_speech_close(m);
+}
+```
+
+Go (`bindings/go/speech`, module `github.com/beetlebugorg/ztcl/bindings/go`):
+
+```go
+m, err := speech.LoadDir("cohere-transcribe-2.0-nano")
+if err != nil {
+    log.Fatal(err)
+}
+defer m.Close()
+text, err := m.TranscribeWAV(wav, &speech.Options{Language: "en", Threads: 8})
+```
+
+Rust (`bindings/rust/speech`, crate `ztcl-speech`; set `ZTCL_LIB_DIR` to the folder of the library):
+
+```rust
+let m = ztcl_speech::Model::load_dir("cohere-transcribe-2.0-nano")?;
+let o = ztcl_speech::Options { language: Some("en".into()), threads: 8, ..Default::default() };
+let text = m.transcribe_wav(&std::fs::read("talk.wav")?, &o)?;
+```
+
+The C ABI has no folder jail: the caller picks the paths. `ztcl_speech_load` takes the bytes of the three files for a caller that reads the files itself.
+
 ## Limits and capabilities
 
 - `load` and `transcribe FILE` need the capability `file`, and each path stays inside the root folder. `transcribe -samples` needs no capability.

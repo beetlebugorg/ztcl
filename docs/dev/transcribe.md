@@ -45,7 +45,7 @@ ztcl::speech families
 - `Model.transcribe(gpa, samples, rate, options) ![]u8`.
 - `Model.deinit()`.
 
-`src/speech/cmd.zig` is the thin Tcl layer. The C, Go, and Rust bindings use the same three calls later.
+`src/speech/cmd.zig` is the thin Tcl layer. `src/speech/capi.zig` is the C ABI of the same calls, in the library `libztcl-speech` (`zig build libspeech`), with the header `bindings/c/ztcl/speech.h`. `bindings/go/speech` (cgo) and `bindings/rust/speech` (the crate `ztcl-speech`) wrap the C ABI. Each binding has a test that loads the model of ZTCL_SPEECH_MODEL and skips without it, and `tests/speech/capi.c` is the C test.
 
 ## Model families
 
