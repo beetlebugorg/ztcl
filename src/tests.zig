@@ -29,6 +29,7 @@ test {
     _ = @import("speech/kernels.zig");
     _ = @import("speech/speech.zig");
     _ = @import("speech/model_tests.zig");
+    _ = @import("speech/cmd_tests.zig");
     if (@import("build_options").mod_typeset and !@import("builtin").cpu.arch.isWasm()) _ = @import("typeset/root.zig");
     if (@import("build_options").mod_sqlite and !@import("builtin").cpu.arch.isWasm()) _ = @import("sqlite/sqlite.zig");
 }

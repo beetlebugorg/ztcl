@@ -1,0 +1,1 @@
+- **Added:** the module `ztcl::speech` loads a speech-to-text model and gives the text of a WAV file or of samples. The first family is Cohere Transcribe 2 (`cohere_asr_v2`, Apache 2.0). The weights loader, the features, the kernels, and the tokenizer are native code, and the weights stay in a read-only map of the file. `load` needs the capability `file` (docs/modules/speech.md).
