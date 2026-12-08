@@ -29,6 +29,14 @@ pub fn parse(text: []const u8) ?Level {
 }
 
 /// The major version of the level: 8 or 9.
+/// The patch level of Tcl that the level gives as the version of the
+/// package `Tcl` and of `tcl::tommath` to C code.
+pub const patch_level = switch (level) {
+    .v8_6 => "8.6.16",
+    .v9_0 => "9.0.4",
+    .v9_1 => "9.1.0",
+};
+
 pub fn major() u8 {
     return if (level == .v8_6) 8 else 9;
 }

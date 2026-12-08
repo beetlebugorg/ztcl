@@ -678,8 +678,13 @@ pub fn Tcl_SetVar(ip: *Interp, n: [*:0]const u8, s: [*:0]const u8, flags: c_int)
 // it has one. The client data of `Tcl_PkgProvideEx` is in the list
 // `Interp.pkgs`.
 
-const tcl_version = "8.6.16";
-const tcl_parts = [_]u32{ 8, 6, 16 };
+const tcl_version: [:0]const u8 = @import("api.zig").patch_level;
+const tcl_parts = blk: {
+    var out: [3]u32 = undefined;
+    var it = std.mem.splitScalar(u8, tcl_version, '.');
+    for (&out) |*p| p.* = std.fmt.parseInt(u32, it.next().?, 10) catch unreachable;
+    break :blk out;
+};
 
 /// The parts of a version such as "8.6.16". Null when the text is not a
 /// version.
@@ -703,7 +708,7 @@ fn versionOrder(a: []const u32, b: []const u32) std.math.Order {
     return .eq;
 }
 
-/// True when Tcl 8.6.16 satisfies `want`: the same major version and no
+/// True when the Tcl of the level (8.6.16, 9.0.4, or 9.1.0) satisfies `want`: the same major version and no
 /// lower, or the same version with `exact`.
 pub fn tclOk(want: []const u8, exact: bool) bool {
     var buf: [8]u32 = undefined;
@@ -754,7 +759,7 @@ fn spanOr(p: ?[*:0]const u8) []const u8 {
 pub fn Tcl_PkgProvideEx(ip: *Interp, name: [*:0]const u8, version: [*:0]const u8, data: ?*anyopaque) callconv(.c) c_int {
     const n = std.mem.span(name);
     const v = std.mem.span(version);
-    if (std.mem.eql(u8, n, "Tcl")) return if (std.mem.eql(u8, v, tcl_version)) OK else ERROR;
+    if (builtinPkg(n) != null) return if (std.mem.eql(u8, v, tcl_version)) OK else ERROR;
     if (host.pkg_provide(ip.handle, n.ptr, n.len, v.ptr, v.len) != 0) {
         takeReply(ip);
         return ERROR;
@@ -773,18 +778,32 @@ pub fn Tcl_PkgProvide(ip: *Interp, name: [*:0]const u8, version: [*:0]const u8) 
     return Tcl_PkgProvideEx(ip, name, version, null);
 }
 
+/// The packages of the C API: `Tcl` with the stubs table, and at 9 also
+/// `tcl` (the name that the stub library of Tcl 9 asks for) and
+/// `tcl::tommath` with the table of the bignum functions (ztcl#1363).
+fn builtinPkg(name: []const u8) ?enum { tcl, tommath } {
+    if (std.mem.eql(u8, name, "Tcl")) return .tcl;
+    if (@import("abi.zig").version == .@"8.6") return null;
+    if (std.mem.eql(u8, name, "tcl")) return .tcl;
+    if (std.mem.eql(u8, name, "tcl::tommath")) return .tommath;
+    return null;
+}
+
 /// `package require` or `package present` of `name`. The text of the
 /// version stays valid until the command of the package returns.
 fn require(ip: *Interp, name: []const u8, version: []const u8, exact: bool, data: ?*?*anyopaque, present: bool) ?[*:0]const u8 {
-    if (std.mem.eql(u8, name, "Tcl")) {
+    if (builtinPkg(name)) |which| {
         if (version.len != 0 and !tclOk(version, exact)) {
             var b: std.ArrayList(u8) = .empty;
             defer b.deinit(gpa);
-            b.print(gpa, "version conflict for package \"Tcl\": have {s}, need {s}{s}", .{ tcl_version, if (exact) "exactly " else "", version }) catch panicText("out of memory");
+            b.print(gpa, "version conflict for package \"{s}\": have {s}, need {s}{s}", .{ name, tcl_version, if (exact) "exactly " else "", version }) catch panicText("out of memory");
             setResultText(ip, b.items);
             return null;
         }
-        if (data) |d| d.* = @constCast(ip.stub_table);
+        if (data) |d| d.* = switch (which) {
+            .tcl => @constCast(ip.stub_table),
+            .tommath => @ptrCast(@constCast(&@import("tommath.zig").table)),
+        };
         return tcl_version;
     }
     // The script gives the error of Tcl when the interp has no command
@@ -829,11 +848,26 @@ pub fn Tcl_PkgPresent(ip: *Interp, name: [*:0]const u8, version: ?[*:0]const u8,
 }
 
 test "cext: the version rule of Tcl_PkgRequireEx" {
-    try std.testing.expect(tclOk("8.6", false));
-    try std.testing.expect(tclOk("8.4", false));
-    try std.testing.expect(!tclOk("9.0", false));
-    try std.testing.expect(!tclOk("8.6", true));
-    try std.testing.expect(tclOk("8.6.16", true));
+    switch (@import("api.zig").level) {
+        .v8_6 => {
+            try std.testing.expect(tclOk("8.6", false));
+            try std.testing.expect(tclOk("8.4", false));
+            try std.testing.expect(!tclOk("9.0", false));
+            try std.testing.expect(!tclOk("8.6", true));
+            try std.testing.expect(tclOk("8.6.16", true));
+        },
+        .v9_0 => {
+            try std.testing.expect(tclOk("9.0", false));
+            try std.testing.expect(!tclOk("8.6", false));
+            try std.testing.expect(tclOk("8.6-", false));
+            try std.testing.expect(!tclOk("9.1", false));
+        },
+        .v9_1 => {
+            try std.testing.expect(tclOk("9.0", false));
+            try std.testing.expect(tclOk("9.1", false));
+            try std.testing.expect(!tclOk("8.6", false));
+        },
+    }
 }
 
 /// Runs `bgerror` with the result. An error of `bgerror` is dropped.
