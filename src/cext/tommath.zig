@@ -909,3 +909,17 @@ comptime {
 }
 
 pub const names = @import("tommath_names.zig").names;
+/// `tclTomMathStubs`: the client data of the package `tcl::tommath`.
+pub const table: if (abi.version == .@"8.6") void else extern struct {
+    magic: c_int,
+    hooks: ?*const anyopaque,
+    slots: [names.len]?*const anyopaque,
+} = if (abi.version == .@"8.6") {} else .{
+    .magic = @import("table.zig").magic,
+    .hooks = null,
+    .slots = blk: {
+        var out: [names.len]?*const anyopaque = undefined;
+        for (names, 0..) |n, i| out[i] = if (n) |nm| @ptrCast(&@field(slots, nm)) else null;
+        break :blk out;
+    },
+};

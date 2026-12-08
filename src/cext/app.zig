@@ -298,11 +298,7 @@ pub const slots = struct {
 pub const AppInitFn = *const fn (*Shadow) callconv(.c) c_int;
 
 /// The patch level of the C API level, as the 9 forms of `extra9` give it.
-const patch_level: [*:0]const u8 = switch (@import("api.zig").level) {
-    .v8_6 => "8.6.16",
-    .v9_0 => "9.0.4",
-    .v9_1 => "9.1.0",
-};
+const patch_level: [*:0]const u8 = @import("api.zig").patch_level;
 
 /// The functions that `tcl.h` of Tcl 9 declares outside the stubs table
 /// (ztcl#1361). At 8.6 the first three are slots with no result, and

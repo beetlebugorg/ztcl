@@ -1,0 +1,1 @@
+- **Fixed: a package built with the stub libraries of Tcl 9 loads into libztcl at 9.0 and 9.1** (#1363). The package `Tcl` has the version of the level, the package `tcl` exists at 9, and `tcl::tommath` gives the table of the bignum functions, so `Tcl_InitStubs` and `Tcl_TomMath_InitStubs` work.

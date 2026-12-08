@@ -32,6 +32,7 @@ extern char *Tcl_GetStringFromObj(Tcl_Obj *obj, Size *lengthPtr);
 extern Tcl_Obj *Tcl_GetObjResult(Tcl_Interp *interp);
 extern Tcl_Obj *Tcl_NewBignumObj(mp_int *value);
 extern int Tcl_GetBignumFromObj(Tcl_Interp *interp, Tcl_Obj *obj, mp_int *value);
+extern const char *Tcl_PkgRequireEx(Tcl_Interp *interp, const char *name, const char *version, int exact, void *clientDataPtr);
 
 extern int mp_init(mp_int *a);
 extern void mp_clear(mp_int *a);
@@ -119,6 +120,17 @@ int main(int argc, char **argv) {
     check("Tcl_GetBignumFromObj of a word",
           Tcl_GetBignumFromObj(in, Tcl_NewStringObj("abc", -1), &g) == 1 &&
               strcmp(Tcl_GetStringFromObj(Tcl_GetObjResult(in), NULL), "expected integer but got \"abc\"") == 0);
+
+    /* The package of the table, as the stub library reads it. */
+    struct {
+        int magic;
+        void *hooks;
+        int (*epoch)(void);
+        int (*revision)(void);
+    } *tm = NULL;
+    const char *v = Tcl_PkgRequireEx(in, "tcl::tommath", "9.0", 0, &tm);
+    check("tcl::tommath gives its table", v && tm && tm->epoch() == 0 && tm->revision() == 0);
+    check("package Tcl 9.0", Tcl_PkgRequireEx(in, "Tcl", "9.0", 0, NULL) != NULL);
 
     mp_clear_multi(&b, &c, &q, NULL);
     check("mp_clear_multi", b.dp == NULL && c.dp == NULL && q.dp == NULL);
