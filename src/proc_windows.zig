@@ -1258,11 +1258,15 @@ fn cmdPid(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// `auto_execok name`: a list with the one full path that `exec` runs
 /// for the program word, or an empty string when `exec` gives an error
 /// for it. The lookup is `resolve`, so the `PATH` and the allowlist of
-/// the embedder apply, and no result is kept for a later call.
+/// the embedder apply, and no result is kept for a later call. The
+/// `PATH` is the one that `exec` gives its program: the array `env` as
+/// it is now, when the environment came from the host.
 fn cmdAutoExecok(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2) return it.wrongArgs("auto_execok name");
     const word = try it.str(argv[1]);
     if (word.len == 0) return .{ .str = "" };
+    const saved_env = try it.useProgramEnv(it.alloc());
+    defer it.exec_host.env = saved_env;
     const result = it.result;
     const code = it.error_code;
     const path = resolve(it, word) catch |e| switch (e) {
