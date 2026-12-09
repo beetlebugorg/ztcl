@@ -360,7 +360,7 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
                 dev_name = "";
             } else if (t.len > 0 and it.device_host != null and it.device_host.?.audio_name != null) {
                 // A host with named outputs: the name of one, such as a PCM
-                // of ALSA.
+                // of ALSA or an endpoint of WASAPI.
                 dev = .default;
                 dev_name = t;
             } else return it.fail("bad device \"{s}\": must be default, none, or offline", .{t});
@@ -1880,6 +1880,9 @@ test "audio engine: the device default plays on the WASAPI output of Windows" {
     try std.testing.expect(it.device_host.?.audio_resume.?(it.device_host.?.ctx));
     _ = try it.eval("ztcl::audio configure -device offline");
     try std.testing.expect(o.dev == null);
+    // An output of no endpoint.
+    try expectError(&it, "ztcl::audio configure -device {No output has this name}", "the system has no sound output", "ZTCL AUDIO UNAVAILABLE");
+    try expectEval(&it, "ztcl::audio cget -device", "none");
 }
 
 test "audio engine: a host with no output, and no sound device without the capability" {
