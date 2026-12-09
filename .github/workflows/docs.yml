@@ -74,7 +74,7 @@ jobs:
           path: .fm-cache
           key: fm-cache-${{ github.sha }}
           restore-keys: fm-cache-
-      - uses: beetlebugorg/flight-manual@v1.0.0-alpha.5
+      - uses: beetlebugorg/flight-manual@v1.0.0-alpha.6
         with:
           site: docs/site/fm
           out: site
