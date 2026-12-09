@@ -62,26 +62,7 @@ Each command links to its page in the command reference, with each option, the e
 
 [//]: # (end commands)
 
-| Command | Description |
-|---|---|
-| `grep PATTERN ?PATH ...? ?-re? ?-w? ?-i? ?-glob G? ?-c N? ?-n MAX? ?-files?` | Searches the files. PATTERN is literal unless `-re`. `-w` matches whole words, `-i` ignores case, `-c N` shows N lines of context, `-n MAX` shows at most MAX hits (60), and `-files` gives the count of each file. |
-| `def NAME ?PATH ...? ?-glob G? ?-show?` | Gives each definition of NAME in the tree, with its line range. `A.b` is a definition `b` inside `A`. `-show` gives the lines. |
-| `outline FILE ?FILE ...? ?-full?` | Gives the definitions of each file with their line ranges, indented by nesting. |
-| `show FILE ?SPEC ...? ?-n MAX?` | Gives lines with numbers. A SPEC is `A-B`, `A+N`, `A` (40 lines), `-N` (the last N lines), `A-` (to the end), or the name of a definition. At most MAX lines (300) show. |
-| `files ?PATH ...? ?-glob G? ?-n MAX?` | Gives the files of the tree. |
-| `tree ?PATH? ?-depth N?` | Gives the folders to the depth N (2), with the count of files of each one. |
-| `replace FILE OLD NEW ?-all?` | Changes the one place of the text OLD to NEW. `-all` changes each place. |
-| `edit FILE {OLD NEW ?OLD NEW ...?}` | Makes several changes in one file. Each OLD must be at one place of the file before the changes. One bad OLD stops all changes. |
-| `lines FILE A B TEXT ?-expect T?` | Replaces lines A to B with TEXT. An empty TEXT removes the lines. With `-expect`, the lines must have the text T. |
-| `insert FILE LINE TEXT` | Puts TEXT before line LINE. LINE `end` adds TEXT at the end. |
-| `write FILE TEXT` | Makes or replaces a file, and its folders. |
-| `sub OLD NEW ?PATH ...? ?-re? ?-w? ?-i? ?-glob G? ?-dry?` | Changes OLD to NEW in each file. `-dry` gives the changes and writes no file. |
-| `run ?-keep RE? ?-c N? ?-tail N? ?-all? ?-ask Q? ?-cd DIR? COMMAND ?ARG ...?` | Runs a program and gives short output. |
-| `digest ?-q QUESTION? ?-words N? TEXT` | Gives the answer of a model to QUESTION about TEXT. |
-| `help` | Gives a list of the commands, in 15 lines. |
-| `script TEXT` | Runs TEXT as `ztcl code` runs it. |
-
-### Search
+## Search
 
 A search reads the files of `git ls-files -co --exclude-standard`: the tracked files and the new files that git does not ignore. Outside a git tree, or with no `exec`, it walks the folders and skips each folder whose name starts with a dot, and `zig-out`, `zig-cache`, `node_modules`, `target`, `build`, `dist`, and `__pycache__`. A file with a NUL byte in its first 8,000 bytes is binary, and a search skips it. A search also skips a file larger than 4 MB unless a PATH names it.
 
@@ -89,15 +70,15 @@ A pattern of `-glob` with no `/` matches the name of the file, and a pattern wit
 
 A line of a result loses the white space at its ends. A line longer than 160 characters shows as a part around the match.
 
-### Outline
+## Outline
 
 The outline has rules for Zig, Tcl, Python, JavaScript and TypeScript, C, Go, Rust, shell, and Markdown, by the extension of the file. The end of a definition comes from its braces, from the indent in Python, and from the next heading in Markdown. A brace in a string or a comment does not count. The rules are regular expressions, so a definition in an unusual form can be missing.
 
-### Edits
+## Edits
 
 A file is read and written as UTF-8 with no change of its line ends, so a CRLF file keeps its CRs. A binary file gives an error. A text of `lines`, `insert`, and `write` is whole lines: `lines` and `insert` add a line end to a TEXT that has none.
 
-### run
+## The output of run
 
 `run` runs COMMAND with the error output in the output. One word with a space is a shell command line for `sh -c`. The first line is `exit STATUS, N lines, T s`. The output loses the escapes of the terminal, and a line with a CR keeps only its text after the last CR, so a progress line shows once. A run of equal lines is one line with a count, such as `ok (x40)`.
 
@@ -108,7 +89,7 @@ The other lines are:
 
 `-tail N` sets the count of last lines, and `-all` gives each line. At most 120 lines show. A run of more than 25 lines writes the full output to a log and gives its path on the first line. The log folder is `ztcl-code` in the git folder, which git does not track, or `/tmp/ztcl-code`. It keeps the 20 newest logs. Search a log with `grep PATTERN .git/ztcl-code/run-3.log`.
 
-### The model
+## The model
 
 `digest` and `run -ask QUESTION` send a text to a model and give its answer. `run -ask` sends the output of a run of more than 25 lines. It gives the first line of the run, with the log, the backend, and the time of the model, and then the answer. A shorter output shows as it is.
 
