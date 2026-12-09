@@ -29,15 +29,15 @@ The tests of the interpreter run that do not pass, by bucket.
 | Bucket | Meaning | Tests |
 |---|---|---|
 | `bug` | A bug in ztcl | 443 |
-| `feature` | A missing feature or option | 306 |
+| `feature` | A missing feature or option | 307 |
 | `message` | An error message or -errorcode differs | 32 |
 | `internals` | Needs Tcl internals (C test commands, memory debugging) | 3,168 |
 | `design` | Absent by design | 495 |
-| `platform` | Platform only | 729 |
+| `platform` | Platform only | 741 |
 | `tcl` | Skipped by tclsh too (knownBug, emptyTest, and others) | 2,250 |
-| `untriaged` | Not triaged yet | 13 |
+| `untriaged` | Not triaged yet | 0 |
 
-Applicable tests: 40,422. Pass rate of the applicable tests: 98.0 %.
+Applicable tests: 40,410. Pass rate of the applicable tests: 98.1 %.
 
 ## Reasons
 
@@ -70,8 +70,8 @@ The tests of the buckets `bug`, `feature`, `message`, and `untriaged`, by the re
 | `feature` | 'tcl::pkgconfig' | 9 |
 | `feature` | the 'msgcat' package | 8 |
 | `feature` | a library package of Tcl: safe, msgcat, http, the package index, tcl::tm, or opt | 6 |
+| `feature` | ztcl has no zlib::pkgconfig, so the test file cannot read the version of zlib | 1 |
 | `message` | an error where tclsh also gives one, with another message | 32 |
-| `untriaged` | (no rule) | 13 |
 
 ## Internals by test command
 
@@ -1893,7 +1893,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
-| supported_inet6 | 12 | `untriaged` |
+| supported_inet6 | 12 | `platform`: the host of the run has no IPv6 |
 | localhost_v6 | 2 | `platform`: a property of the host: a second device, a writable home, IPv6 on localhost, ... |
 | nonPortable | 1 | `tcl`: tclsh skips it too |
 | win | 1 | `platform`: a constraint of another platform or word size |
@@ -2320,4 +2320,4 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Skipped by | Tests | Bucket |
 |---|---|---|
 | knownBug | 1 | `tcl`: tclsh skips it too |
-| recentZlib | 1 | `untriaged` |
+| recentZlib | 1 | `feature`: ztcl has no zlib::pkgconfig, so the test file cannot read the version of zlib |
