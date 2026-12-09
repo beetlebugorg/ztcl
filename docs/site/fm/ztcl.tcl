@@ -227,6 +227,7 @@ proc z::reference {known} {
                     set pos [expr {[lindex $m 1] + 1}]
                 }
                 append new [string range $body $pos end]
+                set new [portTabs $at [dict get $e name] $new]
                 lappend out [dict create src "" page $at group Reference label [dict get $p title] \
                     title [dict get $p title] description [dict get $p description] \
                     head "[dict get $p head]\n<script type=\"module\" src=\"[rel $at ""]assets/shell.js\"></script>\n" \
@@ -713,6 +714,57 @@ proc z::nav {page nav} {
     return [string range $nav 0 [expr {$at - 1}]]$rail[string range $nav $at end]
 }
 
+# ---- programming languages
+
+# The examples of the page AT of the reference entry NAME in each
+# programming language (ztcl#2045). tools/docs/ports.tcl writes, for each
+# entry, one program in C, Zig, Go, and Rust that runs the examples of the
+# entry through the API of its language (zig-out/fm/ports/ports.json,
+# which tools/docs/site.tcl and the deploy make). The section Examples of
+# the page becomes a tab group: the tab Tcl has the examples, and each
+# other tab the program of its language. docs/site/tabs.js opens the tab
+# of the language menu of the page, and says so when an entry has no port.
+proc z::portTabs {at name body} {
+    variable ports
+    if {![info exists ports]} {
+        set ports {}
+        if {[fm::kind zig-out/fm/ports/ports.json] eq "file"} {
+            set ports [ztcl::json parse [fm::read zig-out/fm/ports/ports.json]]
+        }
+    }
+    if {![regexp -indices {<h2 id="examples">.*?</h2>} $body h]} { return $body }
+    set from [expr {[lindex $h 1] + 1}]
+    set to [string first "<h2 " $body $from]
+    if {$to < 0} { set to [string first "</article>" $body $from] }
+    if {$to < 0} { return $body }
+    set tcl [string range $body $from [expr {$to - 1}]]
+    set tabs [list Tcl $tcl]
+    if {[dict exists $ports $name] && ![dict exists $ports $name skip]} {
+        foreach {label lang api} {C c {the C API (<code>ztcl.h</code>)} Zig zig {the module <code>ztcl</code>} \
+                Go go {the Go binding} Rust rust {the Rust binding} \
+                JavaScript js {the npm package <code>@beetlebug/ztcl</code>}} {
+            if {![dict exists $ports $name $lang]} { continue }
+            # A page of a subcommand links to the program on the page of
+            # its command, which runs these examples too.
+            if {[regexp {^reference/([^/]+)/[^/]+/$} $at -> top]} {
+                lappend tabs $label "<p class=\"ref-p\">The $label program on the page of <a href=\"../\"><code>[esc $name]</code></a> runs these examples with $api.</p>"
+                continue
+            }
+            lappend tabs $label "<p class=\"ref-p\">One program runs each example of <code>[esc $name]</code> with $api, and prints the same output. <a href=\"[rel $at embedding/]\">Embedding</a> has the setup.</p><pre><code class=\"language-$lang\">[esc [string trimright [dict get $ports $name $lang] \n]]</code></pre>"
+        }
+    }
+    # An entry with no port still gets a group with its one tab, so the
+    # menu of the page says that its examples are in Tcl only.
+    set id "ex-[regsub -all {[^a-z0-9]+} [string tolower $at] -]"
+    set g "<div class=\"tabs ref-langs\">"
+    set k 0
+    foreach {label html} $tabs {
+        append g "<input type=\"radio\" name=\"$id\" id=\"$id$k\" data-tab=\"$label\"[expr {$k == 0 ? " checked" : ""}]><label for=\"$id$k\">$label</label><div class=\"tab\">$html</div>"
+        incr k
+    }
+    return "[string range $body 0 [expr {$from - 1}]]$g</div>\n[string range $body $to end]"
+}
+
 # ---- changelog
 
 # The entries of changes/ that no release has moved yet, at the end of
@@ -807,7 +859,9 @@ proc z::changelogPage {p text} {
         if {$v ne $here} { continue }
         set body [string range $text [string first \n $text $s] $e]
         set date [expr {$d ne "" ? "Released $d.\n\n" : ""}]
-        return [list "# $v\n\nFMZCLNAV\n\n$date[string trim $body]\n" $nav]
+        # The page has the release as its h1, so its parts are h2.
+        set body [regsub -all -line {^### } [string trim $body] {## }]
+        return [list "# $v\n\nFMZCLNAV\n\n$date$body\n" $nav]
     }
     error "CHANGELOG.md has no release $here"
 }
@@ -1018,6 +1072,11 @@ proc z::kitpage {src path} {
 # page marks the link of its section (z::section).
 proc z::page {page html} {
     set root [string repeat ../ [regexp -all / [dict get $page page]]]
+    # Each page gets assets/tabs.js: the menu of the programming language,
+    # and the language that the search panel reads from <body data-lang>.
+    if {[string first assets/tabs.js $html] < 0 && [set i [string last </body> $html]] >= 0} {
+        set html "[string range $html 0 [expr {$i - 1}]]<script src=\"${root}assets/tabs.js\" defer></script>\n[string range $html $i end]"
+    }
     set cur [section [dict get $page page]]
     if {[regexp -indices {<nav class="bb-links" aria-label="Site">(.*?)</nav>} $html - in]} {
         set html [string replace $html {*}$in [links $root $cur]]
