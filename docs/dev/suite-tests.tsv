@@ -40877,10 +40877,10 @@ set.test	set-4.6	pass	pass
 set.test	set-5.1	skip	skip	internals	testset2
 set.test	set-5.2	pass	pass		
 socket.test	socket-14.0.0	pass	pass		
-socket.test	socket-14.0.1	skip	skip	untriaged	supported_inet6
+socket.test	socket-14.0.1	skip	skip	platform	supported_inet6
 socket.test	socket-14.1	pass	pass		
 socket.test	socket-14.10.0	pass	pass		
-socket.test	socket-14.10.1	skip	skip	untriaged	supported_inet6
+socket.test	socket-14.10.1	skip	skip	platform	supported_inet6
 socket.test	socket-14.11.0	fail	fail	bug	code 0/1:  \| want: socket is not connected
 socket.test	socket-14.11.1	skip	skip	tcl	nonPortable
 socket.test	socket-14.12	pass	pass		
@@ -40891,28 +40891,28 @@ socket.test	socket-14.16	skip	skip	platform	localhost_v6
 socket.test	socket-14.17	skip	skip	platform	localhost_v6
 socket.test	socket-14.18	pass	pass		
 socket.test	socket-14.2	pass	pass		
-socket.test	socket-14.3	skip	skip	untriaged	supported_inet6
+socket.test	socket-14.3	skip	skip	platform	supported_inet6
 socket.test	socket-14.4	pass	pass		
 socket.test	socket-14.5	fail	fail	message	code 1/1: couldn't open socket: the network policy does not allow the address "192.0.2.42" \| want: couldn't open socket: cannot assign requested address
 socket.test	socket-14.6.0	pass	pass		
-socket.test	socket-14.6.1	skip	skip	untriaged	supported_inet6
+socket.test	socket-14.6.1	skip	skip	platform	supported_inet6
 socket.test	socket-14.7.0	pass	pass		
-socket.test	socket-14.7.1	skip	skip	untriaged	supported_inet6
+socket.test	socket-14.7.1	skip	skip	platform	supported_inet6
 socket.test	socket-14.7.2	pass	pass		
 socket.test	socket-14.8.0	fail	fail	bug	code 0/0,2:  \| want: ok
-socket.test	socket-14.8.1	skip	skip	untriaged	supported_inet6
+socket.test	socket-14.8.1	skip	skip	platform	supported_inet6
 socket.test	socket-14.8.2	fail	fail	bug	code 0/0,2: {} {connection refused} {} \| want: {error reading "sock*": socket is not connected} {connection refused} {}
 socket.test	socket-14.9.0	pass	pass		
-socket.test	socket-14.9.1	skip	skip	untriaged	supported_inet6
+socket.test	socket-14.9.1	skip	skip	platform	supported_inet6
 socket.test	socket-15.1.0	pass	pass		
 socket.test	socket-15.1.1	pass	pass		
-socket.test	socket-15.1.2	skip	skip	untriaged	supported_inet6
+socket.test	socket-15.1.2	skip	skip	platform	supported_inet6
 socket.test	socket-15.1.3	pass	pass		
 socket.test	socket-15.1.4	pass	pass		
-socket.test	socket-15.1.5	skip	skip	untriaged	supported_inet6
-socket.test	socket-15.1.6	skip	skip	untriaged	supported_inet6
-socket.test	socket-15.1.7	skip	skip	untriaged	supported_inet6
-socket.test	socket-15.1.8	skip	skip	untriaged	supported_inet6
+socket.test	socket-15.1.5	skip	skip	platform	supported_inet6
+socket.test	socket-15.1.6	skip	skip	platform	supported_inet6
+socket.test	socket-15.1.7	skip	skip	platform	supported_inet6
+socket.test	socket-15.1.8	skip	skip	platform	supported_inet6
 socket.test	socket_inet-1.1	pass	pass		
 socket.test	socket_inet-1.10	pass	pass		
 socket.test	socket_inet-1.11	pass	pass		
@@ -46912,7 +46912,7 @@ zlib.test	zlib-7.7	fail	fail	bug	code 1/0,2: zlib stream is not supported yet: u
 zlib.test	zlib-7.8	fail	fail	bug	code 1/0,2: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: 120185 18003000
 zlib.test	zlib-7.9	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data
 zlib.test	zlib-8.1	fail	fail	bug	cleanup: can't read "f": no such variable
-zlib.test	zlib-8.10	skip	skip	untriaged	recentZlib
+zlib.test	zlib-8.10	skip	skip	feature	recentZlib
 zlib.test	zlib-8.11	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data
 zlib.test	zlib-8.12	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data
 zlib.test	zlib-8.13	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data

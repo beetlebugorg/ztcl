@@ -10,6 +10,8 @@
 skip	*	^(emptyTest|knownBug|nonPortable|extensive|userInteraction|knownMsvcBug|interactive)$	tcl	tclsh skips it too
 skip	*	^(unixCrash)$	tcl	tclsh skips it too
 skip	*	^(localeRegexp|notNetworkFilesystem|asyncPipeChan|pre388|unthreaded|expr:bug-3057639|serverNeeded)$	tcl	the test file sets the constraint false, or it is false in tclsh 8.6 on Linux
+skip	socket.test/*	^supported_inet6$	platform	the host of the run has no IPv6
+skip	zlib.test/*	^recentZlib$	feature	ztcl has no zlib::pkgconfig, so the test file cannot read the version of zlib
 skip	*	^(Tcltest|TcltestPackage|procbodytest|pkgua\.soRequired|applylambda|pairsTo4bytes|testWithLimit|testCPUID|hasIsoLocale|drainEventQueue|expr:testexprparser.*)$	internals	a C test command or package of the Tcl test binary
 skip	*	^zlib$	feature	the `zlib` command
 skip	*	^memory$	design	the leak tests compare the bytes of TCL_MEM_DEBUG; the live bytes of the ztcl heap depend on its layout, so the suite runner keeps the constraint false (ztcl#634)
