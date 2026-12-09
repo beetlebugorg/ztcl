@@ -1,0 +1,2 @@
+- **The pages of `ztcl::pdf` and `ztcl::typeset` list their commands in a table**, as the other module pages do. Each command links to its page in the command reference.
+- **The search pane of the site shows the pictures in the dark scheme**: Flight Manual at a commit that gives each URL of srcset its path from the root.
