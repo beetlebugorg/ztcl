@@ -16,7 +16,7 @@ The specification is ISO 32000-2 (PDF 2.0), with ISO 32000-1 (PDF 1.7) for the o
 | Images | PNG (8 bits, with the alpha as a soft mask) and JPEG, with `image` and `place`. |
 | Navigation | `link` to a URI or a destination, `dest`, `outline`. |
 | Output | `bytes`: PDF 1.7, Flate streams, one cross-reference table, and AES-256 or AES-128 encryption with `-encrypt` (P2). `info` for the document information. |
-| Reading | `open` with `-password`, `status`, `pageinfo`, `get`, `stream`, `info`, and `pages` (P1, P2). The reader is the module `pdf` in `src/pdf/`. |
+| Reading | `open` with `-password`, `status`, `pageinfo`, `get`, `stream`, `info`, and `pages` (P1, P2), and `extract` and `search` for text (P3). The reader is the module `pdf` in `src/pdf/`. |
 
 `ztcl::typeset` writes its books through this writer. ztk has no PDF code. Poppler (`pdftotext`, `pdftoppm`, `pdfinfo`) is on the Pi test host. qpdf, MuPDF, Ghostscript, and veraPDF are not.
 
@@ -115,11 +115,13 @@ ztcl::pdf move $doc FROM TO
 ### Text
 
 ```tcl
-ztcl::pdf extract $doc N ?-format text|words|chars|lines? ?-box {x0 y0 x1 y1}?
-ztcl::pdf search $doc PATTERN ?-pages PAGES? ?-nocase? ?-regexp?   ;# list of {page boxes text}
+ztcl::pdf extract $doc N ?-format text|words|chars|lines? ?-box {x0 y0 x1 y1}? ?-annotations BOOL?
+ztcl::pdf search $doc PATTERN ?-pages PAGES? ?-nocase BOOL? ?-regexp BOOL? ?-limit N?   ;# list of {page text boxes}
 ```
 
-`words` gives each word with its box, font, size, and color, so a viewer can select and highlight. The order is the order of the structure tree in a tagged file, else the reading order of the text blocks.
+`words` gives each word with its box, font, size, and color, so a viewer can select and highlight. The order is the order of the content stream, in lines and blocks. The order of the structure tree of a tagged file, and columns, are for a later ticket.
+
+P3 is in `src/pdf/`: `fontdata.zig` (made by `tools/gen/pdf-fonts.tcl` from the AFM files of the 14 standard fonts and the Adobe Glyph List, credited in `docs/references/pdf.md`), `cmap.zig`, `content.zig`, `fonts.zig`, and `extract.zig`. The word sets match `pdftotext` on 99.95% of the about 180,000 words of the ztcl book, and 93 to 99.9% of the words of the PDF manuals of the system. Most of the rest are words that `pdftotext` splits where `extract` does not, such as `Librar y` and `M (x)`. A paper with much mathematics matches on 80%: its subscripts and superscripts are words of their own for `pdftotext` and part of the word for `extract`.
 
 ### Drawing
 

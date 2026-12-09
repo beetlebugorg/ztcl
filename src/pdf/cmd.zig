@@ -11,6 +11,7 @@ const pdf = @import("pdf");
 const interp = @import("../interp.zig");
 const value = @import("../value.zig");
 const more = @import("../more.zig");
+const regex = @import("../regex.zig");
 
 const Interp = interp.Interp;
 const Value = value.Value;
@@ -371,6 +372,230 @@ pub fn info(it: *Interp, d: *Document, argv: []const Value) Error!Value {
     return value.wrapList(a, items.items);
 }
 
+// ---- Text ----
+
+/// The index from 0 of a page number from 1.
+fn pageIndex(it: *Interp, d: *Document, v: Value) Error!usize {
+    const pages = d.pageList() catch |e| return openError(it, e);
+    const n = try it.int(v);
+    if (n < 1 or n > pages.len) return it.failCode("ZTCL PDF INDEX", "there is no page {d}: the document has {d} pages", .{ n, pages.len });
+    return @intCast(n - 1);
+}
+
+fn extractError(it: *Interp, e: pdf.extract.Error) Error {
+    return switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.TooLarge => it.failCode("ZTCL PDF SIZE", "the content of the page is larger than the limit", .{}),
+    };
+}
+
+/// The text of a page, in `a`, with the fonts of `cache`.
+fn pageOf(it: *Interp, d: *Document, a: std.mem.Allocator, index: usize, cache: *FontCache, annots: bool, box: ?[4]f64) Error!pdf.extract.Page {
+    var pg = pdf.extract.pageWith(d, a, index, cache, annots) catch |e| return extractError(it, e);
+    try charge(it, pg.chars.len * 64);
+    if (box) |b| {
+        var keep: std.ArrayList(pdf.extract.Char) = .empty;
+        for (pg.chars) |ch| {
+            const cx = (ch.box[0] + ch.box[2]) / 2;
+            const cy = (ch.box[1] + ch.box[3]) / 2;
+            if (cx >= b[0] and cx <= b[2] and cy >= b[1] and cy <= b[3]) try keep.append(a, ch);
+        }
+        pg = pdf.extract.layout(a, keep.items) catch |e| return extractError(it, e);
+    }
+    return pg;
+}
+
+const FontCache = std.AutoHashMapUnmanaged(u32, *pdf.fonts.Font);
+
+fn colorValue(it: *Interp, c: [3]f32) Error!Value {
+    var b: [7]u8 = undefined;
+    const s = std.fmt.bufPrint(&b, "#{x:0>2}{x:0>2}{x:0>2}", .{ @as(u8, @intFromFloat(@round(c[0] * 255))), @as(u8, @intFromFloat(@round(c[1] * 255))), @as(u8, @intFromFloat(@round(c[2] * 255))) }) catch unreachable;
+    return .{ .str = try it.alloc().dupe(u8, s) };
+}
+
+fn charsValue(it: *Interp, chars: []const pdf.extract.Char) Error!Value {
+    var out: std.ArrayList(u8) = .empty;
+    try pdf.extract.charsText(it.alloc(), &out, chars);
+    return .{ .str = out.items };
+}
+
+/// The dictionary of a word or a char: its text, box, font, size, and
+/// color, from the first char.
+fn itemValue(it: *Interp, chars: []const pdf.extract.Char, box: [4]f64) Error!Value {
+    const c0 = chars[0];
+    return list(it, &.{
+        .{ .str = "text" },  try charsValue(it, chars),
+        .{ .str = "box" },   try boxValue(it, box),
+        .{ .str = "font" },  .{ .str = try it.alloc().dupe(u8, c0.font) },
+        .{ .str = "size" },  .{ .double = c0.size },
+        .{ .str = "color" }, try colorValue(it, c0.color),
+    });
+}
+
+fn parseBox(it: *Interp, v: Value) Error![4]f64 {
+    const items = try it.list(v);
+    const msg = "a box is a list of four numbers: x0 y0 x1 y1";
+    if (items.len != 4) return it.failCode("ZTCL PDF BOX", msg, .{});
+    var b: [4]f64 = undefined;
+    for (items, &b) |x, *o| {
+        const n = x.asNumber() orelse return it.failCode("ZTCL PDF BOX", msg, .{});
+        o.* = switch (n) {
+            .int => |k| @floatFromInt(k),
+            .double => |f| f,
+            else => return it.failCode("ZTCL PDF BOX", msg, .{}),
+        };
+        if (!std.math.isFinite(o.*)) return it.failCode("ZTCL PDF BOX", msg, .{});
+    }
+    return .{ @min(b[0], b[2]), @min(b[1], b[3]), @max(b[0], b[2]), @max(b[1], b[3]) };
+}
+
+/// `ztcl::pdf extract doc page ?-format text|words|chars|lines? ?-box
+/// box? ?-annotations bool?`: the text of a page.
+pub fn extract(it: *Interp, gpa: std.mem.Allocator, d: *Document, argv: []const Value) Error!Value {
+    const usage = "ztcl::pdf extract doc page ?-format text|words|chars|lines? ?-box box? ?-annotations bool?";
+    if (argv.len < 4 or argv.len % 2 != 0) return it.wrongArgs(usage);
+    const index = try pageIndex(it, d, argv[3]);
+    const Format = enum { text, words, chars, lines };
+    var format: Format = .text;
+    var box: ?[4]f64 = null;
+    var annots = true;
+    var i: usize = 4;
+    while (i < argv.len) : (i += 2) {
+        const o = try it.str(argv[i]);
+        if (std.mem.eql(u8, o, "-format")) {
+            const f = try it.str(argv[i + 1]);
+            format = std.meta.stringToEnum(Format, f) orelse return it.failWord("TCL LOOKUP INDEX format", f, "bad format \"{s}\": must be text, words, chars, or lines", .{f});
+        } else if (std.mem.eql(u8, o, "-box")) {
+            box = try parseBox(it, argv[i + 1]);
+        } else if (std.mem.eql(u8, o, "-annotations")) {
+            annots = try boolOpt(it, argv[i + 1]);
+        } else return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -annotations, -box, or -format", .{o});
+    }
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var cache: FontCache = .empty;
+    const pg = try pageOf(it, d, a, index, &cache, annots, box);
+    var items: std.ArrayList(Value) = .empty;
+    switch (format) {
+        .text => {
+            const s = pdf.extract.pageText(a, pg, null) catch return error.OutOfMemory;
+            return .{ .str = try it.alloc().dupe(u8, s) };
+        },
+        .chars => for (pg.chars) |ch| {
+            if (ch.text.len == 0) continue;
+            try items.append(it.alloc(), try itemValue(it, (&ch)[0..1], ch.box));
+        },
+        .words => for (pg.words) |w| try items.append(it.alloc(), try itemValue(it, pg.chars[w.first..w.end], w.box)),
+        .lines => for (pg.lines) |l| {
+            var out: std.ArrayList(u8) = .empty;
+            for (pg.words[l.first..l.end], 0..) |w, k| {
+                if (k > 0) try out.append(it.alloc(), ' ');
+                try pdf.extract.charsText(it.alloc(), &out, pg.chars[w.first..w.end]);
+            }
+            try items.append(it.alloc(), try list(it, &.{
+                .{ .str = "text" },  .{ .str = out.items },
+                .{ .str = "box" },   try boxValue(it, l.box),
+                .{ .str = "block" }, .{ .int = @intFromBool(l.block) },
+            }));
+        },
+    }
+    return value.wrapList(it.alloc(), items.items);
+}
+
+/// The boxes of the chars of a match: one for each line.
+fn matchBoxes(it: *Interp, chars: []const pdf.extract.Char, idx: []const u32) Error!Value {
+    var boxes: std.ArrayList(Value) = .empty;
+    var cur: ?[4]f64 = null;
+    var last: ?*const pdf.extract.Char = null;
+    for (idx) |ci| {
+        if (ci == std.math.maxInt(u32)) continue;
+        const ch = &chars[ci];
+        if (last) |l| if (l.dir != ch.dir or @abs(l.base - ch.base) > 0.5 * @max(l.size, ch.size)) {
+            try boxes.append(it.alloc(), try boxValue(it, cur.?));
+            cur = null;
+        };
+        if (cur) |*b| {
+            b[0] = @min(b[0], ch.box[0]);
+            b[1] = @min(b[1], ch.box[1]);
+            b[2] = @max(b[2], ch.box[2]);
+            b[3] = @max(b[3], ch.box[3]);
+        } else cur = ch.box;
+        last = ch;
+    }
+    if (cur) |b| try boxes.append(it.alloc(), try boxValue(it, b));
+    return value.wrapList(it.alloc(), boxes.items);
+}
+
+/// `ztcl::pdf search doc pattern ?-pages list? ?-nocase bool? ?-regexp
+/// bool? ?-limit n?`: the matches of a text or a pattern on the pages.
+pub fn search(it: *Interp, gpa: std.mem.Allocator, d: *Document, argv: []const Value) Error!Value {
+    const usage = "ztcl::pdf search doc pattern ?-pages list? ?-nocase bool? ?-regexp bool? ?-limit n?";
+    if (argv.len < 4 or argv.len % 2 != 0) return it.wrongArgs(usage);
+    const pat = try it.str(argv[3]);
+    var nocase = false;
+    var is_re = false;
+    var limit: usize = std.math.maxInt(usize);
+    var pages: std.ArrayList(usize) = .empty;
+    var i: usize = 4;
+    while (i < argv.len) : (i += 2) {
+        const o = try it.str(argv[i]);
+        if (std.mem.eql(u8, o, "-nocase")) {
+            nocase = try boolOpt(it, argv[i + 1]);
+        } else if (std.mem.eql(u8, o, "-regexp")) {
+            is_re = try boolOpt(it, argv[i + 1]);
+        } else if (std.mem.eql(u8, o, "-limit")) {
+            const n = try it.int(argv[i + 1]);
+            if (n < 0) return it.failCode("ZTCL PDF VALUE", "the limit is {d}: it must be 0 or more", .{n});
+            limit = if (n == 0) std.math.maxInt(usize) else @intCast(n);
+        } else if (std.mem.eql(u8, o, "-pages")) {
+            pages.clearRetainingCapacity();
+            for (try it.list(argv[i + 1])) |p| try pages.append(it.alloc(), try pageIndex(it, d, p));
+        } else return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -limit, -nocase, -pages, or -regexp", .{o});
+    }
+    if (pat.len == 0) return it.failCode("ZTCL PDF VALUE", "the pattern is empty", .{});
+    if (pages.items.len == 0) {
+        const all = d.pageList() catch |e| return openError(it, e);
+        for (0..all.len) |p| try pages.append(it.alloc(), p);
+    }
+    const re = try regex.compile(it, pat, .{ .nocase = nocase, .syntax = if (is_re) .are else .literal });
+    var out: std.ArrayList(Value) = .empty;
+    pages: for (pages.items) |p| {
+        // A page at a time: the fonts are read again for each page, and
+        // the memory of a page goes when the next one starts.
+        var page_arena = std.heap.ArenaAllocator.init(gpa);
+        defer page_arena.deinit();
+        const pa = page_arena.allocator();
+        var cache: FontCache = .empty;
+        const pg = try pageOf(it, d, pa, p, &cache, true, null);
+        var map: std.ArrayList(u32) = .empty;
+        const text = pdf.extract.pageText(pa, pg, &map) catch return error.OutOfMemory;
+        // A line end is a space, so that a phrase matches over it.
+        std.mem.replaceScalar(u8, text, '\n', ' ');
+        try charge(it, text.len);
+        var m = try regex.Matcher.init(it, re, text);
+        var from: usize = 0;
+        while (from <= text.len and try m.search(from)) {
+            const lo = m.spans[0].?;
+            const hi = m.spans[1].?;
+            const b0 = m.caps[0].?;
+            const b1 = m.caps[1].?;
+            if (hi > lo) {
+                try out.append(it.alloc(), try list(it, &.{
+                    .{ .str = "page" },  .{ .int = @intCast(p + 1) },
+                    .{ .str = "text" },  .{ .str = try it.alloc().dupe(u8, text[b0..b1]) },
+                    .{ .str = "boxes" }, try matchBoxes(it, pg.chars, map.items[lo..hi]),
+                }));
+                if (out.items.len >= limit) break :pages;
+            }
+            // The next search starts after the match, or after one char
+            // for an empty match.
+            from = if (b1 > b0) b1 else b1 + (std.unicode.utf8ByteSequenceLength(text[b1]) catch 1) * @intFromBool(b1 < text.len) + @intFromBool(b1 >= text.len);
+        }
+    }
+    return value.wrapList(it.alloc(), out.items);
+}
+
 // ---- Tests ----
 
 fn outcome(it: *Interp, script: []const u8) ![]const u8 {
@@ -504,4 +729,45 @@ test "ztcl::pdf status: a file with no encryption" {
     try testInterp(&it);
     defer it.deinit();
     try tt.expectEqualStrings("0 {} 8", try it.str(try it.eval("set s [ztcl::pdf status $d]; list [dict get $s encrypted] [dict get $s security] [llength [dict get $s permissions]]")));
+}
+
+test "ztcl::pdf extract and search: the text of a page, its words, and the matches" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // A file with no table: the repair finds its objects.
+    _ = try it.eval(
+        \\set c {BT /F1 12 Tf 1 0 0 rg 10 100 Td (Hello world) Tj 0 -14 Td (Hello again) Tj ET}
+        \\set t [ztcl::pdf open "%PDF-1.4
+        \\1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+        \\2 0 obj << /Type /Pages /Kids \[3 0 R\] /Count 1 >> endobj
+        \\3 0 obj << /Type /Page /Parent 2 0 R /MediaBox \[0 0 200 200\] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj
+        \\4 0 obj << /Length [string length $c] >> stream
+        \\$c
+        \\endstream endobj
+        \\5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj
+        \\trailer << /Root 1 0 R >>
+        \\%%EOF"]
+    );
+    try tt.expectEqualStrings("Hello world\nHello again", try it.str(try it.eval("ztcl::pdf extract $t 1")));
+    try tt.expectEqualStrings("Hello world Hello again", try it.str(try it.eval("lmap x [ztcl::pdf extract $t 1 -format words] {dict get $x text}")));
+    try tt.expectEqualStrings("Helvetica 12.0 #ff0000", try it.str(try it.eval("set wd [lindex [ztcl::pdf extract $t 1 -format words] 0]; list [dict get $wd font] [dict get $wd size] [dict get $wd color]")));
+    // "world" after "Hello " in Helvetica of 12 points: from 10 + 12 * 2.556 to 12 * 2.389 more.
+    try tt.expectEqualStrings("40.67 69.34", try it.str(try it.eval("set b [dict get [lindex [ztcl::pdf extract $t 1 -format words] 1] box]; format {%.2f %.2f} [lindex $b 0] [lindex $b 2]")));
+    try tt.expectEqualStrings("22", try it.str(try it.eval("llength [ztcl::pdf extract $t 1 -format chars]")));
+    try tt.expectEqualStrings("{Hello again} 0", try it.str(try it.eval("set l [lindex [ztcl::pdf extract $t 1 -format lines] 1]; list [dict get $l text] [dict get $l block]")));
+    try tt.expectEqualStrings("Hello again", try it.str(try it.eval("ztcl::pdf extract $t 1 -box {0 80 200 95}")));
+    try tt.expectEqualStrings("{page 1 text Hello} {page 1 text Hello}", try it.str(try it.eval("lmap m [ztcl::pdf search $t hello -nocase 1] {dict remove $m boxes}")));
+    try tt.expectEqualStrings("0", try it.str(try it.eval("llength [ztcl::pdf search $t hello]")));
+    try tt.expectEqualStrings("{world Hello}", try it.str(try it.eval("lmap m [ztcl::pdf search $t {w\\w+\\s+H\\w+} -regexp 1] {dict get $m text}")));
+    // A match over two lines has a box on each.
+    try tt.expectEqualStrings("2", try it.str(try it.eval("llength [dict get [lindex [ztcl::pdf search $t {world Hello} -limit 1] 0] boxes]")));
+    try tt.expectEqualStrings("1", try it.str(try it.eval("llength [ztcl::pdf search $t Hello -limit 1]")));
+    try tt.expectEqualStrings("bad format \"html\": must be text, words, chars, or lines | TCL LOOKUP INDEX format html", try outcome(&it, "ztcl::pdf extract $t 1 -format html"));
+    try tt.expectEqualStrings("there is no page 2: the document has 1 pages | ZTCL PDF INDEX", try outcome(&it, "ztcl::pdf search $t x -pages {1 2}"));
+    try tt.expectEqualStrings("a box is a list of four numbers: x0 y0 x1 y1 | ZTCL PDF BOX", try outcome(&it, "ztcl::pdf extract $t 1 -box {0 0 1}"));
+    try tt.expectEqualStrings("the pattern is empty | ZTCL PDF VALUE", try outcome(&it, "ztcl::pdf search $t {}"));
+    try tt.expectEqualStrings("the document \"pdf0\" was made by create and has no file to read yet | ZTCL PDF WRITEONLY", try outcome(&it, "ztcl::pdf extract $w 1"));
+    // The text of the writer's own file: it has none.
+    try tt.expectEqualStrings("", try it.str(try it.eval("ztcl::pdf extract $d 1")));
 }

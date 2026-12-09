@@ -398,29 +398,39 @@ pub const Document = struct {
     /// this reader does not decode is `error.Damaged`; `streamRaw` gives
     /// the bytes.
     pub fn streamData(d: *Document, s: obj.Stream) Error![]const u8 {
-        const r = try d.streamDecode(s);
+        return d.streamDataIn(d.arena(), s);
+    }
+
+    /// `streamData` with the data in `a`: for the work of one call
+    /// that frees it when it ends, such as the text of a page.
+    pub fn streamDataIn(d: *Document, a: std.mem.Allocator, s: obj.Stream) Error![]const u8 {
+        const r = try d.streamDecodeIn(a, s);
         if (r.stopped != null) return error.Damaged;
         return r.data;
     }
 
     pub fn streamDecode(d: *Document, s: obj.Stream) Error!filter.Result {
+        return d.streamDecodeIn(d.arena(), s);
+    }
+
+    pub fn streamDecodeIn(d: *Document, a: std.mem.Allocator, s: obj.Stream) Error!filter.Result {
         if (d.encrypted and d.security == null and !isXrefStream(s.dict)) return error.Encrypted;
         var fs: std.ArrayList(filter.Filter) = .empty;
         const fv = d.resolve(s.dict.get("Filter") orelse s.dict.get("F") orelse Object.null);
         const pv = d.resolve(s.dict.get("DecodeParms") orelse s.dict.get("DP") orelse Object.null);
         switch (fv) {
-            .name => |n| try fs.append(d.arena(), .{ .name = n, .parms = d.parmsAt(pv, 0, true) }),
-            .array => |a| {
-                if (a.len > 16) return error.Damaged;
-                for (a, 0..) |f, i| {
+            .name => |n| try fs.append(a, .{ .name = n, .parms = d.parmsAt(pv, 0, true) }),
+            .array => |arr| {
+                if (arr.len > 16) return error.Damaged;
+                for (arr, 0..) |f, i| {
                     const n = d.resolve(f);
                     if (n != .name) return error.Damaged;
-                    try fs.append(d.arena(), .{ .name = n.name, .parms = d.parmsAt(pv, i, false) });
+                    try fs.append(a, .{ .name = n.name, .parms = d.parmsAt(pv, i, false) });
                 }
             },
             else => {},
         }
-        const r = filter.decode(d.arena(), s.raw, fs.items, d.opts.max_stream) catch |e| switch (e) {
+        const r = filter.decode(a, s.raw, fs.items, d.opts.max_stream) catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
             error.TooLarge => return error.TooLarge,
         };

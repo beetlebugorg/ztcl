@@ -222,11 +222,11 @@ fn options(it: *Interp, argv: []const Value, comptime names: []const []const u8,
     return out;
 }
 
-const pdf_usage = "ztcl::pdf create|open|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|delete ?arg ...?";
+const pdf_usage = "ztcl::pdf create|open|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|delete ?arg ...?";
 
 /// The subcommands of `ztcl::pdf`, in the order of the message of an
 /// unknown one.
-const pdf_subs = [_][]const u8{ "bytes", "create", "delete", "dest", "font", "get", "image", "info", "line", "link", "measure", "open", "outline", "page", "pageinfo", "pages", "place", "rect", "status", "stream", "text" };
+const pdf_subs = [_][]const u8{ "bytes", "create", "delete", "dest", "extract", "font", "get", "image", "info", "line", "link", "measure", "open", "outline", "page", "pageinfo", "pages", "place", "rect", "search", "status", "stream", "text" };
 
 fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs(pdf_usage);
@@ -287,7 +287,9 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
             return readcmd.pageCount(it, rd);
         }
         if (std.mem.eql(u8, sub, "info")) return readcmd.info(it, rd, argv);
-    } else if (std.mem.eql(u8, sub, "status") or std.mem.eql(u8, sub, "get") or std.mem.eql(u8, sub, "stream") or std.mem.eql(u8, sub, "pageinfo")) {
+        if (std.mem.eql(u8, sub, "extract")) return readcmd.extract(it, gpa, rd, argv);
+        if (std.mem.eql(u8, sub, "search")) return readcmd.search(it, gpa, rd, argv);
+    } else if (std.mem.eql(u8, sub, "status") or std.mem.eql(u8, sub, "get") or std.mem.eql(u8, sub, "stream") or std.mem.eql(u8, sub, "pageinfo") or std.mem.eql(u8, sub, "extract") or std.mem.eql(u8, sub, "search")) {
         _ = try lookupRead(it, argv[2]);
     }
     const d = try lookup(it, argv[2]);
@@ -469,7 +471,7 @@ test "ztcl::pdf: the subcommand is checked before the handle, and each lookup ha
     var it: Interp = undefined;
     try pdfTestInterp(&it);
     defer it.deinit();
-    const sub = "unknown subcommand \"{s}\": must be bytes, create, delete, dest, font, get, image, info, line, link, measure, open, outline, page, pageinfo, pages, place, rect, status, stream, or text | TCL LOOKUP SUBCOMMAND {s}";
+    const sub = "unknown subcommand \"{s}\": must be bytes, create, delete, dest, extract, font, get, image, info, line, link, measure, open, outline, page, pageinfo, pages, place, rect, search, status, stream, or text | TCL LOOKUP SUBCOMMAND {s}";
     try std.testing.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try pdfOutcome(&it, "ztcl::pdf bogus"));
     try std.testing.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try pdfOutcome(&it, "ztcl::pdf bogus x"));
     try std.testing.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try pdfOutcome(&it, "ztcl::pdf bogus $d"));

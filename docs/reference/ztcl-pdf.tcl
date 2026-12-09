@@ -15,10 +15,13 @@ command ztcl::pdf {
         set doc [ztcl::pdf create]
         set font [ztcl::pdf font $doc $serif]
         set page [ztcl::pdf page $doc]
-        # A file to read: two pages, a link, and a title.
+        # A file to read: two pages, text, a link, and a title.
         set w [ztcl::pdf create]
         set p0 [ztcl::pdf page $w 300 200]
         ztcl::pdf page $w
+        set wf [ztcl::pdf font $w $serif]
+        ztcl::pdf text $w $p0 $wf 14 20 160 "Field notes"
+        ztcl::pdf text $w $p0 $wf 10 20 130 "The river was high in May." -color {0 0 1}
         ztcl::pdf link $w $p0 10 10 60 30 -uri https://example.com/
         ztcl::pdf info $w Title "Field notes"
         set file [ztcl::pdf bytes $w]
@@ -51,8 +54,8 @@ command ztcl::pdf {
     example {string range [ztcl::pdf bytes $doc] 0 7} %PDF-1.7
     example {ztcl::pdf pages $doc} 1
     example {ztcl::pdf pages $rd} 2
-    error {ztcl::pdf crea} {unknown subcommand "crea": must be bytes, create, delete, dest, font, get, image, info, line, link, measure, open, outline, page, pageinfo, pages, place, rect, status, stream, or text} {TCL LOOKUP SUBCOMMAND crea} -note {A subcommand has no short form.}
-    error {ztcl::pdf} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|delete ?arg ...?"} {TCL WRONGARGS}
+    error {ztcl::pdf crea} {unknown subcommand "crea": must be bytes, create, delete, dest, extract, font, get, image, info, line, link, measure, open, outline, page, pageinfo, pages, place, rect, search, status, stream, or text} {TCL LOOKUP SUBCOMMAND crea} -note {A subcommand has no short form.}
+    error {ztcl::pdf} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|delete ?arg ...?"} {TCL WRONGARGS}
     error {ztcl::pdf pages nodoc} {can not find document "nodoc"} {ZTCL PDF HANDLE}
     error {ztcl::pdf rect $rd 0 0 0 1 1} {the document "pdf2" was opened from a file and can not be changed yet} {ZTCL PDF READONLY}
     error {ztcl::pdf status $doc} {the document "pdf0" was made by create and has no file to read yet} {ZTCL PDF WRITEONLY}
@@ -681,7 +684,7 @@ command ztcl::pdf {
         example {set d [ztcl::pdf create]; ztcl::pdf delete $d} {}
         example {catch {ztcl::pdf pages $d}} 1
         error {ztcl::pdf delete nodoc} {can not find document "nodoc"} {ZTCL PDF HANDLE}
-        error {ztcl::pdf delete} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|delete ?arg ...?"} {TCL WRONGARGS}
+        error {ztcl::pdf delete} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|delete ?arg ...?"} {TCL WRONGARGS}
     }
 
     subcommand open {
@@ -781,6 +784,147 @@ command ztcl::pdf {
         example {dict get [ztcl::pdf pageinfo $rd 2] label} 2
         error {ztcl::pdf pageinfo $rd 3} {there is no page 3: the document has 2 pages} {ZTCL PDF INDEX}
         error {ztcl::pdf pageinfo $rd} {wrong # args: should be "ztcl::pdf pageinfo doc page"} {TCL WRONGARGS}
+    }
+
+    subcommand extract {
+        synopsis {ztcl::pdf extract DOC PAGE ?-format FORMAT? ?-box BOX? ?-annotations BOOLEAN?}
+        summary {Gives the text of a page of a file of `open`, as one string or as its lines, words, or characters with their boxes.}
+        description {
+            Reads the content of the page as a viewer draws it: the fonts with their encodings and their `/ToUnicode` maps, the text matrix, the spacing and the scale of the text, the transforms, and the forms that the page draws. The glyphs then make words, the words make lines, and the lines make blocks.
+
+            Each box is four numbers, the lower-left and the upper-right corner, in points from the lower-left corner of the media box, as the boxes of `pageinfo` are.
+
+            Each format gives:
+
+            - `text`: one string, a line for each line of the page and a blank line between blocks. A word broken by a hyphen at the end of a line is whole again.
+            - `lines`: a list of dicts with the keys `text`, `box`, and `block`. `block` is 1 when the line starts a block.
+            - `words`: a list of dicts with the keys `text`, `box`, `font`, `size`, and `color`. `font` is the name of the font with no subset tag, `size` is the height of the text in points, and `color` is the fill color as `#rrggbb`. They come from the first character of the word.
+            - `chars`: a list of dicts with the same keys, one for each glyph.
+
+            The text of a ligature such as `ﬁ` is its letters. A span of marked content with `/ActualText` gives that text in place of its glyphs.
+        }
+        returns {A string for the format `text`, else a list of dicts.}
+        see {{ztcl::pdf search} {ztcl::pdf pageinfo}}
+        argument DOC {
+            type handle
+            summary {A document of `open`.}
+        }
+        argument PAGE {
+            type integer
+            summary {The number of the page, from 1.}
+        }
+        option -format {
+            value FORMAT
+            type {text, lines, words, or chars}
+            values {text lines words chars}
+            default text
+            summary {The form of the result.}
+            description {
+                `text` gives one string. `lines`, `words`, and `chars` give a list of dicts, each with a `text` and a `box`.
+            }
+            example {llength [ztcl::pdf extract $rd 1 -format lines]} 2
+            example {dict get [lindex [ztcl::pdf extract $rd 1 -format chars] 0] text} F
+            error {ztcl::pdf extract $rd 1 -format html} {bad format "html": must be text, words, chars, or lines} {TCL LOOKUP INDEX format html}
+        }
+        option -box {
+            value BOX
+            type list
+            summary {Only the characters with their center in this box: four numbers, `x0 y0 x1 y1`.}
+            description {
+                The box is in points from the lower-left corner of the media box. The words and the lines are made of the characters in the box alone, so a viewer gets the text of a selection with it.
+            }
+            example {ztcl::pdf extract $rd 1 -box {0 150 300 200}} {Field notes}
+            error {ztcl::pdf extract $rd 1 -box {0 0 1}} {a box is a list of four numbers: x0 y0 x1 y1} {ZTCL PDF BOX}
+        }
+        option -annotations {
+            value BOOLEAN
+            type boolean
+            default 1
+            summary {Whether the text of the appearances of the annotations, such as the values of form fields, is part of the page.}
+            description {
+                A hidden annotation and a pop-up add no text. The text of the annotations comes after the text of the page.
+            }
+            example {ztcl::pdf extract $rd 1 -annotations 0 -box {0 150 300 200}} {Field notes}
+            noerrors {Each boolean value is valid.}
+        }
+        example {ztcl::pdf extract $rd 1} {Field notes
+
+The river was high in May.}
+        example {lmap w [ztcl::pdf extract $rd 1 -format words] {dict get $w text}} {Field notes The river was high in May.}
+        example {dict get [lindex [ztcl::pdf extract $rd 1 -format words] 2] color} #0000ff
+        example {ztcl::pdf extract $rd 1 -box {0 100 300 140}} {The river was high in May.}
+        error {ztcl::pdf extract $rd 3} {there is no page 3: the document has 2 pages} {ZTCL PDF INDEX}
+    }
+
+    subcommand search {
+        synopsis {ztcl::pdf search DOC PATTERN ?-pages LIST? ?-nocase BOOLEAN? ?-regexp BOOLEAN? ?-limit COUNT?}
+        summary {Finds a text or a regular expression in the text of the pages of a file of `open`, and gives each match with its boxes.}
+        description {
+            Searches the text that `extract` gives for each page, with a space for each line end, so a match such as `river was` can run over the end of a line. PATTERN is plain text unless `-regexp` is set, and then it is a regular expression of `regexp`.
+
+            Gives a list of dicts, one for each match, in the order of the pages, with the keys:
+
+            - `page`: the number of the page, from 1.
+            - `text`: the text of the match.
+            - `boxes`: a list of boxes, one for each line of the match, in points from the lower-left corner of the media box. A viewer draws them to show the match.
+        }
+        returns {A list of dicts.}
+        see {{ztcl::pdf extract} regexp}
+        argument DOC {
+            type handle
+            summary {A document of `open`.}
+        }
+        argument PATTERN {
+            type string
+            summary {The text, or the regular expression, to find.}
+        }
+        option -pages {
+            value LIST
+            type list
+            summary {The numbers of the pages to search, from 1, or all the pages when it is not given.}
+            description {
+                The matches come in the order of this list.
+            }
+            example {ztcl::pdf search $rd river -pages 2} {}
+            error {ztcl::pdf search $rd x -pages {1 3}} {there is no page 3: the document has 2 pages} {ZTCL PDF INDEX}
+        }
+        option -nocase {
+            value BOOLEAN
+            type boolean
+            default 0
+            summary {Whether a capital and a small letter match each other.}
+            description {
+                It works for a plain text and for a regular expression.
+            }
+            example {llength [ztcl::pdf search $rd FIELD -nocase 1]} 1
+            noerrors {Each boolean value is valid.}
+        }
+        option -regexp {
+            value BOOLEAN
+            type boolean
+            default 0
+            summary {Whether PATTERN is a regular expression.}
+            description {
+                The expression is of the syntax of `regexp`. A match of no characters is not a match.
+            }
+            example {lmap m [ztcl::pdf search $rd {in \w+} -regexp 1] {dict get $m text}} {{in May}}
+            noerrors {Each boolean value is valid.}
+        }
+        option -limit {
+            value COUNT
+            type integer
+            default 0
+            summary {The most matches to give, or all of them for 0.}
+            description {
+                The search stops at the limit, so a viewer can show the first match of a large file soon.
+            }
+            example {llength [ztcl::pdf search $rd e -limit 2]} 2
+            error {ztcl::pdf search $rd x -limit -1} {the limit is -1: it must be 0 or more} {ZTCL PDF VALUE}
+        }
+        example {lmap m [ztcl::pdf search $rd river] {dict get $m page}} 1
+        example {llength [dict get [lindex [ztcl::pdf search $rd notes] 0] boxes]} 1
+        example {ztcl::pdf search $rd FIELD} {}
+        error {ztcl::pdf search $rd {}} {the pattern is empty} {ZTCL PDF VALUE}
     }
 
     subcommand get {

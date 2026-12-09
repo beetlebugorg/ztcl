@@ -2,45 +2,77 @@
 //! cross-reference reader, the repair, the object streams, the filters,
 //! and the page tree.
 //!
-//!   zig build pdf-fuzz -- [--seconds N] [--seed N]
+//!   zig build pdf-fuzz -- [--seconds N] [--seed N] [--input FILE]
 //!
 //! Each round takes a seed file and changes it: bit flips, new bytes,
 //! cuts, copies of runs, and PDF tokens put in at random places (large
 //! and negative numbers, references, `/Length`, `/Prev`, stream and
 //! dictionary delimiters). The result goes to `Document.open`, then
-//! each object loads, each stream decodes, and the page tree is walked.
+//! each object loads, each stream decodes, the page tree is walked, and
+//! the text of each page is read, with its fonts and CMaps.
 //! Each step must end with a value or an error, and never with a crash,
 //! a leak, or a loop without end. The test runs 10,000 inputs from a
-//! fixed seed, and each filter gets random bytes.
+//! fixed seed, and each filter gets random bytes. On Linux a crash
+//! saves its input to `pdf-fuzz-crash.pdf`, and `--input FILE` runs one
+//! input again.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const builtin = @import("builtin");
+
+/// The input of this round, which the panic handler saves to
+/// `pdf-fuzz-crash.pdf` on Linux, for `--input` to run again.
+var current: []const u8 = "";
+
+pub const panic = std.debug.FullPanic(saveAndPanic);
+
+fn saveAndPanic(msg: []const u8, ra: ?usize) noreturn {
+    if (builtin.os.tag == .linux and current.len > 0) {
+        const linux = std.os.linux;
+        const fd = linux.open("pdf-fuzz-crash.pdf", .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true }, 0o644);
+        if (@as(isize, @bitCast(fd)) >= 0) {
+            _ = linux.write(@intCast(fd), current.ptr, current.len);
+            _ = linux.close(@intCast(fd));
+            std.debug.print("the input is in pdf-fuzz-crash.pdf\n", .{});
+        }
+    }
+    std.debug.defaultPanic(msg, ra);
+}
 const Io = std.Io;
 const doc_mod = @import("doc.zig");
 const filter = @import("filter.zig");
 const crypt = @import("crypt.zig");
 const obj = @import("obj.zig");
+const extract = @import("extract.zig");
+const fonts = @import("fonts.zig");
 
 const Document = doc_mod.Document;
 
 const tokens = [_][]const u8{
-    " 0 0 R ",                " 1 0 R ",                            " 99999999 0 R ",                                                                       " -1 ",
-    " 4294967296 ",           " 9223372036854775807 ",              " 1e400 ",                                                                              " << ",
-    " >> ",                   " [ ",                                " ] ",                                                                                  " ( ",
-    " ) ",                    " < ",                                " > ",                                                                                  " /Length 0 ",
-    " /Length 99999999 ",     " /Length 6 0 R ",                    " /Prev 0 ",                                                                            " /Prev 9 ",
-    " stream\n",              "\nendstream ",                       " endobj ",                                                                             " obj ",
-    " /Kids [1 0 R 2 0 R] ",  " /Type /Pages ",                     " /Type /ObjStm /N 9999 /First 0 ",                                                     " /W [8 8 8] ",
-    " /Filter /FlateDecode ", " /Filter [/AHx /A85 /LZW /RL /Fl] ", " /DecodeParms << /Predictor 15 /Columns 99999999 /Colors 64 /BitsPerComponent 16 >> ", " /Index [0 99999999] ",
-    " xref\n0 1\n",           " trailer ",                          " startxref\n0\n",                                                                      " %%EOF ",
-    " /XRefStm 0 ",           "#",                                  "\\",                                                                                   " /Rotate 45 ",
+    " 0 0 R ",                                          " 1 0 R ",                            " 99999999 0 R ",                                                                       " -1 ",
+    " 4294967296 ",                                     " 9223372036854775807 ",              " 1e400 ",                                                                              " << ",
+    " >> ",                                             " [ ",                                " ] ",                                                                                  " ( ",
+    " ) ",                                              " < ",                                " > ",                                                                                  " /Length 0 ",
+    " /Length 99999999 ",                               " /Length 6 0 R ",                    " /Prev 0 ",                                                                            " /Prev 9 ",
+    " stream\n",                                        "\nendstream ",                       " endobj ",                                                                             " obj ",
+    " /Kids [1 0 R 2 0 R] ",                            " /Type /Pages ",                     " /Type /ObjStm /N 9999 /First 0 ",                                                     " /W [8 8 8] ",
+    " /Filter /FlateDecode ",                           " /Filter [/AHx /A85 /LZW /RL /Fl] ", " /DecodeParms << /Predictor 15 /Columns 99999999 /Colors 64 /BitsPerComponent 16 >> ", " /Index [0 99999999] ",
+    " xref\n0 1\n",                                     " trailer ",                          " startxref\n0\n",                                                                      " %%EOF ",
+    " /XRefStm 0 ",                                     "#",                                  "\\",                                                                                   " /Rotate 45 ",
     // The encryption dictionary: revisions, crypt filters, and lengths.
-    " /R 2 ",                 " /R 6 ",                             " /R 99 ",                                                                              " /V 4 ",
-    " /Length 40 ",           " /Length 7 ",                        " /CF << /StdCF << /CFM /AESV2 >> >> ",                                                 " /StmF /Identity ",
-    " /StrF /StdCF ",         " /CFM /AESV3 ",                      " /CFM /V2 ",                                                                           " /EFF /StdCF ",
-    " /Encrypt 6 0 R ",       " /Encrypt << >> ",                   " /Filter /Crypt ",                                                                     " /EncryptMetadata false ",
-    " /U <00> ",              " /O () ",                            " /ByteRange [0 1 2 3] ",                                                               " /Type /EmbeddedFile ",
+    " /R 2 ",                                           " /R 6 ",                             " /R 99 ",                                                                              " /V 4 ",
+    " /Length 40 ",                                     " /Length 7 ",                        " /CF << /StdCF << /CFM /AESV2 >> >> ",                                                 " /StmF /Identity ",
+    " /StrF /StdCF ",                                   " /CFM /AESV3 ",                      " /CFM /V2 ",                                                                           " /EFF /StdCF ",
+    " /Encrypt 6 0 R ",                                 " /Encrypt << >> ",                   " /Filter /Crypt ",                                                                     " /EncryptMetadata false ",
+    " /U <00> ",                                        " /O () ",                            " /ByteRange [0 1 2 3] ",                                                               " /Type /EmbeddedFile ",
+    // The content and the fonts of text (P3).
+    " Tj ",                                             " TJ ",                               " 1e30 0 0 1e30 0 0 cm ",                                                               " 0 0 0 0 0 0 Tm ",
+    " BT ",                                             " ET ",                               " q q q ",                                                                              " Q ",
+    " /X1 Do ",                                         " BI /W 1 ID ",                       " EI ",                                                                                 " /Span << /ActualText (x) >> BDC ",
+    " EMC ",                                            " /F1 0 Tf ",                         " begincodespacerange <00> <FFFFFFFF> endcodespacerange ",                              " beginbfrange <0000> <FFFF> [<0041>] endbfrange ",
+    " begincidrange <00> <FF> 4294967295 endcidrange ", " /W [0 [1 2 3] 5 4294967295 9] ",    " /Differences [0 /uniD800 /u10FFFF /f_f_i 999 /a] ",                                   " /FirstChar -9 ",
+    " /FontMatrix [0 0 0 0 0 0] ",                      " /Subtype /Type0 ",                  " /Subtype /Type3 ",                                                                    " usecmap ",
 };
 
 fn mutate(r: std.Random, buf: *std.ArrayList(u8), gpa: std.mem.Allocator) !void {
@@ -93,12 +125,18 @@ pub fn exercise(gpa: std.mem.Allocator, bytes: []const u8) void {
         if (o == .stream) _ = d.streamDecode(o.stream) catch {};
     }
     const pages = d.pageList() catch return;
-    for (pages) |p| {
+    for (pages, 0..) |p, i| {
         _ = d.box(p.dict, "CropBox");
         if (p.dict.get("Contents")) |c| {
             const v = d.resolve(c);
             if (v == .stream) _ = d.streamDecode(v.stream) catch {};
         }
+        // The text of the page: the content, the fonts, and the CMaps.
+        var arena = std.heap.ArenaAllocator.init(gpa);
+        defer arena.deinit();
+        var cache: std.AutoHashMapUnmanaged(u32, *fonts.Font) = .empty;
+        const pg = extract.page(d, arena.allocator(), i, &cache) catch continue;
+        _ = extract.pageText(arena.allocator(), pg, null) catch {};
     }
 }
 
@@ -160,8 +198,81 @@ fn encryptedSeed(gpa: std.mem.Allocator, r: u8) ![]u8 {
     return b.toOwnedSlice(gpa);
 }
 
-pub fn seeds(gpa: std.mem.Allocator) ![7][]u8 {
-    var out: [7][]u8 = undefined;
+/// A file of text: a simple font with `/Differences` and `/Widths`, a
+/// Type 0 font with an embedded CMap and a `/ToUnicode` map, a Type 3
+/// font, a form, marked content, an inline image, and the appearance of
+/// an annotation.
+fn textSeed(gpa: std.mem.Allocator) ![]u8 {
+    const content =
+        \\q 1 0 0 1 5 5 cm BT /F1 12 Tf 10 80 Td [(Hel) 20 (lo) -500 (world)] TJ 0 -14 Td
+        \\/F2 10 Tf <00010002> Tj T* /F3 8 Tf 0.5 Tc 1 Tw 90 Tz 3 Ts (ab) ' ET Q
+        \\/Span << /ActualText (fi) >> BDC BT /F1 9 Tf 0 1 -1 0 150 20 Tm (\001) Tj ET EMC
+        \\BI /W 2 /H 1 /BPC 8 /CS /G ID xy EI /X1 Do
+    ;
+    const cid_cmap =
+        \\/CIDInit /ProcSet findresource begin 12 dict begin begincmap
+        \\1 begincodespacerange <0000> <FFFF> endcodespacerange
+        \\1 begincidrange <0000> <00FF> 0 endcidrange
+        \\endcmap CMapName currentdict /CMap defineresource pop end end
+    ;
+    const to_unicode =
+        \\/CIDInit /ProcSet findresource begin 12 dict begin begincmap
+        \\1 begincodespacerange <0000> <FFFF> endcodespacerange
+        \\1 beginbfchar <0001> <0043> endbfchar
+        \\1 beginbfrange <0002> <0003> [<00660069> <0044>] endbfrange
+        \\endcmap CMapName currentdict /CMap defineresource pop end end
+    ;
+    const form = "BT /F1 6 Tf 0 0 Td (in a form) Tj ET";
+    const glyph = "500 0 d0";
+    const appearance = "BT /F1 8 Tf 2 2 Td (field) Tj ET";
+    var b: std.ArrayList(u8) = .empty;
+    errdefer b.deinit(gpa);
+    try b.appendSlice(gpa, "%PDF-1.7\n");
+    var offs: [14]usize = @splat(0);
+    const objs = [_][]const u8{
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 100] >>",
+        "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots [13 0 R] /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 9 0 R >> /XObject << /X1 11 0 R >> >> >>",
+        "", // 4: the content.
+        "<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Times-Roman /FirstChar 1 /Widths [556 600] /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [1 /f_i /uni00E9] >> >>",
+        "<< /Type /Font /Subtype /Type0 /BaseFont /Sub /Encoding 7 0 R /ToUnicode 8 0 R /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /DW 700 /W [1 [500 600] 3 9 400] /FontDescriptor << /Ascent 900 /Descent -200 >> >>] >>",
+        "", // 7: the encoding CMap.
+        "", // 8: the ToUnicode map.
+        "<< /Type /Font /Subtype /Type3 /FontMatrix [0.001 0 0 0.001 0 0] /FontBBox [0 0 500 500] /FirstChar 97 /Widths [500 500] /CharProcs << /a 10 0 R /b 10 0 R >> /Encoding << /Differences [97 /a /b] >> >>",
+        "", // 10: a glyph of the Type 3 font.
+        "", // 11: the form.
+        "<< >>",
+        "<< /Type /Annot /Subtype /Widget /Rect [100 10 180 30] /AP << /N 14 0 R >> >>",
+    };
+    for (objs, 1..) |o, n| {
+        offs[n - 1] = b.items.len;
+        const data: ?[]const u8 = switch (n) {
+            4 => content,
+            7 => cid_cmap,
+            8 => to_unicode,
+            10 => glyph,
+            11 => form,
+            else => null,
+        };
+        if (data) |s| {
+            const extra = if (n == 11) " /Type /XObject /Subtype /Form /BBox [0 0 50 50] /Matrix [1 0 0 1 20 5]" else "";
+            try b.print(gpa, "{d} 0 obj << /Length {d}{s} >> stream\n{s}\nendstream endobj\n", .{ n, s.len, extra, s });
+        } else {
+            try b.print(gpa, "{d} 0 obj {s} endobj\n", .{ n, o });
+        }
+    }
+    offs[13] = b.items.len;
+    try b.print(gpa, "14 0 obj << /Length {d} /BBox [0 0 80 20] /Resources << /Font << /F1 5 0 R >> >> >> stream\n{s}\nendstream endobj\n", .{ appearance.len, appearance });
+    const xref = b.items.len;
+    try b.appendSlice(gpa, "xref\n0 15\n0000000000 65535 f \n");
+    for (offs) |o| try b.print(gpa, "{d:0>10} 00000 n \n", .{o});
+    try b.print(gpa, "trailer << /Size 15 /Root 1 0 R >>\nstartxref\n{d}\n%%EOF\n", .{xref});
+    return b.toOwnedSlice(gpa);
+}
+
+pub fn seeds(gpa: std.mem.Allocator) ![8][]u8 {
+    var out: [8][]u8 = undefined;
+    out[7] = try textSeed(gpa);
     out[6] = try encryptedSeed(gpa, 2);
     out[3] = try encryptedSeed(gpa, 3);
     out[4] = try encryptedSeed(gpa, 4);
@@ -263,8 +374,16 @@ pub fn main(init: std.process.Init) !void {
             seconds = v;
         } else if (std.mem.eql(u8, args[k], "--seed")) {
             seed = v;
+        } else if (std.mem.eql(u8, args[k], "--input")) {
+            // One input, such as a saved crash, run again.
+            const in = try Io.Dir.cwd().readFileAlloc(io, args[k + 1], gpa, .unlimited);
+            defer gpa.free(in);
+            current = in;
+            exercise(gpa, in);
+            std.debug.print("no crash\n", .{});
+            return;
         } else {
-            std.debug.print("usage: pdf-fuzz [--seconds N] [--seed N]\n", .{});
+            std.debug.print("usage: pdf-fuzz [--seconds N] [--seed N] [--input FILE]\n", .{});
             std.process.exit(2);
         }
     }
@@ -286,6 +405,7 @@ pub fn main(init: std.process.Init) !void {
         buf.clearRetainingCapacity();
         try buf.appendSlice(gpa, ss[r.uintLessThan(usize, ss.len)]);
         try mutate(r, &buf, gpa);
+        current = buf.items;
         exercise(gpa, buf.items);
     }
     std.debug.print("{d} rounds, {d} s\n", .{ rounds, seconds });
@@ -302,6 +422,15 @@ test "the seeds open, with their pages and streams" {
         try t.expect(!d.repaired);
         const pages = try d.pageList();
         try t.expectEqual(@as(usize, if (i == 0 or i == 2) 2 else 1), pages.len);
+    }
+    // The text seed: each font, the form, the marked content, and the
+    // appearance.
+    {
+        const d = try Document.open(t.allocator, ss[7], .{});
+        defer d.deinit();
+        var cache: std.AutoHashMapUnmanaged(u32, *fonts.Font) = .empty;
+        const pg = try extract.page(d, d.arena(), 0, &cache);
+        try t.expectEqualStrings("Hello world\nCfi\nab\n\nfi\n\nin a form\n\nfield", try extract.pageText(d.arena(), pg, null));
     }
     // The encrypted seeds: RC4 of revisions 3 and 2, and AES-128 and
     // AES-256, with an empty user password and "owner".
