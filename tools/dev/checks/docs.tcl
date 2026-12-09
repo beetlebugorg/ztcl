@@ -94,7 +94,9 @@ check ports docs {
     sh $z --allow interp,file,channels,exec --tclsh tools/docs/ports.tcl $d
     set out [sh $z --allow file,channels --tclsh tools/docs/ports-pending.tcl $d]
     if {[regexp {(\d+) entries with no port} $out - n]} {metric no-port $n "" -better low}
-    sh $z --allow file,channels,exec,env --tclsh tools/docs/ports-check.tcl $d
+    # Each language of PORTS_LANGS, such as "c zig go rust", must build: CI
+    # gives each one. With none, each language whose compiler is on the PATH.
+    sh $z --allow file,channels,exec,env --tclsh tools/docs/ports-check.tcl $d {*}[env PORTS_LANGS]
 }
 
 # The self test of the tool of the command reference.
