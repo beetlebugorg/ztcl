@@ -70,6 +70,8 @@ namespace eval z {
     variable book {}
     variable entries {}
     variable pg {}
+    # The links to the releases of each page of the changelog (z::source).
+    variable clnav {}
 }
 
 proc z::esc {text} { string map {& &amp; < &lt; > &gt; \" &quot;} $text }
@@ -157,8 +159,24 @@ proc z::pages {list} {
         lappend out $p
         if {[dict get $p src] eq "docs/i18n.md"} { lappend out {*}$advanced }
     }
+    # A page for each release of CHANGELOG.md (changelog/VERSION/), and
+    # the list of all the releases (changelog/all/), after the page of the
+    # changelog. They are not in the menu: a project with hundreds of
+    # releases keeps one entry, Changelog. The book has the changelog one
+    # time.
+    set at [lsearch -exact [lmap p $out { dict get $p src }] CHANGELOG.md]
+    set add {}
+    if {$at >= 0} {
+        set cl [lindex $out $at]
+        lappend add [dict create src CHANGELOG.md page changelog/all/ group [dict get $cl group] label "All releases" menu 0]
+        foreach v [releases [fm::read CHANGELOG.md]] {
+            lappend add [dict create src CHANGELOG.md page changelog/[lindex $v 0]/ group [dict get $cl group] \
+                label [lindex $v 0] menu 0]
+        }
+    }
     variable book
     set book [lmap p $out { dict get $p src }]
+    if {[llength $add]} { set out [linsert $out [expr {$at + 1}] {*}$add] }
     set known [dict create]
     foreach p $out { dict set known [dict get $p page] 1 }
     lappend out {*}[reference $known]
@@ -578,6 +596,9 @@ proc z::html {page body} {
     variable refNames
     variable refIndex
     set p [dict get $page page]
+    # The links to the releases on a page of the changelog.
+    variable clnav
+    if {[dict exists $clnav $p]} { set body [string map [list <p>FMZCLNAV</p> [dict get $clnav $p]] $body] }
     if {![dict exists $pg $p]} { dict set pg $p [dict create marks {} files {} checkpoint "" scripts {}] }
     # A Run link: [`command`](run: "result").
     set body [regsub -all {<a href="run:"(?: title="([^"]*)")?><code>([^<]*)</code></a>} $body \
@@ -695,13 +716,17 @@ proc z::nav {page nav} {
 # ---- changelog
 
 # The entries of changes/ that no release has moved yet, at the end of
-# the section "## Unreleased" of CHANGELOG.md (tools/changelog.tcl of
-# ztcl): each file in the order of the number at the start of its name,
-# then of its name.
+# the section "## Unreleased" of CHANGELOG.md: each file in the order of
+# the number at the start of its name, then of its name. The files of a
+# release folder, such as changes/1.0.0-beta.16/, are in CHANGELOG.md.
 proc z::changelog {text} {
     set files {}
     foreach f [fm::files changes] {
-        set name [lindex [split $f /] end]
+        # A file of a release folder, such as changes/1.0.0-beta.16/, is
+        # in CHANGELOG.md already.
+        set parts [split $f /]
+        if {[llength $parts] != 2} { continue }
+        set name [lindex $parts end]
         if {$name eq "README.md" || ![string match *.md $name]} { continue }
         set n [expr {[regexp {^(\d+)} $name -> d] ? [scan $d %d] : 1 << 30}]
         lappend files [list $n $name $f]
@@ -721,6 +746,70 @@ proc z::changelog {text} {
     set add [join $texts \n]
     set body [expr {[string trim $body] ne "" ? "$body\n$add" : "\n$add"}]\n\n
     return [string range $text 0 [expr {$i - 1}]]$head$body[string range $text $end end]
+}
+
+# The releases of the changelog TEXT, newest first: a list of {VERSION
+# DATE START END}, START and END the range of the section in TEXT.
+proc z::releases {text} {
+    set out {}
+    set heads [regexp -all -indices -inline -line {^## (v[^ ]+)(?: \(([0-9-]+)\))?$} $text]
+    set n [llength $heads]
+    for {set i 0} {$i < $n} {incr i 3} {
+        lassign [lindex $heads $i] s -
+        set v [string range $text {*}[lindex $heads [expr {$i + 1}]]]
+        set d [string range $text {*}[lindex $heads [expr {$i + 2}]]]
+        set e [expr {$i + 3 < $n ? [lindex $heads [expr {$i + 3}] 0] - 1 : [string length $text] - 1}]
+        lappend out [list $v $d $s $e]
+    }
+    return $out
+}
+
+# The page P of the changelog TEXT: the page changelog/ has the changes
+# since the last release and the newest release; the page
+# changelog/VERSION/ has the one release; changelog/all/ lists the
+# releases. Each page starts with the links to the other releases. Gives
+# the Markdown, with the paragraph FMZCLNAV where the links go, and the
+# HTML of the links. As in ztk (docs/site/fm/ztk.tcl of ztk).
+proc z::changelogPage {p text} {
+    set rels [releases $text]
+    set root [string repeat ../ [regexp -all / $p]]
+    set here [expr {$p eq "changelog/" ? "" : [string trimright [string range $p 10 end] /]}]
+    # The tabs: Latest, the 5 newest releases, the release of the page
+    # when it is older, and All releases.
+    set shown [lrange [lmap r $rels { lindex $r 0 }] 0 4]
+    if {$here ni [list "" all] && $here ni $shown} { lappend shown $here }
+    set tab {{root href label on} {
+        return "<a href=\"$root$href\"[expr {$on ? " aria-current=\"page\"" : ""}]>[z::esc $label]</a>"
+    }}
+    set links [list [apply $tab $root changelog/ Latest [expr {$here eq ""}]]]
+    foreach v $shown { lappend links [apply $tab $root changelog/$v/ [regsub {^v1\.0\.0-} $v {}] [expr {$v eq $here}]] }
+    lappend links [apply $tab $root changelog/all/ "All releases" [expr {$here eq "all"}]]
+    set nav "<nav class=\"cl-releases\" aria-label=\"Releases\">[join $links {}]</nav>"
+    if {$here eq ""} {
+        set end [expr {[llength $rels] > 1 ? [lindex $rels 1 2] - 1 : [string length $text] - 1}]
+        return [list "# Changelog\n\nFMZCLNAV\n\n[string trim [string range $text [string first "## Unreleased" $text] $end]]\n" $nav]
+    }
+    if {$here eq "all"} {
+        # Each release with its date and the first line of its summary.
+        set rows ""
+        foreach r $rels {
+            lassign $r v d s e
+            set body [string trim [string range $text [string first \n $text $s] $e]]
+            set first [lindex [split $body \n] 0]
+            set sum [expr {[string match {-*} $first] || [string match {#*} $first] || $first eq "" ? "" : $first}]
+            if {[string length $sum] > 160} { set sum "[string range $sum 0 [string wordstart $sum 156]-1]…" }
+            append rows "<li><a href=\"${root}changelog/$v/\">[esc $v]</a>[expr {$d ne "" ? " <span class=\"cl-date\">[esc $d]</span>" : ""}][expr {$sum ne "" ? "<p>[esc $sum]</p>" : ""}]</li>"
+        }
+        return [list "# All releases\n\nFMZCLNAV\n" "$nav<ul class=\"cl-all\">$rows</ul>"]
+    }
+    foreach r $rels {
+        lassign $r v d s e
+        if {$v ne $here} { continue }
+        set body [string range $text [string first \n $text $s] $e]
+        set date [expr {$d ne "" ? "Released $d.\n\n" : ""}]
+        return [list "# $v\n\nFMZCLNAV\n\n$date[string trim $body]\n" $nav]
+    }
+    error "CHANGELOG.md has no release $here"
 }
 
 # ---- head
@@ -939,7 +1028,10 @@ proc z::page {page html} {
 # The hooks of Flight Manual.
 proc pages {list} { z::pages $list }
 proc source {page text} {
-    if {[dict get $page src] eq "CHANGELOG.md"} { set text [z::changelog $text] }
+    if {[dict get $page src] eq "CHANGELOG.md"} {
+        lassign [z::changelogPage [dict get $page page] [z::changelog $text]] text nav
+        dict set z::clnav [dict get $page page] $nav
+    }
     z::source $page $text
 }
 proc fence {page info text} { z::fence $page $info $text }
