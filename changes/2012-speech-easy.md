@@ -1,0 +1,1 @@
+- **Added:** One-line calls of `ztcl::speech` (#2012). `ztcl::speech transcribe FILE` gives the text with the default model, which downloads into the cache at the first call and loads once. `ztcl::speech listen -command puts` gives the live text of the microphone. `-model NAME` picks another model of the catalog or of the cache.

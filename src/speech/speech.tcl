@@ -2,7 +2,8 @@
 #
 # The Tcl part of ztcl::speech: the catalog of models, the cache folder,
 # the download of a model (fetch), the copy of a folder into the cache
-# (import), and `load` of a name of the catalog or of the cache.
+# (import), `load` of a name of the catalog or of the cache, and the
+# one-line calls `transcribe` and `listen` on a model that loads once.
 #
 # - The catalog pins each model to a commit of its repository on
 #   Hugging Face, and gives the size and the SHA-256 of each file.
@@ -15,7 +16,7 @@
 #   ztcl`, or the folder of `cache DIR`.
 
 namespace eval ::ztcl::speech {
-    namespace export load families models fetch import cache
+    namespace export load families models fetch import cache transcribe listen
     namespace ensemble create
     namespace eval _ {}
     variable cacheDir ""
@@ -322,4 +323,118 @@ proc ::ztcl::speech::load {args} {
         }
     }
     tailcall _load $path {*}[lrange $args 1 end]
+}
+
+# The model of each name for `transcribe` and `listen`, loaded once.
+# `listen` opens a stream of the model and the microphone of
+# `ztcl::audio listen` at 16 kHz, and gives a command with `stop` and
+# `info`.
+namespace eval ::ztcl::speech::_ {
+    variable loaded {}
+    variable listeners
+    array set listeners {}
+    variable nlisten 0
+}
+
+proc ::ztcl::speech::_::model {name} {
+    variable loaded
+    if {$name eq ""} { set name [default] }
+    if {![dict exists $loaded $name] || [info commands [dict get $loaded $name]] eq ""} {
+        # int8 weights for Cohere Transcribe 2: about 2 times the speed
+        # with the same text (docs/dev/speech-plan.md). Whisper keeps its
+        # weights, where int8 gave no gain.
+        variable ::ztcl::speech::catalog
+        set w file
+        if {[dict exists $catalog $name] && [dict get $catalog $name family] eq "cohere_asr_v2"} {
+            set w int8
+        }
+        dict set loaded $name [uplevel #0 [list ::ztcl::speech::load $name -weights $w]]
+    }
+    return [dict get $loaded $name]
+}
+
+proc ::ztcl::speech::transcribe {args} {
+    if {[llength $args] < 1} {
+        return -code error -errorcode {TCL WRONGARGS} {wrong # args: should be "ztcl::speech transcribe file|-samples data ?-model name? ?option value ...?"}
+    }
+    # The options start after FILE, or at -samples.
+    set at [expr {[lindex $args 0] eq "-samples" ? 0 : 1}]
+    if {([llength $args] - $at) % 2} {
+        return -code error -errorcode {TCL WRONGARGS} {wrong # args: should be "ztcl::speech transcribe file|-samples data ?-model name? ?option value ...?"}
+    }
+    set name ""
+    set rest [lrange $args 0 [expr {$at - 1}]]
+    foreach {k v} [lrange $args $at end] {
+        if {$k eq "-model"} { set name $v } else { lappend rest $k $v }
+    }
+    tailcall [_::model $name] transcribe {*}$rest
+}
+
+proc ::ztcl::speech::listen {args} {
+    variable _::nlisten
+    set usage {wrong # args: should be "ztcl::speech listen ?-model name? ?-command command? ?-partial command? ?-final command? ?-language lang? ?-device name? ?-silence ms?"}
+    if {[llength $args] % 2} { return -code error -errorcode {TCL WRONGARGS} $usage }
+    set o [dict create -model "" -command "" -partial "" -final "" -language auto -device "" -silence ""]
+    foreach {k v} $args {
+        if {![dict exists $o $k]} {
+            return -code error -errorcode [list TCL LOOKUP INDEX option $k] \
+                "bad option \"$k\": must be [join [dict keys $o] {, }]"
+        }
+        dict set o $k $v
+    }
+    if {[info commands ::ztcl::audio] eq ""} {
+        return -code error -errorcode {ZTCL SPEECH MIC} \
+            "ztcl::speech listen: the microphone needs the capabilities audio and mic"
+    }
+    set m [_::model [dict get $o -model]]
+    set id ::ztcl::speech::listen[incr _::nlisten]
+    set sopts [list -rate 16000 -language [dict get $o -language] \
+        -final [list ::ztcl::speech::_::heard $id final] \
+        -partial [list ::ztcl::speech::_::heard $id partial]]
+    if {[dict get $o -silence] ne ""} { lappend sopts -silence [dict get $o -silence] }
+    # The stream command goes in the global namespace, where the event
+    # loop and the callbacks find it.
+    set s [uplevel #0 [list $m stream {*}$sopts]]
+    set aopts [list -rate 16000 -command [list $s feed]]
+    if {[dict get $o -device] ne ""} { lappend aopts -device [dict get $o -device] }
+    if {[catch {ztcl::audio listen {*}$aopts} mic opts]} {
+        $s close
+        return -options $opts $mic
+    }
+    set _::listeners($id) [dict create stream $s mic $mic \
+        command [dict get $o -command] partial [dict get $o -partial] final [dict get $o -final]]
+    proc $id {sub} [format {::ztcl::speech::_::listener %s $sub} [list $id]]
+    return $id
+}
+
+proc ::ztcl::speech::_::heard {id kind d} {
+    variable listeners
+    if {![info exists listeners($id)]} return
+    set l $listeners($id)
+    if {$kind eq "final" && [dict get $l command] ne ""} {
+        uplevel #0 [linsert [dict get $l command] end [dict get $d text]]
+    }
+    if {[dict get $l $kind] ne ""} {
+        uplevel #0 [linsert [dict get $l $kind] end $d]
+    }
+}
+
+proc ::ztcl::speech::_::listener {id sub} {
+    variable listeners
+    switch -- $sub {
+        stop {
+            set l $listeners($id)
+            ztcl::audio stop [dict get $l mic]
+            [dict get $l stream] flush
+            [dict get $l stream] close
+            unset listeners($id)
+            rename $id {}
+            return
+        }
+        info { return [[dict get $listeners($id) stream] info] }
+        default {
+            return -code error -errorcode [list TCL LOOKUP SUBCOMMAND $sub] \
+                "bad subcommand \"$sub\": must be info or stop"
+        }
+    }
 }
