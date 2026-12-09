@@ -2,7 +2,7 @@
 
 The latest release is on the [releases page](https://github.com/beetlebugorg/ztcl/releases). [Build from source](#build-from-source) to get the features of `main` that are not in a release yet. The [changelog](../CHANGELOG.md) lists the features of each release.
 
-[Targets](targets.md) lists the platforms of ztcl and the features of each. [Programs, kits, and runtimes](kits.md) tells which form of ztcl you need.
+[Targets](targets.md) lists the platforms of ztcl and the features of each. [Programs, SDKs, and runtimes](sdks.md) tells which form of ztcl you need.
 
 ## Homebrew
 

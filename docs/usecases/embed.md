@@ -61,7 +61,7 @@ The Zig API, libztcl, and the WebAssembly builds are part of ztcl. libztcl is ex
 ## More
 
 - [Embed in Zig](../embedding.md): the API, the capabilities, and threads.
-- [libztcl](../libztcl.md): the kit, extensions, and the differences.
+- [libztcl](../libztcl.md): the SDK, extensions, and the differences.
 - [WebAssembly](../webassembly.md): the JS module, the exports, and the examples.
 - [`ztcl::wasm::host`](../modules/wasm-host.md) and its [Rust and Go examples](../../examples/wasm-vm).
 - The source of the C example: [`tests/libztcl/embed.c`](../../tests/libztcl/embed.c).
