@@ -1,0 +1,1 @@
+- **The page of ztcl::vt has one list of commands**: the table of the reference. Its own sections for each command, which said the same as the reference, are gone.
