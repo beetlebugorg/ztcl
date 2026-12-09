@@ -42,10 +42,11 @@
   --gutter: clamp(16px, 4vw, 24px);       /* the side margin of the frame */
   --measure: 41rem;                       /* the width of a column of text */
   --header-h: 96px;                       /* the top bar and the sub-bar, with their borders */
-  /* The width of the search field of the top bar. It is the same on each
-     site, so the field has the same place on each site: the center of
-     the page. Below 1400 px the field gets narrower first. */
-  --bb-search-w: clamp(140px, 100vw - 1120px, 280px);
+  /* The track of the search field in the top bar: at least 360 px, and
+     up to 640 px when the row has the room. The track takes the free room
+     of the row before the side columns, so the field is as wide as it can
+     be, and in the center of the page when the row has the room for it. */
+  --bb-search-w: minmax(360px, 640px);
   --fs-body: 16px;
   --lh-body: 1.6;
   --fs-h1: clamp(2rem, 5vw, 3.2rem);
@@ -144,7 +145,7 @@ h1, h2, h3, h4 { font-family: var(--head); }
   /* The header has its own font and size, whatever the body of the page uses. */
   font: 16px/1.4 var(--sans);
 }
-.bb-wrap { display: grid; grid-template-columns: minmax(0, 1fr) var(--bb-search-w) minmax(max-content, 1fr); align-items: center; column-gap: 16px; height: 60px; max-width: var(--wrap); margin: 0 auto; padding: 0 24px; }
+.bb-wrap { display: grid; grid-template-columns: minmax(max-content, 1fr) var(--bb-search-w) minmax(max-content, 1fr); align-items: center; column-gap: 16px; height: 60px; max-width: var(--wrap); margin: 0 auto; padding: 0 24px; }
 /* A site with no search field gives the center column to the brand. */
 .bb-wrap:not(:has(> form.search)) { grid-template-columns: minmax(0, 1fr) 0 auto; }
 .bb-brand { grid-column: 1; display: flex; align-items: center; gap: 16px; min-width: 0; }
@@ -198,9 +199,19 @@ h1, h2, h3, h4 { font-family: var(--head); }
 .bb-switch[open] .bb-caret { transform: rotate(180deg); }
 
 /* A medium screen: the switcher shows only its icon, so the brand fits
-   beside the narrower field. */
+   beside the field. */
 @media (max-width: 1100px) {
   .bb-switch summary > span:not(.bb-caret) { display: none; }
+}
+/* A tablet or a small laptop: the brand and the buttons in the first
+   row, and the search field in a row of its own, at the full width. The
+   header is 48 px higher. */
+@media (min-width: 721px) and (max-width: 1023px) {
+  :root { --header-h: 144px; }
+  .bb-wrap { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 60px 48px; height: auto; }
+  .bb-brand { grid-column: 1; grid-row: 1; }
+  .bb-end { grid-column: 2; grid-row: 1; }
+  .bb-wrap > form.search { grid-column: 1 / -1; grid-row: 2; align-self: start; }
 }
 /* A phone: one bar, as before the sub-bar. The brand, the search button,
    the theme button, and the link bb-keep are in a row. The search field

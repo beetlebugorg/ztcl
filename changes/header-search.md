@@ -1,0 +1,1 @@
+- **The search field of the top bar of the site is wider on a laptop**: 360 to 640 px, in one row with the brand and the buttons from 1024 px, and in a row of its own from 721 to 1023 px, as on the site of ztk. The deploy checks the top bar in Chromium and in Firefox (`tests/web/site-header.mjs`).
