@@ -10,7 +10,7 @@ namespace eval dev::check {
 # the exit code and the first line.
 check help core -limit 600 {
     set z [runner]
-    set usage "usage: ztcl ?flags? script.tcl ?flags? ?script.tcl ...?"
+    set usage {usage: ztcl ?flags? script.tcl ?arg ...?             the words after the script are its argv}
     set first {
         version {usage: ztcl version}
         env {usage: ztcl env ?-json | NAME ...?}
