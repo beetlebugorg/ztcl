@@ -1,0 +1,1 @@
+- **One structure for the pages of the modules** (`docs/dev/pages.md`): the command table of a module page comes from the command reference with `tools/refdoc.tcl tables`, and the check `module-tables` fails when the two differ.

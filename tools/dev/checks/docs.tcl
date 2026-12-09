@@ -39,6 +39,12 @@ check refdoc-lint docs {
     sh [shellQuote [runner]] --allow interp,file,channels,exec --tclsh tools/refdoc.tcl lint
 }
 
+# The command table of each page of a module is the one that the
+# reference makes (docs/dev/pages.md).
+check module-tables docs {
+    sh [shellQuote [runner]] --allow interp,file,channels,exec --tclsh tools/refdoc.tcl tables -check
+}
+
 # The self test of the tool of the command reference.
 check refdoc-selftest docs {
     sh -cases [shellQuote [runner]] --allow interp,file,channels,exec --tclsh tools/refdoc.tcl selftest

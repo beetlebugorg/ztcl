@@ -1357,13 +1357,63 @@ proc refdoc::selftest {} {
     return [expr {$fails ? 1 : 0}]
 }
 
+# The command tables of the pages of the modules (docs/modules/*.md). A
+# page marks the place of its table with two comments:
+#
+#   <!-- commands: ztcl::pdf -->
+#   <!-- end commands -->
+#
+# and `tables` writes between them a table with a row for each
+# subcommand of the entry: its synopsis, as a link to its page of the
+# reference, and its summary. So the table of a page and the reference
+# never differ. With -check, `tables` writes nothing and fails when a
+# table is not the one that it would write.
+proc refdoc::tables {check} {
+    set site [dict get [settings] site][dict get [settings] prefix]
+    set byName [dict create]
+    foreach e [loadall] { dict set byName [get $e name] $e }
+    set fails 0
+    foreach path [lsort [glob -nocomplain docs/modules/*.md]] {
+        set text [readfile $path]
+        set out ""
+        set at 0
+        foreach {all name} [regexp -all -inline -indices {<!-- commands: (\S+) -->} $text] {
+            set n [string range $text {*}$name]
+            set start [expr {[lindex $all 1] + 1}]
+            set end [string first "<!-- end commands -->" $text $start]
+            if {$end < 0} { puts "$path: <!-- commands: $n --> has no <!-- end commands -->"; incr fails; continue }
+            if {![dict exists $byName $n]} { puts "$path: no entry $n in the reference"; incr fails; continue }
+            set e [dict get $byName $n]
+            set rows "| Command | Description |\n|---|---|\n"
+            foreach t [get $e subs] {
+                set syn [lmap l [get $t synopsis] { string cat "`" [string map {| \\|} $l] "`" }]
+                set sum [join [regexp -all -inline {\S+} [get $t summary]] " "]
+                append rows "| \[[join $syn " or "]\]($site[slug $n]/[slug [get $t name]]/) | [string map {| \\|} $sum] |\n"
+            }
+            append out [string range $text $at [expr {$start - 1}]] "\n\n$rows\n"
+            set at $end
+        }
+        append out [string range $text $at end]
+        if {$out eq $text} continue
+        if {$check} {
+            puts "$path: the command table is not the one of the reference: run tools/refdoc.tcl tables"
+            incr fails
+        } else {
+            writefile $path $out
+            puts "wrote $path"
+        }
+    }
+    return [expr {$fails ? 1 : 0}]
+}
+
 # ---------------------------------------------------------------------------
 
 proc refdoc::main {argv} {
-    set usage "usage: refdoc.tcl lint | check RUNNER ?NAME ...? | pages FILE | looks FILE | widgets FILE | legacy FILE | convert RUNNER NAME ?-remove? | selftest"
+    set usage "usage: refdoc.tcl lint | tables ?-check? | check RUNNER ?NAME ...? | pages FILE | looks FILE | widgets FILE | legacy FILE | convert RUNNER NAME ?-remove? | selftest"
     set args [lrange $argv 1 end]
     switch -- [lindex $argv 0] {
         lint { return [lint] }
+        tables { return [tables [expr {"-check" in $args}]] }
         check {
             if {![llength $args]} { puts $usage; return 2 }
             return [check [file normalize [lindex $args 0]] [lrange $args 1 end]]
