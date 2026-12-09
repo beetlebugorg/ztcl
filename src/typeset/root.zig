@@ -19,6 +19,7 @@ test {
     _ = md;
     _ = para;
     _ = @import("svg.zig");
+    _ = @import("pathdata.zig");
     _ = @import("cmd.zig");
     _ = @import("../pdf/cmd.zig");
 }

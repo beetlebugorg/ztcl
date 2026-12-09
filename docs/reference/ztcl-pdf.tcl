@@ -28,7 +28,7 @@ command ztcl::pdf {
         set rd [ztcl::pdf open $file]
     }
     synopsis {ztcl::pdf SUBCOMMAND ?ARG ...?}
-    summary {Makes a PDF document with pages, text in embedded TrueType fonts, rectangles, lines, images, links, an outline, and the document information, and reads the objects, pages, and streams of a PDF file.}
+    summary {Makes a PDF document with pages, text in embedded TrueType fonts, paths, clips, transforms, opacity, images, links, an outline, and the document information, and reads the objects, pages, and streams of a PDF file.}
     description {
         Makes PDF 1.7 files in memory. A script makes a document with `create`, adds fonts, pages, and images, draws on the pages, and gets the bytes of the file with `bytes`. Load the module with `package require ztcl::pdf`.
 
@@ -54,8 +54,8 @@ command ztcl::pdf {
     example {string range [ztcl::pdf bytes $doc] 0 7} %PDF-1.7
     example {ztcl::pdf pages $doc} 1
     example {ztcl::pdf pages $rd} 2
-    error {ztcl::pdf crea} {unknown subcommand "crea": must be bytes, create, delete, dest, extract, font, get, image, info, insert, line, link, measure, metadata, move, new, open, outline, page, pageinfo, pages, pageset, place, rect, remove, search, set, status, stream, or text} {TCL LOOKUP SUBCOMMAND crea} -note {A subcommand has no short form.}
-    error {ztcl::pdf} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?"} {TCL WRONGARGS}
+    error {ztcl::pdf crea} {unknown subcommand "crea": must be bytes, clip, create, delete, dest, extract, font, get, image, info, insert, line, link, measure, metadata, move, new, open, outline, page, pageinfo, pages, pageset, path, place, rect, remove, restore, save, search, set, status, stream, text, or transform} {TCL LOOKUP SUBCOMMAND crea} -note {A subcommand has no short form.}
+    error {ztcl::pdf} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|path|save|restore|transform|clip|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?"} {TCL WRONGARGS}
     error {ztcl::pdf pages nodoc} {can not find document "nodoc"} {ZTCL PDF HANDLE}
     error {ztcl::pdf dest $rd top 0 1 1} {the document "pdf2" is in the form of a file, and the command needs a document of create that no command of open changed} {ZTCL PDF READONLY}
 
@@ -248,10 +248,10 @@ command ztcl::pdf {
         synopsis {ztcl::pdf rect DOC PAGE X Y WIDTH HEIGHT ?-fill RGB?}
         summary {Fills a rectangle on a page.}
         description {
-            Fills the rectangle with its lower-left corner at X and Y. The rectangle has no outline: draw one with four calls of `line`. A shape drawn later goes over the ones before it, so a background goes first.
+            Fills the rectangle with its lower-left corner at X and Y. The rectangle has no outline: draw one with `path` and `-stroke`. A shape drawn later goes over the ones before it, so a background goes first.
         }
         returns {An empty string.}
-        see {{ztcl::pdf line}}
+        see {{ztcl::pdf line} {ztcl::pdf path}}
         argument DOC {
             type handle
             summary {A document of `create` or of `open`.}
@@ -344,6 +344,269 @@ command ztcl::pdf {
             description {Red, green, and blue, each from 0 to 1. The default is black.}
             example {ztcl::pdf line $doc $page 72 70 523 70 -color {0 0 1}} {}
             error {ztcl::pdf line $doc $page 72 70 523 70 -color {0 0}} {a color is a list of 3 numbers from 0 to 1} {ZTCL PDF COLOR}
+        }
+    }
+
+    subcommand path {
+        since 1.0.0-beta.17
+        synopsis {ztcl::pdf path DOC PAGE DATA ?-fill RGB? ?-stroke RGB? ?-width W? ?-cap CAP? ?-join JOIN? ?-miter LIMIT? ?-dash LIST? ?-dashoffset N? ?-rule RULE? ?-opacity A? ?-fillopacity A? ?-strokeopacity A? ?-blend MODE?}
+        summary {Fills or strokes a path of SVG path data on a page.}
+        description {
+            DATA is the path data of SVG: the commands `M`, `L`, `H`, `V`, `C`, `S`, `Q`, `T`, `A`, and `Z`, and their relative forms in lower case. The points are in the coordinates of the page, with y up, through the matrix of `transform`. A quadratic curve and an arc go into the file as cubic curves of the same shape.
+
+            The path fills with `-fill`, strokes with `-stroke`, or does both, with the fill under the stroke. With neither, it fills in black. Each option holds for this path only: the path is drawn between `q` and `Q`. An empty DATA draws nothing.
+        }
+        returns {An empty string.}
+        see {{ztcl::pdf clip} {ztcl::pdf transform} {ztcl::pdf rect}}
+        argument DOC {
+            type handle
+            summary {A document of `create` or of `open`.}
+        }
+        argument PAGE {
+            type integer
+            summary {A page number of the document.}
+        }
+        argument DATA {
+            type {SVG path data}
+            summary {The path, such as `M 72 72 L 200 72 L 136 180 Z`.}
+        }
+        example {ztcl::pdf path $doc $page {M 72 72 L 200 72 L 136 180 Z} -fill {0 0.5 1}} {}
+        example {ztcl::pdf path $doc $page {M 300 100 a 50 50 0 1 1 100 0 a 50 50 0 1 1 -100 0 z} -stroke {0 0 0} -width 2} {} -note {A circle as two arcs.}
+        example {ztcl::pdf path $doc $page {}} {}
+        error {ztcl::pdf path $doc $page {M 72 72 L 200}} {the path data is not valid at index 13} {ZTCL PDF PATH}
+        error {ztcl::pdf path $doc $page {L 72 72}} {the path data is not valid at index 0} {ZTCL PDF PATH} -note {A path starts with a move.}
+        error {ztcl::pdf path $doc $page {M 1e9 0}} {a number of the path data at index 7 is outside the range of a PDF} {ZTCL PDF NUMBER}
+        error {ztcl::pdf path $doc $page} {wrong # args: should be "ztcl::pdf path doc page data ?-fill rgb? ?-stroke rgb? ?-width w? ?-cap butt|round|square? ?-join miter|round|bevel? ?-miter limit? ?-dash list? ?-dashoffset n? ?-rule nonzero|evenodd? ?-opacity a? ?-fillopacity a? ?-strokeopacity a? ?-blend mode?"} {TCL WRONGARGS}
+        error {ztcl::pdf path $doc 5 {M 0 0}} {there is no page 5} {ZTCL PDF INDEX}
+        option -fill {
+            value RGB
+            type {list of 3 numbers from 0 to 1}
+            summary {The color of the inside of the path.}
+            description {Red, green, and blue, each from 0 to 1. An open subpath fills as if it were closed.}
+            example {ztcl::pdf path $doc $page {M 72 300 H 172 V 400 Z} -fill {1 0 0}} {}
+            error {ztcl::pdf path $doc $page {M 0 0} -fill red} {a color is a list of 3 numbers from 0 to 1} {ZTCL PDF COLOR}
+        }
+        option -stroke {
+            value RGB
+            type {list of 3 numbers from 0 to 1}
+            summary {The color of the outline of the path.}
+            description {Red, green, and blue, each from 0 to 1. With `-stroke` and no `-fill` the path has no fill.}
+            example {ztcl::pdf path $doc $page {M 72 300 H 172 V 400 Z} -stroke {0 0 1}} {}
+            error {ztcl::pdf path $doc $page {M 0 0} -stroke {0 0}} {a color is a list of 3 numbers from 0 to 1} {ZTCL PDF COLOR}
+        }
+        option -width {
+            value W
+            type number
+            default 1
+            summary {The width of the stroke in points.}
+            description {0 or more. A width of 0 is the thinnest line that the reader can show.}
+            example {ztcl::pdf path $doc $page {M 72 500 H 300} -stroke {0 0 0} -width 4} {}
+            error {ztcl::pdf path $doc $page {M 0 0} -width -1} {a line width is 0 or more} {ZTCL PDF NUMBER}
+        }
+        option -cap {
+            value CAP
+            type word
+            default butt
+            summary {The shape of the ends of an open stroke.}
+            description {`butt` ends at the end point, `round` adds a half circle, and `square` adds a half square.}
+            choice butt {The stroke ends at the end point.}
+            choice round {A half circle around the end point.}
+            choice square {A half square around the end point.}
+            example {ztcl::pdf path $doc $page {M 72 520 H 300} -stroke {0 0 0} -width 8 -cap round} {}
+            error {ztcl::pdf path $doc $page {M 0 0} -cap flat} {bad cap "flat": must be butt, round, or square} {TCL LOOKUP INDEX cap flat}
+        }
+        option -join {
+            value JOIN
+            type word
+            default miter
+            summary {The shape of the corners of a stroke.}
+            description {A `miter` corner is sharp up to the limit of `-miter`, a `round` corner is round, and a `bevel` corner is cut flat.}
+            choice miter {A sharp corner.}
+            choice round {A round corner.}
+            choice bevel {A corner cut flat.}
+            example {ztcl::pdf path $doc $page {M 72 560 L 120 600 L 168 560} -stroke {0 0 0} -width 8 -join round} {}
+            error {ztcl::pdf path $doc $page {M 0 0} -join sharp} {bad join "sharp": must be miter, round, or bevel} {TCL LOOKUP INDEX join sharp}
+        }
+        option -miter {
+            value LIMIT
+            type number
+            default 10
+            summary {The limit of a sharp corner.}
+            description {The ratio of the length of the point of a `miter` corner to the width of the stroke, 1 or more. A corner with a longer point is cut flat.}
+            example {ztcl::pdf path $doc $page {M 72 620 L 120 640 L 168 620} -stroke {0 0 0} -width 6 -miter 2} {}
+            error {ztcl::pdf path $doc $page {M 0 0} -miter 0.5} {a miter limit is 1 or more} {ZTCL PDF NUMBER}
+        }
+        option -dash {
+            value LIST
+            type {list of numbers}
+            summary {The lengths of the dashes and the gaps of the stroke.}
+            description {The lengths in points, in turn a dash and a gap, from the start of each subpath: at most 16 lengths of 0 or more, not all 0. An empty list is a solid stroke.}
+            example {ztcl::pdf path $doc $page {M 72 680 H 300} -stroke {0 0 0} -dash {6 3}} {}
+            error {ztcl::pdf path $doc $page {M 0 0} -dash {0 0}} {a dash is a list of at most 16 lengths of 0 or more, not all 0} {ZTCL PDF DASH}
+        }
+        option -dashoffset {
+            value N
+            type number
+            default 0
+            summary {How far into the dashes the stroke starts.}
+            description {A length in points into the pattern of `-dash`.}
+            example {ztcl::pdf path $doc $page {M 72 690 H 300} -stroke {0 0 0} -dash {6 3} -dashoffset 3} {}
+            error {ztcl::pdf path $doc $page {M 0 0} -dashoffset x} {expected number but got "x"} {NONE}
+        }
+        option -rule {
+            value RULE
+            type word
+            default nonzero
+            summary {The rule for the inside of a path that crosses itself.}
+            description {With `nonzero` a point is inside when the path goes around it more times one way than the other. With `evenodd` a point is inside when a ray from it crosses the path an odd number of times, so a shape inside another one is a hole.}
+            choice nonzero {The nonzero winding rule.}
+            choice evenodd {The even-odd rule.}
+            example {ztcl::pdf path $doc $page {M 350 300 h 100 v 100 h -100 z M 375 325 h 50 v 50 h -50 z} -rule evenodd} {}
+            error {ztcl::pdf path $doc $page {M 0 0} -rule odd} {bad rule "odd": must be nonzero or evenodd} {TCL LOOKUP INDEX rule odd}
+        }
+        option -opacity {
+            value A
+            type {number from 0 to 1}
+            default 1
+            summary {The opacity of the fill and of the stroke.}
+            description {0 is clear and 1 is solid. `-fillopacity` and `-strokeopacity` after it set one of the two.}
+            example {ztcl::pdf path $doc $page {M 350 450 h 100 v 100 h -100 z} -fill {1 0 0} -opacity 0.5} {}
+            error {ztcl::pdf path $doc $page {M 0 0} -opacity 2} {an opacity is a number from 0 to 1} {ZTCL PDF NUMBER}
+        }
+        option -fillopacity {
+            value A
+            type {number from 0 to 1}
+            default 1
+            summary {The opacity of the fill.}
+            description {0 is clear and 1 is solid.}
+            example {ztcl::pdf path $doc $page {M 360 460 h 100 v 100 h -100 z} -fill {0 0 1} -stroke {0 0 0} -fillopacity 0.25} {}
+            error {ztcl::pdf path $doc $page {M 0 0} -fillopacity -1} {an opacity is a number from 0 to 1} {ZTCL PDF NUMBER}
+        }
+        option -strokeopacity {
+            value A
+            type {number from 0 to 1}
+            default 1
+            summary {The opacity of the stroke.}
+            description {0 is clear and 1 is solid.}
+            example {ztcl::pdf path $doc $page {M 360 460 h 100 v 100 h -100 z} -stroke {0 0 0} -width 6 -strokeopacity 0.5} {}
+            error {ztcl::pdf path $doc $page {M 0 0} -strokeopacity 1.5} {an opacity is a number from 0 to 1} {ZTCL PDF NUMBER}
+        }
+        option -blend {
+            value MODE
+            type word
+            default normal
+            summary {How the colors of the path mix with the colors under it.}
+            description {The names of `mix-blend-mode` of CSS, which are the blend modes of PDF.}
+            values {normal multiply screen overlay darken lighten color-dodge color-burn hard-light soft-light difference exclusion hue saturation color luminosity}
+            example {ztcl::pdf path $doc $page {M 380 480 h 100 v 100 h -100 z} -fill {1 1 0} -blend multiply} {}
+            error {ztcl::pdf path $doc $page {M 0 0} -blend Multiply} {bad blend "Multiply": must be normal, multiply, screen, overlay, darken, lighten, color-dodge, color-burn, hard-light, soft-light, difference, exclusion, hue, saturation, color, or luminosity} {TCL LOOKUP INDEX blend Multiply}
+        }
+    }
+
+    subcommand save {
+        since 1.0.0-beta.17
+        synopsis {ztcl::pdf save DOC PAGE}
+        summary {Saves the graphics state of a page.}
+        description {
+            Saves the matrix of `transform` and the clip of `clip`, and `restore` gives them back. Saves nest. The end of the page closes each save with no `restore`.
+        }
+        returns {An empty string.}
+        see {{ztcl::pdf restore} {ztcl::pdf transform} {ztcl::pdf clip}}
+        argument DOC {
+            type handle
+            summary {A document of `create` or of `open`.}
+        }
+        argument PAGE {
+            type integer
+            summary {A page number of the document.}
+        }
+        example {ztcl::pdf save $doc $page; ztcl::pdf transform $doc $page {1 0 0 1 100 100}; ztcl::pdf rect $doc $page 0 0 10 10; ztcl::pdf restore $doc $page} {}
+        error {ztcl::pdf save $doc} {wrong # args: should be "ztcl::pdf save doc page"} {TCL WRONGARGS}
+        error {ztcl::pdf save $doc 5} {there is no page 5} {ZTCL PDF INDEX}
+    }
+
+    subcommand restore {
+        since 1.0.0-beta.17
+        synopsis {ztcl::pdf restore DOC PAGE}
+        summary {Gives back the graphics state of the last save of a page.}
+        description {
+            Gives back the matrix and the clip of the last `save` of the page that has no `restore` yet.
+        }
+        returns {An empty string.}
+        see {{ztcl::pdf save}}
+        argument DOC {
+            type handle
+            summary {A document of `create` or of `open`.}
+        }
+        argument PAGE {
+            type integer
+            summary {A page number of the document.}
+        }
+        example {ztcl::pdf save $doc $page; ztcl::pdf restore $doc $page} {}
+        error {ztcl::pdf restore $doc $page} {the page 0 has no save to restore} {ZTCL PDF STATE}
+        error {ztcl::pdf restore $doc} {wrong # args: should be "ztcl::pdf restore doc page"} {TCL WRONGARGS}
+    }
+
+    subcommand transform {
+        since 1.0.0-beta.17
+        synopsis {ztcl::pdf transform DOC PAGE MATRIX}
+        summary {Moves, scales, turns, or skews the drawing that comes next on a page.}
+        description {
+            MATRIX is the list `a b c d e f`: a point x, y of the drawing that comes next goes to a x + c y + e, b x + d y + f in the coordinates before. `{1 0 0 1 TX TY}` moves, `{SX 0 0 SY 0 0}` scales, and `{cos sin -sin cos 0 0}` turns by an angle. Each matrix goes after the ones before it, up to the `restore` of a `save`. It holds for each command that draws, such as `path`, `text`, and `place`.
+        }
+        returns {An empty string.}
+        see {{ztcl::pdf save} {ztcl::pdf restore}}
+        argument DOC {
+            type handle
+            summary {A document of `create` or of `open`.}
+        }
+        argument PAGE {
+            type integer
+            summary {A page number of the document.}
+        }
+        argument MATRIX {
+            type {list of 6 numbers}
+            summary {The matrix `a b c d e f`.}
+        }
+        example {ztcl::pdf save $doc $page; ztcl::pdf transform $doc $page {0.866 0.5 -0.5 0.866 300 300}; ztcl::pdf rect $doc $page 0 0 50 20; ztcl::pdf restore $doc $page} {} -note {A turn of 30 degrees around the point 300, 300.}
+        error {ztcl::pdf transform $doc $page {1 0 0 1}} {a matrix is a list of 6 numbers: a b c d e f} {ZTCL PDF MATRIX}
+        error {ztcl::pdf transform $doc $page} {wrong # args: should be "ztcl::pdf transform doc page matrix"} {TCL WRONGARGS}
+    }
+
+    subcommand clip {
+        since 1.0.0-beta.17
+        synopsis {ztcl::pdf clip DOC PAGE DATA ?-rule RULE?}
+        summary {Cuts the drawing that comes next on a page to the inside of a path.}
+        description {
+            DATA is SVG path data, as for `path`. The drawing after it shows only inside the path and inside each clip before it, up to the `restore` of a `save`, or to the end of the page. An empty DATA hides all the drawing after it.
+        }
+        returns {An empty string.}
+        see {{ztcl::pdf path} {ztcl::pdf save}}
+        argument DOC {
+            type handle
+            summary {A document of `create` or of `open`.}
+        }
+        argument PAGE {
+            type integer
+            summary {A page number of the document.}
+        }
+        argument DATA {
+            type {SVG path data}
+            summary {The path of the clip.}
+        }
+        example {ztcl::pdf save $doc $page; ztcl::pdf clip $doc $page {M 100 100 a 50 50 0 1 1 100 0 a 50 50 0 1 1 -100 0 z}; ztcl::pdf rect $doc $page 100 100 100 50 -fill {0 0.6 0}; ztcl::pdf restore $doc $page} {} -note {A half disk: the rectangle shows inside the circle.}
+        error {ztcl::pdf clip $doc $page {M 0 0 X}} {the path data is not valid at index 6} {ZTCL PDF PATH}
+        error {ztcl::pdf clip $doc $page} {wrong # args: should be "ztcl::pdf clip doc page data ?-rule nonzero|evenodd?"} {TCL WRONGARGS}
+        option -rule {
+            value RULE
+            type word
+            default nonzero
+            summary {The rule for the inside of a path that crosses itself.}
+            description {As `-rule` of `path`.}
+            choice nonzero {The nonzero winding rule.}
+            choice evenodd {The even-odd rule.}
+            example {ztcl::pdf save $doc $page; ztcl::pdf clip $doc $page {M 0 0 h 100 v 100 h -100 z M 25 25 h 50 v 50 h -50 z} -rule evenodd; ztcl::pdf restore $doc $page} {}
+            error {ztcl::pdf clip $doc $page {M 0 0} -rule odd} {bad rule "odd": must be nonzero or evenodd} {TCL LOOKUP INDEX rule odd}
         }
     }
 
@@ -723,7 +986,7 @@ command ztcl::pdf {
         example {set d [ztcl::pdf create]; ztcl::pdf delete $d} {}
         example {catch {ztcl::pdf pages $d}} 1
         error {ztcl::pdf delete nodoc} {can not find document "nodoc"} {ZTCL PDF HANDLE}
-        error {ztcl::pdf delete} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?"} {TCL WRONGARGS}
+        error {ztcl::pdf delete} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|path|save|restore|transform|clip|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?"} {TCL WRONGARGS}
     }
 
     subcommand open {
