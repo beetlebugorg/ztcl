@@ -3,7 +3,7 @@
 //! The subset is the one of the pictures of the website: `svg` with
 //! `width`, `height`, and `viewBox`; `g` (its attributes pass to its
 //! children); `rect` (with `rx` and a stroke); `line`; `circle`; `path`
-//! with the commands M, L, H, V, C, and Z (and their relative forms); and
+//! with the path data of `pathdata.zig`; and
 //! `text` with `x`, `y`, `fill`, `font-size`, `font-family`,
 //! `font-weight`, `text-anchor`, and `textLength`. The reader is a scan
 //! of the tags: it does not build a tree, and it skips each tag and
@@ -18,6 +18,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const pathdata = @import("pathdata.zig");
 const pdf = @import("pdf.zig");
 
 pub const Error = error{ OutOfMemory, BadSvg } || pdf.Error;
@@ -214,65 +215,13 @@ fn roundRect(a: std.mem.Allocator, buf: *std.ArrayList(u8), m: Map, x: f32, y: f
 }
 
 /// The operators of the path data `d`.
+/// The path data `d`, with each point mapped by `m`. A path with an error
+/// draws up to the error, as in SVG.
 fn pathOps(a: std.mem.Allocator, buf: *std.ArrayList(u8), m: Map, d: []const u8) !void {
-    var p: Num = .{ .s = d };
-    var cx: f32 = 0;
-    var cy: f32 = 0;
-    var sx: f32 = 0;
-    var sy: f32 = 0;
-    var cmd: u8 = 'M';
-    while (true) {
-        p.skip();
-        if (p.i >= d.len) break;
-        const ch = d[p.i];
-        if (std.ascii.isAlphabetic(ch)) {
-            cmd = ch;
-            p.i += 1;
-            if (cmd == 'Z' or cmd == 'z') {
-                try buf.appendSlice(a, "h\n");
-                cx = sx;
-                cy = sy;
-            }
-            continue;
-        }
-        const rel = std.ascii.isLower(cmd);
-        const bx = if (rel) cx else 0;
-        const by = if (rel) cy else 0;
-        switch (std.ascii.toUpper(cmd)) {
-            'M', 'L' => {
-                const x = bx + (p.next() orelse break);
-                const y = by + (p.next() orelse break);
-                try buf.print(a, "{d:.3} {d:.3} {s}\n", .{ m.x(x), m.y(y), if (std.ascii.toUpper(cmd) == 'M') "m" else "l" });
-                if (std.ascii.toUpper(cmd) == 'M') {
-                    sx = x;
-                    sy = y;
-                    // More pairs after a move are lines.
-                    cmd = if (rel) 'l' else 'L';
-                }
-                cx = x;
-                cy = y;
-            },
-            'H' => {
-                cx = bx + (p.next() orelse break);
-                try buf.print(a, "{d:.3} {d:.3} l\n", .{ m.x(cx), m.y(cy) });
-            },
-            'V' => {
-                cy = by + (p.next() orelse break);
-                try buf.print(a, "{d:.3} {d:.3} l\n", .{ m.x(cx), m.y(cy) });
-            },
-            'C' => {
-                var v: [6]f32 = undefined;
-                for (&v, 0..) |*x, k| x.* = (if (k % 2 == 0) bx else by) + (p.next() orelse return);
-                try buf.print(a, "{d:.3} {d:.3} {d:.3} {d:.3} {d:.3} {d:.3} c\n", .{ m.x(v[0]), m.y(v[1]), m.x(v[2]), m.y(v[3]), m.x(v[4]), m.y(v[5]) });
-                cx = v[4];
-                cy = v[5];
-            },
-            else => {
-                // An unknown command: skip its numbers.
-                _ = p.next() orelse break;
-            },
-        }
-    }
+    pathdata.toPdf(a, buf, d, .{ m.k, 0, 0, -m.k, m.x0 - m.vx * m.k, m.top + m.vy * m.k }, null) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.BadPath, error.Range => {},
+    };
 }
 
 const Num = struct {
