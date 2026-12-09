@@ -1,0 +1,1 @@
+- **The C ABI of ztcl::speech** (`libztcl-speech`), with Go and Rust bindings: load a model, give it samples, and get the text and the word times.
