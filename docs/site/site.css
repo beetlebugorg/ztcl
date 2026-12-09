@@ -827,3 +827,25 @@ a.path:hover .path-link { text-decoration: underline; }
 .cl-all li > a { font-weight: 600; }
 .cl-all .cl-date { margin-left: 8px; color: var(--text-2); font-size: 14px; }
 .cl-all p { margin: 4px 0 0; }
+
+/* A tab group (z::portTabs): radio inputs, each with its label and its
+   panel. The labels are the first row, and the panel of the checked
+   input is the second row. */
+.tabs { display: flex; flex-wrap: wrap; gap: 0 4px; margin: 16px 0; }
+.tabs > input { position: absolute; opacity: 0; pointer-events: none; }
+.tabs > label { order: 1; cursor: pointer; padding: 7px 14px; font-size: 14px; font-weight: 600; color: var(--text-3); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs > label:hover { color: var(--text); }
+.tabs > input:checked + label { color: var(--accent); border-bottom-color: var(--accent); }
+.tabs > input:focus-visible + label { box-shadow: 0 0 0 3px var(--accent-soft); }
+.tabs > .tab { order: 2; display: none; width: 100%; min-width: 0; border-top: 1px solid var(--line); padding-top: 4px; }
+.tabs > input:checked + label + .tab { display: block; }
+.tabs.ref-langs { margin: 8px 0 16px; }
+/* One language for the page (tabs.js): the menu of the top bar opens the
+   same tab in each group, so the bars of tabs go. */
+html.one-lang .tabs > label { display: none; }
+html.one-lang .tabs > .tab { border-top: 0; padding-top: 0; }
+.lang-switch { flex: none; display: inline-flex; align-items: center; margin-left: 8px; }
+.lang-switch select { box-sizing: border-box; height: 32px; padding: 5px 26px 5px 10px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 9px center; color: var(--text); font: 500 13px/1.2 var(--head); appearance: none; cursor: pointer; }
+.lang-switch select:hover { background-color: var(--bg-soft); }
+.lang-switch select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lang-note { margin: 0 0 8px; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--bg-soft); color: var(--text-2); font-size: 14px; }
