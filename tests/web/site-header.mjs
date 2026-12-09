@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Checks the top bar of a built site (beetlebugorg/ztk#1874) in a headless Chromium,
 // over the DevTools protocol, or in a headless Firefox, over WebDriver
-// BiDi. From 1024 px, the brand, the search field, and the buttons are
+// BiDi. From 768 px, the brand, the search field, and the buttons are
 // in one row of 60 px, in that order with no overlap, and the field
-// (#site-q) is 360 to 640 px wide. From 721 to 1023 px, the field has a
-// row of its own at the width of the bar. The bar of links under it has
-// the same height at each width.
+// (#site-q) is 300 to 440 px wide: not tiny, and not stretched across the
+// bar. The bar of links under it has the same height at each width.
 //
 // Use: node tests/site-header.mjs chromium|firefox <browser> <profile dir> <url of a page of the site>
 // Firefox needs the WebSocket of Node 22 or later.
@@ -109,14 +108,11 @@ for (const w of widths) {
   const { field, form, brand, end, wrap, links } = m;
   if (!field || !form || !brand || !end || !wrap || !links) { check(false, `${w}: the bar has its parts ${JSON.stringify(m)}`); continue; }
   const fw = Math.round(field[2]);
-  if (w >= 1024) {
-    check(fw >= 360 && fw <= 640, `${w}: the field is ${fw} px wide, from 360 to 640`);
+  {
+    check(fw >= 300 && fw <= 440, `${w}: the field is ${fw} px wide, from 300 to 440`);
     check(Math.round(wrap[3]) === 60, `${w}: the top bar is one row of 60 px (${Math.round(wrap[3])})`);
     check(brand[0] + brand[2] <= form[0] + 0.5 && form[0] + form[2] <= end[0] + 0.5, `${w}: the brand, the field, and the buttons, with no overlap`);
     check(form[1] < 60 && end[1] < 60, `${w}: the field and the buttons are in the first row`);
-  } else {
-    check(form[1] >= 60, `${w}: the field has a row of its own`);
-    check(Math.abs(form[2] - (wrap[2] - 48)) <= 1, `${w}: the field has the width of the bar (${fw})`);
   }
   if (linksH === null) linksH = Math.round(links[3]);
   check(Math.round(links[3]) === linksH, `${w}: the bar of links is ${Math.round(links[3])} px high`);
