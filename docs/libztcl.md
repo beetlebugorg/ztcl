@@ -14,9 +14,9 @@ cc app.c $(pkg-config --cflags --libs tcl) -Wl,-rpath,"$HOME/ztcl/lib"
 
 The release archives `libztcl-VERSION-TARGET.tar.gz` have the same files.
 
-`-Dtcl-api=9.0` or `-Dtcl-api=9.1` builds the library of that Tcl in place of 8.6: `libtcl9.0.so`, `libtcl9.0.dylib`, or `tcl90.dll`, and an interp of `Tcl_CreateInterp` follows that release. The C API of Tcl 9 and its kit are not complete yet (ztcl#1904). Extract an archive and use its folder as the prefix.
+`-Dtcl-api=9.0` or `-Dtcl-api=9.1` builds the library of that Tcl in place of 8.6: `libtcl9.0.so`, `libtcl9.0.dylib`, or `tcl90.dll`, and an interp of `Tcl_CreateInterp` follows that release. The C API of Tcl 9 and its SDK are not complete yet (ztcl#1904). Extract an archive and use its folder as the prefix.
 
-## The development kit
+## The SDK
 
 `zig build libztcl --prefix PREFIX` installs these files:
 
@@ -24,14 +24,14 @@ The release archives `libztcl-VERSION-TARGET.tar.gz` have the same files.
 |---|---|
 | `lib/libtcl8.6.so` (Linux), `lib/libtcl8.6.dylib` (macOS), `bin/tcl86t.dll` with `lib/tcl86t.lib` (Windows) | The library. The SONAME is `libtcl8.6.so`. The install name is `@rpath/libtcl8.6.dylib`. On Windows the names are those of a Tcl 8.6 with threads: link `-ltcl86t`, and put `tcl86t.dll` next to the program or in `PATH`. |
 | `lib/libtclstub8.6.a`, `lib/tclstub86.lib` (Windows) | The stub library for extensions built with `-DUSE_TCL_STUBS`. |
-| `include/tcl8.6/` and `include/` | The public headers of Tcl 8.6.16: `tcl.h`, `tclDecls.h`, `tclPlatDecls.h`, `tclTomMath.h`, and `tclTomMathDecls.h`. Some systems put them in `include/tcl8.6` and others in `include`, so the kit has them in both. |
+| `include/tcl8.6/` and `include/` | The public headers of Tcl 8.6.16: `tcl.h`, `tclDecls.h`, `tclPlatDecls.h`, `tclTomMath.h`, and `tclTomMathDecls.h`. Some systems put them in `include/tcl8.6` and others in `include`, so the SDK has them in both. |
 | `lib/tclConfig.sh` | The variables of Tcl for TEA: `configure --with-tcl=PREFIX/lib`. |
 | `lib/pkgconfig/tcl.pc`, `lib/pkgconfig/ztcl.pc` | The files of `pkg-config`. The two give the same flags. |
 | `share/doc/libztcl/tcl-license.txt` | The license of the headers. |
 
-The headers are the files of Tcl 8.6.16 with no change. They have the license of Tcl (BSD style). The other files of the kit are new code of ztcl.
+The headers are the files of Tcl 8.6.16 with no change. They have the license of Tcl (BSD style). The other files of the SDK are new code of ztcl.
 
-The `.pc` files find the prefix from their own folder, so you can move the kit. `tclConfig.sh` uses the folder in `TCL_BIN_DIR` when it is set, as TEA sets it. Else it uses the prefix of `-Dkit-prefix` (default `/usr/local`).
+The `.pc` files find the prefix from their own folder, so you can move the SDK. `tclConfig.sh` uses the folder in `TCL_BIN_DIR` when it is set, as TEA sets it. Else it uses the prefix of `-Dkit-prefix` (default `/usr/local`).
 
 ## Embed Tcl in a program
 
@@ -72,11 +72,11 @@ On Windows, in Git Bash with `zig cc`, the extension is a `.dll` and the stub li
 zig cc -shared -DUSE_TCL_STUBS -I"$HOME/ztcl/include/tcl8.6" ext.c -o ext.dll -L"$HOME/ztcl/lib" -ltclstub86
 ```
 
-A TEA extension reads `lib/tclConfig.sh`: give `./configure --with-tcl="$HOME/ztcl/lib"`. The test `tools/libztcl/kit.tcl` builds an extension with the variables of that file, as TEA does. The extension loads with `load` in a program on libztcl, in the `ztcl` program (with the capability `cext`), and in the tclsh of Tcl 8.6. The stub library of the kit works with the libtcl8.6 of Tcl too.
+A TEA extension reads `lib/tclConfig.sh`: give `./configure --with-tcl="$HOME/ztcl/lib"`. The test `tools/libztcl/kit.tcl` builds an extension with the variables of that file, as TEA does. The extension loads with `load` in a program on libztcl, in the `ztcl` program (with the capability `cext`), and in the tclsh of Tcl 8.6. The stub library of the SDK works with the libtcl8.6 of Tcl too.
 
 ## Results with a real server
 
-NaviServer 5.0.3, the maintained fork of AOLserver, builds against the kit with no change to its source and runs on libztcl. It serves static files and ADP pages with the same output as on Tcl 8.6.16. On a page that does Tcl work (lists, dicts, strings, and a JSON text of 200 records), it serves 2 to 6 times the requests per second of the same server on Tcl. On static files and small pages, the two are close. The server on libztcl uses about 9 times the memory. [docs/dev/libztcl.md](dev/libztcl.md#the-page-load-benchmark) has the numbers and the steps.
+NaviServer 5.0.3, the maintained fork of AOLserver, builds against the SDK with no change to its source and runs on libztcl. It serves static files and ADP pages with the same output as on Tcl 8.6.16. On a page that does Tcl work (lists, dicts, strings, and a JSON text of 200 records), it serves 2 to 6 times the requests per second of the same server on Tcl. On static files and small pages, the two are close. The server on libztcl uses about 9 times the memory. [docs/dev/libztcl.md](dev/libztcl.md#the-page-load-benchmark) has the numbers and the steps.
 
 ## What is different
 
@@ -84,7 +84,7 @@ The headers of Tcl describe the ABI of libztcl, with these differences:
 
 - The fields `result` and `freeProc` of `Tcl_Interp` are legacy fields. libztcl sets `result` to an empty string. Use `Tcl_GetStringResult`.
 - The bignum functions of `tclTomMath.h` are in the libraries of Tcl 9.0 and 9.1, with the names `TclBN_mp_*` and `mp_*`. The library of 8.6 has only `TclBN_mp_init`, `TclBN_mp_clear`, `TclBN_mp_read_radix`, `TclBN_mp_to_unsigned_bin_n`, and `TclBN_mp_unsigned_bin_size`, the ones that `_tkinter` calls. On Windows they also come in `libtommath.dll`. A package built with the stub libraries of Tcl 9 can call `Tcl_InitStubs` and `Tcl_TomMath_InitStubs` at those levels.
-- The functions of TclOO (`tclOO.h`) and the private headers (`tclInt.h`, `tclPort.h`) are not in the kit.
+- The functions of TclOO (`tclOO.h`) and the private headers (`tclInt.h`, `tclPort.h`) are not in the SDK.
 - Of the notifier functions, libztcl has `Tcl_DoOneEvent`, the timer handlers, the file handlers (not on Windows, as in Tcl), `Tcl_QueueEvent`, `Tcl_ThreadQueueEvent`, and `Tcl_ThreadAlert`. `Tcl_DoWhenIdle`, `Tcl_ServiceEvent`, and the event sources are not in libztcl yet.
 - There is no Windows build yet: Zig 0.17 has no `VaList` with LLVM on x86-64 Windows. On arm64 Linux, where Zig 0.17 has no C variadic functions, the variadic functions of the API (`Tcl_AppendResult`, `Tcl_Panic`, `Tcl_ObjPrintf`, and the others) are entry points of ztcl with the `va_list` of AAPCS64 (`src/cext/va.zig`).
 

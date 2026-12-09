@@ -45,14 +45,14 @@ check module-tables docs {
     sh [shellQuote [runner]] --allow interp,file,channels,exec --tclsh tools/refdoc.tcl tables -check
 }
 
-# docs/kits.md names each file of a release: the list at the top of
+# docs/sdks.md names each file of a release: the list at the top of
 # .github/workflows/release.yml, with each {A,B} part as each choice.
-# A file of the libztcl kit is on the page as libztcl-VERSION-TARGET.
-check kits-doc docs {
+# A file of the libztcl SDK is on the page as libztcl-VERSION-TARGET.
+check sdks-doc docs {
     set f [open .github/workflows/release.yml]
     set yml [read $f]
     close $f
-    set f [open docs/kits.md]
+    set f [open docs/sdks.md]
     fconfigure $f -encoding utf-8
     set page [read $f]
     close $f
@@ -79,7 +79,7 @@ check kits-doc docs {
         if {[string match libztcl-* $n]} { set n libztcl-VERSION-TARGET.tar.gz }
         if {[string first $n $page] < 0} { lappend missing $n }
     }
-    if {[llength $missing]} { fail "docs/kits.md has no row for [join [lsort -unique $missing] {, }]" }
+    if {[llength $missing]} { fail "docs/sdks.md has no row for [join [lsort -unique $missing] {, }]" }
 }
 
 # The self test of the tool of the command reference.

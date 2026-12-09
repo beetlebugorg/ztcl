@@ -1,6 +1,6 @@
-# Programs, kits, and runtimes
+# Programs, SDKs, and runtimes
 
-ztcl comes in several forms: a program, kits for other languages, runtimes, and a web build. This page tells which one you need and how to get it. [ztk](https://beetlebug.org/ztk/kits/) has the same page for the GUI toolkit.
+ztcl comes in several forms: a program, SDKs for other languages, runtimes, and a web build. This page tells which one you need and how to get it. [ztk](https://beetlebug.org/ztk/sdks/) has the same page for the GUI toolkit.
 
 ## Which one do I need?
 
@@ -10,16 +10,16 @@ ztcl comes in several forms: a program, kits for other languages, runtimes, and 
 | Ship a script as one program file | the `ztcl` program, which has the runtime of its own platform | `ztcl build` ([Build a program](build.md)) |
 | Run Tcl in a browser or in Node.js | the web build | `npm install @beetlebug/ztcl` ([WebAssembly](webassembly.md)) |
 | Embed ztcl in a Zig program | the Zig package | `zig fetch --save git+https://github.com/beetlebugorg/ztcl` ([Embed in Zig](embedding.md)) |
-| Embed ztcl in a C, Go, or Rust program | the embed kit and a binding | `zig build embed` for now (see [Gaps](#gaps)) ([C and iOS](embedding.md#c-and-ios)) |
-| Run a C program or a Tcl extension written for Tcl 8.6 | the libztcl kit | the release archive `libztcl-VERSION-TARGET.tar.gz` ([libztcl](libztcl.md)) |
-| Use speech to text from C, Go, or Rust | the speech kit | `zig build libspeech` for now (see [Gaps](#gaps)) ([`ztcl::speech`](modules/speech.md)) |
-| Write a window app | ztk, not ztcl | [ztk: programs, kits, and runtimes](https://beetlebug.org/ztk/kits/) |
+| Embed ztcl in a C, Go, or Rust program | the embed SDK and a binding | `zig build embed` for now (see [Gaps](#gaps)) ([C and iOS](embedding.md#c-and-ios)) |
+| Run a C program or a Tcl extension written for Tcl 8.6 | the libztcl SDK | the release archive `libztcl-VERSION-TARGET.tar.gz` ([libztcl](libztcl.md)) |
+| Use speech to text from C, Go, or Rust | the speech SDK | `zig build libspeech` for now (see [Gaps](#gaps)) ([`ztcl::speech`](modules/speech.md)) |
+| Write a window app | ztk, not ztcl | [ztk: programs, SDKs, and runtimes](https://beetlebug.org/ztk/sdks/) |
 
 ## The words
 
 - A **program** is a file that you run: `ztcl`, or `ztk` for the toolkit.
-- A **kit** is a set of files that you link into a program of your own in another language: a library, its headers, and a pkg-config file.
-- A **binding** is the code of one language over a kit: the Go package `bindings/go/ztcl` and the Rust crate `bindings/rust/ztcl`.
+- An **SDK** is a set of files that you link into a program of your own in another language: a library, its headers, and a pkg-config file.
+- A **binding** is the code of one language over an SDK: the Go package `bindings/go/ztcl` and the Rust crate `bindings/rust/ztcl`.
 - A **runtime** is a prebuilt program that `ztcl build` copies and puts your scripts into.
 - The **web build** is the WebAssembly files and the JavaScript module for a browser and Node.js.
 
@@ -54,11 +54,11 @@ The package [`@beetlebug/ztcl`](https://www.npmjs.com/package/@beetlebug/ztcl) h
 
 ## The Zig package
 
-A Zig program adds ztcl as a package and builds it from source with its own `zig build`. It needs no kit. [Embed in Zig](embedding.md) has the steps and the API.
+A Zig program adds ztcl as a package and builds it from source with its own `zig build`. It needs no SDK. [Embed in Zig](embedding.md) has the steps and the API.
 
-## The embed kit
+## The embed SDK
 
-The embed kit is the C API of `include/ztcl.h` in the static library `libztcl-embed.a`. A C, Go, or Rust program links it. The interpreter has no capability by default, so a script cannot reach the files, the network, or the processes of the computer.
+The embed SDK is the C API of `include/ztcl.h` in the static library `libztcl-embed.a`. A C, Go, or Rust program links it. The interpreter has no capability by default, so a script cannot reach the files, the network, or the processes of the computer.
 
 - C: include `ztcl.h` and link `libztcl-embed.a`.
 - Go: the package `github.com/beetlebugorg/ztcl/bindings/go/ztcl`.
@@ -66,23 +66,23 @@ The embed kit is the C API of `include/ztcl.h` in the static library `libztcl-em
 
 [C and iOS](embedding.md#c-and-ios) has the API and examples in each language. Each page of the command reference has its examples in C, Zig, Go, and Rust, made from this API (ztcl#2047).
 
-## The libztcl kit
+## The libztcl SDK
 
-libztcl is ztcl in the form of the library of Tcl 8.6: `libtcl8.6`, its stub library, the headers of Tcl 8.6.16, `tclConfig.sh`, and `tcl.pc`. A program or an extension written for the C API of Tcl links it with no change. Use it for an old C program. For a new program, use the embed kit.
+libztcl is ztcl in the form of the library of Tcl 8.6: `libtcl8.6`, its stub library, the headers of Tcl 8.6.16, `tclConfig.sh`, and `tcl.pc`. A program or an extension written for the C API of Tcl links it with no change. Use it for an old C program. For a new program, use the embed SDK.
 
-The release has `libztcl-VERSION-TARGET.tar.gz` for Linux (x86-64, glibc) and macOS (arm64 and x86-64). [libztcl](libztcl.md) has the files of the kit and the steps.
+The release has `libztcl-VERSION-TARGET.tar.gz` for Linux (x86-64, glibc) and macOS (arm64 and x86-64). [libztcl](libztcl.md) has the files of the SDK and the steps.
 
-## The speech kit
+## The speech SDK
 
 `libztcl-speech` is the C ABI of [`ztcl::speech`](modules/speech.md), with its Go and Rust bindings in `bindings/go/speech` and `bindings/rust/speech`.
 
 ## Gaps
 
-You can get these kits only with a build from source today. A release file and a `ztcl sdk install` command, as `ztk sdk install` has, come next:
+You can get these SDKs only with a build from source today. A release file and a `ztcl sdk install` command, as `ztk sdk install` has, come next:
 
-| Kit | Build command |
+| SDK | Build command |
 |---|---|
-| The embed kit | `zig build embed` |
-| The speech kit | `zig build libspeech` |
+| The embed SDK | `zig build embed` |
+| The speech SDK | `zig build libspeech` |
 | The runtimes of other platforms | `zig build runtimes` |
 | libztcl for Windows and for arm64 Linux | none yet (ztcl#1626 for Windows) |

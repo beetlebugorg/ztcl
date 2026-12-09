@@ -17,13 +17,13 @@ zig build install libztcl -Dtarget=x86_64-linux-android --prefix out/x86_64
 |---|---|
 | `bin/ztcl` | The `ztcl` program: a static program with no C library, the same code as the Linux `ztcl` program. It runs from `adb shell` and in a terminal app. |
 | `lib/libtcl8.6.so` | The library for an app. It links `libc.so` and `libdl.so` of the system. |
-| `include/`, `lib/libtclstub8.6.a`, `lib/tclConfig.sh`, `lib/pkgconfig/` | The kit of [libztcl](libztcl.md). |
+| `include/`, `lib/libtclstub8.6.a`, `lib/tclConfig.sh`, `lib/pkgconfig/` | The SDK of [libztcl](libztcl.md). |
 
 Each binary has its segments aligned to 16 KiB, so it loads on a device with pages of 16 KiB (Android 15 and later can run so). The build links each Android binary with LLVM and LLD. The ELF linker of Zig 0.17 keeps an alignment of 4 KiB and writes no `PT_PHDR`, and the loader of bionic refuses such a program.
 
 ## Embed ztcl in an app
 
-Compile the C code of the app with the clang of the NDK against the kit, and put `libtcl8.6.so` in the `lib/ARCH` folder of the APK:
+Compile the C code of the app with the clang of the NDK against the SDK, and put `libtcl8.6.so` in the `lib/ARCH` folder of the APK:
 
 ```sh
 NDK_BIN=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
