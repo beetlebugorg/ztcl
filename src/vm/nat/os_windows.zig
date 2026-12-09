@@ -498,7 +498,7 @@ pub fn firstDns() ?[4]u8 {
     // IPHLPAPI.DLL loads here, from the folder of the system, so it is no
     // DLL of the start of the program (ci/windows-imports.txt).
     const lib = LoadLibraryExW(std.unicode.utf8ToUtf16LeStringLiteral("iphlpapi.dll"), null, 0x800) orelse return null;
-    const GetNetworkParams: *const fn (info: ?*anyopaque, len: *u32) callconv(.winapi) u32 = @ptrCast(GetProcAddress(lib, "GetNetworkParams") orelse return null);
+    const GetNetworkParams: *const fn (info: ?*anyopaque, len: *u32) callconv(.winapi) u32 = @ptrCast(@alignCast(GetProcAddress(lib, "GetNetworkParams") orelse return null));
     var len: u32 = 0;
     _ = GetNetworkParams(null, &len);
     if (len == 0 or len > 1 << 20) return null;

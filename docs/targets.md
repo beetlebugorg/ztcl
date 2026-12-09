@@ -13,17 +13,17 @@ This page lists each target of ztcl. For each target it gives what `ztcl build` 
 | `x86_64-macos` | 2,292,412 bytes | no | no | yes | yes |
 | `aarch64-macos` | 2,256,584 bytes | tier 1 and tier 2 | yes | yes | yes |
 | `x86_64-windows` | 2,691,584 bytes | tier 1 and tier 2 | yes | yes | yes |
-| `aarch64-windows` | 2,144,256 bytes | no | no | no | no |
+| `aarch64-windows` | 2,144,256 bytes | no | no | yes | yes |
 
 - **JIT**: tier 1 compiles the bytecode of a proc, and tier 2 compiles a hot loop. [The JIT](jit.md) has the details. The JIT is on by default. On a target with no JIT, `--no-jit` has no effect, and `enableJit` returns false. A binary of `ztcl build` has no machine code compiled at build time yet. See "Code compiled ahead of time" below.
 - **`coroutine`**: on a target with no coroutines, `coroutine` gives the error `coroutine is not available on this target`.
 - **`exec` and `ztcl::pty`**: [Run programs](processes.md) and [`ztcl::pty`](modules/pty.md) list the differences of Linux, macOS, and Windows.
-- **`ztcl::watch`**: Linux has inotify, macOS has an FSEvents stream, and x86-64 Windows has `ReadDirectoryChangesW`. [`ztcl::watch`](modules/watch.md#platforms) has the details.
-- **Serial ports**: `open` of a serial port gives a channel on Linux (`/dev/ttyUSB0`), macOS (`/dev/cu.usbserial-1410`), and x86-64 Windows (`COM3`), with the options `-mode`, `-handshake`, `-xchar`, `-ttycontrol`, `-ttystatus`, and `-queue` of `fconfigure`. A port needs the capability `file`, and a Windows port needs host mode. The unit tests check Linux against a pseudo-terminal. The macOS and Windows code compiles in CI and has no run there yet.
+- **`ztcl::watch`**: Linux has inotify, macOS has an FSEvents stream, and Windows has `ReadDirectoryChangesW`. [`ztcl::watch`](modules/watch.md#platforms) has the details.
+- **Serial ports**: `open` of a serial port gives a channel on Linux (`/dev/ttyUSB0`), macOS (`/dev/cu.usbserial-1410`), and Windows (`COM3`), with the options `-mode`, `-handshake`, `-xchar`, `-ttycontrol`, `-ttystatus`, and `-queue` of `fconfigure`. A port needs the capability `file`, and a Windows port needs host mode. The unit tests check Linux against a pseudo-terminal. The macOS and Windows code compiles in CI and has no run there yet.
 - **Isolated threads**: the level `process` of `thread::create -isolation` runs on Linux, macOS, and Windows. [Isolated threads](isolation.md) has the sandbox of each system.
 - **The JIT on x86-64 Windows**: the machine code is the code of x86-64 Linux, and each call between Zig and that code uses the System V ABI, so the machine code keeps one calling convention. The region registers each function in a growable function table, so an exception and a debugger walk through JIT frames.
 - **`ztcl::open` and `ztcl::notify`**: these modules use the system on macOS and Windows, and on Linux they need a host callback. [`ztcl::open`](modules/open.md) and [`ztcl::notify`](modules/notify.md) have the tables.
-- **arm64 Windows**: the system layer of ztcl (`src/sys.zig`) has no port to arm64 Windows yet, so `exec` and `ztcl::pty` are absent there.
+- **arm64 Windows**: the system layer of ztcl (`src/sys.zig`), the files, the channels, `exec`, `ztcl::pty`, `ztcl::watch`, and the serial ports use the code of x86-64 Windows, which calls the API of Windows only. It has no JIT and no coroutines. CI builds it and does not run it, so its tests have no run yet.
 
 ### Signing
 
